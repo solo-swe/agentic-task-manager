@@ -16,10 +16,6 @@
   import type { ViewFile } from '$generated/api';
   import type { PlacedChain } from './types';
 
-  // The Diffs tab's files as a tree (ATM-596, ATM-745: from ReviewPage), each with its Viewed tick, its status and its
-  // lines added and removed; the file at the diffs' top marked. Its folders fold (ATM-595): what is folded is kept per
-  // review for the session (a reload keeps it, nothing else does), and the file shown has the folders on its way open,
-  // so it is always in the tree
   let {
     reviewId,
     files,
@@ -35,29 +31,18 @@
     onviewed,
     toggle,
   }: {
-    /** The page's toggle that hides the files (CR-487 c3), at the right of the header */
     toggle?: Snippet;
-    /** Which files are listed (ATM-1129): the review's own, or every file of its range */
     scope?: FileScope;
-    /** Whether the range holds a file another task changed: the toggle between the two shows only then */
     others?: boolean;
-    /** The toggle moved */
     onscope?: (scope: FileScope) => void;
-    /** The review's id: what is folded is kept for it */
     reviewId: string;
-    /** In the tree's order (`treeOrder`) */
     files: ViewFile[];
-    /** The review's chains, drafts among them: a folded folder counts its files with comments */
     chains: PlacedChain[];
     totals: FileTotals;
-    /** The file at the diffs' top: marked, and its folders opened */
     atFile?: string | null;
     isViewed: (file: ViewFile) => boolean;
-    /** Keeps the tree's scroll while the Diffs tab is away (ATM-730) */
     keepsPlace?: Attachment<HTMLElement>;
-    /** A file's name clicked: its diff gone to */
     onshow: (path: string) => void;
-    /** A file's Viewed tick changed */
     onviewed: (file: ViewFile) => void;
   } = $props();
 
@@ -75,18 +60,14 @@
     let kept: unknown = null;
     try {
       kept = JSON.parse(sessionStorage.getItem(TREE_KEY + id) ?? 'null');
-    } catch {
-      // no storage (a private window), or not ours: nothing folded
-    }
+    } catch {}
     collapsed = new Set(Array.isArray(kept) ? kept.filter((p): p is string => typeof p === 'string') : []);
   });
   function fold(next: ReadonlySet<string>) {
     collapsed = next;
     try {
       sessionStorage.setItem(TREE_KEY + reviewId, JSON.stringify([...next]));
-    } catch {
-      // kept for the page only
-    }
+    } catch {}
   }
   function toggleFolder(path: string, open = collapsed.has(path)) {
     const rest = [...collapsed].filter((p) => p !== path);
@@ -106,7 +87,6 @@
       if (next !== collapsed) fold(next);
     });
   });
-  /** A folded folder's sum: its files, those with comments, those not viewed yet */
   function folderSum(path: string) {
     const inIt = filesIn(tree, path);
     const commented = inIt.filter((f) => chainsOf(chains, f).length).length;

@@ -1,5 +1,3 @@
-// lib/compmd.ts in the page: where CompMD is loaded from, loading it once, the frontmatter and the task's data, and
-// the links it renders (docs/compmd-rendering-design.md §2, §3, §3b). The processor itself: compmd-processor.integration.test.ts.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { version } from 'virtual:atm-compmd';
 import { request as base, sandbox } from 'virtual:compmd';
@@ -46,7 +44,6 @@ import compmdConfig from '../../compmd.config.json';
 import { FakeLink } from './dom.fakes';
 import { derived } from './views';
 
-// The Mermaid pack's version, as the build configuration pins it
 const MERMAID = compmdConfig.packs['@comp-markdown/mermaid'].version;
 
 const task: Task = {
@@ -112,7 +109,6 @@ describe('the sandbox’s options (ADR-006, CompMD 0.7.0)', () => {
     expect('origin' in options).toBe(false);
   });
 
-  // ATM-1062: the sandbox's image gate is told every origin is allowed, so it asks about none, in the page and the app
   it('every origin allowed, as compmd.config.json says, in the page and the app', () => {
     for (const app of [false, true]) {
       const options = sandboxOptions({ sandbox } as never, app) as { origins?: { configured?: unknown } };
@@ -124,7 +120,6 @@ describe('the sandbox’s options (ADR-006, CompMD 0.7.0)', () => {
 describe('packs from the registry (ATM-897)', () => {
   const module = { code: new Blob(['export default 1']) };
   const place = { pack: '@e2e/note', version: '1.0.0', path: 'dist/note.js' };
-  /** A served module with `registry`, whose resolvePacks answers with `resolve` and records what it was asked */
   function served(resolve: (request: unknown) => Promise<unknown>, registry: Record<string, unknown> | null = {}) {
     const asked: unknown[] = [];
     const compmd = {
@@ -146,7 +141,6 @@ describe('packs from the registry (ATM-897)', () => {
     expect(asked).toEqual([{ request: { path: 'a.md' }, options: { registries: 'the proxy', cache: 'the cache' } }]);
   });
 
-  // ATM-1070: @compmd/registry's `host` fetch takes only the page's own origin, and the app's proxy is on `compmd:`
   it('the page fetches through the host’s proxy under atm serve, and from the registries directly in the app', () => {
     const registry = { registries: { '*': 'https://registry.npmjs.org/' }, fetch: 'host' };
     expect(registryOptions(registry, 'the cache', false)).toEqual({ ...registry, cache: 'the cache' });
@@ -182,7 +176,6 @@ describe('packs from the registry (ATM-897)', () => {
 });
 
 describe('a document’s own files (ATM-1070)', () => {
-  /** A fake processor's frontmatterOf: what each document names, by its path; asked records each call */
   function processor(named: Record<string, { data?: string[]; import?: string[] }>) {
     const asked: { path: string; files: string[] }[] = [];
     return {
@@ -201,7 +194,6 @@ describe('a document’s own files (ATM-1070)', () => {
       },
     };
   }
-  /** A project's files, read as the viewer reads them; reads records each */
   function project(files: Record<string, string>) {
     const reads: string[] = [];
     return { reads, read: async (path: string) => (reads.push(path), files[path] ?? null) };
@@ -295,7 +287,6 @@ describe('a document’s own files (ATM-1070)', () => {
 });
 
 describe('a text’s complete request', () => {
-  /** A module whose every text names `sales.csv`, and whose resolvePacks marks the request it was given */
   const module = () => {
     const resolvePacks = vi.fn(async (request: object) => ({
       request: { ...request, packed: true },
@@ -347,14 +338,12 @@ describe('a document’s remote data (ATM-1101)', () => {
     path: 'docs/report.md',
     files: { 'docs/report.md': '---\n---\n' },
   };
-  /** The processor's `sources`, listing `remote` (or throwing) */
   const listing = (remote: string[] | Error) => ({
     sources: () => {
       if (remote instanceof Error) throw remote;
       return { remote };
     },
   });
-  /** A web of `copies` by URL; any other URL fails. Every fetch is recorded */
   const web = (copies: Record<string, string>) => {
     const fetched: string[] = [];
     const fetcher = async (url: string) => {
@@ -496,9 +485,7 @@ describe('what CompMD is given', () => {
       tz: 'Europe/Berlin',
       host: { task: taskData(task) },
     });
-    // Images and remote data from every origin, nothing asked (ATM-1062)
     expect(request.allowedOrigins).toBe('any');
-    // The task's data is the dashboard's to give
     const overridden = compmdRequest({ ...base, host: { y: 1 } } as never, '', task);
     expect(Object.keys(overridden.host)).toEqual(['task']);
   });
@@ -514,7 +501,6 @@ describe('what CompMD is given', () => {
 });
 
 describe('a text’s own frontmatter (ATM-1102)', () => {
-  /** The fields of a frontmatter the dashboard wrote */
   const fieldsOf = (document: string) => JSON.parse(document.split('\n')[1]);
   const TASK = { from: 'host:task', as: 'task' };
 
@@ -615,7 +601,6 @@ describe('a Markdown document’s gutter: every line (T-406)', () => {
     rows.map((r) => [r.from === r.to ? r.from : `${r.from}-${r.to}`, r.top, r.height, r.drawn]);
 
   it('a drawn line at its first box, as tall; the lines that draw nothing spread over the gaps, before and after', () => {
-    // 1–3 frontmatter, 4 a heading, 5 blank, 6–7 a paragraph over two lines (7 wraps), 8 blank, 9 text, 10 blank
     const rows = gutterRows(
       [
         { line: 4, rects: [box(30, 30)] },
@@ -634,7 +619,6 @@ describe('a Markdown document’s gutter: every line (T-406)', () => {
       [5, 60, 20, false],
       [6, 80, 20, true],
       [7, 100, 20, true],
-      // after 7's last box (its wrapped second line), up to 9
       [8, 140, 20, false],
       [9, 160, 20, true],
       [10, 180, 20, false],
@@ -642,7 +626,6 @@ describe('a Markdown document’s gutter: every line (T-406)', () => {
   });
 
   it('lines that share a visual line share a row; a later line on its own box', () => {
-    // 2 starts on 1's visual line (a soft break is a space); 3 starts where 2's second box is
     const rows = gutterRows(
       [
         { line: 1, rects: [box(0, 20, 0, 100)] },
@@ -661,7 +644,6 @@ describe('a Markdown document’s gutter: every line (T-406)', () => {
   });
 
   it('a box much taller than a line (a diagram) is numbered at its top, its own lines spread over the rest', () => {
-    // 1 text, 2 blank, 3–7 a Mermaid block: its fence line draws the diagram, 4–7 nothing of their own, 8 text
     const rows = gutterRows(
       [
         { line: 1, rects: [box(0)] },
@@ -674,7 +656,6 @@ describe('a Markdown document’s gutter: every line (T-406)', () => {
     expect(brief(rows).slice(1, 4)).toEqual([
       [2, 20, 20, false],
       [3, 40, 20, true],
-      // 4–7 over the diagram below its first line's height, to 8: 200 px for four lines
       [4, 60, 50, false],
     ]);
     expect(rows.at(-1)).toMatchObject({ from: 8, top: 260, drawn: true });
@@ -697,7 +678,6 @@ describe('a Markdown document’s gutter: every line (T-406)', () => {
   });
 });
 
-// Hakan, CR-228: lines crowded in a small gap (a frontmatter) had their numbers drawn on top of each other
 describe('legibleRows', () => {
   const row = (from: number, top: number, height: number, drawn: boolean): GutterRow => ({
     from,
@@ -714,17 +694,14 @@ describe('legibleRows', () => {
   });
 
   it('crowded blank lines show their first, then the next with room', () => {
-    // Lines 1–5 in 20px (a frontmatter): 4px each
     const crowded = [1, 2, 3, 4, 5].map((n) => row(n, (n - 1) * 4, 4, false));
     expect(shown([...crowded, row(6, 20, 20, false), row(7, 40, 20, false)])).toEqual([1, 6, 7]);
-    // Nine of them over 36px: every fifth has room
     expect(shown([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => row(n, (n - 1) * 4, 4, false)))).toEqual([1, 6]);
   });
 
   it('a line that draws text takes the place of the blank ones it would cover', () => {
     const rows = [row(1, 0, 4, false), row(2, 4, 4, false), row(3, 8, 20, true), row(4, 28, 20, true)];
     expect(shown(rows)).toEqual([3, 4]);
-    // A blank one with room before it stays
     expect(shown([row(1, 0, 20, false), row(2, 20, 4, false), row(3, 24, 20, true)])).toEqual([1, 3]);
   });
 });
@@ -774,7 +751,6 @@ describe('links', () => {
 });
 
 describe('the links CompMD renders', () => {
-  /** What CompMD drew, faked: its links, found by the selector the unit asks for (dom.fakes.ts) */
   function rendered(...links: FakeLink[]) {
     const asked: string[] = [];
     const root = {
@@ -790,7 +766,6 @@ describe('the links CompMD renders', () => {
   const opensInNewTab = (link: FakeLink) =>
     link.getAttribute('target') === '_blank' && link.getAttribute('rel') === 'noopener noreferrer';
 
-  // ATM-676 (audit D4): an image map's area and a diagram's SVG link are links too
   it('the links are HTML’s a and area and an SVG a, by href or xlink:href', () => {
     for (const part of ['a[href]', 'area[href]', 'a[*|href]']) expect(LINK_SELECTOR.split(', ')).toContain(part);
   });
@@ -850,18 +825,15 @@ describe('the links CompMD renders', () => {
       '/projects/p1?doc=docs/x.md:L3',
     );
     expect(dashboardAddress('http://localhost:8765/board', page)).toBe('/board');
-    // An old link (T-429): its new address
     expect(dashboardAddress('http://localhost:8765/#project=p1&doc=docs/x.md:L3', page)).toBe(
       '/projects/p1?doc=docs/x.md:L3',
     );
-    expect(dashboardAddress('http://localhost:9999/projects/p1', page)).toBeNull(); // another server
-    expect(dashboardAddress('http://localhost:8765/other#doc=x.md', page)).toBeNull(); // not a page of it
+    expect(dashboardAddress('http://localhost:9999/projects/p1', page)).toBeNull();
+    expect(dashboardAddress('http://localhost:8765/other#doc=x.md', page)).toBeNull();
     expect(dashboardAddress('http://localhost:8765/api/projects', page)).toBeNull();
     expect(dashboardAddress('https://example.com/#doc=x.md', page)).toBeNull();
     expect(dashboardAddress('mailto:a@b.c', page)).toBeNull();
     expect(dashboardAddress('not a url', page)).toBeNull();
-    // ATM-788: the app's page, on its own scheme (tauri://localhost on macOS, http://tauri.localhost elsewhere): its
-    // links are its pages too; a link on another scheme or host isn't, nor one of the app's scheme from a served page
     const app = 'tauri://localhost/projects/p2/kanban';
     expect(dashboardAddress('tauri://localhost/projects/p2/reviews/CR-7', app)).toBe('/projects/p2/reviews/CR-7');
     expect(dashboardAddress('tauri://localhost/projects/p1?task=ATM-1', app)).toBe('/projects/p1?task=ATM-1');
@@ -872,7 +844,6 @@ describe('the links CompMD renders', () => {
     expect(dashboardAddress('http://localhost/projects/p1', app)).toBeNull();
     expect(dashboardAddress('tauri://localhost/projects/p1', page)).toBeNull();
     expect(dashboardAddress('atm://localhost/projects/p1', 'atm://localhost/projects/p2')).toBeNull();
-    // The page's own address by default
     const [design] = rendered(new FakeLink({ href: `${location.origin}${location.pathname}#doc=docs/x.md` }));
     expect(design.getAttribute('target')).toBeNull();
   });

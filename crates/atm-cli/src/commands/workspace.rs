@@ -1,7 +1,3 @@
-//! `atm workspace`: the workspaces, named lists of projects (ADR-003 §1, §3), through atm-lib's `Workspaces`. Each
-//! command that works on one takes it first and defaults to `default`; `add-project` adds the current folder's project
-//! by default. Every other atm command works on the project in the current folder and never takes a workspace.
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -26,98 +22,59 @@ pub enum WorkspaceCommand {
     /// List the workspaces, with how many projects each has and which was opened last.
     List,
     /// Make a workspace, with no projects.
-    Create {
-        /// Its ID (letters, digits, '.', '_' and '-')
-        workspace: String,
-    },
+    Create { workspace: String },
     /// Delete a workspace (its projects stay where they are, and in the other workspaces). Not `default`.
-    Delete {
-        /// The workspace
-        workspace: String,
-    },
+    Delete { workspace: String },
     /// Rename a workspace. Not `default`.
-    Rename {
-        /// The workspace
-        workspace: String,
-        /// Its new ID
-        new: String,
-    },
+    Rename { workspace: String, new: String },
     /// Change how a workspace looks: its display name, its icon (a Lucide name) and its color; an empty value clears
     /// one.
     Edit {
-        /// The workspace
         workspace: String,
-        /// Its name as shown (its ID stays; `atm workspace rename` changes that)
         #[arg(long)]
         name: Option<String>,
-        /// One of the Lucide icons the Workspaces screen offers, by name (briefcase, house, rocket, …), shown in the
-        /// switcher
         #[arg(long)]
         icon: Option<String>,
-        /// Its color, one of green, blue, purple, orange, pink, cyan, yellow, red (`--tint`: atm's `--color` is the
-        /// terminal's)
         #[arg(long, value_name = "COLOR")]
         tint: Option<String>,
     },
     /// Move a workspace in the list (the order the app's switcher shows): before another, or to the end.
     Move {
-        /// The workspace
         workspace: String,
-        /// The workspace it goes before (default: the end)
         #[arg(long)]
         before: Option<String>,
     },
     /// List a workspace's projects, the missing ones marked.
-    Projects {
-        /// The workspace (default: `default`)
-        workspace: Option<String>,
-    },
+    Projects { workspace: Option<String> },
     /// Add a project to a workspace: `add-project [WORKSPACE] [FOLDER]`; or another machine's, `add-project --machine
     /// MACHINE (PROJECT | --all) [--server-workspace W] [WORKSPACE]`.
     AddProject {
-        /// The workspace (default: `default`); with --machine, the project's ID there (unless --all)
         workspace: Option<String>,
-        /// The project's folder (default: here); with --machine, the workspace
         folder: Option<String>,
-        /// A machine of `atm machine list`, by its ID or its name: its project (by its ID or name there), read through
-        /// its connection, rather than a folder here
         #[arg(long)]
         machine: Option<String>,
-        /// With --machine: all of its workspace's projects, now and later (no connection needed)
         #[arg(long, requires = "machine")]
         all: bool,
-        /// With --machine: its workspace the project is in (default: `default`)
         #[arg(long, requires = "machine", value_name = "W")]
         server_workspace: Option<String>,
     },
     /// Remove a project from a workspace: `remove-project [WORKSPACE] PROJECT`; or another machine's,
     /// `remove-project --machine MACHINE (PROJECT | --all) [--server-workspace W] [WORKSPACE]`.
     RemoveProject {
-        /// The workspace, then the project; or the project alone, in `default`. With --machine, the project's ID or
-        /// name there (unless --all)
         #[arg(required_unless_present = "machine")]
         first: Option<String>,
-        /// The project's ID or path, after a workspace; with --machine, the workspace
         second: Option<String>,
-        /// A machine of `atm machine list`, by its ID or its name: its project the workspace lists, rather than one
-        /// here. Nothing on the machine changes, and it stays listed
         #[arg(long)]
         machine: Option<String>,
-        /// With --machine: the entry for all of its workspace's projects
         #[arg(long, requires = "machine")]
         all: bool,
-        /// With --machine: its workspace the entry is of (default: whichever lists it, when only one does)
         #[arg(long, requires = "machine", value_name = "W")]
         server_workspace: Option<String>,
     },
     /// Remove a workspace's projects whose folder is gone.
-    Prune {
-        /// The workspace (default: `default`)
-        workspace: Option<String>,
-    },
+    Prune { workspace: Option<String> },
 }
 
-/// With `--dry-run`, say what would be done; whether it was a dry run ([`Context::dry`]).
 fn dry(ctx: Context, what: &str) -> bool {
     ctx.dry(what)
 }
@@ -129,7 +86,6 @@ fn workspace(workspaces: &Workspaces, id: Option<&str>) -> Result<Arc<Workspace>
         .ok_or_else(|| Error::NotFound(format!("no workspace {id} (see `atm workspace list`)")))
 }
 
-/// A project's entry in a line: its ID, name and folder (`None` for one the file doesn't give).
 fn describe_entry(entry: &ProjectEntry) -> String {
     format!(
         "{}  {}  {}",
@@ -147,7 +103,6 @@ fn damaged_notice(workspace: &WorkspaceId, damaged: Option<&str>) {
     }
 }
 
-/// A workspace's look in words: `work: briefcase "Work", blue`, or `work: as its ID` with nothing set.
 fn describe_look(id: &str, look: &WorkspaceLook) -> String {
     let mut parts = Vec::new();
     if let Some(icon) = &look.icon {
@@ -169,7 +124,6 @@ fn plural(n: usize, one: &str) -> String {
     format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
-/// `atm workspace create WORKSPACE`.
 fn create(workspaces: &Workspaces, workspace: &str, ctx: Context) -> Result<()> {
     if dry(ctx, &format!("make the workspace {workspace}")) {
         return Ok(());
@@ -298,8 +252,6 @@ pub fn run(command: WorkspaceCommand, ctx: Context, folder: &WorkingFolder) -> R
     }
 }
 
-/// `remove-project [WORKSPACE] PROJECT`'s words: the workspace, when two were given, and the project. clap requires the
-/// first word without --machine.
 fn local_removal(first: Option<String>, second: Option<String>) -> (Option<String>, String) {
     let first = first.unwrap_or_default();
     match second {
@@ -308,7 +260,6 @@ fn local_removal(first: Option<String>, second: Option<String>) -> (Option<Strin
     }
 }
 
-/// `atm workspace edit WORKSPACE [--name] [--icon] [--tint]` (ATM-839): `[name, icon, color]`, each given or not.
 fn edit(
     workspaces: &Workspaces,
     workspace: &str,
@@ -332,7 +283,6 @@ fn edit(
     Ok(())
 }
 
-/// `atm workspace move WORKSPACE [--before OTHER]` (ATM-839).
 fn move_workspace(
     workspaces: &Workspaces,
     workspace: &str,
@@ -360,7 +310,6 @@ fn move_workspace(
     Ok(())
 }
 
-/// `atm workspace add-project [WORKSPACE] [FOLDER]`.
 fn add_project(
     workspaces: &Workspaces,
     id: Option<&str>,
@@ -396,11 +345,6 @@ fn add_project(
     Ok(())
 }
 
-/// The arguments of `command --machine` (`add-project` or `remove-project`), its two words read as
-/// `(PROJECT | --all) [WORKSPACE]`: which of the machine's projects, and the workspace here.
-///
-/// # Errors
-/// `Invalid` for a project with `--all`, or none without it.
 fn remote_arguments(
     command: &str,
     machine: String,
@@ -432,17 +376,12 @@ fn remote_arguments(
     Ok((remote, id))
 }
 
-/// What `add-project --machine` or `remove-project --machine` was given: the machine, its project (none for all of
-/// its workspace's) and that workspace.
 struct RemoteProjectArguments {
     machine: String,
     project: Option<String>,
     server_workspace: Option<String>,
 }
 
-/// `atm workspace add-project --machine MACHINE (PROJECT | --all) [--server-workspace W] [WORKSPACE]` (ATM-1044): a
-/// project of the machine's workspace `W`, its name and folder read through the machine's connection, or all of that
-/// workspace's (no connection needed). Nothing on the machine changes.
 fn add_remote_project(
     runtime: &atm_lib::AtmRuntime,
     workspaces: &Workspaces,
@@ -470,7 +409,6 @@ fn add_remote_project(
                 .into_iter()
                 .find(|w| w.id == theirs)
                 .ok_or_else(|| Error::NotFound(format!("{called} has no workspace {theirs}")))?;
-            // By its ID there, or its name (ATM-1056)
             let p = by_id_or_name(
                 &listed.projects,
                 project,
@@ -505,14 +443,6 @@ fn add_remote_project(
     Ok(())
 }
 
-/// `atm workspace remove-project --machine MACHINE (PROJECT | --all) [--server-workspace W] [WORKSPACE]` (ATM-1107):
-/// the reverse of `add-project --machine`. The entry is found among those the workspace lists of the machine (of its
-/// workspace `W`, or of any of them), so no connection is needed ([`entry_to_remove`]). Nothing on the machine
-/// changes, and the machine stays listed.
-///
-/// # Errors
-/// `NotFound` for a workspace or a machine that isn't there, or an entry the workspace doesn't list; `Invalid` for
-/// several it lists; the store.
 fn remove_remote_project(
     runtime: &atm_lib::AtmRuntime,
     workspaces: &Workspaces,
@@ -580,13 +510,6 @@ fn remove_remote_project(
     Ok(())
 }
 
-/// The entry `remove-project --machine` takes off, among the machine's entries `listed` (those of the server workspace
-/// it was given, or of all of them): the project `named`, by its ID there or else its name (any case), as
-/// `add-project --machine` takes it (ATM-1056), or all of a workspace's (none named). None when none is listed.
-///
-/// # Errors
-/// `Invalid` when several are: the project in more than one of the machine's workspaces, a name two of its projects
-/// have, or all of several workspaces'; the refusal lists them, to name one by its ID or `--server-workspace`.
 fn entry_to_remove<'a>(
     listed: &'a [RemoteListEntry],
     named: Option<&str>,
@@ -625,7 +548,6 @@ fn entry_to_remove<'a>(
                 || "all of a workspace's projects".to_string(),
                 str::to_string,
             );
-            // What tells them apart: their IDs, their workspaces there, either, or only both
             let differ = |key: &dyn Fn(&RemoteListEntry) -> String| {
                 let keys: std::collections::BTreeSet<String> =
                     several.iter().map(|e| key(e)).collect();
@@ -653,7 +575,6 @@ fn entry_to_remove<'a>(
     }
 }
 
-/// `atm workspace remove-project [WORKSPACE] PROJECT`.
 fn remove_project(
     workspaces: &Workspaces,
     id: Option<&str>,
@@ -681,7 +602,6 @@ fn remove_project(
     Ok(())
 }
 
-/// `atm workspace prune [WORKSPACE]`.
 fn prune(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<()> {
     let found = workspace(workspaces, id)?;
     if dry(
@@ -712,7 +632,6 @@ fn prune(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<()> 
     Ok(())
 }
 
-/// `atm workspace list`.
 fn list(workspaces: &Workspaces, ctx: Context) {
     let summary = workspaces.summary();
     if ctx.json {
@@ -732,7 +651,6 @@ fn list(workspaces: &Workspaces, ctx: Context) {
         } else {
             ""
         };
-        // Its look, when it has one (ATM-839): icon, name, color
         let look: Vec<String> = [
             w.look.icon.clone(),
             w.look.name.as_ref().map(|n| format!("{n:?}")),
@@ -753,7 +671,6 @@ fn list(workspaces: &Workspaces, ctx: Context) {
     }
 }
 
-/// A remote entry in a line (ATM-1044): what it lists, and on which machine and its workspace there.
 fn describe_remote(entry: &RemoteListEntry) -> String {
     let what = if entry.all {
         format!("all projects of {}", entry.workspace)
@@ -770,7 +687,6 @@ fn describe_remote(entry: &RemoteListEntry) -> String {
     )
 }
 
-/// `atm workspace projects [WORKSPACE]`: its projects here, then those it lists on other machines (ATM-1044).
 fn projects(
     runtime: &atm_lib::AtmRuntime,
     workspaces: &Workspaces,
@@ -811,7 +727,6 @@ fn projects(
     Ok(())
 }
 
-/// `atm workspace projects --json`: its projects here as atm-lib lists them, and its remote entries (ATM-1044).
 #[derive(Serialize)]
 struct WorkspaceProjects<'a, T: Serialize> {
     #[serde(flatten)]
@@ -819,7 +734,6 @@ struct WorkspaceProjects<'a, T: Serialize> {
     remote: &'a [RemoteListEntry],
 }
 
-/// `atm workspace add-project --machine --json`: how many entries the workspace didn't list before.
 #[derive(Serialize)]
 struct RemoteProjectAddition<'a> {
     workspace: &'a WorkspaceId,
@@ -827,8 +741,6 @@ struct RemoteProjectAddition<'a> {
     added: usize,
 }
 
-/// `atm workspace remove-project --machine --json` (ATM-1107): the entry removed, its project's ID on the machine, or
-/// none for all of its workspace's.
 #[derive(Serialize)]
 struct RemoteProjectRemoval<'a> {
     workspace: &'a WorkspaceId,
@@ -837,28 +749,24 @@ struct RemoteProjectRemoval<'a> {
     project: Option<&'a ProjectId>,
 }
 
-/// `atm workspace create --json`: the workspace, and whether it was made (false: it was there).
 #[derive(Serialize)]
 struct WorkspaceCreation<'a> {
     workspace: &'a str,
     created: bool,
 }
 
-/// `atm workspace delete --json`.
 #[derive(Serialize)]
 struct WorkspaceDeletion<'a> {
     workspace: &'a str,
     deleted: bool,
 }
 
-/// `atm workspace rename --json`: its new ID, and the one it had.
 #[derive(Serialize)]
 struct WorkspaceRename<'a> {
     workspace: &'a str,
     was: &'a str,
 }
 
-/// `atm workspace move --json`: the workspace moved, and the workspaces' order now.
 #[derive(Serialize)]
 struct WorkspaceOrder<'a> {
     workspace: &'a str,

@@ -1,6 +1,3 @@
-//! What the unit tests share: git answering nothing, as outside a repository, and a review folder store on it
-//! (ATM-987: a unit test starts no process).
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -13,18 +10,14 @@ use crate::model::{Actor, Review, ReviewHeader, ReviewRef, Status};
 use crate::records::{baseline_at, new_code_review, review_data};
 use crate::store::ReviewStore;
 
-/// A git that answers nothing: every folder outside a repository.
 pub(crate) fn outside_git() -> Git {
     Git::of(Arc::new(ScriptedGit::new()) as Arc<dyn GitCommands>)
 }
 
-/// The unit tests' clock, at a time of their own.
 pub(crate) fn fixed_clock() -> Arc<dyn atm_common::Clock> {
     Arc::new(atm_common::FixedClock::at_iso("2026-05-01T08:00:00Z"))
 }
 
-/// The review `reference` names in `store`, in the shapes atm serves (a commit round with no files: atm-lib derives
-/// them from git).
 pub(crate) fn served(
     store: &(impl ReviewStore + ?Sized),
     reference: &ReviewRef,
@@ -32,8 +25,6 @@ pub(crate) fn served(
     Ok(crate::wire::review(&store.review(reference)?))
 }
 
-/// The change round `round` of `review` stored (a round from before rounds were commits); `NotFound` for a live
-/// review, no such round, or one at a commit, which stores none.
 pub(crate) fn stored_change(
     review: &crate::code_review::ReviewModel,
     round: u32,
@@ -50,8 +41,6 @@ pub(crate) fn stored_change(
         .ok_or_else(|| atm_common::Error::NotFound(format!("no stored change for round {round}")))
 }
 
-/// Who the review a store answered a write with is: its ID, number and reference (the writes answer in atm's shapes
-/// until they take the model's).
 pub(crate) fn identity_of(header: &ReviewHeader) -> ReviewIdentity {
     ReviewIdentity {
         id: header.id.clone(),
@@ -64,7 +53,6 @@ fn commit_id(sha: &str) -> crate::code_review::CommitId {
     crate::code_review::CommitId::new(atm_common::ObjectId::parse(sha).expect("a full SHA"))
 }
 
-/// A round of the change `patch` stored, on the commit `base` (a full SHA; none: files reviewed whole), by `by`.
 pub(crate) fn stored_round(base: Option<&str>, patch: &str, by: &Actor) -> Increment {
     Increment {
         version: Box::new(crate::code_review::DiffCodeVersion {
@@ -77,7 +65,6 @@ pub(crate) fn stored_round(base: Option<&str>, patch: &str, by: &Actor) -> Incre
     }
 }
 
-/// A commit round at `commit` (a full SHA), by `by`.
 pub(crate) fn commit_round(commit: &str, by: &Actor) -> Increment {
     Increment {
         version: Box::new(crate::code_review::CommitCodeVersion {
@@ -89,8 +76,6 @@ pub(crate) fn commit_round(commit: &str, by: &Actor) -> Increment {
     }
 }
 
-/// A new review titled `title`, in `status`, of `tasks`, by `author`, its work starting at the commit `baseline` (a
-/// full SHA; none: files reviewed whole).
 pub(crate) fn opened(
     title: &str,
     status: Status,
@@ -109,8 +94,6 @@ pub(crate) fn opened(
     )
 }
 
-/// The review folder store of the task folder `task_dir`, on the unit tests' clock, outside git: it counts in its own
-/// folder.
 pub(crate) fn file_store(task_dir: &Path) -> FileStore {
     FileStore::open(task_dir)
         .unwrap()

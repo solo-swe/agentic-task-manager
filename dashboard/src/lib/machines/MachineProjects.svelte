@@ -1,9 +1,4 @@
 <script lang="ts">
-  // Choosing a machine's projects for a workspace here (docs/remote-projects-design.md §3.4, ATM-1038), in the Add
-  // machine dialog: atm on the machine's workspaces, each with its projects, read through its connection; each
-  // workspace whole (now and later) or some of its projects; those the workspace lists already checked and disabled.
-  // It always ends with how to get a project that isn't listed (Hakan, CR-382), with why; a machine with no projects
-  // says the same in place of the list. Adding writes entries in the workspace here only.
   import type { MachineWorkspace } from '$generated/api';
   import { addRemoteProjects, machineCatalog } from '../api/machines';
   import {
@@ -25,15 +20,12 @@
     onadded,
   }: {
     machine: { id: string; name: string };
-    /** The workspace here, its ID */
     workspace: string;
     workspaceName: string;
     oncancel: () => void;
-    /** Added: how many projects the workspace didn't list before */
     onadded: (added: number) => void;
   } = $props();
 
-  /** Between a project's key and its name: in an expression, as markup would lose its spaces at the {#if}'s end */
   const BETWEEN = ' · ';
 
   let catalog = $state.raw<MachineWorkspace[] | null>(null);

@@ -1,12 +1,3 @@
-// The real CompMD for component tests: the processor from its WebAssembly, the renderer and the sandbox as the served
-// module has them (compmd/entry.ts). Mock lib/compmd's loadCompmd with it:
-//
-//   vi.mock('../../src/lib/compmd', async (actual) => ({
-//     ...(await actual()),
-//     loadCompmd: (await import('./compmd.helpers')).realCompmd,
-//   }));
-//
-// and await compmdSettled() after opening a panel, before looking at its task text.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +7,6 @@ import { createSandbox } from '@compmd/sandbox';
 import { request, sandbox } from 'virtual:compmd';
 import type { CompmdModule } from '../../src/lib/compmd';
 
-// A path, not a URL: in jsdom, URL is jsdom's, which node:fs doesn't take
 const WASM = join(
   dirname(fileURLToPath(import.meta.url)),
   '../../node_modules/@compmd/processor/pkg/compmd_wasm_bg.wasm',
@@ -28,7 +18,6 @@ export function realCompmd(): Promise<CompmdModule> {
     initSync({ module: readFileSync(WASM) });
     initialized = true;
   }
-  // The sandbox follows the reader's color scheme; jsdom has no matchMedia
   window.matchMedia ??= ((query: string) => ({
     matches: false,
     media: query,

@@ -32,7 +32,6 @@ describe('open in a new tab (T-515)', () => {
     expect(wantsNewTab(new MouseEvent('click'))).toBe(false);
   });
 
-  // ATM-698: every card and row is a real link; a link to any of the dashboard's pages opens in a new tab
   it('a link to one of the dashboard’s pages (a card’s, a review row’s, a reference) is its address; `#…` and other sites aren’t', () => {
     const here = '/projects/abc/kanban';
     expect(newTabAddress(element('<a href="/projects/abc/reviews/CR-7">r</a>', 'a'), here)).toBe(
@@ -42,12 +41,9 @@ describe('open in a new tab (T-515)', () => {
       '/projects/abc/list?task=ATM-1',
     );
     expect(newTabAddress(element('<a href="/api/projects">x</a>', 'a'), here)).toBeNull();
-    // A task's key in text is the text's to open (CompMD's link handler)
     expect(newTabAddress(element('<a href="#task=ATM-1">x</a>', 'a'), here)).toBeNull();
   });
 
-  // ATM-788 (IN-6, IN-7): a card's CR link is the review's, for ⌘-click and the right-click menu alike; the rest of the
-  // card is its task's. In the browser and on the app's own scheme (tauri://localhost on macOS)
   it('a card’s code review link opens its review, the rest of the card its task, in the browser and in the app', () => {
     const card = `<div class="kanban-card" data-id="ATM-4"><a class="kanban-card-name card-link" href="/projects/abc/kanban?task=ATM-4">n</a>
       <div class="card-review"><a class="review-link" href="/projects/abc/reviews/CR-7"><span class="review-link-ref">CR-7</span></a></div>
@@ -59,7 +55,6 @@ describe('open in a new tab (T-515)', () => {
       expect(newTabAddress(element(card, '.card-link'), here, page), page).toBe('/projects/abc/kanban?task=ATM-4');
       expect(newTabAddress(element(card, '.card-meta'), here, page), page).toBe('/projects/abc/kanban?task=ATM-4');
     }
-    // Right-click: the menu of a link to the review (Open, Open in New Tab, …), not the task's
     expect(menuTargetAt(element(card, '.review-link-ref'), here)).toEqual({
       kind: 'link',
       address: '/projects/abc/reviews/CR-7',

@@ -7,10 +7,6 @@ import { callFor } from '../../src/lib/api/ipc';
 import { addInboxItem, moveItem } from '../../src/lib/api/task-edits';
 import { setApiWorkspace } from '../../src/lib/api/workspace';
 
-// The inbox's client (lib/api/inbox.ts, and its changes in lib/api/task-edits.ts, ATM-1182) with the modules under it
-// together: its address in the page's
-// (lib/address.ts), the changes' transport (lib/api/review-changes.ts) and the app's commands (lib/api/ipc.ts). Only
-// fetch and the IPC are stubbed. Its own unit tests are api-inbox.test.ts.
 const where = vi.hoisted(() => ({ app: false }));
 vi.mock('../../src/lib/api/http', async (actual) => ({
   ...(await actual()),
@@ -20,7 +16,6 @@ vi.mock('../../src/lib/api/http', async (actual) => ({
 }));
 
 const TOKEN = 'b'.repeat(64);
-/** The page, with the server's session token in it, or none */
 function withToken(token: string | null) {
   vi.stubGlobal('document', new FakeDocument().meta('atm-session', token));
 }
@@ -36,7 +31,6 @@ afterEach(() => {
   withToken(null);
 });
 
-// ATM-814: Asked of you, the questions other projects' inboxes ask about what this one left there
 describe('loadAsked', () => {
   const asked = (body: unknown) =>
     vi.fn(
@@ -63,7 +57,6 @@ describe('loadAsked', () => {
   });
 });
 
-// ATM-1182: an item added and moved through the task routes
 describe('the inbox’s changes', () => {
   it('in the browser, each is its task route, with the page’s token, as JSON', async () => {
     const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
@@ -95,7 +88,6 @@ describe('the inbox’s changes', () => {
       ok: false,
       message: 'This page wasn’t served by atm, so it can’t change a task.',
     });
-    // Only the dev server asked for its token (a test runs as development does): no change sent
     expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/__dev/atm-session']);
   });
 

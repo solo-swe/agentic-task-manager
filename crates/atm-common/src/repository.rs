@@ -1,14 +1,8 @@
-//! Repository web addresses: `meta.repository`, e.g. `https://github.com/o/r`,
-//! which the dashboard uses to link commits and pull requests; a git remote turned into one, and PR links moved when
-//! the repository moves.
-
-/// `scheme://[user@]host[:port][/path]`, the URL forms of a remote: (scheme, host, path).
 fn url_parts(text: &str) -> Option<(&str, &str, &str)> {
     let (scheme, rest) = text.split_once("://")?;
     if !matches!(scheme, "http" | "https" | "ssh" | "git") {
         return None;
     }
-    // Credentials: everything up to an `@` that comes before any `/`
     let rest = match (rest.find('@'), rest.find('/')) {
         (Some(at), slash) if at > 0 && slash.is_none_or(|s| at < s) => &rest[at + 1..],
         _ => rest,
@@ -36,7 +30,6 @@ fn word(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | '.' | '-')
 }
 
-/// `[user@]host:path`, git's scp-like form: (host, path).
 fn scp_parts(text: &str) -> Option<(&str, &str)> {
     let rest = match text.find('@') {
         Some(at) if at > 0 && text[..at].chars().all(word) => &text[at + 1..],
@@ -147,7 +140,6 @@ mod tests {
             ("https://github.com/", None),
             ("not a remote", None),
             ("ftp://example.com/r", None),
-            // No host, a port that isn't digits, something after the port other than a path
             ("https:///o/r", None),
             ("https://example.com:x/o/r", None),
             ("https://example.com:22x/o/r", None),

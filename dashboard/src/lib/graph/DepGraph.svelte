@@ -29,20 +29,15 @@
   const DRAG_THRESHOLD = 4;
   const KEY_PAN = 60;
   const ZOOM_STEP = 1.25;
-  /** Room around the matching tasks when fitting them, in content units */
   const MATCH_MARGIN = 20;
   const ANIMATION_MS = 280;
 
-  // The graph's own read (ATM-1224): atm's nodes, asked again with each change while the graph is shown, not the
-  // tasks loaded into the page; the search and filters run on the nodes. Asked ahead of the tab's first visit
-  // (ATM-1238), so it draws what it holds at once
   const source = graphSource;
   $effect(() => {
     void dashboard.loadedAt;
     if (dashboard.loaded && dashboard.tab === 'graph') void source.show(dashboard.projectId);
   });
   const loading = $derived(source.current === null);
-  // Archived tasks only with "Include archived" (D-5.3)
   const base = $derived(graphTasks(source.current, dashboard.includeArchived));
   const filtered = $derived(
     filterTasks(
@@ -52,13 +47,11 @@
       dashboard.sprints,
     ),
   );
-  // "Dim": lay out every task and gray out the ones the search and filters exclude, so the shape stays put
   const dim = $derived(dashboard.view.graphFiltered === 'dim');
   const shown = $derived(dim ? base : filtered);
   const matching = $derived(new Set(filtered.map((t) => t.id)));
   const narrowed = $derived(filtered.length < base.length);
   const layout = $derived(layoutGraph(shown));
-  // Grayed out: outside the search and filters, or done while "Dim done" is on (whatever the filters)
   const dimmed = $derived(
     new Set(
       layout.nodes
@@ -69,30 +62,23 @@
   const empty = $derived(!loading && shown.length === 0);
   const content = $derived({ w: layout.width, h: layout.height });
 
-  // Hovering a task highlights it and everything it waits for, directly or not; the rest fades
   let hovered = $state<string | null>(null);
   const chain = $derived(hovered ? dependencyChain(layout.edges, hovered) : null);
-  /** The status's kind icon; none for a status no vocabulary defines */
   const statusEmoji = (status: string) => {
     const kind = kindOf(dashboard.vocab, status);
     return kind ? KIND_EMOJI[kind] : '';
   };
-  // When the graph overflows, the initial view centers on the task in progress, else the next one to do (by kind)
   const focus = $derived(graphFocus(layout.nodes, matching));
 
   let svg: SVGSVGElement;
   let vw = $state(0);
   let vh = $state(0);
   const viewport = $derived({ w: vw, h: vh });
-  // `view` is where the graph goes; `shownView` is what is drawn, animated there for fits, zoom buttons and filter
-  // changes (T-341), at once for dragging, the wheel, resizing and with reduced motion. A few lines of
-  // requestAnimationFrame rather than svelte/motion's Tween: the shipped file has a size budget.
   let view = $state<View>({ k: 1, x: 0, y: 0 });
   let shownView = $state<View>({ k: 1, x: 0, y: 0 });
   let animateNext = false;
   let frame = 0;
   const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-  /** Draw `target` at once, stopping any animation */
   function jump(target: View) {
     cancelAnimationFrame(frame);
     shownView = target;
@@ -111,26 +97,21 @@
     const start = performance.now();
     const step = (now: number) => {
       const t = Math.min(1, (now - start) / ANIMATION_MS);
-      shownView = at(1 - (1 - t) ** 3); // ease out (cubic)
+      shownView = at(1 - (1 - t) ** 3);
       if (t < 1) frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
   });
-  /** Move the view, animated */
   function animateTo(v: View) {
     animateNext = true;
     view = v;
   }
   const active = $derived(dashboard.loaded && !loading && !empty && vw > 0 && vh > 0);
-  // Labels only where they can be read (ATM-629, decided with Hakan): below this zoom the nodes' 12 and 10 px text is
-  // under 6 px on screen, and shaping it was most of what the tab took to show with 500 tasks (their fitted view is
-  // that small). A node then names its task on hover; zoomed in, its labels are drawn
   const LABEL_MIN_ZOOM = 0.5;
   const labeled = $derived(view.k >= LABEL_MIN_ZOOM);
 
   const nodeSize = { w: NODE_W, h: NODE_H };
-  // The tasks the search and filters leave in (in "Dim", the others are laid out too, grayed out)
   const matchBox = $derived(
     nodesBox(
       layout.nodes.filter((n) => matching.has(n.task.id)),
@@ -138,18 +119,11 @@
       MATCH_MARGIN,
     ),
   );
-  // Fitting the matches differs from fitting everything only when grayed-out tasks are laid out too
   const canFitMatches = $derived(dim && narrowed && matchBox !== null);
   const matchesView = () => (matchBox ? fitBox(matchBox, viewport) : fitView(content, viewport));
-  // What auto-fit keeps fitted: the last fit button pressed ("All" in Hide mode is the matches anyway)
   const targetView = () =>
     dashboard.view.graphFitTarget === 'all' || !canFitMatches ? fitView(content, viewport) : matchesView();
 
-  // Auto-fit on (T-341, the default): every change of the matching tasks, the data, the mode or the panel's size
-  // fits the target again (the last fit button pressed, saved with the view); panning or zooming turns it off. Off,
-  // only the first layout is fitted automatically (FR-6.3); while the view is still that automatic fit, resizing
-  // re-fits it. Once the user pans/zooms or the visible tasks change, the zoom level is kept; the view only pans
-  // when no task would be left on screen (FR-6.4).
   let fitted = false;
   let untouched = true;
   let shownKey = '';
@@ -160,14 +134,12 @@
     const auto = dashboard.view.graphAutoFit;
     if (!active) return;
     const current = untrack(() => view);
-    // Animated, except the first view and while the panel is being resized
     const size = `${vw}x${vh}`;
     animateNext = fitted && size === lastSize;
     lastSize = size;
     if (auto) {
       view = targetView();
     } else if (!fitted) {
-      // A saved position (FR-5.7) is used if some task is still on screen there; otherwise the automatic view
       const saved = dashboard.view.graphView ? clampView(dashboard.view.graphView, content, viewport) : null;
       if (saved && anyNodeVisible(saved, layout.nodes, nodeSize, viewport)) {
         view = saved;
@@ -187,9 +159,6 @@
     shownKey = key;
   });
 
-  /** The user moved the view: auto-fit goes off. Animated for the zoom buttons and keys, not for dragging. Saved with
-   * the project's view, except while a drag moves it: then once, when it ends (ATM-680, audit D13: every pointer move
-   * wrote the whole view to the browser's storage) */
   function setView(v: View, animate = false, save = true) {
     animateNext = animate;
     view = clampView(v, content, viewport);
@@ -200,7 +169,6 @@
 
   const zoomBy = (factor: number) => setView(zoomAt(view, view.k * factor, vw / 2, vh / 2), true);
   const resetZoom = () => setView(zoomAt(view, 1, vw / 2, vh / 2), true);
-  // The fit buttons leave auto-fit as it is; while it is on, they choose what it keeps fitted
   const fitTo = (target: 'all' | 'matches') => {
     dashboard.view.graphFitTarget = target;
     animateTo(clampView(targetView(), content, viewport));
@@ -209,14 +177,13 @@
   const fitAll = () => fitTo('all');
   const fitMatches = () => fitTo('matches');
 
-  // Drag to pan. Pointer capture starts only after a real drag, so plain clicks still open task details.
   let drag: { sx: number; sy: number; x: number; y: number; id: number; moved: boolean } | null = null;
   let panning = $state(false);
   let suppressClick = false;
 
   function onPointerDown(e: PointerEvent) {
     if (e.button !== 0 || !active) return;
-    jump(view); // a drag starts where the graph is going, not mid-animation
+    jump(view);
     drag = { sx: e.clientX, sy: e.clientY, x: view.x, y: view.y, id: e.pointerId, moved: false };
   }
 
@@ -250,8 +217,6 @@
     }
   }
 
-  // Ctrl/Cmd + wheel (and trackpad pinch) zooms around the cursor; a plain wheel scrolls the page.
-  // Registered manually: it must be non-passive to preventDefault.
   $effect(() => {
     const onWheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey) || !active) return;
@@ -271,7 +236,6 @@
       '-': () => zoomBy(1 / ZOOM_STEP),
       '0': resetZoom,
       f: fitAll,
-      // Shift+F: the matches, where they differ from everything
       F: () => (canFitMatches ? fitMatches() : fitAll()),
       ArrowLeft: () => setView({ ...view, x: view.x + KEY_PAN }),
       ArrowRight: () => setView({ ...view, x: view.x - KEY_PAN }),

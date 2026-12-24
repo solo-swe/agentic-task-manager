@@ -1,7 +1,3 @@
-//! One running atm: built from its configuration or of parts, and what it opens (workspaces, and their projects by
-//! address) given its state folder, clock and environment. Its projects are in memory, but for the `file` scheme's,
-//! in a folder of the test's own; nothing reads or writes the user's.
-
 use std::sync::Arc;
 
 use atm_common::{
@@ -15,8 +11,6 @@ use super::{AtmRuntime, MemoryRuntime};
 use crate::{AtmConfig, ProjectRuntime};
 use atm_common::test_dir::TestDir;
 
-/// `runtime` on fakes in place of the machine's processes and git: what its constructors give a real run, swapped
-/// before anything runs (ATM-987: a unit test starts no process)
 fn on_fakes(runtime: AtmRuntime) -> AtmRuntime {
     let git = atm_fs::git::scripted::ScriptedGit::new();
     runtime
@@ -26,10 +20,8 @@ fn on_fakes(runtime: AtmRuntime) -> AtmRuntime {
         ))
 }
 
-/// When the projects joined their workspaces: 2026-12-10T00:00:00Z
 const AT: Instant = Instant::from_unix_seconds(1_796_860_800);
 
-/// The runtime's clock's time
 const CLOCK: Instant = Instant::from_unix_seconds(1_000);
 
 fn tid(id: &str) -> atm_common::TaskId {
@@ -45,23 +37,19 @@ fn memory(address: &str) -> ProjectAddress {
     ProjectAddress::parse(address).unwrap()
 }
 
-/// `id` as a workspace's ID, which a test gives as a valid one
 fn workspace_named(id: &str) -> WorkspaceId {
     WorkspaceId::parse(id).expect("a workspace ID")
 }
 
-/// `id` as a project's ID, which a test gives as a valid one
 fn project_named(id: &str) -> ProjectId {
     ProjectId::parse(id).expect("a project ID")
 }
 
-/// The task data of a project with one task, `T-1`
 fn app() -> MemoryStore {
     let task = serde_json::from_value::<Task>(json!({"id": "T-1", "name": "One"})).unwrap();
     MemoryStore::new(vec![task], Vec::new(), &Map::new()).unwrap()
 }
 
-/// `workspace` of `runtime` listing as `id` too the project at `address`
 fn also_listing(runtime: &AtmRuntime, workspace: &str, id: &str, address: &str) {
     runtime
         .workspace_store()
@@ -72,8 +60,6 @@ fn also_listing(runtime: &AtmRuntime, workspace: &str, id: &str, address: &str) 
         .unwrap();
 }
 
-/// A runtime of parts: workspaces in memory, `default` and `work` both listing `memory:default.p1` as `p1`, on a fixed
-/// clock in an environment of one variable
 fn of_parts() -> AtmRuntime {
     let runtime = MemoryRuntime::of(app())
         .at(CLOCK)
@@ -84,7 +70,6 @@ fn of_parts() -> AtmRuntime {
     runtime
 }
 
-/// Where [`of_parts`]'s project is
 const APP: &str = "memory:default.p1";
 
 #[test]
@@ -101,7 +86,6 @@ fn a_real_runs_workspaces_are_kept_in_files_in_its_state_folder() {
             .unwrap()
     );
     assert!(dir.path().join("workspaces/work.conf").is_file());
-    // ATM-959: what else it keeps for its user, there too, each by its store
     let record = atm_common::ServerRecord::parse(r#"{"pid": 42, "port": 7777}"#).unwrap();
     runtime.server_record().keep(&record).unwrap();
     assert_eq!(runtime.server_record().record(), Some(record));
@@ -114,7 +98,6 @@ fn a_real_runs_workspaces_are_kept_in_files_in_its_state_folder() {
     for kept in ["server.json", "watches"] {
         assert!(dir.path().join(kept).exists(), "{kept}");
     }
-    // What loading refuses, it refuses
     let refused = AtmRuntime::load_in(
         Arc::new(FakeEnvironment::default()),
         &ConfigValues::of(&[("workspaces.store", "cloud")]).unwrap(),
@@ -136,8 +119,6 @@ fn a_project_opened_through_it_has_its_clock_and_environment() {
     );
 }
 
-/// The runtime a project runs in: the one that opened it, its workspaces, its clock and environment, and the other
-/// projects it opens; the project is where the runtime found it
 #[test]
 fn a_projects_runtime_is_the_one_that_opened_it() {
     let project = of_parts().open_project(&memory(APP)).unwrap();
@@ -169,7 +150,6 @@ fn a_scheme_it_has_none_of_or_a_project_its_scheme_hasnt_is_refused() {
     assert!(matches!(none, Error::Invalid(_)));
     let missing = runtime.open_project(&memory("memory:other"));
     assert!(matches!(missing, Err(Error::NotFound(_))));
-    // A runtime of the real parts opens folders only
     let files = on_fakes(AtmRuntime::new(
         AtmConfig::new("/s".into()),
         Arc::new(MemoryWorkspaceStore::new()),
@@ -193,12 +173,10 @@ fn a_folders_project_is_opened_as_its_config_file_says() {
     assert_eq!(project.root(), Some(dir.path().join("app").as_path()));
     assert_eq!(project.address(), Some(folder.clone()));
     assert_eq!(project.now(), CLOCK);
-    // What opening a folder refuses is refused through it too
     dir.with_file(&format!("app/{TASK_DIR}/config"), "store = cloud\n");
     assert!(runtime.open_project(&folder).is_err());
 }
 
-/// Two workspaces listing one address open one project: what is written through one is read through the other
 #[test]
 fn a_project_two_workspaces_list_is_one_project() {
     let runtime = of_parts();
@@ -240,8 +218,6 @@ fn a_project_two_workspaces_list_is_one_project() {
     );
 }
 
-/// A workspace's subscription watches each project it can open, with its reviews when it has a reviews folder, and
-/// passes over one it can't
 #[test]
 fn a_workspace_subscribes_to_each_project_it_can_open_and_its_reviews() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -259,7 +235,6 @@ fn a_workspace_subscribes_to_each_project_it_can_open_and_its_reviews() {
     drop(subscription);
 }
 
-/// A project in a folder acts as the user git names there (the runtime's git), never the environment's agent
 #[test]
 fn a_member_in_a_folder_acts_as_the_user_git_names() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -279,12 +254,10 @@ fn a_member_in_a_folder_acts_as_the_user_git_names() {
     assert!(actor.is_some_and(|a| !a.is_agent()), "the user");
 }
 
-/// A memory project is missing when its scheme can't open it; one that is there is listed as there
 #[test]
 fn a_workspace_lists_whether_each_memory_project_is_there() {
     let runtime = MemoryRuntime::of(app()).runtime();
     also_listing(&runtime, "default", "gone-id", "memory:gone");
-    // An entry with no address at all is missing too
     also_listing(&runtime, "default", "nowhere", "");
     let members = runtime.workspaces().default_workspace().members();
     let missing: Vec<(Option<&str>, bool)> = members

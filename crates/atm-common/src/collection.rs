@@ -1,8 +1,3 @@
-//! A project's task store holds collections (ADR-019, docs/inbox-as-tasks-design.md §2): each with its statuses, its
-//! key, its own numbers and its policy. Two are fixed in code: `tasks`, the project's work, and `inbox`, what a person
-//! noted for later. The policy is the one place that says what applies to a collection: a rule asks it, never "is this
-//! the inbox".
-
 use serde::{Deserialize, Serialize};
 
 use crate::{Kind, Result, StatusId};
@@ -77,7 +72,6 @@ const EVERY_FEATURE: &[Feature] = &[
     Feature::TypesAndPriorities,
 ];
 
-/// The inbox's statuses, fixed: its own words, each of the kind atm's rules key on.
 const INBOX_STATUSES: [(&str, &str, Kind); 3] = [
     ("created", "Created", Kind::Todo),
     ("injected", "Injected", Kind::Done),

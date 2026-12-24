@@ -1,18 +1,3 @@
-//! What a workspace stores of itself (ADR-003 §1; `workspaces/<id>.conf`, config): its projects, in the order they were
-//! added, its remote projects, and how it looks (ATM-839: a name, an icon, a color).
-//!
-//! ```text
-//! workspace.name = Work
-//! workspace.icon = briefcase
-//! workspace.color = blue
-//! workspace.projects.0 = p1
-//! workspace.projects.0.path = /home/me/website
-//! workspace.machines.0 = laptop
-//! ```
-//!
-//! A [`WorkspaceRecord`] owns what the file holds: one read and written again is unchanged, the keys this atm doesn't
-//! know kept. An entry of `workspace.projects` without a folder is no project; it goes when the list is written.
-
 use serde::{Deserialize, Serialize};
 
 use crate::json_record::{lenient, lenient_elements};
@@ -27,7 +12,6 @@ pub use changes::{
     AddedProject, ListedProject, ProjectList, PrunedProjects, Registration, RemovedProject,
 };
 
-/// A workspace's keys in its file.
 const PROJECTS: &str = "workspace.projects";
 const MACHINES: &str = "workspace.machines";
 const NAME: &str = "workspace.name";
@@ -96,7 +80,6 @@ impl WorkspaceLook {
         self.name.is_none() && self.icon.is_none() && self.color.is_none()
     }
 
-    /// The look as it shows: an icon that isn't one of the workspace icons (an emoji from before ATM-885) left out.
     fn usable(mut self) -> Self {
         self.icon = self.icon.filter(|icon| is_workspace_icon(icon));
         self
@@ -158,20 +141,16 @@ impl WorkspaceListing {
 /// a list of entries with a folder) only to move it.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct WorkspaceRecord {
-    /// Its projects, in the order they were added: in a JSON file, those without a folder left out.
     #[serde(deserialize_with = "lenient_elements")]
     projects: Vec<ProjectEntry>,
-    /// Its remote projects, a group per machine in the order shown ([`crate::remote_entry`]).
     #[serde(default, deserialize_with = "lenient_elements")]
     machines: Vec<MachineGroup>,
     #[serde(default, deserialize_with = "lenient")]
     name: Option<String>,
-    /// As stored: [`WorkspaceRecord::look`] gives it only when it is one of the workspace icons.
     #[serde(default, deserialize_with = "lenient")]
     icon: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
     color: Option<String>,
-    /// The file's other keys, as it has them
     #[serde(skip)]
     unread: ConfigValues,
 }

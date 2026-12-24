@@ -1,7 +1,3 @@
-//! The merge driver's command and the paths git is given, worked out without git; the task folder set up in git on a
-//! scripted git (the driver registered once, `.gitattributes`' lines added and staged, nothing outside git), and what
-//! git is asked of a file.
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -29,8 +25,6 @@ fn a_path_is_given_to_git_from_the_root_with_slashes() {
     assert_eq!(rel(Path::new("/p"), Path::new("/q")), "/q");
 }
 
-/// git in a repository: `rev-parse --git-dir` answers, the driver's config not set yet (its writes' answers aren't
-/// read), staging succeeding
 fn in_a_repository() -> ScriptedGit {
     ScriptedGit::new()
         .answers(&["rev-parse", "--git-dir"], ".git")
@@ -62,8 +56,6 @@ fn outside_git_nothing_is_set_up() {
     assert_eq!(attributes(&dir), "");
 }
 
-/// In git: the driver registered in the clone's config, pointing at this atm, and `tasks.json merge=atm` written and
-/// staged; once there, neither is done again
 #[test]
 fn in_git_the_driver_is_registered_and_the_task_files_line_written_and_staged_once() {
     let dir = TestDir::new();
@@ -86,7 +78,6 @@ fn in_git_the_driver_is_registered_and_the_task_files_line_written_and_staged_on
     assert!(!ensure_merge_driver(&paths).unwrap(), "already there");
 }
 
-/// A driver registered as this atm's already: its config isn't written again
 #[test]
 fn a_driver_already_registered_is_left_as_it_is() {
     let dir = TestDir::new();
@@ -113,8 +104,6 @@ fn a_driver_already_registered_is_left_as_it_is() {
     assert_eq!(writes, 0);
 }
 
-/// The archive, the reviews and the inbox each add their lines when first needed, after the task files', keeping what
-/// is there (a last line without a newline too), and only those missing
 #[test]
 fn each_kind_of_file_adds_its_lines_once_keeping_the_users() {
     let dir = TestDir::new();
@@ -141,7 +130,6 @@ fn each_kind_of_file_adds_its_lines_once_keeping_the_users() {
         "tasks.json merge=atm\ntasks-archive.json merge=atm\nreviews/*/review.md merge=atm\nreviews/*/comments.md \
          merge=atm\ninbox.json merge=atm\ninbox-archive.json merge=atm\n"
     ));
-    // A file whose last line has no newline gets one before the lines added
     std::fs::write(
         dir.path().join(TASK_DIR).join(".gitattributes"),
         "tasks.json merge=atm",
@@ -154,7 +142,6 @@ fn each_kind_of_file_adds_its_lines_once_keeping_the_users() {
     );
 }
 
-/// A `.gitattributes` that is a folder can't be read or written: said
 #[test]
 fn a_gitattributes_that_cant_be_written_is_an_error() {
     let dir = TestDir::new();
@@ -165,7 +152,6 @@ fn a_gitattributes_that_cant_be_written_is_an_error() {
     assert!(ensure_archive_merge(&paths).is_err());
 }
 
-/// Whether git tracks a file is `ls-files --error-unmatch` from the root; staging names each file from the root
 #[test]
 fn a_file_is_tracked_when_git_lists_it_and_staged_by_its_path_from_the_root() {
     let dir = TestDir::new();

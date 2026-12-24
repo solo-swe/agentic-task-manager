@@ -18,10 +18,6 @@
   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
   import './review-buttons.css';
 
-  // The top of a review page's threads (ATM-745; docs/review-page-design.md §3, ATM-1136): the description and the
-  // shown round's note, read once, then one line of facts (author, who decides, branch, the change's size); then the
-  // conversation on the review as a whole, with its comment box, which opens again with what was being typed when it
-  // was last left (ATM-883). Its tasks, whose turn it is and the counts are the header's
   let {
     page,
     chains,
@@ -43,57 +39,39 @@
     folds,
   }: {
     page: ReviewPage;
-    /** Which threads are collapsed (ATM-1137): the review's */
     folds?: ThreadFolds;
-    /** The review's chains, the reader's drafts among them */
     chains: PlacedChain[];
-    /** The round shown's files, and the lines they add and remove */
     fileCount: number;
     totals: FileTotals;
-    /** The round shown's own note (ATM-1115): what it changed. None for a live review's working copy */
     shownNote?: RoundNote | null;
-    /** What a task's key opens (ATM-593) */
     tasks?: TaskLinks;
-    /** A file of the project as text, for the description's own frontmatter (ATM-1102) */
     readText?: (path: string) => Promise<string | null>;
     busy?: boolean;
-    /** The reader's drafts: with some, the box adds to them first (ATM-612) */
     pendingDrafts?: number;
-    /** The comment box open: the page's */
     composing?: boolean;
-    /** Which threads the panel shows, the conversation's and the files' (CR-487 c12): the page's */
     filter?: ChainFilter;
-    /** A link in the description to a document of the project (ATM-586) */
     onopen: (ref: DocumentRef) => void;
-    /** A comment on the review sent; why it wasn't saved, if it wasn't (its box keeps it) */
     oncomment: (comment: {
       path: string | null;
       picked: LineSelection | null;
       body: string;
     }) => Promise<string | null> | void;
-    /** Keeping it as a draft instead (ATM-612) */
     ondrafts?: Pick<DraftActions, 'comment'>;
     onreply: (to: string, body: string) => void;
     onresolve: (comment: string, resolved: boolean) => void;
-    /** What follows the conversation under the same sticky heading: the page's comments on its files */
     after?: Snippet;
   } = $props();
 
   const review = $derived(page.review);
   const onTheReview = $derived(reviewChains(chains));
   const shownOnTheReview = $derived(filterChains(onTheReview, filter));
-  // The About box folded to the description's first three lines (CR-487 c1, c18), as the reader last left it on any
-  // review
   let aboutFolded = $state(getPref('reviewAboutFolded', false));
   function toggleAbout() {
     aboutFolded = !aboutFolded;
     setPref('reviewAboutFolded', aboutFolded);
   }
-  /** The shown round's note, unless it is the description itself (round 1's, unchanged) */
   const roundNoteShown = $derived(shownNote && shownNote.note !== page.summary.trimEnd() ? shownNote : null);
 
-  // A chain on the review as a whole: kept, with what was written, until the page says it is saved; open again with
-  // what was being typed when the page was shown last (ATM-732)
   let draft = $state(unsent('review-comment')?.text ?? '');
   let refused = $state<string | null>(null);
   function closeComment() {
@@ -101,7 +79,6 @@
     composing = false;
     draft = '';
   }
-  /** Sent at once, or kept as a draft (`asDraft`, ATM-612) */
   async function saveComment(asDraft = false) {
     const body = draft.trim();
     if (!body) return;

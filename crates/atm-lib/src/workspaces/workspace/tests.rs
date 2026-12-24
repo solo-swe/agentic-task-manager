@@ -1,7 +1,3 @@
-//! A workspace's projects in a test's own folders, outside git, each opened through the test runtime's file scheme: a
-//! project added by a folder in it (its root, as version control names it), what can't be added, a project removed by
-//! its ID or a path, and the missing ones listed and pruned, judged by opening them.
-
 use std::path::Path;
 
 use atm_common::{Error, PathText, ProjectId, TASK_DIR};
@@ -13,7 +9,6 @@ use super::super::test_support::{
 use super::expand_home_in;
 use atm_common::test_dir::TestDir;
 
-/// Adding a project from a folder inside it lists it once, by its root
 #[test]
 fn a_project_is_added_by_a_folder_in_it_once() {
     let home = TestDir::new();
@@ -31,8 +26,6 @@ fn a_project_is_added_by_a_folder_in_it_once() {
     assert_eq!(ids_in(&default), vec!["app-id"]);
 }
 
-/// Not a folder, a folder with no task data, and a project that opted out of the dashboard are refused, nothing
-/// written
 #[test]
 fn what_isnt_a_listed_project_is_refused_and_nothing_written() {
     let home = TestDir::new();
@@ -46,7 +39,6 @@ fn what_isnt_a_listed_project_is_refused_and_nothing_written() {
     )
     .unwrap();
     let default = workspaces.default_workspace();
-    // (the target, what the message says, the exit code)
     for (target, says, code) in [
         ("nowhere", "nowhere: not a directory", 2),
         ("empty", "no task data in ", 1),
@@ -63,8 +55,6 @@ fn what_isnt_a_listed_project_is_refused_and_nothing_written() {
     );
 }
 
-/// A project is removed by its ID, by its path (`~` the runtime's home folder), or by a folder inside it; an unknown
-/// one is an error
 #[test]
 fn a_project_is_removed_by_its_id_a_path_or_a_folder_in_it() {
     let home = TestDir::new();
@@ -100,8 +90,6 @@ fn a_project_is_removed_by_its_id_a_path_or_a_folder_in_it() {
     ));
 }
 
-/// A project is missing when it can't be opened at its address or its store holds no task data, whichever scheme it
-/// is of: listed so, and pruned
 #[test]
 fn the_missing_projects_are_listed_so_and_pruned() {
     let home = TestDir::new();
@@ -144,7 +132,6 @@ fn the_missing_projects_are_listed_so_and_pruned() {
     assert_eq!(ids_in(&default), vec!["here", "broken"]);
 }
 
-/// A project whose task data is malformed is added all the same, so the dashboard can say what is wrong with it
 #[test]
 fn a_project_with_malformed_task_data_is_added() {
     let home = TestDir::new();
@@ -155,7 +142,6 @@ fn a_project_with_malformed_task_data_is_added() {
     assert_eq!(ids_in(&default), vec!["broken-id"]);
 }
 
-/// `~` and `~/…` are in the home folder; another path, or one without a home folder, as it is
 #[test]
 fn a_tilde_is_the_home_folder() {
     let home = || Some(Path::new("/home/ana"));

@@ -1,7 +1,3 @@
-//! `atm service` among the processes a test gives (ATM-954), on its state folder and clock: the server started as
-//! `atm _serve`, waited for until it answers, ends or the time is up; found running or not; stopped by its SIGTERM,
-//! then a SIGKILL, only when it is the recorded server or an atm server; refreshed when outdated; the browser opened.
-
 use std::ffi::OsString;
 use std::sync::Arc;
 
@@ -13,20 +9,16 @@ use super::*;
 
 const PORT: u16 = 7777;
 const PID: u32 = 42;
-/// The pid the first process atm starts gets
 const FIRST: u32 = 1000;
 
-/// When the running server started: an hour before the test's time
 fn an_hour_ago() -> Instant {
     Instant::parse("2026-01-02T02:04:05Z").unwrap()
 }
 
-/// The state folder of a test's atm in `dir`
 fn home_in(dir: &TestDir) -> PathBuf {
     dir.path().join("state")
 }
 
-/// The server `pid` of the state folder `home` on `port`, serving this atm's dashboard
 fn server(home: &Path, pid: u32, port: u16) -> ServerIdentity {
     let (version, build) = page_tags(PAGE);
     ServerIdentity {
@@ -39,7 +31,6 @@ fn server(home: &Path, pid: u32, port: u16) -> ServerIdentity {
     }
 }
 
-/// `server`'s record kept by `runtime`, saying it started `at`
 fn write_record(runtime: &MemoryRuntime, server: &ServerIdentity, at: Instant) {
     let record = ServerRecord {
         server: server.clone(),
@@ -49,20 +40,17 @@ fn write_record(runtime: &MemoryRuntime, server: &ServerIdentity, at: Instant) {
     runtime.server_record().keep(&record).unwrap();
 }
 
-/// `atm _serve <home> <port>`
 fn serving(home: &Path, port: u16) -> CommandLine {
     let arguments: [OsString; 3] = ["_serve".into(), home.into(), port.to_string().into()];
     CommandLine::of(Path::new("/usr/local/bin/atm"), arguments)
 }
 
-/// The server of `home`, running since an hour ago, answering on [`PORT`]
 fn running(home: &Path) -> FakeProcesses {
     FakeProcesses::default()
         .with_process(PID, an_hour_ago(), Some(serving(home, PORT)))
         .with_server(PORT, server(home, PID, PORT))
 }
 
-/// `dir`'s atm among `processes`, the server of its state folder recorded as `recorded` (none: no record)
 fn among<'a>(
     dir: &'a TestDir,
     processes: FakeProcesses,
@@ -75,8 +63,6 @@ fn among<'a>(
     (folder, runtime)
 }
 
-/// The process atm starts writes its record and answers at the first pause: a server that starts, always under the
-/// start lock
 fn starts_meanwhile(runtime: &MemoryRuntime, home: &Path, port: u16) {
     let (home, processes) = (home.to_path_buf(), Arc::clone(runtime.processes()));
     let recording = runtime.clone();
@@ -95,7 +81,6 @@ fn starts_meanwhile(runtime: &MemoryRuntime, home: &Path, port: u16) {
     });
 }
 
-/// What status says of the login item when it isn't installed: nothing on Windows, where atm has none (ATM-1046)
 fn not_at_login() -> &'static str {
     if cfg!(any(target_os = "macos", target_os = "linux")) {
         "It doesn't start at login (`atm service install` makes it).\n"
@@ -104,7 +89,6 @@ fn not_at_login() -> &'static str {
     }
 }
 
-/// `starts_at_login` in status's `--json` when the item isn't installed
 fn not_at_login_json() -> Value {
     if cfg!(any(target_os = "macos", target_os = "linux")) {
         json!(false)
@@ -175,7 +159,6 @@ fn status_says_whether_the_server_runs_and_which_others_answer() {
     );
 }
 
-/// The successor of an older atm's folder (T-501) reports that atm's server still running there, and never stops it
 #[test]
 fn an_older_atms_server_is_reported() {
     let dir = TestDir::new();
@@ -204,7 +187,6 @@ fn an_older_atms_server_is_reported() {
     );
 }
 
-/// A record whose server doesn't answer, or answers for another state folder, is stale: removed, nothing running
 #[test]
 fn a_record_whose_server_doesnt_answer_for_this_folder_is_removed() {
     for answering in [None, Some(7)] {
@@ -224,8 +206,6 @@ fn a_record_whose_server_doesnt_answer_for_this_folder_is_removed() {
     }
 }
 
-/// None running: the server is started as `atm _serve <state folder> <port>` there, its output in its log, and its
-/// address said once its record names it and it answers; then the one running is used
 #[test]
 fn start_runs_the_server_and_waits_for_it_to_answer() {
     let dir = TestDir::new();
@@ -256,8 +236,6 @@ fn start_runs_the_server_and_waits_for_it_to_answer() {
     assert_eq!(runtime.processes().started_processes().len(), 1);
 }
 
-/// A server that can't be started, one that ends before it answers, one that never answers in time (another's record
-/// meanwhile): each refused, the log named
 #[test]
 fn a_server_that_doesnt_start_is_refused() {
     let dir = TestDir::new();
@@ -295,8 +273,6 @@ fn a_server_that_doesnt_start_is_refused() {
     assert!(runtime.processes().runs(FIRST), "left to its log");
 }
 
-/// Started for a project: the folder's project is migrated, joins the dashboard's list and gets the project's address;
-/// a folder without a task file has nothing to serve
 #[test]
 fn start_for_a_project_shows_the_projects_page() {
     let dir = TestDir::new();
@@ -325,7 +301,6 @@ fn start_for_a_project_shows_the_projects_page() {
         (&said["started"], &said["listed"]),
         (&json!(true), &json!(true))
     );
-    // One that isn't listed on the dashboard: the overview's address, and said why
     dir.with_file(
         ".agentic-task-manager/tasks.json",
         r#"{"meta": {"dashboard": {"listed": false}}, "tasks": []}"#,
@@ -338,7 +313,6 @@ fn start_for_a_project_shows_the_projects_page() {
     );
 }
 
-/// `--open`: the dashboard's address opened in the browser by the system's opener, never a shell; without one, said
 #[test]
 fn open_starts_the_browser_on_the_address_or_says_to_open_it() {
     let dir = TestDir::new();
@@ -373,8 +347,6 @@ fn open_starts_the_browser_on_the_address_or_says_to_open_it() {
     );
 }
 
-/// Stop: none running, said; a stale record removed and said; the recorded server stopped by its SIGTERM, its record
-/// removed
 #[test]
 fn stop_stops_the_recorded_server_or_says_none_runs() {
     let dir = TestDir::new();
@@ -410,7 +382,6 @@ fn stop_stops_the_recorded_server_or_says_none_runs() {
     assert!(runtime.server_record().record().is_none());
 }
 
-/// A server that outlives its SIGTERM gets a SIGKILL; one that outlives both is reported, its record kept
 #[test]
 fn a_server_outliving_its_sigterm_is_killed_or_reported() {
     let dir = TestDir::new();
@@ -438,8 +409,6 @@ fn a_server_outliving_its_sigterm_is_killed_or_reported() {
     assert!(runtime.server_record().record().is_some() && runtime.processes().runs(PID));
 }
 
-/// ATM-673, audit C14 and C6: the recorded pid is stopped only if it started when the record says; a server the record
-/// doesn't name only if it is `atm _serve`; the others are left running, said, and the rest still stopped
 #[test]
 fn only_the_recorded_server_or_an_atm_server_is_stopped() {
     let dir = TestDir::new();
@@ -479,7 +448,6 @@ fn only_the_recorded_server_or_an_atm_server_is_stopped() {
     assert!(runtime.processes().runs(44));
 }
 
-/// A server the record doesn't name, stopped, is said apart; one gone by the time it is stopped is forgotten
 #[test]
 fn a_server_the_record_doesnt_name_is_stopped_and_said() {
     let dir = TestDir::new();
@@ -494,7 +462,6 @@ fn a_server_the_record_doesnt_name_is_stopped_and_said() {
         "Dashboard server stopped (pid 42).\nStopped a dashboard server the record didn't name (pid 43, port 7778).\n"
     );
 
-    // Answering for the record, but gone from the process table by the time it is stopped: its record forgotten
     let dir = TestDir::new();
     let home = home_in(&dir);
     let gone = FakeProcesses::default().with_server(PORT, server(&home, PID, PORT));
@@ -508,8 +475,6 @@ fn a_server_the_record_doesnt_name_is_stopped_and_said() {
     );
 }
 
-/// A server that ended is waited for until it is reaped, or its pid is a later process's; one never reaped counts as
-/// gone once the wait is over
 #[test]
 fn a_server_gone_is_waited_for_until_reaped() {
     let dir = TestDir::new();
@@ -525,7 +490,6 @@ fn a_server_gone_is_waited_for_until_reaped() {
         dashboard.wait_gone(server, STOP_WAIT, false),
         "never reaped"
     );
-    // Reaped meanwhile, or its pid given to a later process
     let processes = Arc::clone(runtime.processes());
     runtime.clock().meanwhile(move || processes.end(PID));
     assert!(dashboard.wait_gone(server, STOP_WAIT, false));
@@ -543,7 +507,6 @@ fn a_server_gone_is_waited_for_until_reaped() {
     );
 }
 
-/// The server of `home`, its dashboard older than this atm's
 fn outdated_server(home: &Path) -> ServerIdentity {
     ServerIdentity {
         version: Some("0.0.1".into()),
@@ -551,8 +514,6 @@ fn outdated_server(home: &Path) -> ServerIdentity {
     }
 }
 
-/// Refresh: an outdated server running is stopped and started again on its port; one outdated but gone has its record
-/// removed and none started; none recorded, or one up to date, is nothing to do, and takes no lock
 #[test]
 fn refresh_restarts_an_outdated_server_only() {
     let refreshed = ServiceArgs {
@@ -613,7 +574,6 @@ fn refresh_restarts_an_outdated_server_only() {
     for recorded in [None, Some(server(&home, PID, PORT))] {
         let dir = TestDir::new();
         let (folder, runtime) = among(&dir, running(&home_in(&dir)), recorded.as_ref());
-        // Held by another: a refresh that took it would be refused after its wait
         let _held = runtime.server_record().try_start_lock().unwrap();
         service(&refreshed, JSON, &folder).expect("no lock taken");
         assert_eq!(
@@ -623,8 +583,6 @@ fn refresh_restarts_an_outdated_server_only() {
     }
 }
 
-/// Another `atm service` holding the start lock past the wait: refused; let go while it waits: taken (ATM-987: the
-/// lock is the runtime's server record store's, in memory here, so no process another test starts can hold it)
 #[test]
 fn the_start_lock_is_waited_for_then_refused() {
     let dir = TestDir::new();
@@ -643,9 +601,6 @@ fn the_start_lock_is_waited_for_then_refused() {
     );
 }
 
-/// ATM-1046: install writes atm's login item in the home folder the environment names, starting this atm; status says
-/// it starts at login; install again changes nothing; uninstall removes it, and again finds nothing to remove. A dry run
-/// names the file and writes nothing. Nothing is started or stopped
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn install_and_uninstall_write_and_remove_the_login_item() {
@@ -685,7 +640,6 @@ fn install_and_uninstall_write_and_remove_the_login_item() {
              now.\n"
         )
     );
-    // Another atm's item (an older install, say) is written again for this one
     std::fs::write(&item.file, item.text(Path::new("/elsewhere/atm"))).unwrap();
     service(&args("install"), TEXT, &folder).unwrap();
     assert_eq!(
@@ -735,7 +689,6 @@ fn install_and_uninstall_write_and_remove_the_login_item() {
     );
 }
 
-/// Where atm has no login item (Windows), install and uninstall are refused, and status says nothing of it
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 #[test]
 fn install_is_refused_where_atm_has_no_login_item() {

@@ -1,16 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetTurns, takeTurn, turnsWaiting } from '../../src/lib/render-turns';
 
-// Renders that take turns (lib/render-turns.ts, ATM-587): one at a time, the one nearest the view first, each when
-// the page is idle after the one before has drawn
-
-/** An element on the page at `top`..`bottom` (in a window 800 high), faked; `connected` false: no longer on the page */
 function at(top: number, bottom = top + 100, connected = true): Element {
   return { isConnected: connected, getBoundingClientRect: () => ({ top, bottom }) } as unknown as Element;
 }
 
-/** The window, faked: its height and the listeners for its mouse buttons. One for every test: the module listens
- * once, to the first window it sees */
 const win = {
   innerHeight: 800,
   listeners: new Map<string, (() => void)[]>(),
@@ -22,7 +16,6 @@ const win = {
   },
 };
 
-/** A render that is done when told */
 function render(name: string, log: string[]) {
   let done: () => void = () => {};
   const fn = vi.fn(
@@ -35,7 +28,6 @@ function render(name: string, log: string[]) {
   return { fn, finish: () => done() };
 }
 
-/** A render finished: what follows it (its promise's handlers, the next turn asked for) is a few microtasks */
 const drawn = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 };
@@ -69,7 +61,6 @@ describe('takeTurn', () => {
     await runIdle();
     expect(log).toEqual(['a']);
     expect(turnsWaiting()).toEqual({ waiting: 1, running: true });
-    // b waits for a to have drawn
     await runIdle();
     expect(log).toEqual(['a']);
     a.finish();
@@ -87,7 +78,6 @@ describe('takeTurn', () => {
     const first = render('first', log);
     takeTurn(() => at(0), first.fn);
     await runIdle();
-    // While the first runs, more come: far below, gone, just above, in view
     const turns = [
       ['far below', at(5000)],
       ['gone', undefined],
@@ -99,7 +89,6 @@ describe('takeTurn', () => {
       takeTurn(() => el, r.fn);
       return r;
     });
-    // Each one finished lets the nearest of those left go
     for (const r of [first, made[3], made[2], made[0]]) {
       r.finish();
       await drawn();
@@ -121,7 +110,6 @@ describe('takeTurn', () => {
     const below = render('just below', log);
     takeTurn(() => at(0, 100, false), removed.fn);
     takeTurn(() => at(-300, -200), above.fn);
-    // 50 below a page 800 high, nearer than the one 200 above; had the height been 0, 850 below and farther
     takeTurn(() => at(850), below.fn);
     for (const r of [first, below, above]) {
       r.finish();
@@ -151,15 +139,12 @@ describe('takeTurn', () => {
     expect(log).toEqual(['failing', 'next']);
   });
 
-  // ATM-620: a turn picked to go next waits for the page to be idle; canceled meanwhile (its CompMd destroyed), it
-  // never renders, and the next one goes. Rendered, it made a view nothing would destroy, holding its card in memory
   it('a turn canceled after it was picked, before the page was idle, never runs; the next one goes', async () => {
     const log: string[] = [];
     const picked = render('picked', log);
     const next = render('next', log);
     const cancel = takeTurn(() => at(0), picked.fn);
     takeTurn(() => at(50), next.fn);
-    // `picked` was picked at once and waits for the page to be idle
     expect(turnsWaiting()).toEqual({ waiting: 1, running: true });
     cancel();
     await runIdle();
@@ -178,7 +163,6 @@ describe('takeTurn', () => {
     win.fire('mouseup');
     await runIdle();
     expect(log).toEqual(['a']);
-    // Pressed after its turn was given, before the page was idle: back in line until let go
     const b = render('b', log);
     resetTurns();
     takeTurn(() => at(0), b.fn);

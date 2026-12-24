@@ -1,7 +1,3 @@
-//! Who settles a clash and how the store refuses one are atm-lib's and atm-db's tests'; the checks before a change
-//! reaches the route are `serve_request`'s. Here, on fixtures: the read's answer, the paths the settlement takes, what
-//! it settles and answers, and the status of each refusal, nothing settled.
-
 use atm_common::TaskId;
 use atm_common::clash::{ClashField, ClashId, ClashValue, FieldClash};
 use atm_lib::runtime::MemoryRuntime;
@@ -130,7 +126,6 @@ fn what_is_refused_is_its_status_and_settles_nothing() {
             json!(["c1"]),
             StatusCode::BAD_REQUEST,
         ),
-        // Settled already, or changed since: a conflict
         (
             Method::POST,
             SETTLEMENTS,

@@ -1,6 +1,3 @@
-//! Setting the task folder up in git: the merge driver registered in the clone's config, and `.gitattributes` naming the task
-//! files it merges.
-
 use std::path::Path;
 
 use atm_common::PathText;
@@ -9,18 +6,14 @@ use atm_common::{Error, Result};
 
 use super::paths::Paths;
 
-/// What `.gitattributes` gets: `atm` itself is defined in each clone's git config, which can't be committed.
 const GITATTRIBUTES_LINES: &str = "# 'atm' is defined in each clone's git config (merge.atm.driver), registered by the atm plugin on every run.\n\
      # Without it, git merges tasks.json line by line as usual.\n\
      tasks.json merge=atm\n";
-/// The archive's line, added when a project first archives.
 const ARCHIVE_ATTRIBUTES_LINE: &str = "tasks-archive.json merge=atm";
-/// The code reviews' two text files (docs/code-review-design.md §4), merged by atm too.
 const REVIEW_ATTRIBUTES_LINES: [&str; 2] = [
     "reviews/*/review.md merge=atm",
     "reviews/*/comments.md merge=atm",
 ];
-/// The inbox and its archive (docs/inbox-design.md §8, ATM-759), merged item by item.
 const INBOX_ATTRIBUTES_LINES: [&str; 2] = ["inbox.json merge=atm", "inbox-archive.json merge=atm"];
 
 /// Whether the project at `paths` is in a git repository: the one way atm asks.
@@ -65,7 +58,6 @@ pub fn stage(paths: &Paths, files: &[&Path]) {
     let relative: Vec<String> = files.iter().map(|p| rel(root, p)).collect();
     let mut args = vec!["add", "--"];
     args.extend(relative.iter().map(String::as_str));
-    // Staging is a courtesy: the change is in the file either way
     let _ = paths.git.ask(&args, root);
 }
 
@@ -96,7 +88,6 @@ pub struct MergeDriverSetup {
     pub add_gitattributes: bool,
 }
 
-/// The driver's entries in the clone's git config, pointing at this atm.
 fn driver_config() -> [(&'static str, String); 2] {
     [
         (
@@ -168,7 +159,6 @@ pub fn set_up_merge_driver(paths: &Paths) -> Result<MergeDriverSetup> {
     Ok(setup)
 }
 
-/// In git: the driver set up, and `lines` in `.gitattributes`, those missing added (staged). Returns whether it changed.
 fn ensure_lines(paths: &Paths, lines: &[&str]) -> Result<bool> {
     if !in_git(paths) {
         return Ok(false);
@@ -224,6 +214,5 @@ pub fn ensure_inbox_merge(paths: &Paths) -> Result<bool> {
 #[cfg(test)]
 mod tests;
 
-/// A folder and git, for real
 #[cfg(test)]
 mod integration_tests;

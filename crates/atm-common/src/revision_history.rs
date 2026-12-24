@@ -1,8 +1,3 @@
-//! A task's history as its store keeps it (ATM-1245, ADR-017 §7): each revision the store recorded of the task, who
-//! wrote it, when, and which fields it changed. Only a store that records its writes keeps one (the items store on
-//! sidedb); one writer's changes close together may be one revision there (the sidedb 0.4 spike), so a revision is
-//! not always one atm command.
-
 use std::num::NonZeroU32;
 
 use serde::Serialize;

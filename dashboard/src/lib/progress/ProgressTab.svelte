@@ -15,17 +15,12 @@
   import TimeSplitBar from './TimeSplitBar.svelte';
   import VelocityChart from './VelocityChart.svelte';
 
-  // Progress is history: archived tasks count too (D-5.2). The tab reads its own (ATM-1232): atm's history of the
-  // project, its tasks and its archive's, asked again with each change while it is the selected tab (it stays mounted
-  // while hidden), not the tasks loaded into the page; the search and filters run on them as before. The Activity
-  // pill's too, asked once a change (ATM-1238)
   const source = projectHistory;
   $effect(() => {
     const version = dashboard.dataVersion;
     if (dashboard.loaded && dashboard.tab === 'progress') void source.want(dashboard.projectId, version);
   });
   const history = $derived(historyTasks(source.current, true));
-  // The status and stage filters don't apply here (T-239), nor the Sprint filter (T-323): see below
   const NO_VALUES = emptyFilters().status;
   const tasks = $derived(
     filterTasks(
@@ -36,15 +31,11 @@
     ),
   );
 
-  // Recomputed whenever tasks or filters change (auto-refresh reloads keep it current)
   const now = $derived.by(() => {
     void history;
     void tasks;
     return Date.now();
   });
-  // The search and filters pick a slice of the tasks (the status and stage filters don't apply here: T-239). The slice
-  // gets its own counts and lines, but when a sprint finishes is the whole sprint's: the loop works through all of it.
-  // Nor the Sprint filter, which scopes the board views: this tab shows every sprint and focuses one itself (T-323)
   const applies = (g: (typeof FILTER_GROUPS)[number]) => g !== 'sprint' && g !== 'status' && g !== 'stage';
   const filtered = $derived(
     dashboard.view.query.trim() !== '' || FILTER_GROUPS.some((g) => applies(g) && dashboard.view.filters[g].size > 0),
@@ -59,14 +50,9 @@
     ].join(' · '),
   );
   const model = $derived(dashboard.sprints);
-  // atm's forecast (ATM-722): the whole project's, from the state; with filters on, the slice's, with the whole
-  // project's estimates, asked for below with the burndown's period
   const whole = $derived(fromServed(dashboard.stats?.forecast, model));
   let served = $state.raw<ProjectStats | null>(null);
   const forecast = $derived(filtered && served ? fromServed(served.forecast, model) : whole);
-  // Clicking a sprint row focuses the burndown on that sprint (FR-4.6); a filter that hides it resets the focus
-  // The focused sprint is part of the project's saved view (dashboard state)
-  // By default the active sprint, whichever it is (ACTIVE, T-323); all sprints while none is active
   const selected = $derived(
     dashboard.view.progressSprint === ACTIVE
       ? (model.sprints.find((s) => s.state === 'active')?.id ?? null)
@@ -74,7 +60,6 @@
   );
   const focus = $derived(selected !== null && forecast.sprints.some((s) => s.key === selected) ? selected : undefined);
   const label = (key: string) => (key === BACKLOG ? 'the backlog' : key);
-  // The time range (saved with the view): the focused sprint's, or the one the loop works on, by default (T-240)
   const range = $derived(dashboard.view.progressRange);
   const from = $derived(rangeStart(range, history, whole, now, focus, model));
   const current = $derived(rangeSprint(whole, focus));
@@ -84,17 +69,11 @@
     all: 'All time',
   });
   const chart = $derived(burndown(tasks, forecast, now, focus, from, model));
-  // The period's end: a focused closed sprint's end, else now (the chart's, without going through the slice's forecast)
   const until = $derived.by(() => {
     const sprint = focus === undefined ? undefined : model.sprints.find((s) => s.id === focus);
     const end = sprint?.state === 'closed' ? Date.parse(sprint.end ?? '') : NaN;
     return Number.isNaN(end) || end >= now ? undefined : end;
   });
-  // The slice's figures and where the time went over the burndown's range, atm's (ATM-722, T-242): asked for again
-  // on every load of the project (its stats change) and whenever the slice or the range does; only while the page is
-  // shown (ATM-776: it stays mounted when hidden, and asked atm twice at every start for a page no one saw). Once for
-  // each (ATM-1238: a reload asked four times, as the history and the clock came in): a period running to now is
-  // atm's to end, and one starting a while back (the last 14 days) is the same to the minute
   let statsAsked: { key: string; stats: ProjectStats | null; count: number } = { key: '', stats: null, count: 0 };
   $effect(() => {
     const project = dashboard.projectId;
@@ -115,10 +94,8 @@
       })
       .catch((e: unknown) => console.error('Loading the stats failed:', e));
   });
-  // Agent time, waiting on you and idle over the burndown's range, for the matching tasks
   const use = $derived(timeUseOf(served ? served.time_use : dashboard.stats?.time_use));
 
-  // The By component table: the focused sprint's tasks, else all of them (T-323)
   const focusTasks = $derived(
     focus === undefined ? tasks : tasks.filter((t) => (model.sprintOf(t) ?? BACKLOG) === focus),
   );

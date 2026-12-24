@@ -1,7 +1,3 @@
-//! `atm sync` (docs/git-ref-store-design.md §2.2, ADR-017): a project on sidedb synced with its remote now, its tasks
-//! and its reviews, for a person or an agent who wants the others' changes, or theirs out, without waiting on sidedb's
-//! schedule. A project on the task files has nothing of atm's to sync: git carries its data, pushed and pulled.
-
 use atm_common::Result;
 use atm_db::SidedbStore;
 use atm_review::open::ReviewStoreKind;

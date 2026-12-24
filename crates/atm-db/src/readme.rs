@@ -1,7 +1,3 @@
-//! The task folder's `README.md` (ATM-972): it tells whoever opens the folder, an agent above all, that its files are
-//! atm's, and which of atm's skills to use instead. atm writes it from its built-in skills and never reads it back,
-//! so it holds only atm's own text.
-
 use std::path::Path;
 
 use atm_common::skills::SKILLS;

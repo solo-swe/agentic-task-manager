@@ -1,5 +1,3 @@
-//! The reviews list: which reviews a page's query keeps, the latest activity first (ATM-574).
-
 use atm_common::BranchName;
 use atm_review::code_review::ReviewData;
 use atm_review::store::UnreadableReview;
@@ -34,8 +32,6 @@ pub struct ReviewQuery {
     pub branch: Option<String>,
 }
 
-/// The statuses a query's `status=` stands for: `open`, every review not decided yet (ATM-613: the list's *Open*);
-/// any other, its own.
 pub(super) fn status_named(name: &str) -> Result<Vec<Status>> {
     Status::filter_named(name).ok_or_else(|| {
         Error::Invalid(format!(
@@ -44,8 +40,6 @@ pub(super) fn status_named(name: &str) -> Result<Vec<Status>> {
     })
 }
 
-/// Whether the review `data` is of, found on `branch`, fits the query's author, reviewer and branch (the store has
-/// done its statuses and task).
 pub(super) fn fits(data: &ReviewData, branch: Option<&BranchName>, query: &ReviewQuery) -> bool {
     let named = |wanted: &Option<String>, actual: Option<&str>| {
         wanted
@@ -61,12 +55,10 @@ pub(super) fn fits(data: &ReviewData, branch: Option<&BranchName>, query: &Revie
         && named(&query.branch, branch.map(BranchName::as_str))
 }
 
-/// The query's words, in lower case.
 pub(super) fn words(q: &str) -> Vec<String> {
     q.split_whitespace().map(str::to_lowercase).collect()
 }
 
-/// Whether every word is in the review's title, summary or a comment.
 pub(super) fn mentions(review: &Review, words: &[String]) -> bool {
     let mut text = format!("{} {}", review.header.title, review.summary);
     for comment in review.comments() {
@@ -125,7 +117,6 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
     let store = reviews::store(project)?;
     let task = query.task.as_deref().filter(|t| !t.is_empty());
     let wanted = task.map(|t| reviews::task_reference(project, t));
-    // Text that can't name a task fits no review
     let no_task = matches!(wanted, Some(None));
     let filter = ReviewFilter {
         statuses,
@@ -139,7 +130,6 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
         if no_task || !fits(model.data(), found.branch.as_ref(), query) {
             continue;
         }
-        // As served, with no round's files: the list shows none
         let review = atm_review::wire::review(model);
         if !mentions(&review, &words) {
             continue;

@@ -1,9 +1,3 @@
-//! The quick add's system-wide shortcut (ATM-1173, docs/inbox-as-tasks-design.md §5.1): pressed anywhere, it brings the
-//! window in front forward and opens the quick add there ([`MenuAction::QuickAdd`] on the page's menu channel, as a
-//! menu item would). Settings shows it and changes it; it is kept in the app's data folder ([`FILE`]), Ctrl+Alt+Space
-//! (⌃⌥Space on a Mac) until the user sets another. Only the app registers it, through the global-shortcut plugin: the
-//! page has no permission of the plugin's.
-
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Mutex;
@@ -45,12 +39,9 @@ pub fn read(text: &str) -> Shortcut {
     parse(text).unwrap_or_else(|_| default_shortcut())
 }
 
-/// The file and the shortcut it keeps.
 #[derive(Default)]
 struct ShortcutFile {
-    /// The file, once the app knows its data folder
     path: Option<PathBuf>,
-    /// The shortcut set; the default when none is
     shortcut: Option<Shortcut>,
 }
 

@@ -1,5 +1,3 @@
-//! The history: revisions, ancestry, the commit first adding a file.
-
 use super::*;
 
 #[test]
@@ -27,8 +25,6 @@ fn revisions_resolve_to_their_commit_or_tree_and_only_ancestors_are_in_history()
     assert!(!vcs.in_history(&r("no-such-commit")));
 }
 
-/// ADR-018 §4.1: whether a commit descends from another, as git says, and the fake repository saying the same of the
-/// same history (a, b on it, c on it; x on a side branch from a): every pair, and a commit neither has
 #[test]
 fn a_commit_descends_from_another_as_git_says_and_the_fake_says_the_same() {
     let dir = scratch();
@@ -70,8 +66,6 @@ fn a_commit_descends_from_another_as_git_says_and_the_fake_says_the_same() {
     assert!(fake.is_ancestor(&r(gone), &r("c")).is_err());
 }
 
-/// ADR-018 §4.2: a commit's submodules as git lists them, and the fake repository listing the same for the same
-/// history: one added, a deep one added, a file edited, one moved, one removed
 #[test]
 fn a_commits_submodules_are_its_trees_links_and_the_fake_lists_the_same() {
     let dir = scratch();
@@ -92,7 +86,6 @@ fn a_commits_submodules_are_its_trees_links_and_the_fake_lists_the_same() {
             ],
         );
     };
-    // The index committed as it is: `add -A` would drop the links, whose folders aren't on the disk
     let commit_index = |message: &str| {
         git(&dir.0, &["commit", "-q", "-m", message]);
         object(&git(&dir.0, &["rev-parse", "HEAD"]))
@@ -124,7 +117,6 @@ fn a_commits_submodules_are_its_trees_links_and_the_fake_lists_the_same() {
         assert_eq!(by_fake, by_git, "{name}");
     }
     assert_eq!(vcs.submodules_at(&Rev::of(&real["deep"])).unwrap().len(), 2);
-    // A tree lists its links as its commit does (an old review's round is a tree, CR-520)
     let tree = vcs.tree_of(&Rev::of(&real["deep"])).unwrap();
     assert_eq!(
         vcs.submodules_at(&Rev::of(&tree)).unwrap(),
@@ -135,8 +127,6 @@ fn a_commits_submodules_are_its_trees_links_and_the_fake_lists_the_same() {
     assert!(fake.submodules_at(&r(gone)).is_err());
 }
 
-/// ATM-786: a range's commits, oldest first, each with its whole message; none for an empty range; a revision that
-/// isn't a commit is an error
 #[test]
 fn a_ranges_commits_are_listed_oldest_first_with_their_messages() {
     let dir = scratch();
@@ -165,7 +155,6 @@ fn a_ranges_commits_are_listed_oldest_first_with_their_messages() {
     assert!(vcs.commits_between(&r("no-such"), &Rev::of(&two)).is_err());
 }
 
-/// Who wrote a commit, and when, as git records it (its author, not its committer)
 #[test]
 fn a_commits_author_and_time_are_as_git_records_them() {
     let dir = scratch();
@@ -204,7 +193,6 @@ fn the_commit_first_adding_a_file_is_the_oldest_in_heads_history() {
     write(&vcs, "a.md", "two");
     commit_all(&vcs, "change");
     assert_eq!(vcs.first_commit_adding("a.md"), Some(added.clone()));
-    // Removed and added again: still the first
     git(&dir.0, &["rm", "-q", "a.md"]);
     commit_all(&vcs, "remove");
     write(&vcs, "a.md", "three");

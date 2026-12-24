@@ -1,6 +1,3 @@
-//! ADR-018 §4.1 and §11.1: a review's rounds and the recipes derived from them, on atm-vcs's fake repository (and
-//! mockall's mock where a call's arguments or a failure are the point). No git, no files, no clock: each case is a row.
-
 use atm_common::{Instant, TaskHandle};
 use atm_vcs::fake::{FakeRepository, id};
 use atm_vcs::{
@@ -11,7 +8,6 @@ use super::*;
 
 const AT: &str = "2026-12-19T10:00:00Z";
 
-/// The history: `base`, then `a`, `b` and `c` on it, one after the other; `x` on no branch
 fn history() -> FakeRepository {
     let mut repo = FakeRepository::default();
     for name in ["base", "a", "b", "c"] {
@@ -37,7 +33,6 @@ fn at() -> Instant {
     Instant::parse(AT).unwrap()
 }
 
-/// Who made a round, and when
 fn made() -> (Actor, Instant) {
     (Actor::named("claude:7"), at())
 }
@@ -51,7 +46,6 @@ fn review() -> CodeReview {
     )
 }
 
-/// The review with a round at each of `commits`, in order
 fn with_rounds(commits: &[&str]) -> CodeReview {
     let vcs = history().handle();
     let mut review = review();
@@ -95,8 +89,6 @@ fn the_first_round_starts_at_the_baseline_and_each_next_one_where_the_one_before
     assert_eq!(review.round(n(2)).unwrap().content.note.as_str(), "c");
 }
 
-/// Every refusal of a round, each writing nothing: a round with nothing in it (at its start's own commit), for round 1
-/// and a later one; a commit that doesn't descend from where the round starts (behind it, or on another branch)
 #[test]
 fn a_round_with_nothing_in_it_or_not_after_its_start_is_refused_and_nothing_added() {
     let vcs = history().handle();
@@ -162,7 +154,6 @@ fn a_round_with_nothing_in_it_or_not_after_its_start_is_refused_and_nothing_adde
     }
 }
 
-/// Each round's commit kept under `rounds/<review>/<n>` as it is added (C13)
 #[test]
 fn each_rounds_commit_is_kept_under_the_reviews_name_for_the_round() {
     let vcs = history().handle();
@@ -182,8 +173,6 @@ fn each_rounds_commit_is_kept_under_the_reviews_name_for_the_round() {
     }
 }
 
-/// The round's keep holding another commit (a review folder copied from another clone's), or a reference no keep can
-/// be named by: the round is refused, nothing added
 #[test]
 fn a_round_whose_commit_cant_be_kept_is_refused_and_nothing_added() {
     let mut repo = history();
@@ -217,8 +206,6 @@ fn a_round_whose_commit_cant_be_kept_is_refused_and_nothing_added() {
     assert_eq!(odd.rounds(), []);
 }
 
-/// A commit version control hasn't (gone, or never fetched) is its error, not a refusal; asked exactly where the round
-/// starts and its commit
 #[test]
 fn a_commit_version_control_cant_tell_about_is_its_error_and_nothing_added() {
     let gone = commit("gone");
@@ -243,7 +230,6 @@ fn a_commit_version_control_cant_tell_about_is_its_error_and_nothing_added() {
     assert_eq!(review.rounds(), []);
 }
 
-/// A note is kept as written: empty, long, Markdown with its marks and blank lines
 #[test]
 fn a_rounds_note_is_kept_as_written() {
     let vcs = history().handle();
@@ -259,7 +245,6 @@ fn a_rounds_note_is_kept_as_written() {
     }
 }
 
-/// A round the review hasn't, asked for in every way: round 1 of a review with none, and the round after the last
 #[test]
 fn a_round_the_review_hasnt_is_not_found_wherever_it_is_asked_for() {
     let options = DiffOptions::default();
@@ -297,7 +282,6 @@ fn a_round_number_is_never_zero_and_counts_on_from_one() {
     assert_eq!(n(2).previous(), Some(n(1)));
     assert_eq!(n(1).next(), n(2));
     assert_eq!(n(41).to_string(), "41");
-    // Read from a round's record: 0 isn't a round
     assert!(serde_json::from_str::<RoundNumber>("0").is_err());
     assert_eq!(serde_json::from_str::<RoundNumber>("3").unwrap(), n(3));
     assert_eq!(serde_json::to_string(&n(3)).unwrap(), "3");
@@ -309,7 +293,6 @@ fn there_is_no_round_after_the_last_number() {
     let _ = n(u32::MAX).next();
 }
 
-/// A round's own change, rounds together and the whole review: from where the first starts to the last's commit
 #[test]
 fn a_recipe_runs_from_where_its_first_round_starts_to_its_last_rounds_commit() {
     let options = DiffOptions::default();
@@ -337,7 +320,6 @@ fn a_recipe_runs_from_where_its_first_round_starts_to_its_last_rounds_commit() {
             "{from}..{to}"
         );
     }
-    // A span of one round is that round's recipe, and of every round the whole review
     assert_eq!(
         many.span(n(2), n(2), &options, vcs).unwrap(),
         many.recipe(n(2), &options, vcs).unwrap()
@@ -358,7 +340,6 @@ fn a_span_that_runs_backwards_is_refused() {
     assert_eq!(error.to_string(), "CR-7: rounds 3 to 1 run backwards");
 }
 
-/// The same inputs give the same recipe and key, every time; each option, either commit and the version give another
 #[test]
 fn a_recipes_key_is_the_same_for_the_same_inputs_and_changes_with_each_part() {
     let options = DiffOptions::default();
@@ -385,7 +366,6 @@ fn a_recipes_key_is_the_same_for_the_same_inputs_and_changes_with_each_part() {
     let mut others = vec![
         DiffRecipe::new(&tree("b"), &tree("b"), &options),
         DiffRecipe::new(&tree("a"), &tree("c"), &options),
-        // An old round's end: the tree its stored change made
         DiffRecipe::new(&tree("a"), &VersionTree::Tree(id("made")), &options),
         with(|o| o.renames = RenameDetection::Off),
         with(|o| o.renames = RenameDetection::Similar(Similarity::percent(90).unwrap())),
@@ -407,7 +387,6 @@ fn a_recipes_key_is_the_same_for_the_same_inputs_and_changes_with_each_part() {
         others.len(),
         "every part changes the key: {keys:#?}"
     );
-    // Each names a file anywhere
     for key in &keys {
         assert!(
             key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'),

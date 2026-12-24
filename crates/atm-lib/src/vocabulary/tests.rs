@@ -8,7 +8,6 @@ fn info(meta: Value) -> ProjectInfo {
     serde_json::from_value(meta).unwrap()
 }
 
-/// The vocabulary of `meta`, as it is served
 fn serve(meta: Value) -> Value {
     let info = info(meta);
     json!(served(&Vocabulary::of_info(&info).unwrap(), &info))
@@ -94,7 +93,6 @@ fn a_projects_own_lists_are_served_as_atm_resolves_them() {
         .collect();
     assert_eq!(priorities, ["must", "should", "could"]);
     assert_eq!(v["default_priority"], json!("could"));
-    // Without a default: the middle one (no P2 here)
     let middle = serve(json!({"priorities": [{"id": "a"}, {"id": "b"}, {"id": "c"}]}));
     assert_eq!(middle["default_priority"], json!("b"));
 }
@@ -149,7 +147,6 @@ fn the_workflow_has_its_defaults_filled_in() {
 
 #[test]
 fn a_broken_list_is_served_as_its_default_by_a_tolerant_read() {
-    // The tolerant read leaves out what doesn't work (and reports it); what is served is the rest
     let meta =
         info(json!({"statuses": [{"id": "x", "kind": "nonsense"}], "types": [{"id": "chore"}]}));
     let (vocab, problems, usable) = Vocabulary::tolerant(&meta);

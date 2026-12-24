@@ -1,10 +1,5 @@
 import { addressOf, expect, follow, loadFixture, openDashboard, test } from './helpers';
 
-// Task keys (ADR-007, T-546; plain from creation, ADR-009): a project in the keys format stores its tasks by UUID and
-// shows them by key (ATM-10), every key the same, no draft mark; a task a merge moved says the key it had ("was
-// ATM-9"); ?task= takes a key, an earlier prefix's key, an alias or the UUID, and the address then shows the key. A
-// project from before task keys shows its IDs as it always has.
-
 const SETUP = '0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8001';
 const LOGIN = '0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8002';
 const ONBOARDING = '0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8003';
@@ -28,7 +23,6 @@ test.describe('task keys', () => {
     await follow(page, `/projects/${tasksServer.projectId}/list`);
     await expect(page.locator(`.task-card[data-id="${SETUP}"] .task-id`)).toHaveText('ATM-2');
     await expect(page.locator('.task-card .task-id')).toHaveText(['ATM-2', 'ATM-10', 'ATM-11']);
-    // A dependency by the other task's key, another project's in short
     const deps = page.locator(`.task-card[data-id="${ONBOARDING}"] .dep-link`);
     await expect(deps.nth(0)).toHaveText('ATM-10');
     await expect(deps.nth(1)).toHaveText('3f2a9c1e:0193a5b2');
@@ -46,10 +40,7 @@ test.describe('task keys', () => {
     expect(addressOf(page)).toBe(`/projects/${tasksServer.projectId}/list?task=ATM-10`);
     await expect(page.locator('#detail-panel .detail-dep-item').first()).toContainText('ATM-2');
     await expect(page.locator('#detail-related .detail-dep-item')).toContainText('ATM-11');
-    // LOGIN's number never moved: nothing said
     await expect(page.locator('#detail-moved')).toHaveCount(0);
-    // The task a merge moved (ATM-9 became ATM-11): its heading plain, the key it had said (not its old ID, T-P1-03),
-    // the other project's dependency said to be not loaded here
     await page.locator('#detail-related .detail-dep-item').click();
     await expect(page.locator('#detail-key')).toHaveText('ATM-11');
     await expect(page.locator('#detail-key .provisional')).toHaveCount(0);
@@ -63,12 +54,10 @@ test.describe('task keys', () => {
     tasksServer,
   }) => {
     tasksServer.use('keys');
-    // On load: an earlier prefix
     await page.goto(`/projects/${tasksServer.projectId}/list?task=T-10`);
     await expect(page.locator('#detail-overlay.open')).toBeVisible();
     await expect(page.locator('#detail-key')).toHaveText('ATM-10');
     await expect.poll(() => addressOf(page)).toBe(`/projects/${tasksServer.projectId}/list?task=ATM-10`);
-    // Followed links: the UUID, an alias (the key a merge moved it off), a key in lower case, one with an old ~
     for (const [ref, key] of [
       [SETUP, 'ATM-2'],
       ['ATM-9', 'ATM-11'],
@@ -85,7 +74,6 @@ test.describe('task keys', () => {
     page,
     tasksServer,
   }) => {
-    // atm finds the other project registered; the page lists it (so its page opens) but doesn't load its tasks
     tasksServer.registerForAtm('keys-other');
     tasksServer.addProject('3f2a9c1e', 'keys-other', 'Learn Forever Blog');
     await openDashboard(page, tasksServer, 'keys', { tab: 'list' });
@@ -97,13 +85,10 @@ test.describe('task keys', () => {
     await expect(other.locator('.badge')).toHaveText('in progress');
     await expect(other).toHaveAttribute('href', '/projects/3f2a9c1e?task=LFB-5');
     await expect(other).toHaveAttribute('title', /\(a task of Learn Forever Blog\)/);
-    // The list's dependency link by its key too
     await expect(page.locator(`.task-card[data-id="${ONBOARDING}"] .dep-link`).nth(1)).toHaveText('LFB-5');
-    // A click opens it in its project, its details open
     await other.click();
     await expect(page.locator('#dashboard-title')).toHaveText('Learn Forever Blog');
     await expect(page.locator('#detail-key')).toHaveText('LFB-5');
-    // On its project's own tab
     await expect.poll(() => addressOf(page)).toMatch(/^\/projects\/3f2a9c1e(\/[a-z]+)?\?task=LFB-5$/);
   });
 
@@ -139,7 +124,6 @@ test.describe('task keys', () => {
     await expect(tabs).toHaveCount(1);
     await page.locator(`#detail-panel a.detail-dep-item.foreign[data-foreign="${FOREIGN}"]`).click();
     await expect(tabs).toHaveCount(2);
-    // Its tab is its project's (ATM-754): listed here without a summary, so by its name, cut to 16 characters
     await expect(page.locator('#dashboard-title')).toHaveText(/^Learn Forever B… - /);
     await expect.poll(() => addressOf(page)).toMatch(/^\/projects\/3f2a9c1e(\/[a-z]+)?\?task=LFB-5$/);
     await expect(page.locator('#detail-key')).toHaveText('LFB-5');
@@ -158,7 +142,6 @@ test.describe('task keys', () => {
     await expect(card.locator('.draft-info')).toHaveCount(0);
 
     await follow(page, '/board');
-    // No sprint is active: the board of all tasks
     await page.getByRole('button', { name: 'All tasks' }).click();
     const board = page.locator('#all-board');
     await expect(board.locator(`.board-card[data-id="${LOGIN}"] .kanban-card-id`)).toHaveText('ATM-10');

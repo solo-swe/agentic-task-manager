@@ -1,6 +1,3 @@
-// Loading from atm serve's API (docs/multi-project-api.md): the registered projects from api/projects, each project's
-// tasks from api/v1/projects/<id>/tasks, and its other files from p/<id>/. The requests go through the client layer,
-// api/http.ts; this module reads what they return.
 import {
   browserFetch,
   fetchFile,
@@ -40,7 +37,6 @@ export const DEFAULT_PROJECT_NAME = 'Task Dashboard';
 /** The `default` workspace's projects (another workspace's: api/http.ts projectsUrl) */
 export const PROJECTS_URL = '/api/projects';
 
-// A project's summary, as the server computes it (atm-lib's types, generated: ATM-1197)
 export type { Board, BoardCard, ProjectSummary, SprintNumbers } from '$generated/api';
 
 export type BoardColumnId = keyof Board;
@@ -152,9 +148,6 @@ export function problemCount(problems: readonly string[], tally: TaskTallies | n
   return problems.length + (tally?.working.problems ?? 0);
 }
 
-/** A project's logo, as api/projects gives it: p/<id>/logo (another workspace's,
- * api/v2/workspaces/<w>/projects/<id>/logo), relative to the server's root (where the dashboard was before its pages
- * had paths, T-429); the dashboard uses it from the root, /p/<id>/logo */
 const LOGO_URL = /^(?:p\/[^/?#:]+|api\/v2\/workspaces\/[^/?#:]+\/projects\/[^/?#:]+)\/logo$/;
 
 const isProject = (p: unknown): p is ProjectEntry =>
@@ -229,7 +222,6 @@ export type ProjectsResult =
 export async function loadProjects(fetchFn: Fetch = browserFetch, since?: Validators): Promise<ProjectsResult> {
   const file = await fetchFile(projectsUrl(), fetchFn, since);
   if (file.unchanged) return file;
-  // Read as unknown all the same: an older server's answer, or a broken one, is checked entry by entry
   const data = file.data as Partial<Record<keyof WorkspaceProjects, unknown>> | null;
   const listed = data?.projects;
   return {
@@ -256,7 +248,6 @@ export function projectsFrom(list: unknown): ProjectEntry[] {
           .filter((w) => !!w && typeof w === 'object' && typeof w.path === 'string')
           .map((w) => ({ path: w.path, branch: typeof w.branch === 'string' ? w.branch : null, main: w.main === true }))
       : [],
-    // Only the server's own route: never an address elsewhere (the dashboard makes no outside requests)
     logo: typeof p.logo === 'string' && LOGO_URL.test(p.logo) ? `/${p.logo}` : null,
   }));
 }
@@ -272,7 +263,6 @@ export async function searchProjects(query: string, fetchFn: Fetch = browserFetc
   const url = searchUrl();
   const res = await fetchFn(`${url}?q=${encodeURIComponent(query)}`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  // atm's SearchResults, beside the answer's stamp; each entry checked all the same
   const data = (await res.json()) as Partial<SearchResults> | null;
   const found = new Map<string, Set<string>>();
   if (data && typeof data === 'object' && !Array.isArray(data))
@@ -313,7 +303,6 @@ export async function loadWorkspaces(fetchFn: Fetch = browserFetch): Promise<Wor
       .filter((w): w is WorkspaceEntry => !!w && typeof w === 'object' && typeof w.id === 'string' && !!w.id)
       .map((w) => {
         const entry: WorkspaceEntry = { id: w.id, projects: typeof w.projects === 'number' ? w.projects : 0 };
-        // How it looks (ATM-839), each only as a text: shown as text, never as markup
         for (const field of ['name', 'icon', 'color'] as const) {
           const value: unknown = w[field];
           if (typeof value === 'string' && value) entry[field] = value;
@@ -369,16 +358,12 @@ export function newBuildReady(pageBuild: string | undefined, server: string | nu
 
 export type LoadResult = { unchanged: true } | { unchanged: false; loaded: LoadedTasks; validators: Validators };
 
-/** GET api/v1/projects/<id>/tasks (docs/multi-project-api.md §2.5): the tasks, each with what atm derives for it,
- * and the project's meta and size, one snapshot. Read as it may come: an answer that lacks a part (an archive's has
- * only its tasks) or holds something else reads as without it. */
 type TaskViewList = Partial<Omit<TaskSnapshot, 'collection' | 'features' | 'archive' | 'problems' | 'archive_hint'>> & {
   collection?: unknown;
   features?: unknown;
   archive?: unknown;
   problems?: unknown;
   archive_hint?: unknown;
-  /** What an atm before API 4.4 served with the tasks, rather than on routes of their own (ATM-1256) */
   sprints?: SprintViews;
   releases?: unknown;
 };
@@ -389,20 +374,16 @@ export function archiveModeOf(value: unknown): ArchiveMode {
   return value === 'not_needed' ? 'not_needed' : 'kept';
 }
 
-/** The tasks of a v1 tasks response, each as stored with what atm derives for it beside its fields (T-366). The page
- * reads a task more narrowly than atm types it (lib/types.ts). */
 function viewedTasks(list: TaskViewList): Task[] {
   return Array.isArray(list.tasks)
     ? list.tasks.map((view) => (view.derived ? { ...view.task, derived: view.derived } : view.task) as Task)
     : [];
 }
 
-/** What a v1 tasks response serves with its tasks */
 function factsOf(list: TaskViewList): LoadedProject {
   const problems = Array.isArray(list.problems) ? list.problems.filter((p): p is string => typeof p === 'string') : [];
   return projectFacts(
     list.meta,
-    // atm says how big its task data is; an answer without it (none is) counts as small
     typeof list.bytes === 'number' ? list.bytes : 0,
     problems,
     isHint(list.archive_hint) ? list.archive_hint : null,
@@ -528,7 +509,6 @@ export async function findTasks(
   const answer = await request<TaskViewList>(`${v1TasksUrl(project)}?${query}`, { cache: 'no-store' }, fetchFn);
   if (answer.ok && !answer.unchanged) return { ids: new Set(viewedTasks(answer.body ?? {}).map((t) => t.id)) };
   if (!answer.ok && answer.status === 400) return { refused: answer.message };
-  // A project without an archive has nothing in it to find
   if (archived && answer.status === 404) return { ids: new Set() };
   throw new Error(answer.ok ? 'HTTP 304' : answer.status ? 'HTTP ' + answer.status : answer.message);
 }

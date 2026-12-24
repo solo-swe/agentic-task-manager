@@ -1,10 +1,3 @@
-// The details' Edit mode (docs/inbox-as-tasks-design.md §5, ATM-1171): a task's definition as a draft the form edits,
-// and the edit atm takes (`PATCH …/tasks/<key>`), what `atm task edit` takes: the fields the draft changed, and for a
-// list what to add and what to take away, worked out against what the form showed, so an edit never takes away what
-// someone else added meanwhile (CR-527). Who may edit, and when, is the collection's policy, which atm keeps; the page
-// only leaves out what it would refuse.
-// What atm takes (a field left out stays as it is, a list's entries to add and to take away) is atm's own type
-// (ATM-1195), written from atm-lib's by `cargo make types`.
 import type { TaskEditRequest } from '$generated/api';
 import type { Collection } from './collections';
 import { taskKind } from './vocab';
@@ -22,7 +15,6 @@ export interface TaskDraft {
   files: string;
 }
 
-/** The lists the draft edits, each as atm's request names its entries to add and to take away */
 const LISTS = [
   ['labels', splitLabels],
   ['dependencies', splitLines],

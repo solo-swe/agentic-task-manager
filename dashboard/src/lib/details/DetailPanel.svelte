@@ -10,19 +10,13 @@
   import TaskDetails from './TaskDetails.svelte';
   import { DetailSource } from '../detail-source.svelte';
 
-  // The task's details over the page (`?task=`): its content is `TaskDetails`, which the task's own page shows too
-  // (ATM-805). An archived task opens too (listed with "Include archived"). Read from atm by its key (ATM-1222), again
-  // with each change atm tells of (each load of the page's data)
   const shown = new DetailSource();
   $effect(() => {
     void dashboard.loadedAt;
     void shown.show(dashboard.projectId, dashboard.detailOpen ? dashboard.detailId : null, dashboard.collection);
   });
   const task = $derived(shown.current?.task);
-  // Once atm answers, the address names the task by its key (it was opened by any reference); a task opened on the
-  // Omniboard that atm says isn't there opens its project instead
   $effect(() => {
-    // Only atm's answer moves it: what the state reads to decide isn't followed
     const answered = task;
     const missing = shown.missing;
     untrack(() => {
@@ -31,14 +25,12 @@
     });
   });
   const archived = $derived(task?.derived?.archived === true);
-  // The task's own page (/projects/<id>/tasks/<key>, docs/tab-focused-layout-design.md §5.3), for a project's task
   const pageHref = $derived.by(() => {
-    void dashboard.address; // follows the address, as the dashboard's own links do
+    void dashboard.address;
     return task && !archived && dashboard.projectId
       ? taskPageAddress(currentAddress(), dashboard.projectId, taskLabel(task))
       : null;
   });
-  // As any link: in place, or a new tab with ⌘-click, Ctrl-click or a middle click (in the app, the app's tab)
   const tabs = tabActions();
   function openPage(e: MouseEvent, href: string) {
     if (wantsNewTab(e)) {
@@ -55,8 +47,6 @@
     if (e.target === e.currentTarget) dashboard.closeDetail();
   }
 
-  // Escape closes the panel when it is open and nothing else took the key (ATM-680, audit D11): a composer, a menu or
-  // a dialog that handles its own Escape keeps the panel open
   function onKeydown(e: KeyboardEvent) {
     if (e.key !== 'Escape' || e.defaultPrevented || !dashboard.detailOpen) return;
     dashboard.closeDetail();

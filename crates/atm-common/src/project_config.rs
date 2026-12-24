@@ -1,16 +1,3 @@
-//! A project's configuration (ADR-013 §5, ATM-929): `key = value`s, as its config file has them, and where the project
-//! is, which whoever opens it adds (the file scheme: the folder it found). The same for everyone working on the project.
-//! Each part's factory reads its own key and says what its value may be: atm-db the store (`store`), atm-vcs the version
-//! control (`vcs`), atm-review the review store (`reviews`); a key left out is that part's default.
-//!
-//! ```text
-//! store = json-git
-//! # store = sidedb, and store.database = atm, store.sync_interval = 60 (ADR-017)
-//! vcs = git
-//! reviews = folder
-//! # reviews = sidedb, and reviews.database = atm-reviews, reviews.sync_interval = 60 (ADR-017 §1)
-//! ```
-
 use std::path::{Path, PathBuf};
 
 use crate::ConfigValues;

@@ -1,5 +1,3 @@
-//! What the agent hasn't read (ATM-708): the inbox, and the line every command says while there is some.
-
 use std::time::Duration;
 
 use atm_common::Instant;
@@ -11,25 +9,14 @@ use super::{
     reviews, save_cursor, starting_point, watch_key, watches,
 };
 
-// What the agent has read (ATM-708) is the inbox's cursor (`WatchReader::Inbox`), beside the watch's: moved by
-// [`inbox`] and by a watch with `--once` (which ends to be read), never by a watch that runs on, whose lines go to a
-// file the agent may not read. What is past the watch's cursor but not this one was told and not read.
-
-/// How far before a cursor was written its look reads the reviews changed: the time it was written and a review's own
-/// (to the second) may disagree a little; what was seen already isn't told again.
 pub(super) const CHANGED_SLACK: Duration = Duration::from_secs(5);
 
-/// When `cursor` was written, as its store says, less [`CHANGED_SLACK`].
 pub(super) fn written_at(cursor: &WatchCursor) -> Option<Instant> {
     cursor.written.map(|written| written - CHANGED_SLACK)
 }
 
-/// A cursor, and the time the reviews changed after it are to be read from.
 type Start = (HashSet<String>, HashMap<String, Status>, Option<Instant>);
 
-/// Where the inbox starts: its own cursor; the first time, the watch's (what was told before the inbox existed counts
-/// as read, once), else from `now`. With the time it was written: only the reviews changed since can hold what is
-/// unread.
 pub(super) fn inbox_start(
     store: &dyn ReviewStore,
     watches: &dyn WatchStore,
@@ -40,7 +27,6 @@ pub(super) fn inbox_start(
         let since = written_at(&cursor);
         return Ok((cursor.seen.into_iter().collect(), cursor.statuses, since));
     }
-    // Kept at once: what a watch tells after this is unread until the inbox is read
     let (mut seen, mut statuses, since) = if let Some(watched) =
         watches.cursor(key, WatchReader::Watch)
     {
@@ -73,7 +59,6 @@ pub fn inbox(project: &Project, me: &Actor, read: bool) -> Result<Vec<ReviewEven
     let store = reviews::store(project)?;
     let now = project.now();
     let (mut seen, mut statuses, since) = inbox_start(&*store, watches(project), &key, now)?;
-    // Only the reviews changed since it was last read: cheap on every command while nothing changed
     let news = look(
         project,
         root.as_deref(),
@@ -83,8 +68,6 @@ pub fn inbox(project: &Project, me: &Actor, read: bool) -> Result<Vec<ReviewEven
         &mut seen,
         &mut statuses,
     )?;
-    // Nothing unread: a look only moves past what is passed over for good, so it is kept too, and the next command
-    // reads only what changes after this
     if read || news.is_empty() {
         save_cursor(
             watches(project),
@@ -109,7 +92,6 @@ pub fn unread_line(project: &Project, me: &Actor) -> Option<String> {
     unread_summary(&inbox(project, me, false).ok()?)
 }
 
-/// The unread line for `unread` events: the first three, and how many more; none without any.
 pub(super) fn unread_summary(unread: &[ReviewEvent]) -> Option<String> {
     if unread.is_empty() {
         return None;

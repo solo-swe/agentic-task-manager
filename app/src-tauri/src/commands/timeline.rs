@@ -1,13 +1,9 @@
-//! The timeline's commands (docs/timeline-design.md §4, ATM-816), each the REST route of the same name: a project's
-//! timeline in a window, and All projects' (each project's sprints and releases). Read only.
-
 use atm_common::{Instant, ProjectId, WorkspaceId};
 use atm_lib::timeline::{self, Bucket, ProjectsTimeline, Timeline, window_of};
 use tauri::State;
 
 use super::state::{AppError, AppState};
 
-/// The runtime's now, to the minute, as the routes take it
 fn this_minute(state: &AppState) -> Instant {
     let seconds = state.workspaces.runtime().clock().now().unix_seconds();
     Instant::from_unix_seconds(seconds - seconds.rem_euclid(60))

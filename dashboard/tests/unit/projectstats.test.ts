@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectStats } from '$generated/api';
 import { histogramOf, NO_STATS, numbersOf } from '../../src/lib/projectstats';
 
-// The project's numbers and the time per task are atm's (ATM-722: atm-lib's stats::time, tested there); the Project
-// tab reads its answer. Only the parts read are given
 const served = (stats: Record<string, unknown>, histogram: Record<string, unknown>) =>
   ({ stats, histogram }) as unknown as ProjectStats;
 

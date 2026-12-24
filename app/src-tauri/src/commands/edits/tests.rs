@@ -1,8 +1,3 @@
-//! The task commands called as the page calls them, from a mock app whose state is an atm of memory parts: a task
-//! edited, an inbox item added and moved, each as the user and answered as atm-lib has it, and each refusal as
-//! atm-lib's kind, nothing written. What a request may change, and who adds or moves an item, is atm-lib's
-//! (`edit::request`, `inbox`).
-
 use atm_lib::inbox::{self, Listing};
 use atm_lib::runtime::MemoryRuntime;
 use serde::Serialize;
@@ -13,7 +8,6 @@ use tauri::async_runtime::block_on;
 use super::super::tests::{app_on, as_json, project_id, tasks_with, workspace_id};
 use super::*;
 
-/// The kind of a refusal; a command that answered isn't one
 fn kind<T: Serialize>(result: Result<T, AppError>) -> &'static str {
     match result {
         Ok(answer) => panic!("not refused: {}", as_json(&answer)),
@@ -47,8 +41,6 @@ fn stored(atm: &MemoryRuntime) -> Value {
     json!(task)
 }
 
-/// ATM-1219: a clash settled as the user, answered with the clashes left; one settled already is a conflict, a body
-/// that isn't a settlement invalid, nothing settled
 #[test]
 fn a_clash_is_settled_as_the_user_and_answered_with_the_clashes_left() {
     use atm_common::clash::{ClashField, ClashId, ClashValue, FieldClash};
@@ -108,8 +100,6 @@ fn a_task_is_edited_as_the_user_and_answered_with_what_changed() {
     assert!(!atm_common::actor::is_agent(task["updated_by"].as_str()));
 }
 
-/// ATM-1246: an edit undone and made again as the user, each answered with the task and which change it was; nothing
-/// left to undo is not found; the changes read says what an undo and a redo would do
 #[test]
 fn a_tasks_change_is_undone_and_redone_as_the_user() {
     let atm = fixture();
@@ -174,8 +164,6 @@ fn a_tasks_change_is_undone_and_redone_as_the_user() {
     assert_eq!(kind(refused), "invalid");
 }
 
-/// A thread started as an issue, a reply in it, and its resolution, each answered with the thread as it is now and
-/// written as the user; a thread that isn't there, and a body with another field, refused
 #[test]
 fn a_tasks_conversation_is_written_as_the_user_and_answered_with_its_thread() {
     let atm = fixture();
@@ -271,7 +259,6 @@ fn what_is_refused_is_atm_libs_kind_and_writes_nothing() {
     assert_eq!(stored(&atm), before);
 }
 
-/// The inbox's items of `p1`: `[id, text, state]` each
 fn items(atm: &MemoryRuntime) -> Value {
     let page = inbox::list(&atm.member("p1").project().unwrap(), Listing::All, false).unwrap();
     let page = serde_json::to_value(&page).unwrap();
@@ -285,7 +272,6 @@ fn items(atm: &MemoryRuntime) -> Value {
     )
 }
 
-/// An inbox item added, discarded and restored, each as the user and answered with the item as it is now
 #[test]
 fn an_inbox_item_is_added_and_moved_as_the_user() {
     let atm = fixture();
@@ -323,10 +309,8 @@ fn an_inbox_item_is_added_and_moved_as_the_user() {
     }
 }
 
-/// What isn't a request, the tasks' collection, a move the page hasn't or atm-lib refuses, an item, project or workspace
-/// there isn't: each refused as atm-lib's kind, and nothing written
 #[test]
-#[allow(clippy::too_many_lines)] // reason: one table, a row per case
+#[allow(clippy::too_many_lines, reason = "one table, a row per case")]
 fn an_addition_or_a_move_refused_is_atm_libs_kind_and_writes_nothing() {
     let atm = fixture();
     let app = app_on(&atm);

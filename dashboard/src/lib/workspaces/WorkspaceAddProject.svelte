@@ -1,9 +1,4 @@
 <script lang="ts">
-  // Add project… on the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): one menu with two ways in.
-  // A project atm knows (another workspace lists it), in the app and the browser; a folder, in the app only, picked in
-  // the system's folder dialog or by its path: a folder with no project yet is set up only after a confirmation naming
-  // it. In the app, a third: another machine's projects (ATM-1038), a new machine's through the Add machine dialog, or
-  // those of a machine added before, chosen in the same dialog.
   import { Popover } from 'bits-ui';
   import { untrack } from 'svelte';
   import { inApp } from '../api/http';
@@ -21,19 +16,14 @@
     opened = false,
     onchanged,
   }: {
-    /** The workspace's ID */
     workspace: string;
-    /** The projects atm knows that it doesn't list */
     known: readonly KnownProject[];
-    /** Open as the screen shows (its address's `&add`) */
     opened?: boolean;
-    /** A change made, or refused */
     onchanged: (result: { ok: true } | { ok: false; message: string }) => Promise<void>;
   } = $props();
 
   let open = $state(untrack(() => opened));
   let path = $state('');
-  /** The folder with no project yet, waiting for the user's word to set one up */
   let setUp = $state<string | null>(null);
   let problem = $state<string | null>(null);
   let busy = $state(false);
@@ -42,7 +32,6 @@
     await onchanged(await addKnownProject(workspace, project.workspace, project.id));
   }
 
-  /** A folder picked in the system's dialog, added as a typed one is */
   async function choose() {
     if (busy) return;
     busy = true;
@@ -76,13 +65,11 @@
     await onchanged({ ok: true });
   }
 
-  // The machines added before, read each time it opens, in the app (ATM-1038)
   let machines = $state.raw<Machine[]>([]);
   $effect(() => {
     if (open && inApp) void listMachines().then((found) => (machines = found));
   });
 
-  /** The Add machine dialog for this workspace: a new machine (null), or the projects of one added before */
   function fromMachine(machine: Machine | null) {
     open = false;
     openAddMachine({ workspace, machine: machine && { id: machine.id, name: machineName(machine) } });

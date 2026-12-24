@@ -1,18 +1,12 @@
-//! ATM-715 (docs/task-review-state-machine.md §7 step 5): what `atm docs states` says of a task's moves is the table's
-//! (`Command::sources` and `destination`): every command has its row, each row the kinds the table gives it, so a change
-//! to the table fails here until the docs follow.
-
 use super::super::Command;
 use atm_common::vocabulary::Kind;
 
-/// The agent docs' states topic, as atm embeds it.
 const STATES: &str = include_str!("../../../../../docs/agent/states.md");
 
 fn kind_named(name: &str) -> Kind {
     Kind::parse(name).unwrap_or_else(|| panic!("the docs name a kind atm hasn't: {name}"))
 }
 
-/// The docs' table: (move, from, to), a row a move.
 fn documented() -> Vec<(String, Vec<Kind>, Kind)> {
     let section = STATES
         .split("## The table")
@@ -56,7 +50,6 @@ fn what_atm_docs_states_says_of_a_tasks_moves_is_the_tables() {
             command.name()
         );
     }
-    // No row for a move atm hasn't
     for (name, _, _) in &documented {
         assert!(
             Command::ALL.iter().any(|c| c.name() == name),

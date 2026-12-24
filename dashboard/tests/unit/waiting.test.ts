@@ -1,5 +1,3 @@
-// The words for who a task waits on. Who it waits on, whether it needs you and whether agent work is left are atm's
-// (atm-lib's `waiting`, its own table of cases, ATM-717): these tests give the tasks atm's values and check what shows.
 import { describe, expect, it } from 'vitest';
 import type { DerivedFacts, Kind, WaitState } from '$generated/api';
 import type { Task } from '../../src/lib/types';
@@ -30,7 +28,6 @@ describe('waitLine', () => {
   it('says who a task in review or blocked waits on, as atm says it, for how long and how many questions', () => {
     const line = (kind: Kind, w: WaitState) => waitLine(task('x', { derived: derived(kind, { waiting: w }) }), T0);
     for (const [kind, w, text] of [
-      // In its largest unit, rounded down (ATM-911)
       ['review', waiting('reviewer', 130), 'Waiting for review · 2 h'],
       ['review', waiting('reviewer', 59), 'Waiting for review · 59 m'],
       ['review', waiting('reviewer', 60), 'Waiting for review · 1 h'],
@@ -39,7 +36,6 @@ describe('waitLine', () => {
       ['blocked', waiting('unknown', 47 * 60), 'Blocked · 1 d'],
       ['blocked', waiting('unknown', 30 * 24 * 60), 'Blocked · 30 d'],
       ['review', waiting('reviewer', 0.2), 'Waiting for review · just now'],
-      // ATM-711's card: approved, or sent back, it is back with its agent, not waiting for the review
       ['review', waiting('agent', 10), 'Back with its agent · 10 m'],
       ['review', waiting('user', 5), 'Waiting on you · 5 m'],
       ['blocked', waiting('user', 125, ['a', 'b']), 'Waiting on you · 2 h · 2 questions'],
@@ -94,8 +90,6 @@ describe('needingUser', () => {
   });
 });
 
-// ATM-1221: the chips list the summary's tasks, not the page's; atm leaves out one in review through a review waiting
-// on you (ATM-640)
 describe('needsYouItems', () => {
   it('lists the summary’s tasks with why and their keys, in its order, none without an ID', () => {
     expect(

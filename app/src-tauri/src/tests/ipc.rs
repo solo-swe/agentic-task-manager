@@ -1,7 +1,3 @@
-//! The app's commands as the page calls them: through Tauri's IPC, by name, on the mock runtime with the app's own
-//! handler (`commands`, behind the page's guard). Each command's own work is its module's tests'; here, that every
-//! command the manifest lists is the one its name reaches, and what the IPC does with a call's arguments.
-
 use atm_lib::runtime::MemoryRuntime;
 use serde_json::{Value, json};
 use tauri::test::MockRuntime;
@@ -9,7 +5,6 @@ use tauri::{App, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::commands::AppState;
 
-/// The commands of build.rs's manifest, which the capability allows
 fn manifest() -> Vec<String> {
     include_str!("../../build.rs")
         .split_once("const COMMANDS: &[&str] = &[")
@@ -22,7 +17,6 @@ fn manifest() -> Vec<String> {
         .collect()
 }
 
-/// A mock app answering with the app's commands, on an atm whose `default` workspace lists `p1`, with the window `main`
 fn app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
     let store = atm_lib::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new())
         .expect("task data");
@@ -39,7 +33,6 @@ fn app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
     (app, main)
 }
 
-/// `command` called by the page in `window` with the arguments `body`: its answer, or what it refused with
 fn call(window: &WebviewWindow<MockRuntime>, command: &str, body: Value) -> Result<Value, Value> {
     tauri::test::get_ipc_response(
         window,
@@ -56,16 +49,12 @@ fn call(window: &WebviewWindow<MockRuntime>, command: &str, body: Value) -> Resu
     .map(|answer| answer.deserialize::<Value>().expect("JSON"))
 }
 
-/// Whether a refusal says the command isn't one the app has
 fn not_found(refusal: &Value) -> bool {
     refusal
         .as_str()
         .is_some_and(|text| text.contains("not found"))
 }
 
-/// Every command of the manifest is reached by its name: called without its arguments, it answers or refuses them,
-/// never "not found", as a name the app hasn't is. Left out: `restart_app` (it restarts the process) and
-/// `choose_folder` (the system's dialog, which waits for the user); `close_window`, which closes the window, last
 #[test]
 fn every_command_of_the_manifest_is_reached_by_its_name() {
     let (_app, main) = app();
@@ -83,8 +72,6 @@ fn every_command_of_the_manifest_is_reached_by_its_name() {
     }
 }
 
-/// The page names an argument in camelCase, as Tauri reads it; one missing or of the wrong type is refused naming it,
-/// before the command runs
 #[test]
 fn a_calls_arguments_are_read_by_their_names_and_types() {
     let (_app, main) = app();

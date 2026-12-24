@@ -1,4 +1,3 @@
-// What a review's page and the reviews list say of who listens to it (ATM-1157)
 import { describe, expect, it } from 'vitest';
 import { listeningNotice } from '../../src/lib/reviews/listening';
 

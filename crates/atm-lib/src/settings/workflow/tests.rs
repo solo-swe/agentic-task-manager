@@ -1,5 +1,3 @@
-//! The workflow: none until set, its type and what is given set, the rest kept, the trailer rule set or removed.
-
 use atm_common::project_info::{Branches, WorkflowType};
 use serde_json::json;
 
@@ -45,7 +43,6 @@ fn what_is_given_is_set_and_the_rest_kept() {
         meta(&p)["workflow"],
         json!({"type": "pull-request", "base": "main", "verify": false, "max_rounds": 5, "commit_template": "{id}: {name}", "shared": true, "branches": "task"})
     );
-    // Back to the shared branch: written, not removed, so the choice shows
     let shared = WorkflowChange {
         branches: Some(Branches::Shared),
         ..WorkflowChange::default()
@@ -75,7 +72,6 @@ fn a_branch_per_task_is_refused_where_the_store_keeps_the_shared_branch_only_and
         "--branches task can't be set: its tasks are kept with the work"
     );
     assert_eq!(meta(&p)["workflow"], before["workflow"], "nothing written");
-    // The shared branch, and the rest, are set as ever
     let shared = WorkflowChange {
         branches: Some(Branches::Shared),
         verify: Some(false),

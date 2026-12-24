@@ -1,11 +1,4 @@
 <script lang="ts">
-  // The sidebar's workspace switcher in the tab-focused layout (ATM-843, docs/workspaces-sidebar-design.md §4): a row of
-  // marks at the sidebar's bottom, one per workspace in their order (its icon, or its initial on its color; the others dimmed, ATM-885), the
-  // current one filled, its name and project count under the row. Pointing at a mark names it and says what waits on
-  // the user there. A click switches to it (the window shows that workspace's tabs, ATM-842); `+` opens the Workspaces
-  // screen on a new one; those that don't fit are in `⋯`. A right-click is the app's own menu (ATM-884): Edit
-  // workspace…, Move left / right, Delete workspace… (never `default`). The sidebar's sideways swipe switches too
-  // (Sidebar.svelte).
   import { DropdownMenu } from 'bits-ui';
   import type { WorkspaceEntry } from '../load';
   import { needsYou } from '../projects';
@@ -14,7 +7,6 @@
   import WorkspaceMark, { workspaceName } from '../ui/WorkspaceMark.svelte';
   import { fitting, markTitle, splitRow, waitingIn } from './switcher';
 
-  /** The row's width, in pixels: the sidebar's, less its padding */
   let { width }: { width: number } = $props();
 
   const ids = $derived(dashboard.workspaces.map((w) => w.id));
@@ -24,8 +16,6 @@
   const row = $derived(splitRow(dashboard.workspaces, dashboard.workspace, fitting(ids.length, width)));
   const plural = (n: number) => `${n} project${n === 1 ? '' : 's'}`;
 
-  // What waits on the user in each workspace: the one shown from its projects as the page has them, the others read
-  // when the pointer comes to the row (another workspace's work isn't lost from view)
   let others = $state.raw(new Map<string, number>());
   const waiting = (id: string) =>
     id === dashboard.workspace ? dashboard.projects.reduce((n, p) => n + needsYou(p), 0) : others.get(id);
@@ -46,9 +36,6 @@
   const switchTo = (id: string) => {
     if (id !== dashboard.workspace) dashboard.openWorkspace(id);
   };
-
-  // A right-click on a mark, or on a workspace in `⋯`, is the app's own right-click menu's (ATM-884,
-  // workspaces/workspace-menu.ts): `data-workspace-menu` names the workspace
 </script>
 
 {#snippet mark(workspace: WorkspaceEntry)}

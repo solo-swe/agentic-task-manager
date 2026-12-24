@@ -1,6 +1,3 @@
-// A task's conversation (docs/inbox-as-tasks-design.md §4.1, ATM-1169), as its details and cards show it (ATM-1172):
-// threads, each a first comment and its replies, oldest first. A thread is an issue while its latest `issue` says so
-// and no resolution follows it. atm decides who may write what; the page shows what it answers.
 import type { Task } from './types';
 import { taskKind } from './vocab';
 
@@ -27,7 +24,6 @@ export function threadsOf(task: Task): Thread[] {
   return threads.map(({ id, comments: entries }) => ({ id, comments: entries, issue: issueOf(entries) }));
 }
 
-/** Whether a thread's comments leave it an open issue: its latest `issue` ticked, and no resolution after it */
 function issueOf(comments: readonly Comment[]): boolean {
   let issue = false;
   for (const c of comments) {

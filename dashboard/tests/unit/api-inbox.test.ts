@@ -2,8 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Fetch } from '../../src/lib/api/http';
 import { loadAsked } from '../../src/lib/api/inbox';
 
-// The inbox's client (lib/api/inbox.ts, ATM-814) alone: the request (http's fetchFile) is faked, recording what it
-// was asked; the routes' addresses are http's, kept. The modules together: inbox.integration.test.ts
 const fakes = vi.hoisted(() => ({
   files: [] as unknown[][],
   answer: { unchanged: true } as unknown,
@@ -27,7 +25,6 @@ beforeEach(() => {
   fakes.answer = { unchanged: true };
 });
 
-// ATM-814: Asked of you, the questions other projects' inboxes ask about what this one left there
 describe('loadAsked', () => {
   const entry = { project: 'p2', project_name: 'ATM', item: { id: 'IN-4', text: 'A bug', state: 'created' } };
 

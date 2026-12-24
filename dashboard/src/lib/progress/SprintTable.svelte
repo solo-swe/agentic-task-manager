@@ -20,12 +20,9 @@
     }
   }
 
-  // Skipped tasks count as neither done nor left to do: a sprint of done and skipped tasks is 100%
   const pct = (row: { done: number; total: number; skipped: number }) =>
     row.total ? Math.round((row.done / row.total) * 100) : row.skipped ? 100 : 0;
 
-  // Closed sprints fold into one row (T-241): on a long project they are most of the table and say nothing new. One
-  // closed sprint is shown as it is. The row opens to show them; the choice lasts while the tab is open.
   const isClosed = (row: SprintForecast) => row.sprint?.state === 'closed';
   const closed = $derived(forecast.sprints.filter(isClosed));
   const folded = $derived(closed.length >= 2);
@@ -39,13 +36,11 @@
       (Number.isFinite(lastClosed) ? ` · last closed ${formatWhen(lastClosed, now)}` : ''),
   );
   const rows = $derived(folded && !expanded ? forecast.sprints.filter((s) => !isClosed(s)) : forecast.sprints);
-  // The first sprint with an estimate is the loop's next: the ones after it include its work, and the work before them
   const firstEstimated = $derived(
     forecast.sprints
       .filter((s) => s.estimate)
       .sort((a, b) => a.estimate!.minutes.likely - b.estimate!.minutes.likely)[0]?.key,
   );
-  // A sprint keeps its color wherever it is: by its place in the project's list
   const color = (key: string) => {
     const index = dashboard.sprints.sprints.findIndex((s) => s.id === key);
     return index < 0 ? 'var(--text-muted)' : phaseColor(index);

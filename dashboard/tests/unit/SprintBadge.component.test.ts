@@ -2,9 +2,6 @@ import { render } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import SprintBadge from '../../src/lib/ui/SprintBadge.svelte';
 
-// A card's sprint badge (ATM-745), shared by the Kanban and Task List cards: the sprint in its color, Backlog without
-// one, and a closed sprint's task marked as stranded (no loop takes it until it is moved)
-
 const badge = (container: HTMLElement) => container.querySelector('span.badge') as HTMLElement;
 
 describe('SprintBadge', () => {

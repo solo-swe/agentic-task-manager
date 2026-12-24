@@ -1,12 +1,3 @@
-//! A search's text (ATM-1166): an FTS5 query, the one syntax atm takes on every store. Words are all required, and
-//! `OR`, `NOT`, `AND`, `( … )`, `"a phrase"` and `prefix*` work, as in SQLite's FTS5, which the sidedb store answers
-//! it with. It is checked here, so both stores refuse the same texts, and matched here, against a task's searched
-//! fields ([`SEARCHED_FIELDS`]), for a store with no index of its own: each field alone, as sidedb's index keeps a row
-//! per field, so a task is found when one of its fields matches the whole search.
-//!
-//! A text is split into words as FTS5's default tokenizer splits it: runs of letters and digits, in any case. FTS5
-//! also drops accents (`café` finds `cafe`); the match here doesn't, so only the sidedb store does that.
-
 use crate::{Error, Result, Task};
 
 /// The fields of a task a search finds words in, on every store: its name and its description.
@@ -93,7 +84,6 @@ impl std::fmt::Display for SearchText {
     }
 }
 
-/// The words of `text`, as FTS5's default tokenizer finds them: runs of letters and digits, in lowercase.
 fn words(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -101,20 +91,15 @@ fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// A search read into what it asks: phrases joined by the operators, `NOT` binding tightest, then `AND`, then `OR`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum SearchExpression {
     Phrase(Phrase),
     And(Box<SearchExpression>, Box<SearchExpression>),
     Or(Box<SearchExpression>, Box<SearchExpression>),
-    /// The left without the right.
     Not(Box<SearchExpression>, Box<SearchExpression>),
 }
 
 impl SearchExpression {
-    /// Whether a field of these `words` matches it.
-    /// Whether a field of `entries` (each entry's words; a text is one entry) matches: a phrase within one entry, the
-    /// operators over the whole field.
     fn matches(&self, entries: &[Vec<String>]) -> bool {
         match self {
             Self::Phrase(phrase) => entries.iter().any(|words| phrase.is_in(words)),
@@ -125,8 +110,6 @@ impl SearchExpression {
     }
 }
 
-/// Words that follow each other, the last one a prefix when it ends in `*`. A bare word is a phrase of its words (a
-/// word with `_` in it is two).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Phrase {
     words: Vec<String>,
@@ -134,7 +117,6 @@ struct Phrase {
 }
 
 impl Phrase {
-    /// Whether its words follow each other in `words`. One of no words (a phrase of punctuation) is in nothing.
     fn is_in(&self, words: &[String]) -> bool {
         let Some((last, first)) = self.words.split_last() else {
             return false;
@@ -151,12 +133,9 @@ impl Phrase {
     }
 }
 
-/// A piece of a search's text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Piece {
-    /// A bare word (or `AND`, `OR`, `NOT`, which are operators in capitals only).
     Word(String),
-    /// A phrase in double quotes, `""` in it a quote.
     Quoted(String),
     Star,
     Open,
@@ -179,12 +158,10 @@ impl Piece {
     }
 }
 
-/// Whether `c` can be in a bare word: FTS5's letters, digits, `_` and every character past ASCII.
 fn in_bare_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || !c.is_ascii()
 }
 
-/// `text`'s pieces.
 fn pieces(text: &str) -> Result<Vec<Piece>> {
     let mut pieces = Vec::new();
     let mut chars = text.chars().peekable();
@@ -232,8 +209,6 @@ fn pieces(text: &str) -> Result<Vec<Piece>> {
     Ok(pieces)
 }
 
-/// A search's pieces read in order, by FTS5's grammar: `any_of` is `OR`, `all_of` `AND` (or nothing between),
-/// `without` `NOT`.
 struct Parser {
     pieces: Vec<Piece>,
     at: usize,
@@ -289,7 +264,6 @@ impl Parser {
         Ok(expression)
     }
 
-    /// A phrase, or a search in parentheses.
     fn one(&mut self) -> Result<SearchExpression> {
         let text = match self.next() {
             Some(Piece::Open) => {

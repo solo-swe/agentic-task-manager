@@ -1,9 +1,4 @@
 // @vitest-environment node
-// atm shows a task by its key wherever it names one (ATM-557). A line printed for people is labeled by the command's
-// own project or folder, `say!(by, …)`, `esay!` or `put!` (ATM-991): the project the command runs in, never a value
-// kept for the whole process. The std-named print macros only clean what they print (`crates/atm-cli/src/macros.rs`),
-// so a command printing a line that can name a task with them would show its UUID. This check holds every file of the
-// CLI to the labeled macros, but those listed below, which print nothing that names a task.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +7,6 @@ import { describe, expect, it } from 'vitest';
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const CLI = 'crates/atm-cli/src';
 
-/** The files that print with the plain macros, and why nothing they print names a task */
 const PLAIN_PRINTS: Record<string, string> = {
   'crates/atm-cli/src/macros.rs': 'the macros themselves',
   'crates/atm-cli/src/output.rs': 'the printing, which the macros call',
@@ -29,10 +23,8 @@ const PLAIN_PRINTS: Record<string, string> = {
   'crates/atm-cli/src/commands/tests.rs': 'the test that the plain macros only clean',
 };
 
-/** A plain print with something to print (`println!()` alone prints a line end), or a line emitted unlabeled */
 const PLAIN_PRINT = /\b(e?print(ln)?!\(\s*[^)\s]|output::emit\()/;
 
-/** A unit test's own file, which prints only what it asserts */
 function isTest(path: string): boolean {
   return /(^|\/)(tests|test_project)\.rs$/.test(path) || /\/tests\//.test(path);
 }

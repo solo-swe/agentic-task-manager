@@ -1,13 +1,9 @@
-//! The listing's unit tests (ATM-764, docs/documents-design.md §2): a document's title, on its text, and the listing's
-//! rules on a fake repository. The listing through git is `integration_tests`.
-
 use serde_json::Value;
 
 use super::*;
 use crate::served::list_documents;
 use atm_vcs::fake::FakeRepository;
 
-/// The paths a listing gives, in its order
 fn listed(listing: &Value) -> Vec<&str> {
     listing["documents"]
         .as_array()
@@ -33,7 +29,6 @@ fn the_documents_are_the_markdown_files_git_has_by_path_without_what_the_viewer_
     vcs.file("link.md").not_regular = true;
     vcs.file("new.md").tracked = false;
     let listing = list_documents(Some(&vcs.handle()), "").unwrap();
-    // `.env.md` is an environment file's name (`.env.*`): refused, as the viewer refuses it
     assert_eq!(listed(&listing), ["a.markdown", "b.md", "new.md"]);
     let docs = listing["documents"].as_array().unwrap();
     assert_eq!(docs[0]["title"], json!("a"));
@@ -55,7 +50,6 @@ fn a_submodules_documents_are_its_own_repositorys_and_one_not_checked_out_is_lis
     let inner = FakeRepository::with_files(&[("deep.md", "# Deep")]);
     let mut lib = FakeRepository::with_files(&[("lib.md", "# Lib")]);
     lib.submodules.push(("inner".into(), Some(inner)));
-    // A checkout git can't list (its repository broken): listed, with no documents
     let mut broken = FakeRepository::with_files(&[("lost.md", "# Lost")]);
     broken.not_a_repository = true;
     let mut vcs = FakeRepository::with_files(&[("top.md", "# Top")]);
@@ -88,7 +82,6 @@ fn submodules_are_followed_eight_deep_and_past_that_listed_without_their_documen
     }
     let listing = list_documents(Some(&deepest.handle()), "").unwrap();
     let paths = listed(&listing);
-    // The top and eight levels below it have their documents read; the ninth level's submodule is only listed
     assert_eq!(paths.len(), SUBMODULE_DEPTH + 1);
     assert_eq!(
         listing["submodules"].as_array().unwrap().len(),
@@ -106,7 +99,6 @@ fn at_most_500_by_path_and_how_many_more_the_query_matching_before_the_cut() {
     assert_eq!(listed(&all).len(), LIST_MAX);
     assert_eq!(all["more"], json!(2));
     assert_eq!(listed(&all)[0], "d0000.md");
-    // Every word, in the title or the path, any case: found though past the cut
     let found = list_documents(Some(&vcs.handle()), "  wanted LAST ").unwrap();
     assert_eq!(
         (listed(&found), found["more"].clone()),
@@ -149,7 +141,6 @@ fn the_stamp_is_each_heads_and_each_documents_path_size_time_and_tracking() {
             json!({"path": "vendor", "checked_out": false})
         )
     );
-    // A change to a file that isn't a document leaves it
     vcs.file("code.rs").data = b"changed".to_vec();
     assert_eq!(documents_stamp(Some(&vcs.handle())).unwrap(), stamp);
     vcs.file("a.md").tracked = false;
@@ -165,14 +156,10 @@ fn a_title_is_the_first_level_one_heading_atx_or_setext_else_the_files_name() {
         ("# Ends in C#\n", "Ends in C#"),
         ("Intro line\n\nThe title\n=====\n", "The title"),
         ("The title\n===  \n", "The title"),
-        // Only level one: a level-two heading, a Setext `---` and a `#hashtag` aren't titles
         ("## Not it\n\nSub\n---\n#tag\n", "notes"),
-        // Front matter first, then the heading
         ("---\ntitle: x\n# not a heading\n---\n# After\n", "After"),
-        // A heading in fenced code isn't the document's
         ("```sh\n# a comment\n```\n# Real\n", "Real"),
         ("~~~\n# a comment\n~~~\n\n# Real\n", "Real"),
-        // Indented four spaces: code, not a heading
         ("    # code\n", "notes"),
         ("#\n# \n", "notes"),
         ("", "notes"),
@@ -186,7 +173,6 @@ fn a_title_is_the_first_level_one_heading_atx_or_setext_else_the_files_name() {
     }
     assert_eq!(document_title(b"", "README.markdown"), "README");
     assert_eq!(document_title(b"", "a.b.MD"), "a.b");
-    // Capped
     let long = format!("# {}\n", "x".repeat(300));
     let title = document_title(long.as_bytes(), "a.md");
     assert_eq!(title.chars().count(), 200);

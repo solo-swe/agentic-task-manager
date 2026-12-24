@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { watchChanges, watchWorkingCopy, type ChangeNotice } from '../../src/lib/api/changes';
 import { setRemoteHomes } from '../../src/lib/api/remote';
 
-// In the app: the browser's long poll is changes-browser.test.ts
 vi.mock('../../src/lib/api/http', async (original) => ({
   ...(await original<typeof import('../../src/lib/api/http')>()),
   inApp: true,
@@ -12,7 +11,6 @@ vi.mock('../../src/lib/api/http', async (original) => ({
 describe('the app’s changes (T-506)', () => {
   afterEach(() => clearMocks());
 
-  /** The app's subscriptions, as the mock answers them: what was subscribed, ended, and each one's channel */
   function app() {
     const subscribed: string[] = [];
     const ended: number[] = [];
@@ -39,7 +37,6 @@ describe('the app’s changes (T-506)', () => {
     return { subscribed, ended, channels, slowly: (wait: () => Promise<void>) => (answer = wait) };
   }
 
-  /** A message on a channel, as Tauri delivers it (the mocks' runCallback) */
   function send(channel: number, message: ChangeNotice, index = 0) {
     const internals = (window as unknown as { __TAURI_INTERNALS__: { runCallback: (id: number, m: unknown) => void } })
       .__TAURI_INTERNALS__;
@@ -89,7 +86,6 @@ describe('the app’s changes (T-506)', () => {
     expect(seen).toEqual([]);
   });
 
-  // ATM-607: a live review's page follows the working copy by the app's push, not a timer
   it('watches a project’s working copy for a live review; each change reaches the page until it ends', async () => {
     const mock = app();
     let told = 0;
@@ -104,7 +100,6 @@ describe('the app’s changes (T-506)', () => {
     expect(told).toBe(1);
   });
 
-  // ATM-1039: a remote project's data and working copy, pushed by atm on its machine
   it('a remote project is watched on its machine, its workspace and ID there; its working copy too', async () => {
     setRemoteHomes([['atm@box', { machine: 'box', machineName: 'Build box', workspace: 'work', project: 'atm' }]]);
     const mock = app();

@@ -1,5 +1,3 @@
-//! `atm project`: the project (status here; config, workflow and logo in `project/settings.rs`). The lists of projects are `atm workspace`'s (ADR-003 §3).
-
 use std::fmt::Write;
 
 use atm_common::{BlockedOn, ProjectKey, ProjectReference, Result, TaskId};
@@ -16,19 +14,14 @@ use super::{Context, WorkingFolder, print_json};
 pub enum ProjectCommand {
     /// The overview: counts, what is in progress, in review or blocked, the next task, the file's size.
     Status {
-        /// Only this sprint's tasks (repeatable)
         #[arg(long)]
         sprint: Vec<String>,
-        /// Only the tasks with no sprint
         #[arg(long)]
         backlog: bool,
-        /// Only the tasks in this release
         #[arg(long)]
         release: Option<String>,
-        /// Only the tasks in this component
         #[arg(long)]
         component: Option<String>,
-        /// Also the counts by sprint, type and label
         #[arg(long)]
         all: bool,
     },
@@ -38,9 +31,7 @@ pub enum ProjectCommand {
     Workflow(settings::WorkflowArgs),
     /// Print, set or unset the project's logo for the dashboard (meta.logo).
     Logo {
-        /// set or unset it
         action: Option<String>,
-        /// set: the image (SVG, PNG, WebP or ICO), relative to here
         path: Option<String>,
     },
     /// The project's summary, as the dashboard's overview gets it (JSON).
@@ -49,26 +40,20 @@ pub enum ProjectCommand {
     /// The project's stats, progress and forecast, as the dashboard gets them (JSON, ATM-722).
     #[command(hide = true)]
     Stats {
-        /// Only these tasks (IDs or keys, repeatable): a view's slice
         #[arg(long = "task")]
         tasks: Vec<String>,
-        /// The period's start, in ms since 1970
         #[arg(long)]
         from: Option<i64>,
-        /// The period's end, in ms since 1970
         #[arg(long)]
         to: Option<i64>,
     },
     /// What happened in a window of time, and what is planned in it: sprints, releases, tasks started and done,
     /// reviews, inbox items; oldest first, newest last (the last 30 days by default).
     Timeline {
-        /// The window's start: a date (2026-11-01) or a time (ISO 8601); 30 days before its end by default
         #[arg(long)]
         from: Option<String>,
-        /// The window's end: a date (its whole day) or a time; now by default
         #[arg(long)]
         to: Option<String>,
-        /// Sum the tasks started and done per day or week
         #[arg(long)]
         bucket: Option<String>,
     },
@@ -86,13 +71,9 @@ pub enum KeyCommand {
     /// Print the project's key and the earlier ones that still find tasks.
     Show,
     /// Set the project's key (3 to 6 letters and digits): numbers stay, and the old key still finds each task.
-    Set {
-        /// The new key
-        key: String,
-    },
+    Set { key: String },
 }
 
-/// `atm project stats`: the project's stats, progress and forecast, as the dashboard gets them (ATM-722)
 fn stats(
     tasks: Vec<String>,
     from: Option<i64>,
@@ -110,8 +91,6 @@ fn stats(
     Ok(())
 }
 
-/// `atm project timeline` (docs/timeline-design.md §4, ATM-816): the project's timeline in a window, as the routes give
-/// it with `--json`, else a plain list, oldest first, for an agent's or a person's look back.
 fn timeline(
     from: Option<&str>,
     to: Option<&str>,
@@ -186,7 +165,6 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
             }
             let key = ProjectKey::parse(key.trim())?;
             let project = folder.project()?;
-            // A project of IDs (T-527) gets task keys now, with this key: the first migration (ADR-007 §6)
             let legacy = !atm_common::keys::keys_format(project.store().record()?);
             let current = project.store().record()?.key().cloned();
             let set = if legacy && current.as_ref() == Some(&key) {
@@ -249,14 +227,10 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
 pub enum VocabCommand {
     /// Rename a status, a type or a priority: the tasks using it, archived ones too, follow.
     Rename {
-        /// Which list: status, type or priority
         #[arg(value_parser = ["status", "type", "priority"])]
         list: String,
-        /// The entry's ID
         id: String,
-        /// Its new ID (leave out to change only its label)
         new: Option<String>,
-        /// Its new label, as the dashboard shows it
         #[arg(long)]
         label: Option<String>,
     },
@@ -295,7 +269,6 @@ fn vocab(command: VocabCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
     }
     let project = folder.project()?;
     let new = new.map(|n| TermId::parse(which, n)).transpose()?;
-    // An entry to find: one that can't be an ID of the list is none of it, said with those there are
     let from = TermId::parse(which, &id).or_else(|_| {
         let vocab = project.store().vocabulary()?;
         let ids: Vec<String> = match which {
@@ -345,8 +318,6 @@ fn vocab(command: VocabCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
     Ok(())
 }
 
-/// The status's inbox lines, for the person (ATM-760, ATM-810): the open items and the questions waiting on you here,
-/// then each other project whose inbox asks about what this one left there; none when there is nothing
 fn inbox_lines(
     open: usize,
     questions: usize,
@@ -392,21 +363,15 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
             };
             let project = folder.project()?;
             let status = status_report(project, &filters)?;
-            // Another registered project with this project's key (ADR-007 §8)
             let shared = atm_lib::check::shared_key_warning(
                 project,
                 project.store().record()?.key().map(ProjectKey::as_str),
             );
-            // When the work may be done, by the agents' pace (ATM-722): atm's forecast, the dashboard's too
             let now = project.now();
             let forecast = project_stats(project, &StatsQuery::default(), now)?.forecast;
-            // The inbox's open items (ATM-760, docs/inbox-design.md §5): a line for the person; never the loop's
             let inbox_open = atm_lib::inbox::open_count(project)?;
-            // Questions waiting on the requester (ATM-810, docs/inbox-replies-design.md §4): this project's own, and
-            // other registered projects' about what this one left there
             let questions = atm_lib::inbox::questions_waiting(project)?;
             let asked_elsewhere = atm_lib::inbox::asked_elsewhere(project).unwrap_or_default();
-            // The open reviews no one listens to (ATM-1157); reviews that can't be read name none
             let unlistened = atm_lib::review_listen::unlistened(project)
                 .map(|found| atm_lib::review_listen::references(&found))
                 .unwrap_or_default();
@@ -429,7 +394,6 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 print_json(&output);
                 return Ok(());
             }
-            // The lines for people name tasks by their keys in the project as it is now (ATM-991)
             let labels: &atm_lib::Project = project;
             let sprints = atm_common::vocabulary::Vocabulary::of_record(project.store().record()?)
                 .map(|v| {
@@ -487,7 +451,6 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
 mod glance;
 mod settings;
 pub use glance::glance;
-/// `atm project key show --json`: the key, the earlier ones that still find tasks, the task file's format.
 #[derive(Serialize)]
 struct KeyShown<'a, K, F> {
     key: K,
@@ -495,8 +458,6 @@ struct KeyShown<'a, K, F> {
     format: F,
 }
 
-/// `atm project key set --json`: the key before and now, the earlier ones, the keys migration it ran, and the
-/// projects that use the key too.
 #[derive(Serialize)]
 struct KeyChange<'a> {
     from: Option<&'a atm_common::ProjectKey>,
@@ -506,14 +467,12 @@ struct KeyChange<'a> {
     also_used_by: Vec<KeyUser<'a>>,
 }
 
-/// A project of another workspace's that uses the key too.
 #[derive(Serialize)]
 struct KeyUser<'a> {
     workspace: &'a atm_common::WorkspaceId,
     project: &'a str,
 }
 
-/// `atm project vocab rename --json`: the entry renamed in its list, and how many tasks follow it.
 #[derive(Serialize)]
 struct TermRename<'a, N> {
     list: &'a str,
@@ -527,10 +486,8 @@ struct TermRename<'a, N> {
 #[cfg(test)]
 mod tests;
 
-/// Minutes in words: `45 m`, `2 h 10 m`, `3 h`.
 fn minutes_text(minutes: f64) -> String {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    // reason: minutes of work, small and positive
     let total = minutes.max(0.0).round() as u64;
     match (total / 60, total % 60) {
         (0, m) => format!("{m} m"),
@@ -539,8 +496,6 @@ fn minutes_text(minutes: f64) -> String {
     }
 }
 
-/// `atm project status`'s forecast line (ATM-722): when the sprint the loop works on next may be done, at the agents'
-/// pace; none without a pace or anything left to estimate.
 fn forecast_line(forecast: &atm_lib::stats::Forecast) -> Option<String> {
     let pace = forecast.pace?;
     let (next, ([likely, low, high], _)) =
@@ -559,12 +514,10 @@ fn forecast_line(forecast: &atm_lib::stats::Forecast) -> Option<String> {
     ))
 }
 
-/// Text as the report has always printed it: none is `None`.
 fn or_none(text: Option<&str>) -> &str {
     text.unwrap_or("None")
 }
 
-/// ` [in another worktree, <branch>]` for an item waiting in another worktree.
 fn elsewhere(copy: Option<&OtherCopy>) -> String {
     match copy {
         None => String::new(),
@@ -577,30 +530,25 @@ fn elsewhere(copy: Option<&OtherCopy>) -> String {
     }
 }
 
-/// `what <text>` when there is text, else nothing.
 fn worded(what: &str, text: Option<&str>) -> String {
     text.filter(|t| !t.is_empty())
         .map(|t| format!("{what} {t}"))
         .unwrap_or_default()
 }
 
-/// What `atm project status --json` prints: the report, and what the CLI adds to it.
 #[derive(Serialize)]
 struct StatusOutput<'a> {
     #[serde(flatten)]
     report: &'a ProjectStatus,
-    /// Another registered project with this project's key (ADR-007 §8).
     #[serde(skip_serializing_if = "Option::is_none")]
     key_warning: Option<&'a str>,
     forecast: &'a atm_lib::stats::StatsForecast,
     inbox_open: usize,
     inbox_questions: usize,
     inbox_asked_elsewhere: Vec<QuestionsElsewhere<'a>>,
-    /// The open reviews no one listens to (ATM-1157), by number.
     unlistened_reviews: &'a [atm_common::review::ReviewRef],
 }
 
-/// Another registered project's questions about what this one left there (ATM-810).
 #[derive(Serialize)]
 struct QuestionsElsewhere<'a> {
     project: &'a str,
@@ -704,17 +652,14 @@ pub fn status_lines(status: &StatusReport, with: &StatusText) -> Vec<String> {
             "`atm project status --all` adds the counts by sprint, type and label",
         ));
     }
-    // Without a sprint line the report starts with a section, and no blank line before it
     if lines.first().is_some_and(String::is_empty) {
         lines.remove(0);
     }
     lines
 }
 
-/// What is worked on and what waits: a section each, a line per task, the name cut on a terminal.
 fn task_sections(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> Vec<String> {
     use crate::output::{Cell, DIM, Table};
-    // Each section: its title, and each task's ID, name and what follows them
     type Row<'r> = (Option<&'r str>, &'r str, String);
     let sections: [(&str, Vec<Row>); 4] = [
         (
@@ -795,7 +740,6 @@ fn task_sections(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> V
     lines
 }
 
-/// The project in short: its tasks by status, the file's size, the archive, and the archive's hint.
 fn totals(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> Vec<String> {
     use crate::output::{DIM, paint};
     let n = r.tasks;
@@ -841,8 +785,6 @@ fn totals(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> Vec<Stri
     lines
 }
 
-/// `--all`: the counts by sprint (in the project's order, the open ones marked), by type and by label (largest
-/// first).
 fn breakdowns(r: &ProjectStatus, has_sprints: bool, sprints: &[(String, String)]) -> Vec<String> {
     use crate::output::{Cell, DIM, Table};
     let mut lines = Vec::new();
@@ -857,7 +799,6 @@ fn breakdowns(r: &ProjectStatus, has_sprints: bool, sprints: &[(String, String)]
                 })
             })
             .collect();
-        // What isn't one of the sprints (the backlog) comes last
         ordered.extend(
             by_sprint
                 .iter()

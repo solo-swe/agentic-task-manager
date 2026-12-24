@@ -1,6 +1,3 @@
-// What the Workspaces screen says of a machine (docs/remote-projects-design.md §6, ATM-1042): how it is reached, the
-// state of its connection in a word or two, what atm there says of itself, and which workspaces here list projects on
-// it, and which.
 import type { LinkState, Machine, WorkspaceRemoteEntries } from '$generated/api';
 import { DEFAULT_WORKSPACE } from './api/workspace';
 import type { MachineFacts } from './api/machines';

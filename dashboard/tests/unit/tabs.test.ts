@@ -29,7 +29,6 @@ describe('a tab’s name and icon', () => {
   it('All Projects’ tabs: the project view each is, every project’s at once; the board is the Omniboard', () => {
     expect(tabEntry('all', 'projects')).toEqual({ id: 'projects', label: 'Overview', icon: 'layout-dashboard' });
     expect(tabEntry('all', 'board')).toEqual({ id: 'board', label: 'Omniboard', icon: 'square-kanban' });
-    // Every tab named and drawn
     for (const tab of OVERVIEW_TABS) {
       expect(OVERVIEW_LABELS[tab], tab).toBeTruthy();
       expect(OVERVIEW_ICONS[tab], tab).toBeTruthy();
@@ -78,12 +77,10 @@ describe('adjacent', () => {
   });
 });
 
-// The views by the sidebar's items (ATM-752, docs/sidebar-overhaul-design.md §1)
 describe('the items’ views', () => {
   it('a project’s views are its items’ in order; each view is in exactly one item', () => {
     expect(ITEMS.flatMap((item) => PROJECT_ITEM_VIEWS[item])).toEqual([...VIEWS]);
     expect(PROJECT_ITEM_VIEWS.tasks).toEqual(['kanban', 'list', 'graph']);
-    // The Timeline, an item of its own (ATM-827)
     expect(PROJECT_ITEM_VIEWS.timeline).toEqual(['timeline']);
     expect(PROJECT_ITEM_VIEWS.analysis).toEqual(['progress', 'agents']);
     for (const view of VIEWS) expect(PROJECT_ITEM_VIEWS[itemOfView(view)]).toContain(view);
@@ -92,7 +89,6 @@ describe('the items’ views', () => {
   it('All projects has five items, Tasks with the Board and the List; every overview tab is in one', () => {
     expect(Object.keys(ALL_ITEM_VIEWS)).toEqual(ALL_ITEMS);
     expect(ALL_ITEM_VIEWS.tasks).toEqual(['board', 'list']);
-    // The Timeline (ATM-818), an item of its own (ATM-827)
     expect(ALL_ITEM_VIEWS.timeline).toEqual(['timeline']);
     expect(ALL_ITEM_VIEWS.analysis).toEqual(['progress', 'agents']);
     expect(OVERVIEW_TABS.map(itemOfOverviewTab)).toEqual([

@@ -1,6 +1,3 @@
-//! Where the JSON store's files are, in the project's task folder ([`crate::folder`]): the task file, the archive and
-//! the inbox, and where an older atm left them.
-
 use std::path::{Path, PathBuf};
 
 use atm_common::inbox::{INBOX_ARCHIVE_FILE, INBOX_FILE};
@@ -25,7 +22,6 @@ pub struct Paths {
     pub collection: Collection,
 }
 
-/// A collection's task file and its archive, in the task folder: the inbox's keep the names they had (ADR-019).
 fn files_of(collection: Collection) -> (&'static str, &'static str) {
     match collection {
         Collection::Tasks => (TASKS_FILE, ARCHIVE_FILE),
@@ -57,7 +53,6 @@ impl Paths {
     }
 }
 
-/// Where task files were kept before `.agentic-task-manager/`, in the order they are looked for.
 const LEGACY_DIRS: [&str; 2] = ["docs", "."];
 /// The dashboard file an older atm put beside the task file.
 pub const DASHBOARD_FILE: &str = "tasks-dashboard.html";
@@ -91,7 +86,6 @@ pub fn legacy_files(root: &Path) -> Option<LegacyTaskFile> {
     })
 }
 
-/// The files the store reads and writes in the task folder; a repository can commit any of them as a symlink.
 const STORE_FILES: [&str; 6] = [
     TASKS_FILE,
     ARCHIVE_FILE,

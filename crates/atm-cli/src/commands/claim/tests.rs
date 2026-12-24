@@ -1,7 +1,3 @@
-//! `atm claim` on a project in memory: the live claims and the time left on each, a lease renewed or refused, what a
-//! hook's call tells and the claims its heartbeat renews, what `hold` checks before it starts a watcher, and the
-//! watcher's time on the runtime's clock, the hook's input given to the folder (its stdin is the CLI suite's).
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -23,15 +19,12 @@ fn claims(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> Result<String>
     Ok(printed())
 }
 
-/// T-1 claimed by the test's agent, an hour left; T-2 by another, ten minutes left; T-3's lease ran out.
 fn three() -> WorkingFolder<'static> {
     three_among(FakeProcesses::default()).0
 }
 
-/// The shell atm runs in, in [`with_a_shell`]
 const SHELL: u32 = 4321;
 
-/// Processes where atm runs in [`SHELL`], started an hour before the test's time
 fn with_a_shell() -> FakeProcesses {
     let started = atm_common::Instant::parse("2026-01-02T02:04:05Z").unwrap();
     FakeProcesses::default()
@@ -39,7 +32,6 @@ fn with_a_shell() -> FakeProcesses {
         .run_from(SHELL)
 }
 
-/// [`three`], among `processes`
 fn three_among(processes: FakeProcesses) -> (WorkingFolder<'static>, Arc<FakeProcesses>) {
     folder_with_records_among(
         json!([
@@ -56,9 +48,6 @@ fn three_among(processes: FakeProcesses) -> (WorkingFolder<'static>, Arc<FakePro
     )
 }
 
-/// `hold` starts its watcher, atm itself as `atm _claim-watch`, following the shell that ran atm by its pid and start
-/// time, until the time `--max` gives, renewing every third of the lease (a minute at least) or `--every`; it says
-/// so, or gives what it holds as JSON
 #[test]
 fn hold_starts_a_watcher_following_this_shell() {
     let (mut f, processes) = three_among(with_a_shell());
@@ -75,7 +64,6 @@ fn hold_starts_a_watcher_following_this_shell() {
         (&held["task"], &held["watching"]),
         (&json!("T-1"), &json!(SHELL))
     );
-    // The fake's first two pids
     assert_eq!(held["watcher"], json!(1001));
     let started = processes.started_processes();
     let arguments = |i: usize| -> Vec<String> {
@@ -112,7 +100,6 @@ fn hold_starts_a_watcher_following_this_shell() {
     );
 }
 
-/// Seconds since 1970 by the wall clock, as `--until` is
 fn wall() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -120,8 +107,6 @@ fn wall() -> f64 {
         .as_secs_f64()
 }
 
-/// While its shell lives (its pid, started when the watcher was told), the watcher tries to renew at each interval: a
-/// project it can't open is tried again until its time is up; a renewal refused (no claim to hold) ends it
 #[test]
 fn the_watcher_renews_while_its_shell_lives() {
     let shell_started = atm_common::Instant::parse("2026-01-02T02:04:05Z").unwrap();
@@ -140,7 +125,6 @@ fn the_watcher_renews_while_its_shell_lives() {
     let waited = clock.now().unix_seconds() - start;
     assert!((149..=150).contains(&waited), "never renewed: {waited}");
 
-    // A project that can't be opened (its settings name a store atm doesn't know): tried again until the time is up
     let unopened = atm_common::test_dir::TestDir::new();
     let (f, runtime) = folder_among(&unopened, with_a_shell());
     unopened.with_file(".agentic-task-manager/config", "store = cloud\n");
@@ -164,7 +148,6 @@ fn the_watcher_renews_while_its_shell_lives() {
     );
 }
 
-/// A shell whose start time can't be read, or a watcher that can't be started: refused, said why
 #[test]
 fn hold_is_refused_without_the_shells_start_or_a_watcher() {
     let mut f = three();
@@ -221,7 +204,6 @@ fn a_heartbeat_extends_your_own_lease_and_is_refused_on_anothers() {
         serde_json::from_str(&claims(&mut f, &["heartbeat", "T-1"], JSON).unwrap()).unwrap();
     assert_eq!(renewed["agent"], json!(AGENT));
     assert!(claims(&mut f, &["heartbeat", "T-2"], TEXT).is_err());
-    // As the agent named
     assert!(claims(&mut f, &["heartbeat", "T-2", "--agent", "codex:b"], TEXT).is_ok());
 }
 
@@ -270,7 +252,6 @@ fn hold_refuses_a_max_or_an_interval_out_of_range_and_a_dry_run_starts_nothing()
         claims(&mut f, &["hold", "T-1", "--max", "720"], DRY).unwrap(),
         "[dry-run] would hold the claim on T-1 while this shell runs\n"
     );
-    // Another's claim is refused before a watcher is started
     assert!(claims(&mut f, &["hold", "T-2"], TEXT).is_err());
     assert_eq!(printed(), "");
 }
@@ -284,8 +265,6 @@ fn durations_are_written_in_the_largest_units() {
     assert_eq!(format_duration(seconds(7800)), "2h 10m");
 }
 
-/// What a hook's stdin tells: the folder and the session when it names them as text; nothing from anything that isn't a
-/// JSON object, or from empty texts or values that aren't text
 #[test]
 fn a_hooks_call_is_read_from_its_json() {
     let call = |folder: Option<&str>, session: Option<&str>| HookCall {
@@ -310,8 +289,6 @@ fn a_hooks_call_is_read_from_its_json() {
     }
 }
 
-/// CLI-6.2: the hook renews its agent's own claims due for it, and nobody else's; where there is no project, nothing
-/// happens and nothing is said
 #[test]
 fn the_hook_renews_only_its_agents_due_claims() {
     let renewed = |f: &mut WorkingFolder, task: &str| {
@@ -336,11 +313,8 @@ fn the_hook_renews_only_its_agents_due_claims() {
     assert_eq!(printed(), "");
 }
 
-/// `heartbeat --auto` renews the claims of the session its hook's input names, of the agent `--agent` names before it,
-/// in the folder the input names; a folder there without a project renews nothing, and nothing is said
 #[test]
 fn the_hooks_heartbeat_renews_for_the_session_its_input_names() {
-    // Read afresh, as the heartbeat renewed them through a project of its own
     let renewed = |f: &mut WorkingFolder, task: &str| {
         f.elsewhere(f.path())
             .project()
@@ -370,8 +344,6 @@ fn the_hooks_heartbeat_renews_for_the_session_its_input_names() {
     assert!(!renewed(&mut f, "T-1"), "no project where the call ran");
 }
 
-/// ATM-823: a refused renewal ends the watch; one that failed for another reason (the store busy, git slow) is
-/// tried again, so a claim doesn't lapse during a long command over a moment's trouble
 #[test]
 fn the_watch_ends_on_a_refusal_only() {
     let cases: [(Result<()>, bool); 6] = [
@@ -387,9 +359,6 @@ fn the_watch_ends_on_a_refusal_only() {
     }
 }
 
-/// The watcher's deadline is the wall clock's (`claim hold` sets it so, whatever `ATM_NOW` says); it pauses on the
-/// runtime's clock, counting its time down by each pause: it ends at once when its time is up or its task can't be
-/// one, and after its first pause when the shell it follows is gone (no process has the largest pid).
 #[test]
 fn the_watcher_ends_when_its_time_is_up_or_its_shell_is_gone() {
     let f = three();
@@ -409,7 +378,6 @@ fn the_watcher_ends_when_its_time_is_up_or_its_shell_is_gone() {
     assert_eq!(now(), start, "no time waited");
     watch(&args("T-1", 600.0), &f);
     assert_eq!(now(), start + 60, "one pause, then the shell is gone");
-    // Less time left than an interval: it waits only that long (a fixed clock counts whole seconds)
     watch(&args("T-1", 20.0), &f);
     assert!(
         (start + 79..=start + 80).contains(&now()),

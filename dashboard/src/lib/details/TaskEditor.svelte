@@ -1,9 +1,4 @@
 <script lang="ts">
-  // The details' Edit mode (docs/inbox-as-tasks-design.md §5, ATM-1171): a task's name, description (written, or
-  // previewed as CompMD renders it), type and priority where its collection has them, labels, dependencies, related
-  // tasks and files. Saved as the user through `PATCH …/tasks/<key>` (the app's `edit_task`), with only what changed,
-  // as `atm task edit` takes it; atm decides what it takes (the collection's policy, the rules of `atm task edit`) and
-  // says why it refuses.
   import { untrack } from 'svelte';
   import { dashboard } from '../state.svelte';
   import { editTask } from '../api/task-edits';
@@ -21,17 +16,12 @@
     oncancel,
   }: {
     task: Task;
-    /** The task's collection, whose policy says which fields it has */
     collection?: Collection;
-    /** How a task it links reads (its key), as the details show it (ATM-1222: from atm's answer for the task) */
     refLabel: (id: string) => string;
-    /** Saved: atm took the edit (or there was nothing to save) */
     onsaved: () => void;
     oncancel: () => void;
   } = $props();
 
-  // The draft starts from the task as it was when Edit was pressed; what changed is measured against that, so a
-  // refresh meanwhile doesn't move the form under the user
   const before: TaskDraft = untrack(() => draftOf(task, refLabel));
   let draft = $state<TaskDraft>({ ...before });
   let preview = $state(false);

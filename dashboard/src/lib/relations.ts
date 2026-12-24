@@ -1,6 +1,3 @@
-// How a finished task ended and what it is linked to without blocking (docs/sprints-and-releases-design.md SR-2.8),
-// as atm says them (ATM-719): its resolution with the default filled in, and the links pointing at it
-// (`derived.resolution`, `related_by`, `duplicated_by`), as `atm task details` prints them.
 import type { Task } from './types';
 
 export const RESOLUTION_LABELS: Record<string, string> = {

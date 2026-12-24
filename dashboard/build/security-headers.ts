@@ -16,13 +16,10 @@ export const DEV_ADDITIONS: Sources = {
   'connect-src': ['ws://localhost:*', 'ws://127.0.0.1:*'],
 };
 
-/** atm's own part of the dev page's policy: the server's (`page_csp`'s OWN_POLICY) with DEV_ADDITIONS; the inline
- * scripts' hashes join script-src */
 const DEV_OWN: Sources = {
   'default-src': ["'none'"],
   'script-src': ["'self'", "'wasm-unsafe-eval'"],
   'style-src': ["'self'", "'unsafe-inline'"],
-  // A document's images and data from anywhere; CompMD's gate decides which load (ATM-1101)
   'img-src': ["'self'", 'data:', 'blob:', 'https:', 'http:'],
   'connect-src': ["'self'", 'https:', 'http:', 'ws://localhost:*', 'ws://127.0.0.1:*'],
   'base-uri': ["'none'"],
@@ -62,8 +59,6 @@ export function withPagePolicy(res: ServerResponse, csp: (html: string) => strin
   const contentType = () =>
     String(head?.[1]?.['content-type'] ?? head?.[1]?.['Content-Type'] ?? res.getHeader('Content-Type') ?? '');
   const isHtml = () => (html ??= /text\/html/i.test(contentType()));
-  // Node's own end and write send the head through `this.writeHead` when nothing sent it yet (`_implicitHeader`): give
-  // them back before handing over, or that call would only be held here and the response go out without its head
   const restore = () => {
     res.writeHead = writeHead as typeof res.writeHead;
     res.write = write as typeof res.write;
@@ -92,8 +87,6 @@ export function withPagePolicy(res: ServerResponse, csp: (html: string) => strin
   }) as typeof res.write;
   res.end = ((chunk?: unknown, ...rest: unknown[]) => {
     if (!isHtml()) {
-      // A 304 has no body to hash, and the browser keeps the headers it sends for what it stored: the policy without
-      // the page's hashes would block the stored page's inline scripts. The stored response's policy stands
       if ((head?.[0] ?? res.statusCode) === 304) {
         res.removeHeader('Content-Security-Policy');
         if (head?.[1])
@@ -127,10 +120,7 @@ export function securityHeaders(): Plugin {
     apply: 'serve',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        // A page is rendered again on every load, never answered with a 304: its policy is its own inline scripts'
-        // hashes, so it comes with the page
         if (/text\/html/i.test(req.headers.accept ?? '')) delete req.headers['if-none-match'];
-        // A source with a path needs the origin the browser uses
         const origin = `http://${req.headers.host ?? 'localhost'}`;
         res.setHeader('Content-Security-Policy', devCsp([], origin));
         res.setHeader('X-Content-Type-Options', 'nosniff');

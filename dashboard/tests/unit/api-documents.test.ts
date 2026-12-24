@@ -5,9 +5,6 @@ import { documentsUrl, type Fetch } from '../../src/lib/api/http';
 import { callFor } from '../../src/lib/api/ipc';
 import { setApiWorkspace } from '../../src/lib/api/workspace';
 
-// The documents' listing client (lib/api/documents.ts, ATM-766), its route and the app's command for it. The
-// transport is stubbed: fetch.
-
 afterEach(() => setApiWorkspace('default'));
 
 const answering = (body: unknown, status = 200) =>

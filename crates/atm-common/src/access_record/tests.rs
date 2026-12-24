@@ -1,6 +1,3 @@
-//! What the user opened is read from its config, in the order they opened it, and written back so; `recent.json`, from
-//! before ADR-013 and after, is read to be moved.
-
 use super::{AccessRecord, KEPT};
 use crate::{ConfigValues, ProjectId, WorkspaceId};
 
@@ -91,8 +88,6 @@ fn ids_that_arent_ids_are_left_out_and_old_ones_fall_off_the_end() {
     assert!(!kept.contains(&w("w0")), "the oldest fell off");
 }
 
-/// `recent.json` is read to be moved: its lists, or, from before ADR-013, each workspace's last project and the last
-/// workspace; what isn't an ID, or text that isn't such an object, holds nothing
 #[test]
 fn a_json_file_is_read_to_be_moved() {
     let lists = AccessRecord::from_json(

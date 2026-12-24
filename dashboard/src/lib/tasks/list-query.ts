@@ -1,6 +1,3 @@
-// The List's queries (ATM-1235): what the page's filters, search and sort ask atm's tasks route and its tally, so the
-// List loads only what it shows, a page at a time, one query per group (Hakan's answer: each group paged like a board
-// column). Pure: the list's source sends them.
 import { ACTIVE, BACKLOG, FILTER_GROUPS, sprintSelection, type Filters, type ListSort } from '../filters';
 import type { ListGroupBy } from '../list-groups';
 import type { Collection } from '../collections';

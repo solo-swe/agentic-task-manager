@@ -1,6 +1,3 @@
-//! Where a project's reviews are kept: its review store, shared by every reader and writer; a project in memory has one
-//! of its own unless it was given one.
-
 use std::sync::{Arc, Mutex};
 
 use atm_review::memory::MemoryStore as Reviews;
@@ -27,7 +24,6 @@ fn tasks() -> atm_db::MemoryStore {
     .unwrap()
 }
 
-/// A review of `tasks` by `claude:a`, `status`, of files reviewed whole
 fn review_of(tasks: &[&str], status: Status) -> CodeReview {
     let data = review_data("T", "", status, Some(Actor::from("claude:a")), Vec::new());
     let tasks = tasks
@@ -37,7 +33,6 @@ fn review_of(tasks: &[&str], status: Status) -> CodeReview {
     new_code_review(data, tasks, baseline_at(None))
 }
 
-/// [`review_of`]'s first round: files, with no change
 fn files_round() -> Increment {
     Increment {
         version: stored(None, ""),
@@ -45,8 +40,6 @@ fn files_round() -> Increment {
     }
 }
 
-/// CR-520 c15: `atm db migrate` has the project's review store convert what an older atm kept, in its history, and
-/// says what it did with each; a project without history has none of an older atm's to convert, its store not asked
 #[test]
 fn an_older_atms_reviews_are_converted_by_the_projects_store_in_its_history() {
     use super::{ReviewConversion, convert_older};
@@ -77,7 +70,6 @@ fn an_older_atms_reviews_are_converted_by_the_projects_store_in_its_history() {
     assert_eq!(convert_older(&without_history).unwrap(), []);
 }
 
-/// A store that can't list its reviews fails the migration, said why
 #[test]
 fn a_store_that_cant_list_its_reviews_fails_the_conversion() {
     let mut reviews = atm_review::MockReviewStore::new();
@@ -105,7 +97,6 @@ fn a_project_with_a_review_store_keeps_its_reviews_there_for_every_reader() {
         review_of(&["T-1"], Status::Waiting),
         &files_round(),
     );
-    // Another read, and the store itself, see it
     assert_eq!(
         store(&project)
             .unwrap()
@@ -118,8 +109,6 @@ fn a_project_with_a_review_store_keeps_its_reviews_there_for_every_reader() {
     assert_eq!(own.list(&ReviewFilter::default()).unwrap().len(), 1);
 }
 
-/// ADR-018 §7: a commit round's files aren't kept. A review is served with them derived from its commit in the
-/// project's version control, and with none without version control.
 #[test]
 fn a_review_is_served_with_its_commit_rounds_files_from_version_control() {
     let mut repo = atm_vcs::fake::FakeRepository::default();
@@ -152,8 +141,6 @@ fn a_review_is_served_with_its_commit_rounds_files_from_version_control() {
     assert_eq!(files(&without), Vec::<String>::new());
 }
 
-/// ATM-929: a project in memory given no review store has one of its own, empty at first, shared by every open of it
-/// and by no other project
 #[test]
 fn a_project_in_memory_keeps_its_reviews_in_a_store_of_its_own() {
     let atm = MemoryRuntime::of(tasks()).listing("default", "p2", tasks());

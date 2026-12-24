@@ -45,10 +45,7 @@ for (const bundle of bundles) {
       assert.deepEqual(one.labels, ['core', 'config']);
       assert.deepEqual(one.files, ['src/config.rs']);
       assert.equal(one.sprint, 'Fixture sprint');
-      assert.equal(
-        one.description,
-        '## Change\nRead `atm.toml` — the café’s settings, *all* of them.\n\n- one\n- two',
-      );
+      assert.equal(one.description, '## Change\nRead `atm.toml` — the café’s settings, *all* of them.\n\n- one\n- two');
       assert.ok(
         one.notes.some((n) => n.text === 'Kept as an old store wrote it'),
         JSON.stringify(one.notes),

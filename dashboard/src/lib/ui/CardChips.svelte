@@ -1,7 +1,4 @@
 <script lang="ts">
-  // The chips a task card shows of what describes the task (ATM-905, docs/ui-simplification-design.md §5.2): those the
-  // user's customization shows, in its order, each as text (its badge) or as color (`ChipSwatch`). Kanban's cards and
-  // the Task List's alike; the chips saying where a task stands are the card's own
   import { componentLabel, taskComponents } from '../components';
   import { availableChips, shownChips } from '../customization';
   import { customization } from '../customization.svelte';
@@ -14,10 +11,7 @@
   import LabelChips from './LabelChips.svelte';
   import PriorityBadge from './PriorityBadge.svelte';
 
-  // `compact`: Kanban's cards, one line, the labels past the first two behind a +N. `typed`: the task's collection has
-  // a priority and a kind (ATM-1172: an inbox item has neither)
   let { task, compact = false, typed = true }: { task: Task; compact?: boolean; typed?: boolean } = $props();
-  // The components' chip only with Components on (ATM-964); the priority and the kind only where the task has them
   const chips = $derived(
     shownChips(availableChips(customization.value)).filter(
       ({ chip }) => typed || (chip !== 'priority' && chip !== 'kind'),

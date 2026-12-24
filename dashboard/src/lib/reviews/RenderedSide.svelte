@@ -16,16 +16,6 @@
   import type { Side } from '$generated/api';
   import type { Chain, LineSelection } from './types';
 
-  // One side of a Markdown file in the diff viewer's rendered view (docs/code-review-design.md §3.7, ATM-574): the
-  // document viewer's own page (ATM-645: `DocumentPage`, the same paper, width, height and margin numbers), on its
-  // desk (`.doc-sheet`: the viewer's page variables and the document style picked in Settings), with the lines this
-  // side changed marked on their text and the selected chain's lines too. A comment starts as on code (ATM-650): the
-  // + of the line under the pointer, pressed (or its number), dragged over more lines or Shift-pressed; or text
-  // selected, the lines under it. Either way `onpick` says which source lines, and where their text ends on screen.
-  //
-  // Its comments (ATM-651, Hakan: "like a callout from the line, like MS Word"): a column right of the page, each chain
-  // in a balloon level with the text it is on, a line from that text to it; the comment being written too. The page is
-  // never cut for them: it stays whole, as the document viewer draws it
   let {
     doc,
     side,
@@ -44,44 +34,27 @@
     readText,
     onpick,
   }: {
-    /** The whole document, nothing folded: the final view (ATM-731) */
     whole?: boolean;
-    /** This side's chains with lines (ATM-651): each in a balloon in the margin, beside its text */
     chains?: readonly Chain[];
-    /** How a chain shows: the source view's own box, with reply, resolve and edit */
     chainBox?: Snippet<[Chain]>;
-    /** The comment being written on this side's `picking` lines: in a balloon beside them */
     composer?: Snippet;
     doc: ProjectDocument;
     side: Side;
-    /** The lines of this side the patch changed */
     changed: ReadonlySet<number>;
-    /** The selected chain's lines on this side */
     selected?: [number, number] | null;
-    /** The selected chain: its callout drawn stronger */
     selectedChain?: string | null;
-    /** The lines of this side whose comment is being written: their + stays, their text marked */
     picking?: [number, number] | null;
     label: string;
     docStyle?: string | null;
-    /** In percent (ATM-978): the page, its margin and their callouts drawn larger or smaller as a whole, laid out as at
-     * 100%, as the document viewer zooms its page; the side scrolls sideways when they are wider than it */
     zoom?: number;
-    /** A project file's address at this side's revision: the document's relative images load from it (ATM-898) */
     imageUrl?: (path: string) => string | null;
-    /** A project file as text at this side's revision: the data and documents the document's frontmatter names */
     readText?: (path: string) => Promise<string | null>;
-    /** Lines picked, and the bottom of their text on screen (a client y), where the comment box goes */
     onpick?: (picked: LineSelection, below: number) => void;
   } = $props();
 
   let pageEl = $state<HTMLElement>();
-  /** What a link to a document of the project does: the review page's, as in its comments */
   const openLink = documentLinks();
 
-  // Folded as the source view is (ATM-591): the document's top-level blocks (CompMD's, from its source lines), those
-  // near a change (or the selected chain) shown whole, the unchanged ones between them folded until opened. Each part
-  // shown is the whole document processed, its blocks only drawn, so its references and data are the document's
   const text = $derived(doc.text ?? doc.document);
   let blocks = $state.raw<Block[] | null>(null);
   $effect(() => {
@@ -89,12 +62,9 @@
     let gone = false;
     loadCompmd()
       .then(async (compmd) => {
-        // The document the page draws, its data files and packs too: without them a component that draws from them can
-        // be no block at all, and its lines are folded away
         const request = await completeRequest(compmd, source, { path, readText: read });
         if (!gone) blocks = topBlocks(processText(compmd, source, undefined, path, {}, false, request).tree);
       })
-      // CompMD can't load: the page shows the text as written, whole
       .catch(() => {
         if (!gone) blocks = [];
       });
@@ -102,10 +72,7 @@
       gone = true;
     };
   });
-  /** The folds opened, by their first line */
   let opened = $state.raw<ReadonlySet<number>>(new Set());
-  /** Each chain's lines, and those of the comment being written: their blocks are shown, never folded, so each balloon
-   * has its text beside it */
   const commented = $derived([
     ...chains.flatMap((c) => (c.anchor.lines ? [c.anchor.lines] : [])),
     ...(picking ? [picking] : []),
@@ -122,7 +89,6 @@
         : renderedParts(blocks, near, doc.lines, opened, CONTEXT),
   );
 
-  /** Where the page drew the lines, in its coordinates */
   let drawn = $state.raw<DrawnLine[]>([]);
   function placedOn({ drawn: lines }: { drawn: DrawnLine[]; rows: GutterRow[] }) {
     if (JSON.stringify(lines) !== JSON.stringify(drawn)) drawn = lines;
@@ -132,11 +98,8 @@
     opened = new Set([...opened, fold.from]);
   }
 
-  // Lines picked by their + (ATM-650): pressed on a row, the pick runs from it to the row under the pointer while the
-  // button is held; let go, it is offered for a comment
   let dragged = $state<{ at: [number, number]; lines: [number, number] } | null>(null);
   function press(lines: [number, number], extend: boolean) {
-    // Text selected before is not what this pick is about (letting go would offer it too)
     window.getSelection()?.removeAllRanges();
     const from = extend && picking ? picking : lines;
     dragged = { at: from, lines: [Math.min(from[0], lines[0]), Math.max(from[1], lines[1])] };
@@ -154,25 +117,19 @@
     const el = pageEl;
     if (!el || !onpick) return;
     const [from, to] = d.lines;
-    // The source lines as written, as the source view quotes them
     const quote = text
       .split('\n')
       .slice(from - 1, to)
       .join('\n');
-    // Under the last line's text: its lowest box drawn, else its row in the margin
     const boxes = drawn.filter((l) => l.line >= from && l.line <= to).flatMap((l) => l.rects);
     const bottom = boxes.length ? Math.max(...boxes.map((r) => r.y + r.height)) : 0;
-    // The boxes are in the page's own pixels; the screen's are those times the zoom
     onpick({ side, lines: [from, to], quote }, el.getBoundingClientRect().top + bottom * scale);
   }
-  /** The lines whose + stays: those being dragged over, else those whose comment is being written */
   const held = $derived(dragged?.lines ?? picking);
 
   const within = (r: [number, number] | null, n: number) => !!r && n >= r[0] && n <= r[1];
   const inSelected = (n: number) => within(selected, n);
   const inAnyChain = (n: number) => chains.some((c) => within(c.anchor.lines, n));
-  /** The boxes to mark: changed lines (the first of each run starts a change: n / p go to it), the lines picked for a
-   * comment, the selected chain's, and, faintly, every chain's (as Word marks the text a comment is on) */
   const marks = $derived(
     drawn
       .filter((l) => changed.has(l.line) || inSelected(l.line) || within(held, l.line) || inAnyChain(l.line))
@@ -192,7 +149,6 @@
         })),
       ),
   );
-  /** A margin's row is marked when one of its lines changed or is the chain's */
   function rowMarked(from: number, to: number) {
     for (let n = from; n <= to; n++) if (changed.has(n) || inSelected(n)) return true;
     return false;
@@ -204,7 +160,6 @@
     if (!el || !selection || selection.isCollapsed || !onpick) return;
     const box = el.getBoundingClientRect();
     const range = selection.getRangeAt(0);
-    // In the page's own pixels, as its lines were measured: the screen's over the zoom
     const rects = [...range.getClientRects()].map((r) => ({
       top: (r.top - box.top) / scale,
       bottom: (r.bottom - box.top) / scale,
@@ -213,10 +168,7 @@
     if (lines) onpick({ side, lines, quote: selection.toString() }, range.getBoundingClientRect().bottom);
   }
 
-  // ---- The margin (ATM-651) ----
-  /** The comment being written, as a balloon of its own */
   const NEW = '\u0000new';
-  /** The row the page and its margin share, and the margin itself: where the page sits in it, for the callouts */
   let rowEl = $state<HTMLElement>();
   let marginEl = $state<HTMLElement>();
   let geometry = $state<{ left: number; top: number; right: number; margin: number } | null>(null);
@@ -227,7 +179,6 @@
     if (!page || !margin || !row) return;
     const at = row.getBoundingClientRect();
     const p = page.getBoundingClientRect();
-    // In the row's own pixels, where the balloons and callouts are drawn: the screen's over the zoom
     const next = {
       left: (p.left - at.left) / scale,
       top: (p.top - at.top) / scale,
@@ -239,20 +190,16 @@
   $effect(() => {
     const row = rowEl;
     if (!row || typeof ResizeObserver === 'undefined') return;
-    // The row, the page and the margin: any of them resized moves where a callout starts or ends
     const sized = new ResizeObserver(() => measureRow());
     for (const el of [row, pageEl, marginEl]) if (el) sized.observe(el);
     measureRow();
     return () => sized.disconnect();
   });
-  // The page drew its lines again (a fold opened, the window resized): where it sits may have moved too
   $effect(() => {
     void drawn;
     measureRow();
   });
 
-  /** Where a range's text starts: the right end of its first visual line, and that line's middle, in the page's
-   * coordinates; none when none of it is drawn */
   function anchorOf(lines: [number, number]): { x: number; y: number } | null {
     const rects = drawn.filter((l) => l.line >= lines[0] && l.line <= lines[1]).flatMap((l) => l.rects);
     if (!rects.length) return null;
@@ -261,11 +208,8 @@
     const height = Math.max(...first.map((r) => r.height));
     return { x: Math.max(...first.map((r) => r.x + r.width)), y: top + height / 2 };
   }
-  /** Each balloon's height as drawn, by its id: the next one goes under it when they would overlap */
   let heights = $state<Record<string, number>>({});
   const GAP = 8;
-  /** The balloons in the margin, top to bottom: each level with its text (its first line a little above the text's
-   * middle), pushed down only past the one above it; the comment being written among them */
   const balloons = $derived.by(() => {
     if (!geometry) return [];
     const g = geometry;
@@ -284,16 +228,11 @@
       return { ...e, top, from: { x: g.left + e.anchor.x + 4, y } };
     });
   });
-  /** The margin as tall as its last balloon, so the row grows for one below the page's end */
   const marginHeight = $derived(balloons.length ? Math.max(...balloons.map((b) => b.top + (heights[b.id] ?? 64))) : 0);
   const hasMargin = $derived(chains.length > 0 || (!!picking && !!composer));
 
-  // ---- Zoom (ATM-978) ----
   const scale = $derived(zoom / 100);
-  /** The row at 100%: the page, at its paper's fixed width (ATM-983), and the margin beside it; as tall as it lays out
-   * (a transform doesn't change either) */
   let natural = $state({ width: 0, height: 0 });
-  /** Drawn at another size than its own: the row is scaled, in a frame of the size it is drawn at */
   const scaled = $derived(zoom !== 100 && natural.width > 0);
   $effect(() => {
     const row = rowEl;

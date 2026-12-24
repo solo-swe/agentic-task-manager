@@ -3,8 +3,6 @@ import { describe, expect, it } from 'vitest';
 import ChainFilterToggle from '../../src/lib/reviews/ChainFilterToggle.svelte';
 import { chain } from './review-components.helpers';
 
-// Which of a review's threads its panel shows (lib/reviews/ChainFilterToggle.svelte, CR-487 c12): all, open or
-// resolved, each counted over every chain given, the review's own and the files' alike
 const CHAINS = [chain('t1', 'src/a.rs'), chain('t2', null), chain('t3', 'src/b.rs', true), chain('t4', null, true)];
 
 const said = (container: HTMLElement) =>

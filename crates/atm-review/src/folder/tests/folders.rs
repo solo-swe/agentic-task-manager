@@ -1,7 +1,3 @@
-//! The folder store in a test's own task folder, outside git: reviews kept and read back by another store, the
-//! counter, reviews of two clones sharing a number, folders it can't read or that are links, what it reports and
-//! keeps, and every store's promises (`store_contract`).
-
 use std::path::Path;
 
 use super::super::format::{self, ReviewRecord};
@@ -24,11 +20,9 @@ fn agent() -> Actor {
 fn hakan() -> Actor {
     Actor::from("Hakan Serce")
 }
-/// A commit as atm records it, a full ID (ATM-659)
 fn base() -> String {
     "a1".repeat(20)
 }
-/// The working copy on a1…, changing src/a.rs: a round that stores its change
 pub(super) fn first_round() -> Increment {
     stored_round(
         Some(&base()),
@@ -36,7 +30,6 @@ pub(super) fn first_round() -> Increment {
         &agent(),
     )
 }
-/// A review of the working copy on a1…, and its first round ([`first_round`])
 pub(super) fn new_review(title: &str) -> (CodeReview, Increment) {
     let mut review = opened(
         title,
@@ -49,7 +42,6 @@ pub(super) fn new_review(title: &str) -> (CodeReview, Increment) {
     review.data.reviewers = vec![hakan()];
     (review, first_round())
 }
-/// `new` kept in `store`, as given: its header
 pub(super) fn keep(
     store: &mut (impl ReviewStore + ?Sized),
     new: &(CodeReview, Increment),
@@ -112,7 +104,6 @@ fn a_review_is_kept_in_its_folder_and_read_back_by_another_store() {
     let review_md = std::fs::read_to_string(folder.join("review.md")).unwrap();
     assert!(format::is_current(&review_md), "{review_md}");
 
-    // Another store (another process) reads the same
     let again = FileStore::open(&task_dir).unwrap();
     let review = served(&again, &cr).unwrap();
     assert_eq!(review.header.status, Status::Waiting);
@@ -135,8 +126,6 @@ fn a_review_is_kept_in_its_folder_and_read_back_by_another_store() {
     assert_eq!(again.problems().unwrap(), Vec::<String>::new());
 }
 
-/// ATM-674, audit R10: a round's diff is written before its JSON, so a round stopped between the two leaves no round
-/// without its diff: here its diff can't be written (a folder is in its place), and no round 2 is there
 #[test]
 fn a_round_whose_diff_cant_be_written_is_no_round() {
     let dir = TestDir::new();
@@ -156,8 +145,6 @@ fn a_round_whose_diff_cant_be_written_is_no_round() {
     assert_eq!(served(&again, &header.reference).unwrap().rounds.len(), 1);
 }
 
-/// ADR-018 §4.1 (ATM-1071): a commit round is its JSON alone, no diff written; read back as written, and its stored
-/// diff none
 #[test]
 fn a_commit_round_is_kept_with_no_diff() {
     let dir = TestDir::new();
@@ -183,7 +170,6 @@ fn a_commit_round_is_kept_with_no_diff() {
         .join("rounds");
     assert!(rounds.join("2.json").is_file());
     assert!(!rounds.join("2.diff").exists(), "no diff stored");
-    // Nor the files it changed: derived from its commits when read (ADR-018 §7)
     let stored = std::fs::read_to_string(rounds.join("2.json")).unwrap();
     assert!(!stored.contains("\"files\""), "{stored}");
     let again = FileStore::open(&task_dir).unwrap();
@@ -222,13 +208,10 @@ fn outside_git_the_counter_is_in_the_reviews_folder() {
     assert_eq!(keep(&mut store, &new_review("two")).unwrap().number, 2);
 }
 
-/// ATM-987: a store opened only to read has no git to ask where the clone counts, so it numbers no review and
-/// writes nothing
 #[test]
 fn a_store_opened_to_read_numbers_no_review() {
     let dir = TestDir::new();
     let task_dir = dir.path().join(".agentic-task-manager");
-    // Without its git, it can't number one; without its clock either, it stamps nothing
     let without_git = FileStore::open(&task_dir)
         .unwrap()
         .with_clock(fixed_clock());
@@ -243,7 +226,6 @@ fn a_store_opened_to_read_numbers_no_review() {
     }
 }
 
-/// ATM-987: a store opened to read, without its clock, changes no review: refused before anything is written
 #[test]
 fn a_store_opened_to_read_changes_no_review() {
     let dir = TestDir::new();
@@ -279,8 +261,6 @@ fn a_store_opened_to_read_changes_no_review() {
     );
 }
 
-/// A review written as another clone would have, with its own number: its folder's files, its first round's
-/// included.
 fn plant(task_dir: &Path, number: u32, title: &str, created: &str) -> ReviewHeader {
     let (mut review, first) = new_review(title);
     review.data.summary = Markdown::new("");
@@ -305,8 +285,6 @@ fn plant(task_dir: &Path, number: u32, title: &str, created: &str) -> ReviewHead
     crate::wire::review(&record.review).header
 }
 
-/// CR-520 c15: a folder an older atm wrote is read once `atm db migrate` converted it; until then it is unreadable,
-/// saying so, and the others are read
 #[test]
 fn a_folder_an_older_atm_wrote_is_unreadable_until_it_is_migrated() {
     let dir = TestDir::new();
@@ -358,7 +336,6 @@ fn two_clones_cr_8_are_cr_8_1_and_cr_8_2_and_cr_8_names_both() {
             .id,
         later.id
     );
-    // The model read the same way is under the reference the store gives it, with its ID and number
     let model = store.review(&ReviewRef("CR-8.1".into())).unwrap();
     let identity = model.identity();
     assert_eq!(
@@ -380,12 +357,10 @@ fn two_clones_cr_8_are_cr_8_1_and_cr_8_2_and_cr_8_names_both() {
         both.contains("CR-8.1 (Theirs)") && both.contains("CR-8.2 (Mine)"),
         "{both}"
     );
-    // The next number is past them all
     let mut store = store;
     assert_eq!(keep(&mut store, &new_review("next")).unwrap().number, 9);
 }
 
-// ATM-1113: a review is found from the folders its reference or ID names, with the reference a full read gives it
 #[test]
 fn a_review_is_found_by_its_reference_or_its_id_with_the_reference_its_number_gives() {
     let dir = TestDir::new();
@@ -406,7 +381,6 @@ fn a_review_is_found_by_its_reference_or_its_id_with_the_reference_its_number_gi
         matches!(missing, atm_common::Error::NotFound(_)),
         "{missing}"
     );
-    // Neither a number nor an ID's tag: looked for in every folder, and none is it
     let neither = served(&store, &ReviewRef("CR-x".into())).unwrap_err();
     assert!(
         matches!(neither, atm_common::Error::NotFound(_)),
@@ -494,14 +468,12 @@ fn a_symlinked_reviews_folder_or_review_is_refused() {
     );
 }
 
-/// A store on a fresh task folder outside git, and the folder (kept while the store is used).
 fn fresh() -> (TestDir, FileStore) {
     let dir = TestDir::new();
     let store = file_store(&dir.path().join(".agentic-task-manager"));
     (dir, store)
 }
 
-/// The folder's revision moves with each file a change writes, without reading a review; an empty folder's is nothing
 #[test]
 fn the_revision_moves_when_a_review_changes() {
     let (_dir, mut store) = fresh();
@@ -513,7 +485,6 @@ fn the_revision_moves_when_a_review_changes() {
     assert_ne!(store.revision(), created);
 }
 
-/// `header`'s review poked by Hakan: the poke's ID
 fn poke(store: &mut FileStore, header: &ReviewHeader) -> atm_common::review::CommentId {
     let review = store.review(&header.reference).unwrap();
     start_chain(
@@ -528,7 +499,6 @@ fn poke(store: &mut FileStore, header: &ReviewHeader) -> atm_common::review::Com
     .comment
 }
 
-/// A poke is kept on the review as a comment of its own
 #[test]
 fn a_poke_is_kept_on_the_review() {
     let (_dir, mut store) = fresh();
@@ -540,7 +510,6 @@ fn a_poke_is_kept_on_the_review() {
     assert_eq!(comment.content.kind, CommentKind::Poke);
 }
 
-/// A round file that can't be read makes its review one that can't be read, saying which
 #[test]
 fn a_review_with_a_round_that_cant_be_read_says_why() {
     let (_dir, mut store) = fresh();
@@ -554,8 +523,6 @@ fn a_review_with_a_round_that_cant_be_read_says_why() {
     assert!(read.is_err(), "{read:?}");
 }
 
-/// The commit that added a review is the first in its history to have the review's header file, named as git names
-/// it; none before it is committed
 #[test]
 fn the_commit_adding_a_review_is_found_by_its_header_file() {
     let (_dir, mut store) = fresh();
@@ -578,7 +545,6 @@ fn the_commit_adding_a_review_is_found_by_its_header_file() {
     );
 }
 
-/// Without the runtime's git, no commit is looked for
 #[test]
 fn a_store_without_git_finds_no_commit_adding_a_review() {
     let (_dir, mut store) = fresh();
@@ -600,8 +566,6 @@ fn a_store_shows_its_folder() {
     );
 }
 
-/// A rewrite is a file of `rewrites/`, named by its heads; one that isn't a rewrite (malformed, a commit ID that isn't
-/// a full one, a symlink, another kind of file) is left out, the rest still read
 #[test]
 fn rewrites_are_files_beside_the_reviews_and_what_isnt_one_is_left_out() {
     use crate::code_review::Rewrite;
@@ -628,7 +592,6 @@ fn rewrites_are_files_beside_the_reviews_and_what_isnt_one_is_left_out() {
     assert_eq!(store.rewrites().unwrap(), [kept]);
 }
 
-/// Every store's promises (`store_contract`), kept by the folder's
 mod contract {
     use super::fresh;
     use crate::store_contract as contract;
@@ -756,7 +719,6 @@ fn other_entries_in_the_reviews_folder_are_left_alone() {
     std::fs::write(task_dir.join("reviews/CR-2-abcd"), "a file, not a folder").unwrap();
     let store = FileStore::open(&task_dir).unwrap();
     assert_eq!(store.list(&ReviewFilter::default()).unwrap().len(), 1);
-    // A file named like a review's folder can't be read as one, and is reported
     let problems = store.problems().unwrap();
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].starts_with("CR-2-abcd: "), "{problems:?}");
@@ -767,7 +729,6 @@ fn a_review_atm_cant_read_is_kept_with_its_folder_its_reference_and_why() {
     let dir = TestDir::new();
     let task_dir = dir.path().join(".agentic-task-manager");
     plant(&task_dir, 1, "Fine", "2026-11-17T03:00:00Z");
-    // A status a newer atm wrote, and a review.md that isn't one
     let newer = plant(&task_dir, 13, "Newer", "2026-11-17T03:00:00Z");
     let newer_md = task_dir
         .join("reviews")
@@ -794,7 +755,6 @@ fn a_review_atm_cant_read_is_kept_with_its_folder_its_reference_and_why() {
     );
     assert!(unreadable[0].problem.contains("frozen"), "{unreadable:?}");
     assert_ne!(unreadable[1].problem, "");
-    // The readable one is still listed; a store with none unreadable has none
     assert_eq!(store.list(&ReviewFilter::default()).unwrap().len(), 1);
     let empty = TestDir::new();
     let none = FileStore::open(&empty.path().join(".agentic-task-manager")).unwrap();
@@ -807,7 +767,6 @@ fn a_review_folder_without_review_md_or_with_a_bad_round_is_reported() {
     let task_dir = dir.path().join(".agentic-task-manager");
     let reviews = task_dir.join("reviews");
     std::fs::create_dir_all(reviews.join("CR-1-aaaa")).unwrap();
-    // A second round, as each review's `rounds/2.json` says it
     let second = |number: u32, title: &str, json: &str| {
         let planted = plant(&task_dir, number, title, "2026-11-17T03:00:00Z");
         let rounds = reviews
@@ -820,7 +779,6 @@ fn a_review_folder_without_review_md_or_with_a_bad_round_is_reported() {
         format!(r#"{{"commit":"{commit}","note":"","by":"a","at":"{at}","version":1}}"#)
     };
     let full = "c3".repeat(20);
-    // Its commit not a full ID (ATM-659: it would reach git), its time not one, not JSON, neither a commit nor a diff
     let short = second(2, "Short commit", &round("abc", "2026-11-17T03:00:00Z"));
     let undated = second(5, "Undated round", &round(&full, "t"));
     let broken = second(3, "Broken round", "{");
@@ -829,7 +787,6 @@ fn a_review_folder_without_review_md_or_with_a_bad_round_is_reported() {
         "No change",
         r#"{"note":"","by":"a","at":"2026-11-17T03:00:00Z","version":1}"#,
     );
-    // Files there that aren't a round's are no round
     let fine = plant(&task_dir, 4, "Fine", "2026-11-17T03:00:00Z");
     let fine_rounds = reviews.join(folder_name(4, &fine.id)).join("rounds");
     std::fs::write(fine_rounds.join("3.diff"), "").unwrap();
@@ -927,10 +884,8 @@ fn the_counter_is_never_behind_the_folder_nor_the_folder_behind_the_counter() {
     let (dir, mut store) = fresh();
     let reviews = dir.path().join(".agentic-task-manager/reviews");
     std::fs::create_dir_all(&reviews).unwrap();
-    // A counter ahead of the folders (a review made in another worktree): its number is taken
     std::fs::write(reviews.join("counter.json"), "{\"next_number\": 5}\n").unwrap();
     assert_eq!(keep(&mut store, &new_review("five")).unwrap().number, 5);
-    // A counter that can't be read counts from the folders
     std::fs::write(reviews.join("counter.json"), "not json").unwrap();
     assert_eq!(keep(&mut store, &new_review("six")).unwrap().number, 6);
     let counter = std::fs::read_to_string(reviews.join("counter.json")).unwrap();
@@ -945,7 +900,6 @@ fn outside_git_only_the_folders_own_reviews_are_listed_with_no_branch() {
     let found = store.listed(&ReviewFilter::default()).unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].branch, None);
-    // No reviews folder yet: nothing, not an error
     let empty = TestDir::new();
     let none = FileStore::open(&empty.path().join(".agentic-task-manager")).unwrap();
     assert_eq!(none.listed(&ReviewFilter::default()).unwrap().len(), 0);
@@ -964,7 +918,6 @@ fn a_symlinked_task_folder_or_file_of_a_review_is_refused() {
         Err(atm_common::Error::Refused(_))
     ));
 
-    // A review whose review.md, or whose rounds folder, is a symlink: reported, not read
     let task_dir = dir.path().join("project/.agentic-task-manager");
     let outside = dir.path().join("outside.md");
     let header = plant(&task_dir, 1, "Linked file", "2026-11-17T03:00:00Z");

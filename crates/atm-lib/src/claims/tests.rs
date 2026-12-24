@@ -5,20 +5,16 @@ use serde_json::{Map, Value, json};
 use super::*;
 use crate::runtime::MemoryRuntime;
 
-/// The tests' now: 2026-05-01T08:00:00Z
 const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
 
-/// `seconds` from now (before it, when negative)
 fn from_now(seconds: i64) -> Instant {
     Instant::from_unix_seconds(NOW.unix_seconds() + seconds)
 }
 
-/// The tests' task's ID
 fn t1() -> atm_common::TaskId {
     atm_common::TaskId::parse("T-1").unwrap()
 }
 
-/// A time as the tests write it
 fn at(text: &str) -> Instant {
     Instant::parse(text).expect("a time")
 }
@@ -28,7 +24,10 @@ fn the_tests_now_is_the_one_written() {
     assert_eq!(NOW.to_string(), "2026-05-01T08:00:00Z");
 }
 
-#[allow(clippy::needless_pass_by_value)] // reason: the tests build the claims inline, with json!
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "the tests build the claims inline, with json!"
+)]
 fn project(claims: Value, actor: &str) -> Project {
     let task = |v: Value| serde_json::from_value::<atm_common::Task>(v).unwrap();
     let store = MemoryStore::new(
@@ -44,7 +43,6 @@ fn project(claims: Value, actor: &str) -> Project {
         .with_actor(Some(actor.into()))
 }
 
-/// A claim taken `claimed` seconds from now, its lease running out `until` seconds from now
 fn claim(agent: &str, claimed: i64, until: i64) -> Value {
     json!({
         "task": "T-1", "agent": agent,
@@ -61,7 +59,6 @@ fn a_heartbeat_renews_the_holders_claim_from_now_and_refuses_anyone_elses() {
         renewed.claim.lease_expires_at(),
         Some(at("2026-05-01T10:00:00Z"))
     );
-    // The renewal is written to the local record, as it is returned
     assert_eq!(
         p.local_record()
             .read()
@@ -82,7 +79,6 @@ fn a_heartbeat_renews_the_holders_claim_from_now_and_refuses_anyone_elses() {
 
 #[test]
 fn the_watchers_renewal_needs_a_claim_still_held_at_now() {
-    // Running out this very second: no longer held
     let mut ending = project(json!({"T-1": claim("alice", -60, 0)}), "alice");
     assert_eq!(
         renew_lease(&mut ending, &t1(), false)
@@ -109,7 +105,6 @@ fn a_heartbeat_on_a_lease_that_ran_out_says_so() {
 fn only_claims_ten_minutes_old_are_renewed_by_the_auto_heartbeat() {
     let mut fresh = project(json!({"T-1": claim("alice", -60, 600)}), "alice");
     assert_eq!(renew_due_claims(&mut fresh).unwrap().len(), 0);
-    // Ten minutes exactly: due
     let mut old = project(
         json!({"T-1": claim("alice", -i64::try_from(AUTO_RENEW_AFTER.as_secs()).unwrap(), 600)}),
         "alice",
@@ -118,7 +113,6 @@ fn only_claims_ten_minutes_old_are_renewed_by_the_auto_heartbeat() {
     assert_eq!(renewed[0].renewed_at(), Some(at("2026-05-01T08:00:00Z")));
     let mut other = project(json!({"T-1": claim("alice", -700, 600)}), "bob");
     assert_eq!(renew_due_claims(&mut other).unwrap().len(), 0);
-    // A renewal ten minutes ago counts, not the start
     let mut renewed_lately = project(
         json!({"T-1": {"agent": "alice", "claimed_at": from_now(-7000), "renewed_at": from_now(-60), "lease_expires_at": from_now(600)}}),
         "alice",
@@ -126,7 +120,6 @@ fn only_claims_ten_minutes_old_are_renewed_by_the_auto_heartbeat() {
     assert_eq!(renew_due_claims(&mut renewed_lately).unwrap().len(), 0);
 }
 
-/// A project whose task is worked on by `worker`, its heartbeat `beat` (none: its store keeps none, as `json-git`)
 fn worked_on(worker: &str, beat: Option<Value>, actor: &str) -> Project {
     let mut fields = json!({
         "id": "T-1", "status": "in_progress", "worker": {"who": worker, "since": from_now(-7200)}
@@ -146,7 +139,6 @@ fn worked_on(worker: &str, beat: Option<Value>, actor: &str) -> Project {
         .with_actor(Some(actor.into()))
 }
 
-/// The heartbeat of the tests' task as `p`'s store has it now
 fn heartbeat_of(p: &Project) -> Option<Heartbeat> {
     p.runtime()
         .open_project(&p.address().unwrap())
@@ -158,13 +150,10 @@ fn heartbeat_of(p: &Project) -> Option<Heartbeat> {
         .copied()
 }
 
-/// ATM-1085: every command renews the heartbeat of the tasks its agent works on once it is ten minutes old, where the
-/// store keeps one; another's, a fresh one, a watch's still listening, and a store keeping none are left alone
 #[test]
 fn the_auto_heartbeat_renews_a_workers_heartbeat_ten_minutes_old() {
     let beat = |ago: i64, from: &str| Some(json!({"at": from_now(-ago), "from": from}));
     let renewed = beat(0, "command");
-    // (worker, its heartbeat, who runs the command, the heartbeat after)
     let cases = [
         ("alice", beat(600, "command"), "alice", renewed.clone()),
         ("alice", beat(599, "command"), "alice", beat(599, "command")),

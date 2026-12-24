@@ -9,7 +9,6 @@ import {
   formatWhen,
 } from '../../src/lib/format';
 
-// ATM-911: how long, in its largest whole unit, rounded down, at each boundary
 const MIN = 60;
 const H = 3600;
 const D = 86_400;

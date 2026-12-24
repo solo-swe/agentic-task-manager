@@ -1,6 +1,3 @@
-//! `atm task add` and `atm task note` on a project in memory: what they read beyond atm-lib (the files options name),
-//! what they print, and that a refusal or a dry run writes nothing.
-
 use atm_common::test_dir::TestDir;
 use serde_json::{Value, json};
 
@@ -218,8 +215,6 @@ fn a_json_file_that_isnt_a_list_of_tasks_is_refused_and_adds_nothing() {
     assert_eq!(stored(&mut f), json!([]));
 }
 
-/// An entry's field of the wrong type refuses the file, saying which, why and where in the file, a usage error; the
-/// options' sprint and release are read as IDs, empty for none
 #[test]
 fn an_entry_of_the_wrong_type_or_an_option_that_isnt_an_id_is_refused_and_adds_nothing() {
     let dir = TestDir::new();
@@ -236,7 +231,6 @@ fn an_entry_of_the_wrong_type_or_an_option_that_isnt_an_id_is_refused_and_adds_n
             2
         )
     );
-    // The same in a file of {"tasks": [...]}
     dir.with_file(
         "listed.json",
         r#"{"tasks": [{"name": "B", "labels": [true]}]}"#,
@@ -281,8 +275,6 @@ fn an_entry_of_the_wrong_type_or_an_option_that_isnt_an_id_is_refused_and_adds_n
     assert!(added.get("sprint").is_none() && added.get("release").is_none());
 }
 
-/// A type or priority that can't be an ID is none of the project's, said with those there are, and adds nothing; a
-/// description file that can't be read refuses the task
 #[test]
 fn a_type_or_priority_that_cant_be_one_is_said_with_those_there_are() {
     let dir = TestDir::new();
@@ -356,7 +348,6 @@ fn a_note_s_dry_run_and_refusals_write_nothing() {
         task(&mut f, &["note", "T-1", "x"], DRY).unwrap(),
         "[dry-run] would add a note to T-1\n"
     );
-    // An unknown task is refused by the dry run too
     assert!(task(&mut f, &["note", "T-9", "x"], DRY).is_err());
     let long = "x".repeat(20_001);
     assert!(task(&mut f, &["note", "T-1", &long], TEXT).is_err());

@@ -3,7 +3,6 @@ import { ACTIVE, BACKLOG, emptyFilters, type Filters } from '../../src/lib/filte
 import { NO_SPRINTS, type SprintModel } from '../../src/lib/sprints';
 import { groupQuery, listQuery, pageQuery, questionQuery } from '../../src/lib/tasks/list-query';
 
-// The List's queries (lib/tasks/list-query.ts, ATM-1235): what the page's filters, search and sort ask atm's tasks route
 const withSprints = {
   ...NO_SPRINTS,
   sprints: [
@@ -43,7 +42,6 @@ describe('listQuery', () => {
     expect(asked(' atm-12 ', meta)).toBe('only=atm-12');
     expect(asked('OLD-3', meta)).toBe('only=OLD-3');
     expect(asked('0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', meta)).toBe('only=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b');
-    // Before task keys, an ID; another project's key or a word is searched
     expect(asked('T-002')).toBe('only=T-002');
     expect(asked('SDB-12', meta)).toBe('search=SDB-12');
     expect(asked('parser', meta)).toBe('search=parser');

@@ -1,6 +1,3 @@
-//! What atm reads of a task, field by field: each as its own type, absent when the task doesn't have it or holds
-//! something else there (`atm doctor` says so). The rules read a task through these.
-
 use super::mentions::mentioned_paths;
 use super::{
     BlockedOn, CodeReviewLink, Collaborator, HistoryEntry, Note, Question, ReviewMode, ReviewState,
@@ -13,17 +10,14 @@ use crate::ids::{
 use crate::vocabulary::{Kind, Vocabulary};
 use crate::{Actor, Instant, Person, PullRequestRef};
 
-/// A list field's entries, none when the task has none.
 fn entries<T>(list: Option<&Vec<T>>) -> std::slice::Iter<'_, T> {
     list.map_or([].iter(), |list| list.iter())
 }
 
-/// A list field's texts.
 fn texts(list: Option<&Vec<String>>) -> impl Iterator<Item = &str> {
     entries(list).map(String::as_str)
 }
 
-/// Who did something, as written on the task: none for an empty name (no one).
 fn someone(actor: Option<&Actor>) -> Option<&Actor> {
     actor.filter(|actor| *actor != "")
 }

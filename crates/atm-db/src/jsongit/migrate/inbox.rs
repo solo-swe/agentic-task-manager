@@ -1,11 +1,3 @@
-//! The inbox's own files rewritten as the `inbox` collection's task files (ADR-019, docs/inbox-as-tasks-design.md §7,
-//! ATM-1170): `inbox.json` and `inbox-archive.json` keep their names, each item a task as
-//! [`atm_common::inbox::InboxItem::to_task`] makes it, numbers and keys kept. A file already a task file is left as it
-//! is; an older atm, which reads only the inbox's own shape, refuses the new one.
-//!
-//! **The same in every clone**, as the task-keys migration ([`super::keys`]): each clone rewrites its own copy, so an
-//! item's task UUID is made from the project's `meta.id` and the item's ID, and two branches give one item one task.
-
 use std::path::Path;
 
 use atm_common::inbox::Inbox;
@@ -28,13 +20,11 @@ pub fn item_uuid(project: &str, item: &str) -> String {
         .to_string()
 }
 
-/// Whether the file at `path` is in the inbox's own shape: an object with `items`, no `tasks`.
 fn in_own_shape(path: &Path) -> bool {
     read_json(path)
         .is_some_and(|d| d.get("tasks").is_none() && d.get("items").is_some_and(Value::is_array))
 }
 
-/// The tasks `inbox`'s items are, in the project `project`.
 fn tasks_of(inbox: &Inbox, project: &str) -> Result<Vec<Value>> {
     inbox
         .items()
@@ -76,8 +66,6 @@ pub fn rewrite_inbox(paths: &Paths) -> Result<Option<(Vec<std::path::PathBuf>, u
     };
     let (items, archived) = (own(&working, rewriting[0])?, own(&archive, rewriting[1])?);
     let next = items.next_number().max(archived.next_number());
-    // The project's format and key, as its tasks file has them: a project of keys (format 2) has one, an older one
-    // neither
     let mut collection = json!({ "collection": Collection::Inbox, "next_number": next });
     if let Some(format) = meta.get("format") {
         collection["format"] = format.clone();

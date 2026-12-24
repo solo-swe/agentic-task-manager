@@ -1,7 +1,3 @@
-//! A project's tasks as the progress tab and the activity chart read them (ATM-1232): each task's graph node (what the
-//! page's filters and search read of its view, [`crate::task_graph`]) with its times, its review rounds and blocks, its
-//! work by atm's one rule (ATM-721), who finished it and how it ended, the archive's apart. Not the tasks' text.
-
 use atm_common::task::HistoryEntry;
 use atm_common::{Actor, BlockedOn, Instant, Result, TaskResolution};
 use serde::Serialize;
@@ -87,7 +83,6 @@ pub fn task_history(project: &Project) -> Result<TaskHistory> {
     })
 }
 
-/// A view's history node; none for a task without an ID.
 fn history_node_of(view: &TaskView) -> Option<HistoryNode> {
     let task = &view.task;
     Some(HistoryNode {

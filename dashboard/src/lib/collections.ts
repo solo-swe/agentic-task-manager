@@ -1,6 +1,3 @@
-// A project's task store holds collections (ADR-019, docs/inbox-as-tasks-design.md §2): its tasks and its inbox's
-// items, each read through the same task routes and shown by the same views. What applies to one is its policy's, as
-// atm serves it with its tasks (`features`): a view asks it, never "is this the inbox".
 import type { ViewId } from './tabs';
 
 /** A collection, by the name a route's `?collection=` takes */

@@ -1,8 +1,4 @@
 <script lang="ts">
-  // A task's own page (ATM-805, docs/tab-focused-layout-design.md §5.3): /projects/<id>/tasks/<key>, the details
-  // panel's content at the page's width, in either layout and on the web. Back returns to where it was opened from.
-  // Tab-focused (ATM-830), its header is up in the app's title bar, in the tab title's place, and the details fill the
-  // tab's content (app.css)
   import type { Snippet } from 'svelte';
   import InTitleBar from '../shell/InTitleBar.svelte';
   import { dashboard } from '../state.svelte';
@@ -12,13 +8,10 @@
 
   let { reference }: { reference: string } = $props();
 
-  // By its key, an earlier key, an alias or its ID, an archived task too: atm finds it (ATM-1222), again with each
-  // change atm tells of (each load of the page's data)
   const shown = new DetailSource();
   $effect(() => {
     void dashboard.loadedAt;
     void shown.show(dashboard.loaded ? dashboard.projectId : null, reference, dashboard.collection);
-    // Its clashes too (ATM-1233)
     if (dashboard.loaded) void clashSource.show(dashboard.projectId);
   });
   const task = $derived(shown.current?.task);

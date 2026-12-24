@@ -7,8 +7,6 @@ import AddMachineDialog from '../../src/lib/machines/AddMachineDialog.svelte';
 import { machineDialog, openAddMachine } from '../../src/lib/machines/target.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 
-// The Add machine dialog (ATM-1037): each step of the first connection and each failure, the app's commands a fake's.
-// A connection is held open by the test, which tells its states as the app would, then answers it
 const api = vi.hoisted(() => ({
   machineSuggestions: vi.fn(async () => [
     { host: 'build-box', source: 'ssh_config' as const },
@@ -21,14 +19,12 @@ const api = vi.hoisted(() => ({
     answer: { workspaces: [{ id: 'default', projects: [{ id: 'atm', name: 'ATM', path: '/src/atm' }] }] },
   })),
   addRemoteProjects: vi.fn(async () => ({ ok: true as const, added: 1 })),
-  // What the Workspaces screen's machines read again once one is added (ATM-1042)
   machinesInUse: vi.fn(async () => ({ machines: [], uses: [] })),
 }));
 vi.mock('../../src/lib/api/machines', () => api);
 const shell = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
 vi.mock('../../src/lib/api/shell', async (actual) => ({ ...(await actual()), ...shell }));
 
-/** A connection the test holds: what it was asked, its listener, and its answer to give */
 interface HeldConnection {
   form: MachineForm;
   fingerprint: string | null;
@@ -47,7 +43,6 @@ async function found(selector: string): Promise<HTMLElement> {
   });
 }
 
-/** The dialog open, `host` (and a user) typed and Connect pressed */
 async function connect(host: string, user = '') {
   dashboard.openDialog('add-machine');
   render(AddMachineDialog);
@@ -128,7 +123,6 @@ describe('connecting the first time', () => {
     await fireEvent.click($('#add-machine-done')!);
     await waitFor(() => expect(api.renameMachine).toHaveBeenCalledWith('build-box', 'Build box'));
     await waitFor(() => expect(dashboard.dialog).toBeNull());
-    // The Workspaces screen's machines list it now (ATM-1042)
     expect(api.machinesInUse).toHaveBeenCalled();
   });
 
@@ -194,7 +188,6 @@ describe('connecting the first time', () => {
     expect(failure).toHaveTextContent('atm reaches a machine on port 22 only');
   });
 
-  // ATM-1060: what a machine needs, step by step, is a click away from any failure
   it('a failure links to Help’s topic on machines, the dialog closed to show it', async () => {
     const openHelp = vi.spyOn(dashboard, 'openHelp').mockImplementation(() => {});
     await connect('build-box');
@@ -204,7 +197,6 @@ describe('connecting the first time', () => {
     });
     held[0].answer({ ok: false, message: 'build-box wasn’t found: check its name' });
     const failure = await found('#add-machine-failure');
-    // Lost while retrying: the step that failed is the app's message, under a plain title
     expect(failure.querySelector('h4')).toHaveTextContent('Couldn’t add build-box');
     expect(failure).toHaveTextContent('build-box wasn’t found: check its name');
     await fireEvent.click($('#add-machine-help')!);
@@ -259,7 +251,6 @@ describe('opened for a workspace (ATM-1038)', () => {
     expect(await found('#machine-projects')).toBeInTheDocument();
     expect($('#add-machine-panel h3')).toHaveTextContent('Add projects from Build box to work');
     expect(api.machineCatalog).toHaveBeenCalledWith('build-box', 'work');
-    // Cancel there closes the dialog: the machine stays added
     await fireEvent.click(await found('#machine-projects .workspace-button:not(.primary)'));
     expect(dashboard.dialog).toBeNull();
   });

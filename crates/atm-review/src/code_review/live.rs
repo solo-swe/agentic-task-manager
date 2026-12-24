@@ -1,7 +1,3 @@
-//! A live review (ADR-018 §3, §4.7): the working copy against a baseline the reviewer may change, its chains anchored
-//! to lines not committed yet. When a commit takes such a line in, its chain is anchored to it there, as every
-//! committed line is, so it is found again in every later commit.
-
 use atm_common::Result;
 use atm_vcs::{LineNumber, LineRange, VersionControl};
 
@@ -52,9 +48,6 @@ pub fn reanchor_live(
     Ok(())
 }
 
-/// The line of `at`'s file in `commit` that is `at`'s line taken in by it: one `commit` put there, its text `at`'s,
-/// the nearest to `at`'s number, as the one line to anchor at; none when the commit hasn't the file or put no such
-/// line in it.
 fn line_taken_in(
     at: &LivePosition,
     commit: &CommitId,

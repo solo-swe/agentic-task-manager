@@ -4,11 +4,9 @@ import { componentLabel, componentOrder, taskComponents, type Component } from '
 import type { Task } from '../../src/lib/types';
 import { withKinds } from './views';
 
-/** A task as atm serves it: with its kind */
 const task = (id: string, fields: Partial<Task>): Task =>
   withKinds([{ id, name: id, type: 'feature', description: '', status: 'todo', ...fields } as Task])[0];
 
-// The project's components as atm serves them with its vocabulary (ATM-718: atm-lib reads meta.components)
 const components: Component[] = [
   { id: 'dashboard', label: 'Dashboard', paths: ['dashboard/**'], review: 'async' },
   { id: 'api', label: 'REST API', paths: ['server.py'] },

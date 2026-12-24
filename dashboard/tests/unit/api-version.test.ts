@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { API_VERSION } from '$generated/api';
 import { apiFit, holdsChanges, machineChangesHeld, PAGE_CHANGES_HELD } from '../../src/lib/api-version';
 
-// The change API's version (ATM-1196): whether a server's fits the page's, and what the page says when it doesn't
 describe('apiFit', () => {
   it.each([
     ['1.2', '1.2', 'compatible'],

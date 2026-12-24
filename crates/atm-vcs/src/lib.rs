@@ -36,7 +36,6 @@ pub use files::{Gitlink, ListedFile, ListedSubmodule, Listing};
 mod git;
 use atm_fs::git::Git;
 #[allow(clippy::needless_lifetimes, clippy::ref_option_ref)]
-// reason: mockall's macro needs a nested reference's lifetime named, and writes `&Option<&T>` in the mock it makes
 mod handle;
 #[cfg(feature = "mock")]
 pub use handle::MockVersionControl;
@@ -60,13 +59,9 @@ pub use rev::{Rev, is_object_id};
 mod working_copy;
 pub use working_copy::{main_worktree, project_root};
 
-/// After a command's options, before its revisions: git reads nothing after it as an option, a second guard beside
-/// [`Rev`]'s check (ATM-659).
 const END_OF_OPTIONS: &str = "--end-of-options";
 
-/// Pathspecs that stage more than the files named: another agent's work can be in the same tree.
 const WHOLE_TREE: [&str; 7] = [".", "-A", "--all", "-u", "--update", ":/", "*"];
-/// git reads a path as a pattern (`*.env` is every .env file); with this, a path names exactly one file (F6).
 const LITERAL: &str = "--literal-pathspecs";
 
 /// The version controls atm knows, by the name a project's configuration gives them (ADR-003 §4, ADR-013 §5).
@@ -128,10 +123,7 @@ pub fn open(config: &ProjectConfig, git: Git) -> Result<Vcs> {
 #[derive(Debug, Clone)]
 pub struct GitVcs {
     root: PathBuf,
-    /// For a submodule's repository opened from the project (ATM-583): its folder from the project's root, with a
-    /// trailing `/` (`lib/`), which its diffs show paths under and its patches are applied without; else empty.
     shown: String,
-    /// The git it runs: the machine's, a scripted one in the unit tests (ATM-918)
     git: Git,
 }
 
@@ -147,7 +139,6 @@ impl GitVcs {
         }
     }
 
-    /// The version control of another repository on this machine (a submodule's, at `root`), running the same git.
     fn beside(&self, root: &Path) -> Self {
         Self::with_git(root, self.git.clone())
     }
@@ -183,12 +174,10 @@ impl GitVcs {
         (!self.shown.is_empty()).then(|| self.shown.trim_end_matches('/'))
     }
 
-    /// A path as the project has it, from one as this repository has it.
     fn shown_path(&self, inside: &str) -> String {
         format!("{}{inside}", self.shown)
     }
 
-    /// A path as this repository has it, from one as the project has it; none for a path outside it.
     fn inside_path<'a>(&self, shown: &'a str) -> Option<&'a str> {
         shown.strip_prefix(self.shown.as_str())
     }

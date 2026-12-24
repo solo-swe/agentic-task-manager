@@ -1,6 +1,3 @@
-//! One workspace: its list of projects as its file has it, each project opened from its entry, its subscription, and
-//! adding and removing projects.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -24,13 +21,11 @@ use crate::{AtmRuntime, Project};
 /// One workspace: its list of projects, and each one's summary, computed again only when its task data or claims
 /// changed, or the day did (the completions count by day), or a project its tasks depend on did (T-553).
 pub struct Workspace {
-    /// What it is kept in, and what its projects are opened with
     runtime: AtmRuntime,
     id: WorkspaceId,
     pub(super) summaries: Mutex<HashMap<String, SummaryRecord>>,
 }
 
-/// The file and content type of `project`'s logo (`meta.logo`, or one found), if it has one.
 pub(super) fn logo_of(project: &Project) -> Option<(PathBuf, &'static str)> {
     let (found, _) = get_logo(project).ok()?;
     found.map(|logo| (logo.file, logo.content_type))
@@ -77,7 +72,6 @@ impl Workspace {
         &self.runtime
     }
 
-    /// How it looks: its name, icon and color, those set (ATM-839).
     pub(super) fn look(&self) -> atm_common::WorkspaceLook {
         self.store().look(&self.id)
     }
@@ -126,9 +120,6 @@ impl Workspace {
         remote_entries(&self.machine_groups(), &self.runtime().machines().list())
     }
 
-    /// Whether `entry`'s project isn't there to read now: it can't be opened at its address, or its store holds no task
-    /// data (whichever store it is: the project says, never a file looked at). Data that is there but malformed is a
-    /// project to show what is wrong with, never one to prune.
     fn is_missing(&self, entry: &ProjectEntry) -> bool {
         self.project(entry)
             .map_or(true, |project| !project.store().exists())
@@ -190,8 +181,6 @@ impl Workspace {
         })
     }
 
-    /// `on_change`, called only when what the page shows of `entry`'s project changed ([`crate::shown`]), the project
-    /// opened again each time.
     pub(super) fn on_shown_change(&self, entry: &ProjectEntry, on_change: OnChange) -> OnChange {
         let runtime = self.runtime.clone();
         let address = entry.address().ok();
@@ -211,11 +200,8 @@ impl Workspace {
         let mut parts = Vec::new();
         for entry in self.entries() {
             if let Ok(project) = self.project(&entry) {
-                // Only what the page shows changing (ATM-767): a lease renewed alone tells nothing
                 let shown = self.on_shown_change(&entry, Arc::clone(&on_change));
                 parts.push(project.subscribe(shown)?);
-                // Its reviews too, when it has some (ATM-606: what waits on the user is in its summary); a project
-                // without a reviews folder isn't given one
                 let has_reviews = project
                     .root()
                     .is_some_and(|r| r.join(atm_common::TASK_DIR).join("reviews").is_dir());
@@ -239,7 +225,6 @@ impl Workspace {
         registry::list_projects(self.store(), &self.id, &|entry| self.is_missing(entry))
     }
 
-    /// The folder `target` names, from `cwd` (`~` the home folder its runtime's environment names).
     fn target_folder(&self, target: &str, cwd: &Path) -> PathBuf {
         let home = self.runtime.environment().home_folder();
         atm_common::pathtext::normalize(&cwd.join(expand_home_in(target, home.as_deref())))
@@ -324,7 +309,6 @@ impl Workspace {
     }
 }
 
-/// `~` and `~/…` in `home`; any other path, or without a home folder, as it is.
 fn expand_home_in(path: &str, home: Option<&Path>) -> PathBuf {
     match (path.strip_prefix('~'), home) {
         (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {

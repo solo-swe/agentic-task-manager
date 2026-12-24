@@ -1,8 +1,4 @@
 <script lang="ts">
-  // All projects' last two weeks on their Overview (ATM-829, docs/timeline-design.md §5): each project shown asked for
-  // its two weeks (atm's Timeline route, the tasks per day, ATM-816; a 304 while nothing changed), drawn by
-  // RecentStrip: the tasks started and done per day summed, each project's sprints and releases on a row of its own in
-  // its color (ATM-795). Its link opens All projects' Timeline at that window, with the same projects shown.
   import { onDestroy, untrack } from 'svelte';
   import { addressParams, formatAddress } from '../address';
   import type { Validators } from '../api/http';
@@ -18,18 +14,15 @@
 
   let { projects }: { projects: readonly ProjectEntry[] } = $props();
 
-  // Now, to the minute: the window moves with it
   let clock = $state(Date.now());
   const ticker = setInterval(() => (clock = Date.now()), 60_000);
   onDestroy(() => clearInterval(ticker));
   const win = $derived(recentWindow(clock));
   const iso = (t: number) => new Date(t).toISOString().replace('.000Z', 'Z');
 
-  /** Each project's answer, by its ID; kept across a minute's asking again */
   let timelines = $state.raw<Record<string, Timeline>>({});
   let problem = $state<string | null>(null);
   let loaded = $state(false);
-  /** Each project's stamps, for a 304 (not drawn: no state) */
   let validators: Record<string, Validators> = {};
   let asked = '';
   const loads = latest();
@@ -39,8 +32,6 @@
     if (key !== asked) validators = {};
     asked = key;
     const ask = loads.ask();
-    // Each project on its own (ATM-1039): one that can't be read now (a remote project whose machine is away) keeps
-    // its last answer, the others drawn; only none read is a problem
     const answers = await Promise.allSettled(
       ids.map((id) => loadTimeline(id, from, to, 'day', undefined, validators[id])),
     );
@@ -59,12 +50,10 @@
         validators[id] = answer.value.validators;
       }
     }
-    // None read: why, and what was drawn stays
     if (ids.length > 0 && answers.every((a) => a.status === 'rejected')) problem = failed;
     else [timelines, problem, loaded] = [next, null, true];
     ask.done();
   }
-  // Asked again when the projects shown or the minute change
   const ids = $derived(projects.filter((p) => !p.missing).map((p) => p.id));
   const requestKey = $derived(JSON.stringify([ids, win.start]));
   $effect(() => {
@@ -80,7 +69,6 @@
       dashboard.projectColorPicks,
     ),
   );
-  /** Each project with something in the two weeks, a row each, in the page's order */
   const placed = $derived.by(() => {
     const sprints: StripSprint[] = [];
     const releases: StripRelease[] = [];
@@ -91,7 +79,6 @@
       if (!timeline) continue;
       const name = project.summary?.key || project.name;
       const color = projectColor(colors.get(project.id) ?? 0);
-      // What happened: a planned sprint or release, which starts at now or later, isn't in the last two weeks
       const own = timeline.sprints.filter((s) => at(s.start) < win.end);
       const made = timeline.releases.filter((r) => at(r.at) <= win.end && at(r.at) >= win.start);
       if (!own.length && !made.length) continue;
@@ -110,7 +97,6 @@
     }
     return { sprints, releases, labels };
   });
-  /** The tasks started and done each day, summed over the projects shown */
   const days = $derived.by(() => {
     const byDay: Record<string, TaskCount> = {};
     for (const id of ids)
@@ -122,7 +108,6 @@
     return Object.values(byDay).sort((a, b) => at(a.start) - at(b.start));
   });
 
-  /** All projects' Timeline at the two weeks, with the projects the page shows (its `?hide=`) */
   const href = $derived.by(() => {
     void [win, projects];
     const params = addressParams(currentAddress());

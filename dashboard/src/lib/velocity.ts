@@ -1,5 +1,3 @@
-// Velocity (T-323, SR-7.4): how many tasks each closed sprint got done, the last few in order, from each sprint's
-// report (what /atm-close-sprint recorded) or, without one, atm's count of its tasks done (ATM-720).
 import type { SprintModel } from './sprints';
 
 export interface SprintVelocity {

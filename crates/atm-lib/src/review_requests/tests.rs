@@ -1,6 +1,3 @@
-//! What a page asks of reviews, before any review is read or written: the change a new review is of (a range, the
-//! working copy, a live review's), and each request's own checks. The reviews' rules are `reviews`' tests.
-
 use std::sync::Arc;
 
 use atm_common::{Error, ObjectId};
@@ -18,17 +15,14 @@ use crate::runtime::MemoryRuntime;
 const BASE: &str = "1111111111111111111111111111111111111111";
 const HEAD: &str = "2222222222222222222222222222222222222222";
 
-/// A repository where `main` and `HEAD` are commits, whose diffs are one file each, its kind named in its patch
 fn repository() -> MockVersionControl {
     let mut git = MockVersionControl::new();
     git.expect_in_repository().return_const(true);
     git.expect_shown_folder().return_const(None);
-    // No folder of its own to cache in: a commit round's files are derived each time
     git.expect_data_folder().return_const(None);
     git.expect_file_changes()
         .returning(|_, _, _| Ok(Vec::new()));
     git.expect_submodules_at().returning(|_| Ok(Vec::new()));
-    // A commit round's commit is kept from the first round on
     git.expect_keep()
         .returning(|_, commit| atm_common::ObjectId::parse(commit.as_str()));
     git.expect_resolve()
@@ -64,7 +58,6 @@ fn by() -> Actor {
     Actor::from("Hakan")
 }
 
-/// The first round of `change`, said: the commit it is at, or the change it stores and the commit that is on
 fn round_of(change: &ChangeToReview) -> atm_common::Result<String> {
     first_round(&project(), change, &by()).map(|(round, _)| shown(&round))
 }
@@ -88,7 +81,6 @@ fn a_range_is_reviewed_between_its_commits_its_head_head_when_left_out() {
         range: Some(r.into()),
         ..ChangeToReview::default()
     };
-    // A commit round at its head, its base where the review's work starts; no diff stored (ADR-018 §7)
     let at_head = format!("commit {HEAD}");
     assert_eq!(round_of(&range("main..feature")).unwrap(), at_head);
     let (_, baseline) = first_round(&project(), &range("main..feature"), &by()).unwrap();
@@ -173,7 +165,6 @@ fn a_new_reviews_title_is_checked_once_its_change_is_read() {
             .to_string(),
         "the title is empty"
     );
-    // A live review is of the working copy, whatever range is named: so its range isn't read
     let range = ChangeToReview {
         range: Some("not a range".into()),
         ..ChangeToReview::default()
@@ -251,7 +242,6 @@ fn a_page_closes_a_review_and_changes_nothing_else_of_it() {
             .to_string(),
         "the reason is empty"
     );
-    // ATM-1111: rejected or skipped, never both
     let both = ReviewClosing {
         status: Status::Closed,
         reason: "why".into(),

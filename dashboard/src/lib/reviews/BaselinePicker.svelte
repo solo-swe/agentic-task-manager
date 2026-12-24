@@ -4,16 +4,11 @@
   import { focusOnShow } from './focus';
   import './review-buttons.css';
 
-  // A live review's baseline (ADR-018 §4.7, ATM-1123), in place of a review's round menu: what its working copy is
-  // compared with, and, for a reader atm lets change it, another commit or a branch, which atm resolves to the commit
-  // it is at. Its comments stay where they are anchored
   let {
     baseline,
     onbaseline,
   }: {
-    /** The commit it is compared with now */
     baseline: string | null | undefined;
-    /** Another revision asked for; why it wasn't taken, if it wasn't (the box keeps it). None: it can't be changed */
     onbaseline?: (revision: string) => Promise<string | null>;
   } = $props();
 

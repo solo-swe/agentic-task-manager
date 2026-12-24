@@ -1,7 +1,3 @@
-// The pages of their own, Settings, Help and the Workspaces screen (ATM-964, docs/settings-page-design.md §3, §4):
-// in the app, each is one
-// tab, shown again when it is already open (on the section or topic asked for) rather than opened twice; in the
-// browser, the page itself.
 import { inApp } from './api/http';
 import { appTabs, isRow, type AppTabs } from './app-tabs.svelte';
 import { navigate } from './navigation';

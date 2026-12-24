@@ -1,10 +1,3 @@
-//! What the dashboard server says of itself (docs/multi-project-api.md): the record it writes in the user's state
-//! folder once it listens ([`ServerRecord`], `server.json`), and its answer to whoami ([`ServerIdentity`]). `atm
-//! service` finds, checks, refreshes and stops the server by them.
-//!
-//! Both are read leniently, as another atm's server may have written them: a field of the wrong type reads as absent
-//! (never as a refusal of the whole), and only what identifies a server (its process, where it listens) is required.
-
 use serde::{Deserialize, Serialize};
 
 use crate::Instant;
@@ -99,8 +92,6 @@ impl ServerIdentity {
     }
 }
 
-/// Whoami's answer as a server gives it: a server's identity, its `atm` saying it is atm's, its port none when it
-/// names none that is one (a per-project server's answer named none). Read from an object only.
 #[derive(Deserialize)]
 #[serde(remote = "Self")]
 struct WhoamiAnswer {

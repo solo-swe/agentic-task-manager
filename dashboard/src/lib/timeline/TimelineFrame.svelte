@@ -1,14 +1,4 @@
 <script lang="ts" generics="T extends { from: string; to: string }">
-  // A timeline's frame (docs/timeline-design.md §3; a project's, ATM-817, and All projects', ATM-818): the window and
-  // its controls, atm's answer for it, the lanes' grid with its axis, the now line and the future dimmed, and moving
-  // in time. The window is in the address (`?range=year`, or `?from=&to=` once zoomed or panned): the presets pick
-  // one, Ctrl/⌘ + the wheel (or a pinch) zooms around the pointer, a drag or a sideways scroll pans, and the keys do
-  // both (← → pan, + − zoom, Home to now). A line follows the pointer, with its time on the axis. atm is asked for
-  // three windows' worth around the one shown, so a pan within them asks for nothing. The page gives the lanes.
-  //
-  // Fast to move (CR-222): each event's place is worked out once per answer, as hours from the answer's start in a CSS
-  // variable (`--t`, and `--e` where it ends), on a strip per lane as wide as the answer. A pan moves the strips (a
-  // transform), a zoom widens them; nothing per event runs, nor is restyled, while the window moves.
   import { onDestroy, untrack, type Snippet } from 'svelte';
   import type { Validators } from '../api/http';
   import { formatWhen } from '../format';
@@ -32,7 +22,6 @@
   import { dashboard } from '../state.svelte';
   import type { TimeWindow } from '../time-window';
 
-  /** What a read of the answer gives: nothing new, or the answer */
   type ReadResult = { unchanged: true } | { unchanged: false; data: T; validators: Validators };
 
   let {
@@ -45,21 +34,13 @@
     controls,
     hint,
   }: {
-    /** What the timeline is of (a project, or All's projects): another asks again; none, nothing is asked */
     scope: string | null;
-    /** The first time there is anything (All starts there) */
     earliest: number | null;
-    /** Whether atm sums the tasks per day or week once the window is wide */
     bucketed: boolean;
-    /** atm's answer for a window (ISO times, whole seconds), conditionally on `since` */
     read: (from: string, to: string, bucket: Bucket | null, since?: Validators) => Promise<ReadResult>;
-    /** Whether nothing of the answer is in the window shown */
     isEmpty: (data: T, view: TimelineView<T>) => boolean;
-    /** The lanes: each a label and a track, given the view, the strip to put a lane's events on, and its gridlines */
     lanes: Snippet<[TimelineView<T>, Snippet<[Snippet]>, Snippet]>;
-    /** More of the toolbar, after the window's dates */
     controls?: Snippet;
-    /** The line under the lanes */
     hint: Snippet;
   } = $props();
 
@@ -67,24 +48,20 @@
   const DRAG_THRESHOLD = 4;
   const HOUR = 3_600_000;
 
-  // Now, to the minute: the line moves, and a preset's window with it
   let clock = $state(Date.now());
   const ticker = setInterval(() => (clock = Date.now()), 60_000);
   onDestroy(() => clearInterval(ticker));
   const now = $derived(clock);
 
   const addressed = $derived(timelineWindowOf(dashboard.address, now, earliest));
-  // While a drag or the wheel moves it, the window is the page's own; written to the address once it rests
   let moving = $state<TimeWindow | null>(null);
   const win = $derived<TimeWindow>(moving ?? addressed);
   const span = $derived(win.end - win.start);
   const pos = (t: number) => ((t - win.start) / span) * 100;
   const nowAt = $derived(pos(now));
-  // The axis's dates; one under the now label is left out, so the two don't overlap
   const ticks = $derived(timelineTicks(win.start, win.end).filter((t) => Math.abs(pos(t.t) - nowAt) > 4));
 
   let settle: ReturnType<typeof setTimeout> | undefined;
-  /** Show `next` now; write it to the address (in place: no entry for Back per step) once it rests */
   function moveTo(next: TimeWindow) {
     moving = next;
     clearTimeout(settle);
@@ -102,15 +79,11 @@
   const zoomBy = (factor: number, anchor = 0.5) => moveTo(zoomTimeline(win, factor, anchor, now));
   const panBy = (delta: number) => moveTo(panTimeline(win, delta, now));
 
-  // The data: atm's answer for what the window covers, the window and one more on each side; asked again only when
-  // the window rests outside it, wants another bucket, or is much narrower; and every 30 s while in view (a 304 while
-  // unchanged)
   let data = $state.raw<T | null>(null);
   let problem = $state<string | null>(null);
   let validators: Validators | undefined;
   let asked = '';
   const loads = latest();
-  // To the minute, so a window asked again within it is the same request; whole seconds, as atm reads a time
   const minute = (t: number) => new Date(Math.round(t / 60_000) * 60_000).toISOString().replace('.000Z', 'Z');
   let cover: { scope: string | null; from: number; to: number; bucket: Bucket | null } | null = null;
   const request = $derived.by(() => {
@@ -140,7 +113,6 @@
       ask.done();
     }
   }
-  // Asked again only when the request does: a text, so the same window anew asks nothing
   const requestKey = $derived(JSON.stringify(request));
   $effect(() => {
     void requestKey;
@@ -149,23 +121,16 @@
   const poll = setInterval(() => document.visibilityState === 'visible' && void load(), 30_000);
   onDestroy(() => clearInterval(poll));
 
-  // Each event's place, once per answer: hours from the answer's start, as a share of the answer (`--cover` hours).
-  // A lane's events are on a strip as wide as the answer, moved (a transform) and sized against the window shown
   const base = $derived(data ? Date.parse(data.from) : 0);
   const hours = (t: number) => ((t - base) / HOUR).toFixed(4);
-  /** How long the answer is */
   const answered = $derived(data ? Math.max(HOUR, Date.parse(data.to) - base) : HOUR);
   const coverHours = $derived((answered / HOUR).toFixed(4));
   const nowHours = $derived(hours(now));
   const stripWidth = $derived(`${((answered / span) * 100).toFixed(4)}%`);
   const stripShift = $derived(`translateX(${(((base - win.start) / answered) * 100).toFixed(4)}%)`);
-  /** Whether a span (or a moment) is in the window shown once it rests: the rest is outside, so not walked by Tab */
   const shown = (start: number, end = start) => end >= addressed.start && start <= addressed.end;
 
-  // The lanes' width, for the names that fit (CR-222: close ones drew their names over each other)
   let trackPx = $state(0);
-  // One object, read through getters: a lane depends on what of it it reads, so a pan (a new span) redoes only what
-  // reads the span, never every event
   const view: TimelineView<T> = {
     get data() {
       return data;
@@ -185,7 +150,6 @@
   };
   const empty = $derived(!!data && isEmpty(data, view));
 
-  // Drag the lanes to pan: only after a real drag, so a click on an event still opens it
   let lanes = $state<HTMLElement>();
   let axis = $state<HTMLElement>();
   let drag: { sx: number; win: TimeWindow; id: number; moved: boolean } | null = null;
@@ -197,7 +161,6 @@
     return Math.min(1, Math.max(0, (clientX - r.left) / (r.width || 1)));
   };
 
-  // The line under the pointer (CR-222): where it is over the lanes, and its time
   let pointer = $state<{ x: number; time: number } | null>(null);
   function follow(e: PointerEvent) {
     if (!axis || !lanes) return;
@@ -240,8 +203,6 @@
     e.preventDefault();
   }
 
-  // Ctrl/⌘ + the wheel (and a pinch) zooms around the pointer; a sideways scroll pans; a plain wheel scrolls the page.
-  // Not passive, to keep the page from zooming
   $effect(() => {
     const el = lanes;
     if (!el) return;

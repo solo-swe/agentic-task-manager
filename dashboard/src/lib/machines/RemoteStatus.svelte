@@ -1,9 +1,4 @@
 <script lang="ts">
-  // A remote project's page, over its content: its machine's connection when it isn't connected
-  // (docs/remote-projects-design.md §5.2, ATM-1039). A quiet line while it connects; a banner to approve it in the
-  // browser; while the machine is away or the connection stopped, what happened (atm-lib's words, saying what to do),
-  // that the page shows its last answer, read-only, and Retry now. Meanwhile the page reads again on a timer, as its
-  // changes are pushed only while connected.
   import { remoteHome } from '../api/remote';
   import { openUrl } from '../api/shell';
   import { linkShow, linkWords, offersRetry } from '../machine-link';
@@ -17,7 +12,6 @@
     new Date(dashboard.loadedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
   );
   let retrying = $state(false);
-  // The countdown to the next retry, a second at a time while it is away and retrying (ATM-1055)
   let now = $state(Date.now());
   $effect(() => {
     if (link?.state.kind !== 'reconnecting') return;

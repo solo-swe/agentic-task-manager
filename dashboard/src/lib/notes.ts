@@ -1,4 +1,3 @@
-// A task's notes for the detail panel (D-4.1): handoffs, outcomes, review requests, answers, rejections, failures.
 import type { Note, Task } from './types';
 
 /** How each kind of note is introduced */

@@ -1,6 +1,4 @@
 <script lang="ts">
-  // The Omniboard's project filter (ATM-796, inbox IN-14): each project shown or left out, with All and None. The page
-  // keeps the choice in its address (`?hide=`) and remembers it; this shows it and says what is shown
   import { DropdownMenu } from 'bits-ui';
   import Icon from '../ui/Icon.svelte';
 
@@ -9,11 +7,8 @@
     hidden,
     onchoose,
   }: {
-    /** The projects it can show, in the page's order */
     projects: readonly { id: string; name: string }[];
-    /** Those left out */
     hidden: readonly string[];
-    /** Another choice: the projects left out, in the projects' order */
     onchoose: (hidden: string[]) => void;
   } = $props();
 
@@ -30,7 +25,6 @@
           : `${showing.length} of ${projects.length} projects`,
   );
 
-  /** `id` shown, or left out, the others as they are, in the projects' order */
   function toggle(id: string) {
     const leftOutNext = (p: { id: string }) => (p.id === id ? !left.has(id) : left.has(p.id));
     onchoose(projects.filter(leftOutNext).map((p) => p.id));

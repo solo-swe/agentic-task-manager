@@ -1,10 +1,4 @@
 <script lang="ts">
-  // The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): every workspace on the left, in the
-  // user's order (drag one, or Alt+↑/↓, to move it: the order is the switchers'), New workspace at the bottom; the one
-  // selected on the right (`?w=<id>`, else the one shown), or a new, unsaved one (`?draft`). The same page in the app's
-  // two layouts and the browser; its changes are the app's commands there and the server's routes here. In the app, the
-  // machines under them (ATM-1042, docs/remote-projects-design.md §6), each with its route and state, the one selected
-  // (`?machine=<id>`) on the right, and Add a machine (ATM-1037).
   import { workspacesOf } from '../address';
   import { inApp } from '../api/http';
   import { editWorkspace } from '../api/workspace-changes';
@@ -21,14 +15,11 @@
   import WorkspaceDraft from './WorkspaceDraft.svelte';
   import WorkspaceEditor from './WorkspaceEditor.svelte';
 
-  /** The page's address (the layout's, from the router) */
   let { address }: { address: string } = $props();
 
   const at = $derived(workspacesOf(address));
   const selectedId = $derived(at.draft || at.machine ? null : (at.selected ?? dashboard.workspace));
 
-  // The machines, read again when the screen opens and when a machine is added; each watched while it shows, so its
-  // row says its state (a Reconnect watches the new connection)
   $effect(() => {
     if (!inApp) return;
     void dashboard.workspaces;
@@ -49,10 +40,8 @@
   let problem = $state<string | null>(null);
 
   const plural = (n: number) => `${n} project${n === 1 ? '' : 's'}`;
-  // Its steps stay in the workspace the window shows (its /w/<w>): a bare /workspaces would be default's (ATM-907)
   const select = (id: string) => navigate(dashboard.workspacesScreen({ selected: id }), { replace: true });
 
-  /** Workspace `id` to its new place, then the list as it is now */
   async function move(id: string, order: { before: string | null } | null) {
     if (!order) return;
     const result = await editWorkspace(id, { order });
@@ -60,7 +49,6 @@
     await dashboard.loader.reloadWorkspaces();
   }
 
-  // Dragging: the one picked up, and the one it is over
   let dragging = $state<string | null>(null);
   let over = $state<string | null>(null);
   function onkeydown(e: KeyboardEvent, id: string) {

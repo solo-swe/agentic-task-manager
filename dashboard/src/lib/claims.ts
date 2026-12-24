@@ -1,5 +1,3 @@
-// Live claims (which agent works on which task), from the gitignored claims.json snapshot that `atm` writes next to
-// tasks.json, served as p/<id>/claims.json. The file is optional: a project without one simply has no claims.
 import type { ClaimList, Claim as ServedClaim } from '$generated/api';
 import { formatAgo } from './format';
 import { browserFetch, projectFileUrl, type Fetch } from './api/http';

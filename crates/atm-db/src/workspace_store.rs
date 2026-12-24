@@ -1,11 +1,3 @@
-//! Where the user's workspaces are kept (ADR-013 §1): each a named list of projects with its look, their order, and
-//! what the user opened. A [`WorkspaceStore`] holds that data only: it doesn't open projects or look into their
-//! folders (adding a folder's project, or telling a missing one, is [`crate::registry`]'s, above it).
-//!
-//! Its backends: files in the state folder ([`FileWorkspaceStore`], today's layout) and memory
-//! ([`MemoryWorkspaceStore`], for tests). The rules every backend keeps are here, so they can't drift apart: `default`
-//! is always there and is neither deleted nor renamed, a look is checked before it is kept, an order moves as asked.
-
 use std::path::PathBuf;
 
 use atm_common::{
@@ -195,14 +187,12 @@ pub trait WorkspaceStore: Send + Sync {
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription>;
 }
 
-/// The refusal of a workspace that isn't there.
 pub(crate) fn unknown(workspace: &WorkspaceId) -> Error {
     Error::NotFound(format!(
         "no workspace {workspace} (see `atm workspace list`)"
     ))
 }
 
-/// `default` can't be deleted.
 pub(crate) fn check_deletable(workspace: &WorkspaceId) -> Result<()> {
     if workspace.is_default() {
         return Err(Error::Refused(
@@ -212,7 +202,6 @@ pub(crate) fn check_deletable(workspace: &WorkspaceId) -> Result<()> {
     Ok(())
 }
 
-/// `default` keeps its name, and no other takes it.
 pub(crate) fn check_renamable(workspace: &WorkspaceId, new: &WorkspaceId) -> Result<()> {
     if workspace.is_default() || new.is_default() {
         return Err(Error::Refused(
@@ -222,13 +211,10 @@ pub(crate) fn check_renamable(workspace: &WorkspaceId, new: &WorkspaceId) -> Res
     Ok(())
 }
 
-/// The refusal of a new ID that is taken.
 pub(crate) fn taken(new: &WorkspaceId) -> Error {
     Error::Invalid(format!("there is a workspace {new} already"))
 }
 
-/// The workspaces in the user's order: those `order` lists, as it lists them, then the others of `all` (`default`
-/// first, the rest sorted). One the order names but that is gone is left out.
 pub(crate) fn display_order(all: &[WorkspaceId], order: &[WorkspaceId]) -> Vec<WorkspaceId> {
     let mut ordered: Vec<WorkspaceId> = Vec::new();
     for id in order.iter().chain(all) {
@@ -239,7 +225,6 @@ pub(crate) fn display_order(all: &[WorkspaceId], order: &[WorkspaceId]) -> Vec<W
     ordered
 }
 
-/// `listed` with those `accessed` names first, in its order, then the rest in theirs.
 pub(crate) fn accessed_first<T: Clone, K: PartialEq>(
     listed: &[T],
     accessed: &[K],
@@ -257,10 +242,6 @@ pub(crate) fn accessed_first<T: Clone, K: PartialEq>(
     first
 }
 
-/// `order` with `workspace` moved just before `before`, or to the end.
-///
-/// # Errors
-/// `Invalid` for `before` the workspace itself, `NotFound` for either not in `order`.
 pub(crate) fn moved(
     mut order: Vec<WorkspaceId>,
     workspace: &WorkspaceId,
@@ -288,7 +269,6 @@ pub(crate) fn moved(
     Ok(order)
 }
 
-/// The project ID an entry gives, when it gives a valid one.
 pub(crate) fn entry_id(entry: &ProjectEntry) -> Option<ProjectId> {
     entry.id().cloned()
 }

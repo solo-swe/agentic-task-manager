@@ -1,7 +1,4 @@
 <script lang="ts" generics="T extends string">
-  // A page of its own laid out as Settings and Help are (ATM-964, docs/settings-page-design.md §3, §4), split as a
-  // system's settings window is: a sidebar of its parts from the window's left edge down to the status bar, under what
-  // comes first there (Settings' search), and the one chosen beside it. A narrow window stacks the list above
   import type { Snippet } from 'svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
@@ -14,13 +11,11 @@
     top,
     children,
   }: {
-    /** Prefix of its elements' ids: `<id>-page`, `<id>-list`, `<id>-item-<item>` */
     id: string;
     title: string;
     items: readonly { id: T; label: string; icon?: IconName }[];
     selected: T;
     onselect: (item: T) => void;
-    /** What comes first in the list's column */
     top?: Snippet;
     children: Snippet;
   } = $props();

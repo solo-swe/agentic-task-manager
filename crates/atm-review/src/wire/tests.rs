@@ -1,6 +1,3 @@
-//! The model as atm serves it: a review's header, rounds and chains in the shapes the REST routes keep, each kind of
-//! round, anchor and comment a case; drafts never served; a stored change's files read from its patch.
-
 use atm_common::review::{ChainId, CommentId, Patch, ReviewId, ReviewRef, Status, Takeover};
 use atm_common::{Actor, Instant, ProjectPath, TaskHandle};
 use atm_vcs::fake::id;
@@ -55,7 +52,6 @@ fn comment(id: &str, minute: u32) -> Comment {
     }
 }
 
-/// `comment`, of `kind` and in `state`
 fn shaped(mut comment: Comment, kind: CommentKind, state: CommentState) -> Comment {
     comment.content.kind = kind;
     comment.content.state = state;
@@ -76,7 +72,6 @@ fn chain(id: &str, anchor: Anchor, made_in: u32, first: Comment) -> Chain {
     }
 }
 
-/// CR-7
 fn identity() -> ReviewIdentity {
     ReviewIdentity::numbered(ReviewId("0193a1b2-0000-7000-8000-00000000abcd".into()), 7)
 }
@@ -189,8 +184,6 @@ fn a_code_reviews_header_and_rounds_are_served_as_they_were() {
     );
 }
 
-/// The code review with a chain of each anchor: t1 on a line (resolved, a reply and a draft reply), t2 live, t3 a whole
-/// file, t4 a poke, t5 begun by a draft
 fn with_every_chain() -> CodeReview {
     let mut code = code_review();
     let mut on_line = chain(
@@ -253,8 +246,6 @@ fn with_every_chain() -> CodeReview {
     code
 }
 
-/// Each anchor where it points, each comment as it was: a resolved chain, an open one, a poke; replies under the first,
-/// drafts its author's alone
 #[test]
 fn chains_are_served_with_their_first_comment_and_replies_drafts_left_out() {
     let served = review(&ReviewModel::Code(with_every_chain()));
@@ -396,7 +387,6 @@ HcmV?d00001
             ),
             file("f.rs", FileStatus::Modified, false),
             file("logo.png", FileStatus::Modified, true),
-            // Its bytes in the patch: rebuilt from it, not left out
             file("shot.png", FileStatus::Added, false),
         ]
     );

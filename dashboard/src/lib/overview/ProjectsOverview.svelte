@@ -1,8 +1,4 @@
 <script lang="ts">
-  // All projects at a glance (docs/multi-project-dashboard-proposal.md 3.5): a card per project, those that need you
-  // first; or, on the Omniboard tab, every project's tasks in one board (T-259, T-266); or every project's agents
-  // (T-333). "Hide inactive projects" leaves out projects with no open work and nothing done lately, on every tab; it
-  // shows only when there is such a project.
   import { page as router } from '$app/state';
   import { untrack } from 'svelte';
   import { BOARD_SCOPES, withoutActiveSprint } from '../allboard';
@@ -28,40 +24,29 @@
   import { absentLine, type AbsentMachine } from '../remote-projects';
   import { inApp } from '../api/http';
 
-  // A machine that isn't connected leaves its projects out, with a line saying so (ATM-1041)
   const ordered = $derived(orderProjects(dashboard.present));
   const active = $derived(ordered.filter((p) => isActive(p, dashboard.loadedAt)));
   const shown = $derived(dashboard.overviewActiveOnly ? active : ordered);
-  // How many projects the option hides (or would): it shows only when there is one
   const inactive = $derived(ordered.length - active.length);
   const tab = $derived(dashboard.overviewTab);
-  // The page's views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2): those the user's All
-  // Projects view shows, in their order (ATM-903, §5.1), and one a link leads to, visiting (§2.3)
-  // The tabs of features turned off are left out (ATM-964); a link to one still visits it
   const row = $derived(rowOf(availableView(customization.value, 'all', customization.value.all_projects_view), tab));
   const tabs = $derived(row.tabs.map((id) => tabEntry('all', id)));
   const keepTab = (next: OverviewTab) => keep('all', next);
-  // The Overview's timeline strip: chosen in View, and only with All Projects' timeline on
   const strip = $derived(customization.value.timeline_strip && featureOn(customization.value, 'timeline'));
 
   const onTasks = $derived(tab === 'board' || tab === 'list');
-  // The views the project filter applies to: the Omniboard's and the Timeline (ATM-818)
   const filtered = $derived(onTasks || tab === 'timeline');
 
-  // The projects the Omniboard (its Board and List) and the Timeline leave out (ATM-796): the address's `?hide=`, so a
-  // reload, Back and a link keep them; without it, the last choice. One the workspace doesn't list is left out of it
   const known = $derived(ordered.map((p) => p.id));
   const addressHidden = $derived(boardHiddenOf(addressOf(router.url), known));
   const hidden = $derived(addressHidden ?? dashboard.boardHidden.filter((id) => known.includes(id)));
   const onTasksShown = $derived(shown.filter((p) => !hidden.includes(p.id)));
   const noSprint = $derived(withoutActiveSprint(onTasksShown, dashboard.boardScope));
-  // The remembered choice written into the address, so the page's link opens the same view
   $effect(() => {
     if (filtered && addressHidden === null && hidden.length) {
       untrack(() => navigate(withBoardHidden(currentAddress(), hidden), { replace: true }));
     }
   });
-  // A machine connected again: its projects' tasks asked for, as a load while it was out left them out (ATM-1041)
   let absentBefore: AbsentMachine[] = [];
   $effect(() => {
     const now = dashboard.absent;

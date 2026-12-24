@@ -1,5 +1,4 @@
 <script lang="ts">
-  // One project on the overview (docs/multi-project-dashboard-proposal.md 3.5), from its server summary
   import { formatAgo, formatDateTime } from '../format';
   import { withIds, type ProjectEntry } from '../load';
   import { needsYou, statsLine } from '../projects';
@@ -20,37 +19,25 @@
   const s = $derived(project.summary);
   const need = $derived(needsYou(project));
   const needItems = $derived(project.missing ? [] : withIds(s?.needs_you_tasks ?? []));
-  // Its reviews waiting on the user (ATM-575), in the same chip after the tasks
   const needReviews = $derived(project.missing ? [] : (s?.needs_you_reviews ?? []));
   const counted = $derived(s ? s.total - s.skipped : 0);
-  // A project with sprints (SR-7.7): rings for its recent sprints, and the active sprint's line
   const sprints = $derived(s?.recent_sprints ?? null);
   const active = $derived(s?.active_sprint ?? null);
-  // Days to its due date, as atm counts them (ATM-720: the project's day)
   const dueIn = $derived(active?.days_left ?? undefined);
-  // The whole project's count, in the rings' tooltip
   const overall = $derived(
     s ? `${s.done} / ${counted} done${s.skipped ? ` · ${s.skipped} skipped` : ''} (${s.percent}%)` : '',
   );
-  // meta.description, only on hover over the name (T-209)
   const nameTitle = $derived([project.name, s?.description, project.path].filter(Boolean).join('\n'));
-  // What's going on, by task name (T-207): the agents' tasks, or else what the loop takes next. The first shows as a
-  // mini task card on a stack of the others (T-335: up to two cards' edges behind it, and "+N more"). A server before
-  // 0.18 sends neither: the foot then counts the agents instead.
   const working = $derived(s?.working ?? []);
   const nextUp = $derived(withIds(s?.next ?? []));
   const byName = $derived(s?.working !== undefined);
   const queue = $derived(working.length ? working : nextUp);
   const top = $derived(queue[0]);
-  // What else is in progress or ready, from the board's counts (the active sprint's, else every task's): the stack
-  // under the card and "+N more". A server without boards: the tasks it listed.
   const board = $derived(s ? (s.board_active_sprint ?? s.board ?? null) : null);
   const others = $derived(
     Math.max(0, board ? board.active.count + board.todo.count - 1 : queue.length - 1, queue.length - 1),
   );
   const stack = $derived(Math.min(3, others));
-  // The cards under it, deepest first (painted first): each tilted by an angle from its task's ID, so the stack looks
-  // tossed but stays still from one refresh to the next
   const tiltOf = (key: string) => {
     let h = 0;
     for (const c of key) h = (h * 31 + c.charCodeAt(0)) | 0;
@@ -64,14 +51,10 @@
       return { depth, tilt: tiltOf(key ?? String(depth)) || (depth % 2 ? 1.5 : -1.5) };
     }),
   );
-  // The git line and the task finished last (T-208; absent from servers before 0.18)
   const git = $derived(s?.git);
-  // Only an http(s) address becomes a link (T-225)
   const prUrl = $derived(safeUrl(git?.pr?.url));
   const lastDone = $derived(withIds(s?.last_done ? [s.last_done] : [])[0]);
 
-  // Completions per day over the last 14 days: thin bars, like the Activity widget (narrow, so the last finished
-  // task's name has room beside it)
   const W = 84;
   const H = 20;
   const days = $derived(s?.completions_14d ?? []);

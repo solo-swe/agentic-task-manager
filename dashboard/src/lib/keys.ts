@@ -1,8 +1,3 @@
-// Task keys (ADR-007, T-546): a project in the keys format stores each task by its UUID (`id`) and shows it by its key,
-// the project's short name and the task's number (`ATM-527`, which the API's task views carry as `key`). A project
-// from before task keys has only IDs (`T-001`), shown and matched as they always were. Everything the dashboard shows,
-// orders or looks up a task by goes through here.
-
 import type { ForeignTask } from '$generated/api';
 import { formatAddress } from './address';
 import type { Task } from './types';
@@ -51,7 +46,6 @@ export function compareTasks(a: TaskKeyFields, b: TaskKeyFields): number {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** Another project's task: `<project id>:<UUID>` (ADR-007 §7) */
 const FOREIGN = /^([0-9a-f]{8}):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
 export function isUuid(text: string): boolean {
@@ -124,12 +118,10 @@ export function foreignAddress(found: ForeignTask, task: string, workspace: stri
   return formatAddress(params);
 }
 
-/** A status kind the server named, if it is one */
 function asKind(kind: string | undefined): StatusKind | undefined {
   return (KINDS as readonly string[]).includes(kind ?? '') ? (kind as StatusKind) : undefined;
 }
 
-/** How another project's task (`id`, its UUID, in project `project`) shows from what the server found of it there */
 function foundView(found: ForeignTask, project: string, id: string, workspace: string): RefView {
   const name = found.project_name || project;
   if (!found.found) {
@@ -142,7 +134,6 @@ function foundView(found: ForeignTask, project: string, id: string, workspace: s
       tip: `A task of ${name}: ${missing}`,
     };
   }
-  // A key another registered project uses too would be ambiguous: the UUID's first 8 characters instead (ADR-007 §8)
   const key = typeof found.key === 'string' && found.key !== '' && found.ambiguous !== true ? found.key : null;
   const label = key ?? (found.ambiguous ? id.slice(0, 8) : `${name}:${id.slice(0, 8)}`);
   const address = foreignAddress(found, key ?? id, workspace);

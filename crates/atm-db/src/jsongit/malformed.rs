@@ -1,8 +1,3 @@
-//! What the JSON files hold that atm couldn't read (ATM-1191): a known field whose stored value reads as absent (of the
-//! wrong type), or an element of a list the read left out. The records are plain typed structs, read leniently, so the
-//! file is walked beside what was read of it, record by record; a field the record's declaration doesn't name
-//! ([`field_names`]) is another atm's, kept and never named.
-
 use atm_common::coordination::{Claim, Completion, Resolution, WaitingEntry};
 use atm_common::ids::{ComponentId, ReleaseId, SprintId, TaskId};
 use atm_common::project_info::{TermEntry, Workflow};
@@ -16,7 +11,6 @@ use serde_json::{Map, Value};
 
 use super::quoted_value;
 
-/// The values of a record found so far.
 #[derive(Default)]
 struct Findings(Vec<MalformedValue>);
 
@@ -28,8 +22,6 @@ impl Findings {
         });
     }
 
-    /// The fields of `T` that `stored` holds and `read` doesn't: each of the wrong type, whole; for a list read in
-    /// part, each element left out.
     fn record<T: DeserializeOwned>(
         &mut self,
         place: &RecordPlace,
@@ -50,7 +42,6 @@ impl Findings {
         }
     }
 
-    /// A list's elements the read left out, or read as none (`null`).
     fn elements(
         &mut self,
         place: &RecordPlace,
@@ -65,9 +56,6 @@ impl Findings {
         }
     }
 
-    /// Each entry of a list read as `T` where both are objects, at the place `place` gives it (its place in the stored
-    /// list from 1, and the entry as read). The entries the read left out are the list's own to name
-    /// ([`Findings::elements`]).
     fn entries<T: DeserializeOwned>(
         &mut self,
         (stored, read): (Option<&Value>, Option<&Value>),
@@ -86,8 +74,6 @@ impl Findings {
     }
 }
 
-/// Each element of a stored list with the element read of it, in order, or none where the read left it out or read
-/// it as `null`: a read element is the next stored one it could have been read from ([`read_from`]).
 fn paired<'k>(held: &[Value], kept: &'k [Value]) -> Vec<Option<&'k Value>> {
     let mut kept = kept.iter().peekable();
     held.iter()
@@ -102,10 +88,6 @@ fn paired<'k>(held: &[Value], kept: &'k [Value]) -> Vec<Option<&'k Value>> {
         .collect()
 }
 
-/// Whether `read` could have been read from `held`. A lenient read leaves out what it can't read and fills in a
-/// default where a field is missing, so: the same value; an object with a field `held` has, or none at all, whose
-/// fields `held` has are each read from `held`'s (one only `read` has is a default); a list whose elements are each
-/// read from one of `held`'s, in order.
 fn read_from(read: &Value, held: &Value) -> bool {
     match (read, held) {
         (Value::Object(read), Value::Object(held)) => {
@@ -123,14 +105,10 @@ fn read_from(read: &Value, held: &Value) -> bool {
     }
 }
 
-/// The text of an entry's `id`, as read.
 fn id_of(entry: &Map<String, Value>) -> Option<&str> {
     entry.get("id").and_then(Value::as_str)
 }
 
-/// The values the settings (`stored`, as the file has them, and `read`, as atm wrote them back) hold that atm
-/// couldn't read: the settings' own, the workflow's, and each entry's of the vocabularies, sprints, releases and
-/// components.
 fn settings(stored: &Map<String, Value>, read: &Map<String, Value>, found: &mut Findings) {
     found.record::<ProjectInfo>(&RecordPlace::Settings, stored, read);
     if let (Some(Value::Object(held)), Some(Value::Object(kept))) =
@@ -162,8 +140,6 @@ fn settings(stored: &Map<String, Value>, read: &Map<String, Value>, found: &mut 
     });
 }
 
-/// The tasks of a `tasks` list as stored beside those read (its objects, in order), each at the place `place` gives
-/// it (its ID and its place among them, from 1); what the list holds that is no task, at `stray`, when given.
 fn tasks(
     (stored, read): (&[Value], &[Value]),
     place: fn(Option<TaskId>, usize) -> RecordPlace,
@@ -198,7 +174,6 @@ fn archived_task(id: Option<TaskId>, at: usize) -> RecordPlace {
     RecordPlace::ArchivedTask { id, at }
 }
 
-/// The objects of `value`'s `key` list, none when it has none.
 fn list<'v>(value: &'v Value, key: &str) -> &'v [Value] {
     value
         .get(key)
@@ -273,7 +248,6 @@ pub fn of_coordination(stored: &Value, read: &Value) -> Vec<MalformedValue> {
     found.0
 }
 
-/// The entries of a coordination record's section, each read as `T` where both are objects.
 fn entries<T: DeserializeOwned>(
     stored: &Map<String, Value>,
     read: &Map<String, Value>,

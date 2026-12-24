@@ -2,11 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { followScheme, resetRuntime, sandboxOf } from '../../src/lib/compmd-runtime';
 import type { CompmdModule } from '../../src/lib/compmd';
 
-// The sandbox's options are compmd.ts's (compmd.test.ts): faked
 vi.mock('../../src/lib/compmd', () => ({ sandboxOptions: (compmd: unknown) => ({ optionsFor: compmd }) }));
 
-/** The browser's MutationObserver, faked: what each one was asked to observe, and whether it still does. `notify()`
- * plays a change of an attribute it observes (the browser's own filter is the browser's, not the unit's) */
 class FakeObserver {
   static made: FakeObserver[] = [];
   target: unknown = null;
@@ -28,7 +25,6 @@ class FakeObserver {
   }
 }
 
-// ATM-646: what every rendered text shares, made once for the document
 describe('CompMD for the whole document', () => {
   afterEach(() => {
     resetRuntime();
@@ -72,7 +68,6 @@ describe('CompMD for the whole document', () => {
     expect(observer.options).toEqual({ attributes: true, attributeFilter: ['data-theme', 'data-mode'] });
     observer.notify();
     expect([one.scheme.mock.calls.length, two.scheme.mock.calls.length]).toEqual([1, 1]);
-    // A view gone isn't told; the last one gone, the observer is too
     stopOne();
     observer.notify();
     expect([one.scheme.mock.calls.length, two.scheme.mock.calls.length]).toEqual([1, 2]);

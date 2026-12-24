@@ -1,8 +1,3 @@
-//! Where a task's work is (ATM-1165, ADR-017 §2): derived from version control and shown beside its status, never
-//! stored and never a second status. Its commit (recorded on it) placed by the repository's refs as they are now: a
-//! branch that holds it, whether the base branch does, and the first release tag that does. Read for many tasks at once
-//! (three git runs whatever their number), so a list of tasks doesn't run git per task.
-
 use std::collections::HashMap;
 
 use atm_common::{BranchName, CommitSha, TagName, Task, TaskId};
@@ -29,7 +24,6 @@ pub struct CommitLocation {
     pub release: Option<TagName>,
 }
 
-/// The project's base branch: its workflow's, else its remote's default branch.
 fn base_branch(project: &Project) -> BranchName {
     project
         .store()

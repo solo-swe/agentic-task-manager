@@ -1,7 +1,3 @@
-//! The JSON-in-git store's own operations, in a test's own project folder (outside git): where its files are, its
-//! setup, bringing an old task folder up to date, the task-keys migration, the lock hook, and the merge of its task
-//! files and inbox.
-
 use std::cell::Cell;
 use std::fs;
 use std::path::Path;
@@ -14,7 +10,6 @@ use serde_json::{Value, json};
 use super::{RenumberedTask, StoreMaintenance, StoreSetup, merge_store_file};
 use crate::test_support::outside_git;
 
-/// The store's operations on the project in `dir`, outside git, at the test's time
 fn project(dir: &TestDir) -> StoreMaintenance {
     StoreMaintenance::new(
         dir.path(),
@@ -46,7 +41,6 @@ fn the_task_paths_say_where_the_files_are_and_a_legacy_file_left_behind() {
     assert_eq!(paths.legacy, None);
     assert!(paths.dashboard.ends_with("tasks-dashboard.html"));
     assert!(paths.tasks.ends_with("tasks.json") && paths.tasks.starts_with(&paths.dir));
-    // Served in this order
     let keys: Vec<String> = json!(paths).as_object().unwrap().keys().cloned().collect();
     assert_eq!(
         keys,
@@ -61,7 +55,6 @@ fn the_task_paths_say_where_the_files_are_and_a_legacy_file_left_behind() {
     );
     assert_eq!(paths.lines().len(), 4);
     assert!(paths.lines()[0].starts_with("root: "));
-    // A task file where an older atm kept it, its dashboard beside it
     write_json(&dir.path().join("docs/tasks.json"), &json!({"tasks": []}));
     fs::write(dir.path().join("docs/tasks-dashboard.html"), "").unwrap();
     let paths = store.task_paths().unwrap();
@@ -72,14 +65,12 @@ fn the_task_paths_say_where_the_files_are_and_a_legacy_file_left_behind() {
             .dashboard
             .is_some_and(|d| d.ends_with("docs/tasks-dashboard.html"))
     );
-    // Said last
     assert_eq!(
         paths.lines().last(),
         Some(&format!("legacy: {}", legacy.tasks))
     );
 }
 
-/// A task folder linked elsewhere fails every operation's checks
 #[cfg(unix)]
 #[test]
 fn a_task_folder_linked_elsewhere_is_refused_by_every_operation() {
@@ -114,7 +105,6 @@ fn outside_git_the_setup_adds_no_merge_driver_and_plans_none() {
     );
 }
 
-/// With task data, the setup writes the task folder's README, and plans to
 #[test]
 fn with_task_data_the_setup_writes_the_readme() {
     let dir = TestDir::new();
@@ -139,10 +129,8 @@ fn with_task_data_the_setup_writes_the_readme() {
 fn a_migration_moves_a_legacy_task_file_into_the_task_folder() {
     let dir = TestDir::new();
     let store = project(&dir);
-    // Nothing to bring up to date
     let nothing = store.migrate().unwrap();
     assert!(!nothing.tasks_exists);
-    // A task file an older atm left in docs/
     write_json(
         &dir.path().join("docs/tasks.json"),
         &json!({"meta": {}, "tasks": []}),
@@ -171,11 +159,9 @@ fn the_keys_migration_numbers_a_projects_ids_once() {
     );
     assert_eq!(report.renumbered, [], "T-001 and T-002 keep their numbers");
     assert_ne!(report.lines, Vec::<String>::new());
-    // Served without its words
     let served = json!(report);
     assert_eq!(served.get("lines"), None);
     assert_eq!(served["renumbered"], json!([]));
-    // A project with keys already
     assert_eq!(store.migrate_to_keys().unwrap(), None);
 }
 
@@ -200,7 +186,6 @@ fn the_lock_hook_logs_taking_and_releasing_the_lock() {
     assert_eq!(log, format!("acquire {pid}\nrelease {pid}\n"));
 }
 
-/// Three versions of a file git merges, in the test's folder.
 fn versions(dir: &TestDir, base: &str, ours: &str, theirs: &str) -> [std::path::PathBuf; 3] {
     let paths = ["base", "ours", "theirs"].map(|n| dir.path().join(n));
     for (path, text) in paths.iter().zip([base, ours, theirs]) {
@@ -209,7 +194,6 @@ fn versions(dir: &TestDir, base: &str, ours: &str, theirs: &str) -> [std::path::
     paths
 }
 
-/// A task file, the tasks' or a collection's (the inbox's, ADR-019), merged task by task, the base branch asked once
 #[test]
 fn a_task_file_is_merged_task_by_task_asking_the_base_branch_once() {
     let one = json!({"id": "T-1", "name": "One", "status": "todo"});
@@ -251,7 +235,6 @@ fn a_task_file_is_merged_task_by_task_asking_the_base_branch_once() {
     }
 }
 
-/// ADR-009: of two tasks given one number, the one not on the base branch moves
 #[test]
 fn a_number_clash_moves_the_task_not_on_the_base_branch() {
     const B: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80b2";
@@ -275,7 +258,6 @@ fn a_number_clash_moves_the_task_not_on_the_base_branch() {
     );
 }
 
-/// The base branch is asked for the IDs in the files of the collection merged: the inbox's for one of its files
 #[test]
 fn the_base_branch_is_asked_for_the_merged_collections_files() {
     let tasks = ["tasks.json", "tasks-archive.json"];
@@ -292,7 +274,6 @@ fn the_base_branch_is_asked_for_the_merged_collections_files() {
     }
 }
 
-/// The base branch's task IDs, read from its task file's text: none from a file that isn't JSON, or none at all
 #[test]
 fn the_base_branchs_ids_are_read_from_its_task_file() {
     const C: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80c3";
@@ -302,7 +283,6 @@ fn the_base_branchs_ids_are_read_from_its_task_file() {
     assert_eq!(super::ids_in(None), Vec::<String>::new());
 }
 
-/// The base is the branch this side's file names, else the default; its task file and archive are each read there
 #[test]
 fn the_base_branchs_tasks_are_read_from_the_branch_ours_names_else_the_default() {
     const A: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80a1";
@@ -329,7 +309,6 @@ fn the_base_branchs_tasks_are_read_from_the_branch_ours_names_else_the_default()
             "dev:.agentic-task-manager/tasks-archive.json"
         ]
     );
-    // None named, or a file that can't be read: the default
     for text in [json!({"tasks": []}).to_string(), "not JSON".to_owned()] {
         fs::write(&ours, text).unwrap();
         let path = Some(".agentic-task-manager/inbox.json");
@@ -342,7 +321,6 @@ fn the_base_branchs_tasks_are_read_from_the_branch_ours_names_else_the_default()
             ]
         );
     }
-    // What the base branch hasn't: none
     assert_eq!(
         super::tasks_on_base_branch(&ours, None, || branch("main"), |_, _| None),
         Vec::<String>::new()

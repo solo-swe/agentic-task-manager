@@ -1,8 +1,3 @@
-//! A component of the project (`meta.components`, docs/sprints-and-releases-design.md §2, SR-2.7): a part of it, with
-//! the globs of its files. A [`Component`] is one the project's vocabulary checked, so its ID is a short ID, its paths
-//! globs, its review mode one atm knows and its label a text; read leniently ([`crate::json_record`]). What atm serves
-//! of it, its paths said, is atm-lib's view. Which files a glob matches is [`crate::components`]'s rule.
-
 use serde::{Deserialize, Serialize};
 
 use crate::ReviewMode;
@@ -21,7 +16,6 @@ pub struct Component {
     )]
     #[specta(type = String)]
     label: Option<String>,
-    /// The globs of its files, relative to the project: none when its entry lists none (or none atm can read).
     #[serde(
         default,
         deserialize_with = "lenient_list",
@@ -29,7 +23,6 @@ pub struct Component {
     )]
     #[specta(type = Vec<String>)]
     paths: Option<Vec<String>>,
-    /// How its tasks are reviewed.
     #[serde(
         default,
         deserialize_with = "lenient",

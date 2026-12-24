@@ -7,9 +7,6 @@ import type { Task } from '../../src/lib/types';
 import { loadIntoDashboard } from './components.helpers';
 import { vocabulary, withKinds } from './views';
 
-// The Progress tab's "By component" table (T-323): a row per component, 'No component' last; a row filters by it
-
-/** A task as atm serves it: with its kind */
 const task = (id: string, fields: Partial<Task>): Task =>
   withKinds([{ id, name: id, phase: 0, type: 'feature', description: '', status: 'todo', ...fields } as Task])[0];
 
@@ -22,7 +19,6 @@ const TASKS = [
   task('T-6', {}),
 ];
 
-/** The project with `components`, as atm serves them with its vocabulary */
 function project(
   components: Component[] = [
     { id: 'ui', label: 'Dashboard', paths: [] },

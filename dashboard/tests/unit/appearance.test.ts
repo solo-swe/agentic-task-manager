@@ -31,7 +31,6 @@ describe('appearance', () => {
     expect(knownTheme('vaporwave')).toBe('default');
     expect(knownTheme(undefined)).toBe('default');
     expect(THEMES[0]).toMatchObject({ id: 'default', name: 'Default' });
-    // Each theme shows a preview in the menu: background, accent, green, red
     for (const t of THEMES) expect(t.swatch).toHaveLength(4);
   });
 
@@ -39,7 +38,6 @@ describe('appearance', () => {
     expect(DOC_STYLES.map((s) => s.id)).toEqual(['github', 'docs', 'magazine', 'auto']);
     expect(DEFAULT_DOC_STYLE).toBe('github');
     expect(knownDocStyle('magazine')).toBe('magazine');
-    // A reader who chose the theme's page keeps it
     expect(knownDocStyle('auto')).toBe('auto');
     for (const bad of ['terminal', '', null, 3]) expect(knownDocStyle(bad)).toBe('github');
   });
@@ -53,7 +51,6 @@ describe('appearance', () => {
     for (const bad of ['gigantic', '', null, 2]) expect(knownDocSize(bad)).toBe('medium');
   });
 
-  /** A fake root element: the dataset and the style properties applyAppearance writes */
   function fakeRoot() {
     const properties = new Map<string, string>();
     const style = {

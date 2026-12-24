@@ -1,5 +1,3 @@
-//! How a review names its tasks: by the key each had, found now by whatever key it has (ATM-630).
-
 use atm_common::{TaskHandle, TaskId};
 
 use super::{Project, Result, ReviewEntry, ReviewFilter, ReviewModel, ReviewStore, review_keys};
@@ -59,8 +57,6 @@ pub fn names_task(
         .any(|key| key_now(project, reviews, review, key) == *wanted)
 }
 
-/// The reviews among `listed` (in `reviews`) that name the task `wanted` (a key now), whatever key they were written
-/// with
 pub(super) fn naming(
     project: &Project,
     reviews: &dyn ReviewStore,
@@ -96,7 +92,6 @@ pub fn list_naming(project: &Project, filter: &ReviewFilter) -> Result<Vec<Revie
         .collect())
 }
 
-/// How a review names the task `id`: its key, never with the `~` people read (ATM-594), else its ID.
 pub(crate) fn key_of_id(project: &Project, id: &TaskId) -> TaskHandle {
     project
         .store()
@@ -107,7 +102,6 @@ pub(crate) fn key_of_id(project: &Project, id: &TaskId) -> TaskHandle {
         .unwrap_or_else(|| TaskHandle::Id(id.clone()))
 }
 
-/// How a review names `task`: its key, else its ID; none for a task with neither.
 pub(crate) fn handle_of(project: &Project, task: &atm_common::Task) -> Option<TaskHandle> {
     let key = project
         .store()

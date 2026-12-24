@@ -1,16 +1,3 @@
-//! A review folder in ADR-018's model (§7), written and read back: text only, no files (the folder store reads and
-//! writes them).
-//!
-//! - `review.md`: the header between `+++` lines (`format = 2` marks it this model's, which `atm db migrate` writes
-//!   when it converts a folder of an older atm, [`super::convert`]; `kind = "live"` a live review's, whatever its
-//!   status), then the summary.
-//! - `rounds/N.json`: `{ "commit": "<sha>", "note": …, "by": …, "at": …, "version": 1 }`, or for a round that stored
-//!   its change (a review converted from an older atm) `"base"` (none for files reviewed whole) in place of `"commit"`,
-//!   the change beside it in `rounds/N.diff`.
-//! - `comments.md`: [`comments`].
-//!
-//! Every commit ID read back is checked as a full object ID before it can reach the VCS (ATM-659).
-
 use atm_common::review::{Patch, ReviewId, Status, Takeover};
 use atm_common::{Actor, Error, Instant, ObjectId, ProjectPath, Result, TaskHandle};
 use serde::{Deserialize, Serialize};
@@ -26,7 +13,6 @@ pub mod comments;
 /// The format `review.md`'s header names.
 pub const FORMAT: u32 = 2;
 
-/// The version of a round file's shape.
 const ROUND_VERSION: u32 = 1;
 
 /// A review as its folder keeps it: the review in the model, and the lines of `comments.md` atm couldn't read, kept to
@@ -53,7 +39,6 @@ pub struct FolderText {
     pub rounds: Vec<RoundFile>,
 }
 
-/// What kind of review a folder holds: told by the header, never by its status (a live review closed is still live).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum ReviewKind {
@@ -72,11 +57,9 @@ impl ReviewKind {
     }
 }
 
-/// `review.md`'s header as written: the dates as TOML dates.
 #[derive(Serialize, Deserialize)]
 struct Header {
     format: u32,
-    /// A code review's is left out
     #[serde(default, skip_serializing_if = "ReviewKind::is_code")]
     kind: ReviewKind,
     id: String,
@@ -97,17 +80,14 @@ struct Header {
     taken_at: Option<Datetime>,
     #[serde(default)]
     reviewers: Vec<String>,
-    /// The submodule a code review's commits are in; none for the project's own
     #[serde(default, skip_serializing_if = "Option::is_none")]
     submodule: Option<String>,
-    /// The commit its work starts from; none for a code review of files reviewed whole, which starts from no files
     #[serde(default, skip_serializing_if = "Option::is_none")]
     baseline: Option<String>,
     created: Datetime,
     updated: Datetime,
 }
 
-/// `rounds/N.json` as written.
 #[derive(Serialize, Deserialize)]
 struct RoundJson {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -120,7 +100,6 @@ struct RoundJson {
     version: u32,
 }
 
-/// Waiting on the reviewers is written `open`, as atm has always written it, so an older atm still lists the review.
 fn stored(status: Status) -> &'static str {
     match status {
         Status::Waiting => "open",
@@ -153,7 +132,6 @@ fn instant(date: &Datetime, what: &str) -> Result<Instant> {
         .ok_or_else(|| invalid(&format!("its {what} ({date}) isn't a time")))
 }
 
-/// A commit a file names, checked as a full object ID (ATM-659): never a name git could read as an option.
 pub(crate) fn commit_named(id: &str, file: &str) -> Result<CommitId> {
     ObjectId::parse(id)
         .map(CommitId::new)
@@ -174,7 +152,6 @@ fn handles(names: &[String], what: &str) -> Result<Vec<TaskHandle>> {
         .collect()
 }
 
-/// A code review's baseline as the header writes it: a commit, or none for no files.
 fn baseline_written(baseline: &dyn CodeVersion) -> Result<Option<String>> {
     if let Some(commit) = baseline.commit() {
         return Ok(Some(commit.to_string()));
@@ -293,7 +270,6 @@ pub fn write(record: &ReviewRecord) -> Result<FolderText> {
     })
 }
 
-/// `review.md`: its header's TOML between `+++` lines, then the summary, if any.
 fn review_text(toml: &str, summary: &str) -> String {
     let summary = summary.trim_end();
     if summary.is_empty() {
@@ -303,17 +279,12 @@ fn review_text(toml: &str, summary: &str) -> String {
     }
 }
 
-/// A header's fields as this format's header, or why they aren't one.
 fn header_from(fields: toml::Table) -> Result<Header> {
     toml::Value::Table(fields)
         .try_into()
         .map_err(|e: toml::de::Error| invalid(&e.to_string()))
 }
 
-/// `review.md`'s header as its fields, and its summary: what the merge driver merges field by field.
-///
-/// # Errors
-/// `Invalid` when the text has no header of this format.
 pub(crate) fn header_fields(text: &str) -> Result<(toml::Table, String)> {
     let (toml, summary) = split_header(text)?;
     let fields: toml::Table = toml::from_str(&toml).map_err(|e| invalid(&e.to_string()))?;
@@ -327,16 +298,11 @@ pub(crate) fn header_fields(text: &str) -> Result<(toml::Table, String)> {
     Ok((fields, summary))
 }
 
-/// When the review whose header has `fields` last changed; none when they aren't a header.
 pub(crate) fn updated_of(fields: &toml::Table) -> Option<Instant> {
     let header = header_from(fields.clone()).ok()?;
     instant(&header.updated, "update time").ok()
 }
 
-/// `review.md`'s text from its header's fields and its summary, the fields in the order atm writes them.
-///
-/// # Errors
-/// `Invalid` when the fields aren't a header of this format.
 pub(crate) fn with_fields(fields: toml::Table, summary: &str) -> Result<String> {
     let toml = toml::to_string(&header_from(fields)?)
         .map_err(|e| Error::failed(format!("the review's header: {e}")))?;
@@ -363,7 +329,6 @@ pub fn is_older(review_md: &str) -> bool {
         .is_some_and(|table| !table.contains_key("format"))
 }
 
-/// The header's TOML and the summary.
 fn split_header(text: &str) -> Result<(String, String)> {
     let text = text.replace("\r\n", "\n");
     let rest = text

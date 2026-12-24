@@ -1,9 +1,3 @@
-//! The app's menus (T-512, docs/app-desktop-ui-design.md §6): one definition, here, for every platform. On macOS it is
-//! the menu bar; on Windows and Linux it is attached to each window and hidden, and the page draws the same menus from
-//! the `menu` command (T-513). An item sends the window in front a [`MenuAction`] on its channel (`subscribe_menu`);
-//! the page does what the same control does. Quit and New Window the app does itself. What the menu shows checked (the
-//! view, the sidebar, the filters, archived tasks) the page reports with `menu_state`.
-
 use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::sync::Mutex;
@@ -146,7 +140,6 @@ impl MenuAction {
     }
 }
 
-/// A menu item's ID as its action is written: the action's `kind`, and the project's or workspace's `id` it is for.
 #[derive(Default, Serialize, Deserialize)]
 struct MenuItemId {
     kind: String,
@@ -212,7 +205,10 @@ pub struct MenuDef {
 /// What the page reports for its window, so the menu shows it checked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Type)]
 #[serde(default)]
-#[allow(clippy::struct_excessive_bools)] // reason: the page's report, one independent check mark (or menu) each
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the page's report, one independent check mark (or menu) each"
+)]
 pub struct MenuState {
     /// The view shown (`kanban`, `list`, …), if a project's page is open
     pub view: Option<String>,
@@ -299,7 +295,10 @@ fn bar_menu(label: &str, entries: Vec<MenuEntry>) -> MenuDef {
 
 /// The menus, for `platform`, showing `state` checked and `places` in the Go menu (§6's table).
 #[must_use]
-#[allow(clippy::too_many_lines)] // reason: the table of §6, one menu after the other
+#[allow(
+    clippy::too_many_lines,
+    reason = "the table of §6, one menu after the other"
+)]
 pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec<MenuDef> {
     use MenuAction as A;
     let mac = platform == Platform::Mac;
@@ -336,7 +335,6 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
             Some("CmdOrCtrl+Shift+T"),
         ),
         MenuEntry::Separator,
-        // No shortcut of the menu's: the quick add's is system-wide, the app's own (`quick_add`), set in Settings
         item(A::QuickAdd, "Add to Inbox…", None),
         item(
             A::CopyLink,
@@ -350,7 +348,6 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
             item(A::Settings, "Settings…", Some("CmdOrCtrl+Comma")),
             item(A::ConnectAgents, "Connect Your Agents…", None),
             MenuEntry::Separator,
-            // Windows quits with the system's Alt+F4
             item(
                 A::Quit,
                 "Exit",
@@ -373,7 +370,6 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
             item(A::Find, "Find", Some("CmdOrCtrl+F")),
         ],
     ));
-    // The views at ⌥⌘1 to ⌥⌘6: ⌘1 to ⌘9 are the page's, the sidebar's Projects rows (ATM-961)
     let mut view_menu = vec![
         toggle(
             A::ShowGraph,
@@ -461,9 +457,6 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
         );
     }
     menus.push(bar_menu("Go", go));
-    // The Workspaces menu (ATM-846, docs/workspaces-sidebar-design.md §6), in both layouts: Select Workspace, each
-    // workspace with the one shown checked; moving between them; the Workspaces screen, where everything else about
-    // them is done. No shortcuts yet. Only with the Workspaces feature on (ATM-964)
     if state.workspaces {
         menus.push(workspaces_menu(state, places));
     }
@@ -476,7 +469,7 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
         item(A::MoveTabToNewWindow, "Move Tab to New Window", None),
     ];
     if !mac {
-        window.remove(1); // Zoom is macOS's
+        window.remove(1);
     }
     menus.push(MenuDef {
         label: "Window".into(),
@@ -518,7 +511,6 @@ pub fn system_bar(platform: Platform, mut menus: Vec<MenuDef>) -> Vec<MenuDef> {
     menus
 }
 
-/// `entries`' items, a submenu's too, without their shortcuts.
 fn without_shortcuts(entries: &mut [MenuEntry]) {
     for entry in entries {
         match entry {
@@ -529,8 +521,6 @@ fn without_shortcuts(entries: &mut [MenuEntry]) {
     }
 }
 
-/// The Workspaces menu: Select Workspace (each, the one shown checked), Next and Previous Workspace, and Workspaces…,
-/// the Workspaces screen (named as the ⋯ menu's item, ATM-964).
 fn workspaces_menu(state: &MenuState, places: &Places) -> MenuDef {
     use MenuAction as A;
     let mut spaces: Vec<MenuEntry> = Vec::new();
@@ -560,8 +550,6 @@ fn workspaces_menu(state: &MenuState, places: &Places) -> MenuDef {
     bar_menu("Workspaces", spaces)
 }
 
-/// A workspace's label in a menu (ATM-846): its name, its ID when it has no name. Its icon is a Lucide line icon
-/// (ATM-885), which a menu's text can't draw.
 fn workspace_label(entry: &WorkspaceOverview) -> (WorkspaceId, String) {
     let name = entry
         .look
@@ -578,8 +566,6 @@ pub fn places_of(workspaces: &atm_lib::Workspaces, workspace: Option<&WorkspaceI
     let summary = workspaces.summary();
     let ids: Vec<(WorkspaceId, String)> = summary.workspaces.iter().map(workspace_label).collect();
     let shown = workspace.unwrap_or(&summary.recent);
-    // From the workspace's entries alone (ATM-677, audit A7): the menu is rebuilt on every focus change, on the main
-    // thread, and a listing reads every project's tasks for an ID and a name the entries have
     let projects = workspaces
         .get(shown)
         .map(|found| {
@@ -600,7 +586,6 @@ pub fn places_of(workspaces: &atm_lib::Workspaces, workspace: Option<&WorkspaceI
     }
 }
 
-/// Each window's page's menu channel, and what its menu shows.
 type ByWindow = (
     HashMap<String, Channel<MenuAction>>,
     HashMap<String, MenuState>,
@@ -734,7 +719,6 @@ pub async fn menu_state<R: Runtime>(
     let changed = state.menus().state(window.label()) != shown;
     state.menus().set_state(window.label(), shown);
     let in_front = crate::windows::front(&app).is_some_and(|w| w.label() == window.label());
-    // The bar is set by `bar.rs`, which the mock app can't run (it hides each window's menu off macOS)
     (changed && in_front).then(|| refresh(&app));
     Ok(())
 }
@@ -742,7 +726,6 @@ pub async fn menu_state<R: Runtime>(
 #[cfg(test)]
 mod tests;
 
-/// What reads and writes a folder of its own, for real
 #[cfg(test)]
 mod integration_tests;
 

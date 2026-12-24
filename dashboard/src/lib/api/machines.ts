@@ -1,6 +1,3 @@
-// The user's machines (docs/remote-projects-design.md §3, ATM-1037): the app's commands (ATM-1036), the app's only, as
-// only the app reaches another machine. Each acts on the user's action in the page: the Add machine dialog's
-// suggestions, a machine added once atm answers there (its new host key confirmed by the user first), and renamed.
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type {
   ConnectionNotice,

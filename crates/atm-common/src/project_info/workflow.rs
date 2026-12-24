@@ -1,7 +1,3 @@
-//! The project's workflow (`meta.workflow`, docs/v4/skills-and-workflows.md §1): direct or pull-request, its base,
-//! verify, CI rounds, commit template and trailer rule. Each setting typed and read leniently: one of the wrong type
-//! reads as absent, and `atm db doctor` names it.
-
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::BranchName;
@@ -100,7 +96,6 @@ impl TrailerRule {
     }
 }
 
-/// How the task file writes a rule: a text, or an object.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum TrailerText {
@@ -120,7 +115,6 @@ impl<'de> Deserialize<'de> for TrailerRule {
     }
 }
 
-// Its TypeScript type: `"forbid"`, or the lines required, as it is served
 const _: () = {
     #[derive(Serialize, specta::Type)]
     #[expect(dead_code, reason = "only its type is read, for TypeScript")]
@@ -151,9 +145,7 @@ impl Serialize for TrailerRule {
     }
 }
 
-/// The verify setting a workflow has without one.
 const DEFAULT_VERIFY: bool = true;
-/// The CI rounds a workflow has without a number of them.
 const DEFAULT_MAX_ROUNDS: u64 = 3;
 /// The commit message a workflow has without a template.
 pub const DEFAULT_COMMIT_TEMPLATE: &str = "feat({id}): {name}";

@@ -58,7 +58,6 @@ describe('an ID in an API path (ATM-676, audit D7)', () => {
   });
 });
 
-/** A fetch answering `status` with `body` and `headers`, recording what it was asked */
 function answering(status: number, body = '', headers: Record<string, string> = {}) {
   const fetchFn = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
     async () => new Response(status === 304 ? null : body, { status, headers }),
@@ -66,7 +65,6 @@ function answering(status: number, body = '', headers: Record<string, string> = 
   return { fetchFn: fetchFn as unknown as Fetch, calls: fetchFn.mock.calls };
 }
 
-// request (ATM-745): the one way the dashboard asks atm, its answer the body and tags, unchanged, or why not
 describe('request', () => {
   it('sends only what it is given: a GET with its cache mode; a change as JSON with its headers', async () => {
     const plain = answering(200, '{"a":1}');
@@ -85,7 +83,6 @@ describe('request', () => {
       '/r',
       { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Atm-Session': 't' }, body: '{"x":1}' },
     ]);
-    // Headers given, even none, are sent as given
     const none = answering(200, '{}');
     await request('/r', { headers: {} }, none.fetchFn);
     expect(none.calls[0]).toEqual(['/r', { headers: {} }]);
@@ -133,7 +130,6 @@ describe('request', () => {
       expect(logged).toHaveBeenLastCalledWith('atm couldn’t read a change the page sent:', error);
     }
     expect(UNREADABLE_CHANGE).toBe('Something went wrong saving this change');
-    // Another refusal, or those words with another status, stay as atm said them
     logged.mockClear();
     expect(await request('/r', {}, answering(400, '{"error":"the comment is empty"}').fetchFn)).toMatchObject({
       message: 'the comment is empty',
@@ -154,7 +150,6 @@ describe('request', () => {
   });
 });
 
-// fetchFile (D-5.1): a conditional request past the browser's cache; 304, 404 and the other errors
 describe('fetchFile', () => {
   afterEach(() => setApiWorkspace('default'));
 
@@ -240,14 +235,11 @@ describe('fetchFile', () => {
   });
 });
 
-// The transport (ATM-457): the browser's fetch, or in the app the app's commands. Whether the page is in the app is
-// read once, when the module loads, so each case loads it anew; the app's IPC transport is ipc.ts's (ipc.test.ts)
 const fakes = vi.hoisted(() => ({ tauri: false, asked: [] as string[] }));
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => fakes.tauri }));
 vi.mock('../../src/lib/api/ipc', () => ({
   ipcFetch: async (input: string) => (fakes.asked.push(`ipc ${input}`), new Response('ipc')),
 }));
-// A remote project's routes (ATM-1039): `/r/…` is one, sent to its machine
 vi.mock('../../src/lib/api/remote', () => ({
   remoteRoute: (url: string) => (url.includes('/r/') ? { home: 'box', path: url.split('/r/')[1] } : null),
   remoteFetch: async (route: { path: string }) => (fakes.asked.push(`remote ${route.path}`), new Response('remote')),
@@ -306,7 +298,6 @@ describe('browserFetch', () => {
   });
 });
 
-// The review routes' addresses (lib/api/http.ts, ATM-574): the current workspace's, `default`'s the v1 ones
 describe('the review routes’ addresses', () => {
   afterEach(() => setApiWorkspace('default'));
 
@@ -335,7 +326,6 @@ describe('the review routes’ addresses', () => {
     expect(reviewUrl('p1', 'CR-7', 3, 1)).toBe('/api/v1/projects/p1/reviews/CR-7?round=3&against=1');
     expect(reviewUrl('p1', 'CR-7', null, 1)).toBe('/api/v1/projects/p1/reviews/CR-7?against=1');
     expect(reviewUrl('p1', 'CR 8/2', null, null)).toBe('/api/v1/projects/p1/reviews/CR%208%2F2');
-    // An unsaved live view (ATM-628), its base when one is chosen
     expect(unsavedLiveUrl('p1', null)).toBe('/api/v1/projects/p1/reviews/live');
     expect(unsavedLiveUrl('p1', 'dev/v4')).toBe('/api/v1/projects/p1/reviews/live?base=dev%2Fv4');
     setApiWorkspace('w');
@@ -351,13 +341,11 @@ describe('the review routes’ addresses', () => {
     expect(v1DocumentAtUrl('p1', 'a.md', 'r&1')).toBe('/api/v2/workspaces/w/projects/p1/documents?path=a.md&at=r%261');
   });
 
-  // ATM-672, audit H9: what the browser keeps for good is kept per atm version, the page's own
   it('a file or an image at a revision names atm’s version, so another atm’s answer is another address', () => {
     vi.stubGlobal('document', new FakeDocument().meta('atm-dashboard-version', '0.43.0'));
     try {
       expect(v1DocumentAtUrl('p1', 'a.md', '3fa1')).toBe('/api/v1/projects/p1/documents?path=a.md&at=3fa1&v=0.43.0');
       expect(v1FileUrl('p1', 'a.png', '3fa1')).toBe('/api/v1/projects/p1/files?path=a.png&at=3fa1&v=0.43.0');
-      // The working copy's file: asked again each time, no version needed
       expect(v1FileUrl('p1', 'a.png')).toBe('/api/v1/projects/p1/files?path=a.png');
     } finally {
       vi.unstubAllGlobals();

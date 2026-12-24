@@ -24,7 +24,6 @@ fn clash(id: &str, task: &str) -> FieldClash {
     }
 }
 
-/// A store of a task and an inbox item, each with a clash
 fn syncing() -> MemoryStore {
     MemoryStore::new(
         vec![task("T-1", None), task("IN-1", Some("inbox"))],
@@ -51,15 +50,12 @@ fn settlement(id: &str) -> ClashSettlement {
     }
 }
 
-/// The clashes of both collections are the project's, the tasks' first
 #[test]
 fn a_projects_clashes_are_its_tasks_and_its_inboxs() {
     let atm = MemoryRuntime::of(syncing());
     assert_eq!(ids(&atm), ["c1", "c2"]);
 }
 
-/// A person settles one, which then is listed no more, from another open too; settled again it is the store's
-/// conflict
 #[test]
 fn a_person_settles_a_clash_once() {
     let atm = MemoryRuntime::of(syncing());
@@ -72,7 +68,6 @@ fn a_person_settles_a_clash_once() {
     ));
 }
 
-/// An agent never settles one: refused, nothing settled
 #[test]
 fn an_agent_settles_none() {
     let atm = MemoryRuntime::of(syncing());
@@ -84,7 +79,6 @@ fn an_agent_settles_none() {
     assert_eq!(ids(&atm), ["c1", "c2"]);
 }
 
-/// A store that keeps no clashes lists none and settles none
 #[test]
 fn a_store_without_clashes_lists_and_settles_none() {
     let store =
@@ -98,7 +92,6 @@ fn a_store_without_clashes_lists_and_settles_none() {
     ));
 }
 
-/// The page's request: the clash and its value, a value left out unsetting the field, an unknown field refused
 #[test]
 fn a_settlement_reads_the_clash_and_its_value() {
     let read = |body: serde_json::Value| serde_json::from_value::<ClashSettlement>(body);

@@ -63,7 +63,6 @@ describe('lastClosed', () => {
   it('the latest end, else the last closed one listed', () => {
     expect(lastClosed(model)?.id).toBe('Foundations');
     const both = withStates({ 'Ada Lovelace': 'closed' });
-    // Ada Lovelace has no end: Foundations, which has one, is taken
     expect(lastClosed(both)?.id).toBe('Foundations');
     expect(lastClosed(withStates({ Foundations: 'planned', 'Ada Lovelace': 'closed' }))?.id).toBe('Ada Lovelace');
     expect(lastClosed(withStates({ Foundations: 'planned' }))).toBeUndefined();

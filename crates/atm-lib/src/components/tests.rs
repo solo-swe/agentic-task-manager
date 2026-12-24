@@ -1,6 +1,3 @@
-//! The components listed with their tasks, and a component defined: its fields, what it takes over, what is refused.
-//! What it takes over in detail is `moving`'s; editing and renaming theirs.
-
 use atm_common::ReviewMode;
 use serde_json::json;
 
@@ -11,7 +8,6 @@ fn no_paths() -> Vec<String> {
     Vec::new()
 }
 
-/// A component is served as its entry, its paths said after its fields only where the entry has none
 #[test]
 fn a_component_is_served_as_its_entry_with_its_paths_said_once() {
     let served = |entry: &str| {
@@ -49,7 +45,6 @@ fn the_components_are_listed_in_order_with_their_tasks_in_both_files() {
         .map(|c| (c.component.component().id().as_str(), c.tasks))
         .collect();
     assert_eq!(counts, [("ui", 3), ("cli", 1), ("docs", 0)]);
-    // Served as the component with its count beside its fields, its paths said where its entry has none
     assert_eq!(
         serde_json::to_value(&listed).unwrap(),
         json!([
@@ -81,7 +76,6 @@ fn a_component_is_defined_with_its_name_globs_and_review_mode() {
     );
     assert_eq!(moved, ComponentMove::default());
     assert_eq!(document(&p)["meta"]["components"], json!([component]));
-    // Only an ID: no name or review mode, and no globs
     let (bare, _) = add_component(
         &mut p,
         &cid("cli"),
@@ -113,7 +107,6 @@ fn a_component_from_a_label_is_named_by_the_labels_text_unless_given_a_name() {
     )
     .unwrap();
     assert_eq!(named.label(), Some("Dashboard"));
-    // A label without a text names nothing; a name given wins
     let cli = label("cli");
     let (plain, _) = add_component(
         &mut p,
@@ -171,7 +164,6 @@ fn an_empty_glob_or_assign_without_globs_is_refused() {
         refused(&mut p, &no_paths(), true),
         "--assign gives the component to the tasks its globs match: it needs --path"
     );
-    // Nothing was written
     assert_eq!(document(&p)["meta"].get("components"), None);
 }
 

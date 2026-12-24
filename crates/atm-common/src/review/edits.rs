@@ -1,10 +1,6 @@
-//! The changes a store makes to a review it holds, the same for every store: a store loads the review, applies one of
-//! these, and keeps the result its own way. Who may make them is atm-review's rules'.
-
 use super::{Actor, Anchor, Chain, ChainId, Comment, CommentFilter, CommentId, Review};
 use crate::{Error, Instant, Result};
 
-/// The number in an ID like `c9` or `t4`.
 fn ordinal(id: &str) -> u32 {
     id.get(1..).and_then(|n| n.parse().ok()).unwrap_or(0)
 }
@@ -249,19 +245,15 @@ mod tests {
         let first = review.push_chain(Anchor::default(), "One.", &hakan(), AT);
         assert_eq!(first, id("c1"));
         assert_eq!(review.chains[0].id, ChainId("t1".into()));
-        // A reply's ID counts too, at any depth
         let reply = review.push_reply(&first, "Two.", &hakan(), AT).unwrap();
         let deeper = review.push_reply(&reply, "Three.", &hakan(), AT).unwrap();
         assert_eq!((reply, deeper), (id("c2"), id("c3")));
-        // IDs edited by hand: the next is past the highest, not past the count
         review.chains[0].id = ChainId("t9".into());
         review.chains[0].comments[0].replies[0].replies[0].id = id("c41");
         assert_eq!(review.next_comment_id(), id("c42"));
         assert_eq!(review.next_chain_id(), ChainId("t10".into()));
     }
 
-    /// ATM-1130: a chain anchored to its line's blame origin, named by its first comment; one not there, or with no
-    /// comment, refused
     #[test]
     fn a_chains_origin_is_set_and_one_not_there_is_refused() {
         let origin = super::super::BlameOrigin {
@@ -369,7 +361,6 @@ mod tests {
         review.push_chain(Anchor::default(), "Open.", &hakan(), AT);
         let done = review.push_chain(Anchor::default(), "Done.", &hakan(), AT);
         review.set_resolved(&done, true).unwrap();
-        // A chain with a resolved and an open top-level comment is open
         let still_open = Comment {
             id: id("c3"),
             ..review.chains[0].comments[0].clone()

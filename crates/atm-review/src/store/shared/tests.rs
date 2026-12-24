@@ -1,6 +1,3 @@
-//! A boxed store and a shared one keep the store contract; a shared store's holders see one another's writes; and
-//! what every store has by default: all its reviews whole, no problems, a review's first round, a stamp that moves.
-
 use std::sync::{Arc, Mutex};
 
 use crate::code_review::{CodeReview, CommentKind, Increment, ReviewModel};
@@ -19,7 +16,6 @@ fn shared() -> Arc<Mutex<MemoryStore>> {
     Arc::new(Mutex::new(MemoryStore::new()))
 }
 
-/// A round of the change "diff" stored, on commit `base` (none: files reviewed whole)
 fn round(base: Option<&str>) -> Increment {
     stored_round(base, "diff", &Actor::from("claude:A"))
 }
@@ -30,13 +26,11 @@ fn create(store: &mut dyn ReviewStore, title: &str) -> ReviewHeader {
     keep_opened(store, review, &round(None)).unwrap()
 }
 
-/// `store`'s review `header` closed
 fn close(store: &mut dyn ReviewStore, header: &ReviewHeader) {
     let review = store.review(&header.reference).unwrap();
     change_data(store, &review, |data| data.status = Status::Closed).unwrap();
 }
 
-/// ATM-1147: a revision of a comment the review doesn't hold, or of the last round of a review with none, is refused
 #[test]
 fn a_revision_of_what_the_review_doesnt_hold_is_refused() {
     let mut store = MemoryStore::new();
@@ -103,7 +97,6 @@ fn a_shared_stores_holders_see_one_anothers_writes() {
         served(&other, &header.reference).unwrap().header.title,
         "One"
     );
-    // Told of each other's writes too
     let told = Arc::new(Mutex::new(0));
     let count = Arc::clone(&told);
     let _watch = other
@@ -206,7 +199,6 @@ fn a_memory_stores_revision_moves_with_each_write_and_only_then() {
     assert_eq!(store.revision(), created, "a read changes nothing");
     close(&mut store, &header);
     assert_eq!(store.revision(), Revision::counted(2));
-    // A refused write changes nothing either
     let data = store.review(&header.reference).unwrap().data().clone();
     assert!(
         store
@@ -214,7 +206,6 @@ fn a_memory_stores_revision_moves_with_each_write_and_only_then() {
             .is_err()
     );
     assert_eq!(store.revision(), Revision::counted(2));
-    // A store keeping every review in one place lists them on no branch, and knows no commit adding one
     let listed = store.listed(&ReviewFilter::default()).unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].branch, None);

@@ -1,6 +1,3 @@
-//! The repository's web address (`meta.repository`, `atm vcs repository`): what the dashboard's commit and PR links
-//! are made from, the tasks' PR links moving with it when it moves (T-273), and the base branch a workflow defaults to.
-
 use atm_common::quote::quoted;
 use atm_common::repository::{move_pr_links, repository_url};
 use atm_common::{Error, Result};

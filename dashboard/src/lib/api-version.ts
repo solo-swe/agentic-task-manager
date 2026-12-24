@@ -1,13 +1,9 @@
-// The change API's version (ATM-1196): the page has the one it was built with (atm-common's `API_VERSION`, in the
-// generated types), and whoami says the server's. A server of the same major, and at least the page's minor, reads
-// every change the page sends; otherwise the page holds its changes back before they are sent, and reading goes on.
 import { API_VERSION } from '$generated/api';
 
 /** How a server's change API fits the page's: it reads what the page sends; it is behind the page; it is a newer major;
  * or it didn't say, or said something that isn't a version */
 export type ApiFit = 'compatible' | 'server-older' | 'server-newer' | 'unknown';
 
-/** `text` as `[major, minor]`, or null when it isn't `MAJOR.MINOR` */
 function versionOf(text: unknown): [number, number] | null {
   if (typeof text !== 'string') return null;
   const match = /^(\d+)\.(\d+)$/.exec(text);

@@ -11,7 +11,6 @@ import {
   unlistedWhy,
 } from '../../src/lib/machine-projects';
 
-// ATM-1038: choosing a machine's projects for a workspace here
 const project = (id: string, fields: Partial<MachineProject> = {}): MachineProject => ({
   id,
   name: id.toUpperCase(),

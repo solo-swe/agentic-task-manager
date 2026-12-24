@@ -1,10 +1,3 @@
-//! The task state machine (docs/task-states.md): the status commands as transitions
-//! between the six kinds, each with its guards, and what each records on the task.
-//!
-//! A command comes with its own arguments, typed ([`StatusCommand`]): the front ends refuse a missing or malformed one
-//! before the task is looked at. The order of checks here: a skip as a duplicate of the task itself, then whether the
-//! command applies to the task's kind, then its guards. Only then does anything change, in one place ([`apply`]).
-
 use atm_common::collection::Feature;
 use atm_common::rules::{ForeignDependency, unfinished_dependencies};
 use atm_common::task::{Answer, NoteKind, NoteText, Question};
@@ -103,12 +96,7 @@ impl Command {
     pub fn sources(self) -> &'static [Kind] {
         match self {
             Command::Start => &[Kind::Todo, Kind::Review],
-            // Review from review: in review again once changes were requested, a round (ATM-713,
-            // docs/task-review-state-machine.md §3.2); from to do, a person's, on an approval that still counts
-            // (ATM-1112: the claim given back, CMD-639). Block from review too, a person's (ATM-1111): the block is
-            // the task's, its review stays as it is
             Command::Review | Command::Block => &[Kind::Todo, Kind::Active, Kind::Review],
-            // Done from blocked too, a person's (ATM-1150): their decision settles the block
             Command::Done => &[Kind::Active, Kind::Review, Kind::Blocked],
             Command::Fail | Command::Release => &[Kind::Active],
             Command::Approve | Command::RequestChanges | Command::Reject | Command::Drop => {
@@ -139,7 +127,6 @@ impl Command {
         }
     }
 
-    /// The review state a review's decision records.
     fn decision(self) -> Option<ReviewState> {
         match self {
             Command::Approve => Some(ReviewState::Approved),
@@ -231,7 +218,6 @@ impl SkipResolution {
         Ok(resolution)
     }
 
-    /// Its resolution on the task; none for the default, won't do.
     fn stored(&self) -> Option<TaskResolution> {
         match self {
             Self::WontDo => None,
@@ -377,8 +363,6 @@ impl StatusCommand {
         }
     }
 
-    /// The note it writes as it is (a review's, an outcome, an approval's, a handoff), when it has one that says
-    /// something.
     fn note(&self) -> Option<&NoteText> {
         let note = match self {
             Self::Review { note } | Self::Done { note, .. } | Self::Approve { note } => note,
@@ -391,7 +375,6 @@ impl StatusCommand {
     }
 }
 
-/// The guards of a command on a task in `kind`, in the order they run.
 #[expect(
     clippy::too_many_arguments,
     reason = "the command, the task and its project, and where its dependencies are found"
@@ -433,14 +416,12 @@ fn check_guards(
             }
         }
         Command::Done => {
-            // A blocked task waits on someone's answer: a person may decide it done instead (ATM-1150), an agent waits
             if kind == Kind::Blocked && !by_person {
                 return Err(fail(format!(
                     "can't done {id}: it is blocked, waiting on an answer (a person may finish it, or answer it with \
                      atm task state {id} todo --answer …)"
                 )));
             }
-            // An agent finishing a `blocker` or `async` task asks for the review instead (SR-3.8)
             let mode = vocab.effective_review(task);
             if matches!(mode, ReviewMode::Blocker | ReviewMode::Async)
                 && agent.is_some_and(Actor::is_agent)
@@ -457,8 +438,6 @@ fn check_guards(
                 )));
             }
         }
-        // From review, only a review sent back asks for it again (its round); waiting, or decided otherwise, it is
-        // the review's to decide
         Command::Review if kind == Kind::Review && !state_is(ReviewState::ChangesRequested) => {
             return Err(fail(format!(
                 "can't ask for {id}'s review again: it is in review, {} (a round asks again only once changes are \
@@ -469,19 +448,16 @@ fn check_guards(
                     .replace('_', " ")
             )));
         }
-        // In review from to do is a person's (ATM-1112): an agent starts a task before its work is reviewed
         Command::Review if kind == Kind::Todo && agent.is_some_and(Actor::is_agent) => {
             return Err(fail(format!(
                 "can't put {id} in review from to do: start it first (atm task state {id} in_progress)"
             )));
         }
-        // A person blocks a task in review in one step (ATM-1111); an agent's work there waits on its review
         Command::Block if kind == Kind::Review && !by_person => {
             return Err(fail(format!(
                 "can't block {id}: it is in review, and a person blocks a task in review"
             )));
         }
-        // A person skips a task in review in one step (ATM-1111): skipping is their decision, and closes its review
         Command::Skip if kind == Kind::Review && by_person => {}
         Command::Drop | Command::Skip
             if kind == Kind::Review && !state_is(ReviewState::Rejected) =>
@@ -508,7 +484,10 @@ fn check_guards(
 /// # Errors
 /// A skip as a duplicate of the task itself, a command that doesn't apply to the task's kind, a guard that refuses it,
 /// or a note it words that is too long; the message says why.
-#[allow(clippy::too_many_arguments)] // reason: the task, its project and the command
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the task, its project and the command"
+)]
 pub fn change_status(
     task: &mut Task,
     change: &StatusCommand,
@@ -524,7 +503,6 @@ pub fn change_status(
     let id = task.id().map(ToString::to_string).unwrap_or_default();
     let current = task.status().cloned();
     let kind = task.kind(vocab).unwrap_or(Kind::Todo);
-    // The questions an unblock answers, read before going back to to do clears them
     let asked: Vec<Question> = task.questions().cloned().collect();
     if change.duplicate_of().is_some_and(|d| d.as_str() == id) {
         return Err(usage(format!("{id} can't be a duplicate of itself")));
@@ -561,8 +539,11 @@ pub fn change_status(
     Ok(current)
 }
 
-/// Record the command on the task, in an order kept (it shapes the key order in `tasks.json`).
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // reason: one branch per command
+#[allow(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "one branch per command"
+)]
 fn apply(
     task: &mut Task,
     change: &StatusCommand,
@@ -578,27 +559,21 @@ fn apply(
     let new = command.destination();
     let note = change.note();
     let reason = change.reason().filter(|r| !r.as_str().is_empty());
-    // A note atm words from what was given: a note's text still
     let worded = |text: String| NoteText::try_from(text);
-    // A block's or a review's start goes when the task moves on: keep each interval, so waiting time can be measured
     if old == Kind::Blocked {
         task.end_block(stamp);
     } else if old == Kind::Review && (new != Kind::Review || command == Command::Review) {
-        // The round ends when the reviewer decided, with its outcome (SR-3.9)
         task.end_review_round(stamp);
     }
-    // A new round of review (from changes requested too) starts without the last one's decision
     if new != Kind::Review || command == Command::Review {
         task.forget_review_decision();
     }
 
-    // Back to to do, the task's status is the vocabulary's (`back_to_todo`); any other, set here
     if new != Kind::Todo {
         let status = if command.decision().is_some()
             && status.is_none()
             && let Some(current) = current
         {
-            // It stays in its review status (a project may have several)
             current.clone()
         } else {
             vocab.status_for(new, status)?
@@ -609,14 +584,12 @@ fn apply(
 
     match change {
         StatusCommand::Block { on, cause } => {
-            // Who started it stays visible while it waits; unblock returns it to to-do and clears the attempt
             task.block(*on, &cause.questions, stamp);
             if let Some(reason) = reason {
                 task.add_note(NoteKind::Note, reason, agent, stamp);
             }
         }
         StatusCommand::Review { .. } => {
-            // The work ends here: the review isn't agent work (DM-4.1); done keeps this timestamp
             task.request_review(stamp);
             if let Some(note) = note {
                 task.add_note(NoteKind::Review, note, agent, stamp);
@@ -643,7 +616,6 @@ fn apply(
         StatusCommand::Skip { resolution, .. } => {
             task.skip(
                 stamp,
-                // None means the default, won't do
                 resolution.stored(),
                 change
                     .duplicate_of()
@@ -664,7 +636,6 @@ fn apply(
                 task.stop_waiting();
             }
             task.complete(stamp, agent, commit.as_ref());
-            // A batch task an agent finishes waits for the end-of-sprint review (SR-4.4): its note is what to check
             let batch = old == Kind::Active
                 && agent.is_some_and(Actor::is_agent)
                 && vocab.effective_review(task) == ReviewMode::Batch;
@@ -685,7 +656,6 @@ fn apply(
         | StatusCommand::Drop { .. }
         | StatusCommand::Unblock { .. }
         | StatusCommand::Reopen { .. } => {
-            // Reopening, dropping a rejected task or failing one undoes its work; releasing or unblocking it doesn't
             let keep_commit = !matches!(command, Command::Reopen | Command::Drop | Command::Fail);
             task.back_to_todo(vocab, agent, stamp, keep_commit);
             if command == Command::Unblock {

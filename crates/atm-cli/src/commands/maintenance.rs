@@ -1,8 +1,3 @@
-//! The single maintenance commands: `atm doctor`,
-//! and `atm service`, the CLI's side of the dashboard server: one per user, a detached process serving every
-//! registered project (docs/multi-project-api.md). The CLI starts, stops, checks and refreshes it as a process (its
-//! record in the user's atm folder, its pid); the server itself is atm-api's, run as `atm _serve <home> <port>`.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,7 +18,6 @@ use serde::Serialize;
 
 use super::{Context, WorkingFolder, print_json};
 
-/// How long one `atm service` waits for another's start lock.
 const SERVER_LOCK_WAIT: Duration = Duration::from_secs(15);
 const STOP_WAIT: Duration = Duration::from_secs(5);
 const KILL_WAIT: Duration = Duration::from_secs(2);
@@ -37,8 +31,6 @@ const REAP_WAIT: Duration = Duration::from_secs(2);
 /// When there is no task data at all.
 pub fn doctor(files: bool, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     let result = check_project(folder.project_with_problems()?, files)?;
-    // Messages name tasks as people know them, by key (ATM-557), in --json too (they are text, not data); before
-    // grouping, so the lines of keys are packed by the keys' width
     let mut label = |messages: &[String]| -> Vec<String> {
         messages.iter().map(|m| folder.labeled(m)).collect()
     };
@@ -67,21 +59,18 @@ pub fn doctor(files: bool, ctx: Context, folder: &mut WorkingFolder) -> Result<u
     Ok(u8::from(!errors.is_empty()))
 }
 
-/// The task IDs a line of grouped warnings holds, in a pipe.
 const IDS_PER_LINE: usize = 16;
 
 /// `doctor`'s warnings (docs/cli-output-design.md §4): those about one task each that say the same thing grouped,
 /// the message once with the number of tasks, then their IDs; the rest one per line, in the order they came.
 #[must_use]
 pub fn warning_lines(warnings: &[String], width: Option<usize>) -> Vec<String> {
-    // `T-235: its files match …`: the task and what is said of it
     let split = |w: &str| {
         w.split_once(": ")
             .filter(|(id, _)| is_task_reference(id))
             .map(|(id, said)| (id.to_string(), said.to_string()))
     };
     let mut groups: Vec<(String, Vec<String>)> = Vec::new();
-    // A group (by its place in `groups`), or a warning on its own
     let mut order: Vec<std::result::Result<usize, String>> = Vec::new();
     for w in warnings {
         match split(w) {
@@ -121,7 +110,6 @@ pub fn warning_lines(warnings: &[String], width: Option<usize>) -> Vec<String> {
     lines
 }
 
-/// Whether a warning's first word names a task: an ID or key (`T-235`, `ATM-12`, `~ATM-13`) or a UUID.
 fn is_task_reference(word: &str) -> bool {
     if atm_common::ids::valid_task_uuid(word) {
         return true;
@@ -154,7 +142,6 @@ pub struct ServiceArgs {
     pub refresh: bool,
 }
 
-/// The dashboard's address: the project's page (`/projects/<id>`, T-429), or the overview.
 fn server_url(port: u16, project: Option<&str>) -> String {
     match project {
         Some(project) => format!("http://localhost:{port}/projects/{project}"),
@@ -162,18 +149,14 @@ fn server_url(port: u16, project: Option<&str>) -> String {
     }
 }
 
-/// Whether whoami's answer is the server `record` names, of this atm folder: the same pid, and `home` this folder's
-/// (T-501: a record moved from `~/.agentic-task-manager` names a server an older atm runs for that folder).
 fn answers_for(info: &ServerIdentity, record: &ServerRecord, home: &Path) -> bool {
     info.pid == record.server.pid && info.home.as_deref() == Some(home_id(home).as_str())
 }
 
-/// What a field of a server's says where atm shows it: `None` when it doesn't say.
 fn shown<T: std::fmt::Display>(field: Option<T>) -> String {
     field.map_or_else(|| "None".into(), |value| value.to_string())
 }
 
-/// Wait on `clock` until `done` says so, looking every [`POLL`], at most `wait`: whether it was done.
 fn wait_until(clock: &dyn Clock, wait: Duration, mut done: impl FnMut() -> bool) -> bool {
     let mut left = wait;
     loop {
@@ -189,13 +172,10 @@ fn wait_until(clock: &dyn Clock, wait: Duration, mut done: impl FnMut() -> bool)
     }
 }
 
-/// atm's own program, which it runs again as the server.
 fn own_program() -> Result<PathBuf> {
     std::env::current_exe().map_err(|e| Error::failed(format!("can't find atm's own binary: {e}")))
 }
 
-/// Only one `atm service` at a time looks for a running server and starts one: the server record store's start lock
-/// (ATM-673, audit C7; the OS's lock on a file of the state folder), waited for on `clock` while another holds it.
 fn take_start_lock(records: &dyn ServerRecordStore, clock: &dyn Clock) -> Result<ServerStartLock> {
     let mut attempt = Ok(None);
     wait_until(clock, SERVER_LOCK_WAIT, || {
@@ -211,10 +191,7 @@ fn take_start_lock(records: &dyn ServerRecordStore, clock: &dyn Clock) -> Result
 /// folder, which the server is started for and identifies itself by, with its log and lock; among the machine's
 /// processes, waiting on a clock. A unit test gives it a runtime of memory parts.
 pub struct DashboardService<'a> {
-    /// The state folder, as the configuration names it: the one place atm-cli takes it from (ATM-959), to start the
-    /// server for it and know its servers by it
     home: PathBuf,
-    /// The folder an older atm may still serve from (`legacy_folder_of`): its servers are reported, never stopped
     legacy: Option<PathBuf>,
     runtime: &'a AtmRuntime,
     processes: &'a dyn Processes,
@@ -235,18 +212,14 @@ impl<'a> DashboardService<'a> {
         }
     }
 
-    /// The server's record; none when there is none, or it isn't one.
     fn read_record(&self) -> Option<ServerRecord> {
         self.runtime.server_record().record()
     }
 
-    /// Ask the server on `port` who it is.
     fn ask(&self, port: u16) -> Option<ServerIdentity> {
         self.processes.whoami(port, Duration::from_secs(1))
     }
 
-    /// The record of the user's running server, or none. A stale record is removed, and so is one naming another atm
-    /// folder's server.
     fn live_server(&self) -> Option<ServerRecord> {
         let record = self.read_record()?;
         let info = self.ask(record.server.port);
@@ -257,8 +230,6 @@ impl<'a> DashboardService<'a> {
         None
     }
 
-    /// Start the server process (this binary, as `atm _serve <home> <port>`, detached, its output in the server's log)
-    /// and wait for its record, until it answers or ends.
     fn start_server(&self, port: u16) -> Result<ServerRecord> {
         let home = &self.home;
         let log_path = home.join(SERVER_LOG);
@@ -287,8 +258,6 @@ impl<'a> DashboardService<'a> {
         })
     }
 
-    /// The running server's record, starting the server if none runs: (record, started). Under the server lock, so
-    /// two at once start one server, and the second gets the first's.
     fn ensure_server(&self, port: u16) -> Result<(ServerRecord, bool)> {
         let _lock = take_start_lock(self.runtime.server_record(), self.clock)?;
         if let Some(record) = self.live_server() {
@@ -298,8 +267,6 @@ impl<'a> DashboardService<'a> {
     }
 }
 
-/// What a service command did (ATM-679, audit C11): its lines for people, and the same as one JSON object for
-/// `--json`.
 struct ServiceReport<T> {
     lines: Vec<String>,
     answer: T,
@@ -317,8 +284,6 @@ impl<T: Serialize> ServiceReport<T> {
     }
 }
 
-/// Start (or reuse) the server; the URL to show: the project's (at or above `cwd`, opened through `folder`'s runtime),
-/// or the overview's. `--json`: `{url, started, listed, migrated}`.
 fn serve_start(
     folder: &WorkingFolder,
     cwd: &Path,
@@ -330,8 +295,6 @@ fn serve_start(
     let mut migrated = Vec::new();
     let mut listed = None;
     if !overview {
-        // A store of task files is migrated first, and opened again after, as the migration may have moved the task
-        // file; one that keeps none (sidedb, ATM-1213) has nothing to migrate
         if let Some(maintenance) = folder.open(cwd)?.store_maintenance() {
             let migration = maintenance.migrate()?;
             for line in &migration.lines {
@@ -376,8 +339,6 @@ fn serve_start(
     Ok((url, ServiceReport { lines, answer }))
 }
 
-/// `atm service start --json`: the URL shown, whether this call started the server, whether the project is listed
-/// on the dashboard (none for the overview), and what the migration did.
 #[derive(Serialize)]
 struct ServiceStart {
     url: String,
@@ -386,14 +347,12 @@ struct ServiceStart {
     migrated: Vec<String>,
 }
 
-/// `atm service stop --json`: the servers stopped, and the pid of a record whose server was gone (removed).
 #[derive(Serialize)]
 struct ServiceStop {
     stopped: Vec<StoppedServer>,
     stale_record: Option<u32>,
 }
 
-/// A server `atm service stop` stopped: whether the record named it.
 #[derive(Serialize)]
 struct StoppedServer {
     pid: u32,
@@ -401,7 +360,6 @@ struct StoppedServer {
     recorded: bool,
 }
 
-/// `atm service --refresh --json`: whether the server was restarted, and its dashboard's version and URL then.
 #[derive(Serialize)]
 struct ServiceRefresh<'a> {
     restarted: bool,
@@ -409,22 +367,16 @@ struct ServiceRefresh<'a> {
     url: &'a Option<String>,
 }
 
-/// `atm doctor --json`.
 #[derive(Serialize)]
 struct DoctorAnswer<'a> {
     errors: &'a [String],
     warnings: &'a [String],
 }
 
-/// How many checks in a row must miss a process before it counts as gone: a busy machine can make one look miss it.
 const GONE_CHECKS: u32 = 3;
 
-/// How long before a server's record says it started its process may have started: the server writes the record once
-/// it listens, a few seconds at most after its start on a busy machine.
 const RECORD_SLACK: Duration = Duration::from_secs(30);
 
-/// Whether a process that started at `started` is the one `record` names: the record's server, started when it says
-/// (ATM-673, audit C14: its pid alone may be a later process's)
 fn started_as_recorded(started: atm_common::Instant, record: &ServerRecord) -> bool {
     record
         .started_at
@@ -432,16 +384,11 @@ fn started_as_recorded(started: atm_common::Instant, record: &ServerRecord) -> b
 }
 
 impl DashboardService<'_> {
-    /// Whether `server` ends within `wait`, sending it a SIGKILL again with `kill` each time it is still seen. One that
-    /// ended is given a moment more to be reaped by its parent, so that whoever started it sees it gone too; one nobody
-    /// reaps (a container without an init) counts as gone then.
     fn wait_gone(&self, server: ProcessIdentity, wait: Duration, kill: bool) -> bool {
         let processes = self.processes;
         let mut left = wait;
         let mut missed = 0;
         while missed < GONE_CHECKS {
-            // The process found, by its start time too (ATM-673, audit C14): a later process given its pid isn't it,
-            // and is never sent a SIGKILL
             if server.alive(processes) {
                 missed = 0;
                 if left.is_zero() {
@@ -456,7 +403,6 @@ impl DashboardService<'_> {
             self.clock.pause(POLL);
             left = left.saturating_sub(POLL);
         }
-        // Gone once it isn't there, or its pid is a later process's
         wait_until(self.clock, REAP_WAIT, || {
             !processes.exists(server.pid)
                 || ProcessIdentity::find(processes, server.pid).is_some_and(|now| now != server)
@@ -464,16 +410,10 @@ impl DashboardService<'_> {
         true
     }
 
-    /// Stop a server of the user's (whose pid whoami confirmed): SIGTERM, then SIGKILL if it outlives the wait. Only a
-    /// process known to be the server (ATM-673): the one its `record` names, started when the record says (atm wrote
-    /// it, in a folder only its owner reads); or, found by asking the ports (no record), an atm server, `atm _serve`
-    /// (audit C6: anyone may answer whoami on a local port, naming any pid). Its record goes only once it is gone, and
-    /// only if it is that server's: a server still running is never forgotten.
     fn stop_server(&self, pid: u32, record: Option<&ServerRecord>) -> Result<()> {
         let processes = self.processes;
         let forget = || self.runtime.server_record().forget(pid);
         let Some(server) = ProcessIdentity::find(processes, pid) else {
-            // Gone already
             forget();
             return Ok(());
         };
@@ -493,8 +433,6 @@ impl DashboardService<'_> {
                 "pid {pid} {why}: it is left running"
             )));
         }
-        // Where there is no SIGTERM to send (Windows), straight to ending it, rather than waiting out STOP_WAIT for
-        // nothing
         let asked = server.signal(processes, false);
         if !asked || !self.wait_gone(server, STOP_WAIT, false) {
             let _ = server.signal(processes, true);
@@ -508,8 +446,6 @@ impl DashboardService<'_> {
         Ok(())
     }
 
-    /// The atm servers answering on the usual ports (from `first_port`), asked all at once: a port nothing listens on
-    /// can take the whole timeout to answer (Windows: ATM-482), so one after the other they would add up to seconds.
     fn servers_on(&self, first_port: u16) -> Vec<ServerIdentity> {
         let processes = self.processes;
         std::thread::scope(|scope| {
@@ -523,8 +459,6 @@ impl DashboardService<'_> {
     }
 }
 
-/// The servers of this atm folder among `servers` that the record doesn't name: a server whose record was lost or
-/// overwritten. A server of another folder isn't this folder's to stop.
 fn unrecorded_servers(
     home: &Path,
     servers: &[ServerIdentity],
@@ -538,9 +472,6 @@ fn unrecorded_servers(
         .collect()
 }
 
-/// The servers among `servers` an older atm runs for its `legacy` folder (`~/.agentic-task-manager`), after this state
-/// folder took its content (T-501): reported, never stopped. None without one (a state folder set with
-/// `ATM_STATE_DIR`, `legacy_folder_of`), and servers of any other folder aren't this atm's business.
 fn older_atms_servers(legacy: Option<&Path>, servers: &[ServerIdentity]) -> Vec<ServerIdentity> {
     let theirs = legacy.map(home_id);
     servers
@@ -551,8 +482,6 @@ fn older_atms_servers(legacy: Option<&Path>, servers: &[ServerIdentity]) -> Vec<
 }
 
 impl DashboardService<'_> {
-    /// Stop the server, and any atm server the record doesn't name. `--json`: `{stopped: [{pid, port, recorded}],
-    /// stale_record}` (the pid of a record whose server was gone, removed).
     fn serve_stop(&self, port: u16) -> Result<ServiceReport<ServiceStop>> {
         let home = &self.home;
         let record = self.read_record();
@@ -600,8 +529,6 @@ impl DashboardService<'_> {
         failed.map_or(Ok(said), Err)
     }
 
-    /// Stop the servers the record doesn't name: each one that is an atm server; any other answering as one is only
-    /// reported (ATM-673, audit C6), and the others are still stopped. The last refusal, if any.
     fn stop_strays(
         &self,
         strays: &[ServerIdentity],
@@ -636,10 +563,6 @@ fn real_path(path: &str) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path))
 }
 
-/// Whether the server runs an older dashboard than this atm's: an older version, or the same version but another
-/// build of this atm's own dashboard (it was rebuilt since the server started). A newer server is left alone, so a
-/// session still on an older atm never downgrades it; so is another install of the same version (its record names
-/// another `plugin_root`), so installs don't restart the server in turn.
 fn outdated(record: &ServerRecord) -> bool {
     let (mine, mine_build) = page_tags(PAGE);
     let theirs = record.server.version.as_deref().unwrap_or_default();
@@ -679,7 +602,6 @@ impl DashboardService<'_> {
     }
 }
 
-/// A server the record doesn't name, as `atm service status --json` lists it.
 #[derive(Serialize)]
 struct ListedServer<'a> {
     pid: u32,
@@ -695,30 +617,22 @@ fn listed(server: &ServerIdentity) -> ListedServer<'_> {
     }
 }
 
-/// `atm service status --json`: whether the server runs, its record's fields, its URL (none when it doesn't run), and
-/// the servers the record doesn't name and those of an older atm.
 #[derive(Serialize)]
 struct ServiceStatus<'a> {
     running: bool,
     #[serde(flatten)]
     record: Option<&'a ServerRecord>,
     url: Option<String>,
-    /// The SSH command that opens it from another machine (ATM-1030), this machine's name left for the user to write
     tunnel: Option<String>,
-    /// Whether atm's login item starts it at login (ATM-1046); none on a system where atm has none
     starts_at_login: Option<bool>,
     unrecorded: Vec<ListedServer<'a>>,
     older_atms: Vec<ListedServer<'a>>,
 }
 
-/// The SSH command another machine runs to open the dashboard on `port` (ATM-1030; the README's section): its port
-/// forwarded to this server's on `127.0.0.1`, any local port, as the server takes any. This machine's name is the
-/// user's to write: the one it is known by over SSH, which atm can't know.
 fn tunnel_command(port: u16) -> String {
     format!("ssh -N -L {port}:127.0.0.1:{port} <this machine>")
 }
 
-/// What `atm service install` did, `--json`.
 #[derive(Serialize)]
 struct LoginItemInstall {
     action: LoginItemAction,
@@ -726,7 +640,6 @@ struct LoginItemInstall {
     link: Option<String>,
 }
 
-/// What `atm service uninstall` did, `--json`.
 #[derive(Serialize)]
 struct LoginItemUninstall {
     removed: bool,
@@ -769,7 +682,6 @@ fn login_item_uninstalled(item: &LoginItem, removed: bool, as_json: bool) {
     }
 }
 
-/// Whether atm's login item is installed on this system: none where atm has none (Windows), or no home folder.
 fn starts_at_login(runtime: &AtmRuntime) -> Option<bool> {
     LoginItem::on(std::env::consts::OS, &**runtime.environment())
         .ok()
@@ -800,7 +712,6 @@ impl DashboardService<'_> {
             None => println!("Dashboard server is not running."),
             Some(record) => {
                 let now = self.clock.now();
-                // Up since it started: none when its record says no time, or one still to come
                 let up = record
                     .started_at
                     .and_then(|started| now.duration_since(started))
@@ -844,13 +755,10 @@ impl DashboardService<'_> {
     }
 }
 
-/// What opens `url` in the user's browser (`open` on macOS, `explorer.exe` on Windows, `xdg-open` elsewhere; ATM-673,
-/// audit C15: Windows has no `xdg-open`): atm's own command, with the URL it made, never through a shell.
 fn browser_opener(url: &str) -> CommandLine {
     CommandLine::of(Path::new(opener_on(std::env::consts::OS)), [url])
 }
 
-/// The program that opens an address in the browser on the operating system `os` (as Rust names it).
 fn opener_on(os: &str) -> &'static str {
     match os {
         "macos" => "open",
@@ -859,7 +767,6 @@ fn opener_on(os: &str) -> &'static str {
     }
 }
 
-/// Open `url` in the user's browser, started among `processes` in `cwd`; said when it can't be.
 fn open_browser(processes: &dyn Processes, url: &str, cwd: &Path) {
     if processes
         .start_detached(&browser_opener(url), cwd, None)
@@ -958,7 +865,6 @@ pub fn serve(home: &Path, port: u16, folder: &WorkingFolder) -> u8 {
     let home = atm_common::home::absolute(home);
     let loaded = folder.runtime().and_then(|running| {
         let parameters = atm_common::ConfigValues::of(&[(STATE_DIR_KEY, &home.to_string_lossy())])?;
-        // The server opens projects' stores as the command does
         let stores = atm_lib::ProjectRuntime::stores(running).clone();
         atm_lib::AtmRuntime::load_in(Arc::clone(running.environment()), &parameters)
             .map(|runtime| runtime.with_stores(stores))

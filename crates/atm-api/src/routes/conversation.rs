@@ -1,15 +1,3 @@
-//! A task's conversation (docs/inbox-as-tasks-design.md §4.1, §6; ATM-1169): a comment written, an issue resolved. Each
-//! change is one atm-lib call (`changes::comment_on_task`, `changes::resolve_task_thread`), as the user at the machine;
-//! `serve_request` has checked the request first, as for a review change: the Host, the server's own Origin, the
-//! session token, a JSON body of at most 1 MB (I11). A body's fields are only those below.
-//!
-//! | Method | Resource | Does |
-//! |---|---|---|
-//! | POST | `tasks/<key>/comments` | a comment: a thread started, or a reply (`reply_to`), ticking `issue` or not |
-//! | POST | `tasks/<key>/comments/<thread>/resolution` | an open issue resolved |
-//!
-//! The conversation is read with the task (its `comments`).
-
 use atm_common::Instant;
 use atm_common::json_text::to_json;
 use atm_common::task::{CommentId, Thread};
@@ -24,7 +12,6 @@ use serde::Deserialize;
 use super::{Projects, RequestBody, error_response, project_as_user, stamped};
 use crate::{send, send_error};
 
-/// `POST …/resolution`'s body: nothing to say, as a person resolves.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ResolutionBody {}
@@ -41,13 +28,11 @@ pub fn is_conversation_path(path: &str) -> bool {
     )
 }
 
-/// One of the change routes of the table above.
 enum Route<'a> {
     Comment,
     Resolve(&'a str),
 }
 
-/// The route for `method` on `resource` (past `comments`): a resource no route has is 404, one the method isn't for 405.
 fn route<'a>(
     method: &Method,
     resource: &[&'a str],
@@ -62,7 +47,6 @@ fn route<'a>(
     })
 }
 
-/// 201 with the thread as it is now, or atm-lib's refusal.
 fn answer(result: atm_common::Result<Option<Thread>>, now: Instant) -> Response {
     match result {
         Ok(thread) => send(

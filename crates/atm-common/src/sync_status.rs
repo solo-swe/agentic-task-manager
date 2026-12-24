@@ -1,6 +1,3 @@
-//! How a project's syncing with its other replicas has gone (ATM-1215), for a store that syncs (the items store on
-//! sidedb, ADR-017 §6): what the dashboard's sync line says. A store that doesn't sync has none.
-
 use serde::Serialize;
 
 use crate::Instant;

@@ -1,12 +1,3 @@
-//! Workspaces in files, in atm's state folder (ADR-003 §1), each file config ([`atm_common::config`]):
-//! `workspaces/<id>.conf` each, their order in `workspaces/.order.conf` (ATM-839), what the user opened in
-//! `recent.conf`. Every change holds the state folder's lock (never taken while holding a project's) and writes
-//! atomically; reads take no lock (the server reads on every request).
-//!
-//! The JSON files an earlier atm wrote (`workspaces/<id>.json`, `default`'s first `projects.json`, `.order.json`,
-//! `recent.json`) are moved to config the first time they are met: read leniently, written as config, and removed; one
-//! that can't be read is moved aside (`<file>.damaged-<time>`).
-
 use std::path::{Path, PathBuf};
 
 use atm_common::home::ensure_home;
@@ -32,30 +23,23 @@ pub const REGISTRY_FILE: &str = "workspaces/default.conf";
 pub const LEGACY_REGISTRY_FILE: &str = "projects.json";
 /// The folder of the workspaces' files in the state folder.
 pub const WORKSPACES_DIR: &str = "workspaces";
-/// A workspace's file's extension.
 const EXTENSION: &str = "conf";
-/// The extension of a workspace's file an earlier atm wrote, moved to config.
 const JSON_EXTENSION: &str = "json";
 /// The workspaces' order, a file in their folder (ATM-839): its name starts with `.`, so it is never a workspace, and
 /// the folder's watchers see it change.
 pub const ORDER_FILE: &str = ".order.conf";
-/// The order's file an earlier atm wrote.
 const JSON_ORDER_FILE: &str = ".order.json";
 /// What the user opened, in the state folder.
 pub const RECENT_FILE: &str = "recent.conf";
-/// What the user opened, as an earlier atm wrote it.
 const JSON_RECENT_FILE: &str = "recent.json";
 
 /// The workspaces of a state folder.
 #[derive(Debug, Clone)]
 pub struct FileWorkspaceStore {
     home: PathBuf,
-    /// The folder an older atm may still list projects in, taken into `default` (T-501): the runtime's environment
-    /// names it ([`atm_common::home::legacy_folder_of`]); none for any state folder but the platform's
     legacy: Option<PathBuf>,
 }
 
-/// A workspace's config from its JSON file's text: none when it isn't one.
 fn record_from_json(text: &str) -> Option<ConfigValues> {
     serde_json::from_str::<WorkspaceRecord>(text)
         .ok()
@@ -92,8 +76,6 @@ pub fn workspace_file(home: &Path, workspace: &WorkspaceId) -> PathBuf {
     file
 }
 
-/// The record in `file`, and, when it couldn't be read, where it was moved (`<file>.damaged-<time>`; an empty record
-/// replaces it). Called holding the lock.
 pub(crate) fn read_record(file: &Path) -> Result<(WorkspaceRecord, Option<PathBuf>)> {
     match read_config(file) {
         Ok(None) => Ok((WorkspaceRecord::empty(), None)),
@@ -107,7 +89,6 @@ pub(crate) fn read_record(file: &Path) -> Result<(WorkspaceRecord, Option<PathBu
     }
 }
 
-/// Write `record` to `file`, atomically.
 pub(crate) fn write_record(file: &Path, record: &WorkspaceRecord) -> Result<()> {
     write_config(file, &record.to_config())
 }
@@ -138,8 +119,6 @@ impl FileWorkspaceStore {
         lock(&self.home, None)
     }
 
-    /// The IDs of the workspaces that have a file (an earlier atm's JSON file moved to config here, and left out when it
-    /// can't be), `default` first and always there, the rest sorted.
     fn all(&self) -> Vec<WorkspaceId> {
         let default = WorkspaceId::default_workspace();
         let ids: std::collections::BTreeSet<WorkspaceId> =
@@ -180,8 +159,6 @@ impl FileWorkspaceStore {
         write_config(&self.order_file(), &WorkspaceOrder::of(order).to_config())
     }
 
-    /// The order with `workspace` renamed to `new` (it keeps its place), or dropped; untouched when it doesn't name it.
-    /// Called holding the lock.
     fn reorder_after(&self, workspace: &WorkspaceId, new: Option<&WorkspaceId>) -> Result<()> {
         let order = self.read_order();
         if !order.contains(workspace) {
@@ -210,18 +187,14 @@ impl FileWorkspaceStore {
         AccessRecord::from_config(&config_or_default(&self.recent_file()))
     }
 
-    /// What the workspace's file lists, read leniently: nothing when it can't be read.
     fn listing(&self, workspace: &WorkspaceId) -> WorkspaceListing {
         WorkspaceListing::from_config(&config_or_default(&self.file(workspace)))
     }
 
-    /// Write what the user opened. Called holding the lock.
     fn write_access(&self, access: &AccessRecord) -> Result<()> {
         write_config(&self.recent_file(), &access.to_config())
     }
 
-    /// What was opened, with `workspace` renamed to `new` or gone; untouched when it names nothing of it. Called holding
-    /// the lock.
     fn access_after(&self, workspace: &WorkspaceId, new: Option<&WorkspaceId>) -> Result<()> {
         let before = self.access();
         let mut after = before.clone();
@@ -232,7 +205,6 @@ impl FileWorkspaceStore {
         self.write_access(&after)
     }
 
-    /// The projects an older atm listed in the legacy folder, taken into `default` (T-501); read before `default` is.
     fn adopt_moved_away_projects(&self, workspace: &WorkspaceId) {
         if workspace.is_default() {
             crate::registry::adopt_moved_away_projects(self.legacy.as_deref(), &self.home);
@@ -393,7 +365,6 @@ impl WorkspaceStore for FileWorkspaceStore {
         if !self.exists(workspace) {
             return Err(unknown(workspace));
         }
-        // Written only when it changes, so a page opened again and again doesn't rewrite it
         let mut after = self.access();
         after.open(workspace, project);
         if after == self.access() {

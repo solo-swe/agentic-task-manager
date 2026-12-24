@@ -4,9 +4,6 @@ import type { DerivedFacts } from '$generated/api';
 import type { Task } from '../../src/lib/types';
 import WorkPlaceChip from '../../src/lib/ui/WorkPlaceChip.svelte';
 
-// Where a task's work is, on its card (ATM-1217): the sentence in its title; "In main" left out beside the stage
-// chip's Merged, which says it already
-
 function task(derived: Partial<DerivedFacts>): Task {
   return { id: 'T-1', name: 'One', status: 'done', derived } as unknown as Task;
 }

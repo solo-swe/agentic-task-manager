@@ -1,9 +1,3 @@
-// What is being written and not sent yet, kept outside the box it is written in (ATM-732): a comment or reply box in
-// the diff view sits in a run of rows that an update of the review may cut again (a chain arriving above it), which
-// makes the box again. Its text, its cursor and whether it had the focus are kept here as they change, by what the box
-// is for (`comment:<file>`, `reply:<comment id>`, `review-comment`), so the box made again comes back as it was. One
-// review at a time: another review's page opening forgets them all (`openUnsent`).
-
 export interface UnsentDraft {
   text: string;
   start: number;
@@ -28,7 +22,6 @@ export function unsentKeys(): string[] {
   return [...kept.keys()];
 }
 
-/** The review whose page the boxes kept are of */
 let keptOf: string | null = null;
 
 /** Review `id`'s page opens: what was kept for another review's goes (ATM-675: nothing typed on one review stays for

@@ -1,19 +1,13 @@
-//! Rounds and live reviews: whose rounds are, the author a first round makes, what a round does to the status; a live
-//! review's opening, with no round, and what it takes.
-
 use super::*;
 
 #[test]
 fn a_review_without_an_author_yet_takes_the_first_rounds_maker_never_a_reviewer() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    // An open review nobody's change yet
     let mut open = new_review(Status::Waiting);
     open.data.author = None;
     reviews.create(open, &round(&agent())).unwrap();
-    // Hakan reviews it: his round would make him the change's author, so it is refused
     assert!(reviews.add_round(&cr(1), &round(&hakan())).is_err());
-    // The agent adds a round: it becomes the author, and Hakan, a reviewer, decides
     reviews.add_round(&cr(1), &round(&agent())).unwrap();
     let review = reviews.store().review(&cr(1)).unwrap();
     let data = review.data();
@@ -22,8 +16,6 @@ fn a_review_without_an_author_yet_takes_the_first_rounds_maker_never_a_reviewer(
     assert!(decides(data, &hakan()) && !decides(data, &agent()));
 }
 
-/// ATM-1155: once its task is taken, the review answers to its worker: the worker adds its rounds, asks for it and
-/// changes its summary, and the session that opened it no longer may; the author stays, and neither decides
 #[test]
 fn a_taken_review_answers_to_its_worker_not_the_session_that_opened_it() {
     let next = Actor::from("claude:310896f7");
@@ -68,7 +60,6 @@ fn a_taken_review_answers_to_its_worker_not_the_session_that_opened_it() {
     );
 }
 
-/// ATM-1155: with no reviewer named, anyone decides but the author and the worker; with no worker, its author answers it
 #[test]
 fn neither_its_author_nor_its_worker_decides_and_with_no_worker_its_author_answers() {
     let next = Actor::from("claude:310896f7");
@@ -85,8 +76,6 @@ fn neither_its_author_nor_its_worker_decides_and_with_no_worker_its_author_answe
     assert!(decides(&header, &hakan()));
 }
 
-/// ATM-1123: a live review is the working copy against its baseline, opened with no round; it never takes one, is never
-/// sent back or approved, and is commented on, on no round, and closed
 #[test]
 fn a_live_review_opens_with_no_round_takes_none_and_is_commented_on_and_closed() {
     let mut store = MemoryStore::new();
@@ -97,13 +86,11 @@ fn a_live_review_opens_with_no_round_takes_none_and_is_commented_on_and_closed()
         served(reviews.store(), &cr(1)).unwrap().rounds.is_empty(),
         "opened with no round"
     );
-    // No round, from its author or anyone
     for by in [agent(), hakan()] {
         assert!(is_not_now(
             &reviews.add_round(&cr(1), &round(&by)).map(|_| ())
         ));
     }
-    // Never sent back nor approved
     for verdict in [Verdict::RequestChanges, Verdict::Approve] {
         assert!(
             reviews
@@ -112,7 +99,6 @@ fn a_live_review_opens_with_no_round_takes_none_and_is_commented_on_and_closed()
             "{verdict:?}"
         );
     }
-    // A comment on its working copy is made on no round; one naming a round is refused
     let working = Anchor {
         round: None,
         ..on("a.rs", 1)
@@ -127,7 +113,6 @@ fn a_live_review_opens_with_no_round_takes_none_and_is_commented_on_and_closed()
         refused.to_string().contains("CR-1 has no round 1"),
         "{refused}"
     );
-    // A poke and a reason are on the review as a whole, on no round either
     reviews.poke(&cr(1), "Still there?", &hakan()).unwrap();
     reviews.close(&cr(1), "Seen enough.", &hakan()).unwrap();
     let review = served(reviews.store(), &cr(1)).unwrap();
@@ -137,8 +122,6 @@ fn a_live_review_opens_with_no_round_takes_none_and_is_commented_on_and_closed()
     assert_eq!(review.chains.len(), 3);
 }
 
-/// ATM-1123: a live review's baseline is changed by its author or a reviewer, nobody else, and only while it is live;
-/// a review of commits has none to change
 #[test]
 fn a_live_reviews_baseline_is_changed_by_its_author_or_reviewer_while_it_is_live() {
     let mut store = MemoryStore::new();
@@ -178,7 +161,6 @@ fn a_live_reviews_baseline_is_changed_by_its_author_or_reviewer_while_it_is_live
     );
 }
 
-/// ATM-1123: a live review's title is needed, as any review's; a code review's comment on no round is refused
 #[test]
 fn a_live_review_needs_a_title_and_a_code_reviews_comment_a_round() {
     let mut store = MemoryStore::new();
@@ -266,6 +248,5 @@ fn a_review_without_an_author_yet_and_no_reviewers_takes_anyones_round_as_theirs
     reviews.add_round(&cr(1), &round(&someone())).unwrap();
     let header = served(reviews.store(), &cr(1)).unwrap().header;
     assert_eq!(header.author, Some(someone()));
-    // And from then on its rounds are theirs only
     assert!(is_refused(&reviews.add_round(&cr(1), &round(&agent()))));
 }

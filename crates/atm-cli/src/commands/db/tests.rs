@@ -1,7 +1,3 @@
-//! `atm db` on a project in memory: what the archive moves, keeps and says, what comes back from it, the merge driver
-//! on files of the test's own, and what each refuses or would do; `init` and `migrate` on a project in a test folder
-//! outside git (what they do in git is the CLI suite's, what `init` says of it [`init_lines`]'s).
-
 use atm_common::Result;
 use atm_common::test_dir::TestDir;
 use serde_json::{Value, json};
@@ -29,7 +25,6 @@ fn ids(tasks: &Value) -> Vec<&str> {
         .collect()
 }
 
-/// T-1 finished long ago, T-2 a day before the test's now, T-3 still to do; T-0 archived, finished.
 fn finished() -> WorkingFolder<'static> {
     folder(
         json!([
@@ -76,7 +71,6 @@ fn the_archive_moves_what_finished_long_enough_ago_and_says_what_it_kept() {
     );
     assert_eq!(ids(&stored_tasks(f.project().unwrap())), ["T-2", "T-3"]);
     assert_eq!(ids(&archived_tasks(f.project().unwrap())), ["T-0", "T-1"]);
-    // Keeping none, the one finished yesterday goes too
     let all = db(&mut f, &["archive", "--keep-days", "0"], TEXT).unwrap();
     assert!(all.starts_with("Archived 1 task(s): T-2. "), "{all}");
     assert_eq!(
@@ -128,7 +122,6 @@ fn archived_tasks_come_back_and_a_finished_one_is_said_to_go_again() {
         ["T-1", "T-2", "T-3", "T-0"]
     );
     assert!(db(&mut f, &["unarchive", "T-9"], TEXT).is_err());
-    // One finished too recently for the archive to take it again: nothing more to say
     let mut recent = folder(
         json!([]),
         json!([{"id": "T-5", "status": "done", "type": "feature", "completed_at": "2099-01-01T00:00:00Z"}]),
@@ -162,8 +155,6 @@ fn unarchived_as_json_names_what_came_back_and_what_the_archive_would_take_again
     );
 }
 
-/// A whole archive moves the inbox's decided items too, and says so; one brought back by its reference comes back
-/// into the inbox
 #[test]
 fn the_inboxs_decided_items_are_archived_and_brought_back() {
     let item = |id: &str, state: &str| {
@@ -193,7 +184,6 @@ fn the_inboxs_decided_items_are_archived_and_brought_back() {
     );
 }
 
-/// A sprint whose name can't be one is none to archive, as is one the project doesn't have
 #[test]
 fn a_sprint_that_cant_be_one_is_refused() {
     for name in ["../x", " padded "] {
@@ -206,8 +196,6 @@ fn a_sprint_that_cant_be_one_is_refused() {
     }
 }
 
-/// A task in both files (a move cut short) stays in tasks.json and loses its archived copy, said; finished tasks kept
-/// for one reason are said together
 #[test]
 fn an_interrupted_moves_copy_is_dropped_and_tasks_kept_alike_are_said_together() {
     let recent = |id: &str| json!({"id": id, "status": "done", "type": "feature", "completed_at": "2026-01-01T00:00:00Z"});
@@ -224,7 +212,6 @@ fn an_interrupted_moves_copy_is_dropped_and_tasks_kept_alike_are_said_together()
     assert_eq!(archived_tasks(f.project().unwrap()), json!([]));
 }
 
-/// `db init` in a folder outside git: the project gets an ID and joins the default workspace, nothing set up for git
 #[test]
 fn init_gives_a_folders_project_an_id_and_lists_it() {
     let dir = TestDir::new();
@@ -240,11 +227,9 @@ fn init_gives_a_folders_project_an_id_and_lists_it() {
              skills.\nNot in a git repository: there is no merge driver to set up.\n"
         )
     );
-    // A new user's review mode for new projects (ATM-1119): none, their Review being off
     assert_eq!(meta_now(&mut f)["review"], "none");
     let listed = f.workspaces().unwrap().default_workspace().entries().len();
     assert_eq!(listed, 1);
-    // Again, as JSON: the meta file updates it, the ID is kept
     let again: Value =
         serde_json::from_str(&db(&mut f, &["init", "--meta-file", "meta.json"], JSON).unwrap())
             .unwrap();
@@ -256,12 +241,9 @@ fn init_gives_a_folders_project_an_id_and_lists_it() {
     );
 }
 
-/// `db init --dry-run` announces exactly the steps the real run then takes, and writes nothing (ATM-971), for each
-/// starting state outside git (in git, the CLI suite's `init.test.mjs`)
 #[test]
 fn inits_dry_run_announces_the_steps_the_real_run_takes() {
     let tasks = |meta: Value| json!({"meta": meta, "tasks": []}).to_string();
-    // (case, tasks.json, a meta file, what the dry run says)
     let cases = [
         (
             "fresh, no meta file",
@@ -339,7 +321,6 @@ fn inits_dry_run_announces_the_steps_the_real_run_takes() {
     }
 }
 
-/// What `db init` says, for each part of its work
 #[test]
 fn init_says_what_it_did() {
     let setup = |meta: Option<(bool, Vec<String>)>, added: bool, readme: Option<ReadmeState>| {
@@ -371,11 +352,9 @@ fn init_says_what_it_did() {
             "Already registered the tasks.json merge driver (git config merge.atm); .gitattributes already set.",
         ]
     );
-    // A current README isn't said
     assert_eq!(setup(None, false, Some(ReadmeState::Current)).len(), 2);
 }
 
-/// What `db init --dry-run` says in git: each step it would take, then what is in place, for each part of the work
 #[test]
 fn inits_dry_run_says_what_it_would_do_in_git() {
     let plan = |project_id: Option<&str>, added: bool, readme: ReadmeState| {
@@ -403,7 +382,6 @@ fn inits_dry_run_says_what_it_would_do_in_git() {
             "[dry-run] would add .agentic-task-manager/.gitattributes (staged)",
         ]
     );
-    // FIG's fresh clone (ATM-971): its meta.id and .gitattributes committed, the driver not yet in its config
     assert_eq!(
         plan(Some("0123abcd"), false, ReadmeState::Stale)[1..],
         [
@@ -419,7 +397,6 @@ fn inits_dry_run_says_what_it_would_do_in_git() {
     );
 }
 
-/// ATM-1131: what init says of the rewrite hook, and its dry run, for each state it found the hook in
 #[test]
 fn init_and_its_dry_run_say_what_the_rewrite_hook_needed() {
     use atm_lib::maintenance::{HookState, RewriteHook, StoreSetup};
@@ -441,7 +418,6 @@ fn init_and_its_dry_run_say_what_the_rewrite_hook_needed() {
         });
         lines[1..].to_vec()
     };
-    // As the platform joins it: a `\` before the file's name on Windows
     let path =
         atm_common::PathText::shown(&hook(HookState::Current, false).folder.join("post-rewrite"));
     assert_eq!(
@@ -503,7 +479,6 @@ fn init_and_its_dry_run_say_what_the_rewrite_hook_needed() {
     );
 }
 
-/// The meta keys it would write (none named: `-`), and a merge driver already in git config, in place
 #[test]
 fn inits_dry_run_names_the_meta_keys_and_a_driver_already_registered() {
     let plan = |meta: (bool, Vec<String>)| {
@@ -534,8 +509,6 @@ fn inits_dry_run_names_the_meta_keys_and_a_driver_already_registered() {
     );
 }
 
-/// `db migrate` in a folder whose task file an older atm left in `docs/`: moved into the task folder, said, as text
-/// or JSON
 #[test]
 fn migrate_moves_a_folders_old_task_file_in_and_says_so() {
     let dir = TestDir::new();
@@ -553,7 +526,6 @@ fn migrate_moves_a_folders_old_task_file_in_and_says_so() {
     let again: Value =
         serde_json::from_str(&db(&mut project_folder_in(&dir), &["migrate"], JSON).unwrap())
             .unwrap();
-    // Not in git: none of an older atm's reviews to convert, said as such
     assert_eq!(
         again["reviews"],
         json!({"converted": [], "refused": []}),
@@ -561,7 +533,6 @@ fn migrate_moves_a_folders_old_task_file_in_and_says_so() {
     );
 }
 
-/// What `db migrate` says of each review it converted or left, as text and as JSON
 #[test]
 fn migrate_names_each_review_it_converted_and_each_it_left_with_why() {
     use atm_lib::reviews::ReviewConversion;
@@ -644,7 +615,6 @@ fn the_merge_driver_keeps_both_sides_and_names_the_edits_that_conflict() {
         ),
         "{err}"
     );
-    // As JSON, the edits kept; the file named when git says which
     assert_eq!(
         run(
             command(&[
@@ -660,7 +630,6 @@ fn the_merge_driver_keeps_both_sides_and_names_the_edits_that_conflict() {
         .unwrap(),
         1
     );
-    // Both streams at once: asking for one takes the other too
     let (out, err) = crate::output::printed();
     let answer: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(answer["conflicts"].as_array().map(Vec::len), Some(1));
@@ -670,8 +639,6 @@ fn the_merge_driver_keeps_both_sides_and_names_the_edits_that_conflict() {
     );
 }
 
-/// `db init` without a meta file, where there is no task file, writes none and says so; the merge driver refuses
-/// versions it can't read
 #[test]
 fn init_without_a_meta_file_and_a_merge_of_missing_versions() {
     let dir = TestDir::new();
@@ -688,7 +655,6 @@ fn init_without_a_meta_file_and_a_merge_of_missing_versions() {
     assert!(merged.is_err());
 }
 
-/// Finished tasks brought back together are said to go again together
 #[test]
 fn finished_tasks_brought_back_together_are_said_in_the_plural() {
     let mut f = folder(

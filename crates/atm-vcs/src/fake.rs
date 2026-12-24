@@ -1,10 +1,3 @@
-//! A repository for other crates' unit tests (ATM-918, ATM-921): held in memory, with what git would say of it. Its
-//! working copy (each file's bytes, time, and whether git tracks or ignores it), its commits (each its files, message
-//! and parent; `HEAD`'s history is its parents'), its revision names, trees, submodules and remote. Its
-//! [`FakeRepository::handle`] is a version control answering from what it holds, as git would: a diff is worked out
-//! from the files ([`patch`]), a patch applied to a tree is refused where it doesn't fit, a commit made through it
-//! moves its `HEAD`. Every handle shares the trees and commits made through any of them.
-
 mod blame;
 mod changes;
 pub mod patch;
@@ -69,7 +62,6 @@ pub struct CommitLogEntry {
     pub message: String,
 }
 
-/// What the handles of one repository wrote, shared by all of them: the trees a patch was applied to, the commits.
 #[derive(Debug, Default)]
 struct HandleLog {
     trees: HashMap<ObjectId, Files>,
@@ -224,31 +216,26 @@ impl FakeRepository {
         self.log.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// `HEAD`'s commit, when the repository holds it.
     fn head_commit(&self) -> Option<&ObjectId> {
         self.head
             .as_ref()
             .filter(|sha| self.commits.contains_key(*sha))
     }
 
-    /// `HEAD`'s files: none without its commit.
     fn head_files(&self) -> Files {
         self.head_commit()
             .map(|sha| self.commits[sha].files.clone())
             .unwrap_or_default()
     }
 
-    /// `HEAD`'s submodule pointers: none without its commit.
     fn head_submodules(&self) -> BTreeMap<String, ObjectId> {
         self.head_commit()
             .map(|sha| self.commits[sha].submodules.clone())
             .unwrap_or_default()
     }
 
-    /// The commits `sha` has in its history, itself first.
     fn ancestors(&self, sha: &ObjectId) -> Vec<ObjectId> {
         let mut out: Vec<ObjectId> = Vec::new();
-        // A merge's other side is walked once its first parents' line is
         let mut sides = vec![sha.clone()];
         while let Some(side) = sides.pop() {
             let mut at = Some(side);
@@ -264,7 +251,6 @@ impl FakeRepository {
         out
     }
 
-    /// The submodule a path is in, and the path in it.
     fn submodule_part(&self, relative: &str) -> Option<(&str, String)> {
         self.submodules.iter().find_map(|(folder, _)| {
             relative

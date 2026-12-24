@@ -1,5 +1,3 @@
-// Every v4 dashboard feature on one project (fixtures/v4.json, with fixtures/archive.json as its archive):
-// labels, stages, actors, In Review and Blocked, notes, the attention count (docs/v4/dashboard.md).
 import type { Page } from '@playwright/test';
 import { expect, filterButton, loadFixture, matchCount, openDashboard, openFilters, test } from './helpers';
 
@@ -12,7 +10,6 @@ test.describe('v4 project', () => {
     tasksServer.archive('archive');
   });
 
-  // A label is found by the Labels filter; the search is of names and descriptions (ATM-1214)
   test('labels: chips in meta.labels’ text, and a Labels filter', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'v4', { tab: 'list' });
     await expect(page.locator('.task-card[data-id="T-002"] .label-chip')).toHaveText(['API', 'UX']);
@@ -37,7 +34,6 @@ test.describe('v4 project', () => {
     page,
     tasksServer,
   }) => {
-    // As atm reads git: T-003's commit on a branch only, T-001's merged and shipped in a release
     tasksServer.commitLocations = {
       'T-003': {
         commit: '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c',
@@ -51,11 +47,9 @@ test.describe('v4 project', () => {
     const place = (id: string) => card(page, id).locator('.work-place-chip');
     await expect(place('T-003')).toHaveText('fast-releases');
     await expect(place('T-003')).toHaveAttribute('title', 'On fast-releases, not in main yet');
-    // Released, beside the stage chip's Merged
     await expect(card(page, 'T-001').locator('.stage-chip')).toHaveText('Merged');
     await expect(place('T-001')).toHaveText('v1.2.0');
     await expect(place('T-001')).toHaveAttribute('data-place', 'released');
-    // A task atm places nowhere has none
     await expect(place('T-002')).toHaveCount(0);
 
     await page.getByRole('tab', { name: 'List' }).click();
@@ -72,7 +66,6 @@ test.describe('v4 project', () => {
     page,
     tasksServer,
   }) => {
-    // The header counts what atm's summary lists (ATM-1221)
     await openDashboard(page, tasksServer.withAtmSummary(), 'v4', { tab: 'kanban' });
     await expect(page.locator('.kanban-column[data-status="in_review"] .kanban-card')).toHaveCount(1);
     await expect(card(page, 'T-004').locator('.review-wait')).toHaveText('Waiting for review · 2 h');
@@ -103,7 +96,6 @@ test.describe('v4 project', () => {
     await expect(page.locator('#detail-commit code')).toHaveText('0f1e2d3');
     await page.keyboard.press('Escape');
 
-    // A task that went through a review: started, sent for review, finished, and the work time up to the review
     await page.locator('.task-card[data-id="T-002"] .task-name').click();
     const times = page.locator('#detail-times .value');
     for (const label of ['Created:', 'Started:', 'Sent for review:', 'Finished:', 'Duration: 2 h', 'Updated:'])
@@ -142,7 +134,6 @@ test.describe('v4 project', () => {
     await expect(note).toHaveText('Ran npm test; see CI');
     await expect(note.locator('code')).toHaveText('npm test');
     await expect(note.locator('a')).toHaveAttribute('href', 'https://ci.example/1');
-    // One line, no paragraph margins pushing the note away from its header
     const [head, text] = [(await page.locator('#detail-notes .note-head').boundingBox())!, (await note.boundingBox())!];
     expect(text.y - (head.y + head.height)).toBeLessThan(6);
   });
@@ -161,7 +152,7 @@ test.describe('v4 project', () => {
     );
     await page.keyboard.press('Escape');
 
-    tasksServer.use('v4'); // no repository address
+    tasksServer.use('v4');
     await page.locator('#reload-btn').click();
     await page.locator('.task-card[data-id="T-003"] .task-name').click();
     await page.locator('#detail-commit button.repo-ref').click();

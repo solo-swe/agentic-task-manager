@@ -1,5 +1,3 @@
-//! A component edited: its name and review mode set or removed, globs added, what it takes over, what is refused.
-
 use atm_common::{FieldChange, ReviewMode};
 use serde_json::{Value, json};
 
@@ -19,7 +17,6 @@ fn globs(list: &[&str]) -> Vec<String> {
     list.iter().map(|g| (*g).to_owned()).collect()
 }
 
-/// A component's fields, none changed.
 fn kept() -> ComponentEdit {
     ComponentEdit::default()
 }
@@ -42,12 +39,10 @@ fn a_name_and_review_mode_are_set_or_removed_and_only_changes_are_named() {
         document(&p)["meta"]["components"][0],
         json!(edited.component)
     );
-    // The same values again, or none given: nothing changed
     let same = edit_component(&mut p, &ui, &set, &[], None, false).unwrap();
     assert_eq!(same.changed, Vec::<String>::new());
     let none = edit_component(&mut p, &ui, &kept(), &[], None, false).unwrap();
     assert_eq!(none.changed, Vec::<String>::new());
-    // Removed, once
     let remove = ComponentEdit {
         label: FieldChange::Remove,
         review: FieldChange::Remove,

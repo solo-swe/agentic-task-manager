@@ -1,5 +1,3 @@
-//! JSON as atm writes it: its files, its `--json` output and its API's bodies.
-
 /// JSON as atm writes it: two-space indent, `": "` between a key and its value, non-ASCII as it is, keys in their order.
 ///
 /// # Panics

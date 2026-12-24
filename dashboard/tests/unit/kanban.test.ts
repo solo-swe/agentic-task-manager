@@ -40,7 +40,6 @@ describe('the paged board (ATM-1236)', () => {
     );
     expect(ids(boardColumns(new Set(), new Set(), opts({ reviews: false })))).not.toContain('in_review');
     expect(ids(boardColumns(new Set(['in_review']), new Set(), opts({ reviews: false })))).toContain('in_review');
-    // Only the unknown statuses a status filter names, when one is on
     expect(ids(boardColumns(new Set(), new Set(['odd']), opts({ statusFilter: new Set(['todo']) })))).not.toContain(
       OTHER_COLUMN,
     );
@@ -68,7 +67,6 @@ describe('the paged board (ATM-1236)', () => {
       ['doing', 'Doing', 'active'],
       ['awaiting_user', 'Awaiting you', 'review'],
       ['shipped', 'Shipped', 'done'],
-      // `todo` isn't one of its statuses
       [OTHER_COLUMN, 'Other', undefined],
     ]);
     expect(ids(boardColumns(new Set(), new Set(), opts({ vocab, showSkipped: true })))).toContain('dropped');
@@ -105,7 +103,6 @@ describe('the paged board (ATM-1236)', () => {
       ['T-1', true, true],
     ]);
     expect(columnCards(tasks, 'done', null)[0].readiness).toBeUndefined();
-    // Next up, a task back from review too, whichever column it is in; none without atm's word
     expect(columnCards(tasks, 'review', 'T-2').map((c) => c.nextUp)).toEqual([true, false]);
     expect(columnCards(tasks, 'todo', null).some((c) => c.nextUp)).toBe(false);
   });

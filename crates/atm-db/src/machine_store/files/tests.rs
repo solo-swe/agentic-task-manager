@@ -1,6 +1,3 @@
-//! The file backend's own cases: where its file is, and that it is written whole, readable by its owner only, in a
-//! state folder made when there is none. What every backend promises is `machine_store::tests`.
-
 use atm_common::test_dir::TestDir;
 use atm_common::{Instant, Machine, MachineHost, MachineId};
 
@@ -41,7 +38,6 @@ fn a_change_writes_the_file_in_a_state_folder_made_for_it() {
     }
 }
 
-/// `machines.json`, an earlier atm's, is moved to config the first time it is read
 #[test]
 fn an_earlier_atms_json_file_is_moved_to_config() {
     let dir = TestDir::new();
@@ -63,7 +59,6 @@ fn an_earlier_atms_json_file_is_moved_to_config() {
 #[test]
 fn a_state_folder_that_cant_be_made_is_the_stores_failure() {
     let dir = TestDir::new();
-    // A file where the state folder would be
     let home = dir.path().join("state");
     std::fs::write(&home, "").unwrap();
     let failed = FileMachineStore::at(&home)
@@ -78,7 +73,6 @@ fn a_state_folder_that_cant_be_made_is_the_stores_failure() {
 #[test]
 fn a_file_that_cant_be_written_is_the_stores_failure() {
     let dir = TestDir::new();
-    // A folder where the file would be
     std::fs::create_dir(dir.path().join(MACHINES_FILE)).unwrap();
     let failed = FileMachineStore::at(dir.path())
         .update(&mut add_home)

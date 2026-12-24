@@ -1,10 +1,7 @@
-// Each project's own tab (ATM-1074): kept per project, read only when the user's view still shows it, written into the
-// address that opens the project.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { onOwnTab, rememberedTab, rememberTab } from '../../src/lib/project-tabs';
 import type { ViewId } from '../../src/lib/tabs';
 
-// The prefs are another module's (prefs.ts): a stand-in keeps them, as they are written
 const prefs = vi.hoisted(() => ({ kept: {} as Record<string, unknown>, writes: 0 }));
 vi.mock('../../src/lib/prefs', () => ({
   getPref: (key: string, fallback: unknown) => (key in prefs.kept ? prefs.kept[key] : fallback),

@@ -1,12 +1,7 @@
-//! The documents as they are served, for the tests that check what the viewer and the Documents page are given: each
-//! read as a route makes it, the path and the revision it is given parsed first (so a path or a revision that isn't
-//! one is refused as the route refuses it), and a document as the JSON the route sends.
-
 use atm_common::{DocumentPath, FileStamp, ObjectId, Result};
 use atm_vcs::Vcs;
 use serde_json::Value;
 
-/// A document as the JSON its route sends
 fn sent(document: &atm_common::document::Document) -> Value {
     serde_json::to_value(document).expect("a document serializes")
 }

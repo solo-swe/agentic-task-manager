@@ -1,6 +1,3 @@
-//! What a review says about itself, for a code review and a live review alike (CR-520 c8): its title and summary,
-//! where it stands, whose change it is and who answers it, who decides it, and when it was opened and last changed.
-
 use atm_common::review::{Status, Takeover};
 use atm_common::{Actor, Instant};
 

@@ -1,6 +1,3 @@
-//! The workspaces' files watched by the file system, for real. Through its files alone, the backend's tests are
-//! `tests`.
-
 use std::time::Duration;
 
 use atm_common::{ProjectEntry, ProjectId, WorkspaceId};
@@ -10,7 +7,6 @@ use crate::test_support::{quiet, told};
 use crate::workspace_store::WorkspaceStore;
 use atm_common::test_dir::TestDir;
 
-/// T-555: the subscription tells when a workspace's list changes, and when a workspace is made; nothing once dropped
 #[test]
 fn a_subscription_tells_when_a_list_or_the_workspaces_change() {
     let dir = TestDir::new();

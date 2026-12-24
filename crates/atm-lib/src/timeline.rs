@@ -1,16 +1,3 @@
-//! A project's timeline (docs/timeline-design.md §2, §4; ATM-815): what happened in a window of time, and what is
-//! planned in it, gathered in one place for the CLI, the routes and the app.
-//!
-//! - **Sprints:** each overlapping the window, from its start to its close (or to now); a planned one only when it has
-//!   dates (a start or a due date).
-//! - **Releases:** made in the window (`released_at`), or planned in it (`target`).
-//! - **Tasks:** started and done (not the other status changes), the archive's too; with a bucket, counts per day or
-//!   week instead of each event.
-//! - **Reviews:** opened, each round, and decided (approved or closed) in the window.
-//! - **Inbox:** items added, injected and discarded in the window, the archive's too.
-//!
-//! Read only. The routes cache the answer by the files' versions (their `ETag`s), as they do the stats.
-
 use std::time::Duration;
 
 use atm_common::inbox::{InboxItem, item_key};
@@ -60,7 +47,6 @@ impl Bucket {
         let day = at.unix_seconds().div_euclid(DAY);
         Instant::from_unix_seconds(match self {
             Self::Day => day * DAY,
-            // 1970-01-01 was a Thursday: Monday is 3 days before it
             Self::Week => (day - (day + 3).rem_euclid(7)) * DAY,
         })
     }
@@ -91,7 +77,6 @@ impl Window {
         (self.from..=self.to).contains(&at)
     }
 
-    /// Whether a span from `start` to `end` (none: still going) overlaps it
     fn overlaps(self, start: Instant, end: Option<Instant>) -> bool {
         start <= self.to && end.is_none_or(|e| e >= self.from)
     }
@@ -124,7 +109,6 @@ pub struct Sources<'a> {
     pub project_key: Option<ProjectKey>,
 }
 
-/// A day (a sprint's due or a release's target) as its start, UTC; none for one the calendar doesn't have
 fn day(date: Option<&Date>) -> Option<Instant> {
     Instant::parse(&format!("{}T00:00:00Z", date?))
 }
@@ -295,12 +279,8 @@ pub fn events_in(
     }
 }
 
-/// A day's length, less a second: from a day's start to its last second
 const DAY_END: Duration = Duration::from_secs(86_399);
 
-/// When a sprint ran, as a span: its `start` to its `end` (to `now` while it runs, to its due date's end or its start
-/// once closed without one). Without a start (a planned sprint, or one from before sprints kept theirs), from where the
-/// sprint before it ended (not before now for a planned one) to its due date's end; none without a due date either
 fn sprint_span(
     sprint: &Sprint,
     before: Option<Instant>,
@@ -321,7 +301,6 @@ fn sprint_span(
     }
     let due_end = due_end.or(end)?;
     let from = before.map_or(due_end - DAY_END, |b| if planned { b.max(now) } else { b });
-    // Past its due date already (the sprint before ran late, or a planned one is overdue): its due day alone
     Some((
         if from <= due_end {
             from
@@ -332,7 +311,6 @@ fn sprint_span(
     ))
 }
 
-/// The sprints overlapping `window`, each from its start to its end (`sprint_span`)
 fn sprints_in(sprints: &[Sprint], window: Window, now: Instant) -> Vec<SprintSpan> {
     let mut before = None;
     let mut shown = Vec::new();
@@ -356,7 +334,6 @@ fn sprints_in(sprints: &[Sprint], window: Window, now: Instant) -> Vec<SprintSpa
     shown
 }
 
-/// The releases made in `window`, or planned in it (their target)
 fn releases_in(releases: &[Release], window: Window) -> Vec<ReleaseMark> {
     releases
         .iter()
@@ -376,8 +353,6 @@ fn releases_in(releases: &[Release], window: Window) -> Vec<ReleaseMark> {
         .collect()
 }
 
-/// The tasks started and done in `window` (archived ones are done unless skipped), oldest first; with a bucket, their
-/// counts per bucket, one only where something happened
 fn tasks_in(
     tasks: &[(&Task, bool)],
     kind_of: &dyn Fn(&Task) -> Option<Kind>,
@@ -391,7 +366,6 @@ fn tasks_in(
         if let Some(started) = written(task.started_at()) {
             task_events.push((started, TaskEventKind::Started, task));
         }
-        // Done: its status's kind, or archived and not skipped
         let kind = kind_of(task);
         let done = kind == Some(Kind::Done) || (*archived && kind != Some(Kind::Skipped));
         if done && let Some(finished) = written(task.completed_at()) {
@@ -432,8 +406,6 @@ fn tasks_in(
     TaskEvents::Counted(counts)
 }
 
-/// The reviews open at any time in `window` (one not decided yet runs to `now`), with their rounds in it and their
-/// decision (approved or closed)
 fn reviews_in(reviews: &[ReviewDates], window: Window, now: Instant) -> Vec<ReviewSpan> {
     reviews
         .iter()
@@ -459,14 +431,12 @@ fn reviews_in(reviews: &[ReviewDates], window: Window, now: Instant) -> Vec<Revi
         .collect()
 }
 
-/// The inbox's items added, injected and discarded in `window`, oldest first
 fn inbox_in(
     items: &[InboxItem],
     project_key: Option<&ProjectKey>,
     window: Window,
 ) -> Vec<InboxEvent> {
     let mut inbox: Vec<InboxEvent> = Vec::new();
-    // Each event with the item's ID and its name (`ATM-IN-3`, ATM-831)
     let event = |at: Instant, kind: &'static str, item: &InboxItem| InboxEvent {
         at,
         kind,
@@ -541,10 +511,8 @@ pub fn timeline(
     ))
 }
 
-/// How long a window is when its start isn't given: 30 days back from its end
 const DEFAULT_SPAN: Duration = Duration::from_hours(30 * 24);
 
-/// A time a query names: a date (`2026-11-30`), its day's start (`end`: its last second), or a time (ISO 8601)
 fn time_of(text: &str, end: bool) -> Result<Instant> {
     let text = text.trim();
     let parsed = if text.len() == 10 {
@@ -574,8 +542,6 @@ pub fn window_of(from: Option<&str>, to: Option<&str>, now: Instant) -> Result<W
     Window::new(from, to)
 }
 
-/// All projects' timeline (ATM-816, docs/timeline-design.md §3): each project's sprints and releases only (no tasks,
-/// reviews or inbox there), from each one's timeline, `(id, name, timeline)`, in the order given.
 fn across(window: Window, projects: Vec<(ProjectId, String, Timeline)>) -> ProjectsTimeline {
     ProjectsTimeline {
         from: window.from,
@@ -611,7 +577,6 @@ pub fn of_workspace(workspace: &Workspace, window: Window, now: Instant) -> Proj
     across(window, projects)
 }
 
-/// A sprint's lines: planned (with its due date), or started, and closed when it was
 fn sprint_lines(sprint: &SprintSpan) -> Vec<(Instant, String)> {
     let name = &sprint.name;
     if sprint.state == SprintState::Planned.name() {
@@ -630,7 +595,6 @@ fn sprint_lines(sprint: &SprintSpan) -> Vec<(Instant, String)> {
     lines
 }
 
-/// A review's lines: opened, each round, and its decision when it has one
 fn review_lines(review: &ReviewSpan) -> Vec<(Instant, String)> {
     let reference = &review.reference;
     let mut lines = vec![(
@@ -688,14 +652,11 @@ pub fn lines(timeline: &Timeline) -> Vec<(Instant, String)> {
         lines.extend(review_lines(review));
     }
     for item in &timeline.inbox {
-        // By its name (ATM-831), else its ID
         let name = Some(item.key.as_str())
             .filter(|k| !k.is_empty())
             .unwrap_or(item.id.as_str());
         lines.push((item.at, format!("inbox {}: {name}", item.kind)));
     }
-    // The window's own events only: a sprint or a review that began before it is drawn across it, but its start isn't
-    // one of the window's events. Oldest first, in the order above when at the same time
     lines.retain(|(at, _)| (timeline.from..=timeline.to).contains(at));
     lines.sort_by_key(|(at, _)| *at);
     lines

@@ -1,6 +1,3 @@
-//! The inbox's *Asked of you* (ATM-814), the REST route of the same name as a command. The inbox's items are the
-//! inbox collection's tasks, read and changed through the task commands (ATM-1172, ATM-1182).
-
 use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::inbox::{self, AskedList};
 use tauri::State;

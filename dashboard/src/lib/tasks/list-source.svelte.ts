@@ -1,9 +1,3 @@
-// Where the List reads its tasks (ATM-1235): atm's answers to its queries, a page at a time, rather than the tasks the
-// page loaded. The tally's facets of the filters on say which groups there are and how many tasks each holds; each
-// group asks for its own pages as it is shown and scrolled (its working tasks, then with Include archived the
-// archive's). A change of the project, the filters, the search, the sort, the groups or Include archived starts over;
-// a change to the project's data asks again for what was loaded, the last answers kept meanwhile so the List doesn't
-// blank.
 import type { KindCounts, TaskTallies } from '$generated/api';
 import { loadTaskPage, type TaskPageAnswer } from '../load';
 import { loadTally } from '../tally';
@@ -12,10 +6,8 @@ import { groupQuery, PAGE_SIZE, pageQuery, type ListGroupKey } from './list-quer
 
 const NO_KINDS: KindCounts = { todo: 0, active: 0, review: 0, blocked: 0, done: 0, skipped: 0 };
 
-/** A list of a group's pages: the working tasks', then the archive's */
 interface PagedList {
   archived: boolean;
-  /** How many tasks the query keeps in it, and by kind; unknown before its first page */
   total: number | null;
   kinds: KindCounts;
   tasks: Task[];
@@ -122,7 +114,6 @@ export interface ListShown {
   withArchive: boolean;
 }
 
-/** What a shown query left: its facets and its groups' pages, and the project's data they were asked of (`version`) */
 interface ShownPages {
   facets: TaskTallies | null;
   groups: Map<string, GroupPages>;
@@ -133,7 +124,6 @@ interface ShownPages {
  * one are asked again */
 export type DataVersion = number;
 
-/** How many queries shown lately are kept, to come back as they were */
 const KEPT_SHOWN = 8;
 
 /** The List's facets and its groups' pages */
@@ -144,14 +134,11 @@ export class ListSource {
   query = $state.raw<URLSearchParams | null>(null);
   #shown: ListShown | null = null;
   #key = '';
-  /** The project's data the shown pages and facets were asked of */
   #version: DataVersion | null = null;
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a cache: each group's pages hold their own state
   #groups = new Map<string, GroupPages>();
   #asked = 0;
-  /** How many groups' pages were made: what a render that made some reads, to run again and track them */
   #made = $state(0);
-  /** What was shown lately, by its key, the oldest first */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a cache, read only by show()
   #kept = new Map<string, ShownPages>();
   readonly #loadTally: typeof loadTally;
@@ -162,7 +149,6 @@ export class ListSource {
     this.#loadPage = loadPage;
   }
 
-  /** Keep `pages` of `key`, the oldest dropped past KEPT_SHOWN */
   #keep(key: string, pages: ShownPages) {
     this.#kept.delete(key);
     this.#kept.set(key, pages);
@@ -189,7 +175,6 @@ export class ListSource {
       this.#groups = kept?.groups ?? new Map();
       this.facets = kept?.facets ?? null;
       this.#version = version;
-      // Kept as asked of this data: nothing to ask again
       if (kept?.facets && kept.version === version) return;
     }
     this.#version = version;
@@ -226,9 +211,6 @@ export class ListSource {
     if (!pages) {
       pages = new GroupPages(shown.project, query, shown.withArchive, this.#loadPage);
       this.#groups.set(key, pages);
-      // Asked after the render that wanted it: a page asked during it would change state the render reads. The render
-      // that made the pages doesn't track their state (Svelte leaves out what a reaction made itself), so counting
-      // the pages made runs it again, to read them as pages made before
       const first = pages;
       queueMicrotask(() => {
         this.#made++;

@@ -1,6 +1,3 @@
-// The Documents page's list (docs/documents-design.md §4, ATM-766): the listing as a tree of folders or by last
-// change, the search over titles and paths, and the page's address (`?list=recent&q=sidebar`: `list`, as `view` is
-// the address's own name for the project's page).
 import { addressParams, formatAddress } from './address';
 import type { DocumentSummary, ListedSubmodule } from '$generated/api';
 

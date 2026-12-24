@@ -1,5 +1,3 @@
-//! *Asked of you*'s answer and `ETag`, on fixtures; what it reads across projects is atm-lib's and its tests'.
-
 use serde_json::json;
 
 use atm_lib::runtime::MemoryRuntime;
@@ -7,8 +5,6 @@ use atm_lib::runtime::MemoryRuntime;
 use super::super::test_support::{answer, having, plain, project_with};
 use super::*;
 
-/// The other projects an item was left in are found through the user's registry, not the runtime's workspaces
-/// (ATM-918 R4): here, none, so none asked
 #[test]
 fn asked_of_you_with_none_asked_is_an_empty_list_a_poll_of_it_a_304() {
     let fixture = MemoryRuntime::of(project_with(

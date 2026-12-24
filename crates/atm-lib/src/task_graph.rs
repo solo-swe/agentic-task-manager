@@ -1,7 +1,3 @@
-//! A project's tasks as the dependency graph draws them (ATM-1224): each task's node, what the graph and its filters
-//! read of its view and nothing more (no description, notes, conversation or history), the archive's apart. A graph
-//! is of every task, but not of their whole records.
-
 use atm_common::{
     Actor, ComponentId, Kind, Label, PriorityId, ReleaseId, Result, SprintId, StatusId, TaskId,
     TaskKey, TaskReference, TypeId,

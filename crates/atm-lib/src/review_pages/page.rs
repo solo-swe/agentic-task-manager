@@ -1,6 +1,3 @@
-//! A review's page, and a live review's working copy against its baseline, shown as a round it never stores
-//! (ATM-1123).
-
 use std::collections::BTreeMap;
 
 use atm_common::Revision;
@@ -125,11 +122,6 @@ impl DecisionDelivery {
     }
 }
 
-/// What `me` may do on the review, by action, with `drafts`, the reader's own: those sent with a decision count as
-/// open, as `submit_decision` counts them (ATM-1135).
-///
-/// # Errors
-/// No such review, or the task file can't be read.
 fn permissions(
     project: &Project,
     reference: &ReviewRef,
@@ -256,11 +248,6 @@ pub fn chain_standings(project: &Project, reference: &ReviewRef) -> Result<Vec<C
         .collect())
 }
 
-/// A live review with its working copy now (ADR-018 §4.7, ATM-1123) as its one round, never stored: the working tree
-/// against its baseline, the one view it has.
-///
-/// # Errors
-/// The baseline is gone from this clone, or git fails.
 fn with_working_copy(
     project: &Project,
     vcs: &atm_vcs::Vcs,
@@ -276,11 +263,6 @@ pub const UNSAVED_LIVE: &str = "live";
 /// The title a live review is saved with by its first comment (ATM-628).
 pub const LIVE_TITLE: &str = "Live review";
 
-/// An unsaved live view as a review (ATM-628): the working copy against `base` (else `HEAD`), the reader its reviewer,
-/// no comments, nothing stored. What its page shows, and what its first comment is checked on before it is saved.
-///
-/// # Errors
-/// The project isn't in git, or `base` isn't a commit here.
 fn unsaved_live_review(project: &Project, base: Option<&str>) -> Result<LiveReview> {
     let baseline = rounds::baseline(&reviews::vcs(project)?, base.unwrap_or("HEAD"))?;
     let now = project.now();
@@ -411,7 +393,6 @@ pub fn review_page(
         shown_with(&vcs, &trees, (shown, against), &drafts, &me)?;
     view.now = now;
     drop(showing);
-    // Each file's lines the review's tasks wrote (ATM-1129); a working copy has no commits to blame
     let owning = atm_common::timings::phase("review page: whose each line is");
     if !now
         && let Some(lines) =
@@ -422,7 +403,6 @@ pub fn review_page(
         }
     }
     drop(owning);
-    // The stored rounds as atm serves them: a live review's working copy now isn't one
     let served = reviews::served(project, &model);
     let branching = atm_common::timings::phase("review page: its branch");
     let branch = reviews::list_naming(project, &ReviewFilter::default())

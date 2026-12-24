@@ -2,9 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { NODE_H, NODE_W } from '../../src/lib/graph/layout';
 import { PLACEHOLDER, wiggle } from '../../src/lib/graph/placeholder';
 
-// A graph node's placeholder lines, zoomed out too far for its text (lib/graph/placeholder.ts, ATM-735)
-
-/** Where a path's half-waves end: its start, then each `q`/`t` step's end added up */
 function ends(d: string): number[] {
   const [, x0] = /^M([\d.]+),/.exec(d)!;
   let x = Number(x0);
@@ -23,7 +20,6 @@ describe('wiggle', () => {
     const xs = ends(d);
     expect(xs).toHaveLength(9);
     expect(xs.at(-1)).toBe(74);
-    // Every half-wave the same length
     expect(new Set(xs.slice(1).map((x, i) => Math.round((x - xs[i]) * 100) / 100))).toEqual(new Set([8]));
   });
 

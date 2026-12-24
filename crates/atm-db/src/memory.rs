@@ -1,5 +1,3 @@
-//! A store in memory: for atm-lib's tests, and other tools' that shouldn't need files.
-
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -26,63 +24,38 @@ pub struct MemoryStore {
     vocabulary: Vocabulary,
     listeners: Listeners,
     here: WorkLocation,
-    /// The inbox and its archive a test seeds in the inbox's own shape, which the project opens as its inbox
-    /// collection's items ([`MemoryStore::holding_inbox`])
     inbox: Inbox,
     inbox_archive: Inbox,
-    /// Whether it holds task data: a project's store before `atm db init` holds none, until it is created
     exists: bool,
-    /// The clone's other working copies (git worktrees): each one's folder, branch and task data
     copies: Vec<LinkedCopy>,
-    /// How many times each part was written: its revision ([`Store::stamp`])
     writes: PartWrites,
-    /// What it says of tasks on branches of their own ([`Store::task_branches`]): supported, unless a test plays a
-    /// store that keeps the shared branch only
     task_branches: crate::TaskBranchSupport,
-    /// Whether it keeps an archive ([`Store::archive_support`]): it does, unless a test plays a store that needs none
-    /// (the sidedb store)
     archive_support: crate::ArchiveSupport,
-    /// Whether a status's ID may change ([`Store::status_ids`]): it may, unless a test plays a store that fixes them
-    /// (the sidedb store)
     status_ids: crate::StatusIdSupport,
-    /// What it derives and keeps itself ([`Store::ready_tasks`], [`Store::sprint_counts`]): none, unless a test plays a
-    /// store that does (the sidedb store)
     derived: DerivedData,
 }
 
-/// What a memory store answers as a store deriving its ready tasks and keeping its sprints' counts would.
 #[derive(Debug, Clone, Default)]
 struct DerivedData {
     ready: Option<Vec<atm_common::TaskId>>,
     counts: Option<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>,
-    /// What a store that syncs says of its syncing ([`Store::sync_status`], ATM-1215)
     sync: Option<atm_common::sync_status::SyncStatus>,
-    /// The clashes a store that syncs lists ([`Store::clashes`], ATM-1219), each gone once settled
-    /// none: it plays a store that keeps no clashes (the JSON store)
     clashes: Option<Vec<atm_common::clash::FieldClash>>,
-    /// Each task's revisions, newest first, as a store that records its writes keeps them ([`Store::task_history`],
-    /// ATM-1245); none: it plays a store that keeps no history (the JSON store)
     history:
         Option<std::collections::HashMap<TaskId, Vec<atm_common::revision_history::TaskRevision>>>,
-    /// The page a store with an index answers every query with ([`Store::task_page`], ATM-1252), and the queries it was
-    /// asked, for a test to read; none: it plays a store that keeps no index (the JSON store)
     page: Option<(
         crate::TaskIdPage,
         std::sync::Arc<std::sync::Mutex<Vec<crate::TaskPageQuery>>>,
     )>,
-    /// Whether it answers the lazy reads ([`Store::settings_record`], [`Store::read_tasks`], [`Store::tasks_naming`],
-    /// ATM-1254) from what it holds, as a store reading a task alone would; it doesn't, unless a test plays one
     lazy: bool,
 }
 
-/// How many times each part of a memory store was written since it was made.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct PartWrites {
     tasks: u64,
     archive: u64,
 }
 
-/// Another working copy of the clone a memory store plays the main one of.
 #[derive(Debug, Clone)]
 struct LinkedCopy {
     folder: String,
@@ -90,8 +63,6 @@ struct LinkedCopy {
     store: MemoryStore,
 }
 
-/// Who is told of a memory store's changes: each live subscription's callback, by a number of its own. A clone of the
-/// store is another store, with none.
 #[derive(Default)]
 pub(crate) struct Listeners(Arc<Mutex<Vec<(u64, OnChange)>>>, Arc<AtomicU64>);
 
@@ -113,7 +84,6 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// A memory store's subscription: dropping it takes its callback off the list.
 struct MemorySubscription {
     listeners: Weak<Mutex<Vec<(u64, OnChange)>>>,
     id: u64,
@@ -137,12 +107,10 @@ impl Listeners {
         })
     }
 
-    /// The same subscribers, to tell once the lock their owner is under is let go (a clone has none).
     pub(crate) fn clone_shared(&self) -> Self {
         Self(Arc::clone(&self.0), Arc::clone(&self.1))
     }
 
-    /// Tell each one, on the writer's thread, without holding the list's lock.
     pub(crate) fn tell(&self) {
         let callbacks: Vec<OnChange> = lock(&self.0).iter().map(|(_, c)| Arc::clone(c)).collect();
         for on_change in callbacks {
@@ -332,7 +300,6 @@ impl MemoryStore {
         self
     }
 
-    /// The store of the working copy in `folder`: this one's, or another copy's.
     fn copy_at(&self, folder: &str) -> Option<&Self> {
         if self
             .here
@@ -547,7 +514,6 @@ impl Store for MemoryStore {
         Ok(self.derived.clashes.clone().unwrap_or_default())
     }
 
-    /// The task's listed revisions, the newest `limit`; a task it doesn't hold is `NotFound`, as sidedb's
     fn task_history(
         &self,
         id: &TaskId,
@@ -563,8 +529,6 @@ impl Store for MemoryStore {
         )))
     }
 
-    /// The clash goes; one it doesn't list (settled already) is a conflict, as sidedb's. A store playing one without
-    /// clashes refuses it as the default does
     fn settle(
         &mut self,
         clash: &atm_common::clash::ClashId,
@@ -589,7 +553,6 @@ impl Store for MemoryStore {
         Ok(())
     }
 
-    /// Each part's revision is how many times it was written; a store without task data has none.
     fn stamp(&self) -> StoreStamp {
         if !self.exists {
             return StoreStamp::default();
@@ -608,7 +571,6 @@ impl Store for MemoryStore {
             claims: None,
             head: None,
             copies,
-            // Its inbox's items are its tasks', stamped with them
             inbox: None,
             size: atm_common::ByteCount::of_text(&atm_common::json_text::to_json(&self.record)),
         }
@@ -628,7 +590,6 @@ mod tests {
         serde_json::from_value(v).expect("a record")
     }
 
-    /// A memory store keeps nothing measurable: no size (what every store promises is `interface::tests`)
     #[test]
     fn a_memory_store_has_no_stored_size() {
         let store =
@@ -636,9 +597,6 @@ mod tests {
         assert_eq!(store.stored_size(), crate::interface::StoredSize::default());
     }
 
-    /// Each part's revision moves with that part's writes only, so what depends on one part (a page's tasks) isn't
-    /// moved by another's; a store without data has none, and its size is its working tasks'. The claims are the local
-    /// record's ([`MemoryLocalRecord`]), the inbox a store of its own (ADR-019).
     #[test]
     fn each_parts_revision_moves_with_its_own_writes_only() {
         assert_eq!(MemoryStore::without_data().stamp(), StoreStamp::default());
@@ -681,7 +639,6 @@ mod tests {
         );
     }
 
-    /// A clone's other working copies are stamped by their own task data, main first
     #[test]
     fn each_working_copy_is_stamped_by_its_own_task_writes() {
         let empty = || MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
@@ -740,7 +697,6 @@ mod tests {
         );
     }
 
-    /// T-555: a memory store is told by its own writes; a failed one, a clone's or a dropped subscription's isn't
     #[test]
     fn a_memory_store_tells_its_writes_to_its_subscriptions() {
         let mut store = MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
@@ -761,7 +717,6 @@ mod tests {
         drop(subscription);
         store.change(&mut |_| Ok(())).unwrap();
         assert!(received.try_recv().is_err(), "nothing once dropped");
-        // Shown with how many listen; a subscription that outlives its store is dropped all the same
         let (on_change, _received) = crate::test_support::told();
         let outliving = store.subscribe(on_change).unwrap();
         assert!(format!("{store:?}").contains("Listeners(1)"), "{store:?}");
@@ -769,7 +724,6 @@ mod tests {
         drop(outliving);
     }
 
-    /// A store without data, as a project's before `atm db init`: its first data is what it is created with, once
     #[test]
     fn a_store_without_data_is_created_once_with_its_first_data() {
         let mut store = MemoryStore::without_data();
@@ -800,7 +754,6 @@ mod tests {
         );
     }
 
-    /// The main working copy of a clone with others: each listed, main first, with its tasks and as a store of its own
     #[test]
     fn a_main_working_copy_lists_the_others_with_their_tasks() {
         let empty = || MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();

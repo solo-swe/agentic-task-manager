@@ -1,6 +1,3 @@
-//! A vocabulary entry renamed in the project's own list keeps everything else the list says; a project on the
-//! defaults has no list to rename in, and gets one written whole.
-
 use serde_json::json;
 
 use super::super::test_support::{meta_of, record, with_meta};
@@ -8,7 +5,6 @@ use super::{TermId, VocabList};
 use crate::project_info::TermEntry;
 use crate::{Kind, PriorityId, ProjectRecord};
 
-/// The entry `from` of `list` renamed `to` (and labeled `label`), as [`ProjectRecord::rename_term`] does it.
 fn rename(
     project: &mut ProjectRecord,
     list: VocabList,

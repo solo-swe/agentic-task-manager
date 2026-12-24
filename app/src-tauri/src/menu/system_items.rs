@@ -1,6 +1,3 @@
-//! The system's own menu items (Undo, Copy, Hide, …), made by Tauri for the native menu ([`super::native`]): an
-//! adapter, as that file is, run by the app started by hand (ATM-997).
-
 use tauri::menu::PredefinedMenuItem;
 use tauri::{AppHandle, Runtime};
 

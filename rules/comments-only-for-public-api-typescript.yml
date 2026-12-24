@@ -32,7 +32,7 @@ rule:
   all:
     - kind: comment
     - not:
-        regex: "^//\\s*(ast-grep-ignore|eslint-|@ts-|prettier-ignore|svelte-ignore)|^/\\*\\s*(eslint-|global |prettier-ignore)"
+        regex: "^/[/*]\\s*(ast-grep-ignore|eslint-|@ts-|prettier-ignore|svelte-ignore|global |@vite-ignore|@vitest-environment|v8 ignore|c8 ignore|istanbul ignore)|^///\\s*<reference"
     - not:
         all:
           - regex: "^/\\*\\*"

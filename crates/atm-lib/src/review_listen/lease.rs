@@ -1,5 +1,3 @@
-//! Whether a watch runs (ATM-642): its lease, the agent's watch state, and the reminder when none runs.
-
 use std::cell::Cell;
 use std::time::Duration;
 
@@ -14,16 +12,10 @@ use super::{
     watch_key, watches,
 };
 
-/// How long a watch's lease lasts unrenewed (ATM-642). A watch renews it on every look, at least every [`RECHECK`], so
-/// one that stopped, crashed or was killed is known to within this.
 pub(super) const LEASE: Duration = Duration::from_secs(60);
 
-/// How long atm stays quiet after reminding an agent that it isn't watching, unless something new came meanwhile.
 pub(super) const REMIND_EVERY: Duration = Duration::from_secs(600);
 
-/// A running watch's lease (ATM-642): until when it is known to run, kept while it runs and dropped when it ends.
-/// Each watch has its own, its process's (ATM-663, R12: watches sharing one, the first to end removed it while the
-/// others ran).
 pub(super) struct Lease<'a> {
     watches: &'a dyn WatchStore,
     key: WatchKey,
@@ -36,7 +28,6 @@ impl<'a> Lease<'a> {
         lease
     }
 
-    /// A lease that can't be kept only means atm may remind the agent that it isn't watching.
     pub(super) fn renew(&self) {
         self.watches
             .renew_lease(&self.key, std::process::id(), Instant::real_now() + LEASE);
@@ -49,11 +40,6 @@ impl Drop for Lease<'_> {
     }
 }
 
-/// A running watch's heartbeat on the tasks its agent works on (ATM-1085): it says the agent listens, to every clone a
-/// store that keeps heartbeats syncs to (sidedb), from its start and every [`BEAT_EVERY`] while it runs; when it ends,
-/// a command's beat takes its place, so it listens no longer. A watch that crashed is heard for
-/// [`atm_common::task::LISTENING_FOR`] more. A heartbeat that can't be written only means other clones may count the
-/// agent as not listening.
 pub(super) struct ListeningHeartbeat<'a> {
     project: &'a Project,
     me: &'a Actor,
@@ -71,7 +57,6 @@ impl<'a> ListeningHeartbeat<'a> {
         heartbeat
     }
 
-    /// Beat once [`BEAT_EVERY`] passed since its last.
     pub(super) fn renew(&self) {
         let now = self.project.now();
         let due = self
@@ -84,8 +69,6 @@ impl<'a> ListeningHeartbeat<'a> {
         }
     }
 
-    /// The beats due by `from` written to the project as it is now, opened again at its address: the watch's own copy
-    /// is as it was when the watch started.
     fn beat(&self, now: Instant, from: HeartbeatSource) {
         let Some(address) = self.project.address() else {
             return;
@@ -112,7 +95,6 @@ impl<'a> ListeningHeartbeat<'a> {
     }
 }
 
-/// Whether `task`'s heartbeat is a watch's of `me` that a command's replaces as the watch ends.
 fn ended(task: &atm_common::Task, me: Option<&Actor>, from: HeartbeatSource) -> bool {
     from == HeartbeatSource::Command
         && task.worker().is_some_and(|w| Some(w.who()) == me)
@@ -149,7 +131,6 @@ pub struct WatchState {
 /// the store syncs heartbeats; with `json-git`, another clone's watches aren't known).
 #[must_use]
 pub fn listens(project: &Project, who: &Actor) -> bool {
-    // A lease by the real clock, as a watch keeps it; a heartbeat by the project's, as atm writes it
     let now = project.now();
     watches(project).any_lease_holds(&watch_key(project, who), Instant::real_now())
         || project.store().list_tasks().is_ok_and(|tasks| {
@@ -160,8 +141,6 @@ pub fn listens(project: &Project, who: &Actor) -> bool {
         })
 }
 
-/// Whether `me` answers `review` (its tasks keyed as they are now; ATM-1155): its worker once its task was taken;
-/// before that, its author or whoever worked one of its tasks (`mine`, ATM-600).
 pub(super) fn answered_by(review: &ReviewModel, mine: &HashSet<TaskHandle>, me: &Actor) -> bool {
     let data = review.data();
     match &data.worker {
@@ -172,7 +151,6 @@ pub(super) fn answered_by(review: &ReviewModel, mine: &HashSet<TaskHandle>, me: 
     }
 }
 
-/// The open reviews of `me`'s work among `listed`, and those of them changed after `last_watch`.
 pub(super) fn open_and_changed(
     listed: &[ReviewModel],
     mine: &HashSet<TaskHandle>,
@@ -213,7 +191,6 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
         });
     }
     let store = reviews::store(project)?;
-    // As a watch judges them (ATM-642)
     let listed: Vec<ReviewModel> = store
         .list(&ReviewFilter::default())?
         .iter()
@@ -226,7 +203,6 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
         .filter(|t| t.started_by() == Some(&*me) || t.completed_by() == Some(&*me))
         .filter_map(|t| reviews::handle_of(project, t))
         .collect();
-    // The last watch stopped when it last wrote its cursor
     let last_watch = watches(project)
         .cursor(&key, WatchReader::Watch)
         .and_then(|c| c.written);
@@ -239,9 +215,6 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
     })
 }
 
-/// The line naming `orphaned` reviews to an agent (ATM-1157, Q4: to any agent in the project, so a new session hears
-/// of its predecessor's on its first command): those not `named` before, each once. The line and the reviews it names;
-/// none when nothing new is orphaned.
 pub(super) fn orphan_line_for(
     orphaned: &[ReviewRef],
     named: &[ReviewRef],
@@ -268,8 +241,6 @@ pub(super) fn orphan_line_for(
     Some((line, new))
 }
 
-/// The reminder for `state` at `now`, after the one `last`: none while a watch runs or nothing of the agent's is
-/// open; else once every [`REMIND_EVERY`], and at once when a review changed that the last one didn't name.
 pub(super) fn reminder_for(
     state: &WatchState,
     last: Option<&WatchReminder>,
@@ -282,7 +253,6 @@ pub(super) fn reminder_for(
         .since_last_watch
         .iter()
         .any(|r| last.is_none_or(|l| !l.changed.contains(r)));
-    // A reminder written later than now (a clock set back) is as recent as one written now
     if !new
         && last.is_some_and(|l| {
             now.duration_since(l.at())

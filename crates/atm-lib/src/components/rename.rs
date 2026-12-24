@@ -1,5 +1,3 @@
-//! `atm component rename` (T-498): a component's ID, which the tasks that list it follow.
-
 use atm_common::quote::quoted;
 use atm_common::{ComponentId, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
@@ -20,11 +18,9 @@ pub struct RenamedComponent {
     pub archived: usize,
 }
 
-/// The tasks in `list` whose `components` hold `from` hold `to` in its place; how many.
 fn rename_component_in(list: &mut [Task], from: &ComponentId, to: &ComponentId) -> usize {
     let mut n = 0;
     for task in list {
-        // A task that listed both keeps one
         if task.rename_component(from, to) {
             n += 1;
         }

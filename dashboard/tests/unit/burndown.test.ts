@@ -8,15 +8,11 @@ import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
 import progress from '../fixtures/progress.json';
 import { progressTasks, sprintModel, taskWith, vocabulary, withKinds } from './views';
 
-// Expected numbers: tests/fixtures/progress.md; atm's answers for its tasks (ATM-717): views.ts
 const NOW = Date.parse('2026-04-06T12:00:00Z');
 const tasks = progressTasks;
 const at = (iso: string) => Date.parse(iso);
-// Not migrated: its phases read as the sprints "Phase 0" (closed), "Phase 1" and "Phase 2"
 const model = sprintModel(progress.meta, tasks, DEFAULT_VOCABULARY);
 
-/** atm's forecast (ATM-722, atm-lib's rules) as a test gives it: each row's sprint (null: the backlog) and its estimate's
- * minutes (likely, low, high) from NOW, and the row the loop works on next */
 function forecastWith(
   m: SprintModel,
   rows: [string | null, [number, number, number]?][],
@@ -50,7 +46,6 @@ function forecastWith(
   );
 }
 
-// The fixture's, as atm forecasts it: Phase 1's work first (8.5 minutes), then Phase 2's (to 51 in all)
 const FIXTURE_FORECAST = forecastWith(
   model,
   [['Phase 0'], ['Phase 1', [8.5, 7.5, 10.5]], ['Phase 2', [51, 45, 63]]],
@@ -91,7 +86,6 @@ describe('burndown', () => {
     const p1 = burndown(tasks, f, NOW, 'Phase 1', undefined, model);
     expect(p1.points[0]).toMatchObject({ scope: 6, remaining: 6 });
     expect(p1.points.at(-1)).toMatchObject({ scope: 6, remaining: 2 });
-    // Phase 1's estimate (8.5 min) only covers T-009; T-010 is blocked
     expect(p1.forecast!.to).toEqual({ t: NOW + 8.5 * 60_000, remaining: 1 });
     const p0 = burndown(tasks, f, NOW, 'Phase 0', undefined, model);
     expect(p0.points.at(-1)!.remaining).toBe(0);
@@ -102,7 +96,6 @@ describe('burndown', () => {
     const meta = {
       sprints: [
         { id: 'Old', state: 'closed' as const, start: '2026-04-01T08:00:00Z', end: '2026-04-02T16:00:00Z' },
-        // atm says when its due date has passed (ATM-720: the end of that day, the project's day)
         {
           id: 'Now',
           state: 'active' as const,
@@ -120,7 +113,6 @@ describe('burndown', () => {
     expect(old.points.at(-1)!.t).toBe(old.end);
     expect(old.forecast).toBeUndefined();
     expect(old.due).toBeUndefined();
-    // Not focused: the sprint the loop works on gives the due date
     const all = burndown(inSprints, f, NOW, undefined, undefined, m);
     expect(all.due).toBe(at('2026-04-08T23:59:59Z'));
     expect(all.end).toBeUndefined();
@@ -143,7 +135,6 @@ describe('burndown', () => {
   });
 
   it("follows a project's kinds: skipped-kind out of scope; review and blocked left for the forecast's end", () => {
-    // A project's own statuses: atm gives each task its kind
     const vocab = vocabulary({
       statuses: [
         { id: 'backlog', label: 'Backlog', kind: 'todo' },

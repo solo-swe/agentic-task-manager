@@ -4,7 +4,6 @@
   import type { Task } from '../types';
   import { priorityLabel, priorityOf, priorityRank } from '../vocab';
 
-  // The task's priority, or the project's default for a task without one (shown like any other)
   let { task }: { task: Task } = $props();
   const id = $derived(priorityOf(dashboard.vocab, task));
   const style = $derived(priorityStyle(priorityRank(dashboard.vocab, id)));

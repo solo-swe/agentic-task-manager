@@ -1,6 +1,3 @@
-//! An item read by what it is, moved between its states by what each move records, its thread of replies, and what
-//! atm serves of it beside what the file keeps.
-
 use std::sync::LazyLock;
 
 use serde_json::{Value, json};
@@ -38,12 +35,10 @@ fn item(stored: Value) -> InboxItem {
     serde_json::from_value(stored).expect("an object")
 }
 
-/// The item as its file keeps it.
 fn stored(item: &InboxItem) -> Value {
     serde_json::to_value(item).unwrap()
 }
 
-/// The item as atm lists and shows it.
 fn served(
     item: &InboxItem,
     project_key: Option<&str>,
@@ -203,7 +198,6 @@ fn open_questions_are_those_no_answer_names_and_an_open_item_with_one_waits() {
     ] {
         assert_eq!(open.asks(&reply(id)), asked, "{id}");
     }
-    // Decided, the question stays open but nothing waits; none asked, nothing waits
     for decided in ["injected", "discarded"] {
         let item = with_thread(decided);
         assert_eq!(item.open_questions(), [reply("r3")]);
@@ -212,7 +206,6 @@ fn open_questions_are_those_no_answer_names_and_an_open_item_with_one_waits() {
     let quiet = item(json!({"id": "IN-2", "state": "created"}));
     assert_eq!(quiet.open_questions(), Vec::<ReplyId>::new());
     assert!(!quiet.waits_on_requester());
-    // Two answers to one question: answered once is enough
     let twice = item(json!({"id": "IN-1", "state": "created", "replies": [
         {"id": "r1", "kind": "question"},
         {"id": "r2", "kind": "answer", "answers": "r1"},
@@ -237,14 +230,12 @@ fn a_reply_is_numbered_past_the_threads_highest_and_goes_last() {
             from_project: None,
         }
     );
-    // Stored as it is served: without the fields it has no value for
     assert_eq!(
         stored(&quiet)["replies"],
         json!([{"id": "r1", "kind": "note", "by": "Ada", "at": LATER, "body": "looked at it"}])
     );
     assert_eq!(stored(&quiet)["replies"], json!([first]));
     assert_eq!(stored(&quiet)["updated_at"], LATER);
-    // Past the highest, not the count: a thread a merge left a gap in
     let mut gapped = item(json!({"id": "IN-1", "state": "created", "replies": [
         {"id": "r7", "kind": "question"}, {"id": "odd"}, {"id": "r2", "kind": "note"}
     ]}));
@@ -278,7 +269,6 @@ fn an_item_atm_wrote_is_written_back_byte_for_byte() {
     let text = serde_json::to_string(&item).unwrap();
     let read: InboxItem = serde_json::from_str(&text).unwrap();
     assert_eq!(serde_json::to_string(&read).unwrap(), text);
-    // Another's: in its fields' order, with only its own fields
     let older = format!(
         r#"{{"state":"injected","id":"in-3","tasks":["ATM-7"],"x":{{"y":1}},"decided_at":"{AT}","replies":[{{"body":"b","id":"r1","kind":"note","z":2}}]}}"#
     );
@@ -291,7 +281,6 @@ fn an_item_atm_wrote_is_written_back_byte_for_byte() {
     );
 }
 
-/// A field of the wrong type reads as absent
 #[test]
 fn a_malformed_field_reads_as_absent() {
     let text = r#"{"id":"IN-1","state":"discarded","text":7,"created_at":"soon","reason":["x"],"decided_by":1,"replies":[{"id":"r1","kind":"riddle","at":3}]}"#;

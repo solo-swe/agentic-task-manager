@@ -1,9 +1,4 @@
 <script lang="ts">
-  // Settings ▸ Header and tabs (ATM-964, docs/settings-page-design.md §3.3; the Customization dialog before,
-  // ATM-903): what the dashboard's frame shows of what Features turns on, top down. Header: how the Progress and
-  // Activity pills show (ATM-906); Tabs: each view's tabs in their order, those of a feature turned off grayed in their
-  // place, over the tab row they make. The cards' chips are Look's (LookSection). Show all and Reset, beside the title, ask first
-  // and never turn a feature on or off: Show all shows every tab, Reset takes the tabs and the pills back.
   import {
     alwaysShown,
     availableView,
@@ -24,7 +19,6 @@
   import ViewList from '../customize/ViewList.svelte';
 
   let { onfeature }: { onfeature: (feature: Feature | null) => void } = $props();
-  /** What Show all and Reset ask */
   const QUESTIONS = {
     everything: 'Show every tab of both views?',
     defaults: 'Back to Kanban only in a project, Overview only in All Projects, and the basic pills?',
@@ -32,14 +26,12 @@
 
   const c = $derived(customization.value);
 
-  /** The reset asked about, until confirmed or canceled */
   let asking = $state<'everything' | 'defaults' | null>(null);
 
   const change = (next: Customization) => void customization.change(next);
   const changeView = (page: Page) => (view: ViewTab[]) => change(withView(c, page, view));
   const offIn = (page: Page) => (tab: string) => !featureOn(c, tabFeature(page, tab));
   const toFeature = (page: Page) => (tab: string) => onfeature(tabFeature(page, tab));
-  /** A view's tab row as the dashboard shows it (`availableView`, the tab bars' own rule), in its order */
   const shownTabs = (page: Page, view: readonly ViewTab[]) =>
     availableView(c, page, view)
       .filter((t) => t.shown)
@@ -60,7 +52,6 @@
     asking = null;
   }
 
-  /** Escape cancels the question */
   function escape(e: KeyboardEvent) {
     if (e.key !== 'Escape') return;
     e.preventDefault();

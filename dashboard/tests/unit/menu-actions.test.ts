@@ -16,8 +16,6 @@ import {
 import { pluginInfo } from '../../src/lib/plugin-info';
 import type { ViewId } from '../../src/lib/tabs';
 
-// What the menus do on the page (lib/menu-actions.ts). Navigation, the app's shell commands and whether the page is in
-// the app are faked: they are other modules' (navigation.test.ts, shell.test.ts)
 const fakes = vi.hoisted(() => ({ inApp: false, address: '/projects/abc/kanban', did: [] as string[] }));
 vi.mock('../../src/lib/api/http', () => ({
   get inApp() {
@@ -43,7 +41,6 @@ beforeEach(() => {
 });
 afterEach(() => void vi.unstubAllGlobals());
 
-/** A stand-in for the dashboard, recording what each action did */
 function target(onProject = true, withSidebar = true): MenuTarget & { did: string[] } {
   const did: string[] = [];
   return {
@@ -101,11 +98,9 @@ describe('the app’s menu on the page (T-512)', () => {
     run({ kind: 'project', id: 'abc' });
     run({ kind: 'workspace', id: 'home' });
     expect(t.did).toEqual([
-      // Pages of their own (ATM-964): About a section of Settings
       'settings about',
       'help',
       'dialog agents',
-      // File ▸ Add to Inbox…, and the app's system-wide shortcut (ATM-1173)
       'dialog quick-add',
       'whats new',
       'update true',
@@ -132,15 +127,12 @@ describe('the app’s menu on the page (T-512)', () => {
     ]);
   });
 
-  // ATM-846: the Workspaces menu moves through the workspaces in the user's order, around the ends, and opens the
-  // Workspaces screen on the one shown
   it('moves to the next and previous workspace and opens the Workspaces screen', () => {
     const t = target();
     const p = page();
     for (const kind of ['next_workspace', 'previous_workspace', 'configure_workspaces'] as const)
       runMenuAction({ kind }, t, p);
     expect(t.did).toEqual(['workspace home', 'workspace default', 'workspaces']);
-    // One workspace alone: nowhere to move
     const alone = { ...target(), workspaces: [{ id: 'work' }] };
     runMenuAction({ kind: 'next_workspace' }, alone, p);
     expect(alone.did).toEqual([]);
@@ -151,7 +143,6 @@ describe('the app’s menu on the page (T-512)', () => {
     [['a', 'b', 'c'], 'c', 1, 'a'],
     [['a', 'b', 'c'], 'a', -1, 'c'],
     [['a', 'b', 'c'], 'b', -1, 'a'],
-    // The one shown isn't listed (gone meanwhile): the first, or the last
     [['a', 'b', 'c'], 'x', 1, 'a'],
     [['a', 'b', 'c'], 'x', -1, 'c'],
     [['a', 'b'], 'a', 1, 'b'],
@@ -255,7 +246,6 @@ describe('the app’s menu on the page (T-512)', () => {
       workspaces: true,
     });
     expect(menuStateOf(target(false), true).view).toBeNull();
-    // The Workspaces feature off: the bar has no Workspaces menu (ATM-964)
     expect(menuStateOf(target(), false).workspaces).toBe(false);
   });
 });
@@ -275,7 +265,6 @@ describe('what the page does itself', () => {
     expect(reload).toHaveBeenCalledTimes(1);
     fakes.inApp = true;
     pageActions.reload();
-    // The app's reload, its fallback the page's own
     expect(fakes.did).toEqual(['shell reload']);
     expect(reload).toHaveBeenCalledTimes(2);
   });

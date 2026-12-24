@@ -1,6 +1,3 @@
-//! A project's working copies (git worktrees, for the JSON-in-git store): the
-//! dashboard shows them on one board, each task from the working copy where it got furthest.
-
 use std::collections::HashMap;
 
 use atm_common::{Progress, Task, TaskId};
@@ -42,7 +39,10 @@ pub struct CopyTask {
     pub derived: Option<DerivedFacts>,
 }
 
-#[allow(clippy::ref_option)] // reason: serde's serialize_with passes a reference to the field
+#[allow(
+    clippy::ref_option,
+    reason = "serde's serialize_with passes a reference to the field"
+)]
 fn facts_or_nothing<S: Serializer>(
     facts: &Option<DerivedFacts>,
     serializer: S,
@@ -53,11 +53,9 @@ fn facts_or_nothing<S: Serializer>(
     }
 }
 
-/// What a copy atm derives nothing for has instead: an empty object.
 #[derive(Serialize)]
 struct NoFacts {}
 
-// Their TypeScript types, as their `Serialize` writes them
 const _: () = {
     #[derive(Serialize, specta::Type)]
     #[serde(rename = "WorktreeCopy")]
@@ -76,7 +74,6 @@ const _: () = {
             <ServedWorktreeCopy as specta::Type>::definition(types)
         }
     }
-    /// What atm derives for a copy's task, or `{}` where the copy can't be read as a project.
     #[derive(Serialize, specta::Type)]
     #[serde(untagged, rename = "CopyFacts")]
     #[expect(dead_code, reason = "only its type is read, for TypeScript")]
@@ -103,14 +100,11 @@ pub fn working_copies(project: &Project) -> Vec<WorkingCopy> {
     project.local_record().working_copies()
 }
 
-/// The tasks of the working copy at `folder` as views, each worked out on that copy's own data: what `atm loop next`
-/// would say there. By task ID; none when the copy can't be read.
 fn copy_views(project: &Project, folder: &str) -> HashMap<TaskId, TaskView> {
     let copy = project
         .store()
         .copy_store(folder)
         .map(|store| project.on_store(store));
-    // Its own tasks only: a copy's views take in no other copy's
     let views = copy.and_then(|copy| crate::query::page_of(&copy, &Filters::default(), &[]));
     views
         .into_iter()
@@ -142,7 +136,6 @@ impl ShownCopy {
 #[must_use]
 pub fn shown_copies(project: &Project) -> Vec<ShownCopy> {
     let mut shown = Vec::new();
-    // Read only where there is a linked copy: a project with none reads nothing more
     if !working_copies(project).iter().any(|c| !c.main) {
         return shown;
     }
@@ -185,7 +178,6 @@ pub fn worktree_copies(project: &Project) -> Vec<WorktreeCopy> {
     let vocab = store.vocabulary().ok();
     let rank = |task: &Task| Progress::of(vocab.and_then(|v| task.kind(v)));
     let mut listed = copies(project);
-    // The best copy of each task so far: its progress and the working copy it is from (none: main)
     let mut best: HashMap<TaskId, (Progress, Option<usize>)> = HashMap::new();
     for (at, tree) in listed.iter().enumerate() {
         let Some(board) = &tree.board else {
@@ -222,10 +214,8 @@ pub fn worktree_copies(project: &Project) -> Vec<WorktreeCopy> {
     listed
 }
 
-/// The working copies with the tasks that differ in each other one, as views (`shown` still empty).
 fn copies(project: &Project) -> Vec<WorktreeCopy> {
     let store = project.store();
-    // A decision still to be applied where its task waits: that copy's task is stale until it is
     let local = project.local_record();
     let stale: Vec<(Option<atm_common::WorktreePath>, TaskId)> = local
         .read()

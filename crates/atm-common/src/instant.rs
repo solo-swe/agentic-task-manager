@@ -1,7 +1,3 @@
-//! A point in time as atm keeps it (ATM-933): UTC, to the second, written `YYYY-MM-DDTHH:MM:SSZ` in every file atm
-//! writes. Not [`std::time::Instant`], which is a monotonic reading inside one process: it can't be written down, read
-//! back or compared with another process's. Where both are needed, std's is named by its path.
-
 use std::fmt;
 use std::ops::{Add, Sub};
 use std::str::FromStr;
@@ -16,7 +12,6 @@ use crate::time;
 /// moved by a [`Duration`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Instant {
-    /// Seconds since 1970-01-01T00:00:00Z.
     seconds: i64,
 }
 
@@ -138,14 +133,11 @@ impl Instant {
     }
 }
 
-/// Seconds past `u64`'s reach of `i64` are the latest time there is: no lease or wait atm keeps comes near it.
 fn whole_seconds(by: Duration) -> i64 {
     i64::try_from(by.as_secs()).unwrap_or(i64::MAX)
 }
 
 impl From<SystemTime> for Instant {
-    /// A reading of the system's clock (a file's modification time), in whole seconds as atm counts time (a fraction
-    /// of one is dropped).
     fn from(time: SystemTime) -> Self {
         match time.duration_since(UNIX_EPOCH) {
             Ok(after) => Self::EPOCH + after,
@@ -157,7 +149,6 @@ impl From<SystemTime> for Instant {
 impl Add<Duration> for Instant {
     type Output = Self;
 
-    /// Later by `by`, in whole seconds (a fraction of one is dropped, as atm counts time).
     fn add(self, by: Duration) -> Self {
         Self::from_unix_seconds(self.seconds.saturating_add(whole_seconds(by)))
     }
@@ -166,14 +157,12 @@ impl Add<Duration> for Instant {
 impl Sub<Duration> for Instant {
     type Output = Self;
 
-    /// Earlier by `by`, in whole seconds.
     fn sub(self, by: Duration) -> Self {
         Self::from_unix_seconds(self.seconds.saturating_sub(whole_seconds(by)))
     }
 }
 
 impl fmt::Display for Instant {
-    /// As atm writes a time: `YYYY-MM-DDTHH:MM:SSZ`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&time::format_iso(self.seconds))
     }
@@ -204,13 +193,11 @@ impl FromStr for Instant {
 }
 
 impl Serialize for Instant {
-    /// As atm writes a time, so every file is as it was.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)
     }
 }
 
-// Its TypeScript type: its text
 impl specta::Type for Instant {
     fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
         <String as specta::Type>::definition(types)

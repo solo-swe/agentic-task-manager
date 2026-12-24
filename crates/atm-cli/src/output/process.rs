@@ -1,6 +1,3 @@
-//! What atm's own process sets once for its output: whether its terminal is styled and how wide it is. How lines are
-//! styled and cut is `output.rs`'s, unit-tested; the tasks in them are labeled by the command's project (ATM-991).
-
 use std::io::IsTerminal;
 
 use super::{ColorMode, SETTINGS, Settings};

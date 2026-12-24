@@ -1,6 +1,3 @@
-//! The window's live parts: its subscriptions to a workspace, a project or a working copy, its links, and the agents'
-//! skills (their status, and connecting them).
-
 use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::agents::{FolderSkills, SkillInstallReport};
 use tauri::ipc::Channel;

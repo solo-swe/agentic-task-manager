@@ -1,7 +1,3 @@
-//! The diffs asked of a scripted git: the revisions resolved to commits first, the patch and its files read (binary
-//! files marked, renames with both names), the temporary index each working diff uses, a round's tree rebuilt, and a
-//! submodule's paths shown under its folder.
-
 use std::sync::Arc;
 
 use crate::git::test_support::vcs;
@@ -24,12 +20,10 @@ fn rev(name: &str) -> Rev {
     Rev::new(name).unwrap()
 }
 
-/// A diff command: the common options, then `format`, then `args`.
 fn with<'a>(format: &[&'a str], args: &[&'a str]) -> Vec<&'a str> {
     DIFF.iter().chain(format).chain(args).copied().collect()
 }
 
-/// git answering the diff of `args` with `patch`, its binary files `numstat` and its files `names`.
 fn diffing(
     git: ScriptedGit,
     args: &[&str],
@@ -105,7 +99,6 @@ fn a_ranges_diff_is_of_the_commits_the_revisions_name_with_its_files() {
     );
 }
 
-/// git's diff of `from` and `to` with what `options` ask: its list of files, then its patch
 fn changing(
     git: ScriptedGit,
     renames: &str,
@@ -169,7 +162,6 @@ fn a_diffs_file_changes_are_gits_with_the_options_asked() {
     };
     let changes = vcs.file_changes(&rev("t1"), &rev("t2"), &others).unwrap();
     assert!(matches!(changes[0].kind, ChangeKind::Deleted { .. }));
-    // A similarity of its own, and git refusing
     let at = DiffOptions {
         renames: RenameDetection::Similar(Similarity::percent(90).unwrap()),
         ..DiffOptions::default()
@@ -331,7 +323,6 @@ fn a_rounds_tree_is_its_base_with_its_patch_applied_binary_files_left_out() {
         .find(|c| c.args[0] == "apply")
         .unwrap();
     assert_eq!(applied.input.as_deref(), Some(patch.as_bytes()));
-    // No patch: the base's tree, nothing applied; a patch that doesn't apply: git's message
     let empty = Arc::new(
         ScriptedGit::new()
             .answers_starting(&["rev-parse", "--git-path"], ".git/atm-index")
@@ -371,7 +362,6 @@ fn a_rounds_tree_is_its_base_with_its_patch_applied_binary_files_left_out() {
     );
 }
 
-/// The files `tree_with` takes from `HEAD`, and git listing them there: only `shot.png` is in it ([`listed`])
 const TAKEN: [&str; 2] = ["shot.png", "gone.png"];
 const LS_TREE: [&str; 8] = [
     "--literal-pathspecs",
@@ -388,7 +378,6 @@ fn listed() -> String {
     format!("100644 blob {BASE}\tshot.png\0")
 }
 
-/// git reading `TREE` into the temporary index, removing [`TAKEN`] and writing the tree
 fn index(git: ScriptedGit) -> ScriptedGit {
     git.answers_starting(&["rev-parse", "--git-path"], ".git/atm-index")
         .answers(&["read-tree", "--end-of-options", TREE], "")
@@ -403,7 +392,6 @@ fn taken() -> Vec<String> {
     TAKEN.iter().map(ToString::to_string).collect()
 }
 
-/// ATM-1027: a tree with some files as a commit has them: removed first, then what the commit lists of them added
 #[test]
 fn a_tree_with_files_as_a_commit_has_them_takes_them_or_removes_them() {
     let (listed, paths) = (listed(), taken());
@@ -422,7 +410,6 @@ fn a_tree_with_files_as_a_commit_has_them_takes_them_or_removes_them() {
         .find(|c| c.args.contains(&"--index-info".to_string()))
         .expect("the commit's entries added");
     assert_eq!(added.input.as_deref(), Some(listed.as_bytes()));
-    // The commit has none of them: only removed
     let none = Arc::new(lists(index(ScriptedGit::new()), ""));
     assert!(vcs(&none).tree_with(&rev(TREE), &rev(HEAD), &paths).is_ok());
     assert!(
@@ -431,7 +418,6 @@ fn a_tree_with_files_as_a_commit_has_them_takes_them_or_removes_them() {
             .all(|c| !c.args.contains(&"--index-info".to_string())),
         "nothing to add"
     );
-    // No paths: the tree as it is
     let nothing = Arc::new(
         ScriptedGit::new()
             .answers_starting(&["rev-parse", "--git-path"], ".git/atm-index")
@@ -446,7 +432,6 @@ fn a_tree_with_files_as_a_commit_has_them_takes_them_or_removes_them() {
     );
 }
 
-/// git refusing a step of `tree_with`: its message, and no tree written
 #[test]
 fn a_tree_with_files_as_a_commit_has_them_is_gits_refusal_of_any_step() {
     let (listed, paths) = (listed(), taken());
@@ -564,7 +549,6 @@ fn the_diff_between_two_rounds_is_of_the_paths_named_or_all_but_those_left_out()
     assert_eq!(everything.files.len(), 2);
 }
 
-/// A submodule's repository, `lib`, running `git`.
 fn submodule(git: &Arc<ScriptedGit>) -> GitVcs {
     GitVcs {
         root: atm_common::test_path::absolute("repo/lib"),
@@ -615,7 +599,6 @@ fn a_submodules_diff_names_its_files_under_its_folder_and_refuses_others() {
             .is_err()
     );
     assert_eq!(sub.file_in(&rev("t1"), "a.md"), None, "a path outside it");
-    // Its patch applied one level deeper, its binary files named as it has them
     assert_eq!(
         sub.tree_after(None, "+x\n", &["lib/x.png".into()]).unwrap(),
         TREE

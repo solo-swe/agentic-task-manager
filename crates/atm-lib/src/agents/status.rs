@@ -1,6 +1,3 @@
-//! What is installed where: per skill folder and scope, each skill's state, the harnesses found, and the harnesses that
-//! would list atm's skills twice.
-
 use std::path::Path;
 
 use atm_common::PathText;
@@ -31,7 +28,6 @@ pub struct FolderSkills {
 }
 
 impl FolderSkills {
-    /// Whether atm's skills are in its folder (linked, copied or stale).
     fn has_skills(&self) -> bool {
         self.skills.iter().any(|s| {
             matches!(
@@ -59,22 +55,18 @@ impl Serialize for FolderSkills {
     }
 }
 
-// Its TypeScript type, as its `Serialize` writes it
 const _: () = {
     #[derive(Serialize, specta::Type)]
     #[serde(rename = "FolderSkills")]
     struct ServedFolderSkills {
-        /// The skill folder's ID.
         harness: String,
         label: String,
         detected: bool,
         scope: SkillScope,
-        /// Its path.
         folder: String,
         version: String,
         skills: Vec<PlacedSkill>,
         tools: Vec<HarnessPresence>,
-        /// The harnesses' names.
         duplicates: Vec<String>,
     }
     impl specta::Type for FolderSkills {
@@ -142,12 +134,10 @@ impl Serialize for HarnessPresence {
     }
 }
 
-// Its TypeScript type, as its `Serialize` writes it
 const _: () = {
     #[derive(Serialize, specta::Type)]
     #[serde(rename = "HarnessPresence")]
     struct ServedHarnessPresence {
-        /// The harness's ID.
         tool: String,
         label: String,
         detected: bool,
@@ -159,7 +149,6 @@ const _: () = {
     }
 };
 
-/// The state of `skill` at `path` in `folder`, by the record's `entry` for that path, if any.
 fn state_of(
     folder: &SkillFolder,
     skill: &Skill,
@@ -187,7 +176,6 @@ impl Harnesses {
     }
 }
 
-/// [`Harnesses::status`], in its folders.
 fn skills_status(
     folders: &UserFolders,
     project_dir: Option<&Path>,
@@ -243,8 +231,6 @@ fn skills_status(
     report
 }
 
-/// Fill each report's `duplicates`: the harnesses found that read its folder and another of the same scope, atm's
-/// skills being in both.
 fn mark_duplicates(report: &mut [FolderSkills]) {
     let filled = |id: &str, scope: SkillScope| {
         report

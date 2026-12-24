@@ -13,10 +13,8 @@ fn a_worker_is_alive_until_thirty_minutes_without_a_heartbeat() {
         let beat = Heartbeat::new(ago(minutes), HeartbeatSource::Command);
         assert_eq!(beat.alive_at(NOW), alive, "{minutes} min ago");
     }
-    // Another machine's clock ahead: now
     let ahead = Heartbeat::new(NOW + Duration::from_mins(5), HeartbeatSource::Command);
     assert!(ahead.alive_at(NOW));
-    // Dated far ahead (a forged one): no task is held by it
     let years = Heartbeat::new(
         NOW + Duration::from_hours(24 * 365),
         HeartbeatSource::Command,
@@ -51,7 +49,6 @@ fn only_a_watchs_recent_heartbeat_says_its_worker_listens() {
 #[test]
 fn a_heartbeat_is_renewed_every_ten_minutes_a_watchs_first() {
     use HeartbeatSource::{Command, Watch};
-    // (renewed by, renewed by now, minutes ago, due)
     let cases = [
         (Command, Command, 9, false),
         (Command, Command, 10, true),

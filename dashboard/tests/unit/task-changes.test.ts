@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { changeName, loadTaskChanges } from '../../src/lib/details/task-changes';
 
-// A task's history and undo list as the details read them (lib/details/task-changes.ts, ATM-1246): atm's answer from
-// its route, the fetch faked
 const answer = { history: null, undo: { kind: 'edit' }, redo: null };
 
 function fetchAnswering(status: number, body: unknown = answer) {

@@ -1,5 +1,3 @@
-//! Switching branches and merging them, asked of a scripted git: what is asked, and what each answer gives.
-
 use std::sync::Arc;
 
 use atm_fs::git::GitAnswer;
@@ -32,7 +30,6 @@ fn args(owned: &[String]) -> Vec<&str> {
 const OURS: &str = "refs/heads/dev/v4";
 const THEIRS: &str = "refs/heads/atm/ATM-12";
 
-/// Both branches there, the task's not in the shared one's history
 fn tips() -> ScriptedGit {
     ScriptedGit::new()
         .answers(&args(&resolving(OURS)), &format!("{SHARED}\n"))
@@ -89,7 +86,6 @@ fn a_switch_makes_the_branch_from_the_full_ref_of_its_start_or_checks_out_one_ma
     copy.switch_branch(&branch("atm/ATM-12"), Some(&branch("dev/v4")))
         .unwrap();
     copy.switch_branch(&branch("atm/ATM-7"), None).unwrap();
-    // Git's refusal is the error
     let refused = Arc::new(ScriptedGit::new().fails(
         &["switch", "--quiet", "--no-guess", "atm/ATM-7"],
         1,
@@ -125,7 +121,6 @@ fn where_two_revisions_meet_is_gits_merge_base_or_none() {
 fn a_trial_merge_is_contained_clean_with_its_tree_or_conflicted_in_its_files_each_named_once() {
     let into = branch("dev/v4");
     let from = branch("atm/ATM-12");
-    // Contained: the task's tip is in the shared branch's history
     let contained = Arc::new(
         ScriptedGit::new()
             .answers(&args(&resolving(OURS)), &format!("{SHARED}\n"))
@@ -181,7 +176,6 @@ fn a_trial_merge_refuses_a_branch_not_there_and_fails_on_gits_failure_or_an_answ
         vcs(&missing).merge_trial(&into, &from),
         Err(Error::NotFound(m)) if m == "atm/ATM-12 isn't a branch here"
     ));
-    // An older git than 2.38 doesn't know `--write-tree`
     let old = Arc::new(tips().fails(&TRIAL, 129, "error: unknown option `write-tree'"));
     let error = vcs(&old).merge_trial(&into, &from).unwrap_err();
     assert_eq!(
@@ -190,7 +184,6 @@ fn a_trial_merge_refuses_a_branch_not_there_and_fails_on_gits_failure_or_an_answ
     );
     let no_tree = Arc::new(tips().answers_with(&TRIAL, answer(0, "\0")));
     assert!(vcs(&no_tree).merge_trial(&into, &from).is_err());
-    // Telling whether it is contained failed
     let unknown = Arc::new(
         ScriptedGit::new()
             .answers(&args(&resolving(OURS)), &format!("{SHARED}\n"))

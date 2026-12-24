@@ -1,8 +1,4 @@
 <script lang="ts">
-  // A task's conversation in its details (docs/inbox-as-tasks-design.md §5, ATM-1172), for every task: its threads,
-  // oldest first, each with a reply box; a box to start one, ticking Issue for a question that needs an outcome; and
-  // an open issue's Resolve. atm decides who may write what (the policy): what it refuses is said here. Written as the
-  // user, then the page reads the task again.
   import { commentOnTask, resolveThread } from '../api/task-edits';
   import type { ChangeResult } from '../api/review-changes';
   import { threadsOf, writerOf } from '../conversation';
@@ -11,14 +7,10 @@
   import { dashboard } from '../state.svelte';
   import type { Task } from '../types';
 
-  let {
-    task,
-    writable,
-  }: { task: Task; /** Whether the page may write in it (not an archived task) */ writable: boolean } = $props();
+  let { task, writable }: { task: Task; writable: boolean } = $props();
 
   const threads = $derived(threadsOf(task));
   const key = $derived(task.key ?? task.id);
-  /** Each thread's reply box, and the box starting one, by thread ID ('' for a new one) */
   let drafts = $state<Record<string, string>>({});
   let issue = $state(false);
   let busy = $state(false);

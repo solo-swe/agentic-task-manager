@@ -1,5 +1,3 @@
-//! `atm task edit <id>`: a task's definition, never its status; what changed, in words.
-
 use atm_common::{
     ComponentId, Error, FieldChange, Label, PriorityId, ProjectPath, Result, TaskId, TaskReference,
     TypeId,
@@ -12,9 +10,11 @@ use crate::commands::{Context, WorkingFolder, print_json};
 
 /// `atm task edit`'s arguments and options.
 #[derive(Debug, Args)]
-#[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is one of the command's flags"
+)]
 pub struct EditArgs {
-    /// The task ID
     task_id: String,
     #[arg(long)]
     name: Option<String>,
@@ -62,7 +62,6 @@ pub struct EditArgs {
     add_use_case: Vec<String>,
     #[arg(long)]
     remove_use_case: Vec<String>,
-    /// auto: add the components its files are in (otherwise only suggested)
     #[arg(long = "components", value_parser = ["auto"])]
     components_auto: Option<String>,
     #[arg(long = "with")]
@@ -74,12 +73,10 @@ pub struct EditArgs {
 #[cfg(test)]
 mod tests;
 
-/// The entries to add, each parsed: one that can't be one is refused.
 fn adding<T>(given: &[String], parse: fn(&str) -> Result<T>) -> Result<Vec<T>> {
     given.iter().map(|g| parse(g)).collect()
 }
 
-/// The entries to take away that the task can hold: one that can't be one isn't there to take.
 fn removing<T>(given: &[String], parse: fn(&str) -> Result<T>) -> Vec<T> {
     given.iter().filter_map(|g| parse(g).ok()).collect()
 }
@@ -115,9 +112,6 @@ pub fn edit(args: EditArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<
     let types = || -> Vec<String> { vocab.types.iter().map(|t| t.id.to_string()).collect() };
     let priorities =
         || -> Vec<String> { vocab.priorities.iter().map(|p| p.id.to_string()).collect() };
-    // Tasks named by key, alias or UUID are stored by UUID (ADR-007 §5); a reference to take away that names no task
-    // (a dangling one) is taken away as written
-    // Another project's task too, by its key (ADR-007 §7)
     let loose = |refs: &[String]| -> Vec<TaskReference> {
         refs.iter()
             .filter_map(|r| {
@@ -166,7 +160,6 @@ pub fn edit(args: EditArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<
         add_use_cases: args.add_use_case,
         remove_use_cases: args.remove_use_case,
     };
-    // After the description file is read and the task and its new references are found (audit C17)
     if ctx.dry(&format!("edit task {}", args.task_id)) {
         return Ok(());
     }
@@ -181,7 +174,6 @@ pub fn edit(args: EditArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<
     } else {
         say!(project, "{id}: changed {}", edited.changed.join(", "));
     }
-    // New files may put the task in components it isn't in yet (SR-2.7): suggested, not set
     if added_files && let Some(line) = suggestion_line(&edited.vocab, &edited.task) {
         say!(project, "{line}");
     }

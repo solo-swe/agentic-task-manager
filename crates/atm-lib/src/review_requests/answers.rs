@@ -1,6 +1,3 @@
-//! What the review requests answer beside a review's header (ATM-1199), the same from the REST routes and the app's
-//! commands: a comment, a reply, a poke, the user's drafts, a draft thrown away.
-
 use atm_common::review_draft::Draft;
 use serde::Serialize;
 

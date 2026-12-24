@@ -1,6 +1,3 @@
-//! The machines' calls on a runtime of memory parts: what each keeps in the machines' store and in the workspaces,
-//! and that a refusal keeps nothing.
-
 use std::num::NonZeroU16;
 use std::sync::Arc;
 
@@ -54,7 +51,6 @@ fn all_of(server_workspace: &str) -> RemoteEntry {
     RemoteEntry::all(workspace(server_workspace), MemoryRuntime::NOW)
 }
 
-/// One runtime for a test: its workspaces in memory are its own, its machines shared with `memory`.
 fn runtime(memory: &MemoryRuntime) -> AtmRuntime {
     memory.runtime()
 }
@@ -68,7 +64,6 @@ fn ids(runtime: &AtmRuntime) -> Vec<String> {
         .collect()
 }
 
-/// `workspace`'s groups, each machine with how many entries it has.
 fn groups(runtime: &AtmRuntime, workspace: &WorkspaceId) -> Vec<(String, usize)> {
     let mut found = Vec::new();
     runtime
@@ -238,7 +233,6 @@ fn remote_entries_are_added_to_a_workspace_for_a_machine_it_has() {
     );
 }
 
-/// ATM-1107: an entry leaves a workspace by its key in its server workspace, the others staying, and the machine stays
 #[test]
 fn a_remote_entry_leaves_a_workspace_by_its_key_in_its_server_workspace() {
     let memory = MemoryRuntime::default();
@@ -333,7 +327,6 @@ fn a_remote_entry_leaves_a_workspace_by_its_key_in_its_server_workspace() {
     assert!(matches!(nowhere, Error::NotFound(_)), "{nowhere}");
 }
 
-/// ATM-1092: a remote project moves within its machine's group, and a move the record refuses writes nothing
 #[test]
 fn a_remote_project_moves_within_its_machine_and_a_refusal_writes_nothing() {
     let memory = MemoryRuntime::default();
@@ -438,8 +431,6 @@ fn a_machine_removed_leaves_every_workspace_first() {
     assert!(matches!(refused, Error::NotFound(_)), "{refused}");
 }
 
-/// ATM-1042: the workspaces that list remote projects, each with them named by their machine's name, in the
-/// workspaces' order; one listing none left out, and none at all with no machine used
 #[test]
 fn the_uses_are_each_workspaces_remote_entries_in_order() {
     let memory = MemoryRuntime::default()
@@ -503,8 +494,6 @@ fn the_uses_are_each_workspaces_remote_entries_in_order() {
     assert_eq!(of("work"), [("box".into(), "Build box".into(), true, None)]);
 }
 
-/// ATM-1035: a machine's connection is opened on first use and kept for every runtime of the same atm; an unknown
-/// machine has none, and one removed has its connection closed
 #[test]
 fn a_machines_connection_is_opened_on_first_use_kept_and_closed_when_it_goes() {
     let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::Canceled)));
@@ -534,8 +523,6 @@ fn a_machines_connection_is_opened_on_first_use_kept_and_closed_when_it_goes() {
     );
 }
 
-/// ATM-1039: *Retry now* opens a new connection to the machine, the one kept from then on; an unknown machine opens
-/// none
 #[test]
 fn a_retry_opens_a_new_connection_kept_from_then_on() {
     let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::Canceled)));
@@ -577,8 +564,6 @@ fn whoami() -> RemoteRequest {
     }
 }
 
-/// ATM-1035: a request goes through the machine's connection and comes back as a browser's answer; one that can't be
-/// carried, or for a machine that isn't listed, reaches none
 #[tokio::test]
 async fn a_request_goes_through_the_machines_connection() {
     let link = Arc::new(FakeMachineLink::answering(|_| {
@@ -627,7 +612,6 @@ async fn a_request_goes_through_the_machines_connection() {
     assert_eq!(memory.link_opener().opened(), [id("box")]);
 }
 
-/// A connection's failure is the request's, in the words of what the user can do, naming the machine as they do
 #[tokio::test]
 async fn a_connections_failure_is_the_requests_in_words_naming_the_machine() {
     let link = Arc::new(FakeMachineLink::answering(|_| {
@@ -651,7 +635,6 @@ async fn a_connections_failure_is_the_requests_in_words_naming_the_machine() {
     assert_eq!(failed, Error::failed(words));
 }
 
-/// ATM-1054: a request lost under a connection that stopped on a changed host key says so, not that it was lost
 #[tokio::test]
 async fn a_request_lost_under_a_stopped_connection_says_why_it_stopped() {
     let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::LinkLost)));
@@ -672,8 +655,6 @@ async fn a_request_lost_under_a_stopped_connection_says_why_it_stopped() {
     assert_eq!(failed, Error::failed(words));
 }
 
-/// ATM-1057: a request lost while the connection tries again (a machine restarting, its sshd not listening yet) says
-/// the machine isn't answering, not that the link was lost
 #[tokio::test]
 async fn a_request_lost_while_the_connection_retries_says_the_machine_isnt_answering() {
     let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::LinkLost)));
@@ -721,8 +702,6 @@ async fn a_machines_connection_state_is_told_and_an_unknown_machine_has_none() {
     assert!(matches!(unknown, Error::NotFound(_)), "{unknown}");
 }
 
-/// ATM-1092: once connected, the system a machine says it runs is kept on it, and listed with its workspace's remote
-/// entries; one that hasn't said keeps what was kept
 #[tokio::test]
 async fn a_connected_machines_system_is_kept_and_listed() {
     let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::Canceled)));
@@ -758,14 +737,12 @@ async fn a_connected_machines_system_is_kept_and_listed() {
     let uses = runtime.machines().uses();
     assert_eq!(uses[0].entries[0].machine_os, Some(MachineOs::Macos));
 
-    // Away, and back without saying: what was kept stays
     link.set_state(LinkState::Offline);
     assert_eq!(told.recv().await, Some(LinkState::Offline));
     assert_eq!(
         runtime.machines().get(&id("box")).unwrap().os(),
         Some(MachineOs::Macos)
     );
-    // Back, saying the same: kept as it is
     link.set_state(LinkState::Connected);
     assert_eq!(told.recv().await, Some(LinkState::Connected));
     assert_eq!(
@@ -774,9 +751,6 @@ async fn a_connected_machines_system_is_kept_and_listed() {
     );
 }
 
-/// ATM-1048: a subscription to a machine's project goes through its connection, as the protocol's, and each update
-/// (a change, a resubscription after a reconnect) is told; dropped, it ends there; one the machine ends tells nothing
-/// more
 #[tokio::test]
 async fn a_machines_project_is_watched_through_its_connection_until_dropped() {
     let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::Canceled)));
@@ -814,7 +788,6 @@ async fn a_machines_project_is_watched_through_its_connection_until_dropped() {
     assert_eq!(told.recv().await, None, "ended: its callback dropped");
 }
 
-/// ATM-1048: an unknown machine, or a connection that can't open a subscription, is refused and nothing watched
 #[tokio::test]
 async fn a_subscription_is_refused_for_an_unknown_machine_or_a_closed_connection() {
     let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::Canceled)));
@@ -835,8 +808,6 @@ async fn a_subscription_is_refused_for_an_unknown_machine_or_a_closed_connection
     assert_eq!(link.subscriptions(), []);
 }
 
-/// ATM-1037: the dialog's suggestions are `~/.ssh/config`'s aliases in the home folder, but a machine's own host; none
-/// without a home folder or that file, or with one that isn't text
 #[test]
 fn suggestions_are_the_ssh_configs_aliases_not_yet_machines() {
     use crate::machines::suggestions::{MachineSuggestion, SuggestionSource};
@@ -882,7 +853,6 @@ fn machines_a_newer_atm_kept_are_listed_and_kept() {
     );
 }
 
-/// A reply of `status` with `body`
 fn reply(status: u16, body: &str) -> Reply {
     Reply::Http {
         status: HttpStatus::new(status).unwrap(),
@@ -891,7 +861,6 @@ fn reply(status: u16, body: &str) -> Reply {
     }
 }
 
-/// A machine's `atm service` answering whoami as atm 0.50.0
 fn atm_there() -> Arc<FakeMachineLink> {
     Arc::new(FakeMachineLink::answering(|_| {
         Ok(reply(
@@ -901,13 +870,10 @@ fn atm_there() -> Arc<FakeMachineLink> {
     }))
 }
 
-/// A runtime whose machine `box` is reached through `link`
 fn reaching(link: &Arc<FakeMachineLink>) -> MemoryRuntime {
     MemoryRuntime::default().reaching(FakeLinkOpener::default().with(&id("box"), Arc::clone(link)))
 }
 
-/// ATM-1036: a machine is added once atm answers whoami there: kept with what reaches it, its version said, its
-/// connection's states told meanwhile, and kept open for its later requests
 #[tokio::test]
 async fn a_machine_is_added_once_atm_answers_there() {
     let link = atm_there();
@@ -944,8 +910,6 @@ async fn a_machine_is_added_once_atm_answers_there() {
     );
 }
 
-/// ATM-1036: what keeps a machine from being added keeps nothing, and closes the connection it opened: no atm
-/// answering there (another server, an error), the connection failing, a machine this atm can't reach
 #[tokio::test]
 async fn a_machine_that_doesnt_answer_as_atm_is_refused_and_nothing_kept() {
     let cases: [(&str, Reply); 3] = [
@@ -1010,8 +974,6 @@ async fn a_machine_that_doesnt_answer_as_atm_is_refused_and_nothing_kept() {
     assert_eq!(unreached.machines().list().len(), 0);
 }
 
-/// ATM-1060: a first connection lost as it opens says the step ssh failed at, from the state it went on to, never
-/// *the link to the remote was lost*; nothing is kept and its connection is closed
 #[tokio::test]
 async fn a_machine_whose_connection_cant_be_opened_says_which_step_failed() {
     let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::LinkLost)));
@@ -1046,8 +1008,6 @@ async fn a_machine_whose_connection_cant_be_opened_says_which_step_failed() {
     );
 }
 
-/// ATM-1036: a machine kept under the ID an adding one would have, while that one waits for atm to answer, keeps it:
-/// the one added takes the next free ID, and the connection it opened isn't left as the other one's
 #[tokio::test]
 async fn a_machine_kept_meanwhile_under_its_id_keeps_it_and_its_connection_is_its_own() {
     let meanwhile: Arc<std::sync::OnceLock<AtmRuntime>> = Arc::default();
@@ -1081,8 +1041,6 @@ async fn a_machine_kept_meanwhile_under_its_id_keeps_it_and_its_connection_is_it
     );
 }
 
-/// ATM-1036: a host key not seen before stops the adding with its fingerprint, keeping nothing; adding again trusting
-/// another fingerprint is refused, trusting that one trusts it on the same connection and adds the machine
 #[tokio::test]
 async fn an_unknown_host_key_is_confirmed_before_the_machine_is_added() {
     let link = atm_there();
@@ -1127,7 +1085,6 @@ async fn an_unknown_host_key_is_confirmed_before_the_machine_is_added() {
     );
 }
 
-/// A connection answering each read by its path, as `atm service` there would
 fn answering_by_path(
     answers: &'static [(&'static str, u16, &'static str)],
 ) -> Arc<FakeMachineLink> {
@@ -1141,8 +1098,6 @@ fn answering_by_path(
     }))
 }
 
-/// ATM-1036: a machine's catalog is its workspaces, each with its projects, in its order; those the workspace here
-/// lists marked (by their folder, or all of their workspace's); what isn't a workspace or a project left out
 #[tokio::test]
 async fn a_machines_catalog_is_its_workspaces_and_their_projects_marked_when_listed_here() {
     let link = answering_by_path(&[
@@ -1193,8 +1148,6 @@ async fn a_machines_catalog_is_its_workspaces_and_their_projects_marked_when_lis
     assert_eq!(link.calls().len(), 3);
 }
 
-/// ATM-1036: a catalog for a machine or a workspace here that isn't there reaches no machine; a read the machine
-/// answers with an error is a failure naming it
 #[tokio::test]
 async fn a_catalog_is_refused_for_what_isnt_there_and_fails_on_an_error_answer() {
     let link = answering_by_path(&[("api/v2/workspaces", 503, "busy")]);
@@ -1226,8 +1179,6 @@ fn chosen(id: &str, name: &str, path: &str) -> ChosenProject {
     }
 }
 
-/// ATM-1036: chosen projects, or all of a machine's workspace, are added to a workspace here as one change, those it
-/// lists already counted out; nothing chosen, a project without a folder, or a machine that isn't there writes nothing
 #[test]
 fn chosen_projects_are_added_to_a_workspace_here_and_a_refusal_writes_nothing() {
     let memory = MemoryRuntime::default();
@@ -1309,7 +1260,6 @@ fn chosen_projects_are_added_to_a_workspace_here_and_a_refusal_writes_nothing() 
     assert_eq!(runtime.workspace_store().machine_groups(&here), before);
 }
 
-// ATM-1056: what the user names is an ID, else a name that is one item's, case aside
 #[test]
 fn an_item_is_named_by_its_id_else_by_a_name_only_it_has() {
     let items = [
@@ -1322,7 +1272,6 @@ fn an_item_is_named_by_its_id_else_by_a_name_only_it_has() {
     let pick = |given: &str| {
         by_id_or_name(&items, given, |i| i.0, |i| i.1, "machines").map(|found| found.map(|i| i.0))
     };
-    // (given, found)
     for (given, found) in [
         ("box", Some("box")),
         ("Build box", Some("box")),
@@ -1370,7 +1319,6 @@ fn a_machine_is_named_by_its_id_or_its_name() {
         none,
         Error::NotFound("no machine home (see `atm machine list`)".into())
     );
-    // A name two machines have names neither
     runtime
         .machines()
         .keep(&address("other"), Some("Build box"))

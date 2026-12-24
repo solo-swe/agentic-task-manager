@@ -1,5 +1,3 @@
-// The sidebar's workspace switcher (ATM-843, docs/workspaces-sidebar-design.md §4): which marks fit the row, a sideways
-// two-finger swipe read from the wheel, the workspace a step away, and each workspace's *waiting on you* count.
 import { browserFetch, type Fetch } from '../api/http';
 import { projectsFrom } from '../load';
 import { needsYou } from '../projects';
@@ -11,9 +9,7 @@ export const MARK_STEP = 32;
  * least one, the current one, always shows */
 export function fitting(count: number, width: number): number {
   const room = Math.floor(width / MARK_STEP);
-  // Every one and +
   if (count + 1 <= room) return count;
-  // Then + and ⋯ take two places
   return Math.max(1, Math.min(count, room - 2));
 }
 
@@ -59,7 +55,6 @@ export class Swipe {
       this.#done = false;
     }
     this.#last = at;
-    // Scrolling the tabs up and down isn't a swipe
     if (Math.abs(deltaX) <= Math.abs(deltaY)) return 0;
     if (this.#done) return 0;
     this.#x += deltaX;

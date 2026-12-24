@@ -1,7 +1,3 @@
-//! The merge driver routing each file git merges to its merge, in a test's own folder: a task file, the inbox's too,
-//! to the store's, a review's files to the review merge (the base branch never asked). What the base branch has is
-//! the store's to read (`atm_db::tasks_on_base_branch`).
-
 use atm_common::pathtext::PathText;
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -10,7 +6,6 @@ use std::fs;
 use super::merge_versions_on;
 use atm_common::test_dir::TestDir;
 
-/// Three versions of a file git merges, in the test's folder.
 fn versions(dir: &TestDir, base: &str, ours: &str, theirs: &str) -> [std::path::PathBuf; 3] {
     let paths = ["base", "ours", "theirs"].map(|n| dir.path().join(n));
     for (path, text) in paths.iter().zip([base, ours, theirs]) {
@@ -23,7 +18,6 @@ fn never_asked() -> Vec<String> {
     panic!("the base branch is asked only for a task file")
 }
 
-/// A task file, named by its path or not named, goes to the store's merge, the base branch asked once
 #[test]
 fn a_task_file_goes_to_the_stores_merge_asking_the_base_branch_once() {
     let doc = |tasks: Value| json!({"meta": {}, "tasks": tasks}).to_string();
@@ -53,7 +47,6 @@ fn a_task_file_goes_to_the_stores_merge_asking_the_base_branch_once() {
     }
 }
 
-/// The inbox collection's files (ADR-019) are task files: merged task by task, their collection kept
 #[test]
 fn the_inbox_is_merged_as_the_task_file_it_is() {
     let dir = TestDir::new();
@@ -79,7 +72,6 @@ fn the_inbox_is_merged_as_the_task_file_it_is() {
 #[test]
 fn a_reviews_files_are_merged_by_the_review_merge() {
     let dir = TestDir::new();
-    // comments.md, the base missing when both branches added it
     let [base, ours, theirs] = versions(&dir, "", "", "");
     fs::remove_file(&base).unwrap();
     let conflicts = merge_versions_on(
@@ -91,11 +83,9 @@ fn a_reviews_files_are_merged_by_the_review_merge() {
     )
     .unwrap();
     assert_eq!(conflicts, Vec::<String>::new());
-    // review.md whose header can't be read: git's to merge, by hand, ours as it was
     fs::write(&ours, "no header").unwrap();
     assert!(merge_versions_on(&base, &ours, &theirs, Some("review.md"), never_asked).is_err());
     assert_eq!(fs::read_to_string(&ours).unwrap(), "no header");
-    // A side that can't be read
     fs::remove_file(&theirs).unwrap();
     let refused =
         merge_versions_on(&base, &ours, &theirs, Some("comments.md"), never_asked).unwrap_err();

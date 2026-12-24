@@ -6,8 +6,6 @@ import { pluginInfo } from '../../src/lib/plugin-info';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 
-// The update notice (ATM-891): one line, the message, the Update pill, What's new and ×, in each state
-
 describe('UpdateNotice', () => {
   beforeEach(() => {
     loadIntoDashboard(standard);

@@ -1,5 +1,3 @@
-//! The stores this atm registers, on the git it is given (a scripted one here), and the key a configuration names.
-
 use std::sync::Arc;
 
 use atm_common::project_config::STORE_KEY;
@@ -20,7 +18,6 @@ fn registry() -> StoreRegistry {
 fn jsongit_sidedb_and_the_local_record_are_registered() {
     let registry = registry();
     assert_eq!(registry.keys().collect::<Vec<_>>(), ["json-git", "sidedb"]);
-    // Each refuses a configuration that says no root, before reading anything
     for key in ["json-git", "sidedb"] {
         let refused = registry
             .open_store(key, &ProjectConfig::default())
@@ -38,7 +35,6 @@ fn jsongit_sidedb_and_the_local_record_are_registered() {
     assert!(refused.to_string().contains("says no root"), "{refused}");
 }
 
-/// jsongit's store and local record open a folder's project on the git they were registered with
 #[test]
 fn jsongits_store_and_local_record_open_on_the_git_given() {
     let dir = TestDir::new();

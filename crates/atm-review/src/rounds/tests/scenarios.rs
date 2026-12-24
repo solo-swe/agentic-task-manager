@@ -1,10 +1,3 @@
-//! Rounds as a review lives them (ATM-979): a task's rounds added one after the other, by range, by `--file` and from
-//! the working copy, each as atm adds it (saying so of a range from elsewhere: [`range_moved`]), then read back as a
-//! reviewer reads them: each round's
-//! files, the view from the base and since the round before, and a comment placed. Interleaved work (other tasks'
-//! commits, a merge from the base, a rebase) and binary files. A scenario that finds a problem is `#[ignore]`d with the
-//! problem as its reason, until its fix task makes it pass.
-
 use std::collections::HashMap;
 
 use atm_common::{ObjectId, ProjectPath};
@@ -25,19 +18,15 @@ const OTHER: &str = "ATM-2";
 const PNG_ONE: &[u8] = b"PNG\0one";
 const PNG_TWO: &[u8] = b"PNG\0two";
 
-/// A review of ATM-1 being lived: the repository, the review as its rounds were added (none before the first), and
-/// what atm said of each.
 struct Scenario {
     repo: FakeRepository,
     review: Option<CodeReview>,
     said: HashMap<u32, Option<String>>,
 }
 
-/// A file a commit sets: its path and bytes, none to delete it.
 type Change<'a> = (&'a str, Option<&'a [u8]>);
 
 impl Scenario {
-    /// A repository whose first commit, `base`, holds `files`.
     fn on(files: &[Change]) -> Self {
         let mut repo = FakeRepository::default();
         repo.commit_on_head("base", "base", files);
@@ -48,17 +37,14 @@ impl Scenario {
         }
     }
 
-    /// A commit named `name` on `HEAD`.
     fn commit(&mut self, name: &str, message: &str, files: &[Change]) {
         self.repo.commit_on_head(name, message, files);
     }
 
-    /// `HEAD` moved to `name` (a branch switched, or reset before a rebase).
     fn reset(&mut self, name: &str) {
         self.repo.head = Some(id(name));
     }
 
-    /// The working copy made `HEAD`'s files, then `changes` made to it (not committed).
     fn edit(&mut self, changes: &[Change]) {
         let head = self.repo.head.clone().unwrap();
         let mut files = self.repo.commits[&head].files.clone();
@@ -85,9 +71,6 @@ impl Scenario {
         self.review.as_ref().expect("a round added")
     }
 
-    /// The round atm records for `new` (`base`, where the range it was made of starts), as `atm review round` adds it:
-    /// its increment, numbered after the others. The review starts where its first round's range does, else at the
-    /// working copy's base, or at no files.
     fn add(&mut self, new: Increment, base: Option<&ObjectId>) -> u32 {
         let vcs = self.repo.handle();
         let said = self
@@ -119,13 +102,11 @@ impl Scenario {
         number.get()
     }
 
-    /// `atm review round --range base..head`.
     fn range(&mut self, base: &str, head: &str) -> u32 {
         let made = from_range(&self.repo.handle(), base, head, &by()).unwrap();
         self.add(made.round, Some(&made.base))
     }
 
-    /// `atm review round --file …`, of the working copy as it is.
     fn files(&mut self, paths: &[&str]) -> u32 {
         let paths: Vec<ProjectPath> = paths
             .iter()
@@ -135,20 +116,17 @@ impl Scenario {
         self.add(new, None)
     }
 
-    /// A live review's checkpoint: the working copy against `HEAD`.
     fn working(&mut self) -> u32 {
         let new = from_working(&self.repo.handle(), "HEAD", &by()).unwrap();
         self.add(new, None)
     }
 
-    /// File `path` as round `n` has it.
     fn text(&self, n: u32, path: &str) -> Option<String> {
         let vcs = self.repo.handle();
         let tree = RoundTrees::new(self.review()).tree(&vcs, n).unwrap();
         vcs.file_in(&tree, path)
     }
 
-    /// The view of round `n` since `since`.
     fn between(&self, since: RoundStart, n: u32) -> super::super::RoundView {
         between(
             &self.repo.handle(),
@@ -159,7 +137,6 @@ impl Scenario {
         .unwrap()
     }
 
-    /// The files the view of round `n` since `since` shows, each with git's letter for it.
     fn view(&self, since: RoundStart, n: u32) -> Vec<(String, char)> {
         self.between(since, n)
             .diff
@@ -169,7 +146,6 @@ impl Scenario {
             .collect()
     }
 
-    /// Whether round `n` is at a commit (else it stores its change)
     fn at_commit(&self, n: u32) -> bool {
         self.review().rounds()[usize::try_from(n - 1).unwrap()]
             .content
@@ -178,7 +154,6 @@ impl Scenario {
             .is_some()
     }
 
-    /// Where a chain at `at` shows in round `n`.
     fn place(&self, at: &ChainPlace, n: u32) -> Placement {
         let trees = RoundTrees::new(self.review());
         place(&self.repo.handle(), &trees, at, at.made_in.get(), n).unwrap()
@@ -201,7 +176,6 @@ fn shown(files: &[(&str, char)]) -> Vec<(String, char)> {
     files.iter().map(|(p, s)| ((*p).to_owned(), *s)).collect()
 }
 
-/// A text file's bytes, as a [`Change`] sets them.
 #[expect(
     clippy::unnecessary_wraps,
     reason = "a Change's bytes, none deleting the file"
@@ -213,8 +187,6 @@ fn text(s: &str) -> Option<&[u8]> {
 fn anchor(round: u32, path: &str, line: u32, quote: &str) -> ChainPlace {
     chain_place(round, path, line, quote)
 }
-
-// Scenario 1: one task, rounds by range, by --file and mixed
 
 #[test]
 fn range_rounds_follow_files_added_changed_deleted_and_changed_back() {
@@ -233,7 +205,6 @@ fn range_rounds_follow_files_added_changed_deleted_and_changed_back() {
         s.view(RoundStart::Base, first),
         shown(&[("a.rs", 'M'), ("gone.rs", 'D'), ("new.rs", 'A')])
     );
-    // a.rs changed back to what the base had
     s.commit("c", &own("back"), &[("a.rs", text("1\n2\n3\n"))]);
     let second = s.range("b", "c");
     assert_eq!(s.text(second, "a.rs").as_deref(), Some("1\n2\n3\n"));
@@ -241,12 +212,10 @@ fn range_rounds_follow_files_added_changed_deleted_and_changed_back() {
         s.view(RoundStart::Round(first), second),
         shown(&[("a.rs", 'M')])
     );
-    // From the base: a.rs is as it was, so only the file added and the one deleted
     assert_eq!(
         s.view(RoundStart::Base, second),
         shown(&[("gone.rs", 'D'), ("new.rs", 'A')])
     );
-    // A round with nothing new: an empty increment, the files as they were
     let third = s.range("c", "c");
     assert_eq!(s.view(RoundStart::Round(second), third), shown(&[]));
     assert_eq!(s.text(third, "new.rs").as_deref(), Some("n\n"));
@@ -255,7 +224,6 @@ fn range_rounds_follow_files_added_changed_deleted_and_changed_back() {
 
 #[test]
 fn files_rounds_follow_a_document_through_its_edits() {
-    // A new document, not committed yet: added, then changed
     let mut s = Scenario::on(&[("a.rs", text("1\n"))]);
     s.edit(&[("plan.md", text("# Plan\n\nstep 1\n"))]);
     let first = s.files(&["plan.md"]);
@@ -270,12 +238,10 @@ fn files_rounds_follow_a_document_through_its_edits() {
         s.text(second, "plan.md").as_deref(),
         Some("# Plan\n\nstep 1\nstep 2\n")
     );
-    // Unchanged since: a round with nothing new
     let third = s.files(&["plan.md"]);
     assert_eq!(s.view(RoundStart::Round(second), third), shown(&[]));
 }
 
-/// The lines a view since `since` adds to `path`, as its patch has them.
 fn added_lines(s: &Scenario, since: RoundStart, n: u32, path: &str) -> Vec<String> {
     let view = s.between(since, n);
     let mut out = Vec::new();
@@ -294,10 +260,8 @@ fn added_lines(s: &Scenario, since: RoundStart, n: u32, path: &str) -> Vec<Strin
 #[ignore = "a file HEAD already has, added by --file in round 2 after a files round, shows whole, as added: the view since round 1 starts from round 1's tree, which holds only round 1's files, so every line is green though a few changed (Hakan, CR-443 c2)"]
 fn a_file_head_has_added_by_file_in_round_two_shows_only_its_changed_lines() {
     let mut s = Scenario::on(&[("guide.md", text("# Guide\n\nstep 1\nstep 2\nstep 3\n"))]);
-    // Round 1: a new plan, reviewed whole
     s.edit(&[("plan.md", text("# Plan\n"))]);
     let first = s.files(&["plan.md"]);
-    // Round 2: a few lines of the guide changed too, added to the review by --file
     s.edit(&[
         ("plan.md", text("# Plan\n")),
         ("guide.md", text("# Guide\n\nstep 1\nstep two\nstep 3\n")),
@@ -311,7 +275,6 @@ fn a_file_head_has_added_by_file_in_round_two_shows_only_its_changed_lines() {
         added_lines(&s, RoundStart::Round(first), second, "guide.md"),
         ["step two"]
     );
-    // From the base: the plan added, the guide changed
     assert_eq!(
         s.view(RoundStart::Base, second),
         shown(&[("guide.md", 'M'), ("plan.md", 'A')])
@@ -331,10 +294,8 @@ fn a_files_round_after_a_range_keeps_the_ranges_files_in_the_view_from_the_base(
     ]);
     s.commit("b", &own("first"), &[("a.rs", text("one\n2\n3\n"))]);
     let first = s.range("base", "b");
-    // A few lines of the guide changed, reviewed by --file before they are committed
     s.edit(&[("guide.md", text("# Guide\n\nstep 1\nstep two\nstep 3\n"))]);
     let second = s.files(&["guide.md"]);
-    // Since round 1: the guide's change alone
     assert_eq!(
         s.view(RoundStart::Round(first), second),
         shown(&[("guide.md", 'M')])
@@ -343,7 +304,6 @@ fn a_files_round_after_a_range_keeps_the_ranges_files_in_the_view_from_the_base(
         added_lines(&s, RoundStart::Round(first), second, "guide.md"),
         ["step two"]
     );
-    // From the base: the code as round 1 changed it, and the guide
     assert_eq!(
         s.view(RoundStart::Base, second),
         shown(&[("a.rs", 'M'), ("guide.md", 'M')])
@@ -369,14 +329,12 @@ fn a_range_then_a_files_round_then_a_range_show_what_each_changed() {
     let mut s = Scenario::on(&[("a.rs", text("1\n2\n3\n"))]);
     s.commit("b", &own("first"), &[("a.rs", text("one\n2\n3\n"))]);
     let first = s.range("base", "b");
-    // The design reviewed whole before it is committed
     s.edit(&[("design.md", text("design\n"))]);
     let second = s.files(&["design.md"]);
     assert_eq!(
         s.view(RoundStart::Round(first), second),
         shown(&[("design.md", 'A')])
     );
-    // Then committed, with more code
     s.commit(
         "c",
         &own("more"),
@@ -386,7 +344,6 @@ fn a_range_then_a_files_round_then_a_range_show_what_each_changed() {
         ],
     );
     let third = s.range("b", "c");
-    // Since the files round: the design as it was, so only the code
     assert_eq!(
         s.view(RoundStart::Round(second), third),
         shown(&[("a.rs", 'M')])
@@ -397,10 +354,6 @@ fn a_range_then_a_files_round_then_a_range_show_what_each_changed() {
     );
 }
 
-// A submodule moved between rounds (§3.1's checks; ATM-1020: "a diff can't list a submodule's files")
-
-/// The submodule `lib`'s commits, each a name and its files, on top of each other; and the gitlink a project's commit
-/// records for one of them, as git's patch shows it.
 struct Submodule {
     repo: FakeRepository,
 }
@@ -421,7 +374,6 @@ impl Submodule {
 }
 
 impl Scenario {
-    /// A project whose base holds `files` and the submodule `lib` at its commit `at`.
     fn with_submodule(files: &[Change], lib: &Submodule, at: &str) -> Self {
         let link = Submodule::link(at);
         let mut all: Vec<Change> = files.to_vec();
@@ -431,7 +383,6 @@ impl Scenario {
         s
     }
 
-    /// A commit of the project moving `lib` to its commit `to`, with `files` changed beside it.
     fn move_submodule(&mut self, name: &str, message: &str, to: &str, files: &[Change]) {
         let link = Submodule::link(to);
         let mut all: Vec<Change> = files.to_vec();
@@ -499,10 +450,6 @@ fn a_submodule_moved_again_shows_what_changed_since_the_round_before() {
     );
 }
 
-// Scenario 2: interleaved work
-
-/// ADR-018 §2: a round is its commit, so other work committed between rounds is in the next one, never rebuilt away;
-/// attribution shows its lines as the other task's (§4.3)
 #[test]
 fn other_work_between_rounds_is_in_the_next_and_rounds_after_start_at_its_commit() {
     let mut s = Scenario::on(&[("a.rs", text("1\n2\n3\n")), ("b.rs", text("b\n"))]);
@@ -517,7 +464,6 @@ fn other_work_between_rounds_is_in_the_next_and_rounds_after_start_at_its_commit
         shown(&[("a.rs", 'M'), ("b.rs", 'M')])
     );
     assert_eq!(s.text(second, "b.rs").as_deref(), Some("B\n"));
-    // A third round, from the second's commit
     s.commit(
         "mine3",
         &own("third"),
@@ -540,7 +486,6 @@ fn a_range_from_before_the_last_rounds_end_is_recorded_as_its_increment() {
     s.commit("b", &own("first"), &[("a.rs", text("one\n2\n3\n"))]);
     let first = s.range("base", "b");
     s.commit("c", &own("second"), &[("a.rs", text("one\ntwo\n3\n"))]);
-    // The whole change again, from the base
     let second = s.range("base", "c");
     assert!(
         s.said[&second]
@@ -572,8 +517,6 @@ fn a_merge_from_the_base_is_not_the_reviews_work() {
     let mut s = Scenario::on(&[("a.rs", text("1\n2\n3\n")), ("b.rs", text("b\n"))]);
     s.commit("mine1", &own("first"), &[("a.rs", text("one\n2\n3\n"))]);
     let first = s.range("base", "mine1");
-    // main gained ATM-2's change to b.rs; merged into the branch (the fake's commits have one parent: the merge commit
-    // is what git's diff against its first parent gives)
     s.commit(
         "merge",
         "Merge branch 'main' into dev",
@@ -593,7 +536,6 @@ fn a_rebase_keeps_the_round_to_the_reviews_own_change() {
     let mut s = Scenario::on(&[("a.rs", text("1\n2\n3\n")), ("b.rs", text("b\n"))]);
     s.commit("mine1", &own("first"), &[("a.rs", text("one\n2\n3\n"))]);
     let first = s.range("base", "mine1");
-    // main gained ATM-2's commit; the branch is rebased on it, and goes on
     s.reset("base");
     s.commit("main", &other("theirs"), &[("b.rs", text("B\n"))]);
     s.commit(
@@ -626,8 +568,6 @@ fn other_work_in_a_range_after_a_files_round_is_left_out() {
     );
 }
 
-// Scenario 3: binary files
-
 #[test]
 fn binary_files_by_range_are_added_changed_and_deleted() {
     let mut s = Scenario::on(&[("a.rs", text("1\n"))]);
@@ -659,14 +599,12 @@ fn binary_files_by_range_are_added_changed_and_deleted() {
         s.view(RoundStart::Round(third), fourth),
         shown(&[("logo.png", 'A')])
     );
-    // From the base: the image is as round 1 added it
     assert_eq!(
         s.view(RoundStart::Base, fourth),
         shown(&[("a.rs", 'M'), ("logo.png", 'A')])
     );
 }
 
-/// A round's binary files are its commit's, beside other work in it (ADR-018 §2)
 #[test]
 fn binary_files_in_a_round_beside_other_work_are_its_commits() {
     let mut s = Scenario::on(&[("a.rs", text("1\n")), ("b.rs", text("b\n"))]);
@@ -688,7 +626,6 @@ fn binary_files_in_a_round_beside_other_work_are_its_commits() {
         s.view(RoundStart::Round(first), second),
         shown(&[("a.rs", 'M'), ("b.rs", 'M'), ("logo.png", 'M')])
     );
-    // Deleted by the next, after more other work
     s.commit("theirs2", &other("more"), &[("b.rs", text("BB\n"))]);
     s.commit("delete", &own("delete"), &[("logo.png", None)]);
     let third = s.range("change", "delete");
@@ -738,7 +675,6 @@ fn a_working_round_keeps_its_binary_files() {
     let mut s = Scenario::on(&[("a.rs", text("1\n")), ("logo.png", Some(PNG_ONE))]);
     s.commit("b", &own("first"), &[("a.rs", text("one\n"))]);
     let first = s.range("base", "b");
-    // A live review's checkpoint: a.rs edited, the image changed too
     s.edit(&[("a.rs", text("ONE\n")), ("logo.png", Some(PNG_TWO))]);
     let second = s.working();
     assert_eq!(
@@ -746,8 +682,6 @@ fn a_working_round_keeps_its_binary_files() {
         shown(&[("a.rs", 'M'), ("logo.png", 'M')])
     );
 }
-
-// What the analysis adds: comments on earlier rounds
 
 #[test]
 #[ignore = "a comment on a file a later files round doesn't name drifts: the files round's tree has only its own files, so the file looks gone though it didn't change"]
@@ -772,9 +706,6 @@ fn a_comment_on_an_earlier_round_follows_lines_added_above_it() {
     assert_eq!(s.place(&on_three, second), Placement::At((4, 4)));
 }
 
-// Renames (CR-443 c7): a file moved, as `git diff -M` finds it (the fake's, at git's 50%)
-
-/// A file of ten lines, line `changed` (1-based) made `with`: enough alike for a rename
 fn ten(changed: usize, with: &str) -> String {
     (1..=10)
         .map(|n| {
@@ -825,7 +756,6 @@ fn a_rename_between_rounds_shows_as_a_rename_since_the_round_before() {
         added_lines(&s, RoundStart::Round(first), second, "lib/a.rs"),
         Vec::<String>::new()
     );
-    // From the base: the file moved and changed, one rename
     assert_eq!(
         s.view(RoundStart::Base, second),
         shown(&[("lib/a.rs", 'R')])
@@ -848,7 +778,6 @@ fn a_comment_on_a_file_renamed_in_a_later_round_follows_it() {
     assert_eq!(s.place(&on_three, second), Placement::At((3, 3)));
 }
 
-/// ADR-018 §2: the round is its commit, the other task's change in it (attribution tells them apart, §4.3)
 #[test]
 fn a_rename_beside_other_work_is_a_rename_in_a_round_holding_both() {
     let mut s = Scenario::on(&[("a.rs", text(&ten(0, ""))), ("x.rs", text("x\n"))]);

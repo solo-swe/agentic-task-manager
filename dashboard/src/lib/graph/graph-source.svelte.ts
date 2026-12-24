@@ -1,6 +1,3 @@
-// Where the dependency graph reads its nodes (ATM-1224): atm's graph of the project, asked again with each change while
-// the graph is shown, the last answer kept meanwhile so the graph doesn't blank; another project's never shown for
-// this one.
 import type { TaskGraph } from '$generated/api';
 import { loadTaskGraph } from './task-graph';
 

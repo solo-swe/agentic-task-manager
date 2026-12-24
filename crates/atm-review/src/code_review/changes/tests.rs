@@ -1,7 +1,3 @@
-//! ADR-018 §4.2 and §11.1: a recipe's changes on the fake repository, each submodule walked under its path. Each case
-//! is a row: a change as `A path` (added), `D path`, `M path`, `R from -> to`, or `P path before..after` (a pointer the
-//! clone can't walk, `-` for an end it isn't at).
-
 use atm_vcs::fake::{FakeRepository, id};
 use atm_vcs::{ChangeKind, DiffOptions};
 
@@ -19,7 +15,6 @@ fn recipe(from: &str, to: &str) -> DiffRecipe {
     )
 }
 
-/// A pointer's end as a row writes it: the commit's name, from the fake's IDs, or `-`
 fn end(commit: Option<&CommitId>, names: &[&str]) -> String {
     commit.map_or_else(
         || "-".to_owned(),
@@ -32,7 +27,6 @@ fn end(commit: Option<&CommitId>, names: &[&str]) -> String {
     )
 }
 
-/// `recipe`'s changes in `repo` as rows, the pointers' ends named from `names`
 fn rows(repo: &FakeRepository, recipe: &DiffRecipe, names: &[&str]) -> Vec<String> {
     changes(recipe, &*repo.handle())
         .unwrap()
@@ -54,7 +48,6 @@ fn rows(repo: &FakeRepository, recipe: &DiffRecipe, names: &[&str]) -> Vec<Strin
         .collect()
 }
 
-/// `lib`'s history: s1 adds `x.rs` and `old.rs`; s2 changes `x.rs` and renames `old.rs` to `new.rs`
 fn lib() -> FakeRepository {
     let mut lib = FakeRepository::default();
     let kept: &[u8] = b"one line kept\nanother line kept\na third line kept\n";
@@ -75,7 +68,6 @@ fn lib() -> FakeRepository {
     lib
 }
 
-/// The project: `base` adds `a.rs`; `lib` added at s1, moved to s2; `a.rs` edited; `lib` back at s1; removed
 fn project(lib: Option<FakeRepository>) -> FakeRepository {
     let mut repo = FakeRepository::default();
     repo.commit_on_head("base", "base", &[("a.rs", Some(b"a\n"))]);
@@ -95,19 +87,14 @@ fn a_recipes_changes_are_its_files_then_each_submodules_own_under_its_path() {
     let repo = project(Some(lib()));
     let cases: &[(&str, &str, &[&str])] = &[
         ("base", "base", &[]),
-        // added: every file in it, added
         ("base", "add", &["A lib/old.rs", "A lib/x.rs"]),
-        // moved: its own diff between the two commits, a rename in it with both paths under it
         ("add", "move", &["R lib/old.rs -> lib/new.rs", "M lib/x.rs"]),
-        // the project's files first, then the submodule's
         (
             "add",
             "edit",
             &["M a.rs", "R lib/old.rs -> lib/new.rs", "M lib/x.rs"],
         ),
-        // moved and moved back: nothing of it, as a file edited and reverted
         ("add", "back", &["M a.rs"]),
-        // removed: every file in it at the commit it pointed to, removed
         ("back", "remove", &["D lib/old.rs", "D lib/x.rs"]),
     ];
     for (from, to, expected) in cases {
@@ -121,9 +108,7 @@ fn a_recipes_changes_are_its_files_then_each_submodules_own_under_its_path() {
 
 #[test]
 fn a_submodule_the_clone_cant_walk_is_its_pointers_change_only() {
-    // Not checked out here
     let unchecked = project(None);
-    // Checked out, but fetched before s2
     let mut early = FakeRepository::default();
     early.commit_on_head("s1", "s1", &[("x.rs", Some(b"x\n"))]);
     let behind = project(Some(early));
@@ -132,7 +117,6 @@ fn a_submodule_the_clone_cant_walk_is_its_pointers_change_only() {
         (&unchecked, "add", "edit", &["M a.rs", "P lib s1..s2"]),
         (&unchecked, "back", "remove", &["P lib s1..-"]),
         (&behind, "add", "move", &["P lib s1..s2"]),
-        // what it holds is walked
         (&behind, "base", "add", &["A lib/x.rs"]),
     ];
     for (repo, from, to, expected) in cases {
@@ -168,7 +152,6 @@ fn a_submodule_in_a_submodule_is_walked_under_both_paths() {
         ["A vendor/lib/x.rs", "A vendor/lib/deep/f.rs"],
         "added: its files, then its own submodule's, all added"
     );
-    // Its own submodule not checked out: the pointer, at its path from the project's root
     if let Some((_, Some(lib))) = repo.submodules.first_mut() {
         lib.submodules = vec![("deep".to_owned(), None)];
     }
@@ -200,7 +183,6 @@ fn a_submodule_in_a_renamed_folder_is_removed_at_the_old_path_and_added_at_the_n
     );
 }
 
-/// The project's own end the clone hasn't is version control's error, as it says it
 #[test]
 fn an_end_the_clone_hasnt_is_version_controls_error() {
     let vcs = project(Some(lib())).handle();

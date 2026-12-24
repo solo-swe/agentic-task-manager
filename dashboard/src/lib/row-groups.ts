@@ -1,8 +1,3 @@
-// The sidebar's Projects rows grouped by machine (ATM-1092, as herdr groups them): this machine's projects first, then
-// a header per machine with its projects under it. A row moves only within its group: a local project among the local
-// ones, a remote one among the projects of its machine's workspace, the entries the workspace file keeps in order
-// (docs/remote-projects-design.md §2.2). The rows of all of a machine workspace's projects follow the machine's own
-// order, so they don't move.
 import type { MachineOs } from '$generated/api';
 import { ALL_PROJECTS_ROW } from './app-tabs.svelte';
 import type { RemoteHome } from './api/remote';

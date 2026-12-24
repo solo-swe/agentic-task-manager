@@ -1,5 +1,3 @@
-//! A task's pull request, its merge, and the releases a merge completes (ATM-918), on the in-memory store.
-
 use atm_common::{Instant, ReleaseId, TaskId};
 use serde_json::{Value, json};
 
@@ -11,7 +9,6 @@ fn release(id: &str) -> ReleaseId {
 use super::{MergeRecord, PendingRelease, record_merge, record_pr};
 use crate::project::Project;
 
-/// A time as the tests write it
 fn at(text: &str) -> Instant {
     Instant::parse(text).expect("a time")
 }
@@ -59,7 +56,6 @@ fn a_pr_needs_a_positive_number_a_web_address_and_known_tasks() {
             "{url}"
         );
     }
-    // One unknown task refuses them all: none recorded
     assert!(refused(&mut p, &["T-1", "T-9"], 7, URL).contains("T-9"));
     assert_eq!(stored(&p, "T-1").get("pr"), None);
 }
@@ -85,7 +81,6 @@ fn a_merge_is_recorded_once_on_each_task_of_its_pr() {
             pending: vec![],
         }
     );
-    // Served with no release pending as an empty map
     assert_eq!(
         serde_json::to_value(&merged).unwrap(),
         json!({"pr": 7, "tasks": ["T-1"], "already": ["T-2"], "released": [], "pending": {}})
@@ -99,7 +94,6 @@ fn a_merge_is_recorded_once_on_each_task_of_its_pr() {
         json!("2026-04-01T00:00:00Z")
     );
     assert_eq!(stored(&p, "T-3").get("merged_at"), None);
-    // Without a time: now, by the project's clock
     let mut later = with(
         json!({}),
         json!([{"id": "T-1", "status": "done", "pr": {"number": 7}}]),
@@ -129,16 +123,12 @@ fn a_merge_releases_the_planned_releases_it_completes_when_their_last_task_was_m
     let mut p = with(
         meta,
         json!([
-            // 1.0: this PR's task, one merged in a later PR recorded before, and a skipped one
             {"id": "T-1", "status": "done", "release": "1.0", "pr": {"number": 7, "url": URL}},
             {"id": "T-2", "status": "done", "release": "1.0", "merged_at": "2026-05-03T00:00:00Z"},
             {"id": "T-3", "status": "skipped", "release": "1.0"},
-            // 2.0, by its sprint: one of its tasks isn't merged
             {"id": "T-4", "status": "done", "sprint": "S1", "pr": {"number": 7}},
             {"id": "T-5", "status": "in_progress", "sprint": "S1"},
-            // 0.9 is released already: left as it is
             {"id": "T-6", "status": "done", "release": "0.9", "pr": {"number": 7}},
-            // 10.0: two of its tasks aren't merged
             {"id": "T-7", "status": "done", "release": "10.0", "pr": {"number": 7}},
             {"id": "T-8", "status": "todo", "release": "10.0"},
             {"id": "T-9", "status": "in_review", "release": "10.0", "pr": {"number": 8}}
@@ -159,7 +149,6 @@ fn a_merge_releases_the_planned_releases_it_completes_when_their_last_task_was_m
             },
         ]
     );
-    // Served as a map, in the releases' order
     let served = serde_json::to_value(&merged).unwrap();
     assert_eq!(
         served["pending"],

@@ -1,7 +1,3 @@
-//! Adding tasks (`atm task add`, one task or many). IDs come from `meta.next_id`
-//! inside the store's change, so two agents adding at once never get the same one (docs/v4/data-model.md DM-2.3).
-//! Status and timestamps aren't given here: atm sets them.
-
 use std::collections::{HashMap, HashSet};
 
 use atm_common::collection::Feature;
@@ -23,10 +19,8 @@ mod new_task;
 
 pub use new_task::{BatchReference, ComponentChoice, NewTask, collaborator, review_mode};
 
-/// A project's ID pattern when it has no numbered task yet: `T-001`.
 const DEFAULT_ID: (&str, usize) = ("T-", 3);
 
-/// `(prefix, digits)` of an ID that ends in a number (`T-001`: `("T-", "001")`).
 fn split_id(id: &str) -> Option<(&str, &str)> {
     let digits = id.len() - id.trim_end_matches(|c: char| c.is_ascii_digit()).len();
     (digits > 0).then(|| id.split_at(id.len() - digits))
@@ -36,7 +30,6 @@ pub(crate) fn task_ids(record: &ProjectRecord) -> impl Iterator<Item = &TaskId> 
     record.tasks().iter().filter_map(Task::id)
 }
 
-/// The project's ID pattern: the prefix and digit count of its last numbered task ID (`T-001`: `("T-", 3)`).
 fn id_format(record: &ProjectRecord) -> (String, usize) {
     let ids: Vec<&TaskId> = task_ids(record).collect();
     ids.iter()
@@ -47,8 +40,6 @@ fn id_format(record: &ProjectRecord) -> (String, usize) {
         })
 }
 
-/// `meta.next_id`, but never behind the highest ID in the file (tasks added by hand, or by an older atm).
-/// The number is a whole number `meta.next_id` can hold: an ID's digits past that are no number of the pattern.
 fn next_number(record: &ProjectRecord, prefix: &str) -> i64 {
     let floor = task_ids(record)
         .filter_map(|id| split_id(id.as_str()))
@@ -60,16 +51,11 @@ fn next_number(record: &ProjectRecord, prefix: &str) -> i64 {
     record.next_id().map_or(floor, |given| given.max(floor))
 }
 
-/// The number the next new task gets, in the project's pattern (`meta.next_id`, never behind the file's IDs).
 pub(crate) fn next_free_number(record: &ProjectRecord) -> i64 {
     let (prefix, _) = id_format(record);
     next_number(record, &prefix)
 }
 
-/// `count` new IDs in the project's pattern; advances `meta.next_id`.
-///
-/// # Errors
-/// A pattern whose IDs would be too long for an ID.
 fn allocate_ids(record: &mut ProjectRecord, count: usize) -> Result<Vec<TaskId>> {
     let (prefix, width) = id_format(record);
     let first = next_number(record, &prefix);
@@ -87,7 +73,6 @@ pub fn no_task_with_label(label: &str) -> Error {
     Error::Invalid(format!("no task has the label {}", quoted(label)))
 }
 
-/// What is said of a sprint `name` the project has no sprint of, with the open sprints there are.
 fn no_sprint(vocab: &Vocabulary, name: &str) -> Error {
     let open: Vec<&str> = vocab
         .sprints
@@ -115,8 +100,6 @@ pub fn sprint_named(project: &Project, text: &str) -> Result<SprintId> {
     SprintId::parse(text).or_else(|_| Err(no_sprint(project.store().vocabulary()?, text)))
 }
 
-/// The stored ID of the sprint `name` (in any case), which a task can be put in: it must exist and not be closed
-/// (SR-2.5).
 pub(crate) fn open_sprint(vocab: &Vocabulary, name: &SprintId) -> Result<SprintId> {
     let closed = |s: &Sprint| s.state() == SprintState::Closed;
     let Some(sprint) = vocab.find_sprint(name) else {
@@ -131,7 +114,6 @@ pub(crate) fn open_sprint(vocab: &Vocabulary, name: &SprintId) -> Result<SprintI
     Ok(sprint.id().clone())
 }
 
-/// `value`, one of the project's `known` IDs of `what` (`type`, `priority`).
 fn check_known<'a, Id: PartialEq + AsRef<str> + 'a>(
     what: &str,
     value: &Id,
@@ -152,17 +134,13 @@ fn check_known<'a, Id: PartialEq + AsRef<str> + 'a>(
     )))
 }
 
-/// A complete new task from what was given, checked against the vocabularies; its ID comes later. Its fields take
-/// the order the task file has always had them in.
 fn new_task(
     vocab: &Vocabulary,
     given: &NewTask,
     actor: Option<&Actor>,
     stamp: Instant,
 ) -> Result<Task> {
-    // Tasks go into sprints (or the backlog): phases became sprints (SR-5.5, SR-8.3); a "phase" given is ignored
     let missing = |what: &str| Error::Invalid(format!("a new task needs a {what}"));
-    // What its collection's policy allows (ADR-019): who adds, and the features a new task may name
     let collection = vocab.collection;
     let policy = collection.policy();
     collection.require_person(policy.add, actor, "add a task")?;
@@ -205,8 +183,6 @@ fn new_task(
     task.set_requirements(given.requirements.clone());
     task.set_use_cases(given.use_cases.clone());
     task.set_status(&vocab.status_for(Kind::Todo, None)?);
-    // Its dependencies name tasks of the file or placeholders of the batch: resolved once the new IDs are known
-    // (add_tasks); here they take their place in the task's order
     task.set_dependencies(Vec::new());
     task.set_files(given.files.clone());
     task.mark_created(stamp, actor);
@@ -217,7 +193,6 @@ fn new_task(
         vocab.known_release(release)?;
         task.set_release(release);
     }
-    // Auto (--components auto): the components its files are in (SR-2.7)
     let components: Vec<ComponentId> = match &given.components {
         ComponentChoice::Auto => suggest_components(vocab, &task.files()),
         ComponentChoice::Listed(ids) => {
@@ -235,15 +210,11 @@ fn new_task(
         task.set_with(with);
     }
     if !given.related.is_empty() {
-        // Resolved and checked once the new IDs are known (add_tasks); here it takes its place in the task's order
         task.set_related(Vec::new());
     }
     Ok(task)
 }
 
-/// A dependency cycle among `tasks` (as a list of IDs), if there is one. Depth-first with an explicit stack, not
-/// recursion: a chain of thousands of tasks (or a hostile file) can't overflow it (docs/security-review.md F12).
-/// Another project's task is never part of one: its dependencies are its project's.
 pub(crate) fn find_cycle<'t>(tasks: &[&'t Task]) -> Option<Vec<&'t TaskId>> {
     let mut order: Vec<&TaskId> = Vec::new();
     let mut deps: HashMap<&TaskId, Vec<&TaskId>> = HashMap::new();
@@ -261,7 +232,6 @@ pub(crate) fn find_cycle<'t>(tasks: &[&'t Task]) -> Option<Vec<&'t TaskId>> {
         if done.contains(start) {
             continue;
         }
-        // `path` is the current chain, `on_path` its positions, `stack` where each one's dependencies are at
         let mut path: Vec<&TaskId> = vec![start];
         let mut on_path: HashMap<&TaskId, usize> = HashMap::from([(*start, 0)]);
         let mut stack: Vec<(&TaskId, usize)> = vec![(start, 0)];
@@ -292,7 +262,6 @@ pub(crate) fn find_cycle<'t>(tasks: &[&'t Task]) -> Option<Vec<&'t TaskId>> {
     None
 }
 
-/// A cycle's IDs, as messages show it (`T-1 -> T-2 -> T-1`).
 fn shown_cycle(cycle: &[&TaskId]) -> String {
     cycle
         .iter()
@@ -301,7 +270,6 @@ fn shown_cycle(cycle: &[&TaskId]) -> String {
         .join(" -> ")
 }
 
-/// The archived tasks' IDs, read from the change's own archive the first time something asks.
 #[derive(Default)]
 struct ArchiveIndex(Option<HashSet<TaskId>>);
 
@@ -323,15 +291,12 @@ fn join(references: &[BatchReference]) -> String {
         .join(", ")
 }
 
-/// Which entry of the batch `reference` names by its placeholder, if one does.
 fn placeholder_of(entries: &[NewTask], reference: &BatchReference) -> Option<usize> {
     entries
         .iter()
         .position(|e| e.placeholder.as_ref() == Some(reference))
 }
 
-/// Add `entries` (an entry's placeholder is what the others' dependencies and related tasks may name it by) to the
-/// change's record at `stamp`, all or none. Returns the new tasks.
 fn add_tasks(
     work: &mut ChangeData,
     entries: &[NewTask],
@@ -360,8 +325,6 @@ fn add_tasks(
         return add_keyed_tasks(work, tasks, entries);
     }
     let ids = allocate_ids(&mut work.record, tasks.len())?;
-    // A placeholder named: the ID its entry gets; else the task named, as given (none for a value that isn't text,
-    // or a text no task's ID can be)
     let rename = |reference: &BatchReference| -> Option<TaskId> {
         match placeholder_of(entries, reference) {
             Some(i) => Some(ids[i].clone()),
@@ -376,7 +339,6 @@ fn add_tasks(
         let mut missing = Vec::new();
         let mut found = Vec::new();
         for d in &entry.dependencies {
-            // An archived task is done: depending on it is fine, as atm doctor says (T-356)
             match rename(d) {
                 Some(id) if known(&id) || archived.has(work, &id)? => {
                     found.push(TaskReference::Task(id));
@@ -425,9 +387,6 @@ fn add_tasks(
     Ok(tasks)
 }
 
-/// [`add_tasks`] in a keys-format file (ADR-007 §1): each new task gets a UUID and the next number, its key plain from
-/// the start (ADR-009), and `meta.next_number` moves on. A dependency or related task is a placeholder of this batch,
-/// or a reference [`resolve`] finds (a key, an earlier prefix, an alias, a UUID; archived ones too), stored as its UUID.
 fn add_keyed_tasks(
     work: &mut ChangeData,
     mut tasks: Vec<Task>,
@@ -435,7 +394,6 @@ fn add_keyed_tasks(
 ) -> Result<Vec<Task>> {
     let archive: Vec<Task> = work.archive()?.tasks().to_vec();
     let first = next_task_number(&work.record, &archive)?;
-    // The last of the new numbers fits too (ATM-666): never one wrapped round to a number given already
     first
         .checked_add(tasks.len() as u64)
         .ok_or_else(|| Error::Invalid("no task numbers are left for these tasks".into()))?;
@@ -447,7 +405,6 @@ fn add_keyed_tasks(
         .unwrap_or_default()
         .to_string();
     let label = |n: usize| task_key(&prefix, first + n as u64);
-    // A placeholder's UUID, or the UUID of the task a reference names; None when it names none
     let target = |reference: &BatchReference| -> Option<TaskId> {
         if let Some(i) = placeholder_of(entries, reference) {
             return Some(uuids[i].clone());
@@ -546,7 +503,10 @@ pub fn add_new_tasks(project: &mut Project, entries: &[NewTask]) -> Result<NewTa
 /// out of its sprint; `components_auto` adds the components its files are in. An entry to remove that the task can't
 /// hold (a label that isn't one) is simply not there to remove.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is one of the command's flags"
+)]
 pub struct TaskEdit {
     /// A new name.
     pub name: Option<String>,
@@ -617,9 +577,7 @@ pub struct TaskEditAnswer {
     pub changed: Vec<&'static str>,
 }
 
-/// Apply the edit to `task` (a copy: the caller writes it back only when this succeeds), at `stamp`. Returns the fields
-/// changed.
-#[allow(clippy::too_many_lines)] // reason: one step per option
+#[allow(clippy::too_many_lines, reason = "one step per option")]
 fn edit_task(
     work: &mut ChangeData,
     task: &mut Task,
@@ -628,7 +586,6 @@ fn edit_task(
     stamp: Instant,
 ) -> Result<Vec<&'static str>> {
     let vocab = Vocabulary::of_record(&work.record)?;
-    // The features of its collection's policy the edit names (ADR-019)
     let collection = vocab.collection;
     if !matches!(edit.sprint, FieldChange::Keep) || !matches!(edit.release, FieldChange::Keep) {
         collection.require(Feature::Sprints)?;
@@ -681,7 +638,6 @@ fn edit_task(
         "labels",
         task.edit_labels(&edit.add_labels, &edit.remove_labels),
     );
-    // An entry is an ID or a Markdown link to where it is defined (T-391): any text but an empty one
     for (what, add) in [
         ("requirement", &edit.add_requirements),
         ("use case", &edit.add_use_cases),
@@ -726,7 +682,6 @@ fn edit_task(
         task.edit_components(&edit.add_components, &edit.remove_components),
     );
     let known: HashSet<TaskId> = task_ids(&work.record).cloned().collect();
-    // Another project's task was found there when it was named by its key (ADR-007 §7)
     let mut exists = |reference: &TaskReference| -> Result<bool> {
         match reference {
             TaskReference::Foreign(_) => Ok(true),
@@ -795,10 +750,6 @@ pub fn edit_existing_task(
     Ok(report)
 }
 
-/// [`edit_existing_task`] without keeping it in the user's undo list: an undo or a redo, which the list moves itself.
-///
-/// # Errors
-/// As [`edit_existing_task`].
 pub(crate) fn apply_edit(
     project: &mut Project,
     task_id: &TaskId,
@@ -815,7 +766,6 @@ pub(crate) fn apply_edit(
         let mut task = work.record.tasks()[at].clone();
         collection.require_editable(task.status().and_then(|s| vocab.kind_of_status(s)))?;
         let changed = edit_task(work, &mut task, edit, &mut archived, stamp)?;
-        // The cycle check sees the task as edited
         let mut all: Vec<Task> = work.record.tasks().to_vec();
         all[at].clone_from(&task);
         if let Some(cycle) = find_cycle(&all.iter().collect::<Vec<_>>()) {
@@ -846,7 +796,6 @@ pub struct RelabeledTasks {
     pub archived: usize,
 }
 
-/// The tasks in `list` with the label `from` get `to` in its place (one, if they had both); how many.
 fn relabel_in(list: &mut [Task], from: &Label, to: &Label) -> usize {
     let mut n = 0;
     for task in list {

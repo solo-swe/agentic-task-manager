@@ -1,6 +1,3 @@
-//! The project's task data as the REST API and `atm task list --json --all` serve it, in one snapshot, and the stamp
-//! its `ETag`s are made from.
-
 use atm_common::archive::{ArchiveHint, ArchiveMode};
 use atm_common::collection::Feature;
 use atm_common::task_page::ListCount;
@@ -45,7 +42,6 @@ pub struct TaskSnapshot {
 }
 
 impl Default for TaskSnapshot {
-    /// An empty project's: no meta, the default vocabulary, nothing else.
     fn default() -> Self {
         let meta = ProjectInfo::default();
         let vocabulary = Vocabulary::default();
@@ -105,8 +101,6 @@ pub fn listed_snapshot(
 /// A filter naming no such sprint or release (exit code 2), task data that can't be read.
 pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Result<TaskSnapshot> {
     let store = project.store();
-    // The settings without the tasks, from a store that reads them apart (ATM-1257: a page on sidedb reads no task
-    // but its own); from the record read whole otherwise
     let (meta, vocabulary) = match store.settings_record().transpose()? {
         Some(settings) => {
             let vocabulary = Vocabulary::of_record(&settings)?;
@@ -115,7 +109,6 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
         None => (store.record()?.info().clone(), store.vocabulary()?.clone()),
     };
     let archive = crate::archive::archive_mode(project);
-    // Never for a project that needs no archive (ATM-1083)
     let archive_hint = if filters.archived || archive == ArchiveMode::NotNeeded {
         None
     } else {

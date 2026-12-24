@@ -4,7 +4,6 @@ fn read(json: &str) -> InputValue {
     serde_json::from_str(json).expect("JSON")
 }
 
-/// Each JSON value is read as given, and shown as a refusal shows it: a text quoted, anything else as its JSON
 #[test]
 fn each_value_is_read_and_shown_as_given() {
     for (json, value, shown) in [
@@ -35,7 +34,6 @@ fn each_value_is_read_and_shown_as_given() {
     }
 }
 
-/// A text's JSON is escaped; shown, it is quoted as atm quotes what it was given
 #[test]
 fn a_text_is_escaped_in_json_and_quoted_when_shown() {
     let text = InputValue::Text("a\"b".into());

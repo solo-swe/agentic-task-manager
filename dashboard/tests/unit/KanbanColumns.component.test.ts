@@ -8,8 +8,6 @@ import standard from '../fixtures/standard.json';
 import { fixtureTasks, loadIntoDashboard } from './components.helpers';
 import { vocabulary } from './views';
 
-/** The paged board's columns (ATM-1236) of the loaded tasks, as atm's pages would fill them: each column's tasks
- * whole, its count theirs, no pages left */
 function board(): PagedColumn[] {
   const tasks = fixtureTasks();
   const statuses = new Set(tasks.map((t) => t.status));
@@ -25,7 +23,6 @@ function board(): PagedColumn[] {
   );
 }
 
-// standard.json's done tasks: T-001, T-002, T-003, T-004, T-012
 const staged = (workflow?: string) => {
   const tasks = (standard.tasks as Task[]).map((t) =>
     t.id === 'T-001'
@@ -34,7 +31,6 @@ const staged = (workflow?: string) => {
         ? { ...t, pr: { number: 7, url: 'https://example.com/pr/7' } }
         : t,
   );
-  // The project's workflow, as atm serves it with the vocabulary
   const vocab = vocabulary({ workflow: workflow ? { type: workflow, verify: true, trailers: [] } : null });
   loadIntoDashboard({ ...standard, meta: {}, tasks }, undefined, vocab);
   return render(KanbanColumns, { columns: board(), showAllDone: false, onshowall: () => {} }).container;

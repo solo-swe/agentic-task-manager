@@ -19,10 +19,8 @@ use atm_vcs::Vcs;
 mod listing;
 pub use listing::{LIST_MAX, document_title, documents_stamp, list_documents};
 
-/// A document, code or text.
 const DOC_MAX_BYTES: u64 = 1_000_000;
 const DOC_MAX_IMAGE_BYTES: u64 = 5_000_000;
-/// How much of a file says whether it is text.
 const DOC_SNIFF_BYTES: usize = 8192;
 
 const DOC_IMAGES: [(&str, &str); 6] = [
@@ -34,7 +32,6 @@ const DOC_IMAGES: [(&str, &str); 6] = [
     (".svg", "image/svg+xml"),
 ];
 
-/// A code file's fence language, by extension (or by whole name, for files without one).
 const DOC_LANGUAGES: &[(&str, &str)] = &[
     (".py", "python"),
     (".pyi", "python"),
@@ -114,11 +111,8 @@ const DOC_LANGUAGES: &[(&str, &str)] = &[
     ("Makefile", "makefile"),
 ];
 
-/// What a file is by its name: `markdown`, `image` (with its content type), `code` (with its fence language), or
-/// `text`; `binary` is found only by reading it.
 fn document_kind(path: &str) -> (DocumentKind, Option<&'static str>) {
     let name = path.rsplit('/').next().unwrap_or(path);
-    // The extension: the last dot's part, not counting leading dots
     let trimmed = name.trim_start_matches('.');
     let extension = trimmed
         .rfind('.')
@@ -141,18 +135,14 @@ fn document_kind(path: &str) -> (DocumentKind, Option<&'static str>) {
     }
 }
 
-/// A file the viewer may show: its path, kind, language or content type, and stamp.
 struct ViewableFile<'p> {
     path: &'p str,
-    /// The same path, as version control reads it
     file: ProjectPath,
     kind: DocumentKind,
     detail: Option<&'static str>,
     stamp: FileStamp,
 }
 
-/// The checks every read of a file passes: its path, a regular file reached through no symlink, not ignored by
-/// version control, not too large.
 fn checked<'p>(vcs: Option<&Vcs>, path: &'p DocumentPath) -> Result<ViewableFile<'p>> {
     let path = path.as_str();
     let Some(vcs) = vcs else {
@@ -199,7 +189,6 @@ pub fn document_stamp(vcs: Option<&Vcs>, path: &DocumentPath) -> Result<FileStam
     checked(vcs, path).map(|c| c.stamp)
 }
 
-/// `text` as a fenced code block of `language`, the fence longer than any run of backticks in it.
 fn fence(text: &str, language: Option<&str>) -> String {
     let mut longest = 0;
     let mut run = 0;
@@ -220,7 +209,6 @@ fn fence(text: &str, language: Option<&str>) -> String {
     format!("{marks}{}\n{body}{marks}\n", language.unwrap_or_default())
 }
 
-/// Whether the content type's image starts as `data` does (an SVG has `<svg` near its start).
 fn image_matches(data: &[u8], content_type: &str) -> bool {
     match content_type {
         "image/svg+xml" => data[..data.len().min(DOC_SNIFF_BYTES)]
@@ -235,7 +223,6 @@ fn image_matches(data: &[u8], content_type: &str) -> bool {
     }
 }
 
-/// A file name as a Markdown link destination, in angle brackets when it has spaces or parentheses.
 fn link_target(name: &str) -> String {
     if name
         .chars()
@@ -273,7 +260,6 @@ pub fn read_document(vcs: Option<&Vcs>, document: &DocumentPath) -> Result<Docum
         tracked: vcs.tracked(&found.file),
         commit: vcs.head(),
         revision: None,
-        // A file in a submodule lives in the submodule's repository: its folder, commit and web address (T-408)
         submodule: vcs.submodule_of(&found.file),
     })
 }
@@ -337,7 +323,6 @@ pub fn read_image_at(
     Ok((found.data, content_type))
 }
 
-/// A file as a commit or a tree has it, checked, with its bytes: what [`read_document_at`] and [`read_image_at`] show.
 struct FileAt<'a> {
     path: &'a str,
     kind: DocumentKind,
@@ -347,24 +332,19 @@ struct FileAt<'a> {
     object: ObjectId,
 }
 
-/// The file `path` at `revision`, after every check the reads at a revision make (see [`read_document_at`]).
 fn file_at<'a>(
     vcs: Option<&Vcs>,
     revision: &ObjectId,
     path: &'a DocumentPath,
 ) -> Result<FileAt<'a>> {
-    // A file a review names, at its revision: hidden ones too (ATM-598)
     let path = path.as_str();
     let Some(vcs) = vcs else {
         return Err(Error::NotFound(
             "this project has no repository to read files from".into(),
         ));
     };
-    // A revision is a commit's name, never an option for git (atm-vcs's Rev, ATM-659)
     let rev = atm_vcs::Rev::new(revision.as_str())
         .map_err(|_| Error::Invalid(format!("{revision}: not a revision")))?;
-    // A commit, or a tree (a review's round rebuilt from its diff, which no commit has): the project's, or, for a file
-    // in a submodule, the submodule's own (a review's round of commits made in it, ATM-583), read by its path there
     let found = |repo: &Vcs| {
         let commit = repo.resolve(&rev);
         let object = commit.clone().or_else(|| repo.resolve_tree(&rev))?;
@@ -408,7 +388,6 @@ fn file_at<'a>(
     })
 }
 
-/// A file's bytes as the viewer shows them.
 struct FileRendering {
     kind: DocumentKind,
     language: Option<&'static str>,
@@ -418,8 +397,6 @@ struct FileRendering {
     lines: usize,
 }
 
-/// `data`, a file of the kind its name says, as the viewer shows it: a Markdown file as it is, code and text in a
-/// fence, an image as a Markdown image of its own name, a binary file (or an image that isn't one) as a line saying so.
 fn render(
     path: &str,
     kind: DocumentKind,

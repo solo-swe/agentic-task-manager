@@ -4,8 +4,6 @@
   import { workPlaceOf } from '../work-place';
   import Icon from './Icon.svelte';
 
-  // Where the task's work is (ATM-1217): its release, its branch, or that the base has it. "In main" says no more than
-  // the stage chip's Merged beside it, so it is left out then
   let { task }: { task: Task } = $props();
   const place = $derived(workPlaceOf(task));
   const shown = $derived(place && !(place.kind === 'merged' && stageOf(task) === 'merged') ? place : null);

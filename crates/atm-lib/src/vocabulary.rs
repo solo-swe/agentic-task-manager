@@ -1,7 +1,3 @@
-//! A project's vocabulary as atm resolved it, for the dashboard (ATM-718): what `meta` defines with the defaults for
-//! the rest, each list as atm uses it, so the dashboard never parses `meta` again. A tolerant read has left out what
-//! doesn't work already, and says so in its problems.
-
 use atm_common::project_info::Workflow;
 use atm_common::vocabulary::{Status, Term, Vocabulary};
 use atm_common::{Component, ComponentId, Label, PriorityId, ProjectInfo, ReviewMode, TypeId};
@@ -70,7 +66,6 @@ pub fn served(vocab: &Vocabulary, info: &ProjectInfo) -> VocabularyView {
     }
 }
 
-/// The phases' names (`meta.phases`, `{id, name}` with a number and a text), from before phases were sprints.
 fn phases(info: &ProjectInfo) -> Vec<NamedPhase> {
     info.phases()
         .filter_map(|p| {
@@ -83,8 +78,6 @@ fn phases(info: &ProjectInfo) -> Vec<NamedPhase> {
         .collect()
 }
 
-/// `meta.labels`: an entry is the label's ID, or `{id, label?}`; one without an ID (or with one that isn't a label)
-/// is left out.
 fn labels(info: &ProjectInfo) -> Vec<LabelTerm> {
     info.labels()
         .filter_map(|entry| {
@@ -99,7 +92,6 @@ fn labels(info: &ProjectInfo) -> Vec<LabelTerm> {
         .collect()
 }
 
-/// The components as the dashboard shows them.
 fn components(list: &[Component]) -> Vec<ComponentTerm> {
     list.iter()
         .map(|c| ComponentTerm {

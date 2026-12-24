@@ -1,9 +1,3 @@
-//! The project's components (docs/sprints-and-releases-design.md §2, SR-2.7):
-//! list them, define one ([`add_component`]), change one ([`edit`]), rename one ([`rename`]); moving a label onto a
-//! component, or giving it to the tasks its globs match (T-324, [`moving`]), changes the archive's tasks too, in the
-//! same store change. The rules (which files a component has, the IDs a task may name) are atm-common's
-//! ([`atm_common::components`]).
-
 mod edit;
 mod moving;
 mod rename;
@@ -24,7 +18,6 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
 
-/// The place of component `id` among the project's; refused, naming the components there, when there is none.
 fn component_place(vocab: &Vocabulary, id: &ComponentId) -> Result<usize> {
     vocab
         .components
@@ -100,7 +93,6 @@ pub fn list_components(project: &Project) -> Result<Vec<ListedComponent>> {
         .collect())
 }
 
-/// Globs are never empty.
 fn check_globs(globs: &[String]) -> Result<()> {
     if globs.iter().any(String::is_empty) {
         return Err(invalid("--path needs a glob, e.g. 'dashboard/**'"));
@@ -136,7 +128,6 @@ pub fn add_component(
                 quoted(new_id.as_str())
             )));
         }
-        // The name shown: the label given, else the label's own text (meta.labels), else none
         let shown = label
             .filter(|l| !l.is_empty())
             .map(String::from)
@@ -153,7 +144,7 @@ pub fn add_component(
         components.push(component.clone());
         work.record.set_components(&components);
         let moved = move_and_assign(work, &component, from_label, assign)?;
-        Vocabulary::of_record(&work.record)?; // checks meta.components, as atm db init would
+        Vocabulary::of_record(&work.record)?;
         Ok((component, moved))
     })
 }

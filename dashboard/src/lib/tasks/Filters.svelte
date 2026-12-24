@@ -15,10 +15,6 @@
   import Icon from '../ui/Icon.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
 
-  // In the title bar (T-323): a compact search box ("/" focuses it) and a Filters button whose badge counts the groups
-  // that narrow the board. The button opens a popup: how many tasks match and what is selected, then one line per
-  // group, its most used values first and the rest behind "+N", and Include archived and Reset view at the foot. The
-  // Sprint choice is the scope bar's; what else narrows the board shows in its "filtered" note.
   const PLURALS: Record<FilterGroup, string> = {
     sprint: 'sprints',
     release: 'releases',
@@ -30,12 +26,8 @@
     label: 'labels',
     agent: 'agents',
   };
-  /** Values a group shows before its "+N": the rest open on demand, and a selected one always shows */
   const SHOWN = 10;
-  // The values atm's tally offers (ATM-1221)
   const options = $derived(filterOptions(dashboard.offered, dashboard.vocab, dashboard.sprints, dashboard.components));
-  // Sprint, Release, Component and Labels only when some task has one; Stage only when some task is in a PR or
-  // merged; Started by only when more than one actor started tasks
   const anyStage = $derived(dashboard.offered.stage.some((s) => s !== 'done'));
   const groups = $derived(
     FILTER_GROUPS.filter(
@@ -45,8 +37,6 @@
         (g !== 'agent' || options.agent.length > 1),
     ),
   );
-  // With many sprints, the Sprint group lists the open ones (active, planned, the backlog) and any selected one; a
-  // toggle shows the closed ones too
   const closedSprints = $derived(
     new Set(dashboard.sprints.sprints.filter((s) => s.state === 'closed').map((s) => s.id)),
   );
@@ -58,11 +48,8 @@
       dashboard.view.filterClosedSprints,
     ),
   );
-  // How many tasks each button would show, given the search and the selections in the other groups: atm's facets of
-  // the filters on (ATM-1235), not the loaded tasks
   const counts = $derived(facetCountsOf(listSource.facets, dashboard.includeArchived, dashboard.sprints));
   const shown = $derived(matchingOf(listSource.facets, dashboard.includeArchived));
-  // The Sprint filter as it applies: "the active sprint" while none is active selects nothing, so it shows no chip
   const applied = $derived({ ...dashboard.view.filters, sprint: dashboard.view.sprintSelection });
   const selected = $derived(
     FILTER_GROUPS.filter((g) => applied[g].size > 0).map((g) => ({
@@ -70,11 +57,9 @@
       labels: options[g].filter((o) => applied[g].has(o.value)).map((o) => o.label),
     })),
   );
-  // The badge: the groups that narrow the board within its sprints (the scope bar shows the Sprint choice)
   const badge = $derived(selected.filter((s) => s.group !== 'sprint').length);
 
   let search = $state<HTMLInputElement>();
-  // Groups showing all their values, and the text the Labels group is narrowed by
   let expanded = $state<FilterGroup[]>([]);
   let find = $state('');
 
@@ -82,7 +67,6 @@
     return value === 'all' ? counts[group].all : (counts[group].values.get(value) ?? 0);
   }
 
-  /** A group's values in the popup: All, then the most used first (sprints keep their order), the rest behind "+N" */
   function valuesOf(group: FilterGroup): { shown: FilterOption[]; more: number } {
     let values = group === 'sprint' ? sprintOptions.shown : options[group];
     if (group === 'label' && find.trim()) {
@@ -103,7 +87,6 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
-    // "/" focuses the search, unless the user is typing somewhere already
     const target = e.target as HTMLElement;
     if (e.key === '/' && !e.metaKey && !e.ctrlKey && !target.closest('input, textarea, select, [contenteditable]')) {
       e.preventDefault();

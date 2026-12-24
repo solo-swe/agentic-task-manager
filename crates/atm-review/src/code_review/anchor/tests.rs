@@ -1,7 +1,3 @@
-//! ADR-018 §4.4, §4.5 and §11.1: a comment's anchor and where it shows in a later commit, on the fake repository. An
-//! anchor or a placement is written as a row: `line commit:path:n`, `live path:n "text"`, `on path:n`, `outdated by
-//! commit`, `lost`.
-
 use atm_vcs::MockVersionControl;
 use atm_vcs::fake::{FakeRepository, id};
 
@@ -57,9 +53,6 @@ fn placement_row(placement: &Placement) -> String {
     }
 }
 
-/// `base` adds a.md (1 to 5) and x.md; `c1` changes a.md's line 2; `c2` puts a line on top; `c3` changes the line
-/// `c1` made; `mv` renames a.md to b.md; `del` deletes x.md. `amended` is a commit on no branch, as a rewrite leaves
-/// the commit it replaced
 fn history() -> FakeRepository {
     let mut repo = FakeRepository::default();
     repo.commit_on_head(
@@ -80,7 +73,6 @@ fn history() -> FakeRepository {
     repo
 }
 
-/// A comment made on lines of a file shown at a commit, and the anchor and snippet it gets
 struct AnchoredLines {
     at: &'static str,
     file: &'static str,
@@ -109,17 +101,11 @@ const fn case(
 fn a_comment_on_lines_is_anchored_to_its_first_lines_blame_origin_with_their_snippet() {
     let vcs = history().handle();
     let cases = [
-        // one line, changed in the commit shown
         case("c1", "a.md", (2, 2), "line c1:a.md:2", "two"),
-        // the file's first line, older than every round: the commit that added it
         case("c1", "a.md", (1, 1), "line base:a.md:1", "1"),
-        // the file's last lines, many
         case("c1", "a.md", (4, 5), "line base:a.md:4", "4\n5"),
-        // lines of two commits: the first one's origin, every line in the snippet
         case("c1", "a.md", (1, 3), "line base:a.md:1", "1\ntwo\n3"),
-        // the same line shown later, moved down by a line put above it: the same anchor
         case("c2", "a.md", (3, 3), "line c1:a.md:2", "two"),
-        // shown in a renamed file: the path the file had where the line was made
         case("mv", "b.md", (2, 2), "line base:a.md:1", "1"),
         case("mv", "b.md", (3, 3), "line c3:a.md:3", "TWO"),
     ];
@@ -209,19 +195,15 @@ fn a_comment_on_lines_not_committed_is_anchored_live_to_its_first_line_and_its_t
     );
 }
 
-/// C12: a comment on the working copy, as a live review shows it: a line committed already by its origin, as on any
-/// commit; one typed since, or in a file never committed, live
 #[test]
 fn a_comment_on_the_working_copy_is_anchored_by_origin_where_committed_and_live_where_not() {
     let mut repo = history();
-    // b.md at HEAD (del) is 0 1 TWO 3 4 5: a line typed after TWO, and 4 changed
     repo.file("b.md").data = b"0\n1\nTWO\ntyped\n3\nfour\n5\n".to_vec();
     repo.file("new.md").data = b"x\ny\n".to_vec();
     let vcs = repo.handle();
     let cases = [
         ("b.md", (3, 3), "line c3:a.md:3", "TWO"),
         ("b.md", (4, 4), "live b.md:4 \"typed\"", "typed"),
-        // many lines: the first one's anchor, every line in the snippet
         ("b.md", (4, 5), "live b.md:4 \"typed\"", "typed\n3"),
         ("b.md", (5, 6), "line base:a.md:3", "3\nfour"),
         ("b.md", (6, 6), "live b.md:6 \"four\"", "four"),
@@ -232,7 +214,6 @@ fn a_comment_on_the_working_copy_is_anchored_by_origin_where_committed_and_live_
         assert_eq!(anchor_row(&got), anchor, "{file} {first}-{last}");
         assert_eq!(kept.text(), snippet, "{file} {first}-{last}");
     }
-    // Lines past the end, and a file the working copy hasn't
     let past = working_anchor_at(&path("new.md"), lines(2, 3), &*vcs).unwrap_err();
     assert!(past.to_string().contains("aren't in new.md"), "{past}");
     assert!(working_anchor_at(&path("gone.md"), lines(1, 1), &*vcs).is_err());
@@ -263,7 +244,6 @@ fn a_whole_file_or_the_whole_review_is_an_anchor_of_its_own() {
     assert_eq!(anchor_row(&Anchor::Review), "review");
 }
 
-/// Each anchor's file, by the path the anchor names it with; the whole review has none
 #[test]
 fn an_anchor_points_into_the_file_it_names_and_the_whole_review_into_none() {
     let live = Anchor::Live(LivePosition {
@@ -289,25 +269,17 @@ fn an_anchor_points_into_the_file_it_names_and_the_whole_review_into_none() {
 fn an_anchored_line_is_found_in_a_later_commit_moved_renamed_or_outdated_by_what_changed_it() {
     let vcs = history().handle();
     let cases: &[(LineOrigin, &str, &str)] = &[
-        // in the commit it was made in: on its line
         (origin("c1", "a.md", 2), "c1", "on a.md:2"),
-        // a line put above it: moved down
         (origin("c1", "a.md", 2), "c2", "on a.md:3"),
-        // a later commit changed it: outdated, naming that commit
         (origin("c1", "a.md", 2), "c3", "outdated by c3"),
-        // still outdated after, whatever comes later
         (origin("c1", "a.md", 2), "del", "outdated by c3"),
-        // its file renamed: on its line at the new path
         (origin("base", "a.md", 5), "mv", "on b.md:6"),
         (origin("c3", "a.md", 3), "del", "on b.md:3"),
-        // its file deleted: outdated by the commit that deleted it
         (origin("base", "x.md", 1), "del", "outdated by del"),
         (origin("base", "x.md", 1), "mv", "on x.md:1"),
-        // its commit rewritten (on no branch now) or gone, or not in the commit's history yet: lost
         (origin("amended", "a.md", 2), "del", "lost"),
         (origin("gone", "a.md", 2), "del", "lost"),
         (origin("c3", "a.md", 3), "c1", "lost"),
-        // past its file's end, as no blame makes it: lost
         (origin("base", "a.md", 9), "c1", "lost"),
     ];
     for (anchor, head, expected) in cases {
@@ -326,7 +298,6 @@ fn an_anchored_line_is_found_in_a_later_commit_moved_renamed_or_outdated_by_what
 #[test]
 fn one_anchor_is_placed_in_every_round_and_every_span_by_their_end() {
     let vcs = history().handle();
-    // The rounds' commits, oldest first, and where c1's comment on line 2 shows at each: a span shows what its end does
     let rounds = ["base", "c1", "c2", "c3", "mv", "del"];
     let expected = [
         "lost",

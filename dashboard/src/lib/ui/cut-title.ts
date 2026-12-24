@@ -1,6 +1,3 @@
-// A part of a one-line bar cut short with … when there isn't room (the footer, ATM-1093): pointing at it shows its
-// whole text, as its title, while it is cut; a part that fits has none.
-
 /** The title a part shows: its whole text while what it holds is wider than its box; none when it fits */
 export function cutTitle(box: { scrollWidth: number; clientWidth: number }, text: string): string | null {
   return box.scrollWidth > box.clientWidth && text ? text : null;

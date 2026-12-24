@@ -1,6 +1,3 @@
-//! What the real app's windows tell it, handed to the app's functions (`window_focused`, `window_destroyed`, …, each
-//! tested on Tauri's mock runtime). Only the real app runs this.
-
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent, Wry};
 
 use crate::{AppState, menu, session};
@@ -36,7 +33,6 @@ pub fn on_event(app: &AppHandle<Wry>, event: RunEvent) {
         RunEvent::Exit => {
             let _ = app.state::<AppState>().session().write();
         }
-        // macOS hands the app the links it is opened with (the scheme is in Info.plist)
         #[cfg(target_os = "macos")]
         RunEvent::Opened { urls } => {
             let links: Vec<&str> = urls.iter().map(tauri::Url::as_str).collect();

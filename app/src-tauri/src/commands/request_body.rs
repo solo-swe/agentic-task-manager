@@ -1,7 +1,3 @@
-//! A command's request, as the page sends it (ATM-1195): its TypeScript type is the request's own, and a body that
-//! doesn't fit is the command's refusal (`Invalid`), never Tauri's argument error, which would only tell the user that
-//! the app is broken.
-
 use std::fmt;
 use std::marker::PhantomData;
 
@@ -15,10 +11,6 @@ use super::state::AppError;
 pub struct RequestBody<T>(Result<T, String>);
 
 impl<T> RequestBody<T> {
-    /// The request.
-    ///
-    /// # Errors
-    /// `Invalid`, naming what doesn't fit (not an object, an unknown field, a missing one, a wrong type).
     pub(super) fn request(self) -> Result<T, AppError> {
         self.0
             .map_err(|why| atm_common::Error::Invalid(format!("not this request: {why}")).into())
@@ -27,7 +19,6 @@ impl<T> RequestBody<T> {
 
 #[cfg(test)]
 impl<T: serde::de::DeserializeOwned> RequestBody<T> {
-    /// `body` as the page would send it, read as a command's argument is.
     pub(super) fn from_json(body: serde_json::Value) -> Self {
         serde_json::from_value(body).expect("a body is always read")
     }
@@ -45,10 +36,8 @@ impl<T: specta::Type> specta::Type for RequestBody<T> {
     }
 }
 
-/// Reads an object as `T`, keeping its refusal, and anything else as no request.
 struct BodyVisitor<T>(PhantomData<T>);
 
-/// A body that isn't an object, which no request is.
 fn not_an_object<T>() -> RequestBody<T> {
     RequestBody(Err("the body is an object".into()))
 }
@@ -64,7 +53,6 @@ impl<'de, T: Deserialize<'de>> Visitor<'de> for BodyVisitor<T> {
         match T::deserialize(MapAccessDeserializer::new(&mut map)) {
             Ok(request) => Ok(RequestBody(Ok(request))),
             Err(why) => {
-                // What the request didn't read is read past, so the arguments read on
                 while let Ok(Some(_)) = map.next_entry::<IgnoredAny, IgnoredAny>() {}
                 Ok(RequestBody(Err(why.to_string())))
             }

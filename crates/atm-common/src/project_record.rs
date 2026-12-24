@@ -1,7 +1,3 @@
-//! What a project stores of itself: its settings (`meta`, its [`ProjectInfo`]) and its working tasks. A plain typed
-//! record (ATM-1191): what a store holds that it doesn't read (a field another atm wrote, a value of the wrong type, an
-//! entry of the task list that is no task) is the store's to keep and to report.
-
 use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
@@ -22,7 +18,6 @@ pub use terms::{TermId, VocabList};
 /// A project's settings and tasks, stored as `{"meta": …, "tasks": […]}`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProjectRecord {
-    /// The settings, none when the file has none that are an object.
     #[serde(
         rename = "meta",
         default,
@@ -30,12 +25,10 @@ pub struct ProjectRecord {
         skip_serializing_if = "Option::is_none"
     )]
     info: Option<ProjectInfo>,
-    /// The list's objects: what else it holds is no task.
     #[serde(default, deserialize_with = "crate::json_record::task_objects")]
     tasks: Vec<Task>,
 }
 
-/// The settings of a record that has none.
 static NO_SETTINGS: LazyLock<ProjectInfo> = LazyLock::new(ProjectInfo::default);
 
 impl ProjectRecord {
@@ -93,7 +86,6 @@ impl ProjectRecord {
         self.info = Some(info);
     }
 
-    /// The settings, to change in place: made first when the record has none.
     pub(crate) fn info_mut(&mut self) -> &mut ProjectInfo {
         self.info.get_or_insert_with(ProjectInfo::default)
     }

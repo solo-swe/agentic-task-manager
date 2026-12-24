@@ -1,11 +1,3 @@
-//! How a record is read from its JSON object in a file (ATM-931, ATM-935), with serde: each field typed and read
-//! leniently. A field of the wrong type reads as absent ([`lenient`]), never as a refusal of the whole record; only
-//! what identifies a record is required.
-//!
-//! A record is a plain typed struct. What its file holds that it doesn't read (a field another atm wrote, a value of
-//! the wrong type) is the store's to keep and to report (ATM-1191): jsongit keeps it on a write and names it to `atm db
-//! doctor` ([`MalformedField`]), the record's known fields its declaration's ([`field_names`]).
-
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -29,8 +21,6 @@ pub fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     Ok(serde_json::from_value(value).ok())
 }
 
-/// A time as RFC 3339 has it (a fraction of a second dropped), or absent when it isn't one: a time another program
-/// may have written.
 pub(crate) fn lenient_rfc3339<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Instant>, D::Error> {
@@ -38,8 +28,6 @@ pub(crate) fn lenient_rfc3339<'de, D: Deserializer<'de>>(
     Ok(value.as_str().and_then(Instant::parse_rfc3339))
 }
 
-/// A field that is an object of its own read as what it should be, or absent when it is anything else (serde would read
-/// a struct from a list too).
 pub(crate) fn lenient_object<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     deserializer: D,
 ) -> Result<Option<T>, D::Error> {
@@ -60,7 +48,6 @@ pub fn lenient_elements<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     Ok(lenient_list(deserializer)?.unwrap_or_default())
 }
 
-/// A list read as those of its elements that are what they should be; one that isn't a list is absent.
 pub(crate) fn lenient_list<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     deserializer: D,
 ) -> Result<Option<Vec<T>>, D::Error> {
@@ -76,8 +63,6 @@ pub(crate) fn lenient_list<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     })
 }
 
-/// A list read element by element, each as what it should be or none when it is anything else; absent when it isn't a
-/// list. For a list whose every element keeps its place (an item's thread).
 pub(crate) fn lenient_each<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     deserializer: D,
 ) -> Result<Option<Vec<Option<T>>>, D::Error> {
@@ -92,9 +77,6 @@ pub(crate) fn lenient_each<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     ))
 }
 
-/// An object's fields in its order, each read as what it should be or none when it is anything else; absent when it
-/// isn't an object. For an object keyed by what it holds (a task's claim by the task, a workspace's projects by the
-/// workspace).
 #[allow(
     clippy::type_complexity,
     reason = "a reader's result: absent, or each field by name, read or not"
@@ -113,7 +95,6 @@ pub(crate) fn lenient_fields<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     ))
 }
 
-/// A task file's `tasks`: a list, whose objects are its tasks (a task reads from any object).
 pub(crate) fn task_objects<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Vec<crate::Task>, D::Error> {
@@ -127,10 +108,6 @@ pub(crate) fn task_objects<'de, D: Deserializer<'de>>(
         .collect()
 }
 
-/// A record read by `typed` (its derived reading) from an object only: serde would read a struct from a list too.
-///
-/// # Errors
-/// When the value isn't an object, or `typed` refuses it.
 pub(crate) fn from_object<'de, D: Deserializer<'de>, T>(
     deserializer: D,
     typed: fn(Value) -> serde_json::Result<T>,
@@ -139,7 +116,6 @@ pub(crate) fn from_object<'de, D: Deserializer<'de>, T>(
     typed(Value::Object(object)).map_err(D::Error::custom)
 }
 
-/// `slot`, a record's field, is `value` now. Whether its value changed.
 pub(crate) fn changed<T: PartialEq>(slot: &mut Option<T>, value: Option<T>) -> bool {
     let changed = *slot != value;
     *slot = value;
@@ -192,11 +168,8 @@ pub enum RecordPlace {
     Workflow,
     /// An entry of a vocabulary's list: its place in the list (from 1), and its ID when it has one atm reads.
     Term {
-        /// The list.
         list: VocabList,
-        /// Its place, from 1.
         at: usize,
-        /// Its ID.
         id: Option<String>,
     },
     /// A sprint of `meta.sprints`.
@@ -208,27 +181,12 @@ pub enum RecordPlace {
     /// The task list itself: what it holds that is no task.
     TaskList,
     /// A working task: its ID when it has one, and its place among the tasks (from 1).
-    Task {
-        /// Its ID.
-        id: Option<TaskId>,
-        /// Its place, from 1.
-        at: usize,
-    },
+    Task { id: Option<TaskId>, at: usize },
     /// An archived task, as [`RecordPlace::Task`] in the archive.
-    ArchivedTask {
-        /// Its ID.
-        id: Option<TaskId>,
-        /// Its place, from 1.
-        at: usize,
-    },
+    ArchivedTask { id: Option<TaskId>, at: usize },
     /// An entry of the coordination record: its section (`claims`, `completed`, `waiting`, `resolved`) and its task, as
     /// the file names them.
-    Coordination {
-        /// The section.
-        section: &'static str,
-        /// The task's key there.
-        task: String,
-    },
+    Coordination { section: &'static str, task: String },
 }
 
 /// A value a store holds that it couldn't read, and the record that holds it: what `atm db doctor` names (ATM-1191).
@@ -241,8 +199,6 @@ pub struct MalformedValue {
     pub field: MalformedField,
 }
 
-/// A deserializer that reads nothing and answers only what a struct's derived reading asks of it first: the names of
-/// the struct's fields (serde's `FIELDS`, renames applied, skipped fields left out), which it keeps.
 pub(crate) struct FieldNameProbe(Rc<Cell<&'static [&'static str]>>);
 
 impl<'de> Deserializer<'de> for FieldNameProbe {

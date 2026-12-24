@@ -59,7 +59,6 @@ export interface FilterOption {
   state?: SprintState;
 }
 
-// The active sprint's ID per model: valuesOf asks for it once per task
 const activeIds = new WeakMap<SprintModel, string | undefined>();
 function activeId(model: SprintModel): string | undefined {
   if (!activeIds.has(model)) activeIds.set(model, activeSprint(model)?.id);
@@ -128,7 +127,6 @@ export function filtersFrom(values: Record<FilterGroup, string[]>): Filters {
   };
 }
 
-/** Position in a vocabulary list; values it doesn't list come after, alphabetically. */
 function byVocabulary(ids: string[]) {
   const rank = (v: string) => (ids.includes(v) ? ids.indexOf(v) : ids.length);
   return (a: string, b: string) => rank(a) - rank(b) || a.localeCompare(b);
@@ -166,11 +164,6 @@ function valuesOf(group: FilterGroup, t: Task, vocab: Vocabulary, model: SprintM
   return [group === 'type' ? t.type : t.status];
 }
 
-/**
- * The Sprint filter's options: the active sprint, the planned ones in order, the backlog, then the closed ones, most
- * recent first; only sprints that have tasks here, and the backlog when some task has no sprint. The active one's
- * value is ACTIVE, so selecting it follows the project to its next active sprint.
- */
 function sprintOptions(holding: string[], model: SprintModel): FilterOption[] {
   const used = new Set(holding);
   const rank = { active: 0, planned: 1, closed: 3 } as const;
@@ -203,9 +196,7 @@ export function filterOptions(
   components: readonly Component[] = [],
 ): Record<FilterGroup, FilterOption[]> {
   const named = (list: string[]) => [...new Set(list)].sort((a, b) => a.localeCompare(b));
-  // A task without a type (an inbox item, ATM-1172) offers none
   const types = [...new Set(values.type)].sort(byVocabulary(vocab.types.map((t) => t.id)));
-  // Every status of the project, also those no task has now, then any unknown one a task uses
   const statuses = [...new Set([...vocab.statuses.map((s) => s.id), ...values.status])].sort(
     (a, b) => statusRank(vocab, a) - statusRank(vocab, b) || a.localeCompare(b),
   );

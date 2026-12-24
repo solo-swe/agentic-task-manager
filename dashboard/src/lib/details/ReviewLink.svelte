@@ -1,10 +1,4 @@
 <script lang="ts">
-  // A task's link to one of its code reviews (ATM-585; the cards and the list share it, ATM-575): its reference and
-  // where it stands (ATM-621), colored as the Reviews list colors it: from the task's own view, which atm serves
-  // with each review's status (never a request per task), or what the page has learned since (the Reviews tab
-  // listed it); *needs you* when the project's summary says so. A click opens the review's page: in the app in a tab
-  // of its own, as the Reviews list opens one; in the browser in this tab, or another for ⌘-click, Ctrl-click or a
-  // middle click, as any link.
   import { inApp } from '../api/http';
   import { reviewPageOf } from '../address';
   import { currentAddress, navigate } from '../navigation';
@@ -16,28 +10,19 @@
   import Icon from '../ui/Icon.svelte';
 
   interface Props {
-    /** The project the review is in */
     project: string;
-    /** Its reference (CR-7) */
     reference: string;
-    /** The one to look at: drawn larger */
     prominent?: boolean;
-    /** Where it stands, as the task's view says (`derived.review_statuses`, ATM-621): a status, `unreadable`, or
-     * `not_synced` (reviews on sidedb, ATM-1084: this copy hasn't got it yet) */
     status?: string | null;
   }
   let { project, reference, prominent = false, status: given = null }: Props = $props();
 
-  /** A review's status, as atm names them (an older or newer atm's other word shows nothing) */
   const isStatus = (s: string | null | undefined): s is Status => !!s && Object.hasOwn(STATUS_LABELS, s);
 
-  // What the page learned since the task's view came (fresher) first, else the view's own
   const status = $derived(knownStatus(project, reference) ?? (isStatus(given) ? given : null));
-  // A review atm can't read (ATM-617) says so, wherever its link is
   const unreadable = $derived(
     knownUnreadable(project, reference) ?? (given === 'unreadable' ? "atm can't read this review" : null),
   );
-  // A review the task names that this copy hasn't synced yet, unless the page has learned of it since
   const notSynced = $derived(!status && !unreadable && given === 'not_synced');
   const waiting = $derived(
     dashboard.projects
@@ -48,11 +33,9 @@
   const tabs = tabActions();
 
   function open(e: MouseEvent) {
-    // The link's own, a new tab's too: never the card's or row's it is on (ATM-619), which would open the task
     e.stopPropagation();
     if (!inApp && wantsNewTab(e)) return;
     e.preventDefault();
-    // In place, so the review's back button comes back here (ATM-686); ⌘-click a tab of its own
     if (inApp && wantsNewTab(e)) tabs.open(href);
     else navigate(href);
   }

@@ -1,7 +1,3 @@
-//! Every review of the project (`list_naming`, its review store's `listed`): a project in memory lists its review
-//! store's, on no branch; a project in a folder of the test's own lists its folder's; a task filter finds a review by
-//! the key it was written with. Listing the other worktrees' is the folder store's (its tests).
-
 use atm_common::ProjectAddress;
 use atm_common::test_dir::TestDir;
 use serde_json::json;
@@ -69,7 +65,6 @@ fn a_project_in_a_folder_lists_its_folders_reviews() {
         .unwrap();
     let found = list_naming(&p, &named(Some("T-1"))).unwrap();
     assert_eq!(found.len(), 1);
-    // Outside git: on no branch
     assert_eq!(found[0].branch, None);
     assert_eq!(list_naming(&p, &named(Some("T-9"))).unwrap().len(), 0);
 }

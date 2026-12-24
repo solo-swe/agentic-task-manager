@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// ATM-1042: the Workspaces screen's machines, the app's commands stubbed
 const api = vi.hoisted(() => ({
   machinesInUse: vi.fn(),
   machineFacts: vi.fn(),

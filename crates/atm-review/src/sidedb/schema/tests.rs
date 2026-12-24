@@ -1,6 +1,3 @@
-//! The reviews' schema: each kind's fields its item type's, which fields merge as text, and sidedb taking it for a
-//! new database.
-
 use sidedb::{InMemoryRepository, Repository};
 
 use super::*;
@@ -31,7 +28,6 @@ fn each_kinds_fields_are_its_item_types() {
         ]
     );
     assert_eq!(field_names::<RewriteFields>(), ["id", "rewrite"]);
-    // Each of a review's parts names it by the one field
     for part in [
         field_names::<RoundFields>(),
         field_names::<ChainFields>(),

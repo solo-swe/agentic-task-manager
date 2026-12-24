@@ -3,11 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectEntry } from '../../src/lib/load';
 import { inRoot, reactive } from './runes.svelte';
 
-// The All projects search (lib/overview/board-search.svelte.ts, T-261, ATM-752): asked once per pause in typing, and
-// again when the cards change. The server's search (load.ts), the cards each project shows (allboard.ts) and the
-// dashboard's query and scope (state.svelte.ts, a reactive fake) are other modules': faked, recording what they were
-// asked. An integration test only for Svelte's runtime: its effect runs on the client's build of Svelte, which jsdom's
-// project compiles to (in Node, modules are compiled for the server, where effects never run)
 const fakes = vi.hoisted(() => ({
   searches: [] as string[],
   answer: (() => Promise.resolve({ found: true })) as (query: string) => Promise<unknown>,
@@ -82,12 +77,10 @@ describe('boardSearch', () => {
     const s = search();
     type('x');
     vi.advanceTimersByTime(SEARCH_PAUSE_MS);
-    // The same cards: not asked again
     projects.list = [project('a', ['T-1'])];
     flushSync();
     vi.advanceTimersByTime(SEARCH_PAUSE_MS);
     expect(fakes.searches).toEqual(['x']);
-    // Another card, or the scope: asked again; the first answer, coming late, is dropped
     projects.list = [project('a', ['T-1', 'T-2'])];
     flushSync();
     answers[0]({ old: true });

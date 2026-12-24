@@ -1,5 +1,3 @@
-// The scope bar (T-323): which tasks the Kanban, List and Graph show, read from the Sprint filter. One sprint (the
-// active one by default), the backlog, several of them, or all tasks; a project without sprints has no scope.
 import { ACTIVE, BACKLOG } from './filters';
 import { activeSprint, type Sprint, type SprintModel } from './sprints';
 
@@ -15,14 +13,10 @@ export interface ScopeCounts {
 }
 
 export type Scope =
-  /** No sprints: a plain Kanban, no scope bar */
   | { kind: 'none' }
-  /** Nothing selected: every task; the active sprint, or the last closed and the next planned when none is */
   | { kind: 'all'; active?: Sprint; last?: Sprint; next?: Sprint }
-  /** One sprint; `follows` when it was chosen as "the active sprint" rather than by name */
   | { kind: 'sprint'; sprint: Sprint; follows: boolean }
   | { kind: 'backlog' }
-  /** Several sprints, the backlog among them maybe: their names */
   | { kind: 'several'; names: string[] };
 
 /** The sprint closed last: the latest end, else the last closed one listed */
@@ -49,7 +43,6 @@ export function scopeOf(model: SprintModel, selected: ReadonlySet<string>): Scop
     const sprint = find(value);
     if (sprint) return { kind: 'sprint', sprint, follows: value === ACTIVE };
   }
-  // In the sprints' order, the backlog last, whatever order they were picked in
   const picked = new Set([...selected].map((v) => find(v)?.id ?? v));
   return {
     kind: 'several',

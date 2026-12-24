@@ -1,6 +1,5 @@
 use super::*;
 
-/// The group list entry of `value` and `keys`
 fn listed(value: Option<&str>, keys: &[(&str, &str)]) -> ConfigEntry {
     ConfigEntry {
         value: value.map(String::from),
@@ -8,7 +7,6 @@ fn listed(value: Option<&str>, keys: &[(&str, &str)]) -> ConfigEntry {
     }
 }
 
-/// The remote entry the list entry of `value` and `keys` is
 fn read(value: Option<&str>, keys: &[(&str, &str)]) -> RemoteEntry {
     RemoteEntry::from_config(&listed(value, keys))
 }
@@ -127,7 +125,6 @@ fn an_entry_reads_leniently_and_is_used_only_when_its_kind_is_known() {
     assert_eq!(entry.to_config(), odd, "written back as the file had it");
 }
 
-/// A workspace's file from before the state folder was config is read leniently, to be moved
 #[test]
 fn a_group_of_a_json_file_is_read_to_be_moved() {
     let group: MachineGroup = serde_json::from_str(
@@ -228,7 +225,6 @@ fn pid(id: &str) -> ProjectId {
     ProjectId::parse(id).unwrap()
 }
 
-/// A group of `default`'s a, b and c, all of `work`'s, then `work`'s d
 fn mixed_group() -> MachineGroup {
     let mut group = MachineGroup::new(box_id(), named("default", "a"));
     for entry in [
@@ -242,7 +238,6 @@ fn mixed_group() -> MachineGroup {
     group
 }
 
-/// Its entries as `workspace:id`, `workspace:*` for all of one
 fn order(group: &MachineGroup) -> Vec<String> {
     group
         .entries()
@@ -254,7 +249,6 @@ fn order(group: &MachineGroup) -> Vec<String> {
         .collect()
 }
 
-/// ATM-1107: a key names one project of one server workspace by its ID, or all of one; never an entry it can't use
 #[test]
 fn a_key_names_a_project_by_its_id_or_all_of_a_workspace() {
     let a = pid("a");
@@ -327,7 +321,6 @@ fn a_key_names_a_project_by_its_id_or_all_of_a_workspace() {
     }
 }
 
-/// ATM-1092: a project moves among its machine workspace's projects, before one of them or after their last
 #[test]
 fn a_project_moves_among_its_machine_workspaces_projects() {
     let cases: [(&str, Option<&str>, bool, [&str; 5]); 4] = [
@@ -368,7 +361,6 @@ fn a_project_moves_among_its_machine_workspaces_projects() {
         assert_eq!(moved, moves, "{project} before {before:?}");
         assert_eq!(order(&group), expected, "{project} before {before:?}");
     }
-    // The last of another workspace's, after all of it
     let mut group = mixed_group();
     group
         .move_project(&workspace("work"), &pid("d"), None)
@@ -379,7 +371,6 @@ fn a_project_moves_among_its_machine_workspaces_projects() {
     );
 }
 
-/// What isn't one project of that workspace is refused, and nothing moves
 #[test]
 fn a_move_outside_its_machine_workspace_is_refused() {
     let cases: [(&str, &str, Option<&str>, &str); 5] = [

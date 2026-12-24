@@ -1,5 +1,3 @@
-//! Committing: the paths named, the changes under a folder, the commit.
-
 use super::*;
 
 #[test]
@@ -36,7 +34,6 @@ fn a_name_outside_the_repository_a_folder_or_a_file_git_doesnt_know_is_refused()
     let vcs = init(&dir.0.join("repo"));
     write(&vcs, "src/a.rs", "a");
     std::fs::write(dir.0.join("outside.txt"), "x").unwrap();
-    // (the name, the message)
     for (name, message) in [
         ("../outside.txt", "../outside.txt is outside the repository"),
         ("..", ".. is outside the repository"),
@@ -77,7 +74,6 @@ fn a_name_is_a_literal_path_never_a_pattern() {
     commit_all(&vcs, "first");
     write(&vcs, "a.env", "changed");
     write(&vcs, "b.env", "changed");
-    // `*.env` names no file: refused, not every .env file
     let error = vcs.paths(&names(&["*.env"]), None).unwrap_err();
     assert_eq!(
         error.to_string(),
@@ -168,7 +164,6 @@ fn changes_under_a_folder_are_what_git_status_lists_there_renames_with_both_name
             "docs/old.md"
         ]
     );
-    // From a folder inside, and two folders, each change once
     let from_inside = vcs
         .changes_under(
             &names(&["deep", "../docs-other", "deep"]),
@@ -190,7 +185,6 @@ fn changes_under_refuse_the_root_above_it_the_task_folder_a_file_and_a_clean_fol
         &format!("{}/tasks.json", atm_common::TASK_DIR),
         "{\"tasks\": []}",
     );
-    // (the folder, the message's start)
     for (name, message) in [
         (".", "--dir .: name a folder inside the repository"),
         ("..", "--dir ..: name a folder inside the repository"),

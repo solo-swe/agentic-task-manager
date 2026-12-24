@@ -1,5 +1,3 @@
-//! What stops the server process: SIGTERM or SIGINT (Ctrl+C on Windows).
-
 /// The signals that stop the server, listened for from when it is made: a stop that comes before the server waits for
 /// it still stops it, rather than ending the process with its record left behind.
 pub struct StopSignal {

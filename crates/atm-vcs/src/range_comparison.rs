@@ -1,11 +1,3 @@
-//! Range comparison (ADR-018 §4.6, §7.1): which commit of a range's new version is which of its old one, after a
-//! rebase, an amend or a reword. atm pairs them itself, by one rule git's and the fake's version control share: a new
-//! commit whose patch is an old one's (`git patch-id --stable`: its lines changed and their context, wherever its
-//! hunks are) is that commit, the same when its message is too, changed otherwise; of those left, one whose subject is
-//! an old one's is that one, changed. The rest are dropped or added. (`git range-diff`'s own pairing weighs how alike
-//! patches are against their size, and marks a commit changed when only its hunk header's function moved: too loose
-//! to follow a comment by.) Listed in the new range's order, each dropped commit once those before it are listed.
-
 use std::collections::HashMap;
 
 use atm_common::{Error, ObjectId, Result};
@@ -32,16 +24,13 @@ pub enum CommitPairing {
     Added { new: ObjectId },
 }
 
-/// What tells two commits' patches the same, whatever their hunks' positions: git's patch ID, or the fake's own.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct PatchIdentity(pub(crate) String);
 
-/// A commit of one of the ranges compared, as the rule reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RangeCommit {
     pub(crate) sha: ObjectId,
     pub(crate) message: String,
-    /// None for a commit that changes nothing (no patch to be the same as another's).
     pub(crate) identity: Option<PatchIdentity>,
 }
 
@@ -51,12 +40,9 @@ impl RangeCommit {
     }
 }
 
-/// What makes a new commit an old one, tried in this order.
 #[derive(Debug, Clone, Copy)]
 enum Likeness {
-    /// The same patch.
     Patch,
-    /// The same subject.
     Subject,
 }
 
@@ -69,7 +55,6 @@ impl Likeness {
     }
 }
 
-/// The commits of `old` and `new`, each oldest first, paired by the module's rule.
 pub(crate) fn pair(old: &[RangeCommit], new: &[RangeCommit]) -> Vec<CommitPairing> {
     let mut old_match: Vec<Option<usize>> = vec![None; old.len()];
     let mut new_match: Vec<Option<usize>> = vec![None; new.len()];
@@ -138,7 +123,6 @@ impl GitVcs {
         Ok(pair(&old, &new))
     }
 
-    /// The commits of `range`, oldest first, each with its message and its patch ID.
     fn range_commits(&self, range: &CommitRange) -> Result<Vec<RangeCommit>> {
         let listed = self.commits_between(&range.base, &range.head)?;
         let mut identities = self.patch_ids(range)?;
@@ -152,8 +136,6 @@ impl GitVcs {
             .collect())
     }
 
-    /// Each commit of `range`'s patch ID, `git log -p` fed to `git patch-id --stable`; a commit that changes nothing
-    /// has none.
     fn patch_ids(&self, range: &CommitRange) -> Result<HashMap<ObjectId, PatchIdentity>> {
         let spec = format!("{}..{}", range.base, range.head);
         let patches = self.git_with(

@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// ATM-1041 (docs/remote-projects-design.md §5.4): the views across projects with the remote ones. This server's search
-// and timeline, and each machine's answers, faked
 const f = vi.hoisted(() => ({
   askMachine: vi.fn(),
   searchProjects: vi.fn(),
@@ -135,7 +133,6 @@ describe('All projects’ timeline across the workspace', () => {
       timeline: { ...here, projects: [lane('p1', 'P1'), lane('lfb@box', 'LFB @ Build box')] },
       validators: { etag: '"t2"' },
     });
-    // Without the tag: the machines' answers have none to go with it
     expect(f.loadAllTimeline).toHaveBeenCalledWith('a', 'b', undefined);
     expect(f.askMachine.mock.calls).toEqual([
       ['box', 'api/v2/workspaces/work/timeline?from=a&to=b'],

@@ -2,11 +2,6 @@ import { getContext, setContext } from 'svelte';
 import type { ShownDraft } from '$generated/api';
 import type { LineSelection, PlacedChain, ReviewComment } from './types';
 
-// A reviewer's drafts (ATM-612): comments and replies only they see, sent together with their decision, as GitHub's
-// *start a review*. The review's page says what writing one does (`setDraftActions`); every box that writes a comment or
-// a reply under it offers *Add to my review* beside *Comment now*, and the chains show the drafts, marked, with Edit and
-// Remove. Without it (a page that can't keep drafts), the boxes send at once, as before.
-
 const KEY = Symbol('review-drafts');
 
 /** What drafting does on this page; each answers why it was refused, or null */
@@ -32,7 +27,6 @@ export function draftActions(): DraftActions | undefined {
   return getContext<DraftActions | undefined>(KEY);
 }
 
-/** A draft as a comment the chains show: the user's, never resolved, marked */
 function asComment(d: ShownDraft, you: string): ReviewComment {
   return {
     id: d.id,
@@ -73,7 +67,6 @@ export function withDrafts(
             id: `draft-${d.id}`,
             anchor: { round: d.round ?? round, path: d.path, side: d.side, lines: d.lines, quote: d.quote },
             comments: [asComment(d, you)],
-            // A draft on what a live review is now is on the round shown, where atm places none
             ...('in_view' in d
               ? { placed: d.placed, drifted: d.drifted, in_view: d.in_view }
               : { placed: null, drifted: null, in_view: true }),

@@ -1,7 +1,3 @@
-//! The settings a setup file gives a project that already has its task data (`atm db init --meta-file`, ATM-669,
-//! audit L5): its name and description, its settings and its vocabularies. Every other one is kept by a command of
-//! its own, or by atm itself, so the file never bypasses it.
-
 use super::ProjectRecord;
 use crate::project_info::{Creation, put};
 use crate::{Date, Instant, ProjectInfo};

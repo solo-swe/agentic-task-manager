@@ -10,12 +10,6 @@
   import { DECISIONS } from './types';
   import './review-buttons.css';
 
-  // A review page's title row (ATM-745, from ReviewPage; docs/review-page-design.md §3 and §4, ATM-1136): the way back,
-  // its reference and title, whose turn it is in words (a sign only, never a gate), and what this reader may do on it:
-  // *Poke the agent*, *Request changes*, *Approve* (or *Submit review* while Approve can't be pressed) with its ▾, the
-  // rare ones under *More* (Close review, Skip task), each saying what it ends; *Reopen* in place of them on an ended
-  // review. Drawn in place, or where the host wants it (`titleHost`: the app's title bar, ATM-830). The forms it opens
-  // are its own, kept for the app's tab they were left open on (ATM-700)
   let {
     page,
     project = null,
@@ -34,55 +28,35 @@
     info,
     updates,
   }: {
-    /** What is shown and its tasks (CR-487 c24): in the title row after where the review stands, before the poke */
     info?: Snippet;
-    /** Others' updates held (ATM-1140, CR-494 c3): just before the poke */
     updates?: Snippet;
     page: ReviewPage;
-    /** The project's short name (its key), for a review of no task */
     project?: string | null;
-    /** Where the back button goes (ATM-686) */
     backHref?: string;
-    /** That place's name, on the button (ATM-964) */
     backLabel?: string;
     busy?: boolean;
-    /** The reader's drafts a decision sends (ATM-612): counted on its button, said in its form */
     pendingDrafts?: number;
     onback?: () => void;
     onsubmit: (decision: 'approve' | 'request_changes' | 'comment', body: string) => void;
-    /** The review closed unapproved, the summary its reason (ATM-576); with `rejectTasks`, its tasks in review rejected
-     * too (ATM-747) */
     onclose?: (reason: string, rejectTasks: boolean) => void;
-    /** A poke sent (ATM-611); why it wasn't, if it wasn't (its box keeps it) */
     onpoke?: (body: string) => Promise<string | null> | void;
-    /** An ended review opened again, with why (ATM-1111); why it wasn't, if it wasn't (its box keeps it) */
     onreopen?: (reason: string) => Promise<string | null> | void;
-    /** A person's *Skip task* (ATM-1111), the summary the reason */
     onskip?: (reason: string) => void;
-    /** The app's tab it is shown on (ATM-700): its forms left open are kept for that tab across a switch */
     appTab?: string;
-    /** Draws the title row where the host wants it (ATM-830) */
     titleHost?: Snippet<[Snippet]>;
   } = $props();
 
   const review = $derived(page.review);
   const view = $derived(page.view);
-  /** A decision this reader may make on it (atm's `can`, ATM-723): the decisions' menu shows only then */
   const actionable = $derived(DECISIONS.some((action) => page.can[action]?.ok));
-  /** An ended review this reader may open again (ATM-1111): its Reopen shows then, and the poke goes on */
   const reopenable = $derived(!!page.can.reopen?.ok && !!onreopen);
-  /** A live review: its working copy followed as it is made (ATM-576) */
   const live = $derived(review.status === 'live');
-  /** Sent back to its author: more words are *Publish comments* (ATM-597, CR-2), the button's name only */
   const sentBack = $derived(review.status === 'changes_requested');
-  /** Why Approve can't be pressed now, in the review's rules' own words (ATM-601, ATM-633); null when it can */
   const approveBlocked = $derived(page.can.approve.ok ? null : (page.can.approve.why ?? 'not allowed now'));
-  /** What a decision sends with it (ATM-612): the user's drafts */
   const pendingLabel = $derived(
     pendingDrafts ? `${pendingDrafts} ${pendingDrafts === 1 ? 'draft' : 'drafts'} will be sent with it` : null,
   );
 
-  // Poke (ATM-611): a nudge with an optional message; the box closes once it is sent, and keeps it with why if not
   let poking = $state(false);
   let pokeText = $state('');
   let pokeRefused = $state<string | null>(null);
@@ -94,8 +68,6 @@
     }
   }
 
-  // Reopen (ATM-1111): an ended review opened again, with why; the box closes once it is reopened, and keeps it with why
-  // if not
   let reopening = $state(false);
   let reopenText = $state('');
   let reopenRefused = $state<string | null>(null);
@@ -108,29 +80,20 @@
     }
   }
 
-  /** Whose turn it is, in words: it changes no control (§1) */
   const turn = $derived(turnOf(page));
-  /** No one listening, or not known here (ATM-1157): said beside the actions; it changes no control */
   const notice = $derived(listeningNotice(page.listener, review.reference));
-  /** Poke the agent (§4): on every open review the reader may act on and doesn't author, whoever's turn it is */
   const pokeable = $derived(actionable && !!onpoke && review.author !== page.you);
-  /** The rare decisions, under More: each one atm allows this reader */
   const closable = $derived(page.can.close.ok && !!onclose);
   const skippable = $derived(!!page.can.skip?.ok && !!onskip);
 
-  // Submit: a summary and a decision. `intent`, what opened the form: Submit review (every decision of a review), or
-  // one decision alone (Request changes, Close review, Skip task), its form saying what it ends
   type Intent = 'submit' | 'request_changes' | 'close' | 'skip';
   let intent = $state<Intent>('submit');
   let submitting = $state(false);
   let summary = $state('');
-  /** The form opened for one decision (`submit`: every decision), under the decisions */
   function openFor(next: Intent) {
     intent = next;
     submitting = true;
   }
-  /** A decision picked under More: its form opens once the menu has closed, as a form opened under the closing menu
-   * was never placed */
   let afterMore = $state<Intent | null>(null);
   const FORM_TITLES: Record<Intent, string> = {
     submit: 'Finish your review',
@@ -147,10 +110,8 @@
           ? 'A summary of your review (optional)'
           : 'A summary of your review (needed to comment)',
   );
-  /** Close's option (ATM-747): the review's tasks in review rejected with it. A live review has none in review */
   let rejectTasks = $state(false);
   const rejectable = $derived(!live && review.tasks.length > 0);
-  /** A decision of the user's sent and not yet seen back: only then does the summary box start empty */
   let decided = false;
   function submit(decision: 'approve' | 'request_changes' | 'comment') {
     if (decision === 'approve' && approveBlocked) return;
@@ -158,8 +119,6 @@
     onsubmit(decision, summary.trim());
     submitting = false;
   }
-  // A question left open belongs to its tab (ATM-700, lib/tab-parked.ts): a switch of tab takes the page away, so the
-  // forms are parked for the tab as they are, and taken back when it is shown again
   interface ParkedForms {
     submitting: boolean;
     intent: Intent;
@@ -182,8 +141,6 @@
       park(shownOn, parkedAs, { submitting, intent, summary, poking, pokeText });
   });
 
-  // The user's decision made (sent, then the review's `updated` moves): the summary box starts empty. Anything else that
-  // moves it (an agent's reply, a new round) keeps what is being written (ATM-863)
   let updatedAt = untrack(() => review.updated);
   $effect(() => {
     if (review.updated === updatedAt) return;

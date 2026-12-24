@@ -1,7 +1,3 @@
-//! A project's configuration (ADR-003 §4, ADR-013 §5, ATM-929): its config file at the project's root
-//! ([`project_config`]). Which store it names (its `store` key) is opened through the [`crate::StoreRegistry`] by the
-//! implementation registered under that key; this module knows none of them.
-
 use std::path::{Path, PathBuf};
 
 use atm_common::{ConfigValues, Error, PathText, ProjectConfig, Result, TASK_DIR};
@@ -11,7 +7,6 @@ use crate::folder::check_task_folder;
 /// The project's config file (ADR-013 §5), in its `.agentic-task-manager/` folder: `key = value` lines, read before
 /// any store is chosen, the same for everyone working on the project.
 pub const CONFIG_FILE: &str = "config";
-/// A config file larger than this is refused unread.
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 
 /// The configuration in the task folder `dir`: its config file's values; none without one.

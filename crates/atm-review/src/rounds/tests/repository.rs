@@ -1,7 +1,3 @@
-//! The rounds' rules on a repository in memory (ATM-918, ATM-921: atm-vcs's `FakeRepository`, which works out diffs and
-//! trees from its files): which repository a round is in, what a round records, how a round's tree is had, what a view
-//! spans, a new round as its increment, and an anchor placed. Git itself is `integration_tests`'.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -29,8 +25,6 @@ fn task_file() -> String {
     format!("{TASK_DIR}/tasks.json")
 }
 
-/// `HEAD`'s history: a (a.rs, and atm's task file), b (a.rs's first line and the task file changed), c (b.rs added);
-/// x on no branch
 fn history() -> FakeRepository {
     let mut repo = FakeRepository::default();
     let tasks = task_file();
@@ -79,12 +73,10 @@ fn file(path: &str, status: FileStatus, binary: bool) -> FileChange {
     }
 }
 
-/// No files: the baseline of files reviewed whole.
 fn no_files() -> Box<dyn CodeVersion> {
     stored(None, &Patch::default())
 }
 
-/// A review of files reviewed whole, its rounds `rounds` as made.
 fn files_review(rounds: &[&Increment]) -> CodeReview {
     code_review(no_files(), rounds.iter().map(|r| read_back(r)).collect())
 }
@@ -93,7 +85,6 @@ fn text(vcs: &Vcs, tree: &Rev, path: &str) -> Option<String> {
     vcs.file_in(tree, path)
 }
 
-/// The files a view lists, by path.
 fn paths(view: &super::super::RoundView) -> Vec<&str> {
     view.diff.files.iter().map(|f| f.path.as_str()).collect()
 }
@@ -131,7 +122,6 @@ fn a_round_is_in_the_projects_repository_or_the_submodule_it_names() {
     );
 }
 
-/// A review's commits are in the project's repository, or in the submodule it was opened in
 #[test]
 fn a_review_is_in_the_projects_repository_or_its_submodules() {
     let mut vcs = FakeRepository::default();
@@ -164,7 +154,6 @@ fn a_review_is_in_the_projects_repository_or_its_submodules() {
 fn a_range_round_is_a_commit_round_and_its_files_leave_out_atms_folder() {
     let vcs = history().handle();
     let made = from_range(&vcs, "a", "b", &by()).unwrap();
-    // At its head, by SHA, its base as where a new review starts; no diff stored (ADR-018 §7)
     assert_eq!(
         made.round.version.commit(),
         Some(&CommitId::new(object("b")))
@@ -178,12 +167,10 @@ fn a_range_round_is_a_commit_round_and_its_files_leave_out_atms_folder() {
         ),
         (None, "", by())
     );
-    // The task file changed too, and is left out of its files
     assert_eq!(
         range_files(&vcs, "a", "b").unwrap(),
         [file("a.rs", FileStatus::Modified, false)]
     );
-    // A revision that isn't a commit here
     for refused in [
         from_range(&vcs, "a", "nope", &by()).unwrap_err(),
         range_files(&vcs, "nope", "b").unwrap_err(),
@@ -204,7 +191,6 @@ fn a_working_round_is_the_working_copy_against_its_base_and_a_submodules_records
     ])
     .working;
     let made = from_working(&repo.handle(), "HEAD", &by()).unwrap();
-    // Its change stored on its base, atm's task folder left out
     assert_eq!(made.version.commit(), None);
     assert_eq!(
         made.version.history_point(),
@@ -216,7 +202,6 @@ fn a_working_round_is_the_working_copy_against_its_base_and_a_submodules_records
         "{patch}"
     );
     assert_eq!(made.submodule, None);
-    // In a submodule: its folder recorded
     repo.shown_folder = Some("lib".into());
     let made = from_working(&repo.handle(), "HEAD", &by()).unwrap();
     assert_eq!(
@@ -236,7 +221,6 @@ fn a_files_round_needs_a_file_there() {
         &by(),
     )
     .unwrap();
-    // Its change on no files
     assert_eq!(made.version.history_point(), None);
     assert!(patch_of(&made).contains("+plan"), "{}", patch_of(&made));
     assert!(
@@ -252,13 +236,11 @@ fn a_files_round_needs_a_file_there() {
 #[test]
 fn a_rounds_tree_is_its_commits_or_its_stored_change_applied_without_binaries() {
     let mut repo = history();
-    // A commit round's: its commit's tree
     let r = commit_review("a", &["b"]);
     assert_eq!(
         RoundTrees::new(&r).tree(&repo.handle(), 1).unwrap(),
         Rev::of(&tree_id(&id("b")))
     );
-    // A working round's: its base with its patch, its binary files left out
     repo.working =
         FakeRepository::with_files(&[("a.rs", "ONE\nTWO\n3\n4\nfive\n"), ("b.rs", "b\n")]).working;
     repo.file("logo.png").data = vec![0x89, b'P', 0];
@@ -271,7 +253,6 @@ fn a_rounds_tree_is_its_commits_or_its_stored_change_applied_without_binaries() 
         Some("ONE\nTWO\n3\n4\nfive\n")
     );
     assert_eq!(text(&vcs, &rebuilt, "logo.png"), None);
-    // Files reviewed whole: on no files
     let whole = from_files(
         &vcs,
         &[atm_common::ProjectPath::parse("b.rs").unwrap()],
@@ -282,13 +263,11 @@ fn a_rounds_tree_is_its_commits_or_its_stored_change_applied_without_binaries() 
     let rebuilt = RoundTrees::new(&r).tree(&vcs, 1).unwrap();
     assert_eq!(text(&vcs, &rebuilt, "b.rs").as_deref(), Some("b\n"));
     assert_eq!(text(&vcs, &rebuilt, "a.rs"), None);
-    // A patch that doesn't apply to its base (a's first line isn't c's): refused
     let elsewhere = code_review(
         at_commit("a"),
         vec![stored(Some(&object("a")), &Patch(patch_of(&working)))],
     );
     assert!(RoundTrees::new(&elsewhere).tree(&vcs, 1).is_err());
-    // No such round
     assert!(matches!(
         RoundTrees::new(&elsewhere).tree(&vcs, 9),
         Err(Error::NotFound(_))
@@ -312,9 +291,7 @@ fn a_view_from_the_base_starts_at_the_reviews_baseline_or_no_files() {
     .unwrap();
     assert_eq!(view.before, Rev::of(&id("a")));
     assert_eq!(view.after, Rev::of(&tree_id(&id("b"))));
-    // What the two differ in, atm's task folder left out
     assert_eq!(paths(&view), ["a.rs"]);
-    // Files reviewed whole: from no files
     repo.working = FakeRepository::with_files(&[("plan.md", "plan\n")]).working;
     let vcs = repo.handle();
     let plan = from_files(
@@ -350,7 +327,6 @@ fn a_view_with_a_files_round_spans_only_the_files_it_names() {
     )
     .unwrap();
     let r = files_review(&[&first, &second]);
-    // Round 2 names a.md only: b.md, which its tree hasn't, isn't shown deleted
     let view = between(&vcs, &RoundTrees::new(&r), RoundStart::Base, 2).unwrap();
     assert_eq!(paths(&view), ["a.md"]);
     assert!(view.diff.patch.contains("+A\n"), "{}", view.diff.patch);
@@ -371,7 +347,6 @@ fn a_view_since_a_round_needs_an_earlier_round() {
     let view = between(&vcs, &trees, RoundStart::Round(1), 2).unwrap();
     assert_eq!(view.before, Rev::of(&tree_id(&id("b"))));
     assert_eq!(paths(&view), ["b.rs"]);
-    // A round the review hasn't
     let none = commit_review("a", &[]);
     assert!(matches!(
         between(&vcs, &RoundTrees::new(&none), RoundStart::Base, 1),
@@ -379,7 +354,6 @@ fn a_view_since_a_round_needs_an_earlier_round() {
     ));
 }
 
-/// The new round of a review whose round 1 is `a..b`: a range to `c`, as `from_range` makes it (its base given apart)
 fn next_range() -> Increment {
     Increment {
         version: at_commit("c"),
@@ -392,7 +366,6 @@ fn next_range() -> Increment {
 #[test]
 fn a_new_round_that_doesnt_follow_on_says_nothing_of_its_start() {
     let vcs = history().handle();
-    // No round before, a working round before, a files round now, another repository, a range's base not given
     let b = object("b");
     let after_working = code_review(
         at_commit("a"),
@@ -436,12 +409,10 @@ fn a_range_from_elsewhere_says_it_is_recorded_from_where_the_round_before_ended(
             short(id("b").as_str())
         )
     );
-    // Following on: no words
     assert_eq!(
         range_moved(&vcs, &r, &next_range(), Some(&object("b"))),
         None
     );
-    // The round before's commit not here: no words either
     let elsewhere = commit_review("a", &["gone"]);
     assert_eq!(
         range_moved(&vcs, &elsewhere, &next_range(), Some(&object("x"))),
@@ -449,8 +420,6 @@ fn a_range_from_elsewhere_says_it_is_recorded_from_where_the_round_before_ended(
     );
 }
 
-/// ADR-018 §2, §4.3: every commit of the range is in the round, another task's made meanwhile too (attribution shows
-/// its lines as that task's)
 #[test]
 fn other_work_in_the_range_is_in_the_round() {
     let mut repo = FakeRepository::default();
@@ -481,7 +450,6 @@ fn other_work_in_the_range_is_in_the_round() {
 
 #[test]
 fn a_range_whose_previous_repository_cant_be_had_says_nothing_of_its_start() {
-    // The review's submodule isn't here
     let mut in_lib = commit_review("a", &["b"]);
     in_lib.submodule = Some(atm_common::ProjectPath::parse("lib").unwrap());
     let new = Increment {
@@ -515,7 +483,6 @@ fn an_anchor_on_an_earlier_round_is_followed_through_the_change_between_the_tree
     let mut repo = FakeRepository::default();
     repo.commit_on_head("a", "a", &[("a.rs", Some(b"1\n2\n3\n4\n5\n"))]);
     repo.commit_on_head("b", "b", &[("a.rs", Some(b"1\n2\n3\n4\nfive\n"))]);
-    // Two lines added above line 5
     repo.commit_on_head("c", "c", &[("a.rs", Some(b"x\ny\n1\n2\n3\n4\nfive\n"))]);
     let r = commit_review("a", &["b", "c"]);
     let trees = RoundTrees::new(&r);
@@ -524,12 +491,10 @@ fn an_anchor_on_an_earlier_round_is_followed_through_the_change_between_the_tree
         place(&repo.handle(), &trees, &at, 1, 2).unwrap(),
         Placement::At((7, 7))
     );
-    // The same round: where it was
     assert_eq!(
         place(&repo.handle(), &trees, &at, 1, 1).unwrap(),
         Placement::At((5, 5))
     );
-    // About a whole file: wherever it is
     let whole = crate::code_review::ChainPlace {
         anchor: crate::code_review::Anchor::Review,
         snippet: None,
@@ -541,8 +506,6 @@ fn an_anchor_on_an_earlier_round_is_followed_through_the_change_between_the_tree
     );
 }
 
-/// ATM-1071: a commit round's tree is its commit's; a view from the base starts at the review's baseline (ADR-018 §7),
-/// one since a round at that round's tree; an anchor follows through them
 #[test]
 fn a_commit_rounds_tree_is_its_commits_and_a_view_from_the_base_starts_at_its_baseline() {
     let vcs = history().handle();
@@ -562,7 +525,6 @@ fn a_commit_rounds_tree_is_its_commits_and_a_view_from_the_base_starts_at_its_ba
     );
 }
 
-/// After a commit round, a new range is recorded from its commit
 #[test]
 fn a_range_after_a_commit_round_is_recorded_from_its_commit() {
     let vcs = history().handle();
@@ -576,8 +538,6 @@ fn a_range_after_a_commit_round_is_recorded_from_its_commit() {
     assert!(said.contains("not where round 1 ended"), "{said}");
 }
 
-/// A live review's working copy as its one round (ATM-1123): its change on its baseline, binary files left out, its
-/// chains kept
 #[test]
 fn a_live_reviews_working_copy_is_its_one_round() {
     let mut repo = history();
@@ -606,7 +566,6 @@ fn a_live_reviews_working_copy_is_its_one_round() {
     assert_eq!(paths(&view), ["a.rs"]);
 }
 
-/// A version counting how often its files are made.
 #[derive(Debug, Clone)]
 struct CountedVersion {
     inner: Box<dyn CodeVersion>,
@@ -640,8 +599,6 @@ impl CodeVersion for CountedVersion {
     }
 }
 
-/// ATM-1134: a page asks for the same rounds' trees for its view and each chain; through `RoundTrees` each round's
-/// files are made once, however often they are asked for
 #[test]
 fn round_trees_make_each_rounds_tree_once_however_often_it_is_asked_for() {
     let vcs = history().handle();

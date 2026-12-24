@@ -1,7 +1,3 @@
-//! What only the JSON-in-git store has (ADR-003 §4, `project.store_maintenance()`): atm-db's `StoreMaintenance`, the
-//! types it answers with, which the CLI's `atm db` group reaches here, never through atm-db; and the merge driver git
-//! runs, which sends a review's files to the review merge and the store's to the store's.
-
 use std::path::Path;
 
 pub use atm_db::readme::ReadmeState;
@@ -15,9 +11,6 @@ use atm_common::{PathText, Result};
 
 use crate::project::ProjectRuntime;
 
-/// The task UUIDs on the project's base branch for git's merge of the store file `path` (the store's to read from its
-/// files), `origin/<base>` asked of `git` in `here`, where git runs the merge driver (the working copy's top); none
-/// when git has no such branch here.
 fn tasks_on_base_branch(ours: &Path, path: Option<&str>, here: &Path, git: Git) -> Vec<String> {
     let vcs = atm_vcs::GitVcs::with_git(here, git);
     atm_db::tasks_on_base_branch(
@@ -48,7 +41,6 @@ pub fn merge_versions(
     })
 }
 
-/// [`merge_versions`], the task UUIDs on the base branch from `on_base` (asked only for a task file).
 fn merge_versions_on(
     base: &Path,
     ours: &Path,
@@ -64,7 +56,6 @@ fn merge_versions_on(
         std::fs::read_to_string(p)
             .map_err(|e| atm_common::Error::failed(format!("{}: {e}", p.shown())))
     };
-    // The base is empty when both branches added the file
     let (b, o, t) = (
         std::fs::read_to_string(base).unwrap_or_default(),
         read(ours)?,

@@ -1,8 +1,3 @@
-//! What the dashboard and atm say to each other, as TypeScript: the requests the page sends (ATM-1195) and the answers
-//! it reads (ATM-1197), the app's commands and the REST routes alike. Written by `src/bin/export-types.rs`
-//! (`cargo make types`) into `.generated/dashboard/api.ts` (the dashboard's `$generated/api`) before the dashboard is
-//! built, so the page is checked against what atm reads and writes. Each type named here brings the types it holds.
-
 use atm_common::document::{Document, DocumentList};
 use atm_common::workspace_record::{AddedProject, PrunedProjects, RemovedProject};
 use atm_common::{API_VERSION, Claim, Customization};
@@ -44,7 +39,6 @@ use crate::workspaces::{
     WorkspaceList, WorkspaceMembers, WorkspaceProjects, WorktreeList,
 };
 
-/// The top of the file written: what made it, and that it isn't edited.
 const HEADER: &str = "// What the dashboard and atm say to each other, written by `cargo make types` from atm-lib's types (ATM-1195).\n\
                       // Generated, never committed and never edited: change the Rust types instead.";
 
@@ -52,7 +46,6 @@ const HEADER: &str = "// What the dashboard and atm say to each other, written b
 #[must_use]
 pub fn page_types() -> Types {
     Types::default()
-        // The requests
         .register::<NewTask>()
         .register::<StatusMove>()
         .register::<TaskEditRequest>()
@@ -71,7 +64,6 @@ pub fn page_types() -> Types {
         .register::<CommentUpdate>()
         .register::<NewDraft>()
         .register::<DraftUpdate>()
-        // The answers
         .register::<WorkspaceList>()
         .register::<WorkspaceMembers>()
         .register::<WorkspaceProjects>()
@@ -145,10 +137,7 @@ pub fn page_typescript() -> atm_common::Result<String> {
     ))
 }
 
-/// [`page_types`] as TypeScript.
 fn types_typescript() -> atm_common::Result<String> {
-    // atm's counts, sizes and times in ms (usize, i64) as JavaScript's number, which holds them exactly: none comes
-    // near 2^53. specta refuses them otherwise, for numbers that could
     let types = specta_util::Remapper::new()
         .dangerous_bigints_as_number()
         .remap_types(page_types());

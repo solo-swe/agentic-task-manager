@@ -1,7 +1,3 @@
-//! An inbox item as atm gives it out (docs/inbox-design.md §5): after a move, named with its project's key; where it
-//! is listed and shown, also with what the tasks it became are now and where its thread stands. None of that is
-//! stored: the file keeps the item alone.
-
 use serde::{Serialize, Serializer};
 
 use super::{InboxItem, ReplyKind, item_key};
@@ -20,10 +16,8 @@ pub enum TaskState {
         found: bool,
         name: String,
         status: Option<StatusId>,
-        /// Its status's kind; an archived task is done, unless skipped.
         kind: Option<Kind>,
         archived: bool,
-        /// Its sprint, when it is in one (ATM-798).
         #[serde(skip_serializing_if = "Option::is_none")]
         sprint: Option<SprintId>,
     },
@@ -31,7 +25,6 @@ pub enum TaskState {
     Elsewhere {
         key: TaskHandle,
         found: bool,
-        /// That project's name.
         project: Option<String>,
         name: Option<String>,
         status: Option<StatusId>,
@@ -130,8 +123,6 @@ impl ChangedItem {
     }
 }
 
-/// An item as a command that changed it gives it out: the file's fields, then its name with its project's key (`key`,
-/// `ATM-IN-15`, ATM-831), which is derived and never stored.
 #[derive(Serialize)]
 struct NamedItem<'a> {
     #[serde(flatten)]
@@ -168,8 +159,6 @@ impl ShownItem {
     }
 }
 
-/// An item where atm lists and shows it, none of it stored but the item: the file's fields with each question's
-/// `open`, its `key`, its `task_states` when they were read (ATM-773), and where its thread stands (ATM-810).
 #[derive(Serialize)]
 struct ItemPage<'a> {
     #[serde(flatten)]
@@ -194,7 +183,6 @@ impl Serialize for ShownItem {
     }
 }
 
-// Their TypeScript types, as their `Serialize` writes them
 const _: () = {
     #[derive(Serialize, specta::Type)]
     #[serde(rename = "ChangedItem")]

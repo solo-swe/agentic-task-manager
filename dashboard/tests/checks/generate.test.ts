@@ -1,5 +1,4 @@
 // @vitest-environment node
-// build/generate.ts: the dashboard's vocabularies from atm-common's vocabularies.json (T-477)
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';

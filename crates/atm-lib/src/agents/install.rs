@@ -1,6 +1,3 @@
-//! The skills written and linked or copied where each harness reads them, what was written recorded, and removed by
-//! that record.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -37,7 +34,6 @@ pub(super) fn lexists(path: &Path) -> bool {
 
 fn remove(path: &Path) -> Result<()> {
     if is_link(path) || path.is_file() {
-        // A link to a folder is a directory entry on Windows
         fs::remove_file(path)
             .or_else(|_| fs::remove_dir(path))
             .map_err(io(path))
@@ -164,7 +160,6 @@ impl Harnesses {
     }
 }
 
-/// [`Harnesses::install`], in its folders.
 pub(super) fn install_skills(
     folders: &UserFolders,
     harness: Option<&str>,
@@ -207,7 +202,6 @@ pub(super) fn install_skills(
             } else {
                 remove(&path)?;
                 fs::create_dir_all(&folder).map_err(io(&folder))?;
-                // No links here (a file system or platform without them): a copy does
                 if how == SkillCopy::Link {
                     how = link(&source, &path).map_or(SkillCopy::Copy, |()| SkillCopy::Link);
                 }
@@ -241,16 +235,13 @@ pub(super) fn install_skills(
     Ok(SkillInstallReport { written, refused })
 }
 
-/// [`Harnesses::uninstall`], in its folders.
 fn uninstall_skills(
     folders: &UserFolders,
     harness: Option<&str>,
     project_dir: Option<&Path>,
 ) -> Result<Vec<String>> {
     let wanted: Vec<&str> = to_uninstall(harness)?.into_iter().map(|h| h.id).collect();
-    let project =
-        // `/`: the paths recorded are as atm shows them, on every platform
-        project_dir.map(|p| format!("{}/", absolute(p).shown()));
+    let project = project_dir.map(|p| format!("{}/", absolute(p).shown()));
     let mut removed = Vec::new();
     let mut kept = Vec::new();
     for entry in SkillRecord::read(folders).into_entries() {

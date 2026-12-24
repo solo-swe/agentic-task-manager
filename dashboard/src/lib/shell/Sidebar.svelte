@@ -1,14 +1,4 @@
 <script lang="ts">
-  // The atm app's sidebar in the tab-focused layout (ATM-807, docs/tab-focused-layout-design.md §5.1): the window's
-  // tabs, after Arc's. From the top: the window's controls (Back and Forward, the sidebar button), the Projects rows
-  // (ATM-904, docs/ui-simplification-design.md §3.1: the workspace's projects in its order, then All Projects, each a
-  // tab that is always there; dragged, or ⌥↑ ⌥↓, to reorder), New Tab, the Pinned tabs, a line, the Open ones. A row is a tab: its page's icon and title, its project's color at its left edge, the
-  // page's badge, × on hover; a click shows it, a drag moves it within its section or into the other, a right-click has
-  // its menu (Pin or Unpin among it; ui/AppContextMenu). Pinned takes at most half the height, then scrolls itself; Open
-  // scrolls in the rest. At its bottom, with the Workspaces feature on (ATM-964), the workspaces' switcher (ATM-843);
-  // a two-finger swipe sideways on it switches
-  // too. Hidden, it leaves a rail of the tabs' icons (ATM-771), the workspace's mark at its bottom: pointing at it shows
-  // the sidebar over the page. Its edge resizes it, kept in the preferences, as is whether it is shown.
   import { onMount } from 'svelte';
   import { appShell, onBarMouseDown, type AppShell } from '../api/shell';
   import { ALL_PROJECTS_ROW, appTabs, tabProject, type AppTab } from '../app-tabs.svelte';
@@ -49,18 +39,13 @@
 
   const MIN = 180;
   const MAX = 420;
-  /** The rail's width, while the sidebar is hidden (ATM-771) */
   const RAIL = 44;
   const tabs = tabActions();
 
   let width = $state(Math.min(MAX, Math.max(MIN, getPref('sidebarWidth', 240))));
 
-  // Hidden, the sidebar is a rail of icons (ATM-771): the pointer over it, or the keyboard's focus in it, shows the
-  // whole sidebar over the page until both have left it; nothing is kept
   let hovering = $state(false);
   let focused = $state(false);
-  // The pointer shows it once it rests on the rail a moment, so a quick click on a rail icon shows that tab rather than
-  // landing on the sidebar shown over it
   const HOVER_DELAY = 250;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   function onzoneenter() {
@@ -78,8 +63,6 @@
     if (!hovering) clearTimeout(hoverTimer);
   }
   const peeking = $derived(!dashboard.sidebarOpen && (hovering || focused));
-  // One scroll position (ATM-893): the sidebar shown over the rail opens scrolled as the rail is, and leaves the rail
-  // scrolled as it was
   let railEl = $state<HTMLElement>();
   let sidebarEl = $state<HTMLElement>();
   const scrolled = (nav: HTMLElement) => [
@@ -97,12 +80,10 @@
     if (!peeking || !railEl || !sidebarEl) return;
     const [rail, sidebar] = [railEl, sidebarEl];
     copyScroll(rail, sidebar);
-    // Back, while the sidebar is still there to read (a removed one reads as at its top)
     return () => {
       if (sidebar.isConnected) copyScroll(sidebar, rail);
     };
   });
-  // A focus a click gives isn't the keyboard's: it would hold the sidebar shown after the pointer left
   let byPointer = false;
   function onfocusin() {
     if (!byPointer) focused = true;
@@ -120,23 +101,15 @@
     }
   }
 
-  // The workspace's tabs, as the window shows them (ATM-842)
   const sections = $derived(tabSections(appTabs.shown));
-  /** Whether the rows' badges count the inbox's questions: with the Inbox on (ATM-964) */
   const inboxOn = $derived(featureOn(customization.value, 'inbox'));
-  // What the project rows count as waiting for you, as Settings chose; none while it leaves the count off them
-  // (ATM-1094)
   const rowChoice = $derived(dashboard.needsYouTab ? dashboard.needsYouChoice : null);
-  /** Whether the workspaces show at its foot, and a swipe switches them: with the Workspaces feature on (ATM-964) */
   const workspacesOn = $derived(featureOn(customization.value, 'workspaces'));
-  // Settings ▸ Features ▸ Frozen tabs (ATM-1153): off, no snowflake, and a tab frozen before shows as live
   const frozenOn = $derived(featureOn(customization.value, 'frozen_tabs'));
   const currentWorkspace = $derived(
     dashboard.workspaces.find((w) => w.id === dashboard.workspace) ?? { id: dashboard.workspace, projects: 0 },
   );
 
-  // A two-finger swipe sideways on the sidebar switches to the next workspace or the one before (ATM-843), once per
-  // swipe, not past either end
   const swipe = new Swipe();
   function onwheel(e: WheelEvent) {
     if (!workspacesOn) return;
@@ -149,7 +122,6 @@
     );
     if (to) dashboard.openWorkspace(to);
   }
-  // Each project's color, as All projects' board gives it (ATM-795): the mark at a row's left edge
   const colors = $derived(
     projectColors(
       dashboard.projects.map((p) => p.id),
@@ -157,25 +129,20 @@
     ),
   );
 
-  /** How a row names a project: its key, else its name as its page titles it (as the strip's tabs, T-525) */
   function naming(id: string): ProjectNaming | undefined {
     const listed = dashboard.projects.find((p) => p.id === id);
     const machine = remoteHome(id)?.machineName;
     return listed ? { key: listed.summary?.key, name: dashboard.nameOf(id) ?? listed.name, machine } : undefined;
   }
-  /** How a tab names its project, as Settings ▸ Sidebar asks (ATM-1091) */
   const tabNamingOf = (id: string) => tabNaming(naming(id), dashboard.sidebarProjectName);
   const shownOf = (tab: AppTab) => tabTitle(tab.address, tabNamingOf, firstProjectTab(customization.value));
 
-  // Settings ▸ Sidebar's tab layouts, one for Pinned and one for Open (ATM-1091, ATM-1151): grouped, a section's tabs
-  // are under a header per project, in the order of their project's first tab, each titled without its project
   const pinnedGrouped = $derived(dashboard.sidebarTabLayouts.pinned === 'grouped');
   const openGrouped = $derived(dashboard.sidebarTabLayouts.open === 'grouped');
   const groupedIn = (pinned: boolean) => (pinned ? pinnedGrouped : openGrouped);
   const projectOfTab = (tab: AppTab) => tabProject(tab.address);
   const pinnedShown = $derived(pinnedGrouped ? groupedOrder(sections.pinned, projectOfTab) : sections.pinned);
   const openShown = $derived(openGrouped ? groupedOrder(sections.open, projectOfTab) : sections.open);
-  /** A group's header: its project's name as the rows give it, `Other` over the tabs of none (All Projects', Settings) */
   function groupName(id: string | null): string {
     if (id === null) return 'Other';
     const listed = dashboard.projects.find((p) => p.id === id);
@@ -183,8 +150,6 @@
       ? rowLabel(listed.summary?.key, dashboard.nameOf(id) ?? listed.name, dashboard.sidebarProjectName)
       : id;
   }
-  /** The header over the tab at `index` of Pinned's (`pinned`) or Open's `list`, when grouped: at its group's first
-   * tab; none otherwise */
   function groupHeaderAt(
     list: AppTab[],
     index: number,
@@ -194,17 +159,12 @@
     if (!groupedIn(pinned) || (index > 0 && projectOfTab(list[index - 1]) === project)) return null;
     return { project, name: groupName(project) };
   }
-  /** A tab's title where it is shown, in Pinned (`pinned`) or Open: grouped, under its project's header, without the
-   * project it starts with; a tab of no project keeps its whole title (`All - Overview`) */
   function shownTitle(tab: AppTab, pinned: boolean): string {
     const title = shownOf(tab).title;
     const id = projectOfTab(tab);
     return groupedIn(pinned) && id !== null ? groupedTitle(title, scopeName(id, tabNamingOf(id))) : title;
   }
-  // Settings ▸ Sidebar's tab size (ATM-1110): as cards, a tab says under its id line the title of what it shows and
-  // its status, from what the page has of its project (lib/tab-cards.ts); one it has nothing of stays one line
   const cardSources: CardSources = {
-    // atm's answer for the task (ATM-1239), labeled by its project's vocabulary; none for a project not loaded
     task: (project, ref) => {
       const vocab = dashboard.cardVocab(project);
       return vocab ? taskCards.of(project, ref, vocab, dashboard.loadedAt) : null;
@@ -214,13 +174,10 @@
   };
   const cardOf = (tab: AppTab): TabCard | null =>
     dashboard.sidebarTabSize === 'card' ? tabCard(tab.address, cardSources) : null;
-  /** The project a tab shows when the workspace shown doesn't list it (a link followed from another workspace's
-   * project, ATM-845): its row shows the project's own mark, and its right-click offers to add it */
   function foreignOf(tab: AppTab): string | null {
     const id = tabProject(tab.address);
     return id !== null && dashboard.projectsLoaded && !dashboard.projects.some((p) => p.id === id) ? id : null;
   }
-  /** A tab's project color at its left edge, with Settings ▸ Sidebar's color stripe on (ATM-1091) */
   function colorOf(tab: AppTab): string | undefined {
     if (!dashboard.sidebarStripe) return undefined;
     const id = tabProject(tab.address);
@@ -228,32 +185,21 @@
     return index === undefined ? undefined : projectColor(index);
   }
 
-  /** The project a row is the row of; none for All Projects, or one no longer listed */
   const rowProject = (tab: AppTab): ProjectEntry | undefined => dashboard.projects.find((p) => p.id === tab.home);
-  /** A row's name (docs/ui-simplification-design.md §3.1): `ATM · Agentic Task Manager`, the key first when it has one */
   function rowName(tab: AppTab): string {
     if (tab.home === ALL_PROJECTS_ROW) return 'All Projects';
     const project = rowProject(tab);
     if (!project) return tab.home ?? '';
     const listed = dashboard.nameOf(project.id) ?? project.name;
-    // Under its machine's header (ATM-1092), a remote project's name doesn't repeat the machine
     const machine = remoteHome(project.id)?.machineName;
     const name = machine ? withoutMachine(listed, machine) : listed;
     return rowLabel(project.summary?.key, name, dashboard.sidebarProjectName);
   }
-  /** The projects' rows, All Projects left out: those that move */
   const projectRows = $derived(sections.rows.filter((t) => t.home !== ALL_PROJECTS_ROW));
-  /** Their projects, in the rows' order */
   const rowIds = $derived(projectRows.map((t) => t.home ?? ''));
-  /** Which rows a row moves among (ATM-1092): the local ones, or its machine workspace's; none for All Projects and
-   * the rows of all of a machine workspace's. Asked when needed, as the remote projects' homes are set with the list */
   const groupOf = () => moveGroupOf(remoteHome, wholeSources(dashboard.remote));
-  /** What a move said, for a screen reader (the section's live region) */
   let announced = $state('');
 
-  /** Row `tab`'s project before row `before`'s project (last of its group for none), in the workspace's own order:
-   * atm keeps it, a remote project's within its machine's group, and the rows follow the list it gives (the layout's
-   * sync) */
   async function moveRow(tab: AppTab, before: string | null) {
     if (tab.home === undefined || tab.home === ALL_PROJECTS_ROW) return;
     const home = remoteHome(tab.home);
@@ -272,7 +218,6 @@
     announced = next ? `${rowName(tab)} moved before ${rowName(next)}` : `${rowName(tab)} moved to the end`;
     await dashboard.loader.reload();
   }
-  /** ⌥↑ and ⌥↓ on a row move it a place up or down */
   function onrowkeydown(e: KeyboardEvent, tab: AppTab) {
     if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || tab.home === undefined) return;
     e.preventDefault();
@@ -280,15 +225,11 @@
     if (to) void moveRow(tab, to.before);
   }
 
-  // Whether macOS's traffic lights sit over its top strip (they are at the window's left end)
   let shell = $state<AppShell | null>(null);
   onMount(() => {
     void appShell().then((s) => (shell = s));
   });
 
-  // The page leaves room for it: the title bar and the page shift by its width (app.css, --sidebar-offset); hidden, the
-  // page leaves the rail's (--sidebar-rail), which is under the title bar, so the bar keeps the window's width. Shown
-  // over the page from the rail, it takes no more room
   $effect(() => {
     const style = document.documentElement.style;
     style.setProperty('--sidebar-offset', dashboard.sidebarOpen ? `${width}px` : '0px');
@@ -299,28 +240,19 @@
     };
   });
 
-  /** A middle click closes the tab, as in a browser's strip */
   function onrowauxclick(e: MouseEvent, tab: AppTab) {
     if (e.button !== 1) return;
     e.preventDefault();
     tabs.close(tab.id);
   }
 
-  // Dragging a row (CR-214): within its section, or into the other (pinning or unpinning it), with the pointer, as the
-  // strip's tabs are (T-532): WebKit, the app's webview, never starts HTML5 drag and drop from a button, and the
-  // window's own drop handling shows a copy cursor over it. Over a row's upper half, it lands before that row; over its
-  // lower half, after it; over a section's free space, at its end
   const THRESHOLD = 5;
   let press: { id: string; y: number; pointer: number } | null = null;
   let dragged = $state<string | null>(null);
-  /** Where a dragged row would land: in Projects (`rows`, a project's row among the projects' only), Pinned or Open */
   type DropTarget = { section: 'rows' | 'pinned' | 'open'; at: number };
   let over = $state<DropTarget | null>(null);
-  /** A drag just ended: the click the browser may send after it isn't a select */
   let justDragged = false;
 
-  /** Where row `id` dropped at the point (`x`, `y`) would go, or none outside the sections it can go to: a project's
-   * row among the projects' rows, a tab in Pinned or Open */
   function targetAt(id: string, x: number, y: number): DropTarget | null {
     const hit = document.elementFromPoint(x, y);
     const sectionEl = hit?.closest<HTMLElement>('.app-sidebar-section');
@@ -337,13 +269,10 @@
       return !groupedIn(section === 'pinned') || groupedPlace(id, section === 'pinned', at) !== null
         ? { section, at }
         : null;
-    // A project's row lands only within its group (ATM-1092)
     const home = projectRows.find((t) => t.id === id)?.home ?? '';
     return dropsInGroup(rowIds, home, at, groupOf()) ? { section, at } : null;
   }
 
-  // A press follows the pointer on the window until it is let go: wherever the pointer goes, over a row, a section's
-  // free space or out of the sidebar
   function onrowpointerdown(e: PointerEvent, tab: AppTab) {
     if (e.button !== 0) return;
     justDragged = false;
@@ -376,7 +305,6 @@
     justDragged = true;
     if (!target) return;
     if (target.section === 'rows') {
-      // Before the row it lands above in its group, itself aside, or last of its group; nowhere new, no move
       const tab = projectRows.find((t) => t.id === id);
       const to = tab?.home === undefined ? null : rowDrop(rowIds, tab.home, target.at, groupOf());
       if (tab && to) void moveRow(tab, to.before);
@@ -390,11 +318,8 @@
     }
     const list = pinned ? sections.pinned : sections.open;
     const from = list.findIndex((t) => t.id === id);
-    // Within its own section, a row moved down leaves a gap above where it lands
     tabs.place(id, pinned, from >= 0 && from < target.at ? target.at - 1 : target.at);
   }
-  /** Where tab `id` dropped at `at` in grouped Pinned or Open goes among that section's other tabs: within its
-   * project's group there, between groups when it has none; none inside another project's group (ATM-1091) */
   function groupedPlace(id: string, pinned: boolean, at: number): number | null {
     const tab = [...sections.pinned, ...sections.open].find((t) => t.id === id);
     if (!tab) return null;
@@ -414,7 +339,6 @@
     tabs.select(tab.id);
   }
 
-  // The edge: dragged, or the arrows with it focused, resizes the sidebar
   function resize(to: number) {
     width = Math.min(MAX, Math.max(MIN, Math.round(to)));
     setPref('sidebarWidth', width);

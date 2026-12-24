@@ -8,14 +8,8 @@ import {
   unsentKeys,
 } from '../../src/lib/reviews/unsent';
 
-// What is being written and not sent, kept outside its box (lib/reviews/unsent.ts, ATM-732)
-
-/** The page, faked: which element has the focus */
 const page = { activeElement: null as FakeBox | null };
 
-/** A textarea, faked: its text and cursor, whether it is on the page, the focus, and its listeners. Typing puts the
- * cursor at the end, as the browser does; focusing another element blurs this one; removed with the focus, it is
- * blurred too (browsers that do) */
 class FakeBox {
   selectionStart: number;
   selectionEnd: number;
@@ -45,7 +39,6 @@ class FakeBox {
     this.selectionStart = start;
     this.selectionEnd = end;
   }
-  /** What a reader typing leaves: the text, the cursor at its end, an input event */
   type(text: string) {
     this.value = text;
     this.selectionStart = this.selectionEnd = text.length;
@@ -84,7 +77,6 @@ describe('keepsUnsent', () => {
     el.setSelectionRange(2, 3);
     el.fire('select');
     expect(unsent('reply:c1')).toEqual({ text: 'Half', start: 2, end: 3, focused: true });
-    // The cursor moved by a key or the pointer is kept too
     for (const [event, at] of [
       ['keyup', 1],
       ['pointerup', 4],
@@ -114,7 +106,6 @@ describe('keepsUnsent', () => {
     first.type('Half a reply');
     first.setSelectionRange(4, 4);
     first.fire('select');
-    // Removed while it had the focus: kept as focused
     first.remove();
     const again = box('Half a reply');
     attach(keepsUnsent('reply:c1', focus), again);
@@ -156,7 +147,6 @@ describe('keepsUnsent', () => {
     expect(focus).toHaveBeenCalledTimes(1);
     detach();
     expect(undo).toHaveBeenCalled();
-    // Something kept for another text: a box opened anew, not the one remade
     const el = box();
     attach(keepsUnsent('reply:c2'), el);
     el.type('kept');

@@ -1,5 +1,3 @@
-// Who created, started and completed a task (docs/v4/data-model.md §4.1, dashboard D-4.5). An actor whose name starts
-// with an agent harness's prefix is an agent; anyone else is a person.
 import { taskNotes } from './notes';
 import type { Task } from './types';
 import { startedBy } from './work';
@@ -18,10 +16,6 @@ export function approvedBy(task: Task): string | undefined {
   return completed && started && completed !== started ? completed : undefined;
 }
 
-/**
- * Who acted, with the person behind it (ATM-900) by name when it isn't the same: "claude:a (Ana Lima)", "Ana Lima";
- * the email is never shown.
- */
 function withPerson(actor: string | undefined, person: { name: string } | undefined): string | undefined {
   const name = person?.name || undefined;
   if (actor && name && name !== actor) return `${actor} (${name})`;

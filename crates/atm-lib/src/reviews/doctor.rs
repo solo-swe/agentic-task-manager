@@ -1,5 +1,3 @@
-//! `atm doctor`'s checks of the reviews and the tasks they name, and what a task's move to review asks of them.
-
 use atm_common::{ProjectRecord, ReviewState, Task, TaskHandle, TaskId, Vocabulary};
 
 use super::{
@@ -7,7 +5,6 @@ use super::{
     names_task, store, task_reference,
 };
 
-/// The states of a review a task waits on (ATM-770): waiting, live, or sent back (a draft puts no task in review)
 const AWAITED: [Status; 3] = [Status::Waiting, Status::Live, Status::ChangesRequested];
 
 /// The references of the reviews a task waits on (ATM-770): those waiting, live or sent back that name task `id` (as
@@ -28,9 +25,6 @@ pub fn awaited_reviews(project: &Project, id: &TaskId) -> atm_common::Result<Vec
         .collect())
 }
 
-/// The tasks stranded in review (ATM-770): in review, their review not decided, and no review they wait on (`listed`
-/// of `reviews`), so nothing in the dashboard decides them (an agent asked for one without a code review, before atm
-/// refused that). Those in `warned` are named already.
 fn stranded(
     project: &Project,
     record: &ProjectRecord,
@@ -69,16 +63,10 @@ fn stranded(
     found
 }
 
-/// The reviews left open by a decision made outside them (ATM-967, docs/task-review-state-machine.md §6.4): waiting (a
-/// live review covers no task), every task they name has left review since it opened (to do, blocked, finished), each decided on the task
-/// (its `reviews` record ends after the review opened), so nothing will ever decide them. Each with the command that
-/// ends it, as its tasks were decided: approved, when every one of them was approved; else closed. atm never decides
-/// a review itself (I23): the warning names the person's command.
 fn left_open(project: &Project, record: &ProjectRecord, listed: &[ReviewModel]) -> Vec<String> {
     let Ok(vocab) = Vocabulary::of_record(record) else {
         return Vec::new();
     };
-    // A task by the key a review names it with, as stored
     let stored = |key: &TaskHandle| {
         let id = project.resolve_task(&key.to_string()).ok()?;
         record.tasks().iter().find(|t| t.id() == Some(&id))
@@ -89,7 +77,6 @@ fn left_open(project: &Project, record: &ProjectRecord, listed: &[ReviewModel]) 
         if data.status != Status::Waiting || review.covers().is_empty() {
             continue;
         }
-        // Each task's outcome decided since the review opened; none when one hasn't been, or is still at work
         let outcomes: Option<Vec<String>> = review
             .covers()
             .iter()
@@ -161,11 +148,7 @@ pub fn check(project: &Project, record: &ProjectRecord) -> (Vec<String>, Vec<Str
             refs.join(" and ")
         ));
     }
-    // A decision that didn't reach a task still waiting on it (an atm before ATM-594 named a provisional key with its
-    // `~`): the review's decision, the user's, is recorded on the task with the command named (I23: never by atm). A
-    // task follows its latest review (§3.8): the reviews are listed newest first, and only a task's first counts
     let mut followed = std::collections::HashSet::new();
-    // The tasks warned of here: the stranded-task warning below doesn't name them again
     let mut warned = std::collections::HashSet::new();
     for review in &listed {
         let latest: Vec<&TaskHandle> = review

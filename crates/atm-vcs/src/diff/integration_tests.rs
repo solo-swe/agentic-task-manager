@@ -1,9 +1,6 @@
-//! Diffs of throwaway repositories, through git.
-
 use super::ChangedFile;
 use crate::{GitVcs, Rev};
 
-/// A revision, by a name the test gives.
 fn rev(name: &str) -> Rev {
     Rev::new(name).unwrap()
 }
@@ -15,7 +12,6 @@ impl Drop for Repo {
     }
 }
 fn repo() -> (Repo, GitVcs) {
-    // A count too: tests run at once, and two can start in the same nanosecond
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -27,7 +23,6 @@ fn repo() -> (Repo, GitVcs) {
         std::process::id()
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    // Without Windows' `\\?\` prefix, as atm and git name the folder (a submodule's URL too)
     let dir = atm_common::pathtext::canonical(&dir).unwrap();
     let vcs = crate::integration_tests::on_system_git(&dir);
     git(&vcs, &["init", "-q"]);
@@ -149,7 +144,6 @@ fn git_gets_revisions_never_as_options() {
     write(&vcs, "a.txt", "a\n");
     git(&vcs, &["add", "-A"]);
     git(&vcs, &["commit", "-q", "-m", "a"]);
-    // A revision that would be an option to git is no Rev, so none reaches a diff (ATM-659)
     for bad in ["--output=x", "-p", ""] {
         assert!(matches!(Rev::new(bad), Err(Error::Invalid(_))), "{bad}");
     }
@@ -160,7 +154,6 @@ fn git_gets_revisions_never_as_options() {
     ));
 }
 
-/// ATM-670 (audit R14): without -z, git C-quoted a path with a tab or a quote ("a\tb.md"), and that was the name
 #[cfg(unix)]
 #[test]
 fn a_path_with_a_tab_a_quote_or_a_rename_is_listed_as_it_is() {
@@ -200,8 +193,6 @@ fn files_as_they_are_are_a_diff_from_nothing() {
     assert_eq!(diff.files[0].status, 'A');
 }
 
-/// A repository with the submodule `lib` (its own repository, one commit), committed: (the repo, its vcs, the
-/// submodule's repository, kept alive as long as the test, its vcs in the checkout).
 fn with_submodule() -> (Repo, GitVcs, Repo, GitVcs) {
     let (sub_repo, sub) = repo();
     write(&sub, "b.txt", "one\n");
@@ -226,7 +217,6 @@ fn with_submodule() -> (Repo, GitVcs, Repo, GitVcs) {
     (repo, vcs, sub_repo, checkout)
 }
 
-/// ATM-1027: a rebuilt tree leaves binary files out; `tree_with` takes them from the commit, changed, added or gone
 #[test]
 fn a_rebuilt_tree_takes_its_binary_files_from_the_commit() {
     let (_repo, vcs) = repo();
@@ -255,7 +245,6 @@ fn a_rebuilt_tree_takes_its_binary_files_from_the_commit() {
         vcs.tree_of(&head).unwrap(),
         "the head's tree, binary files and all"
     );
-    // A path the commit never had is only removed; none named, the tree as it was
     let without = vcs
         .tree_with(&Rev::of(&tree), &head, &["never.png".to_string()])
         .unwrap();
@@ -266,8 +255,6 @@ fn a_rebuilt_tree_takes_its_binary_files_from_the_commit() {
     );
 }
 
-/// CR-520: the whole change from one tree to another, binary files changed, added and gone with their bytes, rebuilds
-/// the second from the first; between the same tree, nothing
 #[test]
 fn a_whole_diff_rebuilds_the_tree_binary_files_and_all() {
     let (_repo, vcs) = repo();
@@ -350,7 +337,6 @@ fn a_submodules_repository_diffs_its_commits_with_the_projects_paths() {
             .collect::<Vec<_>>(),
         ["lib/b.txt", "lib/c.txt"]
     );
-    // Its round's files rebuild in its own repository, read and compared by the project's paths
     let tree = Rev::of(&sub.tree_after(Some(&base), &diff.patch, &[]).unwrap());
     assert_eq!(tree, Rev::of(&sub.tree_of(&head).unwrap()));
     assert_eq!(sub.file_in(&tree, "lib/b.txt").unwrap(), "one\ntwo\n");
@@ -368,7 +354,6 @@ fn a_submodules_repository_diffs_its_commits_with_the_projects_paths() {
         sub.diff_trees(&base, &tree, &["a.txt".into()]),
         Err(atm_common::Error::Invalid(_))
     ));
-    // Uncommitted changes in it, and its files as they are
     write(&lib, "b.txt", "one\ntwo\nthree\n");
     let working = sub.diff_working(&head, &[]).unwrap();
     assert_eq!(working.files[0].path, "lib/b.txt");
@@ -420,7 +405,6 @@ fn a_rounds_files_are_rebuilt_from_its_base_and_patch_and_two_rounds_compare() {
         between.contains("+four") && !between.contains("+TWO"),
         "{between}"
     );
-    // Files reviewed whole rebuild from nothing
     let empty = vcs.tree_after(None, "", &[]).unwrap();
     assert_eq!(empty, vcs.empty_tree().unwrap());
 }

@@ -1,9 +1,3 @@
-//! Keys that clash after a pull (ADR-009, ADR-017 §3): two clones gave the same number to two tasks while apart. Of
-//! two tasks with one number, the one with the higher item ID (the later in the record, which lists tasks in their
-//! items' order) takes the next free number, keeping its old key as an alias, so a reference to it still finds it
-//! once no other task holds that number. Every clone applies the rule alike, so two clones renumbering at once write
-//! the same values.
-
 use atm_common::keys::{keys_format, number_of};
 use atm_common::{ProjectRecord, TaskAlias};
 

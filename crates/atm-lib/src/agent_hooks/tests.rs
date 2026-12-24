@@ -1,6 +1,3 @@
-//! atm's hook in a project's Claude Code settings, in a test's own folder: added to each event once, removed by its
-//! own entries only, what is on said, and a settings file atm can't read or that isn't as it expects left alone.
-
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -27,13 +24,11 @@ fn a_hooks_input_is_its_event_session_and_folder_each_none_when_not_text() {
         HookInput::parse(r#"{"hook_event_name": 3, "session_id": null}"#),
         HookInput::default()
     );
-    // Not Claude Code's: none of them
     for text in ["", "nope", "[\"Stop\", \"s1\", \"/p\"]", "3"] {
         assert_eq!(HookInput::parse(text), HookInput::default(), "{text}");
     }
 }
 
-/// No events
 const NONE: [String; 0] = [];
 
 fn settings_of(dir: &Path) -> Value {
@@ -48,7 +43,6 @@ fn with_settings(text: &str) -> TestDir {
     project
 }
 
-/// The settings file of a project's folder, `.claude/settings.json` in it
 fn settings(project: &TestDir) -> std::path::PathBuf {
     settings_in(project.path())
 }
@@ -75,7 +69,6 @@ fn install_adds_atms_hook_to_each_event_once_and_keeps_every_other_setting_in_it
     assert_eq!(keys, ["permissions", "hooks", "model"]);
     assert_eq!(after["permissions"], theirs["permissions"]);
     assert_eq!(after["hooks"]["PreCompact"], theirs["hooks"]["PreCompact"]);
-    // Theirs first, atm's after
     assert_eq!(
         after["hooks"]["PostToolUse"][0],
         theirs["hooks"]["PostToolUse"][0]
@@ -88,7 +81,6 @@ fn install_adds_atms_hook_to_each_event_once_and_keeps_every_other_setting_in_it
     for event in HOOK_EVENTS {
         assert!(has_ours(&after["hooks"][event]), "{event}");
     }
-    // Again: nothing changes
     assert_eq!(install_hooks(&settings(&project)).unwrap().changed, NONE);
     assert_eq!(settings_of(project.path()), after);
     assert_eq!(
@@ -199,8 +191,6 @@ fn a_settings_file_that_isnt_a_json_object_or_hooks_that_arent_is_left_alone() {
     assert!(uninstall_hooks(&settings(&with_settings("[1]"))).is_err());
 }
 
-/// Every time the hooks name their settings file (what install, uninstall and status say, and their refusals), it is in
-/// the form atm shows a path, `/` between every part, the folders joined onto the project's included (T-480, ATM-995)
 #[test]
 fn the_settings_file_is_named_in_the_form_atm_shows_a_path() {
     use atm_common::pathtext::PathText;
@@ -238,7 +228,6 @@ fn the_settings_file_is_named_in_the_form_atm_shows_a_path() {
 
 #[test]
 fn a_settings_file_that_cant_be_read_is_refused_and_counts_as_none() {
-    // A folder where the file should be
     let project = TestDir::new();
     std::fs::create_dir_all(project.path().join(".claude/settings.json")).unwrap();
     let error = install_hooks(&settings(&project)).unwrap_err();

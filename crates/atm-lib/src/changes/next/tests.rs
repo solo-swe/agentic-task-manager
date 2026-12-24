@@ -1,5 +1,3 @@
-//! `atm loop next`: the loop's next task shown or claimed, in which worktree, and why there is none.
-
 use atm_common::Task;
 use atm_db::MemoryStore;
 use serde_json::{Map, json};
@@ -36,7 +34,6 @@ fn next_shows_or_claims_the_loops_next_task_and_says_why_there_is_none() {
     let none = next_task_for(&mut p, &sel, false, false, None).unwrap();
     assert!(none.task.is_none());
     assert!(none.reason.is_some());
-    // A selection that can't be: refused
     let unknown = Selection {
         tasks: vec![tid("T-9")],
         ..Selection::default()
@@ -45,7 +42,6 @@ fn next_shows_or_claims_the_loops_next_task_and_says_why_there_is_none() {
     assert_eq!(refused.to_string(), "--tasks: no task T-9");
 }
 
-/// ATM-900: the loop's start records the working copy's user as the person; a task only shown records no one
 #[test]
 fn a_claim_records_the_working_copys_user_as_the_person_who_started_it() {
     use super::super::test_support::{field, project_of_user};

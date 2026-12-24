@@ -4,8 +4,6 @@ import type { TaskPageAnswer } from '../../src/lib/load';
 import { GroupPages, groupPagesKey, ListSource } from '../../src/lib/tasks/list-source.svelte';
 import type { Task } from '../../src/lib/types';
 
-// Where the List reads its tasks (lib/tasks/list-source.svelte.ts, ATM-1235): atm's pages of each group's query and the
-// tally's facets, the page's loaded tasks never read (none are loaded here); atm's reads are the loaders
 const kinds = (k: Partial<KindCounts> = {}): KindCounts => ({
   todo: 0,
   active: 0,
@@ -17,8 +15,6 @@ const kinds = (k: Partial<KindCounts> = {}): KindCounts => ({
 });
 const task = (id: string) => ({ id, name: id }) as Task;
 
-/** A fake of the tasks route over `working` and `archived` tasks: a page from `offset`, `limit` long, of the list the
- * query names, each answer saying the list's total and its kinds (all to do, here) */
 function routeOf(working: number, archived = 0) {
   const ids = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}-${i + 1}`);
   const lists = { working: ids('T', working), archived: ids('A', archived) };
@@ -135,10 +131,8 @@ describe('ListSource', () => {
     await Promise.resolve();
     await vi.waitFor(() => expect(ids(ui)).toEqual(['T-1', 'T-2', 'T-3']));
     expect(asked).toEqual(['status=todo&label=ui&offset=0&limit=50']);
-    // The same query of the same data (a switch of tab, ATM-1238): nothing asked again
     await source.show(todo(), 1);
     expect([asked.length, loadTally.mock.calls.length]).toEqual([1, 1]);
-    // Of new data: its pages and its facets asked again
     await source.show(todo(), 2);
     expect(source.pages({ by: 'label', key: 'ui' })).toBe(ui);
     expect([asked.length, loadTally.mock.calls.length]).toEqual([2, 2]);
@@ -156,12 +150,10 @@ describe('ListSource', () => {
     await vi.waitFor(() => expect(ids(pages)).toHaveLength(3));
     await source.show({ project: 'p2', query: new URLSearchParams(), withArchive: false }, 1);
     expect(source.facets).toEqual(tally(2));
-    // Back, the data as it was: shown as left, nothing asked
     await source.show(p1, 1);
     expect(source.facets).toEqual(tally(1));
     expect(source.pages({ by: 'none', key: 'all' })).toBe(pages);
     expect(asked).toHaveLength(1);
-    // Away and back after the data moved: shown as left at once, then asked again
     await source.show({ project: 'p2', query: new URLSearchParams(), withArchive: false }, 1);
     const back = source.show(p1, 2);
     expect(source.facets).toEqual(tally(1));

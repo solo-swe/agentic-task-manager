@@ -1,5 +1,3 @@
-// A review's page's own logic (docs/code-review-design.md §3.11, ATM-574): the files as a tree, what each file's patch
-// adds and removes, where its chains go in the round shown, and the key a file's *viewed* tick is kept under.
 import type { ChainComments, ReviewChange, ReviewLines, ReviewPage, ShownChain, ViewFile } from '$generated/api';
 import type { ChangeResult } from '../api/review-changes';
 import { elapsedIn } from '../format';
@@ -17,7 +15,6 @@ export interface ReviewGroup {
 
 const DAY_MS = 86_400_000;
 const time = (at: string | null | undefined) => (at ? Date.parse(at) : NaN);
-/** Latest first, by the review's last activity */
 const latestFirst = (a: ReviewEntry, b: ReviewEntry) => b.review.updated.localeCompare(a.review.updated);
 
 /**
@@ -42,7 +39,6 @@ export function groupReviews(entries: ReviewEntry[], now: number): ReviewGroup[]
   const into = (id: ReviewGroup['id'], entry: ReviewEntry) => groups.find((g) => g.id === id)!.entries.push(entry);
   for (const entry of entries) {
     const status = entry.review.status;
-    // Decided, as atm says it (ATM-714)
     const decided = entry.ended;
     if (entry.needs_you && (status === 'waiting' || status === 'live')) into('waiting', entry);
     else if (entry.open > 0) into('commented', entry);
@@ -53,7 +49,6 @@ export function groupReviews(entries: ReviewEntry[], now: number): ReviewGroup[]
   }
   for (const group of groups) {
     if (group.id === 'waiting') {
-      // The longest waiting first; one with no time (an older atm's list) after them
       const since = (e: ReviewEntry) => time(e.waiting_since ?? e.review.updated);
       group.entries.sort((a, b) => (since(a) || Infinity) - (since(b) || Infinity));
     } else group.entries.sort(latestFirst);
@@ -86,14 +81,11 @@ export type TreeRow =
 export function fileTree(files: ViewFile[]): TreeRow[] {
   const rows: TreeRow[] = [];
   const shown = new Set<string>();
-  // A submodule's entry stands where its folder is, the files changed inside it under it (ATM-599): sorted as a
-  // folder, and its row is the folder's
   const sorted = [...files].sort((a, b) => {
     const [da, db] = [a.path.split('/'), b.path.split('/')];
     for (let i = 0; i < Math.min(da.length, db.length); i++) {
       const lastA = i === da.length - 1 && !a.submodule;
       const lastB = i === db.length - 1 && !b.submodule;
-      // A folder before a file at the same level
       if (lastA !== lastB) return lastA ? 1 : -1;
       if (da[i] !== db[i]) return da[i] < db[i] ? -1 : 1;
     }
@@ -155,10 +147,8 @@ export function otherLines(
   return others;
 }
 
-/** A row's path: a folder's own, a file's */
 const rowPath = (row: TreeRow) => (row.kind === 'folder' ? row.path : row.file.path);
 
-/** Whether `path` is inside the folder `folder` */
 const inside = (path: string, folder: string) => path.startsWith(folder + '/');
 
 /** The rows shown with some folders collapsed (ATM-595): a collapsed folder's row stays, what is inside it hides */
@@ -282,7 +272,6 @@ export function noteFirstLine(note: string): string {
   return '';
 }
 
-/** Whether a chain is on `file`: its anchor's file, or the one a rename since moved its line to (ATM-1130) */
 const onFile = (c: PlacedChain, file: ViewFile) => {
   const path = c.path ?? c.anchor.path;
   return path === file.path || (file.old_path !== file.path && path === file.old_path);

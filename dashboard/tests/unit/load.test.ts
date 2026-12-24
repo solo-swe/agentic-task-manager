@@ -68,7 +68,6 @@ describe('a new dashboard build on the server', () => {
     const fetchFn = vi.fn().mockResolvedValue(jsonResponse({ atm: true, build: 'b2', version: '0.48.0', api: '1.0' }));
     expect(await serverBuild(fetchFn)).toEqual({ build: 'b2', version: '0.48.0', api: '1.0' });
     expect(fetchFn).toHaveBeenCalledWith('/__atm/whoami', { cache: 'no-store' });
-    // A build without a version or an API (an older server): the build alone
     expect(await serverBuild(vi.fn().mockResolvedValue(jsonResponse({ build: 'b2', version: 7, api: 1 })))).toEqual({
       build: 'b2',
       version: null,
@@ -84,7 +83,6 @@ describe('a new dashboard build on the server', () => {
     expect(newBuildReady('b1', 'b1')).toBe(false);
     expect(newBuildReady(undefined, 'b2')).toBe(false);
     expect(newBuildReady('b1', null)).toBe(false);
-    // The build the user dismissed isn't offered again; another one is
     expect(newBuildReady('b1', 'b2', 'b2')).toBe(false);
     expect(newBuildReady('b1', 'b3', 'b2')).toBe(true);
   });
@@ -176,14 +174,12 @@ describe('loadWorkspaces', () => {
       recent: 'work',
     });
     const alone = { workspaces: [{ id: 'default', projects: 0 }], recent: 'default' };
-    // A last opened workspace that is gone is `default`
     expect(await loadWorkspaces(answer({ workspaces: [{ id: 'default' }], recent: 'gone' }))).toEqual(alone);
     expect(await loadWorkspaces(answer({ workspaces: [{ id: 'work' }] }))).toEqual(alone);
     expect(await loadWorkspaces(answer({ error: 'not found' }, 404))).toEqual(alone);
     expect(await loadWorkspaces(vi.fn(() => Promise.reject(new Error('offline'))))).toEqual(alone);
   });
 
-  // ATM-846: how each looks (ATM-839), kept as texts; anything else, or an empty one, left out
   it('keeps each workspace’s name, icon and color when they are texts', async () => {
     const answer = (body: unknown) => vi.fn(() => Promise.resolve(jsonResponse(body, 200)));
     const { workspaces } = await loadWorkspaces(
@@ -224,10 +220,8 @@ describe('loadProjects', () => {
     expect(result).toEqual({
       unchanged: false,
       projects: [{ ...body.projects[0], worktrees: [], logo: null }],
-      // An answer without remote projects: none
       remote: [],
       validators: { etag: '"p1"' },
-      // The list as given, for the app to keep (ATM-776)
       listed: body.projects,
     });
     const again = vi.fn().mockResolvedValue(new Response(null, { status: 304 }));
@@ -288,7 +282,6 @@ describe('loadProjects', () => {
         id: 'atm',
         name: 'ATM',
       },
-      // A system atm doesn't name is none (ATM-1092)
       { machine: 'box', machine_name: '', machine_os: 'plan9', all: true, id: null, name: null },
       { machine: '', id: 'no-machine' },
       { name: 'no machine either' },
@@ -308,7 +301,6 @@ describe('loadProjects', () => {
       },
       { machine: 'box', machineName: 'box', workspace: 'default', all: true, id: null, name: null },
     ]);
-    // As the answer gave it too, for the app to keep (ATM-1039)
     expect(!result.unchanged && result.remoteListed).toEqual(remote);
     const odd = await loadProjects(vi.fn().mockResolvedValue(jsonResponse({ projects: [], remote: 'odd' })));
     expect(!odd.unchanged && odd.remote).toEqual([]);
@@ -343,12 +335,10 @@ describe('loadTasks', () => {
     expect(result.unchanged).toBe(false);
     if (result.unchanged) return;
     expect(result.loaded.tasks).toHaveLength(12);
-    // The task as stored, with what atm derives for it beside its own fields (T-366)
     expect(result.loaded.tasks[0]).toEqual({ ...standard.tasks[0], derived: { sprint: 'Phase 0' } });
-    // The sprints atm serves with them (ATM-720): here the fixture's phases
     expect(result.loaded.sprints.sprints.map((s) => s.id)).toEqual(['Phase 0', 'Phase 1', 'Phase 2']);
     expect(result.loaded.sprints.sprintOf(result.loaded.tasks[0])).toBe('Phase 0');
-    expect(result.loaded.projectName).toBe('Standard Project'); // its meta, in the same snapshot
+    expect(result.loaded.projectName).toBe('Standard Project');
     expect(result.validators).toEqual({ etag: '"abc"', lastModified: 'Sat, 24 Oct 2026 10:00:00 GMT' });
   });
 
@@ -408,7 +398,6 @@ describe('loadTasks', () => {
       ).then((r) => !r.unchanged && r.loaded.archive);
     expect(await answer('not_needed')).toBe('not_needed');
     expect(await answer('kept')).toBe('kept');
-    // An older atm's answer names none, and one that names something else is read as kept
     expect(await answer(undefined)).toBe('kept');
     expect(await answer('maybe')).toBe('kept');
   });
@@ -488,7 +477,6 @@ describe('loadTaskPage (ATM-1235)', () => {
     expect(fetchFn).toHaveBeenCalledWith(`${v1Tasks('p1')}?label=ui&offset=0&limit=3`, { cache: 'no-store' });
     expect(page.tasks.map((t) => t.id)).toEqual(['T-090', 'T-091', 'T-092']);
     expect([page.total, page.kinds]).toEqual([40, kinds]);
-    // An answer without them (an older atm's) counts none
     const bare = await loadTaskPage(
       'p1',
       'offset=0',

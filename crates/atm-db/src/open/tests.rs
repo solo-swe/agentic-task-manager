@@ -1,7 +1,3 @@
-//! A project's configuration, from a test's own folder: the defaults without a config file, the store a config file
-//! names, the keys it has that atm doesn't know, and a config file atm can't work with refused. Which store a key opens
-//! is the registry's ([`crate::StoreRegistry`]); each store's opener is tested with its store.
-
 use atm_common::project_config::{STORE_KEY, VCS_KEY};
 use atm_common::{Error, ProjectConfig, TASK_DIR};
 
@@ -10,7 +6,6 @@ use super::{
 };
 use atm_common::test_dir::TestDir;
 
-/// A project folder in `dir` whose config file says `text`; its task folder
 fn with_config(dir: &TestDir, text: &str) -> std::path::PathBuf {
     let task_dir = dir.path().join(TASK_DIR);
     std::fs::create_dir_all(&task_dir).unwrap();
@@ -18,8 +13,6 @@ fn with_config(dir: &TestDir, text: &str) -> std::path::PathBuf {
     task_dir
 }
 
-/// The configuration is read at the root it is given, never looked for elsewhere: a folder with no config file is
-/// configured by the defaults, at the folder
 #[test]
 fn without_a_config_file_a_project_has_the_defaults_at_its_root() {
     let dir = TestDir::new();
@@ -30,7 +23,6 @@ fn without_a_config_file_a_project_has_the_defaults_at_its_root() {
         config_path(dir.path()),
         dir.path().join(TASK_DIR).join(CONFIG_FILE)
     );
-    // A config file above the root isn't the project's
     let inner = dir.path().join("inner");
     std::fs::create_dir_all(&inner).unwrap();
     with_config(&dir, "store = sidedb\n");
@@ -64,7 +56,6 @@ fn the_config_file_names_the_store_and_its_keys_are_kept_as_given() {
         ),
         "an empty value is none; the vcs is atm-vcs's to judge; the keys atm doesn't know kept by name"
     );
-    // A store no implementation is registered under is the registry's to refuse, when the project is opened
     with_config(&dir, "store = cloud\n");
     assert_eq!(
         project_config(dir.path()).unwrap().get(STORE_KEY),
@@ -78,7 +69,6 @@ fn the_config_file_names_the_store_and_its_keys_are_kept_as_given() {
     }
 }
 
-/// A project whose task folder is linked elsewhere is refused before its config file is read (I6)
 #[cfg(unix)]
 #[test]
 fn a_task_folder_linked_elsewhere_is_refused() {
@@ -101,8 +91,6 @@ fn a_config_file_that_isnt_a_plain_file_or_is_too_large_is_refused_unread() {
     assert!(large.contains("too large"), "{large}");
 }
 
-/// Setting keys (`atm db convert`, ATM-1086): a key's line replaced in place, a key the file hasn't added at the end,
-/// every other line and comment kept; an empty file, or none, gets the keys alone
 #[test]
 fn values_are_set_in_place_or_added_keeping_every_other_line() {
     let set = [("store", "sidedb"), ("reviews", "sidedb")];

@@ -1,6 +1,3 @@
-//! `atm label rename` on a project in memory: what it says for each count, its JSON, a refusal that changes nothing,
-//! and a dry run that opens no project.
-
 use serde_json::json;
 
 use super::super::test_project::{

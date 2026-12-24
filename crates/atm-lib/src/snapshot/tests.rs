@@ -1,6 +1,3 @@
-//! The project's task data in one snapshot: what it holds, filtered as asked, and the archive hint only for the
-//! working tasks.
-
 use atm_common::Task;
 use atm_common::task_page::{ListCount, PageSize, TaskOrder, TaskPage};
 use atm_db::MemoryStore;
@@ -11,7 +8,6 @@ use crate::project::Project;
 use crate::query::Filters;
 use crate::runtime::MemoryRuntime;
 
-/// The snapshot of `project` the filters keep, as it is served
 fn task_snapshot(project: &Project, filters: &Filters) -> atm_common::Result<Value> {
     super::task_snapshot(project, filters).map(|s| json!(s))
 }
@@ -42,7 +38,6 @@ fn a_snapshot_is_served_in_its_order_the_hint_last_and_only_with_one() {
 fn the_default_snapshot_is_an_empty_projects() {
     let empty = project(&json!([]), &json!([]), &json!({}));
     let mut expected = task_snapshot(&empty, &Filters::default()).unwrap();
-    // An empty project's task data still has a size
     expected["bytes"] = json!(0);
     assert_eq!(json!(TaskSnapshot::default()), expected);
 }
@@ -95,8 +90,6 @@ fn a_snapshot_holds_the_meta_vocabulary_tasks_and_problems() {
     assert_eq!(snapshot.get("archive_hint"), None);
 }
 
-/// A store that reads its settings apart from its tasks (sidedb, ATM-1257) gives the same snapshot: its meta and
-/// vocabulary from its settings, its page from the page's tasks
 #[test]
 fn a_store_reading_its_settings_apart_gives_the_same_snapshot() {
     let meta = json!({
@@ -132,8 +125,6 @@ fn a_store_reading_its_settings_apart_gives_the_same_snapshot() {
     }
 }
 
-/// `atm task list --json --all` prints the snapshot with the sprints and releases, which the REST API serves apart
-/// (ATM-1256), and without its size
 #[test]
 fn a_listed_snapshot_holds_the_sprints_and_releases_and_no_size() {
     let meta = json!({"project": "atm", "sprints": [{"id": "S1"}], "releases": [{"id": "1.0"}]});
@@ -161,7 +152,6 @@ fn a_listed_snapshot_holds_the_sprints_and_releases_and_no_size() {
     assert_eq!(ids(&listed), [json!("T-1")]);
 }
 
-/// The snapshot names its collection and the features its policy turns on: every one for the tasks, none for the inbox
 #[test]
 fn a_snapshot_names_its_collection_and_what_its_policy_turns_on() {
     let p = project(&json!([]), &json!([]), &json!({}));
@@ -215,7 +205,6 @@ fn the_tasks_are_filtered_as_asked_and_the_archive_is_one_filter() {
     assert_eq!(task_snapshot(&p, &unknown).unwrap_err().code(), 2);
 }
 
-/// ATM-1220: the page is cut after the filters, in its order, and the total counts what the filters keep
 #[test]
 fn a_page_of_what_the_filters_keep_comes_with_their_total() {
     let p = project(
@@ -260,7 +249,6 @@ fn a_page_of_what_the_filters_keep_comes_with_their_total() {
 
 #[test]
 fn the_archive_hint_comes_with_the_working_tasks_only_when_atm_suggests_archiving() {
-    // Every finished task is worth archiving at once
     let meta = json!({"archive": {"threshold_tasks": 0, "keep_days": 0}});
     let p = project(
         &json!([{"id": "T-1", "name": "a", "type": "feature", "status": "done", "completed_at": "2026-01-01T00:00:00Z"}]),
@@ -284,7 +272,6 @@ fn the_archive_hint_comes_with_the_working_tasks_only_when_atm_suggests_archivin
     );
 }
 
-/// ATM-1083: a project whose store needs no archive is never told to archive, however many tasks are finished
 #[test]
 fn a_project_needing_no_archive_has_no_archive_hint() {
     let meta = json!({"archive": {"threshold_tasks": 0, "keep_days": 0}});
@@ -303,7 +290,6 @@ fn a_project_needing_no_archive_has_no_archive_hint() {
         .open("p1");
     let working = task_snapshot(&p, &Filters::default()).unwrap();
     assert_eq!(working.get("archive_hint"), None);
-    // The page is told there is no archive to show (ATM-1216)
     assert_eq!(working["archive"], json!("not_needed"));
     let report = json!(
         crate::status::status_report(&p, &Filters::default())

@@ -11,15 +11,12 @@ const TWO: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8002";
 const THREE: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8003";
 const FOUR: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8004";
 const FIVE: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8005";
-/// A task of no project here
 const GONE: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8099";
 
 fn tasks(list: &Value) -> Vec<Task> {
     serde_json::from_value(list.clone()).expect("tasks")
 }
 
-/// ATM-1 depends on ATM-2 (archived), on a task that is gone and on another project's task, and relates to ATM-3;
-/// ATM-4 depends on ATM-1 and duplicates it; ATM-5 links to nothing
 fn project() -> Project {
     let meta = json!({"id": "a-id", "format": 2, "key": "ATM", "next_number": 6});
     let working = json!([
@@ -44,9 +41,6 @@ fn detail(reference: &str) -> Value {
     json!(task_detail(&project(), reference).expect("its detail"))
 }
 
-/// Its view, by its key, an alias or its UUID, with each task of this project it links, once, as the details show
-/// them: its dependencies (the archive's too), those depending on it, related, duplicating it; one that is gone and
-/// another project's are left out
 #[test]
 fn a_task_is_read_by_any_reference_with_the_tasks_it_links() {
     let one = detail("ATM-1");
@@ -65,7 +59,6 @@ fn a_task_is_read_by_any_reference_with_the_tasks_it_links() {
     assert_eq!(detail(ONE)["task"]["id"], ONE);
 }
 
-/// Read from its end: what links to it, and nothing for a task that links to nothing
 #[test]
 fn the_links_are_read_from_either_end() {
     let three = detail("ATM-3");
@@ -77,7 +70,6 @@ fn the_links_are_read_from_either_end() {
     assert_eq!(detail("ATM-5")["derived"].get("linked"), None);
 }
 
-/// An archived task is the archive's view of it
 #[test]
 fn an_archived_task_is_read_from_the_archive() {
     let two = detail("ATM-2");
@@ -86,8 +78,6 @@ fn an_archived_task_is_read_from_the_archive() {
     assert_eq!(two["derived"]["linked"][0]["id"], ONE);
 }
 
-/// The tasks named for a list (`only`, ATM-1239) are named by any reference: a key, an alias, a UUID; one that names
-/// no task keeps none, and none named keeps all
 #[test]
 fn a_list_of_the_tasks_named_takes_any_reference() {
     let named = |refs: &[&str]| -> Vec<String> {
@@ -109,7 +99,6 @@ fn a_list_of_the_tasks_named_takes_any_reference() {
     assert_eq!(named(&[]).len(), 4);
 }
 
-/// A reference that names no task is not found
 #[test]
 fn a_reference_to_no_task_is_not_found() {
     for reference in ["ATM-77", GONE, "nonsense"] {

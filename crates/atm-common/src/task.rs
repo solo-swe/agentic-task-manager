@@ -1,10 +1,3 @@
-//! A task: the entity every layer shares, a struct of typed fields read and written with serde ([`crate::json_record`]).
-//! Each field is read leniently, as the task file's readers always were: one of the wrong type reads as absent (`atm
-//! doctor` reports it) and is written back as it was until the task changes it. What this atm doesn't know of a task
-//! (a newer atm's fields, another tool's) is kept as it is, and its fields keep their order: a task read and written
-//! again is byte for byte the same, and a field a change gives it goes after the others, in the order the change set
-//! them, as the task file has always had them.
-
 mod assignment;
 mod code_review_link;
 mod conversation;
@@ -44,7 +37,6 @@ use crate::{Actor, Collection, Instant, Person, PullRequestRef};
 /// it is of the wrong type).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct Task {
-    /// Its UUID; in a file from before task keys, its ID (`T-001`).
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -52,7 +44,6 @@ pub struct Task {
     )]
     #[specta(type = TaskId)]
     id: Option<TaskId>,
-    /// The key a served task carries right after its ID: never stored.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -103,7 +94,6 @@ pub struct Task {
     )]
     #[specta(type = String)]
     description: Option<String>,
-    /// Before sprints, a number (`atm db migrate` turns phases into sprints).
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -188,7 +178,6 @@ pub struct Task {
     )]
     #[specta(type = Instant)]
     skipped_at: Option<Instant>,
-    /// Before v4: who started it (`started_by` now).
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -224,7 +213,6 @@ pub struct Task {
     )]
     #[specta(type = Actor)]
     completed_by: Option<Actor>,
-    /// The person whose agent (or who, in a terminal) started its work: the working copy's user (ATM-900).
     #[serde(
         default,
         deserialize_with = "lenient_object",
@@ -232,7 +220,6 @@ pub struct Task {
     )]
     #[specta(type = Person)]
     started_by_person: Option<Person>,
-    /// The person whose agent (or who) finished it.
     #[serde(
         default,
         deserialize_with = "lenient_object",
@@ -296,7 +283,6 @@ pub struct Task {
     )]
     #[specta(type = Vec<HistoryEntry>)]
     blocks: Option<Vec<HistoryEntry>>,
-    /// Its review rounds that ended.
     #[serde(
         rename = "reviews",
         default,
@@ -418,7 +404,6 @@ pub struct Task {
     )]
     #[specta(type = TaskReference)]
     duplicate_of: Option<TaskReference>,
-    /// What it was made from: inbox items, other tasks (§4.2 of docs/inbox-as-tasks-design.md).
     #[serde(
         rename = "from",
         default,
@@ -427,7 +412,6 @@ pub struct Task {
     )]
     #[specta(type = Vec<Source>)]
     sources: Option<Vec<Source>>,
-    /// The project that left it here (`atm inbox add --project`, ATM-772): another project's agent.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -435,7 +419,6 @@ pub struct Task {
     )]
     #[specta(type = ProjectReference)]
     from_project: Option<ProjectReference>,
-    /// Its conversation (§4.1): the comments of its threads, in the order they were written.
     #[serde(
         default,
         deserialize_with = "lenient_list",
@@ -443,7 +426,6 @@ pub struct Task {
     )]
     #[specta(type = Vec<Comment>)]
     comments: Option<Vec<Comment>>,
-    /// The collection it belongs to (ADR-020), set when it is added and never changed: none is `tasks`.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -451,7 +433,6 @@ pub struct Task {
     )]
     #[specta(type = Collection)]
     collection: Option<Collection>,
-    /// The person answerable for it (ADR-017 §4): no behavior yet, ADR-012's assignment comes later.
     #[serde(
         default,
         deserialize_with = "lenient_object",
@@ -459,7 +440,6 @@ pub struct Task {
     )]
     #[specta(type = Assignment)]
     owner: Option<Assignment>,
-    /// Who works on it now, from its start until it is back to do or finished (ADR-017 §4, ATM-1085).
     #[serde(
         default,
         deserialize_with = "lenient_object",
@@ -467,7 +447,6 @@ pub struct Task {
     )]
     #[specta(type = Assignment)]
     worker: Option<Assignment>,
-    /// When its worker was last seen: never in `tasks.json`, which `json-git` writes without it.
     #[serde(
         default,
         deserialize_with = "lenient_object",

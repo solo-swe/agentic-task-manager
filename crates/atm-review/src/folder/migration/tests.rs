@@ -1,8 +1,3 @@
-//! CR-520 c15: `atm db migrate` converts an older atm's review folders once, in a folder of the test's own with the
-//! fake repository: who checked a box is its line's commit's author, a box not committed yet is the fallback's; a
-//! commit round's stored diff goes, a stored change's stays; a folder that can't be converted is left as it was; a
-//! second run finds nothing to do.
-
 use std::path::{Path, PathBuf};
 
 use atm_common::review::{
@@ -72,8 +67,6 @@ fn top(id: &str, resolved: bool) -> OldComment {
     }
 }
 
-/// The comments: t1 on round 1's line 2 (its box checked in the commit `reviewed`), t2 on the review (`c3`'s box
-/// checked as `checked` says)
 fn comments(checked: bool) -> String {
     let on_line = OldAnchor {
         round: Some(1),
@@ -107,7 +100,6 @@ fn relative(name: &str, file: &str) -> String {
     format!(".agentic-task-manager/reviews/{name}/{file}")
 }
 
-/// An older atm's folder `name`: its header, `comments`, and its rounds with the diffs it stored
 fn old_folder(
     root: &Path,
     name: &str,
@@ -135,8 +127,6 @@ fn old_folder(
 
 const ADDS: &str = "diff --git a/new.rs b/new.rs\nnew file mode 100644\n--- /dev/null\n+++ b/new.rs\n@@ -0,0 +1 @@\n+new\n";
 
-/// `base` (f.rs: one, two, three), `a` (line two changed), `reviewed` (comments.md as committed, by Ann at 10:45); the
-/// working copy's comments.md checks one box more; Bob is the clone's user
 fn repository(committed: &str, working: &str) -> FakeRepository {
     let mut repo = FakeRepository::default();
     repo.commit_on_head("base", "base", &[("f.rs", Some(b"one\ntwo\nthree\n"))]);
@@ -271,8 +261,6 @@ fn an_older_folder_is_converted_once_with_who_checked_each_box() {
     );
 }
 
-/// An earlier atm wrote a provisional task's key with its mark (`~ATM-1`, ATM-594): converted, the review covers the
-/// key itself
 #[test]
 fn a_task_named_with_an_earlier_atms_mark_is_covered_by_its_key() {
     let dir = TestDir::new();
@@ -311,7 +299,6 @@ fn a_task_named_with_an_earlier_atms_mark_is_covered_by_its_key() {
     assert_eq!(code.covers, [TaskHandle::parse("ATM-1").unwrap()]);
 }
 
-/// A folder that can't be converted is left as it was, said why; the others are converted all the same
 #[test]
 fn a_folder_that_cant_be_converted_is_left_as_it_was() {
     let dir = TestDir::new();

@@ -1,6 +1,3 @@
-//! A task's conversation through the project: who writes, who resolves, what is written in one change, and what is
-//! refused without writing.
-
 use serde_json::{Value, json};
 
 use super::super::test_support::{field, project_with, tid};
@@ -10,7 +7,6 @@ use crate::project::Project;
 const PERSON: &str = "Hakan Serce";
 const AGENT: &str = "claude:aaaa1111";
 
-/// T-1 to do (created by the person), T-0 archived, in a collection given by `meta`, worked on by `actor`
 fn project_as(actor: &str, meta: &Value) -> Project {
     project_with(
         &json!([{"id": "T-1", "status": "todo", "created_by": PERSON}]),
@@ -85,10 +81,8 @@ fn an_issue_is_resolved_by_whoever_started_it_or_a_person_never_another_agent() 
         1,
         "nothing written"
     );
-    // An agent resolves its own
     comment_on_task(&mut p, &tid("T-1"), &issue).unwrap();
     assert!(resolve_task_thread(&mut p, &tid("T-1"), "c2").is_ok());
-    // A person, any
     let mut p = p.with_actor(Some(PERSON.into()));
     let resolved = resolve_task_thread(&mut p, &tid("T-1"), "c1").unwrap();
     assert!(resolved.threads().iter().all(|t| !t.open));
@@ -122,7 +116,6 @@ fn an_unknown_or_archived_task_a_bad_thread_or_text_is_refused_and_nothing_writt
     assert_eq!(field(&p, "T-1", "comments"), Value::Null);
 }
 
-/// The inbox's policy lets anyone write in an item's conversation, as its thread always has
 #[test]
 fn an_agent_writes_in_an_inbox_items_conversation() {
     let mut p = project_as(AGENT, &json!({"collection": "inbox"}));

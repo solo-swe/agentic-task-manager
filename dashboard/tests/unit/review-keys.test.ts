@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { diffKey, isFindKey, pageKeys, sidebarKey } from '../../src/lib/reviews/keys';
 
-// A review page's keys on its Diffs tab (lib/reviews/keys.ts): which key does what, and when a key is the page's at all
-
 const press = (key: string, more: Partial<Parameters<typeof diffKey>[0]> = {}) => ({
   key,
   metaKey: false,
@@ -12,7 +10,6 @@ const press = (key: string, more: Partial<Parameters<typeof diffKey>[0]> = {}) =
   ...more,
 });
 
-/** An element a key was pressed in: one inside a field when `selector` matches it */
 const inside = (field: string | null) => ({
   closest: (selector: string) => (field && selector.split(', ').includes(field) ? {} : null),
 });

@@ -1,8 +1,3 @@
-//! The version of atm's change API (ATM-1196): the request bodies and answers the page and the app send and read,
-//! apart from atm's own version. Its major moves on an incompatible change to a body or an answer, its minor on an
-//! added one. whoami answers it, and the page has it from the build (`API_VERSION` in the generated `api.ts`), so a
-//! page and an atm that don't fit hold their changes back instead of sending what the other can't read.
-
 use std::fmt;
 use std::str::FromStr;
 

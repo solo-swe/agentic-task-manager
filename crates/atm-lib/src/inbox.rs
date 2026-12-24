@@ -1,30 +1,3 @@
-//! The inbox's rules (docs/inbox-design.md §3–§4, ATM-759): a project's raw input, `IN-<n>` items, each created by a
-//! person, then discarded with a reason or injected into the tasks made from it. Who may move an item, from which
-//! state, and what each move records; the front ends (`atm inbox`, the REST routes, the app's commands) only ask.
-//!
-//! The items are the tasks of the `inbox` collection (ADR-019, docs/inbox-as-tasks-design.md §3, ATM-1170): each move
-//! is a change of the collection's task, and the front ends are given the item it is
-//! ([`InboxItem::of_task`]) until the page shows tasks (ATM-1172).
-//!
-//! | Move | Who | From | The task |
-//! |---|---|---|---|
-//! | add | a person; from another project, an agent too (ATM-772: recorded as `from_project`) | — | created |
-//! | edit | a person | created | its description (and its name, while it is the text's first line) |
-//! | discard (a reason) | anyone (an agent on the user's word: the triage skill) | created | skipped, the reason an outcome note |
-//! | inject (tasks that exist) | anyone | created; final | done; each task's `from` names it |
-//! | restore | a person | discarded | back to created |
-//!
-//! Replies (docs/inbox-replies-design.md §3, ATM-810), a thread under each item, kept through every state:
-//!
-//! | Reply | Who | While | The task |
-//! |---|---|---|---|
-//! | note | anyone of the project (the triage skill: its proposals and decisions) | any state | a thread of its conversation, a discussion |
-//! | question | anyone of the project | created | a thread of its conversation, ticked *Issue* |
-//! | answer (to a question) | the requester (`created_by`); any person of the project; from the project the item came from (`from_project`), anyone there | any state | a reply in the question's thread, unticking it |
-//!
-//! Each move runs in one change of the inbox, under its lock. An injection writes the tasks' `from` first, then the
-//! item: two stores, a lock each, and a task's `from` naming an item still open harms nothing (it is injected again).
-
 use std::collections::BTreeMap;
 
 use atm_common::archive::archive_settings;
@@ -71,8 +44,6 @@ pub struct InboxPage {
     pub injected: usize,
 }
 
-/// The tasks made from each item of the project's inbox, by the item's number: its tasks, the archived too, whose
-/// `from` names the item, each by its key (its ID without one), in the store's order.
 pub(crate) fn made_from(project: &Project) -> Result<BTreeMap<u64, Vec<TaskHandle>>> {
     let store = project.collection_store(TASKS)?;
     let record = store.record()?;
@@ -95,14 +66,11 @@ pub(crate) fn made_from(project: &Project) -> Result<BTreeMap<u64, Vec<TaskHandl
     Ok(made)
 }
 
-/// The item `task` of the inbox is, with the tasks made from it.
 fn item_of(task: &Task, made: &BTreeMap<u64, Vec<TaskHandle>>) -> InboxItem {
     let tasks = task.number().and_then(|n| made.get(&n)).cloned();
     InboxItem::of_task(task, tasks.unwrap_or_default())
 }
 
-/// The items `store` (an inbox collection's) holds, or its archive, without the tasks made from them: what a count,
-/// or another project's inbox, reads.
 fn inbox_items(store: &dyn Store, archived: bool) -> Result<Vec<InboxItem>> {
     let tasks = if archived {
         store.list_archived()?
@@ -115,7 +83,6 @@ fn inbox_items(store: &dyn Store, archived: bool) -> Result<Vec<InboxItem>> {
         .collect())
 }
 
-/// The project's items, or its archive's, each with the tasks made from it: those `search` finds, with one.
 fn items(project: &Project, archived: bool, search: Option<&SearchText>) -> Result<Vec<InboxItem>> {
     let store = project.collection_store(INBOX)?;
     let made = made_from(project)?;
@@ -143,10 +110,6 @@ pub fn every_item(project: &Project) -> Result<Vec<InboxItem>> {
     Ok(every)
 }
 
-/// What each task an injected item became is now (ATM-773), beside its `tasks`: in the same order, each `{key, found}`
-/// and, found, its `name`, `status`, `kind` and `archived` (an archived task is done, unless skipped), read from the
-/// project's store, the archive too, with its `sprint` when it is in one (ATM-798). An item's tasks are those of this
-/// project whose `from` names it, so each is found. None for an item with no tasks.
 fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskState>>> {
     let keys: Vec<&TaskHandle> = item.tasks().collect();
     if keys.is_empty() {
@@ -186,8 +149,6 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
                 status: task.status().cloned(),
                 kind,
                 archived,
-                // Its sprint, when it is in one: the inbox page tells planned work from work not planned yet
-                // (ATM-798)
                 sprint: task.sprint().cloned(),
             }
         })
@@ -195,11 +156,6 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
     Ok(Some(states))
 }
 
-/// What the inbox's item `task` became (§4.2, read from the other end): each task `made` names for it, as it is now;
-/// none for an item no task's `from` names. What its task view derives, for the Inbox page's cards and details.
-///
-/// # Errors
-/// When the task data can't be read.
 pub(crate) fn made_into(
     project: &Project,
     task: &Task,
@@ -208,8 +164,6 @@ pub(crate) fn made_into(
     task_states(project, &item_of(task, made))
 }
 
-/// An item as the project lists and shows it: named with `key`, with what its tasks are now and where its thread
-/// stands.
 fn shown(project: &Project, key: Option<&ProjectKey>, item: &InboxItem) -> Result<ShownItem> {
     Ok(ShownItem {
         item: item.clone(),
@@ -241,7 +195,6 @@ pub fn search(
     page(project, which, archived, Some(text))
 }
 
-/// The inbox's page, of the items `search` finds when it is given.
 fn page(
     project: &Project,
     which: Listing,
@@ -317,7 +270,6 @@ pub fn key_of(project: &Project) -> Result<Option<ProjectKey>> {
     Ok(project.collection_store(TASKS)?.record()?.key().cloned())
 }
 
-/// An item given out by `project`, with its name
 fn named(project: &Project, item: InboxItem) -> Result<ChangedItem> {
     Ok(ChangedItem {
         item,
@@ -337,7 +289,6 @@ pub fn item_reference(reference: &str) -> Result<ItemReference> {
     })
 }
 
-/// The item `id` names in `project` and its name; another project's key is refused, naming that project
 fn parsed(project: &Project, id: &ItemReference) -> Result<(u64, String)> {
     let ItemReference { key, number } = id;
     let own = key_of(project)?;
@@ -357,7 +308,6 @@ fn no_item(name: &str) -> Error {
     Error::NotFound(format!("no inbox item {name}"))
 }
 
-/// Who is acting, refused if it is an agent, for the moves that are a person's
 fn person(project: &Project, doing: &str) -> Result<Actor> {
     let actor = project.review_actor();
     if actor.is_agent() {
@@ -372,12 +322,10 @@ fn actor(project: &Project) -> Actor {
     project.review_actor()
 }
 
-/// The status of the inbox's collection an item in `state` has.
 fn status(state: InboxState) -> Result<StatusId> {
     StatusId::parse(state.as_str())
 }
 
-/// Refused unless `item` (named `name`) is in one of the states `from`, for what is being `doing`.
 fn in_state(item: &InboxItem, name: &str, from: &[InboxState], doing: &str) -> Result<()> {
     let state = item.state();
     if from.contains(&state) {
@@ -393,9 +341,6 @@ fn in_state(item: &InboxItem, name: &str, from: &[InboxState], doing: &str) -> R
     )))
 }
 
-/// `change` made on the inbox's task numbered `number` (named `name`), when its item is in one of the states `from`
-/// (else refused, as `doing` says), in one change of the inbox. `change` is given the task, its item as it was, and
-/// the inbox's vocabulary. The item the task is then, with the tasks made from it, and what `change` gave.
 fn change_item<T>(
     project: &mut Project,
     (number, name): (u64, &str),
@@ -456,7 +401,6 @@ pub fn add(
     let created = status(InboxState::Created)?;
     let task = project.working_on(INBOX, |inbox| {
         inbox.change(|work| {
-            // Past every item ever numbered, the archived ones too: a number is never given twice
             let archive: Vec<Task> = work.archive()?.tasks().to_vec();
             let number = next_task_number(&work.record, &archive)?;
             let mut task = Task::draft(name_of(&text));
@@ -548,8 +492,6 @@ pub fn restore(project: &mut Project, id: &ItemReference) -> Result<ChangedItem>
     named(project, item)
 }
 
-/// `reply` written on `task` as a comment of its conversation, `c3` the reply `r3` ([`InboxItem::of_task`]): a note a
-/// discussion, a question a thread ticked *Issue*, an answer a reply in its question's thread that unticks it.
 fn add_reply(task: &mut Task, reply: &NewReply) -> Result<InboxReply> {
     let comment = task.add_comment(NewComment {
         text: CommentText::try_from(reply.body)?,
@@ -669,7 +611,6 @@ pub fn reply(
     Ok(added)
 }
 
-/// Who answers a question: who, whether an agent, and from which project (none: this one); and the item's name
 struct Answerer<'a> {
     by: &'a Actor,
     agent: bool,
@@ -677,8 +618,6 @@ struct Answerer<'a> {
     name: &'a str,
 }
 
-/// Whether `who` may answer question `question` of `item` (docs/inbox-replies-design.md §3): the question exists;
-/// here, the requester or a person answers; from the project the item came from, anyone there.
 fn may_answer(item: &InboxItem, question: &ReplyId, who: &Answerer) -> Result<()> {
     let id = who.name;
     if !item.asks(question) {
@@ -687,12 +626,10 @@ fn may_answer(item: &InboxItem, question: &ReplyId, who: &Answerer) -> Result<()
     let requester = item.created_by() == Some(who.by);
     let came_from = item.from_project();
     match who.from {
-        // From the project the item came from: anyone there (as anyone there may add to it)
         Some(name) if came_from.is_some_and(|c| c.is(name)) => Ok(()),
         Some(name) => Err(Error::Refused(format!(
             "{id} didn't come from {name}: only its requester's project answers from there"
         ))),
-        // Here: the requester, or a person
         None if requester || !who.agent => Ok(()),
         None => Err(Error::Refused(format!(
             "only {id}'s requester or a person of the project answers its questions ({} is an agent)",
@@ -735,7 +672,6 @@ pub fn inject(
         }
     }
     let open = [InboxState::Created];
-    // The item first: a refusal (not open, a full thread) changes no task
     let item = items(project, false, None)?
         .into_iter()
         .find(|i| i.number() == number)
@@ -751,7 +687,6 @@ pub fn inject(
     };
     full(&item)?;
     let by = actor(project);
-    // A task's `from` keeps the item's ID in its project (`IN-3`), as the file does
     let source = Source::Item(ItemId::numbered(number));
     project.working_on(TASKS, |own| {
         own.change(|work| {
@@ -944,7 +879,6 @@ pub fn questions_waiting(project: &Project) -> Result<usize> {
         .count())
 }
 
-/// The items of `project`'s inbox, read as another project reads them: none when it can't be read.
 fn items_elsewhere(project: &Project) -> Option<Vec<InboxItem>> {
     inbox_items(project.collection_store(INBOX).ok()?, false).ok()
 }
@@ -964,13 +898,11 @@ pub fn asked_elsewhere(project: &Project) -> Result<Vec<(ProjectReference, usize
                 .iter()
                 .filter(|i| asked_of_requester(i, &name))
                 .count();
-            // One with no key or ID to name it by isn't counted: it can't be named to answer there
             (waiting > 0).then(|| Some((project_name(other).ok()?, waiting)))?
         })
         .collect())
 }
 
-/// Whether `item` is one the project named `name` left there, with a question waiting on it
 fn asked_of_requester(item: &InboxItem, name: &ProjectReference) -> bool {
     item.from_project().is_some_and(|f| f.is(name)) && item.waits_on_requester()
 }
@@ -1034,7 +966,6 @@ pub fn asked_of(project: &Project) -> Result<Vec<AskedItem>> {
     Ok(crate::foreign::other_projects(project)
         .iter()
         .flat_map(|other| {
-            // One without an ID isn't listed: an answer there names the project by it
             let id = other
                 .collection_store(TASKS)
                 .and_then(|s| s.record().map(|r| r.project_id().cloned()))
@@ -1045,7 +976,6 @@ pub fn asked_of(project: &Project) -> Result<Vec<AskedItem>> {
             };
             let shown = project_name(other).unwrap_or_else(|_| ProjectReference::Uid(id.clone()));
             let key = key_of(other).ok().flatten();
-            // An inbox that can't be read asks nothing
             items_elsewhere(other)
                 .map(|items| asked_in(&name, (&id, &shown), key.as_ref(), &items))
                 .unwrap_or_default()

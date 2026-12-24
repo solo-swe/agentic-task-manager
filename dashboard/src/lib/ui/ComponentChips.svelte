@@ -3,7 +3,6 @@
   import { dashboard } from '../state.svelte';
   import type { Task } from '../types';
 
-  // A task's components, by their labels (T-323), in the project's order
   let { task }: { task: Task } = $props();
   const ids = $derived(taskComponents(task, dashboard.components));
 </script>

@@ -1,6 +1,3 @@
-//! ATM-1133: the indexes an annotation reads, from reviews as they are kept: each round's commits and each chain's
-//! anchor, case by case; then a line and a file annotated in a project in memory, on atm-vcs's fake repository.
-
 use std::sync::{Arc, Mutex};
 
 use atm_common::review::{ChainId, CommentId, ReviewId, ReviewRef, Status};
@@ -30,14 +27,12 @@ fn commit(name: &str) -> CommitId {
     CommitId::new(id(name))
 }
 
-/// The code at commit `name`
 fn at_commit(name: &str) -> Box<dyn CodeVersion> {
     Box::new(CommitCodeVersion {
         commit: commit(name),
     })
 }
 
-/// A change stored on commit `base`, or on no files
 fn stored(base: Option<&str>) -> Box<dyn CodeVersion> {
     Box::new(DiffCodeVersion {
         base: base.map(commit),
@@ -62,7 +57,6 @@ fn data() -> ReviewData {
     }
 }
 
-/// CR-1 ("t"), its work starting at `baseline`, its rounds at `versions` in order, with `chains` (made in round 1)
 fn review(
     baseline: Box<dyn CodeVersion>,
     versions: Vec<Box<dyn CodeVersion>>,
@@ -94,7 +88,6 @@ fn name(sha: &ObjectId) -> &'static str {
     NAMES.iter().find(|name| id(name) == *sha).unwrap()
 }
 
-/// A span as a row: `CR-1.2 c1..c2`, or `CR-1.2 [c1 c2]` for listed commits
 fn span_row(span: &RoundSpan) -> String {
     let commits = match &span.commits {
         RoundCommits::Range { start, end } => {
@@ -123,9 +116,7 @@ fn spans(review: CodeReview) -> Vec<String> {
 fn each_round_at_a_commit_holds_the_commits_from_where_it_starts() {
     let rounds = vec![
         at_commit("c1"),
-        // from where the round before ended
         at_commit("c2"),
-        // of no commit: none, nor the round at a commit after it, which starts at no commit
         stored(Some("c2")),
         at_commit("c3"),
         stored(None),
@@ -134,11 +125,9 @@ fn each_round_at_a_commit_holds_the_commits_from_where_it_starts() {
         spans(review(at_commit("base"), rounds, Vec::new())),
         ["CR-1.1 base..c1", "CR-1.2 c1..c2"]
     );
-    // A submodule's commits aren't the project's
     let mut of_lib = review(at_commit("base"), vec![at_commit("c1")], Vec::new());
     of_lib.submodule = Some(ProjectPath::parse("lib").unwrap());
     assert_eq!(spans(of_lib), Vec::<String>::new());
-    // A live review has no rounds
     let live = ReviewModel::Live(LiveReview {
         identity: identity(),
         data: data(),
@@ -148,8 +137,6 @@ fn each_round_at_a_commit_holds_the_commits_from_where_it_starts() {
     assert_eq!(round_spans(&live), Vec::new());
 }
 
-/// A commit review's first round starts at its baseline; an old review of files reviewed whole starts at none, and
-/// holds nothing atm can say
 #[test]
 fn a_first_commit_round_starts_at_the_baseline() {
     let first = |baseline| spans(review(baseline, vec![at_commit("c1")], Vec::new()));
@@ -157,7 +144,6 @@ fn a_first_commit_round_starts_at_the_baseline() {
     assert_eq!(first(stored(None)), Vec::<String>::new());
 }
 
-/// Hakan's published remark, `body`
 fn comment(body: &str) -> Comment {
     Comment {
         content: CommentContent {
@@ -171,7 +157,6 @@ fn comment(body: &str) -> Comment {
     }
 }
 
-/// Chain `id` on `anchor`, made in round 1, begun by an empty remark
 fn chain(id: &str, anchor: Anchor) -> Chain {
     Chain {
         id: ChainId(id.into()),
@@ -226,9 +211,7 @@ fn each_published_chain_points_where_its_anchor_says_and_a_code_reviews_uncommit
                 path: ProjectPath::parse("a.md").unwrap(),
             }),
         ),
-        // lines with no origin: made before 0.52.0, or on the old side of the working copy
         chain("c4", live_line("a.md", 1, "1")),
-        // a draft is its author's alone
         draft,
     ];
     let code = review(at_commit("x"), vec![at_commit("c1")], chains);
@@ -244,7 +227,6 @@ fn each_published_chain_points_where_its_anchor_says_and_a_code_reviews_uncommit
             "CR-1 c3: file c1:a.md",
         ]
     );
-    // A live review's line not committed yet: its line and its text
     let live = ReviewModel::Live(LiveReview {
         identity: identity(),
         data: data(),
@@ -255,7 +237,6 @@ fn each_published_chain_points_where_its_anchor_says_and_a_code_reviews_uncommit
     assert_eq!(rows, ["CR-1 c6: live b.md:4 \"the line\""]);
 }
 
-/// `base` adds a.md (1 2); ATM-1's `c1` changes line 2
 fn history() -> FakeRepository {
     let mut repo = FakeRepository::default();
     repo.commit_on_head("base", "base", &[("a.md", Some(b"1\n2\n"))]);
@@ -263,8 +244,6 @@ fn history() -> FakeRepository {
     repo
 }
 
-/// A project on the fake repository whose task ATM-1 is named "The first" and whose reviews are CR-1 ("t"), of
-/// `base..c1`, with a chain on line 2 as `c1` wrote it, `said` its comment's text
 fn reviewed_saying(repo: &FakeRepository, said: &str) -> Project {
     let mut on_it = chain("c1", on_line("c1", "a.md", 2));
     on_it.first = comment(said);
@@ -324,8 +303,6 @@ fn a_line_of_the_project_is_annotated_from_its_reviews() {
     assert_eq!(line.chains.len(), 1);
     assert_eq!(line.chains[0].chain.chain.0, "c1");
     assert_eq!(line.chains[0].version, LineVersion::Current);
-    // What they name, each once: the task by its name, the review by its title, the chain by its first comment's
-    // author and first line of text
     assert_eq!(
         got.tasks,
         [LineTask {
@@ -356,8 +333,6 @@ fn a_line_of_the_project_is_annotated_from_its_reviews() {
     assert_eq!(chains, [0, 1]);
 }
 
-/// A page's ask: lines in full or the file at a glance, at a commit by its full ID or in the working copy; what isn't
-/// a path, a full ID or lines refused before anything is read
 #[test]
 fn a_pages_ask_is_its_lines_in_full_or_its_file_at_a_glance() {
     let mut repo = history();
@@ -391,7 +366,6 @@ fn a_pages_ask_is_its_lines_in_full_or_its_file_at_a_glance() {
     }
 }
 
-/// A comment's first line with text, whole up to the limit, cut with an ellipsis past it; one with no text, empty
 #[test]
 fn a_comment_is_named_by_its_first_line_cut_at_the_limit() {
     let at_limit = "a".repeat(EXCERPT_CHARS);
@@ -408,8 +382,6 @@ fn a_comment_is_named_by_its_first_line_cut_at_the_limit() {
     }
 }
 
-/// A task the project hasn't is named by its key alone; a chain in a review the store doesn't list isn't named, nor is
-/// the review
 #[test]
 fn what_the_project_hasnt_is_left_unnamed() {
     let repo = history();
@@ -424,7 +396,6 @@ fn what_the_project_hasnt_is_left_unnamed() {
     assert_eq!(got.tasks.len(), 1);
     assert_eq!(got.tasks[0].name, None);
     assert_eq!((got.reviews.len(), got.comments.len()), (0, 0));
-    // A chain on the line indexed, its review no longer listed: on the line, unnamed
     let gone = reviewed(&repo);
     let mut indexes = CodeIndexes::of(&gone, &*repo.handle()).unwrap();
     indexes.listed.clear();
@@ -436,7 +407,6 @@ fn what_the_project_hasnt_is_left_unnamed() {
     assert_eq!(named.reviews, Vec::new());
 }
 
-/// A command's file: its path as the project shows it, at the commit its revision names, else the working copy's
 #[test]
 fn a_commands_file_is_at_the_commit_its_revision_names_or_the_working_copys() {
     let repo = history();
@@ -487,15 +457,12 @@ fn lines_are_named_as_one_line_or_a_range_from_one() {
     }
 }
 
-/// Each line in full is a walk of its history: a range past the cap is refused before anything is read, one at it
-/// isn't
 #[test]
 fn at_most_two_hundred_lines_are_annotated_in_full_at_once() {
     let bare = project(&tasks(&[]), HAKAN);
     let range = |last: u32| LineRange::new(LineNumber(1), LineNumber(last)).unwrap();
     let past = annotate_lines(&bare, &shown("c1"), range(MOST_LINES_ANNOTATED + 1)).unwrap_err();
     assert!(matches!(past, Error::TooLarge(_)), "{past}");
-    // At the cap: on to the next check, which this project fails as it has no git
     let at = annotate_lines(&bare, &shown("c1"), range(MOST_LINES_ANNOTATED)).unwrap_err();
     assert!(matches!(at, Error::Refused(_)), "{at}");
 }

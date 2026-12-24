@@ -1,7 +1,3 @@
-// The filters and the search in the address (ATM-894), as the Sprint filter was first (T-323, sprint-param.ts): each
-// tab has its own, Back walks them, a link carries them. `?sprint=active&status=blocked&label=ux&q=login`: one
-// parameter per value, as HTML forms send a list (a value may hold a comma); `q` the search. On a project's pages
-// the filters apply to (tabs.ts SPRINT_VIEWS); a step to another page leaves them behind (tabs.ts withView).
 import { addressParams, formatAddress } from './address';
 import { emptyFilters, FILTER_GROUPS, type FilterGroup, type Filters } from './filters';
 import { sprintParamOf, sprintParamValues } from './sprint-param';
@@ -31,7 +27,6 @@ export function filterParamsOf(address: string, model: SprintModel): FilterParam
           .getAll(group)
           .map((v) => v.trim())
           .filter(Boolean);
-  // Fresh sets, never changed
   const filters = Object.fromEntries(FILTER_GROUPS.map((g) => [g, new Set(values(g))])) as unknown as Filters;
   return { filters, query: params.get(QUERY_PARAM) ?? '' };
 }

@@ -1,5 +1,3 @@
-//! The history asked of a scripted git: what each question asks it, and what is made of its answer or its failure.
-
 use std::sync::Arc;
 
 use atm_common::ObjectId;
@@ -89,8 +87,6 @@ fn a_commit_is_in_the_history_when_git_says_it_is_an_ancestor() {
     assert!(!vcs.in_history(&rev("ccc")), "git couldn't answer");
 }
 
-/// ADR-018 §4.1: a round's commit must descend from where it starts. git's exit code says which: 0 it is, 1 it isn't,
-/// anything else it couldn't tell (a commit it hasn't), which is an error with git's message, never a "no".
 #[test]
 fn a_commit_descends_from_another_when_git_says_so_and_a_commit_git_hasnt_is_an_error() {
     let ask = |ancestor: &'static str, descendant: &'static str| {
@@ -121,7 +117,6 @@ fn a_commit_descends_from_another_when_git_says_so_and_a_commit_git_hasnt_is_an_
             .to_string(),
         format!("git merge-base failed: fatal: Not a valid commit name {SHA}")
     );
-    // A question the script has no answer for is git not started
     assert_eq!(
         vcs.is_ancestor(&rev(C2), &rev(SHA))
             .unwrap_err()

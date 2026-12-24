@@ -1,6 +1,3 @@
-//! Option files read from a test's own folder: a text file anywhere, keys, environment files and credentials folders
-//! refused (through a link too), and what isn't a small UTF-8 file refused.
-
 use std::path::Path;
 
 use atm_common::Error;
@@ -50,7 +47,6 @@ fn key_and_environment_files_and_credentials_folders_are_refused() {
         ))
         .contains("credentials folder")
     );
-    // An example environment file is shared on purpose
     d.with_file(".env.example", "KEY=");
     assert_eq!(
         read_option_file(d.path(), "description-file", ".env.example").unwrap(),

@@ -1,6 +1,3 @@
-//! The registry on memory factories: a registered key opened with the project's configuration, an unknown one refused
-//! naming those registered, the local record opened by its factory, and a factory's refusal passed on.
-
 use std::sync::{Arc, Mutex};
 
 use atm_common::{ConfigValues, Error, ProjectConfig};
@@ -65,7 +62,6 @@ fn an_unknown_key_is_refused_naming_those_registered() {
     );
 }
 
-/// The local record is opened by the factory registered for it, given the configuration; with none, refused
 #[test]
 fn the_local_record_is_opened_by_its_registered_factory() {
     let mut registry = StoreRegistry::default();

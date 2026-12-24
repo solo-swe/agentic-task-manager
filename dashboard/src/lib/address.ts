@@ -1,21 +1,3 @@
-// The dashboard's address (T-429): the page in the path, what is open over it in the query.
-//
-//   /                          the landing page (the overview with two or more projects, the project with one)
-//   /projects                  the overview's project cards; /board, /list, /progress, /agents, /timeline, /reviews its
-//                              other tabs
-//   /projects/<id>[/<tab>]     a project, on a tab (kanban, list, graph, progress, agents, timeline, project, reviews,
-//                              inbox, documents); without one, its Overview (the `project` tab, docs/sidebar-overhaul-design.md)
-//   /new                       the app's new tab: a chooser of scope and item (ATM-755)
-//   ?sprint=…&task=T-1&doc=docs/x.md:L40&about    the Sprint filter, a task's details, a document, a dialog
-//   /w/<w>/…                   any of these in workspace <w> (ADR-003 §5); without it, `default` (every link so far)
-//
-// Each page belongs to one of the sidebar's items (docs/sidebar-overhaul-design.md §4, ATM-751): `itemOf`.
-//
-// The page's state is read and written as parameters with the names the hash used before (`project`, `overview`,
-// `view`, then the query's own), so the helpers that change one (tabs.ts, dialogs.ts, …) don't need to know which
-// part of the address it lives in. An old link (`#project=x&view=list`) has the same parameters in its hash: it is
-// read as such, and the page replaces it with its new address. The route files under `src/routes/` are these paths.
-
 /** The All projects page's tabs (T-259): the project cards, the board of every project's tasks and their list
  * (ATM-752), every project's progress (T-329), agents (T-333) or sprints and releases over time (ATM-818), and all
  * reviews (ATM-575) */
@@ -31,13 +13,9 @@ export const OVERVIEW_PATHS = OVERVIEW_TABS;
 type OverviewPath = (typeof OVERVIEW_PATHS)[number];
 const isOverviewPath = (value: unknown): value is OverviewPath => OVERVIEW_PATHS.includes(value as OverviewPath);
 
-/** The app's new tab (ATM-755): `/new`, the chooser of scope and item */
 const NEW_TAB = 'new';
-/** The Workspaces screen (ATM-844): `/workspaces` */
 const WORKSPACES = 'workspaces';
-/** The Settings page (ATM-964, docs/settings-page-design.md): `/settings`, `?section=` the one shown */
 const SETTINGS = 'settings';
-/** The Help page (ATM-964, docs/settings-page-design.md §4): `/help`, `?topic=` the one shown */
 const HELP = 'help';
 /** The Settings page's sections (docs/settings-page-design.md §3), in the order its list has them */
 export const SETTINGS_SECTIONS = ['look', 'documents', 'tabs', 'sidebar', 'features', 'general', 'about'] as const;
@@ -45,7 +23,6 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 const isSettingsSection = (value: unknown): value is SettingsSection =>
   SETTINGS_SECTIONS.includes(value as SettingsSection);
 
-/** Parameters in the path, not the query */
 const PATH_KEYS = [
   'workspace',
   'project',
@@ -60,24 +37,19 @@ const PATH_KEYS = [
   SETTINGS,
   HELP,
 ];
-/** The project tab a review's page is under: /projects/<id>/reviews/<CR> (ATM-574) */
 const REVIEWS = 'reviews';
-/** The path a task's own page is under: /projects/<id>/tasks/<key> (ATM-805, docs/tab-focused-layout-design.md §5.3) */
 const TASKS = 'tasks';
-/** The tab a document's own page is under: /projects/<id>/documents/<path> (ATM-806), its path's segments after it */
 const DOCUMENTS = 'documents';
 /** A review page's sub-tabs (ATM-697): the Overview at the review's own path, the others after it (…/<CR>/diffs) */
 export const REVIEW_SECTIONS = ['overview', 'diffs', 'comments'] as const;
 export type ReviewSection = (typeof REVIEW_SECTIONS)[number];
 const isSection = (value: unknown): value is ReviewSection => REVIEW_SECTIONS.includes(value as ReviewSection);
-/** Parameters an old `#…` link may hold (the hash routes before T-429) */
 const LEGACY_KEYS = ['project', 'overview', 'view', 'sprint', 'doc', 'about', 'help'];
 const PROJECTS = 'projects';
 /** A remote project's ID in the page (`<id>@<machine>`, ATM-1040): an ID, one `@`, and a machine's ID as atm takes one
  * (1 to 32 letters, digits and `-`, not starting with `-`) */
 export const REMOTE_PROJECT = /^([^@/]+)@([A-Za-z0-9][A-Za-z0-9-]{0,31})$/;
 
-/** The workspace an address without `/w/<w>` is in */
 const DEFAULT_WORKSPACE = 'default';
 
 function decode(segment: string): string | null {
@@ -96,11 +68,8 @@ export function addressParams(address: string): URLSearchParams {
   const query = q >= 0 ? address.slice(q + 1).split('#')[0] : '';
   const params = new URLSearchParams();
   const decoded = path.split('/').filter(Boolean).map(decode);
-  // A segment that doesn't decode, or is `.` or `..` (`%2E%2E` decoded), names no page: as an ID it would change the
-  // API path a read or a write goes to (ATM-676, audit D7)
   const usable = decoded.every((s): s is string => s !== null && s !== '' && s !== '.' && s !== '..');
   let segments: string[] = usable ? (decoded as string[]) : [];
-  // /w/<w>/…: the page in workspace <w>
   if (usable && segments[0] === 'w' && segments[1]) {
     if (segments[1] !== DEFAULT_WORKSPACE) params.set('workspace', segments[1]);
     segments = segments.slice(2);
@@ -118,7 +87,6 @@ export function addressParams(address: string): URLSearchParams {
       params.set('view', TASKS);
       params.set('taskpage', rest[0]);
     } else if (first === PROJECTS && tab === DOCUMENTS && rest.length > 0) {
-      // The document's path, as `?doc=` writes it (its lines or heading at the end): its segments joined again
       params.set('project', id);
       params.set('view', DOCUMENTS);
       params.set('docpage', rest.join('/'));
@@ -139,15 +107,12 @@ export function addressParams(address: string): URLSearchParams {
     } else if (segments.length === 1 && first === WORKSPACES) {
       params.set(WORKSPACES, '');
     } else if (first === SETTINGS && (segments.length === 1 || (segments.length === 2 && isSettingsSection(id)))) {
-      // `/settings/<section>`: the section in the path, as a review's sub-tab (`?section=` is the review's)
       params.set(SETTINGS, segments.length === 2 && id !== 'look' ? id : '');
     } else if (segments.length === 1 && first === HELP) {
       params.set(HELP, '');
     }
   }
   for (const [key, value] of new URLSearchParams(query)) {
-    // The landing page may name a tab (an old link's `#view=list`), any other page in its path
-    // The workspace is the path's alone
     if (key === 'view' ? !params.has('project') && !params.has('overview') : !PATH_KEYS.includes(key))
       params.append(key, value);
   }
@@ -169,13 +134,11 @@ export function formatAddress(params: URLSearchParams): string {
   const docPage = view === DOCUMENTS ? params.get('docpage') : null;
   if (project) {
     path =
-      // A remote project's `@` stays readable (`/projects/atm@build-box`, ATM-1040)
       `${prefix}/${PROJECTS}/${REMOTE_PROJECT.test(project) ? encodeURIComponent(project).replace('%40', '@') : encodeURIComponent(project)}` +
       (view ? `/${encodeURIComponent(view)}` : '') +
       (review ? `/${encodeURIComponent(review)}` : '') +
       (isSection(section) && section !== 'overview' ? `/${section}` : '') +
       (taskPage ? `/${encodeURIComponent(taskPage)}` : '') +
-      // Each segment of the document's path on its own, so its slashes stay; a line's colon stays readable
       (docPage
         ? docPage
             .split('/')
@@ -208,7 +171,6 @@ export function formatAddress(params: URLSearchParams): string {
           key === SETTINGS ||
           key === HELP ||
           (key === 'view' && pathView) ||
-          // A review is a path's alone, on the reviews tab, and so is its sub-tab; a task's page too
           key === 'review' ||
           key === 'section' ||
           key === 'taskpage' ||
@@ -243,13 +205,11 @@ export type Item = (typeof ITEMS)[number];
 /** All projects' items: no Inbox or Documents (Hakan, CR-135) */
 export const ALL_ITEMS: readonly Item[] = ['overview', 'tasks', 'timeline', 'reviews', 'analysis'];
 
-/** A view's item: a project's tabs and All's, which share their names but the cards (`projects`) and the board */
 const ITEM_OF: Record<string, Item> = {
   project: 'overview',
   projects: 'overview',
   inbox: 'inbox',
   kanban: 'tasks',
-  // A task's own page (ATM-805)
   tasks: 'tasks',
   board: 'tasks',
   list: 'tasks',
@@ -258,7 +218,6 @@ const ITEM_OF: Record<string, Item> = {
   documents: 'documents',
   progress: 'analysis',
   agents: 'analysis',
-  // A project's Timeline (ATM-817), and All projects' (ATM-818): an item of its own (ATM-827)
   timeline: 'timeline',
 };
 
@@ -287,7 +246,6 @@ export function workspacesPage(at: {
   machine?: string;
 }): string {
   const query = new URLSearchParams();
-  // `draft`, not `new`, which is the New Tab page's (a key in the path)
   if (at.draft) query.set('draft', '');
   else if (at.machine) query.set('machine', at.machine);
   else if (at.selected) query.set('w', at.selected);
@@ -432,7 +390,6 @@ export interface ReviewListAddress {
   branch: string;
 }
 
-/** Each of the list's fields, by its parameter */
 const LIST_PARAMS = {
   q: 'q',
   status: 'status',
@@ -541,7 +498,6 @@ export function taskPageAddress(address: string, project: string, key: string): 
   return formatAddress(params);
 }
 
-/** What is open over a page, in its query: a task's details, a document, a sprint */
 const OVER_KEYS = ['task', 'doc', 'sprint'];
 
 /** Whether two addresses show the same thing (ATM-1118): the same page (its path; a review's sub-tab, the page's own
@@ -586,7 +542,6 @@ export function isPagePath(pathname: string): boolean {
  * anchor, nothing) */
 export function legacyParams(hash: string): URLSearchParams | null {
   const params = new URLSearchParams(hash.replace(/^#/, ''));
-  // A project named `.` or `..` is none (ATM-676, as in a path)
   const project = params.get('project');
   if (project === '.' || project === '..') params.delete('project');
   return [...params.keys()].some((key) => LEGACY_KEYS.includes(key)) ? params : null;

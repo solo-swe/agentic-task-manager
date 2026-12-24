@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { LinkState } from '$generated/api';
 import { linkDown, linkShow, linkWords, offersRetry, type LinkShow } from '../../src/lib/machine-link';
 
-// ATM-1039 (docs/remote-projects-design.md §5.2): how a remote project's page shows its machine's connection
 describe('a connection’s state on the page', () => {
   it.each<[LinkState, LinkShow, boolean]>([
     [{ kind: 'connected' }, 'none', false],
@@ -20,7 +19,6 @@ describe('a connection’s state on the page', () => {
     expect(offersRetry(show)).toBe(retry);
   });
 
-  // ATM-1055: away and retrying, the seconds left counted down from when it was told; retrying… once due
   it.each<[number, string]>([
     [0, 'Build box offline · retrying in 10 s'],
     [999, 'Build box offline · retrying in 10 s'],

@@ -1,16 +1,3 @@
-//! Installing atm's skills where the agent harnesses read them (T-442, docs/better-way-to-distribute-atm.md §3, §5).
-//!
-//! The skills of this atm's version ([`Skill`]) are written once per skill folder into atm's state folder
-//! (`<state>/skills/<folder>/<skill>/SKILL.md`) and linked from the folder where harnesses read their skills; copied
-//! there instead with `copy`, where a link can't be made, and always for a project (whose copy is committed for a team,
-//! so it can't point into one person's home folder). What install wrote is recorded (`<state>/agents.conf`), so
-//! uninstall removes exactly that and status can say what is missing or stale ([`install`], [`status`]). A folder atm
-//! didn't write is never touched.
-//!
-//! Harnesses read skills from a few shared folders (T-413): Codex, Copilot, Cursor, `OpenCode` and Gemini CLI all read
-//! `~/.agents/skills`. So atm installs into a [`SkillFolder`] once, whichever of its [`AgentHarness`]es was named, and
-//! status says which harnesses read each folder, and which of them would list atm's skills twice.
-
 mod install;
 mod record;
 mod status;
@@ -38,8 +25,6 @@ pub struct Harnesses {
 }
 
 impl Harnesses {
-    /// The harnesses of the user `runtime` runs for (a unit test's runtime is one of memory parts, so the test never
-    /// reads or writes the user's).
     #[must_use]
     pub(crate) fn of(runtime: &AtmRuntime) -> Self {
         Self {
@@ -55,8 +40,6 @@ impl Harnesses {
     }
 }
 
-/// Where the harnesses are, for [`Harnesses`] alone: the user's home folder, where the harnesses read the user's skills
-/// and leave their traces, and atm's state folder, where atm keeps its copies and the record of what it wrote.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct UserFolders {
     home: PathBuf,
@@ -64,10 +47,6 @@ struct UserFolders {
 }
 
 impl UserFolders {
-    /// As `runtime` has them: its environment's home folder (`~` when it names none, as `in_home_of` does), and its
-    /// state folder, as atm's configuration says. The one folder atm-lib takes from the configuration (ATM-959): the
-    /// skills' copies there are files the harnesses' folders link to, so they are at a path, as the harnesses' own
-    /// folders are.
     fn of(runtime: &AtmRuntime) -> Self {
         Self {
             home: runtime
@@ -87,9 +66,7 @@ pub struct AgentHarness {
     pub id: &'static str,
     /// Its name, for people.
     pub label: &'static str,
-    /// What it leaves in the home folder (atm says so; installing doesn't need it).
     detect: &'static str,
-    /// The other skill folders it reads, by ID, listing atm's skills twice when atm is in both.
     also: &'static [&'static str],
 }
 
@@ -101,15 +78,10 @@ pub struct SkillFolder {
     pub id: &'static str,
     /// Its name, for people: the harnesses reading it.
     pub label: &'static str,
-    /// Where it is for the user, in the home folder.
     user_dir: &'static str,
-    /// Where it is for a project, from the project's root (none when another folder is the same there).
     project_dir: Option<&'static str>,
-    /// Whether its harnesses read `allowed-tools` in a skill's frontmatter.
     allowed_tools: bool,
-    /// Whether its harnesses follow symlinked skill folders.
     links: bool,
-    /// Whether `atm agents install` without `--harness` installs into it even when none of its harnesses is found.
     default: bool,
     /// The harnesses that read it.
     pub harnesses: &'static [AgentHarness],
@@ -179,7 +151,6 @@ pub static SKILL_FOLDERS: &[SkillFolder] = &[
                 detect: ".cursor",
                 also: &["claude"],
             },
-            // It reads ~/.claude/skills too, but lists a skill once by its name
             AgentHarness {
                 id: "opencode",
                 label: "OpenCode",
@@ -198,7 +169,6 @@ pub static SKILL_FOLDERS: &[SkillFolder] = &[
         id: "antigravity",
         label: "Antigravity",
         user_dir: ".gemini/config/skills",
-        // A project's are in .agents/skills, the agents folder's
         project_dir: None,
         allowed_tools: false,
         links: true,
@@ -296,7 +266,6 @@ impl Serialize for SkillFolder {
     }
 }
 
-// Served by their IDs, as their `Serialize` has them
 impl specta::Type for AgentHarness {
     fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
         <String as specta::Type>::definition(types)
@@ -329,8 +298,6 @@ pub fn harness_ids() -> Vec<(&'static str, &'static str)> {
     ids
 }
 
-/// The folders to install into: the one named, else those installed into by default and those whose harnesses are in
-/// the user's home folder `home`.
 fn to_install(harness: Option<&str>, home: &Path) -> Result<Vec<&'static SkillFolder>> {
     match harness {
         None => Ok(SKILL_FOLDERS
@@ -341,7 +308,6 @@ fn to_install(harness: Option<&str>, home: &Path) -> Result<Vec<&'static SkillFo
     }
 }
 
-/// The folders to uninstall from: the one named, else all of them.
 fn to_uninstall(harness: Option<&str>) -> Result<Vec<&'static SkillFolder>> {
     match harness {
         None => Ok(SKILL_FOLDERS.iter().collect()),

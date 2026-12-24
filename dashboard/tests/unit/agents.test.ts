@@ -5,7 +5,6 @@ import type { Task } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY, type Vocabulary } from '../../src/lib/vocab';
 import { vocabulary, withKinds } from './views';
 
-/** The timeline of `tasks` as atm serves them: with their kinds, in `vocab` */
 const timeline = (
   tasks: Task[],
   claims: Parameters<typeof agentTimeline>[1],
@@ -18,7 +17,6 @@ const M = 60_000;
 const T0 = Date.parse('2026-04-01T08:00:00Z');
 const iso = (ms: number) => new Date(ms).toISOString();
 
-/** A task started at T0 + `start` minutes and, when `end` is given, done at T0 + `end` minutes */
 const worked = (id: string, start: number, end: number | null, agent?: string): Task => ({
   id,
   name: `Task ${id}`,
@@ -132,7 +130,6 @@ describe('agentTimeline', () => {
 
   it('a bar per stretch of its work, in the lane of who did it (ATM-721): an attempt taken back is another agent’s', () => {
     const t = worked('a', 60, 90, 'bob');
-    // atm's work: alice's attempt that lapsed, then bob's
     const work = {
       minutes: 50,
       live: false,
@@ -143,13 +140,11 @@ describe('agentTimeline', () => {
     };
     const lanes = timeline([{ ...t, derived: { ...t.derived, work } as Task['derived'] }], new Map(), T0)!.lanes;
     expect(lanes.map((l) => [l.agent, l.bars.map((b) => (b.end - b.start) / M), l.done])).toEqual([
-      // Done in bob's lane, who finished it; alice's attempt was taken over
       ['bob', [30], 1],
       ['alice', [20], 0],
     ]);
   });
 
-  // Hakan, CR-228: two rounds of one task by one agent drew two bars with the same key; Svelte stopped drawing the tab
   it('two stretches of one task in one lane have keys of their own, on a project’s tab and on the overview’s', () => {
     const t = worked('a', 0, 90, 'alice');
     const work = {
@@ -163,7 +158,6 @@ describe('agentTimeline', () => {
     const [alice] = timeline([{ ...t, derived: { ...t.derived, work } as Task['derived'] }], new Map(), T0)!.lanes;
     expect(alice.bars.map((b) => b.stretch)).toEqual([0, 1]);
     expect(alice.bars.map(barKey)).toEqual(['a#0', 'a#1']);
-    // The overview's, by project
     expect(alice.bars.map((b) => barKey({ ...b, key: `p1/${b.task.id}` }))).toEqual(['p1/a#0', 'p1/a#1']);
   });
 });

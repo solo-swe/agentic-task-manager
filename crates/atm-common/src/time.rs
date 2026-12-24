@@ -1,21 +1,12 @@
-//! Time as atm writes it: seconds since 1970 in UTC, written as ISO 8601 to the
-//! second (`2026-05-01T08:00:00Z`). `ATM_NOW` replaces the current time, for tests, in debug builds only. The
-//! arithmetic behind [`crate::Instant`], the one way the other crates reach it.
-
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Whether `ATM_NOW` may replace the clock: in a debug build (the CLI suite's and the e2e suite's binaries) only,
-/// never in a release (ATM-665/666, audit C4: `ATM_NOW=2099-… atm loop next --claim` took every other agent's
-/// task, their leases run out by that clock). A second variable would be no barrier: whoever sets one sets both.
 pub(crate) const CLOCK_OVERRIDE: bool = cfg!(debug_assertions);
 
-/// The current time in seconds since 1970 (UTC); in a debug build, `ATM_NOW` (ISO 8601) overrides it.
 #[must_use]
 pub(crate) fn now() -> i64 {
     now_with(std::env::var("ATM_NOW").ok().as_deref())
 }
 
-/// The current time, `atm_now` (`ATM_NOW`'s value, if set) in its place in a debug build when it is a time.
 fn now_with(atm_now: Option<&str>) -> i64 {
     if CLOCK_OVERRIDE && let Some(at) = atm_now.and_then(parse_iso) {
         return at;
@@ -23,7 +14,6 @@ fn now_with(atm_now: Option<&str>) -> i64 {
     real_now()
 }
 
-/// The clock's time, whatever `ATM_NOW` says (how old a lock is).
 #[must_use]
 pub(crate) fn real_now() -> i64 {
     SystemTime::now()
@@ -31,7 +21,6 @@ pub(crate) fn real_now() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
-/// Days since 1970-01-01 for a date (Howard Hinnant's `days_from_civil`).
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
@@ -42,7 +31,6 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// The date of a day since 1970-01-01 (`civil_from_days`): (year, month, day).
 fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -55,8 +43,6 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + i64::from(month <= 2), month, day)
 }
 
-/// `at` in the local time zone (`TZ`, else the system's), as seconds since 1970 shifted by the zone's offset at that
-/// moment: the calendar fields of [`civil`] are then the local ones. UTC when the zone can't be read.
 #[must_use]
 pub(crate) fn local_of(at: i64) -> i64 {
     let offset = jiff::Timestamp::from_second(at).map_or(0, |when| {
@@ -65,7 +51,6 @@ pub(crate) fn local_of(at: i64) -> i64 {
     at + i64::from(offset)
 }
 
-/// A `YYYY-MM-DD` date as days since 1970-01-01, or None when the text isn't a date.
 fn date_days(date: &str) -> Option<i64> {
     let b = date.as_bytes();
     let shape = b.len() == 10
@@ -88,19 +73,14 @@ fn date_days(date: &str) -> Option<i64> {
         return None;
     }
     let days = days_from_civil(year, month, day);
-    // A day the month doesn't have (2026-02-30) isn't one
     (civil_from_days(days) == (year, month, day)).then_some(days)
 }
 
-/// The one due-date rule (ATM-720): the days from the project's day (today, local, by atm's clock) to `date`
-/// (`YYYY-MM-DD`): 0 on the day, 1 the day before, negative once it has passed; None for a text that isn't a date.
 #[must_use]
 pub(crate) fn days_until(date: &str, now: i64) -> Option<i64> {
     Some(date_days(date)? - local_of(now).div_euclid(86_400))
 }
 
-/// When a due date (`YYYY-MM-DD`) has passed: the last second of that day in the local time zone, in seconds since
-/// 1970; None for a text that isn't a date.
 #[must_use]
 pub(crate) fn end_of_day(date: &str) -> Option<i64> {
     date_days(date)?;
@@ -112,7 +92,6 @@ pub(crate) fn end_of_day(date: &str) -> Option<i64> {
     Some(end.timestamp().as_second())
 }
 
-/// A time's calendar fields: year, month (1–12), day, hour, minute.
 #[must_use]
 pub(crate) fn civil(seconds: i64) -> (i64, i64, i64, i64, i64) {
     let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
@@ -120,7 +99,6 @@ pub(crate) fn civil(seconds: i64) -> (i64, i64, i64, i64, i64) {
     (year, month, day, rest / 3600, rest % 3600 / 60)
 }
 
-/// Seconds since 1970 as `YYYY-MM-DDTHH:MM:SSZ`.
 #[must_use]
 pub(crate) fn format_iso(seconds: i64) -> String {
     let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
@@ -133,7 +111,6 @@ pub(crate) fn format_iso(seconds: i64) -> String {
     )
 }
 
-/// `YYYY-MM-DDTHH:MM:SSZ` as seconds since 1970, or none when the text isn't one.
 #[must_use]
 pub(crate) fn parse_iso(text: &str) -> Option<i64> {
     let b = text.as_bytes();
@@ -170,7 +147,6 @@ pub(crate) fn parse_iso(text: &str) -> Option<i64> {
         && (1..=month_days[usize::try_from(month - 1).ok()?]).contains(&day)
         && hour < 24
         && minute < 60
-        // No leap second: 23:59:60 would be the next day's 00:00:00 written another way (ATM-666, audit C16)
         && second < 60;
     valid.then(|| days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second)
 }
@@ -191,7 +167,6 @@ mod tests {
         assert_eq!(format_iso(-1), "1969-12-31T23:59:59Z");
     }
 
-    /// ATM-665: `ATM_NOW` replaces the clock in a debug build, when it is a time; otherwise the clock's time
     #[test]
     fn atm_now_replaces_the_clock_in_a_debug_build() {
         assert_eq!(CLOCK_OVERRIDE, cfg!(debug_assertions));
@@ -229,7 +204,6 @@ mod tests {
         assert_eq!(days_until(&shifted(1), at), Some(1));
         assert_eq!(days_until(&shifted(-1), at), Some(-1));
         assert_eq!(days_until(&shifted(30), at), Some(30));
-        // The day is the local one: a day later by the clock is a day nearer
         assert_eq!(days_until(&shifted(1), at + 86_400), Some(0));
         for bad in [
             "",
@@ -246,7 +220,6 @@ mod tests {
 
     #[test]
     fn a_due_date_ends_at_the_last_second_of_its_local_day() {
-        // In local time it is 23:59:59 that day, with that day's offset (a summer and a winter date)
         for date in ["2026-04-08", "2026-12-24"] {
             let end = end_of_day(date).unwrap();
             let local = jiff::Timestamp::from_second(end)
@@ -257,8 +230,6 @@ mod tests {
         }
     }
 
-    /// ATM-666 (audit C4): `ATM_NOW` moved the clock in every build, so `ATM_NOW=2099-… atm loop next --claim` took
-    /// every other agent's task; now only a debug build (the tests' binaries) heeds it
     #[test]
     fn atm_now_moves_the_clock_in_a_debug_build_only() {
         assert_eq!(super::CLOCK_OVERRIDE, cfg!(debug_assertions));
@@ -270,7 +241,6 @@ mod tests {
             ("2026-01-01T23:59:59Z", true),
             ("2026-01-01T24:00:00Z", false),
             ("2026-01-01T00:60:00Z", false),
-            // No leap second (ATM-666): 23:59:60 would be the next day's midnight written another way
             ("2026-01-01T00:00:59Z", true),
             ("2026-01-01T23:59:60Z", false),
             ("2026-01-01T00:00:61Z", false),
@@ -301,8 +271,6 @@ mod tests {
 
     #[test]
     fn local_time_is_now_shifted_by_a_zone_offset() {
-        // The clock is read again for the local time, so the second may turn between the reads: its shift from one of
-        // the instants around it is the zone's offset (CI's Windows runner saw -1 once)
         let before = now();
         let local = local_of(now());
         let after = now();

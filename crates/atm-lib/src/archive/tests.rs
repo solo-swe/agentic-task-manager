@@ -1,6 +1,3 @@
-//! An archive: which finished tasks move, narrowed by sprint, date and days kept, what it writes in both files, a dry
-//! run, and tasks found in both files. Why the others stay is `kept`'s.
-
 use atm_common::Error;
 use serde_json::json;
 
@@ -37,7 +34,6 @@ fn finished_old_tasks_move_with_the_next_id_and_the_count_written() {
     assert_eq!(working_ids(&p), ids(&["T-003", "T-004"]));
     assert_eq!(archived_ids(&p), ids(&["T-000", "T-001", "T-002"]));
     let meta = meta(&p);
-    // New IDs never come back to an archived one
     assert_eq!(meta["next_id"], json!(5));
     assert_eq!(meta["archived"], json!(3));
 }
@@ -56,8 +52,6 @@ fn a_dry_run_says_what_would_move_and_changes_nothing() {
     assert_eq!(archived_ids(&p), ids(&["T-2"]));
 }
 
-/// ATM-1083: a project whose store needs no archive refuses to archive or unarchive, dry run too, saying why, and
-/// nothing changes
 #[test]
 fn a_project_needing_no_archive_refuses_both_saying_why() {
     let mut p = project_needing_no_archive(&json!([
@@ -158,7 +152,6 @@ fn before_and_keep_days_narrow_it_and_a_bad_date_is_refused() {
     };
     let result = archive_finished(&mut p, &request).unwrap();
     assert_eq!(result.moved, ids(&["T-1"]));
-    // Without --before, keeping no days: both
     let all = ArchiveRequest {
         keep_days: Some(0.0),
         dry_run: true,
@@ -194,7 +187,6 @@ fn in_a_keys_file_the_next_number_never_comes_back_to_an_archived_one() {
 
 #[test]
 fn a_task_stored_without_an_id_is_reported_as_none() {
-    // The schema refuses one, but a file edited by hand can hold it: it moves, and is reported without an ID
     let mut p = project(
         &json!([{"status": "done", "completed_at": OLD}, {"id": "T-2", "status": "todo"}]),
         &json!([]),

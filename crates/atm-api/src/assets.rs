@@ -1,8 +1,3 @@
-//! atm's own files the dashboard loads beside it (the `CompMD` runtime; docs/compmd-rendering-design.md §2, §3c),
-//! embedded when atm is built (`build.rs`): read-only, each path segment a plain name, only `.js`, `.wasm` and
-//! `.html`. The `CompMD` sandbox's frames have an opaque origin, so every asset may be read from anywhere (they are atm's
-//! published files), and a frame document is sandboxed even when opened alone.
-
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -34,8 +29,6 @@ fn content_type(name: &str) -> Option<&'static str> {
     }
 }
 
-/// The file of `assets` (atm's embedded [`ASSETS`]) at `path` (under `/assets/`) with its content type, if the path is
-/// one atm serves.
 fn find(assets: &[(&str, &'static [u8])], path: &str) -> Option<(&'static [u8], &'static str)> {
     let segments: Vec<&str> = path.split('/').collect();
     if !segments.iter().all(|s| plain(s)) {
@@ -48,7 +41,6 @@ fn find(assets: &[(&str, &'static [u8])], path: &str) -> Option<(&'static [u8], 
         .map(|(_, bytes)| (*bytes, kind))
 }
 
-/// A strong `ETag` per asset, from its bytes, worked out once.
 fn etag(path: &str, bytes: &[u8]) -> String {
     static TAGS: OnceLock<std::sync::Mutex<HashMap<String, String>>> = OnceLock::new();
     let tags = TAGS.get_or_init(Default::default);
@@ -60,8 +52,6 @@ fn etag(path: &str, bytes: &[u8]) -> String {
         .clone()
 }
 
-/// `CompMD`'s bundle (ADR-006), read once from what `build.rs` embedded; none if it can't be read (the build checks
-/// it has a manifest, so only a broken build), and then every bundle path is a 404.
 fn bundle() -> Option<&'static compmd_host::Bundle> {
     static BUNDLE: OnceLock<Option<compmd_host::Bundle>> = OnceLock::new();
     BUNDLE
@@ -69,7 +59,6 @@ fn bundle() -> Option<&'static compmd_host::Bundle> {
         .as_ref()
 }
 
-/// The bundle read, or none, said on stderr, when it can't be.
 fn usable(
     read: Result<compmd_host::Bundle, compmd_host::BundleError>,
 ) -> Option<compmd_host::Bundle> {
@@ -77,26 +66,20 @@ fn usable(
         .ok()
 }
 
-/// Where the registry proxy is under the bundle, as `CompMD`'s plugin serves it on its scheme.
 const REGISTRY: &str = "registry/";
 
-/// How long one request to a registry may take, its body read whole (the plugin's).
 const REGISTRY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// The proxy of the registries the bundle's configuration fetches through the host (`fetch: "host"`), built once as
-/// `CompMD`'s Tauri plugin builds it; none when the configuration names no registry.
 fn proxy() -> Option<&'static compmd_host::registry::Proxy> {
     static PROXY: OnceLock<Option<compmd_host::registry::Proxy>> = OnceLock::new();
     PROXY.get_or_init(|| proxy_of(bundle()?)).as_ref()
 }
 
-/// The registry proxy `bundle`'s configuration asks for: none unless it fetches through the host from a registry.
 fn proxy_of(bundle: &compmd_host::Bundle) -> Option<compmd_host::registry::Proxy> {
     let manifest = bundle.manifest();
     if manifest.fetch != compmd_host::FetchedBy::Host || manifest.registries.is_empty() {
         return None;
     }
-    // Options is non_exhaustive from CompMD 1.0.0: built by its constructor, then given the bundle's cap
     let mut options = compmd_host::registry::Options::new(manifest.registries.clone());
     options.max_pack_size = manifest
         .max_pack_size
@@ -124,7 +107,6 @@ pub fn serve_registry(rest: &str, host: &str, method: &Method) -> Response {
     registry_answer(proxy(), rest, host, method)
 }
 
-/// [`serve_registry`]'s answer with `proxy`, the bundle's (tests give their own).
 fn registry_answer(
     proxy: Option<&compmd_host::registry::Proxy>,
     rest: &str,
@@ -146,15 +128,10 @@ fn registry_answer(
     with_policy(answer)
 }
 
-/// A file of `CompMD`'s bundle, `compmd/<version>/compmd/<rest>`: answered by `compmd-host`'s `respond`, the serving
-/// contract (`frames/<hash>/…` and `packs/<place>`, `GET` only, each refusal saying why, the headers that sandbox
-/// them, cached for good as their paths name their content), as `CompMD`'s plugin answers it in the app.
 fn serve_bundle(bundle: Option<&compmd_host::Bundle>, rest: &str, method: &Method) -> Response {
     let Some(bundle) = bundle else {
         return send_error(StatusCode::NOT_FOUND, "not found");
     };
-    // HEAD is asked as GET, its body dropped on the way out, as for every other answer (ATM-672, audit H12): the
-    // contract answers GET only
     let asked = if method == Method::HEAD {
         Method::GET
     } else {
@@ -170,9 +147,6 @@ fn serve_bundle(bundle: Option<&compmd_host::Bundle>, rest: &str, method: &Metho
     compmd_host::respond(bundle, &compmd_host::NoStore, &request).map(axum::body::Body::from)
 }
 
-/// The one policy for every `/assets/` answer (ATM-672, audit H12; docs/security-architecture.md I11, I13): never
-/// sniffed, and readable from anywhere, `CompMD`'s sandbox frames included (their origin is opaque, so CORP is
-/// `cross-origin`; they are atm's published files, nothing of the user's). A 404 or a refusal too.
 fn with_policy(mut response: Response) -> Response {
     let headers = response.headers_mut();
     for (name, value) in [
@@ -192,7 +166,6 @@ pub fn serve(path: &str, method: &Method, request: &HeaderMap) -> Response {
     with_policy(serve_asset(ASSETS, bundle(), path, method, request))
 }
 
-/// [`serve`]'s answer from `assets` and `bundle`, atm's embedded ones (tests give their own).
 fn serve_asset(
     assets: &[(&str, &'static [u8])],
     bundle: Option<&compmd_host::Bundle>,
@@ -236,7 +209,6 @@ mod tests {
 
         const HOST: &str = "localhost:8765";
 
-        /// A proxy of `registry` for every scope, as the bundle's `"*"` configures it
         fn proxy_of(registry: &LocalRegistry) -> Proxy {
             let registries = [("*".to_owned(), registry.url().to_owned())].into();
             Proxy::new(
@@ -288,7 +260,6 @@ mod tests {
             let proxy = proxy_of(&registry);
             let metadata = registry_answer(Some(&proxy), "@kit%2fbadge", HOST, &Method::GET);
             assert_eq!(metadata.status(), StatusCode::OK);
-            // Readable from the frames and the page, never sniffed: the assets' policy
             assert_eq!(metadata.headers()["access-control-allow-origin"], "*");
             assert_eq!(metadata.headers()["x-content-type-options"], "nosniff");
             let text = body(metadata).await;
@@ -307,7 +278,6 @@ mod tests {
                 &Method::GET,
             );
             assert_eq!(tgz.status(), StatusCode::OK);
-            // The registry's own tarball, gzipped as npm publishes one
             assert_eq!(bytes(tgz).await[..2], [0x1f, 0x8b]);
         }
 
@@ -350,7 +320,6 @@ mod tests {
         }
     }
 
-    /// Only scripts, `WebAssembly` and frame documents are served, each as its type
     #[test]
     fn an_assets_type_is_its_extension() {
         use super::content_type;
@@ -365,8 +334,6 @@ mod tests {
         }
     }
 
-    /// Every embedded asset is served as its type, asked again each time, a frame document sandboxed, a 304 while
-    /// its `ETag` holds, with the assets' policy; a path that isn't one is a 404 with it too
     #[test]
     fn each_asset_is_served_with_its_type_and_the_policy() {
         use axum::http::{HeaderMap, Method, StatusCode};
@@ -396,8 +363,6 @@ mod tests {
         assert_eq!(missing.headers()["access-control-allow-origin"], "*");
     }
 
-    /// A bundle path is answered by `CompMD`'s contract: a frame it hasn't is refused, the same for `HEAD` as for
-    /// `GET`, with the assets' policy; a path that can't be a request's is not found
     #[test]
     fn the_bundles_paths_are_answered_by_its_contract() {
         use axum::http::{HeaderMap, Method, StatusCode};
@@ -419,8 +384,6 @@ mod tests {
         assert_eq!(bad.status(), StatusCode::NOT_FOUND);
     }
 
-    /// The bundle is embedded, and its registry proxy is there exactly when its configuration fetches through the
-    /// host from a registry: a write is refused either way, never sent on
     #[test]
     fn the_registry_proxy_is_the_bundles_configuration() {
         use axum::http::{Method, StatusCode};
@@ -429,12 +392,10 @@ mod tests {
             super::proxy().is_some(),
             super::proxy_of(embedded).is_some()
         );
-        // A write is never sent on: refused whether a registry is configured or not
         let answer = super::serve_registry("@kit%2fbadge", "localhost:1", &Method::POST);
         assert!([StatusCode::METHOD_NOT_ALLOWED, StatusCode::NOT_FOUND].contains(&answer.status()));
     }
 
-    /// The embedded bundle's manifest, with `fetch` and `registries` as given
     fn bundle_fetching(fetch: &str, registries: serde_json::Value) -> compmd_host::Bundle {
         let (_, bytes) = super::COMPMD_BUNDLE
             .iter()
@@ -450,7 +411,6 @@ mod tests {
         .unwrap()
     }
 
-    /// Only a bundle fetching through the host from a registry has a proxy
     #[test]
     fn a_proxy_is_made_only_for_a_bundle_fetching_through_the_host_from_a_registry() {
         let npm = serde_json::json!({"*": "https://registry.npmjs.org/"});
@@ -459,7 +419,6 @@ mod tests {
         assert!(super::proxy_of(&bundle_fetching("direct", npm)).is_none());
     }
 
-    /// A bundle that can't be read is none, and then its every path is not found
     #[test]
     fn a_bundle_that_cant_be_read_is_none_and_its_paths_not_found() {
         use axum::http::{HeaderMap, Method, StatusCode};
@@ -473,7 +432,6 @@ mod tests {
         assert_eq!(answer.status(), StatusCode::NOT_FOUND);
     }
 
-    /// A frame document served alone is sandboxed; a script isn't
     #[test]
     fn an_html_asset_is_sandboxed_and_a_script_not() {
         use axum::http::{HeaderMap, Method};

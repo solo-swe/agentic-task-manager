@@ -1,6 +1,3 @@
-//! A task's notes: each with when, its kind, its text and who wrote it; at most 20,000 characters, as each question and
-//! answer is; a block's answers in one note, however long.
-
 use serde_json::{Value, json};
 
 use super::{Answer, MAX_NOTE, Note, NoteKind, NoteText, Question};
@@ -29,7 +26,6 @@ fn notes_say_who_wrote_them() {
         at("2026-01-01T00:00:00Z"),
     );
     t.add_note(NoteKind::Note, &text("x"), None, at("2026-01-01T00:00:01Z"));
-    // No one named: no `by`
     t.add_note(
         NoteKind::Note,
         &text("y"),
@@ -56,7 +52,6 @@ fn notes_say_who_wrote_them() {
     );
 }
 
-/// A note's text, a question and an answer: at the limit, kept; past it, refused with how long it is
 #[test]
 fn a_note_a_question_and_an_answer_are_at_most_20000_characters() {
     let at_limit = "é".repeat(MAX_NOTE);
@@ -115,8 +110,6 @@ fn a_note_on_notes_that_arent_a_list_starts_the_list() {
     );
 }
 
-/// A note written elsewhere is read leniently: a kind this atm doesn't know and a field of the wrong type read as
-/// absent, a text longer than a note as it is
 #[test]
 fn a_stored_note_is_read_leniently() {
     let long = "x".repeat(MAX_NOTE + 1);
@@ -138,7 +131,6 @@ fn a_stored_note_is_read_leniently() {
     );
 }
 
-/// A list's entry that isn't a note object is read as no note
 #[test]
 fn an_entry_that_isnt_a_note_is_none() {
     let mut t = task(json!({"notes": ["junk", {"kind": "note", "text": "x"}]}));
@@ -204,9 +196,7 @@ fn answers_pair_with_their_questions_in_one_note_however_long() {
     );
     assert_eq!(answers(&[], &["Just this"]), json!("Just this"));
     assert_eq!(answers(&["", "Q"], &["A", ""]), json!("A; Q → (no answer)"));
-    // Neither a question nor an answer: an empty part
     assert_eq!(answers(&["", "Q"], &["", "B"]), json!("; Q → B"));
-    // Nothing asked or answered: no note
     assert_eq!(answers(&[], &[]), Value::Null);
     let long = "q".repeat(MAX_NOTE);
     let text = answers(&[&long, &long], &["a", "b"]);

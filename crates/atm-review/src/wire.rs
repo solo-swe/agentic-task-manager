@@ -1,11 +1,3 @@
-//! A review in ADR-018's model as the shapes atm serves it (CR-520): the REST routes, the app's commands and the CLI's
-//! JSON keep the shapes they had (atm-common's `review` types), each made from the model here and nowhere else.
-//!
-//! - A round is a commit round, or for a round that stored its change, the working copy's against its base, or files
-//!   reviewed whole; a stored change's files are read from its patch (a commit round's are derived, never listed).
-//! - A chain has its one first comment, with its replies under it; a draft is its author's alone, never shown here.
-//! - An anchor is its round and the path and lines it is on: a line by its blame origin, the lines its snippet has.
-
 use atm_common::review::{
     Anchor as WireAnchor, BlameOrigin, Chain as WireChain, Comment as WireComment, FileChange,
     FileStatus, Review, ReviewHeader, Round as WireRound, RoundKind, Side,
@@ -114,7 +106,6 @@ pub fn files_of(patch: &str) -> Vec<FileChange> {
     let mut files: Vec<FileChange> = Vec::new();
     for line in patch.lines() {
         if let Some(names) = line.strip_prefix("diff --git ") {
-            // `a/<path> b/<path>`: the new path, until a line below names it exactly
             let new_path = names
                 .split_once(" b/")
                 .map_or(names, |(_, new)| new)
@@ -156,7 +147,6 @@ fn comment(kept: &Comment, top: Option<bool>) -> WireComment {
         author: comment.author.clone(),
         at: kept.at,
         body: comment.body.as_str().to_owned(),
-        // A first comment's box (a poke has none), a reply none
         resolved: top.filter(|_| !poke),
         poke,
         replies: Vec::new(),

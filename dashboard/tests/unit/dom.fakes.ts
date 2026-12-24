@@ -1,7 +1,3 @@
-// A page's nodes, faked for unit tests in Node (ATM-918): elements and text nodes in a tree, with what modules walk
-// them with (a tree walker over the text, ranges). Only what the units read: a test that needs the browser's real
-// layout or events is an integration test.
-
 /** A text node */
 export class FakeText {
   parentElement: FakeElement | null = null;

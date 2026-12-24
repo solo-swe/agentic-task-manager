@@ -1,7 +1,3 @@
-// The tally (ATM-1221): what the header, the scope bar and the filters count and offer, as atm counts it, rather than
-// from every task loaded into the page: the tasks in each sprint and the backlog by kind, and the values each filter
-// can choose, the working tasks' and the archive's apart. Loaded with the tasks, so a link's or a saved view's filters
-// are checked against it before the page shows them.
 import type { FilterValues, SprintTally, TaskTallies } from '$generated/api';
 import { browserFetch, tallyUrl, type Fetch } from './api/http';
 import type { Collection } from './collections';

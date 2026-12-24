@@ -1,6 +1,3 @@
-//! How far along the tasks are: overall, by status, by type and by sprint. Archived tasks count as what they are (an
-//! archived skipped task is skipped, not done: the dashboard's old count took every archived task for done).
-
 use std::collections::BTreeMap;
 
 use atm_common::{Kind, Sprint, SprintId, StatusId, TypeId, Vocabulary};
@@ -8,7 +5,6 @@ use serde::Serialize;
 
 use super::Item;
 
-/// The status split's order: by kind, finished first; statuses without a kind last.
 const KIND_ORDER: [Kind; 6] = [
     Kind::Done,
     Kind::Active,
@@ -51,7 +47,6 @@ pub struct Progress {
     pub by_sprint: Vec<Share>,
 }
 
-/// A group's completion, as atm counts it: done of all but the skipped; a group of only skipped tasks is finished.
 fn share(key: Option<&str>, label: &str, items: &[&Item]) -> Share {
     let done = items.iter().filter(|i| i.kind == Some(Kind::Done)).count();
     let skipped = items
@@ -59,7 +54,7 @@ fn share(key: Option<&str>, label: &str, items: &[&Item]) -> Share {
         .filter(|i| i.kind == Some(Kind::Skipped))
         .count();
     let total = items.len() - skipped;
-    #[allow(clippy::cast_precision_loss)] // reason: counts of tasks
+    #[allow(clippy::cast_precision_loss, reason = "counts of tasks")]
     let ratio = if total > 0 {
         done as f64 / total as f64
     } else if skipped > 0 {

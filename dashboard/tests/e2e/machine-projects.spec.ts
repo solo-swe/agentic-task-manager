@@ -1,6 +1,3 @@
-// Choosing a machine's projects for a workspace (ATM-1038, docs/remote-projects-design.md §3.1, §3.4) in the app, from
-// a workspace's Add project: a machine added before, straight to its projects, and a new one through the Add machine
-// dialog. The fixture plays the app's machine commands.
 import { expect, test } from './helpers';
 
 const project = (id: string, fields: Record<string, unknown> = {}) => ({

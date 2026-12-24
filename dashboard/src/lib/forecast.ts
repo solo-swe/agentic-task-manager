@@ -1,7 +1,3 @@
-// Completion estimates (docs/dashboard-v2-requirements.md, section 3), as atm works them out (ATM-722: the stats
-// route's `forecast`, atm-lib's `stats::forecast`): the agents' pace from their recent work, each sprint's tasks counted,
-// and the work left accumulating in the loop's order (the active sprint, the planned ones, the backlog). The dashboard
-// draws them; these are the shapes its charts read.
 import type { Spread, StatsForecast } from '$generated/api';
 import { BACKLOG } from './filters';
 import type { Sprint, SprintModel } from './sprints';
@@ -61,7 +57,6 @@ export const NO_FORECAST: Forecast = { pace: null, sprints: [] };
 /** The key of the sprint a task is in: its sprint's ID, or BACKLOG */
 export const sprintKey = (model: SprintModel, task: Task): string => model.sprintOf(task) ?? BACKLOG;
 
-/** A float atm served: null only for one that isn't a number (serde's NaN), read as 0 */
 const float = (n: number | null) => n ?? 0;
 const spread = (s: Spread<number | null>) => ({ likely: float(s.likely), low: float(s.low), high: float(s.high) });
 

@@ -1,6 +1,3 @@
-// What the app's ‹ › arrows list on a right-click or a long press (ATM-695, docs/tabs-and-navigation-design.md §4.5):
-// the active tab's entries before the one shown (‹) or after it (›), nearest first, as a browser's Back and Forward
-// buttons list theirs, each named by its place, to jump to.
 import { addressParams } from './address';
 import type { HistoryEntry } from './navigation';
 import { placeName } from './places';

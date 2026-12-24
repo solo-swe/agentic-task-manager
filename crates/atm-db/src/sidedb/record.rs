@@ -1,14 +1,3 @@
-//! A project's items and its record (ADR-017 §3, ATM-1081). The store keeps each item as what it is
-//! ([`ProjectItem`]): the project's settings, a status, a sprint, a release or a task, each decoded from sidedb's item
-//! against the schema. The record atm-lib's rules read is assembled from them ([`ProjectItems::record`]). A changed
-//! record is written back item by item ([`ProjectItems::plan`]): an item is encoded and compared field by field only
-//! when its value changed, so a change writes only what it changed.
-//!
-//! - The settings are one `project` item. Its statuses, sprints and releases are items of their own, each with its place.
-//! - A task is a `task` item: its own fields, what its schema doesn't know in [`schema::EXTRA`], and the store's own
-//!   fields (its status kind, key and collection). It is linked to the tasks it depends on and to its sprint.
-//! - Tasks are listed in the order they were created (their items' IDs).
-
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
 
@@ -29,7 +18,6 @@ use super::schema::{
 };
 use atm_fs::sidedb::scalar::{field_scalar, from_fields, from_scalar, to_scalar};
 
-/// The fields each kind's schema names, read from atm's JSON Schemas once.
 static TASK_FIELDS: LazyLock<Vec<String>> = LazyLock::new(schema::task_fields);
 static PROJECT_FIELDS: LazyLock<Vec<String>> = LazyLock::new(schema::project_fields);
 static STATUS_FIELDS: LazyLock<Vec<String>> = LazyLock::new(|| schema::listed_fields(STATUS));
@@ -90,7 +78,6 @@ impl ItemName {
 }
 
 impl ProjectItem {
-    /// Its name; none for an entry or a task without an ID, which the store can't key.
     fn name(&self) -> Option<ItemName> {
         match self {
             Self::Project(_) => Some(ItemName::of(PROJECT, "")),
@@ -102,8 +89,6 @@ impl ProjectItem {
     }
 }
 
-/// The value `fields` hold, those `known` names in their order and then what is kept in [`EXTRA`], as `T` reads them;
-/// none when they make no `T` (a sprint without its ID).
 fn typed<T: DeserializeOwned>(fields: &BTreeMap<String, Scalar>, known: &[String]) -> Option<T> {
     let mut object: Vec<(&str, &Scalar)> = known
         .iter()
@@ -119,7 +104,6 @@ fn typed<T: DeserializeOwned>(fields: &BTreeMap<String, Scalar>, known: &[String
     from_fields(object).ok()
 }
 
-/// A task's fields with its status as atm reads it: the ID of the `{id, kind}` the store holds ([`TASK_STATUS`]).
 fn with_status_id(fields: &BTreeMap<String, Scalar>) -> BTreeMap<String, Scalar> {
     let mut fields = fields.clone();
     if let Some(Scalar::Map(status)) = fields.get(TASK_STATUS)
@@ -201,7 +185,6 @@ pub fn decode_item(item: &sidedb::Item) -> (Collection, Option<ProjectItem>) {
     (collection_of(kind, &fields), decode(kind, &fields, links))
 }
 
-/// A value's fields as its item holds them: those `known` names, the rest in [`EXTRA`] (when there is any).
 fn fields_of<T: Serialize>(value: &T, known: &[String]) -> BTreeMap<String, Scalar> {
     let Ok(Scalar::Map(object)) = to_scalar(value) else {
         return BTreeMap::new();
@@ -214,8 +197,6 @@ fn fields_of<T: Serialize>(value: &T, known: &[String]) -> BTreeMap<String, Scal
     fields
 }
 
-/// The times of `task`'s events ([`schema::TASK_EVENTS`]), by name, in milliseconds since the Unix epoch: those it
-/// records a time for; none when it records none.
 fn event_times(task: &Task) -> Option<Scalar> {
     let times: BTreeMap<String, Scalar> = [
         ("created", task.created_at()),
@@ -229,7 +210,6 @@ fn event_times(task: &Task) -> Option<Scalar> {
     (!times.is_empty()).then_some(Scalar::Map(times))
 }
 
-/// A text as sidedb keeps it.
 fn text(text: impl Into<String>) -> Scalar {
     Scalar::String(text.into())
 }
@@ -242,13 +222,10 @@ pub struct RecordContext<'a> {
 }
 
 impl RecordContext<'_> {
-    /// The rank the store writes beside `task` ([`RANK`]).
     fn rank(&self, task: &Task) -> i64 {
         i64::try_from(task.priority_rank(self.vocabulary)).unwrap_or(i64::MAX)
     }
 
-    /// What the store writes of `task` beyond its own fields: its status with its kind ([`TASK_STATUS`], in place of
-    /// the status alone), its key, its collection, its open issues, its events' times and its priority's rank.
     fn task_store_fields(&self, task: &Task) -> [(&'static str, Option<Scalar>); 6] {
         let open = task.threads().iter().filter(|thread| thread.open).count();
         [
@@ -281,7 +258,6 @@ impl RecordContext<'_> {
     }
 }
 
-/// An item a record holds, borrowed from it: what the store should hold for it.
 #[derive(Debug, Clone)]
 enum RecordItem<'a> {
     Project(Box<ProjectInfo>),
@@ -292,7 +268,6 @@ enum RecordItem<'a> {
 }
 
 impl RecordItem<'_> {
-    /// Whether the stored item holds the same value, so its fields needn't be compared.
     fn same_as(&self, stored: &ProjectItem) -> bool {
         match (self, stored) {
             (Self::Project(info), ProjectItem::Project(held)) => info == held,
@@ -310,7 +285,6 @@ impl RecordItem<'_> {
         }
     }
 
-    /// Its fields, in `context`.
     fn fields(&self, context: RecordContext) -> BTreeMap<String, Scalar> {
         match self {
             Self::Project(info) => fields_of(info.as_ref(), &PROJECT_FIELDS),
@@ -334,8 +308,6 @@ impl RecordItem<'_> {
         }
     }
 
-    /// The items it links to, by their names: a task's dependencies of this project, its sprint, and the tasks of this
-    /// project it was made from (an inbox item before ADR-019, `IN-<n>`, names no item).
     fn links(&self) -> Vec<(&'static str, ItemName)> {
         let Self::Task(task) = self else {
             return Vec::new();
@@ -370,7 +342,6 @@ fn placed_fields<T: Serialize>(
     fields
 }
 
-/// What the stored item's value encodes as, in the context it was written in: what its fields are now.
 fn stored_fields(item: &ProjectItem, context: RecordContext) -> BTreeMap<String, Scalar> {
     match item {
         ProjectItem::Project(info) => fields_of(info.as_ref(), &PROJECT_FIELDS),
@@ -378,7 +349,6 @@ fn stored_fields(item: &ProjectItem, context: RecordContext) -> BTreeMap<String,
         ProjectItem::Sprint(held) => RecordItem::Sprint(held.place, &held.entry).fields(context),
         ProjectItem::Release(held) => RecordItem::Release(held.place, &held.entry).fields(context),
         ProjectItem::Task(held) => {
-            // The rank as it was written, which an item written before the page lens lacks
             let mut fields = RecordItem::Task(&held.task).fields(context);
             match held.rank {
                 Some(rank) => fields.insert(RANK.into(), Scalar::Int(rank)),
@@ -389,10 +359,6 @@ fn stored_fields(item: &ProjectItem, context: RecordContext) -> BTreeMap<String,
     }
 }
 
-/// The items a record is kept as, in its order: the project's settings, its statuses, sprints and releases, its tasks.
-///
-/// # Errors
-/// A status without an ID, a task without an ID, two tasks with one ID: the store keeps each by its ID.
 fn record_items(record: &ProjectRecord) -> Result<Vec<(ItemName, RecordItem<'_>)>> {
     let info = record.info();
     let mut items = vec![(
@@ -455,8 +421,6 @@ impl WritePlan {
     }
 }
 
-/// The ops that make a task store item's fields `before` into `after`. Only a task has text fields, edited as
-/// text: another kind's field of the same name (a project's or a release's `description`) is a scalar.
 fn field_ops(
     item: &RecordItem,
     before: &BTreeMap<String, Scalar>,
@@ -545,7 +509,6 @@ impl ProjectItems {
         let mut sprints: Vec<(i64, Sprint)> = Vec::new();
         let mut releases: Vec<(i64, Release)> = Vec::new();
         let mut tasks = Vec::new();
-        // In the items' order, so entries in one place keep it, and tasks are in the order they were created
         for item in self.items.values() {
             match item {
                 ProjectItem::Project(settings) => info = Some(settings.as_ref().clone()),
@@ -608,7 +571,6 @@ impl ProjectItems {
                 }
                 None => field_ops(item, &BTreeMap::new(), &item.fields(after)),
             };
-            // The links: those to stored items now, those to items this write creates once it has
             let held_links = match existing {
                 Some((_, ProjectItem::Task(held))) => held.links.as_slice(),
                 _ => &[],
@@ -631,7 +593,6 @@ impl ProjectItems {
                     None if wanted_names.contains(&target) => {
                         plan.later_links.push((name.clone(), rel, target));
                     }
-                    // A dependency the project doesn't have (deleted, or never there): no link
                     None => {}
                 }
             }
@@ -673,8 +634,6 @@ impl ProjectItems {
     }
 }
 
-/// Whether the store's own fields of `held` come out the same in both contexts: a task's status kind, key and
-/// collection, a status's collection (they change with the vocabulary, the key and the collection, not the item).
 fn same_store_fields(held: &ProjectItem, stored: RecordContext, after: RecordContext) -> bool {
     match held {
         ProjectItem::Task(item) => {

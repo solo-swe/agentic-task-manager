@@ -1,10 +1,3 @@
-//! A task's conversation (docs/inbox-as-tasks-design.md §4.1): threads, as a code review's chains without the code
-//! anchor. Kept as one list of comments in the order they were written (`comments`): a thread's first comment has no
-//! `reply_to`, a reply names its thread's first comment, and a resolution is an entry of its own (`resolved`, no text).
-//! A thread is an **issue** when the latest of its comments that says (`issue`) says so, a discussion otherwise; an
-//! issue is open until a resolution comes after that comment. Nothing is edited or deleted: a wrong comment is
-//! corrected by the next.
-
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -21,7 +14,6 @@ pub const MAX_COMMENT: usize = 20_000;
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct CommentId(String);
 
-/// Its TypeScript type: a text, as a code review's comment ID is (a type of its own would take that name).
 impl specta::Type for CommentId {
     fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
         <String as specta::Type>::definition(types)
@@ -62,7 +54,6 @@ impl CommentId {
         Self::number_of(&self.0).unwrap_or_default()
     }
 
-    /// The number `c<n>` names, written as atm writes it (no padding, from 1).
     fn number_of(id: &str) -> Option<u64> {
         let digits = id.strip_prefix('c')?;
         let number: u64 = digits.parse().ok()?;
@@ -108,8 +99,6 @@ impl CommentText {
 impl TryFrom<&str> for CommentText {
     type Error = Error;
 
-    /// # Errors
-    /// A blank text, or one longer than [`MAX_COMMENT`] characters (exit code 2), with how many it has.
     fn try_from(text: &str) -> Result<Self> {
         if text.trim().is_empty() {
             return Err(Error::Invalid("a comment says something".into()));
@@ -150,7 +139,6 @@ pub struct Comment {
     )]
     #[specta(type = String)]
     by: Option<String>,
-    /// The thread it replies to, or resolves: its first comment's ID. None for a thread's first comment.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -165,7 +153,6 @@ pub struct Comment {
     )]
     #[specta(type = String)]
     text: Option<String>,
-    /// Whether its thread needs an outcome, as of this comment: none when it says nothing of that.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -173,7 +160,6 @@ pub struct Comment {
     )]
     #[specta(type = bool)]
     issue: Option<bool>,
-    /// A resolution of its thread, not a comment.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -181,7 +167,6 @@ pub struct Comment {
     )]
     #[specta(type = bool)]
     resolved: Option<bool>,
-    /// The project whose agent wrote it, when another project's did.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -445,7 +430,6 @@ impl Task {
         self.threads().iter().filter_map(|t| t.waiting_on).collect()
     }
 
-    /// The ID after the highest its conversation has.
     fn next_comment_id(&self) -> CommentId {
         let highest = self
             .comments()
@@ -456,7 +440,6 @@ impl Task {
         CommentId::numbered(highest + 1)
     }
 
-    /// An entry at the end of its conversation: its first when it has none, or none that is a list.
     fn push_comment(&mut self, comment: Comment) {
         self.comments.get_or_insert_with(Vec::new).push(comment);
     }

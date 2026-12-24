@@ -10,7 +10,6 @@ use crate::runtime::MemoryRuntime;
 
 const PERSON: &str = "Hakan Serce";
 const AGENT: &str = "claude:ab12";
-/// The inbox's now, in these tests: 2026-05-01T08:00:00Z
 const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
 
 #[test]
@@ -22,7 +21,6 @@ fn task(v: Value) -> Task {
     serde_json::from_value(v).expect("a task is an object")
 }
 
-/// A project of two tasks, its inbox `inbox` (and archive), worked on by `actor`
 fn project_with(inbox: Value, archive: Value, actor: &str) -> Project {
     let store = MemoryStore::new(
         vec![
@@ -40,12 +38,10 @@ fn project_with(inbox: Value, archive: Value, actor: &str) -> Project {
         .with_actor(Some(actor.into()))
 }
 
-/// The inbox a stored value is
 fn read(stored: Value) -> Inbox {
     Inbox::read(stored).expect("an inbox")
 }
 
-/// The inbox collection's tasks, as it stores them
 fn stored_items(project: &Project) -> Vec<Value> {
     let store = project.collection_store(Collection::Inbox).unwrap();
     store
@@ -64,7 +60,6 @@ fn empty(actor: &str) -> Project {
     project_with(empty_inbox(), empty_inbox(), actor)
 }
 
-/// The same project, now worked on by `actor`
 fn as_actor(project: Project, actor: &str) -> Project {
     project.with_actor(Some(actor.into()))
 }
@@ -93,14 +88,10 @@ fn ids(listed: &InboxPage) -> Vec<String> {
         .collect()
 }
 
-// Each move and read as it is served: these tests check what the front ends are given
-
-/// The task ID `id`
 fn tid(id: &str) -> TaskId {
     TaskId::parse(id).unwrap()
 }
 
-/// The items `references` name, as the front ends parse them
 fn refs(references: &[&str]) -> Vec<ItemReference> {
     references
         .iter()
@@ -108,13 +99,9 @@ fn refs(references: &[&str]) -> Vec<ItemReference> {
         .collect()
 }
 
-/// The registered project `name` names, as the front ends parse it
 fn project_named(name: &str) -> ProjectReference {
     ProjectReference::parse(name).unwrap()
 }
-
-// The front ends parse an item's reference with `item_reference` and resolve a task's with `working_task`: so do
-// these, so what a person types is still what is checked
 
 fn add(project: &mut Project, text: &str, from: Option<&str>) -> Result<Value> {
     let from = from.map(ProjectReference::parse).transpose()?;
@@ -187,8 +174,6 @@ fn asked_in(name: &str, there: (&str, &str), there_key: Option<&str>, inbox: &In
     .collect()
 }
 
-// Adding
-
 #[test]
 fn a_person_adds_an_item_numbered_after_the_last_open_with_who_and_when() {
     let mut p = empty(PERSON);
@@ -199,9 +184,7 @@ fn a_person_adds_an_item_numbered_after_the_last_open_with_who_and_when() {
     assert_eq!(first["created_by"], PERSON);
     assert!(first["created_at"].is_string() && first["updated_at"] == first["created_at"]);
     assert_eq!(add(&mut p, "Another", None).unwrap()["id"], "IN-2");
-    // Its own project's: no origin
     assert!(first.get("from_project").is_none());
-    // Each a task of the inbox collection, named by its text's first line
     let stored = stored_items(&p);
     assert_eq!(
         stored
@@ -215,8 +198,6 @@ fn a_person_adds_an_item_numbered_after_the_last_open_with_who_and_when() {
     );
 }
 
-/// ATM-831: in a project with a key, its items are named with it (`ATM-IN-1`), and found by that name or `IN-1`;
-/// another project's key names no item here. The file keeps `IN-1`
 #[test]
 fn items_are_named_with_the_projects_key_and_found_by_either_name() {
     let mut meta = serde_json::Map::new();
@@ -248,7 +229,6 @@ fn items_are_named_with_the_projects_key_and_found_by_either_name() {
         edit(&mut p, "ATM-IN-1", "Edited").unwrap()["key"],
         "ATM-IN-1"
     );
-    // Another project's item: refused, naming whose it is; nothing changed
     let error = discard(&mut p, "CMD-IN-1", "no").unwrap_err();
     assert!(matches!(error, Error::Invalid(_)), "{error}");
     assert_eq!(
@@ -256,7 +236,6 @@ fn items_are_named_with_the_projects_key_and_found_by_either_name() {
         "CMD-IN-1 is an item of CMD's inbox, not ATM's"
     );
     assert_eq!(show(&p, "IN-1").unwrap()["state"], "created");
-    // An unknown one is named with the key
     assert_eq!(
         show(&p, "IN-9").unwrap_err().to_string(),
         "no inbox item ATM-IN-9"
@@ -267,7 +246,6 @@ fn items_are_named_with_the_projects_key_and_found_by_either_name() {
         edit(&mut p, "IN-1", "Again").unwrap_err().to_string(),
         "ATM-IN-1 is discarded: only a created item can be edited"
     );
-    // In a project without a key, a key names another project's item
     let mut plain = empty(PERSON);
     add(&mut plain, "x", None).unwrap();
     assert_eq!(show(&plain, "IN-1").unwrap()["key"], "IN-1");
@@ -286,8 +264,6 @@ fn an_agent_can_t_add_to_the_inbox() {
     assert_eq!(stored_items(&p), Vec::<Value>::new(), "nothing added");
 }
 
-/// ATM-772: from another project an agent may add: a finding for this project's user, recorded with its origin and
-/// its agent; nothing else about the item differs
 #[test]
 fn an_agent_of_another_project_adds_an_item_with_its_origin() {
     let mut p = empty(AGENT);
@@ -297,21 +273,18 @@ fn an_agent_of_another_project_adds_an_item_with_its_origin() {
     assert_eq!(item["created_by"], AGENT);
     assert_eq!(item["from_project"], "LFB");
     assert_eq!(item["text"], "A finding in your API\nDetails.");
-    // Its task records who added it and its origin; its name is derived (ATM-831)
     let stored = stored_items(&p);
     assert!(stored[0].get("key").is_none());
     assert_eq!(
         (&stored[0]["created_by"], &stored[0]["from_project"]),
         (&json!(AGENT), &json!("LFB"))
     );
-    // A person of another project too, recorded the same way
     let mut q = empty(PERSON);
     let by_person = add(&mut q, "Seen from elsewhere", Some("LFB")).unwrap();
     assert_eq!(
         (&by_person["created_by"], &by_person["from_project"]),
         (&json!(PERSON), &json!("LFB"))
     );
-    // An origin with no name is refused, nothing added
     assert!(matches!(
         add(&mut p, "x", Some("  ")),
         Err(Error::Invalid(_))
@@ -319,7 +292,6 @@ fn an_agent_of_another_project_adds_an_item_with_its_origin() {
     assert_eq!(stored_items(&p).len(), 1);
 }
 
-/// What another project names this one by: its key, else its ID; neither refused
 #[test]
 fn a_project_is_named_by_its_key_else_its_id() {
     let named = |meta: Value| {
@@ -358,7 +330,6 @@ fn an_item_s_text_is_not_empty_and_within_its_limit() {
 
 #[test]
 fn numbers_are_never_reused_and_follow_the_highest_ever_given() {
-    // An archived IN-7 keeps its number: `next` past it
     let mut p = project_with(
         json!({"version": 1, "next": 8, "items": [item("IN-2", "created", None)]}),
         inbox(&[item("IN-7", "discarded", Some("2020-01-01T00:00:00Z"))]),
@@ -366,8 +337,6 @@ fn numbers_are_never_reused_and_follow_the_highest_ever_given() {
     );
     assert_eq!(add(&mut p, "after", None).unwrap()["id"], "IN-8");
 }
-
-// Editing, discarding, restoring
 
 #[test]
 fn a_person_edits_an_open_item_and_no_one_edits_a_decided_one() {
@@ -437,15 +406,12 @@ fn a_person_restores_a_discarded_item_which_forgets_its_reason() {
     for gone in ["reason", "decided_at", "decided_by"] {
         assert!(back.get(gone).is_none(), "{gone}");
     }
-    // Only a discarded item comes back
     let refused = restore(&mut p, "IN-1").unwrap_err();
     assert!(
         matches!(&refused, Error::Refused(m) if m.contains("only a discarded item")),
         "{refused}"
     );
 }
-
-// The page's requests (ATM-1182: through the task routes)
 
 #[test]
 fn a_status_move_discards_with_its_reason_or_restores_without_one() {
@@ -468,7 +434,6 @@ fn a_status_move_discards_with_its_reason_or_restores_without_one() {
             "{wrong:?}"
         );
     }
-    // A key that names no inbox item: a task's, or nothing
     for key in ["T-1", "nope"] {
         assert!(
             matches!(
@@ -490,7 +455,6 @@ fn a_status_move_discards_with_its_reason_or_restores_without_one() {
     );
     let back = move_status(&mut p, "IN-1", &move_to(InboxState::Created, None)).unwrap();
     assert_eq!(back["state"], "created");
-    // A restore is a person's, as restore() is
     let mut agent = as_actor(p, AGENT);
     move_status(
         &mut agent,
@@ -504,8 +468,6 @@ fn a_status_move_discards_with_its_reason_or_restores_without_one() {
     ));
 }
 
-/// The page adds to the inbox only, as a person: an agent is refused, as `add` refuses it; a task of the tasks is
-/// added by atm task add
 #[test]
 fn the_page_adds_an_inbox_item_only() {
     let new = |collection, text: &str| NewTask {
@@ -563,8 +525,6 @@ fn a_listing_is_named_by_its_state_the_open_ones_without_one() {
     assert!(matches!(listing_of(Some("open")), Err(Error::Invalid(_))));
 }
 
-// Injecting
-
 #[test]
 fn an_injection_links_the_item_and_its_tasks_both_ways_and_is_final() {
     let mut p = project_with(
@@ -593,7 +553,6 @@ fn an_injection_links_the_item_and_its_tasks_both_ways_and_is_final() {
             "{id}"
         );
     }
-    // Final: no other move
     for refused in [
         discard(&mut p, "IN-1", "x").unwrap_err(),
         inject(&mut p, "IN-1", &["T-1".into()], None).unwrap_err(),
@@ -611,8 +570,6 @@ fn an_injection_links_the_item_and_its_tasks_both_ways_and_is_final() {
     ));
 }
 
-/// The inbox's task views (the Inbox page's cards, ATM-1172) derive what each item became, as its tasks are now; an
-/// item no task names derives none, and the tasks' own views never do
 #[test]
 fn an_items_view_derives_the_tasks_made_from_it() {
     let mut p = project_with(
@@ -669,13 +626,11 @@ fn an_injection_names_working_tasks_that_exist_and_at_least_one() {
     );
     let archived = inject(&mut p, "IN-1", &["T-0".into()], None).unwrap_err();
     assert!(archived.to_string().contains("archive"), "{archived}");
-    // Given IDs already, as the app gives them: checked again
     let item = item_reference("IN-1").unwrap();
     let unknown = super::inject(&mut p, &item, &[tid("T-9")], None).unwrap_err();
     assert!(matches!(unknown, Error::NotFound(_)), "{unknown}");
     let archived = super::inject(&mut p, &item, &[tid("T-0")], None).unwrap_err();
     assert!(archived.to_string().contains("archive"), "{archived}");
-    // Nothing changed by the refusals
     assert_eq!(show(&p, "IN-1").unwrap()["state"], "created");
     assert!(
         json!(p.store().get_task(&tid("T-1")).unwrap().unwrap())
@@ -683,8 +638,6 @@ fn an_injection_names_working_tasks_that_exist_and_at_least_one() {
             .is_none()
     );
 }
-
-// Reading
 
 #[test]
 fn a_listing_gives_the_open_items_by_default_newest_first_with_the_counts_by_state() {
@@ -713,8 +666,6 @@ fn a_listing_gives_the_open_items_by_default_newest_first_with_the_counts_by_sta
     assert_eq!(open_count(&p).unwrap(), 2);
 }
 
-/// ATM-1166: `atm inbox list --search` lists the items whose text matches, of the listing, the counts theirs; the
-/// archive's by the same syntax
 #[test]
 fn a_search_lists_the_items_whose_text_matches_with_their_counts() {
     let p = project_with(
@@ -761,13 +712,9 @@ fn an_item_is_shown_from_the_inbox_or_else_its_archive() {
     }
 }
 
-/// ATM-773: an injected item read back with what each of its tasks is now: a working one by its status's kind, an
-/// archived one done (or skipped), one atm can't find said so; items with no tasks as they are. ATM-798: with the
-/// task's sprint when it is in one
 #[test]
 fn an_injected_item_is_read_with_what_its_tasks_are_now() {
     let injected = item("IN-1", "injected", Some("2026-11-24T10:00:00Z"));
-    // Its tasks are those whose `from` names it, archived ones too
     let store = MemoryStore::new(
         vec![
             task(
@@ -799,7 +746,6 @@ fn an_injected_item_is_read_with_what_its_tasks_are_now() {
     assert_eq!(
         shown["task_states"],
         json!([
-            // Its sprint when it is in one (ATM-798), an empty one none
             {"key": "T-1", "found": true, "name": "One", "status": "in_progress", "kind": "active", "archived": false,
              "sprint": "S1"},
             {"key": "T-2", "found": true, "name": "Two", "status": "todo", "kind": "todo", "archived": false},
@@ -808,16 +754,13 @@ fn an_injected_item_is_read_with_what_its_tasks_are_now() {
             {"key": "T-5", "found": true, "name": "Dropped", "status": "skipped", "kind": "skipped", "archived": true},
         ])
     );
-    // The listing's answer has them too; an item of no tasks none
     let all = list(&p, Listing::All, false).unwrap();
     assert_eq!(json!(all.items[2])["task_states"], shown["task_states"]);
     assert_eq!(all.items[0].task_states, None);
     assert!(show(&p, "IN-3").unwrap().get("task_states").is_none());
-    // Another item's task is its own
     assert_eq!(show(&p, "IN-2").unwrap()["tasks"], json!(["T-3"]));
 }
 
-/// ATM-773: `--mine`, the items one actor added from one project (another's inbox), or its own project's
 #[test]
 fn the_items_one_added_are_those_by_it_from_its_project_with_the_counts_kept() {
     let from = |id: &str, by: &str, project: Option<&str>| {
@@ -856,8 +799,6 @@ fn the_items_one_added_are_those_by_it_from_its_project_with_the_counts_kept() {
     assert_eq!(ids(&by("claude:none", Some(&lfb))), Vec::<String>::new());
 }
 
-// Archiving
-
 #[test]
 fn archiving_moves_decided_items_older_than_the_days_kept_never_open_ones() {
     let mut p = project_with(
@@ -866,7 +807,6 @@ fn archiving_moves_decided_items_older_than_the_days_kept_never_open_ones() {
             item("IN-2", "discarded", Some("2020-01-01T00:00:00Z")),
             item("IN-3", "injected", Some("2020-01-02T00:00:00Z")),
             item("IN-4", "discarded", Some(&NOW.to_string())),
-            // Decided seven days before now to the second: kept, as the tasks' archive keeps them
             item(
                 "IN-5",
                 "discarded",
@@ -885,9 +825,7 @@ fn archiving_moves_decided_items_older_than_the_days_kept_never_open_ones() {
         ids(&list(&p, Listing::All, true).unwrap()),
         ["IN-3", "IN-2"]
     );
-    // Nothing left to move: nothing changes
     assert_eq!(archive(&mut p, Some(7.0)).unwrap(), Vec::<String>::new());
-    // With no days kept, the recent decided ones go too; the open one never
     assert_eq!(archive(&mut p, Some(0.0)).unwrap(), ["IN-4", "IN-5"]);
     assert_eq!(ids(&list(&p, Listing::All, false).unwrap()), ["IN-1"]);
 }
@@ -914,13 +852,11 @@ fn unarchiving_brings_items_back_as_they_were_and_refuses_one_the_archive_doesn_
     assert_eq!(unarchive(&mut p, &refs(&["in-2"])).unwrap(), ["IN-2"]);
     assert_eq!(show(&p, "IN-2").unwrap()["state"], "discarded");
     assert_eq!(ids(&list(&p, Listing::All, false).unwrap()), ["IN-2"]);
-    // The next item is numbered past both, IN-3 still in the archive
     assert_eq!(add(&mut p, "new", None).unwrap()["id"], "IN-4");
 }
 
 #[test]
 fn a_new_item_never_takes_an_archived_item_s_number_whatever_the_inbox_s_next_says() {
-    // An inbox whose `next` fell behind (edited by hand, or a merge): IN-1 to IN-3 are in the archive
     let mut p = project_with(
         json!({"version": 1, "next": 1, "items": []}),
         inbox(&[
@@ -962,9 +898,6 @@ fn an_unknown_item_is_named_whatever_the_move() {
     }
 }
 
-// Replies (ATM-810, docs/inbox-replies-design.md §2–§3)
-
-/// An inbox of one item in `state`, added by `by` (from `from`, another project, when given)
 fn one_item(state: &str, by: &str, from: Option<&str>, actor: &str) -> Project {
     let mut it = item(
         "IN-1",
@@ -1005,7 +938,6 @@ fn a_thread_note_question_answer_numbered_and_its_open_questions_derived() {
         shown["replies"][0].get("open").is_none(),
         "only a question is open or not"
     );
-    // The requester answers
     let mut requester = as_actor(p, PERSON);
     let answer = reply(
         &mut requester,
@@ -1027,7 +959,6 @@ fn a_thread_note_question_answer_numbered_and_its_open_questions_derived() {
     assert_eq!(shown["open_questions"], json!([]));
     assert_eq!(shown["waiting_on_requester"], false);
     assert_eq!(shown["replies"][1]["open"], false);
-    // Stored as its task's conversation, without what is derived
     let stored = &stored_items(&requester)[0];
     assert_eq!(
         stored["comments"]
@@ -1050,7 +981,6 @@ fn listed_open(p: &Project) -> Vec<String> {
     ids(&list(p, Listing::Open, false).unwrap())
 }
 
-/// A case of who may reply: (state, requester, `from_project`, actor, kind, answers, from) → allowed
 type ReplyCase<'a> = (
     &'a str,
     &'a str,
@@ -1062,15 +992,13 @@ type ReplyCase<'a> = (
     bool,
 );
 
-#[allow(clippy::too_many_lines)] // reason: one table, a row per case
+#[allow(clippy::too_many_lines, reason = "one table, a row per case")]
 #[test]
 fn who_may_reply_and_when_as_the_design_says() {
-    // Asked by a person of the project, as each case's project is opened
     let question_first = |p: &mut Project| {
         reply(p, "IN-1", ReplyKind::Question, None, "?", None).unwrap();
     };
     let cases: [ReplyCase; 13] = [
-        // Notes: anyone of the project, any state
         (
             "created",
             PERSON,
@@ -1101,7 +1029,6 @@ fn who_may_reply_and_when_as_the_design_says() {
             None,
             true,
         ),
-        // Questions: anyone of the project, while open only
         (
             "created",
             PERSON,
@@ -1122,7 +1049,6 @@ fn who_may_reply_and_when_as_the_design_says() {
             None,
             false,
         ),
-        // Answers here: the requester or a person; not another agent
         (
             "created",
             PERSON,
@@ -1163,7 +1089,6 @@ fn who_may_reply_and_when_as_the_design_says() {
             None,
             true,
         ),
-        // From the project the item came from: anyone there answers; from another, no one; there, nothing but answers
         (
             "created",
             "claude:lfb1",
@@ -1226,7 +1151,6 @@ fn who_may_reply_and_when_as_the_design_says() {
     }
 }
 
-/// The project's one item moved to `state` by its decision
 fn set_state(p: &mut Project, state: &str) {
     let item = item_reference("IN-1").unwrap();
     match state {
@@ -1270,7 +1194,6 @@ fn a_reply_is_checked_its_question_must_exist_and_a_thread_has_a_limit() {
         reply(&mut p, "IN-1", ReplyKind::Note, None, "x", Some(" ")),
         Err(Error::Invalid(_))
     ));
-    // An answer to a question the item hasn't, or to a note
     reply(&mut p, "IN-1", ReplyKind::Note, None, "a note", None).unwrap();
     for question in ["r9", "r1"] {
         assert!(
@@ -1281,7 +1204,6 @@ fn a_reply_is_checked_its_question_must_exist_and_a_thread_has_a_limit() {
             "{question}"
         );
     }
-    // Full: 200 replies, then no more (a note on inject neither)
     for _ in 1..MAX_REPLIES {
         reply(&mut p, "IN-1", ReplyKind::Note, None, "n", None).unwrap();
     }
@@ -1321,7 +1243,6 @@ fn inject_with_a_note_writes_the_decision_in_the_thread_in_the_same_change() {
     );
     assert_eq!(note["body"], "One task: T-1.");
     assert_eq!(note["by"], AGENT);
-    // An empty note is refused before anything changes
     let mut other = one_item("created", PERSON, None, AGENT);
     assert!(matches!(
         inject(&mut other, "IN-1", &["T-1".into()], Some(" ")),
@@ -1362,8 +1283,6 @@ fn questions_waiting_counts_this_projects_own_open_items_with_an_open_question()
     assert_eq!(questions_waiting(&p).unwrap(), 1, "IN-1 only");
 }
 
-// Asked of you (ATM-814, docs/inbox-replies-design.md §4)
-
 #[test]
 fn asked_in_lists_the_items_this_project_left_there_with_a_question_waiting_on_it() {
     let asking = |id: &str, from: Option<&str>, state: &str, answered: bool| {
@@ -1392,7 +1311,6 @@ fn asked_in_lists_the_items_this_project_left_there_with_a_question_waiting_on_i
         item("IN-7", "created", None),
     ]));
     let asked = asked_in("LFB", ("abcd1234", "ATM"), Some("ATM"), &there);
-    // Waiting on LFB: open, from LFB (any case), its question unanswered
     assert_eq!(
         asked
             .iter()
@@ -1402,9 +1320,7 @@ fn asked_in_lists_the_items_this_project_left_there_with_a_question_waiting_on_i
     );
     assert_eq!(asked[0]["project"], "abcd1234");
     assert_eq!(asked[0]["project_name"], "ATM");
-    // Named with the key of the project it is in (ATM-831)
     assert_eq!(asked[0]["item"]["key"], "ATM-IN-1");
-    // With the thread as atm reads it
     assert_eq!(asked[0]["item"]["open_questions"], json!(["r1"]));
     assert_eq!(asked[0]["item"]["waiting_on_requester"], true);
     assert_eq!(
@@ -1417,7 +1333,6 @@ fn asked_in_lists_the_items_this_project_left_there_with_a_question_waiting_on_i
     );
 }
 
-/// The task data of a project keyed `key` (`meta.id` its lowercase), its inbox of `items`
 fn keyed(key: &str, items: &[Value]) -> MemoryStore {
     let meta = json!({"id": key.to_lowercase(), "key": key, "format": 2, "next_number": 1});
     MemoryStore::new(Vec::new(), Vec::new(), meta.as_object().unwrap())
@@ -1425,7 +1340,6 @@ fn keyed(key: &str, items: &[Value]) -> MemoryStore {
         .with_inbox(read(inbox(items)), read(empty_inbox()))
 }
 
-/// An open item left by `from`, its question waiting on it
 fn asking(id: &str, from: &str) -> Value {
     let mut it = item(id, "created", None);
     it["from_project"] = json!(from);
@@ -1433,8 +1347,6 @@ fn asking(id: &str, from: &str) -> Value {
     it
 }
 
-/// ATM-919: across the other projects its atm's workspaces list, what they ask of this one, each from the project it
-/// is in; none when nothing is asked or there are no others
 #[test]
 fn asked_of_and_asked_elsewhere_read_the_other_projects_its_atm_lists() {
     let fixture = crate::runtime::MemoryRuntime::of(keyed("LFB", &[asking("IN-1", "ATM")]))
@@ -1473,7 +1385,6 @@ fn asked_of_and_asked_elsewhere_read_the_other_projects_its_atm_lists() {
         asked_elsewhere(&lfb).unwrap(),
         [(project_named("ATM"), 1), (project_named("WEB"), 2)]
     );
-    // Its own inbox's questions aren't asked elsewhere; nothing asked of DOC
     let doc = fixture.workspaces();
     let doc = doc
         .get(&atm_common::WorkspaceId::parse("work").unwrap())
@@ -1484,7 +1395,6 @@ fn asked_of_and_asked_elsewhere_read_the_other_projects_its_atm_lists() {
         .unwrap();
     assert_eq!(asked_of(&doc).unwrap().len(), 0);
     assert_eq!(asked_elsewhere(&doc).unwrap(), []);
-    // Alone: none
     let alone = crate::runtime::MemoryRuntime::of(keyed("LFB", &[]));
     assert_eq!(
         asked_of(&alone.member("p1").project().unwrap())
@@ -1494,7 +1404,6 @@ fn asked_of_and_asked_elsewhere_read_the_other_projects_its_atm_lists() {
     );
 }
 
-/// Another project without an ID isn't asked from: an answer there couldn't name it
 #[test]
 fn a_project_without_an_id_asks_nothing_of_this_one() {
     let unnamed = MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new())

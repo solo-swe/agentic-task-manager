@@ -4,11 +4,6 @@ import { cspFor, readConfig, type ReadConfig } from '@compmd/vite';
 import type { Plugin } from 'vite';
 import { compmdVersion } from './compmd.ts';
 
-// CompMD's part of atm's page policies (ATM-1029): what CompMD's `cspFor` says a host page must allow, for each origin
-// atm serves CompMD at, and nothing of atm's own on top. The build writes it beside the page (POLICY_FILE): atm serve
-// (atm-api's page_csp), the app's build.rs and the e2e server merge it with their own entries; the dev server asks
-// `cspFor` itself. A CompMD release that changes what a host page must allow then needs no change here.
-
 /** {directive: sources}, in the order they are written */
 export type Sources = Record<string, string[]>;
 

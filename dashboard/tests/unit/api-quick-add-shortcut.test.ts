@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The quick add's system-wide shortcut as the app keeps it (lib/api/quick-add-shortcut.ts, ATM-1173): its two
-// commands, a fake recording what it was asked
 const app = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: app.invoke, isTauri: () => false }));
 

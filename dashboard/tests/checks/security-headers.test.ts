@@ -1,6 +1,4 @@
 // @vitest-environment node
-// The dev page runs under atm serve's Content-Security-Policy plus only what Vite needs (T-386, §11.9): a policy the
-// server tightens, or the dev server loosens, fails here. CompMD's part of both is what its cspFor asks (ATM-1029).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { compmdVersion } from '../../build/compmd';
@@ -10,7 +8,6 @@ import { DEV_ADDITIONS, devCsp, inlineScriptHashes } from '../../build/security-
 const SERVER = readFileSync(new URL('../../../crates/atm-api/src/dashboard_page.rs', import.meta.url), 'utf8');
 const ORIGIN = 'http://localhost:5173';
 
-/** A policy as {directive: sources} */
 function parse(policy: string): Record<string, string[]> {
   return Object.fromEntries(
     policy.split(';').map((part) => {
@@ -20,7 +17,6 @@ function parse(policy: string): Record<string, string[]> {
   );
 }
 
-/** page_csp's OWN_POLICY in atm-common's dashboard.rs: atm's own part of the server's policy */
 function serverOwn(): Record<string, string[]> {
   const start = SERVER.indexOf('const OWN_POLICY');
   const table = SERVER.slice(start, SERVER.indexOf('];', start));

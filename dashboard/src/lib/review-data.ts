@@ -1,6 +1,3 @@
-// The task manager's side of the review tool (ATM-574): the reviews' reads through the client layer (the REST API, or
-// the app's commands), a round's sides as the document viewer's sources, and the files' *viewed* ticks, kept in this
-// browser by review, round and file content (docs/code-review-design.md §3.11).
 import {
   type Fetch,
   annotationsUrl,
@@ -34,8 +31,6 @@ export function loadReviews(project: string, query: ListQuery, fetchFn: Fetch = 
  * §3.5: a change shows within a second or two) */
 export const LIVE_MS = 2000;
 
-/** The tagged page last read (a live review's page of its working copy now, ATM-607), by its address: asked for again
- * with its tag, a 304 is this page, with no diff made on the server. One is kept: the page being followed */
 let tagged: { url: string; tag: string; page: ReviewPage } | null = null;
 
 /** A review's page for one view */
@@ -72,8 +67,6 @@ async function loadPage(url: string, fetchFn: Fetch): Promise<ReviewPage> {
   return answer.body;
 }
 
-/** The sides made, by client and `project@revision`: the same source each time, so a page asked for again (its
- * refresh) shows what it has rather than loading it again */
 const sources = new WeakMap<Fetch, Map<string, DocumentSource>>();
 /** At most this many sides are kept per client; the oldest go first */
 export const SOURCES_CAP = 64;
@@ -85,7 +78,6 @@ export const LOADS_AT_ONCE = 4;
 const queued: (() => void)[] = [];
 let loading = 0;
 
-/** `load` when fewer than LOADS_AT_ONCE are being asked for; else after them, the latest asked first */
 function inTurn<T>(load: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const go = () => {
@@ -137,7 +129,6 @@ export function revisionDocuments(
       }
       return loading;
     },
-    // A rendered side's images as the revision has them (ATM-898)
     imageUrl: (path) => v1FileUrl(project, path, at(path)),
     repositoryLink: () => null,
   };
@@ -146,8 +137,6 @@ export function revisionDocuments(
   return source;
 }
 
-/** What is behind lines, read (ATM-1133), by their address: a commit's never changes; the working copy's is asked
- * again once this old */
 const annotated = new Map<string, { at: number; answer: Promise<LineAnnotations | null> }>();
 /** At most this many lines' answers are kept; the oldest go first */
 export const ANNOTATIONS_CAP = 500;
@@ -171,7 +160,6 @@ export function loadLineAnnotations(
   annotated.delete(url);
   annotated.set(url, { at: now(), answer });
   if (annotated.size > ANNOTATIONS_CAP) annotated.delete(annotated.keys().next().value!);
-  // A failed read is asked again next time
   void answer.then((a) => a === null && annotated.get(url)?.answer === answer && annotated.delete(url));
   return answer;
 }

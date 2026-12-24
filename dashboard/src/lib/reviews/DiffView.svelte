@@ -31,20 +31,8 @@
   import { otherLines } from './page';
   import { forgetUnsent, keepsUnsent } from './unsent';
 
-  /** How many rows of a file are drawn at a time (ATM-587): 300 made a frame of about 120 ms when scrolled into a
-   * long file, 100 about 30 */
   const CHUNK = 100;
 
-  // The diff viewer (docs/code-review-design.md §3.7, ATM-573): one file of a round, its two sides read from document
-  // sources (the round's base and head; none for a side the file doesn't have) and its hunks from the round's patch.
-  // Split, unified or final (ATM-731: the file as it is after the change, whole and unmarked); source (each run of
-  // lines a code block CompMD renders) or rendered (a Markdown file rendered on the document viewer's page, with its
-  // line numbers, the changed lines marked: both sides in split, the new one in unified, unmarked in final). Unchanged
-  // runs fold (*show more* opens one), but in final. Pressing a line's + (or its number) picks it, dragging
-  // extends the pick, Shift-press extends it too; the comment is written right under the lines (selecting text in the
-  // rendered view does the same). The file's chains show in place, after their last line. Keys (`keyboard`, when the
-  // viewer is the page's only one): n / p the next and previous change, ] / [ the next and previous file, v viewed.
-  // What a comment, a reply, a resolve or another file does is the page's: the handlers.
   let {
     path,
     oldPath = path,
@@ -72,12 +60,8 @@
     onthread,
     you = '',
   }: {
-    /** Where the threads are read elsewhere (the review page's sidebar, ATM-1137): each shows here as its mark, which
-     * opens it there; without it, each thread's box is in place */
     onthread?: (chain: Chain) => void;
-    /** The reader, for whether a thread waits on them */
     you?: string;
-    /** Annotations on (ATM-1133): what is behind the new side's lines, shown on the line under the pointer */
     annotate?: FileAnnotator;
     path: string;
     oldPath?: string;
@@ -87,22 +71,14 @@
     chains?: Chain[];
     mode?: DiffMode;
     view?: 'source' | 'rendered';
-    /** Long lines wrap (ATM-588); in Split each line as tall as the taller of its two sides, so they stay level
-     * (ATM-616, CompMD 0.8.0's line heights) */
     wrap?: boolean;
-    /** The lines the review's tasks wrote, when colored apart (ATM-1129): every other changed line drawn gray */
     ours?: ReviewLines;
-    /** The rendered view's zoom, in percent (ATM-978): each side's page scaled to it */
     zoom?: number;
     viewed?: boolean;
-    /** Its own header (the path, the layout and view switches, Viewed); the review's page has its own */
     header?: boolean;
-    /** Its keys on the window: off where the page has several viewers and the keys itself */
     keyboard?: boolean;
     busy?: boolean;
-    /** The document style the reader picked in Settings, for the rendered view's page (none: the theme's) */
     docStyle?: string | null;
-    /** A comment on the lines picked; why it wasn't saved, if it wasn't (the box keeps it) */
     oncomment?: (picked: LineSelection, body: string) => Promise<string | null> | void;
     onreply?: (to: string, body: string) => void;
     onresolve?: (comment: string, resolved: boolean) => void;
@@ -111,14 +87,10 @@
     onprevfile?: () => void;
   } = $props();
 
-  // The two sides, kept while the same ones load again (a refresh), and while the same file's next revisions load (a
-  // live review's working copy is a new tree at each change, ATM-687): what is shown stays until the new text is
-  // there, and is drawn again only where that text differs. Nothing flickers
   let oldDoc = $state.raw<ProjectDocument | null>(null);
   let newDoc = $state.raw<ProjectDocument | null>(null);
   let problem = $state<string | null>(null);
   let loaded = $state(false);
-  /** The files (old path and path) whose sides are shown */
   let loadedFiles = '';
 
   async function side(source: DocumentSource | null, file: string) {
@@ -131,14 +103,13 @@
   $effect(() => {
     const [b, a, from, to, p] = [before, after, oldPath, path, patch];
     const files = `${from}|${to}`;
-    // Another file (not another revision of this one): loading until its sides are there
     if (files !== loadedFiles) {
       loaded = false;
       problem = null;
     }
     void Promise.all([side(b, from), side(a, to)])
       .then(([o, n]) => {
-        if (b !== before || a !== after || p !== patch) return; // another file or revision meanwhile
+        if (b !== before || a !== after || p !== patch) return;
         if (oldDoc?.text !== o?.text || oldDoc?.path !== o?.path) oldDoc = o;
         if (newDoc?.text !== n?.text || newDoc?.path !== n?.path) newDoc = n;
         shownPatch = p;
@@ -153,7 +124,6 @@
       });
   });
 
-  /** The patch of the sides shown: a new one waits for its sides, so the rows never pair one with the other's text */
   let shownPatch = $state(untrack(() => patch));
   const hunks = $derived(parseHunks(shownPatch));
   const language = $derived(newDoc?.language ?? oldDoc?.language ?? null);
@@ -162,8 +132,6 @@
   const newText = $derived(newDoc?.text ?? oldDoc?.text ?? null);
 
   let expanded = $state(new Set<number>());
-  // Another file: its folds start closed, nothing picked, drawn from its first chunk (the same file given again, a
-  // refresh, keeps them)
   let shownPath = untrack(() => path);
   $effect(() => {
     if (path === shownPath) return;
@@ -177,12 +145,9 @@
     });
   });
 
-  /** A file with one side only (ATM-985): added (no old version) or deleted (no new one); none while loading */
   const oneSide = $derived<'added' | 'deleted' | null>(
     !loaded || problem ? null : !oldDoc && newDoc ? 'added' : oldDoc && !newDoc ? 'deleted' : null,
   );
-  /** The layout drawn: split shows a one-sided file in one column, across the width, as unified does; the switch keeps
-   * split, which comes back with the next file that has both sides */
   const layout = $derived<DiffMode>(mode === 'split' && oneSide ? 'unified' : mode);
 
   const blocks = $derived<Block<SplitRow | UnifiedRow>[]>(
@@ -195,34 +160,26 @@
   const starts = $derived(changeStarts(blocks));
   const startKeys = $derived(new Set(starts.map(([b, r]) => `${b}-${r}`)));
 
-  /** Where a chain goes: after the row of its last line, on its side */
   const endsAt = (row: SplitRow | UnifiedRow, s: Side) =>
     chains.filter(
       (c) => c.anchor.lines && c.anchor.side === s && (s === 'old' ? row.old : row.new) === c.anchor.lines[1],
     );
   const chainsAfter = (row: SplitRow | UnifiedRow) => [...endsAt(row, 'old'), ...endsAt(row, 'new')];
-  /** Chains of the file that no row shown places: a whole file's, or on lines folded away */
   const placed = $derived(
     new Set(blocks.flatMap((b) => (b.type === 'rows' ? b.rows.flatMap((r) => chainsAfter(r).map((c) => c.id)) : []))),
   );
-  // Rendered (ATM-651): a chain with lines on a side shown is under its block on the page; the others (a whole
-  // file's, one on a side not shown) after the document
   const elsewhere = $derived(
     shownView === 'source'
       ? chains.filter((c) => !placed.has(c.id))
       : chains.filter((c) => !c.anchor.lines || !sides.includes(c.anchor.side)),
   );
 
-  /** A block's rows cut after each row a chain ends at, so the chain shows right under its lines, and after the last
-   * line picked, so the comment being written shows right under them (inside another chain's lines too); the chains
-   * ending at one row, the one starting latest (the narrowest) first */
   function segments<R extends SplitRow | UnifiedRow>(rows: R[], block: number) {
     const out: { rows: R[]; first: number; chains: Chain[] }[] = [];
     const cut = picked && picked.block === block && !dragging ? picked.to : -1;
     let first = 0;
     rows.forEach((row, i) => {
       const here = chainsAfter(row).sort((x, y) => (y.anchor.lines?.[0] ?? 0) - (x.anchor.lines?.[0] ?? 0));
-      // A long run is cut every CHUNK rows too, so it can be drawn a chunk at a time (ATM-587)
       if (here.length || i === cut || i === rows.length - 1 || i - first + 1 >= CHUNK) {
         out.push({ rows: rows.slice(first, i + 1), first, chains: here });
         first = i + 1;
@@ -231,8 +188,6 @@
     return out;
   }
 
-  // A long file drawn a chunk at a time (ATM-587): its first CHUNK rows at once, the rest a chunk a frame once the
-  // page is idle, so making a file of thousands of rows is never one long task; another file starts again
   type Item =
     | { kind: 'fold'; b: number; fold: Extract<Block<SplitRow | UnifiedRow>, { type: 'fold' }>['fold']; start: number }
     | { kind: 'rows'; b: number; segment: ReturnType<typeof segments<SplitRow | UnifiedRow>>[number]; start: number };
@@ -249,9 +204,6 @@
     });
     return { out, total: start };
   });
-  // Back to the first chunk for another file only (above, with its folds), never for the same one given again: a
-  // refresh gives a new `file`, so `path` notifies with the same text, and a reset then dropped every row past the first
-  // chunk and drew them again, a long file's flicker in Final (ATM-910)
   let limit = $state(CHUNK);
   $effect(() => {
     const total = items.total;
@@ -266,8 +218,6 @@
   });
   const drawnItems = $derived(items.out.filter((item) => item.start < limit));
 
-  // Wrapped in Split (ATM-616): each side of a run says how tall each of its lines is as drawn, and both sides make
-  // each line the taller of the two, so a long line wrapped on one side keeps the other side's next line level with it
   let wrappedLines = $state<Record<string, number[]>>({});
   function tallest(run: string): number[] | null {
     const old = wrappedLines[`${run}-old`];
@@ -293,13 +243,9 @@
       return { text, old: s === 'old' ? r.old : null, new: s === 'new' ? r.new : null, kind };
     });
   const unifiedLines = (rows: UnifiedRow[]): CodeLine[] => rows.map((r) => ({ ...r }));
-  /** The lines of a segment that start a change, by their index in it */
   const changesIn = (block: number, first: number, count: number) =>
     Array.from({ length: count }, (_, i) => i).filter((i) => startKeys.has(`${block}-${first + i}`));
 
-  // Picking lines: a press on a line's + or number, dragged or Shift-pressed further, in one run of one side; a run is
-  // a block's rows, the chains shown between them included (`from` and `to` are rows of the block, `at` where the
-  // pick began)
   let picked = $state<{ block: number; side: Side; at: number; from: number; to: number } | null>(null);
   let dragging = $state(false);
   let draft = $state('');
@@ -315,7 +261,6 @@
     dragging = true;
   }
 
-  /** While dragging: the pick runs from where it began to the line under the pointer */
   function over(block: number, s: Side, row: number) {
     const p = picked;
     if (!dragging || !p || p.block !== block || p.side !== s) return;
@@ -323,7 +268,6 @@
     if (from !== p.from || to !== p.to) picked = { ...p, from, to };
   }
 
-  /** The rows of a segment (its first row, how many) picked on side `s`, as the segment's own indices */
   function pickedIn(block: number, first: number, count: number, s: Side): [number, number] | null {
     const p = picked;
     if (!p || p.block !== block || p.side !== s) return null;
@@ -332,12 +276,8 @@
     return from <= to ? [from - first, to - first] : null;
   }
 
-  /** What is picked, as a chain's anchor takes it: the side, its first and last line, and their text */
   const pickedLines = $derived(linesOf(picked, blocks));
 
-  // The pick follows its lines, never its indices (ATM-980): `picked` is rows of the blocks it was made in, so when the
-  // blocks are made again (others' updates shown, ATM-1140), the lines it had are found in the new ones and the box
-  // being typed in stays on them, its text and caret too. Its lines in a run folded now, the run is opened
   let pickLines: LineSelection | null = null;
   let pickBlocks = untrack(() => blocks);
   $effect(() => {
@@ -377,9 +317,6 @@
     return { side: s, lines: [same[0].n, same.at(-1)!.n], quote: same.map((r) => r.text).join('\n') };
   }
 
-  // The rendered view's pick: the lines picked by their + (ATM-650) or under the text selected. Its comment box goes
-  // where the comment will show (ATM-651): in a balloon in the margin beside its lines, as Word's (RenderedSide); not
-  // after the document, where a comment on its first lines was written a document away (ATM-627)
   let renderedPick = $state<LineSelection | null>(null);
   const composing = $derived(shownView === 'rendered' ? renderedPick : dragging ? null : pickedLines);
 
@@ -392,7 +329,6 @@
     saving = false;
   }
 
-  // Sent: the box stays, with what was written, until the page says it is saved; a refusal shows in it
   let saving = $state(false);
   let refused = $state<string | null>(null);
   async function save(asDraft = false) {
@@ -406,14 +342,8 @@
     if (typeof problem === 'string') refused = problem;
     else cancel();
   }
-  /** What drafting does on this page (ATM-612); none where drafts can't be kept */
   const drafts = draftActions();
 
-  /**
-   * Other lines picked while a comment is being written (ATM-1047): what was written is not lost but added to the
-   * review as a draft at its own lines, as *Add to review* would, and the box opens empty at the new lines. An empty
-   * box keeps nothing; a page that can't keep drafts drops it, as before.
-   */
   function keepAsDraft() {
     const body = draft.trim();
     const at = composing;
@@ -422,11 +352,9 @@
     refused = null;
     if (body && at && drafts) void drafts.comment(path, at, body);
   }
-  /** The form's submit and ⌘ Enter: the main action, adding a draft while the user has some */
   const drafting = $derived(!!drafts && drafts.pending > 0);
   const submit = () => void save(drafting);
 
-  // The chain selected (hovered, focused, or clicked to keep it): its lines are marked
   let hovered = $state<string | null>(null);
   let kept = $state<string | null>(null);
   const selectedId = $derived(hovered ?? kept);
@@ -435,7 +363,6 @@
     if (keep) kept = kept === id ? null : id;
     else hovered = on ? id : hovered === id ? null : hovered;
   }
-  /** The rows of a segment the selected chain is on, on side `s`, as the segment's own indices */
   function markedIn(rows: (SplitRow | UnifiedRow)[], s: Side | 'both'): [number, number] | null {
     const c = selectedChain;
     if (!c?.anchor.lines) return null;
@@ -456,7 +383,6 @@
     (p.lines[0] === p.lines[1] ? `Line ${p.lines[0]}` : `Lines ${p.lines[0]}–${p.lines[1]}`) +
     (p.side === 'old' ? ' (before)' : '');
 
-  // n / p: the change after or before the current one, scrolled to; ] / [ and v: the page's
   let current = $state<[number, number] | null>(null);
   let root = $state<HTMLElement>();
 
@@ -469,7 +395,6 @@
 
   function onkeydown(e: KeyboardEvent) {
     if (!keyboard || e.metaKey || e.ctrlKey || e.altKey) return;
-    // Not while typing (the window itself, when nothing has the focus, is no element)
     const target = e.target instanceof Element ? e.target : null;
     if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
     const act = { n: () => go(false), p: () => go(true), ']': onnextfile, '[': onprevfile, v: onviewed }[e.key];
@@ -478,8 +403,6 @@
     act();
   }
 
-  // The rendered view: both sides in split, the new one (the old, for a file deleted) in unified, the new one alone
-  // and unmarked in final (a file deleted has none)
   const changed = $derived(
     layout === 'final' ? { old: new Set<number>(), new: new Set<number>() } : changedLines(hunks),
   );

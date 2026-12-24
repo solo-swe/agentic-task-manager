@@ -1,5 +1,3 @@
-//! Talking in a review: `comment`, `poke`, `reply`, `edit`, `resolve`, and the drafts.
-
 use clap::Subcommand;
 
 use super::{
@@ -15,37 +13,27 @@ use super::{
 pub enum TalkCommand {
     /// Start a chain: on a file's lines, a whole file, or (without --file) the review as a whole.
     Comment {
-        /// The review (CR-7)
         review: String,
-        /// The file it is about
         #[arg(long, value_name = "PATH")]
         file: Option<String>,
-        /// Its lines, A-B (or A)
         #[arg(long, value_name = "A-B", requires = "file")]
         lines: Option<String>,
-        /// The text it is about
         #[arg(long)]
         quote: Option<String>,
-        /// On the old side of the change
         #[arg(long)]
         old: bool,
-        /// The round it is on (the latest by default)
         #[arg(long, value_name = "N")]
         round: Option<u32>,
         #[command(flatten)]
         body: Body,
-        /// Who writes it
         #[arg(long)]
         agent: Option<String>,
     },
     /// Poke a review: a person's nudge to its agent, which hears it through its review watch and answers it.
     Poke {
-        /// The review (CR-7)
         review: String,
-        /// What to say with it (optional)
         #[arg(long)]
         body: Option<String>,
-        /// Who pokes (a person)
         #[arg(long)]
         agent: Option<String>,
     },
@@ -58,38 +46,28 @@ pub enum TalkCommand {
     },
     /// Reply to a comment.
     Reply {
-        /// The review (CR-7)
         review: String,
-        /// The comment answered (c9)
         comment: String,
         #[command(flatten)]
         body: Body,
-        /// Who writes it
         #[arg(long)]
         agent: Option<String>,
     },
     /// Change one's own comment.
     Edit {
-        /// The review (CR-7)
         review: String,
-        /// The comment (c9)
         comment: String,
         #[command(flatten)]
         body: Body,
-        /// Whose comment it is
         #[arg(long)]
         agent: Option<String>,
     },
     /// Resolve a top-level comment (a reviewer's, or its own author's), or reopen it.
     Resolve {
-        /// The review (CR-7)
         review: String,
-        /// The top-level comment (c9)
         comment: String,
-        /// Open it again
         #[arg(long)]
         reopen: bool,
-        /// Who resolves it
         #[arg(long)]
         agent: Option<String>,
     },
@@ -100,69 +78,49 @@ pub enum TalkCommand {
 pub enum DraftCommand {
     /// Draft a comment (on a file's lines, a whole file, or the review as a whole), or with --reply-to, a reply.
     Add {
-        /// The review (CR-7)
         review: String,
-        /// The comment it answers (c9): a reply
         #[arg(long, value_name = "ID", conflicts_with_all = ["file", "lines", "quote", "old", "round"])]
         reply_to: Option<String>,
-        /// The file it is about
         #[arg(long, value_name = "PATH")]
         file: Option<String>,
-        /// Its lines, A-B (or A)
         #[arg(long, value_name = "A-B", requires = "file")]
         lines: Option<String>,
-        /// The text it is about
         #[arg(long)]
         quote: Option<String>,
-        /// On the old side of the change
         #[arg(long)]
         old: bool,
-        /// The round it is on (the latest by default)
         #[arg(long, value_name = "N")]
         round: Option<u32>,
         #[command(flatten)]
         body: Body,
-        /// Who drafts (a person)
         #[arg(long)]
         agent: Option<String>,
     },
     /// Your drafts on a review, the oldest first.
     List {
-        /// The review (CR-7)
         review: String,
-        /// Whose (a person)
         #[arg(long)]
         agent: Option<String>,
     },
     /// Change a draft's text.
     Edit {
-        /// The review (CR-7)
         review: String,
-        /// The draft (d2)
         draft: String,
         #[command(flatten)]
         body: Body,
-        /// Whose (a person)
         #[arg(long)]
         agent: Option<String>,
     },
     /// Throw a draft away.
     Remove {
-        /// The review (CR-7)
         review: String,
-        /// The draft (d2)
         draft: String,
-        /// Whose (a person)
         #[arg(long)]
         agent: Option<String>,
     },
 }
 
-/// Run a command that talks in a review, in `cwd`.
-///
-/// # Errors
-/// What the review's rules or atm-lib refuse, and a project or review that can't be read.
-#[allow(clippy::too_many_lines)] // reason: one arm per command
+#[allow(clippy::too_many_lines, reason = "one arm per command")]
 pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     let cwd = folder.path();
     match command {
@@ -178,7 +136,6 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
         } => {
             let project = folder.project_as(agent.as_deref())?;
             let text = text_of(body, cwd)?;
-            // As its store refers to it (CR-8.1 where two clones made a CR-8)
             let found = reviews::store(project)?
                 .review(&reference(&review))?
                 .identity()
@@ -194,7 +151,6 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
             if ctx.dry(&format!("comment on {}", found.reference)) {
                 return Ok(0);
             }
-            // On a live review, the working copy as it is now first becomes a checkpoint (ATM-576)
             let id = atm_lib::review_requests::add_comment(project, &found.reference, comment)?;
             if ctx.json {
                 print_json(&CommentAnswer {
@@ -211,7 +167,6 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
             agent,
         } => {
             let project = folder.project_as(agent.as_deref())?;
-            // The review is found first, so a dry run refuses an unknown one as the real run does (audit C17)
             reviews::store(project)?.review(&reference(&review))?;
             if ctx.dry(&format!("poke {review}")) {
                 return Ok(0);
@@ -327,7 +282,6 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
     Ok(0)
 }
 
-/// A draft, for people: its ID, where it goes, its text.
 pub(super) fn draft_line(draft: &atm_common::review_draft::Draft) -> String {
     use atm_common::review_draft::Place;
     let place = match &draft.place {
@@ -345,7 +299,6 @@ pub(super) fn draft_line(draft: &atm_common::review_draft::Draft) -> String {
     format!("{} ({place}): {}", draft.id, draft.body.replace('\n', " "))
 }
 
-/// Run a draft command.
 pub(super) fn run_draft(
     command: DraftCommand,
     ctx: Context,

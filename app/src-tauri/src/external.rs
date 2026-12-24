@@ -1,12 +1,7 @@
-//! The page's external links (T-551, docs/guides/tauri.md): the window's webview opens none itself, so the page hands
-//! each one to `open_url`, which checks it and opens it in the user's browser (or mail app) with Tauri's opener plugin,
-//! from Rust. The page has no permission of the plugin's (I25): this command is the one way to it.
-
 use tauri::Url;
 
 use crate::commands::AppError;
 
-/// The schemes the page may open outside the app: web pages and mail.
 const SCHEMES: [&str; 3] = ["https", "http", "mailto"];
 
 /// `url` when the page may open it outside the app: an absolute `https:` or `http:` URL (which the URL standard reads
@@ -71,7 +66,6 @@ mod tests {
                 "{url}"
             );
         }
-        // A web URL without a host isn't one
         for url in ["http://", "https:///"] {
             assert!(
                 matches!(external_url(url), Err(AppError::Invalid(_))),
@@ -80,7 +74,6 @@ mod tests {
         }
     }
 
-    /// The command opens nothing it refuses: the opener is never reached (the mock app has none)
     #[test]
     fn the_command_refuses_what_external_url_refuses() {
         let app = tauri::test::mock_builder()
@@ -93,7 +86,6 @@ mod tests {
         assert!(matches!(refused, Err(AppError::Refused(_))), "{refused:?}");
     }
 
-    /// The scheme is read as the URL standard reads it, in any case; what opens is the URL as parsed
     #[test]
     fn a_scheme_in_capitals_is_the_same_scheme() {
         let opened = external_url("HTTPS://Example.com/Path").expect("a web link");
@@ -104,7 +96,6 @@ mod tests {
         ));
     }
 
-    /// The refusal says which scheme, so the page's note can
     #[test]
     fn a_refusal_names_the_scheme() {
         assert_eq!(

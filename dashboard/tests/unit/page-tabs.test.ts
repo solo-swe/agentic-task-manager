@@ -3,8 +3,6 @@ import type { AppTab } from '../../src/lib/app-tabs.svelte';
 import { namesSettings, namesWorkspaces } from '../../src/lib/address';
 import { openPage, type PageOpener } from '../../src/lib/page-tabs';
 
-// Settings' and Help's one tab (lib/page-tabs.ts, ATM-964, docs/settings-page-design.md §3): the app's tabs, its tab
-// actions and the navigation stand-ins, recording what they were asked
 vi.mock('../../src/lib/api/http', () => ({ inApp: false }));
 vi.mock('../../src/lib/app-tabs.svelte', () => ({
   appTabs: { shown: [], active: '' },

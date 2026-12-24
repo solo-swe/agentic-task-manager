@@ -1,7 +1,3 @@
-//! The system's folder dialog, for Add project: shown by the dialog plugin over the window that asks, on the system's
-//! windows, which Tauri's mock runtime hasn't. What is done with the folder picked is `add_workspace_project`'s,
-//! unit-tested.
-
 use tauri::Runtime;
 
 use crate::commands::AppError;
@@ -18,7 +14,6 @@ pub async fn choose_folder<R: Runtime>(
     window: tauri::WebviewWindow<R>,
 ) -> Result<Option<String>, AppError> {
     use tauri_plugin_dialog::DialogExt;
-    // An async command runs off the main thread, where the dialog's blocking call may wait for the user
     let picked = window
         .dialog()
         .file()

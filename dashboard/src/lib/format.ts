@@ -1,5 +1,3 @@
-// Human-readable durations and times for estimates.
-
 /** A duration, to the minute: "8 m", "1 h 10 m", "2 h"; "< 1 m" for very short durations. For work and forecasts
  * (agent time, time per task, a sprint's estimate), where the minutes are the information; how long something has
  * waited, or how long ago it was, is `formatElapsed`'s. */
@@ -19,7 +17,6 @@ export function formatMinutesRange(low: number, high: number): string {
   return a === b ? a : `${a} – ${b}`;
 }
 
-/** The units an elapsed time is said in, each its size in seconds */
 const UNIT_SECONDS = { minute: 60, hour: 3_600, day: 86_400 } as const;
 export type ElapsedUnit = keyof typeof UNIT_SECONDS;
 

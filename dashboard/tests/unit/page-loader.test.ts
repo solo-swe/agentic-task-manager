@@ -1,5 +1,3 @@
-// ATM-1143: the page's loader on its own. The server's answers (load.ts and its neighbors), the navigation and the
-// page it fills are fakes: what is checked is what it asks, with which validators, and what it hands the page
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DashboardState } from '../../src/lib/state.svelte';
 import type { Collection } from '../../src/lib/collections';
@@ -55,7 +53,6 @@ const CLAIMS = new Map();
 const TALLY = { working: { tasks: 0 } };
 const PLAN = { sprints: { sprints: [{ id: 'S1' }], backlog: 2 }, releases: [{ id: '1.0' }] };
 
-/** The page the loader fills: the fields it reads and writes, and what it hands answers to */
 function fakePage() {
   return {
     projectId: 'p1' as string | null,
@@ -121,8 +118,6 @@ describe('PageLoader', () => {
     expect(page.workspaces).toEqual([{ id: 'default', projects: 1 }]);
     expect(page.projects).toEqual([{ id: 'p1', name: 'P1' }]);
     expect(page.listedIn).toBe('default');
-    // What comes with its tasks, none of them (ATM-1218), with its sprints and releases from their own routes
-    // (ATM-1256), and the tally, for the collection shown (ATM-1221)
     expect(page.showLoaded).toHaveBeenCalledWith('p1', {
       loaded: { ...LOADED, ...PLAN },
       claims: CLAIMS,
@@ -140,7 +135,6 @@ describe('PageLoader', () => {
   it('the next load asks with the last answers’ validators, and an unchanged answer hands nothing new', async () => {
     const loader = loaderOf(page);
     await loader.load();
-    // A load isn't a reload: the document viewer follows reloads only
     expect(loader.reloadedAt).toBe(0);
     f.loadProject.mockResolvedValue({ unchanged: true });
     f.loadProjects.mockResolvedValue({ unchanged: true });
@@ -151,7 +145,6 @@ describe('PageLoader', () => {
     expect(f.loadProject).toHaveBeenLastCalledWith('p1', expect.anything(), { etag: 'tasks-1' }, 'tasks');
     expect(page.showLoaded).toHaveBeenLastCalledWith('p1', { loaded: null, claims: CLAIMS, tally: TALLY });
     expect(f.forgetSavedViews).toHaveBeenCalledOnce();
-    // The sprints and releases once per data version: not asked again for the task data unchanged
     expect(f.loadPlan).toHaveBeenCalledOnce();
   });
 
@@ -174,7 +167,6 @@ describe('PageLoader', () => {
     await loaderOf(page).load();
     expect(f.loadTasks).toHaveBeenCalledWith('p1', expect.anything(), undefined, 'tasks');
     expect(f.loadProject).not.toHaveBeenCalled();
-    // Its sprints and releases came with the whole answer
     expect(f.loadPlan).not.toHaveBeenCalled();
     expect(page.showLoaded).toHaveBeenCalledWith('p1', { loaded: LOADED, claims: CLAIMS, tally: TALLY });
   });

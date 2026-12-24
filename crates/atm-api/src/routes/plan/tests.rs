@@ -1,6 +1,3 @@
-//! The sprints and releases routes on a project in memory: atm-lib's answers, a 304 until the task data changes, each
-//! under a tag of its own; task data over the limit and a project that can't be opened their errors.
-
 use atm_common::test_dir::TestDir;
 use atm_lib::runtime::MemoryRuntime;
 use atm_lib::workspaces::{MAX_SERVED_BYTES, StoreStamp};
@@ -14,7 +11,6 @@ use crate::routes::test_support::{
 
 type PlanRoute = fn(&Member, &HeaderMap) -> Response;
 
-/// A project with a sprint and a release, T-1 in the sprint and the release
 fn fixture() -> MemoryRuntime {
     MemoryRuntime::of(project_with(
         &json!([
@@ -58,11 +54,9 @@ fn each_is_a_304_until_the_task_data_changes() {
         assert_eq!(again.status, StatusCode::NOT_MODIFIED, "{name}");
         assert_eq!(again.body, b"", "{name}");
         assert_eq!(again.tag(), tag, "{name}");
-        // A claim isn't the task data: still unchanged
         claim(&fixture, "T-1", "claude:a", "/main", "2026-05-01T10:00:00Z");
         let claimed = answer(route(&fixture.member("p1"), &having(&tag)));
         assert_eq!(claimed.status, StatusCode::NOT_MODIFIED, "{name}");
-        // A task written is
         add_task(
             &fixture,
             &json!({"id": "T-3", "name": "Three", "status": "todo", "sprint": "S1", "release": "1.0"}),

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { archiveNotice } from '../../src/lib/archive';
 
-// Whether to archive is atm's rule (atm-cli's archive_hint, tested with atm-cli); the dashboard words its hint (T-372)
 const hint = (bytes: number, archivable: number) => ({ bytes, finished: archivable, archivable, auto: true, text: '' });
 
 describe('archiveNotice', () => {

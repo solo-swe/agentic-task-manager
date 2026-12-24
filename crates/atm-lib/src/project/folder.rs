@@ -1,6 +1,3 @@
-//! What only a project in a folder has: the folder the workspaces list it by, the default workspace it joins, and what
-//! only its store has.
-
 use std::path::PathBuf;
 use std::sync::Arc;
 

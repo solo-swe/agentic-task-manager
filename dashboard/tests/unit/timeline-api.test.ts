@@ -5,8 +5,6 @@ import { callFor } from '../../src/lib/api/ipc';
 import { loadAllTimeline, loadTimeline } from '../../src/lib/api/timeline';
 import { setApiWorkspace } from '../../src/lib/api/workspace';
 
-// The timeline's client (lib/api/timeline.ts, ATM-817): its route, and its answer: this server's as atm types it, a
-// workspace's (maybe another machine's) read as far as it is one. The transport is stubbed: fetch.
 afterEach(() => setApiWorkspace('default'));
 
 const FROM = '2026-11-01T00:00:00.000Z';
@@ -71,7 +69,6 @@ describe('loadTimeline', () => {
   });
 });
 
-// All projects' (ATM-818)
 describe('allTimelineUrl', () => {
   it('the default workspace’s route, or another workspace’s, with the window', () => {
     expect(allTimelineUrl(FROM, TO)).toBe(

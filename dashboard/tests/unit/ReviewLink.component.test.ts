@@ -3,8 +3,6 @@ import { describe, expect, it } from 'vitest';
 import ReviewLink from '../../src/lib/details/ReviewLink.svelte';
 import { learnReviews } from '../../src/lib/reviews/known.svelte';
 
-// ATM-621: a task's link to its code review says where the review stands, from the task's own view (atm serves each
-// review's status with the task), colored as the Reviews list colors it; what the page learned since comes first
 describe('ReviewLink', () => {
   const link = (props: Record<string, unknown>) =>
     render(ReviewLink, { props: { project: 'p', reference: 'CR-7', ...props } }).container;
@@ -41,7 +39,6 @@ describe('ReviewLink', () => {
     expect(status(c)).toBeNull();
   });
 
-  // ATM-1084: reviews on sidedb are the same in every copy, so one the task names that this copy hasn't is on its way
   it('a review this copy hasn’t synced yet says so, until the page learns of it', () => {
     const c = link({ reference: 'CR-11', status: 'not_synced' });
     expect(c.querySelector('.review-link-not-synced')?.textContent).toBe('not synced yet');

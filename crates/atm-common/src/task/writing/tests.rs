@@ -1,6 +1,3 @@
-//! Each step of a task's life as it is written on the task: the fields it sets and takes away, in the file's order,
-//! and nothing for a step with nothing to record.
-
 use serde_json::{Value, json};
 
 use crate::coordination::WaitingEntry;
@@ -62,7 +59,6 @@ fn a_block_is_recorded_and_kept_when_it_ends() {
         json!(t)["blocks"],
         json!([{"from": EARLIER, "to": AT, "on": "user"}])
     );
-    // Waiting on nobody it names (none, or a word that isn't one): no `on`; a task that records no block: nothing
     for stored in [
         json!({"blocked_at": EARLIER}),
         json!({"waiting_on": "nobody", "blocked_at": EARLIER}),
@@ -88,14 +84,12 @@ fn a_review_round_is_kept_with_its_decision_when_it_ends() {
         json!(t),
         json!({"review_requested_at": EARLIER, "review_state": "waiting"})
     );
-    // Never decided: it ends now, with no outcome
     let mut undecided = t.clone();
     undecided.end_review_round(at(AT));
     assert_eq!(
         json!(undecided)["reviews"],
         json!([{"from": EARLIER, "to": AT}])
     );
-    // Decided: it ended when it was decided, with the decision
     t.decide_review(ReviewState::Approved, at("2026-05-01T07:30:00Z"));
     t.end_review_round(at(AT));
     assert_eq!(
@@ -128,7 +122,6 @@ fn a_skip_ends_the_wait_and_says_why_when_it_isnt_the_default() {
     );
 }
 
-/// ATM-1085: finished, skipped or back to do, no one works on it: its worker and heartbeat go; its owner stays
 #[test]
 fn a_finish_lets_its_worker_go() {
     let vocab = Vocabulary::default();
@@ -173,7 +166,6 @@ fn a_start_begins_a_new_round_of_work() {
             "worker": {"who": "claude:1", "since": AT}
         })
     );
-    // Whoever starts it takes it over, from then, the last worker's heartbeat gone (ATM-1085)
     t.beat(Heartbeat::new(at(AT), HeartbeatSource::Watch));
     t.start(at(LATER), Some(&Actor::named("bob")));
     let worker = t.worker().unwrap();
@@ -204,8 +196,6 @@ fn a_completion_records_who_and_the_commit_when_given() {
     }
 }
 
-/// ATM-900: the person at start and at done, each replacing the one before; a new start takes the done's away, and
-/// going back to to do both; one that isn't an object reads as none
 #[test]
 fn the_person_at_start_and_done_is_recorded_and_goes_with_the_attempt() {
     let ana = crate::Person::of("Ana", Some("ana@example.com")).unwrap();
@@ -267,7 +257,6 @@ fn a_code_review_is_linked_once_and_unlinked_by_its_id() {
     let mut t = task(json!({"id": "T-1"}));
     t.link_code_review(&first, true);
     t.link_code_review(&second, true);
-    // Linked again under another reference: the link is replaced, last
     let renamed = link("r1", "CR-9");
     t.link_code_review(&renamed, true);
     assert_eq!(
@@ -276,7 +265,6 @@ fn a_code_review_is_linked_once_and_unlinked_by_its_id() {
     );
     t.link_code_review(&first, false);
     assert_eq!(json!(t)["code_reviews"], json!([stored(&second)]));
-    // One it doesn't name: nothing changes; the last one gone: it names none
     t.link_code_review(&link("r7", "CR-7"), false);
     assert_eq!(json!(t)["code_reviews"], json!([stored(&second)]));
     assert_eq!(
@@ -290,7 +278,6 @@ fn a_code_review_is_linked_once_and_unlinked_by_its_id() {
     );
     t.link_code_review(&second, false);
     assert_eq!(json!(t), json!({"id": "T-1"}));
-    // A field that holds something else is replaced by the links
     let mut odd = task(json!({"code_reviews": "CR-1"}));
     odd.link_code_review(&first, true);
     assert_eq!(json!(odd)["code_reviews"], json!([stored(&first)]));
@@ -370,11 +357,9 @@ fn a_task_waits_as_another_working_copy_recorded_it() {
         json!(reviewed),
         json!({"id": "T-2", "status": "in_review", "review_state": "waiting"})
     );
-    // A record without a status leaves the task's own
     let mut bare = task(json!({"status": "todo"}));
     bare.wait_as(&WaitingEntry::default());
     assert_eq!(json!(bare), json!({"status": "todo"}));
-    // A question longer than a note is left out
     let long = waiting(json!({"status": "blocked", "questions": ["q".repeat(MAX_NOTE + 1), "Q"]}));
     let mut t = task(json!({}));
     t.wait_as(&long);
@@ -403,14 +388,12 @@ fn back_to_todo_clears_the_attempt_and_keeps_the_commit_when_asked() {
         json!({"id": "T-1", "status": "in_progress", "started_at": start, "started_by": "a", "commit": "abc"}),
     );
     t.back_to_todo(&vocab, Some(&Actor::named("bob")), at(now), true);
-    // The attempt is kept, so its work still counts (ATM-721)
     assert_eq!(
         json!(t),
         json!({"id": "T-1", "status": "todo", "commit": "abc",
                "attempts": [{"from": start, "to": now, "by": "a"}],
                "updated_at": now, "updated_by": "bob"})
     );
-    // A task not started records no attempt
     t.back_to_todo(&vocab, None, at("2026-01-01T02:00:00Z"), false);
     assert!(t.commit().is_none());
     assert_eq!(json!(t).get("commit"), None);
@@ -435,7 +418,6 @@ fn back_to_todo_ends_the_attempt_where_its_work_stopped() {
             "{status}"
         );
     }
-    // A project's own first to-do status
     let own = Vocabulary::of_info(
         &serde_json::from_value(json!({"statuses": [
             {"id": "backlog", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "shipped", "kind": "done"}
@@ -451,7 +433,6 @@ fn back_to_todo_ends_the_attempt_where_its_work_stopped() {
 #[test]
 fn an_attempt_ends_once_never_before_it_started_by_who_started_it() {
     let mut t = task(json!({"id": "T-1", "started_at": AT, "agent": "claude:a"}));
-    // Ended before it started (a clock behind): at its start
     t.end_attempt(at(EARLIER), Some(Outcome::Lapsed));
     t.end_attempt(at("2026-05-01T09:00:00Z"), None);
     assert_eq!(
@@ -482,7 +463,6 @@ fn a_history_that_isnt_a_list_starts_again_and_one_with_junk_loses_it() {
     );
 }
 
-/// A time of the wrong type is no time: a block, a review round or an attempt from it isn't recorded
 #[test]
 fn a_stretch_whose_start_isnt_a_time_isnt_recorded() {
     let vocab = Vocabulary::default();

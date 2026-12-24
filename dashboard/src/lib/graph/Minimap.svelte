@@ -22,7 +22,6 @@
     view: View;
     viewport: Size;
     hidden: boolean;
-    /** Center the main view on this content point */
     oncenter: (x: number, y: number) => void;
   } = $props();
 

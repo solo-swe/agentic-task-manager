@@ -1,11 +1,7 @@
-//! Reading and changing the user's customization on a runtime of memory parts: its own work is the revision named and
-//! what is served back; what a view may be is atm-common's, how it is kept atm-db's.
-
 use atm_common::{Customization, Error, Revision};
 
 use crate::runtime::MemoryRuntime;
 
-/// A customization showing the Task List as well.
 fn with_list() -> Customization {
     let mut customization = Customization::default();
     customization.project_view[1].shown = true;
@@ -33,7 +29,6 @@ fn kept_once_the_user_keeps_one_even_the_defaults_or_a_newer_atm_kept_something(
 
     let newer = MemoryRuntime::default().customized("layout = compact\n");
     assert!(newer.runtime().customization().kept);
-    // What isn't a record reads as nothing kept
     let broken = MemoryRuntime::default().customized("not config");
     assert!(!broken.runtime().customization().kept);
 }
@@ -49,7 +44,6 @@ fn a_change_from_what_was_read_is_kept_and_served_back_with_its_revision() {
 
     assert_eq!(changed.customization, with_list());
     assert_ne!(changed.revision, read.revision);
-    // Another runtime of the same atm (another window) reads it
     assert_eq!(atm.runtime().customization(), changed);
     assert_eq!(
         changed.revision,
@@ -71,7 +65,6 @@ fn a_change_from_a_copy_another_window_changed_is_refused() {
         .unwrap_err();
     assert!(matches!(refused, Error::Conflict(_)), "{refused}");
     assert_eq!(atm.runtime().customization().customization, with_list());
-    // A revision no store gave is refused the same way
     let made_up = atm
         .runtime()
         .customize(

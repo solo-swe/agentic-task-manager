@@ -1,6 +1,3 @@
-//! The review store a configuration names (ATM-929), in a test's own folder: the folder store by default, on the clock
-//! given; a kind atm doesn't know, one nowhere, and a symlinked reviews folder refused.
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -76,7 +73,6 @@ fn a_review_store_atm_doesnt_know_or_one_nowhere_is_refused() {
             "the configuration of a review store `sidedb` says no root".into()
         ))
     );
-    // A folder with no clone has no sidedb repository (opened in one: the CLI suite's reviews on sidedb)
     let outside = open(&named("sidedb", dir.path()), clock(), outside_git())
         .err()
         .unwrap()
@@ -84,8 +80,6 @@ fn a_review_store_atm_doesnt_know_or_one_nowhere_is_refused() {
     assert!(outside.starts_with("the reviews on sidedb: "), "{outside}");
 }
 
-/// The stores' own rule (I6): they keep reviews, or their lock, only in a real folder, so they refuse to be built on
-/// a symlink
 #[cfg(unix)]
 #[test]
 fn a_review_store_refuses_a_symlinked_reviews_folder() {

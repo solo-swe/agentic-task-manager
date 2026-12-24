@@ -1,18 +1,13 @@
-//! The registry's unit tests: its rules on a workspace's record, and project folders in a test's own folder added to,
-//! listed in, removed from and pruned out of a workspace in memory (`folders`).
-
 mod folders;
 
 use super::*;
 use serde_json::{Value, json};
 
-/// A project that stores these settings of itself
 fn project(meta: Value) -> ProjectRecord {
     assert!(meta.is_object(), "not an object: {meta}");
     ProjectRecord::of(serde_json::from_value(meta).unwrap(), Vec::new())
 }
 
-/// The workspace a stored value is
 fn workspace(stored: Value) -> WorkspaceRecord {
     serde_json::from_value(stored).expect("a workspace's record")
 }

@@ -1,6 +1,3 @@
-//! Files: the working copy's (for the document viewer) and a commit's, ignore rules and tracking, the working state,
-//! and submodules.
-
 use std::path::PathBuf;
 
 use atm_common::document::DocumentSubmodule;
@@ -18,7 +15,6 @@ pub struct Gitlink {
     pub commit: ObjectId,
 }
 
-/// The gitlink one entry of `git ls-tree -z` lists; none for a file, a folder or a line that isn't an entry.
 fn gitlink_entry(entry: &str) -> Option<Gitlink> {
     let (meta, path) = entry.split_once('\t')?;
     let parts: Vec<&str> = meta.split_whitespace().collect();
@@ -31,26 +27,18 @@ fn gitlink_entry(entry: &str) -> Option<Gitlink> {
     })
 }
 
-/// One file `git status --porcelain -z` lists as changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct StatusLine {
-    /// Its status and path, `XY path`, as git wrote them.
     entry: String,
-    /// A rename's or a copy's old path.
     from: Option<String>,
-    /// Its path now, relative to the repository.
     path: String,
 }
 
-/// The files `status`, `git status --porcelain -z`'s output, lists as changed outside atm's task folder, in its order.
 fn status_lines_of(status: &str) -> Vec<StatusLine> {
     let task_folder = format!("{}/", atm_common::TASK_DIR);
     let mut lines = Vec::new();
     let mut records = status.split('\0');
     while let Some(entry) = records.next() {
-        // `XY path`; a rename or a copy (R or C in either column) has its old path as the next field, with no status
-        // before it (ATM-670, audit H1: three bytes were cut off it too, `README.md` read as `DME.md`, and a multibyte
-        // first character panicked)
         let (Some(status), Some(path)) = (entry.get(..2), entry.get(3..)) else {
             continue;
         };
@@ -93,10 +81,6 @@ impl GitVcs {
         Ok(listing.split('\0').filter_map(gitlink_entry).collect())
     }
 
-    // The working copy's files, for the document viewer (docs/compmd-viewer-design.md §4). atm-docs checks the path
-    // first; these read only below the root, through no symbolic link
-
-    /// The file's path, or none when a segment from the root down is a symbolic link or it isn't a regular file.
     fn file(&self, relative: &str) -> Option<PathBuf> {
         let mut current = self.root.clone();
         for segment in relative.split('/') {
@@ -169,7 +153,6 @@ impl GitVcs {
     /// diff).
     #[must_use]
     pub fn gitlink_in(&self, object: &Rev, relative: &str) -> Option<ObjectId> {
-        // Named as the project has it; read as this repository has it (a submodule's round, ATM-583)
         let relative = self.inside_path(relative)?;
         let output = self.run(&[
             "ls-tree",
@@ -205,9 +188,6 @@ impl GitVcs {
         Ok(output.stdout)
     }
 
-    /// The submodule `relative` is in, nearest the root, as (its folder, the path inside it), or none. A submodule is a
-    /// folder this repository records as a commit (mode 160000) with a checkout of its own (`.git`); git answers
-    /// nothing about the files in it from here, only from its own repository (T-408).
     pub(crate) fn submodule(&self, relative: &str) -> Option<(String, String)> {
         let parts: Vec<&str> = relative.split('/').collect();
         for i in 1..parts.len() {
@@ -292,7 +272,6 @@ impl GitVcs {
         )
     }
 
-    /// `git status`'s lines for the files changed outside atm's task folder, in its order.
     fn status_lines(&self) -> Option<Vec<StatusLine>> {
         let status = self
             .run(&["status", "--porcelain", "-z", "--untracked-files=all"])
@@ -319,7 +298,6 @@ impl GitVcs {
         let Some(output) = self.run_fed(&["check-ignore", "--stdin", "-z"], Some(&input)) else {
             return true;
         };
-        // Exit 0: some are ignored, listed; 1, none is; anything else, git couldn't say (both of those count)
         if output.code != Some(0) {
             return true;
         }
@@ -377,7 +355,6 @@ impl GitVcs {
         if !self.in_repository() {
             return None;
         }
-        // NUL-separated, so no name is quoted or split; literal pathspecs, though none is given (I7)
         let tracked = self
             .run(&[LITERAL, "ls-files", "-z", "--stage"])
             .filter(GitAnswer::success)?;
@@ -386,14 +363,12 @@ impl GitVcs {
             .filter(GitAnswer::success)?;
         let mut listing = Listing::default();
         for entry in String::from_utf8_lossy(&tracked.stdout).split('\0') {
-            // `<mode> <object> <stage>\t<path>`; a conflicted file is listed once per stage
             let Some((meta, path)) = entry.split_once('\t') else {
                 continue;
             };
             if meta.starts_with("160000 ") {
                 let checked_out =
                     std::fs::symlink_metadata(self.root.join(path).join(".git")).is_ok();
-                // A folder git records is a path in the repository; one that couldn't be has no files to list
                 if let Ok(path) = ProjectPath::parse(path) {
                     listing
                         .submodules
@@ -409,11 +384,9 @@ impl GitVcs {
             }
         }
         for path in String::from_utf8_lossy(&untracked.stdout).split('\0') {
-            // A folder (`dir/`) is a repository of its own that this one doesn't record: not its files
             if path.ends_with('/') {
                 continue;
             }
-            // An empty entry (the list's end) names no file
             let Ok(path) = ProjectPath::parse(path) else {
                 continue;
             };

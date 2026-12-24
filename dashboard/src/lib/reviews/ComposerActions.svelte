@@ -1,10 +1,6 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte';
 
-  // The actions under a box that writes a comment or a reply (ATM-612): Cancel, *Add to my review* (a draft only you
-  // see, sent with your decision) and *Comment now* (sent at once). The main one, the form's submit (and ⌘ Enter),
-  // is *Comment now* until you have drafts, then *Add to my review*. Without `ondraft` (a page that keeps no drafts),
-  // only Cancel and the send, as before.
   let {
     now,
     ready,
@@ -14,15 +10,10 @@
     oncancel,
     ondraft,
   }: {
-    /** Sending at once: the form's own submit unless drafting is the main action */
     now: () => void;
-    /** Something to send (and not sending already) */
     ready: boolean;
-    /** The user has drafts: adding one is the main action */
     drafting?: boolean;
-    /** A reply's box: *Reply now*, *Reply* without drafts */
     reply?: boolean;
-    /** The page's own button class (`chain-button`, `review-button`) */
     buttonClass?: string;
     oncancel: () => void;
     ondraft?: () => void;

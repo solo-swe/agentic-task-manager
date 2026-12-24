@@ -4,20 +4,16 @@ use serde_json::{Map, Value, json};
 use super::*;
 use crate::runtime::MemoryRuntime;
 
-/// The project's summary as it is served
 fn served(project: &Project) -> Result<Value> {
     project_summary(project).map(|s| json!(s))
 }
 
-/// A sprint's numbers as they are served
 fn numbers_served(sprint: &Sprint, own: &[Option<Kind>], now: Instant) -> Value {
     json!(sprint_numbers(sprint, own, now))
 }
 
-/// The summaries' now, in these tests: 2026-05-01T08:00:00Z
 const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
 
-/// `days` before [`NOW`]
 fn days_ago(days: u64) -> Instant {
     NOW - std::time::Duration::from_secs(days * 86_400)
 }
@@ -37,7 +33,6 @@ fn project(tasks: &Value, meta: &Value) -> Project {
     in_memory(MemoryStore::new(list, Vec::new(), meta.as_object().unwrap()).unwrap())
 }
 
-/// The project of `store`, opened in an atm in memory at [`NOW`]
 fn in_memory(store: MemoryStore) -> Project {
     MemoryRuntime::of(store).at(NOW).open("p1")
 }
@@ -66,7 +61,6 @@ fn counts_are_by_kind_and_skipped_tasks_count_as_neither() {
     assert_eq!(s["stats"]["tasks"], json!(4));
 }
 
-/// The keys of a served object, in their order
 fn keys(object: &Value) -> Vec<&str> {
     object
         .as_object()
@@ -145,7 +139,6 @@ fn the_summary_is_served_in_its_order() {
         keys(&s["board"]),
         ["todo", "active", "review", "blocked", "done"]
     );
-    // Each column's card: the task's fields, then its column's
     let card = |column: &str| keys(&s["board"][column]["cards"][0]).join(" ");
     let task = "id name type sprint priority labels";
     assert_eq!(card("todo"), format!("{task} with_user waiting_for"));
@@ -159,7 +152,6 @@ fn the_summary_is_served_in_its_order() {
     assert_eq!(keys(&s["board"]["todo"]), ["count", "cards"]);
 }
 
-// ATM-832: All projects' board and List link a card's code review, as a project's cards do
 #[test]
 fn a_review_card_carries_its_code_review_and_no_other_card_does() {
     let p = project(
@@ -176,13 +168,11 @@ fn a_review_card_carries_its_code_review_and_no_other_card_does() {
     let s = served(&p).unwrap();
     let cards = s["board"]["review"]["cards"].as_array().unwrap();
     let of = |id: &str| cards.iter().find(|c| c["id"] == id).unwrap();
-    // The latest link, without a status here: this store has no reviews (another branch's, as a view says it)
     assert_eq!(of("T-1")["review"], json!({"id": "r-2", "ref": "CR-2"}));
     assert_eq!(of("T-2").get("review"), None);
     assert_eq!(s["board"]["done"]["cards"][0].get("review"), None);
 }
 
-/// ATM-606: a code review waiting on the user at the machine is one of what needs them, with its title and why
 #[test]
 fn a_code_review_waiting_on_the_user_needs_them() {
     use crate::reviews::test_support::{AGENT, in_progress, new_review, round_of_changes};
@@ -196,7 +186,6 @@ fn a_code_review_waiting_on_the_user_needs_them() {
         .listing_folder("default", "p1", dir.path())
         .open("p1")
         .with_actor(Some(AGENT.into()));
-    // With no reviewers named, it waits on anyone but its author
     let mut review = new_review(&["T-1"], crate::reviews::Status::Waiting, Some(AGENT));
     review.data.reviewers.clear();
     crate::reviews::create(&mut p, review, &round_of_changes(AGENT)).unwrap();
@@ -225,9 +214,7 @@ fn a_keys_format_project_gives_its_tasks_keys_and_a_legacy_one_does_not() {
         &json!({"format": 2, "key": "ATM", "next_number": 14}),
     );
     let s = served(&keyed).unwrap();
-    // The project's own key (ATM-754: the app's tabs are titled by it)
     assert_eq!(s["key"], json!("ATM"));
-    // Keys plain (ADR-009): no key_final carried, whatever the file still says
     let key_of = |v: &Value| (v["key"].clone(), v.get("key_final").cloned());
     assert_eq!(key_of(&s["last_done"]), (json!("ATM-2"), None));
     assert_eq!(key_of(&s["next"][0]), (json!("ATM-10"), None));
@@ -257,7 +244,6 @@ fn a_keys_format_project_gives_its_tasks_keys_and_a_legacy_one_does_not() {
     );
     let s = served(&legacy).unwrap();
     assert_eq!(s["key"], Value::Null);
-    // An empty key is none
     let empty = project(&json!([]), &json!({"key": ""}));
     assert_eq!(served(&empty).unwrap()["key"], Value::Null);
     for entry in [
@@ -293,7 +279,6 @@ fn tasks(list: &Value) -> Vec<Task> {
         .collect()
 }
 
-/// `hours` after 2026-01-01T00:00:00Z.
 fn at(hours: u64) -> Instant {
     Instant::parse("2026-01-01T00:00:00Z").unwrap() + std::time::Duration::from_secs(hours * 3600)
 }
@@ -317,7 +302,6 @@ fn the_overall_percent_counts_done_of_the_unskipped_and_an_all_skipped_project_i
     }
 }
 
-/// The sprint a project's vocabulary makes of a `meta.sprints` entry
 fn sprint(entry: &Value) -> Sprint {
     let meta = json!({"sprints": [entry]});
     Vocabulary::of_info(&serde_json::from_value(meta.clone()).unwrap())
@@ -344,7 +328,6 @@ fn a_sprint_without_counted_tasks_is_complete() {
 
 #[test]
 fn an_open_sprints_due_date_counts_its_days_from_now_a_closed_ones_doesnt() {
-    // Due two days after the tests' day, wherever the local zone puts it (08:00 UTC is that day from UTC-8 to UTC+15)
     let open = sprint(&json!({"id": "S", "state": "active", "due": "2026-05-03"}));
     let numbers = numbers_served(&open, &[], NOW);
     assert_eq!(numbers["days_left"], json!(2));
@@ -383,9 +366,7 @@ fn the_recent_sprints_are_the_open_ones_with_tasks_then_the_latest_closed_up_to_
         .into_iter()
         .map(|s| s.id.to_string())
         .collect();
-    // in the project's order; an empty sprint is left out; C1 ended first and has no room
     assert_eq!(ids, ["C2", "C3", "Now", "P1"]);
-    // None without sprints
     assert_eq!(recent_sprints(&vocab(&json!({})), &refs, &kinds, NOW), None);
 }
 
@@ -404,7 +385,6 @@ fn agent_time_merges_an_agents_overlapping_work_and_adds_up_parallel_agents() {
         let refs: Vec<&Task> = list.iter().collect();
         agent_minutes(&v, &refs, Instant::EPOCH)
     };
-    // one agent on two overlapping tasks: 0-3h once
     assert_eq!(
         minutes(json!([
             done(Some("claude:a"), 0, 2),
@@ -412,7 +392,6 @@ fn agent_time_merges_an_agents_overlapping_work_and_adds_up_parallel_agents() {
         ])),
         180
     );
-    // one inside the other
     assert_eq!(
         minutes(json!([
             done(Some("claude:a"), 0, 4),
@@ -420,7 +399,6 @@ fn agent_time_merges_an_agents_overlapping_work_and_adds_up_parallel_agents() {
         ])),
         240
     );
-    // two agents at once add up
     assert_eq!(
         minutes(json!([
             done(Some("claude:a"), 0, 2),
@@ -428,7 +406,6 @@ fn agent_time_merges_an_agents_overlapping_work_and_adds_up_parallel_agents() {
         ])),
         240
     );
-    // unattributed work (before v4) is each its own; a person's isn't agent time
     assert_eq!(
         minutes(json!([
             done(None, 0, 1),
@@ -468,8 +445,6 @@ fn the_git_line_is_the_highest_pr_with_a_web_address_and_merged_once_its_tasks_a
     assert_eq!(merged["git"]["pr"]["state"], "merged");
 }
 
-/// With task keys: two to-dos waiting alike are ordered by number, and what they wait on is labeled by its key, an
-/// archived task's too (one skipped there isn't done); the last day's finished tasks newest first
 #[test]
 fn waiting_to_dos_go_by_number_labeled_by_keys_and_the_finished_newest_first() {
     const SKIPPED: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8003";
@@ -486,7 +461,6 @@ fn waiting_to_dos_go_by_number_labeled_by_keys_and_the_finished_newest_first() {
         vec![
             task("21", 21, waiting.clone()),
             task("20", 20, waiting),
-            // Waiting on another project's task that can't be found
             task(
                 "22",
                 22,
@@ -527,12 +501,10 @@ fn waiting_to_dos_go_by_number_labeled_by_keys_and_the_finished_newest_first() {
         s["board"]["todo"]["cards"][0]["waiting_for_labels"],
         json!(["ATM-3"])
     );
-    // Its project's ID and the UUID's first 8 characters
     assert_eq!(
         s["board"]["todo"]["cards"][2]["waiting_for_labels"],
         json!(["other-p:0193a5b2"])
     );
-    // The last day's only: one with no time isn't shown
     assert_eq!(column("done"), [json!("ATM-31"), json!("ATM-30")]);
 }
 
@@ -569,11 +541,8 @@ fn what_needs_the_user_is_a_review_waiting_a_block_on_them_or_ready_work_togethe
     );
     assert_eq!(
         s["needs_you"],
-        // No code reviews in a project whose review store holds none (ATM-606: reviews.rs's tests count them)
         json!({"review": 2, "blocked_on_user": 1, "together": 1, "code_reviews": 0})
     );
-    // By Settings' scope (ATM-1094): every task's counts T-7, work together out of the active sprint, ready; the
-    // active sprint's only what is in it (T-8 waits for T-9 in both)
     assert_eq!(
         s["needs_you_by_scope"],
         json!({
@@ -583,7 +552,6 @@ fn what_needs_the_user_is_a_review_waiting_a_block_on_them_or_ready_work_togethe
     );
 }
 
-/// ATM-1094: without an active sprint its scope is every task's
 #[test]
 fn without_an_active_sprint_both_scopes_count_every_task() {
     let p = project(
@@ -602,7 +570,6 @@ fn without_an_active_sprint_both_scopes_count_every_task() {
     );
 }
 
-/// ATM-1094: in the active sprint's scope a code review counts by its task, or always when it reviews none
 #[test]
 fn a_code_review_counts_in_the_active_sprint_by_its_task() {
     use crate::reviews::test_support::{AGENT, in_progress, new_review, round_of_changes};
@@ -686,7 +653,6 @@ fn only_live_claims_are_work_in_progress_oldest_first() {
             {"task": "T-1", "name": "One", "agent": "claude:a", "branch": null}
         ])
     );
-    // the board's card says who holds it: the claim's agent before who started it
     let by: Vec<Value> = s["board"]["active"]["cards"]
         .as_array()
         .unwrap()
@@ -780,7 +746,6 @@ fn completions_are_counted_by_day_for_two_weeks_and_the_last_activity_is_the_lat
              "notes": [{"at": "2999-01-01T00:00:00Z"}]},
             {"id": "T-3", "status": "skipped", "completed_at": today},
             {"id": "T-4", "status": "done", "completed_at": "not a time"},
-            // 13 days ago: the first day counted; 14, out
             {"id": "T-5", "status": "done", "completed_at": days_ago(13)},
             {"id": "T-6", "status": "done", "completed_at": days_ago(14)}
         ]),
@@ -817,7 +782,6 @@ fn the_stats_start_with_the_first_task_or_the_project_and_count_the_archive_once
     )
     .unwrap();
     let s = served(&in_memory(store)).unwrap();
-    // the archive's copy of a working task isn't counted, nor its time
     assert_eq!(
         s["stats"],
         json!({"started": "2026-01-01T00:00:00Z", "tasks": 2, "agent_minutes": 0})
@@ -840,7 +804,6 @@ fn names_and_descriptions_are_capped() {
     );
     assert_eq!(percent(1, 8), 12, "12.5 rounds to even");
     assert_eq!(percent(3, 8), 38, "37.5 rounds to even");
-    // at the cap, kept whole; past it, cut with an ellipsis
     let at_cap = "x".repeat(80);
     assert_eq!(capped(Some(&at_cap)), at_cap);
     assert!(capped(Some(&"x".repeat(81))).ends_with('…'));

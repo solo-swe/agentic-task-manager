@@ -1,15 +1,3 @@
-//! Undo and redo of a task's changes (ATM-1244, ATM-1120): the Command pattern. Each change atm makes to a task through
-//! `atm task edit` or `atm task state` is kept in its user's undo list (their state folder, by project and task) as two
-//! commands: the one that makes it again and the one that takes it back. Undo runs the command that takes the task's
-//! last change back, through the same call a change goes through, so atm's rules judge it as they judge any change;
-//! redo runs the command that makes it again. Undo is atm's, never the store's: the same for every store.
-//!
-//! An edit is taken back by the edit that sets what it changed as it was: its fields' values before, what it added
-//! removed and what it removed added. A field another change set since is refused, never written over; its other
-//! fields' later changes are kept. A status change is taken back by the command that leads back (a start by a
-//! release, a block by an unblock, a skip by a reopen); one with none (done, a review's moves) stays in the list with
-//! no way back, so an undo never reaches past it to an older change.
-
 use std::collections::BTreeMap;
 
 use atm_common::{Actor, Error, FieldChange, Instant, Result, Task, TaskId};
@@ -19,9 +7,7 @@ use crate::edit::TaskEdit;
 use crate::project::Project;
 use crate::state::{Command, SkipResolution, StatusCommand};
 
-/// How many changes of a task its undo list keeps, each way: the oldest goes past it.
 const KEPT_PER_TASK: usize = 20;
-/// How many of a project's tasks its undo list keeps changes of: those changed longest ago go past it.
 const KEPT_TASKS: usize = 200;
 
 /// A status move atm can make again or take back.
@@ -36,7 +22,6 @@ pub enum StatusStep {
 }
 
 impl StatusStep {
-    /// The status command it is, with no note: an undo explains itself.
     fn command(&self) -> StatusCommand {
         match self {
             Self::Start => StatusCommand::Start,
@@ -92,7 +77,6 @@ pub struct UndoEntry {
     pub back: Option<TaskCommand>,
 }
 
-/// A task's changes: those made, the latest last, and those undone, the latest undone last.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct TaskChanges {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -101,7 +85,6 @@ struct TaskChanges {
     undone: Vec<UndoEntry>,
 }
 
-/// The user's undo list: each project's tasks' changes, by the project's address.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct UndoList {
     #[serde(default)]
@@ -109,8 +92,6 @@ struct UndoList {
 }
 
 impl UndoList {
-    /// The list `text` keeps: an empty one for none, or text that isn't one (read as missing, replaced by the next
-    /// change).
     fn of_text(text: &str) -> Self {
         serde_json::from_str(text).unwrap_or_default()
     }
@@ -132,23 +113,18 @@ impl UndoList {
     }
 }
 
-/// Which way an entry moves in its task's list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Way {
     Undo,
     Redo,
 }
 
-/// The project's key in the undo list: its address; none for a copy of it on another working copy's data, whose
-/// changes aren't kept.
 fn key_of(project: &Project) -> Option<String> {
     project.address().map(|address| address.to_string())
 }
 
-/// Keep `entry` as task `id`'s latest change: what was undone can't be redone past it.
 fn record(project: &Project, id: &TaskId, entry: &UndoEntry) {
     let Some(key) = key_of(project) else { return };
-    // The change is made: a list that can't be written loses only its undo
     let _kept = project.runtime().undo_store().update(&mut |text| {
         let mut list = UndoList::of_text(text);
         let changes = list.task_mut(&key, id);
@@ -156,7 +132,6 @@ fn record(project: &Project, id: &TaskId, entry: &UndoEntry) {
         changes.undone.clear();
         let past = changes.done.len().saturating_sub(KEPT_PER_TASK);
         changes.done.drain(..past);
-        // The tasks changed longest ago go past the project's bound
         let tasks = list.projects.entry(key.clone()).or_default();
         while tasks.len() > KEPT_TASKS {
             let oldest = tasks
@@ -172,7 +147,6 @@ fn record(project: &Project, id: &TaskId, entry: &UndoEntry) {
     });
 }
 
-/// Keep task `id`'s edit from `before` to `after` in its user's undo list; nothing for one that changed nothing.
 pub(crate) fn record_edit(project: &Project, id: &TaskId, before: &Task, after: &Task) {
     let forward = edit_between(before, after);
     if forward == TaskEdit::default() {
@@ -196,14 +170,12 @@ pub(crate) fn record_edit(project: &Project, id: &TaskId, before: &Task, after: 
     );
 }
 
-/// Keep task `id`'s status change `change` in its user's undo list, with the command that takes it back where one does.
 pub(crate) fn record_status(project: &Project, id: &TaskId, change: &StatusCommand) {
     let (forward, back) = match change {
         StatusCommand::Start => (Some(StatusStep::Start), Some(StatusStep::Release)),
         StatusCommand::Release { .. } | StatusCommand::Fail { .. } => {
             (Some(StatusStep::Release), Some(StatusStep::Start))
         }
-        // Its questions and reason aren't kept: a block is taken back, never made again
         StatusCommand::Block { .. } => (None, Some(StatusStep::Unblock)),
         StatusCommand::Unblock { .. } => (Some(StatusStep::Unblock), None),
         StatusCommand::Skip { resolution, .. } => (
@@ -229,7 +201,6 @@ pub(crate) fn record_status(project: &Project, id: &TaskId, change: &StatusComma
     );
 }
 
-/// The members of `to` that `from` lacks.
 fn added<T: PartialEq + Clone>(from: &[T], to: &[T]) -> Vec<T> {
     to.iter().filter(|x| !from.contains(x)).cloned().collect()
 }
@@ -288,7 +259,6 @@ pub fn edit_between(from: &Task, to: &Task) -> TaskEdit {
     }
 }
 
-/// The first field `edit` set that `task` no longer has as it set it: another change set it since.
 fn changed_since(task: &Task, edit: &TaskEdit) -> Option<&'static str> {
     fn differs<T: PartialEq>(change: &FieldChange<T>, now: Option<&T>) -> bool {
         match change {
@@ -427,7 +397,6 @@ fn run(project: &mut Project, id: &TaskId, way: Way) -> Result<UndoReport> {
     })?;
     let task = match command {
         TaskCommand::Edit { edit } => {
-            // The fields the change set must still be as it set them
             let now = project
                 .store()
                 .get_task(id)?

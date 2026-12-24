@@ -1,6 +1,3 @@
-//! `atm code annotate` on a project in memory whose history is a fake repository: the target it reads, what it says of
-//! a line and of a file, its JSON, and each way a line's annotation reads (owners, rounds, chains current and earlier).
-
 use atm_common::{ObjectId, TaskKey};
 use atm_lib::FakeRepository;
 use atm_lib::reviews::{
@@ -14,7 +11,6 @@ use super::super::test_project::{
 };
 use super::*;
 
-/// `base` adds a.md (1 2); `c1`, ATM-1's by its subject, changes line 2
 fn repository() -> FakeRepository {
     let mut repo = FakeRepository::default();
     repo.commit_on_head("base", "base", &[("a.md", Some(b"1\n2\n"))]);
@@ -115,7 +111,6 @@ fn round(review: &str, n: u32) -> RoundRef {
     }
 }
 
-/// Each owner, rounds, and chains on the line as it is and on an earlier version
 #[test]
 fn a_lines_owners_rounds_and_chains_each_read_as_a_person_would() {
     let task = Owner::Task(TaskKey::parse("ATM-7").unwrap());
@@ -151,7 +146,6 @@ fn a_lines_owners_rounds_and_chains_each_read_as_a_person_would() {
             },
         ],
     };
-    // Named: ATM-7, CR-2 and its chain; not CR-3 nor its chain
     let named = LineAnnotations {
         lines: vec![line.clone()],
         tasks: vec![LineTask {
@@ -181,7 +175,6 @@ fn a_lines_owners_rounds_and_chains_each_read_as_a_person_would() {
             "    CR-3 c4 (on an earlier version, changed by aaaaaaa)",
         ]
     );
-    // Not committed, nothing on it; a task with no name is its key alone
     let bare = LineAnnotation {
         owner: None,
         history: Vec::new(),
@@ -203,7 +196,6 @@ fn a_lines_owners_rounds_and_chains_each_read_as_a_person_would() {
     assert_eq!(named_owner(Some(&task), &unnamed), "ATM-7");
 }
 
-/// A file at a glance: each line's owner, rounds and chains on one line, then the comments on the whole file
 #[test]
 fn a_file_at_a_glance_is_a_line_each_then_its_own_comments() {
     let task = Owner::Task(TaskKey::parse("ATM-7").unwrap());

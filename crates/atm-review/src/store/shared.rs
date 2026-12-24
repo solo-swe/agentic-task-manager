@@ -1,6 +1,3 @@
-//! A store held another way is a store too: boxed (whatever kind it is), or shared by its holders, each call made
-//! under its lock (as file stores on one folder share what they read and write).
-
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use atm_common::review::ChainId;
@@ -16,15 +13,12 @@ use crate::code_review::{
 };
 use crate::model::{Actor, CommentId, ReviewId, ReviewRef};
 
-/// The shared store, locked for one call; a lock a panic left behind is still the store's.
 fn locked<S: ?Sized>(store: &Mutex<S>) -> MutexGuard<'_, S> {
     store
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// `impl ReviewStore for $holder`, each method the held store's, reached by `$get` (shared) and `$get_mut`
-/// (exclusive).
 macro_rules! held_store {
     ($holder:ty, $this:ident => $get:expr, $get_mut:expr) => {
         impl<S: ReviewStore + ?Sized> ReviewStore for $holder {

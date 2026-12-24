@@ -1,6 +1,3 @@
-//! What a view may be is atm-common's, its revision atm-db's, reading and changing it atm-lib's. Here, on a runtime of
-//! memory parts: what each answer is, its `ETag` and how `If-Match` names a revision, and each class of refusal.
-
 use atm_common::Customization;
 use atm_lib::runtime::MemoryRuntime;
 use serde_json::{Value, json};
@@ -27,7 +24,6 @@ fn put(projects: &Projects, body: Value, if_match: Option<&str>) -> Answer {
     ))
 }
 
-/// The defaults, the Task List shown as well.
 fn with_list() -> Value {
     let mut customization = Customization::default();
     customization.project_view[1].shown = true;
@@ -65,7 +61,6 @@ fn a_put_from_what_was_read_is_kept_and_answered_with_its_new_tag() {
         json!({"customization": with_list(), "kept": true})
     );
     assert_ne!(kept.tag(), read.tag());
-    // The next read is the same, at that tag; the old one no longer answers 304
     let again = get(&projects, &plain());
     assert_eq!(again.unstamped(), kept.unstamped());
     assert_eq!(again.tag(), kept.tag());

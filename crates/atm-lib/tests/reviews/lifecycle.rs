@@ -1,6 +1,3 @@
-//! The one machine (ATM-633, docs/task-review-state-machine.md §5): `lifecycle::check` and `can` through the real
-//! store.
-
 use atm_lib::lifecycle::{Event, Outcome, can, check};
 use atm_lib::reviews::{ReviewStore, Status, Verdict};
 use atm_lib::state::{Command, StatusCommand};
@@ -9,8 +6,6 @@ use crate::fixtures::{
     dir, drop_task, lapse, open_review, project, project_of, reopen, round, task, tid,
 };
 
-/// CR-1 of the agent's T-1, sent back by Hakan; the agent takes T-1 back to fix it, then its claim lapses (the task
-/// back in to do): the state ATM-632's class of bug starts from
 fn sent_back_then_lapsed(root: &std::path::Path) -> atm_lib::reviews::ReviewHeader {
     let mut agent = project(root, "claude:1");
     let header = open_review(&mut agent, &["T-1"]);
@@ -31,8 +26,6 @@ fn sent_back_then_lapsed(root: &std::path::Path) -> atm_lib::reviews::ReviewHead
     header
 }
 
-/// ATM-712, the design's hole 1 (ATM-632's class): a round on a review whose task its lapse sent back to to do took
-/// the round and left the task there; the author's own task is taken back first, then goes in review with it
 #[test]
 fn a_round_takes_the_authors_lapsed_task_back_before_it_goes_in_review() {
     let dir = dir();
@@ -41,7 +34,6 @@ fn a_round_takes_the_authors_lapsed_task_back_before_it_goes_in_review() {
     let review = review_of(&agent, &header.reference);
     let outcome = check(&agent, &review, &Event::Round, &"claude:1".into()).unwrap();
     assert_eq!(outcome.take_back, [tid("T-1")]);
-    // Checking wrote nothing
     assert_eq!(task(&agent, "T-1")["status"], "todo");
     let mut agent = reopen(&dir.0, "claude:1");
     atm_lib::reviews::add_round(&mut agent, &header.reference, &round()).unwrap();
@@ -63,8 +55,6 @@ fn a_round_takes_the_authors_lapsed_task_back_before_it_goes_in_review() {
     );
 }
 
-/// ATM-712: a real lapse clears who started the task; opening a review of it still finds it the author's, by the
-/// lapse's note, and takes it back (ATM-631)
 #[test]
 fn opening_a_review_takes_back_a_task_its_real_lapse_sent_to_to_do() {
     let dir = dir();
@@ -80,7 +70,6 @@ fn opening_a_review_takes_back_a_task_its_real_lapse_sent_to_to_do() {
         task(&reopen(&dir.0, "claude:1"), "T-1")["status"],
         "in_review"
     );
-    // Another agent's lapse isn't this one's to take back
     let dir = crate::fixtures::dir();
     let mut other = project_of(&dir.0, "claude:2", &tasks, &serde_json::json!({}));
     atm_lib::changes::change_task_status(&mut other, &StatusCommand::Start, &tid("T-1"), None)
@@ -90,13 +79,10 @@ fn opening_a_review_takes_back_a_task_its_real_lapse_sent_to_to_do() {
     assert!(crate::fixtures::waiting(&mut agent, &["T-1"]).is_err());
 }
 
-/// ATM-712: only the review's author takes its own lapsed task back; another agent's round is refused, and the task
-/// stays in to do
 #[test]
 fn a_round_takes_back_only_the_authors_own_task() {
     let dir = dir();
     let header = sent_back_then_lapsed(&dir.0);
-    // Another agent's round (a review whose author isn't known yet would take it; this one has its author)
     let other = reopen(&dir.0, "claude:2");
     let review = review_of(&other, &header.reference);
     let mut by_other = round();
@@ -105,8 +91,6 @@ fn a_round_takes_back_only_the_authors_own_task() {
     assert_eq!(task(&other, "T-1")["status"], "todo");
 }
 
-/// ATM-712: tasks added to an agent's review waiting on its reviewers are checked as a new review checks its tasks
-/// (ATM-631): one that can't go in review refuses the change, and nothing is written
 #[test]
 fn tasks_added_to_a_waiting_review_are_checked_first_and_a_refusal_writes_nothing() {
     let dir = dir();
@@ -135,7 +119,6 @@ fn tasks_added_to_a_waiting_review_are_checked_first_and_a_refusal_writes_nothin
     );
     assert_eq!(task(&agent, "T-2")["status"], "in_progress");
     assert!(task(&agent, "T-2").get("code_reviews").is_none());
-    // T-2 alone: added, in review
     let mut agent = reopen(&dir.0, "claude:1");
     atm_lib::reviews::set_tasks(
         &mut agent,
@@ -148,7 +131,6 @@ fn tasks_added_to_a_waiting_review_are_checked_first_and_a_refusal_writes_nothin
     assert_eq!(t["status"], "in_review");
 }
 
-/// ATM-712: a review's approval reaches a task not in review in two moves, into review then approved, both tried first
 #[test]
 fn an_approval_that_cant_reach_its_task_writes_nothing() {
     let dir = dir();
@@ -195,13 +177,11 @@ fn check_says_what_a_decision_does_to_the_review_and_its_tasks_and_writes_nothin
             reopened: vec![],
         }
     );
-    // Nothing written: the review waits, the task is still in review, waiting
     assert_eq!(
         review_of(&hakan, &header.reference).data().status,
         Status::Waiting
     );
     assert_eq!(task(&hakan, "T-1")["review_state"], "waiting");
-    // The author may not decide: the review table's refusal, as `atm review submit` says it
     let refused = check(&project, &review, &approve, &"claude:1".into()).unwrap_err();
     assert!(
         refused.to_string().contains("is decided by its reviewers"),
@@ -219,7 +199,6 @@ fn can_answers_each_action_the_page_offers_with_why_not() {
     for action in ["approve", "request_changes", "comment", "close"] {
         assert!(answers[action].is_ok(), "{action}: {:?}", answers[action]);
     }
-    // A round is its author's
     assert!(
         answers["round"]
             .as_ref()
@@ -227,7 +206,6 @@ fn can_answers_each_action_the_page_offers_with_why_not() {
             .to_string()
             .contains("author adds its rounds")
     );
-    // Reopening is for an ended review (ATM-1111)
     assert!(
         answers["reopen"]
             .as_ref()
@@ -235,7 +213,6 @@ fn can_answers_each_action_the_page_offers_with_why_not() {
             .to_string()
             .contains("can't be reopened")
     );
-    // A draft sent with the decision counts as open: approving says so, the others don't mind (ATM-1135)
     let drafted = can(
         &hakan,
         &header.reference,
@@ -251,7 +228,6 @@ fn can_answers_each_action_the_page_offers_with_why_not() {
             .contains("comments are open: d1 (your draft)")
     );
     assert!(drafted["request_changes"].is_ok());
-    // An open comment stands in the way of an approval (ATM-1135), not of sending it back
     atm_lib::review_requests::add_comment(
         &hakan,
         &header.reference,
@@ -274,7 +250,6 @@ fn can_answers_each_action_the_page_offers_with_why_not() {
             .contains("comments are open")
     );
     assert!(with_comment["request_changes"].is_ok());
-    // An agent never reopens without a round
     let agent = can(&project, &header.reference, &"claude:1".into(), &[]).unwrap();
     assert!(
         agent["reopen"]
@@ -290,11 +265,9 @@ fn closing_moves_no_task_unless_it_rejects_them_and_then_reaches_each_first() {
     let dir = dir();
     let mut project = project(&dir.0, "claude:1");
     let header = open_review(&mut project, &["T-1"]);
-    // T-1 gone from the task file (another branch's merge, a hand edit): the review names a task atm can't find
     drop_task(&mut project, "T-1");
     let hakan = reopen(&dir.0, "Hakan");
     let review = review_of(&hakan, &header.reference);
-    // Rejecting its tasks: refused before the review closes
     let refused = check(
         &hakan,
         &review,
@@ -309,7 +282,6 @@ fn closing_moves_no_task_unless_it_rejects_them_and_then_reaches_each_first() {
         review_of(&hakan, &header.reference).data().status,
         Status::Waiting
     );
-    // Closing alone moves none, so it needs none found
     let outcome = check(
         &hakan,
         &review,

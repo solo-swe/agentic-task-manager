@@ -1,9 +1,3 @@
-//! A new task as `atm task add` is given it: from its options, or an entry of a file of new tasks (`--json-file`), read
-//! with serde. Each field is what the task will have, typed; what the project knows (its types, priorities, sprints,
-//! releases, components) is checked as the task is added ([`super::add_new_tasks`]). An entry's field of the wrong
-//! type, or a value that can't be one (a review mode that isn't one, a label or a file a task can't have), is refused,
-//! saying which and why (`files 5: expected a text`); a field atm doesn't know (an old `phase`) is ignored.
-
 use std::fmt;
 
 use atm_common::quote::quoted;
@@ -147,7 +141,6 @@ pub struct NewTask {
     pub with: Option<Collaborator>,
 }
 
-/// A field's text: none for null, else a text (`<field> <value>: expected a text`).
 fn text<'de, D: Deserializer<'de>>(
     deserializer: D,
     field: &str,
@@ -159,13 +152,10 @@ fn text<'de, D: Deserializer<'de>>(
     }
 }
 
-/// `<field> <value>: expected a text`.
 fn not_a_text<E: serde::de::Error>(field: &str, value: &InputValue) -> E {
     E::custom(format!("{field} {}: expected a text", value.shown()))
 }
 
-/// A field's list's elements: none given for null or another empty value (`""`, `[]`, `false`), else a list
-/// (`<field> <value>: expected a list`).
 fn elements<E: serde::de::Error>(given: InputValue, field: &str) -> Result<Vec<InputValue>, E> {
     match given {
         InputValue::List(items) => Ok(items),
@@ -179,7 +169,6 @@ fn elements<E: serde::de::Error>(given: InputValue, field: &str) -> Result<Vec<I
     }
 }
 
-/// A field's list of texts (`<field> <element>: expected a text`).
 fn texts<'de, D: Deserializer<'de>>(deserializer: D, field: &str) -> Result<Vec<String>, D::Error> {
     elements(InputValue::deserialize(deserializer)?, field)?
         .into_iter()
@@ -190,7 +179,6 @@ fn texts<'de, D: Deserializer<'de>>(deserializer: D, field: &str) -> Result<Vec<
         .collect()
 }
 
-/// A field's list of tasks named (dependencies, related tasks): any JSON value each.
 fn references<'de, D: Deserializer<'de>>(
     deserializer: D,
     field: &str,
@@ -201,7 +189,6 @@ fn references<'de, D: Deserializer<'de>>(
         .collect())
 }
 
-/// A field's value, as `parse` reads it: none for null or an empty text.
 fn id<'de, D: Deserializer<'de>, T>(
     deserializer: D,
     field: &str,
@@ -213,7 +200,6 @@ fn id<'de, D: Deserializer<'de>, T>(
     }
 }
 
-/// A field's list of values, each as `parse` reads it.
 fn each<'de, D: Deserializer<'de>, T>(
     deserializer: D,
     field: &str,
@@ -253,7 +239,6 @@ field!(related, "related", references -> Vec<BatchReference>);
 field!(sprint, "sprint", id(SprintId::parse) -> Option<SprintId>);
 field!(release, "release", id(ReleaseId::parse) -> Option<ReleaseId>);
 
-/// `"auto"`, or a list of component IDs.
 fn components<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ComponentChoice, D::Error> {
     let value = InputValue::deserialize(deserializer)?;
     if value == InputValue::Text("auto".into()) {

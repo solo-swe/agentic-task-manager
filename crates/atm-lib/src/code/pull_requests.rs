@@ -1,6 +1,3 @@
-//! A task's pull request (`atm vcs pr`), its merge (`atm vcs pushed`), and the releases a merge completes (DM-4.3,
-//! SR-3.7): tasks are In PR, then Merged, and a planned release is released once all its tasks are merged.
-
 use atm_common::quote::quoted;
 use atm_common::repository::web_address;
 use atm_common::{
@@ -85,9 +82,6 @@ fn pending_map<S: Serializer>(
     serializer.collect_map(pending.iter().map(|p| (&p.release, &p.waiting)))
 }
 
-/// Release the planned releases the merged PR completes (SR-3.7): every task of the release in tasks.json (its own
-/// release, or its sprint's) is merged, in this PR or another (T-486); archived and skipped tasks don't hold it back.
-/// Returns the released IDs and, for the others, the tasks still keeping them planned.
 fn release_with_merge(
     record: &mut ProjectRecord,
     merged: &[usize],
@@ -124,7 +118,6 @@ fn release_with_merge(
             });
             continue;
         }
-        // Released when its last task was merged: this merge, or a later one recorded before it
         let last = mine
             .iter()
             .filter_map(|t| t.merged_at())
@@ -133,7 +126,6 @@ fn release_with_merge(
         release.release_by_pull_request(pr, url, last);
         released.push(id);
     }
-    // Only a project that has releases: its settings aren't made for this
     if !released.is_empty() {
         record.set_releases(&all);
     }

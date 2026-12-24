@@ -1,6 +1,3 @@
-//! The agent skills, built into atm (`build.rs` embeds `skills/`): what `atm agents install` writes is the version
-//! that runs.
-
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
@@ -18,7 +15,6 @@ pub struct Skill {
     pub text: &'static str,
 }
 
-/// `skills/claude-code.json`: Claude Code's pre-approved commands, by skill.
 #[derive(Deserialize)]
 struct ClaudeCodeSettings {
     #[serde(rename = "allowed-tools")]
@@ -102,7 +98,6 @@ impl Serialize for Skill {
     }
 }
 
-// Served by its name, as its `Serialize` has it
 impl specta::Type for Skill {
     fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
         <String as specta::Type>::definition(types)

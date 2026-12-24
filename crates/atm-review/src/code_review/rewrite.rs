@@ -1,13 +1,3 @@
-//! Rewritten history (ADR-018 §4.6, C10): which old commits a rebase, an amend or a squash made into which new ones,
-//! and how each old commit's lines moved into its new one. A [`Rewrite`] is recorded once and applied to the
-//! [`CommitOwners`] and to every line anchor on an old commit, so each review, and each later view, follows the same
-//! answer. A layer with no I/O: it reads version control only through the [`VersionControl`] it is given.
-//!
-//! A line no pair maps (its commit dropped, or the line changed by the rewrite) keeps its old anchor: [`place`] then
-//! finds its commit off the branch and shows it `Lost`, with its snippet, never dropped.
-//!
-//! [`place`]: super::place
-
 use std::collections::BTreeMap;
 
 use atm_common::{Error, ProjectPath, Result, TaskKey};
@@ -93,7 +83,6 @@ impl LineMoves {
         let mut moves = BTreeMap::new();
         for change in changes {
             let Some(old) = change.kind.path_before() else {
-                // Added by the rewrite: no line of the old commit is in it
                 continue;
             };
             let fate = match (&change.kind, &change.content) {
@@ -128,7 +117,6 @@ impl LineMoves {
             let (start, removed) = (hunk.old.start.0, hunk.old.count.0);
             let added = i64::from(hunk.new.count.0);
             if removed == 0 {
-                // Lines put after `start`: those below it move down
                 if line.0 <= start {
                     break;
                 }
@@ -276,7 +264,6 @@ pub fn rewrite_map(
     let mut pairs = Vec::new();
     for pairing in vcs.compare_ranges(&old.range(), &new.range())? {
         match pairing {
-            // In both ranges (below an amended commit, or already on the target): not rewritten
             CommitPairing::Same { old, new } if old == new => {}
             CommitPairing::Same { old, new } | CommitPairing::Changed { old, new } => {
                 pairs.push(paired(CommitId::new(old), CommitId::new(new), vcs)?);
@@ -306,7 +293,6 @@ pub fn rewrite_map(
     })
 }
 
-/// The newest of `commits` (oldest first) that is `task`'s.
 fn newest_of(
     task: &TaskKey,
     commits: &[CommitId],
@@ -320,7 +306,6 @@ fn newest_of(
         .cloned()
 }
 
-/// `old` paired with `new`, with how its lines moved: the diff between them with no context, renames followed.
 fn paired(old: CommitId, new: CommitId, vcs: &dyn VersionControl) -> Result<CommitPair> {
     let options = DiffOptions {
         context: ContextLines(0),

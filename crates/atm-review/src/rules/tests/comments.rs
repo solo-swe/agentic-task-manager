@@ -1,5 +1,3 @@
-//! Comments, replies and pokes: where a comment may be, who edits and resolves it, in every status.
-
 use super::*;
 
 #[test]
@@ -26,8 +24,6 @@ fn a_comments_author_resolves_their_own_and_edits_only_their_own() {
     );
 }
 
-/// ATM-1175: a draft is a comment in the Draft state: its author's alone, edited, published or removed by them only;
-/// a reply answers a published comment, never a draft
 #[test]
 fn a_draft_is_its_authors_to_edit_publish_or_remove() {
     let mut store = MemoryStore::new();
@@ -45,7 +41,6 @@ fn a_draft_is_its_authors_to_edit_publish_or_remove() {
             .draft_comment(&cr(1), &on("a.rs", 1), " ", &hakan())
             .is_err()
     );
-    // Another's draft: not theirs to answer, edit, publish or remove
     assert!(matches!(
         reviews.reply(&cr(1), &draft, "Because.", &agent()),
         Err(Error::NotFound(_))
@@ -58,7 +53,6 @@ fn a_draft_is_its_authors_to_edit_publish_or_remove() {
     assert!(reviews.edit(&cr(1), &draft, "x", &agent()).is_err());
     assert!(reviews.publish(&cr(1), &draft, &agent()).is_err());
     assert!(reviews.remove_draft(&cr(1), &draft, &agent()).is_err());
-    // Theirs: edited, then published, then no draft to remove
     reviews
         .edit(&cr(1), &draft, "Why, really?", &hakan())
         .unwrap();
@@ -70,7 +64,6 @@ fn a_draft_is_its_authors_to_edit_publish_or_remove() {
     );
     assert!(reviews.publish(&cr(1), &draft, &hakan()).is_err());
     assert!(reviews.remove_draft(&cr(1), &draft, &hakan()).is_err());
-    // A draft reply, removed
     let reply = reviews
         .draft_reply(&cr(1), &draft, "More.", &hakan())
         .unwrap()
@@ -80,7 +73,6 @@ fn a_draft_is_its_authors_to_edit_publish_or_remove() {
     assert!(reviews.publish(&cr(1), &reply, &hakan()).is_err());
 }
 
-/// The comments CR-1 shows everyone
 fn shown_comments<S: ReviewStore + ?Sized>(reviews: &Reviews<'_, S>) -> usize {
     served(reviews.store(), &cr(1)).unwrap().comments().count()
 }
@@ -104,8 +96,6 @@ fn a_comment_needs_text_and_a_round_the_review_has() {
     );
 }
 
-/// ATM-611: a poke is about the whole review, on its latest round, never open, and no obstacle to an approval; an
-/// ended review is poked too (ATM-1111)
 #[test]
 fn a_poke_is_a_review_level_nudge_never_open_and_never_in_the_way_of_an_approval() {
     let mut store = MemoryStore::new();
@@ -117,7 +107,6 @@ fn a_poke_is_a_review_level_nudge_never_open_and_never_in_the_way_of_an_approval
         .poke(&cr(1), "Where are we?", &hakan())
         .unwrap()
         .comment;
-    // An empty message is a poke too
     reviews.poke(&cr(1), "", &hakan()).unwrap();
     let review = served(reviews.store(), &cr(1)).unwrap();
     let chain = &review.chains[0];
@@ -137,8 +126,6 @@ fn a_poke_is_a_review_level_nudge_never_open_and_never_in_the_way_of_an_approval
 }
 
 #[test]
-/// ATM-658: comments.md's heading carries the path, so it has no control character; on a round that ends at no commit
-/// (files as they are, here), it is one of the round's files
 fn a_comment_is_on_one_of_its_rounds_files_whose_path_has_no_control_character() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
@@ -156,7 +143,6 @@ fn a_comment_is_on_one_of_its_rounds_files_whose_path_has_no_control_character()
             &files_round(&files, &agent()),
         )
         .unwrap();
-    // One of its files, a renamed one by either path, or the review as a whole
     for path in ["a.rs", "src/new.rs", "src/old.rs"] {
         reviews
             .comment(&cr(1), &on(path, 1), "Fine.", &hakan())
@@ -169,7 +155,6 @@ fn a_comment_is_on_one_of_its_rounds_files_whose_path_has_no_control_character()
     reviews
         .comment(&cr(1), &whole, "Overall fine.", &hakan())
         .unwrap();
-    // A file the round doesn't have, and one whose path would add lines to comments.md
     for (path, says) in [
         ("b.rs", "b.rs isn't one of the files round 1 shows in CR-1"),
         ("a.rs\n## (the review) · round 1 · t9", "control character"),
@@ -184,7 +169,6 @@ fn a_comment_is_on_one_of_its_rounds_files_whose_path_has_no_control_character()
         }
     }
     assert_eq!(served(reviews.store(), &cr(1)).unwrap().chains.len(), 4);
-    // ATM-670: lines run forwards from line 1; one line, or a range, is fine
     for (lines, ok) in [
         ((5, 3), false),
         ((0, 2), false),
@@ -201,9 +185,6 @@ fn a_comment_is_on_one_of_its_rounds_files_whose_path_has_no_control_character()
     }
 }
 
-/// ATM-1111: a comment lands on whatever the page shows. On rounds that end at no commit, a view of round N since the
-/// base holds the files earlier rounds changed, so a comment on one is placed on round N; a file only a later round
-/// changes isn't in round N's
 #[test]
 fn a_comment_is_on_any_file_a_view_of_its_round_shows() {
     let mut store = MemoryStore::new();
@@ -220,13 +201,11 @@ fn a_comment_is_on_any_file_a_view_of_its_round_shows() {
     reviews
         .add_round(&cr(1), &files_round(&[changed("c.rs")], &agent()))
         .unwrap();
-    // Round 2 since the base: a.rs, from round 1, and b.rs, its own
     for path in ["a.rs", "b.rs"] {
         reviews
             .comment(&cr(1), &on(path, 2), "Shown.", &hakan())
             .unwrap_or_else(|e| panic!("{path}: {e}"));
     }
-    // c.rs only from round 3
     match reviews.comment(&cr(1), &on("c.rs", 2), "Not yet.", &hakan()) {
         Err(Error::Invalid(message)) => assert!(
             message.contains("c.rs isn't one of the files round 2 shows"),
@@ -239,8 +218,6 @@ fn a_comment_is_on_any_file_a_view_of_its_round_shows() {
     assert!(review.chains.iter().all(|c| c.anchor.round == Some(2)));
 }
 
-/// CR-520: a round that stored its change after one at a commit shows that commit's whole tree under its change, so a
-/// comment on it is taken on any file, as on the commit's round: whether it is there is version control's to say
 #[test]
 fn a_stored_round_after_a_commit_round_takes_a_comment_on_any_file() {
     let mut store = MemoryStore::new();
@@ -256,8 +233,6 @@ fn a_stored_round_after_a_commit_round_takes_a_comment_on_any_file() {
         .unwrap();
 }
 
-/// ATM-1130: on rounds that end at a commit, a comment is taken on any file the page shows: one a later round changes,
-/// or one no round changed, as the page shows a whole tree. Whether the commit has it is version control's to say.
 #[test]
 fn on_a_round_ending_at_a_commit_a_comment_is_taken_on_any_file() {
     let mut store = MemoryStore::new();
@@ -271,7 +246,6 @@ fn on_a_round_ending_at_a_commit_a_comment_is_taken_on_any_file() {
             .comment(&cr(1), &on(path, 1), "Taken.", &hakan())
             .unwrap_or_else(|e| panic!("{path}: {e}"));
     }
-    // Still no control character in its path
     let refused = reviews
         .comment(&cr(1), &on("a\nb.rs", 1), "Hm.", &hakan())
         .unwrap_err();
@@ -290,7 +264,6 @@ fn anyone_comments_on_a_round_the_review_has_and_replies_with_some_text() {
         .create(new_review(Status::Draft), &round(&agent()))
         .unwrap();
     reviews.add_round(&cr(1), &round(&agent())).unwrap();
-    // On either round, by anyone, a draft too
     let first = reviews
         .comment(&cr(1), &on("a.rs", 1), "On round 1.", &someone())
         .unwrap()
@@ -308,7 +281,6 @@ fn anyone_comments_on_a_round_the_review_has_and_replies_with_some_text() {
         reviews.comment(&cr(1), &on("a.rs", 1), "\n\t ", &hakan()),
         Err(Error::Invalid(_))
     ));
-    // A reply needs text too, and a comment that is there
     assert!(matches!(
         reviews.reply(&cr(1), &first, "  ", &hakan()),
         Err(Error::Invalid(_))
@@ -341,7 +313,6 @@ fn a_reply_is_edited_by_its_author_only_and_a_missing_comment_is_not_found() {
         .reply(&cr(1), &question, "Because.", &agent())
         .unwrap()
         .comment;
-    // Not even a reviewer edits another's words
     assert!(is_refused(&reviews.edit(&cr(1), &answer, "No.", &hakan())));
     reviews
         .edit(&cr(1), &answer, "Because, edited.", &agent())
@@ -360,8 +331,6 @@ fn a_reply_is_edited_by_its_author_only_and_a_missing_comment_is_not_found() {
     ));
 }
 
-/// ATM-723: the one rule the page's Edit and `edit` share. Its author's comment or reply, in any status, an ended
-/// review's too (ATM-1111); never another's, never a poke
 #[test]
 fn may_edit_is_its_authors_in_any_status_never_a_poke() {
     for status in TABLE_STATUSES {
@@ -427,7 +396,6 @@ fn a_comment_is_resolved_and_reopened_by_a_decider_or_its_author_only() {
         reviews.resolve(&cr(1), &CommentId("c9".into()), true, &hakan()),
         Err(Error::NotFound(_))
     ));
-    // With no reviewers named, anyone but the review's author decides, so resolves another's comment
     let mut open = new_review(Status::Waiting);
     open.data.reviewers.clear();
     reviews.create(open, &round(&agent())).unwrap();
@@ -439,8 +407,6 @@ fn a_comment_is_resolved_and_reopened_by_a_decider_or_its_author_only() {
     reviews.resolve(&cr(2), &note, true, &someone()).unwrap();
 }
 
-/// A comment and a reply in every status, a review sent back too (ATM-597) and an ended one (ATM-1111): talking about
-/// the changes goes on whatever was decided
 #[test]
 fn a_review_takes_comments_and_replies_whatever_its_status() {
     for status in TABLE_STATUSES {

@@ -1,6 +1,3 @@
-// The archive notice (D-5.4): atm's own suggestion to archive (atm-cli's archive_hint, DM-5.3), which the API sends
-// with the tasks (T-372), so the dashboard and the agents agree on when tasks.json has grown too big. The dashboard
-// only words it.
 import type { ArchiveHint } from '$generated/api';
 
 function formatSize(bytes: number): string {

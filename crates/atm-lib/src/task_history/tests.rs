@@ -19,7 +19,6 @@ fn history(working: &Value, archive: &Value) -> Value {
     json!(task_history(&MemoryRuntime::of(store).open("p1")).expect("its history"))
 }
 
-/// No tasks: no history, the archive's neither
 #[test]
 fn an_empty_project_has_no_history() {
     assert_eq!(
@@ -28,8 +27,6 @@ fn an_empty_project_has_no_history() {
     );
 }
 
-/// Each task is its graph node with its times, rounds, blocks, work, who finished it and how it ended, as its view
-/// says them, and nothing of its text; what it hasn't is left out; the archive's apart
 #[test]
 fn each_task_is_its_node_and_what_its_history_counts() {
     let h = history(
@@ -74,7 +71,6 @@ fn each_task_is_its_node_and_what_its_history_counts() {
     );
     assert_eq!(one.get("description"), None);
     assert_eq!(one.get("notes"), None);
-    // What a task hasn't is left out
     let two = &h["working"][1];
     for field in [
         "started_at",

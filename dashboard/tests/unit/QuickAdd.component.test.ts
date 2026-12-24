@@ -4,8 +4,6 @@ import QuickAdd from '../../src/lib/inbox/QuickAdd.svelte';
 import type { ProjectEntry } from '../../src/lib/load';
 import { dashboard } from '../../src/lib/state.svelte';
 
-// The quick add (ATM-1173): q on any page opens it on the project last added to, Enter adds through the inbox's add
-// (stubbed, as the Inbox page's tests do) and closes, a refusal is said. Its key and project rule have their own tests
 const sent = vi.hoisted(() => ({
   added: [] as unknown[][],
   answer: { ok: true } as { ok: boolean; message?: string },
@@ -42,7 +40,6 @@ afterEach(() => {
   reload.mockRestore();
 });
 
-/** q pressed on the page, the dialog drawn */
 async function pressQ() {
   render(QuickAdd);
   await fireEvent.keyDown(window, { key: 'q' });

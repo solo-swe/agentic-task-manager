@@ -1,7 +1,3 @@
-//! Machines' connections in memory, for the unit tests of what uses them (the memory runtime's): each answers its calls
-//! as the test says and is in the state the test sets, sends its subscriptions the updates the test tells, and the
-//! opener keeps what it opened, so a test sees which machines were reached and how often.
-
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,21 +15,16 @@ use super::{LinkOpener, LinkState, MachineLink, RemoteEvents};
 /// key, which connects it.
 pub struct FakeMachineLink {
     #[allow(clippy::type_complexity)]
-    // reason: the trait's answer, spelled out rather than an alias
     answer: Box<dyn Fn(&Call) -> std::result::Result<Reply, corridor::Error> + Send + Sync>,
     calls: Mutex<Vec<Call>>,
     trusted: Mutex<Vec<String>>,
     states: watch::Sender<LinkState>,
-    /// Each subscription opened, and where its updates go while it is open
     #[allow(clippy::type_complexity)]
-    // reason: a subscription and its sender, spelled out rather than an alias
     subscriptions: Mutex<Vec<(Subscription, mpsc::UnboundedSender<Update<Event>>)>>,
     closed: AtomicBool,
-    /// The system it says the machine runs once connected
     os: Mutex<Option<MachineOs>>,
 }
 
-/// A fake subscription's updates: those its connection is told to send, until it ends them.
 struct FakeEvents(mpsc::UnboundedReceiver<Update<Event>>);
 
 impl RemoteEvents for FakeEvents {
@@ -149,7 +140,6 @@ impl MachineLink for FakeMachineLink {
         call: Call,
     ) -> Pin<Box<dyn Future<Output = std::result::Result<Reply, corridor::Error>> + Send + '_>>
     {
-        // Stopped on a host key the user hasn't confirmed, as corridor's client: every call fails on it
         let answer = match &*self.states.borrow() {
             LinkState::HostKeyUnknown { fingerprint } => Err(corridor::Error::HostKeyUnknown {
                 fingerprint: fingerprint.clone(),

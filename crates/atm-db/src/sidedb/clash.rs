@@ -1,6 +1,3 @@
-//! sidedb's unsettled clashes (its ADR-010) as atm's (ATM-1219): a clash on a task's field, its sides by who wrote them,
-//! and a value a person settles one with, as sidedb's scalars.
-
 use atm_common::clash::{ClashField, ClashId, ClashSide, ClashValue, FieldClash};
 use atm_common::{Actor, Instant, TaskId};
 use sidedb::{Clash, Scalar};

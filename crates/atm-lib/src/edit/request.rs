@@ -1,8 +1,3 @@
-//! A task's edit as the dashboard's Edit mode sends it (ATM-1171): what `atm task edit` takes (a field's new value, and
-//! what to add to a list and what to remove from it), as text, read by the REST route and the app's command with only
-//! these fields. The page works the lists out against the task it showed, so an edit never takes away what someone else
-//! added meanwhile.
-
 use atm_common::{Label, PriorityId, ProjectPath, Result, TaskId, TaskReference, TypeId};
 use serde::Deserialize;
 
@@ -54,7 +49,6 @@ pub struct TaskEditRequest {
     pub remove_files: Vec<String>,
 }
 
-/// Each of `given` as `parse` reads it.
 fn each<T>(given: &[String], parse: fn(&str) -> Result<T>) -> Result<Vec<T>> {
     given.iter().map(|g| parse(g.trim())).collect()
 }

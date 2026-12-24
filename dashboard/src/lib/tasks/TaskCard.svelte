@@ -25,20 +25,16 @@
   import TaskWaits from '../ui/TaskWaits.svelte';
   import WorkPlaceChip from '../ui/WorkPlaceChip.svelte';
 
-  // `showSprint`: the list shows tasks of more than one sprint and doesn't group by them, so the card names its own
   let { task, showSprint = false }: { task: Task; showSprint?: boolean } = $props();
 
-  // Its sprint and color, type, kind, claim, wait and review: the same as the Kanban card's (ATM-683)
   const card = $derived(taskCardState(task, dashboard));
   const { sprint, sprintColor: pc, stranded, kind, claim, wait, codeReview } = $derived(card);
   const ss = $derived(kindStyle(kind));
   const deps = $derived(task.dependencies ?? []);
-  // The row's width (T-338): the description's start and the latest note on the left, who and when on the right
   const excerpt = $derived(task.description ? markdownPlainText(task.description) : '');
   const note = $derived(cardNote(task));
   const facts = $derived(cardFacts(task, dashboard.loadedAt));
   const ROLE = { created: 'Created by', worked: 'Worked on by', finished: 'Finished by' } as const;
-  // An open issue in its conversation (ATM-1172)
   const mark = $derived(conversationMark(task));
 </script>
 

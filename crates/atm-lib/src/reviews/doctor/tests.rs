@@ -1,6 +1,3 @@
-//! `atm doctor`'s checks of the reviews: what a store can't read, numbers two reviews share, a decision that didn't
-//! reach its task, a task stranded in review, and a task linked to a review the project doesn't have.
-
 use std::sync::{Arc, Mutex};
 
 use atm_common::ProjectRecord;
@@ -44,7 +41,6 @@ fn header(reference: &str, number: u32, status: Status, tasks: &[&str]) -> Revie
     }
 }
 
-/// A project of `tasks` whose review store says `problems` (or fails to) and lists `headers`
 fn with_mock(
     tasks_list: &Value,
     problems: atm_common::Result<Vec<String>>,
@@ -118,7 +114,6 @@ fn reviews_sharing_a_number_are_named_together() {
     );
 }
 
-/// T-1 and T-2 in review, waiting on CR-1, whose status is then set to `status` without their decision
 fn decided_without_its_tasks(status: Status) -> Project {
     let mut p = project(&tasks(&[in_progress("T-1"), in_progress("T-2")]), AGENT);
     let header = create(
@@ -151,7 +146,6 @@ fn a_decision_that_didnt_reach_a_task_still_waiting_names_the_command_that_recor
 
 #[test]
 fn a_review_naming_a_task_the_project_doesnt_have_is_warned_about() {
-    // A project with task keys: a key it doesn't have names no task (an ID without keys names itself)
     let mut reviews = MockReviewStore::new();
     reviews.expect_problems().return_once(|| Ok(Vec::new()));
     let listed = vec![model_of(&header("CR-1", 1, Status::Approved, &["ATM-9"]))];
@@ -170,7 +164,6 @@ fn a_review_naming_a_task_the_project_doesnt_have_is_warned_about() {
 
 #[test]
 fn only_a_tasks_latest_review_counts() {
-    // CR-2, the newest, is approved and the task has its decision; the older CR-1's isn't asked again
     let p = with_mock(
         &tasks(&[
             json!({"id": "T-1", "name": "a", "type": "feature", "status": "in_review", "review_state": "approved"}),
@@ -203,8 +196,6 @@ fn a_task_in_review_with_no_review_waiting_on_it_is_stranded() {
     );
 }
 
-/// A task file whose statuses can't be read, or a task whose ID names no task, says nothing of stranded tasks: the
-/// task file's own checks name those
 #[test]
 fn a_task_file_whose_statuses_or_ids_cant_be_read_has_no_stranded_task() {
     let p = project(&tasks(&[]), HAKAN);
@@ -233,13 +224,11 @@ fn a_task_linked_to_a_review_the_project_doesnt_have_is_warned_about() {
     );
 }
 
-/// A task with `status`, its last review ended at `to` with `outcome`
 fn decided(id: &str, status: &str, to: &str, outcome: &str) -> Value {
     json!({"id": id, "name": id, "type": "feature", "status": status,
         "reviews": [{"from": "2026-01-01T00:00:00Z", "to": to, "outcome": outcome}]})
 }
 
-/// ATM-967: a review its tasks were all decided outside of is named, with the command that ends it as they were decided
 #[test]
 fn a_review_left_open_by_a_decision_made_outside_it_names_the_command_that_ends_it() {
     let after = "2026-02-01T00:00:00Z";
@@ -271,7 +260,6 @@ fn a_review_left_open_by_a_decision_made_outside_it_names_the_command_that_ends_
                  `atm review close CR-1 --reason '…'` ends it",
             ),
         ),
-        // One task still in review, or at work: the review may still decide it
         (
             vec![
                 decided("T-1", "done", after, "approved"),
@@ -285,15 +273,12 @@ fn a_review_left_open_by_a_decision_made_outside_it_names_the_command_that_ends_
             Status::Waiting,
             None,
         ),
-        // Decided before the review opened: not by this one, nor outside it
         (
             vec![decided("T-1", "done", "1969-12-31T00:00:00Z", "approved")],
             Status::Waiting,
             None,
         ),
-        // Never decided (done without a review)
         (vec![with_status("T-1", "done")], Status::Waiting, None),
-        // A draft, or a review ended already, waits on no one; a live one covers no task
         (
             vec![decided("T-1", "done", after, "approved")],
             Status::Draft,

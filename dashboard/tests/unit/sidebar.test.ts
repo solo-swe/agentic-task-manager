@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { ITEMS } from '../../src/lib/address';
 import { itemAddress, itemsOf, scopeFromPref } from '../../src/lib/sidebar';
 
-// The app's sidebar: its scope and items (lib/sidebar.ts, ATM-753, docs/sidebar-overhaul-design.md §2)
-
 describe('itemsOf', () => {
   it('a project has seven items, All projects five (no Inbox or Documents)', () => {
     expect(itemsOf('atm')).toEqual(ITEMS);

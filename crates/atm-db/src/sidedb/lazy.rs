@@ -1,21 +1,13 @@
-//! What the sidedb store reads without its whole item snapshot (ATM-1254): the record's small items alone, tasks by
-//! their indexed IDs, and the tasks naming one by the fields the page lens indexes by their elements. Each task is
-//! decoded as the snapshot decodes it, and marked with its collection as the store's one record marks it (ADR-020).
-
 use atm_common::{Collection, ProjectRecord, Result, Task, TaskId};
 use sidedb::{Database, Items, LoroSqliteDatabase, Query, Scalar};
 
 use super::record::{ProjectItem, ProjectItems, decode_item};
 use super::{failed, schema};
 
-/// Every item `query` matches, every page of them.
 fn items_of(db: &LoroSqliteDatabase, query: &Query) -> Result<Vec<sidedb::Item>> {
-    // No limit: the whole list on one page
     Ok(db.items().list(query).map_err(|e| failed(&e))?.entries)
 }
 
-/// The record the tasks collection's settings, statuses, sprints and releases make, without its tasks: as the
-/// snapshot's record has them (the inbox's own settings are never the store's one record's).
 pub(super) fn settings_record(db: &LoroSqliteDatabase) -> Result<ProjectRecord> {
     let mut items = ProjectItems::default();
     for kind in [
@@ -34,7 +26,6 @@ pub(super) fn settings_record(db: &LoroSqliteDatabase) -> Result<ProjectRecord> 
     Ok(items.record())
 }
 
-/// The tasks `found` holds, in its order, each marked with its collection.
 fn tasks_of(found: &[sidedb::Item]) -> Vec<Task> {
     found
         .iter()
@@ -51,7 +42,6 @@ fn tasks_of(found: &[sidedb::Item]) -> Vec<Task> {
         .collect()
 }
 
-/// The tasks with these IDs, of either collection, in the order they were created.
 pub(super) fn read_tasks(db: &LoroSqliteDatabase, ids: &[TaskId]) -> Result<Vec<Task>> {
     if ids.is_empty() {
         return Ok(Vec::new());
@@ -61,8 +51,6 @@ pub(super) fn read_tasks(db: &LoroSqliteDatabase, ids: &[TaskId]) -> Result<Vec<
     Ok(tasks_of(&items_of(db, &query)?))
 }
 
-/// The tasks of either collection naming task `id` in one of [`schema::NAMING_FIELDS`], each once, in the order they were
-/// created.
 pub(super) fn tasks_naming(db: &LoroSqliteDatabase, id: &TaskId) -> Result<Vec<Task>> {
     let mut found: Vec<sidedb::Item> = Vec::new();
     for field in schema::NAMING_FIELDS {

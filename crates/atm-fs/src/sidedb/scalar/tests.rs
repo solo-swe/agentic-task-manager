@@ -1,6 +1,3 @@
-//! Typed values through sidedb's scalars and back: every kind of value comes back as it went, each kind as sidedb keeps
-//! it, and what can't be read is refused.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -105,7 +102,6 @@ fn a_json_value_comes_back_as_it_went_each_number_of_its_kind() {
     assert_eq!(from_scalar::<serde_json::Value>(&scalar).unwrap(), value);
     assert_eq!(to_scalar(&json!(2)).unwrap(), Scalar::Int(2));
     assert_eq!(to_scalar(&json!(2.0)).unwrap(), Scalar::Float(2.0));
-    // Larger than an i64: kept as a float
     assert!(matches!(to_scalar(&u64::MAX).unwrap(), Scalar::Float(_)));
     assert_eq!(
         to_scalar(&b"ab"[..]).unwrap(),
@@ -174,7 +170,6 @@ fn an_enums_variant_is_read_by_a_name_it_has() {
     assert!(from_scalar::<Shape>(&map(&[])).is_err(), "no variant");
 }
 
-/// Bytes, as a value that serializes as bytes has them
 struct Bytes(&'static [u8]);
 
 impl Serialize for Bytes {
@@ -204,7 +199,6 @@ fn each_kind_of_value_is_kept_as_sidedb_has_it() {
     assert_eq!(from_scalar::<Point>(&point).unwrap(), Point(3, -4));
 }
 
-/// A refusal names what the value was: as an enum, or as a unit variant's value
 #[test]
 fn a_value_of_the_wrong_type_is_refused_naming_what_it_is() {
     let refused = from_scalar::<Shape>(&Scalar::Null).unwrap_err().to_string();

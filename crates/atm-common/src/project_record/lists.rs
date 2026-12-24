@@ -1,7 +1,3 @@
-//! The project's sprints and releases as its record keeps them (`meta.sprints`, `meta.releases`): a command takes
-//! them from the vocabulary it checked, changes them, and stores them again here. The vocabulary checks them once more
-//! when the record is next read.
-
 use super::ProjectRecord;
 use crate::project_info::put;
 use crate::{Component, Release, Sprint};

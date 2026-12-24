@@ -1,13 +1,3 @@
-//! A review as sidedb items, and back (ADR-018 §3, §7): the review, each round, each chain (with its first comment) and
-//! each reply an item of its kind ([`super::schema`]), each naming its review by its ID, a reply its chain by the
-//! chain's item. Each item's fields are its type's here, serialized as sidedb's scalars, so every commit ID read back is
-//! checked as a full object ID before it can reach the VCS (ATM-659): an item whose fields don't read is none.
-//!
-//! Two replicas apart may each take a review's next round, chain or comment: their items are two, under one number or
-//! ID. The review is read with them settled as the folders settle them (CR-520 c25): the rounds numbered in the order
-//! they were added, and of two chains or comments under one ID the later takes the next free one ([`HeldReview`]); the
-//! next write keeps them so ([`HeldReview::plan`]). Two reviews of one number keep it, as `CR-8.1` and `CR-8.2`.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use atm_common::review::{ChainId, CommentId, ReviewId, Status, Takeover};
@@ -292,7 +282,6 @@ impl ReviewItem {
     }
 }
 
-/// The fields of a `kind` item holding `value`, which serializes as an object.
 fn fields_of<T: Serialize>(kind: &str, value: &T) -> Result<BTreeMap<String, Scalar>> {
     match to_scalar(value) {
         Ok(Scalar::Map(fields)) => Ok(fields),
@@ -303,7 +292,6 @@ fn fields_of<T: Serialize>(kind: &str, value: &T) -> Result<BTreeMap<String, Sca
     }
 }
 
-/// A code review's baseline as its item keeps it: a commit, or none for no files.
 fn baseline_kept(baseline: &dyn CodeVersion) -> Result<Option<CommitId>> {
     if let Some(commit) = baseline.commit() {
         return Ok(Some(commit.clone()));
@@ -316,7 +304,6 @@ fn baseline_kept(baseline: &dyn CodeVersion) -> Result<Option<CommitId>> {
     ))
 }
 
-/// What a code review of files reviewed whole starts from.
 fn no_files() -> DiffCodeVersion {
     DiffCodeVersion {
         base: None,
@@ -589,8 +576,6 @@ fn chain_of(fields: ChainFields, replies: Vec<Comment>) -> Chain {
     }
 }
 
-/// The IDs `ids` (in the order their items were kept) with each one an earlier item has already given the next free
-/// one of `letter`: one past the highest of them all.
 fn settle_ids<'a>(letter: char, ids: impl IntoIterator<Item = &'a mut String>) {
     let mut ids: Vec<&mut String> = ids.into_iter().collect();
     let mut highest = ids.iter().map(|id| ordinal(id)).max().unwrap_or(0);
@@ -605,7 +590,6 @@ fn settle_ids<'a>(letter: char, ids: impl IntoIterator<Item = &'a mut String>) {
 }
 
 impl HeldReview {
-    /// The fields of each of its items, as they were read.
     fn stored_fields(&self) -> Result<BTreeMap<ItemId, BTreeMap<String, Scalar>>> {
         let mut stored =
             BTreeMap::from([(self.item, ReviewItem::Review(self.review.clone()).fields()?)]);
@@ -687,10 +671,6 @@ impl HeldReview {
     }
 }
 
-/// The review of `review`'s item, with its settled `rounds` and chains.
-///
-/// # Errors
-/// As [`HeldReview::settled`].
 fn model_of(
     review: &ReviewFields,
     rounds: Vec<(ItemId, RoundFields)>,

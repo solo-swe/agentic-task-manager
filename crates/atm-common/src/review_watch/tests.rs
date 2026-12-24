@@ -1,6 +1,3 @@
-//! A watch's cursor and reminder as kept: a reminder's time in seconds since 1970, a cursor without its time read as
-//! an older atm wrote it.
-
 use super::{WatchCursor, WatchReminder};
 use crate::Instant;
 use crate::review::ReviewRef;

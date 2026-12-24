@@ -14,23 +14,18 @@ import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 import { shown } from './task-detail.fakes';
 
-// Task text renders with the real CompMD (T-284), as the served module has it
 vi.mock('../../src/lib/compmd', async (actual) => ({
   ...(await actual()),
   loadCompmd: (await import('./compmd.helpers')).realCompmd,
 }));
-// The task as atm answers it (ATM-1222), from what the test loaded
 vi.mock('../../src/lib/task-detail', async (actual) => ({
   ...(await actual()),
   loadTaskDetail: (await import('./task-detail.fakes')).fromLoaded,
 }));
 
-// The archive's meta (archived_at) isn't part of tasks.json's
 const archive = archiveFile as unknown as TasksFile;
 
-/** What atm derives for the task, as its tasks route would serve it (stubbed; atm-lib's rules have their own tests) */
 const atmSays = (facts: Partial<DerivedFacts>) => ({ derived: derived(facts) });
-/** atm's answer for a task in review waiting for its reviewer */
 const forReview = atmSays({ kind: 'review', waiting: { on: 'reviewer' } });
 
 async function open(fields: Record<string, unknown>, id = 'T-005') {
@@ -51,13 +46,11 @@ describe('DetailPanel', () => {
     dashboard.projectId = null;
   });
 
-  // The section rail (T-280): one entry per group the task has, in the order of the groups below it
   const railGroups = (container: HTMLElement) =>
     [...container.querySelectorAll<HTMLElement>('#detail-rail .detail-rail-item')].map((b) => b.dataset.group);
   const bodyGroups = (container: HTMLElement) =>
     [...container.querySelectorAll<HTMLElement>('#detail-body [data-group]')].map((g) => g.dataset.group);
 
-  // ATM-1172: a task's conversation shown once it has one, or once Comment starts one, so a short task still fits
   it('a conversation group only with a conversation; Comment starts one', async () => {
     const quiet = await open({});
     expect(bodyGroups(quiet)).not.toContain('conversation');
@@ -74,7 +67,6 @@ describe('DetailPanel', () => {
     expect(talked.querySelector('#detail-comment')).toBeNull();
   });
 
-  // ATM-680 (audit D11): Escape closes the panel when it is open and nothing else took the key
   it('Escape closes the open panel, not one a composer or menu already handled, and does nothing when closed', async () => {
     await open({});
     const handled = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
@@ -85,7 +77,6 @@ describe('DetailPanel', () => {
     expect(dashboard.detailOpen).toBe(true);
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(dashboard.detailOpen).toBe(false);
-    // Closed: Escape changes nothing (no close again)
     const close = vi.spyOn(dashboard, 'closeDetail');
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(close).not.toHaveBeenCalled();
@@ -100,7 +91,6 @@ describe('DetailPanel', () => {
     expect(container.querySelector('#detail-release')).toHaveTextContent('release 1.0');
     const items = [...container.querySelectorAll('#detail-sprint-history li strong')].map((s) => s.textContent);
     expect(items).toEqual(['Foundations', 'Ada Lovelace']);
-    // Carried once: not flagged yet
     expect(container.querySelector('.detail-carried')).toBeNull();
 
     dashboard.showDetail('T-005');
@@ -118,7 +108,6 @@ describe('DetailPanel', () => {
       with: 'user',
       components: ['ui', 'api'],
       sprint_review: 'pending',
-      // The review mode is atm's to say (T-387)
       derived: {
         kind: 'review',
         ready: false,
@@ -134,12 +123,10 @@ describe('DetailPanel', () => {
     expect(container.querySelector('#detail-with-user')).toHaveTextContent('with you');
     expect([...container.querySelectorAll('.task-meta .component-chip')].map((c) => c.textContent)).toEqual([
       'review: blocker',
-      // Components the project doesn't define, alphabetically (T-323)
       'api',
       'ui',
     ]);
     const plain = await open({});
-    // The default mode, async (ATM-1097), has no chip
     expect(plain.querySelector('#detail-review-mode')).toBeNull();
     expect(plain.querySelector('#detail-with-user')).toBeNull();
     const unreviewed = await open({
@@ -155,10 +142,8 @@ describe('DetailPanel', () => {
     expect(unreviewed.querySelector('#detail-review-mode')).toHaveTextContent('review: none');
   });
 
-  // ATM-719: the links pointing at a task, its resolution and its release are atm's, never worked out from the fields
   it('shows the links, resolution and release atm gives, not what the fields would say', async () => {
     const fields: Record<string, Record<string, unknown>> = {
-      // T-002's fields say nothing points at it; atm's answers say otherwise
       'T-002': {
         status: 'skipped',
         release: '9.9',
@@ -201,7 +186,7 @@ describe('DetailPanel', () => {
     await shown();
     expect(ids('#detail-related')).toEqual(['T-001', 'T-004']);
     expect(ids('#detail-duplicated-by')).toEqual(['T-003']);
-    expect(container.querySelector('#detail-resolution')).toBeNull(); // done: the default
+    expect(container.querySelector('#detail-resolution')).toBeNull();
     expect(railGroups(container)).toContain('dependencies');
 
     dashboard.showDetail('T-003');
@@ -209,7 +194,6 @@ describe('DetailPanel', () => {
     expect(container.querySelector('#detail-resolution')).toHaveTextContent('duplicate');
     expect(ids('#detail-duplicate-of')).toEqual(['T-002']);
 
-    // A related task that doesn't exist is shown, not linked; a link opens the other task
     dashboard.showDetail('T-004');
     await shown();
     expect(container.querySelector('#detail-related [data-archived="T-099"]')).toHaveTextContent('not found');
@@ -285,7 +269,6 @@ describe('DetailPanel', () => {
     const link = container.querySelector('#detail-commit a.repo-ref')!;
     expect(link).toHaveAttribute('href', 'https://github.com/acme/demo/commit/e4969ae0123');
     expect(link).toHaveAttribute('target', '_blank');
-    // Nothing says the commit was pushed: the link may not work yet
     expect(container.querySelector('#detail-commit-note')).toHaveTextContent(
       'The link works once the commit is pushed',
     );
@@ -301,7 +284,6 @@ describe('DetailPanel', () => {
     await shown();
     expect(container.querySelector('#detail-commit a.repo-ref')).not.toBeNull();
     expect(container.querySelector('#detail-commit-note')).toBeNull();
-    // Without a repository address there is no link to warn about
     expect((await open({ commit: 'e4969ae0123' })).querySelector('#detail-commit-note')).toBeNull();
   });
 
@@ -398,7 +380,6 @@ describe('DetailPanel', () => {
   });
 
   it('the task’s own data is md.data.task (T-284)', async () => {
-    // Its derived values too, which come with the v1 route's tasks (lib/compmd's tests); these come from a fixture
     const container = await open({
       description: 'This is {{md.data.task.id}}, {{md.data.task.status}}.',
       status: 'todo',
@@ -449,11 +430,10 @@ describe('DetailPanel', () => {
     await compmdSettled();
     const question = blocked.querySelector('.block-questions li')!;
     expect(question.querySelector('code')).toHaveTextContent('--force');
-    expect(question.querySelector('a')).toBeNull(); // only links atm would follow
+    expect(question.querySelector('a')).toBeNull();
     expect(question).toHaveTextContent('Keep --force? why');
   });
 
-  // ATM-585: a task's code reviews, the latest to open where its review is shown
   describe('its code reviews', () => {
     const links = (container: HTMLElement, section: string) =>
       [...container.querySelectorAll<HTMLAnchorElement>(`${section} .review-link`)].map((a) => [
@@ -467,7 +447,6 @@ describe('DetailPanel', () => {
     ];
     beforeEach(() => {
       dashboard.projectId = 'p1';
-      // Review on (ATM-1119): its links shown
       customization.value = everything();
     });
     afterEach(() => {
@@ -475,7 +454,6 @@ describe('DetailPanel', () => {
       customization.value = defaultCustomization();
     });
 
-    // ATM-1119: Review off hides the links, not why the task waits
     it('with Review off: no review link, in review or not; in review, still why it waits', async () => {
       customization.value = withFeature(everything(), 'reviews', false);
       const inReview = await open({ status: 'in_review', ...forReview, code_reviews: reviews });
@@ -496,7 +474,6 @@ describe('DetailPanel', () => {
       expect(two.querySelector('#detail-code-reviews')).toBeNull();
     });
 
-    // ATM-717: the review it waits on, as atm says it, is the prominent one, even when a later one is linked
     it('in review: the review atm says it waits on first, prominent, the others after it', async () => {
       const waitsOnOlder = atmSays({
         kind: 'review',
@@ -548,7 +525,6 @@ describe('DetailPanel', () => {
       dashboard.projects = [];
     });
 
-    // ATM-617: a review the list said atm can't read says so in the details, with why, until a list says otherwise
     it('a review atm can’t read says so, with why, instead of its status; readable again, its status', async () => {
       const { learnReviews, learnUnreadable } = await import('../../src/lib/reviews/known.svelte');
       learnReviews('p1', [{ reference: 'CR-7', status: 'waiting' }]);

@@ -2,10 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeLink } from './dom.fakes';
 import { followInPlace, newTabAddress, plainClick } from '../../src/lib/new-tab-clicks';
 
-// Where a ⌘-click opens a new tab (lib/new-tab-clicks.ts, T-515, ATM-698, ATM-788). The link a click is on and its
-// address (compmd.ts), a document's reference in an address (documents.ts) and a task's address (routes.ts) are other
-// modules': faked, recording what they were asked. On a real page, those modules with it:
-// new-tab-clicks.integration.test.ts
 const fakes = vi.hoisted(() => ({
   link: null as unknown,
   href: null as string | null,
@@ -25,7 +21,6 @@ vi.mock('../../src/lib/routes', () => ({
   withTask: (address: string, task: string) => `${address} with task ${task}`,
 }));
 
-/** An element the click landed on, inside a card with `id` (or none) */
 const inCard = (id: string | null) => ({
   closest: (selector: string) => {
     fakes.asked.push(['closest', selector]);
@@ -59,7 +54,6 @@ describe('newTabAddress', () => {
       'http://localhost:8765/projects/abc/reviews/CR-7',
       'http://localhost:8765/projects/abc/kanban',
     ]);
-    // On the app's own scheme: from its URL, whatever its origin
     fakes.asked = [];
     newTabAddress(inCard(null) as never, HERE, 'tauri://localhost/projects/abc/kanban');
     expect(fakes.asked).toContainEqual([

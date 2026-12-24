@@ -1,5 +1,3 @@
-// Whether anyone listens to an open review (ATM-1157, docs/review-ownership-design.md §2.4): what its page and the
-// reviews list say when nothing will act on it until an agent takes it over, or when that isn't known here.
 import type { ReviewListener } from '$generated/api';
 
 /** A notice on a review: its words, and the longer why on hover */

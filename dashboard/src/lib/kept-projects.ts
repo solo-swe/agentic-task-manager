@@ -1,8 +1,3 @@
-// The workspaces' project lists as last loaded, kept for the app's next start (ATM-776): the page starts from them, so
-// its first paint names each tab's project and shows the page its address names, instead of project IDs and a default
-// view until atm has listed every project. The list is atm's answer as it was given, read back through the same rule
-// as a fresh answer (load.ts projectsFrom); its tag goes with the first ask, so an unchanged list costs atm no
-// summaries. A convenience: storage missing, blocked or full keeps nothing, and the page loads as without it.
 import type { Validators } from './api/http';
 import { projectsFrom, remoteFrom, type ProjectEntry, type RemoteProject } from './load';
 import { readStored, writeStored } from './prefs';

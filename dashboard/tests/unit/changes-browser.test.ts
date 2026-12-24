@@ -2,15 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RETRY_MS, waitForEachChange, watchChanges, type ChangeNotice } from '../../src/lib/api/changes';
 import { changesUrl, waitForChanges } from '../../src/lib/api/http';
 
-// The browser's changes (ATM-1213): atm serve answers a long poll when the workspace or project changed, and the page
-// asks again each time. The request itself is stubbed: what the loop does with each answer is what is tested here.
 vi.mock('../../src/lib/api/http', async (original) => ({
   ...(await original<typeof import('../../src/lib/api/http')>()),
   inApp: false,
   waitForChanges: vi.fn(() => new Promise(() => {})),
 }));
 
-/** A stubbed wait whose answers the test gives one at a time: each call waits for the next `answer` */
 function waits() {
   const asked: { workspace: string; project: string | null; signal: AbortSignal }[] = [];
   const pending: { resolve: (answered: boolean) => void; reject: (e: Error) => void }[] = [];

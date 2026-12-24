@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { foldsFor, ThreadFolds } from '../../src/lib/reviews/thread-folds.svelte';
 import type { Chain } from '../../src/lib/reviews/types';
 
-// ATM-1137 (ATM-984): which threads the sidebar shows collapsed, as the reader left them, per review
 const thread = (id: string, resolved: boolean | null): Chain => ({
   id,
   anchor: { round: 1, path: 'a.rs', side: 'new', lines: [1, 1], quote: null },

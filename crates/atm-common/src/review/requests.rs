@@ -1,6 +1,3 @@
-//! What a review store is asked with (docs/code-review-design.md §3.10): which reviews or chains to list. A new review
-//! and its rounds are atm-review's model values (ATM-1177).
-
 use super::Status;
 use crate::TaskHandle;
 

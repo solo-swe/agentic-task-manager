@@ -1,8 +1,4 @@
 <script lang="ts">
-  // A task's history and undo in its details (ATM-1246): Undo takes its last change back and Redo makes the last undone
-  // one again, from the user's own undo list (ATM-1244), through atm's rules: what atm refuses (no way back, a field set
-  // since) is said here. Below them, who changed which fields and when, where the store keeps a history (sidedb); a
-  // store that keeps none shows none. Asked again with each change atm tells of.
   import type { TaskChangesAnswer } from '$generated/api';
   import { undoTask } from '../api/task-edits';
   import { formatAgoOrDate } from '../format';
@@ -18,7 +14,6 @@
   }: {
     task: Task;
     collection?: Collection;
-    /** Told whether it shows anything: the details' rail has an entry for it then */
     onshown?: (shown: boolean) => void;
   } = $props();
 

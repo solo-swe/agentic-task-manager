@@ -1,5 +1,3 @@
-//! ADR-018 §4.2: submodule pointers paired across a recipe's ends. Pure values: each case is a row.
-
 use atm_vcs::fake::{FakeRepository, id};
 
 use super::*;
@@ -78,7 +76,6 @@ fn no_submodules_at_either_end_lists_none() {
 
 #[test]
 fn a_pointer_moved_back_shows_nothing() {
-    // Moved by a commit in the range and moved back by a later one: the ends agree, so nothing changed
     let pointers = SubmodulePointers::between(vec![at("lib", "s1")], vec![at("lib", "s1")]);
     assert_eq!(pointers.all(), [pointer("lib", Some("s1"), Some("s1"))]);
     assert_eq!(pointers.changed().count(), 0);
@@ -86,7 +83,6 @@ fn a_pointer_moved_back_shows_nothing() {
 
 #[test]
 fn a_pointer_moved_twice_is_one_move_between_the_ends() {
-    // s1 at from, s2 in between (never seen here), s3 at to
     let pointers = SubmodulePointers::between(vec![at("lib", "s1")], vec![at("lib", "s3")]);
     let changed: Vec<_> = pointers.changed().cloned().collect();
     assert_eq!(changed, [pointer("lib", Some("s1"), Some("s3"))]);
@@ -111,8 +107,6 @@ fn a_submodule_in_a_renamed_folder_is_removed_at_the_old_path_and_added_at_the_n
     );
 }
 
-/// The history the recipes below read: `base`, then `lib` added at s1 and `vendor/x` at v1, then `lib` moved to s2,
-/// to s3, and back to s2, then `vendor/x` removed
 fn history() -> FakeRepository {
     let mut repo = FakeRepository::default();
     repo.commit_on_head("base", "base", &[("a.rs", Some(b"a"))]);
@@ -133,7 +127,6 @@ fn recipe(from: &str, to: &str) -> DiffRecipe {
     )
 }
 
-/// ADR-018 §4.2 and §11.1 on the fake repository: a recipe's ends read from version control, each net change a row
 #[test]
 fn a_recipes_submodule_changes_are_the_net_change_between_its_ends() {
     use PointerChange::{Added, Moved, Removed};
@@ -148,13 +141,10 @@ fn a_recipes_submodule_changes_are_the_net_change_between_its_ends() {
             vec![row("lib", Added), row("vendor/x", Added)],
         ),
         ("add-x", "to-s2", vec![row("lib", Moved)]),
-        // moved twice in the range: one move
         ("add-x", "to-s3", vec![row("lib", Moved)]),
-        // moved and moved back: nothing
         ("to-s2", "back-to-s2", vec![]),
         ("back-to-s2", "remove-x", vec![row("vendor/x", Removed)]),
         ("add", "remove-x", vec![row("lib", Moved)]),
-        // backwards: what was added is removed
         (
             "add-x",
             "base",
@@ -178,7 +168,6 @@ fn a_pointer_moved_twice_in_a_recipe_runs_from_its_commit_at_from_to_its_commit_
     assert_eq!(moved, [pointer("lib", Some("s1"), Some("s3"))]);
 }
 
-/// A commit the clone hasn't, at either end, is version control's error, as it says it
 #[test]
 fn an_end_the_clone_hasnt_is_version_controls_error() {
     let vcs = history().handle();

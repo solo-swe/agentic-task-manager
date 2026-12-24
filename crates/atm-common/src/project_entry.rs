@@ -1,18 +1,3 @@
-//! A project as a workspace lists it (ADR-003 §1): the folder it is in, the ID and name the workspace knows it by, and
-//! when it was added and last seen. In a workspace's config it is an entry of the list `workspace.projects`
-//! ([`crate::ConfigValues::list`]): its value the project's ID, its sub-keys the rest.
-//!
-//! ```text
-//! workspace.projects.0 = p1
-//! workspace.projects.0.name = Website
-//! workspace.projects.0.path = /home/me/website
-//! workspace.projects.0.added_at = 2026-12-09T10:00:00Z
-//! workspace.projects.0.seen_at = 2026-12-10T10:00:00Z
-//! ```
-//!
-//! A [`ProjectEntry`] is an entry with a folder: one without is no project. A sub-key it doesn't read (a newer atm's, or
-//! a value that isn't what it should be) is kept as its text and written back as it was until the entry sets it.
-
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -20,13 +5,11 @@ use serde::{Deserialize, Serialize};
 use crate::json_record::lenient;
 use crate::{ConfigEntry, ConfigValues, Instant, ProjectAddress, ProjectId};
 
-/// The sub-keys an entry reads.
 const NAME: &str = "name";
 const PATH: &str = "path";
 const ADDED_AT: &str = "added_at";
 const SEEN_AT: &str = "seen_at";
 
-/// The sub-keys an entry reads, and its own value, which is its ID: those a value is malformed in.
 const READ: [&str; 4] = [NAME, PATH, ADDED_AT, SEEN_AT];
 
 /// One project of a workspace's list. Served with its known fields; read from a workspace's file written before the
@@ -47,7 +30,6 @@ pub struct ProjectEntry {
     )]
     #[specta(type = Option<String>)]
     name: Option<String>,
-    /// The project's address as the file writes it, kept as text so a plain folder's path is written back as it was.
     path: String,
     #[serde(
         default,
@@ -63,8 +45,6 @@ pub struct ProjectEntry {
     )]
     #[specta(type = Option<Instant>)]
     seen_at: Option<Instant>,
-    /// What it doesn't read of its entry: its ID's text when that isn't one, and the sub-keys it doesn't know or
-    /// couldn't read, each as the file has it
     #[serde(skip)]
     #[specta(skip)]
     unread: ConfigEntry,

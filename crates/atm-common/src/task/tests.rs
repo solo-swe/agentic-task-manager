@@ -1,6 +1,3 @@
-//! A task read from its stored object and written back: typed fields, what it doesn't know or can't read absent, and
-//! its fields written in the order its type declares them.
-
 use serde_json::{Value, json};
 
 use super::Task;
@@ -24,7 +21,6 @@ fn only_an_object_is_a_task() {
         serde_json::from_value::<Task>(json!({})).ok(),
         Some(Task::new())
     );
-    // (serde reads a list as a struct's fields in order: the task list keeps its objects only)
     for not_a_task in [json!(null), json!("T-1"), json!(7)] {
         assert!(
             serde_json::from_value::<Task>(not_a_task.clone()).is_err(),
@@ -43,7 +39,6 @@ fn a_task_is_written_in_its_fields_order_without_what_it_doesnt_know() {
     );
 }
 
-/// Every field atm knows, with an entry of each history: what atm wrote, read again, is written back byte for byte
 #[test]
 fn a_whole_task_atm_wrote_reads_and_writes_back_byte_for_byte() {
     let stored = concat!(
@@ -71,7 +66,6 @@ fn a_whole_task_atm_wrote_reads_and_writes_back_byte_for_byte() {
     assert_eq!(written, stored, "every field read and written");
 }
 
-/// A field of the wrong type reads as absent: the store keeps what it held (ATM-1191)
 #[test]
 fn a_field_of_the_wrong_type_reads_as_absent() {
     let stored = concat!(
@@ -107,7 +101,6 @@ fn a_field_of_the_wrong_type_reads_as_absent() {
     );
 }
 
-/// The fields a change sets are written in the order the task declares them, whatever order they were set in
 #[test]
 fn a_change_writes_its_fields_in_their_declared_order() {
     let mut t = task(json!({"status": "todo", "id": "T-1"}));
@@ -138,7 +131,6 @@ fn a_fields_text_is_read_and_anything_else_is_absent() {
     assert_eq!(whole.status().unwrap(), "todo");
     assert_eq!(whole.sprint(), Some(&SprintId::parse("S").unwrap()));
     let odd = task(json!({"id": 7, "name": null, "status": ["todo"], "sprint": {}}));
-    // A text that isn't the field's kind of value is absent too
     let malformed = task(json!({"id": "no $ id", "status": "", "sprint": "no $ sprint"}));
     let empty = Task::new();
     for task in [odd, malformed, empty] {

@@ -13,13 +13,6 @@
   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
   import { seenInView, unseenMarks } from './unseen';
 
-  // A chain of comments (docs/code-review-design.md §3.4, §3.7, ATM-573, ATM-574), in place under its lines in the diff
-  // viewer: its lines (the diff shows the file and the text, so the chain doesn't repeat them), each comment with its
-  // author and time, its replies, Resolve while open and a resolved check (and Reopen) once resolved; a resolved
-  // chain folds to one line until shown, Reopen still at hand. Hovering or focusing it, or clicking it, selects it
-  // (`onselect`): the diff marks its lines. `detailed` (the Comments tab, away from the diff), it names its file,
-  // as a link (`onwhere`), and shows the text it was made on. Comments are task text (I1): rendered by CompMD, never
-  // run. What a reply or a resolve does is the page's (`onreply`, `onresolve`); without them the chain is only read.
   let {
     chain,
     detailed = false,
@@ -34,31 +27,21 @@
     chain: Chain;
     detailed?: boolean;
     selected?: boolean;
-    /** In the threads sidebar (ATM-1137): which threads are collapsed, the review's; its header opens or collapses it */
     folds?: ThreadFolds;
-    /** The reader, for whether the thread waits on them */
     you?: string;
     onreply?: (to: string, body: string) => void;
     onresolve?: (comment: string, resolved: boolean) => void;
     onwhere?: () => void;
-    /** Selected (true) while hovered or focused, or clicked to keep it so; let go (false) */
     onselect?: (selected: boolean, keep: boolean) => void;
   } = $props();
 
-  /** A link in a comment to a document of the project: what the review's page does with it (ATM-586) */
   const openLink = documentLinks();
-  /** A task's key in a comment: a link to it, for a task the page knows (ATM-593) */
   const tasks = taskLinks();
-  /** The project's files a comment names in its own frontmatter (ATM-1102) */
   const readText = fileTexts();
 
-  /** What drafting does on this page (ATM-612); none where drafts can't be kept */
   const drafts = draftActions();
-  /** Which comments came since the page opened (ATM-733): marked New until they have been in view */
   const marks = unseenMarks();
 
-  // A reply or an edit being written here comes back when this chain's box is made again (ATM-732: an update of the
-  // review that cuts the diff's rows again above it, a comment from an agent arriving): kept in `unsent`, by comment
   const everyComment = (list: ReviewComment[]): ReviewComment[] => list.flatMap((c) => [c, ...everyComment(c.replies)]);
   const keptFor = (prefix: string) =>
     untrack(() =>
@@ -80,7 +63,6 @@
     refused = null;
   }
 
-  /** The reply sent at once, or kept as a draft (`asDraft`); a draft refused keeps the box with why */
   async function send(asDraft = false) {
     const body = draft.trim();
     const to = replyingTo;
@@ -93,15 +75,11 @@
     onreply?.(to, body);
     closeReply();
   }
-  /** The form's submit, and ⌘ Enter: the main action, adding a draft while the user has some */
   const submitReply = () => void send(!!drafts && drafts.pending > 0);
 
-  /** Editing one's own comment (ATM-638); none on an ended review or a page that can't */
   const edits = commentEdits();
-  /** A comment whose text you may change here: a draft of yours, or one you wrote */
   const editable = (c: ReviewComment) => (c.draft ? !!drafts : !!edits && !!c.editable);
 
-  // A draft's text, or one's own comment's, changed in place (ATM-612, ATM-638)
   let editing = $state<string | null>(keptEdit?.c.id ?? null);
   let editingDraft = !!keptEdit?.c.draft;
   let editText = $state(keptEdit?.kept?.text ?? '');
@@ -129,7 +107,6 @@
   const lines = $derived(
     a.lines ? (a.lines[0] === a.lines[1] ? `Line ${a.lines[0]}` : `Lines ${a.lines[0]}–${a.lines[1]}`) : null,
   );
-  /** Where it is: its lines (and side); `detailed`, its file too; the review's own, the review */
   const where = $derived(
     !a.path
       ? 'The review'
@@ -139,11 +116,8 @@
   );
 
   const resolved = $derived(chain.comments.length > 0 && chain.comments.every((c) => c.resolved === true));
-  /** A resolved chain opened to read it */
   let opened = $state(false);
-  /** In the sidebar, as its folds say; under its lines, a resolved one until opened */
   const folded = $derived(folds ? folds.collapsed(chain) : resolved && !opened);
-  /** Who began it, when, its first line, its replies and whether it waits on you: its header in the sidebar */
   const gist = $derived(folds ? threadGist(chain, you) : null);
   const first = $derived(chain.comments[0]);
 

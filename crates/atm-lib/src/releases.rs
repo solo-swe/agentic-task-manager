@@ -1,7 +1,3 @@
-//! Releases (docs/sprints-and-releases-design.md §3.3, SR-2.2): list them with
-//! their tasks by kind and stage, add one (with pull requests, giving it their tasks, archived ones too), edit and
-//! archive one, and draft its notes. A task's release is its own, else its sprint's.
-
 use atm_common::quote::quoted;
 use atm_common::task::{Note, NoteKind};
 use atm_common::{
@@ -27,13 +23,15 @@ pub struct StageCounts {
     pub merged: usize,
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's `skip_serializing_if` passes a reference
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's `skip_serializing_if` passes a reference"
+)]
 fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
 impl StageCounts {
-    /// One more task at `stage`, as [`crate::query::task_stage`] names it: `in_pr`, `merged`, or `done`.
     fn add(&mut self, stage: &str) {
         match stage {
             "in_pr" => self.in_pr += 1,
@@ -54,7 +52,6 @@ pub struct ReleaseDetails {
 }
 
 const _: () = {
-    /// As the page reads it: a state always, the stored one or the default.
     #[derive(Serialize, specta::Type)]
     #[serde(rename = "ReleaseDetails")]
     struct ServedReleaseDetails {
@@ -104,7 +101,6 @@ fn find_release<'v>(vocab: &'v Vocabulary, id: &ReleaseId) -> Option<&'v Release
     vocab.find_release(id)
 }
 
-/// No such release, naming the releases (exit code 2).
 fn unknown_release(vocab: &Vocabulary, id: &ReleaseId) -> Error {
     let id = id.as_str();
     let ids: Vec<&str> = vocab.releases.iter().map(|r| r.id().as_str()).collect();
@@ -116,7 +112,6 @@ fn unknown_release(vocab: &Vocabulary, id: &ReleaseId) -> Error {
     Error::Invalid(format!("no release {}; the releases: {known}", quoted(id)))
 }
 
-/// The releases in order, each with its tasks counted.
 fn release_overview(
     vocab: &Vocabulary,
     tasks: &[&Task],
@@ -135,7 +130,6 @@ fn release_overview(
                 if let Some(kind) = task.kind(vocab) {
                     by_kind.add(kind);
                 }
-                // The one stage rule, the task views' (ATM-667, audit L11): merged once pushed or its PR merged
                 if let Some(stage) = crate::query::task_stage(vocab, task) {
                     by_stage.add(stage);
                 }
@@ -179,7 +173,6 @@ pub struct ReleaseEdit {
 }
 
 impl ReleaseEdit {
-    /// The edit made on `release`. Returns the names of the fields changed, in the task file's words.
     fn apply(self, release: &mut Release) -> Vec<String> {
         let changes = [
             ("name", self.name.apply(|name| release.set_name(name))),
@@ -196,7 +189,6 @@ impl ReleaseEdit {
     }
 }
 
-/// The place among the project's releases of the release `id`, or an error naming the releases.
 fn release_place(vocab: &Vocabulary, id: &ReleaseId) -> Result<usize> {
     vocab
         .releases
@@ -205,7 +197,6 @@ fn release_place(vocab: &Vocabulary, id: &ReleaseId) -> Result<usize> {
         .ok_or_else(|| unknown_release(vocab, id))
 }
 
-/// Store the change's releases, and check the project's settings as they are now.
 fn store_releases(work: &mut ChangeData, releases: &[Release]) -> Result<()> {
     work.record.set_releases(releases);
     Vocabulary::of_record(&work.record)?;
@@ -221,8 +212,6 @@ pub struct AddedRelease {
     pub tasks: Vec<TaskId>,
 }
 
-/// Give the release `id` every task of pull request `number` in `tasks`; the release records the PR's address. The
-/// tasks given it: none, when the PR has none.
 fn take_pr_tasks(
     tasks: &mut [Task],
     number: i64,
@@ -273,8 +262,6 @@ pub fn add_release(
         let mut release = Release::planned(new_id.clone());
         edit.clone().apply(&mut release);
         let mut given = Vec::new();
-        // A release recovered from pull requests (SR-8.2): their tasks, in both files, go into it; the release records
-        // the last PR given (the one that shipped it)
         for number in prs {
             let mut own = Vec::new();
             own.extend(take_pr_tasks(work.tasks(), *number, new_id, &mut release));
@@ -290,7 +277,6 @@ pub fn add_release(
             given.extend(own.into_iter().flatten());
         }
         if let Some(at) = released_at {
-            // One that shipped already: released at that time (its PR's merge, for one recovered from PRs)
             release.release(at);
         }
         let mut releases = vocab.releases.clone();
@@ -357,7 +343,6 @@ pub fn mark_release(
     mark: &Mark,
     force: bool,
 ) -> Result<MarkedRelease> {
-    // Released on the date given (its midnight, UTC), else now
     let when = match mark {
         Mark::Released(Some(date)) => {
             Some(Instant::parse(&format!("{date}T00:00:00Z")).ok_or_else(|| {
@@ -434,7 +419,6 @@ pub struct RenamedRelease {
     pub sprints: usize,
 }
 
-/// The tasks in `list` whose own release is `from` take `to`; how many.
 fn rename_tasks_release(list: &mut [Task], from: &ReleaseId, to: &ReleaseId) -> usize {
     let mut n = 0;
     for task in list {
@@ -445,7 +429,6 @@ fn rename_tasks_release(list: &mut [Task], from: &ReleaseId, to: &ReleaseId) -> 
     n
 }
 
-/// The sprints delivering to `from` deliver to `to`; how many.
 fn rename_sprints_release(sprints: &mut [Sprint], from: &ReleaseId, to: &ReleaseId) -> usize {
     let mut n = 0;
     for sprint in sprints
@@ -526,7 +509,6 @@ pub fn archive_release(project: &mut Project, id: &ReleaseId) -> Result<Release>
     })
 }
 
-/// The task's last outcome note (what `atm task state done --note` said).
 fn outcome_of(task: &Task) -> Option<String> {
     task.notes()
         .rfind(|n| n.kind() == Some(NoteKind::Outcome))
@@ -597,7 +579,6 @@ pub fn release_notes(project: &Project, id: &ReleaseId) -> Result<ReleaseNotes> 
     })
 }
 
-/// The tasks whose effective release is `id`.
 fn own_tasks<'t>(vocab: &Vocabulary, tasks: &[&'t Task], id: &ReleaseId) -> Vec<&'t Task> {
     tasks
         .iter()
@@ -606,7 +587,6 @@ fn own_tasks<'t>(vocab: &Vocabulary, tasks: &[&'t Task], id: &ReleaseId) -> Vec<
         .collect()
 }
 
-/// A release's notes from its tasks (`own`).
 fn notes_of(vocab: &Vocabulary, own: &[&Task]) -> NoteDraft {
     let owned = |text: Option<&str>| text.map(String::from);
     let done: Vec<&Task> = own

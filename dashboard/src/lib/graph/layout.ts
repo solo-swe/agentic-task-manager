@@ -62,7 +62,6 @@ export function dependencyChain(edges: GraphEdge[], id: string): Set<string> {
   return seen;
 }
 
-/** A smooth SVG path through dagre's edge points: straight ends, quadratic curves through the bends' midpoints. */
 function smoothPath(points: { x: number; y: number }[]): string {
   const [first, ...rest] = points;
   let d = `M${first.x},${first.y}`;
@@ -78,12 +77,10 @@ function smoothPath(points: { x: number; y: number }[]): string {
 interface Placement {
   width: number;
   height: number;
-  /** Each task's center */
   centers: Map<string, { x: number; y: number }>;
   edges: GraphEdge[];
 }
 
-/** The graph's shape: which tasks, in which order, and the dependencies among them. Nothing else moves a task. */
 function shapeKey(tasks: Task[], visible: Set<string>): string {
   return tasks.map((t) => t.id + ':' + (t.dependencies ?? []).filter((d) => visible.has(d)).join(',')).join('|');
 }
@@ -105,13 +102,9 @@ function place(tasks: Task[], visible: Set<string>): Placement {
   };
 }
 
-// The last few placements, the latest last: a reload that only changes statuses or names (every few seconds while
-// agents work) reuses one, since dagre is the costly part of drawing the graph (~100 ms for 500 tasks); and so does
-// going back to a project shown before, in the app's tabs or the project picker (T-525)
 const KEPT = 4;
 const placements = new Map<string, Placement>();
 
-/** The placement of the shape `key`, kept or made now */
 function placementOf(key: string, tasks: Task[], visible: Set<string>): Placement {
   const kept = placements.get(key);
   placements.delete(key);

@@ -57,7 +57,6 @@
   import ReviewList from '../reviews/ReviewList.svelte';
   import ReviewPage from '../reviews/ReviewPage.svelte';
   import { optimistic, reviewChangeOf, reviewTitle, withChange, withResolved } from '../reviews/page';
-  // The page atm answers, named apart from the component that shows it
   import type { ReviewPage as ReviewPageAnswer, UnreadableReview, ViewFile } from '$generated/api';
   import { NO_QUERY, type ListQuery, type ReviewEntry } from '../reviews/types';
   import { anyHeld, heldTotal, heldWords, holdRead, type HeldRead } from '../reviews/updates';
@@ -68,19 +67,10 @@
   import { withView } from '../tabs';
   import { dashboard } from '../state.svelte';
 
-  // A project's reviews (docs/code-review-design.md §3.11, ATM-574): the reviews page, on the project's Reviews tab, or
-  // a review's page when the address names one (/projects/<id>/reviews/CR-7?round=&against=&file=), which the layout
-  // shows over the whole window, titled by the project's short name, the reference and the title. The review tool's
-  // components take their data and handlers from here: the task manager's side (its project, its address, its client
-  // layer).
   const project = $derived(dashboard.projectId);
   const at = $derived(reviewOf(addressOf(router.url)));
-  // An unsaved live view (ATM-628): the working copy, nothing stored until its first comment saves it
   const unsaved = $derived(at.review === UNSAVED_LIVE);
 
-  // The list, by the filter and search its address names (ATM-697: Back, Forward, a reload and a link bring it back);
-  // an address naming none opens it with the project's last filter, kept in this browser (ATM-604), written into the
-  // address in place
   let query = $state<ListQuery>({ ...NO_QUERY });
   const listNamed = $derived(at.review ? null : reviewListOf(addressOf(router.url)));
   $effect.pre(() => {
@@ -94,8 +84,6 @@
       if (!named && !isEmptyQuery(next)) navigate(withReviewList(currentAddress(), next), { replace: true });
     });
   });
-  /** Another filter or search: kept, and in the address; another filter, or a search begun or cleared, a step in the
-   * tab's history; more words typed in a search, in place */
   function chooseQuery(next: ListQuery) {
     const typed = !!query.q && !!next.q && JSON.stringify({ ...next, q: '' }) === JSON.stringify({ ...query, q: '' });
     query = next;
@@ -103,32 +91,23 @@
     navigate(withReviewList(currentAddress(), next), { replace: typed });
   }
   let entries = $state.raw<ReviewEntry[]>([]);
-  // The reviews atm can't read (ATM-617), listed after them
   let unreadable = $state.raw<UnreadableReview[]>([]);
-  // The review shown
   let shown = $state.raw<ReviewPageAnswer | null>(null);
-  /** The app's tab it is shown on (ATM-700); none in the browser */
   const tab = $derived(inApp ? appTabs.active : undefined);
   let loading = $state(false);
   let busy = $state(false);
   let problem = $state<string | null>(null);
   let viewed = $state.raw<string[]>(viewedKeys());
-  // A reference two reviews share (CR-8, when two clones took the number: CR-8.1 and CR-8.2), to choose from
   let choices = $state.raw<ReviewEntry[]>([]);
 
-  // What was last shown, as text: a refresh that changed nothing changes nothing on the page
   let shownText = '';
-  // Others' updates held behind the toast (ATM-1140): the last read that brought them, and whether the toast was
-  // closed (its count left on the header)
   let held = $state.raw<HeldRead | null>(null);
   let toastClosed = $state(false);
   let entriesText = '';
 
-  // A review being read for long says so, counting the seconds, rather than a bare "Loading…" (ATM-1134)
   const SAY_WAITING_AFTER = 2;
   let waited = $state(0);
   const waiting = $derived(!!at.review && !shown && !problem);
-  // After "Loading CR-7…", its space its own: a value, as the template trims a space at a tag's start
   const waitedNote = $derived(` still reading it, ${waited} s`);
   $effect(() => {
     waited = 0;
@@ -137,10 +116,7 @@
     return () => clearInterval(tick);
   });
 
-  // Only the latest ask's answer is shown (ATM-675)
   const loads = latest();
-  /** Read the page again. `now`: shown as it comes (the reader's own change, another view they chose); otherwise a
-   * read that would move the page is held behind the toast (ATM-1140), the page taking only what moves nothing */
   async function load(now = false) {
     const id = project;
     if (!id) return;
@@ -190,8 +166,6 @@
     }
   }
 
-  // Another project, review, round or query: ask again (another file in the address is the page's to go to: nothing
-  // to ask)
   const asking = $derived(JSON.stringify([project, at.review, at.round, at.against, at.base, query]));
   $effect(() => {
     void asking;
@@ -200,15 +174,11 @@
         shown = null;
         shownText = '';
       }
-      // Another review, round or what it is against: the reader's choice, shown as it comes, nothing held from before
       held = null;
       void load(true);
     });
   });
 
-  // The server pushes nothing about reviews yet: ask again now and then while the tab is in view, and on coming back.
-  // A live review follows its working copy (ATM-576): in the app, asked again when the app says a file of the work
-  // changed (ATM-607); in the browser, every LIVE_MS while it is shown, a 304 while nothing changed. The rest every 10 s
   const followingLive = $derived(!!at.review && shown?.review.status === 'live');
   $effect(() => {
     const id = project;
@@ -223,7 +193,6 @@
   }, LIVE_MS);
   onDestroy(() => clearInterval(timer));
 
-  // The window's title: the project's short name, the review's reference and title
   const shortName = $derived(
     typeof dashboard.meta?.key === 'string' && dashboard.meta.key ? dashboard.meta.key : dashboard.projectName,
   );
@@ -233,7 +202,7 @@
     reviewWindow.title = title;
     if (shown && project)
       reviewWindow.names[`${project}:${at.review}`] = reviewTitle(null, shown.review.reference, shown.review.title);
-    if (inApp) return; // the app's title bar sets it
+    if (inApp) return;
     document.title = title;
   });
   onDestroy(() => (reviewWindow.title = ''));
@@ -243,8 +212,6 @@
 
   const go = (address: string, replace = false) => navigate(address, { replace });
 
-  /** A review opened from the list: in place (its page's back button comes back here, ATM-686), or with ⌘ or Ctrl in
-   * a tab of its own, the app's or the browser's */
   function open(reference: string, newTab = false) {
     const address = withReview(currentAddress(), { review: reference });
     if (newTab && inApp) tabActions().open(address);
@@ -252,9 +219,6 @@
     else go(address);
   }
 
-  /** A change made: the page as it is now; or why it was refused, given back (a comment's box keeps it), and shown
-   * above the page unless `inItsBox`: a box that says it under what was typed (a comment, a reply, an edit, a poke),
-   * where the page's line would only say it again (ATM-1049's F8) */
   async function change(made: Promise<ChangeResult>, inItsBox = false): Promise<string | null> {
     busy = true;
     const result = await made;
@@ -268,16 +232,12 @@
     return null;
   }
 
-  /** Show (ATM-1140): what was held put on the page, by the reader's hand */
   function showHeld() {
     if (!held) return;
     shownText = JSON.stringify(held.held);
     [shown, held, toastClosed] = [held.held, null, false];
   }
 
-  /** The change atm answered with shown on the page (ATM-982): a comment, a reply, a resolve or an edit, without
-   * reading the review again (its round's diff is what takes time, and they don't change it); any read still on its
-   * way is dropped, its answer older than this. False when there is none to apply (`withChange`): read the page */
   function applied(body: Record<string, unknown>): boolean {
     const made = reviewChangeOf(body);
     const next = made && shown && shown.review.id === made.review.id ? withChange(shown, made) : null;
@@ -289,9 +249,6 @@
     return true;
   }
 
-  /** A decision sent with the drafts (ATM-612). Refused, it may still have sent some of them (ATM-1127: a draft atm
-   * refuses is kept with its reason, the rest sent): the page is read again, so the sent ones show as comments and the
-   * kept one with its reason, and then it says why */
   async function decide(made: Promise<ChangeResult>): Promise<string | null> {
     const refused = await change(made);
     if (refused) {
@@ -301,8 +258,6 @@
     return refused;
   }
 
-  /** A comment resolved or reopened (ATM-787): shown so at once, then atm asked and the page reloaded; refused, put
-   * back as it was, saying why. Not `busy`: nothing waits on it */
   async function resolve(comment: string, resolved: boolean): Promise<string | null> {
     const id = project;
     if (!id || !shown) return null;
@@ -320,21 +275,15 @@
     return null;
   }
 
-  /** A live view opened from the list (ATM-576, ATM-628): the working copy against `HEAD`, shown at once and stored
-   * only by its first comment */
   function startLive() {
     go(withReview(currentAddress(), { review: UNSAVED_LIVE }));
   }
 
-  /** An unsaved live view's base moved (ATM-628): its own address, nothing stored */
   async function moveUnsavedBase(revision: string): Promise<string | null> {
     go(withReview(currentAddress(), { ...at, base: revision }), true);
     return null;
   }
 
-  /** An unsaved live view's first comment (ATM-628): the live review is created against the view's base, titled as the
-   * view is, then the comment added to it; the review's own address then replaces the view's. Why either was refused:
-   * the view as it was when the review wasn't created, the review saved when only the comment was refused */
   async function saveLive(title: string, comment: NewComment): Promise<string | null> {
     if (!project) return 'No project is open.';
     busy = true;
@@ -352,32 +301,19 @@
     return null;
   }
 
-  /** The review's sub-tab shown (ATM-697): the address's; on its Overview's path with a file (a link from before the
-   * sub-tabs had addresses), Diffs */
   const shownSection = $derived(at.section === 'overview' && at.file ? 'diffs' : at.section);
   const review = $derived(shown?.review.reference ?? at.review ?? '');
   const listAddress = $derived(withReview(currentAddress(), { review: null }));
-  /** Where the review was opened from in this tab (ATM-686): its back button goes Back there, saying where (in the
-   * browser only: the app's title bar has the tab's Back and Forward, so the page has no button of its own); a review
-   * opened on its own (a new tab, a link from elsewhere) goes up to its reviews list, in its place (ATM-696: no way
-   * back to a review left that way). Another place over the review
-   * (a task's details) or another file or round is the same page: its way back is the review's (navigation.ts) */
   const cameFrom = $derived.by(() => {
     void router.url;
     return backEntry()?.address ?? null;
   });
 
-  // A task named in a review (ATM-593): this project's opens its details over the review (the review's own address,
-  // with `?task=`), closed back to the review as it was; another project's opens at its project's page. ⌘, Ctrl or a
-  // middle click: a tab of its own, at its project's page with its details. A key that isn't this project's (by its
-  // shape: the page has no list of the tasks, ATM-1225) or another's the page knows isn't a link
   const own = (key: string) => ownKey(key, dashboard.meta);
   const foreign = (key: string) => (own(key) ? null : (dashboard.refOf(key).address ?? null));
-  /** A task's own page: its project's list with its details, for a link's address and a tab of its own */
   function taskPage(key: string): string {
     return foreign(key) ?? ownPage(key) ?? withTask(withView(listAddress, 'list'), key);
   }
-  /** Tab-focused (ATM-809): this project's task opens its own page in the tab, not its details over the review */
   const ownPage = (key: string) =>
     dashboard.withSidebar && project ? taskPageAddress(currentAddress(), project, key) : null;
   const taskLinks: TaskLinks = {
@@ -393,13 +329,10 @@
     },
   };
 
-  /** An address in a tab of its own: the app's, else the browser's */
   function inNewTab(address: string) {
     if (inApp) tabActions().open(address);
     else window.open(address, '_blank', 'noopener');
   }
-  // What is behind a line (ATM-1133): read from atm; each item opens in a tab of its own, a review at its round, a
-  // comment in its review
   const lineLinks: LineLinks = {
     load: (path, at, line) => (project ? loadLineAnnotations(project, path, at, line) : Promise.resolve(null)),
     open(target) {

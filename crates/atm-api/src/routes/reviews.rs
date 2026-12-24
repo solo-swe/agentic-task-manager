@@ -1,25 +1,3 @@
-//! A project's code reviews (docs/code-review-design.md §3.12, docs/multi-project-api.md §2.9, ATM-572): the only
-//! routes that change anything. Each is one atm-lib call (`review_requests`), as the user. `serve_request` has
-//! checked the request first: the Host, the Origin, the session token, a JSON body.
-//!
-//! | Method | Resource | Does |
-//! |---|---|---|
-//! | POST | `reviews` | open a review |
-//! | PATCH | `reviews/<CR>` | close it |
-//! | PUT | `reviews/<CR>/tasks` | the tasks it reviews |
-//! | PUT | `reviews/<CR>/baseline` | the commit a live review's working copy is compared with (ATM-1123) |
-//! | POST | `reviews/<CR>/decisions` | a reviewer's decision |
-//! | POST | `reviews/<CR>/comments` | a new chain |
-//! | PATCH | `reviews/<CR>/comments/<c>` | a comment's text or resolved box |
-//! | POST | `reviews/<CR>/comments/<c>/replies` | a reply |
-//! | POST | `reviews/<CR>/pokes` | a poke (ATM-611): a nudge its agent answers |
-//! | POST | `reviews/<CR>/reopenings` | an approved or closed review opened again, with why (ATM-1111) |
-//! | POST | `reviews/<CR>/drafts` | a draft of the user's (ATM-612), sent with their next decision |
-//! | PATCH | `reviews/<CR>/drafts/<d>` | a draft's text |
-//! | DELETE | `reviews/<CR>/drafts/<d>` | a draft thrown away |
-//!
-//! And one read here, as the user: `GET reviews/<CR>/drafts`, their drafts (another's are never shown).
-
 use atm_common::Instant;
 use atm_common::json_text::to_json;
 use atm_lib::Project;
@@ -39,9 +17,6 @@ use super::{
 };
 use crate::{send, send_error};
 
-/// `GET …/reviews?q=&status=&author=&reviewer=&task=&branch=`: the reviews the query keeps (`status` repeats; the
-/// others are each their first value), the latest activity first, which need the user. Never cached: a review changes
-/// with each comment.
 pub(super) fn get_reviews(project: &Member, query: &Query) -> Response {
     let first = |name: &str| query.first(name).map(String::from);
     let wanted = ReviewQuery {
@@ -58,7 +33,6 @@ pub(super) fn get_reviews(project: &Member, query: &Query) -> Response {
     }
 }
 
-/// A round's number from the query: none when it isn't given; else a whole number from 1, or why it isn't one.
 fn round_number(query: &Query, name: &str) -> Result<Option<u32>, String> {
     let Some(given) = query.first(name) else {
         return Ok(None);
@@ -71,10 +45,6 @@ fn round_number(query: &Query, name: &str) -> Result<Option<u32>, String> {
         .ok_or_else(|| format!("{name} is a round's number, from 1"))
 }
 
-/// `GET …/reviews/<CR>?round=&against=`: the review's page for one view, the whole change of a round (the latest when
-/// none) or a round against an earlier one. Never cached, as the list, except a live review's page of its working copy
-/// now (ATM-607): tagged from what it is made of (the reviews, the working copy's state, who asks), so the page's poll
-/// gets a 304 without a diff being made while nothing changed.
 pub(super) fn get_review(
     project: &Member,
     review: &ReviewRef,
@@ -100,9 +70,6 @@ pub(super) fn get_review(
     }
 }
 
-/// `GET …/reviews/live?base=` (ATM-628): the working copy against `base` (else `HEAD`) as an unsaved live view, nothing
-/// stored; tagged from the working copy's state as a live review's page is, so the page's poll gets a 304 while it is
-/// the same.
 pub(super) fn get_unsaved_live(project: &Member, query: &Query, request: &HeaderMap) -> Response {
     let base = query.first("base").filter(|b| !b.is_empty());
     let tag = match project.unsaved_live_stamp(base) {
@@ -120,12 +87,10 @@ pub(super) fn get_unsaved_live(project: &Member, query: &Query, request: &Header
     }
 }
 
-/// What a change to `comment` (or a reply to it) left `review` showing, for the page; none when it can't be read.
 fn change_of(project: &Project, review: &ReviewRef, comment: &CommentId) -> Option<ReviewChange> {
     review_pages::review_change(project, review, Some(comment)).ok()
 }
 
-/// The answer to a review request at `now`: 201 with what was made, 200 with what changed, or atm-lib's refusal.
 fn review_answer<T: Serialize>(
     now: Instant,
     made: bool,
@@ -147,7 +112,6 @@ fn review_answer<T: Serialize>(
     }
 }
 
-/// `POST …/reviews`: a review opened (or a draft, or a live review).
 fn post_review(project: &mut Project, body: &RequestBody, now: Instant) -> Response {
     review_answer(
         now,
@@ -157,7 +121,6 @@ fn post_review(project: &mut Project, body: &RequestBody, now: Instant) -> Respo
     )
 }
 
-/// `PATCH …/reviews/<CR>`: the review closed.
 fn patch_review(
     project: &mut Project,
     review: &ReviewRef,
@@ -172,7 +135,6 @@ fn patch_review(
     )
 }
 
-/// `PUT …/reviews/<CR>/tasks`: the tasks it reviews, as a whole.
 fn put_review_tasks(
     project: &mut Project,
     review: &ReviewRef,
@@ -187,7 +149,6 @@ fn put_review_tasks(
     )
 }
 
-/// `PUT …/reviews/<CR>/baseline`: the commit a live review's working copy is compared with (ATM-1123).
 fn put_review_baseline(
     project: &mut Project,
     review: &ReviewRef,
@@ -202,7 +163,6 @@ fn put_review_baseline(
     )
 }
 
-/// `POST …/reviews/<CR>/decisions`: a reviewer's decision (or the user's, overriding who decides).
 fn post_decision(
     project: &mut Project,
     review: &ReviewRef,
@@ -217,7 +177,6 @@ fn post_decision(
     )
 }
 
-/// `POST …/reviews/<CR>/comments`: a new chain.
 fn post_comment(
     project: &mut Project,
     review: &ReviewRef,
@@ -238,7 +197,6 @@ fn post_comment(
     )
 }
 
-/// `PATCH …/reviews/<CR>/comments/<c>`: a comment's text, or its resolved box.
 fn patch_comment(
     project: &mut Project,
     review: &ReviewRef,
@@ -260,7 +218,6 @@ fn patch_comment(
     )
 }
 
-/// `POST …/reviews/<CR>/comments/<c>/replies`: a reply.
 fn post_reply(
     project: &mut Project,
     review: &ReviewRef,
@@ -282,7 +239,6 @@ fn post_reply(
     )
 }
 
-/// `POST …/reviews/<CR>/pokes` (ATM-611): a poke, with an optional message.
 fn post_poke(
     project: &mut Project,
     review: &ReviewRef,
@@ -301,7 +257,6 @@ fn post_poke(
     )
 }
 
-/// `POST …/reviews/<CR>/reopenings` (ATM-1111): an approved or closed review opened again, with why; its header.
 fn post_reopening(
     project: &mut Project,
     review: &ReviewRef,
@@ -316,7 +271,6 @@ fn post_reopening(
     )
 }
 
-/// `GET …/reviews/<CR>/drafts` (ATM-612): the user's drafts on the review, read as the user; never cached.
 pub(super) fn get_drafts(project: &Member, review: &ReviewRef) -> Response {
     let listed = project
         .project_as_user()
@@ -336,7 +290,6 @@ pub(super) fn get_drafts(project: &Member, review: &ReviewRef) -> Response {
     }
 }
 
-/// `POST …/reviews/<CR>/drafts`: a draft.
 fn post_draft(
     project: &mut Project,
     review: &ReviewRef,
@@ -351,7 +304,6 @@ fn post_draft(
     )
 }
 
-/// `PATCH …/reviews/<CR>/drafts/<d>`: a draft's text.
 fn patch_draft(
     project: &mut Project,
     review: &ReviewRef,
@@ -367,7 +319,6 @@ fn patch_draft(
     )
 }
 
-/// `DELETE …/reviews/<CR>/drafts/<d>`: a draft thrown away; its body, if any, an empty object.
 fn delete_draft(
     project: &mut Project,
     review: &ReviewRef,
@@ -403,7 +354,6 @@ pub fn is_reviews_path(path: &str) -> bool {
     )
 }
 
-/// One of the routes of the table above.
 enum Route {
     OpenReview,
     CloseReview(ReviewRef),
@@ -420,8 +370,6 @@ enum Route {
     RemoveDraft(ReviewRef, CommentId),
 }
 
-/// The route for `method` on `resource` (past `reviews`): a resource no route has is 404, one the method isn't for
-/// 405.
 fn route(method: &Method, resource: &[&str]) -> Result<Route, (StatusCode, &'static str)> {
     let review = |cr: &str| ReviewRef(cr.to_string());
     let comment = |c: &str| CommentId(c.to_string());
@@ -484,7 +432,6 @@ pub fn serve_review_change(
         return send_error(StatusCode::NOT_FOUND, "unknown workspace");
     };
     let now = now_in(&workspace);
-    // As the user at the machine, never an agent's identity
     let member = project_id(p).and_then(|p| workspace.member(&p));
     let mut project = match member.and_then(|m| m.project_as_user()) {
         Ok(project) => project,

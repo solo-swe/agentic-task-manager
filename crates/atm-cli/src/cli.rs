@@ -1,10 +1,3 @@
-//! atm's command line: the command tree of docs/improving-atm-cli-ergonomics.md, parsed with clap, rendered as text or
-//! `--json`, with atm's exit codes. Its commands call atm-lib (which opens the project), never the store.
-//!
-//! Its layout is docs/porting-to-rust.md's (T-415). This file holds the root of the tree, the options of the whole
-//! tree, the dispatch and the exit codes (§2); the commands are in `commands/`, and the process (its thread, arguments,
-//! current folder and output's settings) is `main.rs`'s.
-
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
@@ -49,7 +42,6 @@ pub struct Cli {
     #[arg(short = 'j', long = "json", global = true)]
     pub json: bool,
 
-    /// Don't execute, just show what would be done
     #[arg(short = 'n', long = "dry-run", global = true)]
     dry_run: bool,
 
@@ -70,145 +62,98 @@ pub struct Cli {
 }
 
 #[derive(Debug, Subcommand)]
-#[allow(clippy::large_enum_variant)] // reason: the command line is parsed once per process, so its size doesn't matter
+#[allow(
+    clippy::large_enum_variant,
+    reason = "the command line is parsed once per process, so its size doesn't matter"
+)]
 enum Command {
-    /// Task lifecycle commands
     Task(TaskGroup),
-    /// The work loop
     #[command(subcommand)]
     Loop(LoopCommand),
-    /// Claim lifecycle
     #[command(subcommand)]
     Claim(ClaimCommand),
-    /// Code reviews recorded in the project (CR-1, CR-2, …): open, comment, reply, decide
     #[command(subcommand)]
     Review(ReviewCommand),
-    /// Version control integration
     #[command(subcommand)]
     Vcs(VcsCommand),
-    /// What is behind the project's code: the tasks, review rounds and comments behind its lines
     #[command(subcommand)]
     Code(CodeCommand),
-    /// Release management
     #[command(subcommand)]
     Release(ReleaseCommand),
-    /// Component management
     #[command(subcommand)]
     Component(ComponentCommand),
-    /// The tasks' labels
     #[command(subcommand)]
     Label(LabelCommand),
-    /// The project's inbox: what a person notes for later, triaged into tasks (IN-1, IN-2, …)
     #[command(subcommand)]
     Inbox(InboxCommand),
-    /// Where the project stands, at a glance: the active sprint, the progress, and what is in progress, in review and
-    /// blocked (`atm project status` is the long report)
     Status,
-    /// Project-level config
     #[command(subcommand)]
     Project(ProjectCommand),
-    /// Sprint management
     #[command(subcommand)]
     Sprint(SprintCommand),
-    /// The workspaces: named lists of projects the dashboard shows
     #[command(subcommand)]
     Workspace(WorkspaceCommand),
-    /// Your machines, whose projects a workspace here can list (reached over SSH; the app shows them)
     #[command(subcommand)]
     Machine(MachineCommand),
-    /// The task files' maintenance
     #[command(subcommand)]
     Db(DbCommand),
-    /// Sync the project's data with its remote now (a project on sidedb: its tasks and reviews; on the task files, git
-    /// carries them)
     Sync,
-    /// Validate tasks.json: schema, vocabularies, dependencies.
     Doctor {
-        /// Also warn about missing files
         #[arg(long)]
         files: bool,
     },
-    /// Run the dashboard server in the background.
     Service {
-        /// start, stop or status; install or uninstall its start at login
         #[arg(default_value = "start", value_parser = ["start", "stop", "status", "install", "uninstall"])]
         action: String,
-        /// Also open the dashboard in the browser
         #[arg(long)]
         open: bool,
-        /// Show all projects overview
         #[arg(long)]
         all: bool,
-        /// The port to try first
         #[arg(long, default_value_t = atm_common::dashboard::DEFAULT_PORT)]
         port: u16,
-        /// The project to show
         #[arg(long)]
         dir: Option<String>,
-        /// Only restart if dashboard is older
         #[arg(long)]
         refresh: bool,
     },
-    /// The dashboard server itself (what `atm service` starts).
     #[command(name = "_serve", hide = true)]
     Serve {
-        /// The user's atm folder
         home: PathBuf,
-        /// The first port to try
         port: u16,
     },
-    /// Print the line that turns on shell completion (add it to your shell's startup file).
     Completion {
-        /// bash, zsh, fish or powershell
         #[arg(value_enum)]
         shell: commands::completion::Shell,
     },
-    /// Install atm's skills where your agent harnesses read them (Claude Code, Codex, Copilot, Cursor, OpenCode,
-    /// Gemini CLI, Antigravity)
     #[command(subcommand)]
     Agents(AgentsCommand),
-    /// Show the list of commands.
     Help,
-    /// Reference for agents, for this version of atm: the rules, the commands, the states, claims, the task fields.
     Docs {
-        /// The topic to print; without one, the list of topics
         topic: Option<String>,
     },
-    /// Print atm's version.
     Version,
-    /// Hold the task folder's lock for a while (for the lock's tests).
     #[command(name = "_lock-test", hide = true)]
     LockTest {
-        /// How long to hold it, in seconds
         #[arg(default_value_t = 0.0)]
         seconds: f64,
     },
-    /// Renew a claim while a shell lives (what `atm claim hold` leaves behind).
     #[command(name = "_claim-watch", hide = true)]
     ClaimWatch(WatchArgs),
 }
 
 impl Command {
-    /// Whether its `--agent` is a filter, not who runs it (ATM-679, audit C13): `task list --agent`, the old name of
-    /// `--started-by`. Its caller is the one running it, whose claims it renews.
     fn agent_is_a_filter(&self) -> bool {
         matches!(self, Command::Task(group) if group.is_list())
     }
 
-    /// Whether running it renews the caller's own claims (T-439): not the commands that work on no project, nor the
-    /// heartbeat and the watcher, which renew their own.
     fn renews_claims(&self) -> bool {
         self.refreshes_server() && !matches!(self, Command::Claim(ClaimCommand::Heartbeat { .. }))
     }
 
-    /// Whether an agent running it is reminded that it isn't watching its reviews (ATM-642): the commands it works
-    /// with, not the watch or a wait on a review (they are the watching), nor the hook's heartbeat.
     fn reminds_to_watch(&self) -> bool {
         self.renews_claims() && !matches!(self, Command::Review(ReviewCommand::Listen(_)))
     }
 
-    /// Whether running it first brings an outdated dashboard server along (after an update, the first atm command
-    /// restarts it on the new dashboard): every command that works on a project, the hook's heartbeat too.
     fn refreshes_server(&self) -> bool {
         !matches!(
             self,
@@ -225,28 +170,20 @@ impl Command {
     }
 }
 
-/// Every atm command an agent runs renews that agent's live claims, so they last while it works, in any harness, with
-/// no hook (T-439, docs/porting-to-rust.md §4). As `claim heartbeat --auto`: only claims whose last renewal is ten
-/// minutes old, so most commands only read. Not for a command run as someone else (`--agent`), and never in the way of
-/// the command itself: in a folder of its own, so the command opens its project afresh.
 fn renew_own_claims(folder: &mut commands::WorkingFolder) {
-    // No project here, or one atm can't read: the command says so itself
     if let Ok(project) = folder.project_as(None) {
         let _ = atm_lib::claims::renew_due_claims(project);
     }
 }
 
-/// An error as `--json` reports it, on stderr.
 #[derive(serde::Serialize)]
 struct ErrorAnswer<'a> {
     error: &'a str,
     code: u8,
 }
 
-/// An error as atm reports it: `atm: <message>` on stderr, or `{"error", "code"}` with `--json`.
 fn report(message: &str, code: u8, as_json: bool) {
     if as_json {
-        // Exactly, as print_json prints
         output::err(
             &(to_json(&ErrorAnswer {
                 error: message,
@@ -274,17 +211,12 @@ pub fn leading_dir(args: &[OsString]) -> (Option<OsString>, &[OsString]) {
     }
 }
 
-/// Whether the line asks for JSON (`--json` or `-j` before any `--`): errors are reported as JSON then, even those
-/// clap finds before it knows the options.
 fn wants_json(args: &[OsString]) -> bool {
     args.iter()
         .take_while(|a| *a != "--")
         .any(|a| a == "--json" || a == "-j")
 }
 
-/// What clap found wrong with the line, in clap's words, as atm reports errors: `atm: <message>` and clap's tip and
-/// usage line on stderr, or `{"error", "code"}` with `--json`. Help (`--help`, or a command or group given without
-/// what it needs, `atm` alone) goes to stdout. Returns the exit code: 0 for help, else 2.
 fn parse_error(e: &clap::Error, as_json: bool) -> u8 {
     match e.kind() {
         ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
@@ -300,7 +232,6 @@ fn parse_error(e: &clap::Error, as_json: bool) -> u8 {
     let rendered = e.render().to_string();
     let text = rendered.strip_prefix("error: ").unwrap_or(&rendered);
     if as_json {
-        // The message without the tip and the usage: its first paragraph, on one line
         let first = text.split("\n\n").next().unwrap_or_default();
         let message: Vec<&str> = first
             .lines()
@@ -379,9 +310,7 @@ pub fn run(cli: Cli, args: &[OsString], folder: &mut commands::WorkingFolder) ->
     {
         let _ = commands::maintenance::DashboardService::of(runtime).refresh();
     }
-    // Run as someone else: `--agent`, unless the command's `--agent` is a filter (ATM-679)
     let other = as_someone_else(args) && !cli.command.agent_is_a_filter();
-    // An agent harness's session never acts as a person (ATM-660): `--agent` (unless it is a filter) or ATM_AGENT
     let named = agent_arg(args).filter(|_| !cli.command.agent_is_a_filter());
     if let Ok(runtime) = folder.runtime()
         && let Err(error) = atm_lib::actor::check_named(runtime, named.as_deref(), folder.path())
@@ -407,11 +336,7 @@ pub fn run(cli: Cli, args: &[OsString], folder: &mut commands::WorkingFolder) ->
     code
 }
 
-/// An agent that runs a command with a review of its work open and no watch of its reviews running is told so, once
-/// in a while, on stderr (ATM-642, `review_listen::reminder`): comments, pokes and decisions would go unseen. After
-/// the command, so its own output comes first; never with `--agent` (run as someone else), never in its way.
 fn remind_to_watch(folder: &mut commands::WorkingFolder) {
-    // No one to remind, or nowhere to look
     let found = folder
         .actor(None)
         .and_then(|me| folder.project().map(|project| (me, project)));
@@ -421,20 +346,15 @@ fn remind_to_watch(folder: &mut commands::WorkingFolder) {
     for line in atm_lib::review_listen::reminder(project, &me) {
         esay!(project, "atm: {line}");
     }
-    // What it was told and hasn't read, on every command until it reads it (ATM-708): a watch's lines that went to a
-    // file it never opened are still in front of it
     if let Some(line) = atm_lib::review_listen::unread_line(project, &me) {
         esay!(project, "atm: {line}");
     }
 }
 
-/// Whether a command is run as someone else (`--agent`, before any `--`); the caller decides from the parsed command
-/// whether its `--agent` is a filter instead ([`Command::agent_is_a_filter`]).
 fn as_someone_else(args: &[OsString]) -> bool {
     agent_arg(args).is_some()
 }
 
-/// The name `--agent` gives (before any `--`): `--agent NAME` or `--agent=NAME`; an empty one when it has none.
 fn agent_arg(args: &[OsString]) -> Option<String> {
     let args: Vec<String> = args
         .iter()
@@ -450,8 +370,6 @@ fn agent_arg(args: &[OsString]) -> Option<String> {
     })
 }
 
-/// Run one command in `cwd`: its exit code when it ends without an error (`agents install` ends with 1 when it left a
-/// folder alone, `loop next` with 3 when no task is available).
 fn dispatch(
     command: Command,
     ctx: Context,

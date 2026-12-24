@@ -1,5 +1,3 @@
-//! A record read leniently: a field of the wrong type reads as absent, its known fields are its declaration's.
-
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 

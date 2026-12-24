@@ -1,5 +1,3 @@
-//! `atm agents` (T-442): atm's skills, installed where the agent harnesses read them.
-
 use std::path::{Path, PathBuf};
 
 use atm_common::Result;
@@ -12,7 +10,6 @@ use super::{Context, WorkingFolder, print_json};
 /// Where the skills go: the user's folder, or this project's.
 #[derive(Debug, Args)]
 pub struct Scope {
-    /// This project's folder (copied, to commit), not your own
     #[arg(long)]
     project: bool,
 }
@@ -23,13 +20,10 @@ pub enum AgentsCommand {
     /// Put atm's skills, this version's, where the harness reads them: linked to atm's folder (copied with --copy or
     /// --project). Prints every path it wrote; never replaces a folder atm didn't write.
     Install {
-        /// Only this harness (claude, agents, antigravity) or the one a tool reads (codex, copilot, cursor, opencode,
-        /// gemini); without it, Claude Code's and the shared ~/.agents/skills, and those of the tools found here
         #[arg(long)]
         harness: Option<String>,
         #[command(flatten)]
         scope: Scope,
-        /// Copy the skills instead of linking them
         #[arg(long)]
         copy: bool,
     },
@@ -41,7 +35,6 @@ pub enum AgentsCommand {
     },
     /// Remove exactly what `atm agents install` wrote, and nothing else.
     Uninstall {
-        /// Only this harness (claude, agents, antigravity) or the one a tool reads; all of them without it
         #[arg(long)]
         harness: Option<String>,
         #[command(flatten)]
@@ -76,8 +69,6 @@ pub enum HooksAction {
     },
 }
 
-/// Claude Code's settings file for `atm agents hooks`: with `--project`, the one at the project's root (Claude Code
-/// reads `.claude/` there), else the user's.
 fn hooks_file(scope: &Scope, folder: &mut WorkingFolder) -> Result<PathBuf> {
     let cwd = folder.path();
     let project = if scope.project {
@@ -141,7 +132,6 @@ fn run_hooks(action: HooksAction, ctx: Context, folder: &mut WorkingFolder) -> R
     Ok(0)
 }
 
-/// The project's folder for `--project`: where the task folder is (the working copy), else `cwd`.
 fn project_dir(scope: &Scope, folder: &mut WorkingFolder) -> Result<Option<PathBuf>> {
     if !scope.project {
         return Ok(None);
@@ -152,8 +142,6 @@ fn project_dir(scope: &Scope, folder: &mut WorkingFolder) -> Result<Option<PathB
     ))
 }
 
-/// One skill folder's report of `atm agents status`, for people: where it is, the harnesses found here that read a
-/// folder several share, those that list atm's skills twice, and each skill's state.
 fn status_lines(f: &FolderSkills) -> Vec<String> {
     let here = if f.detected {
         "installed here"
@@ -274,21 +262,18 @@ pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) -> 
     }
 }
 
-/// `atm agents hooks status --json`: the settings file, and the events atm's hook is on there.
 #[derive(Serialize)]
 struct HooksStatus<'a> {
     file: &'a str,
     events: &'a [String],
 }
 
-/// `atm agents install --json`: what was written, and what was refused.
 #[derive(Serialize)]
 struct SkillsInstall<'a, W, R> {
     written: &'a W,
     refused: &'a R,
 }
 
-/// `atm agents uninstall --json`: what was removed.
 #[derive(Serialize)]
 struct SkillsRemoval<'a, R> {
     removed: &'a R,

@@ -11,8 +11,6 @@ import {
   type Folder,
 } from '../../src/lib/document-list';
 
-// The Documents page's list (lib/document-list.ts, ATM-766): its address, the search, Recent and the tree
-
 const doc = (
   path: string,
   title = fileName(path),
@@ -64,7 +62,6 @@ describe('Recent', () => {
       doc('c.md', 'C', '2026-11-20T10:00:00Z'),
     ];
     expect(byRecent(docs).map((d) => d.path)).toEqual(['a.md', 'b.md', 'c.md', 'old.md']);
-    // The listing as it was
     expect(docs[0].path).toBe('b.md');
   });
 });

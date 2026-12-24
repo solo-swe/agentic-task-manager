@@ -1,5 +1,3 @@
-//! `atm vcs`: version control: commit, pr, pushed, repository.
-
 use atm_common::PathText;
 use atm_common::quote::quoted;
 use atm_common::{Error, Instant, ProjectPath, Result};
@@ -19,56 +17,42 @@ use super::{Context, WorkingFolder, joined, print_json};
 pub enum VcsCommand {
     /// Commit exactly the named files plus tasks.json, and record the commit.
     Commit {
-        /// The task ID
         task_id: String,
-        /// A file the task changed (repeatable)
         #[arg(long)]
         file: Vec<String>,
-        /// Every change under a folder (repeatable)
         #[arg(long = "dir")]
         dir: Vec<String>,
-        /// The commit message
         #[arg(long)]
         message: Option<String>,
-        /// Record this existing commit instead
         #[arg(long)]
         record: Option<String>,
-        /// Who you are
         #[arg(long)]
         agent: Option<String>,
     },
     /// Record the PR that contains the tasks.
     Pr {
-        /// Task IDs
         #[arg(required = true, value_name = "IDS")]
         ids: Vec<String>,
-        /// The PR number
         #[arg(long)]
         number: Option<i64>,
-        /// The PR's URL
         #[arg(long)]
         url: Option<String>,
-        /// Who you are
         #[arg(long)]
         agent: Option<String>,
     },
     /// Record that a PR was merged, on the tasks it contains; without --pr, a direct push to the base branch. Either
     /// way, the keys of tasks now on the base branch become final.
     Pushed {
-        /// The PR number (none: a direct push)
         #[arg(long)]
         pr: Option<i64>,
-        /// When it was merged (ISO 8601 UTC)
         #[arg(long)]
         at: Option<String>,
-        /// Who you are
         #[arg(long)]
         agent: Option<String>,
     },
     /// Record a history rewrite the VCS's rewrite hook reports (git's post-rewrite: its old and new commit pairs on
     /// standard input), so review comments on the old commits follow them. Run by the hook `atm db init` installs.
     Rewritten {
-        /// What rewrote history: amend or rebase
         #[arg(value_parser = ["amend", "rebase"])]
         edit: String,
     },
@@ -79,12 +63,9 @@ pub enum VcsCommand {
     },
     /// Print or set the repository's web address.
     Repository {
-        /// An http(s) URL or git remote
         url: Option<String>,
-        /// Move recorded PR links from this address
         #[arg(long = "from")]
         old: Option<String>,
-        /// Who you are
         #[arg(long)]
         agent: Option<String>,
     },
@@ -95,13 +76,11 @@ pub enum VcsCommand {
 pub enum HooksCommand {
     /// Install the hook again: rewrite (git's post-rewrite, so review comments follow amends and rebases).
     Install {
-        /// The hook: rewrite
         #[arg(value_parser = ["rewrite"])]
         hook: String,
     },
 }
 
-/// What installing the rewrite hook did, in a line (none when it was current already).
 pub(super) fn rewrite_hook_line(hook: &RewriteHook) -> Option<String> {
     let path = hook.folder.join("post-rewrite").shown();
     let committed = if hook.committed {
@@ -125,12 +104,10 @@ pub(super) fn rewrite_hook_line(hook: &RewriteHook) -> Option<String> {
     Some(line)
 }
 
-/// A required option, missing: as Click words it.
 fn missing(option: &str) -> Error {
     Error::Invalid(format!("Missing option '{option}'."))
 }
 
-/// `--at`'s time, when a PR was merged, or why it isn't one
 fn merge_time(text: &str) -> Result<Instant> {
     Instant::parse(text).ok_or_else(|| {
         Error::Invalid(format!(
@@ -144,7 +121,6 @@ fn dry_run(folder: &mut WorkingFolder, parts: &[String]) {
     say!(folder, "[dry-run] would run: {}", parts.join(" "));
 }
 
-/// `--flag value` for each value given.
 fn flags(parts: &mut Vec<String>, flag: &str, values: &[&String]) {
     parts.extend(
         values
@@ -158,7 +134,7 @@ fn flags(parts: &mut Vec<String>, flag: &str, values: &[&String]) {
 ///
 /// # Errors
 /// What atm-lib or git refuses.
-#[allow(clippy::too_many_lines)] // reason: one arm per command
+#[allow(clippy::too_many_lines, reason = "one arm per command")]
 pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
         VcsCommand::Commit {
@@ -181,7 +157,6 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
             }
             let cwd = folder.path();
             let project = folder.project_as(agent.as_deref())?;
-            // A key, an earlier prefix, an alias or a UUID (ADR-007 §5)
             let task_id = project.resolve_task(&task_id)?;
             let vcs = project.vcs();
             let vcs = vcs.as_ref();
@@ -256,8 +231,6 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
             at,
             agent,
         } => {
-            // A direct push: nothing to record on the tasks. It made keys final before ADR-009 (ATM-623); keys are
-            // plain from creation now, so it changes nothing, and stays for skills installed before
             let _ = agent;
             if at.is_some() {
                 return Err(Error::Invalid(
@@ -442,33 +415,28 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
     Ok(())
 }
 
-/// `atm vcs pr --json`: the tasks recorded in the pull request, and it.
 #[derive(Serialize)]
 struct PullRequestRecord<'a, T, N> {
     tasks: &'a T,
     pr: PullRequestLink<'a, N>,
 }
 
-/// A pull request as `atm vcs pr` names it.
 #[derive(Serialize)]
 struct PullRequestLink<'a, N> {
     number: N,
     url: &'a str,
 }
 
-/// `atm vcs pushed --json` without a pull request: no task recorded.
 #[derive(Serialize)]
 struct PushRecord {
     tasks: Vec<String>,
 }
 
-/// `atm vcs repository --json`: the project's repository address, if it has one.
 #[derive(Serialize)]
 struct RepositoryAddress<'a, T> {
     repository: &'a T,
 }
 
-/// `atm vcs repository URL --json`: the address set, and how many PR links moved to it.
 #[derive(Serialize)]
 struct RepositoryChange<'a, T, N> {
     repository: &'a T,

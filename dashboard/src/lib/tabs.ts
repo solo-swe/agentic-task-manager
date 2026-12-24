@@ -1,9 +1,3 @@
-// The selected dashboard view lives in the address (/projects/<id>/kanban, lib/address.ts) so it survives reloads and
-// can be shared. The address's other parameters are kept.
-//
-// The page shows its views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2): `PROJECT_TABS` and
-// `ALL_TABS`, in their default order. The items (`PROJECT_ITEM_VIEWS`, `ALL_ITEM_VIEWS`) still group them for the
-// app's tab titles and its New Tab chooser, until the sidebar's Projects section replaces them (ATM-904).
 import { addressParams, formatAddress, type Item, type OverviewTab } from './address';
 import { FILTER_GROUPS } from './filters';
 
@@ -99,7 +93,6 @@ export const PROJECT_ITEM_VIEWS: Record<Item, readonly ViewId[]> = {
   overview: ['project'],
   inbox: ['inbox'],
   tasks: ['kanban', 'list', 'graph'],
-  // Its Timeline (ATM-817): the project's history and what's planned, on one time axis; a tab of its own (ATM-827)
   timeline: ['timeline'],
   reviews: ['reviews'],
   documents: ['documents'],
@@ -110,14 +103,11 @@ export const PROJECT_ITEM_VIEWS: Record<Item, readonly ViewId[]> = {
 export const ALL_ITEM_VIEWS: Partial<Record<Item, readonly OverviewTab[]>> = {
   overview: ['projects'],
   tasks: ['board', 'list'],
-  // Its Timeline (ATM-818): each project's sprints and releases, under their open tasks summed; its own tab (ATM-827)
   timeline: ['timeline'],
   reviews: ['reviews'],
   analysis: ['progress', 'agents'],
 };
 
-/** The project view each of All projects' tabs is, every project's at once: its name and icon are that view's (the
- * board's id stays `board`, so /board links and saved tabs still work, T-266) */
 const OVERVIEW_VIEW = {
   projects: 'project',
   board: 'kanban',
@@ -186,8 +176,6 @@ export function namesView(address: string): boolean {
 export function withView(address: string, view: ViewId): string {
   const params = addressParams(address);
   params.set('view', view);
-  // The filters and the search (ATM-894) stay on the views they apply to, never another's (the Reviews list reads its
-  // own `q` and `status`)
   if (!SPRINT_VIEWS.has(view)) for (const key of [...FILTER_GROUPS, 'q']) params.delete(key);
   return formatAddress(params);
 }

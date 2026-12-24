@@ -1,7 +1,3 @@
-//! A git that answers from a script, for the unit tests of what atm asks git and makes of its answers (its
-//! `scripted-git` feature, in a dev-dependency only): each command's answer by its arguments, and every command asked
-//! recorded with its folder, environment and input.
-
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -24,12 +20,9 @@ pub struct ScriptedGit {
     asked: Mutex<Vec<AskedCommand>>,
 }
 
-/// How a scripted command is matched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Match {
-    /// By all its arguments.
     Whole,
-    /// By its first arguments.
     Start,
 }
 

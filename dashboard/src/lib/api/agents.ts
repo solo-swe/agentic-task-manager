@@ -1,6 +1,3 @@
-// Connecting the user's agents from the atm app (T-458): the app's `agents_status` and `connect_agents` commands, the
-// same atm-lib code as `atm agents status` and `atm agents install`. They have no REST route: atm serve never writes
-// into the user's harness folders, so in the browser the dialog shows the command to run instead.
 import { invoke } from '@tauri-apps/api/core';
 import type { FolderSkills, SkillInstallReport } from '$generated/api';
 

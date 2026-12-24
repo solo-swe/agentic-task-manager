@@ -1,12 +1,3 @@
-//! A code review as ADR-018 models it (§3, §4.1): a task, the commit its work starts from (its baseline), and rounds,
-//! each one commit and its author's note. Where a round starts is derived (the round before's commit, or the baseline
-//! for round 1), and so is every diff a view shows: a [`DiffRecipe`], never stored.
-//!
-//! A layer with no I/O (ADR-018 §11.1): it reads version control only through the [`VersionControl`] it is given, and
-//! the time only as the [`Instant`] it is told, so all of it runs in a unit test on atm-vcs's fake repository.
-//!
-//! The ADR's `RepoPath` is atm-common's [`atm_common::ProjectPath`], the path version control already names files by.
-
 use std::fmt;
 use std::num::NonZeroU32;
 
@@ -145,7 +136,6 @@ impl RoundNumber {
         Self::new(self.0.get() - 1)
     }
 
-    /// Its place in a review's list of rounds, numbered from 1 with no gaps.
     fn index(self) -> usize {
         self.0.get() as usize - 1
     }
@@ -191,7 +181,6 @@ impl Increment {
     }
 }
 
-// By hand: a derived comparison can't compare a boxed trait object in place
 impl PartialEq for Increment {
     fn eq(&self, other: &Self) -> bool {
         self.version.same_as(&*other.version)
@@ -201,7 +190,6 @@ impl PartialEq for Increment {
     }
 }
 
-// By hand: a derived comparison can't compare a boxed trait object in place
 impl PartialEq for RoundContent {
     fn eq(&self, other: &Self) -> bool {
         self.number == other.number
@@ -261,14 +249,11 @@ pub struct CodeReview {
     /// The submodule whose repository its commits are in, by its folder (CR-520 c18: a review opened inside one);
     /// none for the project's own. One for the whole review: rounds of two repositories don't compare.
     pub submodule: Option<ProjectPath>,
-    /// Where its work starts, round 1's start: a commit for every review atm opens now; no files, for an old review
-    /// of files reviewed whole.
     baseline: Box<dyn CodeVersion>,
     rounds: Vec<Round>,
     chains: Vec<Chain>,
 }
 
-// By hand, as `Round`'s: its baseline is a boxed version
 impl PartialEq for CodeReview {
     fn eq(&self, other: &Self) -> bool {
         self.identity == other.identity
@@ -405,7 +390,6 @@ impl CodeReview {
         self.identity = ReviewIdentity::numbered(self.identity.id.clone(), number);
     }
 
-    /// Its chains, to change or remove one in place (a store's edit or removal of a comment).
     pub(crate) fn chains_mut(&mut self) -> &mut Vec<Chain> {
         &mut self.chains
     }
@@ -444,8 +428,6 @@ impl CodeReview {
                 self.identity.reference
             )));
         }
-        // After a round that named no commit, a round comes after the commit that round's change was taken against;
-        // after files reviewed whole, which are on no commit, any commit does
         if let Some(point) = start.history_point()
             && !vcs.is_ancestor(&point.rev(), &commit.rev())?
         {
@@ -464,7 +446,6 @@ impl CodeReview {
             },
             at,
         });
-        // The round just added, at its number's place
         Ok(&self.rounds[number.index()])
     }
 
@@ -573,7 +554,6 @@ impl CodeReview {
             .map_or(RoundNumber::FIRST, |r| r.content.number.next())
     }
 
-    /// Where round `n` starts, for a round the review has or the next one.
     fn start(&self, n: RoundNumber) -> &dyn CodeVersion {
         match n.previous() {
             None => &*self.baseline,

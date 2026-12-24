@@ -1,6 +1,3 @@
-//! A local record in memory ([`LocalRecord`], ATM-1079): the memory scheme's projects', for tests. Clones share it, as
-//! every open of a memory project is the same project.
-
 use std::sync::{Arc, Mutex};
 
 use atm_common::{CoordinationRecord, Result, Revision};
@@ -55,12 +52,10 @@ impl LocalRecord for MemoryLocalRecord {
         Some(Revision::counted(lock(&self.0).writes))
     }
 
-    /// Nothing to lock: one test's project is changed by one command at a time.
     fn hold(&self) -> Result<LocalChange> {
         Ok(LocalChange::new(self.read(), None))
     }
 
-    /// A change is kept and counted, and each subscriber told, on the writer's thread.
     fn write(&self, change: LocalChange) -> Result<()> {
         if !change.changed() {
             return Ok(());

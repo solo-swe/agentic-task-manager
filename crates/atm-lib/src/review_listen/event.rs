@@ -1,6 +1,3 @@
-//! What the listeners tell (§3.9): a comment heard, a decision, and what a wait ends with. Printed one object a line
-//! with `--json` (I30), and in words for people and for the agent's hook.
-
 use atm_common::review::{ChainId, CommentId, ReviewRef};
 use atm_common::{Instant, TaskHandle};
 use serde::Serialize;
@@ -38,12 +35,14 @@ pub enum Arrival {
 }
 
 impl Arrival {
-    #[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's skip_serializing_if passes a reference
+    #[allow(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's skip_serializing_if passes a reference"
+    )]
     fn is_here(&self) -> bool {
         *self == Self::Here
     }
 
-    /// ` (upstream: pull first)`, or nothing.
     fn note(self) -> &'static str {
         match self {
             Self::Here => "",
@@ -80,8 +79,6 @@ pub struct HeardComment {
 }
 
 impl HeardComment {
-    /// `comment` of `chain` in review `review`, answering `reply_to`, about the agent's `task`: where it was made as
-    /// atm serves its chain's anchor.
     pub(super) fn of(
         review: &ReviewIdentity,
         chain: &Chain,
@@ -109,7 +106,6 @@ impl HeardComment {
         }
     }
 
-    /// ` (T-1)`, or nothing.
     fn task_part(&self) -> String {
         self.task
             .as_ref()
@@ -209,8 +205,6 @@ pub enum ReviewEvent {
 }
 
 impl ReviewEvent {
-    /// The same comment or decision, heard on the shared branch (ATM-1159); none for a takeover, which a watch tells
-    /// only once it is pulled.
     pub(super) fn upstream(self) -> Option<Self> {
         match self {
             Self::Comment(c) => Some(Self::Comment(HeardComment {

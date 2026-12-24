@@ -4,10 +4,6 @@
   import type { ThreadFolds } from './thread-folds.svelte';
   import type { PlacedChain } from './types';
 
-  // A review page's chains on its files (ATM-745, from ReviewPage; in its threads since ATM-1136): all of them, the
-  // open ones or the resolved ones, as the toggle by the Conversation heading says (CR-487 c12), each where it was made
-  // (a drifted one at its own lines), with a link there. The review's own are the conversation's, above it (CR-487 c2:
-  // never listed twice)
   let {
     chains,
     filter = 'all',
@@ -17,15 +13,10 @@
     folds,
     you = '',
   }: {
-    /** The review's chains, the reader's drafts among them: those on its files are listed */
     chains: PlacedChain[];
-    /** Which threads are collapsed (ATM-1137): the review's */
     folds?: ThreadFolds;
-    /** The reader, for whether a thread waits on them */
     you?: string;
-    /** Which are listed: the page's */
     filter?: ChainFilter;
-    /** A chain's link to where it was made: its file's diff */
     onwhere: (chain: PlacedChain) => void;
     onreply: (to: string, body: string) => void;
     onresolve: (comment: string, resolved: boolean) => void;
@@ -33,7 +24,6 @@
 
   const onFiles = $derived(chains.filter((c) => !!c.anchor.path));
   const listed = $derived(filterChains(onFiles, filter));
-  /** A chain as the tab shows it: where it was made (a drifted one at its own lines) */
   const asMade = (c: PlacedChain) => ({
     ...c,
     anchor: { ...c.anchor, lines: c.placed ?? c.drifted?.lines ?? c.anchor.lines },

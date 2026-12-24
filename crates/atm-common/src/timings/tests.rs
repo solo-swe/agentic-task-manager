@@ -1,5 +1,3 @@
-//! A phase's time, said as one line when timings are on and not at all when they are off.
-
 use std::time::Duration;
 
 use super::{phase, timing_line, timings_on};
@@ -28,7 +26,6 @@ fn a_phase_is_said_only_when_timings_are_on() {
     assert!(line.ends_with(" ms\n"), "{line}");
 }
 
-/// The unit tests run without `ATM_TIMINGS`: a dropped phase says nothing
 #[test]
 fn without_the_variable_timings_are_off() {
     assert!(!timings_on());

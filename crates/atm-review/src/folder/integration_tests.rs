@@ -1,6 +1,3 @@
-//! The folder store with git and the file system's watcher, for real: worktrees of one clone numbering reviews
-//! together, listed together, a review merged from a worktree listed once, and a subscription told of a change.
-
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,8 +13,6 @@ fn agent() -> Actor {
     Actor::from("claude:0f56a916")
 }
 
-/// The review folder store of the task folder `task_dir`, on the system's clock, asking the machine's git where the
-/// clone counts
 fn on_system_git(task_dir: &Path) -> FileStore {
     FileStore::open(task_dir)
         .unwrap()
@@ -25,7 +20,6 @@ fn on_system_git(task_dir: &Path) -> FileStore {
         .with_git(atm_fs::git::Git::system())
 }
 
-/// Review `title`, of the commits a1…b2 (full IDs, as atm records them: ATM-659), kept in `store`
 fn open(store: &mut FileStore, title: &str) -> ReviewHeader {
     let review = opened(
         title,
@@ -54,7 +48,6 @@ fn worktrees_of_one_clone_never_take_the_same_number_and_are_listed_together() {
     git(&["init", "-q", "-b", "main"], &main);
     git(&["commit", "-q", "--allow-empty", "-m", "start"], &main);
     let wt = dir.path().join("wt");
-    // Relative to `main`: git takes no path in Windows' extended form (`\\?\C:\…`, the test folder's)
     git(&["worktree", "add", "-q", "-b", "agent-2", "../wt"], &main);
 
     let mut here = on_system_git(&main.join(".agentic-task-manager"));
@@ -92,14 +85,12 @@ fn a_review_made_in_a_worktree_merged_into_main_is_listed_once_from_main() {
     git(&["add", "-A"], &main);
     git(&["commit", "-q", "-m", "review"], &main);
     git(&["worktree", "add", "-q", "-b", "agent-2", "../wt"], &main);
-    // The worktree has the same review, committed
     let found = store.listed(&ReviewFilter::default()).unwrap();
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(
         found[0].branch.as_ref().map(atm_common::BranchName::as_str),
         Some("main")
     );
-    // A filter is the stores'
     let none = store
         .listed(&ReviewFilter {
             statuses: vec![Status::Closed],
@@ -121,7 +112,6 @@ fn the_commit_adding_a_review_is_found_in_the_worktree_holding_it() {
     let store = on_system_git(&main.join(".agentic-task-manager"));
     let mut there = on_system_git(&wt.join(".agentic-task-manager"));
     let review = crate::test_support::identity_of(&open(&mut there, "there"));
-    // Not committed yet: none
     assert_eq!(store.added_in(&review), None);
     git(&["add", "-A"], &wt);
     git(&["commit", "-q", "-m", "review"], &wt);

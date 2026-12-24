@@ -1,8 +1,4 @@
 <script lang="ts">
-  // A machine on the Workspaces screen (docs/remote-projects-design.md §4, §6, ATM-1042): how it is reached, its
-  // connection's state, what atm there says it is; Reconnect, Rename and Remove machine, which removes it at once (its
-  // projects leave this app's workspaces, nothing on the machine changes: adding it back is one step); and the
-  // workspaces that list its projects.
   import { machineName, stateWord, machineLine } from '../machine-uses';
   import { navigate } from '../navigation';
   import { dashboard } from '../state.svelte';
@@ -22,7 +18,6 @@
     return found ? workspaceName(found) : workspace;
   };
 
-  // What atm there is, asked once it is connected
   $effect(() => {
     if (connected && !machineList.facts[id]) void machineList.ask(id);
   });
@@ -38,7 +33,6 @@
     renaming = false;
     if (machine && name.trim() && name.trim() !== machineName(machine)) {
       await machineList.rename(id, name);
-      // Its projects' marks carry the new name
       void dashboard.loader.reload();
     }
   }

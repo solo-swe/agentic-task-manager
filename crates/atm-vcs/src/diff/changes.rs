@@ -1,7 +1,3 @@
-//! A diff as what it did to each file (ADR-018 §4.2, §4.5.1): added, deleted, modified or renamed, and its hunks, as
-//! a view's [`DiffOptions`](super::DiffOptions) make them. Read from git's list of files (`--name-status -z`) and its
-//! patch, which list the same files in the same order.
-
 use atm_common::{Error, ProjectPath, Result};
 use serde::{Deserialize, Serialize};
 
@@ -170,7 +166,6 @@ impl FileChange {
 
 const NO_NEWLINE: &str = "\\ No newline at end of file";
 
-/// One side of a hunk's header, `12,3` (a count of 1 left out: `12`).
 fn hunk_side(text: &str) -> Option<HunkSide> {
     let (start, count) = text.split_once(',').unwrap_or((text, "1"));
     Some(HunkSide {
@@ -179,7 +174,6 @@ fn hunk_side(text: &str) -> Option<HunkSide> {
     })
 }
 
-/// A hunk's header, `@@ -12,3 +12,4 @@ …`: its two sides.
 fn hunk_header(line: &str) -> Result<(HunkSide, HunkSide)> {
     let refuse = || {
         Error::failed(format!(
@@ -196,7 +190,6 @@ fn hunk_header(line: &str) -> Result<(HunkSide, HunkSide)> {
     Ok((old, new))
 }
 
-/// One file's part of git's patch (its `diff --git` line and what follows, up to the next file's): its content.
 fn file_content(section: &[&str]) -> Result<FileContent> {
     if let Some(at) = section.iter().position(|l| *l == "GIT binary patch") {
         return Ok(FileContent::Binary(Some(BinaryPatch::new(
@@ -217,7 +210,6 @@ fn file_content(section: &[&str]) -> Result<FileContent> {
             });
             continue;
         }
-        // Before the first hunk: the file's headers
         let Some(hunk) = hunks.last_mut() else {
             continue;
         };
@@ -246,8 +238,6 @@ fn file_content(section: &[&str]) -> Result<FileContent> {
     Ok(FileContent::Text(hunks))
 }
 
-/// The files of git's `--name-status -z` list: each one's kind, its paths as `shown` makes them (a submodule's under
-/// its folder).
 fn kinds(listed: &str, shown: &dyn Fn(&str) -> String) -> Result<Vec<ChangeKind>> {
     let path = |field: Option<&str>| -> Result<ProjectPath> {
         let field =
@@ -264,7 +254,6 @@ fn kinds(listed: &str, shown: &dyn Fn(&str) -> String) -> Result<Vec<ChangeKind>
             Some(("D", _)) => ChangeKind::Deleted {
                 path: path(fields.next())?,
             },
-            // A change of type (a file made a link) is a change of the file
             Some(("M" | "T", _)) => ChangeKind::Modified {
                 path: path(fields.next())?,
             },

@@ -32,7 +32,6 @@ import { loadTally } from './tally';
 import { forgetSavedViews } from './view-store';
 
 const RELOAD_SPIN_MS = 400;
-/** How long the list waits for a machine's projects (ATM-1039): one slower, or away, shows its last answer */
 const REMOTE_LIST_MS = 3000;
 
 /** A project's validators, kept with it (T-525) so the load after going back to it asks only what changed */
@@ -57,30 +56,19 @@ export class PageLoader {
    * document viewer asks for its file again on one started after it last did, never on a navigation's load */
   reloadedAt = $state(0);
 
-  // The last answers' ETag / Last-Modified: a poll asks whether they changed, and skips the work when they haven't
   #tasks: Validators | undefined;
   #projects: Validators | undefined;
-  /** The old per-project views are removed on the first load (ATM-894) */
   #savedViewsForgotten = false;
-  /** What is shown, by workspace, project and collection: a load's answer applies only while it is (ATM-675) */
   #shownKey = () =>
     this.#page.projectId === null ? '' : this.#page.keptKey(this.#page.projectId, this.#page.collection);
-  /** The page's loads (a load, a task opened on the Omniboard) and the overview's: only the latest one's answer is
-   * applied, and only while what it was for is shown (ATM-675, audit D1) */
   #loads = latest(this.#shownKey);
   #sourcesLoads = latest(() => this.#page.workspace);
-  /** A tick came while a load was out, and no load has started since */
   #pollMissed = false;
-  /** The workspace's own projects, as its list gives them, before its remote ones */
   #local: ProjectEntry[] = [];
-  /** The remote projects shown, as text: the list is replaced only when they change */
   #remoteShown = '[]';
-  /** Each machine's workspace's last answer (its tag and projects), by source key: what its projects show while the
-   * machine can't be read (§5.2: kept in memory only) */
   #remoteListed: Record<string, { tag: string | null; projects: unknown }> = {};
 
   async load() {
-    // The per-project views older atms kept in the browser's storage: given up, on trial (ATM-894)
     if (!this.#savedViewsForgotten) {
       this.#savedViewsForgotten = true;
       forgetSavedViews();
@@ -135,7 +123,6 @@ export class PageLoader {
   async peek(projectId: string) {
     const ticket = this.#loads.ask();
     try {
-      // Not applied: another card was opened meanwhile, another page, or a newer load came (which shows the task)
       if (await this.#loadProjectData(projectId, ticket)) this.#page.showPeeked();
     } finally {
       ticket.done();
@@ -160,13 +147,11 @@ export class PageLoader {
 
   async #fetchAndApply() {
     const ticket = this.#loads.ask();
-    // A tick missed before this load started: this load asks for everything it would have
     this.#pollMissed = false;
     try {
       await this.#fetchAndApplyFor(ticket);
     } finally {
       ticket.done();
-      // The loads over, and a tick missed meanwhile: done now, once (ATM-781)
       if (this.#pollMissed && !this.#loads.busy) {
         this.#pollMissed = false;
         void this.reload();
@@ -174,42 +159,30 @@ export class PageLoader {
     }
   }
 
-  /** One load of the page, its answers applied only while it is the latest (ATM-675) */
   async #fetchAndApplyFor(ticket: Ticket) {
     const page = this.#page;
-    // The first load waits, as `/` may go to another workspace; a poll doesn't
     if (page.projectsLoaded) void this.#refreshWorkspaces();
     else await this.#refreshWorkspaces();
     if (!ticket.current()) return;
-    // From the projects the page knows (listed already, or kept at the app's last start: ATM-776, ATM-777), the page at
-    // once, and its project's data first, shown as soon as it is in; the fresh list after it, not before (waiting on it
-    // first, a switch to another project's tab showed the last project's board; asked together, they slowed each other
-    // down). A list out of date (a project gone) only means it wasn't shown early: the path below loads it, and says why
-    // it can't
     const early = this.#showKnownProjects();
     const shownEarly = early ? await this.#loadProjectData(early, ticket).catch(() => false) : false;
     if (shownEarly) page.showProjectData();
     if (!ticket.current()) return;
     const project = await this.#refreshProjects(ticket);
-    // A newer load was asked for meanwhile: its answers are the page's
     if (project === undefined) return;
-    void page.updates.checkServerBuild(); // the server answered: ask which dashboard it holds now
-    void page.updates.checkAppUpdate(); // in the app: on start, then now and then
+    void page.updates.checkServerBuild();
+    void page.updates.checkAppUpdate();
     if (project === null) {
       if (page.route.page === 'overview') await this.#refreshProjectSources();
-      // A task open on the Omniboard (T-411): its project's data kept current under the board
       if (page.peeking && page.projectId && (await this.#loadProjectData(page.projectId, ticket))) page.showPeeked();
       if (ticket.current()) page.loadedAt = Date.now();
       return;
     }
-    // The kept list's project, when the fresh list names the same page: shown already
     if (shownEarly && project === early) return;
-    // Another project by now, or a newer load: that load shows it
     if (!(await this.#loadProjectData(project, ticket))) return;
     page.showProjectData();
   }
 
-  /** The workspaces; on the first load, `/` (no workspace, no page named) opens the last opened one (ADR-003 §5) */
   async #refreshWorkspaces() {
     const { workspaces, recent } = await loadWorkspaces();
     this.#page.workspaces = workspaces;
@@ -219,12 +192,8 @@ export class PageLoader {
     if (landing && recent !== DEFAULT_WORKSPACE) navigate(withWorkspace(currentAddress(), recent), { replace: true });
   }
 
-  /** Re-fetch the project list and decide the page from the URL; returns the project to load, or null for a page
-   * without one (the overview, how to add a project, an unknown project); undefined when a newer load was asked for
-   * meanwhile (its answer is the page's). */
   async #refreshProjects(ticket: Ticket): Promise<string | null | undefined> {
     const page = this.#page;
-    // Another workspace: its own projects, from its own routes; a project of the same ID there is another project
     const workspace = workspaceOf(currentAddress());
     if (workspace !== apiWorkspace()) {
       setApiWorkspace(workspace);
@@ -246,7 +215,6 @@ export class PageLoader {
       page.remote = result.remote;
       if (inApp) keepProjects(workspace, result.listed, result.remoteListed, result.validators);
     }
-    // In the app, its remote projects too, read through their machines (ATM-1039); the browser's server reaches none
     const remote = inApp && page.remote.length ? await this.#listRemote(page.remote) : [];
     if (!ticket.current()) return undefined;
     if (!remote.length) setRemoteHomes([]);
@@ -255,14 +223,10 @@ export class PageLoader {
       this.#remoteShown = shown;
       page.projects = [...this.#local, ...remote];
     }
-    // Listed once the whole list is in, its remote projects with it (ATM-1258): the workspace's rows are made from it,
-    // and a list without them would close their rows, a tab shown among them
     if (!result.unchanged) page.listedIn = workspace;
     return page.showRoute();
   }
 
-  /** The workspace's remote projects as page projects, each machine's workspace read once (its last answer while it
-   * can't be read, or doesn't answer within REMOTE_LIST_MS); the transport told where each is */
   async #listRemote(remote: readonly RemoteProject[]): Promise<RemoteEntry[]> {
     const read = await Promise.all(
       remoteSources(remote).map(async (source) => {
@@ -283,16 +247,10 @@ export class PageLoader {
     return entries;
   }
 
-  /** The page decided from the projects the page knows, before the fresh list (ATM-776, ATM-777): those listed already
-   * (a switch to another project's tab, a reload), else at the app's first load those kept at its last start, its tag
-   * asked with the fresh list so an unchanged one costs atm nothing. The project to load at once, before the fresh
-   * list; null for a page without one; undefined when the page knows no projects of this workspace yet */
   #showKnownProjects(): string | null | undefined {
     const page = this.#page;
     const workspace = workspaceOf(currentAddress());
     if (workspace !== apiWorkspace()) {
-      // Another workspace (a switch), in the app: its list as last kept, at once, rather than none until atm answers
-      // (an empty page, or the last workspace's page under the new address)
       const kept = inApp && page.projectsLoaded ? keptProjects(workspace) : null;
       if (!kept) return undefined;
       setApiWorkspace(workspace);
@@ -313,9 +271,6 @@ export class PageLoader {
     return page.showRoute();
   }
 
-  /** The workspace's list as last kept, listed: its own projects, and its remote ones as their machines last answered
-   * in this window (as the list names them, before one has), so its rows are never made without them (ATM-1258: a tab
-   * shown among them closed, an All Projects tab opened in its place) */
   #showKept(kept: { projects: ProjectEntry[]; remote: RemoteProject[] }) {
     const page = this.#page;
     const remote = inApp
@@ -331,36 +286,24 @@ export class PageLoader {
     page.listedIn = page.workspace;
   }
 
-  /** What comes with the project's tasks, and its claims, shown (the project's page, or a task opened on the
-   * Omniboard); whether they were: not when another project (or the same ID in another workspace) is shown by the
-   * time they come, or a newer load was asked for (ATM-675). Its tasks are its views' own pages (ATM-1218), each from
-   * the worktree where it got furthest (ATM-1242) */
   async #loadProjectData(project: string, ticket: Ticket): Promise<boolean> {
     const page = this.#page;
     const collection = page.collection;
     const key = page.keptKey(project, collection);
     const loads = Promise.all([
-      // The validators are this project's collection's (forgetProject forgets another's), from its page or the
-      // Omniboard. A remote atm not known to speak this page's API (an older one refuses a page of none) is asked
-      // the whole answer, its tasks unread
       (page.viewsFit === 'compatible' ? loadProject : loadTasks)(project, browserFetch, this.#tasks, collection),
       loadClaims(project),
-      // The tally (ATM-1221): with the tasks, as their view is checked against it; a failure keeps the last (logged)
       loadTally(project, collection).catch((e): null => {
         console.error('Loading the tally failed:', e);
         return null;
       }),
     ]);
-    // The whole project's figures (ATM-722), on every load: they run to now. Asked for with the rest, but the tasks
-    // never wait for them (the figures take atm longer to work out): they come in when they come, if the page still
-    // shows the project. A failure leaves the last ones
     void loadStats(project).then(
       (stats) => {
         if (ticket.current(key)) page.stats = stats;
       },
       (e) => console.error('Loading the stats failed:', e),
     );
-    // How its syncing has gone (ATM-1215), the same way: the tasks never wait for it, and a failure leaves the last
     void loadSync(project).then(
       (sync) => {
         if (ticket.current(key)) page.sync = sync;
@@ -368,10 +311,7 @@ export class PageLoader {
       (e) => console.error('Loading the sync status failed:', e),
     );
     const [result, claims, tally] = await loads;
-    // Another project shown meanwhile (a quick switch of tab), or a newer load: this answer is not the page's
     if (!ticket.current(key)) return false;
-    // Its sprints and releases (ATM-1256), from their own routes, once per data version: when the task data changed.
-    // An atm not known to speak this page's API served them with the tasks; the inbox has none
     const planned = page.viewsFit === 'compatible' && collection === 'tasks' && !result.unchanged;
     const loaded = planned
       ? { ...result.loaded, ...(await loadPlan(project)) }
@@ -384,15 +324,12 @@ export class PageLoader {
     return true;
   }
 
-  /** Every listed project's tasks and claims, for the overview's views across projects; a failure keeps what was
-   * there. A machine that isn't connected isn't asked: its projects are left out of those views (ATM-1041) */
   async #refreshProjectSources() {
     const page = this.#page;
     const key = page.workspace;
     const ticket = this.#sourcesLoads.ask();
     try {
       const sources = await loadProjectSources(page.present, page.projectSources);
-      // Another workspace by now, or a newer answer already in (ATM-675)
       if (!ticket.current(key)) return;
       page.projectSources = sources;
       page.projectSourcesLoaded = true;

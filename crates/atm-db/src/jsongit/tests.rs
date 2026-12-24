@@ -1,7 +1,3 @@
-//! The JSON-in-git store's own cases, in a test's own task folder (outside git): its files (read on first use, a
-//! change written as it changed, the inbox's files written when a change changed them), its lock, a claims store or
-//! inbox it can't read, and a read error the same on every ask. What every store promises is `interface::tests`.
-
 use atm_common::TASK_DIR;
 use serde_json::json;
 
@@ -68,8 +64,6 @@ fn the_store_reads_tasks_and_the_archive_on_first_use() {
     assert_eq!(store.paths().tasks, folder.join("tasks.json"));
 }
 
-/// Another working copy's tasks are read from its own task file: each task with an ID, none when it has no file or
-/// no list of tasks; its store is opened, tolerant, on its folder
 #[test]
 fn another_working_copys_tasks_and_store_are_its_own() {
     let (_dir, store) = project_with(r#"{"tasks": [{"id": "T-1"}]}"#);
@@ -93,8 +87,6 @@ fn another_working_copys_tasks_and_store_are_its_own() {
     assert_eq!(store.copy_tasks(folder).len(), 0, "no list of tasks");
 }
 
-/// The stored data as it is: no task file is refused; a document that isn't task data reads as none; an archive that
-/// can't be read is said, its tasks none
 #[test]
 fn the_stored_data_is_read_as_it_is() {
     let (dir, store) = project_with("[]");
@@ -102,7 +94,6 @@ fn the_stored_data_is_read_as_it_is() {
     assert_eq!(raw.record, None);
     assert_eq!((raw.archive.len(), raw.archive_error), (0, None));
     std::fs::write(dir.path().join(TASK_DIR).join("tasks-archive.json"), "{").unwrap();
-    // Its vocabularies as they are, though they can't work: the doctor's to name
     std::fs::write(
         &store.paths().tasks,
         r#"{"meta": {"types": []}, "tasks": [{"id": "T-1"}]}"#,
@@ -124,7 +115,6 @@ fn the_stored_data_is_read_as_it_is() {
     );
 }
 
-/// Its stored size is its two files', each apart: no archive is none, and an archive that is a folder is none too
 #[test]
 fn the_stored_size_is_its_two_files() {
     use crate::StoredSize;
@@ -148,7 +138,6 @@ fn the_stored_size_is_its_two_files() {
     assert_eq!(store.stored_size().working, working);
 }
 
-/// The folders watched: the task folder and the claims store's, each once and only when it is there
 #[test]
 fn the_folders_watched_are_the_task_folders_there() {
     let (_dir, store) = project_with(r#"{"tasks": []}"#);
@@ -160,8 +149,6 @@ fn the_folders_watched_are_the_task_folders_there() {
     assert_eq!(deduped, folders);
 }
 
-/// In a repository (its `.git` folder, as the worktrees are read from it), each working copy's task file is in the
-/// store's stamp and its task folder watched
 #[test]
 fn each_working_copy_is_stamped_and_watched() {
     let (dir, store) = project_with(r#"{"tasks": []}"#);
@@ -174,7 +161,6 @@ fn each_working_copy_is_stamped_and_watched() {
         folders.iter().filter(|f| **f == store.paths().dir).count() >= 1,
         "{folders:?}"
     );
-    // Subscribed by watching them, stopped when dropped; what it is told is the integration tests'
     drop(store.subscribe(std::sync::Arc::new(|| {})).unwrap());
 }
 
@@ -200,8 +186,6 @@ fn a_change_writes_what_changed_and_the_store_reads_it_again() {
     );
 }
 
-/// ATM-986: a change starts from the command's snapshot only while the file is still the text it was read from;
-/// changed since (another command, a merge), it starts from the file as it is under the lock
 #[test]
 fn a_change_starts_from_the_file_as_it_is_under_the_lock() {
     let (_dir, mut store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
@@ -234,8 +218,6 @@ fn a_change_starts_from_the_file_as_it_is_under_the_lock() {
     assert_eq!(ids, ["T-1", "T-3", "T-2"]);
 }
 
-/// After a change the store reads what it wrote; a second change starts from it, and one that changes nothing then
-/// leaves the file alone
 #[test]
 fn changes_in_a_row_each_start_from_what_the_last_wrote() {
     let (_dir, mut store) = project_with("{\"tasks\": []}");
@@ -272,9 +254,6 @@ fn changes_in_a_row_each_start_from_what_the_last_wrote() {
     );
 }
 
-/// ATM-1085: a start writes its worker to `tasks.json`, never its heartbeat (one written by hand goes at the next
-/// write), and a change that only beats writes nothing: `json-git` keeps a worker's heartbeat in its claim, on the
-/// machine
 #[test]
 fn tasks_json_never_holds_a_heartbeat() {
     let (_dir, mut store) = project_with(
@@ -317,7 +296,6 @@ fn tasks_json_never_holds_a_heartbeat() {
     );
 }
 
-/// A change that fails writes nothing, and the store still reads the file
 #[test]
 fn after_a_failed_change_the_store_reads_the_file_again() {
     let tasks = "{\"tasks\": [{\"id\": \"T-1\"}]}";
@@ -335,7 +313,6 @@ fn after_a_failed_change_the_store_reads_the_file_again() {
     assert_eq!(store.list_tasks().unwrap().len(), 1);
 }
 
-/// A malformed file is read as far as it can be, to show it (T-377): its tasks, and what is wrong with them
 #[test]
 fn a_malformed_file_is_read_with_what_is_wrong_with_it() {
     let (_dir, store) =
@@ -343,13 +320,10 @@ fn a_malformed_file_is_read_with_what_is_wrong_with_it() {
     assert_eq!(store.list_tasks().unwrap().len(), 2);
     let problems = store.problems().unwrap();
     assert_eq!(problems.tasks.keys().cloned().collect::<Vec<_>>(), ["T-2"]);
-    // A well-formed file has nothing wrong
     let (_dir, sound) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
     assert_eq!(sound.problems().unwrap(), Problems::default());
 }
 
-/// A file the strict read refused, read as far as it can be with no problem found, is still said to be wrong: the
-/// refusal is its problem, never silent
 #[test]
 fn a_refusal_with_no_problem_found_is_the_files_problem() {
     let (_dir, store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
@@ -360,8 +334,6 @@ fn a_refusal_with_no_problem_found_is_the_files_problem() {
     assert!(snapshot.text.is_none());
 }
 
-/// A change to a malformed file is refused with what is wrong, and writes nothing; once the file is put right it
-/// changes, and nothing is wrong
 #[test]
 fn a_change_to_a_malformed_file_is_refused_and_writes_nothing() {
     let malformed = "{\"tasks\": [{\"id\": \"T-1\", \"dependencies\": 3}]}";
@@ -398,8 +370,6 @@ fn a_change_that_changes_nothing_leaves_the_file_as_it_was() {
     );
 }
 
-/// DM-5.2: a task moved into the archive is written there first, one moved out of it into the tasks first; either
-/// way each file holds it where it now is
 #[test]
 fn a_task_moves_into_the_archive_and_back() {
     let (_dir, mut store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
@@ -428,7 +398,6 @@ const TASKS_WITH_KEY: &str = r#"{"meta": {"format": 2, "key": "ATM"}, "tasks": [
 
 const ITEM: &str = "01a29606-e8d7-74f6-b361-01bd5144f87c";
 
-/// The inbox's items are kept in files of their own beside the tasks': `inbox.json` and `inbox-archive.json`
 #[test]
 fn the_inbox_collection_is_its_own_files() {
     let (dir, store) = project_with(TASKS_WITH_KEY);
@@ -440,9 +409,6 @@ fn the_inbox_collection_is_its_own_files() {
     assert_eq!(store.paths().archive(), folder.join("tasks-archive.json"));
 }
 
-/// ADR-020: the store holds both files' items, the inbox's saying so. No `inbox.json` yet: no inbox items; the first
-/// one written goes into it, as a task file saying its collection with the item as it was given (no `collection` of
-/// its own), numbered from the inbox's own counter, and `tasks.json` is left alone
 #[test]
 fn the_inbox_items_are_read_from_and_written_to_their_own_file() {
     let (dir, mut store) = project_with(TASKS_WITH_KEY);
@@ -473,8 +439,6 @@ fn the_inbox_items_are_read_from_and_written_to_their_own_file() {
     );
 }
 
-/// `inbox.json` in the inbox's own shape (until it is migrated): read as no items, said to be migrated (`atm doctor`),
-/// never written over; the tasks are still written
 #[test]
 fn an_inbox_file_of_the_old_shape_reads_as_empty_and_is_never_written_over() {
     let (dir, mut store) = project_with(TASKS_WITH_KEY);
@@ -512,9 +476,6 @@ fn an_inbox_file_of_the_old_shape_reads_as_empty_and_is_never_written_over() {
     assert_eq!(store.list_tasks().unwrap().len(), 1, "the tasks written");
 }
 
-/// The inbox's archive is `inbox-archive.json`: its items read as the inbox's archived ones, and an item moved into the
-/// archive written there as it was given, `inbox.json` numbering past it and the tasks' archive left alone; an
-/// `inbox-archive.json` that isn't an archive refuses the move, nothing written
 #[test]
 fn the_inbox_items_are_archived_in_their_own_archive() {
     const ARCHIVED: &str = "01a29606-e8d7-74f6-b361-01bd5144f871";
@@ -581,7 +542,6 @@ fn the_inbox_items_are_archived_in_their_own_archive() {
     );
 }
 
-/// Each file holds its own collection: `tasks.json` the tasks, `inbox.json` the inbox
 #[test]
 fn a_file_holding_another_collection_is_refused() {
     let (dir, store) = project_with(r#"{"meta": {"collection": "inbox"}, "tasks": []}"#);
@@ -616,9 +576,6 @@ fn an_error_reading_is_the_same_on_every_ask() {
     assert_eq!(store.get_task(&tid("T-1")).unwrap_err(), first);
 }
 
-/// Opened from a configuration, its git given by its opener: every item, an `inbox.json` it
-/// hasn't yet read as no items (ADR-020); and its local record the clone's claims store, empty while there is none;
-/// refused for a configuration that says no root
 #[test]
 fn the_store_opens_from_its_configuration() {
     use super::local::JsonGitLocalRecord;
@@ -630,7 +587,6 @@ fn the_store_opens_from_its_configuration() {
     assert_eq!(store.list_tasks().unwrap().len(), 1);
     let local = JsonGitLocalRecord::open(&config, &outside_git()).unwrap();
     assert_eq!(local.read(), CoordinationRecord::default());
-    // Refused before git is asked anything
     let nowhere = ProjectConfig::default();
     let no_root = "the configuration of a store `json-git` says no root";
     assert_eq!(

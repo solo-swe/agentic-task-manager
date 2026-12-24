@@ -1,5 +1,3 @@
-// A paged list's next page when its end scrolls into view (ATM-1235, ATM-1236): an action on the element at the
-// list's end (its "Show more" button), where the browser can tell what is in view; elsewhere the button alone.
 import type { GroupPages } from './list-source.svelte';
 
 export function loadMore(node: HTMLElement, pages: GroupPages) {

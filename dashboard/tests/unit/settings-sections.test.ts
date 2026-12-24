@@ -4,7 +4,6 @@ import { ALL_TAB_FEATURE, FEATURES, PROJECT_TAB_FEATURE } from '../../src/lib/cu
 import { FEATURE_GROUPS, featureIcon, SECTION_LABELS, sectionsMatching } from '../../src/lib/settings-sections';
 import { tabEntry } from '../../src/lib/tabs';
 
-// The Settings page's sections and its search (lib/settings-sections.ts, ATM-964)
 describe('sectionsMatching', () => {
   it('every section for no search', () => {
     expect(sectionsMatching('')).toEqual([...SETTINGS_SECTIONS]);
@@ -18,18 +17,14 @@ describe('sectionsMatching', () => {
     ['text size', ['documents']],
     ['chips', ['look']],
     ['task cards', ['look']],
-    // A tab is shown or hidden in Tabs, by the name its tab bar gives it
     ['omniboard', ['tabs']],
     ['dependencies', ['tabs']],
-    // The header's pills are a part of the same section
     ['header', ['tabs']],
     ['pills', ['tabs']],
     ['live reviews', ['features']],
-    // What the sidebar shows (ATM-1091)
     ['stripe', ['sidebar']],
     ['grouped', ['sidebar']],
     ['sidebar', ['sidebar']],
-    // A row's name in two sections finds both, in their order
     ['documents', ['documents', 'tabs']],
     ['auto-refresh', ['general']],
     ['icon', ['general']],
@@ -65,7 +60,6 @@ describe('the Features section’s groups', () => {
     const row = (feature: string) => FEATURE_GROUPS.flatMap((g) => g.rows).find((r) => r.feature === feature)!;
     expect(featureIcon(row('progress'))).toBe(tabEntry('project', 'progress').icon);
     expect(featureIcon(row('live_reviews'))).toBe('radio');
-    // Every row drawn; one with a tab never has an icon of its own, which would drift from the tab's
     for (const r of FEATURE_GROUPS.flatMap((g) => g.rows)) {
       expect(featureIcon(r), r.feature).toBeTruthy();
       const hasTab = [...Object.values(PROJECT_TAB_FEATURE), ...Object.values(ALL_TAB_FEATURE)].includes(r.feature);

@@ -1,5 +1,3 @@
-//! `atm db unarchive`: archived tasks brought back to `tasks.json`.
-
 use std::collections::HashSet;
 
 use atm_common::archive::archivable_by;
@@ -18,8 +16,6 @@ pub struct UnarchiveReport {
     pub moves_back: Vec<TaskId>,
 }
 
-/// Why some of the tasks asked for aren't in the archive: already back, or never there at all, two different mistakes
-/// (T-357).
 fn not_archived(missing: &[&TaskId], live: &[Option<TaskId>]) -> Error {
     let (here, unknown): (Vec<&TaskId>, Vec<&TaskId>) = missing
         .iter()
@@ -41,7 +37,6 @@ fn not_archived(missing: &[&TaskId], live: &[Option<TaskId>]) -> Error {
 /// A task that isn't in the archive (already back, or never there), a store error.
 pub fn unarchive_tasks(project: &mut Project, ids: &[TaskId]) -> Result<UnarchiveReport> {
     super::keeps_an_archive(project)?;
-    // A task named twice (its key and an alias, or a repeat) comes back once (ATM-668, audit L3), in the order given
     let mut seen = HashSet::new();
     let ids: Vec<TaskId> = ids.iter().filter(|id| seen.insert(*id)).cloned().collect();
     let now = project.now();
@@ -63,7 +58,6 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[TaskId]) -> Result<Unarchiv
         }
         let back: Vec<Task> = ids.iter().filter_map(found).collect();
         work.tasks().extend(back);
-        // Still finished and old: the next atm db archive would move it straight back (T-357)
         let vocab = Vocabulary::of_record(&work.record)?;
         let again: Vec<TaskId> = archivable_by(&work.record, &vocab, None, None, now)
             .into_iter()

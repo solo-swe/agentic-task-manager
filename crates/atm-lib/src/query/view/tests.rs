@@ -1,5 +1,3 @@
-//! A task view as it is served: the facts that always apply, the ones left out when they don't, in their order.
-
 use serde_json::json;
 
 use crate::foreign::{ForeignTask, ForeignTaskState, ForeignTasks};
@@ -14,7 +12,6 @@ fn id(text: &str) -> atm_common::TaskId {
     atm_common::TaskId::parse(text).unwrap()
 }
 
-/// Facts with only what always applies
 fn least() -> DerivedFacts {
     DerivedFacts {
         kind: None,
@@ -62,7 +59,6 @@ fn what_doesnt_apply_is_left_out_and_what_always_does_is_there() {
     );
 }
 
-/// Another project's task, its project not registered here
 fn one_foreign() -> ForeignTasks {
     let mut foreign = ForeignTasks::default();
     let p = atm_common::ProjectUid::parse("p").unwrap();
@@ -76,7 +72,6 @@ fn one_foreign() -> ForeignTasks {
     foreign
 }
 
-/// A commit in the base branch, on no branch of its own
 fn merged_commit() -> crate::commit_location::CommitLocation {
     crate::commit_location::CommitLocation {
         commit: atm_common::CommitSha::parse("abc1234").unwrap(),
@@ -87,7 +82,6 @@ fn merged_commit() -> crate::commit_location::CommitLocation {
     }
 }
 
-/// Facts with every one there, its code review `r1` waiting
 fn every_fact() -> DerivedFacts {
     let (r1, waiting) = (
         ReviewId("r1".into()),

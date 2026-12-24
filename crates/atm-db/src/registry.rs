@@ -1,11 +1,3 @@
-//! A project in a folder as a workspace lists it (ADR-003, ADR-013): the entry made from what the project says of
-//! itself (its record, as its store gives it), the project registered in `default` when atm meets it, a folder added, a
-//! project removed, those missing pruned. The workspaces themselves are a [`WorkspaceStore`]'s.
-//!
-//! It knows no store and no version control: atm-lib opens the project and gives it the record and the folder the
-//! project is listed by (its main worktree, as its version control names it: a project met in any of its worktrees is
-//! listed once), and judges which entries are missing.
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -27,7 +19,6 @@ use atm_fs::lock::lock;
 /// Where the state folder notes the legacy registry it last took in: its size and modification time.
 pub const LEGACY_ADOPTED_FILE: &str = "legacy-adopted.txt";
 
-/// How long between `seen_at` updates, so the registry isn't rewritten on every command.
 const SEEN_EVERY: Duration = Duration::from_hours(24);
 
 /// The projects an older atm listed in the legacy folder after its content moved (T-501), added to the `default`
@@ -56,7 +47,6 @@ pub fn adopt_legacy_projects(legacy: &Path, home: &Path) -> Result<Vec<String>> 
     let Ok(held) = lock(home, Some(0.0)) else {
         return Ok(Vec::new());
     };
-    // An older atm's file, JSON
     let theirs: WorkspaceRecord = std::fs::read_to_string(&source)
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
@@ -87,16 +77,11 @@ pub fn adopt_legacy_projects(legacy: &Path, home: &Path) -> Result<Vec<String>> 
     Ok(added)
 }
 
-/// [`adopt_legacy_projects`] for the state folder `home` from `legacy`, the folder an older atm may still write to
-/// (`legacy_folder_of`), when there is one. A failure leaves the `default` workspace as it was and is said on stderr
-/// (the server's log, for the server); the next read tries again.
 pub(crate) fn adopt_moved_away_projects(legacy: Option<&Path>, home: &Path) {
     let said = adopted_from(legacy.map(Path::to_path_buf), home);
-    // Nothing at all when nothing is said
     eprint!("{}", said.map(|line| line + "\n").unwrap_or_default());
 }
 
-/// [`adopt_legacy_projects`] from `legacy`, when there is one: what to say when it fails, none otherwise.
 fn adopted_from(legacy: Option<PathBuf>, home: &Path) -> Option<String> {
     let legacy = legacy?;
     let failed = adopt_legacy_projects(&legacy, home).err()?;
@@ -110,8 +95,6 @@ fn text(path: &Path) -> String {
     path.shown()
 }
 
-/// The ID for the project at `path`: `wanted` unless another project already has it or it isn't a valid ID; then one
-/// made from the path, so two projects never shadow each other (F18).
 fn unique_id(registry: &WorkspaceRecord, path: &str, wanted: &str) -> ProjectId {
     let taken = registry
         .projects()
@@ -134,14 +117,12 @@ fn unique_id(registry: &WorkspaceRecord, path: &str, wanted: &str) -> ProjectId 
         .expect("an ID of at most 56 characters and 8 more is one")
 }
 
-/// The name of the folder at `path`, the last part of it.
 fn folder_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default()
 }
 
-/// `meta.id`, else `p` and 7 hex characters of the path's SHA-1 (stable until `meta.id` is set).
 fn project_id(project: &ProjectRecord, path: &str) -> String {
     match project.project_id() {
         Some(id) => id.to_string(),
@@ -156,7 +137,6 @@ fn project_name(project: &ProjectRecord, path: &Path) -> String {
         .map_or_else(|| folder_name(path), String::from)
 }
 
-/// Whether the entry's `seen_at` is a day old (or unreadable): time to refresh it.
 fn seen_long_ago(entry: &ProjectEntry) -> bool {
     entry.seen_at().is_none_or(|seen| {
         Instant::now()
@@ -165,7 +145,6 @@ fn seen_long_ago(entry: &ProjectEntry) -> bool {
     })
 }
 
-/// Add, refresh or (when the project opted out) remove the entry for `path`. Returns what happened.
 fn update_entry(
     registry: &mut WorkspaceRecord,
     path: &Path,

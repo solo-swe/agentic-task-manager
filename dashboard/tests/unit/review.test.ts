@@ -17,7 +17,6 @@ describe('effectiveReview (SR-2.6): atm’s to say, for every task (T-371, T-387
   const derived = facts({ kind: 'todo', ready: true, priority: 'P2' });
 
   it('the mode atm worked out (its own, else its component’s, else the project’s), not the dashboard’s reading', () => {
-    // atm says batch; the task's own field would say blocker
     const task = t('a', 'todo', { review: 'blocker', derived: { ...derived, effective_review: 'batch' } });
     expect(effectiveReview(task)).toBe('batch');
   });

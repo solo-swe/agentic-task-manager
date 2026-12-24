@@ -1,8 +1,3 @@
-//! A task's notes (DM-4): what a person or an agent says about it as its status changes, or at any time. Each is
-//! `{at, kind, text[, by]}`, appended to `notes` in the order the task file has always had them. What is said is at
-//! most [`MAX_NOTE`] characters ([`NoteText`]), as is each question a block asks ([`Question`]) and each answer to one
-//! ([`Answer`]); a block's answers are recorded together in one note, however long.
-
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -51,10 +46,6 @@ impl NoteKind {
     }
 }
 
-/// `text`, when it is at most [`MAX_NOTE`] characters.
-///
-/// # Errors
-/// A longer one (exit code 2), with how many characters it has.
 fn within_a_note(text: String) -> Result<String> {
     let n = text.chars().count();
     if n > MAX_NOTE {
@@ -65,8 +56,6 @@ fn within_a_note(text: String) -> Result<String> {
     Ok(text)
 }
 
-/// A text of at most [`MAX_NOTE`] characters, checked where it comes in: what a note says, a block's question, an
-/// answer to one. Written as its text.
 macro_rules! note_sized_text {
     ($text:ident) => {
         impl $text {
@@ -152,7 +141,6 @@ pub struct Note {
     )]
     #[specta(type = Instant)]
     at: Option<Instant>,
-    /// None for a kind this atm doesn't know.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -211,7 +199,6 @@ impl Note {
     }
 }
 
-/// One note for an unblocked task: each question with its answer, `; ` between them.
 fn answer_note(questions: &[Question], answers: &[Answer]) -> String {
     (0..questions.len().max(answers.len()))
         .map(|i| {
@@ -253,7 +240,6 @@ impl Task {
         }
     }
 
-    /// A note at the end of its notes: their first when it has none, or none that are a list.
     fn push_note(&mut self, note: Note) {
         self.notes.get_or_insert_with(Vec::new).push(note);
     }

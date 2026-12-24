@@ -1,7 +1,3 @@
-//! Claims: a claim's renewal (`claim heartbeat`, `claim hold`'s watcher), the
-//! renewal every command an agent runs makes of its own claims once they are ten minutes old (T-439), and the live
-//! claims. Each runs as one change of the store; the loop's next task is [`crate::changes::next_task_for`].
-
 use std::time::Duration;
 
 use atm_common::task::{Heartbeat, HeartbeatSource};
@@ -33,7 +29,6 @@ fn no_live_claim(task_id: &TaskId, gone: bool) -> Error {
     Error::Conflict(format!("{task_id} has no live claim{why}"))
 }
 
-/// The claim on `task_id` renewed in the store at `now`, as the project's lease length says.
 fn renew(
     store: &mut CoordinationRecord,
     task_id: &TaskId,
@@ -57,7 +52,6 @@ pub fn renew_lease(project: &mut Project, id: &TaskId, expire: bool) -> Result<C
     let agent = project.actor().cloned();
     let agent = agent.as_ref();
     let now = project.now();
-    // None where the change deferred its error: the store returns that error instead
     let outcome = project.change(|work: &mut ChangeData| {
         if !expire {
             if !work
@@ -82,7 +76,6 @@ pub fn renew_lease(project: &mut Project, id: &TaskId, expire: bool) -> Result<C
             let own = own_lease_expired(&expired, &work.record, &vocab, id, agent, None)
                 .or_else(|| overtaken(&work.record, &vocab, id, agent));
             let gone = expired.iter().any(|c| c.task() == Some(task_id));
-            // The expiry is written first, so `atm task details` agrees with the error
             work.defer(own.unwrap_or_else(|| no_live_claim(task_id, gone)));
             return Ok(None);
         }
@@ -98,7 +91,6 @@ pub fn renew_lease(project: &mut Project, id: &TaskId, expire: bool) -> Result<C
     outcome.ok_or_else(|| no_live_claim(task_id, false))
 }
 
-/// The actor's live claims whose last renewal (else their start) is ten minutes old or more at `now`, by task.
 fn due(store: &CoordinationRecord, agent: Option<&Actor>, now: Instant) -> Vec<TaskId> {
     store
         .claimed()
@@ -117,8 +109,6 @@ fn due(store: &CoordinationRecord, agent: Option<&Actor>, now: Instant) -> Vec<T
         .collect()
 }
 
-/// Whether `task`'s heartbeat is `agent`'s to renew at `now`, renewed by `from` (ATM-1085): it works on it, and its
-/// store keeps a heartbeat (`json-git` keeps none: its claims are its heartbeat) that is due.
 pub(crate) fn beat_due(
     task: &Task,
     agent: Option<&Actor>,
@@ -129,7 +119,6 @@ pub(crate) fn beat_due(
         && task.heartbeat().is_some_and(|beat| beat.due_at(now, from))
 }
 
-/// Renew the heartbeats `agent` is due to renew at `now`, by `from`, in `work`.
 pub(crate) fn beat(
     work: &mut ChangeData,
     agent: Option<&Actor>,
@@ -153,7 +142,6 @@ pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Claim>> {
     let agent = project.actor().cloned();
     let agent = agent.as_ref();
     let now = project.now();
-    // Tasks that can't be read have no heartbeat to renew: the command says what is wrong with them
     let beats = project.store().list_tasks().is_ok_and(|tasks| {
         tasks
             .iter()

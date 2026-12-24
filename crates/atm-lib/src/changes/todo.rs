@@ -1,5 +1,3 @@
-//! What `atm task state <id> todo` means for a task: the command that takes it back to to do from where it is.
-
 use atm_common::coordination::WaitingEntry;
 use atm_common::{Error, Kind, Result, TaskId, WorktreePath};
 
@@ -20,12 +18,10 @@ pub fn todo_command(project: &Project, task_id: &TaskId, failing: bool) -> Resul
     let mut kind = if let Some(view) = views.iter().find(|v| v.id() == Some(task_id)) {
         view.derived.kind
     } else {
-        show_tasks(project, std::slice::from_ref(task_id))?; // NotFound when it doesn't exist
-        Some(Kind::Done) // otherwise it is archived: finished
+        show_tasks(project, std::slice::from_ref(task_id))?;
+        Some(Kind::Done)
     };
     if kind == Some(Kind::Todo) {
-        // Live claims only, and the project's own statuses (ATM-667, audit L10): an expired claim held nothing, and a
-        // project's status IDs aren't the default ones
         let store = project.local_record().read().live(project.now());
         let record = store
             .waiting(task_id)
@@ -35,7 +31,7 @@ pub fn todo_command(project: &Project, task_id: &TaskId, failing: bool) -> Resul
             .working_copy()
             .and_then(|folder| WorktreePath::of(folder).ok());
         if store.claim(task_id).is_some() {
-            kind = Some(Kind::Active); // the claim's holder check says whose it is
+            kind = Some(Kind::Active);
         } else if let Some(record) = record.filter(|r| r.worktree() != here.as_ref()) {
             let vocab = project.store().vocabulary()?;
             kind = record.status().and_then(|s| vocab.kind_of_status(s));

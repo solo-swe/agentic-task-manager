@@ -1,7 +1,3 @@
-//! The dashboard page atm serves, embedded in the binary (moved here from atm-common, ATM-1195: the page is built
-//! after the crates up to atm-lib, whose types it imports, so only a crate above them may embed it), and the page's
-//! Content-Security-Policy.
-
 use atm_common::sha256::{base64, sha256};
 
 /// The dashboard (`dashboard/dist/tasks-dashboard.html`, built from `dashboard/` before atm-api, never committed:
@@ -12,19 +8,16 @@ pub static PAGE: &[u8] = include_bytes!("../../../dashboard/dist/tasks-dashboard
 /// The `CompMD` runtime's folder under the server's assets.
 pub const COMPMD_ASSETS: &str = "/assets/compmd/";
 
-/// Where `needle` starts in `haystack` at or after `from`, ASCII case ignored.
 fn find_ignoring_case(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     (from..=haystack.len().checked_sub(needle.len())?)
         .find(|&i| haystack[i..i + needle.len()].eq_ignore_ascii_case(needle))
 }
 
-/// The page's inline scripts (those without `src=`), as `<script …>body</script>` finds them.
 fn inline_scripts(page: &[u8]) -> Vec<&[u8]> {
     let mut found = Vec::new();
     let mut at = 0;
     while let Some(start) = find_ignoring_case(page, b"<script", at) {
         let after = start + b"<script".len();
-        // `\b`: the tag's name ends there
         if page
             .get(after)
             .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_')
@@ -61,14 +54,8 @@ pub fn script_hashes(page: &[u8]) -> Vec<String> {
 /// (`dashboard/build/compmd-csp.ts`): what `CompMD`'s `cspFor` says a host page must allow for the bundle atm serves.
 pub static COMPMD_POLICY: &str = include_str!("../../../dashboard/dist/compmd-csp.json");
 
-/// The page's origin in [`CompmdPolicy::server`]'s sources, replaced by the one the browser uses.
 const ORIGIN: &str = "{origin}";
 
-/// atm's own part of the page's policy: only its own inline scripts run (by hash, added to `script-src`), with the
-/// `CompMD` runtime (`compmd.js`, which may compile `WebAssembly`), and no page may frame it (docs/security-architecture.md
-/// I12–I13). A document's images and data load from wherever they are, the web's and the `blob:` URLs `CompMD` shows
-/// the images it fetches as (ATM-896, ATM-1101): `CompMD`'s gate, which asks the reader once for each origin, not this
-/// policy, decides which load. Its frames are `CompMD`'s alone, as [`CompmdPolicy`] has them.
 const OWN_POLICY: [(&str, &str); 8] = [
     ("default-src", "'none'"),
     ("script-src", "'wasm-unsafe-eval'"),
@@ -111,8 +98,6 @@ pub fn page_csp(hashes: &[String], origin: &str) -> String {
     page_csp_with(hashes, origin, CompmdPolicy::embedded())
 }
 
-/// [`page_csp`] with `compmd` as `CompMD`'s part: each of its sources a directive of atm's lacks is added after atm's,
-/// a directive atm has none of after atm's directives.
 fn page_csp_with(hashes: &[String], origin: &str, compmd: &CompmdPolicy) -> String {
     let runtime = format!("{origin}{COMPMD_ASSETS}{}/compmd.js", compmd.version);
     let mut policy: Vec<(String, Vec<String>)> = OWN_POLICY

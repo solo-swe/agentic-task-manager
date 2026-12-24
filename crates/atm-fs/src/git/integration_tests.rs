@@ -1,6 +1,3 @@
-//! git run for real: its answers, a failing command, what it reads on stdin and the environment it runs in, and where
-//! a folder is in git.
-
 use std::path::Path;
 
 use super::Git;
@@ -47,8 +44,6 @@ fn git_reads_what_it_is_fed_in_the_environment_it_is_given() {
     assert_eq!(answer.stdout.len(), 41, "an object ID and a newline");
 }
 
-/// A git that writes as it reads, fed more than its output pipe holds, answers in full: written all first, its output
-/// filled the pipe and both waited for good (ATM-1259, `patch-id` over a long range)
 #[test]
 fn a_git_that_writes_as_it_reads_answers_a_large_input_in_full() {
     use std::fmt::Write as _;
@@ -77,14 +72,11 @@ fn a_git_that_writes_as_it_reads_answers_a_large_input_in_full() {
     );
 }
 
-/// A git still running after its time limit is stopped, and answers as stopped, naming its command; one that ends
-/// in time answers as it did
 #[test]
 fn a_git_still_running_after_its_limit_is_stopped_and_answers_so() {
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
     let started = || {
-        // Its stdin open and never written to: it waits for good
         Command::new("git")
             .args(["hash-object", "--stdin"])
             .current_dir(std::env::temp_dir())

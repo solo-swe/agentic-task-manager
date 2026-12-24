@@ -1,9 +1,3 @@
-//! The menu on a mock app: its places from the app's workspaces, set when the window in front says what it shows, an
-//! item chosen reaching the page in front (a new window made by the app), and the commands a page calls. The
-//! definition itself (§6's table) is the inline tests'. Quit is the app's start's to do: `chosen` only says so. The
-//! native menu made from a definition is an adapter's, never a unit test's (ATM-997: macOS makes one only on the
-//! main thread).
-
 use atm_lib::runtime::MemoryRuntime;
 use atm_lib::workspaces::NewWorkspace;
 use tauri::async_runtime::block_on;
@@ -12,7 +6,6 @@ use tauri::{App, WebviewUrl, WebviewWindowBuilder};
 
 use super::*;
 
-/// A mock app on an atm whose `default` workspace lists `p1`, with the window `main`
 fn app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
     let store = atm_lib::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new())
         .expect("task data");
@@ -30,7 +23,6 @@ fn workspace(id: &str) -> WorkspaceId {
     WorkspaceId::parse(id).expect("a workspace ID")
 }
 
-/// A channel whose messages come out of the receiver, as JSON text
 fn listening() -> (Channel<MenuAction>, std::sync::mpsc::Receiver<String>) {
     let (sent, received) = std::sync::mpsc::channel();
     let channel = Channel::new(move |body| {
@@ -42,8 +34,6 @@ fn listening() -> (Channel<MenuAction>, std::sync::mpsc::Receiver<String>) {
     (channel, received)
 }
 
-/// The places are the workspaces in the user's order, each by its name or else its ID, and the shown workspace's
-/// projects (the one opened last when none is shown); a workspace that isn't there has none
 #[test]
 fn the_places_are_the_workspaces_and_the_shown_ones_projects() {
     let (app, _) = app();
@@ -81,9 +71,6 @@ fn the_places_are_the_workspaces_and_the_shown_ones_projects() {
     }
 }
 
-/// The page's menu is the definition for what it shows; what it says it shows is checked from then on. A window not
-/// in front sets no bar, nor one in front that says what it said already; setting the bar (`refresh`, which hides
-/// each window's menu off macOS) is the app's start's: the mock runtime has no window menus
 #[test]
 fn a_pages_menu_shows_what_it_says() {
     let (app, main) = app();
@@ -101,7 +88,6 @@ fn a_pages_menu_shows_what_it_says() {
         ))
     );
     state().focused("main");
-    // Another window's change sets no bar
     let shown = MenuState {
         filters: true,
         ..MenuState::default()
@@ -119,7 +105,6 @@ fn a_pages_menu_shows_what_it_says() {
         block_on(menu(other, state())),
         Ok(definition(Platform::current(), &shown, &places))
     );
-    // The window in front saying what it said already
     block_on(menu_state(
         app.handle().clone(),
         main.clone(),
@@ -130,8 +115,6 @@ fn a_pages_menu_shows_what_it_says() {
     assert!(app.menu().is_none());
 }
 
-/// An item chosen goes to the page of the window in front; New Window makes one; an ID that isn't an item's does
-/// nothing
 #[test]
 fn an_item_chosen_reaches_the_page_in_front_and_new_window_makes_one() {
     let (app, main) = app();
@@ -148,19 +131,15 @@ fn an_item_chosen_reaches_the_page_in_front_and_new_window_makes_one() {
     assert!(chosen(app.handle(), "new_window").is_continue());
     assert!(app.get_webview_window("window-1").is_some());
     assert_eq!(received.try_iter().count(), 0, "the app's, not the page's");
-    // A window already there by the next one's label: none made, the app goes on
     WebviewWindowBuilder::new(&app, "window-2", WebviewUrl::default())
         .build()
         .expect("a window");
     assert!(chosen(app.handle(), "new_window").is_continue());
     assert!(app.get_webview_window("window-3").is_none());
-    // Quit: the app's start ends the app
     assert!(chosen(app.handle(), "quit").is_break());
     assert_eq!(received.try_iter().count(), 0);
 }
 
-/// The bar shows the menus of the window in front, with what its page reports checked and its workspace's places;
-/// before its page reports, nothing checked and the workspace opened last's
 #[test]
 fn the_bar_shows_the_menus_of_the_window_in_front() {
     let (app, _main) = app();
@@ -188,7 +167,6 @@ fn the_bar_shows_the_menus_of_the_window_in_front() {
     );
 }
 
-/// A page loading again drops its channel until it listens again; what its menu shows stays
 #[test]
 fn a_page_loading_again_drops_its_channel_and_keeps_its_state() {
     let menus = Menus::default();

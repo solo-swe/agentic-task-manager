@@ -1,12 +1,3 @@
-//! The archive (docs/v4/data-model.md §5): finished tasks moved out of the working
-//! tasks into the archive, so the working file stays small, and brought back ([`unarchive`]). Why a finished task
-//! stays is [`kept`]'s.
-//!
-//! A move is one store change that tells the store it moves tasks into the archive (`moving_into_archive`): the
-//! JSON-in-git store writes the archive first, then `tasks.json`; a restore the other way round. A task found in both
-//! keeps its working copy and loses the archive's: an archive that crashed halfway simply hasn't happened, an
-//! unarchive that crashed halfway is complete, and no task is ever lost.
-
 mod kept;
 mod unarchive;
 
@@ -71,7 +62,6 @@ fn id_of(task: &Task) -> Option<TaskId> {
     task.id().cloned()
 }
 
-/// Tasks in both files keep their `tasks.json` copy (see the module's documentation). The dropped IDs.
 fn drop_duplicates(record: &ProjectRecord, archive: &mut ProjectRecord) -> Vec<Option<TaskId>> {
     let ids: Vec<Option<TaskId>> = record.tasks().iter().map(id_of).collect();
     let archived = archive.tasks_mut();
@@ -84,7 +74,6 @@ fn drop_duplicates(record: &ProjectRecord, archive: &mut ProjectRecord) -> Vec<O
     dropped
 }
 
-/// `--before` as a time: a date (`2026-05-01`) or a full ISO time; none without one.
 fn parse_before(before: Option<&str>) -> Result<Option<Instant>> {
     let Some(before) = before.filter(|b| !b.is_empty()) else {
         return Ok(None);
@@ -99,14 +88,12 @@ fn parse_before(before: Option<&str>) -> Result<Option<Instant>> {
         .ok_or_else(|| Error::Invalid(format!("--before {before}: use a date like 2026-05-01")))
 }
 
-/// What an archive would do: the tasks it moves, the archive's duplicates it drops, the finished tasks it keeps.
 struct ArchivePlan {
     moving: Vec<Task>,
     dropped: Vec<Option<TaskId>>,
     kept: Vec<KeptTask>,
 }
 
-/// What an archive at `now` would do. Drops the archive's duplicates.
 fn plan_archive(
     record: &ProjectRecord,
     archive: &mut ProjectRecord,
@@ -151,8 +138,6 @@ fn plan_archive(
     })
 }
 
-/// The tasks moved and the archive's duplicates dropped, at `now`: the archive gets them, and `tasks.json` the next
-/// ID or number past every archived one (DM-2.3; with task keys, numbers, ADR-007 §1) and the archive's count.
 fn write_archive(
     work: &mut ChangeData,
     mut archive: ProjectRecord,
@@ -177,10 +162,6 @@ fn write_archive(
     Ok(())
 }
 
-/// Whether the project keeps an archive (ATM-1083): a project on sidedb needs none, and the archive's commands say why.
-///
-/// # Errors
-/// Its store needs no archive, saying why.
 pub(crate) fn keeps_an_archive(project: &Project) -> Result<()> {
     match project.store().archive_support() {
         ArchiveSupport::Kept => Ok(()),
@@ -208,7 +189,6 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
     let before = parse_before(request.before.as_deref())?;
     let now = project.now();
     if request.dry_run {
-        // Nothing changes: worked out on copies of what the store reads
         let store = project.store();
         let archived: Vec<Task> = store.list_archived()?.into_iter().cloned().collect();
         let mut archive = ProjectRecord::of(ProjectInfo::default(), archived);

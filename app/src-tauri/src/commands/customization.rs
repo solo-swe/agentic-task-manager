@@ -1,7 +1,3 @@
-//! The user's customization (docs/ui-simplification-design.md §6, ATM-903), each command the REST route of the same
-//! resource: read, and replaced if it is still at the revision the page read (`api/v1/customization`'s `ETag` and
-//! `If-Match`). The app and every browser read the same one, through atm-lib.
-
 use atm_common::{Customization, Revision};
 use atm_lib::customization::CustomizationSnapshot;
 use tauri::State;

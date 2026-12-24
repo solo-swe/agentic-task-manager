@@ -1,23 +1,3 @@
-//! An inbox item as a task of the `inbox` collection, and back (docs/inbox-as-tasks-design.md §3, ATM-1170).
-//!
-//! [`InboxItem::to_task`] is what `atm db migrate` writes for each item. [`InboxItem::of_task`] is the item the inbox's
-//! commands and routes still show for a task of the collection, until the page shows tasks (ATM-1172).
-//!
-//! | Item | Task |
-//! |---|---|
-//! | `id` `IN-12` | `number` 12 (its key `ATM-IN-12`) |
-//! | `text` | `description`; `name` its first line |
-//! | `state` | `status`: `created`, `injected` (done), `discarded` (skipped) |
-//! | `reason` | an `outcome` note, by who discarded it |
-//! | `decided_*` | `completed_*` (injected), `skipped_at` and the outcome note's author (discarded) |
-//! | a note | a thread of the conversation, a discussion (not ticked *Issue*) |
-//! | a question | a thread of the conversation, ticked *Issue* |
-//! | an answer | a reply in its question's thread, unticking *Issue*: the question is answered |
-//! | `tasks` | not stored: the tasks whose `from` names the item |
-//!
-//! Every reply a comment keeps its number and its place: the comment `c3` is the reply `r3`. A task's own notes of
-//! the kind note (`atm task note` on an item) show as notes too, numbered after the comments.
-
 use super::{InboxItem, ReplyRecord};
 use crate::inbox::{InboxState, ReplyKind};
 use crate::task::{CommentId, CommentText, NewComment, NoteKind, NoteText};
@@ -70,17 +50,13 @@ impl InboxItem {
         task
     }
 
-    /// Its thread as the task's conversation: each note a discussion, each question a thread ticked *Issue*, each
-    /// answer a reply in its question's thread that unticks it.
     fn replies_onto(&self, task: &mut Task) {
         let mut threads: Vec<(ReplyId, CommentId)> = Vec::new();
         for reply in self.replies() {
-            // A reply without a time was written when the item last changed, at the latest
             let at = reply.at.or(self.updated_at).or(self.created_at);
             let (Some(body), Some(at)) = (&reply.body, at) else {
                 continue;
             };
-            // One of no kind (an older atm's) said something all the same
             let kind = reply.kind.unwrap_or(ReplyKind::Note);
             let by = reply.by.as_ref();
             let thread = match kind {
@@ -120,7 +96,6 @@ impl InboxItem {
             .status()
             .and_then(|s| InboxState::parse(s.as_str()))
             .unwrap_or(InboxState::Created);
-        // The reason it was discarded: its latest outcome note, while it is discarded
         let outcome = task
             .notes()
             .rev()
@@ -163,11 +138,7 @@ pub fn issue_of(kind: ReplyKind) -> Option<bool> {
     }
 }
 
-/// A task's conversation and notes as an item's thread, in the order written: a comment `c3` the reply `r3` (a
-/// question when it starts a thread ticked *Issue*, an answer when it replies in one, a note otherwise), each of its
-/// own notes of the kind note a note numbered after the comments.
 fn replies_of(task: &Task) -> Vec<ReplyRecord> {
-    // A question is a thread ticked Issue when it was started; its answer may untick it
     let questions: Vec<&CommentId> = task
         .comments()
         .filter(|c| c.issue() == Some(true) && c.thread() == c.id())
@@ -216,12 +187,10 @@ fn replies_of(task: &Task) -> Vec<ReplyRecord> {
         );
         replies.push((note.at(), record));
     }
-    // In the order written; at the same moment, the conversation's first
     replies.sort_by_key(|(at, _)| *at);
     replies.into_iter().map(|(_, record)| record).collect()
 }
 
-/// A reply of the item shown: `id`, of `kind`, by whom and when, saying `body`.
 fn reply(
     id: ReplyId,
     kind: ReplyKind,

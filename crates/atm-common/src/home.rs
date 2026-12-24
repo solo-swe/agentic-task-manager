@@ -1,7 +1,3 @@
-//! The user's folders and atomic writes: atm's state folder (ADR-003 §2: `ATM_STATE_DIR`, else the platform's app data
-//! folder for atm's identifier), `~` in a path, each as an environment names them (ATM-987: the runtime's, a fake one
-//! in the unit tests), and replacing a file so readers never see half of it.
-
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -30,7 +26,6 @@ pub const MOVED_NOTE: &str = "MOVED.txt";
 /// The configuration key naming atm's state folder (ADR-013 §5; its variable is `ATM_STATE_DIR`).
 pub const STATE_DIR_KEY: &str = "state.dir";
 
-/// The variables that set atm's state folder, the first set winning: `ATM_STATE_DIR`, then `ATM_HOME` (its older name).
 const STATE_DIR_VARIABLES: [&str; 2] = ["ATM_STATE_DIR", "ATM_HOME"];
 
 /// atm's state folder (the workspaces, the server's record, the installed skills; ADR-003 §2) as `environment` names
@@ -93,8 +88,6 @@ pub fn is_platform_state_dir(state: &Path, environment: &dyn Environment) -> boo
     !overridden && state == platform_state_dir(environment)
 }
 
-/// The platform's app data folder for atm, as `environment` names it (the user's home folder's when the platform names
-/// none).
 fn platform_state_dir(environment: &dyn Environment) -> PathBuf {
     environment.data_folder().map_or_else(
         || in_home_of(environment.home_folder().as_deref(), APP_ID),
@@ -126,7 +119,6 @@ pub fn move_legacy_state(legacy: &Path, state: &Path) {
     }
 }
 
-/// A leading `~` as the home folder `home`; the path as it is without one.
 pub(crate) fn expand(path: &Path, home: Option<&Path>) -> PathBuf {
     match (path.strip_prefix("~"), home) {
         (Ok(rest), Some(home)) => home.join(rest),

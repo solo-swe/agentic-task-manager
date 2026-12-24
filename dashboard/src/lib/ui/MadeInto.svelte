@@ -1,6 +1,4 @@
 <script lang="ts">
-  // The tasks an inbox item became (docs/inbox-as-tasks-design.md §4.2, ATM-1172), on its card: each by its key, with
-  // what it is now, as atm derives it (`derived.made_into`); nothing for a task none were made from
   import type { Task } from '../types';
 
   let { task }: { task: Task } = $props();

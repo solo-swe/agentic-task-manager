@@ -1,6 +1,3 @@
-//! What a review waits on whom for (ATM-606, ATM-1147): the list's "needs you", every project's summary, and
-//! [`crate::ReviewStore::waiting_on`], which a store with an index answers without reading every review.
-
 use serde::Serialize;
 
 use crate::code_review::{CommentState, ReviewData, ReviewModel};
@@ -49,12 +46,9 @@ pub fn waiting_for(review: &ReviewModel, me: &Actor) -> Option<WaitReason> {
     if needs(data, me) {
         return Some(WaitReason::Review);
     }
-    // Decided, or a draft its author is still putting together (§3.1: waiting on no one)
     if !data.status.in_play() {
         return None;
     }
-    // Which came last, by the comments' numbers (c1, c2, … in the order they were written; two in one second have the
-    // same time); a draft is its author's alone, written to no one yet
     let number = |id: &str| id.trim_start_matches('c').parse::<u64>().unwrap_or(0);
     let (mut mine, mut others): (Option<u64>, Option<u64>) = (None, None);
     let published = review

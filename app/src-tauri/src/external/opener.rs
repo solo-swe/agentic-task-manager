@@ -1,6 +1,3 @@
-//! The user's browser (or mail app), opened by Tauri's opener plugin, which the mock app hasn't, on a link
-//! `external_url` let through: which links may be opened is `external.rs`'s, unit-tested.
-
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_opener::OpenerExt;
 

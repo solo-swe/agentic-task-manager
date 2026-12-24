@@ -1,6 +1,3 @@
-//! `atm db`: the task files' maintenance: migrate, the merge driver, archive,
-//! unarchive and init.
-
 use std::path::Path;
 
 use atm_common::{Error, Result, SprintId, TaskId};
@@ -23,58 +20,43 @@ pub enum DbCommand {
     /// git's merge driver for tasks.json and the reviews' files (git runs it; `db init` registers it).
     #[command(hide = true)]
     MergeDriver {
-        /// The common ancestor's version
         base: String,
-        /// This branch's version (written with the result)
         ours: String,
-        /// The other branch's version
         theirs: String,
-        /// The file being merged, from the repository's root (a driver registered before 0.40.0 doesn't pass it)
         path: Option<String>,
     },
     /// Move finished tasks to tasks-archive.json (with --dry-run: say which, and move nothing).
     Archive {
-        /// Only this sprint's finished tasks (repeatable)
         #[arg(long)]
         sprint: Vec<String>,
-        /// Only those finished before this date (YYYY-MM-DD)
         #[arg(long)]
         before: Option<String>,
-        /// Keep those finished in the last this many days
         #[arg(long = "keep-days")]
         keep_days: Option<f64>,
     },
     /// Bring archived tasks back into tasks.json.
     Unarchive {
-        /// Task IDs
         #[arg(required = true)]
         ids: Vec<String>,
     },
     /// Give tasks.json a meta.id and register the merge driver.
     Init {
-        /// Set tasks.json meta from a JSON object
         #[arg(long = "meta-file")]
         meta_file: Option<String>,
     },
     /// Move the project's tasks, inbox and reviews to another store (sidedb or json-git), commit it, and sync.
     Convert {
-        /// The store to move to: sidedb, or json-git (the task files)
         #[arg(long)]
         to: String,
     },
 }
 
-/// The store operations of `project` (`project.store_maintenance()`).
-///
-/// # Errors
-/// Its store has no such operations (it keeps no task files).
 pub(crate) fn maintenance(project: &Project) -> Result<StoreMaintenance> {
     project
         .store_maintenance()
         .ok_or_else(|| Error::Invalid("this project's store has no task files to maintain".into()))
 }
 
-/// "T-1, T-2 and 3 more": the first `limit` IDs.
 fn describe_ids<T: std::fmt::Display>(ids: &[T], limit: usize) -> String {
     let mut text = joined(&ids[..ids.len().min(limit)], ", ");
     if ids.len() > limit {
@@ -83,17 +65,14 @@ fn describe_ids<T: std::fmt::Display>(ids: &[T], limit: usize) -> String {
     text
 }
 
-/// The archive's IDs as said: a task stored without one is `None`, as it always was.
 fn said(ids: &[Option<TaskId>]) -> Vec<String> {
     ids.iter().map(|id| said_one(id.as_ref())).collect()
 }
 
-/// One of the archive's IDs as said.
 fn said_one(id: Option<&TaskId>) -> String {
     id.map_or_else(|| "None".to_owned(), ToString::to_string)
 }
 
-/// "T-010 (in open PR #1); T-011, T-012 (finished in the last 14 days)": grouped by reason, in first-seen order.
 fn describe_kept(kept: &[KeptTask]) -> String {
     let mut groups: Vec<(&str, Vec<String>)> = Vec::new();
     for k in kept {
@@ -117,7 +96,6 @@ fn archive(
     before: Option<String>,
     keep_days: Option<f64>,
 ) -> Result<()> {
-    // A sprint to find: one that can't be a sprint's name is none
     let sprints = sprints
         .iter()
         .map(|name| {
@@ -135,8 +113,6 @@ fn archive(
     let whole = request.sprints.is_empty() && request.before.is_none();
     let project = folder.project()?;
     let result = archive_finished(project, &request)?;
-    // The inbox's decided items too (ATM-760, docs/inbox-design.md §4), by the same keep-days, when the archive isn't
-    // limited to a sprint or a date (those are the tasks')
     let inbox_moved = if whole && !ctx.dry_run {
         atm_lib::inbox::archive(project, keep_days)?
     } else {
@@ -203,8 +179,6 @@ fn archive(
     Ok(())
 }
 
-/// `atm db archive --json`: the tasks moved (or that would be), the files' sizes after, the copies dropped, the
-/// finished tasks kept, and the inbox items moved (left out when none).
 #[derive(Serialize)]
 struct ArchiveAnswer<'a, T, D, K, I> {
     moved: &'a T,
@@ -217,8 +191,6 @@ struct ArchiveAnswer<'a, T, D, K, I> {
     inbox_moved: &'a [I],
 }
 
-/// `atm db unarchive --json`: the tasks brought back, those the next archive moves back, and the inbox items (left
-/// out when none).
 #[derive(Serialize)]
 struct UnarchiveAnswer<'a, T, I> {
     restored: &'a [T],
@@ -227,15 +199,12 @@ struct UnarchiveAnswer<'a, T, I> {
     inbox_restored: &'a [I],
 }
 
-/// What `atm db init --meta-file` did to the meta: whether it made tasks.json, and the keys it set.
 #[derive(Serialize)]
 struct MetaWritten<'a, K> {
     created: &'a bool,
     keys: &'a K,
 }
 
-/// `atm db init --json`: the meta file's work (none without one), the project's new ID and repository address (none
-/// when it had them), whether it is in git, and whether .gitattributes was added.
 #[derive(Serialize)]
 struct InitAnswer<'a, K, P, R> {
     meta: Option<MetaWritten<'a, K>>,
@@ -248,8 +217,6 @@ struct InitAnswer<'a, K, P, R> {
     rewrite_hook: &'a Option<atm_lib::maintenance::RewriteHook>,
 }
 
-/// `atm db init --dry-run --json`: what the real run would do, decided as it decides (ATM-971), and the `meta.id`
-/// the project has already; the git keys as the real run's answer has them.
 #[derive(Serialize)]
 struct InitPlanAnswer<'a, K, P, R, S> {
     meta: Option<MetaWritten<'a, K>>,
@@ -260,7 +227,6 @@ struct InitPlanAnswer<'a, K, P, R, S> {
     store: &'a S,
 }
 
-/// `atm db merge-driver --json`: the conflicting edits kept as this branch had them.
 #[derive(Serialize)]
 struct MergeAnswer<'a, C> {
     conflicts: &'a C,
@@ -272,7 +238,6 @@ fn unarchive(ctx: Context, folder: &mut WorkingFolder, ids: &[String]) -> Result
         return Ok(());
     }
     let project = folder.project()?;
-    // Inbox items (ATM-IN-3 or IN-3, ATM-831) come back into the inbox (ATM-760); the rest are tasks
     let (items, tasks): (Vec<String>, Vec<String>) = ids
         .iter()
         .cloned()
@@ -326,7 +291,6 @@ fn init(
     let new = match meta_file.filter(|m| !m.is_empty()) {
         Some(meta_file) => {
             let text = crate::option_file::read_option_file(cwd, "meta-file", meta_file)?;
-            // serde reads a struct from a list too, its fields in order: only an object is the keys to set
             let object = text.trim_start().starts_with('{');
             let Some(new) = serde_json::from_str::<atm_common::ProjectInfo>(&text)
                 .ok()
@@ -361,10 +325,8 @@ fn init(
         return Ok(());
     }
     let setup = set_up_project(folder.runtime()?, cwd, new.as_ref())?;
-    // The dashboard lists every project atm runs in
     folder.open(cwd)?.join_default_workspace()?;
     if ctx.json {
-        // What the meta file did, for `--json` too (ATM-679, audit C11): none without one
         print_json(&InitAnswer {
             meta: setup
                 .meta
@@ -386,12 +348,9 @@ fn init(
     Ok(())
 }
 
-/// The task folder's README, as `db init` names it.
 const README: &str = ".agentic-task-manager/README.md";
-/// What the README is for, said after it is written.
 const README_SAYS: &str = "which tells agents to use atm through its skills";
 
-/// What `atm db init` says it did.
 fn init_lines(setup: &ProjectSetup) -> Vec<String> {
     let mut lines = Vec::new();
     if let Some((created, keys)) = &setup.meta {
@@ -450,7 +409,6 @@ fn init_lines(setup: &ProjectSetup) -> Vec<String> {
     lines
 }
 
-/// What `atm db init --dry-run` says: the steps the real run would take, then what is already in place.
 fn plan_lines(plan: &ProjectSetupPlan) -> Vec<String> {
     let mut steps = Vec::new();
     let mut in_place = Vec::new();
@@ -524,7 +482,6 @@ fn plan_lines(plan: &ProjectSetupPlan) -> Vec<String> {
     lines
 }
 
-/// What `db migrate` says of the reviews it converted, one line each.
 fn conversion_lines(reviews: &[ReviewConversion]) -> Vec<String> {
     reviews
         .iter()
@@ -539,14 +496,12 @@ fn conversion_lines(reviews: &[ReviewConversion]) -> Vec<String> {
         .collect()
 }
 
-/// A review `db migrate` left as it was, and why.
 #[derive(serde::Serialize)]
 struct RefusedConversion<'a> {
     review: &'a str,
     reason: &'a str,
 }
 
-/// `db migrate --json`'s `reviews`: those converted, and those left as they were with why.
 #[derive(serde::Serialize)]
 struct ConversionReport<'a> {
     converted: Vec<&'a str>,
@@ -590,20 +545,16 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
                 );
                 return Ok(0);
             }
-            // Its task data as it is: migrating doesn't work on the tasks, and a file with problems is moved too
             let project = folder.project_with_problems()?;
             let migration = maintenance(project)?.migrate()?;
-            // Every skill runs migrate first: a project with task data joins its default workspace
             if migration.tasks_exists {
                 project.join_default_workspace()?;
             }
-            // An older atm's reviews, once the task file is where this atm keeps it (CR-520 c15)
             let reviews = atm_lib::reviews::convert_older(project)?;
             let refused = reviews
                 .iter()
                 .any(|r| matches!(r, ReviewConversion::Refused { .. }));
             if ctx.json {
-                /// `db migrate --json`: what jsongit's migration reports, and the reviews it converted.
                 #[derive(serde::Serialize)]
                 struct MigrateReport<'a, R: serde::Serialize> {
                     #[serde(flatten)]
@@ -664,8 +615,6 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
     }
 }
 
-/// `db convert --to <store>`: the project's data moved there (ATM-1086), said as what was carried, removed and
-/// committed.
 fn convert(ctx: Context, folder: &mut WorkingFolder, to: &str) -> Result<()> {
     let target = atm_lib::convert::StoreTarget::parse(to)?;
     if ctx.dry_run {
@@ -676,7 +625,6 @@ fn convert(ctx: Context, folder: &mut WorkingFolder, to: &str) -> Result<()> {
         );
         return Ok(());
     }
-    // Its data as it is: a task file left from before a move is what it carries over
     let project = folder.project_with_problems()?;
     let done = atm_lib::convert::convert(project, target)?;
     if ctx.json {
@@ -699,7 +647,6 @@ fn convert(ctx: Context, folder: &mut WorkingFolder, to: &str) -> Result<()> {
         say!(project, "Committed {}.", &commit[..commit.len().min(12)]);
     }
     if target == atm_lib::convert::StoreTarget::JsonGit {
-        // sidedb keeps no archive: every task it held is a working task again
         say!(
             project,
             "Every task is in tasks.json, none archived: atm db archive moves the finished ones to the archive."
@@ -714,7 +661,6 @@ fn convert(ctx: Context, folder: &mut WorkingFolder, to: &str) -> Result<()> {
     Ok(())
 }
 
-/// `atm sync --json`'s answer.
 #[derive(serde::Serialize)]
 struct SyncAnswer {
     carrier: atm_lib::sync::DataCarrier,

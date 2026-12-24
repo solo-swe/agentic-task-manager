@@ -4,8 +4,6 @@ import TaskChanges from '../../src/lib/details/TaskChanges.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import type { Task } from '../../src/lib/types';
 
-// A task's history and undo in its details (ATM-1246): atm's revisions and what an undo and a redo would do (the read
-// stubbed), Undo and Redo sent through the task's routes (stubbed), then the page read again
 const fakes = vi.hoisted(() => ({
   answer: null as unknown,
   sent: [] as unknown[][],

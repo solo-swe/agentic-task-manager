@@ -6,9 +6,6 @@
   import { dashboard } from '../state.svelte';
   import Icon from '../ui/Icon.svelte';
 
-  // The ⋯ menu (T-323; ATM-964, docs/settings-page-design.md §2): the mode switch, then Settings…, Workspaces…, What's
-  // new and Help;
-  // the rest of the settings are on the Settings page. In the browser, when the tasks were last loaded too
   const MODE_ICONS: Record<ModePref, IconName> = { system: 'monitor', light: 'sun', dark: 'moon' };
   const lastLoaded = $derived(
     new Date(dashboard.loadedAt).toLocaleTimeString(undefined, {
@@ -17,7 +14,6 @@
       second: '2-digit',
     }),
   );
-  /** The menu closed, then `action` */
   function then(action: () => void) {
     dashboard.settingsOpen = false;
     action();

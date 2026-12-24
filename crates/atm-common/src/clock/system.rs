@@ -1,6 +1,3 @@
-//! The system's clock: the adapter a real runtime is built on (ATM-987: unit tests run on a [`super::FixedClock`]).
-//! Its integration tests are `crates/atm-common/tests/system_parts.rs`.
-
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 

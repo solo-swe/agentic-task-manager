@@ -1,5 +1,3 @@
-//! Opening a review: what it does to each of its tasks (ATM-631), and the tasks named later.
-
 use serde_json::{Value, json};
 
 use crate::fixtures::{
@@ -8,7 +6,6 @@ use crate::fixtures::{
 };
 use atm_lib::reviews::{ReviewRef, Status};
 
-/// One case of opening a review: its name, the task, its claims, opened or the refusal's words, its status after
 type Case = (
     &'static str,
     Value,
@@ -17,7 +14,6 @@ type Case = (
     &'static str,
 );
 
-/// ATM-631: opening a review waiting on its reviewers puts each task in review, or refuses and writes nothing
 #[test]
 fn opening_a_review_moves_each_task_into_review_or_writes_nothing() {
     let task = |status: &str, started_by: Option<&str>| {
@@ -57,7 +53,6 @@ fn opening_a_review_moves_each_task_into_review_or_writes_nothing() {
             "in_review",
         ),
         (
-            // ATM-1161: a claim informs, never refuses; the review takes the task over
             "claimed by another agent",
             task("in_progress", Some("claude:2")),
             json!({ "T-1": claim("T-1", "claude:2", LATER) }),
@@ -133,13 +128,11 @@ fn a_task_in_review_is_linked_unless_another_review_waits_on_it() {
     let dir = dir();
     let mut project = project(&dir.0, "claude:1");
     waiting(&mut project, &["T-1"]).unwrap();
-    // CR-1 waits on T-1: a second review is refused, and points to a round of CR-1
     let refused = waiting(&mut project, &["T-1"]).unwrap_err().to_string();
     assert!(
         refused.contains("CR-1 already waits on it") && refused.contains("atm review round CR-1"),
         "{refused}"
     );
-    // In review with no review waiting on it (CR-1 closed): linked, still in review
     let mut reviews = atm_lib::reviews::store(&project).unwrap();
     atm_lib::reviews::Reviews::new(&mut reviews)
         .close(&ReviewRef("CR-1".into()), "Replaced.", &"claude:1".into())
@@ -163,7 +156,6 @@ fn a_review_refused_for_one_task_moves_none_of_the_others() {
     assert_eq!(task_of(&project, "T-1")["status"], "todo");
 }
 
-/// A person's review of files for a task an agent hasn't started (the sandbox's red-team review): linked, as it is
 #[test]
 fn a_persons_review_of_a_task_not_started_links_it_as_it_is() {
     let dir = dir();
@@ -193,7 +185,6 @@ fn tasks_named_later_are_linked_and_removed_ones_unlinked_with_a_note() {
     let mut draft = opening("Draft", &["T-1"], Status::Draft);
     draft.data.reviewers = Vec::new();
     let header = atm_lib::reviews::create(&mut project, draft, &round()).unwrap();
-    // A draft puts nothing in review
     assert_eq!(task(&project, "T-1")["status"], "in_progress");
     let header2 = atm_lib::reviews::set_tasks(
         &mut project,

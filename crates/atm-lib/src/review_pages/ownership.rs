@@ -1,8 +1,3 @@
-//! Which lines of a view are its review's tasks' (ATM-1129, ADR-018 §4.3): each line the view changes is owned by its
-//! blame origin's commit's task ([`code_review::attribute`]), a deleted line by its deleting commit's, the commits'
-//! tasks those `atm vcs commit` recorded, else the task key a commit's subject names. The page's files sidebar shows
-//! the review's files or every file of the range by it, and colors the review's lines apart from the range's others.
-
 use std::collections::{BTreeMap, HashSet};
 
 use atm_common::{ObjectId, TaskHandle, TaskKey};
@@ -57,8 +52,6 @@ pub fn review_lines(
     Some(lines_of(&found, &tasks))
 }
 
-/// The review's tasks by their keys: a task it names by ID, by the project's task of that ID (one with no key owns no
-/// line, as no commit can name it).
 fn review_tasks(project: &Project, handles: &[TaskHandle]) -> HashSet<TaskKey> {
     handles
         .iter()
@@ -69,16 +62,12 @@ fn review_tasks(project: &Project, handles: &[TaskHandle]) -> HashSet<TaskKey> {
         .collect()
 }
 
-/// The key commits name `task` by: its own, else its ID where that reads as one (a project from before keys, whose
-/// IDs were `T-001`).
 fn key_of(task: &atm_common::Task) -> Option<TaskKey> {
     task.key()
         .cloned()
         .or_else(|| TaskKey::parse(task.id()?.as_str()).ok())
 }
 
-/// The commit each of the project's tasks, archived ones too, recorded as its own, moved through the history rewrites
-/// recorded (ADR-018 §4.6): a rebased commit's task is its new commit's too, through a rewrite of a rewrite as well.
 pub(crate) fn commit_owners(project: &Project) -> CommitOwners {
     let mut owners = recorded_owners(project);
     let rewrites = project
@@ -86,7 +75,6 @@ pub(crate) fn commit_owners(project: &Project) -> CommitOwners {
         .lock()
         .map(|store| store.rewrites().unwrap_or_default())
         .unwrap_or_default();
-    // Applied until nothing moves: a rewrite of a commit another one made is applied once the first is, in any order
     for _ in 0..=rewrites.len() {
         let before = owners.clone();
         for rewrite in &rewrites {
@@ -99,7 +87,6 @@ pub(crate) fn commit_owners(project: &Project) -> CommitOwners {
     owners
 }
 
-/// The commit each of the project's tasks, archived ones too, recorded as its own.
 fn recorded_owners(project: &Project) -> CommitOwners {
     let store = project.store();
     let mut owners = CommitOwners::default();
@@ -115,8 +102,6 @@ fn recorded_owners(project: &Project) -> CommitOwners {
     owners
 }
 
-/// The commits a view runs between: from the review's baseline, when its first round is a commit, or round
-/// `against`'s commit, to round `shown`'s commit. None where one isn't a commit (a round that stored its change).
 fn view_commits(
     review: &CodeReview,
     shown: u32,
@@ -136,7 +121,6 @@ fn view_commits(
     Some((from, to))
 }
 
-/// Each changed file's lines that `tasks` own, by its path (its path before, for a file deleted).
 fn lines_of(changes: &[ChangeOwners], tasks: &HashSet<TaskKey>) -> BTreeMap<String, ReviewLines> {
     let ours = |owner: &Owner| matches!(owner, Owner::Task(task) if tasks.contains(task));
     changes

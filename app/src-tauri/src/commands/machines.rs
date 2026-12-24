@@ -1,9 +1,3 @@
-//! The machines' commands (docs/remote-projects-design.md §7, docs/remote-access-design.md §5.3 flows 1 to 3,
-//! ATM-1036): the user's machines listed, one added once atm answers there (its host key confirmed first when it is
-//! new), renamed and removed; a machine's workspaces and their projects read through its connection; and some of them
-//! added to a workspace here, which changes nothing on the machine. Each is an atm-lib call made as the user, on their
-//! action in the page.
-
 use std::num::NonZeroU16;
 
 use atm_common::{Machine, MachineHost, MachineId, MachineUser, ProjectId, WorkspaceId};

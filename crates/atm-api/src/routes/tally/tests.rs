@@ -1,6 +1,3 @@
-//! The tally route on a project in memory: atm-lib's answer for the collection the query names, untagged; a collection
-//! atm doesn't know, task data over the limit and a project that can't be opened their errors.
-
 use atm_common::test_dir::TestDir;
 use atm_lib::runtime::MemoryRuntime;
 use atm_lib::workspaces::{MAX_SERVED_BYTES, StoreStamp};
@@ -42,14 +39,11 @@ fn the_tally_is_atm_libs_for_the_collection_named_untagged() {
     );
 }
 
-/// The query's filters, the tasks route's, give the facets (ATM-1234): each group's values among the tasks the others
-/// keep; the totals stay the list's
 #[test]
 fn the_querys_filters_give_the_facets() {
     let member = fixture().member("p1");
     let body = answer(get_tally(&member, &query("status=todo&label=ui&label=api"))).json();
     assert_eq!(body["working"]["tasks"], 2);
-    // T-2, done, has no label: the labels drop it from the status's facet
     assert_eq!(
         body["working"]["facets"]["status"],
         json!({"tasks": 1, "values": [{"value": "todo", "tasks": 1}], "none": 0})
@@ -64,7 +58,6 @@ fn the_querys_filters_give_the_facets() {
         json!({"tasks": 1, "values": [{"value": "ui", "tasks": 1}], "none": 0})
     );
     assert_eq!(body["working"]["facets"]["matching"], 1);
-    // `:none` (ATM-1237): the tasks with no label, T-2, which the label facet counts as its none
     let body = answer(get_tally(&member, &query("label=%3Anone"))).json();
     assert_eq!(body["working"]["facets"]["matching"], 1);
     assert_eq!(body["working"]["facets"]["label"]["none"], 1);

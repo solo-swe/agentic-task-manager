@@ -1,8 +1,3 @@
-//! What the Add machine dialog suggests under its host field (docs/remote-projects-design.md §3.2, ATM-1037): the
-//! `Host` aliases of the user's `~/.ssh/config`, each a name `ssh` reaches. Only those lines are read: nothing else of
-//! the file (a key's path, a user, a proxy) is kept or shown. A file that is missing or can't be read suggests
-//! nothing, without a word: suggestions are a convenience, not a step.
-
 use serde::Serialize;
 
 /// The most of `~/.ssh/config` read: a larger file's first part only.

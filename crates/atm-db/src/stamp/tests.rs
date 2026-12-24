@@ -4,7 +4,6 @@ use serde_json::json;
 use super::{CopyStamp, StoreStamp};
 use crate::working::WorkingCopy;
 
-/// A part after `writes` writes
 fn at(writes: u64) -> Revision {
     Revision::counted(writes)
 }
@@ -21,7 +20,6 @@ fn a_store_without_data_has_no_task_data() {
         ..StoreStamp::default()
     };
     assert!(some.has_tasks());
-    // The claims aren't the task data
     assert_eq!(some.task_data(), (Some(at(1)), Some(at(2))));
 }
 

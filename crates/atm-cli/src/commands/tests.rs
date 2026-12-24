@@ -1,5 +1,3 @@
-//! The folder a command runs in: its project opened once, when asked, and who works on it.
-
 use atm_common::test_dir::TestDir;
 use atm_common::test_path::absolute as made_up;
 use atm_common::{Date, FieldChange};
@@ -8,8 +6,6 @@ use serde_json::json;
 use super::test_project::{AGENT, folder, nowhere, printed, project_folder_in};
 use super::{WorkingFolder, date_change, date_option};
 
-/// ATM-987: a folder runs in the runtime it was given, and so does another folder made from it; a runtime that couldn't
-/// be loaded is the error of whatever needs it there, the project and the workspaces too
 #[test]
 fn a_folder_runs_in_the_runtime_it_was_given_and_its_load_error_is_every_use_of_it() {
     let given = atm_lib::runtime::MemoryRuntime::default().runtime();
@@ -86,7 +82,6 @@ const SEVEN: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8007";
 const THREE: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8003";
 const UNKNOWN: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8009";
 
-/// A keys-format project: ATM-7 in its task file, ATM-3 archived
 fn keyed() -> super::WorkingFolder<'static> {
     folder(
         json!([{"id": SEVEN, "number": 7, "status": "todo"}]),
@@ -95,8 +90,6 @@ fn keyed() -> super::WorkingFolder<'static> {
     )
 }
 
-/// A line names each task by its key, archived ones too; a UUID that names no task, and a line without one, stay as
-/// they are; what is said is printed so
 #[test]
 fn a_line_names_tasks_by_their_keys() {
     let mut f = keyed();
@@ -107,13 +100,10 @@ fn a_line_names_tasks_by_their_keys() {
     assert_eq!(f.labeled("no task here"), "no task here");
     f.say(&format!("Started {SEVEN}"));
     assert_eq!(printed(), "Started ATM-7\n");
-    // Without a project, as it is
     let line = format!("Started {SEVEN}");
     assert_eq!(nowhere().labeled(&line), line);
 }
 
-/// ATM-991: `say!`, `esay!` and `put!` name tasks by their keys, by the command's folder or by its project, and clean
-/// what they print; the std-named macros only clean, so a UUID stays as it is in them
 #[test]
 fn a_line_said_names_tasks_by_their_keys_and_a_plain_one_is_only_cleaned() {
     let mut f = keyed();
@@ -128,7 +118,6 @@ fn a_line_said_names_tasks_by_their_keys_and_a_plain_one_is_only_cleaned() {
     assert_eq!(err, format!("warning: ATM-3]52;c;x\nplain {THREE}\n"));
 }
 
-/// A folder whose project can't be opened leaves its lines as they are, a UUID in them too
 #[test]
 fn a_folder_without_its_project_leaves_lines_as_they_are() {
     let dir = TestDir::new();
@@ -140,8 +129,6 @@ fn a_folder_without_its_project_leaves_lines_as_they_are() {
     assert_eq!(printed(), format!("Started {SEVEN}\n"));
 }
 
-/// Where the project can't be opened (its settings name a store atm doesn't know), references that are IDs are kept
-/// as given, for the command to report; one that can't be an ID is refused with why the project can't be opened
 #[test]
 fn references_where_the_project_cant_be_opened_are_kept_as_ids_or_refused() {
     let dir = TestDir::new();
@@ -154,8 +141,6 @@ fn references_where_the_project_cant_be_opened_are_kept_as_ids_or_refused() {
     assert_eq!(f.labeled(SEVEN), SEVEN);
 }
 
-/// Data with problems: a command working on it is refused with the first, the file's before a task's, and the
-/// first task's by ID; one showing it reads it as far as it can be (T-377)
 #[test]
 fn a_project_whose_data_has_problems_is_refused_unless_shown() {
     let cases = [
@@ -181,7 +166,6 @@ fn a_project_whose_data_has_problems_is_refused_unless_shown() {
     }
 }
 
-/// Data with nothing wrong, or none at all (left to the command's own read), is worked on
 #[test]
 fn a_project_whose_data_has_no_problems_is_worked_on() {
     let dir = TestDir::new();
@@ -198,7 +182,6 @@ fn a_project_whose_data_has_no_problems_is_worked_on() {
     );
 }
 
-/// A task named by its key is its UUID; one that names none is refused
 #[test]
 fn a_reference_resolves_to_its_tasks_id() {
     let mut f = keyed();

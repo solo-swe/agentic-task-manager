@@ -1,7 +1,3 @@
-//! The fake's commits for a range comparison: each with its patch identity as `git patch-id --stable` would tell it,
-//! its lines changed and up to three lines of context around them, wherever its hunks are. The pairing is the crate's
-//! own rule (`crate::range_comparison`), git's too.
-
 use std::collections::HashMap;
 
 use atm_common::ObjectId;
@@ -9,8 +5,6 @@ use atm_common::ObjectId;
 use super::{RepositoryCommit, patch};
 use crate::range_comparison::{PatchIdentity, RangeCommit};
 
-/// Commit `sha` of `commits`, its patch against its parent (the root's against nothing); one changing nothing has no
-/// identity, as git gives it no patch ID.
 pub(super) fn range_commit(
     commits: &HashMap<ObjectId, RepositoryCommit>,
     sha: &ObjectId,
@@ -41,8 +35,6 @@ pub(super) fn range_commit(
     }
 }
 
-/// A file's change as `git patch-id` reads it: each hunk's lines taken out and put in, with up to three lines of the
-/// file before around them, and no line numbers. A binary file, its bytes.
 fn hunks(old: &[u8], new: &[u8]) -> String {
     let (Some(old), Some(new)) = (patch::lines(old), patch::lines(new)) else {
         return format!("binary {old:?} {new:?}");
@@ -64,7 +56,6 @@ fn hunks(old: &[u8], new: &[u8]) -> String {
         .join("@@\n")
 }
 
-/// The lines of context around a hunk, as git's diff writes them by default.
 const CONTEXT: usize = 3;
 
 #[cfg(test)]

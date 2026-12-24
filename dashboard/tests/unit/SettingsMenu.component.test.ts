@@ -8,8 +8,6 @@ import { dashboard } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 
-// The ⋯ menu (shell/SettingsMenu.svelte, ATM-964, docs/settings-page-design.md §2): the mode switch, then Settings…,
-// Workspaces…, What's new and Help, the same in the browser and the app; in the browser, when the tasks were last loaded
 const settle = async () => {
   for (let i = 0; i < 5; i++) await tick();
 };

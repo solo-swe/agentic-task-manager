@@ -6,7 +6,6 @@ import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
 import progress from '../fixtures/progress.json';
 import { progressTasks, sprintModel } from './views';
 
-// The forecast's rules are atm's (ATM-722: atm-lib's stats::forecast, tested there); the dashboard reads its answer
 const model = sprintModel(progress.meta, progressTasks, DEFAULT_VOCABULARY);
 
 const served: StatsForecast = {
@@ -55,7 +54,6 @@ describe('fromServed (ATM-722)', () => {
       minutes: { likely: 40, low: 30, high: 50 },
       finishAt: { likely: 9, low: 8, high: 10 },
     });
-    // The loop's next: the backlog here
     expect(f.next).toBe(BACKLOG);
   });
 

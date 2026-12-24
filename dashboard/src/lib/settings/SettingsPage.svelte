@@ -1,6 +1,4 @@
 <script lang="ts">
-  // The Settings page (ATM-964, docs/settings-page-design.md §3): every setting, its sections down the left under a
-  // search, the one chosen (its address's) on the right. Changes apply at once, as before: no Save button
   import { tick } from 'svelte';
   import { settingsPage, settingsSectionOf, withWorkspace, type SettingsSection } from '../address';
   import type { Feature } from '../customization';
@@ -18,7 +16,6 @@
   import SidebarSection from './SidebarSection.svelte';
   import ViewSection from './ViewSection.svelte';
 
-  /** The page's address (the layout's, from the router) */
   let { address }: { address: string } = $props();
 
   let query = $state('');
@@ -34,17 +31,13 @@
   };
   const items = $derived(found.map((id) => ({ id, label: SECTION_LABELS[id], icon: ICONS[id] })));
   const asked = $derived(settingsSectionOf(address));
-  // The section the address names, unless the search left it out: then the first it finds
   const section = $derived<SettingsSection | null>(found.includes(asked) ? asked : (found[0] ?? null));
 
-  // A section replaces the one shown in the history, so Back leaves Settings in one step, as closing the dialog did
   const select = (s: SettingsSection) =>
     navigate(withWorkspace(settingsPage(s), dashboard.workspace), { replace: true });
 
-  /** The feature whose switch to point at once Features shows (the router shows it a moment after the address moves) */
   let pointAt = $state<Feature | null>(null);
 
-  /** "Off in Features" (Tabs, Look's card chips): Features, at the feature's switch, which flashes a moment */
   function toFeature(feature: Feature | null) {
     query = '';
     pointAt = feature;
@@ -65,7 +58,6 @@
     });
   });
 
-  // Like the old popup, the interval only applies on "change" (blur, Enter), not on every keystroke
   function onIntervalChange(e: Event) {
     dashboard.setAutoRefreshSeconds(parseInt((e.currentTarget as HTMLInputElement).value) || 5);
   }

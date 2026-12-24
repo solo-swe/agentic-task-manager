@@ -1,7 +1,3 @@
-//! A file of the project as the document viewer shows it (docs/documents-design.md §4a), and the project's documents
-//! as the Documents page lists them (§2–§3). What atm works out from the files and hands to its front ends: reading
-//! the files, and what may be read, is atm-docs'.
-
 use serde::Serialize;
 
 use crate::{DocumentPath, Instant, ObjectId, ProjectPath};

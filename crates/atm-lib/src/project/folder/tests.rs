@@ -1,6 +1,3 @@
-//! A project opened from a folder in it, a test's own (outside git): its settings, root, version control and
-//! maintenance, a malformed task file read as far as it can be, and a settings file it can't work with refused.
-
 use std::path::Path;
 
 use atm_common::test_dir::TestDir;
@@ -15,7 +12,6 @@ fn project_folder() -> TestDir {
     dir
 }
 
-/// The project at or above `folder`, opened by an atm of memory parts whose state folder is in `dir`.
 fn open(dir: &TestDir, folder: &Path) -> Result<Project> {
     MemoryRuntime::default()
         .with_state_dir(dir.path())
@@ -34,7 +30,6 @@ fn a_project_opened_from_its_folder_is_json_git_on_git() {
         Some(dir.path()),
         "found above where it was opened"
     );
-    // No config file: the defaults, at its root
     assert_eq!(project.config(), &ProjectConfig::default().at(dir.path()));
     assert!(project.vcs().is_some() && project.store_maintenance().is_some());
 }
@@ -61,8 +56,6 @@ fn a_store_or_version_control_atm_doesnt_know_is_refused_on_open() {
     assert!(open(&dir, dir.path()).is_err());
 }
 
-/// A project in a folder joins `default` in its state folder, by its own ID when it has one, listed; joining again,
-/// or the hook's way in, keeps it once
 #[test]
 fn a_project_in_a_folder_joins_the_default_workspace_once() {
     let dir = project_folder();
@@ -96,6 +89,5 @@ fn a_project_without_a_folder_joins_no_workspace() {
         refused.to_string(),
         "a project without a folder joins no workspace"
     );
-    // The hook's way in never fails
     project.join_default_workspace_if_needed();
 }

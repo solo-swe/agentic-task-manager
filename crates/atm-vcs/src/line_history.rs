@@ -1,8 +1,3 @@
-//! A line's history (ADR-018 §4.8, §7.1): the commits of a range that changed some lines of a file at its end, newest
-//! first, as `git log -L <first>,<last>:<path> from..to` lists them, each with the lines it changed, as its parent had
-//! them. A commit counts when it put lines into the range or took lines out from inside it; the range is followed back
-//! through each commit's changes and through renames.
-
 use atm_common::{Error, ObjectId, ProjectPath, Result};
 
 use crate::{END_OF_OPTIONS, GitVcs, LineNumber, Rev};
@@ -23,7 +18,6 @@ pub struct ParentLines {
     pub lines: LineRange,
 }
 
-/// What `git log -L` prints before each commit's patch, with the commit and its parents.
 const STEP: &str = "atm-step ";
 
 /// Lines of a file, from the first to the last, both included; never the other way round.
@@ -71,8 +65,6 @@ impl GitVcs {
             .inside_path(path.as_str())
             .ok_or_else(|| Error::Invalid(format!("{path} isn't in this repository")))?;
         let traced = format!("{},{}:{inside}", lines.first.0, lines.last.0);
-        // A range whose ends are one commit has nothing in it, and git refuses it (`c..c`): `c` is asked alone, for
-        // its refusals (a file or lines it hasn't), and what it lists isn't the range's
         let empty = from.is_some_and(|from| {
             self.resolve(from)
                 .is_some_and(|f| self.resolve(to) == Some(f))
@@ -81,7 +73,6 @@ impl GitVcs {
             Some(from) if !empty => format!("{from}..{to}"),
             _ => to.to_string(),
         };
-        // The prefixes and colors said, whatever the user's diff settings are
         let mut args = vec![
             "-c",
             "core.quotepath=off",
@@ -105,12 +96,9 @@ impl GitVcs {
     }
 }
 
-/// The steps `git log -L` printed: each commit's line, then its patch of the range, whose header names the file in the
-/// parent (`--- a/<path>`, `/dev/null` where it was added) and whose first hunk the lines there (`@@ -<start>,<count>`).
 fn line_steps(listed: &str, shown: impl Fn(&str) -> String) -> Result<Vec<LineStep>> {
     let odd = |line: &str| Error::failed(format!("git log's output isn't as expected: {line}"));
     let mut steps = Vec::new();
-    // The step being read: its parent, its file there, and whether its hunk was read
     let mut open: Option<(Option<ObjectId>, Option<String>, bool)> = None;
     for line in listed.lines() {
         if let Some(ids) = line.strip_prefix(STEP) {

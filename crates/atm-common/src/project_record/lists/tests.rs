@@ -1,6 +1,3 @@
-//! Sprints, releases and components stored again: what a command didn't change is unchanged, and the other settings
-//! stay.
-
 use serde_json::json;
 
 use super::super::test_support::{meta_of, record};

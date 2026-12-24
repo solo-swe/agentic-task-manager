@@ -2,8 +2,6 @@ import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import WorkspaceAddProject from '../../src/lib/workspaces/WorkspaceAddProject.svelte';
 
-// Add project… in the app (ATM-844): a folder by its path, and one with no project yet set up only after the user's
-// word. The app's commands are a fake's, recording what it was asked
 vi.mock('../../src/lib/api/http', async (actual) => ({ ...(await actual()), inApp: true }));
 const api = vi.hoisted(() => ({
   addKnownProject: vi.fn(async () => ({ ok: true as const, body: {} })),
@@ -35,7 +33,6 @@ describe('WorkspaceAddProject in the app', () => {
     for (const fn of [...Object.values(api), onchanged, machines.listMachines, target.openAddMachine]) fn.mockClear();
   });
 
-  /** The menu open, a path typed and Add pressed */
   async function addPath(path: string) {
     render(WorkspaceAddProject, { workspace: 'work', known: [], opened: true, onchanged });
     const box = await waitFor(() => {
@@ -71,7 +68,6 @@ describe('WorkspaceAddProject in the app', () => {
     expect(onchanged).toHaveBeenCalledWith({ ok: true, body: {} });
   });
 
-  /** The menu open and Choose a folder… pressed */
   async function choose() {
     render(WorkspaceAddProject, { workspace: 'work', known: [], opened: true, onchanged });
     const button = await waitFor(() => {
@@ -119,7 +115,6 @@ describe('WorkspaceAddProject in the app', () => {
     expect(onchanged).not.toHaveBeenCalled();
   });
 
-  // ATM-1038: another machine's projects
   it('from another machine: a new one through the Add machine dialog, or one added before straight to its projects', async () => {
     machines.listMachines.mockResolvedValueOnce([{ id: 'box', name: 'Build box', host: 'box.lan' }]);
     render(WorkspaceAddProject, { workspace: 'work', known: [], opened: true, onchanged });

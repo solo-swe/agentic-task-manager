@@ -1,7 +1,3 @@
-//! The `memory` scheme (ADR-013 §5): the projects a test built from memory stores, by name, each one project however
-//! many workspaces list it and however often it is opened: its task data shared ([`SharedMemoryStore`]), its reviews
-//! and version control the same ones.
-
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -22,12 +18,8 @@ pub const MEMORY_SCHEME: &str = "memory";
 /// A project in memory: its task data, its local record, its reviews, and the version control it was given, if any.
 #[derive(Clone)]
 pub struct MemoryProject {
-    /// Every item of the project, of each collection (ADR-020): no inbox items unless it was given some.
     tasks: SharedMemoryStore,
-    /// Listing its task data's working copies, holding no claims unless it was given some.
     local: MemoryLocalRecord,
-    /// Its review store: the one it was given, else one of its own, made when it is first opened, stamped by the
-    /// clock of the runtime that opened it, and kept for every open after.
     reviews: Arc<OnceLock<Arc<Mutex<dyn ReviewStore + Send>>>>,
     vcs: Option<Vcs>,
 }

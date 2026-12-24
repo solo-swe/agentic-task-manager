@@ -1,6 +1,3 @@
-//! The review commands, on the in-memory stores: what opening, a round, a summary, a decision, closing and the tasks
-//! named do to the review and to each task it names, and that a refusal writes nothing.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,7 +23,6 @@ fn cr1() -> ReviewRef {
     ReviewRef("CR-1".into())
 }
 
-/// T-1 and T-2 in progress, the agent's; CR-1 of T-1 open, by the agent
 fn opened() -> Project {
     let mut p = project(&tasks(&[in_progress("T-1"), in_progress("T-2")]), AGENT);
     create(
@@ -63,7 +59,6 @@ fn an_agents_open_review_links_its_tasks_and_puts_them_in_review() {
         "{:?}",
         notes(&p, "T-1")
     );
-    // The task it doesn't name is left alone
     assert_eq!(task(&p, "T-2")["status"], "in_progress");
 }
 
@@ -101,8 +96,6 @@ fn a_persons_review_puts_the_tasks_in_progress_in_review_and_links_the_rest_as_t
     );
 }
 
-/// ATM-1123: a live review is opened with no round and no task: its tasks are left as they are, and a person opening
-/// one reviews it, the working copy the agent's at work in it, here none (a project with no folder has no copy)
 #[test]
 fn a_live_review_opens_with_no_round_or_task_and_the_person_opening_it_reviews_it() {
     let mut p = project(&tasks(&[in_progress("T-1")]), HAKAN);
@@ -115,14 +108,12 @@ fn a_live_review_opens_with_no_round_or_task_and_the_person_opening_it_reviews_i
     assert!(opened.rounds.is_empty() && opened.header.tasks.is_empty());
     assert_eq!(task(&p, "T-1")["status"], "in_progress");
     assert_eq!(task(&p, "T-1").get("code_reviews"), None);
-    // An agent's is its own, its reviewers as it named them
     let mut p = project(&tasks(&[]), AGENT);
     let header = create_live(&mut p, new_live(AGENT)).unwrap();
     assert_eq!(
         (header.author, header.reviewers),
         (Some(Actor::from(AGENT)), Vec::new())
     );
-    // An untitled one is refused, and nothing written
     let mut untitled = new_live(AGENT);
     untitled.data.title = atm_review::code_review::ReviewTitle::new(" ");
     assert!(create_live(&mut p, untitled).is_err());
@@ -291,8 +282,6 @@ fn a_round_takes_the_authors_lapsed_task_back_before_it_goes_in_review() {
     );
 }
 
-/// ATM-725: in git, a round of a range is recorded from where the last one ended, and says so when its range started
-/// elsewhere
 #[test]
 fn a_round_in_git_is_recorded_as_its_increment() {
     use atm_vcs::fake::{FakeRepository, id};
@@ -302,7 +291,6 @@ fn a_round_in_git_is_recorded_as_its_increment() {
     }
     let mut p =
         super::super::test_support::project_on(&tasks(&[in_progress("T-1")]), AGENT, repo.handle());
-    // A commit round, as a range makes it (ADR-018 §2), the range's base given apart
     let at = |head: &str| crate::reviews::RoundKind::Commit {
         commit: id(head).to_string(),
         version: atm_review::rounds::COMMIT_ROUND_FORMAT,
@@ -334,7 +322,6 @@ fn a_round_in_git_is_recorded_as_its_increment() {
         )),
         "{recorded}"
     );
-    // Recorded from round 1's commit, the round keeps its author's note (ATM-1115)
     let second = &review(&p, "CR-1").rounds[1];
     assert_eq!(
         (&second.kind, second.note.as_deref()),
@@ -347,8 +334,6 @@ fn a_round_in_git_is_recorded_as_its_increment() {
     );
 }
 
-/// ADR-018 §7: each commit round's commit is kept as the review opens and as a round is added, last; a keep refused
-/// says the round is recorded and what isn't kept, the review and its tasks left as the command made them
 #[test]
 fn a_commit_rounds_commit_is_kept_and_a_refused_keep_says_so_with_the_round_recorded() {
     use atm_vcs::fake::{FakeRepository, id};
@@ -356,7 +341,6 @@ fn a_commit_rounds_commit_is_kept_and_a_refused_keep_says_so_with_the_round_reco
     for name in ["a", "b", "c"] {
         repo.commit_on_head(name, name, &[("x.rs", Some(name.as_bytes()))]);
     }
-    // Round 2's keep already holds another commit (a review folder copied from another clone)
     let second = atm_vcs::KeepName::new(&["rounds", "CR-1", "2"]).unwrap();
     repo.keeps.insert(second.clone(), id("a"));
     let vcs = repo.handle();
@@ -383,7 +367,6 @@ fn a_commit_rounds_commit_is_kept_and_a_refused_keep_says_so_with_the_round_reco
     assert_eq!(vcs.kept(&second), Some(id("a")));
 }
 
-/// A task added whose claim lapsed while its agent worked is taken back first, then goes in review
 #[test]
 fn naming_the_authors_lapsed_task_takes_it_back_first() {
     let runtime = MemoryRuntime::default().at_iso(NOW);
@@ -414,7 +397,6 @@ fn naming_the_authors_lapsed_task_takes_it_back_first() {
     assert_eq!(task(&p, "T-2")["status"], "in_review");
 }
 
-/// A decision's check reads the tasks a change's rules reach beyond the list: a dependency looked for in the archive
 #[test]
 fn a_decisions_check_looks_for_a_dependency_in_the_archive() {
     let mut t1 = in_progress("T-1");
@@ -581,7 +563,6 @@ fn a_review_of_nobodys_change_yet_becomes_the_agents_whose_task_it_names() {
 fn a_decision_is_checked_on_each_task_in_review_before_any_is_written() {
     let p = opened();
     let ids = super::super::test_support::tids;
-    // A task not in review is left out, as the decision leaves it
     let approve = plain(Command::Approve);
     check_decision(&p, &ids(&["T-1", "T-2"]), &approve).unwrap();
     assert_eq!(
@@ -599,8 +580,6 @@ fn a_decision_is_checked_on_each_task_in_review_before_any_is_written() {
     );
 }
 
-/// ATM-957: a task in review back to work (changes asked for) waits on another project's task, which is looked up
-/// among the listed projects: one that isn't listed anywhere leaves it waiting
 #[test]
 fn a_decision_reads_another_projects_dependency() {
     let mut task = with_status("T-1", "in_review");
@@ -615,7 +594,6 @@ fn a_decision_reads_another_projects_dependency() {
             .ends_with("waiting on b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01 (missing)"),
         "{refused}"
     );
-    // Listed, and done there: it may go back to work
     let done = json!({"id": "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01", "number": 1, "key_final": true,
         "name": "the API", "status": "done"});
     let meta = json!({"id": "b-id", "format": 2, "key": "ATM", "next_number": 2});

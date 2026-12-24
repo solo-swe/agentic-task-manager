@@ -1,7 +1,3 @@
-// A project's timeline (docs/timeline-design.md §2–§3, ATM-817): what atm answers for a window (ATM-816), the window
-// itself (in the address, from a preset or zoomed and panned), the bucket its zoom asks for, and how the lanes lay it
-// out: overlapping bars in rows, the axis's ticks, each event's text for its hover and for a screen reader. The answers'
-// types are atm's own (`$generated/api`, ATM-1200).
 import type { Bucket, InboxEvent, ReleaseMark, ReviewSpan, SprintSpan, TaskCount, TaskEvent } from '$generated/api';
 import { addressParams, formatAddress } from './address';
 import { timeTickLabel, timeTicks } from './chart';
@@ -55,7 +51,6 @@ export const RANGE_LABELS: Record<RangeName, string> = {
 };
 /** A window opens on the last month */
 export const DEFAULT_RANGE: RangeName = 'month';
-/** How much of a preset's window is ahead of now: the planned sprints, dimmed */
 const AHEAD = 0.15;
 /** The narrowest and widest windows a zoom reaches */
 export const MIN_SPAN = HOUR;
@@ -79,8 +74,6 @@ export function presetWindow(range: RangeName, now: number, earliest: number | n
   return { start, end: start + span };
 }
 
-/** A time the address gives: a date (its day's start, or with `endOfDay` its last second, in UTC, as atm reads it) or a
- * time; null when it is neither */
 function timeOf(text: string | null, endOfDay = false): number | null {
   if (!text) return null;
   if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
@@ -104,7 +97,6 @@ export function timelineWindowOf(address: string, now: number, earliest: number 
   return { ...presetWindow(range, now, earliest), range };
 }
 
-/** A time to the minute, as the address writes it: `2026-11-01T09:30Z` */
 const minute = (t: number) => new Date(Math.round(t / 60_000) * 60_000).toISOString().replace(/:00\.000Z$/, 'Z');
 
 /** `address` showing `next`: a preset by its name (none for the default), a window by its times to the minute */
@@ -149,7 +141,6 @@ export function bucketFor(span: number): Bucket | null {
   return span <= 200 * DAY ? 'day' : 'week';
 }
 
-/** What a zoom or a pan can reach */
 const boundsAround = (now: number): TimeWindow => ({ start: now - MAX_SPAN, end: now + MAX_SPAN / 4 });
 
 /** `w` zoomed by `factor` (> 1 zooms in) around `anchor` (0 its left edge, 1 its right), no narrower than an hour */

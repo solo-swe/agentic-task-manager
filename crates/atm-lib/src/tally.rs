@@ -1,7 +1,3 @@
-//! What the page's header, scope bar and filters count and offer (ATM-1221), worked out here rather than from every
-//! task loaded into the page: the tasks in each sprint and the backlog, by kind, and the values each filter can choose.
-//! The working tasks and the archive's are tallied apart, as the page shows the archive only when asked.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use atm_common::task_page::{ListCount, TaskPage};
@@ -82,7 +78,6 @@ impl<T> Default for Facet<T> {
     }
 }
 
-/// A facet being counted: its tasks, each value's, and those with none.
 struct FacetCount<T> {
     tasks: usize,
     values: BTreeMap<T, usize>,
@@ -98,7 +93,6 @@ impl<T: Ord> FacetCount<T> {
         }
     }
 
-    /// One more task, with `values` (none: one with no value).
     fn add(&mut self, values: impl IntoIterator<Item = T>) {
         self.tasks += 1;
         if count(&mut self.values, values) == 0 {
@@ -115,7 +109,6 @@ impl<T: Ord> FacetCount<T> {
     }
 }
 
-/// The facets being counted, a [`FacetCount`] per group.
 struct FacetCounts {
     matching: usize,
     sprint: FacetCount<SprintId>,
@@ -145,7 +138,6 @@ impl FacetCounts {
         }
     }
 
-    /// Task `t` counted in `group`'s facet, with its values in that group (its sprint as `groups` judge it).
     fn add(&mut self, group: FilterGroup, vocab: &Vocabulary, groups: &FilterGroups, t: &Task) {
         match group {
             FilterGroup::Sprint => self.sprint.add(groups.sprint_of(t).cloned()),
@@ -183,7 +175,6 @@ impl FacetCounts {
 /// As [`crate::query::list_matching`].
 pub fn filter_facets(project: &Project, filters: &Filters) -> Result<FilterFacets> {
     let vocab = project.store().vocabulary()?;
-    // The board's tasks, as the tasks route lists them (ATM-1242): those shown from linked working copies in place
     let copies = if filters.archived || project.collection() != atm_common::Collection::Tasks {
         Vec::new()
     } else {
@@ -229,7 +220,6 @@ pub struct KindCounts {
 }
 
 impl KindCounts {
-    /// One more task, of `kind`.
     pub(crate) fn add(&mut self, kind: Option<Kind>) {
         let count = match kind.unwrap_or(Kind::Todo) {
             Kind::Todo => &mut self.todo,
@@ -242,7 +232,6 @@ impl KindCounts {
         *count = ListCount::new(count.get() + 1);
     }
 
-    /// The counts a store kept by kind (ATM-1252), `without_kind` of them with a status of no kind, counted as to do.
     pub(crate) fn of_store(kinds: &atm_common::KindCounts, without_kind: ListCount) -> Self {
         let of = |kind| ListCount::of_len(kinds.of(kind));
         Self {
@@ -279,7 +268,6 @@ pub struct ValueUse<T> {
     pub tasks: ListCount,
 }
 
-/// Each value's count, in the map's order.
 fn uses<T>(counted: BTreeMap<T, usize>) -> Vec<ValueUse<T>> {
     counted
         .into_iter()
@@ -290,7 +278,6 @@ fn uses<T>(counted: BTreeMap<T, usize>) -> Vec<ValueUse<T>> {
         .collect()
 }
 
-/// One more task with each of `values`, each counted once; how many values it had.
 fn count<T: Ord>(counted: &mut BTreeMap<T, usize>, values: impl IntoIterator<Item = T>) -> usize {
     let once: BTreeSet<T> = values.into_iter().collect();
     let had = once.len();
@@ -374,7 +361,6 @@ pub fn tally(views: &[TaskView]) -> TaskTally {
             }
         }
     }
-    // The backlog (no sprint) sorts first in the map; it is listed last
     let mut sprints: Vec<SprintTally> = sprints.into_values().collect();
     if sprints.first().is_some_and(|s| s.sprint.is_none()) {
         sprints.rotate_left(1);

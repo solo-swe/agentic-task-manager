@@ -1,9 +1,3 @@
-//! A person's decision on a task in review (`atm task review approve|request-changes|reject`, and `atm task state` with
-//! them; docs/task-review-state-machine.md §6.2, hole 2 of §6.3, ATM-967): with a code review waiting on the task, the
-//! decision is that review's, made through it with its rules (who decides, every comment resolved), and the review
-//! moves its tasks; without one, it is the task's own. Otherwise the task decided and its review left waiting, the two
-//! disagreeing, which is how reviews were left open with their tasks long done.
-
 use atm_common::task::NoteText;
 use atm_common::{Error, Kind, Result, TaskId};
 
@@ -36,7 +30,6 @@ pub fn decide_task(
     status: Option<&str>,
 ) -> Result<TaskDecision> {
     let decision = ReviewDecision::of(change);
-    // Only a task in review is decided; one in any other kind is refused by its own table, as before
     let in_review = reviews::kind_of(project, id)?.is_some_and(|(kind, _)| kind == Kind::Review);
     let awaited = match decision {
         Some(decision) if in_review => Some((decision, reviews::awaited_reviews(project, id)?)),
@@ -50,7 +43,6 @@ pub fn decide_task(
     let review = match awaited.as_slice() {
         [review] => review.clone(),
         several => {
-            // Oldest first (the reviews are listed newest first)
             let names: Vec<&str> = several.iter().rev().map(|r| r.0.as_str()).collect();
             return Err(Error::Refused(format!(
                 "{key} waits on {}: decide it in the one you mean (`atm review submit CR-N --approve` or \
@@ -71,7 +63,6 @@ pub fn decide_task(
     ))))
 }
 
-/// A status command that decides a task in review, with its words: what a code review waiting on the task makes.
 #[derive(Debug, Clone, Copy)]
 enum ReviewDecision<'a> {
     Approve(Option<&'a str>),
@@ -80,7 +71,6 @@ enum ReviewDecision<'a> {
 }
 
 impl<'a> ReviewDecision<'a> {
-    /// The decision `change` is; none for another status command.
     fn of(change: &'a StatusCommand) -> Option<Self> {
         match change {
             StatusCommand::Approve { note } => {
@@ -92,8 +82,6 @@ impl<'a> ReviewDecision<'a> {
         }
     }
 
-    /// Made in `review`, by its rules: approving and asking for changes submit it, rejecting closes it and rejects
-    /// its tasks.
     fn made_in(self, project: &mut Project, review: &ReviewRef) -> Result<()> {
         match self {
             Self::Approve(note) => reviews::submit(project, review, Verdict::Approve, note, None),

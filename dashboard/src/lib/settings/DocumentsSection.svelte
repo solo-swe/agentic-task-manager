@@ -1,15 +1,8 @@
 <script lang="ts">
-  // Settings ▸ Documents (ATM-964, docs/settings-page-design.md §3.2): how the document viewer and a review's rendered
-  // side show a document (T-404, ATM-691), and a real document in the style and size chosen. It is the viewer's own
-  // page (DocumentPage, CompMD rendering it) on the viewer's desk (.doc-body), drawn by the same document styles and
-  // themes (doc-styles.css, themes/*.css): nothing here styles the document. The page keeps the width the viewer
-  // gives it, scaled down to fit the box
   import { DOC_SIZES, DOC_STYLES } from '../appearance';
   import DocumentPage from '../documents/DocumentPage.svelte';
   import { dashboard } from '../state.svelte';
 
-  /** The opening of Alice's Adventures in Wonderland (public domain), with each kind of block a style draws: the title
-   * and the paragraph under it (Magazine's drop cap), headings, emphasis, a quote, a list and code */
   const SAMPLE = `# Chapter I. Down the Rabbit-Hole
 
 Alice was beginning to get very tired of sitting by her sister on the bank, and of having nothing to do: once or twice she had peeped into the book her sister was reading, but it had no pictures or conversations in it, “and what is the use of a book,” thought Alice, “without pictures or conversations?”
@@ -41,7 +34,6 @@ Down, down, down. Would the fall *never* come to an end? “I wonder how many mi
 
   let desk = $state<HTMLElement>();
   let page = $state<HTMLElement>();
-  /** The page's scale: its own width (the style's, doc-styles.css) into the desk's */
   let scale = $state(1);
 
   $effect(() => {
@@ -53,7 +45,6 @@ Down, down, down. Would the fall *never* come to an end? “I wonder how many mi
       const room = deskEl.clientWidth - 2 * parseFloat(getComputedStyle(deskEl).paddingLeft);
       scale = Math.min(1, room / width);
     };
-    // Again when the style changes the page's width
     void [dashboard.docStyle, dashboard.docSize];
     fit();
     const observer = new ResizeObserver(fit);

@@ -1,7 +1,3 @@
-// A review page's keys on its Diffs tab (ATM-745, from ReviewPage): n / p the next and previous change, c / C the
-// next and previous comment, ] / [ the next and previous file, v the file at the top viewed; and ⌘F (Ctrl+F) its own
-// find (ATM-794). Which key does what is here; what each does is the page's.
-
 /** What a key on the Diffs tab does; `keys`, the list of them (ATM-1142) */
 export type DiffKey =
   | 'next-change'

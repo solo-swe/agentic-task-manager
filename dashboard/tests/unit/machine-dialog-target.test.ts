@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { machineDialog, openAddMachine } from '../../src/lib/machines/target.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 
-// ATM-1038: what the Add machine dialog is opened for
 describe('opening the Add machine dialog', () => {
   afterEach(() => dashboard.closeDialog());
 

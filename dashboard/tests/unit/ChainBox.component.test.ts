@@ -5,12 +5,8 @@ import { ThreadFolds } from '../../src/lib/reviews/thread-folds.svelte';
 import type { Chain, ReviewComment } from '../../src/lib/reviews/types';
 import { forgetAllUnsent } from '../../src/lib/reviews/unsent';
 
-// A chain of comments (lib/reviews/ChainBox.svelte, ATM-573, ATM-574): where it is (its lines; `detailed`, its file
-// too, and the text it was made on), where it stands (Resolve while open, a resolved check above the comment once
-// resolved, folded until shown, Reopen at hand either way), replies, and selecting it. CompMD doesn't load here.
 const loadCompmd = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
-// Editing one's own comments (ATM-638): none unless a test sets it
 const edits = vi.hoisted(() => ({ current: undefined as undefined | Record<string, unknown> }));
 vi.mock('../../src/lib/reviews/links', async (actual) => ({ ...(await actual()), commentEdits: () => edits.current }));
 function editing(refused: string | null = null) {
@@ -18,7 +14,6 @@ function editing(refused: string | null = null) {
   edits.current = actions;
   return actions;
 }
-// What drafting does on the page (ATM-612): none unless a test sets it
 const page = vi.hoisted(() => ({ drafts: undefined as undefined | Record<string, unknown> }));
 vi.mock('../../src/lib/reviews/drafts', async (actual) => ({ ...(await actual()), draftActions: () => page.drafts }));
 function drafting(pending: number, refused: string | null = null) {
@@ -64,7 +59,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   page.drafts = undefined;
   edits.current = undefined;
-  // A box left open by a test is the next test's otherwise (ATM-732)
   forgetAllUnsent();
 });
 
@@ -81,7 +75,6 @@ describe('ChainBox: editing your own comment (ATM-638)', () => {
           ],
         }),
         comment('c2', { author: 'Bo', editable: false }),
-        // From atm without the field: not editable
         comment('c3', { poke: true, resolved: null }),
       ]),
     );
@@ -163,7 +156,6 @@ describe('ChainBox: where it is', () => {
 });
 
 describe('ChainBox: where it stands', () => {
-  // ATM-611: a poke is marked by its author, with nothing to resolve; one with no message says it was a poke
   it('a poke: marked, no Resolve, never folded; an empty one reads Poked', () => {
     const poke = (id: string, body: string) => comment(id, { resolved: null, poke: true, body });
     const { container } = show(chain([poke('c1', 'Where are we?'), poke('c2', '')], { path: null, lines: null }));
@@ -189,7 +181,6 @@ describe('ChainBox: where it stands', () => {
       'Resolved · Ana',
     );
     expect(container.querySelector('[data-comment]')).toBeNull();
-    // Reopened from the fold
     await fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
     expect(onresolve).toHaveBeenLastCalledWith('c1', false);
     await fireEvent.click(screen.getByRole('button', { name: 'Show' }));
@@ -409,8 +400,6 @@ describe('ChainBox: replies', () => {
   });
 });
 
-// ATM-732: an update of the review can make a chain's box again (the diff's rows cut again above it); what was being
-// written in it comes back
 describe('ChainBox: made again while you write', () => {
   it('a reply being written comes back, under its comment, with its text, its cursor and the focus', async () => {
     const c = chain([comment('c1', { replies: [comment('r1', { resolved: null })] })]);
@@ -431,7 +420,6 @@ describe('ChainBox: made again while you write', () => {
     expect(back).toHaveValue('Half a reply');
     expect(back).toHaveFocus();
     expect([back.selectionStart, back.selectionEnd]).toEqual([4, 4]);
-    // Closed, it is forgotten: made again, no box
     await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     again.unmount();
     show(c);
@@ -444,7 +432,6 @@ describe('ChainBox: made again while you write', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
     const reply = () => screen.queryByRole('textbox', { name: 'Reply to Ana' });
     await fireEvent.input(reply()!, { target: { value: 'Later.' } });
-    // The reader went to write elsewhere
     const other = document.body.appendChild(document.createElement('input'));
     try {
       other.focus();

@@ -2,10 +2,6 @@ import type { FieldClash } from '../../../.generated/dashboard/api';
 import { expect, openDashboard, test } from './helpers';
 import { E2E_SESSION } from './session.mjs';
 
-// Conflicts a person settles (ATM-1233): a task whose field two machines wrote differently says so on its card and in
-// its details, with each side's value and author; the person picks one and settles it through atm's settlements route
-// (ATM-1219); a settle that changed meanwhile is refused and shown again as it is now
-
 const clash = (sides: [string, string][]): FieldClash => ({
   id: 'item.name.a:1+b:2',
   task: 'T-001',

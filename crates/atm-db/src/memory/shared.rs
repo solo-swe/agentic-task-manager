@@ -1,8 +1,3 @@
-//! A project's task data in memory that every open of the project shares (ADR-013 §5, the `memory` scheme), as the
-//! opens of a file store share its files: an open reads what the data is when it opens (as a file store reads its
-//! files once), a change is made on the data as it is then and is what the next open reads, and each subscription is
-//! told of every open's writes.
-
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -18,7 +13,6 @@ use crate::working::ChangeData;
 #[derive(Clone)]
 pub struct SharedMemoryStore {
     data: Arc<Mutex<MemoryStore>>,
-    /// Told after each write, once the data's lock is let go: a subscriber may open the project again
     listeners: Arc<Listeners>,
 }
 
@@ -41,8 +35,6 @@ impl SharedMemoryStore {
         })
     }
 
-    /// `write` made on the data as it is now; then this opening reads the data as written, and the subscriptions are
-    /// told when anything was.
     fn write(
         &self,
         snapshot: &mut MemoryStore,
@@ -59,7 +51,6 @@ impl SharedMemoryStore {
     }
 }
 
-/// One open of a [`SharedMemoryStore`]: the data as it was when opened, and the shared data its changes are made on.
 struct MemoryStoreOpening {
     snapshot: MemoryStore,
     shared: SharedMemoryStore,
@@ -124,7 +115,6 @@ impl Store for MemoryStoreOpening {
         shared.write(&mut self.snapshot, |data| data.create(record))
     }
 
-    /// What the data is made of now, not when it was opened: as a file store's stamp reads its files now
     fn stamp(&self) -> StoreStamp {
         lock(&self.shared.data).stamp()
     }

@@ -1,7 +1,3 @@
-//! A review's page, on the in-memory stores and a mock repository: one view of a round (its files and sides), the
-//! chains placed in it and what the reader may change, a live review's working copy as the round after the stored
-//! ones, and the stamp a live page is cached by.
-
 use std::sync::{Arc, Mutex};
 
 use atm_common::ObjectId;
@@ -11,7 +7,6 @@ use serde_json::{Value, json};
 use super::super::live_page_stamp;
 use crate::project::Project;
 
-/// The page of one view of `reference`, as it is served
 fn review_page(
     project: &Project,
     reference: &ReviewRef,
@@ -33,7 +28,6 @@ const BASE: &str = "1111111111111111111111111111111111111111";
 const TREE: &str = "4444444444444444444444444444444444444444";
 const PATCH: &str = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-a\n+b\n";
 
-/// A repository whose every tree is [`TREE`], whose diffs change `a.rs`, and whose working copy's diff is `working`
 fn repository(working: &Arc<Mutex<String>>) -> Vcs {
     let a_rs = ChangedFile {
         path: "a.rs".into(),
@@ -44,8 +38,6 @@ fn repository(working: &Arc<Mutex<String>>) -> Vcs {
     repository_changing(working, PATCH, vec![a_rs], None)
 }
 
-/// A repository whose every tree is [`TREE`], whose diffs are `patch` listing `files`, its submodule `lib` (when
-/// given), and whose working copy's diff is `working`
 fn repository_changing(
     working: &Arc<Mutex<String>>,
     patch: &str,
@@ -55,12 +47,10 @@ fn repository_changing(
     let mut git = MockVersionControl::new();
     git.expect_in_repository().return_const(true);
     git.expect_shown_folder().return_const(None);
-    // No folder of its own to cache in: a commit round's files are derived each time
     git.expect_data_folder().return_const(None);
     git.expect_file_changes()
         .returning(|_, _, _| Ok(Vec::new()));
     git.expect_submodules_at().returning(|_| Ok(Vec::new()));
-    // A commit round's commit is kept from the first round on
     git.expect_keep()
         .returning(|_, commit| ObjectId::parse(commit.as_str()));
     git.expect_submodule_at()
@@ -86,7 +76,6 @@ fn repository_changing(
     });
     git.expect_working_state()
         .returning(|| Some("clean".into()));
-    // a.rs after the patch, its one line made by the commit asked about (ATM-1130: a comment's blame origin)
     git.expect_file_in()
         .returning(|_, _| Some("b\n".to_owned()));
     git.expect_line_origins().returning(|rev, path| {
@@ -96,7 +85,6 @@ fn repository_changing(
             line: atm_vcs::LineNumber(1),
         }])
     });
-    // Every commit after the one before it, a.rs's one line kept where it is
     git.expect_is_ancestor().returning(|_, _| Ok(true));
     git.expect_blame_reverse().returning(|from, _, path| {
         Ok(vec![atm_vcs::ReverseBlameLine {
@@ -116,7 +104,6 @@ fn cr1() -> ReviewRef {
     ReviewRef("CR-1".into())
 }
 
-/// CR-1, the agent's range review of T-1, open; Hakan reading it
 fn opened() -> Project {
     let working = Arc::new(Mutex::new(String::new()));
     opened_in(project_on(
@@ -126,9 +113,7 @@ fn opened() -> Project {
     ))
 }
 
-/// [`opened`], in the agent's project `p`
 fn opened_in(mut p: Project) -> Project {
-    // A range's round: the commit it ends at, from its base
     let commit = |c: &str| at_commit(&atm_common::ObjectId::parse(c).unwrap());
     let opening = new_review(&["T-1"], Status::Waiting, Some(AGENT));
     let range = crate::reviews::new_code_review(opening.data, opening.covers, commit(BASE));
@@ -143,7 +128,6 @@ fn opened_in(mut p: Project) -> Project {
 #[test]
 fn a_page_shows_a_rounds_files_with_their_two_sides() {
     let page = review_page(&opened(), &cr1(), None, None).unwrap();
-    // Served in this order, the view's files in theirs
     let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
     assert_eq!(
         keys(&page),
@@ -162,11 +146,8 @@ fn a_page_shows_a_rounds_files_with_their_two_sides() {
             "can"
         ]
     );
-    // Its author never ran atm here: whether it listens isn't known here (ATM-1157)
     assert_eq!(page["listener"]["kind"], json!("elsewhere"));
-    // Not a shared branch: a decision is where everyone reads it (ATM-1159)
     assert_eq!(page["delivery"], json!("here"));
-    // On a shared branch, it goes out with the reader's next pull and push
     let mut shared = opened();
     let change = crate::settings::WorkflowChange {
         shared: Some(true),
@@ -209,19 +190,14 @@ fn a_page_shows_a_rounds_files_with_their_two_sides() {
             }]
         })
     );
-    // What the reader may do: decide it, and skip its task in review (ATM-1111); not add a round, the author's; not
-    // reopen it, as it hasn't ended
     assert_eq!(page["can"]["approve"], json!({"ok": true}));
     assert_eq!(page["can"]["skip"], json!({"ok": true}));
     assert_eq!(page["can"]["round"]["ok"], false);
     assert_eq!(page["can"]["reopen"]["ok"], false);
-    // Nor change a baseline: a review of commits has none (ATM-1123)
     assert_eq!(page["can"]["baseline"]["ok"], false);
     assert_eq!(page["needs_you"], true);
 }
 
-/// ATM-599: a submodule moved is its entry, with its commits and its repository's address, then the files its own
-/// repository changed between them; a file the patch has no lines of (a binary one) is listed with its status
 #[test]
 fn a_moved_submodule_lists_its_own_changes_and_a_binary_file_its_status() {
     let (from, to) = ("5".repeat(40), "6".repeat(40));
@@ -282,12 +258,10 @@ fn a_moved_submodule_lists_its_own_changes_and_a_binary_file_its_status() {
         files[0]["submodule"],
         json!({"from": from, "to": to, "repository": "https://github.com/o/lib"})
     );
-    // The submodule's own file, its sides the submodule's two commits
     assert_eq!(
         (&files[1]["before"], &files[1]["after"]),
         (&json!(from), &json!(to))
     );
-    // An added file has no before, a deleted one no after
     assert_eq!(files[2]["before"], Value::Null);
     assert_eq!(files[3]["after"], Value::Null);
     assert_eq!(files[2]["binary"], true);
@@ -311,7 +285,6 @@ fn the_chains_are_placed_in_the_view_and_each_says_whether_the_reader_may_edit_i
         (&chain["placed"], &chain["drifted"], &chain["in_view"]),
         (&Value::Null, &Value::Null, &json!(true))
     );
-    // The chain's own fields, then where it shows; a comment's, then whether the reader may edit it
     let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
     assert_eq!(
         keys(chain),
@@ -332,8 +305,6 @@ fn the_chains_are_placed_in_the_view_and_each_says_whether_the_reader_may_edit_i
     );
 }
 
-/// What a change left the page showing (ATM-982) is what reading the page again shows of it: its header, the chain
-/// the comment or reply is in (without its place), whether it needs the reader and what they may do
 #[test]
 fn a_change_is_the_chain_it_was_in_and_the_review_as_the_page_shows_them() {
     let hakan = opened();
@@ -371,7 +342,6 @@ fn a_change_is_the_chain_it_was_in_and_the_review_as_the_page_shows_them() {
     }
     let whole_review = json!(super::super::review_change(&agent, &cr1(), None).unwrap());
     assert_eq!(whole_review["chain"], Value::Null);
-    // ATM-1147: the review's version as the change left it, 16 hexadecimal digits
     let version = crate::reviews::test_support::model(&agent, "CR-1").version();
     assert_eq!(whole_review["version"], json!(version.to_string()));
     assert_eq!(whole_review["can"], page["can"]);
@@ -386,8 +356,6 @@ fn a_change_is_the_chain_it_was_in_and_the_review_as_the_page_shows_them() {
     );
 }
 
-/// The reader's drafts come with the page: a draft comment placed where its anchor shows (on the newest round when it
-/// names none), a draft reply not placed
 #[test]
 fn the_readers_drafts_are_placed_in_the_view() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -431,8 +399,6 @@ fn the_readers_drafts_are_placed_in_the_view() {
     assert_eq!(drafts[1]["in_view"], Value::Null, "a reply: no placement");
 }
 
-/// ATM-1130: where each chain stands in the latest round, as `atm review comments` lists them: a chain on a.rs's line
-/// followed from its blame origin to it, the review's where it was made
 #[test]
 fn each_chains_standing_is_in_the_latest_round() {
     let hakan = opened();
@@ -496,7 +462,6 @@ fn a_projects_page_outside_git_is_refused() {
     );
 }
 
-/// CR-1, Hakan's live review of the working copy against [`BASE`] (ATM-1123); and that working copy's diff
 fn live() -> (Project, Arc<Mutex<String>>) {
     let working = Arc::new(Mutex::new(PATCH.to_owned()));
     let mut p = project_on(&tasks(&[in_progress("T-1")]), HAKAN, repository(&working));
@@ -504,8 +469,6 @@ fn live() -> (Project, Arc<Mutex<String>>) {
     (p, working)
 }
 
-/// ATM-1123: a live review's page is its working copy against its baseline, as round 1, now, never stored; a round
-/// named changes nothing (the working copy's real diff on the page: the integration tests')
 #[test]
 fn a_live_reviews_page_is_its_working_copy_against_its_baseline_never_stored() {
     let (p, working) = live();
@@ -519,7 +482,6 @@ fn a_live_reviews_page_is_its_working_copy_against_its_baseline_never_stored() {
         (&json!(1), &json!(true), &json!([]))
     );
     assert_eq!(page["view"]["files"][0]["before"], json!(BASE));
-    // Its reader may compare it with another commit, comment and close it; never approve it or add a round
     assert_eq!(page["can"]["baseline"], json!({"ok": true}));
     assert_eq!(page["can"]["approve"]["ok"], false);
     assert_eq!(page["can"]["round"]["ok"], false);
@@ -558,14 +520,11 @@ fn only_a_live_reviews_page_of_its_working_copy_is_stamped() {
     );
 }
 
-/// Hakan's project with no review, its working copy's diff `PATCH` (ATM-628)
 fn unsaved() -> Project {
     let working = Arc::new(Mutex::new(PATCH.to_owned()));
     project_on(&tasks(&[in_progress("T-1")]), HAKAN, repository(&working))
 }
 
-/// ATM-628: an unsaved live view is the working copy against its base (HEAD when none), shown as a live review's page,
-/// with no CR number; its reader may comment and set its base, nothing else; nothing is stored
 #[test]
 fn an_unsaved_live_view_is_the_working_copy_against_its_base_with_nothing_stored() {
     let p = unsaved();
@@ -607,11 +566,9 @@ fn an_unsaved_live_view_is_the_working_copy_against_its_base_with_nothing_stored
             .is_empty(),
         "nothing stored"
     );
-    // A base that isn't a commit here is refused
     assert!(super::super::unsaved_live_page(&p, Some("not-a-commit")).is_err());
 }
 
-/// ATM-628: an unsaved view's page is stamped from its base and the working copy's state, nothing else
 #[test]
 fn an_unsaved_live_view_is_stamped_from_its_base_and_the_working_copy() {
     let p = unsaved();
@@ -631,7 +588,6 @@ fn an_unsaved_live_view_is_stamped_from_its_base_and_the_working_copy() {
     assert_ne!(based, stamp, "another base, another stamp");
 }
 
-/// A live review whose working copy's state can't be read: no stamp, the page made each time
 #[test]
 fn a_live_page_whose_working_copy_cant_be_read_has_no_stamp() {
     let mut git = MockVersionControl::new();

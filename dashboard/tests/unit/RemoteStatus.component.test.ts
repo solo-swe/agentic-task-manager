@@ -2,8 +2,6 @@ import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LinkState } from '$generated/api';
 
-// A remote project's page over its content (ATM-1039, docs/remote-projects-design.md §5.2): the page's state, the
-// machine's connection and the app's commands fakes
 const f = vi.hoisted(() => ({
   dashboard: {
     projectId: 'atm@box' as string | null,
@@ -107,7 +105,6 @@ describe('a remote project’s connection on its page', () => {
     f.dashboard.loaded = true;
   });
 
-  // ATM-1055: not frozen at the seconds told: counted down, then retrying… once due
   it('away and retrying: the seconds left count down, then it says retrying…', async () => {
     vi.useFakeTimers({ now: 5_000_000 });
     f.links.link = {

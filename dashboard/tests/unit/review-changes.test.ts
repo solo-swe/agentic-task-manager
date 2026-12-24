@@ -21,8 +21,6 @@ import {
 } from '../../src/lib/api/review-changes';
 import { setApiWorkspace } from '../../src/lib/api/workspace';
 
-// A review's changes from the page (lib/api/review-changes.ts, ATM-574): the REST routes with the page's session token
-// in the browser, the app's commands in the app. The transport is stubbed: fetch, the IPC.
 const where = vi.hoisted(() => ({ app: false }));
 vi.mock('../../src/lib/api/http', async (actual) => ({
   ...(await actual()),
@@ -31,7 +29,6 @@ vi.mock('../../src/lib/api/http', async (actual) => ({
   },
 }));
 
-// A remote project's route and its fetch through the app (lib/api/remote.ts, its own rules and tests): none by default
 const remote = vi.hoisted(() => ({
   remoteRoute: vi.fn<(url: string) => unknown>(() => null),
   remoteFetch: vi.fn<(route: unknown, init?: RequestInit) => Promise<Response>>(),
@@ -41,12 +38,10 @@ vi.mock('../../src/lib/api/remote', () => remote);
 const TOKEN = 'a'.repeat(64);
 const reviews = '/api/v2/workspaces/default/projects/p1/reviews';
 
-/** The page, with the server's session token in it, or none */
 function withToken(token: string | null) {
   vi.stubGlobal('document', new FakeDocument().meta('atm-session', token));
 }
 
-/** fetch answering `status` with `body`, recording what it was asked */
 function answering(status: number, body: unknown) {
   const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
     async () => new Response(JSON.stringify(body), { status }),
@@ -90,10 +85,8 @@ describe('in the browser', () => {
         `${reviews}/CR-7/comments/c4/replies`,
         { body: 'Because.' },
       ],
-      // ATM-611: a poke, with a message or without one (a blank one is none)
       [() => pokeReview('p1', 'CR-7', 'Where are we?'), 'POST', `${reviews}/CR-7/pokes`, { body: 'Where are we?' }],
       [() => pokeReview('p1', 'CR-7', '  '), 'POST', `${reviews}/CR-7/pokes`, {}],
-      // ATM-612: a draft comment, a draft reply, a draft's text, a draft removed (with an empty body)
       [
         () => addDraft('p1', 'CR-7', { path: 'a.md', lines: [1, 1], side: 'new', round: 2, body: 'Why?' }),
         'POST',
@@ -108,7 +101,6 @@ describe('in the browser', () => {
       ],
       [() => updateDraft('p1', 'CR-7', 'd2', 'Why not?'), 'PATCH', `${reviews}/CR-7/drafts/d2`, { body: 'Why not?' }],
       [() => removeDraft('p1', 'CR-7', 'd2'), 'DELETE', `${reviews}/CR-7/drafts/d2`, {}],
-      // ATM-638: one's own comment's text
       [() => editComment('p1', 'CR-7', 'c4', 'Why not?'), 'PATCH', `${reviews}/CR-7/comments/c4`, { body: 'Why not?' }],
       [() => resolveComment('p1', 'CR-7', 'c4', true), 'PATCH', `${reviews}/CR-7/comments/c4`, { resolved: true }],
       [() => resolveComment('p1', 'CR-7', 'c4', false), 'PATCH', `${reviews}/CR-7/comments/c4`, { resolved: false }],
@@ -124,14 +116,12 @@ describe('in the browser', () => {
         `${reviews}/CR-7/decisions`,
         { decision: 'approve' },
       ],
-      // ATM-576: a live review opened, with no task (ATM-1123), and a review closed
       [
         () => openReview('p1', { title: 'Live', start: 'live', change: { base: 'main' } }),
         'POST',
         reviews,
         { title: 'Live', start: 'live', change: { base: 'main' } },
       ],
-      // ATM-1123: a live review's baseline
       [() => setReviewBaseline('p1', 'CR-7', 'main'), 'PUT', `${reviews}/CR-7/baseline`, { baseline: 'main' }],
       [
         () => closeReview('p1', 'CR-7', 'Wrong turn.'),
@@ -139,21 +129,18 @@ describe('in the browser', () => {
         `${reviews}/CR-7`,
         { status: 'closed', reason: 'Wrong turn.' },
       ],
-      // ATM-747: closed with its tasks in review rejected
       [
         () => closeReview('p1', 'CR-7', 'Not needed.', true),
         'PATCH',
         `${reviews}/CR-7`,
         { status: 'closed', reason: 'Not needed.', reject_tasks: true },
       ],
-      // ATM-1111: Skip task, through the closing
       [
         () => skipReviewTasks('p1', 'CR-7', 'Not needed.'),
         'PATCH',
         `${reviews}/CR-7`,
         { status: 'closed', reason: 'Not needed.', skip_tasks: true },
       ],
-      // ATM-1111: an ended review reopened
       [
         () => reopenReview('p1', 'CR-7', 'Missed a case.'),
         'POST',
@@ -344,7 +331,6 @@ describe('in the app', () => {
     expect(await resolveComment('p1', 'CR-7', 'c1', true)).toEqual({ ok: false, message: 'plain' });
   });
 
-  // ATM-1051: a remote project's change is its REST route on its machine, never the app's local command
   describe('a remote project’s change', () => {
     const route = { home: { machine: 'box' }, path: 'api/v2/workspaces/work/projects/atm/reviews/CR-7/comments' };
     let calls: string[];

@@ -1,7 +1,3 @@
-//! An approval that counts until a new commit on the task (ATM-1112, docs/code-reviews-analysis.md §3.5): the task's
-//! latest review, approved, keeps its approval while nothing lands on the task that the review didn't see, as GitHub
-//! dismisses an approval only on a new push. While it counts, the task is done from where it is.
-
 use super::{
     Error, Kind, Project, Result, ReviewFilter, ReviewRef, Status, change_task_status, key_of_id,
     kind_of, naming, rounds, store,
@@ -44,7 +40,6 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
     let reference = latest.identity().reference.clone();
     let last = latest.rounds().last();
     let stored = last.and_then(|r| r.content.version.as_any().downcast_ref::<DiffCodeVersion>());
-    // A live review's approval (its last round the working copy's), from an atm before ATM-1123: it finishes no task
     if stored.is_some_and(|change| change.base.is_some()) {
         return Ok(None);
     }
@@ -54,7 +49,6 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
         return Ok(Some(TaskApproval::Current(reference)));
     };
     let repo = rounds::review_repository(&vcs, code)?;
-    // Rounds of files: those files still what was approved; rounds of commits: no commit on the task they don't hold
     let current = if let Some(files) = stored {
         let paths = atm_review::wire::files_of(&files.patch.0)
             .iter()
@@ -79,8 +73,6 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
     }))
 }
 
-/// Whether commit `sha` is one `review`'s rounds at commits hold: a round's commit or one before it, from where the
-/// round before is in history (or the review's baseline).
 fn reviewed(repo: &Vcs, review: &CodeReview, sha: &str) -> bool {
     let same = |other: &str| other.starts_with(sha) || sha.starts_with(other);
     let holds = |base: &str, head: &str| {
@@ -90,8 +82,6 @@ fn reviewed(repo: &Vcs, review: &CodeReview, sha: &str) -> bool {
                 .and_then(|(b, h)| repo.commits_between(&b, &h))
                 .is_ok_and(|commits| commits.iter().any(|(c, _)| same(c.as_ref())))
     };
-    // Where the next commit round starts: the review's baseline for its first, then where in history the round before
-    // is (a working tree's round: the commit its change is on)
     let mut before: Option<String> = review.baseline().commit().map(ToString::to_string);
     review.rounds().iter().any(|round| {
         let held = round.content.version.commit().is_some_and(|commit| {
@@ -128,7 +118,6 @@ pub fn apply_approval(project: &mut Project, id: &TaskId) -> Result<Option<Revie
         {
             let note = NoteText::try_from(format!("approved in {reference}"))?;
             let moves = crate::lifecycle::standing_approval(&note);
-            // Both moves tried first (ATM-712): never in review without the approval
             crate::lifecycle::check_standing_approval(project, id, &moves)?;
             for change in &moves {
                 change_task_status(project, change, id, None)?;

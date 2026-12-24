@@ -1,6 +1,3 @@
-//! A review store in memory, for tests: everything a store keeps, nothing kept past it. Numbers go up from 1, and a
-//! write tells its subscriptions (as atm-db's memory store does).
-
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -25,12 +22,10 @@ type Listeners = Arc<Mutex<Vec<(u64, OnChange)>>>;
 /// system's (ATM-987).
 pub struct MemoryStore {
     reviews: Vec<ReviewRecord>,
-    /// The history rewrites recorded, by name
     rewrites: Vec<Rewrite>,
     listeners: Listeners,
     next_listener: AtomicU64,
     clock: Arc<dyn Clock>,
-    /// How many writes it has kept: its stamp moves with each
     changes: u64,
 }
 
@@ -47,7 +42,6 @@ impl Default for MemoryStore {
     }
 }
 
-/// Removes its listener when the subscription is dropped.
 struct ListenerGuard(Listeners, u64);
 
 impl Drop for ListenerGuard {
@@ -59,7 +53,6 @@ impl Drop for ListenerGuard {
     }
 }
 
-/// Tell `listeners` of a change.
 pub(crate) fn tell(listeners: &Listeners) {
     let listeners = listeners.lock().map(|l| l.clone()).unwrap_or_default();
     for (_, on_change) in listeners {
@@ -89,8 +82,6 @@ impl MemoryStore {
         self
     }
 
-    /// Apply `edit` to a review (given the time it is stamped with), mark it updated and tell the subscriptions; a
-    /// refused edit leaves it as it was. What `edit` gave, and the review as kept.
     fn edit<T>(
         &mut self,
         id: &ReviewId,
@@ -112,7 +103,6 @@ impl MemoryStore {
         Ok((out, kept))
     }
 
-    /// A change to a review's data, as [`Self::edit`] makes it; the data and version it left.
     fn edit_header(
         &mut self,
         id: &ReviewId,
@@ -122,8 +112,6 @@ impl MemoryStore {
         Ok(ReviewRevision::of(&review))
     }
 
-    /// A change to a comment, as [`Self::edit`] makes it, `edit` giving the comment it wrote; that comment's chain and
-    /// the version it left.
     fn edit_chain(
         &mut self,
         id: &ReviewId,
@@ -133,7 +121,6 @@ impl MemoryStore {
         ChainRevision::of(&review, comment)
     }
 
-    /// The number a new review gets: one past the highest.
     fn next_number(&self) -> u32 {
         self.reviews
             .iter()
@@ -143,7 +130,6 @@ impl MemoryStore {
             + 1
     }
 
-    /// Keeps a new review and tells the subscriptions; the review as kept.
     fn keep(&mut self, record: ReviewRecord) -> ReviewModel {
         let kept = record.review.clone();
         self.reviews.push(record);
@@ -283,7 +269,6 @@ impl ReviewStore for MemoryStore {
     fn revision(&self) -> atm_common::Revision {
         atm_common::Revision::counted(self.changes)
     }
-    /// Memory holds only what this atm made
     fn convert_older(&mut self, _: &atm_vcs::Vcs) -> Result<Vec<crate::store::ReviewConversion>> {
         Ok(Vec::new())
     }
@@ -302,7 +287,6 @@ mod tests {
     use crate::store_contract as contract;
     use crate::test_support::{opened, stored_round};
 
-    /// A review of files `by` opens, and its first round, with nothing in it
     fn new_review(by: &Actor) -> (CodeReview, Increment) {
         (
             opened("One", Status::Waiting, &[], Some(by), None),
@@ -385,7 +369,6 @@ mod tests {
         contract::rewrites_are_recorded_once_by_name_and_listed_by_it(&mut MemoryStore::new());
     }
 
-    /// A write that fails tells no one; every subscription is told of one that succeeds, each until it is dropped.
     #[test]
     fn only_a_write_that_succeeds_tells_and_each_subscription_until_it_is_dropped() {
         let mut store = MemoryStore::new();
@@ -412,7 +395,6 @@ mod tests {
             (1, 1)
         );
         drop(dropped);
-        // Refused: no such review, no such comment
         let review = store.review(&header.reference).unwrap();
         let gone = ReviewId("gone".into());
         assert!(store.set_data(&gone, review.data().clone()).is_err());
@@ -437,7 +419,6 @@ mod tests {
         drop(keep);
     }
 
-    /// What it keeps is stamped by its clock: a review's creation and update, a round, a comment
     #[test]
     fn what_it_keeps_is_stamped_by_its_clock() {
         let clock = Arc::new(atm_common::FixedClock::at_iso("2026-05-01T08:00:00Z"));

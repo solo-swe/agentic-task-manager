@@ -1,6 +1,3 @@
-// What the dashboard's build reads from outside dashboard/ about atm itself (T-477): its version, name, author,
-// license and links, from the Rust workspace's Cargo.toml (`[workspace.package]`), and the release notes, at the
-// repository's root.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -19,7 +16,6 @@ export type WorkspacePackage = Record<string, string | string[]>;
 /** Cargo.toml's `[workspace.package]`: its keys with a string or a list of strings (the subset atm's file uses; other
  * values are left out). */
 export function workspacePackage(toml: string): WorkspacePackage {
-  // CRLF on a Windows checkout
   const lines = toml.replace(/\r\n/g, '\n');
   const table = /^\[workspace\.package\]\n([\s\S]*?)(?=^\[|$(?![\s\S]))/m.exec(lines)?.[1];
   if (table === undefined) throw new Error('Cargo.toml has no [workspace.package]');

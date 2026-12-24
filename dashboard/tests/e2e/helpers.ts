@@ -15,7 +15,6 @@ export { expect };
 
 export type TasksData = { meta?: Record<string, unknown>; tasks: Record<string, unknown>[] };
 
-// atm serve's API (docs/multi-project-api.md): the project list, and each project's files under p/<id>/
 const PROJECTS_JSON = /\/api\/projects(\?.*)?$/;
 const TASKS_JSON = /\/p\/([^/]+)\/tasks\.json(\?.*)?$/;
 const CLAIMS_JSON = /\/p\/([^/]+)\/claims\.json(\?.*)?$/;
@@ -24,23 +23,17 @@ const WORKTREES_JSON = /\/p\/([^/]+)\/worktrees\.json(\?.*)?$/;
 const LOGO = /\/p\/([^/]+)\/logo(\?.*)?$/;
 const SEARCH = /\/api\/search(\?.*)?$/;
 const WORKSPACES = /\/api\/v2\/workspaces(\?.*)?$/;
-/** Two of atm's skills, for the app's agent commands (asApp) */
 const AGENT_SKILLS = ['atm-do-task', 'atm-serve'];
 const WORKSPACE_PROJECTS = /\/api\/v2\/workspaces\/[^/]+\/projects(\?.*)?$/;
-/** A workspace's members (ATM-844) */
 const WORKSPACE_MEMBERS = /\/api\/v2\/workspaces\/([^/?]+)\/members(\?.*)?$/;
-/** The page's wait for a change to a workspace or project (ATM-1213) */
 const WAIT_FOR_CHANGES = /\/api\/v2\/workspaces\/([^/?]+)\/changes(\?.*)?$/;
-/** The workspaces' changes (ATM-841): the list, a workspace, its projects, one of them */
 const WORKSPACE_CHANGES = /\/api\/v2\/workspaces(?:\/([^/?]+)(?:\/projects(?:\/([^/?]+))?)?)?(\?.*)?$/;
 const V1_TASKS = /\/api\/v1\/projects\/([^/]+)\/tasks(\?.*)?$/;
 const V1_STATS = /\/api\/v1\/projects\/([^/]+)\/stats(\?.*)?$/;
 const V1_SYNC = /\/api\/v1\/projects\/([^/]+)\/sync$/;
 const V1_TALLY = /\/api\/v1\/projects\/([^/]+)\/tally(\?.*)?$/;
 const V1_TASK = /\/api\/v1\/projects\/([^/]+)\/tasks\/([^/?]+)(\?.*)?$/;
-/** One task's revisions and its undo list (ATM-1246) */
 const V1_TASK_CHANGES = /\/api\/v1\/projects\/([^/]+)\/tasks\/([^/?]+)\/changes(\?.*)?$/;
-/** A task's last change undone or made again (ATM-1246) */
 const TASK_UNDO = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/tasks\/([^/?]+)\/(undo|redo)(?:\?.*)?$/;
 const V1_GRAPH = /\/api\/v1\/projects\/([^/]+)\/graph$/;
 const V1_PLAN = /\/api\/v1\/projects\/([^/]+)\/(sprints|releases)$/;
@@ -48,25 +41,15 @@ const V1_WORK = /\/api\/v1\/projects\/([^/]+)\/work$/;
 const V1_CLASHES = /\/api\/v1\/projects\/([^/]+)\/clashes$/;
 const V1_HISTORY = /\/api\/v1\/projects\/([^/]+)\/history$/;
 const SETTLEMENTS = /\/api\/v2\/workspaces\/[^/]+\/projects\/[^/]+\/settlements$/;
-/** A project's timeline (ATM-816) */
 const V1_TIMELINE = /\/api\/v1\/projects\/([^/]+)\/timeline(\?.*)?$/;
-/** All projects' timeline (ATM-816, the default workspace's) */
 const ALL_TIMELINE = /\/api\/timeline(\?.*)?$/;
-/** A project's documents route: a file (`?path=`), or without a path its documents' listing (ATM-766) */
 const V1_DOCUMENTS = /\/api\/v1\/projects\/([^/]+)\/documents(\?|$)/;
 const V1_FILES = /\/api\/v1\/projects\/([^/]+)\/files\?/;
-/** A project's reviews, or one review's page (ATM-574) */
 const V1_REVIEWS = /\/api\/v1\/projects\/([^/]+)\/reviews(?:\/([^/?]+))?(?:\?.*)?$/;
-/** The review routes that change something, always v2 (ATM-572): the project, and the path past `reviews` */
 const V2_REVIEW_CHANGES = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/reviews(\/[^?]*)?(?:\?.*)?$/;
-/** What is behind a file's lines (ATM-1133), a v2 route only */
 const V2_ANNOTATIONS = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/annotations(?:\?.*)?$/;
-/** A task of a project, v2's, where the page's PATCH edits it (ATM-1171) */
 const TASK_EDIT = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/tasks\/([^/?]+)(?:\?.*)?$/;
-/** A project's tasks, where the page's POST adds an inbox item, and a task's status, where its PUT moves one
- * (ATM-1182), v2's */
 const TASK_CHANGE = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/tasks(?:\/([^/?]+)\/status)?(?:\?.*)?$/;
-/** A project's *Asked of you* (ATM-814), v1's and v2's */
 const INBOX_ASKED = /\/api\/(?:v1\/projects|v2\/workspaces\/[^/]+\/projects)\/([^/]+)\/inbox\/asked(?:\?.*)?$/;
 
 /** The Settings page, from the ⋯ menu's Settings… (ATM-964) */
@@ -95,12 +78,9 @@ export async function openCustomization(page: Page) {
   await openSettingsSection(page, 'tabs');
 }
 
-/** The workspaces the specs use, their tabs already turned into Projects rows (ATM-961) */
 const UPGRADED_WORKSPACES = ['default', 'work', 'side-projects', 'lab'];
 
-/** The user's customization (ATM-903), read and replaced whole */
 const CUSTOMIZATION = /\/api\/v1\/customization(\?.*)?$/;
-/** The page's copy of it (customization.svelte.ts CUSTOMIZATION_COPY_KEY) */
 const CUSTOMIZATION_COPY_KEY = 'atm-dashboard:customization';
 
 const viewOf = (tabs: string[], shown: string[] = tabs) => tabs.map((tab) => ({ tab, shown: shown.includes(tab) }));
@@ -118,7 +98,6 @@ const PROJECT_TABS = [
 ];
 const ALL_TABS = ['projects', 'board', 'list', 'reviews', 'timeline', 'progress', 'agents'];
 
-/** The cards' chips (ATM-905), in `order`, those in `shown` shown, each as text */
 const chipsOf = (order: string[], shown = order) =>
   order.map((chip) => ({ chip, shown: shown.includes(chip), look: 'text' }));
 
@@ -132,7 +111,6 @@ export const EVERYTHING = {
   pills: 'advanced',
 };
 
-/** The features (lib/customization.ts FEATURES, ATM-964), in their order: not imported, as that module needs Vite */
 const FEATURES = [
   'sprints',
   'releases',
@@ -195,7 +173,6 @@ export function projectDocument(path: string, text: string, fields: Record<strin
   };
 }
 
-/** Task views already worked out, by the files they are of: atm runs once per version of the data */
 const viewCache = new Map<string, string>();
 
 /**
@@ -221,9 +198,6 @@ export function asTaskViews(
   return views;
 }
 
-/** One list's tally (ATM-1221, atm-lib's `tally`) of the task views `json` holds, as atm serves them: counted by
- * their sprint and kind, with each filter's values, each once, by name; the backlog's last. A projection of what atm
- * derived for each task, so the header, the scope bar and the filters read what atm says */
 function tallyOfViews(json: string | null): Record<string, unknown> {
   type View = {
     task: Record<string, unknown>;
@@ -288,7 +262,6 @@ function tallyOfViews(json: string | null): Record<string, unknown> {
   };
 }
 
-/** The page's filter groups, as atm-lib's filters name them (ATM-1234) */
 const LIST_GROUPS = [
   'sprint',
   'release',
@@ -302,8 +275,6 @@ const LIST_GROUPS = [
 ] as const;
 type ListGroup = (typeof LIST_GROUPS)[number];
 
-/** A view's values in a filter group, as atm-lib's filters judge them: its sprint, its effective release and priority,
- * its stage, who started it */
 function groupValues(group: ListGroup, { task, derived = {} }: ServedView): string[] {
   const one = (v: unknown) => (typeof v === 'string' && v ? [v] : []);
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x) : []);
@@ -321,8 +292,6 @@ function groupValues(group: ListGroup, { task, derived = {} }: ServedView): stri
   return of[group]();
 }
 
-/** Whether a filter group of the tasks route's `query` keeps a view (atm-lib's `FilterGroups`): any of its values, the
- * sprints named or the backlog, `:none` a task with no label or component */
 function groupKeeps(group: ListGroup, view: ServedView, query: URLSearchParams): boolean {
   const own = groupValues(group, view);
   const given = query.getAll(group).filter(Boolean);
@@ -335,8 +304,6 @@ function groupKeeps(group: ListGroup, view: ServedView, query: URLSearchParams):
   return (own.length === 0 && given.includes(':none')) || own.some((o) => given.includes(o));
 }
 
-/** Whether the query's `only` (the tasks a key typed whole names, ATM-1235: by an ID, a key or an alias, any case, as
- * atm resolves them, ATM-1239) keeps a view: all, without */
 function namedKeeps(view: ServedView, query: URLSearchParams): boolean {
   const only = query
     .getAll('only')
@@ -352,9 +319,6 @@ function namedKeeps(view: ServedView, query: URLSearchParams): boolean {
   return names.some((n) => only.includes(String(n ?? '').toLowerCase()));
 }
 
-/** Whether the query's `question_for_you` (ATM-1240, the inbox's Waiting on you) keeps a view, as atm-lib's
- * `has_question_for_you` decides (its tests have the rule): to do, an open issue in its conversation, left by no other
- * project; all, without */
 function questionKeeps(view: ServedView, query: URLSearchParams): boolean {
   if (!['true', '1'].includes(query.get('question_for_you') ?? '')) return true;
   type Entry = { id?: string; reply_to?: string; issue?: boolean; resolved?: boolean };
@@ -372,11 +336,6 @@ function questionKeeps(view: ServedView, query: URLSearchParams): boolean {
   return view.derived?.kind === 'todo' && !view.task.from_project && open;
 }
 
-/** The tasks route's answer to a List query (ATM-1235) from the views `json` holds, as atm-lib answers it: the views
- * the query's groups keep (and its search, `found`: the IDs atm's search finds), in its order (`key`, `priority`; none:
- * the file's), its page, how many it keeps and those by kind. A projection of atm's views, as the tally's */
-/** The tasks route's page of none (ATM-1218, `limit=0`) of the views `json` holds: what comes with them and their total,
- * none of them; an answer that isn't views (a test's broken body) as it is */
 function withoutTasks(json: string): string {
   let answer: Record<string, unknown>;
   try {
@@ -385,15 +344,12 @@ function withoutTasks(json: string): string {
     return json;
   }
   if (!answer || typeof answer !== 'object' || !Array.isArray(answer.tasks)) return json;
-  // Without the sprints and releases, which atm serves on routes of their own (ATM-1256)
   const rest = { ...answer };
   delete rest.sprints;
   delete rest.releases;
   return JSON.stringify({ ...rest, tasks: [], total: answer.tasks.length });
 }
 
-/** The sprints or the releases route's answer (ATM-1256) of the task views served: atm's own, as `atm task list
- * --derived --tolerant` prints them beside the tasks */
 function asPlan(views: string, part: 'sprints' | 'releases'): string {
   const served = JSON.parse(views) as { sprints?: unknown; releases?: unknown };
   return JSON.stringify(
@@ -413,12 +369,10 @@ function asListPage(json: string, query: URLSearchParams, found: ReadonlySet<str
   const priority = (v: ServedView) => String(v.derived?.priority ?? '');
   const sort = query.get('sort');
   const ready = (v: ServedView) => (v.derived?.ready === true ? 0 : 1);
-  // Newest first, a task without the time last (atm-common's `TaskOrder`)
   const newest = (field: string) => (a: ServedView, b: ServedView) => {
     const at = (v: ServedView) => (typeof v.task[field] === 'string' ? Date.parse(v.task[field] as string) : -Infinity);
     return at(b) - at(a) || 0;
   };
-  // By number, else (before task keys) by ID read as a prefix and a number, as atm-common's key order
   const byKey = (a: ServedView, b: ServedView) =>
     number(a) - number(b) || String(a.task.id).localeCompare(String(b.task.id), undefined, { numeric: true });
   const phase = (v: ServedView) => (typeof v.task.phase === 'number' ? v.task.phase : Number.MAX_SAFE_INTEGER);
@@ -446,8 +400,6 @@ function asListPage(json: string, query: URLSearchParams, found: ReadonlySet<str
   });
 }
 
-/** The facets of the tasks route's `query` (ATM-1234, atm-lib's `filter_facets`) over the views `json` holds: a view
- * every group keeps counts in each group's facet, one a single group misses in that group's alone */
 function facetsOfViews(json: string | null, query: URLSearchParams, found: ReadonlySet<string> | null) {
   const counts = Object.fromEntries(
     LIST_GROUPS.map((g) => [g, { tasks: 0, values: new Map<string, number>(), none: 0 }]),
@@ -479,7 +431,6 @@ function facetsOfViews(json: string | null, query: URLSearchParams, found: Reado
   };
 }
 
-/** The tasks route's query a command's `TaskFilters` say (the app's IPC: ATM-1234), as the route's own */
 function queryOfFilters(filters: Record<string, unknown> | undefined): URLSearchParams {
   const query = new URLSearchParams();
   for (const [name, value] of Object.entries(filters ?? {})) {
@@ -490,9 +441,6 @@ function queryOfFilters(filters: Record<string, unknown> | undefined): URLSearch
   return query;
 }
 
-/** The one-task route's answer (ATM-1222, atm-lib's `task_detail`) for `key` among the working views and the
- * archive's served, as atm serves them: the task's view (by its key, an alias or its ID, any case), the tasks it links
- * in it (`derived.linked`, ATM-1239, as atm derived them); null for a key of no task */
 function asTaskDetail(
   working: string | null,
   archived: string | null,
@@ -505,7 +453,6 @@ function asTaskDetail(
     .trim()
     .replace(/^~(?=.)/, '')
     .toLowerCase();
-  // A key with one of the project's earlier prefixes and its number names the task of that number
   const history = body ? ((JSON.parse(body) as { meta?: { key_history?: unknown } }).meta?.key_history ?? []) : [];
   const earlier = /^(.+)-(\d+)$/.exec(wanted);
   const number =
@@ -520,7 +467,6 @@ function asTaskDetail(
     (v) => names(v).includes(wanted) || (number !== null && v.task.number === number),
   );
   if (!found) return null;
-  // A store that keeps no archive (sidedb, ATM-1216) links no archived task: the views were derived on files
   if (archived === null) {
     const derived = (found as { derived?: { linked?: { archived?: boolean }[] } }).derived;
     if (derived?.linked) derived.linked = derived.linked.filter((l) => !l.archived);
@@ -528,17 +474,12 @@ function asTaskDetail(
   return JSON.stringify(found);
 }
 
-/** The graph route's answer (ATM-1224, atm-lib's `task_graph`) for the working views and the archive's served: each
- * task's node, what the graph and its filters read of its view. A projection of atm's views, as the tally's */
 function asGraph(working: string | null, archived: string | null): string {
   const nodes = (json: string | null) => viewsIn(json).map(graphNode);
   return JSON.stringify({ working: nodes(working), archived: nodes(archived) });
 }
 
 type ServedView = { task: Record<string, unknown>; derived?: Record<string, unknown> };
-/** The last answers parsed, by their text: the fixture plays atm, which reads its tasks once, so a page or a tally asked
- * of the same views costs no parse of them all (ATM-1238: the List's groups, each a request, are answered in turn).
- * What it holds is only read */
 const parsedAnswers = new Map<string, Record<string, unknown>>();
 function parsedAnswer(json: string): Record<string, unknown> {
   const known = parsedAnswers.get(json);
@@ -552,7 +493,6 @@ const viewsIn = (json: string | null): ServedView[] =>
   json ? (((parsedAnswer(json) as { tasks?: ServedView[] }).tasks ?? []) as ServedView[]) : [];
 const setField = (name: string, value: unknown) => (value === undefined || value === null ? {} : { [name]: value });
 
-/** A view's graph node (atm-lib's `node_of`) */
 function graphNode({ task, derived = {} }: ServedView): Record<string, unknown> {
   const list = (value: unknown) => (Array.isArray(value) ? value.filter((v) => typeof v === 'string') : []);
   return {
@@ -573,9 +513,6 @@ function graphNode({ task, derived = {} }: ServedView): Record<string, unknown> 
   };
 }
 
-/** The history route's answer (ATM-1232, atm-lib's `task_history`) for the working views and the archive's served:
- * each task's graph node with its times, rounds, blocks, work, who finished it and how it ended. A projection of atm's
- * views, as the graph's */
 function asHistory(working: string | null, archived: string | null): string {
   const times = [
     'created_at',
@@ -606,8 +543,6 @@ function asHistory(working: string | null, archived: string | null): string {
   return JSON.stringify({ working: nodes(working), archived: nodes(archived) });
 }
 
-/** The work route's answer (ATM-1231, atm-lib's `agent_work`) for the working views and the archive's served: each
- * task that holds work, its graph node with its work and who finished it. A projection of atm's views, as the graph's */
 function asWork(working: string | null, archived: string | null): string {
   const nodes = (json: string | null) =>
     viewsIn(json)
@@ -620,8 +555,6 @@ function asWork(working: string | null, archived: string | null): string {
   return JSON.stringify({ working: nodes(working), archived: nodes(archived) });
 }
 
-/** The tally route's answer (ATM-1221) for the working views and the archive's served, each list with the facets of
- * the tasks route's `query` (ATM-1234; `found`, the IDs its search finds in each list) */
 function asTally(
   working: string | null,
   archived: string | null,
@@ -637,8 +570,6 @@ function asTally(
   });
 }
 
-/** The time atm counts by in this test (its `ATM_NOW`, which a debug build heeds), or the real time: what atm says by
- * the day (a sprint's days to its due date, ATM-720) is then as of the page's fixed clock. Reset after each test */
 let atmNow: string | undefined;
 
 /** Run the fixture's atm at `at` (a spec that fixes the page's clock, `page.clock.setFixedTime`, sets it too) */
@@ -646,7 +577,6 @@ export function atmNowFor(at: Date | undefined) {
   atmNow = at ? at.toISOString().replace(/\.\d{3}Z$/, 'Z') : undefined;
 }
 
-/** The environment atm runs in for the fixture: its own state folder, and the test's clock */
 const atmEnv = (dir: string) => ({
   ...process.env,
   ATM_STATE_DIR: path.join(dir, '.atm-state'),
@@ -654,9 +584,6 @@ const atmEnv = (dir: string) => ({
   ...(atmNow ? { ATM_NOW: atmNow } : {}),
 });
 
-/** atm's tolerant read of the files (`atm task list --derived --tolerant`: meta, tasks, problems; with `archived`, the
- * archive's tasks, T-372), or null when even that refuses them (not a task file). The `registered` projects' task
- * files are registered in atm's state for the read, so it finds their tasks a reference names (ADR-007 §7, T-549) */
 function atmViews(
   body: string,
   archive: string | null,
@@ -683,11 +610,10 @@ function atmViews(
     const r = spawnSync(program, args, {
       cwd: dir,
       encoding: 'utf8',
-      maxBuffer: 256 << 20, // thousands of archived tasks are megabytes of JSON (the default, 1 MB, cuts them off)
+      maxBuffer: 256 << 20,
       env,
     });
     if (r.status === 0) return JSON.parse(r.stdout) as Record<string, unknown>;
-    // Only what isn't a task file at all may be refused; anything else is a failure to see, not to serve around
     let data: unknown = null;
     try {
       data = JSON.parse(body);
@@ -701,8 +627,6 @@ function atmViews(
   }
 }
 
-/** A search on the tasks route (ATM-1214), as atm answers it: the views of the tasks `atm task list --search` finds
- * (the archive's with `archived`), or its words for a text that isn't a search */
 function atmSearch(
   body: string,
   archive: string | null,
@@ -735,8 +659,6 @@ function atmSearch(
   }
 }
 
-/** The task an inbox item is, as `atm db migrate` writes it (atm-common's `InboxItem::to_task`, ATM-1170): its text
- * its description and its first line its name, its state its status, its thread its conversation */
 function itemTask(item: FixtureInboxItem, at: string): Record<string, unknown> {
   const number = Number(item.id.slice(3));
   const created = item.created_at ?? at;
@@ -811,7 +733,6 @@ export function asInboxViews(body: string, inbox: string): string {
     const [program, ...args] = atm(['task', 'list', '--collection', 'inbox', '--derived', '--tolerant']);
     const r = spawnSync(program, args, { cwd: dir, encoding: 'utf8', maxBuffer: 64 << 20, env: atmEnv(dir) });
     if (r.status !== 0) throw new Error(`atm task list --collection inbox failed: ${r.error?.message ?? r.stderr}`);
-    // The route's snapshot names its collection and what its policy turns on (none for the inbox), as atm serve's does
     const views = JSON.stringify({
       generated_at: '2026-01-01T00:00:00Z',
       bytes: inbox.length,
@@ -826,7 +747,6 @@ export function asInboxViews(body: string, inbox: string): string {
   }
 }
 
-/** Whether `body` is a task file atm reads (an object with a list of tasks) */
 function isTaskFile(body: string): boolean {
   try {
     const data = JSON.parse(body) as unknown;
@@ -836,7 +756,6 @@ function isTaskFile(body: string): boolean {
   }
 }
 
-/** Stats already worked out, by the files and the query they are of */
 const statsCache = new Map<string, string>();
 
 /**
@@ -871,7 +790,6 @@ export function asStats(body: string, archive: string | null, query: URLSearchPa
   }
 }
 
-/** Timelines already worked out, by the files and the window they are of */
 const timelineCache = new Map<string, string>();
 
 /**
@@ -902,21 +820,14 @@ export function asTimeline(body: string, archive: string | null, query: URLSearc
 /** The id of the project the fixture serves by default */
 export const FIXTURE_PROJECT = 'fixture';
 
-/**
- * This checkout's atm (`cargo build` first), as tests/scripts runs it (T-478), or `ATM_E2E_BIN`: the Docker screenshot
- * scripts run a Linux build of it there (`pnpm run build:atm-linux`, into `target/linux/`; T-485)
- */
 const ATM = process.env.ATM_E2E_BIN
   ? path.resolve(process.env.ATM_E2E_BIN)
   : path.resolve(import.meta.dirname, `../../../target/debug/${process.platform === 'win32' ? 'atm.exe' : 'atm'}`);
 
-/** The command line that runs atm with `args` */
 function atm(args: string[]): string[] {
   return [ATM, ...args];
 }
 
-/** What atm serve would list as the summary of a project holding `body` as its tasks.json: atm-cli's own
- * (`atm project summary`), so the dashboard's Next up is tested against atm's rule, not a copy of it (T-321) */
 function atmSummary(body: string): Record<string, unknown> {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'atm-summary-'));
   try {
@@ -1009,11 +920,6 @@ export interface ReviewPageFake {
   can?: Record<string, Answer>;
 }
 
-/** atm's answers on a review's page (ATM-633, ATM-723, ATM-1111), as the fixture plays atm: what its reader may do
- * (`can`: on an ended review no decision, only reopening, as a person; Approve not while a comment is open, ATM-1135; sent
- * back only while waiting; rounds the author's, whom the fixture's reader never is) and which comments they may edit
- * (`editable`: their own, not a poke, whatever the review's status). What the page gives is kept: a test's own `can`
- * answers, its own `editable` */
 function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake {
   const status = page.review.status;
   const ended = status === 'approved' || status === 'closed';
@@ -1027,7 +933,6 @@ function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake
         reopen: { ok: true },
       }
     : {
-        // A live review is commented on and closed, never approved (ATM-1123)
         approve:
           status === 'live'
             ? no(`${reference} is live: it can’t be approved`)
@@ -1055,13 +960,10 @@ function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake
   return {
     ...page,
     can: { ...can, ...page.can },
-    // In the view (ATM-725) unless the test says it is on another round: the fixture serves one page for every view
     chains: page.chains.map((ch) => ({ in_view: true, ...ch, comments: ch.comments.map(mark) })),
   };
 }
 
-/** A reviews list with atm's `ended` on each entry (ATM-714), as the fixture plays atm: approved or closed, unless the
- * entry gives its own */
 function withEnded(list: unknown): unknown {
   const reviews = (list as { reviews?: { review: { status: string }; ended?: boolean }[] } | null)?.reviews;
   if (!Array.isArray(reviews)) return list;
@@ -1071,8 +973,6 @@ function withEnded(list: unknown): unknown {
   };
 }
 
-/** A channel's ID in an app command's arguments: `__CHANNEL__:<id>` as Tauri sends it, or the Channel itself (its
- * `id`) as Playwright passes it */
 function channelId(channel: unknown): number {
   return Number(typeof channel === 'string' ? channel.split(':')[1] : (channel as { id?: unknown } | null)?.id);
 }
@@ -1083,11 +983,6 @@ export function loadFixture(name: string): TasksData {
 
 const toBody = (data: string | TasksData) => JSON.stringify(typeof data === 'string' ? loadFixture(data) : data);
 
-/**
- * A review's page as atm serves it for the view asked (`?round=&against=`): the round and the round against are the
- * ones asked, as atm's are, when no page of that round was set (CR-487 c15: the range shows what was asked). A live
- * review's view (`now`) and a page without a view are served as they are
- */
 function echoedView(page: unknown, url: URL): unknown {
   const round = Number(url.searchParams.get('round'));
   const view = (page as { view?: { now?: unknown } } | undefined)?.view;
@@ -1107,31 +1002,23 @@ export class TasksServer {
   private claimsBody: string | null = null;
   private archiveBody: string | null = null;
   private worktreesBody: string | null = null;
-  /** Projects besides the default one: their tasks.json and summary, by id */
   private others = new Map<string, { name: string; body: string; summary: Record<string, unknown> | null }>();
-  /** Projects atm itself finds registered when it works out the default project's task views (ADR-007 §7): their
-   * tasks.json. The page isn't told of them: a reference to one of their tasks is shown from what atm read there */
   private registeredBodies: string[] = [];
-  /** Registered projects whose folder is gone: their names, by id */
   private gone = new Map<string, string>();
-  /** Projects with a logo: the SVG served at p/<id>/logo, by id; null lists one that fails to load */
   private logos = new Map<string, string | null>();
   private listed = true;
-  /** Whether api/projects gives the default project atm's own summary of what it serves (withAtmSummary) */
   private summarized = false;
   /** How many times tasks-archive.json was fetched (it is loaded only when a view needs it) */
   archiveRequests = 0;
   /** The searches of the project's tasks the page asked atm for (ATM-1214), each its text, "(archived)" after an
    * archive's */
   taskSearches: string[] = [];
-  // Like atm serve: each version of the file has an ETag, and a request that already has it gets a 304 (D-5.1)
   private version = 0;
   requests = 0;
   /** How many requests were answered 304 Not Modified */
   notModified = 0;
   /** The queries api/search was asked, in order */
   searches: string[] = [];
-  /** The default project's files for the document viewer, by path: the documents route's answer, or a refusal */
   private documents = new Map<string, { status: number; body: unknown; version: number }>();
   /** The paths the documents route was asked for, in order, and how many were answered 304 */
   documentRequests: string[] = [];
@@ -1143,7 +1030,6 @@ export class TasksServer {
     this.documents.set(doc.path, { status: 200, body: doc, version });
   }
 
-  /** The default project's image files the files route serves, by path; the paths it was asked for, in order */
   private images = new Map<string, { contentType: string; body: Buffer }>();
   fileRequests: string[] = [];
 
@@ -1152,9 +1038,6 @@ export class TasksServer {
     this.images.set(at ? `${at}:${path}` : path, { contentType, body });
   }
 
-  /** The default project's documents' listing (the documents route without a path, ATM-766): the one a test sets,
-   * else made from the documents set (`setDocument`), each by its title or file name, tracked; the searches it was
-   * asked for, in order ('' for every document) */
   private documentList: { documents: unknown[]; submodules: unknown[]; more: number; git: boolean } | null = null;
   documentListRequests: string[] = [];
   /** The timelines asked for (ATM-817): each request's window and bucket, as its query */
@@ -1195,8 +1078,6 @@ export class TasksServer {
     this.documents.set(path, { status, body: { error }, version: 0 });
   }
 
-  // The default project's reviews (ATM-574): the list, each review's page by reference (for any view: the view asked
-  // for is recorded), each round's sides' files by revision, and the changes the page sent
   private reviewList: unknown = { reviews: [], you: 'Ana' };
   private reviewPages = new Map<string, unknown>();
   private revisionDocuments = new Map<string, unknown>();
@@ -1205,7 +1086,6 @@ export class TasksServer {
   /** The changes the page sent: method, path past `reviews`, body, and its session token; a remote project's, the
    * machine it went to (ATM-1051) */
   reviewChanges: { method: string; path: string; body: unknown; session: string | undefined; machine?: string }[] = [];
-  /** What the next changes are answered with: their status and body */
   private reviewChangeAnswer: { status: number; body: unknown } = { status: 201, body: { comment: 'c9' } };
   /** A review change is answered once this settles (ATM-787): a test holds it to see the page before atm answers */
   reviewChangesHeld: Promise<unknown> = Promise.resolve();
@@ -1230,8 +1110,6 @@ export class TasksServer {
   inboxRequests: string[] = [];
   inboxChanges: { method: string; path: string; body: unknown; session: string | undefined }[] = [];
 
-  /** The inbox's answer to an item added or moved, as atm's task routes and commands give it (ATM-1182):
-   * `[status, body]` */
   private answerInbox(
     op: { add: string } | { move: [string, { status?: string; reason?: string }] },
   ): [number, unknown] {
@@ -1270,7 +1148,6 @@ export class TasksServer {
     return this;
   }
 
-  /** Another project's reviews list (ATM-575, the overview's Reviews over every project); one without is a 404 */
   private projectReviewLists = new Map<string, unknown>();
   setProjectReviews(project: string, list: unknown) {
     this.projectReviewLists.set(project, withEnded(list));
@@ -1337,14 +1214,12 @@ export class TasksServer {
     return typeof this.meta.id === 'string' && this.meta.id ? this.meta.id : FIXTURE_PROJECT;
   }
 
-  /** A summary of the default project chosen by the test (summary() makes one), over atm's own or none */
   private ownSummary: Record<string, unknown> | null = null;
   withOwnSummary(summary: Record<string, unknown>) {
     this.ownSummary = summary;
     return this;
   }
 
-  /** The default workspace's order of its projects, once one was moved (ATM-904); until then, as they were added */
   private projectOrder: string[] | null = null;
 
   /** The project list api/projects answers with (summaries are null until a test needs them), in the workspace's
@@ -1357,7 +1232,6 @@ export class TasksServer {
     return [...listed].sort((a, b) => at(a.id) - at(b.id));
   }
 
-  /** The projects as they were added */
   private addedList() {
     if (!this.listed) return [];
     const project = (id: string, name: string, summary: Record<string, unknown> | null = null) => ({
@@ -1396,7 +1270,6 @@ export class TasksServer {
     return JSON.stringify({ ...window, projects });
   }
 
-  /** Workspaces besides `default` (api/v2/workspaces), and the one opened last; their projects aren't served */
   private workspaceList: string[] = [];
   private recentWorkspace = 'default';
 
@@ -1415,14 +1288,12 @@ export class TasksServer {
   /** When set, every workspace change is refused with this message, as atm refuses one (ATM-1093) */
   workspaceRefusal: string | null = null;
 
-  /** A workspace's members as the fake has them */
   private membersOf(id: string) {
     if (id === 'default')
       return this.projectList().map((p) => ({ id: p.id, name: p.name, path: p.path, missing: !!p.missing }));
     return this.workspaceMembers.get(id) ?? [];
   }
 
-  /** The list, each with its look and how many projects it lists */
   private workspaceSummary() {
     return ['default', ...this.workspaceList].map((id) => ({
       id,
@@ -1431,7 +1302,6 @@ export class TasksServer {
     }));
   }
 
-  /** A workspaces' change (ATM-841), applied to the fake as atm-lib would: its answer's status and body */
   private changeWorkspaces(
     method: string,
     w: string | undefined,
@@ -1477,7 +1347,6 @@ export class TasksServer {
       return [201, { result: 'added', project: from }] as const;
     }
     if (method === 'PATCH' && p !== undefined) {
-      // A project's place in the workspace's order (ATM-904): before another, or last
       const ids = w === 'default' ? this.projectList().map((m) => m.id) : this.membersOf(w).map((m) => m.id);
       const before = (body.before ?? null) as string | null;
       if (!ids.includes(p)) return [404, { error: `no project ${p} here` }] as const;
@@ -1524,16 +1393,13 @@ export class TasksServer {
       ([key, copy]) => {
         try {
           localStorage.setItem(key, copy);
-        } catch {
-          // No storage: the page starts from the defaults until atm answers
-        }
+        } catch {}
       },
       [CUSTOMIZATION_COPY_KEY, JSON.stringify(value)],
     );
     return this;
   }
 
-  /** The customization's answer, as atm's route gives it */
   private answerCustomization(route: Route) {
     const request = route.request();
     const tag = `"r${this.customizationRevision}"`;
@@ -1564,14 +1430,11 @@ export class TasksServer {
   }
 
   async install() {
-    // The page starts from every tab, as the specs before customization expect (ATM-903), unless a spec sets its own
     await this.page.addInitScript(
       ([key, copy]) => {
         try {
           if (localStorage.getItem(key) === null) localStorage.setItem(key, copy);
-        } catch {
-          // No storage: the page starts from the defaults until atm answers
-        }
+        } catch {}
       },
       [CUSTOMIZATION_COPY_KEY, JSON.stringify(EVERYTHING)],
     );
@@ -1587,17 +1450,12 @@ export class TasksServer {
         }),
       }),
     );
-    // The page's waits for a change (ATM-1213): each held, as atm serve holds it, until the data changes (`use`) or a
-    // test says it did (`changed`)
     await this.page.route(WAIT_FOR_CHANGES, (route) => {
       this.waitsForChanges++;
       return new Promise<void>((answer) => this.waiting.push(answer)).then(() =>
-        route.fulfill({ status: 204, body: '' }).catch(() => {
-          // The page ended the wait, or closed
-        }),
+        route.fulfill({ status: 204, body: '' }).catch(() => {}),
       );
     });
-    // The Workspaces screen's reads and changes (ATM-844, ATM-841)
     await this.page.route(WORKSPACE_MEMBERS, (route) => {
       const id = decodeURIComponent(WORKSPACE_MEMBERS.exec(route.request().url())![1]);
       return route.fulfill({
@@ -1629,7 +1487,6 @@ export class TasksServer {
       );
       return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(answer) });
     });
-    // Another workspace's list: none of the fixture's projects are in it (a change there is the workspaces' changes')
     await this.page.route(WORKSPACE_PROJECTS, (route) =>
       route.request().method() !== 'GET'
         ? route.fallback()
@@ -1650,8 +1507,6 @@ export class TasksServer {
         }),
       }),
     );
-    // A project's tasks: tasks.json as stored, and the v1 route the dashboard loads (docs/multi-project-api.md §2.5),
-    // the same body as views, with the same ETag, status and counters
     const answerTasks = (route: Route, pattern: RegExp, wrap: (body: string) => string) => {
       const id = decodeURIComponent(pattern.exec(route.request().url())![1]);
       if (id !== this.projectId) {
@@ -1664,8 +1519,6 @@ export class TasksServer {
       const etag = `"v${this.version}"`;
       const headers = this.status === 200 ? { ETag: etag } : undefined;
       const body = this.status === 200 ? wrap(this.body ?? '') : (this.body ?? '');
-      // Playwright's WebKit refuses to fulfill a 304 ("Cannot fulfill with redirect status"): there the whole body,
-      // which the page reads as the same data
       const webkit = this.page.context().browser()?.browserType().name() === 'webkit';
       if (this.status === 200 && route.request().headers()['if-none-match'] === etag && !webkit) {
         this.notModified++;
@@ -1676,14 +1529,11 @@ export class TasksServer {
     await this.page.route(TASKS_JSON, (route) => answerTasks(route, TASKS_JSON, (body) => body));
     await this.page.route(V1_TASKS, (route) => {
       const query = new URL(route.request().url()).searchParams;
-      // A page of none (ATM-1218): what a project's page loads, the rest of the answer as the load's below
       const none = query.get('limit') === '0';
-      // A page of a List query (ATM-1235): what its groups and its search keep, as atm answers it
       if (query.has('limit') && !none) {
         const answer = this.listAnswer(decodeURIComponent(V1_TASKS.exec(route.request().url())![1]), query);
         return route.fulfill({ status: answer.status, contentType: 'application/json', body: answer.body });
       }
-      // ?search=: what atm's search finds (ATM-1214), a 400 with its words for a text that isn't one
       const search = query.get('search');
       if (search !== null && query.get('collection') !== 'inbox') {
         const mine = decodeURIComponent(V1_TASKS.exec(route.request().url())![1]) === this.projectId;
@@ -1700,7 +1550,6 @@ export class TasksServer {
               body: JSON.stringify({ error: found.refused }),
             });
       }
-      // ?collection=inbox: the default project's inbox items as task views (ATM-1172), its archive's with ?archived
       if (query.get('collection') === 'inbox') {
         const mine = decodeURIComponent(V1_TASKS.exec(route.request().url())![1]) === this.projectId;
         if (!mine || this.body === null) return route.fulfill({ status: 404, body: 'not found' });
@@ -1713,7 +1562,6 @@ export class TasksServer {
           body: none ? withoutTasks(views) : views,
         });
       }
-      // ?archived=true: the archive's tasks (T-372), as tasks-archive.json was served: counted, a 404 without one
       if (query.get('archived') === 'true') {
         const mine = decodeURIComponent(V1_TASKS.exec(route.request().url())![1]) === this.projectId;
         if (mine) this.archiveRequests++;
@@ -1738,7 +1586,6 @@ export class TasksServer {
       const id = decodeURIComponent(V1_STATS.exec(url.href)![1]);
       const other = this.others.get(id);
       const body = id === this.projectId ? this.body : (other?.body ?? null);
-      // A body that isn't a task file (a test of the dashboard's error handling) has no stats, as atm refuses it
       if (body === null || !isTaskFile(body))
         return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' });
       const archive = id === this.projectId ? this.archiveBody : null;
@@ -1776,7 +1623,6 @@ export class TasksServer {
         : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
     });
     await this.page.route(V1_TASK, (route) => {
-      // Only a read: the task routes' changes (PATCH, comments, status) are answered where they are
       if (route.request().method() !== 'GET') return route.fallback();
       const url = new URL(route.request().url());
       const [, id, key] = V1_TASK.exec(url.href)!;
@@ -1931,11 +1777,9 @@ export class TasksServer {
       const body = request.postDataJSON() as Record<string, unknown>;
       this.taskEdits.push({ key, body, session: request.headers()['x-atm-session'] });
       if (this.taskEditRefusal) return answer(this.taskEditRefusal.status, { error: this.taskEditRefusal.error });
-      // atm's edit, played on the served tasks: each value sent, and each list's entries added and taken away
       const data = JSON.parse(this.body) as TasksData;
       const task = (data.tasks ?? []).find((t) => t.key === key || t.id === key) as Record<string, unknown> | undefined;
       if (!task) return answer(404, { error: `no task ${key}` });
-      // The undo list keeps what each field the edit touches held before it
       const before = Object.fromEntries(
         Object.keys(body).map((field) => {
           const name = /^(?:add|remove)_(.+)$/.exec(field)?.[1] ?? field;
@@ -1961,7 +1805,6 @@ export class TasksServer {
       this.use(data);
       return answer(200, { generated_at: '2026-11-17T10:00:00Z', task, changed: Object.keys(body) });
     });
-    // A task's revisions and its undo list (ATM-1246), and its last edit undone or made again: each field set back
     await this.page.route(V1_TASK_CHANGES, (route) => {
       const [, , rawKey] = V1_TASK_CHANGES.exec(route.request().url())!;
       const key = decodeURIComponent(rawKey);
@@ -2019,7 +1862,6 @@ export class TasksServer {
         );
       return answer(this.answerInbox({ move: [decodeURIComponent(rawKey), body] }));
     });
-    // Asked of you (ATM-814): what other projects' inboxes ask about what this one left there
     await this.page.route(INBOX_ASKED, (route) => {
       const [, id] = INBOX_ASKED.exec(route.request().url())!;
       if (decodeURIComponent(id) !== this.projectId)
@@ -2034,7 +1876,6 @@ export class TasksServer {
       const url = new URL(route.request().url());
       const path = url.searchParams.get('path') ?? '';
       const revision = url.searchParams.get('at');
-      // No path: the documents' listing (ATM-766), tagged by what it answers
       if (!path && !revision) {
         const q = url.searchParams.get('q') ?? '';
         this.documentListRequests.push(q);
@@ -2094,8 +1935,6 @@ export class TasksServer {
     });
   }
 
-  /** api/search's answer (docs/multi-project-api.md 2.4): per project, the IDs of the tasks in which every word of
-   * `q` appears in the ID, name, description, type, labels or notes, or the project's name */
   private search(q: string): Record<string, string[]> {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) return {};
@@ -2135,7 +1974,6 @@ export class TasksServer {
 
   /** The paths of requests the page made to the server's routes (api/, p/), when it plays the app (asApp) */
   httpRequests: string[] = [];
-  /** The address of the deep link the app was started with (link), and the page's channel for later ones */
   private startLink: string | null = null;
   private linkChannel: number | null = null;
   private linkMessages = 0;
@@ -2160,7 +1998,6 @@ export class TasksServer {
     );
   }
 
-  /** The page's menu channel (T-512), and what it last reported the menu shows */
   private menuChannel: number | null = null;
   private menuMessages = 0;
   menuState: Record<string, unknown> | null = null;
@@ -2262,11 +2099,8 @@ export class TasksServer {
   needsYouCalls: { workspace: string; choice: Record<string, boolean>; badge: boolean; notify: boolean }[] = [];
   /** The external links the page asked the app to open in the user's browser (`open_url`, T-551), in order */
   openedUrls: string[] = [];
-  /** The harnesses that have atm's skills (connect_agents adds one) */
   private agentsConnected = new Set<string>();
 
-  /** The harnesses' status, as `agents_status` reports it: Claude Code's folder, and the one Codex and Cursor (found
-   * here) share with others, Cursor listing atm's skills twice once both have them (T-413) */
   private harnessStatus() {
     const harness = (id: string, label: string, folder: string, tools: [string, string, boolean][]) => ({
       harness: id,
@@ -2314,13 +2148,10 @@ export class TasksServer {
           const kept = JSON.parse(localStorage.getItem('atm-dashboard') ?? '{}') as Record<string, unknown>;
           if (!('rowsUpgraded' in kept))
             localStorage.setItem('atm-dashboard', JSON.stringify({ ...kept, rowsUpgraded: workspaces }));
-        } catch {
-          // No storage: every start is the first
-        }
+        } catch {}
       }, UPGRADED_WORKSPACES);
     }
     this.page.on('request', (r) => {
-      // A new page: its channels are its own, numbered from the start (ATM-1039)
       if (r.isNavigationRequest() && r.frame() === this.page.mainFrame()) {
         this.machineChannels.clear();
         this.channelIndex.clear();
@@ -2329,7 +2160,6 @@ export class TasksServer {
       if (/^\/(api|p)\//.test(pathname)) this.httpRequests.push(pathname);
     });
     await this.page.exposeFunction('__atmInvoke', async (command: string, args: Record<string, unknown>) => {
-      // As the page asks, before any answer is held
       this.commands.push({ command, project: typeof args.project === 'string' ? args.project : null });
       if (command === 'install_update') return this.answerInstall(args);
       if (command === 'add_machine') return this.answerAddMachine(args);
@@ -2343,7 +2173,6 @@ export class TasksServer {
         __atmInvoke: (command: string, args: unknown) => Promise<{ ok?: unknown; error?: unknown }>;
       };
       w.isTauri = true;
-      // The callbacks Tauri's IPC calls back (a channel's messages), by ID, so a test can send on a channel
       const callbacks: Record<number, (message: unknown) => void> = {};
       w.__atmCallbacks = callbacks;
       let next = 0;
@@ -2356,16 +2185,12 @@ export class TasksServer {
           return next;
         },
         unregisterCallback: () => {},
-        // The app's asset scheme (`atm:`, ADR-005) is this test server, which serves CompMD's build with atm serve's
-        // headers (serve.mjs); any other scheme as Tauri writes it on macOS
         convertFileSrc: (path: string, protocol = 'asset') =>
           protocol === 'atm'
             ? `${location.origin}/${encodeURIComponent(path)}`
             : `${protocol}://localhost/${encodeURIComponent(path)}`,
         metadata: { currentWindow: { label: 'main' }, currentWebview: { windowLabel: 'main', label: 'main' } },
       };
-      // What CompMD's plugin gives the page, the bundle's origin (ADR-006): here the test server's, which serves the
-      // same bundle as atm serve, as the plugin serves it on compmd:
       w.__COMPMD__ = { origin: `${location.origin}/assets/compmd/${version}/compmd/` };
     }, compmdVersion());
     return this;
@@ -2416,8 +2241,6 @@ export class TasksServer {
     return script.error ? { error: { kind: 'failed', message: script.error } } : { ok: script.ok };
   }
 
-  /** Each machine's workspaces as atm there answers them through `remote_request` (ATM-1039): their projects, each
-   * with its task file */
   private remoteMachines: Record<string, Record<string, { id: string; name: string; path: string; body: string }[]>> =
     {};
 
@@ -2437,12 +2260,9 @@ export class TasksServer {
   machineStates: Record<string, { state: Record<string, unknown>; words: string | null }> = {};
   /** The requests the page sent through `remote_request`, as `<machine> <method> <path>` */
   remoteRequests: string[] = [];
-  /** The pages' machine watches: each machine's channels */
   private machineChannels = new Map<string, number[]>();
-  /** The next index of each channel's message, as Tauri's channels number them */
   private channelIndex = new Map<number, number>();
 
-  /** A message on the page's channel `id`, numbered after the last */
   private async sendOn(id: number, message: unknown) {
     const at = this.channelIndex.get(id) ?? 0;
     this.channelIndex.set(id, at + 1);
@@ -2472,7 +2292,6 @@ export class TasksServer {
     return { ok: ++this.nextSubscription };
   }
 
-  /** *Retry now*: the machine connected again */
   private async answerRetryMachine(args: Record<string, unknown>): Promise<{ ok?: unknown; error?: unknown }> {
     const machine = String(args.machine);
     this.machineCalls.push({ command: 'retry_machine', args: { machine } });
@@ -2481,7 +2300,6 @@ export class TasksServer {
     return { ok: null };
   }
 
-  /** `remote_request`: atm on the machine's answer, from `remoteMachines`; a machine not connected fails it */
   private remoteAnswer(args: Record<string, unknown>): { ok?: unknown; error?: unknown } {
     const machine = String(args.machine);
     const request = args.request as { method: string; path: string; body: number[] };
@@ -2496,7 +2314,6 @@ export class TasksServer {
       },
     });
     if (request.path === '__atm/whoami') return answer(200, this.machineWhoami);
-    // A workspace's search and All projects' timeline there (ATM-1041), over its projects
     const [whole, wholeWorkspace, across] =
       /^api\/v2\/workspaces\/([^/]+)\/(search|timeline)$/.exec(request.path.split('?')[0]) ?? [];
     if (whole) {
@@ -2529,7 +2346,6 @@ export class TasksServer {
     const [, workspace, rest] = /^api\/v2\/workspaces\/([^/]+)\/projects(.*)$/.exec(request.path.split('?')[0]) ?? [];
     const projects = workspace ? this.remoteMachines[machine]?.[decodeURIComponent(workspace)] : undefined;
     if (!projects) return answer(404, { error: 'not found' });
-    // With each one's summary, as atm serve lists them (its Omniboard cards: ATM-1041)
     if (!rest)
       return answer(200, {
         projects: projects.map(({ id, name, path, body }) => ({ id, name, path, summary: atmSummary(body) })),
@@ -2537,7 +2353,6 @@ export class TasksServer {
     const [, id, route] = /^\/([^/]+)\/(.+)$/.exec(rest) ?? [];
     const project = projects.find((p) => p.id === decodeURIComponent(id ?? ''));
     if (!project) return answer(404, { error: 'unknown project' });
-    // Its reviews (ATM-1051): the pages and answers this machine's are served from, its changes recorded the same way
     const [inReviews, review] = /^reviews(?:\/([^/]+))?/.exec(route) ?? [];
     if (inReviews) {
       if (request.method !== 'GET') {
@@ -2558,16 +2373,13 @@ export class TasksServer {
     }
     const query = new URLSearchParams(request.path.split('?')[1] ?? '');
     if (route === 'tasks') {
-      // A page of a List or board query (ATM-1241), as the route answers it; without one, every view
       const parsed = JSON.parse(
         query.has('limit') ? asListPage(asTaskViews(project.body), query, null) : asTaskViews(project.body),
       ) as Record<string, unknown>;
       delete parsed.generated_at;
       return answer(200, parsed);
     }
-    // Its tally with the filters' facets (ATM-1221, ATM-1234), of the same views
     if (route === 'tally') return answer(200, JSON.parse(asTally(asTaskViews(project.body), null, query)));
-    // Its sprints and releases (ATM-1256), of the same views
     if (route === 'sprints' || route === 'releases')
       return answer(200, JSON.parse(asPlan(asTaskViews(project.body), route)));
     if (route === 'timeline') {
@@ -2580,8 +2392,6 @@ export class TasksServer {
     return answer(404, { error: 'not found' });
   }
 
-  /** `install_update` (T-526): its progress on the page's channel (`updateProgress`, in order), then, once
-   * `updateInstallHeld` lets it go, installed (true), or why it failed (`updateFails`) */
   private async answerInstall(args: Record<string, unknown>): Promise<{ ok?: unknown; error?: unknown }> {
     this.updateCalls.push('install_update');
     if (this.updateFails) return { error: { kind: 'failed', message: this.updateFails } };
@@ -2606,8 +2416,6 @@ export class TasksServer {
    * without a status and a test sets them here; atm's own reading and choice are tested by atm-lib and the CLI suite */
   reviewStatuses: Record<string, string> = {};
 
-  /** The default project answers as one on sidedb (ATM-1216): its snapshot says it keeps no archive, as atm's does
-   * for a sidedb store (atm-lib's snapshot tests and serve.test.mjs check atm's side) */
   private sidedb = false;
 
   /** Answer for the default project as atm does for one on sidedb: no archive kept, whatever its meta says. Its
@@ -2617,8 +2425,6 @@ export class TasksServer {
     return this;
   }
 
-  /** How the default project's syncing has gone, as its sync route answers (ATM-1215): none, as for files, unless a
-   * test sets one with `syncing` (atm's own status is tested by atm-db, atm-lib and serve.test.mjs) */
   private syncStatus: SyncStatus | null = null;
 
   /** Answer the default project's sync route with `status` from now on (its next load reads it) */
@@ -2627,8 +2433,6 @@ export class TasksServer {
     return this;
   }
 
-  /** The default project's clashes, as its clashes route answers (ATM-1233): none, as for files, unless a test sets
-   * some with `clashing` (atm's own are tested by atm-db, atm-lib and serve.test.mjs) */
   private clashList: FieldClash[] = [];
   /** Each settlement the page sent, its body and session token */
   settlements: { body: Record<string, unknown>; session: string | undefined }[] = [];
@@ -2641,12 +2445,10 @@ export class TasksServer {
     return this;
   }
 
-  /** The clashes route's answer for `project`: the default project's, none for another */
   private clashesAnswer(project: string): string {
     return JSON.stringify({ clashes: project === this.projectId ? this.clashList : [] });
   }
 
-  /** A settlement as atm answers it: the clash gone and the clashes left, or refused as atm refuses it */
   private settle(body: Record<string, unknown>, session: string | undefined): [number, unknown] {
     this.settlements.push({ body, session });
     if (this.settledMeanwhile) {
@@ -2659,8 +2461,6 @@ export class TasksServer {
     return [200, { clashes: this.clashList }];
   }
 
-  /** The graph route's answer for `project` (ATM-1224): of the views the tasks route serves, and the archive's; null
-   * for a project or body atm refuses */
   private graphAnswer(project: string, as: typeof asGraph = asGraph): string | null {
     const mine = project === this.projectId;
     const body = mine ? this.body : (this.others.get(project)?.body ?? null);
@@ -2675,13 +2475,11 @@ export class TasksServer {
   /** How many times the page asked for the default project's sprints and releases (ATM-1256) */
   planRequests = 0;
 
-  /** The sprints or the releases route's answer for `project` (ATM-1256): of the same views as the graph's */
   private planAnswer(project: string, part: 'sprints' | 'releases'): string | null {
     if (project === this.projectId) this.planRequests++;
     return this.graphAnswer(project, (working) => asPlan(working ?? '{}', part));
   }
 
-  /** The work route's answer for `project` (ATM-1231): of the same views as the graph's */
   private workAnswer(project: string): string | null {
     return this.graphAnswer(project, asWork);
   }
@@ -2689,14 +2487,11 @@ export class TasksServer {
   /** How many times the page asked for the default project's history (ATM-1232) */
   historyRequests = 0;
 
-  /** The history route's answer for `project` (ATM-1232): of the same views as the graph's */
   private historyAnswer(project: string): string | null {
     if (project === this.projectId) this.historyRequests++;
     return this.graphAnswer(project, asHistory);
   }
 
-  /** The one-task route's answer for `key` in `project`'s `collection` (ATM-1222): of the views the tasks route serves,
-   * and the archive's; null for a key of no task, or a project or body atm refuses */
   private taskAnswer(project: string, key: string, collection: string): string | null {
     const mine = project === this.projectId;
     const body = mine ? this.body : (this.others.get(project)?.body ?? null);
@@ -2716,8 +2511,6 @@ export class TasksServer {
     return asTaskDetail(working, archived, key, body);
   }
 
-  /** The tally route's answer for `project`'s `collection` (ATM-1221): of the views the tasks route serves, and the
-   * archive's; null for a project or body atm refuses, as the tasks route */
   private tallyAnswer(
     project: string,
     collection: string,
@@ -2744,22 +2537,16 @@ export class TasksServer {
     return asTally(working, archived, query, found);
   }
 
-  /** The IDs atm's search finds among the default project's working tasks or its archive's (ATM-1214); none for a text
-   * that isn't a search */
   private searchFound(body: string, archived: boolean, text: string): ReadonlySet<string> {
     if (archived && this.archiveBody === null) return new Set();
     const found = atmSearch(body, this.archiveBody, archived, text);
     return new Set('views' in found ? viewsIn(found.views).map((v) => String(v.task.id)) : []);
   }
 
-  /** The tasks route's answer to the List's query (ATM-1235: a page of a group), as atm answers it: what its groups and
-   * its search keep, its page, its total and its kinds; a text that isn't a search is atm's refusal. Counted, as the
-   * pages the List asks for, in `listRequests` */
   private listAnswer(project: string, query: URLSearchParams): { status: number; body: string } {
     const mine = project === this.projectId;
     const body = mine ? this.body : (this.others.get(project)?.body ?? null);
     const archived = query.get('archived') === 'true';
-    // The inbox's items (ATM-1240), the default project's, its archive's with `archived`
     if (query.get('collection') === 'inbox') {
       if (!mine || body === null) return { status: 404, body: '{"error": "not found"}' };
       this.listRequests.push(query.toString());
@@ -2789,19 +2576,14 @@ export class TasksServer {
   /** The List's page queries (ATM-1235) the default project's tasks route was asked, in order */
   listRequests: string[] = [];
 
-  /** The default project's archive's views (as text), for the answers that hold them apart (the tally, the graph, a
-   * task's details); none without an archive, and none on sidedb, which keeps none (ATM-1216) */
   private archivedViews(body: string): string | null {
     return this.archiveBody !== null && !this.sidedb ? asTaskViews(body, this.archiveBody, true) : null;
   }
 
-  /** The sync route's answer for `project`: the default project's status, none for another */
   private syncAnswer(project: string): string {
     return JSON.stringify({ sync: project === this.projectId ? this.syncStatus : null });
   }
 
-  /** The default project's task views (as text) as atm serves them: with the statuses of the reviews each task links,
-   * and on sidedb with no archive kept */
   private servedViews(text: string): string {
     const reviewed = this.withWorktreeCopies(this.withCommitLocations(this.withReviewStatuses(text)));
     if (!this.sidedb) return reviewed;
@@ -2813,7 +2595,6 @@ export class TasksServer {
    * atm's own reading is tested by atm-lib's `commit_location` tests and the CLI suite */
   commitLocations: Record<string, CommitLocation> = {};
 
-  /** Task views (as text) with where each task's work is, as atm serves them */
   private withCommitLocations(text: string): string {
     if (!Object.keys(this.commitLocations).length) return text;
     const parsed = JSON.parse(text) as { tasks?: { task: { id?: string }; derived: Record<string, unknown> }[] };
@@ -2824,9 +2605,6 @@ export class TasksServer {
     return JSON.stringify(parsed);
   }
 
-  /** Task views (as text) with each task from the worktree where it got furthest, as atm serves them (ATM-1242): a
-   * linked worktree's shown copies in place of the main one's, those only there after them, each with the branch (or
-   * path) it is from in `derived.from_worktree` */
   private withWorktreeCopies(text: string): string {
     type View = { task: { id?: string }; derived: Record<string, unknown> };
     type LinkedWorktree = { path: string; branch?: string | null; main: boolean; tasks?: View[]; shown?: string[] };
@@ -2849,7 +2627,6 @@ export class TasksServer {
     return JSON.stringify({ ...parsed, tasks: views });
   }
 
-  /** Task views (as text) with the statuses of the reviews each task links, as atm serves them */
   private withReviewStatuses(text: string): string {
     if (!Object.keys(this.reviewStatuses).length) return text;
     const parsed = JSON.parse(text) as {
@@ -2877,8 +2654,6 @@ export class TasksServer {
   /** Every command the page called, in order, with the project it named (ATM-776) */
   commands: { command: string; project: string | null }[] = [];
 
-  /** A command's answer, a reload command's as the app's `ReloadAnswer` (ATM-768): its tag (a hash of the answer and what
-   * asked for it) and its body, or none when the page's `known` tag is still it */
   private reload(command: string, args: Record<string, unknown>): { ok?: unknown; error?: unknown } {
     const answer = this.answerCommand(command, args);
     if (!['list_projects', 'project_tasks', 'claims', 'worktrees'].includes(command) || !('ok' in answer))
@@ -2893,7 +2668,6 @@ export class TasksServer {
     return { ok: { tag, body } };
   }
 
-  /** What the app's command answers: `{ok}`, or `{error}` as its `AppError` */
   private answerCommand(command: string, args: Record<string, unknown>): { ok?: unknown; error?: unknown } {
     const unknown = { error: { kind: 'not_found', message: 'unknown project' } };
     const views = (text: string) => {
@@ -2911,12 +2685,10 @@ export class TasksServer {
             recent: 'default',
           },
         };
-      // Another workspace's list (`workspaces`): none of the fixture's projects are in it
       case 'list_projects':
         return (args.workspace ?? 'default') === 'default'
           ? { ok: { projects: this.projectList(), remote: this.remote } }
           : { ok: { projects: [], remote: [] } };
-      // A remote project's routes, answered by atm on its machine (ATM-1039)
       case 'remote_request':
         return this.remoteAnswer(args);
       case 'subscribe_remote':
@@ -2927,10 +2699,8 @@ export class TasksServer {
         this.projectTaskRequests++;
         if (!body) return unknown;
         const filters = args.filters as { archived?: boolean; collection?: string; limit?: unknown } | undefined;
-        // A page of none (ATM-1218): what a project's page loads, as the load below with no task
         const none = filters?.limit === 0;
         const loaded = (text: string) => views(none ? withoutTasks(text) : text);
-        // A page of a List query (ATM-1235), as the route answers it
         if (filters?.limit !== undefined && !none) {
           const answer = this.listAnswer(project, queryOfFilters(filters));
           return answer.status === 200
@@ -3020,7 +2790,6 @@ export class TasksServer {
         this.timelineRequests.push(query.toString());
         return { ok: views(this.allTimeline(query)) };
       }
-      // The user's customization (ATM-903): its revision named by a change, as the route's If-Match
       case 'customization':
         return {
           ok: {
@@ -3044,13 +2813,11 @@ export class TasksServer {
       }
       case 'project_reviews':
         return body ? { ok: this.reviewList ?? { reviews: [], you: 'Ana' } } : unknown;
-      // The documents, as their routes answer them (ATM-809's specs open them in the app)
       case 'project_documents':
         if (project !== this.projectId) return unknown;
         this.documentListRequests.push(String(args.q ?? ''));
         return { ok: this.listedDocuments(String(args.q ?? '')) };
       case 'document': {
-        // At a revision (a review's sides, ATM-883's specs in the app), as `setRevisionDocument` gave it
         const path = String(args.path ?? '');
         const missing = { error: { kind: 'not_found', message: 'not in the project' } };
         if (project !== this.projectId) return missing;
@@ -3058,7 +2825,6 @@ export class TasksServer {
           const found = this.revisionDocuments.get(`${args.at}:${path}`);
           return found ? { ok: found } : missing;
         }
-        // The working copy's, kept as the documents route answers it: its document, or a refusal as the app's error
         const found = this.documents.get(path);
         if (!found) return missing;
         if (found.status === 200) return { ok: found.body };
@@ -3068,7 +2834,6 @@ export class TasksServer {
       }
       case 'inbox_asked':
         return project === this.projectId ? { ok: { asked: this.askedOfYou } } : unknown;
-      // An inbox item added and moved, as the task routes are (ATM-1182)
       case 'add_task':
       case 'move_task_status': {
         if (project !== this.projectId) return unknown;
@@ -3085,8 +2850,6 @@ export class TasksServer {
         const page = this.reviewPages.get(String(args.review));
         return page ? { ok: page } : { error: { kind: 'not_found', message: `no review ${String(args.review)}` } };
       }
-      // A review's decision and its closing (ATM-784), and its comments, replies and drafts (ATM-883), recorded as the
-      // routes' changes are, answered as they are
       case 'submit_review_decision':
       case 'close_review':
       case 'add_review_comment':
@@ -3156,7 +2919,6 @@ export class TasksServer {
           },
         };
       }
-      // The window (T-511): macOS's, as the app on a Mac answers
       case 'shell':
         return { ok: this.windowShell };
       case 'minimize':
@@ -3165,7 +2927,6 @@ export class TasksServer {
       case 'start_dragging':
         this.windowCalls.push(command);
         return { ok: null };
-      // A short definition of the app's menus (its own tests check the whole one)
       case 'menu':
         return {
           ok: [
@@ -3196,7 +2957,6 @@ export class TasksServer {
       case 'set_title':
         this.windowTitles.push(String(args.title));
         return { ok: null };
-      // The windows' tabs kept for the next start, and the badge (T-518)
       case 'restored_tabs': {
         const restored = this.restoredTabs;
         this.restoredTabs = null;
@@ -3205,7 +2965,6 @@ export class TasksServer {
       case 'save_tabs':
         this.savedTabs = args.tabs as KeptTabs;
         return { ok: null };
-      // The workspaces' pinned tabs, shared by the app's windows (ATM-842)
       case 'pinned_tabs':
         return { ok: this.pins };
       case 'set_pinned_tabs': {
@@ -3217,8 +2976,6 @@ export class TasksServer {
       case 'subscribe_pinned_tabs':
         this.pinChannel = channelId(args.channel);
         return { ok: null };
-      // A Reload (ATM-584): as the app, the window's tabs come back and its page loads again from the app's page (here
-      // the test server's root, which serves the same page), never from the route it was at
       case 'reload_window':
         this.windowCalls.push(command);
         this.restoredTabs = this.savedTabs;
@@ -3230,11 +2987,8 @@ export class TasksServer {
       case 'open_url':
         this.openedUrls.push(String(args.url));
         return { ok: null };
-      // The machines (ATM-1037): the suggestions, and each add played as the next script says
       case 'machine_suggestions':
         return { ok: { suggestions: this.machineSuggestions } };
-      // A machine's projects (ATM-1038): its catalog as `machineCatalogs` gives it, the additions recorded
-      // ATM-1042: the workspaces using them, the default's remote projects as `remoteProject` lists them
       case 'list_machines':
         return {
           ok: {
@@ -3260,11 +3014,9 @@ export class TasksServer {
       case 'rename_machine':
         this.machineCalls.push({ command, args });
         return { ok: { id: args.machine, name: args.name } };
-      // A new window at an address (T-514, ATM-699's menus): recorded, as the app would open it
       case 'open_window':
         this.openedWindows.push(String(args.address));
         return { ok: null };
-      // The menu (T-512)
       case 'subscribe_menu':
         this.menuChannel = channelId(args.channel);
         return { ok: null };
@@ -3275,7 +3027,6 @@ export class TasksServer {
         const svg = this.logos.get(project);
         return svg ? { ok: { content_type: 'image/svg+xml', data: [...Buffer.from(svg)] } } : { ok: null };
       }
-      // An image file of the default project, as the files route serves it (ATM-898: a document's relative image)
       case 'file': {
         const path = String(args.path ?? '');
         const at = typeof args.at === 'string' ? args.at : null;
@@ -3285,10 +3036,8 @@ export class TasksServer {
           ? { ok: { content_type: image.contentType, data: [...image.body] } }
           : { error: { kind: 'not_found', message: 'not in the project' } };
       }
-      // The Workspaces screen's (ATM-844): a workspace's members, and a removal, applied to the fake as its route is
       case 'workspace_members':
         return { ok: { members: this.membersOf(String(args.workspace ?? '')), remote: this.remote } };
-      // A project atm knows added to a workspace (ATM-845: a project's right-click), as its route is
       case 'add_workspace_project': {
         const to = String(args.workspace ?? '');
         const from = (args.from ?? {}) as { kind?: string; workspace?: string; project?: string };
@@ -3301,7 +3050,6 @@ export class TasksServer {
           ? { ok: answer }
           : { error: { kind: 'not_found', message: 'error' in answer ? answer.error : 'refused' } };
       }
-      // A project moved in a workspace's order (ATM-904: the sidebar's Projects rows), as its route is
       case 'move_workspace_project': {
         const [w, p] = [String(args.workspace ?? ''), String(args.project ?? '')];
         const body = { before: args.before ?? null };
@@ -3316,8 +3064,6 @@ export class TasksServer {
               },
             };
       }
-      // A remote entry taken off the workspace (ATM-1107), as atm-lib's `remove_from_workspace`: a project by its ID on
-      // the machine, or all of a machine workspace's without one
       case 'remove_remote_project': {
         const project = (args.project as string | null | undefined) ?? null;
         this.workspaceChanges.push({
@@ -3345,7 +3091,6 @@ export class TasksServer {
           ? { ok: answer }
           : { error: { kind: 'not_found', message: 'error' in answer ? answer.error : 'refused' } };
       }
-      // A workspace made, changed or deleted in the app (ATM-885's specs pick an icon there), as its route is
       case 'create_workspace':
       case 'edit_workspace':
       case 'delete_workspace': {
@@ -3374,7 +3119,7 @@ export class TasksServer {
    * (summary() makes one) for api/projects. */
   addProject(id: string, data: string | TasksData, name = id, summary: Record<string, unknown> | null = null) {
     this.others.set(id, { name, body: toBody(data), summary });
-    asTaskViews(toBody(data)); // worked out now, not during a request
+    asTaskViews(toBody(data));
     return this;
   }
 
@@ -3410,7 +3155,6 @@ export class TasksServer {
     return this;
   }
 
-  /** The remote projects api/projects lists beside its own (ATM-1043), as atm-lib's listing gives them */
   private remote: Record<string, unknown>[] = [];
 
   /** List a remote project: on another machine, which atm serve only lists (ATM-1043) */
@@ -3448,7 +3192,6 @@ export class TasksServer {
     return this;
   }
 
-  /** The page's waits for a change (ATM-1213), each answered when it comes */
   private waiting: (() => void)[] = [];
   /** How many waits for a change the page has sent */
   waitsForChanges = 0;
@@ -3459,8 +3202,6 @@ export class TasksServer {
     return this;
   }
 
-  /** Work out the task views and the whole project's stats now, when the data is set, so no request waits for atm:
-   * the timing tests measure them, and atm runs in this process, so a request working one out holds up the others */
   private warm() {
     if (this.body !== null) asTaskViews(this.body, this.archiveBody);
     if (this.body !== null && this.archiveBody !== null) asTaskViews(this.body, this.archiveBody, true);
@@ -3481,8 +3222,6 @@ export const test = base.extend<Fixtures>({
   tasksServer: async ({ page }, use) => {
     const server = new TasksServer(page);
     await server.install();
-    // atm works the figures out to its now (ATM-722: the stats): a spec that fixes the page's clock runs atm at that
-    // time too, so both say the same
     const setFixedTime = page.clock.setFixedTime.bind(page.clock);
     page.clock.setFixedTime = async (time) => {
       atmNowFor(new Date(time));
@@ -3492,7 +3231,6 @@ export const test = base.extend<Fixtures>({
     atmNowFor(undefined);
   },
 
-  // The dashboard promises zero external dependencies: any non-localhost request fails the test.
   externalRequestGuard: [
     async ({ page }, use) => {
       const external: string[] = [];
@@ -3506,10 +3244,6 @@ export const test = base.extend<Fixtures>({
     { auto: true },
   ],
 
-  // The page runs under the Content-Security-Policy atm serve sends (serve.mjs sends the same, T-226): anything it
-  // blocks (an inline script, a style, an image, a request) fails the test, so the policy and the dashboard agree.
-  // CompMD's sandbox frames (T-285) have a policy of their own, which refuses what untrusted text tries there: those
-  // refusals are the sandbox working, kept apart in `sandboxRefusals` for a test to look at.
   cspGuard: [
     async ({ page, sandboxRefusals }, use) => {
       const violations: string[] = [];
@@ -3553,22 +3287,16 @@ export async function openDashboard(
       try {
         const prefs = JSON.parse(localStorage.getItem(key) || '{}');
         if (!('autoRefresh' in prefs)) localStorage.setItem(key, JSON.stringify({ ...prefs, autoRefresh: false }));
-      } catch {
-        // storage unavailable: the dashboard falls back to its defaults
-      }
+      } catch {}
     }, PREFS_KEY);
   }
   tasksServer.use(data);
   if (!graphAutoFit) {
-    // The browser tab's view of the project (view-store.ts projectKey: the tab, '' in a browser, and the server's
-    // project id), in the window's session (ATM-894)
     await page.addInitScript((key) => {
       try {
         const view = JSON.parse(sessionStorage.getItem(key) || '{}');
         if (!('graphAutoFit' in view)) sessionStorage.setItem(key, JSON.stringify({ ...view, graphAutoFit: false }));
-      } catch {
-        // storage unavailable: the dashboard falls back to its defaults
-      }
+      } catch {}
     }, `atm-dashboard:tab-view:|id:${tasksServer.projectId}`);
   }
   await page.goto(tab ? `/projects/${encodeURIComponent(tasksServer.projectId)}/${tab}` : '/');
@@ -3634,7 +3362,6 @@ export async function openFilters(page: Page) {
 
 /** Close the filter popup (Escape), as a click outside it would, so what's under it can be clicked. */
 export async function closeFilters(page: Page) {
-  // A click outside it, on the title; not Escape, which in the search box also clears the search
   if ((await page.locator('#filters-toggle').getAttribute('aria-expanded')) === 'true')
     await page.locator('#dashboard-title').click();
   await expect(page.locator('#filter-panel')).toBeHidden();

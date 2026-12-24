@@ -1,6 +1,3 @@
-//! An inbox read only when it is one, written in its fields' order, and changed by what happens to its items: one
-//! added, some moved out or in, the next number never behind an item's.
-
 use serde_json::{Value, json};
 
 use super::Inbox;
@@ -11,7 +8,6 @@ fn inbox(stored: Value) -> Inbox {
     Inbox::read(stored).expect("an inbox")
 }
 
-/// The inbox as its file keeps it.
 fn stored(inbox: &Inbox) -> Value {
     serde_json::to_value(inbox).unwrap()
 }
@@ -59,7 +55,6 @@ fn a_value_that_is_no_inbox_is_refused_saying_what_is_wrong() {
             "{stored}: {text}"
         );
     }
-    // An entry that isn't an object is no item, left out (ATM-1191)
     let read =
         Inbox::read(json!({"items": ["IN-1", {"id": "IN-1", "state": "created"}, 3]})).unwrap();
     assert_eq!(read.items().len(), 1);

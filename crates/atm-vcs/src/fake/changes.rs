@@ -1,11 +1,3 @@
-//! The fake repository's file changes: what git's diff of one set of files to another did to each file, as a view's
-//! options ask. Renames found at the options' similarity (none when off), each hunk with the options' lines of context
-//! around its change, two hunks whose context would touch made one, as git's are.
-//!
-//! Where the fake is not git: its similarity is the share of lines two files have in common (git's counts bytes in
-//! chunks), its hunks are a longest common subsequence's whatever the algorithm asked (two algorithms differ only where
-//! more than one alignment is as short), and a binary file's patch names only its new size.
-
 use std::collections::BTreeMap;
 
 use atm_common::{ProjectPath, Result};
@@ -16,7 +8,6 @@ use crate::{
     HunkSide, LineCount, LineEnd, LineKind, LineNumber, RenameDetection, Similarity,
 };
 
-/// A line of [`patch::lines`]'s, which marks a last line without a newline.
 fn hunk_line(kind: LineKind, line: &str) -> HunkLine {
     match line.strip_suffix('\0') {
         Some(text) => HunkLine {
@@ -32,7 +23,6 @@ fn hunk_line(kind: LineKind, line: &str) -> HunkLine {
     }
 }
 
-/// A hunk side starting after `before` lines, `count` long, as git numbers it.
 fn side(before: usize, count: usize) -> HunkSide {
     let number = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
     HunkSide {
@@ -41,10 +31,8 @@ fn side(before: usize, count: usize) -> HunkSide {
     }
 }
 
-/// The hunks from `old` to `new`, `context` lines of context around each change.
 fn hunks(old: &[String], new: &[String], context: usize) -> Vec<Hunk> {
     let stretches = patch::alignment(old, new);
-    // The stretches each hunk takes: a stretch whose gap to the one before is at most twice the context joins its hunk
     let mut groups: Vec<Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>> = Vec::new();
     for stretch in stretches {
         match groups.last_mut() {
@@ -60,7 +48,6 @@ fn hunks(old: &[String], new: &[String], context: usize) -> Vec<Hunk> {
     }
     let mut hunks = Vec::new();
     for group in groups {
-        // Each group has a stretch at least: its first
         let (first, last) = (&group[0], &group[group.len() - 1]);
         let lead = first.0.start.min(context);
         let trail = (old.len() - last.0.end).min(context);
@@ -99,7 +86,6 @@ fn hunks(old: &[String], new: &[String], context: usize) -> Vec<Hunk> {
     hunks
 }
 
-/// What a diff shows of a file that was `old` and is `new` (none: not there).
 fn content(old: Option<&[u8]>, new: Option<&[u8]>, options: DiffOptions) -> FileContent {
     if old == new {
         return FileContent::Text(Vec::new());

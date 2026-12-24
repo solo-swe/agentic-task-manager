@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// ATM-1037: the machines' commands as the page calls them, the app's answers faked; a Channel that keeps its listener
 const app = vi.hoisted(() => ({ inApp: true, invoke: vi.fn() }));
 vi.mock('../../src/lib/api/http', () => ({
   get inApp() {
@@ -194,7 +193,6 @@ describe('the Workspaces screen’s machines (ATM-1042)', () => {
       machine: 'box',
       request: { method: 'GET', path: '__atm/whoami', headers: [], body: [] },
     });
-    // An older atm says no platform, nor change API
     app.invoke.mockResolvedValueOnce(answer(200, { atm: true, version: '0.49.0' }));
     expect(await machineFacts('box')).toEqual({ version: '0.49.0', os: null, arch: null, api: null });
   });
@@ -223,7 +221,6 @@ describe('a machine’s connection (ATM-1039)', () => {
   const settle = async () => {
     for (let i = 0; i < 5; i++) await Promise.resolve();
   };
-  /** The channel the app was given by the last subscribe_machine */
   const channel = () => app.invoke.mock.calls.find(([c]) => c === 'subscribe_machine')![1].channel;
   const notice = { machine: 'box', state: { kind: 'offline' }, words: 'box offline' };
 

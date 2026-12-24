@@ -1,7 +1,3 @@
-// The sync line (ATM-1215): how a project on sidedb's syncing with its other replicas has gone, as atm says it (its
-// state is atm's: offline when the last failure is later than the last success). A project whose store doesn't sync
-// (files, shared through git) has none, and the page shows no line. Asked again on each reload, which each change and
-// each quiet wait of the long poll brings (ATM-1213): the status moves with every sync, which changes no task.
 import type { SyncAnswer, SyncStatus } from '$generated/api';
 import { browserFetch, syncUrl, type Fetch } from './api/http';
 import { formatAgo, formatDateTime } from './format';

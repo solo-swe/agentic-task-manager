@@ -1,5 +1,3 @@
-//! Listening to the reviews: `wait`, `watch` and `inbox` (with Claude Code's hook).
-
 use clap::Subcommand;
 
 use super::WaitTimeout;
@@ -11,31 +9,23 @@ pub enum ListenCommand {
     /// Wait until a reviewer submits on a review (or decides it): what happened, and the comments added meanwhile.
     /// Exit code 3 when the time is up first.
     Wait {
-        /// The review (CR-7)
         review: String,
-        /// What to wait for: submitted (a decision, or a comment on the whole) or decision
         #[arg(long = "for", default_value = "submitted", value_parser = ["submitted", "decision"])]
         until: String,
-        /// How long at most: 90s, 30m, 2h (seconds without a unit)
         #[arg(long, default_value = "2h")]
         timeout: String,
-        /// Who waits (their own comments aren't news)
         #[arg(long)]
         agent: Option<String>,
     },
     /// The agent's one watch for its session: each person's comment about the agent's work, from any review, as it is
     /// added (a JSON object a line with --json), until the time is up. Names no review and no task.
     Watch {
-        /// How long at most: 90s, 30m, 8h (seconds without a unit)
         #[arg(long, default_value = "8h")]
         timeout: String,
-        /// Stop once something was told (exit code 3 if nothing was, at the time up)
         #[arg(long)]
         once: bool,
-        /// Tell what came since this time (2026-10-24T18:00:00Z), whatever the last watch told
         #[arg(long)]
         since: Option<String>,
-        /// Who watches
         #[arg(long)]
         agent: Option<String>,
     },
@@ -43,13 +33,10 @@ pub enum ListenCommand {
     /// last read them, as a watch prints them (a JSON object a line with --json), oldest first; read from then on. A
     /// watch with --once counts as read; one that runs on doesn't (its lines may never be read).
     Inbox {
-        /// Only look: leave them unread
         #[arg(long)]
         peek: bool,
-        /// Run as Claude Code's hook (`atm agents hooks install`): its input on stdin, its answer on stdout
         #[arg(long, conflicts_with = "peek")]
         hook: bool,
-        /// Whose inbox
         #[arg(long)]
         agent: Option<String>,
     },
@@ -57,23 +44,16 @@ pub enum ListenCommand {
     /// worker is told, at once if it still listens; your watch starts it where theirs was. Taking a task takes its
     /// open reviews the same way.
     Adopt {
-        /// The review (CR-7)
         #[arg(required_unless_present = "orphaned")]
         review: Option<String>,
-        /// Every open review no one listens to whose tasks no one else holds
         #[arg(long, conflicts_with = "review")]
         orphaned: bool,
-        /// Who takes it
         #[arg(long)]
         agent: Option<String>,
     },
 }
 
-/// Run a command that listens to the reviews, in `folder`; Claude Code's hook in the folder its input names.
-///
-/// # Errors
-/// What the review's rules or atm-lib refuse, and a project or review that can't be read.
-#[allow(clippy::too_many_lines)] // reason: one arm per command
+#[allow(clippy::too_many_lines, reason = "one arm per command")]
 pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     match command {
         ListenCommand::Wait {
@@ -128,7 +108,6 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
             let mut ready = || esay!(project, "Watching the reviews for {me}'s work.");
             let mut emit = |heard: atm_lib::review_listen::ReviewEvent| {
                 if ctx.json {
-                    // One object a line, exactly, as print_json prints (I30): a reader takes each as it comes
                     crate::output::out(&atm_common::json_text::to_json_line(&heard));
                 } else {
                     say!(project, "{}", heard.line());
@@ -144,7 +123,6 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
                 &mut ready,
                 &mut emit,
             )?;
-            // --once with nothing told by the time up: exit code 3, as `atm review wait` (ATM-624)
             Ok(if once && told == 0 { 3 } else { 0 })
         }
         ListenCommand::Inbox {
@@ -162,7 +140,6 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
             let unread = atm_lib::review_listen::inbox(project, &me, !peek)?;
             if ctx.json {
                 for event in &unread {
-                    // One object a line, as the watch prints them (I30)
                     crate::output::out(&atm_common::json_text::to_json_line(event));
                 }
             } else if unread.is_empty() {
@@ -182,7 +159,6 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
             let project = folder.project_as(agent.as_deref())?;
             let what = review.as_deref().unwrap_or("the orphaned reviews");
             if let Some(review) = &review {
-                // Found first, so a dry run refuses an unknown one as the real run does
                 atm_lib::reviews::store(project)?.review(&reference(review))?;
             }
             if ctx.dry(&format!("adopt {what}")) {
@@ -207,7 +183,6 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
     }
 }
 
-/// `CR-7 is yours now (taken over from claude:1, who still listens: told now)`.
 pub(super) fn adoption_line(adoption: &atm_lib::reviews::Adoption) -> String {
     use atm_lib::review_listen::ReviewListener;
     let from = match &adoption.from {
@@ -226,10 +201,6 @@ pub(super) fn adoption_line(adoption: &atm_lib::reviews::Adoption) -> String {
     format!("{} is yours now{from}", adoption.review)
 }
 
-/// `atm review inbox --hook` (ATM-708): Claude Code's hook. Its input on stdin names the session, its folder and the
-/// event; the session's unread review events are its answer on stdout, read from then on: context for the agent
-/// (`UserPromptSubmit`, `PostToolUse`), or its reply held (`Stop`). Always exit code 0 and nothing printed when there
-/// is nothing to say, the input isn't Claude Code's, or the folder holds no project: a hook never stands in the way.
 pub(super) fn hook_inbox(here: &WorkingFolder, agent: Option<&str>) -> u8 {
     let input = atm_lib::agent_hooks::HookInput::parse(here.input());
     let Some(event) = input.hook_event_name.as_deref() else {
@@ -246,7 +217,6 @@ pub(super) fn hook_inbox(here: &WorkingFolder, agent: Option<&str>) -> u8 {
     let (Ok(runtime), Ok(project)) = (here.runtime(), there.project()) else {
         return 0;
     };
-    // The session's identity, as its own commands have it: from the input, as a hook's environment may not name it
     let me = match (agent, input.session_id.as_deref()) {
         (Some(agent), _) if !agent.is_empty() => atm_lib::reviews::Actor::from(agent),
         (_, Some(session)) if runtime.environment().var("ATM_AGENT").is_none() => {
@@ -263,7 +233,6 @@ pub(super) fn hook_inbox(here: &WorkingFolder, agent: Option<&str>) -> u8 {
     0
 }
 
-/// `--since`'s time, or why it isn't one.
 pub(super) fn since_time(text: &str) -> Result<atm_common::Instant> {
     atm_common::Instant::parse(text).ok_or_else(|| {
         Error::Invalid(format!(
@@ -272,7 +241,6 @@ pub(super) fn since_time(text: &str) -> Result<atm_common::Instant> {
     })
 }
 
-/// `90s`, `30m`, `2h`, or seconds without a unit.
 pub(super) fn duration_of(text: &str) -> Result<std::time::Duration> {
     let bad = || {
         Error::Invalid(format!(
@@ -292,7 +260,6 @@ pub(super) fn duration_of(text: &str) -> Result<std::time::Duration> {
         "h" => 3600.0,
         _ => 1.0,
     };
-    // A number too large for a Duration (1e20) is refused, never a panic (ATM-666, audit C5)
     std::time::Duration::try_from_secs_f64(seconds).map_err(|_| bad())
 }
 

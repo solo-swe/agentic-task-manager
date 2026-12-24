@@ -1,6 +1,3 @@
-//! Where the JSON store's files are, in a test's own folders outside git: the task folder's files of the project at its
-//! root, those files refused as symlinks, and a task file left where an older atm kept it.
-
 use std::fs;
 
 use atm_common::inbox::{INBOX_ARCHIVE_FILE, INBOX_FILE};
@@ -21,7 +18,6 @@ fn the_files_are_in_the_task_folder_at_the_projects_root() {
     assert_eq!(paths.inbox(), paths.dir.join(INBOX_FILE));
 }
 
-/// The task folder's checks hold for the store's files too
 #[cfg(unix)]
 #[test]
 fn a_task_folder_linked_elsewhere_has_no_files() {
@@ -31,7 +27,6 @@ fn a_task_folder_linked_elsewhere_has_no_files() {
     assert!(paths_at(project.path(), &outside_git()).is_err());
 }
 
-/// Each file the store reads and writes there is refused as a symlink (F7, I6; the inbox's since ATM-759)
 #[cfg(unix)]
 #[test]
 fn a_store_file_linked_elsewhere_is_refused() {
@@ -71,7 +66,6 @@ fn a_task_file_left_where_an_older_atm_kept_it_is_found_with_its_dashboard() {
             dashboard: None
         })
     );
-    // docs/ first, its dashboard beside it
     fs::create_dir_all(project.path().join("docs")).unwrap();
     fs::write(project.path().join("docs").join(TASKS_FILE), "{}").unwrap();
     fs::write(project.path().join("docs/tasks-dashboard.html"), "").unwrap();

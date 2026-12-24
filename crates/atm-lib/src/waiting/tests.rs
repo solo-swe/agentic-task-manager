@@ -13,9 +13,7 @@ fn task(fields: Value) -> Task {
 const AT: &str = "2026-11-21T10:00:00Z";
 const DECIDED: &str = "2026-11-21T11:00:00Z";
 
-/// One row: the task's fields and context, and the answer: who it waits on (none: `-`), since which of its fields,
-/// whether it needs the user and why, and whether agent work is left.
-#[allow(clippy::too_many_lines)] // reason: one table, a row per case
+#[allow(clippy::too_many_lines, reason = "one table, a row per case")]
 #[test]
 fn who_a_task_waits_on_for_every_kind_review_state_blocker_and_readiness() {
     let vocab = Vocabulary::default();
@@ -35,7 +33,7 @@ fn who_a_task_waits_on_for_every_kind_review_state_blocker_and_readiness() {
         ..ready
     };
     let reviewed = |state: &str| json!({"status": "in_review", "review_state": state, "review_requested_at": AT, "reviewed_at": DECIDED});
-    #[allow(clippy::type_complexity)] // reason: a table's row
+    #[allow(clippy::type_complexity, reason = "a table's row")]
     let rows: Vec<(
         &str,
         Value,
@@ -45,7 +43,6 @@ fn who_a_task_waits_on_for_every_kind_review_state_blocker_and_readiness() {
         Option<UserNeed>,
         bool,
     )> = vec![
-        // In review
         (
             "waiting for its review",
             json!({"status": "in_review", "review_requested_at": AT}),
@@ -109,7 +106,6 @@ fn who_a_task_waits_on_for_every_kind_review_state_blocker_and_readiness() {
             Some(UserNeed::Review),
             false,
         ),
-        // Blocked
         (
             "blocked on the user",
             json!({"status": "blocked", "waiting_on": "user", "blocked_at": AT, "questions": ["Which?"]}),
@@ -137,7 +133,6 @@ fn who_a_task_waits_on_for_every_kind_review_state_blocker_and_readiness() {
             None,
             false,
         ),
-        // To do
         (
             "to do and ready",
             json!({"status": "todo"}),
@@ -183,7 +178,6 @@ fn who_a_task_waits_on_for_every_kind_review_state_blocker_and_readiness() {
             None,
             true,
         ),
-        // Active, finished, unknown
         (
             "active",
             json!({"status": "in_progress"}),
@@ -273,7 +267,6 @@ fn a_blocked_tasks_questions_come_with_it() {
             .collect::<Vec<_>>(),
         ["One?", "Two?"]
     );
-    // Served as their texts
     assert_eq!(json!(waiting)["questions"], json!(["One?", "Two?"]));
 }
 
@@ -281,7 +274,6 @@ fn review_id(id: &str) -> atm_common::review::ReviewId {
     atm_common::review::ReviewId(id.to_string())
 }
 
-/// A review's standing by the name it is served with
 fn standing(name: &str) -> CodeReviewStanding {
     atm_common::review::Status::EVERY
         .into_iter()
@@ -304,7 +296,6 @@ fn the_review_a_task_waits_on_is_its_latest_open_one_else_its_latest() {
     };
     let review_of =
         |t: &Task, statuses: &CodeReviewStatuses| review_of(t, statuses).map(|r| json!(r));
-    // An older one still open, the newest closed: the open one
     assert_eq!(
         review_of(
             &t,
@@ -312,7 +303,6 @@ fn the_review_a_task_waits_on_is_its_latest_open_one_else_its_latest() {
         ),
         Some(json!({"id": "b", "ref": "CR-2", "status": "waiting"}))
     );
-    // None open: the latest
     assert_eq!(
         review_of(
             &t,
@@ -320,22 +310,18 @@ fn the_review_a_task_waits_on_is_its_latest_open_one_else_its_latest() {
         ),
         Some(json!({"id": "c", "ref": "CR-3", "status": "approved"}))
     );
-    // Ones this working copy doesn't have aren't open here: the open one it has
     assert_eq!(
         review_of(&t, &statuses(&[("a", "changes_requested")])),
         Some(json!({"id": "a", "ref": "CR-1", "status": "changes_requested"}))
     );
-    // None it has (another branch's): the latest link, without a status
     assert_eq!(
         review_of(&t, &CodeReviewStatuses::default()),
         Some(json!({"id": "c", "ref": "CR-3"}))
     );
-    // No links: none
     assert_eq!(
         review_of(&task(json!({})), &statuses(&[("a", "waiting")])),
         None
     );
-    // The link as atm reads it, beside its status; one without an ID isn't one to follow
     let odd = task(json!({"code_reviews": [{"id": "d", "other": 1}, {"ref": "CR-9"}]}));
     assert_eq!(
         review_of(&odd, &statuses(&[("d", "live")])),
@@ -349,7 +335,6 @@ fn a_tasks_review_statuses_keep_the_order_its_links_give_and_are_served_as_an_ob
     assert!(statuses.is_empty());
     statuses.insert(&review_id("b"), standing("waiting"));
     statuses.insert(&review_id("a"), standing("unreadable"));
-    // Given again: its place kept, its status the latest
     statuses.insert(&review_id("b"), standing("approved"));
     assert_eq!(
         (statuses.get(&review_id("b")), statuses.get(&review_id("z"))),
@@ -377,7 +362,6 @@ fn work_with_you_is_due_in_the_active_sprint_or_when_none_is_active() {
     );
     assert!(!in_active_scope(&meta("active"), &in_s2));
     assert!(!in_active_scope(&meta("active"), &in_none));
-    // No active sprint: all of them
     for t in [&in_s1, &in_s2, &in_none] {
         assert!(in_active_scope(&meta("closed"), t));
     }

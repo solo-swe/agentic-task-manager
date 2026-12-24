@@ -1,6 +1,3 @@
-// The Agents tab's own read (ATM-1231): each task that holds work as atm serves it, its graph node with its work and who
-// finished it, rather than every task loaded into the page. The timeline, the search and the filters read a node as a
-// task holding only those fields.
 import type { AgentWork, WorkNode } from '$generated/api';
 import { browserFetch, workUrl, type Fetch } from '../api/http';
 import { nodeTask } from '../graph/task-graph';

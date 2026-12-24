@@ -1,6 +1,3 @@
-//! Files asked of a scripted git, in a working copy at `/repo` that isn't on the disk: a commit's blobs and submodule
-//! links read from `ls-tree`, ignore rules failing closed, the working state from `git status`, and the listing.
-
 use std::sync::Arc;
 
 use atm_common::ObjectId;
@@ -97,8 +94,6 @@ fn a_submodules_commit_is_its_link_in_the_tree() {
     assert_eq!(vcs.gitlink_in(&rev("t1"), "none"), None);
 }
 
-/// ADR-018 §4.2: a commit's submodules are its tree's links, however deep, each a full object ID at a path; files,
-/// folders and malformed entries aren't; a commit git can't list is git's failure
 #[test]
 fn a_commits_submodules_are_the_links_its_whole_tree_lists() {
     let args = |rev: &'static str| {
@@ -248,7 +243,6 @@ fn the_working_state_is_head_and_each_change_outside_the_task_folder() {
     );
     let failing = Arc::new(ScriptedGit::new().fails(&status, 128, ""));
     assert_eq!(vcs(&failing).working_state(), None);
-    // No commit yet: an empty head
     let fresh = Arc::new(ScriptedGit::new().answers(&status, ""));
     assert_eq!(vcs(&fresh).working_state().as_deref(), Some(""));
 }
@@ -256,8 +250,6 @@ fn the_working_state_is_head_and_each_change_outside_the_task_folder() {
 #[test]
 fn the_uncommitted_files_are_each_path_git_status_lists_outside_the_task_folder() {
     let status = ["status", "--porcelain", "-z", "--untracked-files=all"];
-    // A change, a rename (its new name; the old one is no line of its own), the task folder, a multibyte name, a
-    // record too short to be one
     let listed = " M a.md\0R  new.md\0old.md\0?? .agentic-task-manager/tasks.json\0?? é.md\0x\0";
     let git = Arc::new(ScriptedGit::new().answers(&status, listed));
     let paths: Vec<String> = vcs(&git)

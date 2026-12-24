@@ -1,6 +1,3 @@
-//! The project's own vocabulary lists as its record keeps them (`meta.statuses`, `meta.types`, `meta.priorities`):
-//! an entry renamed where it is, or the whole list written for a project that was on the defaults.
-
 use std::fmt;
 
 use super::ProjectRecord;
@@ -56,7 +53,6 @@ impl fmt::Display for TermId {
     }
 }
 
-/// Written as its text, as the vocabulary has it.
 impl serde::Serialize for TermId {
     fn serialize<S: serde::Serializer>(
         &self,
@@ -98,7 +94,6 @@ impl VocabList {
         }
     }
 
-    /// The project's own list.
     pub(crate) fn of(self, info: &ProjectInfo) -> Option<&Vec<TermEntry>> {
         match self {
             Self::Status => info.statuses.as_ref(),

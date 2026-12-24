@@ -1,5 +1,3 @@
-//! What a store's data is made of now ([`crate::Store::stamp`]), cheap to read without reading it.
-
 use atm_common::Revision;
 use serde::Serialize;
 

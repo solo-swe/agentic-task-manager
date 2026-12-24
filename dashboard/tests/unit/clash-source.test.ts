@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { FieldClash, ProjectClashes } from '$generated/api';
 import { ClashSource } from '../../src/lib/clash-source.svelte';
 
-// Where the cards and the details read the clashes (lib/clash-source.svelte.ts, ATM-1233): atm's clashes of the
-// project asked last, kept while asked again, never another project's; atm's read is the loader given
 const clash = (id: string): FieldClash => ({ id, task: 'T-1', field: 'name', kept: null, sides: [] });
 const of = (...ids: string[]): ProjectClashes => ({ clashes: ids.map(clash) });
 

@@ -1,7 +1,3 @@
-//! `atm workspace` on the workspaces of a state folder of the test's own (its project's environment names it): each
-//! command, what it prints in text and JSON, its dry run and what it refuses. A project added is a folder with a task
-//! file in the test's folder.
-
 use atm_common::Result;
 use serde_json::{Value, json};
 
@@ -152,7 +148,6 @@ fn a_look_in_words_names_what_is_set() {
     }
 }
 
-/// Box's entry of its workspace `workspace`: the project `(id, name)`, or all of that workspace's (none)
 fn remote(workspace: &str, project: Option<(&str, &str)>) -> atm_lib::workspaces::RemoteListEntry {
     use atm_common::{MachineId, ProjectId, WorkspaceId};
     atm_lib::workspaces::RemoteListEntry {
@@ -166,7 +161,6 @@ fn remote(workspace: &str, project: Option<(&str, &str)>) -> atm_lib::workspaces
     }
 }
 
-/// The entry of `listed` `remove-project --machine` takes off for `named`, in words: `atm of work`, `all of games`
 fn removed(
     listed: &[atm_lib::workspaces::RemoteListEntry],
     named: Option<&str>,
@@ -177,8 +171,6 @@ fn removed(
     }))
 }
 
-/// ATM-1107: the machine's entry `remove-project --machine` takes off, of those it lists (of the server workspace
-/// given, or of all of them): the one found by its ID there, else its name, or all of the one workspace's
 #[test]
 fn the_entry_removed_is_the_one_listed_by_its_id_or_name_or_all_of_one_workspaces() {
     let atm_of_work = remote("work", Some(("atm", "ATM")));
@@ -241,8 +233,6 @@ fn the_entry_removed_is_the_one_listed_by_its_id_or_name_or_all_of_one_workspace
     }
 }
 
-/// ATM-1107: several entries found are refused, each named, with what tells them apart: their IDs, their workspaces
-/// there, or either
 #[test]
 fn several_entries_found_are_refused_saying_what_tells_them_apart() {
     let atm_of_work = remote("work", Some(("atm", "ATM")));
@@ -294,7 +284,6 @@ fn a_project_is_added_listed_and_removed_and_prune_finds_none_gone() {
     dir.with_file("web/.agentic-task-manager/tasks.json", TASKS);
     dir.with_file("old/.agentic-task-manager/tasks.json", TASKS);
     let f = folder_in(&dir, json!([]));
-    // A project's ID is atm's, made from its folder: the line is its ID, its name, its folder
     let added = workspace(&f, &["add-project", "default", "web"], TEXT).unwrap();
     let id = added
         .strip_prefix("Added to default: ")
@@ -334,7 +323,6 @@ fn a_project_is_added_listed_and_removed_and_prune_finds_none_gone() {
     assert!(workspace(&f, &["add-project", "default", "nowhere"], TEXT).is_err());
 }
 
-/// A project whose folder is gone is pruned, said line by line or as JSON; removed as JSON it is the entry
 #[test]
 fn prune_removes_the_projects_whose_folder_is_gone() {
     let dir = TestDir::new();
@@ -364,7 +352,6 @@ fn prune_removes_the_projects_whose_folder_is_gone() {
     assert_eq!(removed["removed"]["id"], json!(id), "{removed}");
 }
 
-/// A workspace file atm can't read is moved aside, said, and an empty one started
 #[test]
 fn an_unreadable_workspace_is_moved_aside_and_said() {
     let dir = TestDir::new();

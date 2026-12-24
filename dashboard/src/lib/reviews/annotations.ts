@@ -1,6 +1,3 @@
-// What is behind a line, on the review page (ATM-1133, review-page-design §6): with Annotations on, a line under the
-// pointer shows a button for each kind of thing behind it (the tasks that wrote it, the review rounds it went
-// through, the comments on it), each only when it has one. A button opens its one item at once, else a list of them.
 import type { LineAnnotations, Owner, ViewFile } from '$generated/api';
 
 /** What a line's button opens, in a tab of its own: a task's page, a review at a round, a comment in its review */

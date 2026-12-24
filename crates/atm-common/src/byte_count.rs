@@ -1,5 +1,3 @@
-//! How much room data takes where it is kept: a store's task data, a task as one line of JSON.
-
 use serde::Serialize;
 
 /// Served as a plain number of bytes. Made where a size is measured (a file's length, a text's), and compared, added
@@ -57,11 +55,10 @@ impl ByteCount {
     }
 }
 
-/// As atm says a size: `1.2 MB` (of 2^20 bytes), or `512 KB` below that.
 impl std::fmt::Display for ByteCount {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.0 >= 1_048_576 {
-            #[allow(clippy::cast_precision_loss)] // reason: one decimal of megabytes
+            #[allow(clippy::cast_precision_loss, reason = "one decimal of megabytes")]
             let mb = self.0 as f64 / 1_048_576.0;
             write!(f, "{mb:.1} MB")
         } else {

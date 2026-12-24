@@ -1,7 +1,3 @@
-//! A task as the REST API, the app and `atm task list --derived` serve it (docs/layered-architecture.md §6.2): the
-//! task with its key, and what atm derives for it, so no front end works it out. What doesn't apply is left out, not
-//! null; the fields are served in the order they are declared.
-
 use atm_common::inbox::TaskState;
 use atm_common::{
     BlockedOn, Kind, PriorityId, ProjectRecord, ReleaseId, ReviewMode, SprintId, StatusId, Task,
@@ -31,7 +27,10 @@ impl TaskView {
 
 /// What atm derives for a task.
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
-#[allow(clippy::struct_excessive_bools)] // reason: each is a fact of the served view, not a state of this struct
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a fact of the served view, not a state of this struct"
+)]
 pub struct DerivedFacts {
     /// Its status's kind; none for a status the project doesn't define.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -161,12 +160,18 @@ impl TaskLink {
     }
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's skip_serializing_if passes a reference
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
 fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's skip_serializing_if passes a reference
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
 fn is_false(b: &bool) -> bool {
     !*b
 }

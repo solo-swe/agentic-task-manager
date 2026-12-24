@@ -1,11 +1,3 @@
-//! Where the user's dashboard server's record is kept (docs/multi-project-api.md): written by the server once it
-//! listens, read by `atm service` to find, check, refresh and stop it, and removed when it ends. One per user. What it
-//! says is atm-common's [`ServerRecord`]. Beside it, the lock one `atm service` holds while it looks for the server
-//! and starts one ([`ServerStartLock`]), so two at once start one server.
-//!
-//! Its backends: a file in the state folder ([`FileServerRecordStore`], `server.json`, its lock the OS's lock on
-//! `server.lock`) and memory ([`MemoryServerRecordStore`], for tests).
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -84,7 +76,6 @@ impl FileServerRecordStore {
     }
 }
 
-/// What one try at an OS lock says: taken, held by another (wait), or refused by the system.
 fn lock_taken(tried: std::result::Result<(), std::fs::TryLockError>) -> std::io::Result<bool> {
     match tried {
         Ok(()) => Ok(true),
@@ -99,7 +90,6 @@ impl ServerRecordStore for FileServerRecordStore {
             .map_err(|e| Error::failed(format!("{}: {e}", self.home.shown())))?;
         let path = self.home.join(SERVER_LOCK);
         let failed = |e: &dyn std::fmt::Display| Error::failed(format!("{}: {e}", path.shown()));
-        // A folder an older atm's lock left there: no one holds it now that this lock is a file
         if path.is_dir() {
             let _ = std::fs::remove_dir_all(&path);
         }

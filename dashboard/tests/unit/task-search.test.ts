@@ -3,8 +3,6 @@ import type { SearchFound } from '../../src/lib/load';
 import { TaskSearch, type FindFn, type SearchScope } from '../../src/lib/task-search.svelte';
 import type { Task } from '../../src/lib/types';
 
-// The page's search (ATM-1214): atm finds the tasks, through a stubbed request here; what is kept of the loaded tasks
-// is the search's own rule
 vi.mock('../../src/lib/load', () => ({ findTasks: vi.fn() }));
 
 const task = (id: string, key?: string): Task => ({
@@ -21,7 +19,6 @@ const SCOPE: SearchScope = { project: 'p1', collection: 'tasks', archive: false 
 const ids = (tasks: Task[]) => tasks.map((t) => t.id);
 const found = (...ids: string[]): SearchFound => ({ ids: new Set(ids) });
 
-/** A search whose requests answer as `answer` says, by whether they are of the archive */
 function searchAnswering(answer: (archived: boolean) => SearchFound | Promise<SearchFound>) {
   const find = vi.fn<FindFn>(async (_project, _text, options) => answer(options?.archived ?? false));
   return { search: new TaskSearch(find), find };

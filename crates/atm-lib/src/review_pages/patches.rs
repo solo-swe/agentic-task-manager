@@ -1,5 +1,3 @@
-//! A round's patch, cut into its files, a submodule's move known by its commits (ATM-599).
-
 /// How a file of a view changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
@@ -27,8 +25,6 @@ pub struct FilePatch {
     pub patch: String,
 }
 
-/// A submodule's move, from its part of the patch: git writes it as `-Subproject commit <old>` and `+Subproject
-/// commit <new>`, no file lines.
 pub(super) fn moved_submodule(lines: &[&str]) -> Option<(Option<String>, Option<String>)> {
     let commit = |sign: char| {
         lines.iter().find_map(|l| {
@@ -45,7 +41,6 @@ pub(super) fn moved_submodule(lines: &[&str]) -> Option<(Option<String>, Option<
     (gitlink && (old.is_some() || new.is_some())).then_some((old, new))
 }
 
-/// The two paths of a `diff --git a/<p> b/<p>` line, when it names one path twice (a path with a space included).
 pub(super) fn paths_of_header(rest: &str) -> Option<String> {
     let len = rest.len().checked_sub(5)?;
     if len % 2 != 0 {
@@ -118,29 +113,20 @@ pub(super) fn one_file(lines: &[&str]) -> Option<FilePatch> {
     })
 }
 
-/// A patch's files, a submodule only moved among them known by its sides' trees: renamed with its commit the same, it
-/// has no `Subproject commit` lines (ATM-599: `markdown-rs`, moved into `crates/`, showed as a file not in its
-/// commit).
 pub(super) fn with_links(
     repo: &atm_vcs::Vcs,
     patches: Vec<FilePatch>,
     before: Option<&String>,
     after: &String,
 ) -> Vec<FilePatch> {
-    // A side is a round's commit or a tree atm rebuilt: a full object ID, or nothing to look up (ATM-659)
     let linked = |object: Option<&String>, path: &str| {
         let object = atm_vcs::Rev::object_id(object?).ok()?;
-        // As the patch names a submodule's commits, for one git marked
         repo.gitlink_in(&object, path)
             .map(|commit| commit.to_string())
     };
     patches
         .into_iter()
         .map(|mut file| {
-            // Only an entry with no lines can be a submodule git didn't mark: one whose commit changed has its
-            // `Subproject commit` lines, and `submodule` already. No lines is a pure rename (the moved submodule), a
-            // mode change, an empty or a binary file: only those are looked up in the trees, a git process each,
-            // never the files with lines, so a large review costs nothing more
             let no_lines = !file.patch.contains("\n@@");
             if file.submodule.is_none() && no_lines {
                 let (old, new) = (

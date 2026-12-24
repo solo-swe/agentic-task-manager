@@ -1,5 +1,3 @@
-//! The history: revisions resolved, what is in `HEAD`'s history, a commit's message and author, `HEAD` itself.
-
 use atm_common::{Error, ObjectId, Result};
 
 use crate::commit_author::FORMAT as AUTHOR_FORMAT;
@@ -60,7 +58,6 @@ impl GitVcs {
         let answer = self
             .run(&args)
             .ok_or_else(|| Error::failed("git isn't available"))?;
-        // 0: it is; 1: it isn't; anything else: git couldn't tell
         match answer.code {
             Some(0) => Ok(true),
             Some(1) => Ok(false),
@@ -111,7 +108,6 @@ impl GitVcs {
         )?;
         let mut parts = listed.split('\0');
         let mut out = Vec::new();
-        // `<sha>\0<message>\0`, a newline between commits; after the last, nothing (the output trimmed)
         while let (Some(sha), Some(message)) = (parts.next(), parts.next()) {
             out.push((ObjectId::parse(sha.trim())?, message.trim().to_string()));
         }

@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// CompMD's cspFor, the files and the installed version are stubbed: the module's own work is which origins it asks
-// for, how it merges what CompMD asks with atm's own, and what it writes where
 const fs = vi.hoisted(() => ({ readFileSync: vi.fn(), writeFileSync: vi.fn() }));
 const compmd = vi.hoisted(() => ({ cspFor: vi.fn(), readConfig: vi.fn() }));
 vi.mock('node:fs', () => fs);
@@ -21,7 +19,6 @@ const {
   writeCompmdPolicy,
 } = await import('../../build/compmd-csp');
 
-/** cspFor as CompMD 1.0.0 has it, for a configuration fetching through the host */
 function cspFor1(origin: string) {
   const base = origin.replace(/\/*$/, '/');
   return {
@@ -75,7 +72,6 @@ describe('mergeSources', () => {
       'frame-src': ['compmd://localhost/'],
     });
     expect(Object.keys(merged)).toEqual(['default-src', 'script-src', 'frame-src']);
-    // atm's own is left as it was
     expect(own['script-src']).toHaveLength(2);
   });
 

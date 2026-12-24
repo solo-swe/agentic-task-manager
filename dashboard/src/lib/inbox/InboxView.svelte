@@ -1,10 +1,4 @@
 <script lang="ts">
-  // The Inbox page (docs/inbox-as-tasks-design.md §5, ATM-1172): the inbox collection's board and list, the Tasks
-  // page's views over its items (the page holds them while this tab is shown: the state's `collection`), with the
-  // Tasks page's filters and search. Its columns are the inbox's statuses, Discarded behind Show skipped as skipped
-  // tasks are. Above them the quick-add box: Enter adds an item as a card in Created, ⇧Enter a new line, and the box
-  // keeps the focus (its draft kept on its tab). *Waiting on you* lists the items with a question for you; *Asked of
-  // you* what other projects ask about what this one left there.
   import { onDestroy, onMount, untrack } from 'svelte';
   import { inApp } from '../api/http';
   import { addInboxItem } from '../api/task-edits';
@@ -23,16 +17,12 @@
   type InboxLayout = 'board' | 'list';
   const project = $derived(dashboard.projectId);
 
-  /** The board or the list, remembered per browser */
   let layout = $state<InboxLayout>(getPref('inboxLayout', 'board') === 'list' ? 'list' : 'board');
   function show(next: InboxLayout) {
     layout = next;
     setPref('inboxLayout', next);
   }
 
-  // Waiting on you: the items whose conversation has a question for you, among those the filters keep: asked of atm
-  // as a query of its own (ATM-1240, `question_for_you`), its count the answer's; of a remote project's atm only once
-  // it is known to page (ATM-1243)
   let waitingOnly = $state(false);
   const waitingPages = $derived.by(() => {
     const query = listSource.query;
@@ -42,8 +32,6 @@
   const waiting = $derived(waitingPages?.tasks ?? []);
   const waitingCount = $derived(waitingPages?.total ?? 0);
 
-  // The quick-add box: its draft kept on its tab (docs/tabs-and-navigation-design.md §4.2), the first tab it is shown
-  // on (the app's first page is made before its tabs are started)
   let shownOn = untrack(() => (inApp ? appTabs.active || undefined : undefined));
   $effect(() => {
     if (inApp && !shownOn) shownOn = appTabs.active || undefined;
@@ -61,7 +49,6 @@
   let box = $state<HTMLTextAreaElement>();
   let adding = $state(false);
   let problem = $state<string | null>(null);
-  // Focused when the page opens, unless the focus is somewhere already (the tabs, walked with the arrow keys)
   onMount(() => {
     const at = document.activeElement;
     if (!at || at === document.body) box?.focus();

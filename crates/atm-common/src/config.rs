@@ -1,15 +1,3 @@
-//! atm's configuration (ADR-013 §5): plain `key = value` lines with dotted keys, in a file of the user's
-//! (`ATM_CONFIG`, else `atm/config` in the platform's config folder), each key also settable by its own environment
-//! variable (`ATM_` and the key in capitals, `_` for `.` and `-`: `state.dir` is `ATM_STATE_DIR`).
-//!
-//! ```text
-//! # Where atm keeps its state
-//! state.dir = ~/atm-state
-//! workspaces.store = files
-//! ```
-//!
-//! A key this atm doesn't know is kept and ignored, so a file written for a newer atm still works in an older one.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -19,7 +7,6 @@ use crate::{Environment, Error, PathText, Result};
 pub const CONFIG_VARIABLE: &str = "ATM_CONFIG";
 /// The config file's folder in the platform's config folder, and its name there.
 pub const CONFIG_PLACE: [&str; 2] = ["atm", "config"];
-/// A config file larger than this is refused unread.
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 
 /// Keys and their values, as a config file or a program's parameters give them; a key once. A value set empty is

@@ -11,11 +11,9 @@ import {
 } from '../../src/lib/find';
 import { fakeTree, type FakeElement } from './dom.fakes';
 
-/** The page CompMD drew, faked (dom.fakes.ts): its nodes as the units read them */
 const page = (root: FakeElement) => root as unknown as Node;
 const texts = (ranges: Range[]) => ranges.map((r) => r.toString());
 
-// ATM-794: what the find bar matches
 describe('finding text in a page', () => {
   it('any case, every match on a line, in the order they read; none for no match or an empty query', () => {
     const root = page(fakeTree((el) => el('div', el('p', 'Alpha beta ALPHA, alpha.'), el('p', 'No more.'))));
@@ -34,11 +32,9 @@ describe('finding text in a page', () => {
     );
     expect(texts(findAll(code, 'const answer'))).toEqual(['const answer']);
     expect(texts(findAll(code, 'answer'))).toEqual(['answer', 'answer']);
-    // Two parts of one word split by an element: still one word
     expect(texts(findAll(page(fakeTree((el) => el('div', el('p', 'ans', el('b', 'wer'))))), 'answer'))).toEqual([
       'answer',
     ]);
-    // The end of one block and the start of the next read with a space between them: never run together
     const two = page(fakeTree((el) => el('div', el('p', 'one end'), el('p', 'start two'))));
     expect(findAll(two, 'endstart')).toEqual([]);
     expect(texts(findAll(two, 'end start'))).toHaveLength(1);
@@ -57,7 +53,6 @@ describe('finding text in a page', () => {
     const index = textIndex(page(fakeTree((el) => el('div', el('p', '  lead '), el('p', 'next')))));
     expect(index.text).toBe('lead next');
     expect(index.where).toHaveLength(index.text.length);
-    // An empty page reads as nothing
     expect(textIndex(page(fakeTree((el) => el('div'))))).toEqual({ text: '', where: [] });
   });
 
@@ -72,7 +67,6 @@ describe('finding text in a page', () => {
 });
 
 describe('markMatches', () => {
-  /** The browser's Custom Highlight API, faked: the highlights by name, each with its ranges */
   class FakeHighlight {
     readonly ranges: unknown[];
     constructor(...ranges: unknown[]) {

@@ -1,6 +1,3 @@
-//! ADR-018 §7: a commit round's files, derived from where it starts to its commit, over the fake repository (its cache
-//! in a folder of the test's own). Each case: where the round starts, what it lists, and what it leaves as it was.
-
 use atm_common::test_dir::TestDir;
 use atm_common::{Instant, ObjectId, TASK_DIR};
 use atm_vcs::Vcs;
@@ -13,8 +10,6 @@ use crate::model::{
 };
 use crate::rounds::COMMIT_ROUND_FORMAT;
 
-/// `HEAD`'s history: a (a.rs, and atm's task file), b (a.rs changed, the task file too, b.bin added: binary), c (a.rs
-/// renamed to moved.rs, b.bin removed, c.rs added)
 fn history() -> FakeRepository {
     let task_file = format!("{TASK_DIR}/tasks.json");
     let mut repo = FakeRepository::default();
@@ -94,14 +89,11 @@ fn file(path: &str, status: FileStatus) -> FileChange {
     }
 }
 
-/// Each round's files, the first round's first
 fn files_of(vcs: &Vcs, mut review: Review) -> Vec<Vec<FileChange>> {
     with_commit_files(vcs, &mut review);
     review.rounds.into_iter().map(|r| r.files).collect()
 }
 
-/// A first round from the review's baseline, a second from where the first ended: each its own changes, atm's task
-/// folder left out, a binary file marked, a rename from its old path
 #[test]
 fn a_commit_rounds_files_run_from_where_it_starts_to_its_commit() {
     let vcs = history().handle();
@@ -133,7 +125,6 @@ fn a_commit_rounds_files_run_from_where_it_starts_to_its_commit() {
     );
 }
 
-/// The rounds are taken in their numbers' order, whatever order they are held in
 #[test]
 fn rounds_held_out_of_order_start_where_the_round_numbered_before_ended() {
     let vcs = history().handle();
@@ -143,7 +134,6 @@ fn rounds_held_out_of_order_start_where_the_round_numbered_before_ended() {
     assert_eq!(files[1].len(), 2, "round 1, from a: {:?}", files[1]);
 }
 
-/// With no baseline (a review folder written by hand) a first round is its commit alone: from its parent
 #[test]
 fn a_first_round_with_no_baseline_is_its_commit_alone() {
     let vcs = history().handle();
@@ -151,8 +141,6 @@ fn a_first_round_with_no_baseline_is_its_commit_alone() {
     assert_eq!(files[0].len(), 3, "{:?}", files[0]);
 }
 
-/// A round after one that ends at no commit (files reviewed whole) is its commit alone too: the baseline is the
-/// first round's start only
 #[test]
 fn a_round_after_one_with_no_commit_is_its_commit_alone() {
     let vcs = history().handle();
@@ -173,8 +161,6 @@ fn a_round_after_one_with_no_commit_is_its_commit_alone() {
     );
 }
 
-/// A round whose commits this clone hasn't (made in another, or gone), or whose submodule isn't here, keeps the files
-/// it has
 #[test]
 fn a_round_this_clone_cant_read_keeps_its_files() {
     let vcs = history().handle();
@@ -194,13 +180,11 @@ fn a_round_this_clone_cant_read_keeps_its_files() {
         let files = files_of(&vcs, review(baseline, vec![round.clone()]));
         assert_eq!(files, std::slice::from_ref(&held), "{round:?}");
     }
-    // Nor a root commit with no baseline: it has no parent to start from
     let mut root = commit_round(1, "a");
     root.files.clone_from(&held);
     assert_eq!(files_of(&vcs, review(None, vec![root])), [held]);
 }
 
-/// A submodule this clone can't walk is listed by its folder, as its pointer changed
 #[test]
 fn a_submodule_the_clone_cant_walk_is_listed_by_its_folder() {
     let mut repo = history();
@@ -224,8 +208,6 @@ fn a_submodule_the_clone_cant_walk_is_listed_by_its_folder() {
     );
 }
 
-/// A submodule the clone walks is listed by its folder too, beside its files, as the page shows it; a round in the
-/// submodule names its files and its own submodules from the project's root
 #[test]
 fn a_submodule_walked_is_listed_beside_its_files() {
     let mut lib = FakeRepository::default();
@@ -247,7 +229,6 @@ fn a_submodule_walked_is_listed_beside_its_files() {
     assert_eq!(files[1][0], file("lib", FileStatus::Modified));
 }
 
-/// In a clone with a data folder, a round's changes are read from its cache once computed
 #[test]
 fn a_rounds_changes_are_kept_in_the_clones_cache() {
     let dir = TestDir::new();
@@ -259,7 +240,6 @@ fn a_rounds_changes_are_kept_in_the_clones_cache() {
         .unwrap()
         .collect();
     assert_eq!(kept.len(), 1);
-    // The same data folder, a clone without the commits: the files from the cache
     let mut gone = FakeRepository::default();
     gone.data_folder = Some(dir.path().to_path_buf());
     assert_eq!(

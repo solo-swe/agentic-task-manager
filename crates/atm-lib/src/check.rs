@@ -1,10 +1,3 @@
-//! `atm doctor`: what is wrong with the task data
-//! as stored, as errors (exit code 1) and warnings. The records are read typed, once, and judged by three rules
-//! (CR-298): a required field missing or empty is an error ([`required`]); an optional one missing or empty is fine;
-//! a field of a value atm can't read is an error, in every record ([`malformed`], the only place one is named). The
-//! other checks are of what the values mean. A task's own checks are [`task`]'s, its resolution's [`resolution`]'s,
-//! the releases' [`releases`]'; this module checks the record as a whole.
-
 mod malformed;
 mod releases;
 mod required;
@@ -99,7 +92,6 @@ pub fn check_data(
         }
         malformed::check(malformed, |at| *at == place, &mut errors);
     }
-    // The archived tasks, whole: no other check reads them
     for (at, task) in archived.iter().enumerate() {
         let place = RecordPlace::ArchivedTask {
             id: task.id().cloned(),
@@ -190,7 +182,6 @@ pub fn key_users(project: &Project, key: &str) -> Vec<(WorkspaceId, String)> {
 /// When there is no task data at all.
 pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     let raw = project.store().raw()?;
-    // An object with a `tasks` list is a record
     let Some(record) = raw.record else {
         return Ok(DoctorReport {
             errors: vec![
@@ -208,7 +199,6 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
         &raw.archive,
         &|other| crate::foreign::status(runtime, other),
     );
-    // The key as stored, whatever text it is: the doctor names a key that isn't one too
     let key = record.key().map(ProjectKey::as_str).or_else(|| {
         raw.malformed
             .iter()
@@ -216,19 +206,16 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
             .and_then(|value| value.field.held_text())
     });
     warnings.extend(shared_key_warning(project, key));
-    // The configuration's keys this atm doesn't know: the project's, and the user's own (ADR-013 §5)
     if let Some(root) = project.root() {
         let file = atm_db::open::config_path(root);
         warnings.extend(crate::config::unknown_keys_warning(
             &file,
             &project.config().unknown_keys(),
         ));
-        // The README telling agents to use atm's skills (ATM-972)
         warnings.extend(atm_db::readme::readme_warning(
             &root.join(atm_common::TASK_DIR),
         ));
     }
-    // A sync interval atm can't use, the tasks' or the reviews': read as none, so sidedb's own schedule runs instead
     for key in [
         atm_common::project_config::STORE_SYNC_INTERVAL_KEY,
         atm_common::project_config::REVIEWS_SYNC_INTERVAL_KEY,
@@ -238,15 +225,11 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     warnings.extend(crate::config::config_file_warnings(
         project.environment().as_ref(),
     ));
-    // The rewrite hook review comments follow amends and rebases by (ADR-018 §4.6), in git
     if let Some(maintenance) = project.store_maintenance()
         && let Ok(Some(hook)) = maintenance.rewrite_hook()
     {
         warnings.extend(atm_db::rewrite_hook_warning(&hook));
     }
-    // What the store finds wrong with what it keeps beyond the data read above (ADR-020: the inbox's file, one atm
-    // can't read or still in the inbox's own shape, which `atm db migrate` rewrites). Only when the data above had
-    // nothing wrong: otherwise what the store says includes the same problems, said again
     if found.is_empty() {
         let store = project.store();
         match store.list_tasks().and_then(|_| store.problems()) {

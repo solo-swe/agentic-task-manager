@@ -1,9 +1,3 @@
-//! What the reviews' pages read (docs/code-review-design.md §3.11, ATM-574): the list (search and filters, the latest
-//! activity first, which need the user), and a review's page for one view of it: the whole change of a round, or a
-//! round against an earlier one (§3.6), each file with its patch and the two sides to read it from (a commit, or a
-//! tree a round is rebuilt to from its diff), and every chain placed in the round shown, or drifted. Both front ends
-//! answer these (the REST API's read routes, the app's commands), with the project opened as the user.
-
 use atm_common::review_draft::Draft;
 use atm_common::{Error, Result};
 use serde::Deserialize;

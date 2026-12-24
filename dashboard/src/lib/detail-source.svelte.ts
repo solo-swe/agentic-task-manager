@@ -1,6 +1,3 @@
-// Where the details panel or a task's page reads its task (ATM-1222): from atm by its key, again with each change, the
-// last answer kept meanwhile, so the details don't blank while they are asked again; another task's details are
-// never shown for this one.
 import type { Collection } from './collections';
 import { loadTaskDetail, type DetailContent } from './task-detail';
 

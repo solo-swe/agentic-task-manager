@@ -1,5 +1,3 @@
-// Releases (docs/sprints-and-releases-design.md SR-2.2, SR-7.5), as atm serves them with the tasks (ATM-720): each
-// with its sprints, its tasks by stage and its notes, as `atm release notes` drafts them. The dashboard words them.
 import type { NoteTask, ReleaseView, UnfinishedTask } from '$generated/api';
 
 export type Release = ReleaseView;

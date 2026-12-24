@@ -1,9 +1,5 @@
-//! What is the agent's work: which comments and decisions are about it.
-
 use super::*;
 
-/// ATM-600: a decision is the agent's when the review is its own or names a task it has held: the task it decides
-/// (the first of its own the review names), or none for its own review of no task of its
 #[test]
 fn a_decision_is_about_the_agents_work_when_the_review_is_its_own_or_names_its_task() {
     let theirs = |tasks: &[&str]| {
@@ -34,8 +30,6 @@ fn a_decision_is_about_the_agents_work_when_the_review_is_its_own_or_names_its_t
     }
 }
 
-/// ATM-1155: a review with a worker is its worker's alone: the agent that took it hears its comments and decisions,
-/// about its task, though it never held one; the session that worked its tasks before doesn't
 #[test]
 fn a_taken_review_is_its_workers_alone_whatever_tasks_the_agent_held() {
     let taken = |worker: &str, tasks: &[&str]| {
@@ -44,7 +38,6 @@ fn a_taken_review_is_its_workers_alone_whatever_tasks_the_agent_held() {
         r.data_mut().worker = Some(take);
         r
     };
-    // Taken over by the agent: a task it never held (ATM-3) is about that task
     let mine = taken("claude:me", &["ATM-3"]);
     assert_eq!(about(&mine, &by_hakan(Some("src/x.rs"), "x")), "ATM-3");
     let decided = |review: &ReviewModel| match decision_about_my_work(
@@ -56,15 +49,11 @@ fn a_taken_review_is_its_workers_alone_whatever_tasks_the_agent_held() {
         Ownership::About(task) => Some(task.map(|t| t.to_string())),
     };
     assert_eq!(decided(&mine), Some(Some("ATM-3".into())));
-    // Taken by another: not the agent's, though it held ATM-1 and opened the review
     let theirs = taken("claude:other", &["ATM-1"]);
     assert_eq!(about(&theirs, &by_hakan(Some("src/a.rs"), "x")), NOT_MINE);
     assert_eq!(decided(&theirs), None);
 }
 
-/// The agent's work as atm's records have it: the task it holds, each task it has held with its declared files and its
-/// commit's (asked of git once, then kept by the runtime's watch store, ATM-708), every other task's declared files, and its
-/// working copy's changes
 #[test]
 fn the_agents_work_is_its_tasks_and_their_commits_files_learned_once_and_its_copys_changes() {
     use super::super::work::work_of;
@@ -79,15 +68,12 @@ fn the_agents_work_is_its_tasks_and_their_commits_files_learned_once_and_its_cop
     let list = tasks(&[
         serde_json::json!({"id": "T-1", "name": "a", "type": "feature", "status": "in_progress",
             "started_by": AGENT, "commit": c1, "files": ["src/a.rs"]}),
-        // A commit git doesn't have: its declared files only, those its text mentions among them
         serde_json::json!({"id": "T-2", "name": "b", "type": "feature", "status": "done",
             "completed_by": AGENT, "commit": "abc1234", "description": "Change `src/e.rs`."}),
         serde_json::json!({"id": "T-3", "name": "c", "type": "feature", "status": "todo", "files": ["docs/"],
             "notes": [{"kind": "note", "text": "And [this](ui/f.ts)."}]}),
-        // One without an ID: no review can name it
         serde_json::json!({"name": "d", "type": "feature", "status": "todo", "files": ["d/"]}),
     ]);
-    // One atm's: what one project's look keeps, the next one reads
     let runtime = MemoryRuntime::default().at_iso(NOW);
     let project = project_on_in(&list, AGENT, repo.handle(), runtime.clone());
     let named = |work: &[(atm_common::TaskHandle, Vec<String>)]| -> Vec<(String, Vec<String>)> {
@@ -113,7 +99,6 @@ fn the_agents_work_is_its_tasks_and_their_commits_files_learned_once_and_its_cop
         "{:?}",
         work.uncommitted
     );
-    // What git said of the commit is kept: another look reads it there, git not asked
     let kept = project.runtime().watch_store().commit_files(project.root());
     assert_eq!(kept[&c1], files(&["src/b.rs"]));
     let forgetful = project_on_in(&list, AGENT, FakeRepository::default().handle(), runtime);
@@ -138,19 +123,14 @@ fn a_file_is_touched_when_named_or_under_a_folder_named() {
     assert!(!touches(&[], "a"));
 }
 
-// ATM-624: where a watch was, kept for the next
-
 #[test]
 fn a_live_review_is_the_agents_about_the_task_that_touched_the_file_else_the_one_held() {
     let live = review(Status::Live, &[]);
     for (path, task) in [
         (Some("src/a.rs"), "ATM-1"),
         (Some("docs/guide.md"), "ATM-2"),
-        // a file changed in its copy: the task it holds now
         (Some("src/c.rs"), "ATM-1"),
-        // the review as a whole: the task held
         (None, "ATM-1"),
-        // a file neither touched nor changed: about no task, still the agent's
         (Some("README.md"), NO_TASK),
     ] {
         assert_eq!(about(&live, &by_hakan(path, "x")), task, "{path:?}");
@@ -178,13 +158,9 @@ fn a_review_of_one_of_its_tasks_alone_is_all_about_that_task() {
 fn in_a_batch_review_a_comment_is_the_agents_by_file_by_task_named_or_by_its_own_chain() {
     let batch = review(Status::Waiting, &["ATM-1", "ATM-2", "ATM-3"]);
     for (path, body, expected) in [
-        // a file its task touched
         (Some("docs/a.md"), "x", "ATM-2"),
-        // a file changed in its copy, which no other named task claims: the task held
         (Some("src/c.rs"), "x", "ATM-1"),
-        // a file another named task declares is that task's, even changed here
         (Some("src/b.rs"), "x", NOT_MINE),
-        // its task named in the comment
         (None, "see ATM-2 again", "ATM-2"),
         (Some("other.rs"), "nothing of its", NOT_MINE),
     ] {
@@ -194,7 +170,6 @@ fn in_a_batch_review_a_comment_is_the_agents_by_file_by_task_named_or_by_its_own
             "{path:?} {body}"
         );
     }
-    // a chain it wrote in is its, about no task; a draft of its isn't written yet
     let mut own = chain(
         Some("other.rs"),
         comment("c1", "Hakan", "x"),

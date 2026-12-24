@@ -2,7 +2,6 @@ use super::*;
 
 mod files;
 
-/// A small seeded generator (xorshift), so the property tests are random but repeatable.
 struct Rng(u64);
 
 impl Rng {
@@ -40,7 +39,6 @@ fn random_document(rng: &mut Rng) -> Value {
     json!({"meta": {"project": "p"}, "tasks": tasks})
 }
 
-/// A changed copy: a task's name or status changed, one removed, or one added.
 fn edit(rng: &mut Rng, document: &Value) -> Value {
     let mut changed = document.clone();
     let tasks = changed["tasks"].as_array_mut().unwrap();
@@ -68,15 +66,12 @@ fn merging_a_side_with_itself_or_an_unchanged_side_changes_nothing() {
     for _ in 0..300 {
         let base = random_document(&mut rng);
         let ours = edit(&mut rng, &base);
-        // Theirs didn't change: ours, as it is
         let (merged, conflicts) = merge_task_files(&base, &ours, &base);
         assert!(conflicts.is_empty(), "{conflicts:?}");
         assert_eq!(merged, ours);
-        // Both sides the same: that version
         let (merged, conflicts) = merge_task_files(&base, &ours, &ours);
         assert!(conflicts.is_empty(), "{conflicts:?}");
         assert_eq!(merged, ours);
-        // Ours didn't change: theirs' tasks (and no conflicts)
         let (merged, conflicts) = merge_task_files(&base, &base, &ours);
         assert!(conflicts.is_empty(), "{conflicts:?}");
         assert_eq!(merged["tasks"], ours["tasks"]);
@@ -156,7 +151,6 @@ const A: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80a1";
 const B: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80b2";
 const C: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80c3";
 
-/// A keys-format file (ADR-007) with these tasks, next number 5
 fn keyed(tasks: Value) -> Value {
     let mut file = json!({"meta": {"format": 2, "key": "ATM", "next_number": 5}});
     file["tasks"] = tasks;
@@ -181,7 +175,6 @@ fn numbers(merged: &Value) -> Vec<(String, u64)> {
 fn keyed_two_branches_adding_a_task_keep_both_and_the_newer_takes_the_next_number() {
     let base = keyed(json!([{"id": A, "number": 4}]));
     let ours = keyed(json!([{"id": A, "number": 4}, {"id": B, "number": 5}]));
-    // C is the newer (its UUIDv7's time is later): it moves
     let theirs = keyed(json!([{"id": A, "number": 4}, {"id": C, "number": 5}]));
     let (merged, conflicts) = merge_task_files(&base, &ours, &theirs);
     assert!(conflicts.is_empty(), "{conflicts:?}");
@@ -196,30 +189,24 @@ fn keyed_two_branches_adding_a_task_keep_both_and_the_newer_takes_the_next_numbe
     );
     assert_eq!(merged["tasks"][1].get("aliases"), None);
     assert_eq!(merged["meta"]["next_number"], json!(7));
-    // What moved, for the next atm db migrate to say
     assert_eq!(
         merged["meta"]["renumbered"],
         json!([{"from": "ATM-5", "to": "ATM-6"}])
     );
 }
 
-/// ADR-009: of two tasks with one number, the one not on the base branch moves, however new; both or neither on it,
-/// the newer; never a conflict
 #[test]
 fn keyed_a_clash_moves_the_task_not_on_the_base_branch_else_the_newer_never_a_conflict() {
     let base = keyed(json!([]));
     let ours = keyed(json!([{"id": B, "number": 5}]));
     let theirs = keyed(json!([{"id": C, "number": 5}]));
     let on = |ids: &'static [&'static str]| move |id: &str| ids.contains(&id);
-    // Theirs is main, where C (the newer) is 5: B moves
     let (merged, conflicts) = merge_task_files_with(&base, &ours, &theirs, &on(&[C]));
     assert!(conflicts.is_empty(), "{conflicts:?}");
     assert_eq!(numbers(&merged), [("b2".into(), 6), ("c3".into(), 5)]);
     assert_eq!(merged["tasks"][0]["aliases"], json!(["ATM-5"]));
-    // B on main: C moves
     let (merged, _) = merge_task_files_with(&base, &ours, &theirs, &on(&[B]));
     assert_eq!(numbers(&merged), [("b2".into(), 5), ("c3".into(), 6)]);
-    // Both on it (each made it there): the newer, C, moves; which side is ours doesn't matter
     for (o, t) in [(&ours, &theirs), (&theirs, &ours)] {
         let (merged, conflicts) = merge_task_files_with(&base, o, t, &on(&[B, C]));
         assert!(conflicts.is_empty(), "{conflicts:?}");
@@ -227,7 +214,6 @@ fn keyed_a_clash_moves_the_task_not_on_the_base_branch_else_the_newer_never_a_co
         got.sort();
         assert_eq!(got, [("b2".into(), 5), ("c3".into(), 6)]);
     }
-    // An old file's key_final changes nothing: a clash is never a conflict
     let ours = keyed(json!([{"id": B, "number": 5, "key_final": true}]));
     let theirs = keyed(json!([{"id": C, "number": 5, "key_final": true}]));
     let (merged, conflicts) = merge_task_files(&base, &ours, &theirs);
@@ -237,7 +223,6 @@ fn keyed_a_clash_moves_the_task_not_on_the_base_branch_else_the_newer_never_a_co
 
 #[test]
 fn keyed_tasks_migrated_from_ids_can_t_be_told_apart_by_age_theirs_moves() {
-    // Version 8 UUIDs (migrated from IDs): not time-ordered
     const M: &str = "0193a5b2-7c1d-8e2f-8a3b-4c5d6e7f80f1";
     const N: &str = "0193a5b2-7c1d-8e2f-8a3b-4c5d6e7f80e2";
     let base = keyed(json!([]));
@@ -249,8 +234,6 @@ fn keyed_tasks_migrated_from_ids_can_t_be_told_apart_by_age_theirs_moves() {
     assert_eq!(numbers(&merged), [("f1".into(), 5), ("e2".into(), 6)]);
 }
 
-/// The inbox collection (ADR-019) numbers its items in every format: a clash moves the newer, its old key (`ATM-IN-5`,
-/// or `IN-5` in a project without a key) kept as an alias
 #[test]
 fn an_inbox_clash_moves_the_newer_item_with_or_without_the_projects_key() {
     for (meta, old, new) in [
@@ -276,7 +259,6 @@ fn an_inbox_clash_moves_the_newer_item_with_or_without_the_projects_key() {
         );
         assert_eq!(merged["meta"]["collection"], "inbox");
     }
-    // The project's tasks in the old format aren't numbered: nothing moves
     let old = |tasks: Value| json!({"meta": {}, "tasks": tasks});
     let (merged, _) = merge_task_files(
         &old(json!([])),
@@ -286,7 +268,6 @@ fn an_inbox_clash_moves_the_newer_item_with_or_without_the_projects_key() {
     assert_eq!(merged["meta"].get("renumbered"), None);
 }
 
-/// Several clashes in one merge each move once, each to its own next number, all recorded
 #[test]
 fn keyed_several_clashes_in_one_merge_each_take_a_number_of_their_own() {
     const D: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80d4";
@@ -333,7 +314,6 @@ fn a_branch_from_before_the_migration_merges_into_a_migrated_one_task_by_task() 
             "tasks": [{"id": "T-001", "status": "done"}, {"id": "T-002", "status": status, "dependencies": ["T-001"]}]})
     };
     let base = legacy("todo");
-    // Ours migrated (and changed nothing else); theirs, still old, finished T-002
     let mut ours = base.clone();
     super::super::migrate::to_keys_format(&mut ours, &mut json!({"tasks": []}), &mut Map::new())
         .unwrap();
@@ -355,7 +335,6 @@ fn a_branch_from_before_the_migration_merges_into_a_migrated_one_task_by_task() 
         "theirs' change came through"
     );
     assert_eq!(tasks[1]["dependencies"], json!([tasks[0]["id"]]));
-    // And the other way round
     let (merged, conflicts) = merge_task_files(&base, &theirs, &ours);
     assert!(conflicts.is_empty(), "{conflicts:?}");
     assert_eq!(merged["meta"]["format"], json!(2));
@@ -372,7 +351,6 @@ fn a_field_both_sides_changed_differently_is_a_conflict_and_ours_is_kept() {
     assert_eq!(merged["tasks"][0]["description"], json!("b"));
 }
 
-/// Merge three versions of one task T-1 (each a task's fields without its ID): the merged task and the conflicts.
 fn merge_one(base: Value, ours: Value, theirs: Value) -> (Value, Vec<String>) {
     let file = |mut task: Value| {
         task["id"] = json!("T-1");
@@ -411,7 +389,6 @@ fn a_field_one_side_changed_comes_through_from_either_side() {
 
 #[test]
 fn progress_changed_on_one_side_only_comes_from_that_side_whatever_the_rank() {
-    // Theirs moved it on; ours only renamed it
     let (task, conflicts) = merge_one(
         json!({"status": "todo", "name": "a"}),
         json!({"status": "todo", "name": "b"}),
@@ -422,7 +399,6 @@ fn progress_changed_on_one_side_only_comes_from_that_side_whatever_the_rank() {
         (&task["status"], &task["agent"], &task["name"]),
         (&json!("in_progress"), &json!("t"), &json!("b"))
     );
-    // Ours moved it back from done (reopened it); theirs only renamed it: ours' progress, though behind
     let (task, _) = merge_one(
         json!({"status": "done", "name": "a"}),
         json!({"status": "todo", "name": "a"}),
@@ -436,13 +412,11 @@ fn progress_changed_on_one_side_only_comes_from_that_side_whatever_the_rank() {
 
 #[test]
 fn both_sides_moved_on_the_status_further_along_wins_over_the_newer_update() {
-    // (ours, theirs, the winner); ours is always the newer update
     for (ours, theirs, winner) in [
         ("in_progress", "done", "done"),
         ("done", "in_progress", "done"),
         ("skipped", "blocked", "skipped"),
         ("in_review", "todo", "in_review"),
-        // A status the vocabulary doesn't know ranks like todo
         ("mystery", "in_progress", "in_progress"),
     ] {
         let (task, conflicts) = merge_one(
@@ -457,7 +431,6 @@ fn both_sides_moved_on_the_status_further_along_wins_over_the_newer_update() {
 
 #[test]
 fn of_two_sides_equally_far_along_the_newer_update_wins_and_on_a_tie_ours() {
-    // (ours' update, theirs', the winning agent)
     for (ours, theirs, winner) in [
         ("2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z", "t"),
         ("2026-01-03T00:00:00Z", "2026-01-02T00:00:00Z", "o"),
@@ -541,7 +514,6 @@ fn a_sprint_history_entry_ended_on_either_side_stays_ended() {
 
 #[test]
 fn related_tasks_merge_as_a_set() {
-    // (base, ours, theirs, merged: None when nothing is left)
     for (base, ours, theirs, merged) in [
         (
             json!([]),
@@ -591,7 +563,6 @@ fn a_phase_both_sides_changed_gives_way_to_a_sprint_on_either_side() {
         assert_eq!(task.get("phase"), None);
         assert_eq!(task["sprint"], json!("S"));
     }
-    // Without a sprint it is a conflict like any other field
     let (task, conflicts) = merge_one(
         json!({"phase": "p1"}),
         json!({"phase": "p2"}),
@@ -604,7 +575,6 @@ fn a_phase_both_sides_changed_gives_way_to_a_sprint_on_either_side() {
 #[test]
 fn a_task_deleted_on_one_side_stays_deleted_unless_the_other_changed_it() {
     let task = |name: &str| json!([{"id": "T-1", "name": name}]);
-    // (ours' tasks, theirs', the merged tasks, the conflicts)
     for (ours, theirs, merged, conflicts) in [
         (
             task("b"),
@@ -631,8 +601,6 @@ fn a_task_deleted_on_one_side_stays_deleted_unless_the_other_changed_it() {
     }
 }
 
-/// ATM-862: a task deleted with `atm task delete` (its tombstone in `meta.deleted`) stays deleted, though the other
-/// branch changed it, and that is no conflict; deleted on both, one tombstone each, once; the tombstones are a union
 #[test]
 fn keyed_a_task_deleted_with_a_tombstone_stays_deleted_whatever_the_other_branch_did() {
     let tombstone = json!({"id": B, "key": "ATM-5", "at": "2026-12-02T00:00:00Z", "by": "me"});
@@ -643,29 +611,23 @@ fn keyed_a_task_deleted_with_a_tombstone_stays_deleted_whatever_the_other_branch
     };
     let base = keyed(json!([{"id": A, "number": 4}, {"id": B, "number": 5, "name": "b"}]));
     let ours = with(json!([{"id": A, "number": 4}]), json!([tombstone.clone()]));
-    // The other branch changed it: still deleted, no conflict
     let theirs = keyed(json!([{"id": A, "number": 4}, {"id": B, "number": 5, "name": "changed"}]));
     let (merged, conflicts) = merge_task_files(&base, &ours, &theirs);
     assert!(conflicts.is_empty(), "{conflicts:?}");
     assert_eq!(numbers(&merged), [("a1".into(), 4)]);
     assert_eq!(merged["meta"]["deleted"], json!([tombstone.clone()]));
-    // The other way round (ours changed it, theirs deleted it)
     let (merged, conflicts) = merge_task_files(&base, &theirs, &ours);
     assert!(conflicts.is_empty(), "{conflicts:?}");
     assert_eq!(numbers(&merged), [("a1".into(), 4)]);
-    // Deleted on both: once
     let (merged, conflicts) = merge_task_files(&base, &ours, &ours);
     assert!(conflicts.is_empty(), "{conflicts:?}");
     assert_eq!(merged["meta"]["deleted"], json!([tombstone]));
 }
 
-/// ATM-862: a task the other branch made with a deleted task's number moves to a free one, keeping the old key as an
-/// alias: a deleted key never names another task
 #[test]
 fn keyed_a_task_given_a_deleted_tasks_number_takes_a_free_one() {
     let tombstone = json!({"id": B, "key": "ATM-5", "at": "2026-12-02T00:00:00Z", "by": "me"});
     let base = keyed(json!([{"id": A, "number": 4}]));
-    // Ours made ATM-5 and deleted it; theirs made another task with that number
     let mut ours = keyed(json!([{"id": A, "number": 4}]));
     ours["meta"]["deleted"] = json!([tombstone]);
     ours["meta"]["next_number"] = json!(6);
@@ -681,8 +643,6 @@ fn keyed_a_task_given_a_deleted_tasks_number_takes_a_free_one() {
     );
 }
 
-/// A file as a person may have left it: a task or a sprint stored twice (the last counts), and a keyed task with no
-/// number (neither renumbered nor moved off a deleted task's number)
 #[test]
 fn a_side_with_a_task_or_item_twice_or_a_task_without_a_number_merges() {
     let twice = json!({"tasks": [{"id": "T-1", "v": 1}, {"id": "T-1", "v": 2}], "meta": {"sprints": [{"id": "s", "n": 1}, {"id": "S", "n": 2}]}});
@@ -719,7 +679,6 @@ fn a_clashing_id_takes_the_next_number_of_its_pattern_or_a_suffix() {
     }
 }
 
-/// ATM-674, audit R13: a key both branches changed keeps ours, and says so, as a task's fields do
 #[test]
 fn meta_values_merge_three_ways_and_one_both_changed_keeps_ours_and_is_reported() {
     let workflow = |base: &str| json!({"type": "pull-request", "base": base});
@@ -733,7 +692,6 @@ fn meta_values_merge_three_ways_and_one_both_changed_keeps_ours_and_is_reported(
         merged["meta"],
         json!({"project": "q", "a": 2, "both": 2, "workflow": workflow("dev"), "new": 3})
     );
-    // One side alone changed it: no conflict
     let (_, quiet) = merge_task_files(
         &json!({"meta": {"workflow": workflow("main")}, "tasks": []}),
         &json!({"meta": {"workflow": workflow("dev")}, "tasks": []}),
@@ -755,7 +713,6 @@ fn a_document_level_key_other_than_tasks_and_meta_is_ours_else_theirs() {
 #[test]
 fn meta_list_items_merge_item_by_item_with_each_conflict_in_words() {
     let c = |name: &str| json!({"id": "c", "name": name});
-    // (base, ours, theirs, the merged items, the conflicts)
     for (base, ours, theirs, items, conflicts) in [
         (
             json!([]),
@@ -836,7 +793,6 @@ fn of_an_item_whose_state_both_sides_moved_the_one_further_along_wins_the_fields
         meta[name] = json!([{"id": "R", "state": state, "notes": notes}]);
         json!({"meta": meta, "tasks": []})
     };
-    // (list, base state, ours, theirs, the winning state and notes)
     for (name, base, ours, theirs, winner) in [
         (
             "releases",
@@ -889,7 +845,6 @@ fn of_an_item_whose_state_is_equally_far_along_a_field_both_changed_is_a_conflic
         ["meta.sprints: both branches changed 'S' (goal)"]
     );
     assert_eq!(merged["meta"]["sprints"][0]["goal"], json!("b"));
-    // Components have no states: a field both changed is always a conflict
     let doc =
         |state: &str| json!({"meta": {"components": [{"id": "c", "state": state}]}, "tasks": []});
     let (_, conflicts) = merge_task_files(&doc("a"), &doc("b"), &doc("c"));
@@ -931,7 +886,6 @@ fn keyed_the_next_number_is_never_below_the_highest_number_plus_one() {
         file["meta"]["next_number"] = json!(next);
         file
     };
-    // (the stored next number on both sides, the merged one)
     for (stored, next) in [(1, 8), (8, 8), (12, 12)] {
         let (merged, _) = merge_task_files(&file(stored), &file(stored), &file(stored));
         assert_eq!(

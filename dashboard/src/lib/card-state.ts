@@ -1,6 +1,3 @@
-// What a task's card shows of its state (ATM-683): the same for the Task List's card and the Kanban's, worked out
-// once. Its sprint and that sprint's color, its type's style, whether it is stranded in a closed sprint, its kind,
-// the claim on it, who it waits on, and the code review it waits on.
 import type { Claim } from './claims';
 import type { SprintModel } from './sprints';
 import { phaseColor, typeStyle } from './theme';
@@ -50,7 +47,6 @@ export function taskCardState(task: Task, context: CardContext): CardState {
   };
 }
 
-/** `link` when it carries its reference (atm's links always do; a hand-edited one may not) */
 function reviewWithRef(link: NonNullable<Task['derived']>['review']): CardState['codeReview'] {
   const ref = link?.ref;
   return link && ref ? { ...link, ref } : null;

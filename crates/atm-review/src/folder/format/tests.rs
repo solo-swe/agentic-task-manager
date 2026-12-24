@@ -1,7 +1,3 @@
-//! ADR-018 §7's folder, written and read back: every part of a review the same, each kind of round, anchor, comment
-//! and resolution a case; what isn't this format, or can't be known without, refused; `comments.md`'s lines atm can't
-//! read kept where they were.
-
 use atm_common::review::{ChainId, CommentId};
 use atm_vcs::fake::id;
 use atm_vcs::{LineNumber, LineOrigin};
@@ -59,7 +55,6 @@ fn comment(id: &str, author: &Actor, minute: u32, body: &str) -> Comment {
     }
 }
 
-/// `comment`, its author's draft
 fn drafted(mut comment: Comment) -> Comment {
     comment.content.state = CommentState::Draft;
     comment
@@ -101,14 +96,11 @@ fn commit_round(number: u32, commit: &str) -> Round {
     }
 }
 
-/// `round`, its version `version`
 fn with_version(mut round: Round, version: Box<dyn CodeVersion>) -> Round {
     round.content.version = version;
     round
 }
 
-/// A code review with every part this format writes: commit rounds and a stored change, chains of each anchor, a
-/// snippet, replies, a resolution, a poke, drafts, a body with a line of a comment's shape
 fn every_part() -> CodeReview {
     let mut code = CodeReview::starting_at(
         identity(),
@@ -180,7 +172,6 @@ fn every_part() -> CodeReview {
     code
 }
 
-/// CR-7, as its folder names it
 fn identity() -> ReviewIdentity {
     ReviewIdentity::numbered(ReviewId("0193a1b2-0000-7000-8000-00000000abcd".into()), 7)
 }
@@ -210,8 +201,6 @@ fn a_code_review_reads_back_as_it_was_written() {
     );
 }
 
-/// The files as people read them: the header's keys, a round's JSON (ADR §7), a chain with its hidden line, its
-/// snippet, its box and its replies
 #[test]
 fn the_files_are_as_people_read_them() {
     let text = write(&record(ReviewModel::Code(every_part()))).unwrap();
@@ -275,7 +264,6 @@ fn the_files_are_as_people_read_them() {
     );
 }
 
-/// A code review of files reviewed whole starts from no files: no baseline written, and none read back
 #[test]
 fn a_review_of_files_reviewed_whole_starts_from_no_files() {
     let nothing = || {
@@ -333,7 +321,6 @@ fn a_live_review_reads_back_as_it_was_written() {
     assert!(text.comments_md.starts_with("## f.rs:2 · live · t1\n"));
     assert!(text.review_md.contains("\nkind = \"live\"\n"));
     assert_eq!(read(&text).unwrap(), written);
-    // Closed, it is still a live review: its kind is the header's, not its status'
     let mut closed = written.clone();
     closed.data_mut().status = Status::Closed;
     assert_eq!(read(&write(&closed).unwrap()).unwrap(), closed);
@@ -379,15 +366,11 @@ fn round_json(number: u32, json: &str, diff: Option<&str>) -> RoundFile {
     }
 }
 
-/// Refused, the review can't be known without it: an older atm's header (converted first), no header, a round that
-/// names no commit and has no stored change, a commit that isn't a full ID, a live review with no baseline, a chain
-/// made in a round the review hasn't, a task that is no task
 #[test]
 fn what_cant_be_known_is_refused() {
     let old = "+++\nid = \"x\"\nnumber = 7\ntitle = \"T\"\nstatus = \"open\"\ntasks = []\nreviewers = []\ncreated = 2026-12-01T10:00:00Z\nupdated = 2026-12-01T10:00:00Z\n+++\n";
     assert!(!is_current(old));
     assert!(!is_current("no header"));
-    // An older atm's is told from one that is only broken, which isn't converted but named as it is
     assert!(is_older(old));
     assert!(!is_older("no header"));
     assert!(!is_older("+++\nnot = toml = here\n+++\n"));
@@ -443,14 +426,11 @@ fn what_cant_be_known_is_refused() {
     );
 }
 
-/// The header as the merge driver takes it: its fields and summary, written back in atm's order; refused when it
-/// isn't of this format, or its fields aren't a header's
 #[test]
 fn a_headers_fields_are_read_and_written_back_in_atms_order() {
     let text = "+++\nformat = 2\nid = \"x\"\nnumber = 7\ntitle = \"T\"\nstatus = \"open\"\ncovers = []\nreviewers = []\ncreated = 2026-12-01T10:00:00Z\nupdated = 2026-12-01T10:00:00Z\n+++\n\nThe summary.\n";
     let (fields, summary) = header_fields(text).unwrap();
     assert_eq!(with_fields(fields, &summary).unwrap(), text);
-    // In another order, as a person may have written it: written back in atm's
     let text = format!("{}\nThe summary.\n", header("covers = []\n"));
     let (mut fields, summary) = header_fields(&text).unwrap();
     assert_eq!(summary, "The summary.");
@@ -474,9 +454,6 @@ fn a_headers_fields_are_read_and_written_back_in_atms_order() {
     assert!(with_fields(fields, "").is_err());
 }
 
-/// What atm can't read in `comments.md` is kept where it was and written back there: text at the top, a heading
-/// with no hidden line (and its lines), a second first comment, a comment whose time isn't one, a heading atm didn't
-/// write
 #[test]
 fn comments_atm_cant_read_are_kept_where_they_were() {
     let text = "\
@@ -532,7 +509,6 @@ not indented
     assert_eq!(again.unread.len(), file.unread.len());
 }
 
-/// A record's kept lines are written back with the review
 #[test]
 fn a_records_kept_lines_are_written_back() {
     let mut written = record(ReviewModel::Code(every_part()));

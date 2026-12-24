@@ -1,14 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultCustomization } from '../../src/lib/customization';
 
-// The user's customization as atm keeps it (lib/api/customization.ts, ATM-903): in the app its commands, a fake
-// recording what it was asked; in the browser its route, fetch stubbed, with the page's session token (faked)
 const app = vi.hoisted(() => ({
   inApp: true,
   invoke: vi.fn(),
   token: 'tok' as string | null,
 }));
-// The client's own request and URLs stay real (ATM-745): what reaches the fetch given is what is checked
 vi.mock('../../src/lib/api/http', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/lib/api/http')>()),
   get inApp() {

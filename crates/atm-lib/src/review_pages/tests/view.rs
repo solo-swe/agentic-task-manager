@@ -1,7 +1,3 @@
-//! Where a comment shows in a view, on a repository in memory (atm-vcs's `FakeRepository`): drifted when its quote is
-//! gone from the round shown, where it was made when its round can't be had, followed from its blame origin where the
-//! round is a commit; a draft placed as its chain is.
-
 use atm_common::ProjectPath;
 use atm_common::review::{ChainId, CommentId};
 use atm_common::review_draft::{Draft, Place};
@@ -16,7 +12,6 @@ use super::super::view::{CommentOrigin, PageRounds, ViewPlacement, placement, sh
 use crate::reviews::Actor;
 use crate::reviews::test_support::{at_commit, code_review, stored};
 
-/// a.rs's second line changed in b and again in c
 fn history() -> FakeRepository {
     let mut repo = FakeRepository::default();
     repo.commit_on_head("a", "a", &[("a.rs", Some(b"1\n2\n3\n"))]);
@@ -25,7 +20,6 @@ fn history() -> FakeRepository {
     repo
 }
 
-/// A review from `a`, its rounds at the commits `rounds`
 fn commit_review(rounds: &[&str]) -> CodeReview {
     code_review(
         &[],
@@ -34,7 +28,6 @@ fn commit_review(rounds: &[&str]) -> CodeReview {
     )
 }
 
-/// The place of a chain made in round `made_in` on a.rs's line 2, "TWO" there, its blame origin `commit`'s line 2
 fn on_line_two(made_in: u32, commit: &str) -> ChainPlace {
     ChainPlace {
         anchor: Anchor::Line(LineOrigin {
@@ -47,7 +40,6 @@ fn on_line_two(made_in: u32, commit: &str) -> ChainPlace {
     }
 }
 
-/// A view's placement of a chain made where it was, its lines not moved
 fn made_there(round: u32) -> CommentOrigin {
     CommentOrigin {
         round,
@@ -55,9 +47,6 @@ fn made_there(round: u32) -> CommentOrigin {
     }
 }
 
-/// ATM-979 (CR-443 c7, since 0.51.0): a reviewer's draft on round 1's line 2, round 2 then adding a line below it. The
-/// page shows what round 2 changed since round 1, the view a new round opens on, with the file: the draft's line is
-/// there as it was, so it is placed on it, the reviewer's own words where they wrote them
 #[test]
 #[ignore = "a draft made on an earlier round leaves the diff when a round arrives: a view since that round holds no \
             comment made on it (rounds::in_view), so the draft is listed as on another round, orphaned in the \
@@ -114,8 +103,6 @@ fn a_draft_on_the_round_before_stays_on_its_lines_in_the_view_since_it() {
     );
 }
 
-/// A round that stored its change (from before rounds were commits) is placed by its quote: no commit to follow a
-/// blame origin to
 #[test]
 fn a_comment_whose_quote_is_gone_drifts_and_one_on_a_round_not_had_is_where_it_was_made() {
     let repo = history();
@@ -129,7 +116,6 @@ fn a_comment_whose_quote_is_gone_drifts_and_one_on_a_round_not_had_is_where_it_w
         vec![at_commit(&id("b")), stored(Some(&id("b")), &change.patch)],
     );
     let rounds = PageRounds::stored(&review);
-    // Its line changed in round 2: shown where it was last, linked to where it was made
     assert_eq!(
         placement(&vcs, &rounds, &on_line_two(1, "b"), (2, None)),
         ViewPlacement {
@@ -140,7 +126,6 @@ fn a_comment_whose_quote_is_gone_drifts_and_one_on_a_round_not_had_is_where_it_w
             outdated_by: None,
         }
     );
-    // Made on a round the review hasn't: not placed, where it says it was made
     assert_eq!(
         placement(&vcs, &rounds, &on_line_two(9, "b"), (2, None)),
         ViewPlacement {
@@ -153,7 +138,6 @@ fn a_comment_whose_quote_is_gone_drifts_and_one_on_a_round_not_had_is_where_it_w
     );
 }
 
-/// One placement case: the round shown, the origin's commit, and what the view says
 struct OriginCase {
     shown: u32,
     origin: &'static str,
@@ -162,10 +146,6 @@ struct OriginCase {
     outdated_by: Option<&'static str>,
 }
 
-/// ATM-1130: a comment with a blame origin is followed from it to the round shown: on its line where it is there (a
-/// line added above it, its file renamed), outdated where a later commit changed or deleted it (naming that commit,
-/// linked to where it was made), lost where its commit isn't in the round's history; placed as before where it can't
-/// be followed (a round before its own)
 #[test]
 fn a_comment_with_a_blame_origin_is_followed_to_the_round_shown() {
     let mut repo = FakeRepository::default();
@@ -188,15 +168,10 @@ fn a_comment_with_a_blame_origin_is_followed_to_the_round_shown() {
         outdated_by,
     };
     let cases = [
-        // Its own round: where it was made
         case(1, "b", Some((2, 2)), None, None),
-        // A line added above it: one down
         case(2, "b", Some((3, 3)), None, None),
-        // Its file renamed: on the new file
         case(3, "b", Some((3, 3)), Some("b.rs"), None),
-        // Its line changed: outdated by that commit
         case(4, "b", None, None, Some("e")),
-        // Its commit isn't in the round's history: lost, linked to where it was made
         case(2, "nowhere", None, None, None),
     ];
     let vcs = repo.handle();
@@ -220,7 +195,6 @@ fn a_comment_with_a_blame_origin_is_followed_to_the_round_shown() {
             case.shown
         );
     }
-    // Placed as before, by its quote, on a round before its own
     let earlier = placement(&vcs, &rounds, &on_line_two(3, "b"), (1, None));
     assert_eq!((earlier.path, earlier.outdated_by), (None, None));
 }

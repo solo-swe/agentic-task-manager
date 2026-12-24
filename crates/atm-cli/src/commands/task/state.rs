@@ -1,6 +1,3 @@
-//! `atm task state <id> <state>`: a task to another state. The state
-//! names the target; the command that gets there is the one for the kind the task is in (back to to do differs by it).
-
 use atm_common::task::{Answer, Question};
 use atm_common::{Claim, CommitSha, Error, Result, StatusId, Task, TaskId};
 use atm_lib::changes::{StatusChange, TaskDecision, decide_task, todo_command};
@@ -14,43 +11,30 @@ use crate::commands::{Context, WorkingFolder, print_json};
 /// `atm task state`'s arguments and options.
 #[derive(Debug, Args)]
 pub struct StateArgs {
-    /// The task ID
     task_id: String,
-    /// Next state: todo, in_progress, in_review, done, blocked, skipped
     next_state: String,
-    /// A note
     #[arg(long)]
     note: Option<String>,
-    /// A reason
     #[arg(long)]
     reason: Option<String>,
-    /// The task's commit SHA
     #[arg(long)]
     commit: Option<String>,
-    /// skipped: why it isn't needed (wont_do, obsolete or duplicate; default wont_do)
     #[arg(long)]
     resolution: Option<String>,
-    /// The task it duplicates
     #[arg(long)]
     duplicate_of: Option<String>,
-    /// blocked: who has to decide
     #[arg(long, value_parser = ["user", "agent"])]
     on: Option<String>,
-    /// An open question (repeatable)
     #[arg(long)]
     question: Vec<String>,
-    /// An answer (repeatable)
     #[arg(long)]
     answer: Vec<String>,
-    /// Pick among same-kind statuses
     #[arg(long)]
     status: Option<String>,
-    /// Who runs it
     #[arg(long)]
     agent: Option<String>,
 }
 
-/// The options each command takes, by the name `atm task state` gives them.
 fn takes(command: Command) -> &'static [&'static str] {
     match command {
         Command::Start | Command::Drop => &[],
@@ -63,7 +47,6 @@ fn takes(command: Command) -> &'static [&'static str] {
     }
 }
 
-/// The options given, by name, in the order atm's messages name them.
 fn given(args: &StateArgs) -> [(&'static str, bool); 8] {
     let text = |o: &Option<String>| o.as_deref().is_some_and(|v| !v.is_empty());
     [
@@ -78,12 +61,6 @@ fn given(args: &StateArgs) -> [(&'static str, bool); 8] {
     ]
 }
 
-/// `command` with the options it takes ([`takes`]; an empty one is none), each checked: a note or a reason fits in a
-/// note, a block says who decides and what it waits for, a skip's resolution is one there is. `duplicate_of` is the
-/// task a duplicate duplicates, found already.
-///
-/// # Errors
-/// An option that doesn't fit (exit code 2), before the task is looked at.
 fn status_command(
     command: Command,
     args: &StateArgs,
@@ -150,7 +127,7 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
         "in_progress" => Command::Start,
         "in_review" => Command::Review,
         "done" => Command::Done,
-        "todo" => Command::Fail, // chosen below by the kind the task is in now
+        "todo" => Command::Fail,
         "blocked" => Command::Block,
         "skipped" => Command::Skip,
         other => {
@@ -160,11 +137,9 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
         }
     };
     let project = folder.project_as(args.agent.as_deref())?;
-    // A key, an earlier prefix, an alias or a UUID in a keys-format project (ADR-007 §5)
     let stored = project.resolve_task(&args.task_id)?;
     let task_id = &stored;
     if state == "todo" {
-        // Back to to do is a different command for each kind the task is in (a failure says why: --reason)
         command = todo_command(project, task_id, args.reason.is_some())?;
     }
     let extra: Vec<String> = given(args)
@@ -202,13 +177,9 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
     if ctx.dry(&project.labeled(&format!("{} {task_id}", command.name()))) {
         return Ok(());
     }
-    // A task finished whose latest review's approval still counts, no commit since it (ATM-1112), needs no other
-    // review: it is approved, naming the review, first. A live review's never counts (ATM-1123). Never in the way of
-    // done itself
     if command == Command::Done {
         let said = match atm_lib::reviews::apply_approval(project, task_id) {
             Ok(moved) => moved.map(|review| format!("approved in {review}")),
-            // A stale approval is the one refusal it makes; anything else is never in done's way
             Err(refused @ Error::Refused(_)) => return Err(refused),
             Err(_) => None,
         };
@@ -236,7 +207,6 @@ pub fn report_decision(
         TaskDecision::OnTask(result) => report(command, result, ctx, folder),
         TaskDecision::InReview(header) => {
             if ctx.json {
-                /// `--json`'s report of a decision made in a review.
                 #[derive(serde::Serialize)]
                 struct ReviewDecisionReport<'a, T: serde::Serialize> {
                     review: &'a T,
@@ -253,7 +223,6 @@ pub fn report_decision(
     }
 }
 
-/// On stderr, the claims a command found expired in `project` (their tasks went back to to do).
 pub(crate) fn report_expired(project: &atm_lib::Project, expired: &[atm_common::Claim]) {
     for claim in expired {
         esay!(
@@ -269,8 +238,6 @@ pub(crate) fn report_expired(project: &atm_lib::Project, expired: &[atm_common::
     }
 }
 
-/// A status change as `--json` prints it: the task, then its claim and what the change found (the tasks a finished
-/// one freed, a suggestion to archive, what to do about a task reopened in a closed sprint).
 #[derive(Serialize)]
 struct StatusChangeOutput<'a> {
     #[serde(flatten)]
@@ -284,7 +251,6 @@ struct StatusChangeOutput<'a> {
     hint: Option<&'a str>,
 }
 
-/// The suggestion to archive a status change makes, at most once a day per clone.
 #[derive(Serialize)]
 struct ArchiveSuggestion<'a> {
     archive: &'a atm_common::archive::ArchiveHint,

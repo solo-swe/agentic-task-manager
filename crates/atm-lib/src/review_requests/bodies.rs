@@ -1,7 +1,3 @@
-//! The request bodies the app and the browser send about reviews (each with `deny_unknown_fields`), and their texts
-//! checked as the CLI checks its arguments. With the `specta` feature, each is a TypeScript type too (ATM-1195): a
-//! field the request may leave out is optional there.
-
 use atm_common::{Error, Result};
 use serde::Deserialize;
 
@@ -195,10 +191,6 @@ pub fn request_from<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(body:
     T::deserialize(body).map_err(|e| Error::Invalid(format!("not this request: {e}")))
 }
 
-/// A request's text, checked: not empty, at most [`MAX_TEXT`] characters.
-///
-/// # Errors
-/// `Invalid` when it is empty or only spaces, `TooLarge` when it is longer.
 pub(crate) fn checked_text<'t>(what: &str, text: &'t str) -> Result<&'t str> {
     if text.trim().is_empty() {
         return Err(Error::Invalid(format!("{what} is empty")));

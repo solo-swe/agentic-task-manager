@@ -1,6 +1,3 @@
-//! Where tasks' commits are, on the in-memory store and a fake repository: each task's commit placed, the base the
-//! project's, and nothing asked of version control that has nothing to answer.
-
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -37,8 +34,6 @@ fn branch(s: &str) -> BranchName {
     BranchName::parse(s).unwrap()
 }
 
-/// `released` on `main` (tagged `v1.0`, and `origin/main` has it), then `merged` on `main`, then `wip` on
-/// `feature` alone.
 fn repository(base: &str) -> FakeRepository {
     let mut repo = FakeRepository::with_files(&[]);
     repo.commit_on_head("released", "released", &[("a", Some(b"1"))]);
@@ -122,7 +117,6 @@ fn the_base_is_the_workflows_when_it_names_one() {
 
 #[test]
 fn nothing_is_asked_without_commits_or_a_repository_and_a_failure_shows_nothing() {
-    // No task has a commit: version control isn't asked anything (a mock with no expectations panics if it is)
     let untouched = atm_vcs::Vcs::new(Arc::new(atm_vcs::MockVersionControl::new()));
     let todo = vec![task(json!({"id": "T-1", "status": "todo"}))];
     let p = project(json!({}), todo, Some(untouched));
@@ -136,7 +130,6 @@ fn nothing_is_asked_without_commits_or_a_repository_and_a_failure_shows_nothing(
     assert!(commit_locations(&p, &all.iter().collect::<Vec<_>>()).is_empty());
 
     let done = || vec![with_commit("T-1", id("merged").as_str())];
-    // Outside a repository
     let mut outside = atm_vcs::MockVersionControl::new();
     outside.expect_in_repository().return_const(false);
     let p = project(
@@ -153,7 +146,6 @@ fn nothing_is_asked_without_commits_or_a_repository_and_a_failure_shows_nothing(
         .collect();
     assert!(commit_locations(&p, &all.iter().collect::<Vec<_>>()).is_empty());
 
-    // git fails
     let mut failing = atm_vcs::MockVersionControl::new();
     failing.expect_in_repository().return_const(true);
     failing
@@ -176,7 +168,6 @@ fn nothing_is_asked_without_commits_or_a_repository_and_a_failure_shows_nothing(
         .collect();
     assert!(commit_locations(&p, &all.iter().collect::<Vec<_>>()).is_empty());
 
-    // No version control at all
     let p = project(json!({}), done(), None);
     let all: Vec<Task> = p
         .store()

@@ -1,8 +1,4 @@
 <script lang="ts">
-  // The overview's Progress tab (T-329): each shown project's done of total, its active sprint and open releases (a row
-  // opens the project's own Progress tab), then every project's tasks together in one burndown, and tasks done per day,
-  // week or month, stacked by project (their sprints don't line up, so velocity is by period here). From the projects'
-  // summaries, atm's figures (ATM-722): no project's tasks are loaded for it
   import { formatDate } from '../timeline';
   import type { ProjectEntry } from '../load';
   import { overviewBurndown, progressRows, velocityOf, VELOCITY_UNITS, type VelocityUnit } from '../overview-data';
@@ -16,13 +12,10 @@
 
   const now = $derived(dashboard.loadedAt);
   const rows = $derived(progressRows(projects));
-  // The projects with figures, in the rows' order: the velocity's stacks and legend
   const sources = $derived(rows.map((r) => r.project));
 
-  // Every project's burndown as one, last 14 days or all time
   let range = $state<'14d' | 'all'>('14d');
   const chart = $derived(overviewBurndown(sources, now, range === '14d' ? now - 14 * 86_400_000 : undefined));
-  // Tasks done per day, week or month (the projects' sprints don't line up), stacked by project
   let unit = $state<VelocityUnit>('week');
   const velocity = $derived(velocityOf(sources, now, unit));
   const maxBar = $derived(Math.max(1, ...velocity.bars.map((b) => b.total)));

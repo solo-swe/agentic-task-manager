@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MachineProjects from '../../src/lib/machines/MachineProjects.svelte';
 import { unlistedHint, unlistedWhy } from '../../src/lib/machine-projects';
 
-// Choosing a machine's projects for a workspace here (ATM-1038): the app's commands a fake's
 const api = vi.hoisted(() => ({
   machineCatalog: vi.fn(),
   addRemoteProjects: vi.fn(),
@@ -64,7 +63,6 @@ describe('a machine with one workspace', () => {
     expect(box('[data-project="atm"]')).not.toBeChecked();
     expect($('[data-all="default"]')!.closest('label')).toHaveTextContent('All projects on build-box, now and later');
     expect($('legend')).toBeNull();
-    // The hint, always, with why in its tooltip
     const hint = $('#machine-projects-hint')!;
     expect(hint).toHaveTextContent(unlistedHint('build-box'));
     expect(hint).toHaveAttribute('title', unlistedWhy('build-box'));

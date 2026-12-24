@@ -8,14 +8,12 @@ import archive from '../fixtures/archive.json';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 
-// A remote project's home: atm@box is on the machine Build box
 vi.mock('../../src/lib/api/remote', async (actual) => ({
   ...(await actual<typeof import('../../src/lib/api/remote')>()),
   remoteHome: (id: string) =>
     id === 'atm@box' ? { machine: 'box', machineName: 'Build box', workspace: 'default', project: 'atm' } : undefined,
 }));
 
-// ATM-1243: an older atm doesn't page, so a remote project's List waits for its atm to fit this app's
 describe('TaskGrid: a remote project whose atm doesn’t fit', () => {
   beforeEach(() => {
     loadIntoDashboard(standard);
@@ -43,7 +41,6 @@ describe('TaskGrid: a remote project whose atm doesn’t fit', () => {
   });
 });
 
-// The List's end: the archive one click away (T-354)
 describe('TaskGrid: the archived tasks hidden', () => {
   const withArchived = (n: number) => ({ ...standard, meta: { ...standard.meta, archived: n } });
   beforeEach(() => loadIntoDashboard(standard));
@@ -55,7 +52,6 @@ describe('TaskGrid: the archived tasks hidden', () => {
     expect(note).toHaveTextContent('3 archived tasks hidden · show');
     await fireEvent.click(note);
     expect(dashboard.includeArchived).toBe(true);
-    // Shown: nothing hidden, so no note
     expect(container.querySelector('#list-archived-toggle')).toBeNull();
   });
 

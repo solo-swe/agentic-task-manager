@@ -1,8 +1,4 @@
 <script lang="ts">
-  // The quick add (ATM-1173, docs/inbox-as-tasks-design.md §5.1): `q`, on any page, opens a small dialog to jot an item
-  // down in a project's inbox (in the app also File ▸ Add to Inbox… and its system-wide shortcut, Settings ▸ General). The picker starts on the project it last added to (remembered in this browser), the
-  // box has the focus; Enter adds the item (its first line its name) through the inbox's own add, and closes; ⇧Enter
-  // is a new line, Esc closes. A draft not added stays for the next time it opens.
   import { untrack } from 'svelte';
   import { addInboxItem } from '../api/task-edits';
   import { getPref, setPref } from '../prefs';
@@ -19,7 +15,6 @@
   let problem = $state<string | null>(null);
   let box = $state<HTMLTextAreaElement>();
 
-  // Each time it opens (`q`, the app's menu or its system-wide shortcut): on the project to start from, no problem left
   let wasOpen = false;
   $effect(() => {
     if (open && !wasOpen) {
@@ -52,7 +47,6 @@
     text = '';
     problem = null;
     dashboard.closeDialog();
-    // The page shows that project: it shows the new item
     if (project === dashboard.projectId) await dashboard.loader.reload();
   }
 

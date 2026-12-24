@@ -3,9 +3,6 @@ import { describe, expect, it } from 'vitest';
 import TaskWaits from '../../src/lib/ui/TaskWaits.svelte';
 import type { WaitLine } from '../../src/lib/waiting';
 
-// A card's waiting line (ATM-745), shared by the Kanban and Task List cards: atm's text, styled by the wait's kind and
-// whether it is on the user, with the review's note, else the questions, on hover
-
 const line = (container: HTMLElement) => container.firstElementChild as HTMLElement;
 const wait = (over: Partial<WaitLine>): WaitLine => ({
   text: 'Blocked · 3 d',

@@ -1,7 +1,6 @@
 import type { Request } from '@playwright/test';
 import { expect, openDashboard, test } from './helpers';
 
-/** A project's tasks, as the dashboard loads them (docs/multi-project-api.md §2.5) */
 const V1_TASKS = /\/api\/v1\/projects\/[^/]+\/tasks(\?.*)?$/;
 
 test.describe('loading tasks.json', () => {
@@ -31,8 +30,6 @@ test.describe('loading tasks.json', () => {
     page,
     tasksServer,
   }) => {
-    // The page's load, a page of none (ATM-1218), not a List's or a column's page (ATM-1235, ATM-1236), which is
-    // never cached
     const whole = (r: Request) => V1_TASKS.test(r.url()) && new URL(r.url()).searchParams.get('limit') === '0';
     const first = page.waitForRequest(whole);
     await openDashboard(page, tasksServer, 'minimal');
@@ -74,7 +71,6 @@ test.describe('loading tasks.json', () => {
     tasksServer,
   }) => {
     const task = (id: string, extra = {}) => ({ id, name: `Task ${id}`, type: 'feature', status: 'todo', ...extra });
-    // An entry that isn't a task, and dependencies that aren't a list: malformed on purpose
     const notATask = 'not a task' as unknown as Record<string, unknown>;
     await openDashboard(
       page,

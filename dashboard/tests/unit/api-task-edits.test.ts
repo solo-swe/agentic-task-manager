@@ -9,8 +9,6 @@ import {
   undoTask,
 } from '../../src/lib/api/task-edits';
 
-// A task's edit (lib/api/task-edits.ts, ATM-1171) alone: the changes' transport (review-changes' send) is faked,
-// recording what it was asked and answering what the test says
 const fakes = vi.hoisted(() => ({
   sent: [] as unknown[][],
   answer: { ok: true, body: {} } as unknown,
@@ -51,7 +49,6 @@ describe('editTask', () => {
   });
 });
 
-// ATM-1246: an undo and a redo, each the task's POST of its own with an empty body, and the app's command
 describe('undoTask', () => {
   it('is the task’s undo or redo POST and undo_task or redo_task', async () => {
     await undoTask('p1', 'ATM-3', 'undo');
@@ -83,7 +80,6 @@ describe('undoTask', () => {
   });
 });
 
-// ATM-1182: an inbox item added and moved through the task routes
 describe('the inbox’s changes', () => {
   it('an addition is the tasks’ POST and add_task; a move the task’s status PUT and move_task_status', async () => {
     expect(await addInboxItem('p1', 'A note')).toEqual({ ok: true, body: {} });
@@ -120,7 +116,6 @@ describe('the inbox’s changes', () => {
   });
 });
 
-// ATM-1233: a clash settled from the details
 describe('settleClash', () => {
   it('is the settlements’ POST and the app’s settle_clash with the same settlement', async () => {
     const settlement = { clash: 'x.name.1:2+3:4', value: 'agreed' };
@@ -146,7 +141,6 @@ describe('settleClash', () => {
   });
 });
 
-// ATM-1172: a task's conversation, written from its details
 describe('the conversation’s changes', () => {
   it('a comment is the task’s comments POST and comment_on_task; a resolution the thread’s and resolve_task_thread', async () => {
     const comment = { text: 'Which one?', issue: true };

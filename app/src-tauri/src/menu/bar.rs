@@ -1,8 +1,3 @@
-//! Setting the menu bar: the native menus of the window in front ([`super::front_menus`], unit-tested), set on the
-//! app, and on Windows and Linux hidden in every window (the page draws them). Tauri's mock runtime has no window
-//! menus, and a real menu is made only on the main thread, so no test sets one: the app's start's (ATM-955), and a
-//! workspace change's ([`remake`], ATM-997).
-
 use tauri::menu::{Menu, Submenu, WINDOW_SUBMENU_ID};
 use tauri::{AppHandle, Manager, Runtime};
 

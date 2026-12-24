@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EVERY_FEATURE, collectionOf, collectionOfTab, featuresOf } from '../../src/lib/collections';
 
-// The collections as atm serves them with a project's tasks (lib/collections.ts, ATM-1172)
 describe('collections', () => {
   it.each([
     ['inbox', 'inbox'],

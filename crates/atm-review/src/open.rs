@@ -1,6 +1,3 @@
-//! A project's review store (ADR-013 §5, ATM-929): which one its configuration names ([`ReviewStoreKind`], by its
-//! `reviews` key), built by [`open`] once, on the clock of the atm the project runs in.
-
 use std::sync::{Arc, Mutex};
 
 use atm_common::project_config::REVIEWS_KEY;

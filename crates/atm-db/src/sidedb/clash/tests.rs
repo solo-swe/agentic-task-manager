@@ -5,7 +5,6 @@ use sidedb::Scalar;
 
 use super::{scalar_of, value_of};
 
-/// Each scalar is its value and back; null is none
 #[test]
 fn a_scalar_is_its_value_and_back() {
     let map = BTreeMap::from([("k".to_string(), Scalar::from("v"))]);

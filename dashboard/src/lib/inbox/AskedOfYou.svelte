@@ -1,8 +1,4 @@
 <script lang="ts">
-  // *Asked of you* (ATM-814, docs/inbox-replies-design.md §4): on this project's Inbox page, the items it left in the
-  // user's other projects that wait on an answer from here, read across the registered projects. Each says the
-  // project it is in, the item and its open questions, and links to that project's inbox, where it is answered (as a
-  // person there, ATM-810's rule). Shown only when there is one; asked again with the page's inbox.
   import { untrack } from 'svelte';
   import type { AskedItem } from '$generated/api';
   import { loadAsked } from '../api/inbox';
@@ -29,19 +25,16 @@
       const result = await loadAsked(id, undefined, validators);
       if (ask.current() && !result.unchanged) [asked, validators] = [result.asked, result.validators];
     } catch (e) {
-      // Another project's inbox is extra: this page works without it (logged only)
       console.error('Asking what other projects ask of this one failed:', e);
     } finally {
       ask.done();
     }
   }
-  // Asked for this project, and again each time the page asks for its own inbox
   $effect(() => {
     void [project, refresh];
     untrack(() => void load());
   });
 
-  /** The open questions on an item, in its thread's order */
   const questionsOf = (entry: AskedItem) => (entry.item.replies ?? []).filter((r) => r.kind === 'question' && r.open);
   const firstLine = (text: string) =>
     text

@@ -1,13 +1,9 @@
-//! The listing's integration tests (ATM-764, docs/documents-design.md §2–§3): which files, submodules, the cap, the
-//! query and the stamp, through git on throwaway repositories. A document's title, on its text, is `tests`.
-
 use serde_json::Value;
 
 use super::*;
 use crate::served::list_documents;
 use atm_vcs::Vcs;
 
-/// A throwaway repository, empty until a test writes to it.
 struct Repo(std::path::PathBuf);
 
 impl Repo {
@@ -45,7 +41,6 @@ impl Repo {
         self.git(&["commit", "-q", "-m", "files"]);
     }
 
-    /// `sub` added as a submodule at `folder`, and committed
     fn add_submodule(&self, sub: &Repo, folder: &str) {
         let source = sub.0.to_string_lossy().into_owned();
         self.git(&[
@@ -75,7 +70,6 @@ impl Drop for Repo {
     }
 }
 
-/// The paths a listing gives, in its order
 fn paths(listing: &Value) -> Vec<String> {
     listing["documents"]
         .as_array()
@@ -137,7 +131,6 @@ fn what_the_viewer_refuses_is_not_listed_nor_a_symlink() {
         ("a.md", "# A\n"),
         (".agentic-task-manager/notes.md", "# atm's\n"),
     ]);
-    // An environment file named like a document, and a link to a document
     repo.write(".env.md", "# not env\n");
     #[cfg(unix)]
     std::os::unix::fs::symlink(repo.0.join("a.md"), repo.0.join("link.md")).unwrap();
@@ -151,7 +144,6 @@ fn what_the_viewer_refuses_is_not_listed_nor_a_symlink() {
         "{listed:?}"
     );
     assert!(!listed.contains(&"link.md".to_string()), "{listed:?}");
-    // Each one listed is one the viewer reads
     for path in &listed {
         assert!(atm_common::DocumentPath::parse(path).is_ok(), "{path}");
     }
@@ -180,7 +172,6 @@ fn a_submodules_documents_are_listed_from_its_own_repository_nested_ones_too_one
         "--recursive",
         "-q",
     ]);
-    // Untracked in the submodule: listed by its own rules (its ignored one left out)
     project.write("lib/new.md", "# New in lib\n");
     project.write("lib/x.draft.md", "# Ignored in lib\n");
     let listing = project.list("");
@@ -203,7 +194,6 @@ fn a_submodules_documents_are_listed_from_its_own_repository_nested_ones_too_one
         json!([{"path": "lib", "checked_out": true}, {"path": "lib/inner", "checked_out": true}])
     );
 
-    // Not checked out: listed as such, with none of its documents
     let other = Repo::new();
     other.commit(&[("README.md", "# Other\n")]);
     other.add_submodule(&sub, "lib");
@@ -236,14 +226,11 @@ fn at_most_500_by_path_and_how_many_more_the_query_matching_before_the_cut() {
         ("d/0000.md", "d/0499.md")
     );
     assert_eq!(listing["more"], json!(4));
-    // The last by path, past the cut: found by its title, any case, and by its path
     let found = repo.list("NEEDLE");
     assert_eq!(paths(&found), ["z/last.md"]);
     assert_eq!(found["more"], json!(0));
     assert_eq!(paths(&repo.list("z/ the")), ["z/last.md"]);
-    // Every word must be there
     assert_eq!(paths(&repo.list("needle missing")), Vec::<String>::new());
-    // Many matches: cut too
     assert_eq!(repo.list("note")["more"], json!(3));
 }
 
@@ -264,7 +251,6 @@ fn without_git_there_are_no_documents_and_no_stamp() {
     std::fs::write(dir.join("a.md"), "# A\n").unwrap();
     let vcs = Vcs::git(&dir, atm_fs::git::Git::system());
     let none = json!({"git": false, "documents": [], "submodules": [], "more": 0});
-    // A folder outside any repository (the temp dir may itself be inside one: then skip)
     if !vcs.in_repository() {
         assert_eq!(list_documents(Some(&vcs), "").unwrap(), none);
         assert_eq!(documents_stamp(Some(&vcs)), None);
@@ -279,7 +265,6 @@ fn the_stamp_moves_with_a_document_changed_added_or_committed_and_only_then() {
     let vcs = repo.vcs();
     let first = documents_stamp(Some(&vcs)).unwrap();
     assert_eq!(documents_stamp(Some(&vcs)).unwrap(), first);
-    // Not a document: the same
     repo.write("code.rs", "fn x() {}\n");
     assert_eq!(documents_stamp(Some(&vcs)).unwrap(), first);
     repo.write("b.md", "# B\n");

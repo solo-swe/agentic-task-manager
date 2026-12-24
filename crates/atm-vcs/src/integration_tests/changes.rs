@@ -1,7 +1,3 @@
-//! ADR-018 §4.2: what a diff did to each file, as git says under each option, and the fake repository saying the same
-//! of the same two commits. Where the fake isn't git by design (its similarity's number, a binary file's patch), what
-//! is compared is that there is one.
-
 use super::*;
 use crate::{
     BinaryFiles, BinaryPatch, ChangeKind, ContextLines, DiffOptions, FileChange, FileContent,
@@ -11,7 +7,6 @@ use crate::{
 const TEN: &str = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n";
 const OLD: &str = "alpha\nbeta\ngamma\ndelta\nepsilon\nzeta\neta\ntheta\niota\nkappa\n";
 
-/// The changes with what the fake can't match blanked: a rename's similarity, a binary patch's text.
 fn comparable(changes: Vec<FileChange>) -> Vec<FileChange> {
     changes
         .into_iter()
@@ -27,8 +22,6 @@ fn comparable(changes: Vec<FileChange>) -> Vec<FileChange> {
         .collect()
 }
 
-/// The same two commits, `base` and `next`, in a git repository in `dir` and in a fake one: git's, the fake's, and
-/// git's commits' IDs.
 fn two_commits(dir: &Path) -> (GitVcs, crate::Vcs, ObjectId, ObjectId) {
     let vcs = init(dir);
     let mut fake = crate::fake::FakeRepository::default();
@@ -49,8 +42,6 @@ fn two_commits(dir: &Path) -> (GitVcs, crate::Vcs, ObjectId, ObjectId) {
             ("logo.bin", Some(binary_before)),
         ],
     );
-    // Two changes four lines apart, a file deleted, one renamed with a line changed, one added, a binary one changed,
-    // and a submodule's pointer, which isn't a file here
     let edited = TEN.replace("3\n", "three\n").replace("8\n", "eight\n");
     let renamed = OLD.replace("kappa\n", "KAPPA\n");
     write(&vcs, "a.md", &edited);
@@ -115,7 +106,6 @@ fn a_diffs_file_changes_are_gits_under_each_option_and_the_fake_says_the_same() 
         let by_fake = fake.file_changes(&r("base"), &r("next"), &options).unwrap();
         assert_eq!(comparable(by_fake), comparable(by_git), "{options:?}");
     }
-    // The cases differ where they should: the rename found or not, the hunks as many as the context makes
     let by_default = vcs
         .file_changes(&Rev::of(&base), &Rev::of(&next), &DiffOptions::default())
         .unwrap();
@@ -129,7 +119,6 @@ fn a_diffs_file_changes_are_gits_under_each_option_and_the_fake_says_the_same() 
             .iter()
             .any(|c| matches!(c.kind, ChangeKind::Renamed { .. }))
     );
-    // In order of their paths: a.md, b.md, c.md, logo.bin, then the rename under its new one
     let FileContent::Binary(None) = &by_default[3].content else {
         panic!("logo.bin listed: {:?}", by_default[3]);
     };
@@ -150,8 +139,6 @@ fn a_diffs_file_changes_are_gits_under_each_option_and_the_fake_says_the_same() 
     );
 }
 
-/// ADR-018 §4.2: a submodule's own repository shows its changes from the project's root, under its folder, and the
-/// fake's does the same
 #[test]
 fn a_submodules_file_changes_are_shown_under_its_folder_by_git_and_the_fake() {
     let dir = scratch();

@@ -1,8 +1,3 @@
-//! What atm's stores on sidedb share (ADR-017): a record's values as sidedb's scalars ([`scalar`]), the lines one
-//! import writes ([`lines`]), the change feed a subscription follows ([`feed`]), and how a project's configuration names
-//! a database and its replica's schedule. The task store (atm-db) keeps its items in one database, the review store
-//! (atm-review) in another, each with its own schema.
-
 pub mod feed;
 pub mod lines;
 pub mod scalar;
@@ -35,7 +30,6 @@ impl DatabaseName {
     }
 }
 
-/// sidedb's backoff cap when none is set: "backing off up to 15 min" (its `SyncPolicy`'s default)
 const DEFAULT_BACKOFF_CAP: Duration = Duration::from_mins(15);
 
 /// How often a sidedb store syncs on this machine (its `sync_interval` key, ADR-017 §6): the replica's schedule, kept
@@ -112,7 +106,6 @@ mod tests {
 
     use super::{DatabaseName, SyncInterval};
 
-    /// ATM-1082: a sync interval is a whole number of seconds, no shorter than sidedb's shortest interval
     #[test]
     fn a_sync_interval_is_whole_seconds_no_shorter_than_sidedbs_shortest() {
         let shortest = sidedb::SyncPolicy::MIN_INTERVAL.as_secs();
@@ -129,7 +122,6 @@ mod tests {
         }
     }
 
-    /// The interval a configuration sets under a key; one that isn't read as none, and named as `atm doctor`'s problem
     #[test]
     fn a_configurations_interval_is_read_by_its_key_and_a_bad_one_named() {
         let key = "store.sync_interval";
@@ -149,7 +141,6 @@ mod tests {
         assert_eq!(SyncInterval::problem(&of(None), key), None);
     }
 
-    /// A replica put on an interval keeps it; none leaves sidedb's own
     #[test]
     fn a_replica_is_put_on_its_interval() {
         let repo = InMemoryRepository::new();
@@ -158,8 +149,6 @@ mod tests {
         SyncInterval::schedule(Some(SyncInterval::parse("300").unwrap()), &db);
     }
 
-    /// sidedb takes every interval atm takes: one past its default backoff cap (15 minutes) raises the cap with it,
-    /// where the interval alone is refused (ATM-1275)
     #[test]
     fn sidedb_takes_an_interval_at_and_past_its_default_backoff_cap() {
         let repo = InMemoryRepository::new();

@@ -1,6 +1,3 @@
-//! `atm status`'s glance, on a project in memory: the active sprint (none, empty, with each kind of task), the
-//! project's progress, and the lists, empty and full, a review's reviewers or its author when it names none.
-
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
@@ -11,7 +8,6 @@ use crate::reviews::test_support::{
 use crate::reviews::{Status, create};
 use crate::runtime::MemoryRuntime;
 
-/// A project of `tasks` with the meta `meta`, no claims
 fn with_meta(meta: Value, list: Value) -> Project {
     let list: Vec<Task> = serde_json::from_value(list).unwrap();
     let Value::Object(meta) = meta else {
@@ -25,7 +21,6 @@ fn shown(p: &Project) -> Value {
     json!(glance(p).unwrap())
 }
 
-/// No sprint, no task: nothing to show, each list empty
 #[test]
 fn a_project_with_no_sprint_and_no_task_shows_none_of_each() {
     let p = with_meta(json!({}), json!([]));
@@ -36,8 +31,6 @@ fn a_project_with_no_sprint_and_no_task_shows_none_of_each() {
     );
 }
 
-/// The active sprint, with its goal and due date and its tasks by where they stand; the project's progress counts
-/// every task, the skipped apart
 #[test]
 fn the_active_sprint_and_the_project_are_counted_by_where_their_tasks_stand() {
     let p = with_meta(
@@ -62,7 +55,6 @@ fn the_active_sprint_and_the_project_are_counted_by_where_their_tasks_stand() {
     assert_eq!(at["project"], json!({"done": 2, "tasks": 7, "skipped": 1}));
 }
 
-/// An active sprint with no task: its counts are all none
 #[test]
 fn an_empty_active_sprint_counts_nothing() {
     let p = with_meta(
@@ -76,7 +68,6 @@ fn an_empty_active_sprint_counts_nothing() {
     );
 }
 
-/// In progress with who has it; in review with its review and its reviewers; blocked on whom with its first question
 #[test]
 fn the_lists_name_who_has_each_task_its_review_and_what_it_waits_on() {
     let mut p = project(
@@ -110,8 +101,6 @@ fn the_lists_name_who_has_each_task_its_review_and_what_it_waits_on() {
     );
 }
 
-/// A task in review whose review names no reviewer: its author, so the text says anyone but them; one with no review
-/// recorded (a person put it in review): no review, no one named
 #[test]
 fn a_review_naming_no_reviewer_has_its_author_and_a_task_with_no_review_none() {
     let mut p = project(

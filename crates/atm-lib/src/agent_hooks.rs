@@ -1,16 +1,3 @@
-//! atm's hook for Claude Code (ATM-708): unread review events put in front of the agent by the harness, so they reach
-//! it whether or not it remembers to read its watch.
-//!
-//! `atm agents hooks install` adds one command, [`HOOK_COMMAND`], to Claude Code's settings (the user's
-//! `~/.claude/settings.json`, or a project's `.claude/settings.json`) for three events: `UserPromptSubmit` and
-//! `PostToolUse` add the agent's unread review events to its context, `Stop` keeps it from ending its reply while there
-//! are some ([`hook_answer`]). Only on the user's command, never from a skill; it adds and removes its own entries only,
-//! every other setting kept as it was (docs/security-architecture.md, I35). The command runs atm alone.
-//!
-//! The settings are Claude Code's file, edited in place as JSON: whatever else it holds, in its order, and a part of it
-//! that isn't as expected is left alone or refused by itself, never the whole file; so it is read as JSON values, the
-//! one place outside a JSON store and `--json` answers that atm keeps them (ATM-1190).
-
 mod answer;
 
 pub use answer::{HookAnswer, HookContext, hook_answer};
@@ -27,7 +14,6 @@ pub const HOOK_COMMAND: &str = "atm review inbox --hook";
 /// The Claude Code events atm's hook is on.
 pub const HOOK_EVENTS: [&str; 3] = ["UserPromptSubmit", "PostToolUse", "Stop"];
 
-/// How long Claude Code lets the hook run, in seconds: it reads the reviews' files, no network.
 const HOOK_TIMEOUT_SECS: u64 = 10;
 
 /// What Claude Code gives the hook on stdin: the event, the session, and the folder it runs in. Each read leniently:
@@ -59,8 +45,6 @@ pub fn settings_in(folder: &Path) -> PathBuf {
     folder.join(".claude").join("settings.json")
 }
 
-/// The settings as they are: none when the file isn't there. A file that isn't a JSON object is refused, never
-/// overwritten: it is the user's.
 fn read_settings(file: &Path) -> Result<Map<String, Value>> {
     let text = match std::fs::read_to_string(file) {
         Ok(text) => text,
@@ -89,12 +73,10 @@ fn write_settings(file: &Path, settings: &Map<String, Value>) -> Result<()> {
         .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
 }
 
-/// Whether a hook entry (one command) is atm's.
 fn is_ours(hook: &Value) -> bool {
     hook["command"].as_str() == Some(HOOK_COMMAND)
 }
 
-/// Whether an event's groups have atm's command.
 fn has_ours(groups: &Value) -> bool {
     groups
         .as_array()

@@ -1,7 +1,3 @@
-//! One task as the page's details show it (ATM-1222): its view, read by any reference people use (a key, an alias,
-//! its UUID), from the working tasks or the archive. Its view carries the tasks of this project it links
-//! (`derived.linked`, ATM-1239), so the page reads no other task to show them.
-
 use atm_common::Result;
 
 use crate::project::Project;

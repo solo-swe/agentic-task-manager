@@ -1,6 +1,3 @@
-//! `atm task comment` and `atm task resolve` (docs/inbox-as-tasks-design.md §4.1): a task's conversation, threads
-//! as a review's chains without the code anchor.
-
 use atm_common::Result;
 use atm_common::task::CommentId;
 use atm_lib::changes::{CommentRequest, comment_on_task, resolve_task_thread, thread_of};
@@ -12,20 +9,15 @@ use super::super::{Context, WorkingFolder, print_json};
 /// `atm task comment`'s arguments.
 #[derive(Debug, Args)]
 pub struct CommentArgs {
-    /// The task ID
     task_id: String,
     #[command(flatten)]
     body: Body,
-    /// The thread it replies to (its first comment's ID: c3); without it, it starts a thread
     #[arg(long, value_name = "THREAD")]
     reply_to: Option<String>,
-    /// It needs an outcome (a question to answer, a change to make): the thread is an issue until resolved
     #[arg(long, conflicts_with = "no_issue")]
     issue: bool,
-    /// The thread no longer needs one
     #[arg(long)]
     no_issue: bool,
-    /// Who writes it
     #[arg(long)]
     agent: Option<String>,
 }
@@ -33,11 +25,8 @@ pub struct CommentArgs {
 /// `atm task resolve`'s arguments.
 #[derive(Debug, Args)]
 pub struct ResolveArgs {
-    /// The task ID
     task_id: String,
-    /// The thread (its first comment's ID: c3)
     thread: String,
-    /// Who resolves it
     #[arg(long)]
     agent: Option<String>,
 }

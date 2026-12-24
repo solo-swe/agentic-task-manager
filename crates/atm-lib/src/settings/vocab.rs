@@ -1,6 +1,3 @@
-//! A vocabulary entry renamed (T-500): a status, type or priority gets a new ID or label, and every task using it
-//! follows, in both files.
-
 use atm_common::project_info::TermEntry;
 use atm_common::{Error, Result, Task};
 use atm_db::working::ChangeData;
@@ -24,7 +21,6 @@ pub struct RenamedTerm {
     pub archived: usize,
 }
 
-/// The tasks in `list` whose field of the entry's vocabulary is `from` get `to`; how many.
 fn rename_field(list: &mut [Task], from: &TermId, to: &TermId) -> usize {
     list.iter_mut()
         .map(|task| match (from, to) {
@@ -37,8 +33,6 @@ fn rename_field(list: &mut [Task], from: &TermId, to: &TermId) -> usize {
         .count()
 }
 
-/// The list `list` as it is in effect, each entry its `id`, `label` and a status's `kind`: `meta`'s, else the
-/// defaults.
 fn entries_in_effect(vocab: &atm_common::Vocabulary, list: VocabList) -> Vec<TermEntry> {
     match list {
         VocabList::Status => vocab
@@ -109,7 +103,6 @@ pub fn rename_term(
             entries[at].set_label(label);
         }
         let renamed_label = entries[at].label().unwrap_or_default().to_string();
-        // A project on the defaults gets the list as it is in effect, the entry renamed in it
         if !work.record.rename_term(from, to, label) {
             work.record.set_terms(list, entries);
         }

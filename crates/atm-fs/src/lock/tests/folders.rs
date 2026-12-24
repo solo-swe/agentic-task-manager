@@ -1,6 +1,3 @@
-//! The lock's folder in a test's own folder, without waiting or asking after a process: taken and dropped, a fresh
-//! lock without an owner or of another machine respected, one broken only as it was judged, and its folder made.
-
 use std::fs;
 use std::path::Path;
 
@@ -13,7 +10,6 @@ use super::super::{
 use atm_common::Instant;
 use atm_common::test_dir::TestDir;
 
-/// Plant a live holding of the lock (this process, now) with this token.
 fn plant(lock: &Path, token: &str) {
     let _ = fs::create_dir(lock);
     fs::write(
@@ -57,8 +53,6 @@ fn a_fresh_lock_of_another_machine_is_respected_whatever_its_pid() {
     assert!(planted.exists(), "left in place");
 }
 
-/// After each try: taken; a live holder waited for while the queue waits on, then refused; on Windows a folder still
-/// being removed waited for, elsewhere its error; any other error the folder's
 #[test]
 fn each_try_at_the_lock_is_taken_waited_on_or_refused() {
     use std::io::{Error as Io, ErrorKind};
@@ -95,7 +89,6 @@ fn each_try_at_the_lock_is_taken_waited_on_or_refused() {
         next(pending(), &path, &mut queue(), start, false).is_err(),
         "only on Windows"
     );
-    // A stale holder's lock (another machine's, long ago) broken, to try again
     let old = json!({"host": "elsewhere", "pid": 1, "acquired_at": "2020-01-01T00:00:00Z", "token": "old"});
     fs::write(path.join(LOCK_OWNER), old.to_string()).unwrap();
     assert_eq!(
@@ -104,7 +97,6 @@ fn each_try_at_the_lock_is_taken_waited_on_or_refused() {
     );
 }
 
-/// A waiter takes the lock once its live holder lets go, pausing between tries
 #[test]
 fn a_waiter_takes_the_lock_its_holder_lets_go() {
     let dir = TestDir::new();
@@ -124,7 +116,6 @@ fn a_waiter_takes_the_lock_its_holder_lets_go() {
     assert!(path.is_dir(), "taken");
 }
 
-/// An old lock of another machine is broken and taken at once, without waiting
 #[test]
 fn an_abandoned_lock_is_broken_and_taken() {
     let dir = TestDir::new();
@@ -152,13 +143,11 @@ fn breaking_a_lock_puts_back_one_that_changed_hands_since_it_was_judged() {
         owner_of(&path).unwrap().token.as_deref(),
         Some("new holder")
     );
-    // The one judged: moved aside and removed
     let owner = owner_of(&path);
     assert!(break_lock(&path, owner.as_ref()));
     assert!(!path.exists());
     let left: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
     assert!(left.is_empty(), "nothing left aside");
-    // Nothing to break
     assert!(!break_lock(&path, None));
 }
 

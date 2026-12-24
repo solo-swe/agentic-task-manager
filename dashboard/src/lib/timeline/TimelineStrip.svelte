@@ -1,6 +1,4 @@
 <script lang="ts">
-  // The project's last two weeks on its Overview (docs/timeline-design.md §5, ATM-819, ATM-828): atm's Timeline route
-  // for the window (ATM-816), the tasks per day, drawn by RecentStrip; its link opens the Timeline at that window.
   import { onDestroy, untrack } from 'svelte';
   import type { Validators } from '../api/http';
   import { loadTimeline } from '../api/timeline';
@@ -13,7 +11,6 @@
 
   let { project }: { project: string } = $props();
 
-  // Now, to the minute: the window moves with it
   let clock = $state(Date.now());
   const ticker = setInterval(() => (clock = Date.now()), 60_000);
   onDestroy(() => clearInterval(ticker));
@@ -42,7 +39,6 @@
       ask.done();
     }
   }
-  // Asked again when the project or the minute changes (a 304 while nothing did)
   const requestKey = $derived(JSON.stringify([project, win.start]));
   $effect(() => {
     void requestKey;
@@ -51,7 +47,6 @@
 
   const at = (iso: string) => Date.parse(iso);
   const now = $derived(clock);
-  // What happened: a planned sprint or release, which starts at now or later, isn't in the last two weeks
   const sprints = $derived(
     (timeline?.sprints ?? [])
       .filter((s) => at(s.start) < win.end)

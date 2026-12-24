@@ -1,8 +1,4 @@
 <script lang="ts">
-  // A task's details (ATM-805): its header, its chips, the sections and their rail. Shown over the page by the details
-  // panel (`DetailPanel`, `?task=`) and at the page's width by the task's own page (`TaskPage`,
-  // `/projects/<id>/tasks/<key>`, docs/tab-focused-layout-design.md §5.3); the ids are the same in both, and only one
-  // shows at a time
   import { tick } from 'svelte';
   import { dashboard } from '../state.svelte';
   import { featureOn } from '../customization';
@@ -60,30 +56,18 @@
     titleHost,
   }: {
     task: Task;
-    /** Whether it is the archive's (listed with "Include archived") */
     archived: boolean;
-    /** The tasks of this project it links, by ID, as atm answered with it (ATM-1222): the details read no other task */
     linked?: ReadonlyMap<string, TaskLink>;
-    /** The panel's ×: none on the task's page, which Back leaves */
     onclose?: () => void;
-    /** More in the header, before the × (the panel's link to the task's page) */
     actions?: Snippet;
-    /** Draws the header (given) where the host wants it: the app's title bar, tab-focused (ATM-830) */
     titleHost?: Snippet<[Snippet]>;
   } = $props();
 
-  /** A link in a task's text to a document of the project opens the document viewer */
   const openDocument = (ref: DocumentRef) => dashboard.openDocument(ref);
-  /** A relative image in a task's text loads from the project's working copy, resolved from its root as its links are
-   * (ATM-898) */
   const imageUrl = (path: string): string | null => (dashboard.projectId ? v1FileUrl(dashboard.projectId, path) : null);
-  /** The project's files a task's text names in its own frontmatter (its data, the documents it imports), from the
-   * working copy, resolved from its root (ATM-1102) */
   const readText = async (path: string): Promise<string | null> =>
     dashboard.projectId ? projectText(dashboard.projectId, path) : null;
 
-  // Another project's task opens in its project (T-549): in the app in a new tab, as the details stay here; in the
-  // browser in this tab, or another for ⌘-click, Ctrl-click or a middle click, as any link
   const tabs = tabActions();
   function openForeign(e: MouseEvent, address: string) {
     if (!inApp && wantsNewTab(e)) return;
@@ -93,8 +77,6 @@
     else navigate(address);
   }
 
-  /** How a task it links reads: this project's by its key, as atm answered with it, else in short; another project's
-   * as the server found it there (`derived.foreign`, T-549) or as far as the page knows its project */
   const labelOf = (id: string): string => {
     if (parseRef(id).project) return refOf(id).label;
     const other = linked.get(id);
@@ -110,11 +92,8 @@
     );
   const claim = $derived(taskKind(task) === 'active' ? dashboard.claims.get(task.id) : undefined);
   const statusStyle = (status: string) => kindStyle(kindOf(dashboard.vocab, status));
-  // Who it waits on, as atm says it (ATM-717)
   const wait = $derived(waitLine(task, dashboard.loadedAt));
   const notes = $derived(taskNotes(task));
-  // Its sprint (or the backlog), its release (its own, else its sprint's), and the sprints it was carried through
-  // (SR-7.6, SR-4.5): shown when it was in more than one; flagged once carried twice or more
   const sprint = $derived(dashboard.sprints.sprintOf(task));
   const release = $derived(effectiveRelease(task));
   const history = $derived(
@@ -122,26 +101,18 @@
       e.from ? [{ ...e, from: e.from }] : [],
     ),
   );
-  // How many sprints it was carried through, as atm counts it (ATM-720)
   const carried = $derived(task.derived?.carried ?? 0);
   const reviewMode = $derived(effectiveReview(task));
-  // Its code reviews (ATM-585: `code_reviews`, oldest first): the one it waits on to open, as atm says it (ATM-717),
-  // the others after it, latest first, in the project shown
-  // (a link without its UUID or reference, one atm never writes, isn't shown)
   const wholeLink = (link: { id?: string; ref?: string } | undefined) =>
     link?.id && link.ref ? [{ id: link.id, ref: link.ref }] : [];
   const codeReviews = $derived((task.code_reviews ?? []).flatMap(wholeLink));
   const latestReview = $derived(wholeLink(task.derived?.review)[0] ?? codeReviews.at(-1) ?? null);
   const earlierReviews = $derived(codeReviews.filter((r) => r.id !== latestReview?.id).reverse());
-  /** Where a review of the task stands, as its view from atm says (ATM-621) */
   const reviewStatusOf = (id: string) => task.derived?.review_statuses?.[id];
-  // With Review off (ATM-1119) its review links aren't shown; why it waits still is
   const reviewProject = $derived(featureOn(customization.value, 'reviews') ? dashboard.projectId : null);
   const actors = $derived(actorsLine(task));
   const attempts = $derived(earlierAttempts(task));
-  // The tasks that depend on it, as atm finds them (ATM-719: `derived.required_by`), as atm answered with it
   const requiredBy = $derived((task.derived?.required_by ?? []).flatMap((id) => linked.get(id) ?? []));
-  // How it ended, when not done, and its links that don't block, both ways (SR-2.8, SR-7.6), as atm says them
   const resolution = $derived(resolutionOf(task));
   const relations = $derived(relationsOf(task));
   const anyLinks = $derived(
@@ -151,26 +122,18 @@
       relations.duplicateOf ||
       relations.duplicatedBy.length,
   );
-  // Created, started, sent for review, finished, how long the work took, last updated
   const times = $derived(taskTimes(task, dashboard.loadedAt));
-  // Where its work is (ATM-1217), as atm reads git now
   const workPlace = $derived(workPlaceOf(task));
-  // Its conversation (ATM-1172): shown once it has one, or once the user starts one (the header's Comment), so a short
-  // task still fits the panel; written in while it is a working task
   let starting = $state<string | null>(null);
   const talkable = $derived(threadsOf(task).length > 0 || (!archived && starting === task.id));
   const mark = $derived(conversationMark(task));
-  // An inbox item's tasks (`derived.made_into`), as they are now
   const made = $derived(task.derived?.made_into ?? []);
-  // What the collection's policy shows of a task (an inbox item has no type, priority, sprint or review)
   const typed = $derived(dashboard.has('types_and_priorities'));
   const inSprints = $derived(dashboard.has('sprints'));
   const reviewed = $derived(dashboard.has('reviews'));
 
-  /** Whether its history and undo show anything (ATM-1246): what atm answers for it, read by the section itself */
   let changesShown = $state(false);
 
-  // The sections in groups, one rail entry each (T-280); only the groups the task has
   const groups = $derived.by(() => {
     const list: { id: string; label: string; icon: IconName }[] = [{ id: 'info', label: 'Info', icon: 'file-text' }];
     if (anyLinks) list.push({ id: 'dependencies', label: 'Dependencies', icon: 'network' });
@@ -183,16 +146,10 @@
     return list;
   });
 
-  // The sections scroll without a scrollbar, like the Kanban columns: a fade at a cut-off edge, and the rail
-  // highlights the group in view
   let body = $state<HTMLElement>();
   let active = $state('info');
-  // Sections at least partly cut off above and below, for "▲ N more" / "▼ N more" (as in the Kanban columns)
   let above = $state(0);
   let below = $state(0);
-  // A rail click puts its group at the top, with empty space below the last section when the content is too short
-  // for that. The space only shrinks: scrolling back up takes away what is no longer needed, and the wheel or a hint
-  // never adds any.
   let spacer = $state(0);
   let jumpTo: number | null = null;
   function update() {
@@ -200,21 +157,17 @@
     const top = body.scrollTop;
     const bottom = top + body.clientHeight;
     const content = body.scrollHeight - spacer;
-    // Arrived (scrollend does it too, where the browser has it); not before, or the space would shrink under it
     if (jumpTo !== null && Math.abs(top - jumpTo) < 0.5) jumpTo = null;
     if (jumpTo === null && spacer > 0) spacer = Math.min(spacer, Math.max(0, Math.ceil(bottom - content)));
     const cutBottom = bottom < content - 1;
     ({ above, below } = cutOff(top, body.clientHeight, body.querySelectorAll<HTMLElement>('.detail-section')));
     const sections = [...body.querySelectorAll<HTMLElement>('[data-group]')];
-    // At the bottom, the last group is the one in view even when it's too short to reach the top (unless a rail click
-    // made room to bring its group up)
     if (jumpTo !== null) return;
     let current = sections[0]?.dataset.group ?? 'info';
     if (top > 0 && !cutBottom && !spacer && sections.length) current = sections[sections.length - 1].dataset.group!;
     else for (const s of sections) if (s.offsetTop <= top + HINT_HEIGHT + 4) current = s.dataset.group!;
     active = current;
   }
-  // The wheel, a touch or a hint takes over from a rail click still under way
   const manual = () => (jumpTo = null);
   $effect(() => {
     if (!body) return;
@@ -232,12 +185,10 @@
     manual();
     body?.scrollBy({ top: direction * body.clientHeight * 0.85, behavior: scrollBehavior() });
   }
-  // A group scrolled to sits just below the "▲ N more" hint, which covers the top of the sections (.kanban-more.top)
   const HINT_HEIGHT = 28;
   async function jump(id: string) {
     const target = body?.querySelector<HTMLElement>(`[data-group="${id}"]`);
     if (!body || !target) return;
-    // Measured, not offsetTop, which is rounded to whole pixels
     const at = target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
     const top = at > 1 ? Math.round(at - HINT_HEIGHT) : 0;
     const content = body.scrollHeight - spacer;
@@ -248,14 +199,11 @@
     body.scrollTo({ top, behavior: scrollBehavior() });
   }
 
-  // The Edit mode (ATM-1171): the sections give way to the form; another task shown leaves it
   const collection = $derived(dashboard.collection);
   const canEdit = $derived(editable(task, archived, collection));
-  // An inbox item's moves, Discard and Restore: the inbox's own (its routes), on a working item
   const moves = $derived(collection === 'inbox' && !archived);
   let editing = $state(false);
 
-  // Another task opens at its top; the same task re-rendered (auto-refresh, a reload) keeps its scroll position
   let shownId: string | undefined;
   $effect(() => {
     const id = task.id;

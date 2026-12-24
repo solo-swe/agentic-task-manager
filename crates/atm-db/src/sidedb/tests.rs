@@ -1,6 +1,3 @@
-//! The sidedb store on a repository in memory: its task data read and written through the `Store` trait, what sidedb
-//! derives of it (ready tasks, a sprint's counts), its revision and its subscription.
-
 use std::time::Duration;
 
 use atm_common::{Actor, Instant};
@@ -15,7 +12,6 @@ use crate::test_support::told;
 
 mod pages;
 
-/// A field's value as JSON, to compare
 fn json_field(value: &sidedb::Value) -> Value {
     scalar::from_scalar(&scalar::field_scalar(value)).unwrap()
 }
@@ -64,7 +60,6 @@ fn id(n: u8) -> atm_common::TaskId {
     atm_common::TaskId::parse(&format!("01a00000-0000-7000-8000-00000000000{n}")).unwrap()
 }
 
-/// What a store holds, read again by a store of its own on the same database
 fn read_again(store: &SidedbStore<InMemoryRepository>) -> Value {
     let db = store.db().unwrap();
     let mut snapshot = ItemSnapshot::default();
@@ -72,7 +67,6 @@ fn read_again(store: &SidedbStore<InMemoryRepository>) -> Value {
     serde_json::to_value(&snapshot.record).unwrap()
 }
 
-/// Each item's creator and last writer, by name, as sidedb recorded them
 fn authors(store: &SidedbStore<InMemoryRepository>) -> Vec<(Option<String>, Option<String>)> {
     let name = |author: Option<&Author>| author.map(|a| a.name.clone());
     let mut found = Vec::new();
@@ -84,7 +78,6 @@ fn authors(store: &SidedbStore<InMemoryRepository>) -> Vec<(Option<String>, Opti
     found
 }
 
-/// ADR-017 §2: sidedb records who wrote each change, atm's actor once the project has one, from its first data on
 #[test]
 fn each_write_is_recorded_as_atms_actor() {
     let mut store = SidedbStore::of(
@@ -102,7 +95,6 @@ fn each_write_is_recorded_as_atms_actor() {
         "{:?}",
         authors(&store)
     );
-    // Another actor, on the same store: its handle writes as them from now on, what it read kept
     store.write_as(&atm_common::Actor::named("claude:1234abcd"));
     store
         .change(&mut |work| {
@@ -122,7 +114,6 @@ fn each_write_is_recorded_as_atms_actor() {
     assert_eq!(store.list_tasks().unwrap()[0].name(), Some("Renamed"));
 }
 
-/// ATM-1245: a task's history is its item's revisions, newest first, by atm's actor, with the fields each changed
 #[test]
 fn a_tasks_history_lists_its_revisions_newest_first_by_who_wrote_them() {
     let mut store = SidedbStore::of(
@@ -148,7 +139,6 @@ fn a_tasks_history_lists_its_revisions_newest_first_by_who_wrote_them() {
     assert!(changed.contains(&"name"), "{changed:?}");
     assert!(newest.at.is_some());
     assert!(!latest.trimmed);
-    // A task only created (its fields, then its links): every revision by who created it, all of them listed
     let untouched = store.task_history(&id(3), limit(9)).unwrap().unwrap();
     assert_ne!(untouched.revisions.len(), 0);
     assert!(!untouched.more);
@@ -159,13 +149,11 @@ fn a_tasks_history_lists_its_revisions_newest_first_by_who_wrote_them() {
             .all(|r| r.author == Some(Actor::named("Ada"))),
         "{untouched:?}"
     );
-    // Asked for fewer than it has: the newest, saying there are more
     let one = store.task_history(&id(3), limit(1)).unwrap().unwrap();
     assert_eq!(
         (one.revisions.len(), one.more),
         (1, untouched.revisions.len() > 1)
     );
-    // A task it doesn't hold
     let missing = atm_common::TaskId::parse("01a00000-0000-7000-8000-000000000009").unwrap();
     assert!(matches!(
         store.task_history(&missing, limit(1)),
@@ -236,7 +224,6 @@ fn ready_tasks_and_a_sprints_counts_come_from_sidedb() {
     assert_eq!(sprint.derived_field("tasks"), Some(&Scalar::Int(2)));
     assert_eq!(sprint.derived_field("done"), Some(&Scalar::Int(1)));
     assert_eq!(sprint.derived_field("open"), Some(&Scalar::Int(1)));
-    // What the store answers atm-lib with: the same query and aggregates, by the IDs atm knows
     assert_eq!(store.ready_tasks().unwrap().unwrap(), [id(2)]);
     let counts = store.sprint_counts().unwrap().unwrap();
     let s1 = counts[&atm_common::SprintId::parse("S1").unwrap()];
@@ -247,7 +234,6 @@ fn ready_tasks_and_a_sprints_counts_come_from_sidedb() {
     assert_eq!(counts.len(), 1);
 }
 
-/// The keys of the tasks `query` finds, in key order
 fn keys_of(store: &SidedbStore<InMemoryRepository>, query: &Query) -> Vec<String> {
     let db = store.db().unwrap();
     let ids = db.items().ids(query).unwrap();
@@ -266,8 +252,6 @@ fn keys_of(store: &SidedbStore<InMemoryRepository>, query: &Query) -> Vec<String
     keys
 }
 
-/// sidedb derives which tasks are blocked (a blocked status, or to do and waiting: atm's `--blocked`); the store keeps
-/// each task's open issues, by atm's thread rule, to query by
 #[test]
 fn blocked_tasks_and_open_issues_are_kept_to_query_by() {
     let mut document = document();
@@ -280,7 +264,6 @@ fn blocked_tasks_and_open_issues_are_kept_to_query_by() {
         json!({"id": "01a00000-0000-7000-8000-000000000004", "number": 4, "name": "fourth",
         "type": "bug", "status": "blocked"}),
     );
-    // An open issue (c1), and one resolved (c2, resolved by c3); a discussion (c4) is no issue
     tasks[1]["comments"] = json!([
         {"id": "c1", "at": "2026-12-22T10:00:00Z", "text": "a?", "issue": true},
         {"id": "c2", "at": "2026-12-22T10:01:00Z", "text": "b?", "issue": true},
@@ -308,7 +291,6 @@ fn blocked_tasks_and_open_issues_are_kept_to_query_by() {
     );
 }
 
-/// sidedb derives each task's events from the times it records (ADR-017 §3), by who it records, grouped by its sprint
 #[test]
 fn a_tasks_events_are_derived_from_the_times_it_records() {
     let mut document = document();
@@ -318,7 +300,6 @@ fn a_tasks_events_are_derived_from_the_times_it_records() {
     tasks[0]["started_at"] = json!("2026-12-21T09:00:00Z");
     tasks[0]["started_by"] = json!("claude:1234abcd");
     tasks[0]["completed_at"] = json!("2026-12-22T09:00:00Z");
-    // A time that isn't one yields no event
     tasks[2]["started_at"] = json!(5);
     let store = store_of(&document);
     let db = store.db().unwrap();
@@ -348,7 +329,6 @@ fn a_tasks_events_are_derived_from_the_times_it_records() {
     );
 }
 
-/// With no database yet, no answer has data to give
 #[test]
 fn ready_tasks_counts_and_a_search_are_refused_without_a_database() {
     let store = SidedbStore::of(
@@ -365,9 +345,6 @@ fn search(text: &str) -> SearchText {
     SearchText::parse(text).unwrap()
 }
 
-/// ATM-1166: a search is answered from sidedb's index of the tasks' names and descriptions, of both collections (each
-/// view keeps its own), by the IDs atm knows them by; and of their labels and notes' texts (ATM-1229), a list one text
-/// whose phrase is within one entry; a sprint, a note's author or kind or a comment isn't searched
 #[test]
 fn a_search_comes_from_sidedbs_index_of_both_collections() {
     let mut store = store_of(&document());
@@ -380,11 +357,9 @@ fn a_search_comes_from_sidedbs_index_of_both_collections() {
     assert_eq!(found("first"), [id(1)], "its name and its description");
     assert_eq!(found("board"), [item_id()], "the inbox item's description");
     assert_eq!(found("idea OR sec*"), [id(2), item_id()]);
-    // The whole search within one field, a row of sidedb's index each, as the memory match does
     assert_eq!(found("idea board"), [] as [atm_common::TaskId; 0]);
     assert_eq!(found("\"by project\" NOT idea"), [item_id()]);
     assert_eq!(found("board NOT project"), [] as [atm_common::TaskId; 0]);
-    // The labels and the notes' texts (ATM-1229): a list's entries each with some of the words, a phrase within one
     assert_eq!(found("seen"), [item_id()], "a note's text");
     assert_eq!(found("lexer"), [item_id()], "a label");
     assert_eq!(found("parser lexer"), [item_id()], "two labels' words");
@@ -398,8 +373,6 @@ fn a_search_comes_from_sidedbs_index_of_both_collections() {
     }
 }
 
-/// ATM-1229, ATM-1251: a database at the first version (an earlier atm's) is moved to the search lens, then the page
-/// lens, one chain from its first version, and moving it again adds nothing
 #[test]
 fn the_schema_is_upgraded_once_from_the_first_version() {
     use sidedb::{Repository as _, Schema as _};
@@ -527,7 +500,6 @@ fn tasks_added_with_dependencies_on_each_other_and_removed() {
         .collect();
     assert_eq!(ids.len(), 4);
     assert!(store.get_task(&id(3)).unwrap().is_none());
-    // ATM-4 waits on ATM-5, which this change created too: linked once both had their items
     let db = store.db().unwrap();
     let waiting = db
         .items()
@@ -542,8 +514,6 @@ fn tasks_added_with_dependencies_on_each_other_and_removed() {
     assert_eq!(keys, [json!("ATM-4")]);
 }
 
-/// The store's stamp is the feed's latest cursor, asked of sidedb without reading the items (ATM-1257): a page's
-/// `ETag` costs no read of every task, and it is the cursor the feed itself ends at, so it moves with each change
 #[test]
 fn the_stamp_is_the_feeds_latest_cursor_read_without_the_items() {
     let mut store = store_of(&document());
@@ -656,7 +626,6 @@ fn a_subscription_is_told_of_a_change_made_on_another_handle() {
     drop(subscription);
 }
 
-/// Task `n` renamed `name`, on `store`
 fn rename(store: &mut SidedbStore<InMemoryRepository>, n: usize, name: &str) {
     store
         .change(&mut |work| {
@@ -669,8 +638,6 @@ fn rename(store: &mut SidedbStore<InMemoryRepository>, n: usize, name: &str) {
         .unwrap();
 }
 
-/// Opened from a configuration (ADR-017): refused for one that says no root, and outside a git repository, where
-/// sidedb has no clone; its interval read as missing when it isn't one, which `atm doctor` names
 #[test]
 fn the_store_opens_from_its_configuration_in_a_clone() {
     let of =
@@ -687,7 +654,6 @@ fn the_store_opens_from_its_configuration_in_a_clone() {
     assert!(outside.contains("the sidedb store"), "{outside}");
 }
 
-/// Sync the clone of `store` as sidedb does, outside atm (its schedule, or `sidedb sync`), then read it again
 fn sync(store: &mut SidedbStore<InMemoryRepository>) {
     for (name, report) in store.repo.sync_with(&SyncOptions::new().now()).unwrap() {
         report.unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -696,8 +662,6 @@ fn sync(store: &mut SidedbStore<InMemoryRepository>) {
     store.loaded = OnceCell::new();
 }
 
-/// The fields of the clashes no rule settled, in the change feed of `store` after `since` (sidedb 0.5: each item's
-/// unsettled clashes as they are now)
 fn clashes(store: &SidedbStore<InMemoryRepository>, since: Cursor) -> Vec<String> {
     let mut found = Vec::new();
     for update in store
@@ -713,7 +677,6 @@ fn clashes(store: &SidedbStore<InMemoryRepository>, since: Cursor) -> Vec<String
     found
 }
 
-/// A project of one task, its statuses one of each kind and two of the review kind
 fn all_kinds() -> Value {
     json!({
         "meta": {"statuses": [
@@ -725,7 +688,6 @@ fn all_kinds() -> Value {
     })
 }
 
-/// The only task's status on `store` set to `status`
 fn set_status(store: &mut SidedbStore<InMemoryRepository>, status: &str) {
     store
         .change(&mut |work| {
@@ -737,9 +699,6 @@ fn set_status(store: &mut SidedbStore<InMemoryRepository>, status: &str) {
         .unwrap();
 }
 
-/// ATM-1219: a name two clones wrote apart is a clash no rule settles: listed on the task with each side's value and
-/// author; settled with a person's value, which the task then has, and listed no more; settled again, refused as
-/// changed
 #[test]
 fn a_clash_is_listed_by_task_and_settled_with_a_persons_value() {
     use atm_common::clash::ClashValue;
@@ -796,7 +755,6 @@ fn a_clash_is_listed_by_task_and_settled_with_a_persons_value() {
         ]
     );
     assert!(clash.sides.iter().all(|s| s.at.is_some()));
-    // Listed on both replicas, by the same ID
     assert_eq!(here.clashes().unwrap()[0].id, clash.id);
 
     there
@@ -810,7 +768,6 @@ fn a_clash_is_listed_by_task_and_settled_with_a_persons_value() {
         "{again:?}"
     );
     assert_eq!(there.list_tasks().unwrap()[0].name(), Some("agreed"));
-    // A name that isn't a clash's is refused as such
     let unknown = there.settle(&atm_common::clash::ClashId::of("nonsense"), None);
     assert!(
         matches!(unknown, Err(atm_common::Error::Invalid(_))),
@@ -822,12 +779,8 @@ fn status_of(store: &SidedbStore<InMemoryRepository>) -> String {
     store.list_tasks().unwrap()[0].status().unwrap().to_string()
 }
 
-/// ATM-1082 (ADR-012 §6, design §2.3): a status two clones set apart is settled by the schema's rule, the further kind
-/// along winning, the same on both and no clash told; two statuses of one kind, done against skipped, or blocked
-/// against anything, are a clash for a person, the merge's pick the same on both
 #[test]
 fn a_status_set_apart_on_two_clones_is_settled_by_kind() {
-    // (here, there, the status both keep, or none for a clash)
     let cases = [
         ("doing", "todo", Some("doing")),
         ("doing", "awaiting_user", Some("awaiting_user")),
@@ -868,7 +821,6 @@ fn a_status_set_apart_on_two_clones_is_settled_by_kind() {
     }
 }
 
-/// The only task on `store` started by `who` at `at` (seconds past the hour), or let go (none)
 fn take(store: &mut SidedbStore<InMemoryRepository>, take: Option<(&str, i64)>) {
     store
         .change(&mut |work| {
@@ -891,8 +843,6 @@ fn worker_of(store: &SidedbStore<InMemoryRepository>) -> Option<String> {
         .map(|w| w.who().to_string())
 }
 
-/// ATM-1085: a take is this store's first heartbeat of its worker, at its take, carried to the other clone; a
-/// heartbeat a change wrote is kept as written
 #[test]
 fn a_take_gets_its_first_heartbeat_on_both_clones() {
     let first = InMemoryRepository::new();
@@ -925,11 +875,8 @@ fn a_take_gets_its_first_heartbeat_on_both_clones() {
     assert_eq!(here.list_tasks().unwrap()[0].heartbeat(), Some(&watch));
 }
 
-/// ATM-1085 (ADR-017 §4): a task taken on two clones while apart keeps the earliest take, the same on both, the same
-/// whichever syncs first; on one second, the first by name; a side that let it go keeps the other's take; no clash
 #[test]
 fn a_task_taken_apart_on_two_clones_keeps_the_earliest_take() {
-    // (here, there, the worker both keep)
     let cases = [
         (
             Some(("claude:a", 10)),
@@ -977,7 +924,6 @@ fn a_task_taken_apart_on_two_clones_keeps_the_earliest_take() {
     }
 }
 
-/// Task `uuid_tail` added to `store` as number 4, as a clone that hasn't seen the other's task 4 gives it
 fn add_fourth(store: &mut SidedbStore<InMemoryRepository>, uuid_tail: &str, name: &str) {
     store
         .change(&mut |work| {
@@ -993,7 +939,6 @@ fn add_fourth(store: &mut SidedbStore<InMemoryRepository>, uuid_tail: &str, name
         .unwrap();
 }
 
-/// Each task's name, number and aliases on `store`, by name
 fn keyed(store: &SidedbStore<InMemoryRepository>) -> Vec<(String, u64, Value)> {
     let mut found: Vec<_> = store
         .list_tasks()
@@ -1012,8 +957,6 @@ fn keyed(store: &SidedbStore<InMemoryRepository>) -> Vec<(String, u64, Value)> {
     found
 }
 
-/// ATM-1082 (ADR-009): two clones that gave number 4 to two tasks apart settle it alike at their next change after a
-/// sync: the task with the higher item ID takes the next free number, keeping its old key
 #[test]
 fn keys_given_alike_on_two_clones_are_settled_alike_at_the_next_change() {
     let first = InMemoryRepository::new();
@@ -1028,7 +971,6 @@ fn keys_given_alike_on_two_clones_are_settled_alike_at_the_next_change() {
     add_fourth(&mut there, "0b", "there's fourth");
     sync(&mut there);
     sync(&mut here);
-    // Each settles it before its next change, alike, and the two settlements merge as one
     rename(&mut here, 0, "Changed here");
     rename(&mut there, 1, "Changed there");
     sync(&mut here);
@@ -1047,12 +989,10 @@ fn keys_given_alike_on_two_clones_are_settled_alike_at_the_next_change() {
     assert_eq!(moved.2, json!(["ATM-4"]), "its old key kept");
 }
 
-/// An inbox item's ID
 fn item_id() -> atm_common::TaskId {
     atm_common::TaskId::parse("01a00000-0000-7000-8000-0000000000f1").unwrap()
 }
 
-/// `item_id()` added to `store` as the inbox's item 1, with an open question in its conversation and a note
 fn add_item(store: &mut SidedbStore<InMemoryRepository>) {
     store
         .change(&mut |work| {
@@ -1071,8 +1011,6 @@ fn add_item(store: &mut SidedbStore<InMemoryRepository>) {
         .unwrap();
 }
 
-/// The store on a database of the document's tasks, and another on the same database through another replica, both
-/// read as they are now
 fn two_replicas() -> (
     SidedbStore<InMemoryRepository>,
     SidedbStore<InMemoryRepository>,
@@ -1087,10 +1025,6 @@ fn two_replicas() -> (
     (here, there)
 }
 
-/// ADR-020: the store holds both collections of its database, each item saying its own. An inbox item is a task item
-/// of the `inbox` collection keyed `ATM-IN-N`, with its conversation and notes; the inbox's settings (none of its own
-/// yet: the tasks' key and format) and the tasks' are kept apart, so a write of either collection's items leaves the
-/// other's as they are
 #[test]
 fn the_store_holds_both_collections_of_its_database() {
     let (mut here, mut there) = two_replicas();
@@ -1142,8 +1076,6 @@ fn the_store_holds_both_collections_of_its_database() {
     assert!(names.contains(&Some("A better idea")), "{names:?}");
 }
 
-/// §4.2: a task's `from` is a link to the item it was made from, in the other collection; sidedb's ready tasks are of
-/// both collections, and a sprint counts only tasks
 #[test]
 fn a_tasks_from_links_to_its_inbox_item_and_a_sprint_counts_only_tasks() {
     let (mut tasks, _) = two_replicas();
@@ -1207,8 +1139,6 @@ fn a_tasks_from_links_to_its_inbox_item_and_a_sprint_counts_only_tasks() {
     );
 }
 
-/// ATM-1215: the replica's record of its syncing, as sidedb keeps it: none without a database; synced once a sync
-/// worked, a write waiting until the next one sends it (offline, the rule's own tests: atm-common's `sync_status`)
 #[test]
 fn the_sync_status_is_the_replicas_record_of_its_syncing() {
     use atm_common::sync_status::{SyncState, WriteQueue};
@@ -1236,8 +1166,6 @@ fn the_sync_status_is_the_replicas_record_of_its_syncing() {
     );
 }
 
-/// ATM-1082: the configured interval is the replica's schedule, set when the database is opened; the store works the
-/// same with it
 #[test]
 fn a_store_with_a_sync_interval_reads_and_writes_as_without() {
     let repo = InMemoryRepository::new();

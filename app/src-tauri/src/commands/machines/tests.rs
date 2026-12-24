@@ -1,8 +1,3 @@
-//! The machines' commands' unit tests (ATM-1036), on Tauri's mock runtime: each called as the page calls it, on a mock
-//! app whose state is an atm of memory parts, its machine `box` reached through a fake connection. What each keeps,
-//! and that a refusal or a failed connection keeps nothing; the rules themselves are atm-lib's tests'. Reaching a
-//! machine for real is atm-api's integration tests'.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,7 +12,6 @@ use tauri::async_runtime::block_on;
 use super::super::tests::{app_on, json_of, recorded};
 use super::*;
 
-/// An answer as the page reads it
 fn sent(answer: &impl Serialize) -> Value {
     serde_json::to_value(answer).expect("an answer serializes")
 }
@@ -34,7 +28,6 @@ fn reply(status: u16, body: &str) -> Reply {
     }
 }
 
-/// `atm service` on `box`: whoami as atm 0.50.0, its workspace `default` listing the project `ATM` at `/src/atm`
 fn atm_there() -> Arc<FakeMachineLink> {
     Arc::new(FakeMachineLink::answering(|call| {
         let Call::Http { path, .. } = call;
@@ -50,7 +43,6 @@ fn atm_there() -> Arc<FakeMachineLink> {
     }))
 }
 
-/// An atm whose `box` is reached through `link`
 fn reaching(link: &Arc<FakeMachineLink>) -> MemoryRuntime {
     MemoryRuntime::default().reaching(FakeLinkOpener::default().with(&box_id(), Arc::clone(link)))
 }
@@ -64,7 +56,6 @@ fn form(host: &str) -> MachineForm {
     }
 }
 
-/// The machines the app lists, by ID
 fn listed(app: &tauri::App<tauri::test::MockRuntime>) -> Vec<Value> {
     let machines = block_on(list_machines(app.state())).unwrap();
     sent(&machines)["machines"]
@@ -75,7 +66,6 @@ fn listed(app: &tauri::App<tauri::test::MockRuntime>) -> Vec<Value> {
         .collect()
 }
 
-/// Add `box` as the page does, telling a channel nobody reads
 fn add(
     app: &tauri::App<tauri::test::MockRuntime>,
     form: MachineForm,
@@ -90,8 +80,6 @@ fn add(
     ))
 }
 
-/// A machine is added once atm answers there, the connection's state told on the channel with its words naming it as
-/// the user typed it, and then listed
 #[test]
 fn a_machine_is_added_once_atm_answers_and_then_listed() {
     let link = atm_there();
@@ -110,7 +98,6 @@ fn a_machine_is_added_once_atm_answers_and_then_listed() {
     assert_eq!(listed(&app), [json!("box")]);
 }
 
-/// ATM-1037: the dialog's suggestions, the `Host` aliases of `~/.ssh/config` in the user's home folder
 #[test]
 fn the_hosts_of_the_users_ssh_config_are_suggested() {
     use atm_common::test_dir::TestDir;
@@ -127,8 +114,6 @@ fn the_hosts_of_the_users_ssh_config_are_suggested() {
     );
 }
 
-/// What the user typed is checked before any machine is reached: a host or user that could be an option, port 0, a
-/// blank name
 #[test]
 fn a_form_that_isnt_a_machine_is_refused_before_reaching_one() {
     let link = atm_there();
@@ -170,8 +155,6 @@ fn a_form_that_isnt_a_machine_is_refused_before_reaching_one() {
     assert_eq!(listed(&app), Vec::<Value>::new());
 }
 
-/// A new host key stops the adding with its fingerprint, keeping nothing; added again with that fingerprint, it is
-/// trusted and the machine kept
 #[test]
 fn a_new_host_key_is_confirmed_by_adding_again_with_its_fingerprint() {
     let link = atm_there();
@@ -192,8 +175,6 @@ fn a_new_host_key_is_confirmed_by_adding_again_with_its_fingerprint() {
     assert_eq!(listed(&app), [json!("box")]);
 }
 
-/// A machine that can't be reached, or something other than atm answering, keeps nothing and says why (a failed
-/// connection's words are atm-lib's to test)
 #[test]
 fn an_unreached_machine_or_another_server_keeps_nothing() {
     let atm = MemoryRuntime::default();
@@ -210,7 +191,6 @@ fn an_unreached_machine_or_another_server_keeps_nothing() {
     assert_eq!(listed(&app), Vec::<Value>::new());
 }
 
-/// A machine is renamed, then removed from every workspace and the list; an unknown one is refused
 #[test]
 fn a_machine_is_renamed_and_removed() {
     let link = atm_there();
@@ -229,7 +209,6 @@ fn a_machine_is_renamed_and_removed() {
         None,
     ))
     .unwrap();
-    // ATM-1042: the list says which workspaces use it, and for what
     let machines = block_on(list_machines(app.state())).unwrap();
     assert_eq!(
         sent(&machines)["uses"],
@@ -248,8 +227,6 @@ fn a_machine_is_renamed_and_removed() {
     assert!(matches!(gone, AppError::NotFound(_)), "{gone:?}");
 }
 
-/// A machine's workspaces and projects are read through its connection, those listed here marked; chosen projects
-/// are added here, and nothing chosen writes nothing
 #[test]
 fn a_machines_projects_are_read_and_chosen_ones_added_here() {
     let link = atm_there();
@@ -299,8 +276,6 @@ fn a_machines_projects_are_read_and_chosen_ones_added_here() {
     assert!(matches!(unknown, AppError::NotFound(_)), "{unknown:?}");
 }
 
-/// ATM-1092: a remote project moves within its machine's group, as the sidebar's header per machine shows it; one it
-/// doesn't list is refused and nothing moves
 #[test]
 fn a_remote_project_moves_within_its_machines_group() {
     use crate::commands::workspaces::move_remote_project;
@@ -359,8 +334,6 @@ fn a_remote_project_moves_within_its_machines_group() {
     assert_eq!(order(), [json!("b"), json!("a")], "nothing moved");
 }
 
-/// ATM-1107: a remote project leaves a workspace by its ID on the machine, all of a workspace's by none; one the
-/// workspace doesn't list is no change, and the machine stays
 #[test]
 fn a_remote_project_is_removed_from_a_workspace() {
     use crate::commands::workspaces::remove_remote_project;

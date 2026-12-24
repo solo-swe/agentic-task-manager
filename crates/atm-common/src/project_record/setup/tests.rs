@@ -1,5 +1,3 @@
-//! A setup file sets a project's name, settings and vocabularies, and nothing a command of its own or atm keeps.
-
 use serde_json::{Value, json};
 
 use super::super::test_support::{meta_of, record, with_meta};
@@ -91,7 +89,6 @@ fn a_new_project_is_made_today_with_the_settings_given_then_its_key_and_task_num
         serde_json::to_string(new.info()).unwrap(),
         r#"{"project":"My App","created":"2026-05-01","format":2,"key":"MYAPP","next_number":1}"#
     );
-    // The key and the day given are kept
     let own = super::ProjectRecord::new_project(
         &given(json!({"key": "APP", "created": "2025-01-02"})),
         now,
@@ -100,7 +97,6 @@ fn a_new_project_is_made_today_with_the_settings_given_then_its_key_and_task_num
         meta_of(&own),
         json!({"created": "2025-01-02", "key": "APP", "format": 2, "next_number": 1})
     );
-    // No name: the key no name suggests
     assert_eq!(
         super::ProjectRecord::new_project(&ProjectInfo::default(), now)
             .key()
@@ -126,7 +122,6 @@ fn settings_are_named_given_no_id_and_a_review_mode_unless_they_name_one() {
         serde_json::to_value(file.with_review_unless_named("none")).unwrap(),
         json!({"id": "abcd1234", "project": "Atlas", "review": "none"})
     );
-    // One named is kept; one of the wrong type is none
     for (named, kept) in [(json!("async"), "async"), (json!(5), "none")] {
         let own = given(json!({ "review": named }));
         assert_eq!(

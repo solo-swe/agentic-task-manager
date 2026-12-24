@@ -1,6 +1,3 @@
-//! Installing an update with Tauri's updater, as a release build has it. Whether the offered version may be
-//! installed, and how its download's progress is told, are `updates.rs`'s, unit-tested.
-
 use tauri::{AppHandle, Runtime, ipc::Channel};
 
 use super::check::updater;

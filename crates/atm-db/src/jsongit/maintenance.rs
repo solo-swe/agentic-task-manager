@@ -1,7 +1,3 @@
-//! What only the JSON-in-git store has (ADR-003 §4, atm-lib's `project.store_maintenance()`): its file locations,
-//! bringing an old task folder up to date, the merge driver's setup, the merge of its task files and inbox, and a lock
-//! test hook. A store without such things has no `StoreMaintenance`; atm-lib reaches these through it, naming no file.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -334,8 +330,6 @@ pub fn merge_store_file(
     })
 }
 
-/// The task file and archive of the collection whose file git merges, `path` (ADR-019): the inbox's for one of its
-/// files, the tasks' otherwise (and for a driver registered before reviews, which names no path).
 fn collection_files(path: Option<&str>) -> [&'static str; 2] {
     use atm_common::inbox::{INBOX_ARCHIVE_FILE, INBOX_FILE};
     let name = path.map(|p| p.rsplit('/').next().unwrap_or(p));
@@ -374,7 +368,6 @@ pub fn tasks_on_base_branch(
         .collect()
 }
 
-/// The task IDs a task file's `text` lists; none without one, or from one that isn't JSON.
 fn ids_in(text: Option<&str>) -> Vec<String> {
     let document = text.and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok());
     document

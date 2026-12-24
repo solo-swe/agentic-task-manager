@@ -17,7 +17,6 @@ export const KEPT_PROJECTS = 8;
 export class ProjectCache {
   /** The kept projects' own names (their tasks.json's), by key: the app's tabs name a project as its page does */
   names = $state.raw<Record<string, string>>({});
-  // Nothing drawn reads it: a plain map, in the order kept
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   #kept = new Map<string, KeptProject>();
   readonly #size: number;

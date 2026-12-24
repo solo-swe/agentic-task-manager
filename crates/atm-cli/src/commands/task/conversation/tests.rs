@@ -1,6 +1,3 @@
-//! `atm task comment` and `atm task resolve` on a project in memory: what they read beyond atm-lib (a body's file),
-//! what they print, and that a refusal or a dry run writes nothing.
-
 use atm_common::test_dir::TestDir;
 use serde_json::{Value, json};
 
@@ -147,7 +144,6 @@ fn a_dry_run_and_refusals_write_nothing() {
     assert_eq!(comments(&mut f), Value::Null);
 }
 
-/// An agent never resolves another's issue
 #[test]
 fn another_agents_issue_is_not_an_agents_to_resolve() {
     let mut f = todo();

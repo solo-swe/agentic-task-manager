@@ -1,9 +1,3 @@
-//! A round's version of the code (CR-520 c13): a commit, as every round atm makes now is, or, for a round from before
-//! rounds were commits, the change it stored on the commit it was taken against (or on no files, for files reviewed
-//! whole). The round holds what all rounds have (its number, note, author and time); the version is the one thing that
-//! differs, so whatever reads a round's files, diffs it or attributes its lines asks the version. A review's baseline
-//! is a version too: a commit, or, for an old review of files reviewed whole, no files at all.
-
 use std::any::Any;
 use std::fmt;
 

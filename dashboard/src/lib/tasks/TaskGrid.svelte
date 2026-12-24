@@ -10,40 +10,27 @@
   import { groupPagesKey, listSource } from './list-source.svelte';
   import { loadMore } from './load-more';
 
-  // The List loads only what it shows (ATM-1235): atm's facets of the filters on say its groups and their counts, and
-  // each group asks atm for its own tasks, a page at a time, as it is shown and scrolled (the source is driven by the
-  // view panel, shell/ViewPanel.svelte, as the Filters' counts read it too). A remote project's atm is asked only once
-  // it is known to page (`dashboard.viewsFit`, ATM-1243). The order and the groups are part of the project's saved view
-  // (dashboard state). Grouped by sprint (T-323), the List is the planning view: the active sprint, the planned ones in
-  // order, the backlog, the closed ones folded. That applies where it shows more than one sprint; one sprint's tasks
-  // are listed as they are.
   const groupBy = $derived(dashboard.listGroups);
-  // Pages are asked for only while the List is shown: its tab, or `asked` where a page shows it as its own (the
-  // inbox's, ATM-1240); hidden, it keeps those it has
   let { asked }: { asked?: boolean } = $props();
   const asking = $derived(dashboard.viewsFit === 'compatible' && (asked ?? dashboard.tab === 'list'));
   const facets = $derived(shownFacets(listSource.facets, dashboard.includeArchived));
   const sprints = $derived(
     sprintsSelected(sprintSelection(dashboard.view.filters.sprint, dashboard.sprints), dashboard.sprints),
   );
-  // The values of the grouping's own filter, as it applies: a group the filters narrow lists only those
   const selected = $derived.by((): ReadonlySet<string> => {
     if (groupBy === 'sprint') return sprints;
     if (groupBy === 'label' || groupBy === 'component') return dashboard.view.filters[groupBy];
     return new Set();
   });
 
-  // Its groups, each asking atm for its own tasks
   const groups = $derived<PagedGroup[]>(
     pagedGroups(facets, groupBy, selected, dashboard.sprints, dashboard.vocab, dashboard.components),
   );
-  // A closed sprint still holding open tasks (reopened after it closed) doesn't fold away with the others (T-323)
   const leftover = (g: PagedGroup) =>
     (dashboard.tally?.working.sprints.find((s) => s.sprint === g.key)?.open_in_closed ?? 0) > 0;
   const open = $derived(groups.filter((g) => g.sprint?.state !== 'closed' || leftover(g)));
   const closed = $derived(groups.filter((g) => g.sprint?.state === 'closed' && !leftover(g)));
   const nothing = $derived(!!listSource.facets && facets.reduce((n, f) => n + f.matching, 0) === 0);
-  // Cards name their sprint when the list shows several and doesn't group by them
   const showSprint = $derived(groupBy !== 'sprint' && severalSprints(facets, sprints));
   const tasksText = (n: number) => `${n} ${n === 1 ? 'task' : 'tasks'}`;
 </script>

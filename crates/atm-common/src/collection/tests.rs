@@ -58,7 +58,6 @@ fn the_inbox_has_no_claims_sprints_reviews_or_types_and_only_a_person_changes_it
     );
 }
 
-/// Each feature the tasks have and the inbox hasn't: the tasks pass, the inbox is refused by name
 #[test]
 fn a_rule_requires_its_feature_of_the_collection() {
     let features = [
@@ -79,7 +78,6 @@ fn a_rule_requires_its_feature_of_the_collection() {
     }
 }
 
-/// A person, or no one named, passes either rule; an agent only where anyone may
 #[test]
 fn a_person_only_rule_refuses_an_agent_alone() {
     let agent = crate::Actor::from("claude:0f56a916");
@@ -102,7 +100,6 @@ fn a_person_only_rule_refuses_an_agent_alone() {
     );
 }
 
-/// The tasks are edited whatever their status; the inbox's items only while open (todo or active, or no status)
 #[test]
 fn a_finished_task_is_edited_only_where_the_window_is_always() {
     assert_eq!(Collection::Tasks.policy().edit_window, EditWindow::Always);

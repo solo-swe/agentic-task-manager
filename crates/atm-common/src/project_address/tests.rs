@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use super::{FILE_SCHEME, ProjectAddress};
 use crate::Error;
 
-/// Each way an address is written, read as its scheme and location
 #[test]
 fn an_address_is_a_scheme_and_a_location_and_a_plain_path_is_a_folders() {
     for (text, scheme, location, shown) in [
@@ -66,8 +65,6 @@ fn only_a_file_address_has_a_folder() {
     assert_eq!(ProjectAddress::parse("memory:app").unwrap().folder(), None);
 }
 
-/// A folder of several parts is addressed as atm writes a path, `/` between every part, so the address a workspace
-/// keeps and shows is the same on every platform (T-480, ATM-995)
 #[test]
 fn a_folders_address_has_its_path_as_atm_writes_one() {
     let base = crate::test_dir::TestDir::new();
@@ -89,7 +86,6 @@ fn nothing_or_a_scheme_with_nothing_after_it_is_no_address() {
     }
 }
 
-/// What isn't a scheme is part of a path: one letter (a drive), a capital, a first character that isn't a letter
 #[test]
 fn what_isnt_a_scheme_is_read_as_a_path() {
     for text in ["c:/app", "Memory:app", "1x:app", "my_scheme:app", ":app"] {

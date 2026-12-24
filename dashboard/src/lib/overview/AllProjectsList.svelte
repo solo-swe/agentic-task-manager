@@ -1,9 +1,4 @@
 <script lang="ts">
-  // All's List (ATM-752, docs/sidebar-overhaul-design.md §1: the Tasks item's List for All projects): the Omniboard's
-  // tasks as a list, grouped by their column, a row per task with its project. The same tasks as the board (each
-  // project's summary: what is ready, at work, waiting and done lately, in the active sprints or all of them), the same
-  // search and options, but no cap per column: every card the summaries carry, and "+ N more" for what they leave out
-  // (they carry a project's first cards of each column). A row opens the task's details over the list, as a card does.
   import { allBoard, cardStatus, type AllBoardCard } from '../allboard';
   import { featureOn } from '../customization';
   import { customization } from '../customization.svelte';
@@ -22,12 +17,10 @@
   let { projects }: { projects: ProjectEntry[] } = $props();
 
   const search = boardSearch(() => projects);
-  // The board's columns without its cap: each a group of rows, with what the summaries leave out ("+ N more")
   const groups = $derived(
     allBoard(projects, Infinity, search.match, dashboard.boardScope).filter((g) => g.cards.length || g.more.length),
   );
   const tasksText = (n: number) => `${n} ${n === 1 ? 'task' : 'tasks'}`;
-  // Each project's color (ATM-795), as on the board: its chip's monogram
   const colors = $derived(
     projectColors(
       projects.map((p) => p.id),

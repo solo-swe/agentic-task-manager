@@ -73,7 +73,6 @@ describe('ProjectSelector', () => {
     expect([...container.querySelectorAll('[role=option]')].map((o) => o.getAttribute('data-id'))).toEqual(['b']);
     await fireEvent.keyDown(filter, { key: 'Enter' });
     expect(location.pathname).toBe('/projects/b');
-    // Bits UI's popover (T-431) closes once its layer has let go of the page
     await vi.waitFor(() => expect(container.querySelector('#project-menu')).toBeNull());
   });
 
@@ -88,10 +87,8 @@ describe('ProjectSelector', () => {
     await fireEvent.keyDown(filter, { key: 'ArrowDown' });
     expect(highlighted()).toBe('b');
     expect(filter).toHaveAttribute('aria-activedescendant', 'project-option-b');
-    // The gone project is passed over: the next is All Projects
     await fireEvent.keyDown(filter, { key: 'ArrowDown' });
     expect(highlighted()).toBe('overview');
-    // The current project stays the selected one whatever is highlighted
     expect(container.querySelector('[data-id="a"]')).toHaveAttribute('aria-selected', 'true');
     expect(container.querySelector('[data-id="overview"]')).toHaveAttribute('aria-selected', 'false');
   });
@@ -110,7 +107,6 @@ describe('ProjectSelector', () => {
     expect([...container.querySelectorAll('[role=option]')].map((o) => o.getAttribute('data-id'))).toEqual([
       'overview',
     ]);
-    // A click as the browser sends it: Bits UI's Combobox selects on the pointer's events (ATM-745)
     const overview = container.querySelector('[data-id="overview"]')!;
     await fireEvent.pointerDown(overview, { pointerType: 'mouse' });
     await fireEvent.pointerUp(overview, { pointerType: 'mouse' });

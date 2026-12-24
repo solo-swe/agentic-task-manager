@@ -4,10 +4,6 @@
   import { dashboard } from '../state.svelte';
   import { safeUrl } from '../url';
 
-  // The releases (SR-7.5): each with its sprints, its tasks by stage, its PR and state, and the notes draft to copy,
-  // as atm serves them with the tasks (ATM-720): over the whole history (archived tasks too), whatever the filters, as
-  // a release ships all its tasks. The open ones first; the released ones fold into one row (T-323), newest first when
-  // opened, as closed sprints do. Archived releases aren't shown.
   const parts = $derived(splitReleases(dashboard.releases));
   const shown = $derived(parts.open.length + parts.released.length);
   const folded = $derived(parts.released.length >= 2);

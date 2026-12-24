@@ -1,5 +1,3 @@
-// The quick add's system-wide shortcut in the atm app (ATM-1173): Settings reads it and sets another; the app registers
-// it and keeps it for the next start (app/src-tauri/src/quick_add.rs). The browser has none.
 import { invoke } from '@tauri-apps/api/core';
 
 /** A shortcut set, as the app gives it back (`control+alt+Space`), or why the app wouldn't set it */

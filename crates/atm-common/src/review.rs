@@ -1,6 +1,3 @@
-//! A review and what it is made of (docs/code-review-design.md §3.2 to §3.6). Plain data: what may change it, and how,
-//! is atm-review's rules'.
-
 use serde::{Deserialize, Serialize};
 
 mod edits;
@@ -74,23 +71,16 @@ pub enum Status {
     Closed,
 }
 
-// Its TypeScript type: the names atm writes, never the old `open` it still reads (ATM-1199)
 const _: () = {
     #[derive(Serialize, specta::Type)]
     #[serde(rename = "Status", rename_all = "snake_case")]
     #[expect(dead_code, reason = "only its type is read, for TypeScript")]
     enum ServedStatus {
-        /// The author is still putting it together; not waiting on anyone.
         Draft,
-        /// Waiting on the reviewers: *Waiting for review* (ATM-613). An *open* review is any not decided yet.
         Waiting,
-        /// The change is being made; reviewers comment as it grows (§3.5).
         Live,
-        /// Sent back for fixes.
         ChangesRequested,
-        /// Approved, every top-level comment resolved.
         Approved,
-        /// Ended without approval (abandoned, replaced).
         Closed,
     }
 
@@ -263,39 +253,24 @@ pub struct Review {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RoundKind {
     /// A commit range.
-    Range {
-        /// The commit it starts from.
-        base: String,
-        /// The commit it ends at.
-        head: String,
-    },
+    Range { base: String, head: String },
     /// The review's own commits of a range (ATM-786): `base..head` held commits of other work too (another task's,
     /// made on the same branch meanwhile), so the round is the round before's files with only `commits` applied, its
     /// diff from the round before to that. Its tree is rebuilt from the round before's, never `head`'s, which has the
     /// other work in it.
     Commits {
-        /// The commit it starts from: where the round before ended.
         base: String,
-        /// The commit it ends at.
         head: String,
-        /// The commits of `base..head` it is made of, oldest first: all but other work's (a commit whose message names
-        /// another task and none of the review's).
         commits: Vec<String>,
     },
     /// The working tree against a commit: uncommitted changes, or a live review's checkpoint (§3.5).
-    Working {
-        /// The commit it is against.
-        base: String,
-    },
+    Working { base: String },
     /// Files as they are, reviewed whole (a plan, a design), as if added.
     Files,
     /// One commit, its diff never stored but derived (ADR-018 §4.1, ATM-1071): from where the round before ended, or
     /// from the review's baseline for round 1, to `commit`.
     Commit {
-        /// The head of the work when the round was made.
         commit: String,
-        /// The version of how atm computes its diff (ADR-018 §3's recipe version): a diff computed another way is a
-        /// new version, so a round made before it is shown as it was.
         version: std::num::NonZeroU32,
     },
 }
@@ -365,10 +340,7 @@ pub enum FileStatus {
     /// Gone.
     Deleted,
     /// Moved, from this path.
-    Renamed {
-        /// Where it was.
-        from: String,
-    },
+    Renamed { from: String },
 }
 
 /// A file a round changed.
@@ -461,7 +433,6 @@ pub struct BlameOrigin {
     pub line: std::num::NonZeroU32,
 }
 
-/// [`BlameOrigin`] as JSON has it: its parts as text and a number.
 #[derive(Serialize, Deserialize, specta::Type)]
 #[serde(rename = "BlameOrigin")]
 struct BlameOriginJson {
@@ -481,7 +452,6 @@ impl Serialize for BlameOrigin {
     }
 }
 
-// Its TypeScript type: the JSON it is written as
 impl specta::Type for BlameOrigin {
     fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
         <BlameOriginJson as specta::Type>::definition(types)
@@ -578,7 +548,6 @@ impl ReviewVersion {
     /// Read one written as [`std::fmt::Display`] writes it; none for anything else.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
-        // Hexadecimal digits only: `from_str_radix` would take a leading `+` too
         (text.len() == 16 && text.bytes().all(|b| b.is_ascii_hexdigit()))
             .then(|| u64::from_str_radix(text, 16).ok())
             .flatten()
@@ -598,7 +567,6 @@ impl Serialize for ReviewVersion {
     }
 }
 
-// Its TypeScript type: its text
 impl specta::Type for ReviewVersion {
     fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
         <String as specta::Type>::definition(types)
@@ -609,7 +577,6 @@ impl Review {
     /// Its version: what it holds now, hashed ([`ReviewVersion`]).
     #[must_use]
     pub fn version(&self) -> ReviewVersion {
-        // A review is plain data: it always serializes
         ReviewVersion::of_bytes(&serde_json::to_vec(self).unwrap_or_default())
     }
 
@@ -668,10 +635,8 @@ mod tests {
         Status::Closed,
     ];
 
-    /// ATM-681: each group of statuses, over every status
     #[test]
     fn the_groups_of_statuses_decided_waiting_on_reviewers_and_in_play() {
-        // (status, ended, a decision, waits on its reviewers, in play)
         let groups: Vec<(&str, bool, bool, bool, bool)> = ALL
             .iter()
             .map(|s| {
@@ -711,7 +676,6 @@ mod tests {
                 ("closed", true),
             ]
         );
-        // The name is the one serde writes and reads
         for status in ALL {
             let written = serde_json::to_value(status).unwrap();
             assert_eq!(written, status.name());
@@ -720,7 +684,6 @@ mod tests {
         assert_eq!(ALL, Status::EVERY);
     }
 
-    /// ATM-613: a review an earlier atm wrote as `open` reads as waiting, and is written as `waiting`
     #[test]
     fn open_as_an_earlier_atm_wrote_it_reads_as_waiting() {
         let read: Status = serde_json::from_value(serde_json::json!("open")).unwrap();
@@ -728,7 +691,6 @@ mod tests {
         assert_eq!(serde_json::to_value(read).unwrap(), "waiting");
     }
 
-    /// ATM-613: `open` in a filter is every review not decided yet; another name, its own status
     #[test]
     fn open_in_a_filter_is_every_status_not_decided_and_another_name_its_own() {
         assert_eq!(
@@ -783,8 +745,6 @@ mod tests {
         );
     }
 
-    /// Where a round ends in commits: a range's or own commits' head, a commit round's commit; a working copy or files
-    /// none
     #[test]
     fn a_round_ends_at_its_head_or_its_commit_or_at_no_commit() {
         let kinds = [
@@ -806,12 +766,10 @@ mod tests {
         ];
         let ends: Vec<Option<&str>> = kinds.iter().map(RoundKind::end_commit).collect();
         assert_eq!(ends, [Some("b"), Some("c"), Some("d"), None, None]);
-        // Where each is in history: the working tree's change is on its base
         let points: Vec<Option<&str>> = kinds.iter().map(RoundKind::history_point).collect();
         assert_eq!(points, [Some("b"), Some("c"), Some("d"), Some("a"), None]);
     }
 
-    /// ATM-659: a round's commits reach git, and `rounds/N.json` is anyone's to write: full object IDs only
     #[test]
     fn a_rounds_commits_are_full_object_ids_or_it_is_refused() {
         let sha = "0123456789abcdef0123456789abcdef01234567";
@@ -862,7 +820,6 @@ mod tests {
                 "head \"HEAD\"",
             ),
             (
-                // ATM-786: each of a round's own commits reaches git too
                 RoundKind::Commits {
                     base: sha.into(),
                     head: sha.into(),
@@ -955,7 +912,6 @@ mod tests {
         }
     }
 
-    /// Two chains: c1 (open) with c2, and under c2 c3; c4 (resolved); then c5 (open) in the second.
     fn review() -> Review {
         let chain = |id: &str, comments| Chain {
             id: ChainId(id.into()),
@@ -1040,7 +996,6 @@ mod tests {
         assert_eq!(ids(review().open_comments()), ["c1", "c5"]);
     }
 
-    /// ATM-1147: the chain a comment is in, at any depth
     #[test]
     fn a_comments_chain_is_found_at_any_depth() {
         let review = review();
@@ -1056,7 +1011,6 @@ mod tests {
         }
     }
 
-    /// ATM-1147: FNV-1a's published values, so a version is the same in every build and process
     #[test]
     fn a_version_is_fnv_1a_of_the_bytes_written_as_16_hex_digits() {
         for (bytes, written) in [
@@ -1072,7 +1026,6 @@ mod tests {
                 serde_json::json!(written)
             );
         }
-        // Leading zeros are written
         assert_eq!(ReviewVersion(0xab).to_string(), "00000000000000ab");
         for bad in [
             "",
@@ -1085,7 +1038,6 @@ mod tests {
         }
     }
 
-    /// ATM-1147: a review's version is the same for the same review and moves with any part of it
     #[test]
     fn a_reviews_version_moves_with_any_change_to_it() {
         let first = review();

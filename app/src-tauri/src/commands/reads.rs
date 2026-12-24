@@ -1,6 +1,3 @@
-//! The reads: the workspaces, projects, tasks, claims, worktrees, documents, files and logos, each the same atm-lib
-//! call as its REST route (I27); and the plain functions both use.
-
 use atm_common::document::{Document, DocumentList};
 use atm_common::{Collection, DocumentPath, ObjectId, ProjectId, WorkspaceId};
 use atm_lib::Workspaces;
@@ -27,8 +24,6 @@ use tauri::State;
 use super::reviews::review_ref;
 use super::state::{AppError, AppState, FileData, ReloadAnswer, ReviewFilters, TaskFilters};
 
-/// A revision the page names (`at`): none when it names none; one that isn't an object ID is `Invalid`, as the
-/// route answers it. Parsed here rather than by the command's arguments, which would lose the refusal's kind.
 fn revision(at: Option<&str>) -> Result<Option<ObjectId>, AppError> {
     Ok(at
         .filter(|a| !a.is_empty())
@@ -93,10 +88,6 @@ pub fn fresh_tasks(
     member_tasks(&workspaces.workspace(w)?.member(p)?, filters, known)
 }
 
-/// [`fresh_tasks`] of a workspace's project, `member`.
-///
-/// # Errors
-/// Task data too large, a filter naming no such sprint or release.
 fn member_tasks(
     member: &Member,
     filters: TaskFilters,
@@ -179,7 +170,6 @@ pub fn stats_of(
     to: Option<f64>,
 ) -> Result<ProjectStats, AppError> {
     #[allow(clippy::cast_possible_truncation)]
-    // reason: ms since 1970 from the page, far inside i64
     let ms = |t: Option<f64>| t.filter(|v| v.is_finite()).map(|v| v as i64);
     let (from, to) = (ms(from), ms(to));
     if let (Some(f), Some(t)) = (from, to)
@@ -292,7 +282,6 @@ pub fn task_of(
         .task_detail(collection, key)?)
 }
 
-/// How many revisions `task_changes` lists unless asked, and the most it lists, as the route's `limit`.
 const REVISIONS: u32 = 10;
 const MAX_REVISIONS: u32 = 100;
 

@@ -1,6 +1,3 @@
-//! What listing and changing a workspace's projects gives back: the list with what was read then, and what an
-//! addition, a removal or a pruning did. Each says where a file atm couldn't use was moved (`damaged`), when one was.
-
 use serde::Serialize;
 
 use crate::ProjectEntry;

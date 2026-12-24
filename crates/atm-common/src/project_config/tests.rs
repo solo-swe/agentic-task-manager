@@ -1,5 +1,3 @@
-//! A project's configuration: its values as given, where the project is, and the keys of a file atm doesn't know.
-
 use std::path::{Path, PathBuf};
 
 use super::*;
@@ -22,7 +20,6 @@ fn a_project_is_where_its_opener_says() {
     assert_eq!(ProjectConfig::default().root(), None);
     let here = ProjectConfig::default().at(Path::new("/work/app"));
     assert_eq!(here.root(), Some(PathBuf::from("/work/app")));
-    // Said again: the last place
     assert_eq!(
         here.at(Path::new("/work/other")).root(),
         Some(PathBuf::from("/work/other"))

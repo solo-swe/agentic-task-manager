@@ -1,7 +1,3 @@
-//! The record and its items, without sidedb: the items a record is kept as, each decoded as what it is, the record
-//! assembled from them again, and the writes a change needs (only the items whose value changed: fields set and unset,
-//! links made and taken away, items created and deleted).
-
 use std::collections::HashMap;
 
 use atm_common::{ProjectRecord, Vocabulary};
@@ -14,12 +10,10 @@ fn record(document: Value) -> ProjectRecord {
     serde_json::from_value(document).unwrap()
 }
 
-/// A scalar as JSON, to compare
 fn json_of(scalar: &Scalar) -> Value {
     from_scalar(scalar).unwrap()
 }
 
-/// An item's fields from a JSON object
 fn fields(value: &Value) -> BTreeMap<String, Scalar> {
     match to_scalar(value).unwrap() {
         Scalar::Map(fields) => fields,
@@ -27,7 +21,6 @@ fn fields(value: &Value) -> BTreeMap<String, Scalar> {
     }
 }
 
-/// A line as sidedb's import reads it
 fn line(line: &ImportLine) -> Value {
     serde_json::to_value(line).unwrap()
 }
@@ -44,7 +37,6 @@ fn link_id(n: usize) -> LinkId {
     format!("01900000-0000-7000-9000-{n:012}").parse().unwrap()
 }
 
-/// `test` given `record` with its vocabulary.
 fn in_context<T>(record: &ProjectRecord, test: impl FnOnce(RecordContext) -> T) -> T {
     let vocabulary = Vocabulary::of_record(record).unwrap();
     test(RecordContext {
@@ -53,7 +45,6 @@ fn in_context<T>(record: &ProjectRecord, test: impl FnOnce(RecordContext) -> T) 
     })
 }
 
-/// The items `record` is kept as, as if stored and read back, numbered from 1 in the record's order
 fn stored(record: &ProjectRecord) -> ProjectItems {
     in_context(record, |context| {
         let wanted = record_items(record).unwrap();
@@ -82,7 +73,6 @@ fn stored(record: &ProjectRecord) -> ProjectItems {
     })
 }
 
-/// What `items`, written for `before`, need to hold `after`
 fn plan_of(items: &ProjectItems, before: &ProjectRecord, after: &ProjectRecord) -> WritePlan {
     in_context(before, |stored| {
         in_context(after, |after| {
@@ -222,7 +212,6 @@ fn a_record_is_written_as_the_creates_it_needs_its_links_to_new_items_later() {
     assert!(ops_of(&lines[1]).contains(&"set_text"), "{lines:?}");
 }
 
-/// Only the items whose value changed are written: here the task changed and the task deleted
 #[test]
 fn a_change_writes_only_what_it_changed_sets_unsets_links_unlinks_and_deletes() {
     let before = record(base());
@@ -248,8 +237,6 @@ fn a_change_writes_only_what_it_changed_sets_unsets_links_unlinks_and_deletes() 
     );
 }
 
-/// A task's own value unchanged, but the fields the store works out for it changed (a new key): each task's key is
-/// written, and nothing else of it
 #[test]
 fn a_new_key_rewrites_each_tasks_key_and_nothing_else_of_it() {
     let before = record(base());
@@ -339,7 +326,6 @@ fn entries_and_tasks_the_store_cant_key_are_refused() {
         refused(json!({"meta": {"statuses": [{"label": "x"}]}, "tasks": []}))
             .contains("statuses holds an entry without an id")
     );
-    // A sprint or a release without its ID is none the record holds (ATM-1191)
     let unread =
         record(json!({"meta": {"sprints": [{"goal": "x"}], "releases": [3]}, "tasks": []}));
     assert_eq!(record_items(&unread).unwrap().len(), 1, "the project alone");
@@ -349,7 +335,6 @@ fn entries_and_tasks_the_store_cant_key_are_refused() {
     );
 }
 
-/// A malformed value reads as missing, as a task file's: the item is still the project's settings
 #[test]
 fn a_malformed_value_reads_as_missing() {
     let held = fields(&json!({"format": "not a number"}));
@@ -364,7 +349,6 @@ fn a_malformed_value_reads_as_missing() {
     );
 }
 
-/// Statuses are items of their collection, in their places, and come back as the record's statuses
 #[test]
 fn statuses_are_kept_in_their_places_with_their_collection() {
     let record = record(json!({
@@ -392,7 +376,6 @@ fn statuses_are_kept_in_their_places_with_their_collection() {
     });
 }
 
-/// A task whose status the vocabulary doesn't know is held with its ID alone, and read back as it was
 #[test]
 fn a_status_the_vocabulary_doesnt_know_is_held_without_a_kind() {
     let record = record(json!({"tasks": [{"id": "T-1", "status": "nowhere"}]}));
@@ -407,8 +390,6 @@ fn a_status_the_vocabulary_doesnt_know_is_held_without_a_kind() {
     });
 }
 
-/// ADR-019: an item's collection is its own field for a task, a status and the settings, `tasks` without one or with
-/// one this atm can't read; a sprint and a release are the tasks', whatever they hold
 #[test]
 fn an_items_collection_is_its_own_field_or_the_tasks() {
     let inbox = fields(&json!({"collection": "inbox"}));

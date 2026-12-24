@@ -1,9 +1,3 @@
-//! A machine's connection (ATM-1035, docs/remote-access-design.md §5.3): one per machine, opened on first use and kept
-//! for the runtime's life, through which the app's remote projects (and `atm machine`) send their REST requests to
-//! `atm service` there. Here: the connection a front end works with, the runtime's way to open one, which states and
-//! failures there are and their words for the user, and how a machine is reached over `ssh`. Talking to corridor is
-//! `remote/corridor_client.rs`'s.
-
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -74,7 +68,10 @@ pub trait MachineLink: Send + Sync {
 /// A subscription's updates from a machine, in order; dropping it ends it there.
 pub trait RemoteEvents: Send {
     /// The next update, or none once the subscription has ended (the server ended or refused it).
-    #[allow(clippy::type_complexity)] // reason: corridor's answer, spelled out rather than an alias
+    #[allow(
+        clippy::type_complexity,
+        reason = "corridor's answer, spelled out rather than an alias"
+    )]
     fn next(
         &mut self,
     ) -> Pin<
@@ -118,7 +115,6 @@ impl RemoteWatch {
     }
 }
 
-/// `id` as the protocol carries it.
 fn remote_id(id: &str) -> Result<RemoteId> {
     RemoteId::new(id).map_err(|e| refusal(&e))
 }
@@ -268,7 +264,6 @@ impl LinkState {
         use ::corridor::State as S;
         match state {
             _ if connected => Self::Connected,
-            // The bridge runs there and waits for atm service's answer (corridor 1.0): still connecting, to the user
             S::Connecting | S::WaitingForRemoteSide | S::Connected(_) => Self::Connecting,
             S::Installing {
                 attempt,
@@ -338,13 +333,11 @@ impl LinkState {
             Self::AwaitingApproval { .. } => {
                 format!("Approve the connection to {machine} in your browser")
             }
-            // Due now, or past due when told (ATM-1055): not "in 0 s"
             Self::Reconnecting { retry_in: 0, .. } => format!("{machine} offline · retrying…"),
             Self::Reconnecting { retry_in, .. } => {
                 format!("{machine} offline · retrying in {retry_in} s")
             }
             Self::Offline => format!("{machine} offline · waiting for the network"),
-            // Nothing at atm's socket: atm not installed there looks the same (ATM-1060)
             Self::EndpointUnavailable => format!(
                 "atm isn't running on {machine}: install atm there if it isn't, then run atm service start there \
                  (atm service install starts it at every login)"
@@ -505,7 +498,6 @@ impl RemoteRequest {
     }
 }
 
-/// Why a value can't be carried, as atm's error: past a limit, too large; else invalid.
 fn refusal(error: &ProtocolError) -> Error {
     match error {
         ProtocolError::PathTooLong(_)
@@ -577,7 +569,6 @@ pub fn tell_states(
     Subscription::new(TaskEnd(telling))
 }
 
-/// Ends its task when dropped.
 struct TaskEnd(tokio::task::JoinHandle<()>);
 
 impl Drop for TaskEnd {
@@ -603,7 +594,6 @@ impl LinkState {
         )
     }
 
-    /// Whether it is still on its way (connected, connecting, installing): a call lost under it hasn't been told why.
     fn underway(&self) -> bool {
         matches!(
             self,
@@ -762,8 +752,6 @@ pub fn ssh_destination(machine: &Machine) -> Result<String> {
     let user = machine.user().map(|user| format!("{}@", user.as_str()));
     let user = user.as_deref().unwrap_or("");
     Ok(match machine.port().map(std::num::NonZeroU16::get) {
-        // Another port is part of the destination, as an ssh URI (corridor 1.0, OpenSSH 7.7 on): an IPv6 address in
-        // brackets there; on 22, or none, ssh's own form, so the user's ~/.ssh/config says the rest
         Some(port) if port != 22 && host.contains(':') => format!("ssh://{user}[{host}]:{port}"),
         Some(port) if port != 22 => format!("ssh://{user}{host}:{port}"),
         _ => format!("{user}{host}"),

@@ -42,13 +42,9 @@ import {
 } from '../../src/lib/customization';
 import { ALL_TABS, PROJECT_TABS } from '../../src/lib/tabs';
 
-// The user's customization (lib/customization.ts, ATM-903, ATM-905): read as atm reads it, and the changes Settings
-// makes
-
 const view = <T extends string>(entries: [T, boolean][]): ViewTab<T>[] =>
   entries.map(([tab, shown]) => ({ tab, shown }));
 const tabs = (v: readonly ViewTab[]) => v.map((t) => t.tab);
-/** The chips as `name:look`, those shown only */
 const showing = (chips: readonly CardChip[]) => shownChips(chips).map((c) => `${c.chip}:${c.look}`);
 
 describe('the defaults and Show everything', () => {
@@ -59,10 +55,8 @@ describe('the defaults and Show everything', () => {
     expect(tabs(c.project_view)).toEqual(PROJECT_TABS);
     expect(tabs(c.all_projects_view)).toEqual(ALL_TABS);
     expect(c.timeline_strip).toBe(false);
-    // Cards: the priority only, as text; every chip listed in its order
     expect(showing(c.card_chips)).toEqual(['priority:text']);
     expect(c.card_chips.map((x) => x.chip)).toEqual(CARD_CHIPS);
-    // The pills plain information, not buttons
     expect(c.pills).toBe('basic');
   });
 
@@ -76,9 +70,7 @@ describe('the defaults and Show everything', () => {
   });
 });
 
-// ATM-964 (docs/settings-page-design.md §3.4): the features, what the dashboard has
 describe('the features', () => {
-  /** `c` with only `on` switched on */
   const only = (...on: Feature[]): Customization => ({
     ...defaultCustomization(),
     features: FEATURES.map((feature) => ({ feature, on: on.includes(feature) })),
@@ -97,13 +89,11 @@ describe('the features', () => {
         { feature: 'inbox', on: true },
         { feature: 'inbox', on: false },
         { feature: 'roadmap', on: true },
-        // A feature an older atm had, now a tab only (ATM-964): one this atm doesn't know
         { feature: 'dependencies', on: true },
         { feature: 'activity', on: 'yes' },
         'progress',
       ],
     });
-    // Reviews, not named, was always on before its switch (ATM-1119)
     expect(onNames(read)).toEqual(['reviews', 'inbox']);
     expect(read.features.map((f) => f.feature)).toEqual(FEATURES);
     expect(onNames(readCustomization({ pills: 'hidden' }))).toEqual(FEATURES);
@@ -111,9 +101,7 @@ describe('the features', () => {
     expect(onNames(readCustomization({ features: [{ feature: 'reviews', on: false }] }))).toEqual([]);
   });
 
-  // ATM-1119: the review mode new projects start with
   it('new projects’ review mode: read by name, else none; the chosen one only while Review is on', () => {
-    // Not chosen: async, as new projects were before; a new user's Review is off, so none
     expect(defaultCustomization().new_project_review).toBe('async');
     expect(newProjectReview(defaultCustomization())).toBe('none');
     for (const mode of ['none', 'async', 'blocker', 'batch'] as const)
@@ -123,7 +111,6 @@ describe('the features', () => {
     const chosen = { ...everything(), new_project_review: 'blocker' as const };
     expect(newProjectReview(chosen)).toBe('blocker');
     expect(newProjectReview(withFeature(chosen, 'reviews', false))).toBe('none');
-    // Show everything and Back to the defaults keep it, as they keep the features
     expect(resetView(chosen, defaultCustomization()).new_project_review).toBe('blocker');
   });
 
@@ -141,7 +128,6 @@ describe('the features', () => {
     expect(switchOn(only('activity'), 'activity')).toBe(true);
   });
 
-  // A tab that is only a tab has no feature: Settings ▸ Tabs alone shows or hides it (ATM-964)
   it.each([
     ['project', 'kanban', null],
     ['project', 'list', null],
@@ -174,7 +160,6 @@ describe('the features', () => {
         ['inbox', true],
       ]),
     };
-    // The Task List is only a tab: shown as the view says; the Inbox's feature is off
     expect(availableView(c, 'project', c.project_view)).toEqual(
       view([
         ['kanban', true],
@@ -193,7 +178,6 @@ describe('the features', () => {
       ['projects', false],
     ]);
     expect(availableView(only(), 'all', all)).toEqual(view([['projects', true]]));
-    // Its place stays the user's
     const moved = view<string>([
       ['list', true],
       ['kanban', true],
@@ -247,7 +231,6 @@ describe('the features', () => {
   it('Header and tabs’ Show all shows every tab, and nothing else', () => {
     const c = { ...only('inbox'), pills: 'hidden' as const };
     const all = everything();
-    // The pills, chips, strip (Features’) and features are left as they were
     expect(withEveryTab(c)).toEqual({ ...c, project_view: all.project_view, all_projects_view: all.all_projects_view });
   });
 
@@ -339,7 +322,6 @@ describe('readCustomization', () => {
       all_projects_view: 'all',
       timeline_strip: 'yes',
     });
-    // Kept before features were: every feature on (ATM-964)
     expect(read).toEqual({ ...defaultCustomization(), features: everything().features });
   });
 });
@@ -424,7 +406,6 @@ describe('a view’s changes', () => {
     });
     expect(firstProjectTab(c)).toBe('timeline');
     expect(firstProjectTab(everything())).toBe(PROJECT_TABS[0]);
-    // The Timeline's feature off: the next one shown
     expect(firstProjectTab(withFeature(c, tabFeature('project', 'timeline')!, false))).toBe('list');
   });
 
@@ -504,7 +485,6 @@ describe('the cards’ chips’ changes', () => {
       { chip: 'labels', shown: true, look: 'color' },
       { chip: 'components', shown: false, look: 'text' },
     ]);
-    // A row naming no chip adds none
     expect(withChipRows(chips, [{ tab: 'estimate' as never, shown: true }])).toEqual([]);
   });
 

@@ -1,29 +1,19 @@
-//! The rules of components (docs/sprints-and-releases-design.md §2, SR-2.7):
-//! the parts of a project (`meta.components`, each with globs over its files), the components a task's files suggest,
-//! and the IDs a task may name. Listing, defining and changing them is atm-lib's.
-
 use crate::error::{Error, Result};
 use crate::ids::{ComponentId, ProjectPath};
 use crate::quote::quoted;
 use crate::vocabulary::Vocabulary;
 
-/// One piece of a glob.
 #[derive(Debug)]
 enum Piece {
-    /// `*`: any run of characters, `/` included.
     Star,
-    /// `?`: any one character.
     One,
-    /// `[…]` (`[!…]` negated): one character of the set, its ranges included.
     Class {
         negated: bool,
         items: Vec<(char, char)>,
     },
-    /// Any other character, as itself.
     Literal(char),
 }
 
-/// The pieces of a glob. A `[` without its `]` is a plain `[`.
 fn pieces(glob: &str) -> Vec<Piece> {
     let chars: Vec<char> = glob.chars().collect();
     let mut out = Vec::new();
@@ -63,7 +53,6 @@ fn pieces(glob: &str) -> Vec<Piece> {
                 let mut k = 0;
                 while k < set.len() {
                     if k + 2 < set.len() && set[k + 1] == '-' {
-                        // A range; one backwards matches nothing
                         if set[k] <= set[k + 2] {
                             items.push((set[k], set[k + 2]));
                         }
@@ -98,7 +87,6 @@ pub fn glob_matches(text: &str, glob: &str) -> bool {
     let pieces = pieces(glob);
     let text: Vec<char> = text.chars().collect();
     let (mut p, mut t) = (0, 0);
-    // The last star seen, and where in the text it started matching: the place to try again from
     let mut retry: Option<(usize, usize)> = None;
     while t < text.len() {
         match pieces.get(p) {

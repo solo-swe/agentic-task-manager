@@ -1,6 +1,3 @@
-//! The stats route on a project in memory: the slice and the period read from the query, atm-lib's figures answered
-//! untagged, and the refusals by their kind.
-
 use atm_lib::workspaces::{MAX_SERVED_BYTES, StoreStamp};
 use axum::http::StatusCode;
 use serde_json::json;
@@ -18,12 +15,9 @@ fn the_slice_and_the_period_come_from_the_query() {
         ["ATM-3", "T-1", "T-2"]
     );
     assert_eq!((q.from, q.to), (Some(10), Some(20)));
-    // None given: the whole project, all time; a blank value is no value, as on every route (the dashboard asks for
-    // no slice of none: it shows that no task matches)
     let all = stats_query(&query("")).unwrap();
     assert!(all.tasks.is_none() && all.from.is_none() && all.to.is_none());
     assert_eq!(stats_query(&query("tasks=")).unwrap().tasks, None);
-    // A period of one instant is one
     assert!(stats_query(&query("from=5&to=5")).is_ok());
 }
 

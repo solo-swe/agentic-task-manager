@@ -1,6 +1,3 @@
-//! Rendering a file for the viewer: Markdown as it is, code and text in a fence, an image as itself, anything else
-//! as binary.
-
 use crate::*;
 use atm_common::document::DocumentKind::{Binary, Code, Image, Markdown, Text};
 
@@ -10,7 +7,6 @@ fn a_fence_holds_any_text_with_its_own_last_line_end() {
         ("", None, "```\n```\n"),
         ("x", Some("rust"), "```rust\nx\n```\n"),
         ("x\n", None, "```\nx\n```\n"),
-        // Runs of backticks shorter than three keep the usual fence; three or more get one longer
         ("a `` b\n", None, "```\na `` b\n```\n"),
         ("```\n", None, "````\n```\n````\n"),
         ("` `` ```", None, "````\n` `` ```\n````\n"),
@@ -42,7 +38,6 @@ fn an_image_matches_only_the_bytes_its_type_starts_with() {
         (b"<html></html>", "image/svg+xml", false),
         (&far_svg, "image/svg+xml", false),
         (b"", "image/png", false),
-        // A type the viewer doesn't show matches nothing
         (b"BM", "image/bmp", false),
     ];
     for (data, content_type, matches) in cases {
@@ -101,7 +96,6 @@ fn markdown_is_rendered_as_it_is_and_code_and_text_in_a_fence() {
             2
         )
     );
-    // Text has no language; an empty file no lines
     let text = render("notes.txt", Text, None, b"");
     assert_eq!(
         (text.kind, text.language, text.document.as_str(), text.lines),
@@ -122,7 +116,6 @@ fn a_file_that_isnt_utf8_text_is_rendered_as_a_line_saying_its_binary() {
         (latin1.kind, latin1.document.as_str()),
         (Binary, "*b.md is a binary file: 4 bytes.*\n")
     );
-    // A NUL past what is sniffed doesn't make a file binary
     let mut late = vec![b'a'; DOC_SNIFF_BYTES];
     late.push(0);
     assert_eq!(render("a.txt", Text, None, &late).kind, Text);

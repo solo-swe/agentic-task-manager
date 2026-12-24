@@ -1,7 +1,3 @@
-//! The review store on sidedb: what every store promises (the contract), and its own cases: no database until created,
-//! items it can't read named, its revision moving with each write, its feed, its lock, the author of its writes, and
-//! two replicas' reviews, rounds, chains and comments taken apart settled and kept so.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -29,7 +25,6 @@ fn store_in(repo: InMemoryRepository) -> Store {
     )
 }
 
-/// A store, its database made by its first write
 fn store() -> Store {
     store_in(InMemoryRepository::new())
 }
@@ -113,7 +108,6 @@ fn by() -> Actor {
     Actor::from("claude:A")
 }
 
-/// A review by `by()` of a commit, kept in `store`: the review as kept
 fn keep_review(store: &mut Store, title: &str) -> ReviewModel {
     let review = opened(
         title,
@@ -126,7 +120,6 @@ fn keep_review(store: &mut Store, title: &str) -> ReviewModel {
     store.create_code(review, first).unwrap()
 }
 
-/// A remark `id` by `by()`
 fn remark(id: &str, body: &str) -> CommentContent {
     CommentContent {
         id: CommentId(id.into()),
@@ -137,7 +130,6 @@ fn remark(id: &str, body: &str) -> CommentContent {
     }
 }
 
-/// Chain `chain` started on `review` in `store` with remark `comment`
 fn start(store: &mut Store, review: &ReviewModel, chain: &str, comment: &str) -> ChainRevision {
     store
         .add_chain(
@@ -149,12 +141,10 @@ fn start(store: &mut Store, review: &ReviewModel, chain: &str, comment: &str) ->
         .unwrap()
 }
 
-/// `lines` written to `store`'s database as they are, by no rule of the store's
 fn import_raw(store: &Store, lines: &[ImportLine]) -> Vec<ItemId> {
     store.write(lines).unwrap()
 }
 
-/// A line creating an item of `kind` holding `fields`
 fn created(kind: &'static str, fields: &[(&str, Scalar)]) -> ImportLine {
     ImportLine {
         target: LineTarget::Create(kind),
@@ -168,8 +158,6 @@ fn created(kind: &'static str, fields: &[(&str, Scalar)]) -> ImportLine {
     }
 }
 
-/// A project's reviews have no database until they are first written or followed: until then there are none, and
-/// nothing is created by a read
 #[test]
 fn its_database_is_made_by_its_first_write_or_subscription() {
     let mut store = store();
@@ -183,17 +171,14 @@ fn its_database_is_made_by_its_first_write_or_subscription() {
     keep_review(&mut store, "One");
     assert!(store.repo.database(DEFAULT_DATABASE).is_ok());
     assert_eq!(store.list(&ReviewFilter::default()).unwrap().len(), 1);
-    // Followed before it was written: created to be followed
     let followed = store_in(InMemoryRepository::new());
     drop(followed.subscribe(Arc::new(|| {})).unwrap());
     assert!(followed.db().is_some());
-    // A rewrite recorded first creates it too
     let mut rewritten = store_in(InMemoryRepository::new());
     rewritten.record_rewrite(&rewrite()).unwrap();
     assert_eq!(rewritten.rewrites().unwrap(), [rewrite()]);
 }
 
-/// A rewrite of one commit
 fn rewrite() -> Rewrite {
     Rewrite {
         source: crate::code_review::RewriteSource::Hook {
@@ -207,7 +192,6 @@ fn rewrite() -> Rewrite {
     }
 }
 
-/// Every write moves the revision; a read, or a write refused, doesn't
 #[test]
 fn the_revision_moves_with_each_write() {
     let mut store = store();
@@ -224,15 +208,12 @@ fn the_revision_moves_with_each_write() {
     assert_ne!(store.revision(), one);
 }
 
-/// An item atm can't read is named, never left out without a word: a part as an item, a review whose parts don't make
-/// one as a review it can't read; the rest is read as it is
 #[test]
 fn items_it_cant_read_are_named_and_the_rest_read() {
     let mut store = store();
     let good = keep_review(&mut store, "Good");
     let broken = keep_review(&mut store, "Broken");
     start(&mut store, &broken, "t1", "c1");
-    // Broken's round 1 replaced by one whose commit isn't a full ID: its chain is made in a round it hasn't
     let round = store
         .read(|snapshot| {
             snapshot
@@ -258,7 +239,6 @@ fn items_it_cant_read_are_named_and_the_rest_read() {
             }],
         }],
     );
-    // A review item with no ID
     import_raw(
         &store,
         &[created(REVIEW, &[("title", Scalar::String("?".into()))])],
@@ -307,7 +287,6 @@ fn a_subscription_is_told_of_each_write() {
     drop(subscription);
 }
 
-/// Writes take the store's lock, in its folder
 #[test]
 fn a_store_with_a_lock_folder_writes_under_its_lock() {
     let dir = TestDir::new();
@@ -323,8 +302,6 @@ fn a_store_with_a_lock_folder_writes_under_its_lock() {
     assert_eq!(store.list(&ReviewFilter::default()).unwrap().len(), 1);
 }
 
-/// What sidedb refuses, and a lock folder that can't be made, are said as failures, writing nothing; it names its
-/// database; and nothing an older atm wrote is in a database of reviews
 #[test]
 fn a_refused_write_says_why_and_there_is_nothing_older_to_convert() {
     let mut store = store();
@@ -338,7 +315,6 @@ fn a_refused_write_says_why_and_there_is_nothing_older_to_convert() {
         .to_string();
     assert!(refused.starts_with("the reviews on sidedb: "), "{refused}");
     assert_eq!(store.revision(), before);
-    // Rewrites listed among the reviews' items
     assert_eq!(store.rewrites().unwrap(), []);
     let vcs = atm_vcs::Vcs::new(Arc::new(atm_vcs::MockVersionControl::new()));
     assert_eq!(store.convert_older(&vcs).unwrap(), []);
@@ -361,7 +337,6 @@ fn a_refused_write_says_why_and_there_is_nothing_older_to_convert() {
     let first = round_content(&review, &stored_round(None, "", &by())).unwrap();
     assert!(locked.create_code(review, first).is_err());
     assert_eq!(locked.list(&ReviewFilter::default()).unwrap(), []);
-    // A database of that name that isn't the reviews' (its schema has no rewrites): a rewrite refused
     let mut other = store_in(InMemoryRepository::new());
     let notes = sidedb::SchemaChange::first().kind("note", sidedb::KindSchema::new());
     other
@@ -374,7 +349,6 @@ fn a_refused_write_says_why_and_there_is_nothing_older_to_convert() {
     assert_eq!(other.rewrites().unwrap(), []);
 }
 
-/// A store on a schedule of its own reads and writes as without
 #[test]
 fn a_store_with_a_sync_interval_reads_and_writes_as_without() {
     let mut store = store().syncing_every(Some(SyncInterval::parse("300").unwrap()));
@@ -386,7 +360,6 @@ fn a_store_with_a_sync_interval_reads_and_writes_as_without() {
     );
 }
 
-/// Each change sidedb records is by atm's actor, once the store writes as one
 #[test]
 fn each_write_is_recorded_by_atms_actor() {
     let mut store = store();
@@ -400,7 +373,6 @@ fn each_write_is_recorded_by_atms_actor() {
     }
 }
 
-/// `store`'s replica synced with the others, and read again
 fn sync(store: &mut Store) {
     for (name, report) in store.repo.sync_with(&SyncOptions::new().now()).unwrap() {
         report.unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -409,7 +381,6 @@ fn sync(store: &mut Store) {
     store.snapshot = Mutex::new(ItemSnapshot::default());
 }
 
-/// Two replicas of one database, each with a store, both holding `here`'s first review
 fn replicas() -> (Store, Store, ReviewModel) {
     let first = InMemoryRepository::new();
     let second = first.replica();
@@ -421,8 +392,6 @@ fn replicas() -> (Store, Store, ReviewModel) {
     (here, there, review)
 }
 
-/// Apart, each replica takes the next round, chain and comment: once synced, every one is read, numbered and named
-/// apart the same on both, and the next write keeps them so
 #[test]
 fn rounds_chains_and_comments_taken_apart_are_settled_and_kept_so() {
     let (mut here, mut there, review) = replicas();
@@ -466,7 +435,6 @@ fn rounds_chains_and_comments_taken_apart_are_settled_and_kept_so() {
         [("t1", "c1", vec!["c2"]), ("t2", "c3", vec!["c4"])],
         "the later chain and its comments under the next free IDs, each reply in its own chain"
     );
-    // The next write keeps them so: the items say what is read
     here.resolve(&id, &ChainId("t2".into()), Some(by()))
         .unwrap();
     let kept: Vec<(String, String)> = here
@@ -504,8 +472,6 @@ fn rounds_chains_and_comments_taken_apart_are_settled_and_kept_so() {
     assert_eq!(resolved.chains()[1].replies.len(), 1);
 }
 
-/// Two reviews opened apart under one number keep it, as CR-n.1 and CR-n.2 in the order they were created; CR-n names
-/// both
 #[test]
 fn two_reviews_of_one_number_are_told_apart() {
     let (mut here, mut there, _) = replicas();
@@ -528,7 +494,6 @@ fn two_reviews_of_one_number_are_told_apart() {
     assert!(here.review(&ReviewRef("CR-2.1".into())).is_ok());
 }
 
-/// A reply whose chain was removed on another replica is left out, and the next write deletes it
 #[test]
 fn a_reply_whose_chain_is_gone_is_left_out() {
     let (mut here, mut there, review) = replicas();
@@ -557,7 +522,6 @@ fn a_reply_whose_chain_is_gone_is_left_out() {
     assert_eq!(replies, 0, "deleted by the next write");
 }
 
-/// Kept as each kind's items: a review with a round and a chain is three items, a reply a fourth
 #[test]
 fn a_review_is_kept_as_its_items() {
     let mut store = store();

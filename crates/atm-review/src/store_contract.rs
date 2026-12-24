@@ -1,6 +1,3 @@
-//! What every [`ReviewStore`] promises (docs/code-review-design.md §3.10), whatever holds the reviews: each store's
-//! tests run these on a fresh store of theirs, so the memory store tests stand in for the folder's faithfully.
-
 use atm_common::review::ChainId;
 use atm_common::{Error, Instant, ObjectId};
 
@@ -25,17 +22,14 @@ fn hakan() -> Actor {
     Actor::from("Hakan Serce")
 }
 
-/// A round's commit, as atm records it: a full ID (ATM-659: the folder store refuses anything else).
 fn base() -> String {
     "a1".repeat(20)
 }
 
-/// A round of the change `patch` on [`base`], by the agent
 fn round(patch: &str) -> Increment {
     stored_round(Some(&base()), patch, &agent())
 }
 
-/// A new review and its first round, by the agent, for Hakan to review
 fn new_review(title: &str, status: Status, tasks: &[&str]) -> (CodeReview, Increment) {
     let mut review = opened(title, status, tasks, Some(&agent()), Some(&base()));
     review.data.summary = Markdown::new("Why and what.");
@@ -47,13 +41,11 @@ fn new_review(title: &str, status: Status, tasks: &[&str]) -> (CodeReview, Incre
     (review, first)
 }
 
-/// `new`, given to `store` to keep: the review as kept.
 fn open(store: &mut dyn ReviewStore, new: &(CodeReview, Increment)) -> ReviewModel {
     let (review, first) = opening(new);
     store.create_code(review, first).unwrap()
 }
 
-/// What the store is given to keep `new`
 fn opening(new: &(CodeReview, Increment)) -> (CodeReview, RoundContent) {
     let (review, first) = new.clone();
     let first = round_content(&review, &first).unwrap();
@@ -74,13 +66,11 @@ fn anchor() -> Anchor {
         round: Some(1),
         path: Some("src/a.rs".into()),
         lines: Some((3, 4)),
-        // The lines' text, as the page quotes it: what the chain is found by
         quote: Some("let shell = 0;\nlet shell = 1;".into()),
         ..Anchor::default()
     }
 }
 
-/// A published comment `id` of `kind` by `by`
 fn comment(id: &str, kind: CommentKind, body: &str, by: &Actor) -> CommentContent {
     CommentContent {
         id: CommentId(id.into()),
@@ -95,17 +85,14 @@ fn remark(id: &str, body: &str, by: &Actor) -> CommentContent {
     comment(id, CommentKind::Remark, body, by)
 }
 
-/// The chain a write of a comment left, as served
 fn shown(revision: &ChainRevision) -> Chain {
     crate::wire::chain(&revision.chain, false).expect("a published comment's chain is served")
 }
 
-/// The review `id` names in `store`, as kept
 fn kept(store: &dyn ReviewStore, id: &ReviewId) -> ReviewModel {
     store.review(&ReviewRef(id.0.clone())).unwrap()
 }
 
-/// `store`'s review `id`, its data changed by `change`, given back whole
 fn change(
     store: &mut dyn ReviewStore,
     id: &ReviewId,
@@ -116,7 +103,6 @@ fn change(
     store.set_data(id, data).unwrap()
 }
 
-/// An empty store lists nothing and finds nothing.
 pub(crate) fn an_empty_store_lists_and_finds_nothing(store: &mut dyn ReviewStore) {
     assert_eq!(store.list(&ReviewFilter::default()).unwrap(), []);
     assert!(matches!(
@@ -125,8 +111,6 @@ pub(crate) fn an_empty_store_lists_and_finds_nothing(store: &mut dyn ReviewStore
     ));
 }
 
-/// CR-520 c21: a review is read in ADR-018's model by its reference or its ID, of its kind, with its ID, number and
-/// reference; none by another reference.
 pub(crate) fn a_review_is_read_in_the_model_by_its_reference_or_id(store: &mut dyn ReviewStore) {
     let code = open(store, &new_review("Code", Status::Waiting, &["ATM-1"]));
     let live = store.create_live(new_live(Vec::new())).unwrap();
@@ -154,8 +138,6 @@ pub(crate) fn a_review_is_read_in_the_model_by_its_reference_or_id(store: &mut d
     ));
 }
 
-/// ATM-1123: a new live review is numbered after the last, live, with its baseline, no round, task or summary; a
-/// comment on it, made on no round, is kept so, and read back so.
 pub(crate) fn a_new_live_review_is_kept_with_its_baseline_and_no_round(
     store: &mut dyn ReviewStore,
 ) {
@@ -197,7 +179,6 @@ pub(crate) fn a_new_live_review_is_kept_with_its_baseline_and_no_round(
         .unwrap();
     let review = served(&*store, &header.reference).unwrap();
     assert_eq!(review.chains[0].anchor, on_the_working_copy);
-    // Another baseline: kept, its version moved, its chain as it was
     let other = ObjectId::parse(&"b2".repeat(20)).unwrap();
     let moved = store
         .set_baseline(&id, CommitId::new(other.clone()))
@@ -211,7 +192,6 @@ pub(crate) fn a_new_live_review_is_kept_with_its_baseline_and_no_round(
     );
 }
 
-/// A new review is numbered after the last, keeps what it was given, and its first round with its diff.
 pub(crate) fn a_new_review_is_kept_numbered_with_its_first_round(store: &mut dyn ReviewStore) {
     let first = crate::wire::header(&open(store, &new_review("One", Status::Draft, &["ATM-1"])));
     let second = crate::wire::header(&open(store, &new_review("Two", Status::Live, &[])));
@@ -261,14 +241,12 @@ pub(crate) fn a_new_review_is_kept_numbered_with_its_first_round(store: &mut dyn
             Some("Why and what.")
         )
     );
-    // Its stored change, kept as given
     let kept = store.review(&first.reference).unwrap();
     assert_eq!(
         stored_change(&kept, 1).unwrap().0,
         "diff --git a/x b/x\n+one\n"
     );
     assert!(matches!(stored_change(&kept, 2), Err(Error::NotFound(_))));
-    // Found by its ID as well as its reference
     assert_eq!(
         served(&*store, &ReviewRef(second.id.0.clone()))
             .unwrap()
@@ -278,7 +256,6 @@ pub(crate) fn a_new_review_is_kept_numbered_with_its_first_round(store: &mut dyn
     );
 }
 
-/// A review given with rounds or chains already is no new review: refused, nothing kept.
 pub(crate) fn a_new_review_with_rounds_or_chains_is_refused(store: &mut dyn ReviewStore) {
     let kept = open(store, &new_review("One", Status::Waiting, &[]));
     let ReviewModel::Code(with_round) = kept.clone() else {
@@ -308,7 +285,6 @@ pub(crate) fn a_new_review_with_rounds_or_chains_is_refused(store: &mut dyn Revi
     assert_eq!(store.list(&ReviewFilter::default()).unwrap(), [kept]);
 }
 
-/// Reviews are listed newest first, by status (one or several) and by task.
 pub(crate) fn reviews_are_listed_newest_first_and_filtered(store: &mut dyn ReviewStore) {
     open(store, &new_review("One", Status::Waiting, &["ATM-1"]));
     open(
@@ -373,8 +349,6 @@ pub(crate) fn reviews_are_listed_newest_first_and_filtered(store: &mut dyn Revie
     }
 }
 
-/// A review's data, tasks and rounds are changed as asked, its rounds added after the last, each with its own note or
-/// none (ATM-1115).
 pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn ReviewStore) {
     let mut unknown = new_review("One", Status::Waiting, &["ATM-1"]);
     unknown.0.data.author = None;
@@ -458,7 +432,6 @@ pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn R
         [1, 2, 3]
     );
     assert_eq!(stored_change(&kept(store, &id), 3).unwrap().0, "+three\n");
-    // An empty task list is kept as empty
     store.set_covers(&id, Vec::new()).unwrap();
     assert_eq!(
         served(&*store, &ReviewRef::numbered(1))
@@ -469,8 +442,6 @@ pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn R
     );
 }
 
-/// CR-520 c30: what a store keeps is stamped by its own clock: a review's creation and update (whatever its data
-/// said), a round, a comment and a resolution, all at the store's time.
 pub(crate) fn what_it_keeps_is_stamped_by_the_store(store: &mut dyn ReviewStore) {
     let (mut review, first) = opening(&new_review("One", Status::Waiting, &[]));
     let elsewhere = Instant::parse("2031-01-01T00:00:00Z").unwrap();
@@ -482,7 +453,6 @@ pub(crate) fn what_it_keeps_is_stamped_by_the_store(store: &mut dyn ReviewStore)
     assert_ne!(now, elsewhere, "the data's own times aren't kept");
     assert_eq!(opened.data().updated, now);
     assert_eq!(opened.rounds()[0].at, now);
-    // A change to the data keeps its creation, whatever it says
     change(store, &id, |data| data.created = elsewhere);
     assert_eq!(kept(store, &id).data().created, now);
     let started = store
@@ -505,13 +475,10 @@ pub(crate) fn what_it_keeps_is_stamped_by_the_store(store: &mut dyn ReviewStore)
     );
 }
 
-/// The IDs a write names are the writer's guess from the review it read: one another writer took meanwhile is the next
-/// free one instead, and the answer names the one kept. A round is always the next.
 pub(crate) fn a_taken_id_is_the_next_free_one(store: &mut dyn ReviewStore) {
     let opened = open(store, &new_review("One", Status::Waiting, &[]));
     let id = opened.identity().id.clone();
     let place = || place_of(&opened, &anchor());
-    // Two writers read the review with no chain, and both start t1 with c1
     let first = store
         .add_chain(
             &id,
@@ -536,12 +503,10 @@ pub(crate) fn a_taken_id_is_the_next_free_one(store: &mut dyn ReviewStore) {
         (shown(&second).id.0.as_str(), second.comment.0.as_str()),
         ("t2", "c2")
     );
-    // A reply naming a comment ID taken
     let replied = store
         .reply(&id, &shown(&first).id, remark("c2", "Because.", &agent()))
         .unwrap();
     assert_eq!(replied.comment.0, "c3");
-    // A round numbered after one another writer added
     let ReviewModel::Code(code) = kept(store, &id) else {
         panic!("a code review");
     };
@@ -572,7 +537,6 @@ pub(crate) fn a_taken_id_is_the_next_free_one(store: &mut dyn ReviewStore) {
     );
 }
 
-/// Chains are started, replied to, edited, resolved and listed, and a missing comment or chain isn't found.
 pub(crate) fn comments_are_kept_replied_to_edited_and_resolved(store: &mut dyn ReviewStore) {
     let opened = open(store, &new_review("One", Status::Waiting, &[]));
     let id = opened.identity().id.clone();
@@ -631,10 +595,8 @@ pub(crate) fn comments_are_kept_replied_to_edited_and_resolved(store: &mut dyn R
         open.iter().map(|c| c.id.0.as_str()).collect::<Vec<_>>(),
         ["t1"]
     );
-    // Reopened
     store.resolve(&id, &shown(&noted).id, None).unwrap();
     assert_eq!(comment(&*store, &note).unwrap().resolved, Some(false));
-    // What isn't there
     let missing = CommentId("c9".into());
     let no_chain = ChainId("t9".into());
     assert!(matches!(
@@ -663,8 +625,6 @@ pub(crate) fn comments_are_kept_replied_to_edited_and_resolved(store: &mut dyn R
     ));
 }
 
-/// A draft is a comment in state `Draft` (ATM-1175): kept with the review, never served; an edit publishes it, served
-/// from then on; a removal takes it away, a chain's first comment with its chain.
 pub(crate) fn a_draft_is_a_comment_kept_unserved_until_published(store: &mut dyn ReviewStore) {
     let opened = open(store, &new_review("One", Status::Waiting, &[]));
     let id = opened.identity().id.clone();
@@ -700,15 +660,12 @@ pub(crate) fn a_draft_is_a_comment_kept_unserved_until_published(store: &mut dyn
         shown_chains.chains_by(&CommentFilter::default()),
         Vec::new()
     );
-    // Published: served
     let published = store
         .edit_comment(&id, remark("c1", "Why?", &hakan()))
         .unwrap();
     assert_eq!(shown(&published).comments[0].body, "Why?");
-    // Removed: gone, its chain too
     store.remove_comment(&id, &other.comment).unwrap();
     assert_eq!(kept(store, &id).chains().len(), 1);
-    // A draft reply, then removed: its chain stays
     let reply = store
         .reply(&id, &shown(&published).id, draft("c3", "Hm."))
         .unwrap();
@@ -717,8 +674,6 @@ pub(crate) fn a_draft_is_a_comment_kept_unserved_until_published(store: &mut dyn
     assert_eq!(chains.chains()[0].replies.len(), 0);
 }
 
-/// `atm db convert` (ATM-1086): a review another store held is kept whole, its ID, number, times, rounds, chains and
-/// drafts as they were, a live one too; the same review given again replaces it; a new review is numbered past it.
 pub(crate) fn a_review_imported_is_kept_whole_and_replaces_its_own(store: &mut dyn ReviewStore) {
     let mut other = crate::memory::MemoryStore::new();
     for title in ["One", "Two"] {
@@ -745,7 +700,6 @@ pub(crate) fn a_review_imported_is_kept_whole_and_replaces_its_own(store: &mut d
             },
         )
         .unwrap();
-    // A chain with replies: a store may keep its replies only once it holds the chain
     for (comment, body) in [("c3", "Because."), ("c4", "And so.")] {
         other
             .reply(&id, &ChainId("t1".into()), remark(comment, body, &agent()))
@@ -758,7 +712,6 @@ pub(crate) fn a_review_imported_is_kept_whole_and_replaces_its_own(store: &mut d
     let live_id = live.identity().id.clone();
     store.import(live.clone()).unwrap();
     assert_eq!(kept(store, &live_id), live);
-    // Given again, changed: it replaces its own
     let mut data = held.data().clone();
     data.title = ReviewTitle::new("Three, renamed");
     other.set_data(&id, data).unwrap();
@@ -766,13 +719,10 @@ pub(crate) fn a_review_imported_is_kept_whole_and_replaces_its_own(store: &mut d
     store.import(renamed.clone()).unwrap();
     assert_eq!(kept(store, &id), renamed);
     assert_eq!(store.list(&ReviewFilter::default()).unwrap().len(), 2);
-    // A new one is numbered past those kept
     let next = open(store, &new_review("Four", Status::Waiting, &[]));
     assert!(next.identity().number > live.identity().number);
 }
 
-/// ATM-1147: each write answers with what a read gives after it (the chain, the round, the data) and the review's
-/// version, which every write moves and a read leaves as it is.
 pub(crate) fn writes_answer_with_what_they_changed_and_the_version(store: &mut dyn ReviewStore) {
     let opened = open(store, &new_review("One", Status::Waiting, &[]));
     let id = opened.identity().id.clone();
@@ -859,7 +809,6 @@ pub(crate) fn writes_answer_with_what_they_changed_and_the_version(store: &mut d
         .set_covers(&id, vec![atm_common::TaskHandle::parse("ATM-2").unwrap()])
         .unwrap();
     assert_eq!(&tasks.data, seen(store, tasks.version).data());
-    // Who answers it now (ATM-1155), whom from and when (ATM-1156), kept beside its author
     let take = tasks.data.taken_by(&agent(), tasks.data.updated);
     let worker = change(store, &id, |data| {
         data.author = Some(Actor::from("Someone"));
@@ -872,7 +821,6 @@ pub(crate) fn writes_answer_with_what_they_changed_and_the_version(store: &mut d
     );
 }
 
-/// Every method on a review the store hasn't is `NotFound`.
 pub(crate) fn every_method_on_a_review_it_hasnt_is_not_found(store: &mut dyn ReviewStore) {
     let opened = open(store, &new_review("One", Status::Waiting, &[]));
     let id = ReviewId("0193a8f2-0000-7000-8000-00000000dead".into());
@@ -932,12 +880,10 @@ pub(crate) fn every_method_on_a_review_it_hasnt_is_not_found(store: &mut dyn Rev
     for (method, result) in results {
         assert!(matches!(result, Err(Error::NotFound(_))), "{method}");
     }
-    // The review it has is untouched
     let review = served(&*store, &ReviewRef::numbered(1)).unwrap();
     assert_eq!((review.rounds.len(), review.chains.len()), (1, 0));
 }
 
-/// A rewrite of `old` into `new`, as the hook reports it: one pair, its lines unmoved.
 fn rewrite(old: char, new: char) -> Rewrite {
     let commit = |c: char| CommitId::new(ObjectId::parse(&c.to_string().repeat(40)).unwrap());
     Rewrite {
@@ -964,7 +910,6 @@ pub(crate) fn rewrites_are_recorded_once_by_name_and_listed_by_it(store: &mut dy
         RewriteRecording::Recorded
     );
     assert_eq!(store.rewrites().unwrap(), [earlier.clone(), later.clone()]);
-    // One of a name already recorded (a comparison after the hook) is kept as the first was
     let mut again = earlier.clone();
     again.source = RewriteSource::Hook {
         edit: HistoryEdit::Amend,

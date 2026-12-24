@@ -1,6 +1,3 @@
-//! Workspaces through the real file watcher and git: a workspace's and a project's subscriptions, told in time by the
-//! system's watcher, and a member's documents in a real repository.
-
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
@@ -12,7 +9,6 @@ use super::Workspaces;
 use super::test_support::project_named;
 use atm_common::test_dir::TestDir;
 
-/// The workspaces of the state folder `home`, kept in its files, in the real runtime: the system's watcher and git
 fn in_real_runtime(home: &std::path::Path) -> Workspaces {
     let atm = crate::AtmRuntime::of(crate::AtmConfig::new(home.to_path_buf()));
     let stores = crate::register_known_stores(
@@ -22,14 +18,11 @@ fn in_real_runtime(home: &std::path::Path) -> Workspaces {
     atm.with_stores(stores).workspaces()
 }
 
-/// Whether nothing more is told for a second, what was told so far dropped first
 fn quiet(received: &Receiver<()>) -> bool {
     while received.try_recv().is_ok() {}
     received.recv_timeout(Duration::from_secs(1)).is_err()
 }
 
-/// T-555: a workspace's subscription is its members' stores' and its list's, merged: a change in a member's task file
-/// and in the workspace's file are both told, and nothing once it is dropped
 #[test]
 fn a_workspace_subscription_tells_its_members_changes_and_its_lists() {
     let home = TestDir::new();
@@ -67,7 +60,6 @@ fn a_workspace_subscription_tells_its_members_changes_and_its_lists() {
     assert!(quiet(&received), "nothing once dropped");
 }
 
-/// ATM-764: a member's documents are its working copy's, through atm-docs, and its stamp moves with them
 #[test]
 fn a_members_documents_are_its_working_copys_markdown_with_a_stamp() {
     let home = TestDir::new();
@@ -103,8 +95,6 @@ fn a_members_documents_are_its_working_copys_markdown_with_a_stamp() {
     assert_ne!(member.documents_stamp().unwrap().unwrap(), stamp);
 }
 
-/// ATM-767: through the real watcher, a lease renewed (the claims store rewritten, only the lease moved) tells a
-/// project's subscription nothing; another holder tells it
 #[test]
 fn a_project_subscription_is_told_of_what_the_page_shows_not_a_lease_renewed() {
     let home = TestDir::new();

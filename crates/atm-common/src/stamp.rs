@@ -1,7 +1,3 @@
-//! What changes when stored data does, cheap to read without reading the data: for the REST API's `ETag`s, the
-//! caches of what is worked out from a project (its summary, another project's tasks), and whether a page's data
-//! changed. Compared for equality, and served only as part of an `ETag`'s input.
-
 use std::path::Path;
 
 use serde::{Serialize, Serializer};

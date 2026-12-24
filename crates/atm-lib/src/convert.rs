@@ -1,14 +1,3 @@
-//! `atm db convert` (ATM-1086; ADR-017 §1, docs/git-ref-store-design.md §3.3): a project's task data, its inbox and its
-//! reviews moved from one store to the other, both ways. Every item each store holds is carried, the archive's too (the
-//! items store keeps none: archived tasks become items like any other), and every review whole, its drafts and the
-//! recorded rewrites. The configuration then names the new stores, the old stores' files leave the working tree, and
-//! one commit records it; the items store syncs, so its remote has the data. Going back writes the files again; the
-//! data ref stays on the remote, so nothing is lost.
-//!
-//! A clone that hadn't pulled the move meets a task file left in its task folder (the items store names it as a
-//! problem, refusing every command until it is carried over): converting to the items store again carries what that
-//! file and the review folder hold that the store hadn't, or holds older, then removes them.
-
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -73,7 +62,6 @@ impl StoreTarget {
         }
     }
 
-    /// `config` naming it and its review store.
     fn configured(self, config: &ProjectConfig) -> ProjectConfig {
         config
             .clone()
@@ -123,7 +111,6 @@ pub fn everything(store: &dyn Store) -> Result<ProjectRecord> {
     Ok(record.with_tasks(tasks))
 }
 
-/// `held` with `from`'s tasks it hasn't, or holds older (by their update), in their place: its others as they are.
 fn merged(held: &[Task], from: &[Task]) -> Vec<Task> {
     let mut tasks = held.to_vec();
     let at: HashMap<_, _> = held
@@ -152,9 +139,11 @@ pub fn carry_tasks(
     carrying: Carrying,
 ) -> Result<(usize, usize)> {
     if !target.exists() {
+        let _t = atm_common::timings::phase("convert: the target created");
         target.create(&record.with_tasks(Vec::new()))?;
     }
     let mut written = Vec::new();
+    let _t = atm_common::timings::phase("convert: the tasks changed into the target");
     target.change(&mut |work| {
         let tasks = match carrying {
             Carrying::Replace => record.tasks().to_vec(),
@@ -222,8 +211,6 @@ pub fn refuse_unreadable(unreadable: &[UnreadableReview]) -> Result<()> {
     }
 }
 
-/// The paths of the task folder's files a store keeps (the task files and their archives, the inbox's, the reviews'
-/// folder), from the project's root, that `root` has.
 fn store_files(root: &Path) -> Vec<String> {
     [
         TASKS_FILE,
@@ -276,47 +263,49 @@ pub fn convert(project: &Project, to: StoreTarget) -> Result<Conversion> {
             runtime.git().clone(),
         )
     };
+    let timed = atm_common::timings::phase;
     let source_reviews = open_reviews(&source_config)?;
-    refuse_unreadable(&source_reviews.unreadable()?)?;
+    {
+        let _t = timed("convert: the source's reviews checked");
+        refuse_unreadable(&source_reviews.unreadable()?)?;
+    }
     let stores = runtime.stores();
-    let source = stores.open_store(crate::stores::store_key(&source_config), &source_config)?;
-    let record = everything(&*source)?;
-    drop(source);
+    let record = {
+        let _t = timed("convert: the source's tasks read");
+        let source = stores.open_store(crate::stores::store_key(&source_config), &source_config)?;
+        everything(&*source)?
+    };
     let mut target = stores.open_store(to.name(), &target_config)?;
-    let (tasks, inbox) = carry_tasks(&record, &mut *target, carrying)?;
+    let (tasks, inbox) = {
+        let _t = timed("convert: the tasks written to the target");
+        carry_tasks(&record, &mut *target, carrying)?
+    };
     let mut target_reviews = open_reviews(&target_config)?;
-    let (reviews, rewrites) = carry_reviews(&source_reviews, &mut target_reviews, carrying)?;
+    let (reviews, rewrites) = {
+        let _t = timed("convert: the reviews carried");
+        carry_reviews(&source_reviews, &mut target_reviews, carrying)?
+    };
     let config_changed = atm_db::open::write_config_values(
         &root,
         &[(STORE_KEY, to.name()), (REVIEWS_KEY, to.reviews().name())],
     )?;
-    let sync_failed = target
-        .sync()
-        .and_then(|()| target_reviews.sync())
-        .err()
-        .map(|e| e.to_string());
-    // Only what changed is committed: a task file left over that git never tracked, carried with the configuration as
-    // it was, leaves nothing to commit
+    let sync_failed = {
+        let _t = timed("convert: the target synced");
+        target
+            .sync()
+            .and_then(|()| target_reviews.sync())
+            .err()
+            .map(|e| e.to_string())
+    };
     let mut paths = Vec::new();
     if config_changed {
         paths.push(format!("{TASK_DIR}/{}", atm_db::open::CONFIG_FILE));
     }
     let mut removed = Vec::new();
     if to == StoreTarget::Sidedb {
-        for path in store_files(&root) {
-            let tracked = vcs.tracked(&ProjectPath::parse(&path)?) == Some(true);
-            let full = root.join(&path);
-            let gone = if full.is_dir() {
-                std::fs::remove_dir_all(&full)
-            } else {
-                std::fs::remove_file(&full)
-            };
-            gone.map_err(|e| Error::failed(format!("{path}: {e}")))?;
-            if tracked {
-                paths.push(path.clone());
-            }
-            removed.push(path);
-        }
+        let (tracked, gone) = remove_store_files(&root, &vcs)?;
+        paths.extend(tracked);
+        removed = gone;
     } else {
         paths.extend(store_files(&root));
     }
@@ -340,6 +329,26 @@ pub fn convert(project: &Project, to: StoreTarget) -> Result<Conversion> {
         commit,
         sync_failed,
     })
+}
+
+fn remove_store_files(root: &Path, vcs: &atm_vcs::Vcs) -> Result<(Vec<String>, Vec<String>)> {
+    let mut tracked = Vec::new();
+    let mut removed = Vec::new();
+    for path in store_files(root) {
+        let was_tracked = vcs.tracked(&ProjectPath::parse(&path)?) == Some(true);
+        let full = root.join(&path);
+        let gone = if full.is_dir() {
+            std::fs::remove_dir_all(&full)
+        } else {
+            std::fs::remove_file(&full)
+        };
+        gone.map_err(|e| Error::failed(format!("{path}: {e}")))?;
+        if was_tracked {
+            tracked.push(path.clone());
+        }
+        removed.push(path);
+    }
+    Ok((tracked, removed))
 }
 
 #[cfg(test)]

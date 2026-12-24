@@ -1,6 +1,3 @@
-//! A task waiting in one worktree, decided in another (T-204): the decision applies to this copy as it would there,
-//! and the worktree it waits in applies it on its next change.
-
 use atm_common::{CoordinationRecord, Vocabulary};
 use serde_json::{Map, Value, json};
 
@@ -10,7 +7,6 @@ use super::{adopt_waiting, decided};
 use crate::loop_rules::Selection;
 use crate::state::{Command, SkipResolution, StatusCommand};
 
-/// The records with T-1 waiting in `worktree` as `status`, on the user with a question
 fn waiting_in(worktree: &str, status: &str) -> Map<String, Value> {
     json!({"waiting": {"T-1": {
         "task": "T-1", "status": status, "worktree": worktree, "waiting_on": "user", "questions": ["Which?"],
@@ -21,8 +17,6 @@ fn waiting_in(worktree: &str, status: &str) -> Map<String, Value> {
     .clone()
 }
 
-/// T-1 here, `status` in this copy, after `command` adopts what `store` says of it; and the worktree it waits in, if
-/// it was adopted (null for a wait recorded outside git)
 fn adopted(store: &Map<String, Value>, status: &str, command: Command) -> (Value, Option<Value>) {
     let mut task: atm_common::Task =
         serde_json::from_value(json!({"id": "T-1", "status": status})).unwrap();
@@ -46,7 +40,6 @@ fn a_decision_on_a_task_waiting_elsewhere_gives_this_copy_its_waiting_state() {
         Command::Unblock,
     );
     assert_eq!(waits_in, Some(json!("/wt/other")));
-    // Its status, whom it waits on and its questions; an empty field isn't copied
     assert_eq!(
         task,
         json!({"id": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Which?"]})
@@ -65,7 +58,6 @@ fn each_decision_applies_to_the_kinds_it_decides() {
         let (_, waits_in) = adopted(&waiting_in("/wt/other", status), "todo", command);
         assert_eq!(waits_in, Some(json!("/wt/other")), "{command:?} {status}");
     }
-    // Not what it waits as there, or a command that decides nothing
     for (command, status) in [
         (Command::Unblock, "in_review"),
         (Command::Done, "blocked"),
@@ -83,12 +75,10 @@ fn each_decision_applies_to_the_kinds_it_decides() {
 
 #[test]
 fn a_task_waiting_here_or_waiting_nowhere_is_decided_here_as_usual() {
-    // It waits in this worktree
     assert_eq!(
         adopted(&waiting_in("/wt/here", "blocked"), "todo", Command::Unblock).1,
         None
     );
-    // Blocked here too
     assert_eq!(
         adopted(
             &waiting_in("/wt/other", "blocked"),
@@ -98,7 +88,6 @@ fn a_task_waiting_here_or_waiting_nowhere_is_decided_here_as_usual() {
         .1,
         None
     );
-    // No record of it waiting
     assert_eq!(adopted(&Map::new(), "todo", Command::Unblock).1, None);
 }
 
@@ -131,8 +120,6 @@ fn a_task_blocked_in_another_worktree_is_answered_here_and_the_answer_kept_for_i
     );
 }
 
-/// A decision kept for this worktree is the command it records: its answers and reason as kept, a skip as won't do;
-/// a block, or a decision that isn't approved kept without a reason, is none
 #[test]
 fn a_decision_kept_for_this_worktree_is_the_command_it_records() {
     let record = |reason: Value| -> atm_common::coordination::Resolution {
@@ -172,7 +159,6 @@ fn a_decision_kept_for_this_worktree_is_the_command_it_records() {
         assert_eq!(decided(refused, &unexplained), None, "{refused:?}");
     }
     assert_eq!(decided(Command::Block, &why), None);
-    // Every other command is recorded as itself, with the reason kept where it takes one
     let reason = note("why");
     for (command, expected) in [
         (Command::Start, StatusCommand::Start),
@@ -224,7 +210,6 @@ fn the_worktree_a_task_waits_in_applies_the_decision_made_elsewhere_on_its_next_
     );
     assert_eq!(field(&p, "T-1", "status"), json!("todo"));
     assert!(records(&p, "resolved").is_empty());
-    // A decision for another worktree, one atm doesn't know, or one that no longer applies: left, or dropped
     for (records_given, status) in [
         (
             json!({"resolved": {"T-1": {"command": "unblock", "worktree": "/wt/other"}}}),
@@ -244,7 +229,6 @@ fn the_worktree_a_task_waits_in_applies_the_decision_made_elsewhere_on_its_next_
         next_task_for(&mut p, &Selection::default(), false, false, None).unwrap();
         assert_eq!(field(&p, "T-1", "status"), json!(status), "{records_given}");
     }
-    // A task no longer here: the decision is dropped
     let mut gone = project_with(
         &json!([]),
         &json!([]),

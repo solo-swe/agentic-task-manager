@@ -1,9 +1,4 @@
 <script lang="ts">
-  // A "N need(s) you" chip (D-3.3) that takes you to what needs you: the tasks, and the reviews waiting on you
-  // (ATM-575: counted in the same chip, listed after the tasks). One thing opens it; several open a list of them under
-  // the chip, Bits UI's menu (T-431: the arrows, Home and End move, Enter opens, Escape or a click outside closes, and
-  // focus goes back to the chip). Used in the title bar and on the overview's project cards. It can sit in a <p>, so
-  // it is built from phrasing elements only.
   import { tick } from 'svelte';
   import { DropdownMenu } from 'bits-ui';
   import type { ReviewForYou } from '$generated/api';
@@ -23,22 +18,17 @@
     align = 'left',
   }: {
     items: NeedsYouItem[];
-    /** Open task `id` (its details, or its project with its details) */
     onopen: (id: string) => void;
-    /** The reviews waiting on you (ATM-575): listed after the tasks; none without `onreview` */
     reviews?: ReviewForYou[];
-    /** Open review `reference` (its page) */
     onreview?: (reference: string) => void;
     chipId?: string;
     chipClass?: string;
     menuId?: string;
-    /** Which edge of the chip the list lines up with */
     align?: 'left' | 'right';
   } = $props();
 
   let open = $state(false);
   let list = $state<HTMLElement | null>(null);
-  /** How far the list is moved so it stays inside the window (T-332): lined up with the chip, it can run off an edge */
   let shift = $state(0);
   const EDGE = 8;
 
@@ -57,10 +47,8 @@
   const listed = $derived(onreview ? reviews : []);
   const count = $derived(items.length + listed.length);
   const label = $derived(`${count} need${count === 1 ? 's' : ''} you`);
-  // Tasks only: worded as before reviews were listed
   const what = $derived(listed.length ? 'what needs you' : 'the tasks that need you');
 
-  // The list closes when it has nothing left to list (the tasks were answered meanwhile)
   $effect(() => {
     if (open && count < 2) open = false;
   });

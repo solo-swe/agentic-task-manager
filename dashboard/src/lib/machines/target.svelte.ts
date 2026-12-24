@@ -1,8 +1,3 @@
-// What the Add machine dialog is opened for (docs/remote-projects-design.md §3.1, ATM-1038): a machine only (the
-// Workspaces screen's Add a machine), a machine for a workspace here (Add project's From another machine…: once it
-// answers, its projects are chosen for that workspace), or the projects of a machine added before (Add project's
-// machines list: straight to choosing them).
-
 import { dashboard } from '../state.svelte';
 
 /** A machine already added, by its ID and what the user calls it */

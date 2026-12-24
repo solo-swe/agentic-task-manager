@@ -2,9 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppTabs } from '../../src/lib/app-tabs.svelte';
 import { inBackground, rowNumberOf, tabActions, wantsNewTab, type TabWindow } from '../../src/lib/tab-actions';
 
-// What the app's tabs do (lib/tab-actions.ts, T-514): each action changes the tab list and goes where it answers. The
-// tab list (app-tabs.svelte.ts), navigation, the app's window commands and the questions a tab leaves open
-// (tab-parked.ts) are other modules': faked, recording what they were asked
 const fakes = vi.hoisted(() => ({ did: [] as string[] }));
 vi.mock('../../src/lib/app-tabs.svelte', () => ({
   appTabs: { active: 'default-tabs', select: () => (fakes.did.push('default tabs select'), '/x') },
@@ -20,8 +17,6 @@ vi.mock('../../src/lib/api/shell', () => ({
 }));
 vi.mock('../../src/lib/tab-parked', () => ({ forgetTab: (id: string) => fakes.did.push(`forgetTab ${id}`) }));
 
-/** The tab list, faked: each change records itself and answers the address it was told to (`null`: the last tab
- * closed; `undefined`: nothing to go to) */
 function fakeTabs(answers: Partial<Record<string, string | null | undefined>> = {}) {
   const did: string[] = [];
   const answer = (name: string, ...args: unknown[]) => {
@@ -33,13 +28,10 @@ function fakeTabs(answers: Partial<Record<string, string | null | undefined>> = 
     active: 't1',
     current: { id: 't1', address: '/projects/a' } as { id: string; address: string } | undefined,
     canReopen: true,
-    /** The tabs shown: the Projects rows (with a home) and open tabs, mixed */
     shown: [{ id: 't1', home: 'a' }, { id: 't5' }, { id: 't2', home: 'b' }, { id: 't3', home: '*' }] as {
       id: string;
       home?: string;
     }[],
-    /** The tab already showing an address (ATM-1118): here, `/projects/a` in t1 (the active one) and `/projects/x` in
-     * t5 (`sameAddress` is address.ts's rule, tested there) */
     showing: (address: string) =>
       ({ '/projects/a': { id: 't1' }, '/projects/x': { id: 't5' } })[address] as { id: string } | undefined,
     open: (address: string, background?: boolean) => answer('open', address, ...(background ? ['background'] : [])),
@@ -54,7 +46,6 @@ function fakeTabs(answers: Partial<Record<string, string | null | undefined>> = 
   return tabs;
 }
 
-/** The window, faked: where it went, and the rest it was asked */
 function fakeWindow(opened = true) {
   const did: string[] = [];
   const win: TabWindow = {
@@ -89,7 +80,6 @@ describe('what asks for a tab', () => {
     ]);
   });
 
-  // ATM-961 (docs/ui-simplification-design.md §3.3): ⌘1 to ⌘9 are the Projects rows'; the views moved to ⌥⌘1 to ⌥⌘6
   it.each([
     [{ metaKey: true, key: '1' }, 1],
     [{ ctrlKey: true, key: '9' }, 9],
@@ -114,7 +104,6 @@ describe('the actions', () => {
     expect(did).toEqual(['leave', 'go /open']);
   });
 
-  // ATM-1118: what a tab already shows isn't opened again
   it('a tab at an address a tab shows already: that tab shown instead, background or not; the one shown, nothing', () => {
     for (const background of [false, true]) {
       const tabs = fakeTabs();
@@ -144,7 +133,6 @@ describe('the actions', () => {
     actions.select('t2');
     expect(tabs.did).toEqual(['select t2']);
     expect(did).toEqual(['leave', 'go /select']);
-    // A select that answers nothing: nothing shown
     const quiet = fakeTabs({ select: null });
     const q = fakeWindow();
     actionsOn(quiet, q.win).select('t2');
@@ -178,7 +166,6 @@ describe('the actions', () => {
     const l = fakeWindow();
     actionsOn(last, l.win).close();
     expect(l.did).toEqual(['closeWindow']);
-    // Nothing to go to: nothing
     const none = fakeTabs({ close: undefined });
     const n = fakeWindow();
     actionsOn(none, n.win).close();
@@ -226,7 +213,6 @@ describe('the actions', () => {
     actionsOn(kept, refused.win).toWindow();
     await Promise.resolve();
     expect(kept.did).toEqual([]);
-    // No tab shown: nothing
     const empty = fakeTabs();
     empty.current = undefined;
     const e = fakeWindow();
@@ -245,7 +231,6 @@ describe('by default, the app’s tabs in this window', () => {
     tabActions(fakeTabs({ close: null }) as unknown as AppTabs).close();
     tabActions(fakeTabs() as unknown as AppTabs).toWindow();
     await Promise.resolve();
-    // The tab moved out leaves: the one left shown
     expect(fakes.did).toEqual(['forgetTab t1', 'closeWindow', 'openWindow /projects/a', 'showTab']);
   });
 });

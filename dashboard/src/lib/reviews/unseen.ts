@@ -1,8 +1,3 @@
-// What arrived on a review since its page opened (ATM-733): comments, replies and rounds the reader hasn't seen. The
-// page remembers what it showed first; what comes with each refresh after it (an agent's reply, a new round) is new
-// until seen: a comment once it has been in view, a round once the Diffs show it. Badges say where: each sub-tab with
-// how many new comments are under it, the round picker with the new round. The reader's own comments and drafts are
-// never new to them.
 import { getContext, setContext } from 'svelte';
 import type { Chain, ReviewComment } from './types';
 
@@ -12,7 +7,6 @@ export interface ReadState {
   round: number;
 }
 
-/** Every comment of `chains`, replies too, with whether its chain is on the review as a whole (no file) */
 function everyComment(chains: readonly Chain[]): { comment: ReviewComment; general: boolean }[] {
   const walk = (c: ReviewComment, general: boolean): { comment: ReviewComment; general: boolean }[] => [
     { comment: c, general },

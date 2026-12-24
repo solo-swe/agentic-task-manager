@@ -1,7 +1,3 @@
-//! Who a task waits on, and since when (ATM-717, docs/dashboard-derived-state.md §4.2): one rule, for the task views'
-//! `derived` (`waiting`, `needs_you`, `agent_work`, `review`) and the project summary's needs-you count, so no front end
-//! works it out from the task's fields.
-
 use atm_common::review::{ReviewId, Status};
 use atm_common::task::{CodeReviewLink, Question};
 use atm_common::{BlockedOn, Instant, Kind, ReviewState, Task, TaskReference, Vocabulary};
@@ -67,7 +63,6 @@ pub struct Context<'a> {
     pub in_scope: bool,
 }
 
-/// A time written on the task, else the next one: since when it waits.
 fn since(written: Option<Instant>, otherwise: Option<Instant>) -> Option<Instant> {
     written.or(otherwise)
 }
@@ -189,8 +184,6 @@ impl Serialize for CodeReviewStanding {
     }
 }
 
-// Its TypeScript type: a status's word, `unreadable` or `not_synced`; a twin written with serde's derive, which specta
-// reads
 const _: () = {
     #[derive(Serialize, specta::Type)]
     #[expect(dead_code, reason = "only its type is read, for TypeScript")]

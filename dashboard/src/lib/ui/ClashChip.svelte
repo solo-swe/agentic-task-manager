@@ -3,7 +3,6 @@
   import { clashesOf } from '../clashes';
   import type { Task } from '../types';
 
-  // A task with a clash for a person to settle (ATM-1233): which fields, in its title; nothing otherwise
   let { task }: { task: Task } = $props();
   const fields = $derived(clashesOf(clashSource.current, task.id).map((c) => c.field));
 </script>

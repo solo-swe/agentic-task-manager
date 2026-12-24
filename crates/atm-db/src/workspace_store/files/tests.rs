@@ -1,7 +1,3 @@
-//! The file backend's own cases, in a test's own state folder: where each file is, a damaged record moved aside, an
-//! earlier atm's JSON files moved to config (the legacy `projects.json` too), what isn't a workspace's file,
-//! `recent.conf`, and its lock. What every backend promises is `workspace_store::tests`.
-
 use std::path::Path;
 
 use atm_common::{Order, ProjectId, WorkspaceId, WorkspaceRecord};
@@ -26,7 +22,6 @@ fn text(file: &Path) -> String {
     std::fs::read_to_string(file).unwrap()
 }
 
-/// The names of the files in `folder`, sorted, a moved-aside file's time cut off.
 fn names(folder: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(folder)
         .unwrap()
@@ -62,8 +57,6 @@ fn each_workspace_is_a_file_named_by_its_id_and_default_is_the_registry() {
     );
 }
 
-/// T-501: the store takes in the projects an older atm lists in the legacy folder it was given, into `default` only,
-/// when that is read; given none, it reads nothing of the kind
 #[test]
 fn default_takes_in_the_projects_of_the_legacy_folder_it_was_given() {
     let dir = TestDir::new();
@@ -154,7 +147,6 @@ fn a_change_to_a_damaged_record_says_where_it_went_and_writes_an_empty_one() {
     store.create(&w("work")).unwrap();
     let file = workspace_file(dir.path(), &w("work"));
     std::fs::write(&file, "not config").unwrap();
-    // The cheap read shows nothing of it, and never moves it
     assert_eq!(store.projects(&w("work"), Order::Display), []);
     assert!(file.exists());
     let updated = store.update(&w("work"), &mut |_| Ok(false)).unwrap();
@@ -163,8 +155,6 @@ fn a_change_to_a_damaged_record_says_where_it_went_and_writes_an_empty_one() {
     assert_eq!(text(&file), "", "written though unchanged");
 }
 
-/// An earlier atm's JSON files are moved to config the first time they are met: written as config and removed, one
-/// that can't be read moved aside; a config file there already is left alone
 #[test]
 fn an_earlier_atms_json_files_are_moved_to_config() {
     let dir = TestDir::new();

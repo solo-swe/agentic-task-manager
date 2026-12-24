@@ -11,8 +11,6 @@ import {
   type SavedView,
 } from '../../src/lib/view-store';
 
-// Each tab's view of a project (lib/view-store.ts, FR-5, ATM-894). Storage and the per-browser preferences (prefs.ts)
-// are another module's: faked. The constants (the filter groups, the views, the ranges) are kept
 const fakes = vi.hoisted(() => ({
   stored: { local: {}, session: {} } as Record<string, Record<string, unknown>>,
   prefs: {} as Record<string, unknown>,
@@ -51,7 +49,6 @@ describe('projectKey', () => {
 
 describe('reading and writing: the window’s session, not the browser’s storage', () => {
   const key = projectKey({ id: 'p1' });
-  /** What is in the session under the key, as storage would hold it */
   const stored = (value: unknown) => void (fakes.stored.session[key] = value);
 
   it('round-trips a view', () => {
@@ -139,7 +136,6 @@ describe('reading and writing: the window’s session, not the browser’s stora
     expect(view.filters.type).toEqual(['test']);
     expect(view.filterClosedSprints).toBe(true);
     expect(view).not.toHaveProperty('progressPhase');
-    // No focused sprint saved: the default, the active one (T-323)
     expect(view.progressSprint).toBe(':active');
     expect(view.progressRange).toBe('sprint');
   });
@@ -150,7 +146,6 @@ describe('reading and writing: the window’s session, not the browser’s stora
     expect(readView(key).filters.sprint).toEqual([':active']);
     stored({ filters: { sprint: ['Phase 1'] } });
     expect(readView(key).filters.sprint).toEqual(['Phase 1']);
-    // Since version 2, no Sprint filter is a choice: all tasks
     stored({ version: 2, filters: { sprint: [] } });
     expect(readView(key).filters.sprint).toEqual([]);
   });
@@ -211,7 +206,6 @@ describe('reading and writing: the window’s session, not the browser’s stora
   });
 });
 
-// ATM-1221: checked against the values atm's tally offers, not the tasks
 describe('sanitizeView', () => {
   const offered: OfferedValues = {
     sprint: ['Phase 0', 'Phase 1'],

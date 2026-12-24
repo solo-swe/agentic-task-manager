@@ -1,6 +1,3 @@
-//! What a status change writes to the clone's shared records: the claim taken or dropped, done recorded until the
-//! branches merge, a wait recorded for every worktree or ended, and a decision kept for the worktree it waits in.
-
 use atm_common::{CoordinationRecord, ProjectRecord, Task};
 use atm_db::working::WorkLocation;
 use serde_json::{Map, Value, json};
@@ -18,7 +15,6 @@ fn here() -> WorkLocation {
     }
 }
 
-/// The records with T-1 in each of `sections`, as another worktree left it
 fn store_with(sections: &[&str]) -> Map<String, Value> {
     let mut store = json!({"claims": {}, "completed": {}, "waiting": {}, "resolved": {}});
     for section in sections {
@@ -27,12 +23,10 @@ fn store_with(sections: &[&str]) -> Map<String, Value> {
     store.as_object().unwrap().clone()
 }
 
-/// The records after `command` on T-1 (`status` after it) by claude:a, as stored
 fn after(stored: &Map<String, Value>, command: Command, status: &str) -> Map<String, Value> {
     after_change(stored, &plain(command), status, None)
 }
 
-/// The records after `change` on T-1 (`status` after it) by claude:a, decided for a wait in `waits_in`, as stored
 fn after_change(
     stored: &Map<String, Value>,
     change: &StatusCommand,
@@ -58,12 +52,10 @@ fn after_change(
     stored_map(&store)
 }
 
-/// The record a store file holding `stored` gives
 fn coordination(stored: &Map<String, Value>) -> CoordinationRecord {
     serde_json::from_value(Value::Object(stored.clone())).expect("a record")
 }
 
-/// The record as its file holds it
 fn stored_map(store: &CoordinationRecord) -> Map<String, Value> {
     let Value::Object(stored) = json!(store) else {
         unreachable!("a record is written as an object")
@@ -173,7 +165,6 @@ fn a_decision_on_a_task_waiting_in_another_worktree_is_kept_for_it() {
         Some("/wt/other"),
     );
     assert!(!has(&store, "waiting"));
-    // An unblock's handoff isn't a reason: the record keeps its answers
     assert_eq!(
         store["resolved"]["T-1"],
         json!({
@@ -181,7 +172,6 @@ fn a_decision_on_a_task_waiting_in_another_worktree_is_kept_for_it() {
             "at": "2026-05-01T08:00:00Z", "worktree": "/wt/other"
         })
     );
-    // A skip's reason is kept
     let skipped = StatusCommand::Skip {
         resolution: crate::state::SkipResolution::WontDo,
         reason: Some("why".try_into().unwrap()),
@@ -203,10 +193,8 @@ fn a_decision_on_a_task_waiting_in_another_worktree_is_kept_for_it() {
 
 #[test]
 fn a_decision_still_to_be_applied_elsewhere_is_kept_and_one_for_here_is_dropped() {
-    // Decided for another worktree before: still to be applied there
     let kept = after(&store_with(&["resolved"]), Command::Release, "todo");
     assert_eq!(kept["resolved"]["T-1"]["worktree"], json!("/wt/other"));
-    // Decided for this one: the change here supersedes it
     let mut store = store_with(&[]);
     store["resolved"]
         .as_object_mut()

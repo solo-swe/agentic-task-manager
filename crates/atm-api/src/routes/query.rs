@@ -1,6 +1,3 @@
-//! A route's query: the [`QueryString`] the request came with, and the [`Query`] it is read as: each
-//! name's values, decoded, in the order they came, blank ones left out.
-
 /// A request's query string as it came, past the `?`, not yet decoded: read once, as a [`Query`], before any route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct QueryString<'a>(pub &'a str);
@@ -57,7 +54,6 @@ impl Query {
     }
 }
 
-/// Percent-decoding of a query's part, `+` as a space.
 fn decode(text: &str) -> String {
     let hex = |b: u8| {
         char::from(b)
@@ -98,7 +94,6 @@ mod tests {
         );
         assert_eq!(query.all("status").collect::<Vec<_>>(), ["todo", "blocked"]);
         assert_eq!(query.first("status"), Some("todo"));
-        // Blank, or not given: none
         assert_eq!(query.first("empty"), None);
         assert_eq!(query.parameter("x"), "");
         assert_eq!(QueryString("q=one&q=two").parse().parameter("q"), "one");

@@ -1,6 +1,3 @@
-//! `atm doctor`'s checks of a document as a whole: what spans its tasks (repeated IDs, the archive, closed sprints,
-//! cycles), each task checked in it, and a project as its store holds it. One task's own checks are `task`'s tests.
-
 use atm_common::ids::SprintId;
 use atm_common::project_record::VocabList;
 use atm_common::rules::ForeignDependency;
@@ -10,13 +7,10 @@ use serde_json::{Map, Value, json};
 use super::test_support::{record, task, typed_task};
 use super::{DoctorReport, check_data, check_project};
 
-/// The errors and warnings for a record with these tasks (and `meta`), nothing archived, nothing the store couldn't
-/// read
 fn checked(meta: &Value, tasks: &Value) -> (Vec<String>, Vec<String>) {
     check_data((&record(meta, tasks), &[]), None, false, &[], &no_other)
 }
 
-/// The value `held` (`text` when it is a text) at `place` that the store couldn't read, in its field `name`
 fn malformed(place: RecordPlace, name: &'static str, held: &str) -> MalformedValue {
     let text = held
         .strip_prefix('\'')
@@ -35,13 +29,10 @@ fn task_at(id: Option<&str>, at: usize) -> RecordPlace {
     }
 }
 
-/// No other project's task is found (a task's checks of one are `task`'s tests)
 fn no_other(_: &ForeignReference) -> Option<ForeignDependency> {
     None
 }
 
-/// With `files`, a finished task's files that aren't in the working copy are named; an unfinished task's aren't
-/// looked for, nor any without `files`
 #[test]
 fn a_finished_tasks_files_that_dont_exist_are_warned_about_when_asked() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -52,7 +43,6 @@ fn a_finished_tasks_files_that_dont_exist_are_warned_about_when_asked() {
             &json!({"status": "done", "files": ["src/here.rs", "src/gone.rs"]})
         ),
         task("T-2", &json!({"files": ["src/gone.rs"]})),
-        // A path its text only mentions is not looked for: it may name a file the task removed
         task(
             "T-3",
             &json!({"status": "done", "description": "Removed `src/old.rs`."})
@@ -130,7 +120,6 @@ fn an_unusable_vocabulary_is_an_error_and_the_defaults_check_the_rest() {
     );
 }
 
-/// A field atm can't read is named once, as one, by the store's report; a task by its place among the tasks
 #[test]
 fn a_task_without_a_non_empty_text_id_is_named_by_its_place() {
     let data = record(
@@ -192,7 +181,6 @@ fn an_open_task_in_a_closed_sprint_is_warned_about() {
         &json!([
             task("T-1", &json!({"sprint": "Old"})),
             task("T-2", &json!({"sprint": "Old", "status": "done"})),
-            // One with no ID: named by its place among the errors, not here
             json!({"name": "x", "type": "feature", "status": "todo", "sprint": "Old"})
         ]),
     );
@@ -225,13 +213,10 @@ fn the_releases_are_checked_with_the_document() {
     );
 }
 
-/// What doctor says of a field atm can't read
 fn unread(record: &str, field: &str, held: &str) -> String {
     format!("{record}: '{field}' holds {held}, which atm can't read and leaves as it is")
 }
 
-/// Each value the store couldn't read is named once: an error, in every record, even where atm works on without it;
-/// the settings' first, each task's after its own checks, the archive's last
 #[test]
 fn the_values_the_store_couldnt_read_are_errors_named_with_their_records() {
     let meta = json!({"sprints": [{"id": "S1"}]});
@@ -268,7 +253,6 @@ fn the_values_the_store_couldnt_read_are_errors_named_with_their_records() {
     );
 }
 
-/// An archived task needs what a working one needs, named by its ID or its place in the archive
 #[test]
 fn an_archived_task_needs_its_required_fields() {
     let archived = [
@@ -295,8 +279,6 @@ fn an_archived_task_needs_its_required_fields() {
     );
 }
 
-/// The settings' values the store couldn't read are named before what the vocabulary makes of the rest, which reads
-/// each as absent
 #[test]
 fn the_settings_the_store_couldnt_read_are_named_first() {
     let meta = json!({"statuses": [
@@ -320,7 +302,6 @@ fn the_settings_the_store_couldnt_read_are_named_first() {
             Vec::new()
         )
     );
-    // Read as absent, a setting of the wrong type is its default
     let meta = json!({"sprints": [{"id": "S1", "goal": 5}], "review": 5});
     assert_eq!(checked(&meta, &json!([])), (Vec::new(), Vec::new()));
 }
@@ -333,7 +314,6 @@ fn a_projects_coordination_record_is_checked_with_it() {
         .with_claims("p1", claims.as_object().unwrap())
         .open("p1");
     let report = check_project(&project, false).unwrap();
-    // What a local record in memory couldn't read is none: jsongit's names what its file holds
     assert_eq!(
         report.errors,
         ["the coordination record's decision on T-2: needs a 'command' (a non-empty string)"]
@@ -341,8 +321,6 @@ fn a_projects_coordination_record_is_checked_with_it() {
     assert_eq!(report.warnings, Vec::<String>::new());
 }
 
-/// The inbox collection's file that atm can't read is an error, and so is one still in the inbox's own shape (read as
-/// an empty collection, which `atm db migrate` rewrites, ATM-1170)
 #[test]
 fn an_inbox_atm_cant_read_is_an_error() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -370,7 +348,6 @@ fn an_inbox_atm_cant_read_is_an_error() {
         errors(r#"{"meta": {"collection": "inbox"}, "tasks": []}"#),
         Vec::<String>::new()
     );
-    // What is wrong with the tasks is said once: the store, which fails reading them, says nothing more until it is fixed
     dir.with_file(
         &format!("{}/tasks.json", atm_common::TASK_DIR),
         r#"{"meta": {"statuses": [{"id": "todo", "kind": "todo"}]}, "tasks": []}"#,
@@ -380,7 +357,6 @@ fn an_inbox_atm_cant_read_is_an_error() {
     assert!(tasks[0].contains("'active'"), "{tasks:?}");
 }
 
-/// ATM-1082: a sync interval atm can't use is an error, read as none; a good one, or none, is nothing to report
 #[test]
 fn a_sync_interval_atm_cant_use_is_an_error() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -409,7 +385,6 @@ fn a_sync_interval_atm_cant_use_is_an_error() {
     assert_eq!(errors("store = json-git\n"), Vec::<String>::new());
 }
 
-/// ADR-007 §8: another project in the workspaces with this one's key, in any case, is named with its workspace
 #[test]
 fn another_registered_project_with_the_same_key_is_warned_about() {
     let project = keyed_projects().open("p1");
@@ -430,8 +405,6 @@ fn another_registered_project_with_the_same_key_is_warned_about() {
     assert_eq!(super::shared_key_warning(&project, None), None);
 }
 
-/// An atm whose `default` workspace lists `p1` (key `ATM`), `p2` (`atm`) and `p3` (`XYZ`), and whose `work` lists `p2`
-/// again
 fn keyed_projects() -> crate::runtime::MemoryRuntime {
     let keyed = |key: &str| {
         let meta = json!({"format": 2, "key": key, "next_number": 1});
@@ -443,7 +416,6 @@ fn keyed_projects() -> crate::runtime::MemoryRuntime {
         .listing("work", "p2", keyed("atm"))
 }
 
-/// The projects with a key, in any case, are found in every workspace that lists them, the one asking left out
 #[test]
 fn the_projects_sharing_a_key_are_found_in_every_workspace_but_the_one_asking() {
     let runtime = keyed_projects();
@@ -510,7 +482,6 @@ fn a_project_is_checked_as_its_store_holds_it_with_its_count() {
                 &json!({"dependencies": ["T-9"]}),
             ))
             .unwrap(),
-            // On another project's task, one no workspace lists: asked of the runtime, and said
             serde_json::from_value::<atm_common::Task>(task(
                 "T-3",
                 &json!({"dependencies": ["b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01"]}),
@@ -568,7 +539,6 @@ fn the_config_files_keys_atm_doesnt_know_are_named_the_projects_and_the_users() 
                 "{}: atm doesn't know the key vsc (a newer atm's, or a typo?) and ignores it",
                 shown(&dir.path().join(atm_common::TASK_DIR).join("config"))
             ),
-            // The task folder's README for agents, missing (ATM-972)
             ".agentic-task-manager/README.md is missing: it tells agents to use atm through its skills \
              (atm db migrate writes it)"
                 .to_owned(),
@@ -578,7 +548,6 @@ fn the_config_files_keys_atm_doesnt_know_are_named_the_projects_and_the_users() 
             ),
         ]
     );
-    // A config file of the user's that can't be read is said too; a current README isn't
     std::fs::write(&users, "nonsense\n").unwrap();
     atm_db::readme::ensure_readme(&dir.path().join(atm_common::TASK_DIR)).unwrap();
     let warnings = check_project(&project, false).unwrap().warnings;

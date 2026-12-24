@@ -1,4 +1,3 @@
-// lib/api/agents.ts (T-458); tests/unit/agents.test.ts is lib/agents.ts's
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FolderSkills, SkillState } from '$generated/api';

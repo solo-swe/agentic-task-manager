@@ -1,5 +1,3 @@
-//! A keep's name, and keeping a commit asked of a scripted git: what is asked, and what is refused.
-
 use std::sync::Arc;
 
 use atm_fs::git::scripted::ScriptedGit;
@@ -61,7 +59,6 @@ fn a_commit_is_kept_under_its_ref_once_and_kept_again_is_nothing() {
     let keep = name(&["rounds", "CR-1", "1"]);
     let id = vcs(&git).keep(&keep, &Rev::new("head").unwrap()).unwrap();
     assert_eq!(id.as_str(), C1);
-    // Kept already
     let again = Arc::new(
         ScriptedGit::new()
             .answers(&args(&resolving("head")), &format!("{C1}\n"))
@@ -87,7 +84,6 @@ fn a_commit_the_clone_hasnt_another_commit_kept_under_the_name_or_gits_refusal_i
     );
     let refused = vcs(&other).keep(&keep, &Rev::new("head").unwrap());
     assert!(matches!(refused, Err(Error::Conflict(m)) if m.contains(C2)));
-    // Made meanwhile: git refuses the empty old value
     let raced = Arc::new(
         ScriptedGit::new()
             .answers(&args(&resolving("head")), &format!("{C1}\n"))

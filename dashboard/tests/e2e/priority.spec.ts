@@ -9,8 +9,6 @@ import {
   visibleCardIds,
 } from './helpers';
 
-// D-2.3: a priority badge on every card and in the detail panel, a Priority filter group, and the List tab ordered
-// by priority on request; the filter and the order are part of the project's saved view.
 const withPriorities = () => {
   const data = loadFixture('standard');
   data.meta = { ...data.meta, id: 'prio' };
@@ -58,12 +56,9 @@ test.describe('priority', () => {
     tasksServer,
   }) => {
     await openDashboard(page, tasksServer, withPriorities(), { tab: 'list' });
-    // One list, not a group per sprint (T-323)
     await page.locator('#list-group').selectOption('none');
-    // The List asks atm for its page (ATM-1235): read once it came
     await expect.poll(async () => (await visibleCardIds(page)).slice(0, 3)).toEqual(['T-001', 'T-002', 'T-003']);
     await page.locator('#list-sort').selectOption('priority');
-    // P0, P1, then the P2s by number (atm's priority order, ATM-1237)
     await expect
       .poll(async () => (await visibleCardIds(page)).slice(0, 4))
       .toEqual(['T-006', 'T-009', 'T-002', 'T-001']);

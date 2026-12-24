@@ -1,8 +1,4 @@
 // @vitest-environment node
-// ATM-1070: the CompMD theme tokens the dashboard sets take the form CompMD's spec gives them (§9.4). A border token
-// (`--compmd-border-subtle`, `--compmd-border-strong`, `--compmd-control-border`) is a whole border, a width, a style
-// and a color: a timeline draws its line with `border-left: var(--compmd-border-strong)`, so a bare color there draws
-// nothing. `--compmd-border-subtle-color` is the one that is a color: the sandbox's tabs and steps read it as one.
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -13,7 +9,6 @@ const files = (dir: string): string[] =>
     e.isDirectory() ? files(path.join(dir, e.name)) : [path.join(dir, e.name)],
   );
 
-/** Every CompMD border token set in the dashboard's source, with its value */
 const borderTokens = () =>
   files(src)
     .filter((f) => /\.(css|svelte)$/.test(f))

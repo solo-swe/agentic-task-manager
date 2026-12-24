@@ -1,5 +1,3 @@
-//! Which git repository a review is in: the project's, or a submodule's (ATM-583).
-
 use atm_vcs::Vcs;
 
 use super::{Error, Project, Result};
@@ -39,7 +37,6 @@ mod tests {
     use std::path::Path;
     use std::sync::Arc;
 
-    /// A submodule checked out at `lib`, known by its folder
     fn lib() -> Vcs {
         let mut git = MockVersionControl::new();
         git.expect_shown_folder()
@@ -47,7 +44,6 @@ mod tests {
         Vcs::new(Arc::new(git))
     }
 
-    /// The project's repository, with `lib` checked out, `cwd` in the submodule `containing` (none: in the project's)
     fn project(containing: Option<&str>) -> Vcs {
         let mut git = MockVersionControl::new();
         git.expect_shown_folder().return_const(None);
@@ -66,7 +62,6 @@ mod tests {
             here(Some("lib")).unwrap().shown_folder().as_deref(),
             Some("lib")
         );
-        // In a submodule of a submodule: none the project has at that folder
         let refused = here(Some("lib/inner")).unwrap_err();
         assert!(matches!(refused, Error::Invalid(_)));
         assert!(

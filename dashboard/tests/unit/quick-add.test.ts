@@ -8,7 +8,6 @@ import {
   type ShortcutPress,
 } from '../../src/lib/quick-add';
 
-// The quick add's key and the project it opens on (ATM-1173)
 const field = (selector: string) => ({ closest: (s: string) => (s.includes(selector) ? {} : null) });
 const press = (over: Partial<QuickAddPress> = {}): QuickAddPress => ({
   key: 'q',
@@ -70,7 +69,6 @@ describe('startingProject', () => {
   });
 });
 
-// The app's system-wide shortcut, recorded in Settings and shown there (ATM-1173)
 describe('shortcutOf', () => {
   const key = (code: string, over: Partial<ShortcutPress> = {}): ShortcutPress => ({
     code,

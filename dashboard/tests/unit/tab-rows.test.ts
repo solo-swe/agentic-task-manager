@@ -13,7 +13,6 @@ import {
 } from '../../src/lib/tab-rows';
 import { summary } from './summary.helpers';
 
-// The prefs are another module's (prefs.ts): a stand-in keeps them, as they are written
 const prefs = vi.hoisted(() => ({ kept: {} as Record<string, unknown> }));
 vi.mock('../../src/lib/prefs', () => ({
   getPref: (key: string, fallback: unknown) => (key in prefs.kept ? prefs.kept[key] : fallback),
@@ -79,8 +78,6 @@ describe('the sidebar’s sections (ATM-807, ATM-904)', () => {
   });
 });
 
-// A Projects row's badge (ATM-904, docs/ui-simplification-design.md §3.1): what waits on you in its project, whichever
-// tab it shows: the tasks and reviews N need you counts, and the inbox's questions asked of you
 describe('a Projects row’s badge (ATM-904)', () => {
   const waiting = (id: string, review: number, blocked: number, together: number, reviews: number, asked: number) =>
     ({
@@ -149,7 +146,6 @@ describe('the Projects rows of a workspace (ATM-904)', () => {
   });
 });
 
-// ATM-961 (docs/ui-simplification-design.md §3.3, §7)
 describe('New Tab gone', () => {
   it('an old link to it opens the first project’s row; with none, All Projects', () => {
     expect(newTabRow([project('b', 0, 0), project('a', 0, 0)])).toBe('b');

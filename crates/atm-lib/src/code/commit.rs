@@ -1,6 +1,3 @@
-//! Committing a task's files (`atm vcs commit`): exactly the files named, with tasks.json (and the inbox, when git has
-//! it), under the workflow's message, then the commit recorded on the task.
-
 use atm_common::project_info::{DEFAULT_COMMIT_TEMPLATE, TrailerRule, Workflow};
 use atm_common::{
     Claim, CommitSha, Error, ProjectPath, Result, TASK_DIR, TASKS_FILE, Task, TaskId,
@@ -11,13 +8,11 @@ use atm_vcs::Vcs;
 use crate::lookup::{no_task, task_at};
 use crate::project::Project;
 
-/// The version control, when it is a repository: committing needs one.
 pub(super) fn needs_git(vcs: Option<&Vcs>) -> Result<&Vcs> {
     vcs.filter(|v| v.in_repository())
         .ok_or_else(|| Error::failed("atm vcs commit needs a git repository"))
 }
 
-/// Apply the workflow's trailer rule: `forbid` removes Co-Authored-By lines, `{require}` adds the missing lines.
 fn commit_message(text: &str, trailers: Option<&TrailerRule>) -> String {
     match trailers {
         Some(TrailerRule::Forbid) => {
@@ -45,7 +40,6 @@ fn commit_message(text: &str, trailers: Option<&TrailerRule>) -> String {
     }
 }
 
-/// The task's commit is `sha` (known only once the commit exists: a change for the next commit). Returns the task.
 pub(super) fn record_on_task(
     project: &mut Project,
     task_id: &TaskId,
@@ -90,7 +84,6 @@ pub fn folder_changes(
 ) -> Result<Vec<ProjectPath>> {
     let changed = needs_git(vcs)?.changes_under(folders, Some(cwd))?;
     for claim in project.local_record().read().claims() {
-        // An entry with nothing in it (one that isn't an object), or on a task no ID can name, is nobody's claim
         let Some(owner_task) = claim.task() else {
             continue;
         };
@@ -98,7 +91,6 @@ pub fn folder_changes(
             continue;
         }
         let other = project.store().get_task(owner_task)?;
-        // Only the files it lists: a path its text only mentions (a document it reads) doesn't stop a commit
         let listed: Vec<&str> = other
             .into_iter()
             .flat_map(Task::listed_files)
@@ -147,7 +139,6 @@ impl TaskCommit {
     }
 }
 
-/// A commit's short ID, as git shows it: its first seven characters.
 pub(super) fn short_id(commit: &str) -> &str {
     &commit[..7.min(commit.len())]
 }
@@ -186,7 +177,6 @@ pub fn commit_task(
         .unwrap_or(DEFAULT_COMMIT_TEMPLATE)
         .to_string();
     let mut text = message.map_or(template, String::from);
-    // `{id}` is how people know the task: its key with task keys (ADR-007 §9), `{uuid}` its stored ID
     let key = atm_common::keys::key_of(store.record()?, &task);
     let stored_id = task.id().map(ToString::to_string).unwrap_or_default();
     for (placeholder, value) in [
@@ -216,8 +206,6 @@ pub fn commit_task(
     if !picked.contains(&task_file) {
         picked.push(task_file);
     }
-    // The inbox goes along too (ATM-760): an injection changes it with the tasks it names. Only a file there or tracked
-    // (git refuses to commit a path it knows nothing of); one unchanged commits nothing
     for name in [
         atm_common::inbox::INBOX_FILE,
         atm_common::inbox::INBOX_ARCHIVE_FILE,
@@ -232,8 +220,6 @@ pub fn commit_task(
     let made = vcs.commit(&picked, &text)?;
     let sha = CommitSha::of(&made);
     let task = record_on_task(project, task_id, &sha)?;
-    // Live comments on lines the commit took in are anchored to them there (ATM-1130). The commit is made: a review
-    // that can't be read or blamed leaves its comments placed as before, never fails it
     if let Ok(mut reviews) = crate::reviews::store(project) {
         let _ = crate::reviews::reanchor_live(&mut *reviews, &made, &**vcs);
     }

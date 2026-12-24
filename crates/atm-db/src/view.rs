@@ -1,12 +1,3 @@
-//! Filtered views of a store (ADR-020): a store holds every item of a project, each of one collection (its
-//! `collection`), and a [`StoreView`] shows one collection of it, as a store of its own. The rules work on a view as
-//! they would on a store of that collection's tasks alone: its record holds them and its settings say the collection,
-//! and what a change adds is of the collection.
-//!
-//! The views of one store share it ([`SharedStore`]). Each keeps its own filtered copy of the store's data, built on
-//! first use and again after its own writes; after a write through another view of the same store,
-//! [`StoreView::refresh`] makes it read the store again.
-
 use std::cell::{OnceCell, Ref, RefCell};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -63,13 +54,11 @@ impl SharedStore {
 pub struct StoreView {
     shared: Rc<SharedStore>,
     collection: Collection,
-    /// The store's folder, which a view answers with a copy of: it can't lend the store's beyond a borrow of it
     working_copy: Option<PathBuf>,
     snapshot: OnceCell<Result<ViewSnapshot>>,
     archive: OnceCell<Result<Vec<Task>>>,
 }
 
-/// The view's copy of its collection's part of the store's data.
 struct ViewSnapshot {
     record: ProjectRecord,
     vocabulary: Vocabulary,
@@ -129,7 +118,6 @@ impl StoreView {
             .map_err(Clone::clone)
     }
 
-    /// Those of `tasks` of this view's collection, as its record holds them.
     fn own(&self, tasks: Vec<Task>) -> Vec<Task> {
         tasks
             .into_iter()
@@ -137,7 +125,6 @@ impl StoreView {
             .collect()
     }
 
-    /// Whether the store holds a task of this view's with the ID `id`.
     fn holds(&self, id: &TaskId) -> bool {
         self.snapshot()
             .is_ok_and(|snapshot| snapshot.record.task(id).is_some())
@@ -243,8 +230,6 @@ impl Store for StoreView {
         Some(ready.map(|ids| ids.into_iter().filter(|id| self.holds(id)).collect()))
     }
 
-    /// The store's search (its index, where it keeps one), keeping this collection's tasks: those found read by ID where
-    /// the store reads lazily (ATM-1255), so no copy of its data is made for it
     fn search(&self, text: &SearchText) -> Result<Vec<TaskId>> {
         let found = self.base().search(text)?;
         if let Some(read) = self.read_tasks(&found) {
@@ -255,7 +240,6 @@ impl Store for StoreView {
         Ok(found.into_iter().filter(|id| self.holds(id)).collect())
     }
 
-    /// The store's page, of this collection's tasks
     fn task_page(&self, query: &TaskPageQuery) -> Option<Result<TaskIdPage>> {
         self.base().task_page(&TaskPageQuery {
             collection: self.collection,
@@ -263,19 +247,16 @@ impl Store for StoreView {
         })
     }
 
-    /// The store's settings, as this collection's record has them
     fn settings_record(&self) -> Option<Result<ProjectRecord>> {
         let settings = self.base().settings_record()?;
         Some(settings.map(|record| collection_record(&record, self.collection)))
     }
 
-    /// The store's, of this collection
     fn read_tasks(&self, ids: &[TaskId]) -> Option<Result<Vec<Task>>> {
         let read = self.base().read_tasks(ids)?;
         Some(read.map(|tasks| self.own(tasks)))
     }
 
-    /// The store's, of this collection
     fn tasks_naming(&self, id: &TaskId) -> Option<Result<Vec<Task>>> {
         let naming = self.base().tasks_naming(id)?;
         Some(naming.map(|tasks| self.own(tasks)))
@@ -285,7 +266,6 @@ impl Store for StoreView {
         self.shared.store.borrow_mut().write_as(author);
     }
 
-    /// The store's counts, for a collection with sprints: only its tasks are in one
     fn sprint_counts(&self) -> Option<Result<BTreeMap<SprintId, KindCounts>>> {
         if !self
             .collection
@@ -297,12 +277,10 @@ impl Store for StoreView {
         self.base().sprint_counts()
     }
 
-    /// The store's: both collections sync together
     fn sync_status(&self) -> Option<Result<atm_common::sync_status::SyncStatus>> {
         self.base().sync_status()
     }
 
-    /// The store's, keeping this collection's tasks
     fn clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
         let clashes = self.base().clashes()?;
         Ok(clashes
@@ -311,7 +289,6 @@ impl Store for StoreView {
             .collect())
     }
 
-    /// The store's, for a task of this collection
     fn task_history(
         &self,
         id: &atm_common::TaskId,

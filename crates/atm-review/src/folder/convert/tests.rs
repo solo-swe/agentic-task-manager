@@ -1,6 +1,3 @@
-//! CR-520 c13 to c16: old review folders read into ADR-018's model, on atm-vcs's fake repository, each kind of round,
-//! anchor and chain a case; what can't be converted is refused, naming the review.
-
 use std::collections::{BTreeMap, HashMap};
 
 use atm_common::review::{
@@ -25,7 +22,6 @@ fn hakan() -> Actor {
     Actor::named("Hakan Serce")
 }
 
-/// `base` (f.rs with lines one to three), `a` (line two changed), `b` (line four added), `c` (g.rs added)
 fn history() -> FakeRepository {
     let mut repo = FakeRepository::default();
     repo.commit_on_head("base", "base", &[("f.rs", Some(b"one\ntwo\nthree\n"))]);
@@ -118,7 +114,6 @@ fn commits(review: &CodeReview) -> Vec<Option<CommitId>> {
         .collect()
 }
 
-/// A change adding `new.rs`, as `git diff` writes it
 fn adds(path: &str, text: &str) -> String {
     format!(
         "diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1 @@\n+{text}\n"
@@ -129,8 +124,6 @@ fn vcs() -> Vcs {
     history().handle()
 }
 
-/// A range's and a commit round's heads are commits; what the review says about itself, its tasks, rounds' notes,
-/// authors and times are kept; its baseline is the one it recorded
 #[test]
 fn range_and_commit_rounds_are_commits_and_the_review_is_kept_as_it_was() {
     let vcs = vcs();
@@ -176,8 +169,6 @@ fn range_and_commit_rounds_are_commits_and_the_review_is_kept_as_it_was() {
     );
 }
 
-/// With no baseline recorded, it is where the first round started: a range's, picked commits' or working-copy base;
-/// no files, for files reviewed whole
 #[test]
 fn a_review_with_no_baseline_starts_where_its_first_round_did() {
     let vcs = vcs();
@@ -228,8 +219,6 @@ fn a_review_with_no_baseline_starts_where_its_first_round_did() {
     assert_eq!(listed.len(), 1, "the document alone, added: {listed:?}");
 }
 
-/// Working-copy changes and files reviewed whole are the change each stored; binary files, whose content was never
-/// stored, are left out of it
 #[test]
 fn working_copy_and_files_rounds_are_their_stored_changes_without_binary_files() {
     let vcs = vcs();
@@ -260,8 +249,6 @@ fn working_copy_and_files_rounds_are_their_stored_changes_without_binary_files()
     assert!(review.rounds()[1].content.version.same_as(&files));
 }
 
-/// Picked commits stored their change from the round before: taken again, whole, from their base to the same files
-/// (binary files with them: `rounds::integration_tests::own_commits`)
 #[test]
 fn picked_commits_are_a_change_on_their_base_commit() {
     let vcs = vcs();
@@ -292,7 +279,6 @@ fn picked_commits_are_a_change_on_their_base_commit() {
     old.diffs.insert(1, Patch(first.into()));
     old.diffs.insert(2, Patch(second.into()));
     let review = code(convert(&old, &*vcs).unwrap());
-    // Round 1's files are the base's with its change, a change on the base
     let one = &review.rounds()[0].content.version;
     assert_eq!(one.history_point(), Some(&commit("base")));
     let files = one.tree(&*vcs).unwrap();
@@ -300,7 +286,6 @@ fn picked_commits_are_a_change_on_their_base_commit() {
         vcs.file_in(&files.rev(), "f.rs").as_deref(),
         Some("one\nTWO\nthree\n")
     );
-    // Round 2's files are round 1's with its change: the same files, now a change on `a`
     let two = &review.rounds()[1].content.version;
     assert_eq!(two.history_point(), Some(&commit("a")));
     let files = two.tree(&*vcs).unwrap();
@@ -310,8 +295,6 @@ fn picked_commits_are_a_change_on_their_base_commit() {
     );
 }
 
-/// What can't be converted is refused, naming the review: no baseline to start from, a stored diff missing or that
-/// doesn't apply, rounds of two repositories, a live review with no baseline
 #[test]
 fn a_review_that_cant_be_converted_is_refused_naming_it() {
     let vcs = vcs();
@@ -381,7 +364,6 @@ fn a_review_that_cant_be_converted_is_refused_naming_it() {
     );
 }
 
-/// A review of a submodule's commits is the submodule's, from its rounds
 #[test]
 fn a_review_of_a_submodules_commits_is_that_submodules() {
     let vcs = vcs();
@@ -436,7 +418,6 @@ fn chain(id: &str, anchor: OldAnchor, comments: Vec<OldComment>) -> OldChain {
     }
 }
 
-/// Two commit rounds (base..a, a..b) and a working-copy round on b, with `chains`
 fn with_chains(chains: Vec<OldChain>) -> CodeReview {
     let vcs = vcs();
     let mut old = legacy(
@@ -491,10 +472,6 @@ fn live(line: u32, content: &str) -> Anchor {
     })
 }
 
-/// Each anchor where blame puts its line: a commit round's new side in its commit, its old side where it starts; a
-/// working-copy round's new side live, by its text; one recorded already as it was; a line blame can't place live by
-/// its quote; a whole file at its side's commit, or as first committed; the review, and a path that isn't one, the
-/// whole review
 #[test]
 fn each_anchor_is_where_blame_puts_its_line_or_live_by_its_text() {
     let file = |round: u32| OldAnchor {
@@ -585,7 +562,6 @@ fn each_anchor_is_where_blame_puts_its_line_or_live_by_its_text() {
     assert_eq!(snippet("t9"), None, "a whole file has none");
 }
 
-/// A whole file never committed (a document reviewed whole) is live, at its first line
 #[test]
 fn a_whole_file_never_committed_is_live() {
     let vcs = vcs();
@@ -614,9 +590,6 @@ fn a_whole_file_never_committed_is_live() {
     );
 }
 
-/// An old chain's every top-level comment is a chain of its own at its anchor, its replies, nested any depth, oldest
-/// first; a checked box is resolved by who checked it as the history says, else by the fallback; a poke is a poke,
-/// never resolved; a chain naming no round was made in the last round before its first comment
 #[test]
 fn each_top_level_comment_is_a_chain_with_its_replies_and_its_resolution() {
     let nested = comment(
@@ -695,8 +668,6 @@ fn each_top_level_comment_is_a_chain_with_its_replies_and_its_resolution() {
     assert_eq!(first.place.made_in, RoundNumber::FIRST);
 }
 
-/// A live review: its baseline, a committed line by its origin, a line not committed yet by its quoted text, a whole
-/// file at the baseline
 #[test]
 fn a_live_review_keeps_its_baseline_and_its_lines_by_origin_or_text() {
     let vcs = vcs();

@@ -1,7 +1,3 @@
-//! Whether anyone listens to an open review (ATM-1157, docs/review-ownership-design.md §2.4): its worker's watch holds
-//! its lease, or everyone is told no one does (`atm status`, the nudge to every agent, `watch.orphaned`, the dashboard).
-//! Known on this machine only: another clone's watches aren't.
-
 use serde::Serialize;
 
 use atm_common::review::ReviewRef;
@@ -58,7 +54,6 @@ pub fn listener(project: &Project, data: &ReviewData) -> ReviewListener {
     if listens(project, &who) {
         return ReviewListener::Watching(who);
     }
-    // Known here: every command of an agent keeps its inbox's place, and a watch its own
     let key = watch_key(project, &who);
     let store = watches(project);
     if store.cursor(&key, WatchReader::Inbox).is_some()

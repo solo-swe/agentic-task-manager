@@ -1,12 +1,7 @@
-// atm's history of a project (ATM-1232, the progress tab's and the activity chart's read), faked: each task the test
-// gives as atm-lib's `task_history` serves it (its graph node with its times and work; its own tests have its rules).
-// A component test mocks `loadTaskHistory` with `fakeHistory.load`, sets `fakeHistory.of(working, archived)`, and
-// awaits `shown()` (task-detail.fakes) after rendering.
 import type { HistoryNode, TaskHistory } from '$generated/api';
 import type { Task } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY, kindOf } from '../../src/lib/vocab';
 
-/** A task as atm's history serves it */
 function node(task: Task): HistoryNode {
   const set = (name: string, value: unknown) => (value === undefined || value === null ? {} : { [name]: value });
   return {

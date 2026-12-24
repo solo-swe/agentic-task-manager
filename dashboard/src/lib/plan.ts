@@ -1,6 +1,3 @@
-// The project's plan (ATM-1256): its sprints and releases with their figures, from routes of their own rather than with
-// every page of tasks. The page asks for them once per data version: with the project's load, when its task data
-// changed.
 import type { ReleaseViews, SprintViews } from '$generated/api';
 import { browserFetch, releasesUrl, sprintsUrl, type Fetch } from './api/http';
 import type { Release } from './releases';

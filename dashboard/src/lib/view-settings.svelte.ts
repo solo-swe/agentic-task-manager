@@ -74,7 +74,6 @@ export class ViewSettings {
   key = $state<string | null>(null);
 
   toggleFilter(group: FilterGroup, value: string) {
-    // A Sprint pick replaces "the active sprint" kept while none is active: it isn't shown, so it isn't kept either
     const filters = group === 'sprint' ? { ...this.filters, sprint: this.sprintSelection } : this.filters;
     this.filters = toggleFilter(filters, group, value);
   }
@@ -93,7 +92,6 @@ export class ViewSettings {
 
   /** The scope bar's choice: exactly these sprints (ACTIVE, a sprint's ID, BACKLOG), or none for all tasks */
   setSprintScope(values: string[]) {
-    // A fresh set replaces the old one (filters is $state.raw): nothing mutates it
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     this.filters = { ...this.filters, sprint: new Set(values) };
   }
@@ -129,7 +127,7 @@ export class ViewSettings {
 
   /** Saved under its key, once it has one */
   save() {
-    const view = this.snapshot(); // read first, so an $effect calling this tracks every field
+    const view = this.snapshot();
     if (this.key) writeView(this.key, view);
   }
 

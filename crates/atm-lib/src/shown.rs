@@ -1,8 +1,3 @@
-//! What a page shows of a project, and whether it changed (ATM-767, docs/memory-growth-analysis.md §3b): a change of
-//! the project's data that leaves it the same is no change for the page. Every atm command an agent runs renews its
-//! lease, rewriting the claims store; the page shows a claim's holder, not its lease's end, so a renewal alone reloads
-//! nothing. The app's subscriptions are told of a project's changes through [`on_shown_change`].
-
 use std::sync::{Arc, Mutex};
 
 use atm_common::CoordinationRecord;

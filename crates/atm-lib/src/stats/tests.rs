@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 use super::*;
 use crate::runtime::MemoryRuntime;
 
-/// 2026-11-01T00:00:00Z in ms (the stats' unit), and n minutes after it
 const T0: i64 = 1_793_491_200_000;
 fn at(minutes: i64) -> atm_common::Instant {
     atm_common::Instant::from_unix_millis(T0 + minutes * 60_000)
@@ -32,20 +31,15 @@ fn project(meta: &Value, tasks: &[Value], archive: &[Value]) -> Project {
     MemoryRuntime::of(store).open("p1")
 }
 
-/// A done task with `minutes` of work, finished at minute `end`, by `by`
 fn done(id: &str, end: i64, minutes: i64, by: &str) -> Value {
     json!({"id": id, "name": id, "type": "feature", "status": "done", "started_by": by,
            "started_at": at(end - minutes), "completed_at": at(end), "completed_by": by})
 }
 
-/// The stats as served
 fn stats(p: &Project, query: &StatsQuery, now_minutes: i64) -> Value {
     json!(project_stats(p, query, at(now_minutes)).unwrap())
 }
 
-/// What the dashboard reads, in the order it has always come: a project without tasks, and a sprint's forecast row with
-/// and without its completion and estimate
-/// An archive that can't be read: no figures, said so, rather than figures without it
 #[test]
 fn an_archive_that_cant_be_read_gives_no_figures() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -133,8 +127,6 @@ const SPRINTS: &str = r#"{"sprints": [
     {"id": "Now", "state": "active"}
 ]}"#;
 
-/// The overview's Progress tab from the summary: done of all but the skipped (the archive too), the open releases,
-/// the days with completions, a daily burndown and the work left at the agents' pace
 #[test]
 fn the_overview_figures_count_the_archive_and_give_a_daily_burndown_and_the_work_left() {
     let day = T0 / 86_400_000;
@@ -161,15 +153,12 @@ fn the_overview_figures_count_the_archive_and_give_a_daily_burndown_and_the_work
         o["open_releases"],
         json!([{"id": "1.0", "name": null, "done": 0, "total": 1}])
     );
-    // A-1 and D-1 on the first day, D-2 and D-3 on the second (minutes 1500 and 1600)
     assert_eq!(o["done_days"], json!([[day, 2], [day + 1, 2]]));
     assert_eq!(o["burndown"], json!([[day, 6, 4], [day + 1, 6, 2]]));
-    // T-1 is agent work left (10 minutes each at this pace); T-2 waits on the user
     assert_eq!(
         o["forecast"],
         json!({"minutes": {"likely": 10.0, "low": 10.0, "high": 10.0}, "waiting": 1})
     );
-    // No pace yet: no forecast
     let new = project(
         &json!({}),
         &[json!({"id": "T-1", "name": "1", "type": "x", "status": "todo"})],
@@ -184,8 +173,6 @@ fn the_overview_figures_count_the_archive_and_give_a_daily_burndown_and_the_work
     );
 }
 
-/// Who worked on it (T-252, the dashboard's cases): people by what they created, started and completed; agents by
-/// session, a task from before v4 (`agent`) or with nobody recorded counting as agent work
 #[test]
 fn people_and_agents_count_what_each_did_older_files_too() {
     let tasks = vec![
@@ -209,8 +196,6 @@ fn people_and_agents_count_what_each_did_older_files_too() {
             {"name": "Ana", "created": 0, "started": 1, "completed": 0}
         ])
     );
-    // Sessions a, b, c; T-4 (nobody recorded) is agent work with no session. Completed: T-1 by a, T-4 finished with
-    // no completed_by; T-2 was Hakan's
     assert_eq!(actors["agents"]["sessions"], json!(3));
     assert_eq!(
         (
@@ -219,9 +204,7 @@ fn people_and_agents_count_what_each_did_older_files_too() {
         ),
         (json!(4), json!(2))
     );
-    // T-1 30 m, T-2 50 m, T-3 60 m (to now), T-4 10 m; Ana's T-5 isn't agent time
     assert_eq!(actors["agents"]["agent_ms"], json!(150 * 60_000));
-    // No tasks: nobody, and no agent time
     let empty = project(&json!({}), &[], &[]);
     assert_eq!(
         stats(&empty, &StatsQuery::default(), 0)["actors"],
@@ -237,13 +220,10 @@ fn the_pace_is_the_middle_of_the_last_ten_with_quartiles_and_none_under_three() 
     assert!((p.low - 17.5).abs() < 1e-9, "{p:?}");
     assert!((p.high - 32.5).abs() < 1e-9, "{p:?}");
     assert_eq!(p.based_on, 4);
-    // Only the last ten count
     let many: Vec<f64> = (1..=12).map(f64::from).collect();
     assert_eq!(forecast::pace(&many).unwrap().based_on, 10);
 }
 
-/// The rows in the loop's order (closed, active, planned, backlog), the work left accumulating from the active sprint
-/// on; the pace leaves the tasks done with the user out
 #[test]
 fn the_forecast_counts_each_sprint_and_estimates_in_the_loops_order() {
     let meta: Value = serde_json::from_str(SPRINTS).unwrap();
@@ -254,7 +234,6 @@ fn the_forecast_counts_each_sprint_and_estimates_in_the_loops_order() {
         json!({"id": "T-4", "name": "4", "type": "feature", "status": "blocked", "sprint": "Now", "waiting_on": "user"}),
         json!({"id": "T-5", "name": "5", "type": "feature", "status": "skipped", "sprint": "Now"}),
     ];
-    // The pace: three tasks of 10, 20 and 30 minutes, and one with the user of 600 (left out)
     for (id, end, minutes) in [("D-1", 100, 10), ("D-2", 200, 20), ("D-3", 300, 30)] {
         let mut d = done(id, end, minutes, "claude:a");
         d["sprint"] = json!("Old");
@@ -295,7 +274,6 @@ fn the_forecast_counts_each_sprint_and_estimates_in_the_loops_order() {
     );
     let sprints = f["sprints"].as_array().unwrap();
     let likely = |n: usize| sprints[n]["estimate"]["minutes"]["likely"].clone();
-    // Done: none; then 1, 2 and 3 tasks' work at 20 minutes each, in the loop's order
     assert_eq!(sprints[0].get("estimate"), None);
     assert_eq!(
         (likely(1), likely(2), likely(3)),
@@ -304,11 +282,9 @@ fn the_forecast_counts_each_sprint_and_estimates_in_the_loops_order() {
     assert_eq!(sprints[0]["completed_at"], json!(T0 + 1000 * 60_000));
     assert_eq!(sprints[1]["blocked"], json!(1));
     assert_eq!(sprints[1]["skipped"], json!(1));
-    // The loop works on the active sprint next
     assert_eq!(f["next"], json!({"sprint": "Now"}));
 }
 
-/// A slice keeps its own counts, with the whole project's estimates (the loop works through whole sprints)
 #[test]
 fn a_slice_counts_its_own_tasks_with_the_whole_projects_estimates() {
     let meta: Value = serde_json::from_str(SPRINTS).unwrap();
@@ -330,14 +306,11 @@ fn a_slice_counts_its_own_tasks_with_the_whole_projects_estimates() {
         (now["sprint"].clone(), now["total"].clone()),
         (json!("Now"), json!(1))
     );
-    // Two tasks left in the whole sprint: 20 minutes, not the slice's one
     assert_eq!(now["estimate"]["minutes"]["likely"], json!(20.0));
     assert_eq!(s["progress"]["overall"]["total"], json!(1));
-    // The project's own numbers stay the whole project's
     assert_eq!(s["stats"]["tasks"]["total"], json!(5));
 }
 
-/// Archived tasks count as what they are: an archived skipped task is skipped, not done (the dashboard's old count)
 #[test]
 fn progress_counts_archived_tasks_as_they_are_by_status_type_and_sprint() {
     let meta: Value = serde_json::from_str(SPRINTS).unwrap();
@@ -357,7 +330,6 @@ fn progress_counts_archived_tasks_as_they_are_by_status_type_and_sprint() {
         json!({"key": "all", "label": "All tasks", "done": 1, "total": 4, "skipped": 1, "ratio": 0.25})
     );
     assert_eq!(progress["archived"], json!(2));
-    // By kind, finished first; a status the vocabulary lacks last
     let statuses: Vec<Value> = progress["by_status"]
         .as_array()
         .unwrap()
@@ -381,7 +353,6 @@ fn progress_counts_archived_tasks_as_they_are_by_status_type_and_sprint() {
         .map(|t| t["key"].clone())
         .collect();
     assert_eq!(types, [json!("bugfix"), json!("feature")]);
-    // The sprints in the project's order, then the backlog; a closed sprint of only skipped tasks is finished
     let sprints: Vec<(Value, Value)> = progress["by_sprint"]
         .as_array()
         .unwrap()
@@ -398,8 +369,6 @@ fn progress_counts_archived_tasks_as_they_are_by_status_type_and_sprint() {
     );
 }
 
-/// A project not migrated to sprints: its phases are the sprints `atm db migrate` would make, as the sprint views count
-/// them, in the forecast and the progress alike
 #[test]
 fn an_unmigrated_projects_phases_are_its_sprints() {
     let mut first = done("T-1", 10, 5, "claude:a");
@@ -429,7 +398,6 @@ fn an_unmigrated_projects_phases_are_its_sprints() {
 
 #[test]
 fn time_is_split_into_working_waiting_on_you_and_idle_and_parallel_agents_add_up() {
-    // Two agents at once for 30 minutes (0–30, 10–40), a review on the user from 40 to 60, then idle to 120
     let tasks = vec![
         done("D-1", 30, 30, "claude:a"),
         done("D-2", 40, 30, "claude:b"),
@@ -446,7 +414,6 @@ fn time_is_split_into_working_waiting_on_you_and_idle_and_parallel_agents_add_up
     assert_eq!(u["idle_ms"], json!(60 * 60_000));
     assert_eq!(u["agent_ms"], json!(60 * 60_000));
     assert_eq!(u["max_agents"], json!(2));
-    // A period inside it: cut to it
     let period = StatsQuery {
         from: Some(T0 + 20 * 60_000),
         to: Some(T0 + 30 * 60_000),
@@ -457,7 +424,6 @@ fn time_is_split_into_working_waiting_on_you_and_idle_and_parallel_agents_add_up
         (cut["working_ms"].clone(), cut["agent_ms"].clone()),
         (json!(600_000), json!(1_200_000))
     );
-    // No work at all: none
     let empty = project(
         &json!({}),
         &[json!({"id": "T-1", "name": "1", "type": "x", "status": "todo"})],
@@ -469,8 +435,6 @@ fn time_is_split_into_working_waiting_on_you_and_idle_and_parallel_agents_add_up
     );
 }
 
-/// Waiting on you: a past block on the user (not one on an agent), and a review waiting on its reviewer until now; a
-/// period before any work, or one the work doesn't reach, has none
 #[test]
 fn time_waiting_on_you_counts_blocks_on_the_user_and_a_review_waiting_now() {
     let tasks = vec![
@@ -482,7 +446,6 @@ fn time_waiting_on_you_counts_blocks_on_the_user_and_a_review_waiting_now() {
     ];
     let p = project(&json!({}), &tasks, &[]);
     let u = &stats(&p, &StatsQuery::default(), 60)["time_use"];
-    // Work 0–10 and 30–40; waiting on you 10–20 and 40–60
     assert_eq!(u["working_ms"], json!(20 * 60_000));
     assert_eq!(u["waiting_ms"], json!(30 * 60_000));
     assert_eq!(u["idle_ms"], json!(10 * 60_000));
@@ -532,7 +495,6 @@ fn the_projects_numbers_people_and_agents_and_the_time_per_task() {
         ),
         (json!(1), json!(1))
     );
-    // Agents' time: a's 3 minutes alone, b's 90 with you; the person's isn't the agents'
     assert_eq!(numbers["agent_ms"], json!(93 * 60_000));
     assert_eq!(numbers["alone_ms"], json!(3 * 60_000));
     assert_eq!(numbers["with_you_ms"], json!(90 * 60_000));
@@ -543,7 +505,6 @@ fn the_projects_numbers_people_and_agents_and_the_time_per_task() {
     );
     assert_eq!(actors["agents"]["sessions"], json!(2));
     assert_eq!(actors["agents"]["completed"], json!(2));
-    // The time per task: 3 m in the first bin, 90 m with you, 300 m in the last (4 h+)
     let h = &s["histogram"];
     let in_bin = |n: usize, side: &str| h["bins"][n][side].as_array().unwrap().len();
     assert_eq!(
@@ -558,7 +519,6 @@ fn the_projects_numbers_people_and_agents_and_the_time_per_task() {
     assert_eq!(h["bins"][0]["label"], json!("0 m–5 m"));
     assert_eq!(h["slowest"][0]["id"], json!("D-3"));
     assert_eq!(h["median_with_you"], json!(90.0));
-    // A direct project with no PR recorded has none to count
     let plain = project(
         &json!({"workflow": {"type": "direct"}}),
         &[done("D-1", 10, 5, "claude:a")],

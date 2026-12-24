@@ -1,8 +1,3 @@
-//! A store that keeps each collection's items apart (jsongit's files, sidedb's settings and statuses per collection)
-//! still holds one record of every item (ADR-020): these put the inbox's part into it, each item saying it is the
-//! inbox's, and take each collection's part out again as the store keeps it. A part is its record as stored, its
-//! tasks those of the part: whatever else the record holds (its layout, what atm doesn't know) is kept.
-
 use atm_common::{Collection, ProjectRecord};
 
 /// `inbox`'s items, marked as the inbox's, after `tasks`'s own, in one record with the tasks' settings.

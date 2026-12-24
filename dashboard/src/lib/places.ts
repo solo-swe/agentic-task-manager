@@ -1,6 +1,3 @@
-// A place's name, from its address (ATM-686): what a back button says it goes back to ("← Board", "← ATM-12",
-// "← All reviews"). What is open over a page names it first (a task's details, a document), then a review, then the
-// page itself.
 import {
   addressParams,
   itemOf,
@@ -35,7 +32,6 @@ export interface ProjectNaming {
   machine?: string;
 }
 
-/** A scope's name cut to this many characters, when it has no key */
 const SCOPE_MAX = 16;
 
 /** A tab's scope (docs/sidebar-overhaul-design.md §3, ATM-754): the project's key (`ATM`), else its name cut to 16
@@ -73,7 +69,6 @@ export function tabTitle(
 ): TabTitle {
   if (namesNewTab(address)) return { title: 'New Tab', icon: 'plus' };
   if (namesWorkspaces(address)) return { title: 'Workspaces', icon: 'layout-grid' };
-  // Settings and Help (ATM-964), pages of their own, of no project
   if (namesSettings(address)) return { title: 'Settings', icon: 'settings' };
   if (namesHelp(address)) return { title: 'Help', icon: 'info' };
   const params = addressParams(address);
@@ -84,10 +79,8 @@ export function tabTitle(
   const icon = ITEM_ICONS[item];
   const doc = params.get('doc');
 
-  // A task's own page (ATM-805): its key, which names its project (Hakan, CR-228: `ATM-756`, not `ATM - Tasks`)
   const task = taskPageOf(address);
   if (task) return { title: task, icon };
-  // The file's name, without a link's lines or text (`docs/x.md#L4-L9`); a document's own page too (ATM-806)
   const file = (doc ?? (params.get('view') === 'documents' ? params.get('docpage') : null))
     ?.split('#')[0]
     .split('/')
@@ -107,8 +100,6 @@ export function placeName(address: string): string {
   if (params.has('doc')) return 'Document';
   const review = params.get('review');
   if (review) return review;
-  // A page's tab, as its tab bar names it (tabEntry): a project without a tab (or one it doesn't know) opens on its
-  // Kanban (ATM-902), All Projects on its Overview
   const view = params.get('view') ?? '';
   if (params.has('project'))
     return tabEntry('project', VIEWS.includes(view as ViewId) ? (view as ViewId) : 'kanban').label;

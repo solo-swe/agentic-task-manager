@@ -1,6 +1,3 @@
-//! The JSON-in-git store's working copies: a clone's git worktrees (atm-fs reads them from the git folder), each
-//! with its own `tasks.json` (the main worktree's is the project's; the others show on the board as worktree copies).
-
 use std::path::Path;
 
 use atm_common::PathText;

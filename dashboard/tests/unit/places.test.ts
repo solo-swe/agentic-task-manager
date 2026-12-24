@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { placeName, scopeName, tabTitle, type ProjectNaming } from '../../src/lib/places';
 
-// A tab's title (ATM-754, docs/sidebar-overhaul-design.md §3): `<scope> - <item>` with the item's icon
 describe('tabTitle', () => {
   const projects: Record<string, ProjectNaming> = {
     atm: { key: 'ATM', name: 'Agentic Task Manager' },
@@ -21,7 +20,6 @@ describe('tabTitle', () => {
     expect(title('/projects/atm/documents')).toEqual({ title: 'ATM - Documents', icon: 'file-text' });
     for (const view of ['progress', 'agents'])
       expect(title(`/projects/atm/${view}`), view).toEqual({ title: 'ATM - Analysis', icon: 'trending-up' });
-    // A task open over the page doesn't change it
     expect(title('/projects/atm/kanban?task=ATM-1').title).toBe('ATM - Tasks');
   });
 
@@ -32,7 +30,6 @@ describe('tabTitle', () => {
     expect(opening('/projects/atm?sprint=active', 'inbox')).toEqual({ title: 'ATM - Inbox', icon: 'inbox' });
     expect(opening('/w/work/projects/atm', 'timeline').title).toBe('ATM - Timeline');
     expect(opening('/projects/atm', 'project').title).toBe('ATM - Overview');
-    // A tab named wins, and All projects keeps its own
     expect(opening('/projects/atm/reviews', 'kanban').title).toBe('ATM - Code Reviews');
     expect(opening('/projects/atm/reviews/CR-134', 'kanban').title).toBe('ATM - CR-134');
     expect(opening('/projects', 'kanban').title).toBe('All - Overview');
@@ -56,9 +53,7 @@ describe('tabTitle', () => {
     });
     expect(title('/projects/atm/documents?doc=README.md').title).toBe('ATM - README.md');
     expect(title(`/projects/atm/kanban?doc=${encodeURIComponent('docs/x.md#L4-L9')}`).title).toBe('ATM - x.md');
-    // A document over All's page
     expect(title('/board?doc=docs/a.md').title).toBe('All - a.md');
-    // A document's own page (ATM-806)
     expect(title('/projects/atm/documents/docs/sidebar-overhaul-design.md').title).toBe(
       'ATM - sidebar-overhaul-design.md',
     );
@@ -91,7 +86,6 @@ describe('tabTitle', () => {
     expect(title('/w/work/new').title).toBe('New Tab');
   });
 
-  // ATM-844: the Workspaces screen is its own, not All's Overview, whichever workspace it shows
   it.each(['/workspaces', '/workspaces?w=home', '/workspaces?draft', '/w/work/workspaces?w=work&add'])(
     '%s is Workspaces',
     (address) => {
@@ -100,12 +94,8 @@ describe('tabTitle', () => {
   );
 });
 
-// A place's name from its address (lib/places.ts, ATM-686): what a review's back button says it goes back to
-
 describe('placeName', () => {
   it.each([
-    // Each as its tab names it: a project without a tab is on its first tab, the Kanban (ATM-902); the graph is
-    // Dependencies; All Projects' board the Omniboard, and All Projects without a tab its Overview
     ['/projects/abc', 'Kanban'],
     ['/projects/abc/kanban', 'Kanban'],
     ['/projects/abc/list', 'Task List'],

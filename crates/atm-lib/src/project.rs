@@ -1,11 +1,3 @@
-//! A project: its parts (its store, its local record, its version control, its review store), its configuration, the
-//! atm it runs in, and the actor working on it.
-//!
-//! Built of its parts (ADR-003 §4, ATM-929): opened from its configuration ([`Project::open`]: atm-db's, atm-vcs's and
-//! atm-review's factories each build the part its key names), or given them ([`Project::of_parts`]: the memory
-//! scheme's projects). A runtime's scheme opens it ([`crate::AtmRuntime::open_project`]), so every project runs in
-//! one, on its clock and in its environment. Its tasks are named by [`references`].
-
 mod folder;
 mod references;
 mod runtime;
@@ -25,12 +17,9 @@ use atm_vcs::Vcs;
 
 pub use runtime::{ListedWorkspace, ProjectRuntime};
 
-/// Why a copy of the project on another working copy's tasks has no other collection.
 const NO_OTHER_COLLECTION: &str =
     "a copy of the project on another working copy's tasks has no other collection";
 
-/// What a project is made of: built by its scheme (from its configuration by the crates' factories, or given by the
-/// memory scheme) and held whole by the [`Project`].
 pub(crate) struct ProjectParts {
     /// The view of its task store's items of the collection it works on (ADR-020): the `tasks` collection's when it is
     /// built.
@@ -47,12 +36,6 @@ pub(crate) struct ProjectParts {
     pub reviews: Arc<Mutex<dyn ReviewStore + Send>>,
 }
 
-/// The task store `config` names ([`crate::stores::store_key`]), of the project at its root: every item of the
-/// project, of each collection (ADR-020), opened through `stores`, the runtime's registry.
-///
-/// # Errors
-/// A store no implementation is registered for, named with the project's config file; what its factory refuses (no
-/// root, the task folder's checks, no clone for sidedb).
 fn open_store(config: &ProjectConfig, stores: &StoreRegistry) -> Result<Box<dyn Store>> {
     stores
         .open_store(crate::stores::store_key(config), config)
@@ -64,7 +47,6 @@ fn open_store(config: &ProjectConfig, stores: &StoreRegistry) -> Result<Box<dyn 
         })
 }
 
-/// The views of `store`'s items of each collection (ADR-020): the tasks', then the inbox's.
 pub(crate) fn collection_views(store: Box<dyn Store>) -> (StoreView, StoreView) {
     let shared = SharedStore::new(store);
     (
@@ -77,21 +59,15 @@ pub(crate) fn collection_views(store: Box<dyn Store>) -> (StoreView, StoreView) 
 /// runtime's clock's time.
 pub struct Project {
     parts: ProjectParts,
-    /// The collection it works on (ADR-019): `parts.store` is opened on it, `parts.other` on the other one
     collection: Collection,
     actor: Option<Actor>,
-    /// The atm it runs in: its clock, environment and state folder, and the other projects its workspaces list
     runtime: Arc<dyn ProjectRuntime>,
-    /// Where its runtime found it; none for a copy of it on another working copy's data
     address: Option<ProjectAddress>,
     config: ProjectConfig,
-    /// Its working copy's top folder, as its configuration says: none for a project nowhere on disk
     root: Option<PathBuf>,
 }
 
 impl Project {
-    /// The project of these parts, as `config` says it is, run in `runtime`, which found it at `address`; with no
-    /// actor (reads need none).
     #[must_use]
     pub(crate) fn of_parts(
         parts: ProjectParts,
@@ -135,8 +111,6 @@ impl Project {
         Ok(Self::of_parts(parts, config, runtime, address))
     }
 
-    /// The same project on `store`, another working copy's task data: run in the same atm, its local record and reviews
-    /// the same, its place none (it isn't where its runtime found it).
     #[must_use]
     pub(crate) fn on_store(&self, store: Box<dyn Store>) -> Self {
         let parts = ProjectParts {
@@ -155,8 +129,6 @@ impl Project {
         &*self.runtime
     }
 
-    /// The atm it runs in, to keep beyond a borrow of the project: a change's rules read other projects while the
-    /// project is changed.
     #[must_use]
     pub(crate) fn shared_runtime(&self) -> Arc<dyn ProjectRuntime> {
         Arc::clone(&self.runtime)
@@ -299,7 +271,6 @@ impl Project {
             .ok_or_else(|| Error::Refused(NO_OTHER_COLLECTION.into()))
     }
 
-    /// It works on `collection` from now on: its store and its other collection's change places.
     fn switch_to(&mut self, collection: Collection) -> Result<()> {
         if collection == self.collection {
             return Ok(());
@@ -380,19 +351,16 @@ impl Project {
             record.record = std::mem::take(&mut work.coordination);
             out = Some(result?);
             held = Some(record);
-            // Reported once both parts are written
             deferred = work.take_deferred();
             Ok(())
         })?;
         held.map_or(Ok(()), |record| local.write(record))?;
-        // The other collection's view of the same store reads it again: its items may have changed with these
         if let Some(other) = self.parts.other.as_mut() {
             other.refresh();
         }
         if let Some(error) = deferred {
             return Err(error);
         }
-        // The store runs a change once, so a store that returned without running it isn't one atm knows
         let skipped = "the task data wasn't changed: the store didn't run the change";
         out.ok_or_else(|| Error::failed(skipped))
     }

@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GroupPages } from '../../src/lib/tasks/list-source.svelte';
 import { loadMore, onScreen } from '../../src/lib/tasks/load-more';
 
-// A paged list's next page as its end scrolls into view (lib/tasks/load-more.ts, ATM-1235, ATM-1236): the browser's
-// IntersectionObserver is faked, an element a plain object
 class FakeObserver {
   static made: FakeObserver[] = [];
   observed: unknown[] = [];
@@ -17,7 +15,6 @@ class FakeObserver {
   disconnect() {
     this.disconnected = true;
   }
-  /** The observed element comes into view, or not */
   see(isIntersecting = true) {
     this.callback([{ isIntersecting }]);
   }

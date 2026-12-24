@@ -1,4 +1,3 @@
-// Types for generate.mjs, for dashboard/tests/unit/readme-logo.test.ts
 export const SOURCE: URL;
 export const ACCENT: string;
 export const BACKGROUND: string;

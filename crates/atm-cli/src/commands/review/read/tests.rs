@@ -1,7 +1,3 @@
-//! Reading the reviews on a project whose version control is a fake repository and whose reviews are kept in memory:
-//! the list and its filters, a review shown with each kind of round, a round's diff, and the comments as JSON; a review
-//! atm can't read listed as such, on a project in a folder of the test's own.
-
 use atm_common::ObjectId;
 use atm_common::test_dir::TestDir;
 use atm_lib::FakeRepository;
@@ -20,7 +16,6 @@ use crate::commands::{Context, WorkingFolder};
 
 const PERSON: &str = "Hakan Serce";
 
-/// `src/a.rs` one line at `base`, another at `head` (`HEAD`), then a third at `next`
 fn repository() -> FakeRepository {
     let mut repository = FakeRepository::with_files(&[("src/a.rs", "three\n")]);
     repository.commit_on_head("base", "base", &[("src/a.rs", Some(b"one\n".as_slice()))]);
@@ -40,12 +35,10 @@ fn review(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> String {
     printed()
 }
 
-/// A full ID of `c` repeated
 fn id(c: &str) -> ObjectId {
     ObjectId::parse(&c.repeat(40)).unwrap()
 }
 
-/// A change stored on `base` (none: files as they are), saying nothing
 fn stored(base: Option<&str>) -> Box<dyn CodeVersion> {
     Box::new(DiffCodeVersion {
         base: base.map(|c| CommitId::new(id(c))),
@@ -53,8 +46,6 @@ fn stored(base: Option<&str>) -> Box<dyn CodeVersion> {
     })
 }
 
-/// A review titled `title` of T-2 by no one known yet, decided by anyone, its work starting at `baseline`, and its
-/// first round, the person's, at `version`
 fn new_review(
     title: &str,
     version: Box<dyn CodeVersion>,
@@ -73,14 +64,11 @@ fn new_review(
     (review, first)
 }
 
-/// Opens `new` on `f`'s project, as its reviews' rules open one
 fn open(f: &mut WorkingFolder, (review, first): (CodeReview, Increment)) {
     let mut store = reviews::store(f.project().unwrap()).unwrap();
     Reviews::new(&mut store).create(review, &first).unwrap();
 }
 
-/// Two reviews: CR-1 of T-1 by the agent, decided by the person, about "the parser"; CR-2 of T-2 by no one known yet,
-/// decided by anyone
 fn two_reviews(dir: &TestDir) -> WorkingFolder<'_> {
     let mut f = review_folder_in_repository(dir, tasks(), &repository());
     review(
@@ -130,7 +118,6 @@ fn the_list_is_every_review_newest_first_or_those_the_filters_keep() {
         review(&mut f, &["list", "--search", "parser nope"], TEXT),
         "No reviews.\n"
     );
-    // Mine: the agent opened CR-1; the person decides it
     assert_eq!(
         review(&mut f, &["list", "--mine"], TEXT),
         "CR-1 · waiting · The parser · T-1\n"
@@ -154,7 +141,6 @@ fn a_search_reads_the_comments_and_a_folder_projects_reviews_from_its_folder() {
         review(&mut f, &["list", "--search", "tokenizer"], TEXT),
         "CR-2 · draft · Other · T-2\n"
     );
-    // A project in a folder: its reviews in its own copy's task folder
     let folder = TestDir::new();
     let mut f = project_folder_in(&folder);
     open(&mut f, new_review("On disk", stored(None), None));
@@ -164,7 +150,6 @@ fn a_search_reads_the_comments_and_a_folder_projects_reviews_from_its_folder() {
     );
 }
 
-/// A change stored on its base (a round of own commits, from an atm before ADR-018, is kept so) says its base
 #[test]
 fn a_change_stored_on_its_base_says_its_base() {
     let dir = TestDir::new();
@@ -177,7 +162,6 @@ fn a_change_stored_on_its_base_says_its_base() {
     );
 }
 
-/// ATM-1071: a commit round says its commit, its start being the round before's
 #[test]
 fn a_commit_round_says_its_commit() {
     let dir = TestDir::new();
@@ -203,7 +187,6 @@ fn a_review_atm_cant_read_is_listed_as_such() {
         listed.starts_with("No reviews.\nCR-4 (CR-4-abcd): can't be read: "),
         "{listed}"
     );
-    // With --json, on stderr: the list stays an array
     run(command(&["list"]), JSON, &mut f).unwrap();
     let err = printed_err();
     assert!(
@@ -230,7 +213,6 @@ fn a_review_is_shown_with_who_decides_it_and_each_rounds_kind() {
         shown.contains(&format!("  by {AGENT} · decided by {PERSON} · ")),
         "{shown}"
     );
-    // A live review: the working copy against its baseline, no round (ATM-1123)
     review(&mut f, &["live", "--title", "Live", "--base", "base"], TEXT);
     let shown = review(&mut f, &["show", "CR-3"], TEXT);
     assert!(shown.contains("\n  the working copy against "), "{shown}");
@@ -270,8 +252,6 @@ fn the_comments_as_json_are_the_chains() {
     assert_eq!(chains.as_array().map(Vec::len), Some(1), "{chains}");
 }
 
-/// ATM-1130: the line `atm review comments` prints for where a chain stands in the latest round, per kind of
-/// placement
 #[test]
 fn where_a_chain_stands_is_one_line_per_kind_of_placement() {
     use atm_lib::review_pages::{ChainStanding, CommentOrigin, ViewPlacement};
@@ -320,7 +300,6 @@ fn where_a_chain_stands_is_one_line_per_kind_of_placement() {
             Some("a.rs"),
             Some("  t1: not found in round 4 (made on round 1, lines 2-3)"),
         ),
-        // A whole file's, and the review's: where they were made
         (at(None, None, None, None), Some("a.rs"), None),
         (at(Some((1, 1)), None, None, None), None, None),
     ];
@@ -332,8 +311,6 @@ fn where_a_chain_stands_is_one_line_per_kind_of_placement() {
     }
 }
 
-/// ATM-1129: `atm review show --round` lists each file's lines the review's tasks wrote, in runs: added, deleted, both,
-/// the whole file where none of its changes could say, another task's file
 #[test]
 fn the_reviews_lines_are_one_line_a_file_in_runs() {
     use atm_lib::review_pages::ReviewLines;

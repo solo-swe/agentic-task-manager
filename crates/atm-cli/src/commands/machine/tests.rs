@@ -1,8 +1,3 @@
-//! `atm machine` and `atm workspace add-project --machine` (ATM-1044) in an atm of memory parts, its machine `box`
-//! reached through a fake connection: what each prints in text and JSON, its dry run, what it keeps, and that a
-//! refusal or a failed connection keeps nothing. The rules themselves are atm-lib's tests'; reaching a machine for real
-//! is atm-api's integration tests'.
-
 use std::sync::Arc;
 
 use atm_common::Result;
@@ -24,8 +19,6 @@ fn reply(status: u16, body: &str) -> Reply {
     }
 }
 
-/// `atm service` on `box`: atm 0.50.0, its workspaces `default` (the projects `atm` at `/src/atm` and `lab`, whose
-/// folder is gone) and `games` (none)
 fn atm_there() -> Arc<FakeMachineLink> {
     Arc::new(FakeMachineLink::answering(|call| {
         let Call::Http { path, .. } = call;
@@ -46,7 +39,6 @@ fn atm_there() -> Arc<FakeMachineLink> {
     }))
 }
 
-/// A folder in an atm whose machine `box` is reached through `link`
 fn reaching(link: &Arc<FakeMachineLink>) -> WorkingFolder<'static> {
     let box_id = atm_common::MachineId::parse("box").unwrap();
     let atm = MemoryRuntime::default()
@@ -54,8 +46,6 @@ fn reaching(link: &Arc<FakeMachineLink>) -> WorkingFolder<'static> {
     WorkingFolder::in_runtime(nowhere_folder(), atm.runtime(), None)
 }
 
-/// `atm machine <words>` in `f`, the user answering `yes` to each question, which is kept in `asked`: what it printed
-/// on stdout and on stderr
 fn machine_asked(
     f: &WorkingFolder,
     words: &[&str],
@@ -72,7 +62,6 @@ fn machine_asked(
     ran.map(|()| (out, err))
 }
 
-/// `atm machine <words>` in `f`, asking nothing: what it printed on stdout and on stderr
 fn machine_told(f: &WorkingFolder, words: &[&str], ctx: Context) -> Result<(String, String)> {
     let mut asked = Vec::new();
     let printed = machine_asked(f, words, ctx, false, &mut asked);
@@ -80,7 +69,6 @@ fn machine_told(f: &WorkingFolder, words: &[&str], ctx: Context) -> Result<(Stri
     printed
 }
 
-/// `atm machine <words>` in `f`, asking nothing: what it printed on stdout
 fn machine(f: &WorkingFolder, words: &[&str], ctx: Context) -> Result<String> {
     machine_told(f, words, ctx).map(|(out, _)| out)
 }
@@ -94,7 +82,6 @@ fn workspace_cmd(f: &WorkingFolder, words: &[&str], ctx: Context) -> Result<Stri
     Ok(printed())
 }
 
-/// The IDs of the machines kept
 fn kept(f: &WorkingFolder) -> Vec<String> {
     f.runtime()
         .unwrap()
@@ -105,7 +92,6 @@ fn kept(f: &WorkingFolder) -> Vec<String> {
         .collect()
 }
 
-/// A folder whose atm keeps `box`, called Build box, at `me@box:2222`
 fn with_box(link: &Arc<FakeMachineLink>) -> WorkingFolder<'static> {
     let f = reaching(link);
     machine(
@@ -139,7 +125,6 @@ fn no_machines_are_listed_at_first() {
     );
 }
 
-/// A machine where atm answers is kept, the connection's states told on stderr as they change
 #[test]
 fn a_machine_is_added_once_atm_answers_there() {
     let link = atm_there();
@@ -150,7 +135,6 @@ fn a_machine_is_added_once_atm_answers_there() {
         "Added Build box (box): atm 0.50.0 answered there. `atm workspace add-project --machine box --all` lists its projects in a workspace.\n"
     );
     assert_eq!(kept(&f), ["box"]);
-    // Connected says nothing
     assert_eq!(err, "");
     assert_eq!(
         machine(&f, &["list"], TEXT).unwrap(),
@@ -181,7 +165,6 @@ fn its_json_is_the_machine_and_atms_version_there() {
     assert_eq!(added["machine"]["port"], 2222);
 }
 
-/// A new host key is asked about with its fingerprint, trusted once the user says yes, and the machine kept
 #[test]
 fn a_new_host_key_is_confirmed_on_the_terminal() {
     let link = atm_there();
@@ -224,7 +207,6 @@ fn a_host_key_not_confirmed_keeps_nothing() {
     assert_eq!(kept(&f), Vec::<String>::new());
 }
 
-/// A tailnet's approval prints the page to open; `--json` prints only the result
 #[test]
 fn an_approval_prints_its_page_and_json_prints_no_states() {
     let link = atm_there();
@@ -242,7 +224,6 @@ fn an_approval_prints_its_page_and_json_prints_no_states() {
     assert_eq!(err, "");
 }
 
-/// A dry run, an address that isn't one, a machine that can't be reached and another server keep nothing
 #[test]
 fn what_isnt_added_keeps_nothing() {
     let link = atm_there();
@@ -267,7 +248,6 @@ fn what_isnt_added_keeps_nothing() {
     assert_eq!(kept(&g), Vec::<String>::new());
 }
 
-/// A machine's workspaces and projects, those a workspace here lists marked
 #[test]
 fn a_machines_projects_are_read_through_its_connection() {
     let link = atm_there();
@@ -302,7 +282,6 @@ fn a_machines_projects_are_read_through_its_connection() {
     assert!(machine(&f, &["projects", "box", "--workspace", "nope"], TEXT).is_err());
 }
 
-/// The list says where each machine is reached and which workspaces list which of its projects
 #[test]
 fn the_list_shows_each_machines_uses() {
     let f = with_box(&atm_there());
@@ -355,7 +334,6 @@ fn a_machine_is_renamed() {
     assert!(machine(&f, &["rename", "box", ""], TEXT).is_err());
 }
 
-/// Removing a machine removes its projects from every workspace, and says from which
 #[test]
 fn a_machine_is_removed_with_its_projects() {
     let f = with_box(&atm_there());
@@ -383,8 +361,6 @@ fn a_machine_is_removed_with_its_projects() {
     assert!(machine(&f, &["remove", "box"], TEXT).is_err());
 }
 
-/// `add-project --machine`: one project, read through the connection, or all of a workspace's; then listed by
-/// `atm workspace projects`
 #[test]
 fn a_machines_projects_are_added_to_a_workspace() {
     let link = atm_there();
@@ -422,7 +398,6 @@ fn a_machines_projects_are_added_to_a_workspace() {
         all,
         json!({"workspace": "default", "machine": "box", "added": 1})
     );
-    // All of a workspace's needs no connection
     assert_eq!(link.calls().len(), calls);
     assert_eq!(
         workspace_cmd(&f, &["projects"], TEXT).unwrap(),
@@ -435,7 +410,6 @@ fn a_machines_projects_are_added_to_a_workspace() {
     assert_eq!(listed["remote"][1]["all"], true);
 }
 
-/// ATM-1056: a machine named by its name, as `--name` gave it, and its project by the name `machine projects` prints
 #[test]
 fn a_machine_and_its_project_are_named_by_their_names_too() {
     let f = with_box(&atm_there());
@@ -462,8 +436,6 @@ fn a_machine_and_its_project_are_named_by_their_names_too() {
     assert_eq!(kept(&f), Vec::<String>::new());
 }
 
-/// ATM-1107: `remove-project --machine`, the reverse of `add-project --machine`: one project by its ID or name there,
-/// or all of a workspace's, from what the workspace lists, with no connection; the machine and the other entries stay
 #[test]
 fn a_machines_project_is_removed_from_a_workspace() {
     let link = atm_there();
@@ -498,7 +470,6 @@ fn a_machines_project_is_removed_from_a_workspace() {
         "all projects of games  on Build box (box, its workspace games)\n",
         "the other entry stays"
     );
-    // All of games', the one such entry: its workspace there needn't be named
     let removed: Value = serde_json::from_str(
         &workspace_cmd(
             &f,
@@ -512,7 +483,6 @@ fn a_machines_project_is_removed_from_a_workspace() {
         removed,
         json!({"workspace": "default", "machine": "box", "server_workspace": "games", "project": null})
     );
-    // Named, too
     workspace_cmd(&f, &all_of_games, TEXT).unwrap();
     assert_eq!(
         workspace_cmd(
@@ -607,7 +577,6 @@ fn remove_project_machine_refuses_what_the_workspace_doesnt_list() {
     );
 }
 
-/// ATM-1056: a name two of the machine's projects have names neither: refused, saying their IDs
 #[test]
 fn add_project_machine_refuses_a_name_two_of_its_projects_have() {
     let twins = Arc::new(FakeMachineLink::answering(|call| {

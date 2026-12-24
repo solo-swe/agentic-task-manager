@@ -1,6 +1,3 @@
-//! How a project's tasks are named (ADR-007 §5, §7): a reference resolved to the stored ID, a dependency possibly
-//! another project's, and the key a task is shown and handed on by.
-
 use atm_common::{ForeignReference, Result, TaskId, TaskReference};
 
 use super::Project;
@@ -14,13 +11,11 @@ impl Project {
     /// In a keys-format file, a reference that names no task (saying why), or several; before task keys, a reference
     /// no task's ID can be (`no task …`); task data that can't be read.
     pub fn resolve_task(&self, reference: &str) -> Result<TaskId> {
-        // `~ATM-538`, as atm printed a provisional key before ADR-009, is the key (ATM-594)
         let reference = atm_common::keys::without_draft_mark(reference);
         let record = self.store().record()?;
         if !atm_common::keys::keys_format(record) {
             return TaskId::parse(reference).map_err(|_| crate::lookup::no_task(reference, false));
         }
-        // Read where it is, never copied (ATM-708)
         let archive = self.store().list_archived()?;
         let found = atm_common::keys::resolve(record, &archive, reference)?;
         found
@@ -55,8 +50,6 @@ impl Project {
     /// No task of either; several projects with that key.
     pub fn resolve_dependency(&self, reference: &str) -> Result<TaskReference> {
         let reference = reference.trim();
-        // Already another project's task (`<project id>:<UUID>`): kept when that task can be found (ADR-007 §8, the
-        // way to name one whose key two projects share)
         if let Some(other) = ForeignReference::parse(reference) {
             return match crate::foreign::status(self.runtime(), &other) {
                 Some(_) => Ok(TaskReference::Foreign(other)),
@@ -74,7 +67,6 @@ impl Project {
                 if let Ok(uuid) = TaskId::parse(reference)
                     && uuid.is_uuid()
                 {
-                    // Another registered project's task by its UUID alone
                     return crate::foreign::find_uuid(self, &uuid)
                         .map(TaskReference::Foreign)
                         .ok_or(e);

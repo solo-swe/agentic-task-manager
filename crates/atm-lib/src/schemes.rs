@@ -1,8 +1,3 @@
-//! How a workspace's project is opened from its address (ADR-013 §5): an extension point, one [`ProjectScheme`] per URI
-//! scheme, in a registry fixed in code ([`ProjectSchemes`]), so a workspace file can name only a scheme atm has. The
-//! `file` scheme opens a folder as its config file says; the `memory` scheme, a test's projects built from memory
-//! stores.
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 

@@ -1,8 +1,3 @@
-// A workspace's remote projects as projects of the page (docs/remote-projects-design.md §5.1, ATM-1039): each machine's
-// workspace the workspace here lists from (all of its projects, or some), read through the machine, gives page
-// projects under their own IDs (`<id>@<machine>`), named `ATM @ build-box` wherever a project's name shows. A machine
-// that can't be read now keeps the projects the workspace names, as it last named them; all of a workspace's, which it
-// can't know, wait for it.
 import type { LinkState, MachineOs } from '$generated/api';
 import { remotePageId, type RemoteHome } from './api/remote';
 import { projectsFrom, type ProjectEntry, type RemoteProject } from './load';
@@ -82,7 +77,6 @@ export function remoteEntries(source: RemoteSource, listed: unknown): RemoteEntr
   if (listed === null) return source.projects.map((p) => entry(named(p, false)));
   const there = projectsFrom(listed);
   if (source.all) return there.map(entry);
-  // One the machine no longer lists is missing, as a local project whose folder is gone
   return source.projects.map((p) => entry(there.find((t) => t.id === p.id) ?? named(p, true)));
 }
 

@@ -1,6 +1,3 @@
-//! An import's lines: only what changed written, a text field as an edit of its text, each line as sidedb reads it, and
-//! one import written whole or not at all.
-
 use sidedb::{FieldType, InMemoryRepository, KindSchema, Query, Repository, SchemaChange};
 
 use super::*;
@@ -20,7 +17,6 @@ fn item_id(n: usize) -> ItemId {
     format!("01900000-0000-7000-8000-{n:012}").parse().unwrap()
 }
 
-/// A database of notes: a text `body`, a scalar `title` and `n`
 fn notes() -> LoroSqliteDatabase {
     let schema = SchemaChange::first().kind(
         "note",
@@ -64,7 +60,6 @@ fn only_what_changed_is_written_and_what_is_gone_unset() {
         ]
     );
     assert_eq!(field_ops(&after, &after, |_| true), []);
-    // Text in a field that isn't text is set whole
     assert_eq!(
         field_ops(&BTreeMap::new(), &fields(&[("title", text("t"))]), |_| {
             false
@@ -145,7 +140,6 @@ fn an_import_creates_and_changes_its_items_in_one_or_writes_nothing() {
             .collect()
     };
     assert_eq!(held(&db), [Scalar::Int(1), Scalar::Int(20)]);
-    // A line sidedb refuses: the whole import is refused, its other lines too
     let refused = import(
         &db,
         &[

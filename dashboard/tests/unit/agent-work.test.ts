@@ -6,8 +6,6 @@ import { loadAgentWork, workTask, workTasks } from '../../src/lib/agents/agent-w
 import { taskKind } from '../../src/lib/vocab';
 import { startedBy, workSpans } from '../../src/lib/work';
 
-// The Agents tab's own read (lib/agents/agent-work.ts, ATM-1231): atm's work nodes as the tasks the timeline and the
-// filters read; the route is the http module's, faked by the fetch given
 const span = (from: string, to: string, by?: string) => ({ from, to, ...(by ? { by } : {}) });
 const node = (id: string, fields: Partial<WorkNode> = {}): WorkNode => ({
   id,
@@ -59,7 +57,6 @@ describe('workTask', () => {
       { start: Date.parse('2026-01-01T10:00:00Z'), end: Date.parse('2026-01-01T10:30:00Z'), by: 'claude:a' },
     ]);
     expect(t.derived?.archived).toBe(false);
-    // Nobody finished it: no approval
     expect(approvedBy(workTask(work.working[1], true))).toBeUndefined();
   });
 

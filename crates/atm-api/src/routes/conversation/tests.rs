@@ -1,8 +1,3 @@
-//! The conversation's rules (who writes, who resolves, what a thread is) are atm-common's and atm-lib's and their
-//! tests'; the checks before a change reaches a route (Host, Origin, session token, JSON, its size) are
-//! `serve_request`'s, as for reviews. Here, on fixtures: which route each method and resource reach, what each change
-//! writes and the status it answers, and the refusals it maps.
-
 use atm_lib::MemoryStore;
 use atm_lib::runtime::MemoryRuntime;
 use serde_json::{Value, json};
@@ -12,7 +7,6 @@ use super::*;
 
 const TASK: &str = "/api/v2/workspaces/default/projects/p1/tasks/T-1/comments";
 
-/// A project with the to-do task T-1
 fn todo() -> MemoryStore {
     project_with(&json!([{"id": "T-1", "status": "todo"}]), &json!({}))
 }
@@ -30,7 +24,6 @@ fn send(fixture: &MemoryRuntime, method: &Method, resource: &str, body: Value) -
     send_to(fixture, method, &format!("{TASK}{resource}"), body)
 }
 
-/// T-1's conversation as stored
 fn stored(fixture: &MemoryRuntime) -> Value {
     let project = fixture.member("p1").project().unwrap();
     let task = project
@@ -67,8 +60,6 @@ fn only_a_tasks_conversation_takes_changes() {
     }
 }
 
-/// A thread started, replied to and resolved, as the user at the machine: each 201 with the thread as it is now,
-/// never kept
 #[test]
 fn a_thread_is_started_replied_to_and_resolved_by_the_user() {
     let fixture = MemoryRuntime::of(todo());
@@ -126,8 +117,6 @@ fn a_task_is_named_by_its_key_too() {
     assert_eq!(got.status, StatusCode::CREATED, "{:?}", got.unstamped());
 }
 
-/// A resource no route has, a method it isn't for, a body it doesn't take, and what atm-lib refuses: each its status,
-/// and nothing written
 #[test]
 fn what_is_refused_is_its_status_and_writes_nothing() {
     let fixture = MemoryRuntime::of(todo());

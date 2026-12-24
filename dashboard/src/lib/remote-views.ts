@@ -1,7 +1,3 @@
-// The views across projects with the workspace's remote ones (docs/remote-projects-design.md §5.4, ATM-1041): what this
-// server answers for all its projects at once (the search, All projects' timeline) covers only its own, so each
-// machine's workspace the page's remote projects are in is asked the same, through its connection, and its answer
-// kept for the projects listed here, under their page IDs. A machine that doesn't answer adds nothing.
 import { askMachine } from './api/remote';
 import { idSegment } from './api/id-segment';
 import { allTimelineOf, loadAllTimeline, type AllTimelineResult } from './api/timeline';

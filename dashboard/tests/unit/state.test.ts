@@ -4,13 +4,6 @@ import type { Task } from '../../src/lib/types';
 import { EVERY_KIND } from '../../src/lib/needs-you-choice';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
 
-// The dashboard's state (lib/state.svelte.ts) alone. What it loads (load.ts, claims.ts, stats.ts,
-// overview-data.ts), what it offers to update (update-offer.svelte.ts), where it is (navigation.ts), what it keeps (prefs.ts, view-store.ts,
-// kept-projects.ts), the app's tabs, the page's build (release-notes.ts), the transport (http.ts), and the rules it
-// asks of filters.ts and keys.ts are other modules': faked, recording what they were asked. The address codecs
-// (address.ts, routes.ts, tabs.ts, filter-params.ts), the requests' workspace (api/workspace.ts) and the tickets of
-// latest.ts are values it works with, kept. The modules together, against a fake atm serve:
-// state.integration.test.ts
 const f = vi.hoisted(() => ({
   address: '/',
   entry: {} as Record<string, unknown>,
@@ -35,7 +28,6 @@ const f = vi.hoisted(() => ({
   loadProjectSources: vi.fn(),
   keptProjects: vi.fn(),
   keepProjects: vi.fn(),
-  /** What the page's update offers were asked, and whether each was told it is in the app */
   updateChecks: [] as string[],
   offers: [] as (() => boolean)[],
   readView: vi.fn(),
@@ -43,11 +35,8 @@ const f = vi.hoisted(() => ({
   forgetSavedViews: vi.fn(),
   customization: { value: null as unknown },
   pages: [] as string[],
-  /** The tabs remembered as projects' own (project-tabs.ts, ATM-1074): `<project> <tab>` */
   remembered: [] as string[],
-  /** Each project's own tab, as project-tabs.ts would put it in the address opening it: none unless a test sets it */
   ownTabs: {} as Record<string, string>,
-  /** The tabs shown, as the state told project-tabs.ts last */
   shownTold: [] as string[],
 }));
 vi.mock('../../src/lib/api/http', () => ({
@@ -78,8 +67,6 @@ vi.mock('../../src/lib/prefs', () => ({
   setPref: (key: string, value: unknown) => void (f.prefs[key] = value),
   storageAvailable: () => f.storage,
 }));
-// Each project's own tab (project-tabs.ts, ATM-1074): what was remembered, and the address it opens on: the test's
-// `ownTabs` written in, else the address as given
 vi.mock('../../src/lib/project-tabs', () => ({
   rememberTab: (project: string, tab: string) => void f.remembered.push(`${project} ${tab}`),
   onOwnTab: (address: string, project: string, shown: string[]) => {
@@ -92,20 +79,16 @@ vi.mock('../../src/lib/release-notes', () => ({
   dashboardVersion: () => f.version,
 }));
 vi.mock('../../src/lib/app-tabs.svelte', () => ({ appTabs: f.appTabs }));
-// Settings', Help's and the Workspaces screen's one tab (page-tabs.ts, ATM-964): which page was asked for, and which
-// of them the page it tells apart is
 vi.mock('../../src/lib/page-tabs', () => ({
   openPage: (address: string, names: (a: string) => boolean) =>
     void f.pages.push(
       `${address} ${names('/settings') ? 'settings' : names('/help') ? 'help' : names('/workspaces') ? 'workspaces' : '?'}`,
     ),
 }));
-// The user's customization (customization.svelte.ts, ATM-903): a value the test sets, every tab shown unless it does
 vi.mock('../../src/lib/customization.svelte', async () => {
   f.customization.value = (await import('../../src/lib/customization')).everything();
   return { customization: f.customization };
 });
-// A machine's projects (api/remote.ts, ATM-1039): what the test answers; the rest of the module its own
 vi.mock('../../src/lib/api/remote', async (actual) => ({
   ...(await actual<typeof import('../../src/lib/api/remote')>()),
   listRemoteProjects: f.listRemote,
@@ -125,11 +108,9 @@ vi.mock('../../src/lib/tally', async (actual) => ({
   ...(await actual<typeof import('../../src/lib/tally')>()),
   loadTally: f.loadTally,
 }));
-// The sprints and releases (ATM-1256): none of their own here, a project's loaded answer keeping what a test gave it
 vi.mock('../../src/lib/plan', () => ({ loadPlan: f.loadPlan }));
 vi.mock('../../src/lib/overview-data', () => ({ loadProjectSources: f.loadProjectSources }));
 vi.mock('../../src/lib/kept-projects', () => ({ keptProjects: f.keptProjects, keepProjects: f.keepProjects }));
-// What the page offers to update (update-offer.svelte.ts): which checks it was asked for
 vi.mock('../../src/lib/update-offer.svelte', () => ({
   UpdateOffer: class {
     constructor(inApp: () => boolean) {
@@ -152,7 +133,6 @@ vi.mock('../../src/lib/view-store', async (actual) => ({
   forgetSavedViews: f.forgetSavedViews,
 }));
 vi.mock('../../src/lib/task-search.svelte', () => ({
-  // The search is task-search's, asked of atm: none here
   TaskSearch: class {},
 }));
 
@@ -173,7 +153,6 @@ const project = (id: string, missing = false): ProjectEntry => ({
 const task = (id: string, more: Partial<Task> = {}): Task =>
   ({ id, name: `Task ${id}`, type: 'feature', status: 'todo', ...more }) as Task;
 
-/** What comes with a project's tasks, as load.ts's `loadProject` would give it (ATM-1218: none of them) */
 function loaded(name: string, more: Partial<LoadedProject> = {}): LoadedProject {
   return {
     collection: 'tasks',
@@ -219,7 +198,6 @@ beforeEach(() => {
   f.loadWorkspaces.mockReset().mockResolvedValue({ workspaces: [{ id: 'default', projects: 1 }], recent: 'default' });
   f.loadProjects.mockReset().mockResolvedValue(listed(project('p1')));
   f.loadProject.mockReset().mockResolvedValue(answered(loaded('One')));
-  // The whole answer, which a remote atm not known to speak this page's API is asked (its tasks unread)
   f.loadTasks.mockReset().mockResolvedValue(answered(loaded('One')));
   f.loadClaims.mockReset().mockResolvedValue(new Map());
   f.loadStats.mockReset().mockResolvedValue({ progress: 1 });
@@ -256,7 +234,6 @@ describe('loading', () => {
       'default',
       9,
     ]);
-    // A tab the preferences don't know: the projects'
     f.prefs = { overviewTab: 'nope' };
     expect(new DashboardState().overviewTab).toBe('projects');
   });
@@ -275,7 +252,6 @@ describe('loading', () => {
       'One',
       { page: 'project', id: 'p1' },
     ]);
-    // The landing page showing the one project: its address, in place
     expect(f.went[0]).toEqual(['/projects/p1', { replace: true }]);
     await settle();
     expect(s.stats).toEqual({ progress: 1 });
@@ -351,7 +327,6 @@ describe('loading', () => {
     const version = s.dataVersion;
     expect(version).toBeGreaterThan(0);
     await s.loader.reload();
-    // The same data: the views' pages stand (ATM-1238)
     expect(s.dataVersion).toBe(version);
     expect(f.loadProjects).toHaveBeenLastCalledWith('the browser’s fetch', { etag: '"l1"' });
     expect(f.loadProject).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"t1"' }, 'tasks');
@@ -366,7 +341,6 @@ describe('loading', () => {
     const version = s.dataVersion;
     await s.loader.reload();
     expect(s.dataVersion).toBe(version + 1);
-    // Another project's data has a version of its own
     s.projectId = 'p2';
     expect(s.dataVersion).toBe(0);
   });
@@ -457,18 +431,15 @@ describe('loading', () => {
     const s = new DashboardState();
     const loading = s.loader.load();
     await settle();
-    // Shown from the list kept, before atm answered
     expect(f.loadProject).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined, 'tasks');
     expect(s.loaded).toBe(true);
     answer(listed(project('p1')));
     await loading;
     expect(f.loadProjects).toHaveBeenCalledWith('the browser’s fetch', { etag: '"k"' });
     expect(f.keepProjects).toHaveBeenCalledWith('default', [project('p1')], [], { etag: '"l1"' });
-    // The same page: not loaded again
     expect(f.loadProject).toHaveBeenCalledTimes(1);
   });
 
-  // ATM-1039 (docs/remote-projects-design.md §5.1): another machine's projects, read through it
   describe('in the app, the workspace’s remote projects', () => {
     const remote = (over: Partial<RemoteProject> = {}): RemoteProject => ({
       machine: 'box',
@@ -502,8 +473,6 @@ describe('loading', () => {
         ['atm@box', 'ATM @ Build box'],
       ]);
       expect(f.listRemote).toHaveBeenCalledWith('box', 'work', undefined);
-      // ATM-1045 (I40): what is kept for the next start is atm's answer here (the workspace's entries), never the
-      // machine's: its projects' names and paths stay in memory
       expect(f.keepProjects).toHaveBeenCalledOnce();
       expect(f.keepProjects).toHaveBeenCalledWith('default', [project('p1')], [], { etag: '"l1"' });
       expect(JSON.stringify(f.keepProjects.mock.calls)).not.toContain('/home/me/');
@@ -545,7 +514,6 @@ describe('loading', () => {
       await s.loader.load();
       await settle();
       expect(s.projects.map((p) => p.id)).toEqual(['p1', 'atm@box']);
-      // Its atm's API not known yet: the whole answer (ATM-1218)
       expect(f.loadTasks).toHaveBeenCalledWith('atm@box', 'the browser’s fetch', undefined, 'tasks');
     });
 
@@ -578,8 +546,6 @@ describe('loading', () => {
       machineLinks.states = { box: { state: { kind: 'connected' }, words: null, toldAt: 0 } };
       expect(s.remoteDown).toBe(false);
       machineLinks.states = {};
-      // Its views ask for pages once its atm is known to speak this page's API (ATM-1241); an older or newer one says
-      // so in their place, one not known yet nothing (ATM-1243)
       machineLinks.fits = {};
       expect([s.viewsFit, s.viewsHeld]).toEqual(['unknown', null]);
       machineLinks.fits = { box: 'server-older' };
@@ -594,7 +560,6 @@ describe('loading', () => {
       machineLinks.fits = {};
     });
 
-    // ATM-1041 (§5.4): a machine that isn't connected leaves its projects out of the views across projects
     it('the views across projects: a machine not connected left out, said, and not asked for their sources', async () => {
       f.loadProjects.mockResolvedValue(withRemote(remote(), remote({ id: 'other', name: 'Other' })));
       f.listRemote.mockResolvedValue(there('atm', 'other'));
@@ -607,7 +572,6 @@ describe('loading', () => {
       const before = s.absent;
       machineLinks.states = { box: { state: { kind: 'connected' }, words: null, toldAt: 0 } };
       expect([s.absent, s.present.map((p) => p.id)]).toEqual([[], ['p1', 'atm@box', 'other@box']]);
-      // Connected again: the machine's workspace read again, and their tasks asked for; nothing changed, nothing asked
       f.loadProjectSources.mockClear();
       f.listRemote.mockClear();
       await s.loader.machinesChanged(before);
@@ -621,7 +585,6 @@ describe('loading', () => {
       await s.loader.machinesChanged([]);
       expect(f.loadProjectSources).toHaveBeenCalledTimes(1);
 
-      // While a load is out: done once it is over, not beside it
       let answer: (v: unknown) => void = () => {};
       f.loadProjects.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
       const out = s.loader.reload();
@@ -721,7 +684,6 @@ describe('a project shown again (T-525)', () => {
     s.onNavigate();
     await settle();
     expect(s.projectName).toBe('Two');
-    // Back to p1: shown from what was kept, while its load is still out
     let answer: (v: unknown) => void = () => {};
     f.loadProject.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     f.address = '/projects/p1';
@@ -751,7 +713,6 @@ describe('a project shown again (T-525)', () => {
     s.onNavigate();
     await settle();
     expect(s.cardVocab('p2')).toEqual(shipping);
-    // p1's as kept, its own (not p2's, shown); p3 never loaded
     expect(s.cardVocab('p1')).toEqual(vocab);
     expect(s.cardVocab('p3')).toBeNull();
   });
@@ -772,7 +733,6 @@ describe('a reference a task makes', () => {
       task: { id: 'T-2', key: 'P-2', name: 'Two', archived: false },
     });
     expect(s.refOf(other, one).label).toBe('LIB-4');
-    // Not linked by it (or no task given): in short, as the page knows nothing more of it
     expect(s.refOf('T-9', one)).toEqual({ label: 'T-9' });
     expect(s.refOf('T-2')).toEqual({ label: 'T-2' });
   });
@@ -823,10 +783,8 @@ describe('the address', () => {
     const s = await onProject();
     f.address = '/projects/p1/list?task=T-1';
     s.onNavigate();
-    // Asked of atm as the address names it (ATM-1239)
     expect([s.tab, s.detailOpen, s.detailId]).toEqual(['list', true, 'T-1']);
     expect(f.went).toEqual([]);
-    // atm answered: named otherwise than by its key, the key, in place; by its key already, nothing
     s.nameShownTask(task('T-1', { key: 'P-1' }));
     expect(f.went).toEqual([['/projects/p1/list?task=P-1', { replace: true, state: {} }]]);
     f.address = '/projects/p1/list?task=P-1';
@@ -835,7 +793,6 @@ describe('the address', () => {
     f.address = '/projects/p1/list';
     s.onNavigate();
     expect(s.detailOpen).toBe(false);
-    // Closed, or with no task in the address, nothing is renamed
     s.nameShownTask(task('T-1', { key: 'P-1' }));
     expect(f.went).toHaveLength(1);
   });
@@ -862,7 +819,6 @@ describe('a task’s details', () => {
     s.showDetail('P-1');
     s.showDetail('T-2');
     s.showDetail('nope');
-    // Whether a reference names a task is atm's to say when it is read (the details then say it names none)
     expect(f.went).toEqual([
       ['/projects/p1/kanban?task=P-1', { replace: false }],
       ['/projects/p1/kanban?task=T-2', { replace: true }],
@@ -886,7 +842,6 @@ describe('a task’s details', () => {
     s.showDetail('T-1');
     s.closeDetail();
     expect([s.detailOpen, f.did]).toEqual([false, ['closeTo /projects/p1/kanban']]);
-    // Nothing named: nothing to close in the address
     s.closeDetail();
     expect(f.did).toHaveLength(1);
   });
@@ -897,10 +852,8 @@ describe('a task’s details', () => {
     await s.loader.load();
     await s.openOnBoard('p1', 'T-2');
     expect([s.peeking, s.detailOpen, s.detailId, f.went]).toEqual([true, true, 'T-2', []]);
-    // Peeking, the address isn't renamed to its key either
     s.nameShownTask(task('T-2', { key: 'P-2' }));
     expect(f.went).toEqual([]);
-    // atm says the project hasn't it: its project's page instead, with it named
     await s.openOnBoard('p1', 'nope');
     s.shownTaskMissing();
     expect([s.peeking, s.detailOpen]).toEqual([false, false]);
@@ -1026,13 +979,11 @@ describe('the filters and the search', () => {
   });
 
   it('written into the address on a project’s view: a filter a step, the search in place', async () => {
-    // A project without sprints, its view on every task
     f.readView.mockImplementation(() => ({ ...defaultView(), filters: { ...defaultView().filters, sprint: [] } }));
     f.address = '/projects/p1/kanban';
     const s = new DashboardState();
     await s.loader.load();
     f.went = [];
-    // Nothing to write until the view has been restored and written once
     s.syncFilterParams();
     s.view.toggleFilter('type', 'feature');
     s.syncFilterParams();
@@ -1092,7 +1043,6 @@ describe('the tabs the user’s views show (ATM-903)', () => {
   });
 
   describe('switching projects: each its own tab, whatever the order (ATM-1122)', () => {
-    /** Projects p1, p2 and p3 visited in `order`, each at `address(id)`: the tab each one showed */
     async function visit(order: string[], address: (id: string) => string) {
       f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2'), project('p3')));
       f.loadProject.mockImplementation(async (id: string) => answered(loaded(id)));
@@ -1118,7 +1068,6 @@ describe('the tabs the user’s views show (ATM-903)', () => {
 
     it('one not opened yet, its address naming no tab, shows the first, whichever project and tab came before', async () => {
       const first = { p1: 'kanban', p2: 'kanban', p3: 'kanban' };
-      // Reached from a project on another tab: a project's own tab, then the next with none named
       const fromOthers = async (order: string[]) =>
         visit(order, (id) => (id === order[0] ? `/projects/${id}/inbox` : `/projects/${id}`));
       expect(await fromOthers(['p1', 'p2', 'p3'])).toEqual({ ...first, p1: 'inbox' });
@@ -1126,7 +1075,6 @@ describe('the tabs the user’s views show (ATM-903)', () => {
     });
 
     it('shown again from what was kept of it, it shows its own tab or its first, not the last one’s', async () => {
-      // p1 on the timeline, p2 on the inbox, then p1 again with no tab named: kept (T-525), and still its first
       const order = ['p1', 'p2', 'p1'];
       const tabs = ['/projects/p1/timeline', '/projects/p2/inbox', '/projects/p1'];
       let step = 0;
@@ -1149,7 +1097,6 @@ describe('the tabs the user’s views show (ATM-903)', () => {
       s.onNavigate();
       await settle();
       s.selectTab('graph');
-      // In the order shown (a project switch shows it twice: kept, then loaded; the same tab again writes nothing)
       expect([...new Set(f.remembered)]).toEqual(['p1 inbox', 'p2 timeline', 'p2 graph']);
     });
 
@@ -1232,7 +1179,6 @@ describe('pages, tabs and workspaces', () => {
     s.openProject('p1', { view: 'graph' });
     s.openProject('p1', { task: 'T-1' });
     s.openProject(null);
-    // From the project's page, its view stays
     expect(f.went.map(([a]) => a)).toEqual(['/projects/p1/graph', '/projects/p1/graph?task=T-1', '/projects']);
     expect(s.projectAddress('p2')).toBe('/projects/p2');
   });
@@ -1254,14 +1200,12 @@ describe('pages, tabs and workspaces', () => {
     f.address = '/projects/p1/graph';
     new DashboardState().openWorkspace('work');
     expect(f.prefs.workspaceTabs).toEqual({ default: '/projects/p1/graph' });
-    // Reloaded, in work: back to default's page, and work's is kept
     f.address = '/w/work/projects/w1';
     const reloaded = new DashboardState();
     reloaded.workspace = 'work';
     reloaded.openWorkspace('default');
     expect(f.went.at(-1)?.[0]).toBe('/projects/p1/graph');
     expect(f.prefs.workspaceTabs).toEqual({ default: '/projects/p1/graph', work: '/w/work/projects/w1' });
-    // A page kept under another workspace's name (written by hand, or an older page): its landing page
     f.prefs.workspaceTabs = { home: '/w/lab/board' };
     reloaded.workspace = 'default';
     reloaded.openWorkspace('home');
@@ -1270,14 +1214,12 @@ describe('pages, tabs and workspaces', () => {
 
   it('left from the Workspaces screen, a workspace is come back to on the page before it, never the screen (ATM-907)', () => {
     const s = new DashboardState();
-    // default's project, then its Workspaces screen, from which work is opened
     f.address = '/projects/p1';
     s.openWorkspace('work');
     s.workspace = 'work';
     f.address = '/w/work/workspaces?w=default';
     s.openWorkspace('default');
     expect(f.went.at(-1)?.[0]).toBe('/projects/p1');
-    // A workspace only ever left from the screen: its landing page
     s.workspace = 'default';
     f.address = '/workspaces?w=home';
     s.openWorkspace('home');
@@ -1347,7 +1289,6 @@ describe('the archive', () => {
     expect([s.archiveMode, s.archivedCount, s.includeArchived]).toEqual(['not_needed', 0, false]);
     s.setIncludeArchived(true);
     expect(s.includeArchived).toBe(false);
-    // A project that keeps one again: its count
     f.loadProject.mockResolvedValueOnce(answered(loaded('One', { meta: { project: 'One', archived: 7 } })));
     await s.loader.reload();
     expect([s.archiveMode, s.archivedCount]).toEqual(['kept', 7]);
@@ -1401,7 +1342,6 @@ describe('preferences', () => {
     s.setNeedsYouChoice({ active_sprint_only: true });
     const chosen = { ...EVERY_KIND, blocked: false, active_sprint_only: true };
     expect([s.needsYouChoice, f.prefs.needsYouChoice]).toEqual([chosen, chosen]);
-    // As kept, read again; a malformed part as its default
     f.prefs.needsYouChoice = { ...chosen, review: 'no' };
     expect(new DashboardState().needsYouChoice).toEqual({ ...chosen, review: true });
   });
@@ -1431,7 +1371,6 @@ describe('preferences', () => {
     expect([s.whatsNewOpen, s.releaseNotesUnseen, f.prefs.lastSeenVersion]).toEqual([true, false, '1.2.0']);
     s.closeWhatsNew();
     expect(new DashboardState().releaseNotesUnseen).toBe(false);
-    // No storage, or no version: never
     f.storage = false;
     f.prefs = {};
     expect(new DashboardState().releaseNotesUnseen).toBe(false);

@@ -7,8 +7,6 @@
     allow(clippy::disallowed_types, reason = "a test writes the JSON it means")
 )]
 
-// Running git, the lock and the folder watcher are atm-fs's, shared with the review store (ATM-563); here under their
-// old paths
 pub use atm_fs::git;
 pub mod collection_parts;
 pub mod customization_store;

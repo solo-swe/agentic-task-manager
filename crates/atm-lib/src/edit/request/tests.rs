@@ -1,6 +1,3 @@
-//! The Edit mode's request on a project in memory: read as `atm task edit`'s change, its values checked, and the
-//! collection's policy (who edits, and when).
-
 use atm_common::{Task, TaskId};
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
@@ -16,7 +13,6 @@ fn project_of(tasks: Value, meta: Value, actor: &str) -> Project {
         .with_actor(Some(actor.into()))
 }
 
-/// A project working on its inbox, these its items (ADR-020), run by `actor`.
 fn inbox_of(items: Value, actor: &str) -> Project {
     let mut list: Vec<Task> = serde_json::from_value(items).unwrap();
     for item in &mut list {
@@ -102,14 +98,12 @@ fn each_field_sent_is_changed_and_what_isnt_sent_stays() {
     assert_eq!(task["dependencies"], json!(["T-3"]));
     assert_eq!(task["related"], json!(["T-2"]));
     assert_eq!(task["files"], json!(["a.rs", "b.rs"]));
-    // Nothing sent: nothing changes, and the task isn't touched
     let before = stored(&p, "T-1");
     let unchanged = edit_by_request(&mut p, &t1(), &request(json!({}))).unwrap();
     assert_eq!(unchanged.changed, Vec::<String>::new());
     assert_eq!(stored(&p, "T-1"), before);
 }
 
-/// What the page didn't show isn't taken away: a label someone added meanwhile stays
 #[test]
 fn only_what_the_request_names_is_taken_away() {
     let mut p = project_of(tasks(), json!({}), "claude:a");
@@ -126,7 +120,6 @@ fn only_what_the_request_names_is_taken_away() {
     );
 }
 
-/// Each refusal writes nothing
 #[test]
 fn what_isnt_a_value_or_a_task_is_refused() {
     let cases = [
@@ -172,8 +165,6 @@ fn a_request_takes_only_its_fields() {
     }
 }
 
-/// The inbox's items: a person edits one while it is open; an agent never, and no one once it is decided; a type it
-/// hasn't is refused
 #[test]
 fn an_inbox_item_is_a_persons_to_edit_while_open() {
     let items = json!([

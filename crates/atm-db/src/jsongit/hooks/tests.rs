@@ -1,5 +1,3 @@
-//! The rewrite hook in a folder of the test's own, git scripted: where it goes, what it keeps, and what it leaves.
-
 use std::sync::Arc;
 
 use atm_common::TASK_DIR;
@@ -10,12 +8,10 @@ use super::{HOOK, HookState, PREVIOUS_HOOK, hook_text, install_rewrite_hook, rew
 use crate::jsongit::paths::{Paths, paths_at};
 use crate::test_support::{outside_git, scripted};
 
-/// git in a repository whose hooks are in `hooks` (relative to the root), a folder git tracks when `committed`
 fn git_with_hooks(hooks: &str, committed: bool) -> ScriptedGit {
     let git = ScriptedGit::new()
         .answers(&["rev-parse", "--git-dir"], ".git")
         .answers(&["rev-parse", "--git-path", "hooks"], &format!("{hooks}\n"));
-    // Not committed: `ls-files` left unscripted, so it fails, as for a path git doesn't track
     if committed {
         git.answers_starting(&["ls-files", "--error-unmatch"], hooks)
     } else {
@@ -40,7 +36,6 @@ fn outside_git_there_is_no_hook_to_install() {
     assert_eq!(install_rewrite_hook(&paths).unwrap(), None);
 }
 
-/// In the clone's own hooks folder: atm's hook, running this atm, executable; once there, it is current and left
 #[test]
 fn the_hook_goes_in_the_clone_s_hooks_folder_once() {
     let dir = TestDir::new();
@@ -67,8 +62,6 @@ fn the_hook_goes_in_the_clone_s_hooks_folder_once() {
     );
 }
 
-/// A committed hooks folder (core.hooksPath): the hook written there, running the atm on the PATH, for the project to
-/// commit; it doesn't stage it
 #[test]
 fn a_committed_hooks_folder_gets_a_hook_running_the_atm_on_the_path() {
     let dir = TestDir::new();
@@ -85,7 +78,6 @@ fn a_committed_hooks_folder_gets_a_hook_running_the_atm_on_the_path() {
     assert!(text.contains("| atm vcs rewritten"), "{text}");
 }
 
-/// A hook there before atm's is kept, renamed, and atm's runs it first; a second install leaves both
 #[test]
 fn a_hook_there_already_is_kept_and_run_first() {
     let dir = TestDir::new();
@@ -115,7 +107,6 @@ fn a_hook_there_already_is_kept_and_run_first() {
     );
 }
 
-/// Another hook, with one kept already (atm's was replaced since): atm touches neither
 #[test]
 fn another_hook_with_one_kept_already_is_left_alone() {
     let dir = TestDir::new();
@@ -138,7 +129,6 @@ fn another_hook_with_one_kept_already_is_left_alone() {
     );
 }
 
-/// The doctor's warning for each state the hook can be in: none when current, what installs it otherwise
 #[test]
 fn the_doctor_warns_of_a_hook_that_isn_t_atm_s_current_one() {
     let at = |state| super::RewriteHook {
@@ -168,7 +158,6 @@ fn the_doctor_warns_of_a_hook_that_isn_t_atm_s_current_one() {
     );
 }
 
-/// atm's hook as another atm wrote it: rewritten as this one writes it
 #[test]
 fn an_outdated_atm_hook_is_rewritten() {
     let dir = TestDir::new();

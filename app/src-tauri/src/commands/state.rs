@@ -1,5 +1,3 @@
-//! What every command shares (the app's state), their one error type, the filters and answers they take and give.
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -18,10 +16,8 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::ipc::Channel;
 
-/// A live subscription: the window whose page made it, and atm-lib's subscription.
 struct LiveSubscription {
     window: String,
-    /// Held only: it tells until it is dropped
     _subscription: Subscription,
 }
 
@@ -32,19 +28,12 @@ pub struct AppState {
     pub(super) workspaces: Workspaces,
     subscriptions: Mutex<HashMap<u32, LiveSubscription>>,
     next: AtomicU32,
-    /// The deep links the app was opened with (T-459), and each new window's first page
     pub(super) links: Links,
-    /// The window focused last
     front: Mutex<Option<String>>,
-    /// The next `window-<n>`'s number
     next_window: AtomicU32,
-    /// Each window's page's menu channel and what its menu shows (T-512)
     menus: Menus,
-    /// The windows' frames and tabs, kept for the next start (T-518)
     session: Session,
-    /// The needs-you counts seen last, for the notifications (T-520)
     needs_you: BadgeTracker,
-    /// The quick add's system-wide shortcut, kept for the next start (ATM-1173)
     quick_add: QuickAdd,
 }
 
@@ -137,8 +126,6 @@ impl AppState {
         &self.workspaces
     }
 
-    /// Subscribe for `window`'s page with `subscribe` (atm-lib's, a workspace's or a project's), sending `message` on
-    /// `channel` on each change it tells (on the store's thread). The subscription's ID, for `unsubscribe`.
     pub(super) fn watch(
         &self,
         window: &str,
@@ -152,8 +139,6 @@ impl AppState {
         Ok(self.keep(window, subscription))
     }
 
-    /// Keep `subscription` (one that tells its own channel) as `window`'s page's, until `unsubscribe` or the window's
-    /// end. Its ID.
     pub(super) fn keep(&self, window: &str, subscription: Subscription) -> u32 {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         crate::locked(&self.subscriptions).insert(
@@ -166,7 +151,6 @@ impl AppState {
         id
     }
 
-    /// End `window`'s subscription `id` (it stops when dropped); another window's stays. Whether there was one.
     pub(super) fn unwatch(&self, window: &str, id: u32) -> bool {
         let mut subscriptions = crate::locked(&self.subscriptions);
         if subscriptions.get(&id).is_some_and(|s| s.window == window) {
@@ -221,8 +205,6 @@ impl From<atm_common::Error> for AppError {
     }
 }
 
-/// What the window, a file or JSON failed at: an error atm can't do anything about (ATM-682: one mapping, not one per
-/// call).
 impl From<tauri::Error> for AppError {
     fn from(error: tauri::Error) -> Self {
         Self::Failed(error.to_string())
@@ -276,7 +258,10 @@ impl From<ReviewFilters> for atm_lib::review_pages::ReviewQuery {
 /// given keeps everything.
 #[derive(Debug, Clone, Default, Deserialize, Serialize, Type)]
 #[serde(default)]
-#[allow(clippy::struct_excessive_bools)] // reason: each is one of `atm task list`'s flags
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is one of `atm task list`'s flags"
+)]
 pub struct TaskFilters {
     /// Of this collection (ADR-019): the tasks when not given.
     pub collection: Collection,
@@ -328,8 +313,6 @@ pub struct TaskFilters {
 impl TryFrom<TaskFilters> for Filters {
     type Error = atm_common::Error;
 
-    /// # Errors
-    /// `Invalid` for a search that isn't one, or a limit out of 1 to 1,000.
     fn try_from(f: TaskFilters) -> atm_common::Result<Self> {
         let search = f
             .search
@@ -385,10 +368,6 @@ pub struct ReloadAnswer<T> {
 }
 
 impl<T> ReloadAnswer<T> {
-    /// The answer of what depends on `parts`: none when `known` is still its tag, else `body`'s, worked out only then.
-    ///
-    /// # Errors
-    /// `body`'s.
     pub(super) fn of(
         known: Option<&str>,
         parts: &impl Serialize,

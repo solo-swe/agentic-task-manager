@@ -1,9 +1,3 @@
-//! Where a user's undo list is kept (ATM-1244): one per user, in their state folder, never in a project, so it is the
-//! same for every store. The store keeps its text only; what the list holds and how it reads is atm-lib's (undo is a
-//! UX construct of atm's, not a database operation).
-//!
-//! Its backends: a file in the state folder ([`FileUndoStore`]) and memory ([`MemoryUndoStore`], for tests).
-
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 

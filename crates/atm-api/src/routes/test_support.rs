@@ -1,9 +1,3 @@
-//! The routes' unit tests' fixtures (AGENTS.md, Testing conventions; ADR-013 §5): atm-lib's [`MemoryRuntime`], an
-//! `AtmRuntime` of memory parts, given the projects each test needs and what they hold. A route is a mapping
-//! of atm-lib onto HTTP: a test builds the state that gives each class of answer, and checks what the route makes of
-//! it (the status, the body, the `ETag`, the headers). A test keeps its [`MemoryRuntime`] and writes to the project it
-//! lists (`atm.open("p1")`), so an `ETag` is seen to move with what it depends on.
-
 use atm_common::{Error, Instant, ProjectId, Task, WorkspaceId};
 use atm_lib::MemoryStore;
 use atm_lib::runtime::MemoryRuntime;
@@ -14,17 +8,13 @@ use serde_json::{Map, Value, json};
 use super::QueryString;
 use super::query::Query;
 
-/// The fixtures' time: 2026-05-01T08:00:30Z
 pub(super) const NOW: Instant = MemoryRuntime::NOW;
-/// [`NOW`] as an answer is stamped with it
 pub(super) const NOW_ISO: &str = "2026-05-01T08:00:30Z";
 
-/// A task from its JSON.
 pub(crate) fn task(value: &Value) -> Task {
     serde_json::from_value::<Task>(value.clone()).expect("a task")
 }
 
-/// Task data in memory with these tasks (JSON) and `meta`, no archive.
 pub(crate) fn project_with(tasks: &Value, meta: &Value) -> MemoryStore {
     let tasks = tasks
         .as_array()
@@ -36,12 +26,10 @@ pub(crate) fn project_with(tasks: &Value, meta: &Value) -> MemoryStore {
     MemoryStore::new(tasks, Vec::new(), &meta).expect("task data")
 }
 
-/// Task data in memory with these tasks, named `App`.
 pub(crate) fn project(tasks: &Value) -> MemoryStore {
     project_with(tasks, &json!({"project": "App"}))
 }
 
-/// A project in the folder `name` of `dir`, its task data `{meta, tasks: []}`, not in git: its folder.
 pub(super) fn folder_project(
     dir: &atm_common::test_dir::TestDir,
     name: &str,
@@ -54,7 +42,6 @@ pub(super) fn folder_project(
     dir.path().join(name)
 }
 
-/// The project `p1`, listed in a folder of `dir` whose task file isn't JSON: there, but it can't be opened.
 pub(super) fn unopenable(dir: &atm_common::test_dir::TestDir) -> atm_lib::workspaces::Member {
     dir.with_file(
         &format!("broken/{}/tasks.json", atm_common::TASK_DIR),
@@ -65,8 +52,6 @@ pub(super) fn unopenable(dir: &atm_common::test_dir::TestDir) -> atm_lib::worksp
         .member("p1")
 }
 
-/// `task` of `atm`'s project `p1` claimed by `agent` in the worktree `worktree` until `until`, written as an agent's
-/// command does.
 pub(crate) fn claim(atm: &MemoryRuntime, task: &str, agent: &str, worktree: &str, until: &str) {
     let claim: atm_common::Claim = serde_json::from_value(json!({
         "task": task, "agent": agent, "worktree": worktree,
@@ -82,7 +67,6 @@ pub(crate) fn claim(atm: &MemoryRuntime, task: &str, agent: &str, worktree: &str
         .expect("claimed");
 }
 
-/// `task` added to the working tasks of `atm`'s project `p1`.
 pub(crate) fn add_task(atm: &MemoryRuntime, value: &Value) {
     atm.open("p1")
         .change(|work| {
@@ -92,22 +76,18 @@ pub(crate) fn add_task(atm: &MemoryRuntime, value: &Value) {
         .expect("added");
 }
 
-/// `id` as a workspace's ID, which a test gives as a valid one
 pub(super) fn workspace_named(id: &str) -> WorkspaceId {
     WorkspaceId::parse(id).expect("a workspace ID")
 }
 
-/// `id` as a project's ID, which a test gives as a valid one
 pub(super) fn project_named(id: &str) -> ProjectId {
     ProjectId::parse(id).expect("a project ID")
 }
 
-/// `text` as a route gets its query.
 pub(super) fn query(text: &str) -> Query {
     QueryString(text).parse()
 }
 
-/// Each of atm-lib's refusals, with the status a route answers it with.
 pub(super) fn refusals() -> [(Error, StatusCode); 6] {
     [
         (Error::Invalid("malformed".into()), StatusCode::BAD_REQUEST),
@@ -122,12 +102,10 @@ pub(super) fn refusals() -> [(Error, StatusCode); 6] {
     ]
 }
 
-/// No headers.
 pub(super) fn plain() -> HeaderMap {
     HeaderMap::new()
 }
 
-/// A request that has the version `tag` already.
 pub(super) fn having(tag: &str) -> HeaderMap {
     let mut request = HeaderMap::new();
     request.insert(
@@ -137,7 +115,6 @@ pub(super) fn having(tag: &str) -> HeaderMap {
     request
 }
 
-/// An answer, read back.
 pub(super) struct Answer {
     pub status: StatusCode,
     pub headers: HeaderMap,
@@ -189,7 +166,6 @@ impl Answer {
     }
 }
 
-/// `response`, read.
 pub(super) fn answer(response: Response) -> Answer {
     let status = response.status();
     let headers = response.headers().clone();

@@ -1,9 +1,4 @@
 <script lang="ts">
-  // Connect your agents (T-458): in the atm app, a button per harness atm knows (a folder agent tools read skills
-  // from: Claude Code's, the one Codex, Copilot, Cursor, OpenCode and Gemini CLI share, Antigravity's; T-413) that
-  // puts this version's skills where it reads the user's, the same code as `atm agents install`, and says what it wrote
-  // where, and what it left alone. It runs only when clicked: opening the dialog only reads the status. In the browser
-  // (atm serve never writes into the user's folders) it gives the command to run instead.
   import type { FolderSkills, SkillInstallReport } from '$generated/api';
   import { agentsStatus, connectAgents, connected } from '../api/agents';
   import { inApp } from '../api/http';
@@ -27,7 +22,6 @@
     }
   }
 
-  // Opening it reads the status; nothing is written until a click
   $effect(() => {
     if (open && inApp) void refresh();
   });
@@ -46,7 +40,6 @@
   }
 
   const count = (status: FolderSkills, state: string) => status.skills.filter((s) => s.state === state).length;
-  /** The tools found here that read a folder several share (a single tool's folder is named after it already) */
   const readers = (status: FolderSkills) =>
     status.tools.length > 1 ? status.tools.filter((t) => t.detected).map((t) => t.label) : [];
 </script>

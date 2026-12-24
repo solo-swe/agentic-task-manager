@@ -1,9 +1,3 @@
-//! What every [`Store`] promises, each case run on each store (the JSON store in a test's own task folder, outside
-//! git; a memory store; an open of a shared memory store), so they can't drift apart. How a store tells of a change is
-//! its own (the JSON store watches its files, an integration test's business; the memory stores are told by their own
-//! writes, `memory::tests` and `memory::shared::tests`), as are the JSON store's files, lock and tolerant reads
-//! (`jsongit::tests`).
-
 use atm_common::{Claim, Error, ProjectRecord, TASK_DIR, Task, TaskId};
 use serde_json::{Value, json};
 
@@ -13,7 +7,6 @@ use crate::test_support::outside_git;
 use crate::{JsonGitStore, MemoryStore};
 use atm_common::test_dir::TestDir;
 
-/// The data each store holds at first: two working tasks, one archived, and settings of its own.
 fn held() -> Value {
     json!({
         "meta": {"project": "Contract", "default_priority": "P1"},
@@ -29,7 +22,6 @@ fn task(id: &str) -> Task {
     serde_json::from_value(json!({ "id": id })).expect("a task")
 }
 
-/// The JSON store in `dir`, its files holding `held` and `archived`.
 fn in_files(dir: &TestDir) -> JsonGitStore {
     let folder = dir.path().join(TASK_DIR);
     std::fs::create_dir(&folder).unwrap();
@@ -38,7 +30,6 @@ fn in_files(dir: &TestDir) -> JsonGitStore {
     without_files(dir)
 }
 
-/// The JSON store in `dir`, which has no task data yet.
 fn without_files(dir: &TestDir) -> JsonGitStore {
     JsonGitStore::new(paths::paths_at(dir.path(), &outside_git()).unwrap())
 }
@@ -71,7 +62,6 @@ fn listed(store: &dyn Store) -> Vec<String> {
     ids(&store.list_tasks().unwrap())
 }
 
-/// Each case, on each store holding the same data (`held`); and each `empty` case on each store without data yet.
 macro_rules! on_every_store {
     (held: [$($case:ident),* $(,)?], empty: [$($first:ident),* $(,)?] $(,)?) => {
         mod files {
@@ -156,7 +146,6 @@ fn a_failed_change_keeps_nothing(store: &mut dyn Store) {
     assert_eq!(store.stamp(), before, "nothing written");
 }
 
-/// An error a change defers is the change's answer, after what it changed is written
 fn a_deferred_error_comes_after_the_write(store: &mut dyn Store) {
     let error = store
         .change(&mut |work| {
@@ -176,9 +165,6 @@ fn a_change_that_changes_nothing_moves_no_part(store: &mut dyn Store) {
     assert_eq!(listed(store), ["T-1", "T-2"]);
 }
 
-/// What depends on one part (a page's tasks, a summary's inbox) isn't moved by another's write. The claims are the
-/// local record's (ATM-1079): a store stamps none, and a change it is handed doesn't keep them. The inbox is a
-/// collection's store of its own (ADR-019), so no change here moves it
 fn each_parts_revision_moves_with_its_own_writes_only(store: &mut dyn Store) {
     let first = store.stamp();
     assert!(first.has_tasks());
@@ -237,7 +223,6 @@ fn record(value: Value) -> ProjectRecord {
     serde_json::from_value(value).expect("a record")
 }
 
-/// A project's store before `atm db init`: nothing in it, until its first data, written once
 fn the_first_data_is_created_once(store: &mut dyn Store) {
     assert!(!store.exists());
     assert!(!store.stamp().has_tasks(), "no data, no stamp");

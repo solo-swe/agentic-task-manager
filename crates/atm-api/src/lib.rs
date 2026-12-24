@@ -13,11 +13,9 @@
     allow(clippy::disallowed_types, reason = "a test writes the JSON it means")
 )]
 
-/// Where the page's framework looks for a new deployment of it (`_app/version.json`, `SvelteKit`'s `appDir`)
 const APP_VERSION: &str = "/_app/version.json";
 
 mod assets;
-/// atm over corridor (ATM-1033): a Unix socket, so on Linux and macOS only (docs/remote-access-design.md §5.4)
 #[cfg(unix)]
 mod corridor_handler;
 #[cfg(unix)]
@@ -45,24 +43,17 @@ use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::Response;
 use dashboard_page::{PAGE, page_csp, script_hashes};
 
-/// How many ports from the first one the server tries.
 const PORT_TRIES: u16 = 100;
 
-/// What every request can see: the server's own facts, worked out once.
 struct ServerFacts {
-    /// Who it is: this process, its port, the page's version and build, the state folder's ID
     identity: ServerIdentity,
     hashes: Vec<String>,
     projects: routes::Projects,
-    /// This start's session token (ATM-572): in the page it serves, asked of every write
     session: String,
-    /// The page, with the session token in it
     page: Vec<u8>,
 }
 
 impl ServerFacts {
-    /// The facts of a server on `port` serving `runtime`'s workspaces: the embedded page's tags and script hashes, the
-    /// state folder it is recorded in, and a new session token, put in the page.
     fn of(runtime: &atm_lib::AtmRuntime, port: u16) -> Self {
         let (version, build) = page_tags(PAGE);
         let session = session_token();
@@ -82,8 +73,6 @@ impl ServerFacts {
         }
     }
 
-    /// The server's record (docs/multi-project-api.md: `atm service` finds the server by it): who it is, the program
-    /// serving (`plugin_root`) and when it started.
     fn record(&self, plugin_root: &str, started_at: Instant) -> ServerRecord {
         ServerRecord {
             server: self.identity.clone(),
@@ -92,19 +81,12 @@ impl ServerFacts {
         }
     }
 
-    /// The version of the dashboard it serves.
     fn version(&self) -> &str {
         self.identity.version.as_deref().unwrap_or_default()
     }
 }
 
-/// Whether `host` (a Host header, or an Origin without its scheme) names this machine: `localhost`, `127.0.0.1` or
-/// `[::1]`, never another name pointed at it (DNS rebinding). ATM-682: the one check, for both. On any port, or none
-/// (ATM-1030): an SSH tunnel's local end (`ssh -L 9000:127.0.0.1:<port>`) is another port than the server's, and the
-/// browser names that one; a page of another site, or of another port, is still refused a change by its `Origin`,
-/// which must be the Host's own (`review_change_refused`).
 fn is_loopback_host(host: &str) -> bool {
-    // `[::1]` has colons of its own: its port is after the `]`
     let (name, port) = match host.rsplit_once(':') {
         Some((name, port)) if !port.ends_with(']') => (name, Some(port)),
         _ => (host, None),
@@ -118,13 +100,9 @@ fn is_loopback_host(host: &str) -> bool {
     port_ok && matches!(name, "localhost" | "127.0.0.1" | "[::1]")
 }
 
-/// The header a review change carries the session token in.
 const SESSION_HEADER: &str = "x-atm-session";
-/// The largest body a review change may send.
 const MAX_CHANGE_BYTES: usize = 1_000_000;
 
-/// The methods of the review routes that change something (`routes::serve_review_change`); DELETE only a draft
-/// (ATM-612), with the same checks and a JSON body (`{}`).
 fn changes_something(method: &Method) -> bool {
     *method == Method::POST
         || *method == Method::PATCH
@@ -132,7 +110,6 @@ fn changes_something(method: &Method) -> bool {
         || *method == Method::DELETE
 }
 
-/// A random token for this start: 244 bits from the system's source, as two v4 UUIDs.
 fn session_token() -> String {
     format!(
         "{}{}",
@@ -141,8 +118,6 @@ fn session_token() -> String {
     )
 }
 
-/// The page with the session token in a `meta` tag the page reads (`atm-session`), right after `<head>`. Another
-/// site's page can't read it (the same-origin policy), so it can't change anything.
 fn with_session(page: &[u8], token: &str) -> Vec<u8> {
     let text = String::from_utf8_lossy(page);
     let tag = format!(r#"<meta name="atm-session" content="{token}">"#);
@@ -155,7 +130,6 @@ fn with_session(page: &[u8], token: &str) -> Vec<u8> {
     }
 }
 
-/// Whether two tokens are equal, comparing every byte (no early exit to time).
 fn same_token(a: &str, b: &str) -> bool {
     a.len() == b.len()
         && a.bytes()
@@ -164,9 +138,6 @@ fn same_token(a: &str, b: &str) -> bool {
             == 0
 }
 
-/// Whether a request comes from another site's page (ATM-671): the browser says so (`Sec-Fetch-Site: cross-site`), or
-/// its `Origin` isn't on this machine (`localhost` or `127.0.0.1`, any port: the dashboard's dev server, on another
-/// port, sends its requests on). A client without these headers (atm itself, a script) is none.
 fn from_another_site(headers: &HeaderMap) -> bool {
     let value = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     if value("sec-fetch-site").is_some_and(|s| s.eq_ignore_ascii_case("cross-site")) {
@@ -181,16 +152,12 @@ fn from_another_site(headers: &HeaderMap) -> bool {
     })
 }
 
-/// Why a review change is refused before anything is read (docs/code-review-design.md §3.12): it must come from the
-/// page this server served, with its token, as JSON. None when it may go on.
 fn review_change_refused(
     served: &ServerFacts,
     host: &str,
     headers: &HeaderMap,
 ) -> Option<Response> {
     let value = |name: header::HeaderName| headers.get(name).and_then(|v| v.to_str().ok());
-    // The request's Origin is this server's own, as the browser reached it (the page atm serves, through a tunnel's
-    // port too; never another site or another port's page, never none)
     let origin_ok = value(header::ORIGIN).is_some_and(|o| {
         o == format!("http://{host}") && o.strip_prefix("http://").is_some_and(is_loopback_host)
     });
@@ -207,7 +174,6 @@ fn review_change_refused(
             "no session token, or not this server's",
         ));
     }
-    // JSON, which a plain form can't send
     let json = value(header::CONTENT_TYPE).is_some_and(|t| {
         let kind = t.split(';').next().unwrap_or_default().trim();
         kind.eq_ignore_ascii_case("application/json")
@@ -221,8 +187,6 @@ fn review_change_refused(
     None
 }
 
-/// A review change (ATM-572): checked, its body read (at most [`MAX_CHANGE_BYTES`]), then its route's atm-lib call
-/// off the async workers.
 async fn serve_checked_review_change(
     served: Arc<ServerFacts>,
     host: String,
@@ -233,7 +197,6 @@ async fn serve_checked_review_change(
     }
     let method = request.method().clone();
     let path = request.uri().path().to_string();
-    // The revision a customization's change was made from (ATM-903)
     let if_match = request
         .headers()
         .get(header::IF_MATCH)
@@ -247,8 +210,6 @@ async fn serve_checked_review_change(
     };
     tokio::task::spawn_blocking(move || {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            // A task's change (ATM-1171, ATM-1182) or its conversation's (ATM-1169), or a workspaces' change
-            // (ATM-841), behind the same checks, to its own routes
             if path == routes::CUSTOMIZATION_PATH {
                 routes::serve_customization_change(
                     &served.projects,
@@ -274,8 +235,6 @@ async fn serve_checked_review_change(
     .unwrap_or_else(|_| send_error(StatusCode::INTERNAL_SERVER_ERROR, "internal error"))
 }
 
-/// A response as atm sends them: `Cache-Control: no-store` unless `headers` say otherwise, no content sniffing, and
-/// no other site may embed it (docs/security-review.md F11).
 fn send(
     status: StatusCode,
     body: Vec<u8>,
@@ -307,7 +266,6 @@ fn send(
         response = response.header(name, value);
     }
     response.body(Body::from(body)).unwrap_or_else(|_| {
-        // A header the builder refused (ATM-672, audit H11): a bare 500, never a 200 without the security headers
         let mut failed = Response::new(Body::empty());
         *failed.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
         let headers = failed.headers_mut();
@@ -322,19 +280,16 @@ fn send(
     })
 }
 
-/// An answer that says what went wrong.
 #[derive(serde::Serialize)]
 struct ErrorAnswer<'a> {
     error: &'a str,
 }
 
-/// What `SvelteKit` reads at `_app/version.json`: the page's version.
 #[derive(serde::Serialize)]
 struct AppVersionAnswer<'a> {
     version: &'a str,
 }
 
-/// `{"error": message}` with `status`.
 fn send_error(status: StatusCode, message: &str) -> Response {
     send(
         status,
@@ -345,7 +300,6 @@ fn send_error(status: StatusCode, message: &str) -> Response {
     )
 }
 
-/// 304 when the client already has this version (`If-None-Match`), else 200 with the body.
 fn send_conditional(
     request: &HeaderMap,
     etag: &str,
@@ -358,7 +312,6 @@ fn send_conditional(
         .and_then(|v| v.to_str().ok())
         == Some(etag);
     if unchanged {
-        // Unchanged since the dashboard's last poll: it skips parsing and re-rendering (D-5.1)
         return send(
             StatusCode::NOT_MODIFIED,
             Vec::new(),
@@ -370,9 +323,6 @@ fn send_conditional(
     send(StatusCode::OK, body(), content_type, Some(etag), headers)
 }
 
-/// Whether `path` takes changes: a project's reviews, its tasks (an inbox item added, a task's definition and an inbox
-/// item's status, ATM-1171, ATM-1182) and a task's conversation (ATM-1169), its clashes' settlements (ATM-1219), the
-/// workspaces (ATM-841) and the customization (ATM-903). Every other path is read-only.
 fn takes_changes(path: &str) -> bool {
     routes::is_reviews_path(path)
         || routes::is_conversation_path(path)
@@ -382,9 +332,6 @@ fn takes_changes(path: &str) -> bool {
         || path == routes::CUSTOMIZATION_PATH
 }
 
-/// whoami's answer: that it is an atm server, and who; the platform it runs on, which the app shows for a machine
-/// (ATM-1042, docs/remote-projects-design.md §6); and the change API it speaks (ATM-1196), which a page or an app of
-/// another release checks before it sends a change.
 fn whoami(identity: &ServerIdentity) -> Response {
     #[derive(serde::Serialize)]
     struct WhoamiAnswer<'a> {
@@ -411,15 +358,10 @@ fn whoami(identity: &ServerIdentity) -> Response {
     )
 }
 
-/// Every request the server takes: the Host checked, then the page, its assets, whoami, the read API, or a review
-/// change.
 async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request) -> Response {
     let method = request.method().clone();
     let changes_reviews = changes_something(&method) && takes_changes(request.uri().path());
     if method != Method::GET && method != Method::HEAD && !changes_reviews {
-        // OPTIONS among them: no CORS preflight is ever answered, so no other site can send the session header; and
-        // every path but a project's reviews, its tasks and their conversations (ATM-1169, ATM-1171, ATM-1182), the
-        // workspaces (ATM-841) and the customization (ATM-903) is read-only
         return send_error(
             StatusCode::METHOD_NOT_ALLOWED,
             "only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, tasks and their comments, the \
@@ -433,15 +375,12 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
         .unwrap_or_default()
         .to_string();
     if !is_loopback_host(&host) {
-        // A page on another site that points its own domain at 127.0.0.1 (DNS rebinding) is refused
         return send_error(StatusCode::FORBIDDEN, "unexpected Host header");
     }
     if changes_reviews {
         return serve_checked_review_change(Arc::clone(&served), host, request).await;
     }
     let path = request.uri().path();
-    // A read another site's page sends (ATM-671, audit H5): reads write too (`recent.conf`) and run git, so a GET
-    // from elsewhere is refused. Opening the page itself from another site is fine, and so are its assets
     if !pages::is_page(path)
         && !path.starts_with(assets::PREFIX)
         && from_another_site(request.headers())
@@ -460,7 +399,6 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
     }
     if let Some(rest) = path.strip_prefix(assets::PREFIX) {
         if let Some(asked) = assets::registry_path(rest) {
-            // The registry proxy (ATM-897) waits on the network: on a thread of its own
             let (asked, host, method) = (asked.to_string(), host.clone(), method.clone());
             return tokio::task::spawn_blocking(move || {
                 assets::serve_registry(&asked, &host, &method)
@@ -471,8 +409,6 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
         return assets::serve(rest, request.method(), request.headers());
     }
     if path == APP_VERSION {
-        // SvelteKit's own check for a new deployment (when the tab regains focus): the page's version is atm's
-        // (vite.config.ts `version.name`), and atm's own whoami decides when to offer a reload
         return send(
             StatusCode::OK,
             to_json(&AppVersionAnswer {
@@ -487,7 +423,6 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
     if path == WHOAMI {
         return whoami(&served.identity);
     }
-    // The read API works on the projects' files: off the async workers
     let (path, query) = (
         path.to_string(),
         request.uri().query().unwrap_or_default().to_string(),
@@ -495,7 +430,6 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
     let headers = request.headers().clone();
     let worker = Arc::clone(&served);
     tokio::task::spawn_blocking(move || {
-        // One bad request, or one project's broken files, gets a 500, never a dead connection
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             routes::serve(
                 &worker.projects,
@@ -510,9 +444,6 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
     .unwrap_or_else(|_| send_error(StatusCode::INTERNAL_SERVER_ERROR, "internal error"))
 }
 
-/// The listeners of a port free on `127.0.0.1`, given its IPv4 one and what binding `[::1]` on it gave: both; none
-/// when another has `[::1]` on it, so the port isn't free (no other local user may answer for localhost on our port:
-/// docs/security-review.md F10); the IPv4 one alone where there is no IPv6, as nobody can listen on `[::1]` then.
 fn with_ipv6<L>(v4: L, v6: std::io::Result<L>) -> Option<(L, Option<L>)> {
     match v6 {
         Ok(v6) => Some((v4, Some(v6))),
@@ -521,7 +452,6 @@ fn with_ipv6<L>(v4: L, v6: std::io::Result<L>) -> Option<(L, Option<L>)> {
     }
 }
 
-/// What no free port from `first_port` says.
 fn no_free_port(first_port: u16) -> String {
     format!(
         "no free port in {first_port}-{}",
@@ -529,7 +459,6 @@ fn no_free_port(first_port: u16) -> String {
     )
 }
 
-/// The program serving, as the record names it (`plugin_root`): another install's server isn't this one's to restart.
 fn program_serving() -> String {
     std::env::current_exe()
         .map(|p| p.shown())
@@ -541,6 +470,5 @@ pub use server::serve;
 #[cfg(test)]
 mod tests;
 
-/// The server and its ports and signals, for real
 #[cfg(all(test, unix))]
 mod integration_tests;

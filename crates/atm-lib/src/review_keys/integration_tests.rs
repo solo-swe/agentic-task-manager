@@ -1,5 +1,3 @@
-//! Which task a review's key names, read from a project's files and git history, for real.
-
 use std::path::{Path, PathBuf};
 
 use atm_review::code_review::ReviewModel;
@@ -27,7 +25,6 @@ fn dir() -> Dir {
     ));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(path.join(TASK_DIR)).unwrap();
-    // Without Windows' `\\?\` prefix, as atm and git name the folder
     Dir(atm_common::pathtext::canonical(&path).unwrap())
 }
 fn git(args: &[&str], cwd: &Path) {
@@ -45,8 +42,6 @@ fn write_tasks(root: &Path, tasks: &Value) {
 fn task(id: &str, number: u64, aliases: &[&str]) -> Value {
     json!({ "id": id, "number": number, "aliases": aliases, "name": id, "type": "feature", "status": "todo" })
 }
-/// The project in `root`, opened in an atm of memory parts on the machine's git, whose state folder (never written
-/// here) is in it
 fn opened(root: &Path) -> Project {
     crate::runtime::MemoryRuntime::default()
         .with_state_dir(root)
@@ -55,12 +50,10 @@ fn opened(root: &Path) -> Project {
         .open_project(&atm_common::ProjectAddress::of_folder(root))
         .unwrap()
 }
-/// A review of files (no commit of its own) naming ATM-12
 fn review_of_files(store: &mut FileStore) -> ReviewModel {
     review(store, None)
 }
 
-/// A review naming ATM-12, as the store reads it back: of the commit `commit` (its work starting there), else of files
 fn review(store: &mut FileStore, commit: Option<&atm_common::ObjectId>) -> ReviewModel {
     use atm_review::code_review::{CommitCodeVersion, CommitId, DiffCodeVersion, Increment};
     use atm_review::records::{baseline_at, keep_opened, new_code_review, review_data};
@@ -92,8 +85,6 @@ fn review(store: &mut FileStore, commit: Option<&atm_common::ObjectId>) -> Revie
     store.review(&created.reference).unwrap()
 }
 
-/// A clash moved A off 12 (ATM-13 now, ATM-12 its alias); B holds 12. A review committed while A held 12 means A
-/// by ATM-12, read at the commit that added its review.md; one never committed can't tell, and keeps today's rule
 #[test]
 fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_commit() {
     let dir = dir();
@@ -107,11 +98,9 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
     let committed = review_of_files(&mut store);
     git(&["add", "-A"], root);
     git(&["commit", "-q", "-m", "A and its review"], root);
-    // The merge: A moved to 13, B holds 12 (uncommitted, as a merge leaves it before its commit)
     write_tasks(root, &json!([task(A, 13, &["ATM-12"]), task(B, 12, &[])]));
     let never_committed = review_of_files(&mut store);
     let project = opened(root);
-    // A key as a review names it: an old review's mark dropped as its file is read
     let of = |review: &ReviewModel, key: &str| {
         let key = crate::reviews::task_handle(key).unwrap();
         task_of(&project, Some(&store), review, &key).unwrap()
@@ -124,7 +113,6 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
         B,
         "nothing to read: the holder now"
     );
-    // Without the review's folder, as every command resolves it
     assert_eq!(
         task_of(
             &project,
@@ -135,7 +123,6 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
         .unwrap(),
         B
     );
-    // Not ambiguous: no git read needed, the same answer either way
     assert_eq!(of(&committed, "ATM-13"), A);
     assert_eq!(of(&committed, B), B);
     assert!(
@@ -154,8 +141,6 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
     );
 }
 
-/// A round's commit is a full SHA (ATM-659: never given to git as a name; a round's commit is an object ID, so `HEAD`
-/// or an option can't be one), and a round by its SHA is read at it
 #[test]
 fn a_rounds_commit_is_read_at_its_sha() {
     let dir = dir();
@@ -173,7 +158,6 @@ fn a_rounds_commit_is_read_at_its_sha() {
     for name in ["HEAD", "main", "--output=x", "HEAD~0"] {
         assert!(atm_common::ObjectId::parse(name).is_err(), "{name}");
     }
-    // The commit by its SHA is read: A held 12 there
     let sha = atm_db::git::Git::system()
         .ask(&["rev-parse", "HEAD"], root)
         .unwrap();
@@ -191,8 +175,6 @@ fn a_rounds_commit_is_read_at_its_sha() {
     );
 }
 
-/// At the review's commit a third task held the number (neither the holder now nor one that moved off it): the
-/// commit doesn't help, and the key means the holder now
 #[test]
 fn a_commit_naming_neither_task_leaves_the_holder_now() {
     let dir = dir();

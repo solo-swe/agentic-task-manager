@@ -1,7 +1,3 @@
-// What the app's sidebar shows (ATM-1091, Settings ▸ Sidebar): whether its tabs have their project's color at their
-// left edge, how its rows and tabs name a project (its key, its name, or both), and whether its tabs are titled with
-// their project or grouped under a header per project. Remote projects are always under a header per machine
-// (ATM-1092): no setting.
 import type { ProjectNaming } from './places';
 
 /** How a row or tab names its project */
@@ -117,7 +113,6 @@ export function groupedDrop<T>(
   const hasGroup = others.some(own);
   if (hasGroup ? !own(before) && !own(next) : before && next && projectOf(before) === projectOf(next)) return null;
   const rest = tabs.filter((t) => t !== id);
-  // Before the tab it lands above, unless that is another group's and it ends its own: then after its group's last
   if (next !== undefined && (own(next) || !own(before))) return rest.indexOf(next);
   return before === undefined ? 0 : rest.indexOf(before) + 1;
 }

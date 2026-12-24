@@ -1,13 +1,8 @@
-//! Completion (ATM-927): which arguments atm completes, and what each completes to in a folder, its project in memory;
-//! nothing where there is no project. The shell asking (`COMPLETE=<shell> atm …`) is clap_complete's, and the CLI
-//! suite's.
-
 use serde_json::json;
 
 use super::*;
 use crate::commands::test_project::{folder, nowhere};
 
-/// A project with two tasks, a sprint of each state, a release with a name and one without, a component with a label
 fn planned() -> WorkingFolder<'static> {
     folder(
         json!([{"id": "T-1", "name": "one", "status": "todo"},
@@ -33,7 +28,6 @@ fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
 
 #[test]
 fn values_are_found_by_command_and_argument() {
-    // (the command, its argument, what completes it)
     let completer = |path: &str, arg: &str| values_for(path, arg).map(|f| f as usize);
     for (path, arg, values) in [
         ("task state", "next_state", Some(state_targets as Values)),
@@ -59,8 +53,6 @@ fn values_are_found_by_command_and_argument() {
     }
 }
 
-/// Each completes to the project's own values, with their help: the tasks by ID and name, the sprints not closed (by
-/// their goal, else their state), the releases (by name, else state), the components (by label)
 #[test]
 fn each_completes_to_the_projects_values() {
     let mut here = planned();
@@ -94,7 +86,6 @@ fn each_completes_to_the_projects_values() {
     assert!(harnesses(&mut here).iter().any(|(h, _)| h == "claude"));
 }
 
-/// Where there is no project, the project's values complete to nothing, and the others as anywhere
 #[test]
 fn nothing_of_a_project_completes_where_there_is_none() {
     for values in [
@@ -111,7 +102,6 @@ fn nothing_of_a_project_completes_where_there_is_none() {
     assert_eq!(state_targets(&mut nowhere()).len(), 6);
 }
 
-/// Candidates carry their help when they have one; a completer that fails completes to nothing
 #[test]
 fn candidates_carry_their_help_and_a_failure_is_nothing() {
     let shown = candidates_in(components, &mut planned());
@@ -127,8 +117,6 @@ fn candidates_carry_their_help_and_a_failure_is_nothing() {
     assert_eq!(failing.len(), 0);
 }
 
-/// `settle` keeps each positional where it was and drops the `help` subcommands; the tree shell completion reads has the
-/// completers on the arguments, in the runtime it was given (ATM-987), the tree clap parses with none
 #[test]
 fn the_tree_is_settled_with_its_completers_only_for_completion() {
     let runtime = Ok(atm_lib::runtime::MemoryRuntime::default().runtime());
@@ -158,7 +146,6 @@ fn the_tree_is_settled_with_its_completers_only_for_completion() {
                     .map(clap_complete::engine::ArgValueCandidates::candidates)
             })
     };
-    // The completing tree's completer runs on its runtime (in memory here); the plain tree has none
     assert!(completer(&completing).is_some());
     assert!(completer(&crate::cli::cli_command()).is_none());
 }
@@ -176,7 +163,6 @@ fn each_shell_has_its_line() {
     ] {
         assert_eq!(shell.activation(), line);
     }
-    // Named as the command line names them
     assert_eq!(
         <Shell as clap::ValueEnum>::from_str("powershell", false),
         Ok(Shell::Powershell)

@@ -1,8 +1,4 @@
 <script lang="ts">
-  // The app's menus drawn in its title bar where the platform has no menu bar of its own (Windows, Linux; T-513,
-  // docs/app-desktop-ui-design.md §6): the same definition as macOS's menu bar (the app's `menu` command), Bits UI's
-  // menubar. Each item does what the menu bar's would, and so does its shortcut (ATM-1024): the app's hidden bar has
-  // none here, so the page runs them.
   import { Menubar } from 'bits-ui';
   import { menuDefinition, shortcutLabel, type MenuDef, type MenuEntry } from '../api/menu';
   import { closeWindow, minimizeWindow, openWindow } from '../api/shell';
@@ -27,20 +23,16 @@
     openWindow,
     closeWindow,
     minimize: minimizeWindow,
-    // The webview's own editing commands, as the system's Edit menu runs them
     exec: (command) => void document.execCommand(command),
   };
 
   let menus = $state<MenuDef[]>([]);
-  // Asked when it shows, and again when what they show checked changes on the page
   $effect(() => {
     void [dashboard.tab, dashboard.filtersOpen, dashboard.includeArchived, dashboard.workspace, dashboard.route.page];
     void menuDefinition().then((defs) => (menus = defs));
   });
 
   const shortcuts = $derived(menuShortcuts(menus));
-  /** A menu item's shortcut, run as its click is; a key the page took already (a viewer's or a review's Find) stays
-   * the page's, and a field you type in keeps the keys it edits with */
   function onkeydown(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing) return;
     const target = e.target instanceof Element ? e.target : null;

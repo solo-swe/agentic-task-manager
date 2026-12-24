@@ -6,9 +6,6 @@ import type { ReviewPage } from '$generated/api';
 import { forgetAllUnsent, openUnsent } from '../../src/lib/reviews/unsent';
 import { chain, pageData } from './review-components.helpers';
 
-// The top of a review page's threads (lib/reviews/ReviewOverview.svelte, ATM-745, ATM-1136): About (the description,
-// the shown round's note, the facts), the conversation, and the comment box on the review it owns. CompMD doesn't load
-// here (its fallback text shows)
 const loadCompmd = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
 
@@ -54,7 +51,6 @@ describe('ReviewOverview: About', () => {
     expect(facts()).toBe('nobody yet · decided by anyone but its author · 1 file, +5 −3');
   });
 
-  // ATM-1115: the shown round's own note under the description, folded to its first line
   it('the shown round’s note under the description, folded; opened, in full', async () => {
     const note = {
       round: 2,
@@ -67,7 +63,6 @@ describe('ReviewOverview: About', () => {
     const fold = description.querySelector('details#review-round-note') as HTMLDetailsElement;
     expect(fold.open).toBe(false);
     expect(fold.querySelector('summary')?.textContent?.replace(/\s+/g, ' ').trim()).toBe("Round 2's note Fixed c1");
-    // Opened, the note in full, through CompMD (its fallback text here)
     await fireEvent.click(fold.querySelector('summary')!);
     expect(fold.querySelector('.round-note-body')?.textContent).toContain('The parser now');
   });
@@ -86,8 +81,6 @@ describe('ReviewOverview: About', () => {
     expect(screen.getByText('No description.')).toBeTruthy();
   });
 
-  // CR-487 c1, c18: About folded to the description's first three lines under its heading, and kept so on the next
-  // review the reader opens. The cut is the browser's (a line clamp), checked by the e2e test
   it('folded: the description clamped, no note or facts; opened again, all of it; remembered', async () => {
     const note = { round: 2, note: 'Fixed c1', by: 'claude:a', at: '2026-11-12' };
     const { unmount } = show(pageData({ summary: '## Parse it\n\nThe parser **reads** it.' }), { shownNote: note });
@@ -102,7 +95,6 @@ describe('ReviewOverview: About', () => {
     expect(document.getElementById('review-round-note')).toBeNull();
     expect(document.getElementById('review-facts')).not.toBeVisible();
     unmount();
-    // Another review: still folded; no description says so
     show(pageData({ summary: '' }));
     const again = screen.getByRole('button', { name: /About/ });
     expect(again).toHaveAttribute('aria-expanded', 'false');

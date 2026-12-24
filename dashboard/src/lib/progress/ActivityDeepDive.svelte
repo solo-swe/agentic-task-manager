@@ -10,11 +10,6 @@
   import InfoTip from '../ui/InfoTip.svelte';
   import TimeSplitBar from './TimeSplitBar.svelte';
 
-  // Three charts on one time axis, each answering one question: what got done (completions by type), who was
-  // working (agents busy, stacked per agent), and how long tasks took. One hover reads a period across all three.
-  // `period` names the selected period for the headings: "this week", "today", "over all time" (periodPhrase).
-  // `use` is where the period's time went; `workingNow` the agents working now, null for a period in the past.
-  // `onopen` opens a task (the overview's opens it in its project, T-328); a project's shows its details
   let {
     series,
     period,
@@ -28,13 +23,10 @@
     use?: TimeUseWithSplit | null;
     workingNow?: number | null;
     onopen?: (id: string) => void;
-    /** The overview's Activity by project (T-328 review): the series' types are projects, its workers "project ·
-     * agent"; completions, who was working and the dots are stacked and colored by project */
     group?: { color: (project: string) => string; of: (worker: string) => string; order: string[] };
   } = $props();
   const openTask = (id: string) => (onopen ? onopen(id) : dashboard.showDetail(id));
   const colorOf = (type: string) => (group ? group.color(type) : typeStyle(type).color);
-  // Who was working: by kind (agents, people), or by project
   const busyIn = (x: (typeof series.buckets)[number], key: string) =>
     group
       ? Object.entries(x.agentBusy).reduce((n, [w, v]) => n + (group.of(w) === key ? v : 0), 0)
@@ -51,8 +43,6 @@
   const xt = (t: number) => PAD_L + ((t - b[0].start) / (b[n - 1].end - b[0].start)) * plotW;
   const scale = (max: number) => (v: number) => H - 2 - (v / Math.max(1e-9, max)) * (H - 8);
 
-  // Agents are shades of the accent color, so they never look like a task type (types own the other hues). The
-  // shade follows the (sorted) agent, not its rank.
   const AGENT_SHADES = [100, 62, 32, 82, 47];
   const agentColor = (agent: string) =>
     agent
@@ -62,7 +52,6 @@
 
   const maxDone = $derived(Math.max(1, ...b.map((x) => x.completed.length)));
   const yDone = $derived(scale(maxDone));
-  // Who was working, by kind (T-247): agents in the accent, people in a lighter shade of it; per session in the tooltip
   const KINDS = [
     { key: 'agents', label: 'Agents', color: 'var(--accent)' },
     { key: 'people', label: 'People', color: 'color-mix(in srgb, var(--accent) 45%, var(--surface))' },
@@ -74,17 +63,14 @@
     ).filter((k) => b.some((x) => busyIn(x, k.key) > 0)),
   );
   const busyTotal = (x: (typeof b)[number]) => x.byKind.agents + x.byKind.people;
-  // Idle and waiting on you as the Where the time went bar has them (timeuse.ts); idle alone without it
   const idle = $derived(use?.idle ?? series.idle);
   const maxBusy = $derived(Math.max(1, Math.ceil(Math.max(0, ...b.map(busyTotal)))));
   const yBusy = $derived(scale(maxBusy));
-  // Capped at the 90th percentile: slower tasks are triangles on the top edge (T-248)
   const maxCycle = $derived(cycleScaleMax(series.cycleTimes.map((c) => c.minutes)));
   const yCycle = $derived(scale(maxCycle));
 
   const short = $derived(series.bucketMs < 86_400_000);
   const when = (t: number) => (short ? formatDateTime(t) : formatDate(t));
-  // Time per task, two medians: tasks agents do alone, and those done with you (`with: user`)
   const perTask = $derived(
     [
       { key: 'alone', label: 'agents alone', withYou: false },
@@ -97,10 +83,6 @@
   const pct = (v: number) => `${Math.round(v * 100)}%`;
 
   let hover = $state<number | null>(null);
-  // Where the pointer is (T-350): the tooltip goes beside it, on the side of the popup with room, so it stays inside
-  // the popup whatever the bars' width (a single bar across the chart pushed it out). It is placed against the window
-  // (position: fixed), not in the popup's content: there, near the bottom, it grew the popup's scroll area, and the
-  // popup flickered as its scrollbar came and went
   let area = $state<HTMLElement>();
   let pointer = $state({ x: 0, y: 0, mid: { x: 0, y: 0 } });
   function onMove(e: PointerEvent) {
@@ -108,11 +90,9 @@
     const px = ((e.clientX - r.left) / r.width) * W;
     const i = Math.floor((px - PAD_L) / slot);
     hover = i >= 0 && i < n ? i : null;
-    // The popup's visible box (the charts' area, outside a popup)
     const box = (area!.closest('.insights-panel') ?? area!).getBoundingClientRect();
     pointer = { x: e.clientX, y: e.clientY, mid: { x: box.left + box.width / 2, y: box.top + box.height / 2 } };
   }
-  // Leaving a chart for another: keep the hover, whose move the browser may have delivered before this leave (T-350)
   function onLeave(e: PointerEvent) {
     const to = e.relatedTarget;
     if (to instanceof Element && to.closest('.dive-chart svg')) return;
@@ -120,14 +100,12 @@
   }
   const hb = $derived(hover === null ? null : b[hover]);
   const GAP = 14;
-  // Toward the popup's middle from the pointer: left of it in the right half, above it in the lower half
   const tooltipStyle = $derived(
     [
       pointer.x > pointer.mid.x ? `right:${innerWidth - pointer.x + GAP}px` : `left:${pointer.x + GAP}px`,
       pointer.y > pointer.mid.y ? `bottom:${innerHeight - pointer.y + GAP}px` : `top:${pointer.y + GAP}px`,
     ].join(';'),
   );
-  /** Tasks named in the tooltip; the rest as "+ N more" */
   const TOOLTIP_TASKS = 5;
 </script>
 

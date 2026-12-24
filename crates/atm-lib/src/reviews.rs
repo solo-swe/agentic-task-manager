@@ -1,11 +1,3 @@
-//! Code reviews and tasks (docs/code-review-design.md §3.1's link, §3.8, ATM-565): the one place the two meet. A
-//! review names its tasks (by key), each task links its reviews (`code_reviews`, by UUID and reference), and a
-//! reviewer's decision on a review is every named task's review decision, recorded as the reviewer (I23: the user's,
-//! never an agent's). A review's approval still counts for its task until a commit lands on it that the review didn't
-//! see (ATM-1112); a live review is never approved (ATM-1123).
-//!
-//! The front ends call these, never `atm-review`'s store directly, so the tasks always follow.
-
 use atm_common::{Error, Kind, Result, TASK_DIR, Task, Vocabulary};
 
 pub use atm_review::files::comments_md;
@@ -16,18 +8,16 @@ pub use atm_review::{
     model::{FileStatus, Round},
 };
 
+pub use atm_review::code_review::{
+    CodeReview, CodeVersion, CommitCodeVersion, DiffCodeVersion, Increment, LiveReview, Markdown,
+};
+pub use atm_review::records::{baseline_at, new_code_review, new_live_review, review_data};
 pub use atm_review::rules::{Verdict, check_anchor, is_live_review, on_the_review};
 pub use atm_review::{
     Actor, Anchor, Chain, Comment, CommentFilter, CommentId, Patch, Review, ReviewFilter,
     ReviewHeader, ReviewId, ReviewRef, ReviewStore, Reviews, RoundKind, Status,
 };
-// A new review and its rounds, as the model has them (ATM-1177), for the front ends (ADR-003 §4)
-pub use atm_review::code_review::{
-    CodeReview, CodeVersion, CommitCodeVersion, DiffCodeVersion, Increment, LiveReview, Markdown,
-};
-pub use atm_review::records::{baseline_at, new_code_review, new_live_review, review_data};
 
-// The reviews' own moves: each as a review asks it, so not refused as an agent's review without one (ATM-770)
 use crate::changes::move_task_status as change_task_status;
 use crate::project::Project;
 use crate::review_keys;
@@ -108,7 +98,6 @@ pub use annotations::{
     MOST_LINES_ANNOTATED, annotate_lines, annotate_whole_file, annotations, line_range, shown_file,
 };
 pub use approvals::*;
-// What an annotation is asked of and answers, for the front ends (ADR-003 §4: they depend on atm-lib alone)
 pub use atm_review::code_review::{
     ChainRef, CommitId, FileAnnotation, FileVersion, LineAnnotation, LineChain, LineChange,
     LineSummary, LineVersion, Owner, RoundNumber, RoundRef, ShownFile,

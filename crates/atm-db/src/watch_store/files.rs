@@ -1,9 +1,3 @@
-//! What the watches keep, in files of the state folder's `watches/`, named after the key's hash (no folder or agent
-//! shows in a name), as atm has always kept them: the watch's cursor `<key>.json`, the inbox's `<key>.inbox`, each
-//! watch's lease `<key>.<process>.live` (an older atm's one shared lease `<key>.live`), the reminder `<key>.reminded`,
-//! and a project's commits `<project>.commits.json`. Each written atomically, readable by its owner only; a cursor
-//! changed under the folder's lock.
-
 use std::path::{Path, PathBuf};
 
 use atm_common::Instant;
@@ -31,7 +25,6 @@ impl FileWatchStore {
         }
     }
 
-    /// The watch's cursor's file for `key`: the others are named after it.
     fn cursor_file(&self, key: &WatchKey) -> PathBuf {
         self.dir.join(keyed_file_name(&key.text(), ".json"))
     }
@@ -54,7 +47,6 @@ impl FileWatchStore {
             .join(keyed_file_name(&project_text(project), ".commits.json"))
     }
 
-    /// `text` written to `file`, its folder made first; a file that can't be written is let be (see the module).
     fn write(&self, file: &Path, text: &str) {
         let _ = std::fs::create_dir_all(&self.dir);
         let _ = write_private_atomic(file, text);
@@ -64,7 +56,6 @@ impl FileWatchStore {
         let mut cursor: WatchCursor =
             serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
         if cursor.written.is_none() {
-            // An older atm's: written when its file was
             cursor.written = std::fs::metadata(file)
                 .and_then(|m| m.modified())
                 .ok()

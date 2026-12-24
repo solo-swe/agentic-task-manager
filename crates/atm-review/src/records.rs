@@ -1,13 +1,3 @@
-//! A review's changes in ADR-018's model, the same for every store: a store finds the review, applies one of these
-//! with its clock's time, and keeps the result its own way (CR-520 c31: the store stamps the time). What atm-lib asks
-//! for in the shapes atm serves (a comment's anchor as the page placed it) is taken onto the model here too, by
-//! [`crate::rules`], which decides who may ask, before a store is given it; a new review and its rounds are the
-//! model's already (ATM-1177).
-//!
-//! A comment's anchor as the page placed it becomes the model's: on its line's blame origin when it has one (the page
-//! blames a line of a commit as it lands), on a line of a version no commit holds by the line's text, on a whole file
-//! as the round's side's commit has it, on the review otherwise.
-
 use atm_common::review::{
     Anchor as PlacedAnchor, ChainId, CommentId, Patch, ReviewHeader, ReviewId, Side, Status,
 };
@@ -156,7 +146,6 @@ pub fn place_of(review: &ReviewModel, placed: &PlacedAnchor) -> ChainPlace {
     }
 }
 
-/// `placed` as the model anchors it in round `made_in` of `review`.
 fn anchor_of(review: &ReviewModel, placed: &PlacedAnchor, made_in: RoundNumber) -> Anchor {
     let Some(path) = convert::path_of(placed) else {
         return Anchor::Review;
@@ -171,7 +160,6 @@ fn anchor_of(review: &ReviewModel, placed: &PlacedAnchor, made_in: RoundNumber) 
             line: LineNumber(first),
         });
     }
-    // A whole file, as the side's commit has it; on a version no commit holds, the one it was taken against
     let commit = match review {
         ReviewModel::Live(live) => Some(live.baseline.clone()),
         ReviewModel::Code(code) => {
@@ -377,7 +365,6 @@ impl ReviewRecord {
         }
     }
 
-    /// `content`'s ID, or the next free one when the review has a comment of it (another writer took it meanwhile).
     fn free_comment(&self, mut content: CommentContent) -> CommentContent {
         if self
             .chains()

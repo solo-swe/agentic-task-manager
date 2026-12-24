@@ -1,16 +1,12 @@
 import type { Page } from '@playwright/test';
 import { expect, filterButton, focusGraph, matchCount, openDashboard, openFilters, openView, test } from './helpers';
 
-// A project's page: its views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2), Kanban first;
-// no items above them and no sub-tabs under them
-
 const TABS = ['kanban', 'list', 'graph', 'project', 'inbox', 'reviews', 'documents', 'timeline', 'progress', 'agents'];
 
 const tab = (page: Page, id: string) => page.locator(`#tab-${id}`);
 const panel = (page: Page, id: string) => page.locator(`#panel-${id}`);
 const zoomLabel = (page: Page) => page.locator('#graph-zoom-level');
 
-/** View `id` shown: its tab selected (the only one in the tab order), its panel alone */
 async function expectSelected(page: Page, id: string) {
   for (const other of TABS) {
     await expect(tab(page, other)).toHaveAttribute('aria-selected', String(other === id));
@@ -68,7 +64,6 @@ test.describe('the page’s tabs', () => {
     await expectSelected(page, 'graph');
     await page.goto(`/projects/${tasksServer.projectId}`);
     await expectSelected(page, 'kanban');
-    // A tab in the address is still that tab; the Overview too
     await page.goto(`/projects/${tasksServer.projectId}/list`);
     await expectSelected(page, 'list');
     await page.goto(`/projects/${tasksServer.projectId}/project`);
@@ -85,13 +80,11 @@ test.describe('the page’s tabs', () => {
     await openDashboard(page, tasksServer, 'standard');
     await openView(page, 'graph');
     await expectSelected(page, 'graph');
-    // /projects/<id>/<tab> (T-429); the query holds the Sprint filter (?sprint=, T-323)
     const view = () => new URL(page.url()).pathname.split('/')[3] ?? null;
     expect(view()).toBe('graph');
     await openView(page, 'agents');
     await expectSelected(page, 'agents');
     expect(view()).toBe('agents');
-    // The tab already shown: a click on it stays where it is
     const depth = await page.evaluate(() => history.length);
     await tab(page, 'agents').click();
     await expectSelected(page, 'agents');
@@ -118,7 +111,6 @@ test.describe('the page’s tabs', () => {
     await expectSelected(page, 'kanban');
     await page.reload();
     await expectSelected(page, 'kanban');
-    // The landing page's List is the project's, though All projects has one too
     await page.goto('/?view=list');
     await expectSelected(page, 'list');
   });
@@ -136,7 +128,6 @@ test.describe('the page’s tabs', () => {
     await expectSelected(page, 'graph');
   });
 
-  // ATM-696: closing a task's details goes Back to the page under them, so Back after it goes to the page before
   test('Back after closing a task’s details goes to the page before, not the same page again', async ({
     page,
     tasksServer,
@@ -156,7 +147,6 @@ test.describe('the page’s tabs', () => {
   });
 
   test('the graph keeps its zoom across a tab round trip', async ({ page, tasksServer }) => {
-    // Without auto-fit (T-341), the graph opens at 60%
     await openDashboard(page, tasksServer, 'large-90', { tab: 'graph', graphAutoFit: false });
     await focusGraph(page);
     await page.keyboard.press('+');

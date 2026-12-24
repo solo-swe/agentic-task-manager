@@ -1,13 +1,9 @@
-//! What a status change tells about what follows it: the tasks a finished one made ready, the archive hint, and what
-//! to do about a task reopened in a closed sprint.
-
 use atm_common::archive::{ArchiveHint, archive_hint};
 use atm_common::quote::quoted;
 use atm_common::rules::{ArchivedTask, ForeignDependency, unfinished_dependencies};
 use atm_common::{ForeignReference, Instant, Kind, Result, Task, TaskId, Vocabulary};
 use atm_db::working::ChangeData;
 
-/// The to-do tasks waiting on `task_id` whose dependencies are now all done.
 pub(super) fn newly_ready(
     vocab: &Vocabulary,
     tasks: &[&Task],
@@ -29,7 +25,6 @@ pub(super) fn newly_ready(
     Ok(ready)
 }
 
-/// What to do about `task`, reopened in a closed sprint: open where the loop's default selection never looks (T-330).
 pub(super) fn stranded(vocab: &Vocabulary, task: &Task, task_id: &TaskId) -> Option<String> {
     let sprint = vocab
         .sprint_of(task)
@@ -42,8 +37,6 @@ pub(super) fn stranded(vocab: &Vocabulary, task: &Task, task_id: &TaskId) -> Opt
     ))
 }
 
-/// The archive hint after done (`atm db archive` would move …), at most once a day per clone (CLI-5.2), so a loop
-/// doesn't repeat it: given, it is recorded as today's.
 pub(super) fn archive_hint_once(
     work: &mut ChangeData,
     vocab: &Vocabulary,

@@ -1,8 +1,3 @@
-//! A task's work by one rule (ATM-721, docs/dashboard-derived-state.md group D, decision 4): every attempt and every
-//! round counts. Its work is its ended attempts (`attempts`) and its current one (from `started_at`), less the time it
-//! waited: its review rounds (`reviews`, and the round open now) and its blocks (`blocks`, and the block now). The
-//! task views carry it (`derived.work`), and the summary's agent time is made of it.
-
 use std::time::Duration;
 
 use atm_common::task::HistoryEntry;
@@ -41,7 +36,6 @@ impl Work {
     }
 }
 
-// Its TypeScript type: what it is served as
 const _: () = {
     #[derive(Serialize, specta::Type)]
     #[serde(rename = "Work")]
@@ -68,8 +62,6 @@ impl Serialize for Work {
     }
 }
 
-/// The `(from, to)` of each of a task's recorded stretches (its attempts, review rounds or blocks) that ended, with
-/// each one's `by` (none when empty).
 fn intervals<'t>(
     recorded: impl Iterator<Item = &'t HistoryEntry>,
 ) -> Vec<(Instant, Instant, Option<Actor>)> {
@@ -82,9 +74,6 @@ fn intervals<'t>(
         .collect()
 }
 
-/// The current attempt's stretch, (start, end), by its kind: to now while active; to the review's request or the
-/// block's start while it waits; to its completion once done (to its review's request in a file from before rounds
-/// were kept); none while it isn't started (to do, skipped).
 fn current(vocab: &Vocabulary, task: &Task, now: Instant) -> Option<(Instant, Instant)> {
     let start = task.started_at()?;
     let end = match task.kind(vocab)? {
@@ -101,11 +90,9 @@ fn current(vocab: &Vocabulary, task: &Task, now: Instant) -> Option<(Instant, In
         }
         Kind::Todo | Kind::Skipped => return None,
     };
-    // An end before the start is a time that can't be: no work to count from it
     (end >= start).then_some((start, end))
 }
 
-/// `(from, to)` less every waiting interval in `waits` (sorted by start): the pieces left, in order.
 fn less(from: Instant, to: Instant, waits: &[(Instant, Instant)]) -> Vec<(Instant, Instant)> {
     let mut pieces = Vec::new();
     let mut at = from;
@@ -149,7 +136,6 @@ pub fn work_of(vocab: &Vocabulary, task: &Task, now: Instant) -> Option<Work> {
     for (from, to, by) in stretches {
         let pieces = less(from, to, &waits);
         if pieces.is_empty() && from == to {
-            // A finished attempt with no known length: a zero-length span marks when it was
             spans.push(Span {
                 from,
                 to,

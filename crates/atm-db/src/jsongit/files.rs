@@ -1,6 +1,3 @@
-//! The JSON-in-git store's files (docs/v4/data-model.md §1):
-//! `tasks.json` strictly (every command stops on a file it can't trust) and the archive, `tasks-archive.json`.
-
 use std::path::Path;
 
 use atm_common::PathText;
@@ -40,7 +37,6 @@ impl TaskFile {
     }
 }
 
-/// The record a checked document is (every task an object: the checks before saw to it).
 fn record_of(document: Value, file: &str) -> Result<ProjectRecord> {
     serde_json::from_value(document).map_err(|_| {
         Error::failed(format!(
@@ -86,8 +82,6 @@ pub fn in_inbox_shape(paths: &Paths) -> bool {
         })
 }
 
-/// The task file of a collection with none yet: no tasks, in the project's format with its key (its task file's
-/// `meta.format` and `meta.key`, as far as it has them).
 fn empty_collection(paths: &Paths) -> String {
     let mut meta = serde_json::json!({ "collection": paths.collection });
     let tasks = read_json(&paths.of_collection(Collection::Tasks).tasks);
@@ -102,7 +96,6 @@ fn empty_collection(paths: &Paths) -> String {
     serde_json::json!({ "meta": meta, "tasks": [] }).to_string()
 }
 
-/// A file's text parsed as JSON; none for no text or text that isn't JSON.
 fn parsed(text: Option<&str>) -> Option<Value> {
     serde_json::from_str(text?).ok()
 }
@@ -122,8 +115,6 @@ pub fn tasks_of_text(text: Option<&str>, paths: &Paths) -> Result<TaskFile> {
     Ok(checked)
 }
 
-/// A collection's file holds that collection (`meta.collection`): `tasks.json` the tasks, `inbox.json` the inbox, so
-/// one is never read with the other's statuses and policy.
 fn holds_its_collection(record: &ProjectRecord, paths: &Paths) -> Result<()> {
     let held = record.collection();
     if held == paths.collection {
@@ -137,7 +128,6 @@ fn holds_its_collection(record: &ProjectRecord, paths: &Paths) -> Result<()> {
     )))
 }
 
-/// What was read of the task file `file` (none: not JSON), if it is a task file: an object with a `tasks` list.
 fn task_document(read: Option<Value>, file: &str) -> Result<Value> {
     read.filter(|d| d.get("tasks").is_some_and(Value::is_array) && d.is_object())
         .ok_or_else(|| {
@@ -167,9 +157,6 @@ pub fn checked_format(document: &Value, file: &str) -> Result<u64> {
     Ok(format)
 }
 
-/// What a task of a keys-format file (ADR-007 §1) must hold beyond a legacy one's: a UUID `id`, a `number` of at least
-/// 1, and, when present, `aliases` that are a list of keys. None when it holds them. (An old `key_final` is ignored,
-/// whatever it holds: ADR-009, and `atm db migrate` drops it.)
 fn keys_problem(task: &Value) -> Option<&'static str> {
     let id = task.get("id").and_then(Value::as_str).unwrap_or_default();
     if !valid_task_uuid(id) {
@@ -191,7 +178,6 @@ fn keys_problem(task: &Value) -> Option<&'static str> {
     None
 }
 
-/// `meta.key` of a keys-format file: the project's short name (3 to 6 letters and digits), which its keys need.
 fn meta_key_problem(document: &Value) -> Option<String> {
     let key = document.get("meta").and_then(|m| m.get("key"));
     match key.and_then(Value::as_str) {
@@ -234,7 +220,6 @@ pub fn load_stored(paths: &Paths) -> Result<StoredTaskFile> {
     checked_document(read_task_file(paths)?, &paths.tasks.shown())
 }
 
-/// [`load_tasks`]'s checks of the task file `file`'s document, as read.
 fn checked_tasks(document: Value, file: &str) -> Result<TaskFile> {
     let checked = checked_document(document, file)?;
     Ok(TaskFile {
@@ -309,9 +294,7 @@ pub fn load_tasks_tolerant(paths: &Paths) -> Result<(TaskFile, Problems)> {
     Ok((file, problems))
 }
 
-/// [`load_tasks_tolerant`]'s reading of the task file `file`'s document, as read.
 fn tolerant_tasks(mut document: Value, file: &str) -> Result<(TaskFile, Problems)> {
-    // A newer format can't be shown as if it were this one's
     let format = checked_format(&document, file)?;
     let mut problems = Problems::default();
     let mut kept = Vec::new();
@@ -336,7 +319,6 @@ fn tolerant_tasks(mut document: Value, file: &str) -> Result<(TaskFile, Problems
             .as_ref()
             .is_none_or(|d| d.as_array().is_some_and(|d| d.iter().all(Value::is_string)));
         if !deps_ok {
-            // Shown with the IDs that can be read, so what reads it gets a task of the schema's shape
             let readable: Vec<Value> = deps
                 .as_ref()
                 .and_then(Value::as_array)
@@ -364,7 +346,6 @@ fn tolerant_tasks(mut document: Value, file: &str) -> Result<(TaskFile, Problems
     {
         problems.file.push(problem);
     }
-    // The rules read the vocabularies from meta: what doesn't work is left out of it (the problems say what)
     let mut record = record_of(document, file)?;
     let (vocabulary, vocabulary_problems, usable) = Vocabulary::tolerant(record.info());
     problems.file.extend(vocabulary_problems);

@@ -1,6 +1,3 @@
-//! The graph route on a project in memory: atm-lib's answer, untagged; task data over the limit and a project that
-//! can't be opened their errors.
-
 use atm_common::test_dir::TestDir;
 use atm_lib::runtime::MemoryRuntime;
 use atm_lib::workspaces::{MAX_SERVED_BYTES, StoreStamp};

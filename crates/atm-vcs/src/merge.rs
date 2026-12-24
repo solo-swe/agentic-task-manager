@@ -1,7 +1,3 @@
-//! Branches a task is worked on, and merging them back (ADR-018 §5.2): a worktree switched to a task's branch, and a
-//! merge tried and committed with no worktree (in git, `merge-tree` and `commit-tree`), so a branch checked out
-//! nowhere is merged without touching a working copy.
-
 use atm_common::{BranchName, Error, ObjectId, ProjectPath, Result};
 
 use crate::{GitVcs, Rev};
@@ -17,7 +13,6 @@ pub enum MergeTrial {
     Conflicted { paths: Vec<ProjectPath> },
 }
 
-/// What `git merge-tree` answers when the branches conflict (a clean merge is 0; anything else, its failure).
 const CONFLICTED: i32 = 1;
 
 impl GitVcs {

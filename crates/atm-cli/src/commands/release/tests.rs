@@ -1,6 +1,3 @@
-//! The release commands on a project in memory: what each prints, as text and as JSON, for each case it has; what a
-//! refusal or a dry run leaves. The rules themselves (who may be marked, what a rename moves) are atm-lib's tests.
-
 use serde_json::{Value, json};
 
 use super::super::test_project::{
@@ -13,7 +10,6 @@ fn releases(folder: &mut WorkingFolder) -> Value {
     meta_now(folder)["releases"].clone()
 }
 
-/// `atm release edit`'s options.
 #[derive(Default)]
 struct Edit {
     name: Option<&'static str>,
@@ -165,8 +161,6 @@ fn adding_with_json_prints_the_release_and_its_tasks() {
     );
 }
 
-/// A release shipped already: at the time given, written as atm writes a time; one that isn't a time is refused and
-/// nothing is added
 #[test]
 fn adding_a_shipped_release_takes_a_time_only() {
     let add = |released_at: &str| ReleaseCommand::Add {
@@ -244,8 +238,6 @@ fn a_dry_run_says_each_option_given_and_opens_no_project() {
     }
 }
 
-/// What can't be a release's ID is none of the project's, said with those there are; a dry run with no option names
-/// the release alone
 #[test]
 fn a_release_that_cant_be_one_is_said_with_those_there_are_and_a_bare_dry_run_names_it() {
     let mut f = in_memory(

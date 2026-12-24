@@ -8,7 +8,6 @@ import { dashboard } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 
-// The bar is the app's
 vi.mock('../../src/lib/api/http', async (original) => ({
   ...(await original<typeof import('../../src/lib/api/http')>()),
   inApp: true,
@@ -18,10 +17,8 @@ const MACOS: AppShell = { system_menu_bar: true, system_window_buttons: true, sy
 const LINUX: AppShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: false };
 const WINDOWS: AppShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: true };
 
-/** The window commands the page sent */
 let sent: string[] = [];
 
-/** The app answers `shell` with `shell`, a short menu for `menu`, and nothing else */
 function app(shell: AppShell) {
   sent = [];
   mockIPC((command) => {
@@ -32,7 +29,6 @@ function app(shell: AppShell) {
   });
 }
 
-/** A press on the bar's free space: the window commands it sent */
 async function pressBar(container: HTMLElement): Promise<string[]> {
   sent = [];
   await fireEvent.mouseDown(container.querySelector('#app-titlebar-title')!, { button: 0, detail: 1 });
@@ -53,13 +49,10 @@ describe('AppTitleBar (T-513)', () => {
     dashboard.sidebarOpen = false;
     const { container } = render(AppTitleBar, { title: 'Standard Project' });
     await waitFor(() => expect(container.querySelector('.app-titlebar.system-buttons')).not.toBeNull());
-    // Closed, the sidebar button is in the bar
     expect(container.querySelector('#app-sidebar-toggle')).not.toBeNull();
     expect(container.querySelector('#window-buttons')).toBeNull();
     expect(container.querySelector('#app-menus')).toBeNull();
-    // Titled by its scope and item (ATM-754): a project not listed by its ID
     expect(container.querySelector('#dashboard-title')).toHaveTextContent('fixture - Tasks');
-    // Open, the traffic lights and the button are over the sidebar's strip instead
     dashboard.sidebarOpen = true;
     await waitFor(() => expect(container.querySelector('.app-titlebar.system-buttons')).toBeNull());
     expect(container.querySelector('#app-sidebar-toggle')).toBeNull();

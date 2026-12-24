@@ -27,7 +27,6 @@ const node = (l: GraphLayout, id: string) => l.nodes.find((n) => n.task.id === i
 const overlap = (a: GraphLayout['nodes'][number], b: GraphLayout['nodes'][number]) =>
   a.x < b.x + NODE_W && b.x < a.x + NODE_W && a.y < b.y + NODE_H && b.y < a.y + NODE_H;
 
-// Laid out by dagre: the tests check what the layout promises, not dagre's exact coordinates
 describe('layoutGraph', () => {
   it('puts every task to the right of what it waits for', () => {
     const l = layoutGraph(standard.tasks as Task[]);
@@ -83,7 +82,7 @@ describe('layoutGraph', () => {
     const tasks = [task('a'), task('b', ['a']), task('c')];
     const first = layoutGraph(tasks);
     const renamed = layoutGraph([{ ...tasks[0], status: 'done', name: 'Renamed' }, tasks[1], tasks[2]]);
-    expect(renamed.edges).toBe(first.edges); // the same placement, reused
+    expect(renamed.edges).toBe(first.edges);
     expect(renamed.nodes[0].task.status).toBe('done');
     expect(renamed.nodes[0].label).toBe('Renamed');
     expect(renamed.nodes.map((n) => [n.x, n.y])).toEqual(first.nodes.map((n) => [n.x, n.y]));
@@ -96,10 +95,8 @@ describe('layoutGraph', () => {
   it('keeps the last few shapes: going back to a project shown before lays out nothing again (T-525)', () => {
     const shape = (n: number) => [task(`p${n}`), task(`q${n}`, [`p${n}`])];
     const large = layoutGraph(shape(0));
-    // Another project, then back: the same placement
     layoutGraph(shape(1));
     expect(layoutGraph(shape(0)).edges).toBe(large.edges);
-    // Four others since: it was let go
     for (const n of [1, 2, 3, 4]) layoutGraph(shape(n));
     expect(layoutGraph(shape(0)).edges).not.toBe(large.edges);
   });
@@ -113,7 +110,6 @@ describe('dependencyChain', () => {
   const l = layoutGraph(standard.tasks as Task[]);
 
   it('is the task and everything it waits for, directly or not', () => {
-    // T-008 needs T-005 and T-006, which need T-004, which needs T-002 and T-003, which need T-001
     expect([...dependencyChain(l.edges, 'T-008')].sort()).toEqual([
       'T-001',
       'T-002',
@@ -135,7 +131,6 @@ describe('dependencyChain', () => {
   });
 });
 
-// ATM-680 (audit D12): the first view's focus by kind, so a project's own status IDs get one
 describe('graphFocus', () => {
   const kinded = (id: string, status: string, kind: Kind): Task => ({
     ...task(id),

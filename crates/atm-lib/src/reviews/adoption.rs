@@ -1,9 +1,3 @@
-//! Taking a review over (ATM-1155, ATM-1156, docs/review-ownership-design.md §2.2): its taker becomes its worker,
-//! answering it from then on (its rounds, its comments), so a review outlives the session that opened it. A take is
-//! recorded on the review (whom from, when) and as a note on each of its tasks; the one it was taken from is told by
-//! its watch, or at its next command; the taker's watch starts the review where theirs was. Taking never refuses for a
-//! worker that still listens (ADR-017 §4: inform, never refuse): it says so.
-
 use serde::Serialize;
 
 use atm_common::TaskId;
@@ -21,7 +15,6 @@ pub struct Adoption {
     pub from: ReviewListener,
 }
 
-/// `by` takes `review` over, now.
 fn take(project: &mut Project, review: &ReviewModel, by: &Actor) -> Result<Adoption> {
     let identity = review.identity();
     let take = review.data().taken_by(by, project.now());
@@ -36,7 +29,6 @@ fn take(project: &mut Project, review: &ReviewModel, by: &Actor) -> Result<Adopt
         Some(former) => format!("{} taken over by {by} from {former}", identity.reference),
         None => format!("{} taken over by {by}", identity.reference),
     };
-    // On its tasks in the task list; one archived or gone keeps no note
     for key in review.covers() {
         let Ok(id) = project.resolve_task(&key.to_string()) else {
             continue;
@@ -51,12 +43,6 @@ fn take(project: &mut Project, review: &ReviewModel, by: &Actor) -> Result<Adopt
     })
 }
 
-/// Taking a task takes its open reviews (ATM-1155): the agent that starts it answers them from then on. A person's
-/// start takes none (a person adopts one, [`adopt`]); a review the agent answers already is left as it is. The
-/// reviews taken.
-///
-/// # Errors
-/// A store error.
 pub(crate) fn take_reviews(project: &mut Project, id: &TaskId) -> Result<Vec<Adoption>> {
     if !project.by_agent() {
         return Ok(Vec::new());

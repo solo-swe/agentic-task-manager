@@ -1,5 +1,3 @@
-//! What the review tests share: a scratch folder, git, and projects of a few tasks.
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -27,7 +25,6 @@ pub fn dir() -> Dir {
     let path = std::env::temp_dir().join(format!("atm-lib-reviews-{}-{count}", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).unwrap();
-    // Without Windows' `\\?\` prefix, as atm and git name the folder
     Dir(atm_common::pathtext::canonical(&path).unwrap())
 }
 
@@ -77,7 +74,6 @@ pub fn reopen(root: &Path, actor: &str) -> Project {
         .with_actor(Some(actor.into()))
 }
 
-/// `aaaa…`, where the fixtures' reviews start
 fn base() -> atm_common::ObjectId {
     atm_common::ObjectId::parse(&"a".repeat(40)).unwrap()
 }
@@ -151,7 +147,6 @@ pub fn project_of(root: &Path, actor: &str, tasks: &Value, claims: &Value) -> Pr
 pub fn lapse(project: &mut Project, id: &str) {
     project
         .change(|work| {
-            // The local record as its file has it, its lease's end moved: no command of atm's moves it back
             let mut stored = json!(work.coordination);
             if stored["claims"].get(id).is_some() {
                 stored["claims"][id]["lease_expires_at"] = LAPSED.into();
@@ -172,7 +167,6 @@ pub fn renumber(project: &mut Project, id: &str, to: u64) {
         .change(&mut |work| {
             for task in work.tasks() {
                 if task.id() == Some(&id) {
-                    // Written as the merge driver writes the file, not through a command
                     let mut stored = json!(task);
                     stored["number"] = to.into();
                     stored["aliases"] = json!([key]);

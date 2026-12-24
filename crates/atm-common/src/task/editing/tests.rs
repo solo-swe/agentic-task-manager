@@ -1,6 +1,3 @@
-//! A task drafted and edited: the fields written where the task file has them, a change told from no change, and
-//! each field named as the task file names it.
-
 use serde_json::{Value, json};
 
 use std::time::Duration;
@@ -16,7 +13,6 @@ fn at(text: &str) -> Instant {
     Instant::parse(text).unwrap()
 }
 
-/// `n` hours after [`AT`].
 fn hour(n: u64) -> Instant {
     at(AT) + Duration::from_secs(n * 3600)
 }
@@ -81,7 +77,6 @@ fn a_draft_gets_its_id_first_and_its_number_and_creation_after() {
     }
 }
 
-/// An alias is added once, after those it has; a task with none gets its first
 #[test]
 fn an_alias_is_added_once() {
     let alias = |a: &str| crate::TaskAlias::parse(a).unwrap();
@@ -112,14 +107,12 @@ fn a_field_set_says_whether_it_changed_and_one_unset_whether_it_was_there() {
     assert!(task.unset_with());
     assert!(!task.unset_with());
     assert_eq!(task.with(), None);
-    // One of the wrong type reads as none
     let mut odd = serde_json::from_value::<Task>(json!({"priority": 1, "with": []})).unwrap();
     assert!(odd.set_priority(&p1));
     assert!(!odd.unset_with(), "it had none it read");
     assert_eq!(json!(odd), json!({"priority": "P1"}));
 }
 
-/// A field's case: its name in the task file, how it is set, and the value written.
 type FieldCase = (&'static str, fn(&mut Task), Value);
 
 #[test]
@@ -230,12 +223,10 @@ fn what_the_project_renamed_is_renamed_on_the_tasks_that_name_it() {
 
 #[test]
 fn an_entry_renamed_to_one_the_task_has_keeps_the_first_of_the_two() {
-    // (the list, what it is after renaming `old` to `new`)
     for (before, after) in [
         (json!(["old", "x", "new"]), json!(["new", "x"])),
         (json!(["new", "x", "old"]), json!(["new", "x"])),
         (json!(["old", "old"]), json!(["new"])),
-        // an entry that isn't a label (not a text, or not one) goes with the change
         (json!(["x", "old", 3, "UI"]), json!(["x", "new"])),
     ] {
         let mut task = serde_json::from_value::<Task>(json!({"labels": before})).unwrap();
@@ -249,7 +240,6 @@ fn an_entry_renamed_to_one_the_task_has_keeps_the_first_of_the_two() {
     );
 }
 
-/// A list field's case: its name in the task file, how it is set to `["a"]`, and how it is read as texts.
 type ListCase = (&'static str, fn(&mut Task), fn(&Task) -> Vec<String>);
 
 #[test]
@@ -326,8 +316,6 @@ fn an_empty_list_set_is_written_and_dropped_only_when_asked() {
     );
 }
 
-/// A list edit's case: the list stored, the entries added and removed, and the list after (none: unchanged, not
-/// written).
 type ListEditCase = (
     Value,
     &'static [&'static str],
@@ -343,11 +331,8 @@ fn an_edited_list_loses_what_is_removed_and_gains_what_it_lacked_at_the_end() {
         (json!(["a", "b"]), &[], &["a"], Some(json!(["b"]))),
         (json!(["a", "b"]), &[], &["z"], None),
         (json!(["a", "b"]), &["a"], &["a"], Some(json!(["b"]))),
-        // a list emptied is written empty: whether it goes is the caller's
         (json!(["a"]), &[], &["a"], Some(json!([]))),
-        // an entry that isn't a label is no entry: it goes once the list changes
         (json!([1, "a", "UI"]), &["b"], &["a"], Some(json!(["b"]))),
-        // a field that isn't a list is read as none
         (json!(5), &["a"], &[], Some(json!(["a"]))),
     ];
     for (before, add, remove, after) in cases {
@@ -417,7 +402,6 @@ fn a_label_removed_goes_everywhere_and_takes_the_emptied_field_with_it() {
 #[test]
 fn a_sprint_change_ends_the_open_history_entry_and_starts_the_next() {
     let mut task = serde_json::from_value::<Task>(json!({"id": "T-1"})).unwrap();
-    // In the backlog already: nothing
     assert!(!task.set_sprint(None, hour(0)));
     assert_eq!(json!(task), json!({"id": "T-1"}));
     assert!(task.set_sprint(Some(&sprint("S1")), hour(1)));
@@ -429,7 +413,6 @@ fn a_sprint_change_ends_the_open_history_entry_and_starts_the_next() {
         ),
         "the sprint, then its history"
     );
-    // In it already: nothing
     assert!(!task.set_sprint(Some(&sprint("S1")), hour(2)));
     assert!(task.set_sprint(Some(&sprint("S2")), hour(3)));
     assert_eq!(
@@ -439,7 +422,6 @@ fn a_sprint_change_ends_the_open_history_entry_and_starts_the_next() {
             {"sprint": "S2", "from": hour(3)}
         ]})
     );
-    // Back to the backlog: the sprint goes, its entry ends
     assert!(task.set_sprint(None, hour(4)));
     assert_eq!(
         json!(task),
@@ -452,20 +434,17 @@ fn a_sprint_change_ends_the_open_history_entry_and_starts_the_next() {
 
 #[test]
 fn a_sprint_set_on_a_damaged_one_starts_clean() {
-    // A history that isn't a list starts again
     let mut broken = serde_json::from_value::<Task>(json!({"sprint_history": "x"})).unwrap();
     assert!(broken.set_sprint(Some(&sprint("S1")), at(AT)));
     assert_eq!(
         json!(broken),
         json!({"sprint": "S1", "sprint_history": [{"sprint": "S1", "from": AT}]})
     );
-    // A sprint that isn't a sprint's ID (null too) reads as none: in the backlog already
     for odd in [json!(3), json!(null), json!("no $ sprint")] {
         let mut task = serde_json::from_value::<Task>(json!({"sprint": odd})).unwrap();
         assert!(!task.set_sprint(None, at(AT)), "{odd}");
         assert_eq!(json!(task), json!({}), "{odd}");
     }
-    // An entry whose end isn't a time has none: it ends now
     let mut ended =
         serde_json::from_value::<Task>(json!({"sprint_history": [{"sprint": "S0", "to": 1}]}))
             .unwrap();

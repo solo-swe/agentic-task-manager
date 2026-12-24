@@ -1,5 +1,3 @@
-//! The project's short name, its tasks' key prefix (ADR-007 §6): changed, the old one kept to find its tasks.
-
 use atm_common::{Error, ProjectKey, Result};
 use atm_db::working::ChangeData;
 

@@ -1,6 +1,3 @@
-//! ATM-1130: a comment's blame origin as it lands, on atm-vcs's fake repository. `base` adds a.md (1 2 3), `c1`
-//! changes its line 2, `c2` deletes its line 3. An origin is written as `commit:path:line`, or `-` for none.
-
 use std::num::NonZeroU32;
 
 use atm_common::review::{ReviewHeader, ReviewId, ReviewRef, Status};
@@ -23,7 +20,6 @@ fn sha(name: &str) -> String {
     id(name).to_string()
 }
 
-/// A round by Hakan, at a commit: its version replaced where it is used
 fn by_hakan() -> crate::reviews::Increment {
     crate::reviews::test_support::round("Hakan")
 }
@@ -50,7 +46,6 @@ fn commit_round(number: u32, name: &str) -> Round {
     )
 }
 
-/// CR-1 from `base`, with `rounds`
 fn review(rounds: Vec<Round>) -> Review {
     let at = Instant::parse("2026-12-19T10:00:00Z").unwrap();
     Review {
@@ -125,22 +120,16 @@ fn a_comment_is_anchored_at_the_commit_its_round_shows_its_side_at() {
     };
     let a = Some("a.md");
     let cases = [
-        // a commit round's new side: its commit
         (anchor(1, New, a, Some((2, 2))), "c1:a.md:2"),
         (anchor(2, New, a, Some((1, 2))), "base:a.md:1"),
-        // its old side: round 1 from the baseline, a later round from the round before's commit
         (anchor(1, Old, a, Some((2, 2))), "base:a.md:2"),
         (anchor(2, Old, a, Some((3, 3))), "base:a.md:3"),
-        // a range's, and its own commits': its head, and its base
         (anchor(3, New, a, Some((2, 2))), "c1:a.md:2"),
         (anchor(3, Old, a, Some((2, 2))), "base:a.md:2"),
         (anchor(4, Old, a, Some((2, 2))), "c1:a.md:2"),
-        // the working copy: its new side not committed (live), its old side the commit it is against
         (anchor(5, New, a, Some((2, 2))), "-"),
         (anchor(5, Old, a, Some((1, 1))), "base:a.md:1"),
-        // files as they are: no commit
         (anchor(6, New, a, Some((1, 1))), "-"),
-        // a whole file, the review, a round it hasn't
         (anchor(1, New, a, None), "-"),
         (anchor(1, New, None, None), "-"),
         (anchor(9, New, a, Some((1, 1))), "-"),
@@ -162,7 +151,6 @@ fn a_quote_not_on_the_lines_named_leaves_the_comment_placed_as_before() {
     let cases = [
         ("two", "c1:a.md:2"),
         ("  two  \n3", "c1:a.md:2"),
-        // part of a line, as a selection in the rendered view quotes it
         ("w", "c1:a.md:2"),
         ("\n\n", "c1:a.md:2"),
         ("something else", "-"),
@@ -190,7 +178,6 @@ fn a_commit_atm_cant_read_or_hasnt_or_a_first_round_with_no_baseline_has_no_orig
     )
     .unwrap();
     assert_eq!(row(got), "-");
-    // A commit this clone hasn't
     let elsewhere = vec![commit_round(1, "fetched-nowhere")];
     let got = blame_origin(
         &review(elsewhere),
@@ -266,7 +253,6 @@ fn a_submodules_round_is_blamed_in_its_own_repository() {
     );
 }
 
-/// A live review's comment on the working copy's line `line`, quoting `quote`
 fn live(line: u32, quote: Option<&str>) -> Anchor {
     Anchor {
         quote: quote.map(str::to_owned),
@@ -278,7 +264,6 @@ fn working_round() -> Round {
     round(1, RoundKind::Working { base: sha("base") })
 }
 
-/// One case of a live comment's origin at a commit: the anchor, its round, the commit, the origin
 struct LiveCase {
     anchor: Anchor,
     round: Round,
@@ -286,40 +271,34 @@ struct LiveCase {
     origin: &'static str,
 }
 
-/// ADR-018 §4.7: a live comment gets an origin at a commit that took its line in, none otherwise
 #[test]
 fn a_live_comment_is_anchored_where_a_commit_took_its_line_in() {
     let vcs = history().handle();
     let cases = [
-        // c1 put "two" in: the comment's line
         LiveCase {
             anchor: live(2, Some("two")),
             round: working_round(),
             commit: "c1",
             origin: "c1:a.md:2",
         },
-        // Part of the line quoted, blank lines before it
         LiveCase {
             anchor: live(2, Some("\n tw ")),
             round: working_round(),
             commit: "c1",
             origin: "c1:a.md:2",
         },
-        // c2 didn't put it in (c1 did): not this commit's
         LiveCase {
             anchor: live(2, Some("two")),
             round: working_round(),
             commit: "c2",
             origin: "-",
         },
-        // No line of the commit holds the quote: discarded, or not committed yet
         LiveCase {
             anchor: live(2, Some("zwei")),
             round: working_round(),
             commit: "c1",
             origin: "-",
         },
-        // No quote, or a blank one: nothing to find it by
         LiveCase {
             anchor: live(2, None),
             round: working_round(),
@@ -332,7 +311,6 @@ fn a_live_comment_is_anchored_where_a_commit_took_its_line_in() {
             commit: "c1",
             origin: "-",
         },
-        // A file the commit hasn't
         LiveCase {
             anchor: Anchor {
                 path: Some("b.md".into()),
@@ -342,7 +320,6 @@ fn a_live_comment_is_anchored_where_a_commit_took_its_line_in() {
             commit: "c1",
             origin: "-",
         },
-        // On the old side (its origin was found as it landed), or on a round that ends at a commit
         LiveCase {
             anchor: Anchor {
                 side: Side::Old,
@@ -358,7 +335,6 @@ fn a_live_comment_is_anchored_where_a_commit_took_its_line_in() {
             commit: "c1",
             origin: "-",
         },
-        // Already anchored
         LiveCase {
             anchor: Anchor {
                 origin: Some(BlameOrigin {
@@ -385,7 +361,6 @@ fn a_live_comment_is_anchored_where_a_commit_took_its_line_in() {
     }
 }
 
-/// Of two lines a commit put in with the comment's text, the nearest to where the working copy had it
 #[test]
 fn a_live_comment_takes_the_nearest_line_with_its_text() {
     let mut repo = FakeRepository::default();
@@ -399,8 +374,6 @@ fn a_live_comment_takes_the_nearest_line_with_its_text() {
     }
 }
 
-/// At a commit, a live review's comments its lines took in are anchored and written; another review's, and those
-/// already anchored, are left as they are
 #[test]
 fn reanchoring_writes_the_live_reviews_comments_the_commit_took_in() {
     use atm_review::ReviewStore;
@@ -440,11 +413,9 @@ fn reanchoring_writes_the_live_reviews_comments_the_commit_took_in() {
     };
     assert_eq!(origins(&live_review), ["c1:a.md:2", "-"]);
     assert_eq!(origins(&waiting), ["-", "-"]);
-    // Anchored once: a later commit leaves it
     assert_eq!(reanchor_live(&mut store, &id("c2"), &*vcs).unwrap(), 0);
 }
 
-/// `by`'s remark `body` at the page's `anchor` in review `header` of `store`, a chain of its own
 fn remark(
     store: &mut crate::ReviewMemoryStore,
     header: &atm_common::review::ReviewHeader,
@@ -465,9 +436,6 @@ fn remark(
     .unwrap();
 }
 
-/// ATM-1131: a rewrite recorded moves each chain on a commit it maps to that line in the new commit; a chain on a
-/// commit it maps to nothing, or on one it didn't rewrite, keeps its origin (`Lost`, or as it was); recorded again,
-/// nothing moves twice
 #[test]
 fn a_rewrite_recorded_moves_the_chains_on_the_commits_it_maps() {
     use atm_review::ReviewStore;
@@ -498,7 +466,6 @@ fn a_rewrite_recorded_moves_the_chains_on_the_commits_it_maps() {
     ] {
         remark(&mut store, &reviewed, &anchor, body, &by);
     }
-    // c1 rebased as c2, base dropped
     let rewrite = Rewrite {
         source: RewriteSource::Hook {
             edit: HistoryEdit::Rebase,

@@ -1,17 +1,3 @@
-//! Merging a review's two text files when it changed on two branches (docs/code-review-design.md §4): atm's merge
-//! driver hands them here. Rounds never conflict (each is a new file), and two clones' reviews are two folders; what
-//! can conflict is the same review commented on, or decided, on both.
-//!
-//! - `comments.md`: chains and comments by ID. What one side changed since the base is taken; what both added is kept,
-//!   the other branch's new chains and comments renumbered when their IDs clash (IDs are counters, and replies are
-//!   nested, so nothing else names them). A comment's text edited differently on both is a conflict: this branch's is
-//!   kept, and it is reported.
-//! - `review.md`: field by field, what one side changed since the base; changed on both, the side updated last.
-//!
-//! Both files are merged in the format both sides have: ADR-018's ([`crate::folder::format`]), or an older atm's for a
-//! folder `atm db migrate` hasn't converted on either branch yet. One side in each is refused, left to git (by hand):
-//! `atm db migrate` on the other branch first.
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use atm_common::{Error, Result};
@@ -22,18 +8,13 @@ use crate::files::review_md;
 use crate::folder::format::{self, comments};
 use crate::model::{Chain, ChainId, Comment, CommentId, ReviewHeader};
 
-/// The format a side of a review's file is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FileFormat {
-    /// ADR-018's
     Current,
-    /// An older atm's, not converted yet
     Older,
-    /// Nothing in it yet, which either format reads
     Empty,
 }
 
-/// Which format two sides merge in: none, when one is in each.
 fn shared_format(sides: [FileFormat; 2]) -> Result<FileFormat> {
     let has = |f: FileFormat| sides.contains(&f);
     match (has(FileFormat::Current), has(FileFormat::Older)) {
@@ -57,7 +38,6 @@ fn comments_format(text: &str) -> FileFormat {
     }
 }
 
-/// A broken header is merged as the current format's, which refuses it, leaving the conflict to whoever merges.
 fn review_format(text: &str) -> FileFormat {
     if format::is_older(text) {
         FileFormat::Older
@@ -66,7 +46,6 @@ fn review_format(text: &str) -> FileFormat {
     }
 }
 
-/// An ID's number: `c12` is 12.
 fn number(id: &str) -> u32 {
     id.get(1..).and_then(|n| n.parse().ok()).unwrap_or(0)
 }
@@ -75,13 +54,11 @@ fn same_comment(a: &Comment, b: &Comment) -> bool {
     a.author == b.author && a.at == b.at && a.body == b.body
 }
 
-/// The same chain: at the same place, started by the same comment (its author and time).
 fn same_chain(a: &Chain, b: &Chain) -> bool {
     let started = |chain: &Chain| chain.comments.first().map(|c| (c.author.clone(), c.at));
     a.anchor == b.anchor && started(a) == started(b)
 }
 
-/// One side's value of a field against the base: the one that changed, or `None` when both did and differ.
 fn three_way<'v, T: PartialEq>(base: Option<&T>, ours: &'v T, theirs: &'v T) -> Option<&'v T> {
     if ours == theirs || base == Some(theirs) {
         Some(ours)
@@ -108,7 +85,6 @@ impl Merger {
         CommentId(format!("c{}", self.next_comment))
     }
 
-    /// A comment new on the other branch, with its replies, under IDs of its own.
     fn adopt(&mut self, comment: &Comment) -> Comment {
         let mut comment = comment.clone();
         if self.used_comments.contains(&comment.id.0) {
@@ -119,7 +95,6 @@ impl Merger {
         comment
     }
 
-    /// The other branch's comments into this branch's list (top-level comments, or one comment's replies).
     fn merge_list(&mut self, ours: &mut Vec<Comment>, theirs: &[Comment]) {
         for their in theirs {
             let base = self.base_comments.get(&their.id.0).cloned();
@@ -134,8 +109,6 @@ impl Merger {
                             mine.id
                         )),
                     }
-                    // A resolved box both changed can only differ one way: resolved on one, reopened on the other.
-                    // Open wins, so a reviewer's open question isn't closed by a merge
                     mine.resolved = three_way(
                         base.as_ref().map(|b| &b.resolved),
                         &mine.resolved,
@@ -148,7 +121,6 @@ impl Merger {
                     self.merge_list(&mut mine_replies, &replies);
                     ours[i].replies = mine_replies;
                 }
-                // This branch deleted it (by hand): it stays deleted
                 _ if base.is_some() => {}
                 _ => {
                     let adopted = self.adopt(their);
@@ -156,7 +128,6 @@ impl Merger {
                 }
             }
         }
-        // Oldest first, as the file keeps them
         ours.sort_by_key(|comment| comment.at);
     }
 }
@@ -180,7 +151,6 @@ pub fn merge_comments(base: &str, ours: &str, theirs: &str) -> Result<(String, V
     Ok(
         match shared_format([comments_format(ours), comments_format(theirs)])? {
             FileFormat::Older => merge_older_comments(base, ours, theirs),
-            // A base of the other format (converted on both branches since) holds nothing both share
             FileFormat::Current | FileFormat::Empty => {
                 let base = if comments_format(base) == FileFormat::Older {
                     ""
@@ -193,7 +163,6 @@ pub fn merge_comments(base: &str, ours: &str, theirs: &str) -> Result<(String, V
     )
 }
 
-/// The same chain: at the same place, started by the same comment (its author and time).
 fn same_model_chain(a: &ModelChain, b: &ModelChain) -> bool {
     a.place.anchor == b.place.anchor
         && (&a.first.content.author, a.first.at) == (&b.first.content.author, b.first.at)
@@ -203,7 +172,6 @@ fn same_model_comment(a: &ModelComment, b: &ModelComment) -> bool {
     a.content.author == b.content.author && a.at == b.at && a.content.body == b.content.body
 }
 
-/// An ID's number, up to the first character that isn't a digit (`t4-2` is 4).
 fn ordinal(id: &str) -> u32 {
     let digits: String = id
         .chars()
@@ -213,8 +181,6 @@ fn ordinal(id: &str) -> u32 {
     digits.parse().unwrap_or(0)
 }
 
-/// Merges comments of ADR-018's format: what both sides have, three ways; what the other side added, under IDs of its
-/// own.
 struct CommentMerger {
     base_comments: HashMap<String, ModelComment>,
     used_comments: HashSet<String>,
@@ -223,7 +189,6 @@ struct CommentMerger {
 }
 
 impl CommentMerger {
-    /// A comment new on the other branch, under an ID of its own.
     fn adopt(&mut self, comment: &ModelComment) -> ModelComment {
         let mut comment = comment.clone();
         if self.used_comments.contains(&comment.content.id.0) {
@@ -234,7 +199,6 @@ impl CommentMerger {
         comment
     }
 
-    /// A comment both branches have: its text and its state, as one side changed it since the base.
     fn merge(&mut self, mine: &mut ModelComment, their: &ModelComment) {
         let base = self
             .base_comments
@@ -248,13 +212,11 @@ impl CommentMerger {
                 mine.id
             )),
         }
-        // A draft published on one branch stays published: a merge never hides what was shown
         mine.state = three_way(base.as_ref().map(|b| &b.state), &mine.state, &their.state)
             .copied()
             .unwrap_or(CommentState::Published);
     }
 
-    /// The other branch's replies into this branch's, oldest first.
     fn merge_replies(&mut self, ours: &mut Vec<ModelComment>, theirs: &[ModelComment]) {
         for their in theirs {
             let in_base = self.base_comments.contains_key(&their.content.id.0);
@@ -262,7 +224,6 @@ impl CommentMerger {
                 Some(i) if in_base || same_model_comment(&ours[i], their) => {
                     self.merge(&mut ours[i], their);
                 }
-                // This branch deleted it (by hand): it stays deleted
                 _ if in_base => {}
                 _ => {
                     let adopted = self.adopt(their);
@@ -274,7 +235,6 @@ impl CommentMerger {
     }
 }
 
-/// `comments.md` of ADR-018's format merged: chains and comments by ID, as [`merge_comments`] says.
 fn merge_current_comments(base: &str, ours: &str, theirs: &str) -> (String, Vec<String>) {
     let live = [base, ours, theirs].into_iter().any(comments::is_live);
     let [base, ours, theirs] = [base, ours, theirs].map(comments::read);
@@ -312,7 +272,6 @@ fn merge_current_comments(base: &str, ours: &str, theirs: &str) -> (String, Vec<
         match result.chains.iter().position(|c| c.id == their.id) {
             Some(i) if base_chain.is_some() || same_model_chain(&result.chains[i], their) => {
                 let mine = &mut result.chains[i];
-                // Re-anchored on both branches, differently: this branch's kept
                 if let Some(anchor) = three_way(
                     base_chain.map(|b| &b.place.anchor),
                     &mine.place.anchor,
@@ -320,8 +279,6 @@ fn merge_current_comments(base: &str, ours: &str, theirs: &str) -> (String, Vec<
                 ) {
                     mine.place.anchor = anchor.clone();
                 }
-                // Resolved on one branch and reopened on the other: open wins, so a reviewer's open question isn't
-                // closed by a merge; resolved on both, this branch's resolution
                 mine.resolution = match three_way(
                     base_chain.map(|b| &b.resolution),
                     &mine.resolution,
@@ -338,7 +295,6 @@ fn merge_current_comments(base: &str, ours: &str, theirs: &str) -> (String, Vec<
                 merger.merge_replies(&mut replies, &their.replies);
                 mine.replies = replies;
             }
-            // Deleted on this branch (by hand): it stays deleted
             _ if base_chain.is_some() => {}
             _ => {
                 let mut chain = their.clone();
@@ -367,7 +323,6 @@ fn merge_current_comments(base: &str, ours: &str, theirs: &str) -> (String, Vec<
     )
 }
 
-/// `comments.md` of an older atm merged, as it merged it.
 fn merge_older_comments(base: &str, ours: &str, theirs: &str) -> (String, Vec<String>) {
     let [base, ours, theirs] = [base, ours, theirs].map(comments_md::read);
     let (base_chain_ids, _) = all_ids(&base);
@@ -405,7 +360,7 @@ fn merge_older_comments(base: &str, ours: &str, theirs: &str) -> (String, Vec<St
                 merger.merge_list(&mut comments, &their.comments);
                 result.chains[i].comments = comments;
             }
-            _ if in_base => {} // deleted on this branch
+            _ if in_base => {}
             _ => {
                 let mut chain = their.clone();
                 if merger.used_chains.contains(&chain.id.0) {
@@ -429,7 +384,6 @@ fn merge_older_comments(base: &str, ours: &str, theirs: &str) -> (String, Vec<St
     (comments_md::write(&result), merger.conflicts)
 }
 
-/// A field of `review.md`: what one side changed since the base, or, changed on both, the later side's.
 fn pick<T: PartialEq + Clone>(base: Option<&T>, ours: &T, theirs: &T, theirs_later: bool) -> T {
     three_way(base, ours, theirs)
         .unwrap_or(if theirs_later { theirs } else { ours })
@@ -449,7 +403,6 @@ pub fn merge_review(base: &str, ours: &str, theirs: &str) -> Result<String> {
     }
 }
 
-/// `review.md` of ADR-018's format merged: each field of its header, and its summary, as [`merge_review`] says.
 fn merge_current_review(base: &str, ours: &str, theirs: &str) -> Result<String> {
     let base = format::header_fields(base).ok();
     let (our_fields, our_summary) = format::header_fields(ours)?;
@@ -466,7 +419,6 @@ fn merge_current_review(base: &str, ours: &str, theirs: &str) -> Result<String> 
         .collect();
     let mut fields = toml::Table::new();
     for key in keys {
-        // A field one side has and the other hasn't is a change like any other: its absence too
         let in_base = b_fields.map(|f| f.get(key));
         let picked = pick(
             in_base.as_ref(),
@@ -482,7 +434,6 @@ fn merge_current_review(base: &str, ours: &str, theirs: &str) -> Result<String> 
     format::with_fields(fields, &summary)
 }
 
-/// `review.md` of an older atm merged, as it merged it.
 fn merge_older_review(base: &str, ours: &str, theirs: &str) -> Result<String> {
     let base = review_md::read(base).ok();
     let (our_header, our_summary) = review_md::read(ours)?;
@@ -517,7 +468,6 @@ fn merge_older_review(base: &str, ours: &str, theirs: &str) -> Result<String> {
             &their_header.reviewers,
             theirs_later,
         ),
-        // A take on another clone (ATM-1155) reaches this one
         worker: pick(
             b_header.map(|h| &h.worker),
             &our_header.worker,
@@ -588,7 +538,6 @@ mod tests {
     fn comments_added_on_both_branches_are_all_kept_the_others_renumbered() {
         let first = comment("c1", "Hakan", T1, "Why?", Some(false));
         let base = file(vec![chain("t1", Some("a.rs"), vec![first.clone()])]);
-        // Ours: a reply (c2) and a new chain (t2, c3); theirs: another reply (c2) and another chain (t2, c3)
         let mut ours_first = first.clone();
         ours_first
             .replies
@@ -675,9 +624,7 @@ mod tests {
         assert_eq!(conflicts.len(), 1);
         let merged = comments_md::read(&text);
         assert_eq!(merged.chains[0].comments[0].body, "One, ours.");
-        // Theirs didn't change the box; ours reopened it
         assert_eq!(merged.chains[0].comments[0].resolved, Some(false));
-        // An identical new comment on both (a merge of a merge) is one comment
         let same = file(vec![chain(
             "t1",
             None,
@@ -710,7 +657,6 @@ mod tests {
     #[test]
     fn the_header_takes_each_sides_change_and_on_both_the_later() {
         let base = review_md::write(&header(Status::Waiting, "Title", T1), "Summary.").unwrap();
-        // Ours retitled it (earlier); theirs decided it (later) and changed the summary
         let ours =
             review_md::write(&header(Status::Waiting, "Better title", T2), "Summary.").unwrap();
         let theirs =
@@ -731,7 +677,6 @@ mod tests {
                 "Summary, theirs."
             )
         );
-        // Both changed the status: the later wins
         let ours =
             review_md::write(&header(Status::ChangesRequested, "Title", T2), "Summary.").unwrap();
         let (merged, _) = review_md::read(&merge_review(&base, &ours, &theirs).unwrap()).unwrap();
@@ -739,7 +684,6 @@ mod tests {
         assert!(merge_review(&base, "no header", &theirs).is_err());
     }
 
-    /// ATM-1155: a review taken over on one clone keeps its worker when the other clone's change meets it
     #[test]
     fn a_take_on_one_side_reaches_the_merge() {
         let base = review_md::write(&header(Status::Waiting, "Title", T1), "Summary.").unwrap();
@@ -761,7 +705,6 @@ mod tests {
         );
     }
 
-    /// Each chain's ID with its comments' IDs and texts, depth first.
     fn shape(text: &str) -> Vec<(String, Vec<(String, String)>)> {
         comments_md::read(text)
             .chains
@@ -800,7 +743,6 @@ mod tests {
                 vec![comment("c2", "Hakan", T1, "Overall.", Some(false))],
             ),
         ]);
-        // Ours deleted the chain t2 and the reply c3 by hand; theirs kept both, and edited them
         let ours = file(vec![chain("t1", Some("a.rs"), vec![first.clone()])]);
         let mut edited_reply = reply;
         edited_reply.body = "Because, edited.".into();
@@ -834,7 +776,6 @@ mod tests {
                 comment("c2", "Ana", T2, "Two.", Some(false)),
             ],
         )]);
-        // Ours edited c1, theirs edited c2
         let ours = file(vec![chain(
             "t1",
             None,
@@ -929,7 +870,6 @@ mod tests {
     fn comments_are_kept_oldest_first() {
         let first = comment("c1", "Hakan", T1, "One.", Some(false));
         let base = file(vec![chain("t1", None, vec![first.clone()])]);
-        // Ours added c2 later than theirs added its c2, which is renumbered c3
         let ours = file(vec![chain(
             "t1",
             None,
@@ -982,7 +922,6 @@ mod tests {
                 ("t2".into(), vec![("c2".into(), "Theirs.".into())]),
             ]
         );
-        // Only one side has a file
         assert_eq!(
             shape(&merge_comments("", "", &theirs).unwrap().0),
             shape(&theirs)
@@ -1006,7 +945,6 @@ mod tests {
             (h.title.as_str(), h.status, h.updated, s.as_str()),
             ("Theirs", Status::Approved, at_time(T3), "Theirs.")
         );
-        // Ours later: ours wins
         let ours = review_md::write(
             &header(Status::Waiting, "Ours", "2026-11-17T13:00:00Z"),
             "Ours.",
@@ -1035,7 +973,6 @@ mod tests {
     #[test]
     fn tasks_reviewers_and_summary_are_merged_field_by_field() {
         let base = review_md::write(&header(Status::Waiting, "Title", T1), "Summary.").unwrap();
-        // Ours changed the tasks and the summary (earlier); theirs changed the reviewers and the title (later)
         let mut our_header = header(Status::Waiting, "Title", T2);
         our_header.tasks = vec![
             atm_common::TaskHandle::parse("ATM-1").unwrap(),

@@ -11,8 +11,6 @@ import {
   type ViewId,
 } from '../../src/lib/tabs';
 
-// A page's views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2)
-
 const projectTabs = PROJECT_TABS.map((id) => ({ id, label: VIEW_LABELS[id], icon: VIEW_ICONS[id] }));
 const names = (container: HTMLElement) =>
   [...container.querySelectorAll('[role=tab]')].map((b) => b.textContent?.trim());
@@ -48,7 +46,6 @@ describe('ViewTabs', () => {
     expect([...container.querySelectorAll('[role=tab]')].filter((b) => b.getAttribute('tabindex') === '0')).toEqual([
       selected,
     ]);
-    // No items above them, no sub-tabs under them
     expect(container.querySelectorAll('[role=tablist]')).toHaveLength(1);
   });
 
@@ -64,7 +61,6 @@ describe('ViewTabs', () => {
     });
     expect(names(container)).toEqual([
       'Overview',
-      // Every project's tasks: the Omniboard (ATM-964)
       'Omniboard',
       'Task List',
       'Code Reviews',
@@ -126,7 +122,6 @@ describe('ViewTabs', () => {
     expect(container.querySelector('#tab-inbox')).toHaveClass('visiting');
     expect(container.querySelector('#tab-kanban')).not.toHaveClass('visiting');
     const add = container.querySelector('#tab-add')!;
-    // Beside the tablist, not in it: a tablist holds tabs only
     expect(add.closest('[role=tablist]')).toBeNull();
     await fireEvent.click(add);
     expect(onadd).toHaveBeenCalledWith('inbox');

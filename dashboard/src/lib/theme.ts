@@ -1,5 +1,3 @@
-// Colors and icons, lifted from the legacy dashboard (v0.4.0). Every color is a CSS token from tokens.css (or a tint of
-// one), so themes can change them.
 import { idHash } from './projects';
 import type { StatusKind } from './vocab';
 

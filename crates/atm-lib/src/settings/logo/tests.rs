@@ -1,6 +1,3 @@
-//! The project's logo: set from a path where atm runs, kept relative to the working copy (a test's own folder), found,
-//! refused when it isn't an image in the project, and removed.
-
 use std::path::Path;
 
 use atm_db::MemoryStore;
@@ -12,7 +9,6 @@ use crate::project::Project;
 use crate::runtime::MemoryRuntime;
 use atm_common::test_dir::TestDir;
 
-/// A project whose working copy is `folder`
 fn in_folder(folder: &Path) -> Project {
     let store = MemoryStore::new(Vec::new(), Vec::new(), &Map::new())
         .unwrap()
@@ -28,7 +24,6 @@ fn a_logo_is_set_relative_to_the_working_copy_and_found_there() {
     std::fs::create_dir_all(dir.path().join("assets")).unwrap();
     std::fs::write(dir.path().join("assets/logo.svg"), SVG).unwrap();
     let mut p = in_folder(dir.path());
-    // From where atm runs: a folder in the project
     assert_eq!(
         set_logo(&mut p, "logo.svg", &dir.path().join("assets")).unwrap(),
         "assets/logo.svg"

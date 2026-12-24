@@ -1,9 +1,3 @@
-//! The lock folder (docs/parallel-agents-design.md §4).
-//!
-//! A lock is a folder: creating it succeeds for exactly one process, on every system and file system. The holder
-//! writes `owner.json` in it and removes the folder when done. A crashed holder leaves the folder behind, so a waiter
-//! breaks the lock when its owner is provably gone (same host, process not running) or it is older than a minute.
-
 use std::path::{Path, PathBuf};
 
 use atm_common::PathText;
@@ -22,13 +16,9 @@ use system::{host_name, pid_alive, release_on_sigterm};
 /// The lock's folder, in the folder it locks.
 pub const LOCK_DIR: &str = ".lock";
 const LOCK_OWNER: &str = "owner.json";
-/// Seconds a command waits for the lock (`ATM_LOCK_TIMEOUT` overrides).
 const LOCK_TIMEOUT: f64 = 10.0;
-/// A lock older than this is abandoned: commands hold it for milliseconds.
 const LOCK_STALE: Duration = Duration::from_secs(60);
 const LOCK_POLL: Duration = Duration::from_millis(50);
-/// How many times the wait a waiter waits at most while the lock keeps changing hands (ATM-481): each new holder
-/// starts the wait again, as a queue that moves isn't a stuck holder, but a waiter that keeps losing gives up in the end.
 const LOCK_QUEUE_WAITS: u32 = 6;
 
 fn lock_timeout() -> f64 {
@@ -38,8 +28,6 @@ fn lock_timeout() -> f64 {
         .unwrap_or(LOCK_TIMEOUT)
 }
 
-/// `owner.json`: who holds the lock. Each field read leniently: one that isn't what it should be is unknown, and the
-/// lock then breaks only by its age.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct LockOwner {
     #[serde(
@@ -60,7 +48,6 @@ struct LockOwner {
         skip_serializing_if = "Option::is_none"
     )]
     acquired_at: Option<atm_common::Instant>,
-    /// Unique to one holding of the lock (ATM-481); an older atm wrote none.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -69,13 +56,10 @@ struct LockOwner {
     token: Option<String>,
 }
 
-/// The owner `lock`'s `owner.json` names: none when it can't be read or isn't an object.
 fn owner_of(lock: &Path) -> Option<LockOwner> {
     crate::read_json(&lock.join(LOCK_OWNER))
 }
 
-/// How long ago the lock was taken: by `owner.json`, or the folder itself if `owner.json` isn't written yet; none when
-/// that can't be read or is later than the system's clock.
 fn lock_age(lock: &Path, owner: Option<&LockOwner>) -> Duration {
     let since = match owner {
         Some(owner) => owner.acquired_at,
@@ -89,8 +73,6 @@ fn lock_age(lock: &Path, owner: Option<&LockOwner>) -> Duration {
         .unwrap_or(Duration::ZERO)
 }
 
-/// Whether a lock is abandoned: its owner on this machine (`host`) and its process gone (`alive` says which run), or
-/// older than [`LOCK_STALE`].
 fn lock_is_stale(
     lock: &Path,
     owner: Option<&LockOwner>,
@@ -107,8 +89,6 @@ fn lock_is_stale(
     lock_age(lock, owner) > LOCK_STALE
 }
 
-/// Move a stale lock aside; true if this process broke it. Rename first, then check the owner inside the renamed
-/// folder (docs/security-review.md F13): if what was moved isn't the stale lock judged here, it goes back.
 fn break_lock(lock: &Path, owner: Option<&LockOwner>) -> bool {
     let name = lock
         .file_name()
@@ -121,7 +101,6 @@ fn break_lock(lock: &Path, owner: Option<&LockOwner>) -> bool {
         return false;
     }
     if owner_of(&aside).as_ref() != owner {
-        // Someone else's live lock: put it back (unless a newer one is in place already)
         let _ = fs::rename(&aside, lock);
         return false;
     }
@@ -142,7 +121,6 @@ fn describe_owner(owner: Option<&LockOwner>) -> String {
     }
 }
 
-/// The locks this process holds, removed if it is stopped with SIGTERM.
 static HELD: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// The lock of a folder, held until it is dropped.
@@ -162,12 +140,9 @@ fn io_error(path: &Path) -> impl Fn(io::Error) -> Error + '_ {
     move |e| Error::failed(format!("{}: {e}", path.shown()))
 }
 
-/// What tells one holding of the lock from the next.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum LockHolding {
-    /// The owner's `token`, unique to each holding (ATM-481).
     Token(String),
-    /// The rest of `owner.json`, for a lock written by an older atm.
     Owner(LockOwner),
 }
 
@@ -179,7 +154,6 @@ fn holding(owner: Option<&LockOwner>) -> Option<LockHolding> {
     })
 }
 
-/// A token unique to one holding of a lock: the process, the time and a count.
 fn new_token() -> String {
     static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
@@ -189,10 +163,6 @@ fn new_token() -> String {
     format!("{}-{nanos:x}-{count}", std::process::id())
 }
 
-/// How long a waiter waits for the lock: `wait` from when it started, again from each time it sees the lock change
-/// hands (a queue that moves, ATM-481), and never more than [`LOCK_QUEUE_WAITS`] waits in all. Kept apart from the
-/// lock's files so it can be tested on made-up times: on a shared CI runner a thread handing the lock around can
-/// stall longer than any wait a test can afford (CI runs 44013270217, 44014913433, 44016638568).
 struct Queue {
     wait: Duration,
     deadline: Instant,
@@ -210,7 +180,6 @@ impl Queue {
         }
     }
 
-    /// The lock is taken, by `holding` as far as it could be read, at `now`: whether to wait on (false: time's up).
     fn waits_on(&mut self, holding: Option<LockHolding>, now: Instant) -> bool {
         if let Some(holding) = holding
             && self.seen.as_ref() != Some(&holding)
@@ -224,23 +193,13 @@ impl Queue {
     }
 }
 
-/// What to do after a try at creating the lock's folder.
 #[derive(Debug, PartialEq, Eq)]
 enum LockStep {
-    /// The lock is ours
     Taken,
-    /// Try again at once: a stale lock was broken
     Again,
-    /// Wait a moment, then try again
     Wait,
 }
 
-/// After `tried`, creating the lock folder `lock` at `now`, waiting in `queue`: taken; a stale holder's lock broken,
-/// to try again; another's, waited for while the queue waits on; on Windows (`windows`), a folder whose last holder is
-/// still removing it (its delete pending), waited for, as the lock is about to be free.
-///
-/// # Errors
-/// The wait is over, naming who holds the lock; the folder can't be made.
 fn next(
     tried: io::Result<()>,
     lock: &Path,
@@ -257,7 +216,6 @@ fn next(
             {
                 return Ok(LockStep::Again);
             }
-            // Another holder than the last one seen: the queue moves, so the wait starts again
             if queue.waits_on(holding(owner.as_ref()), now) {
                 return Ok(LockStep::Wait);
             }
@@ -276,10 +234,6 @@ fn next(
     }
 }
 
-/// Take the lock `lock`, waiting in `queue`, `pause` between tries ([`system::pause`]).
-///
-/// # Errors
-/// As [`next`].
 fn take(lock: &Path, queue: &mut Queue, pause: &mut dyn FnMut()) -> Result<()> {
     loop {
         match next(
@@ -296,7 +250,6 @@ fn take(lock: &Path, queue: &mut Queue, pause: &mut dyn FnMut()) -> Result<()> {
     }
 }
 
-/// The locks this process holds, taken as they are from a panicking thread.
 fn held() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
     HELD.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -331,6 +284,5 @@ pub fn lock(directory: &Path, timeout: Option<f64>) -> Result<Lock> {
 #[cfg(test)]
 mod tests;
 
-/// The lock against the system's processes and time, for real
 #[cfg(test)]
 mod integration_tests;

@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The app's commands, as the app answers them; a Channel that keeps what it was given
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({
   invoke,
@@ -14,7 +13,6 @@ const { checkAppUpdate, installAppUpdate, restartApp } = await import('../../src
 describe('the app’s update check (T-483)', () => {
   beforeEach(() => invoke.mockReset());
 
-  // ATM-908: where the app stands, as the app answers it
   it.each([
     { status: 'available', update: { version: '0.42.0', current_version: '0.41.0', notes: 'New things' } },
     { status: 'up_to_date', current_version: '0.41.0' },

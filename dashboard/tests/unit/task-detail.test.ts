@@ -3,8 +3,6 @@ import type { TaskView } from '$generated/api';
 import { linkedOf, loadTaskDetail, shownOf } from '../../src/lib/task-detail';
 import { derived } from './views';
 
-// One task's details as atm answers them (lib/task-detail.ts, ATM-1222): its view, the tasks it links in it
-// (ATM-1239); the route is the http module's, faked by the fetch given
 const linked = [
   { id: 'T-2', key: 'ATM-2', name: 'Two', status: 'done', kind: 'done', archived: true },
   { id: 'T-3', name: 'Three', archived: false },

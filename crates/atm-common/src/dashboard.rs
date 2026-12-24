@@ -1,8 +1,3 @@
-//! What the CLI and the REST API's server both know about the dashboard server: the server's record and log in the
-//! user's atm folder, how to ask a server who it is, and the version and build tags at a page's top. The page itself is
-//! embedded by atm-api (`dashboard_page`): atm-common is built before the dashboard, which imports types from the
-//! crates up to atm-lib (ATM-1195).
-
 use std::path::Path;
 
 use crate::ServerIdentity;
@@ -18,7 +13,6 @@ pub const DEFAULT_PORT: u16 = 8765;
 pub const SCAN_PORTS: u16 = 20;
 /// The path an atm server answers who it is on.
 pub const WHOAMI: &str = "/__atm/whoami";
-/// The tags sit at the top of the page; this much of it finds them.
 const HEAD_BYTES: usize = 16384;
 
 /// A short ID of an atm folder: its real path as atm shows it (with `/`, on Windows too), hashed. The server gives it
@@ -31,7 +25,6 @@ pub fn home_id(home: &Path) -> String {
     sha256_hex(real.shown().as_bytes())[..16].to_string()
 }
 
-/// The `content` of the `<meta name="…">` tag in `head`, "" without one.
 fn meta_tag(head: &str, name: &str) -> String {
     let marker = format!("<meta name=\"{name}\" content=\"");
     head.find(&marker)
@@ -94,7 +87,6 @@ mod tests {
         assert_eq!(page_tags(&late).0, "", "past the top, a tag isn't read");
     }
 
-    /// Whoami's answer is an identity only as text, a 200, with an atm server's body
     #[test]
     fn whoamis_answer_is_an_identity_only_from_an_atm_server_answering_200() {
         let body = r#"{"atm": true, "pid": 7, "port": 7781}"#;
@@ -112,7 +104,6 @@ mod tests {
         }
     }
 
-    /// Whoami is asked with a plain HTTP/1.0 GET of its route, naming the local port, the connection closed after
     #[test]
     fn whoami_is_asked_of_localhost_on_its_port() {
         assert_eq!(

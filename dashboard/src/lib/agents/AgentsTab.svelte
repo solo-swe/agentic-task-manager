@@ -12,8 +12,6 @@
   import { WorkSource } from './work-source.svelte';
   import { workTasks } from './agent-work';
 
-  // A project's Agents tab by default. The overview's (T-333) gives its own timeline (every project's agents), its own
-  // zoom and Live (`view`), and opens a bar's task in its project (`onopen`)
   let {
     timeline: given = undefined,
     view = dashboard.view,
@@ -32,7 +30,6 @@
     ['1d', 1440],
   ];
 
-  // Live: the timeline runs up to now and moves with time, between data reloads too
   const LIVE_TICK_MS = 5_000;
   let clock = $state(Date.now());
   $effect(() => {
@@ -43,13 +40,6 @@
   });
   const now = $derived(view.agentsLive ? Math.max(clock, dashboard.loadedAt) : dashboard.loadedAt);
 
-  // One lane per agent: each task a bar from start to completion (or to now while in progress), in its type color.
-  // Tasks outside the search and filters stay, grayed out.
-  // Archived work joins the timeline with "Include archived" (D-5.2), like the lists and the graph: a bar per task,
-  // so thousands of archived tasks would make every visit slow (D-6.3). The Sprint filter scopes only the board views
-  // The overview has no search or filters to gray bars out by.
-  // A project's tab reads its own (ATM-1231): atm's agent work, asked again with each change while the tab is shown,
-  // not the tasks loaded into the page; the search and filters run on its tasks
   const source = new WorkSource();
   $effect(() => {
     void dashboard.loadedAt;
@@ -78,9 +68,6 @@
       : { start: 0, end: 1 },
   );
 
-  // The visible time range: null shows everything; a zoomed window pinned to the end follows live work.
-  // Saved with the project's view.
-  // Live keeps a zoomed window at the newest end.
   const kept = $derived(
     view.agentsLive && view.agentsWindow ? { ...view.agentsWindow, followEnd: true } : view.agentsWindow,
   );
@@ -97,14 +84,12 @@
   const atNow = $derived((working || view.agentsLive) && win.end >= bounds.end);
   const nowInRange = $derived((working || view.agentsLive) && now <= win.end);
 
-  /** A bar's visible part as left/width percentages, or null when it is outside the window */
   function segment(start: number, end: number) {
     if (end < win.start || start > win.end) return null;
     const left = Math.max(0, pos(start));
     return { left, width: Math.min(100, pos(end)) - left };
   }
 
-  // Moving the window into the past ends Live; zooming keeps it (anchored at now)
   function setWindow(w: TimeWindow) {
     const next = keepWindow(w, bounds);
     if (next && !next.followEnd) view.agentsLive = false;
@@ -114,14 +99,12 @@
     setWindow(zoomWindow(win, bounds, factor, view.agentsLive ? 1 : anchor));
   const showLast = (minutes: number) => setWindow({ start: bounds.end - minutes * 60_000, end: bounds.end });
 
-  // The tracks' left edge and width, measured from the axis row they share a column with
   let axis = $state<HTMLElement>();
   const trackRatio = (clientX: number) => {
     const r = axis!.getBoundingClientRect();
     return Math.min(1, Math.max(0, (clientX - r.left) / r.width));
   };
 
-  // Drag the lanes to pan. Pointer capture starts only after a real drag, so a click on a bar still opens it.
   let grid = $state<HTMLElement>();
   let drag: { sx: number; win: TimeWindow; id: number; moved: boolean } | null = null;
   let panning = $state(false);
@@ -161,8 +144,6 @@
     }
   }
 
-  // Ctrl/Cmd + wheel (and trackpad pinch) zooms around the cursor; a sideways scroll pans; a plain wheel scrolls
-  // the page. Registered manually: it must be non-passive to preventDefault.
   $effect(() => {
     const el = grid;
     if (!el) return;
@@ -180,7 +161,6 @@
     return () => el.removeEventListener('wheel', onWheel);
   });
 
-  // The overview: drag the window to move it, its edges to resize it, or anywhere else to pick a new range.
   let overview = $state<HTMLElement>();
   let brush: { mode: 'move' | 'start' | 'end' | 'new'; at: number; win: TimeWindow; moved: boolean } | null = null;
 
@@ -191,7 +171,6 @@
 
   function onBrushDown(e: PointerEvent) {
     if (e.button !== 0) return;
-    // While everything is shown the window fills the overview, so any drag picks a new range
     const handle = (e.target as HTMLElement).dataset.brush as 'move' | 'start' | 'end' | undefined;
     const mode = zoomed && handle ? handle : 'new';
     brush = { mode, at: overviewTime(e.clientX), win, moved: false };
@@ -213,7 +192,6 @@
   }
 
   function onBrushUp() {
-    // A click outside the window centers the window there
     if (brush && !brush.moved && brush.mode === 'new')
       setWindow(panWindow(win, bounds, brush.at - (win.start + span / 2)));
     brush = null;

@@ -1,5 +1,3 @@
-//! The project's settings read as their types, written back as the file had them, and changed by name.
-
 use serde_json::{Value, json};
 
 use super::{Creation, LabelEntry, LeaseMinutes, ProjectInfo, put};
@@ -13,8 +11,6 @@ fn text(info: &ProjectInfo) -> String {
     serde_json::to_string(info).unwrap()
 }
 
-/// A collection without settings of its own takes the format and key as these have them, and nothing else; with
-/// neither, only its collection
 #[test]
 fn a_collections_settings_are_its_collection_with_their_format_and_key() {
     let tasks = info(json!({"project": "p", "format": 2, "key": "ATM", "review": "none"}));
@@ -32,7 +28,6 @@ fn a_collections_settings_are_its_collection_with_their_format_and_key() {
     );
 }
 
-/// What a store keeping its lists apart reads: each entry it can read, in order, and the rest
 #[test]
 fn the_listed_entries_read_in_their_order_and_the_rest_without_them() {
     let settings = info(json!({
@@ -58,7 +53,6 @@ fn the_listed_entries_read_in_their_order_and_the_rest_without_them() {
     assert_eq!(info(json!({})).sprint_entries().count(), 0);
 }
 
-/// What atm wrote of any settings, read again, is written byte for byte
 #[test]
 fn settings_atm_wrote_are_written_back_byte_for_byte() {
     for stored in [

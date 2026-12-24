@@ -10,10 +10,6 @@ import {
   type TasksServer,
 } from './helpers';
 
-// ATM-734: the app's page was seen growing from about 70 MB to 4.5 GB over a few hours. The page refreshes every
-// 5 s; each refresh that brings new data must leave no more behind than the one before. Measured in Chromium (its
-// DevTools protocol: a garbage collection forced, then the JS heap and the DOM nodes alive, detached ones too).
-
 test.skip(({ browserName }) => browserName !== 'chromium', 'measured through Chromium’s DevTools protocol');
 
 async function alive(page: Page) {
@@ -31,8 +27,6 @@ async function alive(page: Page) {
   return result;
 }
 
-/** One refresh with new data: a task's name changed, so nothing is answered 304, and the page draws it (`named`: a
- * tab that shows task names; on another, the page has asked again and drawn two frames since) */
 async function refreshWithNewData(
   page: Page,
   tasksServer: TasksServer,
@@ -44,7 +38,6 @@ async function refreshWithNewData(
   data.tasks[0].name = name;
   await expect.poll(() => tasksServer.waitsForChanges).toBeGreaterThanOrEqual(n);
   const before = tasksServer.requests;
-  // atm tells the page the project changed (ATM-1213)
   tasksServer.use(data).changed();
   await expect.poll(() => tasksServer.requests).toBeGreaterThan(before);
   if (named) await expect(page.getByText(name).first()).toBeAttached();
@@ -54,7 +47,6 @@ async function refreshWithNewData(
     );
 }
 
-// A review's page (its Diffs: three files, a chain on each), read again with a change each time
 const lines = (n: number, change: (i: number) => string | null = () => null) =>
   Array.from({ length: n }, (_, i) => change(i + 1) ?? `line ${i + 1}`).join('\n') + '\n';
 function reviewOf(version: number) {
@@ -129,12 +121,9 @@ test('a review’s Diffs: read again 100 times with a change each time, the page
   const readAgain = async (version: number) => {
     tasksServer.setReview('CR-2', reviewOf(version));
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    // Held (ATM-1140): the icon beside the poke puts it on the page, so the icon's and toast's coming and going is
-    // measured too
     await page.locator('#review-updates').press('Enter');
     await expect(page.getByText(`Comment 3, version ${version}`).first()).toBeVisible();
   };
-  // The first reads settle what the page keeps once (measured: 24 listeners more by the 60th, none after)
   for (let v = 1; v <= 60; v++) await readAgain(v);
   const start = await alive(page);
   for (let v = 61; v <= 160; v++) await readAgain(v);
@@ -157,7 +146,6 @@ test('the document viewer: documents opened and closed 40 times leave nothing be
   await openDashboard(page, tasksServer, 'standard', { tab: 'list' });
   const viewer = page.locator('#doc-viewer');
   const base = addressOf(page);
-  // Opened from a link, in place (no load of the page), then closed: one document, then the other
   const cycle = async () => {
     for (const n of [1, 2]) {
       await follow(page, `${base}${base.includes('?') ? '&' : '?'}doc=docs/${n === 1 ? 'one' : 'two'}.md`);
@@ -184,8 +172,6 @@ for (const tab of ['kanban', 'list', 'graph', 'progress', 'agents', 'project'] a
     test.setTimeout(120_000);
     const data = loadFixture('standard');
     await openDashboard(page, tasksServer, data, { tab });
-    // Progress, Agents and the project's tab show no task's name; the board, the List and the graph do (a hidden
-    // board asks atm for none since it is paged, ATM-1240)
     const named = ['kanban', 'list', 'graph'].includes(tab);
     for (let n = 1; n <= 10; n++) await refreshWithNewData(page, tasksServer, data, n, named);
     const start = await alive(page);

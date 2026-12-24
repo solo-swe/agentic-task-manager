@@ -1,6 +1,3 @@
-//! Which part of a list of tasks is read (ATM-1220): its order, where the page starts and how many it holds, so the
-//! dashboard loads only what it shows. The list's total, before the page is cut, comes with it.
-
 use std::cmp::Reverse;
 use std::collections::HashSet;
 
@@ -31,7 +28,6 @@ pub enum TaskOrder {
     Phase,
 }
 
-/// Every order, as a query names it.
 const ORDER_NAMES: [(&str, TaskOrder); 8] = [
     ("key", TaskOrder::Key),
     ("recently_updated", TaskOrder::RecentlyUpdated),
@@ -43,8 +39,6 @@ const ORDER_NAMES: [(&str, TaskOrder); 8] = [
     ("phase", TaskOrder::Phase),
 ];
 
-/// Where a task comes by its key: its number, else (before task keys) its ID read as a prefix and a number (`T-2`
-/// before `T-10`), as the page orders them.
 fn key_place(t: &Task) -> (u64, String, u64) {
     if let Some(n) = t.number() {
         return (n, String::new(), 0);

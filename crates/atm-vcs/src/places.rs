@@ -1,13 +1,9 @@
-//! Where commits are (ATM-1165, ADR-017 §2): for each, a branch that holds it, whether the base branch holds it, and the
-//! first tag that does; read for many commits at once, by three runs of `git name-rev`, whatever their number.
-
 use std::collections::HashMap;
 
 use atm_common::{BranchName, CommitSha, Result, TagName};
 
 use crate::GitVcs;
 
-/// Commits git is given on one command line: under Windows' 32,767 characters with full SHAs.
 const COMMITS_PER_RUN: usize = 400;
 
 /// Where one commit is, as the repository's refs hold it now.
@@ -21,11 +17,9 @@ pub struct CommitPlace {
     pub release: Option<TagName>,
 }
 
-/// The refs a run of `git name-rev` names commits by.
 enum RefSet<'a> {
     Branches,
     Tags,
-    /// One branch, local or `origin`'s.
     Base(&'a BranchName),
 }
 
@@ -42,8 +36,6 @@ impl RefSet<'_> {
     }
 }
 
-/// The ref a name-rev answer names, without its path from the ref (`~2`, `^0`, `~1^2`) and without the namespace git
-/// may put before it (`tags/`, `heads/`, `remotes/`); none for `undefined`.
 fn ref_of(answer: &str) -> Option<&str> {
     if answer == "undefined" {
         return None;
@@ -56,8 +48,6 @@ fn ref_of(answer: &str) -> Option<&str> {
     (!name.is_empty()).then_some(name)
 }
 
-/// The commits of a name-rev's output (`<commit as given> <name>`, a line each), each with its name; a commit git
-/// doesn't have is left out of the output (`Could not get object …`, on stderr), so out of the answer.
 fn parse_names(output: &str) -> HashMap<String, Option<String>> {
     output
         .lines()
@@ -67,8 +57,6 @@ fn parse_names(output: &str) -> HashMap<String, Option<String>> {
 }
 
 impl GitVcs {
-    /// Each commit's name among `refs`, by the commit as given: `None` when none of them holds it; a commit git
-    /// doesn't have isn't in the answer.
     fn names_among(
         &self,
         commits: &[CommitSha],
@@ -79,7 +67,6 @@ impl GitVcs {
         for chunk in commits.chunks(COMMITS_PER_RUN) {
             let mut args: Vec<&str> = vec!["name-rev"];
             args.extend(patterns.iter().map(String::as_str));
-            // A commit is hexadecimal digits (`CommitSha`), never an option
             args.extend(chunk.iter().map(CommitSha::as_str));
             out.extend(parse_names(&self.step(&args, false)?));
         }

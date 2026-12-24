@@ -3,8 +3,6 @@ import { workspacesPage } from '../../src/lib/address';
 import type { MenuItem } from '../../src/lib/context-menus';
 import { projectWorkspaceItems, type ProjectMenuDeps } from '../../src/lib/workspaces/project-menu';
 
-// A project's workspace items (ATM-845, docs/workspaces-sidebar-design.md §5.3): the workspaces' changes and reads a
-// fake's, recording what they were asked
 function fake(over: Partial<ProjectMenuDeps> = {}) {
   const calls: string[] = [];
   const deps: ProjectMenuDeps = {
@@ -38,7 +36,6 @@ const find = (list: MenuItem[], id: string) => {
   const flat = list.flatMap((i) => [i, ...(i.items ?? [])]);
   return flat.find((i) => i.id === id)!;
 };
-/** Run an item, and wait for what it started */
 async function choose(list: MenuItem[], id: string, deps: ProjectMenuDeps) {
   find(list, id).run();
   await vi.waitFor(() => expect(deps.changed).toHaveBeenCalled());

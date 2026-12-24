@@ -5,8 +5,6 @@
   import Icon from '../ui/Icon.svelte';
   import { noteFirstLine, type RoundNote } from './page';
 
-  // A round's own note (ATM-1115), folded to its first line until opened: in the Overview's list under the description,
-  // and under the Diffs bar for the round shown
   let {
     note,
     label,
@@ -17,14 +15,11 @@
     onopen,
   }: {
     note: RoundNote;
-    /** What it is, first on its line ("Round 3") */
     label: string;
-    /** Who wrote it and when, after the label */
     facts?: string;
     id?: string;
     tasks?: TaskLinks;
     readText?: (path: string) => Promise<string | null>;
-    /** A link in it to a document of the project */
     onopen: (ref: DocumentRef) => void;
   } = $props();
 

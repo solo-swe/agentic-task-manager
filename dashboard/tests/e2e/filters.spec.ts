@@ -18,8 +18,6 @@ test.describe('filters', () => {
   test("buttons are generated from the data, in the vocabulary's order and with its labels", async ({ page }) => {
     const labels = (group: string) =>
       page.locator(`.filter-btn[data-filter="${group}"] .filter-label`).allTextContents();
-    // The project's phases, read as sprints (not migrated yet): the open ones, then the closed one (all done)
-    // No "All" chip (T-323): nothing selected is all; a group with a selection gets "clear"
     expect(await labels('sprint')).toEqual(['Phase 1', 'Phase 2', 'Phase 0']);
     expect(await labels('type')).toEqual(['Feature', 'Bugfix', 'Test', 'Infra', 'Docs', 'Refactor', 'Polish']);
     expect(await labels('status')).toEqual(['To Do', 'In Progress', 'In Review', 'Blocked', 'Done', 'Skipped']);
@@ -51,7 +49,6 @@ test.describe('filters', () => {
     await filterButton(page, 'sprint', 'Phase 2').click();
     await filterButton(page, 'type', 'test').click();
     await filterButton(page, 'sprint', 'all').click();
-    // Grouped by sprint (T-323): the open phase 2 first, the finished phase 0 last
     expect(await visibleCardIds(page)).toEqual(['T-009', 'T-003']);
   });
 
@@ -88,7 +85,6 @@ test.describe('filters', () => {
     await expect(page.locator('.task-card')).toHaveCount(0);
     await expect(page.locator('#phases')).toContainText('No tasks match current filters');
     await expect(matchCount(page)).toHaveText('0 of 12 tasks');
-    // The graph says so when it is shown (it is drawn only then, T-525)
     await closeFilters(page);
     await page.locator('#tab-graph').click();
     await expect(page.locator('#dep-graph')).toContainText('No tasks match current filters');
@@ -119,7 +115,6 @@ test('with many sprints, the Sprint filter lists the open ones; a toggle shows t
   page,
   tasksServer,
 }) => {
-  // Phases 0–7 finished (closed sprints), 8 in progress, 9 to do (planned)
   const status = (phase: number) => (phase < 8 ? 'done' : phase === 8 ? 'in_progress' : 'todo');
   const tasks = Array.from({ length: 10 }, (_, phase) => ({
     id: `T-${phase}`,
@@ -133,7 +128,7 @@ test('with many sprints, the Sprint filter lists the open ones; a toggle shows t
   await openFilters(page);
   const sprints = page.locator('.filter-btn[data-filter="sprint"]');
   const toggle = page.locator('#filter-closed-sprints');
-  await expect(sprints).toHaveCount(2); // Phase 8, Phase 9
+  await expect(sprints).toHaveCount(2);
   await expect(toggle).toHaveText('+ 8 closed');
 
   await toggle.click();
@@ -142,7 +137,6 @@ test('with many sprints, the Sprint filter lists the open ones; a toggle shows t
   await filterButton(page, 'sprint', 'Phase 2').click();
   await expect(matchCount(page)).toHaveText('1 of 10 tasks');
 
-  // Collapsed again, the selected closed sprint stays (with the group's "clear"); the choice is remembered
   await toggle.click();
   await expect(sprints).toHaveCount(4);
   await expect(toggle).toHaveText('+ 7 closed');
@@ -169,7 +163,7 @@ test.describe('filter counts', () => {
 
   test('counts follow the selections in the other groups, not their own', async ({ page }) => {
     await filterButton(page, 'sprint', 'Phase 1').click();
-    await expect(count(page, 'sprint', 'Phase 2')).toHaveText('4'); // its own group: unchanged
+    await expect(count(page, 'sprint', 'Phase 2')).toHaveText('4');
     await expect(count(page, 'type', 'feature')).toHaveText('2');
     await expect(count(page, 'status', 'todo')).toHaveText('1');
   });
@@ -189,7 +183,6 @@ test.describe('filter counts', () => {
     await expect(filterButton(page, 'type', 'feature')).toHaveAccessibleName('Feature, 3 tasks');
     await expect(filterButton(page, 'sprint', 'Phase 1')).toHaveAccessibleName('Phase 1, 4 tasks');
     await expect(filterButton(page, 'status', 'blocked')).toHaveAccessibleName('Blocked, 1 task');
-    // "clear" says what it brings back
     await filterButton(page, 'status', 'blocked').click();
     await expect(filterButton(page, 'status', 'all')).toHaveAccessibleName('All statuses, 12 tasks');
     await expect(filterButton(page, 'type', 'feature')).toHaveAttribute('aria-pressed', 'false');
@@ -217,7 +210,6 @@ test.describe('search and Filters in the title bar (T-323)', () => {
     await expect(page.locator('#filter-panel')).toBeHidden();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(page.locator('#filters-badge')).toHaveCount(0);
-    // No filter row: search and the button sit in the title bar
     await expect(page.locator('.topbar #task-search')).toBeVisible();
     await expect(page.locator('.topbar #filters-toggle')).toBeVisible();
 
@@ -231,13 +223,11 @@ test.describe('search and Filters in the title bar (T-323)', () => {
     const chips = page.locator('.filter-chip');
     await expect(chips).toHaveText(['Sprint: Phase 1, Phase 2', 'Type: Test']);
     await expect(matchCount(page)).toHaveText('1 of 12 tasks');
-    // The badge counts what narrows the board within its sprints: the Sprint choice is the scope bar's
     await expect(page.locator('#filters-badge')).toHaveText('1');
     await chips.filter({ hasText: 'Sprint' }).getByRole('button', { name: 'Clear Sprint filter' }).click();
     await expect(chips).toHaveText(['Type: Test']);
     await expect(matchCount(page)).toHaveText('2 of 12 tasks');
 
-    // Escape closes it, and so does a click outside
     await page.keyboard.press('Escape');
     await expect(page.locator('#filter-panel')).toBeHidden();
     await toggle.click();
@@ -246,7 +236,6 @@ test.describe('search and Filters in the title bar (T-323)', () => {
   });
 
   test('"/" focuses the search; Clear filters keeps the sprint', async ({ page }) => {
-    // Once the page has loaded: a key pressed before it mounts is lost (CI's runner is slower)
     await expect(page.locator('.task-card').first()).toBeVisible();
     await page.keyboard.press('/');
     await expect(page.locator('#task-search')).toBeFocused();
@@ -267,17 +256,14 @@ test.describe('search and Filters in the title bar (T-323)', () => {
     await openFilters(page);
     await expect(filterButton(page, 'type', 'feature').locator('.filter-count')).toHaveText('1');
 
-    // atm's search (ATM-1214): every word has to match, in the name or description; NOT leaves out, * is a prefix
     await page.locator('#task-search').fill('editor keyboard');
     await expect.poll(() => visibleCardIds(page)).toEqual(['T-008']);
     await page.locator('#task-search').fill('editor NOT keyboard');
     await expect.poll(() => visibleCardIds(page)).toEqual(['T-005', 'T-009']);
     await page.locator('#task-search').fill('publ*');
     await expect.poll(() => visibleCardIds(page)).toEqual(['T-011']);
-    // A key or ID typed whole finds its task
     await page.locator('#task-search').fill('t-002');
     await expect.poll(() => visibleCardIds(page)).toEqual(['T-002']);
-    // A text that isn't a search says why, and keeps nothing
     await page.locator('#task-search').fill('name:editor');
     await expect(page.locator('#task-search-refused')).toContainText(':');
     await expect(page.locator('#task-search')).toHaveAttribute('aria-invalid', 'true');

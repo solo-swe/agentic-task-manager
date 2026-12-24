@@ -18,13 +18,10 @@ fn data(status: Status, author: Option<&str>, reviewers: &[&str]) -> ReviewData 
     }
 }
 
-/// A time as the tests write it
 fn at(text: &str) -> Instant {
     Instant::parse(text).expect("a time")
 }
 
-/// A review of `data`, referred to as CR-1, with one chain: a published comment by `top` at minute 0, and replies by
-/// `replies` at the minutes after
 fn talked(data: ReviewData, top: &str, replies: &[&str]) -> ReviewModel {
     let comment = |n: usize, by: &str| Comment {
         content: CommentContent {
@@ -58,20 +55,17 @@ fn talked(data: ReviewData, top: &str, replies: &[&str]) -> ReviewModel {
     })
 }
 
-/// ATM-606: what a review waits on the user for: its decision or round, or an answer they haven't answered yet
 #[test]
 fn a_review_waits_on_you_for_its_decision_or_for_an_answer_since_you_last_wrote() {
     let ana = Actor::named("Ana");
     let agent = Some("claude:a");
     let (review, answered) = (Some(WaitReason::Review), Some(WaitReason::Answered));
     for (case, talk, expected) in [
-        // Its decision is yours: whatever was written
         (
             "open, you its reviewer",
             talked(data(Status::Waiting, agent, &["Ana"]), "Ana", &[]),
             review,
         ),
-        // Sent back, the agent answered you after your comment
         (
             "sent back, answered",
             talked(
@@ -81,7 +75,6 @@ fn a_review_waits_on_you_for_its_decision_or_for_an_answer_since_you_last_wrote(
             ),
             answered,
         ),
-        // ...and you answered back: nothing new
         (
             "sent back, you wrote last",
             talked(
@@ -91,7 +84,6 @@ fn a_review_waits_on_you_for_its_decision_or_for_an_answer_since_you_last_wrote(
             ),
             None,
         ),
-        // Someone else's review: you never wrote in it and aren't named
         (
             "not yours",
             talked(
@@ -101,25 +93,21 @@ fn a_review_waits_on_you_for_its_decision_or_for_an_answer_since_you_last_wrote(
             ),
             None,
         ),
-        // A draft waits on no one, even one naming you
         (
             "a draft naming you",
             talked(data(Status::Draft, agent, &["Ana"]), "claude:a", &[]),
             None,
         ),
-        // A live review you wrote in, answered by its agent: its decision is yours anyway
         (
             "live, answered",
             talked(data(Status::Live, agent, &["Ana"]), "Ana", &["claude:a"]),
             review,
         ),
-        // Your own review: the comments of others on it
         (
             "your own, commented on",
             talked(data(Status::Waiting, Some("Ana"), &["Bo"]), "Bo", &[]),
             answered,
         ),
-        // Decided: nothing waits, answered or not
         (
             "approved",
             talked(
@@ -139,7 +127,6 @@ fn a_review_waits_on_you_for_its_decision_or_for_an_answer_since_you_last_wrote(
     }
 }
 
-/// A draft is its author's alone: someone else's draft answers no one
 #[test]
 fn a_draft_reply_is_no_answer() {
     let ana = Actor::named("Ana");
@@ -161,7 +148,6 @@ fn a_review_needs_its_reviewers_while_open_and_its_author_once_sent_back() {
     for (status, author, reviewers, expected) in [
         (Status::Waiting, Some("claude:a"), &["Ana"][..], true),
         (Status::Waiting, Some("claude:a"), &["Bo"][..], false),
-        // No reviewers named: anyone but the author
         (Status::Waiting, Some("claude:a"), &[][..], true),
         (Status::Waiting, Some("Ana"), &[][..], false),
         (Status::Waiting, None, &[][..], true),
@@ -186,7 +172,6 @@ fn a_review_needs_its_reviewers_while_open_and_its_author_once_sent_back() {
     }
 }
 
-/// Of many reviews, those waiting on you, the longest waiting first, each with why; none of none
 #[test]
 fn the_reviews_waiting_on_you_come_longest_waiting_first() {
     let ana = Actor::named("Ana");

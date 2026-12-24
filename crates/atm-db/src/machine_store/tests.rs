@@ -1,11 +1,8 @@
-//! What every backend promises, each case run on both: the file one in a test's own state folder.
-
 use atm_common::test_dir::TestDir;
 use atm_common::{Error, Instant, Machine, MachineHost, MachineId};
 
 use super::{FileMachineStore, MACHINES_FILE, MachineStore, MemoryMachineStore};
 
-/// Each backend, empty, and what keeps it alive (the file one's folder).
 fn backends() -> Vec<(&'static str, Box<dyn MachineStore>, Option<TestDir>)> {
     let dir = TestDir::new();
     vec![

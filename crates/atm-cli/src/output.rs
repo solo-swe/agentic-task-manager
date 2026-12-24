@@ -1,8 +1,3 @@
-//! How atm prints for people (docs/cli-output-design.md, T-488): the same words to a terminal and to a pipe, with
-//! styles and lines cut to the width only on a terminal. Styles follow `--color` (auto, always, never); `auto` is
-//! color on a terminal unless `NO_COLOR` is set or `TERM` is `dumb` (anstream's rules, as clap's help has them).
-//! Agents run atm with standard output piped, so they get plain text, uncut, which the CLI suite checks.
-
 use std::sync::OnceLock;
 
 use anstyle::{AnsiColor, Effects, Style};
@@ -14,7 +9,6 @@ pub use process::init;
 /// `--color`: when atm styles its output.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
 pub enum ColorMode {
-    // No doc comments: clap would show them, and the help in its long form (the flag's own help names the values)
     #[default]
     Auto,
     Always,
@@ -30,7 +24,6 @@ struct Settings {
 static SETTINGS: OnceLock<Settings> = OnceLock::new();
 
 impl ColorMode {
-    /// What anstream makes of it.
     pub(crate) fn choice(self) -> anstream::ColorChoice {
         match self {
             Self::Auto => anstream::ColorChoice::Auto,
@@ -81,8 +74,7 @@ pub fn err(text: &str) {
 
 #[cfg(test)]
 thread_local! {
-    /// What this test's thread wrote to standard output and to standard error, not yet taken
-    static PRINTED: std::cell::RefCell<(String, String)> = const { std::cell::RefCell::new((String::new(), String::new())) };
+        static PRINTED: std::cell::RefCell<(String, String)> = const { std::cell::RefCell::new((String::new(), String::new())) };
 }
 
 /// What the test printed on standard output and on standard error since it last asked, taken.
@@ -91,8 +83,6 @@ pub fn printed() -> (String, String) {
     PRINTED.with_borrow_mut(std::mem::take)
 }
 
-/// The SGR parameters atm's own styles use (bold, dim, italic, underline and their ends, the 16 colors and the
-/// default one, the reset): nothing that hides, blinks or moves text.
 fn own_sgr(params: &str) -> bool {
     params.split(';').all(|p| {
         matches!(
@@ -115,7 +105,6 @@ pub fn clean(text: &str) -> std::borrow::Cow<'_, str> {
     clean_styled(text, settings().color)
 }
 
-/// [`clean`], keeping atm's own styles when `styles` is on.
 fn clean_styled(text: &str, styles: bool) -> std::borrow::Cow<'_, str> {
     let keep = |c: char| {
         (c == '\n' || c == '\t' || !c.is_control()) && !atm_common::quote::invisible_format(c)
@@ -152,7 +141,6 @@ pub fn paint(style: Style, text: &str) -> String {
     painted(style, text, settings().color)
 }
 
-/// [`paint`], when `styles` is on: `text` in `style` (none for an empty text or a plain style).
 fn painted(style: Style, text: &str, styles: bool) -> String {
     if styles && !text.is_empty() && style != Style::new() {
         format!("{style}{text}{style:#}")
@@ -302,7 +290,6 @@ pub struct Table {
     right: Vec<usize>,
 }
 
-/// The narrowest a cut column gets.
 const MIN_CUT: usize = 16;
 
 impl Table {
@@ -358,7 +345,6 @@ impl Table {
                     .unwrap_or(0)
             })
             .collect();
-        // A column empty in every row takes no room
         let used: Vec<bool> = widths.iter().map(|w| *w > 0).collect();
         if let (Some(width), Some(cut)) = (width, self.cut.filter(|c| *c < columns)) {
             let others: usize = widths

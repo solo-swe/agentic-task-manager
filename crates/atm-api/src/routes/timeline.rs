@@ -1,14 +1,3 @@
-//! A project's timeline and All projects' (docs/timeline-design.md §4, ATM-816): what happened in a window of time, and
-//! what is planned in it, one atm-lib read each (`timeline`). Read only, under the read routes' checks.
-//!
-//! | Method | Resource | Does |
-//! |---|---|---|
-//! | GET | `projects/<p>/timeline?from=&to=&bucket=` | the project's events in the window, task events per `day` or `week` with a bucket |
-//! | GET | `<w>/timeline?from=&to=` | each project's sprints and releases in the window (All projects') |
-//!
-//! `from` and `to` are dates (`2026-11-30`) or times; without them, the last 30 days. *Now* is to the minute, so a
-//! sprint or review still going changes the answer (and its `ETag`) once a minute, not on every poll.
-
 use atm_common::Instant;
 use atm_lib::Workspace;
 use atm_lib::timeline::{self, Bucket, Window, window_of};
@@ -21,13 +10,11 @@ use super::query::Query;
 use super::{error_response, etag, not_modified, now_in, now_of, ok_json, stamped, unchanged};
 use crate::send_error;
 
-/// `now`, to the minute
 fn to_the_minute(now: Instant) -> Instant {
     let seconds = now.unix_seconds();
     Instant::from_unix_seconds(seconds - seconds.rem_euclid(60))
 }
 
-/// The window and the bucket a query names, or why not
 fn window_and_bucket(query: &Query, now: Instant) -> atm_common::Result<(Window, Option<Bucket>)> {
     let window = window_of(
         Some(query.parameter("from")),
@@ -38,7 +25,6 @@ fn window_and_bucket(query: &Query, now: Instant) -> atm_common::Result<(Window,
     Ok((window, bucket))
 }
 
-/// The answer, tagged by what it holds (a poll of it unchanged is a 304), stamped `now`
 fn tagged<T: Serialize>(answer: &T, request: &HeaderMap, now: Instant) -> Response {
     let tag = etag(answer);
     if unchanged(request, &tag) {
@@ -47,7 +33,6 @@ fn tagged<T: Serialize>(answer: &T, request: &HeaderMap, now: Instant) -> Respon
     ok_json(&stamped(answer, now), Some(&tag))
 }
 
-/// `GET …/projects/<p>/timeline?from=&to=&bucket=`: the project's timeline in the window
 pub(super) fn get_timeline(project: &Member, query: &Query, request: &HeaderMap) -> Response {
     let now = to_the_minute(now_of(project));
     let (window, bucket) = match window_and_bucket(query, now) {
@@ -63,8 +48,6 @@ pub(super) fn get_timeline(project: &Member, query: &Query, request: &HeaderMap)
     }
 }
 
-/// `GET <w>/timeline?from=&to=`: each of the workspace's projects there with its sprints and releases in the window;
-/// one that can't be read, or is missing, is left out
 pub(super) fn get_all_timeline(
     workspace: &Workspace,
     query: &Query,

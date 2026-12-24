@@ -1,7 +1,3 @@
-//! A review's comments (ADR-018 §3, §4.1): chains, each a thread at one [`Anchor`]. A draft is a comment like any
-//! other, kept in its chain with its state `Draft` and shown to its author only, so whatever asks the review (the page,
-//! the approval rule, a command) sees one list of chains with nothing joined in from elsewhere (CR-467 c9).
-
 use atm_common::review::{ChainId, CommentId};
 use atm_common::{Actor, Error, Instant, ProjectPath, Result};
 

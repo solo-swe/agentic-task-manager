@@ -1,6 +1,3 @@
-//! A project of its parts, in the atm it runs in: its clock and environment (its runtime's), actor, version control
-//! and reviews, and a change made through it.
-
 use std::sync::{Arc, Mutex};
 
 use atm_common::project_config::STORE_KEY;
@@ -29,9 +26,6 @@ fn a_project_in_memory_has_no_folder_and_no_maintenance_and_says_its_store_is_in
     assert!(project.store_maintenance().is_none());
 }
 
-/// A project's task store is the one its configuration names, opened through its runtime's registry (ATM-1181):
-/// the default store when it names none, holding both collections (ADR-020), a view of each; another by its key; a
-/// key no implementation is registered under refused, naming the project's config file
 #[test]
 fn a_projects_store_is_the_one_its_configuration_names() {
     use atm_common::{Collection, ConfigValues, ProjectConfig};
@@ -66,7 +60,6 @@ fn a_projects_store_is_the_one_its_configuration_names() {
         refused.ends_with("config: the store \"cloud\" isn't one atm knows (json-git, other)"),
         "{refused}"
     );
-    // Nowhere on disk: the refusal as the registry says it
     let nowhere = ProjectConfig::of(ConfigValues::of(&[(STORE_KEY, "cloud")]).unwrap());
     assert_eq!(
         super::open_store(&nowhere, &stores)
@@ -154,8 +147,6 @@ fn a_change_gives_back_its_value_and_a_failed_one_writes_nothing() {
     assert!(project.store_mut().get_task(&id("T-2")).unwrap().is_none());
 }
 
-/// ATM-1079: a change writes the local record with the task data, its claims moving the project's stamp; a failed
-/// change writes neither, and an error the change deferred comes back once both are written
 #[test]
 fn a_change_writes_the_local_record_with_the_tasks_or_neither() {
     let mut project = bare();
@@ -196,7 +187,6 @@ fn a_change_writes_the_local_record_with_the_tasks_or_neither() {
     assert!(project.local_record().read().claim(&id("T-3")).is_some());
 }
 
-/// A project's subscription is told of its local record's changes as of its tasks', until dropped
 #[test]
 fn a_projects_subscription_is_told_of_its_local_records_changes() {
     let mut project = bare();
@@ -219,9 +209,6 @@ fn a_projects_subscription_is_told_of_its_local_records_changes() {
     drop(subscription);
 }
 
-/// A project holds both collections (ADR-019), each a store of its own, and works on one at a time: a change on the
-/// inbox is the inbox's alone, it goes back to its tasks as they were, and a copy of the project on another working
-/// copy's tasks has no other collection
 #[test]
 fn a_project_works_on_one_collection_at_a_time_and_a_copy_on_other_tasks_has_only_its_own() {
     use atm_common::Collection;

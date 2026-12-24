@@ -1,5 +1,3 @@
-//! A project's root in a repository with a submodule, made with git for real.
-
 use std::fs;
 use std::path::Path;
 
@@ -9,7 +7,6 @@ use atm_fs::git::Git;
 
 use super::project_root;
 
-/// ATM-583: in a submodule, the project is the superproject's, unless the submodule is an atm project itself
 #[test]
 fn in_a_submodule_the_root_is_the_superprojects_unless_it_has_its_own_tasks() {
     let run = |args: &[&str], cwd: &Path| {
@@ -45,13 +42,11 @@ fn in_a_submodule_the_root_is_the_superprojects_unless_it_has_its_own_tasks() {
     assert_eq!(project_root(&root.join("lib"), &git), root);
     assert_eq!(project_root(&root.join("lib/deeper"), &git), root);
     assert_eq!(project_root(&root, &git), root);
-    // A submodule with a task folder of its own is a project of its own
     fs::create_dir(root.join("lib").join(TASK_DIR)).unwrap();
     assert_eq!(
         project_root(&root.join("lib/deeper"), &git),
         root.join("lib")
     );
-    // A repository nobody includes stays its own root, task folder or not
     assert_eq!(
         project_root(sub.path(), &git),
         atm_common::pathtext::real(sub.path())

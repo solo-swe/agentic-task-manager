@@ -1,8 +1,3 @@
-//! What a form may change, and who adds or moves an inbox item, is atm-lib's and its tests' (`edit::form`, `inbox`);
-//! the checks before a change reaches the route (Host, Origin, session token, JSON, its size) are `serve_request`'s.
-//! Here, on fixtures: the paths the routes take, which route each method and resource reach, what each writes as the
-//! user and answers, and the status of each refusal, nothing written.
-
 use atm_lib::MemoryStore;
 use atm_lib::inbox::{self, Listing};
 use atm_lib::runtime::MemoryRuntime;
@@ -79,7 +74,6 @@ fn only_a_projects_tasks_a_task_and_its_status_take_changes() {
     }
 }
 
-/// Each method and resource to its route, or 405 for a resource there is, 404 for one there isn't
 #[test]
 fn a_method_and_resource_reach_their_route() {
     for (method, resource, routed) in [
@@ -138,7 +132,6 @@ fn a_method_and_resource_reach_their_route() {
     }
 }
 
-/// The task data of a project keyed `APP`, with task T-1, its inbox empty.
 fn app() -> MemoryStore {
     project_with(
         &json!([{"id": "T-1", "name": "One", "status": "todo"}]),
@@ -146,7 +139,6 @@ fn app() -> MemoryStore {
     )
 }
 
-/// The items of `p1`'s inbox: their IDs, texts and states.
 fn items(fixture: &MemoryRuntime) -> Value {
     let page = inbox::list(
         &fixture.member("p1").project().unwrap(),
@@ -165,8 +157,6 @@ fn items(fixture: &MemoryRuntime) -> Value {
     )
 }
 
-/// The page adds an inbox item, as the user (only a person adds to a project's own inbox), and moves it: discarded
-/// with why, restored; each answers the item, 201 or 200, never kept
 #[test]
 fn an_inbox_item_is_added_and_moved_as_the_user() {
     let fixture = MemoryRuntime::of(app());
@@ -196,9 +186,8 @@ fn an_inbox_item_is_added_and_moved_as_the_user() {
     }
 }
 
-/// What the routes or atm-lib refuse of an addition or a move: its status, and nothing written
 #[test]
-#[allow(clippy::too_many_lines)] // reason: one table, a row per case
+#[allow(clippy::too_many_lines, reason = "one table, a row per case")]
 fn an_addition_or_a_move_refused_is_its_status_and_writes_nothing() {
     let fixture = MemoryRuntime::of(app());
     let open = send_to(
@@ -211,7 +200,6 @@ fn an_addition_or_a_move_refused_is_its_status_and_writes_nothing() {
     let before = (items(&fixture), stored(&fixture));
     let status = |key: &str| format!("{TASKS}/{key}/status");
     for (method, path, body, refused) in [
-        // The tasks' collection isn't added to from the page
         (
             Method::POST,
             TASKS.to_string(),
@@ -230,7 +218,6 @@ fn an_addition_or_a_move_refused_is_its_status_and_writes_nothing() {
             json!({"collection": "sprints", "text": "x"}),
             StatusCode::BAD_REQUEST,
         ),
-        // An unknown field (deny_unknown_fields), a missing one, a list
         (
             Method::POST,
             TASKS.to_string(),
@@ -261,7 +248,6 @@ fn an_addition_or_a_move_refused_is_its_status_and_writes_nothing() {
             json!({"status": "discarded", "why": "x"}),
             StatusCode::BAD_REQUEST,
         ),
-        // Restoring an open item, injecting from the page, a status the inbox hasn't
         (
             Method::PUT,
             status(&open),
@@ -286,7 +272,6 @@ fn an_addition_or_a_move_refused_is_its_status_and_writes_nothing() {
             json!({"status": "done"}),
             StatusCode::BAD_REQUEST,
         ),
-        // A task of the tasks has no status moved here; an item there isn't
         (
             Method::PUT,
             status("T-1"),
@@ -329,7 +314,6 @@ fn an_addition_or_a_move_refused_is_its_status_and_writes_nothing() {
     }
 }
 
-/// As the user at the machine: 200 with the task as edited and what changed, never kept
 #[test]
 fn an_edit_writes_as_the_user_and_answers_the_task() {
     let fixture = MemoryRuntime::of(project());
@@ -356,8 +340,6 @@ fn an_edit_writes_as_the_user_and_answers_the_task() {
     assert_eq!(unchanged.unstamped()["changed"], json!([]));
 }
 
-/// ATM-1246: an undo takes the task's last change back as the user, a redo makes it again, each answering the task and
-/// which change it was; nothing to undo is 404, a body with anything in it 400
 #[test]
 fn an_undo_and_a_redo_answer_the_task_and_the_change() {
     let fixture = MemoryRuntime::of(project());
@@ -382,8 +364,6 @@ fn an_undo_and_a_redo_answer_the_task_and_the_change() {
     assert_eq!(stored(&fixture)["name"], json!("Renamed"));
 }
 
-/// A method the path doesn't take, a body it doesn't, what atm-lib refuses, a task or project there isn't: each its
-/// status, and nothing written
 #[test]
 fn what_is_refused_is_its_status_and_writes_nothing() {
     let fixture = MemoryRuntime::of(project());
@@ -457,8 +437,6 @@ fn what_is_refused_is_its_status_and_writes_nothing() {
     assert_eq!(stored(&fixture), before);
 }
 
-/// An inbox item is edited by its key through the same route (ADR-020), under the inbox's policy: a decided item is
-/// refused (403), an open one edited
 #[test]
 fn an_inbox_item_is_edited_while_open() {
     let items = project_with(

@@ -1,6 +1,3 @@
-//! The merge of review files in ADR-018's format (CR-520): `comments.md` chain by chain and comment by comment,
-//! `review.md` field by field, and the refusal of a side an older atm wrote against one of this format.
-
 use atm_common::review::{ChainId, CommentId, ReviewId, Status, Takeover};
 use atm_common::{Actor, Instant, ObjectId, ProjectPath, TaskHandle};
 use atm_vcs::{LineNumber, LineOrigin};
@@ -47,7 +44,6 @@ fn live_on(line: u32) -> Anchor {
     })
 }
 
-/// Chain `id`, on line 3 of src/a.rs not committed yet, begun by Ann's `first` at `minute`
 fn chain(id: &str, first: &str, minute: u32) -> Chain {
     Chain {
         id: ChainId(id.into()),
@@ -66,7 +62,6 @@ fn text(chains: &[Chain]) -> String {
     comments::write(chains, &[], false)
 }
 
-/// `comments.md` merged, read back: its chains and the conflicts
 fn merged(base: &[Chain], ours: &[Chain], theirs: &[Chain]) -> (Vec<Chain>, Vec<String>) {
     let (merged, conflicts) = merge_comments(&text(base), &text(ours), &text(theirs)).unwrap();
     (comments::read(&merged).chains, conflicts)
@@ -247,7 +242,6 @@ fn lines_atm_cant_read_are_kept_from_both_branches_once() {
     assert_eq!(comments::read(&merged).chains.len(), 1);
 }
 
-/// An older atm's comments: one chain, as it wrote them
 fn older_comments() -> String {
     comments_md::write(&comments_md::CommentsFile {
         chains: vec![atm_common::review::Chain {
@@ -278,10 +272,8 @@ fn comments_of_two_formats_are_refused_and_an_older_base_is_no_base() {
             "{refused}"
         );
     }
-    // Both older: merged as an older atm merged them; one older and one empty, the same
     let (both, _) = merge_comments("", &older, "").unwrap();
     assert_eq!(comments_md::read(&both).chains.len(), 1);
-    // Both converted since their base: nothing in the base is shared, so nothing reads as deleted
     let (chains, _) = merged(&[], &[chain("t1", "c1", 1)], &[chain("t2", "c2", 2)]);
     let (with_older_base, _) = merge_comments(
         &older,
@@ -292,7 +284,6 @@ fn comments_of_two_formats_are_refused_and_an_older_base_is_no_base() {
     assert_eq!(comments::read(&with_older_base).chains, chains);
 }
 
-/// A review of ATM-1 opened at 10:00, as `review.md` has it once `change` changed its record
 fn review_md(change: impl FnOnce(&mut ReviewRecord)) -> String {
     let id = ReviewId("0193a1b2-0000-7000-8000-000000000abc".into());
     let base = ObjectId::parse(&"a1".repeat(20)).unwrap();
@@ -318,7 +309,6 @@ fn review_md(change: impl FnOnce(&mut ReviewRecord)) -> String {
     format::write(&record).unwrap().review_md
 }
 
-/// What a merged `review.md` holds: its title, status, worker's name, referenced tasks, summary and update time
 fn shown(text: &str) -> (String, String, Option<String>, Vec<String>, String, Instant) {
     let (fields, summary) = format::header_fields(text).unwrap();
     let field = |key: &str| fields.get(key).and_then(|v| v.as_str()).map(str::to_owned);
@@ -377,7 +367,6 @@ fn a_header_field_is_what_one_branch_changed_and_what_both_changed_the_later_one
             at(30)
         )
     );
-    // Taken back on this branch since the base had it taken: the field gone is the change
     let taken = review_md(|r| {
         r.data_mut().worker = Some(Takeover {
             by: ann(),
@@ -387,7 +376,6 @@ fn a_header_field_is_what_one_branch_changed_and_what_both_changed_the_later_one
     });
     let merged = merge_review(&taken, &base, &taken).unwrap();
     assert_eq!(shown(&merged).2, None);
-    // Changed on both, ours later: ours
     let earlier = review_md(|r| {
         r.data_mut().status = Status::Approved;
         r.data_mut().updated = at(10);
@@ -434,7 +422,6 @@ fn headers_of_two_formats_or_one_that_isnt_a_header_are_refused() {
             "{refused}"
         );
     }
-    // Of this format, but a field of the wrong kind
     let broken = current.replace("number = 7", "number = \"seven\"");
     assert!(merge_review("", &current, &broken).is_err());
     assert!(merge_review("", &broken, &current).is_err());

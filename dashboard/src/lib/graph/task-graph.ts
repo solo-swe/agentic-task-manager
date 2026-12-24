@@ -1,6 +1,3 @@
-// The dependency graph's own read (ATM-1224): each task's node as atm serves it, what the graph and its filters read of
-// the task's view and nothing more, rather than every task loaded into the page. The page's search and filters run
-// on the nodes as they run on tasks: a node reads as a task holding only those fields.
 import type { GraphNode, TaskGraph } from '$generated/api';
 import { browserFetch, graphUrl, type Fetch } from '../api/http';
 import type { Task } from '../types';

@@ -1,6 +1,3 @@
-// The Help page's topics (ATM-964, docs/settings-page-design.md §4): the Help text's `##` headings, each a topic with
-// the text under it, after an introduction, the text before the first. The introduction's "Jump to:" line goes: the
-// topics' list beside the text is where to jump from.
 import { slug } from './compmd';
 
 /** A topic of the Help text: its heading's slug (as its old anchor, `#the-task-details`), its title and its text */
@@ -13,7 +10,6 @@ export interface HelpTopic {
 /** The introduction's slug and title: the text before the first heading */
 export const INTRODUCTION = { slug: 'introduction', title: 'Introduction' } as const;
 
-/** The introduction's text without its "Jump to:" paragraph */
 function withoutJumpTo(text: string): string {
   return text
     .split(/\n{2,}/)

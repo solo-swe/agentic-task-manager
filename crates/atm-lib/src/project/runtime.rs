@@ -1,8 +1,3 @@
-//! What a project has of the atm it runs in (ADR-013 §5, ATM-929): its clock, its environment, the machine's processes
-//! (ATM-954), the stores of what atm keeps for its user (ATM-959: the workspaces, the review watches'; never
-//! the state folder they are in), the projects its workspaces list and opening them, and what it has read of them.
-//! Narrower than [`crate::AtmRuntime`], which implements it, so a project reaches nothing else of the runtime.
-
 use std::sync::Arc;
 
 use atm_common::{

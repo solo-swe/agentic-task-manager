@@ -1,13 +1,9 @@
-// The review page's fixture (ATM-1114): one review, CR-7, as atm serves its page, and the files its rounds' sides are
-// read from. Typed with atm's own types (ATM-1199), so a field atm sends and the fixture lacks fails to compile here.
-
 import type { ReviewPage, ShownChain, ShownComment, ViewFile } from '$generated/api';
 
 /** `n` lines, `line N` each, except where `change` gives another text */
 export const lines = (n: number, change: (i: number) => string | null = () => null) =>
   Array.from({ length: n }, (_, i) => change(i + 1) ?? `line ${i + 1}`).join('\n') + '\n';
 
-/** What round 2 made of line `i` of src/app.rs: line 5 the total, every fourth line upper case, the rest as they were */
 const changedTo = (i: number) => (i === 5 ? 'let total = 0;' : i % 4 === 0 ? `LINE ${i}` : null);
 
 /** A Rust file whose diff is long enough to scroll: round 2 changed its line 5 and every fourth line (40, 60, 80…) */

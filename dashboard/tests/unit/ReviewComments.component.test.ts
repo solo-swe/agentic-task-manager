@@ -3,9 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ReviewComments from '../../src/lib/reviews/ReviewComments.svelte';
 import { chain } from './review-components.helpers';
 
-// A review page's comments on its files (lib/reviews/ReviewComments.svelte, ATM-745): every chain on a file, filtered,
-// each with its link to where it was made; the review's own are the conversation's, never listed here too (CR-487
-// c2). CompMD doesn't load here (its fallback text shows)
 const loadCompmd = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
 

@@ -1,7 +1,3 @@
-//! ATM-1251: what a page of tasks is ordered and filtered by, indexed by the page lens. Each order sidedb answers is
-//! atm-lib's own (`TaskOrder::sort` the oracle); labels and components are found by their elements; the status's ID
-//! and kind are derived; the rank the store writes follows the vocabulary.
-
 use std::collections::HashSet;
 
 use atm_common::task_page::TaskOrder;
@@ -9,7 +5,6 @@ use sidedb::{Change, CountQuery, Order};
 
 use super::*;
 
-/// Tasks of every kind, with and without a priority, labels, components and each time, one waiting on another
 fn page_document() -> Value {
     let task = |n: u8, status: &str, extra: Value| {
         let mut t = json!({
@@ -57,7 +52,6 @@ fn page_document() -> Value {
     })
 }
 
-/// The numbers of the tasks sidedb lists in `order`
 fn listed_in(store: &SidedbStore<InMemoryRepository>, order: TaskOrder) -> Vec<u64> {
     let keys = schema::order_keys(order).expect("an order sidedb answers");
     numbers(store, &Query::kind(schema::TASK).order(Order::by(keys)))
@@ -79,7 +73,6 @@ fn numbers(store: &SidedbStore<InMemoryRepository>, query: &Query) -> Vec<u64> {
         .collect()
 }
 
-/// The numbers of the tasks in `order` as atm-lib sorts them
 fn sorted_in(store: &SidedbStore<InMemoryRepository>, order: TaskOrder) -> Vec<u64> {
     let vocab = store.vocabulary().unwrap();
     let ready: HashSet<atm_common::TaskId> =
@@ -118,7 +111,6 @@ fn a_page_is_filtered_by_labels_and_components_elements_and_the_statuss_id_and_k
         ),
         [1, 2, 4]
     );
-    // No label: none written, or an empty list
     assert_eq!(numbers(&store, &task().empty("labels")), [3, 5, 6, 7, 8]);
     assert_eq!(
         numbers(&store, &task().eq("components", "dashboard")),
@@ -150,8 +142,6 @@ fn a_page_is_filtered_by_labels_and_components_elements_and_the_statuss_id_and_k
     );
 }
 
-/// The rank is the store's to keep right: a wrong one (written by another atm, or before the vocabulary changed) is
-/// written again by the next change, and a reordered vocabulary rewrites the tasks whose rank moved
 #[test]
 fn the_rank_follows_the_vocabulary_and_a_wrong_one_is_written_again() {
     let mut store = store_of(&page_document());
@@ -168,7 +158,6 @@ fn the_rank_follows_the_vocabulary_and_a_wrong_one_is_written_again() {
         sorted_in(&store, TaskOrder::Priority),
         "task 5's rank written again"
     );
-    // P3 first: task 2 (P3) leads, the tasks with none (the default, P2) keep their place
     store
         .change(&mut |work| {
             let mut info = serde_json::to_value(work.record.info()).unwrap();
@@ -187,9 +176,6 @@ fn the_rank_follows_the_vocabulary_and_a_wrong_one_is_written_again() {
     assert_eq!(priority[0], 2);
 }
 
-// ATM-1254: the store's lazy reads
-
-/// The settings, tasks by ID and the tasks naming one are read without the item snapshot, and are what it holds
 #[test]
 fn the_lazy_reads_are_the_snapshots_without_reading_it() {
     let store = store_of(&page_document());
@@ -211,7 +197,6 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
             .filter_map(Task::number)
             .collect()
     };
-    // Task 1 is related to by 5 and duplicated by 7; task 4 is depended on by 3; task 2 by none
     let (named_1, named_4, named_2) = (naming(1), naming(4), naming(2));
     let page = store
         .task_page(&query(Some(TaskOrder::Key), 0, Some(2)))
@@ -222,7 +207,6 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
     assert_eq!(named_4, [3]);
     assert_eq!(named_2, Vec::<u64>::new());
     assert_eq!(page.ids, [id(1), id(2)]);
-    // What the snapshot holds
     assert_eq!(settings, store.record().unwrap().with_tasks(Vec::new()));
     let held = |n| store.get_task(&id(n)).unwrap().unwrap().clone();
     assert_eq!(
@@ -233,8 +217,6 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
     assert_eq!(store.read_tasks(&[]).unwrap().unwrap(), Vec::<Task>::new());
 }
 
-/// A view of one collection reads its own: an inbox item read lazily is the inbox view's, marked as the store's record
-/// marks it, never the tasks view's
 #[test]
 fn a_views_lazy_reads_are_its_collections() {
     let mut store = store_of(&page_document());
@@ -280,7 +262,6 @@ fn a_views_lazy_reads_are_its_collections() {
         numbers(inbox.tasks_naming(&id(1)).unwrap().unwrap()),
         [item]
     );
-    // Each view's settings, as its record has them
     assert_eq!(
         inbox.settings_record().unwrap().unwrap().info(),
         inbox.record().unwrap().info()
@@ -291,12 +272,9 @@ fn a_views_lazy_reads_are_its_collections() {
     );
 }
 
-// ATM-1252: the store's page answer
-
 use crate::page_query::{ElementFilter, SprintFilter, TaskIdPage, TaskPageQuery};
 use atm_common::task_page::{ListCount, PageSize, TaskPage};
 
-/// A query of the tasks, in `order`, from `start`, `size` of them
 fn query(order: Option<TaskOrder>, start: u32, size: Option<u32>) -> TaskPageQuery {
     TaskPageQuery {
         page: TaskPage {
@@ -308,7 +286,6 @@ fn query(order: Option<TaskOrder>, start: u32, size: Option<u32>) -> TaskPageQue
     }
 }
 
-/// The page's task numbers, its total and its kinds (todo, active, done) and those of no kind
 fn answered(
     store: &SidedbStore<InMemoryRepository>,
     q: &TaskPageQuery,
@@ -338,12 +315,10 @@ fn a_page_is_ordered_cut_and_counted_by_sidedb() {
         answered(&store, &query(Some(TaskOrder::Key), 0, Some(3))),
         Some((vec![1, 2, 3], 8, [4, 2, 2], 0))
     );
-    // From the 3rd, by priority: P0 (3, 5), P1 (1, 8), P2 (4, 6, 7), P3 (2)
     assert_eq!(
         answered(&store, &query(Some(TaskOrder::Priority), 3, Some(3))).map(|a| a.0),
         Some(vec![8, 4, 6])
     );
-    // Past the end, and a page of none: the total still counted
     assert_eq!(
         answered(&store, &query(Some(TaskOrder::Key), 20, Some(3))),
         Some((vec![], 8, [4, 2, 2], 0))
@@ -352,7 +327,6 @@ fn a_page_is_ordered_cut_and_counted_by_sidedb() {
         answered(&store, &query(None, 0, Some(0))).map(|a| (a.0, a.1)),
         Some((vec![], 8))
     );
-    // No order: the store's, the order tasks were added in
     assert_eq!(
         answered(&store, &query(None, 0, None)).map(|a| a.0),
         Some((1..=8).collect())
@@ -367,7 +341,6 @@ fn a_pages_filters_are_atm_libs() {
         f(&mut q);
         answered(&store, &q).map(|a| a.0)
     };
-    // A label, or none (No label): an empty list is none
     assert_eq!(
         with(&|q| q.labels = ElementFilter {
             values: vec![label("ui")],
@@ -382,7 +355,6 @@ fn a_pages_filters_are_atm_libs() {
         }),
         Some(vec![3, 6])
     );
-    // The effective priority: P2 is the default, so the tasks with none are P2's
     assert_eq!(
         with(&|q| q.priorities = vec![atm_common::PriorityId::parse("P2").unwrap()]),
         Some(vec![4, 6, 7])
@@ -396,7 +368,6 @@ fn a_pages_filters_are_atm_libs() {
         with(&|q| q.statuses = vec![atm_common::StatusId::parse("in_progress").unwrap()]),
         Some(vec![4, 8])
     );
-    // A sprint, and the backlog
     assert_eq!(
         with(&|q| q.sprints = Some(SprintFilter {
             sprints: vec![atm_common::SprintId::parse("S1").unwrap()],
@@ -411,7 +382,6 @@ fn a_pages_filters_are_atm_libs() {
         })),
         Some(vec![3, 4, 5, 6, 7, 8])
     );
-    // Ready (3 waits on 4, in progress), and blocked (waiting), in the board's order
     assert_eq!(
         with(&|q| {
             q.ready = true;
@@ -420,12 +390,10 @@ fn a_pages_filters_are_atm_libs() {
         Some(vec![5, 7, 2])
     );
     assert_eq!(with(&|q| q.blocked = true), Some(vec![3]));
-    // The tasks named
     assert_eq!(
         with(&|q| q.only = Some(vec![id(2), id(6)])),
         Some(vec![2, 6])
     );
-    // The inbox's: none here
     let inbox = TaskPageQuery {
         collection: Collection::Inbox,
         ..query(None, 0, None)
@@ -433,8 +401,6 @@ fn a_pages_filters_are_atm_libs() {
     assert_eq!(answered(&store, &inbox).map(|a| a.1), Some(0));
 }
 
-/// What sidedb can't answer exactly is atm-lib's to page: `Phase`, a sprint the project doesn't spell so, readiness the
-/// rules judge, a rank not written yet
 #[test]
 fn a_page_sidedb_cant_answer_exactly_is_none() {
     let mut store = store_of(&page_document());
@@ -455,7 +421,6 @@ fn a_page_sidedb_cant_answer_exactly_is_none() {
     let ranked = || query(Some(TaskOrder::Priority), 0, None);
     assert!(answered(&store, &sprint(true)).is_some());
     assert!(answered(&store, &ready()).is_some());
-    // Task 7 in "s1", which atm-lib reads as S1; and waiting on another project's task
     store
         .change(&mut |work| {
             let task = work
@@ -477,7 +442,6 @@ fn a_page_sidedb_cant_answer_exactly_is_none() {
         answered(&store, &query(Some(TaskOrder::Key), 0, None)).is_some(),
         "the rest is answered"
     );
-    // A rank not written (an item from before the page lens)
     assert!(answered(&store, &ranked()).is_some());
     let item = store.read().unwrap().tasks.items.item_of(&id(5)).unwrap();
     store

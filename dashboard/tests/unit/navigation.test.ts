@@ -13,12 +13,6 @@ import {
   type TabHistory,
 } from '../../src/lib/navigation';
 
-// Moving between addresses (lib/navigation.ts, T-429): through the router the layout hands in, else the browser's
-// history (the fake page of node-browser.ts); the address written last is the current one until the router arrives.
-// In the app, through a tab's own history it is handed (a fake here; the app's tabs with it:
-// navigation.integration.test.ts)
-
-/** A router that records where it was sent and keeps its own entry state */
 function fakeRouter(state: EntryState = {}) {
   const went: [string, { replace: boolean; state: EntryState }][] = [];
   const backs: number[] = [];
@@ -30,7 +24,6 @@ function fakeRouter(state: EntryState = {}) {
   return { router, went, backs };
 }
 
-/** Navigation's module state is its own: a fresh copy per test */
 async function fresh() {
   vi.resetModules();
   return import('../../src/lib/navigation');
@@ -48,7 +41,6 @@ describe('without a router (the browser’s history)', () => {
     expect(currentAddress()).toBe('/projects/abc/list?task=T-1');
     navigate('/board', { replace: true });
     expect([location.pathname, history.length]).toEqual(['/board', before + 1]);
-    // Replaced, the entry keeps where it was reached from and the entry before it, and nothing else of its state
     expect(entryState()).toEqual({ atmFrom: '/', atmPrev: '/' });
   });
 
@@ -96,7 +88,6 @@ describe('with the layout’s router', () => {
       ['/projects/abc', { replace: false, state: { atmFrom: '/', atmPrev: '/' } }],
       ['/projects/abc/graph', { replace: true, state: { atmDocument: true } }],
     ]);
-    // The router hasn't moved the location yet: the address is the one written
     expect(nav.currentAddress()).toBe('/projects/abc/graph');
     expect(nav.entryState()).toEqual({ atmDocumentDepth: 1 });
     nav.arrived();
@@ -142,7 +133,6 @@ describe('with the layout’s router', () => {
   });
 });
 
-// Where an entry was reached from (ATM-686): what a review's back button goes back to and names
 describe('where an entry was reached from', () => {
   it('a push remembers the page before, one step back', () => {
     navigate('/projects/abc/kanban');
@@ -161,7 +151,6 @@ describe('where an entry was reached from', () => {
     navigate('/projects/abc/reviews/CR-1');
     navigate('/projects/abc/reviews/CR-1?task=ATM-12');
     expect(backEntry()).toEqual({ address: '/projects/abc/kanban', steps: 2 });
-    // The details closed (replacing the entry) and another round chosen: still the board, three back
     navigate('/projects/abc/reviews/CR-1', { replace: true });
     navigate('/projects/abc/reviews/CR-1?round=2');
     expect(backEntry()).toEqual({ address: '/projects/abc/kanban', steps: 3 });
@@ -184,12 +173,10 @@ describe('where an entry was reached from', () => {
     expect(originOf('/a?y=2', '/a?x=1', { atmFrom: '/z' })).toEqual({ atmFrom: '/z', atmSteps: 2 });
     expect(originOf('/a?y=2', '/a?x=1', { atmFrom: '/z', atmSteps: 2 })).toEqual({ atmFrom: '/z', atmSteps: 3 });
     expect(originOf('/a?y=2', '/a', {})).toEqual({});
-    // A review's sub-tabs are its one page
     expect(originOf('/p/reviews/CR-1/diffs', '/p/reviews/CR-1', {})).toEqual({});
   });
 });
 
-/** A tab's history, faked: its entries and the one shown, as the app's tabs keep them, and what it was asked */
 class FakeTabHistory implements TabHistory {
   entries: HistoryEntry[];
   at = 0;
@@ -222,11 +209,9 @@ class FakeTabHistory implements TabHistory {
   }
 }
 
-/** An element with an ID, faked: where it is scrolled */
 const scrolled = (id: string, top = 0, left = 0) => ({ id, scrollTop: top, scrollLeft: left });
 type ScrollElement = ReturnType<typeof scrolled>;
 
-/** The page, faked: the elements with an ID it holds, as the scroll memo asks for them */
 function page(...elements: ScrollElement[]) {
   const doc = {
     querySelectorAll: (selector: string) => (selector === '[id]' ? elements : []),
@@ -236,9 +221,7 @@ function page(...elements: ScrollElement[]) {
   return doc;
 }
 
-// ATM-694: in the app, a step goes into the active tab's own history; the page's own entry is always replaced
 describe('a tab’s own history (the app)', () => {
-  /** A fresh navigation module on `tabs`, with a router whose entry is the last one sent, arriving at once */
   async function app(tabs: FakeTabHistory) {
     const nav = await fresh();
     const { router, went } = fakeRouter();
@@ -264,7 +247,6 @@ describe('a tab’s own history (the app)', () => {
     const state = { atmFrom: '/projects/abc/kanban', atmPrev: '/projects/abc/kanban', atmDocument: true };
     expect(tabs.entries.at(-1)).toEqual({ address: '/projects/abc/reviews/CR-7', state });
     expect(went).toEqual([['/projects/abc/reviews/CR-7', { replace: true, state }]]);
-    // Written, until the router has arrived
     expect(nav.currentAddress()).toBe('/projects/abc/reviews/CR-7');
   });
 
@@ -329,7 +311,6 @@ describe('a tab’s own history (the app)', () => {
     expect(went).toHaveLength(1);
   });
 
-  // ATM-696: closing what is open over a page goes Back when the entry before is that page; else it is replaced
   it('closing what is open over the page under it goes Back to it; else its entry is replaced by the page', async () => {
     const tabs = new FakeTabHistory('/projects/p/kanban');
     const { nav } = await app(tabs);
@@ -342,7 +323,6 @@ describe('a tab’s own history (the app)', () => {
     expect(alone.entries.map((e) => e.address)).toEqual(['/projects/p/kanban']);
   });
 
-  // ATM-890: what takes a step elsewhere (a frozen tab) is offered each step, never a replace or a fresh one
   it('a step taken elsewhere goes nowhere here; a replace and a fresh step are never offered', async () => {
     const tabs = new FakeTabHistory('/board');
     const { nav, went } = await app(tabs);
@@ -371,7 +351,6 @@ describe('the scroll an entry keeps', () => {
     expect(memo.across).toEqual({ top: 0, left: 5 });
     expect(memo.still).toBeUndefined();
     expect(Object.keys(memo)).toHaveLength(20);
-    // The page's document by default
     expect(scrollOf()).toEqual(memo);
   });
 
@@ -382,7 +361,6 @@ describe('the scroll an entry keeps', () => {
     const doc = page(late);
     restoreScroll({ late: { top: 40, left: 2 }, gone: { top: 9, left: 9 } }, doc as unknown as Document);
     expect([late.scrollTop, late.scrollLeft]).toEqual([40, 2]);
-    // Redrawn at the top meanwhile: put back after the second frame
     late.scrollTop = 0;
     frames.shift()!();
     expect(late.scrollTop).toBe(0);

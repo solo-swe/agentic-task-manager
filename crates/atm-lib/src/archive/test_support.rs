@@ -1,5 +1,3 @@
-//! What the archive's tests share: a project on the in-memory store with tasks in both files, at a fixed time.
-
 use atm_common::{Task, TaskId};
 use atm_db::MemoryStore;
 use serde_json::{Map, Value};
@@ -7,13 +5,10 @@ use serde_json::{Map, Value};
 use crate::project::Project;
 use crate::runtime::MemoryRuntime;
 
-/// The tests' now: 2026-05-01T08:00:00Z, so the default 14 days kept reach back to 2026-04-17
 pub(super) const NOW: &str = "2026-05-01T08:00:00Z";
 
-/// Finished long before [`NOW`]
 pub(super) const OLD: &str = "2020-01-01T00:00:00Z";
 
-/// Finished the day before [`NOW`]: within any days kept
 pub(super) const RECENT: &str = "2026-04-30T00:00:00Z";
 
 fn tasks_of(tasks: &Value) -> Vec<Task> {
@@ -25,7 +20,6 @@ fn tasks_of(tasks: &Value) -> Vec<Task> {
         .collect()
 }
 
-/// A project with `tasks`, `archived` and `meta`, at [`NOW`]
 pub(super) fn project_with(tasks: &Value, archived: &Value, meta: &Value) -> Project {
     let store = MemoryStore::new(
         tasks_of(tasks),
@@ -36,7 +30,6 @@ pub(super) fn project_with(tasks: &Value, archived: &Value, meta: &Value) -> Pro
     MemoryRuntime::of(store).at_iso(NOW).open("p1")
 }
 
-/// A project with `tasks` on a store that needs no archive (as the sidedb store), at [`NOW`]
 pub(super) fn project_needing_no_archive(tasks: &Value) -> Project {
     let store = MemoryStore::new(tasks_of(tasks), Vec::new(), &Map::new())
         .unwrap()
@@ -44,27 +37,22 @@ pub(super) fn project_needing_no_archive(tasks: &Value) -> Project {
     MemoryRuntime::of(store).at_iso(NOW).open("p1")
 }
 
-/// A project with `tasks` and `archived`, and nothing in its meta
 pub(super) fn project(tasks: &Value, archived: &Value) -> Project {
     project_with(tasks, archived, &Value::Object(Map::new()))
 }
 
-/// These IDs, as the archive reports them
 pub(super) fn ids(names: &[&str]) -> Vec<Option<TaskId>> {
     names.iter().map(|n| Some(task_id(n))).collect()
 }
 
-/// These IDs, as a command takes them
 pub(super) fn task_ids(names: &[&str]) -> Vec<TaskId> {
     names.iter().map(|n| task_id(n)).collect()
 }
 
-/// A task's ID, for the tests
 pub(super) fn task_id(id: &str) -> TaskId {
     TaskId::parse(id).expect("a task ID")
 }
 
-/// The IDs of the tasks in the project's file, or its archive
 pub(super) fn working_ids(p: &Project) -> Vec<Option<TaskId>> {
     p.store()
         .list_tasks()
@@ -83,7 +71,6 @@ pub(super) fn archived_ids(p: &Project) -> Vec<Option<TaskId>> {
         .collect()
 }
 
-/// The project's `meta` as stored now
 pub(super) fn meta(p: &Project) -> Value {
     serde_json::to_value(p.store().record().unwrap()).unwrap()["meta"].clone()
 }

@@ -1,8 +1,3 @@
-//! Sprints and the backlog (docs/sprints-and-releases-design.md §3.1): list, add,
-//! edit, start, close and delete sprints (`meta.sprints`), move tasks between sprints and the backlog, list the
-//! backlog. Each write is one store change; a task's sprint changes only through `Task::set_sprint`, which keeps its
-//! history.
-
 use std::collections::BTreeMap;
 
 use atm_common::quote::quoted;
@@ -26,10 +21,6 @@ pub use views::{
 };
 pub(crate) use views::{planned_vocabulary, task_sprint};
 
-/// The vocabulary of a collection that has sprints (ADR-019): every change to sprints, or to a task's, reads it.
-///
-/// # Errors
-/// A vocabulary that can't be read; `Refused` for a collection without sprints (the inbox).
 fn sprints_vocabulary(record: &ProjectRecord) -> Result<Vocabulary> {
     let vocab = Vocabulary::of_record(record)?;
     vocab
@@ -95,8 +86,6 @@ pub fn sprint_destination(
         .or_else(|_| sprint_named(project, text).map(SprintDestination::Sprint))
 }
 
-/// What is said when a destination is one of the words an option doesn't take (only a caller of the library can give
-/// one: an option reads such a word as a sprint's name).
 fn not_taken(option: &str, to: &SprintDestination) -> Error {
     invalid(format!("{option} doesn't take {to}"))
 }
@@ -113,12 +102,10 @@ impl std::fmt::Display for SprintDestination {
     }
 }
 
-/// A refusal of what was asked (exit code 2).
 fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
 
-/// No such sprint (exit code 2).
 fn not_found(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
@@ -131,19 +118,15 @@ fn is_finished(kind: Option<Kind>) -> bool {
     matches!(kind, Some(Kind::Done | Kind::Skipped))
 }
 
-/// "is" or "are", "it" or "them": the words for one task or several.
 fn one_or_many<'a>(n: usize, one: &'a str, many: &'a str) -> &'a str {
     if n == 1 { one } else { many }
 }
 
-/// `now`'s (month, day, hour, minute) in the local time zone, for sprints named by the time.
 fn local_time(now: Instant) -> (i64, i64, i64, i64) {
     let (_, month, day, hour, minute) = now.local_civil();
     (month, day, hour, minute)
 }
 
-/// A generated name for a new sprint at `now`, none of `taken`; `seed` (the project's `ATM_SEED`) makes it the same
-/// every time, for atm's own tests.
 fn new_name(vocab: &Vocabulary, taken: &[String], now: Instant, seed: Option<&str>) -> String {
     generate_sprint_name(vocab.sprint_names, taken, local_time(now), seed)
 }
@@ -159,8 +142,6 @@ pub struct SprintOverview {
     pub review_pending: usize,
 }
 
-/// The sprints with their tasks' counts: those the store keeps (`kept`, the sidedb store's aggregates), else counted
-/// from `tasks`.
 fn sprint_overview(
     vocab: &Vocabulary,
     tasks: &[&Task],
@@ -193,7 +174,6 @@ fn sprint_overview(
         .collect()
 }
 
-/// Every sprint name in use: the sprints, and the sprints tasks in either file name or named.
 fn taken_names(vocab: &Vocabulary, record: &ProjectRecord, archived: &[Task]) -> Vec<String> {
     let mut names: Vec<String> = vocab.sprints.iter().map(sprint_id).collect();
     for task in record.tasks().iter().chain(archived) {
@@ -219,8 +199,6 @@ pub struct SprintEdit {
 }
 
 impl SprintEdit {
-    /// The edit made on `sprint`, its release checked to be one of the project's first. Returns the names of the
-    /// fields changed, in the task file's words.
     fn apply(self, sprint: &mut Sprint, vocab: &Vocabulary) -> Result<Vec<String>> {
         if let Some(release) = self.release.set_value() {
             vocab.known_release(release)?;
@@ -241,7 +219,6 @@ impl SprintEdit {
     }
 }
 
-/// Whether a task is in no sprint; a finished one only with `finished`.
 fn in_backlog(vocab: &Vocabulary, task: &Task, finished: bool) -> bool {
     task.sprint().is_none() && (finished || !task.is_finished(vocab))
 }
@@ -294,7 +271,6 @@ pub fn backlog_tasks(project: &Project, finished: bool) -> Result<(Vec<Task>, Vo
     Ok((tasks, vocab.clone()))
 }
 
-/// The place among the project's sprints of the one called `name`, or an error naming the sprints.
 fn sprint_place(vocab: &Vocabulary, name: &SprintId) -> Result<usize> {
     let name = name.as_str();
     vocab
@@ -312,15 +288,12 @@ fn sprint_place(vocab: &Vocabulary, name: &SprintId) -> Result<usize> {
         })
 }
 
-/// Store the change's sprints, and check the project's settings as they are now.
 fn store_sprints(work: &mut ChangeData, sprints: &[Sprint]) -> Result<()> {
     work.record.set_sprints(sprints);
     Vocabulary::of_record(&work.record)?;
     Ok(())
 }
 
-/// A name for a new sprint: the one given, else one generated at `now` ([`new_name`], with `seed`); refused when
-/// taken or not one a sprint may have.
 fn checked_name(
     vocab: &Vocabulary,
     given: Option<&SprintId>,
@@ -358,9 +331,6 @@ pub fn sprint_name(text: &str) -> Result<SprintId> {
     SprintId::parse(name)
 }
 
-/// A new name for a sprint, checked (ATM-665): at most [`MAX_SPRINT_NAME`] characters, shell-safe, and none of the
-/// words the loop and `sprint move --to` take (`backlog`, `new`, `active`, `next`), which the sprint could never be
-/// named by.
 fn usable_name(name: &str) -> Result<()> {
     if name.chars().count() > MAX_SPRINT_NAME {
         return Err(invalid(format!(
@@ -459,7 +429,6 @@ pub struct SprintRename {
     pub reports: usize,
 }
 
-/// A task's sprint and its history entries named `from` take the name `to`; whether any did.
 fn rename_in_task(task: &mut Task, from: &SprintId, to: &SprintId) -> bool {
     task.rename_sprint(from, to)
 }
@@ -491,7 +460,6 @@ pub fn rename_sprint(
             )));
         }
         let archived = work.archive()?.tasks().to_vec();
-        // Another sprint's name, or one tasks' histories keep from a sprint deleted since: their records would merge
         let same_sprint = |n: &str| n.to_lowercase() == from.to_lowercase();
         if let Some(taken) = taken_names(&vocab, &work.record, &archived)
             .into_iter()
@@ -572,19 +540,16 @@ pub fn start_sprint(project: &mut Project, name: &SprintId) -> Result<Sprint> {
     })
 }
 
-/// Whether the task is in the sprint (names compare case-insensitively).
 fn in_sprint(task: &Task, id: &SprintId) -> bool {
     task.sprint().is_some_and(|s| s.is_named(id.as_str()))
 }
 
-/// The task's history entries for the sprint.
 fn history_in<'t>(task: &'t Task, id: &SprintId) -> Vec<&'t HistoryEntry> {
     task.sprint_history()
         .filter(|e| e.sprint().is_some_and(|s| s.is_named(id.as_str())))
         .collect()
 }
 
-/// Whether the task joined the sprint after it started: its last history entry for it begins after the start (SR-2.5).
 fn added_mid_sprint(task: &Task, sprint: &Sprint) -> bool {
     let entries = history_in(task, sprint.id());
     let start = sprint.started_at();
@@ -610,7 +575,6 @@ pub struct SprintClosure {
     pub was_active: bool,
 }
 
-/// A task's ID as messages and a sprint's report write it: empty for a task without one.
 fn id_text(task: &Task) -> String {
     task.id().map(ToString::to_string).unwrap_or_default()
 }
@@ -653,7 +617,7 @@ fn move_task(
 /// # Errors
 /// An unknown or closed sprint, a task in it in progress, batch tasks not reviewed, unfinished tasks and no
 /// `carry_to`, a target that can't take them.
-#[allow(clippy::too_many_lines)] // reason: one step per rule
+#[allow(clippy::too_many_lines, reason = "one step per rule")]
 pub fn close_sprint(
     project: &mut Project,
     name: &SprintId,
@@ -679,8 +643,6 @@ pub fn close_sprint(
         let own = indices_in_sprint(record, &id);
         let own_archived: Vec<&Task> = archived.iter().filter(|t| in_sprint(t, &id)).collect();
         let task = |i: &usize| &record.tasks()[*i];
-        // A task in progress is carried with the rest, its claim with it (ATM-1161: a claim never refuses)
-        // Batch tasks wait for the end-of-sprint review (SR-4.4): /atm-close-sprint reviews them, then --reviewed
         let pending: Vec<usize> = own
             .iter()
             .copied()
@@ -760,7 +722,6 @@ pub fn close_sprint(
             task.pass_sprint_review();
             task.touch(actor.as_ref(), when);
         }
-        // The new sprint, if any, came after the closing one: its position didn't change
         let was_active = sprint.state() == SprintState::Active;
         sprints[at].close(when, &report);
         let closed = sprints[at].clone();
@@ -810,9 +771,7 @@ pub fn delete_sprint(
         let kind = |t: &Task| t.kind(&vocab);
         let task = |i: &usize| &record.tasks()[*i];
         let own = indices_in_sprint(record, &id);
-        // A task in progress moves with the rest, its claim with it (ATM-1161)
         let unfinished: Vec<usize> = own.iter().copied().filter(|i| !is_finished(kind(task(i)))).collect();
-        // Its history: tasks that finished in it (archived ones too), or were in it and moved on
         let mut history: Vec<String> =
             task_ids_of(&own.iter().copied().filter(|i| !unfinished.contains(i)).collect::<Vec<_>>(), record);
         let id_or_none = |t: &Task| t.id().map_or_else(|| "None".into(), ToString::to_string);
@@ -847,7 +806,6 @@ pub fn delete_sprint(
                 quoted(id.as_str())
             )));
         }
-        // With --force, the finished tasks still in it move too, so no task names a sprint that is gone
         let moving = if force { own.clone() } else { unfinished };
         let moved = moving.iter().map(|i| record.tasks()[*i].id().cloned()).collect();
         for i in &moving {
@@ -859,8 +817,6 @@ pub fn delete_sprint(
     })
 }
 
-/// The sprint (`None`, the backlog) `atm sprint move --to` means for the task. `new` isn't a word `--to` takes: it
-/// names a sprint, as any other text.
 fn move_target(
     vocab: &Vocabulary,
     task: &Task,
@@ -873,8 +829,6 @@ fn move_target(
             .map(|s| Some(s.id().clone()))
             .ok_or_else(|| invalid("no sprint is active (atm sprint start <name>)")),
         SprintDestination::Next => {
-            // The first planned sprint after the task's own (for a task in the backlog or a closed sprint: the first
-            // planned sprint)
             let current = vocab.sprint_of(task);
             let start = current
                 .and_then(|c| {
@@ -928,7 +882,6 @@ pub fn move_tasks(
             let at = crate::lookup::task_at(work, task_id)?;
             let task = work.record.tasks()[at].clone();
             let kind = task.kind(&vocab);
-            // A task in progress moves too, its claim with it (ATM-1161)
             if let Some(Kind::Done | Kind::Skipped) = kind {
                 return Err(invalid(format!(
                     "{task_id} is {}: finished work stays in the sprint it was done in",

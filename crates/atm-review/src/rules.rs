@@ -1,7 +1,3 @@
-//! Who may do what to a review, and when (docs/code-review-design.md §3.2's state diagram, §3.4's resolving), above any
-//! [`ReviewStore`], so every store keeps the same rules. A review's decision (approve, request changes) is a
-//! reviewer's: for an agent's review, the user's (I23); agents comment and reply.
-
 use atm_common::{Error, Result};
 
 use crate::code_review::{
@@ -35,7 +31,6 @@ fn refused(message: impl Into<String>) -> Error {
     Error::Refused(message.into())
 }
 
-/// Comment `id` of `review`, published, with its chain.
 fn published<'r>(
     review: &'r ReviewModel,
     id: &CommentId,
@@ -49,7 +44,6 @@ fn published<'r>(
         .ok_or_else(|| Error::NotFound(format!("no comment {id}")))
 }
 
-/// Comment `id` of `review`, a draft of `by`'s.
 fn own_draft(review: &ReviewModel, id: &CommentId, by: &Actor) -> Result<CommentContent> {
     review
         .chains()
@@ -125,8 +119,6 @@ pub fn may_edit(id: &CommentId, author: &Actor, kind: CommentKind, by: &Actor) -
 /// Which of those it isn't, in the words the page shows.
 pub fn check_anchor(review: &ReviewModel, anchor: &Anchor) -> Result<()> {
     let reference = &review.identity().reference;
-    // A live review has no rounds (ATM-1123): its comments are on the working copy, made on none; every other review's
-    // are made on one of its rounds
     let on = match anchor.round {
         None if is_live_review(review) => None,
         None => {
@@ -145,7 +137,6 @@ pub fn check_anchor(review: &ReviewModel, anchor: &Anchor) -> Result<()> {
             }
         },
     };
-    // Lines run forwards from line 1 (ATM-670, audit R4: (5, 3) panicked the page that placed the comment)
     if let Some((first, last)) = anchor.lines
         && (first == 0 || last < first)
     {
@@ -153,8 +144,6 @@ pub fn check_anchor(review: &ReviewModel, anchor: &Anchor) -> Result<()> {
             "a comment's lines run from the first to the last, from line 1: not {first}-{last}"
         )));
     }
-    // A path has no control character: comments.md's heading carries it, so a newline in it could add a heading or a
-    // comment of its own (ATM-658, I31)
     if let Some(path) = &anchor.path {
         if path.chars().any(char::is_control) {
             return Err(Error::Invalid(
@@ -162,14 +151,12 @@ pub fn check_anchor(review: &ReviewModel, anchor: &Anchor) -> Result<()> {
                     .into(),
             ));
         }
-        // A live review's file, any the working copy has: version control's to say, where it is anchored
         let Some((on, round)) = on else {
             return Ok(());
         };
         if on.content.version.commit().is_some() {
             return Ok(());
         }
-        // A view of round N holds the files rounds up to N changed (a renamed file's old path too: its old side)
         let up_to: Vec<_> = review
             .rounds()
             .iter()
@@ -233,7 +220,6 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         self.store.review(reference)
     }
 
-    /// `review`'s data, changed by `change`, given to the store ([`change_data`]).
     fn change_data(
         &mut self,
         review: &ReviewModel,
@@ -242,7 +228,6 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         change_data(self.store, review, change)
     }
 
-    /// Starts a chain on `review` at `placed` with a published comment of `kind`, by `by` ([`start_chain`]).
     fn start_chain(
         &mut self,
         review: &ReviewModel,
@@ -254,7 +239,6 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         start_chain(self.store, review, placed, kind, body, by)
     }
 
-    /// A chain about the whole review, resolved at once by `by` ([`record`]).
     fn record(&mut self, review: &ReviewModel, body: &str, by: &Actor) -> Result<()> {
         record(self.store, review, body, by).map(|_| ())
     }
@@ -299,7 +283,6 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         self.apply(&review, &next)
     }
 
-    /// What `next` says of the review's status, written.
     fn apply(&mut self, review: &ReviewModel, next: &Transition) -> Result<()> {
         next.status.map_or(Ok(()), |status| {
             self.change_data(review, |data| data.status = status)
@@ -514,7 +497,6 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
     ) -> Result<ChainRevision> {
         let review = self.open(reference)?;
         let (chain, found) = published(&review, comment)?;
-        // A reply is resolved with its chain's first comment; a poke has nothing to resolve
         if chain.first.content.id != found.id || found.kind == CommentKind::Poke {
             return Err(Error::Invalid(format!(
                 "{comment} is a reply: resolve the comment it belongs to ({})",
@@ -586,7 +568,6 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         review_next(&review, &event, by).map(|_| ())
     }
 
-    /// A decision taken: the override on the record, its words, the status.
     fn record_decision(
         &mut self,
         review: &ReviewModel,
@@ -596,7 +577,6 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         next: Option<Status>,
         by: &Actor,
     ) -> Result<()> {
-        // The override, on the record: who, why they may not decide otherwise, and their reason
         if let Some(reason) = overridden {
             let record = format!(
                 "**The review's rules were overridden** to decide it: {} is {}. Why: {}",
@@ -607,8 +587,6 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
             self.record(review, &record, by)?;
         }
         if let Some(body) = body.filter(|b| !b.trim().is_empty()) {
-            // An approval's words ask for nothing more; a request for changes stays open until the reviewer is
-            // satisfied, like any other comment. Read again: the override's chain took the review's next IDs
             let review = &self.open(&ReviewRef(review.identity().id.0.clone()))?;
             if verdict == Verdict::Approve {
                 self.record(review, body, by)?;

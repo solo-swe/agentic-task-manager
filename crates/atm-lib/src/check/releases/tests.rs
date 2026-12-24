@@ -1,6 +1,3 @@
-//! The releases as the sprints and tasks see them: a sprint's release must be the project's, and a planned release
-//! whose tasks are all merged is warned about with the PR that releases it.
-
 use serde_json::{Value, json};
 
 use super::super::test_support::{record, task, vocabulary};
@@ -38,7 +35,6 @@ fn a_sprints_release_must_be_the_projects() {
     );
 }
 
-/// A release that is no release ID reads as none, and is kept: the typed report names it
 #[test]
 fn a_sprints_release_that_is_no_release_id_is_left_to_the_typed_report() {
     let meta = json!({
@@ -53,7 +49,6 @@ fn a_planned_release_whose_tasks_are_all_merged_is_warned_about_with_its_last_pr
     let tasks = json!([
         task("T-1", &merged("2026-05-01T00:00:00Z", 7)),
         task("T-2", &merged("2026-05-02T00:00:00Z", 8)),
-        // A skipped task doesn't keep it planned
         task("T-3", &json!({"release": "1.0", "status": "skipped"}))
     ]);
     let releases = json!({"releases": [{"id": "1.0"}, {"id": "2.0"}]});
@@ -91,7 +86,6 @@ fn a_release_released_with_a_task_not_merged_or_with_no_tasks_is_left_alone() {
     ]);
     assert_eq!(merge_warnings(&planned, &one_open), Vec::<String>::new());
     assert_eq!(merge_warnings(&planned, &json!([])), Vec::<String>::new());
-    // Only skipped tasks: none to merge
     let skipped = json!([task("T-1", &json!({"release": "1.0", "status": "skipped"}))]);
     assert_eq!(merge_warnings(&planned, &skipped), Vec::<String>::new());
 }

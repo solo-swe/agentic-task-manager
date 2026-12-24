@@ -1,6 +1,3 @@
-//! A task waiting in one worktree, decided in another (T-204): the decision applies here as it would there, and is
-//! kept until the worktree it waits in applies it to its own copy.
-
 use atm_common::coordination::{Resolution, WaitingEntry};
 use atm_common::rules::{ArchivedTask, ForeignDependency};
 use atm_common::{
@@ -11,7 +8,6 @@ use atm_db::working::ChangeData;
 use super::snapshot;
 use crate::state::{Command, SkipResolution, StatusCommand, change_status};
 
-/// The kinds a task waiting in another worktree must have there for a decision made here to apply to it.
 fn remote_kinds(command: Command) -> Option<&'static [Kind]> {
     match command {
         Command::Unblock => Some(&[Kind::Blocked]),
@@ -21,8 +17,6 @@ fn remote_kinds(command: Command) -> Option<&'static [Kind]> {
     }
 }
 
-/// The command a decision made in another worktree records (`record`): its answers and its reason, as it kept them (a
-/// skip as won't do). None for a block, which a decision never is, or a decision that isn't approved without a reason.
 fn decided(command: Command, record: &Resolution) -> Option<StatusCommand> {
     let reason = record.reason().cloned();
     Some(match command {
@@ -51,8 +45,6 @@ fn decided(command: Command, record: &Resolution) -> Option<StatusCommand> {
     })
 }
 
-/// Apply what was decided in another worktree about a task waiting in this one (`resolved`): the answer, the passed
-/// or rejected review, the skip, as if given here at `now`. A task changed here in the meantime is left as it is.
 pub(super) fn apply_resolutions(
     work: &mut ChangeData,
     vocab: &Vocabulary,
@@ -62,7 +54,6 @@ pub(super) fn apply_resolutions(
 ) {
     let here = work.here().worktree.clone();
     for (task_id, record) in work.coordination.resolutions() {
-        // An entry with nothing in it (one that isn't an object) decides nothing: left as it is
         if record == Resolution::default() || record.worktree() != here.as_ref() {
             continue;
         }
@@ -98,14 +89,11 @@ pub(super) fn apply_resolutions(
     }
 }
 
-/// The working copy a task waits in, where a decision made elsewhere is applied: its folder, none outside git.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct WaitingCopy {
     pub worktree: Option<WorktreePath>,
 }
 
-/// When the task waits in another worktree (blocked or in review there) but not here, and `command` decides it:
-/// give this copy the waiting state, so the command applies here as it would there. Returns where it waits.
 pub(super) fn adopt_waiting(
     task: &mut Task,
     vocab: &Vocabulary,
@@ -120,7 +108,7 @@ pub(super) fn adopt_waiting(
     }
     let kind_here = task.kind(vocab);
     if kind_here.is_some_and(|k| kinds.contains(&k)) {
-        return None; // it waits here too: decided here as usual
+        return None;
     }
     if !record
         .status()

@@ -14,7 +14,6 @@ fn task(n: u8, number: u64) -> Value {
            "type": "feature", "status": "todo"})
 }
 
-/// Each task's number and aliases, in the record's order
 fn numbers(record: &ProjectRecord) -> Vec<(u64, Value)> {
     record
         .tasks()
@@ -59,11 +58,9 @@ fn of_two_tasks_with_one_number_the_later_takes_the_next_free_one_keeping_its_ol
 
 #[test]
 fn the_next_free_number_is_above_every_number_and_the_stored_next() {
-    // The stored next is ahead (a task was deleted): it is the one taken
     let (fixed, _) = renumbered(&record(json!([task(1, 4), task(2, 4)]), 9)).unwrap();
     assert_eq!(numbers(&fixed)[1].0, 9);
     assert_eq!(fixed.next_number(), Some(10));
-    // Three on one number and another clash: each later one moves, in turn
     let (fixed, moves) = renumbered(&record(
         json!([task(1, 1), task(2, 1), task(3, 1), task(4, 2), task(5, 2)]),
         3,

@@ -1,6 +1,3 @@
-//! A vocabulary entry renamed (T-500): the tasks of both files follow, the default priority too, the project's own
-//! list renamed in place and the defaults written when it has none, and what is refused.
-
 use serde_json::json;
 
 use super::super::test_support::{meta, project_with};
@@ -11,7 +8,6 @@ fn term(list: VocabList, id: &str) -> TermId {
     TermId::parse(list, id).unwrap()
 }
 
-/// `from` of `list` renamed `new` (none: kept) and labeled `label`, as [`rename_term`] does it.
 fn rename(
     p: &mut Project,
     list: VocabList,
@@ -162,7 +158,6 @@ fn an_unknown_entry_a_taken_id_another_vocabularys_or_nothing_to_change_is_refus
     assert_eq!(meta(&p).get("types"), None, "nothing written");
 }
 
-/// A field renamed to another vocabulary's term changes no task (`rename_term` refuses it first)
 #[test]
 fn a_task_field_is_renamed_only_within_its_vocabulary() {
     let task: atm_common::Task = serde_json::from_value(

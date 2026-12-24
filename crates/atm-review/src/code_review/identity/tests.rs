@@ -1,6 +1,3 @@
-//! A review in the model as the rules read it: its rounds, a published comment with its chain, and its open chains'
-//! first comments (CR-520, ATM-1080).
-
 use atm_common::review::{ChainId, CommentId, ReviewId, ReviewRef};
 use atm_common::{Actor, Instant};
 use atm_vcs::fake::id;
@@ -27,7 +24,6 @@ fn comment(id: &str, kind: CommentKind, state: CommentState) -> Comment {
     }
 }
 
-/// Chain `id` on the whole review, begun by `first`, with `replies`
 fn chain(id: &str, first: Comment, replies: Vec<Comment>) -> Chain {
     Chain {
         id: ChainId(id.to_owned()),
@@ -71,7 +67,6 @@ fn a_live_review_has_no_rounds_and_covers_no_task() {
     assert!(matches!(review.covers(), []));
 }
 
-/// A first comment or a reply is found with the chain it is in; a draft is its author's alone, and no comment is none
 #[test]
 fn a_published_comment_is_found_with_its_chain_and_a_draft_never() {
     let review = live(vec![
@@ -93,7 +88,6 @@ fn a_published_comment_is_found_with_its_chain_and_a_draft_never() {
     assert_eq!(found("c9"), None);
 }
 
-/// Open: a published remark's chain with no resolution. A resolved chain, a poke and a draft's chain aren't
 #[test]
 fn the_open_comments_are_the_first_of_each_unresolved_published_remark_chain() {
     let mut resolved = chain("k2", published("c2"), Vec::new());
@@ -122,7 +116,6 @@ fn the_open_comments_are_the_first_of_each_unresolved_published_remark_chain() {
     assert_eq!(open, ["c1"]);
 }
 
-/// The next IDs follow the highest the review's chains hold, a reply's too; a review with none starts at 1
 #[test]
 fn the_next_chain_and_comment_ids_follow_the_highest_the_review_holds() {
     let empty = live(Vec::new());
@@ -136,7 +129,6 @@ fn the_next_chain_and_comment_ids_follow_the_highest_the_review_holds() {
     assert_eq!(review.next_comment_id(), CommentId("c8".into()));
 }
 
-/// A review the opener numbers before its store does: number 0, referred to by its ID's number
 #[test]
 fn an_identity_to_number_has_its_id_and_no_number_yet() {
     let id = ReviewId("r9".into());

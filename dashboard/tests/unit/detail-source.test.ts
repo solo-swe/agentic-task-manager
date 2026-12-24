@@ -3,11 +3,8 @@ import { DetailSource } from '../../src/lib/detail-source.svelte';
 import type { DetailContent } from '../../src/lib/task-detail';
 import type { Task } from '../../src/lib/types';
 
-// The task the details show (lib/detail-source.svelte.ts, ATM-1222): atm's answer for the task asked last, kept while
-// it is asked again, never another task's; atm's read is the loader given
 const answer = (id: string): DetailContent => ({ task: { id, name: id } as Task, linked: new Map() });
 
-/** A loader whose answers the test gives, in any order */
 function deferred() {
   const pending: { key: string; give: (shown: DetailContent | null) => void; fail: (e: Error) => void }[] = [];
   const load = vi.fn(
@@ -49,10 +46,8 @@ describe('DetailSource', () => {
     const first = shown.show('p1', 'T-1', 'tasks');
     pending[0].give(answer('T-1'));
     await first;
-    // Asked again (a change): the last answer stays meanwhile
     void shown.show('p1', 'T-1', 'tasks');
     expect(shown.current?.task.id).toBe('T-1');
-    // Another task: nothing until it answers
     void shown.show('p1', 'T-2', 'tasks');
     expect(shown.current).toBeNull();
   });

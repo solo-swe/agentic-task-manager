@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cutTitle, fullTextWhenCut } from '../../src/lib/ui/cut-title';
 
-// A one-line bar's part cut short with … shows its whole text on hover (ATM-1093)
 describe('cutTitle', () => {
   it.each([
     [200, 120, 'A long notice', 'A long notice'],
@@ -14,7 +13,6 @@ describe('cutTitle', () => {
 });
 
 describe('fullTextWhenCut', () => {
-  /** The observers it starts, to be told a change by hand */
   const observers: { callback: () => void; disconnected: boolean }[] = [];
   class FakeObserver {
     entry: { callback: () => void; disconnected: boolean };
@@ -31,7 +29,6 @@ describe('fullTextWhenCut', () => {
   vi.stubGlobal('MutationObserver', FakeObserver);
   afterEach(() => (observers.length = 0));
 
-  /** An element as the bar lays it out: its text, how wide that is, how wide its box */
   const part = (text: string, scrollWidth: number, clientWidth: number) => {
     const attributes = new Map<string, string>();
     return {
@@ -53,11 +50,9 @@ describe('fullTextWhenCut', () => {
     const el = part('Atm refused the move', 300, 100);
     const detach = fullTextWhenCut(el as unknown as HTMLElement);
     expect(el.title).toBe('Atm refused the move');
-    // The window widened: it fits, no title
     el.clientWidth = 400;
     observers[0].callback();
     expect(el.hasTitle()).toBe(false);
-    // Its text changed and is cut again
     el.textContent = 'Another, much longer notice';
     el.scrollWidth = 500;
     observers[1].callback();

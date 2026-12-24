@@ -1,6 +1,3 @@
-//! The lock against the system's processes and time, for real: a live holder timed out, a dead one broken, a waiter
-//! taking it when its holder leaves, and whether a process is alive.
-
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -12,7 +9,6 @@ use super::system::{host_name, pid_alive};
 use super::{LOCK_DIR, LOCK_OWNER, lock, owner_of};
 use atm_common::test_dir::TestDir;
 
-/// Plant a live holding of the lock (this process, now) with this token.
 fn plant(lock: &Path, token: &str) {
     let _ = fs::create_dir(lock);
     fs::write(
@@ -63,7 +59,6 @@ fn a_waiter_takes_the_lock_when_its_holder_leaves_and_writes_its_own_token() {
     let path = dir.path().join(LOCK_DIR);
     plant(&path, "holder");
     let leaving = path.clone();
-    // Gone after 0.1 s, the wait 10 s: time for any runner
     let leaves = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(100));
         fs::remove_dir_all(leaving).unwrap();
@@ -75,9 +70,6 @@ fn a_waiter_takes_the_lock_when_its_holder_leaves_and_writes_its_own_token() {
     assert!(owner.token.is_some_and(|t| t != "holder"));
 }
 
-/// The lock holder [`a_holder_stopped_with_sigterm_releases_its_lock`] starts: this test binary, asked for this test
-/// alone, with the folder to lock in `ATM_TEST_LOCK_HOLDER`; it takes the lock, then is stopped by its own SIGTERM.
-/// Run by itself (without it), it does nothing.
 #[cfg(unix)]
 #[test]
 fn a_holder_waiting_to_be_stopped() {
@@ -89,7 +81,6 @@ fn a_holder_waiting_to_be_stopped() {
     std::thread::sleep(Duration::from_secs(60));
 }
 
-/// A process stopped with SIGTERM removes the locks it holds, and exits as stopped (128 + 15)
 #[cfg(unix)]
 #[test]
 fn a_holder_stopped_with_sigterm_releases_its_lock() {
@@ -106,7 +97,6 @@ fn a_holder_stopped_with_sigterm_releases_its_lock() {
         .stdout(Stdio::null())
         .status()
         .unwrap();
-    // 143 only once the lock was taken: the SIGTERM is raised after it
     assert_eq!(status.code(), Some(143));
     assert!(!dir.path().join(LOCK_DIR).exists(), "the lock released");
 }

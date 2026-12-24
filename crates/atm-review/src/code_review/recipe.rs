@@ -1,8 +1,3 @@
-//! A diff a view asks for, as ADR-018 §3 describes it: two commits, the options that change the output, and a version.
-//! Derived, never stored: a round stores its commit, the view its options. Its [`RecipeKey`] is the cache's key, so
-//! two recipes alike in every part are the same diff, and a change of any part (or of how atm computes diffs, the
-//! version) is another.
-
 use std::fmt;
 use std::num::NonZeroU32;
 

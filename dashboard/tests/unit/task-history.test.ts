@@ -4,8 +4,6 @@ import { historyTask, historyTasks, loadTaskHistory } from '../../src/lib/progre
 import { taskKind } from '../../src/lib/vocab';
 import { isDone, withYou, workMinutes } from '../../src/lib/work';
 
-// The progress tab's and the activity chart's own read (lib/progress/task-history.ts, ATM-1232): atm's history nodes
-// as the tasks the charts and filters read; the route is the http module's, faked by the fetch given
 const node = (id: string, fields: Partial<HistoryNode> = {}): HistoryNode => ({
   id,
   name: `Task ${id}`,
@@ -68,7 +66,6 @@ describe('historyTask', () => {
     expect(t.reviews).toHaveLength(1);
     expect(t.derived?.resolution).toBe('done');
     expect(t.derived?.agent_work).toBe(true);
-    // What it hasn't is left out
     const bare = historyTask(history.working[1], true);
     expect([bare.started_at, bare.completed_by, bare.with, bare.derived?.work]).toEqual([
       undefined,

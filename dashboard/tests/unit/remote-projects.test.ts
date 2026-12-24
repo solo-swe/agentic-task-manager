@@ -13,7 +13,6 @@ import {
   type RemoteSource,
 } from '../../src/lib/remote-projects';
 
-// ATM-1039: a workspace's remote projects as projects of the page
 const entry = (over: Partial<RemoteProject>): RemoteProject => ({
   machine: 'box',
   machineName: 'Build box',
@@ -23,7 +22,6 @@ const entry = (over: Partial<RemoteProject>): RemoteProject => ({
   name: 'ATM',
   ...over,
 });
-// The machine's answer's `projects`, as listRemoteProjects gives them
 const listed = (...ids: string[]) => ids.map((id) => ({ id, name: id.toUpperCase(), path: `/p/${id}` }));
 const source = (over: Partial<RemoteSource> = {}): RemoteSource => ({
   machine: 'box',
@@ -105,7 +103,6 @@ describe('a source’s page projects', () => {
   });
 });
 
-// ATM-1041 (§5.4): a machine that isn't connected leaves its projects out of the views across projects
 describe('the machines the views across projects leave out', () => {
   const local = { id: 'p1', name: 'P1', path: '/p1', missing: false, summary: null, worktrees: [] };
   const [atm, lfb] = remoteEntries(

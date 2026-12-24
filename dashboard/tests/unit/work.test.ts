@@ -7,7 +7,6 @@ import { vocabulary, withKinds } from './views';
 const H = 3_600_000;
 const T0 = Date.parse('2026-04-01T08:00:00Z');
 const iso = (ms: number) => new Date(ms).toISOString();
-/** A task as atm serves it: with its kind in `vocab` */
 const task = (status: string, fields: Partial<Task> = {}, vocab: Vocabulary = DEFAULT_VOCABULARY): Task =>
   withKinds(
     [{ id: 'T-1', name: 'x', phase: 0, type: 'feature', description: '', status, started_at: iso(T0), ...fields }],
@@ -41,7 +40,6 @@ describe('workSpan', () => {
       end: T0 + H,
       live: false,
     });
-    // An in-review task without the timestamp falls back to its last update
     expect(workSpan(task('in_review', { updated_at: iso(T0 + 3 * H) }), NOW)?.end).toBe(T0 + 3 * H);
   });
 
@@ -65,7 +63,6 @@ describe('workSpan', () => {
     expect(workSpan(task('doing', {}, vocab), NOW)?.live).toBe(true);
     expect(workSpan(task('shipped', { completed_at: iso(T0 + H) }, vocab), NOW)?.end).toBe(T0 + H);
     expect(isDone(task('shipped', {}, vocab))).toBe(true);
-    // A status nobody defines has no kind: not done
     expect(isDone(task('shipped'))).toBe(false);
   });
 });

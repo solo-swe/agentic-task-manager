@@ -11,8 +11,6 @@ import { dashboard } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 
-// A page's bar in the app's title bar (ATM-830, shell/title-bar.svelte.ts): in the app, InTitleBar hands its content
-// to AppTitleBar; on the web app's page it stays where it is
 vi.mock('../../src/lib/api/http', async (original) => ({
   ...(await original<typeof import('../../src/lib/api/http')>()),
   inApp: true,
@@ -40,16 +38,13 @@ describe('InTitleBar (ATM-830)', () => {
     const first = render(InTitleBar, { children: part('first-part', 'Board · List') });
     const second = render(InTitleBar, { children: part('second-part', 'Search') });
     flushSync();
-    // Not where the page is…
     expect(first.container.querySelector('#first-part')).toBeNull();
-    // …but in the bar, beside the tab's title
     const page = bar.container.querySelector('#app-titlebar-page')!;
     expect([...page.querySelectorAll('span[id]')].map((s) => s.id)).toEqual(['first-part', 'second-part']);
     expect(bar.container.querySelector('#dashboard-title')).toHaveTextContent('fixture - Tasks');
     first.unmount();
     flushSync();
     expect(page.querySelector('#first-part')).toBeNull();
-    // The rest of the bar untouched: the other part, the title
     expect(page.querySelector('#second-part')).toHaveTextContent('Search');
     expect(bar.container.querySelector('#dashboard-title')).not.toBeNull();
     second.unmount();

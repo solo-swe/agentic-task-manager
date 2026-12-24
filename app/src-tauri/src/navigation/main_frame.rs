@@ -1,8 +1,3 @@
-//! The main frame's guard on Linux (ATM-1099): `WebKitGTK`'s navigation decision doesn't say which frame it is for, but
-//! its response decision does, so a response that is the main frame's own page is refused unless
-//! [`super::main_frame_may_load`] allows it. Nothing of a refused page is parsed, run or shown. wry answers only the
-//! navigation decisions and leaves the response ones to the handlers after it.
-
 use webkit2gtk::glib::prelude::Cast;
 use webkit2gtk::{
     PolicyDecisionExt, PolicyDecisionType, ResponsePolicyDecision, ResponsePolicyDecisionExt,

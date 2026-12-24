@@ -1,7 +1,3 @@
-//! One entry of a task's histories, as stored: an attempt (`{from, to, by, outcome}`), a block (`{from, to, on}`), a
-//! review round (`{from, to, outcome}`), a sprint it was in (`{sprint, from, to}`), or a failure from before notes
-//! (`{at, reason}`). As everywhere on a task, a field of the wrong type reads as absent and is written back as it was.
-
 use serde::{Deserialize, Serialize};
 
 use super::{BlockedOn, Outcome};
@@ -72,7 +68,6 @@ pub struct HistoryEntry {
 }
 
 impl HistoryEntry {
-    /// A stretch from `from` to `to`: who or what it waited on (`on`, a block) or how it ended (`outcome`).
     pub(super) fn interval(
         from: Instant,
         to: Instant,
@@ -88,7 +83,6 @@ impl HistoryEntry {
         }
     }
 
-    /// A stay in `sprint` from `from`, still going.
     pub(super) fn stay(sprint: SprintId, from: Instant) -> Self {
         Self {
             sprint: Some(sprint),
@@ -97,27 +91,22 @@ impl HistoryEntry {
         }
     }
 
-    /// Who worked an attempt is `by`.
     pub(super) fn worked_by(&mut self, by: Actor) {
         self.by = Some(by);
     }
 
-    /// Whether it still goes on: no end it reads is written.
     pub(super) fn is_open(&self) -> bool {
         self.to.is_none()
     }
 
-    /// It ended at `at`: written after what it had.
     pub(super) fn end(&mut self, at: Instant) {
         self.to = Some(at);
     }
 
-    /// The sprint it names is called `name` now.
     pub(super) fn rename_sprint(&mut self, name: SprintId) {
         self.sprint = Some(name);
     }
 
-    /// Whether it has nothing at all, of any type (`{}`).
     pub(super) fn is_empty(&self) -> bool {
         *self == Self::default()
     }

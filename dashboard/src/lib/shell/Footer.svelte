@@ -8,16 +8,10 @@
   import { fullTextWhenCut } from '../ui/cut-title';
   import Logo from '../ui/Logo.svelte';
 
-  // tasks.json has grown past the archive threshold (D-5.4): atm's own hint, the one agents act on (T-372)
   const notice = $derived(archiveNotice(dashboard.archiveHint));
-  // A malformed tasks.json, shown as far as atm could read it (T-377): how much is wrong, the file's own problems in
-  // the tooltip (each task's are in its details), its tasks' as atm's tally counts them (ATM-1225)
   const problems = $derived(problemCount(dashboard.fileProblems, dashboard.tally));
-  // A project on sidedb's syncing (ATM-1215), on its pages: "N m ago" as of the last load, which each change and each
-  // quiet wait of the long poll brings
   const sync = $derived(dashboard.onProject && dashboard.sync ? syncLineOf(dashboard.sync, dashboard.loadedAt) : null);
 
-  // In the app, the agents at work: the project's live claims, on the overview every project's
   const working = $derived(
     dashboard.onProject
       ? dashboard.claims.size

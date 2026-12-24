@@ -1,6 +1,3 @@
-//! ADR-018 §3, §4.1 and §11.1: a review's chains, drafts among them, and the approval rule they decide, each case a
-//! row. Hakan reads and approves; Ana is another reviewer; the agent wrote the work.
-
 use atm_common::review::{ChainId, CommentId};
 use atm_common::{Actor, Instant, TaskHandle};
 use atm_vcs::fake::{FakeRepository, id};
@@ -33,7 +30,6 @@ fn comment(id: &str, author: &Actor, state: CommentState) -> Comment {
     }
 }
 
-/// Chain `id`, begun by `author`'s comment in `state`, open or resolved
 fn chain(id: &str, author: &Actor, state: CommentState, resolved: bool) -> Chain {
     Chain {
         id: ChainId(id.to_owned()),
@@ -51,7 +47,6 @@ fn chain(id: &str, author: &Actor, state: CommentState, resolved: bool) -> Chain
     }
 }
 
-/// CR-7 with one round, and `chains`
 fn review(chains: Vec<Chain>) -> CodeReview {
     let mut repo = FakeRepository::default();
     repo.commit_on_head("base", "base", &[("f.rs", Some(b"base"))]);
@@ -174,8 +169,6 @@ fn a_chains_comments_are_its_first_then_its_replies_oldest_first() {
     assert_eq!(ids, ["t1c", "r1", "r2"]);
 }
 
-/// What everyone sees of a chain: its first comment answering none, each published reply answering it; nothing of a
-/// chain begun by a draft
 #[test]
 fn a_chains_published_comments_each_answer_its_first_and_a_drafts_chain_has_none() {
     let mut thread = chain("t1", &ana(), CommentState::Published, false);
@@ -220,10 +213,8 @@ fn only_its_author_publishes_a_draft_and_publishing_a_published_comment_changes_
         "{refused}"
     );
     assert_eq!(thread.first.content.state, CommentState::Draft);
-    // A reply's draft, by its author
     thread.publish(&CommentId("r1".into()), &hakan()).unwrap();
     assert_eq!(thread.replies[0].content.state, CommentState::Published);
-    // Published already: anyone asking changes nothing
     thread.publish(&CommentId("r1".into()), &ana()).unwrap();
     assert_eq!(thread.replies[0].content.state, CommentState::Published);
     let missing = thread.publish(&CommentId("c9".into()), &ana()).unwrap_err();

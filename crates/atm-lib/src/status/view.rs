@@ -1,5 +1,3 @@
-//! `atm project status --json`'s report, its fields in the order it has always printed them.
-
 use atm_common::archive::{ArchiveHint, StrandedTask};
 use atm_common::{Actor, BlockedOn, Instant, ReleaseId, SprintId, TaskId, TaskReference};
 use serde::{Serialize, Serializer};
@@ -12,7 +10,6 @@ use crate::summary::NamedTask;
 pub struct Tally(pub Vec<(String, usize)>);
 
 impl Tally {
-    /// One more task with `value`.
     pub(crate) fn add(&mut self, value: String) {
         match self.0.iter_mut().find(|(v, _)| *v == value) {
             Some((_, n)) => *n += 1,

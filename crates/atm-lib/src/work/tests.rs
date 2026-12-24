@@ -3,12 +3,10 @@ use serde_json::{Value, json};
 
 use super::{Span, Work, work_of};
 
-/// 08:00 on 2026-05-01, from which the tables count minutes
 fn base() -> Instant {
     Instant::parse("2026-05-01T08:00:00Z").unwrap()
 }
 
-/// Minutes from 08:00 on 2026-05-01
 fn at(minutes: i64) -> Instant {
     Instant::from_unix_seconds(base().unix_seconds() + minutes * 60)
 }
@@ -17,14 +15,10 @@ fn task(v: &Value) -> atm_common::Task {
     serde_json::from_value::<atm_common::Task>(v.clone()).unwrap()
 }
 
-/// A stretch of work: from, to (minutes from 08:00) and who
 type Piece = (i64, i64, Option<String>);
-/// A task's work as the table writes it: (minutes, live, its pieces), or none
 type TableWork = Option<(i64, bool, Vec<Piece>)>;
-/// A case of the table: its name, the task, the time now (minutes from 08:00) and its work
 type Case = (&'static str, Value, i64, TableWork);
 
-/// The task's work as (minutes, live, [(from, to, by)] in minutes from 08:00)
 fn work(t: &Value, now: i64) -> TableWork {
     let vocab = Vocabulary::default();
     let w = work_of(&vocab, &task(t), at(now))?;
@@ -174,7 +168,6 @@ fn as_the_views_give_it() {
         json!(w),
         json!({"minutes": 90.0, "live": false, "spans": [{"from": at(0), "to": at(90), "by": "claude:a"}]})
     );
-    // A span nobody is named for has no `by`; minutes are fractional
     let anonymous = Work {
         spans: vec![Span {
             from: Instant::EPOCH,

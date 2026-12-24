@@ -9,7 +9,6 @@ import {
   stateWord,
 } from '../../src/lib/machine-uses';
 
-// ATM-1042: what the Workspaces screen says of a machine
 const entry = (machine: string, extra: Partial<RemoteListEntry>): RemoteListEntry => ({
   machine,
   machine_name: machine,

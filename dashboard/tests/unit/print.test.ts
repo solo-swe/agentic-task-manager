@@ -1,17 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { printDocument, type PrintPage } from '../../src/lib/documents/print';
 
-// Print / Save as PDF (lib/documents/print.ts, ATM-909): the page's root, the viewer printed and the window are fakes:
-// what printing marks, which dialog it opens, and that it puts the page back when the printing is over
-
-/** An element as printing reads it: its data attributes */
 const element = () => ({ dataset: {} as DOMStringMap });
 type Fake = ReturnType<typeof element>;
 
 let root: Fake & { querySelector: (s: string) => Fake | null };
 let viewer: Fake;
 let view: EventTarget & { print: ReturnType<typeof vi.fn>; requestAnimationFrame: (f: FrameRequestCallback) => number };
-/** What the page showed when the dialog opened */
 let atDialog: { mode: string | undefined; marked: boolean } | null;
 
 function page(extra: Partial<PrintPage> = {}): PrintPage {
@@ -43,7 +38,6 @@ describe('printDocument', () => {
     await printDocument(viewer as unknown as HTMLElement, page());
     expect(view.print).toHaveBeenCalledOnce();
     expect(atDialog).toEqual({ mode: 'light', marked: true });
-    // Until the page says the printing is over
     expect(opened()).toEqual({ mode: 'light', marked: true });
     view.dispatchEvent(new Event('afterprint'));
     expect(opened()).toEqual({ mode: 'dark', marked: false });
@@ -75,7 +69,6 @@ describe('printDocument', () => {
     await printDocument(viewer as unknown as HTMLElement, page());
     expect(view.print).toHaveBeenCalledOnce();
     view.dispatchEvent(new Event('afterprint'));
-    // Put back once: a later event changes nothing
     root.dataset.mode = 'dark';
     view.dispatchEvent(new Event('keydown'));
     expect(root.dataset.mode).toBe('dark');

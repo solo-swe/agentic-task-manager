@@ -269,7 +269,6 @@ describe('packRows', () => {
 });
 
 describe('shownNames (CR-222: close releases drew their names over each other)', () => {
-  // A window of 100 hours over 1000 px: a name needs 64 px, 6.4 hours
   const span = 100 * HOUR;
 
   it('in time order, each name at least its room after the last one drawn', () => {

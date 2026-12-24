@@ -1,7 +1,3 @@
-//! A commit round's files (ADR-018 §7): its `rounds/N.json` holds its commit and nothing about its diff, so the files
-//! it changed are derived, the changes from where it starts to its commit, from the clone's cache (computed once, as
-//! a recipe's two commits never change).
-
 use atm_common::{ObjectId, ProjectPath, TASK_DIR};
 use atm_vcs::{ChangeKind, DiffOptions, FileContent, Rev, Vcs};
 
@@ -38,8 +34,6 @@ pub fn with_commit_files(vcs: &Vcs, review: &mut Review) {
     }
 }
 
-/// The files changed from `start` (none: `commit`'s parent) to `commit` in `repo`, from its cache when it has one;
-/// none when either commit isn't in it.
 fn files_between(repo: &Vcs, start: Option<&str>, commit: &str) -> Option<Vec<FileChange>> {
     let to = VersionTree::Commit(CommitId::new(ObjectId::parse(commit).ok()?));
     let from = match start {
@@ -54,8 +48,6 @@ fn files_between(repo: &Vcs, start: Option<&str>, commit: &str) -> Option<Vec<Fi
     }
     .ok()?;
     let mut files: Vec<FileChange> = found.into_iter().filter_map(listed).collect();
-    // A submodule walked lists its files; it is an entry of its own too, as the page shows it (when this clone has the
-    // commits: the cache alone has the files)
     let folder = repo
         .shown_folder()
         .and_then(|f| ProjectPath::parse(&f).ok());
@@ -73,7 +65,6 @@ fn files_between(repo: &Vcs, start: Option<&str>, commit: &str) -> Option<Vec<Fi
     Some(files)
 }
 
-/// A submodule's entry, at `path`, as its pointer changed.
 fn pointer_entry(path: &ProjectPath, pointer: &SubmodulePointer) -> FileChange {
     let status = match (&pointer.before, &pointer.after) {
         (None, _) => FileStatus::Added,
@@ -87,7 +78,6 @@ fn pointer_entry(path: &ProjectPath, pointer: &SubmodulePointer) -> FileChange {
     }
 }
 
-/// A change as a round lists it; none for one in atm's own task folder.
 fn listed(change: RoundChange) -> Option<FileChange> {
     let ours = |path: &ProjectPath| {
         path.as_str()

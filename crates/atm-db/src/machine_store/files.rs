@@ -1,7 +1,3 @@
-//! The machines in a file of the state folder, `machines.conf` (config; ADR-003 §1's folder, beside the workspaces),
-//! `machines.json`, an earlier atm's, moved to it when first met. A change holds the state folder's lock and writes
-//! atomically, readable by its owner only; a read takes no lock.
-
 use std::path::{Path, PathBuf};
 
 use atm_common::home::{ensure_home, write_private_atomic};
@@ -13,7 +9,6 @@ use crate::state_files::move_to_config;
 
 /// The machines' file in the state folder.
 pub const MACHINES_FILE: &str = "machines.conf";
-/// The machines' file an earlier atm wrote.
 const JSON_MACHINES_FILE: &str = "machines.json";
 
 /// The machines of a state folder.
@@ -41,7 +36,6 @@ impl FileMachineStore {
         file
     }
 
-    /// The file's text: none when there is no file, or it can't be read.
     fn text(&self) -> String {
         std::fs::read_to_string(self.file()).unwrap_or_default()
     }

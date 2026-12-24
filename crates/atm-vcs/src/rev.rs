@@ -1,7 +1,3 @@
-//! A revision as atm gives it to git (ATM-659): checked when it is made, so no string that git could read as an
-//! option (`--output=…`, `--index-output=…`) reaches it, whoever wrote it (a review's round files are committed and
-//! merged, so anyone who can push writes them).
-
 use std::fmt;
 
 use atm_common::{Error, ObjectId, Result};

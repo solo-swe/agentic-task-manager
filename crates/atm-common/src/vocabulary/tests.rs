@@ -2,7 +2,6 @@ use serde_json::{Value, json};
 
 use super::*;
 
-/// The settings a task file's `meta` gives.
 fn info(value: Value) -> ProjectInfo {
     assert!(value.is_object(), "not a meta object: {value}");
     serde_json::from_value(value).unwrap()
@@ -14,7 +13,6 @@ fn error(value: Value) -> String {
         .to_string()
 }
 
-/// DM-3.3: to do (or no kind) before underway (active, review, blocked) before finished (done, skipped)
 #[test]
 fn a_kinds_progress_ranks_not_started_then_underway_then_finished() {
     let cases = [
@@ -67,7 +65,6 @@ fn an_empty_meta_has_the_defaults() {
     );
     assert_eq!(vocab.default_priority, "P2");
     assert_eq!(vocab.types.len(), 7);
-    // ATM-1097: an agent's work is reviewed unless the project says otherwise
     assert_eq!(vocab.review, "async");
     assert_eq!(vocab.sprint_names, "people");
     assert_eq!(vocab.sprints.len(), 0);
@@ -93,7 +90,6 @@ fn a_label_that_isnt_text_or_is_empty_is_the_id_in_words_as_a_missing_one_is() {
     let vocab =
         Vocabulary::of_info(&info(json!({"types": [{"id": "x", "label": "Mine"}]}))).unwrap();
     assert_eq!(vocab.types[0].label, "Mine");
-    // Every default has its label
     assert!(
         Vocabulary::default()
             .statuses
@@ -115,7 +111,6 @@ fn own_statuses_need_the_kinds_todo_active_and_done() {
     assert_eq!(vocab.statuses[0].label, "New one");
     let status = |s: &str| StatusId::parse(s).unwrap();
     assert_eq!(vocab.kind_of_status(&status("doing")), Some(Kind::Active));
-    // A default status the project doesn't list keeps its kind; anything else has none
     assert_eq!(
         vocab.kind_of_status(&status("blocked")),
         Some(Kind::Blocked)
@@ -127,7 +122,6 @@ fn own_statuses_need_the_kinds_todo_active_and_done() {
 fn terms_are_checked_entry_by_entry() {
     for (meta, message) in [
         (json!({"types": []}), "meta.types must be a non-empty list"),
-        // no entry atm can read: none left
         (
             json!({"types": ["feature"]}),
             "meta.types must be a non-empty list",
@@ -159,7 +153,6 @@ fn terms_are_checked_entry_by_entry() {
     ] {
         assert_eq!(error(meta.clone()), message, "{meta}");
     }
-    // A list atm can't read is none, and an entry it can't read is left out
     for meta in [
         json!({"types": "x"}),
         json!({"types": null}),
@@ -179,7 +172,6 @@ fn the_default_priority_is_p2_or_the_middle_one() {
         error(json!({"default_priority": "P9"})),
         "meta.default_priority 'P9' is not one of meta.priorities"
     );
-    // One atm can't read is none
     for odd in [json!(null), json!(2)] {
         let vocab = Vocabulary::of_info(&info(json!({"default_priority": odd}))).unwrap();
         assert_eq!(vocab.default_priority, "P2", "{odd}");
@@ -219,7 +211,6 @@ fn the_workflow_is_checked_when_set() {
     ] {
         assert_eq!(error(json!({"workflow": workflow})), message, "{workflow}");
     }
-    // A workflow, or a setting of it, atm can't read is none (ATM-1191)
     for workflow in [
         json!("direct"),
         json!({"type": "direct", "base": "a b"}),
@@ -276,7 +267,6 @@ fn sprints_are_checked_and_planned_by_default() {
     ] {
         assert_eq!(error(json!({"sprints": sprints})), message, "{sprints}");
     }
-    // A list, a sprint or a field atm can't read is none (ATM-1191): what is left is read
     for (sprints, left) in [
         (json!({}), 0),
         (json!([{"id": " "}]), 0),
@@ -310,7 +300,6 @@ fn releases_and_components_are_checked() {
     ] {
         assert_eq!(error(meta.clone()), message, "{meta}");
     }
-    // A list, an entry or a field atm can't read is none (ATM-1191)
     for (meta, releases, components) in [
         (json!({"releases": "1.0"}), 0, 0),
         (json!({"releases": [{"id": "1 0"}]}), 0, 0),
@@ -380,7 +369,6 @@ fn what_a_tolerant_read_refuses_is_left_out_of_the_settings_and_said() {
         serde_json::to_value(&usable).unwrap(),
         json!({"project": "P"})
     );
-    // Nothing to narrow it to: the defaults, and no settings
     let (vocab, problems, usable) = Vocabulary::tolerant(&info(json!({"x": 1, "statuses": [
         {"id": "a", "kind": "todo"}
     ]})));
@@ -389,7 +377,6 @@ fn what_a_tolerant_read_refuses_is_left_out_of_the_settings_and_said() {
     assert_eq!(serde_json::to_value(&usable).unwrap(), json!({}));
 }
 
-/// What a problem names is left out; a message that names no setting there leaves the defaults
 #[test]
 fn a_problem_narrows_the_settings_to_the_rest() {
     let mut usable =
@@ -444,7 +431,6 @@ fn the_status_of_a_kind_is_the_first_or_the_one_chosen() {
             .to_string(),
         "--status x is not one of the done statuses (the project has no such status); use done"
     );
-    // A kind the project has no status of: refused
     let own = Vocabulary::of_info(&info(json!({"statuses": [
         {"id": "backlog", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "shipped", "kind": "done"}
     ]})))
@@ -461,7 +447,6 @@ fn the_status_of_a_kind_is_the_first_or_the_one_chosen() {
     );
 }
 
-/// A value atm can't read is absent (ATM-1191): a list's entry left out, a setting or a field the default
 #[test]
 fn what_atm_cant_read_is_absent() {
     let vocab = Vocabulary::of_info(&info(json!({
@@ -489,7 +474,6 @@ fn what_atm_cant_read_is_absent() {
     assert_eq!(vocab.sprints[0].goal(), None);
 }
 
-/// A list whose every entry can't be read is empty: no release, no component, and statuses that can't work
 #[test]
 fn lists_with_no_entry_atm_can_read_are_empty() {
     let vocab = Vocabulary::of_info(&info(json!({"releases": [5], "components": [7]}))).unwrap();

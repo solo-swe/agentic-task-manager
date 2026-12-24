@@ -1,6 +1,3 @@
-//! The change feed: where it is moves with each change, and a subscription is told of the changes after its start,
-//! made on another handle, until it is dropped.
-
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -15,7 +12,6 @@ fn notes(repo: &InMemoryRepository) -> LoroSqliteDatabase {
     repo.create_with("notes").schema(&schema).build().unwrap()
 }
 
-/// A note added to `db`
 fn add_note(db: &LoroSqliteDatabase) {
     import(
         db,
@@ -30,7 +26,6 @@ fn add_note(db: &LoroSqliteDatabase) {
     .unwrap();
 }
 
-/// A subscription's callback, and what it is told
 fn told() -> (OnChange, Receiver<()>) {
     let (tell, received) = channel();
     let on_change: OnChange = Arc::new(move || {
@@ -39,8 +34,6 @@ fn told() -> (OnChange, Receiver<()>) {
     (on_change, received)
 }
 
-/// ATM-1228: every change is told; a failure once however often the feed reports it, until a sync works again, which
-/// is told, also to a subscription that started during the failure
 #[test]
 fn a_failure_is_told_once_and_its_recovery_after_it() {
     use FeedEvent::{Change, SyncFailed, SyncRecovered};
@@ -96,7 +89,6 @@ fn a_subscription_is_told_of_each_change_after_its_start_until_it_is_dropped() {
         .recv_timeout(Duration::from_secs(10))
         .expect("told of the change");
     drop(subscription);
-    // The change after it was dropped is the last it reads: its thread ends there, dropping the callback
     add_note(&db);
     let stopped = loop {
         match received.recv_timeout(Duration::from_secs(10)) {

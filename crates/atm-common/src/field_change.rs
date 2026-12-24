@@ -1,7 +1,3 @@
-//! What an edit does to one field of a record (a sprint's goal, a release's target): keep it, set it, or remove it. A
-//! command builds it from its option: none given keeps the field, an empty one removes it, any other is parsed into
-//! the value set.
-
 /// What an edit does to one field.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]

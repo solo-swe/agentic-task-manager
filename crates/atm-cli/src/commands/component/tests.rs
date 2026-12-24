@@ -1,6 +1,3 @@
-//! The component commands on a project in memory: what each prints, as text and as JSON, for each case it has; what a
-//! refusal or a dry run leaves. Which tasks a label or a glob moves is atm-lib's to test.
-
 use serde_json::{Value, json};
 
 use super::super::test_project::{
@@ -8,7 +5,6 @@ use super::super::test_project::{
 };
 use super::{ComponentCommand, run};
 
-/// `atm component add`'s or `edit`'s options.
 #[derive(Default)]
 struct Options {
     label: Option<&'static str>,
@@ -155,8 +151,6 @@ fn a_refused_add_prints_nothing_and_writes_nothing() {
     assert_eq!(meta_now(&mut f).get("components"), None);
 }
 
-/// A component named by what can't be an ID is none of the project's, said with those there are; one added again is
-/// refused
 #[test]
 fn a_component_that_cant_be_one_is_said_with_those_there_are() {
     let mut none = folder(tasks(), json!([]), json!({}));
@@ -275,7 +269,6 @@ fn a_dry_run_says_each_option_given_and_opens_no_project() {
         printed(),
         "[dry-run] would add component ui --label Dashboard --path a/** --path b/** --review async --from-label ui --assign\n"
     );
-    // An empty value is an option not given on add, and a removal on edit
     let empty = || Options {
         label: Some(""),
         review: Some(""),

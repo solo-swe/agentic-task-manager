@@ -3,13 +3,11 @@ import { byResolution, relationsOf, resolutionOf } from '../../src/lib/relations
 import type { Task } from '../../src/lib/types';
 import { withKinds } from './views';
 
-/** A task as atm serves it: with its kind, and the answers the test gives (`derived`) */
 const t = (id: string, status: string, extra: Partial<Task> = {}): Task =>
   withKinds([
     { id, name: id, phase: 0, type: 'feature', description: '', status, dependencies: [], ...extra } as Task,
   ])[0];
 
-/** atm's answers on a task, as a test gives them */
 const served = (more: object) => ({ derived: { kind: 'todo', ...more } }) as Partial<Task>;
 
 describe('resolutionOf', () => {
@@ -42,7 +40,6 @@ describe('relationsOf', () => {
 
 describe('byResolution', () => {
   it('counts by resolution in the panel’s order: won’t do, obsolete, duplicate, then any other by name', () => {
-    // A resolution this page doesn't know (a newer atm's) last
     const counts = new Map([
       ['later', 1],
       ['duplicate', 1],

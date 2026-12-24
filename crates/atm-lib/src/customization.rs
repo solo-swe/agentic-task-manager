@@ -1,8 +1,3 @@
-//! The user's customization (docs/ui-simplification-design.md §5, §6; ATM-903), as the front ends read and change it:
-//! the service for the web app (`api/v1/customization`), the app through its command. Each view is served whole,
-//! resolved against this atm's tabs, with the revision it is at; a change names the revision it was made from, so one
-//! from a copy another window has changed since is refused, not written over it.
-
 use atm_common::{Customization, Result, Revision};
 use serde::Serialize;
 
@@ -58,7 +53,6 @@ impl AtmRuntime {
         customization: &Customization,
         base: Option<&Revision>,
     ) -> Result<CustomizationSnapshot> {
-        // Served as the record written reads back: another change may follow it at once
         let mut answer = customization.clone();
         let revision = self.customization_store().update(base, &mut |record| {
             record.set(customization)?;

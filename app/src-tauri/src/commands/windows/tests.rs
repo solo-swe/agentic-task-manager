@@ -1,7 +1,3 @@
-//! The window commands' unit tests (ATM-926), on Tauri's mock runtime: each called as the page calls it, from a
-//! window of a mock app whose state is an atm of memory parts (its workspaces' projects tell of a change as they are
-//! written), its home and state folder the test's own. A working copy's watcher, a real folder's, is the integration tests'.
-
 use atm_common::Task;
 use atm_common::environment::FakeEnvironment;
 use atm_common::test_dir::TestDir;
@@ -15,17 +11,14 @@ use tauri::{App, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use super::super::tests::{json_of, recorded};
 use super::*;
 
-/// `id` as a workspace's ID, which a test gives as a valid one
 fn workspace_named(id: &str) -> WorkspaceId {
     WorkspaceId::parse(id).expect("a workspace ID")
 }
 
-/// `id` as a project's ID, which a test gives as a valid one
 fn project_named(id: &str) -> ProjectId {
     ProjectId::parse(id).expect("a project ID")
 }
 
-/// Task data in memory with one task, T-1
 fn project() -> MemoryStore {
     let task =
         serde_json::from_value::<Task>(json!({"id": "T-1", "name": "one", "status": "todo"}))
@@ -33,8 +26,6 @@ fn project() -> MemoryStore {
     MemoryStore::new(vec![task], Vec::new(), &serde_json::Map::new()).unwrap()
 }
 
-/// `atm`'s project `id` given a second task, T-2, as another process would write it (opened apart from the app's):
-/// its store tells its subscribers
 fn add_task(atm: &MemoryRuntime, id: &str) {
     atm.open(id)
         .change(|work| {
@@ -49,8 +40,6 @@ fn add_task(atm: &MemoryRuntime, id: &str) {
         .unwrap();
 }
 
-/// A mock app on `atm`'s workspaces, its home (`HOME`) and state folder in `dir`, where the agents' skills are read and
-/// installed, with the windows `main` and `window-1`
 fn app(atm: &MemoryRuntime, dir: &TestDir) -> (App<MockRuntime>, [WebviewWindow<MockRuntime>; 2]) {
     let home = dir.path().join("home");
     let atm = atm
@@ -73,13 +62,10 @@ fn app(atm: &MemoryRuntime, dir: &TestDir) -> (App<MockRuntime>, [WebviewWindow<
     (app, windows)
 }
 
-/// What a channel was sent, in order, so far
 fn sent(received: &std::sync::mpsc::Receiver<tauri::ipc::InvokeResponseBody>) -> Vec<Value> {
     received.try_iter().map(json_of).collect()
 }
 
-/// A workspace's subscription tells of a change in any project it lists, as `{workspace, project: null}`, until its
-/// window ends it; another window can't
 #[test]
 fn a_workspace_subscription_tells_of_its_projects_changes_until_its_window_ends_it() {
     let dir = TestDir::new();
@@ -98,7 +84,6 @@ fn a_workspace_subscription_tells_of_its_projects_changes_until_its_window_ends_
         sent(&received),
         [json!({"workspace": "default", "project": null})]
     );
-    // Another window's unsubscribe ends nothing; its own does, once
     assert_eq!(block_on(unsubscribe(other, app.state(), id)), Ok(false));
     assert_eq!(
         block_on(unsubscribe(main.clone(), app.state(), id)),
@@ -109,7 +94,6 @@ fn a_workspace_subscription_tells_of_its_projects_changes_until_its_window_ends_
     assert_eq!(sent(&received), Vec::<Value>::new());
 }
 
-/// A project's subscription tells of its own changes as `{workspace, project}`, not another project's
 #[test]
 fn a_project_subscription_tells_of_its_own_changes_only() {
     let dir = TestDir::new();
@@ -133,9 +117,6 @@ fn a_project_subscription_tells_of_its_own_changes_only() {
     );
 }
 
-/// Each subscription refused is atm's error, and nothing is kept for the window: no such workspace or project, a
-/// working copy of a project not in git or with no folder to watch (an ID that can't be one never reaches a command:
-/// its argument is refused)
 #[test]
 fn a_subscription_refused_is_atms_error_and_keeps_nothing() {
     let dir = TestDir::new();
@@ -186,8 +167,6 @@ fn a_subscription_refused_is_atms_error_and_keeps_nothing() {
     assert_eq!(state().unwatch_window("main"), 0);
 }
 
-/// T-459, T-511: a window's links: the one waiting for it is the answer, then each is sent on its channel; another
-/// window's never reaches it
 #[test]
 fn a_windows_links_wait_for_its_page_then_are_sent_to_it() {
     let dir = TestDir::new();
@@ -219,9 +198,6 @@ fn a_windows_links_wait_for_its_page_then_are_sent_to_it() {
     );
 }
 
-/// T-458: the agents' skills are read and installed in the state's folders: none there at first; connecting a
-/// harness writes its skills there and nowhere else, and the status then says so; a harness atm doesn't know is
-/// refused before anything is written
 #[test]
 fn the_agents_skills_are_read_and_installed_in_the_states_folders() {
     let dir = TestDir::new();

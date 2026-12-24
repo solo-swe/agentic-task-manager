@@ -1,6 +1,3 @@
-//! When to suggest archiving, and what would move (DM-5, CLI-5.1): finished
-//! tasks not finished in the last days and not in an open PR, once the task file is big or has many of them.
-
 use std::time::Duration;
 
 use serde::Serialize;
@@ -71,7 +68,6 @@ pub fn archivable<'a>(
 pub fn recent_since(record: &ProjectRecord, keep: Option<f64>, now: Instant) -> Instant {
     let days = keep.unwrap_or_else(|| archive_settings(record).keep_days);
     let seconds = days * 86_400.0;
-    // Not a number is no span; one past what a duration holds is the longest there is
     let span = if seconds.is_nan() {
         Duration::ZERO
     } else {
@@ -165,7 +161,10 @@ pub fn archive_hint(
 ) -> Option<ArchiveHint> {
     let settings = archive_settings(record);
     let movable = archivable(record, vocab, now).len();
-    #[allow(clippy::cast_precision_loss)] // reason: sizes and counts far below 2^52
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "sizes and counts far below 2^52"
+    )]
     let (over_size, over_count) = (
         size.bytes() as f64 > settings.threshold_kb * 1024.0,
         movable as f64 > settings.threshold_tasks,
@@ -234,7 +233,6 @@ mod tests {
         );
     }
 
-    /// The tests' now: 2026-05-01
     const NOW: Instant = Instant::from_unix_seconds(1_777_593_600);
     const DAY: Duration = Duration::from_hours(24);
 
@@ -257,7 +255,6 @@ mod tests {
                 .collect()
         };
         assert_eq!(ids(NOW), [json!("T-1"), json!("T-2"), json!("T-6")]);
-        // Finished more than the default 14 days before now: T-4 too
         assert_eq!(
             ids(NOW + 15 * DAY),
             [json!("T-1"), json!("T-2"), json!("T-4"), json!("T-6")]
@@ -277,7 +274,6 @@ mod tests {
                 .map(|t| json!(t.id()))
                 .collect()
         };
-        // The default 14 days keep both; 7 days keep T-2 alone; none keeps nothing
         assert_eq!(ids(None, None), Vec::<Value>::new());
         assert_eq!(ids(None, Some(7.0)), [json!("T-1")]);
         assert_eq!(ids(None, Some(0.0)), [json!("T-1"), json!("T-2")]);
@@ -303,13 +299,11 @@ mod tests {
                 bytes: ByteCount::new(2048),
                 finished: 1,
                 archivable: 1,
-                // By default the skills archive on their own
                 auto: true,
                 text: "tasks.json is 2 KB with 1 finished tasks; `atm db archive` would move 1 of them to tasks-archive.json."
                     .into(),
             }
         );
-        // Served in this order
         assert_eq!(
             serde_json::to_string(&hint).unwrap(),
             format!(
@@ -332,7 +326,6 @@ mod tests {
         ]});
         let record = record_from(doc);
         let stranded = open_in_closed_sprints(&vocab(&record), &record);
-        // Without a name: empty
         assert_eq!(
             json!(stranded),
             json!([

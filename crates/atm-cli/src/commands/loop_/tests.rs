@@ -1,6 +1,3 @@
-//! `atm loop next` on a project in memory: the task it names or claims, its exit code when there is none, and the
-//! selections it refuses together.
-
 use serde_json::{Value, json};
 
 use super::super::test_project::{
@@ -90,7 +87,6 @@ fn as_json_it_is_the_task_the_claim_and_whether_reviews_are_watched() {
     assert_eq!(keys, ["task", "claim", "reason", "watch"]);
 }
 
-/// Claims found expired are said on standard error; a status the project doesn't have is refused
 #[test]
 fn expired_claims_are_said_and_an_unknown_status_is_refused() {
     let mut f = folder_with_records(

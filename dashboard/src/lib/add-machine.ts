@@ -1,6 +1,3 @@
-// The Add machine dialog's rules (docs/remote-projects-design.md §3.2, §3.3, ATM-1037): what the user typed made a
-// form, the suggestions matching it, and what each of the connection's states shows while it connects the first time.
-// The app checks the form again (atm-lib's MachineAddress); this only says early what it would refuse.
 import type { LinkState, MachineSuggestion } from '$generated/api';
 import type { MachineForm } from './api/machines';
 

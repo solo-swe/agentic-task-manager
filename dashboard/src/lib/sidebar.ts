@@ -1,5 +1,3 @@
-// A scope (All projects, or one project) and its items, each opening that scope's page (ATM-753,
-// docs/sidebar-overhaul-design.md §2): 0.44.0's sidebar had them; the new tab's chooser does (ATM-755).
 import { ALL_ITEMS, formatAddress, ITEMS, type Item } from './address';
 import { ALL_ITEM_VIEWS, PROJECT_ITEM_VIEWS } from './tabs';
 

@@ -1,7 +1,3 @@
-// The dashboard's generated vocabularies (T-477; it was atm-cli/build.py's): the status kinds and default vocabularies
-// (crates/atm-common/schema/vocabularies.json), into .generated/dashboard/ (never committed). What atm and the page
-// say to each other, the data model included, is atm's Rust types, generated into api.ts by `cargo make types`.
-// `pnpm run generate` runs it.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,14 +43,10 @@ export function typescriptVocabularies(data: Vocabularies): string {
   );
 }
 
-/** Write a file only when it changes, in one step: several processes may generate at once, and none may read half a
- * file. */
 function writeText(file: string, content: string) {
   try {
     if (readFileSync(file, 'utf8') === content) return;
-  } catch {
-    // not written yet
-  }
+  } catch {}
   mkdirSync(path.dirname(file), { recursive: true });
   const partial = `${file}.${process.pid}.tmp`;
   writeFileSync(partial, content);

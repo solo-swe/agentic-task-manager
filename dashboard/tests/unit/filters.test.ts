@@ -53,7 +53,6 @@ describe('shownSprintOptions (SR-7.1)', () => {
 });
 
 const standard = withKinds(standardFile.tasks as Task[]);
-// standard.json has phases 0-2 and no sprints: read as the sprints Phase 0 (all done: closed), Phase 1, Phase 2
 const model = sprintModel(standardFile.meta, standard, DEFAULT_VOCABULARY);
 const ids = (tasks: Task[]) => tasks.map((t) => t.id);
 const filters = (f: Partial<Record<keyof Filters, string[]>>): Filters => ({
@@ -68,8 +67,6 @@ const filters = (f: Partial<Record<keyof Filters, string[]>>): Filters => ({
   agent: new Set(f.agent),
 });
 
-/** filterOptions of the values `tasks` have, each by the page's filter rule (filterValues), as atm's tally offers them
- * (ATM-1221): what each case below says of the values in use */
 function optionsOf(
   tasks: Task[],
   vocab: Vocabulary = DEFAULT_VOCABULARY,
@@ -92,7 +89,7 @@ describe('filterOptions', () => {
     expect(o.status).toEqual([
       { value: 'todo', label: 'To Do' },
       { value: 'in_progress', label: 'In Progress' },
-      { value: 'in_review', label: 'In Review' }, // no task is in review: still offered
+      { value: 'in_review', label: 'In Review' },
       { value: 'blocked', label: 'Blocked' },
       { value: 'done', label: 'Done' },
       { value: 'skipped', label: 'Skipped' },
@@ -128,10 +125,8 @@ describe('filterOptions', () => {
       phaseNames: new Map([[1, 'Core']]),
     });
     const o = optionsOf(standard, vocab, sprintModel({}, standard, vocab));
-    // Doing has no task but is the project's: listed. Statuses it doesn't list but tasks use come last
     expect(o.status.map((x) => x.label)).toEqual(['Doing', 'Backlog', 'Shipped', 'Blocked', 'In Progress', 'Skipped']);
     expect(o.type.slice(0, 3).map((x) => x.label)).toEqual(['Tests', 'Bugfix', 'Docs']);
-    // A named phase reads as a sprint called after it
     expect(o.sprint.map((x) => x.label)).toEqual(['Core', 'Phase 2', 'Phase 0']);
   });
 
@@ -187,13 +182,11 @@ describe('filterOptions', () => {
 
 describe('sprints, releases and components (SR-7.1)', () => {
   const file = sprintsFile as TasksFile;
-  // With atm's releases on them (its own, else its sprint's: the fake's, views.ts)
   const tasks = withLinks(withKinds(file.tasks as Task[]), file.meta);
   const m = sprintModel(file.meta, tasks, DEFAULT_VOCABULARY);
   const withComponents = tasks.map((t, i) => (i < 2 ? { ...t, components: ['api', 'ui'] } : t));
 
   it('the Sprint group: the active sprint, the planned ones, the backlog, then the closed ones', () => {
-    // Alan Turing (planned) has no task here: left out. The active one is ACTIVE: whichever sprint is active (T-323)
     expect(optionsOf(tasks, undefined, m).sprint).toEqual([
       { value: ACTIVE, label: 'Ada Lovelace', state: 'active' },
       { value: BACKLOG, label: 'Backlog' },
@@ -269,7 +262,6 @@ describe('labels', () => {
 describe('the stage group', () => {
   it('offers the stages done tasks have, in order; filters by them; tasks not done have none', () => {
     const done = standardFile.tasks.filter((t) => t.status === 'done') as Task[];
-    // Each with the stage atm gives it (the fake's, views.ts)
     const tasks = withKinds([
       { ...done[0], merged_at: '2026-04-01T00:00:00Z', pr: { number: 2 } },
       { ...done[1], pr: { number: 3, url: 'u' } },

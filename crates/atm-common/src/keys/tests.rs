@@ -14,8 +14,6 @@ fn record_from(v: Value) -> ProjectRecord {
     serde_json::from_value(v).expect("a record")
 }
 
-/// ATM (formerly T): ATM-527, ATM-538 holding the number another task moved off (its alias), ATM-541 that moved;
-/// ATM-12 archived
 fn project() -> (ProjectRecord, Vec<Task>) {
     let record = record_from(json!({
         "meta": {"format": 2, "key": "ATM", "key_history": ["T"], "next_number": 542},
@@ -42,8 +40,6 @@ fn not_found(reference: &str) -> String {
     e.to_string()
 }
 
-/// ADR-019: the inbox's tasks are keyed with its infix (`ATM-IN-5`), found by it, by an earlier prefix with it, or by
-/// the infix alone as an older atm named an inbox item (`IN-5`); a tasks key isn't one of them
 #[test]
 fn an_inbox_task_is_keyed_and_found_with_its_infix() {
     let record = record_from(json!({
@@ -83,8 +79,6 @@ fn a_key_any_case_an_earlier_prefix_an_alias_or_the_uuid_finds_its_task() {
     assert_eq!(found(A), (A.into(), false, MatchKind::Uuid));
 }
 
-/// ADR-009: keys read plain, whatever a file still says of `key_final`; a `~` written before (old notes, commits,
-/// reviews) still finds its task; a `~` alone is no key
 #[test]
 fn keys_read_plain_and_an_old_draft_mark_still_finds_its_task() {
     for task in [
@@ -116,10 +110,8 @@ fn the_archive_too() {
 
 #[test]
 fn a_current_key_wins_over_an_alias_that_moved_off_it() {
-    // ATM-538 is B's number now; C moved off it (its alias)
     assert_eq!(found("ATM-538"), (B.into(), false, MatchKind::Key));
     assert_eq!(found("ATM-541"), (C.into(), false, MatchKind::Key));
-    // Once no task holds 538, the alias finds C
     let (mut record, archive) = project();
     record.tasks_mut().remove(1);
     let f = resolve(&record, &archive, "ATM-538").unwrap();
@@ -129,7 +121,6 @@ fn a_current_key_wins_over_an_alias_that_moved_off_it() {
     );
 }
 
-/// ATM-630: who moved off a number, whoever holds it now; working and archived, any case, a `~` ignored
 #[test]
 fn the_tasks_holding_a_reference_as_an_alias() {
     let (record, mut archive) = project();
@@ -180,7 +171,6 @@ fn two_tasks_with_one_number_are_named_not_guessed() {
     );
 }
 
-/// The same holds for each way a reference finds a task: a UUID, an earlier prefix's key, an alias
 #[test]
 fn two_tasks_one_reference_finds_are_named_by_each_way_of_finding() {
     let record = record_from(json!({
@@ -201,7 +191,6 @@ fn two_tasks_one_reference_finds_are_named_by_each_way_of_finding() {
     assert!(e.to_string().contains("names 2 tasks"), "{e}");
 }
 
-/// Only `PREFIX-NUMBER` is a key: a prefix, a dash, digits
 #[test]
 fn a_key_is_a_prefix_a_dash_and_digits() {
     assert_eq!(split_key("ATM-527"), Some(("ATM", 527)));
@@ -244,7 +233,6 @@ fn keys_numbers_and_order() {
         "legacy: no keys"
     );
     assert_eq!(next_task_number(&record, &archive), Ok(542));
-    // Never at or below a number given, whatever meta says
     let mut behind = record.clone();
     behind.set_next_number(3);
     assert_eq!(next_task_number(&behind, &archive), Ok(542));
@@ -252,7 +240,6 @@ fn keys_numbers_and_order() {
         next_task_number(&record_from(json!({"meta": {}, "tasks": []})), &[]),
         Ok(1)
     );
-    // The largest number taken: none is left, rather than one wrapped round to 0 (ATM-666)
     let full = record_from(json!({"meta": {}, "tasks": [{"id": "x", "number": u64::MAX}]}));
     assert!(
         matches!(next_task_number(&full, &[]), Err(crate::Error::Invalid(m)) if m.contains("no number is left"))

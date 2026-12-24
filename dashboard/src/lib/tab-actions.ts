@@ -1,6 +1,3 @@
-// What the atm app's tabs do (T-514): the sidebar's clicks, the menu's items (File ▸ Close Tab, Reopen Closed Tab;
-// Window ▸ Next Tab, Previous Tab, Move Tab to New Window) and ⌘1 to ⌘9 (the Projects rows, ATM-961) all come here. Each changes the tab list (app-tabs.svelte.ts) and
-// goes to the address it answers; closing the last tab closes the window.
 import { appTabs, isRow, type AppTabs } from './app-tabs.svelte';
 import { closeWindow, openWindow } from './api/shell';
 import { rememberScroll, showTab } from './navigation';
@@ -60,7 +57,6 @@ export interface TabWindow {
   openWindow(address: string): Promise<boolean>;
 }
 
-/** A tab shown as it was left, its history as it was (ATM-694): a switch adds to no history */
 const window_: TabWindow = {
   go: () => showTab(),
   leave: rememberScroll,
@@ -74,7 +70,6 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
     if (address === null) void win.closeWindow();
     else if (address !== undefined) win.go(address);
   };
-  /** The tab shown is left (a switch, a new tab): before the tabs change, so its own entry keeps its scroll */
   const leaving = <T>(change: () => T): T => {
     win.leave?.();
     return change();
@@ -94,7 +89,6 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
       if (row && row.id !== tabs.active) go(leaving(() => tabs.select(row.id)) ?? undefined);
     },
     close: (id = tabs.active) => {
-      // Its questions left open go with it (ATM-700)
       forgetTab(id);
       go(tabs.close(id));
     },

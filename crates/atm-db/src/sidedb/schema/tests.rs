@@ -1,5 +1,3 @@
-//! The schema built from atm's JSON Schemas: each kind's fields, and sidedb taking it for a new database.
-
 use sidedb::{InMemoryRepository, Repository};
 
 use super::*;
@@ -31,7 +29,6 @@ fn each_kinds_fields_are_its_json_schemas_properties() {
     assert_eq!(LISTED.map(meta_list), ["statuses", "sprints", "releases"]);
     assert!(is_text("description"));
     assert!(!is_text("name"));
-    // The store's own fields are none of a task's
     assert!(
         TASK_STORE_FIELDS
             .iter()

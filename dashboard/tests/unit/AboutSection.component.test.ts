@@ -7,7 +7,6 @@ import { pluginInfo } from '../../src/lib/plugin-info';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 
-// Settings ▸ About (ATM-964): the About dialog before
 describe('AboutSection', () => {
   beforeEach(() => {
     loadIntoDashboard(standard);
@@ -34,7 +33,6 @@ describe('AboutSection', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
-  // ATM-1096: right after Rendering, with the version Cargo.lock builds atm with
   it('names what reaches remote machines: corridor, with its version, license and repository', () => {
     render(AboutSection);
     const corridor = document.querySelector('#about-corridor')!;

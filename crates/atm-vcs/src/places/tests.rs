@@ -1,6 +1,3 @@
-//! Where commits are, asked of a scripted git: the three name-rev runs, their answers read, a commit git doesn't have
-//! left out.
-
 use std::sync::Arc;
 
 use atm_common::{BranchName, CommitSha};

@@ -1,5 +1,3 @@
-//! A document and a list of them are served with the fields the viewer and the Documents page read, in their names.
-
 use serde_json::json;
 
 use super::{
@@ -11,7 +9,6 @@ fn at(text: &str) -> Instant {
     Instant::parse(text).unwrap()
 }
 
-/// The full ID made of `digit` repeated.
 fn object(digit: char) -> ObjectId {
     ObjectId::parse(&digit.to_string().repeat(40)).unwrap()
 }
@@ -20,7 +17,6 @@ fn sha(digit: char) -> String {
     digit.to_string().repeat(40)
 }
 
-/// An answer as the JSON it is sent as
 fn sent(answer: &impl serde::Serialize) -> serde_json::Value {
     serde_json::to_value(answer).unwrap()
 }

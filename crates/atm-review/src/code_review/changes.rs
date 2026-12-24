@@ -1,8 +1,3 @@
-//! A recipe's changes (ADR-018 §4.2): the files it changes, each submodule's own changes listed under its path, as the
-//! net change from `from` to `to`, as for any file. A submodule added lists every file in it as added, one removed every
-//! file as removed; one this clone can't walk (not checked out, or without either commit) lists its pointer's change
-//! only, which the view says.
-
 use atm_common::{ProjectPath, Result};
 use atm_vcs::{DiffOptions, FileChange, Rev, VersionControl};
 
@@ -39,17 +34,12 @@ pub fn changes(recipe: &DiffRecipe, vcs: &dyn VersionControl) -> Result<Vec<Roun
     Ok(out)
 }
 
-/// The two ends a change was found between, in the version control it was found in: the recipe's own, or a walked
-/// submodule's commits (an end it hasn't: none, the empty tree).
 pub(super) struct ChangeSource<'a> {
     pub(super) vcs: &'a dyn VersionControl,
     pub(super) before: Option<&'a VersionTree>,
     pub(super) after: Option<&'a VersionTree>,
 }
 
-/// Each change between `ends` in `vcs` (an end it lacks: the empty tree) told to `found`, with where it was found.
-/// Version control shows a submodule's files from the project's root; its submodules' paths are its own, put under its
-/// folder here.
 pub(super) fn walk(
     vcs: &dyn VersionControl,
     (before, after): (Option<&VersionTree>, Option<&VersionTree>),
@@ -72,7 +62,6 @@ pub(super) fn walk(
         .transpose()?;
     let pointers = SubmodulePointers::between(states(vcs, before)?, states(vcs, after)?);
     for pointer in pointers.changed() {
-        // A submodule's ends are always its commits
         let before = pointer.before.clone().map(VersionTree::Commit);
         let after = pointer.after.clone().map(VersionTree::Commit);
         let ends = (before.as_ref(), after.as_ref());
@@ -94,7 +83,6 @@ pub(super) fn walk(
     Ok(())
 }
 
-/// The submodules at `tree`; none for an end that isn't there (the empty tree holds none).
 fn states(vcs: &dyn VersionControl, tree: Option<&VersionTree>) -> Result<Vec<SubmoduleState>> {
     let Some(tree) = tree else {
         return Ok(Vec::new());
@@ -109,7 +97,6 @@ fn states(vcs: &dyn VersionControl, tree: Option<&VersionTree>) -> Result<Vec<Su
         .collect())
 }
 
-/// Whether `vcs` holds each end that is there: a submodule fetched without them can't be walked.
 fn holds(
     vcs: &dyn VersionControl,
     (before, after): (Option<&VersionTree>, Option<&VersionTree>),

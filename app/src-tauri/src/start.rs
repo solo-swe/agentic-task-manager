@@ -1,7 +1,3 @@
-//! The real app's start: Tauri on the system's windows, one instance, what its windows and menus tell it handed to the
-//! app's functions (`super::app`, `started`, `page_started`, …, each tested on Tauri's mock runtime; its events in
-//! `events`). Only the real app runs this.
-
 use tauri::Manager;
 
 use super::{
@@ -27,13 +23,10 @@ pub fn run() {
         }
         Err(error) => return unreadable::say(&error),
     };
-    // The single instance first, so a second instance stops before it sets anything up
     let one = tauri_plugin_single_instance::init(|app, _args, _cwd| {
         windows::front_or_new(app).inspect(windows::focus);
     });
     let commands = commands();
-    // The quick add's system-wide shortcut (ATM-1173): here, not in `with_plugins`, as the tests' app has no system to
-    // register it with; `quick_add` registers it as the app starts, and skips that where the plugin isn't
     let shortcut = tauri_plugin_global_shortcut::Builder::new()
         .with_handler(|app, _shortcut, event| quick_add::pressed(app, &event))
         .build();

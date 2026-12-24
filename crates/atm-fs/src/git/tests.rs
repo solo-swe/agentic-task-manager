@@ -1,7 +1,3 @@
-//! The branch read from a git folder's `HEAD` in a test's own folder, without running git: a branch, a detached head,
-//! another reference, none, and a linked worktree's; and a clone's worktrees read from its git folder: none outside
-//! git, the main one first, then the linked ones by name, those gone left out.
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -10,8 +6,6 @@ use atm_common::BranchName;
 use super::scripted::ScriptedGit;
 use super::{Git, GitAnswer, Worktree, checked_out_branch, head_branch, worktrees};
 
-/// A question's answer is git's output trimmed, none when it fails or can't be started; a run gives git's whole
-/// answer, with the folder, environment and input it was given
 #[test]
 fn a_question_is_answered_with_gits_output_trimmed_and_none_when_it_fails() {
     let script = Arc::new(ScriptedGit::new().answers(&["log"], " kept \n").fails(
@@ -44,7 +38,6 @@ fn a_question_is_answered_with_gits_output_trimmed_and_none_when_it_fails() {
     assert!(!GitAnswer::default().success(), "no exit code: a signal");
 }
 
-/// A git atm stopped failed, with no output and a message naming its command and the limit it ran past (ATM-1259)
 #[test]
 fn a_git_stopped_after_its_time_limit_failed_and_says_which_command_it_was() {
     let answer = GitAnswer::stopped(
@@ -64,8 +57,6 @@ fn a_git_stopped_after_its_time_limit_failed_and_says_which_command_it_was() {
     );
 }
 
-/// A folder's place in git is asked once and remembered, per query and folder, and shared by clones; another git
-/// remembers its own
 #[test]
 fn a_folders_place_in_git_is_asked_once_and_remembered_per_git() {
     let script = Arc::new(
@@ -125,7 +116,6 @@ fn a_head_outside_refs_heads_is_its_whole_reference_and_an_empty_one_is_none() {
             Some("refs/remotes/origin/main"),
         ),
         ("  ref: refs/heads/main  \r\n", Some("main")),
-        // A reference no branch can be named: none
         ("ref: refs/heads/a..b\n", None),
         ("ref: refs/heads/\n", None),
         ("\n", None),
@@ -148,7 +138,6 @@ fn a_linked_worktrees_branch_is_read_from_the_git_folder_its_dot_git_file_names(
     std::fs::write(admin.join("HEAD"), "ref: refs/heads/feature\n").unwrap();
     let worktree = dir.path().join("wt");
     std::fs::create_dir(&worktree).unwrap();
-    // Relative to the worktree, as `git worktree add --relative-paths` writes it, or absolute
     for line in [
         "gitdir: ../repo/.git/worktrees/wt\n".to_string(),
         format!("gitdir: {}\n", admin.display()),
@@ -162,7 +151,6 @@ fn a_linked_worktrees_branch_is_read_from_the_git_folder_its_dot_git_file_names(
             "{line}"
         );
     }
-    // A `.git` file that names no git folder: none
     std::fs::write(worktree.join(".git"), "not a gitdir line\n").unwrap();
     assert_eq!(checked_out_branch(&worktree), None);
 }
@@ -178,7 +166,6 @@ fn outside_git_or_in_a_bare_repository_or_a_linked_worktree_there_are_no_worktre
     assert_eq!(worktrees(dir.path()), []);
     write(&dir.path().join("HEAD"), "ref: refs/heads/main\n");
     assert_eq!(worktrees(dir.path()), []);
-    // A `.git` file (the root is itself a linked worktree) isn't a main worktree
     write(&dir.path().join(".git"), "gitdir: elsewhere\n");
     assert_eq!(worktrees(dir.path()), []);
 }
@@ -202,7 +189,6 @@ fn the_main_worktree_comes_first_then_the_linked_ones_by_name_without_those_gone
         &format!("{}\n", b.join(".git").display()),
         "ref: refs/heads/feature-b\n",
     );
-    // Spaces around it are git's, not the folder's; a detached HEAD is on its short SHA
     linked(
         "a",
         &format!("  {}  \n", a.join(".git").display()),

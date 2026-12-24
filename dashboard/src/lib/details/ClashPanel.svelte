@@ -7,12 +7,9 @@
   import { dashboard } from '../state.svelte';
   import type { Task } from '../types';
 
-  // A task's clashes (ATM-1233): each field two machines wrote differently, the value kept for now and each side's,
-  // for the person to settle with a side or a value of their own. Nothing when it has none
   let { task }: { task: Task } = $props();
   const clashes = $derived(clashesOf(clashSource.current, task.id));
 
-  /** Per clash: the side picked (its index), or -1 for the person's own text */
   let picked = $state<Record<string, number>>({});
   let own = $state<Record<string, string>>({});
   let refused = $state<Record<string, string>>({});
@@ -34,7 +31,6 @@
       clashSource.replace((result.body as { clashes?: FieldClash[] }).clashes ?? []);
       return;
     }
-    // Changed or settled meanwhile (or refused): read them again, and say so on the clash if it is still there
     refused = { ...refused, [c.id]: result.message };
     await clashSource.show(project);
   }

@@ -24,7 +24,6 @@ fn header(status: Status, author: Option<&str>, reviewers: &[&str]) -> ReviewHea
     }
 }
 
-/// A time as the tests write it
 fn at(text: &str) -> atm_common::Instant {
     atm_common::Instant::parse(text).expect("a time")
 }
@@ -65,7 +64,6 @@ fn a_review_fits_the_author_reviewer_and_branch_asked_for() {
             "{q:?} on {on:?}"
         );
     }
-    // No author yet: only a query naming none fits
     let unknown = crate::reviews::test_support::model_of(&header(Status::Waiting, None, &[]));
     assert!(!fits(
         unknown.data(),
@@ -82,7 +80,6 @@ fn a_status_is_one_of_a_reviews_or_open_every_one_not_decided() {
         [Status::ChangesRequested]
     );
     assert_eq!(status_named("waiting").unwrap(), [Status::Waiting]);
-    // ATM-613: the list's Open
     assert_eq!(status_named("open").unwrap(), Status::OPEN);
     for bad in ["", "Open", "merged"] {
         assert!(matches!(status_named(bad), Err(Error::Invalid(_))), "{bad}");
@@ -129,7 +126,6 @@ fn a_status_list_with_one_unknown_status_is_refused_before_anything_is_read() {
         list_reviews(&memory, &query),
         Err(Error::Invalid(_))
     ));
-    // valid statuses: its review store is read, holding none
     let query = ReviewQuery {
         status: vec!["open".into()],
         ..ReviewQuery::default()
@@ -137,7 +133,6 @@ fn a_status_list_with_one_unknown_status_is_refused_before_anything_is_read() {
     assert_eq!(list_reviews(&memory, &query).unwrap().reviews.len(), 0);
 }
 
-/// A project without a folder (one in memory) lists its store's reviews, on no branch, the query's filters applied
 #[test]
 fn a_project_in_memory_lists_its_stores_reviews() {
     use crate::reviews::test_support::{AGENT, HAKAN, new_review, project, round, with_status};
@@ -180,7 +175,6 @@ fn a_project_in_memory_lists_its_stores_reviews() {
         ..ReviewQuery::default()
     };
     assert_eq!(listed(of_t2), ["CR-2"]);
-    // Text that can't name a task fits no review, rather than every one (ATM-940)
     let of_no_task = ReviewQuery {
         task: Some("two words".into()),
         ..ReviewQuery::default()
@@ -269,7 +263,6 @@ fn a_patch_is_cut_per_file_each_with_its_paths_and_how_it_changed() {
             ("run me.sh", "run me.sh", FileChangeKind::Modified, false),
         ]
     );
-    // Each file's part is its own, whole: together they are the patch
     assert_eq!(files[0].patch, MODIFIED);
     assert_eq!(
         files.iter().map(|f| f.patch.as_str()).collect::<String>(),
@@ -277,10 +270,8 @@ fn a_patch_is_cut_per_file_each_with_its_paths_and_how_it_changed() {
     );
 }
 
-/// A submodule entry's two commits, as the test reads them.
 type Commits<'a> = Option<(Option<&'a str>, Option<&'a str>)>;
 
-/// ATM-583: a moved, added or removed submodule is one entry with its commits; a file saying the words isn't one
 #[test]
 fn a_submodules_move_is_an_entry_with_its_two_commits() {
     let moved = "diff --git a/lib b/lib\nindex 1111111..2222222 160000\n--- a/lib\n+++ b/lib\n@@ -1 +1 @@\n-Subproject commit 1111111111\n+Subproject commit 2222222222-dirty\n";
@@ -322,8 +313,6 @@ fn a_submodules_move_is_an_entry_with_its_two_commits() {
     );
 }
 
-/// ATM-599: an entry with no lines whose path is a submodule in a side's tree is that submodule, by its commits there;
-/// a file with lines, a side that isn't a full object ID, or a path no tree has as a submodule, isn't looked up
 #[test]
 fn a_submodule_moved_without_lines_is_known_by_its_sides_trees() {
     use atm_vcs::fake::{FakeRepository, id};
@@ -341,7 +330,6 @@ fn a_submodule_moved_without_lines_is_known_by_its_sides_trees() {
         subs,
         [Some((None, Some(id("crates/lib").to_string()))), None, None]
     );
-    // No side before, and an after that isn't an object's ID: nothing to look up
     let unlinked = super::patches::with_links(&vcs, patches, None, &"HEAD".to_owned());
     assert!(unlinked.iter().all(|f| f.submodule.is_none()));
 }
@@ -350,7 +338,6 @@ fn a_submodule_moved_without_lines_is_known_by_its_sides_trees() {
 fn an_empty_or_headless_patch_has_no_files() {
     assert_eq!(file_patches(""), []);
     assert_eq!(file_patches("@@ -1 +1 @@\n-a\n+b\n"), []);
-    // A line in a file's change that looks like a header is its content, not another file's
     let content = "diff --git a/a.md b/a.md\n--- a/a.md\n+++ b/a.md\n@@ -1 +1 @@\n-+++ b/other\n++++ b/else\n";
     let files = file_patches(content);
     assert_eq!(files.len(), 1);

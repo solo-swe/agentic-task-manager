@@ -1,7 +1,3 @@
-// The page's search over a project's tasks (ATM-1214): answered by atm, as `atm task list --search` is (sidedb's
-// full-text index on a project on sidedb, the same syntax matched in memory on files), the tasks it finds kept from
-// what the page loaded. A key or ID typed whole finds its task here, as the index searches names, descriptions, labels
-// and notes' texts, never keys.
 import type { Collection } from './collections';
 import { findTasks, type SearchFound } from './load';
 import type { Task } from './types';
@@ -15,15 +11,12 @@ export interface SearchScope {
 
 export type FindFn = typeof findTasks;
 
-/** A search as one key: its scope and its text */
 const keyOf = (scope: SearchScope, text: string) =>
   JSON.stringify([scope.project, scope.collection, scope.archive, text]);
 
 export class TaskSearch {
   readonly #find: FindFn;
-  /** atm's answer to the last search asked (none for a blank text) */
   #found = $state<SearchFound | null>(null);
-  /** The search asked for last: an answer to an earlier one is dropped */
   #asked = '';
 
   constructor(find: FindFn = findTasks) {
@@ -81,7 +74,6 @@ export class TaskSearch {
   }
 }
 
-/** One answer of the working tasks' and the archive's: refused if either is (they take the same text) */
 function joined(working: SearchFound, archived: SearchFound | null): SearchFound {
   if ('refused' in working) return working;
   if (!archived) return working;

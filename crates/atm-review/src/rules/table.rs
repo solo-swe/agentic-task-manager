@@ -1,6 +1,3 @@
-//! The review table (ATM-633, docs/task-review-state-machine.md §3.4, §5.4): what each event does to a review, or why
-//! it may not, pure, for the commands to check before they write and a front end to ask (§5.2's `can`).
-
 use atm_common::{Error, Result};
 
 use super::{Verdict, answers, decides, is_author, not_now, refused};
@@ -71,7 +68,6 @@ pub fn review_next<'a>(
         status: Some(status),
         ..Transition::default()
     };
-    // Who answers the review (ATM-1155): its worker once its task was taken, else its author
     let whose = whose(header);
     let author_or_decider = |what: String| -> Result<()> {
         if answers(header, by) || decides(header, by) {
@@ -148,8 +144,6 @@ pub fn review_next<'a>(
     }
 }
 
-/// Who answers `header`'s review, as its refusals name them: its worker once its task was taken (ATM-1155), else its
-/// author.
 fn whose(header: &ReviewData) -> &'static str {
     if header.worker.is_some() {
         "worker"
@@ -158,10 +152,6 @@ fn whose(header: &ReviewData) -> &'static str {
     }
 }
 
-/// A round: its worker's, else its author's (ATM-1155; one not known yet takes the round's maker, unless a reviewer),
-/// so a review outlives the session that opened it; a review sent back or ended
-/// (approved or closed: reopened, ATM-1111) is waiting on its reviewers again. A live review has none: it is the working
-/// copy as it is, commented on and closed (ATM-1123).
 pub(super) fn round_next<'a>(review: &ReviewModel, by: &Actor) -> Result<Transition<'a>> {
     let header = review.data();
     let reference = &review.identity().reference;
@@ -198,9 +188,6 @@ pub(super) fn round_next<'a>(review: &ReviewModel, by: &Actor) -> Result<Transit
     })
 }
 
-/// A submission on a review that isn't ended: who decides (or a person's override, with why), then what the verdict
-/// leads to. An approval needs every top-level comment resolved, `also_open` counted as open (ATM-1135): an override
-/// lifts who may decide, never that.
 pub(super) fn submit_next<'a>(
     review: &ReviewModel,
     verdict: Verdict,
@@ -217,7 +204,6 @@ pub(super) fn submit_next<'a>(
                 "overriding the review's rules needs the reason why".into(),
             ));
         }
-        // One who may decide anyway: nothing to override
         _ if decides(header, by) => None,
         Some(reason) => Some(reason),
         None => {
@@ -233,9 +219,7 @@ pub(super) fn submit_next<'a>(
         }
     };
     let next = match verdict {
-        // Sent back too (ATM-609): a reviewer may change their mind, or settle what they asked for themselves
         Verdict::Approve => {
-            // A live review has no task for an approval to reach: it is commented on and closed (ATM-1123)
             if status == Status::Live {
                 return Err(not_now(
                     review,
@@ -259,8 +243,6 @@ pub(super) fn submit_next<'a>(
             }
             Some(Status::Approved)
         }
-        // Sent back already, it isn't sent back again (CR-2): a reviewer's further words are a comment, which the page
-        // calls *Publish comments*
         Verdict::RequestChanges => {
             if status != Status::Waiting {
                 return Err(not_now(review, "be sent back"));
@@ -276,7 +258,6 @@ pub(super) fn submit_next<'a>(
     })
 }
 
-/// Why `who` may not decide `header`'s review, said in the record of an override.
 pub(super) fn not_a_decider(header: &ReviewData, who: &Actor) -> &'static str {
     if is_author(header, who) {
         "its author"

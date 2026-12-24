@@ -1,7 +1,3 @@
-//! When the work will be done (docs/dashboard-v2-requirements.md §3, SR-7.4): the agents' pace from their recent work,
-//! and each sprint's tasks counted, the work left accumulating in the loop's order (the active sprint, the planned
-//! ones in order, the backlog), as `/atm-loop-tasks --all` takes it.
-
 use std::collections::HashMap;
 
 use atm_common::{Kind, SprintId, SprintState, TaskId, Vocabulary};
@@ -89,7 +85,10 @@ pub enum RowProgress {
     NotStarted,
 }
 
-#[allow(clippy::ref_option)] // reason: serde's serialize_with passes a reference to the field
+#[allow(
+    clippy::ref_option,
+    reason = "serde's serialize_with passes a reference to the field"
+)]
 fn estimate_fields<S: serde::Serializer>(
     estimate: &Option<([f64; 3], [i64; 3])>,
     serializer: S,
@@ -110,8 +109,6 @@ pub struct Forecast {
     pub rows: Vec<SprintRow>,
 }
 
-/// Each done task's minutes of work (atm's, every attempt and round), oldest first, as (task, completed at, minutes):
-/// for one without work, the gap since the completion before it, capped; the first such has nothing to measure from.
 pub(super) fn durations(history: &[&Item]) -> Vec<(TaskId, i64, f64)> {
     let mut finished: Vec<(&Item, i64)> = history
         .iter()
@@ -122,7 +119,6 @@ pub(super) fn durations(history: &[&Item]) -> Vec<(TaskId, i64, f64)> {
     let mut out = Vec::new();
     for (n, (item, end)) in finished.iter().enumerate() {
         #[allow(clippy::cast_precision_loss)]
-        // reason: milliseconds between two times, far below 2^52
         let minutes = item.work_minutes().or_else(|| {
             (n > 0).then(|| ((end - finished[n - 1].1) as f64 / MINUTE).min(GAP_CAP_MINUTES))
         });
@@ -133,13 +129,16 @@ pub(super) fn durations(history: &[&Item]) -> Vec<(TaskId, i64, f64)> {
     out
 }
 
-/// Linear interpolation between the closest ranks (`p` in 0..1) of sorted values.
 fn percentile(sorted: &[f64], p: f64) -> f64 {
-    #[allow(clippy::cast_precision_loss)] // reason: a count of tasks
+    #[allow(clippy::cast_precision_loss, reason = "a count of tasks")]
     let rank = p * (sorted.len() - 1) as f64;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // reason: 0 ≤ rank < len
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "0 ≤ rank < len"
+    )]
     let (lo, hi) = (rank.floor() as usize, rank.ceil() as usize);
-    #[allow(clippy::cast_precision_loss)] // reason: a small index
+    #[allow(clippy::cast_precision_loss, reason = "a small index")]
     let part = rank - lo as f64;
     sorted[lo] + (sorted[hi] - sorted[lo]) * part
 }
@@ -161,7 +160,6 @@ pub fn pace(minutes: &[f64]) -> Option<Pace> {
     })
 }
 
-/// Where the loop takes a row's work: the active sprint first, the planned ones, the backlog; a closed one none.
 fn loop_rank(row: &SprintRow, state_of: &HashMap<SprintId, SprintState>) -> Option<u8> {
     match row.sprint.as_ref() {
         None => Some(2),
@@ -181,9 +179,6 @@ fn sprint_states(vocab: &Vocabulary) -> Vec<(SprintId, SprintState)> {
         .collect()
 }
 
-/// The rows of `tasks`, with estimates from `history`'s pace: the closed sprints in the project's order, then the
-/// active one, the planned ones and the backlog, each only when it has tasks. Tasks done with the user leave the pace
-/// out (their time includes waiting on them).
 #[must_use]
 pub(crate) fn forecast(
     tasks: &[&Item],
@@ -232,7 +227,6 @@ pub(crate) fn forecast(
         .collect();
     if let Some(pace) = pace {
         let mut order: Vec<usize> = (0..rows.len())
-            // One with nothing left adds nothing and gets no estimate
             .filter(|&n| {
                 rows[n].state != RowProgress::Done
                     && rows[n].remaining > 0
@@ -243,11 +237,10 @@ pub(crate) fn forecast(
         let mut cumulative = 0usize;
         for n in order {
             cumulative += rows[n].remaining;
-            #[allow(clippy::cast_precision_loss)] // reason: a count of tasks
+            #[allow(clippy::cast_precision_loss, reason = "a count of tasks")]
             let left = cumulative as f64;
             let minutes = [left * pace.likely, left * pace.low, left * pace.high];
             #[allow(clippy::cast_possible_truncation)]
-            // reason: minutes of work as milliseconds, far below 2^63
             let finish = minutes.map(|m| now + (m * MINUTE) as i64);
             rows[n].estimate = Some((minutes, finish));
         }
@@ -262,7 +255,6 @@ fn row(sprint: Option<SprintId>, own: &[&Item]) -> SprintRow {
     let finished = own
         .iter()
         .all(|i| matches!(i.kind, Some(Kind::Done | Kind::Skipped)));
-    // Started once something moved: done, active, in review or a status atm doesn't know. Blocked work hasn't begun
     let started = own
         .iter()
         .any(|i| !matches!(i.kind, Some(Kind::Todo | Kind::Skipped | Kind::Blocked)));

@@ -1,8 +1,3 @@
-//! A comment's blame origin as it lands (ADR-018 §4.4, ATM-1130): the commit the page shows its lines at (the round's
-//! commit, or where the round starts for a line on the old side), and the first line's origin there, which finds the
-//! chain again in any later round. A comment on a round that ends at no commit (the working copy, files as they are),
-//! on a whole file or on the review has none, and is placed as it always was.
-
 use std::num::NonZeroU32;
 
 use atm_common::review::BlameOrigin;
@@ -26,7 +21,6 @@ pub fn blame_origin(
     let (Some(path), Some((first, last))) = (&anchor.path, anchor.lines) else {
         return Ok(None);
     };
-    // A live review's comment, made on no round, is anchored on the working copy ([`on_working_copy`])
     let Some(round) = anchor
         .round
         .and_then(|made_on| review.rounds.iter().find(|r| r.number == made_on))
@@ -42,7 +36,6 @@ pub fn blame_origin(
         commit: CommitId::new(commit),
         path: ProjectPath::parse(path)?,
     };
-    // A submodule's round is of the submodule's commits, blamed in its own repository
     let submodule = round
         .submodule
         .as_deref()
@@ -53,7 +46,6 @@ pub fn blame_origin(
         })
         .transpose()?;
     let vcs: &dyn VersionControl = submodule.as_deref().unwrap_or(vcs);
-    // A commit this clone hasn't (a review folder from another clone, not fetched): nothing to blame, placed as before
     if vcs.resolve(&shown.commit.rev()).is_none() {
         return Ok(None);
     }
@@ -202,7 +194,6 @@ pub fn record_rewrite(
     Ok(RewriteApplication { recording, moved })
 }
 
-/// A chain anchored to the line `origin` names: followed from it in every later round.
 fn line_anchor(origin: BlameOrigin) -> code_review::Anchor {
     code_review::Anchor::Line(atm_vcs::LineOrigin {
         commit: origin.commit,
@@ -211,9 +202,6 @@ fn line_anchor(origin: BlameOrigin) -> code_review::Anchor {
     })
 }
 
-/// The origin `commit` gives a comment on the working copy's lines (`anchor`, with none yet, on the new side of a
-/// working round): the line of its file that `commit` put in and that holds its quote's first line, nearest to its
-/// first line; none for any other anchor, or when the commit took no such line in.
 fn live_origin(
     review: &Review,
     anchor: &Anchor,
@@ -229,9 +217,7 @@ fn live_origin(
     ) else {
         return Ok(None);
     };
-    // A live review's comment on the working copy: made on no round since ATM-1123, on a working round before
     let working = match anchor.round {
-        // A live review is served with no rounds
         None => review.rounds.is_empty(),
         Some(made_on) => review.rounds.iter().any(|r| {
             r.number == made_on
@@ -262,8 +248,6 @@ fn live_origin(
     }))
 }
 
-/// The commit a round shows a side at: its end for the new side, where it starts for the old; none for a round that
-/// ends at no commit, or a commit atm can't read as one.
 pub(super) fn shown_at(review: &Review, round: &Round, side: Side) -> Option<ObjectId> {
     let commit = match (side, &round.kind) {
         (_, RoundKind::Files) | (Side::New, RoundKind::Working { .. }) => None,
@@ -274,7 +258,6 @@ pub(super) fn shown_at(review: &Review, round: &Round, side: Side) -> Option<Obj
             | RoundKind::Commits { base, .. }
             | RoundKind::Working { base },
         ) => Some(base.clone()),
-        // A commit round starts where the round before ended, round 1 at the review's baseline
         (Side::Old, RoundKind::Commit { .. }) => match round.number.checked_sub(1) {
             Some(before) if before > 0 => review
                 .rounds
@@ -288,8 +271,6 @@ pub(super) fn shown_at(review: &Review, round: &Round, side: Side) -> Option<Obj
     commit.and_then(|c| ObjectId::parse(&c).ok())
 }
 
-/// Whether a comment's quote is on the lines it names: its first non-blank line, spaces at the ends aside, is in one
-/// of them (a selection in the rendered view quotes part of a line).
 fn on_lines(quote: &str, lines: &str) -> bool {
     let Some(wanted) = quote.lines().map(str::trim).find(|l| !l.is_empty()) else {
         return true;

@@ -1,10 +1,3 @@
-//! How the working copies of a clone coordinate (docs/parallel-agents-design.md): which agent works on which task until
-//! when (`claims`), what was finished (`completed`), waits (`waiting`) or was decided (`resolved`) in some working copy
-//! and isn't merged yet, and when each hint was last shown (`hints`). One record is shared by every working copy of a
-//! clone, outside version control, so each sees a change at once (atm-db keeps it in the claims store's file); atm-lib's
-//! rules change it. Each section is keyed by task (a hint by its name) and keeps its insertion order, which decides the
-//! order expired claims and decisions are applied in.
-
 mod entry;
 
 pub use entry::{Claim, Completion, Decision, Resolution, Wait, WaitingEntry};
@@ -30,7 +23,6 @@ pub struct CoordinationRecord {
     waiting: Section<WaitingEntry>,
     #[serde(default)]
     resolved: Section<Resolution>,
-    /// When each hint was last shown, as written.
     #[serde(default)]
     hints: Section<String>,
 }
@@ -47,9 +39,6 @@ impl Serialize for CoordinationRecord {
     }
 }
 
-/// One section of the record: its entries by key, in the order they were added. Read leniently: a section that isn't
-/// an object is empty, an entry that isn't an object reads as one with no fields, and a hint that isn't a text is left
-/// out. Two sections with the same entries in another order are the same.
 #[derive(Debug, Clone)]
 struct Section<T>(Vec<(String, T)>);
 
@@ -85,7 +74,6 @@ impl<T> Section<T> {
         self.0.iter().map(|(key, _)| key.as_str())
     }
 
-    /// `entry` is `key`'s, in its place when it had one, else last.
     fn insert(&mut self, key: &str, entry: T) {
         match self.0.iter_mut().find(|(k, _)| k == key) {
             Some((_, own)) => *own = entry,
@@ -111,7 +99,6 @@ impl<T: Serialize> Serialize for Section<T> {
 
 impl<'de, T: DeserializeOwned> Deserialize<'de> for Section<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        // An entry that isn't one reads as one with no fields, when the section's are objects
         let empty = || serde_json::from_str::<T>("{}").ok();
         Ok(Self(
             lenient_fields(deserializer)?
@@ -255,12 +242,10 @@ impl CoordinationRecord {
     }
 }
 
-/// The keys among `keys` that are tasks' IDs.
 fn task_ids<'k>(keys: impl Iterator<Item = &'k str>) -> impl Iterator<Item = TaskId> {
     keys.filter_map(|key| TaskId::parse(key).ok())
 }
 
-/// `section`'s entries kept under a task's ID, in their order.
 fn by_task_id<T: Clone>(section: &Section<T>) -> Vec<(TaskId, T)> {
     section
         .0

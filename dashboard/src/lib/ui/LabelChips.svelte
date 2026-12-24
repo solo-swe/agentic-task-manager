@@ -3,9 +3,6 @@
   import type { Task } from '../types';
   import { labelsOf, labelText } from '../vocab';
 
-  // A task's labels as small neutral chips, in meta.labels' order (D-2.4); nothing when it has none.
-  // Compact (Kanban cards, T-256): one line, the first COMPACT_SHOWN labels cut short, the rest behind a +N chip
-  // whose popover lists them all: on hover or focus, pinned by a click (which doesn't open the task)
   let { task, compact = false }: { task: Task; compact?: boolean } = $props();
   const COMPACT_SHOWN = 2;
   const labels = $derived(labelsOf(dashboard.vocab, task));
@@ -16,7 +13,6 @@
   let pinned = $state(false);
   let moreButton = $state<HTMLButtonElement>();
   let root = $state<HTMLElement>();
-  // The popover is fixed to the window, so the column's scrolling doesn't clip it
   let at = $state({ left: 0, top: 0 });
   const open = $derived(hovered || pinned);
 

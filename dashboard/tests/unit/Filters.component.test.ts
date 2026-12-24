@@ -7,8 +7,6 @@ import { facetCountsOf, matchingOf } from '../../src/lib/tally';
 import standard from '../fixtures/standard.json';
 import { fixtureTasks, loadIntoDashboard } from './components.helpers';
 
-// The counts are atm's facets of the filters on (ATM-1235: lib/tally.ts reads them), stubbed here by the fixture's
-// tasks counted as atm counts them, the search and the filters applied
 vi.mock('../../src/lib/tally', async (actual) => ({
   ...(await actual<typeof import('../../src/lib/tally')>()),
   facetCountsOf: vi.fn(),
@@ -16,9 +14,7 @@ vi.mock('../../src/lib/tally', async (actual) => ({
 }));
 
 const searched = () => dashboard.search.matches(fixtureTasks(), dashboard.view.query);
-/** The tasks the search and the filters keep */
 const kept = () => filterTasks(searched(), dashboard.view.filters, dashboard.vocab, dashboard.sprints);
-/** Each group's counts among the tasks the other groups keep, as atm's facets give them */
 function facets(): Record<FilterGroup, FacetCounts> {
   const result = {} as Record<FilterGroup, FacetCounts>;
   for (const group of FILTER_GROUPS) {
@@ -84,15 +80,12 @@ describe('Filters', () => {
       [...container.querySelectorAll(`.filter-btn[data-filter="${group}"]`)].map(
         (b) => (b as HTMLElement).dataset.value,
       );
-    // Phases read as sprints: the open ones, then Phase 0 (all done: closed)
     expect(values('sprint')).toEqual(['Phase 1', 'Phase 2', 'Phase 0']);
     expect(values('status')).toEqual(['todo', 'in_progress', 'in_review', 'blocked', 'done', 'skipped']);
-    // No task is in review: offered with a count of 0, and can be selected
     expect(button(container, 'status', 'in_review')).toHaveAttribute('aria-label', 'In Review, 0 tasks');
     expect(button(container, 'status', 'in_review')).toBeEnabled();
     expect(container.querySelectorAll('.filter-btn.active')).toHaveLength(0);
     expect(button(container, 'type', 'feature')).toHaveAttribute('aria-label', 'Feature, 3 tasks');
-    // standard.json has no priorities: every task has the default
     expect(values('priority')).toEqual(['P2']);
     expect(button(container, 'priority', 'P2')).toHaveAttribute('aria-label', 'P2 Medium, 12 tasks');
   });
@@ -132,7 +125,7 @@ describe('Filters', () => {
     const shown = () =>
       [...container.querySelectorAll('.filter-btn[data-filter="label"]')].map((b) => (b as HTMLElement).dataset.value);
     expect(shown()).toHaveLength(10);
-    expect(shown()[0]).toBe('l13'); // on every task: the most used
+    expect(shown()[0]).toBe('l13');
     const more = container.querySelector('.filter-more[data-more="label"]')!;
     expect(more).toHaveTextContent('+4');
     await fireEvent.click(more);

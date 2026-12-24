@@ -1,6 +1,3 @@
-//! What an atm server's command line is, and the fake processes the unit tests give atm: what each is asked, what a
-//! signal ends, what a start adds and runs.
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -44,8 +41,6 @@ fn an_atm_server_is_atms_program_serving() {
     }
 }
 
-/// ATM-673, audit C14: a process is known by its start time too; another start time is another process, never
-/// signaled
 #[test]
 fn a_process_is_its_pid_and_its_start_time() {
     let processes = FakeProcesses::default().with_process(7, at("2026-01-01T00:00:00Z"), None);
@@ -92,10 +87,8 @@ fn a_fake_process_is_found_by_its_pid_until_a_signal_ends_it() {
     );
     assert_eq!(processes.command_line(8), None, "its program unread");
     assert_eq!(processes.command_line(5), None);
-    // Ended, not reaped: there, without a start time
     assert!(processes.exists(10) && !processes.runs(10));
     assert!(!processes.exists(5) && !processes.signal(5, false));
-    // A SIGTERM ends 7, and its server stops answering
     assert_eq!(
         processes.whoami(8080, Duration::ZERO),
         Some(server(7, 8080))
@@ -103,7 +96,6 @@ fn a_fake_process_is_found_by_its_pid_until_a_signal_ends_it() {
     assert!(processes.signal(7, false));
     assert!(!processes.runs(7));
     assert_eq!(processes.whoami(8080, Duration::ZERO), None);
-    // 8 outlives a SIGTERM, not a SIGKILL; 9 outlives both
     assert!(processes.signal(8, false) && processes.runs(8));
     assert!(processes.signal(8, true) && !processes.runs(8));
     assert!(processes.signal(9, true) && processes.runs(9));
@@ -138,7 +130,6 @@ fn a_fake_start_adds_a_process_running_what_it_was_given() {
         .unwrap();
     assert_eq!((pid, second), (1000, 1001), "each its own pid");
     assert_eq!(processes.started_processes()[1].log, None);
-    // Serving and stopping, as a started server's script does
     processes.serve(9000, server(pid, 9000));
     assert!(processes.whoami(9000, Duration::ZERO).is_some());
     processes.stop_serving(9000);

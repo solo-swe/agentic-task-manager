@@ -1,6 +1,3 @@
-//! Who works on a project (DM-4.5): a user, by name, or an agent, by the identity atm gave its harness's session
-//! (ATM-660). Stored and served as that name: `Hakan Serce`, `claude:0f56a916`, `codex:abc@feature`.
-
 use std::cmp::Ordering;
 use std::fmt;
 
@@ -131,7 +128,6 @@ impl PartialEq<&str> for Actor {
     }
 }
 
-/// By name, as the names sort.
 impl Ord for Actor {
     fn cmp(&self, other: &Self) -> Ordering {
         self.to_string().cmp(&other.to_string())
@@ -150,7 +146,6 @@ impl Serialize for Actor {
     }
 }
 
-// Its TypeScript type: its text
 impl specta::Type for Actor {
     fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
         <String as specta::Type>::definition(types)

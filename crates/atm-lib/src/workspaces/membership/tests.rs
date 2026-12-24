@@ -1,6 +1,3 @@
-//! The projects a workspace lists (ATM-840): a known project joining by its ID, a picked folder joining (set up first
-//! when it has none), what a picked folder can't be, and a project removed by its ID.
-
 use std::path::PathBuf;
 
 use atm_common::{Error, ProjectId};
@@ -39,7 +36,6 @@ fn a_known_project_joins_another_workspace_by_its_id() {
     );
     assert_ne!(again["result"], json!("added"), "{again}");
     assert_eq!(ids_in(&workspaces.get(&work).unwrap()), vec!["app-id"]);
-    // A path for a project is never taken (ATM-841): it can't be a project's ID
     for path in ["/Users/ana/app", "../app", "~/app", "C:\\app"] {
         assert!(
             matches!(ProjectId::parse(path), Err(Error::Invalid(_))),
@@ -102,9 +98,6 @@ fn a_listed_project_is_removed_from_one_workspace_by_its_id() {
     }
 }
 
-/// ATM-904: a project moves in its workspace's order, before another or last, the order after given; the other
-/// workspaces keep theirs; a move of or before a project it doesn't list, before itself, or in a workspace that isn't
-/// there is refused
 #[test]
 fn a_listed_project_moves_in_its_workspaces_order() {
     let home = TestDir::new();
@@ -197,7 +190,6 @@ fn a_folder_without_a_project_says_so_and_joins_once_set_up_there_only() {
     std::fs::create_dir_all(&plain).unwrap();
     let none = workspaces.add_folder(&work, &plain).unwrap();
     assert!(matches!(none, ProjectAddition::NoProject(_)), "{none:?}");
-    // Served in this order, the folder as atm shows a path, `/` between every part (T-480, ATM-995)
     assert_eq!(
         json!(none).to_string(),
         format!(
@@ -264,7 +256,6 @@ fn a_picked_folder_that_isnt_one_or_links_its_task_folder_is_refused() {
             workspaces.add_folder(&work, &folder).map(|a| json!(a)),
             workspaces.set_up_folder(&work, &folder).map(|a| json!(a)),
         ] {
-            // Named as atm shows a path (ATM-995)
             assert_eq!(
                 result.unwrap_err(),
                 Error::Invalid(format!(

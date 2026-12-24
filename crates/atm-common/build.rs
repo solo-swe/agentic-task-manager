@@ -1,13 +1,7 @@
-//! Embed the agent skills (`skills/atm-*/SKILL.md`, and Claude Code's pre-approvals in `skills/claude-code.json`) in
-//! the binary, so `atm agents install` writes the skills of the version that runs (T-442, docs/porting-to-rust.md §2).
-//! The dashboard isn't read here: atm-common is built before it (ATM-1195), and atm-api embeds it.
-
 use std::fmt::Write as _;
 use std::path::Path;
 use std::{env, fs};
 
-/// A file's text with LF line ends, whatever the checkout made them (git on Windows writes CRLF): the skills atm
-/// installs are the same on every platform.
 fn text_of(file: &Path) -> String {
     fs::read_to_string(file)
         .unwrap_or_else(|e| panic!("{}: {e}", file.display()))

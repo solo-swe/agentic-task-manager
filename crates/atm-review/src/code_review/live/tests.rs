@@ -1,7 +1,3 @@
-//! ADR-018 §4.7 and §11.1: live chains anchored to the lines a commit takes in, on the fake repository. `base` holds
-//! a.md (1 2 3) and o.md; the working copy put `new A` after line 1 and `new B` at the end, and each case commits some
-//! of it as `next`. A chain's anchor is written as `line commit:path:n` or `live path:n`.
-
 use atm_common::Error;
 use atm_common::review::{ChainId, CommentId};
 use atm_common::{Actor, Instant, ProjectPath};
@@ -44,7 +40,6 @@ fn live(id: &str, file: &str, line: u32, content: &str) -> Chain {
     }
 }
 
-/// LR-3, its working copy against `base`, with `chains`
 fn on_base(chains: Vec<Chain>) -> LiveReview {
     LiveReview {
         identity: super::super::test_support::identity("LR-3"),
@@ -68,7 +63,6 @@ fn row(chain: &Chain) -> String {
     }
 }
 
-/// `base`, then `next` changing `files` on it
 fn committed(files: &[(&str, Option<&[u8]>)]) -> FakeRepository {
     let mut repo = FakeRepository::default();
     repo.commit_on_head(
@@ -80,8 +74,6 @@ fn committed(files: &[(&str, Option<&[u8]>)]) -> FakeRepository {
     repo
 }
 
-/// The working copy's chains: on `new A` (line 2), on `new B` (line 5), on the old line `2` (now line 3), and on a
-/// file never committed
 fn chains() -> Vec<Chain> {
     vec![
         live("t1", "a.md", 2, "new A"),
@@ -91,7 +83,6 @@ fn chains() -> Vec<Chain> {
     ]
 }
 
-/// What `next` commits of the working copy, and each chain's anchor after
 struct CommitCase {
     case: &'static str,
     file: &'static str,

@@ -19,9 +19,6 @@ import {
 import type { ViewFile } from '$generated/api';
 import { NO_QUERY } from '../../src/lib/reviews/types';
 
-// The task manager's side of the review tool (lib/review-data.ts, ATM-574): its reads through a Fetch it is given (here
-// a stub), a round's sides, and the viewed ticks. Loading a document (documents.ts), storage (prefs.ts) and a file's
-// tick key (reviews/page.ts) are other modules': faked, recording what they were asked
 const fakes = vi.hoisted(() => ({
   stored: {} as Record<string, unknown>,
   loads: [] as unknown[][],
@@ -89,7 +86,6 @@ describe('the reads', () => {
   });
 });
 
-// ATM-1133: what is behind a line, read once per commit; the working copy's again once a few seconds old
 describe('what is behind a line', () => {
   const said = { lines: [{ line: 3, owner: null, reviews: [], chains: [] }], tasks: [], reviews: [], comments: [] };
 
@@ -133,9 +129,7 @@ describe('what is behind a line', () => {
   });
 });
 
-// ATM-607: a live review's page, followed by polling in the browser, is asked for with its tag: a 304 is the page kept
 describe('a tagged page asked for again', () => {
-  /** A server answering in turn: each answer a status, a body and an ETag (or none); what each request sent */
   function server(...answers: [number, string, string | null][]) {
     const sent: (string | null)[] = [];
     const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
@@ -171,7 +165,6 @@ describe('a tagged page asked for again', () => {
     await loadReview('p1', 'CR-8', null, null, fetch);
     await loadReview('p1', 'CR-8', 1, null, fetch);
     expect(sent).toEqual([null, null]);
-    // The live page again: its tag; answered untagged (the review no longer live), its tag is forgotten
     await loadReview('p1', 'CR-8', null, null, fetch);
     await loadReview('p1', 'CR-8', null, null, fetch);
     expect(sent).toEqual([null, null, '"t1"', null]);
@@ -193,7 +186,6 @@ describe('a round’s side', () => {
 
   it('of a files round’s tree, loads its own files there and every other file and image from the working copy (ATM-1105)', async () => {
     const side = revisionDocuments('p1', 'tree1', fetch, ['docs/report.md', 'docs/parts.comp.md']);
-    // Another side than the revision's with no files named
     expect(side.id).not.toBe(revisionDocuments('p1', 'tree1', fetch).id);
     await side.load('docs/report.md');
     await side.load('docs/parts.comp.md');
@@ -210,7 +202,6 @@ describe('a round’s side', () => {
   it('is the same side each time it is asked for, each file loaded once: a refresh loads nothing again', async () => {
     const side = revisionDocuments('p1', 'c1', fetch);
     expect(revisionDocuments('p1', 'c1', fetch)).toBe(side);
-    // Another revision, another project or another client is another side
     expect(revisionDocuments('p1', 'c2', fetch)).not.toBe(side);
     expect(revisionDocuments('p2', 'c1', fetch)).not.toBe(side);
     expect(revisionDocuments('p1', 'c1', (() => Promise.resolve(new Response())) as unknown as Fetch)).not.toBe(side);
@@ -245,7 +236,6 @@ describe('a round’s side', () => {
   });
 
   it(`loads ${LOADS_AT_ONCE} files at a time; the rest wait, the one asked for last first (ATM-587)`, async () => {
-    // Each load held until let go, to see what is asked for when
     const held: { path: string; answer: () => void }[] = [];
     fakes.load = (_project, path) =>
       new Promise((resolve) => held.push({ path: path as string, answer: () => resolve({ document: path }) }));
@@ -255,7 +245,6 @@ describe('a round’s side', () => {
     const asked = () => held.map((h) => h.path);
     expect(asked()).toEqual(names.slice(0, LOADS_AT_ONCE));
     expect(sideLoads()).toEqual({ loading: LOADS_AT_ONCE, waiting: 3 });
-    // One answered: the last asked for goes next, then the one before it
     held[0].answer();
     await vi.waitFor(() => expect(asked()).toHaveLength(LOADS_AT_ONCE + 1));
     expect(asked().at(-1)).toBe(names.at(-1));
@@ -281,7 +270,6 @@ describe('the viewed ticks', () => {
     expect(ticked).toEqual([viewedKey('r1', 2, null, a), viewedKey('r1', 2, null, b)]);
     expect(fakes.stored[VIEWED_KEY]).toEqual({ keys: ticked });
     expect(isViewed(ticked, 'r1', 2, null, a)).toBe(true);
-    // Another view of the file has another key
     expect(isViewed(ticked, 'r1', 2, 1, a)).toBe(false);
     expect(toggleViewed('r1', 2, null, a)).toEqual([viewedKey('r1', 2, null, b)]);
     expect(viewedKeys()).toEqual([viewedKey('r1', 2, null, b)]);

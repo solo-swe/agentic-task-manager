@@ -1,7 +1,3 @@
-//! `atm inbox` on a project in memory: each move and what it prints, the list and an item in full, the refusals, and
-//! how an item names its project. Another registered project's inbox is opened from its folder: here, only refused
-//! (the test's state folder has no registry); the CLI suite has the rest.
-
 use atm_common::{ProjectReference, Result};
 use serde_json::{Value, json};
 
@@ -106,7 +102,6 @@ fn the_list_is_the_open_items_and_their_count_by_state() {
         ),
         (&json!(1), &json!(1), &json!(false))
     );
-    // Those the one asking added: none of the agent's
     let mine = inbox(&mut f, &["list", "--mine"], TEXT).unwrap();
     assert!(!mine.contains("IN-1  "), "{mine}");
     assert!(
@@ -161,7 +156,6 @@ fn a_question_on_an_item_is_in_its_thread_and_its_line() {
     );
     let dry = inbox(&mut f, &["reply", "IN-1", "--note", "--body", "x"], DRY).unwrap();
     assert_eq!(dry, "[dry-run] would reply on IN-1 (note)\n");
-    // An item the inbox doesn't have: refused, nothing written
     assert!(inbox(&mut f, &["reply", "IN-9", "--note", "--body", "x"], TEXT).is_err());
 }
 
@@ -236,8 +230,6 @@ fn another_project_s_inbox_is_refused_without_one_registered() {
     assert_eq!(printed(), "");
 }
 
-/// An item left in another registered project's inbox (ATM-772): added there from here, by its key; its requester
-/// sees it, the question asked there and where it came from, answers it, and lists what they left there
 #[test]
 fn an_item_left_in_another_projects_inbox_is_followed_from_here() {
     let atm = two_projects(
@@ -246,7 +238,6 @@ fn an_item_left_in_another_projects_inbox_is_followed_from_here() {
     );
     let mut here = folder_on(&atm, "p1", "claude:a");
     let added = inbox(&mut here, &["add", "Login fails", "--project", "WEB"], TEXT).unwrap();
-    // A project is named by its key
     assert_eq!(added, "WEB-IN-1: added to WEB's inbox · Login fails\n");
     let mut there = folder_on(&atm, "p2", PERSON);
     inbox(
@@ -270,9 +261,7 @@ fn an_item_left_in_another_projects_inbox_is_followed_from_here() {
         TEXT,
     )
     .unwrap();
-    // Named by the item alone, as it was given after the project
     assert_eq!(answered, "IN-1: r2 answers r1\n");
-    // Opened again there, as a command run there would
     let shown = inbox(&mut folder_on(&atm, "p2", PERSON), &["show", "IN-1"], TEXT).unwrap();
     assert!(
         shown.contains("  r2  answer to r1 · claude:a, from APP · "),
@@ -283,7 +272,6 @@ fn an_item_left_in_another_projects_inbox_is_followed_from_here() {
         mine.starts_with("WEB-IN-1  created  Login fails · 2 replies\n"),
         "{mine}"
     );
-    // As JSON, the item added with its project
     let added = inbox(&mut here, &["add", "Logout too", "--project", "WEB"], JSON).unwrap();
     let item: Value = serde_json::from_str(&added).unwrap();
     assert_eq!(
@@ -292,7 +280,6 @@ fn an_item_left_in_another_projects_inbox_is_followed_from_here() {
     );
 }
 
-/// An injected item shows each task it became, with its status, or that it is gone
 #[test]
 fn an_injected_items_tasks_are_shown_with_their_states() {
     let mut f = with_items();
@@ -307,8 +294,6 @@ fn an_injected_items_tasks_are_shown_with_their_states() {
     );
 }
 
-/// An injected item with no task made from it left lists none; a reply of no kind (an older atm's) is shown as the
-/// note it was carried over as
 #[test]
 fn an_injected_item_without_tasks_and_a_reply_of_no_kind_are_shown() {
     let mut injected = item("IN-1", "injected", "Faster search");
@@ -331,8 +316,6 @@ fn an_injected_item_without_tasks_and_a_reply_of_no_kind_are_shown() {
     );
 }
 
-/// A reply's body and an injection's note can come from a file; a reply as JSON is the reply made; an injection
-/// refused by the inbox writes nothing
 #[test]
 fn a_reply_or_a_note_from_a_file_and_a_reply_as_json() {
     let dir = TestDir::new();
@@ -378,7 +361,6 @@ fn a_reply_or_a_note_from_a_file_and_a_reply_as_json() {
     );
 }
 
-/// Adding to another project's inbox in a dry run names both projects and adds nothing
 #[test]
 fn adding_to_another_projects_inbox_in_a_dry_run_adds_nothing() {
     let atm = two_projects(

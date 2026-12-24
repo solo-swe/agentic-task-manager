@@ -10,7 +10,6 @@ import {
 } from '../../src/lib/add-machine';
 import type { LinkState, MachineSuggestion } from '$generated/api';
 
-// ATM-1037: the Add machine dialog's rules
 describe('the form', () => {
   it('is the host, and a user and a port only when given, trimmed', () => {
     expect(formOf({ host: ' box ', user: '', port: '' })).toEqual({ ok: true, form: { host: 'box' } });

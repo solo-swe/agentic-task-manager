@@ -2,8 +2,6 @@ import type { Page } from '@playwright/test';
 import { expect, openDashboard, test } from './helpers';
 import { E2E_SESSION } from './session.mjs';
 
-// The details' Edit mode (ATM-1171): a task edited from its details, saved through `PATCH …/tasks/<key>` with the
-// page's session token, and shown as atm has it after; atm's refusal shown in the form. The fixture plays atm's edit.
 const panel = (page: Page) => page.locator('#detail-panel');
 
 async function openTask(page: Page, id: string) {
@@ -62,8 +60,6 @@ test.describe('editing a task', () => {
   });
 });
 
-// ATM-1246: a task's history and undo in its details. The fixture plays atm's undo list of the edits it gets, and the
-// revisions of a store that keeps them
 test.describe('a task’s history and undo', () => {
   test.beforeEach(async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard', { tab: 'list' });

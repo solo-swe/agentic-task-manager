@@ -1,6 +1,3 @@
-//! `atm release`: releases: list, add, edit, rename, archive, notes, and
-//! how they print.
-
 use std::fmt::Write;
 
 use atm_common::quote::quoted;
@@ -16,10 +13,6 @@ use atm_lib::Project;
 
 use super::{Context, WorkingFolder, date_change, date_option, joined, print_json};
 
-/// What `--name` and `--target` ask of a release (an empty one removes its field).
-///
-/// # Errors
-/// A target that isn't a date.
 fn release_edit(name: Option<String>, target: Option<&str>) -> Result<ReleaseEdit> {
     Ok(ReleaseEdit {
         name: FieldChange::of_text(name),
@@ -32,67 +25,43 @@ fn release_edit(name: Option<String>, target: Option<&str>) -> Result<ReleaseEdi
 pub enum ReleaseCommand {
     /// List releases with their tasks by kind and stage.
     List {
-        /// List archived releases too
         #[arg(long)]
         all: bool,
     },
     /// Add a release.
     Add {
-        /// The release's ID (letters, digits, '.', '-', '_')
         release_id: String,
-        /// Add, edit: a name besides its ID (empty: remove it)
         #[arg(long)]
         name: Option<String>,
-        /// Add, edit: the planned date, YYYY-MM-DD
         #[arg(long, value_name = "DATE")]
         target: Option<String>,
-        /// Add: give it the tasks of pull request N (repeatable)
         #[arg(long, value_name = "N")]
         pr: Vec<i64>,
-        /// Add: it shipped already, at this time (e.g. its PR's merge)
         #[arg(long, value_name = "TIME")]
         released_at: Option<String>,
     },
     /// Edit a release.
     Edit {
-        /// The release's ID (letters, digits, '.', '-', '_')
         release_id: String,
-        /// Add, edit: a name besides its ID (empty: remove it)
         #[arg(long)]
         name: Option<String>,
-        /// Add, edit: the planned date, YYYY-MM-DD
         #[arg(long, value_name = "DATE")]
         target: Option<String>,
-        /// It shipped: mark it released, on DATE (YYYY-MM-DD) or today
         #[arg(long, value_name = "DATE", num_args = 0..=1, default_missing_value = "", conflicts_with = "planned")]
         released: Option<String>,
-        /// Mark it planned again
         #[arg(long)]
         planned: bool,
-        /// With --released: even with tasks still open in it
         #[arg(long)]
         force: bool,
     },
     /// Rename a release's ID: its tasks (archived ones too) and the sprints delivering to it follow.
-    Rename {
-        /// The release's ID
-        release_id: String,
-        /// Its new ID (letters, digits, '.', '-', '_')
-        new: String,
-    },
+    Rename { release_id: String, new: String },
     /// Archive a release.
-    Archive {
-        /// The release's ID (letters, digits, '.', '-', '_')
-        release_id: String,
-    },
+    Archive { release_id: String },
     /// Print a Markdown draft of a release's changes.
-    Notes {
-        /// The release's ID (letters, digits, '.', '-', '_')
-        release_id: String,
-    },
+    Notes { release_id: String },
 }
 
-/// `--released-at`'s time, or why it isn't one
 fn released_time(text: &str) -> Result<Instant> {
     Instant::parse(text).ok_or_else(|| {
         Error::Invalid(format!(
@@ -110,9 +79,6 @@ fn titled(r: &Release) -> String {
     title
 }
 
-/// The releases as a table (docs/cli-output-design.md §4), by version, the planned ones last: ID, name, its state
-/// (with the day it was released, or its target), its PR, its tasks, the counts by kind (done first) and what of
-/// the done ones isn't merged yet.
 fn release_lines(releases: &[ReleaseOverview]) -> Vec<String> {
     use crate::output::{Cell, DIM, Table, kind_style};
     let mut sorted: Vec<&ReleaseOverview> = releases.iter().collect();
@@ -137,7 +103,6 @@ fn release_lines(releases: &[ReleaseOverview]) -> Vec<String> {
             .pull_request()
             .filter(|p| p.number() != 0)
             .map_or_else(String::new, |p| format!("PR #{}", p.number()));
-        // Done first, then the kinds in their order
         let mut kinds: Vec<(Kind, usize)> = listed.by_kind.present().collect();
         kinds.sort_by_key(|(kind, _)| *kind != Kind::Done);
         let mut each: Vec<String> = kinds
@@ -181,8 +146,6 @@ fn release_lines(releases: &[ReleaseOverview]) -> Vec<String> {
     table.lines()
 }
 
-/// A release ID's order: its numbers (`0.5.0` before `0.24.0`), then the ID itself; an ID that isn't a version after
-/// the versions.
 fn version_key(id: &str) -> (Vec<u64>, String) {
     let numbers: Option<Vec<u64>> = id
         .trim_start_matches('v')
@@ -193,9 +156,6 @@ fn version_key(id: &str) -> (Vec<u64>, String) {
     (numbers.unwrap_or_else(|| vec![u64::MAX]), id.to_string())
 }
 
-/// The draft as Markdown: a heading per type, a line per task; what's not done yet at the end.
-/// The release `given` names, to find among the project's: one that can't be a release's ID is none of them, said with
-/// the releases there are.
 fn release_to_find(project: &Project, given: &str) -> Result<ReleaseId> {
     ReleaseId::parse(given).or_else(|_| {
         let vocab = project.store().vocabulary()?;
@@ -204,7 +164,6 @@ fn release_to_find(project: &Project, given: &str) -> Result<ReleaseId> {
 }
 
 fn describe_notes(notes: &ReleaseNotes) -> Vec<String> {
-    // A field the task lacks shows as `None`
     fn shown<T: ToString>(text: Option<&T>) -> String {
         text.map_or_else(|| "None".into(), ToString::to_string)
     }
@@ -246,7 +205,7 @@ fn describe_notes(notes: &ReleaseNotes) -> Vec<String> {
 ///
 /// # Errors
 /// What atm-lib refuses, and a task file that can't be read.
-#[allow(clippy::too_many_lines)] // reason: one arm per command
+#[allow(clippy::too_many_lines, reason = "one arm per command")]
 pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
         ReleaseCommand::List { all } => {
@@ -327,7 +286,6 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
             planned,
             force,
         } => {
-            // Released on the day given, else today
             let released_on = released
                 .as_deref()
                 .map(|day| Some(day).filter(|d| !d.is_empty()));
@@ -363,7 +321,6 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
             let edit = release_edit(name, target.as_deref())?;
             let project = folder.project()?;
             let release_id = release_to_find(project, &release_id)?;
-            // The release as the last change left it: without a mark, the fields are edited
             let (release, changed, marked) = match &mark {
                 None => {
                     let (release, changed) = edit_release(project, &release_id, &edit)?;
@@ -490,14 +447,12 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
     Ok(())
 }
 
-/// `atm release add --json`: the release, and the tasks its pull requests put in it.
 #[derive(Serialize)]
 struct ReleaseAddition<'a, R, T> {
     release: R,
     tasks: &'a T,
 }
 
-/// `atm release edit --json` with a mark: the release, and the tasks still open and not merged in it.
 #[derive(Serialize)]
 struct ReleaseMark<'a, R, O, U> {
     release: R,
@@ -505,7 +460,6 @@ struct ReleaseMark<'a, R, O, U> {
     unmerged: &'a U,
 }
 
-/// `atm release rename --json`: its ID before and now, and the tasks and sprints that follow it.
 #[derive(Serialize)]
 struct ReleaseRename<'a, I, N, S> {
     from: &'a I,

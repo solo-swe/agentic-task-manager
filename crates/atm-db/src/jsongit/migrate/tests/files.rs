@@ -1,6 +1,3 @@
-//! `migrate` on a project in a folder of the test's own, its files read, written and moved. The steps on a document
-//! are the tests above.
-
 use super::*;
 use crate::jsongit::files::read_json;
 use crate::jsongit::paths::paths_at;
@@ -8,7 +5,6 @@ use crate::test_support::outside_git;
 use atm_common::test_dir::TestDir;
 use atm_common::{FakeProcesses, TASK_DIR};
 
-/// No process running, no server answering: what a migration with nothing to stop runs among
 fn none() -> FakeProcesses {
     FakeProcesses::default()
 }
@@ -45,7 +41,6 @@ fn a_legacy_task_file_is_moved_and_the_folder_set_up() {
         "Moved docs/tasks.json to .agentic-task-manager/tasks.json; removed docs/tasks-dashboard.html (the \
          dashboard now comes with atm: /atm-serve)."
     );
-    // A second run has nothing to do
     let again = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(describe_migration(&again, &paths), ["Nothing to migrate."]);
 }
@@ -69,20 +64,17 @@ fn a_project_without_a_config_file_gets_one_saying_the_defaults_and_one_there_is
           defaults."
             .to_string()
     ));
-    // Inside git it is staged, and said so
     let staged = json!({"config_created": {"staged": true}});
     assert!(
         describe_migration(staged.as_object().unwrap(), &paths)[0]
             .ends_with("(staged, not committed).")
     );
-    // One the user wrote is theirs
     std::fs::write(&config, "vcs = git\n").unwrap();
     let again = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(again["config_created"], json!(false));
     assert_eq!(std::fs::read_to_string(&config).unwrap(), "vcs = git\n");
 }
 
-/// The README telling agents to use atm's skills (ATM-972): written, said, rewritten when out of date, left when current
 #[test]
 fn the_task_folders_readme_is_written_and_kept_up_to_date() {
     let (_dir, paths) = project(r#"{"tasks": []}"#);
@@ -96,10 +88,8 @@ fn the_task_folders_readme_is_written_and_kept_up_to_date() {
     let wrote =
         "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.";
     assert!(describe_migration(&result, &paths).contains(&wrote.to_owned()));
-    // Current: nothing to do
     let again = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(again["readme"], Value::Null);
-    // Out of date: rewritten, and said so; staged in git
     std::fs::write(&readme, "an older atm's text").unwrap();
     let stale = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(stale["readme"], json!({"was": "stale", "staged": false}));
@@ -133,7 +123,6 @@ fn finish_times_and_with_user_are_filled_in_once() {
         json!("2026-01-01T00:00:00Z")
     );
     assert_eq!(document["tasks"][1]["with"], json!("user"));
-    // The label moved to `with: user` (ATM-721): gone from the task
     assert!(document["tasks"][1].get("labels").is_none());
     assert_eq!(
         document["meta"]["migrations"],
@@ -141,8 +130,6 @@ fn finish_times_and_with_user_are_filled_in_once() {
     );
 }
 
-/// ATM-721 (decision 1): `with: user` alone says a task was done with the user, so the label `interactive` moves to it
-/// on every task, finished and archived ones too, once; a `with` a task has stays
 #[test]
 fn the_interactive_label_moves_to_with_user_everywhere_once() {
     let (_dir, paths) = project(
@@ -171,7 +158,6 @@ fn the_interactive_label_moves_to_with_user_everywhere_once() {
     assert_eq!(document["tasks"][2]["labels"], json!(["ux"]));
     let archived = read_json(&paths.archive()).unwrap();
     assert_eq!(archived["tasks"][0]["with"], json!("user"));
-    // Once: a label put back later stays
     let mut again = document.clone();
     again["tasks"][2]["labels"] = json!(["interactive"]);
     std::fs::write(&paths.tasks, serde_json::to_string(&again).unwrap()).unwrap();
@@ -181,8 +167,6 @@ fn the_interactive_label_moves_to_with_user_everywhere_once() {
     );
 }
 
-/// ADR-009 (ATM-635): `key_final`, true or false, leaves the task file and the archive once, and says so; after it
-/// the files are left alone
 #[test]
 fn key_final_is_dropped_from_the_tasks_and_the_archive_once() {
     let (_dir, paths) = project(
@@ -226,7 +210,6 @@ fn key_final_is_dropped_from_the_tasks_and_the_archive_once() {
     assert_eq!(describe_migration(&again, &paths), ["Nothing to migrate."]);
 }
 
-/// Phases become sprints in the task file and the archive, which loses its phases, once
 #[test]
 fn phases_become_sprints_in_the_files_once() {
     let (_dir, paths) = project(
@@ -261,7 +244,6 @@ fn phases_become_sprints_in_the_files_once() {
     );
 }
 
-/// A finished archived task without a finish time gets one too, counted with the task file's
 #[test]
 fn finish_times_are_filled_in_the_archive_too() {
     let (_dir, paths) = project(
@@ -288,7 +270,6 @@ fn finish_times_are_filled_in_the_archive_too() {
     );
 }
 
-/// Only the archive's tasks lack a finish time: the task file is left as it was, the archive written
 #[test]
 fn finish_times_filled_in_the_archive_alone_leave_the_task_file_alone() {
     let tasks = r#"{"tasks": [{"id": "T-2", "status": "todo"}]}"#;
@@ -302,8 +283,6 @@ fn finish_times_filled_in_the_archive_alone_leave_the_task_file_alone() {
     assert_eq!(std::fs::read_to_string(&paths.tasks).unwrap(), tasks);
 }
 
-/// A project whose settings ask for archiving early is told to archive, last; one finished task, or one task, is
-/// said as one
 #[test]
 fn an_archive_suggestion_and_counts_of_one_are_said() {
     let (_dir, paths) = project(
@@ -329,7 +308,6 @@ fn an_archive_suggestion_and_counts_of_one_are_said() {
     );
 }
 
-/// A `.gitignore` of the user's without a last newline gets one before atm's lines
 #[test]
 fn the_users_gitignore_keeps_its_lines() {
     let (_dir, paths) = project(r#"{"tasks": []}"#);
@@ -343,7 +321,6 @@ fn the_users_gitignore_keeps_its_lines() {
     );
 }
 
-/// The label move on a file with no settings gives it some, to record the move in
 #[test]
 fn the_label_move_on_a_file_without_settings_records_it() {
     let (_dir, paths) =
@@ -355,8 +332,6 @@ fn the_label_move_on_a_file_without_settings_records_it() {
     );
 }
 
-/// A per-project dashboard's leftovers (its copy, its server's record and log) are removed and said so; a record
-/// that isn't one asks no server anything
 #[test]
 fn an_old_dashboards_files_are_removed() {
     let (_dir, paths) = project(r#"{"tasks": []}"#);
@@ -376,7 +351,6 @@ fn an_old_dashboards_files_are_removed() {
           (/atm-serve)."
             .to_string()
     ));
-    // A server stopped is said with its pid
     let stopped = json!({"cleaned_up": {"dashboard": false, "server": 42}});
     assert!(
         describe_migration(stopped.as_object().unwrap(), &paths)[0]
@@ -388,8 +362,6 @@ fn an_old_dashboards_files_are_removed() {
     );
 }
 
-/// The old server a record of atm's names is stopped (a SIGTERM) only when it answers on its port for this folder with
-/// that pid; a record of another user's, or that isn't one, is deleted without asking anything (F14)
 #[cfg(unix)]
 #[test]
 fn an_old_server_is_stopped_only_when_it_answers_for_this_folder() {
@@ -424,11 +396,9 @@ fn an_old_server_is_stopped_only_when_it_answers_for_this_folder() {
             .with_server(8123, answer)
             .as_user(user)
     };
-    // It answers for this folder with its pid: stopped
     let stopped = serving(answering(4242, &this_folder), me);
     assert_eq!(cleanup(record, &stopped), json!(4242));
     assert_eq!(stopped.signals(), [(4242, false)]);
-    // Another pid, another folder, nothing answering, a server ignoring the signal: left alone
     for (processes, says) in [
         (serving(answering(4243, &this_folder), me), "another pid"),
         (serving(answering(4242, "/elsewhere"), me), "another folder"),
@@ -446,7 +416,6 @@ fn an_old_server_is_stopped_only_when_it_answers_for_this_folder() {
         json!(4242),
         "the signal was sent"
     );
-    // Another user's record, or atm run as no user it knows, or a record that isn't one: nothing asked or signaled
     for (processes, text) in [
         (serving(answering(4242, &this_folder), me + 1), record),
         (
@@ -460,7 +429,6 @@ fn an_old_server_is_stopped_only_when_it_answers_for_this_folder() {
     }
 }
 
-/// An old task file beside the new one is left where it is, with a warning, the new one used
 #[test]
 fn an_old_task_file_beside_the_new_one_is_a_warning() {
     let (dir, paths) = project(r#"{"tasks": []}"#);
@@ -476,7 +444,6 @@ fn an_old_task_file_beside_the_new_one_is_a_warning() {
     assert!(dir.path().join("docs/tasks.json").is_file());
 }
 
-/// A move tracked by git, and no task file at all, as the migration says them
 #[test]
 fn a_move_with_git_and_no_task_file_are_said() {
     let (dir, paths) = project(r#"{"tasks": []}"#);
@@ -494,8 +461,6 @@ fn a_move_with_git_and_no_task_file_are_said() {
     assert!(dir.path().join(TASK_DIR).is_dir());
 }
 
-/// The task-keys migration rewrites the task file and the archive in the keys format and says what it renumbered;
-/// a file in it already is left alone
 #[test]
 fn the_keys_migration_rewrites_the_files_once() {
     let (_dir, paths) = project(
@@ -509,7 +474,6 @@ fn the_keys_migration_rewrites_the_files_once() {
         r#"{"meta": {}, "tasks": [{"id": "T-001", "name": "one", "status": "done"}]}"#,
     )
     .unwrap();
-    // A claim on a task by its old ID: the claims store is rewritten by its UUID
     let mut claims = crate::jsongit::claims::read_store(&paths);
     claims.set_claim(
         &atm_common::TaskId::parse("T-012").unwrap(),
@@ -535,7 +499,6 @@ fn the_keys_migration_rewrites_the_files_once() {
     assert!(migrate_to_keys(&paths).unwrap().is_none());
 }
 
-/// git in a repository: `rev-parse --git-dir` answers, staging and moving succeed, and the files named tracked
 fn repository(tracked: &[&str]) -> std::sync::Arc<atm_fs::git::scripted::ScriptedGit> {
     let mut git = atm_fs::git::scripted::ScriptedGit::new()
         .answers(&["rev-parse", "--git-dir"], ".git")
@@ -548,7 +511,6 @@ fn repository(tracked: &[&str]) -> std::sync::Arc<atm_fs::git::scripted::Scripte
     std::sync::Arc::new(git)
 }
 
-/// The commands git was asked that change the index (staging, moving, removing), each as one line
 fn index_changes(git: &atm_fs::git::scripted::ScriptedGit) -> Vec<String> {
     git.asked_args()
         .into_iter()
@@ -557,8 +519,6 @@ fn index_changes(git: &atm_fs::git::scripted::ScriptedGit) -> Vec<String> {
         .collect()
 }
 
-/// In git, a tracked legacy task file moves with `git mv` and its tracked dashboard copy leaves the index; the folder's
-/// new files are staged
 #[test]
 fn in_git_a_tracked_legacy_task_file_moves_with_git_mv() {
     let dir = TestDir::new();
@@ -566,7 +526,6 @@ fn in_git_a_tracked_legacy_task_file_moves_with_git_mv() {
     std::fs::write(dir.path().join("tasks-dashboard.html"), "old").unwrap();
     let git = repository(&["tasks.json", "tasks-dashboard.html"]);
     let paths = paths_at(dir.path(), &crate::test_support::scripted(&git)).unwrap();
-    // The move is git's (the script moves nothing, so the migration ends there, with no task file to set up)
     let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(
         result["moved"],
@@ -584,7 +543,6 @@ fn in_git_a_tracked_legacy_task_file_moves_with_git_mv() {
     assert!(!dir.path().join("tasks-dashboard.html").exists());
 }
 
-/// A `git mv` that fails is said, and nothing moves
 #[test]
 fn a_git_mv_that_fails_is_an_error() {
     let dir = TestDir::new();
@@ -603,8 +561,6 @@ fn a_git_mv_that_fails_is_an_error() {
     assert!(dir.path().join("tasks.json").is_file());
 }
 
-/// In git, what a migration writes is staged: the folder's `.gitignore` and config (said staged), the task file and
-/// archive a data migration rewrote, the files the keys migration rewrote
 #[test]
 fn in_git_what_a_migration_writes_is_staged() {
     let dir = TestDir::new();
@@ -642,8 +598,6 @@ fn in_git_what_a_migration_writes_is_staged() {
     );
 }
 
-/// In git, each data migration that says it stages the task file it rewrote does: phases to sprints, what a merge
-/// renumbered, `key_final`, the `interactive` label to `with: user` (finish times are filled in unstaged, and say so)
 #[test]
 fn in_git_each_data_migration_stages_its_task_file() {
     let cases = [
@@ -683,7 +637,6 @@ fn in_git_each_data_migration_stages_its_task_file() {
     }
 }
 
-/// ADR-009 (ATM-636): what a merge renumbered is said once by the next migrate, then forgotten
 #[test]
 fn what_a_merge_renumbered_is_said_once() {
     let (_dir, paths) = project(

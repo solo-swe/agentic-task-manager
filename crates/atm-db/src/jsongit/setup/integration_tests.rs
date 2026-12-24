@@ -1,5 +1,3 @@
-//! A folder and git, for real.
-
 use super::{ensure_archive_merge, ensure_merge_driver, in_git};
 
 #[test]

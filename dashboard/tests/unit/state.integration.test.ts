@@ -6,19 +6,11 @@ import type { Task } from '../../src/lib/types';
 import standard from '../fixtures/standard.json';
 import { asPlan, asTally, asTaskViews, planRoute, v1Tasks } from './api.helpers';
 
-// The dashboard's state (lib/state.svelte.ts) with every module under it together: the loaders, navigation, the view
-// store, the preferences, the client layer, against a fake atm serve (fetch stubbed) on a real page. Its own unit
-// tests, every collaborator faked: state.test.ts
-
 const ok = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body)));
 const project = (id: string, missing = false) => ({ id, name: id, path: `/${id}`, missing, summary: null });
 const PROJECTS = { projects: [project('p1')] };
-/** The statuses the next project-list requests fail with, in order (failProjects) */
 let projectFailures: number[] = [];
-/** The next request for the project list fails with `status` */
 const failProjects = (status: number) => projectFailures.push(status);
-/** Plays atm serve: the workspaces (`default` alone), the project list, and the standard fixture as each project's
- * tasks and files */
 const server = (projects: unknown = PROJECTS, data: { meta?: unknown; tasks?: unknown[] } = standard) =>
   vi.fn((url: string) => {
     const path = String(url);
@@ -26,14 +18,11 @@ const server = (projects: unknown = PROJECTS, data: { meta?: unknown; tasks?: un
       return ok({ workspaces: [{ id: 'default', projects: 1 }], recent: 'default' });
     const failure = path.startsWith('/api/projects') ? projectFailures.shift() : undefined;
     if (failure) return Promise.resolve(new Response('nope', { status: failure }));
-    // The tally of the same tasks (ATM-1221), which a view brought back is checked against
     if (path.endsWith('/tally')) return ok(asTally(data));
-    // Its sprints and releases (ATM-1256)
     const plan = planRoute(path);
     if (plan) return ok(asPlan(data, plan));
     return ok(path.startsWith('/api/projects') ? projects : path.startsWith('/api/v1/') ? asTaskViews(data) : data);
   });
-/** A project with task keys (ADR-007): UUIDs stored, keys shown, ATM now and T before */
 const U1 = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a51';
 const U2 = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a52';
 const KEYED = {
@@ -59,7 +48,6 @@ describe('DashboardState', () => {
   beforeEach(() => {
     fetchMock = server();
     vi.stubGlobal('fetch', fetchMock);
-    // A load with one project moves the address to it (T-429): each test starts on the landing page
     history.replaceState(null, '', '/');
   });
   afterEach(() => {
@@ -89,8 +77,6 @@ describe('DashboardState', () => {
       history.replaceState(null, '', '/');
       localStorage.clear();
     });
-    // What the page loads (the server's whoami is asked alongside, for the "new version" notice, and the workspaces
-    // before it, for `/` and the switcher)
     const urls = () =>
       fetchMock.mock.calls
         .map(([url]) => String(url).split('?')[0])
@@ -131,7 +117,6 @@ describe('DashboardState', () => {
           '/api/v2/workspaces/work/projects/w1/tally',
           '/api/v2/workspaces/work/projects/w1/stats',
           '/api/v2/workspaces/work/projects/w1/sync',
-          // Its sprints and releases once its task data is in (ATM-1256)
           '/api/v2/workspaces/work/projects/w1/sprints',
           '/api/v2/workspaces/work/projects/w1/releases',
         ]);
@@ -139,7 +124,6 @@ describe('DashboardState', () => {
         expect(location.pathname).toBe('/');
         await s.loader.reload();
         expect([s.workspace, s.projectId, location.pathname]).toEqual(['default', 'p1', '/projects/p1']);
-        // Back to work: the page it showed, not default's page under work's address
         s.openWorkspace('work');
         expect(location.pathname).toBe('/w/work/projects/w1');
         await s.loader.reload();
@@ -157,7 +141,6 @@ describe('DashboardState', () => {
       await s.loader.load();
       expect(s.route).toEqual({ page: 'project', id: 'p2' });
       expect(s.projectId).toBe('p2');
-      // with its tally (ATM-1221), and its stats, atm's figures (ATM-722), and how its syncing has gone (ATM-1215)
       expect(urls()).toEqual([
         '/api/projects',
         v1Tasks('p2'),
@@ -193,12 +176,10 @@ describe('DashboardState', () => {
       await s.loader.load();
       expect(s.route).toEqual({ page: 'overview' });
       expect([s.loaded, s.loader.loadError, s.projectsLoaded]).toEqual([false, null, true]);
-      // For the overview's views across projects (T-333, T-328): each project's tasks, archive (T-355) and claims, no
-      // project opened
       expect(urls()[0]).toBe('/api/projects');
       expect(urls().slice(1).sort()).toEqual([
         v1Tasks('p2'),
-        v1Tasks('p2'), // ?archived=true: the archive (T-372)
+        v1Tasks('p2'),
         v1Tasks('p3'),
         v1Tasks('p3'),
         '/p/p2/claims.json',
@@ -234,18 +215,15 @@ describe('DashboardState', () => {
       await s.openOnBoard('p3', 'T-004');
       expect(s.route).toEqual({ page: 'overview' });
       expect([s.projectId, s.peeking, s.detailOpen, s.detailId]).toEqual(['p3', true, true, 'T-004']);
-      // The refresh keeps it open, and the project's data current
       fetchMock.mockClear();
       await s.loader.reload();
       expect(s.detailOpen).toBe(true);
       expect(urls()).toContain(v1Tasks('p3'));
-      // Closing ends it: the next refresh loads the overview alone again
       s.closeDetail();
       expect(s.peeking).toBe(false);
       fetchMock.mockClear();
       await s.loader.reload();
-      expect(urls().filter((u) => u === v1Tasks('p3'))).toHaveLength(2); // the overview's tasks and archive only
-      // The project's page later: its saved view is applied then, as on any first open
+      expect(urls().filter((u) => u === v1Tasks('p3'))).toHaveLength(2);
       await s.openOnBoard('p3', 'T-004');
       history.replaceState(null, '', '/projects/p3');
       s.onNavigate();
@@ -258,7 +236,6 @@ describe('DashboardState', () => {
       vi.stubGlobal('fetch', fetchMock);
       const s = new DashboardState();
       await s.loader.load();
-      // Whether it names a task is atm's to say when the details read it (ATM-1239): they say it names none
       await s.openOnBoard('p2', 'T-999');
       expect([s.peeking, s.detailOpen, s.detailId]).toEqual([true, true, 'T-999']);
       expect(location.pathname).toBe('/');
@@ -271,25 +248,21 @@ describe('DashboardState', () => {
       const s = new DashboardState();
       await s.loader.load();
       expect([s.tab, s.detailOpen, s.detailId]).toEqual(['list', true, 'T-004']);
-      // Closing them: no new history entry
       const length = history.length;
       s.closeDetail();
       expect(location.pathname + location.search).toBe('/projects/p3/list');
       expect(history.length).toBe(length);
-      // Opening them is one; another task's replace them
       s.showDetail('T-005');
       expect(location.search).toBe('?task=T-005');
       s.showDetail('T-004');
       expect(location.search).toBe('?task=T-004');
       expect(history.length).toBe(length + 1);
-      // Back (to the address without them) closes them, Forward opens them again
       history.replaceState(null, '', '/projects/p3/list');
       s.onNavigate();
       expect(s.detailOpen).toBe(false);
       history.replaceState(null, '', '/projects/p3/list?task=T-005');
       s.onNavigate();
       expect([s.detailOpen, s.detailId]).toEqual([true, 'T-005']);
-      // A reference no task has opens its details too, asked of atm, which says it names none (ATM-1239)
       history.replaceState(null, '', '/projects/p3/list?task=T-999');
       s.onNavigate();
       expect([s.detailOpen, s.detailId]).toEqual([true, 'T-999']);
@@ -302,7 +275,6 @@ describe('DashboardState', () => {
       const s = new DashboardState();
       await s.loader.load();
       expect([s.detailOpen, s.detailId, location.search]).toEqual([true, 't-2', '?task=t-2']);
-      // atm's answer (the details panel's read) names it by its key, in place
       const [one, two] = KEYED.tasks as unknown as Task[];
       s.nameShownTask(two);
       expect(location.search).toBe('?task=ATM-2');
@@ -310,7 +282,6 @@ describe('DashboardState', () => {
         ['T-1', one, 'ATM-1'],
         ['ATM-9', two, 'ATM-2'],
         [U1, one, 'ATM-1'],
-        // The task already open, written another way: its key still in the address
         ['~ATM-2', two, 'ATM-2'],
       ] as const) {
         history.replaceState(null, '', `/projects/p3/list?task=${ref}`);
@@ -319,7 +290,6 @@ describe('DashboardState', () => {
         s.nameShownTask(task);
         expect(location.search).toBe(`?task=${key}`);
       }
-      // Opening one from the page by its UUID: by its key once atm answers
       s.showDetail(U1);
       s.nameShownTask(one);
       expect(location.search).toBe('?task=ATM-1');
@@ -354,7 +324,6 @@ describe('DashboardState', () => {
       meta: { project: 'Other', id: 'other' },
       tasks: [{ id: 'T-1', name: 'Other', type: 'feature', status: 'todo' }],
     };
-    /** The server, but the next requests whose URL `holds` matches wait, each until released with a body */
     function holding(base: ReturnType<typeof server>, holds: (url: string) => boolean) {
       const waiting: ((body: unknown) => void)[] = [];
       const fn = vi.fn((url: string) => {
@@ -388,11 +357,10 @@ describe('DashboardState', () => {
       vi.stubGlobal('fetch', held.fn);
       const older = s.loader.reload();
       await vi.waitFor(() => expect(held.waiting).toHaveLength(1));
-      await s.loader.reload(); // the newer one: the server's answer now
+      await s.loader.reload();
       expect(s.projectName).toBe('Standard Project');
       held.waiting[0](asTaskViews(OTHER));
       await older;
-      // OTHER's meta (id `other`) not taken
       expect([s.projectName, s.meta?.id]).toEqual(['Standard Project', undefined]);
     });
 
@@ -410,10 +378,8 @@ describe('DashboardState', () => {
       await vi.waitFor(() => expect(held.waiting).toHaveLength(2));
       for (const answer of held.waiting) answer(asTaskViews(standard));
       await Promise.all([out, asked]);
-      // The tick was covered by the reload asked after it: nothing more asked
       await new Promise((r) => setTimeout(r, 0));
       expect(held.waiting).toHaveLength(2);
-      // Nothing out: the next poll asks
       s.loader.poll();
       await vi.waitFor(() => expect(held.waiting).toHaveLength(3));
       held.waiting[2](asTaskViews(standard));
@@ -433,7 +399,6 @@ describe('DashboardState', () => {
       expect(held.waiting).toHaveLength(1);
       held.waiting[0](asTaskViews(standard));
       await out;
-      // One reload for the ticks missed, not three
       await vi.waitFor(() => expect(held.waiting).toHaveLength(2));
       held.waiting[1](asTaskViews(standard));
       await new Promise((r) => setTimeout(r, 0));
@@ -522,7 +487,6 @@ describe('DashboardState update notice', () => {
     localStorage.clear();
     history.replaceState(null, '', '/');
     held = 'b2';
-    // This page is build b1 (its build tag, all a fake page answers); the server's whoami says which build it holds now
     vi.stubGlobal('document', {
       querySelector: (selector: string) => (selector === 'meta[name="atm-dashboard-build"]' ? { content: 'b1' } : null),
     });
@@ -538,7 +502,6 @@ describe('DashboardState update notice', () => {
     localStorage.clear();
   });
 
-  /** A poll, then the whoami check it starts in the background. */
   async function poll(s: DashboardState) {
     await s.loader.load();
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -553,7 +516,7 @@ describe('DashboardState update notice', () => {
     await poll(s);
     expect(s.updates.newVersionReady).toBe(false);
 
-    const reloaded = new DashboardState(); // a reload, or another tab
+    const reloaded = new DashboardState();
     await poll(reloaded);
     expect(reloaded.updates.newVersionReady).toBe(false);
 
@@ -598,7 +561,6 @@ describe('DashboardState update notice', () => {
   });
 });
 
-// ATM-894: each tab's view of a project, kept for the window's session; the filters and search in the address win
 describe('DashboardState: the tab’s view', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -638,7 +600,6 @@ describe('DashboardState: the tab’s view', () => {
     expect({ ...next.view.snapshot(), tab: 'agents' }).toEqual(first.view.snapshot());
     expect(next.tab).toBe('kanban');
     expect([...next.view.filters.type]).toEqual(['feature']);
-    // Nothing kept in the browser's storage: a restart opens on the defaults
     const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '');
     expect(keys.filter((k) => k.includes(':view:'))).toEqual([]);
   });
@@ -702,7 +663,6 @@ describe('DashboardState appearance', () => {
     expect(first.docStyle).toBe('github');
     first.setDocStyle('docs');
     expect(new DashboardState().docStyle).toBe('docs');
-    // The theme's own page, once chosen, stays chosen
     first.setDocStyle('auto');
     expect(new DashboardState().docStyle).toBe('auto');
     first.setDocStyle('terminal');

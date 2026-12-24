@@ -1,6 +1,3 @@
-//! The system's file watcher, debounced: the adapter that starts it (on the coverage allowlist), run by the
-//! integration tests on folders of their own. Which burst it tells of is [`super::burst_counts`], unit-tested.
-
 use std::path::PathBuf;
 
 use atm_common::subscription::{OnChange, Subscription};
@@ -40,8 +37,6 @@ pub fn watch_tree_where(
     watch_folders(folders, RecursiveMode::Recursive, Some(keep), on_change)
 }
 
-/// Watch the `folders` that are there (`mode`: with their subfolders or not), calling `on_change` for each settled
-/// burst that counts (`keep`, when given, saying which paths do).
 fn watch_folders(
     folders: &[PathBuf],
     mode: RecursiveMode,

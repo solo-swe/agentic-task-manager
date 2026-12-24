@@ -19,7 +19,6 @@ fn work(working: &Value, archive: &Value) -> Value {
     json!(agent_work(&MemoryRuntime::of(store).open("p1")).expect("its work"))
 }
 
-/// No tasks: no work, the archive's neither
 #[test]
 fn an_empty_project_has_no_work() {
     assert_eq!(
@@ -28,8 +27,6 @@ fn an_empty_project_has_no_work() {
     );
 }
 
-/// Each task that holds work is its graph node with its work as its view says it and who finished it; a task never
-/// started holds none and isn't there; the archive's apart
 #[test]
 fn each_task_with_work_is_its_node_its_work_and_who_finished_it() {
     let w = work(

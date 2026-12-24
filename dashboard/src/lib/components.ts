@@ -1,6 +1,3 @@
-// A project's components (meta.components, written by atm components): the parts of the project with the globs of
-// their files, as atm serves them with the vocabulary (ATM-718). Tasks name them by ID; the dashboard shows their
-// labels (T-323).
 import type { Task } from './types';
 
 export interface Component {

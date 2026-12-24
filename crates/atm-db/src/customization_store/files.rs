@@ -1,7 +1,3 @@
-//! The customization in a file of the state folder, `customization.conf` (config; ADR-003 §1's folder, beside the
-//! workspaces), `customization.json`, an earlier atm's, moved to it when first met. A change holds the state folder's
-//! lock and writes atomically, readable by its owner only; a read takes no lock.
-
 use std::path::{Path, PathBuf};
 
 use atm_common::home::{ensure_home, write_private_atomic};
@@ -13,7 +9,6 @@ use crate::state_files::move_to_config;
 
 /// The customization's file in the state folder.
 pub const CUSTOMIZATION_FILE: &str = "customization.conf";
-/// The customization's file an earlier atm wrote.
 const JSON_CUSTOMIZATION_FILE: &str = "customization.json";
 
 /// The customization of a state folder.
@@ -41,7 +36,6 @@ impl FileCustomizationStore {
         file
     }
 
-    /// The file's text: none when there is no file, or it can't be read.
     fn text(&self) -> String {
         std::fs::read_to_string(self.file()).unwrap_or_default()
     }

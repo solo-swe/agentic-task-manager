@@ -1,7 +1,3 @@
-//! The app's windows (T-511, docs/app-desktop-ui-design.md §1a, §3): `main` and `window-<n>`, each one page with its
-//! own subscriptions and links; the window in front (the last focused) is the one deep links and a second instance go
-//! to. The page's commands about its window act on the window that calls them, never on one it names.
-
 use serde::Serialize;
 use specta::Type;
 use tauri::{AppHandle, Manager, Runtime, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -13,7 +9,6 @@ use crate::links::{SCHEME, link_address};
 pub const MAIN: &str = "main";
 /// The label of every other window, before its number (the capability names them `window-*`).
 pub const PREFIX: &str = "window-";
-/// A window's title is at most this long: the tab's title, never a document.
 const MAX_TITLE: usize = 200;
 
 /// What the window has of the platform's own, so the page draws only the rest (§1a): it asks about features, not the

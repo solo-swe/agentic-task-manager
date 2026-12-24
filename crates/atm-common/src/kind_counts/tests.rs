@@ -1,5 +1,3 @@
-//! Tasks counted by kind: none, one, many; each kind in its place; served without the kinds no task has.
-
 use serde_json::json;
 
 use super::KindCounts;

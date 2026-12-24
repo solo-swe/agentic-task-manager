@@ -1,8 +1,3 @@
-//! A release of the project (`meta.releases`, docs/sprints-and-releases-design.md §3.3): what sprints and tasks
-//! deliver to. A [`Release`] is one the project's vocabulary checked, so its ID is a short ID, its state one of the
-//! three, its target a date and its name and release time texts; read leniently ([`crate::json_record`]). What atm
-//! serves of it, its state said, is atm-lib's view.
-
 use serde::{Deserialize, Serialize};
 
 use crate::Instant;
@@ -98,7 +93,6 @@ pub struct Release {
     )]
     #[specta(type = String)]
     name: Option<String>,
-    /// The day it is planned for.
     #[serde(
         default,
         deserialize_with = "lenient",

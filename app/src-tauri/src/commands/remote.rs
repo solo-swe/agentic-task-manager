@@ -1,8 +1,3 @@
-//! Remote projects (docs/remote-access-design.md §5, ATM-1035): the page's request for a route of a project on another
-//! machine, sent to `atm service` there through the machine's connection (atm-lib's, opened on first use and kept for
-//! the app's life), that connection's state, told to the page per machine as it changes, and each change to a remote
-//! project or workspace, pushed by `atm service` there (ATM-1048).
-
 use std::sync::Arc;
 
 use atm_common::{MachineId, ProjectId, WorkspaceId};

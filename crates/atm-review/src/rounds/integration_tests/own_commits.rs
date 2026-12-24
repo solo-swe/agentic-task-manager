@@ -1,7 +1,3 @@
-//! A review's later rounds on a branch other tasks commit to meanwhile, in git: a new round is every commit of its
-//! range, another task's too (ADR-018 §2: attribution shows those lines as that task's, §4.3), and a round of own
-//! commits an older atm recorded (ATM-786) is read as it is, its binary files from its commits (ATM-1027).
-
 use super::super::{
     RangeRound, RoundStart, RoundTrees, RoundView, between, file_changes, from_range, range_moved,
 };
@@ -16,11 +12,9 @@ use crate::test_support::opened;
 use atm_common::TASK_DIR;
 use atm_vcs::{Rev, Vcs};
 
-/// A repository made of commits, each a message and the files it writes
 struct Repo {
     _dir: atm_common::test_dir::TestDir,
     vcs: Vcs,
-    /// Each commit's SHA, in order
     commits: Vec<String>,
 }
 
@@ -69,7 +63,6 @@ impl Repo {
         Rev::object_id(&self.commits[n]).unwrap()
     }
 
-    /// A review of task ATM-1 whose first round is `first`
     fn review(&self, first: (usize, usize)) -> MemoryStore {
         let mut store = MemoryStore::new();
         let first = self.range(first.0, first.1);
@@ -87,8 +80,6 @@ impl Repo {
         store
     }
 
-    /// The next round of `range`, as the author adds it (atm-lib's `add_round`): stored, saying so of a range from
-    /// elsewhere ([`range_moved`]). What it said
     fn add(&self, store: &mut MemoryStore, range: (usize, usize)) -> Option<String> {
         let made = self.range(range.0, range.1);
         let model = rounds_of(store);
@@ -99,9 +90,6 @@ impl Repo {
         said
     }
 
-    /// A round of own commits as an older atm recorded it (ATM-786): from commit `base` to `head`, of `own`, whose
-    /// patch is `own` applied on the round before's files, here each commit's change from its parent (no other work
-    /// under them), after `edit`; then the review as `atm db migrate` converts it, which `store` holds from now
     fn add_own(
         &self,
         store: &mut MemoryStore,
@@ -156,7 +144,6 @@ impl Repo {
     }
 }
 
-/// What an older atm recorded of a round of own commits (ATM-786): the files it listed and its patch
 struct OlderRound {
     files: Vec<FileChange>,
     patch: Patch,
@@ -166,12 +153,10 @@ fn current(store: &MemoryStore) -> Review {
     crate::test_support::served(store, &ReviewRef::numbered(1)).unwrap()
 }
 
-/// CR-1's rounds, as `store` holds them
 fn rounds_of(store: &MemoryStore) -> crate::code_review::ReviewModel {
     crate::store::ReviewStore::review(store, &ReviewRef::numbered(1)).unwrap()
 }
 
-/// The lines a patch adds, without its `+++` headers
 fn added(patch: &str) -> Vec<&str> {
     let mut lines: Vec<&str> = patch
         .lines()
@@ -181,7 +166,6 @@ fn added(patch: &str) -> Vec<&str> {
     lines
 }
 
-/// The view of round `to` since `since` of the review `store` holds.
 fn view_of(repo: &Repo, store: &MemoryStore, since: RoundStart, to: u32) -> RoundView {
     let model = rounds_of(store);
     between(&repo.vcs, &RoundTrees::new(code(&model)), since, to).unwrap()
@@ -191,7 +175,6 @@ fn view(repo: &Repo, store: &MemoryStore, since: RoundStart, to: u32) -> String 
     view_of(repo, store, since, to).diff.patch
 }
 
-/// Task A (ATM-1) and task B (ATM-2) on one branch: A's first change, B's commit, A's fix, B's again, A's again
 fn interleaved() -> Repo {
     Repo::new(&[
         ("base", &[("a.rs", "1\n"), ("b.rs", "x\n")]),
@@ -207,7 +190,6 @@ fn interleaved() -> Repo {
 fn a_round_after_another_tasks_commit_holds_every_commit_from_where_the_round_before_ended() {
     let repo = interleaved();
     let mut store = repo.review((0, 1));
-    // Round 2 to A's fix, given from the base as agents often do: from where round 1 ended, said
     let said = repo.add(&mut store, (0, 3)).expect("it says so");
     assert!(said.contains("not where round 1 ended"), "{said}");
     assert!(said.contains(&repo.short(1)), "{said}");
@@ -219,7 +201,6 @@ fn a_round_after_another_tasks_commit_holds_every_commit_from_where_the_round_be
             version: super::super::COMMIT_ROUND_FORMAT,
         }
     );
-    // B's commit is in it: its file in the view (a commit round's files are derived, never listed), and its line
     let view_files = view_of(&repo, &store, RoundStart::Round(1), 2).diff.files;
     let files: Vec<&str> = view_files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(files, ["a.rs", "b.rs"]);
@@ -227,7 +208,6 @@ fn a_round_after_another_tasks_commit_holds_every_commit_from_where_the_round_be
         added(&view(&repo, &store, RoundStart::Round(1), 2)),
         ["+A2", "+B1"]
     );
-    // Round 3 from round 2's commit; the whole review from round 1's base
     assert_eq!(repo.add(&mut store, (3, 5)), None);
     assert_eq!(
         added(&view(&repo, &store, RoundStart::Round(2), 3)),
@@ -243,14 +223,12 @@ fn a_round_after_an_older_atms_round_of_own_commits_starts_at_its_head() {
     let mut store = repo.review((0, 1));
     repo.add_own(&mut store, (1, 3), &[3], |_| {});
     assert_eq!(repo.add(&mut store, (3, 5)), None);
-    // Round 2's tree was rebuilt without B's first commit; round 3's is its commit's, which has it
     assert_eq!(
         added(&view(&repo, &store, RoundStart::Round(2), 3)),
         ["+A3", "+B1", "+B2"]
     );
 }
 
-/// ATM-1027: A's report and its screenshots after B's commit, which adds a picture of its own
 fn with_screenshots() -> Repo {
     Repo::new(&[
         (
@@ -273,7 +251,6 @@ fn with_screenshots() -> Repo {
     ])
 }
 
-/// What round `number`'s tree has at `path`
 fn in_round(repo: &Repo, store: &MemoryStore, number: u32, path: &str) -> Option<String> {
     let model = rounds_of(store);
     let tree = RoundTrees::new(code(&model))
@@ -287,7 +264,6 @@ fn a_round_of_own_commits_carries_the_binary_files_they_change() {
     let repo = with_screenshots();
     let mut store = repo.review((0, 1));
     repo.add_own(&mut store, (1, 3), &[3], |_| {});
-    // In its tree as the commit has them, which is what the report's images are served from; B's picture not
     assert_eq!(
         in_round(&repo, &store, 2, "added.png").as_deref(),
         Some("PNG\0added")
@@ -301,14 +277,12 @@ fn a_round_of_own_commits_carries_the_binary_files_they_change() {
         in_round(&repo, &store, 1, "shot.png").as_deref(),
         Some("PNG\0old")
     );
-    // And in the view since round 1
     let since = view_of(&repo, &store, RoundStart::Round(1), 2).diff;
     let mut paths: Vec<&str> = since.files.iter().map(|f| f.path.as_str()).collect();
     paths.sort_unstable();
     assert_eq!(paths, ["a.rs", "added.png", "shot.png"]);
 }
 
-/// A round an older atm recorded lists no binary file and its patch has none: its tree takes them from its commits
 #[test]
 fn a_round_of_own_commits_recorded_without_its_binary_files_still_has_them() {
     let repo = with_screenshots();

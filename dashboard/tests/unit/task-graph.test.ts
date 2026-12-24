@@ -7,8 +7,6 @@ import { stageOf } from '../../src/lib/stages';
 import { DEFAULT_VOCABULARY, priorityOf, taskKind } from '../../src/lib/vocab';
 import { startedBy } from '../../src/lib/work';
 
-// The graph's own read (lib/graph/task-graph.ts, ATM-1224): atm's nodes as the tasks the graph and its filters read;
-// the route is the http module's, faked by the fetch given
 const node = (id: string, fields: Partial<GraphNode> = {}): GraphNode => ({
   id,
   name: `Task ${id}`,
@@ -70,7 +68,6 @@ describe('nodeTask', () => {
     expect(startedBy(t)).toBe('claude:a');
     expect(t.derived?.sprint).toBe('S');
     expect(t.derived?.archived).toBe(false);
-    // None of what isn't served: no key, no agent
     const bare = nodeTask(graph.working[1], true);
     expect(bare.key).toBeUndefined();
     expect(startedBy(bare)).toBeUndefined();

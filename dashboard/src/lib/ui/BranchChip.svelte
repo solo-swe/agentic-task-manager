@@ -2,8 +2,6 @@
   import type { Task } from '../types';
   import Icon from './Icon.svelte';
 
-  // The branch a task is shown from, when a linked git worktree has it further along than the main one (T-179);
-  // nothing otherwise: as atm's view says (ATM-1242)
   let { task }: { task: Task } = $props();
   const branch = $derived(task.derived?.from_worktree);
 </script>

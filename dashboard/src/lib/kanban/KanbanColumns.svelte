@@ -29,18 +29,13 @@
   }: {
     columns: PagedColumn[];
     showAllDone: boolean;
-    /** Cards name their sprint (the board shows more than one) */
     showSprint?: boolean;
-    /** A closed sprint's board (T-323): empty columns fold into slim strips, and Done lays its cards out in a grid */
     foldEmpty?: boolean;
     onshowall: (all: boolean) => void;
   } = $props();
 
   const columnColor = (column: KanbanColumn) => (column.kind ? kindStyle(column.kind).color : 'var(--text-muted)');
-  // In a pull-request project the Done column is split by stage: In PR (per PR), Done, Merged (D-4.2)
   const sectioned = $derived(dashboard.vocab.workflow?.type === 'pull-request');
-  // The board takes the panel's height and each column scrolls inside it (T-262, app.css), so the page itself never
-  // scrolls on the Kanban
 </script>
 
 {#snippet more(column: PagedColumn)}

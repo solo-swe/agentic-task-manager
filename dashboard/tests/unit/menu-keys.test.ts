@@ -4,12 +4,10 @@ import { actionForKey, menuShortcuts, shortcutOf, type PressedKey } from '../../
 
 const act = (kind: string) => ({ kind }) as MenuAction;
 
-/** A key pressed: `code` with the modifiers given */
 function press(code: string, mods: Partial<PressedKey> = {}): PressedKey {
   return { code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, repeat: false, ...mods };
 }
 
-/** The menus' items with these shortcuts, in a File menu, and a submenu's */
 function menus(...items: [string, string | null][]): MenuDef[] {
   const entries = items.map(([kind, accelerator]) => ({
     type: 'item' as const,
@@ -120,7 +118,6 @@ describe('actionForKey (ATM-1024)', () => {
     expect(actionForKey(press('KeyC', { ctrlKey: true }), shortcuts, false)).toEqual(act('copy_link'));
     expect(actionForKey(press('KeyW', { ctrlKey: true }), shortcuts, true)).toEqual(act('close_tab'));
     expect(actionForKey(press('KeyF', { ctrlKey: true }), shortcuts, true)).toEqual(act('find'));
-    // Alt and an arrow isn't a field's: Back
     expect(actionForKey(press('ArrowLeft', { altKey: true }), shortcuts, true)).toEqual(act('back'));
   });
 

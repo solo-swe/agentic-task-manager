@@ -1,6 +1,3 @@
-//! A project on no sidedb store has git carry its data, and `sync` touches nothing. A project on sidedb, synced with a
-//! real remote, is tested as users run it (tests/scripts/sync.test.mjs).
-
 use atm_db::MemoryStore;
 use serde_json::json;
 

@@ -4,7 +4,6 @@ use serde_json::{Map, Value, json};
 use super::*;
 use crate::runtime::MemoryRuntime;
 
-/// The report of the tasks in `scope`, as `--json` prints it
 fn served(p: &Project, scope: &Filters) -> Value {
     json!(status_report(p, scope).unwrap().report)
 }
@@ -37,7 +36,6 @@ fn store(claims: Value, waiting: Value) -> Value {
     Value::Object(store)
 }
 
-/// An archive that can't be read: no report, whatever its scope, the archive named
 #[test]
 fn an_archive_that_cant_be_read_gives_no_report() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -87,7 +85,6 @@ fn the_report_counts_and_lists_what_waits() {
     } = status_report(&p, &Filters::default()).unwrap();
     assert!(has_sprints);
     let report = json!(report);
-    // In this order
     let keys: Vec<&str> = report
         .as_object()
         .unwrap()
@@ -177,7 +174,6 @@ fn work_waiting_in_another_worktree_is_listed_with_its_branch() {
         report["blocked"],
         json!([{"id": "T-1", "name": "One", "branch": "b", "waiting_on": "user", "questions": []}])
     );
-    // The branch between the name and what it waits on
     assert_eq!(
         report["blocked"][0].to_string(),
         r#"{"id":"T-1","name":"One","branch":"b","waiting_on":"user","questions":[]}"#
@@ -209,12 +205,10 @@ fn the_active_sprint_counts_its_unskipped_tasks_and_those_waiting_for_the_sprint
         ]),
         store(json!({}), json!({})),
     );
-    // an empty field is left out
     assert_eq!(
         report["sprint"],
         json!({"id": "A", "due": "2026-12-01", "start": "2026-11-17T09:00:00Z", "done": 1, "tasks": 2, "review_pending": ["T-1"]})
     );
-    // A start that isn't a time is left out, as an empty one is
     let unstarted = report_of(
         json!({"sprints": [{"id": "A", "state": "active", "start": "S"}]}),
         json!([]),
@@ -280,7 +274,6 @@ fn work_in_review_elsewhere_is_listed_once_and_this_copys_records_are_not() {
             {"id": "T-1", "name": "One", "branch": "b", "since": "2026-11-17T11:00:00Z"}
         ])
     );
-    // a task this copy doesn't have is listed without a name
     assert_eq!(
         report["blocked"],
         json!([{"id": "T-9", "name": "", "branch": null, "waiting_on": null, "questions": ["Q"]}])

@@ -1,10 +1,6 @@
 // @vitest-environment node
-// The request lib/compmd.ts builds, run through the real CompMD processor (the WebAssembly the dashboard ships):
-// what task text may and may not do (docs/compmd-rendering-design.md §3, §3b).
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-// The page's address, which the runtime always has in a browser: virtual:compmd's registry proxy (ATM-897) is a path
-// under the bundle, read against it, and Node has no page
 vi.hoisted(() => {
   (globalThis as { location?: { href: string } }).location ??= { href: 'http://localhost:8765/' };
 });
@@ -45,10 +41,8 @@ const task: Task = {
 };
 
 const NOW = new Date('2026-11-03T10:00:00Z');
-// The request as the served runtime gives it: @compmd/vite's, from compmd.config.json
 const requestFor = (text: string, t: Task = task) => compmdRequest(base, text, t, NOW, 'UTC');
 const run = (text: string, t: Task = task) => process(requestFor(text, t));
-/** The text of every node in the expanded tree, in order */
 function textOf(node: unknown): string {
   if (!node || typeof node !== 'object') return '';
   const n = node as { value?: unknown; children?: unknown[] };
@@ -56,7 +50,6 @@ function textOf(node: unknown): string {
 }
 const codes = (r: ReturnType<typeof run>) => r.diagnostics.map((d) => d.code);
 
-/** The first source line of each top-level block of a tree, where it has an origin */
 const firstLines = (tree: unknown) =>
   ((tree as { children?: { origin?: { start?: { line?: number } } }[] }).children ?? []).map(
     (n) => n.origin?.start?.line,
@@ -75,7 +68,6 @@ describe('a document’s source lines (T-406: CompMD places each line from its o
     expect(firstLines(run('# Title\n\nText.').expanded)).toEqual([undefined, undefined]);
   });
 
-  // ATM-593: task keys in a project's text link to their tasks, only those that are tasks
   it('a task key links to its task when it names one; another, inside a link or in code stays as written', () => {
     const tree = run('See ATM-12 and ZZZ-9, `ATM-12` in code, [ATM-12 here](https://x.example) and ~ATM-13.').expanded;
     const known = (key: string) => key === 'ATM-12' || key === '~ATM-13';
@@ -91,9 +83,7 @@ describe('a document’s source lines (T-406: CompMD places each line from its o
       { url: 'https://x.example', text: 'ATM-12 here' },
       { url: '#task=~ATM-13', text: '~ATM-13' },
     ]);
-    // The text reads the same
     expect(textOf(projectTree(tree, { taskKnown: known }))).toBe(textOf(tree));
-    // Without taskKnown, no key is a link
     links.length = 0;
     walk(projectTree(tree));
     expect(links.map((l) => l.url)).toEqual(['https://x.example']);
@@ -101,7 +91,6 @@ describe('a document’s source lines (T-406: CompMD places each line from its o
     expect(taskOfHref('#doc=docs/x.md')).toBeNull();
   });
 
-  // ATM-591: the rendered diff folds whole blocks: each one's lines, and a tree of only those reaching into a range
   it('its top-level blocks are their lines; a range keeps the blocks reaching into it, and every definition', () => {
     const text =
       '---\ntitle: X\n---\n# Title\n\nA paragraph\nover two lines, [a link][d].\n\n- one\n- two\n\n```ts\nconst a = 1;\n```\n\n[d]: https://example.com\n';
@@ -112,7 +101,6 @@ describe('a document’s source lines (T-406: CompMD places each line from its o
       { from: 9, to: 10 },
       { from: 12, to: 14 },
     ]);
-    // Line 7 is in the paragraph: it whole, never part of it; and the definition it needs
     const kept = blocksIn(tree, [7, 7]) as { children: { type: string }[] };
     expect(kept.children.map((n) => n.type).filter((t) => t !== 'definition')).toEqual(['paragraph']);
     expect(kept.children.some((n) => n.type === 'definition')).toBe(true);
@@ -121,12 +109,10 @@ describe('a document’s source lines (T-406: CompMD places each line from its o
       { from: 12, to: 14 },
     ]);
     expect(topBlocks(blocksIn(tree, [20, 30]))).toEqual([]);
-    // Task text has no lines: no blocks
     expect(topBlocks(run('# Title\n\nText.').expanded)).toEqual([]);
   });
 });
 
-// ATM-1070: a document's data files, which the viewer reads from the project and gives the processor
 describe('a document’s data files through the real processor', () => {
   const text =
     '---\nmd:\n  data:\n    - from: ./sales.csv\n      as: sales\n---\n' +
@@ -159,8 +145,6 @@ describe('a document’s data files through the real processor', () => {
   });
 });
 
-// ATM-1102: task text with a frontmatter of its own, merged with the dashboard's, reads the project's files as a
-// document does, and still has its task
 describe('task text with its own frontmatter through the real processor', () => {
   const own =
     '---\ntitle: Sales\nmd:\n  data:\n    - from: data/sales.csv\n      as: sales\n---\n' +
@@ -195,7 +179,6 @@ describe('task text with its own frontmatter through the real processor', () => 
   });
 });
 
-// ATM-1101: a document's remote data, which the viewer fetches for the processor (it fetches nothing)
 describe('a document’s remote data through the real processor', () => {
   const URL_A = 'https://data.example/sales.csv';
   const text =
@@ -273,17 +256,14 @@ describe('task text through the real processor', () => {
     const text =
       '---\nmd:\n  data:\n    - from: https://example.com/x.json\n      as: x\n  import:\n    - from: "@kit/ui@1"\n      names: [card]\n---\n';
     const r = run(text);
-    // Every origin is allowed (ATM-1062): the remote source is listed for the page to fetch, never refused
     expect(codes(r)).not.toContain('F028');
     expect(sources(requestFor(text)).remote).toEqual(['https://example.com/x.json']);
-    // The pack it imports is one to resolve from the registry
     const { packs } = sources(requestFor(text));
     expect(packs).toHaveLength(1);
     expect(JSON.stringify(packs)).toContain('@kit/ui');
     expect(textOf(r.expanded)).not.toContain('https://example.com/x.json');
   });
 
-  // The packs atm bundles (ATM-791): Mermaid, and the wireframe, card and columns packs
   const BUNDLED = [
     '@comp-markdown/mermaid',
     '@comp-markdown/wireframe',
@@ -291,26 +271,20 @@ describe('task text through the real processor', () => {
     '@comp-markdown/columns',
   ];
 
-  // CompMD's basics (foldable, steps, tabs, tab), which every document gets without importing them (CompMD 0.15.0,
-  // ATM-896): the sandbox's own components, trusted
   const BASICS = '@compmd/basics';
 
   it('only the task is host data; the bundled packs strict and ambient, with the basics; any pack importable', () => {
     const request = requestFor('');
     expect(Object.keys(request.host)).toEqual(['task']);
     expect(request.policy).toMatchObject({
-      // CompMD's default (ATM-897): a document imports any pack, the ones atm doesn't bundle from the registry
       imports: 'any',
       packs: Object.fromEntries(BUNDLED.map((pack) => [pack, { level: 'strict' }])),
     });
-    // Beside them only the player and post embeds' own trust (the next test)
     const packs = Object.keys((request.policy as { packs: object }).packs);
     expect(packs.filter((pack) => !pack.startsWith('@comp-markdown/embed-')).sort()).toEqual([...BUNDLED].sort());
     expect([...(request.ambient ?? [])].sort()).toEqual([...BUNDLED, BASICS].sort());
   });
 
-  // CompMD 1.2.0's embeds open as the page draws unless a host says `confirm`; atm keeps that default (the user's
-  // decision, CR-430), which gives the player and post packs trust of their own in the policy (ATM-1095)
   it('the player and post embeds open as the page draws', () => {
     expect(compmdConfig).not.toHaveProperty('embeds');
     const packs = Object.keys((requestFor('').policy as { packs: object }).packs);
@@ -321,13 +295,11 @@ describe('task text through the real processor', () => {
     );
   });
 
-  // ATM-1062: images and remote data from every origin, nothing asked (the user's decision; docs/security-architecture.md)
   it('every origin is allowed, for task text and documents alike, and given to the sandbox', () => {
     expect(compmdConfig.origins).toBe('any');
     expect(requestFor('').allowedOrigins).toBe('any');
     expect(documentRequest(base, 'docs/x.md', '', NOW, 'UTC').allowedOrigins).toBe('any');
     expect((sandbox as { origins?: { configured?: unknown } }).origins?.configured).toBe('any');
-    // The rest of the policy is as it was: no data source but the task, the bundled packs strict
     expect(requestFor('').policy).toMatchObject({ imports: 'any' });
     expect(run('![a](https://images.example/a.png)').diagnostics).toEqual([]);
   });
@@ -338,7 +310,6 @@ describe('task text through the real processor', () => {
     );
     try {
       expect(document.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
-      // For the sandbox, which draws them with its own code
       expect(document.components).toMatchObject([
         { name: 'tab', pack: BASICS, trust: { level: 'trusted' } },
         { name: 'tabs', pack: BASICS, trust: { level: 'trusted' } },
@@ -377,7 +348,6 @@ describe('task text through the real processor', () => {
     const document = new OpenDocument(requestFor(text));
     try {
       expect(document.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
-      // Nothing for the sandbox: they are CompMD definitions, drawn as boxes in the page
       expect(document.components).toEqual([]);
       expect(textOf(document.expanded)).toBe('The harborA walk along the quay.Read the walkIngredientsMethod');
     } finally {
@@ -395,7 +365,6 @@ describe('task text through the real processor', () => {
           trust: { level: 'strict' },
           module: {
             pack: '@comp-markdown/mermaid',
-            // As the build configuration pins it
             version: compmdConfig.packs['@comp-markdown/mermaid'].version,
             path: 'dist/mermaid.js',
           },
@@ -407,7 +376,6 @@ describe('task text through the real processor', () => {
   });
 
   it('task text imports nothing: a frontmatter it writes is text after the dashboard’s own', () => {
-    // A name no bundled pack has (`card` is the card pack's since ATM-791); a project's documents import (ATM-897)
     const r = run(
       '---\nmd:\n  import:\n    - from: "@kit/ui@1"\n      names: [kit-badge]\n---\n:: kit-badge[a badge]\n',
     );
@@ -466,7 +434,6 @@ describe('task text through the real processor', () => {
       (node.children as (typeof node)[] | undefined)?.forEach(walk);
     };
     walk(tree as never);
-    // What docLink doesn't resolve stays as written, for CompMD; a relative image is the view's (documentFolder)
     expect(urls).toEqual([
       'link #doc=docs/x.md',
       'link ../../etc',

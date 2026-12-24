@@ -1,5 +1,3 @@
-// The Progress tab's "By component" table (T-323): how far each component's tasks are. A task in several components
-// counts in each; tasks in none get their own row, last.
 import { componentLabel, componentOrder, taskComponents, type Component } from './components';
 import type { Task } from './types';
 import { taskKind } from './vocab';
@@ -39,7 +37,6 @@ export function componentProgress(tasks: readonly Task[], components: readonly C
         continue;
       }
       r.total++;
-      // Back with its agent (approved, sent back) is open work, as atm says (ATM-717: `derived.agent_work`)
       if (kind === 'done') r.done++;
       else if (kind === 'review' && t.derived?.agent_work !== true) r.inReview++;
       else if (kind === 'blocked') r.blocked++;

@@ -1,7 +1,3 @@
-//! The project's workflow (docs/v4/skills-and-workflows.md §1): direct or pull-request, its base, verify, CI rounds,
-//! commit template, trailer rule, whether its branch is shared (ATM-900), and whether tasks get branches of their own
-//! (ADR-018 §5.1).
-
 use atm_common::project_info::{Branches, TrailerRule, Workflow, WorkflowType};
 use atm_common::{BranchName, Error, Result};
 use atm_db::TaskBranchSupport;
@@ -53,7 +49,6 @@ pub fn set_workflow(
             WorkflowType::ALL.map(WorkflowType::as_str).join(" or ")
         )));
     };
-    // `--trailers`: a rule, none to remove it, or the rule as it is
     let trailers = match change.trailers.as_deref() {
         Some("forbid") => Some(Some(TrailerRule::Forbid)),
         Some("require") => {
@@ -75,7 +70,6 @@ pub fn set_workflow(
             })
         })
         .transpose()?;
-    // A branch per task only where the store can keep it (ATM-1132)
     if change.branches == Some(Branches::Task)
         && let TaskBranchSupport::SharedOnly(why) = project.store().task_branches()
     {
@@ -108,7 +102,6 @@ pub fn set_workflow(
             workflow.set_branches(branches);
         }
         work.record.set_workflow(workflow);
-        // Checked before anything is written
         Ok(work.record.info().workflow()?.unwrap_or_default())
     })
 }

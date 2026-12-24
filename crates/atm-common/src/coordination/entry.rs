@@ -1,8 +1,3 @@
-//! The coordination record's entries (docs/parallel-agents-design.md): a claim on a task, a completion, a task waiting in a
-//! working copy, and a decision made in another. Each is read leniently ([`crate::json_record`]): a field of the wrong
-//! type reads as absent. An entry that isn't an object is the coordination record's to read as one with no fields. An
-//! entry is written with the fields it has, in their order.
-
 use serde::{Deserialize, Serialize};
 
 use crate::json_record::{lenient, lenient_elements};
@@ -19,7 +14,6 @@ pub struct Claim {
     )]
     #[specta(type = TaskId)]
     task: Option<TaskId>,
-    /// Who holds it; none for a claim taken without an actor.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -34,7 +28,6 @@ pub struct Claim {
     )]
     #[specta(type = BranchName)]
     branch: Option<BranchName>,
-    /// The working copy's folder it was taken from, as atm writes a path.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -236,14 +229,12 @@ pub struct WaitingEntry {
         skip_serializing_if = "Option::is_none"
     )]
     status: Option<StatusId>,
-    /// Who it waits on, as the task does.
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
     waiting_on: Option<BlockedOn>,
-    /// The questions it asks, those that are texts a question may be.
     #[serde(
         default,
         deserialize_with = "lenient_elements",
@@ -350,14 +341,12 @@ pub struct Resolution {
         skip_serializing_if = "Option::is_none"
     )]
     task: Option<TaskId>,
-    /// The command that decided it (`approve`, `unblock`, …).
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
     command: Option<String>,
-    /// The answers it gave, those that are texts an answer may be.
     #[serde(
         default,
         deserialize_with = "lenient_elements",
@@ -382,7 +371,6 @@ pub struct Resolution {
         skip_serializing_if = "Option::is_none"
     )]
     at: Option<Instant>,
-    /// The working copy's folder the task waits in, where it is applied.
     #[serde(
         default,
         deserialize_with = "lenient",

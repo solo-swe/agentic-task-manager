@@ -1,7 +1,3 @@
-//! An agent listening to the reviews of its work, on the in-memory stores, its cursors in a state folder of the test's
-//! own (the project's environment names it): its inbox and the line every command says while something is unread,
-//! whether a watch runs and the reminder when none does, a wait for a reviewer, and a watch that ends once it told.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,7 +17,6 @@ use crate::runtime::MemoryRuntime;
 use atm_common::Instant;
 use atm_common::test_dir::TestDir;
 
-/// A time as the tests write it
 fn at(text: &str) -> Instant {
     Instant::parse(text).expect("a time")
 }
@@ -41,14 +36,10 @@ fn comment(body: &str) -> NewComment {
     }
 }
 
-/// The agent's T-1 under review in CR-1, its watch's files in atm's state folder in `state`; the agent's turn. Its
-/// reviews' clock runs ahead of the files' (the system's): a review changes after the cursor a look keeps, as it does
-/// in time
 fn reviewed(state: &TestDir) -> Project {
     reviewed_on_clock(state).0
 }
 
-/// [`reviewed`], with the runtime's clock, which a wait waits on: a test scripts what happens meanwhile
 fn reviewed_on_clock(state: &TestDir) -> (Project, Arc<FixedClock>) {
     let runtime = MemoryRuntime::default()
         .at_iso("2099-01-01T00:00:00Z")
@@ -64,8 +55,6 @@ fn reviewed_on_clock(state: &TestDir) -> (Project, Arc<FixedClock>) {
     (p, clock)
 }
 
-/// While the clock waits next, `by` adds a comment on the whole of CR-1, written to the project's review store as
-/// another process would
 fn comments_meanwhile(p: &Project, clock: &FixedClock, by: &str, body: &str) {
     let given = p.review_store();
     let (by, body) = (by.to_string(), body.to_string());
@@ -75,22 +64,18 @@ fn comments_meanwhile(p: &Project, clock: &FixedClock, by: &str, body: &str) {
     });
 }
 
-/// Long enough that only the clock's ending it ends it: a fixed clock passes it at once
 const LONG: Duration = Duration::from_secs(600);
 
-/// Hakan's comment on CR-1, made as Hakan; the agent's turn again
 fn commented(p: Project, body: &str) -> Project {
     let hakan = as_actor(p, HAKAN);
     add_comment(&hakan, &cr1(), comment(body)).unwrap();
     as_actor(hakan, AGENT)
 }
 
-/// The agent whose work is reviewed
 fn the_agent() -> Actor {
     Actor::from(AGENT)
 }
 
-/// The comments' text, decisions left out
 fn bodies(events: &[ReviewEvent]) -> Vec<&str> {
     events
         .iter()
@@ -104,7 +89,6 @@ fn bodies(events: &[ReviewEvent]) -> Vec<&str> {
 #[test]
 fn a_persons_comment_on_the_agents_work_is_unread_until_its_inbox_is_read() {
     let state = TestDir::new();
-    // The first look starts from now: nothing unread yet
     let p = reviewed(&state);
     assert_eq!(inbox(&p, &the_agent(), false).unwrap(), []);
     let p = commented(p, "Why?");
@@ -127,7 +111,6 @@ fn a_persons_comment_on_the_agents_work_is_unread_until_its_inbox_is_read() {
             "1 unread about your work: CR-1 comment by Hakan. `atm review inbox` shows them (and marks them read)"
         )
     );
-    // Looked at, not read: still unread; read: gone
     assert_eq!(bodies(&inbox(&p, &the_agent(), true).unwrap()), ["Why?"]);
     assert_eq!(inbox(&p, &the_agent(), false).unwrap(), []);
     assert_eq!(unread_line(&p, &the_agent()), None);
@@ -169,7 +152,6 @@ fn a_person_has_no_unread_line_and_the_agents_own_comments_arent_news() {
     assert_eq!(inbox(&agent, &the_agent(), false).unwrap(), []);
 }
 
-/// A person's comment in another agent's review of a task not the agent's isn't its news
 #[test]
 fn a_comment_on_another_agents_work_isnt_news() {
     use crate::reviews::test_support::with_status;
@@ -259,8 +241,6 @@ fn a_wait_for_a_submission_ends_on_a_persons_comment_on_the_whole_review() {
     assert_eq!(clock.now(), at("2099-01-01T00:00:00Z"), "told at once");
 }
 
-/// A change that isn't what it waits for (the agent's own comment, a comment while it waits for a decision): it waits
-/// on with the time it has left
 #[test]
 fn a_wait_woken_by_another_change_waits_on_until_its_time() {
     let state = TestDir::new();
@@ -278,7 +258,6 @@ fn a_wait_woken_by_another_change_waits_on_until_its_time() {
 fn a_watch_with_once_ends_after_the_look_that_told_and_marks_it_read() {
     let state = TestDir::new();
     let p = reviewed(&state);
-    // The first watch starts from now; Hakan comments while none runs
     let (mut ready, mut heard) = (0, Vec::new());
     let options = WatchOptions {
         once: true,
@@ -300,7 +279,6 @@ fn a_watch_with_once_ends_after_the_look_that_told_and_marks_it_read() {
     })
     .unwrap();
     assert_eq!((told, bodies(&heard)), (1, vec!["Why?"]));
-    // What a watch with --once told is read
     assert_eq!(inbox(&p, &the_agent(), false).unwrap(), []);
 }
 
@@ -318,7 +296,6 @@ fn a_watch_since_a_time_tells_what_came_after_it() {
     })
     .unwrap();
     assert_eq!(bodies(&heard), ["Why?"]);
-    // Since a time after it: nothing to tell
     let after = WatchOptions {
         once: true,
         since: Some(at("2100-01-01T00:00:00Z")),
@@ -336,7 +313,6 @@ fn a_watch_since_a_time_tells_what_came_after_it() {
     assert_eq!(bodies(&none), Vec::<&str>::new());
 }
 
-/// A watch woken while it waits: a person's comment is told; the agent's own isn't, and the watch waits on
 #[test]
 fn a_watch_tells_a_comment_made_while_it_waits() {
     let state = TestDir::new();
@@ -345,7 +321,6 @@ fn a_watch_tells_a_comment_made_while_it_waits() {
         once: true,
         since: None,
     };
-    // Its first look: nothing yet; then the agent's own comment, a recheck, then Hakan's
     comments_meanwhile(&p, &clock, AGENT, "Mine.");
     clock.meanwhile(|| {});
     comments_meanwhile(&p, &clock, HAKAN, "Why?");
@@ -362,8 +337,6 @@ fn a_watch_tells_a_comment_made_while_it_waits() {
     );
 }
 
-/// While a live review is open a watch follows the working copy too; a project with no folder has none to follow, and
-/// the watch goes on without it
 #[test]
 fn a_watch_with_a_live_review_open_goes_on_without_a_working_copy_to_follow() {
     let state = TestDir::new();
@@ -382,7 +355,6 @@ fn a_watch_with_a_live_review_open_goes_on_without_a_working_copy_to_follow() {
     assert_eq!((told, bodies(&heard)), (1, vec!["Why?"]));
 }
 
-/// ATM-727: a watch whose shell is gone (atm's parent another now) ends at its next wake: nothing reads it any more
 #[test]
 fn a_watch_ends_once_its_shell_is_gone() {
     let state = TestDir::new();
@@ -416,7 +388,6 @@ fn a_watch_ends_once_its_shell_is_gone() {
     );
 }
 
-/// A project in a folder: its task file watched too, and its tasks read again on every look
 #[test]
 fn a_watch_on_a_project_in_a_folder_reads_its_tasks_again() {
     let (state, dir) = (TestDir::new(), TestDir::new());
@@ -453,7 +424,6 @@ fn a_watch_on_a_project_in_a_folder_reads_its_tasks_again() {
     assert_eq!(bodies(&heard), ["Why?"]);
 }
 
-/// Reviews that can't be read once the watch has started: the error ends it
 #[test]
 fn a_watch_ends_with_the_error_of_reviews_it_cant_read() {
     use std::sync::Mutex;
@@ -466,7 +436,6 @@ fn a_watch_ends_with_the_error_of_reviews_it_cant_read() {
         .returning(|_| Ok(atm_db::Subscription::merged([])));
     let counted = Arc::clone(&reads);
     reviews.expect_list().returning(move |filter| {
-        // Its starting point read, then its first look fails; none live
         if !filter.statuses.is_empty() || counted.fetch_add(1, Ordering::SeqCst) == 0 {
             Ok(Vec::new())
         } else {
@@ -490,7 +459,6 @@ fn a_watch_ends_with_the_error_of_reviews_it_cant_read() {
     assert_eq!(error.to_string(), "the reviews can't be read");
 }
 
-/// A change to the task file wakes a watch; one to atm's lock files beside it doesn't
 #[test]
 fn only_the_task_file_wakes_a_watch() {
     let folder = std::path::Path::new("p").join(atm_common::TASK_DIR);
@@ -501,7 +469,6 @@ fn only_the_task_file_wakes_a_watch() {
     assert!(!super::super::watch::is_task_file(&[folder.join(".lock")]));
 }
 
-/// With nothing told, a watch wakes every few seconds only to see whether its time is up, then ends with none told
 #[test]
 fn a_watch_ends_when_its_time_is_up() {
     let state = TestDir::new();
@@ -516,6 +483,5 @@ fn a_watch_ends_when_its_time_is_up() {
     )
     .unwrap();
     assert_eq!(told, 0);
-    // 5 s, 5 s, then the 2 s left
     assert_eq!(clock.now(), at("2099-01-01T00:00:12Z"));
 }

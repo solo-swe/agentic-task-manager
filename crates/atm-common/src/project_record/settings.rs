@@ -1,8 +1,3 @@
-//! The project's own settings read and set by what they are: its ID and name, its repository and logo, its short
-//! name with the earlier ones, the counters atm keeps (the next task's number, the archive's size), its labels and
-//! the tasks it deleted. Each is absent when the task file doesn't have it, or has something else there; a setting
-//! written keeps the others as they are.
-
 use serde_json::Number;
 
 use super::ProjectRecord;

@@ -1,8 +1,3 @@
-//! Two machines on one review (ATM-1212): two clones of one project, each with its reviews on sidedb, synced through
-//! their remote by git. What each wrote apart (comments, replies, resolutions, a round, a chain under a number the
-//! other took too) is all kept after a sync and read the same on both; a draft is its author's on both; a clone that
-//! hasn't synced since the other made the reviews' database pulls it rather than making one of its own.
-
 use std::path::{Path, PathBuf};
 
 use atm_common::ProjectConfig;
@@ -18,12 +13,10 @@ use crate::test_support::{fixed_clock, opened, stored_round};
 
 type Store = SidedbReviewStore<GitRepository>;
 
-/// git, in `dir`, told to succeed.
 fn git(dir: &Path, args: &[&str]) {
     assert!(Git::system().ask(args, dir).is_some(), "git {args:?}");
 }
 
-/// A clone `name` of `remote`, by `who`.
 fn clone(dir: &Path, remote: &Path, name: &str, who: &str) -> PathBuf {
     git(dir, &["clone", "-q", remote.to_str().unwrap(), name]);
     let root = dir.join(name);
@@ -32,7 +25,6 @@ fn clone(dir: &Path, remote: &Path, name: &str, who: &str) -> PathBuf {
     root
 }
 
-/// A remote and two clones of it, Ada's and Bo's, the first's commit pushed and pulled by the second.
 fn machines(dir: &Path) -> (PathBuf, PathBuf) {
     let remote = dir.join("remote.git");
     git(
@@ -55,14 +47,12 @@ fn machines(dir: &Path) -> (PathBuf, PathBuf) {
     (ada, bo)
 }
 
-/// The project at `root`'s reviews on sidedb, written by `who`.
 fn store(root: &Path, who: &Actor) -> Store {
     let mut store = Store::open(&ProjectConfig::default().at(root), fixed_clock()).unwrap();
     store.write_as(who);
     store
 }
 
-/// `store`'s replica synced through the remote, as sidedb's schedule does it: by the store's own handle.
 fn sync(store: &Store) {
     let db = store.db().expect("a database to sync");
     db.sync_with(&SyncOptions::new().now()).unwrap();
@@ -80,7 +70,6 @@ fn bo() -> Actor {
     Actor::from("Bo")
 }
 
-/// A review by the agent, of a commit, opened in `store`: its reference.
 fn open_review(store: &mut Store, title: &str) -> ReviewRef {
     let commit = "a1".repeat(20);
     let review = opened(title, Status::Waiting, &[], Some(&agent()), Some(&commit));
@@ -93,7 +82,6 @@ fn open_review(store: &mut Store, title: &str) -> ReviewRef {
         .clone()
 }
 
-/// The next round of the review `reference` names, added in `store`.
 fn add_round(store: &mut Store, reference: &ReviewRef) {
     let ReviewModel::Code(code) = store.review(reference).unwrap() else {
         panic!("a code review");
@@ -102,7 +90,6 @@ fn add_round(store: &mut Store, reference: &ReviewRef) {
     store.add_round(&code.identity().id, next).unwrap();
 }
 
-/// Each chain of `review`: its ID, whether resolved, and each comment's ID, author, body and state.
 type ChainSummary = (String, bool, Vec<(String, String, String, CommentState)>);
 
 fn chains(review: &ReviewModel) -> Vec<ChainSummary> {
@@ -127,10 +114,6 @@ fn chains(review: &ReviewModel) -> Vec<ChainSummary> {
         .collect()
 }
 
-/// Ada's clone opens a review and comments; Bo's, never synced since, pulls the reviews' database when it first looks.
-/// Then apart: Ada resolves her comment, comments again and adds a round; Bo replies, comments and adds a round. After
-/// a sync every one of them is kept, read the same on both, the rounds numbered one after another, and the chains and
-/// comments both took the same IDs for told apart on both alike.
 #[test]
 fn comments_replies_and_resolutions_made_apart_are_all_kept_after_a_sync() {
     let dir = TestDir::new();
@@ -151,7 +134,6 @@ fn comments_replies_and_resolutions_made_apart_are_all_kept_after_a_sync() {
         "pulled when first read"
     );
 
-    // Apart
     let mut reviews = Reviews::new(&mut on_ada);
     let c1 = first.comment.clone();
     reviews.resolve(&reference, &c1, true, &ada()).unwrap();
@@ -221,7 +203,6 @@ fn comments_replies_and_resolutions_made_apart_are_all_kept_after_a_sync() {
         "each chain its own ID: {others:?}"
     );
 
-    // What is written next keeps them so, on both
     Reviews::new(&mut on_bo)
         .comment(&reference, &anchor, "Four.", &bo())
         .unwrap();
@@ -237,8 +218,6 @@ fn comments_replies_and_resolutions_made_apart_are_all_kept_after_a_sync() {
     assert_eq!(on_bo.review(&reference).unwrap(), next);
 }
 
-/// Ada drafts a comment on her clone: synced, Bo's clone holds it as Ada's draft, which Bo can't publish or reply to,
-/// and Ada, on Bo's machine, can; published there, Ada's own clone shows it published once synced.
 #[test]
 fn a_draft_is_its_authors_on_both_machines() {
     let dir = TestDir::new();
@@ -276,9 +255,6 @@ fn a_draft_is_its_authors_on_both_machines() {
     assert_eq!(shown[0].2[0].3, CommentState::Published);
 }
 
-/// Two clones that each opened a review before either synced it: the second writes to the database the first made
-/// (shared with its schema as it was made), not one of its own. Once synced, both reviews are on both, under the one
-/// number they both took, told apart.
 #[test]
 fn reviews_opened_on_two_machines_before_either_synced_are_both_kept() {
     let dir = TestDir::new();

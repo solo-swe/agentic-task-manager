@@ -1,7 +1,3 @@
-//! Where the time went (docs/activity-popup-review.md §3.1, §5), the project's numbers (docs/project-stats-proposal.md
-//! §4) and the time per task. Work is atm's ([`crate::work`]); agent time adds up parallel agents, each agent's
-//! overlapping stretches merged first.
-
 use std::collections::HashMap;
 
 use atm_common::project_info::{Workflow, WorkflowType};
@@ -38,7 +34,10 @@ pub struct TimeUse {
     pub idle: Vec<Interval>,
 }
 
-#[allow(clippy::ptr_arg)] // reason: serde's serialize_with passes a reference to the field
+#[allow(
+    clippy::ptr_arg,
+    reason = "serde's serialize_with passes a reference to the field"
+)]
 fn pairs<S: serde::Serializer>(list: &Vec<Interval>, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.collect_seq(list.iter().map(|i| [i.start, i.end]))
 }
@@ -126,8 +125,6 @@ pub struct Histogram {
     pub slowest: Vec<TimedTask>,
 }
 
-/// When the task waited on you: each review round (`reviews`; the one now while atm says it waits on its reviewer or
-/// you) and each block on the user (`blocks`; the one now); a done task's review from files before `reviews`.
 fn waiting_intervals(item: &Item, now: i64) -> Vec<Interval> {
     let mut out = Vec::new();
     let mut add = |from: Option<i64>, to: Option<i64>| {
@@ -161,7 +158,6 @@ fn waiting_intervals(item: &Item, now: i64) -> Vec<Interval> {
     out
 }
 
-/// The work of `items` as (who did it, the stretch): the stretch's own `by`, else who started the task, else nobody.
 fn work_of(items: &[&Item]) -> Vec<(Option<Actor>, Interval)> {
     items
         .iter()
@@ -183,8 +179,6 @@ fn work_of(items: &[&Item]) -> Vec<(Option<Actor>, Interval)> {
         .collect()
 }
 
-/// Each agent's stretches merged (an agent on two tasks counts once; a stretch with nobody is its own), and the most at
-/// once.
 fn agents_at_work(work: &[(Option<Actor>, Interval)]) -> (Vec<Interval>, usize) {
     let mut per_agent: HashMap<String, Vec<Interval>> = HashMap::new();
     for (n, (who, iv)) in work.iter().enumerate() {
@@ -209,7 +203,6 @@ fn agents_at_work(work: &[(Option<Actor>, Interval)]) -> (Vec<Interval>, usize) 
     (spans, usize::try_from(most).unwrap_or(0))
 }
 
-/// Where the time went in `period` (none: from the first work to now), or none when no work falls in it.
 #[must_use]
 pub(super) fn time_use(items: &[&Item], period: Option<Interval>, now: i64) -> Option<TimeUse> {
     let work = work_of(items);
@@ -255,7 +248,6 @@ pub(super) fn time_use(items: &[&Item], period: Option<Interval>, now: i64) -> O
     })
 }
 
-/// Tasks an agent started, or nobody recorded (before v4): agent work, as the Information's Agents line counts it.
 fn agent_tasks<'a>(items: &[&'a Item]) -> Vec<&'a Item> {
     items
         .iter()
@@ -264,8 +256,6 @@ fn agent_tasks<'a>(items: &[&'a Item]) -> Vec<&'a Item> {
         .collect()
 }
 
-/// The project's numbers over its whole history (T-253): when it started, how long it ran, its tasks, sprints, commits
-/// and pull requests, and its agents' time, alone and with you, at most at once and in parallel.
 pub(super) fn project_numbers(
     items: &[&Item],
     record: &ProjectRecord,
@@ -310,7 +300,7 @@ pub(super) fn project_numbers(
     let stretches: Vec<Interval> = work_of(&agents).into_iter().map(|(_, iv)| iv).collect();
     let working: i64 = merge(&stretches).iter().map(|i| i.length()).sum();
     let agent_ms = all.as_ref().map_or(0, |u| u.agent_ms);
-    #[allow(clippy::cast_precision_loss)] // reason: milliseconds, far below 2^52
+    #[allow(clippy::cast_precision_loss, reason = "milliseconds, far below 2^52")]
     let parallelism = (all.is_some() && working > 0).then(|| agent_ms as f64 / working as f64);
     let count = |kind: Kind| items.iter().filter(|i| i.kind == Some(kind)).count();
     ProjectNumbers {
@@ -402,7 +392,7 @@ pub(super) fn histogram(items: &[&Item]) -> Histogram {
     };
     let mut slowest: Vec<&(&Item, f64)> = timed.iter().collect();
     slowest.sort_by(|a, b| b.1.total_cmp(&a.1));
-    #[allow(clippy::cast_precision_loss)] // reason: a count of tasks
+    #[allow(clippy::cast_precision_loss, reason = "a count of tasks")]
     let average = (!minutes.is_empty()).then(|| minutes.iter().sum::<f64>() / minutes.len() as f64);
     Histogram {
         bins,

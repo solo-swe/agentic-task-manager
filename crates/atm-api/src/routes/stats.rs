@@ -1,6 +1,3 @@
-//! A project's stats, progress and forecast (ATM-722, docs/multi-project-api.md §2.5a), for a slice of its tasks and a
-//! period: atm-lib's rules, which the dashboard draws.
-
 use std::collections::BTreeSet;
 
 use atm_common::Error;
@@ -11,11 +8,6 @@ use axum::response::Response;
 use super::query::Query;
 use super::{error_response, now_of, ok_json, stamped};
 
-/// The stats a route's query asks for: `tasks` the slice (IDs or keys, comma-separated or repeated; none, the whole
-/// project), `from` and `to` the period (ms since 1970).
-///
-/// # Errors
-/// `Invalid` for a period's end that isn't a whole number, or one before its start.
 pub(super) fn stats_query(query: &Query) -> atm_common::Result<StatsQuery> {
     let mut tasks: Option<BTreeSet<String>> = None;
     let (mut from, mut to) = (None, None);
@@ -45,8 +37,6 @@ pub(super) fn stats_query(query: &Query) -> atm_common::Result<StatsQuery> {
     Ok(StatsQuery { tasks, from, to })
 }
 
-/// `GET …/projects/<p>/stats`: atm-lib's stats for the query's slice and period. Not cached: the figures run to now
-/// (work going on, time idle since the last).
 pub(super) fn get_stats(project: &Member, query: &Query) -> Response {
     match stats_query(query).and_then(|q| project.stats(&q)) {
         Ok(stats) => ok_json(&stamped(stats, now_of(project)), None),

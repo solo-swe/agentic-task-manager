@@ -11,8 +11,6 @@ import {
 import type { ReviewPage, ShownChain, ShownComment } from '$generated/api';
 import { chain, pageData } from './review-components.helpers';
 
-// Others' updates to an open review, held behind the toast (lib/reviews/updates.ts, ATM-1140)
-
 const reply = (id: string, body = `Reply ${id}`): ShownComment => ({
   id,
   author: 'claude:a',
@@ -22,7 +20,6 @@ const reply = (id: string, body = `Reply ${id}`): ShownComment => ({
   replies: [],
   editable: false,
 });
-/** `c` with `replies` under its first comment */
 const replied = (c: ShownChain, ...replies: ShownComment[]): ShownChain => ({
   ...c,
   comments: [{ ...c.comments[0], replies: [...c.comments[0].replies, ...replies] }],
@@ -35,7 +32,6 @@ const round = (number: number): ReviewPage['rounds'][number] => ({
   at: '2026-11-19',
 });
 
-/** A thread an agent started (the fixture's chains are the reader's, Ana's) */
 const theirs = (id: string, path: string | null): ShownChain => {
   const c = chain(id, path);
   return { ...c, comments: [{ ...c.comments[0], author: 'claude:b' }] };
@@ -44,7 +40,6 @@ const theirs = (id: string, path: string | null): ShownChain => {
 const SHOWN = pageData({ chains: [chain('t1', 'src/a.rs'), chain('t2', null)] });
 const NONE: HeldCounts = { comments: 0, replies: 0, round: null, changed: 0, files: 0 };
 const [A] = SHOWN.view.files;
-/** `SHOWN` with its view's files `files` */
 const withFiles = (files: ReviewPage['view']['files'], view: Partial<ReviewPage['view']> = {}) => ({
   ...SHOWN,
   view: { ...SHOWN.view, ...view, files },

@@ -16,7 +16,6 @@ const task = (fields: Partial<Task> = {}): Task => ({
 describe('actors', () => {
   it('"claude:" actors are agents; anyone else is a person', () => {
     expect(isAgent('claude:e5ea9db0')).toBe(true);
-    // Every harness atm recognizes (ATM-660)
     for (const id of ['codex:abc12345', 'gemini:session', 'opencode:session', 'agent:cursor'])
       expect(isAgent(id)).toBe(true);
     expect(isAgent('Hakan Serce')).toBe(false);

@@ -1,9 +1,6 @@
-// The title bar's "N need(s) you" chip takes you to the task: one opens its details, several open a list of them.
 import type { Page } from '@playwright/test';
 import { expect, loadFixture, openDashboard, test, type TasksData } from './helpers';
 
-/** fixtures/v4.json (T-004 in review, T-005 blocked on the user, T-006 on an agent), with T-005 and T-006 waiting on
- * whom `on` says. */
 function v4(on: { 'T-005': string; 'T-006': string }): TasksData {
   const data = loadFixture('v4');
   data.tasks = data.tasks.map((t) =>
@@ -12,13 +9,11 @@ function v4(on: { 'T-005': string; 'T-006': string }): TasksData {
   return data;
 }
 
-/** The detail panel is open on task `id`. */
 async function expectDetail(page: Page, id: string) {
   await expect(page.locator('#detail-overlay.open #detail-panel h3 > span').first()).toHaveText(id);
 }
 
 test.describe('"need you" chip', () => {
-  // The chip counts what atm's summary of the project lists (ATM-1221), as atm serve gives it
   test.beforeEach(({ tasksServer }) => {
     tasksServer.withAtmSummary();
   });
@@ -66,7 +61,6 @@ test.describe('"need you" chip', () => {
     await page.locator('#dashboard-title').click();
     await expect(page.locator('#needs-you-menu')).toHaveCount(0);
 
-    // The first row has the focus once the menu has opened (Bits UI's menu, T-431)
     await chip.click();
     await expect(rows.first()).toBeFocused();
     await page.keyboard.press('ArrowDown');
@@ -91,7 +85,6 @@ test.describe('"need you" chip', () => {
     const list = menu.locator('.needs-you-list');
     const rows = menu.locator('.needs-you-row');
     await expect(rows).toHaveCount(23);
-    // Small: well under the window, the list cut off, with no scroll bar of its own
     const box = (await menu.boundingBox())!;
     expect(box.height).toBeLessThan(400);
     expect(box.y + box.height).toBeLessThan(page.viewportSize()!.height);
@@ -104,7 +97,6 @@ test.describe('"need you" chip', () => {
     await expect(menu.locator('.kanban-more.bottom')).toHaveText(/^▼ \d+ more$/);
     await expect(menu.locator('.kanban-more.top')).toHaveCount(0);
 
-    // The arrows go to the last row, scrolled into view; "▲ N more" then, and no "▼"
     await expect(rows.first()).toBeFocused();
     await page.keyboard.press('End');
     await expect(rows.last()).toBeFocused();

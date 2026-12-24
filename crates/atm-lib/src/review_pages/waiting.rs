@@ -1,5 +1,3 @@
-//! What waits on the user in every project's summary (ATM-606): the store's [`atm_review::ReviewStore::waiting_on`].
-
 use atm_common::Revision;
 
 pub use atm_review::waiting::{WaitReason, WaitingReview, needs, waiting_for};
@@ -14,7 +12,6 @@ pub fn waiting_reviews(project: &Project) -> Vec<WaitingReview> {
     let (Some(root), Ok(store)) = (project.root(), reviews::store(project)) else {
         return Vec::new();
     };
-    // The user at the machine, whatever environment the summary is made in (an agent's shell started the server, say)
     let me = crate::actor::user_identity(project.runtime(), root);
     store.waiting_on(&me).unwrap_or_default()
 }

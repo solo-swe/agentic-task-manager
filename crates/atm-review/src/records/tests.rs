@@ -1,7 +1,3 @@
-//! What a review's opener makes and a review record keeps, in memory: a review opened from each kind of first round, a
-//! live one, rounds made and added, a comment's anchor as the page placed it taken onto the model's for each case, the
-//! IDs chains and comments take, replies, edits, resolutions and anchors, and what each refuses.
-
 use std::num::NonZeroU32;
 
 use atm_common::review::{
@@ -54,7 +50,6 @@ fn agent() -> Actor {
     Actor::from("claude:a")
 }
 
-/// A round of `version`, by the agent, saying what changed
 fn round(version: Box<dyn CodeVersion>) -> Increment {
     Increment {
         version,
@@ -64,12 +59,10 @@ fn round(version: Box<dyn CodeVersion>) -> Increment {
     }
 }
 
-/// The code at commit `c`
 fn commit_round(c: &str) -> Box<dyn CodeVersion> {
     Box::new(CommitCodeVersion { commit: commit(c) })
 }
 
-/// [`PATCH`] stored, on commit `base` (none: on no files)
 fn stored_on(base: Option<&str>) -> Box<dyn CodeVersion> {
     Box::new(DiffCodeVersion {
         base: base.map(commit),
@@ -77,7 +70,6 @@ fn stored_on(base: Option<&str>) -> Box<dyn CodeVersion> {
     })
 }
 
-/// The agent's review of T-1 for Hakan, as ID `r1`, its work starting at commit `baseline` (none: no files)
 fn new_review(baseline: Option<&str>) -> CodeReview {
     let baseline = baseline.map(object);
     CodeReview::starting_at(
@@ -94,7 +86,6 @@ fn new_review(baseline: Option<&str>) -> CodeReview {
     )
 }
 
-/// `review` opened with a first round of `version`: what its keeper is given
 fn opens(review: CodeReview, version: Box<dyn CodeVersion>) -> (CodeReview, RoundContent) {
     let first = round_content(&review, &round(version)).unwrap();
     (review, first)
@@ -105,12 +96,10 @@ fn opened(version: Box<dyn CodeVersion>, baseline: Option<&str>) -> ReviewRecord
     ReviewRecord::opened(review, first, 7, at()).unwrap()
 }
 
-/// CR-7, the agent's review of commit `b` from `a`
 fn of_commit() -> ReviewRecord {
     opened(commit_round("b"), Some("a"))
 }
 
-/// The agent's live review against `a`, as ID `r2`
 fn new_live() -> LiveReview {
     let mut live = new_live_review("As it is", Some(agent()), Vec::new(), object("a"));
     live.identity = ReviewIdentity::to_number(ReviewId("r2".into()));
@@ -132,7 +121,6 @@ fn path(text: &str) -> ProjectPath {
     ProjectPath::parse(text).unwrap()
 }
 
-/// The page's anchor on `file` in round `round`, its `side`, on `lines` quoting `quote`
 fn placed(
     round: Option<u32>,
     file: Option<&str>,
@@ -154,7 +142,6 @@ fn on_review() -> PlacedAnchor {
     placed(None, None, Side::New, None, None)
 }
 
-/// A published remark `id` by `by`
 fn said(id: &str, body: &str, by: &Actor) -> CommentContent {
     CommentContent {
         id: CommentId(id.into()),
@@ -165,7 +152,6 @@ fn said(id: &str, body: &str, by: &Actor) -> CommentContent {
     }
 }
 
-/// Hakan's remark at `anchor`, a chain of its own under the review's next IDs: the remark's ID
 fn remark(
     record: &mut ReviewRecord,
     anchor: &PlacedAnchor,
@@ -177,7 +163,6 @@ fn remark(
     record.add_chain(chain, place, content, at())
 }
 
-/// The review `record`'s chain `id` is in
 fn chain_of(record: &ReviewRecord, id: &CommentId) -> ChainId {
     record
         .chains()
@@ -221,8 +206,6 @@ fn a_review_opens_numbered_and_stamped_by_its_keeper_with_its_data_tasks_and_fir
     assert_eq!(record.chains().len(), 0);
 }
 
-/// A new review (ATM-1177): a fresh ID of its own, no number until its keeper gives one, the times its keeper's, no
-/// round (its first is given beside it); a live one live, on its baseline, with no summary
 #[test]
 fn a_new_review_has_a_fresh_id_and_no_number_time_or_round_yet() {
     let new = |title: &str| {
@@ -251,11 +234,8 @@ fn a_new_review_has_a_fresh_id_and_no_number_time_or_round_yet() {
     assert_eq!(live.data.reviewers, [hakan()]);
 }
 
-/// A review starts where its baseline says, a commit or no files, and its first round's version is kept as given: a
-/// commit, or a change stored on a commit or on no files
 #[test]
 fn a_review_starts_at_its_baseline_and_its_first_round_is_kept_as_given() {
-    // (round, baseline, the round's commit, where it is in history, a change stored)
     for (label, version, start, at_commit, point, stored) in [
         (
             "a commit",
@@ -298,7 +278,6 @@ fn a_review_starts_at_its_baseline_and_its_first_round_is_kept_as_given() {
     }
 }
 
-/// A review kept with its first round is of that round's repository: a submodule's, or the project's own
 #[test]
 fn a_review_kept_is_of_its_first_rounds_repository() {
     let mut store = MemoryStore::new();
@@ -318,7 +297,6 @@ fn a_review_kept_is_of_its_first_rounds_repository() {
     assert_eq!(kept.submodule, None);
 }
 
-/// A review given to keep with a round or a chain of its own already, or a live one with a chain, is refused
 #[test]
 fn a_review_kept_with_rounds_or_chains_already_is_refused() {
     let ReviewModel::Code(kept) = of_commit().review else {
@@ -340,8 +318,6 @@ fn a_review_kept_with_rounds_or_chains_already_is_refused() {
     ));
 }
 
-/// The rounds after the first: made numbered next, in the review's repository; kept after the last, whatever number
-/// they were made with (another writer's round came first), at the keeper's time
 #[test]
 fn a_rounds_after_the_first_are_numbered_on_in_the_reviews_repository() {
     let mut record = of_commit();
@@ -354,7 +330,6 @@ fn a_rounds_after_the_first_are_numbered_on_in_the_reviews_repository() {
     let kept = &code(&record).rounds()[1];
     assert_eq!(kept.content.version.commit(), Some(&commit("c")));
     assert_eq!(kept.at, later());
-    // Made against round 2 too: kept as round 3. A round with no note has an empty one
     let mut quiet = round(commit_round("d"));
     quiet.note = Markdown::new("");
     let mut raced = round_content(code(&record), &quiet).unwrap();
@@ -364,14 +339,12 @@ fn a_rounds_after_the_first_are_numbered_on_in_the_reviews_repository() {
         Ok(RoundNumber::new(3).unwrap())
     );
     assert_eq!(code(&record).rounds()[2].content.note.as_str(), "");
-    // Another repository's round: refused
     let mut elsewhere = round(commit_round("e"));
     elsewhere.submodule = Some(path("lib"));
     assert!(matches!(
         round_content(code(&record), &elsewhere),
         Err(Error::Refused(_))
     ));
-    // A submodule's review takes its rounds in that submodule
     let mut sub = new_review(Some("a"));
     sub.submodule = Some(path("lib"));
     assert!(round_content(&sub, &elsewhere).is_ok());
@@ -381,7 +354,6 @@ fn a_rounds_after_the_first_are_numbered_on_in_the_reviews_repository() {
     ));
 }
 
-/// A live review is the working copy against its baseline: no round, no task, its baseline the one to move
 #[test]
 fn a_live_review_has_no_round_or_task_and_its_baseline_moves() {
     let mut record = live();
@@ -411,7 +383,6 @@ fn a_live_review_has_no_round_or_task_and_its_baseline_moves() {
     assert_eq!(review.baseline, commit("c"));
 }
 
-/// A review's tasks change but its baseline doesn't; its data is replaced whole, its creation kept
 #[test]
 fn a_reviews_tasks_and_data_change_but_its_baseline_and_creation_dont() {
     let mut record = of_commit();
@@ -430,8 +401,6 @@ fn a_reviews_tasks_and_data_change_but_its_baseline_and_creation_dont() {
     assert_eq!(record.data().created, at(), "its creation kept");
 }
 
-/// A comment's anchor as the page placed it: on its blame origin, on a line by its text, on a whole file as the side's
-/// commit has it (the round's, or where it starts; the commit a stored change is on), on the review
 #[test]
 fn a_placed_anchor_is_the_models_by_what_it_names() {
     let origin = BlameOrigin {
@@ -512,8 +481,6 @@ fn a_placed_anchor_is_the_models_by_what_it_names() {
     }
 }
 
-/// The snippet is the quoted lines, none for a quote of no lines; the round it is made in is the anchor's, else the
-/// last; a chain made in a round the review hasn't is refused, adding nothing
 #[test]
 fn a_chain_keeps_its_lines_quote_and_the_round_it_was_made_in() {
     let mut record = of_commit();
@@ -538,8 +505,6 @@ fn a_chain_keeps_its_lines_quote_and_the_round_it_was_made_in() {
     assert_eq!(record.chains().len(), 1);
 }
 
-/// A chain is kept as given, its first comment at the keeper's time; a chain or comment ID another writer took
-/// meanwhile is the next free one
 #[test]
 fn a_chain_is_kept_at_the_keepers_time_under_the_next_free_ids_when_its_own_are_taken() {
     let mut record = live();
@@ -574,7 +539,6 @@ fn a_chain_is_kept_at_the_keepers_time_under_the_next_free_ids_when_its_own_are_
         .collect();
     assert_eq!(taken.0, "c2");
     assert_eq!(chains, [("t1", "c1"), ("t2", "c2")]);
-    // A reply under an ID taken: the next free one
     let reply = record
         .reply(&ChainId("t1".into()), said("c1", "Three.", &agent()), at())
         .unwrap();
@@ -631,7 +595,6 @@ fn a_reply_goes_in_its_chain_and_any_comment_is_edited() {
         "Thank you."
     );
     assert_eq!(reply.0, "c3");
-    // No such chain, no such comment
     assert!(matches!(
         record.reply(&ChainId("t9".into()), said("c9", "x", &agent()), at()),
         Err(Error::NotFound(_))
@@ -640,7 +603,6 @@ fn a_reply_goes_in_its_chain_and_any_comment_is_edited() {
         record.edit(said("c99", "x", &agent())),
         Err(Error::NotFound(_))
     ));
-    // Removed: a reply alone, a first comment with its chain
     record.remove(&again).unwrap();
     assert_eq!(record.chains()[0].replies.len(), 1);
     record.remove(&other).unwrap();
@@ -672,7 +634,6 @@ fn a_chain_is_resolved_and_opened_again_naming_its_first_comment() {
     ));
 }
 
-/// ATM-1130: a chain anchored anew (to its first line's blame origin), the comment it begins named
 #[test]
 fn a_chain_is_anchored_anew() {
     let mut record = of_commit();
@@ -702,13 +663,10 @@ fn a_chain_is_anchored_anew() {
     }
 }
 
-/// The change round `number` of `record`'s review stored, as comparing its rounds reads it
 fn stored_change(record: &ReviewRecord, number: u32) -> Option<Patch> {
     crate::test_support::stored_change(&record.review, number).ok()
 }
 
-/// A stored change is a round's from before rounds were commits; a commit round's is derived, and a round the review
-/// hasn't has none
 #[test]
 fn only_a_stored_rounds_change_is_kept() {
     let mut record = opened(stored_on(Some("a")), Some("a"));
@@ -720,8 +678,6 @@ fn only_a_stored_rounds_change_is_kept() {
     }
 }
 
-/// What the writers over a store make: a chain started under the review's next IDs, its text trimmed; a reply in the
-/// chain holding the comment it answers; a resolved record; the data changed whole
 #[test]
 fn the_writers_over_a_store_make_the_next_ids_trim_and_find_the_chain() {
     let mut store = MemoryStore::new();
@@ -753,7 +709,6 @@ fn the_writers_over_a_store_make_the_next_ids_trim_and_find_the_chain() {
         (reply.comment.0.as_str(), chain(&reply).as_str()),
         ("c2", "t1")
     );
-    // A reply to a reply goes in the same chain
     let review = read(&store);
     let again = reply_to(&mut store, &review, &reply.comment, "Thanks.", &hakan()).unwrap();
     assert_eq!(chain(&again), "t1");

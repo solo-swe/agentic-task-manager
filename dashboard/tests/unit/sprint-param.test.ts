@@ -33,7 +33,6 @@ describe('the Sprint filter in the address (T-323)', () => {
       const address = withSprintParam('/projects/p1/kanban', selection);
       expect(sprintParamOf(address, withComma), address).toEqual(selection);
     }
-    // One value is one sprint: a comma never splits it
     expect(sprintParamOf('/projects/p1?sprint=Library,Next', withComma)).toEqual([]);
   });
 

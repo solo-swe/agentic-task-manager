@@ -1,8 +1,5 @@
 import type { ReviewPage, ShownChain, ViewFile } from '$generated/api';
 
-// What the review page's parts (ReviewHeader, ReviewTree, ReviewOverview, ReviewComments) are given, for their
-// component tests: CR-7 of ATM-1, waiting on Ana, three rounds, round 3 shown
-
 const PATCH = '@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n';
 
 export const file = (path: string, more: Partial<ViewFile> = {}): ViewFile => ({

@@ -1,5 +1,3 @@
-//! The order is a list of workspace IDs in config, what isn't one left out; `.order.json` is read to be moved.
-
 use super::WorkspaceOrder;
 use crate::{ConfigValues, WorkspaceId};
 

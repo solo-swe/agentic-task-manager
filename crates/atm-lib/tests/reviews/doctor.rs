@@ -1,5 +1,3 @@
-//! What `atm doctor` says about reviews.
-
 use serde_json::json;
 
 use crate::fixtures::{dir, keyed, open_review, project, reopen};
@@ -21,7 +19,6 @@ fn a_project_outside_git_reviews_no_change_and_has_no_reviews_to_check() {
             .len(),
         0
     );
-    // nothing to check either
     assert_eq!(
         atm_lib::reviews::check(&outside, &atm_common::ProjectRecord::new()),
         (Vec::new(), Vec::new())
@@ -55,7 +52,6 @@ fn doctor_names_a_decided_review_whose_task_still_waits_and_the_command_that_rec
     let dir = dir();
     let mut project = keyed(&dir.0, "claude:1");
     let header = open_review(&mut project, &["ATM-12", "ATM-11"]);
-    // As an atm before ATM-594 left it: the review approved, its decision not on the tasks
     crate::fixtures::change_review(&project, &header, |data| data.status = Status::Approved);
     let document = project.store().record().unwrap().clone();
     let (errors, warnings) = atm_lib::reviews::check(&project, &document);
@@ -67,7 +63,6 @@ fn doctor_names_a_decided_review_whose_task_still_waits_and_the_command_that_rec
             "ATM-11: CR-1 is approved but the task still waits for its review: `atm task review approve ATM-11` records the decision",
         ]
     );
-    // Recorded: nothing more to say
     let mut hakan = reopen(&dir.0, "Hakan");
     for key in ["ATM-12", "ATM-11"] {
         let id = hakan.resolve_task(key).unwrap();

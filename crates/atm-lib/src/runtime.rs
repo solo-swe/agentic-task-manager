@@ -1,9 +1,3 @@
-//! One running atm (ADR-013 §5): its configuration, the store its workspaces are kept in, its clock and environment,
-//! and the schemes it opens projects by. A front end builds one where it starts ([`AtmRuntime::load_in`] the process's
-//! environment) and hands it down; below it, workspaces and projects are opened through it, so a unit test runs on the
-//! test runtime ([`MemoryRuntime`]: workspaces in memory listing memory projects, a fixed clock, a fake environment,
-//! fake processes, a scripted git) and nothing it runs reads or writes the user's or starts a process (ATM-987).
-
 use std::sync::Arc;
 
 use atm_common::{
@@ -46,22 +40,14 @@ pub struct AtmRuntime {
     clock: Arc<dyn Clock>,
     environment: Arc<dyn Environment>,
     processes: Arc<dyn Processes>,
-    /// The machine's git, as atm asks it who runs atm and in which worktree (ATM-955)
     git: Git,
-    /// The task stores it opens projects' stores through: none until its front end registers them (ATM-1181)
     stores: StoreRegistry,
     foreign: Arc<ForeignProjectCache>,
-    /// The user's customization (ATM-903)
     customization: Arc<dyn CustomizationStore>,
-    /// The user's undo list (ATM-1244)
     undo: Arc<dyn UndoStore>,
-    /// What the agents' review watches keep (ATM-624)
     watches: Arc<dyn WatchStore>,
-    /// The user's dashboard server's record
     server_record: Arc<dyn ServerRecordStore>,
-    /// The machines the user reaches remote projects on (ATM-1034)
     machines: Arc<dyn MachineStore>,
-    /// Their connections, each opened on first use and shared by every clone of the runtime (ATM-1035)
     links: Arc<MachineLinks>,
 }
 
@@ -74,7 +60,6 @@ impl AtmRuntime {
     /// As [`AtmConfig::load_in`].
     pub fn load_in(environment: Arc<dyn Environment>, parameters: &ConfigValues) -> Result<Self> {
         let config = AtmConfig::load_in(&*environment, parameters)?;
-        // An older atm's projects taken in from the legacy folder the environment names (T-501)
         let legacy = atm_common::home::legacy_folder_of(config.state_dir(), &*environment);
         let workspaces = Arc::new(FileWorkspaceStore::at(config.state_dir(), legacy));
         Ok(Self {
@@ -177,17 +162,14 @@ impl AtmRuntime {
         self
     }
 
-    /// Its machines' connections (reached by a machine's ID: [`crate::machines::Machines::link`]).
     pub(crate) fn links(&self) -> &MachineLinks {
         &self.links
     }
 
-    /// Where the user's machines are kept (their reading and changing: [`crate::machines`]).
     pub(crate) fn machine_store(&self) -> &dyn MachineStore {
         &*self.machines
     }
 
-    /// The same, for a task that outlives a call (a connection's watcher recording what it learns).
     pub(crate) fn shared_machine_store(&self) -> Arc<dyn MachineStore> {
         Arc::clone(&self.machines)
     }
@@ -204,7 +186,6 @@ impl AtmRuntime {
         &*self.server_record
     }
 
-    /// Where the user's customization is kept (its reading and changing: [`crate::customization`]).
     pub(crate) fn customization_store(&self) -> &dyn CustomizationStore {
         &*self.customization
     }

@@ -1,5 +1,3 @@
-//! ATM-725: a review's views are its rounds' increments added up, however each round was opened.
-
 use super::super::{
     RangeRound, RoundStart, RoundTrees, RoundView, between, from_range, from_working,
 };
@@ -12,12 +10,9 @@ use crate::test_support::opened;
 use atm_common::TASK_DIR;
 use atm_vcs::{Rev, Vcs};
 
-/// A repository with a base commit and three more, each changing what the one before left; the task folder changes
-/// too, which no view shows
 struct Repo {
     dir: atm_common::test_dir::TestDir,
     vcs: Vcs,
-    /// The base, then the three commits
     commits: Vec<String>,
 }
 
@@ -65,7 +60,6 @@ impl Repo {
         from_range(&self.vcs, &self.commits[from], &self.commits[to], &by).unwrap()
     }
 
-    /// A review whose rounds are these ranges (indices into `commits`)
     fn review(&self, ranges: &[(usize, usize)]) -> (MemoryStore, ReviewModel) {
         let mut store = MemoryStore::new();
         let mut reviews = Reviews::new(&mut store);
@@ -89,7 +83,6 @@ impl Repo {
         (store, review)
     }
 
-    /// What git says changed from commit `from` to commit `to`, the task folder left out
     fn expected(&self, from: usize, to: usize) -> String {
         let (a, b) = (
             Rev::object_id(&self.commits[from]).unwrap(),
@@ -102,12 +95,10 @@ impl Repo {
     }
 }
 
-/// CR-1, as `store` holds it
 fn rounds_of(store: &MemoryStore) -> ReviewModel {
     crate::store::ReviewStore::review(store, &ReviewRef::numbered(1)).unwrap()
 }
 
-/// The view of round `to` of `review` since `since`.
 fn view_of(
     repo: &Repo,
     review: &ReviewModel,
@@ -124,7 +115,6 @@ fn view(repo: &Repo, review: &ReviewModel, since: RoundStart, to: u32) -> String
 #[test]
 fn every_view_adds_up_the_increments_whatever_ranges_the_rounds_were_opened_with() {
     let repo = Repo::new();
-    // Round N ends at commit N, each opened differently
     let openings: [(&str, [(usize, usize); 3]); 3] = [
         ("cumulative, from the base", [(0, 1), (0, 2), (0, 3)]),
         (
@@ -140,7 +130,6 @@ fn every_view_adds_up_the_increments_whatever_ranges_the_rounds_were_opened_with
         let (_store, review) = repo.review(&ranges);
         for n in 1..=3u32 {
             let i = usize::try_from(n).unwrap();
-            // The whole change: from the review's base, whatever round N's range started from
             assert_eq!(
                 view(&repo, &review, RoundStart::Base, n),
                 repo.expected(0, i),
@@ -153,7 +142,6 @@ fn every_view_adds_up_the_increments_whatever_ranges_the_rounds_were_opened_with
                     repo.expected(j, i),
                     "{how}: since({m}, {n})"
                 );
-                // whole(N) = whole(M) + since(M, N): they meet at round M's tree, and end at round N's
                 let whole_m = view_of(&repo, &review, RoundStart::Base, m).unwrap();
                 let since = view_of(&repo, &review, RoundStart::Round(m), n).unwrap();
                 let whole_n = view_of(&repo, &review, RoundStart::Base, n).unwrap();
@@ -167,12 +155,10 @@ fn every_view_adds_up_the_increments_whatever_ranges_the_rounds_were_opened_with
                 );
             }
         }
-        // The task folder is never in a view, though commits 1 and 3 change it
         assert!(
             !view(&repo, &review, RoundStart::Base, 3).contains(TASK_DIR),
             "{how}"
         );
-        // Round 1 is its own increment: the whole change of round 1
         assert!(
             view(&repo, &review, RoundStart::Base, 1).contains("+b"),
             "{how}"
@@ -185,7 +171,6 @@ fn a_working_round_after_commits_adds_only_its_own_change_since_the_round_before
     let repo = Repo::new();
     let (mut store, _) = repo.review(&[(0, 1), (1, 2)]);
     std::fs::write(repo.dir.path().join("a.rs"), "1\n2\nworking\n").unwrap();
-    // Its base an older commit than round 2's head: still measured from round 2's result
     let working = from_working(&repo.vcs, &repo.commits[1], &Actor::from("claude:1")).unwrap();
     Reviews::new(&mut store)
         .add_round(&ReviewRef::numbered(1), &working)
@@ -203,8 +188,6 @@ fn a_working_round_after_commits_adds_only_its_own_change_since_the_round_before
     );
 }
 
-/// A range that doesn't start where the round before ended is recorded from there, saying so; one that does, or a
-/// round of another kind, says nothing
 #[test]
 fn a_new_range_round_is_recorded_as_what_it_changed_since_the_round_before() {
     use super::super::range_moved;
@@ -214,7 +197,6 @@ fn a_new_range_round_is_recorded_as_what_it_changed_since_the_round_before() {
     let said_of = |review: &crate::code_review::CodeReview, range: &RangeRound| {
         range_moved(&repo.vcs, review, &range.round, Some(&range.base))
     };
-    // From the base: a commit round at commit 3, the same as from round 2's commit
     let cumulative = repo.range(0, 3);
     assert_eq!(cumulative.round, repo.range(2, 3).round);
     let said = said_of(review, &cumulative).expect("it says so");
@@ -222,12 +204,9 @@ fn a_new_range_round_is_recorded_as_what_it_changed_since_the_round_before() {
         said.contains("not where round 2 ended") && said.contains(&repo.commits[2][..12]),
         "{said}"
     );
-    // From round 2's commit already: nothing said
     assert_eq!(said_of(review, &repo.range(2, 3)), None);
-    // A working round: nothing said
     let working = from_working(&repo.vcs, "HEAD", &Actor::from("claude:1")).unwrap();
     assert_eq!(range_moved(&repo.vcs, review, &working, None), None);
-    // The round before's commit isn't in this clone (made in another): nothing said
     let gone = atm_common::ObjectId::parse(&"b".repeat(40)).unwrap();
     let elsewhere = super::super::tests::code_review(
         super::super::tests::at_object(&atm_common::ObjectId::parse(&"a".repeat(40)).unwrap()),
@@ -236,8 +215,6 @@ fn a_new_range_round_is_recorded_as_what_it_changed_since_the_round_before() {
     assert_eq!(said_of(&elsewhere, &repo.range(0, 3)), None);
 }
 
-/// A comment is in a view that holds its round's increment: on round 2, in whole(3) and since(1, 3), not in
-/// since(2, 3) nor in whole(1)
 #[test]
 fn a_comment_is_in_the_views_that_hold_its_rounds_increment() {
     use super::super::in_view;

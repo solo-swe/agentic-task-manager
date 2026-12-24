@@ -1,9 +1,3 @@
-//! The inbox's data (docs/inbox-design.md §2, ATM-759): a project's raw input, `IN-<n>` items in
-//! `.agentic-task-manager/inbox.json`, each `created`, `discarded` (with a reason) or `injected` (with the tasks made
-//! from it). The inbox itself ([`Inbox`]) and its items ([`InboxItem`]), read and changed by what they are; and what
-//! no store or rule needs: the files' names, the shape of an ID, the limits, the states. The rules (who may move an
-//! item, from which state) are atm-lib's `inbox`; the files, atm-db's.
-
 use crate::{Error, ItemId, ProjectKey, Result};
 
 mod item;
@@ -24,11 +18,9 @@ pub const INBOX_VERSION: u64 = 1;
 pub const MAX_TEXT: usize = 20_000;
 /// A discard's reason, at most (characters), as a note is.
 pub const MAX_REASON: usize = 500;
-/// An item's ID prefix: `IN-12`.
 pub(crate) const ITEM_PREFIX: &str = "IN-";
 /// An item's replies, at most (docs/inbox-replies-design.md §2, ATM-810).
 pub const MAX_REPLIES: usize = 200;
-/// A reply's ID prefix, per item: `r3`.
 pub(crate) const REPLY_PREFIX: &str = "r";
 
 /// What a reply on an item is (docs/inbox-replies-design.md §1).
@@ -176,8 +168,6 @@ impl ItemReference {
         if let Some(number) = item_number(reference) {
             return Some(Self { key: None, number });
         }
-        // The key is before the last `-IN-` (a key has no `-`: letters and digits). Only ASCII changes case, so the
-        // index is at the same `-` in both
         let upper = reference.to_ascii_uppercase();
         let split = upper.rfind("-IN-")?;
         let key = ProjectKey::parse(&reference[..split]).ok()?;
@@ -242,7 +232,6 @@ mod tests {
         }
     }
 
-    /// ATM-831: an item named with its project's key, which makes it one item across projects
     #[test]
     fn an_item_is_named_with_its_projects_key() {
         let atm = ProjectKey::parse("ATM").unwrap();
@@ -272,7 +261,6 @@ mod tests {
             "ÁTM-IN-1",
             "ATM-IN-",
             "",
-            // a key no project can have
             "AB-IN-1",
             "ABCDEFG-IN-1",
         ] {

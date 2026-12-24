@@ -1,8 +1,3 @@
-//! The review and draft commands, each called as the page calls it from a mock app whose state is an atm of memory
-//! parts (a project keyed `APP`, its reviews in memory, a fake repository whose files are reviewed whole, atm's state
-//! folder, the drafts', the test's own): what each writes as the user, what it answers, and each class of refusal
-//! as atm-lib's kind, nothing written. The review rules (who may decide, what a comment may say) are atm-lib's.
-
 use std::sync::{Arc, Mutex};
 
 use atm_common::test_dir::TestDir;
@@ -18,8 +13,6 @@ use tauri::test::MockRuntime;
 use super::super::tests::{app_on, project_id, tasks_with, workspace_id};
 use super::*;
 
-/// An atm listing as `p1` a project keyed `APP` with the tasks `APP-1` and `APP-2`, its reviews in memory, on a working
-/// copy of `a.txt` and `docs/plan.md`, atm's state folder in `dir`
 fn fixture(dir: &TestDir) -> MemoryRuntime {
     let repo = FakeRepository::with_files(&[("a.txt", "one\ntwo\n"), ("docs/plan.md", "# Plan\n")]);
     MemoryRuntime::of(tasks_with(
@@ -46,12 +39,10 @@ fn request<T: serde::de::DeserializeOwned>(body: Value) -> RequestBody<T> {
     RequestBody::from_json(body)
 }
 
-/// An answer as the page receives it: its JSON
 fn sent(answer: &impl serde::Serialize) -> Value {
     serde_json::to_value(answer).expect("an answer is JSON")
 }
 
-/// `fixture`'s app with the review `CR-1` opened, of the working copy (its files, as `HEAD` has none), as the user
 fn with_review(fixture: &MemoryRuntime) -> tauri::App<MockRuntime> {
     let app = app_on(fixture);
     let opened = block_on(create_review(
@@ -72,7 +63,6 @@ fn member(atm: &MemoryRuntime) -> Member {
         .expect("p1")
 }
 
-/// The project's reviews, `CR-1`'s page and the user's drafts on it, as atm-lib has them: what a change wrote
 fn written(atm: &MemoryRuntime) -> Value {
     let member = member(atm);
     let cr1 = ReviewRef("CR-1".into());
@@ -87,7 +77,6 @@ fn written(atm: &MemoryRuntime) -> Value {
     json!({"reviews": reviews, "page": page, "drafts": drafts})
 }
 
-/// `CR-1`'s page as JSON text, to look for what a change wrote
 fn page(atm: &MemoryRuntime) -> String {
     json!(
         member(atm)
@@ -97,8 +86,6 @@ fn page(atm: &MemoryRuntime) -> String {
     .to_string()
 }
 
-/// An unsaved live view is no review: a comment on `live` is refused and saves nothing; on the live review the page
-/// created, it is an ordinary comment
 #[test]
 fn a_comment_on_an_unsaved_live_view_is_refused_and_on_the_live_review_added() {
     let dir = TestDir::new();
@@ -132,8 +119,6 @@ fn a_comment_on_an_unsaved_live_view_is_refused_and_on_the_live_review_added() {
     assert!(page(&atm).contains("Why one?"));
 }
 
-/// A review opened is its header; its tasks, comments, replies, pokes and a comment resolved are each written as the
-/// user and answer what they made or changed
 #[test]
 fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
     let dir = TestDir::new();
@@ -164,7 +149,6 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
     assert_eq!(made["review"], "CR-1");
     let id = made["comment"].as_str().expect("its ID").to_owned();
     assert!(page(&atm).contains("Why?"));
-    // Each answer carries what the change left the page showing (ATM-982): the chain it is in, for the page to apply
     let top = |answer: &Value| answer["change"]["chain"]["comments"][0].clone();
     assert_eq!(top(&made)["id"], json!(id));
     assert_eq!(made["change"]["review"]["reference"], "CR-1");
@@ -231,7 +215,6 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
     assert_eq!(top(&resolved)["resolved"], true);
 }
 
-/// A decision and closing answer the review's header with the status they leave
 #[test]
 fn a_decision_and_closing_answer_the_status_they_leave() {
     let dir = TestDir::new();
@@ -263,7 +246,6 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
     ))
     .expect("closed");
     assert_eq!(sent(&closed)["status"], "closed");
-    // ATM-1111: reopened, with why
     let reopened = block_on(reopen_review(
         app.state(),
         default(),
@@ -275,7 +257,6 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
     assert_eq!(sent(&reopened)["status"], "waiting");
 }
 
-/// The user's drafts: none, then one made, changed and thrown away, each answered as atm-lib has it
 #[test]
 fn the_drafts_are_the_users_each_made_changed_and_thrown_away() {
     let dir = TestDir::new();
@@ -335,10 +316,8 @@ fn the_drafts_are_the_users_each_made_changed_and_thrown_away() {
     assert_eq!(drafts()["drafts"], json!([]));
 }
 
-/// What isn't a request, a review or comment that isn't there, a workspace or project that isn't: each refused as
-/// atm-lib's kind, and nothing written
 #[test]
-#[allow(clippy::too_many_lines)] // reason: one table, a row per case
+#[allow(clippy::too_many_lines, reason = "one table, a row per case")]
 fn a_change_atm_lib_refuses_is_its_kind_and_writes_nothing() {
     fn kind(result: Result<impl serde::Serialize, AppError>) -> &'static str {
         match result {

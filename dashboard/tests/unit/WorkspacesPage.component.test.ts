@@ -8,11 +8,8 @@ import { machineList } from '../../src/lib/machines/machine-list.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import WorkspacesPage from '../../src/lib/workspaces/WorkspacesPage.svelte';
 
-// The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): its address the page's, its changes and its
-// members' reads a fake's, recording what it was asked
 const navigate = vi.hoisted(() => vi.fn((to: string) => history.pushState(null, '', to)));
 vi.mock('../../src/lib/navigation', async (actual) => ({ ...(await actual()), navigate }));
-// The web app unless a test says the app (ATM-907: the web's way to another workspace is Open workspace)
 const page = vi.hoisted(() => ({ inApp: false }));
 vi.mock('../../src/lib/api/http', async (actual) => ({
   ...(await actual()),
@@ -36,7 +33,6 @@ const api = vi.hoisted(() => ({
   setUpFolder: vi.fn(async () => ({ ok: false as const, message: 'A folder is added in the atm app.' })),
 }));
 vi.mock('../../src/lib/api/workspace-changes', () => api);
-// The machines' commands (ATM-1042): none unless a test lists some; each watch recorded, its notices told by the test
 const machines = vi.hoisted(() => ({
   listed: { machines: [] as unknown[], uses: [] as unknown[] },
   machinesInUse: vi.fn(async () => machines.listed),
@@ -58,7 +54,6 @@ const member = (id: string, name: string, missing = false): WorkspaceMember => (
   path: `/p/${id}`,
   missing,
 });
-/** The screen at the page's address */
 const show = () => render(WorkspacesPage, { address: location.pathname + location.search });
 
 describe('WorkspacesPage', () => {
@@ -98,7 +93,6 @@ describe('WorkspacesPage', () => {
     expect(rows(container)[1]).toHaveAttribute('aria-current', 'true');
     expect(container.querySelector('#workspace-editor')).toHaveAttribute('data-id', 'work');
     expect(container.querySelector('#workspace-open')).toBeEnabled();
-    // Its projects, a missing one marked; the webapp has no folder to add from, and prunes through the app
     await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
     expect(container.querySelector('#workspace-projects li.missing')).toHaveTextContent('missing');
     expect(container.querySelector('#workspace-prune')).toBeDisabled();
@@ -171,7 +165,6 @@ describe('WorkspacesPage', () => {
       for (const fn of Object.values(machines))
         if (typeof fn === 'function') (fn as ReturnType<typeof vi.fn>).mockClear();
       machines.watchers = {};
-      // The singletons the screen shares with the rest of the page
       machineLinks.states = {};
       machineLinks.problem = null;
       machineList.facts = {};
@@ -286,7 +279,6 @@ describe('WorkspacesPage', () => {
       await waitFor(() => expect(navigate).toHaveBeenLastCalledWith('/workspaces?w=default', { replace: true }));
       expect(dashboard.loader.reloadWorkspaces).toHaveBeenCalled();
       expect(reload).toHaveBeenCalled();
-      // The screen at its new address says what was done
       const after = show();
       await waitFor(() =>
         expect(after.container.querySelector('#machine-removed')).toHaveTextContent(
@@ -347,7 +339,6 @@ describe('WorkspacesPage', () => {
     await fireEvent.input(nameBox, { target: { value: ' Office ' } });
     await fireEvent.keyDown(nameBox, { key: 'Enter' });
     expect(api.editWorkspace.mock.calls).toEqual([['work', { name: 'Office' }]]);
-    // The same name again isn't a change
     await fireEvent.click(container.querySelector('#workspace-rename')!);
     await fireEvent.blur(container.querySelector('#workspace-name')!);
     expect(api.editWorkspace).toHaveBeenCalledTimes(1);
@@ -363,9 +354,7 @@ describe('WorkspacesPage', () => {
     });
     expect(menu.querySelector('.workspace-swatch[data-color="blue"]')).toHaveAttribute('aria-pressed', 'true');
     expect(menu.querySelector('.workspace-icon-choice[data-icon="briefcase"]')).toHaveAttribute('aria-pressed', 'true');
-    // ATM-885: every workspace icon, drawn, named for people, in the workspace's color; its initial first
     const choices = [...menu.querySelectorAll<HTMLElement>('.workspace-icon-choice')];
-    // Its initial, the hundred, and the machines' six (ATM-1092)
     expect(choices).toHaveLength(107);
     expect(menu.querySelector('.workspace-icon-choice[data-icon="grid-2x2"]')).toHaveAttribute('title', 'Grid 2x2');
     expect(choices[0].dataset.icon).toBe('');
@@ -432,7 +421,6 @@ describe('WorkspacesPage', () => {
     );
     expect(api.removeProject).not.toHaveBeenCalled();
     unmount();
-    // One it doesn't list: nothing asked
     history.replaceState(null, '', '/workspaces?w=work&remove=zzz');
     const other = show();
     await waitFor(() => expect(other.container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
@@ -462,7 +450,6 @@ describe('WorkspacesPage', () => {
     );
     await fireEvent.click(document.querySelector('#workspace-delete-confirm')!);
     await waitFor(() => expect(api.deleteWorkspace).toHaveBeenCalledWith('work'));
-    // Not the one shown: the screen goes on, on the one shown
     await waitFor(() => expect(navigate).toHaveBeenLastCalledWith('/workspaces?w=default', { replace: true }));
   });
 
@@ -472,7 +459,6 @@ describe('WorkspacesPage', () => {
     await waitFor(() => expect(document.querySelectorAll('.workspace-known-project')).toHaveLength(1));
     const offered = document.querySelector<HTMLElement>('.workspace-known-project')!;
     expect(offered).toHaveTextContent('Beta');
-    // The browser adds no folder: the app does
     expect(document.querySelector('#workspace-folder-app')).toHaveTextContent('A folder is added in the atm app.');
     expect(document.querySelector('#workspace-folder-path')).toBeNull();
     await fireEvent.click(offered);
@@ -490,7 +476,6 @@ describe('WorkspacesPage', () => {
     );
   });
 
-  // ATM-1053: its remote projects, after its own, by machine; counted with them
   it('lists its remote projects by machine after its own, a machine not connected saying so, and counts them', async () => {
     const remote = (machine: string, machineName: string, over: Partial<RemoteProject> = {}): RemoteProject => ({
       machine,
@@ -528,7 +513,6 @@ describe('WorkspacesPage', () => {
     machineLinks.states = {};
   });
 
-  // ATM-1107: a remote entry removed from its row, or from a remote project's right-click, after the same question
   describe('a remote entry removed', () => {
     beforeEach(() => {
       api.remote.work = [
@@ -637,7 +621,6 @@ describe('WorkspacesPage', () => {
     api.members.work = [];
     const { container } = show();
     await waitFor(() => expect(container.querySelector('.workspace-empty')).not.toBeNull());
-    // The Add machine dialog adds one, then reloads the workspaces
     api.remote.work = [
       { machine: 'gone', machineName: 'gone', workspace: 'default', all: false, id: 'om', name: 'omega' },
     ];

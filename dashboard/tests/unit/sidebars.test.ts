@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closedSidebars, keepClosedSidebars } from '../../src/lib/reviews/sidebars';
 
-// The sidebars a review's page closed (lib/reviews/sidebars.ts, ATM-1139): kept per review for the session
-
 beforeEach(() => sessionStorage.clear());
 afterEach(() => vi.restoreAllMocks());
 

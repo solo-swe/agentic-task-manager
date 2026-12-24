@@ -3,7 +3,6 @@ use serde_json::json;
 use super::*;
 use atm_common::{CoordinationRecord, ProjectRecord};
 
-/// What a task file holds that atm couldn't read, as (place, field, what it holds).
 fn found_in(stored: &Value) -> Vec<(RecordPlace, &'static str, String)> {
     let record: ProjectRecord = serde_json::from_value(stored.clone()).unwrap();
     let read = serde_json::to_value(&record).unwrap();
@@ -93,8 +92,6 @@ fn a_field_of_the_wrong_type_is_named_where_it_is() {
     );
 }
 
-/// What a read fills in (a sprint report's lists it lacks) isn't something atm couldn't read, and doesn't move the
-/// entries after it; an entry with nothing atm reads (no ID) is left out
 #[test]
 fn what_a_read_fills_in_is_no_malformed_value() {
     let stored = json!({
@@ -122,7 +119,6 @@ fn what_a_read_fills_in_is_no_malformed_value() {
     );
 }
 
-/// A list's entry the read left out doesn't move the next ones: each is named at its place in the file
 #[test]
 fn an_entry_left_out_leaves_the_next_at_their_places() {
     let stored = json!({

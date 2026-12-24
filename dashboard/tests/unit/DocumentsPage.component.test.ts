@@ -8,9 +8,6 @@ import { dashboard } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 
-// The Documents page (lib/documents-page/DocumentsPage.svelte, ATM-766): the client (api/documents.ts) is a stub here, as
-// are the address, the navigation and where the page runs
-
 const where = vi.hoisted(() => ({ address: '/projects/fixture/documents', app: false }));
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/navigation', async (actual) => ({
@@ -80,7 +77,6 @@ describe('DocumentsPage', () => {
   });
 
   it('the tree: folders closed by default, then the root’s files; a submodule marked, one not checked out says so', async () => {
-    // Now is days after the listing's changes: their age reads as days, not as a date, whenever the test runs
     vi.useFakeTimers({ now: new Date('2026-11-25T10:00:00Z'), toFake: ['Date'] });
     onTestFinished(() => void vi.useRealTimers());
     const { container } = render(DocumentsPage);
@@ -90,12 +86,10 @@ describe('DocumentsPage', () => {
     const docs = container.querySelector<HTMLElement>('[data-folder="docs"]')!;
     expect(docs).toHaveAttribute('aria-expanded', 'false');
     expect(docs.querySelector('.documents-count')).toHaveTextContent('3');
-    // Each row: its title, file name and how long ago it changed
     const readme = container.querySelector('[data-path="README.md"]')!;
     expect(readme.querySelector('.documents-title')).toHaveTextContent('Agentic Task Manager');
     expect(readme.querySelector('.documents-file')).toHaveTextContent('README.md');
     expect(readme.querySelector('.documents-ago')?.textContent).toMatch(/ago|20 Nov|Nov/);
-    // Opening a folder: its folders, then its files; the untracked one is new; kept for the project
     await fireEvent.click(docs);
     expect(rows(container)).toEqual([
       '[docs]',
@@ -112,7 +106,6 @@ describe('DocumentsPage', () => {
     expect(container.querySelector('[data-folder="vendor/compmd"] .documents-submodule')).toHaveTextContent(
       'submodule, not checked out',
     );
-    // Closed again
     await fireEvent.click(docs);
     expect(rows(container)).not.toContain('docs/sidebar.md');
   });
@@ -145,12 +138,9 @@ describe('DocumentsPage', () => {
     expect(navigate).toHaveBeenCalledWith('/projects/fixture/documents?q=crates', { replace: true });
     at('/projects/fixture/documents?q=crates');
     await waitFor(() => expect(rows(container)).toEqual(['[docs]', '[docs/adr]', 'docs/adr/ADR-003.md']));
-    // Every folder open while searching, and not to be closed; the submodules aren't shown
     expect(container.querySelector('[data-folder="docs"]')).toBeDisabled();
-    // Nothing found
     at('/projects/fixture/documents?q=nothing');
     await waitFor(() => expect(container.querySelector('#documents-none')).toHaveTextContent('“nothing”'));
-    // Only the first listing was asked of atm: the search is the page's
     expect(api.loadDocuments).toHaveBeenCalledTimes(1);
   });
 
@@ -177,12 +167,10 @@ describe('DocumentsPage', () => {
     expect(link).toHaveAttribute('href', '/projects/fixture/documents?doc=README.md');
     await fireEvent.click(link);
     expect(navigate).toHaveBeenCalledWith('/projects/fixture/documents?doc=README.md');
-    // The browser: a ⌘-click is the link's, a tab of the browser's
     navigate.mockClear();
     expect(await fireEvent.click(link, { metaKey: true })).toBe(true);
     expect(navigate).not.toHaveBeenCalled();
     expect(tabs.open).not.toHaveBeenCalled();
-    // The app: a tab of its own, in the background
     where.app = true;
     await fireEvent.click(link, { metaKey: true });
     expect(tabs.open).toHaveBeenCalledWith('/projects/fixture/documents?doc=README.md', true);

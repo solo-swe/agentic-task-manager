@@ -1,6 +1,3 @@
-//! The entries of the project's lists and the objects among its settings, each typed and read leniently
-//! ([`crate::json_record`]).
-
 use serde::{Deserialize, Serialize};
 use serde_json::Number;
 
@@ -103,7 +100,6 @@ impl LabelEntry {
         }
     }
 
-    /// The label is `to` now: a text stays one, an entry keeps the rest of what it says.
     pub(crate) fn rename(&mut self, to: &str) {
         match self {
             Self::Name(name) => *name = to.to_string(),

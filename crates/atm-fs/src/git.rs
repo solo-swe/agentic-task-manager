@@ -1,7 +1,3 @@
-//! Running git: the one place atm starts it (I24), behind [`GitCommands`], the git a working copy runs. atm-db and the
-//! review store ask it where a working copy is through a [`Git`]; atm-vcs runs its commands through it too
-//! (docs/porting-to-rust.md §2).
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -66,11 +62,8 @@ pub trait GitCommands: std::fmt::Debug + Send + Sync {
     ) -> Option<GitAnswer>;
 }
 
-/// How long a working copy's place in git is remembered ([`Git::where_in`]): long enough for one command, which asks
-/// several times, short enough that the server (one long process) sees a folder become a repository soon after.
 const REMEMBER: Duration = Duration::from_secs(5);
 
-/// What git said of a folder's place in it (`rev-parse` with one query), by query and folder, and when.
 type PlaceAnswers = HashMap<(&'static str, PathBuf), (Instant, Option<String>)>;
 
 /// The git the file stores ask about a working copy (where its top level is, what it tracks) and stage files with:
@@ -208,7 +201,6 @@ pub fn worktrees(root: &Path) -> Vec<Worktree> {
         let Ok(text) = std::fs::read_to_string(admin.join("gitdir")) else {
             continue;
         };
-        // The worktree's `.git` file
         let line = text.split('\n').next().unwrap_or_default().trim();
         let Some(folder) = Path::new(line)
             .parent()
@@ -230,6 +222,5 @@ pub fn worktrees(root: &Path) -> Vec<Worktree> {
 #[cfg(test)]
 mod tests;
 
-/// git run for real
 #[cfg(test)]
 mod integration_tests;

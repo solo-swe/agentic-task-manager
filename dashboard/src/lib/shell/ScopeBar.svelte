@@ -10,26 +10,19 @@
   import { listSource } from '../tasks/list-source.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
 
-  // Above the Kanban, List and Graph (T-323, SR-7.2): which tasks they show, by sprint, and that scope's progress. The
-  // menu sets the Sprint filter to one choice; several, picked in the filters, show as "Filtered". Hints name the
-  // skill to run next (the dashboard only reads): close the sprint once its work is done, plan or start one.
   const CLOSED_IN_MENU = 5;
   const scope = $derived(dashboard.scope);
   const model = $derived(dashboard.sprints);
-  // The scope's tasks by kind, as atm's tally counts them (ATM-1221), the archive's too while it is shown
   const counts = $derived(
     scopeCounts(dashboard.tally, model, dashboard.view.sprintSelection, dashboard.includeArchived),
   );
-  // One sprint: atm's figures (ATM-720), the overview card's too; other scopes count their own tasks
   const summary = $derived(scope.kind === 'sprint' ? scope.sprint : undefined);
   const percent = $derived(
     summary ? summary.percent : counts.total ? Math.round((counts.done / counts.total) * 100) : 0,
   );
-  // The backlog as `atm sprint list` counts it: its unfinished tasks
   const backlogOpen = $derived(model.backlog);
   const sizeOf = (sprint: Sprint) => sprintSize(dashboard.tally, sprint.id);
   const backlogSize = $derived(sprintSize(dashboard.tally, null));
-  // The active sprint with nothing left to start: all done, or the rest waiting on a review or a decision
   const sprintEnded = $derived(
     scope.kind === 'sprint' &&
       scope.sprint.state === 'active' &&
@@ -38,7 +31,6 @@
       counts.active === 0,
   );
   const tasks = (n: number) => `${n} ${n === 1 ? 'task' : 'tasks'}`;
-  // What narrows the board within its sprints (T-323): the other filters, by group, and the search
   const options = $derived(filterOptions(dashboard.offered, dashboard.vocab, model, dashboard.components));
   const narrowing = $derived(
     [
@@ -52,17 +44,13 @@
       ...(dashboard.view.query.trim() ? [`“${dashboard.view.query.trim()}”`] : []),
     ].join(' · '),
   );
-  // How many tasks the filters and the search keep, as atm's facets of them say (ATM-1243)
   const shown = $derived(matchingOf(listSource.facets, dashboard.includeArchived));
-  // The open tasks left in closed sprints, and those sprints (T-323), as atm's tally counts them (ATM-1221)
   const leftovers = $derived(leftoversOf(dashboard.tally));
   const them = $derived(leftovers.count === 1 ? 'it' : 'them');
-  // Releases already shipped: a closed sprint's says "released" (T-323)
   const releasedIds = $derived(new Set(dashboard.releases.filter((r) => r.state !== 'planned').map((r) => r.id)));
   const dateOf = (iso: string | undefined) =>
     iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : undefined;
 
-  // The menu: the active sprint, the planned ones, the backlog, all tasks, then the last closed ones
   const planned = $derived(model.sprints.filter((s) => s.state === 'planned'));
   const closed = $derived(
     model.sprints
@@ -83,12 +71,8 @@
           : 'All tasks',
   );
 
-  // The menu is Bits UI's (T-431): the arrows, Home, End and typing move, Enter chooses, Escape or a click outside
-  // closes, and focus goes back to the button. Each choice is a radio item, keyed as its data-scope
   let menuOpen = $state(false);
-  // A choice is one value (or none, All tasks): its key is that value, never split (a sprint's name may hold a comma)
   const keyOf = (values: string[]) => values[0] ?? 'all';
-  /** The choices by key, as the menu lists them, for the radio group's value */
   const chosen = $derived(
     [...(active ? [[ACTIVE]] : []), ...planned.map((s) => [s.id]), [BACKLOG], [], ...closed.map((s) => [s.id])].find(
       (values) => isChoice(values),

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Task } from '../../src/lib/types';
 
-// A task's conversation (lib/conversation.ts, ATM-1172) alone: the status's kind is vocab's, stubbed by status
 vi.mock('../../src/lib/vocab', () => ({
   taskKind: (task: Task) => (task.status === 'created' || task.status === 'todo' ? 'todo' : 'done'),
 }));

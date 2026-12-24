@@ -1,5 +1,3 @@
-//! `atm review wait`: until a reviewer submits on a review, or decides it.
-
 use atm_common::WakeUp;
 
 use super::{
@@ -16,7 +14,6 @@ pub enum WaitFor {
     Decision,
 }
 
-/// Each published comment of `chain` someone other than `me` wrote that isn't in `seen`, with the one it answers.
 fn unheard<'a>(
     chain: &'a Chain,
     seen: &HashSet<String>,
@@ -33,7 +30,6 @@ pub(super) fn decided(status: Status) -> bool {
     status.is_decision()
 }
 
-/// Be told of the store's changes on the returned channel, while the subscription (the first value) is kept.
 pub(super) fn listen(
     store: &dyn ReviewStore,
 ) -> Result<(atm_common::subscription::Subscription, Receiver<()>)> {
@@ -71,7 +67,6 @@ pub fn wait(
     let (_subscription, told) = listen(&store)?;
     let clock = project.clock();
     let mut left = timeout;
-    // Looked at once, then each time the reviews change (ATM-727): never on a timer
     let mut look = true;
     loop {
         if !look {

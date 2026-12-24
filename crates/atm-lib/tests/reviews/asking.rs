@@ -1,7 +1,3 @@
-//! ATM-770: an agent asks for a task's review through a code review. A move to review without a review the task waits
-//! on is refused to an agent (the dashboard decides a task only through a review, so the task would wait on nobody);
-//! a person may still ask, and `atm doctor` names a task stranded so.
-
 use crate::fixtures::{change_review, dir, open_review, project, reopen, task, tid};
 use atm_lib::Project;
 use atm_lib::changes::change_task_status;
@@ -44,10 +40,8 @@ fn an_agent_is_refused_a_review_with_no_code_review_and_told_how_to_open_one() {
 fn a_review_of_another_task_or_one_decided_or_closed_is_none_the_task_waits_on() {
     let dir = dir();
     let mut agent = project(&dir.0, "claude:1");
-    // T-2's review: open, but not T-1's
     let header = open_review(&mut agent, &["T-2"]);
     assert!(ask(&mut agent, "T-1").is_err());
-    // A review of T-1 decided or closed: nothing waits on it
     for status in [Status::Approved, Status::Closed] {
         change_review(&agent, &header, |data| data.status = status);
         let mut agent = reopen(&dir.0, "claude:1");
@@ -61,7 +55,6 @@ fn opening_a_review_puts_the_task_in_review_as_before_and_a_round_after_changes_
     let mut agent = project(&dir.0, "claude:1");
     let header = open_review(&mut agent, &["T-1"]);
     assert_eq!(task(&agent, "T-1")["status"], "in_review");
-    // Changes asked for: the review is sent back, and the agent's next round asks for the review again
     let mut hakan = reopen(&dir.0, "Hakan");
     let changes = StatusCommand::RequestChanges {
         reason: "CR-1 round 1: 1 open comment".try_into().unwrap(),
@@ -86,7 +79,6 @@ fn a_person_may_ask_for_a_review_without_one() {
 #[test]
 fn doctor_names_a_task_stranded_in_review_and_not_one_a_review_waits_on() {
     let dir = dir();
-    // As an atm before ATM-770 left it: an agent's task in review with no code review; a person's ask is the same
     let mut hakan = project(&dir.0, "Hakan");
     ask(&mut hakan, "T-2").unwrap();
     let document = hakan.store().record().unwrap().clone();
@@ -99,7 +91,6 @@ fn doctor_names_a_task_stranded_in_review_and_not_one_a_review_waits_on() {
           `atm review create --task T-2 …` opens one, or `atm task review approve|request-changes|reject T-2` decides it"
         ]
     );
-    // A review waiting on it: nothing to say
     let mut agent = reopen(&dir.0, "claude:1");
     open_review(&mut agent, &["T-1", "T-2"]);
     let document = agent.store().record().unwrap().clone();

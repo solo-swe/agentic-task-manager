@@ -2,9 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectDocument } from '$generated/api';
 import { projectDocuments, projectText } from '../../src/lib/project-documents';
 
-// The task manager's document source (ATM-571): a project's working copy, as the viewer reads it. Loading a document,
-// where a file is in its repository, the repository's links and the API's addresses are other modules' (documents,
-// repo, http): faked, recording what they were asked
 const fakes = vi.hoisted(() => ({
   inApp: false,
   asked: [] as unknown[][],
@@ -100,7 +97,6 @@ describe('projectDocuments', () => {
       ref: [{ repository: 'r' }, 'abc', 'docs/a.md', [2, 3]],
     });
     meta = {};
-    // Nowhere in a repository (untracked, no repository): no link
     fakes.where = null;
     expect(source.repositoryLink(doc, { path: 'docs/a.md' })).toBeNull();
     expect(fakes.asked).toEqual([

@@ -1,7 +1,3 @@
-// The quick add (ATM-1173, docs/inbox-as-tasks-design.md §5.1): a key opens a small dialog on any page to jot an item
-// down in a project's inbox. Which key, and which project it opens on, are here; the dialog is
-// inbox/QuickAdd.svelte.
-
 /** A key pressed, as a keydown says it */
 export type QuickAddPress = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'repeat' | 'target'>;
 
@@ -35,7 +31,6 @@ export function startingProject(
 /** A key pressed while Settings records the app's system-wide shortcut */
 export type ShortcutPress = Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>;
 
-/** The keys that are only modifiers: pressed alone, the shortcut isn't finished */
 const MODIFIER_CODES = /^(Control|Alt|Shift|Meta|OS)(Left|Right)?$/;
 
 /** The shortcut a press records, as the app reads it (`Control+Alt+Space`: its modifiers, then the key by its place

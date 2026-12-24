@@ -1,6 +1,3 @@
-//! The task folder's files in a test's own folder: the task file read strictly or tolerantly, none there yet, and the
-//! archive read by ID, or missing.
-
 use atm_common::TASK_DIR;
 
 use super::super::{last_with_id, load_archive, load_tasks, load_tasks_tolerant};

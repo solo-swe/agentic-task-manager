@@ -1,14 +1,10 @@
 <script lang="ts">
-  // Settings ▸ General ▸ Quick add (ATM-1173): the atm app's system-wide shortcut that opens the quick add from any
-  // app. Change records the next shortcut pressed (Esc stops); Default sets Ctrl+Alt+Space again. The app registers it
-  // and keeps it (api/quick-add-shortcut.ts); in the browser only `q` opens it, on the dashboard's pages
   import { onMount } from 'svelte';
   import { inApp } from '../api/http';
   import { quickAddShortcut, setQuickAddShortcut } from '../api/quick-add-shortcut';
   import { appShell } from '../api/shell';
   import { shortcutLabel, shortcutOf } from '../quick-add';
 
-  /** The app's default (`quick_add::default_shortcut`) */
   const DEFAULT_SHORTCUT = 'Control+Alt+Space';
 
   let shortcut = $state<string | null>(null);
@@ -19,7 +15,6 @@
   onMount(() => {
     if (!inApp) return;
     void quickAddShortcut().then((s) => (shortcut = s));
-    // macOS's is the system menu bar's window
     void appShell().then((shell) => (mac = shell.system_menu_bar));
   });
 

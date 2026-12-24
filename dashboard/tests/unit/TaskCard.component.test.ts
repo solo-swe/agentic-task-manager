@@ -20,7 +20,6 @@ describe('TaskCard', () => {
   beforeEach(() => {
     loadIntoDashboard(standard);
     vi.mocked(scrollToTask).mockClear();
-    // Every chip, as cards were before they could be chosen (ATM-905: CardChips.component.test.ts has the choice)
     customization.value = everything();
   });
 
@@ -31,8 +30,6 @@ describe('TaskCard', () => {
     expect(card).toHaveAttribute('data-id', 'T-004');
     expect(card).toHaveClass('status-done');
     expect(card).toHaveClass('kind-done');
-    // No phase badge (T-323): the sprint, only when the list shows several and doesn't group by them. What describes
-    // it first, then its status
     expect([...card.querySelectorAll('.task-meta .badge')].map((b) => b.textContent)).toEqual([
       'feature',
       'P2',
@@ -45,11 +42,9 @@ describe('TaskCard', () => {
     ]);
   });
 
-  // ATM-619: a task in review shows its code review, a link that opens it and not the task
   it('in review with a code review: the one atm says it waits on, as a link to its page; a click opens it, not the task', async () => {
     dashboard.projectId = 'p1';
     const show = vi.spyOn(dashboard, 'showDetail');
-    // atm says it waits on CR-3, its older review still open, not on its latest link (ATM-717)
     const reviewed = viewed(
       {
         ...task('T-004'),
@@ -66,7 +61,6 @@ describe('TaskCard', () => {
     expect([...links].map((a) => [a.dataset.review, a.getAttribute('href')])).toEqual([
       ['CR-3', '/projects/p1/reviews/CR-3'],
     ]);
-    // Its status, as atm says it
     expect(links[0].querySelector('.review-link-status')).toHaveTextContent('Waiting for review');
     await fireEvent.click(links[0]);
     expect(navigate).toHaveBeenCalledWith('/projects/p1/reviews/CR-3');
@@ -120,7 +114,6 @@ describe('TaskCard', () => {
     const { container } = render(TaskCard, { task: awaiting });
     const card = container.querySelector('.task-card')!;
     expect(card).toHaveClass('kind-review');
-    // After its kind and priority
     expect(card.querySelectorAll('.task-meta .badge')[2].textContent).toBe('Awaiting you');
   });
 
@@ -137,7 +130,6 @@ describe('TaskCard', () => {
     const badge = container.querySelector('.priority-badge')!;
     expect(badge).toHaveTextContent('P0');
     expect(badge).toHaveAttribute('title', 'P0 Critical priority');
-    // The badge's own style: jsdom 31 resolves var() in the computed style, and the test page defines no --red
     expect((badge as HTMLElement).style.color).toBe('var(--red)');
     const plain = render(TaskCard, { task: task('T-002') }).container.querySelector('.priority-badge')!;
     expect(plain).toHaveAttribute('title', 'P2 Medium priority (the default)');
@@ -159,7 +151,6 @@ describe('TaskCard', () => {
     expect(render(TaskCard, { task: task('T-005') }).container.querySelector('.review-wait')).toBeNull();
   });
 
-  // ATM-711's card: approved, a task in review is back with its agent, and its card says so, not "Waiting for review"
   it('a task in review that atm says is back with its agent says so, its chip and its line agreeing', () => {
     dashboard.loadedAt = Date.parse('2026-04-03T13:30:00Z');
     const fields: Task = { ...task('T-005'), status: 'in_review', review_state: 'approved' };
@@ -240,7 +231,6 @@ describe('TaskCard', () => {
       completed_at: '2026-01-01T10:30:00Z',
       notes: [{ at: '2026-01-01T10:30:00Z', by: 'claude:abc', kind: 'outcome', text: 'Ran `npm test`' }],
     };
-    // Its work as atm counts it (ATM-721): the half hour from its start
     const work = {
       minutes: 30,
       live: false,

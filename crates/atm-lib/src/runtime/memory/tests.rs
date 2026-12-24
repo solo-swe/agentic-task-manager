@@ -1,6 +1,3 @@
-//! An atm of memory parts: the workspaces and projects it is given, in order, each memory project its own however
-//! many workspaces list one by the same ID, a folder's opened from the folder; its clock, environment and state folder.
-
 use std::path::Path;
 
 use atm_common::{Instant, TASK_DIR, Task};
@@ -11,13 +8,11 @@ use atm_common::WorkspaceId;
 use atm_common::test_dir::TestDir;
 use atm_db::MemoryStore;
 
-/// Task data holding the one task `id`.
 fn holding(id: &str) -> MemoryStore {
     let task = serde_json::from_value::<Task>(json!({"id": id, "name": id})).expect("a task");
     MemoryStore::new(vec![task], Vec::new(), &Map::new()).expect("task data")
 }
 
-/// The task IDs of `default`'s or `workspace`'s project `id`.
 fn task_ids(runtime: &MemoryRuntime, workspace: &str, id: &str) -> Vec<String> {
     let workspaces = runtime.workspaces();
     let found = workspaces
@@ -116,7 +111,6 @@ fn each_workspace_lists_its_projects_in_order_each_its_own_under_the_same_id() {
         .with_workspace("empty")
         .with_workspace("work");
     let workspaces = runtime.workspaces();
-    // In the store's order (default first), whatever order they were given in
     assert_eq!(workspaces.ids(), ["default", "empty", "work"]);
     let listed: Vec<(String, String)> = workspaces
         .default_workspace()
@@ -148,7 +142,6 @@ fn each_workspace_lists_its_projects_in_order_each_its_own_under_the_same_id() {
 #[test]
 fn a_memory_project_is_one_however_often_it_is_opened() {
     let runtime = MemoryRuntime::of(holding("T-1"));
-    // Changed through a copy of the atm, as a command changes it
     runtime
         .clone()
         .open("p1")

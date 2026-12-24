@@ -1,11 +1,3 @@
-//! A project's stats, progress and forecast (ATM-722, docs/dashboard-derived-state.md group F and decision 2): what the
-//! Progress tab, the Progress widget and the Project tab show, by atm's rules, for the whole project or a slice of it
-//! (the tasks a view's search and filters keep) and a period. The dashboard draws them; the CLI prints the forecast.
-//!
-//! Every figure reads what atm derives for a task ([`crate::query::task_views`]: its kind, sprint, whether agent work
-//! is left, who it waits on) and its work by one rule ([`crate::work`]), working and archived tasks alike. Times are
-//! milliseconds since 1970, as the page counts them.
-
 use std::collections::BTreeSet;
 
 use atm_common::{Actor, Instant, Kind, Result, SprintId, Task, TaskId, TaskKey, Vocabulary};
@@ -39,7 +31,6 @@ pub struct StatsQuery {
     pub to: Option<i64>,
 }
 
-/// A task as the figures read it, once: what atm derives for it, and its work in milliseconds.
 #[derive(Debug, Clone)]
 pub(crate) struct Item {
     pub task: Task,
@@ -59,12 +50,10 @@ pub(crate) struct Item {
     pub spans: Vec<(i64, i64, Option<Actor>)>,
 }
 
-/// A time in ms since 1970, as the page counts time (and the period it asks for).
 pub(crate) fn millis(at: Instant) -> i64 {
     at.unix_millis()
 }
 
-/// A time written on a task, in ms.
 pub(crate) fn ms(at: Option<Instant>) -> Option<i64> {
     at.map(millis)
 }
@@ -102,7 +91,10 @@ impl Item {
     }
 
     /// Its work in minutes; none when it holds none.
-    #[allow(clippy::cast_precision_loss)] // reason: milliseconds of work, far below 2^52
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "milliseconds of work, far below 2^52"
+    )]
     pub fn work_minutes(&self) -> Option<f64> {
         (!self.spans.is_empty())
             .then(|| self.spans.iter().map(|s| s.1 - s.0).sum::<i64>() as f64 / 60_000.0)
@@ -122,7 +114,6 @@ impl Item {
     }
 }
 
-/// Every task of the project, working and archived, as the figures read them.
 fn items(project: &Project, vocab: &Vocabulary, now: Instant) -> Result<Vec<Item>> {
     let views = |archived| {
         let filters = Filters {
@@ -236,7 +227,6 @@ pub fn overview(project: &Project, now: Instant) -> Result<ProgressOverview> {
     for at in &finished {
         *by_day.entry(at.div_euclid(DAY_MS)).or_default() += 1;
     }
-    // Scope by creation (a task without its time counts from the first time known), less what was done by then
     let earliest = all
         .iter()
         .flat_map(|i| {
@@ -275,7 +265,7 @@ pub fn overview(project: &Project, now: Instant) -> Result<ProgressOverview> {
             .iter()
             .filter(|i| i.kind != Some(Kind::Done) && i.agent_work)
             .count();
-        #[allow(clippy::cast_precision_loss)] // reason: a count of tasks
+        #[allow(clippy::cast_precision_loss, reason = "a count of tasks")]
         let left = left as f64;
         WorkLeft {
             minutes: Spread::of([left * pace.likely, left * pace.low, left * pace.high]),
@@ -297,7 +287,6 @@ pub fn overview(project: &Project, now: Instant) -> Result<ProgressOverview> {
 /// # Errors
 /// Task data that can't be read.
 pub fn project_stats(project: &Project, query: &StatsQuery, now: Instant) -> Result<ProjectStats> {
-    // An unmigrated project's phases are its sprints, as the sprint views count them
     let planned = crate::sprints::planned_vocabulary(project)?;
     let vocab = &planned;
     let all = items(project, vocab, now)?;

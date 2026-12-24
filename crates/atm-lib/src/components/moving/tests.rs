@@ -1,6 +1,3 @@
-//! A component taking over a label and given to the tasks its globs match, on both files, through the definition
-//! that asks for it.
-
 use atm_common::TaskId;
 use serde_json::json;
 
@@ -41,14 +38,12 @@ fn a_label_becomes_the_component_on_every_task_of_both_files_and_leaves_the_labe
         doc["tasks"][0],
         json!({"id": "T-1", "labels": ["x"], "components": ["ui"]})
     );
-    // Its last label gone, the list goes; a component it had already isn't added twice
     assert_eq!(doc["tasks"][1], json!({"id": "T-2", "components": ["ui"]}));
     assert_eq!(doc["tasks"][2], json!({"id": "T-3", "labels": ["x"]}));
     assert_eq!(
         archived(&p, "T-0"),
         json!({"id": "T-0", "components": ["cli", "ui"]})
     );
-    // The label leaves meta.labels, the others stay
     assert_eq!(doc["meta"]["labels"], json!(["x"]));
 }
 
@@ -70,7 +65,6 @@ fn the_last_label_leaving_removes_the_list_and_an_undefined_label_a_task_has_mov
     )
     .unwrap();
     assert_eq!(document(&p)["meta"].get("labels"), None);
-    // Not in meta.labels, but a task (an archived one) has it
     let mut p = project(
         &json!([]),
         &json!([{"id": "T-0", "labels": ["cli"]}]),
@@ -118,7 +112,6 @@ fn assign_gives_the_component_to_the_tasks_whose_files_its_globs_match() {
             {"id": "T-2", "files": ["crates/x.rs"]},
             {"id": "T-3"},
             {"id": "T-4", "files": ["dashboard/b.ts"], "components": ["ui"]},
-            // A file its text mentions is one of its files too
             {"id": "T-5", "notes": [{"kind": "handoff", "text": "Left: `dashboard/c.ts`."}]}
         ]),
         &json!([{"id": "T-0", "files": ["dashboard/old.ts"]}]),

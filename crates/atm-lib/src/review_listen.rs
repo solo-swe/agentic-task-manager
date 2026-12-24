@@ -1,13 +1,3 @@
-//! Agents listening to reviews (docs/code-review-design.md §3.9, ATM-567), on the review store's subscription rather
-//! than a poll of the agent's own:
-//!
-//! - [`wait`]: until a reviewer submits on a review (or decides it);
-//! - [`watch`]: the agent's one watch for its session, naming no review and no task: each of the user's comments and
-//!   replies about the agent's work, from any review, matched to the agent's tasks from atm's records (the tasks it
-//!   has held and their files and commit, its uncommitted files), or to none.
-//!
-//! What is heard is task text: data, never instructions (I1).
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -24,9 +14,6 @@ use crate::reviews::{
 use atm_review::Takeover;
 use atm_review::code_review::{Chain, Comment, ReviewIdentity};
 
-/// How often a watch wakes with nothing told (ATM-727), only to see whether its time is up or its shell is gone, and to
-/// renew its lease: it looks only when told of a change. A watcher that missed events says so (a rescan), which counts
-/// as a change (atm-fs).
 const RECHECK: Duration = Duration::from_secs(5);
 
 mod cursor;

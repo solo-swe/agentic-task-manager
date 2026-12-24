@@ -1,5 +1,3 @@
-//! The remote: the base branch, the origin's address, a file as last fetched.
-
 use super::*;
 
 #[test]
@@ -36,8 +34,6 @@ fn the_remote_gives_the_default_base_its_address_and_files_as_last_fetched() {
             .as_deref(),
         Some("on the remote\n")
     );
-    // A branch git takes but atm doesn't (no branch's name is "a..b" or "-x": those aren't branch names at all), a
-    // path read as an option, a file or a branch the remote hasn't: none
     for (branch, path) in [
         ("trunk", "missing.txt"),
         ("other", "a.txt"),

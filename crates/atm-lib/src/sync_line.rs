@@ -1,7 +1,3 @@
-//! A project's syncing as the dashboard's sync line reads it (ATM-1215): where it stands, when it last worked, what the
-//! last failure said and whether writes wait to go out, from its store's record of it. A project whose store doesn't
-//! sync (the JSON store, shared through git) has none, and the page shows no line.
-
 use atm_common::Result;
 use atm_common::sync_status::SyncStatus;
 use serde::Serialize;

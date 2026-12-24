@@ -1,6 +1,3 @@
-//! The sprint commands on a project in memory: what each prints, as text and as JSON, for each case it has; what a
-//! refusal or a dry run leaves. What a close carries or a move allows is atm-lib's to test.
-
 use serde_json::{Value, json};
 
 use super::super::test_project::{
@@ -287,8 +284,6 @@ fn deleting_says_where_its_tasks_went_and_that_none_is_active_after_the_active_o
     );
 }
 
-/// A sprint with nothing to carry or move says only that it closed or went; one whose tasks wait for the sprint
-/// review says how many in the list
 #[test]
 fn an_empty_sprint_closes_and_goes_with_nothing_more_said_and_the_list_counts_the_review() {
     let mut f = folder(
@@ -308,7 +303,6 @@ fn an_empty_sprint_closes_and_goes_with_nothing_more_said_and_the_list_counts_th
     assert_eq!(printed(), "Deleted the sprint “E” (closed).\n");
 }
 
-/// Each command that changes a sprint says what it would do in a dry run, and opens no project
 #[test]
 fn each_change_says_what_it_would_do_in_a_dry_run() {
     let rename = SprintCommand::Rename {

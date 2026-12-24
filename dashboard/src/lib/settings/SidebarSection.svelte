@@ -1,9 +1,4 @@
 <script lang="ts">
-  // Settings ▸ Sidebar (ATM-1091): what the app's sidebar shows. Its tabs' color stripe, how it names a project (its
-  // key, its name or both), whether Pinned's tabs and, apart, Open's (ATM-1151) each say their project or are grouped
-  // under a header per project, and whether they are one line or cards with the title and status of what they show (ATM-1110). Remote projects are always under their machine's header (ATM-1092): nothing to set. Beside
-  // the choices, a sidebar of two sample projects, named and laid out by the same rules as the sidebar
-  // (lib/sidebar-look.ts), changing as they do
   import { scopeName, type ProjectNaming } from '../places';
   import { projectColor } from '../project-colors';
   import {
@@ -33,13 +28,10 @@
   const SIZE_LABELS: Record<TabSize, string> = { minimal: 'Minimal', card: 'Card' };
   const SECTION_LABELS: Record<TabSection, string> = { pinned: 'Pinned tabs', open: 'Open tabs' };
 
-  /** The sample's projects, each with its color's place in the palette */
   const PROJECTS: Record<string, ProjectNaming & { color: number }> = {
     atm: { key: 'ATM', name: 'Agentic Task Manager', color: 0 },
     web: { key: 'WEB', name: 'Website', color: 3 },
   };
-  /** The sample's tabs: their project (none for All Projects'), what they show, their icon; `own`: a task's own page,
-   * titled by its key alone; `card`: what it shows as a card (ATM-1110), for a page with a title of its own */
   interface SampleTab {
     project: string | null;
     page: string;
@@ -75,8 +67,6 @@
   const cards = $derived(dashboard.sidebarTabSize === 'card');
   const projectOf = (tab: SampleTab) => tab.project;
   const scopeOf = (id: string | null) => scopeName(id, id === null ? undefined : tabNaming(PROJECTS[id], shown));
-  /** A tab's title in `section`, as the sidebar gives it: grouped, without its project; All Projects' keeps its whole
-   * title; a task's page, its key */
   function titleOf(tab: SampleTab, section: TabSection): string {
     if (tab.own) return tab.page;
     const title = `${scopeOf(tab.project)} - ${tab.page}`;

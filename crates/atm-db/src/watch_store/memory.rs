@@ -1,5 +1,3 @@
-//! What the watches keep, in memory: a test's, and a runtime's that keeps nothing.
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -18,7 +16,6 @@ pub struct MemoryWatchStore {
 #[derive(Debug, Default)]
 struct WatchRecords {
     cursors: HashMap<(String, WatchReader), WatchCursor>,
-    /// Each lease's end, by key and holder
     leases: HashMap<(String, u32), Instant>,
     reminders: HashMap<String, WatchReminder>,
     commits: HashMap<String, CommitFiles>,

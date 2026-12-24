@@ -1,6 +1,3 @@
-//! How atm's messages quote a value they name (an ID, a name, a stored value): in quotes, with what a terminal would
-//! act on or hide escaped, so a message shows exactly what is there and a value can't rewrite the line around it.
-
 use std::fmt::Write;
 
 /// `text` quoted: in single quotes, or double quotes when it has a single quote and no double one; a backslash, that
@@ -27,8 +24,6 @@ pub fn quoted(text: &str) -> String {
             }
             c if !printable(c) => {
                 let code = u32::from(c);
-                // Writing to a String can't fail. Every character that doesn't print is below U+10000 (controls,
-                // separators, the format characters): four digits hold it
                 let _ = if code < 0x100 {
                     write!(out, "\\x{code:02x}")
                 } else {
@@ -59,7 +54,6 @@ pub fn invisible_format(c: char) -> bool {
     )
 }
 
-/// Whether `c` prints as itself: not a control or invisible format character, nor a separator other than the space.
 fn printable(c: char) -> bool {
     c == ' ' || !(c.is_control() || c.is_whitespace() || invisible_format(c))
 }
@@ -77,7 +71,6 @@ mod tests {
             ("a\nb\\c\u{7}", "'a\\nb\\\\c\\x07'"),
             ("é\u{a0}\u{2028}", "'é\\xa0\\u2028'"),
             ("", "''"),
-            // Invisible format characters are escaped: the isolates too (ATM-679)
             (
                 "a\u{202e}b\u{2066}c\u{2069}\u{feff}",
                 "'a\\u202eb\\u2066c\\u2069\\ufeff'",

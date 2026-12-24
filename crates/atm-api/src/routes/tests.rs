@@ -1,7 +1,3 @@
-//! What the routes share (the `ETag`, the stamp, a 304, an error's status) and the dispatch by path, on fixtures: each
-//! path answers what its read answers for the project or workspace it names, v2's in any workspace and v1's in
-//! `default`; anything else is 404.
-
 use atm_lib::runtime::MemoryRuntime;
 use atm_lib::{FakeRepository, MemoryStore};
 
@@ -45,7 +41,6 @@ fn a_json_answer_starts_with_when_it_was_made_then_the_body_in_its_order() {
     assert_eq!(body["generated_at"], json!("2026-05-01T08:00:00Z"));
 }
 
-/// A request's body as the page sends it
 pub(super) fn body(value: impl serde::Serialize) -> RequestBody {
     RequestBody::parse(serde_json::to_vec(&value).expect("JSON")).expect("JSON")
 }
@@ -68,7 +63,6 @@ fn a_body_is_json_read_as_its_request_and_an_object_request_only_from_an_object(
         named.object_request::<NameRequest>().unwrap(),
         NameRequest { name: "x".into() }
     );
-    // A list would fill the fields in order: read as a request, refused as an object request
     let listed = body(json!(["x"]));
     assert_eq!(listed.request::<NameRequest>().unwrap().name, "x");
     assert_eq!(
@@ -87,7 +81,6 @@ fn a_body_is_json_read_as_its_request_and_an_object_request_only_from_an_object(
             .starts_with("not this request: unknown field `other`"),
         "{unknown}"
     );
-    // An object of any fields, counted
     for (value, fields) in [(json!({}), 0), (json!({"a": [1], "b": {"c": null}}), 2)] {
         assert_eq!(body(value).request::<JsonObject>().unwrap().fields, fields);
     }
@@ -146,9 +139,6 @@ fn each_refusal_of_atm_lib_is_its_http_status_with_its_message() {
     }
 }
 
-/// ATM-664: what the audit found reaching the dashboard as 500, as atm builds it: a note too long is the request's
-/// fault (400), an unknown task none (404), a task another agent holds a conflict (409), each with the CLI's exit code
-/// beside it
 #[test]
 fn a_usage_error_is_400_an_unknown_task_404_and_a_claim_held_by_another_409() {
     let too_long = atm_common::task::NoteText::try_from("x".repeat(atm_common::task::MAX_NOTE + 1))
@@ -170,7 +160,6 @@ fn a_usage_error_is_400_an_unknown_task_404_and_a_claim_held_by_another_409() {
     }
 }
 
-/// The task data of a project with a task
 fn full(name: &str) -> MemoryStore {
     project_with(
         &json!([{"id": "T-1", "name": format!("{name}'s task"), "status": "pending"}]),
@@ -178,8 +167,6 @@ fn full(name: &str) -> MemoryStore {
     )
 }
 
-/// `workspace` of `atm` listing as `p1` a project with a task, its reviews in memory (its own) and a working copy of
-/// `a.md`: every read has something to answer
 fn listing_full(atm: MemoryRuntime, workspace: &str, name: &str) -> MemoryRuntime {
     atm.listing(workspace, "p1", full(name)).with_vcs_in(
         workspace,
@@ -188,7 +175,6 @@ fn listing_full(atm: MemoryRuntime, workspace: &str, name: &str) -> MemoryRuntim
     )
 }
 
-/// `work` and `default` each listing their own `p1`, called `Work` and `Default`.
 fn two_workspaces(dir: &atm_common::test_dir::TestDir) -> MemoryRuntime {
     let atm = listing_full(MemoryRuntime::default(), "default", "Default");
     listing_full(atm, "work", "Work").with_state_dir(dir.path())
@@ -198,7 +184,6 @@ fn served(projects: &Projects, path: &str, text: &str, request: &HeaderMap) -> A
     answer(serve(projects, path, QueryString(text), request))
 }
 
-/// The same answer: status, body, `ETag` and type.
 fn assert_same(got: &Answer, expected: &Answer, what: &str) {
     assert_eq!(got.status, expected.status, "{what}");
     assert_eq!(got.json(), expected.json(), "{what}");
@@ -211,8 +196,6 @@ fn assert_same(got: &Answer, expected: &Answer, what: &str) {
     );
 }
 
-/// Every project read reaches its route with the query, the same in v2 (any workspace) and v1 (`default`'s): the
-/// answer is the one the route gives for that workspace's project
 #[test]
 fn each_project_path_answers_its_read_of_its_workspaces_project() {
     type ReadRoute = fn(&Member, &Query, &HeaderMap) -> Response;
@@ -288,7 +271,6 @@ fn each_project_path_answers_its_read_of_its_workspaces_project() {
         };
         assert_same(&served(&projects, &v1, text, &plain()), &expected, &v1);
     }
-    // A review's drafts: v2's only
     let work = projects
         .workspaces
         .get(&workspace_named("work"))
@@ -298,7 +280,6 @@ fn each_project_path_answers_its_read_of_its_workspaces_project() {
     let expected = answer(reviews::get_drafts(&work, &ReviewRef("CR-1".into())));
     let path = "/api/v2/workspaces/work/projects/p1/reviews/CR-1/drafts";
     assert_same(&served(&projects, path, "", &plain()), &expected, path);
-    // What is behind its lines (ATM-1133): v2's only
     let expected = answer(annotations::get_annotations(&work, &query("path=a.md")));
     let path = "/api/v2/workspaces/work/projects/p1/annotations";
     assert_same(
@@ -313,7 +294,6 @@ fn each_project_path_answers_its_read_of_its_workspaces_project() {
     );
 }
 
-/// The workspaces' reads: v2's in any workspace, v1's `default`'s
 #[test]
 fn each_workspace_path_answers_its_read_of_that_workspace() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -375,7 +355,6 @@ fn each_workspace_path_answers_its_read_of_that_workspace() {
     ] {
         assert_same(&served(&projects, path, text, &plain()), &expected, path);
     }
-    // Each workspace's own project
     let work = served(
         &projects,
         "/api/v2/workspaces/work/projects/p1/tasks",
@@ -387,7 +366,6 @@ fn each_workspace_path_answers_its_read_of_that_workspace() {
     assert!(default.body.windows(14).any(|w| w == b"Default's task"));
 }
 
-/// Opening a workspace's list (v2's or v1's) is opening the workspace: the last opened; no other read opens one
 #[test]
 fn only_listing_a_workspaces_projects_opens_it() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -412,7 +390,6 @@ fn only_listing_a_workspaces_projects_opens_it() {
     assert_eq!(recent(), "default");
 }
 
-/// Anything that isn't a read is 404
 #[test]
 fn a_path_no_read_has_is_not_found() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -459,7 +436,6 @@ fn a_path_no_read_has_is_not_found() {
     }
 }
 
-/// A project the workspace doesn't list, or one listed whose address no scheme opens: its refusal
 #[test]
 fn an_unknown_or_unopenable_project_is_atm_libs_refusal() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -485,7 +461,6 @@ fn an_unknown_or_unopenable_project_is_atm_libs_refusal() {
     assert_ne!(gone.error(), "");
 }
 
-/// A project in one workspace isn't found through another
 #[test]
 fn a_read_looks_in_its_own_workspace_only() {
     let dir = atm_common::test_dir::TestDir::new();

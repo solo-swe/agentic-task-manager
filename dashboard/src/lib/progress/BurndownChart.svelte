@@ -6,7 +6,6 @@
   let { data, now }: { data: Burndown; now: number } = $props();
 
   const HEIGHT = 220;
-  // Right margin leaves room for the forecast's end label
   const M = { top: 18, right: 104, bottom: 28, left: 36 };
   const LABEL_GAP = 14;
 
@@ -17,7 +16,6 @@
   const points = $derived(data.points);
   const forecast = $derived(data.forecast);
   const t0 = $derived(points[0]?.t ?? now);
-  // A closed sprint's chart ends where it closed; otherwise at now, the forecast's end or the due date
   const until = $derived(data.end ?? now);
   const t1 = $derived(
     data.end !== undefined
@@ -30,14 +28,12 @@
   const x = (t: number) => M.left + ((t - t0) / (t1 - t0)) * innerW;
   const yv = (v: number) => M.top + innerH - (v / y.max) * innerH;
 
-  /** Step-after path: hold each value until the next point. */
   function stepPath(key: 'scope' | 'remaining') {
     if (!points.length) return '';
     return points.reduce((d, p, i) => (i === 0 ? `M${x(p.t)},${yv(p[key])}` : `${d} H${x(p.t)} V${yv(p[key])}`), '');
   }
 
   const last = $derived(points[points.length - 1]);
-  // Direct labels above the current values; nudge them apart when the lines are close
   const labels = $derived.by(() => {
     if (!last) return [];
     const scopeY = yv(last.scope) - 10;
@@ -49,7 +45,6 @@
     ];
   });
 
-  // Hover: crosshair + tooltip
   let hover = $state<{ x: number; lines: string[] } | null>(null);
   function onMove(e: PointerEvent) {
     const rect = (e.currentTarget as SVGRectElement).getBoundingClientRect();

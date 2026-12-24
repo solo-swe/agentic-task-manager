@@ -1,6 +1,3 @@
-//! What a machine's answers are read as, from each class of answer: as expected, partly malformed, not an answer at
-//! all. The calls that read them are `machines`'s tests.
-
 use atm_common::{Instant, MachineGroup, MachineId, ProjectId, RemoteEntry, WorkspaceId};
 use serde_json::json;
 
@@ -74,7 +71,6 @@ fn at() -> Instant {
     Instant::from_unix_seconds(1_777_622_400)
 }
 
-/// `box` listing the project at `/one` of its `default` and all of its `work`; `other` listing `/two` of `default`
 fn groups() -> Vec<MachineGroup> {
     let one = RemoteEntry::project(
         WorkspaceId::default_workspace(),

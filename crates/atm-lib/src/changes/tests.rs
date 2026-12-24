@@ -1,7 +1,3 @@
-//! A status change as one change of the store: what it returns (the task, its claim, what is ready, the archive hint,
-//! a task stranded in a closed sprint), what it refuses, and notes on a task. Who may change a claimed task is
-//! `claims`'.
-
 use serde_json::json;
 
 use super::change_task_status;
@@ -13,7 +9,6 @@ mod claims;
 
 #[test]
 fn start_claims_and_done_drops_the_claim_and_says_what_is_ready() {
-    // Reviewed by no one (ATM-1097: the default is async), so an agent's done is done
     let mut p = project(
         &json!([
             {"id": "T-1", "status": "todo", "review": "none"},
@@ -43,15 +38,12 @@ fn start_claims_and_done_drops_the_claim_and_says_what_is_ready() {
     };
     let done = change_task_status(&mut p, &ok, &tid("T-1"), None).unwrap();
     assert_eq!(done.claim, None);
-    // Only the to-do tasks with nothing else to wait for
     assert_eq!(done.unblocked, ["T-2"]);
     assert!(!records(&p, "claims").contains_key("T-1"));
     assert!(records(&p, "completed").contains_key("T-1"));
     assert_eq!(field(&p, "T-1", "status"), json!("done"));
 }
 
-/// ATM-900: a start and a done record the person the working copy commits as, beside who ran them (an agent's
-/// session, or the person in a terminal); none without a user, and no other change records one
 #[test]
 fn start_and_done_record_the_working_copys_user_as_the_person() {
     use super::test_support::project_of_user;
@@ -76,7 +68,6 @@ fn start_and_done_record_the_working_copys_user_as_the_person() {
             field(&p, "T-1", "completed_by_person"),
             json!({"name": "Ana Lima", "email": "ana@example.com"})
         );
-        // Another command records no one
         change_task_status(&mut p, &plain(Command::Start), &tid("T-2"), None).unwrap();
         let released = change_task_status(&mut p, &plain(Command::Release), &tid("T-2"), None);
         let released = released.unwrap().task;
@@ -96,8 +87,6 @@ fn start_and_done_record_the_working_copys_user_as_the_person() {
     assert_eq!(field(&nobody, "T-1", "completed_by_person"), json!(null));
 }
 
-/// ATM-770, in a project in memory (ATM-929: it keeps its reviews in a store of its own): an agent's move to review
-/// waits on a code review; a person's doesn't
 #[test]
 fn an_agent_moves_a_task_to_review_only_with_a_code_review_it_waits_on() {
     use crate::reviews::Status;
@@ -122,7 +111,6 @@ fn an_agent_moves_a_task_to_review_only_with_a_code_review_it_waits_on() {
         json!("in_progress"),
         "nothing changed"
     );
-    // A review waiting on it, in the project's review store: the move is made
     crate::reviews::test_support::open(
         &agent,
         new_review(&["T-1"], Status::Waiting, Some("claude:a")),
@@ -130,7 +118,6 @@ fn an_agent_moves_a_task_to_review_only_with_a_code_review_it_waits_on() {
     );
     change_task_status(&mut agent, &review, &tid("T-1"), None).unwrap();
     assert_eq!(field(&agent, "T-1", "status"), json!("in_review"));
-    // A person may ask without one
     let mut person = project(&tasks, "hakan");
     change_task_status(&mut person, &review, &tid("T-2"), None).unwrap();
     assert_eq!(field(&person, "T-2", "status"), json!("in_review"));
@@ -193,7 +180,6 @@ fn a_duplicate_of_a_task_that_doesnt_exist_is_refused() {
         "T-1 can't be a duplicate of T-9, which doesn't exist"
     );
     assert_eq!(field(&p, "T-1", "status"), json!("todo"));
-    // Of another task here, or an archived one
     change_task_status(&mut p, &duplicate_of("T-2"), &tid("T-1"), None).unwrap();
     change_task_status(&mut p, &duplicate_of("T-0"), &tid("T-2"), None).unwrap();
     assert_eq!(field(&p, "T-2", "duplicate_of"), json!("T-0"));
@@ -232,7 +218,6 @@ fn a_task_reopened_in_a_closed_sprint_says_how_to_take_it_out() {
 
 #[test]
 fn the_archive_hint_comes_after_done_at_most_once_a_day() {
-    // Every finished task is worth archiving at once
     let meta = json!({"archive": {"threshold_tasks": 0, "keep_days": 0}});
     let tasks = json!([
         {"id": "T-0", "status": "done", "completed_at": "2026-01-01T00:00:00Z"},
@@ -248,7 +233,6 @@ fn the_archive_hint_comes_after_done_at_most_once_a_day() {
     assert_eq!(records(&p, "hints")["archive"], json!("2026-05-01"));
     let again = change_task_status(&mut p, &done, &tid("T-2"), None).unwrap();
     assert_eq!(again.hint, None, "once a day");
-    // Given yesterday: given again today
     let mut tasks_yesterday = project_with(
         &tasks,
         &json!([]),
@@ -265,7 +249,6 @@ fn the_archive_hint_comes_after_done_at_most_once_a_day() {
     );
 }
 
-/// ATM-1083: a project whose store needs no archive is never told to archive after done, nor is a hint recorded
 #[test]
 fn no_archive_hint_after_done_where_no_archive_is_needed() {
     let meta = json!({"archive": {"threshold_tasks": 0, "keep_days": 0}});

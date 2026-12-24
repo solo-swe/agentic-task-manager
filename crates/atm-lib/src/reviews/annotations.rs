@@ -1,7 +1,3 @@
-//! What is behind a line of the project (ADR-018 §4.8, ATM-1133): the indexes [`code_review::annotate`] reads, derived
-//! from the reviews as they are kept (each round's commits, each chain's anchor) and the history rewrites recorded
-//! beside them, with the commits the tasks recorded. Nothing is stored for it.
-
 use atm_common::review::ChainId;
 use atm_common::{ObjectId, ProjectPath, TaskKey};
 use atm_review::code_review::{
@@ -174,7 +170,6 @@ pub fn annotate_whole_file(project: &Project, shown: &ShownFile) -> Result<FileA
     code_review::annotate_file(shown, &indexes.annotator(&*vcs))
 }
 
-/// What an annotation reads besides version control, derived from the project, and the reviews it was derived from.
 struct CodeIndexes {
     owners: CommitOwners,
     reviews: ReviewIndex,
@@ -196,7 +191,6 @@ impl CodeIndexes {
         })
     }
 
-    /// `lines` with the tasks, reviews and chains they name, each once, in the order the lines first name them.
     fn named(&self, project: &Project, lines: Vec<LineAnnotation>) -> LineAnnotations {
         let mut keys: Vec<&TaskKey> = Vec::new();
         let mut refs: Vec<&ReviewRef> = Vec::new();
@@ -279,14 +273,12 @@ impl CodeIndexes {
     }
 }
 
-/// The name of the project's task `key`; none when it hasn't one.
 fn task_name(project: &Project, key: &TaskKey) -> Option<String> {
     let id = project.resolve_task(&key.to_string()).ok()?;
     let task = project.store().get_task(&id).ok()??;
     task.name().map(str::to_owned)
 }
 
-/// The first line of `body` with text in it, cut to [`EXCERPT_CHARS`] characters (an ellipsis saying it was).
 fn excerpt(body: &str) -> String {
     let first = body
         .lines()
@@ -300,9 +292,6 @@ fn excerpt(body: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
-/// The commits each of `review`'s rounds at a commit holds, from where it starts (the round before's commit, or the
-/// review's baseline): a round of the working copy or of files holds none, nor does a round starting after one, nor a
-/// review of a submodule's commits, which aren't the project's.
 fn round_spans(review: &ReviewModel) -> Vec<RoundSpan> {
     let ReviewModel::Code(code) = review else {
         return Vec::new();
@@ -329,9 +318,6 @@ fn round_spans(review: &ReviewModel) -> Vec<RoundSpan> {
         .collect()
 }
 
-/// `review`'s published chains, each where its anchor points: its first line's blame origin; a live review's line not
-/// committed yet; a whole file at a commit; the whole review. A code review's chain on lines with no origin (one made
-/// before 0.52.0, or on the old side of a working round) points at no line any commit has, and isn't listed.
 fn anchored_chains(review: &ReviewModel) -> Vec<AnchoredChain> {
     let live = matches!(review, ReviewModel::Live(_));
     review

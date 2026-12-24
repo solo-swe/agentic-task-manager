@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { menuTargetAt, TAB_ID_PREFIX } from '../../src/lib/context-menus';
 
-// What a right-click is on (ATM-699, docs/tabs-and-navigation-design.md §4.5), read from the page: the selectors it
-// asks of the element and its ancestors are the browser's to match, so this runs on a real DOM (jsdom). The menus
-// themselves: context-menus.test.ts
-
-/** A page with `html` in its body; the element `selector` finds */
 function on(html: string, selector: string): Element {
   document.body.innerHTML = html;
   return document.querySelector(selector)!;
@@ -31,7 +26,6 @@ describe('what a right-click is on', () => {
   it('a title-bar tab, from anywhere inside it, by its ID', () => {
     const inside = on(`<div role="tab" id="${TAB_ID_PREFIX}t7"><span id="x">Name</span></div>`, '#x');
     expect(menuTargetAt(inside, '/')).toEqual({ kind: 'tab', id: 't7' });
-    // Another strip's tab is not the window's
     expect(menuTargetAt(on('<div role="tab" id="review-tab-diffs"><b id="x">D</b></div>', '#x'), '/').kind).toBe(
       'page',
     );
@@ -57,14 +51,11 @@ describe('what a right-click is on', () => {
       kind: 'link',
       address: '/projects/atm/reviews/CR-1',
     });
-    // Its chip on a task's card is the project's, not the card's task
     const chip = on(
       '<div class="task-card" data-id="ATM-1"><button data-project-menu="atm"><span id="x">ATM</span></button></div>',
       '#x',
     );
     expect(menuTargetAt(chip, '/board')).toEqual({ kind: 'project', id: 'atm' });
-    // WebKit selects the word a right-click lands on: on a project's button that is no selection of the user's; text
-    // selected elsewhere in its card still is
     expect(menuTargetAt(chip, '/board', 'ATM')).toEqual({ kind: 'project', id: 'atm' });
     const text = on('<article data-project-menu="atm"><p id="x">Sprint 4</p></article>', '#x');
     expect(menuTargetAt(text, '/projects', 'Sprint')).toEqual({ kind: 'selection', text: 'Sprint' });

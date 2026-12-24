@@ -1,12 +1,9 @@
-//! `atm status` (ATM-1145): where the project stands, short. atm-lib's glance, as text or `--json`.
-
 use atm_common::review::{Actor, ReviewRef};
 use atm_common::{BlockedOn, Result, TaskId};
 use atm_lib::status::{Glance, Progress, glance as glance_of};
 
 use super::{Context, WorkingFolder, elsewhere, print_json};
 
-/// `x of y done`, and the skipped when there are any.
 fn done(progress: &Progress) -> String {
     let skipped = match progress.skipped {
         0 => String::new(),
@@ -15,7 +12,6 @@ fn done(progress: &Progress) -> String {
     format!("{} of {} done{skipped}", progress.done, progress.tasks)
 }
 
-/// A task's lines: its ID (shown by its key) and name, then under them its labeled details, `label: value` each.
 fn row(id: Option<&TaskId>, name: &str, details: &[(&str, String)]) -> Vec<String> {
     let id = id.map_or("None", TaskId::as_str);
     let details: Vec<String> = details
@@ -28,7 +24,6 @@ fn row(id: Option<&TaskId>, name: &str, details: &[(&str, String)]) -> Vec<Strin
     ]
 }
 
-/// Whom a review waits on: its reviewers, or anyone but its author.
 fn waits_on(reviewers: &[Actor], author: Option<&Actor>) -> String {
     match (reviewers, author) {
         ([], Some(author)) => format!("anyone but {author}"),
@@ -61,7 +56,6 @@ pub fn unlistened_line(reviews: &[ReviewRef]) -> Option<String> {
     }
 }
 
-/// A section: its title with how many tasks are in it, then their lines, or `none`.
 fn section(title: &str, count: usize, rows: Vec<String>) -> Vec<String> {
     let rows = if rows.is_empty() {
         vec!["  none".to_string()]

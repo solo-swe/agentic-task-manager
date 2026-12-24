@@ -1,7 +1,3 @@
-//! The customization's commands, called as the page calls them from a mock app whose state is an atm of memory parts:
-//! what each answers, the revision a change names, and each refusal as atm-lib's kind, nothing kept. What a view may be
-//! is atm-common's, how it is kept atm-db's.
-
 use atm_lib::runtime::MemoryRuntime;
 use serde_json::{Value, json};
 use tauri::Manager;
@@ -10,7 +6,6 @@ use tauri::async_runtime::block_on;
 use super::super::tests::app_on;
 use super::*;
 
-/// The defaults, the Task List shown as well.
 fn with_list() -> Value {
     let mut customization = Customization::default();
     customization.project_view[1].shown = true;

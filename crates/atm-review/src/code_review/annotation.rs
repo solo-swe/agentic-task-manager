@@ -1,11 +1,3 @@
-//! What is behind a line (ADR-018 §4.8): for lines of a file at a commit or in the working copy, the task that wrote
-//! each, every commit that changed it and whose it was, the review rounds those commits went through, and the comments
-//! on it, those on an earlier version of it marked. Nothing new is stored: each answer is a lookup on version
-//! control's blame and line history, the [`CommitOwners`], the reviews' rounds and the chains' anchors, the last two
-//! through the indexes here, derived from the reviews.
-//!
-//! A layer with no I/O (§11.1): it reads version control only through the [`VersionControl`] it is given.
-
 use std::collections::{HashMap, HashSet};
 
 use atm_common::review::{ChainId, ReviewRef};
@@ -86,7 +78,6 @@ impl ReviewIndex {
     }
 }
 
-/// `commit`, then what each rewrite made of it or of a commit an earlier one made of it.
 fn rewritten(commit: CommitId, rewrites: &[Rewrite]) -> Vec<CommitId> {
     let mut ids = vec![commit];
     for rewrite in rewrites {
@@ -121,10 +112,8 @@ pub struct AnchoredChain {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChainIndex {
     on_origin: HashMap<LineOrigin, Vec<ChainRef>>,
-    /// The chains on lines, by the path their origin has, to find those on an earlier version of a line
     on_path: HashMap<ProjectPath, Vec<(LineOrigin, ChainRef)>>,
     on_file: HashMap<ProjectPath, Vec<ChainRef>>,
-    /// The chains on lines not committed yet, by their path and their line in the working copy
     live: HashMap<(ProjectPath, LineNumber), Vec<ChainRef>>,
 }
 
@@ -319,12 +308,6 @@ fn current(chains: &[ChainRef]) -> Vec<LineChain> {
         .collect()
 }
 
-/// The chains on earlier versions of the shown file's lines, among the chains on lines of a path the file has or its
-/// lines came from. An earlier version of a line was written by a commit of its history, older than its origin, and a
-/// chain on it is anchored there; the next newer commit of the history changed it, and the lines that commit changed,
-/// as its parent had them, are the line's version then. So a chain anchored to an older commit of the history that,
-/// placed in the parent of the commit after it, is on one of the lines that commit changed, was made on an earlier
-/// version of the line (as `git log -L` follows a line: a change of several lines is one change of each).
 struct EarlierChains<'a> {
     candidates: Vec<(&'a LineOrigin, &'a ChainRef)>,
     vcs: &'a dyn VersionControl,
@@ -351,11 +334,9 @@ impl<'a> EarlierChains<'a> {
         })
     }
 
-    /// The chains on an earlier version of the line whose history is `steps`.
     fn on(&mut self, steps: &[LineStep]) -> Result<Vec<LineChain>> {
         let mut found = Vec::new();
         for &(anchor, chain) in &self.candidates {
-            // The newer step after the one that wrote the anchored version: the commit that changed it
             let Some((newer, before)) = steps.windows(2).find_map(|pair| match &pair[0].before {
                 Some(before) if pair[1].commit == anchor.commit => Some((&pair[0], before)),
                 _ => None,
@@ -380,7 +361,6 @@ impl<'a> EarlierChains<'a> {
     }
 }
 
-/// Each line's blame origin: none for a line of the working copy not committed yet.
 fn origins(shown: &ShownFile, vcs: &dyn VersionControl) -> Result<Vec<Option<LineOrigin>>> {
     match shown {
         ShownFile::Commit(file) => Ok(vcs

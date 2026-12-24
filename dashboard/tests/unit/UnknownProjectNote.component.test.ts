@@ -1,9 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// What the landing page says of a project the address names that the workspace doesn't list (ATM-1040,
-// docs/remote-projects-design.md §5.3): the page's state, whether it is the app's, the app's machines and the Add
-// machine dialog faked
 const f = vi.hoisted(() => ({
   dashboard: { openWorkspaces: vi.fn() },
   inApp: true,

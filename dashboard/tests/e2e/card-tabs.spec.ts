@@ -1,8 +1,5 @@
 import { expect, projectDocument, test } from './helpers';
 
-// ATM-1110: Settings ▸ Sidebar ▸ Tab size. As cards, a task's, a code review's and a document's tab in the app's
-// sidebar show under their id line the title of what they show, and a task's or a review's status; a page with no
-// title of its own stays one line
 test.describe('card tabs (ATM-1110)', () => {
   test('a task’s, a review’s and a document’s tab as cards, their title and status; minimal again, one line @webkit', async ({
     page,
@@ -39,7 +36,6 @@ test.describe('card tabs (ATM-1110)', () => {
     tasksServer.link(`/projects/${id}/kanban`);
     await page.goto('/');
     await expect(page.locator('#app-sidebar')).toBeVisible();
-    // Each page shown once, so the page has what it shows
     await tasksServer.pushLink(`/projects/${id}/tasks/T-001`);
     await expect(page.getByRole('heading', { name: 'T-001 Set up repository' })).toBeVisible();
     await tasksServer.pushLink(`/projects/${id}/reviews/CR-2`);
@@ -65,15 +61,12 @@ test.describe('card tabs (ATM-1110)', () => {
     await expect(review.locator('.app-sidebar-card-status')).toHaveAttribute('title', 'Changes asked');
     await expect(doc.locator('.app-sidebar-card-title')).toHaveText('Sidebar design');
     await expect(doc.locator('.app-sidebar-card-status')).toHaveCount(0);
-    // A page with no title of its own: one line
     await expect(kanban).not.toHaveClass(/\bcard\b/);
-    // About two to two and a half minimal tabs tall; a long title cut at two lines
     const card = (await review.boundingBox())!.height;
     expect(card / minimal).toBeGreaterThan(1.8);
     expect(card / minimal).toBeLessThan(2.8);
     const title = review.locator('.app-sidebar-card-title');
     expect(await title.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-    // The rail keeps its icons, one line each
     await expect(page.locator('#app-sidebar-rail .card')).toHaveCount(0);
 
     await page.locator('#sidebar-size-minimal').click();

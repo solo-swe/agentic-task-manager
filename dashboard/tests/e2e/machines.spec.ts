@@ -1,10 +1,5 @@
-// The Workspaces screen's machines in the app (ATM-1042, docs/remote-projects-design.md §4, §6): each machine with its
-// route and state under the workspaces; the one selected with what atm there says, the workspaces using it,
-// Reconnect, Rename and Remove machine, which removes it and its projects at once. The fixture plays the app's machine
-// commands and atm on the machine.
 import { expect, test, type TasksServer } from './helpers';
 
-/** Build box, whose ATM the default workspace lists, and home-server, which no workspace uses */
 async function withMachines(tasksServer: TasksServer) {
   await tasksServer.asApp();
   tasksServer
@@ -39,7 +34,6 @@ test.describe('the Workspaces screen’s machines', () => {
     await expect(page.locator('#machine-uses li')).toHaveText([/default\s*ATM/]);
     expect(tasksServer.remoteRequests).toContain('box GET __atm/whoami');
 
-    // One no workspace uses, away: why, and nothing asked of it
     await rows.nth(1).click();
     await expect(page.locator('#machine-words')).toHaveText('home-server is offline');
     await expect(page.locator('#machine-unused')).toBeVisible();
@@ -80,7 +74,6 @@ test.describe('the Workspaces screen’s machines', () => {
     );
     await expect(page).toHaveURL(/\/workspaces\?w=default$/);
     await expect(page.locator('#machines-list .machine-row')).toHaveCount(1);
-    // Its project leaves the sidebar
     await expect(page.locator('#app-sidebar-projects .app-sidebar-row[data-row="atm@box"]')).toHaveCount(0);
     expect(tasksServer.machineCalls).toContainEqual({ command: 'remove_machine', args: { machine: 'box' } });
   });

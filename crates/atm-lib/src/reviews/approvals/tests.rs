@@ -1,6 +1,3 @@
-//! A task's approval on a mock repository: current or stale by each kind of round, a later review taking an earlier
-//! approval's place, and what applying it does to the task from each status.
-
 use std::sync::{Arc, Mutex};
 
 use atm_vcs::{Diff, MockVersionControl, Vcs};
@@ -19,7 +16,6 @@ use crate::reviews::{
 use crate::state::StatusCommand;
 use atm_common::{Error, ObjectId};
 
-/// `sha` as an object ID
 fn id(sha: &str) -> ObjectId {
     ObjectId::parse(sha).unwrap()
 }
@@ -28,10 +24,8 @@ const BASE: &str = "1111111111111111111111111111111111111111";
 const HEAD: &str = "2222222222222222222222222222222222222222";
 const INSIDE: &str = "3333333333333333333333333333333333333333";
 const LATER: &str = "4444444444444444444444444444444444444444";
-/// The change every first round holds, and the working copy's diff to begin with: `plan.md` added
 const ONE: &str = "diff --git a/plan.md b/plan.md\nnew file mode 100644\n--- /dev/null\n+++ b/plan.md\n@@ -0,0 +1 @@\n+one\n";
 
-/// A repository whose working copy and files diff as `now` holds, and whose `BASE..HEAD` holds `INSIDE` and `HEAD`
 fn repository(now: &Arc<Mutex<String>>) -> Vcs {
     let mut git = MockVersionControl::new();
     git.expect_in_repository().return_const(true);
@@ -39,7 +33,6 @@ fn repository(now: &Arc<Mutex<String>>) -> Vcs {
     git.expect_user().return_const(None);
     git.expect_resolve()
         .returning(|rev| ObjectId::parse(rev.as_str()).ok());
-    // A commit round's commit kept as the review opens (ADR-018 §7)
     git.expect_keep().returning(|_, commit| {
         ObjectId::parse(commit.as_str())
             .ok()
@@ -51,7 +44,6 @@ fn repository(now: &Arc<Mutex<String>>) -> Vcs {
             .map(|c| (ObjectId::parse(c).unwrap(), "feat(T-1): x".to_owned()))
             .collect())
     });
-    // A commit round's files, derived as it is read (ADR-018 §7): none here, no cache
     git.expect_data_folder().return_const(None);
     git.expect_file_changes()
         .returning(|_, _, _| Ok(Vec::new()));
@@ -73,12 +65,10 @@ fn repository(now: &Arc<Mutex<String>>) -> Vcs {
     Vcs::new(Arc::new(git))
 }
 
-/// The code at the commit `sha`
 fn commit(sha: &str) -> Box<dyn CodeVersion> {
     at_commit(&ObjectId::parse(sha).unwrap())
 }
 
-/// A round of `version`, by the agent
 fn first(version: Box<dyn CodeVersion>) -> Increment {
     Increment {
         version,
@@ -86,13 +76,10 @@ fn first(version: Box<dyn CodeVersion>) -> Increment {
     }
 }
 
-/// The round a range `BASE..HEAD` makes: at `HEAD`
 fn range() -> Box<dyn CodeVersion> {
     commit(HEAD)
 }
 
-/// T-1 in progress, its recorded commit `commit`; CR-1, its review by the agent from `BASE`, its first round `version`,
-/// approved by Hakan; worked on by `actor`. The working copy's diff, to change
 fn approved(
     version: Box<dyn CodeVersion>,
     commit_of_task: Option<&str>,
@@ -101,7 +88,6 @@ fn approved(
     approved_from(commit(BASE), version, commit_of_task, actor)
 }
 
-/// [`approved`], of a review whose work starts at `baseline`.
 fn approved_from(
     baseline: Box<dyn CodeVersion>,
     version: Box<dyn CodeVersion>,
@@ -144,7 +130,6 @@ fn a_range_reviews_approval_is_current_while_the_tasks_commit_is_one_it_holds() 
         (None, &current),
         (Some(HEAD), &current),
         (Some(INSIDE), &current),
-        // A short SHA, as a person may have written it
         (Some(&INSIDE[..12]), &current),
         (Some(LATER), &stale),
     ] {
@@ -157,8 +142,6 @@ fn a_range_reviews_approval_is_current_while_the_tasks_commit_is_one_it_holds() 
     }
 }
 
-/// ATM-1071: a first commit round holds its commit and those from the review's baseline to it; a later one those from
-/// where the round before ended
 #[test]
 fn a_commit_round_holds_its_commit_and_those_from_where_it_starts() {
     for (sha, current) in [(INSIDE, true), (HEAD, true), (LATER, false)] {
@@ -169,7 +152,6 @@ fn a_commit_round_holds_its_commit_and_those_from_where_it_starts() {
             "{sha}"
         );
     }
-    // Round 2: from round 1's head, which the mock's range answers for
     let (p, now) = approved(range(), None, AGENT);
     let mut reviews = crate::reviews::store(&p).unwrap();
     let cr1 = ReviewRef("CR-1".into());
@@ -189,8 +171,6 @@ fn a_commit_round_holds_its_commit_and_those_from_where_it_starts() {
     ));
 }
 
-/// A change stored on a commit (a working tree's round, or own commits from an atm before ADR-018, read back so) holds
-/// no commit: its approval finishes no task, whatever the task's commit
 #[test]
 fn a_change_stored_on_a_commit_holds_no_commit() {
     for sha in [INSIDE, HEAD, LATER] {
@@ -213,8 +193,6 @@ fn a_files_review_is_current_while_its_files_are_what_was_approved() {
     );
 }
 
-/// ATM-1123: an approval whose last round is the working copy's (a live review's, from an atm before it) finishes no
-/// task, the working copy as approved or not: done finds no approval and changes nothing
 #[test]
 fn an_approval_of_the_working_copy_counts_for_nothing() {
     for diff in [ONE, "two"] {
@@ -227,8 +205,6 @@ fn an_approval_of_the_working_copy_counts_for_nothing() {
     }
 }
 
-/// A live review of the working copy, then a round of the range: the task's commit is looked for in the range's
-/// commits, the working copy's round holding none
 #[test]
 fn a_reviews_round_of_the_working_copy_holds_no_commit() {
     for (commit, current) in [(INSIDE, true), (LATER, false)] {
@@ -252,7 +228,6 @@ fn a_reviews_round_of_the_working_copy_holds_no_commit() {
     }
 }
 
-/// With no repository there is nothing to have moved on: an approval counts
 #[test]
 fn an_approval_in_a_project_with_no_repository_counts() {
     let mut p = super::super::test_support::project(
@@ -283,7 +258,6 @@ fn an_approval_in_a_project_with_no_repository_counts() {
 #[test]
 fn only_the_tasks_latest_review_counts_and_only_approved() {
     let (mut p, _) = approved(range(), None, AGENT);
-    // A task no review names, and a later review of T-1 waiting: no approval
     assert_eq!(approval_of(&p, &tid("T-9")).unwrap(), None);
     let again = new_review(&["T-1"], Status::Waiting, Some(AGENT));
     let again = crate::reviews::new_code_review(again.data, again.covers, commit(BASE));
@@ -293,7 +267,6 @@ fn only_the_tasks_latest_review_counts_and_only_approved() {
 
 #[test]
 fn a_current_approval_moves_a_task_in_progress_or_a_persons_in_to_do_to_approved() {
-    // In progress: in review and approved, the notes naming the review
     let (mut p, _) = approved(range(), None, AGENT);
     change_task_status(&mut p, &StatusCommand::Start, &tid("T-1"), None).unwrap();
     assert_eq!(task(&p, "T-1")["status"], "in_progress");
@@ -311,7 +284,6 @@ fn a_current_approval_moves_a_task_in_progress_or_a_persons_in_to_do_to_approved
             .iter()
             .any(|n| n.contains("approved in CR-1"))
     );
-    // To do, by a person: the same; by an agent: left alone (it starts the task first)
     for (actor, moves) in [(HAKAN, true), (AGENT, false)] {
         let (p, _) = approved(range(), None, AGENT);
         let mut p = as_actor(p, AGENT);
@@ -343,9 +315,7 @@ fn applying_leaves_a_task_already_approved_or_with_no_current_approval_as_it_is(
     let (mut p, _) = approved(range(), None, AGENT);
     assert_eq!(apply_approval(&mut p, &tid("T-1")).unwrap(), None);
     assert_eq!(task(&p, "T-1")["review_state"], "approved");
-    // A task the project hasn't: nothing to apply
     assert_eq!(apply_approval(&mut p, &tid("T-9")).unwrap(), None);
-    // Stale, in progress: nothing moves; done is then refused by the review mode, as without a review
     let (mut p, _) = approved(range(), Some(LATER), AGENT);
     change_task_status(&mut p, &StatusCommand::Start, &tid("T-1"), None).unwrap();
     assert_eq!(apply_approval(&mut p, &tid("T-1")).unwrap(), None);

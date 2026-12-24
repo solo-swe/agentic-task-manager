@@ -1,7 +1,3 @@
-//! The sprints as the dashboard shows them (ATM-720, docs/dashboard-derived-state.md group E): each sprint in the
-//! project's order with its figures by one rule each, and the backlog as `atm sprint list` counts it. Served with the
-//! tasks, so the scope bar, the overview card and the CLI say the same.
-
 use std::collections::HashMap;
 
 use atm_common::{Instant, Kind, Result, Sprint, SprintId, SprintState, Task, TaskId, Vocabulary};
@@ -10,7 +6,6 @@ use serde::Serialize;
 use super::in_backlog;
 use crate::project::Project;
 
-/// The task's sprint history entry for `sprint` (the last one, if it was there more than once): its `from`.
 fn entered(task: &Task, sprint: &str) -> Option<Instant> {
     history(task)
         .rev()
@@ -18,7 +13,6 @@ fn entered(task: &Task, sprint: &str) -> Option<Instant> {
         .map(|(_, from)| from)
 }
 
-/// The task's sprint history as (sprint, from), oldest first; entries without either left out.
 fn history(task: &Task) -> impl DoubleEndedIterator<Item = (String, Instant)> + '_ {
     task.sprint_history()
         .collect::<Vec<_>>()
@@ -26,7 +20,6 @@ fn history(task: &Task) -> impl DoubleEndedIterator<Item = (String, Instant)> + 
         .filter_map(|e| Some((e.sprint()?.to_string(), e.from()?)))
 }
 
-/// Pulled into the sprint after it started: its entry for the sprint begins after the sprint's start (SR-4.5).
 fn added_mid_sprint(task: &Task, sprint: &Sprint) -> bool {
     let Some(start) = sprint.started_at() else {
         return false;
@@ -34,8 +27,6 @@ fn added_mid_sprint(task: &Task, sprint: &Sprint) -> bool {
     entered(task, sprint.id().as_str()).is_some_and(|from| from > start)
 }
 
-/// How many sprints the task was carried through before `sprint`: the other sprints it was in before it entered this
-/// one (SR-4.5); 0 when it started here.
 fn carried_through(task: &Task, sprint: &str) -> usize {
     let Some(from) = entered(task, sprint) else {
         return 0;
@@ -60,7 +51,6 @@ pub struct SprintProgress {
 }
 
 impl SprintProgress {
-    /// The progress of a sprint whose tasks have these kinds (`None`: a status of no kind, counted in the total).
     pub(crate) fn of(own: &[Option<Kind>]) -> Self {
         let count = |kind: Kind| own.iter().filter(|k| **k == Some(kind)).count();
         let done = count(Kind::Done);
@@ -92,7 +82,6 @@ pub struct SprintDeadline {
 }
 
 impl SprintDeadline {
-    /// The sprint's deadline at `now`.
     pub(crate) fn of(sprint: &Sprint, now: Instant) -> Self {
         match sprint
             .due()
@@ -118,7 +107,6 @@ pub struct SprintDetails {
 }
 
 const _: () = {
-    /// As the page reads it: a state always, the stored one or the default.
     #[derive(Serialize, specta::Type)]
     #[serde(rename = "SprintDetails")]
     struct ServedSprintDetails {
@@ -183,9 +171,6 @@ fn sprint_view(vocab: &Vocabulary, sprint: &Sprint, tasks: &[&Task], now: Instan
     }
 }
 
-/// The sprints and tasks the views count, given to `f` as (vocabulary, working tasks, archived tasks): the project's
-/// own; for a project not migrated to sprints yet (phases, no `meta.sprints`), those `atm db migrate` would make of
-/// its phases (SR-8.1, the migration's rule, on a copy), so it shows the sprints it will have.
 fn with_planned<T>(
     project: &Project,
     f: impl FnOnce(&Vocabulary, &[&Task], &[&Task], bool) -> T,
@@ -208,11 +193,6 @@ fn with_planned<T>(
     Ok(f(&planned, &working, &archived, true))
 }
 
-/// The project's vocabulary with the sprints the views count: its own, or for an unmigrated project those its phases
-/// would make (as [`with_planned`]), so the stats (ATM-722) see the same sprints as the sprint views.
-///
-/// # Errors
-/// A task file that can't be read.
 pub(crate) fn planned_vocabulary(project: &Project) -> Result<Vocabulary> {
     with_planned(project, |vocab, _, _, _| vocab.clone())
 }
@@ -276,8 +256,6 @@ pub fn task_sprints(project: &Project) -> Result<HashMap<TaskId, TaskSprint>> {
     })
 }
 
-/// Task `t`'s place in `vocab`'s sprints: none for a task in no sprint, or one `vocab` doesn't define. A migrated
-/// project's, read from the task alone (ATM-1255); [`task_sprints`] works out an unmigrated one's from its phases.
 pub(crate) fn task_sprint(vocab: &Vocabulary, t: &Task) -> Option<TaskSprint> {
     let found = vocab.sprint_of(t)?;
     let sprint = found.id().clone();

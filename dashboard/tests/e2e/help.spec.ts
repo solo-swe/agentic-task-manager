@@ -1,7 +1,5 @@
 import { addressOf, expect, openDashboard, openMenu, test } from './helpers';
 
-// D-1.3, D-1.5, ATM-964 (docs/settings-page-design.md §4): Help is a page, docs/help.md inlined at build time, its
-// headings as topics down the left, the one chosen rendered with CompMD; it opens from the footer, the ⋯ menu or /help
 const topic = '#help-topic';
 
 test.describe('Help', () => {
@@ -15,7 +13,6 @@ test.describe('Help', () => {
     expect(addressOf(page)).toBe('/help');
     await expect(page.locator(topic)).toHaveAttribute('data-topic', 'introduction');
     await expect(page.locator(`${topic} .compmd`)).toHaveAttribute('data-compmd', 'ready');
-    // No Jump to line: the topics are the list
     await expect(page.locator(topic)).not.toContainText('Jump to');
     await page.locator('#help-item-statuses-and-kinds').click();
     await expect(page.locator(topic)).toHaveAttribute('data-topic', 'statuses-and-kinds');
@@ -71,10 +68,8 @@ test.describe('Help', () => {
   });
 });
 
-/** The topics listed, by their slugs */
 async function topicSlugs(page: import('@playwright/test').Page) {
   await page.goto('/help');
-  // Drawn before it is read: read at once, a loaded machine found no topics, and so no links to check
   await expect(page.locator('#help-list button').first()).toBeVisible();
   return page.locator('#help-list button').evaluateAll((items) => items.map((b) => b.id.replace(/^help-item-/, '')));
 }

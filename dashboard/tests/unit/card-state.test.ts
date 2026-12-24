@@ -6,7 +6,6 @@ import type { ProjectInfo } from '$generated/api';
 import type { Task } from '../../src/lib/types';
 import { sprintModel, viewed, withKinds } from './views';
 
-// A card's state (ATM-683), the same for the Task List's card and the Kanban's
 const NOW = Date.parse('2026-05-01T12:00:00Z');
 const meta: ProjectInfo = {
   sprints: [
@@ -53,14 +52,12 @@ describe('taskCardState', () => {
 
   it('the claim only while active; the code review only while in review', () => {
     expect(taskCardState(active, context(all)).claim).toBe(claim);
-    // A claim on a task that isn't active (a stale one) isn't shown
     const todoClaimed = { ...context(all), claims: new Map([['T-1', { ...claim, task: 'T-1' }]]) };
     expect(taskCardState(inS2, todoClaimed).claim).toBeUndefined();
     const review = { id: 'r1', ref: 'CR-1', status: 'waiting' } as const;
     const reviewed = viewed(inReview, { review });
     expect(taskCardState(reviewed, context(all)).codeReview).toEqual(review);
     expect(taskCardState(viewed(inS2, { review }), context(all)).codeReview).toBeNull();
-    // A link without its reference (one atm never serves) isn't shown
     expect(taskCardState(viewed(inReview, { review: { id: 'r1' } }), context(all)).codeReview).toBeNull();
   });
 

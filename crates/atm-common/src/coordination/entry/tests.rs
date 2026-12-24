@@ -1,6 +1,3 @@
-//! The coordination record's entries: written in their fields' order with the fields they have, read by field (absent
-//! when missing or of another type), and a claim's lease judged at a time.
-
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -29,7 +26,6 @@ fn status_id(id: &str) -> StatusId {
     StatusId::parse(id).unwrap()
 }
 
-/// The texts of typed texts, to compare with.
 fn texts<'a, T: std::fmt::Display + 'a>(items: impl Iterator<Item = &'a T>) -> Vec<String> {
     items.map(ToString::to_string).collect()
 }
@@ -41,12 +37,10 @@ fn now(at: &str) -> Instant {
     Instant::parse(at).unwrap()
 }
 
-/// The entry an object of the record's file is.
 fn read<T: DeserializeOwned>(stored: &Value) -> T {
     serde_json::from_value(stored.clone()).expect("an object is an entry")
 }
 
-/// The entry as the record's file keeps it.
 fn written(entry: &impl Serialize) -> Value {
     serde_json::to_value(entry).unwrap()
 }
@@ -103,12 +97,10 @@ fn a_claim_is_held_while_its_lease_runs_by_its_agent() {
     );
     assert!(claim.runs_at(now(AT)));
     assert_eq!(claim.holder(now(AT)), Some(&actor("claude:1")));
-    // At its end and past it: run out
     for at in [UNTIL, "2026-05-02T00:00:00Z"] {
         assert!(!claim.runs_at(now(at)), "{at}");
         assert_eq!(claim.holder(now(at)), None, "{at}");
     }
-    // A lease running without an agent: held by nobody
     let anonymous = Claim::new(&task_id("T-1"), None, (None, None), now(AT), now(UNTIL));
     assert!(anonymous.runs_at(now(AT)));
     assert_eq!(anonymous.holder(now(AT)), None);
@@ -128,8 +120,6 @@ fn a_claim_without_a_readable_lease_has_run_out() {
     }
 }
 
-/// The record reads an entry that isn't an object as one with no fields (its tests); the entry itself is an object
-/// (serde reads a list as a struct's fields in order: one whose values it can't read is none of them)
 #[test]
 fn an_entry_is_read_from_an_object_only() {
     for stored in [json!("x"), json!(3), json!(null)] {
@@ -174,11 +164,9 @@ fn a_field_of_another_type_reads_as_absent() {
         [None; 3]
     );
     assert_eq!(written(&claim), json!({}));
-    // A text that isn't a time reads as absent too
     let odd = json!({"claimed_at": "soon", "renewed_at": "2026-05-01"});
     let claim: Claim = read(&odd);
     assert_eq!((claim.claimed_at(), claim.renewed_at()), (None, None));
-    // So does a text that is no task's ID, no branch's name or no working copy's folder, and doctor names each
     let odd = json!({"task": "-x", "agent": "claude:a", "branch": "a..b", "worktree": ""});
     let claim: Claim = read(&odd);
     assert_eq!(
@@ -216,7 +204,6 @@ fn an_entry_atm_wrote_is_written_back_byte_for_byte() {
         serde_json::to_string(&serde_json::from_str::<WaitingEntry>(&text).unwrap()).unwrap(),
         text
     );
-    // In its fields' order, without an empty list
     let older = r#"{"task":"T-3","answers":[],"command":"approve"}"#;
     assert_eq!(
         serde_json::to_string(&serde_json::from_str::<Resolution>(older).unwrap()).unwrap(),
@@ -321,7 +308,6 @@ fn a_waiting_entry_is_stored_in_its_fields_order_and_read_by_field() {
         ),
         (Some("/w"), Some("dev"), Some(now(AT)))
     );
-    // Only the questions that are texts a question may be; none when it has no list
     let long = "q".repeat(crate::task::MAX_NOTE + 1);
     let odd: WaitingEntry = read(&json!({"questions": ["a", 1, null, long, "b"]}));
     assert_eq!(texts(odd.questions()), ["a", "b"]);
@@ -368,7 +354,6 @@ fn a_resolution_is_stored_in_its_fields_order_and_read_by_field() {
         (odd.reason(), odd.worktree()),
         (Some(&NoteText::try_from("r").unwrap()), None)
     );
-    // A reason longer than a note reads as none
     let long = json!({"reason": "r".repeat(crate::task::MAX_NOTE + 1)});
     let resolution: Resolution = read(&long);
     assert_eq!(resolution.reason(), None);
@@ -380,7 +365,6 @@ fn a_resolution_is_stored_in_its_fields_order_and_read_by_field() {
     );
 }
 
-/// Each entry by its own fields: `task` is every entry's, `agent` a claim's and not a decision's
 #[test]
 fn every_entry_reads_what_it_cant_read_as_absent_and_writes_only_its_own_fields() {
     let stored = json!({"task": 5, "agent": 5, "custom": 1, "at": "soon"});

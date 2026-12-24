@@ -37,9 +37,7 @@ describe('taskLabel and movedFrom', () => {
     expect(movedFrom(b, 'ATM')).toEqual(['ATM-7']);
     expect(movedFrom({ aliases: ['atm-4', 'T-P1-03', 'T-12', 'ATMX-1', 'ATM-'] }, 'ATM')).toEqual(['atm-4']);
     expect(movedFrom(a, 'ATM')).toEqual([]);
-    // No project key: no moves
     expect(movedFrom(b, undefined)).toEqual([]);
-    // The key is matched as text, not as a pattern
     expect(movedFrom({ aliases: ['A.B-3'] }, 'A.B')).toEqual(['A.B-3']);
     expect(movedFrom({ aliases: ['AxB-3'] }, 'A.B')).toEqual([]);
   });
@@ -139,7 +137,6 @@ describe('references', () => {
         found: { name: 'Library', status: 'in_progress', kind: 'active' },
         address: '/projects/3f2a9c1e?task=LFB-5',
       });
-      // In another workspace that lists it, there
       expect(view(found, 'work').address).toBe('/w/work/projects/lib-w?task=LFB-5');
     });
 

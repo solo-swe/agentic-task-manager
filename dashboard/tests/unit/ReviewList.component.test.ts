@@ -5,9 +5,6 @@ import { offeredReviewSearch } from '../../src/lib/reviews/search.svelte';
 import type { Status } from '$generated/api';
 import { NO_QUERY, type ListQuery, type ReviewEntry } from '../../src/lib/reviews/types';
 
-// The reviews page (lib/reviews/ReviewList.svelte, ATM-574): the list and the query are given; what the user does is
-// reported through the handlers, which are stubs here
-
 const entry = (
   n: number,
   status: Status,
@@ -34,7 +31,6 @@ const entry = (
   waiting: null,
   waiting_since: null,
   listener: null,
-  // atm's word (ATM-714), as its list gives it
   ended: status === 'approved' || status === 'closed',
   ...extra,
 });
@@ -75,7 +71,6 @@ describe('ReviewList', () => {
     expect(within(rows[1] as HTMLElement).getByText('Approved')).toBeTruthy();
   });
 
-  // ATM-593: a row's task keys are links to their tasks, those that are tasks; a click opens the task, not the review
   it('a row’s tasks: a known key a link that opens its task (⌘ a tab of its own), an unknown one text', async () => {
     const open = vi.fn();
     const { onopen, container } = show(
@@ -105,7 +100,6 @@ describe('ReviewList', () => {
       entry(2, 'changes_requested', {}, { needs_you: true }),
       entry(1, 'live', {}, { needs_you: true }),
     ]);
-    // In groups (ATM-610): CR-1 waits for your review, so it is shown first; CR-2, sent back with open comments, after
     expect([...container.querySelectorAll('.needs-you')].map((r) => r.getAttribute('data-review'))).toEqual([
       'CR-1',
       'CR-2',
@@ -116,7 +110,6 @@ describe('ReviewList', () => {
     expect(onopen).toHaveBeenCalledWith('CR-1', false, expect.objectContaining({ needs_you: true }));
   });
 
-  // ATM-611: Poke on a review not decided yet sends a poke; sent, it says so; refused, it says why
   it('a row’s Poke sends a poke for its review, on a review not decided yet only', async () => {
     const onpoke = vi.fn(async (e: ReviewEntry) => (e.review.reference === 'CR-2' ? 'CR-2 is closed' : null));
     const { container } = show(
@@ -139,7 +132,6 @@ describe('ReviewList', () => {
     expect(container.querySelector('.review-poke')).toBeNull();
   });
 
-  // ATM-1157: a review no one listens to is marked; one whose agent listens, or isn't known here, isn't
   it('marks the reviews no one listens to', () => {
     const { container } = show([
       entry(3, 'waiting', {}, { listener: { kind: 'away', actor: 'claude:a' } }),
@@ -153,7 +145,6 @@ describe('ReviewList', () => {
     expect(container.querySelector('.review-unheard')).toHaveTextContent('No one listening');
   });
 
-  // ATM-575: on the overview's list of every project's reviews, each row says its project, and its link is its own
   it('a row of another project’s list says its project, and its link and opening carry the row', async () => {
     const theirs = { ...entry(1, 'waiting'), project: { id: 'p2', name: 'CompMD' } };
     const href = vi.fn((reference: string, e?: ReviewEntry) => `/projects/${e?.project?.id}/reviews/${reference}`);
@@ -164,7 +155,6 @@ describe('ReviewList', () => {
     expect(onopen).toHaveBeenCalledWith('CR-1', false, theirs);
   });
 
-  // ATM-610: unfiltered, the list in groups, each under its heading with its count; any filter, the plain list
   describe('in groups', () => {
     const now = Date.now();
     const ago = (days: number) => new Date(now - days * 86_400_000).toISOString();
@@ -230,7 +220,6 @@ describe('ReviewList', () => {
     await fireEvent.click(link);
     await fireEvent.click(link, { metaKey: true });
     await fireEvent.click(link, { ctrlKey: true });
-    // With its row (ATM-575: on a list of several projects' reviews, a reference names one in each)
     expect(onopen.mock.calls).toEqual([
       ['CR-1', false, one],
       ['CR-1', true, one],
@@ -243,7 +232,6 @@ describe('ReviewList', () => {
     expect(onopen).not.toHaveBeenCalled();
   });
 
-  // ATM-738: the search is the title bar's; the list offers it while shown, the query's text and a way to change it
   it('offers its search while shown: its query’s text, and a search is the query with that text', async () => {
     expect(offeredReviewSearch()).toBeNull();
     const query = { ...NO_QUERY, status: ['open' as const], q: 'names' };
@@ -253,14 +241,12 @@ describe('ReviewList', () => {
     expect(offered.q).toBe('names');
     offered.search('two words');
     expect(onquery).toHaveBeenCalledWith({ ...query, q: 'two words' });
-    // A new query given: the offer reads it
     await rerender({ query: { ...query, q: 'other' } });
     expect(offeredReviewSearch()!.q).toBe('other');
     unmount();
     expect(offeredReviewSearch()).toBeNull();
   });
 
-  // ATM-613: Open is every review not decided yet, the first chip; the statuses narrow it further
   it('Open comes first, standing for every review not decided yet, before each status', () => {
     show([]);
     const chips = [...document.querySelectorAll('.review-chip')];
@@ -300,7 +286,6 @@ describe('ReviewList', () => {
     expect(options('Author')).toEqual(['', 'claude:a', 'claude:b']);
     expect(options('Reviewer')).toEqual(['', 'Ana', 'Bo']);
     expect(options('Task')).toEqual(['', 'ATM-1', 'ATM-2']);
-    // A chosen branch no review listed is on stays a choice
     expect(options('Branch')).toEqual(['', 'dev/2', 'gone']);
     await fireEvent.change(screen.getByRole('combobox', { name: 'Reviewer' }), { target: { value: 'Bo' } });
     expect(onquery).toHaveBeenCalledWith({ ...NO_QUERY, branch: 'gone', reviewer: 'Bo' });
@@ -314,8 +299,6 @@ describe('ReviewList', () => {
     expect(onquery).toHaveBeenCalledWith(NO_QUERY);
   });
 
-  // ATM-617: a review atm can't read is a row of its own, with why and no link, after the others; alone, it is no
-  // empty list
   it('lists a review atm can’t read as a row of its own, after the others: its reference, why, no link', () => {
     const unreadable = [{ folder: 'CR-13-3b8e', reference: 'CR-13', problem: 'no status frozen' }];
     const { container, unmount } = show([entry(2, 'waiting')], { ...NO_QUERY }, { unreadable });

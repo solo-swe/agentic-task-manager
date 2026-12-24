@@ -1,10 +1,3 @@
-//! A page of one collection's tasks from sidedb's index (ATM-1252), on the page lens's fields ([`schema::page_lens`]):
-//! filtered, counted, counted by kind, ordered and cut by sidedb's queries, answered only when the answer is exactly
-//! atm-lib's. A filter or order sidedb can't answer exactly answers none, and atm-lib pages the tasks in memory:
-//! `Phase`'s order; a rank not written yet (an item from before the page lens, until its next write); a sprint written
-//! in another case than the project's, or one it doesn't have (atm-lib matches sprints in any case, and counts an
-//! unknown one as the backlog); readiness while a to-do task's is the rules' ([`schema::READY_UNSURE`]).
-
 use atm_common::task_page::{ListCount, TaskOrder};
 use atm_common::{Collection, Kind, KindCounts, Result, TaskId, Vocabulary};
 use sidedb::{CountQuery, Database, Items, LoroSqliteDatabase, Order, Query, Scalar};
@@ -12,7 +5,6 @@ use sidedb::{CountQuery, Database, Items, LoroSqliteDatabase, Order, Query, Scal
 use super::{failed, schema};
 use crate::page_query::{ElementFilter, TaskIdPage, TaskPageQuery};
 
-/// A query of `collection`'s tasks: an item without a collection is the tasks' (an earlier atm's).
 fn of_collection(collection: Collection) -> Query {
     let task = Query::kind(schema::TASK);
     match collection {
@@ -24,7 +16,6 @@ fn of_collection(collection: Collection) -> Query {
     }
 }
 
-/// `query` keeping a task with any of `filter`'s values in `field` (each as `text` spells it), or none with its `none`.
 fn elements<T>(
     query: Query,
     field: &str,
@@ -48,7 +39,6 @@ fn elements<T>(
     query.is_in(field, values)
 }
 
-/// The kinds a count by the status's kind gives, and how many tasks have none.
 fn kinds_of(counted: &[sidedb::ValueCount]) -> (KindCounts, ListCount) {
     let mut kinds = KindCounts::default();
     let mut without = 0;
@@ -66,7 +56,6 @@ fn kinds_of(counted: &[sidedb::ValueCount]) -> (KindCounts, ListCount) {
     (kinds, ListCount::of_len(without))
 }
 
-/// The task IDs atm knows `items` by, in their order.
 fn task_ids(items: &[sidedb::Item]) -> Vec<TaskId> {
     items
         .iter()
@@ -77,8 +66,6 @@ fn task_ids(items: &[sidedb::Item]) -> Vec<TaskId> {
         .collect()
 }
 
-/// The page `query` asks of `db`'s tasks, its collection's vocabulary `vocabulary`; none when sidedb can't answer it
-/// exactly (the module's list).
 pub(super) fn task_page(
     db: &LoroSqliteDatabase,
     vocabulary: &Vocabulary,
@@ -121,9 +108,6 @@ pub(super) fn task_page(
     answered.transpose()
 }
 
-/// Whether sidedb's answer to `query` on `base`'s tasks is atm-lib's exactly (the module's list): every rank written
-/// where the priority counts, no to-do task whose readiness is the rules' where readiness counts, and every sprint
-/// written as the project names it where a sprint counts.
 fn exact(
     db: &LoroSqliteDatabase,
     base: &Query,
@@ -161,8 +145,6 @@ fn exact(
     Ok(true)
 }
 
-/// `base` with `query`'s filters; none when no task can match (only priorities the vocabulary doesn't list, which are
-/// no task's effective one).
 fn filtered(base: Query, vocabulary: &Vocabulary, query: &TaskPageQuery) -> Option<Query> {
     let mut q = base;
     if let Some(sprints) = &query.sprints {
@@ -218,7 +200,6 @@ fn filtered(base: Query, vocabulary: &Vocabulary, query: &TaskPageQuery) -> Opti
     Some(q)
 }
 
-/// The page's tasks of `ordered`: from the start's position (the IDs before it read), as many as its size.
 fn page_ids(
     db: &LoroSqliteDatabase,
     ordered: &Query,

@@ -1,7 +1,3 @@
-//! `inbox_asked` called as the page calls it, from a mock app whose state is an atm of memory parts (a project keyed
-//! `APP`): nothing asked of a project alone, and an unknown workspace its error. What it reads across projects is
-//! atm-lib's.
-
 use atm_lib::runtime::MemoryRuntime;
 use serde_json::json;
 use tauri::Manager;
@@ -17,7 +13,6 @@ fn fixture() -> MemoryRuntime {
     ))
 }
 
-/// Asked of you: none here, for a project known by its name
 #[test]
 fn nothing_is_asked_of_a_project_alone() {
     let atm = fixture();

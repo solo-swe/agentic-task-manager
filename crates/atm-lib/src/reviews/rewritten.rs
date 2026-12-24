@@ -1,8 +1,3 @@
-//! A rewrite found as a round is added (ADR-018 §4.6, C10, ATM-1131): the round before ended at a commit that is no
-//! longer an ancestor of the new round's, so history was rewritten between them (a rebase, an amend, a squash). The
-//! old commits are paired with the new ones by [`code_review::rewrite_map`], from the review's baseline, the commit
-//! both still share, so the chains on the old commits move to the new ones before the round is kept.
-
 use atm_common::{ObjectId, Result};
 use atm_review::code_review::{self, CommitId, CommitOwners, CommitSpan, Rewrite};
 use atm_vcs::VersionControl;

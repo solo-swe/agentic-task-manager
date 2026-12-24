@@ -1,7 +1,3 @@
-//! How many of a set of tasks have each status kind: what a sprint's or a release's listing shows beside it. Served as
-//! a map of the kinds some task has, in [`Kind::ALL`]'s order (`{"todo": 2, "done": 5}`); a kind no task has is left
-//! out, so a set of no tasks is `{}`.
-
 use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 
@@ -10,7 +6,6 @@ use crate::Kind;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct KindCounts([usize; Kind::ALL.len()]);
 
-/// The kind's place in [`Kind::ALL`].
 fn place(kind: Kind) -> usize {
     match kind {
         Kind::Todo => 0,

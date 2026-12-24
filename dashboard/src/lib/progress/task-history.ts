@@ -1,6 +1,3 @@
-// The progress tab's and the activity chart's own read (ATM-1232): each task as atm serves it for them, its graph node
-// with its times, review rounds, blocks, work, who finished it and how it ended, rather than every task loaded into the
-// page (and its archive). The charts, the search and the filters read a node as a task holding only those fields.
 import type { HistoryNode, TaskHistory } from '$generated/api';
 import { browserFetch, historyUrl, type Fetch } from '../api/http';
 import { nodeTask } from '../graph/task-graph';

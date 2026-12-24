@@ -10,7 +10,6 @@ fn tid(id: &str) -> TaskId {
     TaskId::parse(id).unwrap()
 }
 
-/// An atm whose `p1` holds T-1, to do, named `One`, labeled `a`; a project opened in it is worked on by `actor`
 fn atm() -> MemoryRuntime {
     let task = serde_json::from_value(json!(
         {"id": "T-1", "name": "One", "status": "todo", "type": "feature", "labels": ["a"]}
@@ -47,20 +46,17 @@ fn status(atm: &MemoryRuntime) -> String {
     task(atm).status().unwrap().to_string()
 }
 
-/// ATM-1244's case: undo of a rename keeps a later status change, made by another command since
 #[test]
 fn undo_of_a_rename_keeps_a_later_status_change() {
     let atm = atm();
     rename(&atm, "Renamed");
     change_task_status(&mut opened(&atm), &StatusCommand::Start, &tid("T-1"), None).unwrap();
-    // The start is the task's last change: it is taken back first, by a release
     let undone = undo_task(&mut opened(&atm), &tid("T-1")).unwrap();
     assert_eq!(undone.kind, ChangeKind::Status(Command::Start));
     assert_eq!(status(&atm), "todo");
     let undone = undo_task(&mut opened(&atm), &tid("T-1")).unwrap();
     assert_eq!(undone.kind, ChangeKind::Edit);
     assert_eq!(task(&atm).name(), Some("One"));
-    // Nothing left
     assert!(matches!(
         undo_task(&mut opened(&atm), &tid("T-1")),
         Err(Error::NotFound(_))
@@ -92,7 +88,6 @@ fn an_edit_is_taken_back_field_by_field_and_made_again() {
         (task(&atm).name(), labels(&atm)),
         (Some("Renamed"), vec!["b".to_string()])
     );
-    // Redone, it can be undone again; nothing is left to redo
     assert!(matches!(
         redo_task(&mut opened(&atm), &tid("T-1")),
         Err(Error::NotFound(_))
@@ -105,7 +100,6 @@ fn an_edit_is_taken_back_field_by_field_and_made_again() {
 fn a_field_set_again_since_is_refused_never_written_over() {
     let atm = atm();
     rename(&atm, "Renamed");
-    // The name set again, outside atm's commands (another machine's change): the store alone
     let mut project = opened(&atm);
     project
         .change(|work| {
@@ -133,14 +127,12 @@ fn a_status_change_goes_through_the_rules_and_one_without_a_way_back_stops_the_u
         commit: None,
     };
     change_task_status(&mut opened(&atm), &done, &tid("T-1"), None).unwrap();
-    // Done has no command back: refused, and the start before it isn't reached
     let refused = undo_task(&mut opened(&atm), &tid("T-1"));
     assert!(
         matches!(&refused, Err(Error::Refused(m)) if m.contains("(done) can't be undone")),
         "{refused:?}"
     );
     assert_eq!(status(&atm), "done");
-    // A skip is taken back by a reopen
     let atm = self::atm();
     let skip = StatusCommand::Skip {
         resolution: SkipResolution::Obsolete,
@@ -149,7 +141,6 @@ fn a_status_change_goes_through_the_rules_and_one_without_a_way_back_stops_the_u
     change_task_status(&mut opened(&atm), &skip, &tid("T-1"), None).unwrap();
     undo_task(&mut opened(&atm), &tid("T-1")).unwrap();
     assert_eq!(status(&atm), "todo");
-    // The rules judge it: started since by another command, the reopen's skip can't be made again from in progress
     change_task_status(&mut opened(&atm), &StatusCommand::Start, &tid("T-1"), None).unwrap();
     assert!(
         redo_task(&mut opened(&atm), &tid("T-1")).is_err(),

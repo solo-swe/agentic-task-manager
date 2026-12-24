@@ -1,7 +1,4 @@
 <script lang="ts">
-  // A project's page: its views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2), Kanban, Task
-  // List, Dependencies, …, with no items above them; the panel of the one shown under them. The tabs are those the
-  // user's project view shows, in their order (ATM-903, §5.1); a link to another shows it last, visiting (§2.3)
   import { tabEntry, type ViewId } from '../tabs';
   import { availableView, featureOn, rowOf, tabFeature } from '../customization';
   import { customization, keepTab as keep } from '../customization.svelte';
@@ -25,15 +22,12 @@
   import TimelinePage from '../timeline/TimelinePage.svelte';
 
   const view = $derived(dashboard.tab);
-  // The tabs of features turned off are left out (ATM-964); a link to one still visits it
   const row = $derived(rowOf(availableView(customization.value, 'project', customization.value.project_view), view));
   const tabs = $derived(row.tabs.map((id) => tabEntry('project', id)));
   const keepTab = (tab: ViewId) => keep('project', tab);
-  /** The project's code reviews waiting on the user (ATM-606), from its summary: the Code Reviews item's badge */
   const reviewsForYou = $derived(reviewsWaiting(dashboard.projects.find((p) => p.id === dashboard.projectId)));
   const shownProject = $derived(dashboard.projects.find((p) => p.id === dashboard.projectId));
   const badges: Partial<Record<ViewId, { count: number; says: string; id: string }>> = $derived({
-    // The Inbox: its items waiting, and the questions waiting on you (ATM-812, docs/inbox-replies-design.md §4)
     inbox: {
       count: inboxBadge(shownProject),
       says: inboxQuestions(shownProject)
@@ -48,17 +42,12 @@
     },
   });
 
-  // The address is the source of truth (FR-2.2): selecting a tab writes it, back/forward and links read it
-  // (state.svelte.ts onNavigate)
   const selectView = (next: ViewId) => next !== view && dashboard.selectTab(next);
 
-  // The project's clashes for the cards and the details (ATM-1233), asked again with each change atm tells of
   $effect(() => {
     void dashboard.loadedAt;
     if (dashboard.loaded) void clashSource.show(dashboard.projectId);
   });
-  // The project's graph asked ahead of its tab's first visit, once the page is idle (ATM-1238): the tab draws it
-  // without waiting on atm, and asks for it again while shown; never for a project whose view has no Dependencies tab
   $effect(() => {
     const project = dashboard.projectId;
     if (!dashboard.loaded || !project || !row.tabs.includes('graph')) return;
@@ -67,8 +56,6 @@
     const idle = requestIdleCallback(ask, { timeout: 1000 });
     return () => cancelIdleCallback(idle);
   });
-  // The List's facets and pages (ATM-1235), which the Filters' counts read too: the filters on, asked again with each
-  // change atm tells of
   const listAsk = $derived(
     listQuery({
       filters: dashboard.view.filters,
@@ -79,7 +66,6 @@
       collection: dashboard.collection,
     }),
   );
-  // Before the render: a project shown lately comes back as it was left, never empty first (T-525)
   $effect.pre(() => {
     const project = dashboard.projectId;
     void listSource.show(

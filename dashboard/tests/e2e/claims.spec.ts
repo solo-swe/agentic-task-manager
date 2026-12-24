@@ -1,7 +1,5 @@
 import { expect, openDashboard, test } from './helpers';
 
-// Claims come from the claims.json snapshot `atm` writes next to tasks.json. T-005 is the in-progress task of the
-// standard fixture.
 const minutesFromNow = (m: number) => new Date(Date.now() + m * 60_000).toISOString().replace(/\.\d+Z$/, 'Z');
 const claim = (task: string, overrides: Record<string, unknown> = {}) => ({
   task,
@@ -33,11 +31,8 @@ test.describe('claims', () => {
     await expect(page.locator('#detail-claim')).toContainText('/work/proj-2');
   });
 
-  // An expired lease is atm's to leave out (ATM-724: the claims route serves the claims held by atm's clock, tested in
-  // atm-lib and the route); the fixture plays atm's answer, so it serves none here
   test('a claim on a task that is not in progress is not shown', async ({ page, tasksServer }) => {
     tasksServer.claims([claim('T-006')]);
-    // The List's cards (built only while it is shown, T-525)
     await openDashboard(page, tasksServer, 'standard', { tab: 'list' });
     await expect(page.locator('.task-card')).toHaveCount(12);
     await expect(page.locator('.task-claim')).toHaveCount(0);

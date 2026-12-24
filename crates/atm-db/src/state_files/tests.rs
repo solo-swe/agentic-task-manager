@@ -1,6 +1,3 @@
-//! A state file is config: read as none when it isn't there, refused when it isn't config, written whole; an earlier
-//! atm's JSON file is moved to it once, or moved aside when it can't be read.
-
 use super::{config_or_default, move_to_config, read_config, write_config};
 use atm_common::ConfigValues;
 use atm_common::test_dir::TestDir;

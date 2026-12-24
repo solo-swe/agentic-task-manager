@@ -1,7 +1,3 @@
-// A workspace's right-click items (ATM-843, ATM-884): a mark at the sidebar's bottom, or a workspace in its `⋯`. Shown
-// by the app's own right-click menu (ui/AppContextMenu.svelte, lib/context-menus.ts), so it looks and works as every
-// other right-click menu: Edit workspace… (the Workspaces screen, on it), Move left / right (a place along the
-// switcher's order), Delete workspace… (the screen, asking; never `default`).
 import type { MenuItem } from '../context-menus';
 import { stepOrder } from '../workspace-screen';
 

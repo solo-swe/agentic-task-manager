@@ -4,31 +4,19 @@
   import { compactAt } from '../scroll';
   import HintScroll from './HintScroll.svelte';
 
-  // A modal dialog (About, Help, What's new), on Bits UI's (T-431): focus moves into it and stays there while it is
-  // open, and back to whatever opened it; Escape and a click outside close it; the page under it doesn't scroll. It
-  // stays in the page while closed (the overlay's `open` class shows it), as the dashboard's other panels do.
-
   interface Props {
-    /** Prefix for the element IDs: `<id>-overlay`, `<id>-panel`, and `<id>-body` for a scrolling one */
     id: string;
     title: string;
     open: boolean;
     onclose: () => void;
     children: Snippet;
-    /**
-     * A long dialog (Help, What's new): its title stays, with a hairline under it, and the content scrolls below it
-     * without a scrollbar, the hints counting these items (a selector) above and below. Once the content has
-     * scrolled, the title compacts, as the dashboard's title bar does.
-     */
     scrollItem?: string;
-    /** Where the focus goes when it opens, when not to its close button (a box to type in at once: the quick add) */
     focus?: () => HTMLElement | undefined;
   }
 
   let { id, title, open, onclose, children, scrollItem, focus }: Props = $props();
 
   let closeButton = $state<HTMLButtonElement>();
-  /** The content has scrolled: the title compacts */
   let scrolled = $state(false);
 </script>
 

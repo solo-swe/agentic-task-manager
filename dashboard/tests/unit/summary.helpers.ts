@@ -1,5 +1,3 @@
-// A project's summary as the server sends it (atm-lib's ProjectSummary, ATM-1197): every field, for a project with
-// nothing going on; a test changes what it is about.
 import type { Board, BoardColumn, NeedsYouCounts, ProjectSummary } from '$generated/api';
 
 const column = (): BoardColumn => ({ count: 0, cards: [] });

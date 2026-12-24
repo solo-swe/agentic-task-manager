@@ -42,18 +42,6 @@
     type ZoomViewer,
   } from '../zoom';
 
-  // The document viewer (docs/compmd-viewer-design.md §2, §6): a window over the details panel showing a file of the
-  // project, as CompMD renders the document atm wraps it in. It moves by its title bar and resizes from its corner,
-  // keeps where it was, and on a narrow window fills it. What is open is in the URL hash (#doc=), so Back, a link and
-  // Reload work; the file is asked for again on the dashboard's refresh, a 304 while it is unchanged.
-  //
-  // A component of its own (docs/code-review-design.md §3.1, ATM-571): it reads no dashboard state. Whoever shows it
-  // passes what is open (`ref`), where the files come from (`source`; none, nothing to show), when to ask again
-  // (`refresh`), the page's style, and what Back, Close and a link to another document do.
-  //
-  // As a page (`page`, ATM-805's sibling ATM-806: /projects/<id>/documents/<path>, docs/tab-focused-layout-design.md
-  // §5.3): the same parts at the page's width, in the page's place, with no window around them (nothing to move,
-  // resize or close; Back leaves it, and Escape closes only the find bar and the contents)
   let {
     source,
     ref,
@@ -71,16 +59,12 @@
     ref: DocumentRef | null;
     refresh: DocumentRefresh;
     docStyle?: string;
-    /** Shown as the document's own page rather than a window */
     page?: boolean;
-    /** The window's link to the document's own page, when it has one */
     pageHref?: string | null;
     onback: () => void;
     onclose: () => void;
     onopen: (ref: DocumentRef) => void;
-    /** The link to the document's page was followed (in place; a click with ⌘ or Ctrl is the link's own) */
     onopenpage?: (e: MouseEvent) => void;
-    /** Draws the title bar (given) where the host wants it: the app's title bar, tab-focused (ATM-830) */
     titleHost?: Snippet<[Snippet]>;
   } = $props();
 
@@ -90,23 +74,18 @@
   let error = $state<{ kind: DocumentError; message: string } | null>(null);
   let loading = $state(false);
   let validators: Validators | undefined;
-  /** The source and path the shown document is of */
   let shownKey = '';
   const keyOf = (from: DocumentSource | null, path: string | undefined) => `${from?.id}\u0000${path}`;
-  // Only the latest ask's answer is shown, and only while its file is open (ATM-675): not another file's, nor an
-  // older poll's that came last
   const loads = latest(() => keyOf(source, ref?.path));
 
   async function load(key: string, from: DocumentSource, path: string, poll: boolean) {
     askedAt = Date.now();
     const ask = loads.ask();
     const result = await from.load(path, poll ? validators : undefined).finally(() => ask.done());
-    if (!ask.current(key)) return; // another file was opened meanwhile, or a newer answer is on its way
+    if (!ask.current(key)) return;
     loading = false;
     if (result.unchanged) return;
     if ('error' in result) {
-      // A poll that fails keeps what is shown; a first load says what happened, and so does a poll that came in its
-      // place (the first load's answer was dropped for it) with nothing shown yet
       if (!poll || !doc || result.error !== 'failed') {
         doc = null;
         error = { kind: result.error, message: result.message };
@@ -115,13 +94,10 @@
     }
     validators = result.validators;
     error = null;
-    // The same document again (the app's reloads answer it whole, never "unchanged"): what is shown stays, so the
-    // page isn't drawn again and its line numbers don't blink at each change in the project (Hakan, CR-228)
     if (poll && doc && JSON.stringify(doc) === JSON.stringify(result.document)) return;
     doc = result.document;
   }
 
-  // A file opened: load it (what was shown goes, so a stale file never shows under the new name)
   $effect(() => {
     if (!open || !ref || !source) return;
     const key = keyOf(source, ref.path);
@@ -134,12 +110,10 @@
     void load(key, source, ref.path, false);
   });
 
-  // Closed: the next open starts afresh
   $effect(() => {
     if (!open) shownKey = '';
   });
 
-  // Kept current as the dashboard refreshes: a conditional request, 304 while the file is unchanged
   $effect(() => {
     const every = refresh.every;
     if (!open || !ref || !source || every === null) return;
@@ -150,10 +124,6 @@
     return () => clearInterval(timer);
   });
 
-  // Where the page is live (the app, T-506, and the browser, ATM-1213), atm watching the project's data rather than
-  // every file: asked for again each time the dashboard reloads (a change in the project, the window regaining focus,
-  // the Reload button). Only a reload started after the document was last asked for: one started before it, or a
-  // navigation's load, asks nothing again
   let askedAt = 0;
   $effect(() => {
     const at = refresh.reloadedAt;
@@ -161,38 +131,21 @@
     void load(keyOf(source, ref.path), source, ref.path, true);
   });
 
-  /** The document's first heading as CompMD drew it (ATM-1017): its expressions evaluated, `{{md.doc.title}}` the
-   * title its frontmatter gives, so whatever CompMD can put in a heading shows here as it does on the page */
   let drawnTitle = $state<{ path: string; text: string } | null>(null);
-  // Until it is drawn, the heading as written (or the file's name)
   const title = $derived(
     doc ? (drawnTitle?.path === doc.path ? drawnTitle.text : documentTitle(doc)) : (ref?.path.split('/').pop() ?? ''),
   );
-  // Open on GitHub (or the project's host), as the source says
   const repoFile = $derived(doc && ref && source ? source.repositoryLink(doc, ref) : null);
 
-  /** A project file's address as the source gives it: the document's relative images load from it, resolved from its
-   * folder (V5, ATM-898) */
   const imageUrl = (path: string): string | null => source?.imageUrl(path) ?? null;
 
-  /** A file of the project as text, as the source reads it (the working copy, or a review's revision): what a
-   * document's frontmatter names (its data, the documents it imports; ATM-1070). Null for one it can't read, or that
-   * has no text (an image, a binary file) */
   const readText = async (path: string): Promise<string | null> => (source ? textOf(source, path) : null);
 
-  // A code or text file's lines (V2a): CompMD renders it as one code block, its lines never wrapping, so the gutter
-  // numbers them at the block's top and line height, measured after each render and on resize. A Markdown document's
-  // come from CompMD (T-406): every source line, where CompMD drew it (its origins and the view's lines(), CompMD
-  // 0.5.0), and the lines that draw nothing in the gaps between (gutterRows), measured again each time the page's
-  // layout moves.
   let pageEl = $state<HTMLElement>();
   let lineLayout = $state<{ top: number; lineHeight: number; fontSize: number } | null>(null);
-  /** A Markdown document's gutter: a row per line (or per lines sharing a visual line), in the page's coordinates */
   let rows = $state.raw<GutterRow[]>([]);
-  /** Where a Markdown document's lines were drawn, in the page's coordinates */
   let drawnLines = $state.raw<DrawnLine[]>([]);
 
-  /** Where the page drew a Markdown document's lines, and its margin's rows (DocumentPage places them, ATM-645) */
   function placedOn(placed: { drawn: DrawnLine[]; rows: GutterRow[] }) {
     if (doc?.kind !== 'markdown') return;
     if (JSON.stringify(placed.drawn) !== JSON.stringify(drawnLines)) drawnLines = placed.drawn;
@@ -201,14 +154,11 @@
   }
 
   const inLink = (from: number, to: number) => !!ref?.lines && from <= ref.lines[1] && to >= ref.lines[0];
-  /** The gutter's rows a `:L<n>-L<m>` link names */
   const markedRows = $derived(ref?.lines ? rows.filter((r) => inLink(r.from, r.to)) : []);
-  /** The boxes of the text of exactly those lines: what CompMD drew from them */
   const markedRects = $derived(
     ref?.lines ? drawnLines.filter((l) => inLink(l.line, l.line)).flatMap((l) => l.rects) : [],
   );
 
-  // Another file: its own lines, once CompMD has drawn it; another link into the same file scrolls to its lines
   const docPath = $derived(ref?.path);
   $effect(() => {
     void docPath;
@@ -221,7 +171,6 @@
     if (markedRows.length) untrack(scrollToMarkedRows);
   });
 
-  /** `#L<n>` in a Markdown document: its first line a little below the window's top (once) */
   function scrollToMarkedRows() {
     if (!ref?.lines || !pageEl || !markedRows.length) return;
     const key = `${ref.path}:${ref.lines.join('-')}`;
@@ -230,11 +179,8 @@
     const body = pageEl.closest('.doc-body');
     body?.scrollTo({ top: Math.max(0, pageTopIn(body) + markedRows[0].top * (zoom / 100) - 48) });
   }
-  /** The file and lines last scrolled to, so a refresh doesn't scroll again */
   let scrolledTo = '';
 
-  /** `#<heading>`: once the document is drawn, its heading with that slug at the window's top (once per file and
-   * heading) */
   function scrollToHeading() {
     if (!ref?.heading || !pageEl) return;
     const key = `${ref.path}#${ref.heading}`;
@@ -251,8 +197,6 @@
     });
   }
 
-  /** `#:~:text=…`: once the document is drawn, the first match marked (the CSS Custom Highlight API: CompMD's page
-   * isn't changed) and scrolled to, once per file and fragment; no match, a note saying so (T-391) */
   let fragmentMissing = $state(false);
   const FRAGMENT_HIGHLIGHT = 'atm-doc-fragment';
   function showTextFragment() {
@@ -272,7 +216,6 @@
     const box = range.getBoundingClientRect();
     if (body) body.scrollTo({ top: Math.max(0, box.top - body.getBoundingClientRect().top + body.scrollTop - 64) });
   }
-  /** The mark goes at the next click, and with the file */
   function clearTextFragment() {
     if (typeof CSS !== 'undefined' && 'highlights' in CSS) CSS.highlights.delete(FRAGMENT_HIGHLIGHT);
   }
@@ -283,13 +226,9 @@
     }
   });
 
-  // The contents (T-402): a Markdown document's headings, h1 to h3, read from what CompMD rendered (atm renders
-  // nothing), again after each render; shown only for two or more. The list stays hidden until the faint button is
-  // hovered or focused, and hides again after a pick, when the pointer leaves, or on Escape.
   type TocEntry = { level: number; text: string; el: HTMLElement };
   let toc = $state.raw<TocEntry[]>([]);
   let tocOpen = $state(false);
-  /** The heading of the section being read */
   let tocCurrent = $state(-1);
   let tocEl = $state<HTMLElement>();
 
@@ -311,7 +250,6 @@
     }
   }
 
-  /** The section being read: the last heading at or above the top of the window */
   function followSection() {
     const body = pageEl?.closest('.doc-body');
     if (!body || !toc.length) return;
@@ -333,7 +271,6 @@
     tocOpen = false;
   }
 
-  /** Up and down move between the entries; Escape closes the list (before the viewer sees it) */
   function onTocKeys(e: KeyboardEvent) {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const entries = [...(tocEl?.querySelectorAll<HTMLElement>('.doc-toc-list button') ?? [])];
@@ -355,15 +292,12 @@
     }
     const style = getComputedStyle(code);
     const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.6;
-    // The code is a block (app.css), so its top is its first line's; in the page's own pixels (the boxes are the
-    // screen's, the page drawn at its zoom, ATM-864)
     const top = (code.getBoundingClientRect().top - pageEl.getBoundingClientRect().top) / (zoom / 100);
     const next = { top, lineHeight, fontSize: parseFloat(style.fontSize) };
     if (JSON.stringify(next) !== JSON.stringify(lineLayout)) lineLayout = next;
     scrollToLines();
   }
 
-  /** `#L<n>`: once the lines are laid out, scroll them a little below the window's top (once per file and lines) */
   function scrollToLines() {
     if (!ref?.lines || !lineLayout || !pageEl) return;
     const key = `${ref.path}:${ref.lines.join('-')}`;
@@ -392,9 +326,7 @@
     };
   });
 
-  /** The document has scrolled: the title bar compacts, as the dashboard's and the dialogs' do (lib/scroll.ts) */
   let scrolled = $state(false);
-  // Another file opens at its top, with the full title bar
   $effect(() => {
     if (ref?.path) scrolled = false;
   });
@@ -413,10 +345,8 @@
     }
   }
 
-  // Where it is and how big: kept per browser, inside the window
   let width = $state(window.innerWidth);
   let height = $state(window.innerHeight);
-  // A page is never a window: nothing to place, move or resize
   const narrow = $derived(page || width < VIEWER_NARROW);
   const stored = getPref('documentViewer', null);
   let geometry = $state<ViewerGeometry>(
@@ -429,7 +359,6 @@
     setPref('documentViewer', { ...placed });
   }
 
-  // Moving by the title bar, and resizing from the corner: the pointer is captured until it is let go
   let drag: { kind: 'move' | 'resize'; x: number; y: number; from: ViewerGeometry } | null = null;
 
   function startDrag(e: PointerEvent, kind: 'move' | 'resize') {
@@ -456,7 +385,6 @@
   }
 
   const STEP = 16;
-  /** Arrows on the focused title bar move it; with Shift (or on the corner grip), they resize it */
   function onKeys(e: KeyboardEvent, resize: boolean) {
     if (narrow) return;
     const delta = { ArrowLeft: [-STEP, 0], ArrowRight: [STEP, 0], ArrowUp: [0, -STEP], ArrowDown: [0, STEP] }[e.key] as
@@ -471,9 +399,6 @@
     save();
   }
 
-  // Escape is the viewer's Back, before the details panel under it sees it
-  // Find in the document (ATM-794): ⌘F (Ctrl+F) while the viewer is open; the matches in what CompMD drew, marked
-  // (lib/find.ts) and gone to in the viewer's own scrolling
   let finding = $state(false);
   let findQuery = '';
   let found = $state.raw<Range[]>([]);
@@ -485,7 +410,6 @@
     foundAt = found.length ? 0 : -1;
     showFound();
   }
-  /** The match shown marked, and in view: scrolled to only when it is out of it */
   function showFound() {
     markMatches(found, foundAt);
     const range = found[foundAt];
@@ -496,7 +420,6 @@
     body.scrollTo({ top: Math.max(0, box.top - view.top + body.scrollTop - view.height / 3) });
   }
   function stepFound(step: 1 | -1) {
-    // Drawn again since (a refresh, another file): found again, from the same place
     if (found.some((r) => !r.startContainer.isConnected)) {
       const at = foundAt;
       search(findQuery);
@@ -505,8 +428,6 @@
     foundAt = stepped(foundAt, found.length, step);
     showFound();
   }
-  // Print / Save as PDF (ATM-909): this viewer's document alone, as CompMD drew it, through the system's print dialog
-  // (documents/print.ts; in the app its own command, as WKWebView prints nothing for the page)
   function print() {
     const viewer = pageEl?.closest<HTMLElement>('.doc-viewer');
     if (!viewer) return;
@@ -523,10 +444,8 @@
   });
 
   function onKeydownCapture(e: KeyboardEvent) {
-    // A page under a task's details or a dialog leaves the keys to them
     if (page && document.querySelector('#detail-overlay.open, [role="dialog"][data-state="open"]')) return;
     if (open && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
-      // The viewer's find, never the browser's (it doesn't reach CompMD's frames) nor the page's under it
       e.preventDefault();
       e.stopImmediatePropagation();
       if (finding) document.querySelector<HTMLInputElement>('#find-input')?.select();
@@ -535,7 +454,6 @@
     }
     const zoomed = open ? zoomKey(e, zoom) : null;
     if (zoomed !== null && !(e.target as Element | null)?.closest?.('input, textarea') && zoomFocused()) {
-      // The document's zoom, not the browser's (which would grow the whole dashboard)
       e.preventDefault();
       e.stopImmediatePropagation();
       setZoom(zoomed);
@@ -545,29 +463,22 @@
     e.stopImmediatePropagation();
     e.preventDefault();
     if (finding) {
-      closeFind(); // the find bar first, then the contents, then the viewer
+      closeFind();
       return;
     }
     if (tocOpen) {
-      tocOpen = false; // the contents first, then the viewer
+      tocOpen = false;
       return;
     }
-    // A page isn't closed by Escape: the window's Back only
     if (!page) onback();
   }
 
-  // Zoom (ATM-864): the page as a whole, as a print layout zooms, its text laid out as at 100% (a transform), from 50%
-  // to 200% by the title bar's buttons or ⌘+ / ⌘− / ⌘0 (Ctrl+ elsewhere) while the document has focus, or fitted to the
-  // viewer: its width, or the whole page. Larger than the viewer, the page scrolls both ways (pan), and a drag on the
-  // desk around it pans too. Kept for the window and for a document's page, each its own
   const zoomViewer = $derived<ZoomViewer>(page ? 'page' : 'panel');
   let ownZoom = $state(untrack(() => storedZoom(page ? 'page' : 'panel')));
   let fit = $state<ZoomFit | null>(untrack(() => storedFit(page ? 'page' : 'panel')));
-  /** The viewer's room for the page (the body inside its margins), and the page's size at 100% */
   let room = $state({ width: 0, height: 0 });
   let natural = $state({ width: 0, height: 0 });
   const zoom = $derived(fit ? fitZoom(fit, room, natural) : ownZoom);
-  /** Drawn at another size than its own: the page is scaled, in a frame of the size it is drawn at */
   const scaled = $derived(zoom !== 100 && natural.width > 0);
   function setZoom(level: number) {
     ownZoom = clampZoom(level);
@@ -582,7 +493,6 @@
     storeZoom(zoomViewer, ownZoom);
   }
   let bodyEl = $state<HTMLElement>();
-  /** The room: the body's box inside its padding, as it resizes */
   $effect(() => {
     const el = bodyEl;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -601,8 +511,6 @@
     observer.observe(el);
     return () => observer.disconnect();
   });
-  /** The page at 100%: as wide as the room, up to the paper's own width, or the paper's width when it is fixed (a
-   * Markdown document's, ATM-983); as tall as it lays out (a transform doesn't change that) */
   $effect(() => {
     const el = pageEl;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -618,11 +526,9 @@
     observer.observe(el);
     return () => observer.disconnect();
   });
-  /** Where the page's top is in the body's scrolled content, in the screen's pixels */
   function pageTopIn(body: Element): number {
     return pageEl ? pageEl.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop : 0;
   }
-  // A drag on the desk around the page pans it
   let panning: { x: number; y: number; left: number; top: number } | null = null;
   function startPan(e: PointerEvent) {
     const body = bodyEl;
@@ -644,7 +550,6 @@
     panning = null;
     bodyEl?.releasePointerCapture?.(e.pointerId);
   }
-  /** The keys are the viewer's while the focus is in it, or nowhere in particular (the page's body) */
   function zoomFocused(): boolean {
     const at = document.activeElement;
     return !at || at === document.body || !!at.closest('#doc-viewer, #doc-page');

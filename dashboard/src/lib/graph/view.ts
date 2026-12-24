@@ -1,6 +1,3 @@
-// Pan/zoom math for the dependency graph. A view maps content coordinates to screen pixels:
-// screen = content * k + (x, y).
-
 export interface View {
   k: number;
   x: number;

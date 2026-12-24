@@ -8,9 +8,6 @@ fn now() -> Instant {
     Instant::parse("2026-05-01T08:00:00Z").unwrap()
 }
 
-/// The odd cases: a file without meta, a phase whose ID isn't a number (left out) and one that isn't whole, a phase
-/// whose sprint exists already (SR-8.5: its tasks join it), an entry that isn't a task, a phase with no sprint to go
-/// to; and nothing at all to convert
 #[test]
 fn odd_phases_and_sprints_there_already_are_converted_as_they_can_be() {
     let mut nothing = json!({"tasks": [{"id": "T-1"}]});
@@ -78,7 +75,6 @@ fn phases_become_sprints_named_after_them() {
         document["tasks"][0]["sprint_history"],
         json!([{"sprint": "Setup", "from": "2026-01-01T00:00:00Z"}])
     );
-    // A creation time that isn't one: in the sprint from the migration
     assert_eq!(
         document["tasks"][1]["sprint_history"],
         json!([{"sprint": "Setup (phase 2)", "from": "2026-05-01T08:00:00Z"}])
@@ -89,7 +85,6 @@ fn phases_become_sprints_named_after_them() {
     );
 }
 
-/// An archived task's phase is converted too, and counts toward its sprint being closed
 #[test]
 fn an_archived_tasks_phase_becomes_its_sprint() {
     let mut document = json!({"tasks": []});
@@ -107,8 +102,6 @@ fn task(value: Value) -> Task {
     serde_json::from_value(value).unwrap()
 }
 
-/// The views' copy: the record's and the archive's phases become sprints, and the given record and tasks are left
-/// as they were; a project without phases keeps its tasks as they are
 #[test]
 fn the_planned_copy_has_the_sprints_its_phases_make() {
     let record: ProjectRecord = serde_json::from_value(json!({

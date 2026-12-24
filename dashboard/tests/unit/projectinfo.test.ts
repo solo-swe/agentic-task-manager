@@ -4,7 +4,6 @@ import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
 import { fromServedSprints } from '../../src/lib/sprints';
 import { sprint, vocabulary } from './views';
 
-// Who worked on it is atm's (ATM-722: atm-lib's stats::people, its cases there); the dashboard reads its answer
 describe('actorsOf', () => {
   it('atm’s people as they are, its agents in the panel’s names; nobody before atm answers', () => {
     const people = [{ name: 'Hakan', created: 4, started: 0, completed: 1 }];
@@ -28,8 +27,6 @@ describe('vocabCounts', () => {
       { id: 'unused', label: 'Not used yet' },
     ],
   });
-  // atm's counts (its tally, ATM-1230) of five tasks: T-1 done with ux and zeta, T-2 skipped P0, T-3 to do with ux,
-  // T-4 a chore to do, T-5 parked (a status the vocabulary lacks); every one but T-4 a feature, every one but T-2 P2
   const none = new Map<string, number>();
   const uses = {
     type: new Map([
@@ -54,7 +51,6 @@ describe('vocabCounts', () => {
   const v = vocabCounts(uses, vocab);
 
   it('sprints (T-323): the active, the planned in order, the closed most recent first, with atm’s counts; its backlog', () => {
-    // atm's sprints and backlog (ATM-720): a sprint's tasks but the skipped, the backlog's unfinished tasks
     const model = fromServedSprints({
       sprints: [
         sprint({ id: 'One', state: 'closed', total: 1 }),
@@ -73,7 +69,6 @@ describe('vocabCounts', () => {
       { id: 'One', state: 'closed', count: 1 },
     ]);
     expect(counted.backlog).toBe(1);
-    // Without sprints: none
     expect(v.sprints).toEqual([]);
     expect(v.backlog).toBe(0);
   });

@@ -2,14 +2,9 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './helpers';
 import { ReviewFake, UPDATES } from './review-fake';
 
-// The review page tested where it breaks (ATM-1114, docs/code-reviews-analysis.md §3.11): the page alone, on a fake of
-// the review routes (`review-fake.ts`), each update arriving at the moment the test chooses. A case the page doesn't
-// pass yet is written as it should be, marked `test.fail` with the task that fixes it, never skipped.
-
 const diffOf = (page: Page, path: string) => page.locator(`.diff-view[data-path="${path}"]`);
 const box = (page: Page) => page.locator('.diff-composer textarea');
 
-/** The review open on src/app.rs, a comment half typed on line 40, its caret three letters from the end */
 async function typing(page: Page, fake: ReviewFake) {
   await fake.open('?file=src/app.rs');
   const view = diffOf(page, 'src/app.rs');
@@ -33,13 +28,10 @@ test.describe('the review page while updates arrive (§3.3)', () => {
       await expect(page.locator('.diff-composer-where')).toHaveText(/Line 40/);
       const at = 'Half a thought'.length - 3;
       expect(await caret(page)).toEqual([at, at, true]);
-      // Typing goes on where it was
       await page.keyboard.type('XY');
       await expect(box(page)).toHaveValue('Half a thouXYght');
     });
 
-  // ATM-980: the updates held behind the icon (ATM-1140) shown while the comment is open: the page made again under
-  // it, the box stays on its lines with its text; the caret comes back with a press in the box
   for (const update of UPDATES)
     test(`a comment being typed stays when the updates are shown: ${update.name}`, async ({ page, tasksServer }) => {
       const fake = new ReviewFake(page, tasksServer);
@@ -47,7 +39,6 @@ test.describe('the review page while updates arrive (§3.3)', () => {
       update.make(fake);
       await fake.deliver();
       const icon = page.locator('#review-updates');
-      // Pressed once the poll's answer has drawn it: a look without waiting could come before, and miss it
       if (update.held) await icon.press('Enter');
       await expect(icon).toHaveCount(0);
       await expect(box(page)).toHaveValue('Half a thought');
@@ -59,7 +50,6 @@ test.describe('the review page while updates arrive (§3.3)', () => {
     });
 });
 
-/** Where the reader is: the window's scroll, line 60's place on screen, the file in the address, the open threads */
 async function place(page: Page) {
   const line = diffOf(page, 'src/app.rs').locator('.diff-new').getByRole('button', { name: 'Line 60', exact: true });
   const box = await line.first().boundingBox();
@@ -87,19 +77,16 @@ test.describe('nothing moves while updates arrive (§3.10)', () => {
       const after = await place(page);
       expect(Math.abs(after.line - before.line), 'line 60 stays under the reader’s eyes').toBeLessThan(2);
       expect(after.file).toBe(before.file);
-      // Others' updates are held behind the toast (§3.10): no thread comes or goes until Show
       expect(after.threads).toBe(before.threads);
     });
 });
 
-/** The toast §3.10 holds others' updates behind */
 const toast = (page: Page) => page.getByRole('status').filter({ hasText: 'Click to show them' });
 
 test.describe('the toast (§3.10)', () => {
   test('counts what came, one toast for all of it', async ({ page, tasksServer }) => {
     const fake = new ReviewFake(page, tasksServer);
     await fake.open('?file=src/app.rs');
-    // The page's first read in, before anything changes
     await expect(diffOf(page, 'src/app.rs')).toBeVisible();
     fake.reply('t1', 'c21', 'Because it sums.').reply('t1', 'c22', 'And starts empty.');
     fake.comment('c23', 'src/app.rs', 100, 'And here?').newRound();
@@ -125,8 +112,6 @@ test.describe('the toast (§3.10)', () => {
     await expect(toast(page)).toHaveCount(0);
   });
 
-  // CR-494 c3, c7: the toast goes by itself after five seconds; the icon beside the poke keeps the updates, counted, until
-  // it or the toast is pressed
   test('the toast goes after five seconds; the icon beside the poke keeps them until shown', async ({
     page,
     tasksServer,
@@ -142,7 +127,6 @@ test.describe('the toast (§3.10)', () => {
     await page.clock.runFor(5_500);
     await expect(toast(page)).toHaveCount(0);
     await expect(icon).toHaveText('1');
-    // More comes: the toast again, counting both; the icon shows them
     fake.reply('t1', 'c22', 'And starts empty.');
     await fake.deliver();
     await expect(toast(page)).toContainText('2 new replies');
@@ -153,10 +137,6 @@ test.describe('the toast (§3.10)', () => {
   });
 });
 
-// ATM-982: a reply, a resolve or an edit is shown from atm's answer, which carries the chain it changed: the review isn't
-// read again (its round's diff is what made each action wait). The fake's routes don't change, so a read would take
-// the reply away again
-// ATM-1157: a review no one listens to says so beside its decisions, which stay
 test.describe('no one listening (ATM-1157)', () => {
   test('the review page says no one is listening, and Approve stays', async ({ page, tasksServer }) => {
     const fake = new ReviewFake(page, tasksServer);
@@ -194,7 +174,6 @@ test.describe('a change shown from atm’s answer (ATM-982)', () => {
       },
     });
     const reads = () => tasksServer.reviewRequests.filter((r) => r.startsWith(fake.reference)).length;
-    // In the threads (ATM-1137)
     const chain = page.locator('#review-threads [data-chain="t1"]');
     await chain.getByRole('button', { name: 'Reply' }).click();
     const before = reads();
@@ -207,12 +186,8 @@ test.describe('a change shown from atm’s answer (ATM-982)', () => {
   });
 });
 
-// ATM-982: each action, from its key to its result painted, within the interaction budget (performance.spec.ts's:
-// 200 ms, twice that on CI). atm's answer is the fake's, at once: this is the page's own work, which waited on a whole
-// read of the review before
 const BUDGET_MS = 200 * (process.env.CI ? 2 : 1);
 
-/** ⌘Enter (Ctrl) in the box `box`, then until `done` holds and two frames are painted: the ms it took */
 function sendTimed(page: Page, box: string, done: string) {
   return page.evaluate(
     async ([box, done]) => {
@@ -232,9 +207,7 @@ function sendTimed(page: Page, box: string, done: string) {
 }
 
 test.describe('each action within the interaction budget (ATM-982)', { tag: '@timed' }, () => {
-  /** atm's answer to the next write: the chain `chain` made or changed, the header and permissions as they are */
   function answering(fake: ReviewFake, comment: string, chain: ReviewFake['data']['chains'][number]) {
-    // The chain as atm sends it: its comments, without its place in a view
     const sent = { id: chain.id, anchor: chain.anchor, comments: chain.comments };
     fake.server.answerReviewChanges(201, {
       review: fake.reference,
@@ -269,7 +242,6 @@ test.describe('each action within the interaction budget (ATM-982)', { tag: '@ti
     const t1 = fake.data.chains[0];
     const reply = { ...t1.comments[0], id: 'c31', body: 'Timed reply.', resolved: null, replies: [] };
     answering(fake, 'c31', { ...t1, comments: [{ ...t1.comments[0], replies: [reply] }] });
-    // In the threads (ATM-1137); the diff has only its mark
     const chain = page.locator('#review-threads [data-chain="t1"]');
     await chain.getByRole('button', { name: 'Reply' }).click();
     await chain.locator('.chain-reply textarea').fill('Timed reply.');
@@ -291,7 +263,6 @@ test.describe('rounds and decisions while composing (§3.10)', () => {
     await typing(page, fake);
     fake.newRound([...fake.data.view.files.filter((f) => f.path !== 'docs/notes.md')]);
     await fake.deliver();
-    // Still round 2 (ATM-1140: the new round held behind the toast, offered over the round menu)
     await expect(page.locator('#review-round')).toHaveText('Round 2');
     await expect(page.locator('#review-new-round')).toContainText('Round 3');
     await expect(diffOf(page, 'docs/notes.md')).toBeAttached();
@@ -361,7 +332,6 @@ test.describe('your own actions (§3.4)', () => {
   test('a Resolve shows at once, and a slow answer confirms it later', async ({ page, tasksServer }) => {
     const fake = new ReviewFake(page, tasksServer);
     await fake.open('?file=src/app.rs');
-    // In the threads (ATM-1137); its mark in the diff follows
     const chain = page.locator('#review-threads [data-chain="t1"]');
     const release = fake.holdWrites();
     await chain.getByRole('button', { name: /Resolve/ }).click();
@@ -415,7 +385,6 @@ test.describe('jumps (§3.8)', () => {
     await where.click();
     await expect(page).toHaveURL(/comment=c23/);
     await expect(mark).toBeInViewport();
-    // Scrolled away, the same link (the address unchanged) goes there again
     await page.locator('.review-diffs').hover();
     await page.mouse.wheel(0, -5000);
     await expect(mark).not.toBeInViewport();

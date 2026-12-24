@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { openReviewPage } from '../../src/lib/reviews/open';
 
-// Opening a review's page from outside the Reviews tab (lib/reviews/open.ts, ATM-575): a step to it from the page shown.
-// Where it is shown and the step are navigation's: faked
 const fakes = vi.hoisted(() => ({ address: '/projects/abc/kanban', went: [] as string[] }));
 vi.mock('../../src/lib/navigation', () => ({
   currentAddress: () => fakes.address,

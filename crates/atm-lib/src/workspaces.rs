@@ -1,10 +1,3 @@
-//! Workspaces (ADR-003 §1, ADR-013): named lists of projects, kept in a [`WorkspaceStore`] (atm's state folder's files,
-//! or memory in a test), `default` always there. `Workspaces` is the set of them: made, renamed and deleted here, their
-//! look and place ([`look`]), what was opened last ([`recent`]) and the projects they list ([`membership`]). A [`Workspace`] is one list, with its projects'
-//! summaries, worktrees and logos ([`listing`]: what the dashboard's project list shows), and a [`Member`] one of its
-//! projects, what each read about it is answered from. A project whose files are broken is listed as missing, never
-//! breaking the list (F18).
-
 mod listing;
 mod look;
 mod member;
@@ -12,6 +5,7 @@ mod membership;
 mod recent;
 mod workspace;
 
+pub use atm_db::{CopyStamp, StoreStamp};
 pub use listing::{
     Listing, ListingStamp, ProjectListEntry, RemoteListEntry, SearchResults, SummaryStamp,
     WorkspaceMembers, WorkspaceProjects, remote_entries,
@@ -23,8 +17,6 @@ pub use look::{
 pub use member::{ClaimList, Member, WorktreeList};
 pub use membership::{KnownProject, ProjectAddition, ProjectOrder, ProjectPlace};
 pub use workspace::{ProjectStamp, Workspace, too_large};
-// What a member's store is made of, for the front ends' `ETag`s (they depend on atm-lib, not atm-db)
-pub use atm_db::{CopyStamp, StoreStamp};
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -43,7 +35,6 @@ pub const SEARCH_RESULTS_CAP: usize = 200;
 
 /// The user's workspaces. Each one is opened once and kept (with its summary cache) while it exists.
 pub struct Workspaces {
-    /// What they are kept in, and what their projects are opened with
     runtime: AtmRuntime,
     opened: Mutex<HashMap<WorkspaceId, Arc<Workspace>>>,
 }

@@ -1,8 +1,3 @@
-//! A sprint of the project (`meta.sprints`, docs/sprints-and-releases-design.md): a named batch of the work agents do
-//! next. A [`Sprint`] is one the project's vocabulary checked, so its name is a sprint's, its state one of the three,
-//! its due date a date and its goal, release, start and end texts; read leniently ([`crate::json_record`]). What atm
-//! serves of it, its state said, is atm-lib's view.
-
 use serde::{Deserialize, Serialize};
 
 use crate::Instant;
@@ -105,7 +100,6 @@ pub struct Sprint {
     )]
     #[specta(type = ReleaseId)]
     release: Option<ReleaseId>,
-    /// The day it is due.
     #[serde(
         default,
         deserialize_with = "lenient",

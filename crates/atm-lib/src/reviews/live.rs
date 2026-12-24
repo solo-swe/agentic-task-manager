@@ -1,6 +1,3 @@
-//! Live reviews (ADR-018 §4.7): the working copy against a baseline, with no rounds, its chains anchored to their
-//! lines. A live review is commented on and closed, never approved, and never finishes a task (ATM-1123).
-
 use super::{Error, Project, Result, TASK_DIR, vcs};
 use atm_vcs::Vcs;
 
@@ -17,15 +14,12 @@ pub fn subscribe_working_copy(
     on_change: atm_db::subscription::OnChange,
 ) -> Result<atm_db::subscription::Subscription> {
     let vcs = vcs(project)?;
-    // Watched by the adapter, run by the integration tests on a real repository
     project
         .root()
         .ok_or_else(|| Error::failed("this project has no folder to watch"))
         .and_then(|root| watch::working_copy(vcs, root, on_change))
 }
 
-/// Whether a burst of changes to `paths` in the working copy at `root` is one a live review shows: a file git doesn't
-/// ignore among those it could show ([`reviewable`]).
 pub(super) fn shows_change(
     vcs: &Vcs,
     root: &std::path::Path,
@@ -34,8 +28,6 @@ pub(super) fn shows_change(
     vcs.any_not_ignored(&reviewable(root, paths))
 }
 
-/// The paths among `paths` (changed in the working copy at `root`) a review could show, as the project names them:
-/// none outside `root`, in `.git/` or in atm's task folder.
 pub(super) fn reviewable(
     root: &std::path::Path,
     paths: &[std::path::PathBuf],

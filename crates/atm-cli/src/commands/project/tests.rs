@@ -1,7 +1,3 @@
-//! The project commands on a project in memory: what each prints, as text and as JSON, for each case it has; what a
-//! refusal or a dry run leaves. The report's counts, the stats and the timeline are atm-lib's to test; here, how they
-//! are shown.
-
 use atm_common::test_dir::TestDir;
 use serde_json::{Value, json};
 
@@ -195,7 +191,6 @@ fn the_status_breaks_down_by_sprint_in_the_projects_order_marking_the_open_ones_
     assert_eq!(rows[2][1], "1", "the backlog last: {all:#?}");
 }
 
-/// With an archive, the file line says its size; worth archiving, the status says so
 #[test]
 fn the_status_says_the_archives_size_and_when_to_archive() {
     let mut f = folder(
@@ -208,7 +203,6 @@ fn the_status_says_the_archives_size_and_when_to_archive() {
     assert!(text.contains("atm db archive"), "{text}");
 }
 
-/// After tasks finished at a steady pace, the status forecasts the rest; the inbox's open items are said after it
 #[test]
 fn the_status_forecasts_the_work_left_and_says_what_the_inbox_holds() {
     let finished = |n: u32| {
@@ -231,7 +225,6 @@ fn the_status_forecasts_the_work_left_and_says_what_the_inbox_holds() {
     assert!(forecast.is_some() && forecast < inbox, "{lines:#?}");
 }
 
-/// Another project of the workspace with this project's key: the status warns, and says so as JSON
 #[test]
 fn the_status_warns_of_a_key_another_project_uses() {
     let runtime = two_projects(
@@ -250,7 +243,6 @@ fn the_status_warns_of_a_key_another_project_uses() {
     );
 }
 
-/// A question this project left in another project's inbox, waiting on it: named by that project, with its count
 #[test]
 fn the_status_with_json_names_the_questions_asked_of_it_elsewhere() {
     use atm_common::inbox::Inbox;
@@ -386,7 +378,6 @@ fn a_vocabulary_rename_says_what_was_renamed_or_relabeled_and_how_many_tasks_use
         json!({}),
     );
     run(rename("type", "feature", Some("story"), None), TEXT, &mut f).unwrap();
-    // A new ID keeps the label it had
     assert_eq!(
         printed(),
         "Renamed the type feature to story (“Feature”): 3 tasks (1 archived) use it.\n"
@@ -435,7 +426,6 @@ fn a_vocabulary_rename_s_dry_run_says_each_part_and_a_refused_one_prints_nothing
     let mut f = folder(json!([]), json!([]), json!({}));
     assert!(run(rename("status", "nope", Some("x"), None), TEXT, &mut f).is_err());
     assert_eq!(printed(), "");
-    // An empty new ID, and an entry whose ID can't be one of the list's, said with the IDs there are
     let refused = |f: &mut WorkingFolder, list: &str, id: &str, new: Option<&str>| {
         run(rename(list, id, new, None), TEXT, f)
             .unwrap_err()
@@ -505,7 +495,6 @@ fn setting_the_key_of_a_keys_project_says_the_old_one_still_finds_its_tasks() {
     assert_eq!(printed(), "[dry-run] would set the project's key to X\n");
 }
 
-/// A project of keys with none yet is given one, and says only that
 #[test]
 fn a_keys_project_without_one_is_given_its_first() {
     let mut f = folder(json!([]), json!([]), json!({"format": 2}));
@@ -518,7 +507,6 @@ fn a_keys_project_without_one_is_given_its_first() {
     assert_eq!(printed(), "The project's key is NEW now.\n");
 }
 
-/// A relabeled entry no archived task uses says nothing of the archive
 #[test]
 fn a_rename_no_archived_task_uses_says_nothing_of_the_archive() {
     let mut f = folder(
@@ -533,7 +521,6 @@ fn a_rename_no_archived_task_uses_says_nothing_of_the_archive() {
     );
 }
 
-/// An item waiting in another worktree names its branch, or says it is detached
 #[test]
 fn an_item_in_another_worktree_names_its_branch() {
     use atm_lib::status::OtherCopy;
@@ -549,8 +536,6 @@ fn an_item_in_another_worktree_names_its_branch() {
     );
 }
 
-/// A project of IDs given a key gets task keys now, said by the migration; given the key it already names, it is
-/// migrated alike
 #[test]
 fn setting_the_key_of_an_old_project_gives_its_tasks_keys() {
     let set = |key: &str| ProjectCommand::Key(KeyCommand::Set { key: key.into() });
@@ -582,7 +567,6 @@ fn setting_the_key_of_an_old_project_gives_its_tasks_keys() {
     assert!(printed_json()["migrated"].is_object());
 }
 
-/// A key another project of a workspace uses is set, with a warning naming it
 #[test]
 fn a_key_another_project_uses_is_set_with_a_warning() {
     let runtime = two_projects(
@@ -607,8 +591,6 @@ fn a_key_another_project_uses_is_set_with_a_warning() {
     );
 }
 
-/// In a folder: the config is where its task files are; a logo is found in the usual places, and one set is kept
-/// relative to the project
 #[test]
 fn a_folders_config_and_logo() {
     let dir = TestDir::new();
@@ -689,8 +671,6 @@ fn a_workflow_without_a_base_uses_the_remote_s_default_branch_and_forbidden_trai
     );
 }
 
-/// Without a trailer rule, trailers are the agent's; a bad trailer choice or a base that can't be a branch is refused
-/// before anything is written
 #[test]
 fn a_workflows_trailers_and_base_are_checked() {
     let mut f = folder(
@@ -742,7 +722,6 @@ fn setting_the_workflow_writes_it_and_a_bad_choice_is_refused_first() {
             .to_string(),
         "--verify: invalid choice 'maybe' (choose from true, false)"
     );
-    // ATM-900: a shared branch
     let shared = WorkflowArgs {
         shared: Some("true".into()),
         ..workflow(Some("set"), Some("direct"))
@@ -760,7 +739,6 @@ fn setting_the_workflow_writes_it_and_a_bad_choice_is_refused_first() {
             .to_string(),
         "--shared: invalid choice 'often' (choose from true, false)"
     );
-    // ADR-018 §5.1: a branch per task, and an unknown way refused before anything is written
     let task = WorkflowArgs {
         branches: Some("task".into()),
         ..workflow(Some("set"), Some("direct"))

@@ -1,5 +1,3 @@
-// A project's documents (docs/documents-design.md §5, ATM-765, ATM-766): the listing the Documents page shows, read as
-// the other routes are (conditionally, by `ETag`), typed by atm's own types (ATM-1200).
 import type { DocumentList } from '$generated/api';
 import { browserFetch, documentsUrl, fetchFile, type Fetch, type Validators } from './http';
 

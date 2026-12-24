@@ -1,5 +1,3 @@
-//! A folder of a test's own, removed when it ends: the unit tests' seam for what is kept in files.
-
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -23,7 +21,6 @@ impl Scratch {
         self.0.join(rest)
     }
 
-    /// File `rest` with `text` in it, its folders made.
     pub(crate) fn with_file(&self, rest: &str, text: &str) -> PathBuf {
         let file = self.join(rest);
         fs::create_dir_all(file.parent().unwrap()).unwrap();

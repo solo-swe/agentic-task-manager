@@ -1,6 +1,3 @@
-//! A project's clashes for a person to settle (ATM-1219): the fields of its tasks two replicas wrote apart that no rule
-//! settled, as its store lists them (none on a store that doesn't sync), and one settled with the person's value.
-
 use atm_common::clash::{ClashId, ClashValue, FieldClash};
 use atm_common::{Collection, Error, Result};
 use serde::{Deserialize, Serialize};
@@ -29,7 +26,6 @@ pub struct ClashSettlement {
 pub fn project_clashes(project: &Project) -> Result<ProjectClashes> {
     let mut clashes = Vec::new();
     for collection in [Collection::Tasks, Collection::Inbox] {
-        // A copy of the project on another working copy's tasks has its own collection alone
         if let Ok(store) = project.collection_store(collection) {
             clashes.extend(store.clashes()?);
         }

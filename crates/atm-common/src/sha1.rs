@@ -1,10 +1,11 @@
-//! SHA-1 (FIPS 180-4), for the IDs the registry gives projects from their path (`p` and 7 hex characters). Not for anything secret: an ID only has to be stable and rarely collide.
-
 use std::fmt::Write;
 
 /// The SHA-1 digest of `data`, as 40 lowercase hex characters.
 #[must_use]
-#[allow(clippy::many_single_char_names)] // reason: the names FIPS 180-4 gives the working variables
+#[allow(
+    clippy::many_single_char_names,
+    reason = "the names FIPS 180-4 gives the working variables"
+)]
 pub fn sha1_hex(data: &[u8]) -> String {
     let mut h: [u32; 5] = [
         0x6745_2301,

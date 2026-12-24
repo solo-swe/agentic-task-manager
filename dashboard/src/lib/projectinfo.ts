@@ -1,6 +1,3 @@
-// The Project tab's Information (docs/project-stats-proposal.md §3, T-252): who worked on the project, how it pushes,
-// and its vocabularies with how many tasks use each entry. Over the history (archived tasks too), whatever the filters,
-// as atm counts it (ATM-722's stats, ATM-1230's tally).
 import type { ProjectStats } from '$generated/api';
 import { NO_SPRINTS, type SprintModel, type SprintState } from './sprints';
 import {
@@ -87,7 +84,6 @@ export function vocabCounts(
     }));
 
   const { type: typeUse, status: statusUse, priority: priorityUse } = uses;
-  // The vocabulary's IDs, then the ones only tasks use
   const ids = (defined: { id: string }[], use: ReadonlyMap<string, number>) => [
     ...defined.map((d) => d.id),
     ...[...use.keys()].filter((id) => !defined.some((d) => d.id === id)).sort(),

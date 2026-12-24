@@ -1,13 +1,3 @@
-//! The review store on sidedb (ATM-1084): a project's reviews as items of a database of their own (`atm-reviews`,
-//! [`super::schema`]), in the clone's sidedb repository, synced on sidedb's own schedule. Every review is in one place,
-//! the same in every working copy and branch: no folder, no archive, nothing an older atm wrote.
-//!
-//! The items are read once from the change feed, and again only from where it was left (its cursor), which is also the
-//! store's revision and what its subscription follows (atm-fs's [`feed`]). A write reads the review's items again,
-//! changes the review as the memory store does ([`ReviewRecord`]), and writes the items that changed in one import, by
-//! atm's actor ([`SidedbReviewStore::write_as`]), under the store's lock: one writer at a time on this machine; replicas
-//! apart are settled as the items are read ([`super::items`]).
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Once, OnceLock};
@@ -39,23 +29,18 @@ use crate::store::{
     number_references,
 };
 
-/// sidedb's error as atm's.
 fn failed(e: &sidedb::Error) -> Error {
     Error::failed(format!("the reviews on sidedb: {e}"))
 }
 
-/// Every item as the store last read them from the change feed: those atm reads, by kind, those it can't, and where
-/// the feed was left.
 #[derive(Debug, Default)]
 struct ItemSnapshot {
     items: BTreeMap<ItemId, ReviewItem>,
-    /// The items atm can't read, with their kind
     unreadable: BTreeMap<ItemId, String>,
     cursor: Option<Cursor>,
 }
 
 impl ItemSnapshot {
-    /// Read what the feed has after the cursor into the items.
     fn refresh(&mut self, db: &LoroSqliteDatabase) -> Result<()> {
         let query = match self.cursor {
             Some(cursor) => ChangesQuery::new().since(cursor),
@@ -100,7 +85,6 @@ impl ItemSnapshot {
         Ok(())
     }
 
-    /// Each review with its parts' items, as held.
     fn held(&self) -> Vec<HeldReview> {
         let mut parts: BTreeMap<&ReviewId, Vec<(ItemId, ReviewItem)>> = BTreeMap::new();
         for (id, item) in &self.items {
@@ -121,7 +105,6 @@ impl ItemSnapshot {
             .collect()
     }
 
-    /// The highest number a review has.
     fn highest_number(&self) -> u32 {
         self.items
             .values()
@@ -133,7 +116,6 @@ impl ItemSnapshot {
             .unwrap_or(0)
     }
 
-    /// Every review read, under its reference, each with which item holds its parts, and those that can't be read.
     fn reviews(&self) -> (Vec<(HeldReview, SettledReview)>, Vec<UnreadableReview>) {
         let mut read = Vec::new();
         let mut unreadable = Vec::new();
@@ -158,17 +140,11 @@ impl ItemSnapshot {
 pub struct SidedbReviewStore<R: Repository<Database = LoroSqliteDatabase>> {
     repo: R,
     database: DatabaseName,
-    /// The folder whose lock its writers take, one at a time on this machine: none for a store in memory
     lock_dir: Option<PathBuf>,
     clock: Arc<dyn Clock>,
-    /// Who its writes are by, once atm's actor is known: the repository's own author until then
     author: Option<Author>,
-    /// The replica's schedule the project's configuration sets: sidedb's own when none
     interval: Option<SyncInterval>,
-    /// The database's handle once it exists, writing as `author`
     db: OnceLock<LoroSqliteDatabase>,
-    /// The repository synced once, before the database is first opened: a clone's first look takes in what the others
-    /// wrote since, a database another clone made too
     first_sync: Once,
     snapshot: Mutex<ItemSnapshot>,
 }
@@ -240,7 +216,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
         self.db = OnceLock::new();
     }
 
-    /// `db` held as the store's handle, writing as its author, its replica on the configured schedule.
     fn hold(&self, db: LoroSqliteDatabase) -> &LoroSqliteDatabase {
         SyncInterval::schedule(self.interval, &db);
         self.db.get_or_init(|| match &self.author {
@@ -249,16 +224,11 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
         })
     }
 
-    /// The database, once it exists, the repository synced first: a database its remote shares that this clone doesn't
-    /// keep yet is taken in only by the repository's sync (its own handle's pulls nothing), and read before that it
-    /// would be empty, with no schema to write by.
     fn db(&self) -> Option<&LoroSqliteDatabase> {
         if let Some(db) = self.db.get() {
             return Some(db);
         }
         self.first_sync.call_once(|| {
-            // Each database is synced as its report is read. One that fails (offline, no remote) is read as this
-            // clone keeps it
             if let Ok(reports) = self.repo.sync_with(&SyncOptions::new().now()) {
                 reports.for_each(drop);
             }
@@ -267,9 +237,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
         Some(self.hold(db))
     }
 
-    /// The database, created with the reviews' schema when it doesn't exist yet: a project's reviews have none
-    /// until they are first written or followed. A new one is synced at once: sidedb shares its name with the remote
-    /// as it creates it, and a clone that took it in before its schema could write nothing to it.
     fn database(&self) -> Result<&LoroSqliteDatabase> {
         if let Some(db) = self.db() {
             return Ok(db);
@@ -281,12 +248,10 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
             .build()
             .map_err(|e| failed(&e))?;
         let db = self.hold(created);
-        // Offline, or no remote: its next sync shares the schema
         let _ = db.sync_with(&SyncOptions::new().now());
         Ok(db)
     }
 
-    /// The items, read up to the feed's latest change, given to `read`: none without a database.
     fn read<T>(&self, read: impl FnOnce(&ItemSnapshot) -> T) -> Result<T> {
         let mut snapshot = self
             .snapshot
@@ -298,12 +263,10 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
         Ok(read(&snapshot))
     }
 
-    /// Write `lines` as one import, under the store's lock taken by the caller.
     fn write(&self, lines: &[ImportLine]) -> Result<Vec<ItemId>> {
         import(self.database()?, lines).map_err(|e| failed(&e))
     }
 
-    /// The store's lock, while it writes: none for a store with no folder to lock.
     fn lock(&self) -> Result<Option<atm_fs::lock::Lock>> {
         self.lock_dir
             .as_deref()
@@ -315,25 +278,20 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
             .transpose()
     }
 
-    /// The review of ID `id`, as read now.
     fn by_id(&self, id: &ReviewId) -> Result<ReviewModel> {
         self.review(&ReviewRef(id.0.clone()))
     }
 
-    /// Keep a new review, as `record` holds it; the review as kept.
     fn keep(&mut self, record: &ReviewRecord) -> Result<ReviewModel> {
         let _lock = self.lock()?;
         self.write(&new_review_lines(&record.review)?)?;
         self.by_id(&record.review.identity().id)
     }
 
-    /// The number a new review gets: one past the highest.
     fn next_number(&self) -> Result<u32> {
         self.read(|snapshot| snapshot.highest_number() + 1)
     }
 
-    /// Apply `edit` to review `id` (given the time it is stamped with), mark it updated, and write what changed; a
-    /// refused edit writes nothing. What `edit` gave, and the review as kept.
     fn edit<T>(
         &mut self,
         id: &ReviewId,
@@ -403,8 +361,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
         self.keep(&record)
     }
 
-    /// As given: a new review's items, or, for one held by its ID, the writes that make its items say `review`. A new
-    /// one with replies is kept without them first: a reply names its chain's item, which keeping it makes
     fn import(&mut self, review: ReviewModel) -> Result<ReviewModel> {
         let id = review.identity().id.clone();
         let held = self.read(|snapshot| {
@@ -434,7 +390,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
         self.import(record.review)
     }
 
-    /// A sync now of the reviews' database, when there is one
     fn sync(&self) -> Result<()> {
         let Some(db) = self.db() else {
             return Ok(());
@@ -553,8 +508,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
         Ok(rewrites)
     }
 
-    /// The change feed followed on a handle of its own, on a thread of its own, from its latest change on: of the
-    /// database, created to be followed when it doesn't exist yet.
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         self.database()?;
         let db = self
@@ -565,7 +518,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
         feed::subscribe(db, start, on_change, "atm-reviews-feed")
     }
 
-    /// A line for each item it can't read, and each review whose items don't make one.
     fn problems(&self) -> Result<Vec<String>> {
         let (unreadable_items, unreadable_reviews) =
             self.read(|snapshot| (snapshot.unreadable.clone(), snapshot.reviews().1))?;
@@ -584,7 +536,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
         Ok(self.read(ItemSnapshot::reviews)?.1)
     }
 
-    /// The change feed's cursor after its latest change; none without a database.
     fn revision(&self) -> Revision {
         let latest = self
             .db()
@@ -595,12 +546,10 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
         )
     }
 
-    /// Nothing an older atm wrote is in a database of reviews.
     fn convert_older(&mut self, _: &atm_vcs::Vcs) -> Result<Vec<ReviewConversion>> {
         Ok(Vec::new())
     }
 
-    /// The same in every copy, once synced.
     fn reach(&self) -> ReviewReach {
         ReviewReach::EveryCopy
     }

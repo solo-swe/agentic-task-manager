@@ -1,6 +1,3 @@
-// One task's details (ATM-1222): the details panel and a task's page read their task from atm by its key, its view
-// carrying what they show of the tasks it links (`derived.linked`, ATM-1239), rather than from every task loaded into
-// the page. Asked again with each change atm tells of, so what it shows follows the task.
 import type { TaskLink, TaskView } from '$generated/api';
 import { browserFetch, taskUrl, type Fetch } from './api/http';
 import type { Collection } from './collections';

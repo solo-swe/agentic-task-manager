@@ -1,6 +1,3 @@
-//! The options that change a diff's output (ADR-018 §3): what a review's view asks version control for, the project's
-//! defaults changed by the reader. A part of a recipe's key, so each one is spelled out.
-
 use atm_common::{Error, Result};
 
 /// How alike two files must be for a diff to call one a rename (or a copy) of the other, in percent: 0 to 100. Read
@@ -104,7 +101,6 @@ pub struct DiffOptions {
 }
 
 impl Default for DiffOptions {
-    /// Renames at git's default similarity, the histogram algorithm, three lines of context, binary files listed.
     fn default() -> Self {
         Self {
             renames: RenameDetection::Similar(Similarity::DEFAULT),
@@ -130,7 +126,6 @@ mod tests {
         );
     }
 
-    /// Written as its percent, read back only through the same check
     #[test]
     fn a_similarity_is_written_as_its_percent_and_read_back_through_the_check() {
         let half = Similarity::percent(50).unwrap();

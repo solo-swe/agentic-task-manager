@@ -1,8 +1,3 @@
-//! The workspaces' commands, each called as the page calls it from a mock app (no menu: there is none to make again)
-//! whose state is an atm of memory parts, a folder on disk a `TestDir`'s: what each writes to the workspaces, what it
-//! answers, and each refusal as atm-lib's kind, nothing written. Which looks and orders atm takes is atm-lib's. The
-//! folder dialog is the system's: the integration tests'.
-
 use atm_common::TASK_DIR;
 use atm_common::test_dir::TestDir;
 use atm_lib::runtime::MemoryRuntime;
@@ -14,17 +9,14 @@ use tauri::async_runtime::block_on;
 use super::super::tests::{app_on, project_id, tasks_with, workspace_id};
 use super::*;
 
-/// An atm whose `default` workspace lists `p1`, and the workspace `work` listing nothing
 fn atm() -> MemoryRuntime {
     MemoryRuntime::of(tasks_with(&json!([]), &json!({"project": "App"}))).with_workspace("work")
 }
 
-/// The app's workspaces, which its commands write
 fn workspaces_of(app: &tauri::App<tauri::test::MockRuntime>) -> &Workspaces {
     app.state::<AppState>().inner().workspaces()
 }
 
-/// The workspaces as atm-lib lists them now, and each one's projects: what a change wrote
 fn listed(app: &tauri::App<tauri::test::MockRuntime>) -> Value {
     let workspaces = workspaces_of(app);
     let each: Vec<Value> = workspaces
@@ -43,7 +35,6 @@ fn listed(app: &tauri::App<tauri::test::MockRuntime>) -> Value {
     json!([workspaces.summary(), each])
 }
 
-/// The IDs of the projects `workspace` lists, as its file has them
 fn members(app: &tauri::App<tauri::test::MockRuntime>, workspace: &str) -> Vec<Value> {
     workspaces_of(app)
         .workspace(&workspace_id(workspace))
@@ -54,12 +45,10 @@ fn members(app: &tauri::App<tauri::test::MockRuntime>, workspace: &str) -> Vec<V
         .collect()
 }
 
-/// An answer as the page reads it
 fn sent(answer: &impl Serialize) -> Value {
     serde_json::to_value(answer).expect("an answer serializes")
 }
 
-/// A command's result, its answer as the page reads it
 fn answered<T: Serialize>(result: Result<T, AppError>) -> Result<Value, AppError> {
     result.map(|answer| sent(&answer))
 }
@@ -76,7 +65,6 @@ fn kind(result: &Result<Value, AppError>) -> &'static str {
     }
 }
 
-/// A workspace made with its look, changed, moved and deleted, each answering what it did as atm-lib does
 #[test]
 fn a_workspace_is_made_changed_moved_and_deleted() {
     let atm = atm();
@@ -132,7 +120,6 @@ fn a_workspace_is_made_changed_moved_and_deleted() {
     );
 }
 
-/// A project of another workspace added by its ID, removed again; one in a folder added by its path
 #[test]
 fn a_project_is_added_by_its_id_or_folder_and_removed() {
     let dir = TestDir::new();
@@ -167,7 +154,6 @@ fn a_project_is_added_by_its_id_or_folder_and_removed() {
     .expect("added");
     assert_eq!(members(&app, "work").len(), 2, "{}", sent(&folder));
 
-    // ATM-904: the second moved before the first, the order after answered
     let listed = members(&app, "work");
     let (one, two) = (
         listed[0].as_str().expect("its ID").to_owned(),
@@ -201,8 +187,6 @@ fn a_project_is_added_by_its_id_or_folder_and_removed() {
     assert_eq!(members(&app, "work").len(), 1, "{}", sent(&removed));
 }
 
-/// A folder with no project yet is said so, and set up only when asked; pruning removes the projects whose folder is
-/// gone
 #[test]
 fn a_folder_without_a_project_is_set_up_when_asked_and_a_gone_one_pruned() {
     let dir = TestDir::new();
@@ -244,9 +228,8 @@ fn a_folder_without_a_project_is_set_up_when_asked_and_a_gone_one_pruned() {
     assert!(!members(&app, "work").contains(&json!("gone")));
 }
 
-/// Each refusal is atm-lib's kind, and writes nothing
 #[test]
-#[allow(clippy::too_many_lines)] // reason: one table, a row per case
+#[allow(clippy::too_many_lines, reason = "one table, a row per case")]
 fn a_change_atm_lib_refuses_is_its_kind_and_writes_nothing() {
     let dir = TestDir::new();
     let atm = atm();
@@ -377,7 +360,6 @@ fn a_change_atm_lib_refuses_is_its_kind_and_writes_nothing() {
     assert_eq!(listed(&app), before);
 }
 
-/// The page's look and edit take only their own fields; a project's source is tagged by its kind
 #[test]
 fn the_pages_requests_are_read_by_their_fields() {
     assert!(

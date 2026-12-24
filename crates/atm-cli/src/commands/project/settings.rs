@@ -1,5 +1,3 @@
-//! `atm project config|workflow|logo`: the project's settings.
-
 use atm_common::project_info::{Branches, TrailerRule, Workflow, WorkflowType};
 use atm_common::{Error, Result};
 use atm_lib::Project;
@@ -12,7 +10,6 @@ use serde::Serialize;
 
 use crate::commands::{Context, WorkingFolder, print_json};
 
-/// A value that must be one of `choices` (or not given), refused otherwise (exit code 2).
 fn choice(name: &str, value: Option<&str>, choices: &[&str]) -> Result<()> {
     match value {
         Some(v) if !choices.contains(&v) => Err(Error::Invalid(format!(
@@ -23,7 +20,6 @@ fn choice(name: &str, value: Option<&str>, choices: &[&str]) -> Result<()> {
     }
 }
 
-/// With `--dry-run`, say what would be done; whether it was a dry run ([`Context::dry`]).
 fn dry(ctx: Context, what: &str) -> bool {
     ctx.dry(what)
 }
@@ -47,33 +43,22 @@ pub fn config(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
 /// `atm project workflow`'s arguments and options.
 #[derive(Debug, Args)]
 pub struct WorkflowArgs {
-    /// set: change the workflow
     pub(super) action: Option<String>,
-    /// direct or pull-request
     pub(super) wf_type: Option<String>,
-    /// The branch PRs target, or that direct pushes to
     #[arg(long)]
     pub(super) base: Option<String>,
-    /// Run the project's verify before pushing (true|false)
     #[arg(long)]
     pub(super) verify: Option<String>,
-    /// CI fix rounds before /atm-push stops
     #[arg(long)]
     pub(super) max_rounds: Option<i64>,
-    /// Commit messages, e.g. "feat({id}): {name}"
     #[arg(long, value_name = "TEXT")]
     pub(super) commit_template: Option<String>,
-    /// forbid Co-Authored-By lines, require the --trailer lines, or none (the agent's)
     #[arg(long)]
     pub(super) trailers: Option<String>,
-    /// A required trailer line
     #[arg(long, value_name = "LINE")]
     pub(super) trailer: Vec<String>,
-    /// Several people work on one shared branch: the loops pull before a task and push its start (true|false)
     #[arg(long)]
     pub(super) shared: Option<String>,
-    /// Where tasks' commits land: shared (one branch, the default) or task (a branch per task, atm/<KEY>, merged on
-    /// approval; refused where the tasks are kept with the work, in .agentic-task-manager/)
     #[arg(long)]
     pub(super) branches: Option<String>,
 }
@@ -163,7 +148,6 @@ pub fn workflow(args: WorkflowArgs, ctx: Context, folder: &mut WorkingFolder) ->
             return Ok(());
         }
         let change = WorkflowChange {
-            // Refused as doctor refuses one in the file, which is what it would be
             base: args
                 .base
                 .as_deref()
@@ -193,13 +177,11 @@ pub fn workflow(args: WorkflowArgs, ctx: Context, folder: &mut WorkingFolder) ->
     Ok(())
 }
 
-/// `atm project workflow --json` when the project names none.
 #[derive(Serialize)]
 struct NoWorkflow {
     r#type: Option<&'static str>,
 }
 
-/// `atm project logo --json`: the logo the dashboard shows and where it is from (none: no logo), and `meta.logo`.
 #[derive(Serialize)]
 struct LogoShown<'a, P, S, C> {
     logo: Option<&'a P>,
@@ -207,7 +189,6 @@ struct LogoShown<'a, P, S, C> {
     set: &'a C,
 }
 
-/// `atm project logo set|unset --json`: the logo now (none: unset).
 #[derive(Serialize)]
 struct LogoSet<P> {
     logo: Option<P>,
@@ -281,8 +262,6 @@ pub fn logo(
             let Some(path) = path else {
                 return Err(Error::Invalid("atm project logo set needs a path".into()));
             };
-            // The path is relative to where atm runs, like every path atm takes; atm-lib keeps it relative to the
-            // project
             let relative = set_logo(project, path, cwd)?;
             if ctx.json {
                 print_json(&LogoSet {

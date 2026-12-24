@@ -1,7 +1,3 @@
-//! Opening a review and its rounds on a project whose version control is a fake repository (its commits `base` and
-//! `head`, its working copy changed since) and whose reviews are kept in memory: what each kind of round is made of,
-//! what each command says, as text and as JSON, and what it refuses.
-
 use atm_common::test_dir::TestDir;
 use atm_lib::FakeRepository;
 use serde_json::{Value, json};
@@ -14,7 +10,6 @@ use super::super::ReviewCommand;
 use super::super::run;
 use crate::commands::{Context, WorkingFolder};
 
-/// `src/a.rs` one line at `base`, another at `head` (`HEAD`), a third in the working copy; `docs/plan.md` as it was
 fn repository() -> FakeRepository {
     let mut repository =
         FakeRepository::with_files(&[("src/a.rs", "three\n"), ("docs/plan.md", "Plan\n")]);
@@ -70,7 +65,6 @@ fn a_review_of_a_range_is_opened_and_its_next_round_needs_one_named() {
         refusal(&mut f, &["round", "CR-1"]),
         "say what to review: --range BASE..HEAD or --uncommitted"
     );
-    // A range without its end is to HEAD
     let round = review(&mut f, &["round", "CR-1", "--range", "base.."], TEXT).unwrap();
     assert!(round.starts_with("CR-1: round 2\n"), "{round}");
 }
@@ -117,8 +111,6 @@ fn a_draft_is_reviewed_as_the_commit_adding_it_and_stays_a_draft_until_said() {
     assert!(shown.contains("What to check."), "{shown}");
 }
 
-/// CR-1, of the range `base..head`, opened with the summary "What the change is."; beside it the note files `note-2.md`
-/// and `blank.md` (one that says nothing)
 fn noted_review(dir: &TestDir) -> WorkingFolder<'_> {
     dir.with_file("summary.md", "What the change is.\n\n");
     dir.with_file("note-2.md", "Fixed c1.\nLook at the parser.\n\n");
@@ -137,14 +129,10 @@ fn noted_review(dir: &TestDir) -> WorkingFolder<'_> {
     f
 }
 
-/// The words of a round of CR-1 from `base..`, with the note in `file`
 fn noted_round(file: &str) -> [&str; 6] {
     ["round", "CR-1", "--range", "base..", "--note-file", file]
 }
 
-/// Each round keeps its own note (ATM-1115): the first's is the summary it opened with, a later one's its `--note-file`
-/// (one that says nothing is none); the summary stays as it was, and `show` lists each round's note under it (the
-/// first's once, as the summary)
 #[test]
 fn each_round_keeps_its_own_note_and_the_summary_stays() {
     let dir = TestDir::new();
@@ -176,8 +164,6 @@ fn each_round_keeps_its_own_note_and_the_summary_stays() {
     );
 }
 
-/// A dry run says it would add the note (and a new summary); a note file that can't be read refuses the round,
-/// writing nothing (ATM-1115)
 #[test]
 fn a_rounds_note_is_said_in_a_dry_run_and_one_that_cant_be_read_refuses_the_round() {
     let dir = TestDir::new();
@@ -198,20 +184,16 @@ fn a_rounds_note_is_said_in_a_dry_run_and_one_that_cant_be_read_refuses_the_roun
     assert_eq!(after["rounds"].as_array().map(Vec::len), Some(1));
 }
 
-/// A review of files as they are, made with `--file` before CR-471, still reads; its next round is a range or the
-/// working copy, named, never files again
 #[test]
 fn a_review_of_files_made_before_still_reads_and_its_next_round_is_named() {
     use atm_lib::reviews::{self, Patch, Status};
     let dir = TestDir::new();
     let mut f = review_folder_in_repository(&dir, tasks(), &repository());
-    // Its files, as their change holds them
     let added = |path: &str| {
         format!(
             "diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1 @@\n+x\n"
         )
     };
-    // Files as they are: a change stored on no commit
     let mut first = agents_commit(None);
     first.version = Box::new(reviews::DiffCodeVersion {
         base: None,
@@ -234,8 +216,6 @@ fn a_review_of_files_made_before_still_reads_and_its_next_round_is_named() {
     assert!(round.starts_with("CR-1: round 2\n"), "{round}");
 }
 
-/// ATM-1123 (ADR-018 §4.7): a live review is the working copy against its baseline (`--base`, else `HEAD`), with no
-/// round and no task; it takes no round, and a base that isn't a commit is refused, writing nothing
 #[test]
 fn a_live_review_is_of_the_working_copy_against_its_baseline_and_takes_no_round() {
     let dir = TestDir::new();
@@ -257,7 +237,6 @@ fn a_live_review_is_of_the_working_copy_against_its_baseline_and_takes_no_round(
     assert_eq!(shown["rounds"], json!([]));
     let refused = refusal(&mut f, &["round", "CR-1", "--uncommitted"]);
     assert!(refused.contains("can't have a round"), "{refused}");
-    // Against HEAD by default: `head`, not `base`
     let header: Value =
         serde_json::from_str(&review(&mut f, &["live", "--title", "Again"], JSON).unwrap())
             .unwrap();
@@ -270,8 +249,6 @@ fn a_live_review_is_of_the_working_copy_against_its_baseline_and_takes_no_round(
     assert!(at_head.is_some() && at_head != at_base, "{header}");
 }
 
-/// ATM-1123: a live review named with --baseline is compared with that commit from then on; a dry run says so and
-/// writes nothing, and a revision that isn't a commit or a review that isn't live is refused
 #[test]
 fn a_live_review_named_with_a_baseline_is_compared_with_that_commit() {
     let dir = TestDir::new();
@@ -313,7 +290,6 @@ fn a_live_review_named_with_a_baseline_is_compared_with_that_commit() {
     assert_eq!(baseline(&mut f), moved, "nothing refused is kept");
 }
 
-/// ATM-1123: a live review is never approved, so a task under one is never approved in it at done
 #[test]
 fn a_live_review_is_refused_approval_and_done_says_nothing_of_it() {
     let dir = TestDir::new();
@@ -328,7 +304,6 @@ fn a_live_review_is_refused_approval_and_done_says_nothing_of_it() {
     assert!(!said.contains("approved in"), "{said}");
 }
 
-/// The person approves CR-1
 fn approve_cr1(f: &mut WorkingFolder) {
     review(
         f,
@@ -338,8 +313,6 @@ fn approve_cr1(f: &mut WorkingFolder) {
     .unwrap();
 }
 
-/// ATM-1112: a task in progress whose latest review, of a range, is approved with no commit on the task since is
-/// approved in it at done, and said so
 #[test]
 fn a_task_done_under_an_approval_that_still_counts_is_approved_in_it() {
     use atm_lib::reviews::Status;
@@ -354,8 +327,6 @@ fn a_task_done_under_an_approval_that_still_counts_is_approved_in_it() {
     assert!(said.starts_with("T-1: approved in CR-1\n"), "{said}");
 }
 
-/// ATM-1112: an agent's done on a task approved in a range's review, a commit recorded on it since that the range
-/// doesn't hold, is refused as stale; a review that can't be read is never in done's way
 #[test]
 fn an_agents_done_on_a_stale_approval_is_refused_and_an_unreadable_review_isnt_in_the_way() {
     use atm_lib::reviews::Status;
@@ -377,8 +348,6 @@ fn an_agents_done_on_a_stale_approval_is_refused_and_an_unreadable_review_isnt_i
     approve_cr1(&mut f);
     let refused = crate::commands::task::run(state(), TEXT, &mut f).unwrap_err();
     assert!(refused.to_string().contains("is stale"), "{refused}");
-    // An approved review whose round is in a submodule the project hasn't: passed over, done meets the review mode as
-    // with no review
     let dir = TestDir::new();
     let mut f = review_folder_in_repository(&dir, tasks(), &repository());
     let review = review_by_agent("x", &["T-1"], Status::Waiting);

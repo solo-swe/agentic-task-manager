@@ -5,7 +5,6 @@ fn task(v: Value) -> Task {
     serde_json::from_value(v).expect("a task")
 }
 
-/// Four tasks: number 2 created first and updated last, 3 with no times, 1 and 4 in between
 fn tasks() -> Vec<Task> {
     vec![
         task(json!({"id": "T-3", "number": 3, "name": "three"})),
@@ -57,8 +56,6 @@ fn each_order_puts_a_task_without_its_time_last() {
     }
 }
 
-/// ATM-1237: the List's priority sort and the board's columns' orders: the most urgent priority first (a task without
-/// one the default's), the ready tasks first, the last started, the last completed
 #[test]
 fn the_lists_and_the_boards_orders() {
     let all = [
@@ -94,8 +91,6 @@ fn the_lists_and_the_boards_orders() {
     assert!(!TaskOrder::Priority.needs_ready());
 }
 
-/// ATM-1240: before task keys, the key order reads an ID as a prefix and a number (T-2 before T-10); the phase order
-/// puts an unmigrated project's tasks by phase, one without a phase last, then by key
 #[test]
 fn the_key_order_before_task_keys_and_the_phase_order() {
     let all = [
@@ -120,24 +115,20 @@ fn a_page_is_cut_after_its_order_and_its_total_counts_the_whole_list() {
     let all = tasks();
     let listed = || all.iter().collect::<Vec<&Task>>();
     for (page, expected) in [
-        // The default: the whole list as the store keeps it
         (TaskPage::default(), vec!["three", "one", "four", "two"]),
         (page(Some(TaskOrder::Key), 0, Some("2")), vec!["one", "two"]),
         (
             page(Some(TaskOrder::Key), 2, Some("2")),
             vec!["three", "four"],
         ),
-        // The last page is short, and past the end there is none
         (page(Some(TaskOrder::Key), 3, Some("2")), vec!["four"]),
         (page(Some(TaskOrder::Key), 4, Some("2")), vec![]),
         (page(Some(TaskOrder::Key), 1_000, None), vec![]),
-        // A start without a size reads to the end; a size without an order cuts the store's order
         (
             page(Some(TaskOrder::RecentlyUpdated), 1, None),
             vec!["four", "one", "three"],
         ),
         (page(None, 0, Some("1")), vec!["three"]),
-        // A page of none (ATM-1218): no task, the total still counted
         (page(None, 0, Some("0")), vec![]),
     ] {
         let (cut, total) = page.of(listed(), &vocab(), &HashSet::new());
@@ -169,7 +160,6 @@ fn an_order_a_start_and_a_size_are_parsed_from_a_query() {
     for refused in ["-1", "1.5", "", "x"] {
         assert!(ListCount::parse(refused).is_err(), "{refused}");
     }
-    // A page of none (ATM-1218) to the most a page holds
     assert_eq!(PageSize::parse("0").unwrap().get(), 0);
     assert_eq!(PageSize::parse("1000").unwrap().get(), PageSize::MAX);
     for refused in ["1001", "-5", "ten", ""] {

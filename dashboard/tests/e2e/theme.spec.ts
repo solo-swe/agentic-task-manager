@@ -1,10 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, openDashboard, openMenu, openSettings, test } from './helpers';
 
-// FR-2: light and dark modes. The dashboard follows the OS (prefers-color-scheme) until a mode is chosen; the
-// choice is remembered per browser and applied before the first paint.
 const html = (page: Page) => page.locator('html');
-/** The mode is in the ⋯ menu, top right (T-323); the theme is Settings ▸ Look's (ATM-964) */
 const menu = (page: Page) => openMenu(page, '#settings-btn');
 const themeSelect = (page: Page) => page.locator('#settings-theme');
 const bodyBackground = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -25,7 +22,7 @@ test.describe('light and dark mode', () => {
   });
 
   test('choosing Light or Dark overrides the OS and is remembered', async ({ page, tasksServer }) => {
-    await openDashboard(page, tasksServer, 'standard'); // tests run with a dark OS setting
+    await openDashboard(page, tasksServer, 'standard');
     await menu(page);
     await page.locator('.mode-btn[data-mode="light"]').click();
     await expect(html(page)).toHaveAttribute('data-mode', 'light');
@@ -40,14 +37,13 @@ test.describe('light and dark mode', () => {
   });
 
   test('the stored mode is applied before anything is painted', async ({ page, tasksServer }) => {
-    // Record the mode at the moment <body> is created: nothing can be painted before that
     await page.addInitScript(() => {
       localStorage.setItem('atm-dashboard', JSON.stringify({ mode: 'light', autoRefresh: false }));
       new MutationObserver((_, observer) => {
         if (!document.body) return;
         (window as unknown as { modeAtBody: string }).modeAtBody = document.documentElement.dataset.mode ?? 'unset';
         observer.disconnect();
-      }).observe(document, { childList: true, subtree: true }); // <html> doesn't exist yet when this runs
+      }).observe(document, { childList: true, subtree: true });
     });
     await openDashboard(page, tasksServer, 'standard');
     expect(await page.evaluate(() => (window as unknown as { modeAtBody: string }).modeAtBody)).toBe('light');
@@ -75,7 +71,6 @@ test.describe('themes', () => {
   }) => {
     await openDashboard(page, tasksServer, 'standard');
     await openSettings(page);
-    // The drawn boards' palettes are themes too (their board is Look's Board, ATM-964); Custom is one's own colors
     await expect(themeSelect(page).locator('option')).toHaveText([
       'Default',
       'Nord',
@@ -123,7 +118,6 @@ test.describe('themes', () => {
     await openDashboard(page, tasksServer, 'standard');
     await openSettings(page);
     await expect(page.getByLabel('Color theme', { exact: true })).toHaveValue('noctis');
-    // One line, not a list of every theme
     expect((await themeSelect(page).boundingBox())!.height).toBeLessThan(40);
   });
 

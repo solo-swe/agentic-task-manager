@@ -5,8 +5,6 @@ import { dashboard } from '../../src/lib/state.svelte';
 import type { Task } from '../../src/lib/types';
 import { settled } from './components.helpers';
 
-// An inbox item's moves in its details (ATM-1172): Discard with a reason while open, Restore once discarded, a status
-// move on its task route (stubbed, ATM-1182) by its IN-<n>
 const sent = vi.hoisted(() => ({
   calls: [] as unknown[][],
   answer: { ok: true } as { ok: boolean; message?: string },

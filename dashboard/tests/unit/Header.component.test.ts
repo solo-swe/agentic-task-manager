@@ -19,7 +19,6 @@ describe('Header', () => {
   it('shows how many tasks are archived, from meta.archived, else as atm’s tally counts the archive', () => {
     loadIntoDashboard({ ...standard, meta: { ...standard.meta, archived: 600 } });
     const { container } = render(Header);
-    // Its phases read as sprints (not migrated)
     expect(container.querySelector('#subtitle')).toHaveTextContent('12 tasks across 3 sprints · 600 archived —');
     loadIntoDashboard(standard, archive as TasksFile);
     expect(dashboard.archivedCount).toBe((archive as TasksFile).tasks?.length);
@@ -57,7 +56,6 @@ describe('Header', () => {
   });
 
   it('counts the tasks atm’s summary says need you, and lists them (ATM-1221: not the page’s tasks)', async () => {
-    // atm's summary (ATM-717): T-005 waits for its review, T-008 on a question for you; one without an ID isn't listed
     loadIntoDashboard(standard);
     const counts = { review: 1, blocked_on_user: 1, together: 0, code_reviews: 0 };
     const summary = {

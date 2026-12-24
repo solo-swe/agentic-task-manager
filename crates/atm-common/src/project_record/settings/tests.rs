@@ -1,6 +1,3 @@
-//! Each setting read as what it is and absent when the file has none or something else there, and each one set
-//! leaving the others as they were.
-
 use serde_json::{Value, json};
 
 use super::super::test_support::{meta_of, record, with_meta};

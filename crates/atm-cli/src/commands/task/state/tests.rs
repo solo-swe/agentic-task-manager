@@ -1,6 +1,3 @@
-//! `atm task state` on a project in memory: the command each state names, the options it takes and needs, what a
-//! change prints, and that a refusal or a dry run writes nothing.
-
 use serde_json::{Value, json};
 
 use super::super::super::test_project::{
@@ -38,7 +35,6 @@ fn mine(id: &str) -> Value {
 fn working(status: &str) -> WorkingFolder<'static> {
     folder_with_records(
         json!([
-            // Reviewed by no one (ATM-1097: the default is async), so the agent's done is done
             {"id": "T-1", "name": "One", "status": status, "type": "feature", "started_by": AGENT, "review": "none"},
             {"id": "T-2", "name": "Two", "status": "todo", "type": "feature", "dependencies": ["T-1"]}
         ]),
@@ -114,15 +110,12 @@ fn back_to_to_do_is_the_command_for_where_the_task_is() {
         json!([{"id": "T-1", "status": "blocked", "type": "feature", "waiting_on": "user"}]),
         json!({}),
     );
-    // From blocked, back to to do takes no reason
     assert!(
         refusal(&mut blocked, &["state", "T-1", "todo", "--reason", "x"])
             .starts_with("--reason: not for todo (")
     );
 }
 
-/// Back to to do with nothing said hands a task in progress back; a blocked one takes its answers; a finished one is
-/// reopened, said to be stranded when its sprint is closed
 #[test]
 fn back_to_to_do_releases_unblocks_or_reopens() {
     let mut f = working("in_progress");
@@ -157,7 +150,6 @@ fn back_to_to_do_releases_unblocks_or_reopens() {
     );
 }
 
-/// Once a day, finishing a task says when the task file is worth archiving
 #[test]
 fn finishing_a_task_says_when_to_archive() {
     let mut f = folder(
@@ -173,7 +165,6 @@ fn finishing_a_task_says_when_to_archive() {
     assert!(out.contains("atm db archive"), "{out}");
 }
 
-/// Each command is made of the options it takes; the decisions are `task review`'s, made here alike
 #[test]
 fn each_command_is_made_of_its_options() {
     use super::{Command, StatusCommand};
@@ -268,8 +259,6 @@ fn an_option_the_command_doesnt_take_or_one_it_needs_missing_is_refused() {
     assert_eq!(status_of(&mut f, 0), json!("todo"));
 }
 
-/// CR-295: an option's value is checked as the command is made, before the task is looked at, and so in a dry run
-/// too; each refusal a usage error
 #[test]
 fn an_options_value_is_refused_before_the_tasks_state_and_in_a_dry_run() {
     let long = "x".repeat(atm_common::task::MAX_NOTE + 1);
@@ -318,7 +307,6 @@ fn an_options_value_is_refused_before_the_tasks_state_and_in_a_dry_run() {
             ),
         ),
     ] {
-        // T-1 is done: neither blocked nor skipped is a way out of it, yet the option is the refusal
         let mut f = two("done");
         let error = task(&mut f, &words, TEXT).unwrap_err();
         assert_eq!(error.code(), 2, "{words:?}");
@@ -379,6 +367,5 @@ fn a_dry_run_names_the_command_and_writes_nothing() {
         "{out}"
     );
     assert_eq!(status_of(&mut f, 0), json!("todo"));
-    // Back to to do reads the task first, so a dry run refuses an unknown one
     assert!(task(&mut f, &["state", "T-9", "todo"], DRY).is_err());
 }

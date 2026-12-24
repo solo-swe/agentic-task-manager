@@ -37,7 +37,6 @@ import {
   SETTINGS_SECTIONS,
 } from '../../src/lib/address';
 
-// ATM-1118: what a tab shows, for opening something already open to focus its tab
 describe('two addresses showing the same thing', () => {
   it.each([
     ['the same page', '/projects/a/list', '/projects/a/list'],
@@ -67,7 +66,6 @@ describe('two addresses showing the same thing', () => {
   });
 });
 
-// ATM-964 (docs/settings-page-design.md §3, §4): Settings and Help, pages of their own
 describe('the Settings and Help pages’ addresses', () => {
   it('Settings is /settings on Look, its first section, and /settings/<section> on each other', () => {
     expect(SETTINGS_SECTIONS.map((s) => settingsPage(s))).toEqual([
@@ -88,8 +86,6 @@ describe('the Settings and Help pages’ addresses', () => {
     ['/settings/look', 'look'],
     ['/settings/about/', 'about'],
     ['/w/work/settings/tabs', 'tabs'],
-    // A section it doesn't know (the View section, before its parts were sections; Task cards and Header, now parts of
-    // Look and of Header and tabs; ATM-964), or anything else: no Settings page at all, so Look
     ['/settings/view', 'look'],
     ['/settings/cards', 'look'],
     ['/settings/header', 'look'],
@@ -122,28 +118,22 @@ describe('the Settings and Help pages’ addresses', () => {
   it('written and read back, the same', () => {
     for (const address of ['/settings', '/settings/tabs', '/w/work/settings/about', '/help?topic=views', '/w/a/help'])
       expect(formatAddress(addressParams(address))).toBe(address);
-    // Look has no path of its own
     expect(formatAddress(addressParams('/settings/look'))).toBe('/settings');
   });
 });
 
-// ATM-846: the Workspaces menu's items open the Workspaces screen (ATM-844) at these addresses
 describe('the Workspaces screen’s address', () => {
   it.each([
     [{}, '/workspaces'],
     [{ selected: 'work' }, '/workspaces?w=work'],
     [{ selected: 'work', adding: true }, '/workspaces?w=work&add'],
     [{ draft: true }, '/workspaces?draft'],
-    // A draft is a new workspace: none selected, nothing to add to yet
     [{ draft: true, selected: 'work', adding: true }, '/workspaces?draft'],
     [{ selected: 'a b/c' }, '/workspaces?w=a%20b%2Fc'],
-    // ATM-843: the sidebar switcher's Delete workspace… asks on the screen
     [{ selected: 'work', deleting: true }, '/workspaces?w=work&delete'],
     [{ draft: true, deleting: true }, '/workspaces?draft'],
-    // ATM-845: a project's right-click Remove from… asks on the screen
     [{ selected: 'work', removing: 'atm' }, '/workspaces?w=work&remove=atm'],
     [{ draft: true, removing: 'atm' }, '/workspaces?draft'],
-    // ATM-1042: a machine selected instead of a workspace, with nothing of a workspace's
     [{ machine: 'build-box' }, '/workspaces?machine=build-box'],
     [
       { machine: 'build-box', selected: 'work', adding: true, deleting: true, removing: 'atm' },
@@ -154,7 +144,6 @@ describe('the Workspaces screen’s address', () => {
     expect(workspacesPage(at)).toBe(address);
   });
 
-  // ATM-844: the screen's page, and what it names, read back from its address
   const none = { selected: null, draft: false, adding: false, deleting: false, removing: null, machine: null };
   it.each([
     ['/workspaces', none],
@@ -172,7 +161,6 @@ describe('the Workspaces screen’s address', () => {
     expect(namesWorkspaces(address)).toBe(true);
     expect(workspacesOf(address)).toEqual(named);
     expect(isPagePath(address.split('?')[0])).toBe(true);
-    // Written back as it was
     expect(formatAddress(addressParams(address))).toBe(address);
   });
 
@@ -183,7 +171,6 @@ describe('the Workspaces screen’s address', () => {
   });
 });
 
-// All reviews' project filter in its address (ATM-757, docs/sidebar-overhaul-design.md §2.5)
 describe('the All reviews project filter in the address', () => {
   const known = ['atm', 'compmd', 'blog'];
 
@@ -193,7 +180,6 @@ describe('the All reviews project filter in the address', () => {
     expect(reviewProjectsOf('/reviews?projects=atm', known)).toEqual(['atm']);
     expect(reviewProjectsOf('/reviews?projects=blog,atm', known)).toEqual(['atm', 'blog']);
     expect(reviewProjectsOf('/reviews?projects=atm,gone,,%20compmd%20', known)).toEqual(['atm', 'compmd']);
-    // Only unknown ones: every project
     expect(reviewProjectsOf('/reviews?projects=gone', known)).toEqual([]);
     expect(reviewProjectsOf('/w/work/reviews?projects=compmd&q=x', known)).toEqual(['compmd']);
   });
@@ -202,13 +188,11 @@ describe('the All reviews project filter in the address', () => {
     expect(withReviewProjects('/reviews', ['atm', 'compmd'])).toBe('/reviews?projects=atm,compmd');
     expect(withReviewProjects('/reviews?projects=atm&task=T-1', [])).toBe('/reviews?task=T-1');
     expect(withReviewProjects('/w/work/reviews', ['blog'])).toBe('/w/work/reviews?projects=blog');
-    // Read back as written
     const written = withReviewProjects('/reviews', ['compmd', 'blog']);
     expect(reviewProjectsOf(written, known)).toEqual(['compmd', 'blog']);
   });
 });
 
-// The Omniboard's project filter in its address (ATM-796): the projects it leaves out
 describe('the Omniboard project filter in the address', () => {
   const known = ['atm', 'compmd', 'blog'];
 
@@ -216,7 +200,6 @@ describe('the Omniboard project filter in the address', () => {
     expect(boardHiddenOf('/board?hide=compmd', known)).toEqual(['compmd']);
     expect(boardHiddenOf('/list?hide=blog,atm', known)).toEqual(['atm', 'blog']);
     expect(boardHiddenOf('/board?hide=atm,gone,,%20compmd%20', known)).toEqual(['atm', 'compmd']);
-    // None: every project left out
     expect(boardHiddenOf('/board?hide=atm,compmd,blog', known)).toEqual(known);
     expect(boardHiddenOf('/w/work/board?hide=blog&q=x', known)).toEqual(['blog']);
   });
@@ -224,7 +207,6 @@ describe('the Omniboard project filter in the address', () => {
   it('says when the address doesn’t say, so the remembered choice applies', () => {
     expect(boardHiddenOf('/board', known)).toBeNull();
     expect(boardHiddenOf('/list?q=x', known)).toBeNull();
-    // Said, though empty or of no known project: nothing left out
     expect(boardHiddenOf('/board?hide=', known)).toEqual([]);
     expect(boardHiddenOf('/board?hide=gone', known)).toEqual([]);
   });
@@ -233,7 +215,6 @@ describe('the Omniboard project filter in the address', () => {
     expect(withBoardHidden('/board', ['atm', 'compmd'])).toBe('/board?hide=atm,compmd');
     expect(withBoardHidden('/board?hide=atm&task=T-1', [])).toBe('/board?task=T-1');
     expect(withBoardHidden('/w/work/list', ['blog'])).toBe('/w/work/list?hide=blog');
-    // Read back as written
     expect(boardHiddenOf(withBoardHidden('/board', ['blog', 'atm']), known)).toEqual(['atm', 'blog']);
   });
 });
@@ -263,7 +244,6 @@ describe('. and .. are no IDs (ATM-676, audit D7)', () => {
         path,
       ).toEqual([null, null, null]);
     }
-    // A dot inside an ID is an ID
     expect(addressParams('/projects/a..b/reviews/CR-1.2').get('review')).toBe('CR-1.2');
   });
 
@@ -293,11 +273,8 @@ describe('the address (T-429)', () => {
       ['doc', 'docs/x.md:L3'],
       ['about', ''],
     ]);
-    // The page is the path's: the query can't name another one
     expect(params('/projects/abc?project=def&overview&view=list')).toEqual([['project', 'abc']]);
-    // The landing page may name a tab (an old link's), another page only in its path
     expect(params('/?view=list')).toEqual([['view', 'list']]);
-    // A path the dashboard has no page for is the landing page
     expect(params('/tasks-dashboard.html?about')).toEqual([['about', '']]);
     expect(params('/projects/abc/list/more')).toEqual([]);
     expect(params('/projects/%E0%A4%A')).toEqual([]);
@@ -329,7 +306,6 @@ describe('the address (T-429)', () => {
       ]),
     ).toBe('/projects/p1/list?sprint=Ada%20Lovelace,backlog&doc=docs/x.md:L3%23a%26b');
     expect(write([['view', 'list']])).toBe('/?view=list');
-    // Written and read back, the same
     const address = '/projects/p1/list?sprint=active&task=T-1&doc=docs/a%20b.md#:~:text=x';
     expect(formatAddress(addressParams(formatAddress(addressParams(address))))).toBe(
       formatAddress(addressParams(address)),
@@ -347,9 +323,7 @@ describe('the address (T-429)', () => {
     expect(addressOf(at('/#overview&view=board'))).toBe('/board');
     expect(addressOf(at('/#overview'))).toBe('/projects');
     expect(addressOf(at('/#view=list&sprint=all'))).toBe('/?view=list&sprint=all');
-    // Help is a page of its own (ATM-964): an old link to its dialog opens it
     expect(addressOf(at('/#help'))).toBe('/help');
-    // A heading's anchor isn't one: the path and query are the address
     expect(addressOf(at('/projects/abc?about#routes'))).toBe('/projects/abc?about');
     expect(addressOf(at('/projects/abc/'))).toBe('/projects/abc');
   });
@@ -363,11 +337,9 @@ describe('the address (T-429)', () => {
       '/board',
       '/progress',
       '/agents',
-      // All projects' Timeline (ATM-818), and a project's
       '/timeline',
       '/w/work/timeline/',
       '/projects/abc/timeline',
-      // Settings, on a section, and Help (ATM-964)
       '/settings',
       '/settings/features',
       '/settings/tabs',
@@ -378,7 +350,6 @@ describe('the address (T-429)', () => {
       expect(isPagePath(path), path).toBe(true);
     for (const path of [
       '/settings/colors',
-      // Sections before they were parts of others (ATM-964)
       '/settings/notifications',
       '/settings/cards',
       '/settings/about/x',
@@ -392,18 +363,13 @@ describe('the address (T-429)', () => {
       '/api/timeline',
     ])
       expect(isPagePath(path), path).toBe(false);
-    // The route matchers' lists are the dashboard's own
     expect(PROJECT_TABS).toEqual([...VIEWS]);
     expect(OVERVIEW_PATHS).toEqual(ADDRESS_OVERVIEW_PATHS.filter((tab) => tab !== 'projects'));
-    // Each page's route file in src/routes/: tests/checks/routes.test.ts
   });
 });
 
-// The sidebar overhaul's addresses (docs/sidebar-overhaul-design.md §4, ATM-751)
 describe('the sidebar’s items in the address', () => {
   it.each([
-    // A project's pages: its Overview (also without a tab, or with one it doesn't know), Tasks' three, Code Reviews
-    // (a review's page too), Inbox, Documents, Analysis' two
     ['/projects/abc', 'overview'],
     ['/projects/abc/project', 'overview'],
     ['/projects/abc/nope', 'overview'],
@@ -416,10 +382,8 @@ describe('the sidebar’s items in the address', () => {
     ['/projects/abc/documents?doc=docs/x.md', 'documents'],
     ['/projects/abc/progress', 'analysis'],
     ['/projects/abc/agents', 'analysis'],
-    // The Timeline, an item of its own (ATM-827)
     ['/projects/abc/timeline', 'timeline'],
     ['/timeline', 'timeline'],
-    // All projects': the cards, the board and its List, every review, progress and agents
     ['/projects', 'overview'],
     ['/board', 'tasks'],
     ['/list', 'tasks'],
@@ -463,7 +427,6 @@ describe('the sidebar’s items in the address', () => {
     expect(namesNewTab('/new')).toBe(true);
     expect(namesNewTab('/w/work/new/')).toBe(true);
     expect(namesNewTab('/projects')).toBe(false);
-    // Only the path names it: `?new` is no page, and nothing under it is one
     expect(namesNewTab('/?new')).toBe(false);
     expect(params('/new/x')).toEqual([]);
     for (const path of ['/list', '/new', '/w/work/new', '/projects/abc/inbox', '/projects/abc/documents'])
@@ -485,7 +448,6 @@ describe('the workspace in the address (ADR-003 §5)', () => {
       ['overview', ''],
       ['view', 'board'],
     ]);
-    // The workspace is the path's: a query can't set it
     expect(params('/projects?workspace=x')).toEqual([
       ['overview', ''],
       ['view', 'projects'],
@@ -506,7 +468,6 @@ describe('the workspace in the address (ADR-003 §5)', () => {
 
   it('moving to another workspace keeps an overview tab and an old dialog flag, and drops the document and Sprint filter', () => {
     expect(withWorkspace('/board?sprint=a&doc=x.md&about', 'work')).toBe('/w/work/board?about');
-    // Settings and Help, pages of their own (ATM-964), on the section or topic shown
     expect(withWorkspace('/settings/features', 'work')).toBe('/w/work/settings/features');
     expect(withWorkspace('/w/work/help?topic=views', 'default')).toBe('/help?topic=views');
     expect(withWorkspace('/w/a/agents', 'b')).toBe('/w/b/agents');
@@ -522,7 +483,6 @@ describe('the workspace in the address (ADR-003 §5)', () => {
 
   it('an overview tab it doesn’t know is the project cards', () => {
     const write = (entries: [string, string][]) => formatAddress(new URLSearchParams(entries));
-    // (All's List is one since ATM-751; the graph, a project's only, isn't)
     expect(
       write([
         ['overview', ''],
@@ -536,11 +496,9 @@ describe('the workspace in the address (ADR-003 §5)', () => {
     for (const path of ['/w/work', '/w/work/', '/w/work/projects', '/w/work/projects/abc/list', '/w/work/agents'])
       expect(isPagePath(path), path).toBe(true);
     for (const path of ['/w', '/w/', '/w/work/x', '/w/work/projects/a/b/c']) expect(isPagePath(path), path).toBe(false);
-    // Each page's route file under src/routes/w/[workspace]/: tests/checks/routes.test.ts
   });
 });
 
-// ATM-805 (docs/tab-focused-layout-design.md §5.3): a task's own page, /projects/<id>/tasks/<key>
 describe('a task’s page in the address', () => {
   it('reads the task from the path, the query kept', () => {
     expect(params('/projects/abc/tasks/ATM-7?sprint=S1')).toEqual([
@@ -555,7 +513,6 @@ describe('a task’s page in the address', () => {
       ['view', 'tasks'],
       ['taskpage', 'T-001'],
     ]);
-    // Deeper, or under another tab, is no page; the query can't name one
     expect(params('/projects/abc/tasks/ATM-7/x')).toEqual([]);
     expect(params('/projects/abc/list/ATM-7')).toEqual([]);
     expect(params('/projects/abc/kanban?taskpage=ATM-7')).toEqual([
@@ -612,7 +569,6 @@ describe('a task’s page in the address', () => {
   });
 });
 
-// ATM-806: a document's own page, /projects/<id>/documents/<path> (its parsing is documents.ts's documentPageOf)
 describe('a document’s page in the address', () => {
   it('reads the path’s segments after documents, the query kept; the Documents list is still a tab', () => {
     expect(params('/projects/abc/documents/docs/x.md:L40?task=T-1')).toEqual([
@@ -683,7 +639,6 @@ describe('a review in the address (ATM-574)', () => {
       ['view', 'reviews'],
       ['review', 'CR-8.2'],
     ]);
-    // The reviews page is a tab like any other; a review under another tab, or deeper, is no page
     expect(params('/projects/abc/reviews')).toEqual([
       ['project', 'abc'],
       ['view', 'reviews'],
@@ -692,7 +647,6 @@ describe('a review in the address (ATM-574)', () => {
     expect(params('/projects/abc/reviews/CR-7/files')).toEqual([]);
     expect(params('/projects/abc/reviews/CR-7/overview')).toEqual([]);
     expect(params('/projects/abc/reviews/CR-7/diffs/x')).toEqual([]);
-    // The review is the path's: the query can't name one
     expect(params('/projects/abc/reviews?review=CR-1')).toEqual([
       ['project', 'abc'],
       ['view', 'reviews'],
@@ -709,7 +663,6 @@ describe('a review in the address (ATM-574)', () => {
         ['file', 'a b.md'],
       ]),
     ).toBe('/projects/abc/reviews/CR%207%2Fx?file=a%20b.md');
-    // On another tab a review is dropped, never a query parameter
     expect(
       write([
         ['project', 'abc'],
@@ -762,10 +715,8 @@ describe('a review in the address (ATM-574)', () => {
       comment: null,
       base: null,
     });
-    // A round that isn't a round's number is none
     for (const round of ['0', '-1', 'x', '1.5', ''])
       expect(reviewOf(`/projects/abc/reviews/CR-7?round=${round}`).round, round).toBeNull();
-    // No review: nothing of one, whatever the query says
     expect(reviewOf('/projects/abc/reviews?round=3&file=a.md&comment=c1')).toEqual({
       review: null,
       section: 'overview',
@@ -787,7 +738,6 @@ describe('a review in the address (ATM-574)', () => {
     expect(withReview('/projects/abc/reviews/CR-7?round=2', { review: 'CR-7', round: 2, file: 'x/y.rs' })).toBe(
       '/projects/abc/reviews/CR-7?round=2&file=x/y.rs',
     );
-    // Back to the list: the review's view goes with it
     expect(withReview('/w/work/projects/abc/reviews/CR-7?round=2&against=1&file=a.md', { review: null })).toBe(
       '/w/work/projects/abc/reviews',
     );
@@ -804,7 +754,6 @@ describe('a review’s sub-tab, a comment in view, the Reviews list’s filter (
       ['file', 'a.md'],
     ]);
     expect(reviewOf('/w/work/projects/abc/reviews/CR-7/comments').section).toBe('comments');
-    // The path's alone: a query naming one names none
     expect(reviewOf('/projects/abc/reviews/CR-7?section=diffs').section).toBe('overview');
     for (const address of ['/projects/abc/reviews/CR-7/diffs?file=a.md', '/w/w/projects/abc/reviews/CR-7/comments'])
       expect(formatAddress(addressParams(address))).toBe(address);
@@ -831,7 +780,6 @@ describe('a review’s sub-tab, a comment in view, the Reviews list’s filter (
     expect(reviewOf(address)).toMatchObject({ section: 'diffs', file: 'docs/x.md', comment: 'c12' });
     expect(withReview(address, { review: 'CR-7', section: 'diffs', file: 'docs/x.md', comment: 'c12' })).toBe(address);
     expect(reviewOf('/projects/abc/reviews/CR-7?comment=').comment).toBeNull();
-    // Another review, or the list: the comment goes
     expect(withReview(address, { review: 'CR-8' })).toBe('/projects/abc/reviews/CR-8');
     expect(withReview(address, { review: null })).toBe('/projects/abc/reviews');
   });
@@ -848,16 +796,13 @@ describe('a review’s sub-tab, a comment in view, the Reviews list’s filter (
     const address = withReviewList('/projects/abc/reviews', query);
     expect(address).toBe('/projects/abc/reviews?q=tabs%20nav&status=waiting,live&author=ana&tasks=ATM-7');
     expect(reviewListOf(address)).toEqual(query);
-    // Naming none: none (the list's kept one applies); a review's page or another tab: none
     expect(reviewListOf('/projects/abc/reviews')).toBeNull();
     expect(reviewListOf('/projects/abc/reviews?sprint=s1')).toBeNull();
     expect(reviewListOf('/projects/abc/reviews/CR-7?q=x')).toBeNull();
     expect(reviewListOf('/projects/abc/list?q=x')).toBeNull();
-    // An empty filter clears it; the rest of the address stays
     expect(withReviewList(`${address}&sprint=s1`, { ...query, q: '', status: [], author: '', task: '' })).toBe(
       '/projects/abc/reviews?sprint=s1',
     );
-    // Opening a review leaves the list's filter behind; the list's own task details stay
     expect(withReview(`${address}&task=T-1`, { review: 'CR-7' })).toBe('/projects/abc/reviews/CR-7?task=T-1');
   });
 
@@ -866,7 +811,6 @@ describe('a review’s sub-tab, a comment in view, the Reviews list’s filter (
   });
 });
 
-// ATM-1040 (docs/remote-projects-design.md §5.3): a remote project's pages are under /projects/<id>@<machine>/…
 describe('a remote project in the address', () => {
   it.each([
     ['/projects/1f3a9c2e@build-box/kanban', '1f3a9c2e@build-box', 'kanban'],

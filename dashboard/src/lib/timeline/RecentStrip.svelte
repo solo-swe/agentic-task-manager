@@ -27,33 +27,22 @@
 </script>
 
 <script lang="ts">
-  // The last two weeks, drawn (docs/timeline-design.md §5; ATM-819, ATM-828, ATM-829): a card with the sprints as thin
-  // bars, the releases as markers and the tasks started and done per day as paired columns on a dated axis; its header
-  // sums the two weeks and links to the Timeline there. What it shows is its host's: a project's Overview
-  // (TimelineStrip) or All projects' (AllTimelineStrip)
   import { RECENT_DAYS, taskCountText } from '../project-timeline';
   import Icon from '../ui/Icon.svelte';
 
   interface Props {
     win: { start: number; end: number };
     now: number;
-    /** atm has answered (the strip is drawn) */
     loaded: boolean;
-    /** Why it couldn't be read */
     problem: string | null;
     sprints: StripSprint[];
     releases: StripRelease[];
     days: TaskCount[];
-    /** The Timeline at the two weeks */
     href: string;
-    /** The link followed in place (a click with ⌘ or Ctrl is the link's own) */
     onopen: () => void;
     ids: StripIds;
-    /** Its sprints said by how many there are (All's), rather than by the last one's name */
     countSprints?: boolean;
-    /** The card's look: a project's Overview card, or All's own (there `project-card` is a project's card) */
     cardClass?: string;
-    /** A label at the left of each row (All's: its project's key, in its color) */
     rowLabels?: { row: number; label: string; color?: string }[];
   }
   let {
@@ -75,7 +64,6 @@
   const DAY = 86_400_000;
   const ROW = 20;
   const span = $derived(win.end - win.start);
-  /** A time's place across the strip, in percent, kept inside it */
   const pos = (t: number) => Math.min(100, Math.max(0, ((t - win.start) / span) * 100));
   const at = (iso: string) => Date.parse(iso);
 
@@ -90,7 +78,6 @@
     Math.max(1, ...bars.map((b) => b.row + 1), ...marks.map((m) => m.row + 1), ...rowLabels.map((l) => l.row + 1)),
   );
   const counts = $derived.by(() => {
-    // The columns are sized by the busiest day's larger count
     const most = Math.max(1, ...days.map((d) => Math.max(d.started, d.done)));
     return days.map((count) => {
       const start = at(count.start);
@@ -104,9 +91,7 @@
       };
     });
   });
-  // The axis: a tick at each local midnight, the Mondays named
   const DATE = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
-  /** The local midnight after `t` */
   const nextMidnight = (t: number) => {
     const d = new Date(t);
     return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();

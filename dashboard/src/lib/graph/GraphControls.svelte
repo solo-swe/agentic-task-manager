@@ -10,16 +10,12 @@
     narrowed = false,
     fitted = null,
   }: {
-    /** What auto-fit keeps fitted (its button shows pressed); null while auto-fit is off */
     fitted?: 'all' | 'matches' | null;
     k: number;
     onzoom: (factor: number) => void;
     onfit: () => void;
-    /** Fit only the tasks the search and filters leave in; given only while that differs from fitting everything
-     * (otherwise the button is disabled) */
     onfitmatches?: () => void;
     onreset: () => void;
-    /** The search or filters leave some tasks out: offer hiding vs graying them out */
     narrowed?: boolean;
   } = $props();
 </script>

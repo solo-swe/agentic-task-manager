@@ -1,5 +1,3 @@
-// A tab's row in the tab-focused sidebar (ATM-807, docs/tab-focused-layout-design.md §5.1): what its badge counts, and
-// which tabs each section holds. Its title and icon are the strip's (places.ts `tabTitle`).
 import { addressParams, itemOf, reviewOf } from './address';
 import { ALL_PROJECTS_ROW, isRow, type AppTab } from './app-tabs.svelte';
 import type { ProjectEntry } from './load';
@@ -59,7 +57,6 @@ export function newTabRow(projects: readonly ProjectEntry[]): string {
   return projects[0]?.id ?? ALL_PROJECTS_ROW;
 }
 
-/** The workspaces whose tabs have become their rows; a malformed list reads as none, a malformed entry as absent */
 function upgradedWorkspaces(): string[] {
   const kept: unknown = getPref('rowsUpgraded', []);
   return Array.isArray(kept) ? kept.filter((w): w is string => typeof w === 'string') : [];

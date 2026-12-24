@@ -1,7 +1,3 @@
-//! The review store (docs/code-review-design.md §3.10): what atm-lib reads and changes reviews through, whatever holds
-//! them, with one method per thing a review does, so a store on another system can map each to its own calls. The
-//! rules (who may, and when) are [`crate::rules`]', above every store; a store only keeps what it is given.
-
 use atm_common::review::ChainId;
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{ObjectId, Result, Revision, TaskHandle};
@@ -110,8 +106,6 @@ pub struct ReviewEntry {
     pub branch: Option<atm_common::BranchName>,
 }
 
-/// The reviews of `reviews` that `filter` keeps (of one of its statuses, covering its task), newest first: what
-/// [`ReviewStore::list`] answers.
 pub(crate) fn newest_first(
     filter: &ReviewFilter,
     reviews: impl IntoIterator<Item = ReviewModel>,
@@ -127,8 +121,6 @@ pub(crate) fn newest_first(
     listed
 }
 
-/// Give each of `reviews` its reference: `CR-n`, or `CR-n.1`, `CR-n.2`, … when several share n (two clones took it), in
-/// the order they were created, then by ID, so every clone agrees (§3.10).
 pub(crate) fn number_references(reviews: &mut [&mut ReviewModel]) {
     reviews.sort_by(|a, b| {
         let key = |r: &ReviewModel| {
@@ -158,11 +150,6 @@ pub(crate) fn number_references(reviews: &mut [&mut ReviewModel]) {
     }
 }
 
-/// The review `reference` names among `reviews` (each under its reference), or why none: `CR-8` when CR-8.1 and
-/// CR-8.2 share the number names both (`Invalid`, naming them); a review its store can't read (`unreadable`) says why.
-///
-/// # Errors
-/// As said: `Invalid` for a number two reviews have, a failure for one that can't be read, `NotFound` for none.
 pub(crate) fn find_review<'a>(
     reference: &ReviewRef,
     reviews: impl IntoIterator<Item = &'a ReviewModel>,

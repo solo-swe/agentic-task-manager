@@ -19,7 +19,6 @@ function project(id: string, columns: Partial<Record<BoardColumnId, BoardCard[]>
 const projects = [project('alpha', { todo: [card('A-1')] }), project('beta', { active: [card('B-1')] })];
 const colorOf = (el: Element) => (el as HTMLElement).style.getPropertyValue('--project-color');
 
-// ATM-795: each project's cards marked with its color, a legend naming them
 describe('the All projects board: a color per project', () => {
   beforeEach(() => {
     dashboard.boardGroupByProject = false;

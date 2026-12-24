@@ -16,8 +16,6 @@ fn tid(id: &str) -> TaskId {
     TaskId::parse(id).unwrap()
 }
 
-/// What a test gives a command, as a front end's options are: each text as given, built into the command's
-/// [`StatusCommand`] by [`change_of`] as `atm task state` builds it.
 #[derive(Debug, Clone, Default)]
 struct CommandOptions {
     status: Option<String>,
@@ -31,7 +29,6 @@ struct CommandOptions {
     duplicate_of: Option<String>,
 }
 
-/// `command` with what `given` gives it, checked as the front ends check it.
 fn change_of(command: Command, given: &CommandOptions) -> Result<StatusCommand> {
     let note = given_note(given.note.as_deref())?;
     let reason = given_note(given.reason.as_deref())?;
@@ -83,7 +80,6 @@ fn change_of(command: Command, given: &CommandOptions) -> Result<StatusCommand> 
     })
 }
 
-/// `command` on `t`, by `actor` (none: nobody named), at a fixed time, with no other tasks and no reviews.
 fn run(
     t: &mut Task,
     command: Command,
@@ -104,7 +100,6 @@ fn run(
     )
 }
 
-/// The fixed time the tests change statuses at: 2026-01-01T00:00:00Z
 const STAMP: Instant = Instant::from_unix_seconds(1_767_225_600);
 
 #[test]
@@ -112,7 +107,6 @@ fn the_tests_stamp_is_the_one_written() {
     assert_eq!(STAMP.to_string(), "2026-01-01T00:00:00Z");
 }
 
-/// The status of each kind in the default vocabulary.
 fn status_of(kind: Kind) -> &'static str {
     match kind {
         Kind::Todo => "todo",
@@ -124,7 +118,6 @@ fn status_of(kind: Kind) -> &'static str {
     }
 }
 
-/// Options that pass every command's argument checks.
 fn full_options() -> CommandOptions {
     CommandOptions {
         reason: Some("why".into()),
@@ -134,18 +127,14 @@ fn full_options() -> CommandOptions {
     }
 }
 
-/// docs/task-states.md's transitions: (command, from, to). Every other pair is refused.
 const TABLE: [(Command, Kind, Kind); 23] = [
     (Command::Start, Kind::Todo, Kind::Active),
     (Command::Start, Kind::Review, Kind::Active),
-    // A person's from to do (ATM-1112); an agent's is refused (its own test)
     (Command::Review, Kind::Todo, Kind::Review),
     (Command::Review, Kind::Active, Kind::Review),
-    // A round on a review sent back (ATM-713)
     (Command::Review, Kind::Review, Kind::Review),
     (Command::Done, Kind::Active, Kind::Done),
     (Command::Done, Kind::Review, Kind::Done),
-    // A person's, settling the block (ATM-1150); an agent's is refused (its own test)
     (Command::Done, Kind::Blocked, Kind::Done),
     (Command::Fail, Kind::Active, Kind::Todo),
     (Command::Release, Kind::Active, Kind::Todo),
@@ -155,7 +144,6 @@ const TABLE: [(Command, Kind, Kind); 23] = [
     (Command::Drop, Kind::Review, Kind::Todo),
     (Command::Block, Kind::Todo, Kind::Blocked),
     (Command::Block, Kind::Active, Kind::Blocked),
-    // A person's, in one step (ATM-1111)
     (Command::Block, Kind::Review, Kind::Blocked),
     (Command::Unblock, Kind::Blocked, Kind::Todo),
     (Command::Reopen, Kind::Done, Kind::Todo),
@@ -165,8 +153,6 @@ const TABLE: [(Command, Kind, Kind); 23] = [
     (Command::Skip, Kind::Blocked, Kind::Skipped),
 ];
 
-/// An item of the inbox (ADR-019) is never started, blocked or reviewed, whoever asks: its collection has no claims and
-/// no code reviews. Skipping it (a discard) is any collection's
 #[test]
 fn a_collection_without_claims_or_reviews_refuses_their_commands() {
     let record: atm_common::ProjectRecord =
@@ -199,7 +185,6 @@ fn a_collection_without_claims_or_reviews_refuses_their_commands() {
         on_item(Command::Skip).unwrap(),
         Some(StatusId::parse("created").unwrap())
     );
-    // What each command needs
     for command in Command::ALL {
         let needs = command.feature();
         match command {
@@ -218,8 +203,6 @@ fn a_collection_without_claims_or_reviews_refuses_their_commands() {
 fn every_kind_and_command_follows_the_table() {
     for command in Command::ALL {
         for kind in Kind::ALL {
-            // In review, the review's decision opens the way out (start and done need approval or changes asked
-            // for, drop and skip a rejection): give it the one that opens this command's way
             let review_state = match command {
                 Command::Drop | Command::Skip => "rejected",
                 Command::Review => "changes_requested",
@@ -264,8 +247,6 @@ fn every_kind_and_command_follows_the_table() {
     }
 }
 
-/// ATM-1111: a person blocks or skips a task in review in one step, whatever its review's state; an agent blocks none
-/// there, and skips one only once its review rejected it
 #[test]
 fn a_person_blocks_or_skips_a_task_in_review_and_an_agent_doesnt() {
     let options = full_options();
@@ -311,8 +292,6 @@ fn a_person_blocks_or_skips_a_task_in_review_and_an_agent_doesnt() {
     }
 }
 
-/// ATM-1112: in review from to do is a person's, the first move of an approval that still counts on a task whose claim
-/// was given back (CMD-639); an agent starts its task first
 #[test]
 fn a_person_puts_a_task_in_to_do_in_review_and_an_agent_doesnt() {
     let options = full_options();
@@ -339,8 +318,6 @@ fn a_person_puts_a_task_in_to_do_in_review_and_an_agent_doesnt() {
     assert_eq!(by_agent.kind(&vocab()), Some(Kind::Todo));
 }
 
-/// ATM-713 (docs/task-review-state-machine.md §3.2: changes requested → waiting, a round): a review sent back asks for
-/// review again, its last round kept with its outcome; waiting or decided otherwise, it is the review's to decide
 #[test]
 fn a_review_sent_back_is_asked_for_again_and_only_then() {
     let mut sent_back = task(json!({
@@ -642,7 +619,6 @@ fn opts(f: impl FnOnce(&mut CommandOptions)) -> CommandOptions {
     o
 }
 
-/// A project with two statuses of the review kind (and the others one each).
 fn two_review_statuses() -> Vocabulary {
     let meta = json!({"statuses": [
         {"id": "todo", "kind": "todo"}, {"id": "doing", "kind": "active"},
@@ -653,7 +629,6 @@ fn two_review_statuses() -> Vocabulary {
     Vocabulary::of_info(&serde_json::from_value(meta.clone()).unwrap()).unwrap()
 }
 
-/// `command` on `t` in a project of `vocab`, by nobody named, with no other tasks and no reviews.
 fn run_in(
     vocab: &Vocabulary,
     t: &mut Task,
@@ -689,7 +664,6 @@ fn start_from_review_needs_its_decision_to_send_it_back_to_work() {
         if allowed {
             result.unwrap();
             assert_eq!(json!(t)["status"], json!("in_progress"), "{state}");
-            // the round ends at the decision, with its outcome; a new round of work starts
             assert_eq!(
                 json!(t)["reviews"],
                 json!([{"from": R, "to": D, "outcome": state}])
@@ -710,7 +684,6 @@ fn start_from_review_needs_its_decision_to_send_it_back_to_work() {
 
 #[test]
 fn a_review_round_without_a_decision_ends_when_the_task_leaves_review() {
-    // skipped after a rejection with no reviewed_at: the round ends now
     let mut t = task(json!({
         "id": "T-1", "status": "in_review", "review_state": "rejected", "review_requested_at": R
     }));
@@ -721,7 +694,6 @@ fn a_review_round_without_a_decision_ends_when_the_task_leaves_review() {
     );
 }
 
-/// When a review was asked for and decided, before the commands' time (2026-01-01T00:00:00Z).
 const R: &str = "2025-12-31T10:00:00Z";
 const D: &str = "2025-12-31T12:00:00Z";
 
@@ -905,7 +877,6 @@ fn a_refusal_names_every_status_the_command_applies_to() {
 
 #[test]
 fn a_task_without_a_known_status_counts_as_to_do() {
-    // Its status before is what it had: none when it had none, or not as a status's ID
     for (status, before) in [
         (json!(null), None),
         (json!(7), None),
@@ -926,7 +897,6 @@ fn a_dependency_is_done_when_it_is_finished_or_archived() {
     const OTHER_GONE: &str = "c-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a03";
     let archived =
         |id: &TaskId| Ok((*id == "T-A").then(|| task(json!({"id": "T-A", "status": "done"}))));
-    // Another project's task, as its project says (ADR-007 §7)
     let foreign = |other: &atm_common::ForeignReference| {
         let found = |met, status: &str| {
             Some(atm_common::rules::ForeignDependency {
@@ -945,10 +915,8 @@ fn a_dependency_is_done_when_it_is_finished_or_archived() {
         (json!(["T-D"]), None),
         (json!(["T-A"]), None),
         (json!(["T-A", "T-W"]), Some("T-W (in_progress)".to_string())),
-        // a skipped task isn't done: what depends on it waits
         (json!(["T-S"]), Some("T-S (skipped)".into())),
         (json!(["T-X"]), Some("T-X (missing)".into())),
-        // one without a status
         (json!(["T-N"]), Some("T-N (None)".into())),
         (json!([OTHER_DONE]), None),
         (
@@ -986,12 +954,10 @@ fn a_dependency_is_done_when_it_is_finished_or_archived() {
 #[test]
 fn done_asks_an_agent_for_the_review_its_mode_needs() {
     for (mode, agent, outcome) in [
-        // blocker and async: an agent asks for the review; a person may finish it
         ("blocker", Some(Actor::named("claude:1")), None),
         ("async", Some(Actor::named("claude:1")), None),
         ("blocker", Some(Actor::named("alice")), Some("outcome")),
         ("async", None, Some("outcome")),
-        // batch: a person's done is an ordinary done
         ("batch", Some(Actor::named("alice")), Some("outcome")),
         ("none", Some(Actor::named("claude:1")), Some("outcome")),
     ] {
@@ -1075,8 +1041,6 @@ fn a_skip_as_a_duplicate_of_itself_is_refused_before_the_tasks_status() {
     );
 }
 
-/// A command's arguments are checked as it is made, before any task is looked at (CR-295): each refusal says which
-/// option, as `atm task state` and `atm task review` have always said it
 #[test]
 fn a_commands_arguments_are_refused_as_it_is_made() {
     let long = "x".repeat(atm_common::task::MAX_NOTE + 1);
@@ -1160,7 +1124,6 @@ fn a_commands_arguments_are_refused_as_it_is_made() {
             "{resolution:?} {of:?}"
         );
     }
-    // A decision that isn't approved says why; an approval needn't; only a review's decisions are decisions
     for command in [Command::RequestChanges, Command::Reject] {
         for reason in [None, Some(NoteText::try_from("").unwrap())] {
             assert_eq!(
@@ -1179,8 +1142,6 @@ fn a_commands_arguments_are_refused_as_it_is_made() {
     assert_eq!(error.to_string(), "start isn't a review's decision");
 }
 
-/// What a command carries, as the records a clone's worktrees share keep it: its reason, its answers, the task a
-/// duplicate duplicates
 #[test]
 fn a_command_says_its_reason_answers_and_duplicate() {
     let why = NoteText::try_from("why").unwrap();
@@ -1242,8 +1203,6 @@ fn skipping_a_blocked_task_ends_its_block() {
     assert_eq!(json!(t)["resolution"], json!("obsolete"));
 }
 
-/// ATM-1150: a person finishes a blocked task in one step, its block ended and its questions gone, the outcome noted;
-/// an agent waits for the answer, and nothing changes
 #[test]
 fn a_person_finishes_a_blocked_task_and_an_agent_doesnt() {
     let blocked = || {
@@ -1289,7 +1248,6 @@ fn a_person_finishes_a_blocked_task_and_an_agent_doesnt() {
     );
     assert_eq!(json!(by_agent), before, "nothing changed");
 
-    // Nobody named counts as no person
     let mut by_nobody = blocked();
     assert!(run(&mut by_nobody, Command::Done, &decided, None).is_err());
 }
@@ -1455,7 +1413,6 @@ fn unblock_records_answers_longer_together_than_one_note() {
 
 #[test]
 fn a_note_atm_words_too_long_is_refused_after_the_kind_and_the_guards() {
-    // a reopening's note is its reason with a word before it: a reason at a note's length makes one too long
     let at_limit = "x".repeat(atm_common::task::MAX_NOTE);
     let mut t = task(json!({"id": "T-1", "status": "in_progress"}));
     let error = run(

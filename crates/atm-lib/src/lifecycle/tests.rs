@@ -1,6 +1,3 @@
-//! What a review's events do to its tasks, checked on a copy, on the in-memory stores: the tasks a review can't reach,
-//! an approval the task table refuses, and the author's own task whose claim ran out, still in progress.
-
 use serde_json::json;
 
 use super::{Event, StatusCommand, check, check_open, check_standing_approval, standing_approval};
@@ -17,8 +14,6 @@ fn note() -> NoteText {
     NoteText::try_from("approved in CR-1".to_owned()).unwrap()
 }
 
-/// A task in progress the project has; one in to do too for a person (ATM-1112: an approval that still counts, its
-/// claim given back), never for an agent
 #[test]
 fn an_approval_reaches_a_task_in_progress_the_project_has_and_one_in_to_do_for_a_person() {
     let list = tasks(&[in_progress("T-1"), with_status("T-2", "todo")]);
@@ -42,8 +37,6 @@ fn an_approval_reaches_a_task_in_progress_the_project_has_and_one_in_to_do_for_a
     );
 }
 
-/// ATM-594: a decision is never recorded without reaching every task its review names: in a project with task keys, a
-/// key it doesn't have names none; without keys, an ID it hasn't is no task
 #[test]
 fn a_decision_on_a_review_naming_a_task_the_project_hasnt_is_refused() {
     let approve = Event::Submit {
@@ -85,8 +78,6 @@ fn a_decision_on_a_review_naming_a_task_the_project_hasnt_is_refused() {
     );
 }
 
-/// The author's own task its lapse sent back, waiting on tasks not done (another project's, unlisted, and one the
-/// project hasn't): it can't start again, so a review can't open on it, nor a round take it back
 #[test]
 fn a_lapsed_task_that_cant_start_again_stops_the_opening_and_the_round() {
     let waiting = json!({"id": "T-1", "name": "T-1", "type": "feature", "status": "todo", "started_by": AGENT,
@@ -99,7 +90,6 @@ fn a_lapsed_task_that_cant_start_again_stops_the_opening_and_the_round() {
             .starts_with("T-1 can't go in review, so the review isn't opened: "),
         "{refused}"
     );
-    // A review opened while it was in progress: its round can't take it back
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
     create(
         &mut p,
@@ -119,7 +109,6 @@ fn a_lapsed_task_that_cant_start_again_stops_the_opening_and_the_round() {
             .starts_with("CR-1's round can't reach T-1, so it isn't added: "),
         "{refused}"
     );
-    // The task gone from the project since: the round has nothing of it to move
     p.change(|work| {
         work.tasks().clear();
         Ok(())
@@ -128,9 +117,6 @@ fn a_lapsed_task_that_cant_start_again_stops_the_opening_and_the_round() {
     assert!(check(&p, &model(&p, "CR-1"), &Event::Round, &Actor::from(AGENT)).is_ok());
 }
 
-/// ATM-1111: a person's reopening puts each task that left review back in it, every move tried first: a done task that
-/// can't start again (waiting on a task the project hasn't) stops it; one in progress is left as it is, its work going
-/// on, and one gone from the project has nothing to move
 #[test]
 fn a_reopening_tries_each_task_back_in_review_and_leaves_one_in_progress_or_gone() {
     let done = json!({"id": "T-1", "name": "T-1", "type": "feature", "status": "done", "dependencies": ["T-0"]});
@@ -159,8 +145,6 @@ fn a_reopening_tries_each_task_back_in_review_and_leaves_one_in_progress_or_gone
     assert_eq!(outcome.reopened, []);
 }
 
-/// ATM-1111: a closed review whose task was skipped stays closed: its agent's round is refused, naming the task; with
-/// none skipped, the round reopens it
 #[test]
 fn a_round_on_a_closed_review_whose_task_was_skipped_is_refused() {
     let mut p = project(
@@ -190,8 +174,6 @@ fn a_round_on_a_closed_review_whose_task_was_skipped_is_refused() {
     assert_eq!(outcome.reopened, []);
 }
 
-/// The author's own task whose claim ran out, not yet dropped: still in progress, it goes straight in review, and is
-/// one to take back
 #[test]
 fn the_authors_task_whose_claim_ran_out_still_in_progress_goes_straight_in_review() {
     let claims = json!({"T-1": claim("T-1", AGENT, NOW)});

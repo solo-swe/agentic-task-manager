@@ -1,8 +1,3 @@
-//! atm's clock, as the code that needs the time is given it (ATM-918): the system's in atm, a fixed one in the unit
-//! tests, so a rule that turns on the time (a lease running out, a due date, a stamp) is tested at the times it is about
-//! rather than at whatever time the test runs. What waits (a review watch, a wait for a reviewer, the claim watcher)
-//! waits on it too (ATM-953), so a unit test of it takes no time.
-
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -36,7 +31,6 @@ mod system;
 
 pub use system::SystemClock;
 
-/// What happens while a [`FixedClock`] waits, as a test scripts it.
 type Event = Box<dyn FnOnce() + Send>;
 
 /// A clock that says what it was set to, and moves only when told or when it waits: the unit tests' clock. A wait
@@ -71,7 +65,6 @@ impl FixedClock {
             .push_back(Box::new(event));
     }
 
-    /// Runs the next scripted event, if any.
     fn next_event(&self) {
         let event = self
             .events
@@ -156,10 +149,8 @@ mod tests {
     fn a_fixed_clocks_wait_runs_the_next_event_then_ends_told_or_with_its_time_passed() {
         let clock = FixedClock::at_iso("2026-05-01T08:00:00Z");
         let (sent, told) = std::sync::mpsc::channel();
-        // Nothing scripted, nothing told: its whole time passes
         assert_eq!(clock.wait(&told, Duration::from_secs(5)), WakeUp::TimeUp);
         assert_eq!(clock.now().to_string(), "2026-05-01T08:00:05Z");
-        // A change told during the wait: told at once, the time where it was
         let during = sent.clone();
         clock.meanwhile(move || during.send(()).unwrap());
         clock.meanwhile(|| {});
@@ -170,15 +161,12 @@ mod tests {
             }
         );
         assert_eq!(clock.now().to_string(), "2026-05-01T08:00:05Z");
-        // The second event, which tells nothing: the time passes
         assert_eq!(clock.wait(&told, Duration::from_secs(5)), WakeUp::TimeUp);
-        // Told before the wait: told at once
         sent.send(()).unwrap();
         assert!(matches!(
             clock.wait(&told, Duration::from_secs(5)),
             WakeUp::Told { .. }
         ));
-        // A pause runs the next event and moves the clock on
         let (ran, heard) = std::sync::mpsc::channel();
         clock.meanwhile(move || ran.send(()).unwrap());
         clock.pause(Duration::from_secs(60));

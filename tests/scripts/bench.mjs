@@ -14,6 +14,10 @@
 //        node tests/scripts/bench.mjs --page [--check] [--sizes N]
 //        instead: a page of the board on 5k tasks unless --sizes says, served on files and on sidedb, its time and
 //        whether sidedb read every task for it (ATM-1257); with --check it fails when it did, or the pages differ.
+//        node tests/scripts/bench.mjs --stores [--sizes 1000,10000,50000] [--atm <path>]
+//        instead: the same tasks on the task files and on sidedb, each with a remote (ATM-1090): the conversion, a
+//        status change, the list, a search, a task in full, a change shared through git, and the bytes each store
+//        takes. Its numbers are in docs/sidedb-benchmark.md, from a release atm (`--atm target/release/atm`).
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -90,7 +94,13 @@ const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 
 function timeAtm(argv, cwd, env = {}) {
   const t = performance.now();
-  const r = spawnSync(ATM, argv, { cwd, encoding: 'utf8', env: { ...baseEnv(), ATM_AGENT: 'bench', ...env } });
+  const r = spawnSync(ATM, argv, {
+    cwd,
+    encoding: 'utf8',
+    env: { ...baseEnv(), ATM_AGENT: 'bench', ...env },
+    // A list of 50,000 tasks
+    maxBuffer: 1024 * 1024 * 1024,
+  });
   const elapsed = performance.now() - t;
   if (r.status !== 0) throw new Error(`atm ${argv.join(' ')} failed (${r.status}): ${r.stderr}`);
   return elapsed;
@@ -387,6 +397,107 @@ if (args.includes('--page')) {
 
 if (args.includes('--profile')) {
   for (const n of args.includes('--sizes') ? sizes : [10000]) profileCli(n);
+  process.exit(0);
+}
+
+/** The bytes of the files under `dir`, its folders' too */
+function bytesUnder(dir) {
+  if (!fs.existsSync(dir)) return 0;
+  return fs.readdirSync(dir, { withFileTypes: true }).reduce((sum, e) => {
+    const full = path.join(dir, e.name);
+    return sum + (e.isDirectory() ? bytesUnder(full) : fs.statSync(full).size);
+  }, 0);
+}
+
+function gitIn(root, argv) {
+  const r = spawnSync('git', argv, { cwd: root, encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`git ${argv.join(' ')}: ${r.stderr}`);
+}
+
+/**
+ * The same `n` tasks on the task files and on sidedb (ATM-1090, docs/sidedb-benchmark.md), each project with a bare
+ * remote: the sidedb one converted from the files (`atm db convert`, timed). On each: a status change (start, then
+ * done, three rounds), the whole list, a search, one task in full, and a change shared through git (the files: a
+ * commit of tasks.json and a push; sidedb: `atm sync`), and the bytes the clone (its git and task folders) and the
+ * remote's objects take.
+ */
+function benchStores(n) {
+  const data = generate(n);
+  const dir = tempDir('atm-bench-stores-');
+  const results = {};
+  try {
+    for (const store of ['files', 'sidedb']) {
+      const remote = path.join(dir, `${store}-remote.git`);
+      gitIn(dir, ['init', '-q', '--bare', '-b', 'main', remote]);
+      const root = makeProject({ files: { '.agentic-task-manager/tasks.json': data }, git: true });
+      gitIn(root, ['remote', 'add', 'origin', remote]);
+      gitIn(root, ['add', '-A']);
+      gitIn(root, ['commit', '-q', '-m', 'tasks']);
+      gitIn(root, ['push', '-q', 'origin', 'main']);
+      const row = {};
+      if (store === 'sidedb') {
+        row.convert = timeAtm(['db', 'convert', '--to', 'sidedb'], root);
+        gitIn(root, ['push', '-q', 'origin', 'main']);
+      }
+      const todo = data.tasks.filter((t) => t.status === 'todo').slice(0, 3);
+      const writes = [];
+      for (const t of todo) {
+        writes.push(
+          timeAtm(['task', 'state', t.id, 'in_progress'], root),
+          timeAtm(['task', 'state', t.id, 'done'], root),
+        );
+      }
+      row.write = median(writes);
+      row.list = median([0, 1, 2].map(() => timeAtm(['task', 'list', '--json'], root)));
+      row.search = median([0, 1, 2].map(() => timeAtm(['task', 'list', '--search', 'dashboard', '--json'], root)));
+      row.details = median([0, 1, 2].map(() => timeAtm(['task', 'details', todo[0].id, '--json'], root)));
+      // A change shared: one note, then what carries it to the remote
+      const shares = [];
+      for (let i = 0; i < 3; i++) {
+        const t = performance.now();
+        timeAtm(['task', 'note', todo[0].id, `shared ${i}`], root);
+        if (store === 'files') {
+          gitIn(root, ['commit', '-q', '-m', `note ${i}`, '--', '.agentic-task-manager/tasks.json']);
+          gitIn(root, ['push', '-q', 'origin', 'main']);
+        } else {
+          timeAtm(['sync'], root);
+        }
+        shares.push(performance.now() - t);
+      }
+      row.share = median(shares);
+      // The clone's git folder and task folder together: where a store keeps its data in the git folder is its own
+      row.local = bytesUnder(path.join(root, '.git')) + bytesUnder(path.join(root, '.agentic-task-manager'));
+      row.remote = bytesUnder(path.join(remote, 'objects'));
+      results[store] = row;
+      removeDir(root);
+    }
+    return results;
+  } finally {
+    removeDir(dir);
+  }
+}
+
+if (args.includes('--stores')) {
+  const mb = (b) => `${(b / 1e6).toFixed(1)} MB`;
+  console.log('tasks   store   convert  write    list     search   details  share    here      remote');
+  for (const n of args.includes('--sizes') ? sizes : [1000, 10000, 50000]) {
+    for (const [store, r] of Object.entries(benchStores(n))) {
+      const col = (v, w) => String(v ?? '–').padEnd(w);
+      const s = (ms) => (ms === undefined ? undefined : `${seconds(ms)} s`);
+      console.log(
+        col(n, 8) +
+          col(store, 8) +
+          col(s(r.convert), 9) +
+          col(s(r.write), 9) +
+          col(s(r.list), 9) +
+          col(s(r.search), 9) +
+          col(s(r.details), 9) +
+          col(s(r.share), 9) +
+          col(mb(r.local), 10) +
+          mb(r.remote),
+      );
+    }
+  }
   process.exit(0);
 }
 

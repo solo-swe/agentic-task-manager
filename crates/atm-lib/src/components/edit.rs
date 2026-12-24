@@ -1,5 +1,3 @@
-//! `atm component edit`: a component's name, review mode and globs, and what it takes over.
-
 use atm_common::{Component, ComponentId, FieldChange, Label, Result, ReviewMode, Vocabulary};
 use atm_db::working::ChangeData;
 
@@ -18,7 +16,6 @@ pub struct ComponentEdit {
 }
 
 impl ComponentEdit {
-    /// The edit made on `component`. Returns the names of the fields changed, in the task file's words.
     fn apply(self, component: &mut Component) -> Vec<String> {
         let changes = [
             (
@@ -84,7 +81,7 @@ pub fn edit_component(
         let component = component.clone();
         work.record.set_components(&components);
         let moved = move_and_assign(work, &component, from_label, assign)?;
-        Vocabulary::of_record(&work.record)?; // checks meta.components, as atm db init would
+        Vocabulary::of_record(&work.record)?;
         Ok(EditedComponent {
             component,
             changed,

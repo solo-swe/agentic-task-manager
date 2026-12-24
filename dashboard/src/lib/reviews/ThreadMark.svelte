@@ -3,10 +3,6 @@
   import { isResolved, threadGist } from './page';
   import type { Chain } from './types';
 
-  // A thread's mark in the document (docs/review-page-design.md §5, ATM-1137): the thread itself is read and answered
-  // in the threads sidebar, so the document shows only this, after the thread's last line: how many comments it has,
-  // whether it is resolved or waits on you. Clicking it opens the thread in the sidebar (`onopen`); hovering or
-  // focusing it marks its lines (`onselect`), as the thread's box did
   let {
     chain,
     you = '',
@@ -15,11 +11,9 @@
     onselect,
   }: {
     chain: Chain;
-    /** The reader, for whether the thread waits on them */
     you?: string;
     selected?: boolean;
     onopen: () => void;
-    /** Selected (true) while hovered or focused; let go (false) */
     onselect?: (selected: boolean) => void;
   } = $props();
 

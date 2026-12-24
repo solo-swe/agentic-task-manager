@@ -1,15 +1,9 @@
-//! What a machine's `atm service` answers about itself, read as the picker of its projects needs it
-//! (docs/remote-access-design.md §5.3, flows 1 and 2): whether it answers as atm, its workspaces, and each one's
-//! projects. Its answers are data from another machine: read leniently, anything not as expected left out.
-
 use atm_common::{MachineGroup, MachineId, ProjectId, RemoteEntryKind, WorkspaceId};
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::remote::RemoteReply;
 
-/// A value of another machine's answer, as `T`: none when it is missing or isn't one (a malformed value reads as
-/// missing).
 #[derive(Debug)]
 struct AnswerValue<T>(Option<T>);
 
@@ -35,18 +29,15 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for AnswerValue<T> {
 }
 
 impl AnswerValue<String> {
-    /// The text, when it isn't empty.
     fn text(self) -> Option<String> {
         self.0.filter(|s| !s.is_empty())
     }
 }
 
-/// `body` read as the answer `T`: none when it isn't JSON or isn't one.
 fn answer<'a, T: Deserialize<'a>>(body: &'a [u8]) -> Option<T> {
     serde_json::from_slice::<AnswerValue<T>>(body).ok()?.0
 }
 
-/// whoami's answer.
 #[derive(Deserialize)]
 struct WhoamiAnswer {
     #[serde(default)]
@@ -55,14 +46,12 @@ struct WhoamiAnswer {
     version: AnswerValue<String>,
 }
 
-/// `api/v2/workspaces`' answer.
 #[derive(Deserialize)]
 struct WorkspacesAnswer {
     #[serde(default)]
     workspaces: AnswerValue<Vec<AnswerValue<WorkspaceAnswer>>>,
 }
 
-/// A workspace of [`WorkspacesAnswer`].
 #[derive(Deserialize)]
 struct WorkspaceAnswer {
     #[serde(default)]
@@ -71,14 +60,12 @@ struct WorkspaceAnswer {
     name: AnswerValue<String>,
 }
 
-/// A workspace's projects answer.
 #[derive(Deserialize)]
 struct ProjectsAnswer {
     #[serde(default)]
     projects: AnswerValue<Vec<AnswerValue<ProjectAnswer>>>,
 }
 
-/// A project of [`ProjectsAnswer`].
 #[derive(Deserialize)]
 struct ProjectAnswer {
     #[serde(default)]
@@ -93,14 +80,12 @@ struct ProjectAnswer {
     summary: AnswerValue<ProjectSummaryAnswer>,
 }
 
-/// A project's summary in [`ProjectAnswer`]: only its task key is read.
 #[derive(Deserialize)]
 struct ProjectSummaryAnswer {
     #[serde(default)]
     key: AnswerValue<String>,
 }
 
-/// The items of `list` that are what they should be.
 fn items<T>(list: AnswerValue<Vec<AnswerValue<T>>>) -> impl Iterator<Item = T> {
     list.0.into_iter().flatten().filter_map(|item| item.0)
 }
@@ -206,7 +191,6 @@ fn lists(
     entries(groups, machine, workspace).any(|kind| kind == RemoteEntryKind::Project { path })
 }
 
-/// What `groups` list of `machine`'s `workspace`.
 fn entries<'a>(
     groups: &'a [MachineGroup],
     machine: &'a MachineId,

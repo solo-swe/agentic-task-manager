@@ -6,15 +6,12 @@ import { readVersion, WHATS_NEW } from '../../build/workspace';
 import { expect, openDashboard, test } from './helpers';
 
 const pluginVersion = readVersion();
-// What's new shows the short notes for users, not the changelog
 const entries = parseChangelog(readFileSync(WHATS_NEW, 'utf8'));
 
-/** The ⋯ menu, open (ATM-964: What's new is its item; the title bar's version chip before) */
 async function openMenu(page: Page) {
   await page.locator('#settings-btn').click();
   await expect(page.locator('#settings-menu')).toBeVisible();
 }
-/** What's new, from the ⋯ menu */
 async function openNotes(page: Page) {
   await openMenu(page);
   await page.locator('#whats-new-open').click();
@@ -40,21 +37,17 @@ test.describe("What's new", () => {
     const versions = await panel(page)
       .locator('.release')
       .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.version));
-    // Only the newest releases (build/changelog.ts); the rest are linked
     expect(versions).toEqual(entries.slice(0, RECENT_RELEASES).map((e) => e.version));
 
-    // The oldest release shown (a fixed one would drop out of the list as releases come)
     const oldest = entries[RECENT_RELEASES - 1];
     const items = oldest.sections.flatMap((s) => s.items);
     const release = panel(page).locator(`.release[data-version="${oldest.version}"]`);
     await expect(release.locator('> h4')).toHaveText(
       new RegExp(`^v${oldest.version.replace(/\./g, '\\.')}\\s*${oldest.date}$`),
     );
-    // Rendered with CompMD; plain bullets: no Added / Changed / Fixed headings
     await expect(release.locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
     await expect(release.locator('.compmd-page :is(h1, h2, h3, h4, h5, h6)')).toHaveCount(0);
     await expect(release.locator('.compmd-page li')).toHaveCount(items.length);
-    // Its first bullet's words, up to any Markdown
     await expect(release.locator('li').first()).toContainText(items[0].split(/[`*_[\]]/)[0].trim());
   });
 
@@ -68,7 +61,6 @@ test.describe("What's new", () => {
     );
     await expect(older).toHaveAttribute('target', '_blank');
     await expect(older).toHaveAttribute('rel', 'noopener noreferrer');
-    // Markup renders, it never shows as written
     await expect(panel(page)).not.toContainText('`');
   });
 
@@ -76,7 +68,6 @@ test.describe("What's new", () => {
     page,
   }) => {
     await openNotes(page);
-    // Every release's notes drawn by CompMD: until then only the version headings take room
     await expect(panel(page).locator('.compmd:not([data-compmd="ready"])')).toHaveCount(0);
     const body = panel(page).locator('#whats-new-body');
     const sizes = await body.evaluate((el) => ({
@@ -86,7 +77,6 @@ test.describe("What's new", () => {
     }));
     expect(sizes).toEqual({ overflows: true, scrollbar: 0, panelScrolls: false });
 
-    // At the top: nothing above, the releases cut off below counted
     const cutBelow = () =>
       body.evaluate((el) => {
         const bottom = el.scrollTop + el.clientHeight;
@@ -97,7 +87,6 @@ test.describe("What's new", () => {
     await expect(panel(page).locator('.kanban-more.top')).toHaveCount(0);
     await expect(panel(page).locator('.kanban-more.bottom')).toHaveText(`▼ ${await cutBelow()} more`);
 
-    // A hairline under the title, at its full size at the top
     const titleStyle = () =>
       panel(page)
         .locator('> h3')
@@ -107,7 +96,6 @@ test.describe("What's new", () => {
         });
     expect(await titleStyle()).toEqual({ line: 'solid 1px', size: 20 });
 
-    // ▼ scrolls a page; then ▲ shows, and the title compacts (as the dashboard's title bar does) and stays in view
     await panel(page).locator('.kanban-more.bottom').click();
     await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
     await expect(panel(page).locator('.kanban-more.top')).toHaveText(/^▲ \d+ more$/);
@@ -139,7 +127,6 @@ test.describe("What's new", () => {
 });
 
 test.describe('"new" marker', () => {
-  /** "New" beside the ⋯ menu's What's new: the menu is opened to look */
   const marker = (page: Page) => page.locator('#whats-new-open .version-new');
 
   test('shows until the release notes are opened, and stays gone after a reload', async ({ page, tasksServer }) => {
@@ -160,7 +147,6 @@ test.describe('"new" marker', () => {
   test('comes back after an upgrade', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard');
     await openNotes(page);
-    // Pretend the last version whose notes were read is older than this dashboard
     await page.evaluate(() => {
       const prefs = JSON.parse(localStorage.getItem('atm-dashboard') || '{}');
       localStorage.setItem('atm-dashboard', JSON.stringify({ ...prefs, lastSeenVersion: '0.1.0' }));

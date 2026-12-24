@@ -1,9 +1,3 @@
-// The overview's views across projects: Agents (T-333), Activity (T-328), Progress (T-329). Progress is drawn from the
-// projects' summaries (ATM-722: atm's figures, no project's tasks loaded for it). For the others, each project's
-// tasks, its archive (T-355) and claims come from the routes a project's page uses (api/v1/projects/<id>/tasks, with
-// ?archived=true for the archive, and p/<id>/claims.json), loaded while the overview is shown; a refresh asks
-// conditionally, so an unchanged answer costs a 304. The charts a project's page has then run over every project's
-// tasks (mergedTasks), or per project and combined (combinedTimeline).
 import type { ActiveSprint } from '$generated/api';
 import { agentTimeline, UNATTRIBUTED, type AgentBar, type AgentLane, type AgentTimeline } from './agents';
 import type { Burndown } from './burndown';
@@ -101,7 +95,6 @@ export function mergedTasks(sources: readonly ProjectSource[]): MergedTasks {
   for (const { project, tasks: own, claims: live } of sources) {
     for (const task of own) {
       const key = `${project.name}: ${task.id}`;
-      // Shown by its project's name and its key, with task keys (ADR-007)
       const shown = task.key ? { key: `${project.name}: ${task.key}` } : {};
       tasks.push({ ...task, id: key, ...shown });
       origin.set(key, { project, id: task.id });
@@ -163,14 +156,12 @@ export function overviewBurndown(projects: readonly ProjectEntry[], now: number,
     }
   if (byDay.size === 0) return { points: [], untimed: true };
   const days = [...byDay.keys()].sort((a, b) => a - b);
-  // A project's series ends today: days before its first count none of it
   const points = days
     .map((day) => ({ t: Math.min((day + 1) * DAY, now), ...byDay.get(day)! }))
     .filter((p) => from === undefined || p.t > from);
   const forecasts = series.flatMap((s) => (s.forecast ? [s.forecast] : []));
   const current = points.at(-1);
   const waiting = forecasts.reduce((n, f) => n + f.waiting, 0);
-  // A minute count that isn't a number (served as null) adds none
   const minutes = (key: 'likely' | 'low' | 'high') => forecasts.reduce((n, f) => n + (f.minutes[key] ?? 0), 0);
   return {
     points,
@@ -225,7 +216,6 @@ export function velocityOf(
   return { bars, average: bars.reduce((n, b) => n + b.total, 0) / count };
 }
 
-/** Between a project and its worker in projectTasks' `started_by` */
 const PROJECT_SEP = ' · ';
 
 /**

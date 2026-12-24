@@ -7,8 +7,6 @@ const section = (page: Page, label: string) =>
   panel(page)
     .locator('.detail-section')
     .filter({ has: page.locator('.label', { hasText: new RegExp(`^${label}$`) }) });
-/** Opens a task's details, once its description is drawn: CompMD renders it a moment after the panel opens (T-284),
- * and these tests measure and scroll the panel */
 async function openFromCard(page: Page, id: string) {
   await page.locator(`.task-card[data-id="${id}"] .task-name`).click();
   await expect(page.locator('#detail-description .compmd')).toHaveAttribute('data-compmd', 'ready');
@@ -80,7 +78,6 @@ test.describe('detail panel', () => {
     await expect(panel(page).locator('h3')).toHaveText('T-004 User login');
   });
 
-  // ATM-585: a task in review links to its code review: a click opens the review's page, ⌘-click a browser tab
   test('a task in review links to its code review; the click opens its page, ⌘-click a tab of its own', async ({
     page,
     tasksServer,
@@ -103,7 +100,6 @@ test.describe('detail panel', () => {
     await expect(latest).toHaveAttribute('data-review', 'CR-2');
     await expect(page.locator('#detail-review .review-link:not(.prominent)')).toHaveAttribute('data-review', 'CR-1');
     const reviews = `/projects/${tasksServer.projectId}/reviews`;
-    // ⌘-click (Ctrl elsewhere): the browser's own new tab, this page stays as it is
     const [tab] = await Promise.all([
       page.context().waitForEvent('page'),
       latest.click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] }),
@@ -111,7 +107,6 @@ test.describe('detail panel', () => {
     await expect.poll(() => new URL(tab.url()).pathname).toBe(`${reviews}/CR-2`);
     await tab.close();
     await expect(overlay(page)).toHaveClass(/open/);
-    // A click: the review's page here, the details closed
     await latest.click();
     await expect.poll(() => new URL(page.url()).pathname).toBe(`${reviews}/CR-2`);
     expect(new URL(page.url()).searchParams.get('task')).toBeNull();
@@ -165,8 +160,6 @@ test.describe('detail panel', () => {
   });
 });
 
-// ATM-805 (docs/tab-focused-layout-design.md §5.3): a task's own page, /projects/<id>/tasks/<key>, the details at the
-// page's width
 test.describe('a task’s page', () => {
   const taskPage = (page: Page) => page.locator('#task-page');
 
@@ -185,7 +178,6 @@ test.describe('a task’s page', () => {
     );
     await expect(taskPage(page).locator('.detail-close')).toHaveCount(0);
     await expect(overlay(page)).toBeHidden();
-    // Wider than the panel: the page's width, up to a reading width
     const width = await taskPage(page)
       .locator('.task-page-panel')
       .evaluate((el) => el.getBoundingClientRect().width);
@@ -198,7 +190,6 @@ test.describe('a task’s page', () => {
     const link = panel(page).locator('#detail-open-page');
     await expect(link).toHaveAttribute('href', `/projects/${tasksServer.projectId}/tasks/T-004`);
     await link.click();
-    // The path names the task; the query keeps the project's Sprint filter, as every project page does
     await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}/tasks/T-004(\\?|$)`));
     await expect(taskPage(page).locator('h3')).toHaveText('T-004 User login');
     await expect(overlay(page)).toBeHidden();
@@ -229,7 +220,6 @@ test.describe('detail panel scroll', () => {
     meta: { project: 'Scroll' },
     tasks: [task('T-1', name), task('T-2', 'Another long one', { dependencies: ['T-1'] })],
   });
-  // The sections scroll under the title, in #detail-body (T-280)
   const body = (page: Page) => page.locator('#detail-body');
   const scrollTop = (page: Page) => body(page).evaluate((el) => el.scrollTop);
   async function openScrolled(page: Page) {
@@ -238,15 +228,12 @@ test.describe('detail panel scroll', () => {
     expect(await scrollTop(page)).toBeGreaterThan(200);
   }
 
-  // ATM-789 (IN-8): the × answers the pointer at once: nothing ever lies over it, as the panel opens or after it
-  // scrolls; a real click at its middle (Playwright's own click would wait until nothing covers it) closes the panel
   test(
     'the × is the element under the pointer and closes at once, right after opening and after a scroll',
     { tag: '@webkit' },
     async ({ page, tasksServer }) => {
       await openDashboard(page, tasksServer, data(), { tab: 'list' });
       const close = page.locator('#detail-panel .detail-close');
-      /** Every frame for `ms`, what is under the ×'s middle when it isn't the ×: none, while nothing covers it */
       const covering = (ms: number) =>
         page.evaluate(async (ms) => {
           const frame = () => new Promise((r) => requestAnimationFrame(r));
@@ -269,13 +256,11 @@ test.describe('detail panel scroll', () => {
         await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       };
 
-      // Right after it opens, before its description is drawn
       await page.locator('.task-card[data-id="T-1"] .task-name').click();
       expect(await covering(500), 'as it opens').toEqual([]);
       await clickMiddle();
       await expect(overlay(page)).toBeHidden();
 
-      // After the wheel scrolls its body, the pointer going straight from the body to the ×
       await openFromCard(page, 'T-1');
       const at = (await body(page).boundingBox())!;
       await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
@@ -287,8 +272,6 @@ test.describe('detail panel scroll', () => {
     },
   );
 
-  // ATM-789: with a diagram's frame (CompMD's sandbox) under the pointer as the wheel scrolls, the pointer leaving the
-  // frame straight for the × still reaches it: a frame keeps no hold on the pointer
   test(
     'the × closes at once after the wheel scrolled over a diagram’s frame',
     { tag: '@webkit' },
@@ -330,8 +313,6 @@ test.describe('detail panel scroll', () => {
     for (const group of ['activity', 'ref', 'notes', 'dependencies', 'info']) {
       await page.locator(`#detail-rail [data-group="${group}"]`).click();
       await expect(page.locator(`#detail-rail [data-group="${group}"]`)).toHaveClass(/active/);
-      // Where the group's top is, relative to the top of the scroller, once the smooth scroll settles: at the top, or
-      // just below the "▲ N more" hint
       const hint = group === 'info' ? 0 : 28;
       await expect
         .poll(
@@ -372,8 +353,6 @@ test.describe('detail panel scroll', () => {
   });
 });
 
-// Task text rendered with CompMD, loaded from the asset folder under the page's real CSP (T-284,
-// docs/compmd-rendering-design.md). The guards fail any test that makes a request outside localhost or breaks the CSP.
 test.describe('task text with CompMD', () => {
   const withText = (description: string, extra: Record<string, unknown> = {}) => ({
     meta: { project: 'CompMD' },
@@ -397,7 +376,6 @@ test.describe('task text with CompMD', () => {
     await expect(description(page).locator('table tbody tr')).toHaveCount(2);
     await expect(description(page).locator('.compmd-task input[type=checkbox]')).toHaveCount(2);
     await expect(description(page).locator('del')).toHaveText('old idea');
-    // md.data.task carries atm's derived values (from the v1 route): T-1 has no dependencies, so it is ready
     await expect(description(page)).toContainText('This is T-1, ready: true.');
   });
 
@@ -424,8 +402,6 @@ test.describe('task text with CompMD', () => {
       { tab: 'list' },
     );
     await openFromCard(page, 'T-1');
-    // CompMD's own rule (ATM-896: atm adds none): its raw HTML tags without what runs, any other tag as text, a
-    // javascript: link as its text
     await expect(description(page).locator('script, b, [onerror], [onclick]')).toHaveCount(0);
     await expect(description(page).locator('a')).toHaveCount(0);
     await expect(description(page)).toContainText('<b onclick="window.ranClick=1">bold?</b> click');
@@ -437,9 +413,7 @@ test.describe('task text with CompMD', () => {
     expect(ran).toEqual([undefined, undefined, undefined, undefined]);
   });
 
-  // ATM-1062: an image from any origin shows at once, nothing asked, Markdown's and an <img>'s alike
   test('an image from elsewhere shows at once; web links open in a new tab', async ({ page, tasksServer }) => {
-    // Another origin (another port: the e2e guard refuses hosts other than localhost), as a site serves it
     const remote = 'http://localhost:9/chart.png';
     const png = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
@@ -489,8 +463,6 @@ test.describe('task text with CompMD', () => {
   });
 });
 
-// Mermaid diagrams (T-285, docs/compmd-rendering-design.md §3c): the ambient @comp-markdown/mermaid pack, its built
-// module loaded by @compmd/sandbox into a strict frame (an opaque origin, no network), checked against its hash.
 test.describe('Mermaid diagrams in task text', () => {
   const withText = (description: string) => ({
     meta: { project: 'Diagrams' },
@@ -506,11 +478,9 @@ test.describe('Mermaid diagrams in task text', () => {
     await openFromCard(page, 'T-1');
     await expect(diagramFrame(page)).toHaveCount(1);
     await expect(diagramFrame(page)).toHaveAttribute('sandbox', 'allow-scripts');
-    // Mermaid's drawing (it may hold other SVGs of its own: the first is the diagram)
     const svg = page.frameLocator('#detail-description iframe').locator('svg').first();
     await expect(svg).toBeVisible({ timeout: 15_000 });
     await expect(svg).toContainText('Draft');
-    // The text around it stays in the page
     await expect(page.locator('#detail-description')).toContainText('Before.');
     await expect(page.locator('#detail-description')).toContainText('After.');
   });
@@ -522,7 +492,6 @@ test.describe('Mermaid diagrams in task text', () => {
     await expect(node).toBeVisible({ timeout: 15_000 });
     const fill = () => node.evaluate((el) => getComputedStyle(el).fill);
     const before = await fill();
-    // What the mode switch sets (the dashboard's color scheme follows <html>'s data-mode)
     const mode = await page.evaluate(() => document.documentElement.dataset.mode);
     await page.evaluate((m) => (document.documentElement.dataset.mode = m === 'light' ? 'dark' : 'light'), mode);
     await expect.poll(fill, { timeout: 15_000 }).not.toBe(before);
@@ -533,7 +502,6 @@ test.describe('Mermaid diagrams in task text', () => {
       tab: 'list',
     });
     await openFromCard(page, 'T-1');
-    // The pack shows the code where the diagram would be: in its frame
     const frame = page.frameLocator('#detail-description iframe');
     await expect(frame.locator('body')).toContainText('flowchart LR', { timeout: 15_000 });
     await expect(frame.locator('svg')).toHaveCount(0);
@@ -550,7 +518,6 @@ test.describe('Mermaid diagrams in task text', () => {
     });
     await openDashboard(page, tasksServer, withText(flowchart()), { tab: 'list' });
     await openFromCard(page, 'T-1');
-    // The frame refuses the module (its integrity doesn't match) and shows the block's code instead
     const frame = page.frameLocator('#detail-description iframe');
     await expect(frame.locator('body')).toContainText('flowchart LR', { timeout: 15_000 });
     await expect(frame.locator('svg')).toHaveCount(0);
@@ -581,8 +548,6 @@ test.describe('Mermaid diagrams in task text', () => {
       timeout: 15_000,
     });
     expect(await page.evaluate(() => (window as unknown as { ranLabel?: number }).ranLabel)).toBeUndefined();
-    // The markup reached the frame's document, whose own policy (no inline handlers, images only data: and blob:)
-    // refused it: the sandbox, not Mermaid, is what holds here
     await expect.poll(() => sandboxRefusals.length).toBeGreaterThan(0);
     expect(sandboxRefusals.join('\n')).toMatch(/inline event handler|img-src data: blob:/);
   });
@@ -592,7 +557,6 @@ test.describe('Mermaid diagrams in task text', () => {
     tasksServer,
   }, testInfo) => {
     test.setTimeout(120_000);
-    // T-1 has one diagram, T-5 five; CompMD is loaded by the first, so the second times the diagrams alone
     const diagrams = (count: number) => Array.from({ length: count }, (_, i) => flowchart(`Step ${i + 1}`)).join('\n');
     const task = (id: string, count: number) => ({
       id,
@@ -622,7 +586,6 @@ test.describe('Mermaid diagrams in task text', () => {
           timeout: 30_000,
         });
       timings[`${count} diagram${count > 1 ? 's' : ''}`] = Date.now() - start;
-      // The panel covers the list: close it before opening the next task
       await page.keyboard.press('Escape');
       await expect(overlay(page)).toBeHidden();
     }
@@ -631,9 +594,6 @@ test.describe('Mermaid diagrams in task text', () => {
   });
 });
 
-// The other packs atm bundles (ATM-791), ambient as Mermaid is: the wireframe pack's built module draws in a strict
-// frame; card and columns are CompMD definitions, no code, so they are boxes in the page. In WebKit too, the app's
-// engine on macOS.
 test.describe('the wireframe, card and columns packs in task text', () => {
   const text =
     'Before.\n\n' +
@@ -654,7 +614,6 @@ test.describe('the wireframe, card and columns packs in task text', () => {
       await openFromCard(page, 'T-1');
       const described = page.locator('#detail-description');
 
-      // The wireframe: one frame, scripts only (an opaque origin, no network), drawn as the window and its button
       const frame = described.locator('iframe');
       await expect(frame).toHaveCount(1);
       await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
@@ -662,7 +621,6 @@ test.describe('the wireframe, card and columns packs in task text', () => {
       await expect(drawn.locator('.wf-window')).toBeVisible({ timeout: 15_000 });
       await expect(drawn.locator('.wf-button.wf-primary')).toHaveText('Save');
 
-      // The card and the columns: in the page, no frame of their own; the columns side by side at the panel's width
       await expect(described.getByRole('heading', { name: 'The harbor' })).toBeVisible();
       await expect(described).toContainText('Read the walk');
       const ingredients = described.getByText('Ingredients', { exact: true });

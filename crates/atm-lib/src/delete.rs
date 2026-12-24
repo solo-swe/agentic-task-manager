@@ -1,9 +1,3 @@
-//! `atm task delete` (ATM-862): tasks removed from the task file, or from the archive, for good: a task made by
-//! mistake, a duplicate, one moved to another project's task list. Refused for a task at work, one another task waits
-//! for (here or in a registered project), and, without `force`, one with history worth keeping. Each deletion leaves a
-//! tombstone in `meta.deleted` (its UUID, its key, when and by whom), which the merge driver applies on both sides, so
-//! a branch that still has the task doesn't bring it back; its number stays used (`meta.next_number` never goes down).
-
 use std::collections::HashSet;
 
 use atm_common::ids::task_key;
@@ -45,8 +39,6 @@ pub struct DeletionReport {
     pub deleted: Vec<TaskRemoval>,
 }
 
-/// What a task has that is worth keeping, in words, for the refusal: its commit, code reviews, pull request and
-/// notes. None when it has none of them.
 fn history_of(task: &Task) -> Vec<&'static str> {
     [
         (task.commit().is_some(), "a commit"),
@@ -60,12 +52,10 @@ fn history_of(task: &Task) -> Vec<&'static str> {
     .collect()
 }
 
-/// Whether `task` waits for `reference`: its dependencies name it.
 fn waits_for(task: &Task, reference: &TaskReference) -> bool {
     task.dependencies().any(|d| d == reference)
 }
 
-/// A task's key, from the record's `meta.key` and its number; its ID without them.
 fn key_of(record: &ProjectRecord, task: &Task) -> String {
     match (record.key(), task.number()) {
         (Some(prefix), Some(n)) => task_key(prefix.as_str(), n),
@@ -106,14 +96,12 @@ pub fn delete_tasks(project: &mut Project, ids: &[TaskId], force: bool) -> Resul
     })
 }
 
-/// The project's working and archived tasks, as read for one deletion.
 struct ProjectTasks<'a> {
     live: &'a [Task],
     archived: &'a [Task],
 }
 
 impl ProjectTasks<'_> {
-    /// Task `id`, and whether it is archived.
     fn get(&self, id: &TaskId) -> Option<(Task, bool)> {
         let is = |t: &&Task| t.id() == Some(id);
         self.live
@@ -124,8 +112,6 @@ impl ProjectTasks<'_> {
     }
 }
 
-/// Each registered project's task waiting for one of `ids` (`<project id>:<UUID>`): `(id, its key)`. Read before the
-/// change, as it reads other projects.
 fn foreign_dependents(project: &Project, ids: &[TaskId]) -> Result<Vec<(TaskId, String)>> {
     let own_id = project.store().record()?.project_id().cloned();
     let Some(own_id) = own_id else {
@@ -133,7 +119,6 @@ fn foreign_dependents(project: &Project, ids: &[TaskId]) -> Result<Vec<(TaskId, 
     };
     let mut found = Vec::new();
     let others = crate::foreign::other_projects(project);
-    // Each with its record, which the other projects are listed by
     for (other, record) in others
         .iter()
         .filter_map(|o| Some((o, o.store().record().ok()?)))
@@ -146,7 +131,6 @@ fn foreign_dependents(project: &Project, ids: &[TaskId]) -> Result<Vec<(TaskId, 
             .chain(other.store().list_archived().unwrap_or_default());
         for task in tasks {
             for id in ids {
-                // Only a UUID is another project's task's reference
                 let Some(reference) = ForeignReference::of(&own_id, id) else {
                     continue;
                 };
@@ -159,8 +143,6 @@ fn foreign_dependents(project: &Project, ids: &[TaskId]) -> Result<Vec<(TaskId, 
     Ok(found)
 }
 
-/// The tasks to delete, each with its key and whether it is archived; or why none is: an unknown task, or every
-/// refusal (in progress, claimed, waited for here or in `foreign`, history without `force`).
 fn refused_or_gone(
     work: &ChangeData,
     found: &ProjectTasks,
@@ -228,8 +210,6 @@ fn refused_or_gone(
     }
 }
 
-/// Remove the `gone` tasks from the working tasks and the archive, and leave their tombstones (`meta.deleted`, at
-/// `now`), their numbers kept used (`meta.next_number` past the highest).
 fn bury(
     work: &mut ChangeData,
     gone: &[(Task, String, bool)],

@@ -1,15 +1,9 @@
-//! Phases become sprints (SR-8.1): each phase a sprint named after it, closed when all its tasks are finished,
-//! planned otherwise, and every task with a phase put in its sprint. Phases are a task file's, from before sprints:
-//! the rule works on the stored document; the JSON store's migration writes it, and the sprint views show it on a copy
-//! for a project not migrated yet ([`planned_from_phases`]).
-
 use atm_common::vocabulary::MAX_SPRINT_NAME;
 use atm_common::{Instant, Kind, ProjectRecord, Task, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use super::stored::kind_of;
 
-/// A task's phase (a number, not a boolean), or none: a task without one goes to the backlog.
 fn task_phase(phase: Option<&Value>) -> Option<f64> {
     match phase? {
         Value::Number(n) => n.as_f64(),
@@ -17,10 +11,12 @@ fn task_phase(phase: Option<&Value>) -> Option<f64> {
     }
 }
 
-/// A phase as its sprint's name says it: `2` for a whole number, `1.5` otherwise.
 fn phase_text(phase: f64) -> String {
     if phase.fract() == 0.0 && phase.abs() < 1e15 {
-        #[allow(clippy::cast_possible_truncation)] // reason: a whole number well inside i64
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a whole number well inside i64"
+        )]
         let whole = phase as i64;
         whole.to_string()
     } else {
@@ -28,13 +24,10 @@ fn phase_text(phase: f64) -> String {
     }
 }
 
-/// The first `n` characters of `text`.
 fn chars(text: &str, n: usize) -> String {
     text.chars().take(n).collect()
 }
 
-/// `(phase, sprint name)` for every phase with tasks or a name, in phase order: its name, or "Phase n" when unnamed,
-/// with " (phase n)" added to a name already taken (the names the dashboard shows for unmigrated projects).
 fn phase_sprint_names(
     meta: &Map<String, Value>,
     tasks: &[&Map<String, Value>],
@@ -82,7 +75,6 @@ fn phase_sprint_names(
     result
 }
 
-/// Whether two phases are the same phase (`1` and `1.0` are).
 fn same(a: f64, b: f64) -> bool {
     a.total_cmp(&b).is_eq()
 }
@@ -94,8 +86,6 @@ fn finished(vocab: &Vocabulary, task: &Map<String, Value>) -> bool {
     )
 }
 
-/// The sprint a phase becomes: closed when all its tasks are finished (start, end and report from them), else
-/// planned (SR-8.1).
 fn sprint_from_phase(name: &str, tasks: &[&Map<String, Value>], vocab: &Vocabulary) -> Value {
     if tasks.is_empty() || !tasks.iter().all(|t| finished(vocab, t)) {
         return json!({"id": name, "state": "planned"});
@@ -209,7 +199,6 @@ pub fn phases_to_sprints(
         };
         let phase = task_phase(task.get("phase"));
         task.shift_remove("phase");
-        // Every phase is a sprint by now
         let Some(sprint) = phase.and_then(sprint_of) else {
             return;
         };

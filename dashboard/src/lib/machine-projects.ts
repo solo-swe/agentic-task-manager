@@ -1,6 +1,3 @@
-// Choosing a machine's projects for a workspace here (docs/remote-projects-design.md §3.4, ATM-1038): the app's
-// answer read (atm on the machine's workspaces, each with its projects, those the workspace lists marked), what the
-// user picked, and the additions it makes: all of a machine's workspace (now and later), or some of its projects.
 import type { MachineWorkspace } from '$generated/api';
 import type { PickedRemoteProject } from './api/machines';
 

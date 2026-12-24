@@ -1,7 +1,5 @@
 import { expect, filterButton, matchCount, openDashboard, openFilters, test } from './helpers';
 
-// ATM-1235: the List loads only what it shows: each group asks atm for a page of its tasks at a time, more as its end
-// scrolls into view, and its counts are atm's (the filters' "N of M", a group's "d of n done"), not the loaded tasks'.
 const many = (n: number) => ({
   meta: { id: 'paged', project: 'Paged', key: 'PG', labels: [] },
   tasks: Array.from({ length: n }, (_, i) => ({
@@ -44,7 +42,6 @@ test.describe('the paged List', () => {
     await expect(header(':none')).toHaveText('60 tasks · 5 of 60 done');
     await expect(page.locator('.list-group[data-group=":none"] .list-group-name')).toHaveText('No label');
     expect(tasksServer.listRequests).toContain('label=%3Anone&offset=0&limit=50');
-    // A label filter narrows the groups to its own, and the count to what it keeps
     await openFilters(page);
     await filterButton(page, 'label', 'even').click();
     await expect(matchCount(page)).toHaveText('60 of 120 tasks');

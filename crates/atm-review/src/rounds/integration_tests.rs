@@ -1,6 +1,3 @@
-//! The rounds' integration tests: rounds made from throwaway repositories, through git. Reading hunks and following
-//! anchors on values is `tests`.
-
 use super::{Placement, RoundTrees};
 use crate::code_review::{CodeReview, ReviewModel};
 use atm_vcs::Rev;
@@ -8,7 +5,6 @@ use atm_vcs::Rev;
 mod own_commits;
 mod views;
 
-/// The code review `model` is.
 fn code(model: &ReviewModel) -> &CodeReview {
     match model {
         ReviewModel::Code(code) => code,
@@ -16,7 +12,6 @@ fn code(model: &ReviewModel) -> &CodeReview {
     }
 }
 
-/// A repository with `a.rs` committed, and two rounds of uncommitted changes to it in a review.
 #[test]
 fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
     use super::{compare, from_working, place};
@@ -46,7 +41,6 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
     let vcs = atm_vcs::Vcs::git(root, atm_fs::git::Git::system());
     let agent = Actor::from("claude:0f56a916");
 
-    // Round 1: line 3 changed
     std::fs::write(
         root.join("a.rs"),
         "fn a() {}\nfn b() {}\nlet shell = 1;\nfn c() {}\n",
@@ -64,7 +58,6 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
         .unwrap();
     let on = |line: u32, quote: &str| super::tests::chain_place(1, "a.rs", line, quote);
 
-    // Round 2: two lines added at the top, line 3 rewritten again
     std::fs::write(
         root.join("a.rs"),
         "// one\n// two\nfn a() {}\nfn b() {}\nlet shell = shell_pid();\nfn c() {}\n",
@@ -89,7 +82,6 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
         "only what changed since round 1"
     );
 
-    // `fn b` untouched: moved down two lines; `let shell = 1;` rewritten: drifted
     assert_eq!(
         place(&vcs, &trees, &on(2, "fn b() {}"), 1, 2).unwrap(),
         Placement::At((4, 4))
@@ -102,14 +94,12 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
             lines: (3, 3)
         }
     );
-    // The user's index was never touched: the file is still only modified in the working tree
     let status = atm_fs::git::Git::system()
         .ask(&["status", "--porcelain"], root)
         .unwrap();
     assert_eq!(status, "M a.rs");
 }
 
-/// A throwaway repository, its files committed as `base`.
 fn repo(files: &[(&str, &[u8])]) -> (atm_common::test_dir::TestDir, atm_vcs::Vcs) {
     let dir = atm_common::test_dir::TestDir::new();
     git(dir.path(), &["init", "-q"]);
@@ -140,12 +130,10 @@ fn write(root: &std::path::Path, files: &[(&str, &[u8])]) {
 const TASKS: &str = ".agentic-task-manager/tasks.json";
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\0";
 
-/// The files a round's stored change changes, as the page lists them
 fn changes(round: &crate::code_review::Increment) -> Vec<(String, crate::model::FileStatus, bool)> {
     listed(&crate::wire::files_of(&super::tests::patch_of(round)))
 }
 
-/// `files` by path, each with its status and whether it is binary
 fn listed(files: &[crate::model::FileChange]) -> Vec<(String, crate::model::FileStatus, bool)> {
     let mut files: Vec<_> = files
         .iter()
@@ -212,9 +200,7 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
             ),
         ]
     );
-    // No diff stored (ADR-018 §7)
     assert_eq!(super::tests::patch_of(&round), "");
-    // Its tree is the head commit's
     let review = super::tests::code_review(
         super::tests::at_object(&made.base),
         vec![super::tests::read_back(&round)],
@@ -225,7 +211,6 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
         vcs.file_in(&head_tree, "c.rs").as_deref(),
         Some("fn c() {}\n")
     );
-    // An end that isn't a commit
     for (base, head) in [("nope", "HEAD"), ("HEAD", "nope")] {
         assert!(matches!(
             from_range(&vcs, base, head, &by),
@@ -266,12 +251,10 @@ fn a_working_round_has_new_files_too_its_binary_ones_listed_and_its_tree_rebuilt
             ("src/new.rs".into(), FileStatus::Added, false),
         ]
     );
-    // The files stay as the user left them: new ones untracked
     let status = atm_fs::git::Git::system()
         .ask(&["status", "--porcelain"], root)
         .unwrap();
     assert!(status.contains("?? src/"), "{status}");
-    // Rebuilt from its base and its diff, the binary file left as the base had it (not at all)
     let review = super::tests::code_review(
         super::tests::stored(None, &crate::model::Patch::default()),
         vec![super::tests::read_back(&round)],
@@ -293,8 +276,6 @@ fn a_working_round_has_new_files_too_its_binary_ones_listed_and_its_tree_rebuilt
     ));
 }
 
-// ATM-622 (Hakan, 2026-11-18): a later files round naming only the file that changed showed every other file of
-// the review as deleted since the round before
 #[test]
 fn a_files_round_that_names_fewer_files_compares_only_what_it_has() {
     use super::{compare, from_files};
@@ -342,7 +323,6 @@ fn a_files_round_that_names_fewer_files_compares_only_what_it_has() {
         .unwrap();
     let model = crate::store::ReviewStore::review(&store, &ReviewRef::numbered(1)).unwrap();
     let between = compare(&vcs, &RoundTrees::new(code(&model)), 1, 2).unwrap();
-    // The one line that changed, and nothing about the file round 2 didn't name
     assert!(
         between.0.contains("-Old step.") && between.0.contains("+New step."),
         "{}",
@@ -417,7 +397,6 @@ fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
         .unwrap();
     let model = store.review(&ReviewRef::numbered(1)).unwrap();
     let trees = RoundTrees::new(code(&model));
-    // Rebuilt from nothing: the named files only
     let rebuilt = trees.tree(&vcs, 1).unwrap();
     assert!(vcs.file_in(&rebuilt, "docs/plan.md").is_some());
     assert_eq!(vcs.file_in(&rebuilt, "a.rs"), None);
@@ -428,7 +407,6 @@ fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
         between.0
     );
     assert!(!between.0.contains("+# Plan"), "{}", between.0);
-    // A comment on the kept line stays on it
     let kept = super::tests::chain_place(1, "docs/plan.md", 4, "Kept step.");
     assert_eq!(
         place(&vcs, &trees, &kept, 1, 2).unwrap(),

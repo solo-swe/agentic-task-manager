@@ -1,8 +1,3 @@
-//! A machine's connection through corridor for real (ATM-1035): a `corridor::Client<AtmProtocol>` per machine, handed
-//! calls, a confirmed host key and subscriptions. Which states and failures are which and their words, and the states'
-//! forwarding, are `remote.rs`'s, unit-tested; opening one is `corridor_opener.rs`'s, a subscription's events
-//! `corridor_events.rs`'s.
-
 use std::{future::Future, io, pin::Pin};
 
 use atm_common::MachineOs;

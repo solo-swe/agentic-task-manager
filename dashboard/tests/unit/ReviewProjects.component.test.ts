@@ -3,9 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import ReviewProjects from '../../src/lib/overview/ReviewProjects.svelte';
 import { settled } from './components.helpers';
 
-// All reviews' project filter (lib/overview/ReviewProjects.svelte, ATM-757): All projects, or one or more of them;
-// the choice is given and each change reported (the page keeps it in its address)
-
 const projects = [
   { id: 'atm', name: 'Agentic Task Manager' },
   { id: 'compmd', name: 'CompMD' },
@@ -18,7 +15,6 @@ function show(chosen: string[] = []) {
   return { ...result, onchoose, button: result.container.querySelector('#review-projects') as HTMLElement };
 }
 
-/** Open the menu as the keyboard does (jsdom's pointer events carry no pointer type, which Bits UI's trigger reads) */
 async function openMenu(button: HTMLElement) {
   button.focus();
   await fireEvent.keyDown(button, { key: 'Enter' });

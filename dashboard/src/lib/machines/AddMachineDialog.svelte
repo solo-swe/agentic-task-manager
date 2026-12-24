@@ -1,12 +1,4 @@
 <script lang="ts">
-  // The Add machine dialog (docs/remote-projects-design.md §3.2, §3.3, ATM-1037), the app's only: the host, a user
-  // and a port, with the hosts of ~/.ssh/config suggested under the host field when they come quickly; then the first
-  // connection's steps in place, one at a time, as the app tells them (corridor installing its bridge, with its
-  // progress; a Tailscale approval in the browser; a new host key's fingerprint to confirm), and each failure with what
-  // to do. Nothing is kept until atm answers on the machine; once it has, its name can be changed. Closing the dialog
-  // only stops listening: a connection already started goes on in the app. Opened for a workspace here (ATM-1038:
-  // Add project's From another machine…), the machine's projects are chosen for it next; for a machine added before,
-  // the dialog starts there.
   import type { ConnectionNotice, Machine, MachineSuggestion } from '$generated/api';
   import { addMachine, machineSuggestions, renameMachine } from '../api/machines';
   import type { MachineForm } from '../api/machines';
@@ -37,7 +29,6 @@
     | { step: 'added'; machine: Machine; version: string }
     | { step: 'projects'; machine: ChosenMachine; workspace: string };
 
-  /** The workspace here projects are added to, by its name */
   const nameOf = (id: string) => {
     const known = dashboard.workspaces.find((w) => w.id === id);
     return known ? workspaceName(known) : id;
@@ -51,16 +42,13 @@
   let hostFocused = $state(false);
   let name = $state('');
   let renameProblem = $state<string | null>(null);
-  /** The attempt the dialog listens to: closing it, or starting over, leaves an earlier one's answer unread */
   let attempt = 0;
-  /** The form of the attempt, kept to trust its host key */
   let form: MachineForm | null = null;
 
   const called = $derived(shortName(fields.host.trim()) || 'the machine');
   const shown = $derived(hostFocused ? matchingSuggestions(suggestions, fields.host) : []);
   const progress = $derived(notice ? connectingView(notice.state, called) : { step: 'connecting' as const });
 
-  // Opening it asks for the suggestions, once; a fresh form each time
   $effect(() => {
     if (!open) return;
     attempt += 1;
@@ -82,7 +70,6 @@
     dashboard.closeDialog();
   }
 
-  /** Help's topic on machines (docs/help.md, *Projects on another machine*), the dialog closed to show it */
   function openSetupHelp() {
     close();
     dashboard.openHelp(MACHINES_HELP_TOPIC);
@@ -107,7 +94,6 @@
     });
     if (mine !== attempt) return;
     if (!result.ok) {
-      // What the callback told meanwhile (TypeScript can't see it set `notice`)
       const last = notice as ConnectionNotice | null;
       const failure = last ? connectingView(last.state, called) : null;
       view = {
@@ -133,7 +119,6 @@
         return;
       }
     }
-    // The Workspaces screen's machines list it now (ATM-1042)
     void machineList.load();
     const workspace = machineDialog.workspace;
     if (workspace)

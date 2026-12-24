@@ -1,7 +1,3 @@
-//! Who is on a task (ADR-017 §4, ATM-1085): its owner, the person answerable for it, and its worker, who works on it
-//! now, an agent session or a person; and the worker's heartbeat, when it was last seen. They inform and never refuse:
-//! the loop skips a task with a live worker other than itself, and taking a task with one takes it over.
-
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -103,7 +99,6 @@ impl Heartbeat {
     /// Whether its worker listens for its reviews at `now`: a watch renewed it within [`LISTENING_FOR`].
     #[must_use]
     pub fn listening_at(&self, now: Instant) -> bool {
-        // One dated ahead, as `alive_at`: within as far ahead
         let within = match now.duration_since(self.at) {
             Some(ago) => ago < LISTENING_FOR,
             None => self

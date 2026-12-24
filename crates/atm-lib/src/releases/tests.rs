@@ -9,7 +9,6 @@ fn task(v: Value) -> Task {
     serde_json::from_value(v).expect("a task")
 }
 
-/// A release's fields, none changed.
 fn kept() -> ReleaseEdit {
     ReleaseEdit::default()
 }
@@ -47,7 +46,6 @@ fn document(p: &Project) -> Value {
     serde_json::to_value(p.store().record().unwrap()).unwrap()
 }
 
-/// The refusal's message, with the store left as it was.
 fn refused<T: std::fmt::Debug>(
     p: &mut Project,
     change: impl FnOnce(&mut Project) -> Result<T>,
@@ -119,7 +117,6 @@ fn a_release_from_pull_requests_takes_their_tasks_in_both_files() {
     );
     let added = add_release(&mut p, &id("1.0"), &kept(), &[7, 8], None).unwrap();
     assert_eq!(added.tasks, ["T-1", "T-0", "T-2"]);
-    // the PR recorded is the last one with an address
     assert_eq!(
         added.release.pull_request(),
         Some(&PullRequestRef::new(7, Some("https://x/7")))
@@ -161,8 +158,6 @@ fn the_release_list_counts_each_tasks_effective_release_by_kind_and_stage() {
         (one.by_kind.of(Kind::Todo), one.by_kind.of(Kind::Done)),
         (1, 5)
     );
-    // Merged once pushed or its PR merged, as the task views and the dashboard say it (ATM-667, audit L11): a
-    // merged_at without a PR is a direct push's
     assert_eq!(
         one.by_stage,
         StageCounts {
@@ -171,7 +166,6 @@ fn the_release_list_counts_each_tasks_effective_release_by_kind_and_stage() {
             merged: 2
         }
     );
-    // Served as the release with its counts beside its fields; a stage no task is at is left out
     assert_eq!(
         serde_json::to_value(&listed[1]).unwrap(),
         json!({"id": "2.0", "state": "planned", "tasks": 1, "by_kind": {"todo": 1}, "by_stage": {}})
@@ -181,7 +175,6 @@ fn the_release_list_counts_each_tasks_effective_release_by_kind_and_stage() {
     assert_eq!(list_releases(&none, true).unwrap(), (Vec::new(), false));
 }
 
-/// A release is served as its entry, its state said after its fields only where the entry has none
 #[test]
 fn a_release_is_served_as_its_entry_with_its_state_said_once() {
     let served = |entry: &str| {
@@ -331,7 +324,6 @@ fn marking_a_release_counts_its_sprints_and_archived_tasks_and_dates_it_now_with
     );
     let marked = mark_release(&mut p, &id("1.0"), &Mark::Released(None), true).unwrap();
     assert_eq!(marked.unmerged, ["T-0"]);
-    // Released now, by the project's clock
     assert_eq!(marked.release.released_at(), Some(p.now()));
 }
 
@@ -398,16 +390,13 @@ fn release_notes_group_the_done_tasks_by_type_in_the_projects_order() {
         [
             (Some("feature"), vec![Some("T-2"), Some("T-0")]),
             (Some("bugfix"), vec![Some("T-1")]),
-            // a type the project doesn't list comes last, under its own name
             (Some("odd"), vec![Some("T-3")]),
         ]
     );
     let groups = &notes.draft.groups;
-    // the last outcome note; none without one
     assert_eq!(groups[1].tasks[0].outcome.as_deref(), Some("last"));
     assert_eq!(groups[0].tasks[0].outcome, None);
     assert_eq!(groups[2].label.as_deref(), Some("odd"));
-    // Served as the release, its groups and its open tasks; a task without a key has none
     let served = serde_json::to_value(&notes).unwrap();
     assert_eq!(
         served["release"],
@@ -475,8 +464,6 @@ fn a_release_takes_the_tasks_of_its_pull_requests() {
     );
 }
 
-/// T-527: a release marked by hand. Open tasks refuse it unless forced, done but unmerged ones are only named, a
-/// skipped one counts as neither; planned again drops its date
 #[test]
 fn a_release_is_marked_released_by_hand_and_open_tasks_refuse_it() {
     let mut p = project(
@@ -514,24 +501,17 @@ fn a_release_is_marked_released_by_hand_and_open_tasks_refuse_it() {
     assert!(mark_release(&mut p, &id("2.0"), &Mark::Planned, false).is_err());
 }
 
-/// ATM-720: the releases as atm serves them with the tasks, so the dashboard counts nothing itself
 #[test]
 fn each_release_with_its_sprints_counts_by_stage_and_notes() {
     let p = project_with_archive(
         json!([
-            // Its own release, merged
             {"id": "T-1", "key": "ATM-1", "name": "a", "type": "feature", "status": "done", "release": "1.0",
              "pr": {"number": 7}, "merged_at": "2026-11-13T03:00:00Z"},
-            // Its sprint's release, in a PR
             {"id": "T-2", "name": "b", "type": "bugfix", "status": "done", "sprint": "S", "pr": {"number": 8}},
-            // Skipped: not counted, not in the notes
             {"id": "T-3", "name": "c", "type": "feature", "status": "skipped", "release": "1.0"},
-            // Open: in the notes' open list
             {"id": "T-4", "key": "ATM-4", "name": "d", "type": "feature", "status": "todo", "sprint": "S"},
-            // Another release's
             {"id": "T-5", "name": "e", "type": "feature", "status": "done", "release": "2.0"}
         ]),
-        // The archive counts too
         json!([{"id": "T-0", "name": "z", "type": "feature", "status": "done", "release": "1.0"}]),
         json!({
             "releases": [{"id": "1.0", "name": "First"}, {"id": "2.0", "state": "archived"}],
@@ -568,7 +548,6 @@ fn each_release_with_its_sprints_counts_by_stage_and_notes() {
                 1,
                 1
             ),
-            // Archived releases come too: the dashboard decides whether to show them
             ("2.0", ReleaseState::Archived, vec![], 1, 1, 0, 0)
         ]
     );
@@ -594,7 +573,6 @@ fn each_release_with_its_sprints_counts_by_stage_and_notes() {
             (Some("bugfix"), Some("T-2"), None)
         ]
     );
-    // Served as the release's stored fields, then its figures and notes
     let served = serde_json::to_value(&views[0]).unwrap();
     assert_eq!(served["name"], json!("First"));
     let keys: Vec<&str> = served

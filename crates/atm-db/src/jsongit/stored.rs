@@ -1,6 +1,3 @@
-//! A task file's document as stored, read as JSON where the model's types can't read it yet: by the migrations, the
-//! merge driver and the doctor's raw read. Only jsongit's: no other store has a task file.
-
 use atm_common::ids::LEGACY_FORMAT;
 use atm_common::{Kind, ProjectInfo, Result, StatusId, Vocabulary};
 use serde::Deserialize;

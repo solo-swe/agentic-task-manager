@@ -19,7 +19,6 @@ describe('velocity (T-323)', () => {
         report: { done: ['T-1', 'T-2', 'T-3'], carried: ['T-4'] },
       },
       { id: 'B', state: 'closed', report: { done: ['T-4'], added: ['T-5', 'T-6'] } },
-      // Without a report (a project's phases, read as sprints, have none): its tasks done
       { id: 'C', state: 'closed' },
       { id: 'D', state: 'active' },
     ],

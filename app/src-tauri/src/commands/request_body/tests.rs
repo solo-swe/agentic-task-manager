@@ -11,7 +11,6 @@ struct Sample {
     count: u32,
 }
 
-/// The arguments a command is called with, as Tauri reads them: `body` beside `after`, read in turn
 #[derive(Debug, Deserialize)]
 struct Arguments {
     body: RequestBody<Sample>,
@@ -23,7 +22,6 @@ fn read(arguments: Value) -> (Result<Sample, AppError>, String) {
     (read.body.request(), read.after)
 }
 
-/// The refusal's message: always `Invalid`, the command's own
 fn refusal(body: &Value) -> String {
     let (request, after) = read(json!({"body": body, "after": "next"}));
     assert_eq!(after, "next", "the arguments after it still read");

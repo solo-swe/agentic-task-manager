@@ -1,4 +1,3 @@
-// Answers as atm serve's v1 routes give them (docs/multi-project-api.md §2.5), for tests that play the server.
 import type { Task, TasksFile } from '../../src/lib/types';
 import { sprintModel, tallyOf, withKinds } from './views';
 

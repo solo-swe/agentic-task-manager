@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { helpTopics, INTRODUCTION, topicOf } from '../../src/lib/help-topics';
 
-// The Help page's topics (lib/help-topics.ts, ATM-964): the Help text cut at its `##` headings
 describe('helpTopics', () => {
   const text = [
     'What this is.',
@@ -30,7 +29,6 @@ describe('helpTopics', () => {
       ['two-the-second', 'Two: the second'],
     ]);
     expect(topics[0].text).toBe('What this is.');
-    // Lower headings and a heading in a code block stay in their topic's text
     expect(topics[1].text).toContain('### A part of one');
     expect(topics[1].text).toContain('## not a heading');
     expect(topics[2].text).toBe('Second.');

@@ -1,7 +1,3 @@
-//! The record of what install wrote, in a test's own state folder: written by path and read back, an entry replaced at
-//! its path, a key it doesn't know kept, a record that can't be read, or an entry without a path, left out, and an
-//! earlier atm's JSON record moved.
-
 use super::super::tests::folders;
 use super::super::{SKILLS, SkillCopy, SkillFolder, SkillScope};
 use super::{RecordedSkill, SkillRecord};
@@ -97,8 +93,6 @@ fn a_record_that_isnt_there_or_cant_be_read_is_empty() {
     }
 }
 
-/// `agents.json`, an earlier atm's, is moved to config the first time it is read: its entries with a path, their
-/// fields that are text
 #[test]
 fn an_earlier_atms_json_record_is_moved_to_config() {
     let dir = TestDir::new();

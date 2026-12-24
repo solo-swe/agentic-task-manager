@@ -1,6 +1,3 @@
-// The Project tab's Stats (docs/project-stats-proposal.md §4, T-253): the project's numbers over its whole history, and
-// the time per task, as atm works them out (ATM-722: the stats route's `stats` and `histogram`, atm-lib's
-// `stats::time`). No git calls: commits and PRs are what atm recorded on tasks.
 import type { ProjectStats as StatsAnswer, TimedTask as ServedTimedTask } from '$generated/api';
 
 export interface ProjectStats {
@@ -60,8 +57,6 @@ export function numbersOf(stats: StatsAnswer | null | undefined): ProjectStats {
   };
 }
 
-// ---- time per task: a histogram (§4.1, T-254) ----
-
 export interface TimedTask {
   id: string;
   /** Its key, with task keys (lib/keys.ts) */
@@ -98,7 +93,6 @@ const timed = (t: ServedTimedTask): TimedTask => ({
   id: t.id,
   ...(t.key !== null ? { key: t.key } : {}),
   name: t.name ?? '',
-  // Null only when it isn't a number (serde's NaN)
   minutes: t.minutes ?? 0,
   withYou: t.with_you,
 });
@@ -110,7 +104,6 @@ export function histogramOf(stats: StatsAnswer | null | undefined): TimeHistogra
   return {
     bins: h.bins.map((b) => ({
       from: b.from,
-      // The last bin has no upper bound
       to: b.to ?? Infinity,
       label: b.label,
       alone: b.alone.map(timed),

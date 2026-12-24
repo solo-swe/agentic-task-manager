@@ -3,18 +3,14 @@ import { mergeIntervals, timeUse, waitingIntervals } from '../../src/lib/timeuse
 import type { Task } from '../../src/lib/types';
 import { viewed, withKinds } from './views';
 
-// Times in minutes from T0
 const T0 = Date.parse('2026-05-01T08:00:00Z');
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
 const t = (min: number) => T0 + min * 60_000;
 const minutes = (ms: number) => ms / 60_000;
-/** A task as atm serves it: with its kind */
 const task = (id: string, fields: Partial<Task>): Task =>
   withKinds([{ id, name: id, phase: 0, type: 'feature', description: '', status: 'done', ...fields } as Task])[0];
 const NOW = t(1000);
 
-// a: T1 0–60, T3 65–100, T4 200–260 (blocked on you 150–200 first), T5 300–305; b: T2 30–90 then in review until
-// 150, T6 300–330. Nothing between 260 and 300.
 const PROJECT = [
   task('T1', { started_by: 'a', started_at: at(0), completed_at: at(60) }),
   task('T2', {
@@ -39,13 +35,11 @@ describe('timeUse (T-245)', () => {
   it('splits all time into agents working, waiting on you and idle; agent time adds up parallel agents', () => {
     const use = timeUse(PROJECT, null, t(330))!;
     expect([use.from, use.to]).toEqual([t(0), t(330)]);
-    // Waiting: the review (90–150) and the block (150–200), less the work until 100
     expect(minutes(use.waitingMs)).toBe(100);
     expect(use.waiting).toEqual([{ start: t(100), end: t(200) }]);
     expect(use.idle).toEqual([{ start: t(260), end: t(300) }]);
     expect(minutes(use.idleMs)).toBe(40);
     expect(minutes(use.workingMs)).toBe(190);
-    // a: 60 + 35 + 60 + 5, b: 60 + 30
     expect(minutes(use.agentMs)).toBe(250);
     expect(use.maxAgents).toBe(2);
   });
@@ -89,7 +83,6 @@ describe('timeUse (T-245)', () => {
     expect([use.from, use.to]).toEqual([t(120), t(280)]);
     expect([minutes(use.workingMs), minutes(use.waitingMs), minutes(use.idleMs)]).toEqual([60, 80, 20]);
     expect([minutes(use.agentMs), use.maxAgents]).toEqual([60, 1]);
-    // A period before any work has nothing to show
     expect(timeUse(PROJECT, { start: t(-100), end: t(-10) }, NOW)).toBeNull();
   });
 
@@ -99,7 +92,6 @@ describe('timeUse (T-245)', () => {
     expect(inMinutes(use.split(t(0), t(60)))).toEqual([60, 0, 0]);
     expect(inMinutes(use.split(t(90), t(150)))).toEqual([10, 50, 0]);
     expect(inMinutes(use.split(t(250), t(310)))).toEqual([20, 0, 40]);
-    // Outside the measured span: nothing
     expect(inMinutes(use.split(t(400), t(500)))).toEqual([0, 0, 0]);
   });
 
@@ -110,7 +102,6 @@ describe('timeUse (T-245)', () => {
 
 describe('waitingIntervals', () => {
   it('a current review or block on you runs to now; a block on an agent is not waiting on you', () => {
-    // In review, as atm says who it waits on (ATM-717): its reviewer, or, approved or sent back, its agent
     const inReview = (on: 'reviewer' | 'agent') =>
       viewed(task('T1', { status: 'in_review', review_requested_at: at(10) }), { waiting: { on } });
     expect(waitingIntervals(inReview('reviewer'), NOW)).toEqual([{ start: t(10), end: NOW }]);

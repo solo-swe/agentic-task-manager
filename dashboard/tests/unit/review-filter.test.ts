@@ -2,8 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { REVIEW_FILTER_KEY, isEmptyQuery, keepFilter, keptFilter, queryFrom } from '../../src/lib/review-filter';
 import { NO_QUERY, type ListQuery } from '../../src/lib/reviews/types';
 
-// The reviews list's last filter, kept per project (ATM-604). Storage is prefs' (prefs.test.ts): faked, keeping a copy
-// of each value written, as storage does
 const fakes = vi.hoisted(() => ({ stored: {} as Record<string, unknown> }));
 vi.mock('../../src/lib/prefs', () => ({
   readStored: (key: string) => structuredClone((fakes.stored[key] ?? {}) as Record<string, unknown>),
@@ -56,7 +54,6 @@ describe('the reviews list’s kept filter', () => {
     expect(REVIEW_FILTER_KEY in fakes.stored).toBe(false);
   });
 
-  // ATM-613: open is every review not decided yet, and waiting its own status
   it('keeps open, every review not decided yet, beside a status', () => {
     keepFilter('p1', query({ status: ['open', 'waiting'] }));
     expect(keptFilter('p1').status).toEqual(['open', 'waiting']);

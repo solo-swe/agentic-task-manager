@@ -3,9 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Timeline } from '$generated/api';
 import TimelineStrip from '../../src/lib/timeline/TimelineStrip.svelte';
 
-// The Overview's last two weeks (lib/timeline/TimelineStrip.svelte, ATM-819, docs/timeline-design.md §5): the client
-// (api/timeline.ts) is a stub here, as are the address and the navigation; the clock is fixed
-
 const NOW = Date.parse('2026-11-20T12:00:30Z');
 const where = vi.hoisted(() => ({ address: '/projects/fixture/project' }));
 const navigate = vi.hoisted(() => vi.fn());
@@ -22,7 +19,6 @@ const TIMELINE: Timeline = {
   to: '2026-11-20T12:00:00Z',
   bucket: 'day',
   sprints: [
-    // Started before the window: drawn from its left edge
     {
       id: 'S1',
       name: 'First',
@@ -41,7 +37,6 @@ const TIMELINE: Timeline = {
       due: '',
       release: '',
     },
-    // Planned, from now: not in the last two weeks
     {
       id: 'S3',
       name: 'Next',
@@ -103,18 +98,15 @@ describe('TimelineStrip', () => {
     await strip(container);
     const s1 = container.querySelector('[data-sprint="S1"]');
     expect(left(s1)).toBe(0);
-    // To the 9th, 09:00: 2 days 21 hours of 14 days
     expect(width(s1)).toBeCloseTo(((2 * 24 + 21) / (14 * 24)) * 100, 3);
     const s2 = container.querySelector('[data-sprint="S2"]');
     expect(left(s2) + width(s2)).toBeCloseTo(100, 3);
     expect(s2?.getAttribute('title')).toMatch(/^Sprint Second: .+ – now$/);
     expect(container.querySelector('[data-release="1.0"]')?.getAttribute('title')).toMatch(/^Release 1\.0: made /);
-    // What is planned from now on isn't drawn
     expect(container.querySelector('[data-sprint="S3"]')).toBeNull();
     expect(container.querySelector('[data-release="2.0"]')).toBeNull();
     const days = [...container.querySelectorAll<HTMLElement>('.tl-recent-count')];
     expect(days.map((d) => d.dataset.start)).toEqual(['2026-11-12T00:00:00Z', '2026-11-13T00:00:00Z']);
-    // The busiest day's larger count fills it: 4 done on the 13th
     const heights = (d: HTMLElement) =>
       [d.querySelector<HTMLElement>('.tl-count-started')!, d.querySelector<HTMLElement>('.tl-count-done')!].map(
         (s) => s.style.height,
@@ -139,7 +131,6 @@ describe('TimelineStrip', () => {
     expect(link.textContent).toBe('Open the Timeline');
     const address = '/projects/fixture/timeline?from=2026-11-06T12:00Z&to=2026-11-20T12:00Z';
     expect(link.getAttribute('href')).toBe(address);
-    // ⌘-click: the link's own way
     await fireEvent.click(link, { metaKey: true });
     expect(navigate).not.toHaveBeenCalled();
     await fireEvent.click(link);
@@ -150,7 +141,6 @@ describe('TimelineStrip', () => {
     const { container } = render(TimelineStrip, { project: 'fixture' });
     await strip(container);
     const ticks = [...container.querySelectorAll<HTMLElement>('.tl-recent-tick')];
-    // 14 days to the minute: 14 midnights (13 when the window starts at one)
     expect(ticks.length).toBeGreaterThanOrEqual(13);
     expect(ticks.length).toBeLessThanOrEqual(14);
     expect(ticks.filter((t) => t.classList.contains('week'))).toHaveLength(2);
@@ -188,7 +178,6 @@ describe('TimelineStrip', () => {
     const { container } = render(TimelineStrip, { project: 'fixture' });
     await waitFor(() => expect(container.textContent).toContain('The timeline couldn’t be read: HTTP 500'));
     expect(container.querySelector('#tl-recent')).toBeNull();
-    // The link stays: the Timeline itself may read
     expect(container.querySelector('#overview-timeline')).not.toBeNull();
   });
 });

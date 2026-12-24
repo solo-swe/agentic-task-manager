@@ -1,6 +1,3 @@
-//! A task's conversation: threads started and replied to, issues ticked, unticked and resolved, who may resolve one,
-//! who an open issue waits on, and what is refused.
-
 use serde_json::{Value, json};
 
 use super::*;
@@ -17,7 +14,6 @@ fn task(stored: Value) -> Task {
     serde_json::from_value(stored).unwrap()
 }
 
-/// A task its requester created
 fn requested() -> Task {
     task(json!({"id": "T-1", "created_by": REQUESTER}))
 }
@@ -30,7 +26,6 @@ fn id(text: &str) -> CommentId {
     CommentId::parse(text).unwrap()
 }
 
-/// `by` says `said` on `task`: a new thread, or a reply to `reply_to`, ticking `issue` when it says
 fn say(
     task: &mut Task,
     by: &str,
@@ -116,7 +111,6 @@ fn threads_are_started_and_replied_to_in_order_with_the_next_ids() {
         "no tick: a discussion"
     );
     assert!(threads[1].issue && threads[1].open);
-    // As stored: each entry with its ID, who, when; a reply names its thread
     assert_eq!(
         json!(t)["comments"][2],
         json!({"id": "c3", "at": "2026-05-01T08:02:00Z", "by": AGENT, "reply_to": "c1", "text": "Re first"})
@@ -167,7 +161,6 @@ fn the_latest_tick_decides_an_issue_and_a_resolution_closes_it_until_ticked_agai
         json!(t)["comments"][4],
         json!({"id": "c5", "at": "2026-05-01T08:59:00Z", "by": REQUESTER, "reply_to": "c1", "resolved": true})
     );
-    // Ticked again: open again
     say(&mut t, AGENT, "Back again", Some("c1"), Some(true)).unwrap();
     let reopened = t.thread(&id("c1")).unwrap();
     assert!(reopened.open && reopened.resolved_by.is_none());
@@ -192,7 +185,6 @@ fn only_an_open_issue_is_resolved() {
     assert_eq!(t.comments().count(), 3, "a refusal writes nothing");
 }
 
-/// Whoever started it, or a person; an agent never resolves another's
 #[test]
 fn who_may_resolve_an_issue() {
     let cases = [
@@ -215,14 +207,11 @@ fn who_may_resolve_an_issue() {
             );
         }
     }
-    // No one named (a person at the machine): may
     let mut t = requested();
     say(&mut t, AGENT, "Issue", None, Some(true)).unwrap();
     assert!(t.resolve_thread(&id("c1"), None, at(9)).is_ok());
 }
 
-/// An open issue started by someone other than the requester waits on the requester; one the requester started, on
-/// the project; discussions and resolved issues on no one
 #[test]
 fn who_an_open_issue_waits_on() {
     let mut t = requested();
@@ -245,7 +234,6 @@ fn who_an_open_issue_waits_on() {
         t.issues_waiting_on(),
         [WaitingOn::Requester, WaitingOn::Project]
     );
-    // A task with no requester named: every open issue waits on the requester
     let mut unnamed = task(json!({"id": "T-2"}));
     say(&mut unnamed, REQUESTER, "Issue", None, Some(true)).unwrap();
     assert_eq!(unnamed.issues_waiting_on(), [WaitingOn::Requester]);
@@ -273,7 +261,6 @@ fn a_conversation_written_elsewhere_reads_as_far_as_it_can() {
     assert_eq!(reply.from_project().unwrap().as_str(), "abcd1234");
     assert_eq!(reply.thread(), Some(&id("c1")));
     assert_eq!(threads[0].comments[0].thread(), Some(&id("c1")));
-    // The next ID is after the highest, whatever was read
     let mut t = t;
     assert_eq!(say(&mut t, AGENT, "next", None, None).unwrap(), id("c5"));
 }

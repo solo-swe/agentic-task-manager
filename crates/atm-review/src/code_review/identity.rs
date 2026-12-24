@@ -1,6 +1,3 @@
-//! Who a review is, and a review of either kind (CR-520 c21): what a store gives back when asked for a review by its
-//! reference, before the caller knows which kind it is.
-
 use atm_common::review::{ChainId, CommentId, ReviewId, ReviewRef, ReviewVersion};
 
 use super::{Chain, CodeReview, Comment, CommentKind, CommentState, LiveReview, ReviewData, Round};
@@ -32,7 +29,6 @@ impl ReviewIdentity {
     }
 }
 
-/// The number after an ID's letter, up to the first character that isn't a digit (`t4` and `t4-2` are 4); 0 for none.
 pub(crate) fn ordinal(id: &str) -> u32 {
     let digits: String = id
         .chars()
@@ -110,8 +106,6 @@ impl ReviewModel {
         }
     }
 
-    /// Its rounds made those of `other` (ATM-1159: a review read from another commit, whose chains were made in the
-    /// rounds this clone has); a live review has none to take.
     pub(crate) fn take_rounds_of(&mut self, other: &ReviewModel) {
         if let Self::Code(code) = self {
             code.rounds = other.rounds().to_vec();

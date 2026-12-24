@@ -1,5 +1,3 @@
-//! Committing: the paths to commit (exactly the files named), the changes under a folder, the commit itself.
-
 use std::path::Path;
 
 use atm_common::quote::quoted;
@@ -8,7 +6,6 @@ use atm_common::{Error, ProjectPath, Result};
 use crate::{GitVcs, LITERAL, WHOLE_TREE, real_path, relative_to};
 
 impl GitVcs {
-    /// Whether git knows the file (tracked, or staged).
     pub(crate) fn known(&self, relative: &str) -> bool {
         self.ask(&[LITERAL, "ls-files", "--error-unmatch", "--", relative])
             .is_some()
@@ -38,7 +35,6 @@ impl GitVcs {
                     "{name} is a directory: name the files in it"
                 )));
             }
-            // A deleted file is fine as long as git knows it: still in the index (deleted by hand) or in HEAD (`git rm`)
             if !full.exists()
                 && !self.known(&relative)
                 && self
@@ -111,7 +107,6 @@ impl GitVcs {
                 }
                 let (code, path) = (&entry[..2], &entry[3..]);
                 found.push(path.to_string());
-                // A rename or a copy: the next entry is the name it had, which goes in the commit too
                 if code.contains('R') || code.contains('C') {
                     if let Some(old) = entries.get(i) {
                         found.push((*old).to_string());
@@ -141,7 +136,6 @@ impl GitVcs {
     /// # Errors
     /// What git says when it refuses (a hook, nothing to commit).
     pub fn commit(&self, files: &[ProjectPath], message: &str) -> Result<atm_common::ObjectId> {
-        // A deletion already staged with `git rm` is in neither the tree nor the index: there is nothing to add for it
         let to_add: Vec<&str> = files
             .iter()
             .map(ProjectPath::as_str)

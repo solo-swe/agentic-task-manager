@@ -1,8 +1,3 @@
-//! The diffs a code review is made of (docs/code-review-design.md §3.3, §3.6, ATM-564): a commit range's, the working
-//! tree's against a commit (uncommitted changes, new files included), and files as they are; and a round's files
-//! rebuilt from its base and its diff, so two rounds compare without snapshots. Everything that needs an index uses a
-//! temporary one (`GIT_INDEX_FILE`): the user's index and working tree are never touched.
-
 use std::path::{Path, PathBuf};
 
 use atm_common::{Error, ObjectId, Result};
@@ -19,8 +14,6 @@ pub use options::{
     BinaryFiles, ContextLines, DiffAlgorithm, DiffOptions, RenameDetection, Similarity,
 };
 
-/// git's options for what `options` ask of a diff's files: how renames are found (both the list and the patch need
-/// it, to pair the same files).
 fn rename_option(options: DiffOptions) -> String {
     match options.renames {
         RenameDetection::Off => "--no-renames".to_owned(),
@@ -30,7 +23,6 @@ fn rename_option(options: DiffOptions) -> String {
     }
 }
 
-/// git's options for the rest of what `options` ask of a diff's patch: the algorithm, the context and binary files.
 fn patch_options(options: DiffOptions) -> Vec<String> {
     let mut args = vec![
         format!("--diff-algorithm={}", options.algorithm.name()),
@@ -42,8 +34,6 @@ fn patch_options(options: DiffOptions) -> Vec<String> {
     args
 }
 
-/// `path` without Windows' extended prefix (`\\?\C:\…` is `C:\…`, `\\?\UNC\host\…` is `\\host\…`): git can't make a
-/// file under a path in that form ("Invalid argument"), which canonicalize gives. Any other path as it is.
 fn plain(path: &Path) -> PathBuf {
     let text = path.to_string_lossy();
     if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
@@ -77,7 +67,6 @@ pub struct Diff {
     pub files: Vec<ChangedFile>,
 }
 
-/// A pathspec of the whole working copy but `leave_out`'s folders; none when nothing is left out.
 fn pathspec(leave_out: &[&str]) -> Vec<String> {
     if leave_out.is_empty() {
         return Vec::new();
@@ -87,7 +76,6 @@ fn pathspec(leave_out: &[&str]) -> Vec<String> {
     spec
 }
 
-/// The common options of every diff atm reads: renames found, no color or external diff tool, paths unquoted.
 const DIFF: [&str; 5] = [
     "-c",
     "core.quotepath=off",
@@ -97,17 +85,11 @@ const DIFF: [&str; 5] = [
 ];
 
 impl GitVcs {
-    /// A revision as the commit's SHA: what reaches git as a diff's end (a [`Rev`] is never a name git could read as
-    /// an option, whoever wrote it: the browser's write routes, ATM-572; a round's files, ATM-659).
-    ///
-    /// # Errors
-    /// `NotFound` for one that names no commit.
     fn commit_sha(&self, revision: &Rev) -> Result<ObjectId> {
         self.resolve(revision)
             .ok_or_else(|| Error::NotFound(format!("{revision}: no such commit")))
     }
 
-    /// A temporary index in the git folder, removed when `work` is done; `work` gets the environment that uses it.
     fn with_temporary_index<T>(
         &self,
         work: impl FnOnce(&[(&str, &Path)]) -> Result<T>,
@@ -124,8 +106,6 @@ impl GitVcs {
         let name = format!("atm-review-index-{}-{nanos}", std::process::id());
         let answer = self.git_with(&["rev-parse", "--git-path", &name], &[], None)?;
         let answer = answer.trim();
-        // git answers with `/` between the parts: joined part by part, as a root in Windows' extended form
-        // (`\\?\C:\…`, which canonicalize gives) takes no `/`; an absolute answer (a worktree's) as it is
         let path = if Path::new(answer).is_absolute() {
             PathBuf::from(answer)
         } else {
@@ -137,8 +117,6 @@ impl GitVcs {
         work(&[("GIT_INDEX_FILE", removed.0.as_path())])
     }
 
-    /// The files of a diff (`args` select it, without the format options), binary ones marked; their paths as the
-    /// project has them (a submodule's under its folder).
     fn changed_files(&self, args: &[&str], env: &[(&str, &Path)]) -> Result<Vec<ChangedFile>> {
         let with = |format: &[&str]| {
             let mut all: Vec<&str> = DIFF.to_vec();
@@ -146,7 +124,6 @@ impl GitVcs {
             all.extend_from_slice(args);
             self.git_with(&all, env, None)
         };
-        // NUL-separated (`-z`, ATM-670, audit R14): a path is as it is, never C-quoted for a tab or a quote in it
         let binary: Vec<String> = with(&["--numstat", "--no-renames", "-z"])?
             .split('\0')
             .filter_map(|record| record.strip_prefix("-\t-\t").map(str::to_string))
@@ -154,7 +131,6 @@ impl GitVcs {
         let mut files = Vec::new();
         let listed = with(&["-M", "--name-status", "-z"])?;
         let mut fields = listed.split('\0').filter(|f| !f.is_empty());
-        // Each change is its status, then its path; a rename or a copy, its old path and its new one
         while let Some(code) = fields.next() {
             let status = code.chars().next().unwrap_or('M');
             let (from, path) = if matches!(status, 'R' | 'C') {
@@ -178,7 +154,6 @@ impl GitVcs {
         Ok(files)
     }
 
-    /// A submodule's diffs name its files as the project has them: under its folder (`a/lib/b.txt`).
     fn prefixes(&self) -> Vec<String> {
         match self.shown_folder() {
             Some(folder) => vec![
@@ -198,7 +173,6 @@ impl GitVcs {
         self.git_with(&all, env, None)
     }
 
-    /// A path as this repository has it, or `Invalid` for one outside it (a submodule's round names only its files).
     fn inside<'a>(&self, path: &'a str) -> Result<&'a str> {
         self.inside_path(path).ok_or_else(|| {
             Error::Invalid(format!(
@@ -349,7 +323,6 @@ impl GitVcs {
                 None => self.git_with(&["read-tree", "--empty"], env, None)?,
             };
             if !patch.trim().is_empty() {
-                // A submodule's patch names its files under its folder: applied without it (`-p` one more per part)
                 let depth = format!(
                     "-p{}",
                     1 + self.shown_folder().map_or(0, |f| f.split('/').count())
@@ -384,7 +357,6 @@ impl GitVcs {
                 let mut remove = vec!["update-index", "--force-remove", "--"];
                 remove.extend(inside.iter().copied());
                 self.git_with(&remove, env, None)?;
-                // `ls-tree` lists what the commit has of them in the form `--index-info` reads
                 let mut list = vec!["--literal-pathspecs", "ls-tree", "-z", END_OF_OPTIONS];
                 list.push(commit.as_str());
                 list.push("--");
@@ -452,7 +424,6 @@ impl GitVcs {
     /// # Errors
     /// Not a commit.
     pub fn tree_of(&self, commit: &Rev) -> Result<ObjectId> {
-        // `--verify`: without it, rev-parse echoes `--end-of-options` back as one of its answers
         ObjectId::parse(
             self.git_with(
                 &[
@@ -472,6 +443,5 @@ impl GitVcs {
 #[cfg(test)]
 mod tests;
 
-/// Diffs of throwaway repositories, through git
 #[cfg(test)]
 mod integration_tests;

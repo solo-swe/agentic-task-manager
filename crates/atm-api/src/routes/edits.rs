@@ -1,16 +1,3 @@
-//! A project's tasks changed from the page, for every collection, as the user at the machine, so the collection's
-//! policy decides who changes what and when; `serve_request` has checked the request first, as for a review change:
-//! the Host, the server's own Origin, the session token, a JSON body of at most 1 MB (I11). Each route is one atm-lib
-//! call. The tasks are read through the task routes.
-//!
-//! | Method | Resource | Does |
-//! |---|---|---|
-//! | POST | `tasks` | an inbox item added (`{collection: "inbox", text}`, ATM-1182; atm-lib's [`NewTask`]) |
-//! | PATCH | `tasks/<key>` | its definition, from the details' Edit mode, with what `atm task edit` takes (ATM-1171; [`TaskEditRequest`]), never its status |
-//! | PUT | `tasks/<key>/status` | an inbox item discarded, with why, or restored (ATM-1182; [`StatusMove`]) |
-//! | POST | `tasks/<key>/undo` | its last change taken back, from the user's undo list, through atm's rules (ATM-1246; an empty object) |
-//! | POST | `tasks/<key>/redo` | its last undone change made again, the same way |
-
 use atm_common::inbox::ChangedItem;
 use atm_common::json_text::to_json;
 use atm_common::{Collection, Instant, TaskId};
@@ -23,7 +10,6 @@ use axum::response::Response;
 use super::{Projects, RequestBody, error_response, project_as_user, stamped};
 use crate::{send, send_error};
 
-/// One of the change routes of the table above.
 #[derive(Debug, PartialEq, Eq)]
 enum Route<'a> {
     Add,
@@ -33,13 +19,10 @@ enum Route<'a> {
     Redo(&'a str),
 }
 
-/// An undo's and a redo's body: nothing to say, as the undo list says what to do.
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct UndoBody {}
 
-/// The workspace, the project and the resource past them a path names (`/api/v2/workspaces/<w>/projects/<p>/tasks…`),
-/// each part not empty.
 fn tasks_of(path: &str) -> Option<(&str, &str, Vec<&str>)> {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
@@ -69,7 +52,6 @@ pub fn is_task_path(path: &str) -> bool {
     })
 }
 
-/// The route for `method` on `resource` (past `tasks`): a resource no route has is 404, one the method isn't for 405.
 fn route<'a>(
     method: &Method,
     resource: &[&'a str],
@@ -129,7 +111,6 @@ pub fn serve_task_change(
     }
 }
 
-/// Task `key`'s last change taken back or made again (`run`: atm-lib's undo or redo), in the collection holding it.
 fn undo(
     project: Project,
     key: &str,
@@ -160,7 +141,6 @@ fn undo(
     }
 }
 
-/// The answer to an inbox item's change at `now`: `status` with the item, or atm-lib's refusal.
 fn item_answer(
     status: StatusCode,
     changed: atm_common::Result<ChangedItem>,
@@ -178,7 +158,6 @@ fn item_answer(
     }
 }
 
-/// Task `key`'s definition edited as the body asks, in the collection holding it.
 fn edit(project: Project, key: &str, body: &RequestBody, now: Instant) -> Response {
     let edited = body
         .object_request::<TaskEditRequest>()
@@ -205,11 +184,6 @@ fn edit(project: Project, key: &str, body: &RequestBody, now: Instant) -> Respon
     }
 }
 
-/// The project working on the collection holding the working task `key` names (ADR-020: the tasks', else the inbox's),
-/// and its stored ID.
-///
-/// # Errors
-/// No working task of either, as the tasks' lookup says it.
 fn holding(project: Project, key: &str) -> atm_common::Result<(Project, TaskId)> {
     let refusal = match project.working_task(key) {
         Ok(task) => return Ok((project, task)),

@@ -1,7 +1,3 @@
-//! A store's working copy for one change (docs/layered-architecture.md §3.3):
-//! what atm-lib reads and changes inside a store's `change`, and what the store then writes. Until the code that
-//! still takes the whole project record has moved, the copy is the whole record.
-
 use std::rc::Rc;
 
 use atm_common::{
@@ -193,7 +189,6 @@ impl ChangeData {
             part.record.with_tasks(tasks)
         } else {
             let mut record = self.record.with_tasks(tasks);
-            // The IDs of a file from before task keys are the whole store's, the next one too
             if let Some(next) = part.record.next_id()
                 && record.next_id() != Some(next)
             {
@@ -243,8 +238,6 @@ pub fn collection_record(record: &ProjectRecord, collection: Collection) -> Proj
     part
 }
 
-/// `record`'s settings, without its counters: the next number and the archive's count, which its store keeps for each
-/// collection itself, and the next ID of a file from before task keys, the whole store's.
 fn settings_of(record: &ProjectRecord) -> atm_common::ProjectInfo {
     let mut settings = ProjectRecord::of(record.info().clone(), Vec::new());
     settings.clear_next_number();
@@ -253,10 +246,6 @@ fn settings_of(record: &ProjectRecord) -> atm_common::ProjectInfo {
     settings.info().clone()
 }
 
-/// `tasks`, each of `collection`: a new one (none said) takes it.
-///
-/// # Errors
-/// `Refused` for a task that says another collection: a task never moves.
 fn of_collection(mut tasks: Vec<Task>, collection: Collection) -> Result<Vec<Task>> {
     for task in &mut tasks {
         if task.collection() != collection && task.collection() != Collection::Tasks {
@@ -305,7 +294,6 @@ mod tests {
             .push(serde_json::from_value::<Task>(json!({"id": "T-0"})).unwrap());
         w.moving_into_archive();
         assert!(w.changed_archive().is_some() && w.archive_first());
-        // An archive the store can't read is refused, as its loader says
         let mut refused = working();
         refused.load_archive = Rc::new(|| Err(Error::failed("unreadable")));
         assert_eq!(refused.archive().unwrap_err(), Error::failed("unreadable"));

@@ -1,10 +1,3 @@
-//! atm's login item (ATM-1046, [remote access](../../../docs/remote-access-design.md) §5.4): what starts
-//! `atm service start --all` when the user logs in, so the dashboard and the projects another machine reaches are
-//! served without anyone starting them. On macOS a launch agent (launchd loads `~/Library/LaunchAgents` at login), on
-//! Linux a systemd user unit and the link in `default.target.wants` that `systemctl --user enable` would make (the
-//! user's systemd reads both when it starts, at login). atm writes and removes the files only, and runs no service
-//! manager (I24: atm starts only git, itself and the browser opener): the item starts at the next login.
-
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -17,7 +10,6 @@ pub const LAUNCH_AGENT_LABEL: &str = "com.solo-swe.atm.service";
 /// The systemd user unit's name.
 pub const SYSTEMD_UNIT: &str = "atm-service.service";
 
-/// The first line of every file atm writes, so the user reading it knows where it came from.
 const WRITTEN_BY: &str = "Written by `atm service install`; `atm service uninstall` removes it.";
 
 /// What starts atm at login on one system, and the files it is.
@@ -209,8 +201,6 @@ fn launch_agent(program: &str) -> String {
     )
 }
 
-/// The unit: a oneshot that stays active once `atm service start` has started the server and returned, so the server
-/// it started runs on in the unit's group until the user's systemd stops it, at logout.
 fn systemd_unit(program: &str) -> String {
     format!(
         "# {WRITTEN_BY}
@@ -229,15 +219,12 @@ WantedBy=default.target
     )
 }
 
-/// `text` in an XML element: its `&`, `<` and `>` escaped.
 fn xml_text(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
 }
 
-/// `word` as one word of a systemd command line: in double quotes, its `\` and `"` escaped, and its `%` doubled (a
-/// specifier otherwise).
 fn systemd_word(word: &str) -> String {
     let escaped = word
         .replace('\\', "\\\\")
@@ -250,7 +237,6 @@ fn io(path: &Path) -> impl Fn(std::io::Error) -> Error + '_ {
     move |e| Error::failed(format!("{}: {e}", path.shown()))
 }
 
-/// The folder `path` is in, made with the folders above it (each of the item's paths is in one).
 fn make_folder_of(path: &Path) -> Result<()> {
     let folder = path.parent().unwrap_or(Path::new(""));
     fs::create_dir_all(folder).map_err(io(folder))

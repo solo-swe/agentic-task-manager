@@ -53,7 +53,6 @@ fn a_hosts_id_is_its_first_label_made_unique() {
         MachineId::from_host(&host("Build_Box"), none_taken).as_str(),
         "build-box"
     );
-    // An IP address whole: its first label alone names nothing (ATM-1060: "192 couldn't be reached")
     assert_eq!(
         MachineId::from_host(&host("10.0.0.7"), none_taken).as_str(),
         "10-0-0-7"
@@ -66,7 +65,6 @@ fn a_hosts_id_is_its_first_label_made_unique() {
         MachineId::from_host(&host("2001:db8:85a3::8a2e:370:7334"), none_taken).as_str(),
         "2001-db8-85a3-8a2e-370-7334"
     );
-    // A host name is still its first label
     assert_eq!(
         MachineId::from_host(&host("10.lan"), none_taken).as_str(),
         "10"
@@ -185,7 +183,6 @@ fn a_machine_is_written_as_the_design_has_it() {
     );
 }
 
-/// The list entry of `value` and `keys`
 fn listed(value: Option<&str>, keys: &[(&str, &str)]) -> ConfigEntry {
     ConfigEntry {
         value: value.map(String::from),
@@ -263,8 +260,6 @@ fn a_machine_is_written_with_its_keys_under_its_id() {
     assert_eq!(Machine::from_config(&written), Some(box_));
 }
 
-/// ATM-1092: a machine's system, as its connection said, kept for its header's icon; one this atm doesn't name reads
-/// as missing and is kept as the file had it
 #[test]
 fn a_machines_system_is_kept_as_its_connection_said() {
     for (rust, os) in [
@@ -360,7 +355,6 @@ fn a_record_atm_cant_read_is_empty_and_a_machine_it_cant_is_left_out() {
     );
 }
 
-/// `machines.json`, an earlier atm's, is read leniently to be moved
 #[test]
 fn a_json_file_is_read_to_be_moved() {
     let text = r#"{"version":1,"machines":[{"id":"box","host":"box","port":"x"},{"id":"-bad","host":"x"}]}"#;

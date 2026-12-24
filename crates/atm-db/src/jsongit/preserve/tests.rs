@@ -1,10 +1,7 @@
-//! The file written again: what the records didn't read kept, field by field and element by element.
-
 use serde_json::{Value, json};
 
 use super::{merged, preserved_text};
 
-/// `merged` of three documents, as JSON text with its fields in order
 #[allow(
     clippy::needless_pass_by_value,
     reason = "the cases' documents, written inline"
@@ -49,7 +46,6 @@ fn a_field_not_read_stays_in_its_place_until_the_record_sets_it() {
 
 #[test]
 fn a_value_read_as_something_else_stays_while_the_record_gives_what_it_read() {
-    // A list with an element atm couldn't read
     let stored = json!({"labels": ["a", 5], "name": "x"});
     let read = json!({"labels": ["a"], "name": "x"});
     assert_eq!(

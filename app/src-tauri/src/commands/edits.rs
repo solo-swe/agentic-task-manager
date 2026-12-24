@@ -1,8 +1,3 @@
-//! A project's tasks changed from the page, as the user: an inbox item added (`POST …/tasks`, ATM-1182), a task's
-//! definition from the Edit mode (`PATCH …/tasks/<key>`, ATM-1171), an inbox item's status (`PUT …/tasks/<key>/status`,
-//! ATM-1182), and a task's conversation (ATM-1172), the routes `POST …/tasks/<key>/comments` and its resolution; each
-//! the REST route of the same work as a command, through the same atm-lib call, the request read with only its fields.
-
 use atm_common::task::CommentId;
 use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::changes::{self, CommentRequest, ThreadAnswer};

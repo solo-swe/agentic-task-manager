@@ -1,6 +1,3 @@
-//! `atm status` on a project in memory: its lines, with and without a sprint, each list `none` when empty, and its
-//! `--json`. The counts and the lists are atm-lib's to test; here, how they are shown.
-
 use serde_json::json;
 
 use super::super::super::test_project::{JSON, TEXT, folder, printed, printed_json};
@@ -77,7 +74,6 @@ fn its_json_is_the_glance() {
     );
 }
 
-/// ATM-1157: the open reviews no one listens to, one or many, with the command that takes them; none, no line
 #[test]
 fn the_unlistened_reviews_line_names_them_and_how_to_take_them() {
     use atm_common::review::ReviewRef;

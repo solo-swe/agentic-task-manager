@@ -1,9 +1,4 @@
 <script lang="ts">
-  // The pages without a project: the overview of all projects, how to add a project when none is registered, and a
-  // project the address names but the server doesn't list (lib/routes.ts; here or on another machine,
-  // UnknownProjectNote). Their title bar is Header's. With no projects it has no chevron, so the note leads to
-  // Configure Workspaces itself, where a project atm knows is added and, in the web app, another workspace opened
-  // (ATM-907)
   import { dashboard } from '../state.svelte';
   import ProjectsOverview from '../overview/ProjectsOverview.svelte';
   import UnknownProjectNote from './UnknownProjectNote.svelte';

@@ -1,13 +1,8 @@
-//! Where a project's working copy is, as its version control says, whatever store holds its tasks: the project's root
-//! for a folder in it, and the main worktree a linked worktree belongs to. A worktree is a way of working on the
-//! project's code, never a project: each holds its own copy of the project's root.
-
 use std::path::{Path, PathBuf};
 
 use atm_common::TASK_DIR;
 use atm_fs::git::Git;
 
-/// Whether `folder` is a project's root: it holds the task folder.
 fn holds_task_folder(folder: &Path) -> bool {
     folder.join(TASK_DIR).is_dir()
 }
@@ -30,11 +25,8 @@ pub fn project_root(folder: &Path, git: &Git) -> PathBuf {
         .to_path_buf()
 }
 
-/// For a repository's top level `top` with no task folder that is a submodule: the nearest superproject's top level
-/// that has one; none otherwise.
 fn superproject_with_tasks(top: &Path, git: &Git) -> Option<PathBuf> {
     let mut current = top.to_path_buf();
-    // A bound on the nesting, against a loop git would never make
     for _ in 0..8 {
         if holds_task_folder(&current) {
             return (current != top).then_some(current);
@@ -66,6 +58,5 @@ pub fn main_worktree(root: &Path, git: &Git) -> PathBuf {
 #[cfg(test)]
 mod tests;
 
-/// A project's root in a repository with a submodule, for real
 #[cfg(test)]
 mod integration_tests;

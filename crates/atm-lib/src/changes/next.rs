@@ -1,5 +1,3 @@
-//! `atm loop next`: the task the loop takes next, shown, or started and claimed in the same change.
-
 use atm_common::{Claim, Error, ForeignReference, Result, Task, TaskId, Vocabulary};
 use atm_db::working::ChangeData;
 
@@ -106,14 +104,12 @@ pub fn next_task_for(
             ));
         }
         Ok(NextTask {
-            // As it is shown: its key with it (ATM-557), never stored
             task: task.map(|t| atm_common::keys::with_key(&work.record, &t)),
             claim: new,
             reason,
             expired,
         })
     })?;
-    // Taking it takes its open reviews (ATM-1155), as a start does
     if let Some(task) = next.claim.as_ref().and_then(Claim::task) {
         crate::reviews::take_reviews(project, task)?;
     }

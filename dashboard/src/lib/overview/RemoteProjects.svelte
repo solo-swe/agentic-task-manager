@@ -1,7 +1,4 @@
 <script lang="ts">
-  // The workspace's remote projects (ATM-1043, docs/remote-projects-design.md §8): projects on another machine, which
-  // only the atm app reaches. Here a row each, on its machine, to open in the app: no pages, as this server connects
-  // to no other machine.
   import { remoteLabel, type RemoteProject } from '../load';
   import Icon from '../ui/Icon.svelte';
 

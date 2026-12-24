@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { TaskHistory } from '$generated/api';
 import { HistorySource } from '../../src/lib/progress/history-source.svelte';
 
-// Where the progress tab and the activity chart read their tasks (lib/progress/history-source.svelte.ts, ATM-1232):
-// atm's history of the project asked last, kept while asked again, never another project's; atm's read is the loader
 const historyOf = (id: string): TaskHistory => ({ working: [], archived: [{ id, name: id } as never] });
 
 function deferred() {

@@ -1,10 +1,4 @@
-// The user's customization (docs/ui-simplification-design.md §6, ATM-903), kept by atm: read and replaced whole, in the
-// app through its commands, in the browser through `api/v1/customization`, from atm's own page with its session token.
-// A change names the revision it was made from (the `ETag` read, as `If-Match`): one another window changed since is
-// refused (a conflict), never written over.
 import { invoke } from '@tauri-apps/api/core';
-// What atm takes and answers: its own types (ATM-1195, `cargo make types`), which the page's own model, with its
-// narrower names, must fit
 import type {
   Customization,
   CustomizationAnswer as ServedCustomization,
@@ -29,7 +23,6 @@ export interface CustomizationSnapshot {
 export type CustomizationAnswer =
   { ok: true; snapshot: CustomizationSnapshot } | { ok: false; conflict: boolean; message: string };
 
-/** The revision an `ETag` names: its text, without its quotes or weak mark */
 const revisionOf = (tag: string | null) => (tag ? tag.replace(/^W\//, '').replace(/^"|"$/g, '') : null);
 
 /** What atm keeps; null when it can't be reached (the page uses its copy then) */
@@ -73,12 +66,10 @@ export async function saveCustomization(
     fetchFn,
   );
   if (!answer.ok) return { ok: false, conflict: answer.status === 409, message: answer.message };
-  // A PUT is never answered unchanged; were it, what was sent is what is kept
   if (answer.unchanged) return { ok: true, snapshot: { customization, revision: null, kept: true } };
   return { ok: true, snapshot: snapshotOf(answer.body, answer.etag) };
 }
 
-/** What the customization's route answers, with the revision its `ETag` names */
 function snapshotOf(body: ServedCustomization, etag: string | null): CustomizationSnapshot {
   return { customization: body.customization, kept: body.kept, revision: revisionOf(etag) };
 }

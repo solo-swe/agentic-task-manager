@@ -39,25 +39,18 @@ describe('the IPC transport (T-457)', () => {
       sprint: ['A, B'],
       ready: false,
     });
-    // The graph's own read (ATM-1224)
     expect(callFor('/api/v1/projects/p1/graph')).toEqual({ command: 'project_graph', args: at('default') });
-    // The sprints' and releases' own reads (ATM-1256)
     expect(callFor('/api/v1/projects/p1/sprints')).toEqual({ command: 'project_sprints', args: at('default') });
     expect(callFor('/api/v2/workspaces/w/projects/p1/releases')).toEqual({
       command: 'project_releases',
       args: at('w'),
     });
-    // The agents tab's own read (ATM-1231)
     expect(callFor('/api/v1/projects/p1/work')).toEqual({ command: 'project_work', args: at('default') });
-    // The progress tab's and the activity chart's own read (ATM-1232)
     expect(callFor('/api/v1/projects/p1/history')).toEqual({ command: 'project_history', args: at('default') });
-    // The clashes (ATM-1233)
     expect(callFor('/api/v1/projects/p1/clashes')).toEqual({ command: 'project_clashes', args: at('default') });
-    // The tally takes the tasks route's filters, for its facets (ATM-1234)
     const tally = callFor('/api/v1/projects/p1/tally?collection=inbox&label=a&label=b')!;
     expect(tally.command).toBe('project_tally');
     expect(tally.args.filters).toMatchObject({ collection: 'inbox', label: ['a', 'b'], type: [] });
-    // One task by its key (ATM-1222), the inbox's with its collection
     expect(callFor('/api/v2/workspaces/w/projects/p1/tasks/ATM-7')).toEqual({
       command: 'project_task',
       args: { ...at('w'), key: 'ATM-7', collection: null },
@@ -66,7 +59,6 @@ describe('the IPC transport (T-457)', () => {
       command: 'project_task',
       args: { ...at('default'), key: 'IN 15', collection: 'inbox' },
     });
-    // One task's revisions and its undo list (ATM-1246), as many as `limit` asks
     expect(callFor('/api/v2/workspaces/w/projects/p1/tasks/ATM-7/changes')).toEqual({
       command: 'task_changes',
       args: { ...at('w'), key: 'ATM-7', collection: null, limit: null },
@@ -75,7 +67,6 @@ describe('the IPC transport (T-457)', () => {
       command: 'task_changes',
       args: { ...at('default'), key: 'ATM-7', collection: null, limit: 20 },
     });
-    // Nothing else: no whoami, no task file, nothing deeper than a route
     for (const url of [
       '/__atm/whoami',
       '/p/p1/tasks.json',
@@ -124,19 +115,16 @@ describe('the IPC transport (T-457)', () => {
       command: 'project_review',
       args: { ...at('default'), review: 'CR 8.2', round: undefined, against: undefined, base: undefined },
     });
-    // An unsaved live view, against its base (ATM-628)
     expect(callFor('/api/v1/projects/p1/reviews/live?base=main')).toEqual({
       command: 'project_review',
       args: { ...at('default'), review: 'live', round: undefined, against: undefined, base: 'main' },
     });
-    // A round that isn't a number goes to the command as it is, which refuses it as the route does
     expect(callFor('/api/v1/projects/p1/reviews/CR-7?round=x')!.args.round).toBeNaN();
     expect(callFor('/api/v1/projects/p1/documents?path=a.md&at=3fa1')).toEqual({
       command: 'document',
       args: { ...at('default'), path: 'a.md', at: '3fa1' },
     });
     expect(callFor('/api/v1/projects/p1/documents?path=a.md&at=')!.args.at).toBeUndefined();
-    // No review named, deeper than a review, or under p/
     for (const url of [
       '/api/v1/projects/p1/reviews/',
       '/api/v1/projects/p1/reviews/CR-7/comments',
@@ -178,10 +166,8 @@ describe('the IPC transport (T-457)', () => {
     expect([resp.ok, resp.status, resp.headers.get('Content-Type')]).toEqual([true, 200, 'application/json']);
     expect(await resp.json()).toBe(answer);
     expect(await resp.json()).toBe(answer);
-    // Through the client's own reading, the same object
     const file = await fetchFile('/api/v1/projects/p1/tasks', ipcFetch as Fetch);
     expect(file.unchanged ? null : file.data).toBe(answer);
-    // Text only when asked for it; a clone answers the same
     expect(await resp.text()).toBe(JSON.stringify(answer));
     expect(await resp.clone().json()).toBe(answer);
   });
@@ -237,9 +223,7 @@ describe('the IPC transport (T-457)', () => {
       offset: undefined,
       limit: undefined,
     });
-    // The page's search (ATM-1214), as typed
     expect(filters('?search=config%2A+NOT+file')).toMatchObject({ search: 'config* NOT file' });
-    // Its page (ATM-1220): counts as numbers, anything else as it came, for the app to refuse
     expect(filters('?sort=recently_updated&offset=50&limit=25')).toMatchObject({
       sort: 'recently_updated',
       offset: 50,
@@ -257,7 +241,6 @@ describe('the IPC transport (T-457)', () => {
     ] as const)
       for (const flag of ['backlog', 'ready', 'blocked', 'in_pr', 'with_user', 'question_for_you', 'archived'])
         expect((filters(`?${flag}=${value}`) as Record<string, unknown>)[flag], `${flag}=${value}`).toBe(set);
-    // The collection, as the command takes it: the inbox's items when the query names it
     expect(filters('?collection=inbox')).toMatchObject({ collection: 'inbox' });
     expect(
       filters(
@@ -284,7 +267,6 @@ describe('the IPC transport (T-457)', () => {
       command: 'project_documents',
       args: { workspace: 'w', project: 'p1', q: 'read me' },
     });
-    // A revision names a document: the command refuses its empty path, as the route does
     expect(callFor('/api/v1/projects/p1/documents?at=3fa1')).toEqual({
       command: 'document',
       args: { workspace: 'default', project: 'p1', path: '', at: '3fa1' },
@@ -404,7 +386,6 @@ describe('the IPC transport (T-457)', () => {
     expect(asked).toEqual(['list_projects', 'search', 'list_workspaces']);
   });
 
-  // ATM-816: the timeline's routes, a project's and All projects'
   it('maps the timelines to their commands, with their window and a project’s bucket', () => {
     expect(callFor('/api/v2/workspaces/w/projects/p1/timeline?from=2026-11-01&to=2026-11-30&bucket=week')).toEqual({
       command: 'project_timeline',
@@ -425,7 +406,6 @@ describe('the IPC transport (T-457)', () => {
     expect(callFor('/api/v2/workspaces/w/timeline/x')).toBeNull();
   });
 
-  // ATM-1133: what is behind a file's lines, in full or at a glance
   it('maps the annotations to their command, with the path, the commit and the lines', () => {
     expect(callFor('/api/v2/workspaces/w/projects/p1/annotations?path=a%2Fb.md&at=abc&lines=3-4')).toEqual({
       command: 'project_annotations',

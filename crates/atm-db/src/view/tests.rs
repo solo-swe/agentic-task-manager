@@ -14,7 +14,6 @@ fn meta(v: &Value) -> Map<String, Value> {
     v.as_object().cloned().unwrap()
 }
 
-/// The two views of `store`: the tasks', then the inbox's.
 fn views_of(store: MemoryStore) -> (StoreView, StoreView) {
     let shared = SharedStore::new(Box::new(store));
     (
@@ -23,7 +22,6 @@ fn views_of(store: MemoryStore) -> (StoreView, StoreView) {
     )
 }
 
-/// A store of two tasks and an inbox item, an archived task and an archived item.
 fn both() -> MemoryStore {
     MemoryStore::new(
         vec![
@@ -48,8 +46,6 @@ fn base_ids(view: &StoreView) -> Vec<String> {
     ids(&view.shared().store().list_tasks().unwrap())
 }
 
-/// Each view reads its collection's items alone, working and archived, as a store of them: its record's settings say
-/// the collection (the inbox's numbering its own: no next number), and its vocabulary is the collection's
 #[test]
 fn a_view_reads_its_collections_items_alone() {
     let (tasks, inbox) = views_of(both());
@@ -74,8 +70,6 @@ fn a_view_reads_its_collections_items_alone() {
     );
 }
 
-/// ATM-1166: a view's search is its store's (from the store's index, where it keeps one), keeping the view's own
-/// items, working ones only
 #[test]
 fn a_views_search_is_its_stores_of_its_own_items() {
     let store = MemoryStore::new(
@@ -99,8 +93,6 @@ fn a_views_search_is_its_stores_of_its_own_items() {
     );
 }
 
-/// A write through a view sees only its items; a new one takes the view's collection, the other collection's are put
-/// back as they were; the view reads what it wrote, and another view of the same store reads it once refreshed
 #[test]
 fn a_write_through_a_view_keeps_the_other_collections_items() {
     let (mut tasks, mut inbox) = views_of(both());
@@ -150,9 +142,6 @@ fn a_write_through_a_view_keeps_the_other_collections_items() {
     );
 }
 
-/// A view refuses a change moving an item into another collection and, for the inbox, one changing the settings (its
-/// own are the tasks'): nothing is written. Its counters are its store's to keep: the next ID of a file from before task
-/// keys is carried into the whole store's, the archive's count is not a change of settings
 #[test]
 fn a_view_refuses_what_its_collection_cant_do_and_writes_nothing() {
     let (mut tasks, mut inbox) = views_of(both());
@@ -198,7 +187,6 @@ fn a_view_refuses_what_its_collection_cant_do_and_writes_nothing() {
     assert_eq!(tasks.record().unwrap().next_id(), Some(9));
 }
 
-/// Moving its items into the archive moves only its own; the other collection's archived items stay
 #[test]
 fn a_views_archive_holds_its_own_items_and_keeps_the_others() {
     let (tasks, mut inbox) = views_of(both());
@@ -221,8 +209,6 @@ fn a_views_archive_holds_its_own_items_and_keeps_the_others() {
     assert_eq!(ids(&tasks.list_archived().unwrap()), ["T-0"]);
 }
 
-/// What the store derives is the view's own: its ready tasks, and sprint counts only for a collection with sprints;
-/// another working copy's tasks and store are of the view's collection too
 #[test]
 fn what_the_store_derives_is_the_views_own() {
     let counts = BTreeMap::from([(SprintId::parse("S1").unwrap(), KindCounts::default())]);
@@ -248,8 +234,6 @@ fn what_the_store_derives_is_the_views_own() {
     assert_eq!(tasks.stamp(), inbox.stamp(), "the store's stamp");
 }
 
-/// ATM-1245: a view gives the store's history of its own tasks, the other collection's as not found, and none from a
-/// store that keeps none (the JSON store)
 #[test]
 fn a_view_gives_its_own_tasks_history_from_the_store() {
     use atm_common::revision_history::{RevisionName, TaskRevision};
@@ -290,8 +274,6 @@ fn a_view_gives_its_own_tasks_history_from_the_store() {
     assert!(plain.task_history(&tid("T-1"), limit).is_none());
 }
 
-/// ATM-1219: a view lists the store's clashes on its own items; one settled through it goes from the store, a clash
-/// gone already is the store's conflict; a store that keeps none (the JSON store) lists none and settles none
 #[test]
 fn a_view_lists_its_own_items_clashes_and_settles_through_the_store() {
     use atm_common::clash::{ClashField, ClashId, ClashValue, FieldClash};

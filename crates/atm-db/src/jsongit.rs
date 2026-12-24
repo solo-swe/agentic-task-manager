@@ -1,11 +1,7 @@
-//! The JSON-in-git store (docs/layered-architecture.md §3): the task files in the project's `.agentic-task-manager/`
-//! folder, committed with the code; and its local record, the claims store ([`local`]).
-
 pub mod claims;
 pub mod files;
 pub mod hooks;
 pub mod local;
-// atm-fs's, shared with the review store (ATM-563)
 pub use atm_fs::lock;
 pub mod maintenance;
 mod malformed;
@@ -43,8 +39,6 @@ use files::{
 use paths::Paths;
 use preserve::preserved_text;
 
-/// A stored value as a message names it: a text quoted as [`atm_common::quote::quoted`] quotes it, anything else as
-/// its JSON (`5`, `null`, `{"number":"x"}`).
 fn quoted_value(value: &Value) -> String {
     match value {
         Value::String(text) => atm_common::quote::quoted(text),
@@ -52,10 +46,6 @@ fn quoted_value(value: &Value) -> String {
     }
 }
 
-/// The project's root `config` says.
-///
-/// # Errors
-/// `Invalid` when it says none.
 fn root_of(config: &ProjectConfig) -> Result<std::path::PathBuf> {
     config.root().ok_or_else(|| {
         Error::Invalid("the configuration of a store `json-git` says no root".into())
@@ -70,15 +60,11 @@ fn root_of(config: &ProjectConfig) -> Result<std::path::PathBuf> {
 /// [`Store::problems`]; a change to it is refused with what is wrong, as every write reads the files strictly.
 #[derive(Debug)]
 pub struct JsonGitStore {
-    /// The tasks' files; the inbox's are [`Paths::of_collection`]'s
     paths: Paths,
     loaded: OnceCell<Result<TaskSnapshot>>,
     archive: OnceCell<Result<Vec<Task>>>,
 }
 
-/// The task files as the store's command read them: the record of both, what is wrong with them, and, when they had
-/// nothing wrong, the text each was parsed from. A change finding those texts still in the files works on this
-/// snapshot rather than parsing and checking the files again (ATM-986: a 10,000-task file takes about 200 ms to load).
 #[derive(Debug)]
 struct TaskSnapshot {
     file: TaskFile,
@@ -86,7 +72,6 @@ struct TaskSnapshot {
     text: Option<StoredTexts>,
 }
 
-/// Each collection's file's text, as stored (none: unreadable, or not UTF-8).
 #[derive(Debug, Clone, PartialEq)]
 struct StoredTexts {
     tasks: Option<String>,
@@ -124,7 +109,6 @@ impl JsonGitStore {
         &self.paths
     }
 
-    /// The inbox's files: `inbox.json` and its archive.
     fn inbox_paths(&self) -> Paths {
         self.paths.of_collection(Collection::Inbox)
     }
@@ -139,7 +123,6 @@ impl JsonGitStore {
             .map_err(Clone::clone)
     }
 
-    /// Both files, with nothing wrong in them, and the texts they were parsed from.
     fn read_strictly(&self) -> Result<TaskSnapshot> {
         let inbox_paths = self.inbox_paths();
         let text = StoredTexts {
@@ -158,11 +141,6 @@ impl JsonGitStore {
         })
     }
 
-    /// Both files read as far as they can be (T-377), the strict read having refused them with `refusal`: what is wrong
-    /// with them in the problems, the inbox's named by its file; `refusal` itself when they name nothing.
-    ///
-    /// # Errors
-    /// A file that can't be read at all: no task file, or one that isn't one.
     fn read_as_far_as_it_can_be(&self, refusal: &Error) -> Result<TaskSnapshot> {
         let inbox_paths = self.inbox_paths();
         let (tasks, mut problems) = load_tasks_tolerant(&self.paths)?;
@@ -191,7 +169,6 @@ impl JsonGitStore {
         self.read().map(|snapshot| &snapshot.file)
     }
 
-    /// The task file's path relative to the project's root (the same in every working copy).
     fn relative_tasks(&self) -> std::path::PathBuf {
         self.paths
             .tasks
@@ -217,10 +194,6 @@ impl JsonGitStore {
             .map_err(Clone::clone)
     }
 
-    /// `tasks.json`, written only when its data changed: a change that changed nothing (`loop next`, a heartbeat)
-    /// leaves the file and its time alone, so open dashboards don't reload for nothing. The same data in another
-    /// layout (a file edited by hand) is unchanged too: `record` is still the one read from `stored`, the file's text
-    /// under the lock. The text it is stored as now.
     fn write_tasks(
         &self,
         record: &ProjectRecord,
@@ -239,7 +212,6 @@ impl JsonGitStore {
         Ok(text)
     }
 
-    /// The archives that changed: the tasks', which then merges task by task too (tasks moved in), and the inbox's.
     fn write_archives(
         &self,
         tasks: Option<&ProjectRecord>,
@@ -255,7 +227,6 @@ impl JsonGitStore {
         Ok(())
     }
 
-    /// The archive, keeping what its file holds that atm doesn't read (an archive that isn't one is written whole).
     fn write_archive(paths: &Paths, archive: &ProjectRecord) -> Result<()> {
         let file = paths.archive();
         let stored = std::fs::read_to_string(&file).ok();
@@ -265,20 +236,12 @@ impl JsonGitStore {
     }
 }
 
-/// Both archives as one record: the tasks' settings, its tasks, then the inbox's items, each saying it is the inbox's.
-///
-/// # Errors
-/// When an archive exists but isn't one.
 fn merged_archive(paths: &Paths) -> Result<ProjectRecord> {
     serde_json::from_value(merged_archive_document(paths)?).map_err(|_| {
         Error::failed("the archive is not valid (expected an object with a 'tasks' list)")
     })
 }
 
-/// Both archives as one document, as [`merged_archive`] reads it.
-///
-/// # Errors
-/// When an archive exists but isn't one.
 fn merged_archive_document(paths: &Paths) -> Result<Value> {
     let mut document = archive_document(paths)?;
     let inbox = archive_document(&paths.of_collection(Collection::Inbox))?;
@@ -293,10 +256,6 @@ fn merged_archive_document(paths: &Paths) -> Result<Value> {
     Ok(document)
 }
 
-/// An archive's record as stored (an empty one, without an archive).
-///
-/// # Errors
-/// When it exists but isn't one.
 fn archive_record(paths: &Paths) -> Result<ProjectRecord> {
     serde_json::from_value(archive_document(paths)?).map_err(|_| {
         Error::failed(format!(
@@ -306,8 +265,6 @@ fn archive_record(paths: &Paths) -> Result<ProjectRecord> {
     })
 }
 
-/// What a change writes to the files beside `tasks.json`, each only when it changed: the inbox's items (`inbox.json`)
-/// and each collection's archive.
 struct CollectionWrites {
     inbox: Option<ProjectRecord>,
     tasks_archive: Option<ProjectRecord>,
@@ -315,11 +272,6 @@ struct CollectionWrites {
 }
 
 impl JsonGitStore {
-    /// What `work`, a change of `read` (`inbox.json` holding `inbox_read`), writes to each collection's files.
-    ///
-    /// # Errors
-    /// The archives can't be read; the inbox's items or archive changed while `inbox.json` is still the inbox's own
-    /// file, which is never written over (ADR-019) until `atm db migrate` rewrites it.
     fn collection_writes(
         &self,
         read: &ProjectRecord,
@@ -348,7 +300,6 @@ impl JsonGitStore {
             )));
         }
         if inbox_changed {
-            // An older atm numbers the inbox's items by its file's own next number
             let kept = inbox_archive.as_ref().map_or_else(
                 || load_archive(&inbox_paths),
                 |archive| Ok(archive.tasks().to_vec()),
@@ -375,7 +326,6 @@ impl JsonGitStore {
         let locking = phase("store: lock");
         let _lock = lock::lock(&self.paths.dir, None)?;
         drop(locking);
-        // The files as they are under the lock: the command's snapshot when nothing changed them since, else read again
         let loading = phase("store: tasks.json under the lock");
         let inbox_paths = self.inbox_paths();
         let stored = StoredTexts {
@@ -406,7 +356,6 @@ impl JsonGitStore {
         let changing = phase("store: the change's rules");
         change(&mut work)?;
         drop(changing);
-        // A worker's heartbeat stays on the machine, in its claim's lease: never in a file git carries (ATM-1085)
         for task in work.record.tasks_mut() {
             task.forget_heartbeat();
         }
@@ -436,13 +385,9 @@ impl JsonGitStore {
         if !first {
             self.write_archives(tasks_archive.as_ref(), inbox_archive.as_ref())?;
         }
-        // The inbox's files merge task by task, as the tasks' do, by atm's driver: set up when they are first written,
-        // so projects without an inbox see no change
         if inbox_changed || inbox_archive.is_some() {
             setup::ensure_inbox_merge(&inbox_paths)?;
         }
-        // The store's snapshot is what it wrote (from files read strictly, so with nothing wrong), which what the
-        // command shows next reads without reading the files again
         self.loaded = OnceCell::new();
         let record = std::mem::take(&mut work.record);
         if let Ok(vocabulary) = Vocabulary::of_record(&record) {
@@ -489,7 +434,6 @@ impl Store for JsonGitStore {
         Ok(&self.loaded()?.record)
     }
 
-    /// Its two files' sizes: `tasks.json` and the archive (a missing one, nothing).
     fn stored_size(&self) -> StoredSize {
         StoredSize {
             working: atm_common::ByteCount::of_file(&self.paths.tasks),
@@ -559,8 +503,6 @@ impl Store for JsonGitStore {
         })
     }
 
-    /// What its read left out, and an inbox file still in the inbox's own shape, which it reads as empty until `atm db
-    /// migrate` rewrites it (ADR-019).
     fn problems(&self) -> Result<Problems> {
         let mut problems = self.read().map(|snapshot| snapshot.problems.clone())?;
         let inbox = self.inbox_paths();
@@ -581,8 +523,6 @@ impl Store for JsonGitStore {
         checked_out_branch(&self.paths.root)
     }
 
-    // Its statuses are files committed with the work: a branch per task would give each task branch statuses of its
-    // own, and a claim switching branches would meet a task file that differs (ATM-1132, Hakan: jsongit's limit)
     fn task_branches(&self) -> crate::TaskBranchSupport {
         crate::TaskBranchSupport::SharedOnly(
             "this project's tasks are kept in .agentic-task-manager/ and committed with the work, so every branch would \
@@ -638,8 +578,6 @@ impl Store for JsonGitStore {
 }
 
 impl JsonGitStore {
-    /// The folders whose files change when the project's task data does: the task folder and each working copy's
-    /// (those that are there; watched without their subfolders). The claims store is its local record's to watch.
     fn watched_folders(&self) -> Vec<std::path::PathBuf> {
         let relative = self.relative_tasks();
         let mut folders = vec![self.paths.dir.clone()];
@@ -658,6 +596,5 @@ impl JsonGitStore {
 #[cfg(test)]
 mod tests;
 
-/// The store's files watched in a git repository, for real
 #[cfg(test)]
 mod integration_tests;

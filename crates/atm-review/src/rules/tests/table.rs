@@ -1,5 +1,3 @@
-//! The review table and a review's life: how it starts, every status × event, what an ended review takes, its tasks and summary, closing.
-
 use super::*;
 
 #[test]
@@ -28,7 +26,6 @@ fn a_review_starts_as_a_draft_open_or_live_with_a_title_and_its_first_round() {
     );
     let review = store.review(&cr(1)).unwrap();
     assert_eq!(review.rounds().len(), 1);
-    // At a commit: its change is between commits, none stored
     assert_eq!(
         review.rounds()[0]
             .content
@@ -113,7 +110,6 @@ fn the_review_table_has_a_row_for_every_status_and_event() {
     use crate::rules::review_next;
     use std::collections::HashSet;
     let rows = review_rows();
-    // Every pair has its row, once
     let mut seen = HashSet::new();
     for (status, name, _) in &rows {
         assert!(
@@ -150,7 +146,6 @@ fn the_review_table_has_a_row_for_every_status_and_event() {
     }
 }
 
-/// ATM-633: the table reads the review it is given and writes nothing (§5.2's `can` asks it)
 #[test]
 fn the_review_table_writes_nothing() {
     use crate::rules::{ReviewEvent, review_next};
@@ -171,7 +166,6 @@ fn the_review_table_writes_nothing() {
     assert_eq!(status(&store, 1), Status::Waiting);
 }
 
-/// A code review starts as a draft or open; a live review is opened as one, with no round (ATM-1123)
 #[test]
 fn only_draft_and_open_are_statuses_a_code_review_starts_in() {
     for (status, starts) in [
@@ -218,7 +212,6 @@ fn a_review_that_isnt_there_is_not_found_by_every_rule() {
     }
 }
 
-/// ATM-1111: a decision ends a review's decisions, not its talk
 #[test]
 fn an_ended_review_takes_no_decision_and_says_where_it_stands() {
     for ended in [Status::Approved, Status::Closed] {
@@ -244,7 +237,6 @@ fn an_ended_review_takes_no_decision_and_says_where_it_stands() {
     }
 }
 
-/// ATM-1111: comments, replies, edits, resolving and pokes go on after a decision; the status stays
 #[test]
 fn an_ended_review_takes_comments_replies_edits_resolving_and_pokes() {
     for ended in [Status::Approved, Status::Closed] {
@@ -271,11 +263,9 @@ fn an_ended_review_takes_comments_replies_edits_resolving_and_pokes() {
     }
 }
 
-/// ATM-1111: an approved or closed review is waiting again after a round or a reopening, its comments kept
 #[test]
 fn an_ended_review_is_reopened_by_a_round_or_with_a_reason() {
     for ended in [Status::Approved, Status::Closed] {
-        // By a round: its author's
         let mut store = MemoryStore::new();
         let reference = at(&mut store, ended);
         let mut reviews = Reviews::new(&mut store);
@@ -300,7 +290,6 @@ fn an_ended_review_is_reopened_by_a_round_or_with_a_reason() {
         let review = served(&store, &reference).unwrap();
         assert_eq!(review.header.status, Status::Waiting, "{ended:?}");
         assert_eq!(review.chains[0].comments[0].body, "Kept.");
-        // With a reason, which it keeps on the record, resolved
         let mut store = MemoryStore::new();
         let reference = at(&mut store, ended);
         let mut reviews = Reviews::new(&mut store);
@@ -315,7 +304,6 @@ fn an_ended_review_is_reopened_by_a_round_or_with_a_reason() {
         assert_eq!(record.body, "**Reopened**: One more look at the parser.");
         assert_eq!((record.resolved, &record.author), (Some(true), &hakan()));
     }
-    // One not ended isn't reopened, and nothing is written
     for status in [
         Status::Draft,
         Status::Waiting,
@@ -356,7 +344,6 @@ fn only_a_draft_is_asked_for_review() {
         );
         assert_eq!(served(&store, &reference).unwrap().header.status, status);
     }
-    // Not its author's: refused, the draft stays one
     let mut store = MemoryStore::new();
     let reference = at(&mut store, Status::Draft);
     assert!(is_refused(
@@ -382,7 +369,6 @@ fn closing_without_a_reason_records_no_comment_and_a_draft_or_live_review_closes
             (Status::Closed, 0)
         );
     }
-    // A reviewer closes it as well as its author, the reason resolved
     let mut store = MemoryStore::new();
     let reference = at(&mut store, Status::Waiting);
     Reviews::new(&mut store)
@@ -412,7 +398,6 @@ fn its_tasks_are_changed_by_its_author_too_even_to_none() {
     )));
 }
 
-/// ATM-587's review: the summary (its Description) is its author's to change, until it has ended; the title stays
 #[test]
 fn its_summary_is_changed_by_its_author_while_it_is_open() {
     let mut store = MemoryStore::new();
@@ -427,7 +412,6 @@ fn its_summary_is_changed_by_its_author_while_it_is_open() {
     let review = served(reviews.store(), &cr(1)).unwrap();
     assert_eq!(review.summary, "1. Do this.\n2. Then that.");
     assert_eq!(review.header.title, title);
-    // Not a reviewer's, nor anyone else's
     for who in [hakan(), someone()] {
         let refused = reviews.edit_summary(&cr(1), "mine", &who);
         assert!(is_refused(&refused), "{who:?}");
@@ -436,7 +420,6 @@ fn its_summary_is_changed_by_its_author_while_it_is_open() {
         served(reviews.store(), &cr(1)).unwrap().summary,
         "1. Do this.\n2. Then that."
     );
-    // Nor once it has ended
     reviews.close(&cr(1), "not needed", &agent()).unwrap();
     assert!(is_not_now(&reviews.edit_summary(&cr(1), "late", &agent())));
 }

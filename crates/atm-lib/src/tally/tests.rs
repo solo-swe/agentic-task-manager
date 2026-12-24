@@ -24,7 +24,6 @@ fn filtered(working: &Value, archive: &Value, meta: &Value, filters: &Filters) -
     json!(task_tallies(&MemoryRuntime::of(store).open("p1"), filters).expect("tallies"))
 }
 
-/// No tasks: nothing counted and nothing offered, the archive's too
 #[test]
 fn an_empty_project_tallies_nothing() {
     let none = json!({"tasks": 0, "values": [], "none": 0});
@@ -43,7 +42,6 @@ fn an_empty_project_tallies_nothing() {
     );
 }
 
-/// Each sprint's tasks by kind, the backlog last, a closed sprint's open ones as its leftovers; the archive apart
 #[test]
 fn the_tasks_are_counted_by_sprint_and_kind_and_the_archive_apart() {
     let t = tallies(
@@ -70,7 +68,6 @@ fn the_tasks_are_counted_by_sprint_and_kind_and_the_archive_apart() {
         sprint("working", 1),
         json!({"sprint": "Old", "tasks": 2, "open_in_closed": 1, "kinds": kinds(1, 0, 1)})
     );
-    // A status without a kind counts as to do
     assert_eq!(
         sprint("working", 2),
         json!({"sprint": null, "tasks": 2, "open_in_closed": 0, "kinds": kinds(2, 0, 0)})
@@ -83,7 +80,6 @@ fn the_tasks_are_counted_by_sprint_and_kind_and_the_archive_apart() {
     );
 }
 
-/// When each list's first task was created (none without a time), and the problems a tolerant read found in its tasks
 #[test]
 fn the_first_creation_and_the_problems_are_each_lists() {
     let t = tallies(
@@ -98,7 +94,6 @@ fn the_first_creation_and_the_problems_are_each_lists() {
     assert_eq!(t["working"]["first_created"], "2026-01-05T00:00:00Z");
     assert_eq!(t["archived"].get("first_created"), None);
     assert_eq!(t["working"]["problems"], 0);
-    // The problems a tolerant read reported on the views (the JSON store's: T-377), each counted
     let store = MemoryStore::new(
         tasks(&json!([{"id": "T-1", "status": "todo"}, {"id": "T-2", "status": "todo"}])),
         Vec::new(),
@@ -116,8 +111,6 @@ fn the_first_creation_and_the_problems_are_each_lists() {
     assert_eq!(super::tally(&views).problems.get(), 3);
 }
 
-/// Each filter's values once, by name, with how many tasks have it: effective release and priority, who worked on
-/// it, its stage; a task with a label twice counts once
 #[test]
 fn the_values_in_use_are_each_filters_once_with_their_tasks_as_the_views_say_them() {
     let t = tallies(
@@ -155,14 +148,12 @@ fn the_values_in_use_are_each_filters_once_with_their_tasks_as_the_views_say_the
         counted("status"),
         pairs(&[("done", 1), ("in_progress", 1), ("todo", 1)])
     );
-    // An unknown priority is the default one
     assert_eq!(counted("priority"), pairs(&[("P1", 1), ("P2", 2)]));
     assert_eq!(counted("label"), pairs(&[("mac", 1), ("ui", 2)]));
     assert_eq!(counted("agent"), pairs(&[("claude:a", 1), ("claude:b", 1)]));
     assert_eq!(counted("stage"), pairs(&[("done", 1)]));
 }
 
-/// One facet as (value, tasks) pairs, a missing value as "-", and how many tasks it counted among
 fn facet(t: &Value, list: &str, group: &str) -> (u64, Vec<(String, u64)>) {
     let facet = &t[list]["facets"][group];
     let none = facet["none"].as_u64().expect("none");
@@ -193,8 +184,6 @@ const FACETED: &str = r#"[
     {"id": "T-4", "status": "in_progress", "type": "bug", "sprint": "Gone"}
 ]"#;
 
-/// Without filters each facet counts every task of its list: the sprint's none is the backlog, a sprint the project
-/// doesn't have among it
 #[test]
 fn without_filters_the_facets_count_every_task() {
     let working: Value = serde_json::from_str(FACETED).expect("tasks");
@@ -227,8 +216,6 @@ fn without_filters_the_facets_count_every_task() {
     assert_eq!(facet(&t, "archived", "type"), counts(1, &[("bug", 1)]));
 }
 
-/// A task every group keeps counts in each facet, one a single group doesn't keep in that group's alone, one two
-/// groups don't keep in none; the archive's by the same filters
 #[test]
 fn each_facet_counts_the_tasks_the_other_groups_keep() {
     let working: Value = serde_json::from_str(FACETED).expect("tasks");
@@ -242,7 +229,6 @@ fn each_facet_counts_the_tasks_the_other_groups_keep() {
             ..Filters::default()
         },
     );
-    // T-3 is kept; T-1 only the type misses, T-2 only the label; T-4 both
     assert_eq!(
         facet(&t, "working", "type"),
         counts(2, &[("bug", 1), ("feature", 1)])
@@ -255,9 +241,7 @@ fn each_facet_counts_the_tasks_the_other_groups_keep() {
     assert_eq!(facet(&t, "working", "sprint"), counts(1, &[("-", 1)]));
     assert_eq!(facet(&t, "archived", "type"), counts(0, &[]));
     assert_eq!(t["working"]["facets"]["matching"], 1);
-    // The totals stay the whole list's
     assert_eq!(t["working"]["tasks"], 4);
-    // What isn't a group narrows every facet: the search's, the flags'
     let t = filtered(
         &working,
         &json!([]),
@@ -271,7 +255,6 @@ fn each_facet_counts_the_tasks_the_other_groups_keep() {
     assert_eq!(facet(&t, "working", "type"), counts(0, &[]));
 }
 
-/// A filter naming no such sprint or release is refused, as the tasks route refuses it
 #[test]
 fn the_facets_refuse_an_unknown_sprint() {
     let store = MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).expect("a store");
@@ -285,8 +268,6 @@ fn the_facets_refuse_an_unknown_sprint() {
     assert_eq!(refused.map(|_| ()).unwrap_err().code(), 2);
 }
 
-/// The finished tasks by how they ended, each resolution as atm says it (a done task's default, a skipped one's), in
-/// the order first met; the archive's apart
 #[test]
 fn the_finished_tasks_are_counted_by_resolution() {
     let t = tallies(

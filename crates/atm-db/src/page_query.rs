@@ -1,7 +1,3 @@
-//! A page of tasks asked of a store's index (ATM-1252): the filters an index can answer, an order and a page, and the
-//! page's tasks with how many the filters keep. A store without such an index answers none ([`crate::Store::task_page`]),
-//! and atm-lib pages the tasks in memory.
-
 use atm_common::task_page::{ListCount, TaskPage};
 use atm_common::{
     Collection, ComponentId, KindCounts, Label, PriorityId, SprintId, StatusId, TaskId, TypeId,

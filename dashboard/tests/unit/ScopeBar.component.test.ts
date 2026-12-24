@@ -10,14 +10,11 @@ import sprintsFile from '../fixtures/sprints.json';
 import { loadIntoDashboard, settled } from './components.helpers';
 import { matchingOf } from '../../src/lib/tally';
 
-// How many tasks the filters keep is atm's facets' (ATM-1243: lib/tally.ts reads them), stubbed here
 vi.mock('../../src/lib/tally', async (actual) => ({
   ...(await actual<typeof import('../../src/lib/tally')>()),
   matchingOf: vi.fn(() => ({ matching: 0, of: 0 })),
 }));
 
-// fixtures/sprints.json: "Ada Lovelace" is active (due 2026-04-12, T-002–T-004), "Foundations" closed (T-001),
-// "Alan Turing" planned (no tasks); T-005 is in the backlog
 const NOW = Date.parse('2026-04-09T12:00:00Z');
 const file = sprintsFile as TasksFile;
 
@@ -33,7 +30,6 @@ describe('ScopeBar (T-323)', () => {
   beforeEach(() => load());
 
   it('the active sprint: its goal, due date, release and progress, marked ▶', async () => {
-    // atm's figures for it (ATM-720): due in 3 days by the project's day, one added mid-sprint, one carried in
     const model = dashboard.sprints;
     const figures = { days_left: 3, added: 1, carried: 1 };
     dashboard.sprints = {
@@ -58,12 +54,10 @@ describe('ScopeBar (T-323)', () => {
   it('narrowed by other filters or the search: "showing N, filtered"; ✕ clears them and keeps the sprint', async () => {
     dashboard.view.setSprintScope([ACTIVE]);
     dashboard.view.toggleFilter('status', 'todo');
-    // atm keeps 2 of the active sprint's tasks to do
     vi.mocked(matchingOf).mockReturnValue({ matching: 2, of: 5 });
     const { container } = render(ScopeBar);
     await tick();
     expect(text(container, '.sprint-progress')).toBe('0 of 3 done');
-    // It names what narrows the board (T-323), with atm's count
     expect(text(container, '#scope-filtered')).toBe('showing 2, filtered: Status To Do');
     await fireEvent.click(container.querySelector('#scope-filtered button')!);
     expect(dashboard.view.filters.status.size).toBe(0);
@@ -213,7 +207,6 @@ describe('ScopeBar (T-323)', () => {
     await fireEvent.click(container.querySelector('#scope-trigger')!);
     const choices = [...container.querySelectorAll('.scope-choice')].map((c) => c.getAttribute('data-scope'));
     expect(choices).toEqual([ACTIVE, 'Alan Turing', BACKLOG, 'all', 'Foundations']);
-    // Bits UI's menu (T-431): radio items, the current choice checked
     expect(container.querySelector('#scope-menu')).toHaveAttribute('role', 'menu');
     expect(container.querySelector(`.scope-choice[aria-checked="true"]`)?.getAttribute('data-scope')).toBe(ACTIVE);
     expect(container.querySelector(`.scope-choice[data-scope="${BACKLOG}"]`)).toHaveAttribute('role', 'menuitemradio');

@@ -1,6 +1,3 @@
-//! atm's errors (docs/layered-architecture.md §4.2, §5): by what went
-//! wrong, each with the message for the person or agent who asked and the CLI's exit code ([`exit`]).
-
 /// The CLI's exit codes, the one table (ATM-664): agents act on them (`atm docs commands`). Each error kind maps to
 /// one in [`Error::code`]; the REST API maps the same kinds to HTTP statuses.
 pub mod exit {
@@ -43,12 +40,7 @@ pub enum Error {
     Conflict(String),
     /// Anything else atm refuses or can't do, with its exit code (1 unless said otherwise; HTTP 500).
     #[error("{message}")]
-    Failed {
-        /// What went wrong, in words.
-        message: String,
-        /// The CLI's exit code.
-        code: u8,
-    },
+    Failed { message: String, code: u8 },
 }
 
 impl Error {

@@ -1,6 +1,3 @@
-//! `atm task review` on a project in memory: each decision, the reason two of them need, and that a refusal or a dry
-//! run writes nothing.
-
 use serde_json::{Value, json};
 
 use atm_common::test_dir::TestDir;
@@ -68,7 +65,6 @@ fn each_decision_is_recorded_and_said_and_the_task_stays_in_review() {
     assert!(approved.get("claim").is_some(), "{approved}");
 }
 
-/// ATM-967: with a code review waiting on the task, the decision is made in it, by its rules
 #[test]
 fn with_a_code_review_waiting_the_decision_is_made_in_it() {
     let dir = TestDir::new();
@@ -81,7 +77,6 @@ fn with_a_code_review_waiting_the_decision_is_made_in_it() {
     .unwrap();
     assert_eq!(out, "T-1: decided in CR-1, now approved\n");
     assert_eq!(first(&mut f)["review_state"], "approved");
-    // As JSON, the review it was made in
     let dir = TestDir::new();
     let mut f = folder_with_review(&dir);
     let sent: Value = serde_json::from_str(

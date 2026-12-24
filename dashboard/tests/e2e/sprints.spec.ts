@@ -15,13 +15,11 @@ const sprintsOf = (data: TasksData) => data.meta!.sprints as { id: string; state
 const cardIds = (page: Page) =>
   page.locator('#kanban .kanban-card').evaluateAll((cards) => cards.map((c) => (c as HTMLElement).dataset.id));
 
-// fixtures/sprints.json: "Ada Lovelace" is active (due 2026-04-12), "Foundations" closed, "Alan Turing" planned
 const NOW = new Date('2026-04-09T12:00:00Z');
 
 test.describe('scope bar (T-323)', () => {
   test.beforeEach(async ({ page }) => {
     await page.clock.setFixedTime(NOW);
-    // atm counts the days to a due date by its own clock (ATM-720): the same time
     atmNowFor(NOW);
   });
 
@@ -49,7 +47,6 @@ test.describe('scope bar (T-323)', () => {
       await openView(page, tab);
       await expect(bar).toHaveCount(0);
     }
-    // The Progress tab shows every sprint whatever the board's scope
     await openView(page, 'progress');
     await expect(page.locator('#sprint-table tbody tr')).toHaveCount(3);
   });
@@ -75,7 +72,6 @@ test.describe('scope bar (T-323)', () => {
     await expect(bar.locator('.sprint-due')).toHaveCount(0);
     await expect(page.locator('.filter-chip[data-filter="sprint"]')).toContainText('Foundations');
 
-    // Two in the filters: "Filtered", with their names
     await openFilters(page);
     await filterButton(page, 'sprint', ':active').click();
     await expect(bar).toHaveAttribute('data-scope', 'several');
@@ -100,7 +96,6 @@ test.describe('scope bar (T-323)', () => {
     await page.goto('/?view=kanban&sprint=foundations');
     const trigger = page.locator('#scope-trigger');
     await expect(trigger).toHaveText('Foundations');
-    // A closed sprint's board: its empty columns fold, Done takes the width
     await expect(page.locator('.kanban-column.folded')).toHaveCount(4);
     await expect(page.locator('.kanban-column[data-status="done"]')).toHaveClass(/wide/);
 
@@ -110,7 +105,6 @@ test.describe('scope bar (T-323)', () => {
     await page.goBack();
     await expect(trigger).toHaveText('Foundations');
 
-    // An unknown name (a renamed sprint in an old link) is dropped: all tasks
     await page.goto('/?view=kanban&sprint=Renamed');
     await expect(trigger).toHaveText('All tasks');
   });
@@ -176,7 +170,6 @@ test.describe('scope bar (T-323)', () => {
     );
     await expect(page.locator('.filter-chip[data-filter="sprint"]')).toHaveCount(0);
 
-    // Alan Turing starts: the saved "active sprint" applies again
     const next = loadFixture('sprints');
     for (const s of sprintsOf(next)) s.state = s.id === 'Alan Turing' ? 'active' : 'closed';
     for (const task of next.tasks) if (task.id === 'T-005') task.sprint = 'Alan Turing';
@@ -194,7 +187,6 @@ test.describe('scope bar (T-323)', () => {
     for (const task of data.tasks) if (task.id === 'T-005') task.labels = ['ux'];
     await openDashboard(page, tasksServer, data, { tab: 'list' });
     const groups = page.locator('.list-group');
-    // One sprint: listed as it is, with no headers; the options sit in the scope bar
     await expect(page.locator('.list-group-header')).toHaveCount(0);
     await expect(page.locator('#scope-bar #list-group')).toHaveValue('none');
 
@@ -210,16 +202,13 @@ test.describe('scope bar (T-323)', () => {
     await expect(page.locator('.list-group[data-group=":backlog"] .list-group-hint')).toHaveText(
       'plan them into a sprint with /atm-plan-sprint',
     );
-    // A group names the sprint, so its cards don't
     await expect(page.locator('.task-card-sprint')).toHaveCount(0);
 
-    // The closed sprints fold into one row that opens them
     const toggle = page.locator('#list-closed-toggle');
     await expect(toggle).toContainText('Foundations · 1 task');
     await toggle.click();
     await expect(page.locator('.list-group[data-group="Foundations"]')).toBeVisible();
 
-    // By label: the label's group, the rest under "No label"; cards name their sprint again
     await page.locator('#list-group').selectOption('label');
     await expect(page.locator('.list-group-name')).toHaveText(['ux', 'No label']);
     await expect(page.locator('.task-card[data-id="T-002"] .task-card-sprint')).toHaveText('Ada Lovelace');
@@ -233,7 +222,6 @@ test.describe('scope bar (T-323)', () => {
   }) => {
     const data = loadFixture('sprints');
     const meta = data.meta as Record<string, unknown>;
-    // Ada Lovelace (active) is listed after Alan Turing (planned), as when a sprint is started after others were planned
     const sprints = sprintsOf(data);
     meta.sprints = [
       { id: 'Zero', state: 'closed', end: '2026-03-30T18:00:00Z', report: { done: ['X-1', 'X-2'] } },
@@ -266,12 +254,10 @@ test.describe('scope bar (T-323)', () => {
     await page.getByRole('button', { name: 'Show all sprints' }).click();
     await expect(page.locator('#burndown-focus')).toHaveText('All sprints');
 
-    // Velocity: Zero's report (2), Foundations' (1), oldest first
     await expect(page.locator('#velocity .velocity-column')).toHaveCount(2);
     await expect(page.locator('#velocity .velocity-value')).toHaveText(['2', '1']);
     await expect(page.locator('#velocity .velocity-sub')).toContainText('average 1.5');
 
-    // The open releases, then the released ones in one row
     await expect(page.locator('.release-row').first()).toHaveAttribute('data-release', '1.0');
     await expect(page.locator('#release-released-toggle')).toContainText('✓ 2 released · last 0.8');
     await expect(page.locator('.release-row[data-state="released"]')).toHaveCount(0);
@@ -281,7 +267,6 @@ test.describe('scope bar (T-323)', () => {
         .locator('.release-row[data-state="released"]')
         .evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.release)),
     ).toEqual(['0.8', '0.7']);
-    // Recorded without tasks: no counts, no notes draft
     await expect(page.locator('.release-row[data-release="0.8"] .release-counts')).toHaveCount(0);
   });
 
@@ -314,15 +299,12 @@ test.describe('scope bar (T-323)', () => {
       if (task.id === 'T-003') task.with = 'user';
       if (task.id === 'T-004') Object.assign(task, { status: 'in_review', review_state: 'changes_requested' });
     }
-    // The header counts what atm's summary lists (ATM-1221)
     await openDashboard(page, tasksServer.withAtmSummary(), data, { tab: 'kanban' });
     const card = (id: string) => page.locator(`.kanban-card[data-id="${id}"]`);
     await expect(card('T-003').locator('.with-user-chip')).toHaveText('with you');
     await expect(card('T-004').locator('.review-state-chip')).toHaveText('Changes requested');
-    // Back from review: an agent's work again, so it doesn't need you; T-003 does (one task: the chip opens it)
     await expect(page.locator('#attention-count')).toHaveText('1 needs you');
     await page.locator('#attention-count').click();
     await expect(page.locator('#detail-overlay.open #detail-with-user')).toHaveText('with you');
   });
-  // Its screenshots are in visual.spec.ts, where CI generates the Linux baselines
 });

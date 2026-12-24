@@ -1,6 +1,3 @@
-//! The sync route on a project in memory: atm-lib's answer untagged, its status when the store syncs and none when it
-//! doesn't.
-
 use atm_common::sync_status::{SyncStatus, SyncTime, WriteQueue};
 use atm_lib::runtime::MemoryRuntime;
 use axum::http::StatusCode;

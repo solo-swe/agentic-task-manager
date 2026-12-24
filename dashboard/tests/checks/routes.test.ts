@@ -1,8 +1,6 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-// The dashboard's pages (T-429, ADR-003 §5): each address lib/address.ts knows as a page (isPagePath,
-// tests/unit/address.test.ts) has its route file in src/routes/, at the root and again under a workspace's /w/<w>
 const PAGES = [
   '+page.svelte',
   'projects/+page.svelte',

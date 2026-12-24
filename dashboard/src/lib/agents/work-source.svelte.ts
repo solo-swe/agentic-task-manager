@@ -1,6 +1,3 @@
-// Where the Agents tab reads its work (ATM-1231): atm's agent work of the project, asked again with each change while
-// the tab is shown, the last answer kept meanwhile so the timeline doesn't blank; another project's never shown for
-// this one.
 import type { AgentWork } from '$generated/api';
 import { loadAgentWork } from './agent-work';
 

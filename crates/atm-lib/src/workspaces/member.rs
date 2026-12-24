@@ -1,6 +1,3 @@
-//! One of a workspace's projects, found by its ID with its data there: what each read about one project (the REST
-//! API's routes, the app's commands) is answered from, so both answer the same.
-
 use std::path::PathBuf;
 
 use atm_common::document::{Document, DocumentList};
@@ -31,7 +28,6 @@ pub struct WorktreeList {
     pub worktrees: Vec<WorktreeCopy>,
 }
 
-/// Refused for task data over [`MAX_SERVED_BYTES`].
 fn not_too_large(stamp: &StoreStamp) -> Result<()> {
     if too_large(stamp) {
         return Err(Error::TooLarge(format!(
@@ -413,7 +409,6 @@ impl Member {
     /// # Errors
     /// As [`Project::open`]; a store that can't be watched.
     pub fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
-        // Only what the page shows changing (ATM-767): a lease renewed alone tells nothing
         let (runtime, address) = (self.runtime.clone(), self.entry.address()?);
         let shown =
             crate::shown::on_shown_change(move || runtime.open_project(&address).ok(), on_change);

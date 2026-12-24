@@ -1,8 +1,3 @@
-//! The JSON-in-git store's merge driver: merging the task files task by task.
-//!
-//! Registered as a git merge driver (`tasks.json merge=atm`), so branches that changed tasks.json merge task by task
-//! instead of line by line. Design: docs/parallel-agents-design.md, option E and layer L3.
-
 use std::path::Path;
 
 use atm_common::PathText;
@@ -17,7 +12,6 @@ use crate::jsongit::files::read_json;
 use crate::jsongit::quoted_value;
 use crate::jsongit::stored::{as_text, file_format, kind_of, vocabulary_of};
 
-/// Fields that move with the status: they come from the side whose progress wins.
 const PROGRESS_FIELDS: [&str; 21] = [
     "status",
     "updated_at",
@@ -27,7 +21,6 @@ const PROGRESS_FIELDS: [&str; 21] = [
     "last_failure",
     "agent",
     "started_by",
-    // Who works on it moves with its start (ATM-1085): the newer start's here, as the merge keeps its `started_by`
     "worker",
     "completed_by",
     "started_by_person",
@@ -43,15 +36,12 @@ const PROGRESS_FIELDS: [&str; 21] = [
     "blocked_at",
 ];
 
-/// The vocabulary to rank statuses by: this branch's, else the other's, else the defaults. A merge never fails over
-/// a vocabulary; the next atm command reports it.
 fn merge_vocabulary(ours: &Value, theirs: &Value) -> Vocabulary {
     vocabulary_of(ours)
         .or_else(|_| vocabulary_of(theirs))
         .unwrap_or_default()
 }
 
-/// Three-way merge of one value (`None`: the key is missing): the value, and whether it conflicts (ours is kept).
 fn merge_value(
     base: Option<&Value>,
     ours: Option<&Value>,
@@ -70,7 +60,6 @@ fn text_of(value: Option<&Value>) -> String {
     value.map(as_text).unwrap_or_default()
 }
 
-/// Both sides moved a task along: the one further along wins, then the newer update, then ours.
 fn progress_winner<'t>(
     ours: &'t Map<String, Value>,
     theirs: &'t Map<String, Value>,
@@ -92,14 +81,11 @@ fn list(value: Option<&Value>) -> Vec<Value> {
     value.and_then(Value::as_array).cloned().unwrap_or_default()
 }
 
-/// Sort by a text key, keeping the order of equal keys.
 fn sorted_by(mut items: Vec<Value>, key: &str) -> Vec<Value> {
-    // Something that isn't an object has no key: it sorts first
     items.sort_by_cached_key(|i| text_of(i.get(key)));
     items
 }
 
-/// Notes only grow: both sides' notes, each once, oldest first.
 fn merge_notes(ours: Option<&Value>, theirs: Option<&Value>) -> Value {
     let ours = list(ours);
     let mut merged = ours.clone();
@@ -107,7 +93,6 @@ fn merge_notes(ours: Option<&Value>, theirs: Option<&Value>) -> Value {
     Value::Array(sorted_by(merged, "at"))
 }
 
-/// Past blocks and reviews only grow: both sides', one per start, oldest first.
 fn merge_intervals(ours: Option<&Value>, theirs: Option<&Value>) -> Value {
     let ours = list(ours);
     let starts: Vec<Option<Value>> = ours
@@ -124,8 +109,6 @@ fn merge_intervals(ours: Option<&Value>, theirs: Option<&Value>) -> Value {
     Value::Array(sorted_by(merged, "from"))
 }
 
-/// A task's `sprint_history` only grows: one entry per start (`from`); an entry ended on either side (`to`) is kept
-/// ended, so a sprint change on one branch closes the entry the other branch still has open.
 fn merge_history(ours: Option<&Value>, theirs: Option<&Value>) -> Value {
     let mut by_start: Vec<(Option<Value>, Value)> = Vec::new();
     for entry in list(ours)
@@ -149,8 +132,6 @@ fn merge_history(ours: Option<&Value>, theirs: Option<&Value>) -> Value {
     ))
 }
 
-/// A list merged as a set (`related`, SR-2.8): what either side added stays, what either side removed goes, in ours'
-/// order, then theirs' additions. None when nothing is left.
 fn merge_set(base: Option<&Value>, ours: Option<&Value>, theirs: Option<&Value>) -> Option<Value> {
     let (base, ours, theirs) = (list(base), list(ours), list(theirs));
     let removed: Vec<&Value> = base
@@ -170,7 +151,6 @@ fn merge_set(base: Option<&Value>, ours: Option<&Value>, theirs: Option<&Value>)
     (!merged.is_empty()).then_some(Value::Array(merged))
 }
 
-/// The keys of three versions: ours', then theirs' new ones, then the base's the others both dropped.
 fn keys_of(
     base: &Map<String, Value>,
     ours: &Map<String, Value>,
@@ -186,7 +166,6 @@ fn keys_of(
     keys
 }
 
-/// Merge one task changed on both sides: the task, and the names of the fields that conflict.
 fn merge_task(
     base: &Map<String, Value>,
     ours: &Map<String, Value>,
@@ -221,7 +200,6 @@ fn merge_task(
                 && key == "phase"
                 && (ours.contains_key("sprint") || theirs.contains_key("sprint"))
             {
-                // One side has been migrated to sprints (SR-8.5): its sprint stands for the phase
                 (value, conflict) = (None, false);
             }
             if conflict {
@@ -236,7 +214,6 @@ fn merge_task(
     (merged, conflicts)
 }
 
-/// How far along each state of a meta list's items is: changed on both sides, the further state wins.
 fn state_rank(name: &str) -> Option<&'static [(&'static str, u8)]> {
     match name {
         "sprints" => Some(&[("planned", 0), ("active", 1), ("closed", 2)]),
@@ -247,8 +224,6 @@ fn state_rank(name: &str) -> Option<&'static [(&'static str, u8)]> {
 
 const META_LISTS: [&str; 4] = ["sprints", "releases", "components", "deleted"];
 
-/// An item's key in a meta list: its ID; for sprints, case-folded (two names that differ only in case are the same
-/// sprint, SR-2.3).
 fn item_key(name: &str, item: &Map<String, Value>) -> Value {
     match item.get("id") {
         Some(Value::String(id)) if name == "sprints" => json!(id.to_lowercase()),
@@ -256,7 +231,6 @@ fn item_key(name: &str, item: &Map<String, Value>) -> Value {
     }
 }
 
-/// The items of a meta list by key (the last of a key wins).
 fn keyed(name: &str, items: Option<&Value>) -> Vec<(Value, Map<String, Value>)> {
     let mut out: Vec<(Value, Map<String, Value>)> = Vec::new();
     for item in items
@@ -281,9 +255,6 @@ fn find<'a>(
     items.iter().find(|(k, _)| k == key).map(|(_, i)| i)
 }
 
-/// One sprint, release or component changed on both sides, field by field; where both changed a field and both changed
-/// the state, the side further along wins it (a sprint closed on one branch stays closed with its report); otherwise
-/// ours, as a conflict.
 fn merge_item(
     base: &Map<String, Value>,
     ours: &Map<String, Value>,
@@ -323,7 +294,6 @@ fn merge_item(
     (merged, conflicts)
 }
 
-/// Merge three versions of a meta list of `{id, …}` items: the items, and the conflicts in words.
 fn merge_items(
     name: &str,
     base: Option<&Value>,
@@ -381,13 +351,11 @@ fn merge_items(
     (Value::Array(items), conflicts)
 }
 
-/// `(prefix, digits)` of an ID that ends in a number.
 fn split_id(id: &str) -> Option<(&str, &str)> {
     let digits = id.len() - id.trim_end_matches(|c: char| c.is_ascii_digit()).len();
     (digits > 0).then(|| id.split_at(id.len() - digits))
 }
 
-/// A new ID for a task theirs added with an ID ours added too: the next number in its pattern, or `<id>-2`, `-3`, ….
 fn next_free_id(task_id: &str, used: &[String]) -> String {
     let Some((prefix, digits)) = split_id(task_id) else {
         let mut n = 2;
@@ -421,7 +389,6 @@ fn id_of(task: &Map<String, Value>) -> Value {
     task.get("id").cloned().unwrap_or(Value::Null)
 }
 
-/// The tasks by ID (the last of an ID wins).
 fn by_id(tasks: &[Map<String, Value>]) -> Vec<(Value, &Map<String, Value>)> {
     let mut out: Vec<(Value, &Map<String, Value>)> = Vec::new();
     for task in tasks {
@@ -441,12 +408,10 @@ fn lookup<'a>(
     tasks.iter().find(|(k, _)| k == id).map(|(_, t)| *t)
 }
 
-/// Whether a side, as stored, is in the keys format (its tasks stored by UUID, shown by key).
 fn keys_format(document: &Value) -> bool {
     file_format(document) == Some(KEYS_FORMAT)
 }
 
-/// A side's project key (`meta.key`), as stored.
 fn project_key(document: &Value) -> Option<&str> {
     document
         .get("meta")
@@ -454,7 +419,6 @@ fn project_key(document: &Value) -> Option<&str> {
         .and_then(Value::as_str)
 }
 
-/// The collection a side holds (`meta.collection`, ADR-019): the project's tasks when it names none atm knows.
 fn collection_of(document: &Value) -> Collection {
     document
         .get("meta")
@@ -463,8 +427,6 @@ fn collection_of(document: &Value) -> Collection {
         .unwrap_or(Collection::Tasks)
 }
 
-/// What a merged side's keys start with, before the number: the project's key, then the collection's infix
-/// (`ATM-IN`), either alone when the other is missing.
 fn key_prefix(document: &Value) -> String {
     let key = project_key(document).filter(|k| !k.is_empty());
     match (key, collection_of(document).key_infix()) {
@@ -475,9 +437,6 @@ fn key_prefix(document: &Value) -> String {
     }
 }
 
-/// The three versions in one format (ADR-007 §6): when a side is in the keys format, every side still in the old one
-/// (the common ancestor too) is migrated first, as the first migration does it, so a branch made before the
-/// migration merges task by task (a migrated task's UUID is the same wherever it was migrated).
 fn same_format(base: &Value, ours: &Value, theirs: &Value) -> [Value; 3] {
     let mut sides = [base.clone(), ours.clone(), theirs.clone()];
     if sides.iter().any(keys_format) {
@@ -489,8 +448,6 @@ fn same_format(base: &Value, ours: &Value, theirs: &Value) -> [Value; 3] {
     sides
 }
 
-/// The newer of two tasks by their UUIDs, when both are version 7 (time-ordered, ADR-007 §1): whether `a` is newer
-/// than `b`. None when either isn't (a task migrated from an ID has a version 8 UUID, not time-ordered).
 fn newer(a: &Value, b: &Value) -> Option<bool> {
     let v7 = |t: &Value| {
         t.get("id")
@@ -501,11 +458,6 @@ fn newer(a: &Value, b: &Value) -> Option<bool> {
     Some(v7(a)? > v7(b)?)
 }
 
-/// In a keys-format merge, no two tasks may share a number, and a clash never stops a merge (ADR-009). Of two that
-/// do, one takes the next free number (above every number and both sides' `meta.next_number`), keeping its old key
-/// as an alias: the one **not on the base branch** (`on_base`, from git), so a key the base branch has never moves;
-/// when both or neither are, the **newer** one (its `UUIDv7`'s time); when that can't be told, theirs. The next free
-/// number, for `meta.next_number`, and what moved (`(from, to)` keys).
 fn renumber_clashes(
     tasks: &mut [Value],
     key: &str,
@@ -535,18 +487,15 @@ fn renumber_clashes(
         let mover = match (based(a), based(b)) {
             (true, false) => i,
             (false, true) => j,
-            // Both on it (two branches made it so) or neither: the newer moves; else theirs
-            // When that can't be told, theirs: the later of the two, as ours come first in the merged list
             _ => match newer(a, b) {
                 Some(true) => j,
                 Some(false) | None => i,
             },
         };
-        if mover == j {
-            // The one seen first moves: the other takes its place
-            if let Some(slot) = seen.iter_mut().find(|(m, _)| *m == n) {
-                slot.1 = i;
-            }
+        if mover == j
+            && let Some(slot) = seen.iter_mut().find(|(m, _)| *m == n)
+        {
+            slot.1 = i;
         }
         let task = &mut tasks[mover];
         let old = task_key(key, n);
@@ -567,7 +516,6 @@ fn renumber_clashes(
     (next, renumbered)
 }
 
-/// The tombstones of a task document (`meta.deleted`, ATM-862): each deleted task's UUID and the number its key had.
 fn tombstones(document: &Value) -> Vec<(String, Option<u64>)> {
     document
         .get("meta")
@@ -587,9 +535,6 @@ fn tombstones(document: &Value) -> Vec<(String, Option<u64>)> {
         .collect()
 }
 
-/// A live task whose number a deleted task had (another branch gave it out meanwhile) takes the next free one, keeping
-/// the old key as an alias, as a clash does (ATM-862): a deleted key never names another task. The next free number,
-/// and what moved.
 fn off_deleted_numbers(
     tasks: &mut [Value],
     deleted: &[(String, Option<u64>)],
@@ -645,8 +590,6 @@ pub fn merge_task_files_with(
 ) -> (Value, Vec<String>) {
     let [base, ours, theirs] = same_format(base, ours, theirs);
     let (mut merged, mut conflicts) = merge_same_format(&base, &ours, &theirs);
-    // A task deleted on either branch stays deleted (ATM-862): its tombstone (`meta.deleted`, the union of both sides')
-    // drops it, though the other branch changed it, and that is no conflict
     let deleted = tombstones(&merged);
     if !deleted.is_empty() {
         merged
@@ -666,7 +609,6 @@ pub fn merge_task_files_with(
                 .any(|(id, _)| c.starts_with(&format!("{id}: ")))
         });
     }
-    // A collection with keys of its own numbers its tasks in every format (the inbox's IN-3, ADR-019)
     if keys_format(&merged) || collection_of(&merged).key_infix().is_some() {
         let key = key_prefix(&merged);
         let stored = |d: &Value| {
@@ -682,7 +624,6 @@ pub fn merge_task_files_with(
             .map_or((stored_next, Vec::new()), |tasks| {
                 renumber_clashes(tasks, &key, stored_next, on_base)
             });
-        // A deleted task's number stays its own: a task the other branch gave it moves to a free one
         let (next, off_tombstones) = merged
             .get_mut("tasks")
             .and_then(Value::as_array_mut)
@@ -690,7 +631,6 @@ pub fn merge_task_files_with(
                 off_deleted_numbers(tasks, &deleted, &key, next)
             });
         moved.extend(off_tombstones);
-        // In the keys format, meta is an object (its format says so)
         let meta = &mut merged["meta"];
         meta["next_number"] = json!(next);
         if !moved.is_empty() {
@@ -706,7 +646,7 @@ pub fn merge_task_files_with(
     (merged, conflicts)
 }
 
-#[allow(clippy::too_many_lines)] // reason: one pass per side, then meta
+#[allow(clippy::too_many_lines, reason = "one pass per side, then meta")]
 fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<String>) {
     let keyed = keys_format(ours);
     let vocab = merge_vocabulary(ours, theirs);
@@ -724,7 +664,6 @@ fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<
     for task in &our_list {
         let id = id_of(task);
         match (lookup(&base_tasks, &id), lookup(&their_tasks, &id)) {
-            // Added here (if added there too, theirs is renumbered below)
             (None, _) => merged_tasks.push(Value::Object(task.clone())),
             (Some(b), None) => {
                 if task != b {
@@ -763,10 +702,9 @@ fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<
         let mut task = task.clone();
         if let Some(ours_task) = lookup(&our_tasks, &id) {
             if *ours_task == task {
-                continue; // the same task added on both sides
+                continue;
             }
             if keyed {
-                // One UUID added on both branches with different fields: never two tasks of one UUID
                 conflicts.push(format!(
                     "{}: added on both branches with different fields",
                     as_text(&id)
@@ -826,7 +764,6 @@ fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<
             let mut meta = Map::new();
             let mut meta_keys: Vec<String> = o.keys().cloned().collect();
             meta_keys.extend(t.keys().filter(|k| !o.contains_key(*k)).cloned());
-            // The keys both branches changed, this branch's kept: reported as a task's fields are (ATM-674, audit R13)
             let mut both = Vec::new();
             for k in meta_keys {
                 let value = if META_LISTS.contains(&k.as_str()) {
@@ -848,7 +785,7 @@ fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<
                 conflicts.push(format!("meta: both branches changed {}", both.join(", ")));
             }
             if meta.contains_key("sprints") {
-                meta.shift_remove("phases"); // a project migrated on either side has no phases left (SR-8.5)
+                meta.shift_remove("phases");
             }
             result.insert(key, Value::Object(meta));
         } else {
@@ -884,7 +821,7 @@ pub fn merge_files_with(
 ) -> Result<Vec<String>> {
     let mut versions = [base, ours, theirs].map(read_json);
     if versions[0].is_none() && std::fs::metadata(base).is_ok_and(|m| m.len() == 0) {
-        versions[0] = Some(json!({"tasks": []})); // the file was added on both branches
+        versions[0] = Some(json!({"tasks": []}));
     }
     let usable = |v: &Value| v.is_object() && v.get("tasks").is_none_or(Value::is_array);
     let [Some(b), Some(o), Some(t)] = versions.map(|v| v.filter(usable)) else {

@@ -1,6 +1,3 @@
-//! A project's task data shared by every open of it: what one open writes the next reads, a change is made on the data
-//! as it is then, and every subscription is told, free to open the project again.
-
 use std::sync::mpsc;
 
 use atm_common::{Revision, Task};
@@ -90,7 +87,6 @@ fn the_stamp_is_the_datas_now_and_moves_with_any_opens_write() {
     assert_eq!(reader.stamp().tasks, Some(Revision::counted(1)));
 }
 
-/// What an open says of an archive and task branches is the store's it opens (ATM-1083)
 #[test]
 fn an_open_says_what_its_store_does_of_an_archive_and_task_branches() {
     let open = shared().open();
@@ -125,8 +121,6 @@ fn data_created_through_one_open_exists_for_the_next() {
     assert_eq!(ids(next.as_ref()), ["T-1"]);
 }
 
-/// A subscriber is told of any open's write once the data is let go, so it may open the project again (the app's
-/// check of what a page shows does); a dropped subscription is told nothing
 #[test]
 fn every_subscription_is_told_of_any_opens_writes_and_may_open_it_again() {
     let data = shared();

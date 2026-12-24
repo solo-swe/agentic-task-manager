@@ -1,6 +1,3 @@
-// A project's stats, progress and forecast, as atm works them out (ATM-722: GET …/projects/<id>/stats, atm-lib's
-// `stats`), for the whole project or a slice of it and a period. The dashboard draws them: this module loads them and
-// gives them the shapes the charts read.
 import type { Progress, ProjectStats, TimeUse as ServedTimeUse } from '$generated/api';
 import { browserFetch, statsUrl, type Fetch, type StatsRequest } from './api/http';
 
@@ -46,7 +43,6 @@ export const NO_PROGRESS: ProgressBreakdown = {
 /** atm's progress as the widget reads it */
 export function progressOf(served: Progress | undefined): ProgressBreakdown {
   if (!served) return NO_PROGRESS;
-  // A ratio is null only when it isn't a number (serde's NaN)
   const share = (s: Progress['overall']): Share => ({ ...s, key: s.key ?? '', ratio: s.ratio ?? 0 });
   return {
     overall: share(served.overall),

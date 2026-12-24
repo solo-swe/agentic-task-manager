@@ -1,6 +1,3 @@
-//! Git as the version-control interface: each question asked through [`Vcs`] reaches git's own answer, here a git
-//! that can't answer anything, so each says what it says when git can't (none, false, or an error).
-
 use std::path::Path;
 use std::sync::Arc;
 

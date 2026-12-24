@@ -1,7 +1,3 @@
-// What Settings ▸ General ▸ Notifications counts as needing the user, and where the count shows (ATM-1094): which
-// kinds (tasks in review, code reviews, blocked tasks, work to do together), in which scope (every task's, or the
-// active sprint's only), counted from atm's summaries (`needs_you_by_scope`). The app's icon counts the same in the
-// app itself, from the choice the page sends it (`reportNeedsYou`).
 import type { ProjectEntry } from './load';
 
 /** The kinds counted and their scope, as the app's `needs_you` command takes them */

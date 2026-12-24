@@ -1,6 +1,3 @@
-// A task as atm's tasks route serves it, for unit tests that stub the API: its fields, and what atm derives for it,
-// as the test says atm answers (atm-lib's rules have their own tests; ATM-717). Only the values a test gives are its
-// answers: the rest are empty, so a component that reads one the test didn't give shows nothing for it.
 import type { DerivedFacts, SprintTally, SprintView, TaskTallies, TaskTally } from '$generated/api';
 import { filterValues, type FilterGroup } from '../../src/lib/filters';
 import { NO_SPRINTS, type Sprint, type SprintModel } from '../../src/lib/sprints';
@@ -75,8 +72,6 @@ export const vocabulary = (lists: Partial<Vocabulary>): Vocabulary => ({ ...DEFA
 export function withKinds<T extends Task>(tasks: readonly T[], vocab: Vocabulary = DEFAULT_VOCABULARY): T[] {
   return tasks.map((t) => {
     const kind = vocab.statuses.find((s) => s.id === t.status)?.kind;
-    // The kind, and the work, stage and resolution when the test gives none; a test that gives atm's other answers
-    // gives them itself
     const work = t.derived?.work ?? workOf(t, kind);
     const stage = t.derived?.stage ?? stageOf(t, kind);
     const resolution = t.derived?.resolution ?? resolutionOf(t, kind);
@@ -85,14 +80,12 @@ export function withKinds<T extends Task>(tasks: readonly T[], vocab: Vocabulary
   }) as T[];
 }
 
-/** A fake of atm's stage (DM-4.3, `derived.stage`) for unit tests on fixtures: a done task's, merged, in a PR or done */
 function stageOf(t: Task, kind: string | undefined): string | undefined {
   if (kind !== 'done') return undefined;
   if (t.merged_at) return 'merged';
   return t.pr && typeof t.pr === 'object' && typeof t.pr.number === 'number' ? 'in_pr' : 'done';
 }
 
-/** A fake of atm's resolution (SR-2.8, `derived.resolution`): a finished task's own, else the default */
 function resolutionOf(t: Task, kind: string | undefined): string | undefined {
   if (kind === 'done') return t.resolution || 'done';
   if (kind === 'skipped') return t.resolution || 'wont_do';
@@ -132,11 +125,6 @@ export function withLinks<T extends Task>(tasks: readonly T[], meta: TasksFile['
   }) as T[];
 }
 
-/**
- * A fake of atm's work (ATM-721, `derived.work`) for unit tests on fixtures: one stretch from the task's start to its
- * review request or its finish (to its start while active: the dashboard runs a live one to now). atm's rule (every
- * attempt and round, less reviews and blocks) is atm-lib's `work` table; this only gives the charts something to draw.
- */
 function workOf(t: Task, kind: string | undefined): DerivedFacts['work'] {
   const time = (iso: string | undefined) => (iso && !Number.isNaN(Date.parse(iso)) ? iso : undefined);
   const from = time(t.started_at);
@@ -146,7 +134,6 @@ function workOf(t: Task, kind: string | undefined): DerivedFacts['work'] {
       ? from
       : (time(t.review_requested_at) ?? time(kind === 'done' ? t.completed_at : t.updated_at) ?? from);
   const [start, end] = [Date.parse(from), Date.parse(to)];
-  // As atm: a finish before the start is a time that can't be, no work
   if (end < start) return undefined;
   const by = t.started_by ?? t.agent;
   return {
@@ -156,8 +143,6 @@ function workOf(t: Task, kind: string | undefined): DerivedFacts['work'] {
   };
 }
 
-/** The tasks of `fixtures/progress.json` (its numbers: `progress.md`) as atm serves them: agent work is left on all of
- * them but the finished ones and T-010, blocked */
 const PROGRESS_NO_AGENT_WORK = new Set([
   'T-001',
   'T-002',
@@ -202,7 +187,6 @@ export function tallyOf(
       sprints.set(key, s);
     }
     const created = list.map((t) => Date.parse(t.created_at ?? '')).filter((at) => !Number.isNaN(at));
-    // Each value with how many tasks have it, each task once a value
     const values = (group: FilterGroup) => {
       const counts = new Map<string, number>();
       for (const t of list)
@@ -215,8 +199,6 @@ export function tallyOf(
       const r = t.derived?.resolution ?? resolutionOf(t, taskKind(t));
       if (r) resolutions.set(r, (resolutions.get(r) ?? 0) + 1);
     }
-    // Without filters (ATM-1234), each facet counts every task, those with no value in it as its none (ATM-1237): the
-    // sprint's by sprint, the backlog's as none
     const facet = (group: FilterGroup) => ({
       tasks: list.length,
       values: values(group),

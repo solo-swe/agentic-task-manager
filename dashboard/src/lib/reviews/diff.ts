@@ -1,7 +1,3 @@
-// The diff viewer's logic (docs/code-review-design.md §3.7, ATM-573): a file's hunks, as the round's patch has them,
-// laid out for the split and the unified view, with the unchanged runs between them folded. The viewer is ours (atm
-// draws the diff); each run of lines is rendered by CompMD, as the document viewer renders a source file.
-
 /** A line of a hunk: kept, removed or added */
 export type Op = ' ' | '-' | '+';
 
@@ -43,7 +39,6 @@ export function parseHunks(patch: string): Hunk[] {
     const op = line[0];
     if (op === ' ' || op === '-' || op === '+') hunk.lines.push({ op, text: line.slice(1) });
   }
-  // A hunk ends after its counted lines: a trailing empty line of the patch isn't one of them
   for (const h of hunks) {
     let old = 0;
     let added = 0;
@@ -85,7 +80,6 @@ export interface Fold {
 
 export type Block<R> = { type: 'rows'; rows: R[] } | { type: 'fold'; fold: Fold };
 
-/** Lines of one side, first and last, as a comment is anchored on them */
 interface Lines {
   side: 'old' | 'new';
   lines: [number, number];
@@ -133,7 +127,6 @@ export function linesOf(text: string | null): string[] {
   return lines;
 }
 
-/** The unchanged runs around the hunks: before the first, between two, after the last (to the end of `newLines`) */
 function gaps(hunks: Hunk[], newCount: number): { before: Fold | null; after: Fold[] } {
   const fold = (oldFrom: number, newFrom: number, count: number) => (count > 0 ? { oldFrom, newFrom, count } : null);
   if (!hunks.length) return { before: fold(1, 1, newCount), after: [] };
@@ -150,7 +143,6 @@ function gaps(hunks: Hunk[], newCount: number): { before: Fold | null; after: Fo
   return { before, after };
 }
 
-/** The rows of an unchanged run, shown: the same line on both sides */
 function contextRows(fold: Fold, newLines: string[]) {
   return Array.from({ length: fold.count }, (_, i) => ({
     old: fold.oldFrom + i,
@@ -159,7 +151,6 @@ function contextRows(fold: Fold, newLines: string[]) {
   }));
 }
 
-/** A hunk as split rows: a run of removed lines and the run of added lines after it pair up, line by line */
 function splitHunk(h: Hunk): SplitRow[] {
   const rows: SplitRow[] = [];
   let old = h.oldStart;
@@ -339,7 +330,6 @@ export function renderedParts(
     for (const n of changed) if (n >= b.from - context && n <= b.to + context) return true;
     return false;
   };
-  // Runs of blocks shown or folded, in order
   type BlockRun = { shown: boolean; from: number; to: number };
   const runs: BlockRun[] = [];
   for (const b of blocks) {
@@ -348,13 +338,11 @@ export function renderedParts(
     if (last && last.shown === shown) last.to = b.to;
     else runs.push({ shown, from: b.from, to: b.to });
   }
-  // Each run reaches to the next one's first line; the first from line 1, the last to the end
   const parts: RenderedPart[] = runs.map((r, i) => ({
     type: r.shown ? 'shown' : 'fold',
     from: i === 0 ? 1 : r.from,
     to: i + 1 < runs.length ? runs[i + 1].from - 1 : total,
   }));
-  // A fold opened is shown; shown parts side by side are one
   const merged: RenderedPart[] = [];
   for (const p of parts) {
     const part: RenderedPart = p.type === 'fold' && opened.has(p.from) ? { ...p, type: 'shown' } : p;

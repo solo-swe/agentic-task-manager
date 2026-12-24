@@ -1,6 +1,3 @@
-//! The task folder's check, in a test's own folders: one not there yet passes, one linked elsewhere or reached through
-//! a link outside the project is refused.
-
 use std::fs;
 
 use atm_common::TASK_DIR;

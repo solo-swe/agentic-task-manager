@@ -40,10 +40,8 @@ export class UpdateOffer {
     return this.updateStep !== null && this.updateStep !== 'installed';
   }
   #updateCheckedAt = 0;
-  // The build the server last said it holds, and the one dismissed in this page (for when storage is unavailable)
   #serverBuild: string | null = null;
   #dismissedBuild = '';
-  /** Whether the page is the atm app's (only the app updates itself) */
   readonly #inApp: () => boolean;
 
   constructor(inApp: () => boolean) {
@@ -55,7 +53,6 @@ export class UpdateOffer {
   async checkServerBuild() {
     const server = await serverBuild();
     if (server === null) return;
-    // In the app the page is its own atm's, always the same build: only a browser tab outlives an update
     this.changesHeld = !this.#inApp() && holdsChanges(apiFit(server.api));
     holdChanges(this.changesHeld ? PAGE_CHANGES_HELD : null);
     this.#serverBuild = server.build;
@@ -112,7 +109,7 @@ export class UpdateOffer {
       this.updateError = result.error;
     } else if (!result.installed) {
       this.updateStep = null;
-      this.appUpdate = null; // nothing was left to install
+      this.appUpdate = null;
     } else await this.restartApp();
   }
 

@@ -5,9 +5,6 @@ import { dashboard } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
 import { fixtureTask, loadIntoDashboard } from './components.helpers';
 
-// ATM-809 (docs/tab-focused-layout-design.md §5.2, §8.2): in the app, a task and a document open their own page in the
-// tab; on the web app's page, the details and the viewer over the page. The dashboard's state, navigation and the
-// app's tabs together, on a real page's history
 vi.mock('../../src/lib/api/http', async (original) => ({
   ...(await original<typeof import('../../src/lib/api/http')>()),
   inApp: true,

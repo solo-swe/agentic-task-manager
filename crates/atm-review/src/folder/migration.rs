@@ -1,8 +1,3 @@
-//! The folder store's migration (CR-520 c15): every review folder an older atm wrote, converted once into ADR-018's
-//! model ([`super::convert`]) and written back in [`super::format`], by `atm db migrate`. A folder written in this
-//! format already is left as it is, so running it again changes nothing; one that can't be converted is left as it was
-//! and said why, the others converted all the same.
-
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
@@ -18,8 +13,6 @@ use crate::code_review::Resolution;
 use crate::files::{comments_md, review_md};
 use crate::store::ReviewConversion;
 
-/// The `[x]` top-level comments of an older atm's `comments.md`, by the line each is on (0-based): the line whose blame
-/// says who checked the box.
 fn checked_boxes(text: &str) -> Vec<(usize, CommentId)> {
     text.lines()
         .enumerate()
@@ -61,7 +54,6 @@ impl FileStore {
         Ok(done)
     }
 
-    /// One folder, under its lock: read as an older atm wrote it, converted, its files written in this format.
     fn migrate_folder(&self, folder: &Path, vcs: &dyn VersionControl) -> Result<()> {
         let _lock = atm_fs::lock::lock(folder, None)?;
         let review = Self::read_legacy(folder)?;
@@ -81,8 +73,6 @@ impl FileStore {
             unread: Vec::new(),
         };
         let text = format::write(&record)?;
-        // The rounds first, then the review: stopped between them, the folder still reads as an older atm's, and is
-        // converted again from its untouched review.md and comments.md
         let rounds_dir = folder.join(ROUNDS_DIR);
         for round in &text.rounds {
             let diff_path = rounds_dir.join(format!("{}.diff", round.number));
@@ -104,7 +94,6 @@ impl FileStore {
         write_text_atomic(&review_path, &text.review_md).map_err(io(&review_path))
     }
 
-    /// A folder as an older atm wrote it: its header, summary, comments and rounds, in the shapes it kept them in.
     fn read_legacy(folder: &Path) -> Result<Review> {
         if is_symlink(folder) {
             return Err(Error::Refused(format!(
@@ -146,7 +135,6 @@ impl FileStore {
                         round.number
                     )));
                 }
-                // Its commits reach git: full IDs only, never a name git could read as an option (ATM-659)
                 round
                     .kind
                     .check()
@@ -163,7 +151,6 @@ impl FileStore {
         })
     }
 
-    /// The diffs an older atm stored beside its rounds (`rounds/N.diff`), by round number.
     fn stored_diffs(folder: &Path) -> Result<BTreeMap<u32, Patch>> {
         let rounds_dir = folder.join(ROUNDS_DIR);
         if is_symlink(&rounds_dir) {
@@ -188,8 +175,6 @@ impl FileStore {
         Ok(diffs)
     }
 
-    /// Who checked each `[x]` box of the folder's `comments.md`, and when: the author of the commit its line came from.
-    /// A box checked and not committed yet, or a file the history can't blame, is left to the fallback.
     fn resolutions(
         &self,
         folder: &Path,

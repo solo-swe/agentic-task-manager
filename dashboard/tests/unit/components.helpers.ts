@@ -14,8 +14,6 @@ export interface TaskFileExtras {
   releases?: Release[];
 }
 
-/** The tasks the last `loadIntoDashboard` gave, as atm serves them: what a test hands a component, as the views get
- * them from atm's pages (ATM-1218: the page holds none itself) */
 let loadedTasks: { tasks: Task[]; byId: ReadonlyMap<string, Task>; archived: Task[] } = {
   tasks: [],
   byId: new Map(),
@@ -47,7 +45,6 @@ export function loadIntoDashboard(
   vocab: Vocabulary = DEFAULT_VOCABULARY,
   served: TaskFileExtras = {},
 ) {
-  // atm's answers on each task (its kind, then the links and places it works out over the project, ATM-719)
   const withTheirKinds = { ...data, tasks: withLinks(withKinds(data.tasks ?? [], vocab), data.meta) };
   const { tasks, taskMap, projectName, meta, bytes } = parseTasksFile(withTheirKinds, JSON.stringify(data).length);
   const archived = withKinds(archive?.tasks ?? [], vocab);
@@ -60,7 +57,6 @@ export function loadIntoDashboard(
     tasksBytes: bytes,
     vocab,
     sprints,
-    // atm's tally of them (ATM-1221), which the header, the scope bar and the filters read
     tally: tallyOf(tasks, archived, vocab, sprints),
     releases:
       served.releases ??
@@ -78,7 +74,6 @@ export function loadIntoDashboard(
     detailId: null,
     detailOpen: false,
     includeArchived: false,
-    // Keep component tests free of background reloads (the real default is on)
     autoRefresh: false,
   });
   Object.assign(dashboard.view, { filters: emptyFilters(), query: '' });
@@ -91,7 +86,6 @@ export const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 /** A click on `el` as a pointer makes it, which is how Bits UI tells a click outside a dialog or popup (it acts on
  * the pointerdown a few milliseconds later) */
 export async function press(el: Element) {
-  // Off the popup's box, which is jsdom's empty one at 0, 0: Bits UI checks that the click is truly outside it
   const at = { button: 0, clientX: 1, clientY: 1 };
   await fireEvent.pointerDown(el, at);
   await fireEvent.pointerUp(el, at);

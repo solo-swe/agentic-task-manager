@@ -1,8 +1,3 @@
-//! One item of the inbox (docs/inbox-design.md §2–§3): what someone noted for later, open until it is discarded with a
-//! reason or injected into the tasks made from it, with the thread of replies under it (docs/inbox-replies-design.md).
-//! An [`InboxItem`] is one the inbox checked, so it has an `IN-<n>` ID and a state atm knows; read leniently
-//! ([`crate::json_record`]).
-
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{InboxState, ReplyKind, ThreadReply};
@@ -41,14 +36,12 @@ pub struct InboxReply {
     pub from_project: Option<ProjectReference>,
 }
 
-/// The reply as the file keeps it and atm serves it: `answers` and `from_project` only when it has them.
 impl Serialize for InboxReply {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         Serialize::serialize(&ReplyRecord::of(self), serializer)
     }
 }
 
-/// A reply as the thread's file has it, each field read leniently: one written elsewhere may lack any of them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct ReplyRecord {
     #[serde(
@@ -57,7 +50,6 @@ struct ReplyRecord {
         skip_serializing_if = "Option::is_none"
     )]
     id: Option<ReplyId>,
-    /// None for a kind this atm doesn't know.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -94,12 +86,10 @@ struct ReplyRecord {
         skip_serializing_if = "Option::is_none"
     )]
     from_project: Option<ProjectReference>,
-    /// For a question where the item is shown: whether no answer names it yet. Derived, never stored.
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     open: Option<bool>,
 }
 
-/// A reply's TypeScript type, as atm writes it: each field when it has it, a question's `open` where it is shown.
 #[derive(Serialize, specta::Type)]
 #[serde(rename = "InboxReply")]
 struct ServedReply {
@@ -151,7 +141,6 @@ impl ReplyRecord {
 /// An inbox item as the inbox checked it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct InboxItem {
-    /// `IN-12`, as the file keeps it (any case); one in every item of a checked inbox ([`super::Inbox::read`]).
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -166,7 +155,6 @@ pub struct InboxItem {
     )]
     #[specta(type = String)]
     text: Option<String>,
-    /// One in every item of a checked inbox.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -216,7 +204,6 @@ pub struct InboxItem {
     )]
     #[specta(type = String)]
     reason: Option<String>,
-    /// The keys of the tasks it became.
     #[serde(
         default,
         deserialize_with = "lenient_list",
@@ -238,7 +225,6 @@ pub struct InboxItem {
     )]
     #[specta(type = Actor)]
     decided_by: Option<Actor>,
-    /// Each of the thread's entries, one that isn't a reply object read as a reply with no fields.
     #[serde(
         default,
         deserialize_with = "lenient_replies",
@@ -248,7 +234,6 @@ pub struct InboxItem {
     replies: Option<Vec<ReplyRecord>>,
 }
 
-/// A thread as stored: every entry a reply, one that isn't an object one with no fields; none when it isn't a list.
 fn lenient_replies<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Vec<ReplyRecord>>, D::Error> {
@@ -296,7 +281,6 @@ impl InboxItem {
         self.id.as_ref()
     }
 
-    /// Its state, none when the file gives none atm knows: what the inbox's check reads.
     pub(super) fn given_state(&self) -> Option<InboxState> {
         self.state
     }
@@ -482,7 +466,6 @@ impl InboxItem {
         added
     }
 
-    /// The item as it is shown: as the file has it, each question of its thread saying whether it is `open`.
     pub(super) fn with_open_questions(&self) -> Self {
         let open = self.open_questions();
         let mut shown = self.clone();

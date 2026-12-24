@@ -1,12 +1,8 @@
-//! What a store on sidedb writes: the lines of one import, in sidedb's line format, each the changes to one item (one
-//! it creates, of a kind, or one it holds). A change to an item writes only the fields that changed ([`field_ops`]).
-
 use std::collections::BTreeMap;
 
 use serde::{Serialize, Serializer};
 use sidedb::{Database, ItemId, Items, LinkId, LoroSqliteDatabase, Scalar};
 
-/// An ID as its text: how sidedb's import names an item or a link.
 fn as_text<T: std::fmt::Display, S: Serializer>(id: &T, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.collect_str(id)
 }
@@ -55,7 +51,6 @@ pub struct ImportLine {
     pub ops: Vec<ItemOp>,
 }
 
-/// The op that sets `field` to `value`: a text field (`is_text`) as an edit of its text, anything else set whole.
 fn set_op(field: &str, value: &Scalar, is_text: &impl Fn(&str) -> bool) -> ItemOp {
     match value {
         Scalar::String(text) if is_text(field) => ItemOp::SetText {

@@ -14,7 +14,6 @@ fn task(f: &mut WorkingFolder, words: &[&str], ctx: crate::commands::Context) ->
     printed()
 }
 
-/// What the command printed, read as JSON.
 fn task_json(f: &mut WorkingFolder, words: &[&str], ctx: crate::commands::Context) -> Value {
     serde_json::from_str(&task(f, words, ctx)).expect("JSON printed")
 }
@@ -50,7 +49,6 @@ fn the_list_is_a_line_a_task_and_their_count_by_status_or_says_none_match() {
         task(&mut f, &["list", "--archived"], TEXT).lines().last(),
         Some("1 task: 1 done")
     );
-    // A task without an ID, in a project without keys: shown as None
     let mut f = folder(
         json!([{"name": "Nameless", "status": "todo", "type": "feature"}]),
         json!([]),
@@ -60,7 +58,6 @@ fn the_list_is_a_line_a_task_and_their_count_by_status_or_says_none_match() {
     assert!(out.starts_with("None  todo"), "{out}");
 }
 
-/// `atm task [--collection C] …` as clap reads it after `atm`.
 fn group(words: &[&str]) -> Result<TaskGroup, String> {
     #[derive(clap::Parser)]
     struct Line {
@@ -72,8 +69,6 @@ fn group(words: &[&str]) -> Result<TaskGroup, String> {
         .map_err(|e| e.to_string())
 }
 
-/// ADR-019: `--collection inbox`, before or after the command's name, runs it on the inbox's tasks, as the inbox's
-/// policy allows (an agent adds none); without it, on the project's tasks; a collection there isn't is refused
 #[test]
 fn a_task_command_runs_on_the_collection_it_names() {
     let mut f = three();
@@ -138,7 +133,6 @@ fn the_count_line_counts_by_status_in_the_order_they_first_come() {
     let rows: Vec<TaskRow> = tasks.iter().map(|t| TaskRow::of(t, None, &p2)).collect();
     assert_eq!(count_line(&rows[..3]), "3 tasks: 2 in progress, 1 done");
     assert_eq!(count_line(&rows[1..2]), "1 task: 1 done");
-    // A task without a status counts as `None`
     assert_eq!(count_line(&rows[3..]), "1 task: 1 None");
 }
 
@@ -161,8 +155,6 @@ fn details_show_each_task_in_full_and_as_json_say_which_are_archived() {
     assert_eq!(printed(), "");
 }
 
-/// ATM-1245: details list a task's latest revisions where the store keeps its history, by who wrote them; asked for on
-/// a store that keeps none, they say so plainly
 #[test]
 fn details_list_a_tasks_latest_revisions_where_its_store_keeps_them() {
     use atm_common::revision_history::{RevisionField, RevisionName, TaskRevision};
@@ -199,7 +191,6 @@ fn details_list_a_tasks_latest_revisions_where_its_store_keeps_them() {
     let json = task_json(&mut f, &["details", "T-1", "--history", "2"], JSON);
     assert_eq!(json[0]["history"]["revisions"][1]["author"], json!("Ada"));
     assert_eq!(json[0]["history"]["more"], json!(true));
-    // A store that keeps none: nothing unless asked for, then said plainly; no history in the JSON
     let mut plain = folder(list, json!([]), json!({}));
     assert!(!task(&mut plain, &["details", "T-1"], TEXT).contains("history"));
     assert!(
@@ -212,7 +203,6 @@ fn details_list_a_tasks_latest_revisions_where_its_store_keeps_them() {
     );
 }
 
-/// ATM-1244: undo takes a task's last change back and redo makes it again, each saying which change it was
 #[test]
 fn undo_and_redo_say_which_change_they_took_back_or_made_again() {
     let mut f = three();
@@ -233,7 +223,6 @@ fn undo_and_redo_say_which_change_they_took_back_or_made_again() {
         stored_tasks(f.project().unwrap())[2]["name"],
         json!("Renamed")
     );
-    // Nothing of T-1 to undo
     assert!(run(command(&["undo", "T-1"]), TEXT, &mut f).is_err());
     assert_eq!(printed(), "");
 }
@@ -265,7 +254,6 @@ fn delete_says_what_it_deleted_from_where_and_a_dry_run_or_a_refusal_deletes_not
         stored_tasks(f.project().unwrap()).as_array().map(Vec::len),
         Some(3)
     );
-    // T-2 is waited on by T-3
     assert!(run(command(&["delete", "T-2"]), TEXT, &mut f).is_err());
     assert_eq!(printed(), "");
     assert_eq!(
@@ -316,7 +304,6 @@ fn location(branch: Option<&str>, in_base: bool, release: Option<&str>) -> Commi
     }
 }
 
-/// Where its work is, as a line under its commit (ATM-1165): by branch and base, with its PR and release
 #[test]
 fn a_tasks_work_is_shown_by_branch_base_pull_request_and_release() {
     let cases = [
@@ -352,7 +339,6 @@ fn a_tasks_work_is_shown_by_branch_base_pull_request_and_release() {
             .unwrap_or_else(|| panic!("no work line in {text}"));
         assert_eq!(work.trim_start().trim_start_matches("work").trim(), line);
     }
-    // Without a location (no commit, or one this clone hasn't): no line
     assert!(!render(&view(json!({"id": "T-1", "commit": "abc1234"}))).contains("work"));
 }
 
@@ -360,8 +346,6 @@ fn render(v: &TaskDetails) -> String {
     render_task(v, &Palette::default())
 }
 
-/// What it was made from and into, the project that left it, and its conversation: each thread with its state, then
-/// its comments
 #[test]
 fn a_tasks_sources_and_conversation_are_shown_in_its_details() {
     let mut shown = view(json!({
@@ -407,7 +391,6 @@ fn a_tasks_sources_and_conversation_are_shown_in_its_details() {
         ]
         .join("\n")
     );
-    // None: no section
     assert!(!render(&view(json!({"id": "T-1"}))).contains("conversation"));
 }
 
@@ -427,14 +410,12 @@ fn a_listed_tasks_row_has_its_key_twice_with_task_keys_and_its_pr_only_with_one(
         .unwrap(),
         r#"{"id":"u1","label":"ATM-1","status":"done","kind":"done","sprint":"S1","priority":"P1","labels":["api"],"name":"One","pr":{"number":3},"merged_at":"2026-05-01T08:00:00Z","key":"ATM-1"}"#
     );
-    // Before task keys, an unknown status and no name: no label or key, and nulls and empties where it has nothing
     let bare =
         serde_json::from_value::<atm_common::Task>(json!({"id": "T-1", "status": "odd"})).unwrap();
     assert_eq!(
         json!(TaskRow::of(&bare, None, &priority("P2"))),
         json!({"id": "T-1", "status": "odd", "kind": null, "sprint": null, "priority": "P2", "labels": [], "name": ""})
     );
-    // A pull request not merged yet: its merge time is there, null
     let open = serde_json::from_value::<atm_common::Task>(
         json!({"id": "T-2", "status": "todo", "pr": {"number": 4}}),
     )
@@ -456,7 +437,6 @@ fn a_task_in_full_its_facts_in_a_column_then_its_description_and_notes() {
     }));
     v.priority = priority("P1");
     v.started_by = Some("alice".into());
-    // Its files: those listed, then those its text mentions
     assert_eq!(
         render(&v),
         "T-1  One\n  done · backlog · feature · P1\n\n  labels     api\n  files      src/a.ts\n             src/b.ts\n  \
@@ -466,8 +446,6 @@ fn a_task_in_full_its_facts_in_a_column_then_its_description_and_notes() {
     );
 }
 
-/// ATM-900: a start and a done name the person by name after an agent, alone when no one else is named, and not
-/// twice when it is who ran it
 #[test]
 fn a_start_and_a_done_name_the_person_when_it_isnt_who_ran_it() {
     let ana = json!({"name": "Ana Lima", "email": "ana@example.com"});
@@ -479,7 +457,6 @@ fn a_start_and_a_done_name_the_person_when_it_isnt_who_ran_it() {
     }));
     v.started_by = Some("claude:a".into());
     let shown = render(&v);
-    // No one named: the time alone
     assert!(
         shown.contains("created    2026-05-01T07:00:00Z\n"),
         "{shown}"
@@ -520,7 +497,6 @@ fn dependencies_resolution_and_relations_one_per_line() {
             status: None,
             archived: false,
         },
-        // One whose status isn't text reads as none too
         Dependency {
             id: "T-8".into(),
             status: None,

@@ -2,8 +2,6 @@ import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import QuickAddSettings from '../../src/lib/settings/QuickAddSettings.svelte';
 
-// Settings ▸ General ▸ Quick add (ATM-1173): in the app, the system-wide shortcut shown as people read it, changed by
-// pressing a new one, set back by Default, a refusal said; in the browser, a note on q. The app's commands are stubbed
 const app = vi.hoisted(() => ({
   inApp: true,
   mac: false,

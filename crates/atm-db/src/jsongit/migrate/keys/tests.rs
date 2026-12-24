@@ -61,7 +61,6 @@ fn every_task_gets_a_uuid_its_number_and_is_final() {
         "8",
         "version 8, from the project and old ID"
     );
-    // A number, and no key_final (ADR-009: keys are plain from creation)
     assert_eq!(
         (t[0]["number"].clone(), t[0].get("key_final")),
         (json!(12), None)
@@ -197,7 +196,6 @@ fn ids_without_a_dash_prefix_keep_their_old_ids_as_aliases() {
     );
 }
 
-/// A hand-edited file: an ID twice gets a UUID each, and a file or an archive without settings is given some
 #[test]
 fn a_repeated_id_and_files_without_settings_migrate() {
     let mut document = json!({"tasks": [{"id": "T-1"}, {"id": "T-1"}]});

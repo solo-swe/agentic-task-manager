@@ -1,7 +1,3 @@
-//! ATM-1129: a view's lines that its review's tasks wrote, on atm-vcs's fake repository and a project in memory.
-//! `base` adds a.md (1 2 3) and b.md; `c1`, ATM-1's by its subject, changes a.md's line 2; `c2`, ATM-2's, changes
-//! b.md; `c3`, whose subject names no task but which ATM-1 recorded, changes a.md's line 3; `c4`, ATM-2's, adds c.bin.
-
 use atm_review::code_review::{PointerOwner, SubmodulePointer};
 use atm_vcs::fake::{FakeRepository, id};
 use serde_json::json;
@@ -32,7 +28,6 @@ fn sha(name: &str) -> String {
     id(name).to_string()
 }
 
-/// ATM-1, which recorded `c3`, and ATM-2, which recorded none
 fn project() -> Project {
     let task = |key: &str, commit: Option<&str>| {
         let mut task =
@@ -42,7 +37,6 @@ fn project() -> Project {
         }
         serde_json::from_value::<atm_common::Task>(task).unwrap()
     };
-    // A task from before keys: its ID is its key
     let old = json!({"id": "OLD-1", "name": "b", "type": "feature", "status": "done"});
     let store = atm_db::MemoryStore::new(
         vec![
@@ -57,7 +51,6 @@ fn project() -> Project {
     MemoryRuntime::of(store).open("p1")
 }
 
-/// CR-1 of `tasks`, its work starting at `base`, its rounds at the commits `rounds`
 fn review(tasks: &[&str], rounds: &[&str]) -> CodeReview {
     code_review(
         tasks,
@@ -66,7 +59,6 @@ fn review(tasks: &[&str], rounds: &[&str]) -> CodeReview {
     )
 }
 
-/// Each file's row: `path: review|other +added -deleted`
 fn rows(lines: &BTreeMap<String, ReviewLines>) -> Vec<String> {
     lines
         .iter()
@@ -81,9 +73,6 @@ fn rows(lines: &BTreeMap<String, ReviewLines>) -> Vec<String> {
         .collect()
 }
 
-/// A review of ATM-1 over everything: a.md's lines its commits wrote, by its subject (c1) and by the record (c3), the
-/// lines they replaced as deleted; b.md, ATM-2's, not the review's; c.bin, binary, the review's, as nothing says
-/// otherwise. Of ATM-2, the other way round; of both, every line
 #[test]
 fn a_views_lines_are_the_reviews_tasks_by_subject_or_record() {
     let vcs = history().handle();
@@ -119,8 +108,6 @@ fn a_views_lines_are_the_reviews_tasks_by_subject_or_record() {
     }
 }
 
-/// ATM-1131: the recorded rewrites move the tasks' commits, a rewrite of a rewritten commit too, whichever is listed
-/// first; a commit no rewrite maps keeps its task, and one never recorded gets none
 #[test]
 fn the_commit_owners_follow_the_recorded_rewrites() {
     use atm_review::code_review::{CommitPair, HistoryEdit, LineMoves, Rewrite, RewriteSource};
@@ -138,7 +125,6 @@ fn the_commit_owners_follow_the_recorded_rewrites() {
     {
         let store = project.review_store();
         let mut store = store.lock().unwrap();
-        // c3 rebased as y, then y amended as z; c2 (no task recorded it) rebased as w
         store.record_rewrite(&rewrite("y", "z")).unwrap();
         store.record_rewrite(&rewrite("c3", "y")).unwrap();
         store.record_rewrite(&rewrite("c2", "w")).unwrap();
@@ -152,7 +138,6 @@ fn the_commit_owners_follow_the_recorded_rewrites() {
     );
 }
 
-/// Since an earlier round: from that round's end; a commit round's whole change from the review's baseline
 #[test]
 fn a_view_since_a_round_or_of_commit_rounds_runs_between_their_commits() {
     let vcs = history().handle();
@@ -169,8 +154,6 @@ fn a_view_since_a_round_or_of_commit_rounds_runs_between_their_commits() {
     );
 }
 
-/// No split where all of it is the review's, or none can be made: a review of no task; a working tree or files round,
-/// or a commit round after one; a round or a commit this clone hasn't
 #[test]
 fn a_view_with_no_tasks_no_commits_or_none_held_has_no_split() {
     let vcs = history().handle();
@@ -199,8 +182,6 @@ fn a_view_with_no_tasks_no_commits_or_none_held_has_no_split() {
     }
 }
 
-/// A task named by its ID is found by it, by its key, or by its ID where it has none (from before keys); one not in
-/// the project owns nothing
 #[test]
 fn a_task_named_by_its_id_is_the_projects_task_of_that_id() {
     let project = project();
@@ -210,7 +191,6 @@ fn a_task_named_by_its_id_is_the_projects_task_of_that_id() {
     assert_eq!(found, HashSet::from([key("ATM-1"), key("OLD-1")]));
 }
 
-/// A submodule's move this clone can't walk: the review's when its mover is one of its tasks or isn't known
 #[test]
 fn a_pointers_move_is_the_reviews_when_its_mover_is_or_isnt_known() {
     let tasks = HashSet::from([TaskKey::parse("ATM-1").unwrap()]);

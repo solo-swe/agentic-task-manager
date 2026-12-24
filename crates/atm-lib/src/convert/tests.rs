@@ -1,7 +1,3 @@
-//! Carrying a project's data from one store to another (ATM-1086), on stores in memory: every item, each collection,
-//! the archive's too, replacing or merging with what the target holds; every review whole, merging by its update; the
-//! rewrites once. What `convert` does with the files, the configuration and the commit runs in the CLI suite.
-
 use atm_common::{Actor, Collection, ObjectId, ProjectRecord, Task};
 use atm_db::{MemoryStore, Store};
 use atm_review::memory::MemoryStore as Reviews;
@@ -45,12 +41,10 @@ fn meta() -> Map<String, Value> {
         .clone()
 }
 
-/// A store holding these working tasks and archived ones
 fn store(tasks: Vec<Task>, archive: Vec<Task>) -> MemoryStore {
     MemoryStore::new(tasks, archive, &meta()).unwrap()
 }
 
-/// What a store holding these tasks has as its record
 fn record(tasks: Vec<Task>) -> ProjectRecord {
     store(tasks, Vec::new()).record().unwrap().clone()
 }
@@ -122,7 +116,6 @@ fn a_source_with_reviews_it_cant_read_is_refused_naming_the_first() {
     assert!(refused.contains("atm db migrate"), "{refused}");
 }
 
-/// Everything a store holds: its working items of each collection, then its archive's, with its settings
 #[test]
 fn everything_a_store_holds_is_its_items_and_its_archive() {
     let held = store(
@@ -137,8 +130,6 @@ fn everything_a_store_holds_is_its_items_and_its_archive() {
     assert_eq!(all.info(), held.record().unwrap().info());
 }
 
-/// Replacing, the target ends holding exactly the source's items and settings, made first when it has none; merging,
-/// a task it hasn't is added, one it holds older replaced, one it holds newer kept, its own others kept
 #[test]
 fn tasks_are_carried_replacing_or_merging() {
     let source = record(vec![
@@ -188,7 +179,6 @@ fn tasks_are_carried_replacing_or_merging() {
     );
 }
 
-/// A task without an ID is carried as it is, never matched
 #[test]
 fn a_task_without_an_id_is_added_merging() {
     let no_id: Task = serde_json::from_value(json!({"name": "No ID"})).unwrap();
@@ -196,7 +186,6 @@ fn a_task_without_an_id_is_added_merging() {
     assert_eq!(both.len(), 2);
 }
 
-/// Every review is kept whole; merging, one the target holds as updated or later stays
 #[test]
 fn reviews_are_carried_whole_and_merged_by_their_update() {
     let baseline = ObjectId::parse(&"a1".repeat(20)).unwrap();

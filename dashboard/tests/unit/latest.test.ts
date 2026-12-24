@@ -8,7 +8,6 @@ describe('latest (ATM-675)', () => {
     expect(first.current()).toBe(true);
     const second = loads.ask();
     expect([first.current(), second.current()]).toEqual([false, true]);
-    // Ending one changes neither
     first.done();
     second.done();
     expect([first.current(), second.current()]).toEqual([false, true]);
@@ -19,10 +18,10 @@ describe('latest (ATM-675)', () => {
     const loads = latest(() => shown);
     const ask = loads.ask();
     expect(ask.current('default/p1')).toBe(true);
-    expect(ask.current('work/p1')).toBe(false); // the same project ID in another workspace
+    expect(ask.current('work/p1')).toBe(false);
     shown = 'default/p2';
     expect(ask.current('default/p1')).toBe(false);
-    expect(ask.current()).toBe(true); // no key: the sequence alone
+    expect(ask.current()).toBe(true);
     shown = 'default/p1';
     expect(ask.current('default/p1')).toBe(true);
   });
@@ -34,7 +33,7 @@ describe('latest (ATM-675)', () => {
     expect(loads.busy).toBe(true);
     a.done();
     a.done();
-    expect(loads.busy).toBe(true); // b is still out
+    expect(loads.busy).toBe(true);
     b.done();
     expect(loads.busy).toBe(false);
   });

@@ -4,7 +4,6 @@ import LoadError from '../../src/lib/shell/LoadError.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import { loadIntoDashboard } from './components.helpers';
 
-// Shown instead of the views when nothing could be loaded at all; a later failure keeps the data shown
 describe('LoadError', () => {
   beforeEach(() => loadIntoDashboard({ tasks: [] }));
 

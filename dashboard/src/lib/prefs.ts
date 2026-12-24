@@ -1,6 +1,3 @@
-// Per-browser dashboard preferences in localStorage. Storage can be missing, blocked (private mode, file://,
-// sandboxed previews) or hold junk, so every access falls back to defaults instead of throwing.
-
 export const PREFS_KEY = 'atm-dashboard';
 
 export interface Prefs {
@@ -114,9 +111,7 @@ export function forgetStored(prefix: string): void {
       (k): k is string => !!k?.startsWith(prefix),
     );
     for (const key of keys) s.removeItem(key);
-  } catch {
-    // Storage blocked: nothing to forget
-  }
+  } catch {}
 }
 
 /** True only if values can actually be written and read back (not just if localStorage exists). */
@@ -150,9 +145,7 @@ export function writeStored(key: string, value: object | null, kept: StorageScop
   try {
     if (value === null) storage(kept)?.removeItem(key);
     else storage(kept)?.setItem(key, JSON.stringify(value));
-  } catch {
-    // Quota exceeded or storage blocked: preferences are a convenience, not state we must keep.
-  }
+  } catch {}
 }
 
 function readAll(): Partial<Prefs> {

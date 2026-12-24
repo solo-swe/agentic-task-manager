@@ -8,12 +8,8 @@ import type { LineAnnotations } from '$generated/api';
 import type { Chain } from '../../src/lib/reviews/types';
 import { forgetAllUnsent } from '../../src/lib/reviews/unsent';
 
-// The diff viewer (docs/code-review-design.md §3.7, ATM-573, ATM-574): a round's file, its sides from document sources
-// made up here (CompMD doesn't load in these tests, so each run of lines shows as written, 20 px a line, with the
-// viewer's gutter beside it)
 const loadCompmd = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
-/** The page's drafting, where a test gives one (ATM-1047); none otherwise, as on a page that can't keep drafts */
 const page = vi.hoisted(() => ({ drafts: undefined as undefined | Record<string, unknown> }));
 vi.mock('../../src/lib/reviews/drafts', async (actual) => ({ ...(await actual()), draftActions: () => page.drafts }));
 
@@ -50,7 +46,6 @@ const doc = (path: string, text: string, kind: ProjectDocument['kind'] = 'code')
   submodule: null,
 });
 
-/** One side: the round's base or head, at its revision; `loads` counts what it was asked for */
 const at = (id: string, text: string | null, kind?: ProjectDocument['kind']) => {
   const load = vi.fn(async (path: string): Promise<DocumentResult> =>
     text === null
@@ -86,14 +81,11 @@ function show(props: Partial<Parameters<typeof render<typeof DiffView>>[1] & obj
   return { ...result, ...handlers };
 }
 
-/** The gutter's line buttons, once the runs are laid out */
 const numbers = async () => screen.findAllByRole('button', { name: /^Line \d+$/ });
-/** Line `n`'s number on a side, in its first run that has it */
 const lineOn = (container: HTMLElement, side: 'old' | 'new', n: number) =>
   [...container.querySelectorAll(`.diff-${side}`)]
     .flatMap((s) => within(s as HTMLElement).queryAllByRole('button', { name: `Line ${n}` }))
     .at(0)!;
-/** A press on a line (its number or its +), and the mouse let go */
 async function press(el: Element, shiftKey = false) {
   await fireEvent.mouseDown(el, { button: 0, shiftKey });
   await fireEvent.mouseUp(window);
@@ -110,7 +102,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   loadCompmd.mockReset();
   page.drafts = undefined;
-  // What a test's boxes kept: the next test's viewer starts with none
   forgetAllUnsent();
 });
 
@@ -119,7 +110,6 @@ describe('DiffView: the layout', () => {
     const { container } = show();
     await numbers();
     expect(container.querySelectorAll('.diff-run')).toHaveLength(2);
-    // Line 3 changed (marked on both sides), line 9 only added (a padding line on the old side)
     expect(container.querySelectorAll('.diff-line.diff-changed')).toHaveLength(4);
     expect(container.querySelectorAll('.diff-new .diff-line.diff-added')).toHaveLength(1);
     expect(container.querySelectorAll('.diff-old .diff-line.diff-pad')).toHaveLength(1);
@@ -131,7 +121,6 @@ describe('DiffView: the layout', () => {
     ]);
     await fireEvent.click(folds[1]);
     expect(screen.getAllByRole('button', { name: /^Show/ })).toHaveLength(2);
-    // The two hunks and the lines between them are one run now
     await vi.waitFor(() => expect(container.querySelectorAll('.diff-run')).toHaveLength(1));
   });
 
@@ -146,12 +135,10 @@ describe('DiffView: the layout', () => {
     expect(container.querySelector('.diff-view')).toHaveAttribute('data-mode', 'split');
   });
 
-  // ATM-731: the file as it is after the change
   it('final: every line of the new file, its numbers only, nothing marked or folded; the header chooses it', async () => {
     const { container } = show({ mode: 'final' });
     await numbers();
     expect(container.querySelector('.diff-view')).toHaveAttribute('data-mode', 'final');
-    // The new file's eleven lines, each numbered on the new side alone (the text is CompMD's, not loaded here)
     const numbered = [...container.querySelectorAll('.diff-line')].map((l) => l.textContent?.trim());
     expect(numbered).toEqual(Array.from({ length: 11 }, (_, i) => String(i + 1)));
     for (const marked of ['.diff-removed', '.diff-added', '.diff-changed', '[data-change]'])
@@ -189,7 +176,6 @@ describe('DiffView: the layout', () => {
     expect(container.querySelectorAll('.diff-line')).toHaveLength(0);
   });
 
-  // ATM-985: a file with one side gets the whole width in split, not half of it beside an empty side
   describe('split, a file with one side', () => {
     const added = { before: null, after: at('head', 'a\nb\nc\n'), patch: '@@ -0,0 +1,3 @@\n+a\n+b\n+c\n' };
     const deleted = { before: at('base', 'a\nb\nc\n'), after: null, patch: '@@ -1,3 +0,0 @@\n-a\n-b\n-c\n' };
@@ -240,7 +226,6 @@ describe('DiffView: the layout', () => {
     unmount();
     const unified = show({ mode: 'unified' });
     await numbers();
-    // Unified: the removed line starts the first change, the removed one the second
     expect(unified.container.querySelectorAll('[data-change]')).toHaveLength(2);
   });
 
@@ -263,10 +248,8 @@ describe('DiffView: the layout', () => {
       after: at('head', 'a\nb\n'),
     });
     await numbers();
-    // One column, no padding beside it (ATM-985)
     expect(container.querySelectorAll('.diff-line.diff-added')).toHaveLength(2);
     expect(container.querySelectorAll('.diff-line.diff-pad')).toHaveLength(0);
-    // Hakan: no line between two lines. The two added lines are tinted by one box
     expect(container.querySelectorAll('.diff-tint')).toHaveLength(1);
     expect(container.querySelector('.diff-tint')).toHaveClass('diff-added');
     unmount();
@@ -320,20 +303,16 @@ describe('DiffView: the layout', () => {
     expect(screen.queryByText('Loading…')).toBeNull();
     expect(container.querySelector('[data-chain="t1"]')).not.toBeNull();
     expect(screen.getAllByRole('button', { name: /^Line \d+$/ }).length).toBeGreaterThan(0);
-    // Another revision of the same file (a live review's working copy, a new tree at each change, ATM-687): what is
-    // shown stays while it loads, never Loading
     await rerender({ after: at('head2', NEW) });
     expect(screen.queryByText('Loading…')).toBeNull();
     expect(screen.getAllByRole('button', { name: /^Line \d+$/ }).length).toBeGreaterThan(0);
     await numbers();
-    // Another file: Loading until its sides are there
     await rerender({ path: 'g.txt', oldPath: 'g.txt', after: at('head3', NEW) });
     expect(screen.getByText('Loading…')).toBeInTheDocument();
     await numbers();
   });
 });
 
-// ATM-1133: with Annotations on, the line under the pointer shows what is behind it, after a moment
 describe('DiffView: what is behind a line', () => {
   const behind: LineAnnotations = {
     lines: [
@@ -366,7 +345,6 @@ describe('DiffView: what is behind a line', () => {
     await fireEvent.mouseMove(newRun, { clientY: 45 });
     const task = await within(newRun).findByRole('button', { name: 'Open ATM-7' });
     expect(annotate.load).toHaveBeenCalledWith(9);
-    // No comments on it: no button for them
     expect(newRun.querySelector('.line-mark-comments')).toBeNull();
     await fireEvent.click(task);
     expect(annotate.open).toHaveBeenCalledWith({ kind: 'task', key: 'ATM-7' });
@@ -375,7 +353,6 @@ describe('DiffView: what is behind a line', () => {
     expect(within(list).getByText('The second')).toBeInTheDocument();
     await fireEvent.click(within(list).getByRole('button', { name: /CR-3 round 2/ }));
     expect(annotate.open).toHaveBeenLastCalledWith({ kind: 'review', review: 'CR-3', round: 2 });
-    // A name is text: its markup shows as written
     expect(task).toHaveAttribute('title', 'ATM-7: Seven <b>bold</b>');
   });
 
@@ -408,7 +385,6 @@ describe('DiffView: picking lines and commenting', () => {
     const { container, oncomment } = show();
     await numbers();
     const newRun = container.querySelectorAll('.diff-new .diff-code')[1] as HTMLElement;
-    // Line 9 is the run's third (20 px a line)
     await fireEvent.mouseMove(newRun, { clientY: 45 });
     expect(within(newRun).getAllByRole('button', { name: /^Comment on line/ })).toHaveLength(1);
     await fireEvent.mouseLeave(newRun);
@@ -416,7 +392,6 @@ describe('DiffView: picking lines and commenting', () => {
     await fireEvent.mouseMove(newRun, { clientY: 45 });
     await press(within(newRun).getByRole('button', { name: 'Comment on line 9' }));
     expect(screen.getByText('Line 9')).toBeInTheDocument();
-    // While the comment is written, the + stays on the line picked
     expect(within(newRun).getByRole('button', { name: 'Comment on line 9' })).toHaveClass('held');
     await fireEvent.input(composer()!, { target: { value: 'Split this?' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
@@ -431,14 +406,11 @@ describe('DiffView: picking lines and commenting', () => {
     await fireEvent.mouseDown(lineOn(container, 'new', 7), { button: 0 });
     await fireEvent.mouseMove(newRun, { clientY: 45 });
     expect(container.querySelectorAll('.diff-line.picked')).toHaveLength(3);
-    // No comment box while dragging
     expect(composer()).toBeNull();
-    // Back up past where it began: from there to the pointer
     await fireEvent.mouseMove(newRun, { clientY: 25 });
     expect(container.querySelectorAll('.diff-line.picked')).toHaveLength(2);
     await fireEvent.mouseUp(window);
     expect(screen.getByText('Lines 7–8')).toBeInTheDocument();
-    // Moving on after letting go picks nothing more
     await fireEvent.mouseMove(newRun, { clientY: 65 });
     expect(container.querySelectorAll('.diff-line.picked')).toHaveLength(2);
     await fireEvent.input(composer()!, { target: { value: 'Both lines.' } });
@@ -529,7 +501,6 @@ describe('DiffView: picking lines and commenting', () => {
   });
 
   it('a pick extends across a chain shown between its lines, and the comment opens after its last line', async () => {
-    // The chain on line 3 cuts the first hunk's rows after line 3: lines 2 to 4 are still one pick
     const { container, oncomment } = show({ chains: [chain('t1', 'new', [3, 3], 'Why upper case?')] });
     await numbers();
     await press(lineOn(container, 'new', 2));
@@ -542,7 +513,6 @@ describe('DiffView: picking lines and commenting', () => {
     await fireEvent.input(composer()!, { target: { value: 'All three.' } });
     await fireEvent.click(within(form as HTMLElement).getByRole('button', { name: 'Comment' }));
     expect(oncomment).toHaveBeenCalledWith({ side: 'new', lines: [2, 4], quote: 'two\nTHREE\nfour' }, 'All three.');
-    // Backwards, the same
     await press(lineOn(container, 'new', 4));
     await press(lineOn(container, 'new', 2), true);
     expect(screen.getByText('Lines 2–4')).toBeInTheDocument();
@@ -596,7 +566,6 @@ describe('DiffView: picking lines and commenting', () => {
     await fireEvent.mouseDown(lineOn(container, 'new', 9), { button: 2 });
     expect(container.querySelectorAll('.diff-line.picked')).toHaveLength(0);
     const oldRun = container.querySelectorAll('.diff-old .diff-code')[1] as HTMLElement;
-    // The old side's third line is the padding across from the added line 9
     await fireEvent.mouseMove(oldRun, { clientY: 45 });
     expect(within(oldRun).queryByRole('button', { name: /^Comment on line/ })).toBeNull();
   });
@@ -609,10 +578,8 @@ describe('DiffView: chains and keys', () => {
     });
     await numbers();
     const t1 = container.querySelector('[data-chain="t1"]') as HTMLElement;
-    // Right after the run that ends with line 3: the first hunk is cut there
     expect(t1.previousElementSibling).toHaveClass('diff-run');
     expect(t1.querySelector('.chain-where')?.textContent).toContain('Line 3');
-    // A chain on a line folded away shows below the file
     expect(container.querySelector('.diff-elsewhere [data-chain="t2"]')).not.toBeNull();
     await fireEvent.click(within(t1).getByRole('button', { name: /Resolve/ }));
     expect(onresolve).toHaveBeenCalledWith('c-t1', true);
@@ -656,7 +623,6 @@ describe('DiffView: chains and keys', () => {
     const mark = container.querySelector('.thread-mark[data-chain="t1"]') as HTMLElement;
     expect(mark.closest('.thread-mark-row')?.previousElementSibling).toHaveClass('diff-run');
     expect(mark.textContent?.replace(/\s+/g, ' ').trim()).toBe('1 Hakan Serce Waits on you');
-    // One on a line folded away, resolved: below the file, marked resolved
     expect(container.querySelector('.diff-elsewhere .thread-mark[data-chain="t2"]')).toHaveAttribute('data-resolved');
     await fireEvent.mouseEnter(mark);
     expect(marked()).toEqual(['7', '8', '9']);
@@ -673,7 +639,6 @@ describe('DiffView: chains and keys', () => {
     await numbers();
     await press(lineOn(container, 'new', 8));
     const form = container.querySelector('.diff-composer') as HTMLElement;
-    // Right after line 8, before the wide chain's box (after line 9)
     expect(form.previousElementSibling?.querySelector('[aria-label="Line 8"]')).not.toBeNull();
     expect(form.nextElementSibling).toHaveClass('diff-run');
     await rerender({ chains: [wide, chain('tn', 'new', [8, 8], 'Just this one.')] });
@@ -711,7 +676,6 @@ describe('DiffView: chains and keys', () => {
     await fireEvent.keyDown(window, { key: '[' });
     await fireEvent.keyDown(window, { key: 'v' });
     expect([onnextfile, onprevfile, onviewed].map((f) => f.mock.calls.length)).toEqual([1, 1, 1]);
-    // In the chain's reply box, the keys are text
     await fireEvent.click(within(container.querySelector('[data-chain="t1"]')!).getByRole('button', { name: 'Reply' }));
     await fireEvent.keyDown(screen.getByRole('textbox'), { key: 'v' });
     expect(onviewed).toHaveBeenCalledOnce();
@@ -756,7 +720,6 @@ describe('DiffView: the rendered view', () => {
     expect(screen.getByText('Deleted')).toBeInTheDocument();
   });
 
-  // ATM-985: split, a document with one side shows it whole, across the width
   it.each([
     ['added', { before: null }, 'diff-new', 'New file'],
     ['deleted', { after: null }, 'diff-old', 'Deleted'],

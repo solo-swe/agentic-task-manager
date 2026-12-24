@@ -1,8 +1,3 @@
-//! The review commands' options read: lines, a timeout, a status, and a text given or read from a file in a test's
-//! own folder; then the commands, on a project keeping its reviews in memory (its state folder the test's own): a
-//! review read, talked in, drafted on and decided, and what each refuses. What makes a round reads git (`create`,
-//! `live`, `round`, a round's diff), and the list reads every working copy's folder: the CLI suite has those.
-
 use atm_common::test_dir::TestDir;
 use serde_json::{Value, json};
 
@@ -16,7 +11,6 @@ fn review(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> Result<String>
     Ok(printed())
 }
 
-/// `words`, run as `who`
 fn as_who(f: &mut WorkingFolder, words: &[&str], who: &str, ctx: Context) -> Result<String> {
     let mut line = words.to_vec();
     line.extend(["--agent", who]);
@@ -137,7 +131,6 @@ fn each_move_in_a_review_finds_it_first_so_a_dry_run_refuses_an_unknown_one() {
         unknown[1] = "CR-9";
         assert!(review(&mut f, &unknown, DRY).is_err(), "{unknown:?}");
     }
-    // A comment the review has none of: refused, the review found
     for words in [
         vec!["reply", "CR-1", "c99", "--body", "x"],
         vec!["edit", "CR-1", "c99", "--body", "x"],
@@ -192,13 +185,10 @@ fn a_review_names_more_tasks_or_fewer() {
     );
 }
 
-/// The text of `answer`, as JSON
 fn answer(text: &str) -> Value {
     serde_json::from_str(text).unwrap_or_else(|e| panic!("{e}: {text}"))
 }
 
-/// Each move in a review answers with JSON: the comment, the reply and what it answers, the comment edited, the
-/// comment resolved
 #[test]
 fn each_move_in_a_review_answers_as_json() {
     let dir = TestDir::new();
@@ -224,7 +214,6 @@ fn each_move_in_a_review_answers_as_json() {
     assert_eq!(answer(&resolved.unwrap())["resolved"], json!(true));
 }
 
-/// A draft is a reply to a comment, on a file, on lines of it, or on the review; each answers as JSON too
 #[test]
 fn a_draft_is_said_by_where_it_goes_and_answers_as_json() {
     let dir = TestDir::new();
@@ -286,7 +275,6 @@ fn a_person_s_drafts_are_added_listed_changed_and_removed() {
             "src/a.rs",
             "--lines",
             "3-4",
-            // Its two lines: a chain spans as many lines as it quotes
             "--quote",
             "let a = 1;\nlet b = 2;",
             "--body",
@@ -376,7 +364,6 @@ fn a_person_approves_or_sends_back_and_an_agent_s_own_review_is_refused() {
         .unwrap(),
         "CR-1 · changes requested · The change · T-1\n"
     );
-    // The request's text is a comment of its own: approving waits until it is resolved (ATM-1135)
     let refused = as_who(&mut f, &["submit", "CR-1", "--approve"], PERSON, JSON)
         .unwrap_err()
         .to_string();
@@ -416,7 +403,6 @@ fn a_review_closed_with_a_reason_says_so() {
     assert_eq!(header["header"]["status"], json!("closed"));
 }
 
-/// A comment sent as a decision leaves the review as it was; closed with JSON, the review's header is printed
 #[test]
 fn a_comment_decision_keeps_the_review_waiting_and_a_close_answers_as_json() {
     let dir = TestDir::new();
@@ -430,8 +416,6 @@ fn a_comment_decision_keeps_the_review_waiting_and_a_close_answers_as_json() {
     assert_eq!(answer(&closed)["status"], json!("closed"));
 }
 
-/// ATM-1111: a person reopens an ended review with why, and it waits again; an agent is refused, and a review that
-/// hasn't ended can't be reopened
 #[test]
 fn a_person_reopens_an_ended_review_and_an_agent_is_pointed_to_a_round() {
     let dir = TestDir::new();
@@ -455,13 +439,11 @@ fn a_person_reopens_an_ended_review_and_an_agent_is_pointed_to_a_round() {
     let reopened: Value =
         serde_json::from_str(&review(&mut f, &["show", "CR-1"], JSON).unwrap()).unwrap();
     assert_eq!(reopened["header"]["status"], json!("waiting"));
-    // With --json, its header
     as_who(&mut f, &["close", "CR-1", "--reason", "gone"], PERSON, TEXT).unwrap();
     let header = as_who(&mut f, &again, PERSON, JSON).unwrap();
     assert_eq!(answer(&header)["status"], json!("waiting"));
 }
 
-/// With nothing said: what it lists once something was is `listen/tests.rs`'s
 #[test]
 fn an_agent_s_inbox_of_the_reviews_with_nothing_new_says_so_or_prints_nothing_as_json() {
     let dir = TestDir::new();
@@ -514,7 +496,6 @@ fn a_timeout_is_seconds_minutes_or_hours() {
     }
 }
 
-/// A watch's `--since` is a time; anything else is refused (exit code 2) and the watch never starts
 #[test]
 fn a_watch_since_is_a_time() {
     assert_eq!(
@@ -546,7 +527,6 @@ fn a_status_is_one_of_the_reviews() {
         let named: Vec<&str> = status_of(name).unwrap().iter().map(|s| s.name()).collect();
         assert_eq!(named, [name]);
     }
-    // Open: every review not decided yet (ATM-613)
     assert_eq!(status_of("open").unwrap(), Status::OPEN);
     for bad in ["", "Open", "changes-requested", "merged"] {
         assert_eq!(status_of(bad).unwrap_err().code(), 2, "{bad}");
@@ -568,7 +548,6 @@ fn a_text_is_given_or_read_and_never_empty() {
         text_of(body(None, Some("body.md")), dir).unwrap(),
         "From the file.\n"
     );
-    // [body, expected code, the message's start]
     for (given, code, says) in [
         (
             body(None, None),
@@ -578,7 +557,6 @@ fn a_text_is_given_or_read_and_never_empty() {
         (body(Some(""), None), 2, "the text is empty"),
         (body(Some("  \n"), None), 2, "the text is empty"),
         (body(None, Some("blank.md")), 2, "the text is empty"),
-        // A file that can't be used is a usage error, as every --*-file option says it (ATM-662)
         (
             body(None, Some("gone.md")),
             2,

@@ -1,7 +1,3 @@
-// Others' updates to an open review, held (ATM-1140, docs/review-page-design.md §7): while a review is open nothing
-// moves but by the reader's hand. A read that brings something new keeps it aside, behind one toast that counts it;
-// only what moves nothing is shown at once: the header's fields (its status, a decision by someone else), what the
-// reader may do now, and the reader's own drafts. Show puts the rest on the page.
 import type { ReviewPage, ViewFile } from '$generated/api';
 import type { Chain } from './types';
 
@@ -28,8 +24,6 @@ export interface HeldRead {
   counts: HeldCounts;
 }
 
-/** Every comment of `chains`, by id: whether it starts its thread, who wrote it, and what of it can change (its text,
- * resolved) */
 function commentsOf(chains: readonly Chain[]): Map<string, { first: boolean; author: string; text: string }> {
   const found = new Map<string, { first: boolean; author: string; text: string }>();
   const walk = (list: Chain['comments'], top: boolean) =>
@@ -41,7 +35,6 @@ function commentsOf(chains: readonly Chain[]): Map<string, { first: boolean; aut
   return found;
 }
 
-/** Every file of `files`, by path: its change as drawn (the revisions it is read at left out) */
 function changesOf(files: readonly ViewFile[]): Map<string, string> {
   return new Map(files.map((f) => [f.path, JSON.stringify({ ...f, before: null, after: null })]));
 }
@@ -60,7 +53,6 @@ export function heldCounts(shown: ReviewPage, read: ReviewPage): HeldCounts {
     } else if (was.text !== c.text) counts.changed += 1;
   }
   for (const id of before.keys()) if (!after.has(id)) counts.changed += 1;
-  // Files are compared within one view only: another round's files are another view, offered by the round
   if (shown.view.round === read.view.round && shown.view.against === read.view.against) {
     const was = changesOf(shown.view.files);
     const now = changesOf(read.view.files);

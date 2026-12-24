@@ -1,9 +1,3 @@
-// The dashboard's client layer (docs/layered-architecture.md §1, §9 step 5): the only module that makes requests.
-// Everything the dashboard reads comes from atm serve's REST API (docs/multi-project-api.md), through here; the rest
-// of the dashboard takes a `Fetch` it can be given (tests pass their own) and never calls the network itself. An
-// ESLint rule (eslint.config.js) keeps `fetch` out of every other module. URLs are from the server's root, since the
-// page is served at several paths (/projects/<id>/…, T-429).
-
 import { isTauri } from '@tauri-apps/api/core';
 import type { Collection } from '../collections';
 import { dashboardVersion } from '../release-notes';
@@ -19,8 +13,6 @@ export type Fetch = typeof fetch;
  * commands (api/ipc.ts), not HTTP */
 export const inApp = typeof window !== 'undefined' && isTauri();
 
-/** Why the page's changes to its own atm are held back, or null while they aren't (ATM-1196: its atm speaks another
- * change API, after an update under the open page) */
 let changesHeld: string | null = null;
 
 /** Hold the page's changes back, saying `reason`, or (null) send them again */
@@ -28,13 +20,11 @@ export function holdChanges(reason: string | null) {
   changesHeld = reason;
 }
 
-/** Whether `init` asks for a change rather than a read */
 function isWrite(init?: RequestInit): boolean {
   const method = (init?.method ?? 'GET').toUpperCase();
   return method !== 'GET' && method !== 'HEAD';
 }
 
-/** A JSON error, as the page's `fetch` would get it from atm serve */
 function errorResponse(message: string, status: number): Response {
   return new Response(JSON.stringify({ error: message }), {
     status,
@@ -57,7 +47,6 @@ export const browserFetch: Fetch = (input, init) => {
  * never atm's own API, which goes through browserFetch */
 export const webFetch: Fetch = (input, init) => fetch(input, init);
 
-/** A request's URL, whatever `fetch` was given */
 function urlOf(input: RequestInfo | URL): string {
   return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 }
@@ -67,7 +56,6 @@ export type ProjectFile = 'claims.json' | 'worktrees.json';
 
 export { idSegment };
 
-/** A project's own route in the current workspace: `default`'s v1 one, or another workspace's v2 one */
 function projectRoute(project: string, route: string): string {
   const prefix = workspacePrefix();
   const id = idSegment(project);
@@ -192,8 +180,6 @@ export function v1DocumentUrl(project: string, path: string): string {
   return `${projectRoute(project, 'documents')}?path=${encodeURIComponent(path)}`;
 }
 
-/** atm's version, the page's own (the same build serves both): what an answer the browser keeps for good is kept
- * under (ATM-672, audit H9), so a newer atm's isn't read from an older one's */
 function keptFor(): string {
   const version = dashboardVersion();
   return version ? `&v=${encodeURIComponent(version)}` : '';
@@ -318,7 +304,6 @@ export async function answerOf<T>(resp: Response, conditional = false): Promise<
 /** What the page says of a change atm couldn't read (ATM-1196): with the change API's versions checked, that is a
  * bug, not something the user did, so it says so, the detail in the log; null for any other answer */
 export const UNREADABLE_CHANGE = 'Something went wrong saving this change';
-/** atm's words for a body it couldn't read: not JSON, or not the request its route takes */
 const UNREADABLE = [/^the body isn't JSON$/, /^not this request\b/];
 function unreadableChange(status: number, message: string): string | null {
   if (status !== 400 || !UNREADABLE.some((words) => words.test(message))) return null;

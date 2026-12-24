@@ -1,13 +1,9 @@
-//! A workspace's entry for a project is one only with a folder; it is read by what it is, refreshed when the project
-//! is met again, and written back as the file had it, what it doesn't read kept.
-
 use super::ProjectEntry;
 use crate::{ConfigEntry, ConfigValues, Instant, ProjectId};
 
 const AT: &str = "2026-12-09T10:00:00Z";
 const LATER: &str = "2026-12-10T10:00:00Z";
 
-/// The list entry of `value` and `keys`
 fn listed(value: Option<&str>, keys: &[(&str, &str)]) -> ConfigEntry {
     ConfigEntry {
         value: value.map(String::from),
@@ -15,7 +11,6 @@ fn listed(value: Option<&str>, keys: &[(&str, &str)]) -> ConfigEntry {
     }
 }
 
-/// The project the entry of `value` and `keys` is, none when it is none.
 fn entry(value: Option<&str>, keys: &[(&str, &str)]) -> Option<ProjectEntry> {
     ProjectEntry::from_config(&listed(value, keys))
 }
@@ -28,7 +23,6 @@ fn id(text: &str) -> ProjectId {
     ProjectId::parse(text).unwrap()
 }
 
-/// The address is the entry's `path` read as one: a folder's as atm has always written it, or another scheme's
 #[test]
 fn an_entrys_address_is_its_path() {
     let folder = ProjectEntry::new(&id("p1"), "App", "/home/me/app", at(AT));
@@ -125,8 +119,6 @@ fn an_entry_is_written_back_as_the_file_had_it() {
     }
 }
 
-/// A value that isn't what it should be (an ID that isn't one too) reads as absent, is written back as it was, and is
-/// named as malformed; one this atm doesn't know isn't
 #[test]
 fn a_malformed_value_reads_as_absent_and_is_kept_and_named() {
     let keys = [
@@ -152,7 +144,6 @@ fn a_malformed_value_reads_as_absent_and_is_kept_and_named() {
     );
 }
 
-/// A workspace's file from before the state folder was config is read leniently, to be moved
 #[test]
 fn an_entry_of_a_json_file_is_read_to_be_moved() {
     let read: ProjectEntry =

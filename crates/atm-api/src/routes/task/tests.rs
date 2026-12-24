@@ -1,7 +1,3 @@
-//! The one-task route on a project in memory: atm-lib's answer for the task the key names in the collection the query
-//! names, untagged; a key that names no task, a collection atm doesn't know, task data over the limit and a project
-//! that can't be opened their errors.
-
 use atm_common::test_dir::TestDir;
 use atm_lib::runtime::MemoryRuntime;
 use atm_lib::workspaces::{MAX_SERVED_BYTES, StoreStamp};
@@ -52,8 +48,6 @@ fn a_key_of_no_task_of_the_collection_is_404_and_an_unknown_collection_400() {
     assert_eq!(refused.status, StatusCode::BAD_REQUEST);
 }
 
-/// ATM-1246: a task's revisions, as many as `limit` asks (null where the store keeps none), and what an undo and a
-/// redo would do; a limit out of 1 to 100 is 400
 #[test]
 fn a_tasks_changes_are_its_revisions_and_its_undo_lists() {
     use atm_common::revision_history::{RevisionName, TaskRevision};
@@ -86,7 +80,6 @@ fn a_tasks_changes_are_its_revisions_and_its_undo_lists() {
         (body["undo"].clone(), body["redo"].clone()),
         (json!(null), json!(null))
     );
-    // An edit made: an undo would take it back
     let edit = atm_lib::edit::TaskEdit {
         name: Some("Renamed".into()),
         ..atm_lib::edit::TaskEdit::default()
@@ -100,7 +93,6 @@ fn a_tasks_changes_are_its_revisions_and_its_undo_lists() {
     .unwrap();
     let after = answer(get_task_changes(&member, "T-1", &query(""))).json();
     assert_eq!(after["undo"], json!({"kind": "edit"}));
-    // The JSON store keeps no history
     let plain = self::fixture();
     assert_eq!(
         answer(get_task_changes(&plain.member("p1"), "T-1", &query(""))).json()["history"],

@@ -1,11 +1,3 @@
-//! What a person or an agent writes on a task: a new task drafted from what they gave, and the fields `atm task edit`
-//! changes, each by its own method taking the field's own type, and its sprint and release. Whether a value is allowed
-//! (a type of the project's, a task that exists) is the editing rules' to check (atm-lib's `edit`); these write it.
-//!
-//! The list fields each have their own methods rather than one set over a list named at run time (CR-299): their
-//! entries are of different types (a label, a path in the project, a component, a task, a dependency, a text), so one
-//! set would take text and parse it again. The work they share is the private helpers below, over any entry type.
-
 use super::writing::named;
 use super::{Collaborator, HistoryEntry, ReviewMode, Task};
 use crate::ids::{
@@ -14,7 +6,6 @@ use crate::ids::{
 };
 use crate::{Actor, Instant};
 
-/// `slot` becomes `value` unless it holds it. Whether that changed it.
 fn put_changed<T: PartialEq>(slot: &mut Option<T>, value: T) -> bool {
     if slot.as_ref() == Some(&value) {
         return false;
@@ -23,7 +14,6 @@ fn put_changed<T: PartialEq>(slot: &mut Option<T>, value: T) -> bool {
     true
 }
 
-/// `slot`, when it holds `from`, becomes `to`. Whether it did.
 fn rename_value<T: PartialEq + Clone>(slot: &mut Option<T>, (from, to): (&T, &T)) -> bool {
     if slot.as_ref() != Some(from) {
         return false;
@@ -32,9 +22,6 @@ fn rename_value<T: PartialEq + Clone>(slot: &mut Option<T>, (from, to): (&T, &T)
     true
 }
 
-/// A list field's change for `atm task edit`: the entries in `remove` go, then those in `add` it didn't hold come
-/// last, in their order. A field that isn't a list is read as an empty one. Whether that changed it; a list left as it
-/// was isn't written.
 fn edit_entries<T: PartialEq + Clone>(
     slot: &mut Option<Vec<T>>,
     (add, remove): (&[T], &[T]),
@@ -53,8 +40,6 @@ fn edit_entries<T: PartialEq + Clone>(
     true
 }
 
-/// The list field's entry `from` becomes `to`, where it is; a task that held both keeps the first of the two. Whether
-/// it held `from`.
 fn rename_entry<T: PartialEq + Clone>(slot: &mut Option<Vec<T>>, (from, to): (&T, &T)) -> bool {
     let Some(entries) = slot.as_mut().filter(|e| e.contains(from)) else {
         return false;
@@ -67,7 +52,6 @@ fn rename_entry<T: PartialEq + Clone>(slot: &mut Option<Vec<T>>, (from, to): (&T
     true
 }
 
-/// The list field goes when it holds nothing (an empty list isn't stored for the fields a task may do without).
 fn drop_empty<T>(slot: &mut Option<Vec<T>>) {
     if slot.as_ref().is_some_and(Vec::is_empty) {
         *slot = None;
@@ -101,8 +85,6 @@ impl Task {
         }
     }
 
-    /// Its key is `key` where it is served, right after its ID: worked out, never stored ([`crate::keys::with_key`]).
-    /// A key it carried is replaced; a task without an ID carries none.
     pub(crate) fn set_key(&mut self, key: TaskKey) {
         self.key = self.id.is_some().then_some(key);
     }

@@ -1,5 +1,3 @@
-//! The server's ports on localhost: which one it listens on, asked of the system.
-
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::time::Duration;
 

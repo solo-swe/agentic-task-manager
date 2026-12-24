@@ -1,5 +1,3 @@
-//! The agent's one watch (§3.9): each person's comment and decision about its work, as it comes.
-
 use std::sync::mpsc::Sender;
 
 use atm_common::WakeUp;
@@ -16,12 +14,6 @@ use super::{
 };
 use atm_common::review_watch::WatchReader;
 
-/// What a look reads, each watched for changes (ATM-727: a watch looks only when told, never on a timer; a look reads
-/// every review, the tasks and git's working copy):
-/// - the reviews, every comment and decision;
-/// - the task file: a task the agent takes or finishes changes which comments are its work (ATM-663, R5);
-/// - the working copy, while a live review is open: a file the agent edits makes a comment on it the agent's. Without
-///   one, nothing there matters to a watch, and building in it (`target/`) would wake it for nothing.
 struct Sources {
     told: Receiver<()>,
     sent: Sender<()>,
@@ -30,7 +22,6 @@ struct Sources {
     working_copy: Option<Subscription>,
 }
 
-/// Whether a change to `paths` is to the task file: atm's lock files come and go beside it on every command.
 pub(super) fn is_task_file(paths: &[PathBuf]) -> bool {
     paths
         .iter()
@@ -48,7 +39,6 @@ impl Sources {
     fn of(store: &dyn ReviewStore, root: Option<&Path>) -> Result<Self> {
         let (sent, told) = channel();
         let reviews = store.subscribe(Self::notice(&sent))?;
-        // The task file alone: atm's lock files come and go beside it on every command
         let tasks = root
             .map(|r| r.join(atm_common::TASK_DIR))
             .filter(|dir| dir.is_dir())
@@ -63,7 +53,6 @@ impl Sources {
         })
     }
 
-    /// The working copy watched while a live review is open, not otherwise (a project outside git has none to watch).
     fn follow_working_copy(&mut self, project: &Project, store: &dyn ReviewStore) {
         let live = ReviewFilter {
             statuses: vec![Status::Live],
@@ -118,20 +107,14 @@ pub fn watch(
         clock.now(),
     )?;
     let mut sources = Sources::of(&*store, root.as_deref())?;
-    // Known to be running while it does (ATM-642): renewed on every wake, removed when it ends
     let lease = Lease::take(kept, key.clone());
-    // To the other clones too, where the store syncs heartbeats (ATM-1085)
     let heartbeat = ListeningHeartbeat::start(project, me);
     ready();
     let mut left = timeout;
-    // The shell that ran it, while it runs (ATM-727): once it is gone, the watch is another process's (the
-    // system's), and nothing reads what it prints
     let processes = project.processes();
     let started_by = processes.shell();
     let mut count = 0;
-    // In a shared project, the shared branch too (ATM-1159): fetched in the background, its fetch waking the watch
     let mut shared = SharedBranch::of(project);
-    // The first look is at once: what came while no watch ran
     let mut first = true;
     loop {
         lease.renew();
@@ -143,14 +126,12 @@ pub fn watch(
             if left.is_zero() {
                 return Ok(count);
             }
-            // Woken by a change, or by its timer only to see whether its time is up or its shell gone
             let at_most = left.min(RECHECK);
             let woken = clock.wait(&sources.told, at_most);
             left = left.saturating_sub(match woken {
                 WakeUp::Told { after } => after,
                 WakeUp::TimeUp => at_most,
             });
-            // Its shell gone (stopped by its harness): no one reads it any more (ATM-727)
             if processes.shell() != started_by {
                 return Ok(count);
             }
@@ -180,7 +161,6 @@ pub fn watch(
                 &mut statuses,
             )?);
         }
-        // A live review opened or ended meanwhile: the working copy watched as long as one is open
         sources.follow_working_copy(project, &store);
         let told_now = news.len();
         for heard in news {
@@ -197,8 +177,6 @@ pub fn watch(
             now,
         );
         if options.once && told_now > 0 {
-            // A watch with --once ends to be read: the harness tells the agent when it does (Claude Code tells of a
-            // background command only then), so what it told is read, and isn't unread in the inbox (ATM-708)
             save_cursor(
                 kept,
                 &key,
@@ -212,11 +190,6 @@ pub fn watch(
     }
 }
 
-/// One look at the reviews from where `seen` and `statuses` say the agent is: each person's comment about its work
-/// not told yet, in the order they were written, then each decision on its work, after the words that came with it.
-/// `seen` and `statuses` move past what it tells and what it passes over for good. With `changed_since`, only the
-/// reviews changed since then are read (a comment or a decision changes its review): the inbox's look on every
-/// command, cheap while nothing changed.
 pub(super) fn look(
     project: &Project,
     root: Option<&Path>,
@@ -236,9 +209,6 @@ pub(super) fn look(
     Ok(judge(project, root, me, store, &reviews, seen, statuses))
 }
 
-/// What of `reviews` (this clone's, or as the shared branch has them) the agent hasn't been told: each person's
-/// comment about its work, in the order they were written, then each decision on its work, then each review taken
-/// from it. `seen` and `statuses` move past what it tells and what it passes over for good.
 fn judge(
     project: &Project,
     root: Option<&Path>,
@@ -251,7 +221,6 @@ fn judge(
     if listed.is_empty() {
         return Vec::new();
     }
-    // The tasks as they are now: the agent may have taken another meanwhile
     let opening = atm_common::timings::phase("review look: open the project again");
     let fresh = root.and_then(|r| {
         project
@@ -265,12 +234,10 @@ fn judge(
     let work = work_of(now, me);
     drop(working);
     let _judging = atm_common::timings::phase("review look: judge the comments");
-    // Each naming its tasks by their keys now
     let reviews: Vec<ReviewModel> = listed
         .iter()
         .map(|review| keyed_now(now, store, review))
         .collect();
-    // Told in the order they were written, oldest first, whichever review they are in
     let mut news: Vec<(atm_common::Instant, u32, HeardComment)> = Vec::new();
     for review in &reviews {
         let identity = review.identity();
@@ -280,7 +247,6 @@ fn judge(
                 if seen.contains(&key) || seen.contains(&old_seen_key(identity, comment)) {
                     continue;
                 }
-                // Passed over for good: its own, an agent's, or in a review that has ended
                 if comment.content.author == *me
                     || comment.content.author.is_agent()
                     || review.data().status.ended()
@@ -288,8 +254,6 @@ fn judge(
                     seen.insert(key);
                     continue;
                 }
-                // Told once it is about the agent's work; until then judged again on each look (ATM-663, R5): the
-                // agent may commit to its file, or start the task it is about, later
                 if let Ownership::About(task) = about_my_work(&work, me, review, chain, comment) {
                     seen.insert(key);
                     let ordinal = comment
@@ -323,7 +287,6 @@ fn judge(
             statuses.insert(id, status);
             continue;
         }
-        // A decision is kept as seen once told; one not about the agent's work yet is judged again (R5)
         if let Ownership::About(task) = decision_about_my_work(&work, me, review) {
             statuses.insert(id, status);
             told.push(ReviewEvent::Decision(HeardDecision::of(
@@ -332,7 +295,6 @@ fn judge(
             )));
         }
     }
-    // Taken from the agent (ATM-1156): told once, whatever its work, so it stops answering the review
     for review in &reviews {
         let Some(take) = review
             .data()
@@ -349,8 +311,6 @@ fn judge(
     told
 }
 
-/// What the shared branch says that this clone's reviews don't yet (ATM-1159): its changes to this clone's open
-/// reviews, judged as [`judge`] does, each marked upstream, a decision once per watch ([`SharedBranch::tells`]).
 pub(super) fn upstream_look(
     project: &Project,
     root: Option<&Path>,

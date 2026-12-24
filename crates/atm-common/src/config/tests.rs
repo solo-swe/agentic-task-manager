@@ -1,6 +1,3 @@
-//! The config file's lines, its keys and their variables, where the file is, and what is refused, in a folder of the
-//! test's own (never the user's: a `FakeEnvironment` names no config folder).
-
 use std::path::Path;
 
 use super::{ConfigEntry, ConfigFile, ConfigValues, valid_key, variable_name};
@@ -29,7 +26,6 @@ fn a_file_is_key_value_lines_with_blank_lines_and_comments_between() {
     );
 }
 
-/// `pairs` as values
 fn values(pairs: &[(&str, &str)]) -> ConfigValues {
     ConfigValues::of(pairs).unwrap()
 }
@@ -79,7 +75,6 @@ fn a_list_is_its_indexed_keys_in_the_order_of_their_indexes() {
         "by index, 10 after 2; an empty value is none"
     );
     assert_eq!(config.list("nowhere"), []);
-    // Written back from 0, the order kept, the rest of the config untouched; an entry of nothing has no key to write
     let mut again = values(&[("workspace.name", "Mine"), ("workspace.projects.7", "gone")]);
     again
         .set_list("workspace.projects", &config.list("workspace.projects"))
@@ -175,7 +170,6 @@ fn parameters_are_values_too_and_their_keys_checked() {
 #[test]
 fn the_file_is_the_one_atm_config_names_and_none_is_empty() {
     let dir = Scratch::new();
-    // Absolute on every platform (a drive on Windows: ATM-994)
     let absolute = crate::test_path::absolute_text("abs");
     let file = dir.with_file(
         "conf/atm.conf",
@@ -202,7 +196,6 @@ fn the_file_is_the_one_atm_config_names_and_none_is_empty() {
         "without a home folder, ~ is a folder's name"
     );
     assert_eq!(config.path("other", Some(home)), None);
-    // A file that isn't there is empty; an environment with no config folder names none
     let missing = FakeEnvironment::of(&[("ATM_CONFIG", dir.join("none").to_str().unwrap())]);
     assert_eq!(
         ConfigFile::read_in(&missing).unwrap().values,

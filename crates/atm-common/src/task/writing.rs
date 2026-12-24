@@ -1,7 +1,3 @@
-//! What a task's life writes on it: each step of its status's way (started, blocked, sent for review, decided, done,
-//! skipped) as one change. Whether a step may happen is the state machine's to say (atm-lib's `state`); these only
-//! record it.
-
 use super::{
     Assignment, BlockedOn, CodeReviewLink, Heartbeat, HistoryEntry, Outcome, Question, ReviewState,
     SprintReviewState, Task, TaskResolution,
@@ -11,12 +7,10 @@ use crate::ids::{CommitSha, ProjectReference, Source, TaskReference};
 use crate::vocabulary::{Kind, Vocabulary};
 use crate::{Actor, Instant, Person, PullRequestRef, StatusId};
 
-/// Who the task records as having acted: none when no one is, or one with an empty name.
 pub(super) fn named(by: Option<&Actor>) -> Option<Actor> {
     by.filter(|by| **by != "").cloned()
 }
 
-/// A list field gains `entry` at its end: its first, when the task has none, or none that is a list.
 fn push<T>(list: &mut Option<Vec<T>>, entry: T) {
     list.get_or_insert_with(Vec::new).push(entry);
 }
@@ -40,10 +34,7 @@ impl Task {
         at: Instant,
         keep_commit: bool,
     ) {
-        // Its first to-do status: a vocabulary always has one (it refuses a list without)
         let todo = vocab.statuses_of(Kind::Todo).first().copied().cloned();
-        // The attempt ended where its work stopped: when it was done, skipped, sent for review or blocked; at `at`
-        // while an agent was still at it
         let stopped = match self.kind(vocab) {
             Some(Kind::Done) => self.completed_at,
             Some(Kind::Skipped) => self.skipped_at,
@@ -62,7 +53,6 @@ impl Task {
         }
     }
 
-    /// The fields an attempt at it leaves go (DM-4.4).
     fn clear_attempt(&mut self) {
         self.started_at = None;
         self.completed_at = None;
@@ -82,7 +72,6 @@ impl Task {
         self.release_worker();
     }
 
-    /// No one works on it any more (back to do, done or skipped): its worker and heartbeat go.
     fn release_worker(&mut self) {
         self.worker = None;
         self.heartbeat = None;
@@ -207,7 +196,6 @@ impl Task {
         if let Some(by) = named(by) {
             self.started_by = Some(by.clone());
             self.worker = Some(Assignment::new(by, at));
-            // The last worker's heartbeat was theirs: a store that keeps heartbeats beats for this one (ATM-1085)
             self.heartbeat = None;
         }
     }
@@ -304,7 +292,6 @@ impl Task {
     /// review there): its status there, and who it waits on, its questions and its review's state when the record
     /// has them. Questions longer than a note are left out (the record reads only those a question may be).
     pub fn wait_as(&mut self, record: &WaitingEntry) {
-        // The status there, as that copy's task file has it: one that is no status ID is none
         if let Some(status) = record.status() {
             self.set_status(status);
         }

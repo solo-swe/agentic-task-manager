@@ -17,7 +17,6 @@ export interface PluginInfo {
 
 export const pluginInfo: PluginInfo = info;
 
-/** The licenses' names as people read them, by their SPDX IDs (Cargo.toml's `license`) */
 const LICENSE_NAMES: Record<string, string> = {
   'Apache-2.0': 'Apache License 2.0',
   MIT: 'MIT License',

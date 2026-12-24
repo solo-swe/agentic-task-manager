@@ -1,5 +1,3 @@
-// The overview of all projects (docs/multi-project-dashboard-proposal.md 3.5): which projects it shows, and in what
-// order. The numbers come from the server's summaries (api/projects), so the browser never loads every task file.
 import { formatMinutes } from './format';
 import type { ProjectEntry, ProjectSummary } from './load';
 

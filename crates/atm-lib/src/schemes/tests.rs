@@ -1,6 +1,3 @@
-//! The schemes on their own: the registry opens an address by its scheme or refuses it, a later scheme of a name takes
-//! the earlier one's place, and a memory project is one project however often it is opened.
-
 use std::sync::{Arc, Mutex};
 
 use atm_common::{Error, ProjectAddress, Result, Task};
@@ -16,12 +13,10 @@ fn address(text: &str) -> ProjectAddress {
     ProjectAddress::parse(text).unwrap()
 }
 
-/// The atm a scheme opens its projects in: one of memory parts, listing none
 fn runtime() -> Arc<dyn ProjectRuntime> {
     Arc::new(MemoryRuntime::default().runtime())
 }
 
-/// A scheme that records the addresses it was asked to open, and opens an empty project
 #[derive(Default)]
 struct RecordingScheme(Mutex<Vec<String>>);
 
@@ -69,8 +64,6 @@ fn the_file_scheme_opens_folders_only() {
     );
 }
 
-/// A folder in a project opens the project at its root, as its version control names it (here, outside git: the
-/// nearest folder with a task folder), configured by the config file there
 #[test]
 fn the_file_scheme_opens_the_project_at_the_folders_root() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -127,8 +120,6 @@ fn a_memory_project_is_one_project_however_often_it_is_opened() {
     }
 }
 
-/// Its review store and version control, the same ones each time it is opened; a review store of its own when given
-/// none (ATM-929)
 #[test]
 fn a_memory_project_is_opened_with_its_review_store_and_version_control() {
     let bare = MemoryProject::new(MemoryStore::without_data());

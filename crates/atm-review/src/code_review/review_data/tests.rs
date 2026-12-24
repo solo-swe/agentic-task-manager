@@ -22,7 +22,6 @@ fn data(author: Option<&str>, worker: Option<&str>) -> ReviewData {
     }
 }
 
-/// Its worker answers it once someone took it; its author before; no one while neither is known
 #[test]
 fn a_review_is_answered_by_its_worker_else_its_author() {
     let answered = |d: &ReviewData| d.answered_by().map(ToString::to_string);
@@ -41,7 +40,6 @@ fn a_review_is_answered_by_its_worker_else_its_author() {
     assert_eq!(answered(&data(None, None)), None);
 }
 
-/// A take is from whoever answered it then: its worker, else its author, else no one
 #[test]
 fn a_take_is_from_whoever_answers_it_now() {
     let later = Instant::from_unix_seconds(1_767_312_000);
@@ -62,7 +60,6 @@ fn a_take_is_from_whoever_answers_it_now() {
     }
 }
 
-/// Open to answer while it is neither ended nor live
 #[test]
 fn a_review_is_answerable_until_it_ends_and_never_while_live() {
     for (status, answerable) in [

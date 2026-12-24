@@ -19,7 +19,6 @@ fn graph(working: &Value, archive: &Value, meta: &Value) -> Value {
     json!(task_graph(&MemoryRuntime::of(store).open("p1")).expect("its graph"))
 }
 
-/// No tasks: no nodes, the archive's neither
 #[test]
 fn an_empty_project_has_no_nodes() {
     assert_eq!(
@@ -28,8 +27,6 @@ fn an_empty_project_has_no_nodes() {
     );
 }
 
-/// Each task a node with what the graph and its filters read, as its view says it, and nothing of its text; its edges
-/// the tasks of this project it depends on
 #[test]
 fn a_node_is_what_the_graph_and_its_filters_read_of_the_view() {
     let g = graph(
@@ -50,7 +47,6 @@ fn a_node_is_what_the_graph_and_its_filters_read_of_the_view() {
                "priority": "P1", "sprint": "S", "release": "2.0", "stage": "done", "labels": ["ui"],
                "components": ["app"], "agent": "claude:a", "dependencies": []})
     );
-    // An unknown status has no kind; the default priority; another project's dependency isn't an edge
     assert_eq!(
         g["working"][1],
         json!({"id": "T-2", "name": "Two", "status": "nonsense", "priority": "P2", "labels": [],

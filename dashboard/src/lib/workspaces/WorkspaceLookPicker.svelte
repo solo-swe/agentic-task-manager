@@ -1,8 +1,4 @@
 <script lang="ts">
-  // A workspace's mark on the Workspaces screen (ATM-844), a button: a click shows its colors and icons, and a click on
-  // one picks it (`onpick`), the menu staying open for the other. Its initial is the mark without an icon; no color
-  // shows it neutral. The icons (ATM-885): every workspace icon, Lucide's, in a scrolling grid, each drawn in the
-  // workspace's color, so the choice shows as it will look.
   import { Popover } from 'bits-ui';
   import type { WorkspaceEntry } from '../load';
   import { WORKSPACE_COLORS, workspaceColor } from '../project-colors';
@@ -17,7 +13,6 @@
   }: {
     workspace: WorkspaceEntry;
     onpick: (look: { icon?: string; color?: string }) => void;
-    /** Prefix for the IDs: `<id>-trigger`, `<id>-menu` */
     id?: string;
     size?: number;
   } = $props();

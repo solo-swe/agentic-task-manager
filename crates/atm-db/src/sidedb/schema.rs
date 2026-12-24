@@ -1,10 +1,3 @@
-//! atm's data model as sidedb's schema (ADR-017 §3), built from atm's types (atm-common's records, the one source):
-//! each field a task, the meta, a sprint, a release and a status type is a field of its kind. The
-//! store keeps a few fields of its own beside them ([`EXTRA`], [`PLACE`], [`KEY`], [`COLLECTION`], [`OPEN_ISSUES`],
-//! [`EVENT_TIMES`]), which are never part of what atm reads back, and holds a task's status with its kind
-//! ([`TASK_STATUS`]), for its rules and the merge's ([`status_rule`]). A change to the data model is a lens from the
-//! version before.
-
 use atm_common::project_info::TermEntry;
 use atm_common::task_page::TaskOrder;
 use atm_common::{ProjectInfo, Release, Sprint, Task, field_names};
@@ -54,13 +47,10 @@ pub const FROM: &str = "from";
 /// The fields the store writes beside a task's own.
 pub const TASK_STORE_FIELDS: [&str; 4] = [KEY, COLLECTION, OPEN_ISSUES, EVENT_TIMES];
 
-/// The meta's properties that are items of their own.
 const META_LISTS: [&str; 3] = ["statuses", "sprints", "releases"];
 
-/// A task's fields merged character by character; every other field is kept whole.
 const TEXT_FIELDS: [&str; 1] = ["description"];
 
-/// A task's fields atm filters on (worked on: its starter's, until owner and worker are fields, A7).
 const TASK_INDEXED: [&str; 7] = [
     "id",
     "number",
@@ -71,10 +61,8 @@ const TASK_INDEXED: [&str; 7] = [
     "started_by",
 ];
 
-/// A task's fields searched for words: those every store searches (ATM-1166).
 const TASK_SEARCHED: [&str; 2] = atm_common::search::SEARCHED_FIELDS;
 
-/// A status kind a task is finished in.
 const FINISHED: &str = "['done', 'skipped']";
 
 /// A task is ready when it is to do and every task it depends on (that the project has) is done (atm-common's rule,
@@ -97,8 +85,6 @@ pub const BLOCKED: &str = "has(item.fields.status) && has(item.fields.status.kin
     neighbors.exists(n, n.edge.rel == 'depends_on' && n.edge.from == item.id && !n.item.deleted && \
     !(has(n.item.fields.status) && has(n.item.fields.status.kind) && n.item.fields.status.kind == 'done'))))";
 
-/// How far along each status kind is, for the merge's rule: a finish (done or skipped) is furthest. The blocked kind
-/// has no place: blocked against anything is a person's to settle (ADR-012 §6).
 const KIND_RANKS: &str = "{'todo': 0, 'active': 1, 'review': 2, 'done': 3, 'skipped': 3}";
 
 /// The merge's rule for a task's status written on two replicas apart (ADR-012 §6, design §2.3): the further kind along
@@ -143,14 +129,12 @@ pub const TASK_EVENTS: [(&str, Option<&str>); 4] = [
     ("skipped", None),
 ];
 
-/// A task's text field `field` for an event, or none.
 fn text_or_none(field: &str) -> String {
     format!(
         "has(item.fields.{field}) && type(item.fields.{field}) == string ? item.fields.{field} : null"
     )
 }
 
-/// The event `event` of [`TASK_EVENTS`], by its actor field `by`, as sidedb derives it.
 fn task_event(event: &str, by: Option<&str>) -> EventRule {
     let rule = EventRule::new(
         format!("has(item.fields.{EVENT_TIMES}) && '{event}' in item.fields.{EVENT_TIMES}"),
@@ -164,7 +148,6 @@ fn task_event(event: &str, by: Option<&str>) -> EventRule {
     }
 }
 
-/// `fields` as a list the store owns, but those in `left_out`.
 fn owned(fields: &[&str], left_out: &[&str]) -> Vec<String> {
     fields
         .iter()
@@ -176,7 +159,6 @@ fn owned(fields: &[&str], left_out: &[&str]) -> Vec<String> {
 /// A task's own fields: those atm's task types.
 #[must_use]
 pub fn task_fields() -> Vec<String> {
-    // Its collection and key are the store's own fields ([`COLLECTION`], [`KEY`]), written from where it is
     owned(field_names::<Task>(), &[COLLECTION, KEY])
 }
 
@@ -254,10 +236,8 @@ fn task_kind() -> KindSchema {
     kind
 }
 
-/// A task of the `tasks` collection: the only one a sprint counts (an inbox item has no sprint, ADR-019's policy).
 const OF_TASKS: &str = "has(item.fields.collection) && item.fields.collection == 'tasks'";
 
-/// A sprint's count of its tasks (linking to it by `in`) whose status kind is one of `kinds` (all, with none).
 fn sprint_count(kinds: &[&str]) -> Aggregate {
     let count = Aggregate::count(TASK, IN);
     if kinds.is_empty() {
@@ -344,7 +324,6 @@ pub const READY_UNSURE: &str = "has(item.fields.status) && type(item.fields.stat
     neighbors.exists(n, n.edge.rel == 'depends_on' && n.edge.from == item.id && !n.item.deleted && \
     has(n.item.fields.status) && has(n.item.fields.status.kind) && n.item.fields.status.kind == 'skipped'))";
 
-/// A task's field of the status's map, or none.
 fn status_part(part: &str) -> String {
     format!(
         "has(item.fields.{TASK_STATUS}) && type(item.fields.{TASK_STATUS}) == map && \
@@ -385,7 +364,6 @@ pub const PAGE_ORDERS: [TaskOrder; 7] = [
 /// indexed by their elements.
 pub const NAMING_FIELDS: [&str; 3] = ["dependencies", "related", "duplicate_of"];
 
-/// The task fields a page's filters, orders and views read that the first version doesn't index.
 const PAGE_INDEXED: [&str; 9] = [
     "labels",
     "components",

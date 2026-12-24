@@ -1,12 +1,3 @@
-//! Rounds from git, compared, and anchors followed (docs/code-review-design.md §3.3, §3.6, ATM-564).
-//!
-//! A round is made from a commit range, the working tree against a commit (uncommitted changes, a live review's
-//! checkpoints), or files as they are; its diff is kept (binary files only listed). atm's own task folder is never in
-//! it: the task file a task's commit carries, and the reviews themselves, aren't the change under review. Two rounds compare by their
-//! trees: a range's head, or the round's files rebuilt from its base and its diff (no snapshots). A chain's anchor
-//! moves to a later round through the change between the two: the lines around it move it; inside a changed part its
-//! quote finds it again; else it has **drifted**, shown at its last place, with the round and lines it was made on.
-
 use atm_common::{Error, Instant, ObjectId, ProjectPath, Result, TASK_DIR};
 use atm_vcs::{ChangedFile, Diff, Rev, Vcs};
 
@@ -62,7 +53,6 @@ impl<'a> RoundTrees<'a> {
         if let Some(kept) = self.trees.borrow().get(&number) {
             return Ok(kept.clone());
         }
-        // A commit's by its tree, as a stored change's is: the object a view's sides are read from
         let tree = match self.round(number)?.content.version.tree(&**repo)? {
             VersionTree::Commit(commit) => Rev::of(&repo.tree_of(&commit.rev())?),
             VersionTree::Tree(tree) => Rev::of(&tree),
@@ -92,7 +82,6 @@ pub fn with_working_copy(live: &LiveReview, working: Increment, at: Instant) -> 
         },
         at,
     };
-    // Round 1 of a review with none: it is the next
     let _ = review.restore_round(round);
     review.chains_mut().extend(live.chains.iter().cloned());
     review
@@ -116,8 +105,6 @@ pub fn file_changes(files: Vec<ChangedFile>) -> Vec<FileChange> {
         .collect()
 }
 
-/// A round of `version` made with `vcs`: the project's repository, or a submodule's ([`Vcs::submodule_at`]), which it
-/// records.
 fn increment(vcs: &Vcs, version: Box<dyn CodeVersion>, by: &Actor) -> Increment {
     Increment {
         version,
@@ -129,7 +116,6 @@ fn increment(vcs: &Vcs, version: Box<dyn CodeVersion>, by: &Actor) -> Increment 
     }
 }
 
-/// A round of the change `patch` stored, on `base` (none: on no files).
 fn stored(vcs: &Vcs, base: Option<&Rev>, patch: String, by: &Actor) -> Result<Increment> {
     let base = base
         .map(|b| ObjectId::parse(&b.to_string()).map(CommitId::new))
@@ -250,13 +236,11 @@ pub fn keep(vcs: &Vcs, reference: &ReviewRef, round: &Round) -> Result<()> {
     Ok(())
 }
 
-/// A commit round at `commit` (a full SHA), storing none of its diff.
 fn commit_round(vcs: &Vcs, commit: &Rev, by: &Actor) -> Result<Increment> {
     let commit = CommitId::new(ObjectId::parse(&commit.to_string())?);
     Ok(increment(vcs, Box::new(CommitCodeVersion { commit }), by))
 }
 
-/// A revision someone named, as its commit's full SHA: what a round records.
 fn commit(vcs: &Vcs, rev: &str) -> Result<Rev> {
     vcs.resolve(&Rev::new(rev)?)
         .map(|sha| Rev::of(&sha))
@@ -272,8 +256,6 @@ pub fn baseline(vcs: &Vcs, rev: &str) -> Result<ObjectId> {
         .ok_or_else(|| Error::Invalid(format!("{rev} isn't a commit here")))
 }
 
-/// A round's commit, as `rounds/N.json` has it: a full object ID (ATM-659; a round's files are read with
-/// [`RoundKind::check`] first, and atm writes only SHAs there).
 fn recorded(id: &str) -> Result<Rev> {
     Rev::object_id(id)
 }
@@ -360,7 +342,6 @@ pub fn between(vcs: &Vcs, trees: &RoundTrees, since: RoundStart, to: u32) -> Res
         RoundStart::Base => baseline_tree(&repo, review)?,
         RoundStart::Round(m) => trees.tree(&repo, m)?,
     };
-    // The rounds the view spans: from the first (the base) or from round M, to round N
     let start = match since {
         RoundStart::Base => 1,
         RoundStart::Round(m) => m,
@@ -375,7 +356,6 @@ pub fn between(vcs: &Vcs, trees: &RoundTrees, since: RoundStart, to: u32) -> Res
         for round in &spanned {
             paths.extend(changed_files(&repo, trees, round)?);
         }
-        // Round N a files round: only its files (one of an earlier round it doesn't name isn't deleted)
         if let Some(named) = files_reviewed_whole(b) {
             paths.retain(|p| named.contains(p));
         }
@@ -393,8 +373,6 @@ pub fn between(vcs: &Vcs, trees: &RoundTrees, since: RoundStart, to: u32) -> Res
     })
 }
 
-/// The files a round of files reviewed whole names, from before rounds were commits (a plan, a design: a stored change
-/// on no files); none for any other round.
 fn files_reviewed_whole(round: &CodeRound) -> Option<Vec<String>> {
     let diff = round
         .content
@@ -404,8 +382,6 @@ fn files_reviewed_whole(round: &CodeRound) -> Option<Vec<String>> {
     diff.base.is_none().then(|| round_files(round))
 }
 
-/// The files a round changes, atm's task folder left out: its stored change's, or a commit round's, from where it
-/// starts to its commit.
 fn changed_files(repo: &Vcs, trees: &RoundTrees, round: &CodeRound) -> Result<Vec<String>> {
     if round.stored_change().is_some() {
         return Ok(round_files(round));
@@ -419,7 +395,6 @@ fn changed_files(repo: &Vcs, trees: &RoundTrees, round: &CodeRound) -> Result<Ve
     Ok(diff.files.into_iter().map(|f| f.path).collect())
 }
 
-/// Where `review`'s work starts, in `repo`: its baseline commit, or the empty tree for files reviewed whole.
 fn baseline_tree(repo: &Vcs, review: &CodeReview) -> Result<Rev> {
     match review.baseline().history_point() {
         Some(_) => Ok(review.baseline().tree(&**repo)?.rev()),
@@ -427,7 +402,6 @@ fn baseline_tree(repo: &Vcs, review: &CodeReview) -> Result<Rev> {
     }
 }
 
-/// The files a round's stored change changes; none for a round at a commit.
 fn round_files(round: &CodeRound) -> Vec<String> {
     round
         .stored_change()
@@ -538,7 +512,6 @@ pub fn hunks(patch: &str) -> Vec<Hunk> {
             })();
             out.extend(parsed);
         } else if line.starts_with("diff --git") {
-            // The next file's: no more lines for the hunk before
             out.push(Hunk {
                 old_start: 0,
                 old_len: 0,
@@ -557,12 +530,9 @@ pub fn hunks(patch: &str) -> Vec<Hunk> {
     out
 }
 
-/// Where an old line is in the new text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LineMapping {
-    /// Kept, at this line.
     Kept(u32),
-    /// Removed; the new text goes on at this line.
     Removed(u32),
 }
 
@@ -574,7 +544,6 @@ impl LineMapping {
     }
 }
 
-/// Where old line `line` went: through the hunk it is in, line by line, or moved by the hunks before it.
 fn map_line(hunks: &[Hunk], line: u32) -> LineMapping {
     let mut delta: i64 = 0;
     for hunk in hunks {
@@ -593,7 +562,6 @@ fn map_line(hunks: &[Hunk], line: u32) -> LineMapping {
             }
             return LineMapping::Removed(new);
         }
-        // A hunk of n old lines covers old_start..old_start + n - 1; one of none inserts after old_start
         let before = if hunk.old_len == 0 {
             hunk.old_start < line
         } else {
@@ -615,17 +583,12 @@ pub enum Placement {
     At((u32, u32)),
     /// Its quote is gone: shown at its last place, linking to the round and lines it was made on.
     Drifted {
-        /// Its last known place in the later round.
         last: (u32, u32),
-        /// The round it was made on.
         made_on: u32,
-        /// The lines it was made on.
         lines: (u32, u32),
     },
 }
 
-/// The lines `quote` is on in `text`, nearest to `near`: consecutive lines equal to its own (spaces at the ends
-/// ignored), or a line holding it (a selection in the rendered view).
 fn find_quote(quote: &str, text: &str, near: u32) -> Option<(u32, u32)> {
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
     let wanted: Vec<&str> = quote
@@ -665,7 +628,6 @@ pub fn follow(
     new_text: Option<&str>,
     made_on: u32,
 ) -> Placement {
-    // A reversed range is never written (ATM-670): read as its two ends in order, never an empty list to index
     let (first, last) = (lines.0.min(lines.1), lines.0.max(lines.1));
     let mapped: Vec<LineMapping> = (first..=last).map(|line| map_line(hunks, line)).collect();
     let (start, end) = (map_line(hunks, first).line(), map_line(hunks, last).line());

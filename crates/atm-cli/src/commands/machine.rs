@@ -1,8 +1,3 @@
-//! `atm machine`: the user's machines, whose projects a workspace here can list (docs/remote-projects-design.md §8,
-//! ATM-1044), through the same atm-lib calls as the app's commands (`Machines`). A machine is added once atm answers
-//! there, an unknown host key's fingerprint confirmed on the terminal first; its projects are read through its
-//! connection. The user's to run: no skill pre-approves them.
-
 use std::num::NonZeroU16;
 use std::sync::{Arc, Mutex};
 
@@ -24,39 +19,25 @@ pub enum MachineCommand {
     /// Add a machine reached over SSH, once atm answers there: an unknown host key's fingerprint is confirmed here
     /// first, and a tailnet's approval page is printed to open.
     Add {
-        /// Its host: a name, an address or a ~/.ssh/config alias
         host: String,
-        /// The user to log in as (default: ssh's)
         #[arg(long)]
         user: Option<String>,
-        /// The SSH port (default: ssh's)
         #[arg(long)]
         port: Option<u16>,
-        /// What to call it (default: its ID, from its host)
         #[arg(long)]
         name: Option<String>,
     },
     /// A machine's atm workspaces and their projects, read through its connection; those a workspace here lists
     /// marked.
     Projects {
-        /// The machine: its ID or its name
         machine: String,
-        /// The workspace here whose entries are marked (default: `default`)
         #[arg(long)]
         workspace: Option<String>,
     },
     /// Call a machine something else.
-    Rename {
-        /// The machine: its ID or its name
-        machine: String,
-        /// What to call it
-        name: String,
-    },
+    Rename { machine: String, name: String },
     /// Remove a machine, and its projects from every workspace here. Nothing on the machine changes.
-    Remove {
-        /// The machine: its ID or its name
-        machine: String,
-    },
+    Remove { machine: String },
 }
 
 /// Run a machine command in `folder`, on the user's machines; `confirm` asks the user a yes-or-no question (the
@@ -122,7 +103,6 @@ pub fn run(
     }
 }
 
-/// `atm machine projects MACHINE [--workspace W]`.
 fn projects(
     runtime: &atm_lib::AtmRuntime,
     machine: &str,
@@ -163,7 +143,6 @@ fn projects(
     Ok(())
 }
 
-/// `atm machine remove MACHINE`.
 fn remove(runtime: &atm_lib::AtmRuntime, machine: &str, ctx: Context) -> Result<()> {
     let machine = runtime.machines().named(machine)?;
     if ctx.dry(&format!(
@@ -204,7 +183,6 @@ pub fn block_on<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
         .block_on(work)
 }
 
-/// A line of what the connection is doing, as its words say; an approval's page to open with it.
 fn state_line(state: &LinkState, machine: &str) -> Option<String> {
     let words = state.words(machine)?;
     Some(match state {
@@ -213,7 +191,6 @@ fn state_line(state: &LinkState, machine: &str) -> Option<String> {
     })
 }
 
-/// `atm machine add`: connect, the host key confirmed when it is new, and keep the machine once atm answers.
 fn add(
     runtime: &atm_lib::AtmRuntime,
     address: &MachineAddress,
@@ -225,8 +202,6 @@ fn add(
     block_on(async {
         let machines = runtime.machines();
         let mut trusting: Option<String> = None;
-        // Each state's words once, as it changes (across both tries), on stderr: what is printed on stdout is the
-        // result
         let last: Arc<Mutex<Option<String>>> = Arc::default();
         loop {
             let last = Arc::clone(&last);
@@ -283,7 +258,6 @@ fn add(
     })
 }
 
-/// A machine's route, as the list shows it.
 fn route_name(machine: &Machine) -> &'static str {
     match machine.route() {
         Some(MachineRoute::Ssh) => "ssh",
@@ -291,7 +265,6 @@ fn route_name(machine: &Machine) -> &'static str {
     }
 }
 
-/// Where a machine is reached: `me@build-box.lan:2222`, a user and a port only when given.
 fn address_of(machine: &Machine) -> String {
     let at = machine.user().map_or_else(
         || machine.host().as_str().to_string(),
@@ -302,7 +275,6 @@ fn address_of(machine: &Machine) -> String {
         .map_or(at.clone(), |port| format!("{at}:{port}"))
 }
 
-/// What a workspace lists of a machine, in words: `ATM, LAB`, `all projects`, `all projects of games`.
 fn listed_projects(entries: &[&RemoteListEntry]) -> String {
     let mut named: Vec<String> = Vec::new();
     for e in entries {
@@ -325,7 +297,6 @@ fn listed_projects(entries: &[&RemoteListEntry]) -> String {
     named.join(", ")
 }
 
-/// The workspaces that list projects on `machine`, each with which: `work (ATM, LAB)`.
 fn uses_of(uses: &[WorkspaceRemoteEntries], machine: &MachineId) -> Vec<String> {
     uses.iter()
         .filter_map(|u| {
@@ -337,7 +308,6 @@ fn uses_of(uses: &[WorkspaceRemoteEntries], machine: &MachineId) -> Vec<String> 
         .collect()
 }
 
-/// `atm machine list`.
 fn list(runtime: &atm_lib::AtmRuntime, ctx: Context) {
     let machines = runtime.machines();
     let listed = machines.list();
@@ -369,28 +339,24 @@ fn list(runtime: &atm_lib::AtmRuntime, ctx: Context) {
     }
 }
 
-/// `atm machine list --json`: the machines, and the workspaces that list projects on them.
 #[derive(Serialize)]
 struct MachineList<'a> {
     machines: &'a [Machine],
     uses: &'a [WorkspaceRemoteEntries],
 }
 
-/// `atm machine add --json`: the machine kept, and atm's version there.
 #[derive(Serialize)]
 struct MachineAdded<'a> {
     machine: &'a Machine,
     version: &'a str,
 }
 
-/// `atm machine projects --json`: the machine's workspaces, each with its projects.
 #[derive(Serialize)]
 struct MachineCatalog<'a> {
     machine: &'a MachineId,
     workspaces: &'a [atm_lib::machines::catalog::MachineWorkspace],
 }
 
-/// `atm machine remove --json`: the machine as it was, and the workspaces that listed projects on it.
 #[derive(Serialize)]
 struct MachineRemovalAnswer<'a> {
     machine: &'a Machine,

@@ -6,16 +6,13 @@ import { dashboard } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 
-// The menus are the app's
 vi.mock('../../src/lib/api/http', async (original) => ({
   ...(await original<typeof import('../../src/lib/api/http')>()),
   inApp: true,
 }));
 
-/** The window commands the page sent */
 let sent: string[] = [];
 
-/** The app's menus, as its `menu` command gives them on Windows and Linux: a few items with shortcuts */
 const MENUS = [
   {
     label: 'File',
@@ -36,7 +33,6 @@ const MENUS = [
         accelerator: 'Alt+CmdOrCtrl+F',
         checked: false,
       },
-      // A shortcut a field edits with, to see it stays the field's
       {
         type: 'submenu',
         label: 'More',
@@ -61,7 +57,6 @@ describe('AppMenus: the menu’s shortcuts on Windows and Linux (ATM-1024)', () 
   });
   afterEach(() => clearMocks());
 
-  /** The menus drawn, their shortcuts read */
   async function drawn() {
     const view = render(AppMenus);
     await waitFor(() => expect(view.container.querySelectorAll('.app-menu-trigger')).toHaveLength(2));
@@ -74,7 +69,6 @@ describe('AppMenus: the menu’s shortcuts on Windows and Linux (ATM-1024)', () 
     window.dispatchEvent(key);
     expect(dashboard.filtersOpen).toBe(true);
     expect(key.defaultPrevented).toBe(true);
-    // Quit, as the drawn menu's Exit: this window closes
     await fireEvent.keyDown(window, { code: 'KeyQ', key: 'q', ctrlKey: true });
     await waitFor(() => expect(sent).toContain('close_window'));
   });

@@ -1,21 +1,3 @@
-//! The folder store's converter (CR-520 c15): a review folder as atm wrote it before ADR-018's model, read into that
-//! model once, by `atm db migrate`, so the store reads one format from then on.
-//!
-//! - **Rounds** (c13): a range's or a commit round's head is a commit; working-copy changes, picked commits and files
-//!   reviewed whole are the change each stored, on the commit it was taken against (on no files, for files reviewed
-//!   whole). A round of picked commits stored its change from the round before, which may be such a change itself: it
-//!   is taken on its own base commit instead, so every stored change is on a commit. What git can't rebuild of a stored
-//!   change (a binary file, listed without its content) is left out of it.
-//! - **Anchors** (c16): a line is anchored to where blame puts it in its round's commit, the new side's, or the old
-//!   side's (where the round starts); a line of a round that named no commit stays live, by its text, as a live
-//!   review's line not committed yet does. A whole file is the file at that commit, or as first committed. Nothing is
-//!   dropped: a line blame can't place stays live by its quote.
-//! - **Chains:** a chain is one first comment, its replies and one resolution. An old chain's every top-level comment
-//!   with its replies, nested any depth, becomes a chain of its own at the same anchor, the second `t4-2`, and so on;
-//!   its replies oldest first. A resolved box's resolution is who checked it and when, as the folder's history says
-//!   (the caller reads it), else the review files' last commit.
-//! - **Tasks** (c8): every task an old review named is a task it covers.
-
 use std::collections::{BTreeMap, HashMap};
 
 use atm_common::review::{
@@ -140,8 +122,6 @@ fn commit_of(review: &Review, id: &str) -> Result<CommitId> {
         .map_err(|_| refused(review, &format!("{id:?} isn't a commit's full ID")))
 }
 
-/// Where its work starts: the baseline it recorded, else where its first round started (no files, for files reviewed
-/// whole).
 fn baseline_of(review: &Review) -> Result<Box<dyn CodeVersion>> {
     if let Some(baseline) = &review.header.baseline {
         return Ok(Box::new(CommitCodeVersion {
@@ -168,7 +148,6 @@ fn baseline_of(review: &Review) -> Result<Box<dyn CodeVersion>> {
     }
 }
 
-/// The submodule its rounds' commits are in, one for all of them.
 fn submodule_of(review: &Review) -> Result<Option<ProjectPath>> {
     let mut named = review.rounds.iter().map(|r| r.submodule.as_deref());
     let first = named.next().flatten();
@@ -183,7 +162,6 @@ fn submodule_of(review: &Review) -> Result<Option<ProjectPath>> {
         .transpose()
 }
 
-/// The binary files commit `sha` changes (atm's task folder left out), as it changed its first parent.
 fn binaries_changed(vcs: &dyn VersionControl, sha: &str) -> Result<Vec<String>> {
     let commit = Rev::new(sha)?;
     let parent = Rev::new(&format!("{sha}^"))?;
@@ -196,8 +174,6 @@ fn binaries_changed(vcs: &dyn VersionControl, sha: &str) -> Result<Vec<String>> 
         .collect())
 }
 
-/// The files an older atm's round of picked commits (ATM-786) made: the round before's with its change applied, each
-/// binary file as the commit that changed it has it (ATM-1027: a stored change carries none).
 fn picked_files(
     review: &Review,
     old: &OldRound,
@@ -228,7 +204,6 @@ fn picked_files(
     Ok(made)
 }
 
-/// Round `old`'s version of the code, its round before's being `start`.
 fn version_of(
     legacy: &LegacyReview,
     old: &OldRound,
@@ -261,8 +236,6 @@ fn version_of(
             base: None,
             patch: stored()?,
         }),
-        // Its change was from the round before: taken again, whole, from the base to the files it made, so its binary
-        // files are in it
         RoundKind::Commits { base, commits, .. } => {
             let base = commit_of(review, base)?;
             let made = picked_files(review, old, commits, (start, &stored()?), vcs)?;
@@ -272,7 +245,6 @@ fn version_of(
             })
         }
     };
-    // A stored change that doesn't rebuild its files can't be shown: refused now, not when it is first viewed
     version.tree(vcs).map_err(|e| {
         refused(
             review,
@@ -282,7 +254,6 @@ fn version_of(
     Ok(version)
 }
 
-/// `patch` without the files git listed as binary, whose content it never held.
 pub(crate) fn without_binaries(patch: &str) -> String {
     let mut kept = String::with_capacity(patch.len());
     let mut section = String::new();
@@ -305,8 +276,6 @@ pub(crate) fn without_binaries(patch: &str) -> String {
     kept
 }
 
-/// The round a chain was made in: the round its anchor names, or, for one that names none (a poke, a comment on the
-/// review), the last round made before its first comment.
 fn made_in(code: &CodeReview, chain: &OldChain) -> RoundNumber {
     let rounds = code.rounds();
     if let Some(n) = chain.anchor.round.and_then(RoundNumber::new)
@@ -323,7 +292,6 @@ fn made_in(code: &CodeReview, chain: &OldChain) -> RoundNumber {
         .map_or(RoundNumber::FIRST, |r| r.content.number)
 }
 
-/// Each round side's files as git holds them, made once each; none for one git can't make.
 struct SideTrees<'a> {
     vcs: &'a dyn VersionControl,
     made: BTreeMap<(RoundNumber, bool), Option<VersionTree>>,
@@ -337,7 +305,6 @@ impl<'a> SideTrees<'a> {
         }
     }
 
-    /// Round `n`'s files on `side`: its own for the new side, where it starts for the old.
     fn side(&mut self, code: &CodeReview, n: RoundNumber, side: Side) -> Option<VersionTree> {
         let new = side == Side::New;
         let vcs = self.vcs;
@@ -359,7 +326,6 @@ pub(crate) fn path_of(old: &OldAnchor) -> Option<ProjectPath> {
     old.path.as_deref().and_then(|p| ProjectPath::parse(p).ok())
 }
 
-/// The first line of the text a chain quoted: what a live line is found by.
 pub(crate) fn quoted_line(old: &OldAnchor) -> String {
     old.quote
         .as_deref()
@@ -376,7 +342,6 @@ pub(crate) fn origin_of(old: &OldAnchor) -> Option<LineOrigin> {
     })
 }
 
-/// A code review's chain's anchor, made in round `made_in`.
 fn code_anchor(
     old: &OldAnchor,
     made_in: RoundNumber,
@@ -384,7 +349,6 @@ fn code_anchor(
     trees: &mut SideTrees,
     vcs: &dyn VersionControl,
 ) -> Anchor {
-    // A path that isn't one (a hand-edited file) can't be shown at a file: the review's, with its quote
     let Some(path) = path_of(old) else {
         return Anchor::Review;
     };
@@ -393,7 +357,6 @@ fn code_anchor(
     }
     let tree = trees.side(code, made_in, old.side);
     let Some((first, _)) = old.lines else {
-        // The file as that side's commit has it, else as it was first committed; never committed, it is live
         let commit = tree
             .as_ref()
             .and_then(VersionTree::commit)
@@ -436,8 +399,6 @@ fn code_anchor(
     })
 }
 
-/// A live review's chain's anchor: a committed line by its origin, a line not committed yet by its text, a whole file
-/// at the baseline.
 fn live_anchor(old: &OldAnchor, baseline: &CommitId) -> Anchor {
     let Some(path) = path_of(old) else {
         return Anchor::Review;
@@ -475,7 +436,6 @@ fn comment_of(old: &OldComment) -> Comment {
     }
 }
 
-/// An old chain as chains of one first comment each, at `anchor`.
 fn split(
     old: &OldChain,
     anchor: &Anchor,
@@ -493,7 +453,6 @@ fn split(
         .enumerate()
         .map(|(k, top)| {
             let mut replies: Vec<Comment> = top.all().skip(1).map(comment_of).collect();
-            // Oldest first; a stable sort keeps the order they were written in for replies of the same time
             replies.sort_by_key(|c| c.at);
             let resolved = top.resolved == Some(true) && !top.poke;
             Chain {

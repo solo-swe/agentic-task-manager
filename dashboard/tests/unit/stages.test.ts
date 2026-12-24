@@ -4,7 +4,6 @@ import { doneSections, hasStage, stageOf } from '../../src/lib/stages';
 import type { Task } from '../../src/lib/types';
 import { withKinds } from './views';
 
-/** A task as atm serves it: with its kind */
 const task = (id: string, fields: Partial<Task> = {}): Task =>
   withKinds([{ id, name: id, phase: 0, type: 'feature', description: '', status: 'done', ...fields } as Task])[0];
 const card = (t: Task): KanbanCard => ({ task: t, nextUp: false });
@@ -23,7 +22,6 @@ describe('stageOf', () => {
     expect(hasStage(task('A', { merged_at: '2026-04-01T00:00:00Z' }))).toBe(true);
   });
 
-  // ATM-680, ATM-719: atm's `derived.stage` is the task's, whatever its own fields say; no rule of the dashboard's
   it('is atm’s stage; one it doesn’t know, or none, is no stage', () => {
     const served = (stage: string | undefined, fields: Partial<Task> = {}) => {
       const t = task('A', fields);
@@ -53,7 +51,7 @@ describe('doneSections', () => {
       ['Merged', ['D']],
     ]);
     expect(sections[1].url).toBe('https://example.com/pr/7');
-    expect(sections[0].url).toBeUndefined(); // a javascript: URL is never a link (T-225)
+    expect(sections[0].url).toBeUndefined();
     expect(doneSections([card(task('B'))]).map((s) => s.id)).toEqual(['done']);
   });
 });

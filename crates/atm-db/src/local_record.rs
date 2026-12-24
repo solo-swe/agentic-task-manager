@@ -1,8 +1,3 @@
-//! A project's local record (ADR-017 §4, ATM-1079): what stays on the machine whatever store keeps the tasks. It holds
-//! the clone's working copies, the claims of each session there (ADR-013 C2, C3), and what was finished, waits or was
-//! decided in one working copy and isn't merged yet. It also holds when each hint was last shown. A change of the
-//! project writes it after the task store, under the store's lock, and writes nothing when either fails.
-
 use atm_common::{CoordinationRecord, MalformedValue, Result, Revision};
 
 use crate::jsongit::lock::Lock;

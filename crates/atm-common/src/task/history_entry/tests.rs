@@ -1,6 +1,3 @@
-//! A history entry's fields, typed: as written when they are what they should be, absent when missing or of another
-//! type, and the entry written in its fields' order.
-
 use serde_json::{Value, json};
 
 use super::HistoryEntry;
@@ -54,7 +51,6 @@ fn a_missing_field_or_one_of_another_type_reads_as_absent() {
         json!({}),
         json!({"from": 1, "to": null, "by": ["x"], "on": {}, "outcome": 3, "sprint": true, "at": 2.5, "reason": false}),
         json!({"sprint": "not $ a sprint"}),
-        // A text that isn't one of the field's words reads as absent too
         json!({"on": "nobody", "outcome": "later"}),
     ] {
         let e = entry(&stored);
@@ -81,7 +77,6 @@ fn only_an_entry_with_nothing_atm_reads_is_empty() {
     assert!(!entry(&json!({"reason": "r"})).is_empty());
 }
 
-/// A new entry's fields are written in the order the task file has always had them, whatever the history
 #[test]
 fn new_entries_are_written_in_the_task_files_order() {
     let (from, to) = (at("2026-01-01T00:00:00Z"), at("2026-01-02T00:00:00Z"));

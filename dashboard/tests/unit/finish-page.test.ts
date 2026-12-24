@@ -1,6 +1,4 @@
 // @vitest-environment node
-// build/finish-page.ts (T-428): the static adapter's page becomes the shipped one, with the plugin's version, the
-// favicon and the build ID over all of it. Its dev server fallback, on disk: finish-page.integration.test.ts
 import { describe, expect, it } from 'vitest';
 import { buildId } from '../../build/build-id';
 import { finishedPage } from '../../build/finish-page';

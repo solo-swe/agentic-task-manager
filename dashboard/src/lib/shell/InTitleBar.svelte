@@ -1,7 +1,4 @@
 <script lang="ts">
-  // A page's bar, or a part of it (ATM-830): up in the app's title bar in the tab-focused layout, moved there in one
-  // element that stays this page's (title-bar.svelte.ts); where it was elsewhere (the browser, the project-focused
-  // layout)
   import type { Snippet } from 'svelte';
   import { hostsPageBars, titleBar } from './title-bar.svelte';
 

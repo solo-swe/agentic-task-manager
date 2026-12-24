@@ -1,8 +1,3 @@
-//! The process's environment variables and the user's folders, as the code that reads them is given them (ATM-918):
-//! the process's own in atm, a map in the unit tests, so a rule that turns on a variable or a folder (which harness atm
-//! runs in, who acts, where atm keeps its state, `~` in a path) is tested with the values it is about rather than with
-//! whatever the test runner has set, and never reads or writes the user's (ATM-987).
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -75,7 +70,6 @@ impl Environment for FakeEnvironment {
 mod tests {
     use super::*;
 
-    /// A platform naming a home folder of its own, and nothing else
     struct Platform;
 
     impl Environment for Platform {
@@ -103,7 +97,6 @@ mod tests {
         assert_eq!(env.data_folder(), None, "never the user's");
     }
 
-    /// `HOME` first, else the platform's, else none
     #[test]
     fn the_home_folder_is_homes_else_the_platforms() {
         assert_eq!(

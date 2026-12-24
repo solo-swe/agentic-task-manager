@@ -1,6 +1,3 @@
-//! A reviewer's draft (ATM-612, ATM-1175), as it is shown to them: one of their comments in the review in the Draft
-//! state, the review store's like any other, shown to its author only until they publish it.
-
 use serde::{Deserialize, Serialize};
 
 use crate::Instant;

@@ -2,7 +2,6 @@ use atm_common::test_dir::TestDir;
 
 use super::*;
 
-/// Both backends keep the text a change gives, and nothing when it refuses
 fn keeps_and_refuses(store: &dyn UndoStore) {
     assert_eq!(store.text(), "");
     store.update(&mut |text| Ok(format!("{text}one"))).unwrap();
@@ -23,7 +22,6 @@ fn the_file_keeps_the_text_in_the_state_folder() {
         std::fs::read_to_string(home.join(UNDO_FILE)).unwrap(),
         "one,two"
     );
-    // Another store of the same folder reads what the first kept
     assert_eq!(FileUndoStore::at(&home).text(), "one,two");
 }
 

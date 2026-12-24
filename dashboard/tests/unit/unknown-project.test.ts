@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { unknownProject } from '../../src/lib/unknown-project';
 
-// ATM-1040 (docs/remote-projects-design.md §5.3): the page for a project the address names that the workspace doesn't
-// list, here or on another machine
 const machines = [{ id: 'box', name: 'Build box' }];
 
 describe('a project the page can’t show', () => {

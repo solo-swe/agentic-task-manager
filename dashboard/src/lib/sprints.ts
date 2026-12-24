@@ -1,9 +1,3 @@
-// Sprints (docs/sprints-and-releases-design.md), as atm serves them on their own route (ATM-720, ATM-1256: with the
-// tasks from an atm before API 4.4; lib/plan.ts): each sprint in the
-// project's order with its figures (done, total and percent by one rule, added, carried, the sprint review pending,
-// the days to its due date by the project's day), the backlog as `atm sprint list` counts it, and each task's sprint
-// (`derived.sprint`). An unmigrated project's phases come as the sprints `atm db migrate` would make (`fromPhases`,
-// read-only). The dashboard shows them; it counts none of it.
 import type { SprintView, SprintViews } from '$generated/api';
 import type { Task } from './types';
 

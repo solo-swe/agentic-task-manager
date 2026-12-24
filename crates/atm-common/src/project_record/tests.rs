@@ -1,6 +1,3 @@
-//! A project's record: what is one, how it is stored, and its settings and tasks read and changed in place. What the
-//! file holds that it doesn't read is the store's to keep (ATM-1191).
-
 use serde_json::{Value, json};
 
 use super::ProjectRecord;
@@ -61,7 +58,6 @@ fn what_the_task_list_holds_that_is_no_task_is_no_task() {
     assert_eq!(ids, ["T-1", "T-2"]);
 }
 
-/// The same record holding other tasks: its settings as they were
 #[test]
 fn a_record_holding_other_tasks_keeps_its_settings() {
     let read = record(json!({"meta": {"key": "ATM"}, "tasks": [{"id": "T-1"}]}));
@@ -137,7 +133,6 @@ fn tolerant_settings_replace_the_records_whole() {
 
 #[test]
 fn the_format_is_metas_and_the_legacy_one_without() {
-    // (meta, format, keys format)
     for (meta, format, keys) in [
         (json!({}), Some(1), false),
         (json!({"format": 1}), Some(1), false),

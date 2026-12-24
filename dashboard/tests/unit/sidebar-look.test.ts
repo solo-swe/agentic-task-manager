@@ -81,7 +81,6 @@ describe('a project’s name in a row or header (ATM-1091)', () => {
 });
 
 describe('tabs grouped by project (ATM-1091)', () => {
-  // A tab is `<project>:<n>`, or `-:<n>` for one of no project
   const projectOf = (tab: string) => (tab.startsWith('-') ? null : tab.split(':')[0]);
 
   it('groups in the order their first tab comes, each group’s tabs in theirs; none for no tabs', () => {
@@ -106,7 +105,6 @@ describe('tabs grouped by project (ATM-1091)', () => {
   });
 
   describe('a tab dropped', () => {
-    // As kept: a:1 b:1 a:2 c:1 · as shown: a:1 a:2 | b:1 | c:1
     const tabs = ['a:1', 'b:1', 'a:2', 'c:1'];
     const shown = groupedOrder(tabs, projectOf);
     const drop = (id: string, at: number, list = tabs) =>
@@ -114,36 +112,25 @@ describe('tabs grouped by project (ATM-1091)', () => {
 
     it('within its group: before the tab it lands above, as an index among the others', () => {
       expect(shown).toEqual(['a:1', 'a:2', 'b:1', 'c:1']);
-      // a:2 above a:1: before a:1
       expect(drop('a:2', 0)).toBe(0);
-      // a:1 below a:2, the end of its group: after a:2 (kept third, so second among the others)
       expect(drop('a:1', 2)).toBe(2);
     });
 
     it('inside another project’s group, or out of its own when the section has one: nowhere', () => {
-      // a:1 between b:1 and c:1: not its group's
       expect(drop('a:1', 3)).toBeNull();
-      // a:1 at the end, past c:1
       expect(drop('a:1', 4)).toBeNull();
       const two = ['b:1', 'b:2', 'a:1', 'c:1'];
-      // a:1 between b:1 and b:2, b's own group
       expect(drop('a:1', 1, two)).toBeNull();
-      // its own place: before a:2, as it is shown (b:1 a:2 c:1 without it, so second)
       expect(drop('a:1', 1)).toBe(1);
     });
 
     it('from the other section: into its project’s group there, or between groups when there is none', () => {
-      // a:9 comes from Pinned: into a's group, before a:2
       expect(drop('a:9', 1)).toBe(tabs.indexOf('a:2'));
-      // after a's group's last
       expect(drop('a:9', 2)).toBe(tabs.indexOf('a:2') + 1);
-      // into b's group: no
       expect(drop('a:9', 3)).toBeNull();
-      // d:1, whose project has no group here: between b and c, before c's first; at the end; at the start
       expect(drop('d:1', 3)).toBe(tabs.indexOf('c:1'));
       expect(drop('d:1', 4)).toBe(tabs.length);
       expect(drop('d:1', 0)).toBe(0);
-      // but not inside a's group
       expect(drop('d:1', 1)).toBeNull();
     });
 

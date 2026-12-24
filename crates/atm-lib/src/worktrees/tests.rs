@@ -1,7 +1,3 @@
-//! A project's working copies on the in-memory store playing a clone's main one: each other copy's tasks that differ
-//! from the main one's, as views worked out there, a copy of a task decided elsewhere left out, and which copy the
-//! board shows each task from.
-
 use atm_common::Task;
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
@@ -24,7 +20,6 @@ fn task(id: &str, status: &str) -> Value {
     json!({"id": id, "name": id, "status": status, "type": "feature"})
 }
 
-/// The main copy in `/repo` with `main`, and the other copies, each `(folder, tasks)`.
 fn project(main: &Value, others: &[(&str, Value)]) -> Project {
     let mut store = store(main).with_here("/repo", "main");
     for (folder, tasks) in others {
@@ -37,7 +32,6 @@ fn project(main: &Value, others: &[(&str, Value)]) -> Project {
     in_memory(store)
 }
 
-/// The project of `store`, opened in an atm in memory
 fn in_memory(store: MemoryStore) -> Project {
     MemoryRuntime::of(store).open("p1")
 }
@@ -91,7 +85,6 @@ fn a_copy_lists_only_the_tasks_that_differ_from_the_main_ones_as_views_from_ther
     assert_eq!(listed_task.task.status().unwrap(), "in_progress");
     let derived = listed_task.derived.as_ref().expect("worked out there");
     assert_eq!(derived.kind, Some(atm_common::Kind::Active));
-    // As served: the main copy as it is, the others with their tasks and those shown from them
     let served = json!(listed);
     assert_eq!(
         served[0],
@@ -116,7 +109,6 @@ fn a_task_in_a_copy_that_cant_be_read_as_a_project_is_listed_with_nothing_derive
     );
 }
 
-/// A task without an ID in a copy: listed with nothing derived (no view is its), and shown from nowhere
 #[test]
 fn a_task_without_an_id_in_a_copy_is_listed_with_nothing_derived() {
     let main = store(&json!([task("T-1", "todo")])).with_here("/repo", "main");
@@ -151,7 +143,6 @@ fn a_task_is_shown_from_the_copy_where_it_got_furthest_main_and_the_first_winnin
     let project = project(
         &main,
         &[
-            // T-1 behind main's; T-2 further; T-4 only in the copies
             (
                 "/wt/a",
                 json!([
@@ -160,7 +151,6 @@ fn a_task_is_shown_from_the_copy_where_it_got_furthest_main_and_the_first_winnin
                     task("T-4", "todo")
                 ]),
             ),
-            // T-2 further still; T-3 as far as main's, with another name; T-4 tied with the first copy's
             (
                 "/wt/b",
                 json!([task("T-2", "done"), {"id": "T-3", "name": "renamed", "status": "todo", "type": "feature"}, task("T-4", "todo")]),
@@ -181,9 +171,6 @@ fn a_task_is_shown_from_the_copy_where_it_got_furthest_main_and_the_first_winnin
     );
 }
 
-/// ATM-1242: the tasks route lists the board's tasks: each shown from where it got furthest, its view worked out there
-/// and saying where it is from, one only the copies have after the main one's; filtered, counted, paged and tallied
-/// as the main one's
 #[test]
 fn the_tasks_route_lists_each_task_from_where_it_got_furthest() {
     let main = json!([
@@ -249,7 +236,6 @@ fn the_tasks_route_lists_each_task_from_where_it_got_furthest() {
         facets["status"]["values"],
         json!([{"value": "done", "tasks": 1}, {"value": "in_progress", "tasks": 1}, {"value": "todo", "tasks": 2}])
     );
-    // The archive's list takes in no copy
     let archived = page(crate::query::Filters {
         archived: true,
         ..crate::query::Filters::default()

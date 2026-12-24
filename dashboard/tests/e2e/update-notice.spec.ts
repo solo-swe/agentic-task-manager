@@ -1,5 +1,3 @@
-// After a plugin update the server restarts with a new dashboard build; the open page offers a reload
-// (docs/multi-project-dashboard-proposal.md 3.3).
 import { expect, openDashboard, test } from './helpers';
 
 const pageBuild = (page: import('@playwright/test').Page) =>
@@ -29,7 +27,6 @@ test.describe('new version notice', () => {
     await openDashboard(page, tasksServer, 'standard');
     await expect(page.locator('#update-notice')).toHaveCount(1);
     await page.getByRole('button', { name: 'Not now' }).click();
-    // Each check asks the server's whoami; wait for its answer before looking
     const checked = () => page.waitForResponse((r) => r.url().endsWith('/__atm/whoami'));
     let answer = checked();
     await page.locator('#reload-btn').click();
@@ -47,8 +44,6 @@ test.describe('new version notice', () => {
     await expect(page.locator('#update-notice')).toHaveCount(1);
   });
 
-  // ATM-891: one line at the bottom, centered, in the theme's colors: the message names the version, an Update pill,
-  // What's new its release page, ×
   test('one line at the bottom: atm’s version, Update, What’s new to its release page, × @webkit', async ({
     page,
     tasksServer,
@@ -62,11 +57,9 @@ test.describe('new version notice', () => {
     const box = (await notice.boundingBox())!;
     const pill = (await notice.locator('#update-reload').boundingBox())!;
     const viewport = page.viewportSize()!;
-    // One line: no taller than its pill and its padding; centered, near the bottom
     expect(box.height).toBeLessThan(pill.height * 2);
     expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThanOrEqual(2);
     expect(viewport.height - (box.y + box.height)).toBeLessThan(80);
-    // The pill in the accent
     const colors = await notice.locator('#update-reload').evaluate((el) => {
       const probe = document.body.appendChild(document.createElement('div'));
       probe.style.background = 'var(--accent)';
@@ -85,7 +78,6 @@ test.describe('new version notice', () => {
     await expect(page.locator('#update-notice')).toHaveCount(0);
   });
 
-  // T-185: the sticky title bar used to cover the notice's bottom part
   for (const where of ['project', 'overview'] as const) {
     test(`is fully visible on the ${where} page, over everything and clear of the title bar`, async ({
       page,
@@ -97,13 +89,11 @@ test.describe('new version notice', () => {
       await expect(page.locator(where === 'overview' ? '#landing' : '#dashboard-title')).toBeVisible();
       const notice = page.locator('#update-notice');
       await expect(notice).toBeVisible();
-      // Scrolled, the title bar is at its most compact and the cards pass under the notice
       await page.mouse.wheel(0, 400);
 
       const check = await notice.evaluate((el) => {
         const box = el.getBoundingClientRect();
         const topbar = document.querySelector('.topbar')!.getBoundingClientRect();
-        // Along its middle line, in from each rounded end (a pill, ATM-891)
         const middle = box.top + box.height / 2;
         const corners = [
           [box.left + box.height / 2, middle],

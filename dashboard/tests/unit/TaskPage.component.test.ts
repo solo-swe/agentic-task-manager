@@ -6,12 +6,10 @@ import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 import { shown } from './task-detail.fakes';
 
-// Task text renders with the real CompMD, as in the details panel's tests
 vi.mock('../../src/lib/compmd', async (actual) => ({
   ...(await actual()),
   loadCompmd: (await import('./compmd.helpers')).realCompmd,
 }));
-// The task as atm answers it (ATM-1222), from what the test loaded
 const asked = vi.hoisted(() => [] as string[]);
 vi.mock('../../src/lib/task-detail', async (actual) => {
   const { fromLoaded } = await import('./task-detail.fakes');
@@ -21,7 +19,6 @@ vi.mock('../../src/lib/task-detail', async (actual) => {
   };
 });
 
-// ATM-805 (docs/tab-focused-layout-design.md §5.3): a task's own page, the details panel's content at the page's width
 describe('TaskPage', () => {
   beforeEach(() => {
     loadIntoDashboard(standard);
@@ -47,7 +44,6 @@ describe('TaskPage', () => {
     expect(page.querySelector('#detail-rail')).not.toBeNull();
     expect(page.querySelector('#detail-description')).not.toBeNull();
     expect(page.querySelector('.detail-close')).toBeNull();
-    // The panel isn't opened by it: the page is the task's place
     expect(dashboard.detailOpen).toBe(false);
   });
 
@@ -57,7 +53,6 @@ describe('TaskPage', () => {
     expect(page.querySelector('#task-page-missing')?.textContent).toContain('T-999');
   });
 
-  // ATM-1222: the task is atm's answer for its key, asked again with each change atm tells of
   it('reads its task from atm by the key, again with each change', async () => {
     await show('T-005');
     expect(asked).toEqual(['p1 T-005']);

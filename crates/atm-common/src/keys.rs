@@ -1,8 +1,3 @@
-//! Task keys (ADR-007): in a format-2 file a task is stored by its UUID (`id`) and shown by its key, the project's
-//! short name and the task's number (`ATM-527`). This module reads them: a task's key, the next number, the order by
-//! number, and [`resolve`], the one way a reference people or agents type (a key, a key with an earlier prefix, an
-//! alias, a UUID) becomes a task. A file from before task keys (format 1) has only IDs, matched exactly, as before.
-
 use std::borrow::Borrow;
 use std::cmp::Ordering;
 
@@ -37,8 +32,6 @@ pub fn key_of(record: &ProjectRecord, task: &Task) -> Option<TaskKey> {
     ))
 }
 
-/// Whether `prefix` is what a key of `record`'s collection has before its number, with the project's key `key`:
-/// `ATM` in the tasks, `ATM-IN` in the inbox, or there the infix alone (`IN-56`, as an older atm named an inbox item).
 fn is_prefix(record: &ProjectRecord, prefix: &str, key: &str) -> bool {
     match record.collection().key_infix() {
         None => prefix.eq_ignore_ascii_case(key),
@@ -147,7 +140,6 @@ pub struct TaskMatch<'a> {
     pub via: MatchKind,
 }
 
-/// `PREFIX-NUMBER` (`ATM-527`): the prefix and the number, or None when the text isn't one.
 fn split_key(reference: &str) -> Option<(&str, u64)> {
     let (prefix, digits) = reference.rsplit_once('-')?;
     if prefix.is_empty() || digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
@@ -160,8 +152,6 @@ fn tasks_of(record: &ProjectRecord) -> impl Iterator<Item = &Task> {
     record.tasks().iter()
 }
 
-/// The tasks matching `test`: the working ones, then the archived ones not also working (a task is in one or the
-/// other; a later archive entry wins, as a dict of them by ID has it).
 fn matching<'a, A: Borrow<Task>>(
     record: &'a ProjectRecord,
     archive: &'a [A],
@@ -236,7 +226,6 @@ pub fn resolve<'a, A: Borrow<Task>>(
     archive: &'a [A],
     reference: &str,
 ) -> Result<TaskMatch<'a>> {
-    // `~ATM-5`, as atm printed a provisional key before ADR-009, is `ATM-5`
     let reference = without_draft_mark(reference);
     let id_is = |t: &Task| t.id().is_some_and(|id| id.as_str() == reference);
     if !keys_format(record) {

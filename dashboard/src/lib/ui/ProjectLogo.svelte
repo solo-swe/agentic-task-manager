@@ -1,7 +1,4 @@
 <script lang="ts">
-  // A project's logo (p/<id>/logo, which api/projects lists), or its monogram: the initials on a color picked from
-  // its id. The box has its size from the start, so nothing moves while the image loads; an image that fails to load
-  // gives way to the monogram. Decorative: the project's name is always next to it.
   import { inApp } from '../api/http';
   import { imageSource } from '../api/images';
   import { ownProjectColor } from '../project-colors';
@@ -14,12 +11,10 @@
   }: {
     project: { id: string; name: string; logo?: string | null };
     size?: number;
-    /** The monogram's color where a page gives the project one (the All projects board's, ATM-795); else its own */
     color?: string | null;
   } = $props();
 
   let failed = $state<string | null>(null);
-  // In the atm app the logo comes through its commands, as a blob URL (api/images.ts); in the browser, as it is
   let loaded = $state<{ logo: string; source: string | null } | null>(null);
   $effect(() => {
     const logo = project.logo;

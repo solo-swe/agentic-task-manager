@@ -1,10 +1,3 @@
-// CompMD renders all Markdown the dashboard shows (docs/compmd-rendering-design.md): task text in the details panel,
-// and Help and What's new, which come with the plugin. Task text is untrusted: anyone who can change tasks.json wrote
-// it, so it is CompMD's sandbox that keeps it safe, as CompMD designs it: atm adds no filter of its own over what
-// CompMD renders. This module builds what CompMD is given (the frontmatter the dashboard puts in front of every text,
-// and the request, §3 and §3b), loads CompMD from atm serve's asset folder (§2), and ties the rendered text to the
-// project (its files, its tasks) and to the dashboard (its links).
-// Types only: the processor itself is in the module served from the asset folder, never in the dashboard's bundle
 import type { Request } from '@compmd/processor';
 import { version as compmdVersion } from 'virtual:atm-compmd';
 import type { Task } from './types';
@@ -53,8 +46,6 @@ export function frontmatter(withTask = true, own: Record<string, unknown> = {}):
   return `---\n${JSON.stringify({ ...own, md })}\n---\n`;
 }
 
-/** A YAML frontmatter at the start of a text (spec §2.1: `---` lines, a byte order mark ignored), its block and the
- * text after it */
 const FRONTMATTER_BLOCK = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
 const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
 
@@ -115,8 +106,6 @@ export function compmdRequest(
     now: now.toISOString(),
     tz: timeZone,
     host: task ? { task: taskData(task) } : {},
-    // Where each line was drawn, for a caller that reads the view's lines() (a diff's wrapped run, ATM-616); the
-    // text's lines then count from the frontmatter's first (FRONTMATTER_LINES before the text's own)
     ...(origins ? { origins: true } : {}),
   };
 }
@@ -139,8 +128,6 @@ export function documentRequest(
     now: now.toISOString(),
     tz: timeZone,
     host: {},
-    // Each node carries the source range it came from (spec §12.3): CompMD places each line of the text from it, for
-    // the gutter's line numbers (the view's lines(), T-406)
     origins: true,
   };
 }
@@ -188,7 +175,6 @@ export function legibleRows(rows: readonly GutterRow[], label: number): GutterRo
   const center = (r: GutterRow) => r.top + r.height / 2;
   const shown: GutterRow[] = [];
   for (const row of rows) {
-    // Pop the blank ones this text line would overlap; then it is shown if it clears what is left
     while (row.drawn && shown.length && !shown.at(-1)!.drawn && center(row) - center(shown.at(-1)!) < label)
       shown.pop();
     const last = shown.at(-1);
@@ -202,7 +188,6 @@ export function gutterRows(
   total: number,
   { top = 0, bottom, first: start = 1 }: { top?: number; bottom: number; first?: number },
 ): GutterRow[] {
-  // `first`: the lines numbered start there (a rendered diff's part, ATM-591), the document's first by default
   const placed = new Map<number, readonly LineRect[]>();
   for (const d of drawn) {
     const rects = d.rects.filter((r) => r.height > 0);
@@ -280,22 +265,17 @@ export type ModuleSource = (
  * serves the bundle, `/assets/compmd/<version>/compmd/`, which the page gives.
  */
 export function sandboxOptions(compmd: Pick<CompmdModule, 'sandbox'>, app = inApp) {
-  // A registry pack's built module is the one its resolve fetched and checked; the bundle's otherwise
   const modules: ModuleSource = (place) => fetchedModule(place) ?? compmd.sandbox.modules(place);
   return app
     ? { ...compmd.sandbox, modules, page: 'host' as const }
     : { ...compmd.sandbox, modules, origin: compmdAssetUrl('compmd/'), page: 'host' as const };
 }
 
-/** What `resolvePacks` gave for a text (@compmd/registry): its request with the fetched releases, and their modules */
 type PackResolution = { request: unknown; modules: (place: never) => { code: Blob } | undefined };
 
-/** Every resolve this page made, newest first: the sandbox is the page's one (ATM-646), and a module's place names
- * its pack's version, so any of them answers for it. Kept to the last RESOLVES_KEPT. */
 const resolves: PackResolution[] = [];
 const RESOLVES_KEPT = 50;
 
-/** A registry pack's module fetched by one of this page's resolves */
 function fetchedModule(place: ModulePlace) {
   for (const resolved of resolves) {
     const found = resolved.modules?.(place as never);
@@ -346,8 +326,6 @@ export interface FrontmatterSources {
 /** The most files a document is given beside itself: its data and the documents it imports, theirs too */
 export const DOCUMENT_FILES_MAX = 20;
 
-/** Whether a `from` names a file of the project: not a URL, a `host:` source or a pack's file (`@acme/kit/x.json`), and
- * not one written with an expression (`{{md.input.x}}`), which only the processor can resolve */
 const projectSource = (from: string) => !from.startsWith('@') && !from.includes('{{');
 
 /**
@@ -582,9 +560,6 @@ let loading: Promise<CompmdModule> | null = null;
  * until it is reloaded (R2).
  */
 export function loadCompmd(importer: (url: string) => Promise<unknown> = (url) => import(/* @vite-ignore */ url)) {
-  // Where the bundle is, as a host that serves it writes it on the page (@compmd/sandbox's README): CompMD's plugin
-  // does in the app; under atm serve, its asset folder. The runtime reads it as it loads, for the registry proxy
-  // (`compmd/registry/`, ATM-897) as for the frames
   if (!inApp) (globalThis as { __COMPMD__?: { origin: string } }).__COMPMD__ ??= { origin: compmdAssetUrl('compmd/') };
   loading ??= importer(compmdAssetUrl('compmd.js')).then(async (module) => {
     const compmd = module as CompmdModule;
@@ -644,8 +619,6 @@ export interface TaskLinks {
   open: (key: string, newTab: boolean) => void;
 }
 
-/** A task key as people write one: a project's key, a dash, a number (`ATM-12`; `~ATM-12` as an older atm printed it,
- * before ADR-009; `T-7`, an ID from before task keys); whether it names a task is `taskKnown`'s to say */
 const TASK_KEY = /~?\b[A-Z][A-Z0-9]{0,9}-\d+\b/g;
 
 /** The link a task key in a text is made (ATM-593), and the key back from one */
@@ -654,7 +627,6 @@ export function taskOfHref(href: string): string | null {
   return href.startsWith('#task=') ? safeDecode(href.slice('#task='.length)) || null : null;
 }
 
-/** A node of CompMD's expanded tree, as far as projectTree reads it (mdast's fields) */
 interface TreeNode {
   type: string;
   url?: string;
@@ -662,7 +634,6 @@ interface TreeNode {
   identifier?: string;
   value?: unknown;
   children?: TreeNode[];
-  /** Where it is in the source: a document's tree has it (T-406), task text's hasn't */
   origin?: { start?: { line?: number }; end?: { line?: number; column?: number } };
 }
 
@@ -672,13 +643,11 @@ export interface Block {
   to: number;
 }
 
-/** What a block's lines are, if the tree says (its `origin`; a block ending with a newline ends on the line before) */
 const spanOf = (node: TreeNode): Block | null => {
   const from = node.origin?.start?.line;
   if (typeof from !== 'number') return null;
   const end = node.origin?.end;
   let to = typeof end?.line === 'number' && end.line >= from ? end.line : from;
-  // An end at the very start of a line (a list takes its last newline) is the end of the line before
   if (to > from && (end?.column === 0 || end?.column === 1)) to -= 1;
   return { from, to };
 };
@@ -735,7 +704,6 @@ export function safeDecode(text: string): string | null {
  */
 export function projectTree<T>(tree: T, { docLink, taskKnown }: ProjectLinks = {}): T {
   const root = tree as TreeNode;
-  /** A text's task keys that name a task the page knows, as links to it; the rest as it was (ATM-593) */
   const withKeys = (node: TreeNode): TreeNode[] => {
     const text = String(node.value ?? '');
     if (!taskKnown || !TASK_KEY.test(text)) return [node];
@@ -753,7 +721,6 @@ export function projectTree<T>(tree: T, { docLink, taskKnown }: ProjectLinks = {
     if (at < text.length) parts.push({ type: 'text', value: text.slice(at) });
     return parts;
   };
-  /** `inLink`: inside a link already, where a key stays text */
   const visit = (node: TreeNode, inLink = false): TreeNode[] => {
     switch (node.type) {
       case 'text':
@@ -781,8 +748,6 @@ export function dashboardAddress(href: string, page: string = location.href): st
   } catch {
     return null;
   }
-  // The page's own scheme and host (ATM-788): http(s) under atm serve, and the app's page on its own, tauri://localhost
-  // on macOS (http://tauri.localhost on Windows), whose `origin` WebKit makes opaque, so they are compared, not it
   if (!/^(https?|tauri):$/.test(url.protocol) || url.protocol !== here.protocol || url.host !== here.host) return null;
   return isPagePath(url.pathname) ? addressOf(url) : null;
 }
@@ -792,7 +757,6 @@ export function dashboardAddress(href: string, page: string = location.href): st
  * in a new tab, without access to this page; `#` links and links to the dashboard itself stay, to open here.
  */
 export function externalLinks(root: ParentNode) {
-  // An image map's area and a diagram's SVG link too (ATM-676)
   for (const a of root.querySelectorAll(LINK_SELECTOR)) {
     const href = hrefOf(a);
     if (href.startsWith('#') || dashboardAddress(href) !== null) continue;

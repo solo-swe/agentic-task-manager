@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { FieldClash, ProjectClashes } from '$generated/api';
 import { clashesOf, loadClashes, valueText } from '../../src/lib/clashes';
 
-// A project's clashes (lib/clashes.ts, ATM-1233): atm's route, faked by the fetch given, and how a value reads
 const clash = (id: string, task: string): FieldClash => ({ id, task, field: 'name', kept: 'kept', sides: [] });
 const answer: ProjectClashes = { clashes: [clash('c1', 'T-1'), clash('c2', 'T-2'), clash('c3', 'T-1')] };
 

@@ -1,8 +1,3 @@
-//! An atm of memory parts (ADR-013 §5), what a front end's unit tests run on: its workspaces in memory, listing
-//! projects in memory (`memory:` addresses) or in a test's own folders, on a fixed clock, in an empty environment,
-//! among fake processes (none running unless a test gives them), asking a scripted git who runs atm,
-//! its state folder one that exists only when a test gives it.
-
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -25,22 +20,17 @@ use crate::schemes::{MemoryProject, MemoryScheme};
 use crate::workspaces::Member;
 use crate::{AtmConfig, AtmRuntime, Project, Workspaces};
 
-/// When each listed project joined its workspace: 2026-05-01T08:00:00Z
 const JOINED: Instant = Instant::from_unix_seconds(1_777_622_400);
 
-/// A project a workspace lists: in memory, or in a folder (for what is read from its working copy).
 #[derive(Clone)]
 enum ListedProject {
     Memory(MemoryProject),
     Folder(PathBuf),
 }
 
-/// Where an atm of memory parts keeps its workspaces.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WorkspaceStorage {
-    /// In memory, listing the projects it was given.
     Memory,
-    /// In the files of its state folder, as atm keeps them: none listed until something adds one.
     StateFolder,
 }
 
@@ -50,25 +40,16 @@ pub struct MemoryRuntime {
     listed: Vec<(WorkspaceId, Vec<(ProjectId, ListedProject)>)>,
     workspace_storage: WorkspaceStorage,
     state: PathBuf,
-    /// Its clock, shared by every runtime it builds, so a test moves their time together
     clock: Arc<FixedClock>,
     environment: FakeEnvironment,
     processes: Arc<FakeProcesses>,
-    /// The git it asks who runs atm: answering nothing unless a test scripts it
     git: Arc<ScriptedGit>,
-    /// The user's customization, shared by every runtime it builds, so one sees what another changed
     customization: Arc<MemoryCustomizationStore>,
-    /// The user's undo list, shared by every runtime it builds, so a later command undoes an earlier one's change
     undo: Arc<atm_db::MemoryUndoStore>,
-    /// What its agents' review watches keep, shared by every runtime it builds
     watches: Arc<MemoryWatchStore>,
-    /// Its user's dashboard server's record, shared by every runtime it builds
     server_record: Arc<MemoryServerRecordStore>,
-    /// Its user's machines, shared by every runtime it builds
     machines: Arc<MemoryMachineStore>,
-    /// How their connections open: none can be reached unless a test gives one
     opener: Arc<FakeLinkOpener>,
-    /// Their connections, opened by `opener` and shared by every runtime it builds
     links: Arc<MachineLinks>,
 }
 
@@ -91,7 +72,6 @@ impl Default for MemoryRuntime {
             links: Arc::new(MachineLinks::new(Arc::new(FakeLinkOpener::default()))),
         }
         .reaching(FakeLinkOpener::default())
-        // (the first opener and links only fill the fields `reaching` sets)
     }
 }
 
@@ -362,7 +342,6 @@ impl MemoryRuntime {
             WorkspaceStorage::StateFolder => AtmRuntime::of(config),
         };
         let git = Git::of(Arc::clone(&self.git) as Arc<dyn atm_fs::git::GitCommands>);
-        // A project in a folder opens its store as a front end's would (ATM-1181), on the scripted git
         let stores = crate::stores::register_known_stores(atm_db::StoreRegistry::default(), &git);
         runtime
             .with_clock(Arc::clone(&self.clock) as Arc<dyn atm_common::Clock>)

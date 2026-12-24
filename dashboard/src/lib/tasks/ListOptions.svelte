@@ -1,5 +1,4 @@
 <script lang="ts">
-  // The List's options (T-323): its groups and its order. In the scope bar, or above the list without sprints
   import type { ListSort } from '../filters';
   import type { ListGroupBy } from '../list-groups';
   import { dashboard } from '../state.svelte';
@@ -7,7 +6,6 @@
 
   const groupBy = $derived(dashboard.listGroups);
   const severalSprints = $derived(dashboard.scope.kind === 'all' || dashboard.scope.kind === 'several');
-  // As atm's tally offers them (ATM-1221)
   const anyLabel = $derived(dashboard.offered.label.length > 0);
   const anyComponent = $derived(dashboard.offered.component.length > 0);
 </script>

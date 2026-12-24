@@ -1,6 +1,3 @@
-// The atm app's menus (T-512, docs/app-desktop-ui-design.md §6): defined once in the app (app/src-tauri/src/menu.rs);
-// an item sends the window in front an action on its channel, and the page does what the same control does
-// (lib/menu-actions.ts). The page reports what the menu shows checked. Each command acts on the calling window.
 import { Channel, invoke } from '@tauri-apps/api/core';
 
 /** What a menu item asks for (the app's `MenuAction`) */
@@ -13,9 +10,7 @@ export type MenuAction =
         | 'connect_agents'
         | 'new_window'
         | 'close_tab'
-        // ATM-889: the tab closed last, opened again (⇧⌘T)
         | 'reopen_closed_tab'
-        // ATM-1173: the quick add, also what its system-wide shortcut sends
         | 'quick_add'
         | 'copy_link'
         | 'find'
@@ -32,7 +27,6 @@ export type MenuAction =
         | 'back'
         | 'forward'
         | 'overview'
-        // The Workspaces menu (ATM-846)
         | 'next_workspace'
         | 'previous_workspace'
         | 'configure_workspaces'

@@ -1,5 +1,3 @@
-//! The commands' unit tests: each command's mapping to atm-lib, with a faked store's subscription.
-
 use super::*;
 use atm_common::search::SearchText;
 use atm_common::task_page::{ListCount, PageSize, TaskOrder, TaskPage};
@@ -10,15 +8,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::ipc::Channel;
 
-/// A store's subscription, faked: it keeps the callback it was given, for the test to call as a change would, and
-/// says when it was dropped (the subscription ended).
 #[derive(Default)]
 struct FakeStore {
     told: Arc<Mutex<Vec<OnChange>>>,
     ended: Arc<AtomicBool>,
 }
 
-/// Set when the subscription holding it is dropped.
 struct DropSignal(Arc<AtomicBool>);
 
 impl Drop for DropSignal {
@@ -33,7 +28,6 @@ impl FakeStore {
         Subscription::new(DropSignal(self.ended.clone()))
     }
 
-    /// The store says its data changed.
     fn change(&self) {
         for told in self.told.lock().expect("the fake's lock").iter() {
             told();
@@ -45,7 +39,6 @@ impl FakeStore {
     }
 }
 
-/// A channel that hands what it is sent to the returned receiver.
 pub(super) fn recorded<T: tauri::ipc::IpcResponse>() -> (
     Channel<T>,
     std::sync::mpsc::Receiver<tauri::ipc::InvokeResponseBody>,
@@ -65,7 +58,6 @@ pub(super) fn json_of(body: tauri::ipc::InvokeResponseBody) -> Value {
     serde_json::from_str(&text).expect("json")
 }
 
-/// A mock app whose state is `atm`'s workspaces: what a command is given as the page calls it (`app.state()`)
 pub(super) fn app_on(
     atm: &atm_lib::runtime::MemoryRuntime,
 ) -> tauri::App<tauri::test::MockRuntime> {
@@ -75,12 +67,10 @@ pub(super) fn app_on(
         .expect("the mock app")
 }
 
-/// An answer as the JSON the page receives
 pub(super) fn as_json(value: &impl serde::Serialize) -> Value {
     serde_json::to_value(value).expect("JSON")
 }
 
-/// Task data in memory: `tasks` and the settings `meta`
 pub(super) fn tasks_with(tasks: &Value, meta: &Value) -> atm_lib::MemoryStore {
     let tasks = tasks
         .as_array()
@@ -92,18 +82,14 @@ pub(super) fn tasks_with(tasks: &Value, meta: &Value) -> atm_lib::MemoryStore {
     atm_lib::MemoryStore::new(tasks, Vec::new(), &meta).expect("task data")
 }
 
-/// `id` as a workspace's ID, which a test gives as a valid one
 pub(super) fn workspace_id(id: &str) -> atm_common::WorkspaceId {
     atm_common::WorkspaceId::parse(id).expect("a workspace ID")
 }
 
-/// `id` as a project's ID, which a test gives as a valid one
 pub(super) fn project_id(id: &str) -> atm_common::ProjectId {
     atm_common::ProjectId::parse(id).expect("a project ID")
 }
 
-/// Its workspaces (an atm of memory parts) and the user's folders are never read by these tests: the subscriptions are
-/// fakes
 fn state() -> AppState {
     AppState::new(atm_lib::runtime::MemoryRuntime::default().workspaces())
 }
@@ -141,7 +127,6 @@ fn a_subscription_sends_its_message_on_each_change_until_it_ends() {
     assert!(store.ended(), "unsubscribing drops atm-lib's subscription");
 }
 
-/// A workspace's subscription says only the workspace: `project` is there, as `null`
 #[test]
 fn a_workspaces_message_names_no_project() {
     assert_eq!(
@@ -183,7 +168,6 @@ fn each_subscription_has_its_own_id() {
     assert_eq!(ids, [1, 2, 3]);
 }
 
-/// T-511: a window ends only its own subscriptions, each once; an ID never given ends nothing
 #[test]
 fn only_its_own_window_ends_a_subscription_and_only_once() {
     let state = state();
@@ -203,8 +187,6 @@ fn only_its_own_window_ends_a_subscription_and_only_once() {
     assert!(!state.unwatch("main", id));
 }
 
-/// T-506, T-511: a page that reloads, or a window that closes, leaves its subscriptions behind; they end, and
-/// another window's stay
 #[test]
 fn a_window_loading_again_or_closing_ends_its_own_subscriptions() {
     let state = state();
@@ -225,7 +207,6 @@ fn a_window_loading_again_or_closing_ends_its_own_subscriptions() {
     assert!(main_store.ended());
     assert!(mains.iter().all(|id| !state.unwatch("main", *id)));
     assert_eq!(state.unwatch_window("main"), 0);
-    // The other window's is still there, until it closes
     assert!(!other_store.ended());
     state.focused("window-1");
     assert_eq!(state.front().as_deref(), Some("window-1"));
@@ -235,7 +216,6 @@ fn a_window_loading_again_or_closing_ends_its_own_subscriptions() {
     assert_eq!(state.front(), None);
 }
 
-/// A closed window's links and menu go with it: nothing waits for it, its menu shows nothing checked
 #[test]
 fn a_closed_windows_links_and_menu_are_forgotten() {
     let state = state();
@@ -272,7 +252,6 @@ fn new_windows_are_numbered_and_never_reuse_a_label() {
     assert_eq!(state.new_window_label(), "window-3");
 }
 
-/// Each of atm's error kinds is the UI's, with its message, tagged as the page matches on it
 #[test]
 fn errors_keep_their_kind_and_message() {
     use atm_common::Error as E;
@@ -320,7 +299,6 @@ fn errors_keep_their_kind_and_message() {
     }
 }
 
-/// What the window, a file or JSON fail at is a failure, with what they said
 #[test]
 fn a_window_file_or_json_error_is_a_failure_with_its_message() {
     assert_eq!(
@@ -336,8 +314,6 @@ fn a_window_file_or_json_error_is_a_failure_with_its_message() {
     assert_eq!(AppError::from(json), AppError::Failed(said));
 }
 
-/// The page's task filters are `atm task list`'s: each named as the REST route's query parameter (`type`, not
-/// `type_`), each handed on to atm-lib as it came
 #[test]
 fn task_filters_reach_atm_lib_as_the_page_sends_them() {
     let filters: TaskFilters = serde_json::from_value(json!({
@@ -349,7 +325,6 @@ fn task_filters_reach_atm_lib_as_the_page_sends_them() {
     .expect("the page's filters");
     let lib = Filters::try_from(filters).expect("a search");
     assert_eq!(lib.search.as_ref().map(SearchText::as_str), Some("config*"));
-    // The page (ATM-1220)
     assert_eq!(
         lib.page,
         TaskPage {
@@ -377,7 +352,6 @@ fn task_filters_reach_atm_lib_as_the_page_sends_them() {
     );
 }
 
-/// What the page leaves out keeps everything
 #[test]
 fn no_filters_filter_nothing() {
     for blank in [json!({}), json!({"search": null}), json!({"search": "  "})] {
@@ -416,7 +390,6 @@ fn review_filters_reach_atm_lib_as_the_page_sends_them() {
     assert_eq!(lib.branch.as_deref(), Some("dev/x"));
 }
 
-/// A text that isn't a search is refused with what is wrong with it, before anything is read (ATM-1214)
 #[test]
 fn a_search_that_isnt_one_is_refused() {
     let filters: TaskFilters =
@@ -428,8 +401,6 @@ fn a_search_that_isnt_one_is_refused() {
     );
 }
 
-/// A page size out of 0 to 1,000 is refused before anything is read (ATM-1220); a page of none is the project's load
-/// (ATM-1218)
 #[test]
 fn a_page_size_out_of_its_range_is_refused() {
     let filters: TaskFilters =
@@ -445,7 +416,6 @@ fn a_page_size_out_of_its_range_is_refused() {
     assert_eq!(page.size.map(PageSize::get), Some(0));
 }
 
-/// A filter of the wrong shape is refused before any command runs (Tauri's deserializing)
 #[test]
 fn a_filter_of_the_wrong_shape_is_refused() {
     for wrong in [
@@ -462,7 +432,6 @@ fn a_filter_of_the_wrong_shape_is_refused() {
     }
 }
 
-/// A file's answer, as the page's `api/images.ts` reads it
 #[test]
 fn a_file_is_its_content_type_and_bytes() {
     let file = FileData {
@@ -475,8 +444,6 @@ fn a_file_is_its_content_type_and_bytes() {
     );
 }
 
-/// ATM-768: a reload's tag is what its answer depends on, hashed as atm serve's `ETag`; the body is worked out only
-/// when the page's tag isn't it
 #[test]
 fn a_reload_answers_its_body_unless_the_page_has_it() {
     let parts = json!(["claims", [1, 2], []]);
@@ -485,16 +452,13 @@ fn a_reload_answers_its_body_unless_the_page_has_it() {
         worked.set(worked.get() + 1);
         Ok(json!({"claims": []}))
     };
-    // None known: the body, and its tag (16 hex digits, quoted)
     let first = ReloadAnswer::of(None, &parts, body).expect("an answer");
     assert_eq!(first.body, Some(json!({"claims": []})));
     let digest = atm_common::sha1::sha1_hex(atm_common::json_text::to_json(&parts).as_bytes());
     assert_eq!(first.tag, format!("\"{}\"", &digest[..16]));
-    // Its tag known: no body, and it wasn't worked out
     let again = ReloadAnswer::of(Some(&first.tag), &parts, body).expect("an answer");
     assert_eq!((again.tag.as_str(), again.body), (first.tag.as_str(), None));
     assert_eq!(worked.get(), 1);
-    // A stale tag, or one unquoted: the body
     for stale in ["\"0000000000000000\"", first.tag.trim_matches('"'), ""] {
         assert!(
             ReloadAnswer::of(Some(stale), &parts, body)
@@ -504,7 +468,6 @@ fn a_reload_answers_its_body_unless_the_page_has_it() {
             "{stale}"
         );
     }
-    // Other parts, another tag; the same parts, the same tag
     assert_ne!(
         ReloadAnswer::of(None, &json!(["claims", [1, 3], []]), body)
             .expect("an answer")
@@ -515,14 +478,12 @@ fn a_reload_answers_its_body_unless_the_page_has_it() {
         ReloadAnswer::of(None, &parts, body).expect("an answer").tag,
         first.tag
     );
-    // The body's error is the answer's, unless the page has it
     let failing = || Err::<Value, _>(AppError::NotFound("gone".into()));
     assert!(matches!(
         ReloadAnswer::of(None, &parts, failing),
         Err(AppError::NotFound(_))
     ));
     assert!(ReloadAnswer::of(Some(&first.tag), &parts, failing).is_ok());
-    // As the page reads it: the tag, and the body or null
     assert_eq!(
         serde_json::to_value(ReloadAnswer::of(Some(&first.tag), &parts, body).expect("an answer"))
             .expect("json"),

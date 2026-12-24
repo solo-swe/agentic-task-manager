@@ -1,6 +1,3 @@
-// atm's answer for one task (ATM-1222, the details' read), faked from the fixture the test loaded: the task, the
-// archive's too, and the tasks of the project it links, as atm-lib's `task_detail` finds them (its own tests have
-// its rules). A component test mocks `loadTaskDetail` with `fromLoaded`, and awaits `shown()` after opening a task.
 import type { TaskLink } from '$generated/api';
 import { flushSync, tick } from 'svelte';
 import { parseRef } from '../../src/lib/keys';
@@ -10,8 +7,6 @@ import type { Task } from '../../src/lib/types';
 import { kindOf } from '../../src/lib/vocab';
 import { fixtureArchive, fixtureTasks } from './components.helpers';
 
-/** The task of `tasks` a reference names, as atm resolves one (its own tests have the rules): its ID, its key or an
- * alias, any case, `~` before a key dropped */
 function named(ref: string, tasks: readonly Task[]): Task | undefined {
   const text = ref
     .trim()

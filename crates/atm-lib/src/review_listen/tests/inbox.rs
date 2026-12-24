@@ -1,5 +1,3 @@
-//! The inbox's line on every command (ATM-708).
-
 use atm_common::review_watch::{WatchCursor, WatchReader};
 use atm_db::{MemoryWatchStore, WatchKey, WatchStore};
 
@@ -12,8 +10,6 @@ fn me() -> WatchKey {
     }
 }
 
-/// ATM-708: the inbox's first read starts where the watch's cursor is (what was told before the inbox existed counts as
-/// read, once) and keeps that at once; later reads start at its own
 #[test]
 fn the_inbox_starts_at_the_watchs_cursor_once_then_at_its_own() {
     let watches = MemoryWatchStore::default();
@@ -44,7 +40,6 @@ fn the_inbox_starts_at_the_watchs_cursor_once_then_at_its_own() {
         watches.cursor(&me(), WatchReader::Inbox).is_some(),
         "kept at once"
     );
-    // The watch moves on: the inbox still starts at its own, written now
     let mut more: HashSet<String> = ["r1/later".to_string()].into();
     save_cursor(
         &watches,
@@ -59,7 +54,6 @@ fn the_inbox_starts_at_the_watchs_cursor_once_then_at_its_own() {
     assert_eq!(since, Some(now - CHANGED_SLACK));
 }
 
-/// Reviews that can't be read once the inbox has a cursor: the error comes back, and the cursor is kept as it was
 #[test]
 fn reviews_that_cant_be_read_fail_the_inbox() {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -87,8 +81,6 @@ fn reviews_that_cant_be_read_fail_the_inbox() {
     assert_eq!(error.to_string(), "the reviews can't be read");
 }
 
-/// A cursor read from when it was written (an older atm's, as its store says), a little before; one whose time no
-/// one knows, from the start. With none, the inbox starts from now
 #[test]
 fn a_cursor_is_read_from_a_little_before_it_was_written_and_with_none_the_inbox_starts_now() {
     let now = atm_common::Instant::parse("2026-11-17T11:00:00Z").unwrap();
@@ -98,7 +90,6 @@ fn a_cursor_is_read_from_a_little_before_it_was_written_and_with_none_the_inbox_
     };
     assert_eq!(written_at(&written), Some(now - CHANGED_SLACK));
     assert_eq!(written_at(&WatchCursor::default()), None);
-    // From now: the reviews of a store with none, and its cursor written at now
     let watches = MemoryWatchStore::default();
     let store = crate::ReviewMemoryStore::default();
     let (seen, _, since) = inbox_start(&store, &watches, &me(), now).unwrap();
@@ -108,7 +99,6 @@ fn a_cursor_is_read_from_a_little_before_it_was_written_and_with_none_the_inbox_
     assert_eq!(kept.written, Some(now));
 }
 
-/// ATM-708: the line every command prints while something is unread
 #[test]
 fn the_unread_line_names_the_first_three_and_counts_the_rest_and_is_none_without_any() {
     let ana = comment("c1", "Ana", "");

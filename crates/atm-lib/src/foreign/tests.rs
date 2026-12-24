@@ -1,7 +1,3 @@
-//! Other projects' tasks, among those the workspaces of an atm in memory list (ADR-013 §5): found, missing,
-//! unregistered, archived, of a key two projects share; the cache of them (T-553), fresh in one long-lived process, read
-//! again only when a project changed. Each test has its own runtime, so its own cache.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,7 +13,6 @@ use crate::runtime::MemoryRuntime;
 
 const API: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
 const POST: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8b01";
-/// A task neither project has
 const NONE: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8c99";
 
 fn as_task(value: Value) -> Task {
@@ -33,22 +28,18 @@ fn store(meta: &Value, tasks: Vec<Value>) -> MemoryStore {
     .unwrap()
 }
 
-/// Project B's settings: `meta.id` `b-id`, named atm, keyed ATM
 fn b_meta() -> Value {
     json!({"id": "b-id", "project": "atm", "format": 2, "key": "ATM", "next_number": 2})
 }
 
-/// B's one task, ATM-1, the API, in `status`
 fn the_api(status: &str) -> Value {
     json!({"id": API, "number": 1, "key_final": true, "name": "the API", "status": status})
 }
 
-/// Project B's task data: ATM-1 in progress
 fn b() -> MemoryStore {
     store(&b_meta(), vec![the_api("in_progress")])
 }
 
-/// Project A's task data: LFB-1 depends on B's ATM-1
 fn a() -> MemoryStore {
     let task = json!({"id": POST, "number": 1, "key_final": true, "name": "a post", "status": "todo",
         "dependencies": [reference().to_string()]});
@@ -58,27 +49,22 @@ fn a() -> MemoryStore {
     )
 }
 
-/// The atm each test starts from: `default` lists A as `p1` and B as `atm`
 fn scene() -> MemoryRuntime {
     MemoryRuntime::of(a()).listing("default", "atm", b())
 }
 
-/// The project whose `meta.id` is `id`
 fn uid(id: &str) -> ProjectUid {
     ProjectUid::parse(id).unwrap()
 }
 
-/// B's ATM-1, as A names it
 fn reference() -> ForeignReference {
     ForeignReference::of(&uid("b-id"), &tid(API)).unwrap()
 }
 
-/// The task ID `id`
 fn tid(id: &str) -> TaskId {
     TaskId::parse(id).unwrap()
 }
 
-/// A registered project named `name` (its key or its ID)
 fn project_named(name: &str) -> ProjectReference {
     ProjectReference::parse(name).unwrap()
 }
@@ -87,12 +73,10 @@ fn address(name: &str) -> ProjectAddress {
     ProjectAddress::parse(&format!("memory:{name}")).unwrap()
 }
 
-/// The project the runtime lists as `name` (`<workspace>.<id>`), opened by it as a front end opens it
 fn open(runtime: &AtmRuntime, name: &str) -> Project {
     runtime.open_project(&address(name)).unwrap()
 }
 
-/// Change B's tasks as another process would: `edit` given its working tasks and its archive
 fn change_b(runtime: &AtmRuntime, edit: impl Fn(&mut Vec<Task>, &mut Vec<Task>)) {
     open(runtime, "default.atm")
         .change(|work| {
@@ -106,14 +90,12 @@ fn change_b(runtime: &AtmRuntime, edit: impl Fn(&mut Vec<Task>, &mut Vec<Task>))
         .unwrap();
 }
 
-/// B's ATM-1 put in `status`
 fn set_b(runtime: &AtmRuntime, status: &str) {
     change_b(runtime, |working, _| {
         working[0] = as_task(the_api(status));
     });
 }
 
-/// B's listing in `default` removed
 fn unregister_b(runtime: &AtmRuntime) {
     runtime
         .workspaces()
@@ -124,7 +106,6 @@ fn unregister_b(runtime: &AtmRuntime) {
         .unwrap();
 }
 
-/// How many times `cache` read the project listed at `at`
 fn reads(cache: &ForeignProjectCache, at: &ProjectAddress) -> u64 {
     cache.lock().projects.get(at).map_or(0, |e| e.reads)
 }
@@ -170,7 +151,6 @@ fn another_projects_task_is_served_as_found_missing_or_unregistered_in_its_order
             r#""name":"the API","status":"done","archived":true,"kind":"done","key":"ATM-1","ambiguous":false}"#
         )
     );
-    // Without a kind or a key, neither is served, nor whether the key is ambiguous
     let plain = ForeignTaskFacts {
         kind: None,
         key: None,
@@ -246,21 +226,17 @@ fn a_change_in_the_other_project_is_seen_by_the_rules_and_the_display_without_a_
     assert_eq!(after["foreign"][&shown]["kind"], json!("done"));
 }
 
-/// ATM-667's one rule, there: an archived task is finished, done unless skipped; a skipped one is met only as a done
-/// task's duplicate
 #[test]
 fn another_projects_archived_or_skipped_task_meets_a_dependency_as_it_would_there() {
     let runtime = scene().runtime();
     let met = |runtime: &AtmRuntime| status(runtime, &reference()).map(|d| d.met);
     set_b(&runtime, "skipped");
     assert_eq!(met(&runtime), Some(false));
-    // Archived: finished, so met, though in progress when archived (an older vocabulary's)
     change_b(&runtime, |working, archive| {
         working.remove(0);
         archive.push(as_task(the_api("in_progress")));
     });
     assert_eq!(met(&runtime), Some(true));
-    // A skipped duplicate of a done task there: met
     let dup = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a02";
     change_b(&runtime, |working, _| {
         working.push(as_task(json!({"id": dup, "number": 2, "status": "skipped",
@@ -274,7 +250,6 @@ fn another_projects_archived_or_skipped_task_meets_a_dependency_as_it_would_ther
         .map(|d| d.met),
         Some(true)
     );
-    // Archived skipped: not met
     change_b(&runtime, |_, archive| {
         archive[0] = as_task(the_api("skipped"));
     });
@@ -285,7 +260,6 @@ fn another_projects_archived_or_skipped_task_meets_a_dependency_as_it_would_ther
 fn an_unchanged_project_is_not_read_again_until_it_expires() {
     let runtime = scene().runtime();
     let b = address("default.atm");
-    // The runtime's own, through the lookups: read once while its stamp is unchanged
     for _ in 0..3 {
         assert!(status(&runtime, &reference()).is_some());
         assert!(
@@ -298,13 +272,11 @@ fn an_unchanged_project_is_not_read_again_until_it_expires() {
     assert_eq!(reads(runtime.foreign_cache(), &b), 1);
     let version = version(&runtime, &[uid("b-id")]);
 
-    // Fresh, unchanged: the same snapshot
     let fresh = ForeignProjectCache::new(FRESH_FOR);
     let first = fresh.snapshot(&runtime, &b).unwrap();
     assert!(Arc::ptr_eq(&first, &fresh.snapshot(&runtime, &b).unwrap()));
     assert_eq!(reads(&fresh, &b), 1);
 
-    // Expired: read again, though its data is the same, so what was worked out from it stands
     let expiring = ForeignProjectCache::new(Duration::ZERO);
     let first = expiring.snapshot(&runtime, &b).unwrap();
     assert!(Arc::ptr_eq(
@@ -313,7 +285,6 @@ fn an_unchanged_project_is_not_read_again_until_it_expires() {
     ));
     assert_eq!(reads(&expiring, &b), 2);
 
-    // Changed: read again, a new version
     set_b(&runtime, "done");
     let changed = fresh.snapshot(&runtime, &b).unwrap();
     assert!(!Arc::ptr_eq(&first, &changed));
@@ -340,7 +311,6 @@ fn a_project_removed_from_the_workspaces_is_unregistered_on_the_next_use() {
     );
 }
 
-/// A folder a workspace lists that is gone can't be opened: unregistered on the next use
 #[test]
 fn a_listed_project_whose_folder_is_gone_is_unregistered_on_the_next_use() {
     let dir = TestDir::new();
@@ -354,8 +324,6 @@ fn a_listed_project_whose_folder_is_gone_is_unregistered_on_the_next_use() {
     assert_eq!(status(&runtime, &reference()), None);
 }
 
-/// ADR-007 §8: a key two listed projects share is shown by the task's UUID's first 8 characters, and served as
-/// ambiguous
 #[test]
 fn a_key_two_projects_share_is_shown_by_the_uuid() {
     let runtime = scene().runtime();
@@ -379,8 +347,6 @@ fn a_key_two_projects_share_is_shown_by_the_uuid() {
     assert_eq!(view(&runtime), Some(Some((atm_1, true))));
 }
 
-/// ATM-861: `atm task deps` names another project's task by its key, with its status there; `missing` only when its
-/// project isn't registered or hasn't the task. Each case on the one scene, in turn
 #[test]
 fn task_deps_shows_another_projects_task_by_its_key_and_status() {
     let runtime = scene().runtime();
@@ -393,15 +359,12 @@ fn task_deps_shows_another_projects_task_by_its_key_and_status() {
                 .waits_for[0]
         )
     };
-    // Registered, in progress there: its key, status and name, and the reference written
     assert_eq!(
         waits_for(&a),
         json!({"id": "ATM-1", "status": "in_progress", "name": "the API", "reference": shown})
     );
-    // Done there
     set_b(&runtime, "done");
     assert_eq!(waits_for(&a)["status"], json!("done"));
-    // Archived there: its status, archived
     change_b(&runtime, |working, archive| {
         archive.push(working.remove(0));
     });
@@ -409,7 +372,6 @@ fn task_deps_shows_another_projects_task_by_its_key_and_status() {
         waits_for(&a),
         json!({"id": "ATM-1", "status": "done, archived", "name": "the API", "reference": shown})
     );
-    // The project hasn't the task
     let other = ForeignReference::of(&uid("b-id"), &tid(NONE)).unwrap();
     let mut lookup = Lookup::of(&a);
     assert_eq!(
@@ -419,7 +381,6 @@ fn task_deps_shows_another_projects_task_by_its_key_and_status() {
         )),
         json!({"id": other.to_string(), "status": "missing", "name": "", "reference": other.to_string()})
     );
-    // Not registered
     unregister_b(&runtime);
     assert_eq!(
         waits_for(&a),
@@ -427,7 +388,6 @@ fn task_deps_shows_another_projects_task_by_its_key_and_status() {
     );
 }
 
-/// Another project's task by its UUID alone, or by its key there; never the asking project's own
 #[test]
 fn another_projects_task_is_found_by_its_uuid_or_key_never_in_the_one_asking() {
     let runtime = scene().runtime();
@@ -449,8 +409,6 @@ fn another_projects_task_is_found_by_its_uuid_or_key_never_in_the_one_asking() {
     assert!(resolve_in_other_project(&a, "ATM-9").is_err());
 }
 
-/// A key another project has that names nothing usable: a project not in the keys format (none), one without a
-/// `meta.id`, one whose task has no UUID (each refused, saying what gives it one)
 #[test]
 fn a_key_of_a_project_that_cant_be_named_is_none_or_refused() {
     let old = store(
@@ -483,8 +441,6 @@ fn a_key_of_a_project_that_cant_be_named_is_none_or_refused() {
     );
 }
 
-/// What a workspace lists that is no project's address, or a project atm can't open, is no other project; a folder
-/// two workspaces list is one project; a lookup asked twice answers as it did
 #[test]
 fn listings_of_no_project_are_left_out_and_one_listed_twice_is_one() {
     let dir = TestDir::new();
@@ -502,15 +458,12 @@ fn listings_of_no_project_are_left_out_and_one_listed_twice_is_one() {
     let mut lookup = Lookup::of(&a);
     let first = lookup.view(&reference());
     assert_eq!(lookup.view(&reference()), first);
-    // The project in the folder, opened as the fixture lists it
     assert_eq!(
         fixture.open("atm").store().record().unwrap().project_id(),
         Some(&uid("b-id"))
     );
 }
 
-/// The other projects a project's tasks name, its archive's too, in any of its links, each once; worked out again
-/// when its data changes
 #[test]
 fn the_projects_a_projects_tasks_name_are_worked_out_again_when_it_changes() {
     let runtime = scene().runtime();
@@ -532,11 +485,9 @@ fn the_projects_a_projects_tasks_name_are_worked_out_again_when_it_changes() {
     .unwrap();
     assert_eq!(named_by(&a), ["b-id", "c-id"]);
     assert_eq!(referenced(&a), ["b-id"], "dependencies only");
-    // C isn't listed: none for it
     assert_eq!(named_version(&a).0[1], None);
 }
 
-/// The task data of a project, its `meta.id` `id` and its key `key` (none for "")
 fn keyed(id: &str, key: &str) -> MemoryStore {
     let mut meta = json!({"id": id, "format": 2, "next_number": 1});
     if !key.is_empty() {
@@ -545,12 +496,10 @@ fn keyed(id: &str, key: &str) -> MemoryStore {
     store(&meta, Vec::new())
 }
 
-/// The project `workspace` lists as `id`, opened by the runtime, as a front end opens it
 fn opened(fixture: &MemoryRuntime, workspace: &str, id: &str) -> Project {
     open(&fixture.runtime(), &format!("{workspace}.{id}"))
 }
 
-/// The `meta.id`s of the projects [`other_projects`] lists beside `project`, in order
 fn others_of(project: &Project) -> Vec<String> {
     other_projects(project)
         .iter()
@@ -565,18 +514,13 @@ fn others_of(project: &Project) -> Vec<String> {
         .collect()
 }
 
-/// ATM-919: the other projects are those the workspaces of the atm the project runs in list, each once, never itself;
-/// one that can't be opened left out
 #[test]
 fn other_projects_are_those_its_atms_workspaces_list_but_itself() {
-    // None: it is the only one
     let alone = MemoryRuntime::of(keyed("a-id", "LFB"));
     assert_eq!(
         others_of(&opened(&alone, "default", "p1")),
         Vec::<String>::new()
     );
-    // Many, in the workspaces' order (default first, then by ID); a folder two workspaces list, once; one that can't be
-    // opened left out
     let dir = TestDir::new();
     dir.with_file(
         &format!("d/{TASK_DIR}/tasks.json"),
@@ -591,13 +535,11 @@ fn other_projects_are_those_its_atms_workspaces_list_but_itself() {
         .listing_folder("work", "gone", &dir.path().join("gone"));
     let a = opened(&fixture, "default", "p1");
     assert_eq!(others_of(&a), ["b-id", "d-id", "c-id"]);
-    // Opened by its runtime, on its clock
     assert!(
         other_projects(&a)
             .iter()
             .all(|p| p.now() == MemoryRuntime::NOW)
     );
-    // Itself is never listed, whichever workspace it was opened from
     assert_eq!(
         others_of(&opened(&fixture, "default", "p2")),
         ["a-id", "d-id", "c-id"]
@@ -609,8 +551,6 @@ fn other_projects_are_those_its_atms_workspaces_list_but_itself() {
     assert_eq!(others_of(&from_work), ["a-id", "b-id", "c-id"]);
 }
 
-/// ATM-772: another registered project, by its key (any case) or its ID, opened; never the one asking; none or two of
-/// a key refused, saying which there are
 #[test]
 fn a_registered_project_is_found_by_its_key_or_id_never_the_one_asking() {
     let id_of = |p: Project| {
@@ -631,13 +571,11 @@ fn a_registered_project_is_found_by_its_key_or_id_never_the_one_asking() {
             "{name}"
         );
     }
-    // The one asking isn't another project
     let own = registered_project(&a, &project_named("LFB")).err().unwrap();
     assert!(
         matches!(&own, Error::NotFound(m) if m.contains("registered: ATM")),
         "{own}"
     );
-    // None of that name: the others named, by key, else ID
     let fixture = fixture.listing("work", "p3", keyed("c-id", ""));
     let a = opened(&fixture, "default", "p1");
     let missing = registered_project(&a, &project_named("XYZ")).err().unwrap();
@@ -645,7 +583,6 @@ fn a_registered_project_is_found_by_its_key_or_id_never_the_one_asking() {
         matches!(&missing, Error::NotFound(m) if m.contains("registered: ATM, c-id")),
         "{missing}"
     );
-    // A second project of the same key: refused, by their IDs; each found by its ID
     let fixture = fixture.listing("work", "p4", keyed("d-id", "atm"));
     let a = opened(&fixture, "default", "p1");
     let both = registered_project(&a, &project_named("ATM")).err().unwrap();
@@ -657,7 +594,6 @@ fn a_registered_project_is_found_by_its_key_or_id_never_the_one_asking() {
         id_of(registered_project(&a, &project_named("d-id")).unwrap()),
         "d-id"
     );
-    // Nothing else registered: says how to register one
     let alone = MemoryRuntime::of(keyed("a-id", "LFB"));
     let none = registered_project(&opened(&alone, "default", "p1"), &project_named("ATM"))
         .err()
@@ -684,7 +620,6 @@ fn the_registry_is_read_again_only_when_the_workspaces_change() {
     );
 }
 
-/// A runtime on a state folder's files shares that folder's cache; one of other parts has its own
 #[test]
 fn the_runtimes_of_one_state_folder_share_their_cache() {
     let in_folder = |folder: &std::path::Path| {

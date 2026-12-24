@@ -1,6 +1,3 @@
-//! The store's interface (docs/layered-architecture.md §3.1): what atm-lib reads a project's task data through,
-//! whatever holds it.
-
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU32;
 use std::path::Path;

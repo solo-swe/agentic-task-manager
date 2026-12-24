@@ -1,6 +1,4 @@
 <script lang="ts">
-  // All reviews' project filter (ATM-757, docs/sidebar-overhaul-design.md §2.5): All projects, or one or more of
-  // them. The page keeps the choice in its address (`?projects=`); this shows it and says what is chosen
   import { DropdownMenu } from 'bits-ui';
   import Icon from '../ui/Icon.svelte';
 
@@ -9,11 +7,8 @@
     chosen,
     onchoose,
   }: {
-    /** The projects it can narrow to, in the workspace's order */
     projects: readonly { id: string; name: string }[];
-    /** Those chosen; none is every project */
     chosen: readonly string[];
-    /** Another choice: the projects chosen, in the projects' order (none: every project) */
     onchoose: (ids: string[]) => void;
   } = $props();
 
@@ -27,7 +22,6 @@
         : `${chosen.length} projects`,
   );
 
-  /** `id` added to the choice, or taken out, in the projects' order */
   function toggle(id: string) {
     const chosenNext = (p: { id: string }) => (p.id === id ? !picked.has(id) : picked.has(p.id));
     onchoose(projects.filter(chosenNext).map((p) => p.id));

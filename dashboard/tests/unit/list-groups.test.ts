@@ -7,14 +7,11 @@ import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
 import { sprintModel, vocabulary, withKinds } from './views';
 import sprintsFile from '../fixtures/sprints.json';
 
-// fixtures/sprints.json: Foundations closed (T-001), Ada Lovelace active (T-002–T-004), Alan Turing planned (none),
-// T-005 in the backlog
 const file = sprintsFile as TasksFile;
 const tasks = withKinds(file.tasks as Task[]);
 const vocab = DEFAULT_VOCABULARY;
 const model = sprintModel(file.meta, tasks, vocab);
 
-/** A facet of `values` (value → tasks) and `none`, among `tasks` */
 const facet = (values: Record<string, number>, none = 0, tasks = 0) => ({
   tasks,
   values: Object.entries(values).map(([value, n]) => ({ value, tasks: n })),
@@ -45,7 +42,6 @@ describe('pagedGroups (ATM-1235)', () => {
       ['Foundations', 'Foundations', 6],
     ]);
     expect(pagedGroups([working], 'sprint', new Set(), model, vocab)[0].sprint?.state).toBe('active');
-    // A group the filters narrow lists only the values selected
     expect(groupsOf(pagedGroups([working], 'sprint', new Set([BACKLOG]), model, vocab))).toEqual([
       [BACKLOG, 'Backlog', 1],
     ]);
@@ -79,7 +75,6 @@ describe('shownFacets and severalSprints', () => {
     expect(shownFacets(tally, false)).toEqual([working]);
     expect(shownFacets(tally, true)).toEqual([working, archived]);
     expect(shownFacets(null, true)).toEqual([]);
-    // S1 in both lists is one sprint; the archive's backlog makes two
     expect(severalSprints([working])).toBe(false);
     expect(severalSprints([working, facets({ sprint: facet({ S1: 1 }) })])).toBe(false);
     expect(severalSprints([working, archived])).toBe(true);

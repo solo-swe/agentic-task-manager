@@ -1,8 +1,3 @@
-//! The two text files of a review (docs/code-review-design.md §3.3, §3.4), written and read back: `review.md`, the
-//! header (TOML front matter) and the summary, and `comments.md`, every chain of comments. Text only, no files: the
-//! file store (ATM-563) reads and writes them. People read and may edit both; what atm can't read back is kept as it is
-//! and reported (for `atm doctor`), never dropped.
-
 /// `review.md`: the header between `+++` lines, then the author's summary.
 pub mod review_md {
     use atm_common::{Error, Instant, ObjectId, Result, TaskHandle};
@@ -11,39 +6,30 @@ pub mod review_md {
 
     use crate::model::{Actor, ReviewHeader, ReviewId, ReviewRef, Status, Takeover};
 
-    /// The header as written: the dates as TOML dates, the reference left to the store (`CR-8.1` on a clash).
     #[derive(Serialize, Deserialize)]
     struct Header {
         id: String,
         number: u32,
         title: String,
-        /// As the file writes it ([`stored`]): an older atm reads the review too
         status: String,
         #[serde(default)]
         tasks: Vec<String>,
-        /// None (left out) while whose change it is isn't known
         #[serde(default, skip_serializing_if = "Option::is_none")]
         author: Option<String>,
-        /// None (left out) until its task is taken (ATM-1155): an older atm reads the review as its author's
         #[serde(default, skip_serializing_if = "Option::is_none")]
         worker: Option<String>,
-        /// Whom its worker took it from, and when (ATM-1156); left out with no worker, or no one to take it from
         #[serde(default, skip_serializing_if = "Option::is_none")]
         taken_from: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         taken_at: Option<Datetime>,
         #[serde(default)]
         reviewers: Vec<String>,
-        /// None (left out) for a review whose first round isn't a commit round
         #[serde(default, skip_serializing_if = "Option::is_none")]
         baseline: Option<String>,
         created: Datetime,
         updated: Datetime,
     }
 
-    /// A status as `review.md` writes it: its name, but waiting on the reviewers, which the file keeps writing as
-    /// `open`, as atm before 0.41.0 did and reads (ATM-613 renamed the status, not the file's word for it: a clone or
-    /// an app on an older atm would otherwise not see the review at all)
     fn stored(status: Status) -> &'static str {
         match status {
             Status::Waiting => "open",
@@ -51,7 +37,6 @@ pub mod review_md {
         }
     }
 
-    /// A status from `review.md`: `open` (as written) or `waiting` (as a 0.41.0 build wrote it a while) is waiting
     fn status_of(name: &str) -> Result<Status> {
         if name == "open" || name == "waiting" {
             return Ok(Status::Waiting);
@@ -66,8 +51,6 @@ pub mod review_md {
             })
     }
 
-    /// A task the header names: by its key, or its ID in a project without keys; one an earlier atm wrote as people
-    /// read a provisional key (`~CMD-36`, ATM-594) is the same key
     fn task_of(name: &str) -> Result<TaskHandle> {
         TaskHandle::parse(name.strip_prefix('~').unwrap_or(name)).map_err(|_| {
             Error::Invalid(format!(
@@ -82,8 +65,6 @@ pub mod review_md {
             .map_err(|e| Error::failed(format!("the review's {what} ({at}): {e}")))
     }
 
-    /// A date from the header as the time it is (a date or a time without an offset in UTC); a time of day alone is
-    /// none.
     fn instant(date: &Datetime, what: &str) -> Result<Instant> {
         Instant::parse_rfc3339(&date.to_string()).ok_or_else(|| {
             Error::Invalid(format!(
@@ -156,7 +137,6 @@ pub mod review_md {
             .trim_end()
             .to_string();
         let updated = instant(&header.updated, "update time")?;
-        // A take with no time (ATM-1155's, before takes were timed) counts as made when the review last changed
         let worker = header
             .worker
             .map(|by| -> Result<Takeover> {
@@ -179,8 +159,6 @@ pub mod review_md {
                 number: header.number,
                 title: header.title,
                 status: status_of(&header.status)?,
-                // A task by its key; one an earlier atm wrote as people read a provisional key (`~CMD-36`, ATM-594)
-                // is the same key
                 tasks: header
                     .tasks
                     .iter()
@@ -189,7 +167,6 @@ pub mod review_md {
                 author: header.author.map(Actor::from),
                 worker,
                 reviewers: header.reviewers.into_iter().map(Actor::from).collect(),
-                // It reaches the VCS: a full object ID only, never a name git could read as an option (ATM-659)
                 baseline: header
                     .baseline
                     .map(|b| {
@@ -254,10 +231,8 @@ pub mod comments_md {
 
     const SEP: &str = " · ";
     const THE_REVIEW: &str = "(the review)";
-    /// A poke's mark, where a top-level comment has its resolved box (ATM-611)
     const POKE: &str = "[poke] ";
     const OLD_SIDE: &str = "old side";
-    /// Where a round's number is, for a chain of a live review, which has no rounds (ATM-1123)
     const LIVE: &str = "live";
 
     fn heading(chain: &Chain) -> String {
@@ -282,18 +257,12 @@ pub mod comments_md {
         format!("## {what}{SEP}{made_in}{side}{SEP}{}", chain.id.0)
     }
 
-    /// The mark before a body line that would read as a comment's first line (ATM-658).
     const ESCAPE: char = '\\';
 
-    /// Whether a body line, at any indent and under any number of escape marks, has the shape of a comment's first
-    /// line (`- **author** · at · cN`, with or without a box), which `read_item` would take for a reply or a comment
-    /// by whoever it names.
     fn comment_shaped(line: &str) -> bool {
         comment_line(line.trim_start_matches(' ').trim_start_matches(ESCAPE)).is_some()
     }
 
-    /// A body line as it is written: one of a comment's shape gets an escape mark after its own indent, so it is
-    /// read back as body, never as a comment (ATM-658, I31). Every other line is as it was, so older files read the same.
     fn escape_body_line(line: &str) -> String {
         if !comment_shaped(line) {
             return line.to_string();
@@ -302,7 +271,6 @@ pub mod comments_md {
         format!("{}{ESCAPE}{rest}", &line[..line.len() - rest.len()])
     }
 
-    /// A body line as it was given: one escape mark less on a line of a comment's shape (see [`escape_body_line`]).
     fn unescape_body_line(line: &str) -> String {
         let rest = line.trim_start_matches(' ');
         match rest.strip_prefix(ESCAPE) {
@@ -380,8 +348,6 @@ pub mod comments_md {
     const ORIGIN_START: &str = "<!-- origin ";
     const ORIGIN_END: &str = " -->";
 
-    /// A chain's blame origin as the line under its heading has it (ATM-1130), hidden where the file is rendered:
-    /// `<!-- origin <commit> <path>:<line> -->`.
     fn origin_line(origin: &BlameOrigin) -> String {
         format!(
             "{ORIGIN_START}{} {}:{}{ORIGIN_END}",
@@ -389,8 +355,6 @@ pub mod comments_md {
         )
     }
 
-    /// The blame origin a line under a heading names, if it is one atm wrote: one it can't read is kept as the line
-    /// it is, and the chain is placed as a chain with none.
     fn read_origin(line: &str) -> Option<BlameOrigin> {
         let inner = line.strip_prefix(ORIGIN_START)?.strip_suffix(ORIGIN_END)?;
         let (commit, rest) = inner.split_once(' ')?;
@@ -402,7 +366,6 @@ pub mod comments_md {
         })
     }
 
-    /// A heading's anchor and chain ID, if it is one atm wrote.
     fn read_heading(line: &str) -> Option<(Anchor, ChainId)> {
         let mut parts: Vec<&str> = line.strip_prefix("## ")?.split(SEP).collect();
         let id = parts.pop()?;
@@ -430,7 +393,6 @@ pub mod comments_md {
                     (first.parse::<u32>().ok()?, last.parse::<u32>().ok()?),
                 ))
             });
-            // Lines run forwards from line 1 (ATM-670): a heading with 5-3 or 0 is not one atm wrote, kept unread
             if lines
                 .as_ref()
                 .is_some_and(|(_, (first, last))| *first == 0 || last < first)
@@ -458,8 +420,6 @@ pub mod comments_md {
         ))
     }
 
-    /// A comment's first line as written, its time as text: what is of a comment's shape whether its time is one or not,
-    /// so a body line of that shape stays escaped as it was (ATM-658).
     struct CommentLine<'a> {
         depth: usize,
         resolved: Option<bool>,
@@ -469,7 +429,6 @@ pub mod comments_md {
         id: &'a str,
     }
 
-    /// A comment's first line: its depth and the comment, if it is one atm wrote (its time one).
     fn read_item(line: &str) -> Option<(usize, Comment)> {
         let item = comment_line(line)?;
         Some((
@@ -520,7 +479,6 @@ pub mod comments_md {
         })
     }
 
-    /// Nest a chain's comments by their depth, the first `depth` items under the comment before them.
     fn nest(
         items: &mut std::iter::Peekable<std::vec::IntoIter<(usize, Comment)>>,
         depth: usize,
@@ -537,7 +495,6 @@ pub mod comments_md {
         out
     }
 
-    /// One chain as far as it is read: its heading's anchor, its quote and its comments, flat with their depths.
     struct PartialChain {
         anchor: Anchor,
         id: ChainId,
@@ -615,7 +572,6 @@ pub mod comments_md {
                 continue;
             }
             let previous_depth = chain.items.last().map(|(d, _)| *d);
-            // A comment whose time isn't one is kept as the line it is, not read into the comment before it
             if comment_line(line).is_some() && read_item(line).is_none() {
                 unread(&mut file, Some(chain.id.clone()));
                 continue;
@@ -625,7 +581,6 @@ pub mod comments_md {
                     None => depth == 0,
                     Some(previous) => depth <= previous + 1,
                 };
-                // A top-level comment has its box (a poke, its mark instead), a reply neither
                 let top_level = comment.resolved.is_some() || comment.poke;
                 if fits && (depth == 0) == top_level {
                     chain.items.push((depth, comment));

@@ -1,6 +1,3 @@
-//! The migrations' unit tests: each step on a document, as `migrate` takes it from the files. `migrate` on a project's
-//! files, in a folder of the test's own, is `files`.
-
 use super::*;
 
 mod files;
@@ -30,7 +27,6 @@ fn a_finished_task_without_a_finish_time_gets_its_update_time_once() {
         tasks[5].get("completed_at").is_none(),
         "an empty time is none"
     );
-    // Again: nothing left to fill in
     assert_eq!(fill_finish_times(&vocabulary(), &mut tasks), 0);
 }
 
@@ -44,7 +40,6 @@ fn a_document_without_a_list_of_tasks_is_given_an_empty_one() {
 #[test]
 fn a_project_has_phases_in_its_meta_or_on_a_task_or_an_archived_one() {
     let none = json!({"tasks": []});
-    // (document, archive, has phases)
     for (document, archive, phases) in [
         (
             json!({"meta": {"phases": [{"id": 1}]}, "tasks": []}),
@@ -149,8 +144,6 @@ fn the_label_move_ran_when_meta_migrations_says_so() {
     }
 }
 
-/// What the migration says: the sprints it added, closed and planned; one phase; leftover phases only (SR-8.5:
-/// their tasks moved, no sprint added)
 #[test]
 fn the_phase_migration_says_what_it_made_of_the_phases() {
     assert_eq!(

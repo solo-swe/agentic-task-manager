@@ -1,6 +1,3 @@
-//! A project's vocabularies (docs/v4/data-model.md §2–3): its statuses with their kinds, types and priorities, and the
-//! lists and settings of `meta` every command checks before it does anything (sprints, releases, components, the
-//! workflow), with the defaults of `crates/atm-common/schema/vocabularies.json` for what a project doesn't define.
 use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
@@ -12,7 +9,6 @@ use crate::project_record::VocabList;
 use crate::quote::quoted;
 use crate::{Component, ProjectInfo, Release, ReviewMode, Sprint, SprintNaming, SprintState};
 
-/// The vocabularies' one source, shared with the dashboard.
 const VOCABULARIES_JSON: &str = include_str!("../schema/vocabularies.json");
 
 /// What a status means: every rule acts on a status's kind, never its name.
@@ -32,7 +28,6 @@ pub enum Kind {
     Skipped,
 }
 
-// Its TypeScript type: its names, as it is served
 const _: () = {
     #[derive(serde::Serialize, specta::Type)]
     #[serde(rename = "Kind", rename_all = "lowercase")]
@@ -107,7 +102,6 @@ impl Kind {
     }
 }
 
-/// Served as its name ([`Kind::as_str`]).
 impl serde::Serialize for Kind {
     fn serialize<S: serde::Serializer>(
         &self,
@@ -117,7 +111,6 @@ impl serde::Serialize for Kind {
     }
 }
 
-/// Read from its name; any other text is no kind.
 impl<'de> Deserialize<'de> for Kind {
     fn deserialize<D: serde::Deserializer<'de>>(
         deserializer: D,
@@ -181,16 +174,13 @@ struct Defaults {
     default_priority: PriorityId,
 }
 
-/// A term of `vocabularies.json`, as written there.
 #[derive(serde::Deserialize)]
 struct DefaultTerm {
     id: String,
     label: String,
-    /// A status's; none for a type or a priority.
     kind: Option<String>,
 }
 
-/// `vocabularies.json`: atm's default vocabularies, the dashboard's too.
 #[derive(serde::Deserialize)]
 struct DefaultVocabularies {
     statuses: Vec<DefaultTerm>,
@@ -237,9 +227,6 @@ fn fail(message: impl Into<String>) -> Error {
     Error::failed(message)
 }
 
-/// The punctuation a sprint name may have besides letters, digits and spaces (ATM-665): what names have (`Task&review
-/// state machine`, `Code reviews: records and CLI`, `The atm app, continued`, a generated `Nov 20-3:05pm`), and
-/// nothing a shell reads specially: no `$`, backtick, `;`, `|`, quotes, `!`, `<`, `>`, `\`, `*`, `?` or newline.
 const SPRINT_NAME_PUNCTUATION: &str = "._-&,:()/+#";
 
 /// What the loop and `sprint move --to` take as words, never a sprint's name: a sprint so named couldn't be meant.
@@ -263,7 +250,6 @@ pub fn sprint_name_problem(name: &str) -> Option<String> {
     if bad.is_empty() {
         return None;
     }
-    // Each as Rust writes a char ('$', '`', '\'', '\n'): readable whatever it is
     let mut listed: Vec<String> = Vec::new();
     for c in bad {
         let shown = format!("{c:?}");
@@ -285,11 +271,8 @@ pub fn reserved_sprint_name(name: &str) -> bool {
         .any(|r| r.eq_ignore_ascii_case(name.trim()))
 }
 
-/// A vocabulary's entries as `meta` lists them, each with its kind when the vocabulary has kinds.
 type Entries = Vec<(Term<String>, Option<Kind>)>;
 
-/// The label a term without one is shown by: its ID in words, the first letter upper case and the rest lower
-/// (`in_review` is `In review`).
 fn label_of(id: &str) -> String {
     let words = id.replace('_', " ");
     let mut chars = words.chars();
@@ -301,9 +284,6 @@ fn label_of(id: &str) -> String {
     })
 }
 
-/// The project's own `list` as terms, each with its kind when `need_kind`, or None when `meta` doesn't have it (the
-/// defaults then). Checked entry by entry, so the first problem is the one reported. An entry atm can't read was left
-/// out as it was read (ATM-1191), so a list of none it can read is an empty one.
 fn terms(info: &ProjectInfo, list: VocabList, need_kind: bool) -> Result<Option<Entries>> {
     let key = list.meta_key();
     let Some(items) = list.of(info) else {
@@ -326,8 +306,6 @@ fn terms(info: &ProjectInfo, list: VocabList, need_kind: bool) -> Result<Option<
         if seen.contains(&id) {
             return Err(fail(format!("meta.{key}: \"{id}\" is listed twice")));
         }
-        // Agents paste these into commands (`atm task state <id> <status>`): shell-safe, as releases' and components'
-        // IDs are (ATM-665)
         if !crate::ids::valid_short_id(id) {
             return Err(fail(format!(
                 "meta.{key}: {} is not an ID atm takes: letters, digits, `.`, `_` and `-`, starting with a letter or digit, at most 64",
@@ -335,7 +313,6 @@ fn terms(info: &ProjectInfo, list: VocabList, need_kind: bool) -> Result<Option<
             )));
         }
         seen.push(id);
-        // A label that isn't text (a hand edit: the schema says text) is read as none, as atm doctor's check names it
         let label = item
             .label()
             .filter(|l| !l.is_empty())
@@ -396,9 +373,6 @@ fn plain_terms<Id: Clone>(
         .collect()
 }
 
-/// The settings `usable` without the one `message` (why they don't read) names, `meta.<key>`, and with `priorities`
-/// the default priority, which names one of them. A message that names none that is there leaves nothing to narrow
-/// it to: the defaults, which always read, so [`Vocabulary::tolerant`] ends.
 fn narrow(usable: &mut ProjectInfo, message: &str) {
     let key = message.find("meta.").map(|at| {
         message[at + "meta.".len()..]
@@ -416,11 +390,6 @@ fn narrow(usable: &mut ProjectInfo, message: &str) {
     }
 }
 
-/// `meta.workflow`, when set (docs/v4/skills-and-workflows.md S-1.1): an error naming what's wrong. A setting the
-/// workflow couldn't read as what it should be is absent (ATM-1191).
-///
-/// # Errors
-/// When the workflow has no type atm knows, or one of its settings isn't what it must be.
 pub(crate) fn check_workflow(info: &ProjectInfo) -> Result<()> {
     let Some(workflow) = info.workflow.as_ref() else {
         return Ok(());
@@ -456,7 +425,6 @@ pub(crate) fn check_workflow(info: &ProjectInfo) -> Result<()> {
     }
 }
 
-/// The sprints: an entry that isn't one is left out, a field of the wrong type is absent (a state, planned).
 fn check_sprints(info: &ProjectInfo) -> Result<Vec<Sprint>> {
     let Some(sprints) = info.sprints.as_ref() else {
         return Ok(Vec::new());
@@ -488,7 +456,6 @@ fn check_sprints(info: &ProjectInfo) -> Result<Vec<Sprint>> {
     Ok(checked)
 }
 
-/// The releases: an entry that isn't one is left out, a field of the wrong type is absent (a state, planned).
 fn check_releases(info: &ProjectInfo) -> Result<Vec<Release>> {
     let Some(releases) = info.releases.as_ref() else {
         return Ok(Vec::new());
@@ -509,7 +476,6 @@ fn check_releases(info: &ProjectInfo) -> Result<Vec<Release>> {
     Ok(checked)
 }
 
-/// The components: an entry that isn't one is left out, a field of the wrong type is absent.
 fn check_components(info: &ProjectInfo) -> Result<Vec<Component>> {
     let Some(components) = info.components.as_ref() else {
         return Ok(Vec::new());
@@ -536,7 +502,6 @@ fn check_components(info: &ProjectInfo) -> Result<Vec<Component>> {
     Ok(checked)
 }
 
-/// One of the settings that name a choice (`sprint_names`, `review`): `given`, `default` without one.
 fn check_setting<T: Copy>(
     (key, given): (&'static str, Option<&String>),
     (parse, choices): (fn(&str) -> Option<T>, String),
@@ -550,7 +515,6 @@ fn check_setting<T: Copy>(
     }
 }
 
-/// The vocabularies a project that defines none has.
 impl Default for Vocabulary {
     fn default() -> Self {
         Vocabulary::of_info(&ProjectInfo::default()).expect("the defaults work")
@@ -592,7 +556,6 @@ impl Vocabulary {
     /// When the settings define something that can't work; the message names it.
     pub fn of_info(info: &ProjectInfo) -> Result<Vocabulary> {
         let collection = info.collection();
-        // A collection whose statuses are fixed (the inbox's) reads none from meta, and needs no active one
         let statuses = if let Some(fixed) = collection.fixed_statuses() {
             fixed
         } else {
@@ -614,7 +577,6 @@ impl Vocabulary {
             PriorityId::parse,
         )?;
         let ids: Vec<&PriorityId> = priorities.iter().map(|p| &p.id).collect();
-        // Without a default: P2 if the project has it, else the middle priority (as the dashboard does)
         let fallback = if ids.contains(&&DEFAULTS.default_priority) {
             DEFAULTS.default_priority.clone()
         } else {
@@ -632,7 +594,6 @@ impl Vocabulary {
             },
             None => fallback,
         };
-        // meta.phases, from before sprints, isn't read: atm migrate turns it into sprints (SR-8.1, SR-8.3)
         check_workflow(info)?;
         Ok(Vocabulary {
             statuses,
@@ -649,7 +610,6 @@ impl Vocabulary {
             review: check_setting(
                 ("review", info.review.as_ref()),
                 (ReviewMode::parse, ReviewMode::names()),
-                // ATM-1097: an agent's work gets a code review unless the project says otherwise
                 ReviewMode::Async,
             )?,
             components: check_components(info)?,

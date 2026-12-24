@@ -6,7 +6,6 @@ fn failed(at: i64) -> (SyncTime, String) {
     (T(at), "offline".to_string())
 }
 
-/// ATM-1215: offline when the latest failure is later than the latest success, to the millisecond
 #[test]
 fn the_state_is_offline_when_the_last_failure_is_later_than_the_last_success() {
     for (success, failure, state) in [
@@ -15,7 +14,6 @@ fn the_state_is_offline_when_the_last_failure_is_later_than_the_last_success() {
         (Some(T(1_000)), None, SyncState::Synced),
         (Some(T(2_000)), Some(failed(1_000)), SyncState::Synced),
         (Some(T(1_000)), Some(failed(2_000)), SyncState::Offline),
-        // In one second: the order of the milliseconds decides
         (Some(T(10_200)), Some(failed(10_800)), SyncState::Offline),
         (Some(T(10_800)), Some(failed(10_200)), SyncState::Synced),
     ] {

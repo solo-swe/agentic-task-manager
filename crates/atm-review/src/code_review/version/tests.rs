@@ -1,7 +1,3 @@
-//! A round's version of the code (CR-520 c13) on atm-vcs's fake repository: a commit is its own files and history; an
-//! old round's stored change is the tree it makes on its base, with no history; and a review of either kind derives
-//! its diffs from the versions, attributing only between commits.
-
 use atm_common::review::Patch;
 use atm_common::{Actor, Instant, TaskHandle};
 use atm_vcs::fake::{FakeRepository, id};
@@ -14,10 +10,8 @@ use crate::code_review::{
     RoundNumber, attribute, changes,
 };
 
-/// A change adding `new.rs`, as `git diff` writes one
 const ADDS_NEW: &str = "diff --git a/new.rs b/new.rs\nnew file mode 100644\n--- /dev/null\n+++ b/new.rs\n@@ -0,0 +1 @@\n+made\n";
 
-/// `base`, then `a` and `b` on it
 fn history() -> FakeRepository {
     let mut repo = FakeRepository::default();
     for name in ["base", "a", "b"] {
@@ -84,8 +78,6 @@ fn a_commit_is_its_own_files_and_history() {
     assert_eq!(version.history_point(), Some(&commit("a")));
 }
 
-/// Its files are its base's with the change applied, made the same every time; it has no commit, and its history is
-/// its base's
 #[test]
 fn a_stored_change_is_the_tree_it_makes_on_its_base_with_no_history_of_its_own() {
     let vcs = history().handle();
@@ -106,8 +98,6 @@ fn a_stored_change_is_the_tree_it_makes_on_its_base_with_no_history_of_its_own()
     assert_eq!(version.history_point(), Some(&commit("a")));
 }
 
-/// Files reviewed whole: a change on no files is those files alone, with no history, and a review of them starts at
-/// no files (the empty change), after which any commit may be a round
 #[test]
 fn a_change_on_no_files_is_its_files_alone_and_any_commit_comes_after_it() {
     let vcs = history().handle();
@@ -152,7 +142,6 @@ fn a_change_on_no_files_is_its_files_alone_and_any_commit_comes_after_it() {
     assert_eq!(review.rounds().len(), 2);
 }
 
-/// A change that doesn't apply to its base, or a base version control hasn't: its error
 #[test]
 fn a_stored_change_that_cant_be_made_is_version_controls_error() {
     let vcs = history().handle();
@@ -171,7 +160,6 @@ fn a_stored_change_that_cant_be_made_is_version_controls_error() {
     );
 }
 
-/// Two versions are the same only when they are of one kind with the same parts; a copy is the same
 #[test]
 fn versions_are_the_same_only_of_one_kind_with_the_same_parts() {
     let versions: Vec<Box<dyn CodeVersion>> = vec![
@@ -195,8 +183,6 @@ fn versions_are_the_same_only_of_one_kind_with_the_same_parts() {
     );
 }
 
-/// A review with an old round: its diffs run from and to the tree it made, its changes are the stored change's, and
-/// nothing in it is attributed (no history), while a later commit round's start is that tree too
 #[test]
 fn an_old_rounds_diffs_run_through_the_tree_it_made_and_attribute_nothing() {
     let vcs = history().handle();
@@ -227,7 +213,6 @@ fn an_old_rounds_diffs_run_through_the_tree_it_made_and_attribute_nothing() {
         };
         assert!(file.lines.is_empty() && file.deleted.is_empty(), "{file:?}");
     }
-    // A round after it starts at its tree, and comes after its base's history
     review
         .add_round(
             commit("b"),
@@ -252,7 +237,6 @@ fn an_old_rounds_diffs_run_through_the_tree_it_made_and_attribute_nothing() {
     );
 }
 
-/// A round read back where another comes is refused, the review left as it was
 #[test]
 fn a_round_read_back_out_of_place_is_refused() {
     let mut review = review();

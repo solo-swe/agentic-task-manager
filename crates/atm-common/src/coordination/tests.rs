@@ -1,7 +1,3 @@
-//! The coordination record: made of a file's object (its sections in order, what isn't one emptied, anything else dropped),
-//! each section read and changed by key in insertion order, its expired claims taken, and the copies the loop's rule
-//! and a page read.
-
 use serde_json::{Value, json};
 
 use super::{Claim, Completion, CoordinationRecord, Decision, Resolution, Wait, WaitingEntry};
@@ -15,7 +11,6 @@ fn store(stored: &Value) -> CoordinationRecord {
     serde_json::from_value(stored.clone()).expect("an object is a record")
 }
 
-/// The record as its file keeps it.
 fn stored(store: &CoordinationRecord) -> Value {
     serde_json::to_value(store).unwrap()
 }
@@ -114,7 +109,6 @@ fn claims_are_read_set_and_removed_by_task_in_the_order_taken() {
     assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2", "d", "T-1"]);
     assert_eq!(s.claim(&task_id("T-1")), Some(new.clone()));
     assert_eq!(s.claim(&task_id("T-9")), None);
-    // An entry that isn't a claim object reads as one with no fields
     assert_eq!(s.claim(&task_id("d")), Some(Claim::default()));
     assert_eq!(
         s.claims()
@@ -126,7 +120,6 @@ fn claims_are_read_set_and_removed_by_task_in_the_order_taken() {
     assert_eq!(s.remove_claim(&task_id("T-1")), Some(new));
     assert_eq!(s.remove_claim(&task_id("T-1")), None);
     assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2", "d"]);
-    // Set again on a task claimed: replaced where it was
     s.set_claim(
         &task_id("T-2"),
         &Claim::new(
@@ -191,7 +184,6 @@ fn the_live_store_keeps_only_the_claims_held_and_the_rest_whole() {
     assert_eq!(live.claimed().collect::<Vec<_>>(), ["T-1"]);
     assert_eq!(live.waiting(&task_id("T-4")), s.waiting(&task_id("T-4")));
     assert_eq!(live.hint("archive"), Some("x"));
-    // The store itself is unchanged
     assert_eq!(s.claimed().count(), 3);
 }
 
@@ -217,7 +209,6 @@ fn the_shown_store_has_no_lease_ends_nor_renewals() {
         s.without_leases().claim(&task_id("T-1")),
         Some(renewed.without_lease())
     );
-    // An entry that isn't a claim is left as it is, and so is every other section
     let odd = store(&json!({
         "claims": {"d": "not a claim"},
         "waiting": {"T-2": {"lease_expires_at": "kept: not a claim"}}
@@ -305,7 +296,6 @@ fn a_resolution_taken_and_set_again_goes_last() {
     assert_eq!(tasks(&s), ["T-2", "T-1"]);
 }
 
-/// A hint that isn't a text is left out (ATM-935: it was kept and written back)
 #[test]
 fn a_hint_is_read_as_written_and_set_as_text() {
     let mut s = store(&json!({"hints": {"old": "2026-04-01", "odd": 3}}));
@@ -319,7 +309,6 @@ fn a_hint_is_read_as_written_and_set_as_text() {
     );
 }
 
-/// An entry that isn't an object is written back as one with no fields (ATM-935: it was written back as it was)
 #[test]
 fn an_entry_that_isnt_an_object_is_written_as_one_with_no_fields() {
     let s = store(&json!({"claims": {"d": "not a claim"}, "waiting": {"T-2": 3}}));

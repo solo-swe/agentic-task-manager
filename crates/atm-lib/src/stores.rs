@@ -1,8 +1,3 @@
-//! The task stores this atm has (ATM-1181), registered by each front end's `main` with the registry its runtime opens
-//! projects' stores through ([`atm_db::StoreRegistry`]): jsongit's and sidedb's, each opening from the project's
-//! configuration, and the local record. jsongit's run the git they are registered with, the runtime's (the machine's
-//! in a real run, a test's scripted one in the test runtime): no one else gives a store git.
-
 use std::sync::Arc;
 
 use atm_common::ProjectConfig;

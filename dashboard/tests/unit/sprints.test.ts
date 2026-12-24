@@ -12,8 +12,6 @@ import {
 import type { Task } from '../../src/lib/types';
 import { derived, sprint, viewed } from './views';
 
-// The sprints as atm serves them with the tasks (ATM-720): their figures and each task's sprint are atm's (atm-lib's
-// sprints::views tests); the dashboard reads them
 const served: SprintViews = {
   sprints: [
     sprint({ id: 'Foundations', state: 'closed', done: 1, total: 1 }),

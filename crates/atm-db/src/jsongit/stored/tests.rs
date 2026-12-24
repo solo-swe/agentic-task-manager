@@ -1,5 +1,3 @@
-//! A task file's document read as stored: its format, its vocabularies, a status's kind and a value as text.
-
 use atm_common::ids::{KEYS_FORMAT, LEGACY_FORMAT};
 use atm_common::{Kind, Vocabulary};
 use serde_json::json;

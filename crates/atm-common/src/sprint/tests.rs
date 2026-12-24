@@ -1,6 +1,3 @@
-//! A checked sprint read by what it is: its name in any case, its state (planned when the file gave none), and each
-//! field absent when the sprint doesn't have it; written back as the task file had it.
-
 use serde_json::{Value, json};
 
 use super::{Sprint, SprintReport, SprintState};
@@ -11,7 +8,6 @@ fn sprint(stored: Value) -> Sprint {
     serde_json::from_value(stored).unwrap()
 }
 
-/// The sprint as the task file keeps it.
 fn entry(sprint: &Sprint) -> String {
     serde_json::to_string(sprint).unwrap()
 }
@@ -131,7 +127,6 @@ fn a_sprint_without_a_state_is_planned_and_its_entry_says_none() {
 #[test]
 fn a_sprint_stores_its_state_when_its_file_has_one_or_it_was_given_one() {
     assert!(sprint(json!({"id": "A", "state": "closed"})).stores_state());
-    // A state that isn't one reads as none
     for stored in [
         json!({"id": "A", "state": 5}),
         json!({"id": "A", "state": null}),
@@ -231,7 +226,6 @@ fn a_sprint_atm_wrote_is_written_back_byte_for_byte() {
     }
 }
 
-/// A field of the wrong type reads as absent: the store keeps what it held (ATM-1191)
 #[test]
 fn a_malformed_field_reads_as_absent() {
     let text =

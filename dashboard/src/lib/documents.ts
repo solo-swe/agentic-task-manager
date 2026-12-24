@@ -1,6 +1,3 @@
-// The document viewer (docs/compmd-viewer-design.md): which file a reference names, the address parameter that says
-// what is open (?doc=<path>:L<n>), and loading a file through the documents route (T-392). atm renders nothing itself:
-// the route gives the CompMD document atm wrapped the file in, and CompMd.svelte renders it.
 import type { ProjectDocument } from '$generated/api';
 import { type Fetch, request, v1DocumentAtUrl, v1DocumentUrl, type Validators } from './api/http';
 import { addressParams, formatAddress } from './address';
@@ -159,7 +156,6 @@ export function docOf(address: string): DocumentRef | null {
   return value ? docRefOf(value) : null;
 }
 
-/** The document a `?doc=` value names: `<path>[:L<n>[-L<m>]][#<heading>]` (the path resolved inside the project) */
 function docRefOf(value: string): DocumentRef | null {
   const sharp = value.indexOf('#');
   const target = sharp >= 0 ? value.slice(0, sharp) : value;
@@ -221,7 +217,6 @@ export function referenceTo(href: string, from?: string): DocumentRef | null {
   if (!path) return null;
   const sharp = href.indexOf('#');
   let fragment = sharp >= 0 ? href.slice(sharp + 1) : '';
-  // A text fragment (`#:~:text=…`, after a heading or alone) wins; its parts stay encoded until parsed
   const directive = fragment.indexOf(':~:');
   if (directive >= 0) return parseTextFragment(fragment).length ? { path, text: fragment.slice(directive) } : { path };
   try {
@@ -270,8 +265,6 @@ export async function loadDocument(
   at?: string,
 ): Promise<DocumentResult> {
   const url = at ? v1DocumentAtUrl(project, path, at) : v1DocumentUrl(project, path);
-  // A side at a revision may come from the browser's cache: atm says how long it keeps (a year at a full object ID,
-  // never at a name that can move; ATM-587). The working copy's file is always asked for
   const answer = await request<ProjectDocument>(
     url,
     { cache: at ? 'default' : 'no-store', since: since?.etag },

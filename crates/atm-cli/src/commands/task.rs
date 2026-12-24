@@ -1,5 +1,3 @@
-//! `atm task`: a task's lifecycle (list, details, deps, add, edit, note, state, delete and the rest of its commands).
-
 use atm_common::revision_history::{RevisionField, TaskRevisions};
 use atm_common::search::SearchText;
 use atm_common::task::NoteKind;
@@ -17,57 +15,43 @@ use super::{Context, WorkingFolder, print_json};
 
 /// `atm task list`'s options.
 #[derive(Debug, Args)]
-#[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is one of the command's flags"
+)]
 pub struct ListArgs {
-    /// Only these statuses (repeatable)
     #[arg(long)]
     status: Vec<String>,
-    /// Only this sprint's tasks (repeatable)
     #[arg(long)]
     sprint: Vec<String>,
-    /// Only tasks with no sprint
     #[arg(long)]
     backlog: bool,
-    /// Only tasks in this release (repeatable: any of them)
     #[arg(long)]
     release: Vec<String>,
-    /// Only tasks in this component (repeatable: any of them)
     #[arg(long)]
     component: Vec<String>,
-    /// Only this task type (repeatable: any of them)
     #[arg(long = "type")]
     type_: Vec<String>,
-    /// Only this priority (repeatable: any of them)
     #[arg(long)]
     priority: Vec<String>,
-    /// Only tasks with this label (repeatable: any of them)
     #[arg(long)]
     label: Vec<String>,
-    /// Only tasks started by this agent, repeatable: any of them (`--agent` until 0.43.0, which reads as running as someone else: ATM-679)
     #[arg(long = "started-by", alias = "agent")]
     agent: Vec<String>,
-    /// Only to-do tasks whose dependencies are done
     #[arg(long)]
     ready: bool,
-    /// Only blocked tasks and to-do tasks still waiting
     #[arg(long)]
     blocked: bool,
-    /// Only tasks in a PR that isn't recorded as merged
     #[arg(long)]
     in_pr: bool,
-    /// Only tasks done together with the user
     #[arg(long)]
     with_user: bool,
-    /// List the archive instead
     #[arg(long)]
     archived: bool,
-    /// Only tasks whose name, description, labels or a note's text match this search: words all required, OR, NOT, "a phrase", prefix*
     #[arg(long, value_name = "TEXT", value_parser = search_text)]
     search: Option<SearchText>,
-    /// Each task in full as JSON
     #[arg(long)]
     derived: bool,
-    /// With --derived: read a malformed tasks.json as far as it can be read
     #[arg(long)]
     tolerant: bool,
 }
@@ -98,7 +82,6 @@ impl ListArgs {
     }
 }
 
-/// `--search`'s value, as [`SearchText::parse`] reads it.
 pub(crate) fn search_text(text: &str) -> std::result::Result<SearchText, String> {
     SearchText::parse(text).map_err(|e| e.to_string())
 }
@@ -110,19 +93,13 @@ pub enum TaskCommand {
     List(ListArgs),
     /// Tasks in full (description, dependencies, files, notes).
     Details {
-        /// Task IDs
         #[arg(required = true, value_name = "TASK_IDS")]
         task_ids: Vec<String>,
-        /// How many of each task's latest revisions to list (5 by default), on a project whose store keeps its
-        /// history (a project on sidedb)
         #[arg(long, value_name = "N")]
         history: Option<NonZeroU32>,
     },
     /// What a task waits for, and what waits for it.
-    Deps {
-        /// The task ID
-        task_id: String,
-    },
+    Deps { task_id: String },
     /// Add a task with the next ID, or many from a JSON file.
     Add(add::AddArgs),
     /// Add a note to a task (at most 20,000 characters).
@@ -142,25 +119,16 @@ pub enum TaskCommand {
     Review(review::ReviewCommand),
     /// Take a task's last change back (an edit, or a status change with a way back), through atm's rules: from your
     /// own undo list, whatever store the project is on.
-    Undo {
-        /// The task ID
-        task_id: String,
-    },
+    Undo { task_id: String },
     /// Make a task's last undone change again, through atm's rules.
-    Redo {
-        /// The task ID
-        task_id: String,
-    },
+    Redo { task_id: String },
     /// Delete tasks made by mistake or moved elsewhere, for good (a person's decision): refused for a task at work, one
     /// another waits for, or, without --force, one with history (commits, reviews, a PR, notes).
     Delete {
-        /// Task IDs
         #[arg(required = true, value_name = "TASK_IDS")]
         task_ids: Vec<String>,
-        /// Also a task with history worth keeping
         #[arg(long)]
         force: bool,
-        /// Who you are (default: ATM_AGENT, else this session)
         #[arg(long)]
         agent: Option<String>,
     },
@@ -169,7 +137,6 @@ pub enum TaskCommand {
 /// `atm task`: a task command, on one collection of the project (ADR-019).
 #[derive(Debug, Args)]
 pub struct TaskGroup {
-    /// The collection it works on: tasks (the project's work, the default) or inbox (what a person noted for later)
     #[arg(long, global = true, value_parser = collection_named)]
     collection: Option<Collection>,
     #[command(subcommand)]
@@ -195,7 +162,6 @@ impl TaskGroup {
     }
 }
 
-/// `--collection`'s value, as [`Collection::named`] reads it.
 fn collection_named(name: &str) -> std::result::Result<Collection, String> {
     Collection::named(name).map_err(|e| e.to_string())
 }
@@ -232,21 +198,18 @@ pub fn run(command: TaskCommand, ctx: Context, folder: &mut WorkingFolder) -> Re
     }
 }
 
-/// Which of `atm task undo` and `atm task redo` runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Way {
     Undo,
     Redo,
 }
 
-/// What `atm task undo --json` and `atm task redo --json` print: the task after it, and which change it was.
 #[derive(serde::Serialize)]
 struct UndoneChange<'a> {
     task: &'a atm_common::Task,
     change: atm_lib::undo::ChangeKind,
 }
 
-/// `atm task undo TASK` and `atm task redo TASK` (ATM-1244).
 fn undo_or_redo(task_id: &str, way: Way, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     let id = folder.resolved_one(task_id)?;
     let verb = match way {
@@ -276,7 +239,6 @@ fn undo_or_redo(task_id: &str, way: Way, ctx: Context, folder: &mut WorkingFolde
     Ok(())
 }
 
-/// `atm task delete TASK_IDS… [--force]` (ATM-862).
 fn delete(
     task_ids: &[String],
     force: bool,
@@ -337,7 +299,6 @@ fn list(args: ListArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> 
     let (derived, tolerant) = (args.derived, args.tolerant);
     let filters = args.filters();
     if derived && tolerant {
-        // The REST API's snapshot, as the dashboard reads a malformed task file (T-377), without its size
         let snapshot =
             atm_lib::snapshot::listed_snapshot(folder.project_with_problems()?, &filters)?;
         print_json(&snapshot);
@@ -346,7 +307,6 @@ fn list(args: ListArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> 
     let project = folder.project()?;
     let views = task_views(project, &filters)?;
     if derived {
-        // JSON either way: it is for tools (the dashboard's tests take atm's own values from it)
         print_json(&views);
         return Ok(());
     }
@@ -372,7 +332,6 @@ fn list(args: ListArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> 
     Ok(())
 }
 
-/// A task's status as the list shows it: `None` for a task without one.
 fn status_text<'a>(row: &TaskRow<'a>) -> &'a str {
     row.status.map_or("None", StatusId::as_str)
 }
@@ -419,7 +378,6 @@ pub struct TaskRow<'a> {
     key: Option<&'a TaskKey>,
 }
 
-/// A listed task's pull request and when it was merged (`null` while it isn't): both or neither.
 #[derive(Debug, serde::Serialize)]
 struct PullRequestColumns<'a> {
     pr: &'a PullRequestRef,
@@ -468,7 +426,6 @@ pub fn list_lines(rows: &[TaskRow], palette: &crate::output::Palette) -> Vec<Str
     table.lines()
 }
 
-/// A task's label (its key, `~` while provisional) where it has one, else its ID (`None` without one).
 fn label_text(row: &TaskRow) -> String {
     let label = row.label.map(ToString::to_string);
     label
@@ -476,28 +433,22 @@ fn label_text(row: &TaskRow) -> String {
         .unwrap_or_else(|| "None".into())
 }
 
-/// A task as `atm task show --json` prints it: an archived one says so (T-353).
 #[derive(serde::Serialize)]
 struct ShownTask<'a> {
     #[serde(flatten)]
     task: &'a atm_common::Task,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     archived: bool,
-    /// Where its commit is (ATM-1165), derived, never stored
     #[serde(skip_serializing_if = "Option::is_none")]
     commit_location: Option<&'a CommitLocation>,
-    /// Its conversation's threads with their state (docs/inbox-as-tasks-design.md §4.1), derived from `comments`
     #[serde(skip_serializing_if = "Vec::is_empty")]
     threads: Vec<atm_common::task::Thread>,
-    /// The tasks made from it, read from their `from` (§4.2)
     #[serde(skip_serializing_if = "<[String]>::is_empty")]
     made_into: &'a [String],
-    /// Its latest revisions (ATM-1245), where the store keeps its history
     #[serde(skip_serializing_if = "Option::is_none")]
     history: Option<&'a TaskRevisions>,
 }
 
-/// How many of a task's latest revisions `atm task details` lists unless asked for another number
 const SHOWN_REVISIONS: NonZeroU32 = NonZeroU32::new(5).unwrap();
 
 fn details(
@@ -536,7 +487,6 @@ fn details(
                 let mut text = render_task(v, &palette);
                 match revisions {
                     Some(revisions) => text.push_str(&revision_lines(revisions).join("\n")),
-                    // Asked for, on a store that keeps none: said plainly
                     None if history.is_some() => {
                         text.push_str("\n\n  ");
                         text.push_str(NO_HISTORY);
@@ -551,12 +501,9 @@ fn details(
     Ok(())
 }
 
-/// What `atm task details --history` says on a project whose store keeps no history
 const NO_HISTORY: &str =
     "no history: this project's store keeps none (a project on sidedb keeps each task's)";
 
-/// A task's revisions as text (ATM-1245): a line each, newest first, when, who and the fields it changed, then a hint
-/// when older ones are left out.
 fn revision_lines(revisions: &TaskRevisions) -> Vec<String> {
     use crate::output::{DIM, HEADING, paint};
     let mut lines = vec![String::new(), paint(HEADING, "  history")];
@@ -629,7 +576,6 @@ pub fn render_task(view: &TaskDetails, palette: &crate::output::Palette) -> Stri
             .collect();
         fields.push(("depends on", deps));
     }
-    // How it ended, when it isn't the default, and its relations (SR-2.8)
     if let Some(resolution) = task.resolution() {
         let of = task
             .duplicate_of()
@@ -642,7 +588,6 @@ pub fn render_task(view: &TaskDetails, palette: &crate::output::Palette) -> Stri
     if !view.duplicated_by.is_empty() {
         fields.push(("duplicated by", view.duplicated_by.clone()));
     }
-    // `from`, read from both ends (docs/inbox-as-tasks-design.md §4.2)
     if !view.made_from.is_empty() {
         fields.push(("made from", view.made_from.clone()));
     }
@@ -688,7 +633,6 @@ pub fn render_task(view: &TaskDetails, palette: &crate::output::Palette) -> Stri
     lines.join("\n")
 }
 
-/// Its conversation's threads, each with its state, then its comments (docs/inbox-as-tasks-design.md §4.1).
 fn conversation(task: &atm_common::Task) -> Vec<String> {
     use crate::output::{DIM, HEADING, paint, width, wrap};
     let threads = task.threads();
@@ -738,7 +682,6 @@ fn conversation(task: &atm_common::Task) -> Vec<String> {
     lines
 }
 
-/// Where its work is, in a line (ATM-1165): on a branch or in the base, its pull request as recorded, its release.
 fn work_line(location: &CommitLocation, task: &atm_common::Task) -> String {
     let base = &location.base;
     let mut parts = vec![if location.in_base {
@@ -759,11 +702,9 @@ fn work_line(location: &CommitLocation, task: &atm_common::Task) -> String {
     parts.join(" · ")
 }
 
-/// The task's first two lines: its ID and name, bold, then its status, sprint, type and priority.
 fn heading(view: &TaskDetails, palette: &crate::output::Palette) -> Vec<String> {
     use crate::output::{HEADING, paint};
     let task = &view.task;
-    // A field the task doesn't have reads `None`
     let status = task.status().map_or("None", StatusId::as_str).to_string();
     let mut header = vec![
         paint(palette.status(&status), &status),
@@ -771,7 +712,6 @@ fn heading(view: &TaskDetails, palette: &crate::output::Palette) -> Vec<String> 
             .map_or("backlog", SprintId::as_str)
             .to_string(),
     ];
-    // A task from the archive says so (found in T-277, T-353)
     if view.archived {
         header.push("archived".into());
     }
@@ -783,7 +723,6 @@ fn heading(view: &TaskDetails, palette: &crate::output::Palette) -> Vec<String> 
             HEADING,
             &format!(
                 "{}  {}",
-                // Its key (`~` while provisional) with task keys, else its ID (ADR-007 §1)
                 atm_common::keys::label_of(task),
                 task.name().unwrap_or_default()
             ),
@@ -792,8 +731,6 @@ fn heading(view: &TaskDetails, palette: &crate::output::Palette) -> Vec<String> 
     ]
 }
 
-/// When it was created, started, sent for review and completed, and by whom: a field each. A start and a done name
-/// the person too (ATM-900), by name, when it isn't who ran it.
 fn who(view: &TaskDetails) -> Vec<(&'static str, Vec<String>)> {
     let task = &view.task;
     let started_by = view.started_by.as_ref();
@@ -831,8 +768,6 @@ fn who(view: &TaskDetails) -> Vec<(&'static str, Vec<String>)> {
     .collect()
 }
 
-/// The description, indented (wrapped on a terminal), then the notes (or, in files from before notes, the last
-/// failure).
 fn description_and_notes(task: &atm_common::Task) -> Vec<String> {
     use crate::output::{DIM, HEADING, paint, width, wrap};
     let mut lines = Vec::new();
@@ -846,7 +781,6 @@ fn description_and_notes(task: &atm_common::Task) -> Vec<String> {
     if task.notes().next().is_some() {
         lines.extend([String::new(), paint(HEADING, "  notes")]);
         for note in task.notes() {
-            // A field the note doesn't have reads `None`
             let at = note.at().map_or_else(|| "None".into(), |at| at.to_string());
             let kind = note.kind().map_or("None", NoteKind::as_str);
             let by = note

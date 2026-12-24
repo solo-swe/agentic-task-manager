@@ -1,5 +1,3 @@
-// lib/documents.ts: the document viewer's references, its URL hash, loading a file, its title and its window
-// (docs/compmd-viewer-design.md §2, §3, §6). A text fragment found in a page's DOM: documents.integration.test.ts
 import { describe, expect, it, vi } from 'vitest';
 import {
   clampGeometry,
@@ -87,13 +85,12 @@ describe('text fragments: #:~:text=…', () => {
     expect(parseTextFragment('routes:~:text=a%2C%20b%26c&text=d')).toEqual([{ start: 'a, b&c' }, { start: 'd' }]);
     expect(parseTextFragment(':~:text=')).toEqual([]);
     expect(parseTextFragment('routes')).toEqual([]);
-    expect(parseTextFragment(':~:text=%E0%A4%A')).toEqual([]); // malformed encoding: left out
+    expect(parseTextFragment(':~:text=%E0%A4%A')).toEqual([]);
   });
 
   it('a reference keeps it, encoded, through the address and Copy path', () => {
     const ref = referenceTo('docs/x.md#:~:text=SR%2D2.1');
     expect(ref).toEqual({ path: 'docs/x.md', text: ':~:text=SR%2D2.1' });
-    // After a heading, the text fragment wins
     expect(referenceTo('docs/x.md#routes:~:text=One')).toEqual({ path: 'docs/x.md', text: ':~:text=One' });
     expect(docOf(withDoc('/projects/p1/list', ref))).toEqual(ref);
     expect(pathToCopy(ref!)).toBe('docs/x.md#:~:text=SR%2D2.1');
@@ -107,7 +104,6 @@ describe('the address: ?doc=<path>:L<n> (T-429)', () => {
     expect(docOf('/?doc=src/app.ts:L45-L40')).toEqual({ path: 'src/app.ts', lines: [40, 45] });
     expect(docOf('/?doc=../etc/passwd')).toBeNull();
     expect(docOf('/projects/p1/list')).toBeNull();
-    // A name that starts like a scheme (`notes:`) reads as one, as a browser reads it in a link
     expect(docOf('/?doc=notes:draft.md')).toBeNull();
     expect(docOf('/?doc=docs/notes:draft.md')).toEqual({ path: 'docs/notes:draft.md' });
   });
@@ -133,7 +129,6 @@ describe('the address: ?doc=<path>:L<n> (T-429)', () => {
   });
 });
 
-// ATM-806 (docs/tab-focused-layout-design.md §5.3): a document's own page, /projects/<id>/documents/<path>
 describe('a document’s page in the address', () => {
   it('reads the document, its lines or its heading, from the path as ?doc= writes them', () => {
     expect(documentPageOf('/projects/abc/documents/README.md')).toEqual({ path: 'README.md' });
@@ -212,7 +207,6 @@ describe('loading a file', () => {
     const again = answer(304, null);
     expect(await loadDocument('p 1', 'docs/x.md', again, { etag: '"e1"' })).toEqual({ unchanged: true });
     expect((again.mock.calls[0] as unknown[])[1]).toMatchObject({ headers: { 'If-None-Match': '"e1"' } });
-    // The working copy's file never comes from the browser's cache
     expect((fetchFn.mock.calls[0] as unknown[])[1]).toMatchObject({ cache: 'no-store' });
   });
 
@@ -277,7 +271,6 @@ describe('opening and Back (the dashboard state)', () => {
     expect(dashboard.docRef).toEqual({ path: 'docs/x.md', lines: [3, 3] });
     expect(location.pathname + location.search).toBe('/projects/p1/list?doc=docs/x.md:L3');
     expect(history.state).toEqual({ atmDocument: true, atmDocumentDepth: 1, atmPrev: '/projects/p1/list' });
-    // In the browser, the tab's history is the browser's: one entry back (ATM-694: through navigation's back)
     const back = vi.spyOn(history, 'go').mockImplementation(() => {});
     dashboard.documentBack();
     expect(back.mock.calls).toEqual([[-1]]);
@@ -344,13 +337,11 @@ describe('Open on GitHub: a file at a commit, in the repository’s web view', (
       commit: 'b'.repeat(40),
       path: 'docs/x.md',
     });
-    // The project's own file, as before
     expect(repositoryFile({ tracked: true, commit: sha, submodule: null }, 'docs/x.md', meta)).toEqual({
       meta,
       commit: sha,
       path: 'docs/x.md',
     });
-    // Nowhere to go: untracked, a submodule without a web address, no commit
     expect(repositoryFile({ tracked: false, commit: sha, submodule: null }, 'docs/x.md', meta)).toBeNull();
     expect(
       repositoryFile({ tracked: true, commit: sha, submodule: { ...sub, repository: null } }, 'vendor/lib/x.md', meta),

@@ -1,8 +1,3 @@
-//! The command line read before clap and by it: `--dir` before the command, `--json` anywhere, global options
-//! anywhere, `--agent` and whether it is a filter; what each command does around itself (the command table), how a
-//! parse error and an error are reported, and the claims renewed and the reminder given around a command, in a folder
-//! in memory (ATM-927). The process itself (its arguments, current folder, exit code and stack) is the CLI suite's.
-
 use serde_json::json;
 
 use super::*;
@@ -14,7 +9,6 @@ fn args(list: &[&str]) -> Vec<OsString> {
     list.iter().map(OsString::from).collect()
 }
 
-/// The command these words name, as atm parses them
 fn command(line: &[&str]) -> Command {
     Cli::try_parse_from(std::iter::once("atm").chain(line.iter().copied()))
         .unwrap_or_else(|e| panic!("{line:?}: {e}"))
@@ -52,7 +46,6 @@ fn global_options_go_anywhere_on_the_line() {
     assert!(cli.json);
 }
 
-/// `--agent NAME` or `--agent=NAME` before any `--`, empty when it has no name; run as someone else when there is one
 #[test]
 fn agent_is_read_before_a_double_dash() {
     for (line, agent) in [
@@ -74,11 +67,8 @@ fn agent_is_read_before_a_double_dash() {
     }
 }
 
-/// What each command does around itself: whether its `--agent` is a filter, whether it brings an outdated server
-/// along, renews its caller's claims, and reminds an agent to watch its reviews. One row per kind of command
 #[test]
 fn each_command_does_what_it_should_around_itself() {
-    // (the line, its --agent a filter, refreshes the server, renews claims, reminds to watch)
     for (line, filter, refreshes, renews, reminds) in [
         (vec!["task", "list", "--agent", "x"], true, true, true, true),
         (vec!["task", "details", "T-1"], false, true, true, true),
@@ -141,7 +131,6 @@ fn each_command_does_what_it_should_around_itself() {
     }
 }
 
-/// An error as atm reports it: `atm: <message>` for people, `{"error", "code"}` exactly with `--json`
 #[test]
 fn an_error_is_reported_as_text_or_json() {
     report("no task T-9", 3, false);
@@ -156,8 +145,6 @@ fn an_error_is_reported_as_text_or_json() {
     assert_eq!(printed(), "");
 }
 
-/// A line clap refuses: exit code 2, clap's words, as text (with its tip) or as one JSON line; help asked for, or a
-/// group given without its command: the help on stdout, exit code 0
 #[test]
 fn a_parse_error_is_reported_with_its_exit_code() {
     let refused = |line: &[&str]| {
@@ -184,14 +171,11 @@ fn a_parse_error_is_reported_with_its_exit_code() {
         !message.contains('\n') && !message.contains("Usage:"),
         "{message}"
     );
-    // A group alone: its help, on stdout
     assert_eq!(parse_error(&refused(&["task"]), true), 0);
     assert!(printed().contains("Usage:"));
     assert_eq!(printed_err(), "");
 }
 
-/// T-439: a command renews its caller's own live claims due for renewal (ten minutes since the last), not another
-/// agent's, not one whose lease ran out; with no project there, nothing happens and nothing is said
 #[test]
 fn a_command_renews_its_callers_due_claims() {
     let later = "2026-01-02T04:00:00Z";
@@ -219,8 +203,6 @@ fn a_command_renews_its_callers_due_claims() {
     assert_eq!(printed_err(), "");
 }
 
-/// The folder atm runs in: the current one, in its real form; `--dir` refused, or a current folder that can't be read,
-/// reported (as JSON with `--json`) with its exit code
 #[test]
 fn atm_runs_in_the_current_folder_or_says_why_not() {
     let here = std::env::temp_dir();
@@ -233,7 +215,6 @@ fn atm_runs_in_the_current_folder_or_says_why_not() {
         (refused, printed_err()),
         (Err(2), "atm: --dir: no folder 'x'\n".into())
     );
-    // A folder of several parts, named as atm shows a path, `/` between every part (T-480, ATM-995)
     let nested = std::path::Path::new("parent").join("child");
     let refused = working_folder(
         &args(&["version"]),
@@ -255,17 +236,14 @@ fn atm_runs_in_the_current_folder_or_says_why_not() {
     assert!(printed_err().starts_with("atm: can't read the current folder: "));
 }
 
-/// The line clap reads, else its exit code: 2 for a line atm can't read, 0 for help asked for
 #[test]
 fn a_line_is_parsed_or_ends_with_its_exit_code() {
     assert!(matches!(parse(&args(&["-j", "version"])), Ok(cli) if cli.json));
     assert!(matches!(parse(&args(&["nope"])), Err(2)));
     assert!(printed_err().starts_with("atm: unrecognized subcommand 'nope'"));
-    // Help printed by clap itself, as it is asked for
     assert!(matches!(parse(&args(&["--help"])), Err(0)));
 }
 
-/// A line run in a folder: its command's exit code, its error reported as text or as JSON with its code
 #[test]
 fn a_command_ends_with_its_exit_code_and_its_error_reported() {
     let run_line = |words: &[&str], folder: &mut commands::WorkingFolder| {
@@ -286,7 +264,6 @@ fn a_command_ends_with_its_exit_code_and_its_error_reported() {
     assert_eq!(answer["code"], json!(code));
 }
 
-/// An agent harness's session can't run a command as a person (ATM-660), but may filter by one
 #[test]
 fn an_agents_session_is_refused_a_persons_name() {
     let memory =
@@ -305,8 +282,6 @@ fn an_agents_session_is_refused_a_persons_name() {
     assert_eq!(run(parse(&line).unwrap(), &line, &mut f), 0, "a filter");
 }
 
-/// ATM-642: a person is never reminded, nor anyone where there is no project; an agent with nothing open and nothing
-/// unread is told nothing
 #[test]
 fn only_an_agent_with_something_to_watch_is_reminded() {
     let memory = atm_lib::runtime::MemoryRuntime::of(atm_lib::MemoryStore::without_data());
@@ -318,7 +293,6 @@ fn only_an_agent_with_something_to_watch_is_reminded() {
     remind_to_watch(&mut as_person);
     remind_to_watch(&mut nowhere());
     remind_to_watch(&mut folder(json!([]), json!([]), json!({})));
-    // A project that can't be opened (its settings name a store atm doesn't know): nowhere to look
     let dir = atm_common::test_dir::TestDir::new();
     let mut unopened = crate::commands::test_project::project_folder_in(&dir);
     dir.with_file(".agentic-task-manager/config", "store = cloud\n");
@@ -326,8 +300,6 @@ fn only_an_agent_with_something_to_watch_is_reminded() {
     assert_eq!(printed_err(), "");
 }
 
-/// ATM-642, ATM-708: an agent with a review of its work open, and no watch, is reminded after its command, and told
-/// of what a person said that it hasn't read
 #[test]
 fn an_agent_with_an_open_review_and_no_watch_is_reminded() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -358,8 +330,6 @@ fn an_agent_with_an_open_review_and_no_watch_is_reminded() {
     );
 }
 
-/// `_serve` whose configuration can't be loaded in the folder's environment: said, ending with 1, no server started.
-/// One that serves runs till it is stopped: the CLI suite's `atm service` runs it
 #[test]
 fn a_server_whose_configuration_cant_be_loaded_ends_with_1() {
     let memory =
@@ -377,9 +347,6 @@ fn a_server_whose_configuration_cant_be_loaded_ends_with_1() {
     assert!(said.starts_with("atm: workspaces.store = cloud"), "{said}");
 }
 
-/// Each command group reaches its command: a line of each, read-only, run on a project in memory ends with its exit
-/// code and prints what its command prints, or refuses as it does. Not here: `_serve` that serves (a server till it is
-/// stopped), and `_claim-watch` holding a claim (a watcher till its shell ends), which the CLI suite runs
 #[test]
 fn each_command_reaches_its_own() {
     let mut f = folder(
@@ -422,7 +389,6 @@ fn each_command_reaches_its_own() {
         (&["docs"], 0, "rules"),
         (&["help"], 0, "Usage"),
         (&["completion", "zsh"], 0, "atm"),
-        // A watch whose time is long past ends at once
         (
             &[
                 "_claim-watch",

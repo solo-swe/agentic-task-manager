@@ -1,6 +1,3 @@
-//! A checked release read by what it is: its state (planned when the file gave none) and each field absent when the
-//! release doesn't have it; written back as the task file had it.
-
 use serde_json::{Value, json};
 
 use super::{PullRequestRef, Release, ReleaseState};
@@ -21,7 +18,6 @@ fn release(stored: Value) -> Release {
     serde_json::from_value(stored).unwrap()
 }
 
-/// The release as the task file keeps it.
 fn entry(release: &Release) -> String {
     serde_json::to_string(release).unwrap()
 }
@@ -100,7 +96,6 @@ fn a_release_without_a_state_is_planned_and_its_entry_says_none() {
 #[test]
 fn a_release_stores_its_state_when_its_file_has_one_or_it_was_given_one() {
     assert!(release(json!({"id": "1.0", "state": "released"})).stores_state());
-    // A state that isn't one reads as none
     for stored in [
         json!({"id": "1.0", "state": "gone"}),
         json!({"id": "1.0", "state": null}),
@@ -165,7 +160,6 @@ fn a_release_atm_wrote_is_written_back_byte_for_byte() {
     }
 }
 
-/// A field of the wrong type reads as absent
 #[test]
 fn a_malformed_field_reads_as_absent() {
     let text = r#"{"id":"1.0","pr":{"number":"seven"},"released_at":"2026-12-02"}"#;

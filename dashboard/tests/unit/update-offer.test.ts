@@ -1,7 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
-// What the page offers to update (lib/update-offer.svelte.ts) alone: the server's build (load.ts), the app's updates
-// (api/updates.ts), what is kept (prefs.ts) and the page's build (release-notes.ts) are other modules', faked
 const f = vi.hoisted(() => ({
   prefs: {} as Record<string, unknown>,
   build: 'b1' as string | undefined,
@@ -18,7 +16,6 @@ vi.mock('../../src/lib/prefs', () => ({
 }));
 vi.mock('../../src/lib/release-notes', () => ({ dashboardBuild: () => f.build }));
 vi.mock('../../src/lib/load', () => ({ serverBuild: f.serverBuild, newBuildReady: f.newBuildReady }));
-// The change API's rule (api-version.ts) and the transport's hold (http.ts), faked: a server at `9.0` doesn't fit
 vi.mock('../../src/lib/api-version', () => ({
   apiFit: (api: unknown) => (api === '9.0' ? 'server-newer' : 'compatible'),
   holdsChanges: (fit: string) => fit === 'server-newer',
@@ -35,7 +32,6 @@ vi.mock('../../src/lib/api/updates', () => ({
 
 const { UpdateOffer } = await import('../../src/lib/update-offer.svelte');
 
-/** An offer in the app, or in the browser */
 const inApp = () => new UpdateOffer(() => true);
 const inBrowser = () => new UpdateOffer(() => false);
 
@@ -63,7 +59,6 @@ describe('a newer dashboard on the server', () => {
     expect([offer.newVersionReady, offer.newVersion]).toEqual([true, '1.3.0']);
     offer.dismissNewVersion();
     expect([offer.newVersionReady, f.prefs.dismissedBuild]).toEqual([false, 'b2']);
-    // Without storage, the page remembers it itself
     f.prefs = {};
     await offer.checkServerBuild();
     expect(f.newBuildReady).toHaveBeenLastCalledWith('b1', 'b2', 'b2');
@@ -102,7 +97,6 @@ describe('a newer dashboard on the server', () => {
 
 describe('the app’s updates (T-483)', () => {
   const available = (version: string) => ({ status: 'available', update: { version } });
-  /** How often the app looks on its own, as the stubbed module says */
   const UPDATE_CHECK_MS = 1000;
 
   it('looked for in the app only, at most every so often unless forced; a version put off isn’t offered on its own', async () => {
@@ -116,7 +110,6 @@ describe('the app’s updates (T-483)', () => {
     expect(offer.appUpdate).toEqual({ version: '2.0.0' });
     offer.dismissAppUpdate();
     expect([offer.appUpdate, f.prefs.dismissedAppUpdate]).toEqual([null, '2.0.0']);
-    // On its own (the next check, after a while), it stays put off; a newer one is offered
     await offer.checkAppUpdate(5000 + UPDATE_CHECK_MS);
     expect(offer.appUpdate).toBeNull();
     f.checkAppUpdate.mockResolvedValue(available('2.1.0'));
@@ -124,7 +117,6 @@ describe('the app’s updates (T-483)', () => {
     expect(offer.appUpdate).toEqual({ version: '2.1.0' });
   });
 
-  // ATM-908: the menu's Check for Updates did nothing, with a version put off or none newer
   it('asked for, a version put off is offered again, and any earlier answer closes', async () => {
     f.prefs.dismissedAppUpdate = '2.0.0';
     const offer = inApp();

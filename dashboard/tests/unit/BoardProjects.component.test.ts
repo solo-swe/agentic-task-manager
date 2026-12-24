@@ -3,9 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import BoardProjects from '../../src/lib/overview/BoardProjects.svelte';
 import { settled } from './components.helpers';
 
-// The Omniboard's project filter (lib/overview/BoardProjects.svelte, ATM-796): each project shown or left out, with
-// All and None; the projects left out are given and each change reported (the page keeps them in its address)
-
 const projects = [
   { id: 'atm', name: 'Agentic Task Manager' },
   { id: 'compmd', name: 'CompMD' },
@@ -18,7 +15,6 @@ function show(hidden: string[] = []) {
   return { ...result, onchoose, button: result.container.querySelector('#board-projects') as HTMLElement };
 }
 
-/** Open the menu as the keyboard does (jsdom's pointer events carry no pointer type, which Bits UI's trigger reads) */
 async function openMenu(button: HTMLElement) {
   button.focus();
   await fireEvent.keyDown(button, { key: 'Enter' });

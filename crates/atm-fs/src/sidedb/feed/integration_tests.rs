@@ -1,7 +1,3 @@
-//! The change feed of a clone's database on real git (ATM-1228, sidedb 0.5's SDB-IN-12): a subscription on a handle of
-//! its own is told when a sync fails and when the next one works, with no change of items between, so the page reads
-//! the sync line again; a sync that works after one that did is told of no more.
-
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
@@ -13,7 +9,6 @@ use sidedb::{
 use super::*;
 use crate::sidedb::lines::{ImportLine, ItemOp, LineTarget, import};
 
-/// git run in `dir` through atm's one git runner (I24), which must answer
 fn git(dir: &Path, args: &[&str]) {
     assert!(
         crate::git::Git::system().ask(args, dir).is_some(),
@@ -21,7 +16,6 @@ fn git(dir: &Path, args: &[&str]) {
     );
 }
 
-/// What a subscription is told, and its callback
 fn told() -> (OnChange, Receiver<()>) {
     let (tell, received) = channel();
     let on_change: OnChange = Arc::new(move || {
@@ -30,7 +24,6 @@ fn told() -> (OnChange, Receiver<()>) {
     (on_change, received)
 }
 
-/// How many times it is told within `within`
 fn tells(received: &Receiver<()>, within: Duration) -> usize {
     let end = std::time::Instant::now() + within;
     let mut count = 0;
@@ -88,7 +81,6 @@ fn a_subscription_is_told_when_a_sync_fails_and_when_the_next_works() {
     let (on_change, received) = told();
     let handle = repo.database("notes").unwrap();
     let _subscription = subscribe(handle, latest(&db, None), on_change, "test-feed").unwrap();
-    // Long enough for several of the subscription's rounds, each opening the feed again
     let quiet = Duration::from_secs(2);
     assert_eq!(tells(&received, quiet), 0, "nothing past its start");
 

@@ -1,6 +1,3 @@
-// The Sprint filter in the address (T-323): "?sprint=active", "?sprint=Foundations&sprint=backlog", "?sprint=all", so
-// a link opens on a sprint's board. The scope bar and the filter popup write it; a link with it wins over the saved
-// view. A selection is one `sprint=` per value, as HTML forms send a list (T-494): a sprint's name may hold a comma.
 import { ACTIVE, BACKLOG } from './filters';
 import { addressParams, formatAddress } from './address';
 import type { SprintModel } from './sprints';

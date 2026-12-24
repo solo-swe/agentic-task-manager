@@ -1,8 +1,3 @@
-//! A watch looking upstream (ATM-1159): when a fetch is due, a fetch in the background telling the watch when it
-//! ends, the open reviews the fetched shared branch changed (each once per tip, none when this clone has it all; how a
-//! commit holds a review is its store's, faked here), and what of them the agent is told, marked upstream, a decision
-//! once.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
@@ -28,14 +23,12 @@ use crate::reviews::{Actor, ReviewStore, Status, create};
 
 const BRANCH: &str = "team/s1";
 
-/// No review read from the shared branch
 const NONE: [ReviewModel; 0] = [];
 
 fn branch() -> BranchName {
     BranchName::parse(BRANCH).unwrap()
 }
 
-/// A clone at `ours`, whose origin's shared branch is one commit on, `theirs`. HEAD stays at `ours`.
 fn clone_behind() -> (FakeRepository, ObjectId, ObjectId) {
     let mut repo = FakeRepository::default();
     repo.remote = Some("git@example.com:team/repo.git".into());
@@ -46,8 +39,6 @@ fn clone_behind() -> (FakeRepository, ObjectId, ObjectId) {
     (repo, ours, theirs)
 }
 
-/// A review store whose reviews are `held`, and that has `committed` as the commit `theirs` holds it, compared with
-/// the merge base `ours`: each review it is asked of that `committed` is of; the rest are the same there
 fn store_reading(
     held: Vec<ReviewModel>,
     committed: ReviewModel,
@@ -64,7 +55,6 @@ fn store_reading(
     store
 }
 
-/// `review` with Hakan's words on the whole of it, open, in its first round
 fn hakan_says(review: &mut ReviewModel, body: &str) {
     let ReviewModel::Code(code) = review else {
         panic!("a code review")
@@ -73,7 +63,6 @@ fn hakan_says(review: &mut ReviewModel, body: &str) {
         .unwrap();
 }
 
-/// CR-1 as this clone has it, waiting; as the shared branch has it, approved; CR-2 the same on both
 fn reviews_both_ways() -> (ReviewModel, ReviewModel, ReviewModel) {
     let mut waiting = review_header(Status::Waiting, &["T-1"]);
     waiting.id = atm_review::model::ReviewId("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f0001".into());
@@ -113,7 +102,6 @@ fn the_reviews_the_fetched_branch_changed_are_read_as_it_has_them_once_per_tip()
     let read = shared.changed(&store, &open);
     assert_eq!(read, [approved], "CR-2 is the same there");
     assert_eq!(shared.changed(&store, &open), NONE, "read once per tip");
-    // An ended review isn't read: nothing a watch tells comes of it
     let mut closed = waiting.clone();
     closed.data_mut().status = Status::Closed;
     let mut again = SharedBranch::on(vcs, branch());
@@ -159,10 +147,8 @@ fn a_due_fetch_runs_in_the_background_and_tells_the_watch_when_it_ends_whatever_
         1,
         "fetched"
     );
-    // Not due again yet: no fetch, nothing told
     shared.fetch_when_due(now, &told);
     assert!(heard.recv_timeout(Duration::from_millis(100)).is_err());
-    // A fetch that fails tells it too
     let mut failing = SharedBranch::on(FakeRepository::default().handle(), branch());
     failing.fetch_when_due(now, &told);
     heard.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -172,7 +158,6 @@ fn a_due_fetch_runs_in_the_background_and_tells_the_watch_when_it_ends_whatever_
 fn what_the_shared_branch_says_of_the_agents_work_is_told_marked_upstream_a_decision_once() {
     let list = tasks(&[in_progress("T-1")]);
     let reviews: Arc<Mutex<dyn ReviewStore + Send>> = Arc::new(Mutex::new(Reviews::new()));
-    // The agent's review of its task, waiting here
     let mut first = project_keeping(&list, AGENT, Arc::clone(&reviews));
     create(
         &mut first,
@@ -185,7 +170,6 @@ fn what_the_shared_branch_says_of_the_agents_work_is_told_marked_upstream_a_deci
         .unwrap()
         .review(&atm_review::model::ReviewRef("CR-1".into()))
         .unwrap();
-    // Sent back on the shared branch, with Hakan's words (an approval's words are passed over, here as upstream)
     let mut there = local.clone();
     there.data_mut().status = Status::ChangesRequested;
     there.data_mut().updated = at("2026-05-01T09:00:00Z");
@@ -236,7 +220,6 @@ fn what_the_shared_branch_says_of_the_agents_work_is_told_marked_upstream_a_deci
             .line()
             .ends_with("changes requested (upstream: pull first)")
     );
-    // Read once per tip; and once the tip moves on, the same decision isn't told again (its words are seen already)
     let none = upstream_look(
         &project,
         None,
@@ -250,7 +233,6 @@ fn what_the_shared_branch_says_of_the_agents_work_is_told_marked_upstream_a_deci
     assert_eq!(none, no_review);
     assert!(!shared.tells(&heard[1]), "a decision once");
     assert!(shared.tells(&heard[0]), "anything else as heard");
-    // Told here, a decision isn't marked
     let here = serde_json::to_value(ReviewEvent::Decision(super::super::HeardDecision::of(
         &there, None,
     )))

@@ -4,8 +4,6 @@ import TaskConversation from '../../src/lib/details/TaskConversation.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import type { Task } from '../../src/lib/types';
 
-// A task's conversation in its details (ATM-1172): its threads, a reply box on each, a box starting one, Resolve on an
-// open issue; written through the task's routes (stubbed), then the page read again
 const sent = vi.hoisted(() => ({
   comments: [] as unknown[][],
   resolved: [] as unknown[][],
@@ -67,7 +65,6 @@ describe('TaskConversation', () => {
     await fireEvent.click(start);
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     expect(sent.comments).toEqual([['p1', 'ATM-IN-3', { text: 'Why?', issue: true }]]);
-    // The box emptied, the Issue box unticked
     expect(container.querySelector('#conversation-new')).toHaveValue('');
     expect(container.querySelector('#conversation-issue')).not.toBeChecked();
 

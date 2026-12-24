@@ -1,7 +1,3 @@
-//! The values the store couldn't read, named by record, each an error: the settings, sprints, releases and
-//! components, the task list, a task, the coordination record and this project's workspace entries. An optional field
-//! that holds an empty text has no value, and isn't named.
-
 use atm_common::ids::{ComponentId, ReleaseId, SprintId};
 use atm_common::project_record::VocabList;
 use atm_common::test_dir::TestDir;
@@ -10,7 +6,6 @@ use atm_common::{MalformedField, MalformedValue, ProjectAddress, RecordPlace, TA
 use super::{check, check_workspace_entries, fields_at, of_the_settings, record_name};
 use crate::runtime::MemoryRuntime;
 
-/// What doctor says of a field: `record`, the field and what it holds
 fn said(record: &str, field: &str, held: &str) -> String {
     format!("{record}: '{field}' holds {held}, which atm can't read and leaves as it is")
 }
@@ -116,7 +111,6 @@ fn each_record_is_named_as_doctor_names_it() {
     }
 }
 
-/// Each at the places asked for; an empty text isn't named, but in the task list, where it is no task
 #[test]
 fn the_values_at_the_places_asked_for_are_named_but_an_empty_text() {
     let values = [
@@ -186,7 +180,6 @@ fn only_the_entries_of_this_project_in_the_workspaces_are_named() {
             "'soon'"
         )]
     );
-    // A copy of the project on another working copy's data is found nowhere
     let copy = project.on_store(Box::new(atm_db::MemoryStore::without_data()));
     assert_eq!(
         errors_of(|errors| check_workspace_entries(&copy, errors)),

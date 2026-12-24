@@ -1,9 +1,3 @@
-//! The user's machines and the remote projects workspaces list on them (docs/remote-projects-design.md §2, §7): what
-//! the app's machine commands and `atm machine` share. A machine is added with what reaches it over `ssh` (checked as
-//! it comes in, atm-common's [`MachineHost`] and [`MachineUser`]), and removed from every workspace when it goes.
-//! A machine's connection is opened here on first use ([`Machines::link`], ATM-1035), and its talking to corridor is
-//! `remote`'s.
-
 use std::num::NonZeroU16;
 use std::sync::Arc;
 
@@ -350,8 +344,6 @@ impl<'a> Machines<'a> {
             Err(::corridor::Error::HostKeyUnknown { fingerprint }) => {
                 return Ok(MachineAddition::HostKeyUnknown { fingerprint });
             }
-            // Lost while the first connection opens (ATM-1060): why it stopped, in the words of the step that failed
-            // (the host not found, the connection refused, no answer), never *the link to the remote was lost*
             Err(lost @ (::corridor::Error::LinkLost | ::corridor::Error::Canceled)) => {
                 let now = after_loss(link.states(), LOSS_TOLD_WITHIN).await;
                 links.forget(machine.id());
@@ -373,7 +365,6 @@ impl<'a> Machines<'a> {
         };
         let kept = self.keep(address, name)?;
         if kept.id() != machine.id() {
-            // Another took its ID meanwhile: its connection is opened again under the one it has
             links.forget(machine.id());
         }
         Ok(MachineAddition::Added {
@@ -382,7 +373,6 @@ impl<'a> Machines<'a> {
         })
     }
 
-    /// The machine `address` would be added as now, not kept.
     fn unkept(&self, address: &MachineAddress, name: Option<&str>) -> Machine {
         let listed = self.runtime.machine_store().machines();
         let id = MachineId::from_host(&address.host, |id| listed.machine(id).is_some());
@@ -428,7 +418,6 @@ impl<'a> Machines<'a> {
         Ok(workspaces)
     }
 
-    /// The body of `machine`'s 200 answer to a read of `path`.
     async fn read(&self, machine: &Machine, path: String) -> Result<Vec<u8>> {
         let request = RemoteRequest {
             method: "GET".into(),
@@ -569,7 +558,6 @@ impl<'a> Machines<'a> {
             removed = Ok(record.remove(id)?);
             Ok(())
         })?;
-        // Its connection closes once nothing holds it
         self.runtime.links().forget(id);
         Ok(MachineRemoval {
             machine: removed?,
@@ -654,8 +642,6 @@ impl<'a> Machines<'a> {
     }
 }
 
-/// The machine `id` runs `os`, kept on it when that is new. A hint for its icon: one that can't be written now (the
-/// machine removed meanwhile, the store) is kept at its next connection.
 fn keep_os(store: &dyn MachineStore, id: &MachineId, os: MachineOs) {
     if store.machines().machine(id).and_then(Machine::os) == Some(os) {
         return;

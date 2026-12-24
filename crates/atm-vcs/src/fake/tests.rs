@@ -1,6 +1,3 @@
-//! The fake repository answers as git would of what it holds: its history, commits made through it, the diffs and
-//! trees worked out from its files, and its working copy's changes.
-
 use atm_common::{ObjectId, ProjectPath, TASK_DIR};
 
 use super::{CommitLogEntry, FakeRepository, id, tree_id};
@@ -14,7 +11,6 @@ fn path(text: &str) -> ProjectPath {
     ProjectPath::parse(text).unwrap()
 }
 
-/// a, then b on it, then c on it, `HEAD` at c; x on no branch
 fn history() -> FakeRepository {
     let mut repo = FakeRepository::default();
     repo.commit_on_head("a", "feat(T-1): a", &[("a.md", Some(b"1\n2\n"))]);
@@ -66,7 +62,6 @@ fn heads_history_is_its_parents_oldest_first_between_two_commits() {
     assert_eq!(vcs.first_commit_adding("x.md"), None);
 }
 
-/// A commit's author as the test recorded it; one with none, or a commit the repository hasn't, can't say
 #[test]
 fn a_commits_author_is_the_one_recorded() {
     let mut repo = history();
@@ -81,8 +76,6 @@ fn a_commits_author_is_the_one_recorded() {
     assert!(vcs.author(&rev("nope")).is_err());
 }
 
-/// As git's `merge-base --is-ancestor` (checked against git in the integration tests): a commit is in its own history,
-/// an ancestor is in its descendants', a commit on no branch is in no other's, and one the repository hasn't is an error
 #[test]
 fn a_commit_descends_from_its_ancestors_and_itself_and_one_not_held_is_an_error() {
     let vcs = history().handle();
@@ -108,7 +101,6 @@ fn a_commit_descends_from_its_ancestors_and_itself_and_one_not_held_is_an_error(
             "git merge-base failed: fatal: Not a valid commit name nope"
         );
     }
-    // HEAD named, though the repository holds no commit of it
     let orphan = FakeRepository {
         head: Some(id("gone")),
         ..FakeRepository::default()
@@ -138,7 +130,6 @@ fn a_range_is_diffed_from_its_commits_files_the_folders_left_out() {
         .collect();
     assert_eq!(files, [("a.md", 'M'), ("b.md", 'D')]);
     assert!(diff.patch.contains("-2\n+TWO\n"), "{}", diff.patch);
-    // Not left out: in it
     let all = vcs.diff_range(&rev("b"), &rev("d"), &[]).unwrap();
     assert_eq!(all.files.len(), 3);
     assert!(vcs.diff_range(&rev("b"), &rev("nope"), &[]).is_err());
@@ -149,7 +140,6 @@ fn a_tree_from_a_patch_is_refused_where_it_doesnt_apply_and_diffs_as_its_files()
     let repo = history();
     let vcs = repo.handle();
     let patch = vcs.diff_range(&rev("a"), &rev("c"), &[]).unwrap().patch;
-    // On the commit it was made from: c's files
     let tree_of_a = vcs.tree_of(&rev("a")).unwrap();
     assert_eq!(tree_of_a, tree_id(&id("a")));
     let made = vcs
@@ -164,17 +154,14 @@ fn a_tree_from_a_patch_is_refused_where_it_doesnt_apply_and_diffs_as_its_files()
             .unwrap(),
         crate::Diff::default()
     );
-    // On the empty tree, it doesn't apply
     let refused = vcs.tree_after(None, &patch, &[]).unwrap_err();
     assert!(refused.to_string().contains("does not exist"), "{refused}");
-    // The empty tree to it: every file added; only those named
     let empty = vcs.empty_tree().unwrap();
     let from_empty = vcs
         .diff_between(&Rev::of(&empty), &Rev::of(&made), &["a.md".into()], &[])
         .unwrap();
     assert_eq!(from_empty.files.len(), 1);
     assert!(vcs.tree_of(&rev("nope")).is_err());
-    // A tree made through one handle is known to another of the same repository, not to another repository
     assert_eq!(
         repo.handle().file_in(&Rev::of(&made), "a.md").as_deref(),
         Some("1\nTWO\n")
@@ -185,7 +172,6 @@ fn a_tree_from_a_patch_is_refused_where_it_doesnt_apply_and_diffs_as_its_files()
 #[test]
 fn a_tree_with_files_as_a_commit_has_them_takes_them_or_removes_them() {
     let vcs = history().handle();
-    // b's tree, with a.md as c has it and b.md removed as c has none
     let tree = vcs
         .tree_with(&rev("b"), &rev("c"), &["a.md".into(), "b.md".into()])
         .unwrap();
@@ -255,7 +241,6 @@ fn a_commit_through_a_handle_moves_its_head_and_is_recorded() {
             message: "feat(T-3): c".into()
         }]
     );
-    // What it holds: c's files and the one named, not a.md's change
     assert_eq!(
         vcs.file_in(&Rev::of(&sha), "a.md").as_deref(),
         Some("1\nTWO\n")
@@ -277,7 +262,6 @@ fn a_commit_or_its_files_is_refused_as_git_refuses_it() {
         let refused = vcs.paths(&[name.into()], None).unwrap_err();
         assert!(refused.to_string().contains(says), "{name}: {refused}");
     }
-    // A file HEAD has, gone from the working copy, can be named (its removal committed)
     repo.working.clear();
     assert_eq!(
         repo.handle().paths(&["a.md".into()], None).unwrap(),
@@ -354,7 +338,6 @@ fn a_submodule_is_a_repository_of_its_own_where_checked_out() {
         (sub.read_file(&path(&inside)).unwrap(), inside),
         (b"in lib\n".to_vec(), "a.md".to_string())
     );
-    // A file in a commit, as git reads it: by the project's path, none outside the submodule's folder
     let mut committed = FakeRepository::default();
     committed.commit_on_head("s1", "s1", &[("b.md", Some(b"b\n"))]);
     let mut outer = FakeRepository::default();
@@ -377,8 +360,6 @@ fn a_submodule_is_a_repository_of_its_own_where_checked_out() {
     );
 }
 
-/// ADR-018 §4.2: each commit holds its submodules' pointers, carried on by the commits after it (made on `HEAD` or
-/// through a handle) until one moves, adds or removes one; a commit not held is git's failure
 #[test]
 fn a_commits_submodules_are_its_own_pointers_carried_on_until_moved() {
     let mut repo = FakeRepository::default();
@@ -416,7 +397,6 @@ fn a_commits_submodules_are_its_own_pointers_carried_on_until_moved() {
         [link("lib", "s2")],
         "a handle's commit"
     );
-    // A tree made from a patch holds none
     let tree = vcs.tree_after(Some(&rev("base")), "", &[]).unwrap();
     assert_eq!(at(&Rev::of(&tree)), [], "a tree");
     assert_eq!(
@@ -534,7 +514,6 @@ fn a_diffs_file_changes_are_of_the_commits_or_trees_named_and_refused_for_others
     );
 }
 
-/// The data folder it was given, none outside a repository
 #[test]
 fn the_clones_data_folder_is_the_one_given_and_none_outside_a_repository() {
     let mut repo = FakeRepository::default();
@@ -550,8 +529,6 @@ fn branch(name: &str) -> atm_common::BranchName {
     atm_common::BranchName::parse(name).unwrap()
 }
 
-/// `main` and `atm/ATM-12` made from `base` (a.md, b.md and c.md), `main` checked out; `main` changes `shared` to
-/// `a.md`, the task's branch `task` to `b.md`, and `c.md` each to its own text when `conflicting`.
 fn forked(conflicting: bool) -> FakeRepository {
     let mut repo = FakeRepository::with_files(&[("a.md", "a\n"), ("b.md", "b\n"), ("c.md", "c\n")]);
     repo.commit_on_head(
@@ -584,8 +561,6 @@ fn forked(conflicting: bool) -> FakeRepository {
     repo
 }
 
-/// As git's, which `integration_tests::merge` checks: made from a branch's tip, switched to by name, the files
-/// following it and changes not committed carried along unless in the way
 #[test]
 fn a_switch_moves_head_to_the_branch_made_or_named_and_its_files_follow() {
     let mut repo = forked(false);
@@ -597,7 +572,6 @@ fn a_switch_moves_head_to_the_branch_made_or_named_and_its_files_follow() {
     assert_eq!(fake.resolve(&Rev::branch(&new)), Some(id("shared")));
     assert!(fake.switch_branch(&new, Some(&branch("main"))).is_err());
     assert!(fake.switch_branch(&branch("atm/ATM-99"), None).is_err());
-    // To the task's branch: its b.md comes, the note stays
     fake.switch_branch(&branch("atm/ATM-12"), None).unwrap();
     assert_eq!(fake.head(), Some(id("task")));
     assert_eq!(fake.read_file(&path("b.md")).unwrap(), b"task\n");
@@ -606,10 +580,8 @@ fn a_switch_moves_head_to_the_branch_made_or_named_and_its_files_follow() {
         fake.read_file(&path("notes.md")).unwrap(),
         b"not committed\n"
     );
-    // A commit there moves the branch checked out
     let sha = fake.commit(&[path("notes.md")], "notes").unwrap();
     assert_eq!(fake.resolve(&Rev::branch(&branch("atm/ATM-12"))), Some(sha));
-    // A change in the way is refused, nothing switched
     let mut repo = forked(false);
     repo.file("b.md").data = b"mine\n".to_vec();
     let fake = repo.handle();
@@ -617,8 +589,6 @@ fn a_switch_moves_head_to_the_branch_made_or_named_and_its_files_follow() {
     assert_eq!(fake.head(), Some(id("shared")));
 }
 
-/// As git's, which `integration_tests::merge` checks: contained, clean (and landed on the shared branch with both
-/// tips as parents), or conflicted in each file both changed
 #[test]
 fn a_trial_merge_is_contained_clean_or_conflicted_and_a_clean_one_lands_on_both_tips() {
     let (main, task) = (branch("main"), branch("atm/ATM-12"));
@@ -650,7 +620,6 @@ fn a_trial_merge_is_contained_clean_or_conflicted_and_a_clean_one_lands_on_both_
         fake.merge_trial(&main, &task).unwrap(),
         MergeTrial::Contained
     );
-    // Both changed c.md
     let fake = forked(true).handle();
     assert_eq!(
         fake.merge_trial(&main, &task).unwrap(),
@@ -658,7 +627,6 @@ fn a_trial_merge_is_contained_clean_or_conflicted_and_a_clean_one_lands_on_both_
             paths: vec![path("c.md")]
         }
     );
-    // A branch not there
     let gone = branch("atm/ATM-99");
     assert!(matches!(
         fake.merge_trial(&main, &gone),
@@ -675,7 +643,6 @@ fn a_trial_merge_is_contained_clean_or_conflicted_and_a_clean_one_lands_on_both_
     );
 }
 
-/// As git's, which `integration_tests::keep` checks: kept once for good, a commit it hasn't refused
 #[test]
 fn a_commit_is_kept_under_a_name_once_another_under_it_is_refused() {
     let round = |n: &str| crate::KeepName::new(&["rounds", "CR-1", n]).unwrap();

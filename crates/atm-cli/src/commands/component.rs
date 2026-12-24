@@ -1,5 +1,3 @@
-//! `atm component`: the project's components: list, add, edit, rename.
-
 use atm_common::quote::quoted;
 use atm_common::{ComponentId, Error, FieldChange, Label, Result, ReviewMode};
 use atm_lib::Project;
@@ -20,54 +18,36 @@ pub enum ComponentCommand {
     List,
     /// Add a component.
     Add {
-        /// The component's ID (letters, digits, '.', '-', '_')
         component_id: String,
-        /// Add, edit: the name shown
         #[arg(long)]
         label: Option<String>,
-        /// Add: a glob over its files, e.g. 'dashboard/**' (repeatable)
         #[arg(long, value_name = "GLOB")]
         path: Vec<String>,
-        /// Add, edit: how its tasks are reviewed
         #[arg(long)]
         review: Option<String>,
-        /// Add, edit: every task with this label gets the component instead
         #[arg(long, value_name = "LABEL")]
         from_label: Option<String>,
-        /// Add, edit: also give it to every task whose files its globs match
         #[arg(long)]
         assign: bool,
     },
     /// Edit a component.
     Edit {
-        /// The component's ID (letters, digits, '.', '-', '_')
         component_id: String,
-        /// The name shown (empty removes it)
         #[arg(long)]
         label: Option<String>,
-        /// Add a glob over its files (repeatable)
         #[arg(long, value_name = "GLOB")]
         add_path: Vec<String>,
-        /// How its tasks are reviewed (blocker, async, batch, none; empty removes it)
         #[arg(long)]
         review: Option<String>,
-        /// Every task with this label gets the component instead
         #[arg(long, value_name = "LABEL")]
         from_label: Option<String>,
-        /// Also give it to every task whose files its globs match
         #[arg(long)]
         assign: bool,
     },
     /// Rename a component's ID: the tasks listing it, archived ones too, follow.
-    Rename {
-        /// The component's ID
-        component_id: String,
-        /// Its new ID (letters, digits, '.', '-', '_')
-        new: String,
-    },
+    Rename { component_id: String, new: String },
 }
 
-/// What `--from-label` and `--assign` did, e.g. "6 tasks from the label atm-cli, 2 more by their files".
 fn moved_text(label: Option<&str>, moved: &ComponentMove, assign: bool) -> String {
     let label = label.filter(|l| !l.is_empty());
     let mut parts = Vec::new();
@@ -85,8 +65,6 @@ fn moved_text(label: Option<&str>, moved: &ComponentMove, assign: bool) -> Strin
     parts.join(", ")
 }
 
-/// The component `id` names, to find among the project's: one that can't be a component's ID is none of them, said
-/// with the components there are.
 fn component_to_find(project: &Project, id: &str) -> Result<ComponentId> {
     ComponentId::parse(id).or_else(|_| {
         let vocab = project.store().vocabulary()?;
@@ -103,7 +81,6 @@ fn component_to_find(project: &Project, id: &str) -> Result<ComponentId> {
     })
 }
 
-/// `--review`'s mode.
 fn review_option(review: &str) -> Result<ReviewMode> {
     ReviewMode::parse(review).ok_or_else(|| {
         Error::Invalid(format!(
@@ -114,7 +91,6 @@ fn review_option(review: &str) -> Result<ReviewMode> {
     })
 }
 
-/// `--from-label`'s label: one that can't be a label is on no task.
 fn label_to_move(label: Option<&str>) -> Result<Option<Label>> {
     label
         .filter(|l| !l.is_empty())
@@ -122,7 +98,6 @@ fn label_to_move(label: Option<&str>) -> Result<Option<Label>> {
         .transpose()
 }
 
-/// `--flag value` for each option given (`None` left out), in order, then `--assign`.
 fn dry_line(what: &str, id: &str, options: &[(&str, Vec<&str>)], assign: bool) -> String {
     let mut parts = vec![id.to_string()];
     for (flag, values) in options {
@@ -138,9 +113,8 @@ fn dry_line(what: &str, id: &str, options: &[(&str, Vec<&str>)], assign: bool) -
 ///
 /// # Errors
 /// What atm-lib refuses, and a task file that can't be read.
-#[allow(clippy::too_many_lines)] // reason: one arm per command
+#[allow(clippy::too_many_lines, reason = "one arm per command")]
 pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
-    /// An option given with a value (an empty one counts as not given).
     fn some(v: Option<&String>) -> Option<&str> {
         v.map(String::as_str).filter(|s| !s.is_empty())
     }
@@ -331,7 +305,6 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
     Ok(())
 }
 
-/// `atm component add --json`: the component, and the tasks it took from a label and by their files.
 #[derive(Serialize)]
 struct ComponentAddition<'a, C, M> {
     component: C,
@@ -339,7 +312,6 @@ struct ComponentAddition<'a, C, M> {
     by_files: &'a M,
 }
 
-/// `atm component edit --json`: the component, what changed, and the tasks it took.
 #[derive(Serialize)]
 struct ComponentChange<'a, C, F, M> {
     component: C,
@@ -348,7 +320,6 @@ struct ComponentChange<'a, C, F, M> {
     by_files: &'a M,
 }
 
-/// `atm component rename --json`: its ID before and now, and how many tasks follow it.
 #[derive(Serialize)]
 struct ComponentRename<'a, I, N> {
     from: &'a I,

@@ -18,7 +18,6 @@ import {
   typeLabel,
 } from '../../src/lib/vocab';
 
-// A project's vocabulary as atm serves it (the tasks response's `vocabulary`, ATM-718): atm-lib resolves meta
 const custom: VocabularyView = {
   statuses: [
     { id: 'backlog', label: 'Backlog', kind: 'todo' },
@@ -113,7 +112,7 @@ describe('lookups', () => {
 
   it('finds kinds, falling back to the default statuses, else none', () => {
     expect(kindOf(v, 'awaiting_user')).toBe('review');
-    expect(kindOf(v, 'in_progress')).toBe('active'); // a default status the project didn't list
+    expect(kindOf(v, 'in_progress')).toBe('active');
     expect(kindOf(v, 'weird')).toBeUndefined();
   });
 
@@ -123,7 +122,6 @@ describe('lookups', () => {
     expect(statusLabel(v, 'on_hold')).toBe('On hold');
     expect(typeLabel(v, 'chore')).toBe('Chore');
     expect(typeLabel(v, 'bug')).toBe('Bug');
-    // A task without a type (an inbox item, ATM-1172) has no label
     expect(typeLabel(v, undefined)).toBe('');
     expect(phaseLabel(v, 1)).toBe('Phase 1 · Foundations');
     expect(phaseLabel(v, 2)).toBe('Phase 2');
@@ -134,7 +132,6 @@ describe('lookups', () => {
     expect(priorityOf(v, { priority: 'must' })).toBe('must');
     expect(priorityOf(v, {})).toBe('should');
     expect(priorityOf(v, { priority: 'P0' })).toBe('should');
-    // atm's answer, when it gave one, is the task's (ATM-680): the local rule is only for a task it hasn't served
     expect(priorityOf(v, { priority: 'P0', derived: { priority: 'could' } })).toBe('could');
     expect(priorityOf(v, { priority: 'must', derived: { priority: '' } })).toBe('must');
     expect([priorityRank(v, 'must'), priorityRank(v, 'could'), priorityRank(v, 'nope')]).toEqual([0, 2, 1]);

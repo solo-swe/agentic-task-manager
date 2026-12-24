@@ -1,11 +1,3 @@
-//! What the app and the browser ask of a project's reviews (docs/code-review-design.md §3.12, ATM-572): one function
-//! per operation, each the same atm-lib call and review rules as its `atm review …` command, acting as the project's
-//! actor, which the front ends open **as the user** (`Member::project_as_user`), never as an agent. A review's
-//! decisions stay the user's (I23): these are the user's own actions in their page.
-//!
-//! The request bodies are [`bodies`]', checked as the CLI checks its arguments: texts not empty and at most
-//! [`MAX_TEXT`] characters, revisions only as commits (atm-vcs).
-
 mod answers;
 mod bodies;
 
@@ -26,8 +18,6 @@ use crate::reviews::{
     Status, Verdict, rounds,
 };
 
-/// The first round of a review of `change`, made by `by`, and the commit its work starts from when it is a commit
-/// round: a range (`BASE..`, its head `HEAD`), or the working copy's changes against `base` (else `HEAD`).
 fn first_round(
     project: &Project,
     change: &ChangeToReview,
@@ -78,11 +68,6 @@ pub fn open_review(project: &mut Project, opening: ReviewOpening) -> Result<Revi
     reviews::create(project, review, &first)
 }
 
-/// A new live review: the working copy against its baseline (`base`, else `HEAD`), with no round and no task
-/// (ADR-018 §4.7, ATM-1123).
-///
-/// # Errors
-/// A task named, a base that isn't a commit here, an empty title, or what the review's rules refuse.
 fn open_live_review(project: &mut Project, opening: ReviewOpening) -> Result<ReviewHeader> {
     if !opening.tasks.is_empty() {
         return Err(Error::Invalid(
@@ -123,11 +108,6 @@ pub fn add_comment(
         .map(|added| added.comment)
 }
 
-/// Where `comment` goes on `model`: on the round it names, the latest when none, anchored to what version control
-/// says of its lines.
-///
-/// # Errors
-/// What the review's rules or version control refuse of its place.
 pub(crate) fn anchored(
     project: &Project,
     model: &ReviewModel,
@@ -135,8 +115,6 @@ pub(crate) fn anchored(
 ) -> Result<Anchor> {
     let found = atm_review::wire::review(model);
     let mut anchor = Anchor {
-        // On the round it was written on, the latest when none is named; a live review has none, whatever its page
-        // numbered its working copy (ATM-1123)
         round: if reviews::is_live_review(model) {
             None
         } else {
@@ -152,8 +130,6 @@ pub(crate) fn anchored(
         quote: comment.quote,
         origin: None,
     };
-    // Where it is found again (ATM-1130, ADR-018 §4.7): its first line's blame origin, on a round; on a live review's
-    // working copy, that or the line's text
     if let Some(vcs) = project.vcs() {
         reviews::check_anchor(model, &anchor)?;
         anchor = if anchor.round.is_none() {
@@ -263,7 +239,6 @@ pub fn submit_decision(
         .as_ref()
         .map(|o| checked_text("the reason for the override", &o.reason))
         .transpose()?;
-    // A person's drafts go with it; an agent has none (it comments at once)
     let by = project.review_actor();
     let pending = if by.is_agent() {
         Vec::new()
@@ -277,7 +252,6 @@ pub fn submit_decision(
         ));
     }
     if !publish_only {
-        // Taken, with the drafts open by then, before any is sent (ATM-1135)
         let also_open: Vec<String> = pending
             .iter()
             .filter(|d| d.is_top_level())

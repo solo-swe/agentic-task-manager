@@ -17,10 +17,6 @@
   import Icon from '../ui/Icon.svelte';
   import Ring from '../ui/Ring.svelte';
 
-  // Compact: a progress bar. Click: overall completion, the status split, and completion per sprint and type. atm's
-  // figures (ATM-722), archived tasks counted as what they are. As the user's customization has the pills (ATM-906,
-  // §5.3): hidden, basic (the ring and the share as plain information, its tooltip saying what it is) or advanced (a
-  // button that opens the details). Hidden too with Progress off (ATM-964)
   const pills = $derived(featureOn(customization.value, 'progress') ? customization.value.pills : 'hidden');
   const p = $derived(progressOf(dashboard.stats?.progress));
   const pct = $derived(Math.round(p.overall.ratio * 100));
@@ -30,10 +26,6 @@
   const statusStyle = (status: string) => kindStyle(kindOf(dashboard.vocab, status));
   const statusLabel = (status: string) => vocabStatusLabel(dashboard.vocab, status);
 
-  // By sprint (T-243, SR-7.4): a ring for each sprint not closed, and the backlog; the closed ones, which would be a row
-  // of full rings, are one chip (✓ 12 closed) that opens the Progress tab on the last of them.
-  // The finished tasks that weren't done, by resolution (SR-2.8), the archived ones too, as atm's tally counts them
-  // (ATM-1230)
   const ended = $derived(notDoneOf(dashboard.tally, true));
   const rows = $derived(fromServed(dashboard.stats?.forecast, dashboard.sprints).sprints);
   const openRows = $derived(rows.filter((r) => r.sprint?.state !== 'closed'));
@@ -51,15 +43,12 @@
     return index < 0 ? 'var(--text-muted)' : phaseColor(index);
   };
   const rowLabel = (key: string) => (key === BACKLOG ? 'Backlog' : key);
-  // Its Go to's and rings go first, then set the filters or the sprint shown (CR-269): a frozen tab decides by the page
-  // (lib/frozen.ts), and in a new tab they are set there
   function openSprint(key: string) {
     dashboard.selectTab('progress');
     dashboard.view.progressSprint = key;
     open = false;
   }
 
-  // Go to: the Progress tab, and the Kanban filtered to the statuses that need a look
   const countOfKind = (kind: string) =>
     p.byStatus.filter((s) => kindOf(dashboard.vocab, s.status) === kind).reduce((n, s) => n + s.count, 0);
   const GO_TO = [
@@ -67,8 +56,6 @@
     { kind: 'blocked', label: 'Blocked' },
     { kind: 'active', label: 'In progress' },
   ] as const;
-  /** The Board on those statuses, every sprint, nothing else: an address (ATM-894), so the link carries its filter, to
-   * a new tab too */
   const statusesHref = (statuses: string[]) =>
     dashboard.statusesAddress(withView(withTask(currentAddress(), null), 'kanban'), statuses);
   function showStatuses(e: MouseEvent, statuses: string[]) {
@@ -79,7 +66,6 @@
       navigate(statusesHref(statuses));
       return;
     }
-    // All projects' filters aren't in the address: set in place, as before
     dashboard.selectTab('kanban');
     dashboard.view.clearFilters();
     for (const status of statuses) dashboard.view.toggleFilter('status', status);

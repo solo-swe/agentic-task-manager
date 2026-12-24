@@ -2,17 +2,12 @@ import type { Page } from '@playwright/test';
 import { expect, openDashboard, test, type FixtureInboxItem, type TasksServer } from './helpers';
 import { E2E_SESSION } from './session.mjs';
 
-// The Inbox page (docs/inbox-as-tasks-design.md §5, ATM-1172): the inbox collection's board and list, its items read
-// as tasks through the task route (`?collection=inbox`, atm's own views), added and moved through the task routes
-// (ATM-1182)
-
 const ITEMS: FixtureInboxItem[] = [
   { id: 'IN-3', text: 'Look at how others triage', state: 'created', created_by: 'Hakan' },
   { id: 'IN-2', text: 'a dark sidebar?', state: 'discarded', reason: 'The themes set it.', created_by: 'Hakan' },
   { id: 'IN-1', text: 'Remember the diff position', state: 'injected', created_by: 'Hakan' },
 ];
 
-/** An item's task ID, as the fixture writes it (helpers.ts's `itemTask`) */
 const idOf = (item: string) => `00000000-0000-4000-8000-${item.slice(3).padStart(12, '0')}`;
 
 async function openInbox(page: Page, tasksServer: TasksServer, items = ITEMS) {
@@ -31,14 +26,12 @@ test.describe('the Inbox page', () => {
   }) => {
     await openInbox(page, tasksServer);
     await expect(page.locator('#inbox-page #kanban')).toBeVisible();
-    // One board on the page: the Kanban tab's isn't mounted under it
     await expect(page.locator('#kanban')).toHaveCount(1);
     await expect(column(page, 'created').locator('.kanban-card')).toHaveCount(1);
     await expect(column(page, 'injected').locator('.kanban-card')).toHaveCount(1);
     await expect(column(page, 'discarded')).toHaveCount(0);
     await page.locator('#kanban-show-skipped').check();
     await expect(column(page, 'discarded').locator('.kanban-card')).toHaveCount(1);
-    // Paged as the tasks' board (ATM-1240): each column asked of atm in the inbox's collection
     expect(tasksServer.listRequests).toContain('collection=inbox&status=created&sort=ready_first&offset=0&limit=50');
     const open = card(page, 'IN-3');
     await expect(open).toContainText('Look at how others triage');
@@ -98,7 +91,6 @@ test.describe('the Inbox page', () => {
     const thread = details.locator('.conversation-thread[data-thread="c1"]');
     await expect(thread).toHaveAttribute('data-issue', 'true');
     await expect(thread.locator('strong')).toHaveText('board');
-    // Discard, with a reason
     await details.locator('#detail-discard').click();
     const confirm = page.locator('#inbox-discard-confirm');
     await expect(confirm).toBeDisabled();
@@ -130,11 +122,9 @@ test.describe('the Inbox page', () => {
     await waiting.click();
     await expect(page.locator('#inbox-waiting .task-card')).toHaveCount(1);
     await expect(page.locator('#inbox-waiting .task-card')).toHaveAttribute('data-id', idOf('IN-5'));
-    // Asked of atm as a query of its own (ATM-1240), its count the answer's
     expect(tasksServer.listRequests).toContain('collection=inbox&question_for_you=true&offset=0&limit=50');
   });
 
-  // ATM-814 (docs/inbox-replies-design.md §4): the requester's project shows what other projects ask of it
   test('Asked of you: a question another project asks about an item left there, with a link to answer it there', async ({
     page,
     tasksServer,
@@ -178,7 +168,6 @@ test.describe('the Inbox page', () => {
     await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
   });
 
-  // The quick add (ATM-1173, docs/inbox-as-tasks-design.md §5.1): q on any page
   test('q on the Kanban tab opens the quick add, focused; Enter adds to the inbox through its route and closes', async ({
     page,
     tasksServer,
@@ -197,7 +186,6 @@ test.describe('the Inbox page', () => {
     expect(tasksServer.inboxChanges).toEqual([
       { method: 'POST', path: '', body: { collection: 'inbox', text: 'Jotted from the board' }, session: E2E_SESSION },
     ]);
-    // On the Inbox page, the item it added
     await page.locator('#tab-inbox').click();
     await expect(card(page, 'IN-4')).toContainText('Jotted from the board');
   });
@@ -236,7 +224,6 @@ test.describe('the Inbox page', () => {
     await expect(column(page, 'created').locator('.kanban-card')).toHaveCount(2);
     expect(tasksServer.inboxChanges.at(-1)).toMatchObject({ method: 'add_task' });
     expect(tasksServer.httpRequests.filter((p) => p.includes('/inbox') || p.includes('collection='))).toEqual([]);
-    // Half written, another tab and back: still there
     await box.fill('Half written');
     await tasksServer.pushLink('/projects');
     await expect(page.locator('#projects-overview')).toBeVisible();

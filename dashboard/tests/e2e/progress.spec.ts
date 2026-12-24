@@ -10,9 +10,7 @@ import {
   openFilters,
 } from './helpers';
 
-// Expected numbers: tests/fixtures/progress.md (now = 2026-04-06 12:00 UTC; the tests run in UTC, en-US)
 const NOW = new Date('2026-04-06T12:00:00Z');
-// Its phases read as sprints ("Phase n"): the fixtures are not migrated
 const row = (page: Page, phase: number | string) =>
   page.locator(`#sprint-table tr[data-sprint="${typeof phase === 'number' ? `Phase ${phase}` : phase}"]`);
 const cells = (page: Page, phase: number | string) => row(page, phase).locator('td');
@@ -47,21 +45,18 @@ test.describe('Progress tab: sprint table', () => {
       'Finished by',
     ]);
 
-    // All its tasks done: a closed sprint
     await expect(cells(page, 0)).toHaveText(['✓ Phase 0', '4/4', '', '0', 'Closed Apr 1, 09:30 AM']);
     await expect(row(page, 0)).toHaveAttribute('data-state', 'done');
     await expect(row(page, 0)).toHaveAttribute('data-sprint-state', 'closed');
     await expect(row(page, 1).locator('.sprint-state-name')).toHaveText('planned');
 
     await expect(cells(page, 1).nth(1)).toHaveText('4/6');
-    // 1 task left to work on (T-009), plus a warning for the blocked T-010, which the estimate doesn't cover
     await expect(cells(page, 1).nth(3)).toHaveText(/^1/);
     await expect(cells(page, 1).nth(3).locator('.phase-blocked')).toHaveText('1 blocked');
     await expect(cells(page, 1).nth(4).locator('.estimate-main')).toHaveText('≈ 12:08 PM');
     await expect(cells(page, 1).nth(4).locator('.estimate-calendar')).toHaveText('9 m of agent work');
     await expect(cells(page, 1).nth(4)).toHaveAttribute('title', /9 m of agent work \(8 m – 11 m\)/);
 
-    // Not started: muted; its estimate includes Phase 1's work, and says so
     await expect(row(page, 2)).toHaveClass(/not-started/);
     await expect(cells(page, 2).nth(4).locator('.estimate-main')).toHaveText('≈ 12:51 PM');
     await expect(cells(page, 2).nth(4).locator('.estimate-calendar')).toHaveText(
@@ -96,8 +91,6 @@ test.describe('Progress tab: sprint table', () => {
     await expect(cells(page, 'Foundations').nth(4).locator('.sprint-report')).toHaveText('1 carried to Ada Lovelace');
   });
 
-  // The progress fixture plus phase 3, finished on Mar 1, before phase 0 (Apr 1): two finished phases. No start
-  // time, so the pace doesn't change.
   function twoFinishedPhases(): TasksData {
     const data = loadFixture('progress');
     data.tasks.push({
@@ -115,19 +108,16 @@ test.describe('Progress tab: sprint table', () => {
   test('closed sprints fold into one row that opens to show them (T-241)', async ({ page, tasksServer }) => {
     await openProgress(page, tasksServer, twoFinishedPhases());
     await expect(page.locator('#active-phases-only')).toHaveCount(0);
-    // The folded row, then Phase 1 and Phase 2
     await expect(page.locator('#sprint-table tbody tr')).toHaveCount(3);
     await expect(page.locator('#sprint-closed')).toContainText('✓ 2 closed sprints · 5 tasks · last closed Apr 1');
     await expect(row(page, 0)).toHaveCount(0);
     await expect(row(page, 3)).toHaveCount(0);
-    // The burndown still covers every sprint
     await expect(page.locator('#burndown-focus')).toHaveText('All sprints');
 
     await page.locator('#sprint-closed-toggle').click();
     await expect(page.locator('#sprint-table tbody tr')).toHaveCount(5);
     await expect(row(page, 0)).toHaveCount(1);
     await expect(row(page, 3)).toHaveCount(1);
-    // A closed sprint's row still focuses the burndown
     await row(page, 3).click();
     await expect(page.locator('#burndown-focus')).toHaveText('Phase 3');
   });
@@ -137,7 +127,6 @@ test.describe('Progress tab: sprint table', () => {
     tasksServer,
   }) => {
     const data = twoFinishedPhases();
-    // Phase 4 finished too: three closed sprints
     data.tasks.push({ ...data.tasks.at(-1)!, id: 'T-100', phase: 4 });
     await openProgress(page, tasksServer, data);
     await openView(page, 'kanban');
@@ -181,7 +170,6 @@ test.describe('Progress tab: sprint table', () => {
     await page.locator('#progress-card').click();
     await expect(page.locator('#progress-card')).toHaveAccessibleName('Progress 100%, 2 of 2 tasks done');
     await expect(page.locator('#overall-skipped')).toHaveText('· 1 skipped');
-    // A thin outer arc on the overall ring; screen readers hear the count. Phase 1 is closed: a chip, not a ring
     await expect(page.locator('#progress-panel .ring-skip-arc')).toHaveCount(1);
     await expect(page.getByRole('img', { name: 'All tasks 100% done, 1 skipped' })).toBeVisible();
     await expect(page.locator('#progress-closed-chips')).toHaveText('✓ Phase 1');
@@ -194,7 +182,6 @@ test.describe('Progress tab: sprint table', () => {
   });
 
   test('idle gaps are capped when tasks have no start times', async ({ page, tasksServer }) => {
-    // standard.json only has updated_at, with hours between completions: every measured duration is the 30 min cap
     await openProgress(page, tasksServer, 'standard');
     await expect(page.locator('#progress-basis')).toContainText('Pace: ~30 m per task (last 4 tasks');
   });
@@ -203,7 +190,6 @@ test.describe('Progress tab: sprint table', () => {
     page,
     tasksServer,
   }) => {
-    // Phase 2's tasks, by a label: the Sprint filter scopes the board views, not this tab (T-323)
     const data = loadFixture('progress');
     for (const task of data.tasks) if (task.phase === 2) task.labels = ['ui'];
     await openProgress(page, tasksServer, data);
@@ -211,7 +197,6 @@ test.describe('Progress tab: sprint table', () => {
     await filterButton(page, 'label', 'ui').click();
     await expect(page.locator('#sprint-table tbody tr')).toHaveCount(1);
     await expect(page.locator('#progress-basis')).toContainText('last 8 tasks');
-    // Not phase 2's 5 tasks alone (43 m): the loop finishes phase 1 first, so the whole project's 51 m
     await expect(cells(page, 2).nth(4)).toContainText('51 m of agent work');
     await expect(page.locator('#progress-filter-banner')).toContainText('Showing 6 of 16 tasks: label ui');
     await expect(page.locator('#burndown-focus')).toHaveText('All sprints · matching tasks');
@@ -266,13 +251,11 @@ test.describe('Progress tab: burndown chart', () => {
     const tooltip = page.locator('.burndown-tooltip');
     await expect(tooltip).toHaveCount(0);
 
-    // Halfway through the history (Apr 3–4): phase 2 has been added, T-008 is done
     await page.mouse.move(hit.x + hit.width * 0.5, hit.y + 20);
     await expect(tooltip).toContainText('Remaining 7');
     await expect(tooltip).toContainText('Scope 15');
     await expect(page.locator('.burndown-crosshair')).toHaveCount(1);
 
-    // Just after "now": the forecast
     await page.mouse.move(hit.x + hit.width - 1, hit.y + 20);
     await expect(tooltip).toContainText('Forecast');
     await expect(tooltip).toContainText('Done ≈ 12:51 PM');
@@ -300,7 +283,6 @@ test.describe('Progress tab: burndown chart', () => {
   });
 
   test('the forecast ends at what waits on people, and says so (T-240)', async ({ page, tasksServer }) => {
-    // progress.json: T-010 is blocked, so the forecast ends at 1, not 0
     await openProgress(page, tasksServer, 'progress');
     await expect(page.locator('#burndown-waiting')).toHaveText('1 waiting on review or a decision');
   });
@@ -311,7 +293,6 @@ test.describe('Progress tab: a sprint on the burndown (SR-7.4)', () => {
     page,
     tasksServer,
   }) => {
-    // fixtures/sprints.json, with times: a timeline to draw
     const data = loadFixture('sprints');
     for (const task of data.tasks) task.created_at = '2026-04-01T09:00:00Z';
     data.tasks[0].completed_at = '2026-04-04T09:00:00Z';
@@ -394,7 +375,6 @@ test.describe('Progress tab: focus a sprint', () => {
     await row(page, 1).click();
     await expect(row(page, 1)).toHaveClass(/selected/);
     await expect(page.locator('#burndown-focus')).toHaveText('Phase 1');
-    // Phase 1: 6 tasks, 2 not done (T-009 in progress, T-010 blocked); its estimate covers T-009 only
     await expect(label(page)).toHaveAttribute(
       'aria-label',
       'Burndown: 2 of 6 tasks remaining, forecast done around 12:08 PM',
@@ -415,18 +395,14 @@ test.describe('Progress tab: focus a sprint', () => {
 
     await row(page, 2).click();
     await openFilters(page);
-    // The Sprint filter scopes the board views only (T-323): the focus stays
     await filterButton(page, 'sprint', 'Phase 1').click();
     await expect(page.locator('#burndown-focus')).toHaveText('Phase 2');
-    // A search that leaves only phase 0's T-001 hides the focused sprint
     await page.locator('#task-search').fill('Project skeleton');
     await expect(page.locator('#burndown-focus')).toHaveText('All sprints · matching tasks');
   });
 });
 
 test.describe('Progress tab: where the time went (T-242)', () => {
-  // fixtures/agents.md: work from 08:00 to now (12:00, T-007 running), nobody working 11:00–11:30; 5 h 30 m of agent
-  // work; alice, bob and the unattributed T-004 all at work 09:10–09:20
   test('agents working, waiting on you and idle over the burndown range, with the agent time', async ({
     page,
     tasksServer,
@@ -443,7 +419,6 @@ test.describe('Progress tab: where the time went (T-242)', () => {
     await expect(section.locator('.time-split-agents')).toHaveText('5 h 30 m of agent time, up to 3 agents at once');
     await expect(page.locator('#utilization')).toHaveCount(0);
 
-    // The last 14 days cover all of it too; a range is measured from its start or the first work
     await page.locator('#burndown-range [data-range="14d"]').click();
     await expect(section.locator('[data-part="idle"]')).toHaveText('Idle30 m');
   });

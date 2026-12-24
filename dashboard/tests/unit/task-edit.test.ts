@@ -24,7 +24,6 @@ const task = (fields: Partial<Task> & { derived?: { kind?: string } } = {}): Tas
     ...fields,
   }) as Task;
 
-// The page shows a task by its key: here, a UUID's key is its last part upper-cased
 const refLabel = (id: string) => (id.startsWith('u') ? `ATM-${id.slice(1)}` : id);
 
 const full = task({

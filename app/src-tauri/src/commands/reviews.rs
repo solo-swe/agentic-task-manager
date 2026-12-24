@@ -1,6 +1,3 @@
-//! The review and draft commands (ATM-572, ATM-612), each the REST route of the same name, acting as the user, each
-//! answering atm-lib's type for it (ATM-1199).
-
 use atm_common::review_draft::Draft;
 use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::review_pages::{self, ReviewChange};
@@ -16,7 +13,6 @@ use tauri::State;
 use super::request_body::RequestBody;
 use super::state::{AppError, AppState};
 
-/// Project `p` of workspace `w`, opened to act as the user (never an agent's identity).
 pub(super) fn as_user(
     workspaces: &Workspaces,
     w: &WorkspaceId,
@@ -32,11 +28,6 @@ pub(super) fn review_ref(review: &str) -> ReviewRef {
 fn comment_id(comment: &str) -> CommentId {
     CommentId(comment.to_string())
 }
-
-// The app's review commands (docs/code-review-design.md §3.12, ATM-572): each the REST route of the same name, the same
-// atm-lib call as its `atm review …` command, acting as the user. Only ever on the user's action in the page (a new
-// exception to I27, beside connecting agents and installing an update); CompMD's frames, which show the comments,
-// still call nothing (I25).
 
 /// `POST …/reviews`: a review opened (or a draft, or a live review).
 ///
@@ -170,8 +161,6 @@ pub async fn add_review_comment(
     })
 }
 
-/// What a change to `comment` (or a reply to it) left `review` showing, for the page to apply without reading the
-/// review again (ATM-982); none when it can't be read, and the page reads it.
 fn change_of(project: &Project, review: &ReviewRef, comment: &CommentId) -> Option<ReviewChange> {
     review_pages::review_change(project, review, Some(comment)).ok()
 }

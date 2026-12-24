@@ -1,8 +1,3 @@
-//! `atm inbox`: the project's inbox (docs/inbox-design.md §3, ATM-760), raw input a person notes for later: items
-//! named with the project's key (`ATM-IN-3`, ATM-831; `IN-3` also names one here), each discarded with a reason or
-//! injected into the tasks made from it. atm-lib's `inbox` holds the rules (who
-//! may move an item, from which state); these commands only ask, and print.
-
 use std::path::Path;
 
 use atm_common::inbox::{ChangedItem, InboxItem, InboxState, ItemReference, ReplyKind, ShownItem};
@@ -18,10 +13,8 @@ use super::{Context, WorkingFolder, print_json};
 /// An item's text: given, or from a file.
 #[derive(Debug, Args, Default)]
 pub struct Text {
-    /// The text (Markdown)
     #[arg(conflicts_with = "text_file")]
     text: Option<String>,
-    /// The text, from a file
     #[arg(long, value_name = "FILE")]
     text_file: Option<String>,
 }
@@ -30,13 +23,10 @@ pub struct Text {
 #[derive(Debug, Args)]
 #[group(required = true, multiple = false)]
 pub struct ReplyKindArg {
-    /// A note: what was decided, or is in mind
     #[arg(long)]
     note: bool,
-    /// A question to the item's requester (an open item only)
     #[arg(long)]
     question: bool,
-    /// An answer to the item's question r<n>
     #[arg(long, value_name = "r<n>")]
     answer: Option<String>,
 }
@@ -44,19 +34,14 @@ pub struct ReplyKindArg {
 /// `atm inbox list`'s options: of which state, the archive's, of which project, only whose, matching what.
 #[derive(Debug, Args)]
 pub struct ListArgs {
-    /// created (the open ones, the default), discarded, injected or all
     #[arg(long, value_parser = ["created", "discarded", "injected", "all"])]
     state: Option<String>,
-    /// The archive's items instead
     #[arg(long)]
     archived: bool,
-    /// Another registered project's inbox (its key or ID): read only
     #[arg(long, value_name = "KEY")]
     project: Option<String>,
-    /// Only the items you added (with --project, those you left there from this project)
     #[arg(long)]
     mine: bool,
-    /// Only items whose text matches this search: words all required, OR, NOT, "a phrase", prefix*
     #[arg(long, value_name = "TEXT", value_parser = super::task::search_text)]
     search: Option<SearchText>,
     #[arg(long)]
@@ -70,17 +55,13 @@ pub enum InboxCommand {
     Add {
         #[command(flatten)]
         text: Text,
-        /// Who adds it (by default the git user, or the agent's session)
         #[arg(long)]
         agent: Option<String>,
-        /// Another registered project's inbox instead (its key or ID): a finding for its user to triage, recorded as
-        /// coming from this project
         #[arg(long, value_name = "KEY")]
         project: Option<String>,
     },
     /// Change an open item's text (a person only)
     Edit {
-        /// The item (ATM-IN-3, or IN-3)
         item: String,
         #[command(flatten)]
         text: Text,
@@ -91,17 +72,13 @@ pub enum InboxCommand {
     List(ListArgs),
     /// An item in full: its text, state, and what became of it (its tasks' statuses once injected)
     Show {
-        /// The item (ATM-IN-3, or IN-3; another registered project's by its key, LFB-IN-3)
         item: String,
-        /// Another registered project's inbox (its key or ID): read only
         #[arg(long, value_name = "KEY")]
         project: Option<String>,
     },
     /// Discard an open item, saying why (on the user's word, for an agent)
     Discard {
-        /// The item (ATM-IN-3, or IN-3)
         item: String,
-        /// Why (at most 500 characters)
         #[arg(long)]
         reason: String,
         #[arg(long)]
@@ -109,15 +86,11 @@ pub enum InboxCommand {
     },
     /// Record the tasks an open item became: the item injected, each task's `from` naming it. Final
     Inject {
-        /// The item (ATM-IN-3, or IN-3)
         item: String,
-        /// A task made from it (its key); repeat for each
         #[arg(long = "task", value_name = "KEY", required = true)]
         tasks: Vec<String>,
-        /// The decision, written in the item's thread as a note (Markdown)
         #[arg(long, conflicts_with = "note_file")]
         note: Option<String>,
-        /// The decision's note, from a file
         #[arg(long, value_name = "FILE")]
         note_file: Option<String>,
         #[arg(long)]
@@ -125,19 +98,13 @@ pub enum InboxCommand {
     },
     /// Reply on an item (docs/inbox-replies-design.md): a note, a question to its requester, or an answer to one
     Reply {
-        /// The item (ATM-IN-3, or IN-3; another registered project's by its key, LFB-IN-3, to answer what you left
-        /// there)
         item: String,
         #[command(flatten)]
         kind: ReplyKindArg,
-        /// The reply (Markdown)
         #[arg(long, conflicts_with = "body_file")]
         body: Option<String>,
-        /// The reply, from a file
         #[arg(long, value_name = "FILE")]
         body_file: Option<String>,
-        /// Another registered project's inbox (its key or ID): answering a question on an item this project left
-        /// there
         #[arg(long, value_name = "KEY")]
         project: Option<String>,
         #[arg(long)]
@@ -145,7 +112,6 @@ pub enum InboxCommand {
     },
     /// Bring a discarded item back to open (a person only)
     Restore {
-        /// The item (ATM-IN-3, or IN-3)
         item: String,
         #[arg(long)]
         agent: Option<String>,
@@ -162,7 +128,6 @@ fn text_of(text: Text, cwd: &Path) -> Result<String> {
     }
 }
 
-/// The text's first line, as the item's title: cut at 80 characters
 fn title(item: &InboxItem) -> String {
     let first = item
         .text()
@@ -177,12 +142,10 @@ fn title(item: &InboxItem) -> String {
     title
 }
 
-/// A value as a line shows it: blank when there is none
 fn or_blank(value: Option<impl std::fmt::Display>) -> String {
     value.map(|v| v.to_string()).unwrap_or_default()
 }
 
-/// The keys of an injected item's tasks, as a line lists them: `ATM-760, ATM-761`
 fn task_keys(item: &InboxItem) -> String {
     item.tasks()
         .map(ToString::to_string)
@@ -190,8 +153,6 @@ fn task_keys(item: &InboxItem) -> String {
         .join(", ")
 }
 
-/// What an injected item's tasks are now, as one line's end: `ATM-760 (done), ATM-761 (in_progress)`; a task not
-/// found says so (ATM-773). An item has states for each task it names (none when it names none).
 fn tasks_line(shown: &ShownItem) -> String {
     let said = |s: &atm_common::inbox::TaskState| {
         if s.found() {
@@ -204,8 +165,6 @@ fn tasks_line(shown: &ShownItem) -> String {
     states.map(said).collect::<Vec<_>>().join(", ")
 }
 
-/// One line per item: its ID, its state, its title, what became of it, and its thread's state (ATM-810): a question
-/// waiting on its requester, else how many replies
 fn line(shown: &ShownItem) -> String {
     let item = &shown.item;
     let state = item.state();
@@ -233,7 +192,6 @@ fn line(shown: &ShownItem) -> String {
     format!("{}  {state}  {}{outcome}{thread}", shown.key(), title(item))
 }
 
-/// An item's thread, a reply a block: its ID, kind, who (and from where), when, then its text indented
 fn print_thread(project: &Project, item: &InboxItem) {
     for reply in item.thread() {
         let kind = match reply.kind {
@@ -261,25 +219,19 @@ fn print_thread(project: &Project, item: &InboxItem) {
     }
 }
 
-/// A time as a line shows it: blank when there is none
 fn time_text(at: Option<Instant>) -> String {
     at.map(|at| at.to_string()).unwrap_or_default()
 }
 
-/// The user's registered project `name` names (its key or ID, never a path), other than `here` (ATM-773).
 fn other_project(here: &Project, name: &ProjectReference) -> Result<Project> {
     atm_lib::foreign::registered_project(here, name)
 }
 
-/// An item as `atm inbox show` and `reply` take it: `ATM-IN-3` or `IN-3`; another registered project's by its key
-/// (`LFB-IN-3`, ATM-831), or `KEY:IN-3`, as `--project KEY` does. `here`: this project's key. The item as named, its
-/// reference, and the project it is in when not this one.
 fn item_and_project<'a>(
     item: &'a str,
     project: Option<&'a str>,
     here: Option<&ProjectKey>,
 ) -> Result<(&'a str, ItemReference, Option<ProjectReference>)> {
-    // The project named before a `:` is a key or an ID (other_project's name)
     let elsewhere = match item.split_once(':') {
         Some((key, id)) if !key.trim().is_empty() => Some((ProjectReference::parse(key)?, id)),
         _ => match ItemReference::parse(item) {
@@ -308,7 +260,6 @@ fn item_and_project<'a>(
     }
 }
 
-/// What a move did, as one line in `project`'s words, or the item as JSON
 fn report(project: &Project, ctx: Context, item: &ChangedItem, did: &str) {
     if ctx.json {
         print_json(item);
@@ -317,9 +268,6 @@ fn report(project: &Project, ctx: Context, item: &ChangedItem, did: &str) {
     }
 }
 
-/// `atm inbox list`: the items `state` names (the open ones without it), of the inbox or its archive, of this project
-/// or another registered one; `mine`, those the one asking added (from this project, to another's); `search`, those
-/// it finds
 fn list(ctx: Context, folder: &mut WorkingFolder, of: &ListArgs) -> Result<()> {
     let listing = inbox::listing_of(of.state.as_deref())?;
     let who = folder.actor(of.agent.as_deref())?;
@@ -375,7 +323,6 @@ fn list(ctx: Context, folder: &mut WorkingFolder, of: &ListArgs) -> Result<()> {
     Ok(())
 }
 
-/// `atm inbox show`: an item in full, of this project or another registered one (`--project`, `KEY:IN-3`)
 fn show(ctx: Context, folder: &mut WorkingFolder, item: &str, project: Option<&str>) -> Result<()> {
     let here = folder.project()?;
     let key = inbox::key_of(here)?;
@@ -437,7 +384,6 @@ fn show(ctx: Context, folder: &mut WorkingFolder, item: &str, project: Option<&s
     Ok(())
 }
 
-/// A reply's body: given, or from a file
 fn body_of(body: Option<String>, file: Option<String>, cwd: &Path, option: &str) -> Result<String> {
     match (body, file) {
         (Some(body), _) => Ok(body),
@@ -448,8 +394,6 @@ fn body_of(body: Option<String>, file: Option<String>, cwd: &Path, option: &str)
     }
 }
 
-/// `atm inbox reply` (ATM-810): a note, a question or an answer on an item of this project's inbox, or, with
-/// `--project` (`KEY:IN-3`), an answer on an item this project left in another registered project's
 struct ReplyTo {
     item: String,
     kind: ReplyKindArg,
@@ -513,8 +457,6 @@ fn reply(ctx: Context, folder: &mut WorkingFolder, to: &ReplyTo) -> Result<()> {
     Ok(())
 }
 
-/// An item added to another project's inbox as `--json` prints it: with its project, so the agent can ask about it
-/// later (atm inbox show --project, ATM-773).
 #[derive(serde::Serialize)]
 struct ItemElsewhere<'a> {
     #[serde(flatten)]
@@ -522,8 +464,6 @@ struct ItemElsewhere<'a> {
     project: &'a str,
 }
 
-/// `atm inbox add --project`: an item in another registered project's inbox (ATM-772), through the same `inbox::add`,
-/// recorded as coming from this project. The project is the user's registered one the key or ID names, never a path.
 fn add_elsewhere(
     ctx: Context,
     folder: &mut WorkingFolder,
@@ -557,7 +497,6 @@ fn add_elsewhere(
     Ok(())
 }
 
-/// `atm inbox inject`: the tasks an open item became, and with `note`, the decision in its thread (ATM-810)
 fn inject(
     ctx: Context,
     folder: &mut WorkingFolder,
@@ -571,7 +510,6 @@ fn inject(
     }
     let project = folder.project_as(agent)?;
     let item = inbox::item_reference(item)?;
-    // Keys, earlier prefixes, aliases or UUIDs (ADR-007 §5), of working tasks
     let tasks = tasks
         .iter()
         .map(|t| project.working_task(t))
@@ -582,7 +520,6 @@ fn inject(
     Ok(())
 }
 
-/// `atm inbox add`: an item in this project's inbox (a person only).
 fn add(ctx: Context, folder: &mut WorkingFolder, text: Text, agent: Option<&str>) -> Result<()> {
     let text = text_of(text, folder.path())?;
     if ctx.dry("add an item to the inbox") {
@@ -690,7 +627,6 @@ pub fn run(command: InboxCommand, ctx: Context, folder: &mut WorkingFolder) -> R
     Ok(())
 }
 
-/// `atm inbox list --json`: the items listed, how many there are in each state, and whether of the archive.
 #[derive(Serialize)]
 struct InboxListing<'a, I, N> {
     items: &'a I,

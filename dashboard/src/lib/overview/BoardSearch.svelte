@@ -1,7 +1,4 @@
 <script lang="ts">
-  // The All projects search (T-261) over every project's tasks: ID, name, description, type, labels, notes and the
-  // project's name. It sits where a project's search does (ATM-737, docs/sidebar-overhaul-design.md §6): in the title
-  // bar, and in the app at the left of the tab's line; the Board and the List search with it (board-search.svelte.ts)
   import { dashboard } from '../state.svelte';
   import Icon from '../ui/Icon.svelte';
 </script>

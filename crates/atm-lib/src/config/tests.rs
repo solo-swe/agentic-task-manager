@@ -1,7 +1,3 @@
-//! atm's configuration, as values: loaded from parameters, variables and the config file in that order, a value atm
-//! can't work with refused wherever it is named. Each test names its own state folder or config file (in a folder of
-//! its own), so none reads the user's.
-
 use atm_common::{ConfigValues, Error, FakeEnvironment};
 
 use super::AtmConfig;
@@ -60,7 +56,6 @@ fn a_workspace_store_atm_doesnt_have_is_refused_wherever_it_is_named() {
             format!("workspaces.store = {refused}: atm keeps workspaces in files only")
         );
     }
-    // The parameter first: it overrides what the environment says
     let given = load(
         &[state, ("ATM_WORKSPACES_STORE", "sqlite")],
         &[("workspaces.store", "files")],

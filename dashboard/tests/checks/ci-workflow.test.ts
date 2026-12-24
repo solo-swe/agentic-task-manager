@@ -1,7 +1,4 @@
 // @vitest-environment node
-// The CI workflow keeps its hardening (docs/security-architecture.md I18, I19; T-230): a read-only token, no stored
-// credentials, actions pinned by commit SHA and container images by digest; the release workflows the same, but for
-// the one job that drafts a release; and Dependabot's updates come grouped.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -53,12 +50,9 @@ describe('CI workflow hardening (T-230)', () => {
     for (const image of images) expect(image).toMatch(/^(ubuntu|macos|windows)-\d[\d.]*(-arm)?$/);
   });
 
-  // ADR-016 §1 (ATM-1003): the build's cache is saved from a push to any of this repository's branches, which only that
-  // branch reads; every other cache from main only. None from a pull request's run or a dispatch
   it('the build’s cache is saved from pushes, every other cache from main only (ATM-487, ADR-016, I19)', () => {
     const caches = lines.flatMap((line, i) => (/uses: Swatinem\/rust-cache@/.test(line) ? [i] : []));
     expect(caches.length).toBeGreaterThan(0);
-    /** The job a line is in: the last job key (`  rust-build:`) above it */
     const jobOf = (i: number) => {
       for (let j = i; j >= 0; j -= 1) {
         const key = /^ {2}([\w-]+):$/.exec(lines[j]);
@@ -79,7 +73,6 @@ describe('CI workflow hardening (T-230)', () => {
   });
 });
 
-// ADR-015: a sprint branch is tested as its code changes, and one run shows every failure (ATM-993)
 describe('when CI runs, and what a run reports (ATM-993)', () => {
   it('every branch’s push runs, except one that changes only the task folder', () => {
     expect(workflow).toMatch(
@@ -89,7 +82,6 @@ describe('when CI runs, and what a run reports (ATM-993)', () => {
 
   it('the Rust tests run under a pinned cargo-nextest that doesn’t stop at the first failure', () => {
     expect(lines.filter((line) => /run: .*cargo test(?! --doc)/.test(line))).toEqual([]);
-    // Its published binary at a pinned version, checksum-checked by the action, never compiled (ATM-1000)
     expect(workflow).toMatch(
       /^ {6}- uses: taiki-e\/install-action@[0-9a-f]{40} # v[\d.]+\n {8}with:\n {10}tool: cargo-nextest@\d+\.\d+\.\d+\n {10}fallback: none$/m,
     );
@@ -99,23 +91,19 @@ describe('when CI runs, and what a run reports (ATM-993)', () => {
     );
   });
 
-  // ATM-1001: clippy and the tests each compiled the workspace, one after the other (23 min on Windows)
   it('the workspace compiles once per platform: the tests and the suite run from the build job’s archive', () => {
     const jobs = workflow.split(/^ {2}(?=[\w-]+:\n)/m).slice(1);
     const job = (id: string) => jobs.find((j) => j.startsWith(`${id}:`)) ?? '';
     expect(job('rust-build')).toMatch(
       /^ {6}- run: cargo nextest archive --workspace --locked --archive-file target\/nextest-archive\.tar\.zst$/m,
     );
-    // The jobs that run what it built wait for it, and compile nothing
     for (const id of ['rust-test', 'cli-suite']) {
       expect(job(id), id).toMatch(/^ {4}needs: rust-build$/m);
       expect(job(id), id).toMatch(/name: rust-build-\$\{\{ matrix\.platform \}\}/);
       expect(job(id), id).not.toMatch(/run: cargo (build|nextest run|test|clippy)/);
     }
-    // Clippy beside the build, not before it
     expect(job('clippy')).not.toMatch(/^ {4}needs:/m);
     expect(job('clippy')).toMatch(/^ {6}- run: cargo clippy --all-targets --locked -- -D warnings$/m);
-    // No other job compiles the workspace's tests or runs clippy
     const compiling = jobs.filter((j) => /run: cargo (nextest (run|archive)|test|clippy)/.test(j));
     expect(compiling.map((j) => j.split(':')[0]).sort()).toEqual(['clippy', 'rust-build']);
   });
@@ -128,7 +116,6 @@ describe('when CI runs, and what a run reports (ATM-993)', () => {
   });
 });
 
-// The ruleset requires one check, the gate job's (I21, ATM-1005): jobs are split, renamed or added without touching it
 describe('the ruleset requires the gate, which needs every job (ATM-487, ATM-1005)', () => {
   const ruleset = JSON.parse(readFileSync(new URL('../../../.github/rulesets/main.json', import.meta.url), 'utf8')) as {
     rules: { type: string; parameters?: { required_status_checks?: { context: string }[] } }[];
@@ -136,7 +123,6 @@ describe('the ruleset requires the gate, which needs every job (ATM-487, ATM-100
   const required = ruleset.rules
     .flatMap((rule) => rule.parameters?.required_status_checks ?? [])
     .map((check) => check.context);
-  /** ci.yml's jobs, each from its key to the next (only under `jobs:`, where the triggers' keys aren't) */
   const jobs = workflow
     .slice(workflow.indexOf('\njobs:\n'))
     .split(/^ {2}(?=[\w-]+:\n)/m)
@@ -148,24 +134,19 @@ describe('the ruleset requires the gate, which needs every job (ATM-487, ATM-100
     expect(gate).toMatch(/^ {4}name: CI passed$/m);
   });
 
-  // A job left out of the gate's needs could fail and the pull request still merge
   it('the gate needs every other job in ci.yml', () => {
     const ids = jobs.map((job) => job.split(':')[0]).filter((id) => id !== 'ci-passed');
     const needs = /^ {4}needs: \[(.+)\]$/m.exec(gate)?.[1].split(', ') ?? [];
     expect(needs.sort()).toEqual(ids.sort());
   });
 
-  // A skipped job reports Success to a required check: the gate fails on one, as on a failure or a cancellation, and
-  // runs whatever happened to the jobs it needs (a probe repository showed all three, ATM-1005)
   it('the gate always runs, and fails unless every job it needs succeeded', () => {
     expect(gate).toMatch(/^ {4}if: \$\{\{ always\(\) \}\}$/m);
     expect(gate).toContain(
-      "if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }} # american-english: keep (GitHub's result)\n        run: exit 1", // american-english: keep
+      "if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }} # american-english: keep (GitHub's result)\n        run: exit 1",
     );
   });
 
-  // ADR-016 §2: the release PR gets CI passed from its branch's push run; a pull request run would post another check
-  // of that name on the same commit, and a skipped one would report Success under it
   it('no pull request runs ci.yml directly: a fork’s runs it through ci-fork.yml, under that workflow’s job name', () => {
     expect(workflow).not.toMatch(/^ {2}pull_request(_target)?:/m);
     expect(workflow).toMatch(/^ {2}workflow_call:$/m);
@@ -177,8 +158,6 @@ describe('the ruleset requires the gate, which needs every job (ATM-487, ATM-100
     );
   });
 
-  // ATM-1008: each job warns when it went over its 10-minute budget, timed from its first step to its last; the steps
-  // are written once, as YAML anchors, and named in every other job
   it('every job but the gate starts its clock first and checks its budget last, whatever happened', () => {
     for (const job of jobs.filter((j) => !j.startsWith('ci-passed:'))) {
       const id = job.split(':')[0];
@@ -195,12 +174,10 @@ describe('the ruleset requires the gate, which needs every job (ATM-487, ATM-100
   });
 
   const SHARD_IN_NAME = "${{ matrix.shard && format(' {0}', matrix.shard) || '' }}";
-  /** A matrix's entries (`- { platform: Windows, os: windows-2025, shard: 1/2 }`), each its keys and values */
   const matrixEntries = (job: string) =>
     [...job.matchAll(/^ +- \{ (.+) \}$/gm)].map(
       (m) => Object.fromEntries(m[1].split(', ').map((pair) => pair.split(': '))) as Record<string, string>,
     );
-  /** Each job's name, a matrix's expanded by its entries' `platform` and `shard` */
   const jobNames = workflow
     .split(/^ {2}(?=[\w-]+:\n)/m)
     .slice(1)
@@ -214,7 +191,6 @@ describe('the ruleset requires the gate, which needs every job (ATM-487, ATM-100
           .replace(SHARD_IN_NAME, entry.shard ? ` ${entry.shard}` : ''),
       );
     });
-  /** A Rust job's names on a platform: the job's, or one per shard where it is split (ATM-1004) */
   const onPlatform = (job: string, platform: string) => {
     const shards = jobNames.filter((n) => n.startsWith(`${job} (${platform} `));
     return shards.length ? shards : [`${job} (${platform})`];
@@ -228,7 +204,6 @@ describe('the ruleset requires the gate, which needs every job (ATM-487, ATM-100
     expect(jobNames).toEqual(expect.arrayContaining([...rust, 'cargo-deny']));
   });
 
-  // A shard left out of the matrix is a share of the suite's files that never runs, and nothing would fail (ATM-1004)
   it('a split job lists every one of its shards, N/M from 1 to M, and passes its shard to the suite', () => {
     const cli = workflow.split(/^ {2}(?=[\w-]+:\n)/m).find((job) => job.startsWith('cli-suite:'))!;
     expect(cli).toContain(`name: CLI suite (\${{ matrix.platform }}${SHARD_IN_NAME})`);
@@ -246,21 +221,17 @@ describe('the ruleset requires the gate, which needs every job (ATM-487, ATM-100
   });
 });
 
-// The release workflows (T-452): read-only like CI, but for the one job that drafts the release, which builds nothing
 describe('release workflows (I18, I19; T-452)', () => {
   const read = (name: string) => readFileSync(new URL(`../../../.github/workflows/${name}`, import.meta.url), 'utf8');
   const release = read('release.yml');
   const homebrew = read('homebrew.yml');
 
   it('atm.exe links the VC runtime in, as the app does, and nothing asks for +crt-static (ATM-1023)', () => {
-    // Without it, atm.exe needs the Visual C++ redistributable and exits with 0xC0000135 on a clean Windows
     const repo = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
     expect(repo('crates/atm-cli/build.rs')).toMatch(/^fn main\(\) \{\n {4}static_vcruntime::metabuild\(\);$/m);
     expect(repo('crates/atm-cli/Cargo.toml')).toMatch(
       /^\[build-dependencies\]\n(#.*\n)*static_vcruntime\.workspace = true$/m,
     );
-    // +crt-static links the UCRT statically, and with static_vcruntime's flags (the app's, through tauri-build) the
-    // app then links no UCRT at all: none in the builds
     const scripts = readFileSync(new URL('../../package.json', import.meta.url), 'utf8');
     for (const text of [workflow, release, scripts, repo('Makefile.toml')]) expect(text).not.toMatch(/crt-static/);
   });
@@ -297,7 +268,6 @@ describe('release workflows (I18, I19; T-452)', () => {
     expect(homebrew).toMatch(/^on:\n {2}release:\n {4}types: \[published\]$/m);
   });
 
-  // The tag is a plain `git tag` (ATM-705): the release checks it before building
   it('builds only once the tag is checked: the version Cargo.toml has, on a commit on main', () => {
     const job = (name: string) => release.split(/^ {2}(?=[\w-]+:\n)/m).find((j) => j.startsWith(`${name}:`)) ?? '';
     const tag = job('tag');
@@ -309,7 +279,6 @@ describe('release workflows (I18, I19; T-452)', () => {
     expect(job('release')).toMatch(/^ {4}needs: \[build, app-macos, app-windows, updater-manifest\]$/m);
   });
 
-  // ATM-661 (audit A1, A5, A11): the signing and deploy secrets are kept from everything that compiles
   const workflows = { 'release.yml': release, 'homebrew.yml': homebrew, 'skills.yml': read('skills.yml') };
   const jobsOf = (w: string) =>
     w
@@ -344,7 +313,6 @@ describe('release workflows (I18, I19; T-452)', () => {
     });
   }
 
-  // Each app job, with what its bundle command names (the macOS app's universal target, Windows' installer: ATM-1011)
   const appJobs = [
     ['app-macos', '--target universal-apple-darwin'],
     ['app-windows', '--bundles nsis'],
@@ -361,8 +329,6 @@ describe('release workflows (I18, I19; T-452)', () => {
       expect(sign).toBeGreaterThan(compile);
     });
 
-    // ATM-749: the first compile of a fresh checkout leaves atm-app dirty once (its generated permissions are newer
-    // than its build script's run), so one pass wasn't enough and the signing step compiled it with the secrets
     it(`${name}: the no-secrets step compiles until a pass compiles nothing, and the signing step fails if anything compiles`, () => {
       const app = jobsOf(release).find((j) => j.startsWith(`${name}:`))!;
       const steps = stepsOf(app);
@@ -379,10 +345,8 @@ describe('release workflows (I18, I19; T-452)', () => {
     });
   }
 
-  // ATM-1006: the release's builds timed on a branch, with nothing of the release's secrets in reach, and no drift
   describe('the release dry run', () => {
     const dry = read('release-dry-run.yml');
-    /** A step's text without its comment and blank lines */
     const bare = (step: string) =>
       step
         .split('\n')
@@ -396,7 +360,6 @@ describe('release workflows (I18, I19; T-452)', () => {
       expect(dry).not.toMatch(
         /secrets\.|environment:|contents: write|upload-artifact|gh release|keychain-macos|sign-macos|notarize-dmg/,
       );
-      // The app is only compiled, never bundled: bundling is where the release signs
       for (const line of dry.split('\n').filter((l) => l.includes('app:bundle'))) expect(line).toContain('--no-bundle');
     });
 
@@ -411,7 +374,6 @@ describe('release workflows (I18, I19; T-452)', () => {
       for (const line of lines.filter((l) => /runs-on:|\bos: /.test(l))) expect(line).not.toMatch(/-latest/);
     });
 
-    // Its times are the release's only while it builds what the release builds, as the release builds it
     it('each job’s steps are release.yml’s, word for word, up to its last compile, on the same platforms', () => {
       for (const name of ['build', 'app-macos', 'app-windows']) {
         const steps = stepsOf(jobOf(release, name)).map(bare);
@@ -426,7 +388,6 @@ describe('release workflows (I18, I19; T-452)', () => {
     });
   });
 
-  // ATM-1011: Check for Updates works on every platform the app ships on, from one manifest written with no secret
   it('the update manifest names both apps, and is written by a read-only job with no secret', () => {
     const manifest = jobsOf(release).find((j) => j.startsWith('updater-manifest:'))!;
     expect(manifest).not.toMatch(/secrets\.|environment:|permissions:/);
@@ -441,9 +402,6 @@ describe('release workflows (I18, I19; T-452)', () => {
     }
   });
 
-  // ATM-1011: the Windows installer is the user's own (no administrator), puts atm on their PATH, and stops a running
-  // `atm service` before it writes or deletes atm.exe (Windows keeps a running program's file: an update reported
-  // success with the old atm.exe left, an uninstall left the folder)
   it('the Windows installer stops atm service, then puts atm on the PATH, and takes both back', () => {
     const app = (path: string) => readFileSync(new URL(`../../../app/src-tauri/${path}`, import.meta.url), 'utf8');
     const nsis = JSON.parse(app('tauri.release.conf.json')).bundle.windows.nsis;
@@ -457,8 +415,6 @@ describe('release workflows (I18, I19; T-452)', () => {
     expect(hooks).toContain('nsExec::ExecToLog `"$INSTDIR\\atm.exe" service stop`');
   });
 
-  // ATM-578: glibc 2.31 is atm's floor on Linux. The release's Linux builds, CI's e2e binary and build:atm-linux (the
-  // screenshots' atm) are built in one image, Debian 11's, pinned by digest, whatever the runner's Ubuntu
   it('every Linux build runs in the one pinned Debian 11 image (glibc 2.31)', () => {
     const image = /rust:1-bullseye@sha256:[0-9a-f]{64}/;
     const pinned = (text: string) => [...text.matchAll(new RegExp(image, 'g'))].map((m) => m[0]);
@@ -476,9 +432,6 @@ describe('release workflows (I18, I19; T-452)', () => {
   });
 });
 
-// ATM-1162: the Docker scripts' containers run as root on the mounted checkout, so on Linux what they wrote there was
-// root's, and the user's own builds and Playwright runs failed on it. Each runs its command through
-// build/in-container.sh, which gives it back to the user (HOST_ID) however the command ended
 describe('the Docker scripts give back what they write in the checkout', () => {
   const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
   const scripts = JSON.parse(read('package.json')).scripts as Record<string, string>;
@@ -507,7 +460,6 @@ describe('the Docker scripts give back what they write in the checkout', () => {
 
 describe('Dependabot (I19, T-275)', () => {
   const config = readFileSync(new URL('../../../.github/dependabot.yml', import.meta.url), 'utf8');
-  // Each `- package-ecosystem:` entry, as text
   const ecosystems = config.split(/^ {2}- package-ecosystem: /m).slice(1);
 
   it('watches the actions, the dashboard npm packages and atm’s crates (ATM-678), weekly', () => {
@@ -525,8 +477,6 @@ describe('Dependabot (I19, T-275)', () => {
   });
 });
 
-// ATM-678 (audit A12): the workflows that push with a deploy key run on a release's tag only, its own commit
-// checked out, and trust github.com's published host keys and no other
 describe('the deploy-key pushes (Homebrew, the skills export)', () => {
   const read = (name: string) => readFileSync(new URL(`../../../.github/workflows/${name}`, import.meta.url), 'utf8');
   const pushes = { 'homebrew.yml': read('homebrew.yml'), 'skills.yml': read('skills.yml') };
@@ -556,7 +506,6 @@ describe('the deploy-key pushes (Homebrew, the skills export)', () => {
   });
 });
 
-// ATM-678 (audit A11): the sandbox's images are pinned by digest, like CI's
 describe('the agent sandbox’s images', () => {
   const read = (path: string) => readFileSync(new URL(`../../../tests/sandbox/${path}`, import.meta.url), 'utf8');
 

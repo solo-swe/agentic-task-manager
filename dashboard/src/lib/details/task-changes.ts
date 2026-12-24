@@ -1,6 +1,3 @@
-// A task's history and undo in its details (ATM-1246): atm's revisions of it, where its store keeps them (sidedb), and
-// what an undo and a redo of it would do now, from the user's own undo list (ATM-1244). Asked again with each change
-// atm tells of, as the details' task is.
 import type { ChangeKind, TaskChangesAnswer } from '$generated/api';
 import { browserFetch, taskChangesUrl, type Fetch } from '../api/http';
 import type { Collection } from '../collections';

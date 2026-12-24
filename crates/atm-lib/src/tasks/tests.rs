@@ -50,7 +50,6 @@ fn an_unknown_task_is_not_found() {
     );
 }
 
-/// ATM-1245: a task's history is its store's, newest first and as many as asked; none from a store that keeps none
 #[test]
 fn a_tasks_history_is_its_stores_and_none_where_it_keeps_none() {
     use atm_common::revision_history::{RevisionName, TaskRevision};
@@ -121,8 +120,6 @@ fn dependencies_have_their_status_where_they_are() {
     );
 }
 
-/// Another project's task, as its project says (ADR-007 §7), or none when it can't be had; a task with no ID has no
-/// links pointing at it
 #[test]
 fn another_projects_dependency_has_its_status_there() {
     const THERE: &str = "b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
@@ -146,8 +143,6 @@ fn another_projects_dependency_has_its_status_there() {
     assert_eq!(view.related, Vec::<String>::new());
 }
 
-/// With task keys (ADR-007 §1): a task is shown with its key, and the tasks it names by their keys, archived ones
-/// too; one the project doesn't have as written
 #[test]
 fn with_task_keys_the_tasks_named_are_shown_by_their_keys() {
     let uuid = |n: u32| format!("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8{n:03}");
@@ -177,8 +172,6 @@ fn with_task_keys_the_tasks_named_are_shown_by_their_keys() {
     assert_eq!(made.made_from, ["ATM-1", "IN-7"]);
 }
 
-/// `from` read from both ends (docs/inbox-as-tasks-design.md §4.2): what a task was made from is its own, what was
-/// made from it is read from the others; an inbox item's ID is shown as it is
 #[test]
 fn what_a_task_was_made_from_and_what_was_made_from_it() {
     let p = project(
@@ -210,7 +203,6 @@ fn related_tasks_on_both_sides_and_duplicates() {
     let views = show_tasks(&p, &ids(&["T-1", "T-3"])).unwrap();
     assert_eq!(views[0].related, ["T-3"]);
     assert_eq!(views[0].duplicated_by, ["T-2"]);
-    // Its own first, then those that name it; never itself twice
     assert_eq!(views[1].related, ["T-4", "T-3", "T-1"]);
 }
 

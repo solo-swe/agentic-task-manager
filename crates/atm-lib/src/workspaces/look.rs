@@ -1,6 +1,3 @@
-//! A workspace's look and place (ATM-839, ATM-840, ATM-841): made with its name, icon and color, changed, and moved
-//! among the others; and the request bodies that ask for them.
-
 use atm_common::{Error, Result, WorkspaceId, WorkspaceLook};
 use atm_db::LookEdit;
 use serde::{Deserialize, Serialize};
@@ -115,7 +112,6 @@ impl Workspaces {
             icon: icon.map(String::from),
             color: color.map(String::from),
         };
-        // A value that isn't one is refused before whether the workspace is there is asked
         edit.check()?;
         let look = self.store().edit_look(id, &edit)?;
         Ok(WorkspaceEdit {

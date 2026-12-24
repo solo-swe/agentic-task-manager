@@ -1,7 +1,3 @@
-//! `atm task comment` and `atm task resolve` (docs/inbox-as-tasks-design.md §4.1): a task's conversation, threads as a
-//! review's chains without the code anchor, on any task whatever its status. Who may write is the collection's policy;
-//! who may resolve an issue is atm-common's rule ([`atm_common::task::may_resolve`]).
-
 use atm_common::task::{CommentId, CommentText, NewComment, Thread};
 use atm_common::{ProjectReference, Result, Task, TaskId, Vocabulary};
 use atm_db::working::ChangeData;
@@ -57,8 +53,6 @@ pub fn thread_of(task: &Task, comment: &CommentId) -> Option<Thread> {
         .find(|t| t.comments.iter().any(|c| c.id() == Some(comment)))
 }
 
-/// The working task `task_id` with `change` made on it, as the project's actor, in one change of the store: refused
-/// for an unknown or archived task, or when its collection's policy doesn't let the actor write in a conversation.
 fn change_conversation<T>(
     project: &mut Project,
     task_id: &TaskId,

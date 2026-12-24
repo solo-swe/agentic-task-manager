@@ -1,13 +1,9 @@
-//! What workspaces and their projects are known by (ADR-003 §1, ADR-013): each ID a key in URLs and a file name, so
-//! it is checked once, where it comes in (a command line, a route, a stored file), and held as its type after.
-
 use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{Error, Result};
 
-/// Letters, digits, `.`, `_` and `-`, 1 to 64 of them: what a workspace's or project's ID may be made of.
 fn id_characters(id: &str) -> bool {
     (1..=64).contains(&id.len())
         && id
@@ -88,7 +84,6 @@ macro_rules! text_id {
     ($id:ident) => {
         impl fmt::Display for $id {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                // Padded, so a width or an alignment holds as for the text
                 f.pad(&self.0)
             }
         }

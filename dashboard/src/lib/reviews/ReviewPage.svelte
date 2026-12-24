@@ -49,17 +49,6 @@
   import type { ReviewPage, ViewFile } from '$generated/api';
   import type { Chain, LineSelection, PlacedChain } from './types';
 
-  // A review's page (docs/review-page-design.md §3, ATM-1136; ATM-574 before it), one page, no tabs: the header's two
-  // rows at a fixed height (the title, whose turn it is and the decisions; then the files toggle, the round menu, the
-  // tasks, the counts and the threads toggle), and right under it three panes: the files as a tree, the diffs (a bar
-  // over them: the previous and next change and comment, the layout, the view, zoom), each file a card that folds once
-  // viewed, and the threads (the review's facts, description and the shown round's note, the conversation on the review,
-  // every chain). Keys: n / p the next and previous change, c / C the next and previous comment, ] / [ the next and
-  // previous file, v the file at the top viewed. Everything it does is the page's: the handlers. Which round and file are
-  // shown is the address's.
-  // Its parts own their state (ATM-745): the title row and its forms (ReviewHeader), the rounds shown (RoundRange), the
-  // review's facts and conversation (ReviewOverview), the file tree and its folds (ReviewTree), the chains
-  // (ReviewComments), which key does what (keys.ts); the page keeps the diffs' list and its place.
   let {
     page,
     project = null,
@@ -99,50 +88,29 @@
     titleHost,
     annotations,
   }: {
-    /** What is behind a line, read and opened (ATM-1133): the Annotations toggle shows only with it */
     annotations?: LineLinks;
     page: ReviewPage;
-    /** The project's short name (its key), before the reference */
     project?: string | null;
-    /** The file in view (its path): the diffs open at it */
     file?: string | null;
-    /** A comment in view (the address's `?comment=`, ATM-697): brought into view, and marked */
     comment?: string | null;
-    /** A side's files: the commit or tree a round's side is read from; `held`, the only files a files round's tree
-     * holds (ATM-1105) */
     side: (revision: string, held?: readonly string[]) => DocumentSource;
-    /** A file of the project's working copy as text: what the summary or a comment names in its own frontmatter (its
-     * data, the documents it imports; ATM-1102). Without it, a text has its own only */
     readText?: (path: string) => Promise<string | null>;
-    /** An image's address at a revision (ATM-689): a review's image file shows its sides; without it, listed only */
     imageAt?: (revision: string, path: string) => string;
     isViewed: (file: ViewFile) => boolean;
-    /** A task's address, for its link */
     taskHref?: (key: string) => string;
-    /** What a task named in the review opens (ATM-593): the Tasks fact's keys, and the keys written in the description
-     * and the comments that name a task (`known`); `open`, its details over the review, or `newTab` a tab of its own */
     tasks?: TaskLinks;
-    /** Where the back button goes: the page the review was opened from, else the reviews page (ATM-686) */
     backHref?: string;
-    /** That place's name, on the button, as its tab names it (ATM-964) */
     backLabel?: string;
     busy?: boolean;
     problem?: string | null;
-    /** Others' updates held behind the toast (ATM-1140): nothing on the page moves until the reader's Show */
     updates?: UpdatesNotice | null;
-    /** Show: what is held put on the page */
     onshowupdates?: () => void;
-    /** The toast closed (its count left on the title row), or opened again from that count */
     ontoast?: (open: boolean) => void;
-    /** The document style picked in Settings, for a Markdown file's rendered view */
     docStyle?: string | null;
     onback?: () => void;
-    /** The file gone to, and the comment in it gone to (from the Comments tab), for the address */
     onfile: (path: string, comment?: string | null) => void;
-    /** `round` null: the latest (a live review's working copy now) */
     onround: (round: number | null, against: number | null) => void;
     onviewed: (file: ViewFile) => void;
-    /** A comment made; why it wasn't saved, if it wasn't (its box keeps it) */
     oncomment: (comment: {
       path: string | null;
       picked: LineSelection | null;
@@ -151,51 +119,28 @@
     onreply: (to: string, body: string) => void;
     onresolve: (comment: string, resolved: boolean) => void;
     onsubmit: (decision: 'approve' | 'request_changes' | 'comment', body: string) => void;
-    /** The review closed, ended without approval, the summary its reason (ATM-576); with `rejectTasks`, its tasks in
-     * review rejected too (ATM-747) */
     onclose?: (reason: string, rejectTasks: boolean) => void;
-    /** A poke sent, with its message (ATM-611); why it wasn't, if it wasn't (its box keeps it) */
     onpoke?: (body: string) => Promise<string | null> | void;
-    /** An approved or closed review opened again, with why (ATM-1111); why it wasn't, if it wasn't (its box keeps it) */
     onreopen?: (reason: string) => Promise<string | null> | void;
-    /** A person's *Skip task* (ATM-1111): its tasks in review skipped, the summary the reason, the review closed with
-     * them */
     onskip?: (reason: string) => void;
-    /** A live review compared with another commit or a branch (ATM-1123); why it wasn't, if it wasn't (its box keeps
-     * it) */
     onbaseline?: (revision: string) => Promise<string | null>;
-    /** What writing, changing and removing a draft does (ATM-612): every box that writes a comment or a reply then
-     * offers *Add to my review*; without it, they send at once */
     ondrafts?: Omit<DraftActions, 'pending'>;
-    /** One's own comment's text changed (ATM-638); why it wasn't, if it wasn't (its box keeps it) */
     onedit?: (comment: string, body: string) => Promise<string | null>;
-    /** A link in the summary or a comment to a document of the project that isn't a file of the round's: the task
-     * manager opens its document viewer (ATM-586) */
     ondocument?: (ref: DocumentRef) => void;
-    /** The app's tab it is shown on (ATM-700): its Submit review and Poke forms, left open, are kept for that tab
-     * across a switch and there again on return; none in the browser */
     appTab?: string;
-    /** Draws the title row (given: the title, the status and the decisions) where the host wants it: the app's title
-     * bar, tab-focused (ATM-830) */
     titleHost?: Snippet<[Snippet]>;
   } = $props();
 
   const review = $derived(page.review);
   const view = $derived(page.view);
-  // The user's drafts among the chains (ATM-612): placed where the server placed them, marked, counted open (each is an
-  // open comment once sent, which an approval leaves open, as a note: ATM-1111)
   const allChains = $derived(withDrafts(page.chains, page.drafts, page.you, view.round));
-  // The round shown's own note (ATM-1115); none for "now", a live review's working copy
   const shownNote = $derived(view.now ? null : roundNote(page, view.round));
   const pendingDrafts = $derived(page.drafts?.length ?? 0);
-  // What was written and not sent is this review's (ATM-732): another review's page starts with none
   openUnsent(untrack(() => page.review.id));
-  // Editing one's own comments (ATM-638): each comment says whether it may be (atm's `editable`, ATM-723)
   if (untrack(() => onedit))
     setCommentEdits({
       edit: (comment, body) => onedit?.(comment, body) ?? Promise.resolve('Comments can’t be changed here.'),
     });
-  // Set once, for the boxes under the page: each calls the handlers as they are then (a round shown since, say)
   const refusedHere = 'Drafts can’t be kept here.';
   if (untrack(() => ondrafts))
     setDraftActions({
@@ -207,21 +152,15 @@
       edit: (id, body) => ondrafts?.edit(id, body) ?? Promise.resolve(refusedHere),
       remove: (id) => ondrafts?.remove(id) ?? Promise.resolve(refusedHere),
     });
-  // The layout and view of every diff, and the tree's width: kept in this browser
   const LAYOUT_KEY = 'atm-review-layout';
   const stored = readStored(LAYOUT_KEY);
   let mode = $state<DiffMode>(isDiffMode(stored.mode) ? stored.mode : 'split');
   let rendered = $state<'source' | 'rendered'>(stored.view === 'rendered' ? 'rendered' : 'source');
   let width = $state(typeof stored.tree === 'number' ? stored.tree : TREE_WIDTH.default);
-  /** The threads sidebar's width (CR-487 c6) */
   let sideWidth = $state(typeof stored.threads === 'number' ? stored.threads : THREADS_WIDTH.default);
-  /** Long lines wrap (ATM-588), in Split too, its two sides kept level (ATM-616) */
   let wrap = $state(stored.wrap === true);
-  /** The files listed (ATM-1129): this review's, the default, or everything in the range */
   let scope = $state<FileScope>(stored.scope === 'range' ? 'range' : 'review');
-  /** This review's lines colored apart from the range's others (ATM-1129), off by default */
   let color = $state(stored.color === true);
-  /** What is behind a line shown on the line under the pointer (ATM-1133), off by default */
   let annotating = $state(stored.annotate === true);
   $effect(() =>
     writeStored(LAYOUT_KEY, {
@@ -235,19 +174,11 @@
       annotate: annotating,
     }),
   );
-  // In the tree's order (ATM-596): the diffs, moving between files, the round's select and the Viewed count follow it.
-  // Of the scope the files sidebar's toggle says (ATM-1129): this review's own files, or every file of its range
   const files = $derived(treeOrder(scopedFiles(view.files, scope)));
-  /** Whether the range holds a file another task changed: the scope's toggle shows only then */
   const others = $derived(hasOthers(view.files));
-  /** Whether atm said whose any line is: coloring the review's lines is offered only then */
   const owned = $derived(view.files.some((f) => f.review_lines));
-  /** A live review: its working copy followed as it is made (ATM-576); how it is shown, not what may be done */
   const live = $derived(review.status === 'live');
   const rounds = $derived(page.rounds.map((r) => r.number));
-  // What came since the page opened (ATM-733): what it showed first is seen; a comment after it is new until it has
-  // been in view (ChainBox marks it, through `setUnseenMarks`), a round until the Diffs show it. The page is one
-  // review's (ATM-675), so another review starts again
   let seen = $state.raw<ReadState>(
     untrack(() =>
       seenAtFirst(
@@ -257,9 +188,7 @@
     ),
   );
   const unseen = $derived(unseenOf(seen, page.chains, rounds, page.you));
-  /** A round new since the page opened, or one held behind the toast (ATM-1140): offered, never switched to */
   const newRound = $derived(unseen.round ?? updates?.round ?? null);
-  // The toast goes by itself after a few seconds (CR-494 c3); more coming shows it again, from the tab
   $effect(() => {
     if (!updates || updates.closed) return;
     void updates.total;
@@ -276,11 +205,8 @@
     const round = unseen.round;
     if (round !== null && !view.now && view.round === round) untrack(() => (seen = { ...seen, round }));
   });
-  // A files round's tree holds only its files: a document's other files are the working copy's (ATM-1105)
   const trees = $derived(filesRoundTrees(page));
   const sideOf = (revision: string | null) => (revision ? side(revision, trees.get(revision)) : null);
-  // What is behind each file's new side's lines (ATM-1133), with Annotations on: one annotator per file, made once per
-  // view, at the round's commit (the working copy, a live review's now); none for a side that is no commit
   const roundKind = $derived(page.rounds.find((r) => r.number === view.round)?.kind.kind);
   const annotators = $derived(
     annotations && annotating && rendered === 'source'
@@ -289,8 +215,6 @@
   );
   const totals = $derived(fileTotals(files));
 
-  /** The files and the threads shown beside the diffs (§3), each closed by its toggle or its key (ATM-1139), kept per
-   * review for the session */
   let closed = $state.raw<ReadonlySet<Sidebar>>(closedSidebars(untrack(() => review.id)));
   let closedFor = untrack(() => review.id);
   $effect.pre(() => {
@@ -308,10 +232,8 @@
     keepClosedSidebars(review.id, next);
   }
 
-  /** A card in the diffs, and how far its top is below the pane's */
   type Place = { path: string; top: number };
 
-  // The comment in view (ATM-697): once drawn, scrolled to the middle and marked; each comment once
   let commentShown: string | null = null;
   $effect(() => {
     const id = comment;
@@ -320,7 +242,6 @@
     untrack(() => void showComment(id));
   });
   async function showComment(id: string) {
-    // Its thread opened in the sidebar (ATM-1137), and its mark in the document, when on a file, scrolled to
     const has = (list: Chain['comments']): boolean => list.some((c) => c.id === id || has(c.replies));
     const thread = allChains.find((c) => has(c.comments));
     if (thread) threadFolds.open(thread);
@@ -331,7 +252,6 @@
         : null;
       if (el && (mark || !thread?.anchor.path)) {
         commentShown = id;
-        // The hold ended first: its correction, a tick later, would take back the scroll to the mark
         if (pinned) {
           release();
           await tick();
@@ -350,8 +270,6 @@
 
   const hasMarkdown = $derived(files.some((f) => /\.(md|markdown|mdx)$/i.test(f.path)));
 
-  // Zoom (ATM-978): a level for each view, kept in this browser (lib/zoom.ts). Every diff's code text at it; in the
-  // rendered view, a Markdown file's page scaled to it too
   let zooms = $state({ source: storedZoom('diff-source'), rendered: storedZoom('diff-rendered') });
   const zoom = $derived(zooms[rendered]);
   function setZoom(level: number) {
@@ -360,7 +278,6 @@
     storeZoom(rendered === 'source' ? 'diff-source' : 'diff-rendered', next);
   }
 
-  // A file folds once viewed; its fold button opens or folds it again whatever its tick
   let folds = $state<Record<string, boolean>>({});
   const folded = (f: ViewFile) => folds[f.path] ?? isViewed(f);
   function toggleViewed(f: ViewFile) {
@@ -371,12 +288,9 @@
   }
   const viewedCount = $derived(files.filter((f) => isViewed(f)).length);
 
-  // The list of diffs, and the file at its top (the tree marks it; ] [ and v act on it)
   let list = $state<HTMLElement | null>(null);
   let atFile = $state<string | null>(null);
   const cards = () => [...(list?.querySelectorAll<HTMLElement>('.review-file-card') ?? [])];
-  /** The file gone to (the tree, ] and [): it stays the one marked while its card is in view, even where the list
-   * can't scroll it to the top (the last files) */
   let chosen: string | null = null;
   function findTop() {
     const box = list?.getBoundingClientRect();
@@ -394,12 +308,7 @@
     const card = cards().find((c) => c.getBoundingClientRect().bottom > box.top + 48);
     atFile = card?.dataset.file ?? null;
   }
-  // A live review keeps the place read itself (ATM-687): its files change under the reader, and WebKit's own scroll
-  // anchoring, anchored inside a card a live update drew again, moved the pane by the card's height (1,033 px). Its
-  // pane has the browser's anchoring off (`.live`), and the first card in view is kept where it is when a card above
-  // it changes size (the cards' ResizeObserver, below); a card that grows below the place read moves nothing anyway
   let reading: Place | null = null;
-  /** The first card in view, and how far its top is from the pane's */
   function firstInView(): Place | null {
     const el = list;
     if (!el?.isConnected) return null;
@@ -407,11 +316,9 @@
     const card = cards().find((c) => c.getBoundingClientRect().bottom > top + 1);
     return card?.dataset.file ? { path: card.dataset.file, top: card.getBoundingClientRect().top - top } : null;
   }
-  /** What a live update keeps in place */
   function remember() {
     reading = firstInView();
   }
-  /** That card back where it was, the list scrolled by the difference */
   function keepReading() {
     const el = list;
     const card = reading ? cardOf(reading.path) : null;
@@ -431,38 +338,27 @@
 
   let writing: (() => void) | null = null;
   onDestroy(() => writing?.());
-  /** A link in the summary or a comment to a document of the project (ATM-586): a file the round changed opens its diff
-   * here, the review being about it; anything else, or a document's heading or text, the document viewer */
   function openLink(ref: DocumentRef) {
     if (!ref.heading && !ref.text && files.some((f) => f.path === ref.path)) void showFile(ref.path);
     else ondocument?.(ref);
   }
   setDocumentLinks(openLink);
-  // What its texts' own frontmatter names, from the project's working copy (ATM-1102). Read when a text is drawn
   setFileTexts((path) => readText?.(path) ?? Promise.resolve(null));
-  // The keys in its texts: links to their tasks (ATM-593). Read when a text is drawn, so the latest handlers apply
   setTaskLinks({
     known: (key) => tasks?.known(key) ?? false,
     open: (key, newTab) => tasks?.open(key, newTab),
   });
 
-  /** The file just gone to: its card is made at once, the others after it */
   let wanted = $state<string | null>(null);
   const cardOf = (path: string) =>
     list?.querySelector<HTMLElement>(`.review-file-card[data-file="${CSS.escape(path)}"]`) ?? null;
-  /** `card` at the list's top (or `at` px below it, a negative `at` scrolled into it), as near as it scrolls: the list
-   * scrolled by the difference, and nothing else (ATM-656: `scrollIntoView` also scrolls what holds the list, and in
-   * WebKit landed a few px off one time in two) */
   function toTop(card: HTMLElement | null, at = 0) {
     const el = list;
     if (!el || !card) return;
     const off = card.getBoundingClientRect().top - el.getBoundingClientRect().top - at;
     if (Math.abs(off) >= 1) el.scrollTop += off;
   }
-  /** Go to file `path` in the diffs; with `address`, the address follows (the file, and the comment gone to from the
-   * threads) */
   async function showFile(path: string, address = true, comment: string | null = null) {
-    // Gone to by the page: the address it writes is no file to open
     opened = true;
     holdNearCards();
     wanted = path;
@@ -470,24 +366,13 @@
     await tick();
     toTop(cardOf(path));
     atFile = chosen = pinned = path;
-    // The address follows once the page is idle: the file is drawn first (a navigation re-renders the layout)
     writing?.();
     if (address) writing = whenIdle(() => (comment ? onfile(path, comment) : onfile(path)));
   }
 
-  // The file gone to stays at the top while the cards around it are made (each as tall as its diff, not its
-  // estimate), until the user scrolls, clicks or presses a key in the list, or another jump
-  // While it is held (ATM-693), nothing moves it: the cards above it keep their heights (ReviewFile `frozen`: out of view
-  // above it, so not seen), and the browser's scroll anchoring is off in the pane (`.held`). WebKit, anchoring, scrolled
-  // the pane a line when the held card's content was drawn again, which changed no card's size, so this observer never
-  // put it back (19 px for a few frames, 1 jump in 8); and the observer's own correction, when a card above changed
-  // size, came a frame late in WebKit (96 px off for that frame). Once the reader moves, both are back
   let pinned = $state<string | null>(null);
-  /** How far below the pane's top the held card stands (negative: scrolled into it, the diffs' place kept, ATM-730) */
   let pinOffset = 0;
   const pinnedAt = $derived(pinned === null ? -1 : files.findIndex((f) => f.path === pinned));
-  /** The hold ended: the cards above take their own heights again, in the same update the pane's anchoring comes back,
-   * so no anchor has seen them change; the file held stays where it was, the pane scrolled by what they changed */
   function release() {
     const el = list;
     const card = pinned ? cardOf(pinned) : null;
@@ -518,8 +403,6 @@
       for (const name of events) el.removeEventListener(name, unpin);
     };
   });
-  // The address's file, once the list is there; only when the page went to none itself (a thread's lines clicked
-  // writes the address after it: gone to again, its top would be held in view over the comment's lines)
   let opened = false;
   $effect(() => {
     if (opened || !list || !file || !files.some((f) => f.path === file)) return;
@@ -532,11 +415,8 @@
     if (next) void showFile(next.path);
   }
 
-  // The previous and next change, or comment, across the files: the next one below (or above) the last one gone to,
-  // or the top of the list; a file not made yet is made first, and its first (or last) one gone to
   const TARGETS = {
     change: { marks: '[data-change]', pending: '.review-file-card[data-pending]', inside: '[data-change]' },
-    // A thread's mark in the document (ATM-1137): the thread is in the sidebar
     comment: {
       marks: '.review-file-card .thread-mark',
       pending: '.review-file-card[data-pending][data-comments]',
@@ -544,7 +424,6 @@
     },
   } as const;
   let at: Element | null = null;
-  /** Wait for a card's diff to show what is looked for: its sides load first */
   async function marksOf(card: HTMLElement, selector: string) {
     for (let i = 0; i < 120; i++) {
       const marks = card.querySelectorAll(selector);
@@ -560,7 +439,6 @@
     if (!list) return;
     const target = TARGETS[kind];
     const from = at?.isConnected ? at.getBoundingClientRect().top : list.getBoundingClientRect().top + (back ? 0 : -1);
-    // In page order (a rendered split's two sides interleave)
     const marks = [...list.querySelectorAll<HTMLElement>(`${target.marks}, ${target.pending}`)]
       .map((el) => ({ el, top: el.getBoundingClientRect().top }))
       .sort((a, b) => a.top - b.top);
@@ -580,14 +458,10 @@
     at = to;
     chosen = null;
     findTop();
-    // The next or previous thread (§5): opened in the sidebar too, both sides together
     const thread = kind === 'comment' ? allChains.find((c) => c.id === (to as HTMLElement).dataset.chain) : null;
     if (thread) void openThread(thread, false);
   }
 
-  // Find in the diffs (ATM-794): ⌘F (Ctrl+F) on the Diffs tab. The files drawn are searched as they read (lib/find.ts),
-  // both sides, their paths and comments too; the files further down, not drawn yet, by their patch, counted apart,
-  // and gone to by next once the drawn ones are passed: the page draws only the files near the view
   let finding = $state(false);
   let findQuery = '';
   let found = $state.raw<Range[]>([]);
@@ -621,7 +495,6 @@
     if (box.top >= view.top + 48 && box.bottom <= view.bottom - 16) return;
     el.scrollTop += box.top - view.top - view.height / 3;
   }
-  /** The next file further down (or back up) with the text, not drawn yet, from the match shown */
   function elsewhereFrom(step: 1 | -1): string | null {
     if (!foundElsewhere.length) return null;
     const at = files.findIndex((f) => f.path === (found[foundAt] ? cardPathOf(found[foundAt]) : atFile));
@@ -643,7 +516,6 @@
     foundAt = stepped(foundAt, found.length, step);
     showFound();
   }
-  /** A file further down with the text: drawn, then its first (or, going back, last) match shown */
   async function goToFound(path: string, step: 1 | -1) {
     await showFile(path, false);
     const frame = () => new Promise((r) => requestAnimationFrame(r));
@@ -667,12 +539,8 @@
     foundElsewhere.length ? `in ${foundElsewhere.length} more file${foundElsewhere.length === 1 ? '' : 's'}` : null,
   );
 
-  /** The diffs' find, taken before the page's other keys: never the browser's, nor the menu's Find, which the page
-   * runs from its keys on Windows and Linux (ATM-1024). A document open over the review keeps its own. */
   function findKey(e: KeyboardEvent) {
     if (document.getElementById('doc-viewer')) return;
-    // The diffs' zoom (ATM-978), not the browser's, which would grow the whole dashboard; a box being typed in keeps
-    // its keys
     const zoomed = zoomKey(e, zoom);
     if (zoomed !== null && !(e.target as Element | null)?.closest?.('input, textarea, [contenteditable="true"]')) {
       e.preventDefault();
@@ -716,13 +584,10 @@
     },
     keys: () => (keysOpen = true),
   };
-  // `?`: the page's keys listed (ATM-1142), ⌘ on a Mac and Ctrl elsewhere
   let keysOpen = $state(false);
   const mac = /Mac|iPhone|iPad/.test(globalThis.navigator?.userAgent ?? '');
 
-  // The splitter: dragged, or moved with the arrow keys
   let split = $state<HTMLElement>();
-  /** The width the tree and the diffs share (the window's, before the page is laid out) */
   const pageWidth = () => split?.clientWidth || window.innerWidth;
   function drag(e: PointerEvent) {
     const bar = e.currentTarget as HTMLElement;
@@ -742,7 +607,6 @@
     e.preventDefault();
     width = treeWidth(width + by, pageWidth());
   }
-  // The threads' splitter (CR-487 c6): the same, measured from the page's right edge
   function dragThreads(e: PointerEvent) {
     const bar = e.currentTarget as HTMLElement;
     bar.setPointerCapture(e.pointerId);
@@ -762,28 +626,22 @@
     sideWidth = threadsWidth(sideWidth + by, pageWidth());
   }
 
-  // Whether the comment box on the review is open (open again with what was being typed when the page was last left,
-  // ATM-883), and which chains the threads list
   let composing = $state(!!unsent('review-comment')?.text);
   let filter = $state<ChainFilter>('all');
   const chainCounts = $derived({
     all: allChains.length,
     open: allChains.filter(isOpen).length,
   });
-  /** A chain's link in the threads' list (of the chains on files, CR-487 c2): its file's diff, at it */
   async function showWhere(chain: PlacedChain) {
     showSidebar('threads', true);
     const id = chain.comments[0]?.id ?? null;
     if (!chain.anchor.path) return;
     await showFile(chain.anchor.path, true, id);
-    // Gone to now, each click: the address may already name it, and then no update would
     if (!id) return;
     commentShown = null;
     void showComment(id);
   }
-  /** Which threads the sidebar shows collapsed (ATM-1137): this review's, kept while the page stays open */
   const threadFolds = $derived(foldsFor(review.reference));
-  /** A thread's mark in the document clicked (§5): the sidebar opened, the thread listed, opened and scrolled to */
   async function openThread(chain: Chain, focus = true) {
     showSidebar('threads', true);
     if (filter === 'open' && !isOpen(chain)) filter = 'all';
@@ -791,10 +649,8 @@
     await tick();
     const box = document.querySelector<HTMLElement>(`#review-threads .chain[data-chain="${CSS.escape(chain.id)}"]`);
     box?.scrollIntoView({ block: 'nearest' });
-    // Clicked, the focus goes to it; gone to by a key, it stays in the document, for the next key
     if (focus) box?.querySelector<HTMLElement>('.chain-gist')?.focus({ preventScroll: true });
   }
-  /** The comments that came since the page opened (ATM-733), on the threads' toggle until seen */
   const freshComments = $derived(unseen.general + unseen.onFiles);
 </script>
 

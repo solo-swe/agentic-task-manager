@@ -1,6 +1,3 @@
-//! A component taking over a label, and given to the tasks its globs match (T-324): on every task of both files, in
-//! the change that defines or edits it.
-
 use atm_common::quote::quoted;
 use atm_common::{Component, Label, Result, Task, TaskId};
 use atm_db::working::ChangeData;
@@ -17,8 +14,6 @@ pub struct ComponentMove {
     pub by_files: Vec<TaskId>,
 }
 
-/// One task of either file: the label (if given) becomes the component, and with `assign` a task whose files the
-/// component's globs match gets it too. Returns whether the label moved and whether the task changed.
 fn move_one(
     task: &mut Task,
     component: &Component,
@@ -38,14 +33,10 @@ fn move_one(
     (moved.is_some(), true)
 }
 
-/// Whether a task of `tasks` has `label`.
 fn has_label(tasks: &[Task], label: &Label) -> bool {
     tasks.iter().any(|t| t.labels().any(|l| l == label))
 }
 
-/// On every task of both files: `label` (if given) becomes the component, and with `assign` a task whose files its
-/// globs match gets it too; `label` leaves `meta.labels`. A label no task has and `meta.labels` doesn't define (most
-/// likely a typo) is refused before anything changes.
 pub(super) fn move_and_assign(
     work: &mut ChangeData,
     component: &Component,

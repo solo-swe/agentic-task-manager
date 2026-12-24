@@ -1,26 +1,10 @@
-//! What the user opened, most recently first (`recent.conf` in atm's state folder, config; ADR-013): the workspaces,
-//! and in each the projects, for [`crate::Order::LastAccessed`].
-//!
-//! ```text
-//! recent.0 = work
-//! recent.0.projects.0 = p2
-//! recent.0.projects.1 = p1
-//! recent.1 = default
-//! ```
-//!
-//! What isn't an ID is left out when it is read. `recent.json`, from before the state folder was config, is read only to
-//! move it ([`AccessRecord::from_json`]).
-
 use serde::Deserialize;
 
 use crate::json_record::{lenient, lenient_elements, lenient_fields, lenient_object};
 use crate::{ConfigEntry, ConfigValues, ProjectId, WorkspaceId};
 
-/// How many workspaces, and projects per workspace, it remembers: older ones fall off the end.
 const KEPT: usize = 100;
-/// Its list in its file.
 const RECENT: &str = "recent";
-/// A workspace's projects, under its entry.
 const PROJECTS: &str = "projects";
 
 /// The workspaces and projects the user opened, most recently first.
@@ -29,14 +13,12 @@ pub struct AccessRecord {
     opened: Vec<OpenedWorkspace>,
 }
 
-/// A workspace opened, and its projects opened, most recently first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct OpenedWorkspace {
     workspace: WorkspaceId,
     projects: Vec<ProjectId>,
 }
 
-/// `list` with `id` first, once, at most [`KEPT`] long.
 fn first<T: PartialEq + Clone>(list: Vec<T>, id: &T) -> Vec<T> {
     let mut next = vec![id.clone()];
     next.extend(list.into_iter().filter(|other| other != id));
@@ -179,21 +161,16 @@ impl AccessRecord {
     }
 }
 
-/// `recent.json`, as atm wrote it before the state folder was config.
 #[derive(Deserialize)]
 struct AccessFile {
-    /// The workspace opened last, before ADR-013.
     #[serde(default, deserialize_with = "lenient")]
     workspace: Option<WorkspaceId>,
-    /// Each workspace's project opened last, before ADR-013.
     #[serde(default, deserialize_with = "lenient")]
     projects: Option<ByWorkspace<ProjectId>>,
-    /// Everything opened, most recently first, from ADR-013 on.
     #[serde(default, deserialize_with = "lenient_object")]
     accessed: Option<AccessLists>,
 }
 
-/// The lists of what was opened, most recently first: what is in them that isn't an ID is left out.
 #[derive(Default, Deserialize)]
 struct AccessLists {
     #[serde(default, deserialize_with = "lenient_elements")]
@@ -202,13 +179,10 @@ struct AccessLists {
     projects: Option<ByWorkspace<RecentProjects>>,
 }
 
-/// The projects opened in a workspace, most recently first: what in the stored list isn't a project ID is left out.
 #[derive(Default, Deserialize)]
 #[serde(transparent)]
 struct RecentProjects(#[serde(deserialize_with = "lenient_elements")] Vec<ProjectId>);
 
-/// A stored object keyed by workspace ID, in the file's order: a key that isn't a workspace ID, or a value that isn't
-/// read, is left out.
 struct ByWorkspace<T>(Vec<(WorkspaceId, T)>);
 
 impl<T> Default for ByWorkspace<T> {

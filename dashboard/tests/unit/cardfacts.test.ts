@@ -3,7 +3,6 @@ import { cardFacts, cardNote } from '../../src/lib/cardfacts';
 import type { Task } from '../../src/lib/types';
 import { withKinds } from './views';
 
-/** A card's facts for `task` as atm serves it, with its kind */
 const facts = (task: Task, now: number) => cardFacts(withKinds([task])[0], now);
 
 const NOW = Date.parse('2026-01-02T12:00:00Z');

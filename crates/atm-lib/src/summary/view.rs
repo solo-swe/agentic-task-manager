@@ -1,6 +1,3 @@
-//! The summary as it is served (docs/multi-project-api.md §3.2): each struct's fields in the order the dashboard has
-//! always had them, a task's `key` last and only in a keys-format project.
-
 use atm_common::review::{ReviewId, ReviewRef};
 use atm_common::{
     Actor, BlockedOn, Date, Instant, Label, PriorityId, ProjectKey, ReleaseId, SprintId,
@@ -163,10 +160,8 @@ pub enum CardFacts {
     Todo {
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         with_user: bool,
-        /// The unfinished dependencies it waits for.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         waiting_for: Vec<TaskReference>,
-        /// Them as people read them, with task keys.
         #[serde(skip_serializing_if = "Option::is_none")]
         waiting_for_labels: Option<Vec<String>>,
     },

@@ -21,9 +21,6 @@ import { DEFAULT_VOCABULARY, type Vocabulary } from '../../src/lib/vocab';
 import { NO_SPRINTS } from '../../src/lib/sprints';
 import { vocabulary, withKinds } from './views';
 
-// The overview's data across projects (lib/overview-data.ts). Loading a project's tasks, archive and claims (load.ts,
-// claims.ts), one project's agent timeline (agents.ts) and the median (insights.ts) are other modules': faked, recording
-// what they were asked
 const fakes = vi.hoisted(() => ({
   asked: [] as unknown[][],
   tasks: new Map<string, unknown>(),
@@ -82,7 +79,6 @@ const task = (id: string, by: string, start: string, end: string | null, status 
     started_at: start,
     completed_at: end ?? undefined,
   }) as Task;
-/** A project's source as atm serves it: its tasks with their kinds in its vocabulary */
 const source = (
   p: ProjectEntry,
   tasks: Task[],
@@ -92,7 +88,6 @@ const source = (
 
 describe('combinedTimeline', () => {
   const MIN = 60_000;
-  /** A lane of one project's timeline, as agents.ts would give it */
   const lane = (
     agent: string,
     bars: [string, number, number, boolean?][],
@@ -107,7 +102,6 @@ describe('combinedTimeline', () => {
     lastActive: Math.max(...bars.map((b) => b[2])),
     ...more,
   });
-  /** A project's source whose timeline, as agents.ts gives it, is `lanes` (none: no timeline) */
   const timed = (id: string, lanes: AgentLane[] | null): ProjectSource => {
     const s = source(project(id), [task('T-1', 'x', '2026-01-02T08:00:00Z', null)]);
     if (lanes) fakes.timelines.set(s.tasks, { start: 0, end: 0, lanes } satisfies AgentTimeline);
@@ -142,7 +136,6 @@ describe('combinedTimeline', () => {
     expect(ada.projects).toEqual(['A', 'B']);
     expect(ada.done).toBe(2);
     expect(ada.lastActive).toBe(130 * MIN);
-    // The median (faked: the sum) of the finished bars' minutes
     expect(ada.medianMinutes).toBe(90);
     expect(timeline.lanes[0].medianMinutes).toBeNull();
     expect(timeline.lanes[0].current.map((t) => t.id)).toEqual(['T-2']);
@@ -177,7 +170,6 @@ describe('combinedTimeline', () => {
 
 describe('mergedTasks (T-328)', () => {
   it('every project’s tasks as one project’s: keyed by project, each with its status and atm’s kind, claims re-keyed', () => {
-    // A project naming its own statuses: "shipped" is done
     const vocab = vocabulary({
       statuses: [
         { id: 'open', label: 'Open', kind: 'todo' },
@@ -203,7 +195,6 @@ describe('mergedTasks (T-328)', () => {
         vocab,
       ),
     ]);
-    // The charts go by kind: the statuses stay each project's own
     expect(merged.tasks.map((t) => [t.id, t.status, t.derived?.kind])).toEqual([
       ['A: T-1', 'done', 'done'],
       ['B: T-1', 'shipped', 'done'],
@@ -229,8 +220,6 @@ describe('mergedTasks (T-328)', () => {
   });
 });
 
-// The overview's Progress tab from the projects' summaries (ATM-722): atm's figures (atm-lib's stats::overview, tested
-// there), added up and laid out here
 describe('the overview’s Progress from summaries (T-329, ATM-722)', () => {
   const DAY = 86_400_000;
   const today = Math.floor(NOW / DAY);
@@ -324,9 +313,7 @@ describe('the overview’s Progress from summaries (T-329, ATM-722)', () => {
       to: { t: NOW + 40 * 60_000, remaining: 1 },
       range: { low: NOW + 30 * 60_000, high: NOW + 50 * 60_000 },
     });
-    // A range: only what comes after its start
     expect(overviewBurndown(projects, NOW, NOW - 1).points).toHaveLength(1);
-    // Nothing timed anywhere: nothing to draw
     expect(overviewBurndown([withProgress('c', {})], NOW)).toEqual({ points: [], untimed: true });
   });
 });
@@ -361,7 +348,6 @@ describe('loadProjectSources', () => {
     expect(sources).toEqual([
       {
         project: project('a'),
-        // The live copy wins over the archived one
         tasks: [live[0], archived[0]],
         claims,
         vocab,
@@ -372,7 +358,6 @@ describe('loadProjectSources', () => {
         archiveValidators: { etag: '"a1"' },
       },
     ]);
-    // Asked again, with the validators of that load
     fakes.asked = [];
     await loadProjectSources([project('a')], sources, fetchFn);
     expect(fakes.asked.slice(0, 2)).toEqual([
@@ -406,11 +391,9 @@ describe('loadProjectSources', () => {
       { etag: '"t1"' },
       { etag: '"a2"' },
     ]);
-    // Kept from before it had its own copy of the live tasks: its tasks
     const older = { ...source(project('a'), live), validators: {} };
     const [again] = await loadProjectSources([project('a')], [older], fetchFn);
     expect(again.live).toBe(older.tasks);
-    // The tasks unchanged with nothing before: left out
     expect(await loadProjectSources([project('a')], [], fetchFn)).toEqual([]);
   });
 
@@ -422,7 +405,6 @@ describe('loadProjectSources', () => {
     const [source_] = await loadProjectSources([project('a')], [before], fetchFn);
     expect(source_.archived).toBe(archived);
     expect(source_.archiveValidators).toEqual({ etag: '"a1"' });
-    // Nothing archived before: none
     const [fresh] = await loadProjectSources([project('a')], [], fetchFn);
     expect([fresh.archived, fresh.archiveValidators]).toEqual([[], undefined]);
   });

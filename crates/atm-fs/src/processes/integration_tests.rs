@@ -1,5 +1,3 @@
-//! The machine's processes, asked, started and stopped for real: every line of the adapters run.
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -8,14 +6,12 @@ use atm_common::{CommandLine, Instant, PathText, Processes};
 
 use super::SystemProcesses;
 
-/// Not a test: what [`sleeping`] runs, this test binary sleeping. Run only by it (`--ignored`, by name)
 #[test]
 #[ignore = "run by `sleeping`, as its process"]
 fn sleeper() {
     std::thread::sleep(Duration::from_secs(60));
 }
 
-/// This test binary, sleeping: a process to stop. No shell (I5): atm starts only git and itself (I24).
 fn sleeper_line() -> CommandLine {
     let own = std::env::current_exe().expect("the test binary");
     CommandLine::of(
@@ -28,7 +24,6 @@ fn sleeper_line() -> CommandLine {
     )
 }
 
-/// Whether `pid` is gone within a few seconds.
 fn ends(pid: u32) -> bool {
     (0..100).any(|_| {
         std::thread::sleep(Duration::from_millis(50));
@@ -70,9 +65,6 @@ fn the_shell_and_the_user_are_found() {
     assert_eq!(processes.user(), None);
 }
 
-/// A process started detached writes to its log, runs in the folder given, and is stopped as its platform stops one:
-/// by its SIGTERM on Unix; on Windows, which has no SIGTERM, the request isn't sent and it runs on until it is ended
-/// (`atm service stop` goes straight to ending it there). Gone then, a signal finds nothing to send to
 #[test]
 fn a_detached_process_logs_and_is_stopped_as_its_platform_stops_one() {
     let dir = TestDir::new();
@@ -96,9 +88,7 @@ fn a_detached_process_logs_and_is_stopped_as_its_platform_stops_one() {
         assert!(processes.signal(pid, true), "ended instead");
         assert!(ends(pid), "gone once ended");
     }
-    // Not reaped (no one waits for it): there, without a start time; or reaped, not there at all
     let _ = processes.exists(pid);
-    // Without a log, its output goes nowhere; a SIGKILL ends it too
     let quiet = processes
         .start_detached(&sleeper_line(), Path::new("."), None)
         .unwrap();
@@ -111,7 +101,6 @@ fn a_detached_process_logs_and_is_stopped_as_its_platform_stops_one() {
 fn a_program_or_a_log_that_cant_be_had_is_refused() {
     let dir = TestDir::new();
     let missing = CommandLine::of(&dir.path().join("no-such-program"), [""; 0]);
-    // Each named as atm shows a path, `/` between every part (T-480, ATM-995)
     let refused = SystemProcesses
         .start_detached(&missing, dir.path(), None)
         .unwrap_err()
@@ -131,8 +120,6 @@ fn a_program_or_a_log_that_cant_be_had_is_refused() {
     );
 }
 
-/// A port that answers nothing in time, or nothing listening, is no atm server; one answering whoami as an atm server
-/// is, asked its route
 #[test]
 fn a_port_is_an_atm_server_only_when_it_answers_as_one() {
     use std::io::{Read, Write};

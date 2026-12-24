@@ -1,7 +1,3 @@
-//! A project in memory, for the commands' unit tests (ATM-918): a command runs on it as it would on the project in its
-//! folder, in an atm of memory parts ([`MemoryRuntime`]), with no files, no git and no other process, worked on by an
-//! agent at a fixed time; what it printed is [`crate::output::printed`].
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -174,17 +170,14 @@ fn store(list: Value, archive: Value, meta: Value) -> MemoryStore {
     MemoryStore::new(tasks(list), tasks(archive), &object(meta)).expect("a store")
 }
 
-/// An atm of memory parts at [`NOW`], its `default` workspace listing the project on `store` as `p1`.
 fn runtime_of(store: MemoryStore) -> MemoryRuntime {
     MemoryRuntime::of(store).at_iso(NOW)
 }
 
-/// `runtime`'s project, worked on by [`AGENT`].
 fn opened(runtime: &MemoryRuntime) -> Project {
     runtime.open("p1").with_actor(Some(AGENT.into()))
 }
 
-/// `path` as a command's folder, in `runtime`, its project `runtime`'s.
 fn in_memory<'a>(path: &'a Path, runtime: &MemoryRuntime) -> WorkingFolder<'a> {
     WorkingFolder::with(path, runtime.runtime(), opened(runtime))
 }
@@ -339,7 +332,6 @@ pub fn keep_review(
     .expect("the review kept");
 }
 
-/// An atm whose project `p1` holds `list` and keeps its reviews in memory on the test's clock.
 fn reviews_in_memory(list: Value) -> MemoryRuntime {
     let reviews =
         atm_lib::ReviewMemoryStore::new().with_clock(Arc::new(atm_common::FixedClock::at_iso(NOW)));
@@ -383,9 +375,6 @@ pub fn folder_among(dir: &TestDir, processes: FakeProcesses) -> (WorkingFolder<'
     (folder, runtime)
 }
 
-/// `dir` as a command's folder, in `runtime` (at [`NOW`]) with its workspaces kept in the files of its state folder in
-/// `dir` (`state`, none listed yet) and its environment naming its home folder there too (`home`); its project
-/// `runtime`'s, in memory.
 fn in_dir(dir: &TestDir, runtime: MemoryRuntime) -> WorkingFolder<'_> {
     let home = dir.path().join("home").to_string_lossy().into_owned();
     let state = dir.path().join("state");

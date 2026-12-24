@@ -1,5 +1,3 @@
-//! The fake's patches: what a diff of two sets of files is, and that applying it to the first makes the second.
-
 use super::{Files, apply, diff, left_out, renames};
 
 fn files(of: &[(&str, &str)]) -> Files {
@@ -46,7 +44,6 @@ fn a_diff_has_no_context_and_lists_each_changed_file_in_order() {
             ("new.md", 'A', false)
         ]
     );
-    // Nothing changed: nothing
     assert_eq!(diff(&before, &before), crate::Diff::default());
 }
 
@@ -66,8 +63,6 @@ fn a_binary_file_is_listed_never_in_the_patch() {
     );
 }
 
-/// CR-443 c7: a file moved is a rename, as `git diff -M` says it, when at least half of it is the same; less, it is a
-/// file gone and one new
 #[test]
 fn a_file_moved_is_a_rename_when_at_least_half_of_it_is_the_same() {
     let listed = |before: &Files, after: &Files| -> Vec<(String, char, Option<String>)> {
@@ -79,14 +74,12 @@ fn a_file_moved_is_a_rename_when_at_least_half_of_it_is_the_same() {
     };
     let r = |path: &str, from: &str| (path.to_owned(), 'R', Some(from.to_owned()));
     let before = files(&[("old.md", "1\n2\n3\n4\n")]);
-    // The same bytes: the headers alone
     let moved = files(&[("new.md", "1\n2\n3\n4\n")]);
     assert_eq!(listed(&before, &moved), [r("new.md", "old.md")]);
     assert_eq!(
         diff(&before, &moved).patch,
         "diff --git a/old.md b/new.md\nsimilarity index 100%\nrename from old.md\nrename to new.md\n"
     );
-    // Changed as it moved, half the same: the headers, then its hunks
     let changed = files(&[("new.md", "1\n2\nthree\nfour\n")]);
     assert_eq!(listed(&before, &changed), [r("new.md", "old.md")]);
     assert_eq!(
@@ -96,7 +89,6 @@ fn a_file_moved_is_a_rename_when_at_least_half_of_it_is_the_same() {
             "--- a/old.md\n+++ b/new.md\n@@ -3,2 +3,2 @@\n-3\n-4\n+three\n+four\n",
         )
     );
-    // Less than half the same: gone and new
     let other = files(&[("new.md", "1\ntwo\nthree\nfour\n")]);
     assert_eq!(
         listed(&before, &other),
@@ -105,14 +97,12 @@ fn a_file_moved_is_a_rename_when_at_least_half_of_it_is_the_same() {
             ("old.md".to_owned(), 'D', None)
         ]
     );
-    // Two moved at once: each with the one most like it
     let two = files(&[("a.md", "a\nb\n"), ("b.md", "x\ny\n")]);
     let swapped = files(&[("c.md", "x\ny\n"), ("d.md", "a\nb\nc\n")]);
     assert_eq!(
         listed(&two, &swapped),
         [r("c.md", "b.md"), r("d.md", "a.md")]
     );
-    // A binary file moved as it is: a rename, listed binary
     let mut png = Files::new();
     png.insert("logo.png".into(), vec![0x89, b'P', 0, 1]);
     let mut png_moved = Files::new();
@@ -134,14 +124,12 @@ fn a_patch_applied_to_its_before_makes_its_after() {
         (vec![], vec![("a.md", "one\n")]),
         (vec![("a.md", "one\n")], vec![]),
         (vec![("a.md", "1\n2\n3\n")], vec![("a.md", "0\n1\n3\n4\n")]),
-        // A last newline added, then taken away
         (vec![("a.md", "1\n2")], vec![("a.md", "1\n2\n")]),
         (vec![("a.md", "1\n2\n")], vec![("a.md", "1\n2")]),
         (
             vec![("a.md", "a\n"), ("b.md", "b\n")],
             vec![("b.md", "B\n"), ("c.md", "c\n")],
         ),
-        // Renames: as they are, and changed as they moved
         (vec![("old.md", "1\n2\n")], vec![("new.md", "1\n2\n")]),
         (
             vec![("old.md", "1\n2\n3\n4\n")],
@@ -158,10 +146,8 @@ fn a_patch_applied_to_its_before_makes_its_after() {
             made.patch
         );
     }
-    // An empty patch changes nothing
     let some = files(&[("a.md", "a\n")]);
     assert_eq!(apply(&some, "", &[]).unwrap(), some);
-    // A context line (git's patches have them, the fake's own never) is passed over
     let (before, after) = (files(&[("a.md", "1\n2\n")]), files(&[("a.md", "1\nTWO\n")]));
     let patch = diff(&before, &after).patch;
     let with_context = patch.replacen("\n-2\n", "\n 1\n-2\n", 1);
@@ -173,7 +159,6 @@ fn a_patch_applied_to_its_before_makes_its_after() {
 fn a_patch_that_doesnt_fit_is_refused_and_a_skipped_file_left_as_it_is() {
     let before = files(&[("a.md", "1\n2\n")]);
     let patch = diff(&before, &files(&[("a.md", "1\nTWO\n")])).patch;
-    // Its lines aren't there
     let other = files(&[("a.md", "1\n3\n")]);
     assert!(
         apply(&other, &patch, &[])
@@ -181,7 +166,6 @@ fn a_patch_that_doesnt_fit_is_refused_and_a_skipped_file_left_as_it_is() {
             .to_string()
             .contains("does not apply")
     );
-    // The file isn't there, or an added one is
     assert!(
         apply(&Files::new(), &patch, &[])
             .unwrap_err()
@@ -195,9 +179,7 @@ fn a_patch_that_doesnt_fit_is_refused_and_a_skipped_file_left_as_it_is() {
             .to_string()
             .contains("already exists")
     );
-    // Skipped: as it was
     assert_eq!(apply(&other, &patch, &["a.md".into()]).unwrap(), other);
-    // Not a patch
     assert!(apply(&before, "@@ -1 +1 @@\n", &[]).is_err());
 }
 
@@ -213,8 +195,6 @@ fn a_path_is_left_out_when_it_is_a_folder_named_or_under_one() {
     }
 }
 
-/// Each path in one pair at most, the most alike first: two files gone and one new, the closer wins and the other is
-/// gone; a binary file that differs at all is not alike, the same bytes moved are
 #[test]
 fn a_rename_pairs_each_path_once_the_most_alike_first_a_changed_binary_never() {
     let before = files(&[

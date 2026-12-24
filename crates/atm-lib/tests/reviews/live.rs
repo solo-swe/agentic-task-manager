@@ -1,12 +1,8 @@
-//! Live reviews (ADR-018 §4.7): the working copy against a baseline, its comments on their lines, and no approval.
-
 use serde_json::json;
 
 use crate::fixtures::{dir, git, live, project, reopen, review_page, task, tid};
 use atm_lib::reviews::{Status, Verdict};
 
-/// ATM-607: a live review's page is told of the working copy's changes it shows, not of `.git/`, atm's task folder
-/// or the files git ignores
 #[test]
 fn the_working_copy_is_watched_for_changes_a_live_review_shows() {
     use std::time::Duration;
@@ -26,9 +22,6 @@ fn the_working_copy_is_watched_for_changes_a_live_review_shows() {
         }),
     )
     .unwrap();
-    // What was written just before the watch began (the .gitignore, git's own files) may still be told on Linux,
-    // where the first events come late: let them pass, a few bursts at most (a watch waking itself, as reading
-    // the ignore rules once did there, would never go quiet)
     std::thread::sleep(Duration::from_millis(300));
     let settled = (0..10).any(|_| received.recv_timeout(Duration::from_millis(600)).is_err());
     assert!(settled, "the watch never went quiet");
@@ -51,14 +44,11 @@ fn the_working_copy_is_watched_for_changes_a_live_review_shows() {
     drop(subscription);
 }
 
-/// ATM-633 (docs/task-review-state-machine.md §5.2): the page says what its reader may do, the machine's answer:
-/// Hakan reviews it; its rounds are the agent's
 #[test]
 fn a_live_reviews_page_says_what_its_reader_may_do_and_why_not() {
     let dir = dir();
     let (hakan, cr) = live(&dir.0);
     let can = review_page(&hakan, &cr, None, None).unwrap()["can"].clone();
-    // Commented on and closed, never approved nor sent back (ATM-1123)
     assert_eq!(can["approve"]["ok"], json!(false), "{can}");
     assert!(
         can["approve"]["why"]
@@ -78,8 +68,6 @@ fn a_live_reviews_page_says_what_its_reader_may_do_and_why_not() {
     );
 }
 
-/// ATM-723: each comment on the page says whether its reader may change it: their own comment or reply, not another's
-/// and not a poke; nothing once the review has ended
 #[test]
 fn a_reviews_page_says_which_comments_its_reader_may_edit() {
     let dir = dir();
@@ -118,20 +106,15 @@ fn a_reviews_page_says_which_comments_its_reader_may_edit() {
     );
     let agent = reopen(&dir.0, "claude:1");
     assert_eq!(editable(&agent)[1], (json!("Because."), json!(true)));
-    // An ended review's comments are still their authors' to edit (ATM-1111)
     atm_lib::reviews::close(&mut hakan, &cr, "Not this way.", false).unwrap();
     assert_eq!(editable(&hakan)[0], (json!("Why?"), json!(true)));
 }
 
-/// ATM-1123 (ADR-018 §4.7): the page shows a live review's working copy against its baseline, as it is now and never
-/// stored; a comment on it is made on no round and anchored to its line: by its text while it isn't committed, by its
-/// blame origin once it is
 #[test]
 fn a_live_reviews_page_follows_the_working_copy_and_its_comments_follow_their_lines() {
     let dir = dir();
     let (hakan, cr) = live(&dir.0);
     let page = || review_page(&hakan, &cr, None, None).unwrap();
-    // ATM-607: what its page now is made from: the same while nothing changes, another once a file is written
     let stamp = || atm_lib::review_pages::live_page_stamp(&hakan, &cr, None, None).unwrap();
     let before = stamp().expect("a live review's page now is tagged");
     assert_eq!(stamp(), Some(before.clone()));
@@ -148,7 +131,6 @@ fn a_live_reviews_page_follows_the_working_copy_and_its_comments_follow_their_li
     let changed = page();
     let patch = changed["view"]["files"][0]["patch"].as_str().unwrap();
     assert!(patch.contains("+three"), "{patch}");
-    // On a line not committed: live, by its text; on a committed one: by its blame origin
     let on = |line: u32, quote: &str| atm_lib::review_requests::NewComment {
         path: Some("a.txt".into()),
         lines: Some((line, line)),
@@ -168,13 +150,10 @@ fn a_live_reviews_page_follows_the_working_copy_and_its_comments_follow_their_li
     );
     assert_eq!(committed.round, None);
     assert_eq!(committed.origin.as_ref().map(|o| o.line.get()), Some(1));
-    // The page places both on the working copy's lines
     let chains = page()["chains"].clone();
     assert_eq!(chains.as_array().unwrap().len(), 2, "{chains}");
 }
 
-/// ATM-1123: a live review a person opens on an agent's work, in a real repository, is never approved: it takes no
-/// round, and its task stays in progress, with no approval for done to find
 #[test]
 fn a_live_review_is_never_approved_and_finishes_no_task() {
     let dir = dir();
@@ -195,5 +174,3 @@ fn a_live_review_is_never_approved_and_finishes_no_task() {
     );
     assert_eq!(task(&agent, "T-1")["status"], "in_progress");
 }
-
-// ATM-594: a provisional key (`~ATM-12` as people read it) in reviews

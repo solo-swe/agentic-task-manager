@@ -1,6 +1,3 @@
-//! One module per top-level command (docs/porting-to-rust.md §2): each holds its clap subcommands, its handlers and
-//! its area's text.
-
 pub mod agents;
 pub mod claim;
 pub mod code;
@@ -49,12 +46,6 @@ impl Context {
     }
 }
 
-/// Refused, with the first problem its store found in its data (the file's, else the first task's by ID), when there
-/// is one: what a command says of data it can't work on. Data that can't be read at all is left to the command's own
-/// read, which says why.
-///
-/// # Errors
-/// The first problem, saying to run `atm doctor`, which lists them all.
 fn refused_for_problems(project: &atm_lib::Project) -> atm_common::Result<()> {
     let Ok(problems) = project.store().problems() else {
         return Ok(());
@@ -80,18 +71,11 @@ fn refused_for_problems(project: &atm_lib::Project) -> atm_common::Result<()> {
 /// back after the command.
 pub struct WorkingFolder<'a> {
     path: &'a std::path::Path,
-    /// The atm it runs in, as it was loaded where the process started (a unit test's of memory parts); a configuration
-    /// that couldn't be read is the error of every command that needs it (ATM-987)
     runtime: atm_common::Result<atm_lib::AtmRuntime>,
-    /// Where its project is, as its runtime opens it: the folder's, but a unit test's project in memory
     address: atm_common::ProjectAddress,
     project: Option<atm_lib::Project>,
-    /// The collection of its project the command works on (ADR-019): `tasks` unless it names another (`--collection`)
     collection: atm_common::Collection,
-    /// Who runs atm here, once asked: `ATM_AGENT`, the agent harness's session, git's user
-    /// ([`atm_lib::actor::agent_identity`]); in a unit test, its project's actor
     runner: Option<atm_common::Actor>,
-    /// What the command was given on its standard input, once asked
     input: std::cell::OnceCell<String>,
 }
 
@@ -190,7 +174,6 @@ impl<'a> WorkingFolder<'a> {
         Ok(())
     }
 
-    /// Its project as it was opened, or opened now, on the collection the command works on.
     fn opened(&mut self) -> atm_common::Result<atm_lib::Project> {
         match self.project.take() {
             Some(project) => Ok(project),

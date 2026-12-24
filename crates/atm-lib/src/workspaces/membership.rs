@@ -1,6 +1,3 @@
-//! The projects a workspace lists (ATM-840): a project atm knows joining another workspace by its ID, a folder the
-//! user picked joining (set up first when it has no project yet), a project removed.
-
 use std::path::{Path, PathBuf};
 
 use atm_common::workspace_record::{AddedProject, RemovedProject};
@@ -49,7 +46,6 @@ pub enum ProjectAddition {
 }
 
 impl Serialize for ProjectAddition {
-    /// `{result: "no_project", folder}`, or the addition's own fields.
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         match self {
             Self::NoProject(root) => {
@@ -63,7 +59,6 @@ impl Serialize for ProjectAddition {
     }
 }
 
-// Its TypeScript type, as its `Serialize` writes it
 const _: () = {
     #[derive(Serialize, specta::Type)]
     #[serde(rename_all = "snake_case")]
@@ -88,9 +83,6 @@ const _: () = {
     }
 };
 
-/// The project's root for a folder the user picked (ATM-840), as its version control names it: the folder must be an
-/// absolute path to a folder, and the root's task folder neither a symlink nor leading outside the project (I6), as
-/// `atm db init` checks where it runs.
 fn project_folder(folder: &Path, git: &Git) -> Result<PathBuf> {
     if !folder.is_absolute() || !folder.is_dir() {
         return Err(Error::Invalid(format!("{}: not a folder", folder.shown())));
@@ -101,8 +93,6 @@ fn project_folder(folder: &Path, git: &Git) -> Result<PathBuf> {
 }
 
 impl Workspaces {
-    /// Whether the project at `root` has task data, as its store says: there, or in its main worktree (as its version
-    /// control names it).
     fn has_task_data(&self, root: &Path) -> bool {
         let runtime = self.runtime();
         let has_data = |folder: &Path| {

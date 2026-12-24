@@ -1,6 +1,3 @@
-// Where the document viewer gets its files (docs/code-review-design.md §3.1, ATM-571): the viewer is a component of
-// its own, which knows no task and no dashboard state. Whoever shows it passes a source: the task manager its
-// project's working copy (lib/project-documents.ts), a review a round's files at their revision.
 import type { Validators } from '../api/http';
 import type { ProjectDocument } from '$generated/api';
 import type { DocumentRef, DocumentResult } from '../documents';

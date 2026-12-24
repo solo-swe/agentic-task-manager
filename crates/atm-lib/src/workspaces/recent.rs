@@ -1,5 +1,3 @@
-//! What the user opened: the workspace opened last, which the dashboard and the app open on.
-
 use atm_common::{Order, Result, WorkspaceId};
 
 use super::Workspaces;

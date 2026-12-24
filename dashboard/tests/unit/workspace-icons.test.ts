@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import list from '../../../crates/atm-common/schema/workspace-icons.json';
 import { iconLabel, WORKSPACE_ICONS, workspaceIcon } from '../../src/lib/workspaces/workspace-icons';
 
-// The workspace icons (lib/workspaces/workspace-icons.ts, ATM-885): the page's copy of atm's list, with their drawings
-
 describe('the workspace icons', () => {
   it('are atm’s list exactly, in its order: atm accepts what the page draws, and nothing else', () => {
     expect([...WORKSPACE_ICONS.keys()]).toEqual(list.icons);

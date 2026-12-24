@@ -1,6 +1,3 @@
-//! The read commands (docs/layered-architecture.md §5.1): `task list` (`list_matching`, `task_views`) and
-//! `task deps`. Reads never write.
-
 use std::collections::{HashMap, HashSet};
 
 use atm_common::quote::quoted;
@@ -29,7 +26,10 @@ pub use view::{DerivedFacts, TaskLink, TaskView};
 /// Each list keeps a task with any of its values, every list together, as the page's filters do; an empty value is
 /// none given.
 #[derive(Debug, Clone, Default)]
-#[allow(clippy::struct_excessive_bools)] // reason: each is one of `atm task list`'s flags
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is one of `atm task list`'s flags"
+)]
 pub struct Filters {
     /// Only these sprints' tasks (names, in any case).
     pub sprint: Vec<String>,
@@ -97,10 +97,6 @@ pub fn ready_ids(project: &Project) -> Result<HashSet<TaskId>> {
     ready_ids_of(project)
 }
 
-/// The archive's task with an ID, for the dependency rules (`rules::ArchivedTask`, ATM-667): an empty entry is none.
-///
-/// # Errors
-/// When the archive has to be read and can't be.
 pub(crate) fn archived_task(store: &dyn atm_db::Store, id: &TaskId) -> Result<Option<Task>> {
     Ok(store
         .get_archived_task(id)?
@@ -115,7 +111,6 @@ fn ready_ids_of(project: &Project) -> Result<HashSet<TaskId>> {
     let archived = |id: &TaskId| archived_task(store, id);
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
-    // The store's own answer, when it derives one (the sidedb store's query): only its tasks are judged by the rule
     let candidates: Option<HashSet<TaskId>> = store
         .ready_tasks()
         .transpose()?
@@ -136,7 +131,6 @@ fn ready_ids_of(project: &Project) -> Result<HashSet<TaskId>> {
     Ok(ready)
 }
 
-/// The sprints `--sprint` names, as the project spells them.
 fn sprint_names(vocab: &Vocabulary, given: &[String]) -> Result<Vec<SprintId>> {
     given
         .iter()
@@ -158,9 +152,6 @@ fn sprint_names(vocab: &Vocabulary, given: &[String]) -> Result<Vec<SprintId>> {
         .collect()
 }
 
-/// One of the page's filter groups (ATM-1234): a task is kept when every group keeps it, and a group keeps a task
-/// with any of its values (every task, when none is given). The tally counts each group's values among the tasks the
-/// other groups keep (its facets).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FilterGroup {
     Sprint,
@@ -188,12 +179,7 @@ impl FilterGroup {
     ];
 }
 
-/// The values each filter group was given (SR-3.2, ATM-1234), `task list`'s and `project status`'s scope among them:
-/// the sprints by their names, any of them or the backlog (`--backlog`: no sprint, or one the project doesn't have);
-/// a task's release is its effective one (its own, else its sprint's), its priority its effective one.
 pub(crate) struct FilterGroups {
-    /// Each task's sprint as the sprints served with the tasks count it (ATM-1240: an unmigrated project's, its
-    /// phase's), so the filter and its facet agree with the views' `derived.sprint`; a task in none isn't listed.
     sprint_of: HashMap<TaskId, SprintId>,
     sprint: Vec<SprintId>,
     backlog: bool,
@@ -207,12 +193,10 @@ pub(crate) struct FilterGroups {
     agent: Vec<String>,
 }
 
-/// The values given, an empty one left out (an option given as an empty text keeps everything).
 fn given(values: &[String]) -> Vec<String> {
     values.iter().filter(|v| !v.is_empty()).cloned().collect()
 }
 
-/// Whether a group given `values` keeps a task whose own are `own`: one of them is among the values, or none is given.
 fn any_of<'a>(values: &[String], own: impl IntoIterator<Item = &'a str>) -> bool {
     values.is_empty() || own.into_iter().any(|o| values.iter().any(|v| v == o))
 }
@@ -221,7 +205,6 @@ fn any_of<'a>(values: &[String], own: impl IntoIterator<Item = &'a str>) -> bool
 /// component groups); the sprint group's is `backlog`.
 pub const NO_VALUE: &str = ":none";
 
-/// [`any_of`] for a group of a list field, where [`NO_VALUE`] keeps a task with an empty list.
 fn any_of_list<'a>(values: &[String], own: impl IntoIterator<Item = &'a str>) -> bool {
     let mut own = own.into_iter().peekable();
     if own.peek().is_none() && values.iter().any(|v| v == NO_VALUE) {
@@ -231,8 +214,6 @@ fn any_of_list<'a>(values: &[String], own: impl IntoIterator<Item = &'a str>) ->
 }
 
 impl FilterGroups {
-    /// The groups of the filters, after checking that the sprints (those the views count: an unmigrated project's from
-    /// its phases) and the releases they name exist.
     pub(crate) fn new(project: &Project, filters: &Filters) -> Result<Self> {
         let vocab = project.store().vocabulary()?;
         let release = given(&filters.release)
@@ -258,13 +239,10 @@ impl FilterGroups {
         })
     }
 
-    /// Task `t`'s sprint, as the views count it; none for a task in no sprint, or one the project doesn't have.
     pub(crate) fn sprint_of(&self, t: &Task) -> Option<&SprintId> {
         t.id().and_then(|id| self.sprint_of.get(id))
     }
 
-    /// The task `copy` shows judged as its linked working copy has it (ATM-1242): its sprint there, and in `ready`
-    /// whether it is ready there.
     fn shown_from_copy(&mut self, copy: &ShownCopy, ready: &mut HashSet<TaskId>) {
         let Some(id) = copy.view.id() else { return };
         match &copy.view.derived.sprint {
@@ -278,7 +256,6 @@ impl FilterGroups {
         }
     }
 
-    /// Whether `group` keeps `t`.
     pub(crate) fn keeps(&self, group: FilterGroup, vocab: &Vocabulary, t: &Task) -> bool {
         match group {
             FilterGroup::Sprint => {
@@ -309,7 +286,6 @@ impl FilterGroups {
         }
     }
 
-    /// The groups that don't keep `t`, in [`FilterGroup::ALL`]'s order, worked out as they are asked for.
     pub(crate) fn misses<'a>(
         &'a self,
         vocab: &'a Vocabulary,
@@ -320,27 +296,18 @@ impl FilterGroups {
             .filter(move |&group| !self.keeps(group, vocab, t))
     }
 
-    /// Whether every group keeps `t`.
     pub(crate) fn keep_all(&self, vocab: &Vocabulary, t: &Task) -> bool {
         self.misses(vocab, t).next().is_none()
     }
 }
 
-/// Which tasks of a list a search keeps (ATM-1166).
 pub(crate) enum SearchFilter<'a> {
-    /// No search: every task.
     Everything,
-    /// The working tasks the store's search found (its index, where it keeps one), asked once.
     Found(HashSet<TaskId>),
-    /// The archive's tasks that match, by the same syntax: no store indexes its archive.
     Matching(&'a SearchText),
 }
 
 impl<'a> SearchFilter<'a> {
-    /// The filter of `search` on `store`'s list (its archive's, with `archived`).
-    ///
-    /// # Errors
-    /// When the store can't be searched.
     pub(crate) fn of(
         store: &dyn atm_db::Store,
         search: Option<&'a SearchText>,
@@ -353,7 +320,6 @@ impl<'a> SearchFilter<'a> {
         })
     }
 
-    /// Whether it keeps `task`.
     pub(crate) fn keeps(&self, task: &Task) -> bool {
         match self {
             Self::Everything => true,
@@ -363,8 +329,6 @@ impl<'a> SearchFilter<'a> {
     }
 }
 
-/// The main working copy's tasks `main` with each of `copies` in its task's place, and the tasks only linked copies
-/// have after them, by key (ATM-724: the board's tasks, each from where it got furthest).
 fn merged<'p>(main: Vec<&'p Task>, copies: &'p [ShownCopy]) -> Vec<&'p Task> {
     if copies.is_empty() {
         return main;
@@ -405,11 +369,6 @@ pub fn list_matching<'p>(project: &'p Project, filters: &Filters) -> Result<Vec<
         .collect())
 }
 
-/// The tasks of the filters' list (the archive's with `archived`) that what isn't a filter group keeps (the search,
-/// the tasks named, `ready`, `blocked`, `in_pr`, `with_user`), in the project's order, and the groups that judge them.
-///
-/// # Errors
-/// As [`list_matching`].
 pub(crate) fn candidates<'p>(
     project: &'p Project,
     filters: &Filters,
@@ -417,11 +376,6 @@ pub(crate) fn candidates<'p>(
     candidates_among(project, filters, &[])
 }
 
-/// [`candidates`] among the working tasks as the board shows them (ATM-1242): each of `copies` in place of the main
-/// working copy's task, judged by its own sprint and readiness there, one only linked copies have after the others.
-///
-/// # Errors
-/// As [`list_matching`].
 pub(crate) fn candidates_among<'p>(
     project: &'p Project,
     filters: &Filters,
@@ -444,7 +398,6 @@ pub(crate) fn candidates_among<'p>(
         merged(store.list_tasks()?, copies)
     };
     let found = SearchFilter::of(store, filters.search.as_ref(), filters.archived)?;
-    // The tasks named, by their stored IDs: a reference that names none is kept as it is, and matches nothing
     let only: Vec<TaskId> = filters
         .only
         .iter()
@@ -506,8 +459,6 @@ pub fn task_stage(vocab: &Vocabulary, task: &Task) -> Option<&'static str> {
     })
 }
 
-/// The other projects' tasks a task names (`<project id>:<UUID>` in `dependencies`, `related` or `duplicate_of`), by
-/// reference, as [`crate::foreign::Lookup::view`] shows them.
 fn foreign_views(task: &Task, lookup: &mut crate::foreign::Lookup) -> ForeignTasks {
     let mut out = ForeignTasks::default();
     for other in task
@@ -524,12 +475,9 @@ fn foreign_views(task: &Task, lookup: &mut crate::foreign::Lookup) -> ForeignTas
     out
 }
 
-/// Where the project's code reviews stand (ATM-621), read once for all the task views: each review's status by its
-/// ID, and the references of those atm can't read (ATM-617). None in a project without reviews.
 pub(crate) struct ReviewStatuses {
     by_id: std::collections::HashMap<ReviewId, Status>,
     unreadable: HashSet<String>,
-    /// Where the store's reviews are the same: whether one it hasn't is another branch's or not synced yet
     reach: ReviewReach,
 }
 
@@ -556,9 +504,6 @@ impl ReviewStatuses {
         }
     }
 
-    /// The statuses of task `t`'s code reviews (`code_reviews`: their IDs and references), by review ID: its status,
-    /// or `unreadable`; one this working copy doesn't have is left out when it is another branch's, and is
-    /// `not_synced` when every copy has the same reviews
     pub(crate) fn of_task(&self, t: &Task) -> CodeReviewStatuses {
         let mut out = CodeReviewStatuses::default();
         for link in t.code_reviews() {
@@ -616,8 +561,6 @@ pub fn task_page(project: &Project, filters: &Filters) -> Result<TaskViewPage> {
     page_of(project, filters, &copies)
 }
 
-/// The tasks the filters keep among the working tasks with `copies` in their tasks' places ([`candidates_among`]), in
-/// the project's order, and those by kind.
 fn kept_among<'p>(
     project: &'p Project,
     filters: &Filters,
@@ -636,12 +579,10 @@ fn kept_among<'p>(
     Ok((kept, kinds))
 }
 
-/// Each of `values` as `parse` reads it; none when one isn't (atm-lib then matches the texts in memory).
 fn parsed<T>(values: &[String], parse: impl Fn(&str) -> Result<T>) -> Option<Vec<T>> {
     values.iter().map(|v| parse(v).ok()).collect()
 }
 
-/// A list field's group (labels, components) as the store filters it: its values, and [`NO_VALUE`] as none.
 fn element_filter<T>(
     values: &[String],
     parse: impl Fn(&str) -> Result<T>,
@@ -654,13 +595,6 @@ fn element_filter<T>(
     })
 }
 
-/// The page of the working tasks the filters keep, from the store's index (ATM-1252), when every filter given is one a
-/// store answers and the store answers it ([`atm_db::Store::task_page`]); none to page them in memory. The sprints
-/// named are checked as in memory (an unknown one is refused), against `sprints` (a migrated project's vocabulary, read
-/// without its tasks) or, with none, the sprints the views count.
-///
-/// # Errors
-/// An unknown sprint; the store can't be read.
 fn store_page(
     project: &Project,
     filters: &Filters,
@@ -699,7 +633,6 @@ fn store_page(
             backlog: filters.backlog,
         })
     };
-    // The tasks named, by their stored IDs (as `candidates_among`), and those a search found among them
     let named_tasks: Vec<TaskId> = filters
         .only
         .iter()
@@ -736,12 +669,6 @@ fn store_page(
     store.task_page(&query).transpose()
 }
 
-/// The page's tasks, how many the filters keep, and those by kind: from the store's index where it answers
-/// ([`store_page`], ATM-1252), else kept, ordered (by `ready`) and cut in memory. A linked working copy's tasks are only
-/// atm-lib's to merge, so with `copies` it is always in memory.
-///
-/// # Errors
-/// As [`list_matching`].
 fn page_tasks<'p>(
     project: &'p Project,
     filters: &Filters,
@@ -767,7 +694,6 @@ fn page_tasks<'p>(
     Ok((matching, total, kinds))
 }
 
-/// The ready tasks' IDs: the working tasks' as the loop sees them, and the copies' ready where they were worked out.
 fn ready_among(project: &Project, copies: &[ShownCopy]) -> Result<HashSet<TaskId>> {
     let mut ready = ready_ids(project)?;
     for copy in copies.iter().filter(|c| c.view.derived.ready) {
@@ -776,18 +702,12 @@ fn ready_among(project: &Project, copies: &[ShownCopy]) -> Result<HashSet<TaskId
     Ok(ready)
 }
 
-/// The copy `t` is, when it is one of `copies` (the very task, not one of the same ID).
 fn copy_of<'c>(copies: &'c [ShownCopy], t: &Task) -> Option<&'c ShownCopy> {
     copies
         .iter()
         .find(|c| std::ptr::eq(std::ptr::from_ref(&c.view.task), t))
 }
 
-/// [`task_page`] with the board's tasks from linked working copies given (`copies`): none for a working copy's own
-/// views, which are worked out there.
-///
-/// # Errors
-/// As [`list_matching`].
 pub(crate) fn page_of(
     project: &Project,
     filters: &Filters,
@@ -805,7 +725,6 @@ pub(crate) fn page_of(
     let archived = |id: &TaskId| archived_task(store, id);
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
-    // The sprint each task is in, as the sprints served with the tasks count them (ATM-720): phases too, unmigrated
     let sprints = crate::sprints::task_sprints(project)?;
     let links = crate::tasks::Backlinks::of(&tasks);
     let record = store.record()?;
@@ -816,13 +735,10 @@ pub(crate) fn page_of(
         record,
         LinkTargets::of(store, record, vocab, &tasks),
     )?;
-    // Counted, then ordered and cut to the page (ATM-1220): only the page's tasks are worked out below
     let (matching, total, kinds) = page_tasks(project, filters, copies, &ready)?;
-    // Where their commits are, read for all of them at once (ATM-1165): three git runs, whatever their number
     context.locations = crate::commit_location::commit_locations(project, &matching);
     let mut views = Vec::new();
     for t in matching {
-        // A linked working copy's: as it was worked out there, saying where it is from
         if let Some(copy) = copy_of(copies, t) {
             views.push(copy.shown());
             continue;
@@ -852,10 +768,7 @@ pub(crate) fn page_of(
     })
 }
 
-/// What a page's view of a task derives from the other tasks, however the page read them: from the whole list, or from
-/// the tasks the page's name and those naming them (ATM-1255).
 struct TaskFacts {
-    /// Ready by the loop's rule (a task a tolerant read found wrong never is: [`PageContext::view_of`])
     ready: bool,
     place: Option<crate::sprints::TaskSprint>,
     required_by: Vec<TaskId>,
@@ -864,8 +777,6 @@ struct TaskFacts {
     waiting_for: Vec<TaskReference>,
 }
 
-/// What every view of a page reads: the project, its settings and vocabulary, its reviews, what a tolerant read found
-/// wrong, what each inbox item became, the tasks a view's links name, and where the page's commits are.
 struct PageContext<'p> {
     project: &'p Project,
     archived: bool,
@@ -893,14 +804,11 @@ impl<'p> PageContext<'p> {
             vocab,
             record,
             statuses: ReviewStatuses::of(project),
-            // A task a tolerant read found wrong (T-377) says so; what its broken fields would decide isn't decided
             troubled: if filters.archived {
                 HashMap::new()
             } else {
                 project.store().problems()?.tasks
             },
-            // What each inbox item became: the tasks whose `from` names it by its item ID (`IN-<n>`), which names an
-            // item of the inbox and nothing else
             made: if project.collection() == Collection::Inbox {
                 Some(crate::inbox::made_from(project)?)
             } else {
@@ -912,17 +820,13 @@ impl<'p> PageContext<'p> {
         })
     }
 
-    /// Task `t`'s view, from what the page read of the other tasks.
     fn view_of(&mut self, t: &Task, facts: TaskFacts) -> Result<TaskView> {
         let vocab = self.vocab;
         let kind = t.kind(vocab);
         let problems = t.id().and_then(|id| self.troubled.get(id.as_str()));
         let is_ready = facts.ready && problems.is_none();
         let place = facts.place.as_ref();
-        // Where each of its code reviews stands (ATM-621), so its badge says so from the first load
         let review_statuses = self.statuses.of_task(t);
-        // Who it waits on, whether it needs the user, whether agent work is left, and the review it waits on
-        // (ATM-717): atm's one rule, so no front end works them out
         let answer = crate::waiting::of(
             vocab,
             t,
@@ -958,7 +862,6 @@ impl<'p> PageContext<'p> {
             commit_location: t.id().and_then(|id| self.locations.remove(id)),
             archived: self.archived,
             from_worktree: None,
-            // The other projects' tasks it names, so a front end shows them with only this project open
             foreign: foreign_views(t, &mut self.lookup),
             review: crate::waiting::review_of(t, &review_statuses),
             waiting: answer.waiting,
@@ -975,7 +878,6 @@ impl<'p> PageContext<'p> {
     }
 }
 
-/// The IDs of this project's tasks `t` names: its dependencies, related tasks and the one it duplicates.
 fn named_ids(t: &Task) -> impl Iterator<Item = &TaskId> {
     t.dependencies()
         .chain(t.related())
@@ -986,17 +888,6 @@ fn named_ids(t: &Task) -> impl Iterator<Item = &TaskId> {
         })
 }
 
-/// [`page_of`] from the page's tasks alone (ATM-1255), for a store that answers the page and reads lazily (the sidedb
-/// store's index, ATM-1252 and ATM-1254): the page's tasks read by ID, the tasks they name read by ID, and for each the
-/// tasks naming it, never the whole list. Each view's readiness and what it waits for by the loop's rule over its
-/// dependencies read so (one the store doesn't hold is missing, as the rule says; another project's is looked up
-/// there), its sprint's place from the task alone. None, to work the page out from the whole list, for: another
-/// collection than the tasks (an inbox item's views read what it became), the archive, tasks named (resolving a
-/// reference reads the record), a project without sprints (an unmigrated one's are its phases, over every task), or a
-/// store that doesn't answer.
-///
-/// # Errors
-/// An unknown sprint named; the store can't be read.
 fn lazy_page(project: &Project, filters: &Filters) -> Result<Option<TaskViewPage>> {
     let store = project.store();
     if project.collection() != Collection::Tasks || filters.archived || !filters.only.is_empty() {
@@ -1035,7 +926,6 @@ fn lazy_page(project: &Project, filters: &Filters) -> Result<Option<TaskViewPage
             store.tasks_naming(id).transpose()?.unwrap_or_default(),
         );
     }
-    // Every task read: what the rules and the views' links look up
     let known: Vec<&Task> = page_tasks
         .iter()
         .chain(&named)
@@ -1086,8 +976,6 @@ fn lazy_page(project: &Project, filters: &Filters) -> Result<Option<TaskViewPage
     }))
 }
 
-/// The project's tasks a view's links name, by ID (ATM-1239): a working task, else the archive's, looked up there
-/// only for a link the working tasks don't have.
 struct LinkTargets<'p> {
     working: std::collections::HashMap<&'p TaskId, &'p Task>,
     store: &'p dyn atm_db::Store,
@@ -1096,7 +984,6 @@ struct LinkTargets<'p> {
 }
 
 impl<'p> LinkTargets<'p> {
-    /// The working tasks among `tasks`, the archive's in `store`, keyed by `record` and `vocab`.
     fn of(
         store: &'p dyn atm_db::Store,
         record: &'p atm_common::ProjectRecord,
@@ -1114,8 +1001,6 @@ impl<'p> LinkTargets<'p> {
         }
     }
 
-    /// The tasks of this project `task` links, as [`DerivedFacts::linked`] lists them, from its facts' links read from
-    /// their end: each once, itself left out, one in neither the working tasks nor the archive left out.
     fn linked(&self, task: &Task, facts: &DerivedFacts) -> Result<Vec<TaskLink>> {
         let own = |r: &TaskReference| match r {
             TaskReference::Task(id) => Some(id.clone()),
@@ -1153,7 +1038,6 @@ pub fn read_problems(project: &Project) -> Result<Vec<String>> {
     Ok(project.store().problems()?.file)
 }
 
-/// What a task is found by: its ID, name, description, type, labels and notes (T-258), in lowercase.
 fn search_text(task: &Task) -> String {
     let strings: Vec<&str> = [
         task.id().map(TaskId::as_str),
@@ -1272,7 +1156,6 @@ pub fn task_dependencies(project: &Project, task_id: &TaskId) -> Result<TaskDepe
             .ok_or_else(|| Error::NotFound(format!("no task {task_id}")))?,
     };
     let tasks = store.list_tasks()?;
-    // The last task with an ID, as a dict of them by ID has it
     let live = |id: &TaskId| tasks.iter().rev().find(|t| t.id() == Some(id)).copied();
     let archived_status = |t: &Task| {
         Some(format!(
@@ -1282,8 +1165,6 @@ pub fn task_dependencies(project: &Project, task_id: &TaskId) -> Result<TaskDepe
     };
     let status = |t: &Task| t.status().map(ToString::to_string);
     let mut waits_for = Vec::new();
-    // Another project's task (`<project id>:<UUID>`, ADR-007 §7), as the task's view shows it: by its key, with its
-    // status there; `missing` only when its project isn't registered or hasn't it (ATM-861)
     let mut lookup = crate::foreign::Lookup::of(project);
     for d in task.dependencies() {
         let d = match d {
@@ -1320,9 +1201,6 @@ pub fn task_dependencies(project: &Project, task_id: &TaskId) -> Result<TaskDepe
     })
 }
 
-/// One `waits_for` entry for another project's task, from its [`crate::foreign::Lookup::view`]: by its key there (the
-/// reference itself when it has none, or can't be found), with its status there (`…, archived` for an archived one;
-/// `missing` when it can't be found) and the reference written.
 pub(crate) fn foreign_dependency(reference: &ForeignReference, view: &ForeignTask) -> LinkedTask {
     let reference = reference.to_string();
     let Some((_, facts)) = view.found() else {

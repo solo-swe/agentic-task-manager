@@ -1,6 +1,3 @@
-//! `atm sprint`: sprints: list, add, edit, rename, start, close, delete,
-//! move, backlog, and how they print.
-
 use std::fmt::Write;
 
 use atm_common::{FieldChange, Kind, ReleaseId, Result, SprintId, SprintState, TaskId};
@@ -24,120 +21,86 @@ const NONE_ACTIVE: &str = "No sprint is active now: start the next one (atm spri
 pub enum SprintCommand {
     /// List the sprints with their task counts, and the backlog's size.
     List {
-        /// List closed sprints too
         #[arg(long)]
         all: bool,
     },
     /// Add a sprint (planned).
     Add {
-        /// The sprint's name (generated when left out)
         name: Option<String>,
-        /// What the sprint is for
         #[arg(long)]
         goal: Option<String>,
-        /// The release it delivers to
         #[arg(long)]
         release: Option<String>,
-        /// The planned end, YYYY-MM-DD
         #[arg(long, value_name = "DATE")]
         due: Option<String>,
-        /// Put it after this sprint (default: last)
         #[arg(long, value_name = "NAME")]
         after: Option<String>,
-        /// Who you are (default: ATM_AGENT, else this session)
         #[arg(long)]
         agent: Option<String>,
     },
     /// Change a sprint's goal, release or due date.
     Edit {
-        /// The sprint's name
         name: String,
-        /// What the sprint is for (empty: remove it)
         #[arg(long)]
         goal: Option<String>,
-        /// The release it delivers to (empty: remove it)
         #[arg(long)]
         release: Option<String>,
-        /// The planned end, YYYY-MM-DD (empty: remove it)
         #[arg(long, value_name = "DATE")]
         due: Option<String>,
-        /// Who you are (default: ATM_AGENT, else this session)
         #[arg(long)]
         agent: Option<String>,
     },
     /// Rename a sprint, in any state: its tasks, archived ones too, and the reports naming it follow.
     Rename {
-        /// The sprint's name
         name: String,
-        /// Its new name
         new: String,
-        /// Who you are (default: ATM_AGENT, else this session)
         #[arg(long)]
         agent: Option<String>,
     },
     /// Make a planned sprint the active one.
     Start {
-        /// The sprint's name
         name: String,
-        /// Who you are (default: ATM_AGENT, else this session)
         #[arg(long)]
         agent: Option<String>,
     },
     /// Close a sprint: record its report and move its unfinished tasks on.
     Close {
-        /// The sprint's name
         name: String,
-        /// Where unfinished tasks go: a sprint's name, new, or backlog
         #[arg(long, value_name = "WHERE")]
         carry_to: Option<String>,
-        /// With --carry-to new: the new sprint's name (default: generated)
         #[arg(long = "name", value_name = "NAME")]
         new_name: Option<String>,
-        /// Its batch tasks were reviewed with the user (the sprint review)
         #[arg(long)]
         reviewed: bool,
-        /// Who you are (default: ATM_AGENT, else this session)
         #[arg(long)]
         agent: Option<String>,
     },
     /// Delete a sprint created by mistake.
     Delete {
-        /// The sprint's name
         name: String,
-        /// Where its tasks go: a sprint's name or backlog (default)
         #[arg(long, value_name = "WHERE")]
         move_to: Option<String>,
-        /// Also a sprint tasks finished in or moved on from
         #[arg(long)]
         force: bool,
-        /// Who you are (default: ATM_AGENT, else this session)
         #[arg(long)]
         agent: Option<String>,
     },
     /// Move tasks into a sprint, the next sprint, the active one, or the backlog.
     Move {
-        /// Task IDs
         #[arg(required = true, value_name = "IDS")]
         ids: Vec<String>,
-        /// A sprint's name, next, active, or backlog
         #[arg(long, value_name = "WHERE")]
         to: Option<String>,
-        /// Who you are (default: ATM_AGENT, else this session)
         #[arg(long)]
         agent: Option<String>,
     },
     /// The tasks with no sprint (not finished ones, unless --all).
     Backlog {
-        /// Also the finished tasks with no sprint
         #[arg(long)]
         all: bool,
     },
 }
 
-/// What `--goal`, `--release` and `--due` ask of a sprint (an empty one removes its field).
-///
-/// # Errors
-/// A release that isn't a release's ID, a due date that isn't a date.
 fn sprint_edit(
     goal: Option<String>,
     release: Option<&str>,
@@ -150,7 +113,6 @@ fn sprint_edit(
     })
 }
 
-/// With `--dry-run`, say what would be done; whether it was a dry run ([`Context::dry`]).
 fn dry(ctx: Context, what: &str) -> bool {
     ctx.dry(what)
 }
@@ -159,8 +121,6 @@ fn plural(n: u64) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
 
-/// The sprints as a table (docs/cli-output-design.md §4): name, state, release, due, tasks, the counts by kind (done
-/// first); an open sprint's goal under it; the backlog last.
 fn sprint_lines(sprints: &[SprintOverview], backlog: u64) -> Vec<String> {
     use crate::output::{Cell, DIM, Table, kind_style};
     let mut table = Table::new().right(4);
@@ -176,7 +136,6 @@ fn sprint_lines(sprints: &[SprintOverview], backlog: u64) -> Vec<String> {
                 .filter(|v| !v.is_empty())
                 .map_or_else(String::new, |v| format!("{prefix}{v}"))
         };
-        // Done first, then the kinds in their order
         let mut counts: Vec<(Kind, usize)> = listed.by_kind.present().collect();
         counts.sort_by_key(|(kind, _)| *kind != Kind::Done);
         let mut each: Vec<String> = counts
@@ -191,7 +150,6 @@ fn sprint_lines(sprints: &[SprintOverview], backlog: u64) -> Vec<String> {
         }
         let tasks = listed.tasks as u64;
         table.row(vec![
-            // The active sprint stands out
             Cell::styled(
                 s.id().to_string(),
                 if state_kind == Some(Kind::Active) {
@@ -275,14 +233,12 @@ fn show_close(project: &Project, result: &SprintClosure, ctx: Context) {
     }
 }
 
-/// The name given for a new sprint (`--name`, `add`'s argument), parsed; none when blank (atm makes one up).
 fn given_name(text: Option<&str>) -> Result<Option<SprintId>> {
     text.filter(|n| !n.trim().is_empty())
         .map(sprint_name)
         .transpose()
 }
 
-/// Where a task is, as `atm sprint move` says it: its sprint, or the backlog.
 fn sprint_or_backlog(sprint: Option<&str>) -> &str {
     sprint.filter(|s| !s.is_empty()).unwrap_or("backlog")
 }
@@ -333,7 +289,7 @@ fn show_delete(project: &Project, result: &SprintDeletion, ctx: Context) {
 ///
 /// # Errors
 /// What atm-lib refuses, and a task file that can't be read.
-#[allow(clippy::too_many_lines)] // reason: one arm per command
+#[allow(clippy::too_many_lines, reason = "one arm per command")]
 pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
         SprintCommand::List { all } => {
@@ -503,7 +459,6 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             show_delete(project, &deleted, ctx);
         }
         SprintCommand::Move { ids, to, agent } => {
-            // A usage error, in the words the skills and tests read
             let Some(to) = to else {
                 return Err(atm_common::Error::Invalid("Missing option '--to'.".into()));
             };
@@ -523,7 +478,6 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
                     sprint_or_backlog(m.from.as_ref().map(SprintId::as_str)),
                     sprint_or_backlog(m.to.as_ref().map(SprintId::as_str)),
                 );
-                // A task without an ID shows as `None`
                 let id = m.id.as_ref().map_or("None", TaskId::as_str);
                 if before == after {
                     say!(project, "{id}: already in {after}");
@@ -536,7 +490,6 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             let project = folder.project()?;
             let (tasks, vocab) = backlog_tasks(project, all)?;
             let record = project.store().record()?;
-            // Their keys, as `atm task list` shows them (ATM-557), and their effective priorities
             let keyed: Vec<(atm_common::Task, atm_common::PriorityId)> = tasks
                 .iter()
                 .map(|t| atm_common::keys::with_key(record, t))
@@ -568,14 +521,12 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
     Ok(())
 }
 
-/// `atm sprint close --json`: the sprint closed, and the one made for what it carried, if any.
 #[derive(Serialize)]
 struct SprintClosing<S> {
     sprint: S,
     created: Option<S>,
 }
 
-/// `atm sprint delete --json`: the sprint, the state it was in, the tasks moved and where to.
 #[derive(Serialize)]
 struct SprintRemoval<'a, I, S, M> {
     deleted: I,
@@ -584,14 +535,12 @@ struct SprintRemoval<'a, I, S, M> {
     to: &'a str,
 }
 
-/// `atm sprint list --json`: the sprints listed, and the backlog.
 #[derive(Serialize)]
 struct SprintList<'a, S, B> {
     sprints: &'a S,
     backlog: &'a B,
 }
 
-/// `atm sprint rename --json`: its ID before and now, and the tasks and reports that follow it.
 #[derive(Serialize)]
 struct SprintRename<'a, I, N, R> {
     from: &'a I,

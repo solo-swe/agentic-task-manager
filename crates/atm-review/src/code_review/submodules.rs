@@ -1,7 +1,3 @@
-//! Submodule pointers between a recipe's two ends (ADR-018 §4.2): the net change of each submodule, as for any file.
-//! A pointer moved and moved back shows nothing; one moved twice shows one move, from where it was at `from` to where
-//! it is at `to`.
-
 use std::collections::BTreeMap;
 
 use atm_common::{ProjectPath, Result};

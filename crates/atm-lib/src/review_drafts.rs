@@ -1,6 +1,3 @@
-//! A reviewer's drafts (ATM-612, ATM-1175): their comments and replies in the review store in the Draft state, shown to
-//! them alone until they publish them, with their decision or on their own. A person drafts; an agent comments at once.
-
 use atm_common::review_draft::{Draft, Place};
 use atm_common::{Actor, Error, Result};
 use atm_review::code_review::{CommentState, ReviewModel};
@@ -44,7 +41,6 @@ pub struct DraftUpdate {
     pub body: String,
 }
 
-/// Who drafts: the project's actor, a person.
 fn drafter(project: &Project) -> Result<Actor> {
     let me = project.review_actor();
     if me.is_agent() {
@@ -56,7 +52,6 @@ fn drafter(project: &Project) -> Result<Actor> {
     Ok(me)
 }
 
-/// `by`'s drafts in `review`, in the order written.
 fn drafts_of(review: &ReviewModel, by: &Actor) -> Vec<Draft> {
     let live = reviews::is_live_review(review);
     review

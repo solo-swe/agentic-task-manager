@@ -3,9 +3,6 @@ import { withDrafts } from '../../src/lib/reviews/drafts';
 import type { ShownDraft } from '$generated/api';
 import type { PlacedChain, ReviewComment } from '../../src/lib/reviews/types';
 
-// The user's drafts among a review's chains (lib/reviews/drafts.ts, ATM-612): a draft comment a chain of its own,
-// placed where the server placed it; a draft reply under the comment it answers.
-
 const comment = (id: string, more: Partial<ReviewComment> = {}): ReviewComment => ({
   id,
   author: 'claude:1',
@@ -74,7 +71,6 @@ describe('withDrafts', () => {
       drifted: null,
       in_view: true,
     });
-    // On a round the view doesn't hold, as the server says (ATM-725)
     const [, elsewhere] = withDrafts([chain('t1', [])], [onLines('d1', { in_view: false })], 'Hakan', 2);
     expect(elsewhere.in_view).toBe(false);
   });
@@ -112,7 +108,6 @@ describe('withDrafts', () => {
     ]);
     expect(c1.replies[0].replies.map((r) => r.id)).toEqual(['d2']);
     expect(shown[1]).toEqual(chains[1]);
-    // The page's own chains are left as they were
     expect(chains[0].comments[0].replies).toHaveLength(1);
   });
 });

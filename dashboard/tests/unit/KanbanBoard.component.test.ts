@@ -10,7 +10,6 @@ import sprints from '../fixtures/sprints.json';
 import { fixtureTasks, loadIntoDashboard } from './components.helpers';
 import { tallyOf } from './views';
 
-// The completion ring and the options moved to the scope bar (T-323): the board keeps a toolbar only without sprints
 describe('KanbanBoard toolbar', () => {
   it('a project without sprints: the board holds Show skipped, and no completion ring', () => {
     loadIntoDashboard({
@@ -31,7 +30,6 @@ describe('KanbanBoard toolbar', () => {
 });
 
 describe('KanbanBoard grouping by sprint', () => {
-  // The lanes are the sprints atm's facets count (ATM-1236): the fixture's tasks tallied as atm would
   beforeEach(() => {
     loadIntoDashboard(sprints as TasksFile);
     listSource.facets = tallyOf(fixtureTasks(), [], dashboard.vocab, dashboard.sprints);

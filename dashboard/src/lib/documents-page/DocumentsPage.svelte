@@ -1,11 +1,4 @@
 <script lang="ts">
-  // The Documents item's page (docs/documents-design.md §4, ATM-766): the project's documents, its Markdown files where
-  // git has them, as a tree by folder (the first view) or by last change (Recent). Each row is a document's title, its
-  // file name and how long ago it changed, *new* when git doesn't track it yet. The search is in the tab's header line,
-  // where a page's own search is: it filters the list in the page, or, when atm cut the list at 500, asks atm (`?q=`),
-  // which searches before it cuts. The view and the search are in the address; the open folders are kept per project
-  // in the preferences. A click opens the document in the viewer over this page (`?doc=`, a step Back undoes);
-  // ⌘-click a new tab. Asked again now and then while in view, by its `ETag`.
   import { onDestroy, untrack } from 'svelte';
   import type { DocumentList, DocumentSummary } from '$generated/api';
   import { loadDocuments } from '../api/documents';
@@ -34,7 +27,6 @@
   const list = $derived(documentsListOf(dashboard.address));
   const tabs = tabActions();
 
-  // The whole listing (every document atm lists, at most 500), asked again by its validators
   let listing = $state.raw<DocumentList | null>(null);
   let problem = $state<string | null>(null);
   let validators: Validators | undefined;
@@ -44,7 +36,6 @@
   async function load() {
     const id = project;
     if (!id) return;
-    // Another project: asked afresh, not by the last one's validators
     if (id !== listed) [validators, listing] = [undefined, null];
     listed = id;
     const ask = loads.ask();
@@ -66,11 +57,9 @@
     void project;
     untrack(() => void load());
   });
-  // Asked again every 10 s while the page is in view: a document written or committed shows
   const timer = setInterval(() => document.visibilityState === 'visible' && void load(), 10_000);
   onDestroy(() => clearInterval(timer));
 
-  // A search when atm cut the list at 500: atm's answer for it, which searches every document
   let searched = $state.raw<{ q: string; listing: DocumentList } | null>(null);
   const searches = latest();
   async function searchAtm(id: string, q: string) {
@@ -93,18 +82,15 @@
     });
   });
 
-  // What is shown: the documents the search keeps (atm's answer when the list was cut), or none while it is asked
   const shown = $derived.by((): DocumentSummary[] | null => {
     if (!listing) return null;
     if (!list.q) return listing.documents;
     if (cut) return searched?.q === list.q ? searched.listing.documents : null;
     return matching(listing.documents, list.q);
   });
-  // The tree: with a search, its matches, every folder open; else every document, the submodules among the folders
   const tree = $derived(shown ? treeOf(shown, list.q ? [] : (listing?.submodules ?? [])) : null);
   const recent = $derived(shown ? byRecent(shown) : []);
 
-  // The open folders, per project, kept in the preferences
   function openOf(id: string | null): ReadonlySet<string> {
     const kept = id ? getPref('documentFolders', {})[id] : undefined;
     return new Set(Array.isArray(kept) ? kept.filter((p): p is string => typeof p === 'string') : []);
@@ -116,14 +102,12 @@
   });
   function toggle(folder: Folder) {
     if (!project) return;
-    // A new set each time, never changed in place: `open` is read as a whole ($state.raw)
     const next = open.has(folder.path) ? [...open].filter((p) => p !== folder.path) : [...open, folder.path];
     open = new Set(next);
     setPref('documentFolders', { ...getPref('documentFolders', {}), [project]: next });
   }
   const isOpen = (folder: Folder) => !!list.q || open.has(folder.path);
 
-  // The search, in the tab's header line (Header shows the field while it is offered)
   $effect(() =>
     offerReviewSearch({
       get q() {
@@ -139,12 +123,9 @@
     navigate(withDocumentsList(currentAddress(), { ...list, view }));
   }
 
-  /** A document over this page, in the viewer, or tab-focused its own page in the tab (ATM-809): in place (a step Back
-   * undoes), or ⌘-click a new tab */
   const hrefOf = (path: string) => dashboard.documentAddress({ path });
   function openDocument(e: MouseEvent, path: string) {
     if (e.button !== 0 && e.button !== 1) return;
-    // In the browser a new tab is the browser's own, from the link
     if (!inApp && wantsNewTab(e)) return;
     e.preventDefault();
     if (inApp && wantsNewTab(e)) tabs.open(hrefOf(path), inBackground(e));

@@ -13,12 +13,6 @@ import {
   follow,
 } from './helpers';
 
-/**
- * Screenshot of the view shown, its panel only: not the tabs or the title bar above it, so a change there (spacing,
- * the tabs' look) doesn't change every view's baseline (T-345). The section is scrolled into view first, and the
- * title bar is given time to compact (it does once the page scrolls, from a scroll handler): otherwise, on a busy
- * machine, the screenshot could land between the scroll and the compacting, with everything shifted.
- */
 async function sectionScreenshot(page: Page, name: string) {
   const section = page.locator('.view-panels');
   await section.scrollIntoViewIfNeeded();
@@ -26,8 +20,6 @@ async function sectionScreenshot(page: Page, name: string) {
     .poll(() => page.evaluate(() => document.querySelector('.topbar')!.classList.contains('scrolled') === scrollY > 8))
     .toBe(true);
   await expect(section).toHaveScreenshot(name, {
-    // A long view reaches under the sticky title bar (and the status bar): its versions are masked, like on the
-    // full-page shots, so a release doesn't change these baselines
     mask: [page.locator('#version-chip'), page.locator('#footer-version')],
     stylePath: [
       path.join(import.meta.dirname, 'screenshot.css'),
@@ -36,23 +28,11 @@ async function sectionScreenshot(page: Page, name: string) {
   });
 }
 
-// The version chip and the footer's version are masked: they show the version (and a "new" marker) and would
-// otherwise change every page baseline on each release; whats-new.spec and footer.spec cover them. They also get a
-// fixed width for the screenshot, so a longer version number (0.9.0 -> 0.10.0) doesn't move the mask's edge.
-// The auto-refresh interval box is masked too (when its menu is open): headless Chromium places the text inside a
-// number input at a slightly different sub-pixel position from run to run. refresh.spec covers its value.
-// Baselines are Linux only (T-345): made and checked in the pinned Playwright container, the same as CI's, so there
-// is one set and no round trip through CI. With Docker running:
-//   pnpm run test:e2e:visual           compare
-//   pnpm run test:e2e:visual:update    regenerate after an intended UI change (once a sprint, in the release task)
-// Elsewhere (macOS) the tests skip. Screenshots are of parts (a panel, a menu, a card) rather than whole pages, so one
-// change touches few baselines; the standard fixture's page, dark and light, is the only whole page.
 test.skip(process.platform !== 'linux', 'Linux baselines: pnpm run test:e2e:visual (Docker)');
 
 for (const fixture of ['standard', 'large-90', 'empty', 'edge-cases']) {
   test.describe(`visual: ${fixture}`, () => {
     test.beforeEach(async ({ page, tasksServer }) => {
-      // On the graph (the default is the Kanban since T-251)
       await openDashboard(page, tasksServer, fixture, { tab: 'graph' });
       await expect(page.locator('#subtitle')).toContainText('loaded from tasks.json');
     });
@@ -101,13 +81,11 @@ test('visual: progress tab', async ({ page, tasksServer }) => {
 });
 
 test('visual: list tab', async ({ page, tasksServer }) => {
-  // The cards say when (done 3 h ago, T-338): a fixed clock, so the text doesn't move with time
   await page.clock.setFixedTime(new Date('2026-04-14T12:00:00Z'));
   await openDashboard(page, tasksServer, 'standard', { tab: 'list' });
   await sectionScreenshot(page, 'standard-list.png');
 });
 
-// The Agents tab and the top-bar widgets depend on the time: fixtures/agents.md, with a fixed clock
 const AGENTS_NOW = new Date('2026-04-01T12:00:00Z');
 
 test('visual: agents tab', async ({ page, tasksServer }) => {
@@ -125,8 +103,6 @@ test('visual: agents tab, zoomed in', async ({ page, tasksServer }) => {
 });
 
 test('visual: project tab', async ({ page, tasksServer }) => {
-  // A window the Overview fits in (ATM-836): since its two-week strip (ATM-819) it is taller than the default, and
-  // scrolled first, CI's slower runners caught the sticky title bar's scrolled state 2 px off
   await page.setViewportSize({ width: 1280, height: 1100 });
   await page.clock.setFixedTime(AGENTS_NOW);
   await openDashboard(page, tasksServer, 'agents', { tab: 'project' });
@@ -151,11 +127,9 @@ test('visual: top bar with the filter panel open', async ({ page, tasksServer })
   await expect(page.locator('header.topbar')).toHaveScreenshot('standard-topbar-filters.png', {
     mask: [page.locator('#version-chip')],
   });
-  // The popup itself (T-323), which hangs below the title bar
   await expect(page.locator('#filter-panel')).toHaveScreenshot('standard-filter-panel.png');
 });
 
-// FR-2.6: the main views in light mode (the OS setting is light; Playwright emulates it).
 test.describe('visual: light mode', () => {
   test.use({ colorScheme: 'light' });
 
@@ -217,8 +191,6 @@ test.describe('visual: light mode', () => {
   });
 });
 
-// v4 (docs/v4/dashboard.md D-6.2): priorities, labels, stages, In Review and Blocked, notes and actors, the dialogs,
-// in both modes. fixtures/v4.json at a fixed time, so the waiting times are stable.
 const V4_NOW = new Date('2026-04-10T12:00:00Z');
 
 for (const mode of ['dark', 'light'] as const) {
@@ -236,7 +208,6 @@ for (const mode of ['dark', 'light'] as const) {
     });
 
     test('list: labels, priorities, stages', async ({ page, tasksServer }) => {
-      // The cards say when (T-338): a fixed clock
       await page.clock.setFixedTime(new Date('2026-04-14T12:00:00Z'));
       await openDashboard(page, tasksServer, 'v4', { tab: 'list' });
       await sectionScreenshot(page, `v4-${mode}-list.png`);
@@ -264,11 +235,9 @@ for (const mode of ['dark', 'light'] as const) {
       });
     });
 
-    // Settings ▸ About and the Help page (ATM-964; dialogs before)
     test('About and Help', async ({ page, tasksServer }) => {
       await openDashboard(page, tasksServer, 'v4');
       await page.locator('#footer-about').click();
-      // The version changes with every release: masked
       await expect(page.locator('#settings-about')).toHaveScreenshot(`v4-${mode}-about.png`, {
         mask: [page.locator('#about-version')],
       });
@@ -280,8 +249,6 @@ for (const mode of ['dark', 'light'] as const) {
   });
 }
 
-// The ⋯ menu (T-323, ATM-964): the mode switch, then Settings…, Workspaces…, What's new and Help, and when the tasks
-// were last loaded
 for (const mode of ['dark', 'light'] as const) {
   test(`visual: settings menu (${mode})`, async ({ page, tasksServer }) => {
     await page.addInitScript(
@@ -296,8 +263,6 @@ for (const mode of ['dark', 'light'] as const) {
   });
 }
 
-// A review's Submit popup (ATM-1022): drawn at the document's top level (ATM-863), its Comment, Request changes and
-// Approve buttons had lost the page's button styles there. One comment open, so its button is Submit review
 for (const mode of ['dark', 'light'] as const) {
   test(`visual: review submit popup (${mode})`, async ({ page, tasksServer }) => {
     await page.emulateMedia({ colorScheme: mode });
@@ -344,7 +309,6 @@ for (const mode of ['dark', 'light'] as const) {
   });
 }
 
-// The Progress panel with skipped tasks: the thin outer arc on the overall ring, Phase 2's and Docs'
 for (const mode of ['dark', 'light'] as const) {
   test(`visual: progress panel with skipped tasks (${mode})`, async ({ page, tasksServer }) => {
     await page.emulateMedia({ colorScheme: mode });
@@ -354,11 +318,9 @@ for (const mode of ['dark', 'light'] as const) {
   });
 }
 
-// The "new version is ready" toast in the bottom right corner, over the cards and clear of the title bar (T-185)
 for (const mode of ['dark', 'light'] as const) {
   test(`visual: update notice (${mode})`, async ({ page, tasksServer }) => {
     await page.emulateMedia({ colorScheme: mode });
-    // The Overview's last two weeks (ATM-819) are drawn from now: a fixed clock, so the strip doesn't move with time
     await page.clock.setFixedTime(new Date('2026-04-06T12:00:00Z'));
     await tasksServer.serverBuild('newer-build');
     await openDashboard(page, tasksServer.withAtmSummary(), 'standard');
@@ -371,7 +333,6 @@ for (const mode of ['dark', 'light'] as const) {
   });
 }
 
-// The project selector, open, with progress, a "needs you" dot and a project that is gone
 for (const mode of ['dark', 'light'] as const) {
   test(`visual: project selector (${mode})`, async ({ page, tasksServer }) => {
     await page.emulateMedia({ colorScheme: mode });
@@ -387,7 +348,6 @@ for (const mode of ['dark', 'light'] as const) {
   });
 }
 
-// The "need you" chip, open on the list of the tasks that need you (fixtures/v4.json: one in review, one blocked)
 for (const mode of ['dark', 'light'] as const) {
   test(`visual: needs-you list (${mode})`, async ({ page, tasksServer }) => {
     await page.emulateMedia({ colorScheme: mode });
@@ -397,7 +357,6 @@ for (const mode of ['dark', 'light'] as const) {
   });
 }
 
-// The overview of all projects: cards with sprints or without, agents, activity, a "needs you" and a gone project
 for (const mode of ['dark', 'light'] as const) {
   test(`visual: projects overview (${mode})`, async ({ page, tasksServer }) => {
     await page.emulateMedia({ colorScheme: mode });
@@ -453,12 +412,10 @@ for (const mode of ['dark', 'light'] as const) {
     await openDashboard(page, tasksServer, 'standard');
     await expect(page.locator('.project-card')).toHaveCount(4);
     await expect(page.locator('.project-card[data-id="busy"] .project-logo img')).toHaveJSProperty('complete', true);
-    // The whole page: the title bar has to look exactly like the project page's (controls at the right)
     await expect(page).toHaveScreenshot(`projects-overview-${mode}.png`, {
       mask: [page.locator('#version-chip'), page.locator('#footer-version')],
       stylePath: path.join(import.meta.dirname, 'screenshot.css'),
     });
-    // The narrowest cards (two columns of about 280 px): every section still fits and the cards line up (T-209)
     await page.setViewportSize({ width: 640, height: 900 });
     await expect(page.locator('#landing')).toHaveScreenshot(`projects-overview-narrow-${mode}.png`, {
       mask: [page.locator('#version-chip')],
@@ -466,7 +423,6 @@ for (const mode of ['dark', 'light'] as const) {
   });
 }
 
-// The overview's Agents tab (T-333): two projects' agents on one timeline, each lane naming its projects
 test('visual: projects overview agents', async ({ page, tasksServer }) => {
   await page.clock.setFixedTime(new Date('2026-04-02T12:00:00Z'));
   tasksServer.use('agents');
@@ -476,8 +432,6 @@ test('visual: projects overview agents', async ({ page, tasksServer }) => {
   await expect(page.locator('#overview-agents')).toHaveScreenshot('overview-agents.png');
 });
 
-// The All projects board (T-259): cards from two projects with their chips, each column's line, an empty column and
-// "+ N more"
 for (const mode of ['dark', 'light'] as const) {
   test(`visual: all projects board (${mode})`, async ({ page, tasksServer }) => {
     await page.emulateMedia({ colorScheme: mode });
@@ -524,14 +478,11 @@ for (const mode of ['dark', 'light'] as const) {
     await openDashboard(page, tasksServer, 'standard');
     await openView(page, 'board', { overview: true });
     await expect(page.locator('#projects-overview')).toHaveScreenshot(`all-projects-board-${mode}.png`);
-    // Grouped by project (T-260): a lane each, no chips on the cards
     await page.locator('#board-group-by-project').check();
     await expect(page.locator('#projects-overview')).toHaveScreenshot(`all-projects-board-grouped-${mode}.png`);
   });
 }
 
-// FR-3: per theme and mode, a compact sample to catch regressions in any palette: a Kanban column, with its cards,
-// chips and badges (T-345: not the whole view, which a layout change would touch in every theme)
 for (const theme of [
   'nord',
   'solarized',
@@ -560,15 +511,12 @@ for (const theme of [
   }
 }
 
-// The scope bar, its menu and the release view (T-323, SR-7.2, SR-7.5), in fixtures/sprints.json: "Ada Lovelace" is
-// active, due 2026-04-12, so two days overdue here
 for (const colorScheme of ['dark', 'light'] as const) {
   test.describe(colorScheme, () => {
     test.use({ colorScheme });
 
     test(`visual: scope bar (${colorScheme})`, async ({ page, tasksServer }) => {
       await page.clock.setFixedTime(new Date('2026-04-14T12:00:00Z'));
-      // The Board's (a project opens on its Overview since ATM-751, which has no scope bar)
       await openDashboard(page, tasksServer, 'sprints', { tab: 'kanban' });
       await expect(page.locator('#scope-bar')).toHaveScreenshot(`scope-bar-${colorScheme}.png`);
     });
@@ -605,7 +553,6 @@ for (const colorScheme of ['dark', 'light'] as const) {
 
     test(`visual: release view (${colorScheme})`, async ({ page, tasksServer }) => {
       await page.clock.setFixedTime(new Date('2026-04-14T12:00:00Z'));
-      // Tall enough for the whole tab: scrolled down, the view would sit under the fixed status bar
       await page.setViewportSize({ width: 1280, height: 1800 });
       await openDashboard(page, tasksServer, 'sprints', { tab: 'progress' });
       await page.locator('.release-row[data-release="1.0"] summary').click();

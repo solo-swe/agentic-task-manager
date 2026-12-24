@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { REVIEW_STATUS, tabCard, taskStatus, type CardSources } from '../../src/lib/tab-cards';
 
-// What a sidebar tab shows as a card (lib/tab-cards.ts, ATM-1110): the title of what its address shows, and a task's
-// or a review's status, from what the page has of the project; nothing for a page with no title of its own
 const sources = (): CardSources => ({
   task: vi.fn((project: string, ref: string) =>
     project === 'a' && ref === 'ALP-3' ? { name: 'Sign in', kind: 'active' as const, label: 'In Progress' } : null,

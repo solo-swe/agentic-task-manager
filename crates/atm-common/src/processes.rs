@@ -1,8 +1,3 @@
-//! The machine's processes, as atm finds, starts and stops them (ATM-954): a part of atm's runtime beside its clock and
-//! environment. The system's in atm (atm-fs's `SystemProcesses`, the thin adapter); [`FakeProcesses`] in the unit
-//! tests, so `atm service`, `claim hold` and the old dashboard's cleanup are tested on the processes a test gives
-//! them, and nothing a test runs starts, signals or asks a real one.
-
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -319,7 +314,6 @@ impl Processes for FakeProcesses {
     fn start_detached(&self, line: &CommandLine, folder: &Path, log: Option<&Path>) -> Result<u32> {
         let mut state = self.state();
         if state.starts_fail {
-            // As the system's says it, the program named as atm shows a path
             return Err(Error::failed(format!(
                 "can't start {}: no such program",
                 crate::PathText::shown(line.program.as_path())

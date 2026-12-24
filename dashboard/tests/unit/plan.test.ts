@@ -1,4 +1,3 @@
-// ATM-1256: the project's sprints and releases from their own routes, as the page uses them
 import { describe, expect, it, vi } from 'vitest';
 import { loadPlan } from '../../src/lib/plan';
 import type { Fetch } from '../../src/lib/api/http';

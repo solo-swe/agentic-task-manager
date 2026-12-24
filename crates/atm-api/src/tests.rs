@@ -1,7 +1,3 @@
-//! The server's own unit tests (ATM-926): its facts, every request as it takes it (the Host, the methods, the page,
-//! whoami, reads from another site, a change's checks), and its record. On an atm of memory parts; the ports it binds
-//! and the signals it waits for are the CLI suite's (`atm service`).
-
 use std::sync::Arc;
 
 use atm_common::test_dir::TestDir;
@@ -20,7 +16,6 @@ fn facts() -> ServerFacts {
     ServerFacts::of(&MemoryRuntime::default().runtime(), PORT)
 }
 
-/// What a response is: its status, headers and body
 struct Answer {
     status: StatusCode,
     headers: HeaderMap,
@@ -40,7 +35,6 @@ impl Answer {
     }
 }
 
-/// `request` taken by a server of `facts`, as axum hands it over
 fn take(facts: &Arc<ServerFacts>, request: Request) -> Answer {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -62,7 +56,6 @@ fn take(facts: &Arc<ServerFacts>, request: Request) -> Answer {
     })
 }
 
-/// A request of `method` for `path`, to this server's Host unless `headers` name another, with `headers` and `body`
 fn request(method: Method, path: &str, headers: &[(&str, &str)], body: &str) -> Request {
     let mut builder = Request::builder().method(method).uri(path);
     if !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("host")) {
@@ -101,7 +94,6 @@ fn a_servers_facts_are_its_page_its_state_folder_and_a_session_of_its_own() {
     );
     assert_eq!(facts.hashes, script_hashes(PAGE));
     assert_eq!(facts.page, with_session(PAGE, &facts.session));
-    // 64 hex digits, another each start
     assert_eq!(facts.session.len(), 64);
     assert!(facts.session.chars().all(|c| c.is_ascii_hexdigit()));
     assert_ne!(ServerFacts::of(&runtime, PORT).session, facts.session);
@@ -113,7 +105,6 @@ fn the_session_token_goes_right_after_the_pages_head() {
         with_session(b"<html><head><title>x</title>", "t0k"),
         br#"<html><head><meta name="atm-session" content="t0k"><title>x</title>"#
     );
-    // No head: the page as it is
     assert_eq!(with_session(b"<p>x</p>", "t0k"), b"<p>x</p>");
 }
 
@@ -145,8 +136,6 @@ fn only_post_patch_put_and_delete_change_something() {
     }
 }
 
-/// ATM-671: another site's page, as the browser says (`Sec-Fetch-Site`) or by its `Origin`; this machine's at any
-/// port, and a client that says neither, isn't
 #[test]
 fn a_request_from_another_site_is_told_by_its_headers() {
     for (headers, other) in [
@@ -168,7 +157,6 @@ fn a_request_from_another_site_is_told_by_its_headers() {
     }
 }
 
-/// DNS rebinding: only this machine's names are this server, on any port (an SSH tunnel's local end, ATM-1030)
 #[test]
 fn only_this_machines_names_are_served_on_any_port() {
     let facts = Arc::new(facts());
@@ -176,20 +164,16 @@ fn only_this_machines_names_are_served_on_any_port() {
         (HOST, true),
         ("127.0.0.1:7781", true),
         ("[::1]:7781", true),
-        // A tunnel's local end: another port than the server's
         ("localhost:9000", true),
         ("127.0.0.1:1", true),
         ("[::1]:65535", true),
-        // The browser leaves out port 80
         ("localhost", true),
         ("[::1]", true),
-        // Another name pointed at this machine, or no name
         ("evil.example:7781", false),
         ("localhost.evil.example:7781", false),
         ("127.0.0.2:7781", false),
         ("::1:7781", false),
         ("", false),
-        // Not a port
         ("localhost:", false),
         ("localhost:0", false),
         ("localhost:65536", false),
@@ -207,8 +191,6 @@ fn only_this_machines_names_are_served_on_any_port() {
     }
 }
 
-/// Reads only, but for the changes on reviews, tasks and the workspaces; no preflight is ever answered; the inbox's own
-/// routes are gone (ATM-1182)
 #[test]
 fn only_reads_are_taken_but_on_what_may_change() {
     let facts = Arc::new(facts());
@@ -228,8 +210,6 @@ fn only_reads_are_taken_but_on_what_may_change() {
     }
 }
 
-/// The page with its session token and the policy of its own origin, opened from anywhere; whoami and the page's
-/// version check say this server's facts
 #[test]
 fn the_page_whoami_and_the_version_are_this_servers() {
     let facts = Arc::new(facts());
@@ -256,8 +236,6 @@ fn the_page_whoami_and_the_version_are_this_servers() {
     );
 }
 
-/// ATM-671: a read from another site's page is refused; its assets aren't (an unknown one is simply not there), and
-/// the read API answers this machine's page
 #[test]
 fn a_read_from_another_site_is_refused_but_the_assets() {
     let facts = Arc::new(facts());
@@ -280,8 +258,6 @@ fn a_read_from_another_site_is_refused_but_the_assets() {
     assert_eq!(read.json()["workspaces"][0]["id"], json!("default"));
 }
 
-/// docs/code-review-design.md §3.12: a change comes from this server's page, with its token, as JSON, of at most a
-/// megabyte; each refused before its route runs, and one that passes reaches its route
 #[test]
 fn a_change_is_checked_before_its_route_runs() {
     let facts = Arc::new(facts());
@@ -305,7 +281,6 @@ fn a_change_is_checked_before_its_route_runs() {
     };
     let forbidden = |why: &str| (StatusCode::FORBIDDEN, json!(why));
     let from_page = "a change comes from atm's own page";
-    // Its origin: none, another site's, this machine's at another port, or not the Host it was sent to
     assert_eq!(refused(Vec::new(), "{}"), forbidden(from_page));
     for origin in [
         "https://example.com",
@@ -318,7 +293,6 @@ fn a_change_is_checked_before_its_route_runs() {
             "{origin}"
         );
     }
-    // Its token: none, or not this server's
     let no_token = vec![
         ("origin", own.clone()),
         ("content-type", "application/json".to_owned()),
@@ -329,7 +303,6 @@ fn a_change_is_checked_before_its_route_runs() {
         refused(all(&own, "0".repeat(64).as_str(), "application/json"), "{}"),
         forbidden(not_ours)
     );
-    // Its body: not said to be JSON, not JSON, or too large
     assert_eq!(
         refused(all(&own, &token, "text/plain"), "{}"),
         (
@@ -349,15 +322,12 @@ fn a_change_is_checked_before_its_route_runs() {
             json!("the body is too large")
         )
     );
-    // All there (JSON with its charset): the route's answer
     assert_eq!(
         refused(all(&own, &token, "Application/JSON; charset=utf-8"), "{}"),
         (StatusCode::NOT_FOUND, json!("unknown workspace"))
     );
 }
 
-/// ATM-1030: through an SSH tunnel's local end (another port than the server's), a change from the page as the
-/// browser reached it is taken; one whose Origin is another port's page, or this server's own port, is not
 #[test]
 fn a_change_through_a_tunnels_port_comes_from_the_page_on_that_port() {
     let facts = Arc::new(facts());
@@ -395,7 +365,6 @@ fn a_change_through_a_tunnels_port_comes_from_the_page_on_that_port() {
     }
 }
 
-/// ATM-1030: a page reached through a tunnel's port gets a policy naming that port, so its own requests are allowed
 #[test]
 fn the_page_through_a_tunnels_port_names_that_port_in_its_policy() {
     let facts = Arc::new(facts());
@@ -410,7 +379,6 @@ fn the_page_through_a_tunnels_port_names_that_port_in_its_policy() {
     );
 }
 
-/// A change that passes its checks reaches the tasks' routes, the reviews' or the workspaces', by its path
 #[test]
 fn a_change_reaches_the_routes_its_path_names() {
     let facts = Arc::new(facts());
@@ -421,7 +389,6 @@ fn a_change_reaches_the_routes_its_path_names() {
         ("content-type", "application/json"),
     ];
     let project = "/api/v2/workspaces/default/projects/p1";
-    // A method neither route has for the collection: each route's own refusal
     for path in [format!("{project}/tasks"), format!("{project}/reviews")] {
         let answer = take(&facts, request(Method::DELETE, &path, &headers, "{}"));
         assert_eq!(
@@ -435,8 +402,6 @@ fn a_change_reaches_the_routes_its_path_names() {
     }
 }
 
-/// ATM-903: the customization is read with a GET and changed with a checked PUT, whose `If-Match` reaches its route;
-/// any other change of it, or one without the checks, is refused
 #[test]
 fn the_customization_is_read_and_a_checked_put_names_the_revision_it_was_made_from() {
     let facts = Arc::new(facts());
@@ -446,7 +411,6 @@ fn the_customization_is_read_and_a_checked_put_names_the_revision_it_was_made_fr
     let tag = read.header("etag").to_string();
     let mut chosen = read.json()["customization"].clone();
     chosen["timeline_strip"] = json!(true);
-    // The cards' labels, as color (ATM-905)
     chosen["card_chips"][2] = json!({"chip": "labels", "shown": true, "look": "color"});
     let body = chosen.to_string();
     let put = |if_match: &str| {
@@ -468,9 +432,7 @@ fn the_customization_is_read_and_a_checked_put_names_the_revision_it_was_made_fr
         kept.json()["customization"]["card_chips"][2],
         json!({"chip": "labels", "shown": true, "look": "color"})
     );
-    // The same tag again: another window changed it since
     assert_eq!(put(&tag).status, StatusCode::CONFLICT);
-    // Unchecked: refused before its route
     let unchecked = take(
         &facts,
         request(Method::PUT, routes::CUSTOMIZATION_PATH, &[], &body),
@@ -483,7 +445,6 @@ fn the_customization_is_read_and_a_checked_put_names_the_revision_it_was_made_fr
     assert_eq!(preflight.status, StatusCode::METHOD_NOT_ALLOWED);
 }
 
-/// ATM-672: a header the response builder refuses is a bare 500 with the security headers, never a 200 without them
 #[test]
 fn a_header_that_cant_be_sent_is_a_bare_500_with_the_security_headers() {
     let response = send(
@@ -501,8 +462,6 @@ fn a_header_that_cant_be_sent_is_a_bare_500_with_the_security_headers() {
     assert!(headers.get("content-type").is_none());
 }
 
-/// ATM-897: the registry proxy's path is answered by it, on a thread of its own; one that names no pack asks no
-/// registry
 #[test]
 fn the_registry_proxys_path_is_answered_by_it() {
     let facts = Arc::new(facts());
@@ -515,7 +474,6 @@ fn the_registry_proxys_path_is_answered_by_it() {
     assert_eq!(answer.header("x-content-type-options"), "nosniff");
 }
 
-/// A port is ours on both addresses; not free when `[::1]` on it is another's; ours on `127.0.0.1` alone without IPv6
 #[test]
 fn a_port_is_listened_on_with_ipv6_where_there_is_one() {
     use std::io::{Error, ErrorKind};
@@ -536,7 +494,6 @@ fn a_port_is_listened_on_with_ipv6_where_there_is_one() {
     }
 }
 
-/// What no free port says, and the program serving, as the record names it: this one, as atm shows a path
 #[test]
 fn no_free_port_names_the_ports_tried_and_the_program_is_this_one() {
     assert_eq!(no_free_port(7777), "no free port in 7777-7876");
@@ -544,8 +501,6 @@ fn no_free_port_names_the_ports_tried_and_the_program_is_this_one() {
     assert_eq!(program_serving(), std::env::current_exe().unwrap().shown());
 }
 
-/// The record says this process, its port, the page's tags, the program and the state folder (how it is kept, and
-/// forgotten only by the process it names, is atm-db's `ServerRecordStore`)
 #[test]
 fn the_record_says_this_process_its_page_its_program_and_when_it_started() {
     let facts = facts();

@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { notesText, splitReleases, type Release } from '../../src/lib/releases';
 
-// The releases as atm serves them with the tasks (ATM-720): their figures and notes are atm's (atm-lib's releases
-// tests); the dashboard words and orders them
 const release = (fields: Partial<Release> & Pick<Release, 'id'>): Release => ({
   state: 'planned',
   sprints: [],
@@ -25,7 +23,6 @@ describe('releases', () => {
       release({ id: '0.5' }),
     ]);
     expect(open.map((r) => r.id)).toEqual(['0.4', '0.5']);
-    // Without a date: after the dated ones
     expect(released.map((r) => r.id)).toEqual(['0.3', '0.1', '0.2']);
   });
 

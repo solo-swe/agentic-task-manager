@@ -82,7 +82,6 @@ fn a_task_is_found_by_its_place_and_a_missing_one_says_whether_it_is_archived() 
         assert!(matches!(err, Error::NotFound(_)), "{id}");
         assert_eq!(err.to_string(), message, "{id}");
     }
-    // No working tasks at all: still not found
     let mut empty = project(&[], &[]);
     assert_eq!(
         found(&mut empty, "T-1").unwrap_err().to_string(),

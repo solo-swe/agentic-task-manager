@@ -1,5 +1,3 @@
-// The Settings page's sections and what its search finds (ATM-964, docs/settings-page-design.md §3): each section's
-// name and the names of its rows, so typing a row's name finds the section that has it.
 import { OVERVIEW_TABS, SETTINGS_SECTIONS, type SettingsSection } from './address';
 import { ALL_TAB_FEATURE, PROJECT_TAB_FEATURE, type Feature } from './customization';
 import type { ReviewMode } from './review';
@@ -16,7 +14,6 @@ export const SECTION_LABELS: Record<SettingsSection, string> = {
   about: 'About',
 };
 
-/** The rows of each section, by name, as the search reads them */
 const SECTION_ROWS: Record<SettingsSection, readonly string[]> = {
   look: [
     'Mode',
@@ -34,7 +31,6 @@ const SECTION_ROWS: Record<SettingsSection, readonly string[]> = {
     'Components',
   ],
   documents: ['Document style', 'Text size', 'Font'],
-  // Every tab, by the name its tab bar gives it: Tabs is where each is shown or hidden; then the header's pills
   tabs: [
     'Views',
     'A project',

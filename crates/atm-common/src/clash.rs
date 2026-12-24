@@ -1,6 +1,3 @@
-//! A field two replicas wrote apart that no rule settled (ATM-1219), for a person to settle: kept on every replica of a
-//! store that syncs (the items store on sidedb, its ADR-010) until settled. A store that doesn't sync has none.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

@@ -1,6 +1,3 @@
-//! A task file's text checked as every command checks it, strictly or tolerantly for the dashboard, and the last task
-//! with an ID.
-
 mod folders;
 
 use serde_json::{Value, json};
@@ -9,12 +6,10 @@ use super::{TaskFile, checked_tasks, last_with_id, record_of, task_document, tol
 use crate::interface::Problems;
 use atm_common::{Result, Task, TaskId};
 
-/// A task file's text as read: none when it isn't JSON
 fn read(text: &str) -> Option<Value> {
     serde_json::from_str(text).ok()
 }
 
-/// The task file `text`, checked as `load_tasks` checks it
 fn checked(text: &str) -> Result<TaskFile> {
     checked_tasks(task_document(read(text), "tasks.json")?, "tasks.json")
 }
@@ -45,7 +40,6 @@ fn a_file_that_isnt_a_task_file_is_refused() {
     }
 }
 
-/// What the checks let through is a record; a document they would have refused, given anyway, is still refused
 #[test]
 fn a_record_is_made_of_a_checked_document_only() {
     assert!(record_of(json!({"tasks": [{"id": "T-1"}]}), "tasks.json").is_ok());
@@ -73,8 +67,6 @@ fn a_malformed_task_stops_every_command() {
     );
 }
 
-/// Read tolerantly, those tasks are shown with what is wrong with each: an ID atm doesn't allow, and dependencies that
-/// aren't a list of IDs, shown with those that can be read (none when they aren't a list at all)
 #[test]
 fn a_malformed_task_is_shown_tolerantly_with_what_is_wrong() {
     let (file, problems) = tolerant(
@@ -123,7 +115,6 @@ fn a_newer_format_is_refused_saying_to_upgrade() {
         error(r#"{"meta": {"format": "2"}, "tasks": []}"#)
             .ends_with(": meta.format must be a whole number (1 or 2); run atm doctor")
     );
-    // Shown on the dashboard neither
     assert!(tolerant(r#"{"meta": {"format": 3}, "tasks": []}"#).is_err());
 }
 
@@ -135,7 +126,6 @@ fn a_keys_format_file_holds_uuids_numbers_and_the_projects_short_name() {
     );
     let loaded = checked(&good).unwrap();
     assert_eq!(loaded.tasks().next().unwrap().number(), Some(527));
-    // An old key_final, whatever it holds, is ignored (ADR-009)
     let old = format!(
         r#"{{"meta": {{"format": 2, "key": "ATM"}}, "tasks": [{{"id": "{uuid}", "number": 1, "key_final": "yes"}}]}}"#
     );
@@ -175,7 +165,6 @@ fn a_keys_format_file_holds_uuids_numbers_and_the_projects_short_name() {
             ": meta.key 'TaskMan' isn't a short name (3 to 6 letters and digits); run atm doctor"
         )
     );
-    // A legacy file is read as before: its IDs needn't be UUIDs, nor have numbers
     assert!(checked(r#"{"tasks": [{"id": "T-1"}]}"#).is_ok());
 }
 

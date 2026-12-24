@@ -1,13 +1,3 @@
-//! The app's own asset scheme, `atm:` (ADR-004, T-503): what atm ships for its page and Tauri's protocol mustn't
-//! serve, as `atm serve` serves it at `/assets/compmd/<version>/`: `compmd.js` (`CompMD`'s processor and sandbox), its
-//! `WebAssembly`, and the packs' built modules, which the page fetches and gives the sandbox as code. Nothing else: no
-//! HTML (the sandbox's frames come from `CompMD`'s plugin, on `compmd:`), nothing outside the build `build.rs`
-//! embedded.
-//!
-//! Its origin is `atm://localhost` (`http://atm.localhost` on Windows and Android). The deep links (`links`) share the
-//! scheme but never meet it: macOS hands those to the app (`RunEvent::Opened`), while this handler answers only the
-//! window's own loads, and `link_address` opens no `atm://localhost/…` link.
-
 use std::borrow::Cow;
 
 use tauri::http::{Method, Response, StatusCode, header};
@@ -28,7 +18,6 @@ pub fn content_type(path: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether a path segment is a plain name (letters, digits, `.`, `_`, `@`, `-`; not starting with `.` or `-`).
 fn plain(segment: &str) -> bool {
     let mut chars = segment.chars();
     chars
@@ -76,8 +65,6 @@ pub fn respond(files: Files, method: &Method, path: &str) -> Response<Cow<'stati
         .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[][..])))
 }
 
-/// A refusal is readable from the page as a file is: without it, `WebKit` reports a refused import as a cross-origin
-/// denial, and the page says that instead of what was missing.
 fn refuse(status: StatusCode, why: &str) -> Response<Cow<'static, [u8]>> {
     let mut response = Response::new(Cow::Owned(why.as_bytes().to_vec()));
     *response.status_mut() = status;
@@ -169,7 +156,6 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(post.body()), "only GET and HEAD");
     }
 
-    /// A `GET` answers the file's own bytes; the path is the same with or without its leading `/`
     #[test]
     fn a_file_is_served_whole() {
         for path in [
@@ -182,8 +168,6 @@ mod tests {
         }
     }
 
-    /// Only scripts and `WebAssembly` have a type; anything else (a page, a stylesheet, a name without an extension)
-    /// is none, so it is never served even when embedded
     #[test]
     fn only_scripts_and_webassembly_are_served() {
         const PAGE: Files = &[("assets/x.html", b"<p>"), ("assets/x", b"x")];
@@ -207,7 +191,6 @@ mod tests {
         }
     }
 
-    /// Each segment is a plain name: none empty, none starting with `-`, none escaped
     #[test]
     fn a_path_of_anything_but_plain_names_is_refused() {
         for path in [
@@ -227,7 +210,6 @@ mod tests {
         }
     }
 
-    /// Every method but `GET` and `HEAD` is refused, before the path is looked at; a `HEAD` of a missing file is 404
     #[test]
     fn other_methods_are_refused_whatever_the_path() {
         for method in [
@@ -249,8 +231,6 @@ mod tests {
             respond(FILES, &Method::HEAD, "/missing.js").status(),
             StatusCode::NOT_FOUND
         );
-        // A refusal is plain text, never sniffed, and readable from the page, so it shows as itself rather than as a
-        // cross-origin denial
         for refused in [
             respond(FILES, &Method::GET, "/missing.js"),
             respond(FILES, &Method::POST, "/missing.js"),
@@ -270,7 +250,6 @@ mod tests {
         }
     }
 
-    /// The scheme is the deep links' too, but no asset address opens a page
     #[test]
     fn no_asset_address_is_a_deep_link() {
         for (path, _) in FILES {

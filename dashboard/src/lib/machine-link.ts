@@ -1,22 +1,7 @@
-// How a remote project's page shows its machine's connection (docs/remote-projects-design.md §5.2, ATM-1039): nothing
-// once connected; a quiet line while it connects; a banner to approve it in the browser; and while the machine is away
-// or the connection stopped, what happened in the page's header, with Retry now, over the page's last answer, dimmed
-// and read-only.
 import type { LinkState } from '$generated/api';
 
 /** What the page shows for a connection's state */
-export type LinkShow =
-  /** Connected: nothing extra */
-  | 'none'
-  /** Connecting, or installing corridor's bridge: a quiet line */
-  | 'quiet'
-  /** A tailnet's approval to give in the browser: a banner with its button */
-  | 'approval'
-  /** Lost, and trying again by itself (or waiting for the network): the header line, Retry now */
-  | 'away'
-  /** Stopped (atm not running there, the versions, a host key, the login, a failure): what to do, Retry; it doesn't
-   * retry by itself */
-  | 'stopped';
+export type LinkShow = 'none' | 'quiet' | 'approval' | 'away' | 'stopped';
 
 export function linkShow(state: LinkState): LinkShow {
   switch (state.kind) {

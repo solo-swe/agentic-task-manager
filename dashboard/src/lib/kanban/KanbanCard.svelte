@@ -21,22 +21,16 @@
   import TaskWaits from '../ui/TaskWaits.svelte';
   import WorkPlaceChip from '../ui/WorkPlaceChip.svelte';
 
-  // `showSprint`: the board shows tasks of more than one sprint, so the card names its own (SR-7.3)
   let { card, showSprint = false }: { card: KanbanCard; showSprint?: boolean } = $props();
   const task = $derived(card.task);
-  // Its sprint and color, type, kind, claim, wait and review: the same as the Task List card's (ATM-683); a link on
-  // the card for its code review opens the review, not the task
   const state = $derived(taskCardState(task, dashboard));
   const { sprint, sprintColor: pc, stranded, kind, claim, wait, codeReview } = $derived(state);
-  // The tasks it waits for, by their keys (ADR-007)
   const waitingOn = $derived(
     card.readiness && !card.readiness.ready
       ? card.readiness.waitingOn.map((id) => dashboard.refOf(id, task).label).join(', ')
       : '',
   );
   const href = $derived(dashboard.taskAddress(task));
-  // What the collection's policy shows (ATM-1172): an inbox item has no sprint, claim, loop or review; its
-  // conversation's state and its tasks instead
   const loop = $derived(dashboard.has('claims'));
   const reviewed = $derived(dashboard.has('reviews'));
   const mark = $derived(conversationMark(task));

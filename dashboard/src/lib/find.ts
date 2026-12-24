@@ -1,9 +1,3 @@
-// Finding text in what CompMD drew (ATM-794: the find bar of the document viewer and a review's diffs; T-391: a link's
-// text fragment): the page's text read once, as a reader sees it, and each match a Range over the text nodes it spans.
-// Nothing is changed in the page: the matches are marked with the CSS Custom Highlight API.
-
-/** The elements whose text is apart from the text around them: read with a space between, so their words never run
- * together */
 const BLOCKS = /^(P|LI|H[1-6]|TD|TH|PRE|BLOCKQUOTE|DIV|SECTION|ARTICLE|TR|DT|DD|FIGCAPTION|SUMMARY)$/;
 
 /** A root's text as it reads (whitespace collapsed to one space, lower case, a space between blocks) and, for each of
@@ -16,7 +10,7 @@ export interface TextIndex {
 /** `root`'s text, indexed: across inline elements (a highlighted token, a link) one run; blocks apart */
 export function textIndex(root: Node): TextIndex {
   const doc = root.ownerDocument ?? (root as Document);
-  const walker = doc.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
+  const walker = doc.createTreeWalker(root, 4);
   let text = '';
   const where: [Text, number][] = [];
   let lastBlock: Element | null = null;

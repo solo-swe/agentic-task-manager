@@ -1,7 +1,3 @@
-//! A database's change feed, as a store on sidedb follows it: where it is now (the cursor after its latest change, a
-//! store's revision), and a subscription told of each change after that, on a handle and a thread of its own, until it
-//! is dropped.
-
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
@@ -9,10 +5,8 @@ use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Error, Result};
 use sidedb::{ChangesQuery, Cursor, Database, LoroSqliteDatabase, Update};
 
-/// How long the feed waits for a change before it looks whether its subscription was dropped.
 const FOLLOW_TIMEOUT: Duration = Duration::from_millis(250);
 
-/// The changes after `since`, or every change with none.
 fn after(since: Option<Cursor>) -> ChangesQuery {
     since.map_or_else(ChangesQuery::new, |c| ChangesQuery::new().since(c))
 }
@@ -87,8 +81,6 @@ impl SyncAlarm {
     }
 }
 
-/// Tell `on_change` of each change after `start`, and of the replica's syncing failing and working again, until the
-/// subscription is dropped (`stopped` disconnects).
 fn follow(
     db: &LoroSqliteDatabase,
     start: Option<Cursor>,
@@ -99,7 +91,6 @@ fn follow(
     let mut alarm = SyncAlarm::default();
     while let Err(TryRecvError::Empty) = stopped.try_recv() {
         let query = after(cursor).follow().timeout(FOLLOW_TIMEOUT);
-        // A feed that can't be read now is tried again after a while
         let updates = db
             .changes(&query)
             .map_err(|_| std::thread::sleep(FOLLOW_TIMEOUT));

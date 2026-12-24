@@ -1,7 +1,3 @@
-//! The remote commands' unit tests (ATM-1035), on Tauri's mock runtime: each called as the page calls it, from a window
-//! of a mock app whose state is an atm of memory parts, its machine `box` reached through a fake connection. Reaching a
-//! machine for real, over corridor, is atm-api's integration tests'.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,7 +18,6 @@ fn box_id() -> MachineId {
     MachineId::parse("box").unwrap()
 }
 
-/// A mock app on `atm`, the machine `box` (called Build box) listed, and its window `main`
 fn app(atm: &MemoryRuntime) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
     let address = MachineAddress {
         host: MachineHost::parse("box.lan").unwrap(),
@@ -45,7 +40,6 @@ fn app(atm: &MemoryRuntime) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
     (app, window)
 }
 
-/// An atm whose `box` is reached through `link`
 fn reaching(link: &Arc<FakeMachineLink>) -> MemoryRuntime {
     MemoryRuntime::default().reaching(FakeLinkOpener::default().with(&box_id(), Arc::clone(link)))
 }
@@ -59,7 +53,6 @@ fn page_request(method: &str) -> PageRequest {
     }
 }
 
-/// A connection answering every call `304`, with its `ETag`
 fn not_modified() -> Arc<FakeMachineLink> {
     Arc::new(FakeMachineLink::answering(|_| {
         Ok(Reply::Http {
@@ -90,7 +83,6 @@ fn a_remote_request_goes_through_the_machines_connection_and_comes_back_as_fetch
     );
 }
 
-/// A refusal is atm's error, its kind kept (a connection's failure in words is atm-lib's to say)
 #[test]
 fn a_remote_request_refused_is_atms_error_and_reaches_no_machine() {
     let link = not_modified();
@@ -105,8 +97,6 @@ fn a_remote_request_refused_is_atms_error_and_reaches_no_machine() {
     assert_eq!(link.calls().len(), 0, "neither sent");
 }
 
-/// The machine's state is told now and at each change, with its words naming the machine as the user does, until the
-/// window ends the subscription
 #[test]
 fn a_machines_state_is_told_with_its_words_until_the_window_ends_it() {
     let link = not_modified();
@@ -163,7 +153,6 @@ fn a_machine_that_isnt_listed_has_no_state_to_tell() {
     assert_eq!(app.state::<AppState>().unwatch_window("main"), 0);
 }
 
-/// ATM-1039: *Retry now* opens a new connection to the machine; one that isn't listed opens none
 #[test]
 fn a_retry_connects_again_and_an_unknown_machine_is_refused() {
     let link = not_modified();
@@ -183,8 +172,6 @@ fn page_watch(value: &Value) -> PageWatch {
     serde_json::from_value(value.clone()).expect("a watch")
 }
 
-/// ATM-1048: the page's watch, read from its JSON, is atm-lib's, and each one's notice names its workspace and, for a
-/// project or its working copy, its project; a watch that isn't one isn't read
 #[test]
 fn a_pages_watch_is_atm_libs_and_its_notice_names_what_it_watches() {
     let (w, p) = (
@@ -227,8 +214,6 @@ fn a_pages_watch_is_atm_libs_and_its_notice_names_what_it_watches() {
     }
 }
 
-/// ATM-1048: a remote project's subscription goes through its machine's connection, and each change atm there pushes
-/// is told on its channel, until the window ends it (which ends it there)
 #[test]
 fn a_remote_projects_changes_are_told_until_the_window_ends_it() {
     let link = not_modified();
@@ -267,7 +252,6 @@ fn a_remote_projects_changes_are_told_until_the_window_ends_it() {
     assert_eq!(open, [], "ended there");
 }
 
-/// ATM-1048: a machine that isn't listed, or a connection that can't open one, keeps no subscription
 #[test]
 fn a_remote_subscription_refused_keeps_nothing() {
     let link = not_modified();

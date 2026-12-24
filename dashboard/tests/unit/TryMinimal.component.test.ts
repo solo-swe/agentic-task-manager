@@ -3,8 +3,6 @@ import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultCustomization, everything, type Customization } from '../../src/lib/customization';
 
-// The invitation to try the minimal style (customize/TryMinimal.svelte, ATM-961, docs/ui-simplification-design.md
-// §7). What atm keeps is faked (lib/api/customization): it keeps what it is sent
 const api = vi.hoisted(() => ({ saved: [] as unknown[] }));
 vi.mock('../../src/lib/api/customization', () => ({
   loadCustomization: async () => null,
@@ -17,8 +15,6 @@ vi.mock('../../src/lib/api/customization', () => ({
 const { customization } = await import('../../src/lib/customization.svelte');
 const TryMinimal = (await import('../../src/lib/customize/TryMinimal.svelte')).default;
 
-/** The defaults' views, chips and pills, the features left as they were (all on): Try minimal never turns one off
- * (ATM-964) */
 const minimal = (): Customization => ({ ...defaultCustomization(), features: everything().features });
 
 const settle = async () => {

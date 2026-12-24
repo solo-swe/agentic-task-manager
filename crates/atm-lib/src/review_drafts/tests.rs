@@ -1,6 +1,3 @@
-//! A person's drafts on a review: their comments in the in-memory review store in the Draft state. Where each is placed,
-//! what is refused, who sees them, and publishing them in order.
-
 use atm_common::Error;
 use atm_common::review::CommentId;
 use atm_common::review_draft::{Draft, Place};
@@ -23,8 +20,6 @@ fn c(id: &str) -> CommentId {
     CommentId(id.into())
 }
 
-/// CR-1 of T-1, by the agent, open, its round 1 a commit (its files unknown with no version control); Hakan's turn, with
-/// a comment c1 of his on it
 fn reviewed() -> Project {
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
     let opened = new_review(&["T-1"], Status::Waiting, Some(AGENT));
@@ -67,7 +62,6 @@ fn on_file(path: &str, lines: (u32, u32)) -> NewDraft {
     }
 }
 
-/// The bodies of CR-1's comments everyone sees
 fn published(p: &Project) -> Vec<String> {
     review(p, "CR-1")
         .comments()
@@ -108,7 +102,6 @@ fn a_draft_comment_is_a_comment_on_the_latest_round_unless_one_is_named() {
     assert_eq!(published(&p), ["Why?"], "no one else sees a draft");
 }
 
-/// ATM-1123: a live review has no round: a draft on it is on none, a round named or not
 #[test]
 fn a_draft_on_a_live_review_is_on_no_round() {
     let mut p = project(&tasks(&[in_progress("T-1")]), HAKAN);
@@ -149,7 +142,6 @@ fn a_draft_reply_is_placed_by_the_comment_it_answers() {
         add_draft(&p, &cr1(), reply("c9", "x")).unwrap_err(),
         Error::NotFound(_)
     ));
-    // A draft is no comment to answer
     assert!(matches!(
         add_draft(&p, &cr1(), reply("c2", "x")).unwrap_err(),
         Error::NotFound(_)
@@ -197,7 +189,6 @@ fn drafts_are_each_persons_own_and_listed_in_the_order_written() {
     );
     let ebru = as_actor(p, "Ebru");
     assert_eq!(list_drafts(&ebru, &cr1()).unwrap(), Vec::new());
-    // Nor can another change or remove one
     let none = Error::NotFound("you have no draft c2 on CR-1".into());
     assert_eq!(remove_draft(&ebru, &cr1(), &c("c2")).unwrap_err(), none);
     let update = DraftUpdate { body: "x".into() };
@@ -229,7 +220,6 @@ fn a_drafts_text_is_changed_and_a_draft_removed() {
         none
     );
     assert_eq!(remove_draft(&p, &cr1(), &c("c9")).unwrap_err(), none);
-    // A published comment is no draft to remove
     assert!(remove_draft(&p, &cr1(), &c("c1")).is_err());
 }
 
@@ -245,7 +235,6 @@ fn drafts_are_published_in_the_order_written() {
     assert_eq!(send_drafts(&p, &cr1()).unwrap(), Vec::new(), "none left");
 }
 
-/// What the review's rule refuses is refused as the draft is written (ATM-1127)
 #[test]
 fn a_draft_the_reviews_rule_refuses_is_refused_when_written() {
     let hakan = reviewed();
@@ -270,7 +259,6 @@ fn a_draft_the_reviews_rule_refuses_is_refused_when_written() {
         Vec::new(),
         "nothing kept"
     );
-    // The file the round shows, one no round changed, and the review as a whole, are taken
     add_draft(&hakan, &cr1(), on_file("a.rs", (1, 2))).unwrap();
     add_draft(&hakan, &cr1(), on_file("nowhere.rs", (1, 2))).unwrap();
     add_draft(&hakan, &cr1(), draft("Overall.")).unwrap();

@@ -82,7 +82,6 @@ describe('ProjectCard: a project with sprints (SR-7.7)', () => {
     const { container } = render(ProjectCard, {
       project: withSprints({
         recent_sprints: [sprint('Foundations', 'closed', 4, 4), sprint('Ada Lovelace', 'active', 1, 3)],
-        // atm says how many days are left (ATM-720: the project's day)
         active_sprint: { ...sprint('Ada Lovelace', 'active', 1, 3), due: '2026-04-12', goal: 'Sign-in', days_left: 3 },
       }),
     });
@@ -92,7 +91,6 @@ describe('ProjectCard: a project with sprints (SR-7.7)', () => {
     ]);
     const line = container.querySelector('.project-card-sprint')!;
     expect(line).toHaveTextContent('Sprint Ada Lovelace — 1 / 3 · due in 3 days');
-    // The active sprint's ring is marked (T-335)
     expect(rings(container).map((r) => r.classList.contains('active'))).toEqual([false, true]);
     expect(line).toHaveAttribute('title', 'Sign-in');
     const [, ring] = rings(container);
@@ -130,7 +128,6 @@ describe('ProjectCard: working now, or next up, by task name (T-207)', () => {
     const { container } = render(ProjectCard, {
       project: withWork({ agents_working: 1, working: [claim('T-188', 'One title bar')], next: [] }),
     });
-    // A mini task card (T-335): Now, the ID, the agent, then the name
     expect(lines(container)).toEqual(['Now T-188 claude:e5ea9db0 One title bar']);
     expect(container.querySelectorAll('.project-card-task-layer')).toHaveLength(0);
     expect(container.querySelector('.project-card-work-line')).toHaveAttribute(
@@ -145,7 +142,6 @@ describe('ProjectCard: working now, or next up, by task name (T-207)', () => {
     const { container } = render(ProjectCard, { project: withWork({ agents_working: 4, working, next: [] }) });
     expect(lines(container)).toEqual(['Now T-1 claude:e5ea9db0 +3 more One']);
     const layers = [...container.querySelectorAll<HTMLElement>('.project-card-task-layer')];
-    // Deepest first, each tilted by a fixed angle
     expect(layers.map((l) => l.style.getPropertyValue('--depth'))).toEqual(['3', '2', '1']);
     expect(layers.every((l) => /^-?[\d.]+deg$/.test(l.style.getPropertyValue('--tilt')))).toBe(true);
     expect(layers.every((l) => l.getAttribute('aria-hidden') === 'true')).toBe(true);
@@ -225,7 +221,6 @@ describe('ProjectCard: the git line and the task finished last (T-208)', () => {
     const none = render(ProjectCard, { project: withFields({ git: { branch: null, pr: null } }) });
     expect(text(none.container.querySelector('.project-card-git'))).toBe('');
     expect(none.container.querySelector('.project-card-git .icon')).toBeNull();
-    // An older server (no git field): no row at all
     const older = render(ProjectCard, { project: { ...card(), summary: olderServer(summary(), 'git') } });
     expect(older.container.querySelector('.project-card-git')).toBeNull();
   });
@@ -237,7 +232,6 @@ describe('ProjectCard: the git line and the task finished last (T-208)', () => {
         last_done: { id: 'T-189', name: 'Status bar', completed_at: '2020-01-01T00:00:00Z' },
       }),
     });
-    // When first, in the quiet label style (T-335)
     expect(text(container.querySelector('.project-card-last'))).toMatch(/^.+ ago T-189 Status bar$/);
     expect(container.querySelector('.project-card-last-when')).toHaveClass('project-card-label');
   });

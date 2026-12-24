@@ -1,11 +1,7 @@
-//! Workspaces in a state folder of their own, for real: the menus label each by its name, in the user's order.
-
 use atm_common::WorkspaceId;
 
 use super::*;
 
-/// A workspace's label is its name, with an icon too (ATM-885: a line icon, which a menu can't draw); its ID
-/// without a name. In the user's order, and again after a rename
 #[test]
 fn the_menus_label_each_workspace_by_its_name_in_the_users_order() {
     let home = std::env::temp_dir().join(format!("atm-menu-places-{}", std::process::id()));

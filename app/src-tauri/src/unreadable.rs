@@ -1,6 +1,3 @@
-//! The real app when atm's configuration can't be read (ADR-013): every command reads the workspaces it keeps, so the
-//! app opens no window, and says why in the system's message box. Only the real app runs this.
-
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 use super::context;

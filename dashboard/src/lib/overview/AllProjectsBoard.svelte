@@ -1,7 +1,4 @@
 <script lang="ts">
-  // The All projects board (T-259, docs/all-projects-kanban-proposal.md §3): what's happening now, everywhere. Cards
-  // like a project's Kanban cards, each with its project's chip; a card opens the task's details over the board
-  // (T-411), the chip the project, "+ N more" the project's Kanban. Grouped by project, a lane per project instead of the chips.
   import {
     allBoard,
     allBoardLanes,
@@ -28,14 +25,10 @@
 
   let { projects }: { projects: ProjectEntry[] } = $props();
 
-  // The search (T-261, board-search.svelte.ts)
   const search = boardSearch(() => projects);
   const match = $derived(search.match);
-  // The active sprints' board or the whole one (T-340)
   const scope = $derived(dashboard.boardScope);
 
-  // Grouped by project (T-260): a lane per project with something on the board, the most recently active first
-  // With Review off (ATM-1119), the Review column only while a task is in it, on every lane alike
   const reviewsOn = $derived(featureOn(customization.value, 'reviews'));
   const columns = $derived(
     dashboard.boardGroupByProject ? [] : shownColumns(allBoard(projects, undefined, match, scope), reviewsOn),
@@ -46,8 +39,6 @@
     const every = all.flatMap((l) => l.columns);
     return all.map((l) => ({ ...l, columns: shownColumns(l.columns, reviewsOn, every) }));
   });
-  // Each project's color (ATM-795): its cards' mark, its chip's monogram and its legend's swatch, one per project on
-  // the board, distinct while the palette goes round (lib/project-colors.ts)
   const onBoard = $derived.by(() => {
     const shownColumns = dashboard.boardGroupByProject ? lanes.flatMap((l) => l.columns) : columns;
     const ids = shownColumns.flatMap((column) => [
@@ -65,10 +56,8 @@
   const colorOf = (id: string) => projectColor(colors.get(id) ?? 0);
   const KINDS = { todo: 'todo', active: 'active', review: 'review', blocked: 'blocked', done: 'done' } as const;
 
-  /** The card's last line, by column (allboard.ts, shared with All's List) */
   const status = ({ card }: AllBoardCard, column: string) => cardStatus(card, column, dashboard.loadedAt);
 
-  /** The task's details over the board, which stays (T-411); the chip opens the project */
   function open(item: AllBoardCard) {
     void dashboard.openOnBoard(item.project.id, item.card.id);
   }

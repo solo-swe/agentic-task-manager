@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { KEPT_PROJECTS, ProjectCache, type KeptProject } from '../../src/lib/project-cache.svelte';
 
-// The last few projects shown (lib/project-cache.svelte.ts), kept to show again at once (T-525)
-
-/** A project as loaded, told apart by its validators' ETag */
 const project = (etag: string): KeptProject =>
   ({ loaded: {}, validators: { etag }, claims: new Map(), worktrees: [], worktreesValidators: undefined }) as never;
 
@@ -49,7 +46,6 @@ describe('ProjectCache', () => {
   it(`keeps ${KEPT_PROJECTS} by default; past its size the least recently kept goes, its name stays`, () => {
     const cache = new ProjectCache();
     for (let i = 1; i <= KEPT_PROJECTS; i++) cache.keep(`default/p${i}`, `P${i}`, project(`${i}`));
-    // p1 kept again: the latest, so p2 is now the oldest
     cache.keep('default/p1', 'P1', project('1'));
     cache.keep('default/p9', 'P9', project('9'));
     expect([cache.has('default/p1'), cache.has('default/p2'), cache.has('default/p9')]).toEqual([true, false, true]);

@@ -1,6 +1,3 @@
-//! Where a workspace finds one of its projects (ADR-013 §5): a URI whose scheme says what opens it, `file:///home/me/app`
-//! or `memory:app`. A plain path is a `file` address, so the workspace files written before addresses keep working.
-
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -72,7 +69,6 @@ impl ProjectAddress {
     }
 }
 
-/// `file://` and the path for a folder, `scheme:location` for any other.
 impl fmt::Display for ProjectAddress {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.scheme == FILE_SCHEME {

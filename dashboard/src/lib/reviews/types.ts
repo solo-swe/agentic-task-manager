@@ -1,7 +1,3 @@
-// What the review pages show (docs/code-review-design.md §3.4, §3.6). What atm answers is its types
-// (`$generated/api`, ATM-1199); these are the page's own: the chains with the user's drafts among them, what it lists
-// by, and the labels it shows.
-
 import type { Anchor, ListedReview, ShownChain, ShownComment, Side, Status } from '$generated/api';
 
 /** A comment the chains show: atm's, or one of the user's drafts shown as a comment (ATM-612), which only they see

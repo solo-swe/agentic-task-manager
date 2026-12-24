@@ -1,6 +1,3 @@
-//! A workflow read by setting, its trailer rule a word or the lines required, its defaults filled in, and each
-//! setting changed and written in its place.
-
 use serde_json::{Value, json};
 
 use super::{Branches, TrailerRule, Workflow, WorkflowType};
@@ -131,7 +128,6 @@ fn a_setting_changed_is_written_in_its_place() {
     );
 }
 
-// ADR-018 §11.1: the branches setting absent, `shared`, `task` and malformed
 #[test]
 fn the_branches_setting_is_shared_unless_it_says_task() {
     for (case, stored, read, way) in [

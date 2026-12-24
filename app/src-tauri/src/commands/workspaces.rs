@@ -1,10 +1,3 @@
-//! The workspaces' commands (docs/workspaces-sidebar-design.md §8, ATM-840): the app's first writes to the user's
-//! workspaces, each an atm-lib call made as the user on their action in the page, the call `atm workspace`'s command
-//! of the same work makes. A workspace made, its look and place changed, deleted; a project added (one atm knows, by
-//! its ID in another workspace, or a folder by the path the user gave), set up in a folder with no project yet (after
-//! the page's confirmation), removed; the projects whose folder is gone removed. And the system's folder dialog, which
-//! only reads the user's pick.
-
 use std::path::Path;
 
 use atm_common::workspace_record::{AddedProject, PrunedProjects, RemovedProject};
@@ -41,16 +34,11 @@ pub struct NewWorkspaceLook {
 pub enum ProjectSource {
     /// A project of another workspace.
     Known {
-        /// The workspace it is in.
         workspace: WorkspaceId,
-        /// Its ID there.
         project: ProjectId,
     },
     /// A folder the user picked.
-    Folder {
-        /// Its absolute path.
-        path: String,
-    },
+    Folder { path: String },
 }
 
 /// Make workspace `id`, with `look`, and no projects: `{workspace, created, name?, icon?, color?}`. Nothing is left
@@ -152,7 +140,6 @@ pub fn prune_in(workspaces: &Workspaces, id: &WorkspaceId) -> Result<PrunedProje
     Ok(workspaces.workspace(id)?.prune()?)
 }
 
-/// A change made: the menus list the workspaces and the shown one's projects (ATM-846), so they are made again.
 fn changed<R: Runtime, T>(app: &AppHandle<R>, made: Result<T, AppError>) -> Result<T, AppError> {
     let value = made?;
     crate::menu::remake(app);

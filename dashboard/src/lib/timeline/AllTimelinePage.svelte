@@ -1,9 +1,4 @@
 <script lang="ts">
-  // All projects' Timeline, a tab of its own (docs/timeline-design.md §3, ATM-818, ATM-827): a lane per project in
-  // its color (ATM-795) with its sprints and releases only, under a burndown of the projects shown (their open tasks
-  // summed, from their summaries, as the Progress tab draws it). The project filter (ATM-796) chooses the projects; a
-  // project's name opens its own Timeline at the same window. The frame (TimelineFrame) has the window and moving in
-  // time.
   import type { Snippet } from 'svelte';
   import { loadWorkspaceTimeline, remoteWorkspaces } from '../remote-views';
   import type { Validators } from '../api/http';
@@ -31,9 +26,7 @@
   const HOUR = 3_600_000;
   const at = (iso: string) => Date.parse(iso);
 
-  // The projects' open tasks, day by day, summed: all of it, so a pan never asks for more
   const burndown = $derived(overviewBurndown(projects, dashboard.loadedAt).points);
-  /** The first day with figures (All starts there) */
   const earliest = $derived(burndown[0]?.t ?? null);
   const colors = $derived(
     projectColors(
@@ -42,7 +35,6 @@
     ),
   );
 
-  // The machines' workspaces of the remote projects shown, each asked its own lanes (ATM-1041)
   const places = $derived(remoteWorkspaces(projects));
 
   async function read(from: string, to: string, _bucket: Bucket | null, since?: Validators) {
@@ -52,8 +44,6 @@
       : { unchanged: false as const, data: result.timeline, validators: result.validators };
   }
 
-  /** Each project shown, in the page's order, with its sprints and releases placed: once per answer (and per minute,
-   * for what runs to now, and per choice of projects), kept, so the lanes and whether the window is empty share it */
   let kept: {
     data: ProjectsTimeline | null;
     now: number;
@@ -96,12 +86,10 @@
     });
   }
 
-  /** The burndown's line over atm's answer: its path, the most open tasks in it (the lane's top), and the count now */
   function line(view: TimelineView<ProjectsTimeline>) {
     const data = view.data;
     if (!data) return null;
     const [from, to] = [at(data.from), at(data.to)];
-    // A point before the answer starts it at its left edge
     const before = burndown.filter((p) => p.t <= from).at(-1);
     const inside = burndown.filter((p) => p.t > from && p.t <= to);
     const points = before ? [{ ...before, t: from }, ...inside] : inside;
@@ -122,7 +110,6 @@
     );
   }
 
-  // Clicks open the project's own pages, the window kept for its Timeline
   const openTimeline = (id: string) =>
     navigate(keepingWindow(projectPage(dashboard.projectAddress(id), 'timeline'), currentAddress()));
   const openSprint = (id: string, sprint: string) => navigate(sprintBoardAddress(dashboard.projectAddress(id), sprint));

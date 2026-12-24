@@ -10,10 +10,6 @@ import {
   test,
 } from './helpers';
 
-// FR-5, ATM-894: each tab's view of a project (filters, search, the options in each page and the zoom of the graph and
-// the Agents timeline) is kept for the window's session: over a reload and a visit elsewhere in the tab, never across a
-// restart (the per-project view kept until 0.48.0 is given up, on trial). The filters and the search are in the address
-// too. Projects are told apart by meta.id (else meta.project).
 const project = (id: string) => {
   const data = loadFixture('standard');
   data.meta = { ...data.meta, id };
@@ -26,7 +22,6 @@ test.describe('the tab’s view', () => {
     tasksServer,
   }) => {
     await openDashboard(page, tasksServer, project('p1'), { tab: 'kanban' });
-    // Grouping is offered while the board shows several sprints (T-323): all of them, before picking one
     await page.locator('#kanban-group-by-sprint').check();
     await page.locator('#kanban-show-skipped').check();
     await openFilters(page);
@@ -34,12 +29,9 @@ test.describe('the tab’s view', () => {
     await filterButton(page, 'type', 'feature').click();
     await page.locator('#task-search').fill('user');
     await closeFilters(page);
-    // In the address, as they are chosen (ATM-894)
     await expect(page).toHaveURL(/\/kanban\?sprint=Phase%201&type=feature&q=user$/);
     await page.locator('#tab-graph').click();
 
-    // No page in the address: the project's first tab, the Kanban, not the page seen last (ATM-902); the rest of the
-    // view is back
     await page.goto('/');
     await expect(page.locator('.filter-chip')).toHaveText(['Sprint: Phase 1', 'Type: Feature']);
     await expect(page.locator('#task-search')).toHaveValue('user');
@@ -124,7 +116,6 @@ test.describe('the tab’s view', () => {
     await openDashboard(page, tasksServer, project('p1'));
     await openFilters(page);
     await filterButton(page, 'sprint', 'Phase 2').click();
-    // Opened fresh (no filters from the other project's address)
     tasksServer.use(project('p2'));
     await page.goto('/');
     await expect(page.locator('.filter-chip')).toHaveCount(0);
@@ -158,7 +149,7 @@ test.describe('the tab’s view', () => {
     page,
     tasksServer,
   }) => {
-    await openDashboard(page, tasksServer, 'standard'); // no meta.id: the server's id stands in
+    await openDashboard(page, tasksServer, 'standard');
     await openFilters(page);
     await filterButton(page, 'sprint', 'Phase 0').click();
     const stored = await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.includes(':tab-view:')));

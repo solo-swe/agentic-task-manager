@@ -3,8 +3,6 @@ import { layoutGraph } from '../../src/lib/graph/layout';
 import type { Task } from '../../src/lib/types';
 import { expect, filterButton, focusGraph, loadFixture, openDashboard, openFilters, test } from './helpers';
 
-// The Kanban is the default tab (T-251): these open on the graph. Most test the view without auto-fit (T-341), which
-// is on by default: AUTO_FIT opens the graph as a new user sees it.
 const GRAPH = { tab: 'graph', graphAutoFit: false } as const;
 const AUTO_FIT = { tab: 'graph' } as const;
 const svg = (page: Page) => page.locator('#dep-graph');
@@ -18,7 +16,6 @@ const contentSize = (fixture: string) => {
   return { w: width, h: height };
 };
 
-/** Current pan/zoom, read back from the SVG viewBox: screen = content * k + (x, y). */
 async function view(page: Page) {
   return svg(page).evaluate((el) => {
     const [x0, y0, w, h] = el.getAttribute('viewBox')!.split(' ').map(Number);
@@ -27,7 +24,6 @@ async function view(page: Page) {
   });
 }
 
-/** Number of task nodes at least partly inside the graph viewport. */
 async function visibleNodes(page: Page) {
   return page.locator('#dep-graph').evaluate((el) => {
     const box = el.getBoundingClientRect();
@@ -58,8 +54,6 @@ test.describe('graph sizing', () => {
     const box = (await page.locator('#graph-container').boundingBox())!;
     const footer = (await page.locator('#site-footer').boundingBox())!;
     const viewport = page.viewportSize()!;
-    // The footer ends at the bottom of the window; the panel ends above the footer, less its margin (16px) and the
-    // panel border
     expect(footer.y + footer.height).toBeCloseTo(viewport.height, 0);
     expect(box.y + box.height).toBeGreaterThan(footer.y - 20);
     expect(box.y + box.height).toBeLessThanOrEqual(footer.y);
@@ -78,7 +72,6 @@ test.describe('graph sizing', () => {
 
   test('a medium graph is scaled down to fit entirely', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard', GRAPH);
-    // Once it is laid out: the graph reads its own nodes, after the page's load
     await expect(svg(page)).toHaveAttribute('viewBox', /\S/);
     const v = await view(page);
     const { w, h } = contentSize('standard');
@@ -132,7 +125,7 @@ test.describe('pan and zoom', () => {
   });
 
   test('a plain wheel scrolls the page, not the graph', async ({ page }) => {
-    await page.addStyleTag({ content: 'body { min-height: 3000px }' }); // the graph alone may not make the page scroll
+    await page.addStyleTag({ content: 'body { min-height: 3000px }' });
     const before = await view(page);
     await page.mouse.move(...(Object.values(await center(page)) as [number, number]));
     await page.mouse.wheel(0, 400);
@@ -155,7 +148,6 @@ test.describe('pan and zoom', () => {
     await expect(minimap(page)).toBeHidden();
   });
 
-  // ATM-735: zoomed out too far for its text, a node shows two wiggly lines in its place, not an empty box
   test(
     'zoomed out past reading, each node shows placeholder lines instead of its text',
     { tag: '@webkit' },
@@ -170,14 +162,12 @@ test.describe('pan and zoom', () => {
       await expect(first.locator('text')).toHaveCount(0);
       const lines = first.locator('use');
       await expect(lines).toHaveCount(1);
-      // Drawn inside its box, as wide as most of it
       const box = (await first.locator('rect').boundingBox())!;
       const drawn = (await lines.boundingBox())!;
       expect(drawn.width).toBeGreaterThan(box.width * 0.5);
       expect(drawn.x).toBeGreaterThan(box.x);
       expect(drawn.x + drawn.width).toBeLessThan(box.x + box.width);
       expect(drawn.y + drawn.height).toBeLessThan(box.y + box.height);
-      // Zoomed back in: its text again
       await page.keyboard.press('+');
       await expect(first.locator('text')).toHaveCount(2);
       await expect(first.locator('use')).toHaveCount(0);
@@ -236,7 +226,7 @@ test.describe('view persistence', () => {
     await page.keyboard.press('+');
     await expect(zoomLabel(page)).toHaveText('75%');
     await openFilters(page);
-    await page.locator('#filter-closed-sprints').click(); // phase 1 is finished, a closed sprint: listed once shown
+    await page.locator('#filter-closed-sprints').click();
     await filterButton(page, 'sprint', 'Phase 1').click();
     await expect(zoomLabel(page)).toHaveText('75%');
     await filterButton(page, 'sprint', 'all').click();
@@ -244,7 +234,6 @@ test.describe('view persistence', () => {
   });
 
   test('filtering keeps the automatic zoom level too', async ({ page, tasksServer }) => {
-    // standard fits at 74%; its phase 2 alone would fit at 100%, but the zoom must not jump
     await openDashboard(page, tasksServer, 'standard', GRAPH);
     const initial = await zoomLabel(page).textContent();
     expect(initial).not.toBe('100%');
@@ -260,11 +249,10 @@ test.describe('view persistence', () => {
     await focusGraph(page);
     for (let i = 0; i < 4; i++) await page.keyboard.press('+');
     const zoom = await zoomLabel(page).textContent();
-    // Look at the far right end of the 90-task graph, then show only phase 0 (the far left end)
     const mm = (await minimap(page).boundingBox())!;
     await page.mouse.click(mm.x + mm.width * 0.97, mm.y + mm.height / 2);
     await openFilters(page);
-    await page.locator('#filter-closed-sprints').click(); // phase 0 is finished, a closed sprint: listed once shown
+    await page.locator('#filter-closed-sprints').click();
     await filterButton(page, 'sprint', 'Phase 0').click();
     await expect(page.locator('#dep-graph g')).toHaveCount(14);
     await expect(zoomLabel(page)).toHaveText(zoom!);
@@ -295,7 +283,6 @@ test.describe('auto-fit and fitting the matches (T-341)', () => {
   const fitAll = (page: Page) => page.locator('#graph-fit-all');
   const fitMatches = (page: Page) => page.locator('#graph-fit-matches');
   const mode = (page: Page, m: 'hide' | 'dim') => page.locator(`#graph-filtered [data-mode="${m}"]`);
-  /** The matching (not grayed-out) nodes' box on screen, against the graph's */
   async function matchesOnScreen(page: Page) {
     return svg(page).evaluate((el) => {
       const box = el.getBoundingClientRect();
@@ -311,7 +298,6 @@ test.describe('auto-fit and fitting the matches (T-341)', () => {
       };
     });
   }
-  /** Fitted: every match on screen, filling the width or the height (or at 100%) */
   async function expectMatchesFitted(page: Page) {
     await expect
       .poll(async () => {
@@ -323,9 +309,9 @@ test.describe('auto-fit and fitting the matches (T-341)', () => {
   }
   async function filterPhase0(page: Page) {
     await openFilters(page);
-    await page.locator('#filter-closed-sprints').click(); // phase 0 is finished, a closed sprint: listed once shown
+    await page.locator('#filter-closed-sprints').click();
     await filterButton(page, 'sprint', 'Phase 0').click();
-    await page.keyboard.press('Escape'); // the popover would cover the graph's controls
+    await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: 'Filters' })).toBeHidden();
   }
 
@@ -348,7 +334,7 @@ test.describe('auto-fit and fitting the matches (T-341)', () => {
     await mode(page, 'dim').click();
     await expectMatchesFitted(page);
     await expect(fitMatches(page)).toHaveClass(/active/);
-    await fitAll(page).click(); // everything, small; auto-fit stays on and now follows "All"
+    await fitAll(page).click();
     await expect(autoFit(page)).toHaveAttribute('aria-pressed', 'true');
     await expect(fitAll(page)).toHaveClass(/active/);
     await mode(page, 'hide').click();
@@ -371,7 +357,7 @@ test.describe('auto-fit and fitting the matches (T-341)', () => {
     await expect(fitAll(page)).toBeEnabled();
     await expect(fitMatches(page)).toBeDisabled();
     await filterPhase0(page);
-    await expect(fitMatches(page)).toBeDisabled(); // Hide: the matches are all there is
+    await expect(fitMatches(page)).toBeDisabled();
     await mode(page, 'dim').click();
     await expect(fitMatches(page)).toBeEnabled();
     await fitAll(page).click();
@@ -410,7 +396,6 @@ test.describe('auto-fit and fitting the matches (T-341)', () => {
       await expectMatchesFitted(page);
       const before = await view(page);
       await fitAll(page).click();
-      // The zoom label shows where the view goes at once; the drawn view gets there over a few frames
       const target = Number((await zoomLabel(page).textContent())!.replace('%', '')) / 100;
       const seen = new Set<number>();
       await expect
@@ -423,7 +408,6 @@ test.describe('auto-fit and fitting the matches (T-341)', () => {
           { intervals: [16] },
         )
         .toBe(true);
-      // Steps between the start and the end were drawn
       const between = [...seen].filter((k) => k / 1000 < before.k - 0.01 && k / 1000 > target + 0.01);
       expect(between.length).toBeGreaterThan(0);
     });

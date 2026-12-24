@@ -1,5 +1,3 @@
-//! sidedb's item history as a task's (ATM-1245): each revision by who wrote it, when, and the fields it changed.
-
 use atm_common::revision_history::{RevisionField, RevisionName, TaskRevision};
 use atm_common::{Actor, Instant};
 use sidedb::ItemRevision;

@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { API_VERSION, type MachineNotice } from '$generated/api';
 
-// ATM-1039: the workspace's machines' connections, their watches and Retry now faked
 const f = vi.hoisted(() => ({
   told: new Map<string, (n: MachineNotice) => void>(),
   ended: [] as string[],
@@ -58,11 +57,9 @@ describe('the machines’ connections', () => {
     machineLinks.watch(['box', 'mini']);
     const connected = { machine: 'box', state: { kind: 'connected' }, words: null } as MachineNotice;
     f.told.get('box')!(connected);
-    // Told again while connected: not asked again
     f.told.get('box')!(connected);
     await vi.waitFor(() => expect(f.api).toHaveBeenCalledWith('box', '2.1'));
     expect(f.facts.mock.calls).toEqual([['box']]);
-    // Offline then connected again: a new connection, asked again
     f.told.get('box')!({ machine: 'box', state: { kind: 'offline' }, words: null });
     f.told.get('box')!(connected);
     await vi.waitFor(() => expect(f.facts).toHaveBeenCalledTimes(2));

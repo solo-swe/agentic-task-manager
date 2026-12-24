@@ -1,22 +1,3 @@
-//! `comments.md` in ADR-018's model: a `##` heading per chain (what it is about, the round it was made in, its ID), a
-//! hidden line with its exact anchor and its resolution, its snippet quoted, then its first comment and, under it, its
-//! replies:
-//!
-//! ```markdown
-//! ## src/app.rs:40 · round 2 · t3
-//! <!-- chain {"anchor":{"line":{"commit":"<sha>","path":"src/app.rs","line":40}},"resolved":{"by":"Ann","at":"…"}} -->
-//! > let total = 0;
-//!
-//! - [x] **Ann** · 2026-12-01T10:00:00Z · c5
-//!   Why zero?
-//!   - **claude:1** · 2026-12-01T10:05:00Z · c6
-//!     Fixed.
-//! ```
-//!
-//! The first comment's box (`[ ]`, `[x]`, or `[poke]` for a poke) is for people reading the file; the hidden line is
-//! what atm reads. A draft is marked `[draft]` before its author. People read and may edit the file: what atm can't
-//! read back is kept where it was and reported (for `atm doctor`), never dropped.
-
 use atm_common::review::{ChainId, CommentId};
 use atm_common::{Actor, Instant, ProjectPath};
 use atm_vcs::{LineNumber, LineOrigin};
@@ -72,10 +53,8 @@ const POKE: &str = "[poke] ";
 const DRAFT: &str = "[draft] ";
 const META_START: &str = "<!-- chain ";
 const META_END: &str = " -->";
-/// The mark before a body line that would read as a comment's first line (ATM-658).
 const ESCAPE: char = '\\';
 
-/// A chain's hidden line as written.
 #[derive(Serialize, Deserialize)]
 struct Meta {
     anchor: AnchorJson,
@@ -129,7 +108,6 @@ fn anchor_json(anchor: &Anchor) -> AnchorJson {
     }
 }
 
-/// The anchor a hidden line names, its commits checked as full IDs and its paths as project paths.
 fn anchor_of(json: AnchorJson) -> Option<Anchor> {
     let path = |p: &str| ProjectPath::parse(p).ok();
     let commit = |c: &str| commit_named(c, "comments.md").ok();
@@ -160,7 +138,6 @@ fn anchor_of(json: AnchorJson) -> Option<Anchor> {
     })
 }
 
-/// A line number read back: lines count from 1.
 fn counted(line: u32) -> Option<LineNumber> {
     (line > 0).then_some(LineNumber(line))
 }
@@ -174,7 +151,6 @@ fn meta_line(chain: &Chain) -> String {
         }),
     })
     .expect("a chain's anchor is JSON");
-    // `>` only ever appears in JSON's strings: escaped, the line can never close the HTML comment it is in
     format!("{META_START}{}{META_END}", json.replace('>', "\\u003e"))
 }
 
@@ -202,14 +178,12 @@ fn heading(chain: &Chain, live: bool) -> String {
     format!("## {what}{SEP}{made_in}{SEP}{}", chain.id.0)
 }
 
-/// A chain's ID: `t4`, or `t4-2` for the second of an older atm's chains with several first comments.
 fn chain_id(text: &str) -> Option<ChainId> {
     let rest = text.strip_prefix('t')?;
     let (number, part) = rest.split_once('-').unwrap_or((rest, "1"));
     (number.parse::<u32>().is_ok() && part.parse::<u32>().is_ok()).then(|| ChainId(text.to_owned()))
 }
 
-/// A heading's chain ID and the round it was made in (round 1 for a live review's).
 fn read_heading(line: &str) -> Option<(ChainId, RoundNumber)> {
     let mut parts: Vec<&str> = line.strip_prefix("## ")?.split(SEP).collect();
     let id = chain_id(parts.pop()?)?;
@@ -220,7 +194,6 @@ fn read_heading(line: &str) -> Option<(ChainId, RoundNumber)> {
     (!parts.is_empty()).then_some((id, made_in))
 }
 
-/// A comment's first line, as written.
 struct CommentLine<'a> {
     depth: usize,
     poke: bool,
@@ -273,7 +246,6 @@ fn comment_shaped(line: &str) -> bool {
     comment_line(line.trim_start_matches(' ').trim_start_matches(ESCAPE)).is_some()
 }
 
-/// A body line as written: one of a comment's shape gets an escape mark after its indent (ATM-658, I31).
 fn escape(line: &str) -> String {
     if !comment_shaped(line) {
         return line.to_owned();
@@ -374,19 +346,16 @@ pub fn write(chains: &[Chain], unread: &[UnreadableLine], live: bool) -> String 
     out.join("\n") + "\n"
 }
 
-/// A chain as far as it is read.
 struct PartialChain {
     id: ChainId,
     made_in: RoundNumber,
     anchor: Anchor,
     resolution: Option<Resolution>,
     snippet: Vec<String>,
-    /// Each comment with its depth and its body as far as it is read.
     comments: Vec<(usize, Comment, String)>,
 }
 
 impl PartialChain {
-    /// The chain, if it has its first comment.
     fn finish(self) -> Option<Chain> {
         let mut comments = self.comments.into_iter().map(|(_, mut c, body)| {
             c.content.body = Markdown::new(body.trim_end());
@@ -428,15 +397,10 @@ fn comment_of(line: &CommentLine) -> Option<Comment> {
     })
 }
 
-/// Where the reader is in the file.
 enum Place {
-    /// Before the first chain.
     Top,
-    /// After a heading, before its hidden line.
     Heading(ChainId, RoundNumber, usize, String),
-    /// In a chain.
     Chain(PartialChain),
-    /// In a chain that couldn't be read: its lines are kept as they are.
     Unreadable(Option<ChainId>),
 }
 
@@ -529,7 +493,6 @@ fn read_chain_line(file: &mut CommentsFile, chain: &mut PartialChain, number: us
         return;
     }
     if let Some(item) = comment_line(line) {
-        // The first comment, then its replies under it; a second first comment, or a time that isn't one, is kept
         let fits = (item.depth == 0) == chain.comments.is_empty() && item.depth <= 1;
         match comment_of(&item).filter(|_| fits) {
             Some(comment) => chain.comments.push((item.depth, comment, String::new())),

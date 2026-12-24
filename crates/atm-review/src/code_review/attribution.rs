@@ -1,8 +1,3 @@
-//! Whose each changed line of a recipe is (ADR-018 §4.3): a line it adds is its blame origin's commit's task's, a line
-//! older than the recipe's start the baseline's; a line it deletes is the task's whose commit deleted it (C5); a
-//! submodule's pointer moved, that this clone can't walk, is the task's whose commit last moved it in the range (§4.2).
-//! A commit's task is what atm recorded ([`CommitOwners`]), else the task key its message names (C14), else unknown.
-
 use std::collections::{BTreeSet, HashMap};
 
 use atm_common::{Result, TaskKey};
@@ -156,7 +151,6 @@ pub fn attribute(
     Ok(out)
 }
 
-/// The lines a file's hunks add (their numbers at its end) and delete (at its start).
 fn changed_lines(content: &FileContent) -> (BTreeSet<LineNumber>, BTreeSet<LineNumber>) {
     let (mut added, mut removed) = (BTreeSet::new(), BTreeSet::new());
     if let FileContent::Text(hunks) = content {
@@ -190,8 +184,6 @@ fn file_owners(
 ) -> Result<FileOwners> {
     let vcs = source.vcs;
     let (added, removed) = changed_lines(&file.content);
-    // Lines are blamed between commits: a version that named no commit (an old review's stored change) has no history,
-    // so its file's lines are nobody's
     let before = match source.before.map(VersionTree::commit) {
         Some(None) => return Ok(unattributed(file)),
         Some(Some(commit)) => Some(commit),
@@ -202,12 +194,10 @@ fn file_owners(
         Some(Some(commit)) => Some(commit),
         None => None,
     };
-    // A side that isn't there (the file added, or deleted, or the submodule's end the empty tree) has no lines
     let mut lines = Vec::new();
     if let (Some(path), Some(to)) = (file.kind.path_after(), after)
         && !added.is_empty()
     {
-        // A submodule added has no start to blame from: every line is its end's, which its pointer's move brought
         let from = before.unwrap_or(to);
         for blamed in vcs.blame(&from.rev(), &to.rev(), path)? {
             if !added.contains(&blamed.line) {
@@ -264,7 +254,6 @@ fn file_owners(
     })
 }
 
-/// A file's change with no line attributed: one end has no history to blame.
 fn unattributed(file: atm_vcs::FileChange) -> FileOwners {
     FileOwners {
         change: file.kind,
@@ -273,7 +262,6 @@ fn unattributed(file: atm_vcs::FileChange) -> FileOwners {
     }
 }
 
-/// Whose a pointer's move is: the newest commit of the range whose tree moved the submodule's path.
 fn pointer_owner(
     source: &ChangeSource,
     pointer: SubmodulePointer,
@@ -289,7 +277,6 @@ fn pointer_owner(
             owner: None,
         });
     };
-    // The pointer's path in `vcs`, which shows it from the project's root
     let inside = vcs
         .shown_folder()
         .and_then(|folder| {

@@ -4,8 +4,6 @@ import type { AskedItem } from '$generated/api';
 import AskedOfYou from '../../src/lib/inbox/AskedOfYou.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 
-// Asked of you (ATM-814, docs/inbox-replies-design.md §4): what other projects ask of this one, on its Inbox page
-
 const loadAsked = vi.fn();
 vi.mock('../../src/lib/api/inbox', async (original) => ({
   ...(await original<typeof import('../../src/lib/api/inbox')>()),
@@ -55,7 +53,6 @@ describe('AskedOfYou', () => {
     ]);
     expect(items[0].querySelector('.inbox-asked-project')).toHaveTextContent('ATM');
     expect(items[0].querySelector('.inbox-asked-title')).toHaveTextContent('IN-4: a bug in the API');
-    // Only the open question
     expect([...items[0].querySelectorAll<HTMLElement>('.inbox-asked-question')].map((q) => q.dataset.reply)).toEqual([
       'r2',
     ]);

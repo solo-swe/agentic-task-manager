@@ -1,13 +1,9 @@
-// Which of a review's threads the sidebar shows collapsed (docs/review-page-design.md §5, ATM-1137, ATM-984): a thread
-// the reader opened or collapsed stays so; one they haven't touched starts collapsed when resolved and open otherwise.
-// Kept per review while the page stays open (until it is loaded again), so going to another review and back keeps them.
 import { SvelteMap } from 'svelte/reactivity';
 import { isResolved } from './page';
 import type { Chain } from './types';
 
 /** A review's threads, each collapsed or open as the reader left it */
 export class ThreadFolds {
-  /** The threads the reader collapsed (true) or opened (false); one not listed follows whether it is resolved */
   readonly #chosen = new SvelteMap<string, boolean>();
 
   /** Whether `chain` is shown collapsed */
@@ -31,8 +27,6 @@ export class ThreadFolds {
   }
 }
 
-/** Each review's folds, by its reference, for as long as the page is open: a cache, not state (it is filled from a
- * `$derived`, where a reactive map's write would be refused); each review's folds are reactive themselves */
 // eslint-disable-next-line svelte/prefer-svelte-reactivity
 const byReview = new Map<string, ThreadFolds>();
 

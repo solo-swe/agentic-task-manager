@@ -1,9 +1,6 @@
 <script lang="ts" module>
   /** How far past the view a card is made ahead of being scrolled to, in pixels */
   export const MARGIN = 800;
-  /** What a card's diff shows until it is drawn: loading (ATM-615), or a CompMD page still drawing (ATM-1174).
-   * Meanwhile the card stands at its estimate (the height it had, once made), and isn't measured; the same selectors
-   * are in `.review-file-body:has(…)` below */
   const DRAWING = '.diff-loading, [data-compmd="loading"]';
   /** How far past the view a made card keeps its diff before giving it back (ATM-587), in pixels: well past MARGIN, so
    * a card near the edge isn't made and given back as the view moves a little */
@@ -27,7 +24,6 @@
     return () => clearTimeout(id);
   }
 
-  /** Until when the cards only near the view wait, after a jump: the file gone to is drawn first */
   let quietUntil = 0;
   /** A jump to a file: the other cards, in the view or near it, wait `ms` before they are made (the file gone to is
    * made at once: `wanted`) */
@@ -68,9 +64,6 @@
   import type { ReviewLines, ViewFile } from '$generated/api';
   import type { Chain, PlacedChain, LineSelection } from './types';
 
-  // A file of a review's Diffs tab (ATM-574), as a card in the list of the round's files: its header (fold, status,
-  // path, what it adds and removes, Viewed) and its diff. A file marked viewed folds; the fold opens it again. Its
-  // diff is made once the card nears the view (a review of hundreds of files makes only what is looked at), and kept.
   let {
     file,
     chains,
@@ -101,16 +94,12 @@
     onthread,
     you = '',
   }: {
-    /** Annotations on (ATM-1133): what is behind its new side's lines, on the line under the pointer */
     annotate?: FileAnnotator;
-    /** Where its threads are read (the page's sidebar, ATM-1137): each shows here as its mark, which opens it there */
     onthread?: (chain: Chain) => void;
-    /** The reader, for whether a thread waits on them */
     you?: string;
     file: ViewFile;
     chains: Chain[];
     drifted: PlacedChain[];
-    /** Its comments made on a round the view doesn't hold (ATM-725): listed, linking to their round */
     elsewhere?: PlacedChain[];
     before: DocumentSource | null;
     after: DocumentSource | null;
@@ -118,27 +107,17 @@
     folded: boolean;
     mode: DiffMode;
     view: 'source' | 'rendered';
-    /** Long lines wrap, in Unified (ATM-588) */
     wrap?: boolean;
-    /** Its lines the review's tasks wrote, when they are colored apart from other tasks' (ATM-1129) */
     ours?: ReviewLines;
-    /** The rendered view's zoom, in percent (ATM-978): a Markdown file's page scaled to it */
     zoom?: number;
     busy?: boolean;
-    /** The document style picked in Settings, for a Markdown file's rendered view */
     docStyle?: string | null;
-    /** The list that scrolls, which the card is made in view of */
     root?: HTMLElement | null;
-    /** The file just gone to: made at once */
     wanted?: boolean;
-    /** Above the file a jump went to, while that file is held at the pane's top (ATM-693): this card keeps the height
-     * it had, so the held file never moves, whatever is drawn in it meanwhile; its own height once the reader moves */
     frozen?: boolean;
-    /** An image's address as revision `revision` has it, at `path` (ATM-689): a binary image file shows its sides */
     imageAt?: (revision: string, path: string) => string;
     onfold: () => void;
     onviewed: () => void;
-    /** A comment on lines (`picked`), or on the file as a whole (none: a submodule's move) */
     oncomment: (picked: LineSelection | null, body: string) => Promise<string | null> | void;
     onreply: (to: string, body: string) => void;
     onresolve: (comment: string, resolved: boolean) => void;
@@ -148,11 +127,8 @@
   const counts = $derived(lineCounts(file.patch));
   const statusLetter = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R' } as const;
 
-  // A submodule's move (ATM-583): its two commits, linked to its repository when it has a web address; comments on it
-  // are on the entry as a whole
   const moved = $derived(file.submodule ?? null);
   const short = (sha: string) => sha.slice(0, 7);
-  // Through safeUrl, as its host builds commit links (ATM-676, audit D3): the address comes from the reviewed change
   const commitUrl = (sha: string) => submoduleCommitUrl(moved?.repository, sha);
   let writing = $state(false);
   let draft = $state('');
@@ -166,17 +142,11 @@
       writing = false;
     }
   }
-  /** What drafting does on this page (ATM-612); none where drafts can't be kept */
   const drafts = draftActions();
   const drafting = $derived(!!drafts && drafts.pending > 0);
 
-  // A card in view is made at once; one only near it (within MARGIN), once the page is idle. Right after a jump, only
-  // the file gone to (`wanted`) is made at once, the others a moment later: its sides load first
   let el = $state<HTMLElement>();
-  /** The height kept while the card is `frozen` (ATM-693): as it was when the file below it was gone to */
   let frozenAt = $state<number | null>(null);
-  // Measured before anything else is drawn in the update that froze it, so it is the height the reader's place was
-  // computed with
   $effect.pre(() => {
     const on = frozen;
     untrack(() => {
@@ -196,7 +166,6 @@
       (entries) => {
         const entry = entries.find((e) => e.isIntersecting);
         if (!entry) {
-          // Scrolled past before the page was idle (ATM-615): not made once it is, far from the view by then
           later?.();
           later = null;
           return;
@@ -214,13 +183,7 @@
       later?.();
     };
   });
-  // A card made and then far from the view gives back its diff (ATM-587: the page holds the rows near the view, not
-  // every file's), standing in at the height it had, and is made again when it comes near; not while a comment is
-  // being written in it, nor the file gone to. Not while a jump is still being made (ATM-646): each CompMD page closed
-  // restyles the whole page (a second each in the app's WebKit on a long review), so those a jump scrolled away from
-  // wait until the page has settled, and stay made if they came near again meanwhile
   let body = $state<HTMLElement>();
-  /** The height its diff had, when made: what it stands at once given back */
   let measured = $state(0);
   $effect(() => {
     const target = el;
@@ -230,7 +193,6 @@
       later = null;
       const writingHere = target.querySelector('textarea, [contenteditable="true"]') !== null;
       if (writingHere || target.contains(document.activeElement)) return;
-      // Only a drawn diff's height (ATM-615): one still loading is a line high, and the card stood at that
       if (body && !body.querySelector(DRAWING)) measured = body.offsetHeight;
       near = false;
     };
@@ -241,7 +203,6 @@
           later = null;
           return;
         }
-        // At once, as the view moves; only right after a jump, once the page has settled
         if (!holding()) giveBack();
         else later ??= whenSettled(giveBack);
       },
@@ -253,9 +214,6 @@
       later?.();
     };
   });
-  /** How tall a diff not made yet stands: the height it had, else about its lines, so the scroll bar is about right */
-  // No cap (ATM-587, CompMD's CR-1): a 600-line file stood at 4,000 px and grew to 12,000 once drawn, so the end of the
-  // review moved away from a reader who had just scrolled to it
   const estimate = $derived(measured || (counts.added + counts.removed + 8) * 20);
 </script>
 

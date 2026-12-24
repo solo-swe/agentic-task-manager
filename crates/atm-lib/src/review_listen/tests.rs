@@ -8,11 +8,9 @@ use atm_review::code_review::{
     Anchor, ChainPlace, CommentContent, CommentKind, CommentState, Markdown, RoundNumber, Snippet,
 };
 use atm_review::model::ChainId;
-/// A time as the tests write it
 fn at(text: &str) -> Instant {
     Instant::parse(text).expect("a time")
 }
-/// `author`'s published remark `id`
 fn comment(id: &str, author: &str, body: &str) -> Comment {
     Comment {
         content: CommentContent {
@@ -25,7 +23,6 @@ fn comment(id: &str, author: &str, body: &str) -> Comment {
         at: at("2026-11-17T10:00:00Z"),
     }
 }
-/// Chain `t1`, begun by `first`, with `replies`: on lines 3-4 of `path`, or on the whole review
 fn chain(path: Option<&str>, first: Comment, replies: Vec<Comment>) -> Chain {
     Chain {
         id: ChainId("t1".into()),
@@ -45,7 +42,6 @@ fn chain(path: Option<&str>, first: Comment, replies: Vec<Comment>) -> Chain {
         resolution: None,
     }
 }
-/// The header CR-1 has, the agent's, of `tasks`
 fn review_header(status: Status, tasks: &[&str]) -> ReviewHeader {
     ReviewHeader {
         id: ReviewId("r".into()),
@@ -65,15 +61,12 @@ fn review_header(status: Status, tasks: &[&str]) -> ReviewHeader {
         updated: Instant::EPOCH,
     }
 }
-/// CR-1, the agent's, of `tasks`, with no chain
 fn review(status: Status, tasks: &[&str]) -> ReviewModel {
     model_of(&review_header(status, tasks))
 }
 fn files(list: &[&str]) -> Vec<String> {
     list.iter().map(|f| (*f).to_string()).collect()
 }
-/// The agent held ATM-1 (src/a.rs, now) and finished ATM-2 (docs/); ATM-3, another's, names src/b.rs; src/c.rs
-/// and src/b.rs are changed in its working copy.
 fn work() -> Work {
     Work {
         held: Some(atm_common::TaskHandle::parse("ATM-1").unwrap()),
@@ -94,8 +87,6 @@ fn work() -> Work {
         uncommitted: files(&["src/c.rs", "src/b.rs"]),
     }
 }
-/// Whether the chain's first comment is the agent's, in words: `not mine`, `no task` (the agent's, about none of
-/// its tasks), or the task's key.
 fn about(review: &ReviewModel, chain: &Chain) -> String {
     match about_my_work(
         &work(),
@@ -116,7 +107,6 @@ fn by_hakan(path: Option<&str>, body: &str) -> Chain {
 fn whole_review() -> Chain {
     by_hakan(None, "")
 }
-/// CR-`n`, `author`'s, of `tasks`, last changed at `updated`
 fn numbered(n: u32, status: Status, author: &str, tasks: &[&str], updated: &str) -> ReviewModel {
     let mut h = review_header(status, tasks);
     h.number = n;

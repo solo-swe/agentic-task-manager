@@ -1,7 +1,3 @@
-//! ADR-018 §4.3 and §11.1: whose each changed line of a recipe is, on the fake repository. Each file is a row of its
-//! lines: `+n owner` for a line added at the end, `-n owner` for one deleted at the start; an owner is a task's key,
-//! `?name` for a commit no task is known for, or `baseline`.
-
 use std::sync::Arc;
 
 use atm_vcs::fake::{FakeRepository, id};
@@ -41,7 +37,6 @@ fn owner(owner: &Owner) -> String {
     }
 }
 
-/// Each change's row: its path after (or before, when deleted), then its lines
 fn rows(owners: &[ChangeOwners]) -> Vec<String> {
     owners
         .iter()
@@ -71,8 +66,6 @@ fn rows(owners: &[ChangeOwners]) -> Vec<String> {
         .collect()
 }
 
-/// `base` a.md 1 2 3 and b.md; c1 (ATM-1) changes a.md's 2 and adds 4, and adds c.md; c2 (no key) adds 5; c3 (ATM-2)
-/// deletes c1's `two` and b.md
 fn history() -> FakeRepository {
     let mut repo = FakeRepository::default();
     repo.commit_on_head(
@@ -105,18 +98,15 @@ fn each_line_added_is_its_commits_task_and_each_deleted_the_task_that_deleted_it
     assert_eq!(
         rows(&attribute(&recipe("base", "c3"), &*vcs, &none).unwrap()),
         [
-            // `2` replaced by c1's `two`, which c3 deleted: the line at the start went with c1
             "a.md: +3 ATM-1 +4 ?c2 -2 ATM-1",
             "b.md: -1 ATM-2",
             "c.md: +1 ATM-1",
         ]
     );
-    // A later start: c1's `two` deleted by c3
     assert_eq!(
         rows(&attribute(&recipe("c1", "c3"), &*vcs, &none).unwrap()),
         ["a.md: +4 ?c2 -2 ATM-2", "b.md: -1 ATM-2"]
     );
-    // What atm recorded comes first: c2 recorded as ATM-3, c1 as ATM-4 whatever its message says
     let mut recorded = CommitOwners::default();
     recorded.record(commit("c2"), key("ATM-3"));
     recorded.record(commit("c1"), key("ATM-4"));
@@ -151,8 +141,6 @@ fn a_commits_task_is_recorded_or_its_subjects_scope_or_none() {
     }
 }
 
-/// A submodule walked: its lines blamed in it, between the commits it pointed to; one added, every line its end's. One
-/// this clone hasn't: its move the last commit's of the range that moved it
 #[test]
 fn a_submodules_lines_are_blamed_in_it_and_an_unwalkable_ones_move_owned_by_who_moved_it() {
     let mut lib = FakeRepository::default();
@@ -182,7 +170,6 @@ fn a_submodules_lines_are_blamed_in_it_and_an_unwalkable_ones_move_owned_by_who_
         rows(&attribute(&recipe("base", "c1"), &*unwalkable, &owners).unwrap()),
         ["a.md: +2 ATM-5", "vendor/lib moved by ?move"]
     );
-    // In a submodule added, a submodule of its own this clone hasn't: no start, so no commit to have moved it
     let mut outer = FakeRepository::default();
     outer.submodules = vec![("deep".to_owned(), None)];
     outer.point_submodule("l1", "deep", Some(id("d1")));
@@ -196,14 +183,12 @@ fn a_submodules_lines_are_blamed_in_it_and_an_unwalkable_ones_move_owned_by_who_
         rows(&attribute(&recipe("base", "add"), &*repo.handle(), &owners).unwrap()),
         ["vendor/lib/deep moved by none"]
     );
-    // Walked from l1 to l2: its own submodule's move, by its path in it, l2's
     assert_eq!(
         rows(&attribute(&recipe("add", "move"), &*repo.handle(), &owners).unwrap()),
         ["vendor/lib/deep moved by ?l2"]
     );
 }
 
-/// What version control says is kept: an added line blame calls older than the range is the baseline's, at the end
 #[test]
 fn a_line_blame_calls_older_than_the_range_is_the_baselines() {
     let mut git = MockVersionControl::new();
@@ -242,7 +227,6 @@ fn a_line_blame_calls_older_than_the_range_is_the_baselines() {
     assert_eq!(rows(&owners), ["a.md: +1 baseline"]);
 }
 
-/// A binary file has no lines to own: its change is listed, with none
 #[test]
 fn a_binary_files_change_owns_no_lines() {
     let mut repo = history();
@@ -259,9 +243,6 @@ fn a_binary_files_change_owns_no_lines() {
     assert_eq!(rows(&owners.unwrap()), ["d.bin:"]);
 }
 
-/// ATM-1129: the record applied to an attribution by messages: a line whose commit it records is that task's, a
-/// deleted line by its deleting commit, else by the last commit that had it; a baseline line, and a commit it doesn't
-/// record, stay as they were
 #[test]
 fn the_record_applied_owns_the_lines_of_the_commits_it_records() {
     let path = atm_common::ProjectPath::parse("a.md").unwrap();

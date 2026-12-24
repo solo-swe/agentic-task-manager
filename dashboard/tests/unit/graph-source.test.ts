@@ -2,11 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { TaskGraph } from '$generated/api';
 import { GraphSource } from '../../src/lib/graph/graph-source.svelte';
 
-// Where the graph reads its nodes (lib/graph/graph-source.svelte.ts, ATM-1224): atm's graph of the project asked last,
-// kept while it is asked again, never another project's; atm's read is the loader given
 const graphOf = (id: string): TaskGraph => ({ working: [], archived: [{ id, name: id } as never] });
 
-/** A loader whose answers the test gives, in any order */
 function deferred() {
   const pending: { give: (g: TaskGraph) => void; fail: (e: Error) => void }[] = [];
   const load = vi.fn(() => new Promise<TaskGraph>((give, fail) => pending.push({ give, fail })));
@@ -42,7 +39,6 @@ describe('GraphSource', () => {
     expect(source.current).toEqual(graphOf('p1'));
     await source.ahead('p1');
     expect(load).toHaveBeenCalledTimes(1);
-    // Another project's: its own asked, the last one's not shown for it
     await source.ahead('p2');
     expect(load).toHaveBeenCalledTimes(2);
     expect(source.current).toEqual(graphOf('p2'));

@@ -1,6 +1,3 @@
-//! `atm task add` and `atm task note`: what they read beyond atm-lib (the
-//! file `--json-file` names, a description file) and what they print (the components a new task's files suggest).
-
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -23,58 +20,40 @@ use crate::commands::{Context, WorkingFolder, print_json};
 /// `atm task add`'s options.
 #[derive(Debug, Args)]
 pub struct AddArgs {
-    /// A short name (about 60 characters)
     #[arg(long)]
     name: Option<String>,
-    /// The task type
     #[arg(long = "type")]
     type_: Option<String>,
-    /// The sprint it goes into
     #[arg(long)]
     sprint: Option<String>,
-    /// The release it ships in
     #[arg(long)]
     release: Option<String>,
-    /// The priority
     #[arg(long)]
     priority: Option<String>,
-    /// A label (repeatable)
     #[arg(long)]
     label: Vec<String>,
-    /// What exactly to do
     #[arg(long)]
     description: Option<String>,
-    /// Read the description from a file
     #[arg(long)]
     description_file: Option<String>,
-    /// A task it depends on (repeatable)
     #[arg(long)]
     dep: Vec<String>,
-    /// A file it creates or changes (repeatable)
     #[arg(long)]
     file: Vec<String>,
-    /// A requirement (repeatable)
     #[arg(long)]
     requirement: Vec<String>,
-    /// A component (repeatable)
     #[arg(long)]
     component: Vec<String>,
-    /// auto: the components its files are in (otherwise only suggested)
     #[arg(long = "components", value_parser = ["auto"])]
     components_auto: Option<String>,
-    /// How it is reviewed
     #[arg(long)]
     review: Option<String>,
-    /// A related task (repeatable)
     #[arg(long)]
     related: Vec<String>,
-    /// user: done together with the user
     #[arg(long = "with")]
     with_user: Option<String>,
-    /// Add many from a JSON file
     #[arg(long)]
     json_file: Option<String>,
-    /// Who adds them
     #[arg(long)]
     agent: Option<String>,
 }
@@ -103,8 +82,6 @@ pub fn suggestion_line(vocab: &Vocabulary, task: &Task) -> Option<String> {
     ))
 }
 
-/// What a file of new tasks holds, as its shape is checked: a list of task objects, or `{"tasks": [...]}`, each
-/// entry's fields not yet read.
 #[derive(Deserialize)]
 #[serde(untagged)]
 #[expect(dead_code, reason = "only which shape it is is read")]
@@ -119,14 +96,11 @@ enum EntryFile {
     },
 }
 
-/// A file of new tasks as `{"tasks": [...]}`, its entries read.
 #[derive(Deserialize)]
 struct TaskList {
     tasks: Vec<NewTask>,
 }
 
-/// The tasks of an `atm task add --json-file`: a list of task objects, or `{"tasks": [...]}`, each read as a new task
-/// (a field of the wrong type refused, saying which and where in the file).
 fn read_entries(path: &str, cwd: &Path) -> Result<Vec<NewTask>> {
     let text = crate::option_file::read_option_file(cwd, "json-file", path)?;
     let shape: EntryFile = serde_json::from_str(&text).map_err(|_| {
@@ -141,8 +115,6 @@ fn read_entries(path: &str, cwd: &Path) -> Result<Vec<NewTask>> {
     entries.map_err(|e| Error::Invalid(format!("{path}: {e}")))
 }
 
-/// The type or priority `given` names among the project's `known` ones: one that can't be an ID is none of them, said
-/// with those there are, as an unknown one is.
 pub(super) fn known_id<T>(
     what: &str,
     given: &str,
@@ -158,11 +130,6 @@ pub(super) fn known_id<T>(
     })
 }
 
-/// The one task the options describe, with the project's vocabularies to name a type or priority that isn't one.
-///
-/// # Errors
-/// A sprint, release or component that isn't an ID of one, a type or priority that isn't one, a label, a file, a
-/// review mode or a collaborator that can't be one (exit code 2).
 fn entry(args: AddArgs, description: Option<String>, vocab: &Vocabulary) -> Result<NewTask> {
     let named = |items: Vec<String>| items.into_iter().map(BatchReference::Text).collect();
     let given = |o: Option<String>| o.filter(|v| !v.is_empty());
@@ -280,11 +247,8 @@ mod tests;
 /// `atm task note`'s arguments.
 #[derive(Debug, Args)]
 pub struct NoteArgs {
-    /// The task ID
     task_id: String,
-    /// The note text
     text: String,
-    /// Who writes it
     #[arg(long)]
     agent: Option<String>,
 }

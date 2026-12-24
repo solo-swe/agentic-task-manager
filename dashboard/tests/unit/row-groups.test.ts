@@ -12,8 +12,6 @@ import {
   withoutMachine,
 } from '../../src/lib/row-groups';
 
-// The page's remote projects: `<id>@<machine>`, in the machine's workspace `default` unless named `w:<id>@<machine>`;
-// the machine `home` said it runs macOS, `box` hasn't said
 const homeOf = (id: string): RemoteHome | undefined => {
   const match = /^(?:(\w+):)?(\w+)@(\w+)$/.exec(id);
   if (!match) return undefined;
@@ -81,7 +79,6 @@ describe('the rows a row moves among (ATM-1092)', () => {
 });
 
 describe('a row dropped (ATM-1092)', () => {
-  // Local a, b; box's x, y; home's p
   const homes = ['a', 'b', 'x@box', 'y@box', 'p@home'];
 
   it.each([

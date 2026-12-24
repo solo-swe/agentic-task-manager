@@ -1,7 +1,3 @@
-//! ATM-1131: a rewrite found as a round is added, on atm-vcs's fake repository. `base` adds a.md (1 2 3); the old
-//! branch has `o1` (ATM-1: line 2 is `two`); `n1` is the same change rebased onto `m` (a line put on top), and `o2`
-//! goes on from `o1` (no rewrite).
-
 use std::num::NonZeroU32;
 
 use atm_common::review::{ReviewHeader, ReviewId, ReviewRef, Status};
@@ -97,7 +93,6 @@ fn a_round_after_a_rebase_finds_the_rewrite_from_the_baseline() {
         })
         .collect();
     assert_eq!(pairs, [(id("o1"), Some(id("n1")))]);
-    // The old commit's line 2 is the new one's line 3
     let moved = found
         .moved(&atm_vcs::LineOrigin {
             commit: id("o1"),
@@ -117,7 +112,6 @@ fn no_rewrite_where_history_went_on_or_nothing_says_where_it_starts() {
             .unwrap()
             .is_none()
     };
-    // The branch went on from the last round, or stayed at it
     assert!(none(
         review(Some("base"), vec![commit_round(1, "o1")]),
         "o2"
@@ -126,9 +120,7 @@ fn no_rewrite_where_history_went_on_or_nothing_says_where_it_starts() {
         review(Some("base"), vec![commit_round(1, "o1")]),
         "o1"
     ));
-    // No baseline to pair from
     assert!(none(review(None, vec![commit_round(1, "o1")]), "n1"));
-    // The last round ends at no commit (the working copy), or there is none
     assert!(none(
         review(
             Some("base"),
@@ -142,11 +134,9 @@ fn no_rewrite_where_history_went_on_or_nothing_says_where_it_starts() {
         "n1"
     ));
     assert!(none(review(Some("base"), Vec::new()), "n1"));
-    // The last round's commits are a submodule's: its own history, never asked of the project's repository
     let mut in_submodule = commit_round(1, "o1");
     in_submodule.submodule = Some("lib".into());
     assert!(none(review(Some("base"), vec![in_submodule]), "n1"));
-    // The last round is the newest by number, whatever the order kept
     assert!(none(
         review(
             Some("base"),
@@ -163,7 +153,6 @@ fn the_hook_s_lines_are_two_full_ids_each_and_anything_after_is_left_out() {
     assert_eq!(pairs.len(), 2);
     assert_eq!((pairs[0].old.object(), pairs[0].new.object()), (&o1, &n1));
     assert_eq!(hook_pairs("").unwrap(), Vec::new());
-    // A line atm can't read refuses the whole input: one ID, a short ID, a name
     for line in [
         format!("{o1}"),
         format!("{o1} abc123"),
@@ -210,7 +199,6 @@ fn the_hook_s_rewrite_is_recorded_once_and_moves_the_chains() {
         again.applied.recording,
         atm_review::RewriteRecording::AlreadyRecorded
     );
-    // Nothing on the input: nothing recorded
     assert_eq!(
         record_hook_rewrite(&project, HistoryEdit::Amend, "\n").unwrap(),
         None

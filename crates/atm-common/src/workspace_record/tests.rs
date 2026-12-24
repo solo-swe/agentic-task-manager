@@ -1,6 +1,3 @@
-//! A workspace's file is config: it is written back as it was read, its projects added and taken in order, its remote
-//! projects grouped by machine, and its look given only where it is set and usable.
-
 use super::{LookField, WorkspaceListing, WorkspaceLook, WorkspaceRecord};
 use crate::{
     ConfigValues, Instant, MachineGroup, MachineId, ProjectEntry, ProjectId, RemoteEntry,
@@ -21,7 +18,6 @@ fn record(pairs: &[(&str, &str)]) -> WorkspaceRecord {
     WorkspaceRecord::from_config(&config(pairs))
 }
 
-/// What a reader that never writes sees of the file's `pairs`.
 fn listing(pairs: &[(&str, &str)]) -> WorkspaceListing {
     WorkspaceListing::from_config(&config(pairs))
 }
@@ -72,7 +68,6 @@ fn a_record_read_and_written_again_is_unchanged_with_what_atm_doesnt_know() {
     assert_eq!(ids(&read), ["b", "a"]);
 }
 
-/// An entry without a folder is no project: left out, and gone when the list is written
 #[test]
 fn an_entry_without_a_folder_is_no_project() {
     let read = record(&[
@@ -90,7 +85,6 @@ fn an_entry_without_a_folder_is_no_project() {
     );
 }
 
-/// A look key set is written in its place, and one unset is gone
 #[test]
 fn a_look_key_is_set_and_unset() {
     let mut read = record(&[("workspace.icon", "x"), ("workspace.color", "blue")]);
@@ -144,8 +138,6 @@ fn projects_are_added_last_found_by_their_folder_and_removed_keeping_the_order()
     assert_eq!(workspace.take(|_| false), []);
 }
 
-/// ATM-904: a project moves before another, or last; a move that changes nothing says so; one before itself, or of or
-/// before a project it doesn't list, is refused and moves nothing
 #[test]
 fn a_project_moves_before_another_or_last_and_a_move_it_cant_make_is_refused() {
     let mut workspace = WorkspaceRecord::empty();
@@ -345,7 +337,6 @@ fn remote_projects_are_grouped_by_machine_in_the_order_added() {
     );
 }
 
-/// ATM-1092: a remote project moves within its machine's group, the other machines' and the local projects untouched
 #[test]
 fn a_remote_project_moves_within_its_machines_group() {
     let named = |id: &str| {
@@ -401,8 +392,6 @@ fn a_remote_project_moves_within_its_machines_group() {
     }
 }
 
-/// What this atm can't read of the machines (an entry of a newer kind, a group without a machine's ID) is kept or left
-/// out, and a change of the local projects leaves them be
 #[test]
 fn remote_projects_keep_what_this_atm_cant_read() {
     let stored = config(&[
@@ -429,8 +418,6 @@ fn remote_projects_keep_what_this_atm_cant_read() {
     assert_eq!(no_id.machine_groups(), []);
 }
 
-/// A workspace's file from before the state folder was config is read leniently, to be moved: its entries without a
-/// folder left out; one without a list of projects is none
 #[test]
 fn a_json_file_is_read_to_be_moved() {
     let read: WorkspaceRecord = serde_json::from_str(

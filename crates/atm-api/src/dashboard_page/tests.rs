@@ -14,7 +14,6 @@ fn inline_scripts_are_found_and_those_with_a_source_skipped() {
     let page =
         b"<SCRIPT>a()</script><scripts></scripts><script src=x.js></script><script type=module>b</SCRIPT>";
     assert_eq!(inline_scripts(page), [&b"a()"[..], &b"b"[..]]);
-    // A tag never closed, or a script never ended: what came before it
     assert_eq!(inline_scripts(b"<script>a</script><script"), [&b"a"[..]]);
     assert_eq!(inline_scripts(b"<script>a</script><script>b"), [&b"a"[..]]);
     let policy = page_csp_with(
@@ -28,7 +27,6 @@ fn inline_scripts_are_found_and_those_with_a_source_skipped() {
     ));
 }
 
-/// `CompMD`'s part as its `cspFor` gives it for atm serve's bundle (`dashboard/build/compmd-csp.ts`)
 fn compmd_policy(server: &[(&str, &[&str])]) -> CompmdPolicy {
     CompmdPolicy {
         version: "1.0.0".into(),
@@ -44,7 +42,6 @@ fn compmd_policy(server: &[(&str, &[&str])]) -> CompmdPolicy {
 
 const BUNDLE: &str = "{origin}/assets/compmd/1.0.0/compmd/";
 
-/// The page's policy is atm's own, with each of `CompMD`'s sources on the page's own origin added once
 #[test]
 fn the_page_policy_is_atms_own_with_compmds_sources_on_its_origin() {
     let frames = format!("{BUNDLE}frames/");
@@ -71,8 +68,6 @@ fn the_page_policy_is_atms_own_with_compmds_sources_on_its_origin() {
     }
 }
 
-/// A `CompMD` that asks for more (a directive atm has none of) gets it; one that asks for less (no registry proxy)
-/// gets no more than it asks for, and atm's own part stays
 #[test]
 fn the_page_policy_follows_what_compmd_asks_for() {
     let more = compmd_policy(&[("frame-src", &[BUNDLE]), ("worker-src", &[BUNDLE])]);
@@ -94,7 +89,6 @@ fn the_page_policy_follows_what_compmd_asks_for() {
     );
 }
 
-/// The policy atm is built with reads as `CompMD`'s, and its frames are the bundle's alone
 #[test]
 fn the_embedded_compmd_policy_is_read() {
     let embedded = CompmdPolicy::embedded();
@@ -103,7 +97,6 @@ fn the_embedded_compmd_policy_is_read() {
     assert_eq!(embedded.server["frame-src"], [bundle]);
 }
 
-/// A policy file that doesn't read as one reads as none
 #[test]
 fn a_malformed_compmd_policy_reads_as_none() {
     for text in ["", "[]", r#"{"version": 1}"#] {

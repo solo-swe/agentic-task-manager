@@ -1,7 +1,3 @@
-//! A checked component read by what it is: its globs (none when the file gave none), the files they hold, and each
-//! field absent when the component doesn't have it; and changed by what a person sets on it, each change saying
-//! whether it was one.
-
 use serde_json::{Value, json};
 
 use super::Component;
@@ -20,7 +16,6 @@ fn component(stored: Value) -> Component {
     serde_json::from_value(stored).unwrap()
 }
 
-/// The component as the task file keeps it.
 fn entry(component: &Component) -> String {
     serde_json::to_string(component).unwrap()
 }
@@ -42,7 +37,6 @@ fn a_component_stores_its_paths_when_its_file_lists_them_or_it_was_given_some() 
     ] {
         assert!(component(stored.clone()).stores_paths(), "{stored}");
     }
-    // Paths that aren't a list read as none
     assert!(!component(json!({"id": "cli", "paths": 5})).stores_paths());
     let mut given = component(json!({"id": "cli"}));
     given.add_path("a/**");
@@ -102,7 +96,6 @@ fn a_component_is_written_in_its_fields_order() {
     }
 }
 
-/// A field of the wrong type reads as absent
 #[test]
 fn a_malformed_field_reads_as_absent() {
     let text = r#"{"id":"ui","label":7,"review":["async"],"paths":["a/**",3]}"#;
@@ -133,8 +126,6 @@ fn an_entry_without_a_component_id_is_no_component() {
     }
 }
 
-/// The field `name`, set by `set` to `first` then `second` (written as `written`) and removed, says each time whether
-/// that changed the component.
 fn check_setter<T: Clone>(
     name: &str,
     set: fn(&mut Component, Option<T>) -> bool,

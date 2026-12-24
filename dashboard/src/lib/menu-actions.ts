@@ -1,6 +1,3 @@
-// What each of the app's menu items does on the page (T-512): what the same control does now, the tabs' on the window's
-// tabs (T-514), Show Sidebar on the sidebar (T-515). Quit and New Window the app does itself, except in the menus the
-// page draws (Windows, Linux, T-513).
 import { inApp } from './api/http';
 import type { MenuAction, MenuState, SystemItem } from './api/menu';
 import { openUrl, reloadWindow } from './api/shell';
@@ -62,12 +59,9 @@ export interface PageActions {
 }
 
 export const pageActions: PageActions = {
-  // The tab's history: in the app, the active title-bar tab's own (ATM-694); in the browser, its tab's
   back: () => void goBack(),
   forward: () => void goForward(),
-  // In the app, through the app (ATM-584): the address is a route, which the app has no file for
   reload: () => void (inApp ? reloadWindow(() => location.reload()) : location.reload()),
-  // In the app, in the user's browser (T-551): the window opens no new tab itself
   open: (url) => void (inApp ? openUrl(url) : window.open(url, '_blank', 'noopener,noreferrer')),
   copy: (text) => navigator.clipboard.writeText(text),
   focusSearch: () => document.querySelector<HTMLInputElement>('#task-search')?.focus(),
@@ -100,7 +94,6 @@ export function runMenuAction(
     return;
   }
   switch (action.kind) {
-    // Pages of their own (ATM-964): About is a section of Settings
     case 'about':
       target.openSettings('about');
       return;
@@ -110,7 +103,6 @@ export function runMenuAction(
     case 'connect_agents':
       target.openDialog('agents');
       return;
-    // File ▸ Add to Inbox…, and the app's system-wide shortcut (ATM-1173)
     case 'quick_add':
       target.openDialog('quick-add');
       return;
@@ -130,7 +122,6 @@ export function runMenuAction(
       target.setIncludeArchived(!target.includeArchived);
       return;
     case 'toggle_sidebar':
-      // Project-focused has no sidebar to show (ATM-804)
       if (target.withSidebar) target.toggleSidebar();
       return;
     case 'find':
@@ -189,7 +180,6 @@ export function runMenuAction(
       tabs?.toWindow();
       return;
     default:
-      // Quit and New Window are the app's
       return;
   }
 }

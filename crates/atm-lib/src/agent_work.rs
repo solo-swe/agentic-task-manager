@@ -1,7 +1,3 @@
-//! A project's agent work as the Agents tab draws it (ATM-1231): each task that holds work, its graph node (what the
-//! page's filters and search read of its view, [`crate::task_graph`]) with its work by atm's one rule (ATM-721) and who
-//! finished it, the archive's apart. Not the tasks' whole records.
-
 use atm_common::{Actor, Result};
 use serde::Serialize;
 
@@ -47,7 +43,6 @@ pub fn agent_work(project: &Project) -> Result<AgentWork> {
     })
 }
 
-/// A view's work node; none for a task without work or an ID.
 fn work_node_of(view: &TaskView) -> Option<WorkNode> {
     Some(WorkNode {
         work: view.derived.work.clone()?,

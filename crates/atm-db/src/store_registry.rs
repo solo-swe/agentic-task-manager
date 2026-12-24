@@ -1,8 +1,3 @@
-//! The task stores atm can open, each by the key a project's configuration names it by (ATM-1181): an implementation
-//! registers a factory under its key, and [`StoreRegistry::open_store`] opens the one a project names, given the
-//! project's configuration, which the implementation alone reads (a file name, a database, a sync interval). The
-//! registry knows none of them: each front end's `main` registers those atm has (atm-lib's `register_known_stores`).
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 

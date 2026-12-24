@@ -1,5 +1,3 @@
-// In the atm app, ⌘-click, Ctrl-click or a middle click opens a task or a document in a new tab (T-515, left from
-// T-514), as a browser opens a link. One listener on the page decides (routes/+layout.svelte); this says where to.
 import { dashboardAddress, hrefOf, linkAt } from './compmd';
 import { docOf, withDoc } from './documents';
 import { withTask } from './routes';
@@ -13,9 +11,6 @@ export function newTabAddress(target: Element | null, address: string, page = lo
   const href = link ? hrefOf(link) : null;
   const doc = href ? docOf(href) : null;
   if (doc) return withDoc(address, doc);
-  // `#…` links are the text's own (a task's key): the text opens them. Another link to one of the dashboard's pages
-  // (a card's code review, ATM-788: the link's, never its card's task), resolved from the page shown: from its URL,
-  // not its origin, which WebKit makes opaque on the app's scheme
   const shown = new URL(address, page);
   const own = href && !href.startsWith('#') ? dashboardAddress(new URL(href, shown).href, shown.href) : null;
   if (own) return own;

@@ -1,7 +1,3 @@
-//! The inbox as its file keeps it (`{version, next, items}`, docs/inbox-design.md §2): the items in their order and
-//! the next free number. An [`Inbox`] is one that passed the inbox's checks, so every item of it has an ID and a known
-//! state. The archive of an inbox is one too.
-
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{INBOX_VERSION, InboxItem};
@@ -11,21 +7,18 @@ use crate::{Error, Result};
 /// A project's inbox, or the archive of one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Inbox {
-    /// The file format's version: none in a file from before versions.
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
     version: Option<u64>,
-    /// The next free number, as stored; none when the file gives none that is one.
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
     next: Option<u64>,
-    /// Its items, those that are objects; one in a checked inbox.
     #[serde(default, deserialize_with = "lenient_list")]
     items: Option<Vec<InboxItem>>,
 }
@@ -64,7 +57,6 @@ impl Inbox {
         Error::Invalid(format!("the inbox: {what}"))
     }
 
-    /// What its reading refused, first found first.
     fn check(&self) -> Result<()> {
         if let Some(version) = self.version.filter(|v| *v != INBOX_VERSION) {
             return Err(Self::refusal(&format!(

@@ -1,23 +1,3 @@
-//! The sidedb store (ADR-017, ATM-1081): a project's tasks as sidedb items, in a database of the clone
-//! (`store = sidedb`, `store.database`), synced by sidedb through a ref of its own (its name sidedb's, never read
-//! here), never in the working tree. One status per task, the same in every working copy and branch.
-//!
-//! The store keeps each item as what it is (a task, a sprint, a release, a status, the project's settings:
-//! [`record::ProjectItem`]). The rules read the record they always have, assembled from those
-//! ([`record::ProjectItems::record`]). A changed record is written back item by item, in one import: only the items
-//! whose value changed ([`record::ProjectItems::plan`]). The items are read once from the change feed, and again only
-//! from where it was left (its cursor), which is also the store's revision and what its subscription follows (atm-fs's
-//! [`feed`], as the review store's). Its schema is built from atm's JSON Schemas ([`schema`]).
-//!
-//! Each write is recorded by atm's actor ([`Store::write_as`]), or the clone's git user when there is none.
-//!
-//! It syncs on sidedb's own schedule (every interval, soon after a write), whose interval `store.sync_interval` sets;
-//! keys two clones gave alike while apart are settled before the next change ([`renumber`]).
-//!
-//! Both collections (ADR-019) are in the one database, a store opened on each: an item's `collection` field says whose
-//! it is, and a store writes only its own. A task's `from` is a link, which may reach the other collection (an inbox
-//! item's tasks are read from its other end). No archive (ATM-1083): finished tasks and decided items stay.
-
 pub mod clash;
 pub mod history;
 mod lazy;
@@ -45,7 +25,8 @@ use sidedb::{
     Items, LoroSqliteDatabase, Query, Repository, RepositoryOptions, Scalar, SearchQuery, Update,
 };
 
-/// The lines of one import, written whole or not at all.
+use atm_common::timings::phase;
+
 fn write_lines(db: &LoroSqliteDatabase, lines: &[ImportLine]) -> Result<Vec<sidedb::ItemId>> {
     import(db, lines).map_err(|e| failed(&e))
 }
@@ -62,17 +43,13 @@ use record::{ProjectItems, RecordContext};
 /// The database a project's items are kept in when its configuration names none (ADR-017 §2).
 pub const DEFAULT_DATABASE: &str = "atm";
 
-/// Why a project on sidedb has no archive, as the archive's commands say it.
 const NO_ARCHIVE: &str = "a project whose tasks are on sidedb needs no archive: finished tasks stay where they are, \
     and its lists come from sidedb's index";
 
-/// sidedb's error as atm's.
 fn failed(e: &sidedb::Error) -> Error {
     Error::failed(format!("the sidedb store: {e}"))
 }
 
-/// One collection's items as the store last read them, the record they make and its vocabulary: each collection keeps
-/// its own settings and statuses in the database (ADR-019), so each part is written back by its own plan.
 #[derive(Debug, Default)]
 struct CollectionItems {
     items: ProjectItems,
@@ -81,7 +58,6 @@ struct CollectionItems {
 }
 
 impl CollectionItems {
-    /// The record it holds, with its vocabulary.
     fn context(&self) -> RecordContext<'_> {
         RecordContext {
             record: &self.record,
@@ -90,8 +66,6 @@ impl CollectionItems {
     }
 }
 
-/// Every item as the store last read them from the change feed, each collection's apart, the one record of them all
-/// (ADR-020: each item saying its collection), and where the feed was left.
 #[derive(Debug, Default)]
 struct ItemSnapshot {
     tasks: CollectionItems,
@@ -101,7 +75,6 @@ struct ItemSnapshot {
 }
 
 impl ItemSnapshot {
-    /// The part of `collection`'s items.
     fn part(&self, collection: Collection) -> &CollectionItems {
         match collection {
             Collection::Tasks => &self.tasks,
@@ -116,8 +89,6 @@ impl ItemSnapshot {
         }
     }
 
-    /// The record the inbox's items hold. Without settings of its own yet (before its first write) it has the tasks'
-    /// format and key, as the JSON store's empty collection has (ADR-019).
     fn inbox_record(&self) -> ProjectRecord {
         let record = self.inbox.items.record();
         if self.inbox.items.settings().is_some() {
@@ -133,13 +104,13 @@ impl ItemSnapshot {
         ProjectRecord::of(info, record.tasks().to_vec())
     }
 
-    /// Read what the feed has after the cursor into the items, and the records again if any changed.
     fn refresh(&mut self, db: &LoroSqliteDatabase) -> Result<()> {
         let query = match self.cursor {
             Some(cursor) => ChangesQuery::new().since(cursor),
             None => ChangesQuery::new(),
         };
         let mut changed = self.cursor.is_none();
+        let feed = phase("sidedb read: the feed's changes, decoded");
         for update in db.changes(&query).map_err(|e| failed(&e))? {
             let update = update.map_err(|e| failed(&e))?;
             self.cursor = Some(update.cursor());
@@ -166,6 +137,8 @@ impl ItemSnapshot {
                 _ => {}
             }
         }
+        drop(feed);
+        let _records = phase("sidedb read: the records and vocabularies made");
         if changed {
             self.tasks.record = self.tasks.items.record();
             self.tasks.vocabulary = Vocabulary::of_record(&self.tasks.record)?;
@@ -182,13 +155,9 @@ impl ItemSnapshot {
 pub struct SidedbStore<R: Repository<Database = LoroSqliteDatabase>> {
     repo: R,
     database: DatabaseName,
-    /// The project's root, its task folder in it: none for a store in memory
     root: Option<PathBuf>,
-    /// Who its writes are by, once atm's actor is known: the repository's own author until then (the clone's git user)
     author: Option<Author>,
-    /// The replica's schedule the project's configuration sets: sidedb's own when none
     interval: Option<SyncInterval>,
-    /// The database's handle, writing as `author`
     db: OnceCell<Option<LoroSqliteDatabase>>,
     loaded: OnceCell<Result<ItemSnapshot>>,
 }
@@ -216,6 +185,7 @@ impl SidedbStore<GitRepository> {
             Error::Invalid("the configuration of a store `sidedb` says no root".into())
         })?;
         check_task_folder(&root, &root.join(TASK_DIR))?;
+        let _t = phase("sidedb open: the repository");
         let repo = GitRepository::open(&RepositoryOptions::new(&root)).map_err(|e| failed(&e))?;
         let database = DatabaseName::or(config.get(STORE_DATABASE_KEY), DEFAULT_DATABASE);
         let interval = SyncInterval::of(config, STORE_SYNC_INTERVAL_KEY);
@@ -245,14 +215,18 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         self
     }
 
-    /// The database, when it exists, writing as the store's author, its replica on the configured schedule.
     fn db(&self) -> Option<&LoroSqliteDatabase> {
         self.db
             .get_or_init(|| {
-                let db = self.repo.database(self.database.as_str()).ok()?;
-                // atm's latest schema (ATM-1229); a database that refuses it (one a later sidedb wrote, read and never
-                // written) stays at its version, readable, its search finding less
-                let _ = schema::upgrade(&db);
+                let db = {
+                    let _t = phase("sidedb open: the database");
+                    self.repo.database(self.database.as_str()).ok()?
+                };
+                {
+                    let _t = phase("sidedb open: the schema upgraded");
+                    let _ = schema::upgrade(&db);
+                }
+                let _t = phase("sidedb open: the schedule attached");
                 SyncInterval::schedule(self.interval, &db);
                 Some(match &self.author {
                     Some(author) => db.with_author(author.clone()),
@@ -272,7 +246,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
     fn read(&self) -> Result<&ItemSnapshot> {
         self.loaded
             .get_or_init(|| {
-                // Said with ATM_TIMINGS: the benchmark checks a page is served without it (ATM-1257)
                 let _reading = atm_common::timings::phase("sidedb: every item read");
                 let db = self.db().ok_or_else(|| self.no_data())?;
                 let mut snapshot = ItemSnapshot::default();
@@ -283,14 +256,10 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             .map_err(Clone::clone)
     }
 
-    /// The cursor after the latest change the database holds, asked of sidedb without reading an item (0.7's
-    /// `Database::cursor`, ATM-1257): a request's stamp costs microseconds, not a read of every task.
     fn latest_cursor(&self) -> Option<Cursor> {
         self.db()?.cursor().ok()
     }
 
-    /// Make the items hold `record`, each collection's part by its own plan (the tasks' first, which the inbox's links
-    /// may reach), when it changed.
     fn write(
         db: &LoroSqliteDatabase,
         snapshot: &ItemSnapshot,
@@ -307,8 +276,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         Ok(())
     }
 
-    /// Make `collection`'s items hold `record`: one import of the writes it needs, then the links to the items it
-    /// created. A link may reach the other collection's items.
     fn write_part(
         db: &LoroSqliteDatabase,
         snapshot: &ItemSnapshot,
@@ -325,22 +292,26 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             record,
             vocabulary: &vocabulary,
         };
-        let plan = part
-            .items
-            .plan(part.context(), after, &other.items.names())?;
-        // A plan of no writes imports nothing
-        let ids = write_lines(db, &plan.lines)?;
+        let plan = {
+            let _t = phase("sidedb write: planned");
+            part.items
+                .plan(part.context(), after, &other.items.names())?
+        };
+        let ids = {
+            let _t = phase("sidedb write: imported");
+            write_lines(db, &plan.lines)?
+        };
         let mut names = part.items.names();
         for (line, name) in &plan.created {
             if let Some(id) = ids.get(*line) {
                 names.insert(name.clone(), *id);
             }
         }
+        let _t = phase("sidedb write: links imported");
         write_lines(db, &record::link_lines(&plan.later_links, &names))?;
         Ok(())
     }
 
-    /// The tasks sidedb derives ready, of either collection, by the IDs atm knows them by.
     fn ready_ids(&self) -> Result<Vec<atm_common::TaskId>> {
         let snapshot = self.read()?;
         let db = self.db().ok_or_else(|| self.no_data())?;
@@ -348,7 +319,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             .items()
             .ids(&Query::kind(schema::TASK).eq("ready", true))
             .map_err(|e| failed(&e))?;
-        // No limit: the whole list on one page
         Ok(ids
             .entries
             .iter()
@@ -364,10 +334,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             .collect())
     }
 
-    /// The tasks of either collection whose searched fields match `text`, from sidedb's full-text index, best match
-    /// first: only tasks searched (`SearchQuery::kind`, ATM-1229, so a page holds its limit of them), every page of
-    /// matches read (sidedb counts none without reading them), a task met twice (a page moved by a write between two
-    /// reads) listed once.
     fn searched_ids(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
         let snapshot = self.read()?;
         let db = self.db().ok_or_else(|| self.no_data())?;
@@ -397,7 +363,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         }
     }
 
-    /// Every unsettled clash on a task of either collection, every page of them, by the task's ID.
     fn task_clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
         let snapshot = self.read()?;
         let db = self.db().ok_or_else(|| self.no_data())?;
@@ -422,8 +387,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         }
     }
 
-    /// Task `id`'s latest `limit` revisions, of either collection, newest first: one page of its item's history, a
-    /// revision more asked to tell whether there are older ones.
     fn revisions(
         &self,
         id: &atm_common::TaskId,
@@ -458,7 +421,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         ))
     }
 
-    /// Settle `id` with `value`: sidedb's own settle, as the store's author; the items read again after it.
     fn settle_clash(
         &mut self,
         id: &atm_common::clash::ClashId,
@@ -483,7 +445,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         settled
     }
 
-    /// Each sprint's counts by status kind, from its aggregates.
     fn counts(&self) -> Result<BTreeMap<atm_common::SprintId, KindCounts>> {
         let db = self.db().ok_or_else(|| self.no_data())?;
         let mut counts = BTreeMap::new();
@@ -521,7 +482,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
     }
 
     fn apply(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
-        // atm's read, change and write of the record, one at a time across processes, as the JSON store's
         let dir = self.root.as_ref().map(|root| root.join(TASK_DIR));
         let _lock = match dir {
             Some(dir) if dir.is_dir() => Some(lock::lock(&dir, None)?),
@@ -532,37 +492,54 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             _ => ItemSnapshot::default(),
         };
         let db = self.db().ok_or_else(|| self.no_data())?;
-        snapshot.refresh(db)?;
-        // Keys two clones gave alike while apart, settled before the change reads them (ADR-009), in each collection
-        for collection in Collection::ALL {
-            if let Some((settled, _)) = renumber::renumbered(&snapshot.part(collection).record) {
-                Self::write_part(db, &snapshot, collection, &settled)?;
-                snapshot.refresh(db)?;
+        {
+            let _t = phase("sidedb change: read the items");
+            snapshot.refresh(db)?;
+        }
+        {
+            let _t = phase("sidedb change: keys renumbered");
+            for collection in Collection::ALL {
+                if let Some((settled, _)) = renumber::renumbered(&snapshot.part(collection).record)
+                {
+                    Self::write_part(db, &snapshot, collection, &settled)?;
+                    snapshot.refresh(db)?;
+                }
             }
         }
-        let mut work = ChangeData::new(
-            snapshot.record.clone(),
-            self.here(),
-            atm_common::ByteCount::default(),
-            Box::new(|| Ok(ProjectRecord::new())),
-        );
-        change(&mut work)?;
+        let mut work = {
+            let _t = phase("sidedb change: the record copied");
+            ChangeData::new(
+                snapshot.record.clone(),
+                self.here(),
+                atm_common::ByteCount::default(),
+                Box::new(|| Ok(ProjectRecord::new())),
+            )
+        };
+        {
+            let _t = phase("sidedb change: atm's change");
+            change(&mut work)?;
+        }
         if work.changed_archive().is_some() {
             return Err(Error::failed(NO_ARCHIVE));
         }
         first_beats(&mut work.record);
-        if work.record != snapshot.record {
+        let differs = {
+            let _t = phase("sidedb change: compared");
+            work.record != snapshot.record
+        };
+        if differs {
+            let _t = phase("sidedb change: written");
             Self::write(db, &snapshot, &work.record)?;
         }
-        snapshot.refresh(db)?;
+        {
+            let _t = phase("sidedb change: read back");
+            snapshot.refresh(db)?;
+        }
         let _ = self.loaded.set(Ok(snapshot));
         work.take_deferred().map_or(Ok(()), Err)
     }
 }
 
-/// A heartbeat for each worker taken without one, at its take (ATM-1085): this store carries a worker's heartbeat to
-/// the other clones, so a loop there skips its task while it lives. Its worker's commands and its review watch renew it
-/// from then.
 fn first_beats(record: &mut ProjectRecord) {
     for task in record.tasks_mut() {
         if task.heartbeat().is_none()
@@ -589,7 +566,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         Ok(self.read()?.record.task(id))
     }
 
-    /// Not needed: finished tasks stay, and its lists come from sidedb's index (ADR-017 §2, ATM-1083).
     fn archive_support(&self) -> crate::ArchiveSupport {
         crate::ArchiveSupport::NotNeeded(NO_ARCHIVE)
     }
@@ -600,7 +576,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         )
     }
 
-    /// A sync now (sidedb's `sync_with` and `now`), when the database exists: none to sync without one.
     fn sync(&self) -> Result<()> {
         let Some(db) = self.db() else {
             return Ok(());
@@ -610,7 +585,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
             .map_err(|e| failed(&e))
     }
 
-    /// None: a project on sidedb keeps no archive (ADR-017 §2).
     fn get_archived_task(&self, _id: &atm_common::TaskId) -> Result<Option<&Task>> {
         Ok(None)
     }
@@ -627,7 +601,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         Ok(&self.read()?.record)
     }
 
-    /// Nothing measured: the database's size is sidedb's, and no archive hint applies.
     fn stored_size(&self) -> StoredSize {
         StoredSize::default()
     }
@@ -670,28 +643,23 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
             .and_then(crate::git::checked_out_branch)
     }
 
-    /// Supported: a task's status is the same on every branch (ADR-017 §2).
     fn task_branches(&self) -> crate::TaskBranchSupport {
         crate::TaskBranchSupport::Supported
     }
 
-    /// sidedb's query of its derived `ready`: no task loaded to answer it.
     fn ready_tasks(&self) -> Option<Result<Vec<atm_common::TaskId>>> {
         Some(self.ready_ids())
     }
 
-    /// sidedb's full-text index (ATM-1166): no task matched in memory.
     fn search(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
         self.searched_ids(text)
     }
 
-    /// sidedb's index, on the page lens's fields (ATM-1252), where it answers the page exactly.
     fn task_page(
         &self,
         query: &crate::page_query::TaskPageQuery,
     ) -> Option<Result<crate::page_query::TaskIdPage>> {
         let db = self.db()?;
-        // The collection's vocabulary, from its settings alone (ATM-1254), as a view of the collection has it
         let vocabulary = lazy::settings_record(db).and_then(|record| {
             Vocabulary::of_record(&crate::working::collection_record(
                 &record,
@@ -704,36 +672,27 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         }
     }
 
-    /// The settings' items alone (ATM-1254).
     fn settings_record(&self) -> Option<Result<ProjectRecord>> {
         Some(lazy::settings_record(self.db()?))
     }
 
-    /// By their indexed IDs (ATM-1254).
     fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Option<Result<Vec<Task>>> {
         Some(lazy::read_tasks(self.db()?, ids))
     }
 
-    /// By the fields naming a task, indexed by their elements (ATM-1254).
     fn tasks_naming(&self, id: &atm_common::TaskId) -> Option<Result<Vec<Task>>> {
         Some(lazy::tasks_naming(self.db()?, id))
     }
 
-    /// Each change sidedb records is by `author`, by name (ADR-017 §2): the handle is opened again as that author,
-    /// what was read kept.
     fn write_as(&mut self, author: &atm_common::Actor) {
         self.author = Some(Author::new(author.to_string()));
         self.db = OnceCell::new();
     }
 
-    /// Each sprint item's aggregates, one by status kind, kept by sidedb as its tasks change: of the tasks alone (an
-    /// inbox item is in no sprint, ADR-019's policy).
     fn sprint_counts(&self) -> Option<Result<BTreeMap<atm_common::SprintId, KindCounts>>> {
         Some(self.counts())
     }
 
-    /// The replica's record of its syncing, as sidedb keeps it in the database's file (read, never synced): none until
-    /// the database exists.
     fn sync_status(&self) -> Option<Result<SyncStatus>> {
         let db = self.db()?;
         Some(db.status().map_err(|e| failed(&e)).map(|shown| {
@@ -752,13 +711,10 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         }))
     }
 
-    /// sidedb's unsettled clashes on tasks (its ADR-010): those atm's rules settle (the status, the worker) are never
-    /// listed.
     fn clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
         self.task_clashes()
     }
 
-    /// sidedb's item history: one writer's changes close together may be one revision (the sidedb 0.4 spike)
     fn task_history(
         &self,
         id: &atm_common::TaskId,
@@ -775,8 +731,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         self.settle_clash(clash, value)
     }
 
-    /// A task file left in the task folder (ATM-1086): a clone that hadn't pulled the project's move to sidedb, its
-    /// changes in that file read by no one until it is carried over. Every command is refused until it is.
     fn problems(&self) -> Result<crate::interface::Problems> {
         use atm_common::PathText as _;
         let left = self
@@ -797,7 +751,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         })
     }
 
-    /// The task data's revision is the change feed's cursor after its latest change.
     fn stamp(&self) -> StoreStamp {
         StoreStamp {
             tasks: self
@@ -807,7 +760,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         }
     }
 
-    /// The change feed followed on a handle of its own, on a thread of its own, from its latest change on.
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         let Some(db) = self.repo.database(self.database.as_str()).ok() else {
             return Err(self.no_data());
@@ -815,7 +767,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         feed::subscribe(db, self.latest_cursor(), on_change, "atm-sidedb-feed")
     }
 
-    /// The store's own tasks: every working copy has the same.
     fn copy_tasks(&self, _folder: &str) -> Vec<Task> {
         self.list_tasks()
             .map(|tasks| tasks.into_iter().cloned().collect())

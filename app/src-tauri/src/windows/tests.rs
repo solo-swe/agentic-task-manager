@@ -1,5 +1,3 @@
-//! The app's windows on a mock app: the shell, titles, the window in front, new windows at a checked address, and the page's window commands.
-
 use super::*;
 
 #[test]
@@ -8,7 +6,6 @@ fn the_shell_is_the_platforms() {
     assert_eq!(shell.system_menu_bar, cfg!(target_os = "macos"));
     assert_eq!(shell.system_window_buttons, cfg!(target_os = "macos"));
     assert_eq!(shell.system_title_bar, cfg!(target_os = "windows"));
-    // The page draws the frame on Linux only
     assert_eq!(page_draws_frame(shell), cfg!(target_os = "linux"));
 }
 
@@ -19,11 +16,8 @@ fn the_page_draws_the_frame_only_when_the_system_draws_none_of_it() {
         system_window_buttons,
         system_title_bar,
     };
-    // Linux: nothing of the system's
     assert!(page_draws_frame(shell(false, false)));
-    // macOS: its buttons over the page
     assert!(!page_draws_frame(shell(true, false)));
-    // Windows: its title bar above the page
     assert!(!page_draws_frame(shell(false, true)));
     assert!(!page_draws_frame(shell(true, true)));
 }
@@ -34,15 +28,12 @@ fn a_title_has_no_control_characters_and_a_limit() {
     assert_eq!(title_of("a\nb\u{7}c"), "abc");
     assert_eq!(title_of(&"x".repeat(500)).chars().count(), MAX_TITLE);
     assert_eq!(title_of(""), "");
-    // At the limit it is whole, counted in characters, not bytes; control characters don't count towards it
     let at_limit = "ü".repeat(MAX_TITLE);
     assert_eq!(title_of(&at_limit), at_limit);
     assert_eq!(title_of(&format!("\n{at_limit}")), at_limit);
     assert_eq!(title_of(&format!("{at_limit}x")), at_limit);
 }
 
-/// A mock app with the app's state (its workspaces, of an atm of memory parts with nothing in it) and the given
-/// windows.
 fn app_with(windows: &[&str]) -> tauri::App<tauri::test::MockRuntime> {
     let app = tauri::test::mock_builder()
         .manage(AppState::new(
@@ -58,7 +49,6 @@ fn app_with(windows: &[&str]) -> tauri::App<tauri::test::MockRuntime> {
     app
 }
 
-/// The window in front is the one focused last while it is open, else `main`, else any; none without a window
 #[test]
 fn the_window_in_front_is_the_last_focused_still_open() {
     let front_of = |app: &tauri::App<tauri::test::MockRuntime>| {
@@ -79,7 +69,6 @@ fn the_window_in_front_is_the_last_focused_still_open() {
     assert_eq!(front_of(&others).as_deref(), Some("window-3"), "no main");
 }
 
-/// With the app's configuration, a new window is made from `main`'s, under its own label
 #[test]
 fn a_new_window_is_made_as_main_is_configured() {
     let app = tauri::test::mock_builder()
@@ -94,20 +83,17 @@ fn a_new_window_is_made_as_main_is_configured() {
     assert!(app.get_webview_window("window-1").is_some());
 }
 
-/// With no window open, a link or a second instance gets a new `main`
 #[test]
 fn with_no_window_open_main_is_made_again() {
     let app = app_with(&[]);
     let window = front_or_new(app.handle()).expect("a window");
     assert_eq!(window.label(), MAIN);
     assert!(app.get_webview_window(MAIN).is_some());
-    // Now there is one: it is the one in front, no other is made
     let again = front_or_new(app.handle()).expect("a window");
     assert_eq!(again.label(), MAIN);
     assert_eq!(app.webview_windows().len(), 1);
 }
 
-/// `open_window` checks its address before it makes anything; a page's address waits for the new window's page
 #[test]
 fn a_new_window_opens_at_a_checked_address_only() {
     let app = app_with(&[MAIN]);
@@ -135,11 +121,9 @@ fn a_new_window_opens_at_a_checked_address_only() {
             .as_deref(),
         Some("/projects/abc/list?task=T-1")
     );
-    // The refusals took no label
     assert_eq!(state.new_window_label(), "window-2");
 }
 
-/// The page's window buttons and title each reach its window; the shell is the platform's
 #[test]
 fn the_pages_window_commands_reach_its_window() {
     use tauri::async_runtime::block_on;

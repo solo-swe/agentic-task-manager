@@ -1,6 +1,3 @@
-//! A workspace made with its look (none left behind when the look is refused, a taken ID a conflict), changed in
-//! look and place, and what is refused (ATM-839, ATM-840, ATM-841).
-
 use atm_common::{Error, WorkspaceId};
 use serde_json::json;
 
@@ -21,7 +18,6 @@ fn new(id: &str, color: Option<&str>) -> NewWorkspace {
 fn a_workspace_is_made_with_its_look_or_without_one() {
     let home = TestDir::new();
     let workspaces = in_folder(home.path());
-    // Served in this order
     assert_eq!(
         json!(workspaces.create_with(&new("home", Some("green"))).unwrap()).to_string(),
         r#"{"workspace":"home","created":true,"name":"Home","icon":"house","color":"green"}"#
@@ -72,7 +68,6 @@ fn a_workspace_s_look_is_set_or_cleared_and_its_place_moved() {
             },
         )
         .unwrap();
-    // Not made here: no `created`; the order last
     assert_eq!(
         json!(moved).to_string(),
         r#"{"workspace":"home","name":"Home","icon":"house","order":["home","default"]}"#
@@ -85,12 +80,10 @@ fn a_workspace_s_look_is_set_or_cleared_and_its_place_moved() {
             .collect::<Vec<_>>(),
         ["home", "default"]
     );
-    // Only its place: to the end
     let place_only = WorkspaceChange {
         order: Some(WorkspaceOrder::default()),
         ..WorkspaceChange::default()
     };
-    // Its look untouched: none given
     assert_eq!(
         json!(workspaces.change(&home_id, &place_only).unwrap()),
         json!({"workspace": "home", "order": ["default", "home"]})
@@ -120,7 +113,6 @@ fn nothing_to_change_or_an_unknown_workspace_is_refused() {
         Error::NotFound("unknown workspace".into())
     );
     assert!(workspaces.edit(&nope, Some("N"), None, None).is_err());
-    // Its look alone: renamed, its place kept; a look that isn't one refused
     let renamed = workspaces.change(&home_id, &named).unwrap();
     assert_eq!(json!(renamed)["name"], "N");
     assert_eq!(json!(renamed).get("order"), None);

@@ -1,12 +1,3 @@
-//! The first task-keys migration (ADR-007 §6): a file from before task keys (format 1, tasks known by IDs like
-//! `T-527`) becomes format 2, tasks stored by UUID and shown by the project's key and a number (`ATM-527`).
-//!
-//! **The same in every clone.** Each clone and worktree migrates its own copy of the file, so a task's UUID can't be
-//! random: two branches would give one task two UUIDs, and the merge driver, which matches tasks by UUID, would see
-//! two tasks. A migrated task's UUID is a version-8 UUID made from the project's `meta.id` and the task's old ID
-//! (SHA-256), and its number comes from the old ID: the same file gives the same result everywhere. Tasks added later
-//! get random version-7 UUIDs (they exist on one branch first).
-
 use std::collections::{HashMap, HashSet};
 
 use atm_common::ids::{KEYS_FORMAT, suggested_key, valid_project_key};
@@ -41,10 +32,8 @@ pub fn migrated_uuid(project: &str, old_id: &str) -> String {
         .to_string()
 }
 
-/// `(prefix, number)` of an ID that ends in digits (`T-007`: `("T-", 7)`).
 fn split(id: &str) -> Option<(&str, u64)> {
     let (prefix, number) = id.split_at(id.trim_end_matches(|c: char| c.is_ascii_digit()).len());
-    // No digits parse as no number
     Some((prefix, number.parse().ok()?))
 }
 
@@ -68,7 +57,6 @@ fn old_ids(document: &Value) -> Vec<String> {
         .collect()
 }
 
-/// The prefix most of the IDs share (`T-`), the later one on a tie, as atm gave IDs from the last task's.
 fn common_prefix(ids: &[String]) -> Option<String> {
     let mut counts: HashMap<&str, (usize, usize)> = HashMap::new();
     for (i, id) in ids.iter().enumerate() {
@@ -84,8 +72,6 @@ fn common_prefix(ids: &[String]) -> Option<String> {
         .map(|(prefix, _)| prefix.to_string())
 }
 
-/// A list of task references (`dependencies`, `related`, a sprint report's lists) with old IDs replaced by UUIDs; an
-/// ID no task has is kept as it is (`atm doctor` reports it).
 fn rewrite_list(value: &mut Value, map: &HashMap<String, String>) {
     for item in value.as_array_mut().into_iter().flatten() {
         if let Some(uuid) = item.as_str().and_then(|s| map.get(s)) {
@@ -94,8 +80,6 @@ fn rewrite_list(value: &mut Value, map: &HashMap<String, String>) {
     }
 }
 
-/// The task with its new fields first (`id`, `number`, `aliases`), then the rest as it was; no `key_final` (ADR-009:
-/// keys are plain from creation).
 fn rekeyed(
     task: &Map<String, Value>,
     uuid: &str,
@@ -126,13 +110,8 @@ fn rekeyed(
     out
 }
 
-/// [`assign_numbers`]' result: `(number, keeps its old ID as an alias)` per task, the renumbered IDs, the next number.
 type Numbering = (Vec<(u64, bool)>, Vec<(String, u64)>, u64);
 
-/// The tasks' numbers, in `all`'s order, with whether each keeps its old ID as an alias: the ID's own digits where it
-/// has the file's `prefix` and the number is free, else the next number atm never gave (above the highest and
-/// `next_id`: a task since deleted may have had it, and an old commit may name it). Also the renumbered IDs and the
-/// next free number.
 fn assign_numbers(
     all: &[String],
     prefix: Option<&str>,
@@ -163,7 +142,6 @@ fn assign_numbers(
                     renumbered.push((id.clone(), n));
                     (n, true)
                 },
-                // T-527 finds ATM-527 through the earlier prefix; without one, the old ID must stay an alias
                 |n| (n, !has_history),
             )
         })
@@ -171,7 +149,6 @@ fn assign_numbers(
     (numbers, renumbered, next)
 }
 
-/// The sprints' reports' task lists, with old IDs as UUIDs.
 fn rewrite_reports(document: &mut Value, map: &HashMap<String, String>) {
     if let Some(sprints) = document
         .get_mut("meta")
@@ -188,7 +165,6 @@ fn rewrite_reports(document: &mut Value, map: &HashMap<String, String>) {
     }
 }
 
-/// The claims store, keyed by task and naming it in each entry, with old IDs as UUIDs (`hints` aren't tasks').
 fn rewrite_claims(claims: &mut Map<String, Value>, map: &HashMap<String, String>) {
     for section in ["claims", "completed", "waiting", "resolved"] {
         let Some(entries) = claims.get_mut(section).and_then(Value::as_object_mut) else {
@@ -209,7 +185,6 @@ fn rewrite_claims(claims: &mut Map<String, Value>, map: &HashMap<String, String>
     }
 }
 
-/// `meta` of the keys format: `format`, `key`, `key_history` with the old prefix, `next_number` (`next_id` goes).
 fn keyed_meta(meta: &mut Map<String, Value>, key: &str, old_prefix: Option<&str>, next: u64) {
     meta.shift_remove("next_id");
     meta.insert("format".into(), json!(KEYS_FORMAT));
@@ -235,9 +210,6 @@ fn keyed_meta(meta: &mut Map<String, Value>, key: &str, old_prefix: Option<&str>
     meta.insert("next_number".into(), json!(next));
 }
 
-/// Every task of `documents` (the task file, then the archive) rekeyed: its UUID, its number (`numbers`, in order),
-/// final, its old ID as an alias where `numbers` says, and its references as UUIDs. A repeated ID (a hand-edited file)
-/// can't share a UUID: the later ones get their own. How many tasks.
 fn rekey_tasks(
     documents: [&mut Value; 2],
     numbers: &[(u64, bool)],
@@ -308,7 +280,6 @@ pub fn to_keys_format(
     let archived_ids = old_ids(archive);
     let all: Vec<String> = working_ids.iter().chain(&archived_ids).cloned().collect();
     let prefix = common_prefix(&all);
-    // `T-` keeps working as an earlier key prefix (T-527 finds ATM-527); a prefix without the dash can't
     let old_prefix = prefix
         .as_deref()
         .and_then(|p| p.strip_suffix('-'))

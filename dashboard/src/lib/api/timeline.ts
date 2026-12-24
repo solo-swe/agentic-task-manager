@@ -1,7 +1,3 @@
-// A project's timeline (docs/timeline-design.md §4, ATM-817): its events in a window, as atm gathers them (ATM-816),
-// and All projects' (ATM-818), read as the other routes are (conditionally, by `ETag`), typed by atm's own types
-// (ATM-1200). A workspace's timeline may come from another machine's atm (ATM-1041), so what isn't one is left out
-// of it.
 import type { Bucket, ProjectsTimeline, ReleaseMark, SprintSpan, Timeline } from '$generated/api';
 import { allTimelineUrl, browserFetch, fetchFile, timelineUrl, type Fetch, type Validators } from './http';
 

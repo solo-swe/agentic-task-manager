@@ -1,6 +1,3 @@
-//! A field of a new task as an entry gives it, before it is read into its type: a text, a list, null, or another
-//! value kept as its JSON, which a refusal shows (`files 5: expected a text`).
-
 use std::fmt;
 
 use atm_common::quote::quoted;
@@ -12,12 +9,10 @@ pub(super) enum InputValue {
     Null,
     Text(String),
     List(Vec<InputValue>),
-    /// A number, a boolean or an object, as its JSON.
     Other(String),
 }
 
 impl InputValue {
-    /// Its JSON.
     pub(super) fn json(&self) -> String {
         match self {
             Self::Null => "null".to_owned(),
@@ -30,7 +25,6 @@ impl InputValue {
         }
     }
 
-    /// As a refusal shows it: a text quoted, anything else as its JSON.
     pub(super) fn shown(&self) -> String {
         match self {
             Self::Text(text) => quoted(text),
@@ -39,7 +33,6 @@ impl InputValue {
     }
 }
 
-/// `text` as a JSON string.
 fn json_text(text: &str) -> String {
     serde_json::to_string(text).unwrap_or_default()
 }

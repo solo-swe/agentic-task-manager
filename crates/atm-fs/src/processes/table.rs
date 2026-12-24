@@ -1,5 +1,3 @@
-//! The system's process table, as sysinfo reads it: one process at a time, only what is asked of it refreshed.
-
 use atm_common::{CommandLine, Instant};
 use sysinfo::{
     Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, Signal, System, UpdateKind,

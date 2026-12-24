@@ -13,7 +13,6 @@ async function openKanban(
   tasksServer: Parameters<typeof openDashboard>[1],
   data: Parameters<typeof openDashboard>[2],
 ) {
-  // Next up is atm's answer, from the project's summary in api/projects (T-321)
   await openDashboard(page, tasksServer.withAtmSummary(), data);
   await openView(page, 'kanban');
   await expect(page.locator('#kanban')).toBeVisible();
@@ -39,11 +38,8 @@ test.describe('Kanban board', () => {
 
   test('cards are ordered like the loop works', async ({ page, tasksServer }) => {
     await openKanban(page, tasksServer, 'kanban');
-    // Todo: ready first (by priority, then ID; phases no longer count), then waiting
     expect(await cardIds(page, 'todo')).toEqual(['T-028', 'T-029', 'T-032', 'T-030', 'T-031', 'T-033']);
-    // In progress: most recently started first
     expect(await cardIds(page, 'in_progress')).toEqual(['T-027', 'T-025', 'T-026']);
-    // Done: most recently completed first
     expect((await cardIds(page, 'done')).slice(0, 3)).toEqual(['T-024', 'T-023', 'T-022']);
     expect(await cardIds(page, 'blocked')).toEqual(['T-035', 'T-034']);
   });
@@ -53,7 +49,6 @@ test.describe('Kanban board', () => {
     tasksServer,
   }) => {
     const tasks = loadFixture('kanban').tasks;
-    // A linked worktree's copies come as views, with atm's derived values from that worktree (T-387)
     const view = (task: Record<string, unknown>, kind: string) => ({
       task,
       derived: { kind, ready: kind === 'todo', waiting_for: [], priority: 'P2', archived: false },
@@ -69,11 +64,10 @@ test.describe('Kanban board', () => {
         main: false,
         tasks: [
           copy('T-029', 'active', { status: 'in_progress', started_at: '2026-01-02T00:00:00Z' }),
-          copy('T-027', 'done', { status: 'done', completed_at: '2026-04-05T00:00:00Z' }), // the newest: shown first
-          copy('T-024', 'todo', { status: 'todo' }), // behind the main worktree: not shown
+          copy('T-027', 'done', { status: 'done', completed_at: '2026-04-05T00:00:00Z' }),
+          copy('T-024', 'todo', { status: 'todo' }),
           view(onlyHere, 'todo'),
         ],
-        // Which copies the board shows from here, as atm ranks them (ATM-724): not T-024, behind main's
         shown: ['T-027', 'T-029', 'T-099'],
       },
     ]);
@@ -81,20 +75,17 @@ test.describe('Kanban board', () => {
     await expect(column(page, 'in_progress').locator('.kanban-card[data-id="T-029"]')).toBeVisible();
     await expect(column(page, 'done').locator('.kanban-card[data-id="T-027"]')).toBeVisible();
     await expect(column(page, 'todo').locator('.kanban-card[data-id="T-099"]')).toBeVisible();
-    // Ready as atm says it in that worktree
     await expect(card(page, 'T-099').locator('.kanban-readiness')).toHaveText('Ready');
     for (const id of ['T-029', 'T-027', 'T-099']) {
       await expect(card(page, id).locator('.branch-chip')).toHaveText('agent-2');
     }
     await expect(card(page, 'T-024').locator('.branch-chip')).toHaveCount(0);
     await expect(column(page, 'done').locator('.kanban-card[data-id="T-024"]')).toBeVisible();
-    // Paged (ATM-1242): atm's pages hold each task from where it got furthest
     expect(tasksServer.listRequests.length).toBeGreaterThan(0);
     await card(page, 'T-027').click();
     await expect(page.locator('#detail-overlay.open .branch-chip')).toHaveText('agent-2');
     await page.keyboard.press('Escape');
 
-    // The branch merged and its worktree was removed: the board shows the main worktree's tasks again
     tasksServer.worktrees([{ path: '/projects/fixture', branch: 'main', main: true }]);
     await page.locator('#reload-btn').click();
     await expect(page.locator('.branch-chip')).toHaveCount(0);
@@ -106,7 +97,6 @@ test.describe('Kanban board', () => {
     page,
     tasksServer,
   }) => {
-    // As atm serves a sidedb project's worktrees: listed, but no copy differs from main's, as all are the one database
     tasksServer.onSidedb().worktrees([
       { path: '/projects/fixture', branch: 'main', main: true },
       { path: '/projects/fixture-2', branch: 'agent-2', main: false, tasks: [], shown: [] },
@@ -114,7 +104,6 @@ test.describe('Kanban board', () => {
     ]);
     await openKanban(page, tasksServer, 'kanban');
     await expect(column(page, 'todo').locator('.kanban-card[data-id="T-029"]')).toBeVisible();
-    // Each task once: no worktree adds a copy
     const ids = await page.locator('.kanban-card').evaluateAll((cards) => cards.map((c) => c.getAttribute('data-id')));
     expect(ids.length).toBeGreaterThan(0);
     expect(new Set(ids).size).toBe(ids.length);
@@ -173,7 +162,6 @@ test.describe('Kanban board', () => {
       'Other',
     ]);
     expect(await cardIds(page, 'awaiting_user')).toEqual(['T-025']);
-    // blocked is no longer one of its statuses: those tasks show under Other
     expect(await cardIds(page, 'other')).toContain('T-035');
   });
 
@@ -209,13 +197,11 @@ test.describe('Kanban board', () => {
     await card(page, 'T-030').click();
     await expect(page.locator('#detail-panel h3')).toHaveText('T-030 Waiting on work in progress');
     await page.keyboard.press('Escape');
-    // The card's one stop for the keyboard is its link (ATM-698)
     await card(page, 'T-025').locator('.card-link').focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('#detail-panel h3')).toHaveText('T-025 Build the board');
   });
 
-  // ATM-698: a card is a real link to its details, for Copy Link and a new tab; a plain click still opens them here
   test('a card is a link to its details: its address the page’s with ?task=, a plain click in place', async ({
     page,
     tasksServer,
@@ -223,14 +209,12 @@ test.describe('Kanban board', () => {
     await openKanban(page, tasksServer, 'kanban');
     const link = card(page, 'T-025').locator('a.card-link');
     await expect(link).toHaveAttribute('href', /^\/projects\/[^/?]+(\/kanban)?\?(.*&)?task=T-025$/);
-    // A click anywhere on the card is the link's (it covers the card), and opens the details here
     const before = await page.evaluate(() => history.length);
     await card(page, 'T-025').click({ position: { x: 8, y: 8 } });
     await expect(page.locator('#detail-panel h3')).toHaveText('T-025 Build the board');
     expect(await page.evaluate(() => history.length)).toBe(before + 1);
   });
 
-  // ATM-619: a card in review shows its code review, a link that opens it from the board, not the task
   test('a card in review links to its code review: Enter or a click opens it; ⌘-click a tab of its own', async ({
     page,
     tasksServer,
@@ -254,15 +238,12 @@ test.describe('Kanban board', () => {
     await expect.poll(() => new URL(tab.url()).pathname).toBe(`${reviews}/CR-2`);
     await tab.close();
     await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
-    // Enter on the link (in the card's tab order) opens the review, not the task's details
     await link.focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => new URL(page.url()).pathname).toBe(`${reviews}/CR-2`);
     expect(new URL(page.url()).searchParams.get('task')).toBeNull();
   });
 
-  // ATM-621: the badge says where the review stands, from the task's own view (atm serves each review's status with
-  // its tasks): waiting, then approved after the next refresh; the details say it too
   test('a card’s code review badge says the review’s status, and follows its decision on the next refresh', async ({
     page,
     tasksServer,
@@ -280,19 +261,15 @@ test.describe('Kanban board', () => {
     const status = card(page, 'T-004').locator('.card-review .review-link-status');
     await expect(status).toHaveText('Waiting for review');
     await expect(status).toHaveAttribute('data-status', 'waiting');
-    // Approved: the views change (their stamp has the reviews' files), and atm telling of the change shows it
     tasksServer.reviewStatuses = { u2: 'approved' };
     await expect.poll(() => tasksServer.waitsForChanges).toBeGreaterThan(0);
     tasksServer.use({ ...data, meta: { ...data.meta, refreshed: 1 } }).changed();
     await expect(status).toHaveText('Approved');
     await expect(status).toHaveAttribute('data-status', 'approved');
-    // The details say it too
     await card(page, 'T-004').locator('.kanban-card-name').click();
     await expect(page.locator('#detail-review .review-link-status')).toHaveText('Approved');
   });
 
-  // Hakan: on a narrow card the badge broke inside its parts, "CR-" over "79", "Waiting for" over "review". It wraps
-  // between them now, each kept on one line, and stays inside the card
   test('a narrow card’s code review badge wraps between its parts, never inside one', async ({ page, tasksServer }) => {
     const data = loadFixture('standard');
     Object.assign(
@@ -337,7 +314,6 @@ test.describe('Kanban board', () => {
     await expect(column(page, 'done').locator('.kanban-card')).toHaveCount(20);
   });
 
-  // @webkit: the app's engine (Hakan: in the app, the regular themes' board scrolled as a whole, with a scrollbar)
   test('columns reach down to the status bar and scroll inside; the page itself never scrolls (T-237, T-262) @webkit', async ({
     page,
     tasksServer,
@@ -346,12 +322,9 @@ test.describe('Kanban board', () => {
       await page.setViewportSize({ width: 1280, height });
       await openKanban(page, tasksServer, 'kanban');
       const done = column(page, 'done');
-      // "Show all" is remembered: only the first round has the button
       const showAll = done.getByRole('button', { name: /Show all/ });
       if (await showAll.count()) await showAll.click();
-      // One scrollbar at most: the page is exactly the window's height
       expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(height);
-      // The board doesn't scroll as a whole: its columns fit it, each scrolling inside (without a scrollbar)
       const board = page.locator('.kanban-board');
       expect(await board.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
       const footer = (await page.locator('footer').boundingBox())!;
@@ -372,14 +345,11 @@ test.describe('Kanban board', () => {
     const done = column(page, 'done');
     await done.getByRole('button', { name: /Show all/ }).click();
     const cards = done.locator('.kanban-cards');
-    // Reaching the button scrolled the column down: back to the top
     await cards.evaluate((el) => (el.scrollTop = 0));
-    // No scrollbar takes room: the scroller is as wide inside as it is outside
     expect(await cards.evaluate((el) => (el as HTMLElement).offsetWidth - el.clientWidth)).toBe(0);
     await expect(done.locator('.kanban-more.top')).toHaveCount(0);
     await expect(done.locator('.kanban-more.bottom')).toHaveText(/^▼ \d+ more$/);
 
-    // The wheel scrolls the column, not the page
     const box = (await cards.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(0, 400);
@@ -387,14 +357,12 @@ test.describe('Kanban board', () => {
     expect(await page.evaluate(() => scrollY)).toBe(0);
     await expect(done.locator('.kanban-more.top')).toHaveText(/^▲ \d+ more$/);
 
-    // At the end, nothing below; a hint scrolls a page back up
     await cards.evaluate((el) => (el.scrollTop = el.scrollHeight));
     await expect(done.locator('.kanban-more.bottom')).toHaveCount(0);
     const before = await cards.evaluate((el) => el.scrollTop);
     await done.locator('.kanban-more.top').click();
     await expect.poll(() => cards.evaluate((el) => el.scrollTop)).toBeLessThan(before);
 
-    // A short column shows neither
     await expect(column(page, 'in_progress').locator('.kanban-more')).toHaveCount(0);
   });
 
@@ -405,12 +373,10 @@ test.describe('Kanban board', () => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await openKanban(page, tasksServer, 'kanban');
     await page.locator('#kanban-group-by-sprint').check();
-    // Each lane's cards come from atm once it is on screen (ATM-1236): measured once they are there
     await expect(page.locator('.kanban-lane .kanban-card').first()).toBeVisible();
     const kanban = page.locator('#kanban');
     await expect.poll(() => kanban.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(720);
-    // Columns are as long as their cards: nothing is cut off inside a lane
     await expect(page.locator('.kanban-more')).toHaveCount(0);
   });
 
@@ -424,7 +390,6 @@ test.describe('Kanban board', () => {
     data.tasks.find((t) => t.id === id)!.labels = labels;
     await openKanban(page, tasksServer, data);
 
-    // One line of chips, not three, and inside the card
     const row = (await card(page, id).locator('.label-chips').boundingBox())!;
     const box = (await card(page, id).boundingBox())!;
     expect(row.height).toBeLessThan(24);
@@ -439,7 +404,7 @@ test.describe('Kanban board', () => {
     await more.click();
     await expect(page.locator('#detail-overlay.open')).toHaveCount(0);
     await page.mouse.move(0, 0);
-    await expect(page.locator('.label-popover')).toBeVisible(); // pinned
+    await expect(page.locator('.label-popover')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.locator('.label-popover')).toHaveCount(0);
   });
@@ -466,7 +431,6 @@ test.describe('Kanban board', () => {
   }) => {
     await openKanban(page, tasksServer, 'kanban');
     const progress = page.locator('#scope-bar .sprint-progress');
-    // 24 done of 36 that count (6 + 3 + 2 + 24 + 1); the 2 skipped are apart. No ring of its own on the board
     await expect(progress).toHaveText('24 of 36 done');
     await expect(page.locator('#kanban-completion')).toHaveCount(0);
     await openFilters(page);
@@ -479,8 +443,6 @@ test.describe('Kanban board', () => {
   });
 });
 
-// ATM-788 (IN-6, IN-7): a card's CR link is a link to the review: ⌘-click (Ctrl elsewhere) opens the review in a new
-// tab, a right-click in the app offers the review's link menu; a plain click still opens it here. Never the card's task
 test.describe('Kanban: a card’s code review link', () => {
   const withReview = () => {
     const data = loadFixture('standard');
@@ -508,7 +470,6 @@ test.describe('Kanban: a card’s code review link', () => {
     await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
   });
 
-  // Tab-focused: project-focused opens its own project's review in its tab (ATM-892, app.spec)
   test('in the app: ⌘-click opens the review in a tab of its own; right-click, the review’s link menu', async ({
     page,
     tasksServer,
@@ -518,9 +479,7 @@ test.describe('Kanban: a card’s code review link', () => {
     tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
     await page.goto('/');
     await expect(page.locator('#panel-kanban')).toBeVisible();
-    // The Open section's tabs: the Projects rows are tabs too (ATM-904)
     const tabs = page.locator('#app-sidebar-open [role="tab"]');
-    // A tab's name is its label's (aria-labelledby)
     const named = (n: number) => tabs.nth(n - 1);
     await link(page).click({ modifiers: [modifier] });
     await expect(tabs).toHaveCount(2);
@@ -534,7 +493,6 @@ test.describe('Kanban: a card’s code review link', () => {
       'Open in New Window',
       'Copy Link',
     ]);
-    // The review is open in a tab already: that tab is shown, no second one (ATM-1118)
     await menu.locator('[data-item="open-tab"]').click();
     await expect(tabs).toHaveCount(2);
     await expect(named(2)).toHaveAttribute('aria-selected', 'true');
@@ -574,7 +532,6 @@ test.describe('Kanban: group by sprint', () => {
     await expect(
       page.locator('.kanban-lane[data-sprint="Phase 1"] .kanban-column[data-status="todo"] .kanban-card'),
     ).toHaveCount(3);
-    // A lane names its sprint, so its cards don't
     await expect(page.locator('.kanban-card-sprint')).toHaveCount(0);
 
     await page.reload();
@@ -587,7 +544,6 @@ test.describe('Kanban: group by sprint', () => {
     page,
     tasksServer,
   }) => {
-    // It opens on the active sprint: one sprint, so cards don't name it, and no grouping to offer (T-323)
     await openKanban(page, tasksServer, 'sprints');
     await expect(page.locator('.kanban-card-sprint')).toHaveCount(0);
     await expect(page.locator('#kanban-group-by-sprint')).toHaveCount(0);
@@ -596,7 +552,6 @@ test.describe('Kanban: group by sprint', () => {
     await expect(card(page, 'T-002').locator('.kanban-card-sprint')).toHaveText('Ada Lovelace');
     await expect(card(page, 'T-005').locator('.kanban-card-sprint')).toHaveText('Backlog');
 
-    // The Filters popover closed, as it would be before reaching what it lies over
     await closeFilters(page);
     await page.locator('#kanban-group-by-sprint').check();
     expect(await lanes(page).evaluateAll((all) => all.map((lane) => (lane as HTMLElement).dataset.sprint))).toEqual([
@@ -613,7 +568,6 @@ test.describe('Kanban: group by sprint', () => {
 
   test('a view saved before sprints keeps its grouping', async ({ page, tasksServer }) => {
     await openKanban(page, tasksServer, 'kanban');
-    // The tab's view (ATM-894: the window's session), as an older page wrote it
     await page.evaluate(() => {
       for (const key of Object.keys(sessionStorage).filter((k) => k.startsWith('atm-dashboard:tab-view:'))) {
         const view = JSON.parse(sessionStorage.getItem(key)!);

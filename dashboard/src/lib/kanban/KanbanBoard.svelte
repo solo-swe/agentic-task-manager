@@ -13,28 +13,18 @@
   import SprintMarker from '../progress/SprintMarker.svelte';
   import ViewsHeld from '../ui/ViewsHeld.svelte';
 
-  // The board loads only what it shows (ATM-1236): each column asks atm for its own query (the filters on, its status,
-  // its order), a page at a time, more as it scrolls, its count atm's; grouped by sprint, each lane's columns are asked
-  // once the lane is on screen. A change atm tells of (a card moved) asks every column shown again. The source is
-  // driven by the view panel (shell/ViewPanel.svelte).
   const showAllDone = $derived(dashboard.view.kanbanShowAllDone);
-  // Both options are part of the project's saved view (dashboard state); the scope bar holds them (T-323), and
-  // grouping applies only where the board shows more than one sprint
   const groupBySprint = $derived(
     dashboard.view.kanbanGroupBySprint && (dashboard.scope.kind === 'all' || dashboard.scope.kind === 'several'),
   );
   const showSkipped = $derived(dashboard.view.kanbanShowSkipped);
-  // Pages are asked for only while the board is shown: its tab, or `asked` where a page shows it as its own (the
-  // inbox's, ATM-1240); of a remote project's atm only once it is known to page (`dashboard.viewsFit`, ATM-1243)
   let { asked }: { asked?: boolean } = $props();
   const asking = $derived(dashboard.viewsFit === 'compatible' && (asked ?? dashboard.tab === 'kanban'));
   const facets = $derived(shownFacets(listSource.facets, dashboard.includeArchived));
   const selectedSprints = $derived(
     sprintsSelected(sprintSelection(dashboard.view.filters.sprint, dashboard.sprints), dashboard.sprints),
   );
-  // Cards name their sprint only when the board shows more than one (SR-7.3); a lane names its own
   const showSprint = $derived(!groupBySprint && severalSprints(facets, selectedSprints));
-  // A closed sprint's board is mostly Done (T-323): its empty columns fold so the cards get the width
   const foldEmpty = $derived(dashboard.scope.kind === 'sprint' && dashboard.scope.sprint.state === 'closed');
   const laneColor = (index: number) => (index < 0 ? 'var(--text-muted)' : phaseColor(index));
 
@@ -44,9 +34,7 @@
     vocab: dashboard.vocab,
     reviews: featureOn(customization.value, 'reviews'),
   });
-  // Next up is atm's own answer (T-321): the open project's summary, which every poll reloads with the tasks
   const nextUp = $derived(dashboard.projects.find((p) => p.id === dashboard.projectId)?.summary?.next?.[0]?.id ?? null);
-  // The statuses some task has (the tally's), and those the filters keep but the status filter (its facet's)
   const used = $derived(
     new Set(
       [dashboard.tally?.working, ...(dashboard.includeArchived ? [dashboard.tally?.archived] : [])].flatMap(
@@ -57,20 +45,16 @@
   const kept = $derived(new Set(facets.flatMap((f) => f.status.values.map((u) => u.value))));
   const columns = $derived(boardColumns(used, kept, options));
 
-  /** The columns of the board (a lane's, `lane` its sprint), each with its pages, its cards and its count */
   function pagedColumns(defs: BoardColumn[], lane?: string): PagedColumn[] {
     const query = listSource.query;
     return defs.map((def) => {
       const asked = query ? columnQuery(query, def, lane) : null;
       const key = `board:${lane ?? ''}:${def.id}`;
-      // The pages it has first, so that a switch of tab, which only changes `asking`, doesn't draw the board again;
-      // hidden, it asks for none
       const pages = !asked ? null : (listSource.made(key) ?? (asking ? listSource.pagesOf(key, asked) : null));
       return { ...def, cards: columnCards(pages?.tasks ?? [], def.kind, nextUp), count: pages?.total ?? 0, pages };
     });
   }
 
-  // The lanes: the sprints holding tasks the filters keep, in the project's order, the backlog last (FR-3.7, SR-7.3)
   const laneOrder = $derived([...dashboard.sprints.sprints.map((s) => s.id), BACKLOG]);
   const lanes = $derived(
     groupBySprint
@@ -79,7 +63,6 @@
         )
       : [],
   );
-  // Lanes on screen, whose columns are asked for
   const seen = new SvelteSet<string>();
   const laneIndex = (key: string) => dashboard.sprints.sprints.findIndex((s) => s.id === key);
 </script>

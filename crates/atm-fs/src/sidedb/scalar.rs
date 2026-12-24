@@ -1,8 +1,3 @@
-//! Typed values and sidedb's (ATM-1187): a record's fields are serialized straight to sidedb's [`Scalar`]s and read
-//! back from them, with nothing between. The data model is JSON's, as atm's records have it: a number keeps its kind
-//! (an integer stays one), a list and an object are kept whole, a float that isn't finite reads as nothing, and an
-//! enum's variant is its name (with its value, an object of one field).
-
 use std::collections::BTreeMap;
 use std::fmt::Display;
 
@@ -76,31 +71,25 @@ pub fn field_scalar(value: &sidedb::Value) -> Scalar {
     }
 }
 
-/// Serializes a value into a [`Scalar`].
 struct ScalarSerializer;
 
-/// A list being serialized.
 struct ListBuilder(Vec<Scalar>);
 
-/// A map (or a struct) being serialized, and the key of the value that comes next.
 #[derive(Default)]
 struct MapBuilder {
     map: BTreeMap<String, Scalar>,
     key: Option<String>,
 }
 
-/// An enum's variant with a value being serialized: its name, and the list or the object it holds.
 struct VariantBuilder<T> {
     name: &'static str,
     value: T,
 }
 
-/// An enum's variant with its value, as JSON has it: an object of one field.
 fn variant(name: &str, value: Scalar) -> Scalar {
     Scalar::Map(BTreeMap::from([(name.to_owned(), value)]))
 }
 
-/// A map's key: a text as it is, a number or a boolean as its text.
 fn key_of(key: Scalar) -> Result<String, ScalarError> {
     match key {
         Scalar::String(text) => Ok(text),
@@ -390,11 +379,9 @@ impl ser::SerializeStructVariant for VariantBuilder<BTreeMap<String, Scalar>> {
     }
 }
 
-/// Reads a value from a [`Scalar`].
 #[derive(Clone, Copy)]
 struct ScalarDeserializer<'a>(&'a Scalar);
 
-/// What a scalar is, as serde's messages name a value of the wrong type.
 fn unexpected(scalar: &Scalar) -> Unexpected<'_> {
     match scalar {
         Scalar::Null => Unexpected::Unit,
@@ -492,7 +479,6 @@ impl<'de> de::Deserializer<'de> for ScalarDeserializer<'_> {
     }
 }
 
-/// An enum's variant with its value: an object of one field, its name the variant's.
 struct VariantDeserializer<'a> {
     name: &'a str,
     value: &'a Scalar,

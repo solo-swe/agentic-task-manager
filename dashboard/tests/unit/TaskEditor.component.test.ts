@@ -9,8 +9,6 @@ import standard from '../fixtures/standard.json';
 import { fixtureTask, loadIntoDashboard } from './components.helpers';
 import { shown } from './task-detail.fakes';
 
-// The details' Edit mode (ATM-1171), rendered: its fields from the task, the form it sends (the API module stubbed:
-// its own tests and atm's routes have the rest), what it does with atm's answer, and the details' Edit button
 const fakes = vi.hoisted(() => ({
   sent: [] as unknown[][],
   answer: { ok: true, body: {} } as { ok: true; body: object } | { ok: false; message: string },
@@ -22,7 +20,6 @@ vi.mock('../../src/lib/compmd', async (actual) => ({
   ...(await actual()),
   loadCompmd: (await import('./compmd.helpers')).realCompmd,
 }));
-// The task as atm answers it (ATM-1222), from what the test loaded
 vi.mock('../../src/lib/task-detail', async (actual) => ({
   ...(await actual()),
   loadTaskDetail: (await import('./task-detail.fakes')).fromLoaded,
@@ -33,7 +30,6 @@ const T5 = (): Task => fixtureTask('T-005');
 function editor(task: Task, collection: 'tasks' | 'inbox' = 'tasks') {
   const onsaved = vi.fn();
   const oncancel = vi.fn();
-  // A task it links reads by its ID, as before task keys (the details give atm's key: DetailPanel's tests)
   const result = render(TaskEditor, { task, collection, refLabel: (id: string) => id, onsaved, oncancel });
   const field = <T extends HTMLElement>(id: string) => result.container.querySelector<T>(`#${id}`)!;
   return { ...result, onsaved, oncancel, field };

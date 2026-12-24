@@ -1,11 +1,3 @@
-//! The machines the app reaches remote projects on (docs/remote-projects-design.md §2.1; `machines.conf` in the state
-//! folder, beside the workspaces): what the user typed to reach each one, never a credential or a host key (those stay
-//! with `ssh` and corridor's known-hosts file).
-//!
-//! A machine's `host`, `user` and `port` reach `ssh` as separate arguments, so each is checked where it comes in (the
-//! user's entry, the stored file) and held as its type after: none can be read as one of `ssh`'s options or hold a
-//! space, a quote or a control character.
-
 use std::fmt;
 use std::num::NonZeroU16;
 
@@ -68,7 +60,6 @@ impl MachineId {
                 }
             })
             .collect();
-        // One `-` for each run (an IPv6 address's `::`)
         base = base
             .split('-')
             .filter(|part| !part.is_empty())
@@ -219,7 +210,6 @@ pub struct Machine {
     #[specta(type = String)]
     name: Option<String>,
     host: MachineHost,
-    /// None: `ssh`'s own default and `~/.ssh/config` apply.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -227,7 +217,6 @@ pub struct Machine {
     )]
     #[specta(type = MachineUser)]
     user: Option<MachineUser>,
-    /// None: `ssh`'s own default and `~/.ssh/config` apply.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -235,7 +224,6 @@ pub struct Machine {
     )]
     #[specta(type = u16)]
     port: Option<NonZeroU16>,
-    /// None when the file names no route this atm knows (a newer atm's): this atm can't reach it.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -250,7 +238,6 @@ pub struct Machine {
     )]
     #[specta(type = Instant)]
     added_at: Option<Instant>,
-    /// None until its connection said, or when it runs a system this atm doesn't name.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -258,14 +245,11 @@ pub struct Machine {
     )]
     #[specta(type = MachineOs)]
     os: Option<MachineOs>,
-    /// The keys of its entry it doesn't read, as the file has them: a newer atm's, and values that aren't what they
-    /// should be
     #[serde(skip)]
     #[specta(skip)]
     unread: ConfigValues,
 }
 
-/// A machine's keys, under its entry.
 const NAME: &str = "name";
 const HOST: &str = "host";
 const USER: &str = "user";
@@ -273,7 +257,6 @@ const PORT: &str = "port";
 const ROUTE: &str = "route";
 const ADDED_AT: &str = "added_at";
 const OS: &str = "os";
-/// The machines' list in their file.
 const MACHINES: &str = "machines";
 
 impl MachineRoute {
@@ -459,7 +442,6 @@ impl Machine {
 pub struct MachinesRecord {
     #[serde(default, deserialize_with = "lenient_elements")]
     machines: Vec<Machine>,
-    /// The file's other keys, as it has them
     #[serde(skip)]
     unread: ConfigValues,
 }

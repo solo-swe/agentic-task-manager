@@ -1,6 +1,3 @@
-//! The store's working copies as it serves them: atm-fs's worktrees (its own tests read them from git's folder), each
-//! with its folder as shown; none outside git.
-
 use std::path::Path;
 
 use atm_common::PathText;

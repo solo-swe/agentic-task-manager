@@ -1,6 +1,3 @@
-//! git's list of files and its patch read as file changes: each kind, each content, and each thing git's format
-//! wouldn't write refused.
-
 use super::*;
 
 fn path(text: &str) -> ProjectPath {
@@ -170,7 +167,6 @@ fn no_files_is_no_changes() {
 fn what_gits_format_would_not_write_is_refused() {
     let one = "diff --git a/a b/a\n";
     let cases = [
-        // the list
         (
             "C075\0a\0b\0",
             one,
@@ -189,9 +185,7 @@ fn what_gits_format_would_not_write_is_refused() {
             one,
             "a path in the project is from its root",
         ),
-        // the two disagreeing
         ("M\0a\0M\0b\0", one, "git listed 2 files and patched 1"),
-        // the patch
         (
             "M\0a\0",
             "diff --git a/a b/a\n@@ -x +1 @@\n",
@@ -235,7 +229,6 @@ fn text_before_the_first_file_and_a_no_newline_mark_before_any_line_are_passed_o
     );
 }
 
-/// A submodule's change shown in the project: each kind's paths under its folder, its content as it was
 #[test]
 fn a_change_under_a_folder_has_each_of_its_paths_in_it() {
     let similarity = Similarity::percent(90).unwrap();

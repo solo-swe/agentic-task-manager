@@ -1,6 +1,3 @@
-//! The local record in memory: seeded with claims and working copies, shared by its clones, written and counted only
-//! when changed, and its subscribers told then.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -27,7 +24,6 @@ fn a_record_is_seeded_with_claims_and_working_copies() {
         );
     assert_eq!(local.working_copies(), copies);
     assert!(local.read().claim(&TaskId::parse("T-1").unwrap()).is_some());
-    // What isn't a record reads as empty
     let odd = MemoryLocalRecord::default().with_claims(json!({"claims": 1}).as_object().unwrap());
     assert_eq!(json!(odd.read()), json!(CoordinationRecord::default()));
 }
@@ -57,7 +53,6 @@ fn a_change_is_kept_counted_and_told_only_when_it_changed_anything() {
         (local.revision(), told.load(Ordering::Relaxed)),
         (Some(Revision::counted(1)), 1)
     );
-    // A clone is the same record
     assert_eq!(local.clone().read().hint("archive"), Some("2026-05-01"));
     drop(subscription);
     let mut held = local.hold().unwrap();

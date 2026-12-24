@@ -1,13 +1,8 @@
-//! The order the user put the workspaces in (ATM-839; `workspaces/.order.conf`, config): `order.0 = work`,
-//! `order.1 = default`, … What isn't a workspace's ID is left out when it is read. `.order.json`, from before the state
-//! folder was config, is read only to move it.
-
 use serde::Deserialize;
 
 use crate::json_record::lenient_elements;
 use crate::{ConfigEntry, ConfigValues, WorkspaceId};
 
-/// Its list in its file.
 const ORDER: &str = "order";
 
 /// The workspaces in the order the user put them; those it doesn't name come after, as their reader places them.

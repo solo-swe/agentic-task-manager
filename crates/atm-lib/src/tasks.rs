@@ -1,5 +1,3 @@
-//! Reading tasks (docs/layered-architecture.md §5.1).
-
 use std::collections::HashMap;
 
 use atm_common::rules::ForeignDependency;
@@ -47,7 +45,6 @@ pub struct TaskDetails {
     pub commit_location: Option<crate::commit_location::CommitLocation>,
 }
 
-/// The tasks that name another, by what they name: each with its place among the tasks and its ID.
 type Links<'a> = HashMap<&'a TaskReference, Vec<(usize, &'a TaskId)>>;
 
 /// The links that point at a task, among `tasks` (SR-2.8, ATM-719): the tasks that depend on it, relate to it and
@@ -57,8 +54,6 @@ pub struct Backlinks<'a> {
     required: Links<'a>,
     related: Links<'a>,
     duplicated: Links<'a>,
-    /// By what their `from` names (docs/inbox-as-tasks-design.md §4.2): what was made of a task is read from here,
-    /// never stored on it
     made: Links<'a>,
 }
 
@@ -92,7 +87,6 @@ impl<'a> Backlinks<'a> {
         links
     }
 
-    /// The tasks in `map` that name `id`, but not `id` itself.
     fn named(map: &Links<'a>, id: &TaskId) -> Vec<TaskId> {
         map.get(&TaskReference::Task(id.clone()))
             .into_iter()
@@ -153,7 +147,6 @@ pub fn view_task(
     let mut dependencies = Vec::new();
     for d in task.dependencies() {
         let (status, archived) = match d {
-            // The last task with the ID, as a dict of the tasks by ID has it
             TaskReference::Task(id) => {
                 if let Some(live) = tasks.iter().rev().find(|t| t.id() == Some(id)) {
                     (live.status().cloned(), false)
@@ -163,7 +156,6 @@ pub fn view_task(
                     (None, false)
                 }
             }
-            // Another project's task, its status there (ADR-007 §7)
             TaskReference::Foreign(other) => (foreign(other).and_then(|f| f.status), false),
         };
         dependencies.push(Dependency {
@@ -172,7 +164,6 @@ pub fn view_task(
             archived,
         });
     }
-    // The links pointing at it: the one rule the tasks route serves too (ATM-719)
     let links = Backlinks::of(tasks);
     let related = task
         .related()
@@ -221,7 +212,6 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
     let mut views = Vec::new();
     for id in ids {
-        // The store's own task, not a copy: a task is never related to itself
         let (task, is_archived) = match store.get_task(id)? {
             Some(task) => (task, false),
             None => match store.get_archived_task(id)? {
@@ -230,13 +220,11 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
             },
         };
         let mut view = view_task(task, is_archived, &tasks, &archived, &foreign, vocab)?;
-        // With task keys (ADR-007 §1): its key beside its UUID, and the tasks it names by their labels
         let record = store.record()?;
         if atm_common::keys::keys_format(record) {
             let archive: Vec<Task> = store.list_archived()?.into_iter().cloned().collect();
             let label = |id: &str| {
                 atm_common::keys::resolve(record, &archive, id).map_or_else(
-                    // Another project's task by its key there (ADR-007 §7)
                     |_| {
                         ForeignReference::parse(id)
                             .and_then(|other| crate::foreign::label(runtime, &other))
@@ -256,7 +244,6 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
         }
         views.push(view);
     }
-    // Where their commits are, read for all of them at once (ATM-1165)
     let shown: Vec<&Task> = views.iter().map(|v| &v.task).collect();
     let mut locations = crate::commit_location::commit_locations(project, &shown);
     for view in &mut views {

@@ -1,8 +1,3 @@
-// A project's vocabularies (docs/v4/data-model.md §2-3): statuses with kinds, types, priorities, labels, components
-// and the workflow, as atm resolved them (the tasks response's `vocabulary`, ATM-718): the dashboard never parses meta
-// for them. A vocabulary atm reads as broken is served as far as it works, with its problems (the footer shows them).
-// A task's kind is atm's (`derived.kind`). The kinds and the defaults are common's, the data atm uses
-// (crates/atm-common/schema/vocabularies.json, generated into $generated/vocabularies.ts, T-367).
 import type { VocabularyView } from '$generated/api';
 import * as common from '$generated/vocabularies';
 import type { StatusKind } from '$generated/vocabularies';

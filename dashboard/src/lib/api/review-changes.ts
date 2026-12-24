@@ -1,7 +1,3 @@
-// A review's changes from the page (docs/code-review-design.md §3.12, ATM-572): in the browser the REST routes that
-// change something, from atm's own page with its session token (the `atm-session` meta tag the server puts in it), as
-// JSON; in the app the app's commands of the same names. Either acts as the user; only ever on the user's action. The
-// requests are atm's own types (ATM-1195), written from atm-lib's by `cargo make types`.
 import { invoke } from '@tauri-apps/api/core';
 import type {
   CommentUpdate,
@@ -52,15 +48,12 @@ export interface Change {
   args: Record<string, unknown>;
 }
 
-/** What a change of each area changes, in a refusal's words */
 const AREA_NAMES: Record<NonNullable<Change['area']>, string> = {
   reviews: 'a review',
   tasks: 'a task',
   settlements: 'a clash',
 };
 
-/** `.` or `..` as an ID in a change's path (ATM-676, audit D7): the URL parser works it out, so the write would go to
- * another route */
 const DOTTED = new Set(['.', '..']);
 const dotted = (segments: string[]) => segments.some((s) => DOTTED.has(s));
 

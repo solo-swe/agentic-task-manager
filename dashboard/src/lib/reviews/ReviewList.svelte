@@ -10,11 +10,6 @@
   import { offerReviewSearch } from './search.svelte';
   import { NO_QUERY, STATUS_LABELS, type ListQuery as Query, type ReviewEntry, type StatusFilter } from './types';
 
-  // The reviews page (docs/code-review-design.md §3.11, ATM-574): a project's reviews, the latest activity first,
-  // with search (title, summary and comments, every word) and filters (status, author, reviewer, task, branch); those
-  // that need the user marked, and *Next review needing you*. The list and the query are the page's: it asks the
-  // server again when the query changes (`onquery`), and opens a review (`onopen`, saying whether ⌘ or Ctrl was held; the page opens it in a tab of its own).
-
   let {
     entries,
     query,
@@ -34,22 +29,14 @@
     query: Query;
     loading?: boolean;
     problem?: string | null;
-    /** A review's address, for its link */
     href: (reference: string, entry?: ReviewEntry) => string;
     onquery: (query: Query) => void;
-    /** `entry`: the row's, for a list of several projects' reviews (ATM-575), where a reference names one in each */
     onopen: (reference: string, newTab: boolean, entry?: ReviewEntry) => void;
-    /** A live view of the working copy opened (ATM-576, ATM-628): saved as a review only by its first comment */
     onlive?: () => void;
-    /** A row's review poked (ATM-611): a nudge its agent answers; why it wasn't, if it wasn't */
     onpoke?: (entry: ReviewEntry) => Promise<string | null>;
-    /** A row's tasks (ATM-593): each key that names a task a link (`taskHref` its address, `taskLinks.open` what a
-     * click does: its details here, or with ⌘, Ctrl or a middle click a tab of its own); without them, keys as text */
     taskHref?: (key: string) => string;
     taskLinks?: TaskLinks;
-    /** The reviews atm can't read (ATM-617): rows of their own, with why, after the others and whatever the query */
     unreadable?: UnreadableReview[];
-    /** Beside its search in the title bar (All reviews' project filter, ATM-757) */
     searchAside?: Snippet;
   } = $props();
 
@@ -60,11 +47,9 @@
     taskLinks.open(key, e.metaKey || e.ctrlKey || e.button === 1);
   }
 
-  // Open first, every review not decided yet (ATM-613), then each status to narrow it further
   const STATUSES: StatusFilter[] = ['open', ...(Object.keys(STATUS_LABELS) as Status[])];
   const FILTER_LABELS: Record<StatusFilter, string> = { open: 'Open', ...STATUS_LABELS };
 
-  // The choices each filter offers: what the reviews listed have, and what is chosen
   const choices = (pick: (e: ReviewEntry) => (string | null)[], chosen: string) =>
     [...new Set([...entries.flatMap(pick), chosen].filter((v): v is string => !!v))].sort();
   const authors = $derived(choices((e) => [e.review.author], query.author));
@@ -76,20 +61,14 @@
     !!(query.q || query.status.length || query.author || query.reviewer || query.task || query.branch),
   );
 
-  // Unfiltered, the list in groups (ATM-610): what waits for you first, the longest waiting on top; any filter or
-  // search, the plain list. *Older* is folded unless opened, which this browser remembers
   const GROUPS_KEY = 'atm-review-groups';
   const groups = $derived(filtering ? null : groupReviews(entries, Date.now()));
   let olderOpen = $state(readStored(GROUPS_KEY).olderOpen === true);
 
-  // Its decision or round, or an answer since you last wrote (ATM-606): *Next review needing you* takes both, in the
-  // order shown (in groups, the longest waiting for your review first, ATM-610)
   const waiting = $derived(
     (groups ? groups.flatMap((g) => g.entries) : entries).filter((e) => e.needs_you || e.waiting === 'answered'),
   );
 
-  // The search is the title bar's, where a project's is (ATM-738): offered while the list is shown, and what is typed
-  // there is the query's text
   $effect(() =>
     offerReviewSearch({
       get q() {
@@ -109,7 +88,6 @@
     onquery({ ...query, status: status_ });
   }
 
-  /** Each row's poke (ATM-611), by review: being sent, sent, or why it wasn't */
   let poked = $state<Record<string, string>>({});
   async function poke(entry: ReviewEntry) {
     const id = entry.review.id;

@@ -1,7 +1,3 @@
-//! Projects, each given as the folder it is listed by and its record, added to, listed in, removed from and pruned out
-//! of a workspace kept in memory, and registered in `default`; the legacy registry an older atm writes, taken into a
-//! state folder's files.
-
 use atm_common::json_text::to_json;
 use serde_json::{Value, json};
 
@@ -15,22 +11,18 @@ fn w(id: &str) -> WorkspaceId {
     WorkspaceId::parse(id).unwrap()
 }
 
-/// What a workspace's entries store
 fn stored(entries: &[ProjectEntry]) -> Vec<Value> {
     entries.iter().map(|entry| json!(entry)).collect()
 }
 
-/// A made-up folder a project is listed by, absolute on every platform and never on the disk (ATM-994)
 fn folder(name: &str) -> PathBuf {
     atm_common::test_path::absolute(&format!("w/{name}"))
 }
 
-/// The record of a project known by `id`
 fn known(id: &str) -> ProjectRecord {
     project(json!({"id": id, "project": id}))
 }
 
-/// A store with `work` made, listing these entries
 fn work_listing(entries: &[Value]) -> MemoryWorkspaceStore {
     let entries = entries
         .iter()
@@ -43,7 +35,6 @@ fn listed(store: &dyn WorkspaceStore, workspace: &str) -> Vec<Value> {
     stored(&store.projects(&w(workspace), Order::Display))
 }
 
-/// Each entry is marked missing as the judge given says (atm-lib's, opening its project)
 #[test]
 fn listing_marks_each_project_missing_as_judged() {
     let store = work_listing(&[
@@ -106,8 +97,6 @@ fn adding_refuses_a_project_that_opted_out_and_writes_nothing() {
     ));
 }
 
-/// A project is removed by its ID, or by any of the readings of the target it is given (as a path, the folder its
-/// project is listed by); an unknown one is an error, and no target refused
 #[test]
 fn a_project_is_removed_by_its_id_or_a_reading_of_the_target_and_an_unknown_one_is_an_error() {
     let store = work_listing(&[]);
@@ -175,7 +164,6 @@ fn a_project_atm_meets_is_registered_in_default_once_and_its_id_read_back() {
     assert_eq!(register(&store, &path, &web, false).unwrap(), "unchanged");
     assert!(seen_lately(&store, &path));
     assert_eq!(listed(&store, "default").len(), 1);
-    // Its ID taken by another project in default: it is given another, and read back as that
     let (other, copy) = (
         folder("copy"),
         project(json!({"id": "web", "project": "copy"})),
@@ -210,16 +198,12 @@ fn registering_without_waiting_skips_while_another_change_is_under_way() {
     assert_eq!(register(&store, &path, &web, false).unwrap(), "added");
 }
 
-/// A project in `dir/<name>`: a task folder there, whatever store keeps its tasks
 fn a_project_folder(dir: &Path, name: &str) -> String {
     let folder = dir.join(name);
     std::fs::create_dir_all(folder.join(TASK_DIR)).unwrap();
     folder.shown()
 }
 
-/// T-501: an older atm keeps listing projects in `~/.agentic-task-manager` after its content moved; they join
-/// `default` by the ID and name it gave them, only added, only when that list changed, and a folder that's gone (or
-/// holds no task folder) stays out
 #[test]
 fn projects_an_older_atm_listed_after_the_move_join_default() {
     let dir = TestDir::new();
@@ -260,7 +244,6 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
     let listed_paths =
         || -> Vec<String> { listing().iter().map(|e| e.path().to_string()).collect() };
     older(&[&kept, &theirs, &gone, &plain]);
-    // While another change to the list is under way: left for the next read
     std::fs::create_dir_all(&home).unwrap();
     let held = lock(&home, None).unwrap();
     assert_eq!(
@@ -279,15 +262,12 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
         (Some("theirs"), Some("Theirs")),
         "by the ID and name the older atm gave it"
     );
-    // Unchanged since: nothing is taken in again, so a project removed from `default` stays removed
     write_record(&registry_file(&home), &only_kept).unwrap();
     assert_eq!(
         adopt_legacy_projects(&legacy, &home).unwrap(),
         Vec::<String>::new()
     );
     assert_eq!(listed_paths(), vec![kept.clone()]);
-    // The older atm lists another project: that one joins (and `theirs`, which it still lists), each with an ID of its
-    // own
     older(&[&theirs, &other, "/a/folder/that/is/gone/too"]);
     assert_eq!(
         adopt_legacy_projects(&legacy, &home).unwrap(),
@@ -298,14 +278,11 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
         .filter_map(|e| e.id().map(|id| id.as_str().to_string()))
         .collect();
     assert!(ids[2].starts_with("theirs-"), "{ids:?}");
-    // Changed, but listing only projects listed already: nothing added, nothing written
     older(&[&theirs]);
     assert_eq!(
         adopt_legacy_projects(&legacy, &home).unwrap(),
         Vec::<String>::new()
     );
-    // What is said: nothing without a legacy folder or when it works; why, when it fails (where it was seen can't
-    // be written)
     assert_eq!(adopted_from(None, &home), None);
     older(&[&kept]);
     assert_eq!(adopted_from(Some(legacy.clone()), &home), None);
@@ -318,7 +295,6 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
         "{said}"
     );
     std::fs::remove_dir(home.join(LEGACY_ADOPTED_FILE)).unwrap();
-    // No legacy registry at all: nothing happens
     std::fs::remove_file(legacy.join(LEGACY_REGISTRY_FILE)).unwrap();
     assert_eq!(
         adopt_legacy_projects(&legacy, &home).unwrap(),

@@ -37,21 +37,16 @@
   import SettingsMenu from './lib/shell/SettingsMenu.svelte';
   import TitleBar from './lib/shell/TitleBar.svelte';
 
-  // A project's address naming a review (/projects/<id>/reviews/CR-7) shows that review alone, over the whole window
   const sidePageTitle = $derived(dashboard.route.page === 'settings' ? 'Settings' : 'Help');
   const reviewing = $derived(dashboard.route.page === 'project' && !!reviewOf(addressOf(page.url)).review);
-  // One naming a task's own page (/projects/<id>/tasks/ATM-7, ATM-805): the task, in the page's place
   const taskPage = $derived(taskPageOf(addressOf(page.url)));
-  // One naming a document's own page (/projects/<id>/documents/docs/x.md, ATM-806): the document, in the page's place
   const docPage = $derived(documentPageOf(addressOf(page.url)));
-  /** The floating viewer's link to the document's own page, for a project's document */
   const docPageHref = $derived(
     dashboard.route.page === 'project' && dashboard.docRef && dashboard.projectId
       ? documentPageAddress(addressOf(page.url), dashboard.projectId, dashboard.docRef)
       : null,
   );
   const tabs = tabActions();
-  /** A link to a page followed as any link: in place, or a new tab with ⌘-click, Ctrl-click or a middle click */
   function followPage(e: MouseEvent, href: string) {
     if (wantsNewTab(e)) {
       if (!inApp) return;
@@ -62,27 +57,20 @@
     e.preventDefault();
     navigate(href);
   }
-  /** Another document from a document's page: its own page, in place */
   function openDocumentPage(ref: DocumentRef) {
     if (dashboard.projectId) navigate(documentPageAddress(currentAddress(), dashboard.projectId, ref));
   }
 
-  // The document viewer's files (ATM-571): the shown project's working copy; on the Omniboard, that of the project
-  // whose task is open over it (T-411)
   const documentProject = $derived(
     dashboard.route.page === 'project' || dashboard.peeking ? dashboard.projectId : null,
   );
   const documents = $derived(documentProject ? projectDocuments(documentProject, () => dashboard.meta) : null);
-  // Asked for again each time the dashboard reloads (T-506, in the browser ATM-1213), and on a timer while a remote
-  // project's machine is out of reach
   const documentRefresh = $derived({
     every: dashboard.polls || dashboard.remoteDown ? dashboard.autoRefreshSeconds : null,
     reloadedAt: dashboard.loader.reloadedAt,
   });
 
-  // The first load is the layout's (routes/+layout.svelte): in the app, once the address of the tab it starts on is in
   onMount(() => {
-    // "System" mode follows the OS setting while the page is open
     const query = matchMedia('(prefers-color-scheme: light)');
     const onChange = () => (dashboard.systemPrefersLight = query.matches);
     query.addEventListener('change', onChange);
@@ -101,8 +89,6 @@
     ),
   );
 
-  // An old link to New Tab (/new, ATM-961: it is gone) opens the workspace's first Projects row once the workspace's
-  // projects are listed: in the app, that row, shown, and the tab at /new closed; in the browser, its page
   $effect(() => {
     if (dashboard.route.page !== 'new' || !dashboard.projectsLoaded) return;
     const home = newTabRow(dashboard.projects);
@@ -116,9 +102,7 @@
     if (was !== row.id) tabs.close(was);
   });
 
-  // Remember the tab's view of the project (FR-5, ATM-894): every change to filters, panel or board options is kept
   $effect(() => dashboard.view.save());
-  // The filters and the search in the address (T-323, ATM-894)
   $effect(() => dashboard.syncFilterParams());
 </script>
 

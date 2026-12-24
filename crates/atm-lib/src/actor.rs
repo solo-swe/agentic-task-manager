@@ -1,9 +1,3 @@
-//! Who works on a project (the actor, DM-4.5): the name changes are recorded as.
-//!
-//! The rules (which harness's markers win, a name given before a session, an agent never acting as a person) read the
-//! environment they are given ([`Environment`]); the public functions give them the runtime's, and add what its git
-//! says (the linked worktree, the user's name): a real run's the process's and the machine's, a test's its own.
-
 use std::path::Path;
 
 use atm_common::{Actor, AgentId, Environment, Harness};
@@ -19,7 +13,6 @@ pub fn session_identity(runtime: &dyn ProjectRuntime, session: &str, cwd: &Path)
     harness_session(runtime.git(), Harness::Claude, session, cwd)
 }
 
-/// 8 characters of `session` (letters, digits, `-` and `_` only; `session` when none are left).
 fn session_part(session: &str) -> String {
     let id: String = session
         .chars()
@@ -29,7 +22,6 @@ fn session_part(session: &str) -> String {
     if id.is_empty() { "session".into() } else { id }
 }
 
-/// A harness's session identity: [`session_part`], and `@<worktree folder>` in a linked git worktree.
 fn harness_session(git: &Git, harness: Harness, session: &str, cwd: &Path) -> Actor {
     let mut part = session_part(session);
     let root = project_root(cwd, git);
@@ -48,10 +40,6 @@ fn harness_session(git: &Git, harness: Harness, session: &str, cwd: &Path) -> Ac
     })
 }
 
-/// The agent harness `env` is a command's environment in, as (harness, session), from the markers each puts there
-/// (ATM-660), the first found in this order: Claude Code (`CLAUDE_CODE_SESSION_ID`, else `CLAUDECODE`), Codex
-/// (`CODEX_THREAD_ID`, else `CODEX_SANDBOX`), Gemini CLI (`GEMINI_CLI`, with `GEMINI_SESSION_ID` when it has one),
-/// `OpenCode` (`OPENCODE`) and any harness naming itself in `AI_AGENT`. None outside one.
 fn harness_of(env: &dyn Environment) -> Option<(Harness, String)> {
     if let Some(session) = env.var("CLAUDE_CODE_SESSION_ID") {
         return Some((Harness::Claude, session));
@@ -85,7 +73,6 @@ pub fn harness_identity(runtime: &dyn ProjectRuntime, cwd: &Path) -> Option<Acto
         .map(|(harness, session)| harness_session(runtime.git(), harness, &session, cwd))
 }
 
-/// The actor a command was told to act as: `agent` (`--agent`), else `ATM_AGENT`.
 fn named(agent: Option<&str>, env: &dyn Environment) -> Option<Actor> {
     agent
         .filter(|a| !a.is_empty())
@@ -102,7 +89,6 @@ pub fn agent_identity(runtime: &dyn ProjectRuntime, agent: Option<&str>, cwd: &P
         .unwrap_or_else(|| user_identity(runtime, cwd))
 }
 
-/// The refusal when `session`, an agent harness's, acts as `named` and that is a person (ATM-660); none otherwise.
 fn person_named_in_session(session: &Actor, named: Option<Actor>) -> atm_common::Result<()> {
     match named {
         Some(Actor::User(name)) => Err(atm_common::Error::Invalid(format!(
@@ -131,7 +117,6 @@ pub fn check_named(
     person_named_in_session(&session, named(agent, runtime.environment().as_ref()))
 }
 
-/// `user@host` for a person git has no name for: `USER`, else `USERNAME`, else `user`.
 fn account_on(host: &str, env: &dyn Environment) -> String {
     let user = env
         .var("USER")
@@ -180,7 +165,6 @@ mod tests {
     use atm_common::test_dir::TestDir;
     use atm_fs::git::scripted::ScriptedGit;
 
-    /// An atm in an environment of `vars`, asking `git`
     fn runtime(vars: &[(&str, &str)], git: ScriptedGit) -> AtmRuntime {
         MemoryRuntime::default()
             .in_environment(FakeEnvironment::of(vars))
@@ -188,7 +172,6 @@ mod tests {
             .runtime()
     }
 
-    /// git placing a folder in the worktree `top`, whose repository's folder is `common`, its user `name`
     fn placing(top: &Path, common: &str, name: &str) -> ScriptedGit {
         ScriptedGit::new()
             .answers(&["rev-parse", "--show-toplevel"], &top.to_string_lossy())
@@ -196,7 +179,6 @@ mod tests {
             .answers(&["config", "user.name"], name)
     }
 
-    /// A session is its harness's and its ID's first 8 characters; in a linked worktree, `@` and the worktree's folder
     #[test]
     fn a_session_in_a_linked_worktree_is_one_of_its_own() {
         let dir = TestDir::new();
@@ -216,7 +198,6 @@ mod tests {
             session_identity(&in_linked, "04f0ee31-aaaa", &linked).to_string(),
             "claude:04f0ee31@wt"
         );
-        // Another harness's session, by its markers
         let codex = runtime(&[("CODEX_THREAD_ID", "t-1")], placing(&main, ".git", ""));
         assert_eq!(
             harness_identity(&codex, &main).map(|a| a.to_string()),
@@ -228,8 +209,6 @@ mod tests {
         );
     }
 
-    /// Who runs a command: the name given, else `ATM_AGENT`, else the harness's session, else git's user, else the
-    /// account on the machine; the person at the machine is git's user or the account, whatever harness atm runs in
     #[test]
     fn who_runs_atm_is_the_first_of_what_names_them() {
         let dir = TestDir::new();
@@ -253,14 +232,12 @@ mod tests {
         }
         let in_session = runtime(&session, git());
         assert_eq!(user_identity(&in_session, cwd).to_string(), "Ana Lima");
-        // In a repository, the user its version control commits as (ATM-900)
         let repository =
             placing(cwd, ".git", "Bo Reis").answers(&["rev-parse", "--git-dir"], ".git");
         assert_eq!(
             user_identity(&runtime(&[], repository), cwd).to_string(),
             "Bo Reis"
         );
-        // No name from git, or an empty one: the account on the machine
         for nameless in [ScriptedGit::new(), placing(cwd, ".git", "")] {
             let atm = runtime(&[("USER", "ana")], nameless);
             assert!(
@@ -271,7 +248,6 @@ mod tests {
         }
     }
 
-    /// In a harness's session a person can't be named, by `--agent` or `ATM_AGENT`; outside one anyone can
     #[test]
     fn a_session_is_refused_a_persons_name() {
         let cwd = atm_common::test_path::absolute("no/project/here");
@@ -303,7 +279,6 @@ mod tests {
         assert_eq!(session_part("!!!"), "session");
     }
 
-    /// Variables set, and the (harness, session) they make
     type HarnessCase<'a> = (&'a [(&'a str, &'a str)], Option<(Harness, &'a str)>);
 
     #[test]
@@ -333,7 +308,6 @@ mod tests {
                 Some((Harness::OpenCode, "")),
             ),
             (&[("AI_AGENT", "aider")], Some((Harness::Other, "aider"))),
-            // An empty marker is no marker
             (&[("CLAUDE_CODE_SESSION_ID", ""), ("CLAUDECODE", "")], None),
         ];
         for (vars, expected) in cases {
@@ -356,7 +330,6 @@ mod tests {
         assert_eq!(named(Some(""), &env), Some(Actor::named("claude:env")));
         assert_eq!(named(None, &env), Some(Actor::named("claude:env")));
         assert_eq!(named(None, &FakeEnvironment::default()), None);
-        // A person's name is a person
         let person = FakeEnvironment::of(&[("ATM_AGENT", "Hakan")]);
         assert_eq!(named(None, &person), Some(Actor::User("Hakan".into())));
     }

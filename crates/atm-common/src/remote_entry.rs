@@ -1,32 +1,9 @@
-//! A workspace's remote projects (docs/remote-projects-design.md §2.2): under the workspace file's `machines`, one group
-//! per machine, in the order the sidebar shows them, each listing that machine's projects the workspace shows: one
-//! project, or all of one of the machine's own workspaces.
-//!
-//! They are a list of their own, not entries of `projects`, so a project's folder on another machine is never pruned as
-//! missing here. In a workspace's config, a group is an entry of `workspace.machines` (its value the machine's ID), its
-//! entries a list of its own:
-//!
-//! ```text
-//! workspace.machines.0 = laptop
-//! workspace.machines.0.projects.0 = p1
-//! workspace.machines.0.projects.0.workspace = default
-//! workspace.machines.0.projects.0.name = Website
-//! workspace.machines.0.projects.0.path = /home/me/website
-//! workspace.machines.0.projects.0.added_at = 2026-12-09T10:00:00Z
-//! workspace.machines.0.projects.1.workspace = work
-//! workspace.machines.0.projects.1.all = true
-//! ```
-//!
-//! What a group or an entry doesn't read (a newer atm's keys, a value that isn't what it should be) is kept as its text
-//! and written back as it was.
-
 use serde::Deserialize;
 
 use crate::json_record::{lenient, lenient_elements};
 use crate::machine::MachineId;
 use crate::{ConfigEntry, ConfigValues, Instant, ProjectId, WorkspaceId};
 
-/// A group's list of entries, under it.
 const PROJECTS: &str = "projects";
 
 /// One machine's projects in a workspace. Read only with a `machine` that is a machine's ID; read from a workspace's
@@ -34,10 +11,8 @@ const PROJECTS: &str = "projects";
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct MachineGroup {
     machine: MachineId,
-    /// In the order they were added, those this atm can't use among them
     #[serde(default, deserialize_with = "lenient_elements")]
     projects: Vec<RemoteEntry>,
-    /// Its keys besides its entries, as the file has them
     #[serde(skip)]
     unread: ConfigValues,
 }
@@ -223,13 +198,10 @@ pub struct RemoteEntry {
         skip_serializing_if = "Option::is_none"
     )]
     added_at: Option<Instant>,
-    /// What it doesn't read of its entry, as the file has it: its ID's text when that isn't one, the keys it doesn't
-    /// know or couldn't read
     #[serde(skip)]
     unread: ConfigEntry,
 }
 
-/// A remote entry's keys.
 const WORKSPACE: &str = "workspace";
 const ALL: &str = "all";
 const NAME: &str = "name";
@@ -405,7 +377,6 @@ impl RemoteEntry {
         }
     }
 
-    /// Whether it lists the one project `id` of the machine's workspace `workspace`.
     fn is_project_of(&self, workspace: &WorkspaceId, id: &ProjectId) -> bool {
         self.workspace() == *workspace
             && self.id.as_ref() == Some(id)

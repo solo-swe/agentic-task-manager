@@ -12,7 +12,6 @@ fn task(v: Value) -> Task {
     serde_json::from_value(v).expect("a task")
 }
 
-/// An object's fields.
 fn fields(v: Value) -> Map<String, Value> {
     match v {
         Value::Object(fields) => fields,
@@ -20,12 +19,10 @@ fn fields(v: Value) -> Map<String, Value> {
     }
 }
 
-/// What a person or an agent gives for a new task, as an entry of a file of new tasks.
 fn entry(v: Value) -> NewTask {
     serde_json::from_value(v).expect("an entry")
 }
 
-/// Why an entry of a file of new tasks can't be read.
 fn unreadable(v: Value) -> String {
     serde_json::from_value::<NewTask>(v)
         .expect_err("unreadable")
@@ -59,7 +56,6 @@ fn feature(extra: Value) -> NewTask {
     entry(Value::Object(given))
 }
 
-/// The refusal's message, with the store left as it was.
 fn refused<T: std::fmt::Debug>(
     p: &mut Project,
     change: impl FnOnce(&mut Project) -> Result<T>,
@@ -76,7 +72,6 @@ fn edit_of(f: impl FnOnce(&mut TaskEdit)) -> TaskEdit {
     e
 }
 
-/// A project working on its inbox (ADR-020), one item in it, run by `actor`.
 fn inbox(actor: &str) -> Project {
     project(
         json!([{"id": "T-1", "name": "An item", "status": "created", "collection": "inbox"}]),
@@ -87,7 +82,6 @@ fn inbox(actor: &str) -> Project {
     .with_actor(Some(actor.into()))
 }
 
-/// An agent never adds to or edits the inbox (ADR-019); a person does, with no type, priority, sprint or review
 #[test]
 fn the_inbox_is_added_to_and_edited_by_a_person_only_and_without_what_it_lacks() {
     assert_eq!(
@@ -168,7 +162,6 @@ fn a_cycle_is_found_whatever_its_length_and_only_when_there_is_one() {
             ],
             None,
         ),
-        // a dependency on a task that isn't there is no edge
         (vec![t("A", json!(["Z"]))], None),
         (
             vec![
@@ -186,7 +179,6 @@ fn a_cycle_is_found_whatever_its_length_and_only_when_there_is_one() {
             expected
         );
     }
-    // a chain of thousands: no recursion to overflow
     let n = 20_000;
     let mut chain: Vec<Task> = (0..n)
         .map(|i| t(&format!("T-{i}"), json!([format!("T-{}", i + 1)])))
@@ -274,7 +266,6 @@ fn a_new_tasks_optional_fields_are_kept_only_when_given() {
     );
 }
 
-/// An entry's field of the wrong type is refused as it is read, saying which and why
 #[test]
 fn an_entrys_field_of_the_wrong_type_is_refused_as_it_is_read() {
     for (field, given, message) in [
@@ -323,7 +314,6 @@ fn an_entrys_field_of_the_wrong_type_is_refused_as_it_is_read() {
             "{field}"
         );
     }
-    // An ID that isn't one: its own refusal
     for (field, given) in [
         ("sprint", " a b"),
         ("release", "a b"),
@@ -339,8 +329,6 @@ fn an_entrys_field_of_the_wrong_type_is_refused_as_it_is_read() {
     }
 }
 
-/// What an entry doesn't give is none; empty lists, a null and an empty ID are none given; a placeholder may be any
-/// JSON value; a field atm doesn't know is ignored
 #[test]
 fn an_entry_reads_what_it_gives_and_nothing_else() {
     assert_eq!(entry(json!({})), NewTask::default());
@@ -389,8 +377,6 @@ fn an_entry_reads_what_it_gives_and_nothing_else() {
     assert_eq!(BatchReference::Other("true".into()).to_string(), "true");
 }
 
-/// A value an entry gives that its field can't hold is refused as it is read: a review mode or a collaborator atm
-/// doesn't know, a label, a file or a type or priority that can't be one
 #[test]
 fn an_entrys_value_that_cant_be_its_fields_is_refused_as_it_is_read() {
     for (field, given, message) in [
@@ -426,7 +412,6 @@ fn an_entrys_value_that_cant_be_its_fields_is_refused_as_it_is_read() {
         let message = unreadable(json!({"name": "a", "type": "feature", field: given}));
         assert!(!message.is_empty(), "{field}");
     }
-    // An empty review mode or collaborator is none given
     let none = entry(json!({"review": "", "with": ""}));
     assert_eq!((none.review, none.with), (None, None));
 }
@@ -439,7 +424,6 @@ fn tid(text: &str) -> TaskId {
     TaskId::parse(text).unwrap()
 }
 
-/// A task named as the front ends resolve it: this project's task by its ID, another's as `<project id>:<UUID>`
 fn named(text: &str) -> TaskReference {
     TaskReference::parse(text).unwrap()
 }
@@ -448,7 +432,6 @@ fn path(text: &str) -> ProjectPath {
     ProjectPath::parse(text).unwrap()
 }
 
-/// Placeholders of any JSON value name the batch's entries; one used twice is refused, as atm shows it
 #[test]
 fn a_placeholder_that_isnt_text_names_its_entry() {
     let mut p = project(json!([]), json!({}));
@@ -468,7 +451,6 @@ fn a_placeholder_that_isnt_text_names_its_entry() {
         )),
         "placeholder ID true is used twice"
     );
-    // One that names no entry's placeholder names no task
     assert_eq!(
         refused(&mut p, |p| add_new_tasks(
             p,
@@ -573,7 +555,6 @@ fn the_next_number_ignores_a_next_id_that_isnt_a_whole_number() {
         let added = add_new_tasks(&mut p, &[feature(json!({}))]).unwrap();
         assert_eq!(json!(added.tasks[0])["id"], json!("T-005"));
     }
-    // IDs of another prefix don't count, and a task without a number keeps the pattern
     let mut p = project(
         json!([{"id": "X-900", "status": "todo"}, {"id": "T-01", "status": "todo"}, {"id": "misc"}]),
         json!({}),
@@ -611,7 +592,6 @@ fn an_edit_moves_a_task_between_open_sprints_and_the_backlog() {
     );
     let t1 = tid("T-1");
     let to = |name: &str| FieldChange::Set(SprintId::parse(name).unwrap());
-    // Named in any case, stored as the sprint is
     let edited = edit_existing_task(&mut p, &t1, &edit_of(|e| e.sprint = to("a"))).unwrap();
     assert_eq!(
         (edited.changed.clone(), json!(edited.task)["sprint"].clone()),
@@ -625,7 +605,6 @@ fn an_edit_moves_a_task_between_open_sprints_and_the_backlog() {
         )),
         "the sprint 'Old' is closed; a task can only go into a planned or active sprint"
     );
-    // A sprint not there: not found, the open ones named
     assert_eq!(
         refused(&mut p, |p| edit_existing_task(
             p,
@@ -692,7 +671,6 @@ fn an_edit_checks_each_value_against_the_vocabularies() {
     }
 }
 
-/// The review mode and who it is done with are parsed where they are given: what isn't one is refused there
 #[test]
 fn a_review_mode_or_collaborator_given_is_parsed_or_refused() {
     assert_eq!(review_mode("batch").unwrap(), ReviewMode::Batch);
@@ -1020,7 +998,6 @@ fn in_a_keys_file_new_tasks_get_a_uuid_the_next_number_and_references_by_key() {
         unrelated.to_string(),
         "ATM-5 can't be related to ATM-99, which doesn't exist"
     );
-    // Two new tasks depending on each other: named by their new keys
     let mut p = project(json!([]), meta);
     let cycle = add_new_tasks(
         &mut p,
@@ -1129,7 +1106,6 @@ fn auto_components_come_from_the_files_its_text_mentions_too_which_arent_written
     let t = &json!(added.tasks[0]);
     assert_eq!(t["components"], json!(["ui", "cli"]));
     assert_eq!(t["files"], json!(["crates/a.rs"]));
-    // And on an edit
     let mut q = project(
         json!([{"id": "T-1", "name": "a", "status": "todo", "description": "See `dashboard/y.ts`."}]),
         json!({"components": [{"id": "ui", "paths": ["dashboard/**"]}]}),

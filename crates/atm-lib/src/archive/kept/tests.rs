@@ -1,6 +1,3 @@
-//! Why a finished task stays when the others are archived, each reason in the order it is asked, and the days kept
-//! as a message says them.
-
 use serde_json::{Value, json};
 
 use super::super::test_support::{OLD, RECENT, project, project_with};
@@ -130,7 +127,6 @@ fn the_days_kept_are_written_as_numbers() {
         days(json!({"meta": {"archive": {"keep_days": 1.5}}}), None),
         "1.5"
     );
-    // The default, and a negative or missing setting: the default
     assert_eq!(days(none(), None), "14");
     assert_eq!(
         days(json!({"meta": {"archive": {"keep_days": -1}}}), None),

@@ -1,9 +1,3 @@
-//! A project's settings (ATM-934), the task file's `meta`: its ID and name, its key with the earlier ones, its
-//! counters, its vocabularies, workflow, sprints, releases and components, its archive settings and logo. Each one
-//! typed and read leniently ([`crate::json_record`]): a setting of the wrong type reads as absent. What a setting may
-//! be is the vocabulary's to check ([`crate::Vocabulary::of_info`]); the record reads and changes them
-//! ([`crate::ProjectRecord`]).
-
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{ProjectKey, ProjectUid};
@@ -33,7 +27,6 @@ pub struct ProjectInfo {
     )]
     #[specta(type = ProjectUid)]
     pub(crate) id: Option<ProjectUid>,
-    /// Its name.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -55,7 +48,6 @@ pub struct ProjectInfo {
     )]
     #[specta(type = Creation)]
     pub(crate) created: Option<Creation>,
-    /// The task file's format (ADR-007 §6).
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -70,7 +62,6 @@ pub struct ProjectInfo {
     )]
     #[specta(type = ProjectKey)]
     pub(crate) key: Option<ProjectKey>,
-    /// The collection the file holds (ADR-019); none: `tasks`.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -78,7 +69,6 @@ pub struct ProjectInfo {
     )]
     #[specta(type = Collection)]
     pub(crate) collection: Option<Collection>,
-    /// The earlier prefixes, oldest first: text, as a prefix from before task keys (`T`) needn't be a key.
     #[serde(
         default,
         deserialize_with = "lenient_list",
@@ -107,8 +97,6 @@ pub struct ProjectInfo {
     )]
     #[specta(type = String)]
     pub(crate) repository: Option<String>,
-    /// The host's kind when its address doesn't say (a self-hosted server): `github`, `gitlab`, `bitbucket` or
-    /// `gitea`, for the dashboard's links.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -116,7 +104,6 @@ pub struct ProjectInfo {
     )]
     #[specta(type = String)]
     pub(crate) repository_type: Option<String>,
-    /// The image's path, relative to the project: checked where it is read.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -138,7 +125,6 @@ pub struct ProjectInfo {
     )]
     #[specta(type = LeaseMinutes)]
     pub(crate) lease_minutes: Option<LeaseMinutes>,
-    /// How many tasks the archive holds.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -146,7 +132,6 @@ pub struct ProjectInfo {
     )]
     #[specta(type = u64)]
     pub(crate) archived: Option<u64>,
-    /// On an archive's record: when tasks were last moved into it.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -189,7 +174,6 @@ pub struct ProjectInfo {
     )]
     #[specta(type = Workflow)]
     pub(crate) workflow: Option<Workflow>,
-    /// The vocabularies' entries, those that are objects.
     #[serde(
         default,
         deserialize_with = "lenient_list",
@@ -218,7 +202,6 @@ pub struct ProjectInfo {
     )]
     #[specta(type = String)]
     pub(crate) default_priority: Option<String>,
-    /// Those of its entries that are sprints (with a name, and fields a sprint can have).
     #[serde(
         default,
         deserialize_with = "lenient_list",
@@ -240,7 +223,6 @@ pub struct ProjectInfo {
     )]
     #[specta(type = Vec<Component>)]
     pub(crate) components: Option<Vec<Component>>,
-    /// How new sprints are named.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -248,7 +230,6 @@ pub struct ProjectInfo {
     )]
     #[specta(type = String)]
     pub(crate) sprint_names: Option<String>,
-    /// The project's review mode.
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -258,13 +239,10 @@ pub struct ProjectInfo {
     pub(crate) review: Option<String>,
 }
 
-/// `slot`, a setting, is `value` now.
 pub(crate) fn put<T>(slot: &mut Option<T>, value: T) {
     *slot = Some(value);
 }
 
-/// What can be done to a setting by its name: removed, taken from other settings, compared with theirs. Every setting
-/// the settings type is listed here.
 macro_rules! by_name {
     ($($field:ident),* $(,)?) => {
         impl ProjectInfo {

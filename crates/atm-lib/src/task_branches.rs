@@ -1,17 +1,7 @@
-//! Where a task is worked and how its work lands, by the project's branches setting (ADR-018 §5): the decisions, with
-//! no I/O. The loop, the rounds and approval ask these, then do what they say through the project's version control.
-//!
-//! - `shared` (the default): every task is worked on the shared branch; nothing is switched or merged.
-//! - `task`: a task is worked on `atm/<KEY>`, made from the shared branch when it is claimed; its rounds are that
-//!   branch's range; approval merges it into the shared branch with no worktree, unless a worktree has the shared
-//!   branch checked out, where its agent merges it; a conflict goes back to the agent.
-
 use atm_common::project_info::Branches;
 use atm_common::{BranchName, Error, ObjectId, ProjectPath, Result, TaskKey, WorktreePath};
 use atm_vcs::MergeTrial;
 
-/// The folder of atm's own files: a switch carries its changes over (the claim itself writes the task file), so they
-/// never refuse one.
 const ATM_FOLDER: &str = ".agentic-task-manager/";
 
 /// A task's own branch, under `branches: task`: made from the shared branch and merged back into it. Its first round
@@ -122,7 +112,6 @@ pub enum TaskBranchPresence {
     Present,
 }
 
-/// The most files a refusal names; the rest are counted.
 const NAMED_FILES: usize = 5;
 
 fn refusal(key: &TaskKey, branch: &TaskBranch, uncommitted: &[&ProjectPath]) -> String {

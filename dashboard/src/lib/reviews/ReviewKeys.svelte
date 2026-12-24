@@ -2,8 +2,6 @@
   import Dialog from '../ui/Dialog.svelte';
   import { pageKeys } from './keys';
 
-  // The review page's keys, listed (ATM-1142, docs/review-page-design.md §11): `?` opens it; none is taken while typing
-  // in a box
   let { open, mac, onclose }: { open: boolean; mac: boolean; onclose: () => void } = $props();
 
   const rows = $derived(pageKeys(mac));

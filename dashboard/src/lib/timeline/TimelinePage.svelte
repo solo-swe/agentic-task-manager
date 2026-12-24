@@ -1,8 +1,4 @@
 <script lang="ts">
-  // A project's Timeline, a tab of its own (docs/timeline-design.md §2–§3, ATM-817, ATM-827): its sprints, releases,
-  // tasks started and done, reviews and inbox over one time axis, newest at the right, a labeled line for now and the
-  // future dimmed. The frame (TimelineFrame) has the window, moving in time and atm's answer; these are the lanes.
-  // Each event is a button: its hover text says what, when and which, and a click opens it.
   import type { Snippet } from 'svelte';
   import { reviewPageOf } from '../address';
   import { loadTimeline } from '../api/timeline';
@@ -29,8 +25,6 @@
 
   const DAY = 86_400_000;
 
-  /** The project's first task (All starts there), as atm's tally says it (ATM-1225), the archive's too with "Include
-   * archived" */
   const earliest = $derived(firstCreated(dashboard.tally, dashboard.includeArchived));
 
   async function read(from: string, to: string, bucket: Bucket | null, since?: Validators) {
@@ -42,8 +36,6 @@
 
   const at = (iso: string) => Date.parse(iso);
 
-  /** Each lane's events, placed: once per answer (and per minute, for what runs to now), kept, so the lanes and whether
-   * the window is empty share it, and a new window lays out nothing again */
   let kept: { data: Timeline | null; now: number; lanes: ReturnType<typeof layOut> } | null = null;
   function laid(view: TimelineView<Timeline>) {
     const { data, now } = view;
@@ -68,7 +60,6 @@
           t: hours(start),
           e: hours(end),
           text: reviewText(item, now),
-          // Each round's tick, as a share of the bar
           rounds: item.rounds.map((r) => (((at(r) - start) / length) * 100).toFixed(2)),
         };
       },
@@ -127,9 +118,7 @@
     );
   }
 
-  // Clicks open what an event is, in place, as a link in the tab does
   const go = (address: string) => navigate(address);
-  // A task of the project: its details, read from atm by its key (ATM-1222), which say so of one that is gone
   const openTask = (key: string) => dashboard.showDetail(key);
   const openSprint = (id: string) => go(sprintBoardAddress(currentAddress(), id));
   function openRelease(timeline: Timeline | null, name: string) {

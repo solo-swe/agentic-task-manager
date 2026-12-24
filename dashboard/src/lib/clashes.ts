@@ -1,5 +1,3 @@
-// A project's clashes for a person to settle (ATM-1219, ATM-1233): the fields of its tasks two replicas wrote apart
-// that no rule settled, as atm lists them (none on a store that doesn't sync), and how the page says a value.
 import type { ClashValue, FieldClash, ProjectClashes } from '$generated/api';
 import { browserFetch, clashesUrl, type Fetch } from './api/http';
 

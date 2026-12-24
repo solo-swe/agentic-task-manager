@@ -1,5 +1,3 @@
-//! The inbox's files rewritten as the inbox collection's, in a folder of the test's own.
-
 use atm_common::test_dir::TestDir;
 use atm_common::{FakeProcesses, TASK_DIR};
 use serde_json::{Value, json};
@@ -33,8 +31,6 @@ fn item(id: &str, state: &str) -> Value {
            "created_by": "Ana", "decided_at": "2026-11-25T09:00:00Z", "reason": "Not now"})
 }
 
-/// Each item a task of the inbox collection, its number its item's and its UUID made from the project's ID and the
-/// item's; the working file numbering on past both files, with the project's format and key
 #[test]
 fn the_inbox_and_its_archive_become_the_collections_task_files() {
     let (dir, paths) = project(TASKS);
@@ -64,12 +60,9 @@ fn the_inbox_and_its_archive_become_the_collections_task_files() {
     assert_eq!(archive["tasks"][0]["number"], 5);
     assert_eq!(archive["tasks"][0]["status"], "discarded");
     assert_eq!(archive["tasks"][0]["notes"][0]["text"], "Not now");
-    // Done once: a task file is never rewritten
     assert_eq!(rewrite_inbox(&paths).unwrap(), None);
 }
 
-/// A project of no keys (an older format): its inbox has neither format nor key, as its tasks file, so it reads as
-/// its tasks do
 #[test]
 fn a_project_without_keys_gets_an_inbox_without_them() {
     let (dir, paths) = project(r#"{"tasks": []}"#);
@@ -94,7 +87,6 @@ fn without_inbox_files_there_is_nothing_to_rewrite() {
     assert!(!dir.path().join(TASK_DIR).join("inbox.json").exists());
 }
 
-/// One file a task file already (another branch's, merged): it is kept, and the other rewritten
 #[test]
 fn a_file_already_rewritten_is_kept_and_the_other_rewritten() {
     let (dir, paths) = project(TASKS);
@@ -114,7 +106,6 @@ fn a_file_already_rewritten_is_kept_and_the_other_rewritten() {
     );
 }
 
-/// An inbox that isn't one (an item without an ID) is refused, and nothing is written
 #[test]
 fn an_inbox_that_cant_be_read_is_refused_and_nothing_written() {
     let (dir, paths) = project(TASKS);
@@ -124,7 +115,6 @@ fn an_inbox_that_cant_be_read_is_refused_and_nothing_written() {
     assert_eq!(read(&dir, "inbox.json"), broken);
 }
 
-/// The same item gets the same UUID in every clone; another item, or the same in another project, another
 #[test]
 fn an_items_uuid_is_the_same_in_every_clone() {
     assert_eq!(item_uuid("p-1", "IN-3"), item_uuid("p-1", "IN-3"));
@@ -133,7 +123,6 @@ fn an_items_uuid_is_the_same_in_every_clone() {
     assert!(atm_common::ids::valid_task_uuid(&item_uuid("p-1", "IN-3")));
 }
 
-/// `atm db migrate` rewrites them, and says so once
 #[test]
 fn migrate_rewrites_the_inbox_and_says_so_once() {
     let (dir, paths) = project(TASKS);

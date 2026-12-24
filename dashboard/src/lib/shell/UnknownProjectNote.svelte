@@ -1,7 +1,4 @@
 <script lang="ts">
-  // What the landing page says of a project the address names that the workspace doesn't list (lib/routes.ts's
-  // `unknown` route): one here, or one on another machine (`<id>@<machine>`, ATM-1040, docs/remote-projects-design.md
-  // §5.3), whose machine the app may not list at all; lib/unknown-project.ts decides which
   import { dashboard } from '../state.svelte';
   import { inApp } from '../api/http';
   import type { Machine } from '$generated/api';
@@ -12,7 +9,6 @@
 
   let { id }: { id: string } = $props();
 
-  // Whether the app lists the machine, asked once one is named
   let machines = $state<Machine[] | null>(null);
   $effect(() => {
     if (inApp && REMOTE_PROJECT.test(id)) void listMachines().then((m) => (machines = m));

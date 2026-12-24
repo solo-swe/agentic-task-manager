@@ -1,5 +1,3 @@
-//! The IDs' rules, each side of each limit, and their text in and out.
-
 use super::{ProjectId, WorkspaceId};
 
 #[test]
@@ -60,7 +58,6 @@ fn an_id_reads_and_writes_as_its_text_and_refuses_one_that_isnt_one() {
     assert_eq!(work, *"work");
     assert_eq!(work, "work");
     assert_eq!(work, "work".to_string());
-    // Laid out as its text is: a width and an alignment hold
     assert_eq!(format!("[{work:<6}][{work:>6}]"), "[work  ][  work]");
     assert_eq!(
         serde_json::to_value(&work).unwrap(),

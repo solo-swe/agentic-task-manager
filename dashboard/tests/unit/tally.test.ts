@@ -16,8 +16,6 @@ import {
   sprintSize,
 } from '../../src/lib/tally';
 
-// The tally's readers (lib/tally.ts, ATM-1221): pure over atm's answer, so the page reads no task for them; the route
-// is the http module's, faked by the fetch given
 const kinds = (k: Partial<KindCounts> = {}): KindCounts => ({
   todo: 0,
   active: 0,
@@ -44,9 +42,7 @@ const values = (v: Partial<TaskTally['values']> = {}): TaskTally['values'] => ({
   stage: [],
   ...v,
 });
-/** A value with how many tasks have it */
 const use = (value: string, tasks = 1) => ({ value, tasks });
-/** No facets: the page doesn't read them yet (ATM-1235 does) */
 const none = { tasks: 0, values: [], none: 0 };
 const facets: TaskTally['facets'] = {
   matching: 0,
@@ -101,7 +97,6 @@ describe('loadTally', () => {
     expect(asked[0][0]).toMatch(/\/projects\/p1\/tally$/);
     expect(asked[1][0]).toMatch(/\/projects\/p1\/tally\?collection=inbox$/);
     expect(asked[0][1]).toEqual({ cache: 'no-store' });
-    // With the List's filters, for their facets (ATM-1235)
     await loadTally('p1', 'tasks', fetchFn, new URLSearchParams('label=ui'));
     await loadTally('p1', 'inbox', fetchFn, new URLSearchParams('label=ui'));
     await loadTally('p1', 'tasks', fetchFn, new URLSearchParams());

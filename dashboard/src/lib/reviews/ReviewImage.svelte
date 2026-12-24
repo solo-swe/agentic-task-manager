@@ -1,5 +1,4 @@
 <script lang="ts" module>
-  /** The image types the viewer shows (atm-docs' `DOC_KINDS`): a binary file of one of these shows its images */
   const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
 
   /** Whether a review's binary file is an image it can show (ATM-689) */
@@ -11,8 +10,6 @@
 <script lang="ts">
   import { imageSource } from '../api/images';
 
-  // One side of a review's image file (ATM-689): the image as its revision has it, read through the files route (in the
-  // app, its command, as a data: URL), under its label (Before, After); why not, when it can't be read
   let { url, label }: { url: string; label: string } = $props();
 
   let source = $state<string | null>(null);

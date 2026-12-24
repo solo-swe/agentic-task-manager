@@ -1,12 +1,9 @@
-//! A logo's path alone: its type by extension, the paths refused, and the usual places in order.
-
 mod folders;
 
 use super::{LOGO_TYPES, candidates, logo_type};
 
 #[test]
 fn a_logo_is_one_of_four_image_types_by_its_extension_whatever_its_case() {
-    // (path, content type)
     for (path, content_type) in [
         ("a.svg", "image/svg+xml"),
         ("b.PNG", "image/png"),
@@ -19,7 +16,6 @@ fn a_logo_is_one_of_four_image_types_by_its_extension_whatever_its_case() {
 
 #[test]
 fn a_logo_path_that_is_empty_not_an_image_or_in_gits_or_atms_folder_is_refused_with_code_2() {
-    // (path, message)
     for (path, message) in [
         ("", "no logo path given"),
         ("  ", "no logo path given"),

@@ -1,6 +1,3 @@
-//! What every watch backend promises: cursors by key and reader, leases that hold until they run out (then dropped),
-//! a reminder and a project's commits kept. Run on each backend; the file one's own cases are `files::tests`.
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -74,11 +71,9 @@ fn a_lease_holds_until_it_runs_out_or_is_released_each_watchs_its_own() {
         store.renew_lease(&mine, 2, at(120));
         assert!(store.any_lease_holds(&mine, at(0)));
         assert!(!store.any_lease_holds(&key(Some("/a"), "claude:B"), at(0)));
-        // The first ran out: the second still holds
         assert!(store.any_lease_holds(&mine, at(90)));
         store.release_lease(&mine, 2);
         assert!(!store.any_lease_holds(&mine, at(90)));
-        // One that ran out is dropped on the way, and holds no more even at an earlier time
         assert!(!store.any_lease_holds(&mine, at(0)));
         store.renew_lease(&mine, 3, at(60));
         assert!(store.any_lease_holds(&mine, at(0)));

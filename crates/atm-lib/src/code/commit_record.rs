@@ -1,14 +1,9 @@
-//! Recording a commit that exists (`atm vcs commit --record`, T-343): the one a rebase or a cherry-pick made of the
-//! task's commit, on the current branch, without committing anything.
-
 use super::commit::{needs_git, record_on_task, short_id};
 use crate::project::Project;
 use atm_common::quote::quoted;
 use atm_common::{CommitSha, Error, Result, TaskId};
 use atm_vcs::Vcs;
 
-/// Whether `id` appears in `text` as a whole word (not inside a longer ID: no letter, digit, `_` or `-` on either
-/// side).
 fn mentions(text: &str, id: &str) -> bool {
     let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-');
     text.match_indices(id).any(|(at, _)| {
@@ -16,8 +11,6 @@ fn mentions(text: &str, id: &str) -> bool {
     })
 }
 
-/// The names a commit's message may call the task by: its ID, and with task keys (ADR-007 §9) its key, the key with
-/// each earlier prefix, and its aliases. The first after the ID is the one shown.
 fn names_of(record: &atm_common::ProjectRecord, task: &atm_common::Task) -> Vec<String> {
     let id = task.id().map(ToString::to_string).unwrap_or_default();
     let mut names: Vec<String> = vec![id];

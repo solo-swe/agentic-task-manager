@@ -1,7 +1,4 @@
 <script lang="ts">
-  // An inbox item's moves as its details' actions (docs/inbox-as-tasks-design.md §5, ATM-1172): Discard, asking the
-  // reason, while it is open; Restore once it is discarded. Inject stays the triage skill's. A status move on the task's
-  // route (ATM-1182), as the user; atm decides who may move it (a person restores), and what it refuses is said here.
   import type { ChangeResult } from '../api/review-changes';
   import { moveItem } from '../api/task-edits';
   import { dashboard } from '../state.svelte';
@@ -12,7 +9,6 @@
   let { task }: { task: Task } = $props();
 
   const key = $derived(task.key ?? task.id);
-  // What the route takes: its `IN-<n>`, by its number (or the one its key ends with)
   const item = $derived(`IN-${task.number ?? Number(/-(\d+)$/.exec(key)?.[1] ?? 0)}`);
   const kind = $derived(taskKind(task));
   let discarding = $state(false);

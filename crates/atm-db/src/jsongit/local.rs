@@ -1,6 +1,3 @@
-//! The JSON-in-git store's local record ([`LocalRecord`], ATM-1079): its claims store (`claims.json` in the clone's git
-//! folder, shared by all its worktrees; outside git, in the task folder) and the clone's worktrees.
-
 use atm_common::{CoordinationRecord, FileStamp, MalformedValue, ProjectConfig, Result, Revision};
 
 use crate::git::Git;
@@ -60,8 +57,6 @@ impl LocalRecord for JsonGitLocalRecord {
         FileStamp::of(&claims_store_path(&self.paths)).map(Revision::of_file)
     }
 
-    /// Its folder's lock, when the claims store is outside the task folder: inside it (outside git), the task store's
-    /// lock, which the project already holds, guards it.
     fn hold(&self) -> Result<LocalChange> {
         let dir = claims_dir(&self.paths);
         let held = if dir == self.paths.dir {

@@ -1,12 +1,9 @@
-//! What every backend promises, each case run on both: the file one in a test's own state folder.
-
 use atm_common::customization::ViewTab;
 use atm_common::test_dir::TestDir;
 use atm_common::{Customization, Error, Revision};
 
 use super::{CustomizationStore, FileCustomizationStore, MemoryCustomizationStore};
 
-/// Each backend, empty, and what keeps it alive (the file one's folder).
 fn backends() -> Vec<(&'static str, Box<dyn CustomizationStore>, Option<TestDir>)> {
     let dir = TestDir::new();
     vec![
@@ -23,7 +20,6 @@ fn backends() -> Vec<(&'static str, Box<dyn CustomizationStore>, Option<TestDir>
     ]
 }
 
-/// A customization showing the Task List as well.
 fn with_list() -> Customization {
     let mut customization = Customization::default();
     customization.project_view[1].shown = true;
@@ -54,7 +50,6 @@ fn a_change_is_kept_and_moves_the_revision() {
         assert_eq!(record.customization(), with_list(), "{backend}");
         assert_eq!(revision, after, "{backend}");
         assert_ne!(after, before, "{backend}");
-        // Without a revision, it changes whatever it is at
         store
             .update(None, &mut |record| record.set(&Customization::default()))
             .unwrap();
@@ -70,7 +65,6 @@ fn a_change_is_kept_and_moves_the_revision() {
 fn a_change_from_a_revision_no_longer_kept_is_refused_and_nothing_changes() {
     for (backend, store, _dir) in backends() {
         let (_, read) = store.customization();
-        // Another window changed it since
         store
             .update(Some(&read), &mut |record| record.set(&with_list()))
             .unwrap();

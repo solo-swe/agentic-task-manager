@@ -1,5 +1,3 @@
-// Where the cards and the details read the clashes (ATM-1233): atm's clashes of the project shown, asked again with each
-// change atm tells of, the last answer kept meanwhile; another project's never shown for this one. One for the page.
 import type { FieldClash } from '$generated/api';
 import { loadClashes } from './clashes';
 

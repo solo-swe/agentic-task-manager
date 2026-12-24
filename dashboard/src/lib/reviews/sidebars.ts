@@ -1,5 +1,3 @@
-// The sidebars a review's page has closed (ATM-1139), kept per review for the session, as the file tree's folds are:
-// a review opened again in this tab shows them as it was left; another review, both open.
 import type { Sidebar } from './keys';
 
 const SIDEBARS_KEY = 'atm-review-sidebars:';
@@ -10,9 +8,7 @@ export function closedSidebars(reviewId: string): ReadonlySet<Sidebar> {
   let kept: unknown = null;
   try {
     kept = JSON.parse(sessionStorage.getItem(SIDEBARS_KEY + reviewId) ?? 'null');
-  } catch {
-    // no storage (a private window), or not JSON: both open
-  }
+  } catch {}
   return new Set(Array.isArray(kept) ? SIDEBARS.filter((s) => kept.includes(s)) : []);
 }
 
@@ -20,7 +16,5 @@ export function closedSidebars(reviewId: string): ReadonlySet<Sidebar> {
 export function keepClosedSidebars(reviewId: string, closed: ReadonlySet<Sidebar>) {
   try {
     sessionStorage.setItem(SIDEBARS_KEY + reviewId, JSON.stringify([...closed]));
-  } catch {
-    // kept for the page only
-  }
+  } catch {}
 }

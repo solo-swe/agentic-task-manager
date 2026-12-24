@@ -1,6 +1,3 @@
-//! A workspace's changes, waited for: answered as soon as the project changes, after the wait with none, and refused
-//! for a project the workspace hasn't.
-
 use std::time::{Duration, Instant};
 
 use atm_lib::runtime::MemoryRuntime;
@@ -10,12 +7,10 @@ use serde_json::json;
 use super::*;
 use crate::routes::test_support::{add_task, answer, project, query, workspace_named};
 
-/// A workspace `default` listing `p1`, with no tasks
 fn fixture() -> MemoryRuntime {
     MemoryRuntime::of(project(&json!([])))
 }
 
-/// A task written to `p1` while its changes are waited for: answered at once, long before the wait is over
 #[test]
 fn a_change_to_the_project_is_answered_at_once() {
     let atm = fixture();
@@ -41,7 +36,6 @@ fn a_change_to_the_project_is_answered_at_once() {
     );
 }
 
-/// With no change, the request is answered when the wait is over, the same way: the page reads again all the same
 #[test]
 fn with_no_change_it_is_answered_when_the_wait_is_over() {
     let atm = fixture();
@@ -62,7 +56,6 @@ fn with_no_change_it_is_answered_when_the_wait_is_over() {
     );
 }
 
-/// A project the workspace doesn't list, a path among them, is not found, at once
 #[test]
 fn a_project_it_hasnt_is_refused_at_once() {
     let atm = fixture();
@@ -84,7 +77,6 @@ fn a_project_it_hasnt_is_refused_at_once() {
     }
 }
 
-/// `…/<w>/changes` is the route: its refusal is the route's own, not the dispatch's "not found"
 #[test]
 fn the_workspaces_changes_path_reaches_it() {
     let atm = fixture();

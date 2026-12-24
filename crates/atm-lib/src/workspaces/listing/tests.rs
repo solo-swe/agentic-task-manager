@@ -1,6 +1,3 @@
-//! A workspace's projects as the dashboard lists them (each with its parts, a missing one as missing, the summaries
-//! kept while nothing changed), read side by side, and search across them.
-
 use serde_json::{Value, json};
 
 use super::super::test_support::{
@@ -49,7 +46,6 @@ fn a_missing_project_is_listed_as_missing_and_never_searched() {
     let workspace = in_folder(home.path()).default_workspace();
     let projects = workspace.listing().projects();
     assert_eq!(projects.len(), 1);
-    // Served whole, in its order, with nothing but its entry's
     assert_eq!(
         json!(projects[0]).to_string(),
         format!(
@@ -70,7 +66,6 @@ fn a_missing_project_is_listed_as_missing_and_never_searched() {
 fn a_listing_of_several_projects_read_side_by_side_keeps_each_ones_parts_with_it() {
     let home = TestDir::new();
     let mut entries = Vec::new();
-    // Project i has i + 1 tasks; the third is missing
     for i in 0..5usize {
         let name = format!("p{i}");
         let folder = if i == 2 {
@@ -109,9 +104,7 @@ fn a_listing_of_several_projects_read_side_by_side_keeps_each_ones_parts_with_it
             ("p4", false, Some(5)),
         ]
     );
-    // Without a short name, shown by its name
     assert_eq!(projects[0].shown_name(), "P0");
-    // Asked again with nothing changed: the same list and stamp, from the summaries kept
     let again = workspace.listing();
     assert_eq!((again.projects(), &again.stamp), (projects, &listing.stamp));
 }
@@ -142,8 +135,6 @@ fn a_projects_summary_is_worked_out_again_once_its_task_data_changed() {
     assert_eq!(total(), 2);
 }
 
-/// ATM-920: the day the summaries are counted by is the runtime's clock's, read on each listing: a new day is a new
-/// stamp, though nothing else changed
 #[test]
 fn a_listing_counts_by_its_runtimes_day() {
     let store = atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap();
@@ -193,7 +184,6 @@ fn a_project_is_shown_by_its_short_name_else_its_name_else_its_id() {
     };
     with_key("APP");
     assert_eq!(shown(), ["APP", "nameless"]);
-    // An empty short name is none
     with_key("");
     assert_eq!(shown(), ["App", "nameless"]);
 }
@@ -217,15 +207,12 @@ fn a_workspace_search_finds_each_projects_tasks_and_ignores_a_blank_query() {
     );
     assert!(workspace.search("   ").is_empty());
     assert!(workspace.search("nothing-matches").is_empty());
-    // Past the query's cap, the rest doesn't count
     let long = format!("config{}", " ".repeat(SEARCH_QUERY_CAP)) + "nothing-matches";
     assert_eq!(json!(workspace.search(&long)), json!({"one-id": ["T-1"]}));
-    // The project's name counts as part of every task's text
     assert_eq!(
         json!(workspace.search("one other")),
         json!({"one-id": ["T-2"]})
     );
-    // Listed twice under one ID: its results once; listed without an ID: none to give them by
     let two = a_project_with(
         home.path(),
         "two",
@@ -247,7 +234,6 @@ fn a_workspace_search_finds_each_projects_tasks_and_ignores_a_blank_query() {
     );
 }
 
-/// A machine's group as a workspace's file keeps it: `entries` each as JSON
 fn group(machine: &str, entries: &Value) -> MachineGroup {
     serde_json::from_value(json!({"machine": machine, "projects": entries})).unwrap()
 }
@@ -263,8 +249,6 @@ fn a_machine(id: &str, name: &str) -> Machine {
     )
 }
 
-/// ATM-1043: each remote entry is listed with its machine's name (its ID when the machine isn't listed), a project with
-/// its ID and name there, all of a workspace's with neither; one of a kind this atm doesn't know is left out
 #[test]
 fn remote_entries_are_listed_with_their_machines_names() {
     let groups = [
@@ -290,7 +274,6 @@ fn remote_entries_are_listed_with_their_machines_names() {
     assert_eq!(remote_entries(&[], &[a_machine("box", "Build box")]), []);
 }
 
-/// ATM-1043: a workspace's listing has its remote projects, and its stamp moves when they or their machine's name do
 #[test]
 fn a_workspaces_listing_has_its_remote_projects_and_its_stamp_follows_them() {
     let memory = MemoryRuntime::default();
@@ -314,7 +297,6 @@ fn a_workspaces_listing_has_its_remote_projects_and_its_stamp_follows_them() {
         .add_to_workspace(&workspace, &box_id, &all)
         .unwrap();
     let default = runtime.workspaces().default_workspace();
-    // ATM-1053: the Workspaces screen's read of them, as the listing has them, and counted with its projects
     assert_eq!(default.remote_members(), default.listing().remote());
     assert_eq!(runtime.workspaces().summary().workspaces[0].projects, 1);
     let listing = default.listing();

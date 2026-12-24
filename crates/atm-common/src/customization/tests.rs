@@ -2,7 +2,6 @@ use serde_json::json;
 
 use super::*;
 
-/// The record config `text` holds
 fn record(text: &str) -> CustomizationRecord {
     CustomizationRecord::of_text(text)
 }
@@ -18,7 +17,6 @@ fn order(view: &[ViewTab]) -> Vec<&str> {
     view.iter().map(|t| t.tab.as_str()).collect()
 }
 
-/// The cards' chips: each chip, whether shown, and how
 fn chips(chips: &[CardChip]) -> Vec<(&str, bool, ChipLook)> {
     chips
         .iter()
@@ -34,7 +32,6 @@ fn chip(chip: &str, shown: bool, look: ChipLook) -> CardChip {
     }
 }
 
-/// The features that are on, in their order
 fn on(features: &[FeatureSwitch]) -> Vec<&str> {
     features
         .iter()
@@ -66,7 +63,6 @@ fn a_new_user_sees_kanban_and_all_projects_overview_without_the_strip() {
     assert_eq!(shown(&customization.all_projects_view), ["projects"]);
     assert_eq!(order(&customization.all_projects_view), ALL_PROJECTS_TABS);
     assert!(!customization.timeline_strip);
-    // Cards: their priority only, as text; every chip there, in the default order
     assert_eq!(
         chips(&customization.card_chips),
         [
@@ -77,7 +73,6 @@ fn a_new_user_sees_kanban_and_all_projects_overview_without_the_strip() {
         ]
     );
     assert_eq!(customization.pills, PillStyle::Basic);
-    // Every feature there, in Settings' order, and off: only what is always on shows
     let order: Vec<&str> = customization
         .features
         .iter()
@@ -91,10 +86,8 @@ fn a_new_user_sees_kanban_and_all_projects_overview_without_the_strip() {
 fn features_not_kept_are_off_for_a_new_user_and_on_for_one_who_kept_a_customization_before() {
     let new = CustomizationRecord::default().customization();
     assert_eq!(on(&new.features), [] as [&str; 0]);
-    // A customization kept before there were features: every feature on, so nothing shown goes away
     let before = record("project_view.0 = kanban\nproject_view.0.shown = true\n").customization();
     assert_eq!(on(&before.features), FEATURES);
-    // Kept, they are what was kept, even all off
     let mut kept = CustomizationRecord::default();
     kept.set(&Customization::default()).unwrap();
     assert_eq!(on(&kept.customization().features), [] as [&str; 0]);
@@ -102,19 +95,16 @@ fn features_not_kept_are_off_for_a_new_user_and_on_for_one_who_kept_a_customizat
 
 #[test]
 fn the_features_are_read_by_name_each_as_its_first_entry_says_the_rest_off() {
-    // dependencies: a feature an older atm had, now a tab only (ATM-964), read as one this atm doesn't know
     let customization = record(
         "features.live_reviews = true\nfeatures.roadmap = true\nfeatures.dependencies = true\n\
          features.inbox = true\nfeatures.progress = yes\nfeatures.activity.on = true\n",
     )
     .customization();
-    // Reviews, not named, was always on before its switch (ATM-1119)
     assert_eq!(
         on(&customization.features),
         ["reviews", "live_reviews", "inbox"]
     );
     assert_eq!(customization.features.len(), FEATURES.len());
-    // Not a section: not kept, as for a record keeping something else: every feature on
     let customization = record("features = inbox\n").customization();
     assert_eq!(on(&customization.features), FEATURES);
 }
@@ -126,7 +116,6 @@ fn a_record_keeps_any_once_set_or_with_a_field_of_a_newer_atm_none_empty() {
     set.set(&Customization::default()).unwrap();
     assert!(set.keeps_any());
     assert!(record("layout = compact\n").keeps_any());
-    // A part that isn't one reads as not set, but the record keeps it, to write it back: something was kept
     let wrong = record("pills = 3\n");
     assert!(wrong.keeps_any());
     assert_eq!(wrong.to_text(), "pills = 3\n");
@@ -165,14 +154,12 @@ fn a_saved_customization_reads_back_as_it_was_set() {
     let customization = CustomizationRecord::of_text(&text).customization();
 
     assert_eq!(shown(&customization.project_view), ["reviews", "kanban"]);
-    // The tabs it lacked follow, hidden, in their default order
     assert_eq!(
         order(&customization.project_view)[..4],
         ["reviews", "kanban", "list", "graph"]
     );
     assert_eq!(shown(&customization.all_projects_view), ["board"]);
     assert!(customization.timeline_strip);
-    // The chip it lacked follows, hidden, as text
     assert_eq!(
         chips(&customization.card_chips),
         [
@@ -182,20 +169,17 @@ fn a_saved_customization_reads_back_as_it_was_set() {
             ("components", false, ChipLook::Text),
         ]
     );
-    // The features it lacked are off, Reviews too: kept by this atm, every feature is named
     assert_eq!(on(&customization.features), ["inbox"]);
     assert_eq!(customization.features.len(), FEATURES.len());
     assert_eq!(customization.new_project_review, ReviewMode::Blocker);
 }
 
-// ATM-1119: the Review switch, and the review mode new projects start with
 #[test]
 fn reviews_is_off_for_a_new_user_and_on_for_one_whose_features_were_kept_before_it_had_a_switch() {
     let new = CustomizationRecord::default().customization();
     assert!(!on(&new.features).contains(&"reviews"));
     let before = record("features.inbox = true\n").customization();
     assert_eq!(on(&before.features), ["reviews", "inbox"]);
-    // Named, it is what was kept
     let off = record("features.reviews = false\n").customization();
     assert_eq!(on(&off.features), [] as [&str; 0]);
 }
@@ -215,14 +199,12 @@ fn a_new_project_starts_with_the_chosen_review_mode_only_while_reviews_is_on() {
             "{mode}"
         );
     }
-    // A new user's: Review off, none
     assert_eq!(
         CustomizationRecord::default()
             .customization()
             .new_project_review(),
         ReviewMode::None
     );
-    // One who kept features before the switch: Review on, none chosen, async as new projects were
     let before = record("features.inbox = true\n").customization();
     assert_eq!(before.new_project_review(), ReviewMode::Async);
 }
@@ -232,7 +214,6 @@ fn the_new_projects_review_mode_is_read_by_name_anything_else_or_none_sent_is_as
     for (kept, expected) in [
         ("none", ReviewMode::None),
         ("batch", ReviewMode::Batch),
-        // Not one: not chosen, async
         ("weekly", ReviewMode::Async),
         ("2", ReviewMode::Async),
     ] {
@@ -296,7 +277,6 @@ fn the_cards_chips_are_read_as_the_views_are_and_may_show_none() {
         let customization = record(kept).customization();
         assert_eq!(chips(&customization.card_chips), expected, "{case}");
     }
-    // Not a list: the defaults'
     let customization = record("card_chips = priority\n").customization();
     assert_eq!(
         customization.card_chips,
@@ -306,7 +286,6 @@ fn the_cards_chips_are_read_as_the_views_are_and_may_show_none() {
 
 #[test]
 fn a_tab_this_atm_doesnt_know_is_left_out_and_one_it_lacks_added_hidden() {
-    // A newer atm's tab, an older one's that is gone, one twice
     let customization = record(
         "project_view.0 = roadmap\nproject_view.0.shown = true\n\
          project_view.1 = list\nproject_view.1.shown = true\n\
@@ -369,7 +348,6 @@ fn a_part_of_the_wrong_type_reads_as_not_set() {
 
 #[test]
 fn what_a_newer_atm_kept_stays_when_this_one_sets_its_own() {
-    // A newer atm's chips, and the per-project views an earlier build of this one wrote
     let mut record = record(
         "chips.0 = priority\nchips.0.as = text\n\
          project_views.default.atm.0 = inbox\n\
@@ -387,7 +365,6 @@ fn what_a_newer_atm_kept_stays_when_this_one_sets_its_own() {
         "chips.0 = priority",
         "chips.0.as = text",
         "project_views.default.atm.0 = inbox",
-        // The one that wasn't one is replaced by what was set
         "timeline_strip = true",
         "project_view.0 = kanban",
         "project_view.0.shown = true",
@@ -397,7 +374,6 @@ fn what_a_newer_atm_kept_stays_when_this_one_sets_its_own() {
     assert!(!written.contains("timeline_strip = on"), "{written}");
 }
 
-/// A case's change to a customization
 type Change = dyn Fn(&mut Customization);
 
 #[test]
@@ -457,7 +433,6 @@ fn a_view_that_cant_be_kept_is_refused_and_nothing_changes() {
     }
 }
 
-/// `customization.json`, an earlier atm's, is read leniently to be moved
 #[test]
 fn a_json_file_is_read_to_be_moved() {
     let text = r#"{"project_view":[{"tab":"list","shown":true},5],"features":[{"feature":"inbox","on":true}],

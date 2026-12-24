@@ -10,15 +10,10 @@ import { loadIntoDashboard } from './components.helpers';
 import { fakeHistory } from './history.fakes';
 import { shown as answered } from './task-detail.fakes';
 
-// atm's history, the Activity pill's read (ATM-1232), faked
 vi.mock('../../src/lib/progress/task-history', async (original) => ({
   ...(await original<typeof import('../../src/lib/progress/task-history')>()),
   loadTaskHistory: () => fakeHistory.load(),
 }));
-
-// The headers' Progress and Activity pills as the user's customization has them (ATM-906, docs/ui-simplification-
-// design.md §5.3): hidden, not drawn; basic, plain information with its tooltip, no button and no popup; advanced,
-// buttons that open their popups
 
 const NOW = Date.parse('2026-04-01T12:00:00Z');
 const done = (id: string, at: string): Task => ({
@@ -39,7 +34,6 @@ const PILLS = [
 
 async function show(pill: (typeof PILLS)[number], pills: PillStyle, features = everything().features) {
   customization.value = { ...defaultCustomization(), pills, features };
-  // Each as the header draws it, without props; the Activity pill once atm's history is in (ATM-1232)
   const shown = pill.name === 'Progress' ? render(ProgressWidget) : render(ActivityWidget);
   await answered();
   return shown;

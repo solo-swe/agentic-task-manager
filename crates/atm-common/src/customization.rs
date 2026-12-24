@@ -1,15 +1,3 @@
-//! What a user chose of how atm shows itself to them (docs/ui-simplification-design.md §5, §6; ATM-903): which tabs
-//! each view shows, in which order, which chips task cards show, in which order and how (ATM-905), and how the
-//! headers' Progress and Activity pills show (ATM-906), and which features are on (ATM-964). Everyone has their own,
-//! the same in the app and every browser, and none of it is in a project's files: atm keeps it per user (atm-db's
-//! `CustomizationStore`).
-//!
-//! What is kept is a [`CustomizationRecord`] (`customization.conf`, config), read leniently: a value that isn't one
-//! reads as not set, and the keys a newer atm added are written back as they were. What atm serves and takes is a [`Customization`]: each view
-//! made from the record's entries against the tabs this atm has, a tab it doesn't know left out and one the record
-//! lacks added, hidden, at the end; the cards' chips the same way. Every project shows the same view and the same
-//! chips: a project of its own is for later.
-
 use serde::{Deserialize, Serialize};
 
 use crate::json_record::{lenient, lenient_list};
@@ -65,7 +53,6 @@ impl CardChip {
     }
 }
 
-/// A new user's cards' chips (§5.2): every chip in the default order, the priority alone shown, each as text.
 fn default_card_chips() -> Vec<CardChip> {
     CARD_CHIPS
         .iter()
@@ -73,8 +60,6 @@ fn default_card_chips() -> Vec<CardChip> {
         .collect()
 }
 
-/// The cards' chips that `entries` give, as a record holds them: each entry naming a chip, the first for a chip only, in
-/// their order; then each chip no entry names, hidden, as text, in the default order. Showing none is a choice too.
 fn card_chips_from(entries: &[CardChip]) -> Vec<CardChip> {
     let mut chips: Vec<CardChip> = Vec::new();
     for entry in entries {
@@ -91,7 +76,6 @@ fn card_chips_from(entries: &[CardChip]) -> Vec<CardChip> {
     chips
 }
 
-/// Whether `chips` may be kept as the cards' chips: each one of [`CARD_CHIPS`], none twice.
 fn check_card_chips(chips: &[CardChip]) -> Result<()> {
     for (at, entry) in chips.iter().enumerate() {
         if !CARD_CHIPS.contains(&entry.chip.as_str()) {
@@ -141,7 +125,6 @@ pub struct FeatureSwitch {
     pub on: bool,
 }
 
-/// Every feature, in [`FEATURES`]' order, each `on` or not.
 fn features_all(on: bool) -> Vec<FeatureSwitch> {
     FEATURES
         .iter()
@@ -152,12 +135,8 @@ fn features_all(on: bool) -> Vec<FeatureSwitch> {
         .collect()
 }
 
-/// The features that were always on before they had a switch (ATM-1119: the Review lane and the review links): a
-/// record kept before then, which doesn't name them, has them on, so nothing its user saw goes away.
 const SWITCHED_LATER: [&str; 1] = ["reviews"];
 
-/// The switches `entries` give, as a record holds them: every feature in [`FEATURES`]' order, each as the first entry
-/// naming it says; one no entry names is off, unless it was always on before it had a switch ([`SWITCHED_LATER`]).
 fn features_from(entries: &[FeatureSwitch]) -> Vec<FeatureSwitch> {
     FEATURES
         .iter()
@@ -171,7 +150,6 @@ fn features_from(entries: &[FeatureSwitch]) -> Vec<FeatureSwitch> {
         .collect()
 }
 
-/// Whether `features` may be kept: each one of [`FEATURES`], none twice.
 fn check_features(features: &[FeatureSwitch]) -> Result<()> {
     for (at, entry) in features.iter().enumerate() {
         if !FEATURES.contains(&entry.feature.as_str()) {
@@ -220,7 +198,6 @@ impl ViewTab {
     }
 }
 
-/// The page a view is of: a project's, or All Projects'. Each has its own tabs, and a view of it lists every one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     Project,
@@ -228,7 +205,6 @@ enum Page {
 }
 
 impl Page {
-    /// Its tabs, in their default order; the first is the one a new user's view shows.
     fn tabs(self) -> &'static [&'static str] {
         match self {
             Self::Project => &PROJECT_TABS,
@@ -240,7 +216,6 @@ impl Page {
         self.tabs().contains(&tab)
     }
 
-    /// A new user's view of it: every tab in the default order, only the first shown.
     fn default_view(self) -> Vec<ViewTab> {
         let tabs = self.tabs();
         tabs.iter()
@@ -248,9 +223,6 @@ impl Page {
             .collect()
     }
 
-    /// The view of it that `entries` give, as a record holds them: each entry naming one of its tabs, the first for a
-    /// tab only, in their order; then each tab no entry names, hidden, in the default order. None when that shows no
-    /// tab (a view always shows one).
     fn view_from(self, entries: &[ViewTab]) -> Option<Vec<ViewTab>> {
         let mut view: Vec<ViewTab> = Vec::new();
         for entry in entries {
@@ -266,8 +238,6 @@ impl Page {
         view.iter().any(|t| t.shown).then_some(view)
     }
 
-    /// Whether `view`, named `title` in an error, may be kept as a view of it: each entry one of its tabs, none twice,
-    /// one at least shown.
     fn check(self, view: &[ViewTab], title: &str) -> Result<()> {
         for (at, entry) in view.iter().enumerate() {
             if !self.has(&entry.tab) {
@@ -326,8 +296,6 @@ fn unchosen_review() -> ReviewMode {
 }
 
 impl Default for Customization {
-    /// A new user's (§5.1 to §5.3): projects show Kanban only, All Projects its Overview only, without the timeline
-    /// strip; cards their priority only, as text; the pills basic; every feature off, only what is always on shown.
     fn default() -> Self {
         Self {
             project_view: Page::Project.default_view(),
@@ -398,12 +366,10 @@ pub struct CustomizationRecord {
     features: Option<Vec<FeatureSwitch>>,
     #[serde(default, deserialize_with = "lenient")]
     new_project_review: Option<ReviewMode>,
-    /// The file's keys it doesn't read, as the file has them: a newer atm's, and values that aren't what they should be
     #[serde(skip)]
     unread: ConfigValues,
 }
 
-/// The record's keys in its file.
 const PROJECT_VIEW: &str = "project_view";
 const ALL_PROJECTS_VIEW: &str = "all_projects_view";
 const TIMELINE_STRIP: &str = "timeline_strip";
@@ -411,7 +377,6 @@ const CARD_CHIPS_KEY: &str = "card_chips";
 const PILLS: &str = "pills";
 const FEATURES_KEY: &str = "features";
 const NEW_PROJECT_REVIEW: &str = "new_project_review";
-/// A list entry's keys, under it.
 const SHOWN: &str = "shown";
 const LOOK: &str = "look";
 
@@ -446,7 +411,6 @@ impl PillStyle {
     }
 }
 
-/// A view's tabs as config list entries, and back: an entry without a tab or a `shown` that is one left out.
 fn view_of(values: &ConfigValues, key: &str) -> Option<Vec<ViewTab>> {
     let entries = values.list(key);
     (!entries.is_empty()).then(|| {
@@ -505,7 +469,6 @@ impl CustomizationRecord {
         let new_project_review = values.get(NEW_PROJECT_REVIEW).and_then(ReviewMode::parse);
         let project_view = view_of(values, PROJECT_VIEW);
         let all_projects_view = view_of(values, ALL_PROJECTS_VIEW);
-        // What it read goes from the keys kept as they are; what it couldn't stays, to be written back
         let mut unread = values.clone();
         for (key, read) in [
             (PROJECT_VIEW, project_view.is_some()),
@@ -648,7 +611,6 @@ impl CustomizationRecord {
         self.timeline_strip = Some(customization.timeline_strip);
         self.card_chips = Some(customization.card_chips.clone());
         self.pills = Some(customization.pills);
-        // Every feature named, so one switched later reads as kept, not as a record from before it
         self.features = Some(
             FEATURES
                 .iter()

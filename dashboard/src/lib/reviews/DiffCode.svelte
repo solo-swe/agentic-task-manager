@@ -17,12 +17,6 @@
   import { fenced } from './diff';
   import LineMarks from './LineMarks.svelte';
 
-  // A run of a file's lines in the diff viewer (docs/code-review-design.md §3.7, ATM-573): one fenced block of the
-  // file's language, rendered by CompMD as the document viewer renders a source file, with the viewer's own gutter
-  // (the line numbers, and a + on the line under the pointer) and the change marks beside it, placed where CompMD drew
-  // the lines (their top and line height, measured after each render and on resize). Pressing a line's + or number
-  // picks it (Shift extends the pick); dragging on extends it to the line under the pointer (`onpick`, `onover`); the
-  // lines picked keep their + while the comment is written.
   let {
     lines,
     language,
@@ -39,39 +33,23 @@
     onover,
     annotate,
   }: {
-    /** Annotations on (ATM-1133): a line under the pointer, its number on the new side, shows what is behind it */
     annotate?: FileAnnotator;
-    /** Long lines wrap at the column's width (ATM-588): each line's row as tall as CompMD drew it, its number on its
-     * first visual line */
     wrap?: boolean;
-    /** Wrapped in Split (ATM-616): each line at least this tall, by its index in `lines` (the taller of it and its
-     * counterpart on the other side), so the two sides stay level */
     heights?: readonly number[] | null;
-    /** Wrapped: each line's own height as drawn (its visual lines), by index, each time it changes */
     onwrapped?: (natural: number[]) => void;
-    /** The lines of the chain selected, by their index in `lines`: marked */
     marked?: [number, number] | null;
-    /** The changed lines another task wrote, by their index in `lines` (ATM-1129): tinted gray, apart from the
-     * review's */
     others?: ReadonlySet<number>;
     lines: CodeLine[];
     language: string | null;
-    /** Each line's key in the viewer (its block and row), so the viewer's n / p can find it */
     keys?: string[];
-    /** The lines that start a change, by index: n / p and the page's buttons go to them */
     changes?: number[];
-    /** Which numbers the gutter shows: one side's, or both (the unified view) */
     numbers?: 'old' | 'new' | 'both';
-    /** The lines picked, by their index in `lines` */
     picked?: [number, number] | null;
-    /** A line pressed (its + or its number): picked, or the pick extended to it with Shift */
     onpick?: (index: number, extend: boolean) => void;
-    /** The pointer over a line, while a pick is dragged */
     onover?: (index: number) => void;
   } = $props();
 
   const source = $derived(lines.map((l) => l.text).join('\n'));
-  /** Nothing in it to highlight: padding rows and empty lines only */
   const blank = $derived(lines.every((l) => l.kind === 'pad' || l.text.trim() === ''));
   const text = $derived(
     fenced(
@@ -82,13 +60,10 @@
 
   let el = $state<HTMLElement>();
   let layout = $state<{ top: number; lineHeight: number } | null>(null);
-  /** The line under the pointer: its + shows */
   let hover = $state<number | null>(null);
 
-  /** What is behind a line (ATM-1133), by its index: shown while the pointer is on it, or its list is open */
   let behind = $state.raw<{ index: number; items: LineItems } | null>(null);
   let listing = $state(false);
-  /** How long the pointer rests on a line before what is behind it is asked for: passing over lines asks nothing */
   const ANNOTATE_AFTER_MS = 200;
   $effect(() => {
     const [i, annotator] = [hover, annotate];
@@ -103,13 +78,11 @@
     }, ANNOTATE_AFTER_MS);
     return () => clearTimeout(timer);
   });
-  // Annotations off: nothing kept
   $effect(() => {
     if (!annotate) behind = null;
   });
   const showsBehind = (i: number) => !!behind && behind.index === i && (hover === i || listing);
 
-  /** A line's height when CompMD couldn't draw the code (the text shows as written): the gutter still numbers it */
   const FALLBACK_LINE = 20;
 
   function measure() {
@@ -120,9 +93,6 @@
       if (state === 'failed' && layout?.lineHeight !== FALLBACK_LINE) layout = { top: 0, lineHeight: FALLBACK_LINE };
       return;
     }
-    // A line's height as drawn: the code's height over its lines (every one is drawn, an empty last one too: ATM-589),
-    // so the rows never drift from the text; else what its style says. Its style only then (ATM-644): a computed
-    // style read forces a restyle of the whole page, which takes a second in the app's WebKit on a long review
     const drawnHeight = code.getBoundingClientRect().height;
     const styled = () => {
       const style = getComputedStyle(code);
@@ -132,7 +102,6 @@
     const top = code.getBoundingClientRect().top - el.getBoundingClientRect().top;
     if (layout?.top !== top || layout.lineHeight !== lineHeight) layout = { top, lineHeight };
   }
-  // Wrapped or not: measured again (the code's lines take their new heights)
   $effect(() => {
     void wrap;
     requestAnimationFrame(() => measure());
@@ -144,8 +113,6 @@
     measure();
     const resize = new ResizeObserver(measure);
     resize.observe(target);
-    // What CompMD draws, only (ATM-644): the run's own gutter (the + under the pointer, a line picked) changes nothing
-    // CompMD drew, so it never measures the run again; every hover did, a forced restyle of the page each
     const drawn = target.querySelector('.compmd') ?? target;
     const rendered = new MutationObserver(measure);
     rendered.observe(drawn, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-compmd'] });
@@ -155,24 +122,14 @@
     };
   });
 
-  /** Wrapped (ATM-588): each line's row in the run's pixels, from its first visual line to the next line's. Lines aren't
-   * one height then, so the gutter follows the text. Where each line is comes from CompMD's boxes of its lines
-   * (`lines()`, each line an element of its own since 0.8.0; ATM-616), one box per piece of text on each visual line it
-   * covers: read only, nothing of CompMD's page is changed */
   let wrapped = $state.raw<{ top: number; height: number }[] | null>(null);
-  /** Each line's own height as last reported: its visual lines, not the height another side gave it */
   let natural: number[] = [];
-  /** A run's code line `i` is this many lines into the text CompMD processes: the dashboard's frontmatter, then the
-   * fence's line (diff.ts `fenced`), then the code */
   const FIRST_LINE = FRONTMATTER_LINES + 2;
   function wrappedFrom(drawn: readonly DrawnLine[], from: HTMLElement) {
     if (!el || !wrap) return;
     const lineHeight = layout?.lineHeight ?? FALLBACK_LINE;
     const shift = from.getBoundingClientRect().top - el.getBoundingClientRect().top;
     const boxes = new Map(drawn.map((d) => [d.line, d.rects.filter((r) => r.height > 0)]));
-    // A line's visual lines: its boxes grouped by their middle (a line of tokens has a box per token). A box is its
-    // glyphs' (the font's height), centered in its visual line: that starts half a line height above the middle
-    // (ATM-652: taking the box's top put every row half the leading low)
     const measured = lines.map((_, i) => {
       const rects = boxes.get(i + FIRST_LINE) ?? [];
       const middles = rects.map((r) => r.y + r.height / 2).sort((a, b) => a - b);
@@ -184,14 +141,10 @@
       natural = own;
       onwrapped?.(own);
     }
-    // Each row from its line's top to the next line's (an empty line, with no box, right after the one before it)
     const tops: number[] = [];
     measured.forEach((m, i) => {
       tops.push(m ? m.top : i === 0 ? (layout?.top ?? 0) : tops[i - 1] + Math.max(own[i - 1], heights?.[i - 1] ?? 0));
     });
-    // Each row ends where the next begins, exactly (Hakan, ATM-690): at least a line's height, it overlapped the next
-    // wherever that one's text began less than a line below (after a blank line, at a new block), and the two rows'
-    // tints drew a darker line there, in the app's WebKit
     const rows = lines.map((_, i) => {
       const height = Math.max(own[i], heights?.[i] ?? 0);
       const next = i + 1 < lines.length ? tops[i + 1] - tops[i] : null;
@@ -205,7 +158,6 @@
       natural = [];
     }
   });
-  /** The heights given, as CompMD takes them: by line of the text, only those taller than one line */
   const lineHeights = $derived.by(() => {
     if (!wrap || !heights || !layout) return null;
     const one = layout.lineHeight;
@@ -213,10 +165,6 @@
       heights.flatMap((h, i) => (h > one + 0.5 ? [[i + FIRST_LINE, Math.round(h * 100) / 100] as const] : [])),
     );
   });
-  /** Each line's row: measured when wrapped, else the code's one line height; its edges on whole pixels, so the rows
-   * tile: a line height of 20.8 px put each edge inside a pixel, which both rows half covered, and their two tints drew
-   * a line between every two lines. `shift` is what rounding moved its top by, taken back by its number, which stays
-   * level with its text: half a pixel off either way, a different way wrapped, Wrap moved it a pixel (ATM-1136) */
   const rowOf = (i: number) => {
     const row =
       wrap && wrapped?.[i]
@@ -229,7 +177,6 @@
     return { top, height: Math.round(row.top + row.height) - top, shift: row.top - top };
   };
 
-  /** The line at a pointer's height in the run, if there is one there */
   function lineAt(e: MouseEvent): number | null {
     if (!el || !layout) return null;
     const y = e.clientY - el.getBoundingClientRect().top;
@@ -247,15 +194,12 @@
 
   function press(e: MouseEvent, i: number) {
     if (e.button !== 0) return;
-    // A drag picks lines, not text
     e.preventDefault();
     onpick?.(i, e.shiftKey);
   }
 
   const isPicked = (i: number) => !!picked && i >= picked[0] && i <= picked[1];
   const isMarked = (i: number) => !!marked && i >= marked[0] && i <= marked[1];
-  /** The tints, one box per run of lines tinted alike, from its first line's top to its last line's bottom (Hakan,
-   * ATM-690): no two tinted boxes meet, or overlap, inside a run. A run is consecutive lines, whatever their rows' edges */
   const tints = $derived.by(() => {
     if (!layout) return [];
     const runs: {

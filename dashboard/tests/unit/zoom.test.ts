@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The prefs module, faked: what zoom.ts asked to keep, by key, and what it reads back. `kept.value` is the level's
 const kept = vi.hoisted(() => ({
   prefs: {} as Record<string, unknown>,
   get value() {
@@ -50,7 +49,6 @@ describe('zoom (ATM-864)', () => {
     [50, 67, 50],
     [200, 200, 175],
     [67, 75, 50],
-    // Between steps: to the next step either way
     [105, 110, 100],
     [33, 50, 50],
     [250, 200, 200],
@@ -88,7 +86,6 @@ describe('zoom (ATM-864)', () => {
     expect(storedZoom('panel')).toBe(100);
   });
 
-  // ATM-978: the diff viewer's two views keep a level each, beside the document viewer's
   it('keeps the diff viewer’s source and rendered levels apart from each other and from the document viewer’s', () => {
     storeZoom('panel', 150);
     storeZoom('diff-source', 125);
@@ -99,25 +96,19 @@ describe('zoom (ATM-864)', () => {
     expect([storedZoom('diff-source'), storedZoom('diff-rendered')]).toEqual([100, 67]);
   });
 
-  // A page 820 wide (the paper's width) and 1000 tall at 100%
   const PAGE = { width: 820, height: 1000 };
   it.each([
-    // Fit width: the room's width over the page's, rounded down, within the levels
     ['width', { width: 1230, height: 600 }, PAGE, 150],
     ['width', { width: 820, height: 600 }, PAGE, 100],
     ['width', { width: 1000, height: 600 }, PAGE, 121],
     ['width', { width: 300, height: 600 }, PAGE, 50],
     ['width', { width: 4000, height: 600 }, PAGE, 200],
-    // Fit page: the whole page, by the narrower of the two
     ['page', { width: 1230, height: 1000 }, PAGE, 100],
     ['page', { width: 600, height: 2000 }, PAGE, 73],
     ['page', { width: 1640, height: 1500 }, PAGE, 150],
-    // A long document's whole page would be under 50%: its width instead
     ['page', { width: 1230, height: 600 }, { width: 820, height: 5000 }, 150],
-    // Nothing measured yet: the default
     ['width', { width: 0, height: 0 }, PAGE, 100],
     ['page', { width: 900, height: 600 }, { width: 0, height: 0 }, 100],
-    // A page with no height yet: its width
     ['page', { width: 1230, height: 600 }, { width: 820, height: 0 }, 150],
   ] as const)('fit %s in %o of %o is %i%%', (fit, room, page, level) => {
     expect(fitZoom(fit, room, page)).toBe(level);

@@ -1,6 +1,3 @@
-//! A day as the task file writes it (a sprint's due date, a release's target): `YYYY-MM-DD`, digits and dashes in their
-//! places. Read once, written as the text it was read from; not a check of the calendar (atm never made one).
-
 use std::fmt;
 
 /// A day, `YYYY-MM-DD`.
@@ -42,7 +39,6 @@ impl serde::Serialize for Date {
     }
 }
 
-// Its TypeScript type: its text
 impl specta::Type for Date {
     fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
         <String as specta::Type>::definition(types)

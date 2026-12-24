@@ -1,6 +1,3 @@
-// Which page the dashboard shows: a project (/projects/<id>), the overview of all projects (/projects, /board, …), or,
-// with neither in the address, the landing page's choice (docs/multi-project-dashboard-proposal.md 3.5). The address's
-// other parameters (the tab, a dialog, a document) are kept (lib/address.ts).
 import {
   addressParams,
   formatAddress,
@@ -20,17 +17,11 @@ export { isOverviewTab, OVERVIEW_TABS, type OverviewTab };
 export type Route =
   | { page: 'project'; id: string }
   | { page: 'overview' }
-  /** No project is registered (or none of them is there): how to add one */
   | { page: 'none' }
-  /** The address names a project the server doesn't list, or one whose folder is gone */
   | { page: 'unknown'; id: string }
-  /** The app's new tab (`/new`, ATM-755): its chooser of scope and item, no project's page */
   | { page: 'new' }
-  /** The Workspaces screen (`/workspaces`, ATM-844): every workspace, no project's page */
   | { page: 'workspaces' }
-  /** The Settings page (`/settings`, ATM-964): every setting, no project's page */
   | { page: 'settings' }
-  /** The Help page (`/help`, ATM-964): the Help text, no project's page */
   | { page: 'help' };
 
 /** The project an address names, if any. */
@@ -56,8 +47,6 @@ export function overviewTabOf(address: string): OverviewTab | null {
  * project. */
 export function withProject(address: string, id: string | null, overviewTab?: OverviewTab): string {
   const params = addressParams(address);
-  // Whose tab the view is: the page's the address names. On the landing page (neither named) it is kept where it is
-  // one of the page's to go to: a project's `list` and All's are both "list" (ATM-752)
   const view = params.get('view');
   const toProject = id !== null;
   const keep = params.has('project')
@@ -70,8 +59,6 @@ export function withProject(address: string, id: string | null, overviewTab?: Ov
   params.delete('project');
   params.delete('overview');
   if (view !== null && !keep) params.delete('view');
-  // A task's details are its project's, and so is a review open on its page (ATM-581: from a review, another project
-  // opened its CR of the same number); that project opens at its Reviews list
   if (id !== projectOf(address)) {
     params.delete('task');
     for (const key of ['review', 'round', 'against', 'file']) params.delete(key);
@@ -108,11 +95,8 @@ export function routeFor(projects: readonly ProjectEntry[], address: string): Ro
     return present.some((p) => p.id === named) ? { page: 'project', id: named } : { page: 'unknown', id: named };
   }
   if (namesOverview(address)) return { page: 'overview' };
-  // The new tab is its own page, whatever the projects: never the landing page's one project (ATM-755)
   if (namesNewTab(address)) return { page: 'new' };
-  // The Workspaces screen too, whatever the projects (ATM-844)
   if (namesWorkspaces(address)) return { page: 'workspaces' };
-  // Settings and Help too (ATM-964)
   if (namesSettings(address)) return { page: 'settings' };
   if (namesHelp(address)) return { page: 'help' };
   if (present.length === 0) return { page: 'none' };

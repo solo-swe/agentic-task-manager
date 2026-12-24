@@ -6,11 +6,6 @@
   import type { ReviewPage } from '$generated/api';
   import './review-buttons.css';
 
-  // What the diffs show, as a range on one line (CR-487 c15): `Round 4 .. Round 2`, a round against an earlier one,
-  // or `Round 4 .. baseline`, against the review's start. Each end is a subtle button, not a combo; it opens a list of
-  // the rounds, each with its note's first line (ATM-1115), who made it and when; the baseline last, for the start.
-  // An end that can't be (a start at or after the end) is shown, disabled. The address keeps the view as before
-  // (`round`, `against`). A live review has none: its page has its baseline instead (BaselinePicker, ATM-1123)
   let {
     page,
     onround,
@@ -19,10 +14,8 @@
     onround: (round: number | null, against: number | null) => void;
   } = $props();
 
-  /** The rounds, newest first */
   const rounds = $derived([...page.rounds].sort((a, b) => b.number - a.number));
   const end = $derived(page.view.round);
-  /** None: the baseline */
   const start = $derived(page.view.against);
 
   const noteOf = (n: number) => {
@@ -36,7 +29,6 @@
   function chooseEnd(value: string) {
     const next = Number(value);
     if (next === end) return;
-    // A start at or after the new end is dropped: the new end against the baseline
     onround(next, start !== null && start < next ? start : null);
   }
   function chooseStart(value: string) {

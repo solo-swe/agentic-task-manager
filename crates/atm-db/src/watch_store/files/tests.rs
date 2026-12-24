@@ -1,7 +1,3 @@
-//! The file backend's own cases: its files, named as atm has always named them; an older atm's cursor without its
-//! time, and its one shared lease; what can't be read read as none. What every backend promises is
-//! `watch_store::tests`.
-
 use std::path::PathBuf;
 
 use atm_common::Actor;
@@ -24,7 +20,6 @@ fn now() -> Instant {
     Instant::from_unix_seconds(1_777_622_400)
 }
 
-/// The watch's cursor's file for `key()`, as atm has always named it.
 fn cursor_file(dir: &TestDir) -> PathBuf {
     dir.path()
         .join(WATCHES_FOLDER)
@@ -81,7 +76,6 @@ fn an_older_atms_cursor_was_written_when_its_file_was_and_one_that_cant_be_read_
     );
     std::fs::write(&file, "not json").unwrap();
     assert_eq!(store.cursor(&key(), WatchReader::Watch), None);
-    // Changed from none, then
     store.keep_cursor(&key(), WatchReader::Watch, &mut |kept| {
         assert_eq!(kept, None);
         WatchCursor::default()
@@ -96,7 +90,6 @@ fn an_older_atms_one_shared_lease_holds_too_and_one_run_out_is_removed() {
     let shared = cursor_file(&dir).with_extension("live");
     std::fs::create_dir_all(shared.parent().unwrap()).unwrap();
     std::fs::write(&shared, (now().unix_seconds() + 60).to_string()).unwrap();
-    // Beside it, what isn't a lease of this key: another's lease, another file of its own
     let anothers = dir
         .path()
         .join(WATCHES_FOLDER)
@@ -126,7 +119,6 @@ fn a_reminder_or_commits_that_cant_be_read_are_none_and_nothing_is_kept_where_th
     )
     .unwrap();
     assert!(store.commit_files(Some(&PathBuf::from("/a"))).is_empty());
-    // A file where the folder would be: nothing kept, nothing refused
     let blocked = TestDir::new();
     std::fs::write(blocked.path().join(WATCHES_FOLDER), "").unwrap();
     let store = FileWatchStore::at(blocked.path());

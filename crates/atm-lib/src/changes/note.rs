@@ -1,5 +1,3 @@
-//! `atm task note`: a note on a task, whatever its status.
-
 use atm_common::task::{NoteKind, NoteText};
 use atm_common::{Result, Task, TaskId};
 use atm_db::working::ChangeData;

@@ -1,7 +1,3 @@
-//! The socket's rules and its handler (ATM-1033): where the socket is and for which server, what a server does about
-//! a file in its place, and each call taken to the router as from the server's own page, on an atm of memory parts.
-//! Opening the socket and a call over corridor are `integration_tests`'.
-
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -28,7 +24,6 @@ fn link() -> CorridorLink {
     )))
 }
 
-/// What a call's answer is: its status, headers and body as JSON
 struct Answer {
     status: u16,
     headers: Vec<(String, String)>,
@@ -105,8 +100,6 @@ fn the_socket_is_in_the_home_folder_for_the_platforms_state_folder_only() {
     assert_eq!(served_socket(&state_dir_in(&homeless), &homeless), None);
 }
 
-/// The server of the platform's state folder opens its socket there with a handler of its own; one elsewhere opens
-/// none, and one that can't open it serves on without it
 #[test]
 fn the_platforms_server_opens_its_socket_and_serves_on_without_one_it_cant_open() {
     let env = FakeEnvironment::of(&[("HOME", "/home/ana")]);
@@ -160,8 +153,6 @@ fn a_stale_socket_is_replaced_and_anything_else_in_its_place_left_alone() {
     }
 }
 
-/// A read reaches its route with its method and path, and comes back with the route's status, headers and body; one
-/// with the `ETag` it had gets 304
 #[test]
 fn a_read_reaches_its_route_and_an_unchanged_one_gets_304() {
     let link = link();
@@ -194,8 +185,6 @@ fn a_read_reaches_its_route_and_an_unchanged_one_gets_304() {
     assert_eq!(unknown.status, 404);
 }
 
-/// A change is made as from the server's own page, its body and `If-Match` reaching the route; the caller's own
-/// Origin, Host, token or `Sec-Fetch-Site` are replaced, never trusted
 #[test]
 fn a_change_is_made_as_from_the_servers_own_page_whatever_the_caller_says_it_is() {
     let link = link();
@@ -219,7 +208,6 @@ fn a_change_is_made_as_from_the_servers_own_page_whatever_the_caller_says_it_is(
     );
     assert_eq!(kept.status, 200, "{:?}", kept.json());
     assert_eq!(kept.json()["customization"]["timeline_strip"], json!(true));
-    // The same revision again: the route's own conflict
     let stale = [
         ("Content-Type", "application/json"),
         ("If-Match", tag.as_str()),
@@ -228,7 +216,6 @@ fn a_change_is_made_as_from_the_servers_own_page_whatever_the_caller_says_it_is(
     assert_eq!(conflict.status, 409);
 }
 
-/// A change the router refuses is refused the same way as over HTTP from the server's own page
 #[test]
 fn a_refused_change_is_refused_as_over_http() {
     let link = link();
@@ -263,13 +250,11 @@ fn a_refused_change_is_refused_as_over_http() {
             assert_eq!(refused.json()["error"], error, "{path}");
         }
     }
-    // Not said to be JSON: the same check as the page's
     let plain = answer(&link, call(HttpMethod::Put, customization(), &[], "{}"));
     assert_eq!(
         (plain.status, plain.json()["error"].clone()),
         (415, json!("the body is JSON"))
     );
-    // A method no route takes
     let patched = answer(&link, call(HttpMethod::Patch, customization(), &json, "{}"));
     assert_eq!(patched.status, 405);
 }
@@ -291,7 +276,6 @@ fn a_request_the_router_cant_be_given_is_a_bad_request() {
     }
 }
 
-/// A response over what a call carries is `too_large`; a header that isn't text is left out
 #[test]
 fn a_response_too_large_is_refused_and_a_header_not_text_left_out() {
     let large = Response::new(Body::from(vec![b'x'; MAX_BODY + 1]));
@@ -313,12 +297,10 @@ fn a_response_too_large_is_refused_and_a_header_not_text_left_out() {
     assert_eq!(body.as_bytes().len(), MAX_BODY, "at the limit, carried");
 }
 
-/// A handler of a server of `atm`'s memory parts
 fn link_of(atm: &MemoryRuntime) -> CorridorLink {
     CorridorLink::new(Arc::new(ServerFacts::of(&atm.runtime(), PORT)))
 }
 
-/// An `OnChange` counting its calls, and the count
 fn counted() -> (OnChange, Arc<AtomicUsize>) {
     let count = Arc::new(AtomicUsize::new(0));
     let seen = Arc::clone(&count);
@@ -341,7 +323,6 @@ fn project_p1() -> Subscription {
     }
 }
 
-/// An atm listing `p1` with T-1 in progress, claimed by `claude:a` until 10:00
 fn claimed() -> MemoryRuntime {
     let atm = MemoryRuntime::of(test_support::project(&json!([
         {"id": "T-1", "name": "One", "status": "in_progress"}
@@ -350,8 +331,6 @@ fn claimed() -> MemoryRuntime {
     atm
 }
 
-/// ATM-1048: a project's subscription is told of what its page shows changing, as the server's own page's would be:
-/// a task added or a new holder, never a lease renewed alone; dropped, it tells nothing more
 #[test]
 fn a_projects_subscription_is_told_what_its_page_shows_changing_until_dropped() {
     let atm = claimed();
@@ -368,7 +347,6 @@ fn a_projects_subscription_is_told_what_its_page_shows_changing_until_dropped() 
     assert_eq!(count.load(Ordering::SeqCst), 2, "dropped: nothing more");
 }
 
-/// ATM-1048: a workspace's subscription is told of its projects' changes
 #[test]
 fn a_workspaces_subscription_is_told_of_its_projects_changes() {
     let atm = claimed();
@@ -381,8 +359,6 @@ fn a_workspaces_subscription_is_told_of_its_projects_changes() {
     assert!(count.load(Ordering::SeqCst) >= 1, "told");
 }
 
-/// ATM-1048: what the server doesn't list, an ID atm wouldn't take, or a working copy a project in memory hasn't, is
-/// refused with atm's error kind, and nothing is watched
 #[test]
 fn a_subscription_to_what_isnt_there_is_refused_by_its_kind() {
     let atm = claimed();
@@ -403,7 +379,6 @@ fn a_subscription_to_what_isnt_there_is_refused_by_its_kind() {
         ),
         (
             Subscription::Project {
-                // The protocol carries it; atm's IDs stop at 64
                 workspace: remote(&"w".repeat(100)),
                 project: remote("p1"),
             },
@@ -425,7 +400,6 @@ fn a_subscription_to_what_isnt_there_is_refused_by_its_kind() {
     }
 }
 
-/// Each of atm's error kinds is named as the app's commands name it
 #[test]
 fn each_error_kind_has_its_code() {
     use atm_common::Error as E;

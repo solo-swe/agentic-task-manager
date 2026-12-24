@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { annotatedAt, fileAnnotators, hasItems, lineItems } from '../../src/lib/reviews/annotations';
 import type { LineAnnotations, ViewFile } from '$generated/api';
 
-// ATM-1133: what is behind a line, as the review page's buttons show it
-
 const answer: LineAnnotations = {
   lines: [
     {
@@ -87,7 +85,6 @@ describe('annotatedAt', () => {
     for (const kind of ['range', 'commits', 'commit']) expect(annotatedAt(file('c1'), false, kind)).toBe('c1');
     expect(annotatedAt(file('t1'), true, undefined)).toBeNull();
     for (const kind of ['working', 'files', undefined]) expect(annotatedAt(file('t1'), false, kind)).toBeUndefined();
-    // A file the round deleted has no new side
     expect(annotatedAt(file(null), false, 'range')).toBeUndefined();
   });
 });

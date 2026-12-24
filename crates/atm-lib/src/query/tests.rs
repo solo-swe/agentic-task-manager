@@ -4,9 +4,6 @@ use serde_json::{Map, Value, json};
 use super::*;
 use crate::runtime::MemoryRuntime;
 
-/// ATM-621: a task's code reviews stand as the project's reviews say, read once: its status, or unreadable (ATM-617);
-/// a link without an ID isn't one, and one to a review this copy doesn't have is another branch's (left out) or, when
-/// every copy has the same reviews, one not synced here yet (ATM-1084)
 #[test]
 fn a_tasks_code_reviews_stand_as_the_reviews_say() {
     assert_eq!(
@@ -19,8 +16,6 @@ fn a_tasks_code_reviews_stand_as_the_reviews_say() {
     );
 }
 
-/// The standings of a task linked to CR-1 (waiting), CR-2 (unreadable), CR-3 (not here) and CR-4 (no ID), in a review
-/// store of `reach`
 fn standings(reach: ReviewReach) -> Value {
     use crate::reviews::test_support::{AGENT, in_progress, project_keeping, tasks};
     use crate::reviews::{ReviewFilter, Status};
@@ -92,12 +87,10 @@ fn project_with(meta: Value, tasks: Value, archive: Value) -> Project {
     )
 }
 
-/// The project of `store`, opened in an atm in memory
 fn in_memory(store: MemoryStore) -> Project {
     MemoryRuntime::of(store).open("p1")
 }
 
-/// A project without tasks whose local record holds what a claims store's file holding `stored` would give
 fn claiming(stored: &Value) -> Project {
     MemoryRuntime::of(MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap())
         .with_claims("p1", stored.as_object().unwrap())
@@ -122,8 +115,6 @@ fn filters(f: impl FnOnce(&mut Filters)) -> Filters {
     out
 }
 
-/// ATM-1240: a project not migrated to sprints filters and tallies by the sprints its phases make, as its views'
-/// `derived.sprint` says them; a sprint no phase makes is refused as any unknown sprint
 #[test]
 fn an_unmigrated_projects_phases_are_its_sprints_to_filter_by() {
     let p = project(json!([
@@ -157,8 +148,6 @@ fn an_unmigrated_projects_phases_are_its_sprints_to_filter_by() {
     );
 }
 
-/// ATM-1240: a question for the user keeps a task to do with an open issue that no other project left; a discussion,
-/// a resolved issue, another project's item or a finished task doesn't
 #[test]
 fn a_question_for_you_is_an_open_issue_on_a_task_to_do_of_this_project() {
     let issue = json!([{"id": "c1", "by": "claude:a", "issue": true, "text": "Which one?"}]);
@@ -198,12 +187,9 @@ fn a_search_finds_the_tasks_with_every_word_in_any_case() {
     assert_eq!(search("docs", ""), ["T-2"], "by its type");
     assert_eq!(search("config missing", "").len(), 0);
     assert_eq!(search("   ", "").len(), 0, "no words, no tasks");
-    // the project's name finds all of its tasks
     assert_eq!(search("Atm", "atm"), ["T-1", "T-2", "T-3", "T-4"]);
 }
 
-/// ATM-1166: `--search` keeps the tasks whose name or description match, with the other filters, in the project's
-/// order: the working ones from the store's search, the archive's by the same syntax
 #[test]
 fn a_list_search_keeps_the_tasks_whose_name_description_labels_or_notes_match() {
     let p = project_with(
@@ -222,7 +208,6 @@ fn a_list_search_keeps_the_tasks_whose_name_description_labels_or_notes_match() 
             f.archived = archived;
         })
     };
-    // T-3 by its label and its note's text (ATM-1229), never its note's author
     assert_eq!(ids(&p, &searching("config", false)), ["T-1", "T-2", "T-3"]);
     assert_eq!(ids(&p, &searching("seen", false)), ["T-3"]);
     assert_eq!(ids(&p, &searching("ada", false)), Vec::<String>::new());
@@ -259,13 +244,11 @@ fn claims_are_listed_by_task_and_entries_without_a_task_are_left_out() {
         .iter()
         .map(|c| c.task().map(TaskId::as_str))
         .collect();
-    // A task that isn't text is no task
     assert_eq!(tasks, [Some("T-1"), Some("T-2")]);
     let empty = project(json!([]));
     assert_eq!(list_claims(&empty).len(), 0);
 }
 
-/// ATM-724: the claims held at a moment, by the loop's rule: a lease running at it, its agent named
 #[test]
 fn held_claims_leave_out_a_lease_run_out_and_a_claim_without_an_agent() {
     let store = json!({"claims": {
@@ -287,11 +270,9 @@ fn held_claims_leave_out_a_lease_run_out_and_a_claim_without_an_agent() {
         [json!("T-1"), json!("T-2")]
     );
     assert_eq!(held(at("2026-11-01T11:00:00Z")), [json!("T-1")]);
-    // At its end the lease has run out
     assert_eq!(held(at("2026-11-01T12:00:00Z")), Vec::<Value>::new());
 }
 
-/// ATM-719: how a finished task ended, its own resolution or the default; none while open
 #[test]
 fn a_finished_tasks_resolution_is_its_own_or_the_default() {
     let vocab = Vocabulary::default();
@@ -321,7 +302,6 @@ fn a_finished_tasks_resolution_is_its_own_or_the_default() {
     }
 }
 
-/// ATM-719: what atm serves of each task's links both ways, and of a task left in a closed sprint
 #[test]
 fn the_views_carry_each_tasks_backlinks_resolution_and_a_closed_sprint() {
     let p = project_with(
@@ -346,13 +326,11 @@ fn the_views_carry_each_tasks_backlinks_resolution_and_a_closed_sprint() {
     };
     let one = derived("T-1");
     assert_eq!(one["required_by"], json!(["T-2", "T-4"]));
-    // Its own related (T-3) isn't listed again; one written as a text is no list, and names nothing
     assert_eq!(one["related_by"], json!(["T-2"]));
     assert_eq!(one["duplicated_by"], json!(["T-3"]));
     assert_eq!(one["in_closed_sprint"], json!(true));
     assert!(one.get("resolution").is_none());
     let three = derived("T-3");
-    // Finished in a closed sprint: not left there; skipped as a duplicate by default as won't do
     assert!(three.get("in_closed_sprint").is_none());
     assert_eq!(three["resolution"], json!("wont_do"));
     let two = derived("T-2");
@@ -360,7 +338,6 @@ fn the_views_carry_each_tasks_backlinks_resolution_and_a_closed_sprint() {
     assert_eq!(derived("T-4")["resolution"], json!("done"));
 }
 
-/// When a pull request was merged.
 const M: &str = "2026-05-01T08:00:00Z";
 
 #[test]
@@ -378,7 +355,6 @@ fn a_done_tasks_stage_is_merged_in_pr_or_done() {
         ),
         (json!({"status": "done", "merged_at": M}), Some("merged")),
         (json!({"status": "done", "pr": "not a PR"}), Some("done")),
-        // A pull request is its number: one without isn't one
         (json!({"status": "done", "pr": {"url": "u"}}), Some("done")),
         (json!({"status": "todo", "pr": {"number": 1}}), None),
         (json!({"status": "skipped"}), None),
@@ -420,7 +396,6 @@ fn several_statuses_or_sprints_keep_each_one_named() {
         ids(&p, &filters(|f| f.sprint = vec!["a".into(), "B".into()])),
         ["T-1", "T-2"]
     );
-    // the sprint and the status together
     assert_eq!(
         ids(
             &p,
@@ -442,7 +417,6 @@ fn an_unknown_sprint_in_a_project_without_sprints_says_there_are_none() {
             .to_string(),
         "no sprint 'X'; the sprints: none"
     );
-    // an empty release or component keeps everything, unchecked
     let p = project(json!([{"id": "T-1"}]));
     assert_eq!(
         ids(
@@ -477,7 +451,6 @@ fn labels_given_as_a_text_are_no_labels() {
 #[test]
 fn the_effective_priority_is_filtered_on() {
     let p = project(json!([{"id": "T-1"}, {"id": "T-2", "priority": "P0"}]));
-    // the default priority is P2: a task without one has it
     assert_eq!(
         ids(&p, &filters(|f| f.priority = vec!["P2".into()])),
         ["T-1"]
@@ -504,7 +477,6 @@ fn views_carry_the_effective_release_and_say_when_they_are_the_archives() {
     assert_eq!(archived.len(), 1);
     let facts = &archived[0].derived;
     assert_eq!((facts.archived, facts.stage), (true, Some("merged")));
-    // an archived task is never ready: it isn't a working one
     assert!(!facts.ready);
 }
 
@@ -556,8 +528,6 @@ fn ready_and_blocked_follow_the_dependencies() {
     );
 }
 
-/// A store that derives its ready tasks (the sidedb store's query, ATM-1081) names the candidates: only those are
-/// ready, and only if the rule agrees (another project's or a missing dependency is the rule's to judge)
 #[test]
 fn a_store_deriving_its_ready_tasks_names_the_candidates_the_rule_judges() {
     let tasks: Vec<Task> = [
@@ -608,7 +578,6 @@ fn filters_combine_and_each_keeps_any_of_its_values() {
         ..Filters::default()
     };
     assert_eq!(ids(&p, &filters), ["T-1", "T-2", "T-3"]);
-    // An empty text keeps everything
     assert_eq!(
         ids(
             &p,
@@ -622,8 +591,6 @@ fn filters_combine_and_each_keeps_any_of_its_values() {
     );
 }
 
-/// The page's groups (ATM-1234), each over the same tasks: a group keeps a task with any of its values, the groups
-/// together; the sprint's backlog is one of its values, beside the sprints named
 #[test]
 fn each_group_keeps_a_task_with_any_of_its_values() {
     let p = project_with(
@@ -680,8 +647,6 @@ fn each_group_keeps_a_task_with_any_of_its_values() {
     }
 }
 
-/// ATM-1237: `:none` keeps the tasks with no label or component (the List's No label and No component groups), beside
-/// the values given; and a page answers its tasks' kinds before it is cut
 #[test]
 fn none_keeps_the_tasks_without_a_label_or_component_and_a_page_counts_its_kinds() {
     let p = project(json!([
@@ -715,9 +680,6 @@ fn none_keeps_the_tasks_without_a_label_or_component_and_a_page_counts_its_kinds
     assert_eq!((page.kinds.todo.get(), page.kinds.done.get()), (1, 2));
 }
 
-/// ATM-1252: a store with an index answers the page: its tasks, total and kinds as it gives them (a status of no kind
-/// counted as to do), from the filters mapped as atm-lib reads them; what only atm-lib answers (a stage, a release, the
-/// archive) never asks it
 #[test]
 fn a_store_with_an_index_answers_the_page_from_the_filters() {
     let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -786,7 +748,6 @@ fn a_store_with_an_index_answers_the_page_from_the_filters() {
         query.page.order,
         Some(atm_common::task_page::TaskOrder::Priority)
     );
-    // A stage, a release, the archive: atm-lib's alone, the store not asked
     for only_here in [
         filters(|f| f.stage = vec!["merged".into()]),
         filters(|f| f.archived = true),
@@ -797,9 +758,6 @@ fn a_store_with_an_index_answers_the_page_from_the_filters() {
     assert!(asked.lock().unwrap().is_empty());
 }
 
-/// ATM-1255: a store that answers the page and reads lazily gives the same views from the page's tasks alone as the
-/// whole list gives: readiness and what a task waits for (a dependency in progress, one missing), the tasks pointing at
-/// it, those it links, its sprint's place (a closed sprint's)
 #[test]
 fn a_pages_views_from_its_tasks_alone_are_the_whole_lists() {
     let meta =
@@ -831,8 +789,6 @@ fn a_pages_views_from_its_tasks_alone_are_the_whole_lists() {
     )
     .unwrap()
     .reading_lazily()
-    // A store's own ready list, which only the whole list's views read: none here, so the views below are the whole
-    // list's only when they were worked out from the page's tasks
     .with_ready(Vec::new())
     .with_page(
         atm_db::TaskIdPage {
@@ -844,7 +800,6 @@ fn a_pages_views_from_its_tasks_alone_are_the_whole_lists() {
         std::sync::Arc::default(),
     );
     assert_eq!(views(&in_memory(lazy)), whole);
-    // What the whole list says of them, so the comparison compares something
     let of = |key: &str, field: &str| {
         whole
             .as_array()
@@ -884,7 +839,6 @@ fn sprints_backlog_release_and_component() {
         ),
         ["T-1"]
     );
-    // A sprint the project doesn't have counts as the backlog
     assert_eq!(
         ids(
             &p,
@@ -1019,14 +973,12 @@ fn views_derive_what_applies_and_leave_out_the_rest() {
         ]),
         json!([{"id": "T-1", "status": "done"}]),
     );
-    // As served
     let views = json!(task_views(&p, &Filters::default()).unwrap());
     assert_eq!(
         views[0]["derived"],
         json!({
             "kind": "todo", "ready": true, "waiting_for": [], "priority": "P2", "effective_review": "async", "archived": false,
             "agent_work": true, "required_by": ["T-3"],
-            // The tasks it links as they are (ATM-1239): its dependency from the archive, the task depending on it
             "linked": [
                 {"id": "T-1", "name": "", "status": "done", "kind": "done", "archived": true},
                 {"id": "T-3", "name": "", "status": "todo", "kind": "todo", "archived": false}
@@ -1034,7 +986,6 @@ fn views_derive_what_applies_and_leave_out_the_rest() {
         })
     );
     assert_eq!(views[1]["derived"]["waiting_for"], json!(["T-2"]));
-    // Who each waits on, from atm's one rule (ATM-717): its dependency, the user (a need of theirs)
     assert_eq!(
         views[1]["derived"]["waiting"],
         json!({"on": "dependencies"})

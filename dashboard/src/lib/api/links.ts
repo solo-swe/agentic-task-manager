@@ -1,6 +1,3 @@
-// The atm app's deep links (T-459): the app turns an `atm://…` link into one of the dashboard's addresses
-// (app/src-tauri/src/links.rs) and sends it on a channel; the page goes there if, and only if, it is one of its own
-// pages. An address is only text for the router: nothing is fetched or run because of it.
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { isPagePath } from '../address';
 

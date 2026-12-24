@@ -4,8 +4,6 @@ import { TaskCards } from '../../src/lib/task-cards.svelte';
 import type { Task } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
 
-// What a card tab says of a task (lib/task-cards.svelte.ts, ATM-1239): atm's answer for its reference, asked after
-// the render, once per stamp; the details' read is the task-detail module's, faked by the load given
 const answer = (name: string, status: string, kind: string): DetailContent => ({
   task: { id: 'T-1', name, status, derived: { kind } } as unknown as Task,
   linked: new Map(),
