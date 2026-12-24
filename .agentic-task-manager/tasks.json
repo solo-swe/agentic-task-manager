@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1248,
+    "next_number": 1249,
     "review": "async"
   },
   "tasks": [
@@ -31983,6 +31983,50 @@
       "components": [
         "dashboard"
       ]
+    },
+    {
+      "id": "01a2a7a8-7d56-723c-b52d-ff38aceac8be",
+      "number": 1248,
+      "name": "Try sidedb 0.6: a spike and its report",
+      "type": "docs",
+      "status": "in_progress",
+      "description": "As [ATM-1226](docs/sidedb-0.5-spike.md) did for 0.5 (and ATM-1206 for 0.4): try sidedb 0.6 and report what it changes for atm.\n\n## What to do\n- Read what 0.6 offers from its public docs and its GitHub repository only (release notes, changelog, README, docs.rs), by web fetch, never a local checkout or the cargo registry.\n- A spike under `spikes/` (a workspace of its own, never built by CI), 0.5's spike on 0.6, with a section for what 0.6 adds:\n  - what our open requests asked for: SDB-IN-14 (order a query by an indexed or derived field) and SDB-IN-15 (a list field's elements indexed for exact filters, with ids and a count), for ATM-1223's pages and counts;\n  - a store 0.5 wrote, opened by 0.6;\n  - atm's own sidedb store ported to 0.6 in a throwaway worktree, its tests run.\n- The report in `docs/` beside the earlier ones: what is new or changed since 0.5, what it fixes and breaks in atm, what of atm's own code it lets go, and what atm should adopt now, as which tasks.\n- Follow-up tasks with their dependencies; the sprint's waiting tasks (ATM-1223, ATM-1087, ATM-1089's dependencies) unblocked or updated.\n\natm-db's generic code stays free of sidedb. sidedb is used as a crates.io dependency (its own repo runs itself).\n",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "spikes/",
+        "docs/"
+      ],
+      "created_at": "2026-12-24T10:46:06Z",
+      "updated_at": "2026-12-24T10:46:11Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T10:46:06Z"
+        }
+      ],
+      "related": [
+        "01a2a58f-76ba-735e-98da-42f4e11f9adf",
+        "01a2a568-4d54-749f-9b85-0ec5c127d059"
+      ],
+      "started_at": "2026-12-24T10:46:11Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T10:46:11Z"
+      }
     }
   ]
 }
