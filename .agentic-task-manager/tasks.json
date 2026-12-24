@@ -31836,7 +31836,7 @@
       "number": 1257,
       "name": "The dashboard on sidedb b1b3d: the rest of the route without the tasks, and the benchmark",
       "type": "feature",
-      "status": "in_progress",
+      "status": "done",
       "description": "Part 3d of [ATM-1223](pages and counts read from sidedb), on ATM-1256 (the sprints and releases on routes of their own): the rest of the tasks route's answer without the tasks, and the benchmark.\n\n## Change\n- **What the tasks route serves beside the page** reads no task on sidedb: the settings and vocabulary from the lazy settings read (ATM-1254), no archive hint (sidedb keeps no archive), the file's problems none (sidedb has no file to be malformed).\n- **The benchmark** in `tests/scripts/bench.mjs`: a page of a project on sidedb with 5,000 tasks, its time, against the JSON store's, and that atm read none of the other tasks (`ATM_TIMINGS=1` phases).\n\n## Done when\nA page of a project on sidedb with 5,000 tasks loads without reading the others (the benchmark), with the same answer as now on both stores.\n",
       "priority": "P2",
       "labels": [
@@ -31853,7 +31853,7 @@
         "tests/scripts/bench.mjs"
       ],
       "created_at": "2026-12-24T17:37:36Z",
-      "updated_at": "2026-12-24T21:22:07Z",
+      "updated_at": "2026-12-24T21:25:28Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31866,7 +31866,7 @@
       "related": [
         "01a2a7b5-cc26-72a4-88c9-7ac1455428a1"
       ],
-      "commit": "47196bca300284959e9e0b8fd677695927cf9491",
+      "commit": "dd53a74f865b20442a0a95c8fd85e5c2222938fc",
       "blocks": [
         {
           "from": "2026-12-24T18:12:10Z",
@@ -31887,6 +31887,12 @@
           "kind": "answer",
           "text": "The settings now come without the tasks, but every request on sidedb still reads all items for its stamp (the ETag): sidedb 0.6 has no cheap latest cursor. At 5,000 tasks a page takes 0.9 s on sidedb against 0.5 s on files. I filed SDB-IN-16. (a) wait for sidedb, as for 0.6 (recommended), (b) keep a cursor of our own in the store, (c) accept it and close this task. Which? → (a), waited for sidedb: Hakan had sidedb build the cursor API, and sidedb 0.7 delivers it (Database::cursor, SDB-IN-16). ATM-1271 measured a page at 5,000 tasks in 0.05 s with the stamp from cursor(), no full read. On ATM-1272 (the pin and port): latest_cursor becomes db.cursor(), then the benchmark check.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T21:25:28Z",
+          "kind": "review",
+          "text": "The sidedb store stamp is now Database::cursor (sidedb 0.7), so no request reads every task for its ETag. The benchmark at 5,000 tasks with --check passes: the sidedb page takes 0.05 s (it was 0.56 s), the files page 0.09 s, and no page reads every task. A new test checks the stamp is the feed latest cursor and reads no item. 3907 Rust tests, clippy and the CLI suite pass.",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-24T21:22:07Z",
@@ -31895,10 +31901,14 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T21:22:07Z"
-      }
+      "review": "batch",
+      "completed_at": "2026-12-24T21:25:28Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a99e-81ae-7231-9b6e-4904ed2e42c1",
