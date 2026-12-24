@@ -35,6 +35,9 @@ impl DatabaseName {
     }
 }
 
+/// sidedb's backoff cap when none is set: "backing off up to 15 min" (its `SyncPolicy`'s default)
+const DEFAULT_BACKOFF_CAP: Duration = Duration::from_mins(15);
+
 /// How often a sidedb store syncs on this machine (its `sync_interval` key, ADR-017 §6): the replica's schedule, kept
 /// by sidedb per replica and never synced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,11 +86,21 @@ impl SyncInterval {
         self.0
     }
 
+    /// The settings that put a replica on it: its interval, and a backoff cap no shorter than it. sidedb refuses an
+    /// interval longer than the cap (15 minutes unless set, its `SyncPolicy::backoff_cap`), so a longer interval raises
+    /// the cap with it; a shorter one keeps sidedb's (ATM-1275).
+    #[must_use]
+    pub fn settings(self) -> Settings {
+        Settings::new()
+            .sync_every(self.0)
+            .backoff_cap(self.0.max(DEFAULT_BACKOFF_CAP))
+    }
+
     /// Put the replica of `db` on it. A replica that can't take it (read-only) keeps its own: the schedule only says
     /// when syncs run, and never stops a command.
     pub fn schedule(interval: Option<Self>, db: &LoroSqliteDatabase) {
         if let Some(interval) = interval {
-            let _ = db.update(&Settings::new().sync_every(interval.duration()));
+            let _ = db.update(&interval.settings());
         }
     }
 }
@@ -95,7 +108,7 @@ impl SyncInterval {
 #[cfg(test)]
 mod tests {
     use atm_common::{ConfigValues, ProjectConfig};
-    use sidedb::{InMemoryRepository, Repository};
+    use sidedb::{Database, InMemoryRepository, Repository};
 
     use super::{DatabaseName, SyncInterval};
 
@@ -143,6 +156,22 @@ mod tests {
         let db = repo.create("notes").unwrap();
         SyncInterval::schedule(None, &db);
         SyncInterval::schedule(Some(SyncInterval::parse("300").unwrap()), &db);
+    }
+
+    /// sidedb takes every interval atm takes: one past its default backoff cap (15 minutes) raises the cap with it,
+    /// where the interval alone is refused (ATM-1275)
+    #[test]
+    fn sidedb_takes_an_interval_at_and_past_its_default_backoff_cap() {
+        let repo = InMemoryRepository::new();
+        let db = repo.create("notes").unwrap();
+        let shortest = sidedb::SyncPolicy::MIN_INTERVAL.as_secs().to_string();
+        for seconds in [shortest.as_str(), "300", "900", "901", "3600", "86400"] {
+            let interval = SyncInterval::parse(seconds).unwrap();
+            assert!(db.update(&interval.settings()).is_ok(), "{seconds} s");
+        }
+        let fresh = repo.create("other").unwrap();
+        let alone = sidedb::Settings::new().sync_every(std::time::Duration::from_secs(3600));
+        assert!(fresh.update(&alone).is_err(), "sidedb refuses it without the cap");
     }
 
     #[test]
