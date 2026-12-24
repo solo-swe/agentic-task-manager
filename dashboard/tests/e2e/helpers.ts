@@ -418,7 +418,12 @@ function asListPage(json: string, query: URLSearchParams, found: ReadonlySet<str
     const kind = typeof derived.kind === 'string' && derived.kind in kinds ? derived.kind : 'todo';
     kinds[kind]++;
   }
-  return JSON.stringify({ ...parsedAnswer(json), tasks: ordered.slice(offset, offset + limit), total: kept.length, kinds });
+  return JSON.stringify({
+    ...parsedAnswer(json),
+    tasks: ordered.slice(offset, offset + limit),
+    total: kept.length,
+    kinds,
+  });
 }
 
 /** The facets of the tasks route's `query` (ATM-1234, atm-lib's `filter_facets`) over the views `json` holds: a view
