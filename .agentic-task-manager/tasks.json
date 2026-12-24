@@ -30862,7 +30862,7 @@
       "description": "Part g2 of the conflicts, split from [ATM-1219](g: the store, atm-lib and the routes): the page shows a task's clashes and lets a person settle one.\n\n## What is there (ATM-1219)\n- `GET …/projects/<p>/clashes` and the app's `project_clashes`: `{clashes}`, each a `FieldClash` (`id`, `task`, `field`, `kept`, `sides` with each one's `value`, `author`, `at`), docs/multi-project-api.md §2.5h.\n- `POST /api/v2/workspaces/<w>/projects/<p>/settlements` `{clash, value?}` and the app's `settle_clash`, as the user, answered with the clashes left; `409` when it changed or was settled since.\n\n## Change\n- A task with a clash says so on its card and in its details: the field, the value kept, and each side's value and author.\n- In the details, the person picks a side or writes another value, and settles it; a `409` reads the clashes again and shows them, with a line saying it changed meanwhile.\n- The clashes are asked again with each change atm tells of (the long poll and the app's subscription), so a settle on another replica clears them.\n- The e2e fixture serves the route and the command.\n\n## Done when\ne2e specs cover a conflict shown and resolved from the page; a settle that changed meanwhile is refused and shown again.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a532-d4c0-704e-a41b-02a9d9f8ca78"
       ],
@@ -30871,7 +30871,7 @@
         "dashboard/src/lib/kanban/"
       ],
       "created_at": "2026-12-24T02:58:46Z",
-      "updated_at": "2026-12-24T02:59:39Z",
+      "updated_at": "2026-12-24T03:10:03Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30890,7 +30890,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "de4a589f0410acfabb30bd6dd5deefde35e9d559",
+      "review": "batch",
+      "completed_at": "2026-12-24T03:10:03Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T03:10:03Z",
+          "kind": "review",
+          "text": "Conflicts on the page: a Conflict chip on Kanban cards and list rows, a panel in the details listing each side with its author, a side or a value of your own settled through the settlements route, a refusal reading the clashes again. Check ClashPanel.svelte, clash-source.svelte.ts and clashes.spec.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     }
   ]
 }
