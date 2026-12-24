@@ -38,6 +38,7 @@ const V1_STATS = /\/api\/v1\/projects\/([^/]+)\/stats(\?.*)?$/;
 const V1_SYNC = /\/api\/v1\/projects\/([^/]+)\/sync$/;
 const V1_TALLY = /\/api\/v1\/projects\/([^/]+)\/tally(\?.*)?$/;
 const V1_TASK = /\/api\/v1\/projects\/([^/]+)\/tasks\/([^/?]+)(\?.*)?$/;
+const V1_GRAPH = /\/api\/v1\/projects\/([^/]+)\/graph$/;
 /** A project's timeline (ATM-816) */
 const V1_TIMELINE = /\/api\/v1\/projects\/([^/]+)\/timeline(\?.*)?$/;
 /** All projects' timeline (ATM-816, the default workspace's) */
@@ -302,6 +303,34 @@ function asTaskDetail(working: string | null, archived: string | null, key: stri
     });
   }
   return JSON.stringify({ task: found, linked });
+}
+
+/** The graph route's answer (ATM-1224, atm-lib's `task_graph`) for the working views and the archive's served: each
+ * task's node, what the graph and its filters read of its view. A projection of atm's views, as the tally's */
+function asGraph(working: string | null, archived: string | null): string {
+  type View = { task: Record<string, unknown>; derived?: Record<string, unknown> };
+  const nodes = (json: string | null) =>
+    (json ? ((JSON.parse(json) as { tasks?: View[] }).tasks ?? []) : []).map(({ task, derived = {} }) => {
+      const set = (name: string, value: unknown) => (value === undefined || value === null ? {} : { [name]: value });
+      const list = (value: unknown) => (Array.isArray(value) ? value.filter((v) => typeof v === 'string') : []);
+      return {
+        id: task.id,
+        ...set('key', task.key),
+        name: task.name ?? '',
+        ...set('type', task.type),
+        ...set('status', task.status),
+        ...set('kind', derived.kind),
+        priority: derived.priority,
+        ...set('sprint', derived.sprint),
+        ...set('release', derived.effective_release),
+        ...set('stage', derived.stage),
+        labels: list(task.labels),
+        components: list(task.components),
+        ...set('agent', task.started_by ?? task.agent),
+        dependencies: list(task.dependencies).filter((d) => !/^[0-9a-f]{8}:/i.test(d)),
+      };
+    });
+  return JSON.stringify({ working: nodes(working), archived: nodes(archived) });
 }
 
 /** The tally route's answer (ATM-1221) for the working views and the archive's served */
@@ -1410,6 +1439,13 @@ export class TasksServer {
         return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' });
       return route.fulfill({ status: 200, contentType: 'application/json', body: this.syncAnswer(id) });
     });
+    await this.page.route(V1_GRAPH, (route) => {
+      const id = decodeURIComponent(V1_GRAPH.exec(route.request().url())![1]);
+      const answer = this.graphAnswer(id);
+      return answer === null
+        ? route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
+    });
     await this.page.route(V1_TASK, (route) => {
       // Only a read: the task routes' changes (PATCH, comments, status) are answered where they are
       if (route.request().method() !== 'GET') return route.fallback();
@@ -2186,6 +2222,19 @@ export class TasksServer {
     return this;
   }
 
+  /** The graph route's answer for `project` (ATM-1224): of the views the tasks route serves, and the archive's; null
+   * for a project or body atm refuses */
+  private graphAnswer(project: string): string | null {
+    const mine = project === this.projectId;
+    const body = mine ? this.body : (this.others.get(project)?.body ?? null);
+    if (body === null || !isTaskFile(body)) return null;
+    const working = mine
+      ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
+      : asTaskViews(body);
+    const archived = mine && this.archiveBody !== null ? asTaskViews(body, this.archiveBody, true) : null;
+    return asGraph(working, archived);
+  }
+
   /** The one-task route's answer for `key` in `project`'s `collection` (ATM-1222): of the views the tasks route serves,
    * and the archive's; null for a key of no task, or a project or body atm refuses */
   private taskAnswer(project: string, key: string, collection: string): string | null {
@@ -2362,6 +2411,10 @@ export class TasksServer {
       case 'project_sync':
         if (!body) return unknown;
         return { ok: views(this.syncAnswer(project)) };
+      case 'project_graph': {
+        const answer = this.graphAnswer(project);
+        return answer === null ? unknown : { ok: views(answer) };
+      }
       case 'project_task': {
         const answer = this.taskAnswer(
           project,

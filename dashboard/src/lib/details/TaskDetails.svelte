@@ -47,7 +47,7 @@
   import type { IconName } from '../ui/Icon.svelte';
   import type { Snippet } from 'svelte';
   import type { Task } from '../types';
-  import type { LinkedTask } from '$generated/api';
+  import type { TaskLink } from '$generated/api';
 
   let {
     task,
@@ -61,7 +61,7 @@
     /** Whether it is the archive's (listed with "Include archived") */
     archived: boolean;
     /** The tasks of this project it links, by ID, as atm answered with it (ATM-1222): the details read no other task */
-    linked?: ReadonlyMap<string, LinkedTask>;
+    linked?: ReadonlyMap<string, TaskLink>;
     /** The panel's ×: none on the task's page, which Back leaves */
     onclose?: () => void;
     /** More in the header, before the × (the panel's link to the task's page) */

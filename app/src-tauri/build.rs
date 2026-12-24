@@ -49,6 +49,7 @@ const COMMANDS: &[&str] = &[
     "project_sync",
     "project_tally",
     "project_task",
+    "project_graph",
     "claims",
     "worktrees",
     "document",

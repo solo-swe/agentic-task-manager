@@ -39,6 +39,8 @@ describe('the IPC transport (T-457)', () => {
       sprint: ['A, B'],
       ready: false,
     });
+    // The graph's own read (ATM-1224)
+    expect(callFor('/api/v1/projects/p1/graph')).toEqual({ command: 'project_graph', args: at('default') });
     // One task by its key (ATM-1222), the inbox's with its collection
     expect(callFor('/api/v2/workspaces/w/projects/p1/tasks/ATM-7')).toEqual({
       command: 'project_task',

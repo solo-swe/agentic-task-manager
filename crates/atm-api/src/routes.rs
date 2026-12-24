@@ -24,6 +24,7 @@ mod conversation;
 mod customization;
 mod documents;
 mod edits;
+mod graph;
 mod inbox;
 mod logo;
 mod query;
@@ -273,6 +274,8 @@ enum ProjectRead {
     Sync,
     /// Its tasks counted and the values its filters offer (ATM-1221)
     Tally,
+    /// Its tasks as the dependency graph draws them (ATM-1224)
+    Graph,
     Documents,
     Files,
     Claims,
@@ -303,6 +306,7 @@ impl ProjectRead {
             ["stats"] => Self::Stats,
             ["sync"] => Self::Sync,
             ["tally"] => Self::Tally,
+            ["graph"] => Self::Graph,
             ["documents"] => Self::Documents,
             ["files"] => Self::Files,
             ["claims"] => Self::Claims,
@@ -340,6 +344,7 @@ fn serve_project_read(
         ProjectRead::Stats => stats::get_stats(project, query),
         ProjectRead::Sync => sync::get_sync(project),
         ProjectRead::Tally => tally::get_tally(project, query),
+        ProjectRead::Graph => graph::get_graph(project),
         ProjectRead::Documents => documents::get_document(project, query, request),
         ProjectRead::Files => documents::get_file(project, query, request),
         ProjectRead::Logo => logo::get_logo(project, request),
@@ -435,6 +440,7 @@ pub fn serve(
             | ProjectRead::Stats
             | ProjectRead::Sync
             | ProjectRead::Tally
+            | ProjectRead::Graph
             | ProjectRead::Documents
             | ProjectRead::Files
             | ProjectRead::Reviews

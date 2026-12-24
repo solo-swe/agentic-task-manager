@@ -20,6 +20,9 @@
   import { graphNodeBg, KIND_EMOJI, TYPE_EMOJI, typeStyle } from '../theme';
   import { kindOf, taskKind } from '../vocab';
   import { taskLabel } from '../keys';
+  import { filterTasks } from '../filters';
+  import { GraphSource } from './graph-source.svelte';
+  import { graphTasks } from './task-graph';
   import GraphControls from './GraphControls.svelte';
   import Minimap from './Minimap.svelte';
 
@@ -30,12 +33,29 @@
   const MATCH_MARGIN = 20;
   const ANIMATION_MS = 280;
 
+  // The graph's own read (ATM-1224): atm's nodes, asked again with each change while the graph is shown, not the
+  // tasks loaded into the page; the search and filters run on the nodes
+  const source = new GraphSource();
+  $effect(() => {
+    void dashboard.loadedAt;
+    if (dashboard.loaded && dashboard.tab === 'graph') void source.show(dashboard.projectId);
+  });
+  const loading = $derived(source.current === null);
+  // Archived tasks only with "Include archived" (D-5.3)
+  const base = $derived(graphTasks(source.current, dashboard.includeArchived));
+  const filtered = $derived(
+    filterTasks(
+      dashboard.search.matches(base, dashboard.view.query),
+      dashboard.view.filters,
+      dashboard.vocab,
+      dashboard.sprints,
+    ),
+  );
   // "Dim": lay out every task and gray out the ones the search and filters exclude, so the shape stays put
   const dim = $derived(dashboard.view.graphFiltered === 'dim');
-  // Archived tasks only with "Include archived" (D-5.3): dashboard.base has them then
-  const shown = $derived(dim ? dashboard.base : dashboard.filtered);
-  const matching = $derived(new Set(dashboard.filtered.map((t) => t.id)));
-  const narrowed = $derived(dashboard.filtered.length < dashboard.base.length);
+  const shown = $derived(dim ? base : filtered);
+  const matching = $derived(new Set(filtered.map((t) => t.id)));
+  const narrowed = $derived(filtered.length < base.length);
   const layout = $derived(layoutGraph(shown));
   // Grayed out: outside the search and filters, or done while "Dim done" is on (whatever the filters)
   const dimmed = $derived(
@@ -45,7 +65,7 @@
         .map(({ task }) => task.id),
     ),
   );
-  const empty = $derived(shown.length === 0);
+  const empty = $derived(!loading && shown.length === 0);
   const content = $derived({ w: layout.width, h: layout.height });
 
   // Hovering a task highlights it and everything it waits for, directly or not; the rest fades
@@ -101,7 +121,7 @@
     animateNext = true;
     view = v;
   }
-  const active = $derived(dashboard.loaded && !empty && vw > 0 && vh > 0);
+  const active = $derived(dashboard.loaded && !loading && !empty && vw > 0 && vh > 0);
   // Labels only where they can be read (ATM-629, decided with Hakan): below this zoom the nodes' 12 and 10 px text is
   // under 6 px on screen, and shaping it was most of what the tab took to show with 500 tasks (their fitted view is
   // that small). A node then names its task on hover; zoomed in, its labels are drawn
@@ -135,7 +155,7 @@
   let lastSize = '';
 
   $effect(() => {
-    const key = dashboard.filtered.map((t) => t.id).join(',');
+    const key = filtered.map((t) => t.id).join(',');
     const auto = dashboard.view.graphAutoFit;
     if (!active) return;
     const current = untrack(() => view);
@@ -290,7 +310,7 @@
   >
     <!-- Drawn only while the graph is shown (T-525): its panel stays mounted while hidden, keeping its view (FR-2.4),
          but a project's 500 nodes needn't be built for another view, or a switch of project -->
-    {#if dashboard.loaded && dashboard.tab === 'graph'}
+    {#if dashboard.loaded && dashboard.tab === 'graph' && !loading}
       {#if empty}
         <text x="20" y="54" fill="var(--text-muted)" font-size="14">No tasks match current filters</text>
       {:else}
@@ -369,7 +389,7 @@
       {/if}
     {/if}
   </svg>
-  {#if dashboard.loaded && !empty}
+  {#if dashboard.loaded && !loading && !empty}
     <GraphControls
       k={view.k}
       onzoom={zoomBy}

@@ -7,13 +7,13 @@
   import InTitleBar from '../shell/InTitleBar.svelte';
   import { dashboard } from '../state.svelte';
   import TaskDetails from './TaskDetails.svelte';
-  import { ShownTask } from '../shown-task.svelte';
+  import { DetailSource } from '../detail-source.svelte';
 
   let { reference }: { reference: string } = $props();
 
   // By its key, an earlier key, an alias or its ID, an archived task too: atm finds it (ATM-1222), again with each
   // change atm tells of (each load of the page's data)
-  const shown = new ShownTask();
+  const shown = new DetailSource();
   $effect(() => {
     void dashboard.loadedAt;
     void shown.show(dashboard.loaded ? dashboard.projectId : null, reference, dashboard.collection);

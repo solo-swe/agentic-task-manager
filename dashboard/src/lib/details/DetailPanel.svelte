@@ -7,12 +7,12 @@
   import { tabActions, wantsNewTab } from '../tab-actions';
   import Icon from '../ui/Icon.svelte';
   import TaskDetails from './TaskDetails.svelte';
-  import { ShownTask } from '../shown-task.svelte';
+  import { DetailSource } from '../detail-source.svelte';
 
   // The task's details over the page (`?task=`): its content is `TaskDetails`, which the task's own page shows too
   // (ATM-805). An archived task opens too (listed with "Include archived"). Read from atm by its key (ATM-1222), again
   // with each change atm tells of (each load of the page's data)
-  const shown = new ShownTask();
+  const shown = new DetailSource();
   $effect(() => {
     void dashboard.loadedAt;
     void shown.show(dashboard.projectId, dashboard.detailOpen ? dashboard.detailId : null, dashboard.collection);

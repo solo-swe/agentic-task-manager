@@ -99,6 +99,11 @@ export function tallyUrl(project: string, collection: Collection = 'tasks'): str
   return collection === 'tasks' ? route : `${route}?collection=${collection}`;
 }
 
+/** A project's tasks as the dependency graph draws them (GET …/projects/<id>/graph, ATM-1224) */
+export function graphUrl(project: string): string {
+  return projectRoute(project, 'graph');
+}
+
 /** One task of a project by any reference, with the tasks it links (GET …/projects/<id>/tasks/<key>, ATM-1222): its
  * inbox's with `collection` inbox, as the tasks route's */
 export function taskUrl(project: string, key: string, collection: Collection = 'tasks'): string {

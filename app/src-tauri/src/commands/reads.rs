@@ -12,6 +12,7 @@ use atm_lib::stats::ProjectStats;
 use atm_lib::sync_line::SyncAnswer;
 use atm_lib::tally::TaskTallies;
 use atm_lib::task_detail::TaskDetail;
+use atm_lib::task_graph::TaskGraph;
 use atm_lib::workspaces::{
     ClaimList, Member, SearchResults, WorkspaceList, WorkspaceMembers, WorkspaceProjects,
     WorktreeList, too_large,
@@ -212,6 +213,18 @@ pub fn tally_of(
     collection: Collection,
 ) -> Result<TaskTallies, AppError> {
     Ok(workspaces.workspace(w)?.member(p)?.tallies(collection)?)
+}
+
+/// `GET …/projects/<p>/graph` (ATM-1224): the project's tasks as the dependency graph draws them.
+///
+/// # Errors
+/// No such workspace or project, task data over the limit, or task data that can't be read.
+pub fn graph_of(
+    workspaces: &Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+) -> Result<TaskGraph, AppError> {
+    Ok(workspaces.workspace(w)?.member(p)?.graph()?)
 }
 
 /// `GET …/projects/<p>/tasks/<key>` (ATM-1222): the task of the project's `collection` that `key` names, with the
@@ -484,6 +497,20 @@ pub async fn project_tally(
         &project,
         collection.unwrap_or_default(),
     )
+}
+
+/// A project's tasks as the dependency graph draws them (ATM-1224).
+///
+/// # Errors
+/// As [`graph_of`].
+#[tauri::command]
+#[specta::specta]
+pub async fn project_graph(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+) -> Result<TaskGraph, AppError> {
+    graph_of(&state.workspaces, &workspace, &project)
 }
 
 /// The task of a project's `collection` (the tasks when not given) that `key` names, with the tasks it links: the

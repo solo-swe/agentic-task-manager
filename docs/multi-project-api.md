@@ -366,6 +366,24 @@ an inbox item, as the tasks route's `collection` (any other name: `400`). The an
 A key that names no task of the collection: `404`. Task data over the size limit: `413`. Never cached: the page asks
 again with each change atm tells of. The app's command is `project_task` (`key`, `collection` optional).
 
+### 2.5f `…/graph`: the tasks as the dependency graph draws them (ATM-1224)
+
+atm-lib's `task_graph::task_graph`, for the Graph tab, which no longer draws the tasks loaded into the page:
+`GET api/v2/workspaces/<w>/projects/<p>/graph` (and `api/v1/projects/<p>/graph`), no query. The answer (`TaskGraph`) is
+`{working, archived}`, the working tasks' nodes and the archive's (none where no archive is kept), each a `GraphNode`:
+what the graph and the page's filters and search read of the task's view, and nothing of its text (no description,
+notes, conversation or history):
+
+- `id`, `key`, `name`, `type`, `status` and its `kind`;
+- `priority` (its effective one), `sprint`, `release` (its own, else its sprint's), `stage`, `labels`, `components`
+  and `agent` (who worked on it), which the filters read;
+- `dependencies`: the IDs of the tasks of this project it depends on, the graph's edges (another project's aren't
+  drawn).
+
+The page runs its search and filters on the nodes as on tasks, and shows the archive's with "Include archived". Never
+cached, as the tally isn't; the page asks again with each change while the graph is shown. Task data over the size
+limit: `413`. The app's command is `project_graph`.
+
 ### 2.6 `documents` and `files`: a project's files for the document viewer
 
 The document viewer's routes (T-392, docs/compmd-viewer-design.md §4), answered by atm-lib (`lib/documents.py`), which

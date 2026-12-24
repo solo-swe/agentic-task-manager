@@ -219,7 +219,8 @@ fn each_project_path_answers_its_read_of_its_workspaces_project() {
     let dir = atm_common::test_dir::TestDir::new();
     let fixture = two_workspaces(&dir);
     let projects = Projects::of(fixture.workspaces());
-    let reads: [(&str, &str, &str, ReadRoute); 15] = [
+    let reads: [(&str, &str, &str, ReadRoute); 16] = [
+        ("graph", "graph", "", |p, _, _| graph::get_graph(p)),
         ("tasks", "tasks", "status=pending", tasks::get_tasks),
         ("tasks/T-1", "tasks/T-1", "", |p, q, _| {
             task::get_task(p, "T-1", q)

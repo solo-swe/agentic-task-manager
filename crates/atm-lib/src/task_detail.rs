@@ -15,12 +15,12 @@ pub struct TaskDetail {
     /// The tasks of this project it links (its dependencies, the tasks depending on it, those related to it either
     /// way, the one it duplicates and those duplicating it), each once, in that order; one in neither the working
     /// tasks nor the archive is left out.
-    pub linked: Vec<LinkedTask>,
+    pub linked: Vec<TaskLink>,
 }
 
 /// What the details show of a task another links to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
-pub struct LinkedTask {
+pub struct TaskLink {
     pub id: TaskId,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[specta(type = TaskKey)]
@@ -56,7 +56,7 @@ pub fn task_detail(project: &Project, reference: &str) -> Result<TaskDetail> {
     let record = store.record()?;
     let working = store.list_tasks()?;
     let archive = store.list_archived()?;
-    let mut linked: Vec<LinkedTask> = Vec::new();
+    let mut linked: Vec<TaskLink> = Vec::new();
     for other in linked_ids(&task) {
         if linked.iter().any(|l| l.id == other) || task.id() == Some(&other) {
             continue;
@@ -65,7 +65,7 @@ pub fn task_detail(project: &Project, reference: &str) -> Result<TaskDetail> {
             .map(|t| (t, false))
             .or_else(|| among(&archive, &other).map(|t| (t, true)));
         if let Some((t, archived)) = found {
-            linked.push(LinkedTask {
+            linked.push(TaskLink {
                 id: other,
                 key: atm_common::keys::key_of(record, t),
                 name: t.name().unwrap_or_default().to_owned(),

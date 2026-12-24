@@ -3311,7 +3311,7 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
 
     // The page's search (ATM-1214): the tasks route's ?search=, from sidedb's full-text index on sidedb and by the same
     // syntax in memory on files, the same tasks found on both; a text that isn't a search is a 400 with its words
-    test(`on ${store}: the tasks route answers a search and a page and says whether an archive is kept, the tally route counts them, the task route reads one, the sync route how syncing went`, async () => {
+    test(`on ${store}: the tasks route answers a search and a page and says whether an archive is kept, the tally route counts them, the task route reads one, the graph route draws them, the sync route how syncing went`, async () => {
       const atm = atmIn(home());
       const root = makeProject({
         files: {
@@ -3391,6 +3391,17 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
           ['FND-3'],
         );
         assert.equal((await fetch(`${tasksUrl}/FND-9`)).status, 404);
+        // The graph (ATM-1224): the same on both stores, each task's node and its edges, nothing of its text
+        const graphUrl = `http://localhost:${port}/api/v1/projects/${listed.projects[0].id}/graph`;
+        const graph = await (await fetch(graphUrl)).json();
+        const node = (key) => graph.working.find((n) => n.key === key);
+        assert.deepEqual(
+          graph.working.map((n) => n.key),
+          ['FND-1', 'FND-2', 'FND-3'],
+        );
+        assert.deepEqual(node('FND-3').dependencies, [node('FND-1').id]);
+        assert.equal(node('FND-1').description, undefined);
+        assert.deepEqual(graph.archived, []);
         const refused = await fetch(url('name:config'));
         assert.equal(refused.status, 400);
         assert.match((await refused.json()).error, /:/);

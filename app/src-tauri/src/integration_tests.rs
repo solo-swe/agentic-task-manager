@@ -4,8 +4,9 @@
 
 use super::commands::{
     AppError, ReloadAnswer, ReviewFilters, TaskFilters, annotations_of, document_of, documents_of,
-    file_of, fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, logo_of, members_of,
-    review_of, reviews_of, search_in, stats_of, sync_of, tally_of, task_of, workspaces_of,
+    file_of, fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, graph_of, logo_of,
+    members_of, review_of, reviews_of, search_in, stats_of, sync_of, tally_of, task_of,
+    workspaces_of,
 };
 use super::*;
 use crate::navigation::{PLATFORM_FRAMES, PLATFORM_PAGE};
@@ -575,6 +576,11 @@ fn expected_answers(
             .expect("json"),
         ),
         (
+            "project_graph",
+            with(json!({})),
+            serde_json::to_value(graph_of(workspaces, &work, &app).expect("graph")).expect("json"),
+        ),
+        (
             "project_task",
             with(json!({"key": "T-1"})),
             serde_json::to_value(
@@ -832,6 +838,7 @@ fn app_with_the_reads(
             project_sync,
             project_tally,
             project_task,
+            project_graph,
             claims,
             worktrees,
             document,

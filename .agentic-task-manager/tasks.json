@@ -30349,7 +30349,7 @@
       "description": "Part b3b of [ATM-1218](the list and board paged), split from [ATM-1222](b3a): the dependency graph reads its own nodes and edges, not the page's full load of the tasks.\n\n## Change\n- atm serves the graph of a project's tasks in one read of its own: each task's key, name, status kind, sprint, and its dependencies as edges (the archive's with \"Include archived\"). A graph is of every task, but not of their whole records.\n- The graph view loads it, and dims or hides what the filters leave out by asking atm which keys the filters keep, rather than filtering the loaded tasks.\n- REST route and app command, as the tally's (ATM-1221); docs/multi-project-api.md and the security invariant I11 updated.\n\n## Done when\nThe graph reads none of the full load (unit tests with it empty); graph e2e specs pass on the new read; serve.test.mjs reads the route on both stores.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2a55f-f868-7724-a6f9-7e48a739d8f8"
       ],
@@ -30358,7 +30358,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-24T00:46:08Z",
-      "updated_at": "2026-12-24T00:46:20Z",
+      "updated_at": "2026-12-24T01:16:46Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30375,7 +30375,13 @@
       "number": 1224,
       "components": [
         "dashboard"
-      ]
+      ],
+      "started_at": "2026-12-24T01:16:46Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a583-34ad-74e0-8cd6-3540cfaa5514",

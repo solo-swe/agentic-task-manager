@@ -116,6 +116,15 @@ impl Member {
         crate::tally::task_tallies(&self.project()?.on_collection(collection)?)
     }
 
+    /// Its tasks as the dependency graph draws them ([`crate::task_graph`], ATM-1224).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn graph(&self) -> Result<crate::task_graph::TaskGraph> {
+        not_too_large(&self.stamp)?;
+        crate::task_graph::task_graph(&self.project()?)
+    }
+
     /// The task of `collection` that `reference` names, with the tasks it links ([`crate::task_detail`], ATM-1222).
     ///
     /// # Errors

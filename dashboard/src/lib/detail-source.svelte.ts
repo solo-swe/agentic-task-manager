@@ -1,12 +1,12 @@
-// The task the details panel or a task's page shows (ATM-1222), read from atm by its key: again with each change, the
+// Where the details panel or a task's page reads its task (ATM-1222): from atm by its key, again with each change, the
 // last answer kept meanwhile, so the details don't blank while they are asked again; another task's details are
 // never shown for this one.
 import type { Collection } from './collections';
-import { loadTaskDetail, type TaskShown } from './task-detail';
+import { loadTaskDetail, type DetailContent } from './task-detail';
 
-export class ShownTask {
+export class DetailSource {
   /** What atm answered for the task asked last; null before it answers, or when it names no task */
-  current = $state.raw<TaskShown | null>(null);
+  current = $state.raw<DetailContent | null>(null);
   /** atm answered that the key names no task */
   missing = $state(false);
   #key: string | null = null;
@@ -28,10 +28,10 @@ export class ShownTask {
     }
     if (!project || !key) return;
     try {
-      const shown = await this.#load(project, key, collection);
+      const content = await this.#load(project, key, collection);
       if (asked !== this.#asked) return;
-      this.current = shown;
-      this.missing = shown === null;
+      this.current = content;
+      this.missing = content === null;
     } catch (e) {
       if (asked === this.#asked) console.error('Loading the task failed:', e);
     }
