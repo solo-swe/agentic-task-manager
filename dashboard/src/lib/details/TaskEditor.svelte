@@ -16,18 +16,20 @@
   let {
     task,
     collection = 'tasks',
+    refLabel,
     onsaved,
     oncancel,
   }: {
     task: Task;
     /** The task's collection, whose policy says which fields it has */
     collection?: Collection;
+    /** How a task it links reads (its key), as the details show it (ATM-1222: from atm's answer for the task) */
+    refLabel: (id: string) => string;
     /** Saved: atm took the edit (or there was nothing to save) */
     onsaved: () => void;
     oncancel: () => void;
   } = $props();
 
-  const refLabel = (id: string) => dashboard.refOf(id).label;
   // The draft starts from the task as it was when Edit was pressed; what changed is measured against that, so a
   // refresh meanwhile doesn't move the form under the user
   const before: TaskDraft = untrack(() => draftOf(task, refLabel));

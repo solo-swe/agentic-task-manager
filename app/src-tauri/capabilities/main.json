@@ -13,6 +13,7 @@
     "allow-project-stats",
     "allow-project-sync",
     "allow-project-tally",
+    "allow-project-task",
     "allow-claims",
     "allow-worktrees",
     "allow-document",

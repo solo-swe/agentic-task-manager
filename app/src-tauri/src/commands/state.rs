@@ -345,6 +345,7 @@ impl TryFrom<TaskFilters> for Filters {
             in_pr: f.in_pr,
             with_user: f.with_user,
             archived: f.archived,
+            only: Vec::new(),
             search,
             page: TaskPage {
                 order: f.sort,

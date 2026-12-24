@@ -61,6 +61,7 @@ pub mod summary;
 pub mod sync_line;
 pub mod tally;
 pub mod task_branches;
+pub mod task_detail;
 pub mod tasks;
 pub mod timeline;
 pub mod vocabulary;

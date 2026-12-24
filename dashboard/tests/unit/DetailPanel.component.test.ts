@@ -1,5 +1,4 @@
 import { fireEvent, render } from '@testing-library/svelte';
-import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DetailPanel from '../../src/lib/details/DetailPanel.svelte';
 import { defaultCustomization, everything, withFeature } from '../../src/lib/customization';
@@ -13,11 +12,17 @@ import archiveFile from '../fixtures/archive.json';
 import sprints from '../fixtures/sprints.json';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
+import { shown } from './task-detail.fakes';
 
 // Task text renders with the real CompMD (T-284), as the served module has it
 vi.mock('../../src/lib/compmd', async (actual) => ({
   ...(await actual()),
   loadCompmd: (await import('./compmd.helpers')).realCompmd,
+}));
+// The task as atm answers it (ATM-1222), from what the test loaded
+vi.mock('../../src/lib/task-detail', async (actual) => ({
+  ...(await actual()),
+  loadTaskDetail: (await import('./task-detail.fakes')).fromLoaded,
 }));
 
 // The archive's meta (archived_at) isn't part of tasks.json's
@@ -28,17 +33,23 @@ const atmSays = (facts: Partial<DerivedFacts>) => ({ derived: derived(facts) });
 /** atm's answer for a task in review waiting for its reviewer */
 const forReview = atmSays({ kind: 'review', waiting: { on: 'reviewer' } });
 
-function open(fields: Record<string, unknown>, id = 'T-005') {
+async function open(fields: Record<string, unknown>, id = 'T-005') {
   const tasks = standard.tasks.map((t) => (t.id === id ? { ...t, ...fields } : t));
   loadIntoDashboard({ ...standard, tasks });
   const result = render(DetailPanel);
   dashboard.showDetail(id);
-  flushSync();
+  await shown();
   return result.container;
 }
 
 describe('DetailPanel', () => {
-  beforeEach(() => loadIntoDashboard(standard));
+  beforeEach(() => {
+    loadIntoDashboard(standard);
+    dashboard.projectId = 'p1';
+  });
+  afterEach(() => {
+    dashboard.projectId = null;
+  });
 
   // The section rail (T-280): one entry per group the task has, in the order of the groups below it
   const railGroups = (container: HTMLElement) =>
@@ -48,21 +59,24 @@ describe('DetailPanel', () => {
 
   // ATM-1172: a task's conversation shown once it has one, or once Comment starts one, so a short task still fits
   it('a conversation group only with a conversation; Comment starts one', async () => {
-    const quiet = open({});
+    const quiet = await open({});
     expect(bodyGroups(quiet)).not.toContain('conversation');
     await fireEvent.click(quiet.querySelector('#detail-comment')!);
     expect(bodyGroups(quiet)).toContain('conversation');
     expect(quiet.querySelector('#detail-comment')).toBeNull();
     expect(quiet.querySelector('#conversation-new')).not.toBeNull();
-    const talked = open({ comments: [{ id: 'c1', at: '2026-01-01T00:00:00Z', text: 'Why?', issue: true }] }, 'T-004');
+    const talked = await open(
+      { comments: [{ id: 'c1', at: '2026-01-01T00:00:00Z', text: 'Why?', issue: true }] },
+      'T-004',
+    );
     expect(bodyGroups(talked)).toContain('conversation');
     expect(railGroups(talked)).toContain('conversation');
     expect(talked.querySelector('#detail-comment')).toBeNull();
   });
 
   // ATM-680 (audit D11): Escape closes the panel when it is open and nothing else took the key
-  it('Escape closes the open panel, not one a composer or menu already handled, and does nothing when closed', () => {
-    open({});
+  it('Escape closes the open panel, not one a composer or menu already handled, and does nothing when closed', async () => {
+    await open({});
     const handled = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     handled.preventDefault();
     document.dispatchEvent(handled);
@@ -77,11 +91,11 @@ describe('DetailPanel', () => {
     expect(close).not.toHaveBeenCalled();
   });
 
-  it('shows its sprint and release, and the sprints it was carried through, flagged from twice (SR-7.6, SR-4.5)', () => {
+  it('shows its sprint and release, and the sprints it was carried through, flagged from twice (SR-7.6, SR-4.5)', async () => {
     loadIntoDashboard(sprints as TasksFile);
     const { container } = render(DetailPanel);
     dashboard.showDetail('T-003');
-    flushSync();
+    await shown();
     expect(container.querySelector('#detail-sprint')).toHaveTextContent('Ada Lovelace');
     expect(container.querySelector('#detail-release')).toHaveTextContent('release 1.0');
     const items = [...container.querySelectorAll('#detail-sprint-history li strong')].map((s) => s.textContent);
@@ -90,14 +104,14 @@ describe('DetailPanel', () => {
     expect(container.querySelector('.detail-carried')).toBeNull();
 
     dashboard.showDetail('T-005');
-    flushSync();
+    await shown();
     expect(container.querySelector('#detail-sprint')).toHaveTextContent('Backlog');
     expect(container.querySelector('#detail-release')).toBeNull();
     expect(container.querySelector('#detail-sprint-history')).toBeNull();
   });
 
-  it('shows the review mode and state, the sprint review, with you and components (SR-7.6)', () => {
-    const container = open({
+  it('shows the review mode and state, the sprint review, with you and components (SR-7.6)', async () => {
+    const container = await open({
       status: 'in_review',
       review: 'blocker',
       review_state: 'changes_requested',
@@ -124,11 +138,11 @@ describe('DetailPanel', () => {
       'api',
       'ui',
     ]);
-    const plain = open({});
+    const plain = await open({});
     // The default mode, async (ATM-1097), has no chip
     expect(plain.querySelector('#detail-review-mode')).toBeNull();
     expect(plain.querySelector('#detail-with-user')).toBeNull();
-    const unreviewed = open({
+    const unreviewed = await open({
       derived: {
         kind: 'todo',
         ready: true,
@@ -142,7 +156,7 @@ describe('DetailPanel', () => {
   });
 
   // ATM-719: the links pointing at a task, its resolution and its release are atm's, never worked out from the fields
-  it('shows the links, resolution and release atm gives, not what the fields would say', () => {
+  it('shows the links, resolution and release atm gives, not what the fields would say', async () => {
     const fields: Record<string, Record<string, unknown>> = {
       // T-002's fields say nothing points at it; atm's answers say otherwise
       'T-002': {
@@ -163,7 +177,7 @@ describe('DetailPanel', () => {
     const ids = (selector: string) =>
       [...container.querySelectorAll(`${selector} .detail-dep-item strong`)].map((s) => s.textContent);
     dashboard.showDetail('T-002');
-    flushSync();
+    await shown();
     expect(ids('#detail-related')).toEqual(['T-001']);
     expect(ids('#detail-duplicated-by')).toEqual(['T-003']);
     expect(container.querySelector('#detail-resolution')).toHaveTextContent('obsolete');
@@ -172,7 +186,7 @@ describe('DetailPanel', () => {
     expect(container.textContent).not.toContain('9.9');
   });
 
-  it('shows how it ended when not done, what it duplicates or is duplicated by, and related tasks both ways (SR-7.6)', () => {
+  it('shows how it ended when not done, what it duplicates or is duplicated by, and related tasks both ways (SR-7.6)', async () => {
     const fields: Record<string, Record<string, unknown>> = {
       'T-001': { related: ['T-002'] },
       'T-003': { status: 'skipped', resolution: 'duplicate', duplicate_of: 'T-002' },
@@ -184,32 +198,32 @@ describe('DetailPanel', () => {
       [...container.querySelectorAll(`${selector} .detail-dep-item strong`)].map((s) => s.textContent);
 
     dashboard.showDetail('T-002');
-    flushSync();
+    await shown();
     expect(ids('#detail-related')).toEqual(['T-001', 'T-004']);
     expect(ids('#detail-duplicated-by')).toEqual(['T-003']);
     expect(container.querySelector('#detail-resolution')).toBeNull(); // done: the default
     expect(railGroups(container)).toContain('dependencies');
 
     dashboard.showDetail('T-003');
-    flushSync();
+    await shown();
     expect(container.querySelector('#detail-resolution')).toHaveTextContent('duplicate');
     expect(ids('#detail-duplicate-of')).toEqual(['T-002']);
 
     // A related task that doesn't exist is shown, not linked; a link opens the other task
     dashboard.showDetail('T-004');
-    flushSync();
+    await shown();
     expect(container.querySelector('#detail-related [data-archived="T-099"]')).toHaveTextContent('not found');
     container.querySelector<HTMLElement>('#detail-related .detail-dep-item:not(.archived)')!.click();
-    flushSync();
+    await shown();
     expect(dashboard.detailId).toBe('T-002');
   });
 
-  it('a skipped task shows won’t do, its default resolution', () => {
-    const container = open({ status: 'skipped' });
+  it('a skipped task shows won’t do, its default resolution', async () => {
+    const container = await open({ status: 'skipped' });
     expect(container.querySelector('#detail-resolution')).toHaveTextContent("won't do");
   });
 
-  it('a task carried twice or more is flagged, as atm counts it (derived.carried)', () => {
+  it('a task carried twice or more is flagged, as atm counts it (derived.carried)', async () => {
     const data = sprints as TasksFile;
     const tasks = (data.tasks ?? []).map((t) =>
       t.id === 'T-003' ? { ...t, derived: { ...t.derived, carried: 2 } as Task['derived'] } : t,
@@ -217,18 +231,18 @@ describe('DetailPanel', () => {
     loadIntoDashboard({ ...data, tasks });
     const { container } = render(DetailPanel);
     dashboard.showDetail('T-003');
-    flushSync();
+    await shown();
     expect(container.querySelector('.detail-carried')).toHaveTextContent('carried 2 times');
   });
 
-  it('has a rail entry per group, in the order of the groups, Notes only with notes', () => {
-    const plain = open({ notes: [] });
+  it('has a rail entry per group, in the order of the groups, Notes only with notes', async () => {
+    const plain = await open({ notes: [] });
     expect(railGroups(plain)).not.toContain('notes');
     expect(railGroups(plain)).toEqual(bodyGroups(plain));
     expect(railGroups(plain)[0]).toBe('info');
     expect(railGroups(plain).at(-1)).toBe('ref');
 
-    const noted = open({ notes: [{ at: '2026-04-01T08:00:00Z', kind: 'outcome', text: 'Done' }] });
+    const noted = await open({ notes: [{ at: '2026-04-01T08:00:00Z', kind: 'outcome', text: 'Done' }] });
     expect(railGroups(noted)).toContain('notes');
     expect(railGroups(noted)).toEqual(bodyGroups(noted));
     const labels = [...noted.querySelectorAll('#detail-rail .detail-rail-label')].map((l) => l.textContent);
@@ -236,7 +250,7 @@ describe('DetailPanel', () => {
   });
 
   it('lists the notes newest first, with kind, author and time; a legacy last_failure among them', async () => {
-    const container = open({
+    const container = await open({
       notes: [
         { at: '2026-04-01T08:00:00Z', by: 'claude:aaaa', kind: 'handoff', text: 'Toolbar done; links left' },
         { at: '2026-04-02T08:00:00Z', by: 'Hakan', kind: 'rejection', text: 'Use the icon set' },
@@ -253,7 +267,7 @@ describe('DetailPanel', () => {
   });
 
   it('shows the commit, short, with the full SHA on hover; without a repository address a click says how to set one', async () => {
-    const container = open({ commit: 'e4969ae0123456789abcdef' });
+    const container = await open({ commit: 'e4969ae0123456789abcdef' });
     expect(container.querySelector('#detail-commit code')).toHaveTextContent(/^e4969ae$/);
     const ref = container.querySelector('#detail-commit .repo-ref')!;
     expect(ref).toHaveAttribute('title', 'e4969ae0123456789abcdef');
@@ -262,12 +276,12 @@ describe('DetailPanel', () => {
     expect(container.querySelector('#detail-commit .repo-hint')).toHaveTextContent('atm repository set <url>');
   });
 
-  it('links the commit to GitHub when meta.repository is a GitHub repository', () => {
+  it('links the commit to GitHub when meta.repository is a GitHub repository', async () => {
     const tasks = standard.tasks.map((t) => (t.id === 'T-005' ? { ...t, commit: 'e4969ae0123' } : t));
     loadIntoDashboard({ ...standard, meta: { ...standard.meta, repository: 'https://github.com/acme/demo' }, tasks });
     const { container } = render(DetailPanel);
     dashboard.showDetail('T-005');
-    flushSync();
+    await shown();
     const link = container.querySelector('#detail-commit a.repo-ref')!;
     expect(link).toHaveAttribute('href', 'https://github.com/acme/demo/commit/e4969ae0123');
     expect(link).toHaveAttribute('target', '_blank');
@@ -277,23 +291,23 @@ describe('DetailPanel', () => {
     );
   });
 
-  it('no push warning when the task is in a PR, or without a link', () => {
+  it('no push warning when the task is in a PR, or without a link', async () => {
     const tasks = standard.tasks.map((t) =>
       t.id === 'T-005' ? { ...t, commit: 'e4969ae0123', pr: { number: 3 } } : t,
     );
     loadIntoDashboard({ ...standard, meta: { ...standard.meta, repository: 'https://github.com/acme/demo' }, tasks });
     const { container } = render(DetailPanel);
     dashboard.showDetail('T-005');
-    flushSync();
+    await shown();
     expect(container.querySelector('#detail-commit a.repo-ref')).not.toBeNull();
     expect(container.querySelector('#detail-commit-note')).toBeNull();
     // Without a repository address there is no link to warn about
-    expect(open({ commit: 'e4969ae0123' }).querySelector('#detail-commit-note')).toBeNull();
+    expect((await open({ commit: 'e4969ae0123' })).querySelector('#detail-commit-note')).toBeNull();
   });
 
   it('a blocked task lists its questions and how to answer them', async () => {
     const questions = ['REST or GraphQL?', 'Which DB?'];
-    const container = open({
+    const container = await open({
       status: 'blocked',
       waiting_on: 'user',
       questions,
@@ -309,8 +323,8 @@ describe('DetailPanel', () => {
     expect(section).toHaveTextContent("atm task state T-005 todo --answer '…'");
   });
 
-  it('says who created, started and completed it, and who tried before', () => {
-    const container = open({
+  it('says who created, started and completed it, and who tried before', async () => {
+    const container = await open({
       created_by: 'Hakan',
       started_by: 'claude:cccc',
       completed_by: 'Hakan',
@@ -321,27 +335,27 @@ describe('DetailPanel', () => {
     expect(who).toHaveTextContent('Earlier attempts: claude:aaaa');
   });
 
-  it('a dependency on an archived task is a stub', () => {
+  it('a dependency on an archived task is a stub', async () => {
     const tasks = standard.tasks.map((t) => (t.id === 'T-001' ? { ...t, dependencies: ['T-090'] } : t));
     loadIntoDashboard({ ...standard, meta: { ...standard.meta, archived: 3 }, tasks }, archive);
     const { container } = render(DetailPanel);
     dashboard.showDetail('T-001');
-    flushSync();
+    await shown();
     expect(container.querySelector('.detail-dep-item[data-archived="T-090"]')).toHaveTextContent(
       /T-090\s*· archived, done/,
     );
   });
 
-  it('opens an archived task, marked as archived', () => {
+  it('opens an archived task, marked as archived', async () => {
     loadIntoDashboard(standard, archive);
     const { container } = render(DetailPanel);
     dashboard.showDetail('T-091');
-    flushSync();
+    await shown();
     expect(container.querySelector('#detail-archived')).toHaveTextContent('archived');
   });
 
   it('renders the description with CompMD: GFM, HTML outside the allowlist kept as text, links in a new tab', async () => {
-    const container = open({
+    const container = await open({
       description:
         '## Goal\n\nLog **every** sign-in.\n\n- the IP\n- the time\n\n```\natm show T-005\n```\n\n' +
         '| a | b |\n|---|---|\n| 1 | 2 |\n\n- [x] done\n\n' +
@@ -365,7 +379,7 @@ describe('DetailPanel', () => {
   });
 
   it('lists use cases and requirements one a line; one written as a link is a link, a bare ID text (T-403)', async () => {
-    const container = open({
+    const container = await open({
       use_cases: [],
       requirements: ['[the phrase that defines it](docs/x.md#:~:text=SR%2D2.1)', 'SR-9'],
     });
@@ -385,13 +399,16 @@ describe('DetailPanel', () => {
 
   it('the task’s own data is md.data.task (T-284)', async () => {
     // Its derived values too, which come with the v1 route's tasks (lib/compmd's tests); these come from a fixture
-    const container = open({ description: 'This is {{md.data.task.id}}, {{md.data.task.status}}.', status: 'todo' });
+    const container = await open({
+      description: 'This is {{md.data.task.id}}, {{md.data.task.status}}.',
+      status: 'todo',
+    });
     await compmdSettled();
     expect(container.querySelector('#detail-description')).toHaveTextContent('This is T-005, todo.');
   });
 
   it('a # link scrolls to the heading in the same text; a link atm wouldn’t follow isn’t one', async () => {
-    const container = open({ description: '[jump](#setup) [bad](javascript:x)\n\n## Setup\n\nThere.' });
+    const container = await open({ description: '[jump](#setup) [bad](javascript:x)\n\n## Setup\n\nThere.' });
     await compmdSettled();
     const desc = container.querySelector('#detail-description')!;
     const heading = desc.querySelector('h2')!;
@@ -404,7 +421,7 @@ describe('DetailPanel', () => {
   });
 
   it('renders notes, the review note and questions with CompMD, with HTML kept as text (T-219)', async () => {
-    const container = open({
+    const container = await open({
       status: 'in_review',
       ...forReview,
       notes: [
@@ -423,7 +440,7 @@ describe('DetailPanel', () => {
     expect(container.querySelector('#detail-review .review-note strong')).toHaveTextContent('the toolbar');
 
     const asked = ['Keep `--force`? [why](javascript:x)'];
-    const blocked = open({
+    const blocked = await open({
       status: 'blocked',
       waiting_on: 'user',
       questions: asked,
@@ -459,19 +476,19 @@ describe('DetailPanel', () => {
     });
 
     // ATM-1119: Review off hides the links, not why the task waits
-    it('with Review off: no review link, in review or not; in review, still why it waits', () => {
+    it('with Review off: no review link, in review or not; in review, still why it waits', async () => {
       customization.value = withFeature(everything(), 'reviews', false);
-      const inReview = open({ status: 'in_review', ...forReview, code_reviews: reviews });
+      const inReview = await open({ status: 'in_review', ...forReview, code_reviews: reviews });
       expect(inReview.querySelector('#detail-review')).not.toBeNull();
       expect(inReview.querySelector('.review-link')).toBeNull();
-      const done = open({ status: 'done', code_reviews: reviews });
+      const done = await open({ status: 'done', code_reviews: reviews });
       expect(done.querySelector('#detail-code-reviews')).toBeNull();
     });
 
-    it('in review with one: it, prominent, linking to its page; with two, the latest first and the other after it', () => {
-      const one = open({ status: 'in_review', ...forReview, code_reviews: reviews.slice(1) });
+    it('in review with one: it, prominent, linking to its page; with two, the latest first and the other after it', async () => {
+      const one = await open({ status: 'in_review', ...forReview, code_reviews: reviews.slice(1) });
       expect(links(one, '#detail-review')).toEqual([['CR-7', true, '/projects/p1/reviews/CR-7']]);
-      const two = open({ status: 'in_review', ...forReview, code_reviews: reviews });
+      const two = await open({ status: 'in_review', ...forReview, code_reviews: reviews });
       expect(links(two, '#detail-review')).toEqual([
         ['CR-7', true, '/projects/p1/reviews/CR-7'],
         ['CR-3', false, '/projects/p1/reviews/CR-3'],
@@ -480,42 +497,42 @@ describe('DetailPanel', () => {
     });
 
     // ATM-717: the review it waits on, as atm says it, is the prominent one, even when a later one is linked
-    it('in review: the review atm says it waits on first, prominent, the others after it', () => {
+    it('in review: the review atm says it waits on first, prominent, the others after it', async () => {
       const waitsOnOlder = atmSays({
         kind: 'review',
         waiting: { on: 'reviewer' },
         review: { id: 'u1', ref: 'CR-3', status: 'waiting' },
       });
-      const container = open({ status: 'in_review', ...waitsOnOlder, code_reviews: reviews });
+      const container = await open({ status: 'in_review', ...waitsOnOlder, code_reviews: reviews });
       expect(links(container, '#detail-review')).toEqual([
         ['CR-3', true, '/projects/p1/reviews/CR-3'],
         ['CR-7', false, '/projects/p1/reviews/CR-7'],
       ]);
     });
 
-    it('in review without one: no link, as before', () => {
-      const container = open({ status: 'in_review', ...forReview });
+    it('in review without one: no link, as before', async () => {
+      const container = await open({ status: 'in_review', ...forReview });
       expect(container.querySelector('#detail-review')).not.toBeNull();
       expect(container.querySelector('.review-link')).toBeNull();
     });
 
-    it('not in review: its reviews in a section of their own, none prominent, oldest first', () => {
-      const container = open({ status: 'done', code_reviews: reviews });
+    it('not in review: its reviews in a section of their own, none prominent, oldest first', async () => {
+      const container = await open({ status: 'done', code_reviews: reviews });
       expect(container.querySelector('#detail-review')).toBeNull();
       expect(links(container, '#detail-code-reviews')).toEqual([
         ['CR-3', false, '/projects/p1/reviews/CR-3'],
         ['CR-7', false, '/projects/p1/reviews/CR-7'],
       ]);
-      expect(open({ status: 'done' }).querySelector('#detail-code-reviews')).toBeNull();
+      expect((await open({ status: 'done' })).querySelector('#detail-code-reviews')).toBeNull();
     });
 
     it('the status the page knows, never asked for; needs you when the project’s summary says so', async () => {
       const { learnReviews } = await import('../../src/lib/reviews/known.svelte');
-      const container = open({ status: 'in_review', ...forReview, code_reviews: reviews });
+      const container = await open({ status: 'in_review', ...forReview, code_reviews: reviews });
       const latest = () => container.querySelector('#detail-review .review-link.prominent')!;
       expect(latest().textContent).toBe('CR-7');
       learnReviews('p1', [{ reference: 'CR-7', status: 'waiting' }]);
-      flushSync();
+      await shown();
       expect(latest().textContent).toBe('CR-7Waiting for review');
       dashboard.projects = [
         {
@@ -526,7 +543,7 @@ describe('DetailPanel', () => {
           summary: { needs_you_reviews: [{ reference: 'CR-7', title: 'T', why: 'review' }] } as never,
         },
       ];
-      flushSync();
+      await shown();
       expect(latest().querySelector('.review-link-needs')).toHaveTextContent('needs you');
       dashboard.projects = [];
     });
@@ -535,30 +552,30 @@ describe('DetailPanel', () => {
     it('a review atm can’t read says so, with why, instead of its status; readable again, its status', async () => {
       const { learnReviews, learnUnreadable } = await import('../../src/lib/reviews/known.svelte');
       learnReviews('p1', [{ reference: 'CR-7', status: 'waiting' }]);
-      const container = open({ status: 'in_review', ...forReview, code_reviews: reviews });
+      const container = await open({ status: 'in_review', ...forReview, code_reviews: reviews });
       const latest = () => container.querySelector('#detail-review .review-link.prominent')!;
       learnUnreadable('p1', [{ reference: 'CR-7', problem: 'no status frozen' }]);
       learnUnreadable('p2', [{ reference: 'CR-3', problem: 'another project’s' }]);
-      flushSync();
+      await shown();
       expect(latest().textContent).toBe("CR-7can't be read");
       expect(latest().querySelector('.review-link-unreadable')).toHaveAttribute('title', 'no status frozen');
       expect(container.querySelector('[data-review="CR-3"] .review-link-unreadable')).toBeNull();
       learnUnreadable('p1', []);
-      flushSync();
+      await shown();
       expect(latest().textContent).toBe('CR-7Waiting for review');
       learnUnreadable('p2', []);
     });
   });
 
   it('a plain description is one paragraph, as before', async () => {
-    const container = open({ description: 'Add the editor.' });
+    const container = await open({ description: 'Add the editor.' });
     await compmdSettled();
     const paragraphs = container.querySelectorAll('#detail-description .compmd-page p');
     expect([...paragraphs].map((p) => p.textContent)).toEqual(['Add the editor.']);
   });
 
-  it('has no notes, commit or blocked section when the task has none', () => {
-    const container = open({});
+  it('has no notes, commit or blocked section when the task has none', async () => {
+    const container = await open({});
     expect(container.querySelector('#detail-actors')).toBeNull();
     expect(container.querySelector('#detail-notes')).toBeNull();
     expect(container.querySelector('#detail-commit')).toBeNull();

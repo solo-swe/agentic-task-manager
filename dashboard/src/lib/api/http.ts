@@ -99,6 +99,13 @@ export function tallyUrl(project: string, collection: Collection = 'tasks'): str
   return collection === 'tasks' ? route : `${route}?collection=${collection}`;
 }
 
+/** One task of a project by any reference, with the tasks it links (GET …/projects/<id>/tasks/<key>, ATM-1222): its
+ * inbox's with `collection` inbox, as the tasks route's */
+export function taskUrl(project: string, key: string, collection: Collection = 'tasks'): string {
+  const route = projectRoute(project, `tasks/${encodeURIComponent(key)}`);
+  return collection === 'tasks' ? route : `${route}?collection=${collection}`;
+}
+
 /** A slice of a project's tasks and a period, as the stats route takes them (ATM-722): the IDs (none, the whole
  * project) and the period's start and end in ms */
 export interface StatsRequest {

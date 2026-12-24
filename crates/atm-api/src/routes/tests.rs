@@ -219,8 +219,11 @@ fn each_project_path_answers_its_read_of_its_workspaces_project() {
     let dir = atm_common::test_dir::TestDir::new();
     let fixture = two_workspaces(&dir);
     let projects = Projects::of(fixture.workspaces());
-    let reads: [(&str, &str, &str, ReadRoute); 14] = [
+    let reads: [(&str, &str, &str, ReadRoute); 15] = [
         ("tasks", "tasks", "status=pending", tasks::get_tasks),
+        ("tasks/T-1", "tasks/T-1", "", |p, q, _| {
+            task::get_task(p, "T-1", q)
+        }),
         ("stats", "stats", "", |p, q, _| stats::get_stats(p, q)),
         ("sync", "sync", "", |p, _, _| sync::get_sync(p)),
         ("tally", "tally", "collection=inbox", |p, q, _| {
@@ -421,7 +424,11 @@ fn a_path_no_read_has_is_not_found() {
             "/api/v2/workspaces/work/projects/p1/reviews/CR-1/comments",
             "not found",
         ),
-        ("/api/v2/workspaces/work/projects/p1/tasks/T-1", "not found"),
+        ("/api/v2/workspaces/work/projects/p1/tasks/", "not found"),
+        (
+            "/api/v2/workspaces/work/projects/p1/tasks/T-1/comments",
+            "not found",
+        ),
         ("/api/v1/projects/p1/reviews/", "not found"),
         ("/api/v1/projects/p1/reviews/CR-1/x", "not found"),
         ("/api/v1/projects/p1/reviews/CR-1/drafts", "not found"),

@@ -37,6 +37,7 @@ const V1_TASKS = /\/api\/v1\/projects\/([^/]+)\/tasks(\?.*)?$/;
 const V1_STATS = /\/api\/v1\/projects\/([^/]+)\/stats(\?.*)?$/;
 const V1_SYNC = /\/api\/v1\/projects\/([^/]+)\/sync$/;
 const V1_TALLY = /\/api\/v1\/projects\/([^/]+)\/tally(\?.*)?$/;
+const V1_TASK = /\/api\/v1\/projects\/([^/]+)\/tasks\/([^/?]+)(\?.*)?$/;
 /** A project's timeline (ATM-816) */
 const V1_TIMELINE = /\/api\/v1\/projects\/([^/]+)\/timeline(\?.*)?$/;
 /** All projects' timeline (ATM-816, the default workspace's) */
@@ -261,6 +262,46 @@ function tallyOfViews(json: string | null): Record<string, unknown> {
     ),
     values: Object.fromEntries(Object.entries(values).map(([g, set]) => [g, [...set].sort()])),
   };
+}
+
+/** The one-task route's answer (ATM-1222, atm-lib's `task_detail`) for `key` among the working views and the
+ * archive's served, as atm serves them: the task's view (by its key, an alias or its ID), and what the details show of
+ * each task of the project it links; null for a key of no task. A projection of atm's views, as the tally's */
+function asTaskDetail(working: string | null, archived: string | null, key: string): string | null {
+  type View = { task: Record<string, unknown>; derived?: Record<string, unknown> };
+  const views = (json: string | null) => (json ? ((JSON.parse(json) as { tasks?: View[] }).tasks ?? []) : []);
+  const [live, old] = [views(working), views(archived)];
+  const names = (v: View) => [v.task.id, v.task.key, ...(Array.isArray(v.task.aliases) ? v.task.aliases : [])];
+  const found = live.find((v) => names(v).includes(key)) ?? old.find((v) => names(v).includes(key));
+  if (!found) return null;
+  const own = (refs: unknown) =>
+    (Array.isArray(refs) ? refs : typeof refs === 'string' ? [refs] : []).filter(
+      (r): r is string => typeof r === 'string' && !/^[0-9a-f]{8}:/i.test(r),
+    );
+  const { task, derived = {} } = found;
+  const ids = [
+    ...own(task.dependencies),
+    ...own(derived.required_by),
+    ...own(task.related),
+    ...own(derived.related_by),
+    ...own(task.duplicate_of),
+    ...own(derived.duplicated_by),
+  ];
+  const linked: Record<string, unknown>[] = [];
+  for (const id of ids) {
+    if (id === task.id || linked.some((l) => l.id === id)) continue;
+    const other = live.find((v) => v.task.id === id) ?? old.find((v) => v.task.id === id);
+    if (!other) continue;
+    linked.push({
+      id,
+      ...(other.task.key ? { key: other.task.key } : {}),
+      name: other.task.name ?? '',
+      ...(other.task.status ? { status: other.task.status } : {}),
+      ...(other.derived?.kind ? { kind: other.derived.kind } : {}),
+      archived: !live.includes(other),
+    });
+  }
+  return JSON.stringify({ task: found, linked });
 }
 
 /** The tally route's answer (ATM-1221) for the working views and the archive's served */
@@ -1369,6 +1410,20 @@ export class TasksServer {
         return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' });
       return route.fulfill({ status: 200, contentType: 'application/json', body: this.syncAnswer(id) });
     });
+    await this.page.route(V1_TASK, (route) => {
+      // Only a read: the task routes' changes (PATCH, comments, status) are answered where they are
+      if (route.request().method() !== 'GET') return route.fallback();
+      const url = new URL(route.request().url());
+      const [, id, key] = V1_TASK.exec(url.href)!;
+      const answer = this.taskAnswer(
+        decodeURIComponent(id),
+        decodeURIComponent(key),
+        url.searchParams.get('collection') ?? 'tasks',
+      );
+      return answer === null
+        ? route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "no such task"}' })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
+    });
     await this.page.route(V1_TALLY, (route) => {
       const url = new URL(route.request().url());
       const id = decodeURIComponent(V1_TALLY.exec(url.href)![1]);
@@ -2131,6 +2186,27 @@ export class TasksServer {
     return this;
   }
 
+  /** The one-task route's answer for `key` in `project`'s `collection` (ATM-1222): of the views the tasks route serves,
+   * and the archive's; null for a key of no task, or a project or body atm refuses */
+  private taskAnswer(project: string, key: string, collection: string): string | null {
+    const mine = project === this.projectId;
+    const body = mine ? this.body : (this.others.get(project)?.body ?? null);
+    if (body === null || !isTaskFile(body)) return null;
+    if (collection === 'inbox')
+      return mine
+        ? asTaskDetail(
+            asInboxViews(body, inboxFile(body, this.inbox)),
+            asInboxViews(body, inboxFile(body, this.inboxArchive)),
+            key,
+          )
+        : null;
+    const working = mine
+      ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
+      : asTaskViews(body);
+    const archived = mine && this.archiveBody !== null ? asTaskViews(body, this.archiveBody, true) : null;
+    return asTaskDetail(working, archived, key);
+  }
+
   /** The tally route's answer for `project`'s `collection` (ATM-1221): of the views the tasks route serves, and the
    * archive's; null for a project or body atm refuses, as the tasks route */
   private tallyAnswer(project: string, collection: string): string | null {
@@ -2286,6 +2362,14 @@ export class TasksServer {
       case 'project_sync':
         if (!body) return unknown;
         return { ok: views(this.syncAnswer(project)) };
+      case 'project_task': {
+        const answer = this.taskAnswer(
+          project,
+          String(args.key),
+          typeof args.collection === 'string' ? args.collection : 'tasks',
+        );
+        return answer === null ? { error: { kind: 'not_found', message: 'no such task' } } : { ok: views(answer) };
+      }
       case 'project_tally': {
         const answer = this.tallyAnswer(project, typeof args.collection === 'string' ? args.collection : 'tasks');
         return answer === null ? unknown : { ok: views(answer) };

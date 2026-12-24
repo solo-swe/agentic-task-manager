@@ -7,15 +7,18 @@
   import { tabActions, wantsNewTab } from '../tab-actions';
   import Icon from '../ui/Icon.svelte';
   import TaskDetails from './TaskDetails.svelte';
+  import { ShownTask } from '../shown-task.svelte';
 
   // The task's details over the page (`?task=`): its content is `TaskDetails`, which the task's own page shows too
-  // (ATM-805). An archived task opens too (listed with "Include archived")
-  const task = $derived(
-    dashboard.detailId
-      ? (dashboard.taskMap.get(dashboard.detailId) ?? dashboard.archiveMap.get(dashboard.detailId))
-      : undefined,
-  );
-  const archived = $derived(!!task && !dashboard.taskMap.has(task.id));
+  // (ATM-805). An archived task opens too (listed with "Include archived"). Read from atm by its key (ATM-1222), again
+  // with each change atm tells of (each load of the page's data)
+  const shown = new ShownTask();
+  $effect(() => {
+    void dashboard.loadedAt;
+    void shown.show(dashboard.projectId, dashboard.detailOpen ? dashboard.detailId : null, dashboard.collection);
+  });
+  const task = $derived(shown.current?.task);
+  const archived = $derived(task?.derived?.archived === true);
   // The task's own page (/projects/<id>/tasks/<key>, docs/tab-focused-layout-design.md §5.3), for a project's task
   const pageHref = $derived.by(() => {
     void dashboard.address; // follows the address, as the dashboard's own links do
@@ -54,7 +57,7 @@
 <div class="detail-overlay" class:open={dashboard.detailOpen} id="detail-overlay" onclick={onOverlayClick}>
   <div class="detail-panel" id="detail-panel">
     {#if task}
-      <TaskDetails {task} {archived} onclose={() => dashboard.closeDetail()}>
+      <TaskDetails {task} {archived} linked={shown.current?.linked} onclose={() => dashboard.closeDetail()}>
         {#snippet actions()}
           {#if pageHref}
             <a

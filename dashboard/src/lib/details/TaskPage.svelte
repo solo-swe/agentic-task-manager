@@ -7,16 +7,19 @@
   import InTitleBar from '../shell/InTitleBar.svelte';
   import { dashboard } from '../state.svelte';
   import TaskDetails from './TaskDetails.svelte';
+  import { ShownTask } from '../shown-task.svelte';
 
   let { reference }: { reference: string } = $props();
 
-  // By its key, an earlier key, an alias or its ID, as `?task=` finds one; an archived task too
-  const task = $derived(dashboard.loaded ? dashboard.findTask(reference) : undefined);
-  const archived = $derived(!!task && !dashboard.taskMap.has(task.id));
-  // A reference not among the working tasks may be archived: the archive is asked for, once
+  // By its key, an earlier key, an alias or its ID, an archived task too: atm finds it (ATM-1222), again with each
+  // change atm tells of (each load of the page's data)
+  const shown = new ShownTask();
   $effect(() => {
-    if (dashboard.loaded && !task && dashboard.archivedCount > 0) dashboard.loader.wantArchive();
+    void dashboard.loadedAt;
+    void shown.show(dashboard.loaded ? dashboard.projectId : null, reference, dashboard.collection);
   });
+  const task = $derived(shown.current?.task);
+  const archived = $derived(task?.derived?.archived === true);
 </script>
 
 {#snippet inTitleBar(head: Snippet)}<InTitleBar replacesTitle>{@render head()}</InTitleBar>{/snippet}
@@ -24,9 +27,9 @@
 <div class="task-page" id="task-page" data-task={task?.id ?? ''}>
   {#if task}
     <div class="detail-panel task-page-panel">
-      <TaskDetails {task} {archived} titleHost={inTitleBar} />
+      <TaskDetails {task} {archived} linked={shown.current?.linked} titleHost={inTitleBar} />
     </div>
-  {:else if dashboard.loaded}
+  {:else if shown.missing}
     <p class="task-page-missing" id="task-page-missing">
       No task <strong>{reference}</strong> in {dashboard.projectName}.
     </p>

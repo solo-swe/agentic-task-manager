@@ -11,6 +11,7 @@ use atm_lib::snapshot::TaskSnapshot;
 use atm_lib::stats::ProjectStats;
 use atm_lib::sync_line::SyncAnswer;
 use atm_lib::tally::TaskTallies;
+use atm_lib::task_detail::TaskDetail;
 use atm_lib::workspaces::{
     ClaimList, Member, SearchResults, WorkspaceList, WorkspaceMembers, WorkspaceProjects,
     WorktreeList, too_large,
@@ -211,6 +212,24 @@ pub fn tally_of(
     collection: Collection,
 ) -> Result<TaskTallies, AppError> {
     Ok(workspaces.workspace(w)?.member(p)?.tallies(collection)?)
+}
+
+/// `GET …/projects/<p>/tasks/<key>` (ATM-1222): the task of the project's `collection` that `key` names, with the
+/// tasks it links.
+///
+/// # Errors
+/// No such workspace, project or task, task data over the limit, or task data that can't be read.
+pub fn task_of(
+    workspaces: &Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+    collection: Collection,
+    key: &str,
+) -> Result<TaskDetail, AppError> {
+    Ok(workspaces
+        .workspace(w)?
+        .member(p)?
+        .task_detail(collection, key)?)
 }
 
 /// `GET …/projects/<p>/documents?path=` (`&at=`: as a commit or tree has it, a review round's side).
@@ -464,6 +483,29 @@ pub async fn project_tally(
         &workspace,
         &project,
         collection.unwrap_or_default(),
+    )
+}
+
+/// The task of a project's `collection` (the tasks when not given) that `key` names, with the tasks it links: the
+/// details' read (ATM-1222).
+///
+/// # Errors
+/// As [`task_of`].
+#[tauri::command]
+#[specta::specta]
+pub async fn project_task(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    key: String,
+    collection: Option<Collection>,
+) -> Result<TaskDetail, AppError> {
+    task_of(
+        &state.workspaces,
+        &workspace,
+        &project,
+        collection.unwrap_or_default(),
+        &key,
     )
 }
 

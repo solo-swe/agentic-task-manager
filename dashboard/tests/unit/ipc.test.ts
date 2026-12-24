@@ -39,11 +39,21 @@ describe('the IPC transport (T-457)', () => {
       sprint: ['A, B'],
       ready: false,
     });
+    // One task by its key (ATM-1222), the inbox's with its collection
+    expect(callFor('/api/v2/workspaces/w/projects/p1/tasks/ATM-7')).toEqual({
+      command: 'project_task',
+      args: { ...at('w'), key: 'ATM-7', collection: null },
+    });
+    expect(callFor('/api/v1/projects/p1/tasks/IN%2015?collection=inbox')).toEqual({
+      command: 'project_task',
+      args: { ...at('default'), key: 'IN 15', collection: 'inbox' },
+    });
     // Nothing else: no whoami, no task file, nothing deeper than a route
     for (const url of [
       '/__atm/whoami',
       '/p/p1/tasks.json',
-      '/api/v2/workspaces/w/projects/p1/tasks/x',
+      '/api/v2/workspaces/w/projects/p1/tasks/x/comments',
+      '/api/v2/workspaces/w/projects/p1/tasks/',
       '/api/v2',
       '/api/v1/projects/p1/sprints',
       '/api/v2/workspaces/w/settings',

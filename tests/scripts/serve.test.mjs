@@ -3311,7 +3311,7 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
 
     // The page's search (ATM-1214): the tasks route's ?search=, from sidedb's full-text index on sidedb and by the same
     // syntax in memory on files, the same tasks found on both; a text that isn't a search is a 400 with its words
-    test(`on ${store}: the tasks route answers a search and a page and says whether an archive is kept, the tally route counts them, the sync route how syncing went`, async () => {
+    test(`on ${store}: the tasks route answers a search and a page and says whether an archive is kept, the tally route counts them, the task route reads one, the sync route how syncing went`, async () => {
       const atm = atmIn(home());
       const root = makeProject({
         files: {
@@ -3330,6 +3330,8 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
         const added = atm(['task', 'add', '--name', name, '--type', 'feature', '--description', description], root);
         assert.equal(added.code, 0, added.stderr);
       }
+      const linked = atm(['task', 'edit', 'FND-3', '--add-dep', 'FND-1'], root);
+      assert.equal(linked.code, 0, linked.stderr);
       const port = ports();
       assert.equal(atm(['service', '--port', String(port)], root).code, 0);
       try {
@@ -3376,6 +3378,19 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
         assert.deepEqual(tally.archived.sprints, []);
         assert.equal((await (await fetch(`${tallyUrl}?collection=inbox`)).json()).working.tasks, 0);
         assert.equal((await fetch(`${tallyUrl}?collection=nope`)).status, 400);
+        // One task by its key, with the tasks it links (ATM-1222): the same on both stores; a key of no task a 404
+        const task = async (key) => (await fetch(`${tasksUrl}/${key}`)).json();
+        const three = await task('FND-3');
+        assert.equal(three.task.task.name, 'Configure CI');
+        assert.deepEqual(
+          three.linked.map((l) => [l.key, l.name, l.archived]),
+          [['FND-1', 'Parse the config', false]],
+        );
+        assert.deepEqual(
+          (await task('FND-1')).linked.map((l) => l.key),
+          ['FND-3'],
+        );
+        assert.equal((await fetch(`${tasksUrl}/FND-9`)).status, 404);
         const refused = await fetch(url('name:config'));
         assert.equal(refused.status, 400);
         assert.match((await refused.json()).error, /:/);

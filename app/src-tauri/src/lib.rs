@@ -32,8 +32,9 @@ use commands::workspaces::folder_dialog::choose_folder;
 use commands::{
     AppState, agents_status, claims, connect_agents, document, file, list_projects,
     list_workspaces, logo, project_documents, project_stats, project_sync, project_tally,
-    project_tasks, search, subscribe_links, subscribe_project, subscribe_working_copy,
-    subscribe_workspace, unsubscribe, version, workspace_members, worktrees,
+    project_task, project_tasks, search, subscribe_links, subscribe_project,
+    subscribe_working_copy, subscribe_workspace, unsubscribe, version, workspace_members,
+    worktrees,
 };
 use commands::{
     add_machine, add_remote_projects, list_machines, machine_projects, machine_suggestions,
@@ -112,6 +113,7 @@ macro_rules! app_commands {
             project_stats,
             project_sync,
             project_tally,
+            project_task,
             claims,
             worktrees,
             document,

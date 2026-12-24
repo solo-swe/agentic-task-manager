@@ -349,6 +349,23 @@ stats aren't; the page asks with each load of the tasks, and waits for it, so a 
 over the size limit: `413`. The app's command is `project_tally` (`collection` optional). What needs the user comes
 from the project's summary (`needs_you_tasks`, §3.2), not from here.
 
+### 2.5e `…/tasks/<key>`: one task, for the details (ATM-1222)
+
+atm-lib's `task_detail::task_detail`, for the details panel and a task's page, which no longer look their task up among
+the loaded tasks: `GET api/v2/workspaces/<w>/projects/<p>/tasks/<key>` (and `api/v1/projects/<p>/tasks/<key>`), the key
+any reference people use (a key, an earlier key, an alias, the UUID; an ID before task keys). `?collection=inbox` reads
+an inbox item, as the tasks route's `collection` (any other name: `400`). The answer (`TaskDetail`) is `{task, linked}`:
+
+- `task`: the task's view as the tasks route serves it (`{task, derived}`), from the working tasks or else the archive
+  (`derived.archived`);
+- `linked`: what the details show of each task of the project it links (its dependencies, the tasks depending on it,
+  those related to it either way, the one it duplicates, those duplicating it), each once in that order: its `id`, `key`,
+  `name`, `status`, `kind` and whether it is `archived`. One that is in neither is left out (the details say "not found");
+  another project's is named in the task's own `derived.foreign`.
+
+A key that names no task of the collection: `404`. Task data over the size limit: `413`. Never cached: the page asks
+again with each change atm tells of. The app's command is `project_task` (`key`, `collection` optional).
+
 ### 2.6 `documents` and `files`: a project's files for the document viewer
 
 The document viewer's routes (T-392, docs/compmd-viewer-design.md §4), answered by atm-lib (`lib/documents.py`), which

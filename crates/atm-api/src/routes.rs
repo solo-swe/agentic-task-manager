@@ -31,6 +31,7 @@ mod reviews;
 mod stats;
 mod sync;
 mod tally;
+mod task;
 mod tasks;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -264,6 +265,8 @@ fn error_response(error: &atm_common::Error) -> Response {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ProjectRead {
     Tasks,
+    /// One task by any reference, with the tasks it links (ATM-1222)
+    Task(String),
     /// Its stats, progress and forecast (ATM-722)
     Stats,
     /// How its syncing has gone (ATM-1215)
@@ -296,6 +299,7 @@ impl ProjectRead {
         let review = |cr: &str| ReviewRef(cr.to_string());
         Some(match rest {
             ["tasks"] => Self::Tasks,
+            ["tasks", key] if !key.is_empty() => Self::Task((*key).to_string()),
             ["stats"] => Self::Stats,
             ["sync"] => Self::Sync,
             ["tally"] => Self::Tally,
@@ -332,6 +336,7 @@ fn serve_project_read(
     let project = &project;
     match read {
         ProjectRead::Tasks => tasks::get_tasks(project, query, request),
+        ProjectRead::Task(key) => task::get_task(project, &key, query),
         ProjectRead::Stats => stats::get_stats(project, query),
         ProjectRead::Sync => sync::get_sync(project),
         ProjectRead::Tally => tally::get_tally(project, query),
@@ -426,6 +431,7 @@ pub fn serve(
         && !id.is_empty()
         && let Some(
             read @ (ProjectRead::Tasks
+            | ProjectRead::Task(_)
             | ProjectRead::Stats
             | ProjectRead::Sync
             | ProjectRead::Tally

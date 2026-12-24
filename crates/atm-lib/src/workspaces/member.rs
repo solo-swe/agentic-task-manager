@@ -116,6 +116,19 @@ impl Member {
         crate::tally::task_tallies(&self.project()?.on_collection(collection)?)
     }
 
+    /// The task of `collection` that `reference` names, with the tasks it links ([`crate::task_detail`], ATM-1222).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`]; a reference that names no task of it (`NotFound`).
+    pub fn task_detail(
+        &self,
+        collection: Collection,
+        reference: &str,
+    ) -> Result<crate::task_detail::TaskDetail> {
+        not_too_large(&self.stamp)?;
+        crate::task_detail::task_detail(&self.project()?.on_collection(collection)?, reference)
+    }
+
     /// What the other projects its tasks name are now ([`foreign::named_version`]): with [`Member::stamp`], what its
     /// task views depend on, for the tasks route's `ETag` (docs/cross-project-freshness-design.md §5.3 D). None when
     /// it can't be opened.

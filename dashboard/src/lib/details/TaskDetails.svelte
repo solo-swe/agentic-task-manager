@@ -36,7 +36,7 @@
   import { CONVERSATION_MARKS, conversationMark, threadsOf } from '../conversation';
   import ItemMoves from '../inbox/ItemMoves.svelte';
   import TaskConversation from './TaskConversation.svelte';
-  import { movedFrom, parseRef, taskLabel, type RefView } from '../keys';
+  import { movedFrom, parseRef, refView, shortId, taskLabel, type RefView } from '../keys';
   import { inApp, v1FileUrl } from '../api/http';
   import { projectText } from '../project-documents';
   import { currentAddress, navigate } from '../navigation';
@@ -47,10 +47,12 @@
   import type { IconName } from '../ui/Icon.svelte';
   import type { Snippet } from 'svelte';
   import type { Task } from '../types';
+  import type { LinkedTask } from '$generated/api';
 
   let {
     task,
     archived,
+    linked = new Map(),
     onclose,
     actions,
     titleHost,
@@ -58,6 +60,8 @@
     task: Task;
     /** Whether it is the archive's (listed with "Include archived") */
     archived: boolean;
+    /** The tasks of this project it links, by ID, as atm answered with it (ATM-1222): the details read no other task */
+    linked?: ReadonlyMap<string, LinkedTask>;
     /** The panel's ×: none on the task's page, which Back leaves */
     onclose?: () => void;
     /** More in the header, before the × (the panel's link to the task's page) */
@@ -87,14 +91,21 @@
     else navigate(address);
   }
 
-  // A dependency missing from tasks.json may be archived: load the archive to show it as a stub (D-5.3)
-  $effect(() => {
-    if (
-      dashboard.archivedCount > 0 &&
-      (task.dependencies ?? []).some((d) => parseRef(d).project === null && !dashboard.taskMap.has(d))
-    )
-      dashboard.loader.wantArchive();
-  });
+  /** How a task it links reads: this project's by its key, as atm answered with it, else in short; another project's
+   * as the server found it there (`derived.foreign`, T-549) or as far as the page knows its project */
+  const labelOf = (id: string): string => {
+    if (parseRef(id).project) return refOf(id).label;
+    const other = linked.get(id);
+    return other ? taskLabel(other) : shortId(id);
+  };
+  const refOf = (id: string): RefView =>
+    refView(
+      id,
+      () => undefined,
+      dashboard.otherProjects,
+      (r) => task.derived?.foreign?.[r],
+      dashboard.workspace,
+    );
   const claim = $derived(taskKind(task) === 'active' ? dashboard.claims.get(task.id) : undefined);
   const statusStyle = (status: string) => kindStyle(kindOf(dashboard.vocab, status));
   // Who it waits on, as atm says it (ATM-717)
@@ -126,14 +137,12 @@
   const reviewProject = $derived(featureOn(customization.value, 'reviews') ? dashboard.projectId : null);
   const actors = $derived(actorsLine(task));
   const attempts = $derived(earlierAttempts(task));
-  // The tasks that depend on it, as atm finds them (ATM-719: `derived.required_by`), those the page has
-  const requiredBy = $derived(
-    (task.derived?.required_by ?? []).flatMap((id) => dashboard.tasks.find((t) => t.id === id) ?? []),
-  );
+  // The tasks that depend on it, as atm finds them (ATM-719: `derived.required_by`), as atm answered with it
+  const requiredBy = $derived((task.derived?.required_by ?? []).flatMap((id) => linked.get(id) ?? []));
   // How it ended, when not done, and its links that don't block, both ways (SR-2.8, SR-7.6), as atm says them
   const resolution = $derived(resolutionOf(task));
   const relations = $derived(relationsOf(task));
-  const linked = $derived(
+  const anyLinks = $derived(
     (task.dependencies ?? []).length ||
       requiredBy.length ||
       relations.related.length ||
@@ -159,7 +168,7 @@
   // The sections in groups, one rail entry each (T-280); only the groups the task has
   const groups = $derived.by(() => {
     const list: { id: string; label: string; icon: IconName }[] = [{ id: 'info', label: 'Info', icon: 'file-text' }];
-    if (linked) list.push({ id: 'dependencies', label: 'Dependencies', icon: 'network' });
+    if (anyLinks) list.push({ id: 'dependencies', label: 'Dependencies', icon: 'network' });
     if (notes.length) list.push({ id: 'notes', label: 'Notes', icon: 'message-square' });
     if (talkable) list.push({ id: 'conversation', label: 'Conversation', icon: 'reply' });
     if (claim || actors || attempts.length || task.commit || times.length)
@@ -349,7 +358,13 @@
   <LabelChips {task} />
 </div>
 {#if editing}
-  <TaskEditor {task} {collection} onsaved={() => (editing = false)} oncancel={() => (editing = false)} />
+  <TaskEditor
+    {task}
+    {collection}
+    refLabel={labelOf}
+    onsaved={() => (editing = false)}
+    oncancel={() => (editing = false)}
+  />
 {:else}
   <div class="detail-main">
     <nav class="detail-rail" id="detail-rail" aria-label="Sections">
@@ -453,23 +468,23 @@
       </div>
     {/if}
   </div>
-  {#if linked}
+  {#if anyLinks}
     <div class="detail-group" data-group="dependencies">
       {#if (task.dependencies ?? []).length}
         <div class="detail-section">
           <div class="label">Depends On</div>
           <div class="detail-deps">
             {#each task.dependencies ?? [] as depId (depId)}
-              {@const ref = dashboard.refOf(depId)}
-              {@const dep = dashboard.taskMap.get(depId)}
-              {@const old = dep ? undefined : dashboard.archiveMap.get(depId)}
-              {#if ref.project}
+              {@const dep = linked.get(depId)}
+              {#if parseRef(depId).project}
                 {@render foreignItem('←', depId)}
-              {:else if old}
-                <div class="detail-dep-item archived" data-archived={depId} title={old.name}>
+              {:else if dep?.archived}
+                <div class="detail-dep-item archived" data-archived={depId} title={dep.name}>
                   <span class="detail-dep-arrow">←</span>
-                  <strong><TaskKey task={old} /></strong>
-                  <span class="detail-muted">· archived, {statusLabel(dashboard.vocab, old.status).toLowerCase()}</span>
+                  <strong><TaskKey task={dep} /></strong>
+                  <span class="detail-muted"
+                    >· archived, {statusLabel(dashboard.vocab, dep.status ?? '').toLowerCase()}</span
+                  >
                 </div>
               {:else}
                 {@render depItem('←', depId, dep?.name ?? '', dep?.status)}
@@ -700,20 +715,19 @@
   </div>
 {/snippet}
 
-<!-- A linked task by ID: in tasks.json (a link that opens it), archived (shown, not linked) or gone -->
+<!-- A linked task by ID, as atm answered with it: a working task (a link that opens it), archived (shown, not linked)
+     or gone -->
 {#snippet linkItem(arrow: string, id: string)}
-  {@const other = dashboard.taskMap.get(id)}
-  {@const old = other ? undefined : dashboard.archiveMap.get(id)}
+  {@const other = linked.get(id)}
   {#if parseRef(id).project}
     {@render foreignItem(arrow, id)}
-  {:else if other}
+  {:else if other && !other.archived}
     {@render depItem(arrow, id, other.name, other.status)}
   {:else}
-    {@const ref = dashboard.refOf(id)}
-    <div class="detail-dep-item archived" data-archived={id} title={old?.name ?? ''}>
+    <div class="detail-dep-item archived" data-archived={id} title={other?.name ?? ''}>
       <span class="detail-dep-arrow">{arrow}</span>
-      <strong><TaskKey label={ref.label} /></strong>
-      <span class="detail-muted">· {old ? 'archived' : 'not found'}</span>
+      <strong><TaskKey label={labelOf(id)} /></strong>
+      <span class="detail-muted">· {other ? 'archived' : 'not found'}</span>
     </div>
   {/if}
 {/snippet}
@@ -722,7 +736,7 @@
      that opens it in its own project (in the app, in a new tab); one it can't find says why, without a link. From a
      server without that, by its key when its project's tasks are loaded (the overview's), else in short, saying so -->
 {#snippet foreignItem(arrow: string, id: string)}
-  {@const ref = dashboard.refOf(id)}
+  {@const ref = refOf(id)}
   {#if ref.found && ref.address}
     <a
       class="detail-dep-item foreign"
@@ -764,10 +778,9 @@
 {/snippet}
 
 {#snippet depItem(arrow: string, id: string, name: string, status: string | undefined)}
-  {@const ref = dashboard.refOf(id)}
   <button type="button" class="detail-dep-item" onclick={() => dashboard.showDetail(id)} title={name}>
     <span class="detail-dep-arrow">{arrow}</span>
-    <strong><TaskKey label={ref.label} /></strong>
+    <strong><TaskKey label={labelOf(id)} /></strong>
     <span class="detail-dep-name">{name}</span>
     {#if status !== undefined}
       {@const ds = statusStyle(status)}

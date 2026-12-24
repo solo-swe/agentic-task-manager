@@ -56,6 +56,8 @@ pub struct Filters {
     pub with_user: bool,
     /// The archive's tasks instead of the working ones.
     pub archived: bool,
+    /// Only these tasks (ATM-1222: a task's details read by its key); none named keeps every task.
+    pub only: Vec<TaskId>,
     /// Only tasks whose name or description match this search (ATM-1166): the working ones from the store's
     /// [`atm_db::Store::search`] (its index, where it keeps one), the archive's by the same syntax in memory.
     pub search: Option<SearchText>,
@@ -244,6 +246,9 @@ pub fn list_matching<'p>(project: &'p Project, filters: &Filters) -> Result<Vec<
     let mut kept = Vec::new();
     for t in source {
         if !scope.keeps(vocab, t) || !found.keeps(t) {
+            continue;
+        }
+        if !filters.only.is_empty() && !t.id().is_some_and(|id| filters.only.contains(id)) {
             continue;
         }
         let kind = t.kind(vocab);

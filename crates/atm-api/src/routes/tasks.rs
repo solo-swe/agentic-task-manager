@@ -46,6 +46,7 @@ fn task_filters(query: &Query) -> atm_common::Result<Filters> {
         in_pr: flag("in_pr"),
         with_user: flag("with_user"),
         archived: flag("archived"),
+        only: Vec::new(),
         search,
         page: TaskPage {
             order: query.first("sort").map(TaskOrder::named).transpose()?,

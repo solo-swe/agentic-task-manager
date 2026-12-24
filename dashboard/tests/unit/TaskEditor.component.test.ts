@@ -1,5 +1,5 @@
 import { fireEvent, render } from '@testing-library/svelte';
-import { flushSync, tick } from 'svelte';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TaskEditor from '../../src/lib/details/TaskEditor.svelte';
 import DetailPanel from '../../src/lib/details/DetailPanel.svelte';
@@ -7,6 +7,7 @@ import { dashboard } from '../../src/lib/state.svelte';
 import type { Task, TasksFile } from '../../src/lib/types';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
+import { shown } from './task-detail.fakes';
 
 // The details' Edit mode (ATM-1171), rendered: its fields from the task, the form it sends (the API module stubbed:
 // its own tests and atm's routes have the rest), what it does with atm's answer, and the details' Edit button
@@ -21,13 +22,19 @@ vi.mock('../../src/lib/compmd', async (actual) => ({
   ...(await actual()),
   loadCompmd: (await import('./compmd.helpers')).realCompmd,
 }));
+// The task as atm answers it (ATM-1222), from what the test loaded
+vi.mock('../../src/lib/task-detail', async (actual) => ({
+  ...(await actual()),
+  loadTaskDetail: (await import('./task-detail.fakes')).fromLoaded,
+}));
 
 const T5 = () => dashboard.taskMap.get('T-005') as Task;
 
 function editor(task: Task, collection: 'tasks' | 'inbox' = 'tasks') {
   const onsaved = vi.fn();
   const oncancel = vi.fn();
-  const result = render(TaskEditor, { task, collection, onsaved, oncancel });
+  // A task it links reads by its ID, as before task keys (the details give atm's key: DetailPanel's tests)
+  const result = render(TaskEditor, { task, collection, refLabel: (id: string) => id, onsaved, oncancel });
   const field = <T extends HTMLElement>(id: string) => result.container.querySelector<T>(`#${id}`)!;
   return { ...result, onsaved, oncancel, field };
 }
@@ -132,7 +139,7 @@ describe('the details’ Edit', () => {
   it('opens the form in the sections’ place, and Cancel brings them back', async () => {
     const { container } = render(DetailPanel);
     dashboard.showDetail('T-005');
-    flushSync();
+    await shown();
     expect(container.querySelector('#task-editor')).toBeNull();
     await fireEvent.click(container.querySelector('#detail-edit')!);
     expect(container.querySelector('#task-editor')).not.toBeNull();
@@ -146,10 +153,10 @@ describe('the details’ Edit', () => {
   it('leaves the form when another task is shown', async () => {
     const { container } = render(DetailPanel);
     dashboard.showDetail('T-005');
-    flushSync();
+    await shown();
     await fireEvent.click(container.querySelector('#detail-edit')!);
     dashboard.showDetail('T-001');
-    flushSync();
+    await shown();
     expect(container.querySelector('#task-editor')).toBeNull();
   });
 });

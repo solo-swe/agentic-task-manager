@@ -115,6 +115,9 @@ function projectCall(workspace: string, project: string, route: string[], query:
   }
   // Asked of you (ATM-814): the questions other projects' inboxes ask about what this one left there
   if (first === 'inbox' && review === 'asked' && more.length === 0) return { command: 'inbox_asked', args: at };
+  // One task by any reference, with the tasks it links (ATM-1222)
+  if (first === 'tasks' && review && more.length === 0)
+    return { command: 'project_task', args: { ...at, key: review, collection: query.get('collection') || null } };
   if (route.length !== 1) return null;
   switch (first) {
     case 'tasks':

@@ -204,6 +204,16 @@ fn a_workspace_or_project_that_isnt_there_is_not_found() {
         block_on(project_tally(state(), default(), p9.clone(), None)).map(drop)
     ));
     assert!(not_found(
+        block_on(project_task(
+            state(),
+            default(),
+            p9.clone(),
+            "APP-1".into(),
+            None
+        ))
+        .map(drop)
+    ));
+    assert!(not_found(
         block_on(claims(state(), default(), p9.clone(), None)).map(drop)
     ));
     assert!(not_found(
@@ -437,6 +447,35 @@ fn the_tally_is_atm_libs_for_the_collection_named() {
             answer,
             Ok(member(&atm).tallies(collection).expect("tally")),
             "{named:?}"
+        );
+    }
+}
+
+/// A task's details are atm-lib's (ATM-1222), in the tasks unless the page names another collection; a key of no task
+/// there is not found
+#[test]
+fn a_tasks_details_are_atm_libs_in_the_collection_named() {
+    let atm = atm();
+    let app = app_on(&atm);
+    let read = |key: &str, named| {
+        block_on(project_task(
+            app.state(),
+            default(),
+            p1(),
+            key.into(),
+            named,
+        ))
+    };
+    let answer = read("APP-1", None).expect("its details");
+    let expected = member(&atm)
+        .task_detail(Collection::Tasks, "APP-1")
+        .expect("atm-lib's");
+    assert_eq!(json!(answer), json!(expected));
+    assert_eq!(json!(answer)["task"]["task"]["name"], "One");
+    for (key, named) in [("APP-9", None), ("APP-1", Some(Collection::Inbox))] {
+        assert!(
+            matches!(read(key, named), Err(AppError::NotFound(_))),
+            "{key} {named:?}"
         );
     }
 }

@@ -87,6 +87,7 @@ impl ListArgs {
             in_pr: self.in_pr,
             with_user: self.with_user,
             archived: self.archived,
+            only: Vec::new(),
             search: self.search,
             page: atm_common::task_page::TaskPage::default(),
         }
