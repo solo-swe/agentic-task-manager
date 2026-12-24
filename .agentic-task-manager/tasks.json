@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1234,
+    "next_number": 1237,
     "review": "async"
   },
   "tasks": [
@@ -30006,7 +30006,7 @@
     },
     {
       "id": "01a2a4fa-323d-7135-aa25-41162d26484f",
-      "name": "The dashboard on sidedb b: the list and board paged, the full load gone",
+      "name": "The dashboard on sidedb b4: the full load gone",
       "type": "feature",
       "priority": "P1",
       "labels": [
@@ -30024,13 +30024,16 @@
         "01a2a583-34ad-74e0-8cd6-3540cfaa5514",
         "01a2a5d6-897a-76b1-9dfc-a989cd36f6ce",
         "01a2a5d6-8bf1-7739-8b79-437ac6115577",
-        "01a2a5e3-4f36-76bd-a029-949e69282a22"
+        "01a2a5e3-4f36-76bd-a029-949e69282a22",
+        "01a2a620-454e-74b5-89d5-b86f52190593",
+        "01a2a620-469a-7778-ac6d-f59d4f3a6463",
+        "01a2a620-6695-708d-9b6c-56c7b5957271"
       ],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:29Z",
-      "updated_at": "2026-12-24T02:31:15Z",
+      "updated_at": "2026-12-24T03:37:51Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30084,6 +30087,12 @@
           "at": "2026-12-24T00:45:02Z",
           "kind": "note",
           "text": "From ATM-1221: two counts still read the loaded tasks and move here with the paging. The filter facets count each value given the other selections (Filters.svelte facetCounts over dashboard.searched), and the list says N of M tasks. The facets need a tally of the filtered tasks (the tally route with the filters), and N of M needs the page total.",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T03:37:51Z",
+          "kind": "note",
+          "text": "Split into b4a ATM-1234 (route and tally take the page filters, facets), b4b ATM-1235 (list paged) and b4c ATM-1236 (board paged). This task is what is left once they are done: the page full load of the tasks removed, its remaining readers and the e2e fixture.",
           "by": "claude:1e915263"
         }
       ]
@@ -30962,6 +30971,117 @@
         }
       ],
       "sprint_review": "pending"
+    },
+    {
+      "id": "01a2a620-454e-74b5-89d5-b86f52190593",
+      "number": 1234,
+      "name": "The dashboard on sidedb b4a: the route and the tally take the page's filters",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part b4a of [ATM-1218](the list and board paged): the tasks route and the tally take the page's filters, so the list and board can ask atm for what they show.\n\n## Today\n- The page filters in the browser (`filterTasks`, lib/filters.ts): each group a set of values, any value within a group, every group together (labels: any of the selected ones); groups sprint, release, component, type, status, priority, stage, label, agent; the Sprint filter's own values (active, backlog) applied by `applied`.\n- The tasks route's `Filters` (atm-lib query.rs) takes one value for release, component, type, priority and agent, every label (not any), and no stage.\n- The filter facets count each value given the other groups' selections (`facetCounts` over the loaded tasks).\n\n## Change\n- atm-lib's `Filters` takes each group as a list of values, any within a group (labels too), stage among them; the route's query names each group's values as the page writes them (`?label=a&label=b`), parsed by atm-common, the old single-value forms still read. The CLI keeps its flags (one value each is a list of one).\n- The tally route takes the same filters, and answers, per group, its values counted among the tasks the other groups keep (the facets), beside the totals it has.\n\n## Done when\natm-lib's tests of each group and their combination (the same tasks `filterTasks` keeps, from a shared table of cases), the route's parsing and refusals, the facets' counts; serve.test.mjs filters on both stores.\n",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/query.rs",
+        "crates/atm-lib/src/tally.rs",
+        "crates/atm-common/src/"
+      ],
+      "created_at": "2026-12-24T03:37:42Z",
+      "updated_at": "2026-12-24T03:37:42Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T03:37:42Z"
+        }
+      ],
+      "components": [
+        "dashboard"
+      ],
+      "related": [
+        "01a2a4fa-323d-7135-aa25-41162d26484f"
+      ]
+    },
+    {
+      "id": "01a2a620-469a-7778-ac6d-f59d4f3a6463",
+      "number": 1235,
+      "name": "The dashboard on sidedb b4b: the task list paged",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part b4b of [ATM-1218](the list and board paged), after [b4a](the route takes the page's filters): the task list loads only what it shows.\n\n## Change\n- The task list asks atm for its filters, search, sort and a page at a time (the tasks route's `offset` and `limit`, ATM-1220), loading more as it scrolls; its \"N of M tasks\" is the answer's `total`.\n- The filter facets read the tally's counts for the filters on (b4a), not the loaded tasks.\n- The list's group headers and Include archived read the same answers.\n\n## Done when\ne2e specs cover the count, the paging as it scrolls and a spec counts the tasks asked for; unit tests of the list's source with the loaded tasks empty.\n",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [
+        "01a2a620-454e-74b5-89d5-b86f52190593"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib/tasks/"
+      ],
+      "created_at": "2026-12-24T03:37:42Z",
+      "updated_at": "2026-12-24T03:37:42Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T03:37:42Z"
+        }
+      ],
+      "components": [
+        "dashboard"
+      ],
+      "related": [
+        "01a2a4fa-323d-7135-aa25-41162d26484f"
+      ]
+    },
+    {
+      "id": "01a2a620-6695-708d-9b6c-56c7b5957271",
+      "number": 1236,
+      "name": "The dashboard on sidedb b4c: the board paged",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part b4c of [ATM-1218](the list and board paged), after [b4a](the route takes the page's filters): the board loads only what it shows.\n\n## Change\n- Each board column asks atm for its own query (the filters on, its status), a page each, loading more as it scrolls; its count is the answer's `total`; recently updated or created from the query's order.\n- A card moved between columns asks both columns again.\n\n## Done when\ne2e specs cover each column's count and paging, and a spec counts the tasks asked for; unit tests of the board's sources with the loaded tasks empty.\n",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [
+        "01a2a620-454e-74b5-89d5-b86f52190593"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib/kanban/"
+      ],
+      "created_at": "2026-12-24T03:37:50Z",
+      "updated_at": "2026-12-24T03:37:50Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T03:37:50Z"
+        }
+      ],
+      "components": [
+        "dashboard"
+      ],
+      "related": [
+        "01a2a4fa-323d-7135-aa25-41162d26484f"
+      ]
     }
   ]
 }
