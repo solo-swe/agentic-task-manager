@@ -8,7 +8,7 @@ pub use atm_db::working::WorkingCopy;
 use serde::{Serialize, Serializer};
 
 use crate::project::Project;
-use crate::query::{DerivedFacts, Filters, TaskView, task_views};
+use crate::query::{DerivedFacts, Filters, TaskView};
 
 /// A working copy as the board lists it, served as `{path, branch, main}`, and, for each one but the main one, its
 /// tasks and those the board shows from it (`tasks`, `shown`).
@@ -110,12 +110,65 @@ fn copy_views(project: &Project, folder: &str) -> HashMap<TaskId, TaskView> {
         .store()
         .copy_store(folder)
         .map(|store| project.on_store(store));
-    let views = copy.and_then(|copy| task_views(&copy, &Filters::default()));
+    // Its own tasks only: a copy's views take in no other copy's
+    let views = copy.and_then(|copy| crate::query::page_of(&copy, &Filters::default(), &[]));
     views
         .into_iter()
-        .flatten()
+        .flat_map(|page| page.tasks)
         .filter_map(|v| Some((v.id()?.clone(), v)))
         .collect()
+}
+
+/// A task the board shows from a linked working copy (ATM-724: its copy there got further than every other), as
+/// worked out there, and the copy it comes from: its branch, else its folder.
+#[derive(Debug, Clone)]
+pub struct ShownCopy {
+    pub view: TaskView,
+    pub from: String,
+}
+
+impl ShownCopy {
+    /// Its view, saying where it is from (ATM-1242: `derived.from_worktree`).
+    #[must_use]
+    pub fn shown(&self) -> TaskView {
+        let mut view = self.view.clone();
+        view.derived.from_worktree = Some(self.from.clone());
+        view
+    }
+}
+
+/// The tasks the board shows from linked working copies ([`worktree_copies`]' `shown`), each as worked out in its copy;
+/// none without linked copies, and none from a copy that can't be read as a project.
+#[must_use]
+pub fn shown_copies(project: &Project) -> Vec<ShownCopy> {
+    let mut shown = Vec::new();
+    // Read only where there is a linked copy: a project with none reads nothing more
+    if !working_copies(project).iter().any(|c| !c.main) {
+        return shown;
+    }
+    for tree in worktree_copies(project) {
+        let Some(board) = tree.board else { continue };
+        let from = tree
+            .copy
+            .branch
+            .as_ref()
+            .map_or_else(|| tree.copy.path.clone(), ToString::to_string);
+        for copy in board.tasks {
+            let (Some(id), Some(derived)) = (copy.task.id(), copy.derived) else {
+                continue;
+            };
+            if board.shown.contains(id) {
+                shown.push(ShownCopy {
+                    view: TaskView {
+                        task: copy.task,
+                        derived,
+                    },
+                    from: from.clone(),
+                });
+            }
+        }
+    }
+    shown
 }
 
 /// The project's working copies, main first, and for each other one the tasks whose copy there differs from the main

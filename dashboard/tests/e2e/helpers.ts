@@ -2677,7 +2677,7 @@ export class TasksServer {
   /** The default project's task views (as text) as atm serves them: with the statuses of the reviews each task links,
    * and on sidedb with no archive kept */
   private servedViews(text: string): string {
-    const reviewed = this.withCommitLocations(this.withReviewStatuses(text));
+    const reviewed = this.withWorktreeCopies(this.withCommitLocations(this.withReviewStatuses(text)));
     if (!this.sidedb) return reviewed;
     return JSON.stringify({ ...(JSON.parse(reviewed) as Record<string, unknown>), archive: 'not_needed' });
   }
@@ -2696,6 +2696,31 @@ export class TasksServer {
       if (location) view.derived = { ...view.derived, commit_location: location };
     }
     return JSON.stringify(parsed);
+  }
+
+  /** Task views (as text) with each task from the worktree where it got furthest, as atm serves them (ATM-1242): a
+   * linked worktree's shown copies in place of the main one's, those only there after them, each with the branch (or
+   * path) it is from in `derived.from_worktree` */
+  private withWorktreeCopies(text: string): string {
+    type View = { task: { id?: string }; derived: Record<string, unknown> };
+    type LinkedWorktree = { path: string; branch?: string | null; main: boolean; tasks?: View[]; shown?: string[] };
+    const worktrees = this.worktreesBody
+      ? (JSON.parse(this.worktreesBody) as { worktrees: LinkedWorktree[] }).worktrees.filter((w) => !w.main)
+      : [];
+    if (!worktrees.length) return text;
+    const parsed = JSON.parse(text) as { tasks?: View[] };
+    const views = parsed.tasks ?? [];
+    for (const tree of worktrees) {
+      const fromHere = new Set(tree.shown ?? []);
+      for (const copy of tree.tasks ?? []) {
+        if (!copy.task.id || !fromHere.has(copy.task.id)) continue;
+        const shown = { ...copy, derived: { ...copy.derived, from_worktree: tree.branch ?? tree.path } };
+        const at = views.findIndex((v) => v.task.id === copy.task.id);
+        if (at === -1) views.push(shown);
+        else views[at] = shown;
+      }
+    }
+    return JSON.stringify({ ...parsed, tasks: views });
   }
 
   /** Task views (as text) with the statuses of the reviews each task links, as atm serves them */

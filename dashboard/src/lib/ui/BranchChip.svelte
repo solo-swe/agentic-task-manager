@@ -4,9 +4,9 @@
   import Icon from './Icon.svelte';
 
   // The branch a task is shown from, when a linked git worktree has it further along than the main one (T-179);
-  // nothing otherwise
+  // nothing otherwise: as atm's view says (ATM-1242), or as the loaded tasks were merged
   let { task }: { task: Task } = $props();
-  const branch = $derived(dashboard.branches.get(task.id));
+  const branch = $derived(task.derived?.from_worktree ?? dashboard.branches.get(task.id));
 </script>
 
 {#if branch}

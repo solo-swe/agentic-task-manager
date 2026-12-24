@@ -1154,7 +1154,15 @@ describe('serve', () => {
       claims.claims.map((c) => [c.task, c.agent, c.branch]),
       [['T-1', 'claude:tree', 'agent-2']],
     );
-    assert.equal((await v1Tasks(port, 'abcd1234')).tasks[0].status, 'todo');
+    // The tasks route shows each task from where it got furthest, saying so (ATM-1242): T-1 as the linked one has it
+    const served = await (await fetch(`${base}/api/v1/projects/abcd1234/tasks`)).json();
+    assert.deepEqual(
+      served.tasks.map((v) => [v.task.id, v.task.status, v.derived.from_worktree ?? null]),
+      [
+        ['T-1', 'in_progress', 'agent-2'],
+        ['T-2', 'todo', null],
+      ],
+    );
 
     // T-1 is blocked in the linked worktree and answered in the main one (T-204): the linked worktree's blocked copy
     // is stale until atm runs there, so it isn't listed (it would outrank the answer on the board)

@@ -96,6 +96,11 @@ pub struct DerivedFacts {
     pub commit_location: Option<CommitLocation>,
     /// From the archive.
     pub archived: bool,
+    /// The linked working copy it is shown from, its branch (else its path), where its copy there got furthest
+    /// (ATM-724, ATM-1242: the tasks route merges them); none for the main working copy's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = String)]
+    pub from_worktree: Option<String>,
     /// The other projects' tasks it names, by reference, as they are there (ADR-007 §7).
     #[serde(skip_serializing_if = "ForeignTasks::is_empty")]
     pub foreign: ForeignTasks,

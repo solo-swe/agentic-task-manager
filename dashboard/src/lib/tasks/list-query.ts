@@ -69,6 +69,13 @@ export function groupQuery(query: URLSearchParams, { by, key }: ListGroupKey): U
   return narrowed;
 }
 
+/** `query` narrowed to the inbox's items waiting on you: their conversation has a question for you (ATM-1240) */
+export function questionQuery(query: URLSearchParams): URLSearchParams {
+  const narrowed = new URLSearchParams(query);
+  narrowed.set('question_for_you', 'true');
+  return narrowed;
+}
+
 /** `query`'s page from `offset`, `size` at most, of the archive's tasks with `archived` */
 export function pageQuery(query: URLSearchParams, offset: number, archived: boolean, size = PAGE_SIZE): string {
   const paged = new URLSearchParams(query);

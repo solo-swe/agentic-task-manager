@@ -38,6 +38,7 @@ fn least() -> DerivedFacts {
         stage: None,
         commit_location: None,
         archived: false,
+        from_worktree: None,
         foreign: ForeignTasks::default(),
         waiting: None,
         needs_you: None,
@@ -132,6 +133,7 @@ fn every_fact() -> DerivedFacts {
         stage: Some("review"),
         commit_location: Some(merged_commit()),
         archived: true,
+        from_worktree: Some("agent-2".into()),
         foreign: one_foreign(),
         waiting: Some(WaitState {
             on: WaitParty::Reviewer,
@@ -181,6 +183,7 @@ fn every_fact_is_served_in_its_order() {
             "stage",
             "commit_location",
             "archived",
+            "from_worktree",
             "foreign",
             "waiting",
             "needs_you",

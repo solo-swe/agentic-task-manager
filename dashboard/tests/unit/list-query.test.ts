@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACTIVE, BACKLOG, emptyFilters, type Filters } from '../../src/lib/filters';
 import { NO_SPRINTS, type SprintModel } from '../../src/lib/sprints';
-import { groupQuery, listQuery, pageQuery } from '../../src/lib/tasks/list-query';
+import { groupQuery, listQuery, pageQuery, questionQuery } from '../../src/lib/tasks/list-query';
 
 // The List's queries (lib/tasks/list-query.ts, ATM-1235): what the page's filters, search and sort ask atm's tasks route
 const withSprints = {
@@ -71,5 +71,11 @@ describe('groupQuery and pageQuery', () => {
   it('a page: from an offset, its size, of the archive when asked', () => {
     expect(pageQuery(new URLSearchParams('sort=priority'), 50, false)).toBe('sort=priority&offset=50&limit=50');
     expect(pageQuery(new URLSearchParams(), 0, true, 10)).toBe('offset=0&limit=10&archived=true');
+  });
+
+  it('the items waiting on you: the query with a question for you, the query itself unchanged', () => {
+    const query = new URLSearchParams('collection=inbox&status=created');
+    expect(questionQuery(query).toString()).toBe('collection=inbox&status=created&question_for_you=true');
+    expect(query.toString()).toBe('collection=inbox&status=created');
   });
 });

@@ -17,6 +17,7 @@ use serde::Serialize;
 use crate::foreign::{ForeignTask, ForeignTasks};
 use crate::project::Project;
 use crate::waiting::{CodeReviewStanding, CodeReviewStatuses};
+use crate::worktrees::ShownCopy;
 use atm_common::review::{ReviewId, Status};
 use atm_review::ReviewReach;
 
@@ -262,6 +263,21 @@ impl FilterGroups {
         t.id().and_then(|id| self.sprint_of.get(id))
     }
 
+    /// The task `copy` shows judged as its linked working copy has it (ATM-1242): its sprint there, and in `ready`
+    /// whether it is ready there.
+    fn shown_from_copy(&mut self, copy: &ShownCopy, ready: &mut HashSet<TaskId>) {
+        let Some(id) = copy.view.id() else { return };
+        match &copy.view.derived.sprint {
+            Some(sprint) => self.sprint_of.insert(id.clone(), sprint.clone()),
+            None => self.sprint_of.remove(id),
+        };
+        if copy.view.derived.ready {
+            ready.insert(id.clone());
+        } else {
+            ready.remove(id);
+        }
+    }
+
     /// Whether `group` keeps `t`.
     pub(crate) fn keeps(&self, group: FilterGroup, vocab: &Vocabulary, t: &Task) -> bool {
         match group {
@@ -347,6 +363,35 @@ impl<'a> SearchFilter<'a> {
     }
 }
 
+/// The main working copy's tasks `main` with each of `copies` in its task's place, and the tasks only linked copies
+/// have after them, by key (ATM-724: the board's tasks, each from where it got furthest).
+fn merged<'p>(main: Vec<&'p Task>, copies: &'p [ShownCopy]) -> Vec<&'p Task> {
+    if copies.is_empty() {
+        return main;
+    }
+    let copy_of = |id: Option<&TaskId>| copies.iter().find(|c| id.is_some() && c.view.id() == id);
+    let mut tasks: Vec<&Task> = main
+        .iter()
+        .map(|t| copy_of(t.id()).map_or(*t, |c| &c.view.task))
+        .collect();
+    let mut added: Vec<&Task> = copies
+        .iter()
+        .filter(|c| {
+            !main
+                .iter()
+                .any(|t| t.id().is_some() && t.id() == c.view.id())
+        })
+        .map(|c| &c.view.task)
+        .collect();
+    atm_common::task_page::TaskOrder::Key.sort(
+        &mut added,
+        &atm_common::Vocabulary::default(),
+        &HashSet::new(),
+    );
+    tasks.extend(added);
+    tasks
+}
+
 /// `atm task list`: the tasks the filters keep, in the project's order (the archive's with `archived`).
 ///
 /// # Errors
@@ -369,10 +414,23 @@ pub(crate) fn candidates<'p>(
     project: &'p Project,
     filters: &Filters,
 ) -> Result<(Vec<&'p Task>, FilterGroups)> {
+    candidates_among(project, filters, &[])
+}
+
+/// [`candidates`] among the working tasks as the board shows them (ATM-1242): each of `copies` in place of the main
+/// working copy's task, judged by its own sprint and readiness there, one only linked copies have after the others.
+///
+/// # Errors
+/// As [`list_matching`].
+pub(crate) fn candidates_among<'p>(
+    project: &'p Project,
+    filters: &Filters,
+    copies: &'p [ShownCopy],
+) -> Result<(Vec<&'p Task>, FilterGroups)> {
     let store = project.store();
     let vocab = store.vocabulary()?;
-    let groups = FilterGroups::new(project, filters)?;
-    let ready = if filters.ready || filters.blocked {
+    let mut groups = FilterGroups::new(project, filters)?;
+    let mut ready = if filters.ready || filters.blocked {
         ready_ids(project)?
     } else {
         HashSet::new()
@@ -380,7 +438,10 @@ pub(crate) fn candidates<'p>(
     let source = if filters.archived {
         store.list_archived()?
     } else {
-        store.list_tasks()?
+        for copy in copies {
+            groups.shown_from_copy(copy, &mut ready);
+        }
+        merged(store.list_tasks()?, copies)
     };
     let found = SearchFilter::of(store, filters.search.as_ref(), filters.archived)?;
     // The tasks named, by their stored IDs: a reference that names none is kept as it is, and matches nothing
@@ -541,15 +602,70 @@ pub struct TaskViewPage {
 }
 
 /// [`task_views`] of the filters' page (ATM-1220), with how many tasks the filters keep before it is cut and their
-/// kinds. Only the page's tasks are worked out.
+/// kinds. Only the page's tasks are worked out. The working tasks are the board's (ATM-1242): a task the board shows
+/// from a linked working copy (its copy there got furthest, ATM-724) is its view there, saying where it is from.
 ///
 /// # Errors
 /// As [`list_matching`].
 pub fn task_page(project: &Project, filters: &Filters) -> Result<TaskViewPage> {
+    let copies = if filters.archived || project.collection() != Collection::Tasks {
+        Vec::new()
+    } else {
+        crate::worktrees::shown_copies(project)
+    };
+    page_of(project, filters, &copies)
+}
+
+/// The tasks the filters keep among the working tasks with `copies` in their tasks' places ([`candidates_among`]), in
+/// the project's order, and those by kind.
+fn kept_among<'p>(
+    project: &'p Project,
+    filters: &Filters,
+    copies: &'p [ShownCopy],
+) -> Result<(Vec<&'p Task>, crate::tally::KindCounts)> {
+    let vocab = project.store().vocabulary()?;
+    let (candidates, groups) = candidates_among(project, filters, copies)?;
+    let kept: Vec<&Task> = candidates
+        .into_iter()
+        .filter(|t| groups.keep_all(vocab, t))
+        .collect();
+    let mut kinds = crate::tally::KindCounts::default();
+    for t in &kept {
+        kinds.add(t.kind(vocab));
+    }
+    Ok((kept, kinds))
+}
+
+/// The ready tasks' IDs: the working tasks' as the loop sees them, and the copies' ready where they were worked out.
+fn ready_among(project: &Project, copies: &[ShownCopy]) -> Result<HashSet<TaskId>> {
+    let mut ready = ready_ids(project)?;
+    for copy in copies.iter().filter(|c| c.view.derived.ready) {
+        ready.extend(copy.view.id().cloned());
+    }
+    Ok(ready)
+}
+
+/// The copy `t` is, when it is one of `copies` (the very task, not one of the same ID).
+fn copy_of<'c>(copies: &'c [ShownCopy], t: &Task) -> Option<&'c ShownCopy> {
+    copies
+        .iter()
+        .find(|c| std::ptr::eq(std::ptr::from_ref(&c.view.task), t))
+}
+
+/// [`task_page`] with the board's tasks from linked working copies given (`copies`): none for a working copy's own
+/// views, which are worked out there.
+///
+/// # Errors
+/// As [`list_matching`].
+pub(crate) fn page_of(
+    project: &Project,
+    filters: &Filters,
+    copies: &[ShownCopy],
+) -> Result<TaskViewPage> {
     let store = project.store();
     let vocab = store.vocabulary()?;
     let tasks = store.list_tasks()?;
-    let ready = ready_ids(project)?;
+    let ready = ready_among(project, copies)?;
     let archived = |id: &TaskId| archived_task(store, id);
     // A task a tolerant read found wrong (T-377) says so; what its broken fields would decide isn't decided
     let troubled = if filters.archived {
@@ -574,16 +690,17 @@ pub fn task_page(project: &Project, filters: &Filters) -> Result<TaskViewPage> {
         None
     };
     // Counted, then ordered and cut to the page (ATM-1220): only the page's tasks are worked out below
-    let kept = list_matching(project, filters)?;
-    let mut kinds = crate::tally::KindCounts::default();
-    for t in &kept {
-        kinds.add(t.kind(vocab));
-    }
+    let (kept, kinds) = kept_among(project, filters, copies)?;
     let (matching, total) = filters.page.of(kept, vocab, &ready);
     // Where their commits are, read for all of them at once (ATM-1165): three git runs, whatever their number
     let mut locations = crate::commit_location::commit_locations(project, &matching);
     let mut views = Vec::new();
     for t in matching {
+        // A linked working copy's: as it was worked out there, saying where it is from
+        if let Some(copy) = copy_of(copies, t) {
+            views.push(copy.shown());
+            continue;
+        }
         let kind = t.kind(vocab);
         let problems = t.id().and_then(|id| troubled.get(id.as_str()));
         let waiting_for: Vec<TaskReference> = if kind == Some(Kind::Todo) {
@@ -634,6 +751,7 @@ pub fn task_page(project: &Project, filters: &Filters) -> Result<TaskViewPage> {
             stage: task_stage(vocab, t),
             commit_location: t.id().and_then(|id| locations.remove(id)),
             archived: filters.archived,
+            from_worktree: None,
             // The other projects' tasks it names, so a front end shows them with only this project open
             foreign: foreign_views(t, &mut lookup),
             review: crate::waiting::review_of(t, &review_statuses),

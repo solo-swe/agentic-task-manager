@@ -124,6 +124,10 @@ Before the first claim there is no store yet, and the answer is an empty list.
   then done or skipped), the first listed on a tie, the main worktree's first; a task only linked worktrees have, from
   the first of them. The dashboard shows all of them on one board as `shown` says, with that worktree's branch on its
   card, and ranks nothing itself.
+- The v1 tasks route and the tally (§2.5) serve the project's tasks merged so already (ATM-1242, API 4.1): each
+  shown copy in place of the main worktree's, those only linked worktrees have after the rest, each with the branch
+  it is from (its path when detached or unknown) in `derived.from_worktree`; filtered, grouped, ordered, counted and
+  paged as the main worktree's tasks are. The archive and the inbox's items are not merged.
 
 ### 2.3 `logo`: the project's logo
 
@@ -173,6 +177,9 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   now: `branch` (a local branch holding it), `base` and `in_base` (merged into the base branch, locally or as `origin`
   has it), `release` (the first tag holding it). Derived, never stored; read for all the listed tasks at once (three
   `git name-rev` runs, whatever their number). Absent without a commit, or for one this clone doesn't have.
+- **Where it is shown from** (ATM-1242, API 4.1): `from_worktree`, the branch (or path) of the linked worktree whose
+  copy of it got furthest, as §2.2's `shown` says, on the tasks route's and the tally's merged tasks; absent for a task
+  shown from the main worktree. The card's and the details' branch chip shows it.
 
 - **Its code reviews' statuses** (ATM-621): a task with code reviews (`code_reviews`) has `derived.review_statuses`,
   by review ID: each review's status (`draft`, `waiting`, `live`, `changes_requested`, `approved`, `closed`), or

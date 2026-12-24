@@ -181,6 +181,82 @@ fn a_task_is_shown_from_the_copy_where_it_got_furthest_main_and_the_first_winnin
     );
 }
 
+/// ATM-1242: the tasks route lists the board's tasks: each shown from where it got furthest, its view worked out there
+/// and saying where it is from, one only the copies have after the main one's; filtered, counted, paged and tallied
+/// as the main one's
+#[test]
+fn the_tasks_route_lists_each_task_from_where_it_got_furthest() {
+    let main = json!([
+        task("T-1", "in_progress"),
+        task("T-2", "todo"),
+        task("T-3", "todo")
+    ]);
+    let project = project(
+        &main,
+        &[
+            ("/wt/a", json!([task("T-1", "todo"), task("T-4", "todo")])),
+            ("/wt/b", json!([task("T-2", "done")])),
+        ],
+    );
+    let page = |filters: crate::query::Filters| {
+        crate::query::task_page(&project, &filters).expect("a page")
+    };
+    let all = page(crate::query::Filters::default());
+    let listed: Vec<(String, Option<String>, Option<String>)> = all
+        .tasks
+        .iter()
+        .map(|v| {
+            (
+                v.id().unwrap().to_string(),
+                v.task.status().map(ToString::to_string),
+                v.derived.from_worktree.clone(),
+            )
+        })
+        .collect();
+    let row = |id: &str, status: &str, from: Option<&str>| {
+        (
+            id.to_string(),
+            Some(status.to_string()),
+            from.map(str::to_string),
+        )
+    };
+    assert_eq!(
+        listed,
+        [
+            row("T-1", "in_progress", None),
+            row("T-2", "done", Some("b")),
+            row("T-3", "todo", None),
+            row("T-4", "todo", Some("a")),
+        ]
+    );
+    assert_eq!(all.kinds.done.get(), 1);
+    let done = page(crate::query::Filters {
+        status: vec!["done".into()],
+        ..crate::query::Filters::default()
+    });
+    assert_eq!((done.tasks.len(), done.total.get()), (1, 1));
+    let first = page(crate::query::Filters {
+        page: atm_common::task_page::TaskPage {
+            size: Some(atm_common::task_page::PageSize::parse("2").unwrap()),
+            ..atm_common::task_page::TaskPage::default()
+        },
+        ..crate::query::Filters::default()
+    });
+    assert_eq!((first.tasks.len(), first.total.get()), (2, 4));
+    let facets =
+        json!(crate::tally::filter_facets(&project, &crate::query::Filters::default()).unwrap());
+    assert_eq!(
+        facets["status"]["values"],
+        json!([{"value": "done", "tasks": 1}, {"value": "in_progress", "tasks": 1}, {"value": "todo", "tasks": 2}])
+    );
+    // The archive's list takes in no copy
+    let archived = page(crate::query::Filters {
+        archived: true,
+        ..crate::query::Filters::default()
+    });
+    assert_eq!(archived.total.get(), 0);
+}
+
 #[test]
 fn a_copy_of_a_task_decided_in_another_working_copy_is_left_out() {
     let main = json!([task("T-1", "done")]);

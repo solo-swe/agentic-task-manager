@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::project::Project;
 use crate::query::{
-    FilterGroup, FilterGroups, Filters, TaskView, candidates, task_stage, task_views,
+    FilterGroup, FilterGroups, Filters, TaskView, candidates_among, task_stage, task_views,
 };
 
 /// The working tasks' tally and the archive's (an empty one where the store keeps no archive).
@@ -183,7 +183,13 @@ impl FacetCounts {
 /// As [`crate::query::list_matching`].
 pub fn filter_facets(project: &Project, filters: &Filters) -> Result<FilterFacets> {
     let vocab = project.store().vocabulary()?;
-    let (candidates, groups) = candidates(project, filters)?;
+    // The board's tasks, as the tasks route lists them (ATM-1242): those shown from linked working copies in place
+    let copies = if filters.archived || project.collection() != atm_common::Collection::Tasks {
+        Vec::new()
+    } else {
+        crate::worktrees::shown_copies(project)
+    };
+    let (candidates, groups) = candidates_among(project, filters, &copies)?;
     let mut counts = FacetCounts::new();
     for t in candidates {
         let mut misses = groups.misses(vocab, t);

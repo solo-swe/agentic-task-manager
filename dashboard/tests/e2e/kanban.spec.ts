@@ -88,6 +88,8 @@ test.describe('Kanban board', () => {
     }
     await expect(card(page, 'T-024').locator('.branch-chip')).toHaveCount(0);
     await expect(column(page, 'done').locator('.kanban-card[data-id="T-024"]')).toBeVisible();
+    // Paged (ATM-1242): atm's pages hold each task from where it got furthest
+    expect(tasksServer.listRequests.length).toBeGreaterThan(0);
     await card(page, 'T-027').click();
     await expect(page.locator('#detail-overlay.open .branch-chip')).toHaveText('agent-2');
     await page.keyboard.press('Escape');

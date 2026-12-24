@@ -16,6 +16,7 @@
   import { park, unpark } from '../tab-parked';
   import TaskCard from '../tasks/TaskCard.svelte';
   import TaskGrid from '../tasks/TaskGrid.svelte';
+  import { questionQuery } from '../tasks/list-query';
   import { listSource } from '../tasks/list-source.svelte';
   import { loadMore } from '../tasks/load-more';
   import AskedOfYou from './AskedOfYou.svelte';
@@ -32,14 +33,12 @@
 
   // Waiting on you: the items whose conversation has a question for you, among those the filters keep: asked of atm
   // as a query of its own (ATM-1240, `question_for_you`), its count the answer's; where the views aren't paged yet (a
-  // remote project, worktrees: ATM-1218), the loaded items
+  // remote project of an older atm: ATM-1218), the loaded items
   let waitingOnly = $state(false);
   const waitingPages = $derived.by(() => {
     const query = listSource.query;
     if (!dashboard.pagedViews || !query || dashboard.tab !== 'inbox') return null;
-    const asked = new URLSearchParams(query);
-    asked.set('question_for_you', 'true');
-    return listSource.pagesOf('inbox:waiting', asked);
+    return listSource.pagesOf('inbox:waiting', questionQuery(query));
   });
   const waiting = $derived(
     waitingPages ? waitingPages.tasks : dashboard.filtered.filter((t) => conversationMark(t) === 'for-you'),
