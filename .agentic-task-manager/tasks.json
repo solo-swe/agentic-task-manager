@@ -31836,7 +31836,7 @@
       "number": 1257,
       "name": "The dashboard on sidedb b1b3d: the rest of the route without the tasks, and the benchmark",
       "type": "feature",
-      "status": "in_progress",
+      "status": "blocked",
       "description": "Part 3d of [ATM-1223](pages and counts read from sidedb), on ATM-1256 (the sprints and releases on routes of their own): the rest of the tasks route's answer without the tasks, and the benchmark.\n\n## Change\n- **What the tasks route serves beside the page** reads no task on sidedb: the settings and vocabulary from the lazy settings read (ATM-1254), no archive hint (sidedb keeps no archive), the file's problems none (sidedb has no file to be malformed).\n- **The benchmark** in `tests/scripts/bench.mjs`: a page of a project on sidedb with 5,000 tasks, its time, against the JSON store's, and that atm read none of the other tasks (`ATM_TIMINGS=1` phases).\n\n## Done when\nA page of a project on sidedb with 5,000 tasks loads without reading the others (the benchmark), with the same answer as now on both stores.\n",
       "priority": "P2",
       "labels": [
@@ -31852,7 +31852,7 @@
         "tests/scripts/bench.mjs"
       ],
       "created_at": "2026-12-24T17:37:36Z",
-      "updated_at": "2026-12-24T18:02:37Z",
+      "updated_at": "2026-12-24T18:12:10Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31874,7 +31874,13 @@
       "worker": {
         "who": "claude:1e915263",
         "since": "2026-12-24T18:02:37Z"
-      }
+      },
+      "commit": "d5f3ce2f72ce259826dd5ead9c8e8a8e19e1e0e1",
+      "waiting_on": "user",
+      "questions": [
+        "The settings now come without the tasks, but every request on sidedb still reads all items for its stamp (the ETag): sidedb 0.6 has no cheap latest cursor. At 5,000 tasks a page takes 0.9 s on sidedb against 0.5 s on files. I filed SDB-IN-16. (a) wait for sidedb, as for 0.6 (recommended), (b) keep a cursor of our own in the store, (c) accept it and close this task. Which?"
+      ],
+      "blocked_at": "2026-12-24T18:12:10Z"
     }
   ]
 }
