@@ -24,6 +24,10 @@ For reading `atm task details --json` and the other commands' JSON, not for edit
   and never affect dependencies. `atm task details --json` adds `commit_location`, where that commit is now, read
   from git and never stored: `branch` (a local branch holding it), `base`, `in_base` (merged into the base), `release`
   (the first tag holding it); absent when this clone hasn't the commit.
+- **History** (a project on sidedb): `atm task details --json` adds `history`, `{revisions, more, trimmed}`, the
+  task's latest revisions newest first, each `{name, author, at, changed}` (the fields it changed). One writer's
+  changes close together can be one revision, so a revision isn't always one command. Absent where the store keeps
+  none (the JSON store).
 - **The project's `meta`:** `project`, `id`, `description`, `repository` (its web address), `statuses`, `types`,
   `priorities`, `default_priority`, `labels`, `sprints`, `releases`, `components`, `workflow`
   (`{type: direct|pull-request, base, verify, max_rounds, commit_template, trailers}`), `lease_minutes`, `archive`,

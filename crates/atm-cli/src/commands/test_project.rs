@@ -86,6 +86,20 @@ pub fn folder_with_inbox(list: Value, items: Value, meta: Value) -> WorkingFolde
     in_memory(nowhere_folder(), &runtime_of(store))
 }
 
+/// A folder whose project holds `list`, its store keeping each task's revisions as `history` lists them (ATM-1245),
+/// newest first, as the store on sidedb does.
+pub fn folder_with_history(
+    list: Value,
+    history: Vec<(&str, Vec<atm_common::revision_history::TaskRevision>)>,
+) -> WorkingFolder<'static> {
+    let store = store(list, json!([]), json!({})).with_history(
+        history
+            .into_iter()
+            .map(|(id, revisions)| (atm_common::TaskId::parse(id).expect("an ID"), revisions)),
+    );
+    in_memory(nowhere_folder(), &runtime_of(store))
+}
+
 /// A folder whose project holds `list`, its version control `repository` (a fake: its files and commits).
 pub fn folder_in_repository(
     list: Value,

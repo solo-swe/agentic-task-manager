@@ -148,6 +148,14 @@ impl Store for MemoryStoreOpening {
         self.snapshot.clashes()
     }
 
+    fn task_history(
+        &self,
+        id: &atm_common::TaskId,
+        limit: std::num::NonZeroU32,
+    ) -> Option<Result<atm_common::revision_history::TaskRevisions>> {
+        self.snapshot.task_history(id, limit)
+    }
+
     fn settle(
         &mut self,
         clash: &atm_common::clash::ClashId,

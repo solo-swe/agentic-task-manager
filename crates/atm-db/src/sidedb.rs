@@ -19,6 +19,7 @@
 //! item's tasks are read from its other end). No archive (ATM-1083): finished tasks and decided items stay.
 
 pub mod clash;
+pub mod history;
 pub mod record;
 pub mod renumber;
 pub mod schema;
@@ -38,8 +39,8 @@ use atm_common::{
     Task, Vocabulary,
 };
 use sidedb::{
-    Author, ChangesQuery, ClashQuery, Clashes, Cursor, Database, GitRepository, Items,
-    LoroSqliteDatabase, Query, Repository, RepositoryOptions, Scalar, SearchQuery, Update,
+    Author, ChangesQuery, ClashQuery, Clashes, Cursor, Database, GitRepository, HistoryQuery,
+    Items, LoroSqliteDatabase, Query, Repository, RepositoryOptions, Scalar, SearchQuery, Update,
 };
 
 /// The lines of one import, written whole or not at all.
@@ -416,6 +417,42 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         }
     }
 
+    /// Task `id`'s latest `limit` revisions, of either collection, newest first: one page of its item's history, a
+    /// revision more asked to tell whether there are older ones.
+    fn revisions(
+        &self,
+        id: &atm_common::TaskId,
+        limit: std::num::NonZeroU32,
+    ) -> Result<atm_common::revision_history::TaskRevisions> {
+        let snapshot = self.read()?;
+        let item = snapshot
+            .tasks
+            .items
+            .item_of(id)
+            .or_else(|| snapshot.inbox.items.item_of(id))
+            .ok_or_else(|| Error::NotFound(format!("no task {id}")))?;
+        let db = self.db().ok_or_else(|| self.no_data())?;
+        let history = db
+            .items()
+            .history(
+                item,
+                &HistoryQuery::new()
+                    .newest_first()
+                    .limit(limit.get().saturating_add(1)),
+            )
+            .map_err(|e| failed(&e))?;
+        Ok(atm_common::revision_history::TaskRevisions::newest(
+            history
+                .revisions
+                .entries
+                .iter()
+                .map(history::task_revision)
+                .collect(),
+            limit,
+            history.trimmed,
+        ))
+    }
+
     /// Settle `id` with `value`: sidedb's own settle, as the store's author; the items read again after it.
     fn settle_clash(
         &mut self,
@@ -662,6 +699,15 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
     /// listed.
     fn clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
         self.task_clashes()
+    }
+
+    /// sidedb's item history: one writer's changes close together may be one revision (the sidedb 0.4 spike)
+    fn task_history(
+        &self,
+        id: &atm_common::TaskId,
+        limit: std::num::NonZeroU32,
+    ) -> Option<Result<atm_common::revision_history::TaskRevisions>> {
+        Some(self.revisions(id, limit))
     }
 
     fn settle(

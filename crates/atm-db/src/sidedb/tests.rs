@@ -120,6 +120,57 @@ fn each_write_is_recorded_as_atms_actor() {
     assert_eq!(store.list_tasks().unwrap()[0].name(), Some("Renamed"));
 }
 
+/// ATM-1245: a task's history is its item's revisions, newest first, by atm's actor, with the fields each changed
+#[test]
+fn a_tasks_history_lists_its_revisions_newest_first_by_who_wrote_them() {
+    let mut store = SidedbStore::of(
+        InMemoryRepository::new(),
+        DatabaseName::or(None, DEFAULT_DATABASE),
+        None,
+    );
+    store.write_as(&Actor::named("Ada"));
+    store.create(&record(&document())).unwrap();
+    store.write_as(&Actor::named("claude:1234abcd"));
+    rename(&mut store, 0, "Renamed");
+    let limit = |n| std::num::NonZeroU32::new(n).unwrap();
+    let latest = store.task_history(&id(1), limit(1)).unwrap().unwrap();
+    assert_eq!(latest.revisions.len(), 1);
+    let newest = &latest.revisions[0];
+    assert_eq!(newest.author, Some(Actor::named("claude:1234abcd")));
+    let changed: Vec<&str> = newest
+        .changed
+        .iter()
+        .flatten()
+        .map(atm_common::revision_history::RevisionField::as_str)
+        .collect();
+    assert!(changed.contains(&"name"), "{changed:?}");
+    assert!(newest.at.is_some());
+    assert!(!latest.trimmed);
+    // A task only created (its fields, then its links): every revision by who created it, all of them listed
+    let untouched = store.task_history(&id(3), limit(9)).unwrap().unwrap();
+    assert_ne!(untouched.revisions.len(), 0);
+    assert!(!untouched.more);
+    assert!(
+        untouched
+            .revisions
+            .iter()
+            .all(|r| r.author == Some(Actor::named("Ada"))),
+        "{untouched:?}"
+    );
+    // Asked for fewer than it has: the newest, saying there are more
+    let one = store.task_history(&id(3), limit(1)).unwrap().unwrap();
+    assert_eq!(
+        (one.revisions.len(), one.more),
+        (1, untouched.revisions.len() > 1)
+    );
+    // A task it doesn't hold
+    let missing = atm_common::TaskId::parse("01a00000-0000-7000-8000-000000000009").unwrap();
+    assert!(matches!(
+        store.task_history(&missing, limit(1)),
+        Some(Err(Error::NotFound(_)))
+    ));
+}
+
 #[test]
 fn a_record_is_kept_whole_as_items_and_read_back() {
     let store = store_of(&document());

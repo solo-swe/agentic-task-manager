@@ -248,6 +248,48 @@ fn what_the_store_derives_is_the_views_own() {
     assert_eq!(tasks.stamp(), inbox.stamp(), "the store's stamp");
 }
 
+/// ATM-1245: a view gives the store's history of its own tasks, the other collection's as not found, and none from a
+/// store that keeps none (the JSON store)
+#[test]
+fn a_view_gives_its_own_tasks_history_from_the_store() {
+    use atm_common::revision_history::{RevisionName, TaskRevision};
+    let revision = |name: &str| TaskRevision {
+        name: RevisionName::of(name),
+        author: Some(atm_common::Actor::named("Ada")),
+        at: None,
+        changed: None,
+    };
+    let store = both().with_history([
+        (tid("T-1"), vec![revision("2"), revision("1")]),
+        (tid("IN-1"), vec![revision("3")]),
+    ]);
+    let (tasks, inbox) = views_of(store);
+    let limit = std::num::NonZeroU32::MIN;
+    let names = |view: &StoreView, task: &str| -> atm_common::Result<(Vec<String>, bool)> {
+        let history = view.task_history(&tid(task), limit).unwrap()?;
+        Ok((
+            history
+                .revisions
+                .iter()
+                .map(|r| r.name.as_str().to_owned())
+                .collect(),
+            history.more,
+        ))
+    };
+    assert_eq!(names(&tasks, "T-1").unwrap(), (vec!["2".to_owned()], true));
+    assert_eq!(
+        names(&inbox, "IN-1").unwrap(),
+        (vec!["3".to_owned()], false)
+    );
+    assert_eq!(names(&tasks, "T-2").unwrap(), (Vec::new(), false));
+    assert!(matches!(
+        names(&tasks, "IN-1"),
+        Err(atm_common::Error::NotFound(_))
+    ));
+    let (plain, _) = views_of(both());
+    assert!(plain.task_history(&tid("T-1"), limit).is_none());
+}
+
 /// ATM-1219: a view lists the store's clashes on its own items; one settled through it goes from the store, a clash
 /// gone already is the store's conflict; a store that keeps none (the JSON store) lists none and settles none
 #[test]

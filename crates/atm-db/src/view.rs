@@ -262,6 +262,20 @@ impl Store for StoreView {
             .collect())
     }
 
+    /// The store's, for a task of this collection
+    fn task_history(
+        &self,
+        id: &atm_common::TaskId,
+        limit: std::num::NonZeroU32,
+    ) -> Option<Result<atm_common::revision_history::TaskRevisions>> {
+        let history = self.base().task_history(id, limit)?;
+        Some(if self.holds(id) {
+            history
+        } else {
+            Err(atm_common::Error::NotFound(format!("no task {id}")))
+        })
+    }
+
     fn settle(
         &mut self,
         clash: &atm_common::clash::ClashId,

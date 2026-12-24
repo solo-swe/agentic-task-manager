@@ -1,5 +1,6 @@
 //! `atm task`: a task's lifecycle (list, details, deps, add, edit, note, state, delete and the rest of its commands).
 
+use atm_common::revision_history::{RevisionField, TaskRevisions};
 use atm_common::search::SearchText;
 use atm_common::task::NoteKind;
 use atm_common::{
@@ -8,8 +9,9 @@ use atm_common::{
 };
 use atm_lib::commit_location::CommitLocation;
 use atm_lib::query::{Filters, task_dependencies, task_views};
-use atm_lib::tasks::{TaskDetails, show_tasks};
+use atm_lib::tasks::{TaskDetails, show_tasks, task_history};
 use clap::{Args, Subcommand};
+use std::num::NonZeroU32;
 
 use super::{Context, WorkingFolder, print_json};
 
@@ -111,6 +113,10 @@ pub enum TaskCommand {
         /// Task IDs
         #[arg(required = true, value_name = "TASK_IDS")]
         task_ids: Vec<String>,
+        /// How many of each task's latest revisions to list (5 by default), on a project whose store keeps its
+        /// history (a project on sidedb)
+        #[arg(long, value_name = "N")]
+        history: Option<NonZeroU32>,
     },
     /// What a task waits for, and what waits for it.
     Deps {
@@ -190,9 +196,9 @@ fn collection_named(name: &str) -> std::result::Result<Collection, String> {
 pub fn run(command: TaskCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
         TaskCommand::List(args) => list(args, ctx, folder),
-        TaskCommand::Details { task_ids } => {
+        TaskCommand::Details { task_ids, history } => {
             let ids = folder.resolved(&task_ids)?;
-            details(&ids, ctx, folder)
+            details(&ids, history, ctx, folder)
         }
         TaskCommand::Deps { task_id } => {
             let id = folder.resolved_one(&task_id)?;
@@ -428,29 +434,113 @@ struct ShownTask<'a> {
     /// The tasks made from it, read from their `from` (§4.2)
     #[serde(skip_serializing_if = "<[String]>::is_empty")]
     made_into: &'a [String],
+    /// Its latest revisions (ATM-1245), where the store keeps its history
+    #[serde(skip_serializing_if = "Option::is_none")]
+    history: Option<&'a TaskRevisions>,
 }
 
-fn details(ids: &[TaskId], ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+/// How many of a task's latest revisions `atm task details` lists unless asked for another number
+const SHOWN_REVISIONS: NonZeroU32 = NonZeroU32::new(5).unwrap();
+
+fn details(
+    ids: &[TaskId],
+    history: Option<NonZeroU32>,
+    ctx: Context,
+    folder: &mut WorkingFolder,
+) -> Result<()> {
     let project = folder.project()?;
     let views = show_tasks(project, ids)?;
+    let limit = history.unwrap_or(SHOWN_REVISIONS);
+    let histories = ids
+        .iter()
+        .map(|id| task_history(project, id, limit))
+        .collect::<Result<Vec<_>>>()?;
     if ctx.json {
         let tasks: Vec<ShownTask> = views
             .iter()
-            .map(|v| ShownTask {
+            .zip(&histories)
+            .map(|(v, history)| ShownTask {
                 task: &v.task,
                 archived: v.archived,
                 commit_location: v.commit_location.as_ref(),
                 threads: v.task.threads(),
                 made_into: &v.made_into,
+                history: history.as_ref(),
             })
             .collect();
         print_json(&tasks);
     } else {
         let palette = crate::output::Palette::of_record(project.store().record()?);
-        let rendered: Vec<String> = views.iter().map(|v| render_task(v, &palette)).collect();
+        let rendered: Vec<String> = views
+            .iter()
+            .zip(&histories)
+            .map(|(v, revisions)| {
+                let mut text = render_task(v, &palette);
+                match revisions {
+                    Some(revisions) => text.push_str(&revision_lines(revisions).join("\n")),
+                    // Asked for, on a store that keeps none: said plainly
+                    None if history.is_some() => {
+                        text.push_str("\n\n  ");
+                        text.push_str(NO_HISTORY);
+                    }
+                    None => {}
+                }
+                text
+            })
+            .collect();
         say!(project, "{}", rendered.join("\n\n"));
     }
     Ok(())
+}
+
+/// What `atm task details --history` says on a project whose store keeps no history
+const NO_HISTORY: &str =
+    "no history: this project's store keeps none (a project on sidedb keeps each task's)";
+
+/// A task's revisions as text (ATM-1245): a line each, newest first, when, who and the fields it changed, then a hint
+/// when older ones are left out.
+fn revision_lines(revisions: &TaskRevisions) -> Vec<String> {
+    use crate::output::{DIM, HEADING, paint};
+    let mut lines = vec![String::new(), paint(HEADING, "  history")];
+    if revisions.revisions.is_empty() {
+        lines.push(format!("    {}", paint(DIM, "none")));
+    }
+    for revision in &revisions.revisions {
+        let at = revision
+            .at
+            .map_or_else(|| "None".to_string(), |at| at.to_string());
+        let by = revision
+            .author
+            .as_ref()
+            .map_or_else(|| "someone".to_string(), ToString::to_string);
+        let changed = revision.changed.as_ref().map_or_else(
+            || "fields unknown".to_string(),
+            |fields| {
+                fields
+                    .iter()
+                    .map(RevisionField::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            },
+        );
+        lines.push(format!("    {}  {by}  {changed}", paint(DIM, &at)));
+    }
+    if revisions.more {
+        lines.push(format!(
+            "    {}",
+            paint(DIM, "older revisions left out: --history <N> lists more")
+        ));
+    }
+    if revisions.trimmed {
+        lines.push(format!(
+            "    {}",
+            paint(
+                DIM,
+                "the history was trimmed: what came before is kept as the task, not as revisions"
+            )
+        ));
+    }
+    lines
 }
 
 /// A task in full, as text (docs/cli-output-design.md §4): what an agent needs to work on it (`atm task state …

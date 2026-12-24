@@ -161,6 +161,57 @@ fn details_show_each_task_in_full_and_as_json_say_which_are_archived() {
     assert_eq!(printed(), "");
 }
 
+/// ATM-1245: details list a task's latest revisions where the store keeps its history, by who wrote them; asked for on
+/// a store that keeps none, they say so plainly
+#[test]
+fn details_list_a_tasks_latest_revisions_where_its_store_keeps_them() {
+    use atm_common::revision_history::{RevisionField, RevisionName, TaskRevision};
+    let revision = |name: &str, by: &str, at: &str, changed: Option<&[&str]>| TaskRevision {
+        name: RevisionName::of(name),
+        author: Some(atm_common::Actor::named(by)),
+        at: atm_common::Instant::parse(at),
+        changed: changed.map(|fields| fields.iter().map(|f| RevisionField::of(*f)).collect()),
+    };
+    let list = json!([{"id": "T-1", "name": "One", "status": "todo", "type": "feature"}]);
+    let history = vec![(
+        "T-1",
+        vec![
+            revision(
+                "3",
+                "claude:0f56a916",
+                "2026-12-24T09:00:00Z",
+                Some(&["status", "started_at"]),
+            ),
+            revision("2", "Ada", "2026-12-23T08:00:00Z", Some(&["name"])),
+            revision("1", "Ada", "2026-12-22T07:00:00Z", None),
+        ],
+    )];
+    let mut f = super::super::test_project::folder_with_history(list.clone(), history.clone());
+    let out = task(&mut f, &["details", "T-1"], TEXT);
+    let shown = out.split("  history\n").nth(1).expect(&out);
+    assert_eq!(
+        shown,
+        "    2026-12-24T09:00:00Z  claude:0f56a916  status, started_at\n    \
+         2026-12-23T08:00:00Z  Ada  name\n    2026-12-22T07:00:00Z  Ada  fields unknown\n"
+    );
+    let out = task(&mut f, &["details", "T-1", "--history", "1"], TEXT);
+    assert!(out.ends_with("--history <N> lists more\n"), "{out}");
+    let json = task_json(&mut f, &["details", "T-1", "--history", "2"], JSON);
+    assert_eq!(json[0]["history"]["revisions"][1]["author"], json!("Ada"));
+    assert_eq!(json[0]["history"]["more"], json!(true));
+    // A store that keeps none: nothing unless asked for, then said plainly; no history in the JSON
+    let mut plain = folder(list, json!([]), json!({}));
+    assert!(!task(&mut plain, &["details", "T-1"], TEXT).contains("history"));
+    assert!(
+        task(&mut plain, &["details", "T-1", "--history", "3"], TEXT)
+            .ends_with(&format!("{}\n", super::NO_HISTORY))
+    );
+    assert_eq!(
+        task_json(&mut plain, &["details", "T-1"], JSON)[0].get("history"),
+        None
+    );
+}
+
 #[test]
 fn deps_say_what_a_task_waits_for_and_what_waits_for_it() {
     let mut f = three();

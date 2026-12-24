@@ -50,6 +50,48 @@ fn an_unknown_task_is_not_found() {
     );
 }
 
+/// ATM-1245: a task's history is its store's, newest first and as many as asked; none from a store that keeps none
+#[test]
+fn a_tasks_history_is_its_stores_and_none_where_it_keeps_none() {
+    use atm_common::revision_history::{RevisionName, TaskRevision};
+    let revision = |name: &str, by: &str| TaskRevision {
+        name: RevisionName::of(name),
+        author: Some(Actor::named(by)),
+        at: None,
+        changed: None,
+    };
+    let tasks = vec![task(json!({"id": "T-1"}))];
+    let store = MemoryStore::new(tasks.clone(), Vec::new(), &Map::new())
+        .unwrap()
+        .with_history([(
+            TaskId::parse("T-1").unwrap(),
+            vec![revision("2", "claude:0f56a916"), revision("1", "Ada")],
+        )]);
+    let p = MemoryRuntime::of(store).open("p1");
+    let t1 = TaskId::parse("T-1").unwrap();
+    let all = task_history(&p, &t1, std::num::NonZeroU32::new(5).unwrap())
+        .unwrap()
+        .unwrap();
+    let authors: Vec<String> = all
+        .revisions
+        .iter()
+        .map(|r| r.author.as_ref().unwrap().to_string())
+        .collect();
+    assert_eq!(authors, ["claude:0f56a916", "Ada"]);
+    assert!(!all.more);
+    let missing = task_history(
+        &p,
+        &TaskId::parse("T-9").unwrap(),
+        std::num::NonZeroU32::MIN,
+    );
+    assert_eq!(missing.unwrap_err(), Error::NotFound("no task T-9".into()));
+    let plain = project(json!([{"id": "T-1"}]), json!([]));
+    assert_eq!(
+        task_history(&plain, &t1, std::num::NonZeroU32::MIN),
+        Ok(None)
+    );
+}
+
 #[test]
 fn dependencies_have_their_status_where_they_are() {
     let p = project(

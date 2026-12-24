@@ -194,6 +194,20 @@ pub fn view_task(
     })
 }
 
+/// Task `id`'s latest `limit` revisions, newest first, who wrote each, when and which fields it changed (ATM-1245):
+/// none when the project's store keeps no history (only a store that records its writes does, the items store on
+/// sidedb).
+///
+/// # Errors
+/// `NotFound` for a task the store doesn't hold; the store can't be read.
+pub fn task_history(
+    project: &Project,
+    id: &TaskId,
+    limit: std::num::NonZeroU32,
+) -> Result<Option<atm_common::revision_history::TaskRevisions>> {
+    project.store().task_history(id, limit).transpose()
+}
+
 /// `atm task details`: the tasks in full, archived ones too, in the order asked for.
 ///
 /// # Errors

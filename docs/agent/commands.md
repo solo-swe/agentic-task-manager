@@ -29,7 +29,8 @@ work and starts your review watch). These are the commands it reads with:
 - `atm project status`: the long report: also what waits on dependencies, what's next, the counts and the files'
   sizes; scoped by `--sprint`, `--backlog`, `--release` or `--component`; `--all` adds the counts by sprint, type and
   label
-- `atm task details <id>…`: tasks in full, with their notes
+- `atm task details <id>…`: tasks in full, with their notes; on a project on sidedb, each task's latest revisions
+  too (who changed which fields, when), `--history <N>` for more
 - `atm task deps <id>`: what a task waits for, and what waits for it
 - `atm task list [--status S] [--sprint NAME | --backlog] [--type T] [--priority P] [--label L] [--ready]
 [--blocked] [--in-pr] [--archived] [--search TEXT]`: one line per task (key, status, priority, name, labels), then a

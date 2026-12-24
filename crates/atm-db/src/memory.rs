@@ -57,6 +57,10 @@ struct DerivedData {
     /// The clashes a store that syncs lists ([`Store::clashes`], ATM-1219), each gone once settled
     /// none: it plays a store that keeps no clashes (the JSON store)
     clashes: Option<Vec<atm_common::clash::FieldClash>>,
+    /// Each task's revisions, newest first, as a store that records its writes keeps them ([`Store::task_history`],
+    /// ATM-1245); none: it plays a store that keeps no history (the JSON store)
+    history:
+        Option<std::collections::HashMap<TaskId, Vec<atm_common::revision_history::TaskRevision>>>,
 }
 
 /// How many times each part of a memory store was written since it was made.
@@ -192,6 +196,17 @@ impl MemoryStore {
     #[must_use]
     pub fn with_clashes(mut self, clashes: Vec<atm_common::clash::FieldClash>) -> Self {
         self.derived.clashes = Some(clashes);
+        self
+    }
+
+    /// The same store, keeping a history as one that records its writes would (ATM-1245): these revisions of each
+    /// task, newest first, whatever it writes; a task it holds with none listed has none.
+    #[must_use]
+    pub fn with_history(
+        mut self,
+        history: impl IntoIterator<Item = (TaskId, Vec<atm_common::revision_history::TaskRevision>)>,
+    ) -> Self {
+        self.derived.history = Some(history.into_iter().collect());
         self
     }
 
@@ -441,6 +456,22 @@ impl Store for MemoryStore {
 
     fn clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
         Ok(self.derived.clashes.clone().unwrap_or_default())
+    }
+
+    /// The task's listed revisions, the newest `limit`; a task it doesn't hold is `NotFound`, as sidedb's
+    fn task_history(
+        &self,
+        id: &TaskId,
+        limit: std::num::NonZeroU32,
+    ) -> Option<Result<atm_common::revision_history::TaskRevisions>> {
+        let history = self.derived.history.as_ref()?;
+        if self.record.task(id).is_none() {
+            return Some(Err(atm_common::Error::NotFound(format!("no task {id}"))));
+        }
+        let revisions = history.get(id).cloned().unwrap_or_default();
+        Some(Ok(atm_common::revision_history::TaskRevisions::newest(
+            revisions, limit, false,
+        )))
     }
 
     /// The clash goes; one it doesn't list (settled already) is a conflict, as sidedb's. A store playing one without

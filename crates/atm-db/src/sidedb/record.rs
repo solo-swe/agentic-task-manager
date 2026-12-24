@@ -479,6 +479,15 @@ impl ProjectItems {
         }
     }
 
+    /// The item that holds task `id`, if it holds one.
+    #[must_use]
+    pub fn item_of(&self, id: &atm_common::TaskId) -> Option<ItemId> {
+        self.items.iter().find_map(|(item, held)| match held {
+            ProjectItem::Task(t) if t.task.id() == Some(id) => Some(*item),
+            _ => None,
+        })
+    }
+
     /// The project's settings item, if it holds one.
     #[must_use]
     pub fn settings(&self) -> Option<&ProjectInfo> {

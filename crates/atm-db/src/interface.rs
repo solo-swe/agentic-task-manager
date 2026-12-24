@@ -2,9 +2,11 @@
 //! whatever holds it.
 
 use std::collections::{BTreeMap, HashMap};
+use std::num::NonZeroU32;
 use std::path::Path;
 
 use atm_common::clash::{ClashId, ClashValue, FieldClash};
+use atm_common::revision_history::TaskRevisions;
 use atm_common::search::SearchText;
 use atm_common::sync_status::SyncStatus;
 use atm_common::{
@@ -169,6 +171,15 @@ pub trait Store {
     /// When the store can't be read.
     fn clashes(&self) -> Result<Vec<FieldClash>> {
         Ok(Vec::new())
+    }
+
+    /// Task `id`'s latest `limit` revisions, newest first (ATM-1245), for a store that records its writes (the items
+    /// store's history, ADR-017 §7); none for one that keeps no history.
+    ///
+    /// # Errors
+    /// `NotFound` for a task it doesn't hold; the store can't be read.
+    fn task_history(&self, _id: &TaskId, _limit: NonZeroU32) -> Option<Result<TaskRevisions>> {
+        None
     }
 
     /// Settle the clash `clash` with `value` (none: unset the field), as the store's author.

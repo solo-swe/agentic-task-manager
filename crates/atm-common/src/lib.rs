@@ -55,6 +55,7 @@ pub mod repository;
 pub mod review;
 pub mod review_draft;
 pub mod review_watch;
+pub mod revision_history;
 pub mod rules;
 #[cfg(test)]
 mod scratch;
