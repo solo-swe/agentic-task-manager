@@ -129,6 +129,14 @@ macro_rules! held_store {
                 let $this = self;
                 $get_mut.set_anchor(id, chain, anchor)
             }
+            fn import(&mut self, review: ReviewModel) -> Result<ReviewModel> {
+                let $this = self;
+                $get_mut.import(review)
+            }
+            fn sync(&self) -> Result<()> {
+                let $this = self;
+                $get.sync()
+            }
             fn record_rewrite(
                 &mut self,
                 rewrite: &crate::code_review::Rewrite,

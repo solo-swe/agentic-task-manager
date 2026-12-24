@@ -56,6 +56,12 @@ pub enum DbCommand {
         #[arg(long = "meta-file")]
         meta_file: Option<String>,
     },
+    /// Move the project's tasks, inbox and reviews to another store (sidedb or json-git), commit it, and sync.
+    Convert {
+        /// The store to move to: sidedb, or json-git (the task files)
+        #[arg(long)]
+        to: String,
+    },
 }
 
 /// The store operations of `project` (`project.store_maintenance()`).
@@ -654,7 +660,58 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
         } => archive(ctx, folder, &sprint, before, keep_days).map(|()| 0),
         DbCommand::Unarchive { ids } => unarchive(ctx, folder, &ids).map(|()| 0),
         DbCommand::Init { meta_file } => init(ctx, folder, cwd, meta_file.as_deref()).map(|()| 0),
+        DbCommand::Convert { to } => convert(ctx, folder, &to).map(|()| 0),
     }
+}
+
+/// `db convert --to <store>`: the project's data moved there (ATM-1086), said as what was carried, removed and
+/// committed.
+fn convert(ctx: Context, folder: &mut WorkingFolder, to: &str) -> Result<()> {
+    let target = atm_lib::convert::StoreTarget::parse(to)?;
+    if ctx.dry_run {
+        say!(
+            folder,
+            "[dry-run] would move this project's tasks, inbox and reviews to {}, commit it and sync",
+            target.name()
+        );
+        return Ok(());
+    }
+    // Its data as it is: a task file left from before a move is what it carries over
+    let project = folder.project_with_problems()?;
+    let done = atm_lib::convert::convert(project, target)?;
+    if ctx.json {
+        print_json(&done);
+        return Ok(());
+    }
+    say!(
+        project,
+        "Moved to {}: {} task(s), {} inbox item(s), {} review(s), {} rewrite(s).",
+        target.name(),
+        done.tasks,
+        done.inbox,
+        done.reviews,
+        done.rewrites
+    );
+    if !done.removed.is_empty() {
+        say!(project, "Removed {}.", joined(&done.removed, ", "));
+    }
+    if let Some(commit) = &done.commit {
+        say!(project, "Committed {}.", &commit[..commit.len().min(12)]);
+    }
+    if target == atm_lib::convert::StoreTarget::JsonGit {
+        // sidedb keeps no archive: every task it held is a working task again
+        say!(
+            project,
+            "Every task is in tasks.json, none archived: atm db archive moves the finished ones to the archive."
+        );
+    }
+    if let Some(why) = &done.sync_failed {
+        say!(
+            project,
+            "The data isn't synced yet ({why}): it goes at the next sync."
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]

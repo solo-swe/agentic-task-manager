@@ -118,6 +118,22 @@ pub trait Store {
         ArchiveSupport::Kept
     }
 
+    /// Whether a status's ID may change once it is made, or only its label (the items store: a task holds its status's
+    /// ID, ADR-017 §2.3, so a changed ID would leave its tasks on a status that is gone): the store's to say.
+    fn status_ids(&self) -> StatusIdSupport {
+        StatusIdSupport::Changeable
+    }
+
+    /// Sync with the store's other replicas now, for a store that syncs (the items store: push its writes, pull
+    /// theirs, ADR-017 §6); nothing for one that doesn't. `atm db convert` asks it once the data is written, so the
+    /// remote has it before the files go.
+    ///
+    /// # Errors
+    /// The sync failed (offline, the remote refused).
+    fn sync(&self) -> Result<()> {
+        Ok(())
+    }
+
     /// The to-do tasks whose dependencies in this store are all done, when the store derives them itself (the items
     /// store's query, ADR-017 §3); none when the rules work them out from the tasks they read. Only a candidate list:
     /// a dependency the store doesn't hold (another project's, a missing one) is the rules' to judge.
@@ -281,6 +297,15 @@ pub enum ArchiveSupport {
     Kept,
     /// None is needed, and why, in words for the person who asked to archive.
     NotNeeded(&'static str),
+}
+
+/// [`Store::status_ids`]: whether a status's ID may change once made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusIdSupport {
+    /// It may change (the task file: a project renames its statuses' IDs as it likes).
+    Changeable,
+    /// Only its label changes, and why, in words for the person whose setup file left an ID out.
+    Fixed(&'static str),
 }
 
 /// [`Store::task_branches`]: whether a store can keep tasks worked on branches of their own.

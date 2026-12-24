@@ -495,6 +495,17 @@ impl ReviewRecord {
         Ok(())
     }
 
+    /// The review with no replies in its chains: what a store that keeps a chain's replies only once it holds the chain
+    /// keeps first.
+    #[must_use]
+    pub fn without_replies(&self) -> ReviewModel {
+        let mut bare = self.clone();
+        for chain in bare.chains_mut() {
+            chain.replies.clear();
+        }
+        bare.review
+    }
+
     fn chains_mut(&mut self) -> &mut Vec<Chain> {
         match &mut self.review {
             ReviewModel::Code(code) => code.chains_mut(),

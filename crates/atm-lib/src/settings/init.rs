@@ -46,8 +46,20 @@ pub fn init_meta(project: &mut Project, new: &ProjectInfo) -> Result<(bool, Vec<
         project.store_mut().create(&record)?;
         return Ok((true, keys));
     }
+    // A store that fixes a status's ID (the items store, ADR-017 §2.3) refuses a file that leaves one out: a new label
+    // is the rename
+    let fixed = project.store().status_ids();
     // The settings the file gives, typed as the project's are: each compared with the project's and set as given
     let mut set = project.change(|work: &mut ChangeData| {
+        if let atm_db::StatusIdSupport::Fixed(why) = fixed {
+            let gone = left_out_statuses(work.record.info(), &given);
+            if !gone.is_empty() {
+                return Err(Error::Invalid(format!(
+                    "meta.statuses leaves out {}: {why}",
+                    gone.join(", ")
+                )));
+            }
+        }
         let refused: Vec<String> = work
             .record
             .settings_not_given(&given)
@@ -66,6 +78,23 @@ pub fn init_meta(project: &mut Project, new: &ProjectInfo) -> Result<(bool, Vec<
     })?;
     set.sort();
     Ok((false, set))
+}
+
+/// The IDs of `held`'s statuses that `given` leaves out, in `held`'s order: none when `given` names no statuses (it
+/// leaves them as they are).
+fn left_out_statuses(held: &ProjectInfo, given: &ProjectInfo) -> Vec<String> {
+    let kept: Vec<&str> = given
+        .status_entries()
+        .filter_map(atm_common::project_info::TermEntry::id)
+        .collect();
+    if given.status_entries().next().is_none() {
+        return Vec::new();
+    }
+    held.status_entries()
+        .filter_map(atm_common::project_info::TermEntry::id)
+        .filter(|id| !kept.contains(id))
+        .map(String::from)
+        .collect()
 }
 
 /// Eight random hexadecimal digits: a new project's `meta.id`.

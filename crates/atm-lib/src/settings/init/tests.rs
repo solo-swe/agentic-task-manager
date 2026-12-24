@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 
 use atm_db::MemoryStore;
 
-use super::super::test_support::{meta, project_with, without_data};
+use super::super::test_support::{fixed_status_ids, meta, project_with, without_data};
 use super::{Readme, ensure_project_id, init_meta, setup_without_files, with_new_project_review};
 use crate::runtime::MemoryRuntime;
 
@@ -150,6 +150,50 @@ fn an_existing_projects_settings_are_set_and_nothing_else() {
         init_meta(&mut p, &settings(&json!({"project": "New", "whatever": 1}))).unwrap(),
         (false, vec!["project".into()])
     );
+}
+
+/// On a store that fixes a status's ID (the items store, ATM-1086): a file leaving one out is refused, naming it and
+/// why, writing nothing; a new label renames it, a new status is added, and a file naming no statuses leaves them. A
+/// store whose IDs may change takes a changed one
+#[test]
+fn a_status_id_left_out_is_refused_where_the_store_fixes_them() {
+    let statuses = |list: Value| json!({"project": "x", "statuses": list});
+    let held = json!([
+        {"id": "todo", "label": "To do", "kind": "todo"},
+        {"id": "doing", "label": "Doing", "kind": "active"},
+        {"id": "done", "label": "Done", "kind": "done"}
+    ]);
+    let mut p = fixed_status_ids(&statuses(held.clone()));
+    let renamed_id = json!([
+        {"id": "todo", "label": "To do", "kind": "todo"},
+        {"id": "in_progress", "label": "Doing", "kind": "active"},
+        {"id": "done", "label": "Done", "kind": "done"}
+    ]);
+    let refused = init_meta(&mut p, &settings(&statuses(renamed_id.clone())))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.contains("meta.statuses leaves out doing: each task holds it"),
+        "{refused}"
+    );
+    assert_eq!(meta(&p)["statuses"], held, "nothing written");
+    let relabeled = json!([
+        {"id": "todo", "label": "Backlog", "kind": "todo"},
+        {"id": "doing", "label": "Doing", "kind": "active"},
+        {"id": "review", "label": "Review", "kind": "review"},
+        {"id": "done", "label": "Done", "kind": "done"}
+    ]);
+    init_meta(&mut p, &settings(&statuses(relabeled.clone()))).unwrap();
+    assert_eq!(meta(&p)["statuses"], relabeled);
+    init_meta(&mut p, &settings(&json!({"project": "y"}))).unwrap();
+    assert_eq!(
+        meta(&p)["statuses"],
+        relabeled,
+        "none named: left as they are"
+    );
+    let mut files = project_with(&json!([]), &json!([]), &statuses(held));
+    init_meta(&mut files, &settings(&statuses(renamed_id.clone()))).unwrap();
+    assert_eq!(meta(&files)["statuses"], renamed_id);
 }
 
 /// A store without task files (the sidedb store, ADR-017) has nothing set up in git, whether the project is in git or

@@ -1158,7 +1158,16 @@ mod tests {
         for good in ["abc1234", "ABCDEF0", &"a".repeat(40), &"0".repeat(64)] {
             assert_eq!(CommitSha::parse(good).unwrap().as_str(), good);
         }
-        for bad in ["", "HEAD", "main", "--output=x", "abc..def", "abc 123", "g123", &"a".repeat(65)] {
+        for bad in [
+            "",
+            "HEAD",
+            "main",
+            "--output=x",
+            "abc..def",
+            "abc 123",
+            "g123",
+            &"a".repeat(65),
+        ] {
             assert!(CommitSha::parse(bad).is_err(), "{bad:?}");
         }
     }

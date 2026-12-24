@@ -173,6 +173,24 @@ fn the_items_decode_as_what_they_are_and_assemble_into_the_record_again() {
 }
 
 #[test]
+fn only_a_tasks_description_is_written_as_text_the_projects_is_a_scalar() {
+    let record = record(json!({
+        "meta": {"key": "ATM", "format": 2, "description": "the project"},
+        "tasks": [{"id": "T-1", "number": 1, "name": "one", "status": "todo", "description": "the task"}]
+    }));
+    let plan = plan_of(&ProjectItems::default(), &ProjectRecord::new(), &record);
+    let [project, task] = plan.lines.as_slice() else {
+        panic!("two lines: {:?}", plan.lines);
+    };
+    assert!(
+        !ops_of(project).contains(&"set_text"),
+        "{:?}",
+        ops_of(project)
+    );
+    assert!(ops_of(task).contains(&"set_text"), "{:?}", ops_of(task));
+}
+
+#[test]
 fn a_record_is_written_as_the_creates_it_needs_its_links_to_new_items_later() {
     let record = record(base());
     let plan = plan_of(&ProjectItems::default(), &ProjectRecord::new(), &record);

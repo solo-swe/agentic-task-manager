@@ -56,5 +56,56 @@ pub fn config_path(root: &Path) -> PathBuf {
     root.join(TASK_DIR).join(CONFIG_FILE)
 }
 
+/// `text`, a config file's, with each of `values` set: a key's line replaced where it has one (its first; later ones
+/// for the same key dropped), else added at the end. Every other line, comments too, stays as it was.
+#[must_use]
+pub fn with_values(text: &str, values: &[(&str, &str)]) -> String {
+    let key_of = |line: &str| {
+        let line = line.trim();
+        (!line.starts_with('#'))
+            .then(|| line.split_once('=').map(|(key, _)| key.trim().to_string()))
+            .flatten()
+    };
+    let mut set = vec![false; values.len()];
+    let mut lines: Vec<String> = Vec::new();
+    for line in text.lines() {
+        match key_of(line).and_then(|key| values.iter().position(|(k, _)| *k == key)) {
+            Some(at) if set[at] => {}
+            Some(at) => {
+                set[at] = true;
+                lines.push(format!("{} = {}", values[at].0, values[at].1));
+            }
+            None => lines.push(line.to_string()),
+        }
+    }
+    for (at, (key, value)) in values.iter().enumerate() {
+        if !set[at] {
+            lines.push(format!("{key} = {value}"));
+        }
+    }
+    lines.join("\n") + "\n"
+}
+
+/// Set `values` in the config file of the project at `root` ([`with_values`]), the file made when there is none.
+/// Whether it changed: a file that says them already is left as it is.
+///
+/// # Errors
+/// The task folder's check, a config file that can't be read (as [`read_config`] refuses one), or written.
+pub fn write_config_values(root: &Path, values: &[(&str, &str)]) -> Result<bool> {
+    let dir = root.join(TASK_DIR);
+    check_task_folder(root, &dir)?;
+    read_config(&dir)?;
+    std::fs::create_dir_all(&dir).map_err(|e| Error::failed(format!("{}: {e}", dir.shown())))?;
+    let file = dir.join(CONFIG_FILE);
+    let held = std::fs::read_to_string(&file).ok();
+    let text = with_values(held.as_deref().unwrap_or_default(), values);
+    if held.as_deref() == Some(text.as_str()) {
+        return Ok(false);
+    }
+    atm_common::home::write_text_atomic(&file, &text)
+        .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests;

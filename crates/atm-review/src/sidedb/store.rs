@@ -403,6 +403,47 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
         self.keep(&record)
     }
 
+    /// As given: a new review's items, or, for one held by its ID, the writes that make its items say `review`. A new
+    /// one with replies is kept without them first: a reply names its chain's item, which keeping it makes
+    fn import(&mut self, review: ReviewModel) -> Result<ReviewModel> {
+        let id = review.identity().id.clone();
+        let held = self.read(|snapshot| {
+            snapshot
+                .reviews()
+                .0
+                .into_iter()
+                .find(|(held, _)| held.review.id == id)
+        });
+        if let Ok(Some((held, settled))) = held {
+            let _lock = self.lock()?;
+            self.write(&held.plan(&settled, &review)?)?;
+            return self.by_id(&id);
+        }
+        let record = ReviewRecord {
+            review,
+            unread: Vec::new(),
+        };
+        let bare = ReviewRecord {
+            review: record.without_replies(),
+            unread: Vec::new(),
+        };
+        let kept = self.keep(&bare)?;
+        if bare.review == record.review {
+            return Ok(kept);
+        }
+        self.import(record.review)
+    }
+
+    /// A sync now of the reviews' database, when there is one
+    fn sync(&self) -> Result<()> {
+        let Some(db) = self.db() else {
+            return Ok(());
+        };
+        db.sync_with(&SyncOptions::new().now())
+            .map(|_| ())
+            .map_err(|e| failed(&e))
+    }
+
     fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<ReviewRevision> {
         self.edit_header(id, |record| {
             record.set_data(data);

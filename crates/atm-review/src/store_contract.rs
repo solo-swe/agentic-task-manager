@@ -717,6 +717,60 @@ pub(crate) fn a_draft_is_a_comment_kept_unserved_until_published(store: &mut dyn
     assert_eq!(chains.chains()[0].replies.len(), 0);
 }
 
+/// `atm db convert` (ATM-1086): a review another store held is kept whole, its ID, number, times, rounds, chains and
+/// drafts as they were, a live one too; the same review given again replaces it; a new review is numbered past it.
+pub(crate) fn a_review_imported_is_kept_whole_and_replaces_its_own(store: &mut dyn ReviewStore) {
+    let mut other = crate::memory::MemoryStore::new();
+    for title in ["One", "Two"] {
+        open(&mut other, &new_review(title, Status::Waiting, &[]));
+    }
+    let third = open(&mut other, &new_review("Three", Status::Waiting, &[]));
+    let id = third.identity().id.clone();
+    other
+        .add_chain(
+            &id,
+            ChainId("t1".into()),
+            place_of(&third, &anchor()),
+            remark("c1", "Why?", &hakan()),
+        )
+        .unwrap();
+    other
+        .add_chain(
+            &id,
+            ChainId("t2".into()),
+            place_of(&third, &Anchor::default()),
+            CommentContent {
+                state: CommentState::Draft,
+                ..remark("c2", "Overall?", &hakan())
+            },
+        )
+        .unwrap();
+    // A chain with replies: a store may keep its replies only once it holds the chain
+    for (comment, body) in [("c3", "Because."), ("c4", "And so.")] {
+        other
+            .reply(&id, &ChainId("t1".into()), remark(comment, body, &agent()))
+            .unwrap();
+    }
+    let live = other.create_live(new_live(vec![hakan()])).unwrap();
+    let held = kept(&other, &id);
+    assert_eq!(store.import(held.clone()).unwrap(), held);
+    assert_eq!(kept(store, &id), held, "kept whole, its draft too");
+    let live_id = live.identity().id.clone();
+    store.import(live.clone()).unwrap();
+    assert_eq!(kept(store, &live_id), live);
+    // Given again, changed: it replaces its own
+    let mut data = held.data().clone();
+    data.title = ReviewTitle::new("Three, renamed");
+    other.set_data(&id, data).unwrap();
+    let renamed = kept(&other, &id);
+    store.import(renamed.clone()).unwrap();
+    assert_eq!(kept(store, &id), renamed);
+    assert_eq!(store.list(&ReviewFilter::default()).unwrap().len(), 2);
+    // A new one is numbered past those kept
+    let next = open(store, &new_review("Four", Status::Waiting, &[]));
+    assert!(next.identity().number > live.identity().number);
+}
+
 /// ATM-1147: each write answers with what a read gives after it (the chain, the round, the data) and the review's
 /// version, which every write moves and a read leaves as it is.
 pub(crate) fn writes_answer_with_what_they_changed_and_the_version(store: &mut dyn ReviewStore) {

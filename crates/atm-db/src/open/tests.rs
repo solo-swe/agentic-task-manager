@@ -5,7 +5,9 @@
 use atm_common::project_config::{STORE_KEY, VCS_KEY};
 use atm_common::{Error, ProjectConfig, TASK_DIR};
 
-use super::{CONFIG_FILE, config_path, project_config, read_config};
+use super::{
+    CONFIG_FILE, config_path, project_config, read_config, with_values, write_config_values,
+};
 use atm_common::test_dir::TestDir;
 
 /// A project folder in `dir` whose config file says `text`; its task folder
@@ -97,6 +99,35 @@ fn a_config_file_that_isnt_a_plain_file_or_is_too_large_is_refused_unread() {
     std::fs::write(task_dir.join(CONFIG_FILE), " ".repeat(64 * 1024 + 1)).unwrap();
     let large = read_config(&task_dir).unwrap_err().to_string();
     assert!(large.contains("too large"), "{large}");
+}
+
+/// Setting keys (`atm db convert`, ATM-1086): a key's line replaced in place, a key the file hasn't added at the end,
+/// every other line and comment kept; an empty file, or none, gets the keys alone
+#[test]
+fn values_are_set_in_place_or_added_keeping_every_other_line() {
+    let set = [("store", "sidedb"), ("reviews", "sidedb")];
+    assert_eq!(
+        with_values("# the store\nstore = json-git\nvcs = git\n", &set),
+        "# the store\nstore = sidedb\nvcs = git\nreviews = sidedb\n"
+    );
+    assert_eq!(
+        with_values("reviews=folder\n# store = old\n", &set),
+        "reviews = sidedb\n# store = old\nstore = sidedb\n"
+    );
+    assert_eq!(with_values("", &set), "store = sidedb\nreviews = sidedb\n");
+    let dir = TestDir::new();
+    assert!(write_config_values(dir.path(), &set).unwrap(), "made");
+    let config = read_config(&dir.path().join(TASK_DIR)).unwrap();
+    assert_eq!(config.get(STORE_KEY), Some("sidedb"));
+    assert!(
+        !write_config_values(dir.path(), &set).unwrap(),
+        "said already: unchanged"
+    );
+    assert!(write_config_values(dir.path(), &[("store", "json-git")]).unwrap());
+    assert_eq!(
+        std::fs::read_to_string(config_path(dir.path())).unwrap(),
+        "store = json-git\nreviews = sidedb\n"
+    );
 }
 
 #[test]

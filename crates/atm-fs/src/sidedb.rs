@@ -171,7 +171,10 @@ mod tests {
         }
         let fresh = repo.create("other").unwrap();
         let alone = sidedb::Settings::new().sync_every(std::time::Duration::from_secs(3600));
-        assert!(fresh.update(&alone).is_err(), "sidedb refuses it without the cap");
+        assert!(
+            fresh.update(&alone).is_err(),
+            "sidedb refuses it without the cap"
+        );
     }
 
     #[test]

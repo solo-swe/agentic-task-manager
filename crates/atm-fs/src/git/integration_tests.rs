@@ -71,7 +71,10 @@ fn a_git_that_writes_as_it_reads_answers_a_large_input_in_full() {
         .unwrap();
     assert!(answer.success(), "{answer:?}");
     assert!(answer.stdout.len() > 64 * 1024, "more than a pipe holds");
-    assert_eq!(String::from_utf8(answer.stdout).unwrap().lines().count(), commits);
+    assert_eq!(
+        String::from_utf8(answer.stdout).unwrap().lines().count(),
+        commits
+    );
 }
 
 /// A git still running after its time limit is stopped, and answers as stopped, naming its command; one that ends
@@ -95,7 +98,11 @@ fn a_git_still_running_after_its_limit_is_stopped_and_answers_so() {
     let since = Instant::now();
     let answer = super::child::answer(started(), &args, None, Duration::from_millis(200)).unwrap();
     assert!(since.elapsed() < Duration::from_secs(30));
-    assert_eq!(answer, super::GitAnswer::stopped(&args, Duration::from_millis(200)));
-    let answer = super::child::answer(started(), &args, Some(b"x"), Duration::from_secs(60)).unwrap();
+    assert_eq!(
+        answer,
+        super::GitAnswer::stopped(&args, Duration::from_millis(200))
+    );
+    let answer =
+        super::child::answer(started(), &args, Some(b"x"), Duration::from_secs(60)).unwrap();
     assert!(answer.success());
 }

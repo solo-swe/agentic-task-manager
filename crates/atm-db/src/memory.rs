@@ -42,6 +42,9 @@ pub struct MemoryStore {
     /// Whether it keeps an archive ([`Store::archive_support`]): it does, unless a test plays a store that needs none
     /// (the sidedb store)
     archive_support: crate::ArchiveSupport,
+    /// Whether a status's ID may change ([`Store::status_ids`]): it may, unless a test plays a store that fixes them
+    /// (the sidedb store)
+    status_ids: crate::StatusIdSupport,
     /// What it derives and keeps itself ([`Store::ready_tasks`], [`Store::sprint_counts`]): none, unless a test plays a
     /// store that does (the sidedb store)
     derived: DerivedData,
@@ -172,6 +175,7 @@ impl MemoryStore {
             writes: PartWrites::default(),
             task_branches: crate::TaskBranchSupport::Supported,
             archive_support: crate::ArchiveSupport::Kept,
+            status_ids: crate::StatusIdSupport::Changeable,
             derived: DerivedData::default(),
         })
     }
@@ -250,6 +254,13 @@ impl MemoryStore {
     #[must_use]
     pub fn with_archive_support(mut self, support: crate::ArchiveSupport) -> Self {
         self.archive_support = support;
+        self
+    }
+
+    /// The same store, saying this of its statuses' IDs (ATM-1086).
+    #[must_use]
+    pub fn with_status_ids(mut self, support: crate::StatusIdSupport) -> Self {
+        self.status_ids = support;
         self
     }
 
@@ -390,6 +401,10 @@ impl Store for MemoryStore {
 
     fn archive_support(&self) -> crate::ArchiveSupport {
         self.archive_support
+    }
+
+    fn status_ids(&self) -> crate::StatusIdSupport {
+        self.status_ids
     }
 
     fn task_branches(&self) -> crate::TaskBranchSupport {

@@ -182,6 +182,15 @@ impl ReviewStore for MemoryStore {
         Ok(self.keep(record))
     }
 
+    fn import(&mut self, review: ReviewModel) -> Result<ReviewModel> {
+        let id = review.identity().id.clone();
+        self.reviews.retain(|r| r.review.identity().id != id);
+        Ok(self.keep(ReviewRecord {
+            review,
+            unread: Vec::new(),
+        }))
+    }
+
     fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<ReviewRevision> {
         self.edit_header(id, |record| {
             record.set_data(data);
@@ -359,6 +368,11 @@ mod tests {
     #[test]
     fn writes_answer_with_what_they_changed_and_the_version() {
         contract::writes_answer_with_what_they_changed_and_the_version(&mut MemoryStore::new());
+    }
+
+    #[test]
+    fn a_review_imported_is_kept_whole_and_replaces_its_own() {
+        contract::a_review_imported_is_kept_whole_and_replaces_its_own(&mut MemoryStore::new());
     }
 
     #[test]

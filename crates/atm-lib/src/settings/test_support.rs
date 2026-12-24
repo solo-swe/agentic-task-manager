@@ -41,6 +41,18 @@ pub(super) fn shared_only(meta: &Value) -> Project {
     in_time(store)
 }
 
+/// A project with `meta` whose store fixes a status's ID (the items store, ATM-1086)
+pub(super) fn fixed_status_ids(meta: &Value) -> Project {
+    let store = MemoryStore::new(
+        Vec::new(),
+        Vec::new(),
+        meta.as_object().unwrap_or(&Map::new()),
+    )
+    .unwrap()
+    .with_status_ids(atm_db::StatusIdSupport::Fixed("each task holds it"));
+    in_time(store)
+}
+
 /// A project whose store holds no task data yet, as before `atm db init`
 pub(super) fn without_data() -> Project {
     in_time(MemoryStore::without_data())

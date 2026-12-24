@@ -551,7 +551,10 @@ fn the_stamp_is_the_feeds_latest_cursor_read_without_the_items() {
     let stamp = store.stamp();
     assert!(store.loaded.get().is_none(), "no item read for the stamp");
     let feeds_last = feed::latest(store.db().unwrap(), None).unwrap();
-    assert_eq!(stamp.tasks, Some(Revision::of_text(&feeds_last.to_string())));
+    assert_eq!(
+        stamp.tasks,
+        Some(Revision::of_text(&feeds_last.to_string()))
+    );
     rename(&mut store, 1, "renamed");
     assert_ne!(store.stamp().tasks, stamp.tasks, "a change moves it");
 }

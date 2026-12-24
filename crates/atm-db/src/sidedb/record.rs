@@ -455,9 +455,18 @@ impl WritePlan {
     }
 }
 
-/// The ops that make a task store item's fields `before` into `after`, its text fields edited as text.
-fn field_ops(before: &BTreeMap<String, Scalar>, after: &BTreeMap<String, Scalar>) -> Vec<ItemOp> {
-    lines::field_ops(before, after, schema::is_text)
+/// The ops that make a task store item's fields `before` into `after`. Only a task has text fields, edited as
+/// text: another kind's field of the same name (a project's or a release's `description`) is a scalar.
+fn field_ops(
+    item: &RecordItem,
+    before: &BTreeMap<String, Scalar>,
+    after: &BTreeMap<String, Scalar>,
+) -> Vec<ItemOp> {
+    if matches!(item, RecordItem::Task(_)) {
+        lines::field_ops(before, after, schema::is_text)
+    } else {
+        lines::field_ops(before, after, |_| false)
+    }
 }
 
 /// The items a store holds, each as what it is, and those it can't read, which the next write deletes.
@@ -594,8 +603,10 @@ impl ProjectItems {
                 Some((_, held)) if item.same_as(held) && same_store_fields(held, stored, after) => {
                     Vec::new()
                 }
-                Some((_, held)) => field_ops(&stored_fields(held, stored), &item.fields(after)),
-                None => field_ops(&BTreeMap::new(), &item.fields(after)),
+                Some((_, held)) => {
+                    field_ops(item, &stored_fields(held, stored), &item.fields(after))
+                }
+                None => field_ops(item, &BTreeMap::new(), &item.fields(after)),
             };
             // The links: those to stored items now, those to items this write creates once it has
             let held_links = match existing {

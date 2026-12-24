@@ -851,6 +851,30 @@ impl ReviewStore for FileStore {
         })
     }
 
+    /// Its files written as given, in its folder (found by its ID) or a new one of its number: a number given later is
+    /// past it, as the folders here count
+    fn import(&mut self, review: ReviewModel) -> Result<ReviewModel> {
+        let identity = review.identity().clone();
+        let folder = self.by_id(&identity.id).map_or_else(
+            |_| {
+                self.reviews_dir
+                    .join(folder_name(identity.number, &identity.id))
+            },
+            |held| held.folder,
+        );
+        std::fs::create_dir_all(&folder).map_err(io(&folder))?;
+        let _lock = atm_fs::lock::lock(&folder, None)?;
+        let held = StoredReview {
+            folder,
+            record: ReviewRecord {
+                review,
+                unread: Vec::new(),
+            },
+        };
+        Self::write_review(&held)?;
+        Ok(held.record.review)
+    }
+
     fn create_live(&mut self, review: LiveReview) -> Result<ReviewModel> {
         self.write_new(&review.identity.id.clone(), |number, at| {
             ReviewRecord::opened_live(review, number, at)

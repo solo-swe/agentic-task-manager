@@ -24,6 +24,7 @@ pub mod code;
 pub mod commit_location;
 pub mod components;
 pub mod config;
+pub mod convert;
 pub mod customization;
 pub mod delete;
 /// A project's files for the document viewer: the atm-docs component (docs/code-review-design.md §3.1).

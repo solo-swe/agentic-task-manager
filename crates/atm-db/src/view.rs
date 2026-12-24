@@ -230,6 +230,14 @@ impl Store for StoreView {
         self.base().archive_support()
     }
 
+    fn status_ids(&self) -> crate::StatusIdSupport {
+        self.base().status_ids()
+    }
+
+    fn sync(&self) -> Result<()> {
+        self.base().sync()
+    }
+
     fn ready_tasks(&self) -> Option<Result<Vec<TaskId>>> {
         let ready = self.base().ready_tasks()?;
         Some(ready.map(|ids| ids.into_iter().filter(|id| self.holds(id)).collect()))

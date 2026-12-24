@@ -699,6 +699,12 @@ mod contract {
     }
 
     #[test]
+    fn a_review_imported_is_kept_whole_and_replaces_its_own() {
+        let (_dir, mut store) = fresh();
+        contract::a_review_imported_is_kept_whole_and_replaces_its_own(&mut store);
+    }
+
+    #[test]
     fn writes_answer_with_what_they_changed_and_the_version() {
         let (_dir, mut store) = fresh();
         contract::writes_answer_with_what_they_changed_and_the_version(&mut store);

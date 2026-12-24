@@ -280,6 +280,14 @@ cargo build --locked
 node tests/scripts/bench.mjs --cli --check
 '''
 
+[tasks.convert-repository]
+description = "This repository's tasks and reviews converted to sidedb and back with nothing lost, as CI checks it after the CLI suite (`tests/scripts/convert-repository.mjs`, a minute or more on the debug build)"
+clear = true
+script = '''
+cargo build --locked
+node --test --test-timeout=600000 tests/scripts/convert-repository.mjs
+'''
+
 [tasks.bench-profile]
 description = "Where a status change on 10k tasks spends its time: a release atm run with ATM_TIMINGS, its phases printed (`tests/scripts/bench.mjs --profile`)"
 clear = true

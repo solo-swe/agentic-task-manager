@@ -594,6 +594,22 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         crate::ArchiveSupport::NotNeeded(NO_ARCHIVE)
     }
 
+    fn status_ids(&self) -> crate::StatusIdSupport {
+        crate::StatusIdSupport::Fixed(
+            "on sidedb a status's ID is fixed once made: each task holds it (give every status its ID, and change its label to rename it)",
+        )
+    }
+
+    /// A sync now (sidedb's `sync_with` and `now`), when the database exists: none to sync without one.
+    fn sync(&self) -> Result<()> {
+        let Some(db) = self.db() else {
+            return Ok(());
+        };
+        db.sync_with(&sidedb::SyncOptions::new().now())
+            .map(|_| ())
+            .map_err(|e| failed(&e))
+    }
+
     /// None: a project on sidedb keeps no archive (ADR-017 §2).
     fn get_archived_task(&self, _id: &atm_common::TaskId) -> Result<Option<&Task>> {
         Ok(None)
@@ -757,6 +773,28 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         value: Option<&atm_common::clash::ClashValue>,
     ) -> Result<()> {
         self.settle_clash(clash, value)
+    }
+
+    /// A task file left in the task folder (ATM-1086): a clone that hadn't pulled the project's move to sidedb, its
+    /// changes in that file read by no one until it is carried over. Every command is refused until it is.
+    fn problems(&self) -> Result<crate::interface::Problems> {
+        use atm_common::PathText as _;
+        let left = self
+            .root
+            .as_ref()
+            .map(|root| root.join(TASK_DIR).join(atm_common::TASKS_FILE))
+            .filter(|file| file.is_file());
+        Ok(crate::interface::Problems {
+            file: left
+                .map(|file| {
+                    vec![format!(
+                        "{} is left from before this project moved to sidedb (atm db convert): its changes aren't read; atm db convert --to sidedb carries them over and removes it",
+                        file.shown()
+                    )]
+                })
+                .unwrap_or_default(),
+            tasks: std::collections::HashMap::new(),
+        })
     }
 
     /// The task data's revision is the change feed's cursor after its latest change.

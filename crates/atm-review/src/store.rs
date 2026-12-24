@@ -352,6 +352,23 @@ pub trait ReviewStore {
         anchor: Anchor,
     ) -> Result<ChainRevision>;
 
+    /// Keep `review` whole, as given: its ID, number, times, rounds, chains and comments, drafts too, as another store
+    /// held them (`atm db convert`, ATM-1086). One the store holds by that ID already is replaced by it. Numbers given
+    /// from now are past the highest kept. The review as kept.
+    ///
+    /// # Errors
+    /// It can't be written.
+    fn import(&mut self, review: ReviewModel) -> Result<ReviewModel>;
+
+    /// Sync with the store's other replicas now, for a store that syncs (the sidedb store); nothing for one that
+    /// doesn't. `atm db convert` asks it once the reviews are written.
+    ///
+    /// # Errors
+    /// The sync failed (offline, the remote refused).
+    fn sync(&self) -> Result<()> {
+        Ok(())
+    }
+
     /// Record a history rewrite beside the reviews (ADR-018 §4.6, §7), by its name: one of that name already there is
     /// kept as it is.
     ///

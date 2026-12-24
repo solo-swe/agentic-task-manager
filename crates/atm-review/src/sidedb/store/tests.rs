@@ -90,6 +90,11 @@ fn a_draft_is_a_comment_kept_unserved_until_published() {
 }
 
 #[test]
+fn a_review_imported_is_kept_whole_and_replaces_its_own() {
+    contract::a_review_imported_is_kept_whole_and_replaces_its_own(&mut store());
+}
+
+#[test]
 fn writes_answer_with_what_they_changed_and_the_version() {
     contract::writes_answer_with_what_they_changed_and_the_version(&mut store());
 }

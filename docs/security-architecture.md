@@ -2424,6 +2424,21 @@ run or used as a path, so:
   (`a_tasks_commit_is_only_hexadecimal_digits`), `tests/scripts/sidedb-fixture.test.mjs` (the old store read), and CI's
   `cargo-deny` job.
 
+**`atm db convert` (ATM-1086).** A new CLI command that reads every store file in the task folder, writes the other
+store, removes the old store's files and commits. It takes no path or URL: only `--to sidedb|json-git`. So:
+- **What it removes and commits is a fixed list** under the task folder (`tasks.json`, `tasks-archive.json`,
+  `inbox.json`, `inbox-archive.json`, `reviews/`, the config file), never a path read from data; a removed file is
+  committed only when git tracked it, with atm's own message (`chore: atm db convert --to <store>`), never item text.
+- **Nothing it can't read is left behind or lost:** it refuses, writing nothing, while a review can't be read, and the
+  task folder's checks (no symlink, a plain config file of bounded size) run before it writes the configuration.
+- **A leftover file refuses, and is merged only on the person's command:** on sidedb, a `tasks.json` left in the task
+  folder makes every command refuse (`problems().file`) until `atm db convert --to sidedb` carries it over, by each
+  task's last update; the agent reference says the command is the user's to decide.
+- **Tests:** atm-lib `convert/tests.rs` (carrying, merging, the refusal), atm-db `open/tests.rs` (the config file
+  written in place), atm-review's contract (`a_review_imported_is_kept_whole_and_replaces_its_own`, every store),
+  `tests/scripts/db-convert.test.mjs`, and CI's `tests/scripts/convert-repository.mjs` (this repository converted
+  there and back, nothing lost).
+
 **Release 0.52.0 (the sprint Code Reviews That Work, released by ATM-1160).** The sprint's changes record their
 invariants in the tables and entries above as they landed. Together:
 
