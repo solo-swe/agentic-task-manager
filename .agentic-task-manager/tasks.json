@@ -30098,7 +30098,7 @@
       "description": "Split from ATM-1215: the unsettled clashes listed for a person to settle, behind atm-db's generic interface, atm-lib and the routes. The page's part went to [ATM-1233](g2).\n\nsidedb 0.5 lists and settles them (its ADR-010, answering SDB-IN-11; [the 0.5 spike](docs/sidedb-0.5-spike.md) §21): `db.clashes().list(&ClashQuery)` paged, `settle(&id, Some(value))`, `Error::ClashChanged` when another value came since or it was settled already. A field atm's rules settle (the status, the worker) is never listed; a key clash is two tasks, renumbered by atm as before.\n\n## Change\n- atm-common: `FieldClash` (its `ClashId`, task, `ClashField`, the value kept, its `ClashSide`s), `ClashValue`.\n- atm-db: `Store::clashes` and `Store::settle` (none and `NotFound` by default: the JSON store keeps none); the sidedb store lists every page of task clashes and settles with sidedb's own call, a changed clash a `Conflict`; the collection views and the memory store forward them.\n- atm-lib: `clashes::project_clashes` (both collections) and `clashes::settle` (a person only), the request `ClashSettlement`.\n- The routes: `GET …/clashes`, `POST /api/v2/…/projects/<p>/settlements` behind the change checks; the app's `project_clashes` and `settle_clash`. API 2.11.\n\n## Done when\nUnit tests of each layer; serve.test.mjs reads the route and is refused a settlement without the token, on both stores.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a597-e353-7390-950f-f4319af72f0f"
       ],
@@ -30108,7 +30108,7 @@
         "crates/atm-api/src/routes/clashes.rs"
       ],
       "created_at": "2026-12-23T23:18:21Z",
-      "updated_at": "2026-12-24T02:59:12Z",
+      "updated_at": "2026-12-24T02:59:30Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30135,6 +30135,12 @@
           "kind": "answer",
           "text": "Waiting on sidedb: has it shipped a list of unsettled clashes and a call to settle one (SDB-IN-11)? Answer once it has, naming the version. → sidedb 0.5 lists and settles clashes (ADR-010, SDB-IN-11): Clashes::list, Clashes::settle, Update::Clashes, Error::ClashChanged. Checked in the 0.5 spike (docs/sidedb-0.5-spike.md). It waits on ATM-1227 moving atm to 0.5.0.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T02:59:30Z",
+          "kind": "review",
+          "text": "Clashes listed and settled behind Store::clashes and Store::settle (sidedb store, views, memory), atm-lib clashes (a person only), GET clashes and POST v2 settlements with the change checks, app commands, API 2.11. Dashboard part in ATM-1233. Check the sidedb store test with two replicas and the settlement route refusals.",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-24T02:44:22Z",
@@ -30143,7 +30149,15 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "c41c40bb47b364f6f24e7f4c43c782909dd85b43"
+      "commit": "c41c40bb47b364f6f24e7f4c43c782909dd85b43",
+      "review": "batch",
+      "completed_at": "2026-12-24T02:59:30Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a55f-e0bc-7257-846e-b1f0e68e2096",
