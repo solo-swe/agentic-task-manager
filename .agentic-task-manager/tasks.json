@@ -31399,7 +31399,7 @@
       "number": 1240,
       "name": "The dashboard on sidedb b4f: the inbox and phases paged",
       "type": "feature",
-      "status": "in_progress",
+      "status": "done",
       "description": "Part b4f of [ATM-1218](the full load gone): the List and the board are paged for the inbox and for phases read as sprints. Remote projects are b4g (ATM-1241) and linked worktrees b4h (ATM-1242). Once all of them are done, ATM-1218 removes `dashboard.pagedViews` and its loaded-tasks branches.\n\n## Change\n- **Phases read as sprints** (`sprints.derived`): atm's sprint filter group and the tally's sprint facet use each task's sprint as the sprints served with the tasks count it (`sprints::task_sprints`, phases too), as the views' `derived.sprint` already says. A sprint filter naming a derived sprint is accepted.\n- **The inbox:** the page's list source asks the tasks route and the tally with the collection (`collection=inbox`), which atm already takes. The inbox's views page like the tasks'.\n- `pagedViews` no longer falls back for either case.\n\n## Done when\nUnit tests cover the derived-sprint filter and facet on both stores, and the inbox's paged answer. e2e covers a phases project's board and List and the inbox, paged, with a spec counting the tasks asked for.\n",
       "priority": "P1",
       "labels": [
@@ -31413,7 +31413,7 @@
         "crates/atm-lib/src/query.rs"
       ],
       "created_at": "2026-12-24T05:39:55Z",
-      "updated_at": "2026-12-24T06:32:04Z",
+      "updated_at": "2026-12-24T06:49:34Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31435,10 +31435,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T06:31:16Z"
-      }
+      "commit": "c59ce2ea09bfb9f7c17400475480543b4a427952",
+      "review": "batch",
+      "completed_at": "2026-12-24T06:49:34Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T06:49:34Z",
+          "kind": "review",
+          "text": "Check the sprint filter and facet use each task sprint as task_sprints counts it (phases too), a new question_for_you flag (the inbox Waiting on you) and a phase order (the board other columns, by phase then key, key falling back to the ID natural order). The page pages the inbox (collection=inbox) and phases projects. pagedViews keeps only the remote and worktree fallbacks (ATM-1241, 1242).",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a6bf-b70b-70c0-877d-6ca5d28dadcc",
