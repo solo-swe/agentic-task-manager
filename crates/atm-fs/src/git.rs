@@ -9,8 +9,14 @@ use std::time::{Duration, Instant};
 
 use atm_common::BranchName;
 
+mod child;
 mod system;
 pub use system::SystemGit;
+
+/// How long atm waits on one git command before it stops it: far longer than any command it runs takes, so only a git
+/// waiting on what never comes (a pipe no one reads, a prompt no one sees) reaches it, and no atm command hangs for
+/// good on one (ATM-1259).
+pub const GIT_TIME_LIMIT: Duration = Duration::from_secs(600);
 
 #[cfg(any(test, feature = "scripted-git"))]
 pub mod scripted;
@@ -28,6 +34,22 @@ impl GitAnswer {
     #[must_use]
     pub fn success(&self) -> bool {
         self.code == Some(0)
+    }
+
+    /// The answer of a git command atm stopped after `limit`: no exit code, and a message naming the command, so the
+    /// step that needed it says which git command didn't answer.
+    #[must_use]
+    pub fn stopped(args: &[&str], limit: Duration) -> Self {
+        Self {
+            code: None,
+            stdout: Vec::new(),
+            stderr: format!(
+                "git {} didn't answer in {} s, so atm stopped it",
+                args.join(" "),
+                limit.as_secs()
+            )
+            .into_bytes(),
+        }
     }
 }
 

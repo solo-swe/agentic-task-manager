@@ -44,6 +44,26 @@ fn a_question_is_answered_with_gits_output_trimmed_and_none_when_it_fails() {
     assert!(!GitAnswer::default().success(), "no exit code: a signal");
 }
 
+/// A git atm stopped failed, with no output and a message naming its command and the limit it ran past (ATM-1259)
+#[test]
+fn a_git_stopped_after_its_time_limit_failed_and_says_which_command_it_was() {
+    let answer = GitAnswer::stopped(
+        &["patch-id", "--stable"],
+        std::time::Duration::from_secs(600),
+    );
+    assert!(!answer.success());
+    assert_eq!(answer.code, None);
+    assert_eq!(answer.stdout, b"");
+    assert_eq!(
+        String::from_utf8(answer.stderr).unwrap(),
+        "git patch-id --stable didn't answer in 600 s, so atm stopped it"
+    );
+    assert!(
+        super::GIT_TIME_LIMIT >= std::time::Duration::from_secs(60),
+        "far longer than any command takes"
+    );
+}
+
 /// A folder's place in git is asked once and remembered, per query and folder, and shared by clones; another git
 /// remembers its own
 #[test]

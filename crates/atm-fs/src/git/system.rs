@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use super::{GitAnswer, GitCommands};
+use super::{GIT_TIME_LIMIT, GitAnswer, GitCommands};
 
 /// The git program installed on the machine.
 #[derive(Debug)]
@@ -19,7 +19,6 @@ impl GitCommands for SystemGit {
         env: &[(&str, &Path)],
         input: Option<&[u8]>,
     ) -> Option<GitAnswer> {
-        use std::io::Write as _;
         let mut command = Command::new("git");
         command
             .args(args)
@@ -32,15 +31,7 @@ impl GitCommands for SystemGit {
         // console of its own (the dashboard's server, the app) unless told not to (ATM-990)
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
-        let mut child = command.spawn().ok()?;
-        if let (Some(input), Some(mut pipe)) = (input, child.stdin.take()) {
-            pipe.write_all(input).ok()?;
-        }
-        let output = child.wait_with_output().ok()?;
-        Some(GitAnswer {
-            code: output.status.code(),
-            stdout: output.stdout,
-            stderr: output.stderr,
-        })
+        let child = command.spawn().ok()?;
+        super::child::answer(child, args, input, GIT_TIME_LIMIT)
     }
 }

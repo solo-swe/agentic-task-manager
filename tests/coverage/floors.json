@@ -55,6 +55,11 @@
       "tested_by": "atm-fs's, atm-vcs's and atm-db's integration_tests, on throwaway repositories"
     },
     {
+      "file": "crates/atm-fs/src/git/child.rs",
+      "why": "waits on a started git: feeds its stdin and reads its output on threads of their own, and kills it past its time limit; the limit and a stopped git's answer are git.rs's, unit-tested (ATM-1259)",
+      "tested_by": "atm-fs's git integration_tests: a large input to a git that writes as it reads, a git stopped past its limit and one ending in time"
+    },
+    {
       "file": "crates/atm-fs/src/watch/watcher.rs",
       "why": "starts the system's file watcher, debounced; which settled burst it tells of is burst_counts in watch.rs, unit-tested (ATM-949)",
       "tested_by": "atm-fs's watch integration_tests, and the stores' subscriptions in atm-db's and atm-review's, on folders of their own"

@@ -40,6 +40,8 @@ describe('security invariants (docs/security-architecture.md)', () => {
         // The one git runner (ATM-949): atm-db's and the review store's questions (ATM-563) and atm-vcs's commands
         // (ATM-711), a code review's diffs on a temporary index too (ATM-564)
         'atm-fs/src/git/system.rs: "git"',
+        // Its integration test's git left waiting, to be stopped past its time limit (ATM-1259)
+        'atm-fs/src/git/integration_tests.rs: "git"',
         // Its integration test's lock holder, stopped with SIGTERM: the test binary itself (ATM-949)
         'atm-fs/src/lock/integration_tests.rs: own_binary',
         // The one detached start (ATM-954), of the line the runtime's processes are given: the callers below
