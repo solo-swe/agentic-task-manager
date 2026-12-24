@@ -30422,7 +30422,7 @@
         "crates/atm-lib/src/query.rs"
       ],
       "created_at": "2026-12-24T00:16:45Z",
-      "updated_at": "2026-12-24T07:51:57Z",
+      "updated_at": "2026-12-24T08:32:29Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30449,6 +30449,12 @@
           "at": "2026-12-24T04:33:14Z",
           "kind": "answer",
           "text": "How does a page come from sidedb without loading every task? (a) the Store trait gets an optional page answer, as ready_tasks and search are (none: atm-lib pages in memory), sidedb answering from its indexes for the groups it indexes (labels and components indexed by a lens) and the views’ facts from its derived values and links (recommended), (b) first only the unfiltered page and its count lazily, filters later, (c) wait until ATM-1235 and 1236 settle the queries the page asks. Which? → a: the Store trait gets an optional page answer, sidedb answering from its indexes (labels and components indexed by a lens) and the views’ facts from its derived values and links",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T08:32:29Z",
+          "kind": "note",
+          "text": "Asked of sidedb (2026-12-24): SDB-IN-14 order a query by an indexed or derived field, SDB-IN-15 index a list field elements for exact filters with ids and count. Revisit once sidedb has analyzed them.",
           "by": "claude:1e915263"
         }
       ],
