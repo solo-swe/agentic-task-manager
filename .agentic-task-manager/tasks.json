@@ -31382,7 +31382,7 @@
         "dashboard/src/lib/graph"
       ],
       "created_at": "2026-12-24T05:37:05Z",
-      "updated_at": "2026-12-24T09:06:10Z",
+      "updated_at": "2026-12-24T09:39:13Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31408,7 +31408,7 @@
         "who": "claude:1e915263",
         "since": "2026-12-24T07:52:04Z"
       },
-      "commit": "7ca66f041b43d74afeecd9e6f3faac93735f7dc4",
+      "commit": "132a67f4af9ab5d8afd0f4de6ffc6aee15843abf",
       "notes": [
         {
           "at": "2026-12-24T08:00:35Z",
@@ -31421,7 +31421,8 @@
       "questions": [
         "Every timed spec is now within 200 ms except the Graph tab’s first visit with 500 tasks: 205 to 258 ms. Of that, dagre’s layout is about 120 ms and drawing the 500 nodes about 100 ms. Laying out ahead on the page’s thread collides with the next click (the app’s List went to 320 ms), so I took that out. Which way? (a) dagre’s longest-path or tight-tree ranker instead of network simplex: much faster, but the graph looks different and its screenshots change. (b) Lay out in a Web Worker: needs worker-src blob: in the page’s Content-Security-Policy, recorded in security-architecture. (c) Accept the first visit at about 220 ms and give that one measure its own budget."
       ],
-      "blocked_at": "2026-12-24T09:06:10Z"
+      "blocked_at": "2026-12-24T09:06:10Z",
+      "review": "batch"
     },
     {
       "id": "01a2a690-28a5-731f-8fe5-3d86111a5c14",
