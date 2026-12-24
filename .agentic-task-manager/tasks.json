@@ -32362,7 +32362,7 @@
       "number": 1271,
       "name": "Try sidedb 0.7: a spike and its report",
       "type": "docs",
-      "status": "in_progress",
+      "status": "done",
       "description": "As [ATM-1248](docs/sidedb-0.6-spike.md) did for 0.6: try sidedb 0.7 and report what it changes for atm.\n\n## What to do\n- Read what 0.7 offers from its public docs and its GitHub repository only (changelog, README, docs.rs), by web fetch, never a local checkout or the cargo registry.\n- A spike under `spikes/sidedb-0.7` (a workspace of its own, never built by CI), 0.6's spike on 0.7, with a section for what 0.7 adds:\n  - `Database::cursor()`: the latest cursor without reading an item, what ATM-1257 waits for (SDB-IN-16): measured at 5,000 and 10,000 tasks against 0.6's full read;\n  - `Database::batch` and `SyncControl::Manual` (ADR-012): what atm's writes and its server would do with them;\n  - the breaking renames (databases opened by name, `sync` and `sync_with`, a sync's `Option<SyncReport>`, the traits' new required methods);\n  - a store 0.6 wrote, opened by 0.7;\n  - atm's own sidedb store ported to 0.7 in a throwaway worktree, its tests run.\n- The report in `docs/` beside the earlier ones: what is new or changed since 0.6, what it fixes and breaks in atm, what of atm's own code it lets go, and what atm should adopt now, as which tasks.\n- Follow-up tasks with their dependencies; the sprint's waiting tasks (ATM-1257 and those behind it: ATM-1253, ATM-1223, ATM-1250, ATM-1087) unblocked or updated.\n\natm-db's generic code stays free of sidedb. sidedb is used as a crates.io dependency (its own repo runs itself).",
       "priority": "P1",
       "labels": [
@@ -32376,7 +32376,7 @@
         "docs/sidedb-0.7-spike.md"
       ],
       "created_at": "2026-12-24T21:06:10Z",
-      "updated_at": "2026-12-24T21:06:15Z",
+      "updated_at": "2026-12-24T21:17:41Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32396,10 +32396,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T21:06:15Z"
-      }
+      "commit": "2a3fa7016b8306ba4d3975cd797495c4355bc291",
+      "review": "batch",
+      "completed_at": "2026-12-24T21:17:41Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T21:17:41Z",
+          "kind": "review",
+          "text": "sidedb 0.7 delivers Database::cursor (SDB-IN-16), batch and a manual-sync handle. The port is mechanical (renames, 3 files plus tests) and 940 store tests pass. cursor() takes 6.5 us against 0.2 s for a full read, and a sidedb page at 5,000 tasks takes 0.05 s, down from 0.56. Follow-ups: ATM-1272 (pin and port), ATM-1257 unblocked, ATM-1273 batch, ATM-1274 manual server handles, ATM-1275 interval bug. Check the docs report.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a9e9-ff33-76be-9010-f7eb9ad4caf3",
