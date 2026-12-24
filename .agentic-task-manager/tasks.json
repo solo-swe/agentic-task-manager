@@ -29953,13 +29953,13 @@
       "description": "Part f of [ATM-1087](the dashboard on sidedb): where each task’s work is (commits, branch, PR, merged, release), from ATM-1165, on its card and in its details. Done when: e2e specs cover the card and the details.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:24Z",
-      "updated_at": "2026-12-24T00:00:37Z",
+      "updated_at": "2026-12-24T00:06:19Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -29977,6 +29977,23 @@
       "started_at": "2026-12-24T00:00:37Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "3b4a9281b38040ec5fe829b7a20ec65546370170",
+      "review": "batch",
+      "completed_at": "2026-12-24T00:06:19Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-24T00:06:19Z",
+          "kind": "review",
+          "text": "Cards (Kanban and List) get a chip for where the work is: the release, the branch, or In main (left out beside Merged), the sentence in its title. Details show it under the commit (On fast-releases, not in main yet). From derived.commit_location (ATM-1165), no API change. Check the chip next to the stage chip, and the wording in work-place.ts.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
