@@ -31954,7 +31954,7 @@
       "number": 1259,
       "name": "atm review round hangs on git patch-id",
       "type": "bugfix",
-      "status": "in_progress",
+      "status": "done",
       "description": "Reported from CompMD (ATM-IN-77): `atm review round CR-601 --range 4aba705e..a745574b --note-file <file>` never ended, printing nothing and recording no round. atm waited with no CPU used, with one child, `git patch-id --stable`, also idle. `--dry-run` answered at once, and `atm review create` with the same range worked.\n\n## Change\n- Find why the round waits on `git patch-id`: likely the pipes to it block each other on a large diff (the range had `tasks.json`, about 1 MB), or its input is never closed. The round's first range shared no history with `main` (made by `git subtree split`), which may or may not matter.\n- Fix it so a round over such a range is recorded.\n- A git command atm waits on never hangs a command for good: a time limit, and a message naming what git didn't answer.\n\n## Tests\nA round over a range with a large file and over histories that share nothing, in the CLI suite or atm-vcs' integration tests.",
       "priority": "P1",
       "labels": [
@@ -31967,7 +31967,7 @@
         "crates/atm-vcs/src"
       ],
       "created_at": "2026-12-24T20:41:38Z",
-      "updated_at": "2026-12-24T20:59:48Z",
+      "updated_at": "2026-12-24T21:21:55Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31986,10 +31986,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T20:59:48Z"
-      }
+      "commit": "b39bb931a1b74edd12a2ed25f42dcee81c567764",
+      "review": "batch",
+      "completed_at": "2026-12-24T21:21:55Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T21:21:55Z",
+          "kind": "review",
+          "text": "The hang was a pipe deadlock: atm wrote all of stdin before reading output, and git patch-id writes as it reads, so a long range filled its output pipe and both waited. Fixed in atm-fs git child.rs: stdin fed and output read on threads, and a git still running after 10 minutes is killed with a message naming its command. The new large-input test hangs on the old code and passes on the new. A new adapter is on the coverage allowlist.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a9c9-b5f1-770f-b8d3-7c6851a3e5c1",
