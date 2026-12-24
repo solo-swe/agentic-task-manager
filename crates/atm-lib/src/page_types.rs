@@ -9,6 +9,7 @@ use atm_common::{API_VERSION, Claim, Customization};
 use specta::Types;
 use specta_typescript::Typescript;
 
+use crate::agent_work::AgentWork;
 use crate::agents::{FolderSkills, SkillInstallReport};
 use crate::changes::{CommentRequest, ThreadAnswer};
 use crate::customization::{CustomizationAnswer, CustomizationSnapshot};
@@ -87,6 +88,7 @@ pub fn page_types() -> Types {
         .register::<TaskTallies>()
         .register::<TaskDetail>()
         .register::<TaskGraph>()
+        .register::<AgentWork>()
         .register::<Timeline>()
         .register::<ProjectsTimeline>()
         .register::<WorkspaceEdit>()

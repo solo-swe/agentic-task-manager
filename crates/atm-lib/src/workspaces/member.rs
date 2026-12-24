@@ -125,6 +125,15 @@ impl Member {
         crate::task_graph::task_graph(&self.project()?)
     }
 
+    /// Its agent work as the Agents tab draws it ([`crate::agent_work`], ATM-1231).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn work(&self) -> Result<crate::agent_work::AgentWork> {
+        not_too_large(&self.stamp)?;
+        crate::agent_work::agent_work(&self.project()?)
+    }
+
     /// The task of `collection` that `reference` names, with the tasks it links ([`crate::task_detail`], ATM-1222).
     ///
     /// # Errors

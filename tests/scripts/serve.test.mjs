@@ -3311,7 +3311,7 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
 
     // The page's search (ATM-1214): the tasks route's ?search=, from sidedb's full-text index on sidedb and by the same
     // syntax in memory on files, the same tasks found on both; a text that isn't a search is a 400 with its words
-    test(`on ${store}: the tasks route answers a search and a page and says whether an archive is kept, the tally route counts them, the task route reads one, the graph route draws them, the sync route how syncing went`, async () => {
+    test(`on ${store}: the tasks route answers a search and a page and says whether an archive is kept, the tally route counts them, the task route reads one, the graph route draws them, the work route their agents' work, the sync route how syncing went`, async () => {
       const atm = atmIn(home());
       const root = makeProject({
         files: {
@@ -3332,6 +3332,8 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
       }
       const linked = atm(['task', 'edit', 'FND-3', '--add-dep', 'FND-1'], root);
       assert.equal(linked.code, 0, linked.stderr);
+      const started = atm(['task', 'state', 'FND-2', 'in_progress'], root);
+      assert.equal(started.code, 0, started.stderr);
       const port = ports();
       assert.equal(atm(['service', '--port', String(port)], root).code, 0);
       try {
@@ -3402,6 +3404,16 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
         assert.deepEqual(node('FND-3').dependencies, [node('FND-1').id]);
         assert.equal(node('FND-1').description, undefined);
         assert.deepEqual(graph.archived, []);
+        // The agents' work (ATM-1231): the same on both stores, only the task started, its node with its work going
+        // on now, nothing of its text
+        const workUrl = `http://localhost:${port}/api/v1/projects/${listed.projects[0].id}/work`;
+        const work = await (await fetch(workUrl)).json();
+        assert.deepEqual(
+          work.working.map((n) => [n.key, n.work.live, n.work.spans.length]),
+          [['FND-2', true, 1]],
+        );
+        assert.equal(work.working[0].description, undefined);
+        assert.deepEqual(work.archived, []);
         const refused = await fetch(url('name:config'));
         assert.equal(refused.status, 400);
         assert.match((await refused.json()).error, /:/);

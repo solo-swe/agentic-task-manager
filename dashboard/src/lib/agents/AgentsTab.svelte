@@ -8,6 +8,9 @@
   import { typeStyle } from '../theme';
   import { taskLabel } from '../keys';
   import { keepWindow, panWindow, resolveWindow, zoomWindow, type TimeWindow, type ViewWindow } from '../time-window';
+  import { filterTasks } from '../filters';
+  import { WorkSource } from './work-source.svelte';
+  import { workTasks } from './agent-work';
 
   // A project's Agents tab by default. The overview's (T-333) gives its own timeline (every project's agents), its own
   // zoom and Live (`view`), and opens a bar's task in its project (`onopen`)
@@ -44,11 +47,27 @@
   // Tasks outside the search and filters stay, grayed out.
   // Archived work joins the timeline with "Include archived" (D-5.2), like the lists and the graph: a bar per task,
   // so thousands of archived tasks would make every visit slow (D-6.3). The Sprint filter scopes only the board views
-  // The overview has no search or filters to gray bars out by
-  const narrowed = $derived(given === undefined && dashboard.unscoped.length < dashboard.base.length);
-  const matching = $derived(new Set(dashboard.unscoped.map((t) => t.id)));
+  // The overview has no search or filters to gray bars out by.
+  // A project's tab reads its own (ATM-1231): atm's agent work, asked again with each change while the tab is shown,
+  // not the tasks loaded into the page; the search and filters run on its tasks
+  const source = new WorkSource();
+  $effect(() => {
+    void dashboard.loadedAt;
+    if (given === undefined && dashboard.loaded) void source.show(dashboard.projectId);
+  });
+  const base = $derived(given === undefined ? workTasks(source.current, dashboard.includeArchived) : []);
+  const filtered = $derived(
+    filterTasks(
+      dashboard.search.matches(base, dashboard.view.query),
+      dashboard.view.filters,
+      dashboard.vocab,
+      dashboard.sprints,
+    ),
+  );
+  const narrowed = $derived(given === undefined && filtered.length < base.length);
+  const matching = $derived(new Set(filtered.map((t) => t.id)));
   const timeline = $derived(
-    given !== undefined ? given : agentTimeline(dashboard.base, dashboard.claims, now, narrowed ? matching : undefined),
+    given !== undefined ? given : agentTimeline(base, dashboard.claims, now, narrowed ? matching : undefined),
   );
   const bounds = $derived<TimeWindow>(
     timeline
@@ -217,7 +236,9 @@
 </script>
 
 <div class="agents-view" id="agents">
-  {#if !timeline}
+  {#if given === undefined && source.current === null}
+    <!-- Nothing until atm's work comes: no "no task" note that the first answer takes back -->
+  {:else if !timeline}
     <div class="agents-empty">
       {given !== undefined ? 'No task in these projects' : 'No task'} has a start time yet. Agents appear here once tasks
       are started with <code>atm</code> (the <code>/atm-do-task</code> and <code>/atm-loop-tasks</code> skills do this).

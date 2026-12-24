@@ -104,6 +104,11 @@ export function graphUrl(project: string): string {
   return projectRoute(project, 'graph');
 }
 
+/** A project's agent work as the Agents tab draws it (GET …/projects/<id>/work, ATM-1231) */
+export function workUrl(project: string): string {
+  return projectRoute(project, 'work');
+}
+
 /** One task of a project by any reference, with the tasks it links (GET …/projects/<id>/tasks/<key>, ATM-1222): its
  * inbox's with `collection` inbox, as the tasks route's */
 export function taskUrl(project: string, key: string, collection: Collection = 'tasks'): string {

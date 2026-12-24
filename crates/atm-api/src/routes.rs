@@ -37,6 +37,7 @@ mod tasks;
 #[cfg(test)]
 pub(crate) mod test_support;
 mod timeline;
+mod work;
 mod workspaces;
 
 use atm_common::Instant;
@@ -276,6 +277,8 @@ enum ProjectRead {
     Tally,
     /// Its tasks as the dependency graph draws them (ATM-1224)
     Graph,
+    /// Its agent work as the Agents tab draws it (ATM-1231)
+    Work,
     Documents,
     Files,
     Claims,
@@ -307,6 +310,7 @@ impl ProjectRead {
             ["sync"] => Self::Sync,
             ["tally"] => Self::Tally,
             ["graph"] => Self::Graph,
+            ["work"] => Self::Work,
             ["documents"] => Self::Documents,
             ["files"] => Self::Files,
             ["claims"] => Self::Claims,
@@ -345,6 +349,7 @@ fn serve_project_read(
         ProjectRead::Sync => sync::get_sync(project),
         ProjectRead::Tally => tally::get_tally(project, query),
         ProjectRead::Graph => graph::get_graph(project),
+        ProjectRead::Work => work::get_work(project),
         ProjectRead::Documents => documents::get_document(project, query, request),
         ProjectRead::Files => documents::get_file(project, query, request),
         ProjectRead::Logo => logo::get_logo(project, request),
@@ -441,6 +446,7 @@ pub fn serve(
             | ProjectRead::Sync
             | ProjectRead::Tally
             | ProjectRead::Graph
+            | ProjectRead::Work
             | ProjectRead::Documents
             | ProjectRead::Files
             | ProjectRead::Reviews

@@ -15,6 +15,7 @@
     "allow-project-tally",
     "allow-project-task",
     "allow-project-graph",
+    "allow-project-work",
     "allow-claims",
     "allow-worktrees",
     "allow-document",

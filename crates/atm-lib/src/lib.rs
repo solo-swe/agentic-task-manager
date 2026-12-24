@@ -13,6 +13,7 @@ pub mod actor;
     reason = "what an agent harness sends a hook and reads back: its JSON, whatever the harness"
 )]
 pub mod agent_hooks;
+pub mod agent_work;
 pub mod agents;
 pub mod archive;
 pub mod changes;

@@ -4,6 +4,7 @@
 use atm_common::document::{Document, DocumentList};
 use atm_common::{Collection, DocumentPath, ObjectId, ProjectId, WorkspaceId};
 use atm_lib::Workspaces;
+use atm_lib::agent_work::AgentWork;
 use atm_lib::query::Filters;
 use atm_lib::review_pages::{ReviewList, ReviewPage};
 use atm_lib::reviews::Annotations;
@@ -225,6 +226,18 @@ pub fn graph_of(
     p: &ProjectId,
 ) -> Result<TaskGraph, AppError> {
     Ok(workspaces.workspace(w)?.member(p)?.graph()?)
+}
+
+/// `GET …/projects/<p>/work` (ATM-1231): the project's agent work as the Agents tab draws it.
+///
+/// # Errors
+/// No such workspace or project, task data over the limit, or task data that can't be read.
+pub fn work_of(
+    workspaces: &Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+) -> Result<AgentWork, AppError> {
+    Ok(workspaces.workspace(w)?.member(p)?.work()?)
 }
 
 /// `GET …/projects/<p>/tasks/<key>` (ATM-1222): the task of the project's `collection` that `key` names, with the
@@ -511,6 +524,20 @@ pub async fn project_graph(
     project: ProjectId,
 ) -> Result<TaskGraph, AppError> {
     graph_of(&state.workspaces, &workspace, &project)
+}
+
+/// A project's agent work as the Agents tab draws it (ATM-1231).
+///
+/// # Errors
+/// As [`work_of`].
+#[tauri::command]
+#[specta::specta]
+pub async fn project_work(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+) -> Result<AgentWork, AppError> {
+    work_of(&state.workspaces, &workspace, &project)
 }
 
 /// The task of a project's `collection` (the tasks when not given) that `key` names, with the tasks it links: the

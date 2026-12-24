@@ -388,6 +388,21 @@ The page runs its search and filters on the nodes as on tasks, and shows the arc
 cached, as the tally isn't; the page asks again with each change while the graph is shown. Task data over the size
 limit: `413`. The app's command is `project_graph`.
 
+### 2.5g `…/work`: the agents' work as the Agents tab draws it (ATM-1231)
+
+atm-lib's `agent_work::agent_work`, for a project's Agents tab, which no longer draws the tasks loaded into the page:
+`GET api/v2/workspaces/<w>/projects/<p>/work` (and `api/v1/projects/<p>/work`), no query. The answer (`AgentWork`) is
+`{working, archived}`, each task that holds work (ATM-721: every attempt and round, a task never started holds none),
+the working tasks' and the archive's (none where no archive is kept), each a `WorkNode`: its graph node (§2.5f), with
+
+- `work`: its work as the task views serve it (`{minutes, live, spans}`, each span `{from, to, by?}`);
+- `completed_by`: who finished it, left out when no one did (a reviewer's approval marks its bar).
+
+The page runs its search and filters on them as on tasks, grays out the bars of those they leave out, shows the
+archive's with "Include archived", and takes who works on a task now from the live claims. Never cached, as the graph
+isn't; the page asks again with each change while the tab is shown. Task data over the size limit: `413`. The app's
+command is `project_work`. The overview's Agents tab, of every project, reads its projects as before.
+
 ### 2.6 `documents` and `files`: a project's files for the document viewer
 
 The document viewer's routes (T-392, docs/compmd-viewer-design.md §4), answered by atm-lib (`lib/documents.py`), which

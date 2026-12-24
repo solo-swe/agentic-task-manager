@@ -39,6 +39,7 @@ const V1_SYNC = /\/api\/v1\/projects\/([^/]+)\/sync$/;
 const V1_TALLY = /\/api\/v1\/projects\/([^/]+)\/tally(\?.*)?$/;
 const V1_TASK = /\/api\/v1\/projects\/([^/]+)\/tasks\/([^/?]+)(\?.*)?$/;
 const V1_GRAPH = /\/api\/v1\/projects\/([^/]+)\/graph$/;
+const V1_WORK = /\/api\/v1\/projects\/([^/]+)\/work$/;
 /** A project's timeline (ATM-816) */
 const V1_TIMELINE = /\/api\/v1\/projects\/([^/]+)\/timeline(\?.*)?$/;
 /** All projects' timeline (ATM-816, the default workspace's) */
@@ -322,28 +323,47 @@ function asTaskDetail(working: string | null, archived: string | null, key: stri
 /** The graph route's answer (ATM-1224, atm-lib's `task_graph`) for the working views and the archive's served: each
  * task's node, what the graph and its filters read of its view. A projection of atm's views, as the tally's */
 function asGraph(working: string | null, archived: string | null): string {
-  type View = { task: Record<string, unknown>; derived?: Record<string, unknown> };
+  const nodes = (json: string | null) => viewsIn(json).map(graphNode);
+  return JSON.stringify({ working: nodes(working), archived: nodes(archived) });
+}
+
+type ServedView = { task: Record<string, unknown>; derived?: Record<string, unknown> };
+const viewsIn = (json: string | null): ServedView[] =>
+  json ? ((JSON.parse(json) as { tasks?: ServedView[] }).tasks ?? []) : [];
+const setField = (name: string, value: unknown) => (value === undefined || value === null ? {} : { [name]: value });
+
+/** A view's graph node (atm-lib's `node_of`) */
+function graphNode({ task, derived = {} }: ServedView): Record<string, unknown> {
+  const list = (value: unknown) => (Array.isArray(value) ? value.filter((v) => typeof v === 'string') : []);
+  return {
+    id: task.id,
+    ...setField('key', task.key),
+    name: task.name ?? '',
+    ...setField('type', task.type),
+    ...setField('status', task.status),
+    ...setField('kind', derived.kind),
+    priority: derived.priority,
+    ...setField('sprint', derived.sprint),
+    ...setField('release', derived.effective_release),
+    ...setField('stage', derived.stage),
+    labels: list(task.labels),
+    components: list(task.components),
+    ...setField('agent', task.started_by ?? task.agent),
+    dependencies: list(task.dependencies).filter((d) => !/^[0-9a-f]{8}:/i.test(d)),
+  };
+}
+
+/** The work route's answer (ATM-1231, atm-lib's `agent_work`) for the working views and the archive's served: each
+ * task that holds work, its graph node with its work and who finished it. A projection of atm's views, as the graph's */
+function asWork(working: string | null, archived: string | null): string {
   const nodes = (json: string | null) =>
-    (json ? ((JSON.parse(json) as { tasks?: View[] }).tasks ?? []) : []).map(({ task, derived = {} }) => {
-      const set = (name: string, value: unknown) => (value === undefined || value === null ? {} : { [name]: value });
-      const list = (value: unknown) => (Array.isArray(value) ? value.filter((v) => typeof v === 'string') : []);
-      return {
-        id: task.id,
-        ...set('key', task.key),
-        name: task.name ?? '',
-        ...set('type', task.type),
-        ...set('status', task.status),
-        ...set('kind', derived.kind),
-        priority: derived.priority,
-        ...set('sprint', derived.sprint),
-        ...set('release', derived.effective_release),
-        ...set('stage', derived.stage),
-        labels: list(task.labels),
-        components: list(task.components),
-        ...set('agent', task.started_by ?? task.agent),
-        dependencies: list(task.dependencies).filter((d) => !/^[0-9a-f]{8}:/i.test(d)),
-      };
-    });
+    viewsIn(json)
+      .filter(({ derived = {} }) => derived.work)
+      .map((view) => ({
+        ...graphNode(view),
+        work: view.derived!.work,
+        ...setField('completed_by', view.task.completed_by),
+      }));
   return JSON.stringify({ working: nodes(working), archived: nodes(archived) });
 }
 
@@ -1460,6 +1480,13 @@ export class TasksServer {
         ? route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' })
         : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
     });
+    await this.page.route(V1_WORK, (route) => {
+      const id = decodeURIComponent(V1_WORK.exec(route.request().url())![1]);
+      const answer = this.workAnswer(id);
+      return answer === null
+        ? route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
+    });
     await this.page.route(V1_TASK, (route) => {
       // Only a read: the task routes' changes (PATCH, comments, status) are answered where they are
       if (route.request().method() !== 'GET') return route.fallback();
@@ -2238,7 +2265,7 @@ export class TasksServer {
 
   /** The graph route's answer for `project` (ATM-1224): of the views the tasks route serves, and the archive's; null
    * for a project or body atm refuses */
-  private graphAnswer(project: string): string | null {
+  private graphAnswer(project: string, as: typeof asGraph = asGraph): string | null {
     const mine = project === this.projectId;
     const body = mine ? this.body : (this.others.get(project)?.body ?? null);
     if (body === null || !isTaskFile(body)) return null;
@@ -2246,7 +2273,12 @@ export class TasksServer {
       ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
       : asTaskViews(body);
     const archived = mine ? this.archivedViews(body) : null;
-    return asGraph(working, archived);
+    return as(working, archived);
+  }
+
+  /** The work route's answer for `project` (ATM-1231): of the same views as the graph's */
+  private workAnswer(project: string): string | null {
+    return this.graphAnswer(project, asWork);
   }
 
   /** The one-task route's answer for `key` in `project`'s `collection` (ATM-1222): of the views the tasks route serves,
@@ -2433,6 +2465,10 @@ export class TasksServer {
         return { ok: views(this.syncAnswer(project)) };
       case 'project_graph': {
         const answer = this.graphAnswer(project);
+        return answer === null ? unknown : { ok: views(answer) };
+      }
+      case 'project_work': {
+        const answer = this.workAnswer(project);
         return answer === null ? unknown : { ok: views(answer) };
       }
       case 'project_task': {
