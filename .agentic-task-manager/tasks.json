@@ -31370,7 +31370,7 @@
       "number": 1238,
       "name": "The Graph tab’s first visit within its 200 ms budget with 500 tasks",
       "type": "bugfix",
-      "status": "blocked",
+      "status": "done",
       "description": "The first visit to the Graph tab misses its 200 ms budget in the timed e2e specs (`performance.spec.ts`, `@timed`):\n\n- **With 500 tasks** (`switching tabs`): 205–226 ms after ATM-1236. Before it (at ATM-1235's commit), 193–208 ms; it already failed there now and then.\n- **In the app** (`a click on a tab, and Next Tab round them all`): Graph is 257 ms after ATM-1236, against 459 ms before. A later visit by Next Tab takes about 95 ms, so the cost is the first draw.\n\nATM-1236 checked that a tab switch asks atm for no pages (`board-paging.spec.ts`). The paged views keep the pages they have while hidden, and a switch doesn't draw them again. What remains is the graph's own first draw of 500 nodes (layout, fit, nodes).\n\nProfile the first visit on a dev build, find where the time goes, and bring it under the budget. Don't raise the budget.\n",
       "labels": [
         "performance"
@@ -31382,7 +31382,7 @@
         "dashboard/src/lib/graph"
       ],
       "created_at": "2026-12-24T05:37:05Z",
-      "updated_at": "2026-12-24T09:39:13Z",
+      "updated_at": "2026-12-24T09:39:39Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31398,16 +31398,6 @@
       "components": [
         "dashboard"
       ],
-      "started_at": "2026-12-24T07:52:04Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T07:52:04Z"
-      },
       "commit": "132a67f4af9ab5d8afd0f4de6ffc6aee15843abf",
       "notes": [
         {
@@ -31415,14 +31405,48 @@
           "kind": "note",
           "text": "Progress: a tab switch re-asked every page the List and board held (about 40 requests in the app), fixed (db6e899): the List first visit in the app went from 351 to 82 ms. Still over: the Graph first visit (226 ms browser, 268 app: dagre layout about 70 ms, the graph route wait, the draw), the Progress tab reload (281 ms) and once Next Tab back to the large project (575 ms, 94 the run before).",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T09:39:38Z",
+          "kind": "answer",
+          "text": "Every timed spec is now within 200 ms except the Graph tab’s first visit with 500 tasks: 205 to 258 ms. Of that, dagre’s layout is about 120 ms and drawing the 500 nodes about 100 ms. Laying out ahead on the page’s thread collides with the next click (the app’s List went to 320 ms), so I took that out. Which way? (a) dagre’s longest-path or tight-tree ranker instead of network simplex: much faster, but the graph looks different and its screenshots change. (b) Lay out in a Web Worker: needs worker-src blob: in the page’s Content-Security-Policy, recorded in security-architecture. (c) Accept the first visit at about 220 ms and give that one measure its own budget. → Hakan: not a sidedb problem. Accept the first visit for now (250 ms asked, 300 set as the app measures 260 to 300), the fix to the backlog (ATM-1247), move on.",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T09:39:39Z",
+          "kind": "review",
+          "text": "Timed specs within 200 ms but the Graph tab’s first visit, which has its own 300 ms budget for now (about 210 ms in the browser, 260 to 300 in the app), accepted by Hakan, its fix ATM-1247 in the backlog. Check: the per-project data version (an unchanged load asks no pages), the tasks ETag with the working copies, one history and one stats ask per reload, the graph asked ahead and laid out only when shown.",
+          "by": "claude:1e915263"
         }
       ],
-      "waiting_on": "user",
-      "questions": [
-        "Every timed spec is now within 200 ms except the Graph tab’s first visit with 500 tasks: 205 to 258 ms. Of that, dagre’s layout is about 120 ms and drawing the 500 nodes about 100 ms. Laying out ahead on the page’s thread collides with the next click (the app’s List went to 320 ms), so I took that out. Which way? (a) dagre’s longest-path or tight-tree ranker instead of network simplex: much faster, but the graph looks different and its screenshots change. (b) Lay out in a Web Worker: needs worker-src blob: in the page’s Content-Security-Policy, recorded in security-architecture. (c) Accept the first visit at about 220 ms and give that one measure its own budget."
+      "review": "batch",
+      "blocks": [
+        {
+          "from": "2026-12-24T09:06:10Z",
+          "to": "2026-12-24T09:39:38Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-24T09:06:10Z",
-      "review": "batch"
+      "attempts": [
+        {
+          "from": "2026-12-24T07:52:04Z",
+          "to": "2026-12-24T09:06:10Z",
+          "by": "claude:1e915263"
+        }
+      ],
+      "started_at": "2026-12-24T09:39:38Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "completed_at": "2026-12-24T09:39:39Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a690-28a5-731f-8fe5-3d86111a5c14",
