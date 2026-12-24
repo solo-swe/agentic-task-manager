@@ -30617,7 +30617,7 @@
       "description": "From [ATM-1226](docs/sidedb-0.5-spike.md), answering SDB-IN-12: the sync line (ATM-1215) moves when sidedb's feed tells of a failed sync and of the next one that works, rather than at the next change.\n\n## Change\n- Where atm follows a project's change feed (the subscription the dashboard's long poll and the app's events come from), sidedb's `Update::SyncFailed` and `Update::SyncRecovered` tell the page as a change does, so it reads the sync route again.\n- A follower that starts after a recovery isn't told it (sidedb tells the feed that reported the failure): the sync route's answer from `status()` covers it, as now.\n- The JSON store has no sync and tells nothing.\n\n## Done when\nUnit tests of the subscription on a fake feed (a failure, then a recovery, each telling once); the app's and the server's paths tell the page; an e2e spec shows the line going offline and back.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2a597-e353-7390-950f-f4319af72f0f"
       ],
@@ -30627,7 +30627,7 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-24T01:08:58Z",
-      "updated_at": "2026-12-24T01:08:58Z",
+      "updated_at": "2026-12-24T03:10:21Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30641,7 +30641,17 @@
       "related": [
         "01a2a4fa-17be-764f-a7f6-11261a18d482"
       ],
-      "number": 1228
+      "number": 1228,
+      "started_at": "2026-12-24T03:10:21Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T03:10:21Z"
+      }
     },
     {
       "id": "01a2a598-1aee-717f-9137-8b75567c7555",
@@ -30813,7 +30823,7 @@
       "description": "Part b3f of [ATM-1218](the list and board paged), split from [ATM-1230](b3d): the progress tab and the activity widget read what they show from atm, not the page's full load of the tasks (and its archive).\n\n## Readers to move (as of ATM-1230)\n- The progress tab (`ProgressTab.svelte`): `dashboard.historyFiltered` (its burndown, velocity and components), the range's start (`rangeStart(range, dashboard.history, …)`) and \"Showing N of M tasks\".\n- The activity widget (`ActivityWidget.svelte`): its tasks (`dashboard.history`), its series (`activitySeries(dashboard.tasks, …)`) and its first completion.\n\n## Change\n- atm serves what they chart, for the filters and the range the progress tab applies: the burndown and velocity series, each component's progress, the activity series, the range's start and the counts shown (beside the stats route, ATM-722, or as its extension). A design of its own: the filters the page applies have to reach atm as the request's.\n- The views read those; none asks for the archive's list to chart it.\n\n## Done when\nNeither reads the full load (unit tests with it empty); the progress and activity e2e specs pass; serve.test.mjs reads what is new on both stores.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [
         "01a2a5d6-897a-76b1-9dfc-a989cd36f6ce"
       ],
@@ -30822,7 +30832,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-24T02:31:07Z",
-      "updated_at": "2026-12-24T02:44:14Z",
+      "updated_at": "2026-12-24T03:11:07Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30839,17 +30849,28 @@
       "components": [
         "dashboard"
       ],
-      "started_at": "2026-12-24T02:43:30Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "Which design for the progress tab and activity? (a, recommended) A history route like the graph and work routes: each task as its node plus the fields the charts read (created, started, completed, skipped, review and block times, work, resolution), no text. The page keeps its charts and filters. (b) atm computes the burndown, velocity, components and activity series itself, the page sending its filters and range in the request (needs the filter mapping of ATM-1218 first)."
+      "blocks": [
+        {
+          "from": "2026-12-24T02:44:14Z",
+          "to": "2026-12-24T03:11:07Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-24T02:44:14Z"
+      "attempts": [
+        {
+          "from": "2026-12-24T02:43:30Z",
+          "to": "2026-12-24T02:44:14Z",
+          "by": "claude:1e915263"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-24T03:11:07Z",
+          "kind": "answer",
+          "text": "Which design for the progress tab and activity? (a, recommended) A history route like the graph and work routes: each task as its node plus the fields the charts read (created, started, completed, skipped, review and block times, work, resolution), no text. The page keeps its charts and filters. (b) atm computes the burndown, velocity, components and activity series itself, the page sending its filters and range in the request (needs the filter mapping of ATM-1218 first). → (a): a history route like the graph and work routes, each task as its node plus the fields the charts read (created, started, completed, skipped, review and block times, work, resolution), no text. The page keeps its charts and filters.",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a2a5fc-9f35-7142-9d7f-c5af1b5dcf6b",

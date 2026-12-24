@@ -73,6 +73,31 @@ test.describe('Footer', () => {
     await expect(line).toHaveAttribute('title', /could not reach the remote/);
   });
 
+  // ATM-1228: atm tells the page when a sync fails and when the next works, as it tells of a change (sidedb's feed);
+  // the page reads the sync line again then, without a reload or a change of the tasks
+  test('the sync line goes offline and back as atm tells of it', async ({ page, tasksServer }) => {
+    const fiveMinutesAgo = new Date(Date.now() - 5 * 60_000).toISOString();
+    const synced = { state: 'synced', last_success: fiveMinutesAgo, last_failure: null, writes: 'empty' } as const;
+    tasksServer.onSidedb().syncing(synced);
+    await page.reload();
+    const line = page.locator('#site-footer #sync-line');
+    await expect(line).toHaveText('Synced 5 m ago');
+    await expect.poll(() => tasksServer.waitsForChanges).toBeGreaterThan(0);
+    tasksServer
+      .syncing({
+        state: 'offline',
+        last_success: fiveMinutesAgo,
+        last_failure: { at: new Date().toISOString(), message: 'could not reach the remote' },
+        writes: 'empty',
+      })
+      .changed();
+    await expect(line).toHaveText('Offline');
+    await expect(line).toHaveClass(/offline/);
+    tasksServer.syncing({ ...synced, last_success: new Date().toISOString() }).changed();
+    await expect(line).not.toHaveClass(/offline/);
+    await expect(line).toHaveText(/^Synced/);
+  });
+
   test('wraps at narrow widths without scrolling sideways', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     const footer = page.locator('#site-footer');

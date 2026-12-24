@@ -39,6 +39,30 @@ fn told() -> (OnChange, Receiver<()>) {
     (on_change, received)
 }
 
+/// ATM-1228: every change is told; a failure once however often the feed reports it, until a sync works again, which
+/// is told, also to a subscription that started during the failure
+#[test]
+fn a_failure_is_told_once_and_its_recovery_after_it() {
+    use FeedEvent::{Change, SyncFailed, SyncRecovered};
+    let mut alarm = SyncAlarm::default();
+    let told: Vec<bool> = [
+        Change,
+        Change,
+        SyncFailed,
+        SyncFailed,
+        Change,
+        SyncFailed,
+        SyncRecovered,
+        SyncFailed,
+    ]
+    .into_iter()
+    .map(|event| alarm.tells(event))
+    .collect();
+    assert_eq!(told, [true, true, true, false, true, false, true, true]);
+    let mut started_late = SyncAlarm::default();
+    assert!(started_late.tells(SyncRecovered));
+}
+
 #[test]
 fn where_the_feed_is_moves_with_each_change() {
     let repo = InMemoryRepository::new();

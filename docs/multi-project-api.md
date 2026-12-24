@@ -325,8 +325,10 @@ sync (files, shared through git), else atm-common's `SyncStatus`, from sidedb's 
 - `writes`: `waiting` while changes made here haven't gone out, else `empty` (sidedb says whether, not how many).
 
 Never cached (no `ETag`): it moves with every sync, which changes no task, so the page reads it on each load, which the
-long poll brings at least every 25 s. The app's command is `project_sync`; the app's page reads it when a change comes,
-so a sync that works again shows there on the next change (sidedb tells of no recovery yet: SDB-IN-12).
+long poll brings at least every 25 s. The app's command is `project_sync`; the app's page reads it when a change comes.
+A sync that fails, and the next that works, are told as a change is (ATM-1228, sidedb 0.5's feed, SDB-IN-12): the long
+poll answers and the app's subscription fires, once for a failure however long it lasts and once when it ends, so the
+line moves at once.
 
 ### 2.5d `…/tally`: the tasks counted, and the values each filter offers (ATM-1221)
 

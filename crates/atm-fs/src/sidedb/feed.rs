@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Error, Result};
-use sidedb::{ChangesQuery, Cursor, Database, LoroSqliteDatabase};
+use sidedb::{ChangesQuery, Cursor, Database, LoroSqliteDatabase, Update};
 
 /// How long the feed waits for a change before it looks whether its subscription was dropped.
 const FOLLOW_TIMEOUT: Duration = Duration::from_millis(250);
@@ -46,7 +46,49 @@ pub fn subscribe(
     Ok(Subscription::new(stop))
 }
 
-/// Tell `on_change` of each change after `start` until the subscription is dropped (`stopped` disconnects).
+/// What an update of the feed is to a subscription: a change of the data, or news of the replica's syncing (ATM-1228).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeedEvent {
+    Change,
+    SyncFailed,
+    SyncRecovered,
+}
+
+impl FeedEvent {
+    fn of(update: &Update) -> Self {
+        match update {
+            Update::SyncFailed { .. } => Self::SyncFailed,
+            Update::SyncRecovered { .. } => Self::SyncRecovered,
+            _ => Self::Change,
+        }
+    }
+}
+
+/// Whether the replica's syncing is failing, as a subscription was last told: sidedb reports a failure again to each
+/// feed opened while it lasts (the subscription opens one every [`FOLLOW_TIMEOUT`]), so it is told once, and once more
+/// when a sync works again.
+#[derive(Debug, Default)]
+pub struct SyncAlarm {
+    raised: bool,
+}
+
+impl SyncAlarm {
+    /// Whether `event` is news to tell: every change; a failure while none was told; a recovery always (a
+    /// subscription started during a failure is told when it ends).
+    pub fn tells(&mut self, event: FeedEvent) -> bool {
+        match event {
+            FeedEvent::Change => true,
+            FeedEvent::SyncFailed => !std::mem::replace(&mut self.raised, true),
+            FeedEvent::SyncRecovered => {
+                self.raised = false;
+                true
+            }
+        }
+    }
+}
+
+/// Tell `on_change` of each change after `start`, and of the replica's syncing failing and working again, until the
+/// subscription is dropped (`stopped` disconnects).
 fn follow(
     db: &LoroSqliteDatabase,
     start: Option<Cursor>,
@@ -54,6 +96,7 @@ fn follow(
     stopped: &Receiver<()>,
 ) {
     let mut cursor = start;
+    let mut alarm = SyncAlarm::default();
     while let Err(TryRecvError::Empty) = stopped.try_recv() {
         let query = after(cursor).follow().timeout(FOLLOW_TIMEOUT);
         // A feed that can't be read now is tried again after a while
@@ -63,7 +106,9 @@ fn follow(
         for update in updates.into_iter().flatten() {
             let Ok(update) = update else { break };
             cursor = Some(update.cursor());
-            on_change();
+            if alarm.tells(FeedEvent::of(&update)) {
+                on_change();
+            }
             if matches!(stopped.try_recv(), Err(TryRecvError::Disconnected)) {
                 return;
             }
@@ -71,5 +116,7 @@ fn follow(
     }
 }
 
+#[cfg(test)]
+mod integration_tests;
 #[cfg(test)]
 mod tests;
