@@ -30977,7 +30977,7 @@
       "number": 1234,
       "name": "The dashboard on sidedb b4a: the route and the tally take the page's filters",
       "type": "feature",
-      "status": "in_progress",
+      "status": "done",
       "description": "Part b4a of [ATM-1218](the list and board paged): the tasks route and the tally take the page's filters, so the list and board can ask atm for what they show.\n\n## Today\n- The page filters in the browser (`filterTasks`, lib/filters.ts): each group a set of values, any value within a group, every group together (labels: any of the selected ones); groups sprint, release, component, type, status, priority, stage, label, agent; the Sprint filter's own values (active, backlog) applied by `applied`.\n- The tasks route's `Filters` (atm-lib query.rs) takes one value for release, component, type, priority and agent, every label (not any), and no stage.\n- The filter facets count each value given the other groups' selections (`facetCounts` over the loaded tasks).\n\n## Change\n- atm-lib's `Filters` takes each group as a list of values, any within a group (labels too), stage among them; the route's query names each group's values as the page writes them (`?label=a&label=b`), parsed by atm-common, the old single-value forms still read. The CLI keeps its flags (one value each is a list of one).\n- The tally route takes the same filters, and answers, per group, its values counted among the tasks the other groups keep (the facets), beside the totals it has.\n\n## Done when\natm-lib's tests of each group and their combination (the same tasks `filterTasks` keeps, from a shared table of cases), the route's parsing and refusals, the facets' counts; serve.test.mjs filters on both stores.\n",
       "priority": "P1",
       "labels": [
@@ -30992,7 +30992,7 @@
         "crates/atm-common/src/"
       ],
       "created_at": "2026-12-24T03:37:42Z",
-      "updated_at": "2026-12-24T03:38:01Z",
+      "updated_at": "2026-12-24T03:58:22Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31014,10 +31014,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T03:38:01Z"
-      }
+      "commit": "2a43d64e4ac57a0868108e8146cc98cc38dbb9fc",
+      "review": "batch",
+      "completed_at": "2026-12-24T03:58:22Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T03:58:22Z",
+          "kind": "review",
+          "text": "Filters take a list per group, any value within a group (labels too, CLI --label now any), stage added, sprint names or backlog. FilterGroups in query.rs shared by list_matching, the status scope and the tally. The tally takes the same filters and answers facets per group. API 3.0 (a filter field changed type). Check FilterGroups, filter_facets, the tally route and serve.test.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a620-469a-7778-ac6d-f59d4f3a6463",
