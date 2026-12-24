@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1271,
+    "next_number": 1276,
     "review": "async"
   },
   "tasks": [
@@ -31836,14 +31836,15 @@
       "number": 1257,
       "name": "The dashboard on sidedb b1b3d: the rest of the route without the tasks, and the benchmark",
       "type": "feature",
-      "status": "blocked",
+      "status": "todo",
       "description": "Part 3d of [ATM-1223](pages and counts read from sidedb), on ATM-1256 (the sprints and releases on routes of their own): the rest of the tasks route's answer without the tasks, and the benchmark.\n\n## Change\n- **What the tasks route serves beside the page** reads no task on sidedb: the settings and vocabulary from the lazy settings read (ATM-1254), no archive hint (sidedb keeps no archive), the file's problems none (sidedb has no file to be malformed).\n- **The benchmark** in `tests/scripts/bench.mjs`: a page of a project on sidedb with 5,000 tasks, its time, against the JSON store's, and that atm read none of the other tasks (`ATM_TIMINGS=1` phases).\n\n## Done when\nA page of a project on sidedb with 5,000 tasks loads without reading the others (the benchmark), with the same answer as now on both stores.\n",
       "priority": "P2",
       "labels": [
         "storage"
       ],
       "dependencies": [
-        "01a2a7c8-40f3-705d-a867-e485bd472e3f"
+        "01a2a7c8-40f3-705d-a867-e485bd472e3f",
+        "01a2a9e9-ff33-76be-9010-f7eb9ad4caf3"
       ],
       "requirements": [],
       "use_cases": [],
@@ -31852,7 +31853,7 @@
         "tests/scripts/bench.mjs"
       ],
       "created_at": "2026-12-24T17:37:36Z",
-      "updated_at": "2026-12-24T19:11:17Z",
+      "updated_at": "2026-12-24T21:17:08Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31865,22 +31866,29 @@
       "related": [
         "01a2a7b5-cc26-72a4-88c9-7ac1455428a1"
       ],
-      "started_at": "2026-12-24T18:02:37Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T18:02:37Z"
-      },
       "commit": "47196bca300284959e9e0b8fd677695927cf9491",
-      "waiting_on": "user",
-      "questions": [
-        "The settings now come without the tasks, but every request on sidedb still reads all items for its stamp (the ETag): sidedb 0.6 has no cheap latest cursor. At 5,000 tasks a page takes 0.9 s on sidedb against 0.5 s on files. I filed SDB-IN-16. (a) wait for sidedb, as for 0.6 (recommended), (b) keep a cursor of our own in the store, (c) accept it and close this task. Which?"
+      "blocks": [
+        {
+          "from": "2026-12-24T18:12:10Z",
+          "to": "2026-12-24T21:17:08Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-24T18:12:10Z"
+      "attempts": [
+        {
+          "from": "2026-12-24T18:02:37Z",
+          "to": "2026-12-24T18:12:10Z",
+          "by": "claude:1e915263"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-24T21:17:08Z",
+          "kind": "answer",
+          "text": "The settings now come without the tasks, but every request on sidedb still reads all items for its stamp (the ETag): sidedb 0.6 has no cheap latest cursor. At 5,000 tasks a page takes 0.9 s on sidedb against 0.5 s on files. I filed SDB-IN-16. (a) wait for sidedb, as for 0.6 (recommended), (b) keep a cursor of our own in the store, (c) accept it and close this task. Which? → (a), waited for sidedb: Hakan had sidedb build the cursor API, and sidedb 0.7 delivers it (Database::cursor, SDB-IN-16). ATM-1271 measured a page at 5,000 tasks in 0.05 s with the stamp from cursor(), no full read. On ATM-1272 (the pin and port): latest_cursor becomes db.cursor(), then the benchmark check.",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a2a99e-81ae-7231-9b6e-4904ed2e42c1",
@@ -31946,7 +31954,7 @@
       "number": 1259,
       "name": "atm review round hangs on git patch-id",
       "type": "bugfix",
-      "status": "todo",
+      "status": "in_progress",
       "description": "Reported from CompMD (ATM-IN-77): `atm review round CR-601 --range 4aba705e..a745574b --note-file <file>` never ended, printing nothing and recording no round. atm waited with no CPU used, with one child, `git patch-id --stable`, also idle. `--dry-run` answered at once, and `atm review create` with the same range worked.\n\n## Change\n- Find why the round waits on `git patch-id`: likely the pipes to it block each other on a large diff (the range had `tasks.json`, about 1 MB), or its input is never closed. The round's first range shared no history with `main` (made by `git subtree split`), which may or may not matter.\n- Fix it so a round over such a range is recorded.\n- A git command atm waits on never hangs a command for good: a time limit, and a message naming what git didn't answer.\n\n## Tests\nA round over a range with a large file and over histories that share nothing, in the CLI suite or atm-vcs' integration tests.",
       "priority": "P1",
       "labels": [
@@ -31959,7 +31967,7 @@
         "crates/atm-vcs/src"
       ],
       "created_at": "2026-12-24T20:41:38Z",
-      "updated_at": "2026-12-24T20:41:38Z",
+      "updated_at": "2026-12-24T20:59:48Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31971,7 +31979,17 @@
       ],
       "from": [
         "IN-77"
-      ]
+      ],
+      "started_at": "2026-12-24T20:59:48Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T20:59:48Z"
+      }
     },
     {
       "id": "01a2a9c9-b5f1-770f-b8d3-7c6851a3e5c1",
@@ -32337,6 +32355,184 @@
       ],
       "from": [
         "IN-78"
+      ]
+    },
+    {
+      "id": "01a2a9e0-2b2f-77c3-b0f7-94993e57804a",
+      "number": 1271,
+      "name": "Try sidedb 0.7: a spike and its report",
+      "type": "docs",
+      "status": "in_progress",
+      "description": "As [ATM-1248](docs/sidedb-0.6-spike.md) did for 0.6: try sidedb 0.7 and report what it changes for atm.\n\n## What to do\n- Read what 0.7 offers from its public docs and its GitHub repository only (changelog, README, docs.rs), by web fetch, never a local checkout or the cargo registry.\n- A spike under `spikes/sidedb-0.7` (a workspace of its own, never built by CI), 0.6's spike on 0.7, with a section for what 0.7 adds:\n  - `Database::cursor()`: the latest cursor without reading an item, what ATM-1257 waits for (SDB-IN-16): measured at 5,000 and 10,000 tasks against 0.6's full read;\n  - `Database::batch` and `SyncControl::Manual` (ADR-012): what atm's writes and its server would do with them;\n  - the breaking renames (databases opened by name, `sync` and `sync_with`, a sync's `Option<SyncReport>`, the traits' new required methods);\n  - a store 0.6 wrote, opened by 0.7;\n  - atm's own sidedb store ported to 0.7 in a throwaway worktree, its tests run.\n- The report in `docs/` beside the earlier ones: what is new or changed since 0.6, what it fixes and breaks in atm, what of atm's own code it lets go, and what atm should adopt now, as which tasks.\n- Follow-up tasks with their dependencies; the sprint's waiting tasks (ATM-1257 and those behind it: ATM-1253, ATM-1223, ATM-1250, ATM-1087) unblocked or updated.\n\natm-db's generic code stays free of sidedb. sidedb is used as a crates.io dependency (its own repo runs itself).",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "spikes/sidedb-0.7/",
+        "docs/sidedb-0.7-spike.md"
+      ],
+      "created_at": "2026-12-24T21:06:10Z",
+      "updated_at": "2026-12-24T21:06:15Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T21:06:10Z"
+        }
+      ],
+      "related": [
+        "01a2a7a8-7d56-723c-b52d-ff38aceac8be",
+        "01a2a921-3ac3-7000-bafe-162f84bfea0c"
+      ],
+      "started_at": "2026-12-24T21:06:15Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T21:06:15Z"
+      }
+    },
+    {
+      "id": "01a2a9e9-ff33-76be-9010-f7eb9ad4caf3",
+      "number": 1272,
+      "name": "atm on sidedb 0.7.0",
+      "type": "infra",
+      "status": "todo",
+      "description": "From [ATM-1271](docs/sidedb-0.7-spike.md): move atm from sidedb 0.6.0 to 0.7.0, as ATM-1249 moved it to 0.6.\n\n## Change\n- The workspace's pin `sidedb = \"=0.7.0\"` and the lock file.\n- The port of 0.7's renames (the report's *What it breaks*), with no change of behavior:\n  - `repo.database(Some(name))` is `repo.database(name)`;\n  - `repo.create(name, Some(&schema))` is `repo.create_with(name).schema(&schema).build()`;\n  - atm's own syncs (atm-review's first sync and a new database's, and the tests') asked for one now: `sync_with(&SyncOptions::new().now())`.\n  - Files: `crates/atm-db/src/sidedb.rs`, `crates/atm-review/src/sidedb/store.rs`, `crates/atm-fs/src/sidedb.rs`, and the tests the report lists.\n- CHANGELOG and WHATS-NEW: nothing a user sees; a project's sidedb store opens as before, and an atm on 0.6 can still open it.\n- deny.toml unchanged: 0.7 has 0.6's dependencies. `cargo deny check` fails as before on loro's xxhash-rust and heapless 0.7 (ATM-1089).\n\n## Done when\nThe workspace builds and its tests pass on 0.7.0; the CLI suite's sidedb tests pass.",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "Cargo.toml",
+        "Cargo.lock",
+        "crates/atm-db/src/sidedb.rs",
+        "crates/atm-review/src/sidedb/store.rs",
+        "crates/atm-fs/src/sidedb.rs",
+        "CHANGELOG.md"
+      ],
+      "created_at": "2026-12-24T21:16:54Z",
+      "updated_at": "2026-12-24T21:16:54Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T21:16:54Z"
+        }
+      ],
+      "related": [
+        "01a2a7b1-0efc-74d2-b88d-c0eaaed6c2da",
+        "01a2a9e0-2b2f-77c3-b0f7-94993e57804a"
+      ]
+    },
+    {
+      "id": "01a2a9e9-ff33-76be-9010-f7ec79d14fc0",
+      "number": 1273,
+      "name": "One change of atm's, one sidedb batch",
+      "type": "feature",
+      "status": "todo",
+      "description": "From [ATM-1271](docs/sidedb-0.7-spike.md#what-atm-should-adopt-as-tasks), task 3. One change of atm's on sidedb is up to two imports (the tasks', then the inbox's) and the links after them; on sidedb's schedule each write can start a push when a sync is due. In `Database::batch` they make one push and one revision on the remote (the spike: 100 writes, 99 pushes one at a time, 1 in a batch).\n\n## Change\n- `SidedbStore`'s write (`crates/atm-db/src/sidedb.rs`, `write` and `write_part`) and the review store's writes in one `batch` each.\n- A batch isn't a transaction (an error undoes no write): a failing write leaves what it leaves today, and the error is returned as now.\n\n## Tests\nA store test that a change of both collections makes one sync (a counting remote, or the database's status), and that a failing write still returns its error.",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [
+        "01a2a9e9-ff33-76be-9010-f7eb9ad4caf3"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/sidedb.rs",
+        "crates/atm-review/src/sidedb/store.rs"
+      ],
+      "created_at": "2026-12-24T21:16:54Z",
+      "updated_at": "2026-12-24T21:16:54Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T21:16:54Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2a9e9-ff33-76be-9010-f7ed5b4e9cfd",
+      "number": 1274,
+      "name": "The server's sidedb handles sync only when atm asks",
+      "type": "feature",
+      "status": "todo",
+      "description": "From [ATM-1271](docs/sidedb-0.7-spike.md#what-atm-should-adopt-as-tasks), task 4, and Hakan's note on SDB-IN-16: atm syncs when needed; a CLI call or another process syncing reaches the server as a change anyway.\n\n## Change\n- atm's server (`atm service`) opens each project's sidedb handles with `SyncControl::Manual` (`repo.database_with(name).sync(SyncControl::Manual).build()`): no request and no followed feed waits on a push.\n- The server syncs each project on its interval itself (`sync()`, which syncs when due), on a thread of its own, and stops with the server.\n- The CLI's handles stay on sidedb's schedule, so a command run with no server running still has its writes pushed.\n- The sync line (ATM-1215, ATM-1228) reads the same status; a failed sync is told as now.\n\n## Tests\nThe store's unit tests on how a handle is opened (manual for the server, scheduled for the CLI); an integration test that the server's handle pushes nothing on a write and pushes when its sync runs.",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [
+        "01a2a9e9-ff33-76be-9010-f7eb9ad4caf3"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/sidedb.rs",
+        "crates/atm-review/src/sidedb/store.rs",
+        "crates/atm-api/src/"
+      ],
+      "created_at": "2026-12-24T21:16:54Z",
+      "updated_at": "2026-12-24T21:16:54Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T21:16:54Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2a9e9-ff33-76be-9010-f7eeeb9cdce7",
+      "number": 1275,
+      "name": "A sync interval sidedb refuses is named, not dropped",
+      "type": "bugfix",
+      "status": "todo",
+      "description": "Found by [ATM-1271](docs/sidedb-0.7-spike.md#for-sidedb): atm takes any `atm.db.sync.interval` from sidedb's shortest up (`SyncInterval::parse`, 3600 s in its own test), but sidedb refuses an interval over its backoff cap, 900 s (`InvalidPolicy(\"a backoff cap of 900s is under the interval, 3600s\")`), and `SyncInterval::schedule` drops the refusal: the replica silently keeps sidedb's default.\n\n## Change\n- `SyncInterval::parse` refuses an interval sidedb would refuse, so `atm doctor` names it (as it names one too short).\n- The store says when sidedb refused a schedule, rather than dropping it.\n\n## Tests\nThe parse's table of cases (the shortest, the cap, past it), and the doctor's line.",
+      "priority": "P3",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [
+        "01a2a9e9-ff33-76be-9010-f7eb9ad4caf3"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-fs/src/sidedb.rs"
+      ],
+      "created_at": "2026-12-24T21:16:54Z",
+      "updated_at": "2026-12-24T21:16:54Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T21:16:54Z"
+        }
       ]
     }
   ]
