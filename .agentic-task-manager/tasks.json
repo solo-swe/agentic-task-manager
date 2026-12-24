@@ -31516,7 +31516,7 @@
       "number": 1242,
       "name": "The dashboard on sidedb b4h: tasks from linked worktrees paged",
       "type": "feature",
-      "status": "in_progress",
+      "status": "done",
       "description": "Part b4h of [ATM-1218](the full load gone), split from [b4f](ATM-1240): the List and the board are paged while tasks are shown from linked worktrees.\n\nToday the page merges the worktrees' copies of tasks into the main worktree's itself (the worktrees route's `shown`, ATM-724), so `dashboard.pagedViews` is false while `branches` is non-empty.\n\n## Change\n- atm serves the tasks route's views with the linked worktrees' copies already merged, by the same rule (ATM-724: the copy that got furthest). It filters, counts, orders and pages the merged views, and the tally counts them the same way.\n- The page stops merging for the List and the board, and its `branches` fallback in `pagedViews` goes.\n\n## Done when\nUnit tests cover the merged, paged views on both stores. An e2e spec with a linked worktree pages the List and the board, counting the tasks asked for.\n",
       "priority": "P1",
       "labels": [
@@ -31529,7 +31529,7 @@
         "crates/atm-lib/src/query.rs"
       ],
       "created_at": "2026-12-24T06:31:52Z",
-      "updated_at": "2026-12-24T06:53:55Z",
+      "updated_at": "2026-12-24T07:11:34Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31551,10 +31551,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T06:53:55Z"
-      }
+      "commit": "89effd297eaa28e6c9e4d7ae84127a365dc856b6",
+      "review": "batch",
+      "completed_at": "2026-12-24T07:11:34Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T07:11:34Z",
+          "kind": "review",
+          "text": "The tasks route and the tally merge each linked worktree’s shown copies (API 4.1, derived.from_worktree), so the board and List stay paged with worktrees. Check the branch chip reads from_worktree, the copies’ sprint and readiness in filters and counts, and the archive and inbox left unmerged.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     }
   ]
 }
