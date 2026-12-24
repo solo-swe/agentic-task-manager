@@ -30617,7 +30617,7 @@
       "description": "From [ATM-1226](docs/sidedb-0.5-spike.md), answering SDB-IN-12: the sync line (ATM-1215) moves when sidedb's feed tells of a failed sync and of the next one that works, rather than at the next change.\n\n## Change\n- Where atm follows a project's change feed (the subscription the dashboard's long poll and the app's events come from), sidedb's `Update::SyncFailed` and `Update::SyncRecovered` tell the page as a change does, so it reads the sync route again.\n- A follower that starts after a recovery isn't told it (sidedb tells the feed that reported the failure): the sync route's answer from `status()` covers it, as now.\n- The JSON store has no sync and tells nothing.\n\n## Done when\nUnit tests of the subscription on a fake feed (a failure, then a recovery, each telling once); the app's and the server's paths tell the page; an e2e spec shows the line going offline and back.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a597-e353-7390-950f-f4319af72f0f"
       ],
@@ -30627,7 +30627,7 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-24T01:08:58Z",
-      "updated_at": "2026-12-24T03:10:21Z",
+      "updated_at": "2026-12-24T03:25:01Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30648,10 +30648,22 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T03:10:21Z"
-      }
+      "commit": "410dc7800380a28cc35ea3e691d37c7b8b48e7ae",
+      "completed_at": "2026-12-24T03:25:01Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T03:25:01Z",
+          "kind": "review",
+          "text": "The feed already told on every update, so a failing sync told the page every 250 ms (each follow round opens a new feed, and sidedb reports the failure to each). Now SyncAlarm tells a failure once and its recovery once. Integration test on real git, unit test of the rule, e2e of the sync line moving on a change.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a598-1aee-717f-9137-8b75567c7555",
