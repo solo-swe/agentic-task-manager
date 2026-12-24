@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { test as base, expect, type Page, type Route } from '@playwright/test';
-import { API_VERSION, type CommitLocation, type SyncStatus } from '../../../.generated/dashboard/api';
+import { API_VERSION, type CommitLocation, type FieldClash, type SyncStatus } from '../../../.generated/dashboard/api';
 import { compmdVersion } from '../../build/compmd';
 import type { KeptTabs } from '../../src/lib/api/shell';
 import type { FilterGroup } from '../../src/lib/filters';
@@ -40,6 +40,8 @@ const V1_TALLY = /\/api\/v1\/projects\/([^/]+)\/tally(\?.*)?$/;
 const V1_TASK = /\/api\/v1\/projects\/([^/]+)\/tasks\/([^/?]+)(\?.*)?$/;
 const V1_GRAPH = /\/api\/v1\/projects\/([^/]+)\/graph$/;
 const V1_WORK = /\/api\/v1\/projects\/([^/]+)\/work$/;
+const V1_CLASHES = /\/api\/v1\/projects\/([^/]+)\/clashes$/;
+const SETTLEMENTS = /\/api\/v2\/workspaces\/[^/]+\/projects\/[^/]+\/settlements$/;
 /** A project's timeline (ATM-816) */
 const V1_TIMELINE = /\/api\/v1\/projects\/([^/]+)\/timeline(\?.*)?$/;
 /** All projects' timeline (ATM-816, the default workspace's) */
@@ -1611,6 +1613,19 @@ export class TasksServer {
         body: JSON.stringify(this.reviewChangeAnswer.body),
       });
     });
+    await this.page.route(V1_CLASHES, (route) => {
+      const id = decodeURIComponent(V1_CLASHES.exec(route.request().url())![1]);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: this.clashesAnswer(id) });
+    });
+    await this.page.route(SETTLEMENTS, (route) => {
+      const request = route.request();
+      if (request.method() !== 'POST') return route.fallback();
+      const [status, body] = this.settle(
+        request.postDataJSON() as Record<string, unknown>,
+        request.headers()['x-atm-session'],
+      );
+      return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    });
     await this.page.route(TASK_EDIT, (route) => {
       const request = route.request();
       if (request.method() !== 'PATCH') return route.fallback();
@@ -2263,6 +2278,38 @@ export class TasksServer {
     return this;
   }
 
+  /** The default project's clashes, as its clashes route answers (ATM-1233): none, as for files, unless a test sets
+   * some with `clashing` (atm's own are tested by atm-db, atm-lib and serve.test.mjs) */
+  private clashList: FieldClash[] = [];
+  /** Each settlement the page sent, its body and session token */
+  settlements: { body: Record<string, unknown>; session: string | undefined }[] = [];
+  /** The clashes as they are once someone settled meanwhile: the next settlement is refused (409) and they are these */
+  settledMeanwhile: FieldClash[] | null = null;
+
+  /** Answer the default project's clashes route with `clashes` from now on */
+  clashing(clashes: FieldClash[]) {
+    this.clashList = clashes;
+    return this;
+  }
+
+  /** The clashes route's answer for `project`: the default project's, none for another */
+  private clashesAnswer(project: string): string {
+    return JSON.stringify({ clashes: project === this.projectId ? this.clashList : [] });
+  }
+
+  /** A settlement as atm answers it: the clash gone and the clashes left, or refused as atm refuses it */
+  private settle(body: Record<string, unknown>, session: string | undefined): [number, unknown] {
+    this.settlements.push({ body, session });
+    if (this.settledMeanwhile) {
+      this.clashList = this.settledMeanwhile;
+      this.settledMeanwhile = null;
+      return [409, { error: `the clash ${String(body.clash)} changed or was settled since: look at it again` }];
+    }
+    if (!this.clashList.some((c) => c.id === body.clash)) return [409, { error: 'settled already' }];
+    this.clashList = this.clashList.filter((c) => c.id !== body.clash);
+    return [200, { clashes: this.clashList }];
+  }
+
   /** The graph route's answer for `project` (ATM-1224): of the views the tasks route serves, and the archive's; null
    * for a project or body atm refuses */
   private graphAnswer(project: string, as: typeof asGraph = asGraph): string | null {
@@ -2466,6 +2513,14 @@ export class TasksServer {
       case 'project_graph': {
         const answer = this.graphAnswer(project);
         return answer === null ? unknown : { ok: views(answer) };
+      }
+      case 'project_clashes':
+        return { ok: views(this.clashesAnswer(project)) };
+      case 'settle_clash': {
+        const [status, answer] = this.settle(args.settlement as Record<string, unknown>, undefined);
+        return status === 200
+          ? { ok: views(JSON.stringify(answer)) }
+          : { error: { kind: 'conflict', message: (answer as { error: string }).error } };
       }
       case 'project_work': {
         const answer = this.workAnswer(project);

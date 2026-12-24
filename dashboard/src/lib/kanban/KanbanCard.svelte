@@ -12,6 +12,7 @@
   import { REVIEW_STATE_LABELS } from '../review';
   import { priorityOf } from '../vocab';
   import BranchChip from '../ui/BranchChip.svelte';
+  import ClashChip from '../ui/ClashChip.svelte';
   import CardChips from '../ui/CardChips.svelte';
   import SprintBadge from '../ui/SprintBadge.svelte';
   import StageChip from '../ui/StageChip.svelte';
@@ -57,6 +58,7 @@
     <StageChip {task} />
     <WorkPlaceChip {task} />
     {#if mark}<span class="badge conversation-mark" data-mark={mark}>{CONVERSATION_MARKS[mark]}</span>{/if}
+    <ClashChip {task} />
     {#if reviewed && kind === 'review' && task.review_state && task.review_state !== 'waiting'}
       <span class="badge review-state-chip" data-review-state={task.review_state}
         >{REVIEW_STATE_LABELS[task.review_state] ?? task.review_state}</span

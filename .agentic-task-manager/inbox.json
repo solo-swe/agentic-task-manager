@@ -1,7 +1,7 @@
 {
   "meta": {
     "collection": "inbox",
-    "next_number": 77,
+    "next_number": 78,
     "format": 2,
     "key": "ATM"
   },
@@ -770,6 +770,18 @@
       "updated_at": "2026-12-23T02:47:19Z",
       "created_by": "Hakan Serce",
       "updated_by": "Hakan Serce"
+    },
+    {
+      "id": "01a2a603-b712-7372-aad9-2b716cc0f620",
+      "number": 77,
+      "name": "**`atm review round` hangs when the new round's range has another history than the review's first round** (atm 0.52.0, Linux, 2026-12-24)",
+      "status": "created",
+      "description": "**`atm review round` hangs when the new round's range has another history than the review's first round** (atm 0.52.0, Linux, 2026-12-24)\n\nWhat happened, in CompMD, on CR-601 (task CMD-839):\n\n- Round 1 was `8c892481..9be82bf2`: commits made by `git subtree split`, which share no history with `main`. It was approved.\n- The task also had a commit on `main`, `a745574b`, from `atm vcs commit`. So `atm task state CMD-839 done` refused: \"CMD-839's approval in CR-601 is stale: a commit landed on it since. Add a round (atm review round CR-601 …)\".\n- `atm review round CR-601 --range 4aba705e..a745574b --note-file <file>` never ended. Run twice: stopped after more than 2 minutes, then by a 45-second limit. Nothing was printed and no round was recorded. With `--dry-run` it answers at once.\n\nWhat the processes showed, the first time: atm waiting (`futex_do_wait`), no CPU used, with one child, `git patch-id --stable`, about 6 seconds younger than atm, sleeping and with no CPU used either.\n\nNot known: the cause. Two guesses, neither tested: the pipes to `git patch-id` block each other on a large diff (the range has `tasks.json`, 1 MB), or its input is never closed. That the two histories are unrelated may have nothing to do with it.\n\n`atm review create` with the same range and task worked at once (CR-603), which is how we went on.\n\nTwo things to look at:\n\n1. The hang itself, and a time limit or a message when git doesn't answer.\n2. The stale approval: CR-601 was opened after `a745574b` was committed, so no commit \"landed since\". The review only didn't contain it. Should atm say that when the review is opened, or word the refusal so?",
+      "created_at": "2026-12-24T03:06:31Z",
+      "updated_at": "2026-12-24T03:06:31Z",
+      "created_by": "claude:e2b81b5b",
+      "updated_by": "claude:e2b81b5b",
+      "from_project": "CMD"
     }
   ]
 }

@@ -5,7 +5,7 @@
 // its conversation (§4.1, ATM-1172), `POST …/tasks/<key>/comments` and a thread's resolution, the app's
 // `comment_on_task` and `resolve_task_thread`. atm decides who may do each (a person adds to the inbox and restores).
 // The requests are atm's own types (ATM-1195), written from atm-lib's by `cargo make types`.
-import type { CommentRequest, NewTask, StatusMove, TaskEditRequest } from '$generated/api';
+import type { ClashSettlement, CommentRequest, NewTask, StatusMove, TaskEditRequest } from '$generated/api';
 import { send, type ChangeResult } from './review-changes';
 
 const task = (key: string) => `/${encodeURIComponent(key)}`;
@@ -58,6 +58,18 @@ export function commentOnTask(project: string, key: string, comment: CommentRequ
     body: comment,
     command: 'comment_on_task',
     args: { key, comment },
+  });
+}
+
+/** A clash settled (ATM-1219): its field takes the value, or is unset without one; answered with the clashes left */
+export function settleClash(project: string, settlement: ClashSettlement): Promise<ChangeResult> {
+  return send(project, {
+    method: 'POST',
+    area: 'settlements',
+    resource: '',
+    body: settlement,
+    command: 'settle_clash',
+    args: { settlement },
   });
 }
 

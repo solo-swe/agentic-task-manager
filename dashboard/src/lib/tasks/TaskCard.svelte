@@ -16,6 +16,7 @@
   import { noteKindLabel } from '../notes';
   import { statusLabel } from '../vocab';
   import BranchChip from '../ui/BranchChip.svelte';
+  import ClashChip from '../ui/ClashChip.svelte';
   import CardChips from '../ui/CardChips.svelte';
   import SprintBadge from '../ui/SprintBadge.svelte';
   import StageChip from '../ui/StageChip.svelte';
@@ -61,6 +62,7 @@
       <StageChip {task} />
       <WorkPlaceChip {task} />
       {#if mark}<span class="badge conversation-mark" data-mark={mark}>{CONVERSATION_MARKS[mark]}</span>{/if}
+      <ClashChip {task} />
       <BranchChip {task} />
       {#if deps.length}
         <span class="deps-label">needs:</span>

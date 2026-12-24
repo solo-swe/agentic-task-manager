@@ -24,6 +24,7 @@
   import RepoRef from '../ui/RepoRef.svelte';
   import ReviewLink from './ReviewLink.svelte';
   import BranchChip from '../ui/BranchChip.svelte';
+  import ClashPanel from './ClashPanel.svelte';
   import ComponentChips from '../ui/ComponentChips.svelte';
   import LabelChips from '../ui/LabelChips.svelte';
   import CompMd from '../documents/CompMd.svelte';
@@ -357,6 +358,7 @@
   <BranchChip {task} />
   <LabelChips {task} />
 </div>
+<ClashPanel {task} />
 {#if editing}
   <TaskEditor
     {task}

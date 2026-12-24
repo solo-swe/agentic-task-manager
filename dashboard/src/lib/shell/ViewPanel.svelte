@@ -7,6 +7,7 @@
   import { customization, keepTab as keep } from '../customization.svelte';
   import { inboxBadge, inboxQuestions, reviewsWaiting } from '../projects';
   import { dashboard } from '../state.svelte';
+  import { clashSource } from '../clash-source.svelte';
   import AgentsTab from '../agents/AgentsTab.svelte';
   import DepGraph from '../graph/DepGraph.svelte';
   import KanbanBoard from '../kanban/KanbanBoard.svelte';
@@ -47,6 +48,12 @@
   // The address is the source of truth (FR-2.2): selecting a tab writes it, back/forward and links read it
   // (state.svelte.ts onNavigate)
   const selectView = (next: ViewId) => next !== view && dashboard.selectTab(next);
+
+  // The project's clashes for the cards and the details (ATM-1233), asked again with each change atm tells of
+  $effect(() => {
+    void dashboard.loadedAt;
+    if (dashboard.loaded) void clashSource.show(dashboard.projectId);
+  });
 </script>
 
 <div class="graph-section" id="graph-section">

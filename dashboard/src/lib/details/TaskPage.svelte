@@ -8,6 +8,7 @@
   import { dashboard } from '../state.svelte';
   import TaskDetails from './TaskDetails.svelte';
   import { DetailSource } from '../detail-source.svelte';
+  import { clashSource } from '../clash-source.svelte';
 
   let { reference }: { reference: string } = $props();
 
@@ -17,6 +18,8 @@
   $effect(() => {
     void dashboard.loadedAt;
     void shown.show(dashboard.loaded ? dashboard.projectId : null, reference, dashboard.collection);
+    // Its clashes too (ATM-1233)
+    if (dashboard.loaded) void clashSource.show(dashboard.projectId);
   });
   const task = $derived(shown.current?.task);
   const archived = $derived(task?.derived?.archived === true);

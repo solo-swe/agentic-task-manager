@@ -45,7 +45,7 @@ export async function token(): Promise<string | null> {
  * items among them, ATM-1171, ATM-1182), and its command with the arguments past workspace and project */
 export interface Change {
   method: 'POST' | 'PATCH' | 'PUT' | 'DELETE';
-  area?: 'reviews' | 'tasks';
+  area?: 'reviews' | 'tasks' | 'settlements';
   resource: string;
   body: unknown;
   command: string;
@@ -56,6 +56,7 @@ export interface Change {
 const AREA_NAMES: Record<NonNullable<Change['area']>, string> = {
   reviews: 'a review',
   tasks: 'a task',
+  settlements: 'a clash',
 };
 
 /** `.` or `..` as an ID in a change's path (ATM-676, audit D7): the URL parser works it out, so the write would go to

@@ -109,6 +109,11 @@ export function workUrl(project: string): string {
   return projectRoute(project, 'work');
 }
 
+/** A project's tasks' clashes for a person to settle (GET …/projects/<id>/clashes, ATM-1219) */
+export function clashesUrl(project: string): string {
+  return projectRoute(project, 'clashes');
+}
+
 /** One task of a project by any reference, with the tasks it links (GET …/projects/<id>/tasks/<key>, ATM-1222): its
  * inbox's with `collection` inbox, as the tasks route's */
 export function taskUrl(project: string, key: string, collection: Collection = 'tasks'): string {
@@ -331,7 +336,7 @@ export async function request<T>(
 export function projectChangeUrl(
   workspace: string,
   project: string,
-  area: 'reviews' | 'tasks',
+  area: 'reviews' | 'tasks' | 'settlements',
   resource: string,
 ): string {
   return `/api/v2/workspaces/${encodeURIComponent(workspace)}/projects/${encodeURIComponent(project)}/${area}${resource}`;

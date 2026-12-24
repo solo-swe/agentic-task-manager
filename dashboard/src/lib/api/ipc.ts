@@ -139,6 +139,9 @@ function projectCall(workspace: string, project: string, route: string[], query:
     case 'work':
       // Its agent work as the Agents tab draws it (ATM-1231)
       return { command: 'project_work', args: at };
+    case 'clashes':
+      // Its tasks' clashes for a person to settle (ATM-1219)
+      return { command: 'project_clashes', args: at };
     case 'tally':
       // Its tasks counted and the values its filters offer (ATM-1221)
       return { command: 'project_tally', args: { ...at, collection: query.get('collection') || null } };

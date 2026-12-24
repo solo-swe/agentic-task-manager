@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { addInboxItem, commentOnTask, editTask, moveItem, resolveThread } from '../../src/lib/api/task-edits';
+import {
+  addInboxItem,
+  commentOnTask,
+  editTask,
+  moveItem,
+  resolveThread,
+  settleClash,
+} from '../../src/lib/api/task-edits';
 
 // A task's edit (lib/api/task-edits.ts, ATM-1171) alone: the changes' transport (review-changes' send) is faked,
 // recording what it was asked and answering what the test says
@@ -77,6 +84,32 @@ describe('the inbox’s changes', () => {
   it('answers what the transport answered, a refusal too', async () => {
     fakes.answer = { ok: false, message: 'only a discarded item is restored' };
     expect(await moveItem('p1', 'IN-1', { status: 'created' })).toEqual(fakes.answer);
+  });
+});
+
+// ATM-1233: a clash settled from the details
+describe('settleClash', () => {
+  it('is the settlements’ POST and the app’s settle_clash with the same settlement', async () => {
+    const settlement = { clash: 'x.name.1:2+3:4', value: 'agreed' };
+    await settleClash('p1', settlement);
+    expect(fakes.sent).toEqual([
+      [
+        'p1',
+        {
+          method: 'POST',
+          area: 'settlements',
+          resource: '',
+          body: settlement,
+          command: 'settle_clash',
+          args: { settlement },
+        },
+      ],
+    ]);
+  });
+
+  it('answers what the transport answered, a refusal too', async () => {
+    fakes.answer = { ok: false, message: 'the clash changed or was settled since' };
+    expect(await settleClash('p1', { clash: 'c1' })).toEqual(fakes.answer);
   });
 });
 
