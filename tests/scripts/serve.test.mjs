@@ -3505,3 +3505,83 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
     });
   }
 });
+
+// A page's views on sidedb, worked out from the page's tasks and those they name alone (ATM-1255), are the files'
+// views, worked out from the whole list: readiness, what a task waits for, the tasks pointing at it, those it links,
+// its sprint
+describe('a page from its tasks alone (ATM-1255)', () => {
+  test('the same views on sidedb as on files', async () => {
+    const shown = {};
+    for (const [store, config] of [
+      ['sidedb', 'store = sidedb\nvcs = git\nreviews = folder\n'],
+      ['files', 'vcs = git\nreviews = folder\n'],
+    ]) {
+      const atm = atmIn(home());
+      const root = makeProject({
+        files: {
+          '.agentic-task-manager/config': config,
+          'meta.json': { project: 'Page', key: 'PGE', review: 'none', sprints: [{ id: 'S1', state: 'active' }] },
+        },
+        git: true,
+      });
+      cleanups.push(() => removeDir(root));
+      assert.equal(atm(['db', 'init', '--meta-file', 'meta.json'], root).code, 0);
+      for (const name of ['One', 'Two', 'Three', 'Four', 'Five']) {
+        const added = atm(['task', 'add', '--name', name, '--type', 'feature', '--sprint', 'S1'], root);
+        assert.equal(added.code, 0, added.stderr);
+      }
+      for (const edit of [
+        ['PGE-2', '--add-dep', 'PGE-1'],
+        ['PGE-3', '--add-dep', 'PGE-2', '--add-related', 'PGE-1'],
+        ['PGE-5', '--add-dep', 'PGE-4'],
+      ]) {
+        const edited = atm(['task', 'edit', ...edit], root);
+        assert.equal(edited.code, 0, edited.stderr);
+      }
+      assert.equal(atm(['task', 'state', 'PGE-1', 'in_progress'], root).code, 0);
+      assert.equal(atm(['task', 'state', 'PGE-4', 'in_progress'], root).code, 0);
+      assert.equal(atm(['task', 'state', 'PGE-4', 'done', '--note', 'Done'], root).code, 0);
+      const port = ports();
+      assert.equal(atm(['service', '--port', String(port)], root).code, 0);
+      try {
+        const listed = await (await fetch(`http://localhost:${port}/api/projects`)).json();
+        const tasksUrl = `http://localhost:${port}/api/v1/projects/${listed.projects[0].id}/tasks`;
+        const views = async (query) => {
+          const body = await (await fetch(`${tasksUrl}?${query}`)).json();
+          const all = await (await fetch(`${tasksUrl}?sort=key`)).json();
+          const keyOf = new Map(all.tasks.map((v) => [v.task.id, v.task.key]));
+          const keys = (ids) => (ids ?? []).map((id) => keyOf.get(id) ?? id);
+          return [
+            body.total,
+            body.tasks.map((v) => ({
+              key: v.task.key,
+              ready: v.derived.ready,
+              waiting_for: keys(v.derived.waiting_for),
+              required_by: keys(v.derived.required_by),
+              related_by: keys(v.derived.related_by),
+              linked: (v.derived.linked ?? []).map((l) => l.key),
+              sprint: v.derived.sprint,
+            })),
+          ];
+        };
+        shown[store] = {
+          key: await views('sort=key&limit=5'),
+          board: await views('sort=ready_first&status=todo&limit=2'),
+          cut: await views('sort=key&offset=2&limit=2&sprint=S1'),
+        };
+      } finally {
+        atm(['service', 'stop'], root);
+      }
+    }
+    assert.deepEqual(shown.sidedb, shown.files);
+    // What the files say, so the comparison compares something
+    const [, byKey] = shown.files.key;
+    const of = (key) => byKey.find((v) => v.key === key);
+    assert.deepEqual(of('PGE-1').required_by, ['PGE-2']);
+    assert.deepEqual(of('PGE-1').related_by, ['PGE-3']);
+    assert.deepEqual(of('PGE-2').waiting_for, ['PGE-1']);
+    assert.deepEqual([of('PGE-5').ready, of('PGE-5').sprint], [true, 'S1']);
+    assert.deepEqual(of('PGE-3').linked, ['PGE-2', 'PGE-1']);
+    assert.deepEqual(shown.files.board, [3, [{ ...of('PGE-5') }, { ...of('PGE-2') }]]);
+  });
+});

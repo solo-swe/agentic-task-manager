@@ -67,6 +67,9 @@ struct DerivedData {
         crate::TaskIdPage,
         std::sync::Arc<std::sync::Mutex<Vec<crate::TaskPageQuery>>>,
     )>,
+    /// Whether it answers the lazy reads ([`Store::settings_record`], [`Store::read_tasks`], [`Store::tasks_naming`],
+    /// ATM-1254) from what it holds, as a store reading a task alone would; it doesn't, unless a test plays one
+    lazy: bool,
 }
 
 /// How many times each part of a memory store was written since it was made.
@@ -225,6 +228,14 @@ impl MemoryStore {
         asked: std::sync::Arc<std::sync::Mutex<Vec<crate::TaskPageQuery>>>,
     ) -> Self {
         self.derived.page = Some((answer, asked));
+        self
+    }
+
+    /// The same store, answering the lazy reads from what it holds, as a store that reads a task alone would (the sidedb
+    /// store, ATM-1254).
+    #[must_use]
+    pub fn reading_lazily(mut self) -> Self {
+        self.derived.lazy = true;
         self
     }
 
@@ -468,6 +479,42 @@ impl Store for MemoryStore {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(query.clone());
         Some(Ok(answer.clone()))
+    }
+
+    fn settings_record(&self) -> Option<Result<ProjectRecord>> {
+        self.derived
+            .lazy
+            .then(|| Ok(self.record.with_tasks(Vec::new())))
+    }
+
+    fn read_tasks(&self, ids: &[TaskId]) -> Option<Result<Vec<Task>>> {
+        self.derived.lazy.then(|| {
+            Ok(self
+                .record
+                .tasks()
+                .iter()
+                .filter(|t| t.id().is_some_and(|id| ids.contains(id)))
+                .cloned()
+                .collect())
+        })
+    }
+
+    fn tasks_naming(&self, id: &TaskId) -> Option<Result<Vec<Task>>> {
+        let names = |t: &Task| {
+            t.dependencies()
+                .chain(t.related())
+                .chain(t.duplicate_of())
+                .any(|r| r == id)
+        };
+        self.derived.lazy.then(|| {
+            Ok(self
+                .record
+                .tasks()
+                .iter()
+                .filter(|t| names(t))
+                .cloned()
+                .collect())
+        })
     }
 
     fn sprint_counts(

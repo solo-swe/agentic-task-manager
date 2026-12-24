@@ -235,9 +235,15 @@ impl Store for StoreView {
         Some(ready.map(|ids| ids.into_iter().filter(|id| self.holds(id)).collect()))
     }
 
-    /// The store's search (its index, where it keeps one), keeping this collection's tasks
+    /// The store's search (its index, where it keeps one), keeping this collection's tasks: those found read by ID where
+    /// the store reads lazily (ATM-1255), so no copy of its data is made for it
     fn search(&self, text: &SearchText) -> Result<Vec<TaskId>> {
         let found = self.base().search(text)?;
+        if let Some(read) = self.read_tasks(&found) {
+            let own: std::collections::HashSet<TaskId> =
+                read?.into_iter().filter_map(|t| t.id().cloned()).collect();
+            return Ok(found.into_iter().filter(|id| own.contains(id)).collect());
+        }
         Ok(found.into_iter().filter(|id| self.holds(id)).collect())
     }
 

@@ -656,11 +656,16 @@ fn element_filter<T>(
 
 /// The page of the working tasks the filters keep, from the store's index (ATM-1252), when every filter given is one a
 /// store answers and the store answers it ([`atm_db::Store::task_page`]); none to page them in memory. The sprints
-/// named are checked as in memory (an unknown one is refused).
+/// named are checked as in memory (an unknown one is refused), against `sprints` (a migrated project's vocabulary, read
+/// without its tasks) or, with none, the sprints the views count.
 ///
 /// # Errors
 /// An unknown sprint; the store can't be read.
-fn store_page(project: &Project, filters: &Filters) -> Result<Option<atm_db::TaskIdPage>> {
+fn store_page(
+    project: &Project,
+    filters: &Filters,
+    sprints: Option<&Vocabulary>,
+) -> Result<Option<atm_db::TaskIdPage>> {
     let in_memory_only = filters.archived
         || !given(&filters.release).is_empty()
         || !given(&filters.stage).is_empty()
@@ -685,9 +690,12 @@ fn store_page(project: &Project, filters: &Filters) -> Result<Option<atm_db::Tas
     let sprints = if named.is_empty() && !filters.backlog {
         None
     } else {
-        let planned = crate::sprints::planned_vocabulary(project)?;
+        let sprints = match sprints {
+            Some(vocab) => sprint_names(vocab, &named)?,
+            None => sprint_names(&crate::sprints::planned_vocabulary(project)?, &named)?,
+        };
         Some(atm_db::SprintFilter {
-            sprints: sprint_names(&planned, &named)?,
+            sprints,
             backlog: filters.backlog,
         })
     };
@@ -742,7 +750,7 @@ fn page_tasks<'p>(
 ) -> Result<(Vec<&'p Task>, ListCount, crate::tally::KindCounts)> {
     let store = project.store();
     let answered = if copies.is_empty() {
-        store_page(project, filters)?
+        store_page(project, filters, None)?
     } else {
         None
     };
@@ -785,37 +793,33 @@ pub(crate) fn page_of(
     filters: &Filters,
     copies: &[ShownCopy],
 ) -> Result<TaskViewPage> {
+    if copies.is_empty()
+        && let Some(page) = lazy_page(project, filters)?
+    {
+        return Ok(page);
+    }
     let store = project.store();
     let vocab = store.vocabulary()?;
     let tasks = store.list_tasks()?;
     let ready = ready_among(project, copies)?;
     let archived = |id: &TaskId| archived_task(store, id);
-    // A task a tolerant read found wrong (T-377) says so; what its broken fields would decide isn't decided
-    let troubled = if filters.archived {
-        std::collections::HashMap::new()
-    } else {
-        store.problems()?.tasks
-    };
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
-    let mut lookup = crate::foreign::Lookup::of(project);
-    let statuses = ReviewStatuses::of(project);
     // The sprint each task is in, as the sprints served with the tasks count them (ATM-720): phases too, unmigrated
     let sprints = crate::sprints::task_sprints(project)?;
     let links = crate::tasks::Backlinks::of(&tasks);
     let record = store.record()?;
-    let targets = LinkTargets::of(project, &tasks)?;
-    // What each inbox item became: the tasks whose `from` names it by its item ID (`IN-<n>`), which names an item of
-    // the inbox and nothing else
-    let made = if project.collection() == Collection::Inbox {
-        Some(crate::inbox::made_from(project)?)
-    } else {
-        None
-    };
+    let mut context = PageContext::of(
+        project,
+        filters,
+        vocab,
+        record,
+        LinkTargets::of(store, record, vocab, &tasks),
+    )?;
     // Counted, then ordered and cut to the page (ATM-1220): only the page's tasks are worked out below
     let (matching, total, kinds) = page_tasks(project, filters, copies, &ready)?;
     // Where their commits are, read for all of them at once (ATM-1165): three git runs, whatever their number
-    let mut locations = crate::commit_location::commit_locations(project, &matching);
+    context.locations = crate::commit_location::commit_locations(project, &matching);
     let mut views = Vec::new();
     for t in matching {
         // A linked working copy's: as it was worked out there, saying where it is from
@@ -823,9 +827,7 @@ pub(crate) fn page_of(
             views.push(copy.shown());
             continue;
         }
-        let kind = t.kind(vocab);
-        let problems = t.id().and_then(|id| troubled.get(id.as_str()));
-        let waiting_for: Vec<TaskReference> = if kind == Some(Kind::Todo) {
+        let waiting_for: Vec<TaskReference> = if t.kind(vocab) == Some(Kind::Todo) {
             unfinished_dependencies(vocab, &tasks, t, &archived, &foreign)?
                 .into_iter()
                 .map(|(d, _)| d)
@@ -833,10 +835,92 @@ pub(crate) fn page_of(
         } else {
             Vec::new()
         };
-        let place = t.id().and_then(|id| sprints.get(id));
-        let is_ready = t.id().is_some_and(|id| ready.contains(id)) && problems.is_none();
+        let facts = TaskFacts {
+            ready: t.id().is_some_and(|id| ready.contains(id)),
+            place: t.id().and_then(|id| sprints.get(id)).cloned(),
+            required_by: links.required_by(t),
+            related_by: links.related_by(t),
+            duplicated_by: links.duplicated_by(t),
+            waiting_for,
+        };
+        views.push(context.view_of(t, facts)?);
+    }
+    Ok(TaskViewPage {
+        tasks: views,
+        total,
+        kinds,
+    })
+}
+
+/// What a page's view of a task derives from the other tasks, however the page read them: from the whole list, or from
+/// the tasks the page's name and those naming them (ATM-1255).
+struct TaskFacts {
+    /// Ready by the loop's rule (a task a tolerant read found wrong never is: [`PageContext::view_of`])
+    ready: bool,
+    place: Option<crate::sprints::TaskSprint>,
+    required_by: Vec<TaskId>,
+    related_by: Vec<TaskId>,
+    duplicated_by: Vec<TaskId>,
+    waiting_for: Vec<TaskReference>,
+}
+
+/// What every view of a page reads: the project, its settings and vocabulary, its reviews, what a tolerant read found
+/// wrong, what each inbox item became, the tasks a view's links name, and where the page's commits are.
+struct PageContext<'p> {
+    project: &'p Project,
+    archived: bool,
+    vocab: &'p Vocabulary,
+    record: &'p atm_common::ProjectRecord,
+    statuses: ReviewStatuses,
+    troubled: HashMap<String, Vec<String>>,
+    made: Option<std::collections::BTreeMap<u64, Vec<atm_common::TaskHandle>>>,
+    targets: LinkTargets<'p>,
+    lookup: crate::foreign::Lookup<'p>,
+    locations: HashMap<TaskId, crate::commit_location::CommitLocation>,
+}
+
+impl<'p> PageContext<'p> {
+    fn of(
+        project: &'p Project,
+        filters: &Filters,
+        vocab: &'p Vocabulary,
+        record: &'p atm_common::ProjectRecord,
+        targets: LinkTargets<'p>,
+    ) -> Result<Self> {
+        Ok(Self {
+            project,
+            archived: filters.archived,
+            vocab,
+            record,
+            statuses: ReviewStatuses::of(project),
+            // A task a tolerant read found wrong (T-377) says so; what its broken fields would decide isn't decided
+            troubled: if filters.archived {
+                HashMap::new()
+            } else {
+                project.store().problems()?.tasks
+            },
+            // What each inbox item became: the tasks whose `from` names it by its item ID (`IN-<n>`), which names an
+            // item of the inbox and nothing else
+            made: if project.collection() == Collection::Inbox {
+                Some(crate::inbox::made_from(project)?)
+            } else {
+                None
+            },
+            targets,
+            lookup: crate::foreign::Lookup::of(project),
+            locations: HashMap::new(),
+        })
+    }
+
+    /// Task `t`'s view, from what the page read of the other tasks.
+    fn view_of(&mut self, t: &Task, facts: TaskFacts) -> Result<TaskView> {
+        let vocab = self.vocab;
+        let kind = t.kind(vocab);
+        let problems = t.id().and_then(|id| self.troubled.get(id.as_str()));
+        let is_ready = facts.ready && problems.is_none();
+        let place = facts.place.as_ref();
         // Where each of its code reviews stands (ATM-621), so its badge says so from the first load
-        let review_statuses = statuses.of_task(t);
+        let review_statuses = self.statuses.of_task(t);
         // Who it waits on, whether it needs the user, whether agent work is left, and the review it waits on
         // (ATM-717): atm's one rule, so no front end works them out
         let answer = crate::waiting::of(
@@ -844,24 +928,24 @@ pub(crate) fn page_of(
             t,
             crate::waiting::Context {
                 ready: is_ready,
-                waiting_for: &waiting_for,
+                waiting_for: &facts.waiting_for,
                 in_scope: crate::waiting::in_active_scope(vocab, t),
             },
         );
         let mut derived = DerivedFacts {
             kind,
-            work: crate::work::work_of(vocab, t, project.now()),
+            work: crate::work::work_of(vocab, t, self.project.now()),
             sprint: place.map(|p| p.sprint.clone()),
             carried: place.map_or(0, |p| p.carried),
             in_closed_sprint: place.is_some_and(|p| p.closed)
                 && !matches!(kind, Some(Kind::Done | Kind::Skipped)),
             resolution: task_resolution(vocab, t),
-            required_by: links.required_by(t),
-            related_by: links.related_by(t),
-            duplicated_by: links.duplicated_by(t),
+            required_by: facts.required_by,
+            related_by: facts.related_by,
+            duplicated_by: facts.duplicated_by,
             linked: Vec::new(),
-            made_into: match &made {
-                Some(made) => crate::inbox::made_into(project, t, made)?,
+            made_into: match &self.made {
+                Some(made) => crate::inbox::made_into(self.project, t, made)?,
                 None => None,
             },
             ready: is_ready,
@@ -871,29 +955,135 @@ pub(crate) fn page_of(
             effective_review: vocab.effective_review(t),
             effective_release: vocab.effective_release(t).cloned(),
             stage: task_stage(vocab, t),
-            commit_location: t.id().and_then(|id| locations.remove(id)),
-            archived: filters.archived,
+            commit_location: t.id().and_then(|id| self.locations.remove(id)),
+            archived: self.archived,
             from_worktree: None,
             // The other projects' tasks it names, so a front end shows them with only this project open
-            foreign: foreign_views(t, &mut lookup),
+            foreign: foreign_views(t, &mut self.lookup),
             review: crate::waiting::review_of(t, &review_statuses),
             waiting: answer.waiting,
             needs_you: answer.needs_you,
             agent_work: answer.agent_work,
             review_statuses,
+            waiting_for: facts.waiting_for,
+        };
+        derived.linked = self.targets.linked(t, &derived)?;
+        Ok(TaskView {
+            task: atm_common::keys::with_key(self.record, t),
+            derived,
+        })
+    }
+}
+
+/// The IDs of this project's tasks `t` names: its dependencies, related tasks and the one it duplicates.
+fn named_ids(t: &Task) -> impl Iterator<Item = &TaskId> {
+    t.dependencies()
+        .chain(t.related())
+        .chain(t.duplicate_of())
+        .filter_map(|r| match r {
+            TaskReference::Task(id) => Some(id),
+            TaskReference::Foreign(_) => None,
+        })
+}
+
+/// [`page_of`] from the page's tasks alone (ATM-1255), for a store that answers the page and reads lazily (the sidedb
+/// store's index, ATM-1252 and ATM-1254): the page's tasks read by ID, the tasks they name read by ID, and for each the
+/// tasks naming it, never the whole list. Each view's readiness and what it waits for by the loop's rule over its
+/// dependencies read so (one the store doesn't hold is missing, as the rule says; another project's is looked up
+/// there), its sprint's place from the task alone. None, to work the page out from the whole list, for: another
+/// collection than the tasks (an inbox item's views read what it became), the archive, tasks named (resolving a
+/// reference reads the record), a project without sprints (an unmigrated one's are its phases, over every task), or a
+/// store that doesn't answer.
+///
+/// # Errors
+/// An unknown sprint named; the store can't be read.
+fn lazy_page(project: &Project, filters: &Filters) -> Result<Option<TaskViewPage>> {
+    let store = project.store();
+    if project.collection() != Collection::Tasks || filters.archived || !filters.only.is_empty() {
+        return Ok(None);
+    }
+    let Some(settings) = store.settings_record().transpose()? else {
+        return Ok(None);
+    };
+    let vocab = Vocabulary::of_record(&settings)?;
+    if vocab.sprints.is_empty() {
+        return Ok(None);
+    }
+    let Some(page) = store_page(project, filters, Some(&vocab))? else {
+        return Ok(None);
+    };
+    let read = |ids: &[TaskId]| -> Result<Option<Vec<Task>>> { store.read_tasks(ids).transpose() };
+    let Some(page_tasks) = read(&page.ids)? else {
+        return Ok(None);
+    };
+    let matching: Vec<&Task> = page
+        .ids
+        .iter()
+        .filter_map(|id| page_tasks.iter().find(|t| t.id() == Some(id)))
+        .collect();
+    let mut wanted: Vec<TaskId> = Vec::new();
+    for id in matching.iter().flat_map(|t| named_ids(t)) {
+        if !wanted.contains(id) {
+            wanted.push(id.clone());
+        }
+    }
+    let named = read(&wanted)?.unwrap_or_default();
+    let mut naming: HashMap<TaskId, Vec<Task>> = HashMap::new();
+    for id in matching.iter().filter_map(|t| t.id()) {
+        naming.insert(
+            id.clone(),
+            store.tasks_naming(id).transpose()?.unwrap_or_default(),
+        );
+    }
+    // Every task read: what the rules and the views' links look up
+    let known: Vec<&Task> = page_tasks
+        .iter()
+        .chain(&named)
+        .chain(naming.values().flatten())
+        .collect();
+    let mut context = PageContext::of(
+        project,
+        filters,
+        &vocab,
+        &settings,
+        LinkTargets::of(store, &settings, &vocab, &known),
+    )?;
+    context.locations = crate::commit_location::commit_locations(project, &matching);
+    let archived = |id: &TaskId| archived_task(store, id);
+    let runtime = project.runtime();
+    let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
+    let mut views = Vec::with_capacity(matching.len());
+    for t in matching {
+        let todo = t.kind(&vocab) == Some(Kind::Todo);
+        let waiting_for: Vec<TaskReference> = if todo {
+            unfinished_dependencies(&vocab, &known, t, &archived, &foreign)?
+                .into_iter()
+                .map(|(d, _)| d)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let namers: Vec<&Task> = t
+            .id()
+            .and_then(|id| naming.get(id))
+            .map(|n| n.iter().collect())
+            .unwrap_or_default();
+        let links = crate::tasks::Backlinks::of(&namers);
+        let facts = TaskFacts {
+            ready: todo && waiting_for.is_empty(),
+            place: crate::sprints::task_sprint(&vocab, t),
+            required_by: links.required_by(t),
+            related_by: links.related_by(t),
+            duplicated_by: links.duplicated_by(t),
             waiting_for,
         };
-        derived.linked = targets.linked(t, &derived)?;
-        views.push(TaskView {
-            task: atm_common::keys::with_key(record, t),
-            derived,
-        });
+        views.push(context.view_of(t, facts)?);
     }
-    Ok(TaskViewPage {
+    Ok(Some(TaskViewPage {
         tasks: views,
-        total,
-        kinds,
-    })
+        total: page.total,
+        kinds: crate::tally::KindCounts::of_store(&page.kinds, page.without_kind),
+    }))
 }
 
 /// The project's tasks a view's links name, by ID (ATM-1239): a working task, else the archive's, looked up there
@@ -906,17 +1096,22 @@ struct LinkTargets<'p> {
 }
 
 impl<'p> LinkTargets<'p> {
-    fn of(project: &'p Project, tasks: &[&'p Task]) -> Result<Self> {
-        let store = project.store();
-        Ok(Self {
+    /// The working tasks among `tasks`, the archive's in `store`, keyed by `record` and `vocab`.
+    fn of(
+        store: &'p dyn atm_db::Store,
+        record: &'p atm_common::ProjectRecord,
+        vocab: &'p atm_common::Vocabulary,
+        tasks: &[&'p Task],
+    ) -> Self {
+        Self {
             working: tasks
                 .iter()
                 .filter_map(|t| t.id().map(|id| (id, *t)))
                 .collect(),
             store,
-            record: store.record()?,
-            vocab: store.vocabulary()?,
-        })
+            record,
+            vocab,
+        }
     }
 
     /// The tasks of this project `task` links, as [`DerivedFacts::linked`] lists them, from its facts' links read from

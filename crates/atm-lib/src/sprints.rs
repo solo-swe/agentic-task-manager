@@ -20,11 +20,11 @@ use crate::edit::{open_sprint, sprint_named};
 use crate::project::Project;
 
 mod views;
-pub(crate) use views::planned_vocabulary;
 pub use views::{
     SprintDeadline, SprintDetails, SprintProgress, SprintView, SprintViews, TaskSprint,
     sprint_views, task_sprints,
 };
+pub(crate) use views::{planned_vocabulary, task_sprint};
 
 /// The vocabulary of a collection that has sprints (ADR-019): every change to sprints, or to a task's, reads it.
 ///

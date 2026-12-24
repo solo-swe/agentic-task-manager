@@ -271,22 +271,20 @@ pub fn task_sprints(project: &Project) -> Result<HashMap<TaskId, TaskSprint>> {
         working
             .iter()
             .chain(archived)
-            .filter_map(|t| {
-                let id = t.id()?;
-                let found = vocab.sprint_of(t)?;
-                let closed = found.state() == SprintState::Closed;
-                let sprint = found.id().clone();
-                let carried = carried_through(t, sprint.as_str());
-                Some((
-                    id.clone(),
-                    TaskSprint {
-                        sprint,
-                        carried,
-                        closed,
-                    },
-                ))
-            })
+            .filter_map(|t| Some((t.id()?.clone(), task_sprint(vocab, t)?)))
             .collect()
+    })
+}
+
+/// Task `t`'s place in `vocab`'s sprints: none for a task in no sprint, or one `vocab` doesn't define. A migrated
+/// project's, read from the task alone (ATM-1255); [`task_sprints`] works out an unmigrated one's from its phases.
+pub(crate) fn task_sprint(vocab: &Vocabulary, t: &Task) -> Option<TaskSprint> {
+    let found = vocab.sprint_of(t)?;
+    let sprint = found.id().clone();
+    Some(TaskSprint {
+        carried: carried_through(t, sprint.as_str()),
+        closed: found.state() == SprintState::Closed,
+        sprint,
     })
 }
 

@@ -137,6 +137,18 @@ impl Store for MemoryStoreOpening {
         self.snapshot.task_page(query)
     }
 
+    fn settings_record(&self) -> Option<Result<ProjectRecord>> {
+        self.snapshot.settings_record()
+    }
+
+    fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Option<Result<Vec<Task>>> {
+        self.snapshot.read_tasks(ids)
+    }
+
+    fn tasks_naming(&self, id: &atm_common::TaskId) -> Option<Result<Vec<Task>>> {
+        self.snapshot.tasks_naming(id)
+    }
+
     fn sprint_counts(
         &self,
     ) -> Option<Result<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>>

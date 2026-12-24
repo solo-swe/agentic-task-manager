@@ -797,6 +797,72 @@ fn a_store_with_an_index_answers_the_page_from_the_filters() {
     assert!(asked.lock().unwrap().is_empty());
 }
 
+/// ATM-1255: a store that answers the page and reads lazily gives the same views from the page's tasks alone as the
+/// whole list gives: readiness and what a task waits for (a dependency in progress, one missing), the tasks pointing at
+/// it, those it links, its sprint's place (a closed sprint's)
+#[test]
+fn a_pages_views_from_its_tasks_alone_are_the_whole_lists() {
+    let meta =
+        json!({"sprints": [{"id": "S1", "state": "active"}, {"id": "S2", "state": "closed"}]});
+    let tasks = json!([
+        {"id": "T-1", "status": "done", "sprint": "S1"},
+        {"id": "T-2", "status": "todo", "sprint": "S1", "dependencies": ["T-1"], "related": ["T-3"]},
+        {"id": "T-3", "status": "todo", "sprint": "S2", "dependencies": ["T-4"]},
+        {"id": "T-4", "status": "in_progress"},
+        {"id": "T-5", "status": "skipped", "duplicate_of": "T-1"},
+        {"id": "T-6", "status": "todo", "dependencies": ["T-9"]}
+    ]);
+    let key_order = || {
+        filters(|f| {
+            f.page.order = Some(atm_common::task_page::TaskOrder::Key);
+        })
+    };
+    let views =
+        |p: &Project| serde_json::to_value(task_page(p, &key_order()).unwrap().tasks).unwrap();
+    let whole = views(&project_with(meta.clone(), tasks.clone(), json!([])));
+    let list = |v: Value| match v {
+        Value::Array(items) => items.into_iter().map(task).collect(),
+        other => panic!("not a list: {other}"),
+    };
+    let lazy = MemoryStore::new(
+        list(tasks),
+        Vec::new(),
+        &serde_json::from_value(meta).unwrap(),
+    )
+    .unwrap()
+    .reading_lazily()
+    // A store's own ready list, which only the whole list's views read: none here, so the views below are the whole
+    // list's only when they were worked out from the page's tasks
+    .with_ready(Vec::new())
+    .with_page(
+        atm_db::TaskIdPage {
+            ids: (1..=6).map(|n| tid(&format!("T-{n}"))).collect(),
+            total: ListCount::new(6),
+            kinds: atm_common::KindCounts::default(),
+            without_kind: ListCount::new(0),
+        },
+        std::sync::Arc::default(),
+    );
+    assert_eq!(views(&in_memory(lazy)), whole);
+    // What the whole list says of them, so the comparison compares something
+    let of = |key: &str, field: &str| {
+        whole
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["task"]["id"] == key)
+            .unwrap()["derived"][field]
+            .clone()
+    };
+    assert_eq!(of("T-2", "ready"), json!(true));
+    assert_eq!(of("T-3", "waiting_for"), json!(["T-4"]));
+    assert_eq!(of("T-3", "in_closed_sprint"), json!(true));
+    assert_eq!(of("T-1", "required_by"), json!(["T-2"]));
+    assert_eq!(of("T-1", "duplicated_by"), json!(["T-5"]));
+    assert_eq!(of("T-3", "related_by"), json!(["T-2"]));
+    assert_eq!(of("T-6", "waiting_for"), json!(["T-9"]));
+}
+
 #[test]
 fn sprints_backlog_release_and_component() {
     let p = project_with(
