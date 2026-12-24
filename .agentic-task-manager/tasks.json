@@ -31471,7 +31471,7 @@
         "dashboard/src/lib/api/remote.ts"
       ],
       "created_at": "2026-12-24T06:31:51Z",
-      "updated_at": "2026-12-24T06:49:44Z",
+      "updated_at": "2026-12-24T06:53:35Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31496,7 +31496,9 @@
       "worker": {
         "who": "claude:1e915263",
         "since": "2026-12-24T06:49:44Z"
-      }
+      },
+      "commit": "8bb0d798d572a7ed47d159ec78b2db37ba708ab2",
+      "review": "batch"
     },
     {
       "id": "01a2a6bf-b869-7599-8545-339668551edb",
