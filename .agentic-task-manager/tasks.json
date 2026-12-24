@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1220,
+    "next_number": 1223,
     "review": "async"
   },
   "tasks": [
@@ -30000,22 +30000,26 @@
     },
     {
       "id": "01a2a4fa-323d-7135-aa25-41162d26484f",
-      "name": "The dashboard on sidedb b: counts and long lists paged",
+      "name": "The dashboard on sidedb b: the list and board paged, the full load gone",
       "type": "feature",
       "priority": "P1",
       "labels": [
         "storage"
       ],
-      "description": "Part b of [ATM-1087](the dashboard on sidedb): a filter’s \"12 tasks match\" from sidedb’s count, and a long list paged by position, loading only what is shown, with recently updated or created from the query’s order (docs/sidedb-0.4-spike.md: 50 of 5,000 in 1.9 ms). Done when: e2e specs cover the count and the paging, and the task list and board load only what they show.",
+      "description": "Part b of [ATM-1087](the dashboard on sidedb), the last of b1 to b3: with every other reader of the full load moved off it (ATM-1220, ATM-1221, ATM-1222, as Hakan asked: every view's full load replaced before paging is turned on), the task list and board load only what they show, and the full load goes.\n\n## Change\n- The task list asks atm for its filters, search, sort and a page at a time, loading more as it scrolls; its \"12 tasks match\" is the answer's `total` (sidedb's count).\n- The board asks for each column as its own query, a page each, with the column's count from its `total`; recently updated or created from the query's order.\n- One path for both stores: atm pages from the database on sidedb and in memory on files.\n- The page's full load of the tasks is removed.\n\n## Done when\ne2e specs cover the count and the paging; the task list and board load only what they show (a spec counts the tasks asked for).\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
-      "dependencies": [],
+      "dependencies": [
+        "01a2a55f-e0bc-7257-846e-b1f0e68e2096",
+        "01a2a55f-f5d9-7672-9ab0-1a1891012468",
+        "01a2a55f-f868-7724-a6f9-7e48a739d8f8"
+      ],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:29Z",
-      "updated_at": "2026-12-23T23:18:20Z",
+      "updated_at": "2026-12-24T00:07:54Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30041,6 +30045,11 @@
           "from": "2026-12-23T22:53:04Z",
           "to": "2026-12-23T22:53:56Z",
           "by": "claude:1e915263"
+        },
+        {
+          "from": "2026-12-24T00:06:28Z",
+          "to": "2026-12-24T00:07:54Z",
+          "by": "claude:1e915263"
         }
       ],
       "notes": [
@@ -30048,6 +30057,12 @@
           "at": "2026-12-23T23:18:20Z",
           "kind": "answer",
           "text": "The list and board are filtered, sorted and grouped in the browser from one full load of the tasks, which the header, scope bar, progress, details and graph also read. Loading only what is shown means the list and board query the server (filters, search, sort, a page of each board column), while the rest keeps the full load or moves to stats routes. Do that for the list and board alone, keeping the full load for the rest? Or should the full load go everywhere first? → Everywhere first: every view’s full load is replaced before paging is turned on.; Until a project is large, is paging worth it on a project on files too, or only on sidedb, where the count and the page come from the database? → Both stores: one path in the page, the server paging in memory on files.",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T00:07:54Z",
+          "kind": "handoff",
+          "text": "Split into ATM-1220 (the route pages and counts), ATM-1221 (header and filters from the server) and ATM-1222 (details, graph and the other views read their own). This task is now the list and board paged, after them.",
           "by": "claude:1e915263"
         }
       ]
@@ -30082,6 +30097,113 @@
         "Waiting on sidedb: has it shipped a list of unsettled clashes and a call to settle one (SDB-IN-11)? Answer once it has, naming the version."
       ],
       "blocked_at": "2026-12-23T23:18:32Z"
+    },
+    {
+      "id": "01a2a55f-e0bc-7257-846e-b1f0e68e2096",
+      "name": "The dashboard on sidedb b1: the tasks route pages and counts",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "Part b1 of [ATM-1218](counts and long lists paged), split from it: the server pages and counts, so the page can load only what it shows.\n\n## Change\n- The tasks route (v1 and v2) and the app's `project_tasks` take `sort` (recently updated, recently created, or by key), `offset` and `limit`, and answer `total`: how many tasks the filters and search keep, before the page is cut.\n- On sidedb the count, the order and the page come from the database (docs/sidedb-0.4-spike.md: 50 of 5,000 in 1.9 ms); on files the same rules in memory, so the page has one path for both stores.\n- Without `limit` the answer is every match, as now, so nothing in the page changes until it asks for a page.\n\n## Done when\nserve.test.mjs pages and counts on both stores (the same tasks, in the same order); atm-lib and atm-db unit tests for the order, the page and the count, past the end and at each limit; the API version moves.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/",
+        "crates/atm-db/src/",
+        "crates/atm-api/src/"
+      ],
+      "created_at": "2026-12-24T00:07:33Z",
+      "updated_at": "2026-12-24T00:07:33Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T00:07:33Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "related": [
+        "01a2a4fa-323d-7135-aa25-41162d26484f"
+      ],
+      "number": 1220
+    },
+    {
+      "id": "01a2a55f-f5d9-7672-9ab0-1a1891012468",
+      "name": "The dashboard on sidedb b2: the header and filters read from the server",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "Part b2 of [ATM-1218](counts and long lists paged), split from it: the header, the scope bar and the filters' choices read from the server, not from the full load of the tasks.\n\n## Change\n- What the header and scope bar count (tasks by status, what needs you, the leftovers in closed sprints) and the values each filter offers (sprints, types, priorities, labels, components in use) come from atm, beside the stats (ATM-722), worked out by the store: on sidedb by its counts, on files in memory.\n- A saved view's filters are checked against those values, not against the loaded tasks.\n\n## Done when\nThese parts of the page read no task list (a unit test of each reader, with the full load empty); serve.test.mjs on both stores; e2e specs of the header counts and the filters still pass.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a55f-e0bc-7257-846e-b1f0e68e2096"
+      ],
+      "files": [
+        "dashboard/src/lib/",
+        "crates/atm-lib/src/"
+      ],
+      "created_at": "2026-12-24T00:07:39Z",
+      "updated_at": "2026-12-24T00:07:39Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T00:07:39Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "related": [
+        "01a2a4fa-323d-7135-aa25-41162d26484f"
+      ],
+      "number": 1221
+    },
+    {
+      "id": "01a2a55f-f868-7724-a6f9-7e48a739d8f8",
+      "name": "The dashboard on sidedb b3: details, graph and the other views read their own",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "Part b3 of [ATM-1218](counts and long lists paged), split from it: the rest of the page's readers of the full load get reads of their own.\n\n## Change\n- The details panel and the task page load their task by key, with its dependencies', related tasks' and links' labels served beside it.\n- The graph reads its nodes and edges (each task's key, name, status and dependencies) in one read of its own: a graph is of every task, but not of their whole records.\n- The other readers (the inbox view, the timeline strip, the reviews' task links, the overview, the project tab) read what they show from atm.\n\n## Done when\nNone of them reads the full load (unit tests with it empty); e2e specs of the details, the graph and each of these views pass.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a55f-e0bc-7257-846e-b1f0e68e2096"
+      ],
+      "files": [
+        "dashboard/src/lib/",
+        "crates/atm-lib/src/"
+      ],
+      "created_at": "2026-12-24T00:07:39Z",
+      "updated_at": "2026-12-24T00:07:39Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T00:07:39Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "review": "batch",
+      "related": [
+        "01a2a4fa-323d-7135-aa25-41162d26484f"
+      ],
+      "number": 1222
     }
   ]
 }
