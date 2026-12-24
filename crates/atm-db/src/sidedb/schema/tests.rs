@@ -42,5 +42,5 @@ fn each_kinds_fields_are_its_json_schemas_properties() {
 #[test]
 fn sidedb_takes_the_schema_for_a_new_database() {
     let repo = InMemoryRepository::new();
-    repo.create("atm", Some(&schema())).unwrap();
+    repo.create_with("atm").schema(&schema()).build().unwrap();
 }

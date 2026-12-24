@@ -70,7 +70,7 @@ fn a_subscription_is_told_when_a_sync_fails_and_when_the_next_works() {
     let repo = GitRepository::open(&RepositoryOptions::new(&clone)).unwrap();
     let schema =
         SchemaChange::first().kind("note", KindSchema::new().field("n", FieldType::Scalar));
-    let db = repo.create("notes", Some(&schema)).unwrap();
+    let db = repo.create_with("notes").schema(&schema).build().unwrap();
     import(
         &db,
         &[ImportLine {
@@ -82,11 +82,11 @@ fn a_subscription_is_told_when_a_sync_fails_and_when_the_next_works() {
         }],
     )
     .unwrap();
-    let sync = || db.sync(&SyncOptions::new().message("test: sync"));
+    let sync = || db.sync_with(&SyncOptions::new().now().message("test: sync"));
     sync().expect("the first sync works");
 
     let (on_change, received) = told();
-    let handle = repo.database(Some("notes")).unwrap();
+    let handle = repo.database("notes").unwrap();
     let _subscription = subscribe(handle, latest(&db, None), on_change, "test-feed").unwrap();
     // Long enough for several of the subscription's rounds, each opening the feed again
     let quiet = Duration::from_secs(2);

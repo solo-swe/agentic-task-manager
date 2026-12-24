@@ -405,7 +405,9 @@ fn the_schema_is_upgraded_once_from_the_first_version() {
     use sidedb::{Repository as _, Schema as _};
     let repo = InMemoryRepository::new();
     let db = repo
-        .create(DEFAULT_DATABASE, Some(&schema::schema()))
+        .create_with(DEFAULT_DATABASE)
+        .schema(&schema::schema())
+        .build()
         .unwrap();
     let versions = || -> Vec<(Option<sidedb::VersionId>, bool)> {
         db.schema()
@@ -670,7 +672,7 @@ fn the_store_opens_from_its_configuration_in_a_clone() {
 
 /// Sync the clone of `store` as sidedb does, outside atm (its schedule, or `sidedb sync`), then read it again
 fn sync(store: &mut SidedbStore<InMemoryRepository>) {
-    for (name, report) in store.repo.sync(&SyncOptions::new()).unwrap() {
+    for (name, report) in store.repo.sync_with(&SyncOptions::new().now()).unwrap() {
         report.unwrap_or_else(|e| panic!("{name}: {e}"));
     }
     store.db = OnceCell::new();

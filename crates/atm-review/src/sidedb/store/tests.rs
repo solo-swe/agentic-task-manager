@@ -172,11 +172,11 @@ fn its_database_is_made_by_its_first_write_or_subscription() {
     assert_eq!(store.unreadable().unwrap(), []);
     assert_eq!(store.revision(), Revision::counted(0));
     assert!(
-        store.repo.database(Some(DEFAULT_DATABASE)).is_err(),
+        store.repo.database(DEFAULT_DATABASE).is_err(),
         "a read creates nothing"
     );
     keep_review(&mut store, "One");
-    assert!(store.repo.database(Some(DEFAULT_DATABASE)).is_ok());
+    assert!(store.repo.database(DEFAULT_DATABASE).is_ok());
     assert_eq!(store.list(&ReviewFilter::default()).unwrap().len(), 1);
     // Followed before it was written: created to be followed
     let followed = store_in(InMemoryRepository::new());
@@ -359,7 +359,12 @@ fn a_refused_write_says_why_and_there_is_nothing_older_to_convert() {
     // A database of that name that isn't the reviews' (its schema has no rewrites): a rewrite refused
     let mut other = store_in(InMemoryRepository::new());
     let notes = sidedb::SchemaChange::first().kind("note", sidedb::KindSchema::new());
-    other.repo.create(DEFAULT_DATABASE, Some(&notes)).unwrap();
+    other
+        .repo
+        .create_with(DEFAULT_DATABASE)
+        .schema(&notes)
+        .build()
+        .unwrap();
     assert!(other.record_rewrite(&rewrite()).is_err());
     assert_eq!(other.rewrites().unwrap(), []);
 }
@@ -392,7 +397,7 @@ fn each_write_is_recorded_by_atms_actor() {
 
 /// `store`'s replica synced with the others, and read again
 fn sync(store: &mut Store) {
-    for (name, report) in store.repo.sync(&SyncOptions::new()).unwrap() {
+    for (name, report) in store.repo.sync_with(&SyncOptions::new().now()).unwrap() {
         report.unwrap_or_else(|e| panic!("{name}: {e}"));
     }
     store.db = OnceLock::new();

@@ -249,7 +249,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
     fn db(&self) -> Option<&LoroSqliteDatabase> {
         self.db
             .get_or_init(|| {
-                let db = self.repo.database(Some(self.database.as_str())).ok()?;
+                let db = self.repo.database(self.database.as_str()).ok()?;
                 // atm's latest schema (ATM-1229); a database that refuses it (one a later sidedb wrote, read and never
                 // written) stays at its version, readable, its search finding less
                 let _ = schema::upgrade(&db);
@@ -632,7 +632,9 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         }
         let db = self
             .repo
-            .create(self.database.as_str(), Some(&schema::schema()))
+            .create_with(self.database.as_str())
+            .schema(&schema::schema())
+            .build()
             .map_err(|e| failed(&e))?;
         schema::upgrade(&db).map_err(|e| failed(&e))?;
         let db = match &self.author {
@@ -768,7 +770,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
 
     /// The change feed followed on a handle of its own, on a thread of its own, from its latest change on.
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
-        let Some(db) = self.repo.database(Some(self.database.as_str())).ok() else {
+        let Some(db) = self.repo.database(self.database.as_str()).ok() else {
             return Err(self.no_data());
         };
         feed::subscribe(db, self.latest_cursor(), on_change, "atm-sidedb-feed")

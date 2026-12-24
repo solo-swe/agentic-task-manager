@@ -30,7 +30,9 @@ fn notes() -> LoroSqliteDatabase {
             .field("n", FieldType::Scalar),
     );
     InMemoryRepository::new()
-        .create("notes", Some(&schema))
+        .create_with("notes")
+        .schema(&schema)
+        .build()
         .unwrap()
 }
 

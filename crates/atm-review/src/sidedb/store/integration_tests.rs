@@ -65,7 +65,7 @@ fn store(root: &Path, who: &Actor) -> Store {
 /// `store`'s replica synced through the remote, as sidedb's schedule does it: by the store's own handle.
 fn sync(store: &Store) {
     let db = store.db().expect("a database to sync");
-    db.sync(&SyncOptions::new()).unwrap();
+    db.sync_with(&SyncOptions::new().now()).unwrap();
 }
 
 fn agent() -> Actor {

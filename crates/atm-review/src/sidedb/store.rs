@@ -259,11 +259,11 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
         self.first_sync.call_once(|| {
             // Each database is synced as its report is read. One that fails (offline, no remote) is read as this
             // clone keeps it
-            if let Ok(reports) = self.repo.sync(&SyncOptions::new()) {
+            if let Ok(reports) = self.repo.sync_with(&SyncOptions::new().now()) {
                 reports.for_each(drop);
             }
         });
-        let db = self.repo.database(Some(self.database.as_str())).ok()?;
+        let db = self.repo.database(self.database.as_str()).ok()?;
         Some(self.hold(db))
     }
 
@@ -276,11 +276,13 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
         }
         let created = self
             .repo
-            .create(self.database.as_str(), Some(&schema()))
+            .create_with(self.database.as_str())
+            .schema(&schema())
+            .build()
             .map_err(|e| failed(&e))?;
         let db = self.hold(created);
         // Offline, or no remote: its next sync shares the schema
-        let _ = db.sync(&SyncOptions::new());
+        let _ = db.sync_with(&SyncOptions::new().now());
         Ok(db)
     }
 
@@ -516,7 +518,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
         self.database()?;
         let db = self
             .repo
-            .database(Some(self.database.as_str()))
+            .database(self.database.as_str())
             .map_err(|e| failed(&e))?;
         let start = self.read(|snapshot| snapshot.cursor)?;
         feed::subscribe(db, start, on_change, "atm-reviews-feed")

@@ -55,7 +55,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
 # The sidedb store (ADR-017, ATM-1081; approved by Hakan, 2026-12-20): a project's tasks as sidedb items, synced through a
 # ref of the clone. Pinned exactly while it is 0.x. It brings loro, rusqlite (bundled SQLite) and cel
-sidedb = "=0.6.0"
+sidedb = "=0.7.0"
 # Mocks for the unit tests (ATM-918; approved by Hakan): atm-vcs's `MockVersionControl`, behind its `mock` feature,
 # which only the crates' dev-dependencies turn on
 mockall = "0.15"

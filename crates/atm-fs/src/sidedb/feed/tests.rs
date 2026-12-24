@@ -12,7 +12,7 @@ use crate::sidedb::lines::{ImportLine, ItemOp, LineTarget, import};
 fn notes(repo: &InMemoryRepository) -> LoroSqliteDatabase {
     let schema =
         SchemaChange::first().kind("note", KindSchema::new().field("n", FieldType::Scalar));
-    repo.create("notes", Some(&schema)).unwrap()
+    repo.create_with("notes").schema(&schema).build().unwrap()
 }
 
 /// A note added to `db`
@@ -85,7 +85,7 @@ fn a_subscription_is_told_of_each_change_after_its_start_until_it_is_dropped() {
     let db = notes(&repo);
     add_note(&db);
     let (on_change, received) = told();
-    let handle = repo.database(Some("notes")).unwrap();
+    let handle = repo.database("notes").unwrap();
     let subscription = subscribe(handle, latest(&db, None), on_change, "test-feed").unwrap();
     assert!(
         received.recv_timeout(Duration::from_millis(300)).is_err(),

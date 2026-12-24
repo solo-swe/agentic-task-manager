@@ -140,7 +140,7 @@ mod tests {
     #[test]
     fn a_replica_is_put_on_its_interval() {
         let repo = InMemoryRepository::new();
-        let db = repo.create("notes", None).unwrap();
+        let db = repo.create("notes").unwrap();
         SyncInterval::schedule(None, &db);
         SyncInterval::schedule(Some(SyncInterval::parse("300").unwrap()), &db);
     }

@@ -60,5 +60,8 @@ fn a_summary_and_a_comments_body_merge_as_text_and_nothing_else() {
 #[test]
 fn sidedb_takes_the_schema_for_a_new_database() {
     let repo = InMemoryRepository::new();
-    repo.create(DEFAULT_DATABASE, Some(&schema())).unwrap();
+    repo.create_with(DEFAULT_DATABASE)
+        .schema(&schema())
+        .build()
+        .unwrap();
 }
