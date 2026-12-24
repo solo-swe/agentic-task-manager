@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use atm_common::task_page::ListCount;
 use atm_common::{
-    Actor, ComponentId, Kind, Label, PriorityId, ReleaseId, Result, SprintId, StatusId, TypeId,
+    Actor, ComponentId, Instant, Kind, Label, PriorityId, ReleaseId, Result, SprintId, StatusId,
+    TypeId,
 };
 use serde::Serialize;
 
@@ -27,6 +28,12 @@ pub struct TaskTally {
     /// Each sprint holding some of its tasks, in the sprints' name order; the backlog's (no sprint) last.
     pub sprints: Vec<SprintTally>,
     pub values: FilterValues,
+    /// When its first task was created (ATM-1225: where the timeline's All starts); none without a creation time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Instant)]
+    pub first_created: Option<Instant>,
+    /// How many problems a tolerant read found in its tasks (T-377), for the status bar.
+    pub problems: ListCount,
 }
 
 /// A sprint's tasks in one list (`sprint` none: the backlog's).
@@ -150,6 +157,14 @@ pub fn tally(views: &[TaskView]) -> TaskTally {
             agent: agent.into_iter().collect(),
             stage: stage.into_iter().collect(),
         },
+        first_created: views.iter().filter_map(|v| v.task.created_at()).min(),
+        problems: ListCount::of_len(
+            views
+                .iter()
+                .filter_map(|v| v.derived.problems.as_ref())
+                .map(Vec::len)
+                .sum(),
+        ),
     }
 }
 

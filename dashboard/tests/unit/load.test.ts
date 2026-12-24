@@ -10,6 +10,7 @@ import {
   loadWorkspaces,
   newBuildReady,
   parseTasksFile,
+  problemCount,
   projectFileUrl,
   remoteFrom,
   remoteLabel,
@@ -24,6 +25,15 @@ import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
 
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+
+describe('problemCount', () => {
+  it('the file’s own problems and its tasks’ as atm’s tally counts them; none of the tasks’ before it comes', () => {
+    const tally = { working: { problems: 3 }, archived: { problems: 9 } } as never;
+    expect(problemCount(['a', 'b'], tally)).toBe(5);
+    expect(problemCount(['a'], null)).toBe(1);
+    expect(problemCount([], null)).toBe(0);
+  });
+});
 
 describe('parseTasksFile', () => {
   it('indexes tasks by id and reads the project name', () => {

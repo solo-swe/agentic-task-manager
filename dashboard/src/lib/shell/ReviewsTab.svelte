@@ -34,6 +34,7 @@
     type ChangeResult,
   } from '../api/review-changes';
   import type { NewComment } from '$generated/api';
+  import { ownKey } from '../keys';
   import { latest } from '../latest';
   import { backEntry, currentAddress, goBack, navigate } from '../navigation';
   import { placeName } from '../places';
@@ -368,9 +369,10 @@
 
   // A task named in a review (ATM-593): this project's opens its details over the review (the review's own address,
   // with `?task=`), closed back to the review as it was; another project's opens at its project's page. ⌘, Ctrl or a
-  // middle click: a tab of its own, at its project's page with its details. A key naming no task the page knows
-  // isn't a link
-  const foreign = (key: string) => (dashboard.findTask(key) ? null : (dashboard.refOf(key).address ?? null));
+  // middle click: a tab of its own, at its project's page with its details. A key that isn't this project's (by its
+  // shape: the page has no list of the tasks, ATM-1225) or another's the page knows isn't a link
+  const own = (key: string) => ownKey(key, dashboard.meta);
+  const foreign = (key: string) => (own(key) ? null : (dashboard.refOf(key).address ?? null));
   /** A task's own page: its project's list with its details, for a link's address and a tab of its own */
   function taskPage(key: string): string {
     return foreign(key) ?? ownPage(key) ?? withTask(withView(listAddress, 'list'), key);
@@ -379,7 +381,7 @@
   const ownPage = (key: string) =>
     dashboard.withSidebar && project ? taskPageAddress(currentAddress(), project, key) : null;
   const taskLinks: TaskLinks = {
-    known: (key) => !!dashboard.findTask(key) || !!foreign(key),
+    known: (key) => own(key) || !!foreign(key),
     open(key, newTab) {
       const elsewhere = foreign(key);
       if (newTab || (elsewhere && inApp)) {

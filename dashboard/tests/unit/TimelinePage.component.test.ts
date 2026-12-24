@@ -283,11 +283,11 @@ describe('TimelinePage', () => {
     expect(navigate).toHaveBeenLastCalledWith('/projects/fixture/reviews/CR-2');
     await fireEvent.click(container.querySelector('[data-item="IN-1"]')!);
     expect(navigate).toHaveBeenLastCalledWith('/projects/fixture/inbox');
-    // A task the page has: its details; one it doesn't (archived): the address names it, for the page to find
+    // A task: its details, read from atm by its key (ATM-1222, ATM-1225), an archived one's too
     await fireEvent.click(container.querySelector('[data-key="T-001"]')!);
-    expect(show).toHaveBeenCalledWith('T-001');
+    expect(show).toHaveBeenLastCalledWith('T-001');
     await fireEvent.click(container.querySelector('[data-key="ATM-9"]')!);
-    expect(navigate.mock.lastCall?.[0]).toMatch(/[?&]task=ATM-9/);
+    expect(show).toHaveBeenLastCalledWith('ATM-9');
     show.mockRestore();
   });
 

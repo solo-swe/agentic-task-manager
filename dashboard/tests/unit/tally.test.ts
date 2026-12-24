@@ -2,7 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import type { KindCounts, SprintTally, TaskTallies, TaskTally } from '$generated/api';
 import { ACTIVE, BACKLOG } from '../../src/lib/filters';
 import type { SprintModel } from '../../src/lib/sprints';
-import { headerCounts, leftoversOf, loadTally, offeredValues, scopeCounts, sprintSize } from '../../src/lib/tally';
+import {
+  firstCreated,
+  headerCounts,
+  leftoversOf,
+  loadTally,
+  offeredValues,
+  scopeCounts,
+  sprintSize,
+} from '../../src/lib/tally';
 
 // The tally's readers (lib/tally.ts, ATM-1221): pure over atm's answer, so the page reads no task for them; the route
 // is the http module's, faked by the fetch given
@@ -41,11 +49,15 @@ const tally: TaskTallies = {
       sprint(null, 2, { todo: 1, skipped: 1 }),
     ],
     values: values({ label: ['ui'], type: ['feature'], stage: ['done'] }),
+    first_created: '2026-03-01T00:00:00Z',
+    problems: 2,
   },
   archived: {
     tasks: 2,
     sprints: [sprint('Old', 2, { done: 2 })],
     values: values({ label: ['old'], type: ['feature'], stage: ['merged'] }),
+    first_created: '2025-12-01T00:00:00Z',
+    problems: 0,
   },
 };
 const model = { sprints: [{ id: 'Now', state: 'active' }] } as unknown as SprintModel;
@@ -63,6 +75,16 @@ describe('loadTally', () => {
 
   it('a failed answer is an error', async () => {
     await expect(loadTally('p1', 'tasks', async () => new Response('', { status: 500 }))).rejects.toThrow('HTTP 500');
+  });
+});
+
+describe('firstCreated', () => {
+  it('the working tasks’ first creation; with the archive, the earlier of both; none before the tally or a time', () => {
+    expect(firstCreated(tally, false)).toBe(Date.parse('2026-03-01T00:00:00Z'));
+    expect(firstCreated(tally, true)).toBe(Date.parse('2025-12-01T00:00:00Z'));
+    expect(firstCreated(null, true)).toBeNull();
+    const timeless = { ...tally, working: { ...tally.working, first_created: undefined } };
+    expect(firstCreated(timeless, false)).toBeNull();
   });
 });
 

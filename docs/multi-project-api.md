@@ -342,7 +342,9 @@ archived}`, the working tasks' tally and the archive's (empty where no archive i
 - `values`: the values each filter can choose (`release`, `component`, `type`, `status`, `priority`, `label`, `agent`,
   `stage`), each once, sorted by name, as each task's view says them (its effective release and priority, who worked on
   it, its stage). The page orders and labels them by the vocabulary, and checks a link's or a saved view's filters
-  against them.
+  against them;
+- `first_created`: when its first task was created (ATM-1225: where the timeline's All starts), left out without one;
+- `problems`: how many problems a tolerant read found in its tasks (T-377: the status bar's count, with the file's own).
 
 Worked out in atm-lib from the views, on both stores (from the database on sidedb: ATM-1223). Never cached, as the
 stats aren't; the page asks with each load of the tasks, and waits for it, so a view is checked against it. Task data

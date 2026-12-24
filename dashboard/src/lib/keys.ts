@@ -72,6 +72,21 @@ export function shortId(id: string): string {
 /** The task a reference people type or link names (ADR-007 §5), among `tasks` (the working ones first, then the
  * archive's): its ID (a UUID in any case, or an ID from before task keys exactly); its current key, any case; a key
  * with one of the project's earlier prefixes (`meta.key_history`) and its number; or one of its own aliases. */
+/**
+ * Whether `ref` reads as one of this project's task keys, without its tasks (ATM-1225): its key or an earlier one and a
+ * number (`ATM-12`, `~ATM-12`), any case; an ID from before task keys (`T-12`) in a project without a key. Whether such
+ * a task is there is atm's to say when it is opened.
+ */
+export function ownKey(ref: string, meta: KeyMeta | undefined): boolean {
+  const text = ref.trim().replace(/^~(?=.)/, '');
+  const m = /^(.+)-(\d+)$/.exec(text);
+  if (!m) return false;
+  const key = typeof meta?.key === 'string' && meta.key ? meta.key : null;
+  if (key === null) return /^T$/i.test(m[1]);
+  const prefixes = [key, ...(Array.isArray(meta?.key_history) ? meta.key_history : [])];
+  return prefixes.some((p) => String(p).toLowerCase() === m[1].toLowerCase());
+}
+
 export function findTask(
   ref: string,
   tasks: readonly ReadonlyMap<string, Task>[],

@@ -6,6 +6,7 @@ import {
   isUuid,
   keyOf,
   movedFrom,
+  ownKey,
   parseRef,
   refView,
   shortId,
@@ -110,6 +111,22 @@ describe('findTask', () => {
     expect(findTask('T-001', legacy, undefined)?.id).toBe('T-001');
     expect(findTask('t-001', legacy, undefined)).toBeUndefined();
     expect(findTask('T-1', legacy, {})).toBeUndefined();
+  });
+});
+
+describe('ownKey', () => {
+  it('this project’s key or an earlier one with a number, any case, an old draft mark too', () => {
+    const meta = { key: 'ATM', key_history: ['OLD'] };
+    for (const key of ['ATM-12', 'atm-12', '~ATM-12', 'OLD-3', ' ATM-1 ']) expect(ownKey(key, meta), key).toBe(true);
+    for (const key of ['SDB-12', 'ATM-', 'ATM12', 'ATM-x', '', UUID_A, `3f2a9c1e:${UUID_A}`])
+      expect(ownKey(key, meta), key).toBe(false);
+  });
+
+  it('before task keys, an ID (T-12) in a project without a key', () => {
+    expect(ownKey('T-12', undefined)).toBe(true);
+    expect(ownKey('T-12', {})).toBe(true);
+    expect(ownKey('ATM-12', {})).toBe(false);
+    expect(ownKey('T-12', { key: 'ATM' })).toBe(false);
   });
 });
 

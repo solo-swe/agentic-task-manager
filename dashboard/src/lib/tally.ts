@@ -20,6 +20,15 @@ export async function loadTally(
   return (await resp.json()) as TaskTallies;
 }
 
+/** When the project's first task was created, in ms: the working tasks', and the archive's too `withArchive`; none
+ * before the tally comes, or without a creation time */
+export function firstCreated(tally: TaskTallies | null, withArchive: boolean): number | null {
+  const times = lists(tally, withArchive)
+    .map((t) => Date.parse(t.first_created ?? ''))
+    .filter((at) => !Number.isNaN(at));
+  return times.length ? Math.min(...times) : null;
+}
+
 /** The values each filter group can choose; the Sprint group's are the sprints holding tasks, and BACKLOG when some
  * task is in none */
 export interface OfferedValues extends FilterValues {

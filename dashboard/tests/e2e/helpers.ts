@@ -256,7 +256,13 @@ function tallyOfViews(json: string | null): Record<string, unknown> {
     add('agent', task.started_by ?? task.agent);
     add('stage', derived.stage);
   }
+  const created = views.map(({ task }) => Date.parse(String(task.created_at ?? ''))).filter((at) => !Number.isNaN(at));
   return {
+    ...(created.length ? { first_created: new Date(Math.min(...created)).toISOString() } : {}),
+    problems: views.reduce(
+      (n, { derived = {} }) => n + (Array.isArray(derived.problems) ? derived.problems.length : 0),
+      0,
+    ),
     tasks: views.length,
     sprints: [...sprints.values()].sort((a, b) =>
       a.sprint === null ? 1 : b.sprint === null ? -1 : a.sprint < b.sprint ? -1 : a.sprint > b.sprint ? 1 : 0,
@@ -2231,7 +2237,7 @@ export class TasksServer {
     const working = mine
       ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
       : asTaskViews(body);
-    const archived = mine && this.archiveBody !== null ? asTaskViews(body, this.archiveBody, true) : null;
+    const archived = mine ? this.archivedViews(body) : null;
     return asGraph(working, archived);
   }
 
@@ -2252,7 +2258,7 @@ export class TasksServer {
     const working = mine
       ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
       : asTaskViews(body);
-    const archived = mine && this.archiveBody !== null ? asTaskViews(body, this.archiveBody, true) : null;
+    const archived = mine ? this.archivedViews(body) : null;
     return asTaskDetail(working, archived, key);
   }
 
@@ -2272,8 +2278,14 @@ export class TasksServer {
     const working = mine
       ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
       : asTaskViews(body);
-    const archived = mine && this.archiveBody !== null ? asTaskViews(body, this.archiveBody, true) : null;
+    const archived = mine ? this.archivedViews(body) : null;
     return asTally(working, archived);
+  }
+
+  /** The default project's archive's views (as text), for the answers that hold them apart (the tally, the graph, a
+   * task's details); none without an archive, and none on sidedb, which keeps none (ATM-1216) */
+  private archivedViews(body: string): string | null {
+    return this.archiveBody !== null && !this.sidedb ? asTaskViews(body, this.archiveBody, true) : null;
   }
 
   /** The sync route's answer for `project`: the default project's status, none for another */

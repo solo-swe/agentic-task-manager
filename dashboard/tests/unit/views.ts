@@ -201,6 +201,7 @@ export function tallyOf(
       s.kinds[taskKind(t) ?? 'todo']++;
       sprints.set(key, s);
     }
+    const created = list.map((t) => Date.parse(t.created_at ?? '')).filter((at) => !Number.isNaN(at));
     const values = (group: FilterGroup) =>
       [...new Set(list.flatMap((t) => filterValues(group, t, vocab, model)).filter(Boolean))].sort();
     return {
@@ -218,6 +219,8 @@ export function tallyOf(
         agent: values('agent'),
         stage: values('stage'),
       },
+      ...(created.length ? { first_created: new Date(Math.min(...created)).toISOString() } : {}),
+      problems: list.reduce((n, t) => n + (t.derived?.problems?.length ?? 0), 0),
     };
   };
   return { working: one(tasks), archived: one(archived) };

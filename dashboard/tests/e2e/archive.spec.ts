@@ -148,6 +148,9 @@ test.describe('archive', () => {
     await closeFilters(page);
     // The views that load history ask for none: the Progress tab, a dependency's stub
     await page.locator('.task-card[data-id="T-001"] .task-name').click();
+    // Once the details have atm's answer for T-001 (ATM-1222: the tasks that need it come with it), its dependency on
+    // T-090 is shown, but never as archived
+    await expect(page.locator('#detail-overlay.open .detail-dep-item', { hasText: 'T-002' })).toBeVisible();
     await expect(page.locator('.detail-dep-item[data-archived="T-090"]')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await page.getByRole('tab', { name: 'Progress' }).click();

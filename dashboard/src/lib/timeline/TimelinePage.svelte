@@ -20,24 +20,18 @@
     type TimelineView,
   } from '../project-timeline';
   import type { Bucket, TaskCount, TaskEvent, Timeline } from '$generated/api';
-  import { withTask } from '../routes';
   import { sprintBoardAddress } from '../sprint-param';
   import { dashboard } from '../state.svelte';
+  import { firstCreated } from '../tally';
   import { projectPage } from '../tabs';
   import type { Validators } from '../api/http';
   import TimelineFrame from './TimelineFrame.svelte';
 
   const DAY = 86_400_000;
 
-  /** The project's first task (All starts there) */
-  const earliest = $derived.by(() => {
-    let first = Infinity;
-    for (const t of dashboard.base) {
-      const at = Date.parse(t.created_at ?? '');
-      if (at < first) first = at;
-    }
-    return Number.isFinite(first) ? first : null;
-  });
+  /** The project's first task (All starts there), as atm's tally says it (ATM-1225), the archive's too with "Include
+   * archived" */
+  const earliest = $derived(firstCreated(dashboard.tally, dashboard.includeArchived));
 
   async function read(from: string, to: string, bucket: Bucket | null, since?: Validators) {
     const result = await loadTimeline(dashboard.projectId!, from, to, bucket, undefined, since);
@@ -135,10 +129,8 @@
 
   // Clicks open what an event is, in place, as a link in the tab does
   const go = (address: string) => navigate(address);
-  function openTask(key: string) {
-    if (dashboard.findTask(key)) dashboard.showDetail(key);
-    else go(withTask(currentAddress(), key));
-  }
+  // A task of the project: its details, read from atm by its key (ATM-1222), which say so of one that is gone
+  const openTask = (key: string) => dashboard.showDetail(key);
   const openSprint = (id: string) => go(sprintBoardAddress(currentAddress(), id));
   function openRelease(timeline: Timeline | null, name: string) {
     const sprint = timeline?.sprints.find((s) => s.release === name);

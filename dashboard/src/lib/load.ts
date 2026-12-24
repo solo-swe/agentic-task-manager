@@ -22,6 +22,7 @@ import type {
   ProjectSummary,
   SearchResults,
   TaskSnapshot,
+  TaskTallies,
   WorkingCopy,
   WorkspaceProjects,
 } from '$generated/api';
@@ -125,9 +126,10 @@ const isHint = (v: unknown): v is ArchiveHint =>
   typeof (v as ArchiveHint).bytes === 'number' &&
   typeof (v as ArchiveHint).archivable === 'number';
 
-/** How many problems atm finds in the project's task file: the file's own and its tasks' (T-377) */
-export function problemCount(problems: readonly string[], tasks: readonly Task[]): number {
-  return problems.length + tasks.reduce((n, t) => n + (t.derived?.problems?.length ?? 0), 0);
+/** How many problems atm finds in the project's task file: the file's own, and its tasks' as atm's tally counts them
+ * (T-377, ATM-1225); none of the tasks' before the tally comes */
+export function problemCount(problems: readonly string[], tally: TaskTallies | null): number {
+  return problems.length + (tally?.working.problems ?? 0);
 }
 
 /** A project's logo, as api/projects gives it: p/<id>/logo (another workspace's,

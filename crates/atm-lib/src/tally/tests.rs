@@ -25,7 +25,8 @@ fn an_empty_project_tallies_nothing() {
     let empty = json!({
         "tasks": 0, "sprints": [],
         "values": {"release": [], "component": [], "type": [], "status": [], "priority": [], "label": [],
-                   "agent": [], "stage": []}
+                   "agent": [], "stage": []},
+        "problems": 0
     });
     assert_eq!(
         tallies(&json!([]), &json!([]), &json!({})),
@@ -71,6 +72,39 @@ fn the_tasks_are_counted_by_sprint_and_kind_and_the_archive_apart() {
         t["archived"]["sprints"],
         json!([{"sprint": "Old", "tasks": 1, "open_in_closed": 0, "kinds": kinds(0, 0, 1)}])
     );
+}
+
+/// When each list's first task was created (none without a time), and the problems a tolerant read found in its tasks
+#[test]
+fn the_first_creation_and_the_problems_are_each_lists() {
+    let t = tallies(
+        &json!([
+            {"id": "T-1", "status": "todo", "created_at": "2026-03-02T00:00:00Z"},
+            {"id": "T-2", "status": "todo", "created_at": "2026-01-05T00:00:00Z"},
+            {"id": "T-3", "status": "todo"}
+        ]),
+        &json!([{"id": "T-0", "status": "done"}]),
+        &json!({}),
+    );
+    assert_eq!(t["working"]["first_created"], "2026-01-05T00:00:00Z");
+    assert_eq!(t["archived"].get("first_created"), None);
+    assert_eq!(t["working"]["problems"], 0);
+    // The problems a tolerant read reported on the views (the JSON store's: T-377), each counted
+    let store = MemoryStore::new(
+        tasks(&json!([{"id": "T-1", "status": "todo"}, {"id": "T-2", "status": "todo"}])),
+        Vec::new(),
+        &serde_json::Map::new(),
+    )
+    .expect("a store");
+    let project = MemoryRuntime::of(store).open("p1");
+    let mut views =
+        crate::query::task_views(&project, &crate::query::Filters::default()).expect("views");
+    views[0].derived.problems = Some(vec![
+        "priority: not one".into(),
+        "labels: not a list".into(),
+    ]);
+    views[1].derived.problems = Some(vec!["status: not one".into()]);
+    assert_eq!(super::tally(&views).problems.get(), 3);
 }
 
 /// Each filter's values once, by name: effective release and priority, who worked on it, its stage

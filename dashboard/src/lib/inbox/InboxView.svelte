@@ -133,7 +133,8 @@
   {:else}
     <TaskGrid />
   {/if}
-  {#if dashboard.loaded && !dashboard.tasks.length}
+  <!-- Empty as atm's tally of the inbox counts it (ATM-1225) -->
+  {#if dashboard.loaded && dashboard.tally?.working.tasks === 0}
     <p class="inbox-empty" id="inbox-empty">
       Nothing in the inbox. Note something above: an agent turns it into tasks with you (/atm-triage-inbox).
     </p>
