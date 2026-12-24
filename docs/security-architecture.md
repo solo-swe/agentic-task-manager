@@ -2398,6 +2398,32 @@ folder of reviews in the working tree. A new store of review data, so:
   `sidedb/store/tests.rs` (the contract suite, unreadable items, two replicas), `open/tests.rs` (the symlink refused),
   atm-lib `query/tests.rs` (`not_synced`), `check/tests.rs` (the interval), `tests/scripts/reviews/sidedb.test.mjs`.
 
+**The task store on sidedb (ATM-1089, ADR-017 §8).** Two entry points come with `store = sidedb`: the data ref a pull
+brings (`refs/sidedb/db/<name>` from the clone's remote, which anyone who can push there can write) and sidedb's local
+store in the clone's git folder (`.git/sidedb/`, which anyone with the machine's account can write). Neither is ever
+run or used as a path, so:
+- **Item text is data, never commands** (I1): what pulled items say (names, descriptions, notes, questions, the
+  inbox's items and conversations) is served and shown as `tasks.json`'s is, and agents read it as task text.
+- **No item text in the commit messages atm writes:** atm gives sidedb no commit message (`SyncOptions::message`), so
+  a sync's commits say sidedb's own words, whatever a task holds.
+- **A schema a pull brings is data:** atm sets its own schema, from constants in its code (`sidedb/schema.rs`), on
+  every open; its merge rule and derived fields are atm's CEL, never built from item text or a project's settings, and
+  sidedb bounds the CEL it runs. A database a later sidedb wrote, which refuses atm's schema, is read at its version
+  and never written.
+- **Commit IDs read from items are checked before they reach the VCS:** a task's commit is hexadecimal digits only
+  (`CommitSha`), so an item naming `HEAD`, a ref, a range or an option doesn't read as one; a review's commits are full
+  object IDs (`CommitId`, above).
+- **Old data stays readable:** a bundle of a project's remote as sidedb 0.7 wrote it is read by every build, so a
+  sidedb or Loro upgrade that can't read it fails a test before any user's data.
+- **Dependencies:** `sidedb` (=0.7.0), `loro`, `rusqlite` (bundled SQLite), `cel` and its parser `antlr4rust` pass
+  `cargo deny`, with two exceptions Hakan approved (2026-12-24): BSL-1.0, xxhash-rust's license (permissive, through
+  loro), and nine heapless 0.7 advisories (unsound, RUSTSEC-2026-0574 to 0582) that postcard 1.2, loro's encoding,
+  holds at ^0.7. atm calls no heapless code itself; they go when loro or postcard moves on.
+- **Tests:** `dashboard/tests/checks/security-invariants.test.ts` (no commit message set), atm-db `sidedb/tests.rs`
+  (`the_schema_is_upgraded_once_from_the_first_version`), atm-common `ids.rs`
+  (`a_tasks_commit_is_only_hexadecimal_digits`), `tests/scripts/sidedb-fixture.test.mjs` (the old store read), and CI's
+  `cargo-deny` job.
+
 **Release 0.52.0 (the sprint Code Reviews That Work, released by ATM-1160).** The sprint's changes record their
 invariants in the tables and entries above as they landed. Together:
 

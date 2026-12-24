@@ -19411,7 +19411,7 @@
         "deny.toml"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-24T21:40:14Z",
+      "updated_at": "2026-12-24T21:40:54Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19467,7 +19467,8 @@
       "worker": {
         "who": "claude:1e915263",
         "since": "2026-12-24T21:40:14Z"
-      }
+      },
+      "commit": "aefd8616bedbcb5c63db5d2fa7f9979bbcbe160e"
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-946746256093",

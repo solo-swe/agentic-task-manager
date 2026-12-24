@@ -1151,6 +1151,18 @@ mod document_path_tests;
 mod tests {
     use super::*;
 
+    /// A task's commit is hexadecimal digits, short or full, and nothing else: a ref, an option or a range read from a
+    /// task (a store's item, a pulled change) never reads as one, so it never reaches git (ATM-1089)
+    #[test]
+    fn a_tasks_commit_is_only_hexadecimal_digits() {
+        for good in ["abc1234", "ABCDEF0", &"a".repeat(40), &"0".repeat(64)] {
+            assert_eq!(CommitSha::parse(good).unwrap().as_str(), good);
+        }
+        for bad in ["", "HEAD", "main", "--output=x", "abc..def", "abc 123", "g123", &"a".repeat(65)] {
+            assert!(CommitSha::parse(bad).is_err(), "{bad:?}");
+        }
+    }
+
     /// The initials, else the old prefix, else the name's first letters and digits, else TASK
     #[test]
     fn a_suggested_key_is_the_initials_or_the_old_prefix_or_the_names_letters_or_task() {

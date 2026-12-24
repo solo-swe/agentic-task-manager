@@ -28,6 +28,15 @@ describe('security invariants (docs/security-architecture.md)', () => {
     expect(offending).toEqual([]);
   });
 
+  it('the sidedb stores write no item text into a commit message: atm gives sidedb none (ATM-1089)', () => {
+    // A sync's commit message is sidedb's own unless atm sets one (`SyncOptions::message`); atm never does, so no task
+    // or review text reaches the data ref's commits
+    const isTest = (file: string) => /(^|\/)(tests|integration_tests)(\.rs|\/)/.test(file.replaceAll('\\', '/'));
+    const sources = filesIn('crates', '.rs').filter((file) => !isTest(file) && /SyncOptions/.test(read(file)));
+    expect(sources.length, 'the stores that sync').toBeGreaterThan(0);
+    expect(sources.filter((file) => /\.message\(/.test(read(file)))).toEqual([]);
+  });
+
   it('I24: it starts only git, itself (the claim’s watcher, the dashboard server) and the browser opener (T-446, T-449)', () => {
     // Every place that starts a process, and the program it starts; the shell's start time comes from sysinfo, not ps
     const starts = filesIn('crates', '.rs').flatMap((file) =>
