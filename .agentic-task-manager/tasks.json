@@ -31901,7 +31901,7 @@
         "dashboard/src/lib/state.svelte.ts"
       ],
       "created_at": "2026-12-24T19:54:27Z",
-      "updated_at": "2026-12-24T20:00:55Z",
+      "updated_at": "2026-12-24T20:31:31Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31917,7 +31917,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "adfd01bae5ea5813863ac56617370347a0db0186",
+      "commit": "b87b9c10daf60546b497a485e0922f92009890f8",
       "review": "batch",
       "completed_at": "2026-12-24T20:00:55Z",
       "completed_by": "claude:1e915263",
@@ -31930,6 +31930,12 @@
           "at": "2026-12-24T20:00:55Z",
           "kind": "review",
           "text": "After an app restart the open tabs close and only the starting workspace gets its rows, so a switch to another workspace found no tab and opened All Projects. Each workspace now keeps the page it showed in the prefs, and a switch back opens that tab, or makes its row again. The browser keeps it over a reload too. The e2e test fails without the fix.",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T20:31:31Z",
+          "kind": "note",
+          "text": "Second fix, the one reported, no restart needed: on a switch the rows were made from the workspace local projects alone, before its remote ones were read, so a remote project row shown closed and the row after it (All Projects) was shown. The rows now come from the whole list, remote projects from their last answers. Its e2e test fails without the fix.",
           "by": "claude:1e915263"
         }
       ],
