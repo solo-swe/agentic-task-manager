@@ -20009,13 +20009,14 @@
         "01a2a4fa-155b-70b1-93ba-15c5e9e30ce0",
         "01a2a4fa-17be-764f-a7f6-11261a18d482",
         "01a2a4fa-19fb-7425-a12d-17ded137a83e",
-        "01a2a4fa-1c2e-76d9-bb5f-fa55f1bcc767"
+        "01a2a4fa-1c2e-76d9-bb5f-fa55f1bcc767",
+        "01a2a568-4d54-749f-9b85-0ec5c127d059"
       ],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-23T22:16:33Z",
+      "updated_at": "2026-12-24T07:50:36Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30412,7 +30413,7 @@
       "description": "Follow-up of [ATM-1220](the tasks route pages and counts). ATM-1220 cuts the page in atm-lib after the filters, on both stores, so only the page's tasks are worked out and sent. But a project on sidedb still reads every task into memory when it opens (atm-db's sidedb store loads its item snapshot whole), and each view's derived facts (ready, waiting for, the tasks that point at it) read the other tasks.\n\n## Change\n- The sidedb store reads lazily: a page of a filtered list, its order and its count from sidedb's query (`Query::order`, `limit`, `after`; docs/sidedb-0.4-spike.md: 50 of 5,000 in 1.9 ms, a count in 0.4 ms), without loading every task.\n- What the views derive from the other tasks comes from sidedb's derived values and indexes (its ready kind, links read by ID), not from the whole list.\n- The route, the app's command and the page stay as ATM-1220 left them.\n\n## Done when\nA page of a project on sidedb with 5,000 tasks loads without reading the others (a benchmark in `tests/scripts/bench.mjs`), with the same answer as now on both stores.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "blocked",
       "dependencies": [
         "01a2a55f-e0bc-7257-846e-b1f0e68e2096"
       ],
@@ -30421,7 +30422,7 @@
         "crates/atm-lib/src/query.rs"
       ],
       "created_at": "2026-12-24T00:16:45Z",
-      "updated_at": "2026-12-24T04:33:14Z",
+      "updated_at": "2026-12-24T07:51:57Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30450,7 +30451,22 @@
           "text": "How does a page come from sidedb without loading every task? (a) the Store trait gets an optional page answer, as ready_tasks and search are (none: atm-lib pages in memory), sidedb answering from its indexes for the groups it indexes (labels and components indexed by a lens) and the views’ facts from its derived values and links (recommended), (b) first only the unfiltered page and its count lazily, filters later, (c) wait until ATM-1235 and 1236 settle the queries the page asks. Which? → a: the Store trait gets an optional page answer, sidedb answering from its indexes (labels and components indexed by a lens) and the views’ facts from its derived values and links",
           "by": "claude:1e915263"
         }
-      ]
+      ],
+      "started_at": "2026-12-24T07:50:37Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-24T07:50:37Z"
+      },
+      "waiting_on": "user",
+      "questions": [
+        "sidedb 0.5 cannot answer the pages the dashboard asks: Query orders only by ID, creation or last update (no order by a field, so not by key, priority, ready first, last started or completed), and a list field (labels, components) cannot be indexed, so it cannot filter on them. The chosen design (a) needs both. Which way? (1) Ask sidedb for ordering by a field and indexing list members (filed in its inbox), and wait. (2) Keep paging in memory but keep the read snapshot alive in the service between requests, so a page reads only what changed (recommended: no sidedb change, most of the gain). (3) Page from sidedb only the orders it has (recently updated or created, unfiltered), the rest in memory."
+      ],
+      "blocked_at": "2026-12-24T07:51:57Z"
     },
     {
       "id": "01a2a583-3221-70e6-85c8-1095e326912d",
