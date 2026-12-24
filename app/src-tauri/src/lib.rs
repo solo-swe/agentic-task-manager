@@ -31,7 +31,7 @@ use session::{
 use commands::workspaces::folder_dialog::choose_folder;
 use commands::{
     AppState, agents_status, claims, connect_agents, document, file, list_projects,
-    list_workspaces, logo, project_documents, project_stats, project_tasks, search,
+    list_workspaces, logo, project_documents, project_stats, project_sync, project_tasks, search,
     subscribe_links, subscribe_project, subscribe_working_copy, subscribe_workspace, unsubscribe,
     version, workspace_members, worktrees,
 };
@@ -110,6 +110,7 @@ macro_rules! app_commands {
             search,
             project_tasks,
             project_stats,
+            project_sync,
             claims,
             worktrees,
             document,

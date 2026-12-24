@@ -29,6 +29,7 @@ use crate::review_requests::{
 use crate::reviews::{Annotations, ReviewHeader};
 use crate::snapshot::TaskSnapshot;
 use crate::stats::ProjectStats;
+use crate::sync_line::SyncAnswer;
 use crate::timeline::{ProjectsTimeline, Timeline};
 use crate::workspaces::{
     ClaimList, ProjectAddition, ProjectOrder, SearchResults, WorkspaceDeletion, WorkspaceEdit,
@@ -79,6 +80,7 @@ pub fn page_types() -> Types {
         .register::<Document>()
         .register::<DocumentList>()
         .register::<ProjectStats>()
+        .register::<SyncAnswer>()
         .register::<Timeline>()
         .register::<ProjectsTimeline>()
         .register::<WorkspaceEdit>()

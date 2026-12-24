@@ -5,7 +5,7 @@
 use super::commands::{
     AppError, ReloadAnswer, ReviewFilters, TaskFilters, annotations_of, document_of, documents_of,
     file_of, fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, logo_of, members_of,
-    review_of, reviews_of, search_in, stats_of, workspaces_of,
+    review_of, reviews_of, search_in, stats_of, sync_of, workspaces_of,
 };
 use super::*;
 use crate::navigation::{PLATFORM_FRAMES, PLATFORM_PAGE};
@@ -562,6 +562,11 @@ fn expected_answers(
             .expect("json"),
         ),
         (
+            "project_sync",
+            with(json!({})),
+            serde_json::to_value(sync_of(workspaces, &work, &app).expect("sync")).expect("json"),
+        ),
+        (
             "claims",
             at.clone(),
             fresh(fresh_claims(workspaces, &work, &app, None)),
@@ -801,6 +806,7 @@ fn app_with_the_reads(
             search,
             project_tasks,
             project_stats,
+            project_sync,
             claims,
             worktrees,
             document,

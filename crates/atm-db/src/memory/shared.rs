@@ -140,6 +140,10 @@ impl Store for MemoryStoreOpening {
         self.snapshot.sprint_counts()
     }
 
+    fn sync_status(&self) -> Option<Result<atm_common::sync_status::SyncStatus>> {
+        self.snapshot.sync_status()
+    }
+
     fn copy_tasks(&self, folder: &str) -> Vec<Task> {
         self.snapshot.copy_tasks(folder)
     }

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use atm_common::search::SearchText;
+use atm_common::sync_status::SyncStatus;
 use atm_common::{
     Actor, KindCounts, MalformedValue, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary,
 };
@@ -148,6 +149,15 @@ pub trait Store {
     /// # Errors
     /// When the store can't be read.
     fn sprint_counts(&self) -> Option<Result<BTreeMap<SprintId, KindCounts>>> {
+        None
+    }
+
+    /// How its syncing with other replicas has gone, for a store that syncs (the items store's replica, ADR-017 §6;
+    /// ATM-1215); none for one that doesn't.
+    ///
+    /// # Errors
+    /// When the store's record of its syncing can't be read.
+    fn sync_status(&self) -> Option<Result<SyncStatus>> {
         None
     }
 

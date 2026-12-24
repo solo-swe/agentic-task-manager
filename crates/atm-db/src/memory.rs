@@ -52,6 +52,8 @@ pub struct MemoryStore {
 struct DerivedData {
     ready: Option<Vec<atm_common::TaskId>>,
     counts: Option<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>,
+    /// What a store that syncs says of its syncing ([`Store::sync_status`], ATM-1215)
+    sync: Option<atm_common::sync_status::SyncStatus>,
 }
 
 /// How many times each part of a memory store was written since it was made.
@@ -172,6 +174,13 @@ impl MemoryStore {
         counts: std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>,
     ) -> Self {
         self.derived.counts = Some(counts);
+        self
+    }
+
+    /// The same store, answering as one that syncs would: this of its syncing (ATM-1215).
+    #[must_use]
+    pub fn with_sync_status(mut self, status: atm_common::sync_status::SyncStatus) -> Self {
+        self.derived.sync = Some(status);
         self
     }
 
@@ -413,6 +422,10 @@ impl Store for MemoryStore {
     ) -> Option<Result<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>>
     {
         self.derived.counts.clone().map(Ok)
+    }
+
+    fn sync_status(&self) -> Option<Result<atm_common::sync_status::SyncStatus>> {
+        self.derived.sync.clone().map(Ok)
     }
 
     /// Each part's revision is how many times it was written; a store without task data has none.

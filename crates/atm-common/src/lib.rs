@@ -67,6 +67,7 @@ pub mod sprint;
 pub mod sprint_names;
 pub mod stamp;
 pub mod subscription;
+pub mod sync_status;
 pub mod task;
 #[cfg(any(test, feature = "test-dir"))]
 pub mod test_dir;

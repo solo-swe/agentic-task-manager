@@ -11,6 +11,7 @@
     "allow-search",
     "allow-project-tasks",
     "allow-project-stats",
+    "allow-project-sync",
     "allow-claims",
     "allow-worktrees",
     "allow-document",

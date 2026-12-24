@@ -1016,6 +1016,29 @@ fn a_tasks_from_links_to_its_inbox_item_and_a_sprint_counts_only_tasks() {
     );
 }
 
+/// ATM-1215: the replica's record of its syncing, as sidedb keeps it: none without a database; synced once a sync
+/// worked, a write waiting until the next one sends it (offline, the rule's own tests: atm-common's `sync_status`)
+#[test]
+fn the_sync_status_is_the_replicas_record_of_its_syncing() {
+    use atm_common::sync_status::{SyncState, WriteQueue};
+    let none = SidedbStore::of(
+        InMemoryRepository::new(),
+        DatabaseName::or(None, DEFAULT_DATABASE),
+        None,
+    );
+    assert!(none.sync_status().is_none());
+    let (mut here, _there) = two_replicas();
+    let synced = here.sync_status().unwrap().unwrap();
+    assert_eq!(synced.state, SyncState::Synced);
+    assert!(synced.last_success.is_some());
+    assert_eq!(synced.last_failure, None);
+    assert_eq!(synced.writes, WriteQueue::Empty);
+    rename(&mut here, 0, "Written, not sent");
+    assert_eq!(here.sync_status().unwrap().unwrap().writes, WriteQueue::Waiting);
+    sync(&mut here);
+    assert_eq!(here.sync_status().unwrap().unwrap().writes, WriteQueue::Empty);
+}
+
 /// ATM-1082: the configured interval is the replica's schedule, set when the database is opened; the store works the
 /// same with it
 #[test]

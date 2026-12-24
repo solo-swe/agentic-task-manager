@@ -307,6 +307,21 @@ Read only, with an `ETag` (`304` while unchanged). *Now* is to the minute, so a 
 answer once a minute, not on every poll. The app's commands are `project_timeline` and `timeline`; the CLI's
 `atm project timeline [--from --to --bucket] [--json]`, a plain list, oldest first.
 
+### 2.5c `…/sync`: how the project's syncing has gone (ATM-1215)
+
+atm-lib's `sync_line::sync_answer`, for the page's sync line: `GET api/v2/workspaces/<w>/projects/<p>/sync` (and
+`api/v1/projects/<p>/sync`), no query. The answer is `{sync}` (atm-lib's `SyncAnswer`): `null` for a store that doesn't
+sync (files, shared through git), else atm-common's `SyncStatus`, from sidedb's record of its replica's syncing:
+
+- `state`: `synced`, `offline` (the last failure is later than the last success, or there is a failure and no success)
+  or `never_synced`;
+- `last_success` and `last_failure` (`{at, message}`, the message as sidedb gives it), times in ISO 8601, to the second;
+- `writes`: `waiting` while changes made here haven't gone out, else `empty` (sidedb says whether, not how many).
+
+Never cached (no `ETag`): it moves with every sync, which changes no task, so the page reads it on each load, which the
+long poll brings at least every 25 s. The app's command is `project_sync`; the app's page reads it when a change comes,
+so a sync that works again shows there on the next change (sidedb tells of no recovery yet: SDB-IN-12).
+
 ### 2.6 `documents` and `files`: a project's files for the document viewer
 
 The document viewer's routes (T-392, docs/compmd-viewer-design.md §4), answered by atm-lib (`lib/documents.py`), which

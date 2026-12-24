@@ -45,6 +45,34 @@ test.describe('Footer', () => {
     }
   });
 
+  test('the sync line (ATM-1215): none for files; on sidedb synced and how long ago, offline and why, changes waiting', async ({
+    page,
+    tasksServer,
+  }) => {
+    // The project on files: no line
+    await expect(page.locator('#sync-line')).toHaveCount(0);
+    const fiveMinutesAgo = new Date(Date.now() - 5 * 60_000).toISOString();
+    tasksServer
+      .onSidedb()
+      .syncing({ state: 'synced', last_success: fiveMinutesAgo, last_failure: null, writes: 'empty' });
+    await page.reload();
+    const line = page.locator('#site-footer #sync-line');
+    await expect(line).toHaveText('Synced 5 m ago');
+    await expect(line).not.toHaveClass(/offline/);
+    await expect(line).toHaveAttribute('title', /^Last synced /);
+    // Its remote out of reach, with changes made since: offline, why in its title
+    tasksServer.syncing({
+      state: 'offline',
+      last_success: fiveMinutesAgo,
+      last_failure: { at: new Date().toISOString(), message: 'could not reach the remote' },
+      writes: 'waiting',
+    });
+    await page.reload();
+    await expect(line).toHaveText('Offline · changes waiting');
+    await expect(line).toHaveClass(/offline/);
+    await expect(line).toHaveAttribute('title', /could not reach the remote/);
+  });
+
   test('wraps at narrow widths without scrolling sideways', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     const footer = page.locator('#site-footer');

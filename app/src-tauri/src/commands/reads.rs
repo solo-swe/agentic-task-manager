@@ -9,6 +9,7 @@ use atm_lib::review_pages::{ReviewList, ReviewPage};
 use atm_lib::reviews::Annotations;
 use atm_lib::snapshot::TaskSnapshot;
 use atm_lib::stats::ProjectStats;
+use atm_lib::sync_line::SyncAnswer;
 use atm_lib::workspaces::{
     ClaimList, Member, SearchResults, WorkspaceList, WorkspaceMembers, WorkspaceProjects,
     WorktreeList, too_large,
@@ -183,6 +184,18 @@ pub fn stats_of(
         to,
     };
     Ok(workspaces.workspace(w)?.member(p)?.stats(&query)?)
+}
+
+/// `GET …/projects/<p>/sync` (ATM-1215): how the project's syncing has gone, none for a store that doesn't sync.
+///
+/// # Errors
+/// No such workspace or project, or its store's record of its syncing can't be read.
+pub fn sync_of(
+    workspaces: &Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+) -> Result<SyncAnswer, AppError> {
+    Ok(workspaces.workspace(w)?.member(p)?.sync()?)
 }
 
 /// `GET …/projects/<p>/documents?path=` (`&at=`: as a commit or tree has it, a review round's side).
@@ -402,6 +415,20 @@ pub async fn project_stats(
     to: Option<f64>,
 ) -> Result<ProjectStats, AppError> {
     stats_of(&state.workspaces, &workspace, &project, tasks, from, to)
+}
+
+/// How a project's syncing has gone, for the sync line (ATM-1215).
+///
+/// # Errors
+/// As [`sync_of`].
+#[tauri::command]
+#[specta::specta]
+pub async fn project_sync(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+) -> Result<SyncAnswer, AppError> {
+    sync_of(&state.workspaces, &workspace, &project)
 }
 
 /// A project's live claims; none when `known` is still their tag.

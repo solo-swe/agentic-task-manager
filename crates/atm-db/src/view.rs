@@ -248,6 +248,11 @@ impl Store for StoreView {
         self.base().sprint_counts()
     }
 
+    /// The store's: both collections sync together
+    fn sync_status(&self) -> Option<Result<atm_common::sync_status::SyncStatus>> {
+        self.base().sync_status()
+    }
+
     fn stamp(&self) -> StoreStamp {
         self.base().stamp()
     }

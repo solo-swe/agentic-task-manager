@@ -31,6 +31,7 @@ const f = vi.hoisted(() => ({
   loadWorktrees: vi.fn(),
   mergeWorktrees: vi.fn(),
   loadStats: vi.fn(),
+  loadSync: vi.fn(),
   loadProjectSources: vi.fn(),
   keptProjects: vi.fn(),
   keepProjects: vi.fn(),
@@ -120,6 +121,7 @@ vi.mock('../../src/lib/load', async (actual) => ({
 vi.mock('../../src/lib/claims', () => ({ loadClaims: f.loadClaims }));
 vi.mock('../../src/lib/worktrees', () => ({ loadWorktrees: f.loadWorktrees, mergeWorktrees: f.mergeWorktrees }));
 vi.mock('../../src/lib/stats', () => ({ loadStats: f.loadStats }));
+vi.mock('../../src/lib/sync-line', () => ({ loadSync: f.loadSync }));
 vi.mock('../../src/lib/overview-data', () => ({ loadProjectSources: f.loadProjectSources }));
 vi.mock('../../src/lib/kept-projects', () => ({ keptProjects: f.keptProjects, keepProjects: f.keepProjects }));
 // What the page offers to update (update-offer.svelte.ts): which checks it was asked for
@@ -234,6 +236,7 @@ beforeEach(() => {
   f.loadWorktrees.mockReset().mockResolvedValue({ unchanged: true });
   f.mergeWorktrees.mockReset().mockImplementation((tasks: Task[]) => ({ tasks, branches: new Map() }));
   f.loadStats.mockReset().mockResolvedValue({ progress: 1 });
+  f.loadSync.mockReset().mockResolvedValue(null);
   f.loadProjectSources.mockReset().mockResolvedValue([]);
   f.keptProjects.mockReset().mockReturnValue(null);
   f.keepProjects.mockReset();
@@ -290,6 +293,21 @@ describe('loading', () => {
     await settle();
     expect(s.stats).toEqual({ progress: 1 });
     expect(s.nameOf('p1')).toBe('One');
+  });
+
+  it('the sync status comes with each load, the tasks never waiting for it (ATM-1215)', async () => {
+    const synced = { state: 'synced', last_success: '2026-12-23T11:00:00Z', last_failure: null, writes: 'empty' };
+    f.loadSync.mockResolvedValue(synced);
+    const s = new DashboardState();
+    await s.loader.load();
+    await settle();
+    expect(f.loadSync).toHaveBeenCalledWith('p1');
+    expect(s.sync).toEqual(synced);
+    const offline = { ...synced, state: 'offline' };
+    f.loadSync.mockResolvedValue(offline);
+    await s.loader.reload();
+    await settle();
+    expect(s.sync).toEqual(offline);
   });
 
   it('the old per-project views are forgotten on the first load only (ATM-894)', async () => {
@@ -359,12 +377,17 @@ describe('loading', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     f.loadWorktrees.mockRejectedValue(new Error('no'));
     f.loadStats.mockRejectedValue(new Error('slow'));
+    f.loadSync.mockRejectedValue(new Error('slow'));
     const s = new DashboardState();
     await s.loader.load();
     await settle();
     expect(s.loaded).toBe(true);
-    expect(s.stats).toBeNull();
-    expect(logged.mock.calls.map(([m]) => m)).toEqual(['Loading the worktrees failed:', 'Loading the stats failed:']);
+    expect([s.stats, s.sync]).toEqual([null, null]);
+    expect(logged.mock.calls.map(([m]) => m)).toEqual([
+      'Loading the worktrees failed:',
+      'Loading the stats failed:',
+      'Loading the sync status failed:',
+    ]);
   });
 
   it('several projects: the overview, every project’s sources loaded, no project opened', async () => {

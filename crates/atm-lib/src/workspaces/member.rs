@@ -98,6 +98,15 @@ impl Member {
         crate::stats::project_stats(&project, query, project.now())
     }
 
+    /// How its syncing has gone, for the sync line ([`crate::sync_line::sync_answer`], ATM-1215): none for a store
+    /// that doesn't sync.
+    ///
+    /// # Errors
+    /// It can't be opened, or its store's record of its syncing can't be read.
+    pub fn sync(&self) -> Result<crate::sync_line::SyncAnswer> {
+        crate::sync_line::sync_answer(&self.project()?)
+    }
+
     /// What the other projects its tasks name are now ([`foreign::named_version`]): with [`Member::stamp`], what its
     /// task views depend on, for the tasks route's `ETag` (docs/cross-project-freshness-design.md §5.3 D). None when
     /// it can't be opened.

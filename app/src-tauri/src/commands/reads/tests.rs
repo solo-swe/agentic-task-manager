@@ -198,6 +198,9 @@ fn a_workspace_or_project_that_isnt_there_is_not_found() {
         .map(drop)
     ));
     assert!(not_found(
+        block_on(project_sync(state(), default(), p9.clone())).map(drop)
+    ));
+    assert!(not_found(
         block_on(claims(state(), default(), p9.clone(), None)).map(drop)
     ));
     assert!(not_found(
@@ -397,6 +400,16 @@ fn the_stats_are_atm_libs_for_the_slice_and_period() {
         stats(None, Some(2_000.0), Some(1_000.0)),
         Err(AppError::Invalid("to (1000) is before from (2000)".into()))
     );
+}
+
+/// The sync status is atm-lib's (ATM-1215): none for a store that doesn't sync
+#[test]
+fn the_sync_status_is_atm_libs() {
+    let atm = atm();
+    let app = app_on(&atm);
+    let answer = block_on(project_sync(app.state(), default(), p1()));
+    assert_eq!(answer, Ok(member(&atm).sync().expect("sync")));
+    assert_eq!(answer.expect("sync").sync, None);
 }
 
 /// The claims and the working copies are atm-lib's; a reload of each nothing while they are as they were

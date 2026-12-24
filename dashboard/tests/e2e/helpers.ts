@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { test as base, expect, type Page, type Route } from '@playwright/test';
-import { API_VERSION } from '../../../.generated/dashboard/api';
+import { API_VERSION, type SyncStatus } from '../../../.generated/dashboard/api';
 import { compmdVersion } from '../../build/compmd';
 import type { KeptTabs } from '../../src/lib/api/shell';
 import type { FilterGroup } from '../../src/lib/filters';
@@ -35,6 +35,7 @@ const WAIT_FOR_CHANGES = /\/api\/v2\/workspaces\/([^/?]+)\/changes(\?.*)?$/;
 const WORKSPACE_CHANGES = /\/api\/v2\/workspaces(?:\/([^/?]+)(?:\/projects(?:\/([^/?]+))?)?)?(\?.*)?$/;
 const V1_TASKS = /\/api\/v1\/projects\/([^/]+)\/tasks(\?.*)?$/;
 const V1_STATS = /\/api\/v1\/projects\/([^/]+)\/stats(\?.*)?$/;
+const V1_SYNC = /\/api\/v1\/projects\/([^/]+)\/sync$/;
 /** A project's timeline (ATM-816) */
 const V1_TIMELINE = /\/api\/v1\/projects\/([^/]+)\/timeline(\?.*)?$/;
 /** All projects' timeline (ATM-816, the default workspace's) */
@@ -1303,6 +1304,12 @@ export class TasksServer {
         body: asStats(body, archive, url.searchParams),
       });
     });
+    await this.page.route(V1_SYNC, (route) => {
+      const id = decodeURIComponent(V1_SYNC.exec(route.request().url())![1]);
+      if (id !== this.projectId && !this.others.has(id))
+        return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: this.syncAnswer(id) });
+    });
     await this.page.route(V1_TIMELINE, (route) => {
       const url = new URL(route.request().url());
       const id = decodeURIComponent(V1_TIMELINE.exec(url.href)![1]);
@@ -2047,6 +2054,21 @@ export class TasksServer {
     return this;
   }
 
+  /** How the default project's syncing has gone, as its sync route answers (ATM-1215): none, as for files, unless a
+   * test sets one with `syncing` (atm's own status is tested by atm-db, atm-lib and serve.test.mjs) */
+  private syncStatus: SyncStatus | null = null;
+
+  /** Answer the default project's sync route with `status` from now on (its next load reads it) */
+  syncing(status: SyncStatus | null) {
+    this.syncStatus = status;
+    return this;
+  }
+
+  /** The sync route's answer for `project`: the default project's status, none for another */
+  private syncAnswer(project: string): string {
+    return JSON.stringify({ sync: project === this.projectId ? this.syncStatus : null });
+  }
+
   /** The default project's task views (as text) as atm serves them: with the statuses of the reviews each task links,
    * and on sidedb with no archive kept */
   private servedViews(text: string): string {
@@ -2158,6 +2180,9 @@ export class TasksServer {
         if (typeof args.to === 'number') query.set('to', String(args.to));
         return { ok: views(asStats(body, project === this.projectId ? this.archiveBody : null, query)) };
       }
+      case 'project_sync':
+        if (!body) return unknown;
+        return { ok: views(this.syncAnswer(project)) };
       case 'project_timeline': {
         if (!body || !isTaskFile(body)) return unknown;
         const query = new URLSearchParams();

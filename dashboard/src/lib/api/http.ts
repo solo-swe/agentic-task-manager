@@ -86,6 +86,11 @@ export function v1TasksUrl(project: string): string {
   return projectRoute(project, 'tasks');
 }
 
+/** How a project's syncing has gone, for the sync line (GET …/projects/<id>/sync, ATM-1215) */
+export function syncUrl(project: string): string {
+  return projectRoute(project, 'sync');
+}
+
 /** A slice of a project's tasks and a period, as the stats route takes them (ATM-722): the IDs (none, the whole
  * project) and the period's start and end in ms */
 export interface StatsRequest {

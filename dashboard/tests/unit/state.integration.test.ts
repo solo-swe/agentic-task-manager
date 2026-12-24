@@ -123,6 +123,7 @@ describe('DashboardState', () => {
           '/api/v2/workspaces/work/projects/w1/claims',
           '/api/v2/workspaces/work/projects/w1/worktrees',
           '/api/v2/workspaces/work/projects/w1/stats',
+          '/api/v2/workspaces/work/projects/w1/sync',
         ]);
         s.openWorkspace('default');
         expect(location.pathname).toBe('/');
@@ -146,13 +147,14 @@ describe('DashboardState', () => {
       await s.loader.load();
       expect(s.route).toEqual({ page: 'project', id: 'p2' });
       expect(s.projectId).toBe('p2');
-      // and its stats, atm's figures (ATM-722)
+      // and its stats, atm's figures (ATM-722), and how its syncing has gone (ATM-1215)
       expect(urls()).toEqual([
         '/api/projects',
         v1Tasks('p2'),
         '/p/p2/claims.json',
         '/p/p2/worktrees.json',
         '/api/v1/projects/p2/stats',
+        '/api/v1/projects/p2/sync',
       ]);
     });
 

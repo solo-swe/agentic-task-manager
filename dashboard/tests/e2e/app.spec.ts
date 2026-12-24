@@ -2211,6 +2211,24 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#settings-about')).toBeVisible();
   });
 
+  test('the status bar has the sync line of a project on sidedb (ATM-1215), from the app’s command', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    tasksServer.onSidedb().syncing({
+      state: 'offline',
+      last_success: null,
+      last_failure: { at: new Date().toISOString(), message: 'could not reach the remote' },
+      writes: 'empty',
+    });
+    await page.goto('/');
+    const line = page.locator('#status-bar #sync-line');
+    await expect(line).toHaveText('Offline');
+    await expect(line).toHaveAttribute('title', /could not reach the remote\nNever synced\./);
+  });
+
   test('Connect your agents (T-458): opening it only reads the status; a click connects, saying what it wrote where', async ({
     page,
     tasksServer,

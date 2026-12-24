@@ -1,0 +1,88 @@
+//! How a project's syncing with its other replicas has gone (ATM-1215), for a store that syncs (the items store on
+//! sidedb, ADR-017 §6): what the dashboard's sync line says. A store that doesn't sync has none.
+
+use serde::Serialize;
+
+use crate::Instant;
+
+/// What the store records of its syncing, as of its last sync, and where that leaves it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct SyncStatus {
+    pub state: SyncState,
+    /// When a sync last worked: none before the first.
+    pub last_success: Option<Instant>,
+    /// The latest sync that failed, kept after a later one works.
+    pub last_failure: Option<SyncFailure>,
+    pub writes: WriteQueue,
+}
+
+/// A sync that failed: when, and what the remote or the transport said (offline, a push refused, …).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct SyncFailure {
+    pub at: Instant,
+    pub message: String,
+}
+
+/// The writes this replica holds that no sync has sent yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum WriteQueue {
+    /// Every write has gone out.
+    Empty,
+    /// Some wait for the next sync that works.
+    Waiting,
+}
+
+/// Where syncing stands, as the sync line says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncState {
+    /// The last sync worked: no failure since the last success.
+    Synced,
+    /// The last sync failed: a failure later than the last success, or one with no success ever.
+    Offline,
+    /// No sync has run yet, worked or failed.
+    NeverSynced,
+}
+
+/// A time as the store records it: milliseconds since 1970-01-01T00:00:00Z, finer than an [`Instant`], so that two
+/// syncs in one second are still told apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SyncTime(i64);
+
+impl SyncTime {
+    #[must_use]
+    pub const fn from_unix_millis(millis: i64) -> Self {
+        Self(millis)
+    }
+}
+
+impl SyncStatus {
+    /// The status of a replica whose last sync worked at `last_success` and whose latest failure was `last_failure`
+    /// (when, and what was said): offline when that failure is later than the last success (Hakan, ATM-1215).
+    #[must_use]
+    pub fn of(
+        last_success: Option<SyncTime>,
+        last_failure: Option<(SyncTime, String)>,
+        writes: WriteQueue,
+    ) -> Self {
+        let state = match (last_success, &last_failure) {
+            (None, None) => SyncState::NeverSynced,
+            (None, Some(_)) => SyncState::Offline,
+            (Some(success), Some((failed, _))) if *failed > success => SyncState::Offline,
+            (Some(_), _) => SyncState::Synced,
+        };
+        Self {
+            state,
+            last_success: last_success.map(|t| Instant::from_unix_millis(t.0)),
+            last_failure: last_failure.map(|(at, message)| SyncFailure {
+                at: Instant::from_unix_millis(at.0),
+                message,
+            }),
+            writes,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

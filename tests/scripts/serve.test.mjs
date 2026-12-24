@@ -3311,7 +3311,7 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
 
     // The page's search (ATM-1214): the tasks route's ?search=, from sidedb's full-text index on sidedb and by the same
     // syntax in memory on files, the same tasks found on both; a text that isn't a search is a 400 with its words
-    test(`on ${store}: the tasks route answers a search, and says whether an archive is kept`, async () => {
+    test(`on ${store}: the tasks route answers a search and says whether an archive is kept, the sync route how syncing went`, async () => {
       const atm = atmIn(home());
       const root = makeProject({
         files: {
@@ -3348,6 +3348,13 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
         // Whether it keeps an archive, for the page's archive views (ATM-1216): sidedb keeps none
         const all = await (await fetch(url('config'))).json();
         assert.equal(all.archive, store === 'sidedb' ? 'not_needed' : 'kept');
+        // How its syncing has gone, for the sync line (ATM-1215): on sidedb a replica with no remote, never synced and
+        // never failed; none on files
+        const synced = await fetch(`http://localhost:${port}/api/v1/projects/${listed.projects[0].id}/sync`);
+        assert.equal(synced.status, 200);
+        const { sync } = await synced.json();
+        if (store === 'sidedb') assert.deepEqual([sync.state, sync.last_failure], ['never_synced', null]);
+        else assert.equal(sync, null);
         const refused = await fetch(url('name:config'));
         assert.equal(refused.status, 400);
         assert.match((await refused.json()).error, /:/);

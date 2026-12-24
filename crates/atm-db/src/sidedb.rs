@@ -31,6 +31,7 @@ use std::path::PathBuf;
 
 use atm_common::project_config::{STORE_DATABASE_KEY, STORE_SYNC_INTERVAL_KEY};
 use atm_common::search::SearchText;
+use atm_common::sync_status::{SyncStatus, SyncTime, WriteQueue};
 use atm_common::{
     Collection, Error, Kind, KindCounts, ProjectConfig, ProjectRecord, Result, Revision, TASK_DIR,
     Task, Vocabulary,
@@ -582,6 +583,26 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
     /// inbox item is in no sprint, ADR-019's policy).
     fn sprint_counts(&self) -> Option<Result<BTreeMap<atm_common::SprintId, KindCounts>>> {
         Some(self.counts())
+    }
+
+    /// The replica's record of its syncing, as sidedb keeps it in the database's file (read, never synced): none until
+    /// the database exists.
+    fn sync_status(&self) -> Option<Result<SyncStatus>> {
+        let db = self.db()?;
+        Some(db.status().map_err(|e| failed(&e)).map(|shown| {
+            let status = shown.status;
+            SyncStatus::of(
+                status.last_success.map(SyncTime::from_unix_millis),
+                status
+                    .last_failure
+                    .map(|f| (SyncTime::from_unix_millis(f.time), f.message)),
+                if status.pending_writes {
+                    WriteQueue::Waiting
+                } else {
+                    WriteQueue::Empty
+                },
+            )
+        }))
     }
 
     /// The task data's revision is the change feed's cursor after its latest change.

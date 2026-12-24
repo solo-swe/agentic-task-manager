@@ -17,7 +17,7 @@ pub struct ApiVersion {
 
 /// The change API this atm speaks. Moved by hand, with the fingerprint in `atm-lib`'s `page_types` tests, which fails
 /// when a request or answer type changes without it.
-pub const API_VERSION: ApiVersion = ApiVersion::new(2, 2);
+pub const API_VERSION: ApiVersion = ApiVersion::new(2, 3);
 
 /// How a server's API fits a client's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

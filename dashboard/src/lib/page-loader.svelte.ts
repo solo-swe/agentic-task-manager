@@ -26,6 +26,7 @@ import {
 } from './remote-projects';
 import type { DashboardState } from './state.svelte';
 import { loadStats } from './stats';
+import { loadSync } from './sync-line';
 import { forgetSavedViews } from './view-store';
 import { loadWorktrees, type WorktreesResult } from './worktrees';
 
@@ -381,6 +382,13 @@ export class PageLoader {
         if (ticket.current(key)) page.stats = stats;
       },
       (e) => console.error('Loading the stats failed:', e),
+    );
+    // How its syncing has gone (ATM-1215), the same way: the tasks never wait for it, and a failure leaves the last
+    void loadSync(project).then(
+      (sync) => {
+        if (ticket.current(key)) page.sync = sync;
+      },
+      (e) => console.error('Loading the sync status failed:', e),
     );
     const [result, claims, trees] = await loads;
     // Another project shown meanwhile (a quick switch of tab), or a newer load: this answer is not the page's, the
