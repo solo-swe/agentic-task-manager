@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1254,
+    "next_number": 1257,
     "review": "async"
   },
   "tasks": [
@@ -32292,7 +32292,8 @@
         "storage"
       ],
       "dependencies": [
-        "01a2a7b5-ca6b-7442-9912-48a2aa27f169"
+        "01a2a7b5-ca6b-7442-9912-48a2aa27f169",
+        "01a2a7c8-40f3-705d-a867-e485bd472e3f"
       ],
       "requirements": [],
       "use_cases": [],
@@ -32302,7 +32303,7 @@
         "tests/scripts/bench.mjs"
       ],
       "created_at": "2026-12-24T11:00:39Z",
-      "updated_at": "2026-12-24T11:00:39Z",
+      "updated_at": "2026-12-24T11:20:54Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32314,6 +32315,128 @@
       ],
       "related": [
         "01a2a568-4d54-749f-9b85-0ec5c127d059"
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-24T11:19:44Z",
+          "to": "2026-12-24T11:20:54Z",
+          "by": "claude:1e915263"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-24T11:20:54Z",
+          "kind": "handoff",
+          "text": "Split into ATM-1254 (the store lazy reads), ATM-1255 (a page views from the page tasks) and ATM-1256 (the rest of the route answer without the tasks, and the bench). This one is done when they are.",
+          "by": "claude:1e915263"
+        }
+      ]
+    },
+    {
+      "id": "01a2a7c8-3db5-71e9-82c1-3644b9f2f368",
+      "number": 1254,
+      "name": "The dashboard on sidedb b1b3a: the store’s lazy reads",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part 3a of [ATM-1223](pages and counts read from sidedb), from ATM-1253: the reads a page needs, without the whole item snapshot.\n\n## Change\n- **The Store trait's optional lazy reads**, as `ready_tasks` and `task_page` are (none: atm-lib reads its list, as the JSON store keeps doing):\n  - the project's settings, statuses, sprints and releases alone: a record without its tasks, and its vocabulary;\n  - tasks read by their IDs, owned;\n  - the tasks that name a task (by `dependencies`, `related` or `duplicate_of`), owned, for its backlinks.\n- **The sidedb store answers them** from sidedb's queries: the small kinds read alone (`Query::kind`), a task by its indexed `id`, and the tasks naming one by those fields indexed by their elements (the page lens's, amended while it is unreleased). Its whole snapshot is read only by what reads every task.\n- `StoreView` delegates them for its collection; the memory store answers none.\n\n## Done when\nThe sidedb store answers each read from a database with many tasks without reading its snapshot (a test that counts what it decodes), with the same tasks and settings as the snapshot's.\n",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [
+        "01a2a7b5-ca6b-7442-9912-48a2aa27f169"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/interface.rs",
+        "crates/atm-db/src/sidedb.rs",
+        "crates/atm-db/src/view.rs"
+      ],
+      "created_at": "2026-12-24T11:20:47Z",
+      "updated_at": "2026-12-24T11:20:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T11:20:47Z"
+        }
+      ],
+      "related": [
+        "01a2a7b5-cc26-72a4-88c9-7ac1455428a1"
+      ]
+    },
+    {
+      "id": "01a2a7c8-3f47-7610-bfab-a10f2aba4123",
+      "number": 1255,
+      "name": "The dashboard on sidedb b1b3b: a page’s views from the page’s tasks",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part 3b of [ATM-1223](pages and counts read from sidedb), on ATM-1254: a page's views from the page's tasks.\n\n## Change\n- **atm-lib's page from the store's answer** works on the page's tasks read by ID (ATM-1254), never the list: each view's readiness and what it waits for by atm's rule over its dependencies read by ID (missing when none is found, another project's looked up there); the tasks that point at it from the tasks naming it; the tasks it links read by ID; its sprint's place from the vocabulary and the task alone; its key from the settings.\n- Where the store's lazy reads aren't there, or the project is an unmigrated one (its phases are sprints only over every task) or the inbox (what an item became reads every task), the views are worked out as now.\n- One answer: the route's views the same on files and on sidedb (`tests/scripts/serve.test.mjs`), and atm-lib's tests of the views from canned reads.\n\n## Done when\nA page's views on sidedb are worked out from the page's tasks and those they name alone, the same as now.\n",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [
+        "01a2a7c8-3db5-71e9-82c1-3644b9f2f368"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/query.rs",
+        "tests/scripts/serve.test.mjs"
+      ],
+      "created_at": "2026-12-24T11:20:48Z",
+      "updated_at": "2026-12-24T11:20:48Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T11:20:48Z"
+        }
+      ],
+      "related": [
+        "01a2a7b5-cc26-72a4-88c9-7ac1455428a1"
+      ]
+    },
+    {
+      "id": "01a2a7c8-40f3-705d-a867-e485bd472e3f",
+      "number": 1256,
+      "name": "The dashboard on sidedb b1b3c: the route’s answer without the tasks, and the benchmark",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part 3c of [ATM-1223](pages and counts read from sidedb), on ATM-1255: the rest of the tasks route's answer without the tasks, and the benchmark.\n\n## Change\n- **What the route serves beside the page** reads no task on sidedb: the sprints' figures from the sprints' aggregates (`Store::sprint_counts`), the releases' from those and their tasks' counts, no archive hint (it keeps none), the settings and vocabulary from the lazy settings read (ATM-1254).\n- **The benchmark** in `tests/scripts/bench.mjs`: a page of a project on sidedb with 5,000 tasks, its time, against the JSON store's, and that atm read none of the other tasks (`ATM_TIMINGS=1` phases).\n\n## Done when\nA page of a project on sidedb with 5,000 tasks loads without reading the others (the benchmark), with the same answer as now on both stores.\n",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [
+        "01a2a7c8-3f47-7610-bfab-a10f2aba4123"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/snapshot.rs",
+        "crates/atm-lib/src/sprints/views.rs",
+        "tests/scripts/bench.mjs"
+      ],
+      "created_at": "2026-12-24T11:20:48Z",
+      "updated_at": "2026-12-24T11:20:48Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T11:20:48Z"
+        }
+      ],
+      "related": [
+        "01a2a7b5-cc26-72a4-88c9-7ac1455428a1"
       ]
     }
   ]
