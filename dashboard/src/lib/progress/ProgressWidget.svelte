@@ -5,7 +5,8 @@
   import { BACKLOG } from '../filters';
   import { fromServed, type SprintForecast } from '../forecast';
   import { formatWhen } from '../format';
-  import { notDone, RESOLUTION_LABELS } from '../relations';
+  import { RESOLUTION_LABELS } from '../relations';
+  import { notDoneOf } from '../tally';
   import { currentAddress, navigate } from '../navigation';
   import { dashboard } from '../state.svelte';
   import { withTask } from '../routes';
@@ -24,10 +25,6 @@
   const p = $derived(progressOf(dashboard.stats?.progress));
   const pct = $derived(Math.round(p.overall.ratio * 100));
   let open = $state(false);
-  // The popover's "Not done" counts the archived tasks' resolutions: it needs them loaded
-  $effect(() => {
-    if (open && dashboard.archivedCount > 0) dashboard.loader.wantArchive();
-  });
   const archivedNote = $derived(p.archived ? ` (${p.archived} archived)` : '');
   const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   const statusStyle = (status: string) => kindStyle(kindOf(dashboard.vocab, status));
@@ -35,9 +32,9 @@
 
   // By sprint (T-243, SR-7.4): a ring for each sprint not closed, and the backlog; the closed ones, which would be a row
   // of full rings, are one chip (✓ 12 closed) that opens the Progress tab on the last of them.
-  const source = $derived(dashboard.archiveLoaded ? dashboard.history : dashboard.tasks);
-  // The finished tasks that weren't done, by resolution (SR-2.8)
-  const ended = $derived(notDone(source));
+  // The finished tasks that weren't done, by resolution (SR-2.8), the archived ones too, as atm's tally counts them
+  // (ATM-1230)
+  const ended = $derived(notDoneOf(dashboard.tally, true));
   const rows = $derived(fromServed(dashboard.stats?.forecast, dashboard.sprints).sprints);
   const openRows = $derived(rows.filter((r) => r.sprint?.state !== 'closed'));
   const closedRows = $derived(rows.filter((r) => r.sprint?.state === 'closed'));

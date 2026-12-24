@@ -327,7 +327,7 @@ describe('loading', () => {
           type: [],
           status: [],
           priority: [],
-          label: [label],
+          label: [{ value: label, tasks: 1 }],
           agent: [],
           stage: [],
         },

@@ -341,8 +341,10 @@ archived}`, the working tasks' tally and the archive's (empty where no archive i
   `active`, `review`, `blocked`, `done`, `skipped`; a status without a kind counts as `todo`);
 - `values`: the values each filter can choose (`release`, `component`, `type`, `status`, `priority`, `label`, `agent`,
   `stage`), each once, sorted by name, as each task's view says them (its effective release and priority, who worked on
-  it, its stage). The page orders and labels them by the vocabulary, and checks a link's or a saved view's filters
-  against them;
+  it, its stage), each a `{value, tasks}`: the value and how many tasks have it (ATM-1230: the project tab's counts).
+  The page orders and labels them by the vocabulary, and checks a link's or a saved view's filters against them;
+- `resolutions`: the finished tasks counted by resolution (`{value, tasks}`, in the order first met: ATM-1230, the
+  progress widget's "ended without being done");
 - `first_created`: when its first task was created (ATM-1225: where the timeline's All starts), left out without one;
 - `problems`: how many problems a tolerant read found in its tasks (T-377: the status bar's count, with the file's own).
 

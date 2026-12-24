@@ -7,6 +7,7 @@
   import { histogramOf, numbersOf } from '../projectstats';
   import { repositoryOf } from '../repo';
   import { dashboard } from '../state.svelte';
+  import { valueCounts, type ValueGroup } from '../tally';
   import InfoTip from '../ui/InfoTip.svelte';
   import ProjectLogo from '../ui/ProjectLogo.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
@@ -15,12 +16,10 @@
 
   // The project as a whole (docs/project-stats-proposal.md, T-252): who worked on it, how it pushes, and its
   // vocabularies, Information on the left; Stats on the right (T-253). From the history, archived tasks too, and
-  // whatever the search and filters: it describes the project, not the slice on screen.
-  $effect(() => {
-    if (dashboard.archivedCount > 0) dashboard.loader.wantArchive();
-  });
-  const tasks = $derived(dashboard.history);
+  // whatever the search and filters: it describes the project, not the slice on screen. Counted by atm's tally, the
+  // archive's added (ATM-1230): the page loads no task for it
   const vocab = $derived(dashboard.vocab);
+  const uses = (group: ValueGroup) => valueCounts(dashboard.tally, true, group);
 
   const project = $derived({
     id: dashboard.projectId ?? '',
@@ -32,14 +31,18 @@
   // Who worked on it, its numbers and the time per task: atm's (ATM-722), over the whole history
   const who = $derived(actorsOf(dashboard.stats));
   const histogram = $derived(histogramOf(dashboard.stats));
-  const counts = $derived(vocabCounts(tasks, vocab, dashboard.sprints));
-  // Each component with how many tasks (archived ones too) are in it
-  const componentCounts = $derived(
-    dashboard.components.map((c) => ({
-      ...c,
-      count: tasks.filter((t) => Array.isArray(t.components) && t.components.includes(c.id)).length,
-    })),
+  const counts = $derived(
+    vocabCounts(
+      { type: uses('type'), status: uses('status'), priority: uses('priority'), label: uses('label') },
+      vocab,
+      dashboard.sprints,
+    ),
   );
+  // Each component with how many tasks (archived ones too) are in it
+  const componentCounts = $derived.by(() => {
+    const inComponent = uses('component');
+    return dashboard.components.map((c) => ({ ...c, count: inComponent.get(c.id) ?? 0 }));
+  });
   // Closed sprints fold away, like on the Progress tab
   let showClosed = $state(false);
   const open = $derived(counts.sprints.filter((s) => s.state !== 'closed'));

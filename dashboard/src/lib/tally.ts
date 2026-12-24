@@ -6,6 +6,7 @@ import type { FilterValues, SprintTally, TaskTallies } from '$generated/api';
 import { browserFetch, tallyUrl, type Fetch } from './api/http';
 import type { Collection } from './collections';
 import { ACTIVE, BACKLOG } from './filters';
+import { byResolution } from './relations';
 import type { ScopeCounts } from './scope';
 import { activeSprint, type SprintModel } from './sprints';
 
@@ -29,11 +30,22 @@ export function firstCreated(tally: TaskTallies | null, withArchive: boolean): n
   return times.length ? Math.min(...times) : null;
 }
 
+/** A filter group atm's tally counts the values of */
+export type ValueGroup = keyof FilterValues;
+const VALUE_GROUPS: readonly ValueGroup[] = [
+  'release',
+  'component',
+  'type',
+  'status',
+  'priority',
+  'label',
+  'agent',
+  'stage',
+];
+
 /** The values each filter group can choose; the Sprint group's are the sprints holding tasks, and BACKLOG when some
  * task is in none */
-export interface OfferedValues extends FilterValues {
-  sprint: string[];
-}
+export type OfferedValues = Record<ValueGroup | 'sprint', string[]>;
 
 const keyOf = (s: SprintTally) => s.sprint ?? BACKLOG;
 const lists = (tally: TaskTallies | null, withArchive: boolean) =>
@@ -43,18 +55,29 @@ const lists = (tally: TaskTallies | null, withArchive: boolean) =>
  * comes */
 export function offeredValues(tally: TaskTallies | null, withArchive: boolean): OfferedValues {
   const tallies = lists(tally, withArchive);
-  const all = (pick: (values: FilterValues) => string[]) => [...new Set(tallies.flatMap((t) => pick(t.values)))];
-  return {
-    sprint: [...new Set(tallies.flatMap((t) => t.sprints.map(keyOf)))],
-    release: all((v) => v.release),
-    component: all((v) => v.component),
-    type: all((v) => v.type),
-    status: all((v) => v.status),
-    priority: all((v) => v.priority),
-    label: all((v) => v.label),
-    agent: all((v) => v.agent),
-    stage: all((v) => v.stage),
-  };
+  const offered = Object.fromEntries(
+    VALUE_GROUPS.map((group) => [group, [...valueCounts(tally, withArchive, group).keys()]]),
+  ) as Record<ValueGroup, string[]>;
+  return { ...offered, sprint: [...new Set(tallies.flatMap((t) => t.sprints.map(keyOf)))] };
+}
+
+/** How many tasks have each value of `group` (ATM-1230: the project tab's counts): the working tasks', and the
+ * archive's added `withArchive`; none before the tally comes */
+export function valueCounts(tally: TaskTallies | null, withArchive: boolean, group: ValueGroup): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const t of lists(tally, withArchive))
+    for (const use of t.values[group]) counts.set(use.value, (counts.get(use.value) ?? 0) + use.tasks);
+  return counts;
+}
+
+/** The finished tasks that weren't done, by how they ended (SR-2.8, ATM-1230: the progress widget's "Not done"), as
+ * atm's tally counts them, the archive's added `withArchive`; in the page's order of resolutions */
+export function notDoneOf(tally: TaskTallies | null, withArchive: boolean): { resolution: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const t of lists(tally, withArchive))
+    for (const use of t.resolutions)
+      if (use.value !== 'done') counts.set(use.value, (counts.get(use.value) ?? 0) + use.tasks);
+  return byResolution(counts);
 }
 
 /** The header's counts: the working tasks, the sprints holding some, and those in no sprint */

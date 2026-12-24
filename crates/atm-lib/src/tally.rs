@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use atm_common::task_page::ListCount;
 use atm_common::{
     Actor, ComponentId, Instant, Kind, Label, PriorityId, ReleaseId, Result, SprintId, StatusId,
-    TypeId,
+    TaskResolution, TypeId,
 };
 use serde::Serialize;
 
@@ -34,6 +34,9 @@ pub struct TaskTally {
     pub first_created: Option<Instant>,
     /// How many problems a tolerant read found in its tasks (T-377), for the status bar.
     pub problems: ListCount,
+    /// Its finished tasks by how they ended (ATM-1230: the progress widget's "Not done"), each resolution as atm says
+    /// it (a done task's default `done`, a skipped one's `wont_do`), in the order first met.
+    pub resolutions: Vec<ValueUse<TaskResolution>>,
 }
 
 /// A sprint's tasks in one list (`sprint` none: the backlog's).
@@ -71,19 +74,46 @@ impl KindCounts {
     }
 }
 
-/// The values a list's tasks have in each filter group, each once, sorted by name (the page orders them by the
-/// vocabulary): each task's effective release and priority, its stage and who worked on it, as its view says them.
+/// The values a list's tasks have in each filter group, each once with how many tasks have it (ATM-1230: the project
+/// tab's counts), sorted by name (the page orders them by the vocabulary): each task's effective release and priority,
+/// its stage and who worked on it, as its view says them; a task with a label twice counts once.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
 pub struct FilterValues {
-    pub release: Vec<ReleaseId>,
-    pub component: Vec<ComponentId>,
+    pub release: Vec<ValueUse<ReleaseId>>,
+    pub component: Vec<ValueUse<ComponentId>>,
     #[serde(rename = "type")]
-    pub type_id: Vec<TypeId>,
-    pub status: Vec<StatusId>,
-    pub priority: Vec<PriorityId>,
-    pub label: Vec<Label>,
-    pub agent: Vec<Actor>,
-    pub stage: Vec<String>,
+    pub type_id: Vec<ValueUse<TypeId>>,
+    pub status: Vec<ValueUse<StatusId>>,
+    pub priority: Vec<ValueUse<PriorityId>>,
+    pub label: Vec<ValueUse<Label>>,
+    pub agent: Vec<ValueUse<Actor>>,
+    pub stage: Vec<ValueUse<String>>,
+}
+
+/// A value and how many of a list's tasks have it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct ValueUse<T> {
+    pub value: T,
+    pub tasks: ListCount,
+}
+
+/// Each value's count, in the map's order.
+fn uses<T>(counted: BTreeMap<T, usize>) -> Vec<ValueUse<T>> {
+    counted
+        .into_iter()
+        .map(|(value, n)| ValueUse {
+            value,
+            tasks: ListCount::of_len(n),
+        })
+        .collect()
+}
+
+/// One more task with each of `values`, each counted once.
+fn count<T: Ord>(counted: &mut BTreeMap<T, usize>, values: impl IntoIterator<Item = T>) {
+    let once: BTreeSet<T> = values.into_iter().collect();
+    for value in once {
+        *counted.entry(value).or_default() += 1;
+    }
 }
 
 /// The project's tasks tallied, the working ones and the archive's.
@@ -109,14 +139,15 @@ pub fn task_tallies(project: &Project) -> Result<TaskTallies> {
 #[must_use]
 pub fn tally(views: &[TaskView]) -> TaskTally {
     let mut sprints: BTreeMap<Option<SprintId>, SprintTally> = BTreeMap::new();
-    let mut release = BTreeSet::new();
-    let mut component = BTreeSet::new();
-    let mut type_id = BTreeSet::new();
-    let mut status = BTreeSet::new();
-    let mut priority = BTreeSet::new();
-    let mut label = BTreeSet::new();
-    let mut agent = BTreeSet::new();
-    let mut stage = BTreeSet::new();
+    let mut release = BTreeMap::new();
+    let mut component = BTreeMap::new();
+    let mut type_id = BTreeMap::new();
+    let mut status = BTreeMap::new();
+    let mut priority = BTreeMap::new();
+    let mut label = BTreeMap::new();
+    let mut agent = BTreeMap::new();
+    let mut stage = BTreeMap::new();
+    let mut resolutions: Vec<ValueUse<TaskResolution>> = Vec::new();
     for view in views {
         let (task, derived) = (&view.task, &view.derived);
         let sprint = sprints
@@ -130,14 +161,23 @@ pub fn tally(views: &[TaskView]) -> TaskTally {
             sprint.open_in_closed = ListCount::new(sprint.open_in_closed.get() + 1);
         }
         sprint.kinds.add(derived.kind);
-        release.extend(derived.effective_release.clone());
-        component.extend(task.components().cloned());
-        type_id.extend(task.task_type().cloned());
-        status.extend(task.status().cloned());
-        priority.insert(derived.priority.clone());
-        label.extend(task.labels().cloned());
-        agent.extend(task.worked_by().cloned());
-        stage.extend(derived.stage.map(str::to_string));
+        count(&mut release, derived.effective_release.clone());
+        count(&mut component, task.components().cloned());
+        count(&mut type_id, task.task_type().cloned());
+        count(&mut status, task.status().cloned());
+        count(&mut priority, [derived.priority.clone()]);
+        count(&mut label, task.labels().cloned());
+        count(&mut agent, task.worked_by().cloned());
+        count(&mut stage, derived.stage.map(str::to_string));
+        if let Some(resolution) = derived.resolution {
+            match resolutions.iter_mut().find(|u| u.value == resolution) {
+                Some(found) => found.tasks = ListCount::new(found.tasks.get() + 1),
+                None => resolutions.push(ValueUse {
+                    value: resolution,
+                    tasks: ListCount::new(1),
+                }),
+            }
+        }
     }
     // The backlog (no sprint) sorts first in the map; it is listed last
     let mut sprints: Vec<SprintTally> = sprints.into_values().collect();
@@ -148,15 +188,16 @@ pub fn tally(views: &[TaskView]) -> TaskTally {
         tasks: ListCount::of_len(views.len()),
         sprints,
         values: FilterValues {
-            release: release.into_iter().collect(),
-            component: component.into_iter().collect(),
-            type_id: type_id.into_iter().collect(),
-            status: status.into_iter().collect(),
-            priority: priority.into_iter().collect(),
-            label: label.into_iter().collect(),
-            agent: agent.into_iter().collect(),
-            stage: stage.into_iter().collect(),
+            release: uses(release),
+            component: uses(component),
+            type_id: uses(type_id),
+            status: uses(status),
+            priority: uses(priority),
+            label: uses(label),
+            agent: uses(agent),
+            stage: uses(stage),
         },
+        resolutions,
         first_created: views.iter().filter_map(|v| v.task.created_at()).min(),
         problems: ListCount::of_len(
             views

@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1232,
+    "next_number": 1233,
     "review": "async"
   },
   "tasks": [
@@ -30023,13 +30023,14 @@
         "01a2a583-3221-70e6-85c8-1095e326912d",
         "01a2a583-34ad-74e0-8cd6-3540cfaa5514",
         "01a2a5d6-897a-76b1-9dfc-a989cd36f6ce",
-        "01a2a5d6-8bf1-7739-8b79-437ac6115577"
+        "01a2a5d6-8bf1-7739-8b79-437ac6115577",
+        "01a2a5e3-4f36-76bd-a029-949e69282a22"
       ],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:29Z",
-      "updated_at": "2026-12-24T02:17:22Z",
+      "updated_at": "2026-12-24T02:31:15Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30661,10 +30662,10 @@
       "labels": [
         "storage"
       ],
-      "description": "Part b3d of [ATM-1218](the list and board paged), split from [ATM-1225](b3c): the project tab and the progress views read what they show from atm, not the page's full load of the tasks (and its archive).\n\n## Readers to move (as of ATM-1225)\n- The project tab (`ProjectTab.svelte`): its vocabulary counts (each status, type, priority, label and sprint with how many tasks, the archive's too, `vocabCounts`) and each component's count, over `dashboard.history`. Who worked and the time per task are atm's already (the stats route, ATM-722).\n- The progress widget's \"Not done\" by resolution (`notDone(source)`, `ProgressWidget.svelte`), over the tasks and the archive.\n- The progress tab (`ProgressTab.svelte`): `dashboard.historyFiltered`, the range's start (`rangeStart(range, dashboard.history, …)`) and \"Showing N of M tasks\".\n- The activity widget (`ActivityWidget.svelte`): its tasks (`dashboard.history`), its series (`activitySeries(dashboard.tasks, …)`) and its first completion.\n\n## Change\n- atm serves what they count: per-value counts of a project's tasks, the archive's apart (beside the tally's values, or the stats route's), the finished tasks by resolution, and the activity series, for the filters the progress tab applies.\n- The views read those; none asks for the archive's list to count it.\n\n## Done when\nNone of these reads the full load (unit tests with it empty); the project, progress and activity e2e specs pass; serve.test.mjs reads what is new on both stores.\n",
+      "description": "Part b3d of [ATM-1218](the list and board paged), split from [ATM-1225](b3c): the project tab and the progress widget read what they count from atm, not the page's full load of the tasks (and its archive). The progress tab and the activity widget went to [ATM-1232](b3f).\n\n## Readers moved\n- The project tab (`ProjectTab.svelte`): its vocabulary counts (each status, type, priority, label and sprint with how many tasks, the archive's too, `vocabCounts`) and each component's count, over `dashboard.history`.\n- The progress widget's \"Not done\" by resolution (`notDone(source)`, `ProgressWidget.svelte`), over the tasks and the archive.\n\n## Change\n- The tally (ATM-1221) counts its values: each filter's value is `{value, tasks}`, with how many tasks have it, and a new `resolutions` counts the finished tasks by resolution (API 2.9).\n- The views read those (`valueCounts`, `notDoneOf`); neither asks for the archive's list to count it.\n\n## Done when\nNeither reads the full load (unit tests with it empty); the project and widgets e2e specs pass.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2a583-34ad-74e0-8cd6-3540cfaa5514"
       ],
@@ -30674,7 +30675,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-24T02:17:10Z",
-      "updated_at": "2026-12-24T02:17:23Z",
+      "updated_at": "2026-12-24T02:31:15Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30691,7 +30692,13 @@
       "number": 1230,
       "components": [
         "dashboard"
-      ]
+      ],
+      "started_at": "2026-12-24T02:22:30Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2a5d6-8bf1-7739-8b79-437ac6115577",
@@ -30728,6 +30735,44 @@
         "01a2a4fa-323d-7135-aa25-41162d26484f"
       ],
       "number": 1231,
+      "components": [
+        "dashboard"
+      ]
+    },
+    {
+      "id": "01a2a5e3-4f36-76bd-a029-949e69282a22",
+      "name": "The dashboard on sidedb b3f: the progress tab and activity read their own",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "Part b3f of [ATM-1218](the list and board paged), split from [ATM-1230](b3d): the progress tab and the activity widget read what they show from atm, not the page's full load of the tasks (and its archive).\n\n## Readers to move (as of ATM-1230)\n- The progress tab (`ProgressTab.svelte`): `dashboard.historyFiltered` (its burndown, velocity and components), the range's start (`rangeStart(range, dashboard.history, …)`) and \"Showing N of M tasks\".\n- The activity widget (`ActivityWidget.svelte`): its tasks (`dashboard.history`), its series (`activitySeries(dashboard.tasks, …)`) and its first completion.\n\n## Change\n- atm serves what they chart, for the filters and the range the progress tab applies: the burndown and velocity series, each component's progress, the activity series, the range's start and the counts shown (beside the stats route, ATM-722, or as its extension). A design of its own: the filters the page applies have to reach atm as the request's.\n- The views read those; none asks for the archive's list to chart it.\n\n## Done when\nNeither reads the full load (unit tests with it empty); the progress and activity e2e specs pass; serve.test.mjs reads what is new on both stores.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2a5d6-897a-76b1-9dfc-a989cd36f6ce"
+      ],
+      "files": [
+        "dashboard/src/lib/progress/",
+        "crates/atm-lib/src/"
+      ],
+      "created_at": "2026-12-24T02:31:07Z",
+      "updated_at": "2026-12-24T02:31:16Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T02:31:07Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "related": [
+        "01a2a4fa-323d-7135-aa25-41162d26484f"
+      ],
+      "number": 1232,
       "components": [
         "dashboard"
       ]

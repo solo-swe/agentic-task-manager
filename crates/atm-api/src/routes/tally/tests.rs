@@ -29,11 +29,17 @@ fn the_tally_is_atm_libs_for_the_collection_named_untagged() {
     assert_eq!(tasks.tag(), "", "never cached, as the stats aren't");
     let body = tasks.json();
     assert_eq!(body["working"]["tasks"], 2);
-    assert_eq!(body["working"]["values"]["label"], json!(["ui"]));
+    assert_eq!(
+        body["working"]["values"]["label"],
+        json!([{"value": "ui", "tasks": 1}])
+    );
     assert_eq!(body["archived"]["tasks"], 0);
     let inbox = answer(get_tally(&member, &query("collection=inbox"))).json();
     assert_eq!(inbox["working"]["tasks"], 1);
-    assert_eq!(inbox["working"]["values"]["status"], json!(["open"]));
+    assert_eq!(
+        inbox["working"]["values"]["status"],
+        json!([{"value": "open", "tasks": 1}])
+    );
 }
 
 #[test]

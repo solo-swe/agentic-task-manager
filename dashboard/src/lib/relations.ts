@@ -35,14 +35,9 @@ export function relationsOf(task: Task): Relations {
 
 const NOT_DONE_ORDER = ['wont_do', 'obsolete', 'duplicate'];
 
-/** The finished tasks that weren't done, by resolution (won't do, obsolete, duplicate), for the Progress panel,
- * which counts them apart from done; resolutions it doesn't know come last */
-export function notDone(tasks: Task[]): { resolution: string; count: number }[] {
-  const counts = new Map<string, number>();
-  for (const t of tasks) {
-    const resolution = resolutionOf(t);
-    if (resolution && resolution !== 'done') counts.set(resolution, (counts.get(resolution) ?? 0) + 1);
-  }
+/** Counts of finished tasks by resolution in the Progress panel's order (won't do, obsolete, duplicate); resolutions it
+ * doesn't know come last, by name */
+export function byResolution(counts: ReadonlyMap<string, number>): { resolution: string; count: number }[] {
   const rank = (r: string) => (NOT_DONE_ORDER.includes(r) ? NOT_DONE_ORDER.indexOf(r) : NOT_DONE_ORDER.length);
   return [...counts]
     .map(([resolution, count]) => ({ resolution, count }))

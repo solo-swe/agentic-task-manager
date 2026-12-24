@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { notDone, relationsOf, resolutionOf } from '../../src/lib/relations';
+import { byResolution, relationsOf, resolutionOf } from '../../src/lib/relations';
 import type { Task } from '../../src/lib/types';
 import { withKinds } from './views';
 
@@ -40,24 +40,23 @@ describe('relationsOf', () => {
   });
 });
 
-describe('notDone', () => {
-  it('finished tasks that weren’t done, by resolution: won’t do, obsolete, duplicate, then any other', () => {
-    const tasks = [
-      t('a', 'done'),
-      t('b', 'skipped'),
-      t('c', 'skipped', { resolution: 'duplicate' }),
-      t('d', 'done', { resolution: 'obsolete' }),
-      t('e', 'skipped'),
-      // A resolution this page doesn't know (a newer atm's)
-      t('f', 'skipped', { resolution: 'later' as Task['resolution'] }),
-      t('g', 'todo'),
-    ];
-    expect(notDone(tasks)).toEqual([
+describe('byResolution', () => {
+  it('counts by resolution in the panel’s order: won’t do, obsolete, duplicate, then any other by name', () => {
+    // A resolution this page doesn't know (a newer atm's) last
+    const counts = new Map([
+      ['later', 1],
+      ['duplicate', 1],
+      ['wont_do', 2],
+      ['aside', 3],
+      ['obsolete', 1],
+    ]);
+    expect(byResolution(counts)).toEqual([
       { resolution: 'wont_do', count: 2 },
       { resolution: 'obsolete', count: 1 },
       { resolution: 'duplicate', count: 1 },
+      { resolution: 'aside', count: 3 },
       { resolution: 'later', count: 1 },
     ]);
-    expect(notDone([t('a', 'done')])).toEqual([]);
+    expect(byResolution(new Map())).toEqual([]);
   });
 });

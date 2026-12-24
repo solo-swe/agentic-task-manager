@@ -7,7 +7,9 @@ import {
   headerCounts,
   leftoversOf,
   loadTally,
+  notDoneOf,
   offeredValues,
+  valueCounts,
   scopeCounts,
   sprintSize,
 } from '../../src/lib/tally';
@@ -40,6 +42,8 @@ const values = (v: Partial<TaskTally['values']> = {}): TaskTally['values'] => ({
   stage: [],
   ...v,
 });
+/** A value with how many tasks have it */
+const use = (value: string, tasks = 1) => ({ value, tasks });
 const tally: TaskTallies = {
   working: {
     tasks: 6,
@@ -48,16 +52,24 @@ const tally: TaskTallies = {
       sprint('Old', 1, { todo: 1 }, 1),
       sprint(null, 2, { todo: 1, skipped: 1 }),
     ],
-    values: values({ label: ['ui'], type: ['feature'], stage: ['done'] }),
+    values: values({ label: [use('ui', 3)], type: [use('feature', 6)], stage: [use('done')] }),
     first_created: '2026-03-01T00:00:00Z',
     problems: 2,
+    resolutions: [
+      { value: 'done', tasks: 1 },
+      { value: 'wont_do', tasks: 1 },
+    ],
   },
   archived: {
     tasks: 2,
     sprints: [sprint('Old', 2, { done: 2 })],
-    values: values({ label: ['old'], type: ['feature'], stage: ['merged'] }),
+    values: values({ label: [use('old'), use('ui')], type: [use('feature', 2)], stage: [use('merged', 2)] }),
     first_created: '2025-12-01T00:00:00Z',
     problems: 0,
+    resolutions: [
+      { value: 'done', tasks: 1 },
+      { value: 'obsolete', tasks: 1 },
+    ],
   },
 };
 const model = { sprints: [{ id: 'Now', state: 'active' }] } as unknown as SprintModel;
@@ -88,9 +100,37 @@ describe('firstCreated', () => {
   });
 });
 
+describe('valueCounts and notDoneOf', () => {
+  it('each value’s tasks, the archive’s added with it; none before the tally comes', () => {
+    expect(valueCounts(tally, false, 'label')).toEqual(new Map([['ui', 3]]));
+    expect(valueCounts(tally, true, 'label')).toEqual(
+      new Map([
+        ['ui', 4],
+        ['old', 1],
+      ]),
+    );
+    expect(valueCounts(null, true, 'type')).toEqual(new Map());
+  });
+
+  it('the finished tasks that weren’t done, by resolution, in the panel’s order, the archive’s added with it', () => {
+    expect(notDoneOf(tally, false)).toEqual([{ resolution: 'wont_do', count: 1 }]);
+    expect(notDoneOf(tally, true)).toEqual([
+      { resolution: 'wont_do', count: 1 },
+      { resolution: 'obsolete', count: 1 },
+    ]);
+    expect(notDoneOf(null, true)).toEqual([]);
+  });
+});
+
 describe('offeredValues', () => {
   it('the working tasks’ values, the sprints holding tasks and the backlog for those in none', () => {
-    expect(offeredValues(tally, false)).toEqual({ ...values(tally.working.values), sprint: ['Now', 'Old', BACKLOG] });
+    expect(offeredValues(tally, false)).toEqual({
+      ...values(),
+      label: ['ui'],
+      type: ['feature'],
+      stage: ['done'],
+      sprint: ['Now', 'Old', BACKLOG],
+    });
   });
 
   it('with the archive, its values too, each once', () => {

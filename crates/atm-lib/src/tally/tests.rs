@@ -26,7 +26,8 @@ fn an_empty_project_tallies_nothing() {
         "tasks": 0, "sprints": [],
         "values": {"release": [], "component": [], "type": [], "status": [], "priority": [], "label": [],
                    "agent": [], "stage": []},
-        "problems": 0
+        "problems": 0,
+        "resolutions": []
     });
     assert_eq!(
         tallies(&json!([]), &json!([]), &json!({})),
@@ -107,12 +108,13 @@ fn the_first_creation_and_the_problems_are_each_lists() {
     assert_eq!(super::tally(&views).problems.get(), 3);
 }
 
-/// Each filter's values once, by name: effective release and priority, who worked on it, its stage
+/// Each filter's values once, by name, with how many tasks have it: effective release and priority, who worked on
+/// it, its stage; a task with a label twice counts once
 #[test]
-fn the_values_in_use_are_each_filters_once_as_the_views_say_them() {
+fn the_values_in_use_are_each_filters_once_with_their_tasks_as_the_views_say_them() {
     let t = tallies(
         &json!([
-            {"id": "T-1", "status": "todo", "type": "bugfix", "priority": "P1", "labels": ["ui", "mac"],
+            {"id": "T-1", "status": "todo", "type": "bugfix", "priority": "P1", "labels": ["ui", "mac", "ui"],
              "components": ["app"], "release": "1.0"},
             {"id": "T-2", "status": "done", "type": "feature", "labels": ["ui"], "components": ["api", "app"],
              "sprint": "S", "started_by": "claude:a", "completed_at": "2026-01-01T00:00:00Z"},
@@ -122,13 +124,57 @@ fn the_values_in_use_are_each_filters_once_as_the_views_say_them() {
         &json!({"sprints": [{"id": "S", "state": "active", "release": "2.0"}]}),
     );
     let values = &t["working"]["values"];
-    assert_eq!(values["release"], json!(["1.0", "2.0"]));
-    assert_eq!(values["component"], json!(["api", "app"]));
-    assert_eq!(values["type"], json!(["bugfix", "feature"]));
-    assert_eq!(values["status"], json!(["done", "in_progress", "todo"]));
+    let counted = |group: &str| -> Vec<(String, u64)> {
+        values[group]
+            .as_array()
+            .expect(group)
+            .iter()
+            .map(|u| {
+                (
+                    u["value"].as_str().expect("value").to_owned(),
+                    u["tasks"].as_u64().expect("tasks"),
+                )
+            })
+            .collect()
+    };
+    let pairs = |list: &[(&str, u64)]| -> Vec<(String, u64)> {
+        list.iter().map(|(v, n)| ((*v).to_owned(), *n)).collect()
+    };
+    assert_eq!(counted("release"), pairs(&[("1.0", 1), ("2.0", 1)]));
+    assert_eq!(counted("component"), pairs(&[("api", 1), ("app", 2)]));
+    assert_eq!(counted("type"), pairs(&[("bugfix", 1), ("feature", 2)]));
+    assert_eq!(
+        counted("status"),
+        pairs(&[("done", 1), ("in_progress", 1), ("todo", 1)])
+    );
     // An unknown priority is the default one
-    assert_eq!(values["priority"], json!(["P1", "P2"]));
-    assert_eq!(values["label"], json!(["mac", "ui"]));
-    assert_eq!(values["agent"], json!(["claude:a", "claude:b"]));
-    assert_eq!(values["stage"], json!(["done"]));
+    assert_eq!(counted("priority"), pairs(&[("P1", 1), ("P2", 2)]));
+    assert_eq!(counted("label"), pairs(&[("mac", 1), ("ui", 2)]));
+    assert_eq!(counted("agent"), pairs(&[("claude:a", 1), ("claude:b", 1)]));
+    assert_eq!(counted("stage"), pairs(&[("done", 1)]));
+}
+
+/// The finished tasks by how they ended, each resolution as atm says it (a done task's default, a skipped one's), in
+/// the order first met; the archive's apart
+#[test]
+fn the_finished_tasks_are_counted_by_resolution() {
+    let t = tallies(
+        &json!([
+            {"id": "T-1", "status": "done"},
+            {"id": "T-2", "status": "skipped"},
+            {"id": "T-3", "status": "skipped", "resolution": "duplicate"},
+            {"id": "T-4", "status": "skipped"},
+            {"id": "T-5", "status": "todo"}
+        ]),
+        &json!([{"id": "T-0", "status": "skipped", "resolution": "obsolete"}]),
+        &json!({}),
+    );
+    assert_eq!(
+        t["working"]["resolutions"],
+        json!([{"value": "done", "tasks": 1}, {"value": "wont_do", "tasks": 2}, {"value": "duplicate", "tasks": 1}])
+    );
+    assert_eq!(
+        t["archived"]["resolutions"],
+        json!([{"value": "obsolete", "tasks": 1}])
+    );
 }

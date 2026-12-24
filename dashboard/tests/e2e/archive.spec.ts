@@ -104,11 +104,12 @@ test.describe('archive', () => {
     await expect.poll(counts).toEqual(expected);
     await expect(page.locator('#progress-card')).toHaveAttribute('title', /\(3 archived\)/);
     expect(tasksServer.archiveRequests).toBe(0);
-    // Its popover lists the archived tasks' resolutions: opening it loads the archive; the count stays
+    // Its popover lists the archived tasks' resolutions from atm's tally (ATM-1230): opening it loads nothing more;
+    // the count stays
     await page.locator('#progress-card').click();
-    await expect.poll(() => tasksServer.archiveRequests).toBe(1);
     await expect(page.locator('#overall-archived')).toContainText('3 archived');
     expect(await counts()).toEqual(expected);
+    expect(tasksServer.archiveRequests).toBe(0);
   });
 
   test('the Progress tab loads it and counts archived tasks', async ({ page, tasksServer }) => {

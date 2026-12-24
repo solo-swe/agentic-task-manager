@@ -202,8 +202,19 @@ export function tallyOf(
       sprints.set(key, s);
     }
     const created = list.map((t) => Date.parse(t.created_at ?? '')).filter((at) => !Number.isNaN(at));
-    const values = (group: FilterGroup) =>
-      [...new Set(list.flatMap((t) => filterValues(group, t, vocab, model)).filter(Boolean))].sort();
+    // Each value with how many tasks have it, each task once a value
+    const values = (group: FilterGroup) => {
+      const counts = new Map<string, number>();
+      for (const t of list)
+        for (const v of new Set(filterValues(group, t, vocab, model).filter(Boolean)))
+          counts.set(v, (counts.get(v) ?? 0) + 1);
+      return [...counts].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([value, tasks]) => ({ value, tasks }));
+    };
+    const resolutions = new Map<string, number>();
+    for (const t of list) {
+      const r = t.derived?.resolution ?? resolutionOf(t, taskKind(t));
+      if (r) resolutions.set(r, (resolutions.get(r) ?? 0) + 1);
+    }
     return {
       tasks: list.length,
       sprints: [...sprints.values()].sort((a, b) =>
@@ -221,6 +232,7 @@ export function tallyOf(
       },
       ...(created.length ? { first_created: new Date(Math.min(...created)).toISOString() } : {}),
       problems: list.reduce((n, t) => n + (t.derived?.problems?.length ?? 0), 0),
+      resolutions: [...resolutions].map(([value, tasks]) => ({ value, tasks }) as TaskTally['resolutions'][number]),
     };
   };
   return { working: one(tasks), archived: one(archived) };

@@ -225,16 +225,14 @@ function tallyOfViews(json: string | null): Record<string, unknown> {
     string | null,
     { sprint: string | null; tasks: number; open_in_closed: number; kinds: Record<string, number> }
   >();
-  const values: Record<string, Set<string>> = Object.fromEntries(
-    ['release', 'component', 'type', 'status', 'priority', 'label', 'agent', 'stage'].map((g) => [
-      g,
-      new Set<string>(),
-    ]),
-  );
-  const add = (group: string, value: unknown) => {
-    if (typeof value === 'string' && value) values[group].add(value);
-  };
+  const groups = ['release', 'component', 'type', 'status', 'priority', 'label', 'agent', 'stage'];
+  const values: Record<string, Map<string, number>> = Object.fromEntries(groups.map((g) => [g, new Map()]));
+  const resolutions = new Map<string, number>();
   for (const { task, derived = {} } of views) {
+    const met: Record<string, Set<string>> = Object.fromEntries(groups.map((g) => [g, new Set<string>()]));
+    const add = (group: string, value: unknown) => {
+      if (typeof value === 'string' && value) met[group].add(value);
+    };
     const key = typeof derived.sprint === 'string' ? derived.sprint : null;
     const s = sprints.get(key) ?? {
       sprint: key,
@@ -255,7 +253,11 @@ function tallyOfViews(json: string | null): Record<string, unknown> {
     for (const l of Array.isArray(task.labels) ? task.labels : []) add('label', l);
     add('agent', task.started_by ?? task.agent);
     add('stage', derived.stage);
+    for (const g of groups) for (const v of met[g]) values[g].set(v, (values[g].get(v) ?? 0) + 1);
+    if (typeof derived.resolution === 'string' && derived.resolution)
+      resolutions.set(derived.resolution, (resolutions.get(derived.resolution) ?? 0) + 1);
   }
+  const uses = (counts: Map<string, number>) => [...counts].map(([value, tasks]) => ({ value, tasks }));
   const created = views.map(({ task }) => Date.parse(String(task.created_at ?? ''))).filter((at) => !Number.isNaN(at));
   return {
     ...(created.length ? { first_created: new Date(Math.min(...created)).toISOString() } : {}),
@@ -267,7 +269,13 @@ function tallyOfViews(json: string | null): Record<string, unknown> {
     sprints: [...sprints.values()].sort((a, b) =>
       a.sprint === null ? 1 : b.sprint === null ? -1 : a.sprint < b.sprint ? -1 : a.sprint > b.sprint ? 1 : 0,
     ),
-    values: Object.fromEntries(Object.entries(values).map(([g, set]) => [g, [...set].sort()])),
+    values: Object.fromEntries(
+      Object.entries(values).map(([g, counts]) => [
+        g,
+        uses(counts).sort((a, b) => (a.value < b.value ? -1 : a.value > b.value ? 1 : 0)),
+      ]),
+    ),
+    resolutions: uses(resolutions),
   };
 }
 
