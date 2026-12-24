@@ -25,7 +25,7 @@ use sidedb::{ItemId, LinkId, Scalar};
 
 use super::schema::{
     self, COLLECTION, DEPENDS_ON, EVENT_TIMES, EXTRA, FROM, IN, KEY, OPEN_ISSUES, PLACE, PROJECT,
-    RELEASE, SPRINT, STATUS, TASK, TASK_STATUS,
+    RANK, RELEASE, SPRINT, STATUS, TASK, TASK_STATUS,
 };
 use atm_fs::sidedb::scalar::{field_scalar, from_fields, from_scalar, to_scalar};
 
@@ -56,6 +56,9 @@ pub struct Placed<T> {
 pub struct TaskItem {
     pub task: Task,
     pub links: Vec<StoredLink>,
+    /// The rank the store wrote beside it ([`schema::RANK`]): none until its first write since the page lens (ATM-1251),
+    /// which writes it.
+    pub rank: Option<i64>,
 }
 
 /// An item the store holds, as what it is.
@@ -156,6 +159,10 @@ pub fn decode(
         TASK => ProjectItem::Task(Box::new(TaskItem {
             task: typed(&with_status_id(fields), &TASK_FIELDS)?,
             links,
+            rank: match fields.get(RANK) {
+                Some(Scalar::Int(rank)) => Some(*rank),
+                _ => None,
+            },
         })),
         _ => return None,
     };
@@ -235,11 +242,17 @@ pub struct RecordContext<'a> {
 }
 
 impl RecordContext<'_> {
+    /// The rank the store writes beside `task` ([`RANK`]).
+    fn rank(&self, task: &Task) -> i64 {
+        i64::try_from(task.priority_rank(self.vocabulary)).unwrap_or(i64::MAX)
+    }
+
     /// What the store writes of `task` beyond its own fields: its status with its kind ([`TASK_STATUS`], in place of
-    /// the status alone), its key, its collection, its open issues and its events' times.
-    fn task_store_fields(&self, task: &Task) -> [(&'static str, Option<Scalar>); 5] {
+    /// the status alone), its key, its collection, its open issues, its events' times and its priority's rank.
+    fn task_store_fields(&self, task: &Task) -> [(&'static str, Option<Scalar>); 6] {
         let open = task.threads().iter().filter(|thread| thread.open).count();
         [
+            (RANK, Some(Scalar::Int(self.rank(task)))),
             (
                 TASK_STATUS,
                 task.status().map(|id| {
@@ -364,7 +377,15 @@ fn stored_fields(item: &ProjectItem, context: RecordContext) -> BTreeMap<String,
         ProjectItem::Status(held) => RecordItem::Status(held.place, &held.entry).fields(context),
         ProjectItem::Sprint(held) => RecordItem::Sprint(held.place, &held.entry).fields(context),
         ProjectItem::Release(held) => RecordItem::Release(held.place, &held.entry).fields(context),
-        ProjectItem::Task(held) => RecordItem::Task(&held.task).fields(context),
+        ProjectItem::Task(held) => {
+            // The rank as it was written, which an item written before the page lens lacks
+            let mut fields = RecordItem::Task(&held.task).fields(context);
+            match held.rank {
+                Some(rank) => fields.insert(RANK.into(), Scalar::Int(rank)),
+                None => fields.remove(RANK),
+            };
+            fields
+        }
     }
 }
 
@@ -646,7 +667,8 @@ impl ProjectItems {
 fn same_store_fields(held: &ProjectItem, stored: RecordContext, after: RecordContext) -> bool {
     match held {
         ProjectItem::Task(item) => {
-            stored.task_store_fields(&item.task) == after.task_store_fields(&item.task)
+            item.rank == Some(after.rank(&item.task))
+                && stored.task_store_fields(&item.task) == after.task_store_fields(&item.task)
         }
         ProjectItem::Status(_) => stored.collection() == after.collection(),
         _ => true,

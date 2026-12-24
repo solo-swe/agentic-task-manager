@@ -13,6 +13,8 @@ use sidedb::{
 use super::*;
 use crate::test_support::told;
 
+mod pages;
+
 /// A field's value as JSON, to compare
 fn json_field(value: &sidedb::Value) -> Value {
     scalar::from_scalar(&scalar::field_scalar(value)).unwrap()
@@ -396,8 +398,8 @@ fn a_search_comes_from_sidedbs_index_of_both_collections() {
     }
 }
 
-/// ATM-1229: a database at the first version (an earlier atm's) is moved to the search lens, from its first version,
-/// and moving it again adds nothing
+/// ATM-1229, ATM-1251: a database at the first version (an earlier atm's) is moved to the search lens, then the page
+/// lens, one chain from its first version, and moving it again adds nothing
 #[test]
 fn the_schema_is_upgraded_once_from_the_first_version() {
     use sidedb::{Repository as _, Schema as _};
@@ -417,12 +419,13 @@ fn the_schema_is_upgraded_once_from_the_first_version() {
     schema::upgrade(&db).unwrap();
     schema::upgrade(&db).unwrap();
     let after = versions();
-    assert_eq!(after.len(), 2, "{after:?}");
+    assert_eq!(after.len(), 3, "{after:?}");
     assert_eq!(after.iter().filter(|(_, head)| *head).count(), 1);
-    assert_eq!(
-        after.iter().filter(|(parent, _)| parent.is_some()).count(),
-        1
-    );
+    let parents: std::collections::HashSet<_> = after
+        .iter()
+        .filter_map(|(parent, _)| parent.clone())
+        .collect();
+    assert_eq!(parents.len(), 2, "one chain: {after:?}");
 }
 
 #[test]

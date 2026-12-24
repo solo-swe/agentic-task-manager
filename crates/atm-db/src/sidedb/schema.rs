@@ -6,8 +6,11 @@
 //! version before.
 
 use atm_common::project_info::TermEntry;
+use atm_common::task_page::TaskOrder;
 use atm_common::{ProjectInfo, Release, Sprint, Task, field_names};
-use sidedb::{Aggregate, Database, EventRule, FieldType, KindSchema, Lens, Schema, SchemaChange};
+use sidedb::{
+    Aggregate, Database, EventRule, FieldType, KindSchema, Lens, Schema, SchemaChange, SortKey,
+};
 
 /// The project's settings and vocabularies: one item, its fields the meta's (but its statuses, sprints and releases).
 pub const PROJECT: &str = "project";
@@ -314,11 +317,89 @@ pub fn search_lens() -> Lens {
         .search_entries(TASK, notes, text)
 }
 
-/// `db`'s schema brought to atm's latest version: each lens from the database's first version, which names it the same
-/// on every replica, so a version the database keeps already adds nothing.
+/// A task's priority's place in the project's vocabulary, the default's for none (`Task::priority_rank`): a field the
+/// store writes beside the task's own, as the rank moves with the vocabulary, which a derived value can't read.
+pub const RANK: &str = "rank";
+/// A task's status's ID, derived from the `{id, kind}` the store holds ([`TASK_STATUS`]).
+pub const STATUS_ID: &str = "status_id";
+/// A task's status's kind, derived the same way.
+pub const STATUS_KIND: &str = "status_kind";
+/// Whether sidedb derives a task ready ([`READY`]).
+pub const READY_FIELD: &str = "ready";
+/// A task's number, its key's.
+pub const NUMBER: &str = "number";
+
+/// A task's field of the status's map, or none.
+fn status_part(part: &str) -> String {
+    format!(
+        "has(item.fields.{TASK_STATUS}) && type(item.fields.{TASK_STATUS}) == map && \
+         has(item.fields.{TASK_STATUS}.{part}) ? item.fields.{TASK_STATUS}.{part} : null"
+    )
+}
+
+/// The keys sidedb orders a page of tasks by in `order` (ATM-1251), each ending in the task's number, as atm's ties keep
+/// the order tasks were added in; none for an unmigrated project's `Phase`, which atm-lib orders in memory. A time is
+/// atm's text, `YYYY-MM-DDTHH:MM:SSZ`, which sorts as the times do.
+#[must_use]
+pub fn order_keys(order: TaskOrder) -> Option<Vec<SortKey>> {
+    let latest = |field: &str| vec![SortKey::descending(field), NUMBER.into()];
+    Some(match order {
+        TaskOrder::Key => vec![NUMBER.into()],
+        TaskOrder::Priority => vec![RANK.into(), NUMBER.into()],
+        TaskOrder::ReadyFirst => vec![SortKey::descending(READY_FIELD), RANK.into(), NUMBER.into()],
+        TaskOrder::RecentlyStarted => latest("started_at"),
+        TaskOrder::RecentlyCompleted => latest("completed_at"),
+        TaskOrder::RecentlyUpdated => latest("updated_at"),
+        TaskOrder::RecentlyCreated => latest("created_at"),
+        TaskOrder::Phase => return None,
+    })
+}
+
+/// Every order sidedb answers, by atm's name for it.
+pub const PAGE_ORDERS: [TaskOrder; 7] = [
+    TaskOrder::Key,
+    TaskOrder::Priority,
+    TaskOrder::ReadyFirst,
+    TaskOrder::RecentlyStarted,
+    TaskOrder::RecentlyCompleted,
+    TaskOrder::RecentlyUpdated,
+    TaskOrder::RecentlyCreated,
+];
+
+/// The task fields a page's filters and orders read that the first version doesn't index.
+const PAGE_INDEXED: [&str; 6] = [
+    "labels",
+    "components",
+    "started_at",
+    "completed_at",
+    "updated_at",
+    "created_at",
+];
+
+/// The third version, from the search lens's (ATM-1251): what a page of tasks is filtered and ordered by, indexed, so
+/// sidedb answers a page, its count and its tallies. Labels and components found by their elements; the status's ID and
+/// kind derived; the rank the store writes; an index for each of [`PAGE_ORDERS`]. A sidedb before 0.6 reads a database
+/// at this version and never writes it (it can't read `index_by`).
+#[must_use]
+pub fn page_lens() -> Lens {
+    let mut lens = Lens::new()
+        .add_field(TASK, RANK, FieldType::Scalar, None)
+        .derive(TASK, STATUS_ID, &status_part("id"))
+        .derive(TASK, STATUS_KIND, &status_part("kind"));
+    for field in PAGE_INDEXED {
+        lens = lens.index(TASK, field);
+    }
+    for keys in PAGE_ORDERS.into_iter().filter_map(order_keys) {
+        lens = lens.index_by(TASK, keys);
+    }
+    lens
+}
+
+/// `db`'s schema brought to atm's latest version: each lens from the version before it, from the database's first,
+/// which names it the same on every replica, so a version the database keeps already adds nothing.
 ///
 /// # Errors
-/// sidedb's: the schema can't be listed, or refuses the lens.
+/// sidedb's: the schema can't be listed, or refuses a lens.
 pub fn upgrade(db: &impl Database) -> sidedb::Result<()> {
     let first = db
         .schema()
@@ -326,8 +407,11 @@ pub fn upgrade(db: &impl Database) -> sidedb::Result<()> {
         .filter_map(std::result::Result::ok)
         .find(|v| v.parent.is_none());
     if let Some(first) = first {
-        db.schema()
+        let search = db
+            .schema()
             .update(&SchemaChange::new(search_lens()).parent(first.id))?;
+        db.schema()
+            .update(&SchemaChange::new(page_lens()).parent(search))?;
     }
     Ok(())
 }
