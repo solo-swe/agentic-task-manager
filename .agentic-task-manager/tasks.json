@@ -32305,7 +32305,7 @@
       "number": 1268,
       "name": "Dark mode: the Omniboard's project pills readable",
       "type": "bugfix",
-      "status": "in_progress",
+      "status": "done",
       "description": "On the All Projects board (the Omniboard), in dark mode, each card's project label is a filled pill whose text is the same color as its fill, so it can't be read.\n\n## Change\n- The pill's text and fill have enough contrast (WCAG AA for small text) in every theme, for every color of the project colors' palette.\n\n## Tests\nA unit test over the palette and the themes checking each pill's contrast, and the Omniboard card's screenshot in dark mode (regenerated at the sprint's end).",
       "priority": "P1",
       "labels": [
@@ -32320,7 +32320,7 @@
         "dashboard/tests/"
       ],
       "created_at": "2026-12-24T20:49:42Z",
-      "updated_at": "2026-12-24T21:34:25Z",
+      "updated_at": "2026-12-24T21:34:38Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32339,12 +32339,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T21:25:48Z"
-      },
       "commit": "92cd89565fc4d598fa9fae8d1b925c43edb28947",
-      "review": "batch"
+      "review": "batch",
+      "completed_at": "2026-12-24T21:34:38Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T21:34:38Z",
+          "kind": "review",
+          "text": "Only the sticky-notes theme broke it, found by screenshots of all 13 themes dark in Chromium and WebKit: the notes are light paper but kept the page dark surface, so the chip was a black pill with dark text (1.17 to 1). The notes now set their own surface (paper white). A new check covers every theme and mode: the chip name at 4.5 to 1 and its monogram in all 8 project colors at 3 to 1. Check the sticky-notes Omniboard, screenshots at the sprint end.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a9da-02c8-70a7-8dc6-25ec26431bec",
