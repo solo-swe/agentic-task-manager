@@ -19388,7 +19388,7 @@
       "description": "A10 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12). `docs/agent/` and the skills cover `atm sync`, owner and worker in place of claims, and a project on sidedb. Then the agent sandbox is run (AGENTS.md, Security), since the skills change.\n\n## Done when\nThe sandbox passes.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-94638375c2a6"
       ],
@@ -19397,7 +19397,7 @@
         "skills/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-24T22:30:33Z",
+      "updated_at": "2026-12-24T22:38:56Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19417,10 +19417,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T22:30:33Z"
-      }
+      "commit": "ecb7ad2d563134286981d98aeca18138e66f50c4",
+      "review": "batch",
+      "completed_at": "2026-12-24T22:38:56Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T22:38:56Z",
+          "kind": "review",
+          "text": "Check: atm sync added (planned in ATM-1082, missing), docs/agent claims.md on owner, worker and heartbeat on sidedb, and the two task skills using atm sync in place of committing tasks.json on sidedb. The agent sandbox was not run: Hakan skipped it for this release, so the Done-when is open until it runs.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-9466da41ff4c",
