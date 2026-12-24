@@ -32226,7 +32226,7 @@
       "number": 1252,
       "name": "The dashboard on sidedb b1b2: the store’s page answer",
       "type": "feature",
-      "status": "in_progress",
+      "status": "done",
       "description": "Part 2 of [ATM-1223](pages and counts read from sidedb), on part 1's schema: the Store trait's optional page answer, and atm-lib asking it.\n\n## Change\n- **`Store::task_page`**, optional as `ready_tasks` and `search` are (none: atm-lib pages in memory, as the JSON store keeps doing): given the filters a store's index can answer (status, type, priority, label, component, sprint or the backlog, ready, blocked, the tasks named, a search's IDs), an order, a start and a size, it answers the page's task IDs in that order, how many the filters keep and those by kind. sidedb's store answers from its query: the start's position from the IDs before it, `Items::count`, and `count_by` the status kind. A filter or order it can't answer (stage, agent, release, in PR, with the user, a question for you, `Phase`) answers none, and atm-lib pages in memory.\n- **atm-lib's `page_of`** asks the store first, and works out only the page's views, as now.\n- One answer on both stores: the route's tests and a CLI scenario give the same pages, totals and kinds on a JSON project and a sidedb one.\n\n## Done when\nA page of a project on sidedb is ordered, cut and counted by sidedb, with the same answer as the JSON store's, in atm-lib's tests and the CLI suite.\n",
       "priority": "P2",
       "labels": [
@@ -32243,7 +32243,7 @@
         "crates/atm-lib/src/query.rs"
       ],
       "created_at": "2026-12-24T11:00:38Z",
-      "updated_at": "2026-12-24T11:07:34Z",
+      "updated_at": "2026-12-24T11:19:38Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32262,10 +32262,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T11:07:34Z"
-      }
+      "commit": "6d30c3a4631984892414d703e992aa658681a5ef",
+      "review": "batch",
+      "completed_at": "2026-12-24T11:19:38Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-24T11:19:38Z",
+          "kind": "review",
+          "text": "Store::task_page (atm-db page_query) answered by the sidedb store from its index: filters, count, count_by kind, order and cut. It answers only when exact: no Phase, every rank written, sprints spelled as the project names them, no to-do task whose readiness is the rules (a derived ready_unsure in the page lens). atm-lib page_of asks it first. serve.test.mjs compares both stores.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a7b5-cc26-72a4-88c9-7ac1455428a1",
