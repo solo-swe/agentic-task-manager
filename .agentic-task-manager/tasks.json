@@ -30727,7 +30727,7 @@
       "description": "Part b3e of [ATM-1218](the list and board paged), split from [ATM-1225](b3c): the agents tab reads the agents' work from atm, not the page's full load of the tasks.\n\n## Today\n`AgentsTab.svelte` builds its timeline with `agentTimeline(dashboard.base, dashboard.claims, now, matching)`: every task's attempts and work (who, from when to when, on which task), with the archive's under \"Include archived\", narrowed to the tasks the search and filters keep (`dashboard.unscoped`).\n\n## Change\n- atm serves the agents' work in a window: each attempt (who, which task by key and name, its start and end, its outcome), from each task's work as atm reads it (ATM-721), the archive's too when asked, for the tasks the page's filters keep (the tasks route's filters, as ATM-1218 maps them).\n- The tab reads it, with the live claims as now.\n\n## Done when\nThe agents tab reads none of the full load (unit tests with it empty); the agents e2e specs pass; serve.test.mjs reads the route on both stores.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2a583-34ad-74e0-8cd6-3540cfaa5514"
       ],
@@ -30736,7 +30736,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-24T02:17:10Z",
-      "updated_at": "2026-12-24T02:34:11Z",
+      "updated_at": "2026-12-24T02:43:23Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30757,6 +30757,22 @@
       "started_at": "2026-12-24T02:34:11Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "commit": "5c4c2bee0a463debceb1f7dc4b78c8faeef29272",
+      "completed_at": "2026-12-24T02:43:23Z",
+      "completed_by": "claude:1e915263",
+      "sprint_review": "pending",
+      "notes": [
+        {
+          "at": "2026-12-24T02:43:23Z",
+          "kind": "review",
+          "text": "New work route and project_work command (API 2.10): each task with work as its graph node plus work spans and completed_by. The Agents tab reads it through WorkSource and filters on it, as the graph does. Check agent_work.rs, AgentsTab.svelte, agent-work.ts and the serve test.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
