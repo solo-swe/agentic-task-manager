@@ -122,6 +122,62 @@ fn filters(f: impl FnOnce(&mut Filters)) -> Filters {
     out
 }
 
+/// ATM-1240: a project not migrated to sprints filters and tallies by the sprints its phases make, as its views'
+/// `derived.sprint` says them; a sprint no phase makes is refused as any unknown sprint
+#[test]
+fn an_unmigrated_projects_phases_are_its_sprints_to_filter_by() {
+    let p = project(json!([
+        {"id": "T-1", "status": "done", "phase": 0},
+        {"id": "T-2", "status": "todo", "phase": 1},
+        {"id": "T-3", "status": "todo"}
+    ]));
+    assert_eq!(
+        ids(&p, &filters(|f| f.sprint = vec!["Phase 1".into()])),
+        ["T-2"]
+    );
+    assert_eq!(ids(&p, &filters(|f| f.backlog = true)), ["T-3"]);
+    assert_eq!(
+        ids(
+            &p,
+            &filters(|f| {
+                f.sprint = vec!["phase 0".into()];
+                f.backlog = true;
+            })
+        ),
+        ["T-1", "T-3"]
+    );
+    let refused = list_matching(&p, &filters(|f| f.sprint = vec!["Phase 7".into()]));
+    assert!(matches!(refused, Err(Error::Invalid(_))), "{refused:?}");
+    let facet =
+        json!(crate::tally::filter_facets(&p, &Filters::default()).unwrap())["sprint"].clone();
+    assert_eq!(facet["none"], json!(1));
+    assert_eq!(
+        facet["values"],
+        json!([{"value": "Phase 0", "tasks": 1}, {"value": "Phase 1", "tasks": 1}])
+    );
+}
+
+/// ATM-1240: a question for the user keeps a task to do with an open issue that no other project left; a discussion,
+/// a resolved issue, another project's item or a finished task doesn't
+#[test]
+fn a_question_for_you_is_an_open_issue_on_a_task_to_do_of_this_project() {
+    let issue = json!([{"id": "c1", "by": "claude:a", "issue": true, "text": "Which one?"}]);
+    let resolved = json!([
+        {"id": "c1", "by": "claude:a", "issue": true, "text": "Which one?"},
+        {"id": "c2", "by": "hakan", "reply_to": "c1", "resolved": true}
+    ]);
+    let p = project(json!([
+        {"id": "T-1", "status": "todo", "comments": issue},
+        {"id": "T-2", "status": "todo", "comments": [{"id": "c1", "by": "claude:a", "text": "Note"}]},
+        {"id": "T-3", "status": "todo", "comments": resolved},
+        {"id": "T-4", "status": "todo", "comments": issue, "from_project": "3f2a9c1e"},
+        {"id": "T-5", "status": "done", "comments": issue},
+        {"id": "T-6", "status": "todo"}
+    ]));
+    assert_eq!(ids(&p, &filters(|f| f.question_for_you = true)), ["T-1"]);
+    assert_eq!(ids(&p, &Filters::default()).len(), 6);
+}
+
 #[test]
 fn a_search_finds_the_tasks_with_every_word_in_any_case() {
     let p = project_with(

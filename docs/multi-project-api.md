@@ -261,15 +261,19 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
 - **Filters**, as the page's filters and `atm task list` take them (ATM-1234): the groups `sprint`, `release`,
   `component`, `type`, `status`, `priority`, `stage` (`done`, `in_pr`, `merged`), `label` and `agent`, each repeatable
   (`?status=todo&status=blocked`) and keeping a task with any of its values, every group together (a task's release
-  and priority its effective ones; an empty value none); `backlog` adds the tasks in no sprint (or one the project
-  doesn't have) to the `sprint` group; the flags `backlog`, `ready`, `blocked`, `in_pr`, `with_user` and `archived`
-  (`true` or `1`); `only` (repeatable, ATM-1235), the tasks these name, each by its ID or any reference people use
+  and priority its effective ones; an empty value none; a task's sprint as `derived.sprint` says it, a project not
+  migrated to sprints filtered by the sprints its phases make, `Phase 1`…: ATM-1240); `backlog` adds the tasks in no
+  sprint (or one the project doesn't have) to the `sprint` group; the flags `backlog`, `ready`, `blocked`, `in_pr`,
+  `with_user`, `question_for_you` (ATM-1240: to do, an open issue in its conversation, left by no other project: the
+  inbox's Waiting on you) and `archived` (`true` or `1`); `only` (repeatable, ATM-1235), the tasks these name, each by its ID or any reference people use
   (ATM-1239: a key, an earlier key, an alias), one naming no task keeping none (the List asks for the task whose key
   the search box holds whole, as the search can't find a key); `search`, a search as `atm task list --search` takes it (ATM-1166, ATM-1214: words of
   the names, descriptions, labels and notes' texts (ATM-1229: a list one text, a phrase within one entry), `word*`, quotes, `OR`, `NOT`), answered from sidedb's full-text index on a project on
   sidedb and by the same syntax in memory on files; the dashboard's search box asks it. Other parameters are ignored.
   A filter naming no such sprint or release, or a text that isn't a search, gets `400` with what is wrong.
-- **A page** (ATM-1220): `sort` (`key`, by number; `recently_updated` or `recently_created`, newest first, a task
+- **A page** (ATM-1220): `sort` (`key`, by number, before task keys by ID read as a prefix and a number; `phase`
+  (ATM-1240: the board's other columns), by the phase a task named before sprints, one without last, then by key;
+  `recently_updated` or `recently_created`, newest first, a task
   without the time last; ATM-1237's for the List and the board: `priority`, the most urgent effective priority first,
   then by number; `ready_first`, the ready tasks first, then by priority and number; `recently_started` and
   `recently_completed`, newest first), `offset` (how many to skip) and `limit` (1 to 1,000) cut what the filters keep,
@@ -285,8 +289,9 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   a sprint or `backlog`, a label or component or `:none`), more as its end scrolls into view; with Include archived,
   the archive's pages after the working ones. The board too (ATM-1236): each column asks for its statuses (in place of
   the status filter's; none when that filter leaves it empty) in its order (`ready_first`, `recently_started`,
-  `recently_completed`, else `key`), its count the answer's `total`; grouped by sprint, each lane's columns with the
-  lane's sprint, asked once the lane is on screen.
+  `recently_completed`, else `phase`), its count the answer's `total`; grouped by sprint, each lane's columns with the
+  lane's sprint, asked once the lane is on screen. The Inbox page's board and list ask the same way with
+  `collection=inbox`, and its Waiting on you with `question_for_you` (ATM-1240).
 - **The collection** (ATM-1172): `?collection=inbox` gives the inbox's items as task views (the Inbox page's board
   and list), `tasks` (the default) the project's tasks; any other name gets `400`. The answer says its `collection`
   and the `features` its policy turns on (`claims`, `sprints`, `reviews`, `types_and_priorities`; none for the

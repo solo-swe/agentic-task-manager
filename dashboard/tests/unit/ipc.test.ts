@@ -215,6 +215,7 @@ describe('the IPC transport (T-457)', () => {
       blocked: false,
       in_pr: false,
       with_user: false,
+      question_for_you: false,
       archived: false,
       search: undefined,
       sort: undefined,
@@ -239,7 +240,7 @@ describe('the IPC transport (T-457)', () => {
       ['0', false],
       ['false', false],
     ] as const)
-      for (const flag of ['backlog', 'ready', 'blocked', 'in_pr', 'with_user', 'archived'])
+      for (const flag of ['backlog', 'ready', 'blocked', 'in_pr', 'with_user', 'question_for_you', 'archived'])
         expect((filters(`?${flag}=${value}`) as Record<string, unknown>)[flag], `${flag}=${value}`).toBe(set);
     // The collection, as the command takes it: the inbox's items when the query names it
     expect(filters('?collection=inbox')).toMatchObject({ collection: 'inbox' });

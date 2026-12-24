@@ -38,6 +38,8 @@ test.describe('the Inbox page', () => {
     await expect(column(page, 'discarded')).toHaveCount(0);
     await page.locator('#kanban-show-skipped').check();
     await expect(column(page, 'discarded').locator('.kanban-card')).toHaveCount(1);
+    // Paged as the tasks' board (ATM-1240): each column asked of atm in the inbox's collection
+    expect(tasksServer.listRequests).toContain('collection=inbox&status=created&sort=ready_first&offset=0&limit=50');
     const open = card(page, 'IN-3');
     await expect(open).toContainText('Look at how others triage');
     await expect(open.locator('.kanban-card-sprint, .priority-badge, .kanban-claim, .kanban-next-up')).toHaveCount(0);
@@ -128,6 +130,8 @@ test.describe('the Inbox page', () => {
     await waiting.click();
     await expect(page.locator('#inbox-waiting .task-card')).toHaveCount(1);
     await expect(page.locator('#inbox-waiting .task-card')).toHaveAttribute('data-id', idOf('IN-5'));
+    // Asked of atm as a query of its own (ATM-1240), its count the answer's
+    expect(tasksServer.listRequests).toContain('collection=inbox&question_for_you=true&offset=0&limit=50');
   });
 
   // ATM-814 (docs/inbox-replies-design.md §4): the requester's project shows what other projects ask of it

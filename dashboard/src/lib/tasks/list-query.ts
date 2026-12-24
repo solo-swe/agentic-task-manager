@@ -3,6 +3,7 @@
 // column). Pure: the list's source sends them.
 import { ACTIVE, BACKLOG, FILTER_GROUPS, sprintSelection, type Filters, type ListSort } from '../filters';
 import type { ListGroupBy } from '../list-groups';
+import type { Collection } from '../collections';
 import { isUuid, ownKey, type KeyMeta } from '../keys';
 import { activeSprint, type SprintModel } from '../sprints';
 
@@ -17,6 +18,8 @@ export interface ListAsk {
   /** The project's keys, which say whether the search text is a key typed whole */
   meta?: KeyMeta;
   sort: ListSort;
+  /** The collection listed (ADR-019): the project's tasks, or its inbox's items (ATM-1240) */
+  collection?: Collection;
 }
 
 /**
@@ -25,8 +28,9 @@ export interface ListAsk {
  * whole as the task it names (`only`, which atm resolves: ATM-1239), as the search can't find a key; the sort as atm
  * names it (the file's order: none, atm's own)
  */
-export function listQuery({ filters, model, search, meta, sort }: ListAsk): URLSearchParams {
+export function listQuery({ filters, model, search, meta, sort, collection = 'tasks' }: ListAsk): URLSearchParams {
   const query = new URLSearchParams();
+  if (collection !== 'tasks') query.set('collection', collection);
   for (const group of FILTER_GROUPS) {
     const values = group === 'sprint' ? sprintSelection(filters.sprint, model) : filters[group];
     for (const value of values) {

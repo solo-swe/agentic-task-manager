@@ -31,12 +31,14 @@ async function alive(page: Page) {
   return result;
 }
 
-/** One refresh with new data: a task's name changed, so nothing is answered 304, and the page draws it */
+/** One refresh with new data: a task's name changed, so nothing is answered 304, and the page draws it (`named`: a
+ * tab that shows task names; on another, the page has asked again and drawn two frames since) */
 async function refreshWithNewData(
   page: Page,
   tasksServer: TasksServer,
   data: ReturnType<typeof loadFixture>,
   n: number,
+  named = true,
 ) {
   const name = `First task, version ${n}`;
   data.tasks[0].name = name;
@@ -45,7 +47,11 @@ async function refreshWithNewData(
   // atm tells the page the project changed (ATM-1213)
   tasksServer.use(data).changed();
   await expect.poll(() => tasksServer.requests).toBeGreaterThan(before);
-  await expect(page.getByText(name).first()).toBeAttached();
+  if (named) await expect(page.getByText(name).first()).toBeAttached();
+  else
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(null)))),
+    );
 }
 
 // A review's page (its Diffs: three files, a chain on each), read again with a change each time
@@ -178,9 +184,12 @@ for (const tab of ['kanban', 'list', 'graph', 'progress', 'agents', 'project'] a
     test.setTimeout(120_000);
     const data = loadFixture('standard');
     await openDashboard(page, tasksServer, data, { tab });
-    for (let n = 1; n <= 10; n++) await refreshWithNewData(page, tasksServer, data, n);
+    // Progress, Agents and the project's tab show no task's name; the board, the List and the graph do (a hidden
+    // board asks atm for none since it is paged, ATM-1240)
+    const named = ['kanban', 'list', 'graph'].includes(tab);
+    for (let n = 1; n <= 10; n++) await refreshWithNewData(page, tasksServer, data, n, named);
     const start = await alive(page);
-    for (let n = 11; n <= 60; n++) await refreshWithNewData(page, tasksServer, data, n);
+    for (let n = 11; n <= 60; n++) await refreshWithNewData(page, tasksServer, data, n, named);
     const end = await alive(page);
     console.log(`${tab}: after 10 refreshes`, JSON.stringify(start), 'after 60', JSON.stringify(end));
     expect(end.nodes).toBeLessThan(start.nodes * 1.2 + 200);

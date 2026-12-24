@@ -1,7 +1,7 @@
 //! The read commands (docs/layered-architecture.md §5.1): `task list` (`list_matching`, `task_views`) and
 //! `task deps`. Reads never write.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use atm_common::quote::quoted;
 use atm_common::rules::unfinished_dependencies;
@@ -58,6 +58,8 @@ pub struct Filters {
     pub in_pr: bool,
     /// Only tasks done together with the user.
     pub with_user: bool,
+    /// Only tasks with a question for the user ([`has_question_for_you`], ATM-1240: the inbox's *Waiting on you*).
+    pub question_for_you: bool,
     /// The archive's tasks instead of the working ones.
     pub archived: bool,
     /// Only these tasks (ATM-1222: a task's details read by its key), each named by its ID or any reference people use
@@ -75,6 +77,16 @@ pub struct Filters {
 
 /// In PR: a recorded PR, not merged yet (DM-4.3): atm-common's one rule.
 pub use atm_common::archive::in_open_pr;
+
+/// Whether a question waits on the user in task `t`'s conversation (docs/inbox-replies-design.md §4, *Question for
+/// you*): it is to do, an issue of its conversation is open, and no other project left it (whose requester answers
+/// there).
+#[must_use]
+pub fn has_question_for_you(vocab: &Vocabulary, t: &Task) -> bool {
+    t.kind(vocab) == Some(Kind::Todo)
+        && t.from_project().is_none()
+        && t.threads().iter().any(|thread| thread.open)
+}
 
 /// The IDs of the to-do tasks whose dependencies are all done (a dependency only in the archive is done).
 ///
@@ -179,6 +191,9 @@ impl FilterGroup {
 /// the sprints by their names, any of them or the backlog (`--backlog`: no sprint, or one the project doesn't have);
 /// a task's release is its effective one (its own, else its sprint's), its priority its effective one.
 pub(crate) struct FilterGroups {
+    /// Each task's sprint as the sprints served with the tasks count it (ATM-1240: an unmigrated project's, its
+    /// phase's), so the filter and its facet agree with the views' `derived.sprint`; a task in none isn't listed.
+    sprint_of: HashMap<TaskId, SprintId>,
     sprint: Vec<SprintId>,
     backlog: bool,
     release: Vec<ReleaseId>,
@@ -215,14 +230,21 @@ fn any_of_list<'a>(values: &[String], own: impl IntoIterator<Item = &'a str>) ->
 }
 
 impl FilterGroups {
-    /// The groups of the filters, after checking that the sprints and the releases they name exist.
-    pub(crate) fn new(vocab: &Vocabulary, filters: &Filters) -> Result<Self> {
+    /// The groups of the filters, after checking that the sprints (those the views count: an unmigrated project's from
+    /// its phases) and the releases they name exist.
+    pub(crate) fn new(project: &Project, filters: &Filters) -> Result<Self> {
+        let vocab = project.store().vocabulary()?;
         let release = given(&filters.release)
             .iter()
             .map(|name| Ok(vocab.release_named(name)?.id().clone()))
             .collect::<Result<Vec<_>>>()?;
+        let planned = crate::sprints::planned_vocabulary(project)?;
         Ok(Self {
-            sprint: sprint_names(vocab, &given(&filters.sprint))?,
+            sprint_of: crate::sprints::task_sprints(project)?
+                .into_iter()
+                .map(|(id, place)| (id, place.sprint))
+                .collect(),
+            sprint: sprint_names(&planned, &given(&filters.sprint))?,
             backlog: filters.backlog,
             release,
             component: given(&filters.component),
@@ -235,11 +257,16 @@ impl FilterGroups {
         })
     }
 
+    /// Task `t`'s sprint, as the views count it; none for a task in no sprint, or one the project doesn't have.
+    pub(crate) fn sprint_of(&self, t: &Task) -> Option<&SprintId> {
+        t.id().and_then(|id| self.sprint_of.get(id))
+    }
+
     /// Whether `group` keeps `t`.
     pub(crate) fn keeps(&self, group: FilterGroup, vocab: &Vocabulary, t: &Task) -> bool {
         match group {
             FilterGroup::Sprint => {
-                let sprint = vocab.sprint_id_of(t);
+                let sprint = self.sprint_of(t);
                 (self.sprint.is_empty() && !self.backlog)
                     || (self.backlog && sprint.is_none())
                     || sprint.is_some_and(|s| self.sprint.contains(s))
@@ -344,7 +371,7 @@ pub(crate) fn candidates<'p>(
 ) -> Result<(Vec<&'p Task>, FilterGroups)> {
     let store = project.store();
     let vocab = store.vocabulary()?;
-    let groups = FilterGroups::new(vocab, filters)?;
+    let groups = FilterGroups::new(project, filters)?;
     let ready = if filters.ready || filters.blocked {
         ready_ids(project)?
     } else {
@@ -381,7 +408,8 @@ pub(crate) fn candidates<'p>(
                 || kind == Some(Kind::Blocked)
                 || (kind == Some(Kind::Todo) && !in_ready))
             && (!filters.in_pr || in_open_pr(t))
-            && (!filters.with_user || t.is_with_user());
+            && (!filters.with_user || t.is_with_user())
+            && (!filters.question_for_you || has_question_for_you(vocab, t));
         if keep {
             kept.push(t);
         }

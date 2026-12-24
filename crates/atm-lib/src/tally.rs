@@ -12,7 +12,9 @@ use atm_common::{
 use serde::Serialize;
 
 use crate::project::Project;
-use crate::query::{FilterGroup, Filters, TaskView, candidates, task_stage, task_views};
+use crate::query::{
+    FilterGroup, FilterGroups, Filters, TaskView, candidates, task_stage, task_views,
+};
 
 /// The working tasks' tally and the archive's (an empty one where the store keeps no archive).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
@@ -143,10 +145,10 @@ impl FacetCounts {
         }
     }
 
-    /// Task `t` counted in `group`'s facet, with its values in that group.
-    fn add(&mut self, group: FilterGroup, vocab: &Vocabulary, t: &Task) {
+    /// Task `t` counted in `group`'s facet, with its values in that group (its sprint as `groups` judge it).
+    fn add(&mut self, group: FilterGroup, vocab: &Vocabulary, groups: &FilterGroups, t: &Task) {
         match group {
-            FilterGroup::Sprint => self.sprint.add(vocab.sprint_id_of(t).cloned()),
+            FilterGroup::Sprint => self.sprint.add(groups.sprint_of(t).cloned()),
             FilterGroup::Release => self.release.add(vocab.effective_release(t).cloned()),
             FilterGroup::Component => self.component.add(t.components().cloned()),
             FilterGroup::Type => self.type_id.add(t.task_type().cloned()),
@@ -189,10 +191,10 @@ pub fn filter_facets(project: &Project, filters: &Filters) -> Result<FilterFacet
             (None, _) => {
                 counts.matching += 1;
                 for group in FilterGroup::ALL {
-                    counts.add(group, vocab, t);
+                    counts.add(group, vocab, &groups, t);
                 }
             }
-            (Some(group), None) => counts.add(group, vocab, t),
+            (Some(group), None) => counts.add(group, vocab, &groups, t),
             (Some(_), Some(_)) => {}
         }
     }

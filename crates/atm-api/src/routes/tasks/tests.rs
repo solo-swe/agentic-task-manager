@@ -61,12 +61,13 @@ fn every_filter_repeats() {
 #[test]
 fn a_flag_is_on_only_for_true_or_1() {
     type Flag = fn(&Filters) -> bool;
-    let flags: [(&str, Flag); 6] = [
+    let flags: [(&str, Flag); 7] = [
         ("backlog", |f| f.backlog),
         ("ready", |f| f.ready),
         ("blocked", |f| f.blocked),
         ("in_pr", |f| f.in_pr),
         ("with_user", |f| f.with_user),
+        ("question_for_you", |f| f.question_for_you),
         ("archived", |f| f.archived),
     ];
     for (name, on) in flags {

@@ -94,6 +94,27 @@ fn the_lists_and_the_boards_orders() {
     assert!(!TaskOrder::Priority.needs_ready());
 }
 
+/// ATM-1240: before task keys, the key order reads an ID as a prefix and a number (T-2 before T-10); the phase order
+/// puts an unmigrated project's tasks by phase, one without a phase last, then by key
+#[test]
+fn the_key_order_before_task_keys_and_the_phase_order() {
+    let all = [
+        task(json!({"id": "T-10", "name": "ten", "phase": 0})),
+        task(json!({"id": "T-2", "name": "two", "phase": 1})),
+        task(json!({"id": "T-9", "name": "nine"})),
+        task(json!({"id": "T-3", "name": "three", "phase": 0})),
+    ];
+    for (order, expected) in [
+        (TaskOrder::Key, ["two", "three", "nine", "ten"]),
+        (TaskOrder::Phase, ["three", "ten", "two", "nine"]),
+    ] {
+        let mut listed: Vec<&Task> = all.iter().collect();
+        order.sort(&mut listed, &vocab(), &HashSet::new());
+        assert_eq!(names(&listed), expected, "{order:?}");
+    }
+    assert_eq!(TaskOrder::named("phase").unwrap(), TaskOrder::Phase);
+}
+
 #[test]
 fn a_page_is_cut_after_its_order_and_its_total_counts_the_whole_list() {
     let all = tasks();

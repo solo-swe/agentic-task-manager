@@ -27,10 +27,13 @@ pub enum TaskOrder {
     RecentlyStarted,
     /// The last completed first (the board's Done column).
     RecentlyCompleted,
+    /// By the phase a task named before sprints, then by number (ATM-1240: the board's other columns, as they ordered
+    /// an unmigrated project's tasks; one without a phase after those with one).
+    Phase,
 }
 
 /// Every order, as a query names it.
-const ORDER_NAMES: [(&str, TaskOrder); 7] = [
+const ORDER_NAMES: [(&str, TaskOrder); 8] = [
     ("key", TaskOrder::Key),
     ("recently_updated", TaskOrder::RecentlyUpdated),
     ("recently_created", TaskOrder::RecentlyCreated),
@@ -38,7 +41,20 @@ const ORDER_NAMES: [(&str, TaskOrder); 7] = [
     ("ready_first", TaskOrder::ReadyFirst),
     ("recently_started", TaskOrder::RecentlyStarted),
     ("recently_completed", TaskOrder::RecentlyCompleted),
+    ("phase", TaskOrder::Phase),
 ];
+
+/// Where a task comes by its key: its number, else (before task keys) its ID read as a prefix and a number (`T-2`
+/// before `T-10`), as the page orders them.
+fn key_place(t: &Task) -> (u64, String, u64) {
+    if let Some(n) = t.number() {
+        return (n, String::new(), 0);
+    }
+    let id = t.id().map_or("", TaskId::as_str);
+    let digits = id.len() - id.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    let (prefix, tail) = id.split_at(id.len() - digits);
+    (u64::MAX, prefix.to_string(), tail.parse().unwrap_or(0))
+}
 
 impl TaskOrder {
     /// The order a query names (`key`, `recently_updated`, …: [`ORDER_NAMES`]).
@@ -65,11 +81,14 @@ impl TaskOrder {
     /// `tasks` in this order, priorities ranked by `vocab`, `ready` the ready tasks' IDs. A task without the time it is
     /// ordered by comes after those with one; ties, and tasks without a number, keep their place.
     pub fn sort(self, tasks: &mut [&Task], vocab: &Vocabulary, ready: &HashSet<TaskId>) {
-        let last = u64::MAX;
-        let number = |t: &Task| t.number().unwrap_or(last);
+        let number = key_place;
         let newest = |at: Option<crate::Instant>| (at.is_none(), Reverse(at));
         match self {
             Self::Key => tasks.sort_by_key(|t| number(t)),
+            Self::Phase => tasks.sort_by_key(|t| {
+                let phase = t.phase().and_then(|p| p.parse::<i64>().ok());
+                (phase.is_none(), phase, number(t))
+            }),
             Self::RecentlyUpdated => tasks.sort_by_key(|t| newest(t.updated_at())),
             Self::RecentlyCreated => tasks.sort_by_key(|t| newest(t.created_at())),
             Self::Priority => tasks.sort_by_key(|t| (t.priority_rank(vocab), number(t))),

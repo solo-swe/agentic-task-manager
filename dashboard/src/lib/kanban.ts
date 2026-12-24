@@ -80,7 +80,8 @@ export function columnOrder(kind: StatusKind | undefined): string {
   if (kind === 'todo') return 'ready_first';
   if (kind === 'active') return 'recently_started';
   if (kind === 'done') return 'recently_completed';
-  return 'key';
+  // The others by phase, then key (an unmigrated project's phases first; without phases, by key: ATM-1240)
+  return 'phase';
 }
 
 /**

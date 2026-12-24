@@ -68,6 +68,7 @@ function taskFilters(query: URLSearchParams): Record<string, unknown> {
     blocked: flag('blocked'),
     in_pr: flag('in_pr'),
     with_user: flag('with_user'),
+    question_for_you: flag('question_for_you'),
     archived: flag('archived'),
     search: first('search'),
     // The page (ATM-1220): its order, where it starts and how many it holds

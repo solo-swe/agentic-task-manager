@@ -809,6 +809,9 @@ status and kind, read from the same store, never another project's (those stay `
 shows them and opens one by its key. The tasks route's `only=` (and the app's `only`) takes any reference people use
 (a key, an earlier key, an alias), each resolved by atm-lib's `resolve_task` and compared, never used as a path or
 query text; one naming no task keeps none.
+ATM-1240 adds the tasks route's flag `question_for_you` (and the app's), read as the other flags (`true` or `1`),
+deciding by atm-lib's `has_question_for_you` over the task's own conversation, and the order `phase`, one more name of
+atm-common's `TaskOrder`; neither reads anything new.
 ATM-1224 adds the graph route (`…/projects/<p>/graph`, a GET under I11) and its command `project_graph`: read-only, of
 a registered project only (the same `member` lookup, under the tasks' size limit), no arguments but the workspace and
 project; in the main window's capability.

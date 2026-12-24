@@ -87,6 +87,7 @@ impl ListArgs {
             blocked: self.blocked,
             in_pr: self.in_pr,
             with_user: self.with_user,
+            question_for_you: false,
             archived: self.archived,
             only: Vec::new(),
             search: self.search,

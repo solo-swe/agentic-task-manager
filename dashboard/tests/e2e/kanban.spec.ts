@@ -403,9 +403,11 @@ test.describe('Kanban board', () => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await openKanban(page, tasksServer, 'kanban');
     await page.locator('#kanban-group-by-sprint').check();
-    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(720);
+    // Each lane's cards come from atm once it is on screen (ATM-1236): measured once they are there
+    await expect(page.locator('.kanban-lane .kanban-card').first()).toBeVisible();
     const kanban = page.locator('#kanban');
-    expect(await kanban.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await expect.poll(() => kanban.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(720);
     // Columns are as long as their cards: nothing is cut off inside a lane
     await expect(page.locator('.kanban-more')).toHaveCount(0);
   });

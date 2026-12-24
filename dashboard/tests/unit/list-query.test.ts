@@ -28,6 +28,14 @@ describe('listQuery', () => {
     expect(ask(emptyFilters(), NO_SPRINTS, '  config*  ', 'priority')).toBe('search=config*&sort=priority');
   });
 
+  it('the inbox’s items are asked in their collection; the tasks’ name none (ATM-1240)', () => {
+    const asked = (collection?: 'tasks' | 'inbox') =>
+      listQuery({ filters: emptyFilters(), model: NO_SPRINTS, search: 'x', sort: 'file', collection }).toString();
+    expect(asked('inbox')).toBe('collection=inbox&search=x');
+    expect(asked('tasks')).toBe('search=x');
+    expect(asked()).toBe('search=x');
+  });
+
   it('a key or UUID typed whole asks for the task it names (atm resolves it) instead of searching', () => {
     const asked = (search: string, meta?: { key?: string; key_history?: string[] }) =>
       listQuery({ filters: emptyFilters(), model: NO_SPRINTS, search, meta, sort: 'file' }).toString();

@@ -27,8 +27,10 @@
   // applies where it shows more than one sprint; one sprint's tasks are listed as they are.
   const groupBy = $derived(dashboard.listGroups);
   const paged = $derived(dashboard.pagedViews);
-  // Pages are asked for only while the List is the tab shown; hidden, it keeps those it has
-  const asking = $derived(paged && dashboard.tab === 'list');
+  // Pages are asked for only while the List is shown: its tab, or `asked` where a page shows it as its own (the
+  // inbox's, ATM-1240); hidden, it keeps those it has
+  let { asked }: { asked?: boolean } = $props();
+  const asking = $derived(paged && (asked ?? dashboard.tab === 'list'));
   const facets = $derived(shownFacets(listSource.facets, dashboard.includeArchived));
   const sprints = $derived(
     sprintsSelected(sprintSelection(dashboard.view.filters.sprint, dashboard.sprints), dashboard.sprints),

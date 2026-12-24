@@ -347,6 +347,26 @@ function namedKeeps(view: ServedView, query: URLSearchParams): boolean {
   return names.some((n) => only.includes(String(n ?? '').toLowerCase()));
 }
 
+/** Whether the query's `question_for_you` (ATM-1240, the inbox's Waiting on you) keeps a view, as atm-lib's
+ * `has_question_for_you` decides (its tests have the rule): to do, an open issue in its conversation, left by no other
+ * project; all, without */
+function questionKeeps(view: ServedView, query: URLSearchParams): boolean {
+  if (!['true', '1'].includes(query.get('question_for_you') ?? '')) return true;
+  type Entry = { id?: string; reply_to?: string; issue?: boolean; resolved?: boolean };
+  const comments = (Array.isArray(view.task.comments) ? view.task.comments : []) as Entry[];
+  const open = comments
+    .filter((c) => !c.reply_to && c.id)
+    .some((first) => {
+      let issue = false;
+      for (const c of comments.filter((e) => e === first || e.reply_to === first.id)) {
+        if (c.resolved) issue = false;
+        else if (typeof c.issue === 'boolean') issue = c.issue;
+      }
+      return issue;
+    });
+  return view.derived?.kind === 'todo' && !view.task.from_project && open;
+}
+
 /** The tasks route's answer to a List query (ATM-1235) from the views `json` holds, as atm-lib answers it: the views
  * the query's groups keep (and its search, `found`: the IDs atm's search finds), in its order (`key`, `priority`; none:
  * the file's), its page, how many it keeps and those by kind. A projection of atm's views, as the tally's */
@@ -354,6 +374,7 @@ function asListPage(json: string, query: URLSearchParams, found: ReadonlySet<str
   const kept = viewsIn(json)
     .filter((v) => found === null || found.has(String(v.task.id)))
     .filter((v) => namedKeeps(v, query))
+    .filter((v) => questionKeeps(v, query))
     .filter((v) => LIST_GROUPS.every((g) => groupKeeps(g, v, query)));
   const number = (v: ServedView) => (typeof v.task.number === 'number' ? v.task.number : Number.MAX_SAFE_INTEGER);
   const priority = (v: ServedView) => String(v.derived?.priority ?? '');
@@ -364,8 +385,13 @@ function asListPage(json: string, query: URLSearchParams, found: ReadonlySet<str
     const at = (v: ServedView) => (typeof v.task[field] === 'string' ? Date.parse(v.task[field] as string) : -Infinity);
     return at(b) - at(a) || 0;
   };
+  // By number, else (before task keys) by ID read as a prefix and a number, as atm-common's key order
+  const byKey = (a: ServedView, b: ServedView) =>
+    number(a) - number(b) || String(a.task.id).localeCompare(String(b.task.id), undefined, { numeric: true });
+  const phase = (v: ServedView) => (typeof v.task.phase === 'number' ? v.task.phase : Number.MAX_SAFE_INTEGER);
   const orders: Record<string, (a: ServedView, b: ServedView) => number> = {
-    key: (a, b) => number(a) - number(b),
+    key: byKey,
+    phase: (a, b) => phase(a) - phase(b) || byKey(a, b),
     priority: (a, b) => priority(a).localeCompare(priority(b)) || number(a) - number(b),
     ready_first: (a, b) => ready(a) - ready(b) || priority(a).localeCompare(priority(b)) || number(a) - number(b),
     recently_started: newest('started_at'),
@@ -1596,7 +1622,7 @@ export class TasksServer {
     await this.page.route(V1_TASKS, (route) => {
       const query = new URL(route.request().url()).searchParams;
       // A page of a List query (ATM-1235): what its groups and its search keep, as atm answers it
-      if (query.has('limit') && query.get('collection') !== 'inbox') {
+      if (query.has('limit')) {
         const answer = this.listAnswer(decodeURIComponent(V1_TASKS.exec(route.request().url())![1]), query);
         return route.fulfill({ status: answer.status, contentType: 'application/json', body: answer.body });
       }
@@ -2601,6 +2627,13 @@ export class TasksServer {
     const mine = project === this.projectId;
     const body = mine ? this.body : (this.others.get(project)?.body ?? null);
     const archived = query.get('archived') === 'true';
+    // The inbox's items (ATM-1240), the default project's, its archive's with `archived`
+    if (query.get('collection') === 'inbox') {
+      if (!mine || body === null) return { status: 404, body: '{"error": "not found"}' };
+      this.listRequests.push(query.toString());
+      const items = asInboxViews(body, inboxFile(body, archived ? this.inboxArchive : this.inbox));
+      return { status: 200, body: asListPage(items, query, null) };
+    }
     if (body === null || (archived && (!mine || this.archiveBody === null)))
       return { status: 404, body: '{"error": "not found"}' };
     if (mine) this.listRequests.push(query.toString());
@@ -2738,7 +2771,7 @@ export class TasksServer {
         if (!body) return unknown;
         const filters = args.filters as { archived?: boolean; collection?: string; limit?: unknown } | undefined;
         // A page of a List query (ATM-1235), as the route answers it
-        if (filters?.limit !== undefined && filters.collection !== 'inbox') {
+        if (filters?.limit !== undefined) {
           const answer = this.listAnswer(project, queryOfFilters(filters));
           return answer.status === 200
             ? { ok: views(answer.body) }

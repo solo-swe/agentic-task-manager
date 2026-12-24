@@ -65,6 +65,7 @@
       search: dashboard.view.query,
       meta: dashboard.meta ?? undefined,
       sort: dashboard.view.listSort,
+      collection: dashboard.collection,
     }),
   );
   // Before the render: a project shown lately comes back as it was left, never empty first (T-525)
@@ -72,9 +73,7 @@
     void dashboard.loadedAt;
     const project = dashboard.projectId;
     void listSource.show(
-      dashboard.loaded && project && dashboard.collection === 'tasks'
-        ? { project, query: listAsk, withArchive: dashboard.includeArchived }
-        : null,
+      dashboard.loaded && project ? { project, query: listAsk, withArchive: dashboard.includeArchived } : null,
     );
   });
 </script>

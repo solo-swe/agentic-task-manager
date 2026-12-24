@@ -2532,9 +2532,15 @@ test.describe('the dashboard in the atm app', () => {
       JSON.stringify(tasksServer.commands),
     ).toEqual([]);
     // And the active tab's own once each: its tasks and its stats, not again for the Analysis page it keeps hidden
-    // (ATM-776: that page asked atm twice more at every start). Its List shows the loaded tasks, as its sprints are
-    // read from phases (`dashboard.pagedViews`, ATM-1235)
-    expect(loads.map((c) => c.command).sort()).toEqual(['claims', 'project_stats', 'project_tasks', 'worktrees']);
+    // (ATM-776: that page asked atm twice more at every start). Its tasks twice: the page's load of them, and its List's
+    // one page (ATM-1235; paged though its sprints are read from phases, ATM-1240), until the load goes (ATM-1218)
+    expect(loads.map((c) => c.command).sort()).toEqual([
+      'claims',
+      'project_stats',
+      'project_tasks',
+      'project_tasks',
+      'worktrees',
+    ]);
     // The hidden tabs still have their names, from the project list
     await expect(page.locator('#app-sidebar-open .app-sidebar-tab').nth(0)).toContainText('Standard Project');
     await expect(page.locator('#app-sidebar-open .app-sidebar-tab').nth(3)).toContainText('Standard Project');

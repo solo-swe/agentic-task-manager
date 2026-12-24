@@ -33,6 +33,19 @@ test.describe('the paged board', () => {
     expect(tasksServer.listRequests).toContain('status=todo&sort=ready_first&offset=50&limit=50');
   });
 
+  test('a project still on phases is paged too (ATM-1240): its phases as sprints, the other columns by phase then key', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDashboard(page, tasksServer, 'standard', { tab: 'kanban' });
+    await expect(page.locator('.kanban-column[data-status="blocked"] .kanban-card')).toHaveCount(1);
+    expect(tasksServer.listRequests.some((q) => q.startsWith('status=blocked&sort=phase&'))).toBe(true);
+    // Its phase's sprint asked by its name, as atm names it
+    await page.locator('#kanban-group-by-sprint').check();
+    await expect(page.locator('.kanban-lane-header').first()).toContainText('Phase 0');
+    await expect.poll(() => tasksServer.listRequests.some((q) => /sprint=Phase\+\d/.test(q))).toBe(true);
+  });
+
   test('a switch of tab and back asks atm for no page, and the board comes back as it was', async ({
     page,
     tasksServer,

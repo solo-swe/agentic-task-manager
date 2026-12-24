@@ -16,6 +16,8 @@
   import { park, unpark } from '../tab-parked';
   import TaskCard from '../tasks/TaskCard.svelte';
   import TaskGrid from '../tasks/TaskGrid.svelte';
+  import { listSource } from '../tasks/list-source.svelte';
+  import { loadMore } from '../tasks/load-more';
   import AskedOfYou from './AskedOfYou.svelte';
 
   type InboxLayout = 'board' | 'list';
@@ -28,9 +30,21 @@
     setPref('inboxLayout', next);
   }
 
-  // Waiting on you: the items whose conversation has a question for you, among those the filters keep
+  // Waiting on you: the items whose conversation has a question for you, among those the filters keep: asked of atm
+  // as a query of its own (ATM-1240, `question_for_you`), its count the answer's; where the views aren't paged yet (a
+  // remote project, worktrees: ATM-1218), the loaded items
   let waitingOnly = $state(false);
-  const waiting = $derived(dashboard.filtered.filter((t) => conversationMark(t) === 'for-you'));
+  const waitingPages = $derived.by(() => {
+    const query = listSource.query;
+    if (!dashboard.pagedViews || !query || dashboard.tab !== 'inbox') return null;
+    const asked = new URLSearchParams(query);
+    asked.set('question_for_you', 'true');
+    return listSource.pagesOf('inbox:waiting', asked);
+  });
+  const waiting = $derived(
+    waitingPages ? waitingPages.tasks : dashboard.filtered.filter((t) => conversationMark(t) === 'for-you'),
+  );
+  const waitingCount = $derived(waitingPages ? (waitingPages.total ?? 0) : waiting.length);
 
   // The quick-add box: its draft kept on its tab (docs/tabs-and-navigation-design.md §4.2), the first tab it is shown
   // on (the app's first page is made before its tabs are started)
@@ -109,12 +123,12 @@
         >List</button
       >
     </div>
-    {#if waiting.length || waitingOnly}
+    {#if waitingCount || waitingOnly}
       <button
         class="inbox-chip"
         id="inbox-waiting-filter"
         aria-pressed={waitingOnly}
-        onclick={() => (waitingOnly = !waitingOnly)}>Waiting on you ({waiting.length})</button
+        onclick={() => (waitingOnly = !waitingOnly)}>Waiting on you ({waitingCount})</button
       >
     {/if}
   </div>
@@ -128,10 +142,19 @@
           No question waits on you.
         </p>{/each}
     </div>
+    {#if waitingPages?.more}
+      <button
+        class="finished-chip list-more"
+        use:loadMore={waitingPages}
+        disabled={waitingPages.loading}
+        onclick={() => void waitingPages?.next()}
+        >{waitingPages.loading ? 'Loading…' : `Show more · ${waitingCount - waitingPages.tasks.length} left`}</button
+      >
+    {/if}
   {:else if layout === 'board'}
-    <KanbanBoard />
+    <KanbanBoard asked={dashboard.tab === 'inbox'} />
   {:else}
-    <TaskGrid />
+    <TaskGrid asked={dashboard.tab === 'inbox'} />
   {/if}
   <!-- Empty as atm's tally of the inbox counts it (ATM-1225) -->
   {#if dashboard.loaded && dashboard.tally?.working.tasks === 0}

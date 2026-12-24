@@ -34,7 +34,10 @@
   // Where a page can't show what the loaded tasks do yet (`dashboard.pagedViews`: the inbox's items, a remote
   // project, phases, worktrees), the loaded tasks; pages are asked for only while the board is the tab shown
   const paged = $derived(dashboard.pagedViews);
-  const asking = $derived(paged && dashboard.tab === 'kanban');
+  // Pages are asked for only while the board is shown: its tab, or `asked` where a page shows it as its own (the
+  // inbox's, ATM-1240)
+  let { asked }: { asked?: boolean } = $props();
+  const asking = $derived(paged && (asked ?? dashboard.tab === 'kanban'));
   const facets = $derived(shownFacets(listSource.facets, dashboard.includeArchived));
   const selectedSprints = $derived(
     sprintsSelected(sprintSelection(dashboard.view.filters.sprint, dashboard.sprints), dashboard.sprints),

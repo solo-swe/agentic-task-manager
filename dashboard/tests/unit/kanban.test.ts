@@ -83,8 +83,8 @@ describe('the paged board (ATM-1236)', () => {
       'ready_first',
       'recently_started',
       'recently_completed',
-      'key',
-      'key',
+      'phase',
+      'phase',
     ]);
     const [todo, , , , done] = boardColumns(new Set(), new Set(), opts());
     const base = new URLSearchParams('label=ui&sort=priority&sprint=S1');

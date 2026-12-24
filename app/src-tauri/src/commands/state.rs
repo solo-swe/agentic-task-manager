@@ -309,6 +309,8 @@ pub struct TaskFilters {
     pub in_pr: bool,
     /// Done together with the user.
     pub with_user: bool,
+    /// With a question for the user (ATM-1240: the inbox's Waiting on you).
+    pub question_for_you: bool,
     /// The archive's instead.
     pub archived: bool,
     /// Only the tasks of these IDs (ATM-1235: a key typed whole in the search box); none: every task.
@@ -349,6 +351,7 @@ impl TryFrom<TaskFilters> for Filters {
             blocked: f.blocked,
             in_pr: f.in_pr,
             with_user: f.with_user,
+            question_for_you: f.question_for_you,
             archived: f.archived,
             only: f.only,
             search,

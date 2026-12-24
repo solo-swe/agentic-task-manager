@@ -47,6 +47,7 @@ pub(super) fn task_filters(query: &Query) -> atm_common::Result<Filters> {
         blocked: flag("blocked"),
         in_pr: flag("in_pr"),
         with_user: flag("with_user"),
+        question_for_you: flag("question_for_you"),
         archived: flag("archived"),
         only: query
             .all("only")
