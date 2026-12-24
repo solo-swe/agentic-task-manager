@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1239,
+    "next_number": 1241,
     "review": "async"
   },
   "tasks": [
@@ -30038,13 +30038,15 @@
         "01a2a5e3-4f36-76bd-a029-949e69282a22",
         "01a2a620-454e-74b5-89d5-b86f52190593",
         "01a2a620-469a-7778-ac6d-f59d4f3a6463",
-        "01a2a620-6695-708d-9b6c-56c7b5957271"
+        "01a2a620-6695-708d-9b6c-56c7b5957271",
+        "01a2a690-28a5-731f-8fe5-3d86111a5c14",
+        "01a2a690-2a0f-7179-a433-87b92057c732"
       ],
       "files": [
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-23T22:16:29Z",
-      "updated_at": "2026-12-24T03:37:51Z",
+      "updated_at": "2026-12-24T05:39:59Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -30104,6 +30106,12 @@
           "at": "2026-12-24T03:37:51Z",
           "kind": "note",
           "text": "Split into b4a ATM-1234 (route and tally take the page filters, facets), b4b ATM-1235 (list paged) and b4c ATM-1236 (board paged). This task is what is left once they are done: the page full load of the tasks removed, its remaining readers and the e2e fixture.",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-24T05:39:59Z",
+          "kind": "note",
+          "text": "Split again: b4e ATM-1239 (references without the loaded tasks) and b4f ATM-1240 (the four pagedViews fallbacks paged by atm). What is left here: the page full load removed (the loader, dashboard.tasks and taskMap, the dead historyFiltered and unscoped, leftovers read from derived.in_closed_sprint) and the e2e fixture serving no full load.",
           "by": "claude:1e915263"
         }
       ]
@@ -31317,6 +31325,78 @@
       ],
       "components": [
         "dashboard"
+      ]
+    },
+    {
+      "id": "01a2a690-28a5-731f-8fe5-3d86111a5c14",
+      "number": 1239,
+      "name": "The dashboard on sidedb b4e: references shown without the loaded tasks",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part b4e of [ATM-1218](the full load gone): the page shows a reference to a task without the loaded tasks.\n\nToday `dashboard.refOf` and `dashboard.findTask` look a key up in the loaded tasks and the archive (`taskMap`, `archiveMap`), as does the search's `named` (a key typed whole). They serve a card's dependencies and related tasks, the details panel, links in documents (CompMd) and in reviews, and the List's search for a key. Once the full load goes, there is nothing to look them up in.\n\n## Change\n- atm serves what a task view names with the view: its dependencies' and related tasks' key, name, status and kind, the way `derived.foreign` serves another project's (one shape for both). Cards and the details panel read those.\n- A reference typed or linked (a document, a review, the search) is resolved by atm: the tasks route by key (`only=` takes a key or an alias as well as an ID), asked when it is shown, with a cache per project.\n- `foreignTasks` and the loaded maps' lookups go from the state.\n\n## Done when\nUnit tests cover the refs served on both stores and the page's lookups with no tasks loaded. e2e covers a card's dependencies, a document's task link and a key typed in the search, with the fixture serving no full load.\n",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib/keys.ts",
+        "dashboard/src/lib/state.svelte.ts"
+      ],
+      "created_at": "2026-12-24T05:39:55Z",
+      "updated_at": "2026-12-24T05:39:55Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T05:39:55Z"
+        }
+      ],
+      "components": [
+        "dashboard"
+      ],
+      "related": [
+        "01a2a4fa-323d-7135-aa25-41162d26484f"
+      ]
+    },
+    {
+      "id": "01a2a690-2a0f-7179-a433-87b92057c732",
+      "number": 1240,
+      "name": "The dashboard on sidedb b4f: the inbox, phases, worktrees and remote projects paged",
+      "type": "feature",
+      "status": "todo",
+      "description": "Part b4f of [ATM-1218](the full load gone): the List and the board are paged everywhere, so `dashboard.pagedViews` and the loaded-tasks fallback in TaskGrid, KanbanBoard, Filters and ScopeBar can go.\n\nToday the paged views fall back to the loaded tasks in four cases:\n- **The inbox:** another collection. The tasks route and the tally take the collection (`collection=inbox`).\n- **A remote project:** the page reads it through its machine's link. That link serves the route's paging.\n- **Phases read as sprints** (`sprints.derived`): atm's sprint filter and facet use the derived sprint, as the views' `derived.sprint` already says.\n- **Tasks shown from linked worktrees** (`branches`): atm serves the worktrees' tasks merged into the views it pages, as the page merges them now.\n\n## Change\nEach case above is served by atm and covered by its route tests. Then `pagedViews` goes, and so do the loaded-tasks branches of the views and of the Filters' and scope bar's counts (`showing N, filtered` from the facets' `matching`).\n\n## Done when\ne2e covers each of the four cases paged, with a spec counting the tasks asked for. Unit tests cover the route on both stores for each.\n",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib/state.svelte.ts",
+        "crates/atm-lib/src/query.rs"
+      ],
+      "created_at": "2026-12-24T05:39:55Z",
+      "updated_at": "2026-12-24T05:39:55Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-24T05:39:55Z"
+        }
+      ],
+      "components": [
+        "dashboard"
+      ],
+      "related": [
+        "01a2a4fa-323d-7135-aa25-41162d26484f"
       ]
     }
   ]
