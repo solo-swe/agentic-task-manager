@@ -2,7 +2,8 @@ use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::sync::Mutex;
 
-use atm_common::{ProjectId, WorkspaceId};
+use atm_common::shortcuts::{kept_shortcuts, shortcut_in_force};
+use atm_common::{KeyCombo, PlatformFamily, ProjectId, ShortcutChoice, WorkspaceId};
 use atm_lib::workspaces::WorkspaceOverview;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -288,6 +289,31 @@ pub struct MenuState {
     #[serde(deserialize_with = "tabs_kept")]
     #[specta(type = Vec<MenuTab>)]
     pub tabs: Vec<MenuTab>,
+    /// The keys the user changed (docs/keyboard-shortcuts-design.md §3.8): the menus show and run the keys in force.
+    /// One that can't be kept is left out.
+    #[serde(deserialize_with = "shortcuts_kept")]
+    #[specta(type = Vec<ShortcutChoice>)]
+    pub keys: Vec<ShortcutChoice>,
+}
+
+fn shortcuts_kept<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<ShortcutChoice>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum GivenKey {
+        Key(ShortcutChoice),
+        Other(serde::de::IgnoredAny),
+    }
+    let given = Vec::<GivenKey>::deserialize(deserializer)?;
+    let keys: Vec<ShortcutChoice> = given
+        .into_iter()
+        .filter_map(|key| match key {
+            GivenKey::Key(key) => Some(key),
+            GivenKey::Other(_) => None,
+        })
+        .collect();
+    Ok(kept_shortcuts(&keys))
 }
 
 /// The platforms whose conventions differ (§1a).
@@ -299,6 +325,15 @@ pub enum Platform {
 }
 
 impl Platform {
+    /// The platforms it shares its keys with.
+    #[must_use]
+    pub const fn family(self) -> PlatformFamily {
+        match self {
+            Self::Mac => PlatformFamily::Mac,
+            Self::Windows | Self::Linux => PlatformFamily::Others,
+        }
+    }
+
     /// This one.
     #[must_use]
     #[cfg(target_os = "macos")]
@@ -329,11 +364,9 @@ pub struct Places {
     pub projects: Vec<(ProjectId, String)>,
 }
 
-fn tab_key(platform: Platform, number: u8) -> String {
-    match platform {
-        Platform::Mac => format!("Alt+CmdOrCtrl+Digit{number}"),
-        Platform::Windows | Platform::Linux => format!("Shift+CmdOrCtrl+Digit{number}"),
-    }
+fn tab_key(keys: &[ShortcutChoice], platform: Platform, number: u8) -> Option<String> {
+    shortcut_in_force(keys, "project_tabs", platform.family())
+        .map(|modifiers| format!("{modifiers}+Digit{number}"))
 }
 
 fn item(action: MenuAction, label: &str, accelerator: Option<&str>) -> MenuEntry {
@@ -375,8 +408,9 @@ fn bar_menu(label: &str, entries: Vec<MenuEntry>) -> MenuDef {
 pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec<MenuDef> {
     use MenuAction as A;
     let mac = platform == Platform::Mac;
-    let pick =
-        |on_mac: &'static str, elsewhere: &'static str| Some(if mac { on_mac } else { elsewhere });
+    let key = |action: &str| {
+        shortcut_in_force(&state.keys, action, platform.family()).map(KeyCombo::as_str)
+    };
     let view = |name: &str| state.view.as_deref() == Some(name);
     let mut menus = Vec::new();
     if mac {
@@ -386,7 +420,7 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
                 item(A::About, &format!("About {APP_NAME}"), None),
                 item(A::CheckForUpdates, "Check for Updates…", None),
                 MenuEntry::Separator,
-                item(A::Settings, "Settings…", Some("CmdOrCtrl+Comma")),
+                item(A::Settings, "Settings…", key("settings")),
                 item(A::ConnectAgents, "Connect Your Agents…", None),
                 MenuEntry::Separator,
                 system(SystemItem::Services),
@@ -400,25 +434,21 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
         ));
     }
     let mut file = vec![
-        item(A::NewWindow, "New Window", Some("CmdOrCtrl+N")),
-        item(A::CloseTab, "Close Tab", Some("CmdOrCtrl+W")),
+        item(A::NewWindow, "New Window", key("new_window")),
+        item(A::CloseTab, "Close Tab", key("close_tab")),
         item(
             A::ReopenClosedTab,
             "Reopen Closed Tab",
-            Some("CmdOrCtrl+Shift+T"),
+            key("reopen_closed_tab"),
         ),
         MenuEntry::Separator,
         item(A::QuickAdd, "Add to Inbox…", None),
-        item(
-            A::CopyLink,
-            "Copy Link to This Page",
-            Some("Alt+CmdOrCtrl+C"),
-        ),
+        item(A::CopyLink, "Copy Link to This Page", key("copy_link")),
     ];
     if !mac {
         file.extend([
             MenuEntry::Separator,
-            item(A::Settings, "Settings…", Some("CmdOrCtrl+Comma")),
+            item(A::Settings, "Settings…", key("settings")),
             item(A::ConnectAgents, "Connect Your Agents…", None),
             MenuEntry::Separator,
             item(
@@ -440,7 +470,7 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
             system(SystemItem::Paste),
             system(SystemItem::SelectAll),
             MenuEntry::Separator,
-            item(A::Find, "Find", Some("CmdOrCtrl+F")),
+            item(A::Find, "Find", key("find")),
         ],
     ));
     let mut view_menu: Vec<MenuEntry> = state
@@ -450,7 +480,9 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
             toggle(
                 A::View(tab.tab.clone()),
                 &tab.label,
-                tab.number.map(|n| tab_key(platform, n)).as_deref(),
+                tab.number
+                    .and_then(|n| tab_key(&state.keys, platform, n))
+                    .as_deref(),
                 view(tab.tab.as_str()),
             )
         })
@@ -462,13 +494,13 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
         toggle(
             A::ToggleSidebar,
             "Show Sidebar",
-            pick("Ctrl+CmdOrCtrl+S", "Ctrl+B"),
+            key("toggle_sidebar"),
             state.sidebar,
         ),
         toggle(
             A::ToggleFilters,
             "Show Filters",
-            Some("Alt+CmdOrCtrl+F"),
+            key("toggle_filters"),
             state.filters,
         ),
         toggle(
@@ -478,25 +510,17 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
             state.archived,
         ),
         MenuEntry::Separator,
-        item(A::Reload, "Reload", Some("CmdOrCtrl+R")),
+        item(A::Reload, "Reload", key("reload")),
     ]);
     if mac {
         view_menu.extend([MenuEntry::Separator, system(SystemItem::Fullscreen)]);
     }
     menus.push(bar_menu("View", view_menu));
     let mut go = vec![
-        item(
-            A::Back,
-            "Back",
-            pick("CmdOrCtrl+BracketLeft", "Alt+ArrowLeft"),
-        ),
-        item(
-            A::Forward,
-            "Forward",
-            pick("CmdOrCtrl+BracketRight", "Alt+ArrowRight"),
-        ),
+        item(A::Back, "Back", key("back")),
+        item(A::Forward, "Forward", key("forward")),
         MenuEntry::Separator,
-        item(A::Overview, "Projects Overview", Some("Shift+CmdOrCtrl+O")),
+        item(A::Overview, "Projects Overview", key("overview")),
     ];
     if !places.projects.is_empty() {
         go.push(MenuEntry::Separator);
@@ -515,8 +539,8 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
         system(SystemItem::Minimize),
         system(SystemItem::Zoom),
         MenuEntry::Separator,
-        item(A::NextTab, "Next Tab", Some("Ctrl+Tab")),
-        item(A::PreviousTab, "Previous Tab", Some("Ctrl+Shift+Tab")),
+        item(A::NextTab, "Next Tab", key("next_tab")),
+        item(A::PreviousTab, "Previous Tab", key("previous_tab")),
         item(A::MoveTabToNewWindow, "Move Tab to New Window", None),
     ];
     if !mac {
@@ -528,11 +552,7 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
         entries: window,
     });
     let mut help = vec![
-        item(
-            A::Help,
-            &format!("{APP_NAME} Help"),
-            pick("CmdOrCtrl+Shift+Slash", "F1"),
-        ),
+        item(A::Help, &format!("{APP_NAME} Help"), key("help")),
         item(A::WhatsNew, "What's New", None),
         MenuEntry::Separator,
         item(A::GitHub, &format!("{APP_NAME} on GitHub"), None),

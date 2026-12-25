@@ -64,6 +64,7 @@ pub mod secrets;
 pub mod server_record;
 pub mod sha1;
 pub mod sha256;
+pub mod shortcuts;
 pub mod skills;
 pub mod sprint;
 pub mod sprint_names;
@@ -126,6 +127,7 @@ pub use project_record::ProjectRecord;
 pub use release::{PullRequestRef, Release, ReleaseState};
 pub use remote_entry::{MachineGroup, RemoteEntry, RemoteEntryKey, RemoteEntryKind};
 pub use server_record::{ServerIdentity, ServerRecord};
+pub use shortcuts::{KeyCombo, PlatformFamily, ShortcutAction, ShortcutChoice};
 pub use sprint::{Sprint, SprintReport, SprintState};
 pub use stamp::{FileStamp, Revision};
 pub use task::{

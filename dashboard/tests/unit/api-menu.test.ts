@@ -17,6 +17,7 @@ const SHOWN: MenuState = {
   workspace: 'work',
   workspaces: true,
   tabs: [{ tab: 'kanban', label: 'Kanban', number: 1 }],
+  keys: [{ action: 'close_tab', platform: 'others', key: 'Ctrl+E' }],
 };
 
 afterEach(() => clearMocks());

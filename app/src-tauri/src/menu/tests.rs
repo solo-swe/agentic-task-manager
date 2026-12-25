@@ -584,6 +584,97 @@ fn reported_tabs_that_cant_be_one_are_left_out_and_the_rest_kept() {
     );
 }
 
+fn key_choice(action: &str, platform: PlatformFamily, key: Option<&str>) -> ShortcutChoice {
+    ShortcutChoice {
+        action: atm_common::ShortcutAction::parse(action).expect("an action"),
+        platform,
+        key: key.map(|k| KeyCombo::parse(k).expect("a key")),
+    }
+}
+
+fn accelerator_of(menus: &[MenuDef], wanted: &MenuAction) -> Option<String> {
+    let mut items = Vec::new();
+    for def in menus {
+        every_item(&def.entries, &mut items);
+    }
+    items
+        .into_iter()
+        .find(|(action, _)| action == wanted)
+        .expect("the item")
+        .1
+}
+
+#[test]
+fn the_menus_show_the_keys_in_force_a_changed_one_its_own_family_only_and_the_tabs_their_pair() {
+    let state = MenuState {
+        tabs: tabs_with_the_bar(&TEN_TABS, 2),
+        keys: vec![
+            key_choice("close_tab", PlatformFamily::Mac, Some("CmdOrCtrl+E")),
+            key_choice("reload", PlatformFamily::Mac, None),
+            key_choice("project_tabs", PlatformFamily::Mac, Some("Ctrl+CmdOrCtrl")),
+            key_choice("close_tab", PlatformFamily::Others, Some("Ctrl+E")),
+        ],
+        ..MenuState::default()
+    };
+    let key = |platform, action: MenuAction| {
+        accelerator_of(&definition(platform, &state, &Places::default()), &action)
+    };
+    assert_eq!(
+        key(Platform::Mac, MenuAction::CloseTab).as_deref(),
+        Some("CmdOrCtrl+E")
+    );
+    assert_eq!(key(Platform::Mac, MenuAction::Reload), None);
+    assert_eq!(
+        key(Platform::Mac, MenuAction::View(tab("kanban"))).as_deref(),
+        Some("Ctrl+CmdOrCtrl+Digit1")
+    );
+    for platform in [Platform::Windows, Platform::Linux] {
+        assert_eq!(
+            key(platform, MenuAction::CloseTab).as_deref(),
+            Some("Ctrl+E")
+        );
+        assert_eq!(
+            key(platform, MenuAction::Reload).as_deref(),
+            Some("CmdOrCtrl+R")
+        );
+        assert_eq!(
+            key(platform, MenuAction::View(tab("list"))).as_deref(),
+            Some("Shift+CmdOrCtrl+Digit2")
+        );
+    }
+}
+
+#[test]
+fn reported_keys_that_cant_be_kept_are_left_out_and_the_rest_kept() {
+    let read = |keys: &str| {
+        serde_json::from_str::<MenuState>(&format!(r#"{{"keys": {keys}}}"#))
+            .expect("a menu state")
+            .keys
+    };
+    assert_eq!(
+        read(
+            r#"[{"action": "close_tab", "platform": "mac", "key": "CmdOrCtrl+E"}, 3,
+                {"action": "quit", "platform": "mac", "key": "CmdOrCtrl+Q"},
+                {"action": "reload", "platform": "mac", "key": "not a key"},
+                {"action": "find", "platform": "windows", "key": "CmdOrCtrl+G"},
+                {"action": "close_tab", "platform": "mac", "key": null},
+                {"action": "project_tabs", "platform": "mac", "key": "Alt+CmdOrCtrl+Digit1"},
+                {"action": "reload", "platform": "others", "key": null}]"#
+        ),
+        vec![
+            key_choice("close_tab", PlatformFamily::Mac, Some("CmdOrCtrl+E")),
+            key_choice("reload", PlatformFamily::Others, None),
+        ],
+        "no action with a key, not a key, no family, twice, not of its kind: left out"
+    );
+    assert_eq!(
+        serde_json::from_str::<MenuState>("{}")
+            .expect("a menu state")
+            .keys,
+        []
+    );
+}
+
 #[test]
 fn a_tabs_name_is_lowercase_letters_digits_and_dashes_up_to_32() {
     for name in ["kanban", "a", "my-tab_2", &"x".repeat(32)] {

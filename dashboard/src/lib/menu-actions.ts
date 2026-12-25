@@ -1,4 +1,5 @@
 import { inApp } from './api/http';
+import type { ShortcutChoice } from '$generated/api';
 import type { MenuAction, MenuState, MenuTab, SystemItem } from './api/menu';
 import { openUrl, reloadWindow } from './api/shell';
 import type { TabActions } from './tab-actions';
@@ -221,9 +222,16 @@ function menuTabs(bar: readonly string[]): MenuTab[] {
 }
 
 /** What the menu shows checked for `target`, whether it has the Workspaces menu (`workspaces`: the Workspaces
- * feature, ATM-964), and the View menu's tabs from the project's tab bar (`bar`, ATM-1320) */
-export function menuStateOf(target: MenuTarget, workspaces: boolean, bar: readonly string[]): MenuState {
+ * feature, ATM-964), the View menu's tabs from the project's tab bar (`bar`, ATM-1320), and the keys the user changed
+ * on this platform family (`keys`, ATM-1324) */
+export function menuStateOf(
+  target: MenuTarget,
+  workspaces: boolean,
+  bar: readonly string[],
+  keys: readonly ShortcutChoice[],
+): MenuState {
   return {
+    keys: [...keys],
     view: target.onProject ? target.tab : null,
     sidebar: target.withSidebar && target.sidebarOpen,
     filters: target.filtersOpen,

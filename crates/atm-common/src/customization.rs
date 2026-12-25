@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::json_record::{lenient, lenient_list};
+use crate::shortcuts::{
+    KeyCombo, PlatformFamily, ShortcutAction, ShortcutChoice, check_shortcuts, kept_shortcuts,
+};
 use crate::{ConfigEntry, ConfigValues, Error, Result, ReviewMode};
 
 /// A project's tabs, in their default order (§5.1): Kanban first. The names its addresses have (`…/kanban`).
@@ -285,6 +288,11 @@ pub struct Customization {
     #[serde(default = "unchosen_review")]
     #[specta(optional)]
     pub new_project_review: ReviewMode,
+    /// The keys the user changed (docs/keyboard-shortcuts-design.md §3.8), each on its platform family: only those, so
+    /// a new default reaches a user who never changed that key.
+    #[serde(default)]
+    #[specta(optional)]
+    pub keys: Vec<ShortcutChoice>,
 }
 
 /// The review mode of new projects for a user who hasn't chosen one: `async`, a project's own when it names none
@@ -305,6 +313,7 @@ impl Default for Customization {
             pills: PillStyle::default(),
             features: features_all(false),
             new_project_review: UNCHOSEN_REVIEW,
+            keys: Vec::new(),
         }
     }
 }
@@ -323,15 +332,16 @@ impl Customization {
     }
 
     /// Whether it may be kept: each view's tabs this atm's, each once, one at least shown; the cards' chips and the
-    /// features this atm's, each once.
+    /// features this atm's, each once; the keys as [`check_shortcuts`] says.
     ///
     /// # Errors
-    /// `Invalid`, naming the view, the chips or the features and what is wrong with them.
+    /// `Invalid`, naming the view, the chips, the features or the key and what is wrong with them.
     pub fn check(&self) -> Result<()> {
         Page::Project.check(&self.project_view, "project view")?;
         Page::AllProjects.check(&self.all_projects_view, "All Projects view")?;
         check_card_chips(&self.card_chips)?;
-        check_features(&self.features)
+        check_features(&self.features)?;
+        check_shortcuts(&self.keys)
     }
 }
 
@@ -349,7 +359,14 @@ impl Customization {
 /// timeline_strip = false
 /// pills = basic
 /// new_project_review = async
+/// keys.0 = close_tab
+/// keys.0.platform = mac
+/// keys.0.key = CmdOrCtrl+E
+/// keys.1 = reload
+/// keys.1.platform = others
 /// ```
+///
+/// A key without `key` was taken away; one whose `key` isn't one is left out.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 pub struct CustomizationRecord {
     #[serde(default, deserialize_with = "lenient_list")]
@@ -366,6 +383,8 @@ pub struct CustomizationRecord {
     features: Option<Vec<FeatureSwitch>>,
     #[serde(default, deserialize_with = "lenient")]
     new_project_review: Option<ReviewMode>,
+    #[serde(default, deserialize_with = "lenient_list")]
+    keys: Option<Vec<ShortcutChoice>>,
     #[serde(skip)]
     unread: ConfigValues,
 }
@@ -377,8 +396,47 @@ const CARD_CHIPS_KEY: &str = "card_chips";
 const PILLS: &str = "pills";
 const FEATURES_KEY: &str = "features";
 const NEW_PROJECT_REVIEW: &str = "new_project_review";
+const KEYS: &str = "keys";
 const SHOWN: &str = "shown";
 const LOOK: &str = "look";
+const PLATFORM: &str = "platform";
+const KEY: &str = "key";
+
+fn shortcuts_of(values: &ConfigValues) -> Option<Vec<ShortcutChoice>> {
+    let entries = values.list(KEYS);
+    (!entries.is_empty()).then(|| {
+        entries
+            .iter()
+            .filter_map(|entry| {
+                let key = match entry.keys.get(KEY) {
+                    Some(text) => Some(KeyCombo::parse(text).ok()?),
+                    None => None,
+                };
+                Some(ShortcutChoice {
+                    action: ShortcutAction::parse(entry.value.as_deref()?).ok()?,
+                    platform: PlatformFamily::of_name(entry.keys.get(PLATFORM)?)?,
+                    key,
+                })
+            })
+            .collect()
+    })
+}
+
+fn shortcut_entries(choices: &[ShortcutChoice]) -> Vec<ConfigEntry> {
+    choices
+        .iter()
+        .map(|choice| {
+            let keys = ConfigValues::default().with(PLATFORM, choice.platform.name());
+            ConfigEntry {
+                value: Some(choice.action.to_string()),
+                keys: match &choice.key {
+                    Some(key) => keys.with(KEY, key.as_str()),
+                    None => keys,
+                },
+            }
+        })
+        .collect()
+}
 
 impl ChipLook {
     fn name(self) -> &'static str {
@@ -469,8 +527,10 @@ impl CustomizationRecord {
         let new_project_review = values.get(NEW_PROJECT_REVIEW).and_then(ReviewMode::parse);
         let project_view = view_of(values, PROJECT_VIEW);
         let all_projects_view = view_of(values, ALL_PROJECTS_VIEW);
+        let keys = shortcuts_of(values);
         let mut unread = values.clone();
         for (key, read) in [
+            (KEYS, keys.is_some()),
             (PROJECT_VIEW, project_view.is_some()),
             (ALL_PROJECTS_VIEW, all_projects_view.is_some()),
             (CARD_CHIPS_KEY, card_chips.is_some()),
@@ -491,6 +551,7 @@ impl CustomizationRecord {
             pills,
             features,
             new_project_review,
+            keys,
             unread,
         }
     }
@@ -532,6 +593,9 @@ impl CustomizationRecord {
                 let _ = switches.set(&switch.feature, &switch.on.to_string());
             }
             let _ = values.set_section(FEATURES_KEY, &switches);
+        }
+        if let Some(keys) = &self.keys {
+            let _ = values.set_list(KEYS, &shortcut_entries(keys));
         }
         let scalars = [
             (TIMELINE_STRIP, self.timeline_strip.map(|on| on.to_string())),
@@ -597,6 +661,7 @@ impl CustomizationRecord {
                 .as_deref()
                 .map_or_else(|| features_all(self.keeps_any()), features_from),
             new_project_review: self.new_project_review.unwrap_or(UNCHOSEN_REVIEW),
+            keys: self.keys.as_deref().map_or_else(Vec::new, kept_shortcuts),
         }
     }
 
@@ -624,6 +689,7 @@ impl CustomizationRecord {
                 .collect(),
         );
         self.new_project_review = Some(customization.new_project_review);
+        self.keys = Some(customization.keys.clone());
         Ok(())
     }
 }

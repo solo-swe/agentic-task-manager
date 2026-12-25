@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
+import type { ShortcutChoice } from '$generated/api';
 
 /** What a menu item asks for (the app's `MenuAction`) */
 export type MenuAction =
@@ -55,6 +56,8 @@ export interface MenuState {
   workspaces: boolean;
   /** The project's tabs, the tab bar's first in its order: the View menu's items (ATM-1320) */
   tabs: MenuTab[];
+  /** The keys the user changed on this platform family (ATM-1324): the menus show and run the keys in force */
+  keys: ShortcutChoice[];
 }
 
 /** One of the system's own items, which the page carries out where it draws the menus */

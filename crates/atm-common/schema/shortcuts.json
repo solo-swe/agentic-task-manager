@@ -1,0 +1,33 @@
+{
+  "shortcuts": [
+    { "action": "settings", "scope": "menu", "mac": "CmdOrCtrl+Comma", "others": "CmdOrCtrl+Comma" },
+    { "action": "new_window", "scope": "menu", "mac": "CmdOrCtrl+N", "others": "CmdOrCtrl+N" },
+    { "action": "close_tab", "scope": "menu", "mac": "CmdOrCtrl+W", "others": "CmdOrCtrl+W" },
+    { "action": "reopen_closed_tab", "scope": "menu", "mac": "CmdOrCtrl+Shift+T", "others": "CmdOrCtrl+Shift+T" },
+    { "action": "copy_link", "scope": "menu", "mac": "Alt+CmdOrCtrl+C", "others": "Alt+CmdOrCtrl+C" },
+    { "action": "find", "scope": "menu", "mac": "CmdOrCtrl+F", "others": "CmdOrCtrl+F" },
+    { "action": "toggle_sidebar", "scope": "menu", "mac": "Ctrl+CmdOrCtrl+S", "others": "Ctrl+B" },
+    { "action": "toggle_filters", "scope": "menu", "mac": "Alt+CmdOrCtrl+F", "others": "Alt+CmdOrCtrl+F" },
+    { "action": "reload", "scope": "menu", "mac": "CmdOrCtrl+R", "others": "CmdOrCtrl+R" },
+    { "action": "back", "scope": "menu", "mac": "CmdOrCtrl+BracketLeft", "others": "Alt+ArrowLeft" },
+    { "action": "forward", "scope": "menu", "mac": "CmdOrCtrl+BracketRight", "others": "Alt+ArrowRight" },
+    { "action": "overview", "scope": "menu", "mac": "Shift+CmdOrCtrl+O", "others": "Shift+CmdOrCtrl+O" },
+    { "action": "next_tab", "scope": "menu", "mac": "Ctrl+Tab", "others": "Ctrl+Tab" },
+    { "action": "previous_tab", "scope": "menu", "mac": "Ctrl+Shift+Tab", "others": "Ctrl+Shift+Tab" },
+    { "action": "help", "scope": "menu", "mac": "CmdOrCtrl+Shift+Slash", "others": "F1" },
+    { "action": "sidebar_entries", "scope": "numbers", "mac": "CmdOrCtrl", "others": "CmdOrCtrl" },
+    { "action": "project_tabs", "scope": "numbers", "mac": "Alt+CmdOrCtrl", "others": "Shift+CmdOrCtrl" },
+    { "action": "show_keys", "scope": "page", "mac": "Shift+Slash", "others": "Shift+Slash" },
+    { "action": "add_to_inbox", "scope": "page", "mac": "Q", "others": "Q" },
+    { "action": "review_next_change", "scope": "page", "mac": "N", "others": "N" },
+    { "action": "review_previous_change", "scope": "page", "mac": "P", "others": "P" },
+    { "action": "review_next_thread", "scope": "page", "mac": "C", "others": "C" },
+    { "action": "review_previous_thread", "scope": "page", "mac": "Shift+C", "others": "Shift+C" },
+    { "action": "review_next_file", "scope": "page", "mac": "BracketRight", "others": "BracketRight" },
+    { "action": "review_previous_file", "scope": "page", "mac": "BracketLeft", "others": "BracketLeft" },
+    { "action": "review_viewed", "scope": "page", "mac": "V", "others": "V" },
+    { "action": "review_find", "scope": "page", "mac": "CmdOrCtrl+F", "others": "CmdOrCtrl+F" },
+    { "action": "review_files_sidebar", "scope": "page", "mac": "CmdOrCtrl+B", "others": "CmdOrCtrl+B" },
+    { "action": "review_threads_sidebar", "scope": "page", "mac": "Alt+CmdOrCtrl+B", "others": "Alt+CmdOrCtrl+B" }
+  ]
+}

@@ -6,6 +6,7 @@ import {
   defaultCustomization,
   everything,
   isLastShown,
+  keysOn,
   move,
   PILL_STYLES,
   readCustomization,
@@ -323,6 +324,38 @@ describe('readCustomization', () => {
       timeline_strip: 'yes',
     });
     expect(read).toEqual({ ...defaultCustomization(), features: everything().features });
+  });
+
+  it('the keys the user changed, each once per family; an entry that isn’t one left out (ATM-1324)', () => {
+    const read = readCustomization({
+      keys: [
+        { action: 'close_tab', platform: 'mac', key: 'CmdOrCtrl+E' },
+        { action: 'reload', platform: 'others', key: null },
+        { action: 'close_tab', platform: 'mac', key: 'CmdOrCtrl+X' },
+        { action: 'find', platform: 'windows', key: 'Ctrl+G' },
+        { action: 3, platform: 'mac', key: 'Q' },
+        { action: 'help', platform: 'mac', key: 7 },
+        { action: 'help', platform: 'mac' },
+        'close_tab',
+      ],
+    }).keys;
+    expect(read).toEqual([
+      { action: 'close_tab', platform: 'mac', key: 'CmdOrCtrl+E' },
+      { action: 'reload', platform: 'others', key: null },
+    ]);
+    expect(readCustomization({ keys: 'close_tab' }).keys).toEqual([]);
+    expect(readCustomization({}).keys).toEqual([]);
+  });
+
+  it('this machine’s keys: a Mac’s, or those of Windows and Linux', () => {
+    const c = readCustomization({
+      keys: [
+        { action: 'close_tab', platform: 'mac', key: 'CmdOrCtrl+E' },
+        { action: 'reload', platform: 'others', key: null },
+      ],
+    });
+    expect(keysOn(c, true)).toEqual([{ action: 'close_tab', platform: 'mac', key: 'CmdOrCtrl+E' }]);
+    expect(keysOn(c, false)).toEqual([{ action: 'reload', platform: 'others', key: null }]);
   });
 });
 

@@ -1,3 +1,4 @@
+import type { PlatformFamily, ShortcutChoice } from '$generated/api';
 import type { OverviewTab } from './address';
 import { REVIEW_MODES, type ReviewMode } from './review';
 import { ALL_TABS, PROJECT_TABS, type ViewId } from './tabs';
@@ -116,6 +117,8 @@ export interface Customization {
   /** The review mode chosen for the projects the user creates (ATM-1119), kept whether or not Review is on:
    * `newProjectReview` is the one a new project starts with */
   new_project_review: ReviewMode;
+  /** The keys the user changed (docs/keyboard-shortcuts-design.md §3.8), each on its platform family: only those */
+  keys: ShortcutChoice[];
 }
 
 /** The review mode a project the user creates starts with (ATM-1119): the one chosen while Review is on, none while
@@ -148,6 +151,7 @@ export function defaultCustomization(): Customization {
     pills: 'basic',
     features: featuresAll(false),
     new_project_review: UNCHOSEN_REVIEW,
+    keys: [],
   };
 }
 
@@ -162,13 +166,14 @@ export function everything(): Customization {
     pills: 'advanced',
     features: featuresAll(true),
     new_project_review: UNCHOSEN_REVIEW,
+    keys: [],
   };
 }
 
 /** View's Show everything and Back to the defaults (docs/settings-page-design.md §3.3): `to`'s views, chips and pills,
- * `c`'s features and new projects' review mode, which these never change */
+ * `c`'s features, new projects' review mode and keys, which these never change */
 export function resetView(c: Customization, to: Customization): Customization {
-  return { ...to, features: c.features, new_project_review: c.new_project_review };
+  return { ...to, features: c.features, new_project_review: c.new_project_review, keys: c.keys };
 }
 
 /** Settings ▸ Header and tabs' Show all (ATM-964): every tab of both views shown, in their default order; the rest of
@@ -326,7 +331,30 @@ export function readCustomization(value: unknown): Customization {
     new_project_review: REVIEW_MODES.includes(record.new_project_review as ReviewMode)
       ? (record.new_project_review as ReviewMode)
       : defaults.new_project_review,
+    keys: keysFrom(record.keys),
   };
+}
+
+const FAMILIES: readonly PlatformFamily[] = ['mac', 'others'];
+
+/** The keys the user changed on this machine's platform family: a Mac's, or those of Windows and Linux */
+export function keysOn(c: Customization, mac: boolean): ShortcutChoice[] {
+  const family: PlatformFamily = mac ? 'mac' : 'others';
+  return c.keys.filter((k) => k.platform === family);
+}
+
+function keysFrom(entries: unknown): ShortcutChoice[] {
+  if (!Array.isArray(entries)) return [];
+  const keys: ShortcutChoice[] = [];
+  for (const entry of entries) {
+    if (!isObject(entry) || typeof entry.action !== 'string') continue;
+    if (!FAMILIES.includes(entry.platform as PlatformFamily)) continue;
+    if (entry.key !== null && typeof entry.key !== 'string') continue;
+    const platform = entry.platform as PlatformFamily;
+    if (keys.some((k) => k.action === entry.action && k.platform === platform)) continue;
+    keys.push({ action: entry.action, platform, key: entry.key });
+  }
+  return keys;
 }
 
 /** The chips cards show, in their order */

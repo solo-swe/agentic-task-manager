@@ -192,7 +192,7 @@ describe('the app’s menu on the page (T-512)', () => {
     const t = target(true, false);
     runMenuAction({ kind: 'toggle_sidebar' }, t, page());
     expect(t.did).toEqual([]);
-    expect(menuStateOf(t, true, []).sidebar).toBe(false);
+    expect(menuStateOf(t, true, [], []).sidebar).toBe(false);
   });
 
   it('in the menus the page draws, Quit and New Window are the window’s, the system’s items the webview’s', () => {
@@ -238,8 +238,9 @@ describe('the app’s menu on the page (T-512)', () => {
     expect(did).toEqual(['close', 'reopen', 'step 1', 'step -1', 'window']);
   });
 
-  it('reports what the menu shows checked', () => {
-    expect(menuStateOf(target(), true, ['kanban'])).toEqual({
+  it('reports what the menu shows checked, and the keys the user changed (ATM-1324)', () => {
+    const keys = [{ action: 'close_tab', platform: 'mac' as const, key: 'CmdOrCtrl+E' }];
+    expect(menuStateOf(target(), true, ['kanban'], keys)).toEqual({
       view: 'kanban',
       sidebar: true,
       filters: false,
@@ -247,13 +248,15 @@ describe('the app’s menu on the page (T-512)', () => {
       workspace: 'work',
       workspaces: true,
       tabs: expect.any(Array),
+      keys,
     });
-    expect(menuStateOf(target(false), true, []).view).toBeNull();
-    expect(menuStateOf(target(), false, []).workspaces).toBe(false);
+    expect(menuStateOf(target(false), true, [], []).view).toBeNull();
+    expect(menuStateOf(target(), false, [], []).workspaces).toBe(false);
+    expect(menuStateOf(target(), true, [], []).keys).toEqual([]);
   });
 
   it('the View menu’s tabs: the bar’s first in its order, numbered; then every other view, unnumbered (ATM-1320)', () => {
-    const tabs = menuStateOf(target(), true, ['inbox', 'kanban', 'not-a-view', 'graph']).tabs;
+    const tabs = menuStateOf(target(), true, ['inbox', 'kanban', 'not-a-view', 'graph'], []).tabs;
     expect(tabs.slice(0, 3)).toEqual([
       { tab: 'inbox', label: 'Inbox', number: 1 },
       { tab: 'kanban', label: 'Kanban', number: 2 },
@@ -268,10 +271,10 @@ describe('the app’s menu on the page (T-512)', () => {
       ['progress', null],
       ['agents', null],
     ]);
-    const none = menuStateOf(target(), true, []).tabs;
+    const none = menuStateOf(target(), true, [], []).tabs;
     expect(none.map((t) => t.tab)).toEqual(PROJECT_TABS);
     expect(none.every((t) => t.number === null)).toBe(true);
-    const all = menuStateOf(target(), true, [...PROJECT_TABS]).tabs;
+    const all = menuStateOf(target(), true, [...PROJECT_TABS], []).tabs;
     expect(all.map((t) => t.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, null]);
   });
 });

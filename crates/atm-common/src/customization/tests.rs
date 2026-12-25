@@ -47,6 +47,14 @@ fn switch(feature: &str, on: bool) -> FeatureSwitch {
     }
 }
 
+fn key(action: &str, platform: PlatformFamily, combo: Option<&str>) -> ShortcutChoice {
+    ShortcutChoice {
+        action: ShortcutAction::parse(action).unwrap(),
+        platform,
+        key: combo.map(|c| KeyCombo::parse(c).unwrap()),
+    }
+}
+
 fn tabs(entries: &[(&str, bool)]) -> Vec<ViewTab> {
     entries
         .iter()
@@ -135,11 +143,20 @@ fn a_saved_customization_reads_back_as_it_was_set() {
         pills: PillStyle::Hidden,
         features: vec![switch("inbox", true), switch("analysis", false)],
         new_project_review: ReviewMode::Blocker,
+        keys: vec![
+            key("close_tab", PlatformFamily::Mac, Some("CmdOrCtrl+E")),
+            key("reload", PlatformFamily::Others, None),
+        ],
     };
     let mut record = CustomizationRecord::default();
     record.set(&chosen).unwrap();
     let text = record.to_text();
     for line in [
+        "keys.0 = close_tab",
+        "keys.0.platform = mac",
+        "keys.0.key = CmdOrCtrl+E",
+        "keys.1 = reload",
+        "keys.1.platform = others",
         "card_chips.0 = labels",
         "card_chips.0.look = color",
         "card_chips.0.shown = true",
@@ -172,6 +189,56 @@ fn a_saved_customization_reads_back_as_it_was_set() {
     assert_eq!(on(&customization.features), ["inbox"]);
     assert_eq!(customization.features.len(), FEATURES.len());
     assert_eq!(customization.new_project_review, ReviewMode::Blocker);
+    assert_eq!(customization.keys, chosen.keys);
+    assert!(!text.contains("keys.1.key"), "{text}");
+}
+
+#[test]
+fn keys_are_read_leniently_a_bad_entry_left_out_and_the_rest_kept() {
+    let customization = record(
+        "keys.0 = close_tab\nkeys.0.platform = mac\nkeys.0.key = CmdOrCtrl+E\n\
+         keys.1 = reload\nkeys.1.platform = others\n\
+         keys.2 = new_window\nkeys.2.platform = mac\nkeys.2.key = not a key\n\
+         keys.3 = find\nkeys.3.platform = windows\nkeys.3.key = CmdOrCtrl+G\n\
+         keys.4 = quit\nkeys.4.platform = mac\nkeys.4.key = CmdOrCtrl+Q\n\
+         keys.5 = close_tab\nkeys.5.platform = mac\nkeys.5.key = CmdOrCtrl+X\n\
+         keys.6 = project_tabs\nkeys.6.platform = mac\nkeys.6.key = Alt+CmdOrCtrl+Digit1\n\
+         keys.7 = Bad-Name\nkeys.7.platform = mac\nkeys.7.key = CmdOrCtrl+Y\n",
+    )
+    .customization();
+    assert_eq!(
+        customization.keys,
+        [
+            key("close_tab", PlatformFamily::Mac, Some("CmdOrCtrl+E")),
+            key("reload", PlatformFamily::Others, None),
+        ]
+    );
+    assert_eq!(record("").customization().keys, []);
+    assert_eq!(record("keys = 3\n").customization().keys, []);
+}
+
+#[test]
+fn keys_that_cant_be_kept_are_refused_and_nothing_changes() {
+    let mut record = CustomizationRecord::default();
+    let mut chosen = Customization {
+        keys: vec![
+            key("close_tab", PlatformFamily::Mac, Some("CmdOrCtrl+E")),
+            key("close_tab", PlatformFamily::Mac, None),
+        ],
+        ..Customization::default()
+    };
+    assert!(record.set(&chosen).is_err());
+    assert_eq!(record, CustomizationRecord::default());
+    chosen.keys = vec![key("quit", PlatformFamily::Mac, None)];
+    assert!(record.set(&chosen).is_err());
+}
+
+#[test]
+fn a_page_from_before_keys_sends_none_and_is_still_a_customization() {
+    let mut sent: serde_json::Value = serde_json::to_value(Customization::default()).unwrap();
+    sent.as_object_mut().unwrap().remove("keys");
+    let read: Customization = serde_json::from_value(sent).unwrap();
+    assert_eq!(read.keys, []);
 }
 
 #[test]

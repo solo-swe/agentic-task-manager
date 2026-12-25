@@ -72,7 +72,7 @@
   }
   import { dashboard } from '../lib/state.svelte';
   import { customization } from '../lib/customization.svelte';
-  import { featureOn, shownProjectTabs } from '../lib/customization';
+  import { featureOn, keysOn, shownProjectTabs } from '../lib/customization';
   import { rememberedTab } from '../lib/project-tabs';
 
   let { children }: { children: Snippet } = $props();
@@ -192,7 +192,12 @@
   $effect(() => {
     if (inApp)
       void reportMenuState(
-        menuStateOf(dashboard, featureOn(customization.value, 'workspaces'), shownProjectTabs(customization.value)),
+        menuStateOf(
+          dashboard,
+          featureOn(customization.value, 'workspaces'),
+          shownProjectTabs(customization.value),
+          keysOn(customization.value, heldHints.mac),
+        ),
       );
   });
 
