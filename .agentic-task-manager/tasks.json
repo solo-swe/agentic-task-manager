@@ -34412,7 +34412,7 @@
       "number": 1302,
       "name": "Review lines follow the commits recorded on tasks",
       "type": "bugfix",
-      "status": "in_progress",
+      "status": "done",
       "description": "In a project with task keys, line attribution ignores the commits recorded on tasks. **This review** is empty unless the commit's subject has the key as its scope (`feat(ABC-12): …`).\n\n## Cause\n`key_of` in `crates/atm-lib/src/review_pages/ownership.rs` reads `Task::key()`, which is never stored, then parses the `id`, which is a UUID. So `recorded_owners` skips every task without an error, and `CommitOwners` is empty for the review page, `atm review show`, `atm code annotate` and the rewrites a new round records.\n\n## Change\n- Work the key out with `atm_common::keys::key_of(record, task)`, keeping the ID fallback for projects from before task keys. `review_tasks` uses the same helper.\n- Resolve the keys a review names to its tasks' keys now (`reviews::covers_now`), and the keys read from commit messages too. Recorded commits now get the current key, so without this a review of `T-5` with a `feat(T-5): …` commit, which works today, would lose its lines after the prefix changed.\n- A key another task holds now must not take that task's lines: resolve it as `review_keys::task_of` does.\n- The attribution cache keeps message-only owners and applies the record after reading, so its format needs no change for the recorded commits.\n\n## Tests\nMake the fixture in `ownership/tests.rs` realistic: a UUID `id`, a `number`, no stored `key` (today it stores `key` and uses it as the `id`, which hid this). Cases:\n- a recorded commit whose message names no task: its lines are the task's, for a working and an archived task;\n- a review that names its task by ID;\n- a review and commits written with an earlier prefix, and a task whose number moved;\n- a commit recorded by `atm vcs commit --record`, also after a rebase;\n- a project from before task keys, as now.\n\nOne CLI test runs the reported steps: `atm vcs commit` with the message `ABC-12: Add notes`, then `atm review show --round 1` and `atm code annotate` name the task.",
       "priority": "P1",
       "dependencies": [],
@@ -34423,7 +34423,7 @@
         "crates/atm-lib/src/review_pages/ownership/tests.rs"
       ],
       "created_at": "2026-12-25T01:04:21Z",
-      "updated_at": "2026-12-25T06:44:41Z",
+      "updated_at": "2026-12-25T06:52:42Z",
       "created_by": "claude:15d07492",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34439,10 +34439,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T06:44:41Z"
-      }
+      "commit": "c905d6b1d90ee233edfe93e7b0f61e1fcac44d3a",
+      "review": "batch",
+      "completed_at": "2026-12-25T06:52:42Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T06:52:42Z",
+          "kind": "review",
+          "text": "A recorded commit is its task, by the key keys::key_of works out, archived tasks too. The review names its tasks by their keys now, and each key read from a commit message is resolved the same way, old prefixes and moved numbers included. key_of_id now finds an archived task. CLI test: recorded-commits.test.mjs.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2aaba-3c17-7452-9837-0f78644b931b",
