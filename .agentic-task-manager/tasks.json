@@ -32813,7 +32813,7 @@
       "number": 1277,
       "name": "sidedb stays in its module: the boundary fixed",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "Make `rules/sidedb-stays-in-its-module-rust.yml` and `-typescript.yml` pass: nothing outside `crates/atm-db/src/sidedb`, `crates/atm-review/src/sidedb` and `crates/atm-fs/src/sidedb` names sidedb or assumes how it works. Everything else talks to the `Store` and `ReviewStore` traits; a difference between stores is a capability the trait answers, in the store's own words.\n\n## Change\n- **The registries:** atm-db and atm-review register their own stores; atm-lib's `stores.rs` names no implementation; `ReviewStoreKind` isn't public.\n- **`atm db convert`:** source and target are stores by key; each store gives its whole content and takes it (no `StoreTarget::Sidedb`), names its own files to remove, and reports a leftover from another store as its own problem. No JSON store file names in atm-lib.\n- **`atm sync`:** store-neutral: `Store::sync` and `ReviewStore::sync` answer what they did in the store's words, or the command goes (Hakan decides).\n- **`check.rs`:** a store checks its own configuration keys (the sync interval is sidedb's).\n- **User text:** `task history`'s message and `atm sync`'s output say the store's own words.\n- **Tests:** atm-lib's, atm-review's, atm-vcs's and the dashboard's e2e fixtures use stores by capability, not by name; the sidedb cases move into the sidedb modules' tests.\n\n## Done when\nThe two rules report nothing (one `ast-grep-ignore` at each registration point at most), and the build, clippy and the tests pass.",
       "priority": "P0",
       "labels": [
@@ -32831,7 +32831,7 @@
         "dashboard/tests/"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-24T23:50:19Z",
+      "updated_at": "2026-12-25T00:16:29Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32841,17 +32841,29 @@
           "from": "2026-12-24T23:35:47Z"
         }
       ],
-      "commit": "1335fcfc45fff9edf1023236fab9e85d3b5733d1",
+      "commit": "080c7386c853de2ef8ee1a3ba8e36380e2931f10",
       "started_at": "2026-12-24T23:50:19Z",
       "started_by": "claude:1e915263",
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-24T23:50:19Z"
-      }
+      "review": "batch",
+      "completed_at": "2026-12-25T00:16:29Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T00:16:29Z",
+          "kind": "review",
+          "text": "Check: the upper layers ask the Store and ReviewStore traits (sync, data_files, config_problems) instead of sidedb, so convert, check and sync are store-neutral. The rule flags sidedb identifiers, prose, internal paths and comparisons on its key, and allows the key as a configured value. The e2e fixture answers archive not_needed instead of modelling sidedb.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-723ccaaa352c",
