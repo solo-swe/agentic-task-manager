@@ -92,7 +92,7 @@ impl ProjectItem {
 fn typed<T: DeserializeOwned>(fields: &BTreeMap<String, Scalar>, known: &[String]) -> Option<T> {
     let mut object: Vec<(&str, &Scalar)> = known
         .iter()
-        .filter_map(|field| Some((field.as_str(), fields.get(field)?)))
+        .filter_map(|field| Some((field.as_str(), field_value(fields, field)?)))
         .collect();
     if let Some(Scalar::Map(extra)) = fields.get(EXTRA) {
         for (name, value) in extra {
@@ -104,14 +104,15 @@ fn typed<T: DeserializeOwned>(fields: &BTreeMap<String, Scalar>, known: &[String
     from_fields(object).ok()
 }
 
-fn with_status_id(fields: &BTreeMap<String, Scalar>) -> BTreeMap<String, Scalar> {
-    let mut fields = fields.clone();
-    if let Some(Scalar::Map(status)) = fields.get(TASK_STATUS)
-        && let Some(id) = status.get("id").cloned()
+fn field_value<'a>(fields: &'a BTreeMap<String, Scalar>, field: &str) -> Option<&'a Scalar> {
+    let value = fields.get(field)?;
+    if field == TASK_STATUS
+        && let Scalar::Map(status) = value
+        && let Some(id) = status.get("id")
     {
-        fields.insert(TASK_STATUS.into(), id);
+        return Some(id);
     }
-    fields
+    Some(value)
 }
 
 /// An item of `kind`, from its fields and its links, as what it is. None for a kind atm doesn't know, or an entry or a
@@ -141,7 +142,7 @@ pub fn decode(
             entry: typed(fields, &RELEASE_FIELDS)?,
         }),
         TASK => ProjectItem::Task(Box::new(TaskItem {
-            task: typed(&with_status_id(fields), &TASK_FIELDS)?,
+            task: typed(fields, &TASK_FIELDS)?,
             links,
             rank: match fields.get(RANK) {
                 Some(Scalar::Int(rank)) => Some(*rank),

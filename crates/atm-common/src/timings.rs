@@ -13,6 +13,13 @@ pub struct PhaseTimer {
 /// task never says it (the CLI suite's guard).
 pub const EVERY_ITEM_READ: &str = "store: every item read";
 
+/// `took`, the time a phase spent in pieces (summed by the caller), said as the phase `name`'s.
+pub fn summed(name: &'static str, took: Duration) {
+    if timings_on() {
+        let _ = writeln!(std::io::stderr(), "{}", timing_line(name, took));
+    }
+}
+
 /// The phase `name`, timed from now.
 pub fn phase(name: &'static str) -> PhaseTimer {
     PhaseTimer {

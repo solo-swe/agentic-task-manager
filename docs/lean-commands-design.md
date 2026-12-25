@@ -23,6 +23,10 @@ and to `atm db convert`.
 On the files the same command takes 650 ms, `tasks.json` parsed three times (~90 ms each) for the same reason: a
 second project opened for claim renewal, and whole reads where one task is asked for.
 
+**A full read, split** (2026-12-25, after task e): of the 526 ms a full read of 10,000 items takes on sidedb, atm's
+decoding is 64 ms (about 6 µs an item, the status read in place); the other 460 ms is sidedb's feed. `atm task list
+--json` takes 2.1 s, so 1.55 s of it is outside the store: the views and their printing (task n).
+
 **Full reads per command** (the CLI suite's guard, `tests/scripts/lean-commands.test.mjs`, each store timing a read
 of all its items as `store: every item read`): every command about one task (`task details`, `deps`, `state`, `note`,
 `edit`) reads every item 6 to 7 times on the files and 3 times on sidedb.

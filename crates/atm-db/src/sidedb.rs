@@ -111,6 +111,7 @@ impl ItemSnapshot {
         };
         let mut changed = self.cursor.is_none();
         let feed = phase("sidedb read: the feed's changes, decoded");
+        let mut decoding = std::time::Duration::ZERO;
         for update in db.changes(&query).map_err(|e| failed(&e))? {
             let update = update.map_err(|e| failed(&e))?;
             self.cursor = Some(update.cursor());
@@ -120,7 +121,9 @@ impl ItemSnapshot {
                     self.tasks.items.remove(&item.id());
                     self.inbox.items.remove(&item.id());
                     if !item.is_deleted() {
+                        let started = std::time::Instant::now();
                         let (collection, decoded) = record::decode_item(&item);
+                        decoding += started.elapsed();
                         self.part_mut(collection).put(item.id(), decoded);
                     }
                 }
@@ -138,6 +141,7 @@ impl ItemSnapshot {
             }
         }
         drop(feed);
+        atm_common::timings::summed("sidedb read: of it, decoded by atm", decoding);
         let _records = phase("sidedb read: the records and vocabularies made");
         if changed {
             self.tasks.record = self.tasks.items.record();
