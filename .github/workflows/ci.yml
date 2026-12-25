@@ -469,7 +469,7 @@ jobs:
           echo "generate=$([ $mode = none ] && echo false || echo true)" >> "$GITHUB_OUTPUT"
       - name: Generate screenshot baselines
         if: steps.baselines.outputs.generate == 'true'
-        run: pnpm exec playwright test visual --update-snapshots=${{ steps.baselines.outputs.mode }}
+        run: pnpm exec playwright test visual --project svelte --update-snapshots=${{ steps.baselines.outputs.mode }}
       # Only the Linux baselines: whoever downloads it extracts nothing else (docs/security-review.md F16)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.baselines.outputs.generate == 'true'
@@ -482,14 +482,15 @@ jobs:
           echo "::error::Linux screenshot baselines were generated, not compared. Download the linux-screenshot-baselines artifact, commit its new *-linux.png files under dashboard/tests/e2e/__screenshots__/, and push."
           exit 1
       # The functional suite and the screenshots as two steps (ATM-487), so a run whose only failures are screenshots
-      # changed on purpose (regenerated in the release task) says so, and the functional result isn't hidden by them
+      # changed on purpose (regenerated in the release task) says so, and the functional result isn't hidden by them.
+      # One project at a time: Playwright runs a project's dependencies whole, its filters ignored (ATM-1279)
       - name: Run e2e tests
         id: functional
         if: steps.baselines.outputs.generate == 'false'
-        run: pnpm exec playwright test --grep-invert visual
+        run: pnpm run test:e2e:functional
       - name: Compare the screenshots
         if: ${{ !cancelled() && steps.baselines.outputs.generate == 'false' }}
-        run: pnpm exec playwright test visual
+        run: pnpm exec playwright test visual --project svelte
       - name: Benchmark the dashboard
         if: ${{ !cancelled() && steps.functional.outcome == 'success' }}
         run: pnpm run bench --dashboard --check

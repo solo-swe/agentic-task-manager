@@ -49,7 +49,6 @@ use record::{ProjectItems, RecordContext};
 /// The database a project's items are kept in when its configuration names none (ADR-017 §2).
 pub const DEFAULT_DATABASE: &str = "atm";
 
-/// What a database handle is lent by: its clone, its database, and the author it writes as.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct HandleKey {
     root: PathBuf,
@@ -57,9 +56,6 @@ struct HandleKey {
     author: Option<Author>,
 }
 
-/// The database handles this process opened and no store holds now (ATM-1327): a store takes one rather than open its
-/// database again, and gives it back when it goes. A handle serves one store at a time, so there are as many as stores
-/// at once.
 #[derive(Default)]
 struct IdleHandles {
     idle: std::sync::Mutex<std::collections::HashMap<HandleKey, Vec<LoroSqliteDatabase>>>,
@@ -86,7 +82,6 @@ impl IdleHandles {
 
 static IDLE: std::sync::LazyLock<IdleHandles> = std::sync::LazyLock::new(IdleHandles::default);
 
-/// A store's database handle, given back to the idle ones when the store goes (none for a store in no clone).
 struct LentDatabase {
     db: Option<LoroSqliteDatabase>,
     back_to: Option<HandleKey>,

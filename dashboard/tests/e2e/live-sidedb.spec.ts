@@ -4,8 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from './helpers';
 
-// A project on sidedb, served by atm itself, changed by another atm process (ATM-1087): the page shows each change
-// without a reload, told by the change feed.
 const ATM = process.env.ATM_E2E_BIN
   ? path.resolve(process.env.ATM_E2E_BIN)
   : path.resolve(import.meta.dirname, `../../../target/debug/${process.platform === 'win32' ? 'atm.exe' : 'atm'}`);
@@ -60,7 +58,7 @@ test('a task another atm adds, then starts, shows without a reload', async ({ pa
   expect(await page.evaluate(() => (window as unknown as { notReloaded?: boolean }).notReloaded)).toBe(true);
 });
 
-test('a search is answered from sidedb’s index', async ({ page }) => {
+test('a search finds the task another atm added', async ({ page }) => {
   const listed = (await (await page.request.get(`${base}/api/projects`)).json()) as { projects: { id: string }[] };
   await page.goto(`${base}/projects/${listed.projects[0].id}/list`);
   await expect(page.locator('.task-card')).toHaveCount(2);

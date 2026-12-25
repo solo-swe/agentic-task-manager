@@ -210,8 +210,6 @@ export function runSystemItem(item: SystemItem, window: WindowActions): void {
   else if (item === 'minimize') void window.minimize();
 }
 
-/** The View menu's items (ATM-1320, docs/keyboard-shortcuts-design.md §3.2): every view of a project, the tab bar's
- * (`bar`, its order) first, each of the first nine numbered by its place there, then the others unnumbered */
 function menuTabs(bar: readonly string[]): MenuTab[] {
   const shown = bar.filter(isView);
   const others = PROJECT_TABS.filter((tab) => !shown.includes(tab));

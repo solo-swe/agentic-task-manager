@@ -72,7 +72,6 @@ fn tasks_of(found: &[sidedb::Item]) -> Vec<Task> {
 
 const IDS_PER_QUERY: usize = 500;
 
-/// The task items with `ids`, asked of the store in batches.
 pub(super) fn task_items_with(db: &LoroSqliteDatabase, ids: &[&str]) -> Result<Vec<sidedb::Item>> {
     let mut found = Vec::new();
     for batch in ids.chunks(IDS_PER_QUERY) {

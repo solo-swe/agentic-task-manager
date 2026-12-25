@@ -33360,7 +33360,7 @@
       "number": 1279,
       "name": "CI green again",
       "type": "infra",
-      "status": "todo",
+      "status": "in_progress",
       "description": "CI on `atm-on-sidedb` fails apart from the rules: `cargo make dashboard` on Windows (Rust build and Clippy), the e2e suite's atm build failing to install a tool (exit 100), and cargo-deny reporting `atomic-polyfill` unmaintained (RUSTSEC-2023-0089, heapless 0.7 under loro: ignoring it needs Hakan's approval). Find each cause, fix it, and iterate until every job passes.\n\n## Done when\nA push of the branch passes `CI passed`.",
       "priority": "P0",
       "labels": [
@@ -33379,7 +33379,7 @@
         "deny.toml"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T19:26:14Z",
+      "updated_at": "2026-12-25T21:58:23Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33404,7 +33404,17 @@
           "kind": "failure",
           "text": "lease expired (claude:1e915263)"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T21:58:23Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T21:58:23Z"
+      }
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-723e0b4e35fd",
@@ -36181,7 +36191,7 @@
       "number": 1325,
       "name": "Shortcuts 6b: the page's keys and the hints read the keys in force",
       "type": "feature",
-      "status": "in_review",
+      "status": "done",
       "description": "[The design](docs/keyboard-shortcuts-design.md) §3.8, second part of three (ATM-1324 is 6a).\n\n## Change\n\n- **The defaults on the page:** `dashboard/build/generate.ts` writes the TypeScript of `crates/atm-common/schema/shortcuts.json` (6a's one source of the default keys) beside the vocabularies'.\n- **The keys in force** are the defaults with the user's changes for this platform family. Everything that handles a key on the page reads them:\n  - ⌘1 to ⌘9 and ⌥⌘1 to ⌥⌘9: the `sidebar_entries` and `project_tabs` modifier pairs;\n  - the held-key hints, which follow the pairs;\n  - `?`, q, and a review's n, p, c, Shift+C, ], [, v, its find and its sidebars;\n  - the Keys list (`?`), which shows the keys in force.\n- A key taken away does nothing. Help keeps the defaults.\n\n## Tests\n\n- Unit tests of each handler with a changed key and with a key taken away.\n- The Keys list with a changed key.\n- The generated defaults.\n",
       "priority": "P2",
       "labels": [
@@ -36195,7 +36205,7 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-25T20:22:31Z",
-      "updated_at": "2026-12-25T21:57:34Z",
+      "updated_at": "2026-12-25T21:59:03Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -36214,10 +36224,6 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T21:43:55Z"
-      },
       "commit": "e68c8e7ee66cd9e0fc6dcfea51932002b6184013",
       "code_reviews": [
         {
@@ -36232,9 +36238,33 @@
           "kind": "review",
           "text": "CR-551: Shortcuts 6b: the page keys and hints read the keys in force",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-25T21:58:47Z",
+          "kind": "note",
+          "text": "Approved: in CR-551 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-25T21:59:03Z",
+          "kind": "outcome",
+          "text": "Approved in CR-551: the page keys, hints and Keys list read the keys in force.",
+          "by": "claude:1e915263"
         }
       ],
-      "review_state": "waiting"
+      "completed_at": "2026-12-25T21:59:03Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "reviews": [
+        {
+          "from": "2026-12-25T21:57:34Z",
+          "to": "2026-12-25T21:58:47Z",
+          "outcome": "approved"
+        }
+      ]
     },
     {
       "id": "01a2aede-930f-75a4-a983-e6ecc09e08c0",

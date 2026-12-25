@@ -512,7 +512,7 @@ for (const theme of [
   }
 }
 
-test.describe('visual: the numbers while the keys are held (ATM-1321)', { tag: '@webkit' }, () => {
+test.describe('visual: the numbers while the keys are held (ATM-1321)', () => {
   test.beforeEach(async ({ page, tasksServer }) => {
     await page.clock.install();
     await tasksServer.asApp();
