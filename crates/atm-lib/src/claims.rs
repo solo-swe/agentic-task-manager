@@ -166,7 +166,11 @@ fn active_tasks(project: &Project) -> Option<Vec<Task>> {
     let store = project.store();
     let vocabulary = Vocabulary::of_record(&store.settings_record()?.ok()?).ok()?;
     let query = atm_db::TaskPageQuery {
-        statuses: vocabulary.statuses_of(Kind::Active).into_iter().cloned().collect(),
+        statuses: vocabulary
+            .statuses_of(Kind::Active)
+            .into_iter()
+            .cloned()
+            .collect(),
         ..atm_db::TaskPageQuery::of(project.collection())
     };
     let page = store.task_page(&query)?.ok()?;

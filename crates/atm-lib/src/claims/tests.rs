@@ -205,7 +205,11 @@ fn on_a_store_that_reads_by_index_the_auto_heartbeat_reads_only_the_active_tasks
             .with_actor(Some("alice".into()));
         renew_due_claims(&mut p).unwrap();
         let queries = asked.lock().unwrap();
-        let statuses: Vec<_> = queries[0].statuses.iter().map(ToString::to_string).collect();
+        let statuses: Vec<_> = queries[0]
+            .statuses
+            .iter()
+            .map(ToString::to_string)
+            .collect();
         assert_eq!(statuses, ["in_progress"]);
         assert_eq!(
             heartbeat_of(&p).map(|b| b.at() == NOW),
