@@ -33183,7 +33183,7 @@
       "number": 1285,
       "name": "Lean commands f: the open costs what it must",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "[The design](docs/lean-commands-design.md) §3.6. The schema upgraded only when it isn't atm's latest (a version compared), the schedule and author set once, the reviews' store opened only when asked. A command on a 3-task project on sidedb within 5 ms.",
       "priority": "P1",
       "labels": [
@@ -33201,7 +33201,7 @@
         "crates/atm-lib/src/project.rs"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T00:41:37Z",
+      "updated_at": "2026-12-25T00:48:16Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33217,10 +33217,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T00:41:37Z"
-      }
+      "commit": "07e6501b5c198085b5f350f51192af65e892e687",
+      "review": "batch",
+      "completed_at": "2026-12-25T00:48:16Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T00:48:16Z",
+          "kind": "review",
+          "text": "Check: setting who writes keeps the open handle (it reopened the database, 8 ms), and the schema is left unwritten once it holds atm versions. 3 tasks on sidedb, release: status change 30 to 19 ms, note 27 to 16, details 15 to 12. Not reached: 5 ms, as sidedb opening its database takes 8.5 ms (filed SDB-IN-18). The reviews pull the remote on their first read, kept: a decision for Hakan.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-724475850425",
