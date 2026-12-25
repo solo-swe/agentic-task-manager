@@ -196,7 +196,12 @@ fn a_key_is_a_prefix_a_dash_and_digits() {
     assert_eq!(split_key("ATM-527"), Some(("ATM", 527)));
     for not_one in ["-5", "ATM-", "ATM-5x", "ATM"] {
         assert_eq!(split_key(not_one), None, "{not_one}");
+        assert_eq!(key_number(not_one), None, "{not_one}");
     }
+    for (reference, number) in [("ATM-527", 527), ("T-012", 12), ("ATM-IN-5", 5)] {
+        assert_eq!(key_number(reference), Some(number), "{reference}");
+    }
+    assert_eq!(key_number("01a00000-0000-7000-8000-000000000001"), None);
 }
 
 #[test]

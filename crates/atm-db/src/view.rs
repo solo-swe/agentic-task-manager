@@ -270,6 +270,11 @@ impl Store for StoreView {
         Some(naming.map(|tasks| self.own(tasks)))
     }
 
+    fn tasks_numbered(&self, number: u64) -> Option<Result<Vec<Task>>> {
+        let numbered = self.base().tasks_numbered(number)?;
+        Some(numbered.map(|tasks| self.own(tasks)))
+    }
+
     fn write_as(&mut self, author: &Actor) {
         self.shared.store.borrow_mut().write_as(author);
     }

@@ -507,6 +507,18 @@ impl Store for MemoryStore {
         })
     }
 
+    fn tasks_numbered(&self, number: u64) -> Option<Result<Vec<Task>>> {
+        self.derived.lazy.then(|| {
+            Ok(self
+                .record
+                .tasks()
+                .iter()
+                .filter(|t| t.number() == Some(number))
+                .cloned()
+                .collect())
+        })
+    }
+
     fn sprint_counts(
         &self,
     ) -> Option<Result<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>>

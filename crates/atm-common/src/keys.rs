@@ -148,6 +148,17 @@ fn split_key(reference: &str) -> Option<(&str, u64)> {
     Some((prefix, digits.parse().ok()?))
 }
 
+/// The number a reference names when it is written as a key (`ATM-527`, `T-527`, `ATM-IN-5`: 527, 527, 5), whatever its
+/// prefix; None for a UUID or anything else.
+#[must_use]
+pub fn key_number(reference: &str) -> Option<u64> {
+    let reference = without_draft_mark(reference);
+    if valid_task_uuid(reference) {
+        return None;
+    }
+    split_key(reference).map(|(_, number)| number)
+}
+
 fn tasks_of(record: &ProjectRecord) -> impl Iterator<Item = &Task> {
     record.tasks().iter()
 }

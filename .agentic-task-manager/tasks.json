@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1302,
+    "next_number": 1306,
     "review": "async"
   },
   "tasks": [
@@ -33100,7 +33100,7 @@
         "crates/atm-db/src/interface.rs"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T00:55:05Z",
+      "updated_at": "2026-12-25T00:56:47Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33116,7 +33116,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "89a5b8b91be222889202a875633e306f1e944243",
+      "commit": "8e45ea18e7610540d78fdace6db679f7d25d608a",
       "review": "batch",
       "completed_at": "2026-12-25T00:55:05Z",
       "completed_by": "claude:1e915263",
@@ -33139,7 +33139,7 @@
       "number": 1283,
       "name": "Lean commands d: single-task commands read by key",
       "type": "refactor",
-      "status": "todo",
+      "status": "in_progress",
       "description": "[The design](docs/lean-commands-design.md) §3.2. Resolving a key, ID or alias goes through the store's index; `task details`, `show`, `note`, `edit` and `comment` read their task alone, decoded alone. The guard of task a passes for them.",
       "priority": "P1",
       "labels": [
@@ -33157,7 +33157,7 @@
         "crates/atm-db/src/interface.rs"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-25T01:08:16Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33166,7 +33166,17 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-24T23:35:47Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T01:08:16Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T01:08:16Z"
+      }
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-7242e4a4ffa2",
@@ -33804,6 +33814,128 @@
         {
           "sprint": "atm on sidedb",
           "from": "2026-12-24T23:35:47Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aaba-3c17-7452-9837-0f779591e0bf",
+      "number": 1302,
+      "name": "Review lines follow the commits recorded on tasks",
+      "type": "bugfix",
+      "status": "todo",
+      "description": "In a project with task keys, line attribution ignores the commits recorded on tasks. **This review** is empty unless the commit's subject has the key as its scope (`feat(ABC-12): …`).\n\n## Cause\n`key_of` in `crates/atm-lib/src/review_pages/ownership.rs` reads `Task::key()`, which is never stored, then parses the `id`, which is a UUID. So `recorded_owners` skips every task without an error, and `CommitOwners` is empty for the review page, `atm review show`, `atm code annotate` and the rewrites a new round records.\n\n## Change\n- Work the key out with `atm_common::keys::key_of(record, task)`, keeping the ID fallback for projects from before task keys. `review_tasks` uses the same helper.\n- Resolve the keys a review names to its tasks' keys now (`reviews::covers_now`), and the keys read from commit messages too. Recorded commits now get the current key, so without this a review of `T-5` with a `feat(T-5): …` commit, which works today, would lose its lines after the prefix changed.\n- A key another task holds now must not take that task's lines: resolve it as `review_keys::task_of` does.\n- The attribution cache keeps message-only owners and applies the record after reading, so its format needs no change for the recorded commits.\n\n## Tests\nMake the fixture in `ownership/tests.rs` realistic: a UUID `id`, a `number`, no stored `key` (today it stores `key` and uses it as the `id`, which hid this). Cases:\n- a recorded commit whose message names no task: its lines are the task's, for a working and an archived task;\n- a review that names its task by ID;\n- a review and commits written with an earlier prefix, and a task whose number moved;\n- a commit recorded by `atm vcs commit --record`, also after a rebase;\n- a project from before task keys, as now.\n\nOne CLI test runs the reported steps: `atm vcs commit` with the message `ABC-12: Add notes`, then `atm review show --round 1` and `atm code annotate` name the task.",
+      "priority": "P1",
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/review_pages/ownership.rs",
+        "crates/atm-lib/src/review_pages/ownership/tests.rs"
+      ],
+      "created_at": "2026-12-25T01:04:21Z",
+      "updated_at": "2026-12-25T01:04:21Z",
+      "created_by": "claude:15d07492",
+      "updated_by": "claude:15d07492",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T01:04:21Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aaba-3c17-7452-9837-0f78644b931b",
+      "number": 1303,
+      "name": "Say when a commit has no known task",
+      "type": "polish",
+      "status": "todo",
+      "description": "Two places hide that attribution doesn't know a commit's task.\n\n## Change\n- `atm review show --round N` prints \"another task's\" for every file that isn't the review's (`review_lines_text` in `crates/atm-cli/src/commands/review/read.rs`). When the file's changed lines have no known task (`Owner::Unknown`), say \"no known task\"; when it has both kinds, say both. `ReviewLines` only has `in_review`, so it needs a field that tells them apart, which `--json` serves too.\n- `atm vcs commit --message` still commits, but warns when attribution can't read the task's key from the subject, and shows the form that works (`feat(ABC-12): …`). The rule for reading a subject stays in one place, shared with `CommitOwners::task_of`.\n\nDon't make `task_of` accept more forms here: message attribution is cached on disk, so that would also need the cache's `FORMAT` raised.\n\n## Tests\n- The label for a file of another task, of no known task, and of both.\n- The warning: a subject with the key as its scope (none), with the key elsewhere, without a key, with another task's key, and the default template (none).",
+      "priority": "P2",
+      "dependencies": [
+        "01a2aaba-3c17-7452-9837-0f779591e0bf"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/review_pages/ownership.rs",
+        "crates/atm-cli/src/commands/review/read.rs",
+        "crates/atm-review/src/code_review/attribution.rs",
+        "crates/atm-lib/src/code/commit.rs"
+      ],
+      "created_at": "2026-12-25T01:04:21Z",
+      "updated_at": "2026-12-25T01:04:21Z",
+      "created_by": "claude:15d07492",
+      "updated_by": "claude:15d07492",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T01:04:21Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aaba-3c17-7452-9837-0f7978b11342",
+      "number": 1304,
+      "name": "Keep every commit recorded on a task",
+      "type": "feature",
+      "status": "todo",
+      "description": "`Task::record_commit` (`crates/atm-common/src/task/writing.rs`) replaces the task's one `commit`, so after a second `atm vcs commit` the first is known only by its message, and a review with several rounds can lose its lines.\n\n## Design first\nThis changes the data model: agree with the user on how a task stores its commits, and how existing tasks with one `commit` read, before writing code. Keep the model simple, with no side store. The Rust type is the one source of the field.\n\n## Done when\n- A task keeps every commit recorded on it, in order, without duplicates, in both stores (the JSON one and sidedb).\n- Tasks with only one `commit` still read correctly.\n- `recorded_owners` in `crates/atm-lib/src/review_pages/ownership.rs` uses all of them, so every round's lines are the task's whatever the messages say.\n- Merging two branches that each recorded a commit on the task keeps both.\n- What shows a task's commit still shows the latest.\n\n## Tests\nNo, one and several commits; the same commit recorded twice; a task written before this change; the merge; a review of two rounds whose commit messages name no task.",
+      "priority": "P2",
+      "dependencies": [
+        "01a2aaba-3c17-7452-9837-0f779591e0bf"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-common/src/task/writing.rs",
+        "crates/atm-common/src/task/reading.rs",
+        "crates/atm-lib/src/review_pages/ownership.rs"
+      ],
+      "created_at": "2026-12-25T01:04:21Z",
+      "updated_at": "2026-12-25T01:04:21Z",
+      "created_by": "claude:15d07492",
+      "updated_by": "claude:15d07492",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T01:04:21Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2aabc-4b97-76cd-bf63-572b4330a001",
+      "number": 1305,
+      "name": "Lean commands s: a task's sources found by index",
+      "type": "bugfix",
+      "status": "todo",
+      "description": "A task made from another lists it in its `sources`. `Store::tasks_naming` (a task's backlinks read without reading every task, ATM-1254) finds the tasks naming one by dependency, related or duplicate-of, never by source, so wherever atm builds views from it the task shows no *made into* for a task made from it: the lazy page of `atm task list` and the dashboard's board today, `task details` once it reads by key (ATM-1283).\n\n## Change\n- `tasks_naming` also gives the tasks whose sources name the task, in every store.\n- On sidedb, `sources` is no field of the task kind (it rides in the catch-all field), so it can't be indexed as it is: a schema version that makes it a field and indexes it, its existing values moved out of the catch-all when a database is upgraded, as the renumbering moves keys.\n\n## Tests\n- The store's: the tasks made from a task are among those naming it, a source that is an inbox item names no task.\n- The lazy list page and the whole list give the same *made into*.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "performance"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/interface.rs",
+        "crates/atm-db/src/sidedb/schema.rs",
+        "crates/atm-db/src/sidedb/record.rs",
+        "crates/atm-db/src/sidedb/lazy.rs",
+        "crates/atm-db/src/memory.rs"
+      ],
+      "created_at": "2026-12-25T01:06:36Z",
+      "updated_at": "2026-12-25T01:06:36Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T01:06:36Z"
         }
       ]
     }

@@ -203,6 +203,15 @@ pub trait Store {
         None
     }
 
+    /// Its working tasks with this number (`ATM-527`'s 527), for resolving a key, read without reading every task;
+    /// none for a store that reads them all.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn tasks_numbered(&self, _number: u64) -> Option<Result<Vec<Task>>> {
+        None
+    }
+
     /// Its writes from now on are by `author`, for a store that records who wrote each change (the sidedb store's
     /// history, ADR-017 §2). A store that doesn't keeps who did what in the data alone (`updated_by`), and ignores it.
     fn write_as(&mut self, _author: &Actor) {}

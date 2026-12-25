@@ -51,6 +51,14 @@ pub(super) fn read_tasks(db: &LoroSqliteDatabase, ids: &[TaskId]) -> Result<Vec<
     Ok(tasks_of(&items_of(db, &query)?))
 }
 
+pub(super) fn tasks_numbered(db: &LoroSqliteDatabase, number: u64) -> Result<Vec<Task>> {
+    let Ok(number) = i64::try_from(number) else {
+        return Ok(Vec::new());
+    };
+    let query = Query::kind(schema::TASK).eq(schema::NUMBER, number);
+    Ok(tasks_of(&items_of(db, &query)?))
+}
+
 pub(super) fn tasks_naming(db: &LoroSqliteDatabase, id: &TaskId) -> Result<Vec<Task>> {
     let mut found: Vec<sidedb::Item> = Vec::new();
     for field in schema::NAMING_FIELDS {

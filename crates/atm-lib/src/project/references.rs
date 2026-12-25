@@ -12,6 +12,9 @@ impl Project {
     /// no task's ID can be (`no task …`); task data that can't be read.
     pub fn resolve_task(&self, reference: &str) -> Result<TaskId> {
         let reference = atm_common::keys::without_draft_mark(reference);
+        if let Some(id) = self.resolved_by_index(reference) {
+            return id;
+        }
         let record = self.store().record()?;
         if !atm_common::keys::keys_format(record) {
             return TaskId::parse(reference).map_err(|_| crate::lookup::no_task(reference, false));
@@ -23,6 +26,32 @@ impl Project {
             .id()
             .cloned()
             .ok_or_else(|| crate::lookup::no_task(reference, false))
+    }
+
+    fn resolved_by_index(&self, reference: &str) -> Option<Result<TaskId>> {
+        use atm_common::ids::valid_task_uuid;
+        use atm_common::keys::{MatchKind, key_number, keys_format, resolve};
+        let store = self.store();
+        let settings = store.settings_record()?.ok()?;
+        if !keys_format(&settings) {
+            return Some(
+                TaskId::parse(reference).map_err(|_| crate::lookup::no_task(reference, false)),
+            );
+        }
+        let candidates = if valid_task_uuid(reference) {
+            store.read_tasks(&[TaskId::parse(reference).ok()?])?.ok()?
+        } else {
+            store.tasks_numbered(key_number(reference)?)?.ok()?
+        };
+        let held = settings.with_tasks(candidates);
+        let found = resolve(&held, &[] as &[atm_common::Task], reference).ok()?;
+        matches!(
+            found.via,
+            MatchKind::Uuid | MatchKind::Key | MatchKind::EarlierPrefix
+        )
+        .then(|| found.task.id().cloned())
+        .flatten()
+        .map(Ok)
     }
 
     /// [`Project::resolve_task`], checked: the task is among the working tasks, as a command that changes it needs

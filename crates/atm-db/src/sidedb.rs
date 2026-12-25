@@ -705,6 +705,10 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         Some(lazy::tasks_naming(self.db()?, id))
     }
 
+    fn tasks_numbered(&self, number: u64) -> Option<Result<Vec<Task>>> {
+        Some(lazy::tasks_numbered(self.db()?, number))
+    }
+
     fn write_as(&mut self, author: &atm_common::Actor) {
         let author = Author::new(author.to_string());
         self.author = Some(author.clone());

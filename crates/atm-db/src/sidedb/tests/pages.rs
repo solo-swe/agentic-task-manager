@@ -198,6 +198,17 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
             .collect()
     };
     let (named_1, named_4, named_2) = (naming(1), naming(4), naming(2));
+    let numbered = |n| -> Vec<u64> {
+        store
+            .tasks_numbered(n)
+            .unwrap()
+            .unwrap()
+            .iter()
+            .filter_map(Task::number)
+            .collect()
+    };
+    let (numbered_3, numbered_none, numbered_huge) =
+        (numbered(3), numbered(99), numbered(u64::MAX));
     let page = store
         .task_page(&query(Some(TaskOrder::Key), 0, Some(2)))
         .unwrap()
@@ -206,6 +217,9 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
     assert_eq!(named_1, [5, 7]);
     assert_eq!(named_4, [3]);
     assert_eq!(named_2, Vec::<u64>::new());
+    assert_eq!(numbered_3, [3]);
+    assert_eq!(numbered_none, Vec::<u64>::new());
+    assert_eq!(numbered_huge, Vec::<u64>::new(), "past what sidedb keeps");
     assert_eq!(page.ids, [id(1), id(2)]);
     assert_eq!(settings, store.record().unwrap().with_tasks(Vec::new()));
     let held = |n| store.get_task(&id(n)).unwrap().unwrap().clone();

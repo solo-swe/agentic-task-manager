@@ -143,6 +143,10 @@ impl Store for MemoryStoreOpening {
         self.snapshot.tasks_naming(id)
     }
 
+    fn tasks_numbered(&self, number: u64) -> Option<Result<Vec<Task>>> {
+        self.snapshot.tasks_numbered(number)
+    }
+
     fn sprint_counts(
         &self,
     ) -> Option<Result<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>>
