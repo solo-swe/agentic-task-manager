@@ -3,7 +3,7 @@ use super::{
     kind_of, naming, rounds, store,
 };
 use atm_common::task::NoteText;
-use atm_common::{ReviewState, TaskId};
+use atm_common::{CommitSha, ReviewState, TaskId};
 use atm_review::code_review::{CodeReview, DiffCodeVersion, ReviewModel};
 use atm_vcs::{Rev, Vcs};
 
@@ -12,10 +12,16 @@ use atm_vcs::{Rev, Vcs};
 pub enum TaskApproval {
     /// Nothing landed on the task since that the review didn't see: it counts.
     Current(ReviewRef),
-    /// The task moved on since: for rounds of commits, a commit recorded on the task (`atm vcs commit`) that none of
-    /// its rounds holds; for rounds of the working copy or of files, those files no longer what was approved. It needs
-    /// a new round.
+    /// The task moved on since: for rounds of commits, a commit recorded on the task (`atm vcs commit`) after the review
+    /// started that none of its rounds holds; for rounds of the working copy or of files, those files no longer what was
+    /// approved. It needs a new round.
     Stale(ReviewRef),
+    /// The commit recorded on the task was made before the review started, and none of its rounds holds it: the review
+    /// never saw that work (ATM-1260). A round holding it, or a review of it, approves it.
+    MissesTaskCommit {
+        review: ReviewRef,
+        commit: CommitSha,
+    },
 }
 
 /// Task `id`'s approval: its latest review's, when that one is approved. None when it has no review, or its latest
@@ -49,28 +55,46 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
         return Ok(Some(TaskApproval::Current(reference)));
     };
     let repo = rounds::review_repository(&vcs, code)?;
-    let current = if let Some(files) = stored {
+    if let Some(files) = stored {
         let paths = atm_review::wire::files_of(&files.patch.0)
             .iter()
             .map(|f| atm_common::ProjectPath::parse(&f.path))
             .collect::<Result<Vec<_>>>()?;
         let now = rounds::from_files(&repo, &paths, &project.review_actor())?;
-        now.version
+        let current = now
+            .version
             .as_any()
             .downcast_ref::<DiffCodeVersion>()
-            .is_some_and(|change| change.patch == files.patch)
-    } else {
-        let recorded = project
-            .store()
-            .get_task(id)?
-            .and_then(|t| t.commit().map(ToString::to_string));
-        recorded.is_none_or(|sha| reviewed(&repo, code, &sha))
-    };
-    Ok(Some(if current {
-        TaskApproval::Current(reference)
-    } else {
-        TaskApproval::Stale(reference)
+            .is_some_and(|change| change.patch == files.patch);
+        return Ok(Some(if current {
+            TaskApproval::Current(reference)
+        } else {
+            TaskApproval::Stale(reference)
+        }));
+    }
+    let recorded = project
+        .store()
+        .get_task(id)?
+        .and_then(|t| t.commit().cloned());
+    Ok(Some(match recorded {
+        None => TaskApproval::Current(reference),
+        Some(sha) if reviewed(&repo, code, sha.as_str()) => TaskApproval::Current(reference),
+        Some(sha) if before_review(&repo, code, &sha) => TaskApproval::MissesTaskCommit {
+            review: reference,
+            commit: sha,
+        },
+        Some(_) => TaskApproval::Stale(reference),
     }))
+}
+
+fn before_review(repo: &Vcs, review: &CodeReview, sha: &CommitSha) -> bool {
+    let Some(start) = review.baseline().commit().map(ToString::to_string) else {
+        return false;
+    };
+    Rev::new(sha.as_str())
+        .and_then(|commit| Ok((commit, Rev::new(&start)?)))
+        .and_then(|(commit, start)| repo.is_ancestor(&commit, &start))
+        .unwrap_or(false)
 }
 
 fn reviewed(repo: &Vcs, review: &CodeReview, sha: &str) -> bool {
@@ -131,6 +155,16 @@ pub fn apply_approval(project: &mut Project, id: &TaskId) -> Result<Option<Revie
             Err(Error::Refused(format!(
                 "{key}'s approval in {reference} is stale: a commit landed on it since. Add a round (atm review round \
                  {reference} …)"
+            )))
+        }
+        Some(TaskApproval::MissesTaskCommit { review, commit })
+            if kind == Kind::Review && state == Some(ReviewState::Approved) && !by_person =>
+        {
+            let key = key_of_id(project, id);
+            let short = &commit.as_str()[..commit.as_str().len().min(8)];
+            Err(Error::Refused(format!(
+                "{key}'s commit {short} isn't in {review}: it was made before the review started, so the review never \
+                 saw it. Add a round that holds it (atm review round {review} --range …), or review it on its own"
             )))
         }
         _ => Ok(None),

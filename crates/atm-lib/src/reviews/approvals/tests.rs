@@ -24,6 +24,7 @@ const BASE: &str = "1111111111111111111111111111111111111111";
 const HEAD: &str = "2222222222222222222222222222222222222222";
 const INSIDE: &str = "3333333333333333333333333333333333333333";
 const LATER: &str = "4444444444444444444444444444444444444444";
+const EARLIER: &str = "5555555555555555555555555555555555555555";
 const ONE: &str = "diff --git a/plan.md b/plan.md\nnew file mode 100644\n--- /dev/null\n+++ b/plan.md\n@@ -0,0 +1 @@\n+one\n";
 
 fn repository(now: &Arc<Mutex<String>>) -> Vcs {
@@ -44,6 +45,8 @@ fn repository(now: &Arc<Mutex<String>>) -> Vcs {
             .map(|c| (ObjectId::parse(c).unwrap(), "feat(T-1): x".to_owned()))
             .collect())
     });
+    git.expect_is_ancestor()
+        .returning(|commit, start| Ok(commit.as_str() == EARLIER && start.as_str() == BASE));
     git.expect_data_folder().return_const(None);
     git.expect_file_changes()
         .returning(|_, _, _| Ok(Vec::new()));
@@ -118,8 +121,48 @@ fn approved_from(
 fn reference(approval: Option<TaskApproval>) -> Option<(bool, String)> {
     approval.map(|a| match a {
         TaskApproval::Current(review) => (true, review.0),
-        TaskApproval::Stale(review) => (false, review.0),
+        TaskApproval::Stale(review) | TaskApproval::MissesTaskCommit { review, .. } => {
+            (false, review.0)
+        }
     })
+}
+
+#[test]
+fn a_tasks_commit_from_before_the_review_that_no_round_holds_is_one_the_review_misses() {
+    let (p, _) = approved(range(), Some(EARLIER), AGENT);
+    assert_eq!(
+        approval_of(&p, &tid("T-1")).unwrap(),
+        Some(TaskApproval::MissesTaskCommit {
+            review: ReviewRef("CR-1".into()),
+            commit: atm_common::CommitSha::parse(EARLIER).unwrap(),
+        })
+    );
+    let (p, _) = approved(range(), Some(LATER), AGENT);
+    assert_eq!(
+        approval_of(&p, &tid("T-1")).unwrap(),
+        Some(TaskApproval::Stale(ReviewRef("CR-1".into()))),
+        "one made since is a stale approval"
+    );
+    let (p, _) = approved_from(baseline_at(None), range(), Some(EARLIER), AGENT);
+    assert_eq!(
+        approval_of(&p, &tid("T-1")).unwrap(),
+        Some(TaskApproval::Stale(ReviewRef("CR-1".into()))),
+        "with no start to be before, a commit outside it is a stale approval"
+    );
+}
+
+#[test]
+fn a_review_missing_the_tasks_commit_refuses_its_agent_saying_so_not_a_person() {
+    let (mut agent, _) = approved(range(), Some(EARLIER), AGENT);
+    let refused = apply_approval(&mut agent, &tid("T-1")).unwrap_err();
+    assert!(matches!(refused, Error::Refused(_)));
+    assert_eq!(
+        refused.to_string(),
+        "T-1's commit 55555555 isn't in CR-1: it was made before the review started, so the review never saw it. \
+         Add a round that holds it (atm review round CR-1 --range …), or review it on its own"
+    );
+    let mut person = as_actor(agent, HAKAN);
+    assert_eq!(apply_approval(&mut person, &tid("T-1")).unwrap(), None);
 }
 
 #[test]

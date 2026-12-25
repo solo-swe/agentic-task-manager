@@ -32177,7 +32177,7 @@
       "number": 1260,
       "name": "The stale-approval refusal says what happened",
       "type": "bugfix",
-      "status": "todo",
+      "status": "in_progress",
       "description": "From ATM-IN-77: `atm task state CMD-839 done` refused with \"CMD-839's approval in CR-601 is stale: a commit landed on it since\". But the commit (`a745574b`) was made before CR-601 was opened: the review simply didn't contain it.\n\n## Change\nWhen the task's commit not in the approved review predates the review, the refusal says so: the review doesn't contain that commit, and a round adding it (or a review of it) is what approves it. The case of a commit made after the approval keeps its wording. Consider saying it when the review is opened too, if a task's commits are left out of its range.\n\n## Tests\natm-lib's unit tests of the refusal, for a commit before and after the review.",
       "priority": "P3",
       "labels": [
@@ -32188,7 +32188,7 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-24T20:41:38Z",
-      "updated_at": "2026-12-24T20:41:38Z",
+      "updated_at": "2026-12-25T02:14:54Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32200,7 +32200,17 @@
       ],
       "from": [
         "IN-77"
-      ]
+      ],
+      "started_at": "2026-12-25T02:14:54Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T02:14:54Z"
+      }
     },
     {
       "id": "01a2a9c9-b5f1-770f-b8d3-7c692ae0eae3",
