@@ -35351,7 +35351,7 @@
       "number": 1318,
       "name": "Lean commands i5b: Store::change removed, the stores write change sets",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "`Store::change` goes from the trait; `write_changes` is each store's own: the JSON store patches its files under its lock, the memory stores their records, the collection view forwards. `convert.rs`'s `carry_tasks` writes the change set that makes the carried record of the target's (`ChangeSet::making`). The stores' tests write change sets.\n\n## Tests\nThe store contract on change sets for each store; convert's merge and replace as before.",
       "priority": "P1",
       "labels": [
@@ -35372,7 +35372,7 @@
         "crates/atm-lib/src/convert.rs"
       ],
       "created_at": "2026-12-25T08:10:11Z",
-      "updated_at": "2026-12-25T08:15:32Z",
+      "updated_at": "2026-12-25T08:36:06Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35388,10 +35388,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T08:15:32Z"
-      }
+      "commit": "52f0332a44642971469073945ce69c81f8e45018",
+      "review": "batch",
+      "completed_at": "2026-12-25T08:36:06Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T08:36:06Z",
+          "kind": "review",
+          "text": "Store::change is gone: each store writes change sets itself, and sidedb whole-record apply went. ChangeSet::of_work and making compare a scope before and after (used by the scope, convert and the store tests). Fixed a bug the old path hid: on sidedb, reordering priorities or changing a status kind now rewrites every task rank and kind. A collection move by an update is refused. To check: an untouched task with a wrong rank is no longer repaired by any change.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     }
   ]
 }
