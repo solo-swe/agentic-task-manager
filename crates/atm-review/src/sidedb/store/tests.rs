@@ -90,6 +90,11 @@ fn a_review_imported_is_kept_whole_and_replaces_its_own() {
 }
 
 #[test]
+fn reviews_imported_together_are_kept_as_each_alone() {
+    contract::reviews_imported_together_are_kept_as_each_alone(&mut store());
+}
+
+#[test]
 fn writes_answer_with_what_they_changed_and_the_version() {
     contract::writes_answer_with_what_they_changed_and_the_version(&mut store());
 }

@@ -3,11 +3,10 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use atm_common::project_config::{REVIEWS_KEY, STORE_KEY};
-use atm_common::review::ReviewRef;
 use atm_common::sync_status::SyncOutcome;
 use atm_common::timings::phase;
 use atm_common::{Collection, Error, ProjectConfig, ProjectPath, ProjectRecord, Result, Task};
-use atm_db::{ArchiveSupport, Store, StoreRegistry};
+use atm_db::{ArchiveSupport, ChangeSet, Store, StoreRegistry};
 use atm_review::open::{DEFAULT_REVIEW_STORE, review_store_key, review_store_keys};
 use atm_review::store::UnreadableReview;
 use atm_review::{ReviewFilter, ReviewStore, RewriteRecording};
@@ -118,6 +117,14 @@ pub fn carry_tasks(
 ) -> Result<(usize, usize)> {
     if !target.exists() {
         target.create(&record.with_tasks(Vec::new()))?;
+        target.write_changes(&mut || {
+            let mut changes = ChangeSet::default();
+            for task in record.tasks() {
+                changes.create(task.clone());
+            }
+            Ok(changes)
+        })?;
+        return Ok(counted(record.tasks()));
     }
     let mut written = Vec::new();
     target.change(&mut |work| {
@@ -132,11 +139,15 @@ pub fn carry_tasks(
         written = work.record.tasks().to_vec();
         Ok(())
     })?;
-    let inbox = written
+    Ok(counted(&written))
+}
+
+fn counted(tasks: &[Task]) -> (usize, usize) {
+    let inbox = tasks
         .iter()
         .filter(|t| t.collection() == Collection::Inbox)
         .count();
-    Ok((written.len() - inbox, inbox))
+    (tasks.len() - inbox, inbox)
 }
 
 /// Keep `source`'s reviews in `target`, each whole, as `carrying` says (merging, one `target` holds updated as late or
@@ -149,17 +160,23 @@ pub fn carry_reviews(
     target: &mut dyn ReviewStore,
     carrying: Carrying,
 ) -> Result<(usize, usize)> {
-    let mut reviews = 0;
-    for review in source.list(&ReviewFilter::default())? {
-        if carrying == Carrying::Merge
-            && let Ok(held) = target.review(&ReviewRef(review.identity().id.0.clone()))
-            && held.data().updated >= review.data().updated
-        {
-            continue;
-        }
-        target.import(review)?;
-        reviews += 1;
-    }
+    let held: HashMap<_, _> = match carrying {
+        Carrying::Replace => HashMap::new(),
+        Carrying::Merge => target
+            .list(&ReviewFilter::default())?
+            .into_iter()
+            .map(|review| (review.identity().id.clone(), review.data().updated))
+            .collect(),
+    };
+    let carried: Vec<_> = source
+        .list(&ReviewFilter::default())?
+        .into_iter()
+        .filter(|review| {
+            held.get(&review.identity().id)
+                .is_none_or(|updated| *updated < review.data().updated)
+        })
+        .collect();
+    let reviews = target.import_all(carried)?;
     let mut rewrites = 0;
     for rewrite in source.rewrites()? {
         if target.record_rewrite(&rewrite)? == RewriteRecording::Recorded {

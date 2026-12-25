@@ -107,6 +107,30 @@ fn each_line_is_as_sidedbs_import_reads_it() {
 }
 
 #[test]
+fn a_batch_gives_what_its_work_gives() {
+    let db = notes();
+    let failed = |e: &sidedb::Error| atm_common::Error::failed(format!("the notes: {e}"));
+    let line = ImportLine {
+        target: LineTarget::Create("note"),
+        ops: vec![ItemOp::Set {
+            field: "n".into(),
+            value: Scalar::Int(1),
+        }],
+    };
+    let ids = in_one_batch(&db, failed, |db| {
+        let first = import(db, std::slice::from_ref(&line)).map_err(|e| failed(&e))?;
+        let second = import(db, std::slice::from_ref(&line)).map_err(|e| failed(&e))?;
+        Ok([first, second].concat())
+    })
+    .unwrap();
+    assert_eq!(ids.len(), 2);
+    let refused = in_one_batch(&db, failed, |_| {
+        Err::<(), _>(atm_common::Error::Invalid("refused".into()))
+    });
+    assert!(matches!(refused, Err(atm_common::Error::Invalid(_))));
+}
+
+#[test]
 fn an_import_creates_and_changes_its_items_in_one_or_writes_nothing() {
     let db = notes();
     assert_eq!(import(&db, &[]).unwrap(), [], "no lines, nothing written");

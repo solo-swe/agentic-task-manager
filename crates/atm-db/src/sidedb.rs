@@ -51,23 +51,11 @@ fn failed(e: &sidedb::Error) -> Error {
     Error::failed(format!("the sidedb store: {e}"))
 }
 
-struct BatchFailure(Error);
-
-impl From<sidedb::Error> for BatchFailure {
-    fn from(e: sidedb::Error) -> Self {
-        Self(failed(&e))
-    }
-}
-
-impl From<Error> for BatchFailure {
-    fn from(e: Error) -> Self {
-        Self(e)
-    }
-}
-
-fn in_one_batch<D: Database, T>(db: &D, work: impl FnOnce(&D) -> Result<T>) -> Result<T> {
-    db.batch(|db| work(db).map_err(BatchFailure::from))
-        .map_err(|BatchFailure(e)| e)
+fn in_one_batch<T>(
+    db: &LoroSqliteDatabase,
+    work: impl FnOnce(&LoroSqliteDatabase) -> Result<T>,
+) -> Result<T> {
+    atm_fs::sidedb::lines::in_one_batch(db, failed, work)
 }
 
 #[derive(Debug, Default)]

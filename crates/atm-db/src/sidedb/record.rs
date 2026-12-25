@@ -474,7 +474,7 @@ impl ProjectItems {
         }
     }
 
-    /// The item that holds task `id`, if it holds one.
+    #[cfg(test)]
     #[must_use]
     pub fn item_of(&self, id: &atm_common::TaskId) -> Option<ItemId> {
         self.items.iter().find_map(|(item, held)| match held {

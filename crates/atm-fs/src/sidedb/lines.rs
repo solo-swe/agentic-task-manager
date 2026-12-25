@@ -104,5 +104,33 @@ pub fn import(db: &LoroSqliteDatabase, lines: &[ImportLine]) -> sidedb::Result<V
     db.items().import(&mut text.as_bytes())
 }
 
+enum BatchFailure {
+    Store(sidedb::Error),
+    Work(atm_common::Error),
+}
+
+impl From<sidedb::Error> for BatchFailure {
+    fn from(e: sidedb::Error) -> Self {
+        Self::Store(e)
+    }
+}
+
+/// Run `work` on `db` as one batch: its reads and writes with no sync between them, then one sync if one is due. Not a
+/// transaction: each write stays when a later one fails. sidedb's own errors are told as `failed` makes them.
+///
+/// # Errors
+/// What `work` gives, or sidedb's, as `failed` makes it.
+pub fn in_one_batch<D: Database, T>(
+    db: &D,
+    failed: impl Fn(&sidedb::Error) -> atm_common::Error,
+    work: impl FnOnce(&D) -> atm_common::Result<T>,
+) -> atm_common::Result<T> {
+    db.batch(|db| work(db).map_err(BatchFailure::Work))
+        .map_err(|e| match e {
+            BatchFailure::Store(e) => failed(&e),
+            BatchFailure::Work(e) => e,
+        })
+}
+
 #[cfg(test)]
 mod tests;

@@ -83,6 +83,16 @@ review's write is one import already. Holding syncs over a whole command, from i
 the service's to decide when the CLI goes through it (task l): a command opens its store once, and the store's own
 schedule says when it syncs.
 
+**Convert after task k** (2026-12-25): a new store's tasks are written as a change set of new tasks, with no read back
+and counted from what was carried; the reviews in one batch, every review settled once before the import and once
+after the bare reviews went in, for the replies, rather than four times per review. This repository (1,309 tasks, 78
+inbox items, 539 reviews) converts in 2.3 s, the reviews in 0.46 s (13.1 s before). 10,000 tasks take 10.4 s, 9.7 s
+of it sidedb's two imports, items then links. That share is the schema's: on a bare schema sidedb imports 10,000 items
+in 0.36 s and links them in 0.55 s, in memory; with atm's indexes, searched fields and derived values, 1.7 s and 3.1 s.
+Each link is an update that runs them again on its item, while a link written in the line that creates the item costs
+little, which sidedb 0.7 can't do for an item made in the same import (SDB-IN-17). The 2 s goal for 10,000 tasks waits
+on that.
+
 **Full reads per command** (the CLI suite's guard, `tests/scripts/lean-commands.test.mjs`, each store timing a read
 of all its items as `store: every item read`): every command about one task (`task details`, `deps`, `state`, `note`,
 `edit`) reads every item 6 to 7 times on the files and 3 times on sidedb. After h1, `task state` on sidedb reads

@@ -304,6 +304,17 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
         self.by_id(&record.review.identity().id)
     }
 
+    fn held_by_id(&self) -> Result<BTreeMap<ReviewId, (HeldReview, SettledReview)>> {
+        self.read(|snapshot| {
+            snapshot
+                .reviews()
+                .0
+                .into_iter()
+                .map(|(held, settled)| (held.review.id.clone(), (held, settled)))
+                .collect()
+        })
+    }
+
     fn next_number(&self) -> Result<u32> {
         self.read(|snapshot| snapshot.highest_number() + 1)
     }
@@ -409,6 +420,46 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
             return Ok(kept);
         }
         self.import(record.review)
+    }
+
+    fn import_all(&mut self, reviews: Vec<ReviewModel>) -> Result<usize> {
+        let count = reviews.len();
+        let _lock = self.lock()?;
+        let held = self.held_by_id()?;
+        let mut lines = Vec::new();
+        let mut with_replies = Vec::new();
+        for review in reviews {
+            if let Some((held, settled)) = held.get(&review.identity().id) {
+                lines.extend(held.plan(settled, &review)?);
+                continue;
+            }
+            let record = ReviewRecord {
+                review,
+                unread: Vec::new(),
+            };
+            let bare = record.without_replies();
+            lines.extend(new_review_lines(&bare)?);
+            if bare != record.review {
+                with_replies.push(record.review);
+            }
+        }
+        let db = self.database()?;
+        atm_fs::sidedb::lines::in_one_batch(db, failed, |db| {
+            import(db, &lines).map_err(|e| failed(&e))?;
+            if with_replies.is_empty() {
+                return Ok(());
+            }
+            let held = self.held_by_id()?;
+            let mut replies = Vec::new();
+            for review in &with_replies {
+                if let Some((held, settled)) = held.get(&review.identity().id) {
+                    replies.extend(held.plan(settled, review)?);
+                }
+            }
+            import(db, &replies).map_err(|e| failed(&e))?;
+            Ok(())
+        })?;
+        Ok(count)
     }
 
     fn config_problems(&self) -> Vec<String> {

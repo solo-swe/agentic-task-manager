@@ -127,6 +127,10 @@ macro_rules! held_store {
                 let $this = self;
                 $get_mut.import(review)
             }
+            fn import_all(&mut self, reviews: Vec<ReviewModel>) -> Result<usize> {
+                let $this = self;
+                $get_mut.import_all(reviews)
+            }
             fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
                 let $this = self;
                 $get.sync()

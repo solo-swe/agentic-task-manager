@@ -373,6 +373,11 @@ mod tests {
     }
 
     #[test]
+    fn reviews_imported_together_are_kept_as_each_alone() {
+        contract::reviews_imported_together_are_kept_as_each_alone(&mut MemoryStore::new());
+    }
+
+    #[test]
     fn every_method_on_a_review_it_hasnt_is_not_found() {
         contract::every_method_on_a_review_it_hasnt_is_not_found(&mut MemoryStore::new());
     }

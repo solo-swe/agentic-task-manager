@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use atm_common::timings::phase;
 use atm_common::{Collection, ProjectRecord, Result, Source, Task, TaskReference, Vocabulary};
 use sidedb::{Database, Items, LoroSqliteDatabase, Query, Scalar};
@@ -117,7 +119,7 @@ fn read_part(
         .tasks_mut()
         .extend(asked.creations.iter().map(|t| as_stored(t)));
     let mut others = ProjectItems::default();
-    for item in tasks_with(db, linked(&after, &items))? {
+    for item in tasks_with(db, linked(&after))? {
         let (_, decoded) = decode_item(&item);
         others.put(item.id(), decoded);
     }
@@ -140,8 +142,13 @@ fn first_beat(task: &mut Task) {
     }
 }
 
-fn linked(record: &ProjectRecord, held: &ProjectItems) -> Vec<String> {
-    let mut ids: Vec<String> = Vec::new();
+fn linked(record: &ProjectRecord) -> Vec<String> {
+    let mut known: HashSet<&str> = record
+        .tasks()
+        .iter()
+        .filter_map(|t| t.id().map(atm_common::TaskId::as_str))
+        .collect();
+    let mut ids = Vec::new();
     for task in record.tasks() {
         let named = task
             .dependencies()
@@ -154,7 +161,7 @@ fn linked(record: &ProjectRecord, held: &ProjectItems) -> Vec<String> {
                 TaskReference::Foreign(_) => None,
             });
         for id in named {
-            if held.item_of(id).is_none() && !ids.iter().any(|known| known == id.as_str()) {
+            if known.insert(id.as_str()) {
                 ids.push(id.as_str().to_owned());
             }
         }
@@ -181,10 +188,15 @@ impl Part {
             )?
         };
         let _t = phase("sidedb changes: imported");
-        write_lines(db, &plan.lines)?;
+        let ids = write_lines(db, &plan.lines)?;
         if !plan.later_links.is_empty() {
             let mut names = self.items.names();
             names.extend(self.others.names());
+            names.extend(
+                plan.created
+                    .iter()
+                    .filter_map(|(line, name)| Some((name.clone(), *ids.get(*line)?))),
+            );
             write_lines(db, &link_lines(&plan.later_links, &names))?;
         }
         Ok(())

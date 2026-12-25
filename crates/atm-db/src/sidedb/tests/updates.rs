@@ -76,6 +76,47 @@ fn a_dependency_added_by_a_change_set_is_linked_as_the_record_would_link_it() {
     assert_eq!(read_again(&lean), read_again(&whole));
 }
 
+fn rels_of(store: &SidedbStore<InMemoryRepository>, number: i64) -> Vec<String> {
+    let db = store.db().unwrap();
+    let found = db
+        .items()
+        .ids(&Query::kind(schema::TASK).eq("number", number))
+        .unwrap();
+    db.items()
+        .show(&found.entries)
+        .unwrap()
+        .flat_map(|i| {
+            i.unwrap()
+                .links()
+                .map(|(_, l)| l.rel.clone())
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+#[test]
+fn tasks_a_change_set_makes_are_linked_to_each_other() {
+    let mut lean = store_of(&document());
+    let mut first = new_task(1);
+    let second: Task = serde_json::from_value(json!({
+        "id": "01a00000-0000-7000-8000-000000000008",
+        "name": "Made beside it",
+        "status": "todo",
+        "number": 8,
+        "dependencies": ["01a00000-0000-7000-8000-000000000007"],
+    }))
+    .unwrap();
+    first = with(&first, "dependencies", json!([]));
+    lean.write_changes(&mut || {
+        let mut changes = crate::ChangeSet::default();
+        changes.create(first.clone());
+        changes.create(second.clone());
+        Ok(changes)
+    })
+    .unwrap();
+    assert_eq!(rels_of(&lean, 8), [schema::DEPENDS_ON]);
+}
+
 fn new_task(depends_on: u8) -> Task {
     serde_json::from_value(json!({
         "id": "01a00000-0000-7000-8000-000000000007",

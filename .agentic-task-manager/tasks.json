@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1310,
+    "next_number": 1311,
     "review": "async"
   },
   "tasks": [
@@ -34019,7 +34019,7 @@
       "number": 1293,
       "name": "Lean commands k: convert in one pass",
       "type": "refactor",
-      "status": "todo",
+      "status": "in_progress",
       "description": "[The design](docs/lean-commands-design.md) §3.8. `atm db convert` writes tasks and their links in one batch with no read back, and the reviews in one batch without reading and settling every review per review. 10,000 tasks within 2 s; this repository's 538 reviews within 2 s.",
       "priority": "P1",
       "labels": [
@@ -34038,7 +34038,7 @@
         "crates/atm-review/src/"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-25T05:38:12Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34047,7 +34047,17 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-24T23:35:47Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T05:38:12Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T05:38:12Z"
+      }
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-724c1b0a7d68",
@@ -34762,6 +34772,37 @@
         }
       ],
       "sprint_review": "pending"
+    },
+    {
+      "id": "01a2abc5-3d20-7105-9390-8366b2db899f",
+      "number": 1310,
+      "name": "Lean commands u: a review read on sidedb settles only the review it asks for",
+      "type": "refactor",
+      "status": "todo",
+      "description": "Found while measuring ATM-1293: on this repository converted to sidedb (539 reviews), `atm review comments CR-520 --open` takes 3.7 s on a release build, and the timed phases account for about 0.2 s of it. The review store's reads (`list`, `review`, `by_id`) settle every review in the store each time (`ItemSnapshot::reviews`), and number their references over all of them.\n\n## Change\nA read by ID or number settles that review alone (its items by query, or the snapshot's items of that review), and a list settles what it lists. Time the settling as a phase, so `ATM_TIMINGS` shows it.\n\n## Done when\nA single-review command on 539 reviews takes under 100 ms on sidedb, measured as in ATM-1293 (a local clone converted, with no remote).",
+      "priority": "P2",
+      "labels": [
+        "lean-commands",
+        "performance"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-review/src/sidedb/store.rs",
+        "crates/atm-review/src/sidedb/items.rs"
+      ],
+      "created_at": "2026-12-25T05:55:59Z",
+      "updated_at": "2026-12-25T05:55:59Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T05:55:59Z"
+        }
+      ]
     }
   ]
 }

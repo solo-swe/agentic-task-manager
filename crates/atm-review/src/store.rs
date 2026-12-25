@@ -347,6 +347,19 @@ pub trait ReviewStore {
     /// It can't be written.
     fn import(&mut self, review: ReviewModel) -> Result<ReviewModel>;
 
+    /// Keep each of `reviews` as [`ReviewStore::import`] keeps one, without reading back what it wrote. How many were
+    /// kept.
+    ///
+    /// # Errors
+    /// It can't be written; what was written before stays.
+    fn import_all(&mut self, reviews: Vec<ReviewModel>) -> Result<usize> {
+        let count = reviews.len();
+        for review in reviews {
+            self.import(review)?;
+        }
+        Ok(count)
+    }
+
     /// Sync with the store's other replicas now; what it did, in the store's words.
     ///
     /// # Errors

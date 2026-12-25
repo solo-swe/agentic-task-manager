@@ -674,7 +674,13 @@ pub(crate) fn a_draft_is_a_comment_kept_unserved_until_published(store: &mut dyn
     assert_eq!(chains.chains()[0].replies.len(), 0);
 }
 
-pub(crate) fn a_review_imported_is_kept_whole_and_replaces_its_own(store: &mut dyn ReviewStore) {
+struct ImportedReviews {
+    held: ReviewModel,
+    live: ReviewModel,
+    renamed: ReviewModel,
+}
+
+fn reviews_of_another_store() -> ImportedReviews {
     let mut other = crate::memory::MemoryStore::new();
     for title in ["One", "Two"] {
         open(&mut other, &new_review(title, Status::Waiting, &[]));
@@ -707,20 +713,56 @@ pub(crate) fn a_review_imported_is_kept_whole_and_replaces_its_own(store: &mut d
     }
     let live = other.create_live(new_live(vec![hakan()])).unwrap();
     let held = kept(&other, &id);
+    let mut data = held.data().clone();
+    data.title = ReviewTitle::new("Three, renamed");
+    other.set_data(&id, data).unwrap();
+    let renamed = kept(&other, &id);
+    ImportedReviews {
+        held,
+        live,
+        renamed,
+    }
+}
+
+fn numbered_past(store: &mut dyn ReviewStore, live: &ReviewModel) {
+    assert_eq!(store.list(&ReviewFilter::default()).unwrap().len(), 2);
+    let next = open(store, &new_review("Four", Status::Waiting, &[]));
+    assert!(next.identity().number > live.identity().number);
+}
+
+pub(crate) fn a_review_imported_is_kept_whole_and_replaces_its_own(store: &mut dyn ReviewStore) {
+    let ImportedReviews {
+        held,
+        live,
+        renamed,
+    } = reviews_of_another_store();
+    let id = held.identity().id.clone();
     assert_eq!(store.import(held.clone()).unwrap(), held);
     assert_eq!(kept(store, &id), held, "kept whole, its draft too");
     let live_id = live.identity().id.clone();
     store.import(live.clone()).unwrap();
     assert_eq!(kept(store, &live_id), live);
-    let mut data = held.data().clone();
-    data.title = ReviewTitle::new("Three, renamed");
-    other.set_data(&id, data).unwrap();
-    let renamed = kept(&other, &id);
     store.import(renamed.clone()).unwrap();
     assert_eq!(kept(store, &id), renamed);
-    assert_eq!(store.list(&ReviewFilter::default()).unwrap().len(), 2);
-    let next = open(store, &new_review("Four", Status::Waiting, &[]));
-    assert!(next.identity().number > live.identity().number);
+    numbered_past(store, &live);
+}
+
+pub(crate) fn reviews_imported_together_are_kept_as_each_alone(store: &mut dyn ReviewStore) {
+    let ImportedReviews {
+        held,
+        live,
+        renamed,
+    } = reviews_of_another_store();
+    assert_eq!(store.import_all(Vec::new()).unwrap(), 0);
+    assert_eq!(
+        store.import_all(vec![held.clone(), live.clone()]).unwrap(),
+        2
+    );
+    assert_eq!(kept(store, &held.identity().id), held, "its replies too");
+    assert_eq!(kept(store, &live.identity().id), live);
+    assert_eq!(store.import_all(vec![renamed.clone()]).unwrap(), 1);
+    assert_eq!(kept(store, &held.identity().id), renamed);
+    numbered_past(store, &live);
 }
 
 pub(crate) fn writes_answer_with_what_they_changed_and_the_version(store: &mut dyn ReviewStore) {
