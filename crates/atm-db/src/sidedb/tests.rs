@@ -560,6 +560,45 @@ fn a_renamed_status_label_touches_no_task() {
 }
 
 #[test]
+fn a_write_larger_than_one_import_keeps_every_task_and_every_link_across_its_imports() {
+    let mut store = store_of(&document());
+    let waiting = |store: &SidedbStore<sidedb::InMemoryRepository>| {
+        let db = store.db().unwrap();
+        db.items()
+            .ids(&Query::kind("task").eq("waiting", true))
+            .unwrap()
+            .entries
+            .len()
+    };
+    let waiting_before = waiting(&store);
+    let tasks_before = store.list_tasks().unwrap().len();
+    let count = LINES_PER_IMPORT * 2 + 7;
+    let task_id = |n: usize| format!("01a00000-0000-7000-8000-{n:012}");
+    change(&mut store, &mut |work| {
+        for n in 100..100 + count {
+            let deps = if n > 100 {
+                json!([task_id(n - 1)])
+            } else {
+                json!([])
+            };
+            work.tasks().push(
+                serde_json::from_value(json!({"id": task_id(n), "number": n, "name": "many",
+                    "type": "feature", "status": "todo", "dependencies": deps}))
+                .unwrap(),
+            );
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        waiting(&store),
+        waiting_before + count - 1,
+        "each linked to the one before"
+    );
+    assert_eq!(store.list_tasks().unwrap().len(), tasks_before + count);
+}
+
+#[test]
 fn tasks_added_with_dependencies_on_each_other_and_removed() {
     let mut store = store_of(&document());
     change(&mut store, &mut |work| {

@@ -70,13 +70,21 @@ fn tasks_of(found: &[sidedb::Item]) -> Vec<Task> {
         .collect()
 }
 
-pub(super) fn read_tasks(db: &LoroSqliteDatabase, ids: &[TaskId]) -> Result<Vec<Task>> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
+const IDS_PER_QUERY: usize = 500;
+
+/// The task items with `ids`, asked of the store in batches.
+pub(super) fn task_items_with(db: &LoroSqliteDatabase, ids: &[&str]) -> Result<Vec<sidedb::Item>> {
+    let mut found = Vec::new();
+    for batch in ids.chunks(IDS_PER_QUERY) {
+        let query = Query::kind(schema::TASK).is_in("id", batch.iter().map(|id| Scalar::from(*id)));
+        found.extend(items_of(db, &query)?);
     }
-    let query =
-        Query::kind(schema::TASK).is_in("id", ids.iter().map(|id| Scalar::from(id.as_str())));
-    Ok(tasks_of(&items_of(db, &query)?))
+    Ok(found)
+}
+
+pub(super) fn read_tasks(db: &LoroSqliteDatabase, ids: &[TaskId]) -> Result<Vec<Task>> {
+    let ids: Vec<&str> = ids.iter().map(TaskId::as_str).collect();
+    Ok(tasks_of(&task_items_with(db, &ids)?))
 }
 
 pub(super) fn tasks_numbered(db: &LoroSqliteDatabase, number: u64) -> Result<Vec<Task>> {

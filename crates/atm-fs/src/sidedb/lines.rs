@@ -88,8 +88,8 @@ pub fn field_ops(
     ops
 }
 
-/// Write `lines` to `db` as one import: the IDs of the items it created, in their lines' order. No lines import
-/// nothing.
+/// Write `lines` to `db` as one import: each line's item's ID, in the lines' order (a created item's new one). No lines
+/// import nothing.
 ///
 /// # Errors
 /// sidedb's, when it refuses the import (a line its schema refuses, an item it hasn't): nothing is written then.

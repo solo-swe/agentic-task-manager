@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use atm_common::timings::phase;
 use atm_common::{Collection, ProjectRecord, Result, Source, Task, TaskReference, Vocabulary};
-use sidedb::{Database, Items, LoroSqliteDatabase, Query, Scalar};
+use sidedb::{Database, Items, LoroSqliteDatabase, Query};
 
 use super::record::{ProjectItems, RecordContext, decode_item, link_lines};
 use super::{failed, schema, write_lines};
@@ -71,16 +71,6 @@ fn items_of(db: &LoroSqliteDatabase, query: &Query) -> Result<Vec<sidedb::Item>>
     Ok(db.items().list(query).map_err(|e| failed(&e))?.entries)
 }
 
-fn tasks_with(db: &LoroSqliteDatabase, ids: Vec<String>) -> Result<Vec<sidedb::Item>> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    items_of(
-        db,
-        &Query::kind(schema::TASK).is_in("id", ids.into_iter().map(Scalar::from)),
-    )
-}
-
 fn read_part(
     db: &LoroSqliteDatabase,
     collection: Collection,
@@ -89,18 +79,18 @@ fn read_part(
     let updates = &asked.updates;
     let _reading = phase("sidedb changes: the items they name read");
     let (mut items, tasks_settings) = super::lazy::settings_items(db, collection)?;
-    let ids = updates
+    let ids: Vec<&str> = updates
         .iter()
         .filter_map(|u| u.id())
         .chain(asked.removals.iter().filter_map(|r| r.before.id()))
         .chain(asked.creations.iter().filter_map(|t| t.id()))
-        .map(|id| id.as_str().to_owned())
+        .map(atm_common::TaskId::as_str)
         .collect();
     let named = match asked.settings {
         Some(settings) if derived_fields_move(settings)? => {
             items_of(db, &Query::kind(schema::TASK))?
         }
-        _ => tasks_with(db, ids)?,
+        _ => super::lazy::task_items_with(db, &ids)?,
     };
     for item in named {
         let (of, decoded) = decode_item(&item);
@@ -145,7 +135,9 @@ fn read_part(
         .tasks_mut()
         .extend(asked.creations.iter().map(|t| as_stored(t)));
     let mut others = ProjectItems::default();
-    for item in tasks_with(db, linked(&after))? {
+    let linked_ids = linked(&after);
+    let linked_ids: Vec<&str> = linked_ids.iter().map(String::as_str).collect();
+    for item in super::lazy::task_items_with(db, &linked_ids)? {
         let (_, decoded) = decode_item(&item);
         others.put(item.id(), decoded);
     }

@@ -176,4 +176,24 @@ fn an_import_creates_and_changes_its_items_in_one_or_writes_nothing() {
     );
     assert!(refused.is_err());
     assert_eq!(held(&db).len(), 2, "nothing written");
+    let mixed = import(
+        &db,
+        &[
+            ImportLine {
+                target: LineTarget::Update(ids[0]),
+                ops: vec![ItemOp::Set {
+                    field: "n".into(),
+                    value: Scalar::Int(10),
+                }],
+            },
+            create(4),
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        mixed.len(),
+        2,
+        "an ID for each line, an update's its item's"
+    );
+    assert_eq!(mixed[0], ids[0]);
 }

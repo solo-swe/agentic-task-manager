@@ -654,15 +654,17 @@ pub fn link_lines<S: std::hash::BuildHasher>(
     ids: &HashMap<ItemName, ItemId, S>,
 ) -> Vec<ImportLine> {
     let mut by_item: Vec<(ItemId, Vec<ItemOp>)> = Vec::new();
+    let mut place: HashMap<ItemId, usize> = HashMap::new();
     for (from, rel, to) in later {
         let (Some(from), Some(to)) = (ids.get(from), ids.get(to)) else {
             continue;
         };
         let op = ItemOp::Link { rel, target: *to };
-        match by_item.iter_mut().find(|(id, _)| id == from) {
-            Some((_, ops)) => ops.push(op),
-            None => by_item.push((*from, vec![op])),
-        }
+        let at = *place.entry(*from).or_insert_with(|| {
+            by_item.push((*from, Vec::new()));
+            by_item.len() - 1
+        });
+        by_item[at].1.push(op);
     }
     by_item
         .into_iter()

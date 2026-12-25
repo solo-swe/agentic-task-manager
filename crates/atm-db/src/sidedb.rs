@@ -28,8 +28,14 @@ use sidedb::{
 
 use atm_common::timings::phase;
 
+const LINES_PER_IMPORT: usize = 1_000;
+
 fn write_lines(db: &LoroSqliteDatabase, lines: &[ImportLine]) -> Result<Vec<sidedb::ItemId>> {
-    import(db, lines).map_err(|e| failed(&e))
+    let mut ids = Vec::with_capacity(lines.len());
+    for batch in lines.chunks(LINES_PER_IMPORT) {
+        ids.extend(import(db, batch).map_err(|e| failed(&e))?);
+    }
+    Ok(ids)
 }
 
 use crate::collection_parts::{inbox_part, merged, tasks_part};
