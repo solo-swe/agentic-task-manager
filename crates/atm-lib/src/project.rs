@@ -336,38 +336,14 @@ impl Project {
         Ok(Subscription::merged(vec![tasks, local]))
     }
 
-    /// Change the task data and the local record together, and give back what `change` returned (ATM-681). The store's
-    /// lock is taken first, then the local record's; the store writes first, then the local record. Nothing is
-    /// written when `change` fails, or either part can't be read; an error it deferred comes back after the writes,
-    /// instead of its value.
+    /// Change every task, the archive and the local record together, written as the change set of what `change`
+    /// changed, and give back what it returned. Nothing is written when `change` fails; an error it deferred comes
+    /// back after the writes, instead of its value.
     ///
     /// # Errors
-    /// As the store's `change` and the local record's: the locks, the files, `change`'s own error or the one it
-    /// deferred.
-    pub fn change<T>(&mut self, mut change: impl FnMut(&mut ChangeData) -> Result<T>) -> Result<T> {
-        let local = Arc::clone(&self.parts.local);
-        let mut out = None;
-        let mut held = None;
-        let mut deferred = None;
-        self.parts.store.change(&mut |work: &mut ChangeData| {
-            let mut record = local.hold()?;
-            work.coordination = std::mem::take(&mut record.record);
-            let result = change(work);
-            record.record = std::mem::take(&mut work.coordination);
-            out = Some(result?);
-            held = Some(record);
-            deferred = work.take_deferred();
-            Ok(())
-        })?;
-        held.map_or(Ok(()), |record| local.write(record))?;
-        if let Some(other) = self.parts.other.as_mut() {
-            other.refresh();
-        }
-        if let Some(error) = deferred {
-            return Err(error);
-        }
-        let skipped = "the task data wasn't changed: the store didn't run the change";
-        out.ok_or_else(|| Error::failed(skipped))
+    /// As [`Self::write_changes`]: the locks, the files, `change`'s own error or the one it deferred.
+    pub fn change<T>(&mut self, change: impl FnMut(&mut ChangeData) -> Result<T>) -> Result<T> {
+        crate::changes::change_every_task(self, change)
     }
 
     /// Write the change set `rule` makes (ADR-021) with the local record, and give back what `rule` returned beside it.

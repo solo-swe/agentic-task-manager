@@ -258,7 +258,7 @@ fn of_collection(mut tasks: Vec<Task>, collection: Collection) -> Result<Vec<Tas
     Ok(tasks)
 }
 
-fn moved(collection: Collection) -> Error {
+pub(crate) fn moved(collection: Collection) -> Error {
     Error::Refused(format!(
         "a task stays in its collection: the change moved one out of {}",
         collection.name()

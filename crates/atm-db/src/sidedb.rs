@@ -38,7 +38,6 @@ use crate::interface::{Store, StoredSize};
 use crate::jsongit::lock;
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
-use crate::working::{ChangeData, WorkLocation};
 use record::{ProjectItems, RecordContext};
 
 /// The database a project's items are kept in when its configuration names none (ADR-017 §2).
@@ -499,72 +498,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         }
         Ok(counts)
     }
-
-    fn here(&self) -> WorkLocation {
-        let root = self.root.clone();
-        WorkLocation {
-            worktree: root
-                .as_ref()
-                .and_then(|r| atm_common::WorktreePath::of(r).ok()),
-            branch: root.as_deref().and_then(crate::git::checked_out_branch),
-        }
-    }
-
-    fn apply(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
-        let dir = self.root.as_ref().map(|root| root.join(TASK_DIR));
-        let _lock = match dir {
-            Some(dir) if dir.is_dir() => Some(lock::lock(&dir, None)?),
-            _ => None,
-        };
-        let (mut snapshot, held) = match self.loaded.take() {
-            Some(Ok(snapshot)) => (snapshot, true),
-            _ => (ItemSnapshot::default(), false),
-        };
-        let here = self.here();
-        let db = self.db().ok_or_else(|| self.no_data())?;
-        let (snapshot, deferred) = in_one_batch(db, |db| {
-            {
-                let _t = phase(if held {
-                    "sidedb change: read the items"
-                } else {
-                    atm_common::timings::EVERY_ITEM_READ
-                });
-                snapshot.refresh(db)?;
-            }
-            let mut work = {
-                let _t = phase("sidedb change: the record copied");
-                ChangeData::new(
-                    snapshot.record.clone(),
-                    here,
-                    atm_common::ByteCount::default(),
-                    Box::new(|| Ok(ProjectRecord::new())),
-                )
-            };
-            {
-                let _t = phase("sidedb change: atm's change");
-                change(&mut work)?;
-            }
-            if work.changed_archive().is_some() {
-                return Err(Error::failed(NO_ARCHIVE));
-            }
-            first_beats(&mut work.record);
-            let differs = {
-                let _t = phase("sidedb change: compared");
-                work.record != snapshot.record
-            };
-            if differs {
-                let _t = phase("sidedb change: written");
-                Self::write(db, &snapshot, &work.record)?;
-            }
-            {
-                let _t = phase("sidedb change: read back");
-                snapshot.refresh(db)?;
-            }
-            Ok((snapshot, work.take_deferred()))
-        })?;
-        let _ = self.loaded.set(Ok(snapshot));
-        deferred.map_or(Ok(()), Err)
-    }
 }
 
 fn last_synced(db: &LoroSqliteDatabase) -> Option<i64> {
@@ -593,19 +526,6 @@ fn settle_keys(db: &LoroSqliteDatabase) -> Result<()> {
         in_one_batch(db, |db| updates::write(db, &changes))?;
     }
     Ok(())
-}
-
-fn first_beats(record: &mut ProjectRecord) {
-    for task in record.tasks_mut() {
-        if task.heartbeat().is_none()
-            && let Some(since) = task.worker().map(atm_common::task::Assignment::since)
-        {
-            task.beat(atm_common::task::Heartbeat::new(
-                since,
-                atm_common::task::HeartbeatSource::Command,
-            ));
-        }
-    }
 }
 
 impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
@@ -665,10 +585,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
 
     fn stored_size(&self) -> StoredSize {
         StoredSize::default()
-    }
-
-    fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
-        self.apply(change)
     }
 
     fn write_changes(

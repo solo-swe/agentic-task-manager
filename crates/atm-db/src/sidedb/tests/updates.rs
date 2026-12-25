@@ -29,17 +29,16 @@ fn a_change_set_writes_what_the_same_change_writes_on_the_record_touching_only_i
         "dependencies",
         json!([]),
     );
-    whole
-        .change(&mut |work| {
-            let at = work
-                .tasks()
-                .iter()
-                .position(|t| t.id() == Some(&id(2)))
-                .unwrap();
-            work.tasks()[at] = after.clone();
-            Ok(())
-        })
-        .unwrap();
+    change(&mut whole, &mut |work| {
+        let at = work
+            .tasks()
+            .iter()
+            .position(|t| t.id() == Some(&id(2)))
+            .unwrap();
+        work.tasks()[at] = after.clone();
+        Ok(())
+    })
+    .unwrap();
     lean.write_changes(&mut || {
         let mut changes = crate::ChangeSet::default();
         changes.update(before.clone(), after.clone());
@@ -61,12 +60,11 @@ fn a_dependency_added_by_a_change_set_is_linked_as_the_record_would_link_it() {
         "dependencies",
         json!(["01a00000-0000-7000-8000-000000000003"]),
     );
-    whole
-        .change(&mut |work| {
-            work.tasks()[0] = after.clone();
-            Ok(())
-        })
-        .unwrap();
+    change(&mut whole, &mut |work| {
+        work.tasks()[0] = after.clone();
+        Ok(())
+    })
+    .unwrap();
     lean.write_changes(&mut || {
         let mut changes = crate::ChangeSet::default();
         changes.update(before.clone(), after.clone());
@@ -140,13 +138,12 @@ fn a_task_a_change_set_makes_and_the_settings_it_moves_are_written_as_the_record
     let mut whole = store_of(&document());
     let mut lean = store_of(&document());
     let settings = lean.settings_record().unwrap().unwrap();
-    whole
-        .change(&mut |work| {
-            work.tasks().push(new_task(1));
-            work.record.set_next_number(8);
-            Ok(())
-        })
-        .unwrap();
+    change(&mut whole, &mut |work| {
+        work.tasks().push(new_task(1));
+        work.record.set_next_number(8);
+        Ok(())
+    })
+    .unwrap();
     lean.write_changes(&mut || {
         let mut changes = crate::ChangeSet::default();
         changes.create(new_task(1));
@@ -304,17 +301,16 @@ fn an_inbox_items_change_set_writes_it_as_the_inboxs() {
     let before = whole.get_task(&item_id()).unwrap().unwrap().clone();
     assert_eq!(before.collection(), Collection::Inbox);
     let after = with(&before, "name", json!("noted, edited"));
-    whole
-        .change(&mut |work| {
-            let at = work
-                .tasks()
-                .iter()
-                .position(|t| t.id() == Some(&item_id()))
-                .unwrap();
-            work.tasks()[at] = after.clone();
-            Ok(())
-        })
-        .unwrap();
+    change(&mut whole, &mut |work| {
+        let at = work
+            .tasks()
+            .iter()
+            .position(|t| t.id() == Some(&item_id()))
+            .unwrap();
+        work.tasks()[at] = after.clone();
+        Ok(())
+    })
+    .unwrap();
     lean.write_changes(&mut || {
         let mut changes = crate::ChangeSet::default();
         changes.update(before.clone(), after.clone());

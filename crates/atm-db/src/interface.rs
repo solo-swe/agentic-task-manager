@@ -14,7 +14,7 @@ use crate::change_set::ChangeSet;
 use crate::page_query::{TaskIdPage, TaskPageQuery};
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
-use crate::working::{ChangeData, WorkLocation};
+use crate::working::WorkLocation;
 
 /// A project's task data, as atm-lib reads it. One store is one snapshot: the data is read once, on first use.
 pub trait Store {
@@ -84,22 +84,14 @@ pub trait Store {
     /// show. Each store measures its own storage; one that keeps nothing measurable answers none.
     fn stored_size(&self) -> StoredSize;
 
-    /// Run `change` on the task data under the store's isolation, and write what it changed; nothing when it fails.
-    /// The store's snapshot is read again afterwards.
-    ///
-    /// # Errors
-    /// The data can't be read or written, or `change` fails (or deferred an error).
-    fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()>;
-
-    /// Write the change set `changes` gives, run under the store's isolation (ADR-021): each update only while its task
-    /// still holds the update's before; nothing when one doesn't, or `changes` fails. A store that reads its data whole
-    /// applies it to its record in one change; one that reads an item alone reads and writes only the items it names.
+    /// Write the change set `changes` gives, run under the store's isolation (ADR-021): each update and removal only
+    /// while its task still holds the value it names; nothing when one doesn't, or `changes` fails. A store that reads
+    /// its data whole applies it to its record in one change; one that reads an item alone reads and writes only the
+    /// items it names.
     ///
     /// # Errors
     /// `Conflict` when a task changed since it was read; the data can't be read or written; `changes` fails.
-    fn write_changes(&mut self, changes: &mut dyn FnMut() -> Result<ChangeSet>) -> Result<()> {
-        self.change(&mut |work: &mut ChangeData| changes()?.apply_to_data(work))
-    }
+    fn write_changes(&mut self, changes: &mut dyn FnMut() -> Result<ChangeSet>) -> Result<()>;
 
     /// Whether the project has task data yet.
     fn exists(&self) -> bool;

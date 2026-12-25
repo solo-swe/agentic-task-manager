@@ -7,7 +7,6 @@ use super::{Listeners, MemoryStore, lock};
 use crate::interface::Store;
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
-use crate::working::ChangeData;
 
 /// One project's task data in memory, the same for every open of it.
 #[derive(Clone)]
@@ -105,9 +104,12 @@ impl Store for MemoryStoreOpening {
         self.snapshot.stored_size()
     }
 
-    fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
+    fn write_changes(
+        &mut self,
+        changes: &mut dyn FnMut() -> Result<crate::ChangeSet>,
+    ) -> Result<()> {
         let shared = self.shared.clone();
-        shared.write(&mut self.snapshot, |data| data.change(change))
+        shared.write(&mut self.snapshot, |data| data.write_changes(changes))
     }
 
     fn exists(&self) -> bool {

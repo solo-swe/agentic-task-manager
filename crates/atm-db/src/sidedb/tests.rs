@@ -8,7 +8,7 @@ use sidedb::{
 };
 
 use super::*;
-use crate::test_support::told;
+use crate::test_support::{change, told};
 
 mod pages;
 mod updates;
@@ -97,15 +97,14 @@ fn each_write_is_recorded_as_atms_actor() {
         authors(&store)
     );
     store.write_as(&atm_common::Actor::named("claude:1234abcd"));
-    store
-        .change(&mut |work| {
-            let task = &mut work.tasks()[0];
-            let mut value = serde_json::to_value(&*task).unwrap();
-            value["name"] = json!("Renamed");
-            *task = serde_json::from_value(value).unwrap();
-            Ok(())
-        })
-        .unwrap();
+    change(&mut store, &mut |work| {
+        let task = &mut work.tasks()[0];
+        let mut value = serde_json::to_value(&*task).unwrap();
+        value["name"] = json!("Renamed");
+        *task = serde_json::from_value(value).unwrap();
+        Ok(())
+    })
+    .unwrap();
     let agent = Some("claude:1234abcd".to_owned());
     let changed: Vec<_> = authors(&store)
         .into_iter()
@@ -493,19 +492,18 @@ fn a_database_at_the_page_version_gets_the_later_versions_on_its_chain() {
 fn a_change_writes_only_what_it_changed() {
     let mut store = store_of(&document());
     let before = store.latest_cursor();
-    store
-        .change(&mut |work| {
-            let task = work
-                .tasks()
-                .iter_mut()
-                .find(|t| t.id() == Some(&id(2)))
-                .unwrap();
-            let mut value = serde_json::to_value(&*task).unwrap();
-            value["status"] = json!("done");
-            *task = serde_json::from_value(value).unwrap();
-            Ok(())
-        })
-        .unwrap();
+    change(&mut store, &mut |work| {
+        let task = work
+            .tasks()
+            .iter_mut()
+            .find(|t| t.id() == Some(&id(2)))
+            .unwrap();
+        let mut value = serde_json::to_value(&*task).unwrap();
+        value["status"] = json!("done");
+        *task = serde_json::from_value(value).unwrap();
+        Ok(())
+    })
+    .unwrap();
     let db = store.db().unwrap();
     let changed: Vec<String> = db
         .changes(&ChangesQuery::new().since(before.unwrap()))
@@ -538,14 +536,13 @@ fn a_change_writes_only_what_it_changed() {
 fn a_renamed_status_label_touches_no_task() {
     let mut store = store_of(&document());
     let before = store.latest_cursor().unwrap();
-    store
-        .change(&mut |work| {
-            let mut info = serde_json::to_value(work.record.info()).unwrap();
-            info["statuses"][0]["label"] = json!("Backlog");
-            work.record.set_info(serde_json::from_value(info).unwrap());
-            Ok(())
-        })
-        .unwrap();
+    change(&mut store, &mut |work| {
+        let mut info = serde_json::to_value(work.record.info()).unwrap();
+        info["statuses"][0]["label"] = json!("Backlog");
+        work.record.set_info(serde_json::from_value(info).unwrap());
+        Ok(())
+    })
+    .unwrap();
     let db = store.db().unwrap();
     let kinds: Vec<String> = db
         .changes(&ChangesQuery::new().since(before))
@@ -565,8 +562,7 @@ fn a_renamed_status_label_touches_no_task() {
 #[test]
 fn tasks_added_with_dependencies_on_each_other_and_removed() {
     let mut store = store_of(&document());
-    store
-        .change(&mut |work| {
+    change(&mut store, &mut |work| {
             let new = |n: u8, deps: Value| {
                 serde_json::from_value(json!({"id": format!("01a00000-0000-7000-8000-00000000000{n}"),
                     "number": n, "name": "new", "type": "feature", "status": "todo", "dependencies": deps}))
@@ -619,19 +615,18 @@ fn the_stamp_is_the_feeds_latest_cursor_read_without_the_items() {
 fn a_change_that_fails_writes_nothing_and_one_moving_tasks_to_an_archive_is_refused() {
     let mut store = store_of(&document());
     let before = store.latest_cursor();
-    let failed = store.change(&mut |work| {
+    let failed = change(&mut store, &mut |work| {
         work.tasks().clear();
         Err(Error::failed("no"))
     });
     assert!(failed.is_err());
     assert_eq!(store.latest_cursor(), before);
-    let archived = store
-        .change(&mut |work| {
-            let task = work.tasks().remove(0);
-            work.archive()?.tasks_mut().push(task);
-            Ok(())
-        })
-        .unwrap_err();
+    let archived = change(&mut store, &mut |work| {
+        let task = work.tasks().remove(0);
+        work.archive()?.tasks_mut().push(task);
+        Ok(())
+    })
+    .unwrap_err();
     assert!(
         archived.to_string().contains("needs no archive"),
         "{archived}"
@@ -700,12 +695,11 @@ fn a_subscription_is_told_of_a_change_made_on_another_handle() {
         received.recv_timeout(Duration::from_millis(300)).is_err(),
         "nothing yet"
     );
-    store
-        .change(&mut |work| {
-            work.tasks().pop();
-            Ok(())
-        })
-        .unwrap();
+    change(&mut store, &mut |work| {
+        work.tasks().pop();
+        Ok(())
+    })
+    .unwrap();
     received
         .recv_timeout(Duration::from_secs(10))
         .expect("told of the change");
@@ -721,12 +715,11 @@ fn the_settings_are_kept_until_anything_is_written_by_any_writer() {
     };
     assert_eq!(next(&store), Some(4));
     assert_eq!(next(&store), Some(4), "kept");
-    store
-        .change(&mut |work| {
-            work.record.set_next_number(5);
-            Ok(())
-        })
-        .unwrap();
+    change(&mut store, &mut |work| {
+        work.record.set_next_number(5);
+        Ok(())
+    })
+    .unwrap();
     assert_eq!(next(&store), Some(5), "after its own write");
     let db = store.db().unwrap();
     let project = db
@@ -749,15 +742,14 @@ fn the_settings_are_kept_until_anything_is_written_by_any_writer() {
 }
 
 fn rename(store: &mut SidedbStore<InMemoryRepository>, n: usize, name: &str) {
-    store
-        .change(&mut |work| {
-            let task = &mut work.tasks()[n];
-            let mut value = serde_json::to_value(&*task).unwrap();
-            value["name"] = json!(name);
-            *task = serde_json::from_value(value).unwrap();
-            Ok(())
-        })
-        .unwrap();
+    change(store, &mut |work| {
+        let task = &mut work.tasks()[n];
+        let mut value = serde_json::to_value(&*task).unwrap();
+        value["name"] = json!(name);
+        *task = serde_json::from_value(value).unwrap();
+        Ok(())
+    })
+    .unwrap();
 }
 
 #[test]
@@ -811,28 +803,26 @@ fn all_kinds() -> Value {
 }
 
 fn set_status(store: &mut SidedbStore<InMemoryRepository>, status: &str) {
-    store
-        .change(&mut |work| {
-            let mut value = serde_json::to_value(&work.tasks()[0]).unwrap();
-            value["status"] = json!(status);
-            work.tasks()[0] = serde_json::from_value(value).unwrap();
-            Ok(())
-        })
-        .unwrap();
+    change(store, &mut |work| {
+        let mut value = serde_json::to_value(&work.tasks()[0]).unwrap();
+        value["status"] = json!(status);
+        work.tasks()[0] = serde_json::from_value(value).unwrap();
+        Ok(())
+    })
+    .unwrap();
 }
 
 #[test]
 fn a_clash_is_listed_by_task_and_settled_with_a_persons_value() {
     use atm_common::clash::ClashValue;
     let rename = |store: &mut SidedbStore<InMemoryRepository>, name: &str| {
-        store
-            .change(&mut |work| {
-                let mut value = serde_json::to_value(&work.tasks()[0]).unwrap();
-                value["name"] = json!(name);
-                work.tasks()[0] = serde_json::from_value(value).unwrap();
-                Ok(())
-            })
-            .unwrap();
+        change(store, &mut |work| {
+            let mut value = serde_json::to_value(&work.tasks()[0]).unwrap();
+            value["name"] = json!(name);
+            work.tasks()[0] = serde_json::from_value(value).unwrap();
+            Ok(())
+        })
+        .unwrap();
     };
     let first = InMemoryRepository::new();
     let second = first.replica();
@@ -944,19 +934,18 @@ fn a_status_set_apart_on_two_clones_is_settled_by_kind() {
 }
 
 fn take(store: &mut SidedbStore<InMemoryRepository>, take: Option<(&str, i64)>) {
-    store
-        .change(&mut |work| {
-            let task = &mut work.tasks()[0];
-            match take {
-                Some((who, at)) => {
-                    let at = Instant::from_unix_seconds(1_777_622_400 + at);
-                    task.start(at, Some(&Actor::from(who)));
-                }
-                None => task.complete(Instant::from_unix_seconds(1_777_622_400), None, None),
+    change(store, &mut |work| {
+        let task = &mut work.tasks()[0];
+        match take {
+            Some((who, at)) => {
+                let at = Instant::from_unix_seconds(1_777_622_400 + at);
+                task.start(at, Some(&Actor::from(who)));
             }
-            Ok(())
-        })
-        .unwrap();
+            None => task.complete(Instant::from_unix_seconds(1_777_622_400), None, None),
+        }
+        Ok(())
+    })
+    .unwrap();
 }
 
 fn worker_of(store: &SidedbStore<InMemoryRepository>) -> Option<String> {
@@ -989,7 +978,7 @@ fn a_take_gets_its_first_heartbeat_on_both_clones() {
         Instant::from_unix_seconds(1_777_622_500),
         atm_common::task::HeartbeatSource::Watch,
     );
-    here.change(&mut |work| {
+    change(&mut here, &mut |work| {
         work.tasks()[0].beat(watch);
         Ok(())
     })
@@ -1047,8 +1036,7 @@ fn a_task_taken_apart_on_two_clones_keeps_the_earliest_take() {
 }
 
 fn add_fourth(store: &mut SidedbStore<InMemoryRepository>, uuid_tail: &str, name: &str) {
-    store
-        .change(&mut |work| {
+    change(store, &mut |work| {
             let task = serde_json::from_value(json!({
                 "id": format!("01a00000-0000-7000-8000-0000000000{uuid_tail}"), "number": 4, "name": name,
                 "type": "feature", "status": "todo"
@@ -1157,8 +1145,7 @@ fn item_id() -> atm_common::TaskId {
 }
 
 fn add_item(store: &mut SidedbStore<InMemoryRepository>) {
-    store
-        .change(&mut |work| {
+    change(store, &mut |work| {
             let item = serde_json::from_value(json!({
                 "id": item_id().as_str(), "number": 1, "name": "An idea", "status": "created",
                 "description": "Filter the board *by project*",
@@ -1243,14 +1230,13 @@ fn the_store_holds_both_collections_of_its_database() {
 fn a_tasks_from_links_to_its_inbox_item_and_a_sprint_counts_only_tasks() {
     let (mut tasks, _) = two_replicas();
     add_item(&mut tasks);
-    tasks
-        .change(&mut |work| {
-            let mut value = serde_json::to_value(&work.tasks()[2]).unwrap();
-            value["from"] = json!([item_id().as_str(), "IN-7"]);
-            work.tasks()[2] = serde_json::from_value(value).unwrap();
-            Ok(())
-        })
-        .unwrap();
+    change(&mut tasks, &mut |work| {
+        let mut value = serde_json::to_value(&work.tasks()[2]).unwrap();
+        value["from"] = json!([item_id().as_str(), "IN-7"]);
+        work.tasks()[2] = serde_json::from_value(value).unwrap();
+        Ok(())
+    })
+    .unwrap();
     let db = tasks.db().unwrap();
     let snapshot = tasks.read().unwrap();
     let item = *snapshot

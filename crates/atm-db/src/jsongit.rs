@@ -331,14 +331,7 @@ impl JsonGitStore {
         })
     }
 
-    /// Run `change` on the task data under the task folder's lock, as every atm write always has: read `tasks.json`,
-    /// let `change` change it, write what changed. If `change` fails, nothing is written. A move into the archive
-    /// writes the archive first; anything else `tasks.json` first (DM-5.2). An error the change deferred is returned
-    /// after the writes.
-    ///
-    /// # Errors
-    /// The lock can't be taken, the files can't be read or written, or `change` fails.
-    pub fn apply(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
+    fn apply(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
         let _applied = phase("store: the whole change");
         let locking = phase("store: lock");
         let _lock = lock::lock(&self.paths.dir, None)?;
@@ -480,8 +473,11 @@ impl Store for JsonGitStore {
         }
     }
 
-    fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
-        self.apply(change)
+    fn write_changes(
+        &mut self,
+        changes: &mut dyn FnMut() -> Result<crate::ChangeSet>,
+    ) -> Result<()> {
+        self.apply(&mut |work: &mut ChangeData| changes()?.apply_to_data(work))
     }
 
     fn exists(&self) -> bool {

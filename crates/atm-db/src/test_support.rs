@@ -5,7 +5,29 @@ use std::time::Duration;
 use atm_fs::git::scripted::ScriptedGit;
 use atm_fs::git::{Git, GitCommands};
 
-use crate::OnChange;
+use atm_common::Result;
+
+use crate::working::ChangeData;
+use crate::{ChangeSet, OnChange, Store};
+
+pub(crate) fn change<S: Store + ?Sized>(
+    store: &mut S,
+    change: &mut dyn FnMut(&mut ChangeData) -> Result<()>,
+) -> Result<()> {
+    let record = store.record()?.clone();
+    let archive = store.archive_record()?;
+    let held = archive.clone();
+    let mut work = ChangeData::new(
+        record.clone(),
+        store.here(),
+        atm_common::ByteCount::default(),
+        Box::new(move || Ok(held.clone())),
+    );
+    change(&mut work)?;
+    let deferred = work.take_deferred();
+    store.write_changes(&mut || Ok(ChangeSet::of_work(&record, &archive, &work)))?;
+    deferred.map_or(Ok(()), Err)
+}
 
 pub(crate) fn outside_git() -> Git {
     Git::of(Arc::new(ScriptedGit::new()) as Arc<dyn GitCommands>)

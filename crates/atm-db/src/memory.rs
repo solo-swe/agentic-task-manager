@@ -351,6 +351,28 @@ impl MemoryStore {
     fn tasks(&self) -> impl Iterator<Item = &Task> {
         self.record.tasks().iter()
     }
+
+    fn apply(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
+        let archive = ProjectRecord::of(atm_common::ProjectInfo::default(), self.archive.clone());
+        let mut work = ChangeData::new(
+            self.record.clone(),
+            self.here.clone(),
+            atm_common::ByteCount::default(),
+            Box::new(move || Ok(archive.clone())),
+        );
+        change(&mut work)?;
+        if let Some(archive) = work.changed_archive() {
+            self.archive = archive.tasks().to_vec();
+            self.writes.archive += 1;
+        }
+        self.vocabulary = Vocabulary::of_record(&work.record)?;
+        if work.record != self.record {
+            self.record = std::mem::take(&mut work.record);
+            self.writes.tasks += 1;
+        }
+        self.listeners.tell();
+        work.take_deferred().map_or(Ok(()), Err)
+    }
 }
 
 impl Store for MemoryStore {
@@ -435,26 +457,11 @@ impl Store for MemoryStore {
         crate::interface::StoredSize::default()
     }
 
-    fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
-        let archive = ProjectRecord::of(atm_common::ProjectInfo::default(), self.archive.clone());
-        let mut work = ChangeData::new(
-            self.record.clone(),
-            self.here.clone(),
-            atm_common::ByteCount::default(),
-            Box::new(move || Ok(archive.clone())),
-        );
-        change(&mut work)?;
-        if let Some(archive) = work.changed_archive() {
-            self.archive = archive.tasks().to_vec();
-            self.writes.archive += 1;
-        }
-        self.vocabulary = Vocabulary::of_record(&work.record)?;
-        if work.record != self.record {
-            self.record = std::mem::take(&mut work.record);
-            self.writes.tasks += 1;
-        }
-        self.listeners.tell();
-        work.take_deferred().map_or(Ok(()), Err)
+    fn write_changes(
+        &mut self,
+        changes: &mut dyn FnMut() -> Result<crate::ChangeSet>,
+    ) -> Result<()> {
+        self.apply(&mut |work: &mut ChangeData| changes()?.apply_to_data(work))
     }
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
@@ -637,6 +644,7 @@ impl Store for MemoryStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::change;
     use serde_json::json;
 
     fn task(v: Value) -> Task {
@@ -702,18 +710,17 @@ mod tests {
         assert!(first.has_tasks() && first.head.is_none() && first.copies.is_empty());
         let stored = atm_common::json_text::to_json(store.record().unwrap());
         assert_eq!(first.size, atm_common::ByteCount::of_text(&stored));
-        store.change(&mut |_| Ok(())).unwrap();
+        change(&mut store, &mut |_| Ok(())).unwrap();
         assert_eq!(
             store.stamp(),
             first,
             "a change that changes nothing moves nothing"
         );
-        store
-            .change(&mut |work| {
-                work.tasks().push(task(json!({"id": "T-1"})));
-                Ok(())
-            })
-            .unwrap();
+        change(&mut store, &mut |work| {
+            work.tasks().push(task(json!({"id": "T-1"})));
+            Ok(())
+        })
+        .unwrap();
         let added = store.stamp();
         assert_eq!((added.tasks, added.claims), (at(1), None));
         assert!(added.size > first.size);
@@ -730,12 +737,11 @@ mod tests {
     fn each_working_copy_is_stamped_by_its_own_task_writes() {
         let empty = || MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
         let mut other = empty();
-        other
-            .change(&mut |work| {
-                work.tasks().push(task(json!({"id": "T-2"})));
-                Ok(())
-            })
-            .unwrap();
+        change(&mut other, &mut |work| {
+            work.tasks().push(task(json!({"id": "T-2"})));
+            Ok(())
+        })
+        .unwrap();
         let main = empty()
             .with_here("/repo", "main")
             .with_copy("/wt/a", Some("agent-a"), other);
@@ -758,12 +764,11 @@ mod tests {
     fn a_change_is_made_in_the_working_copy_the_store_was_given() {
         let here = |store: &mut MemoryStore| {
             let mut seen = None;
-            store
-                .change(&mut |work| {
-                    seen = Some(work.here().clone());
-                    Ok(())
-                })
-                .unwrap();
+            change(store, &mut |work| {
+                seen = Some(work.here().clone());
+                Ok(())
+            })
+            .unwrap();
             seen.unwrap()
         };
         let mut none = MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
@@ -790,19 +795,18 @@ mod tests {
         let (on_change, received) = crate::test_support::told();
         let subscription = store.subscribe(on_change).unwrap();
         let mut clone = store.clone();
-        clone.change(&mut |_| Ok(())).unwrap();
+        change(&mut clone, &mut |_| Ok(())).unwrap();
         assert!(received.try_recv().is_err(), "a clone is another store");
-        let _ = store.change(&mut |_| Err(atm_common::Error::failed("no")));
+        let _ = change(&mut store, &mut |_| Err(atm_common::Error::failed("no")));
         assert!(received.try_recv().is_err(), "nothing written");
-        store
-            .change(&mut |work| {
-                work.tasks().push(task(json!({"id": "T-1"})));
-                Ok(())
-            })
-            .unwrap();
+        change(&mut store, &mut |work| {
+            work.tasks().push(task(json!({"id": "T-1"})));
+            Ok(())
+        })
+        .unwrap();
         assert!(received.try_recv().is_ok(), "told, on the writer's thread");
         drop(subscription);
-        store.change(&mut |_| Ok(())).unwrap();
+        change(&mut store, &mut |_| Ok(())).unwrap();
         assert!(received.try_recv().is_err(), "nothing once dropped");
         let (on_change, _received) = crate::test_support::told();
         let outliving = store.subscribe(on_change).unwrap();

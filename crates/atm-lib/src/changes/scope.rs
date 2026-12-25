@@ -2,7 +2,7 @@ use atm_common::{
     ByteCount, CoordinationRecord, ProjectRecord, Result, Source, Task, TaskId, TaskReference,
 };
 use atm_db::working::{ChangeData, WorkLocation};
-use atm_db::{ArchiveSupport, ChangeSet, HeldValue, Store, TaskPlace};
+use atm_db::{ArchiveSupport, ChangeSet, HeldValue, Store};
 
 use crate::project::Project;
 
@@ -48,44 +48,6 @@ fn missing(tasks: &[Task], ids: impl IntoIterator<Item = TaskId>) -> Vec<TaskId>
         }
     }
     wanted
-}
-
-fn first_copies(record: &ProjectRecord) -> Vec<&Task> {
-    let mut seen = std::collections::HashSet::new();
-    record
-        .tasks()
-        .iter()
-        .filter(|t| t.id().is_some_and(|id| seen.insert(id)))
-        .collect()
-}
-
-fn departures(
-    from_before: &ProjectRecord,
-    from_after: &ProjectRecord,
-    other_before: &ProjectRecord,
-    other_after: &ProjectRecord,
-) -> Vec<(Task, Option<Task>)> {
-    let mut leaving: Vec<(usize, Task, Option<Task>)> = first_copies(from_before)
-        .into_iter()
-        .filter_map(|before| {
-            let id = before.id()?;
-            if from_after.task(id).is_some() {
-                return None;
-            }
-            let moved = other_after
-                .tasks()
-                .iter()
-                .position(|t| t.id() == Some(id))
-                .filter(|_| other_before.task(id).is_none());
-            let into = moved.map(|at| other_after.tasks()[at].clone());
-            Some((moved.unwrap_or(usize::MAX), before.clone(), into))
-        })
-        .collect();
-    leaving.sort_by_key(|(at, _, _)| *at);
-    leaving
-        .into_iter()
-        .map(|(_, before, into)| (before, into))
-        .collect()
 }
 
 impl TaskScope {
@@ -212,14 +174,6 @@ impl TaskScope {
         }))
     }
 
-    pub(crate) fn every_held_task(&self) -> Vec<TaskId> {
-        self.record
-            .tasks()
-            .iter()
-            .filter_map(|t| t.id().cloned())
-            .collect()
-    }
-
     pub(crate) fn every_task(project: &Project) -> Result<Self> {
         Self::whole(project.store())
     }
@@ -261,30 +215,7 @@ impl TaskScope {
     }
 
     pub(crate) fn changes_of(&self, work: &ChangeData) -> ChangeSet {
-        let mut changes = self.changes_making(&work.record, &self.every_held_task(), &[]);
-        let archive_after = work.changed_archive();
-        let empty = self.archive.with_tasks(Vec::new());
-        let to_archive = archive_after.unwrap_or(&empty);
-        for (before, moved) in departures(&self.record, &work.record, &self.archive, to_archive) {
-            changes.remove(TaskPlace::Working, before, moved);
-        }
-        let Some(archive_after) = archive_after else {
-            return changes;
-        };
-        changes.change_archive_settings(
-            self.archive.with_tasks(Vec::new()),
-            archive_after.with_tasks(Vec::new()),
-        );
-        for before in first_copies(&self.archive) {
-            if let Some(after) = before.id().and_then(|id| archive_after.task(id)) {
-                changes.update_archived(before.clone(), after.clone());
-            }
-        }
-        for (before, moved) in departures(&self.archive, archive_after, &self.record, &work.record)
-        {
-            changes.remove(TaskPlace::Archive, before, moved);
-        }
-        changes
+        ChangeSet::of_work(&self.record, &self.archive, work)
     }
 
     pub(crate) fn changes_making(

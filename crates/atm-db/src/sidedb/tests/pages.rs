@@ -203,34 +203,20 @@ fn a_page_is_filtered_by_labels_and_components_elements_and_the_statuss_id_and_k
 }
 
 #[test]
-fn the_rank_follows_the_vocabulary_and_a_wrong_one_is_written_again() {
+fn the_rank_follows_the_vocabulary() {
     let mut store = store_of(&page_document());
-    let item = store.read().unwrap().tasks.items.item_of(&id(5)).unwrap();
-    store
-        .db()
-        .unwrap()
-        .items()
-        .update(item, &Change::new().set(schema::RANK, Scalar::Int(99)))
-        .unwrap();
-    rename(&mut store, 1, "renamed");
-    assert_eq!(
-        listed_in(&store, TaskOrder::Priority),
-        sorted_in(&store, TaskOrder::Priority),
-        "task 5's rank written again"
-    );
-    store
-        .change(&mut |work| {
-            let mut info = serde_json::to_value(work.record.info()).unwrap();
-            info["priorities"] = json!([
-                {"id": "P3", "label": "Low"},
-                {"id": "P0", "label": "Critical"},
-                {"id": "P1", "label": "High"},
-                {"id": "P2", "label": "Medium"}
-            ]);
-            work.record.set_info(serde_json::from_value(info).unwrap());
-            Ok(())
-        })
-        .unwrap();
+    change(&mut store, &mut |work| {
+        let mut info = serde_json::to_value(work.record.info()).unwrap();
+        info["priorities"] = json!([
+            {"id": "P3", "label": "Low"},
+            {"id": "P0", "label": "Critical"},
+            {"id": "P1", "label": "High"},
+            {"id": "P2", "label": "Medium"}
+        ]);
+        work.record.set_info(serde_json::from_value(info).unwrap());
+        Ok(())
+    })
+    .unwrap();
     let priority = listed_in(&store, TaskOrder::Priority);
     assert_eq!(priority, sorted_in(&store, TaskOrder::Priority));
     assert_eq!(priority[0], 2);
@@ -294,20 +280,19 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
 #[test]
 fn a_views_lazy_reads_are_its_collections() {
     let mut store = store_of(&page_document());
-    store
-        .change(&mut |work| {
-            let mut item: Task = serde_json::from_value(json!({
-                "id": "01a00000-0000-7000-8000-00000000000a",
-                "name": "an item",
-                "status": "todo",
-                "related": ["01a00000-0000-7000-8000-000000000001"]
-            }))
-            .unwrap();
-            item.set_collection(Collection::Inbox);
-            work.tasks().push(item);
-            Ok(())
-        })
+    change(&mut store, &mut |work| {
+        let mut item: Task = serde_json::from_value(json!({
+            "id": "01a00000-0000-7000-8000-00000000000a",
+            "name": "an item",
+            "status": "todo",
+            "related": ["01a00000-0000-7000-8000-000000000001"]
+        }))
         .unwrap();
+        item.set_collection(Collection::Inbox);
+        work.tasks().push(item);
+        Ok(())
+    })
+    .unwrap();
     let shared = crate::view::SharedStore::new(Box::new(store));
     let item = atm_common::TaskId::parse("01a00000-0000-7000-8000-00000000000a").unwrap();
     let tasks = shared.filtered_view(Collection::Tasks);
@@ -495,20 +480,19 @@ fn a_page_sidedb_cant_answer_exactly_is_none() {
     let ranked = || query(Some(TaskOrder::Priority), 0, None);
     assert!(answered(&store, &sprint(true)).is_some());
     assert!(answered(&store, &ready()).is_some());
-    store
-        .change(&mut |work| {
-            let task = work
-                .tasks()
-                .iter_mut()
-                .find(|t| t.id() == Some(&id(7)))
-                .unwrap();
-            let mut value = serde_json::to_value(&*task).unwrap();
-            value["sprint"] = json!("s1");
-            value["dependencies"] = json!(["abcd9999:01a00000-0000-7000-8000-000000000009"]);
-            *task = serde_json::from_value(value).unwrap();
-            Ok(())
-        })
-        .unwrap();
+    change(&mut store, &mut |work| {
+        let task = work
+            .tasks()
+            .iter_mut()
+            .find(|t| t.id() == Some(&id(7)))
+            .unwrap();
+        let mut value = serde_json::to_value(&*task).unwrap();
+        value["sprint"] = json!("s1");
+        value["dependencies"] = json!(["abcd9999:01a00000-0000-7000-8000-000000000009"]);
+        *task = serde_json::from_value(value).unwrap();
+        Ok(())
+    })
+    .unwrap();
     assert!(answered(&store, &sprint(true)).is_none());
     assert!(answered(&store, &ready()).is_none());
     assert!(answered(&store, &query(Some(TaskOrder::ReadyFirst), 0, None)).is_none());

@@ -163,8 +163,7 @@ pub fn renumber(project: &mut Project, id: &str, to: u64) {
     let id = tid(id);
     let key = project.task_key(project.store().get_task(&id).unwrap().unwrap());
     project
-        .store_mut()
-        .change(&mut |work| {
+        .change(|work| {
             for task in work.tasks() {
                 if task.id() == Some(&id) {
                     let mut stored = json!(task);
@@ -181,8 +180,7 @@ pub fn renumber(project: &mut Project, id: &str, to: u64) {
 /// Task `id` gone from the project's task file, as another branch's merge or a hand edit can leave it.
 pub fn drop_task(project: &mut Project, id: &str) {
     project
-        .store_mut()
-        .change(&mut |work| {
+        .change(|work| {
             let id = tid(id);
             work.tasks().retain(|t| t.id() != Some(&id));
             Ok(())

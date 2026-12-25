@@ -96,7 +96,13 @@ fn read_part(
         .chain(asked.creations.iter().filter_map(|t| t.id()))
         .map(|id| id.as_str().to_owned())
         .collect();
-    for item in tasks_with(db, ids)? {
+    let named = match asked.settings {
+        Some(settings) if derived_fields_move(settings)? => {
+            items_of(db, &Query::kind(schema::TASK))?
+        }
+        _ => tasks_with(db, ids)?,
+    };
+    for item in named {
         let (of, decoded) = decode_item(&item);
         if of == collection {
             items.put(item.id(), decoded);
@@ -149,6 +155,18 @@ fn read_part(
         after,
         others,
     })
+}
+
+fn derived_fields_move(settings: &SettingsUpdate) -> Result<bool> {
+    let before = Vocabulary::of_record(&settings.before)?;
+    let after = Vocabulary::of_record(&settings.after)?;
+    let ranks = |v: &Vocabulary| {
+        let order: Vec<_> = v.priorities.iter().map(|p| p.id.clone()).collect();
+        (order, v.default_priority.clone())
+    };
+    let kinds =
+        |v: &Vocabulary| -> Vec<_> { v.statuses.iter().map(|s| (s.id.clone(), s.kind)).collect() };
+    Ok(ranks(&before) != ranks(&after) || kinds(&before) != kinds(&after))
 }
 
 fn first_beat(task: &mut Task) {

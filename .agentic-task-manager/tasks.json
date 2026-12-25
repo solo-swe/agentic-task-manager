@@ -35351,7 +35351,7 @@
       "number": 1318,
       "name": "Lean commands i5b: Store::change removed, the stores write change sets",
       "type": "refactor",
-      "status": "todo",
+      "status": "in_progress",
       "description": "`Store::change` goes from the trait; `write_changes` is each store's own: the JSON store patches its files under its lock, the memory stores their records, the collection view forwards. `convert.rs`'s `carry_tasks` writes the change set that makes the carried record of the target's (`ChangeSet::making`). The stores' tests write change sets.\n\n## Tests\nThe store contract on change sets for each store; convert's merge and replace as before.",
       "priority": "P1",
       "labels": [
@@ -35372,7 +35372,7 @@
         "crates/atm-lib/src/convert.rs"
       ],
       "created_at": "2026-12-25T08:10:11Z",
-      "updated_at": "2026-12-25T08:10:11Z",
+      "updated_at": "2026-12-25T08:15:32Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35381,7 +35381,17 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-25T08:10:11Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T08:15:32Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T08:15:32Z"
+      }
     }
   ]
 }

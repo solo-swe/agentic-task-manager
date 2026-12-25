@@ -42,6 +42,44 @@ pub struct TaskRemoval {
     pub into_other: Option<Task>,
 }
 
+fn first_copies(record: &ProjectRecord) -> Vec<&Task> {
+    let mut seen = std::collections::HashSet::new();
+    record
+        .tasks()
+        .iter()
+        .filter(|t| t.id().is_some_and(|id| seen.insert(id)))
+        .collect()
+}
+
+fn departures(
+    from_before: &ProjectRecord,
+    from_after: &ProjectRecord,
+    other_before: &ProjectRecord,
+    other_after: &ProjectRecord,
+) -> Vec<(Task, Option<Task>)> {
+    let mut leaving: Vec<(usize, Task, Option<Task>)> = first_copies(from_before)
+        .into_iter()
+        .filter_map(|before| {
+            let id = before.id()?;
+            if from_after.task(id).is_some() {
+                return None;
+            }
+            let moved = other_after
+                .tasks()
+                .iter()
+                .position(|t| t.id() == Some(id))
+                .filter(|_| other_before.task(id).is_none());
+            let into = moved.map(|at| other_after.tasks()[at].clone());
+            Some((moved.unwrap_or(usize::MAX), before.clone(), into))
+        })
+        .collect();
+    leaving.sort_by_key(|(at, _, _)| *at);
+    leaving
+        .into_iter()
+        .map(|(_, before, into)| (before, into))
+        .collect()
+}
+
 fn put(updates: &mut Vec<TaskUpdate>, before: Task, after: Task) {
     if let Some(earlier) = updates
         .iter_mut()
@@ -100,6 +138,78 @@ impl TaskUpdate {
 }
 
 impl ChangeSet {
+    /// The change set that makes `after` of `before`, a project's settings and working tasks: each task in both that
+    /// changed is an update, one only in `after` is made, one only in `before` deleted.
+    #[must_use]
+    pub fn making(before: &ProjectRecord, after: &ProjectRecord) -> Self {
+        let no_archive = before.with_tasks(Vec::new());
+        Self::of_places(before, after, &no_archive, None)
+    }
+
+    /// The change set that makes what `work` holds of `record` and `archive`, the data it was given: as
+    /// [`Self::making`] for the working tasks, and when its archive changed, the archived tasks' updates, the tasks
+    /// moved between the two in the order they land, those deleted from it and its settings.
+    #[must_use]
+    pub fn of_work(record: &ProjectRecord, archive: &ProjectRecord, work: &ChangeData) -> Self {
+        Self::of_places(record, &work.record, archive, work.changed_archive())
+    }
+
+    fn of_places(
+        record: &ProjectRecord,
+        record_after: &ProjectRecord,
+        archive: &ProjectRecord,
+        archive_after: Option<&ProjectRecord>,
+    ) -> Self {
+        let mut changes = Self::default();
+        for before in first_copies(record) {
+            if let Some(after) = before.id().and_then(|id| record_after.task(id)) {
+                changes.update(before.clone(), after.clone());
+            }
+        }
+        let came_back = |id: &TaskId| {
+            archive.task(id).is_some() && archive_after.is_some_and(|a| a.task(id).is_none())
+        };
+        for after in first_copies(record_after) {
+            if let Some(id) = after.id()
+                && record.task(id).is_none()
+                && !came_back(id)
+            {
+                let mut made = after.clone();
+                if record_after.collection() != Collection::Tasks {
+                    made.set_collection(record_after.collection());
+                }
+                changes.create(made);
+            }
+        }
+        if record_after.collection() == Collection::Tasks {
+            changes.change_settings(
+                record.with_tasks(Vec::new()),
+                record_after.with_tasks(Vec::new()),
+            );
+        }
+        let no_archive = archive.with_tasks(Vec::new());
+        let archive_now = archive_after.unwrap_or(&no_archive);
+        for (before, moved) in departures(record, record_after, archive, archive_now) {
+            changes.remove(TaskPlace::Working, before, moved);
+        }
+        let Some(archive_after) = archive_after else {
+            return changes;
+        };
+        changes.change_archive_settings(
+            archive.with_tasks(Vec::new()),
+            archive_after.with_tasks(Vec::new()),
+        );
+        for before in first_copies(archive) {
+            if let Some(after) = before.id().and_then(|id| archive_after.task(id)) {
+                changes.update_archived(before.clone(), after.clone());
+            }
+        }
+        for (before, moved) in departures(archive, archive_after, record, record_after) {
+            changes.remove(TaskPlace::Archive, before, moved);
+        }
+        changes
+    }
+
     /// `before` becomes `after`; nothing when they are the same. A later update of the same task replaces the
     /// earlier one's after, keeping its before.
     pub fn update(&mut self, before: Task, after: Task) {
@@ -214,6 +324,14 @@ impl ChangeSet {
     /// # Errors
     /// As [`Self::apply_to`], an archived task too; a part that can't be put back, an archive that can't be read.
     pub fn apply_to_data(&self, data: &mut ChangeData) -> Result<()> {
+        if let Some(update) = self
+            .updates
+            .iter()
+            .chain(&self.archived)
+            .find(|u| u.before.collection() != u.after.collection())
+        {
+            return Err(crate::working::moved(update.before.collection()));
+        }
         check(&self.updates, &data.record)?;
         if self.touches_archive() {
             let archive = data.archive()?;

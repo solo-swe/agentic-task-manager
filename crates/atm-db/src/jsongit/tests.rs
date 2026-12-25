@@ -4,7 +4,7 @@ use serde_json::json;
 use super::{JsonGitStore, paths};
 use crate::Store;
 use crate::interface::Problems;
-use crate::test_support::outside_git;
+use crate::test_support::{change, outside_git};
 use atm_common::test_dir::TestDir;
 
 fn tid(id: &str) -> atm_common::TaskId {
@@ -168,12 +168,11 @@ fn each_working_copy_is_stamped_and_watched() {
 fn a_change_writes_what_changed_and_the_store_reads_it_again() {
     let (_dir, mut store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
     assert_eq!(store.list_tasks().unwrap().len(), 1);
-    store
-        .change(&mut |work| {
-            work.tasks().push(task(json!({"id": "T-2"})));
-            Ok(())
-        })
-        .unwrap();
+    change(&mut store, &mut |work| {
+        work.tasks().push(task(json!({"id": "T-2"})));
+        Ok(())
+    })
+    .unwrap();
     assert_eq!(store.list_tasks().unwrap().len(), 2);
     let text = std::fs::read_to_string(&store.paths().tasks).unwrap();
     assert_eq!(
@@ -187,7 +186,7 @@ fn a_change_writes_what_changed_and_the_store_reads_it_again() {
 }
 
 #[test]
-fn a_change_starts_from_the_file_as_it_is_under_the_lock() {
+fn a_change_set_applies_to_the_file_as_it_is_under_the_lock() {
     let (_dir, mut store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
     assert_eq!(store.list_tasks().unwrap().len(), 1, "the snapshot read");
     std::fs::write(
@@ -195,20 +194,13 @@ fn a_change_starts_from_the_file_as_it_is_under_the_lock() {
         "{\"tasks\": [{\"id\": \"T-1\"}, {\"id\": \"T-3\"}]}",
     )
     .unwrap();
-    let mut seen = Vec::new();
     store
-        .change(&mut |work| {
-            seen = work
-                .record
-                .tasks()
-                .iter()
-                .filter_map(|t| t.id().map(ToString::to_string))
-                .collect();
-            work.tasks().push(task(json!({"id": "T-2"})));
-            Ok(())
+        .write_changes(&mut || {
+            let mut changes = crate::ChangeSet::default();
+            changes.create(task(json!({"id": "T-2"})));
+            Ok(changes)
         })
         .unwrap();
-    assert_eq!(seen, ["T-1", "T-3"]);
     let ids: Vec<String> = store
         .list_tasks()
         .unwrap()
@@ -222,12 +214,11 @@ fn a_change_starts_from_the_file_as_it_is_under_the_lock() {
 fn changes_in_a_row_each_start_from_what_the_last_wrote() {
     let (_dir, mut store) = project_with("{\"tasks\": []}");
     for id in ["T-1", "T-2"] {
-        store
-            .change(&mut |work| {
-                work.tasks().push(task(json!({"id": id})));
-                Ok(())
-            })
-            .unwrap();
+        change(&mut store, &mut |work| {
+            work.tasks().push(task(json!({"id": id})));
+            Ok(())
+        })
+        .unwrap();
     }
     assert_eq!(store.list_tasks().unwrap().len(), 2);
     let written = std::fs::read_to_string(&store.paths().tasks).unwrap();
@@ -239,7 +230,7 @@ fn changes_in_a_row_each_start_from_what_the_last_wrote() {
         .unwrap()
         .modified()
         .unwrap();
-    store.change(&mut |_| Ok(())).unwrap();
+    change(&mut store, &mut |_| Ok(())).unwrap();
     assert_eq!(
         std::fs::read_to_string(&store.paths().tasks).unwrap(),
         written
@@ -260,12 +251,11 @@ fn tasks_json_never_holds_a_heartbeat() {
         "{\"tasks\": [{\"id\": \"T-1\", \"status\": \"todo\", \"heartbeat\": {\"at\": \"2026-05-01T07:00:00Z\", \"from\": \"watch\"}}]}",
     );
     let at = atm_common::Instant::parse("2026-05-01T08:00:00Z").unwrap();
-    store
-        .change(&mut |work| {
-            work.tasks()[0].start(at, Some(&atm_common::Actor::named("claude:a")));
-            Ok(())
-        })
-        .unwrap();
+    change(&mut store, &mut |work| {
+        work.tasks()[0].start(at, Some(&atm_common::Actor::named("claude:a")));
+        Ok(())
+    })
+    .unwrap();
     let written = std::fs::read_to_string(&store.paths().tasks).unwrap();
     assert!(written.contains("\"worker\""), "{written}");
     assert!(!written.contains("heartbeat"), "{written}");
@@ -274,14 +264,12 @@ fn tasks_json_never_holds_a_heartbeat() {
         .unwrap()
         .modified()
         .unwrap();
-    store
-        .change(&mut |work| {
-            let beat =
-                atm_common::task::Heartbeat::new(at, atm_common::task::HeartbeatSource::Command);
-            work.tasks()[0].beat(beat);
-            Ok(())
-        })
-        .unwrap();
+    change(&mut store, &mut |work| {
+        let beat = atm_common::task::Heartbeat::new(at, atm_common::task::HeartbeatSource::Command);
+        work.tasks()[0].beat(beat);
+        Ok(())
+    })
+    .unwrap();
     assert_eq!(
         std::fs::read_to_string(&store.paths().tasks).unwrap(),
         written
@@ -301,7 +289,7 @@ fn after_a_failed_change_the_store_reads_the_file_again() {
     let tasks = "{\"tasks\": [{\"id\": \"T-1\"}]}";
     let (_dir, mut store) = project_with(tasks);
     assert_eq!(store.list_tasks().unwrap().len(), 1);
-    let refused = store.change(&mut |work| {
+    let refused = change(&mut store, &mut |work| {
         work.tasks().push(task(json!({"id": "T-2"})));
         Err(atm_common::Error::failed("refused"))
     });
@@ -339,7 +327,7 @@ fn a_change_to_a_malformed_file_is_refused_and_writes_nothing() {
     let malformed = "{\"tasks\": [{\"id\": \"T-1\", \"dependencies\": 3}]}";
     let (_dir, mut store) = project_with(malformed);
     assert_eq!(store.problems().unwrap().tasks.len(), 1);
-    let refused = store.change(&mut |work| {
+    let refused = change(&mut store, &mut |work| {
         work.tasks().push(task(json!({"id": "T-2"})));
         Ok(())
     });
@@ -350,12 +338,11 @@ fn a_change_to_a_malformed_file_is_refused_and_writes_nothing() {
     );
     assert_eq!(store.list_tasks().unwrap().len(), 1);
     std::fs::write(&store.paths().tasks, "{\"tasks\": [{\"id\": \"T-1\"}]}").unwrap();
-    store
-        .change(&mut |work| {
-            work.tasks().push(task(json!({"id": "T-2"})));
-            Ok(())
-        })
-        .unwrap();
+    change(&mut store, &mut |work| {
+        work.tasks().push(task(json!({"id": "T-2"})));
+        Ok(())
+    })
+    .unwrap();
     assert_eq!(store.list_tasks().unwrap().len(), 2);
     assert_eq!(store.problems().unwrap(), Problems::default());
 }
@@ -363,7 +350,7 @@ fn a_change_to_a_malformed_file_is_refused_and_writes_nothing() {
 #[test]
 fn a_change_that_changes_nothing_leaves_the_file_as_it_was() {
     let (_dir, mut store) = project_with("{\"tasks\":[{\"id\":\"T-1\"}]}");
-    store.change(&mut |_| Ok(())).unwrap();
+    change(&mut store, &mut |_| Ok(())).unwrap();
     assert_eq!(
         std::fs::read_to_string(&store.paths().tasks).unwrap(),
         "{\"tasks\":[{\"id\":\"T-1\"}]}"
@@ -373,23 +360,21 @@ fn a_change_that_changes_nothing_leaves_the_file_as_it_was() {
 #[test]
 fn a_task_moves_into_the_archive_and_back() {
     let (_dir, mut store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
-    store
-        .change(&mut |work| {
-            let moving = std::mem::take(work.tasks());
-            work.moving_into_archive();
-            work.archive()?.tasks_mut().extend(moving);
-            Ok(())
-        })
-        .unwrap();
+    change(&mut store, &mut |work| {
+        let moving = std::mem::take(work.tasks());
+        work.moving_into_archive();
+        work.archive()?.tasks_mut().extend(moving);
+        Ok(())
+    })
+    .unwrap();
     assert!(store.get_task(&tid("T-1")).unwrap().is_none());
     assert!(store.get_archived_task(&tid("T-1")).unwrap().is_some());
-    store
-        .change(&mut |work| {
-            let back = std::mem::take(work.archive()?.tasks_mut());
-            work.tasks().extend(back);
-            Ok(())
-        })
-        .unwrap();
+    change(&mut store, &mut |work| {
+        let back = std::mem::take(work.archive()?.tasks_mut());
+        work.tasks().extend(back);
+        Ok(())
+    })
+    .unwrap();
     assert!(store.get_task(&tid("T-1")).unwrap().is_some());
     assert!(store.get_archived_task(&tid("T-1")).unwrap().is_none());
 }
@@ -446,14 +431,13 @@ fn the_inbox_collection_is_its_own_files() {
 fn the_inbox_items_are_read_from_and_written_to_their_own_file() {
     let (dir, mut store) = project_with(TASKS_WITH_KEY);
     assert_eq!(store.list_tasks().unwrap().len(), 0);
-    store
-        .change(&mut |work| {
-            work.tasks().push(task(
-                json!({"id": ITEM, "number": 1, "status": "created", "collection": "inbox"}),
-            ));
-            Ok(())
-        })
-        .unwrap();
+    change(&mut store, &mut |work| {
+        work.tasks().push(task(
+            json!({"id": ITEM, "number": 1, "status": "created", "collection": "inbox"}),
+        ));
+        Ok(())
+    })
+    .unwrap();
     let inbox = store.paths().of_collection(atm_common::Collection::Inbox);
     let written: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&inbox.tasks).unwrap()).unwrap();
@@ -485,22 +469,20 @@ fn an_inbox_file_of_the_old_shape_reads_as_empty_and_is_never_written_over() {
         problems[0].contains("atm db migrate rewrites it"),
         "{problems:?}"
     );
-    store
-        .change(&mut |work| {
-            work.tasks().push(task(
-                json!({"id": "01a29606-e8d7-74f6-b361-01bd5144f870", "number": 1}),
-            ));
-            Ok(())
-        })
-        .unwrap();
-    let error = store
-        .change(&mut |work| {
-            work.tasks().push(task(
-                json!({"id": ITEM, "number": 1, "collection": "inbox"}),
-            ));
-            Ok(())
-        })
-        .unwrap_err();
+    change(&mut store, &mut |work| {
+        work.tasks().push(task(
+            json!({"id": "01a29606-e8d7-74f6-b361-01bd5144f870", "number": 1}),
+        ));
+        Ok(())
+    })
+    .unwrap();
+    let error = change(&mut store, &mut |work| {
+        work.tasks().push(task(
+            json!({"id": ITEM, "number": 1, "collection": "inbox"}),
+        ));
+        Ok(())
+    })
+    .unwrap_err();
     assert!(
         error.to_string().contains("still the inbox's own file"),
         "{error}"
@@ -540,8 +522,7 @@ fn the_inbox_items_are_archived_in_their_own_archive() {
     let before = std::fs::read_to_string(&inbox).unwrap();
     std::fs::write(&inbox_archive, "[]").unwrap();
     let mut unarchivable = JsonGitStore::new(store.paths().clone());
-    let refusal = unarchivable
-        .change(&mut archive_it)
+    let refusal = change(&mut unarchivable, &mut archive_it)
         .unwrap_err()
         .to_string();
     assert!(refusal.contains("is not a valid archive"), "{refusal}");
@@ -555,7 +536,7 @@ fn the_inbox_items_are_archived_in_their_own_archive() {
         json!({"tasks": [{"id": ARCHIVED, "number": 7, "status": "injected"}]}).to_string(),
     )
     .unwrap();
-    store.change(&mut archive_it).unwrap();
+    change(&mut store, &mut archive_it).unwrap();
     let written: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&inbox_archive).unwrap()).unwrap();
     assert_eq!(

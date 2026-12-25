@@ -126,20 +126,13 @@ pub fn carry_tasks(
         })?;
         return Ok(counted(record.tasks()));
     }
-    let mut written = Vec::new();
-    target.change(&mut |work| {
-        let tasks = match carrying {
-            Carrying::Replace => record.tasks().to_vec(),
-            Carrying::Merge => merged(work.record.tasks(), record.tasks()),
-        };
-        work.record = match carrying {
-            Carrying::Replace => record.with_tasks(tasks),
-            Carrying::Merge => work.record.with_tasks(tasks),
-        };
-        written = work.record.tasks().to_vec();
-        Ok(())
-    })?;
-    Ok(counted(&written))
+    let held = target.record()?.clone();
+    let carried = match carrying {
+        Carrying::Replace => record.clone(),
+        Carrying::Merge => held.with_tasks(merged(held.tasks(), record.tasks())),
+    };
+    target.write_changes(&mut || Ok(ChangeSet::making(&held, &carried)))?;
+    Ok(counted(carried.tasks()))
 }
 
 fn counted(tasks: &[Task]) -> (usize, usize) {

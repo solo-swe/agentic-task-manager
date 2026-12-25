@@ -1,5 +1,6 @@
 use super::*;
 use crate::MemoryStore;
+use crate::test_support::change;
 use serde_json::{Map, Value, json};
 
 fn task(v: Value) -> Task {
@@ -123,14 +124,13 @@ fn a_write_through_a_view_keeps_the_other_collections_items() {
     let (mut tasks, mut inbox) = views_of(both());
     let mut again = inbox.shared().filtered_view(Collection::Inbox);
     assert_eq!(again.list_tasks().unwrap().len(), 1);
-    inbox
-        .change(&mut |work| {
-            assert_eq!(work.record.tasks().len(), 1, "only its own items");
-            work.tasks()
-                .push(task(json!({"id": "IN-2", "status": "created"})));
-            Ok(())
-        })
-        .unwrap();
+    change(&mut inbox, &mut |work| {
+        assert_eq!(work.record.tasks().len(), 1, "only its own items");
+        work.tasks()
+            .push(task(json!({"id": "IN-2", "status": "created"})));
+        Ok(())
+    })
+    .unwrap();
     assert_eq!(ids(&inbox.list_tasks().unwrap()), ["IN-1", "IN-2"]);
     let stored = inbox.shared().store();
     let added = stored.get_task(&tid("IN-2")).unwrap().unwrap();
@@ -148,14 +148,13 @@ fn a_write_through_a_view_keeps_the_other_collections_items() {
         2,
         "and again once refreshed"
     );
-    tasks
-        .change(&mut |work| {
-            work.tasks().retain(|t| t.id() != Some(&tid("T-2")));
-            work.tasks()
-                .push(task(json!({"id": "T-3", "status": "todo"})));
-            Ok(())
-        })
-        .unwrap();
+    change(&mut tasks, &mut |work| {
+        work.tasks().retain(|t| t.id() != Some(&tid("T-2")));
+        work.tasks()
+            .push(task(json!({"id": "T-3", "status": "todo"})));
+        Ok(())
+    })
+    .unwrap();
     assert_eq!(ids(&tasks.list_tasks().unwrap()), ["T-1", "T-3"]);
     assert_eq!(base_ids(&tasks), ["T-1", "T-3", "IN-1", "IN-2"]);
     let stored = tasks.shared().store();
@@ -197,61 +196,31 @@ fn a_change_set_through_a_view_is_its_stores_and_the_view_reads_it_after() {
 }
 
 #[test]
-fn a_view_refuses_what_its_collection_cant_do_and_writes_nothing() {
-    let (mut tasks, mut inbox) = views_of(both());
+fn a_view_refuses_a_task_moved_out_of_its_collection_and_writes_nothing() {
+    let (mut tasks, _) = views_of(both());
     let before = tasks.stamp();
-    let moved = tasks
-        .change(&mut |work| {
-            work.tasks()[0].set_collection(Collection::Inbox);
-            Ok(())
-        })
-        .unwrap_err();
+    let moved = change(&mut tasks, &mut |work| {
+        work.tasks()[0].set_collection(Collection::Inbox);
+        Ok(())
+    })
+    .unwrap_err();
     assert!(
         moved.to_string().contains("stays in its collection"),
         "{moved}"
     );
-    let settings = inbox
-        .change(&mut |work| {
-            work.record.set_archived_count(1);
-            work.record
-                .set_key(atm_common::ProjectKey::parse("NEW").unwrap(), &[]);
-            Ok(())
-        })
-        .unwrap_err();
-    assert_eq!(
-        settings.to_string(),
-        "the inbox collection has no settings of its own: change them on the tasks"
-    );
     assert_eq!(tasks.stamp(), before, "nothing written");
-    assert_eq!(tasks.record().unwrap().next_id(), Some(3));
-    inbox
-        .change(&mut |work| {
-            work.record.set_next_id(9);
-            work.record.set_archived_count(4);
-            Ok(())
-        })
-        .unwrap();
-    assert_eq!(tasks.shared().store().record().unwrap().next_id(), Some(9));
-    assert_eq!(
-        tasks.record().unwrap().next_id(),
-        Some(3),
-        "read before the inbox's write"
-    );
-    tasks.refresh();
-    assert_eq!(tasks.record().unwrap().next_id(), Some(9));
 }
 
 #[test]
 fn a_views_archive_holds_its_own_items_and_keeps_the_others() {
     let (tasks, mut inbox) = views_of(both());
-    inbox
-        .change(&mut |work| {
-            work.moving_into_archive();
-            let item = work.tasks().remove(0);
-            work.archive()?.tasks_mut().push(item);
-            Ok(())
-        })
-        .unwrap();
+    change(&mut inbox, &mut |work| {
+        work.moving_into_archive();
+        let item = work.tasks().remove(0);
+        work.archive()?.tasks_mut().push(item);
+        Ok(())
+    })
+    .unwrap();
     assert_eq!(ids(&inbox.list_tasks().unwrap()), Vec::<String>::new());
     assert_eq!(ids(&inbox.list_archived().unwrap()), ["IN-0", "IN-1"]);
     let stored = tasks.shared().store();

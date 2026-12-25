@@ -16,7 +16,7 @@ use crate::interface::{
 use crate::page_query::{TaskIdPage, TaskPageQuery};
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
-use crate::working::{ChangeData, collection_record};
+use crate::working::collection_record;
 
 /// A store its views share: the one store of a project's items.
 pub struct SharedStore {
@@ -180,21 +180,6 @@ impl Store for StoreView {
 
     fn stored_size(&self) -> StoredSize {
         self.base().stored_size()
-    }
-
-    fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
-        let collection = self.collection;
-        let done = self
-            .shared
-            .store
-            .borrow_mut()
-            .change(&mut |data: &mut ChangeData| {
-                let mut part = data.part(collection);
-                change(&mut part)?;
-                data.absorb(part, collection)
-            });
-        self.refresh();
-        done
     }
 
     fn write_changes(&mut self, changes: &mut dyn FnMut() -> Result<ChangeSet>) -> Result<()> {

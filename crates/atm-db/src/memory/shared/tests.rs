@@ -6,6 +6,7 @@ use serde_json::{Map, json};
 use super::SharedMemoryStore;
 use crate::MemoryStore;
 use crate::interface::Store;
+use crate::test_support::change;
 
 fn task(id: &str) -> Task {
     serde_json::from_value(json!({"id": id})).expect("a task")
@@ -16,12 +17,11 @@ fn shared() -> SharedMemoryStore {
 }
 
 fn add(store: &mut dyn Store, id: &str) {
-    store
-        .change(&mut |work| {
-            work.tasks().push(task(id));
-            Ok(())
-        })
-        .unwrap();
+    change(store, &mut |work| {
+        work.tasks().push(task(id));
+        Ok(())
+    })
+    .unwrap();
 }
 
 fn ids(store: &dyn Store) -> Vec<String> {
@@ -70,7 +70,7 @@ fn a_change_is_made_on_the_data_as_it_is_then_not_as_the_open_read_it() {
 fn a_refused_change_writes_nothing_and_says_why() {
     let data = shared();
     let mut open = data.open();
-    let refused = open.change(&mut |work| {
+    let refused = change(&mut *open, &mut |work| {
         work.tasks().push(task("T-2"));
         Err(atm_common::Error::Invalid("no".into()))
     });
