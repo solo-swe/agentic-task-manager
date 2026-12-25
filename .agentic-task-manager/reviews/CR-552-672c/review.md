@@ -3,13 +3,13 @@ format = 2
 id = "01a2af40-24d7-7300-b383-76a8f824672c"
 number = 552
 title = "Shortcuts 6c: Settings Keys, its refusals, x and Reset"
-status = "open"
+status = "approved"
 covers = ["ATM-1326"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "e762ac5e8ac0d60a7ee26bac7c47eee1dfc5a83f"
 created = 2026-12-25T22:09:06Z
-updated = 2026-12-25T22:09:06Z
+updated = 2026-12-25T22:29:05Z
 +++
 
 Shortcuts 6c: Settings ▸ Keys (`/settings/keys`), the last part of §3.8.
