@@ -98,7 +98,7 @@ import type { ActivityRange } from './insights';
 import type { ViewWindow } from './time-window';
 import type { Task } from './types';
 import type { ArchiveMode, ProjectStats, SyncStatus, TaskTallies } from '$generated/api';
-import { offeredValues } from './tally';
+import { archivedCountOf, offeredValues } from './tally';
 import { refView, taskLabel, type OtherProject, type RefView } from './keys';
 import type { ListGroupBy } from './list-groups';
 import type { ProjectSource } from './overview-data';
@@ -340,15 +340,8 @@ export class DashboardState {
   offered = $derived(offeredValues(this.tally, this.includeArchived));
   /** The project's components, as atm serves them with the vocabulary, in their order; tasks name them by ID (T-323) */
   components = $derived(this.vocab.components);
-  /** How many tasks are archived: meta.archived (written by atm archive), else as atm's tally counts the archive; none
-   * where no archive is kept (ATM-1216), whatever a project moved to sidedb still has in its meta */
-  archivedCount = $derived(
-    this.archiveMode === 'not_needed'
-      ? 0
-      : typeof this.meta?.archived === 'number'
-        ? this.meta.archived
-        : (this.tally?.archived.tasks ?? 0),
-  );
+  /** How many of the page's list are archived: its collection's own (lib/tally.ts archivedCountOf) */
+  archivedCount = $derived(archivedCountOf(this.archiveMode, this.collection, this.meta?.archived, this.tally));
 
   /** The other listed projects, for a reference to another project's task (ADR-007 §7): their tasks when the overview
    * has loaded them, by the id a reference names them by (their meta.id) */

@@ -3,6 +3,7 @@ import type { KindCounts, SprintTally, TaskTallies, TaskTally } from '$generated
 import { ACTIVE, BACKLOG } from '../../src/lib/filters';
 import type { SprintModel } from '../../src/lib/sprints';
 import {
+  archivedCountOf,
   facetCountsOf,
   matchingOf,
   firstCreated,
@@ -146,6 +147,34 @@ describe('facetCountsOf and matchingOf (ATM-1235)', () => {
     expect(matchingOf(counted, true)).toEqual({ matching: 5, of: 8 });
     expect(matchingOf(null, true)).toEqual({ matching: 0, of: 0 });
     expect(facetCountsOf(null, true, model).sprint).toEqual({ all: 0, values: new Map() });
+  });
+});
+
+describe('archivedCountOf (ATM-1270)', () => {
+  const archiving = (n: number): TaskTallies => ({ ...tally, archived: { ...tally.archived, tasks: n } });
+
+  it('the tasks’ meta.archived on the Tasks page, else their tally’s archive', () => {
+    expect(archivedCountOf('kept', 'tasks', 5, archiving(2))).toBe(5);
+    expect(archivedCountOf('kept', 'tasks', undefined, archiving(2))).toBe(2);
+    expect(archivedCountOf('kept', 'tasks', 'many', archiving(0))).toBe(0);
+    expect(archivedCountOf('kept', 'tasks', undefined, null)).toBe(0);
+  });
+
+  it('the inbox’s own items on the Inbox page, never the tasks’ meta.archived', () => {
+    for (const [tasksArchived, itemsArchived] of [
+      [0, 0],
+      [5, 0],
+      [0, 3],
+      [5, 3],
+    ]) {
+      expect(archivedCountOf('kept', 'inbox', tasksArchived, archiving(itemsArchived))).toBe(itemsArchived);
+    }
+    expect(archivedCountOf('kept', 'inbox', 5, null)).toBe(0);
+  });
+
+  it('none where no archive is kept', () => {
+    expect(archivedCountOf('not_needed', 'tasks', 5, archiving(2))).toBe(0);
+    expect(archivedCountOf('not_needed', 'inbox', 5, archiving(2))).toBe(0);
   });
 });
 

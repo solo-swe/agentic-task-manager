@@ -1279,6 +1279,16 @@ describe('the archive', () => {
     expect(s.archivedCount).toBe(7);
   });
 
+  it('on the Inbox page, the inbox’s archived items, never the tasks’ meta.archived (ATM-1270)', async () => {
+    f.loadTally.mockResolvedValue({ working: { tasks: 2 }, archived: { tasks: 1 } });
+    f.loadProject.mockResolvedValue(answered(loaded('One', { meta: { project: 'One', archived: 7 } })));
+    const s = new DashboardState();
+    await s.loader.load();
+    expect(s.archivedCount).toBe(7);
+    s.collection = 'inbox';
+    expect(s.archivedCount).toBe(1);
+  });
+
   it('a project that keeps none (sidedb, ATM-1216) counts none, whatever its meta says, and is never included', async () => {
     const s = new DashboardState();
     s.includeArchived = true;

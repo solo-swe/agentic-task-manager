@@ -1,4 +1,4 @@
-import type { FilterValues, SprintTally, TaskTallies } from '$generated/api';
+import type { ArchiveMode, FilterValues, SprintTally, TaskTallies } from '$generated/api';
 import { browserFetch, tallyUrl, type Fetch } from './api/http';
 import type { Collection } from './collections';
 import { ACTIVE, BACKLOG, FILTER_GROUPS, type FacetCounts, type FilterGroup } from './filters';
@@ -19,6 +19,21 @@ export async function loadTally(
   const resp = await fetchFn(query ? `${url}${url.includes('?') ? '&' : '?'}${query}` : url, { cache: 'no-store' });
   if (!resp.ok) throw new Error('HTTP ' + resp.status);
   return (await resp.json()) as TaskTallies;
+}
+
+/** How many of the page's list are archived (ATM-1270): none where no archive is kept (ATM-1216), whatever a project
+ * moved to sidedb still has in its meta; for the tasks, `metaArchived` (meta.archived, written by atm archive), else the
+ * archive as atm's tally counts it; for another collection (the inbox's items) its own tally's archive, as
+ * meta.archived counts only the tasks */
+export function archivedCountOf(
+  mode: ArchiveMode,
+  collection: Collection,
+  metaArchived: unknown,
+  tally: TaskTallies | null,
+): number {
+  if (mode === 'not_needed') return 0;
+  if (collection === 'tasks' && typeof metaArchived === 'number') return metaArchived;
+  return tally?.archived.tasks ?? 0;
 }
 
 /** When the project's first task was created, in ms: the working tasks', and the archive's too `withArchive`; none

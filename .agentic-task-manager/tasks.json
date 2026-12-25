@@ -32553,7 +32553,7 @@
       "number": 1270,
       "name": "The Inbox page's archived count is the inbox's own",
       "type": "bugfix",
-      "status": "todo",
+      "status": "in_progress",
       "description": "The Inbox page shows \"N archived\" (the filters' Include archived, `dashboard.archivedCount`) with N the count of the project's archived **tasks**, not of its archived inbox items.\n\n## Change\n- On the Inbox page the count is the inbox collection's archived items, and Include archived shows only when there is one; on the Tasks page it stays the tasks' count.\n- Where atm serves the count (the summary or the archive's answer), it serves it per collection.\n\n## Tests\nUnit tests of the count per collection (none archived, tasks only, items only, both), a component test of the filters on each page.",
       "priority": "P2",
       "labels": [
@@ -32570,7 +32570,7 @@
         "dashboard/tests/"
       ],
       "created_at": "2026-12-24T20:59:26Z",
-      "updated_at": "2026-12-24T20:59:26Z",
+      "updated_at": "2026-12-25T02:19:41Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32582,7 +32582,17 @@
       ],
       "from": [
         "IN-78"
-      ]
+      ],
+      "started_at": "2026-12-25T02:19:41Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T02:19:41Z"
+      }
     },
     {
       "id": "01a2a9e0-2b2f-77c3-b0f7-94993e57804a",
