@@ -33967,7 +33967,7 @@
       "number": 1305,
       "name": "Lean commands s: a task's sources found by index",
       "type": "bugfix",
-      "status": "todo",
+      "status": "in_progress",
       "description": "A task made from another lists it in its `sources`. `Store::tasks_naming` (a task's backlinks read without reading every task, ATM-1254) finds the tasks naming one by dependency, related or duplicate-of, never by source, so wherever atm builds views from it the task shows no *made into* for a task made from it: the lazy page of `atm task list` and the dashboard's board today, `task details` once it reads by key (ATM-1283).\n\n## Change\n- `tasks_naming` also gives the tasks whose sources name the task, in every store.\n- On sidedb, `sources` is no field of the task kind (it rides in the catch-all field), so it can't be indexed as it is: a schema version that makes it a field and indexes it, its existing values moved out of the catch-all when a database is upgraded, as the renumbering moves keys.\n\n## Tests\n- The store's: the tasks made from a task are among those naming it, a source that is an inbox item names no task.\n- The lazy list page and the whole list give the same *made into*.",
       "priority": "P1",
       "labels": [
@@ -33985,7 +33985,7 @@
         "crates/atm-db/src/memory.rs"
       ],
       "created_at": "2026-12-25T01:06:36Z",
-      "updated_at": "2026-12-25T01:06:36Z",
+      "updated_at": "2026-12-25T01:22:43Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33994,7 +33994,17 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-25T01:06:36Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T01:22:43Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T01:22:43Z"
+      }
     }
   ]
 }

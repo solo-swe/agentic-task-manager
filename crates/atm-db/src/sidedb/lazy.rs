@@ -68,6 +68,35 @@ pub(super) fn tasks_naming(db: &LoroSqliteDatabase, id: &TaskId) -> Result<Vec<T
             }
         }
     }
+    for item in made_from(db, id)? {
+        if !found.iter().any(|f| f.id() == item.id()) {
+            found.push(item);
+        }
+    }
     found.sort_by_key(sidedb::Item::id);
     Ok(tasks_of(&found))
+}
+
+fn made_from(db: &LoroSqliteDatabase, id: &TaskId) -> Result<Vec<sidedb::Item>> {
+    let Some(target) = items_of(db, &Query::kind(schema::TASK).eq("id", id.as_str()))?
+        .first()
+        .map(sidedb::Item::id)
+    else {
+        return Ok(Vec::new());
+    };
+    let holders: Vec<sidedb::ItemId> = db
+        .items()
+        .links(target, Some(schema::FROM), sidedb::Direction::Incoming)
+        .map_err(|e| failed(&e))?
+        .into_iter()
+        .map(|edge| edge.from)
+        .collect();
+    if holders.is_empty() {
+        return Ok(Vec::new());
+    }
+    db.items()
+        .show(&holders)
+        .map_err(|e| failed(&e))?
+        .map(|item| item.map_err(|e| failed(&e)))
+        .collect()
 }

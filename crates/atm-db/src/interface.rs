@@ -194,8 +194,9 @@ pub trait Store {
         None
     }
 
-    /// Its working tasks that name task `id` as a dependency, a related task or the one they duplicate (in its order),
-    /// for `id`'s backlinks, read without reading every task (ATM-1254); none for a store that reads them all.
+    /// Its working tasks that name task `id` as a dependency, a related task, the one they duplicate or one they were
+    /// made from (in its order), for `id`'s backlinks, read without reading every task (ATM-1254); none for a store that
+    /// reads them all.
     ///
     /// # Errors
     /// When the store can't be read.

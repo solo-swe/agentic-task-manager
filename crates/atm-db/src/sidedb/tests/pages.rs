@@ -44,7 +44,8 @@ fn page_document() -> Value {
                 "updated_at": "2026-12-13T09:00:00Z"})),
             task(5, "todo", json!({"priority": "P0", "related": ["01a00000-0000-7000-8000-000000000001"]})),
             task(6, "done", json!({"priority": "P2", "components": ["cli", "dashboard"],
-                "started_at": "2026-12-09T09:00:00Z", "completed_at": "2026-12-14T09:00:00Z"})),
+                "started_at": "2026-12-09T09:00:00Z", "completed_at": "2026-12-14T09:00:00Z",
+                "from": ["01a00000-0000-7000-8000-000000000002", "IN-3"]})),
             task(7, "todo", json!({"duplicate_of": "01a00000-0000-7000-8000-000000000001"})),
             task(8, "in_progress", json!({"priority": "P1", "labels": [],
                 "started_at": "2026-12-15T09:00:00Z"}))
@@ -216,7 +217,7 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
     assert!(store.loaded.get().is_none(), "the snapshot never read");
     assert_eq!(named_1, [5, 7]);
     assert_eq!(named_4, [3]);
-    assert_eq!(named_2, Vec::<u64>::new());
+    assert_eq!(named_2, [6], "made from it");
     assert_eq!(numbered_3, [3]);
     assert_eq!(numbered_none, Vec::<u64>::new());
     assert_eq!(numbered_huge, Vec::<u64>::new(), "past what sidedb keeps");

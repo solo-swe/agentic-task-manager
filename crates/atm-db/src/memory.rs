@@ -494,6 +494,10 @@ impl Store for MemoryStore {
             t.dependencies()
                 .chain(t.related())
                 .chain(t.duplicate_of())
+                .chain(t.sources().filter_map(|s| match s {
+                    atm_common::Source::Task(from) => Some(from),
+                    atm_common::Source::Item(_) => None,
+                }))
                 .any(|r| r == id)
         };
         self.derived.lazy.then(|| {
@@ -612,6 +616,36 @@ mod tests {
 
     fn record(v: Value) -> ProjectRecord {
         serde_json::from_value(v).expect("a record")
+    }
+
+    #[test]
+    fn read_lazily_a_task_is_named_by_every_link_and_found_by_its_number() {
+        let tasks = vec![
+            task(json!({"id": "T-1", "number": 1})),
+            task(json!({"id": "T-2", "number": 2, "dependencies": ["T-1"]})),
+            task(json!({"id": "T-3", "number": 3, "related": ["T-1"]})),
+            task(json!({"id": "T-4", "number": 4, "duplicate_of": "T-1"})),
+            task(json!({"id": "T-5", "number": 5, "from": ["T-1", "IN-2"]})),
+            task(json!({"id": "T-6", "number": 2, "from": ["IN-1"]})),
+        ];
+        let ids = |found: Option<Result<Vec<Task>>>| -> Vec<String> {
+            found
+                .unwrap()
+                .unwrap()
+                .iter()
+                .filter_map(|t| t.id().map(ToString::to_string))
+                .collect()
+        };
+        let store = MemoryStore::new(tasks.clone(), Vec::new(), &Map::new()).unwrap();
+        assert!(store.tasks_naming(&TaskId::parse("T-1").unwrap()).is_none());
+        assert!(store.tasks_numbered(2).is_none());
+        let lazily = store.reading_lazily();
+        assert_eq!(
+            ids(lazily.tasks_naming(&TaskId::parse("T-1").unwrap())),
+            ["T-2", "T-3", "T-4", "T-5"]
+        );
+        assert_eq!(ids(lazily.tasks_numbered(2)), ["T-2", "T-6"]);
+        assert_eq!(ids(lazily.tasks_numbered(9)), Vec::<String>::new());
     }
 
     #[test]

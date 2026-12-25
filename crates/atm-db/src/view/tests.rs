@@ -71,6 +71,31 @@ fn a_view_reads_its_collections_items_alone() {
 }
 
 #[test]
+fn a_views_lazy_reads_are_its_stores_of_its_own_items() {
+    let store = MemoryStore::new(
+        vec![
+            task(json!({"id": "T-1", "number": 1, "status": "todo"})),
+            task(json!({"id": "IN-1", "number": 1, "status": "created", "collection": "inbox", "related": ["T-1"]})),
+            task(json!({"id": "T-2", "number": 2, "status": "todo", "dependencies": ["T-1"]})),
+        ],
+        Vec::new(),
+        &Map::new(),
+    )
+    .unwrap()
+    .reading_lazily();
+    let (tasks, inbox) = views_of(store);
+    let found = |read: Option<Result<Vec<Task>>>| -> Vec<String> {
+        let read = read.unwrap().unwrap();
+        ids(&read.iter().collect::<Vec<_>>())
+    };
+    assert_eq!(found(tasks.tasks_numbered(1)), ["T-1"]);
+    assert_eq!(found(inbox.tasks_numbered(1)), ["IN-1"]);
+    assert_eq!(found(tasks.tasks_naming(&tid("T-1"))), ["T-2"]);
+    assert_eq!(found(inbox.tasks_naming(&tid("T-1"))), ["IN-1"]);
+    assert_eq!(found(tasks.read_tasks(&[tid("T-1"), tid("IN-1")])), ["T-1"]);
+}
+
+#[test]
 fn a_views_search_is_its_stores_of_its_own_items() {
     let store = MemoryStore::new(
         vec![
