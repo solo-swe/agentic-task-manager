@@ -18,7 +18,6 @@
   }: {
     task: Task;
     collection?: Collection;
-    /** The field the form opens with the focus in: the name, or the description (ATM-1269: the quick add's More…) */
     focus?: 'name' | 'description';
     refLabel: (id: string) => string;
     onsaved: () => void;

@@ -33,8 +33,7 @@
     dashboard.openDialog('quick-add');
   }
 
-  /** Add what is typed; with `more` (More…, ATM-1269), then open the new item's details in Edit mode */
-  async function add(more = false) {
+  async function add(openDetails = false) {
     const item = text.trim();
     if (!item || !project || adding) return;
     adding = true;
@@ -50,7 +49,7 @@
     text = '';
     problem = null;
     dashboard.closeDialog();
-    const id = more ? addedItemId(result.body) : null;
+    const id = openDetails ? addedItemId(result.body) : null;
     if (id) {
       dashboard.editOnOpen = id;
       navigate(addedItemAddress(currentAddress(), added, id));
