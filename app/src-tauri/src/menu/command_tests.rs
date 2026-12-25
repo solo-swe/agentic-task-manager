@@ -120,13 +120,14 @@ fn an_item_chosen_reaches_the_page_in_front_and_new_window_makes_one() {
     let (app, main) = app();
     let (channel, received) = listening();
     block_on(subscribe_menu(main, app.state(), channel)).expect("listening");
-    assert!(chosen(app.handle(), "show_kanban").is_continue());
+    assert!(chosen(app.handle(), "view:kanban").is_continue());
     assert_eq!(
         received.try_iter().collect::<Vec<_>>(),
-        [r#"{"kind":"show_kanban"}"#]
+        [r#"{"kind":"view","id":"kanban"}"#]
     );
     assert!(chosen(app.handle(), "copy").is_continue());
     assert!(chosen(app.handle(), "project:not an ID").is_continue());
+    assert!(chosen(app.handle(), "view:Not A Tab").is_continue());
     assert_eq!(received.try_iter().count(), 0);
     assert!(chosen(app.handle(), "new_window").is_continue());
     assert!(app.get_webview_window("window-1").is_some());

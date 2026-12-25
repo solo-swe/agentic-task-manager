@@ -37,12 +37,8 @@ pub enum MenuAction {
     QuickAdd,
     CopyLink,
     Find,
-    ShowGraph,
-    ShowKanban,
-    ShowList,
-    ShowAgents,
-    ShowProgress,
-    ShowProject,
+    /// A tab of the project's page, by its name (ATM-1320)
+    View(TabName),
     ToggleSidebar,
     ToggleFilters,
     ToggleArchived,
@@ -72,7 +68,7 @@ pub enum MenuAction {
 }
 
 /// The actions without an ID, every one of them (the tests check each has an item).
-pub const ACTIONS: [MenuAction; 34] = [
+pub const ACTIONS: [MenuAction; 28] = [
     MenuAction::About,
     MenuAction::CheckForUpdates,
     MenuAction::Settings,
@@ -83,12 +79,6 @@ pub const ACTIONS: [MenuAction; 34] = [
     MenuAction::QuickAdd,
     MenuAction::CopyLink,
     MenuAction::Find,
-    MenuAction::ShowGraph,
-    MenuAction::ShowKanban,
-    MenuAction::ShowList,
-    MenuAction::ShowAgents,
-    MenuAction::ShowProgress,
-    MenuAction::ShowProject,
     MenuAction::ToggleSidebar,
     MenuAction::ToggleFilters,
     MenuAction::ToggleArchived,
@@ -108,6 +98,77 @@ pub const ACTIONS: [MenuAction; 34] = [
     MenuAction::CompMd,
     MenuAction::Quit,
 ];
+
+/// A tab of a project's page as the page names it (`kanban`, `inbox`, …): 1 to 32 lowercase letters, digits, `-` and
+/// `_`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(try_from = "String", into = "String")]
+#[specta(transparent)]
+pub struct TabName(String);
+
+impl TabName {
+    /// Its text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for TabName {
+    type Error = String;
+
+    fn try_from(name: String) -> Result<Self, String> {
+        let fits = (1..=32).contains(&name.len())
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'));
+        if fits {
+            Ok(Self(name))
+        } else {
+            Err(format!("{name:?} isn't a tab's name"))
+        }
+    }
+}
+
+impl From<TabName> for String {
+    fn from(name: TabName) -> Self {
+        name.0
+    }
+}
+
+/// A tab of a project's page as the View menu lists it: its name, its label, and its number in the tab bar (1 to 9),
+/// none for a tab the bar doesn't show or past the ninth.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
+pub struct MenuTab {
+    pub tab: TabName,
+    pub label: String,
+    #[serde(default)]
+    pub number: Option<u8>,
+}
+
+fn tabs_kept<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<MenuTab>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum GivenTab {
+        Tab(MenuTab),
+        Other(serde::de::IgnoredAny),
+    }
+    let given = Vec::<GivenTab>::deserialize(deserializer)?;
+    let mut kept: Vec<MenuTab> = Vec::new();
+    for tab in given.into_iter().filter_map(|tab| match tab {
+        GivenTab::Tab(tab) => Some(tab),
+        GivenTab::Other(_) => None,
+    }) {
+        let number_free = tab.number.is_none_or(|n| {
+            (1..=9).contains(&n) && !kept.iter().any(|other| other.number == Some(n))
+        });
+        let known = kept.iter().any(|other| other.tab == tab.tab);
+        if number_free && !known && (1..=64).contains(&tab.label.chars().count()) {
+            kept.push(tab);
+        }
+    }
+    Ok(kept)
+}
 
 impl MenuAction {
     /// The menu item's ID: the action's name, with the project's or workspace's ID after a colon.
@@ -222,6 +283,11 @@ pub struct MenuState {
     pub workspace: Option<WorkspaceId>,
     /// The Features' Workspaces switch (ATM-964): off, the bar has no Workspaces menu
     pub workspaces: bool,
+    /// The project's tabs, the tab bar's first in its order (ATM-1320): the View menu's items, those numbered with their
+    /// key
+    #[serde(deserialize_with = "tabs_kept")]
+    #[specta(type = Vec<MenuTab>)]
+    pub tabs: Vec<MenuTab>,
 }
 
 /// The platforms whose conventions differ (§1a).
@@ -261,6 +327,13 @@ impl Platform {
 pub struct Places {
     pub workspaces: Vec<(WorkspaceId, String)>,
     pub projects: Vec<(ProjectId, String)>,
+}
+
+fn tab_key(platform: Platform, number: u8) -> String {
+    match platform {
+        Platform::Mac => format!("Alt+CmdOrCtrl+Digit{number}"),
+        Platform::Windows | Platform::Linux => format!("Shift+CmdOrCtrl+Digit{number}"),
+    }
 }
 
 fn item(action: MenuAction, label: &str, accelerator: Option<&str>) -> MenuEntry {
@@ -370,44 +443,22 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
             item(A::Find, "Find", Some("CmdOrCtrl+F")),
         ],
     ));
-    let mut view_menu = vec![
-        toggle(
-            A::ShowGraph,
-            "Graph",
-            Some("Alt+CmdOrCtrl+Digit1"),
-            view("graph"),
-        ),
-        toggle(
-            A::ShowKanban,
-            "Kanban",
-            Some("Alt+CmdOrCtrl+Digit2"),
-            view("kanban"),
-        ),
-        toggle(
-            A::ShowList,
-            "List",
-            Some("Alt+CmdOrCtrl+Digit3"),
-            view("list"),
-        ),
-        toggle(
-            A::ShowAgents,
-            "Agents",
-            Some("Alt+CmdOrCtrl+Digit4"),
-            view("agents"),
-        ),
-        toggle(
-            A::ShowProgress,
-            "Progress",
-            Some("Alt+CmdOrCtrl+Digit5"),
-            view("progress"),
-        ),
-        toggle(
-            A::ShowProject,
-            "Project",
-            Some("Alt+CmdOrCtrl+Digit6"),
-            view("project"),
-        ),
-        MenuEntry::Separator,
+    let mut view_menu: Vec<MenuEntry> = state
+        .tabs
+        .iter()
+        .map(|tab| {
+            toggle(
+                A::View(tab.tab.clone()),
+                &tab.label,
+                tab.number.map(|n| tab_key(platform, n)).as_deref(),
+                view(tab.tab.as_str()),
+            )
+        })
+        .collect();
+    if !view_menu.is_empty() {
+        view_menu.push(MenuEntry::Separator);
+    }
+    view_menu.extend([
         toggle(
             A::ToggleSidebar,
             "Show Sidebar",
@@ -428,7 +479,7 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
         ),
         MenuEntry::Separator,
         item(A::Reload, "Reload", Some("CmdOrCtrl+R")),
-    ];
+    ]);
     if mac {
         view_menu.extend([MenuEntry::Separator, system(SystemItem::Fullscreen)]);
     }

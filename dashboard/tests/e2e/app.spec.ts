@@ -52,7 +52,10 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
     await expect.poll(() => tasksServer.menuState?.view).toBe('kanban');
 
-    await tasksServer.chooseMenu({ kind: 'show_list' });
+    await expect
+      .poll(() => (tasksServer.menuState?.tabs as { tab: string; number: number | null }[] | undefined)?.[0])
+      .toEqual({ tab: 'kanban', label: 'Kanban', number: 1 });
+    await tasksServer.chooseMenu({ kind: 'view', id: 'list' });
     await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
     await expect.poll(() => tasksServer.menuState?.view).toBe('list');
 
@@ -163,8 +166,8 @@ test.describe('the dashboard in the atm app', () => {
       await expect(page.locator('#app-menus')).toHaveCount(0);
       await openView(page, 'list');
       await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
-      await page.keyboard.press('Control+Alt+Digit2');
-      await page.keyboard.press('Meta+Alt+Digit2');
+      await page.keyboard.press('Control+Shift+Digit1');
+      await page.keyboard.press('Meta+Alt+Digit1');
       await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
       const strip = (await page.locator('#app-sidebar-top').boundingBox())!;
       const sidebar = (await page.locator('#app-sidebar').boundingBox())!;
@@ -181,7 +184,9 @@ test.describe('the dashboard in the atm app', () => {
       await page.locator('#app-menus').getByRole('menuitem', { name: 'View' }).click();
       await page.getByRole('menuitemcheckbox', { name: /List/ }).click();
       await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
-      await page.keyboard.press('Control+Alt+Digit2');
+      await page.keyboard.press('Control+Alt+Digit1');
+      await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
+      await page.keyboard.press('Control+Shift+Digit1');
       await expect.poll(() => addressOf(page)).toMatch(/\/kanban(\?|$)/);
 
       tasksServer.windowShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: true };
@@ -196,10 +201,10 @@ test.describe('the dashboard in the atm app', () => {
       await page.mouse.click(top.x + top.width - 10, top.y + 10);
       expect(tasksServer.windowCalls).toEqual([]);
       await page.locator('#app-menus').getByRole('menuitem', { name: 'View' }).click();
-      await expect(page.getByRole('menuitemcheckbox', { name: /List/ })).toBeVisible();
-      await page.keyboard.press('Escape');
-      await page.keyboard.press('Control+Alt+Digit3');
+      await page.getByRole('menuitemcheckbox', { name: /List/ }).click();
       await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
+      await page.keyboard.press('Control+Shift+Digit1');
+      await expect.poll(() => addressOf(page)).toMatch(/\/kanban(\?|$)/);
     },
   );
 
@@ -407,9 +412,9 @@ test.describe('the dashboard in the atm app', () => {
     await expect(flake).toHaveAttribute('aria-pressed', 'true');
     await page.locator('#app-main').hover();
     await expect(flake).toBeVisible();
-    await tasksServer.chooseMenu({ kind: 'show_list' });
+    await tasksServer.chooseMenu({ kind: 'view', id: 'list' });
     await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/list`));
-    await tasksServer.chooseMenu({ kind: 'show_kanban' });
+    await tasksServer.chooseMenu({ kind: 'view', id: 'kanban' });
     await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
     await expect(tabs).toHaveCount(1);
     await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
@@ -451,7 +456,7 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#kanban .kanban-card')).toHaveCount(1);
     await expect(tabs).toHaveCount(before);
     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
-    await tasksServer.chooseMenu({ kind: 'show_project' });
+    await tasksServer.chooseMenu({ kind: 'view', id: 'project' });
     await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/project`));
     await expect(tabs).toHaveCount(before + 1);
     const overview = addressOf(page);
@@ -572,7 +577,7 @@ test.describe('the dashboard in the atm app', () => {
     const tabs = page.locator('[role="tab"][id^="app-tab-"]:not(#app-sidebar-projects *)');
     const titles = () => tabs.evaluateAll((all) => all.map((t) => t.textContent?.replace(/\s+/g, ' ').trim() ?? ''));
     await expect(tabs).toHaveCount(3);
-    await tasksServer.chooseMenu({ kind: 'show_kanban' });
+    await tasksServer.chooseMenu({ kind: 'view', id: 'kanban' });
     await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${id}/kanban`));
     const before = await titles();
     await tasksServer.chooseMenu({ kind: 'close_tab' });

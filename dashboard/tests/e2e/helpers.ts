@@ -2946,20 +2946,15 @@ export class TasksServer {
               label: 'View',
               windows: false,
               entries: [
-                {
-                  type: 'item',
-                  action: { kind: 'show_kanban' },
-                  label: 'Kanban',
-                  accelerator: 'Alt+CmdOrCtrl+Digit2',
-                  checked: false,
-                },
-                {
-                  type: 'item',
-                  action: { kind: 'show_list' },
-                  label: 'List',
-                  accelerator: 'Alt+CmdOrCtrl+Digit3',
-                  checked: false,
-                },
+                ...((this.menuState?.tabs ?? []) as { tab: string; label: string; number: number | null }[]).map(
+                  (tab) => ({
+                    type: 'item',
+                    action: { kind: 'view', id: tab.tab },
+                    label: tab.label,
+                    accelerator: tab.number === null ? null : `Shift+CmdOrCtrl+Digit${tab.number}`,
+                    checked: false,
+                  }),
+                ),
                 { type: 'separator' },
                 { type: 'item', action: { kind: 'reload' }, label: 'Reload', accelerator: null, checked: null },
               ],

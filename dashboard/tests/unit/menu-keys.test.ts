@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MenuAction, MenuDef } from '../../src/lib/api/menu';
-import { actionForKey, menuShortcuts, shortcutOf, type PressedKey } from '../../src/lib/menu-keys';
+import { actionForKey, menuShortcuts, shortcutOf, tabAliases, type PressedKey } from '../../src/lib/menu-keys';
 
 const act = (kind: string) => ({ kind }) as MenuAction;
 
@@ -75,7 +75,7 @@ describe('actionForKey (ATM-1024)', () => {
   const shortcuts = menuShortcuts(
     menus(
       ['close_tab', 'CmdOrCtrl+W'],
-      ['show_list', 'Alt+CmdOrCtrl+Digit3'],
+      ['toggle_filters', 'Shift+CmdOrCtrl+Digit3'],
       ['back', 'Alt+ArrowLeft'],
       ['next_tab', 'Ctrl+Tab'],
       ['previous_tab', 'Ctrl+Shift+Tab'],
@@ -87,7 +87,9 @@ describe('actionForKey (ATM-1024)', () => {
 
   it('the item pressed with exactly its modifiers', () => {
     expect(actionForKey(press('KeyW', { ctrlKey: true }), shortcuts, false)).toEqual(act('close_tab'));
-    expect(actionForKey(press('Digit3', { ctrlKey: true, altKey: true }), shortcuts, false)).toEqual(act('show_list'));
+    expect(actionForKey(press('Digit3', { ctrlKey: true, shiftKey: true }), shortcuts, false)).toEqual(
+      act('toggle_filters'),
+    );
     expect(actionForKey(press('ArrowLeft', { altKey: true }), shortcuts, false)).toEqual(act('back'));
     expect(actionForKey(press('F1'), shortcuts, false)).toEqual(act('help'));
     expect(actionForKey(press('Tab', { ctrlKey: true, shiftKey: true }), shortcuts, false)).toEqual(
@@ -133,5 +135,26 @@ describe('actionForKey (ATM-1024)', () => {
 
   it('nothing without shortcuts', () => {
     expect(actionForKey(press('KeyW', { ctrlKey: true }), [], false)).toBeNull();
+  });
+});
+
+describe('tabAliases (ATM-1320)', () => {
+  it('Ctrl+F4 closes the tab, Ctrl+PageDown and Ctrl+PageUp step, as the menus’ own items do', () => {
+    const own = menuShortcuts(
+      menus(['close_tab', 'CmdOrCtrl+W'], ['next_tab', 'Ctrl+Tab'], ['previous_tab', 'Ctrl+Shift+Tab']),
+    );
+    const all = [...own, ...tabAliases(own)];
+    expect(actionForKey(press('F4', { ctrlKey: true }), all, false)).toEqual(act('close_tab'));
+    expect(actionForKey(press('PageDown', { ctrlKey: true }), all, false)).toEqual(act('next_tab'));
+    expect(actionForKey(press('PageUp', { ctrlKey: true }), all, false)).toEqual(act('previous_tab'));
+    expect(actionForKey(press('PageDown', { ctrlKey: true, repeat: true }), all, false)).toEqual(act('next_tab'));
+    expect(actionForKey(press('F4'), all, false)).toBeNull();
+    expect(actionForKey(press('F4', { altKey: true }), all, false)).toBeNull();
+  });
+
+  it('none for an item the menus don’t have', () => {
+    const own = menuShortcuts(menus(['close_tab', 'CmdOrCtrl+W'], ['help', 'F1']));
+    expect(tabAliases(own).map((s) => [s.action.kind, s.code])).toEqual([['close_tab', 'F4']]);
+    expect(tabAliases([])).toEqual([]);
   });
 });

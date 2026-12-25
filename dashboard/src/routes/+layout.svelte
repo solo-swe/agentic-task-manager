@@ -155,7 +155,10 @@
   });
 
   $effect(() => {
-    if (inApp) void reportMenuState(menuStateOf(dashboard, featureOn(customization.value, 'workspaces')));
+    if (inApp)
+      void reportMenuState(
+        menuStateOf(dashboard, featureOn(customization.value, 'workspaces'), shownProjectTabs(customization.value)),
+      );
   });
 
   $effect(() => {

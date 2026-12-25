@@ -16,6 +16,7 @@ const SHOWN: MenuState = {
   archived: false,
   workspace: 'work',
   workspaces: true,
+  tabs: [{ tab: 'kanban', label: 'Kanban', number: 1 }],
 };
 
 afterEach(() => clearMocks());
@@ -25,6 +26,7 @@ describe('the app’s menus', () => {
     expect(shortcutLabel('CmdOrCtrl+Digit3')).toBe('Ctrl+3');
     expect(shortcutLabel('Alt+CmdOrCtrl+Comma')).toBe('Alt+Ctrl+,');
     expect(shortcutLabel('Alt+ArrowLeft')).toBe('Alt+←');
+    expect(shortcutLabel('Shift+CmdOrCtrl+Digit2')).toBe('Shift+Ctrl+2');
     expect(shortcutLabel(null)).toBe('');
   });
 

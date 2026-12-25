@@ -35638,7 +35638,7 @@
       "number": 1320,
       "name": "Shortcuts 2: a project's tabs by their number, per platform",
       "type": "feature",
-      "status": "todo",
+      "status": "in_progress",
       "description": "[The design](docs/keyboard-shortcuts-design.md) §3.2 and §3.7.\n\n⌥⌘1 to ⌥⌘9 on a Mac, and Ctrl+Shift+1 to Ctrl+Shift+9 on Windows and Linux, select the project's tabs in its tab bar's order (Settings ▸ Header and tabs), not the six fixed views. The View menu's items take their tab's number, or none. On Windows and Linux, add Ctrl+F4 (close the tab) and Ctrl+PageDown and Ctrl+PageUp (next and previous tab).\n\n## Tests\nThe menu tests per platform; an e2e spec switching tabs by key.",
       "priority": "P2",
       "labels": [
@@ -35653,7 +35653,7 @@
         "dashboard/src/lib/menu-keys.ts"
       ],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T09:51:14Z",
+      "updated_at": "2026-12-25T09:57:23Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35665,7 +35665,17 @@
       ],
       "components": [
         "dashboard"
-      ]
+      ],
+      "started_at": "2026-12-25T09:57:23Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T09:57:23Z"
+      }
     },
     {
       "id": "01a2ac97-e713-73f3-b370-4580d6c10f03",

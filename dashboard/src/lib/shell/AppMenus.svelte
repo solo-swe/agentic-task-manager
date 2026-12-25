@@ -3,7 +3,8 @@
   import { menuDefinition, shortcutLabel, type MenuDef, type MenuEntry } from '../api/menu';
   import { closeWindow, minimizeWindow, openWindow } from '../api/shell';
   import { runDrawnAction, runSystemItem, type WindowActions } from '../menu-actions';
-  import { actionForKey, menuShortcuts } from '../menu-keys';
+  import { actionForKey, menuShortcuts, tabAliases } from '../menu-keys';
+  import { customization } from '../customization.svelte';
   import { tabActions } from '../tab-actions';
 
   const tabs = tabActions();
@@ -28,11 +29,21 @@
 
   let menus = $state<MenuDef[]>([]);
   $effect(() => {
-    void [dashboard.tab, dashboard.filtersOpen, dashboard.includeArchived, dashboard.workspace, dashboard.route.page];
+    void [
+      dashboard.tab,
+      dashboard.filtersOpen,
+      dashboard.includeArchived,
+      dashboard.workspace,
+      dashboard.route.page,
+      customization.value,
+    ];
     void menuDefinition().then((defs) => (menus = defs));
   });
 
-  const shortcuts = $derived(menuShortcuts(menus));
+  const shortcuts = $derived.by(() => {
+    const own = menuShortcuts(menus);
+    return [...own, ...tabAliases(own)];
+  });
   function onkeydown(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing) return;
     const target = e.target instanceof Element ? e.target : null;

@@ -117,7 +117,10 @@ And:
 - **A project's tabs** are the row along the top of its page: **Kanban** at first, and whichever others you turn on in
   **Settings ▸ Header and tabs**, in your order (the views, below). With only one tab there is no tab bar: the page
   starts right under the header. A link to a tab you haven't turned on still opens it, at the end of the row, with
-  **Add to my tabs** beside it.
+  **Add to my tabs** beside it. ⌥⌘1 to ⌥⌘9 (Ctrl+Shift+1 to Ctrl+Shift+9 on Windows and Linux) go to the tabs in
+  their order; View lists them all.
+- **On Windows and Linux** Ctrl+F4 also closes a tab, and Ctrl+PageDown and Ctrl+PageUp step through them, as
+  Ctrl+Tab and Ctrl+Shift+Tab do.
 - **A tab's title** says its project and page, such as _ATM - Kanban_ or _All - Code Reviews_; a review or a document
   open in it names itself (_ATM - CR-134_).
 - **Each tab keeps its own history:** a link opens in the same tab, and Back and Forward (the arrows in the title bar,

@@ -1,12 +1,12 @@
 import { inApp } from './api/http';
-import type { MenuAction, MenuState, SystemItem } from './api/menu';
+import type { MenuAction, MenuState, MenuTab, SystemItem } from './api/menu';
 import { openUrl, reloadWindow } from './api/shell';
 import type { TabActions } from './tab-actions';
 import { back as goBack, currentAddress, forward as goForward } from './navigation';
 import { pluginInfo } from './plugin-info';
 import type { DialogId } from './dialogs';
 import type { SettingsSection } from './address';
-import type { ViewId } from './tabs';
+import { isView, PROJECT_TABS, VIEW_LABELS, type ViewId } from './tabs';
 
 /** CompMD's site, Help ▸ CompMD */
 export const COMPMD_URL = 'https://compmd.dev/';
@@ -67,15 +67,6 @@ export const pageActions: PageActions = {
   focusSearch: () => document.querySelector<HTMLInputElement>('#task-search')?.focus(),
 };
 
-const VIEWS: Partial<Record<MenuAction['kind'], ViewId>> = {
-  show_graph: 'graph',
-  show_kanban: 'kanban',
-  show_list: 'list',
-  show_agents: 'agents',
-  show_progress: 'progress',
-  show_project: 'project',
-};
-
 /** The deep link to the page shown: `atm://` and its address */
 export function pageLink(address: string = currentAddress()): string {
   return `atm:/${address}`;
@@ -88,12 +79,10 @@ export function runMenuAction(
   page: PageActions = pageActions,
   tabs?: TabActions,
 ): void {
-  const view = VIEWS[action.kind];
-  if (view) {
-    if (target.onProject) target.selectTab(view);
-    return;
-  }
   switch (action.kind) {
+    case 'view':
+      if (target.onProject && isView(action.id)) target.selectTab(action.id);
+      return;
     case 'about':
       target.openSettings('about');
       return;
@@ -220,9 +209,20 @@ export function runSystemItem(item: SystemItem, window: WindowActions): void {
   else if (item === 'minimize') void window.minimize();
 }
 
-/** What the menu shows checked for `target`, and whether it has the Workspaces menu (`workspaces`: the Workspaces
- * feature, ATM-964) */
-export function menuStateOf(target: MenuTarget, workspaces: boolean): MenuState {
+/** The View menu's items (ATM-1320, docs/keyboard-shortcuts-design.md §3.2): every view of a project, the tab bar's
+ * (`bar`, its order) first, each of the first nine numbered by its place there, then the others unnumbered */
+function menuTabs(bar: readonly string[]): MenuTab[] {
+  const shown = bar.filter(isView);
+  const others = PROJECT_TABS.filter((tab) => !shown.includes(tab));
+  return [
+    ...shown.map((tab, at) => ({ tab, label: VIEW_LABELS[tab], number: at < 9 ? at + 1 : null })),
+    ...others.map((tab) => ({ tab, label: VIEW_LABELS[tab], number: null })),
+  ];
+}
+
+/** What the menu shows checked for `target`, whether it has the Workspaces menu (`workspaces`: the Workspaces
+ * feature, ATM-964), and the View menu's tabs from the project's tab bar (`bar`, ATM-1320) */
+export function menuStateOf(target: MenuTarget, workspaces: boolean, bar: readonly string[]): MenuState {
   return {
     view: target.onProject ? target.tab : null,
     sidebar: target.withSidebar && target.sidebarOpen,
@@ -230,5 +230,6 @@ export function menuStateOf(target: MenuTarget, workspaces: boolean): MenuState 
     archived: target.includeArchived,
     workspace: target.workspace,
     workspaces,
+    tabs: menuTabs(bar),
   };
 }

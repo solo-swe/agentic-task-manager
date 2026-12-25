@@ -38,9 +38,39 @@ fn items(platform: Platform) -> Vec<(MenuAction, Option<String>)> {
     out
 }
 
+fn tab(name: &str) -> TabName {
+    TabName::try_from(name.to_owned()).expect("a tab's name")
+}
+
+const TEN_TABS: [&str; 10] = [
+    "kanban",
+    "list",
+    "graph",
+    "project",
+    "inbox",
+    "reviews",
+    "documents",
+    "timeline",
+    "progress",
+    "agents",
+];
+
+fn tabs_with_the_bar(names: &[&str], in_bar: usize) -> Vec<MenuTab> {
+    names
+        .iter()
+        .enumerate()
+        .map(|(at, name)| MenuTab {
+            tab: tab(name),
+            label: name.to_uppercase(),
+            number: (at < in_bar.min(9)).then(|| u8::try_from(at + 1).expect("at most 9")),
+        })
+        .collect()
+}
+
 fn with_workspaces() -> MenuState {
     MenuState {
         workspaces: true,
+        tabs: tabs_with_the_bar(&TEN_TABS, 10),
         ..MenuState::default()
     }
 }
@@ -187,7 +217,7 @@ fn every_shortcut_is_one_tauri_reads() {
     const MODIFIERS: [&str; 4] = ["CmdOrCtrl", "Ctrl", "Alt", "Shift"];
     let keys: Vec<String> = ('A'..='Z')
         .map(String::from)
-        .chain((1..=6).map(|n| format!("Digit{n}")))
+        .chain((1..=9).map(|n| format!("Digit{n}")))
         .chain(
             [
                 "Comma",
@@ -379,11 +409,132 @@ fn what_the_page_reports_is_checked() {
     assert_eq!(
         checked,
         vec![
-            MenuAction::ShowList,
+            MenuAction::View(tab("list")),
             MenuAction::ToggleArchived,
             MenuAction::Workspace(workspace("work"))
         ]
     );
+}
+
+#[test]
+fn the_view_menu_lists_every_tab_given_each_numbered_one_with_its_key_per_platform() {
+    let view_items =
+        |platform: Platform, tabs: Vec<MenuTab>| -> Vec<(MenuAction, String, Option<String>)> {
+            let state = MenuState {
+                tabs,
+                ..MenuState::default()
+            };
+            let menus = definition(platform, &state, &Places::default());
+            let view = menus.iter().find(|d| d.label == "View").expect("View");
+            view.entries
+                .iter()
+                .filter_map(|entry| match entry {
+                    MenuEntry::Item {
+                        action: action @ MenuAction::View(_),
+                        label,
+                        accelerator,
+                        ..
+                    } => Some((action.clone(), label.clone(), accelerator.clone())),
+                    _ => None,
+                })
+                .collect()
+        };
+    for (platform, modifiers) in [
+        (Platform::Mac, "Alt+CmdOrCtrl"),
+        (Platform::Windows, "Shift+CmdOrCtrl"),
+        (Platform::Linux, "Shift+CmdOrCtrl"),
+    ] {
+        let items = view_items(platform, tabs_with_the_bar(&TEN_TABS, 10));
+        assert_eq!(items.len(), 10, "{platform:?}");
+        for (at, (action, label, key)) in items.iter().enumerate() {
+            assert_eq!(*action, MenuAction::View(tab(TEN_TABS[at])), "{platform:?}");
+            assert_eq!(*label, TEN_TABS[at].to_uppercase(), "{platform:?}");
+            let wanted = (at < 9).then(|| format!("{modifiers}+Digit{}", at + 1));
+            assert_eq!(*key, wanted, "{platform:?}: the tab at {at}");
+        }
+        let keys = |tabs| {
+            view_items(platform, tabs)
+                .into_iter()
+                .map(|(a, _, k)| (a, k))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            keys(tabs_with_the_bar(&["inbox", "kanban", "list"], 2)),
+            vec![
+                (
+                    MenuAction::View(tab("inbox")),
+                    Some(format!("{modifiers}+Digit1"))
+                ),
+                (
+                    MenuAction::View(tab("kanban")),
+                    Some(format!("{modifiers}+Digit2"))
+                ),
+                (MenuAction::View(tab("list")), None),
+            ],
+            "{platform:?}: the bar's tabs numbered, a tab outside it listed without a key"
+        );
+        assert!(
+            view_items(platform, Vec::new()).is_empty(),
+            "{platform:?}: no tabs, no items"
+        );
+    }
+}
+
+#[test]
+fn reported_tabs_that_cant_be_one_are_left_out_and_the_rest_kept() {
+    let read = |tabs: &str| {
+        serde_json::from_str::<MenuState>(&format!(r#"{{"tabs": {tabs}}}"#))
+            .expect("a menu state")
+            .tabs
+    };
+    let long = "x".repeat(65);
+    assert_eq!(
+        read(&format!(
+            r#"[{{"tab": "kanban", "label": "Kanban", "number": 1}}, {{"tab": "../x", "label": "X"}},
+                {{"tab": "Inbox", "label": "Inbox"}}, {{"tab": "list"}}, 3,
+                {{"tab": "graph", "label": ""}}, {{"tab": "agents", "label": "{long}"}},
+                {{"tab": "progress", "label": "Progress", "number": 0}},
+                {{"tab": "timeline", "label": "Timeline", "number": 10}},
+                {{"tab": "documents", "label": "Documents", "number": 1}},
+                {{"tab": "kanban", "label": "Kanban again"}},
+                {{"tab": "reviews", "label": "Code Reviews"}},
+                {{"tab": "inbox", "label": "Inbox", "number": 2}}]"#
+        )),
+        vec![
+            MenuTab {
+                tab: tab("kanban"),
+                label: "Kanban".into(),
+                number: Some(1)
+            },
+            MenuTab {
+                tab: tab("reviews"),
+                label: "Code Reviews".into(),
+                number: None
+            },
+            MenuTab {
+                tab: tab("inbox"),
+                label: "Inbox".into(),
+                number: Some(2)
+            },
+        ],
+        "a bad name, no or an empty or long label, a number not 1 to 9 or taken, a tab twice: left out"
+    );
+    assert_eq!(
+        serde_json::from_str::<MenuState>("{}")
+            .expect("a menu state")
+            .tabs,
+        []
+    );
+}
+
+#[test]
+fn a_tabs_name_is_lowercase_letters_digits_and_dashes_up_to_32() {
+    for name in ["kanban", "a", "my-tab_2", &"x".repeat(32)] {
+        assert!(TabName::try_from(name.to_owned()).is_ok(), "{name}");
+    }
+    for name in ["", "Kanban", "../x", "a b", "tab.x", &"x".repeat(33)] {
+        assert!(TabName::try_from(name.to_owned()).is_err(), "{name:?}");
+    }
 }
 
 #[test]
@@ -410,6 +561,7 @@ fn an_items_id_is_its_action() {
     for action in ACTIONS.iter().cloned().chain([
         MenuAction::Project(project("abcd1234")),
         MenuAction::Workspace(workspace("w.x-1_2")),
+        MenuAction::View(tab("kanban")),
     ]) {
         assert_eq!(
             MenuAction::from_id(&action.id()),

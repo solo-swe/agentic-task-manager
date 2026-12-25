@@ -14,12 +14,6 @@ export type MenuAction =
         | 'quick_add'
         | 'copy_link'
         | 'find'
-        | 'show_graph'
-        | 'show_kanban'
-        | 'show_list'
-        | 'show_agents'
-        | 'show_progress'
-        | 'show_project'
         | 'toggle_sidebar'
         | 'toggle_filters'
         | 'toggle_archived'
@@ -39,7 +33,16 @@ export type MenuAction =
         | 'compmd'
         | 'quit';
     }
-  | { kind: 'project' | 'workspace'; id: string };
+  | { kind: 'project' | 'workspace'; id: string }
+  | { kind: 'view'; id: string };
+
+/** A tab of a project's page as the View menu lists it (the app's `MenuTab`, ATM-1320): its number in the tab bar,
+ * 1 to 9, or none */
+export interface MenuTab {
+  tab: string;
+  label: string;
+  number: number | null;
+}
 
 /** What the menu shows checked for this window (the app's `MenuState`) */
 export interface MenuState {
@@ -50,6 +53,8 @@ export interface MenuState {
   workspace: string | null;
   /** The Features' Workspaces switch (ATM-964): off, the bar has no Workspaces menu */
   workspaces: boolean;
+  /** The project's tabs, the tab bar's first in its order: the View menu's items (ATM-1320) */
+  tabs: MenuTab[];
 }
 
 /** One of the system's own items, which the page carries out where it draws the menus */

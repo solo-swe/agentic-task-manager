@@ -14,7 +14,7 @@ import {
   type WindowActions,
 } from '../../src/lib/menu-actions';
 import { pluginInfo } from '../../src/lib/plugin-info';
-import type { ViewId } from '../../src/lib/tabs';
+import { PROJECT_TABS, type ViewId } from '../../src/lib/tabs';
 
 const fakes = vi.hoisted(() => ({ inApp: false, address: '/projects/abc/kanban', did: [] as string[] }));
 vi.mock('../../src/lib/api/http', () => ({
@@ -91,8 +91,9 @@ describe('the app’s menu on the page (T-512)', () => {
     run({ kind: 'quick_add' });
     run({ kind: 'whats_new' });
     run({ kind: 'check_for_updates' });
-    run({ kind: 'show_list' });
-    run({ kind: 'show_graph' });
+    run({ kind: 'view', id: 'list' });
+    run({ kind: 'view', id: 'inbox' });
+    run({ kind: 'view', id: 'not-a-view' });
     run({ kind: 'toggle_archived' });
     run({ kind: 'overview' });
     run({ kind: 'project', id: 'abc' });
@@ -105,7 +106,7 @@ describe('the app’s menu on the page (T-512)', () => {
       'whats new',
       'update true',
       'tab list',
-      'tab graph',
+      'tab inbox',
       'archived true',
       'project null',
       'project abc',
@@ -180,7 +181,8 @@ describe('the app’s menu on the page (T-512)', () => {
   it('switches views only on a project’s page; without tabs their items do nothing; Show Sidebar toggles it', () => {
     const t = target(false);
     const p = page();
-    for (const kind of ['show_kanban', 'close_tab', 'next_tab', 'quit'] as const) runMenuAction({ kind }, t, p);
+    for (const kind of ['close_tab', 'next_tab', 'quit'] as const) runMenuAction({ kind }, t, p);
+    runMenuAction({ kind: 'view', id: 'kanban' }, t, p);
     expect([...t.did, ...p.did]).toEqual([]);
     runMenuAction({ kind: 'toggle_sidebar' }, t, p);
     expect(t.did).toEqual(['sidebar']);
@@ -190,7 +192,7 @@ describe('the app’s menu on the page (T-512)', () => {
     const t = target(true, false);
     runMenuAction({ kind: 'toggle_sidebar' }, t, page());
     expect(t.did).toEqual([]);
-    expect(menuStateOf(t, true).sidebar).toBe(false);
+    expect(menuStateOf(t, true, []).sidebar).toBe(false);
   });
 
   it('in the menus the page draws, Quit and New Window are the window’s, the system’s items the webview’s', () => {
@@ -204,7 +206,7 @@ describe('the app’s menu on the page (T-512)', () => {
     const t = target();
     runDrawnAction({ kind: 'quit' }, t, window, page());
     runDrawnAction({ kind: 'new_window' }, t, window, page());
-    runDrawnAction({ kind: 'show_list' }, t, window, page());
+    runDrawnAction({ kind: 'view', id: 'list' }, t, window, page());
     for (const item of ['copy', 'select_all', 'minimize', 'services'] as const) runSystemItem(item, window);
     expect(did).toEqual(['close', 'open /', 'exec copy', 'exec selectAll', 'minimize']);
     expect(t.did).toEqual(['tab list']);
@@ -237,16 +239,40 @@ describe('the app’s menu on the page (T-512)', () => {
   });
 
   it('reports what the menu shows checked', () => {
-    expect(menuStateOf(target(), true)).toEqual({
+    expect(menuStateOf(target(), true, ['kanban'])).toEqual({
       view: 'kanban',
       sidebar: true,
       filters: false,
       archived: false,
       workspace: 'work',
       workspaces: true,
+      tabs: expect.any(Array),
     });
-    expect(menuStateOf(target(false), true).view).toBeNull();
-    expect(menuStateOf(target(), false).workspaces).toBe(false);
+    expect(menuStateOf(target(false), true, []).view).toBeNull();
+    expect(menuStateOf(target(), false, []).workspaces).toBe(false);
+  });
+
+  it('the View menu’s tabs: the bar’s first in its order, numbered; then every other view, unnumbered (ATM-1320)', () => {
+    const tabs = menuStateOf(target(), true, ['inbox', 'kanban', 'not-a-view', 'graph']).tabs;
+    expect(tabs.slice(0, 3)).toEqual([
+      { tab: 'inbox', label: 'Inbox', number: 1 },
+      { tab: 'kanban', label: 'Kanban', number: 2 },
+      { tab: 'graph', label: 'Dependencies', number: 3 },
+    ]);
+    expect(tabs.slice(3).map((t) => [t.tab, t.number])).toEqual([
+      ['list', null],
+      ['project', null],
+      ['reviews', null],
+      ['documents', null],
+      ['timeline', null],
+      ['progress', null],
+      ['agents', null],
+    ]);
+    const none = menuStateOf(target(), true, []).tabs;
+    expect(none.map((t) => t.tab)).toEqual(PROJECT_TABS);
+    expect(none.every((t) => t.number === null)).toBe(true);
+    const all = menuStateOf(target(), true, [...PROJECT_TABS]).tabs;
+    expect(all.map((t) => t.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, null]);
   });
 });
 

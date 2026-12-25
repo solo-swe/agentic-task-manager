@@ -64,6 +64,21 @@ export function menuShortcuts(menus: readonly MenuDef[]): MenuShortcut[] {
   return found;
 }
 
+const TAB_ALIASES: { code: string; kind: MenuAction['kind'] }[] = [
+  { code: 'F4', kind: 'close_tab' },
+  { code: 'PageDown', kind: 'next_tab' },
+  { code: 'PageUp', kind: 'previous_tab' },
+];
+
+/** Windows' and Linux's other keys for the tab items, beside the menus' own (docs/keyboard-shortcuts-design.md §3.7):
+ * Ctrl+F4 closes the tab, Ctrl+PageDown and Ctrl+PageUp step through them; each only for an item `shortcuts` has */
+export function tabAliases(shortcuts: readonly MenuShortcut[]): MenuShortcut[] {
+  return TAB_ALIASES.flatMap(({ code, kind }) => {
+    const item = shortcuts.find((s) => s.action.kind === kind);
+    return item ? [{ code, ctrl: true, alt: false, shift: false, meta: false, action: item.action }] : [];
+  });
+}
+
 const REPEATING = new Set<MenuAction['kind']>(['next_tab', 'previous_tab', 'back', 'forward']);
 
 function fieldEdits(shortcut: MenuShortcut): boolean {
