@@ -35163,7 +35163,7 @@
       "number": 1315,
       "name": "Lean commands i4b: removes and archive moves in the change set, for delete, archive and unarchive",
       "type": "refactor",
-      "status": "todo",
+      "status": "in_progress",
       "description": "ADR-021 §1's **remove** an item and **move** an item between the working tasks and the archive, in `atm_db::ChangeSet`, applied by both stores (the JSON one under its lock; sidedb in its batch, which keeps no archive, so a move there is refused as today). Then `delete.rs`, `archive.rs` and `archive/unarchive.rs` emit them instead of changing the whole record. Archived tasks' updates come first, in i4a.\n\n## Tests\nThe store contract: a remove and a move written, a changed-since item refusing the set; the rules' unit tests: items in, removes and moves out.\n",
       "priority": "P1",
       "labels": [
@@ -35182,7 +35182,7 @@
         "crates/atm-lib/src/archive/unarchive.rs"
       ],
       "created_at": "2026-12-25T07:32:11Z",
-      "updated_at": "2026-12-25T07:43:47Z",
+      "updated_at": "2026-12-25T07:54:19Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35191,7 +35191,17 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-25T07:32:11Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T07:54:19Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T07:54:19Z"
+      }
     },
     {
       "id": "01a2ac27-ca83-7326-bd22-11c18a74ec21",

@@ -6,7 +6,9 @@ use sidedb::{Database, Items, LoroSqliteDatabase, Query, Scalar};
 
 use super::record::{ProjectItems, RecordContext, decode_item, link_lines};
 use super::{failed, schema, write_lines};
-use crate::change_set::{ChangeSet, SettingsUpdate, TaskUpdate, changed_since, settings_changed};
+use crate::change_set::{
+    ChangeSet, SettingsUpdate, TaskRemoval, TaskUpdate, changed_since, gone_since, settings_changed,
+};
 
 pub(super) fn write(db: &LoroSqliteDatabase, changes: &ChangeSet) -> Result<()> {
     let mut parts = Vec::new();
@@ -17,6 +19,11 @@ pub(super) fn write(db: &LoroSqliteDatabase, changes: &ChangeSet) -> Result<()> 
                 .iter()
                 .filter(|u| u.before.collection() == collection)
                 .collect(),
+            removals: changes
+                .removals()
+                .iter()
+                .filter(|r| r.before.collection() == collection)
+                .collect(),
             creations: changes
                 .creations()
                 .iter()
@@ -26,7 +33,11 @@ pub(super) fn write(db: &LoroSqliteDatabase, changes: &ChangeSet) -> Result<()> 
                 .settings()
                 .filter(|s| s.before.collection() == collection),
         };
-        if !asked.updates.is_empty() || !asked.creations.is_empty() || asked.settings.is_some() {
+        if !asked.updates.is_empty()
+            || !asked.removals.is_empty()
+            || !asked.creations.is_empty()
+            || asked.settings.is_some()
+        {
             parts.push(read_part(db, collection, &asked)?);
         }
     }
@@ -38,6 +49,7 @@ pub(super) fn write(db: &LoroSqliteDatabase, changes: &ChangeSet) -> Result<()> 
 
 struct CollectionChanges<'a> {
     updates: Vec<&'a TaskUpdate>,
+    removals: Vec<&'a TaskRemoval>,
     creations: Vec<&'a Task>,
     settings: Option<&'a SettingsUpdate>,
 }
@@ -80,6 +92,7 @@ fn read_part(
     let ids = updates
         .iter()
         .filter_map(|u| u.id())
+        .chain(asked.removals.iter().filter_map(|r| r.before.id()))
         .chain(asked.creations.iter().filter_map(|t| t.id()))
         .map(|id| id.as_str().to_owned())
         .collect();
@@ -114,6 +127,13 @@ fn read_part(
             *task = as_stored(&update.after);
             first_beat(task);
         }
+    }
+    for removal in &asked.removals {
+        let id = removal.before.id();
+        if id.and_then(|id| stored.task(id)) != Some(&as_stored(&removal.before)) {
+            return Err(gone_since(removal));
+        }
+        after.tasks_mut().retain(|t| t.id() != id);
     }
     after
         .tasks_mut()

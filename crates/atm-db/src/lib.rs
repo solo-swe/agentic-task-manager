@@ -43,7 +43,7 @@ pub mod watch_store;
 pub mod working;
 pub mod workspace_store;
 
-pub use change_set::{ChangeSet, TaskUpdate};
+pub use change_set::{ChangeSet, TaskPlace, TaskRemoval, TaskUpdate};
 pub use customization_store::{
     CustomizationStore, FileCustomizationStore, MemoryCustomizationStore,
 };

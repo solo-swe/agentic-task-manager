@@ -461,6 +461,10 @@ impl Store for JsonGitStore {
         Ok(self.archive()?.iter().collect())
     }
 
+    fn archive_record(&self) -> Result<ProjectRecord> {
+        merged_archive(&self.paths)
+    }
+
     fn working_copy(&self) -> Option<&std::path::Path> {
         Some(&self.paths.root)
     }

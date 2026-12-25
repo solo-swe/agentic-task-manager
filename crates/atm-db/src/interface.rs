@@ -48,6 +48,18 @@ pub trait Store {
     /// When the archive exists but can't be read.
     fn list_archived(&self) -> Result<Vec<&Task>>;
 
+    /// The archive as it is kept: its own settings and the archived tasks. A store that keeps none of its settings
+    /// answers with no settings.
+    ///
+    /// # Errors
+    /// When the archive exists but can't be read.
+    fn archive_record(&self) -> Result<ProjectRecord> {
+        Ok(ProjectRecord::of(
+            atm_common::ProjectInfo::default(),
+            self.list_archived()?.into_iter().cloned().collect(),
+        ))
+    }
+
     /// The folder the project's files are in (its working copy), when the store has one.
     fn working_copy(&self) -> Option<&Path>;
 

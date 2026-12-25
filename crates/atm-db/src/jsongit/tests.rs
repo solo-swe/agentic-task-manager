@@ -394,6 +394,39 @@ fn a_task_moves_into_the_archive_and_back() {
     assert!(store.get_archived_task(&tid("T-1")).unwrap().is_none());
 }
 
+#[test]
+fn a_change_set_moves_a_task_into_the_archive_with_its_settings_and_back() {
+    use crate::TaskPlace::{Archive, Working};
+    let (_dir, mut store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
+    let one = store.get_task(&tid("T-1")).unwrap().unwrap().clone();
+    let kept = store.archive_record().unwrap();
+    assert_eq!(kept.tasks(), []);
+    let stamped: atm_common::ProjectRecord = serde_json::from_value(
+        json!({"meta": {"archived_at": "2026-05-01T00:00:00Z"}, "tasks": []}),
+    )
+    .unwrap();
+    store
+        .write_changes(&mut || {
+            let mut changes = crate::ChangeSet::default();
+            changes.remove(Working, one.clone(), Some(one.clone()));
+            changes.change_archive_settings(kept.with_tasks(Vec::new()), stamped.clone());
+            Ok(changes)
+        })
+        .unwrap();
+    assert!(store.get_task(&tid("T-1")).unwrap().is_none());
+    let archive = store.archive_record().unwrap();
+    assert_eq!(archive, stamped.with_tasks(vec![one.clone()]));
+    store
+        .write_changes(&mut || {
+            let mut changes = crate::ChangeSet::default();
+            changes.remove(Archive, one.clone(), Some(one.clone()));
+            Ok(changes)
+        })
+        .unwrap();
+    assert!(store.get_task(&tid("T-1")).unwrap().is_some());
+    assert!(store.get_archived_task(&tid("T-1")).unwrap().is_none());
+}
+
 const TASKS_WITH_KEY: &str = r#"{"meta": {"format": 2, "key": "ATM"}, "tasks": []}"#;
 
 const ITEM: &str = "01a29606-e8d7-74f6-b361-01bd5144f87c";

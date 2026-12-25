@@ -161,6 +161,11 @@ impl Store for StoreView {
         Ok(self.archived()?.iter().collect())
     }
 
+    fn archive_record(&self) -> Result<ProjectRecord> {
+        let tasks = self.archived()?.to_vec();
+        Ok(self.base().archive_record()?.with_tasks(tasks))
+    }
+
     fn working_copy(&self) -> Option<&Path> {
         self.working_copy.as_deref()
     }

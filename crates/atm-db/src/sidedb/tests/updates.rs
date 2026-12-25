@@ -263,6 +263,39 @@ fn a_change_set_updating_an_archived_task_is_refused_and_writes_nothing() {
 }
 
 #[test]
+fn a_removal_deletes_its_task_one_stale_or_into_an_archive_is_refused_and_writes_nothing() {
+    use crate::TaskPlace::Working;
+    let mut store = store_of(&document());
+    let held = read_again(&store);
+    let task = store.record().unwrap().tasks()[0].clone();
+    let id = task.id().unwrap().clone();
+    let mut stale = task.clone();
+    stale.set_name("as it was once");
+    for (before, into) in [(task.clone(), Some(task.clone())), (stale, None)] {
+        let refused = store.write_changes(&mut || {
+            let mut changes = crate::ChangeSet::default();
+            changes.remove(Working, before.clone(), into.clone());
+            Ok(changes)
+        });
+        assert!(refused.is_err());
+        assert_eq!(read_again(&store), held);
+    }
+    store
+        .write_changes(&mut || {
+            let mut changes = crate::ChangeSet::default();
+            changes.remove(Working, task.clone(), None);
+            Ok(changes)
+        })
+        .unwrap();
+    assert!(store.get_task(&id).unwrap().is_none());
+    assert_eq!(store.record().unwrap().tasks().len(), held_tasks(&held) - 1);
+}
+
+fn held_tasks(document: &serde_json::Value) -> usize {
+    document["tasks"].as_array().map_or(0, Vec::len)
+}
+
+#[test]
 fn an_inbox_items_change_set_writes_it_as_the_inboxs() {
     let mut whole = store_of(&document());
     let mut lean = store_of(&document());

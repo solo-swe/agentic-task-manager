@@ -204,20 +204,21 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
             sizes: store.stored_size(),
         });
     }
-    let (moved, duplicates_dropped, kept) = project.change(|work: &mut ChangeData| {
-        let record = work.record.clone();
-        let mut archive = work.archive()?.clone();
-        let ArchivePlan {
-            moving,
-            dropped,
-            kept,
-        } = plan_archive(&record, &mut archive, request, before, now)?;
-        let ids: Vec<Option<TaskId>> = moving.iter().map(id_of).collect();
-        if !moving.is_empty() || !dropped.is_empty() {
-            write_archive(work, archive, moving, now)?;
-        }
-        Ok((ids, dropped, kept))
-    })?;
+    let (moved, duplicates_dropped, kept) =
+        crate::changes::change_every_task(project, |work: &mut ChangeData| {
+            let record = work.record.clone();
+            let mut archive = work.archive()?.clone();
+            let ArchivePlan {
+                moving,
+                dropped,
+                kept,
+            } = plan_archive(&record, &mut archive, request, before, now)?;
+            let ids: Vec<Option<TaskId>> = moving.iter().map(id_of).collect();
+            if !moving.is_empty() || !dropped.is_empty() {
+                write_archive(work, archive, moving, now)?;
+            }
+            Ok((ids, dropped, kept))
+        })?;
     Ok(ArchiveReport {
         moved,
         duplicates_dropped,

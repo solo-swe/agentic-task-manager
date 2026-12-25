@@ -78,7 +78,7 @@ pub fn delete_tasks(project: &mut Project, ids: &[TaskId], force: bool) -> Resul
     let foreign = foreign_dependents(project, &ids)?;
     let by = project.review_actor();
     let now = project.now();
-    project.change(|work: &mut ChangeData| {
+    crate::changes::change_every_task(project, |work: &mut ChangeData| {
         let archive = work.archive()?.clone();
         let live: Vec<Task> = work.tasks().clone();
         let found = ProjectTasks {

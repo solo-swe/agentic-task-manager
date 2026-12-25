@@ -9,8 +9,37 @@ use crate::working::ChangeData;
 pub struct ChangeSet {
     updates: Vec<TaskUpdate>,
     archived: Vec<TaskUpdate>,
+    removals: Vec<TaskRemoval>,
     creations: Vec<Task>,
     settings: Option<SettingsUpdate>,
+    archive_settings: Option<SettingsUpdate>,
+}
+
+/// Where a task is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskPlace {
+    Working,
+    Archive,
+}
+
+impl TaskPlace {
+    /// The place a task moves to from this one.
+    #[must_use]
+    pub fn other(self) -> Self {
+        match self {
+            Self::Working => Self::Archive,
+            Self::Archive => Self::Working,
+        }
+    }
+}
+
+/// A task taken out of its place: its value there, which the store checks it still holds, and what it becomes in the
+/// other place when it moves there; none when it is deleted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskRemoval {
+    pub before: Task,
+    pub from: TaskPlace,
+    pub into_other: Option<Task>,
 }
 
 fn put(updates: &mut Vec<TaskUpdate>, before: Task, after: Task) {
@@ -99,10 +128,55 @@ impl ChangeSet {
         }
     }
 
+    /// The archive's own settings `before` become `after` (each a record without its tasks), as
+    /// [`Self::change_settings`] does for the project's.
+    pub fn change_archive_settings(&mut self, before: ProjectRecord, after: ProjectRecord) {
+        let before = self
+            .archive_settings
+            .take()
+            .map_or(before, |earlier| earlier.before);
+        if before != after {
+            self.archive_settings = Some(SettingsUpdate { before, after });
+        }
+    }
+
+    /// The archive's settings it changes, if it does.
+    #[must_use]
+    pub fn archive_settings(&self) -> Option<&SettingsUpdate> {
+        self.archive_settings.as_ref()
+    }
+
     /// The updates, in order.
     #[must_use]
     pub fn updates(&self) -> &[TaskUpdate] {
         &self.updates
+    }
+
+    /// `before` leaves `from`: into the other place as `into_other`, or deleted without one. A store that keeps no
+    /// archive refuses a change set taking a task into or out of one.
+    pub fn remove(&mut self, from: TaskPlace, before: Task, into_other: Option<Task>) {
+        self.removals.push(TaskRemoval {
+            before,
+            from,
+            into_other,
+        });
+    }
+
+    /// The tasks taken out of their place, in order.
+    #[must_use]
+    pub fn removals(&self) -> &[TaskRemoval] {
+        &self.removals
+    }
+
+    /// Whether it takes a task into or out of the archive, or changes one there.
+    #[must_use]
+    pub fn touches_archive(&self) -> bool {
+        !self.archived.is_empty()
+            || self.archive_settings.is_some()
+            || self
+                .removals
+                .iter()
+                .any(|r| r.from == TaskPlace::Archive || r.into_other.is_some())
     }
 
     /// The archived tasks' updates, in order.
@@ -128,8 +202,10 @@ impl ChangeSet {
     pub fn is_empty(&self) -> bool {
         self.updates.is_empty()
             && self.archived.is_empty()
+            && self.removals.is_empty()
             && self.creations.is_empty()
             && self.settings.is_none()
+            && self.archive_settings.is_none()
     }
 
     /// Apply it to `data`, which holds every collection in full: the updates in place, the archived tasks' in its
@@ -139,12 +215,52 @@ impl ChangeSet {
     /// As [`Self::apply_to`], an archived task too; a part that can't be put back, an archive that can't be read.
     pub fn apply_to_data(&self, data: &mut ChangeData) -> Result<()> {
         check(&self.updates, &data.record)?;
-        if !self.archived.is_empty() {
-            check(&self.archived, data.archive()?)?;
+        if self.touches_archive() {
+            let archive = data.archive()?;
+            check(&self.archived, archive)?;
+            if let Some(settings) = &self.archive_settings
+                && archive.with_tasks(Vec::new()) != settings.before
+            {
+                return Err(settings_changed());
+            }
+        }
+        for removal in &self.removals {
+            let held = match removal.before.id() {
+                Some(id) => place(data, removal.from)?.task(id).cloned(),
+                None => None,
+            };
+            if held.as_ref() != Some(&removal.before) {
+                return Err(gone_since(removal));
+            }
+            if let Some(moved) = &removal.into_other
+                && let Some(id) = moved.id()
+                && place(data, removal.from.other())?.task(id).is_some()
+            {
+                return Err(gone_since(removal));
+            }
         }
         replace(&self.updates, &mut data.record);
         if !self.archived.is_empty() {
             replace(&self.archived, data.archive()?);
+        }
+        for removal in &self.removals {
+            let id = removal.before.id();
+            place(data, removal.from)?
+                .tasks_mut()
+                .retain(|t| t.id() != id);
+            if let Some(moved) = &removal.into_other {
+                place(data, removal.from.other())?
+                    .tasks_mut()
+                    .push(moved.clone());
+                if removal.from == TaskPlace::Working {
+                    data.moving_into_archive();
+                }
+            }
+        }
+        if let Some(settings) = &self.archive_settings {
+            let archive = data.archive()?;
+            let tasks = std::mem::take(archive.tasks_mut());
+            *archive = settings.after.with_tasks(tasks);
         }
         for collection in Collection::ALL {
             let of = self.made_in(collection);
@@ -162,6 +278,7 @@ impl ChangeSet {
         Self {
             updates: Vec::new(),
             archived: Vec::new(),
+            removals: Vec::new(),
             creations: self
                 .creations
                 .iter()
@@ -172,6 +289,7 @@ impl ChangeSet {
                 .settings
                 .clone()
                 .filter(|s| s.before.collection() == collection),
+            archive_settings: None,
         }
     }
 
@@ -205,6 +323,26 @@ impl ChangeSet {
     }
 }
 
+fn place(data: &mut ChangeData, place: TaskPlace) -> Result<&mut ProjectRecord> {
+    match place {
+        TaskPlace::Working => Ok(&mut data.record),
+        TaskPlace::Archive => data.archive(),
+    }
+}
+
+/// The refusal of a removal whose task changed or moved since it was read.
+#[must_use]
+pub fn gone_since(removal: &TaskRemoval) -> Error {
+    changed_task(&removal.before)
+}
+
+fn changed_task(task: &Task) -> Error {
+    let id = task.id().map_or_else(String::new, ToString::to_string);
+    Error::Conflict(format!(
+        "{id} changed while this command ran: run it again to work on it as it is now"
+    ))
+}
+
 /// The refusal of a settings update whose settings changed since they were read.
 #[must_use]
 pub fn settings_changed() -> Error {
@@ -214,10 +352,7 @@ pub fn settings_changed() -> Error {
 /// The refusal of an update whose task changed since it was read.
 #[must_use]
 pub fn changed_since(update: &TaskUpdate) -> Error {
-    let id = update.id().map_or_else(String::new, ToString::to_string);
-    Error::Conflict(format!(
-        "{id} changed while this command ran: run it again to work on it as it is now"
-    ))
+    changed_task(&update.before)
 }
 
 #[cfg(test)]

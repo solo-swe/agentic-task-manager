@@ -120,3 +120,62 @@ fn the_change_set_holds_the_touched_tasks_that_changed_each_from_its_value_in_th
     assert_eq!(json!(updates[0].before)["name"], "T-1");
     assert_eq!(json!(updates[0].after)["name"], "renamed");
 }
+
+fn removals(changes: &atm_db::ChangeSet) -> Vec<(String, atm_db::TaskPlace, bool)> {
+    changes
+        .removals()
+        .iter()
+        .map(|r| {
+            let id = r.before.id().map(ToString::to_string).unwrap_or_default();
+            (id, r.from, r.into_other.is_some())
+        })
+        .collect()
+}
+
+#[test]
+fn a_task_gone_from_its_place_is_removed_and_one_in_the_other_place_moved_in_the_order_it_lands() {
+    use atm_db::TaskPlace::{Archive, Working};
+    let p = crate::changes::test_support::project_with(
+        &json!([
+            task("T-1", "todo"),
+            task("T-2", "done"),
+            task("T-3", "todo")
+        ]),
+        &json!([
+            task("T-7", "done"),
+            task("T-8", "done"),
+            task("T-9", "done"),
+            task("T-9", "todo")
+        ]),
+        &json!({}),
+        &json!({}),
+        "claude:a",
+        "main",
+    );
+    let scope = TaskScope::every_task(&p).unwrap();
+    let mut work = scope.change_data(CoordinationRecord::default());
+    let take = |tasks: &mut Vec<atm_common::Task>, id: &str| {
+        let at = tasks.iter().position(|t| t.id() == Some(&tid(id))).unwrap();
+        tasks.remove(at)
+    };
+    take(work.tasks(), "T-1");
+    let archived = take(work.tasks(), "T-2");
+    let archive = work.archive().unwrap();
+    archive.tasks_mut().push(archived);
+    let eight = take(archive.tasks_mut(), "T-8");
+    let seven = take(archive.tasks_mut(), "T-7");
+    archive.tasks_mut().retain(|t| t.id() != Some(&tid("T-9")));
+    work.tasks().extend([eight, seven]);
+    let changes = scope.changes_of(&work);
+    assert_eq!(
+        removals(&changes),
+        [
+            ("T-2".into(), Working, true),
+            ("T-1".into(), Working, false),
+            ("T-8".into(), Archive, true),
+            ("T-7".into(), Archive, true),
+            ("T-9".into(), Archive, false),
+        ]
+    );
+    assert!(changes.updates().is_empty() && changes.archived_updates().is_empty());
+}

@@ -669,7 +669,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
                     let _t = phase("sidedb changes: the rule's change set");
                     changes()?
                 };
-                if !set.archived_updates().is_empty() {
+                if set.touches_archive() {
                     return Err(Error::failed(NO_ARCHIVE));
                 }
                 updates::write(db, &set)

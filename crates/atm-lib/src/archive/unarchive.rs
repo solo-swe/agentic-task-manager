@@ -40,7 +40,7 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[TaskId]) -> Result<Unarchiv
     let mut seen = HashSet::new();
     let ids: Vec<TaskId> = ids.iter().filter(|id| seen.insert(*id)).cloned().collect();
     let now = project.now();
-    let moves_back = project.change(|work: &mut ChangeData| {
+    let moves_back = crate::changes::change_every_task(project, |work: &mut ChangeData| {
         let mut archive = work.archive()?.clone();
         drop_duplicates(&work.record, &mut archive);
         let found = |id: &TaskId| {
