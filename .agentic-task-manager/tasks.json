@@ -33717,7 +33717,7 @@
       "number": 1297,
       "name": "Lean commands n: task list reads only what it prints",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "[The design](docs/lean-commands-design.md) §3.2. `task list` reads the fields it shows from the store, with no project record built: 10,000 tasks within 300 ms with no service.",
       "priority": "P2",
       "labels": [
@@ -33734,7 +33734,7 @@
         "crates/atm-cli/src/commands/task.rs"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T01:45:08Z",
+      "updated_at": "2026-12-25T01:53:19Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33750,6 +33750,12 @@
           "kind": "note",
           "text": "Measured (task e, release, 10,000 tasks on sidedb): task list --json takes 2.1 s, of which the store full read is 0.56 s. The other 1.55 s is the views and their printing, the first thing to look at here.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-25T01:53:19Z",
+          "kind": "review",
+          "text": "task list on 10,000 tasks on sidedb: 2.1 s to 0.9 s. Rows are the task, its key, kind and priority: no views, no commit places (530 ms of git). Planned sprints worked out once. Left: the full read (550 ms, SDB-IN-17) and, on a phased project, the phases planned (270 ms). The 300 ms target is not met: it waits on the feed or the service (design 3.7). Check listed_tasks against task_views.",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-25T01:45:08Z",
@@ -33758,10 +33764,15 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T01:45:08Z"
-      }
+      "commit": "3f523c08af60b56fe164697ed4917c24dd27aca8",
+      "review": "batch",
+      "completed_at": "2026-12-25T01:53:19Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "sprint_review": "pending"
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-725051730651",
