@@ -4,7 +4,7 @@ use sidedb::{Database, Items, LoroSqliteDatabase, Query, Scalar};
 
 use super::record::{ProjectItems, RecordContext, decode_item, link_lines};
 use super::{failed, schema, write_lines};
-use crate::change_set::{ChangeSet, TaskUpdate, changed_since};
+use crate::change_set::{ChangeSet, SettingsUpdate, TaskUpdate, changed_since, settings_changed};
 
 const SETTINGS: [&str; 4] = [
     schema::PROJECT,
@@ -16,19 +16,35 @@ const SETTINGS: [&str; 4] = [
 pub(super) fn write(db: &LoroSqliteDatabase, changes: &ChangeSet) -> Result<()> {
     let mut parts = Vec::new();
     for collection in Collection::ALL {
-        let updates: Vec<&TaskUpdate> = changes
-            .updates()
-            .iter()
-            .filter(|u| u.before.collection() == collection)
-            .collect();
-        if !updates.is_empty() {
-            parts.push(read_part(db, collection, &updates)?);
+        let asked = CollectionChanges {
+            updates: changes
+                .updates()
+                .iter()
+                .filter(|u| u.before.collection() == collection)
+                .collect(),
+            creations: changes
+                .creations()
+                .iter()
+                .filter(|t| t.collection() == collection)
+                .collect(),
+            settings: changes
+                .settings()
+                .filter(|s| s.before.collection() == collection),
+        };
+        if !asked.updates.is_empty() || !asked.creations.is_empty() || asked.settings.is_some() {
+            parts.push(read_part(db, collection, &asked)?);
         }
     }
     for part in &parts {
         part.write(db)?;
     }
     Ok(())
+}
+
+struct CollectionChanges<'a> {
+    updates: Vec<&'a TaskUpdate>,
+    creations: Vec<&'a Task>,
+    settings: Option<&'a SettingsUpdate>,
 }
 
 struct Part {
@@ -61,8 +77,9 @@ fn tasks_with(db: &LoroSqliteDatabase, ids: Vec<String>) -> Result<Vec<sidedb::I
 fn read_part(
     db: &LoroSqliteDatabase,
     collection: Collection,
-    updates: &[&TaskUpdate],
+    asked: &CollectionChanges,
 ) -> Result<Part> {
+    let updates = &asked.updates;
     let _reading = phase("sidedb changes: the items they name read");
     let mut items = ProjectItems::default();
     let mut tasks_settings = ProjectItems::default();
@@ -79,7 +96,9 @@ fn read_part(
     }
     let ids = updates
         .iter()
-        .filter_map(|u| u.id().map(|id| id.as_str().to_owned()))
+        .filter_map(|u| u.id())
+        .chain(asked.creations.iter().filter_map(|t| t.id()))
+        .map(|id| id.as_str().to_owned())
         .collect();
     for item in tasks_with(db, ids)? {
         let (of, decoded) = decode_item(&item);
@@ -97,6 +116,19 @@ fn read_part(
         stored = ProjectRecord::of(info, stored.tasks().to_vec());
     }
     let mut after = stored.clone();
+    for task in &asked.creations {
+        if let Some(id) = task.id().filter(|id| stored.task(id).is_some()) {
+            return Err(atm_common::Error::Conflict(format!(
+                "{id} was made while this command ran: run it again"
+            )));
+        }
+    }
+    if let Some(settings) = asked.settings {
+        if stored.with_tasks(Vec::new()) != settings.before {
+            return Err(settings_changed());
+        }
+        after = settings.after.with_tasks(after.tasks().to_vec());
+    }
     for update in updates {
         let before = as_stored(&update.before);
         let held = update.id().and_then(|id| stored.task(id));
@@ -108,6 +140,9 @@ fn read_part(
             first_beat(task);
         }
     }
+    after
+        .tasks_mut()
+        .extend(asked.creations.iter().map(|t| as_stored(t)));
     let mut others = ProjectItems::default();
     for item in tasks_with(db, linked(&after, &items))? {
         let (_, decoded) = decode_item(&item);

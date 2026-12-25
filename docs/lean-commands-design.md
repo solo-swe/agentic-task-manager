@@ -49,6 +49,16 @@ over every task (`project status`, the lists) is still refused, and so is every 
 rewrites `tasks.json` whole and would lose what it can't read. `task note` and `task edit` still read every item on
 sidedb, through the whole-record write: task h2.
 
+**Edits, notes, the conversation and new tasks after task h2** (2026-12-25): on sidedb `task note`, `edit`, `comment`,
+`resolve`, `add`, `undo` and `redo` read no task in full. A note or a comment reads its task alone and writes it
+alone; an edit reads the task, the tasks it links to and their dependencies, as deep as they go, so a cycle is still
+found; a new task reads the tasks it names and the highest-numbered task, for its number. The change set carries new
+tasks and the settings they move (the next number), checked like an update: two adds at once can't take one number.
+As a command reads its scope before the store's lock, one that finds its tasks changed by another meanwhile reads
+them again and runs its rule again (up to 50 times), so commands at once still all land, as they did when every one
+read the whole record under the lock. A project without task keys, whose IDs are counted over every task, still reads
+them all to add one. Every command in the guard reads no task in full on sidedb.
+
 **Full reads per command** (the CLI suite's guard, `tests/scripts/lean-commands.test.mjs`, each store timing a read
 of all its items as `store: every item read`): every command about one task (`task details`, `deps`, `state`, `note`,
 `edit`) reads every item 6 to 7 times on the files and 3 times on sidedb. After h1, `task state` on sidedb reads

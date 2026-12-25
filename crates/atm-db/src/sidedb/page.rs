@@ -5,7 +5,7 @@ use sidedb::{CountQuery, Database, Items, LoroSqliteDatabase, Order, Query, Scal
 use super::{failed, schema};
 use crate::page_query::{ElementFilter, TaskIdPage, TaskPageQuery};
 
-fn of_collection(collection: Collection) -> Query {
+pub(super) fn of_collection(collection: Collection) -> Query {
     let task = Query::kind(schema::TASK);
     match collection {
         Collection::Tasks => task.is_in(

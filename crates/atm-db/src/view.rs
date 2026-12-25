@@ -290,6 +290,11 @@ impl Store for StoreView {
         Some(numbered.map(|tasks| self.own(tasks)))
     }
 
+    fn highest_numbered(&self) -> Option<Result<Vec<Task>>> {
+        let highest = self.base().highest_numbered()?;
+        Some(highest.map(|tasks| self.own(tasks)))
+    }
+
     fn write_as(&mut self, author: &Actor) {
         self.shared.store.borrow_mut().write_as(author);
     }

@@ -8,6 +8,8 @@ use serde_json::{Map, Value, json};
 use super::*;
 use crate::runtime::MemoryRuntime;
 
+mod by_name;
+
 fn task(v: Value) -> Task {
     serde_json::from_value(v).expect("a task")
 }

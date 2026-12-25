@@ -109,7 +109,7 @@ pub fn edit(args: EditArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<
     folder.resolved_one(&args.task_id)?;
     let project = folder.project_as(args.agent.as_deref())?;
     let stored = project.working_task(&args.task_id)?;
-    let vocab = project.store().vocabulary()?;
+    let vocab = &atm_common::Vocabulary::of_record(&*project.settings()?)?;
     let types = || -> Vec<String> { vocab.types.iter().map(|t| t.id.to_string()).collect() };
     let priorities =
         || -> Vec<String> { vocab.priorities.iter().map(|p| p.id.to_string()).collect() };

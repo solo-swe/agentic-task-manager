@@ -4,7 +4,7 @@ mod follow_ups;
 mod next;
 mod note;
 mod records;
-mod scope;
+pub(crate) mod scope;
 mod todo;
 mod worktrees;
 
@@ -146,6 +146,18 @@ pub(crate) fn apply_status(
     Ok(changed)
 }
 
+const TRIES: u32 = 50;
+
+pub(crate) fn retried<T>(mut attempt: impl FnMut() -> Result<T>) -> Result<T> {
+    let mut tries = 1;
+    loop {
+        match attempt() {
+            Err(Error::Conflict(_)) if tries < TRIES => tries += 1,
+            done => return done,
+        }
+    }
+}
+
 pub(crate) fn move_task_status(
     project: &mut Project,
     change: &StatusCommand,
@@ -160,34 +172,36 @@ pub(crate) fn move_task_status(
         .flatten();
     let runtime = project.shared_runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
-    let reading = phase("status: the tasks it reads");
     let mut named = vec![task_id.clone()];
     named.extend(change.duplicate_of().cloned());
-    let scope = scope::TaskScope::read(project, &named, &project.local_record().read())?;
-    drop(reading);
-    let hints = scope.is_whole() && crate::archive::keeps_an_archive(project).is_ok();
-    let (outcome, deferred) = project.write_changes(|coordination| {
-        let mut work = scope.change_data(std::mem::take(coordination));
-        let ruled = status_rules(
-            &mut work,
-            &StatusAsk {
-                change,
-                task_id,
-                status,
-                actor: actor.as_ref(),
-                person: person.as_ref(),
-                now,
-                hints,
-            },
-            &foreign,
-        );
-        *coordination = std::mem::take(&mut work.coordination);
-        let (outcome, touched) = ruled?;
-        let _writing = phase("status: the change set");
-        Ok((
-            scope.changes(&work.record, &touched),
-            (outcome, work.take_deferred()),
-        ))
+    let (outcome, deferred) = retried(|| {
+        let reading = phase("status: the tasks it reads");
+        let scope = scope::TaskScope::read(project, &named, &project.local_record().read())?;
+        drop(reading);
+        let hints = scope.is_whole() && crate::archive::keeps_an_archive(project).is_ok();
+        project.write_changes(|coordination| {
+            let mut work = scope.change_data(std::mem::take(coordination));
+            let ruled = status_rules(
+                &mut work,
+                &StatusAsk {
+                    change,
+                    task_id,
+                    status,
+                    actor: actor.as_ref(),
+                    person: person.as_ref(),
+                    now,
+                    hints,
+                },
+                &foreign,
+            );
+            *coordination = std::mem::take(&mut work.coordination);
+            let (outcome, touched) = ruled?;
+            let _writing = phase("status: the change set");
+            Ok((
+                scope.changes(&work.record, &touched),
+                (outcome, work.take_deferred()),
+            ))
+        })
     })?;
     if let Some(error) = deferred {
         return Err(error);

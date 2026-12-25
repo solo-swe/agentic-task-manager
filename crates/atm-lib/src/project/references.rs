@@ -173,23 +173,27 @@ impl Project {
         if first_task_uuid(text).is_none() {
             return text.to_string();
         }
-        let (Ok(record), Ok(archive)) = (self.store().record(), self.store().list_archived())
-        else {
-            return text.to_string();
-        };
         let mut out = String::with_capacity(text.len());
         let mut rest = text;
         while let Some(at) = first_task_uuid(rest) {
             out.push_str(&rest[..at]);
             let uuid = &rest[at..at + TASK_UUID_LENGTH];
-            match atm_common::keys::resolve(record, &archive, uuid) {
-                Ok(found) => out.push_str(&self.task_label(found.task)),
-                Err(_) => out.push_str(uuid),
+            match self.task_of_uuid(uuid) {
+                Some(task) => out.push_str(&self.task_label(&task)),
+                None => out.push_str(uuid),
             }
             rest = &rest[at + TASK_UUID_LENGTH..];
         }
         out.push_str(rest);
         out
+    }
+
+    fn task_of_uuid(&self, uuid: &str) -> Option<atm_common::Task> {
+        let id = TaskId::parse(uuid).ok()?;
+        if let Ok(Some(task)) = self.read_task(&id) {
+            return Some(task);
+        }
+        self.store().get_archived_task(&id).ok().flatten().cloned()
     }
 }
 

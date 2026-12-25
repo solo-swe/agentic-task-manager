@@ -39,6 +39,61 @@ fn an_update_is_kept_once_with_its_first_before_and_its_last_after_and_none_that
     );
 }
 
+fn numbered(next: u64, tasks: &[Task]) -> ProjectRecord {
+    let mut held = record(tasks);
+    held.set_next_number(next);
+    held
+}
+
+#[test]
+fn applied_to_the_record_it_adds_the_new_tasks_after_the_others_and_replaces_the_settings() {
+    let mut changes = ChangeSet::default();
+    changes.create(task("T-3", "todo"));
+    changes.change_settings(numbered(3, &[]), numbered(4, &[]));
+    assert!(!changes.is_empty());
+    let mut held = numbered(3, &[task("T-1", "todo")]);
+    changes.apply_to(&mut held).unwrap();
+    assert_eq!(
+        held,
+        numbered(4, &[task("T-1", "todo"), task("T-3", "todo")])
+    );
+}
+
+#[test]
+fn settings_that_dont_change_are_no_update_and_a_later_change_keeps_the_first_before() {
+    let mut changes = ChangeSet::default();
+    changes.change_settings(numbered(3, &[]), numbered(3, &[]));
+    assert!(changes.is_empty());
+    changes.change_settings(numbered(3, &[]), numbered(4, &[]));
+    changes.change_settings(numbered(4, &[]), numbered(5, &[]));
+    let settings = changes.settings().unwrap();
+    assert_eq!(
+        (settings.before.next_number(), settings.after.next_number()),
+        (Some(3), Some(5))
+    );
+}
+
+#[test]
+fn a_new_tasks_id_taken_or_settings_changed_since_refuse_the_whole_set() {
+    let mut taken = ChangeSet::default();
+    taken.update(task("T-1", "todo"), task("T-1", "done"));
+    taken.create(task("T-2", "todo"));
+    let held = numbered(3, &[task("T-1", "todo"), task("T-2", "todo")]);
+    let mut after = held.clone();
+    let refused = taken.apply_to(&mut after).unwrap_err();
+    assert!(matches!(refused, Error::Conflict(_)), "{refused}");
+    assert_eq!(after, held, "nothing applied");
+
+    let mut moved = ChangeSet::default();
+    moved.create(task("T-3", "todo"));
+    moved.change_settings(numbered(3, &[]), numbered(4, &[]));
+    let held = numbered(4, &[task("T-1", "todo")]);
+    let mut after = held.clone();
+    let refused = moved.apply_to(&mut after).unwrap_err();
+    assert!(matches!(refused, Error::Conflict(_)), "{refused}");
+    assert_eq!(after, held, "nothing applied");
+}
+
 #[test]
 fn applied_to_the_record_it_replaces_each_task_it_updates() {
     let mut changes = ChangeSet::default();

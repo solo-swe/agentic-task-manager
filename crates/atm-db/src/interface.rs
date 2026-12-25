@@ -86,7 +86,7 @@ pub trait Store {
     /// # Errors
     /// `Conflict` when a task changed since it was read; the data can't be read or written; `changes` fails.
     fn write_changes(&mut self, changes: &mut dyn FnMut() -> Result<ChangeSet>) -> Result<()> {
-        self.change(&mut |work: &mut ChangeData| changes()?.apply_to(&mut work.record))
+        self.change(&mut |work: &mut ChangeData| changes()?.apply_to_data(work))
     }
 
     /// Whether the project has task data yet.
@@ -235,8 +235,17 @@ pub trait Store {
         None
     }
 
-    /// Its writes from now on are by `author`, for a store that records who wrote each change (the sidedb store's
-    /// history, ADR-017 §2). A store that doesn't keeps who did what in the data alone (`updated_by`), and ignores it.
+    /// The working task with the highest number in each collection, for the next number, read without reading every
+    /// task; none for a store that reads them all.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn highest_numbered(&self) -> Option<Result<Vec<Task>>> {
+        None
+    }
+
+    /// Its writes from now on are by `author`, for a store that records who wrote each change in its history
+    /// (ADR-017 §2). A store that doesn't keeps who did what in the data alone (`updated_by`), and ignores it.
     fn write_as(&mut self, _author: &Actor) {}
 
     /// How many of each sprint's tasks have each status kind, when the store keeps the counts itself (the items

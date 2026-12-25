@@ -1,8 +1,6 @@
 use atm_common::task::{CommentId, CommentText, NewComment, Thread};
 use atm_common::{ProjectReference, Result, Task, TaskId, Vocabulary};
-use atm_db::working::ChangeData;
 
-use super::{archived_tasks, snapshot};
 use crate::project::Project;
 
 /// A comment as a command or a route asks for it. A page's body (the REST route, the app's command) is read into it
@@ -60,26 +58,18 @@ fn change_conversation<T>(
 ) -> Result<(Task, T)> {
     let actor = project.actor().cloned();
     let stamp = project.now();
-    project.change(|work: &mut ChangeData| {
-        let collection = Vocabulary::of_record(&work.record)?.collection;
-        collection.require_person(
-            collection.policy().comment,
-            actor.as_ref(),
-            "write in a task's conversation",
-        )?;
-        let (tasks, at) = snapshot(&work.record, task_id);
-        let Some(at) = at else {
-            let archived = archived_tasks(work)?
-                .iter()
-                .any(|t| t.id() == Some(task_id));
-            return Err(crate::lookup::no_task(task_id, archived));
-        };
-        let mut task = tasks[at].clone();
-        let made = change(&mut task)?;
+    let collection = Vocabulary::of_record(&*project.settings()?)?.collection;
+    collection.require_person(
+        collection.policy().comment,
+        actor.as_ref(),
+        "write in a task's conversation",
+    )?;
+    let changed = project.change_task(task_id, |task| {
+        let made = change(task)?;
         task.touch(actor.as_ref(), stamp);
-        work.tasks()[at] = task.clone();
-        Ok((task, made))
-    })
+        Ok((task.clone(), made))
+    })?;
+    changed.ok_or_else(|| super::note::not_working(project, task_id))
 }
 
 /// A comment on a task: a new thread, or a reply to one, ticking or unticking *Issue* when asked. Returns the task and

@@ -526,6 +526,20 @@ impl Store for MemoryStore {
         })
     }
 
+    fn highest_numbered(&self) -> Option<Result<Vec<Task>>> {
+        self.derived.lazy.then(|| {
+            Ok(self
+                .record
+                .tasks()
+                .iter()
+                .filter(|t| t.number().is_some())
+                .max_by_key(|t| t.number())
+                .cloned()
+                .into_iter()
+                .collect())
+        })
+    }
+
     fn sprint_counts(
         &self,
     ) -> Option<Result<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>>

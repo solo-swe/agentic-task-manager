@@ -6,7 +6,7 @@ use atm_db::{ChangeSet, Store};
 
 use crate::project::Project;
 
-pub(super) struct TaskScope {
+pub(crate) struct TaskScope {
     record: ProjectRecord,
     archive: ProjectRecord,
     here: WorkLocation,
@@ -51,7 +51,7 @@ fn missing(tasks: &[Task], ids: impl IntoIterator<Item = TaskId>) -> Vec<TaskId>
 }
 
 impl TaskScope {
-    pub(super) fn read(
+    pub(crate) fn read(
         project: &Project,
         named: &[TaskId],
         local: &CoordinationRecord,
@@ -109,7 +109,48 @@ impl TaskScope {
         })
     }
 
-    pub(super) fn every_task(project: &Project) -> Result<Self> {
+    pub(crate) fn with_dependencies_closed(mut self, project: &Project) -> Result<Self> {
+        if self.whole {
+            return Ok(self);
+        }
+        let store = project.store();
+        let mut tried: Vec<TaskId> = Vec::new();
+        loop {
+            let held = self.record.tasks();
+            let wanted: Vec<TaskId> = missing(
+                held,
+                held.iter()
+                    .flat_map(Task::dependencies)
+                    .filter_map(task_of)
+                    .filter(|id| !tried.contains(id))
+                    .cloned()
+                    .collect::<Vec<_>>(),
+            );
+            if wanted.is_empty() {
+                return Ok(self);
+            }
+            tried.extend(wanted.iter().cloned());
+            let found = store.read_tasks(&wanted).transpose()?.unwrap_or_default();
+            let mut tasks = self.record.tasks().to_vec();
+            add(&mut tasks, found);
+            self.record = self.record.with_tasks(tasks);
+        }
+    }
+
+    pub(crate) fn with_highest_numbered(mut self, project: &Project) -> Result<Self> {
+        if self.whole {
+            return Ok(self);
+        }
+        let Some(highest) = project.store().highest_numbered().transpose()? else {
+            return Self::whole(project.store());
+        };
+        let mut tasks = self.record.tasks().to_vec();
+        add(&mut tasks, highest);
+        self.record = self.record.with_tasks(tasks);
+        Ok(self)
+    }
+
+    pub(crate) fn every_task(project: &Project) -> Result<Self> {
         Self::whole(project.store())
     }
 
@@ -129,7 +170,7 @@ impl TaskScope {
         self.whole
     }
 
-    pub(super) fn change_data(&self, coordination: CoordinationRecord) -> ChangeData {
+    pub(crate) fn change_data(&self, coordination: CoordinationRecord) -> ChangeData {
         let archive = self.archive.clone();
         let mut work = ChangeData::new(
             self.record.clone(),
@@ -141,13 +182,32 @@ impl TaskScope {
         work
     }
 
-    pub(super) fn changes(&self, after: &ProjectRecord, touched: &[TaskId]) -> ChangeSet {
+    pub(crate) fn changes(&self, after: &ProjectRecord, touched: &[TaskId]) -> ChangeSet {
         let mut changes = ChangeSet::default();
         for id in touched {
             if let (Some(before), Some(now)) = (self.record.task(id), after.task(id)) {
                 changes.update(before.clone(), now.clone());
             }
         }
+        changes
+    }
+
+    pub(crate) fn changes_making(
+        &self,
+        after: &ProjectRecord,
+        touched: &[TaskId],
+        created: &[TaskId],
+    ) -> ChangeSet {
+        let mut changes = self.changes(after, touched);
+        for id in created {
+            if let Some(task) = after.task(id) {
+                changes.create(task.clone());
+            }
+        }
+        changes.change_settings(
+            self.record.with_tasks(Vec::new()),
+            after.with_tasks(Vec::new()),
+        );
         changes
     }
 }

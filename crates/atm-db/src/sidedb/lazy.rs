@@ -59,6 +59,19 @@ pub(super) fn tasks_numbered(db: &LoroSqliteDatabase, number: u64) -> Result<Vec
     Ok(tasks_of(&items_of(db, &query)?))
 }
 
+pub(super) fn highest_numbered(db: &LoroSqliteDatabase) -> Result<Vec<Task>> {
+    let mut found = Vec::new();
+    for collection in Collection::ALL {
+        let query = super::page::of_collection(collection)
+            .order(sidedb::Order::by(vec![sidedb::SortKey::descending(
+                schema::NUMBER,
+            )]))
+            .limit(1);
+        found.extend(items_of(db, &query)?);
+    }
+    Ok(tasks_of(&found))
+}
+
 pub(super) fn tasks_naming(db: &LoroSqliteDatabase, id: &TaskId) -> Result<Vec<Task>> {
     let mut found: Vec<sidedb::Item> = Vec::new();
     for field in schema::NAMING_FIELDS {

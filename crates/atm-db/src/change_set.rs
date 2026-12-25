@@ -1,4 +1,6 @@
-use atm_common::{Error, ProjectRecord, Result, Task, TaskId};
+use atm_common::{Collection, Error, ProjectRecord, Result, Task, TaskId};
+
+use crate::working::ChangeData;
 
 /// What a change does to a project's items, as the rule that made it says (ADR-021), in the order the store writes it.
 /// Each update carries the value it replaces: the store writes it only while the item still holds that value, and
@@ -6,6 +8,16 @@ use atm_common::{Error, ProjectRecord, Result, Task, TaskId};
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChangeSet {
     updates: Vec<TaskUpdate>,
+    creations: Vec<Task>,
+    settings: Option<SettingsUpdate>,
+}
+
+/// The project's settings changed (the record without its tasks: its meta and vocabularies, the next task number):
+/// their value before, which the store checks they still hold, and after.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SettingsUpdate {
+    pub before: ProjectRecord,
+    pub after: ProjectRecord,
 }
 
 /// A task changed: its value before, which the store checks it still holds, and its value after.
@@ -39,23 +51,91 @@ impl ChangeSet {
         self.updates.retain(|u| u.before != u.after);
     }
 
+    /// `task` is made.
+    pub fn create(&mut self, task: Task) {
+        self.creations.push(task);
+    }
+
+    /// The settings `before` become `after` (each a record without its tasks); nothing when they are the same.
+    pub fn change_settings(&mut self, before: ProjectRecord, after: ProjectRecord) {
+        let before = self
+            .settings
+            .take()
+            .map_or(before, |earlier| earlier.before);
+        if before != after {
+            self.settings = Some(SettingsUpdate { before, after });
+        }
+    }
+
     /// The updates, in order.
     #[must_use]
     pub fn updates(&self) -> &[TaskUpdate] {
         &self.updates
     }
 
+    /// The tasks it makes, in order.
+    #[must_use]
+    pub fn creations(&self) -> &[Task] {
+        &self.creations
+    }
+
+    /// The settings it changes, if it does.
+    #[must_use]
+    pub fn settings(&self) -> Option<&SettingsUpdate> {
+        self.settings.as_ref()
+    }
+
     /// Whether it changes nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.updates.is_empty()
+        self.updates.is_empty() && self.creations.is_empty() && self.settings.is_none()
     }
 
-    /// Apply it to `record`, which holds the tasks in full: each update's task replaced by its after.
+    /// Apply it to `data`, which holds every collection in full: the updates in place, each collection's new tasks and
+    /// settings in its part.
     ///
     /// # Errors
-    /// `Conflict` when a task isn't there or holds another value than the update's before (another change came
-    /// between the read and the write): nothing is applied then.
+    /// As [`Self::apply_to`]; a part that can't be put back.
+    pub fn apply_to_data(&self, data: &mut ChangeData) -> Result<()> {
+        let updates = Self {
+            updates: self.updates.clone(),
+            ..Self::default()
+        };
+        updates.apply_to(&mut data.record)?;
+        for collection in Collection::ALL {
+            let of = self.made_in(collection);
+            if of.is_empty() {
+                continue;
+            }
+            let mut part = data.part(collection);
+            of.apply_to(&mut part.record)?;
+            data.absorb(part, collection)?;
+        }
+        Ok(())
+    }
+
+    fn made_in(&self, collection: Collection) -> Self {
+        Self {
+            updates: Vec::new(),
+            creations: self
+                .creations
+                .iter()
+                .filter(|t| t.collection() == collection)
+                .cloned()
+                .collect(),
+            settings: self
+                .settings
+                .clone()
+                .filter(|s| s.before.collection() == collection),
+        }
+    }
+
+    /// Apply it to `record`, which holds the tasks in full: each update's task replaced by its after, the new tasks
+    /// added after the others, the settings replaced.
+    ///
+    /// # Errors
+    /// `Conflict` when a task isn't there or holds another value than the update's before, a new task's ID is taken,
+    /// or the settings changed (another change came between the read and the write): nothing is applied then.
     pub fn apply_to(&self, record: &mut ProjectRecord) -> Result<()> {
         for update in &self.updates {
             let held = update.id().and_then(|id| record.task(id));
@@ -63,6 +143,23 @@ impl ChangeSet {
                 return Err(changed_since(update));
             }
         }
+        for task in &self.creations {
+            if let Some(id) = task.id().filter(|id| record.task(id).is_some()) {
+                return Err(Error::Conflict(format!(
+                    "{id} was made while this command ran: run it again"
+                )));
+            }
+        }
+        if let Some(settings) = &self.settings
+            && record.with_tasks(Vec::new()) != settings.before
+        {
+            return Err(settings_changed());
+        }
+        if let Some(settings) = &self.settings {
+            let tasks = std::mem::take(record.tasks_mut());
+            *record = settings.after.with_tasks(tasks);
+        }
+        record.tasks_mut().extend(self.creations.iter().cloned());
         for update in &self.updates {
             if let Some(task) = record
                 .tasks_mut()
@@ -74,6 +171,12 @@ impl ChangeSet {
         }
         Ok(())
     }
+}
+
+/// The refusal of a settings update whose settings changed since they were read.
+#[must_use]
+pub fn settings_changed() -> Error {
+    Error::Conflict("the project's settings changed while this command ran: run it again".into())
 }
 
 /// The refusal of an update whose task changed since it was read.

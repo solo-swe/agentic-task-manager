@@ -12,6 +12,7 @@ use atm_common::{
 };
 use atm_db::working::ChangeData;
 
+use crate::changes::scope::TaskScope;
 use crate::project::Project;
 
 mod input_value;
@@ -492,11 +493,33 @@ pub struct NewTasks {
 pub fn add_new_tasks(project: &mut Project, entries: &[NewTask]) -> Result<NewTasks> {
     let actor = project.actor().cloned();
     let stamp = project.now();
-    project.change(|work: &mut ChangeData| {
-        let tasks = add_tasks(work, entries, actor.as_ref(), stamp)?;
-        let vocab = Vocabulary::of_record(&work.record)?;
-        Ok(NewTasks { tasks, vocab })
+    crate::changes::retried(|| {
+        let scope = scope_of_new(project, entries)?;
+        project.write_task_changes(|| {
+            let mut work = scope.change_data(atm_common::CoordinationRecord::default());
+            let tasks = add_tasks(&mut work, entries, actor.as_ref(), stamp)?;
+            let created: Vec<TaskId> = tasks.iter().filter_map(|t| t.id().cloned()).collect();
+            let vocab = Vocabulary::of_record(&work.record)?;
+            Ok((
+                scope.changes_making(&work.record, &[], &created),
+                NewTasks { tasks, vocab },
+            ))
+        })
     })
+}
+
+fn scope_of_new(project: &Project, entries: &[NewTask]) -> Result<TaskScope> {
+    if !keys_format(&*project.settings()?) {
+        return TaskScope::every_task(project);
+    }
+    let named: Vec<TaskId> = entries
+        .iter()
+        .flat_map(|e| e.dependencies.iter().chain(&e.related))
+        .filter(|reference| placeholder_of(entries, reference).is_none())
+        .filter_map(|reference| project.resolve_task(reference.as_text()?).ok())
+        .collect();
+    TaskScope::read(project, &named, &atm_common::CoordinationRecord::default())?
+        .with_highest_numbered(project)
 }
 
 /// What `atm task edit` changes: what isn't given (`None`, or an empty list) changes nothing; `backlog` takes the task
@@ -742,7 +765,7 @@ pub fn edit_existing_task(
     task_id: &TaskId,
     edit: &TaskEdit,
 ) -> Result<TaskEditReport> {
-    let before = project.store().get_task(task_id)?.cloned();
+    let before = project.read_task(task_id)?;
     let report = apply_edit(project, task_id, edit)?;
     if let Some(before) = before {
         crate::undo::record_edit(project, task_id, &before, &report.task);
@@ -757,33 +780,61 @@ pub(crate) fn apply_edit(
 ) -> Result<TaskEditReport> {
     let actor = project.actor().cloned();
     let stamp = project.now();
-    project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.record)?;
-        let collection = vocab.collection;
-        collection.require_person(collection.policy().edit, actor.as_ref(), "edit a task")?;
-        let mut archived = ArchiveIndex::default();
-        let at = crate::lookup::task_at(work, task_id)?;
-        let mut task = work.record.tasks()[at].clone();
-        collection.require_editable(task.status().and_then(|s| vocab.kind_of_status(s)))?;
-        let changed = edit_task(work, &mut task, edit, &mut archived, stamp)?;
-        let mut all: Vec<Task> = work.record.tasks().to_vec();
-        all[at].clone_from(&task);
-        if let Some(cycle) = find_cycle(&all.iter().collect::<Vec<_>>()) {
-            return Err(Error::Invalid(format!(
-                "these dependencies would make a cycle: {}",
-                shown_cycle(&cycle)
-            )));
-        }
-        if !changed.is_empty() {
-            task.touch(actor.as_ref(), stamp);
-            work.tasks()[at] = task.clone();
-        }
-        let vocab = Vocabulary::of_record(&work.record)?;
-        Ok(TaskEditReport {
-            task,
-            changed,
-            vocab,
+    let linked = edit
+        .add_dependencies
+        .iter()
+        .chain(&edit.add_related)
+        .filter_map(|reference| match reference {
+            TaskReference::Task(id) => Some(id.clone()),
+            TaskReference::Foreign(_) => None,
+        });
+    let named: Vec<TaskId> = std::iter::once(task_id.clone()).chain(linked).collect();
+    crate::changes::retried(|| {
+        let scope = TaskScope::read(project, &named, &atm_common::CoordinationRecord::default())?
+            .with_dependencies_closed(project)?;
+        project.write_task_changes(|| {
+            let mut work = scope.change_data(atm_common::CoordinationRecord::default());
+            let report = edit_in(&mut work, task_id, edit, actor.as_ref(), stamp)?;
+            Ok((
+                scope.changes(&work.record, std::slice::from_ref(task_id)),
+                report,
+            ))
         })
+    })
+}
+
+fn edit_in(
+    work: &mut ChangeData,
+    task_id: &TaskId,
+    edit: &TaskEdit,
+    actor: Option<&atm_common::Actor>,
+    stamp: Instant,
+) -> Result<TaskEditReport> {
+    let vocab = Vocabulary::of_record(&work.record)?;
+    let collection = vocab.collection;
+    collection.require_person(collection.policy().edit, actor, "edit a task")?;
+    let mut archived = ArchiveIndex::default();
+    let at = crate::lookup::task_at(work, task_id)?;
+    let mut task = work.record.tasks()[at].clone();
+    collection.require_editable(task.status().and_then(|s| vocab.kind_of_status(s)))?;
+    let changed = edit_task(work, &mut task, edit, &mut archived, stamp)?;
+    let mut all: Vec<Task> = work.record.tasks().to_vec();
+    all[at].clone_from(&task);
+    if let Some(cycle) = find_cycle(&all.iter().collect::<Vec<_>>()) {
+        return Err(Error::Invalid(format!(
+            "these dependencies would make a cycle: {}",
+            shown_cycle(&cycle)
+        )));
+    }
+    if !changed.is_empty() {
+        task.touch(actor, stamp);
+        work.tasks()[at] = task.clone();
+    }
+    let vocab = Vocabulary::of_record(&work.record)?;
+    Ok(TaskEditReport {
+        task,
+        changed,
+        vocab,
     })
 }
 

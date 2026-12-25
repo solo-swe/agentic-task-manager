@@ -9,6 +9,36 @@ mod by_name;
 mod claims;
 
 #[test]
+fn a_change_another_came_between_is_tried_again_and_any_other_outcome_is_kept() {
+    use atm_common::Error;
+    let mut tries = 0;
+    let done = super::retried(|| {
+        tries += 1;
+        if tries < 3 {
+            Err(Error::Conflict("moved".into()))
+        } else {
+            Ok(tries)
+        }
+    });
+    assert_eq!(done, Ok(3));
+    let mut tries = 0;
+    let refused: atm_common::Result<()> = super::retried(|| {
+        tries += 1;
+        Err(Error::Refused("no".into()))
+    });
+    assert_eq!((refused, tries), (Err(Error::Refused("no".into())), 1));
+    let mut tries = 0;
+    let stuck: atm_common::Result<()> = super::retried(|| {
+        tries += 1;
+        Err(Error::Conflict("again".into()))
+    });
+    assert_eq!(
+        (stuck, tries),
+        (Err(Error::Conflict("again".into())), super::TRIES)
+    );
+}
+
+#[test]
 fn start_claims_and_done_drops_the_claim_and_says_what_is_ready() {
     let mut p = project(
         &json!([

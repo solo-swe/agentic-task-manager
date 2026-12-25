@@ -47,25 +47,27 @@ pub fn next_task_for(
         .flatten();
     let runtime = project.shared_runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
-    let scope = TaskScope::every_task(project)?;
-    let next = project.write_changes(|coordination| {
-        let mut work = scope.change_data(std::mem::take(coordination));
-        let chosen = choose(
-            &mut work,
-            sel,
-            with_user,
-            claim,
-            status,
-            &Asker {
-                actor: actor.as_ref(),
-                person: person.as_ref(),
-                now,
-            },
-            &foreign,
-        );
-        *coordination = std::mem::take(&mut work.coordination);
-        let (next, touched) = chosen?;
-        Ok((scope.changes(&work.record, &touched), next))
+    let next = super::retried(|| {
+        let scope = TaskScope::every_task(project)?;
+        project.write_changes(|coordination| {
+            let mut work = scope.change_data(std::mem::take(coordination));
+            let chosen = choose(
+                &mut work,
+                sel,
+                with_user,
+                claim,
+                status,
+                &Asker {
+                    actor: actor.as_ref(),
+                    person: person.as_ref(),
+                    now,
+                },
+                &foreign,
+            );
+            *coordination = std::mem::take(&mut work.coordination);
+            let (next, touched) = chosen?;
+            Ok((scope.changes(&work.record, &touched), next))
+        })
     })?;
     if let Some(task) = next.claim.as_ref().and_then(Claim::task) {
         crate::reviews::take_reviews(project, task)?;

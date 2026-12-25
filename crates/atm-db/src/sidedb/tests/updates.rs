@@ -76,6 +76,86 @@ fn a_dependency_added_by_a_change_set_is_linked_as_the_record_would_link_it() {
     assert_eq!(read_again(&lean), read_again(&whole));
 }
 
+fn new_task(depends_on: u8) -> Task {
+    serde_json::from_value(json!({
+        "id": "01a00000-0000-7000-8000-000000000007",
+        "name": "Made by a change set",
+        "status": "todo",
+        "number": 7,
+        "dependencies": [id(depends_on).as_str()],
+    }))
+    .unwrap()
+}
+
+fn next_after(settings: &ProjectRecord, next: u64) -> ProjectRecord {
+    let mut after = settings.clone();
+    after.set_next_number(next);
+    after
+}
+
+#[test]
+fn a_task_a_change_set_makes_and_the_settings_it_moves_are_written_as_the_record_would_write_them()
+{
+    let mut whole = store_of(&document());
+    let mut lean = store_of(&document());
+    let settings = lean.settings_record().unwrap().unwrap();
+    whole
+        .change(&mut |work| {
+            work.tasks().push(new_task(1));
+            work.record.set_next_number(8);
+            Ok(())
+        })
+        .unwrap();
+    lean.write_changes(&mut || {
+        let mut changes = crate::ChangeSet::default();
+        changes.create(new_task(1));
+        changes.change_settings(settings.clone(), next_after(&settings, 8));
+        Ok(changes)
+    })
+    .unwrap();
+    assert_eq!(read_again(&lean), read_again(&whole));
+    assert_eq!(lean.record().unwrap().next_number(), Some(8));
+    let highest = lean.highest_numbered().unwrap().unwrap();
+    assert_eq!(
+        highest.iter().map(Task::number).collect::<Vec<_>>(),
+        [Some(7)]
+    );
+}
+
+#[test]
+fn a_change_set_whose_settings_changed_since_or_whose_new_task_is_there_writes_nothing() {
+    let mut store = store_of(&document());
+    let settings = store.settings_record().unwrap().unwrap();
+    store
+        .write_changes(&mut || {
+            let mut changes = crate::ChangeSet::default();
+            changes.change_settings(settings.clone(), next_after(&settings, 20));
+            Ok(changes)
+        })
+        .unwrap();
+    let held = read_again(&store);
+    let refused = store
+        .write_changes(&mut || {
+            let mut changes = crate::ChangeSet::default();
+            changes.create(new_task(1));
+            changes.change_settings(settings.clone(), next_after(&settings, 8));
+            Ok(changes)
+        })
+        .unwrap_err();
+    assert!(matches!(refused, Error::Conflict(_)), "{refused}");
+    assert_eq!(read_again(&store), held);
+    let existing = task(&store, 2);
+    let refused = store
+        .write_changes(&mut || {
+            let mut changes = crate::ChangeSet::default();
+            changes.create(existing.clone());
+            Ok(changes)
+        })
+        .unwrap_err();
+    assert!(matches!(refused, Error::Conflict(_)), "{refused}");
+    assert_eq!(read_again(&store), held);
+}
+
 #[test]
 fn a_change_set_whose_task_changed_since_writes_nothing() {
     let mut store = store_of(&document());

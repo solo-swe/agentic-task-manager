@@ -400,6 +400,54 @@ impl Project {
         out.ok_or_else(|| Error::failed(skipped))
     }
 
+    /// Change the working task `id` alone (ADR-021): read by itself where the store reads a task alone, changed by
+    /// `rule`, and written as the change set of that one task; read and changed again when another change came between.
+    /// None when there is no such working task.
+    ///
+    /// # Errors
+    /// As [`Self::write_changes`]: the task kept changing while it was read (`Conflict`), `rule`'s own error.
+    pub fn change_task<T>(
+        &mut self,
+        id: &atm_common::TaskId,
+        mut rule: impl FnMut(&mut atm_common::Task) -> Result<T>,
+    ) -> Result<Option<T>> {
+        crate::changes::retried(|| {
+            let Some(before) = self.read_task(id)? else {
+                return Ok(None);
+            };
+            self.write_task_changes(|| {
+                let mut after = before.clone();
+                let out = rule(&mut after)?;
+                let mut changes = ChangeSet::default();
+                changes.update(before.clone(), after);
+                Ok((changes, out))
+            })
+            .map(Some)
+        })
+    }
+
+    /// Write the change set `rule` makes (ADR-021) to the task store alone, for a change that leaves the clone's local
+    /// record as it is, and give back what `rule` returned beside it.
+    ///
+    /// # Errors
+    /// As the store's `write_changes`: the lock, a task changed since (`Conflict`), `rule`'s own error.
+    pub fn write_task_changes<T>(
+        &mut self,
+        mut rule: impl FnMut() -> Result<(ChangeSet, T)>,
+    ) -> Result<T> {
+        let mut out = None;
+        self.parts.store.write_changes(&mut || {
+            let (changes, value) = rule()?;
+            out = Some(value);
+            Ok(changes)
+        })?;
+        if let Some(other) = self.parts.other.as_mut() {
+            other.refresh();
+        }
+        let skipped = "the task data wasn't changed: the store didn't run the change";
+        out.ok_or_else(|| Error::failed(skipped))
+    }
+
     /// Its version control: none for a project outside one.
     #[must_use]
     pub fn vcs(&self) -> Option<Vcs> {
