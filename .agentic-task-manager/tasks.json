@@ -36432,7 +36432,7 @@
       "number": 1328,
       "name": "sidedb store: full scans read in large pages",
       "type": "bugfix",
-      "status": "in_progress",
+      "status": "in_review",
       "description": "Search on sidedb grew faster than linear (19.1 s at 50,000 tasks, `docs/sidedb-benchmark.md`). sidedb runs a paged query again for every page and skips the pages before it, so a full scan in small pages costs the square of its pages. A scan that only needs the first page or few is fine; one that reads every match must ask for large pages.\n\n## Change\nIn `crates/atm-db/src/sidedb.rs`, the loops that read every page (the search's ids, the clashes) ask for a large page size.\n\n## Tests\nThe store's search and clash tests still pass; the benchmark's search column at 10,000 and 50,000 measured again in `docs/sidedb-benchmark.md`.",
       "priority": "P1",
       "labels": [
@@ -36447,7 +36447,7 @@
         "docs/sidedb-benchmark.md"
       ],
       "created_at": "2026-12-25T22:09:24Z",
-      "updated_at": "2026-12-25T22:09:30Z",
+      "updated_at": "2026-12-25T22:44:25Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -36466,7 +36466,24 @@
       "worker": {
         "who": "claude:1e915263",
         "since": "2026-12-25T22:09:30Z"
-      }
+      },
+      "commit": "55fa3fd24400bb93d23a5940ce000a19a4ef7ac8",
+      "code_reviews": [
+        {
+          "id": "01a2af60-7a26-75d5-bd15-de1de89ca5df",
+          "ref": "CR-553"
+        }
+      ],
+      "review_requested_at": "2026-12-25T22:44:25Z",
+      "notes": [
+        {
+          "at": "2026-12-25T22:44:25Z",
+          "kind": "review",
+          "text": "CR-553: A search on sidedb costs its matches, not the project",
+          "by": "claude:1e915263"
+        }
+      ],
+      "review_state": "waiting"
     }
   ]
 }
