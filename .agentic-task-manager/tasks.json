@@ -34791,7 +34791,7 @@
       "number": 1310,
       "name": "Lean commands u: the review-watch reminder keys only the reviews in play",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "Found while measuring ATM-1293: on this repository converted to sidedb (539 reviews), every command took 3.7 s on a release build, `task details` too, and the timed phases accounted for about 0.2 s of it.\n\n## Cause (perf)\n95% of it was the check every agent's command makes for the reminder that it isn't watching its reviews (`review_listen::lease::watch_state`): it gave every review, decided ones too, its tasks' keys now (`naming::covers_now`), and each key's resolve read the project's settings twice (`resolved_by_index`, `handle_of`), about 1,200 settings reads a command.\n\n## Change\n- The check keys only the reviews still in play, the only ones it looks at.\n- An agent listening on another clone is found among the active tasks alone (as claim renewal finds them), not by reading every task.\n- The review store's feed read and its settling are timed as phases.\n\n## Result\nA command there takes about 0.5 s. The rest (the reviews' feed read whole, every review settled on a read, a key's aliases checked against every task) is ATM-1311.\n",
       "priority": "P2",
       "labels": [
@@ -34808,7 +34808,7 @@
         "crates/atm-lib/src/claims.rs"
       ],
       "created_at": "2026-12-25T05:55:59Z",
-      "updated_at": "2026-12-25T06:19:48Z",
+      "updated_at": "2026-12-25T06:20:25Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34824,10 +34824,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T05:59:56Z"
-      }
+      "commit": "a773ae40f07fee40cd74f79e21a57abf98f71d80",
+      "review": "batch",
+      "completed_at": "2026-12-25T06:20:25Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T06:20:25Z",
+          "kind": "review",
+          "text": "perf found 95 percent of every command on a 539-review sidedb project in the review-watch reminder, keying every review and reading settings twice a key. It keys reviews in play only, and finds a listening agent among active tasks. 3.7 s to 0.5 s. The rest is ATM-1311.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2abda-e971-77f3-aa0d-ef35670496e4",
