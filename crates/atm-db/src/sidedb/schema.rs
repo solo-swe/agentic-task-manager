@@ -396,18 +396,24 @@ pub fn page_lens() -> Lens {
     lens
 }
 
+const VERSIONS: usize = 3;
+
 /// `db`'s schema brought to atm's latest version: each lens from the version before it, from the database's first,
-/// which names it the same on every replica, so a version the database keeps already adds nothing.
+/// which names it the same on every replica, so a version the database keeps already adds nothing. A database with
+/// all of atm's versions is left as it is, unwritten.
 ///
 /// # Errors
 /// sidedb's: the schema can't be listed, or refuses a lens.
 pub fn upgrade(db: &impl Database) -> sidedb::Result<()> {
-    let first = db
+    let versions: Vec<_> = db
         .schema()
         .list()?
         .filter_map(std::result::Result::ok)
-        .find(|v| v.parent.is_none());
-    if let Some(first) = first {
+        .collect();
+    if versions.len() >= VERSIONS {
+        return Ok(());
+    }
+    if let Some(first) = versions.into_iter().find(|v| v.parent.is_none()) {
         let search = db
             .schema()
             .update(&SchemaChange::new(search_lens()).parent(first.id))?;

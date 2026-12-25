@@ -33183,7 +33183,7 @@
       "number": 1285,
       "name": "Lean commands f: the open costs what it must",
       "type": "refactor",
-      "status": "todo",
+      "status": "in_progress",
       "description": "[The design](docs/lean-commands-design.md) §3.6. The schema upgraded only when it isn't atm's latest (a version compared), the schedule and author set once, the reviews' store opened only when asked. A command on a 3-task project on sidedb within 5 ms.",
       "priority": "P1",
       "labels": [
@@ -33201,7 +33201,7 @@
         "crates/atm-lib/src/project.rs"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-25T00:41:37Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33210,7 +33210,17 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-24T23:35:47Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T00:41:37Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T00:41:37Z"
+      }
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-724475850425",

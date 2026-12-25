@@ -706,8 +706,11 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
     }
 
     fn write_as(&mut self, author: &atm_common::Actor) {
-        self.author = Some(Author::new(author.to_string()));
-        self.db = OnceCell::new();
+        let author = Author::new(author.to_string());
+        self.author = Some(author.clone());
+        if let Some(Some(db)) = self.db.take() {
+            self.db = OnceCell::from(Some(db.with_author(author)));
+        }
     }
 
     fn sprint_counts(&self) -> Option<Result<BTreeMap<atm_common::SprintId, KindCounts>>> {
