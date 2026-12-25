@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1325,
+    "next_number": 1327,
     "review": "async"
   },
   "tasks": [
@@ -35973,10 +35973,10 @@
     {
       "id": "01a2ac97-e713-73f3-b370-45837a728882",
       "number": 1324,
-      "name": "Shortcuts 6: keys the user changes, in Settings ▸ Keys",
+      "name": "Shortcuts 6a: the keys kept in the customization, the menus built from them",
       "type": "feature",
-      "status": "todo",
-      "description": "[The design](docs/keyboard-shortcuts-design.md) §3.8.\n\nSettings ▸ Keys lists every action with a key. Click a key and press another to set it, × removes it, and Reset restores the default for one action or all. Only changed keys are kept, in the user's customization, per platform family (Mac, or Windows and Linux), with its type and a lenient reading. The menus are built from the keys in force, and the page's keys and the hints read the same. A key is refused as it is pressed, with why: another action has it (offered to move it), the system takes it, Esc, Enter, Tab or an arrow alone, a letter or digit with Alt alone or with Ctrl+Alt. The number keys change as one modifier pair. A browser-owned key is marked as working in the app only.\n\n## Tests\nUnit tests of each refusal; a component test of the settings; an e2e spec changing a key and using it.",
+      "status": "in_progress",
+      "description": "[The design](docs/keyboard-shortcuts-design.md) §3.8, first part of three (split with the user: 6a, 6b, 6c).\n\n## Change\n\n- **Default keys in one place:** every action that has a key (the menus' items, the sidebar's and the tab bar's number modifiers, the pages' own keys) with its Mac and Windows/Linux default, as data in `crates/atm-common/schema/keys.json`. Rust reads it, and `dashboard/build/generate.ts` writes its TypeScript. The app's menu takes its accelerators from it instead of literals.\n- **Changed keys in the customization:**\n  - `Customization.keys`: a list of `{ action, platform: mac | others, key: string | null }` (`null` takes the key away).\n  - Only changed keys are kept. The type is a newtype per string.\n  - Lenient reading: a bad entry is dropped, and an unknown action is kept as written.\n  - The config record keeps them (`keys.N`, `.platform`, `.key`), and `check` refuses an action twice for a platform.\n- **The menus built from the keys in force:** the page reports this platform's changed keys in `MenuState`. The app applies them to the menu's items and to the tab keys (the `tabs` modifier pair), dropping one Tauri can't read.\n- Nothing in the UI changes yet.\n\n## Tests\n\n- Rust: the record's reading and writing, leniency, the check, the menu with changed keys.\n- Dashboard: the generated defaults, and the menu state the page sends.\n",
       "priority": "P2",
       "labels": [
         "ux",
@@ -35992,7 +35992,7 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T09:51:15Z",
+      "updated_at": "2026-12-25T20:22:17Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -36000,6 +36000,82 @@
         {
           "sprint": "atm on sidedb",
           "from": "2026-12-25T09:51:15Z"
+        }
+      ],
+      "components": [
+        "dashboard"
+      ],
+      "started_at": "2026-12-25T20:20:33Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T20:20:33Z"
+      }
+    },
+    {
+      "id": "01a2aede-930f-75a4-a983-e6eb12db8d7f",
+      "number": 1325,
+      "name": "Shortcuts 6b: the page's keys and the hints read the keys in force",
+      "type": "feature",
+      "status": "todo",
+      "description": "[The design](docs/keyboard-shortcuts-design.md) §3.8, second part of three (ATM-1324 is 6a).\n\n## Change\nThe keys in force, the defaults with the user's changes for this platform family, read by everything that handles a key on the page:\n- ⌘1 to ⌘9 and ⌥⌘1 to ⌥⌘9: the `entries` and `tabs` modifier pairs;\n- the held-key hints, which follow the pairs;\n- `?`, q, and a review's n, p, c, Shift+C, ], [, v, its find, sidebars and zoom keys;\n- the Keys list (`?`), which shows the keys in force.\nA key taken away does nothing. Help keeps the defaults.\n\n## Tests\nUnit tests of each handler with a changed key and a key taken away; the Keys list with a changed key.",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "shortcuts"
+      ],
+      "dependencies": [
+        "01a2ac97-e713-73f3-b370-45837a728882"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [],
+      "created_at": "2026-12-25T20:22:31Z",
+      "updated_at": "2026-12-25T20:22:31Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T20:22:31Z"
+        }
+      ],
+      "components": [
+        "dashboard"
+      ]
+    },
+    {
+      "id": "01a2aede-930f-75a4-a983-e6ecc09e08c0",
+      "number": 1326,
+      "name": "Shortcuts 6c: Settings ▸ Keys, its refusals, × and Reset",
+      "type": "feature",
+      "status": "todo",
+      "description": "[The design](docs/keyboard-shortcuts-design.md) §3.8, third part of three.\n\n## Change\n**Settings ▸ Keys** lists every action with a key, grouped as the menus are, then the numbers and the pages' own, each with its key for this machine.\n- Click a key and press another to set it; × takes it away; Reset gives back the default, one action or all.\n- Refused as it is pressed, saying why: another action has it (offered: move it here); the system takes it (⇧⌘3 to ⇧⌘5, ⌘Q, ⌘Tab, ⌃⌘Q on a Mac; Ctrl+Alt+Del, Alt+F4, Alt+Tab, Win+… elsewhere); Esc, Enter, Tab or an arrow alone; a letter or digit with Alt alone on Windows and Linux, or with Ctrl+Alt.\n- The numbers change as a pair of modifiers.\n- In a browser a key the browser takes is marked *in the app only*.\n- Saved through the customization as every setting is.\n\n## Tests\nUnit tests of each refusal; a component test of the section; an e2e spec changing a key and using it.",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "shortcuts"
+      ],
+      "dependencies": [
+        "01a2aede-930f-75a4-a983-e6eb12db8d7f"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [],
+      "created_at": "2026-12-25T20:22:31Z",
+      "updated_at": "2026-12-25T20:22:31Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T20:22:31Z"
         }
       ],
       "components": [
