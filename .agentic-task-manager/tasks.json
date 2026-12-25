@@ -35297,7 +35297,7 @@
       "number": 1317,
       "name": "Lean commands i5a: sidedb renumbers keys after a sync, and its whole-record change goes",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "ADR-021 §8: keys two clones gave alike are renumbered when a sync brings the other clone's tasks, not on every change. In the sidedb store: after `sync`, and after a write whose batch synced (the replica's last successful sync moved), the tasks sharing a number are renumbered, written as a change set (`updates::write`). Then its whole-record `change` (`apply`: every item read, renumbered, compared, written and read back) goes; `create` keeps writing the first data.\n\n## Tests\nTwo clones giving a key alike are settled at the sync that brings the other's task; a change with no sync between reads and renumbers nothing.",
       "priority": "P1",
       "labels": [
@@ -35312,7 +35312,7 @@
         "crates/atm-db/src/sidedb/renumber.rs"
       ],
       "created_at": "2026-12-25T08:10:11Z",
-      "updated_at": "2026-12-25T08:10:20Z",
+      "updated_at": "2026-12-25T08:15:26Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35328,10 +35328,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T08:10:20Z"
-      }
+      "commit": "3553224611113ea5f058454a01218973c4a02f13",
+      "review": "batch",
+      "completed_at": "2026-12-25T08:15:26Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T08:15:26Z",
+          "kind": "review",
+          "text": "sidedb renumbers keys given alike after Store::sync, and after a write whose batch synced (the replica last success moved), each collection as its own change set. A change renumbers nothing. The rest of apply goes with Store::change in ATM-1318. To check: the after-batch case has no unit test, as sidedb sync intervals run on real time, at least 5 s.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2ac40-17ea-73e0-abbd-9eb0ec84e25c",
