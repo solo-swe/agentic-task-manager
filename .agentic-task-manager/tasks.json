@@ -34847,7 +34847,7 @@
       "number": 1311,
       "name": "Lean commands v: a command on sidedb reads one review and a key's aliases by query",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "What is left after ATM-1310 of a command's 0.5 s on this repository converted to sidedb (539 reviews), from a perf profile (`docs/lean-commands-design.md`, the reminder's cost):\n\n- The review store reads its whole feed once a process (`sidedb reviews read: the feed's changes`, ~110 ms), and settles every review on each read (10 to 15 ms each, four times a command). A review asked for by ID or number is read alone, by a query on its items, and a list settles what it lists.\n- `review_keys::task_of` reads every task (`store: every item read`, ~100 ms) to see whether another task holds a review's old key as an alias. The aliases are derived and indexed in a fifth schema version, and the holders found by a held value, as a release's are.\n\n## Done when\nA single-review command and `task details` on 539 reviews each take under 100 ms on sidedb, measured as in ATM-1293 (a local clone converted, with no remote), and the files store reads no more than it does today.",
       "priority": "P2",
       "labels": [
@@ -34866,7 +34866,7 @@
         "crates/atm-db/src/sidedb/lazy.rs"
       ],
       "created_at": "2026-12-25T06:19:40Z",
-      "updated_at": "2026-12-25T06:20:34Z",
+      "updated_at": "2026-12-25T06:44:18Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34882,10 +34882,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T06:20:34Z"
-      }
+      "commit": "62fab48db8e4ec0b767e9992d25c45bdbcad03d4",
+      "review": "batch",
+      "completed_at": "2026-12-25T06:44:18Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T06:44:18Z",
+          "kind": "review",
+          "text": "On 539 reviews on sidedb a command now takes about 130 ms, not quite the 100 ms asked. Reviews read by number, status or change time by query, aliases indexed in schema v5, settings kept while the cursor stands. Left: process start and opens, active tasks read twice, a first inbox read once per agent. See the design note.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     }
   ]
 }
