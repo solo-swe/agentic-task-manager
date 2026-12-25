@@ -32381,7 +32381,7 @@
       "number": 1263,
       "name": "Design: global keyboard shortcuts, with hints when Cmd or Ctrl is held",
       "type": "docs",
-      "status": "in_progress",
+      "status": "in_review",
       "description": "From ATM-IN-72: research and design atm's keyboard shortcuts across the app and the dashboard, on familiar conventions (browsers, editors, Slack-like apps), building on what the code review page has.\n\n## What it covers\n- Show or hide the sidebar.\n- Close the current tab, where it can be closed (a project's row can't).\n- Jump to a tab: Cmd or Ctrl with a number.\n- Within a project, Cmd or Ctrl with Shift and a number: its tabs (Kanban, Inbox, ...).\n- Hints: holding Cmd or Ctrl shows each target's number where it is (the needs-you counts make room, ATM-IN-75), Shift too the project's tabs'.\n- What exists already, kept or changed, and the conflicts with the system's and the browser's own.\n\n## Done when\nA design document in `docs/` with the research and the shortcut table, and the implementation tasks it leads to proposed.",
       "priority": "P2",
       "labels": [
@@ -32394,7 +32394,7 @@
         "docs"
       ],
       "created_at": "2026-12-24T20:41:38Z",
-      "updated_at": "2026-12-25T09:05:07Z",
+      "updated_at": "2026-12-25T09:06:56Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32416,7 +32416,24 @@
       "worker": {
         "who": "claude:1e915263",
         "since": "2026-12-25T09:05:07Z"
-      }
+      },
+      "commit": "7f1914da30f083525177c7c9ff61240bbc5a084b",
+      "code_reviews": [
+        {
+          "id": "01a2ac74-0b61-722c-813c-c50292d6566f",
+          "ref": "CR-540"
+        }
+      ],
+      "review_requested_at": "2026-12-25T09:06:56Z",
+      "notes": [
+        {
+          "at": "2026-12-25T09:06:56Z",
+          "kind": "review",
+          "text": "CR-540: Keyboard shortcuts design",
+          "by": "claude:1e915263"
+        }
+      ],
+      "review_state": "waiting"
     },
     {
       "id": "01a2a9c9-b5f1-770f-b8d3-7c6cf0850321",
