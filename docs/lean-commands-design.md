@@ -217,7 +217,7 @@ it over its local socket (the one the app's remote projects use, ADR-013's same-
 snapshot, writes as one batch through its handle. The command keeps its own context (its actor, its working copy, its
 clock); the service holds the data. Without a service the command opens the store itself, as §3.1 to §3.6 make cheap.
 A design task settles the calls, their security (who may ask, for which project) and what the service does when a
-command's store is behind.
+command's store is behind: [docs/cli-through-service-design.md](cli-through-service-design.md) (task l).
 
 ### 3.8 Convert in one pass
 
