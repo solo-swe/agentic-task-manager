@@ -33819,7 +33819,7 @@
       "number": 1289,
       "name": "Lean commands h3: sprints, releases, labels, components and settings on the change set",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "As the approved change-set design says, for the project's lists and settings: their own items written, no task read unless the rule needs one.",
       "priority": "P1",
       "labels": [
@@ -33835,7 +33835,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T04:58:10Z",
+      "updated_at": "2026-12-25T05:14:54Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33851,10 +33851,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T04:58:10Z"
-      }
+      "commit": "2e5f46fa6c05f43d1fc3a539d5a075d8f4240046",
+      "review": "batch",
+      "completed_at": "2026-12-25T05:14:54Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T05:14:54Z",
+          "kind": "review",
+          "text": "Settings-only commands write the settings alone, renames (label, release, component, vocab) read the tasks holding the value by a store query. A fourth sidedb schema lens indexes a task release, needed for that query (existing databases get it on open). Check the commands left on the whole path and why (listed in the design doc): sprint rename, close, move, delete and add, release --pr and --released, --assign, repository, db init.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-7248c3528216",
