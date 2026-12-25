@@ -351,6 +351,7 @@ for (const mode of ['dark', 'light'] as const) {
 for (const mode of ['dark', 'light'] as const) {
   test(`visual: needs-you list (${mode})`, async ({ page, tasksServer }) => {
     await page.emulateMedia({ colorScheme: mode });
+    tasksServer.withAtmSummary();
     await openDashboard(page, tasksServer, 'v4', { tab: 'list' });
     await page.locator('#attention-count').click();
     await expect(page.locator('#needs-you-menu')).toHaveScreenshot(`needs-you-menu-${mode}.png`);
