@@ -32383,7 +32383,7 @@
       "number": 1265,
       "name": "The review's About box starts with its full title",
       "type": "polish",
-      "status": "in_progress",
+      "status": "done",
       "description": "The review page's title bar often cuts a long CR title short. The review's information box (its About box, the first thing above the comments) starts with a line `Title: <the full title>`, wrapped, never cut.\n\n## Change\n- The About box's first line is the title in full.\n- When the About box is folded to one line, that line is the title.\n\n## Tests\nA component test of the About box with a long title (shown in full, first), and the folded state.",
       "priority": "P2",
       "labels": [
@@ -32398,7 +32398,7 @@
         "dashboard/tests/"
       ],
       "created_at": "2026-12-24T20:49:42Z",
-      "updated_at": "2026-12-25T02:27:40Z",
+      "updated_at": "2026-12-25T02:31:25Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32417,10 +32417,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T02:27:40Z"
-      }
+      "commit": "a5f8fb5d29c78651ea12138d3644249b689a4047",
+      "review": "batch",
+      "completed_at": "2026-12-25T02:31:25Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T02:31:25Z",
+          "kind": "review",
+          "text": "The About box starts with Title: and the full title, wrapped, never cut. Folded, the box is that line alone: the description is hidden, not clamped to three lines as before. Component test with a long title and the fold, e2e test in Chromium and WebKit. The screenshots of the About box change at the sprint end.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a9d1-17e8-725c-a0ba-12884fb44611",
