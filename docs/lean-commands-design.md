@@ -27,6 +27,12 @@ second project opened for claim renewal, and whole reads where one task is asked
 decoding is 64 ms (about 6 µs an item, the status read in place); the other 460 ms is sidedb's feed. `atm task list
 --json` takes 2.1 s, so 1.55 s of it is outside the store: the views and their printing (task n).
 
+**`task list` after task n** (2026-12-25): 0.9 s of the 2.1 s. A plain list's rows are the task, its kind and its
+priority, so it builds no views and looks up no commit places (530 ms of git, never printed); the planned sprints are
+worked out once, not twice. What is left is the full read (550 ms, sidedb's feed: SDB-IN-17) and, on a project still
+in phases, as the benchmark's fixture is, the phases planned as sprints (270 ms; none on a project with sprints).
+`--derived` still builds the views. The 300 ms target waits on the feed's throughput or on the service (§3.7).
+
 **Full reads per command** (the CLI suite's guard, `tests/scripts/lean-commands.test.mjs`, each store timing a read
 of all its items as `store: every item read`): every command about one task (`task details`, `deps`, `state`, `note`,
 `edit`) reads every item 6 to 7 times on the files and 3 times on sidedb.

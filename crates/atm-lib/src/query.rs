@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use atm_common::quote::quoted;
@@ -220,9 +221,9 @@ impl FilterGroups {
             .iter()
             .map(|name| Ok(vocab.release_named(name)?.id().clone()))
             .collect::<Result<Vec<_>>>()?;
-        let planned = crate::sprints::planned_vocabulary(project)?;
+        let (planned, sprints) = crate::sprints::planned_task_sprints(project)?;
         Ok(Self {
-            sprint_of: crate::sprints::task_sprints(project)?
+            sprint_of: sprints
                 .into_iter()
                 .map(|(id, place)| (id, place.sprint))
                 .collect(),
@@ -535,6 +536,73 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>>
     task_page(project, filters).map(|page| page.tasks)
 }
 
+/// A task as `atm task list` prints it: its key, what kind its status is and its effective priority, nothing else
+/// derived. The key is worked out, as a stored task holds none (ADR-007 §1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListedTask<'p> {
+    pub task: Cow<'p, Task>,
+    pub key: Option<atm_common::TaskKey>,
+    pub kind: Option<Kind>,
+    pub priority: atm_common::PriorityId,
+}
+
+/// The tasks the filters keep, in the page's order, as [`task_views`] gives them (the board's working tasks too), with
+/// only what a list prints: no views, no commit places.
+///
+/// # Errors
+/// As [`list_matching`].
+pub fn listed_tasks<'p>(project: &'p Project, filters: &Filters) -> Result<Vec<ListedTask<'p>>> {
+    let copies = if filters.archived || project.collection() != Collection::Tasks {
+        Vec::new()
+    } else {
+        let _copies = atm_common::timings::phase("list: the working copies' tasks");
+        crate::worktrees::shown_copies(project)
+    };
+    let ordered_by_readiness =
+        filters.page.order == Some(atm_common::task_page::TaskOrder::ReadyFirst);
+    let ready = if filters.ready || filters.blocked || ordered_by_readiness {
+        let _ready = atm_common::timings::phase("list: the ready tasks");
+        ready_among(project, &copies)?
+    } else {
+        HashSet::new()
+    };
+    let _paging = atm_common::timings::phase("list: the page's tasks");
+    let store = project.store();
+    let (vocab, record) = (store.vocabulary()?, store.record()?);
+    let listed = |task: Cow<'p, Task>| ListedTask {
+        kind: task.kind(vocab),
+        priority: vocab.priority_of(&task),
+        key: atm_common::keys::key_of(record, &task),
+        task,
+    };
+    if copies.is_empty() {
+        return Ok(listed_page(project, filters, &[], &ready)?
+            .into_iter()
+            .map(|t| listed(Cow::Borrowed(t)))
+            .collect());
+    }
+    Ok(listed_page(project, filters, &copies, &ready)?
+        .into_iter()
+        .map(|t| listed(Cow::Owned(t.clone())))
+        .collect())
+}
+
+fn listed_page<'p>(
+    project: &'p Project,
+    filters: &Filters,
+    copies: &'p [ShownCopy],
+    ready: &HashSet<TaskId>,
+) -> Result<Vec<&'p Task>> {
+    if filters.page.size.is_some() {
+        return Ok(page_tasks(project, filters, copies, ready)?.0);
+    }
+    let (kept, _) = kept_among(project, filters, copies)?;
+    Ok(filters
+        .page
+        .of(kept, project.store().vocabulary()?, ready)
+        .0)
+}
+
 /// A page of the tasks the filters keep, and what they keep before it is cut.
 #[derive(Debug, Clone)]
 pub struct TaskViewPage {
@@ -556,6 +624,7 @@ pub fn task_page(project: &Project, filters: &Filters) -> Result<TaskViewPage> {
     let copies = if filters.archived || project.collection() != Collection::Tasks {
         Vec::new()
     } else {
+        let _copies = atm_common::timings::phase("list: the working copies' tasks");
         crate::worktrees::shown_copies(project)
     };
     page_of(project, filters, &copies)
@@ -719,6 +788,7 @@ pub(crate) fn page_of(
         return Ok(page);
     }
     let store = project.store();
+    let preparing = atm_common::timings::phase("list: ready tasks, sprints, links, context");
     let vocab = store.vocabulary()?;
     let tasks = store.list_tasks()?;
     let ready = ready_among(project, copies)?;
@@ -735,8 +805,14 @@ pub(crate) fn page_of(
         record,
         LinkTargets::of(store, record, vocab, &tasks),
     )?;
+    drop(preparing);
+    let paging = atm_common::timings::phase("list: the page's tasks");
     let (matching, total, kinds) = page_tasks(project, filters, copies, &ready)?;
+    drop(paging);
+    let placing = atm_common::timings::phase("list: where their commits are");
     context.locations = crate::commit_location::commit_locations(project, &matching);
+    drop(placing);
+    let _viewing = atm_common::timings::phase("list: each task's view");
     let mut views = Vec::new();
     for t in matching {
         if let Some(copy) = copy_of(copies, t) {

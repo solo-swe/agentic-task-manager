@@ -481,6 +481,53 @@ fn views_carry_the_effective_release_and_say_when_they_are_the_archives() {
 }
 
 #[test]
+fn a_list_is_the_views_tasks_in_their_order_with_their_key_kind_and_effective_priority() {
+    let p = project_with(
+        json!({"sprints": [{"id": "S"}], "key": "DEM", "format": atm_common::ids::KEYS_FORMAT}),
+        json!([
+            {"id": "T-1", "number": 1, "status": "todo", "sprint": "S"},
+            {"id": "T-2", "number": 2, "status": "done", "priority": "P0"},
+            {"id": "T-3", "status": "in_progress", "sprint": "S"}
+        ]),
+        json!([{"id": "T-0", "number": 4, "status": "done"}]),
+    );
+    for f in [
+        Filters::default(),
+        filters(|f| f.sprint = vec!["S".into()]),
+        filters(|f| f.archived = true),
+        filters(|f| f.page.order = Some(atm_common::task_page::TaskOrder::ReadyFirst)),
+    ] {
+        let record = p.store().record().unwrap();
+        let of_views: Vec<_> = task_views(&p, &f)
+            .unwrap()
+            .into_iter()
+            .map(|v| {
+                let key = v.task.key().cloned();
+                (v.task, key, v.derived.kind, v.derived.priority)
+            })
+            .collect();
+        let of_list: Vec<_> = super::listed_tasks(&p, &f)
+            .unwrap()
+            .into_iter()
+            .map(|l| {
+                let shown = atm_common::keys::with_key(record, &l.task);
+                (shown, l.key, l.kind, l.priority)
+            })
+            .collect();
+        assert_eq!(of_list, of_views);
+    }
+    let keys: Vec<_> = super::listed_tasks(&p, &Filters::default())
+        .unwrap()
+        .into_iter()
+        .map(|l| l.key.map(|k| k.to_string()))
+        .collect();
+    assert_eq!(
+        keys,
+        [Some("DEM-1".to_string()), Some("DEM-2".to_string()), None]
+    );
+}
+
+#[test]
 fn deps_of_a_task_in_both_files_are_its_working_copys() {
     let p = project_with(
         json!({}),

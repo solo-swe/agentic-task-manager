@@ -205,15 +205,15 @@ pub fn task_history(
 /// `NotFound` for an ID that is neither a working nor an archived task; any error reading the task data.
 pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>> {
     let store = project.store();
-    if let Some(held) = scope_of(project, ids)? {
-        let vocab = Vocabulary::of_record(&held)?;
-        let tasks: Vec<&Task> = held.tasks().iter().collect();
+    if let Some(scope) = scope_of(project, ids)? {
+        let vocab = Vocabulary::of_record(&scope)?;
+        let tasks: Vec<&Task> = scope.tasks().iter().collect();
         let none = |_: &TaskId| Ok(None);
         return details_of(
             project,
             ids,
-            Held {
-                record: &held,
+            DetailsSource {
+                record: &scope,
                 tasks: &tasks,
                 archive: &[],
                 archived: &none,
@@ -227,7 +227,7 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
     details_of(
         project,
         ids,
-        Held {
+        DetailsSource {
             record: store.record()?,
             tasks: &tasks,
             archive: &archive,
@@ -238,7 +238,7 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
 }
 
 #[derive(Clone, Copy)]
-struct Held<'a> {
+struct DetailsSource<'a> {
     record: &'a atm_common::ProjectRecord,
     tasks: &'a [&'a Task],
     archive: &'a [Task],
@@ -293,14 +293,18 @@ fn scope_of(project: &Project, ids: &[TaskId]) -> Result<Option<atm_common::Proj
     Ok(Some(settings.with_tasks(known)))
 }
 
-fn details_of(project: &Project, ids: &[TaskId], held: Held) -> Result<Vec<TaskDetails>> {
-    let Held {
+fn details_of(
+    project: &Project,
+    ids: &[TaskId],
+    source: DetailsSource,
+) -> Result<Vec<TaskDetails>> {
+    let DetailsSource {
         record,
         tasks,
         archive,
         archived,
         vocab,
-    } = held;
+    } = source;
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
     let mut views = Vec::new();

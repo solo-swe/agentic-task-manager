@@ -187,9 +187,8 @@ fn with_planned<T>(
     let (migrated, archived) =
         atm_db::planned_from_phases(store.record()?, &archived, vocab, project.now());
     let (planned, _, _) = Vocabulary::tolerant(migrated.info());
-    let working: Vec<Task> = migrated.tasks().to_vec();
     let (working, archived): (Vec<&Task>, Vec<&Task>) =
-        (working.iter().collect(), archived.iter().collect());
+        (migrated.tasks().iter().collect(), archived.iter().collect());
     Ok(f(&planned, &working, &archived, true))
 }
 
@@ -248,12 +247,28 @@ pub struct TaskSprint {
 /// A task file that can't be read.
 pub fn task_sprints(project: &Project) -> Result<HashMap<TaskId, TaskSprint>> {
     with_planned(project, |vocab, working, archived, _| {
-        working
-            .iter()
-            .chain(archived)
-            .filter_map(|t| Some((t.id()?.clone(), task_sprint(vocab, t)?)))
-            .collect()
+        sprints_of(vocab, working, archived)
     })
+}
+
+pub(crate) fn planned_task_sprints(
+    project: &Project,
+) -> Result<(Vocabulary, HashMap<TaskId, TaskSprint>)> {
+    with_planned(project, |vocab, working, archived, _| {
+        (vocab.clone(), sprints_of(vocab, working, archived))
+    })
+}
+
+fn sprints_of(
+    vocab: &Vocabulary,
+    working: &[&Task],
+    archived: &[&Task],
+) -> HashMap<TaskId, TaskSprint> {
+    working
+        .iter()
+        .chain(archived)
+        .filter_map(|t| Some((t.id()?.clone(), task_sprint(vocab, t)?)))
+        .collect()
 }
 
 pub(crate) fn task_sprint(vocab: &Vocabulary, t: &Task) -> Option<TaskSprint> {

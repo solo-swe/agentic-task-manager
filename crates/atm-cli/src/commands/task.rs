@@ -305,15 +305,13 @@ fn list(args: ListArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> 
         return Ok(());
     }
     let project = folder.project()?;
-    let views = task_views(project, &filters)?;
     if derived {
-        print_json(&views);
+        print_json(&task_views(project, &filters)?);
         return Ok(());
     }
-    let rows: Vec<TaskRow> = views
-        .iter()
-        .map(|v| TaskRow::of(&v.task, v.derived.kind, &v.derived.priority))
-        .collect();
+    let listed = atm_lib::query::listed_tasks(project, &filters)?;
+    let rows: Vec<TaskRow> = listed.iter().map(TaskRow::listed).collect();
+    let _printing = atm_common::timings::phase("list: the rows printed");
     if ctx.json {
         print_json(&rows);
     } else if rows.is_empty() {
@@ -402,6 +400,17 @@ impl<'a> TaskRow<'a> {
                 merged_at: task.merged_at(),
             }),
             key: task.key(),
+        }
+    }
+
+    /// A listed task's row: its key is the one worked out for it, as the task holds none.
+    #[must_use]
+    pub fn listed(listed: &'a atm_lib::query::ListedTask) -> Self {
+        let key = listed.key.as_ref().or(listed.task.key());
+        Self {
+            label: key,
+            key,
+            ..Self::of(&listed.task, listed.kind, &listed.priority)
         }
     }
 }

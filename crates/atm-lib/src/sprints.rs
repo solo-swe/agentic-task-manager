@@ -19,7 +19,7 @@ pub use views::{
     SprintDeadline, SprintDetails, SprintProgress, SprintView, SprintViews, TaskSprint,
     sprint_views, task_sprints,
 };
-pub(crate) use views::{planned_vocabulary, task_sprint};
+pub(crate) use views::{planned_task_sprints, planned_vocabulary, task_sprint};
 
 fn sprints_vocabulary(record: &ProjectRecord) -> Result<Vocabulary> {
     let vocab = Vocabulary::of_record(record)?;
