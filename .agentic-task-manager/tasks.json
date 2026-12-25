@@ -34304,7 +34304,7 @@
       "number": 1298,
       "name": "Lean commands o: the benchmark's guards in CI",
       "type": "test",
-      "status": "in_progress",
+      "status": "done",
       "description": "[The design](docs/lean-commands-design.md) §3.9, §4. Budgets at 10,000 tasks on both stores in CI (generous, as the large-file benchmark's), and the full-read guard of task a green.",
       "priority": "P1",
       "labels": [
@@ -34323,7 +34323,7 @@
         ".github/workflows/ci.yml"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T08:45:28Z",
+      "updated_at": "2026-12-25T09:02:55Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34339,10 +34339,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T08:45:28Z"
-      }
+      "commit": "bcdf3fa04bcf9bd4dc4d05cf6ae9dcf0e2de7853",
+      "review": "batch",
+      "completed_at": "2026-12-25T09:02:55Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T09:02:55Z",
+          "kind": "review",
+          "text": "CI checks each command on 10k tasks on both stores (bench.mjs --stores --check, budgets about 5x a dev machine). The guard is green with no to-do marks: the files store counts its two files as one read and a write reuses the parse. Found by it: an edit read the whole dependency chain, 1.5 s on sidedb, now 30 ms. Only an added dependency is followed now, over a set.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-7251307f72f7",
