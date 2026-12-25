@@ -35086,7 +35086,7 @@
       "number": 1314,
       "name": "Lean commands i3: the project key, init and repository on change sets",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "Move the settings rules still on the whole-record `Project::change` to change sets: `settings/key.rs` (a new key: the settings, and an update per task whose key it rewrites), `settings/init.rs` and `code/repository.rs`.\n\n## Tests\nEach rule's unit tests: items in, the settings change and updates out.",
       "priority": "P1",
       "labels": [
@@ -35102,7 +35102,7 @@
         "crates/atm-lib/src/code/repository.rs"
       ],
       "created_at": "2026-12-25T07:32:11Z",
-      "updated_at": "2026-12-25T07:38:46Z",
+      "updated_at": "2026-12-25T07:42:28Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35118,10 +35118,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T07:38:46Z"
-      }
+      "commit": "fa2888bb947f720f8b6512cb55896a0df930dd30",
+      "review": "batch",
+      "completed_at": "2026-12-25T07:42:28Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T07:42:28Z",
+          "kind": "review",
+          "text": "The project key, db init meta and the project ID write the settings as a change set naming no task. vcs repository moved to ATM-1315, as it also updates archived tasks, which a change set cannot yet.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2ac1d-4fdb-76f5-9b67-ee57e527d818",
