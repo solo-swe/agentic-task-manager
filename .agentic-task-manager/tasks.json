@@ -33026,7 +33026,7 @@
       "number": 1281,
       "name": "Lean commands b: one open per process",
       "type": "refactor",
-      "status": "todo",
+      "status": "in_progress",
       "description": "[The design](docs/lean-commands-design.md) §3.1. Claim renewal (`renew_own_claims`) and the command share one project and its stores, on both stores: no second open, no second full read, no second `tasks.json` parse. A store opens nothing until asked.",
       "priority": "P1",
       "labels": [
@@ -33044,7 +33044,7 @@
         "crates/atm-lib/src/claims.rs"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-25T00:39:09Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33053,7 +33053,17 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-24T23:35:47Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T00:39:09Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T00:39:09Z"
+      }
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-7240ab27a59c",
@@ -33659,7 +33669,7 @@
       "number": 1300,
       "name": "Lean commands q: requests to sidedb",
       "type": "docs",
-      "status": "todo",
+      "status": "done",
       "description": "File in sidedb's inbox (as before), with task a's numbers: import throughput (~380 µs an item, ~590 µs a link at 10,000), links to items created in the same import, and the speed of reading the feed from the start (~43 µs an item).",
       "priority": "P2",
       "labels": [
@@ -33673,7 +33683,7 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-25T00:40:45Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33682,7 +33692,29 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-24T23:35:47Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T00:40:44Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "review": "batch",
+      "completed_at": "2026-12-25T00:40:45Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T00:40:45Z",
+          "kind": "review",
+          "text": "Filed as SDB-IN-17 in sidedb inbox: import throughput (380 µs an item), links to items created in the same import (590 µs a link, a second import today), and reading the feed from the start (43 µs an item), all at 10,000 on a release build.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-72534af3354a",

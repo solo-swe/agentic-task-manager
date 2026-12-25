@@ -30,8 +30,8 @@ function project(store) {
 }
 
 const TODO =
-  'today 6 to 7 full reads on the files, 3 on sidedb: the project opened again for claim renewal and whole reads ' +
-  'where one task is asked for (the lean-commands tasks b to f)';
+  'today 2 to 3 full reads on the files, 1 on sidedb: whole reads where one task is asked for and claim renewal ' +
+  'listing every task (the lean-commands tasks c to f)';
 
 const COMMANDS = (id) => [
   ['task', 'details', id],

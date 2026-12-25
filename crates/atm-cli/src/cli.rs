@@ -319,19 +319,19 @@ pub fn run(cli: Cli, args: &[OsString], folder: &mut commands::WorkingFolder) ->
         return error.code();
     }
     if cli.command.renews_claims() && !other {
-        renew_own_claims(&mut folder.elsewhere(folder.path()));
+        renew_own_claims(folder);
     }
     let reminds = cli.command.reminds_to_watch() && !other;
     let code = match dispatch(cli.command, ctx, folder) {
         Ok(code) => code,
         Err(error) => {
-            let message = folder.elsewhere(folder.path()).labeled(&error.to_string());
+            let message = folder.labeled(&error.to_string());
             report(&message, error.code(), as_json);
             error.code()
         }
     };
     if reminds {
-        remind_to_watch(&mut folder.elsewhere(folder.path()));
+        remind_to_watch(folder);
     }
     code
 }
