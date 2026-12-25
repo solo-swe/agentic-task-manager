@@ -34174,7 +34174,7 @@
       "number": 1294,
       "name": "Lean commands l: design, the CLI's stores through atm service",
       "type": "docs",
-      "status": "in_progress",
+      "status": "in_review",
       "description": "[The design](docs/lean-commands-design.md) §3.7. Design: with `atm service` running, a CLI command's store calls go to the service's open stores over its local socket; the calls, their checks (same user, which projects; I39), a store that is behind, the fallback to opening its own; `docs/security-architecture.md`. Reviewed with Hakan before m1.",
       "priority": "P1",
       "labels": [
@@ -34191,7 +34191,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T09:09:06Z",
+      "updated_at": "2026-12-25T09:11:18Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34211,7 +34211,24 @@
       "worker": {
         "who": "claude:1e915263",
         "since": "2026-12-25T09:09:06Z"
-      }
+      },
+      "commit": "3ae0d2dc48f3d70d3bddaee8ed22ccf8e6e35084",
+      "code_reviews": [
+        {
+          "id": "01a2ac78-0d7d-7027-bfb6-87cf120dd34c",
+          "ref": "CR-541"
+        }
+      ],
+      "review_requested_at": "2026-12-25T09:11:18Z",
+      "notes": [
+        {
+          "at": "2026-12-25T09:11:18Z",
+          "kind": "review",
+          "text": "CR-541: The CLI stores through atm service: design",
+          "by": "claude:1e915263"
+        }
+      ],
+      "review_state": "waiting"
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-724dea56df21",
