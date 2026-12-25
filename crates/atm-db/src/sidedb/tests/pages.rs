@@ -107,6 +107,7 @@ fn the_tasks_holding_a_value_are_read_by_it_alone() {
     document["meta"]["releases"] = json!([{"id": "r1", "state": "planned"}]);
     document["tasks"][1]["release"] = json!("r1");
     document["tasks"][4]["release"] = json!("r1");
+    document["tasks"][2]["aliases"] = json!(["ATM-12", "T-003"]);
     let store = store_of(&document);
     let holding = |value: HeldValue| -> Vec<u64> {
         store
@@ -152,6 +153,10 @@ fn the_tasks_holding_a_value_are_read_by_it_alone() {
         holding(HeldValue::MadeFrom(atm_common::ItemId::numbered(4))),
         Vec::<u64>::new()
     );
+    let alias = |text: &str| HeldValue::Alias(atm_common::TaskAlias::parse(text).unwrap());
+    assert_eq!(holding(alias("ATM-12")), [3]);
+    assert_eq!(holding(alias("atm-12")), [3], "in any case");
+    assert_eq!(holding(alias("ATM-13")), Vec::<u64>::new());
 }
 
 #[test]

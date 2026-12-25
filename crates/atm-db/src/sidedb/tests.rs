@@ -395,17 +395,17 @@ fn the_schema_is_upgraded_once_from_the_first_version() {
     schema::upgrade(&db).unwrap();
     schema::upgrade(&db).unwrap();
     let after = versions();
-    assert_eq!(after.len(), 4, "{after:?}");
+    assert_eq!(after.len(), 5, "{after:?}");
     assert_eq!(after.iter().filter(|(_, head)| *head).count(), 1);
     let parents: std::collections::HashSet<_> = after
         .iter()
         .filter_map(|(parent, _)| parent.clone())
         .collect();
-    assert_eq!(parents.len(), 3, "one chain: {after:?}");
+    assert_eq!(parents.len(), 4, "one chain: {after:?}");
 }
 
 #[test]
-fn a_database_at_the_page_version_gets_the_holders_version_on_its_chain() {
+fn a_database_at_the_page_version_gets_the_later_versions_on_its_chain() {
     use sidedb::{Repository as _, Schema as _};
     let repo = InMemoryRepository::new();
     let db = repo
@@ -430,13 +430,19 @@ fn a_database_at_the_page_version_gets_the_holders_version_on_its_chain() {
         .map(|v| v.unwrap())
         .map(|v| (v.parent, v.head))
         .collect();
-    assert_eq!(after.len(), 4, "{after:?}");
+    assert_eq!(after.len(), 5, "{after:?}");
     assert!(
         after
             .iter()
-            .any(|(parent, head)| *head && parent.as_ref() == Some(&page)),
-        "the new head follows the page version: {after:?}"
+            .any(|(parent, _)| parent.as_ref() == Some(&page)),
+        "the next version follows the page version: {after:?}"
     );
+    let parents: std::collections::HashSet<_> = after
+        .iter()
+        .filter_map(|(parent, _)| parent.clone())
+        .collect();
+    assert_eq!(parents.len(), 4, "one chain: {after:?}");
+    assert_eq!(after.iter().filter(|(_, head)| *head).count(), 1);
 }
 
 #[test]
@@ -660,6 +666,42 @@ fn a_subscription_is_told_of_a_change_made_on_another_handle() {
         .recv_timeout(Duration::from_secs(10))
         .expect("told of the change");
     drop(subscription);
+}
+
+#[test]
+fn the_settings_are_kept_until_anything_is_written_by_any_writer() {
+    use atm_fs::sidedb::lines::{ImportLine, ItemOp, LineTarget};
+    let mut store = store_of(&document());
+    let next = |store: &SidedbStore<InMemoryRepository>| {
+        store.settings_record().unwrap().unwrap().next_number()
+    };
+    assert_eq!(next(&store), Some(4));
+    assert_eq!(next(&store), Some(4), "kept");
+    store
+        .change(&mut |work| {
+            work.record.set_next_number(5);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(next(&store), Some(5), "after its own write");
+    let db = store.db().unwrap();
+    let project = db
+        .items()
+        .ids(&Query::kind(schema::PROJECT))
+        .unwrap()
+        .entries[0];
+    write_lines(
+        db,
+        &[ImportLine {
+            target: LineTarget::Update(project),
+            ops: vec![ItemOp::Set {
+                field: "next_number".into(),
+                value: Scalar::Int(9),
+            }],
+        }],
+    )
+    .unwrap();
+    assert_eq!(next(&store), Some(9), "after a write it didn't make");
 }
 
 fn rename(store: &mut SidedbStore<InMemoryRepository>, n: usize, name: &str) {

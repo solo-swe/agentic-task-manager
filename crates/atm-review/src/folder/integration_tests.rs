@@ -94,7 +94,7 @@ fn a_review_made_in_a_worktree_merged_into_main_is_listed_once_from_main() {
     let none = store
         .listed(&ReviewFilter {
             statuses: vec![Status::Closed],
-            task: None,
+            ..ReviewFilter::default()
         })
         .unwrap();
     assert_eq!(none.len(), 0);

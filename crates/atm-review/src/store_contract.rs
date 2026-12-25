@@ -305,14 +305,14 @@ pub(crate) fn reviews_are_listed_newest_first_and_filtered(store: &mut dyn Revie
         (
             ReviewFilter {
                 statuses: vec![Status::Waiting],
-                task: None,
+                ..ReviewFilter::default()
             },
             vec!["One"],
         ),
         (
             ReviewFilter {
                 statuses: vec![Status::Waiting, Status::Live],
-                task: None,
+                ..ReviewFilter::default()
             },
             vec!["Three", "One"],
         ),
@@ -320,6 +320,7 @@ pub(crate) fn reviews_are_listed_newest_first_and_filtered(store: &mut dyn Revie
             ReviewFilter {
                 statuses: Vec::new(),
                 task: Some(atm_common::TaskHandle::parse("ATM-1").unwrap()),
+                ..ReviewFilter::default()
             },
             vec!["Two", "One"],
         ),
@@ -327,13 +328,14 @@ pub(crate) fn reviews_are_listed_newest_first_and_filtered(store: &mut dyn Revie
             ReviewFilter {
                 statuses: vec![Status::Draft],
                 task: Some(atm_common::TaskHandle::parse("ATM-1").unwrap()),
+                ..ReviewFilter::default()
             },
             vec!["Two"],
         ),
         (
             ReviewFilter {
                 statuses: vec![Status::Closed],
-                task: None,
+                ..ReviewFilter::default()
             },
             vec![],
         ),
@@ -341,6 +343,7 @@ pub(crate) fn reviews_are_listed_newest_first_and_filtered(store: &mut dyn Revie
             ReviewFilter {
                 statuses: Vec::new(),
                 task: Some(atm_common::TaskHandle::parse("ATM-9").unwrap()),
+                ..ReviewFilter::default()
             },
             vec![],
         ),
@@ -745,6 +748,38 @@ pub(crate) fn a_review_imported_is_kept_whole_and_replaces_its_own(store: &mut d
     store.import(renamed.clone()).unwrap();
     assert_eq!(kept(store, &id), renamed);
     numbered_past(store, &live);
+}
+
+pub(crate) fn a_listing_since_a_time_has_the_reviews_updated_since(store: &mut dyn ReviewStore) {
+    let mut other = crate::memory::MemoryStore::new();
+    let updated_at = |title: &str, iso: &str, other: &mut crate::memory::MemoryStore| {
+        let mut review = open(other, &new_review(title, Status::Waiting, &[]));
+        review.data_mut().updated = Instant::parse(iso).unwrap();
+        review
+    };
+    let early = updated_at("Early", "2026-05-01T08:00:00Z", &mut other);
+    let late = updated_at("Late", "2026-05-01T09:00:00Z", &mut other);
+    store.import_all(vec![early, late]).unwrap();
+    let since = |iso: &str| -> Vec<String> {
+        let mut titles: Vec<String> = store
+            .list(&ReviewFilter {
+                changed_since: Some(Instant::parse(iso).unwrap()),
+                ..ReviewFilter::default()
+            })
+            .unwrap()
+            .into_iter()
+            .map(|r| r.data().title.as_str().to_owned())
+            .collect();
+        titles.sort();
+        titles
+    };
+    assert_eq!(
+        since("2026-05-01T08:00:00Z"),
+        ["Early", "Late"],
+        "at the time too"
+    );
+    assert_eq!(since("2026-05-01T08:30:00Z"), ["Late"]);
+    assert_eq!(since("2026-05-01T10:00:00Z"), Vec::<String>::new());
 }
 
 pub(crate) fn reviews_imported_together_are_kept_as_each_alone(store: &mut dyn ReviewStore) {

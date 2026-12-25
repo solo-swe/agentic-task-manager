@@ -11,12 +11,14 @@ use atm_fs::sidedb::lines::{ImportLine, LineTarget, field_ops, import};
 use atm_fs::sidedb::scalar::field_scalar;
 use atm_fs::sidedb::{DatabaseName, SyncInterval, feed};
 use sidedb::{
-    Author, ChangesQuery, Cursor, Database, GitRepository, ItemId, LoroSqliteDatabase, Repository,
-    RepositoryOptions, Scalar, SyncOptions, Update,
+    Author, ChangesQuery, Cursor, Database, GitRepository, ItemId, Items, LoroSqliteDatabase,
+    Query, Repository, RepositoryOptions, Scalar, SyncOptions, Update,
 };
 
 use super::items::{HeldReview, ReviewItem, RewriteFields, SettledReview, new_review_lines};
-use super::schema::{DEFAULT_DATABASE, REWRITE, is_text, schema};
+use super::schema::{
+    CHAIN, COMMENT, DEFAULT_DATABASE, OF_REVIEW, REVIEW, REWRITE, ROUND, is_text, schema,
+};
 use crate::code_review::{
     Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, ReviewData, ReviewModel,
     Rewrite, RoundContent,
@@ -32,6 +34,11 @@ use crate::store::{
 
 fn failed(e: &sidedb::Error) -> Error {
     Error::failed(format!("the reviews on sidedb: {e}"))
+}
+
+fn number_in(reference: &ReviewRef) -> Option<u32> {
+    let rest = reference.0.strip_prefix("CR-")?;
+    rest.split('.').next()?.parse().ok()
 }
 
 #[derive(Debug, Default)]
@@ -51,27 +58,7 @@ impl ItemSnapshot {
             let update = update.map_err(|e| failed(&e))?;
             self.cursor = Some(update.cursor());
             match update {
-                Update::Item { item, .. } => {
-                    let id = item.id();
-                    self.items.remove(&id);
-                    self.unreadable.remove(&id);
-                    if item.is_deleted() {
-                        continue;
-                    }
-                    let kind = item.kind().as_str().to_owned();
-                    let fields: BTreeMap<String, Scalar> = item
-                        .fields()
-                        .map(|(name, value)| (name.to_owned(), field_scalar(value)))
-                        .collect();
-                    match ReviewItem::decode(&kind, &fields) {
-                        Some(decoded) => {
-                            self.items.insert(id, decoded);
-                        }
-                        None => {
-                            self.unreadable.insert(id, kind);
-                        }
-                    }
-                }
+                Update::Item { item, .. } => self.put(&item),
                 Update::Removed { id, .. } => {
                     self.items.remove(&id);
                     self.unreadable.remove(&id);
@@ -84,6 +71,28 @@ impl ItemSnapshot {
             }
         }
         Ok(())
+    }
+
+    fn put(&mut self, item: &sidedb::Item) {
+        let id = item.id();
+        self.items.remove(&id);
+        self.unreadable.remove(&id);
+        if item.is_deleted() {
+            return;
+        }
+        let kind = item.kind().as_str().to_owned();
+        let fields: BTreeMap<String, Scalar> = item
+            .fields()
+            .map(|(name, value)| (name.to_owned(), field_scalar(value)))
+            .collect();
+        match ReviewItem::decode(&kind, &fields) {
+            Some(decoded) => {
+                self.items.insert(id, decoded);
+            }
+            None => {
+                self.unreadable.insert(id, kind);
+            }
+        }
     }
 
     fn held(&self) -> Vec<HeldReview> {
@@ -306,6 +315,39 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
         self.by_id(&record.review.identity().id)
     }
 
+    fn reviews_where(&self, asked: &Query) -> Result<ItemSnapshot> {
+        let mut found = ItemSnapshot::default();
+        let Some(db) = self.db() else {
+            return Ok(found);
+        };
+        let _reading = phase("sidedb reviews read: the reviews asked for");
+        let list = |query: &Query| -> Result<Vec<sidedb::Item>> {
+            Ok(db.items().list(query).map_err(|e| failed(&e))?.entries)
+        };
+        let field_of = |items: &[sidedb::Item], field: &str| -> Vec<Scalar> {
+            items
+                .iter()
+                .filter_map(|item| item.field(field))
+                .map(field_scalar)
+                .collect()
+        };
+        let numbers = field_of(&list(asked)?, "number");
+        if numbers.is_empty() {
+            return Ok(found);
+        }
+        let sharing_numbers = list(&Query::kind(REVIEW).is_in("number", numbers))?;
+        let ids = field_of(&sharing_numbers, "id");
+        for item in &sharing_numbers {
+            found.put(item);
+        }
+        for kind in [ROUND, CHAIN, COMMENT] {
+            for item in list(&Query::kind(kind).is_in(OF_REVIEW, ids.iter().cloned()))? {
+                found.put(&item);
+            }
+        }
+        Ok(found)
+    }
+
     fn held_by_id(&self) -> Result<BTreeMap<ReviewId, (HeldReview, SettledReview)>> {
         self.read(|snapshot| {
             snapshot
@@ -373,7 +415,22 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
     }
 
     fn list(&self, filter: &ReviewFilter) -> Result<Vec<ReviewModel>> {
-        let (read, _) = self.read(ItemSnapshot::reviews)?;
+        let (read, _) = if filter.statuses.is_empty() && filter.changed_since.is_none() {
+            self.read(ItemSnapshot::reviews)?
+        } else {
+            let mut asked = Query::kind(REVIEW);
+            if !filter.statuses.is_empty() {
+                let statuses = filter
+                    .statuses
+                    .iter()
+                    .map(|status| Scalar::from(status.name()));
+                asked = asked.is_in("status", statuses);
+            }
+            if let Some(since) = filter.changed_since {
+                asked = asked.last_updated_between(since.unix_millis(), i64::MAX);
+            }
+            self.reviews_where(&asked)?.reviews()
+        };
         Ok(newest_first(
             filter,
             read.into_iter().map(|(_, s)| s.review),
@@ -381,7 +438,11 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
     }
 
     fn review(&self, reference: &ReviewRef) -> Result<ReviewModel> {
-        let (read, unreadable) = self.read(ItemSnapshot::reviews)?;
+        let asked = match number_in(reference) {
+            Some(number) => Query::kind(REVIEW).eq("number", i64::from(number)),
+            None => Query::kind(REVIEW).eq("id", reference.0.as_str()),
+        };
+        let (read, unreadable) = self.reviews_where(&asked)?.reviews();
         find_review(reference, read.iter().map(|(_, s)| &s.review), &unreadable).cloned()
     }
 

@@ -8,6 +8,8 @@ pub struct ReviewFilter {
     pub statuses: Vec<Status>,
     /// Only reviews of this task (its key).
     pub task: Option<TaskHandle>,
+    /// Only reviews updated at or after this.
+    pub changed_since: Option<crate::Instant>,
 }
 
 /// Which chains to list; the default lists them all.

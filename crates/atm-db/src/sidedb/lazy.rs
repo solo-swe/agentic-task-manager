@@ -92,20 +92,30 @@ pub(super) fn tasks_holding(
     value: &crate::HeldValue,
 ) -> Result<Vec<Task>> {
     use crate::HeldValue;
-    let made_from;
-    let (field, text) = match value {
-        HeldValue::Release(id) => ("release", id.as_str()),
-        HeldValue::Label(label) => ("labels", label.as_str()),
-        HeldValue::Component(id) => ("components", id.as_str()),
-        HeldValue::Status(id) => (schema::STATUS_ID, id.as_str()),
-        HeldValue::Type(id) => ("type", id.as_str()),
-        HeldValue::Priority(id) => ("priority", id.as_str()),
-        HeldValue::MadeFrom(item) => {
-            made_from = atm_common::ItemId::numbered(item.number()).to_string();
-            ("from", made_from.as_str())
+    let tasks = Query::kind(schema::TASK);
+    let query = match value {
+        HeldValue::Release(id) => tasks.eq("release", id.as_str()),
+        HeldValue::Label(label) => tasks.eq("labels", label.as_str()),
+        HeldValue::Component(id) => tasks.eq("components", id.as_str()),
+        HeldValue::Status(id) => tasks.eq(schema::STATUS_ID, id.as_str()),
+        HeldValue::Type(id) => tasks.eq("type", id.as_str()),
+        HeldValue::Priority(id) => tasks.eq("priority", id.as_str()),
+        HeldValue::MadeFrom(item) => tasks.eq(
+            "from",
+            atm_common::ItemId::numbered(item.number()).to_string(),
+        ),
+        HeldValue::Alias(alias) => {
+            let mut spellings = vec![
+                alias.as_str().to_owned(),
+                alias.as_str().to_ascii_uppercase(),
+                alias.as_str().to_ascii_lowercase(),
+            ];
+            spellings.sort();
+            spellings.dedup();
+            tasks.is_in(schema::ALIASES, spellings.into_iter().map(Scalar::from))
         }
     };
-    let found = items_of(db, &Query::kind(schema::TASK).eq(field, text))?;
+    let found = items_of(db, &query)?;
     Ok(tasks_of(&found)
         .into_iter()
         .filter(|task| value.held_by(task))

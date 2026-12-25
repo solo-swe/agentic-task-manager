@@ -8,8 +8,8 @@ use crate::runtime::MemoryRuntime;
 
 fn named(filter_task: Option<&str>) -> ReviewFilter {
     ReviewFilter {
-        statuses: Vec::new(),
         task: filter_task.map(|t| atm_common::TaskHandle::parse(t).unwrap()),
+        ..ReviewFilter::default()
     }
 }
 

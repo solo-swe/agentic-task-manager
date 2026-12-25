@@ -58,6 +58,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                     .collect::<Result<Vec<_>>>()?
                     .concat(),
                 task: wanted.flatten(),
+                changed_since: None,
             };
             let store = reviews::store(project)?;
             let words: Vec<String> = search

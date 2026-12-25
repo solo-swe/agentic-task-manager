@@ -373,6 +373,11 @@ mod tests {
     }
 
     #[test]
+    fn a_listing_since_a_time_has_the_reviews_updated_since() {
+        contract::a_listing_since_a_time_has_the_reviews_updated_since(&mut MemoryStore::new());
+    }
+
+    #[test]
     fn reviews_imported_together_are_kept_as_each_alone() {
         contract::reviews_imported_together_are_kept_as_each_alone(&mut MemoryStore::new());
     }

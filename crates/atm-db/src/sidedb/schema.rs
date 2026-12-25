@@ -403,7 +403,17 @@ pub fn holders_lens() -> Lens {
     Lens::new().index(TASK, "release").index(TASK, "from")
 }
 
-const VERSIONS: usize = 4;
+/// A task's earlier keys and IDs.
+pub const ALIASES: &str = "aliases";
+
+/// The fifth version, from the holders lens's (ATM-1311): a task's aliases indexed by their elements, so a review's old
+/// key finds the tasks that held it without reading every task.
+#[must_use]
+pub fn aliases_lens() -> Lens {
+    Lens::new().index(TASK, ALIASES)
+}
+
+const VERSIONS: usize = 5;
 
 /// `db`'s schema brought to atm's latest version: each lens from the version before it, from the database's first,
 /// which names it the same on every replica, so a version the database keeps already adds nothing. A database with
@@ -427,8 +437,11 @@ pub fn upgrade(db: &impl Database) -> sidedb::Result<()> {
         let page = db
             .schema()
             .update(&SchemaChange::new(page_lens()).parent(search))?;
-        db.schema()
+        let holders = db
+            .schema()
             .update(&SchemaChange::new(holders_lens()).parent(page))?;
+        db.schema()
+            .update(&SchemaChange::new(aliases_lens()).parent(holders))?;
     }
     Ok(())
 }

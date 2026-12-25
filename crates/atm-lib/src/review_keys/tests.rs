@@ -43,6 +43,32 @@ fn keyed_on(vcs: Vcs) -> Project {
     MemoryRuntime::of(keyed()).with_vcs("p1", vcs).open("p1")
 }
 
+fn read_by_name_on(vcs: Vcs) -> Project {
+    MemoryRuntime::of(keyed().reading_lazily())
+        .with_vcs("p1", vcs)
+        .open("p1")
+}
+
+#[test]
+fn on_a_store_read_by_name_the_key_and_its_holders_are_found_by_query_as_in_the_record() {
+    let (store, review) = reviews(range());
+    let handle = |key: &str| atm_common::TaskHandle::parse(key).unwrap();
+    for (key, holder_then, meant) in [
+        ("ATM-12", MOVED, MOVED),
+        ("ATM-12", KEPT, KEPT),
+        ("atm-12", MOVED, MOVED),
+        ("ATM-13", KEPT, MOVED),
+        (MOVED, KEPT, MOVED),
+    ] {
+        let p = read_by_name_on(history(holder_then));
+        assert_eq!(
+            task_of(&p, Some(&store), &review, &handle(key)).unwrap(),
+            meant,
+            "{key}, held by {holder_then} then"
+        );
+    }
+}
+
 fn history(holder: &str) -> Vcs {
     let then = json!({"meta": {"format": 2, "key": "ATM"}, "tasks": [task(holder, 12, &[])]});
     let mut git = MockVersionControl::new();

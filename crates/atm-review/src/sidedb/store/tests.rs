@@ -90,6 +90,11 @@ fn a_review_imported_is_kept_whole_and_replaces_its_own() {
 }
 
 #[test]
+fn a_listing_since_a_time_has_the_reviews_updated_since() {
+    contract::a_listing_since_a_time_has_the_reviews_updated_since(&mut store());
+}
+
+#[test]
 fn reviews_imported_together_are_kept_as_each_alone() {
     contract::reviews_imported_together_are_kept_as_each_alone(&mut store());
 }
@@ -494,6 +499,22 @@ fn two_reviews_of_one_number_are_told_apart() {
         .collect();
     assert!(references.contains(&"CR-2.1".to_owned()), "{references:?}");
     assert!(references.contains(&"CR-2.2".to_owned()), "{references:?}");
+    let status = mine.data().status;
+    let mut by_status: Vec<String> = here
+        .list(&ReviewFilter {
+            statuses: vec![status],
+            ..ReviewFilter::default()
+        })
+        .unwrap()
+        .iter()
+        .map(|r| r.identity().reference.0.clone())
+        .collect();
+    by_status.sort();
+    assert_eq!(
+        by_status,
+        ["CR-1", "CR-2.1", "CR-2.2"],
+        "a listing by status tells them apart too"
+    );
     let clash = here.review(&ReviewRef::numbered(2)).unwrap_err();
     assert!(matches!(clash, Error::Invalid(_)), "{clash}");
     assert!(here.review(&ReviewRef("CR-2.1".into())).is_ok());

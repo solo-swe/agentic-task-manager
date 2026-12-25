@@ -100,6 +100,16 @@ reviews still in play, the only ones it looks at, and finds an agent listening e
 alone. A command there takes about 0.5 s. What is left of it: the reviews' feed read whole once a process (~110 ms),
 and a review's old key checked against every task's aliases (one full read, ~100 ms) (task v).
 
+**After task v** (2026-12-25): a command there takes ~130 ms, `task details` and `review comments` alike. On sidedb a
+review asked for by its number is read by query, with the reviews that share its number (to tell `CR-7.1` from
+`CR-7.2`) and their parts; a listing by status, or of the reviews changed since a time (by the review item's last
+write), reads only those. The review-watch reminder asks for the reviews in play, the unread line for those changed
+since the agent last read, the orphan check for the answerable. A review's old key finds the tasks that held it by
+the aliases index, the schema's fifth version. The settings are kept while the database's cursor stands, so a
+command reads them once. What is left: starting the process and opening both databases, the active tasks read twice
+(claim renewal and the listening check), and, once for an agent's first command in a project, the reviews read whole
+to start its inbox.
+
 **Full reads per command** (the CLI suite's guard, `tests/scripts/lean-commands.test.mjs`, each store timing a read
 of all its items as `store: every item read`): every command about one task (`task details`, `deps`, `state`, `note`,
 `edit`) reads every item 6 to 7 times on the files and 3 times on sidedb. After h1, `task state` on sidedb reads

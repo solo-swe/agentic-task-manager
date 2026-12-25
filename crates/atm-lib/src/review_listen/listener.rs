@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use atm_common::review::ReviewRef;
+use atm_common::review::{ReviewRef, Status};
 use atm_common::review_watch::WatchReader;
 
 use atm_review::code_review::{ReviewData, ReviewModel};
@@ -77,8 +77,15 @@ pub fn open_listener(project: &Project, data: &ReviewData) -> Option<ReviewListe
 /// # Errors
 /// The reviews can't be read.
 pub fn unlistened(project: &Project) -> Result<Vec<(ReviewModel, ReviewListener)>> {
+    let answerable = ReviewFilter {
+        statuses: Status::EVERY
+            .into_iter()
+            .filter(|s| s.answerable())
+            .collect(),
+        ..ReviewFilter::default()
+    };
     let mut found: Vec<(ReviewModel, ReviewListener)> = reviews::store(project)?
-        .list(&ReviewFilter::default())?
+        .list(&answerable)?
         .into_iter()
         .filter(|review| review.data().answerable())
         .map(|review| {

@@ -340,6 +340,8 @@ pub enum HeldValue {
     Type(atm_common::TypeId),
     Priority(atm_common::PriorityId),
     MadeFrom(atm_common::ItemId),
+    /// A key or ID a task was known by before, in any case.
+    Alias(atm_common::TaskAlias),
 }
 
 impl HeldValue {
@@ -356,6 +358,7 @@ impl HeldValue {
             Self::MadeFrom(item) => task.sources().any(
                 |s| matches!(s, atm_common::Source::Item(made) if made.number() == item.number()),
             ),
+            Self::Alias(alias) => task.aliases().any(|a| a.is_named(alias.as_str())),
         }
     }
 }

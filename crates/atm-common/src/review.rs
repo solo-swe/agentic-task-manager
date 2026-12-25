@@ -160,6 +160,13 @@ impl Status {
     pub fn in_play(self) -> bool {
         self.waits_on_reviewers() || self == Self::ChangesRequested
     }
+
+    /// Open to answer: neither ended nor live (a live review follows the working copy it was opened on, and its own
+    /// session answers it).
+    #[must_use]
+    pub fn answerable(self) -> bool {
+        !self.ended() && self != Self::Live
+    }
 }
 
 /// A review's header (`review.md`'s, §3.3): what lists and searches need.

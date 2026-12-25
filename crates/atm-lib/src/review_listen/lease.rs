@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::time::Duration;
 
-use atm_common::review::ReviewRef;
+use atm_common::review::{ReviewRef, Status};
 use atm_common::review_watch::{WatchReader, WatchReminder};
 use atm_common::task::{BEAT_EVERY, Heartbeat, HeartbeatSource};
 use atm_common::{Instant, TaskHandle};
@@ -217,10 +217,13 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
         });
     }
     let store = reviews::store(project)?;
+    let in_play = ReviewFilter {
+        statuses: Status::EVERY.into_iter().filter(|s| s.in_play()).collect(),
+        ..ReviewFilter::default()
+    };
     let listed: Vec<ReviewModel> = store
-        .list(&ReviewFilter::default())?
+        .list(&in_play)?
         .iter()
-        .filter(|review| review.data().status.in_play())
         .map(|review| keyed_now(project, &*store, review))
         .collect();
     let mine = worked_on(project, &listed, me)?;

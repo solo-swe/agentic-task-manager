@@ -121,6 +121,7 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
     let filter = ReviewFilter {
         statuses,
         task: wanted.flatten(),
+        changed_since: None,
     };
     let found = reviews::list_naming(project, &filter)?;
     let (me, words) = (me(project), words(&query.q));

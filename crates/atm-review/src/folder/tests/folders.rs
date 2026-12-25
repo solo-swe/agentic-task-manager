@@ -668,6 +668,12 @@ mod contract {
     }
 
     #[test]
+    fn a_listing_since_a_time_has_the_reviews_updated_since() {
+        let (_dir, mut store) = fresh();
+        contract::a_listing_since_a_time_has_the_reviews_updated_since(&mut store);
+    }
+
+    #[test]
     fn reviews_imported_together_are_kept_as_each_alone() {
         let (_dir, mut store) = fresh();
         contract::reviews_imported_together_are_kept_as_each_alone(&mut store);

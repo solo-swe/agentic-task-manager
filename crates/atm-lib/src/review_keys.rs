@@ -21,20 +21,11 @@ pub fn task_of(
     let Some(reviews) = reviews else {
         return Ok(id);
     };
-    let record = project.store().record()?;
-    let archive = project.store().list_archived()?;
-    if !matches!(
-        keys::resolve(record, &archive, key).map(|f| f.via),
-        Ok(MatchKind::Key | MatchKind::EarlierPrefix)
-    ) {
-        return Ok(id);
-    }
-    let moved: Vec<TaskId> = keys::alias_holders(record, &archive, key)
-        .iter()
-        .filter_map(|t| t.id())
-        .filter(|other| **other != id)
-        .cloned()
-        .collect();
+    let holders = match alias_holders_by_query(project, key) {
+        Some(holders) => holders?,
+        None => alias_holders_in_record(project, key)?,
+    };
+    let moved: Vec<TaskId> = holders.into_iter().filter(|other| *other != id).collect();
     if moved.is_empty() {
         return Ok(id);
     }
@@ -42,6 +33,50 @@ pub fn task_of(
         Some(then) if then == id || moved.contains(&then) => then,
         _ => id,
     })
+}
+
+fn named_by_key(found: Result<keys::TaskMatch<'_>>) -> bool {
+    matches!(
+        found.map(|f| f.via),
+        Ok(MatchKind::Key | MatchKind::EarlierPrefix)
+    )
+}
+
+fn ids_of<'a>(tasks: impl IntoIterator<Item = &'a Task>) -> Vec<TaskId> {
+    tasks.into_iter().filter_map(Task::id).cloned().collect()
+}
+
+fn alias_holders_in_record(project: &Project, key: &str) -> Result<Vec<TaskId>> {
+    let record = project.store().record()?;
+    let archive = project.store().list_archived()?;
+    if !named_by_key(keys::resolve(record, &archive, key)) {
+        return Ok(Vec::new());
+    }
+    Ok(ids_of(keys::alias_holders(record, &archive, key)))
+}
+
+fn alias_holders_by_query(project: &Project, key: &str) -> Option<Result<Vec<TaskId>>> {
+    let store = project.store();
+    let settings = match store.settings_record()? {
+        Ok(settings) => settings,
+        Err(e) => return Some(Err(e)),
+    };
+    let Some(number) = keys::key_number(key) else {
+        return Some(Ok(Vec::new()));
+    };
+    let numbered = match store.tasks_numbered(number)? {
+        Ok(tasks) => tasks,
+        Err(e) => return Some(Err(e)),
+    };
+    let held = settings.with_tasks(numbered);
+    if !named_by_key(keys::resolve(&held, &[] as &[Task], key)) {
+        return Some(Ok(Vec::new()));
+    }
+    let Ok(alias) = atm_common::TaskAlias::parse(keys::without_draft_mark(key)) else {
+        return Some(Ok(Vec::new()));
+    };
+    let holders = store.tasks_holding(&atm_db::HeldValue::Alias(alias))?;
+    Some(holders.map(|tasks| ids_of(&tasks)))
 }
 
 fn holder_then(

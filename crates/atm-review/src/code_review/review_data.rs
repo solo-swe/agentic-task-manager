@@ -61,7 +61,7 @@ impl ReviewData {
     /// and its own session answers it).
     #[must_use]
     pub fn answerable(&self) -> bool {
-        !self.status.ended() && self.status != Status::Live
+        self.status.answerable()
     }
 }
 

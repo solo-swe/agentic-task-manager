@@ -56,7 +56,7 @@ impl Sources {
     fn follow_working_copy(&mut self, project: &Project, store: &dyn ReviewStore) {
         let live = ReviewFilter {
             statuses: vec![Status::Live],
-            task: None,
+            ..ReviewFilter::default()
         };
         let any_live = store.list(&live).is_ok_and(|l| !l.is_empty());
         if !any_live {
@@ -200,11 +200,10 @@ pub(super) fn look(
     statuses: &mut HashMap<String, Status>,
 ) -> Result<Vec<ReviewEvent>> {
     let reading = atm_common::timings::phase("review look: read the reviews");
-    let reviews: Vec<ReviewModel> = store
-        .list(&ReviewFilter::default())?
-        .into_iter()
-        .filter(|r| changed_since.is_none_or(|since| r.data().updated >= since))
-        .collect();
+    let reviews: Vec<ReviewModel> = store.list(&ReviewFilter {
+        changed_since,
+        ..ReviewFilter::default()
+    })?;
     drop(reading);
     Ok(judge(project, root, me, store, &reviews, seen, statuses))
 }

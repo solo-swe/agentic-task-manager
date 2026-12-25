@@ -114,6 +114,11 @@ pub(crate) fn newest_first(
         .into_iter()
         .filter(|r| filter.statuses.is_empty() || filter.statuses.contains(&r.data().status))
         .filter(|r| filter.task.as_ref().is_none_or(|t| r.covers().contains(t)))
+        .filter(|r| {
+            filter
+                .changed_since
+                .is_none_or(|since| r.data().updated >= since)
+        })
         .collect();
     listed.sort_by(|a, b| {
         (&b.data().created, &b.identity().id).cmp(&(&a.data().created, &a.identity().id))

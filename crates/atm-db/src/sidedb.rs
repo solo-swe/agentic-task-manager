@@ -173,6 +173,12 @@ pub struct SidedbStore<R: Repository<Database = LoroSqliteDatabase>> {
     config_problems: Vec<String>,
     db: OnceCell<Option<LoroSqliteDatabase>>,
     loaded: OnceCell<Result<ItemSnapshot>>,
+    settings: std::cell::RefCell<Option<SettingsAtCursor>>,
+}
+
+struct SettingsAtCursor {
+    cursor: Cursor,
+    settings: ProjectRecord,
 }
 
 impl<R: Repository<Database = LoroSqliteDatabase>> std::fmt::Debug for SidedbStore<R> {
@@ -232,6 +238,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             config_problems: Vec::new(),
             db: OnceCell::new(),
             loaded: OnceCell::new(),
+            settings: std::cell::RefCell::new(None),
         }
     }
 
@@ -733,7 +740,21 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
     }
 
     fn settings_record(&self) -> Option<Result<ProjectRecord>> {
-        Some(lazy::settings_record(self.db()?))
+        let db = self.db()?;
+        let cursor = db.cursor().ok();
+        if let (Some(cursor), Some(kept)) = (cursor, &*self.settings.borrow())
+            && kept.cursor == cursor
+        {
+            return Some(Ok(kept.settings.clone()));
+        }
+        let read = lazy::settings_record(db);
+        if let (Some(cursor), Ok(settings)) = (cursor, &read) {
+            *self.settings.borrow_mut() = Some(SettingsAtCursor {
+                cursor,
+                settings: settings.clone(),
+            });
+        }
+        Some(read)
     }
 
     fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Option<Result<Vec<Task>>> {
