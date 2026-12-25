@@ -36570,7 +36570,7 @@
       "number": 1330,
       "name": "atm project status reads and works out every task once",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "in_review",
       "description": "Measured in ATM-1329 on a release atm, 10,000 generated tasks on sidedb: `atm project status --json` takes 2.7 s. Reading every task is 0.56 s of it; the rest is work done twice over every task.\n\n## Where the time goes\n- Two task pages are built in turn (`status_report`, then the stats or the forecast): each works out the ready tasks (about 245 ms) and filters every task (about 240 ms).\n- Where each task's commit is (`commit_location::commit_locations`) takes 530 ms for the whole project.\n\n## Change\n- Build the pages the command needs from one read and one set of ready tasks, rather than one each.\n- Find what makes filtering 10,000 tasks in memory take 240 ms (24 µs a task) and the ready tasks 245 ms, and fix it.\n- Look up commit places only for what the status prints.\n\n## Tests\nThe status report's unit tests stay as they are; measure again with `ATM_TIMINGS=1` and record the numbers in `docs/sidedb-benchmark.md`.",
       "priority": "P2",
       "labels": [
@@ -36581,7 +36581,7 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-25T23:21:03Z",
-      "updated_at": "2026-12-25T23:27:07Z",
+      "updated_at": "2026-12-25T23:40:02Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -36600,7 +36600,24 @@
       "worker": {
         "who": "claude:1e915263",
         "since": "2026-12-25T23:27:07Z"
-      }
+      },
+      "commit": "47f22ba8b3278b38f5807ea93dc31d120aa2f8f7",
+      "code_reviews": [
+        {
+          "id": "01a2af93-64d5-737c-8a9c-b50f32b3943f",
+          "ref": "CR-555"
+        }
+      ],
+      "review_requested_at": "2026-12-25T23:40:02Z",
+      "notes": [
+        {
+          "at": "2026-12-25T23:40:02Z",
+          "kind": "review",
+          "text": "CR-555: atm project status works out sprints once a page and skips commit places for stats",
+          "by": "claude:1e915263"
+        }
+      ],
+      "review_state": "waiting"
     }
   ]
 }
