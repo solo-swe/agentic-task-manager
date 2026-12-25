@@ -25,6 +25,8 @@ UNIT_TESTS = "(kind(lib) | kind(bin)) & not test(/(^|::)integration_tests::/)"
 INTEGRATION_TESTS = "kind(test) | test(/(^|::)integration_tests::/)"
 # What coverage leaves out: the tests' own code and helpers
 TEST_CODE = "(integration_tests|test_dir|test_support|/tests)(\\.rs|/)"
+# pnpm's program: on Windows its installer gives a `pnpm.cmd`, which a program started without a shell must name
+PNPM = { source = "${CARGO_MAKE_RUST_TARGET_OS}", default_value = "pnpm", mapping = { windows = "pnpm.cmd" } }
 # While developing
 
 [tasks.dev]
@@ -85,7 +87,7 @@ args = ["nextest", "run", "--locked", "--workspace", "-E", "${UNIT_TESTS}"]
 description = "The dashboard's unit tests (Vitest's `unit` project, `dashboard/tests/unit/`, in Node)"
 clear = true
 dependencies = ["types"]
-command = "pnpm"
+command = "${PNPM}"
 args = ["--dir", "dashboard", "test"]
 
 # Lints
@@ -119,7 +121,7 @@ args = ["deny", "check"]
 description = "The dashboard's checks: the release notes' entries, svelte-check, ESLint, Prettier, and the repository checks (Vitest's `checks` project, `dashboard/tests/checks/`)"
 clear = true
 dependencies = ["types"]
-command = "pnpm"
+command = "${PNPM}"
 args = ["--dir", "dashboard", "run", "check"]
 
 # Coverage and the integration tests, on one instrumented build
@@ -172,7 +174,7 @@ node tests/coverage/report.mjs combined "$CARGO_TARGET_DIR/combined-coverage.lco
 description = "The dashboard's unit tests with their line coverage of all its code (fails below the floor in `vitest.config.ts`)"
 clear = true
 dependencies = ["types"]
-command = "pnpm"
+command = "${PNPM}"
 args = ["--dir", "dashboard", "run", "test:coverage"]
 
 [tasks.integration]
@@ -184,14 +186,14 @@ dependencies = ["integration-rust", "integration-dashboard", "integration-cli"]
 description = "The dashboard's integration tests (Vitest's `integration` project): its components rendered in jsdom, and CompMD's real processor"
 clear = true
 dependencies = ["types"]
-command = "pnpm"
+command = "${PNPM}"
 args = ["--dir", "dashboard", "run", "test:integration"]
 
 [tasks.checks]
 description = "The repository checks (Vitest's `checks` project, `dashboard/tests/checks/`): American English, the tokens, the security invariants, the CI workflow, the skills, …"
 clear = true
 dependencies = ["types"]
-command = "pnpm"
+command = "${PNPM}"
 args = ["--dir", "dashboard", "run", "test:checks"]
 
 [tasks.integration-rust]
@@ -209,7 +211,7 @@ cargo test --locked --workspace --doc
 [tasks.integration-cli]
 description = "atm's CLI suite (`tests/scripts/`): builds the binary and drives it as users run it, each file in its own process"
 clear = true
-command = "pnpm"
+command = "${PNPM}"
 args = ["--dir", "dashboard", "run", "test:scripts"]
 
 # The dashboard
@@ -225,21 +227,21 @@ args = ["run", "--locked", "--quiet", "-p", "atm-lib", "--bin", "export-types", 
 [tasks.dashboard-install]
 description = "Install the dashboard's packages, exactly the locked versions (never updates `pnpm-lock.yaml`), and generate its TypeScript from the schemas"
 clear = true
-command = "pnpm"
+command = "${PNPM}"
 args = ["--dir", "dashboard", "install", "--frozen-lockfile"]
 
 [tasks.dashboard]
 description = "Build the dashboard atm embeds, and CompMD's runtime, into `dashboard/dist/` (writes atm-lib's types and installs its packages first)"
 clear = true
 dependencies = ["types", "dashboard-install"]
-command = "pnpm"
+command = "${PNPM}"
 args = ["--dir", "dashboard", "run", "build"]
 
 [tasks.dashboard-dev]
 description = "The dashboard's Vite dev server, on this checkout's atm (AGENTS.md, Dashboard): writes atm-lib's types first"
 clear = true
 dependencies = ["types"]
-command = "pnpm"
+command = "${PNPM}"
 args = ["--dir", "dashboard", "run", "dev"]
 
 [tasks.build]
@@ -253,21 +255,21 @@ args = ["build", "--locked", "--workspace"]
 description = "The dashboard's functional e2e suite (Playwright, without the screenshots): builds the dashboard and atm first"
 clear = true
 dependencies = ["types"]
-command = "pnpm"
+command = "${PNPM}"
 args = ["--dir", "dashboard", "run", "test:e2e"]
 
 [tasks.e2e-visual]
 description = "The dashboard's screenshots against their Linux baselines, in the pinned Playwright container (needs Docker); the release task regenerates them with `pnpm run test:e2e:visual:update`. Not part of `ci`: CI runs them in their own step"
 clear = true
 dependencies = ["types"]
-command = "pnpm"
+command = "${PNPM}"
 args = ["--dir", "dashboard", "run", "test:e2e:visual"]
 
 [tasks.size]
 description = "Build the dashboard and list what its single file is made of, largest first (before a guardrail change)"
 clear = true
 dependencies = ["types"]
-command = "pnpm"
+command = "${PNPM}"
 args = ["--dir", "dashboard", "run", "size"]
 
 # Performance

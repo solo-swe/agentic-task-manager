@@ -405,6 +405,9 @@ jobs:
         with:
           node-version: 24
       - run: npm install --global pnpm@12.14.0
+      # The pinned image's package lists go stale (Debian's security updates replace the files they name), and
+      # install-action installs jq with apt
+      - run: apt-get update
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-make@0.37.24
