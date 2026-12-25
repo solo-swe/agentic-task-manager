@@ -299,6 +299,14 @@ cargo build --locked --release
 node tests/scripts/bench.mjs --profile
 '''
 
+[tasks.bench-stores]
+description = "The same tasks on each store, at 1k, 10k and 50k: the conversion, a status change, the list, a search, a task in full, a change shared, and the bytes each takes, on a release atm (`tests/scripts/bench.mjs --stores`; its numbers in docs/sidedb-benchmark.md)"
+clear = true
+script = '''
+cargo build --locked --release
+node tests/scripts/bench.mjs --stores --atm target/release/atm
+'''
+
 # Every check
 
 [tasks.ci]

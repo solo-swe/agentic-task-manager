@@ -23,6 +23,10 @@ and to `atm db convert`.
 On the files the same command takes 650 ms, `tasks.json` parsed three times (~90 ms each) for the same reason: a
 second project opened for claim renewal, and whole reads where one task is asked for.
 
+**Full reads per command** (the CLI suite's guard, `tests/scripts/lean-commands.test.mjs`, each store timing a read
+of all its items as `store: every item read`): every command about one task (`task details`, `deps`, `state`, `note`,
+`edit`) reads every item 6 to 7 times on the files and 3 times on sidedb.
+
 **A command on a 3-task project:** 3 ms on the files, ~25 ms on sidedb: opening the repository and the database,
 upgrading the schema and attaching the schedule on every open, the reviews' database too.
 

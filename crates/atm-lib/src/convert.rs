@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use atm_common::project_config::{REVIEWS_KEY, STORE_KEY};
 use atm_common::review::ReviewRef;
 use atm_common::sync_status::SyncOutcome;
+use atm_common::timings::phase;
 use atm_common::{Collection, Error, ProjectConfig, ProjectPath, ProjectRecord, Result, Task};
 use atm_db::{ArchiveSupport, Store, StoreRegistry};
 use atm_review::open::{DEFAULT_REVIEW_STORE, review_store_key, review_store_keys};
@@ -273,6 +274,7 @@ pub fn convert(project: &Project, key: &str) -> Result<Conversion> {
             carrying: Carrying::Replace,
         }
     };
+    let reading = phase("convert: the source read");
     let source_reviews = open_reviews(&source.config)?;
     refuse_unreadable(&source_reviews.unreadable()?)?;
     let source_store =
@@ -280,16 +282,24 @@ pub fn convert(project: &Project, key: &str) -> Result<Conversion> {
     let record = everything(&*source_store)?;
     let source_files = source_store.data_files();
     drop(source_store);
+    drop(reading);
     let target_config = target.configured(&config);
+    let carrying = phase("convert: the tasks carried");
     let mut target_store = stores.open_store(&target.store, &target_config)?;
     let (tasks, inbox) = carry_tasks(&record, &mut *target_store, source.carrying)?;
+    drop(carrying);
+    let carrying = phase("convert: the reviews carried");
     let mut target_reviews = open_reviews(&target_config)?;
     let (reviews, rewrites) = carry_reviews(&source_reviews, &mut target_reviews, source.carrying)?;
+    drop(carrying);
     let config_changed = atm_db::open::write_config_values(
         &root,
         &[(STORE_KEY, &target.store), (REVIEWS_KEY, &target.reviews)],
     )?;
+    let syncing = phase("convert: synced");
     let sync_failed = sync_both(&*target_store, &target_reviews);
+    drop(syncing);
+    let _committing = phase("convert: old files removed and committed");
     let target_files = present(
         &root,
         [target_store.data_files(), target_reviews.data_files()].concat(),

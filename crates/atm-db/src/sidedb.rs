@@ -261,7 +261,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
     fn read(&self) -> Result<&ItemSnapshot> {
         self.loaded
             .get_or_init(|| {
-                let _reading = atm_common::timings::phase("sidedb: every item read");
+                let _reading = phase(atm_common::timings::EVERY_ITEM_READ);
                 let db = self.db().ok_or_else(|| self.no_data())?;
                 let mut snapshot = ItemSnapshot::default();
                 snapshot.refresh(db)?;

@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, Once, OnceLock};
 use atm_common::project_config::{REVIEWS_DATABASE_KEY, REVIEWS_SYNC_INTERVAL_KEY};
 use atm_common::review::ChainId;
 use atm_common::subscription::{OnChange, Subscription};
+use atm_common::timings::phase;
 use atm_common::{Actor, Clock, Error, ProjectConfig, Result, Revision, TASK_DIR, TaskHandle};
 use atm_fs::sidedb::lines::{ImportLine, LineTarget, field_ops, import};
 use atm_fs::sidedb::scalar::field_scalar;
@@ -166,7 +167,9 @@ impl SidedbReviewStore<GitRepository> {
             Error::Invalid("the configuration of a review store `sidedb` says no root".into())
         })?;
         let lock_dir = reviews_folder(&root.join(TASK_DIR))?;
+        let opening = phase("sidedb reviews open: the repository");
         let repo = GitRepository::open(&RepositoryOptions::new(&root)).map_err(|e| failed(&e))?;
+        drop(opening);
         let database = DatabaseName::or(config.get(REVIEWS_DATABASE_KEY), DEFAULT_DATABASE);
         let mut store = Self::of(repo, database, Some(lock_dir), clock)
             .syncing_every(SyncInterval::of(config, REVIEWS_SYNC_INTERVAL_KEY));
@@ -224,6 +227,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
     }
 
     fn hold(&self, db: LoroSqliteDatabase) -> &LoroSqliteDatabase {
+        let _scheduling = phase("sidedb reviews open: the schedule attached");
         SyncInterval::schedule(self.interval, &db);
         self.db.get_or_init(|| match &self.author {
             Some(author) => db.with_author(author.clone()),
@@ -236,11 +240,14 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
             return Some(db);
         }
         self.first_sync.call_once(|| {
+            let _syncing = phase("sidedb reviews open: the first sync");
             if let Ok(reports) = self.repo.sync_with(&SyncOptions::new().now()) {
                 reports.for_each(drop);
             }
         });
+        let opening = phase("sidedb reviews open: the database");
         let db = self.repo.database(self.database.as_str()).ok()?;
+        drop(opening);
         Some(self.hold(db))
     }
 

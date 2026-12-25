@@ -9,6 +9,10 @@ pub struct PhaseTimer {
     started: Instant,
 }
 
+/// The phase every store times a read of all its items under, whatever its own phases: a command that asks for one
+/// task never says it (the CLI suite's guard).
+pub const EVERY_ITEM_READ: &str = "store: every item read";
+
 /// The phase `name`, timed from now.
 pub fn phase(name: &'static str) -> PhaseTimer {
     PhaseTimer {
