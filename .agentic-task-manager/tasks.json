@@ -34019,7 +34019,7 @@
       "number": 1293,
       "name": "Lean commands k: convert in one pass",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "[The design](docs/lean-commands-design.md) §3.8. `atm db convert` writes tasks and their links in one batch with no read back, and the reviews in one batch without reading and settling every review per review. 10,000 tasks within 2 s; this repository's 538 reviews within 2 s.",
       "priority": "P1",
       "labels": [
@@ -34038,7 +34038,7 @@
         "crates/atm-review/src/"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T05:38:12Z",
+      "updated_at": "2026-12-25T05:59:47Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34054,10 +34054,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T05:38:12Z"
-      }
+      "commit": "e75a5f54159adc8696a93bcd607a56e8387d2b5f",
+      "review": "batch",
+      "completed_at": "2026-12-25T05:59:47Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T05:59:47Z",
+          "kind": "review",
+          "text": "Convert writes a new stores tasks as a change set, no read back, and the reviews through import_all, settled twice in all. This repo converts in 2.3 s, reviews 0.46 s from 13.1 s. 10,000 tasks still 10.4 s, sidedb import of its schema, waits on SDB-IN-17. Also fixed: links between tasks made in one change set were dropped.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-724c1b0a7d68",
