@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1319,
+    "next_number": 1325,
     "review": "async"
   },
   "tasks": [
@@ -32387,7 +32387,7 @@
       "number": 1263,
       "name": "Design: global keyboard shortcuts, with hints when Cmd or Ctrl is held",
       "type": "docs",
-      "status": "in_review",
+      "status": "done",
       "description": "From ATM-IN-72: research and design atm's keyboard shortcuts across the app and the dashboard, on familiar conventions (browsers, editors, Slack-like apps), building on what the code review page has.\n\n## What it covers\n- Show or hide the sidebar.\n- Close the current tab, where it can be closed (a project's row can't).\n- Jump to a tab: Cmd or Ctrl with a number.\n- Within a project, Cmd or Ctrl with Shift and a number: its tabs (Kanban, Inbox, ...).\n- Hints: holding Cmd or Ctrl shows each target's number where it is (the needs-you counts make room, ATM-IN-75), Shift too the project's tabs'.\n- What exists already, kept or changed, and the conflicts with the system's and the browser's own.\n\n## Done when\nA design document in `docs/` with the research and the shortcut table, and the implementation tasks it leads to proposed.",
       "priority": "P2",
       "labels": [
@@ -32400,7 +32400,7 @@
         "docs"
       ],
       "created_at": "2026-12-24T20:41:38Z",
-      "updated_at": "2026-12-25T09:45:00Z",
+      "updated_at": "2026-12-25T09:46:11Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32419,10 +32419,6 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T09:05:07Z"
-      },
       "commit": "bc1b64faf8d3593870087c0b969ea52fe04591c1",
       "code_reviews": [
         {
@@ -32437,9 +32433,33 @@
           "kind": "review",
           "text": "CR-540: Keyboard shortcuts design",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-25T09:45:39Z",
+          "kind": "note",
+          "text": "Approved: in CR-540 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-25T09:46:11Z",
+          "kind": "outcome",
+          "text": "Approved in CR-540. Its six implementation tasks are in the backlog: ATM-1319 to ATM-1324.",
+          "by": "claude:1e915263"
         }
       ],
-      "review_state": "waiting"
+      "completed_at": "2026-12-25T09:46:11Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "reviews": [
+        {
+          "from": "2026-12-25T09:06:56Z",
+          "to": "2026-12-25T09:45:39Z",
+          "outcome": "approved"
+        }
+      ]
     },
     {
       "id": "01a2a9c9-b5f1-770f-b8d3-7c6cf0850321",
@@ -35551,6 +35571,154 @@
         }
       ],
       "sprint_review": "pending"
+    },
+    {
+      "id": "01a2ac97-e713-73f3-b370-457e741b73b4",
+      "number": 1319,
+      "name": "Shortcuts 1: every sidebar entry by its number",
+      "type": "feature",
+      "status": "todo",
+      "description": "[The design](docs/keyboard-shortcuts-design.md) §3.1 and §3.7.\n\n⌘1 to ⌘8 (Ctrl elsewhere) select the sidebar's entries in their shown order: the Projects rows, All Projects, then Pinned, then Open. ⌘9 selects the last entry. A number with no entry does nothing.\n\n## Tests\nUnit tests of `rowNumberOf` and `selectRow` for each section's numbering, an empty sidebar and a short one, and ⌘9 as the last entry.",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "shortcuts"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib/tab-actions.ts",
+        "dashboard/src/lib/app-tabs.svelte.ts"
+      ],
+      "created_at": "2026-12-25T09:46:05Z",
+      "updated_at": "2026-12-25T09:46:05Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263"
+    },
+    {
+      "id": "01a2ac97-e713-73f3-b370-457f3be3736f",
+      "number": 1320,
+      "name": "Shortcuts 2: a project's tabs by their number, per platform",
+      "type": "feature",
+      "status": "todo",
+      "description": "[The design](docs/keyboard-shortcuts-design.md) §3.2 and §3.7.\n\n⌥⌘1 to ⌥⌘9 on a Mac, and Ctrl+Shift+1 to Ctrl+Shift+9 on Windows and Linux, select the project's tabs in its tab bar's order (Settings ▸ Header and tabs), not the six fixed views. The View menu's items take their tab's number, or none. On Windows and Linux, add Ctrl+F4 (close the tab) and Ctrl+PageDown and Ctrl+PageUp (next and previous tab).\n\n## Tests\nThe menu tests per platform; an e2e spec switching tabs by key.",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "shortcuts"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "app/src-tauri/src/menu.rs",
+        "dashboard/src/lib/menu-keys.ts"
+      ],
+      "created_at": "2026-12-25T09:46:05Z",
+      "updated_at": "2026-12-25T09:46:05Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263"
+    },
+    {
+      "id": "01a2ac97-e713-73f3-b370-4580d6c10f03",
+      "number": 1321,
+      "name": "Shortcuts 3: the numbers shown while ⌘ or Ctrl is held",
+      "type": "feature",
+      "status": "todo",
+      "description": "[The design](docs/keyboard-shortcuts-design.md) §3.5 and §3.7.\n\nHolding ⌘ (Ctrl) alone for 400 ms shows each sidebar entry's number where it is, the needs-you count making room (ATM-IN-75), and over each icon on the collapsed rail. ⌥⌘ (Ctrl+Shift) held shows the tab bar's numbers. They go on release, on another key, or when the window loses focus. Never Alt alone. Each entry's accessible name says its key, the hint is hidden from screen readers, and reduced motion shows and hides it without a fade. In a browser only the tab bar's hint shows.\n\n## Tests\nComponent tests of the timer and what cancels it; screenshots of the sidebar, the rail and the tab bar, WebKit included.",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "shortcuts"
+      ],
+      "dependencies": [
+        "01a2ac97-e713-73f3-b370-457e741b73b4",
+        "01a2ac97-e713-73f3-b370-457f3be3736f"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [],
+      "created_at": "2026-12-25T09:46:05Z",
+      "updated_at": "2026-12-25T09:46:05Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263"
+    },
+    {
+      "id": "01a2ac97-e713-73f3-b370-4581e3971c6d",
+      "number": 1322,
+      "name": "Shortcuts 4: one list of the keys, on ? and in Help",
+      "type": "feature",
+      "status": "todo",
+      "description": "[The design](docs/keyboard-shortcuts-design.md) §3.6.\n\n`?`, outside a field, opens this page's keys: the app's first, then the page's own (the review page's list becomes the second part). Help's sidebar-and-tabs section gets a Keys section generated from the same source (`pageKeys` and the menu's definition), with a check that keeps them in step.",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "shortcuts"
+      ],
+      "dependencies": [
+        "01a2ac97-e713-73f3-b370-457e741b73b4",
+        "01a2ac97-e713-73f3-b370-457f3be3736f"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/src/lib/reviews/keys.ts",
+        "docs/help.md"
+      ],
+      "created_at": "2026-12-25T09:46:05Z",
+      "updated_at": "2026-12-25T09:46:05Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263"
+    },
+    {
+      "id": "01a2ac97-e713-73f3-b370-4582e5a2ced6",
+      "number": 1323,
+      "name": "Shortcuts 5: ⌘W on a project's row blinks its number",
+      "type": "polish",
+      "status": "todo",
+      "description": "[The design](docs/keyboard-shortcuts-design.md) §3.4.\n\n⌘W (Ctrl+W, Ctrl+F4) on a project's row, which can't close, blinks the row's number once, so the key is seen to have been heard. No blink with reduced motion, only the number shown briefly.\n\n## Tests\nA component test with and without reduced motion.",
+      "priority": "P3",
+      "labels": [
+        "ux",
+        "shortcuts"
+      ],
+      "dependencies": [
+        "01a2ac97-e713-73f3-b370-4580d6c10f03"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [],
+      "created_at": "2026-12-25T09:46:05Z",
+      "updated_at": "2026-12-25T09:46:05Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263"
+    },
+    {
+      "id": "01a2ac97-e713-73f3-b370-45837a728882",
+      "number": 1324,
+      "name": "Shortcuts 6: keys the user changes, in Settings ▸ Keys",
+      "type": "feature",
+      "status": "todo",
+      "description": "[The design](docs/keyboard-shortcuts-design.md) §3.8.\n\nSettings ▸ Keys lists every action with a key. Click a key and press another to set it, × removes it, and Reset restores the default for one action or all. Only changed keys are kept, in the user's customization, per platform family (Mac, or Windows and Linux), with its type and a lenient reading. The menus are built from the keys in force, and the page's keys and the hints read the same. A key is refused as it is pressed, with why: another action has it (offered to move it), the system takes it, Esc, Enter, Tab or an arrow alone, a letter or digit with Alt alone or with Ctrl+Alt. The number keys change as one modifier pair. A browser-owned key is marked as working in the app only.\n\n## Tests\nUnit tests of each refusal; a component test of the settings; an e2e spec changing a key and using it.",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "shortcuts"
+      ],
+      "dependencies": [
+        "01a2ac97-e713-73f3-b370-457e741b73b4",
+        "01a2ac97-e713-73f3-b370-457f3be3736f",
+        "01a2ac97-e713-73f3-b370-4580d6c10f03",
+        "01a2ac97-e713-73f3-b370-4581e3971c6d"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [],
+      "created_at": "2026-12-25T09:46:05Z",
+      "updated_at": "2026-12-25T09:46:05Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263"
     }
   ]
 }
