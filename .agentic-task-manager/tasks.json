@@ -35054,7 +35054,7 @@
       "number": 1313,
       "name": "Lean commands i2: sprints and release marks on change sets",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "Move the list rules still on the whole-record `Project::change` that write only working tasks and the settings to change sets (ADR-021 §5): sprint add, close, delete and move (`sprints.rs`), and marking a release released or planned (`releases.rs`). Those that also change archived tasks (sprint rename, release add `--pr`, component add and edit `--assign`) go with archived tasks' updates, in i4a.\n\n## Tests\nEach rule's tests on a store read by name: the settings and the working tasks it changes written, no other; a refusal writes nothing.\n",
       "priority": "P1",
       "labels": [
@@ -35069,7 +35069,7 @@
         "crates/atm-lib/src/releases.rs"
       ],
       "created_at": "2026-12-25T07:32:11Z",
-      "updated_at": "2026-12-25T07:43:48Z",
+      "updated_at": "2026-12-25T07:47:08Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35085,10 +35085,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T07:42:35Z"
-      }
+      "commit": "3a6df7da71ce330b7219393b41e294736478bd92",
+      "review": "batch",
+      "completed_at": "2026-12-25T07:47:08Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T07:47:08Z",
+          "kind": "review",
+          "text": "Sprint add, close and delete (they read every task, as names and reports come from any task and the archive) and release marks write change sets through change_every_task, sprint move through change_named. Sprint rename, release add --pr and component --assign change archived tasks too, so they moved to ATM-1316 (i4a).",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2ac1d-4fdb-76f5-9b67-ee56ecf953f7",
