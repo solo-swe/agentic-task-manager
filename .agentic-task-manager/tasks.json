@@ -36510,7 +36510,7 @@
       "number": 1329,
       "name": "The store answers settings and single tasks without reading every task",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "in_review",
       "description": "A search for one task takes 0.65 s at 10,000 tasks: the list asks the store for its vocabulary, its record and the task, and on a store that keeps tasks apart each of these reads every task first. A command about a few tasks should cost those tasks.\n\n## Change\n- The `Store` trait names what callers need without the whole record: the project's settings (vocabulary, keys, meta) apart from its tasks, and a task by its ID. Each store answers them its own way; nothing above a store's module knows how.\n- The callers that only need settings or a few tasks ask for those, not `record()` or `list_tasks()`; the call patterns that read the whole record again and again are fixed as they are met.\n\n## Done when\nA search for one task on 10,000 tasks takes tens of milliseconds for the whole command, the list and the other commands no slower, `docs/sidedb-benchmark.md` updated.",
       "priority": "P1",
       "labels": [
@@ -36527,7 +36527,7 @@
         "docs/sidedb-benchmark.md"
       ],
       "created_at": "2026-12-25T22:52:58Z",
-      "updated_at": "2026-12-25T22:53:02Z",
+      "updated_at": "2026-12-25T23:26:53Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -36546,7 +36546,24 @@
       "worker": {
         "who": "claude:1e915263",
         "since": "2026-12-25T22:53:02Z"
-      }
+      },
+      "commit": "fa956ed6347af69f3647abbc1b29f76b9ffa6497",
+      "code_reviews": [
+        {
+          "id": "01a2af87-5c3d-72be-80bd-cc129e7caa8c",
+          "ref": "CR-554"
+        }
+      ],
+      "review_requested_at": "2026-12-25T23:26:53Z",
+      "notes": [
+        {
+          "at": "2026-12-25T23:26:53Z",
+          "kind": "review",
+          "text": "CR-554: The store answers settings and single tasks without reading every task",
+          "by": "claude:1e915263"
+        }
+      ],
+      "review_state": "waiting"
     },
     {
       "id": "01a2af82-06a4-7530-a6f8-2eb51aeea7ba",

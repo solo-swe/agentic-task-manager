@@ -3,13 +3,13 @@ format = 2
 id = "01a2af60-7a26-75d5-bd15-de1de89ca5df"
 number = 553
 title = "A search on sidedb costs its matches, not the project"
-status = "open"
+status = "approved"
 covers = ["ATM-1328"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "af3e41468ff19d5d009c0bb4f58a04ff92713890"
 created = 2026-12-25T22:44:25Z
-updated = 2026-12-25T22:44:25Z
+updated = 2026-12-25T23:08:03Z
 +++
 
 A search on sidedb, made to cost its matches rather than the project.
