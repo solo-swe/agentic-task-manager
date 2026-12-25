@@ -33280,7 +33280,7 @@
       "number": 1286,
       "name": "Lean commands g: design and ADR, the change set",
       "type": "docs",
-      "status": "in_progress",
+      "status": "in_review",
       "description": "[The design](docs/lean-commands-design.md) §3.3. Design, with an ADR: rules read a scope (the tasks they name, those needed to judge them, the settings) and give a change set (items created, fields set and unset, links made and removed); `Store` reads scopes and applies change sets, replacing `ChangeData`'s whole record. Each store applies it its own way, behind the trait. What follows a change read from the change set; renumbering after a sync. Reviewed with Hakan before any of h1–h4.",
       "priority": "P1",
       "labels": [
@@ -33297,7 +33297,7 @@
         "docs/lean-commands-design.md"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T01:09:52Z",
+      "updated_at": "2026-12-25T01:10:07Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33317,7 +33317,24 @@
       "worker": {
         "who": "claude:1e915263",
         "since": "2026-12-25T01:09:52Z"
-      }
+      },
+      "commit": "d304903eddec4177ae37a489bcea80f0fd822e1c",
+      "code_reviews": [
+        {
+          "id": "01a2aabf-81cb-7045-8088-2dcafcead31f",
+          "ref": "CR-539"
+        }
+      ],
+      "review_requested_at": "2026-12-25T01:10:07Z",
+      "notes": [
+        {
+          "at": "2026-12-25T01:10:07Z",
+          "kind": "review",
+          "text": "CR-539: ADR-021: scoped changes and the change set",
+          "by": "claude:1e915263"
+        }
+      ],
+      "review_state": "waiting"
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-7245e5256b78",
