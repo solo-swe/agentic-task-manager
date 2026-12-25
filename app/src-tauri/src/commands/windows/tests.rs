@@ -26,16 +26,17 @@ fn project() -> MemoryStore {
     MemoryStore::new(vec![task], Vec::new(), &serde_json::Map::new()).unwrap()
 }
 
-fn add_task(atm: &MemoryRuntime, id: &str) {
-    atm.open(id)
-        .change(|work| {
-            work.tasks().push(
+fn add_task(atm: &MemoryRuntime, project: &str, task: &str) {
+    atm.open(project)
+        .write_task_changes(|| {
+            let mut changes = atm_lib::ChangeSet::default();
+            changes.create(
                 serde_json::from_value::<Task>(
-                    json!({"id": "T-2", "name": "two", "status": "todo"}),
+                    json!({"id": task, "name": "added", "status": "todo"}),
                 )
                 .unwrap(),
             );
-            Ok(())
+            Ok((changes, ()))
         })
         .unwrap();
 }
@@ -79,7 +80,7 @@ fn a_workspace_subscription_tells_of_its_projects_changes_until_its_window_ends_
         channel,
     ))
     .expect("subscribed");
-    add_task(&atm, "p1");
+    add_task(&atm, "p1", "T-2");
     assert_eq!(
         sent(&received),
         [json!({"workspace": "default", "project": null})]
@@ -90,7 +91,7 @@ fn a_workspace_subscription_tells_of_its_projects_changes_until_its_window_ends_
         Ok(true)
     );
     assert_eq!(block_on(unsubscribe(main, app.state(), id)), Ok(false));
-    add_task(&atm, "p1");
+    add_task(&atm, "p1", "T-3");
     assert_eq!(sent(&received), Vec::<Value>::new());
 }
 
@@ -108,9 +109,9 @@ fn a_project_subscription_tells_of_its_own_changes_only() {
         channel,
     ))
     .expect("subscribed");
-    add_task(&atm, "p2");
+    add_task(&atm, "p2", "T-2");
     assert_eq!(sent(&received), Vec::<Value>::new());
-    add_task(&atm, "p1");
+    add_task(&atm, "p1", "T-2");
     assert_eq!(
         sent(&received),
         [json!({"workspace": "default", "project": "p1"})]

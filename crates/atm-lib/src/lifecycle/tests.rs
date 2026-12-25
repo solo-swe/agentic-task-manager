@@ -97,7 +97,7 @@ fn a_lapsed_task_that_cant_start_again_stops_the_opening_and_the_round() {
         &round(AGENT),
     )
     .unwrap();
-    p.change(|work| {
+    crate::changes::change_every_task(&mut p, |work| {
         work.tasks()[0] = serde_json::from_value(waiting.clone()).unwrap();
         Ok(())
     })
@@ -109,7 +109,7 @@ fn a_lapsed_task_that_cant_start_again_stops_the_opening_and_the_round() {
             .starts_with("CR-1's round can't reach T-1, so it isn't added: "),
         "{refused}"
     );
-    p.change(|work| {
+    crate::changes::change_every_task(&mut p, |work| {
         work.tasks().clear();
         Ok(())
     })
@@ -136,7 +136,7 @@ fn a_reopening_tries_each_task_back_in_review_and_leaves_one_in_progress_or_gone
             .starts_with("CR-1's reopening can't reach T-1, so it isn't recorded: "),
         "{refused}"
     );
-    p.change(|work| {
+    crate::changes::change_every_task(&mut p, |work| {
         work.tasks().remove(0);
         Ok(())
     })
@@ -165,7 +165,7 @@ fn a_round_on_a_closed_review_whose_task_was_skipped_is_refused() {
             .to_string(),
         "CR-1 is closed and its task T-1 was skipped: a person reopens it (atm review reopen)"
     );
-    p.change(|work| {
+    crate::changes::change_every_task(&mut p, |work| {
         work.tasks()[0] = serde_json::from_value(in_progress("T-1")).unwrap();
         Ok(())
     })

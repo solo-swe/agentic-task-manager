@@ -2,11 +2,12 @@ use std::sync::{Arc, Mutex};
 
 use atm_common::project_config::STORE_KEY;
 use atm_common::{Actor, Error, FakeEnvironment};
-use atm_db::MemoryStore;
+use atm_db::{ChangeSet, MemoryStore};
 use atm_vcs::Vcs;
 use serde_json::{Map, json};
 
 use super::Project;
+use crate::changes::change_every_task;
 use crate::runtime::MemoryRuntime;
 use crate::schemes::MEMORY_SCHEME;
 
@@ -139,22 +140,20 @@ fn a_project_keeps_the_review_store_it_was_given() {
     assert!(Arc::ptr_eq(&project.review_store(), &reviews));
 }
 
+fn made(text: &str) -> ChangeSet {
+    let mut changes = ChangeSet::default();
+    changes.create(serde_json::from_value::<atm_common::Task>(json!({"id": text})).unwrap());
+    changes
+}
+
 #[test]
-fn a_change_gives_back_its_value_and_a_failed_one_writes_nothing() {
+fn a_change_set_written_gives_back_its_value_and_a_failed_one_writes_nothing() {
     let mut project = bare();
-    let added = project
-        .change(|work| {
-            work.tasks()
-                .push(serde_json::from_value::<atm_common::Task>(json!({"id": "T-1"})).unwrap());
-            Ok(7)
-        })
-        .unwrap();
+    let added = project.write_task_changes(|| Ok((made("T-1"), 7))).unwrap();
     assert_eq!(added, 7);
     let id = |text: &str| atm_common::TaskId::parse(text).unwrap();
     assert!(project.store().get_task(&id("T-1")).unwrap().is_some());
-    let refused = project.change(|work| -> atm_common::Result<()> {
-        work.tasks()
-            .push(serde_json::from_value::<atm_common::Task>(json!({"id": "T-2"})).unwrap());
+    let refused = project.write_task_changes(|| -> atm_common::Result<(ChangeSet, ())> {
         Err(Error::Invalid("no".into()))
     });
     assert_eq!(refused, Err(Error::Invalid("no".into())));
@@ -162,43 +161,27 @@ fn a_change_gives_back_its_value_and_a_failed_one_writes_nothing() {
 }
 
 #[test]
-fn a_change_writes_the_local_record_with_the_tasks_or_neither() {
+fn a_change_set_writes_the_local_record_with_the_tasks_or_neither() {
     let mut project = bare();
     let id = |text: &str| atm_common::TaskId::parse(text).unwrap();
-    let task =
-        |text: &str| serde_json::from_value::<atm_common::Task>(json!({"id": text})).unwrap();
     let before = project.stamp();
     project
-        .change(|work| {
-            work.tasks().push(task("T-1"));
-            work.coordination
-                .set_claim(&id("T-1"), &atm_common::Claim::default());
-            Ok(())
+        .write_changes(|coordination| {
+            coordination.set_claim(&id("T-1"), &atm_common::Claim::default());
+            Ok((made("T-1"), ()))
         })
         .unwrap();
     assert!(project.local_record().read().claim(&id("T-1")).is_some());
     assert!(project.store().get_task(&id("T-1")).unwrap().is_some());
     let claimed = project.stamp();
     assert_ne!(claimed.claims, before.claims, "a claim moves the claims");
-    let refused = project.change(|work| -> atm_common::Result<()> {
-        work.tasks().push(task("T-2"));
-        work.coordination
-            .set_claim(&id("T-2"), &atm_common::Claim::default());
+    let refused = project.write_changes(|coordination| -> atm_common::Result<(ChangeSet, ())> {
+        coordination.set_claim(&id("T-2"), &atm_common::Claim::default());
         Err(Error::Invalid("no".into()))
     });
     assert_eq!(refused, Err(Error::Invalid("no".into())));
     assert!(project.local_record().read().claim(&id("T-2")).is_none());
     assert_eq!(project.stamp(), claimed, "nothing written");
-    let deferred = project.change(|work| {
-        work.tasks().push(task("T-3"));
-        work.coordination
-            .set_claim(&id("T-3"), &atm_common::Claim::default());
-        work.defer(Error::Invalid("later".into()));
-        Ok(())
-    });
-    assert_eq!(deferred, Err(Error::Invalid("later".into())));
-    assert!(project.store().get_task(&id("T-3")).unwrap().is_some());
-    assert!(project.local_record().read().claim(&id("T-3")).is_some());
 }
 
 #[test]
@@ -213,10 +196,9 @@ fn a_projects_subscription_is_told_of_its_local_records_changes() {
         .unwrap();
     let id = atm_common::TaskId::parse("T-1").unwrap();
     project
-        .change(|work| {
-            work.coordination
-                .set_claim(&id, &atm_common::Claim::default());
-            Ok(())
+        .write_changes(|coordination| {
+            coordination.set_claim(&id, &atm_common::Claim::default());
+            Ok((ChangeSet::default(), ()))
         })
         .unwrap();
     assert!(told.load(std::sync::atomic::Ordering::Relaxed) >= 1);
@@ -231,13 +213,12 @@ fn a_project_works_on_one_collection_at_a_time_and_a_copy_on_other_tasks_has_onl
     let id = atm_common::TaskId::parse("T-1").unwrap();
     let mut inbox = project.on_collection(Collection::Inbox).unwrap();
     assert_eq!(inbox.collection(), Collection::Inbox);
-    inbox
-        .change(|work| {
-            work.tasks()
-                .push(serde_json::from_value::<atm_common::Task>(json!({"id": "T-1"})).unwrap());
-            Ok(())
-        })
-        .unwrap();
+    change_every_task(&mut inbox, |work| {
+        work.tasks()
+            .push(serde_json::from_value::<atm_common::Task>(json!({"id": "T-1"})).unwrap());
+        Ok(())
+    })
+    .unwrap();
     assert_eq!(
         inbox.store().vocabulary().unwrap().collection,
         Collection::Inbox

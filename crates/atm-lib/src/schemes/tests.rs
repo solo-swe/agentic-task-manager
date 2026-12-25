@@ -90,13 +90,12 @@ fn a_memory_project_is_one_project_however_often_it_is_opened() {
     let scheme = MemoryScheme::default().with("app", project.clone());
     assert_eq!(scheme.scheme(), "memory");
     let mut first = scheme.open(&address("memory:app"), runtime()).unwrap();
-    first
-        .change(|work| {
-            work.tasks()
-                .push(serde_json::from_value::<Task>(json!({"id": "T-1"})).unwrap());
-            Ok(())
-        })
-        .unwrap();
+    crate::changes::change_every_task(&mut first, |work| {
+        work.tasks()
+            .push(serde_json::from_value::<Task>(json!({"id": "T-1"})).unwrap());
+        Ok(())
+    })
+    .unwrap();
     let t1 = atm_common::TaskId::parse("T-1").unwrap();
     let again = scheme.open(&address("memory:app"), runtime()).unwrap();
     assert!(again.store().get_task(&t1).unwrap().is_some());

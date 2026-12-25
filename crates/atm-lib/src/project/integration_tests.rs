@@ -36,7 +36,7 @@ fn a_change_with_an_unreadable_local_record_writes_nothing() {
     let config = atm_common::ProjectConfig::default().at(dir.path());
     let mut project = Project::open(config, runtime(), None).unwrap();
     let mut ran = false;
-    let refused = project.change(|work| {
+    let refused = crate::changes::change_every_task(&mut project, |work| {
         ran = true;
         work.tasks()
             .push(serde_json::from_value::<atm_common::Task>(json!({"id": "T-2"})).unwrap());

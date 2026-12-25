@@ -187,7 +187,7 @@ fn a_project_two_workspaces_list_is_one_project() {
         .unwrap()
         .project()
         .unwrap();
-    one.change(|work| {
+    crate::changes::change_every_task(&mut one, |work| {
         work.tasks()
             .push(serde_json::from_value::<Task>(json!({"id": "T-2", "name": "Two"})).unwrap());
         Ok(())

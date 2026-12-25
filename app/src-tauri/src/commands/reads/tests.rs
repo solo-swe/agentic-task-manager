@@ -308,11 +308,12 @@ fn a_projects_tasks_are_atm_libs_for_the_filters_and_a_reload_nothing_until_they
                 .expect("its items")
         )
     );
-    atm.open("p1")
-        .change(|work| {
-            work.tasks().pop();
-            Ok(())
-        })
+    let mut project = atm.open("p1");
+    let before = project.store().record().expect("its tasks").clone();
+    let mut after = before.clone();
+    after.tasks_mut().pop();
+    project
+        .write_task_changes(|| Ok((atm_lib::ChangeSet::making(&before, &after), ())))
         .expect("a change");
     let changed = block_on(project_tasks(
         app.state(),

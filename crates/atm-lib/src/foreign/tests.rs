@@ -78,16 +78,15 @@ fn open(runtime: &AtmRuntime, name: &str) -> Project {
 }
 
 fn change_b(runtime: &AtmRuntime, edit: impl Fn(&mut Vec<Task>, &mut Vec<Task>)) {
-    open(runtime, "default.atm")
-        .change(|work| {
-            let mut working = work.tasks().clone();
-            let mut archive = work.archive()?.tasks().to_vec();
-            edit(&mut working, &mut archive);
-            *work.tasks() = working;
-            *work.archive()?.tasks_mut() = archive;
-            Ok(())
-        })
-        .unwrap();
+    crate::changes::change_every_task(&mut open(runtime, "default.atm"), |work| {
+        let mut working = work.tasks().clone();
+        let mut archive = work.archive()?.tasks().to_vec();
+        edit(&mut working, &mut archive);
+        *work.tasks() = working;
+        *work.archive()?.tasks_mut() = archive;
+        Ok(())
+    })
+    .unwrap();
 }
 
 fn set_b(runtime: &AtmRuntime, status: &str) {
@@ -476,7 +475,7 @@ fn the_projects_a_projects_tasks_name_are_worked_out_again_when_it_changes() {
     let c = ForeignReference::of(&uid("c-id"), &tid(NONE))
         .unwrap()
         .to_string();
-    a.change(|work| {
+    crate::changes::change_every_task(&mut a, |work| {
         let mut post = json!(work.tasks()[0]);
         post["related"] = json!([c]);
         work.tasks()[0] = as_task(post);

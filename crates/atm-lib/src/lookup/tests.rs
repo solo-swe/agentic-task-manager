@@ -31,16 +31,15 @@ fn a_change_in_both_runs_on_the_working_tasks_then_the_archived_ones() {
         StatusId::parse("old").unwrap(),
         StatusId::parse("new").unwrap(),
     );
-    let counts = p
-        .change(|work| {
-            in_both(work, |list| {
-                seen.push(list.len());
-                list.iter_mut()
-                    .filter_map(|t| t.rename_status(&old, &new).then_some(()))
-                    .count()
-            })
+    let counts = crate::changes::change_every_task(&mut p, |work| {
+        in_both(work, |list| {
+            seen.push(list.len());
+            list.iter_mut()
+                .filter_map(|t| t.rename_status(&old, &new).then_some(()))
+                .count()
         })
-        .unwrap();
+    })
+    .unwrap();
     assert_eq!(counts, (1, 1));
     assert_eq!(seen, [2, 1], "the working tasks first");
     let store = p.store();
@@ -68,7 +67,9 @@ fn a_task_is_found_by_its_place_and_a_missing_one_says_whether_it_is_archived() 
         &[json!({"id": "T-1"}), json!({"id": "T-2"})],
         &[json!({"id": "T-0"})],
     );
-    let found = |p: &mut Project, text: &str| p.change(|work| task_at(work, &id(text)));
+    let found = |p: &mut Project, text: &str| {
+        crate::changes::change_every_task(p, |work| task_at(work, &id(text)))
+    };
     assert_eq!(found(&mut p, "T-2").unwrap(), 1);
     assert_eq!(found(&mut p, "T-1").unwrap(), 0);
     for (id, message) in [

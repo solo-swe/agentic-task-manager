@@ -101,15 +101,14 @@ fn a_field_set_again_since_is_refused_never_written_over() {
     let atm = atm();
     rename(&atm, "Renamed");
     let mut project = opened(&atm);
-    project
-        .change(|work| {
-            let at = crate::lookup::task_at(work, &tid("T-1"))?;
-            let mut value = serde_json::to_value(&work.tasks()[at]).unwrap();
-            value["name"] = json!("Theirs");
-            work.tasks()[at] = serde_json::from_value(value).unwrap();
-            Ok(())
-        })
-        .unwrap();
+    crate::changes::change_every_task(&mut project, |work| {
+        let at = crate::lookup::task_at(work, &tid("T-1"))?;
+        let mut value = serde_json::to_value(&work.tasks()[at]).unwrap();
+        value["name"] = json!("Theirs");
+        work.tasks()[at] = serde_json::from_value(value).unwrap();
+        Ok(())
+    })
+    .unwrap();
     let refused = undo_task(&mut opened(&atm), &tid("T-1"));
     assert!(
         matches!(&refused, Err(Error::Refused(m)) if m.contains("name was changed since")),

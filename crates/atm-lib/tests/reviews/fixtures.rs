@@ -146,13 +146,13 @@ pub fn project_of(root: &Path, actor: &str, tasks: &Value, claims: &Value) -> Pr
 /// in to do, with its "lease expired" note.
 pub fn lapse(project: &mut Project, id: &str) {
     project
-        .change(|work| {
-            let mut stored = json!(work.coordination);
+        .write_changes(|coordination| {
+            let mut stored = json!(coordination);
             if stored["claims"].get(id).is_some() {
                 stored["claims"][id]["lease_expires_at"] = LAPSED.into();
             }
-            work.coordination = serde_json::from_value(stored).expect("a coordination record");
-            Ok(())
+            *coordination = serde_json::from_value(stored).expect("a coordination record");
+            Ok((atm_lib::ChangeSet::default(), ()))
         })
         .unwrap();
     atm_lib::claims::expire_claims(project).unwrap();
@@ -162,29 +162,34 @@ pub fn lapse(project: &mut Project, id: &str) {
 pub fn renumber(project: &mut Project, id: &str, to: u64) {
     let id = tid(id);
     let key = project.task_key(project.store().get_task(&id).unwrap().unwrap());
+    let before = project.store().get_task(&id).unwrap().unwrap().clone();
+    let mut stored = json!(before);
+    stored["number"] = to.into();
+    stored["aliases"] = json!([key]);
+    let after: atm_common::Task = serde_json::from_value(stored).expect("a task");
     project
-        .change(|work| {
-            for task in work.tasks() {
-                if task.id() == Some(&id) {
-                    let mut stored = json!(task);
-                    stored["number"] = to.into();
-                    stored["aliases"] = json!([key]);
-                    *task = serde_json::from_value(stored).expect("a task");
-                }
-            }
-            Ok(())
+        .write_task_changes(|| {
+            let mut changes = atm_lib::ChangeSet::default();
+            changes.update(before.clone(), after.clone());
+            Ok((changes, ()))
         })
         .unwrap();
 }
 
 /// Task `id` gone from the project's task file, as another branch's merge or a hand edit can leave it.
 pub fn drop_task(project: &mut Project, id: &str) {
+    let before = project.store().record().unwrap().clone();
+    let id = tid(id);
+    let after = before.with_tasks(
+        before
+            .tasks()
+            .iter()
+            .filter(|t| t.id() != Some(&id))
+            .cloned()
+            .collect(),
+    );
     project
-        .change(|work| {
-            let id = tid(id);
-            work.tasks().retain(|t| t.id() != Some(&id));
-            Ok(())
-        })
+        .write_task_changes(|| Ok((atm_lib::ChangeSet::making(&before, &after), ())))
         .unwrap();
 }
 

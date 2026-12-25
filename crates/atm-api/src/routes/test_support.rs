@@ -59,19 +59,19 @@ pub(crate) fn claim(atm: &MemoryRuntime, task: &str, agent: &str, worktree: &str
     }))
     .expect("a claim");
     atm.open("p1")
-        .change(|work| {
-            work.coordination
-                .set_claim(&atm_common::TaskId::parse(task).unwrap(), &claim);
-            Ok(())
+        .write_changes(|coordination| {
+            coordination.set_claim(&atm_common::TaskId::parse(task).unwrap(), &claim);
+            Ok((atm_lib::ChangeSet::default(), ()))
         })
         .expect("claimed");
 }
 
 pub(crate) fn add_task(atm: &MemoryRuntime, value: &Value) {
     atm.open("p1")
-        .change(|work| {
-            work.tasks().push(task(value));
-            Ok(())
+        .write_task_changes(|| {
+            let mut changes = atm_lib::ChangeSet::default();
+            changes.create(task(value));
+            Ok((changes, ()))
         })
         .expect("added");
 }

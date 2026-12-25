@@ -10,7 +10,6 @@ use atm_common::{
     Actor, Clock, Collection, Environment, Error, Instant, PathText, Processes, ProjectAddress,
     ProjectConfig, Result,
 };
-use atm_db::working::ChangeData;
 use atm_db::{ChangeSet, LocalRecord, SharedStore, Store, StoreRegistry, StoreStamp, StoreView};
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
@@ -334,16 +333,6 @@ impl Project {
         let tasks = self.parts.store.subscribe(Arc::clone(&on_change))?;
         let local = self.parts.local.subscribe(on_change)?;
         Ok(Subscription::merged(vec![tasks, local]))
-    }
-
-    /// Change every task, the archive and the local record together, written as the change set of what `change`
-    /// changed, and give back what it returned. Nothing is written when `change` fails; an error it deferred comes
-    /// back after the writes, instead of its value.
-    ///
-    /// # Errors
-    /// As [`Self::write_changes`]: the locks, the files, `change`'s own error or the one it deferred.
-    pub fn change<T>(&mut self, change: impl FnMut(&mut ChangeData) -> Result<T>) -> Result<T> {
-        crate::changes::change_every_task(self, change)
     }
 
     /// Write the change set `rule` makes (ADR-021) with the local record, and give back what `rule` returned beside it.
