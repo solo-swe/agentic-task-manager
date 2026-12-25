@@ -32587,7 +32587,7 @@
       "number": 1269,
       "name": "The quick add's More… opens the new inbox item in the details' Edit mode",
       "type": "polish",
-      "status": "in_progress",
+      "status": "done",
       "description": "Adding an inbox item with longer text uses the same editor as editing one (ATM-1171), not the quick add's plain box.\n\n## Change\n- The quick add (ATM-1173) gets a **More…** button, and Ctrl+Enter (⌘Enter on a Mac) does the same: it adds the item with what is typed so far (its first line the name, the rest the description; an empty box adds nothing and opens nothing), closes the quick add, and opens the new item's details already in Edit mode, with the focus in the description.\n- In the app, from the system-wide shortcut, More… brings the window forward on that item.\n- Enter, Shift+Enter and Esc keep what they do now.\n\n## Tests\nComponent tests of the quick add's More… and its key (the item added, the details opened in Edit mode, an empty box), and an e2e spec from `q` to the editor.",
       "priority": "P2",
       "labels": [
@@ -32603,7 +32603,7 @@
         "dashboard/tests/"
       ],
       "created_at": "2026-12-24T20:59:26Z",
-      "updated_at": "2026-12-25T02:38:12Z",
+      "updated_at": "2026-12-25T02:51:24Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32622,10 +32622,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T02:38:12Z"
-      }
+      "commit": "5f8cc04af2bb929140979fa03716b8c636651a74",
+      "review": "batch",
+      "completed_at": "2026-12-25T02:51:24Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T02:51:24Z",
+          "kind": "review",
+          "text": "More… beside Add (and Cmd or Ctrl+Enter) adds the item, then opens it on its project’s Inbox page in the details’ Edit mode, the description focused. Check the hint text and that a plain Enter still only adds. The system-wide shortcut’s window raise was not handled specially.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a9da-02c8-70a7-8dc6-25edb78bc783",
