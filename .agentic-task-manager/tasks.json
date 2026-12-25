@@ -35831,7 +35831,7 @@
       "number": 1322,
       "name": "Shortcuts 4: one list of the keys, on ? and in Help",
       "type": "feature",
-      "status": "in_review",
+      "status": "done",
       "description": "[The design](docs/keyboard-shortcuts-design.md) §3.6.\n\n`?`, outside a field, opens this page's keys: the app's first, then the page's own (the review page's list becomes the second part). Help's sidebar-and-tabs section gets a Keys section generated from the same source (`pageKeys` and the menu's definition), with a check that keeps them in step.",
       "priority": "P2",
       "labels": [
@@ -35849,7 +35849,7 @@
         "docs/help.md"
       ],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T19:50:12Z",
+      "updated_at": "2026-12-25T20:16:00Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35868,10 +35868,6 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T19:40:19Z"
-      },
       "commit": "626088dcfef7709760011dc852c22ee081aaca6c",
       "code_reviews": [
         {
@@ -35886,16 +35882,40 @@
           "kind": "review",
           "text": "CR-545: Shortcuts 4: one list of the keys, on ? and in Help",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-25T20:15:50Z",
+          "kind": "note",
+          "text": "Approved: in CR-545 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-25T20:16:00Z",
+          "kind": "outcome",
+          "text": "Approved in CR-545: one list of the keys, on ? and in Help.",
+          "by": "claude:1e915263"
         }
       ],
-      "review_state": "waiting"
+      "completed_at": "2026-12-25T20:16:00Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "reviews": [
+        {
+          "from": "2026-12-25T19:50:12Z",
+          "to": "2026-12-25T20:15:50Z",
+          "outcome": "approved"
+        }
+      ]
     },
     {
       "id": "01a2ac97-e713-73f3-b370-4582e5a2ced6",
       "number": 1323,
       "name": "Shortcuts 5: ⌘W on a project's row blinks its number",
       "type": "polish",
-      "status": "todo",
+      "status": "in_progress",
       "description": "[The design](docs/keyboard-shortcuts-design.md) §3.4.\n\n⌘W (Ctrl+W, Ctrl+F4) on a project's row, which can't close, blinks the row's number once, so the key is seen to have been heard. No blink with reduced motion, only the number shown briefly.\n\n## Tests\nA component test with and without reduced motion.",
       "priority": "P3",
       "labels": [
@@ -35909,7 +35929,7 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T09:51:15Z",
+      "updated_at": "2026-12-25T20:15:51Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35921,7 +35941,17 @@
       ],
       "components": [
         "dashboard"
-      ]
+      ],
+      "started_at": "2026-12-25T20:15:51Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T20:15:51Z"
+      }
     },
     {
       "id": "01a2ac97-e713-73f3-b370-45837a728882",
