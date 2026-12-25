@@ -81,26 +81,39 @@ describe('ReviewOverview: About', () => {
     expect(screen.getByText('No description.')).toBeTruthy();
   });
 
-  it('folded: the description clamped, no note or facts; opened again, all of it; remembered', async () => {
+  it('starts with the title in full, however long (ATM-1265)', () => {
+    const page = pageData();
+    const long = `Parse ${'every part of the configuration file '.repeat(8)}and say what is wrong`;
+    page.review = { ...page.review, title: long };
+    show(page);
+    const about = screen.getByRole('region', { name: 'Description' });
+    const title = document.getElementById('review-about-title');
+    expect(title?.textContent?.replace(/\s+/g, ' ').trim()).toBe(`Title: ${long}`);
+    expect(about.querySelector('h2 + p')).toBe(title);
+  });
+
+  it('folded: its title alone, no description, note or facts; opened again, all of it; remembered', async () => {
     const note = { round: 2, note: 'Fixed c1', by: 'claude:a', at: '2026-11-12' };
     const { unmount } = show(pageData({ summary: '## Parse it\n\nThe parser **reads** it.' }), { shownNote: note });
     const toggle = screen.getByRole('button', { name: /About/ });
     const text = () => document.getElementById('review-about-text');
+    const title = () => document.getElementById('review-about-title');
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(text()).not.toHaveClass('clamped');
+    expect(text()).toBeVisible();
     await fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(text()).toHaveClass('clamped');
-    expect(text()?.textContent).toContain('The parser **reads** it.');
+    expect(title()).toBeVisible();
+    expect(text()).not.toBeVisible();
     expect(document.getElementById('review-round-note')).toBeNull();
     expect(document.getElementById('review-facts')).not.toBeVisible();
     unmount();
     show(pageData({ summary: '' }));
     const again = screen.getByRole('button', { name: /About/ });
     expect(again).toHaveAttribute('aria-expanded', 'false');
-    expect(text()?.textContent?.trim()).toBe('No description.');
+    expect(text()).not.toBeVisible();
     await fireEvent.click(again);
-    expect(text()).not.toHaveClass('clamped');
+    expect(text()?.textContent?.trim()).toBe('No description.');
+    expect(text()).toBeVisible();
     expect(document.getElementById('review-facts')).toBeVisible();
     expect(localStorage.getItem('atm-dashboard')).toContain('"reviewAboutFolded":false');
   });

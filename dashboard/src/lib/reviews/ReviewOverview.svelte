@@ -102,12 +102,16 @@
         class="review-about-toggle"
         id="review-about-toggle"
         aria-expanded={!aboutFolded}
-        title={aboutFolded ? 'Show the whole description' : 'Fold the description to three lines'}
+        title={aboutFolded ? 'Show the whole description' : 'Fold the description to its title'}
         onclick={toggleAbout}><Icon name={aboutFolded ? 'chevron-right' : 'chevron-down'} size={12} /> About</button
       >
     </h2>
-    <!-- Folded, the description's first three lines under the heading, cut off at the third -->
-    <div class="review-about-text" class:clamped={aboutFolded} id="review-about-text">
+    <!-- The title in full, which the title bar may cut (ATM-1265); folded, the box's one line -->
+    <p class="review-about-title" id="review-about-title">
+      <span class="review-about-label">Title:</span>
+      {review.title}
+    </p>
+    <div class="review-about-text" id="review-about-text" hidden={aboutFolded}>
       {#if page.summary.trim()}<CompMd text={page.summary} {onopen} {tasks} {readText} />{:else}<p class="review-empty">
           No description.
         </p>{/if}
@@ -310,22 +314,14 @@
   .review-about-toggle:hover {
     color: var(--text);
   }
-  /* Three lines of the description, its blocks' spacing taken out so they are three lines of text. The height holds
-     them to three where the clamp can't (Markdown's wrapper is a formatting context of its own); the clamp adds the
-     ellipsis where it can */
-  .review-about-text.clamped {
-    display: -webkit-box;
-    overflow: hidden;
-    line-height: 1.6;
-    max-height: calc(3 * 1.6em);
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
+  .review-about-title {
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
   }
-  .review-about-text.clamped :global(*) {
-    margin-block: 0;
-    font-size: inherit;
-    line-height: inherit;
+  .review-about-label {
+    color: var(--text-muted);
+    font-weight: 400;
   }
   .review-summary :global(.compmd) {
     line-height: 1.6;

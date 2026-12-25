@@ -823,26 +823,27 @@ test.describe('a review’s page', () => {
   });
 
   test(
-    'About folded shows three lines of the description, opened all of it',
+    'About starts with the title in full, wrapped; folded, it is the title alone; opened, all of it (ATM-1265)',
     WEBKIT_TOO,
     async ({ page, tasksServer }) => {
       await openReviews(page, tasksServer);
       const paragraphs = Array.from({ length: 6 }, (_, i) => `Paragraph ${i + 1} of the description.`);
-      tasksServer.setReview('CR-2', reviewPage({ summary: paragraphs.join('\n\n') }));
+      const page2 = reviewPage({ summary: paragraphs.join('\n\n') });
+      const long = `Parse ${'every part of the configuration file '.repeat(8)}and say what is wrong`;
+      page2.review = { ...page2.review, title: long };
+      tasksServer.setReview('CR-2', page2);
       await page.goto(reviewPath(tasksServer, '/CR-2'));
+      const title = page.locator('#review-about-title');
       const text = page.locator('#review-about-text');
+      await expect(title).toHaveText(`Title: ${long}`);
+      const cut = await title.evaluate((el) => el.scrollWidth > el.clientWidth);
+      expect(cut).toBe(false);
       await expect(text).toContainText('Paragraph 6');
-      const lineHeight = await text.evaluate((el) =>
-        parseFloat(getComputedStyle(el.querySelector('p') ?? el).lineHeight),
-      );
       await page.locator('#review-about-toggle').click();
-      await expect(text).toHaveClass(/clamped/);
-      const folded = await text.evaluate((el) => el.getBoundingClientRect().height);
-      expect(folded).toBeGreaterThan(lineHeight * 2.5);
-      expect(folded).toBeLessThan(lineHeight * 3.5);
+      await expect(text).toBeHidden();
+      await expect(title).toBeVisible();
       await page.locator('#review-about-toggle').click();
-      const opened = await text.evaluate((el) => el.getBoundingClientRect().height);
-      expect(opened).toBeGreaterThan(lineHeight * 6);
+      await expect(text).toContainText('Paragraph 6');
     },
   );
 
