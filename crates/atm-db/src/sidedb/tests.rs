@@ -807,6 +807,67 @@ fn the_store_opens_from_its_configuration_in_a_clone() {
     assert!(outside.contains("the sidedb store"), "{outside}");
 }
 
+fn in_clone(root: &std::path::Path) -> SidedbStore<InMemoryRepository> {
+    SidedbStore::of(
+        InMemoryRepository::new(),
+        DatabaseName::or(None, DEFAULT_DATABASE),
+        Some(root.to_path_buf()),
+    )
+}
+
+fn idle_at(root: &std::path::Path, author: Option<&str>) -> usize {
+    IDLE.count(&HandleKey {
+        root: root.to_path_buf(),
+        database: DEFAULT_DATABASE.to_owned(),
+        author: author.map(Author::new),
+    })
+}
+
+#[test]
+fn a_stores_handle_is_given_back_when_it_goes_and_the_next_store_of_its_clone_takes_it_opening_nothing()
+ {
+    let dir = atm_common::test_dir::TestDir::new();
+    let mut first = in_clone(dir.path());
+    first.create(&record(&document())).unwrap();
+    assert_eq!(idle_at(dir.path(), None), 0, "held while the store is");
+    drop(first);
+    assert_eq!(idle_at(dir.path(), None), 1);
+
+    let next = in_clone(dir.path());
+    assert_eq!(
+        next.list_tasks().unwrap().len(),
+        3,
+        "the first store's database, through its handle: this store's own repository has none"
+    );
+    assert_eq!(idle_at(dir.path(), None), 0);
+    let at_once = in_clone(dir.path());
+    assert!(
+        !at_once.exists(),
+        "a handle serves one store at a time: another opens its own"
+    );
+    drop(next);
+    drop(at_once);
+    assert_eq!(idle_at(dir.path(), None), 1);
+}
+
+#[test]
+fn a_handle_writing_as_one_author_is_never_lent_to_a_store_writing_as_another() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let mut first = in_clone(dir.path());
+    first.create(&record(&document())).unwrap();
+    drop(first);
+    let mut ada = in_clone(dir.path());
+    ada.write_as(&Actor::named("Ada"));
+    assert!(!ada.exists(), "none idle writes as Ada");
+    assert_eq!(idle_at(dir.path(), None), 1);
+    drop(ada);
+    assert_eq!(
+        idle_at(dir.path(), Some("Ada")),
+        0,
+        "it opened nothing to give back"
+    );
+}
+
 fn sync(store: &mut SidedbStore<InMemoryRepository>) {
     for (name, report) in store.repo.sync_with(&SyncOptions::new().now()).unwrap() {
         report.unwrap_or_else(|e| panic!("{name}: {e}"));

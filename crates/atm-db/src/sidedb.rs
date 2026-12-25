@@ -49,6 +49,74 @@ use record::{ProjectItems, RecordContext};
 /// The database a project's items are kept in when its configuration names none (ADR-017 §2).
 pub const DEFAULT_DATABASE: &str = "atm";
 
+/// What a database handle is lent by: its clone, its database, and the author it writes as.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct HandleKey {
+    root: PathBuf,
+    database: String,
+    author: Option<Author>,
+}
+
+/// The database handles this process opened and no store holds now (ATM-1327): a store takes one rather than open its
+/// database again, and gives it back when it goes. A handle serves one store at a time, so there are as many as stores
+/// at once.
+#[derive(Default)]
+struct IdleHandles {
+    idle: std::sync::Mutex<std::collections::HashMap<HandleKey, Vec<LoroSqliteDatabase>>>,
+}
+
+impl IdleHandles {
+    fn take(&self, key: &HandleKey) -> Option<LoroSqliteDatabase> {
+        self.idle.lock().ok()?.get_mut(key)?.pop()
+    }
+
+    fn give_back(&self, key: HandleKey, db: LoroSqliteDatabase) {
+        if let Ok(mut idle) = self.idle.lock() {
+            idle.entry(key).or_default().push(db);
+        }
+    }
+
+    #[cfg(test)]
+    fn count(&self, key: &HandleKey) -> usize {
+        self.idle
+            .lock()
+            .map_or(0, |idle| idle.get(key).map_or(0, Vec::len))
+    }
+}
+
+static IDLE: std::sync::LazyLock<IdleHandles> = std::sync::LazyLock::new(IdleHandles::default);
+
+/// A store's database handle, given back to the idle ones when the store goes (none for a store in no clone).
+struct LentDatabase {
+    db: Option<LoroSqliteDatabase>,
+    back_to: Option<HandleKey>,
+}
+
+impl LentDatabase {
+    fn new(db: LoroSqliteDatabase, back_to: Option<HandleKey>) -> Self {
+        Self {
+            db: Some(db),
+            back_to,
+        }
+    }
+
+    fn get(&self) -> Option<&LoroSqliteDatabase> {
+        self.db.as_ref()
+    }
+
+    fn into_inner(mut self) -> Option<LoroSqliteDatabase> {
+        self.db.take()
+    }
+}
+
+impl Drop for LentDatabase {
+    fn drop(&mut self) {
+        if let (Some(key), Some(db)) = (self.back_to.take(), self.db.take()) {
+            IDLE.give_back(key, db);
+        }
+    }
+}
+
 const NO_ARCHIVE: &str = "a project whose tasks are on sidedb needs no archive: finished tasks stay where they are, \
     and its lists come from sidedb's index";
 
@@ -176,7 +244,7 @@ pub struct SidedbStore<R: Repository<Database = LoroSqliteDatabase>> {
     author: Option<Author>,
     interval: Option<SyncInterval>,
     config_problems: Vec<String>,
-    db: OnceCell<Option<LoroSqliteDatabase>>,
+    db: OnceCell<Option<LentDatabase>>,
     loaded: OnceCell<Result<ItemSnapshot>>,
     settings: std::cell::RefCell<Option<SettingsAtCursor>>,
 }
@@ -254,25 +322,44 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         self
     }
 
+    fn open_database(&self) -> Option<LoroSqliteDatabase> {
+        let db = {
+            let _t = phase("sidedb open: the database");
+            self.repo.database(self.database.as_str()).ok()?
+        };
+        {
+            let _t = phase("sidedb open: the schema upgraded");
+            let _ = schema::upgrade(&db);
+        }
+        let _t = phase("sidedb open: the schedule attached");
+        SyncInterval::schedule(self.interval, &db);
+        Some(db)
+    }
+
+    fn handle_key(&self) -> Option<HandleKey> {
+        Some(HandleKey {
+            root: self.root.clone()?,
+            database: self.database.as_str().to_owned(),
+            author: self.author.clone(),
+        })
+    }
+
     fn db(&self) -> Option<&LoroSqliteDatabase> {
         self.db
             .get_or_init(|| {
-                let db = {
-                    let _t = phase("sidedb open: the database");
-                    self.repo.database(self.database.as_str()).ok()?
-                };
-                {
-                    let _t = phase("sidedb open: the schema upgraded");
-                    let _ = schema::upgrade(&db);
+                let key = self.handle_key();
+                if let Some(db) = key.as_ref().and_then(|key| IDLE.take(key)) {
+                    return Some(LentDatabase::new(db, key));
                 }
-                let _t = phase("sidedb open: the schedule attached");
-                SyncInterval::schedule(self.interval, &db);
-                Some(match &self.author {
+                let db = self.open_database()?;
+                let db = match &self.author {
                     Some(author) => db.with_author(author.clone()),
                     None => db,
-                })
+                };
+                Some(LentDatabase::new(db, key))
             })
             .as_ref()
+            .and_then(LentDatabase::get)
     }
 
     fn no_data(&self) -> Error {
@@ -649,7 +736,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
             None => db,
         };
         Self::write(&db, &ItemSnapshot::default(), record)?;
-        self.db = OnceCell::from(Some(db));
+        self.db = OnceCell::from(Some(LentDatabase::new(db, self.handle_key())));
         self.loaded = OnceCell::new();
         Ok(())
     }
@@ -730,8 +817,9 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
     fn write_as(&mut self, author: &atm_common::Actor) {
         let author = Author::new(author.to_string());
         self.author = Some(author.clone());
-        if let Some(Some(db)) = self.db.take() {
-            self.db = OnceCell::from(Some(db.with_author(author)));
+        if let Some(db) = self.db.take().flatten().and_then(LentDatabase::into_inner) {
+            let db = db.with_author(author);
+            self.db = OnceCell::from(Some(LentDatabase::new(db, self.handle_key())));
         }
     }
 
