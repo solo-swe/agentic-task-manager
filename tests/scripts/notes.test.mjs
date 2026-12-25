@@ -19,7 +19,10 @@ describe('note length', () => {
       const env = { ATM_AGENT: 'alice' };
       const tooLong = runAtm(['task', 'state', 'T-1', 'todo', '--note', 'x'.repeat(LIMIT + 1)], root, env);
       assert.equal(tooLong.code, 2);
-      assert.match(tooLong.stderr, /a note is at most 20000 characters \(this one has 20001\); put longer text in a file/);
+      assert.match(
+        tooLong.stderr,
+        /a note is at most 20000 characters \(this one has 20001\); put longer text in a file/,
+      );
       assert.deepEqual(tasks(root), { tasks: [{ id: 'T-1', status: 'in_progress' }] });
 
       assert.equal(runAtm(['task', 'note', 'T-1', 'y'.repeat(LIMIT + 1)], root, env).code, 2);

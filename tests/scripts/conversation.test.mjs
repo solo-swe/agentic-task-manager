@@ -13,7 +13,9 @@ describe('a task’s conversation', () => {
   test('a thread is started, replied to, resolved and shown; refusals change nothing', () => {
     const root = makeProject({
       files: {
-        '.agentic-task-manager/tasks.json': { tasks: [{ id: 'T-1', name: 'One', status: 'todo', created_by: 'Hakan' }] },
+        '.agentic-task-manager/tasks.json': {
+          tasks: [{ id: 'T-1', name: 'One', status: 'todo', created_by: 'Hakan' }],
+        },
         'question.md': 'Which *way*?\n',
       },
     });

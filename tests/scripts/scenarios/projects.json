@@ -265,7 +265,11 @@
     "name": "an earlier atm's JSON workspace file is moved to config, and one it can't read is moved aside",
     "setup": {
       "files": {
-        ".atm-home/workspaces/work.json": { "version": 1, "name": "Work", "projects": [{ "id": "p1", "path": "/w/p1" }] },
+        ".atm-home/workspaces/work.json": {
+          "version": 1,
+          "name": "Work",
+          "projects": [{ "id": "p1", "path": "/w/p1" }]
+        },
         ".atm-home/workspaces/lab.json": "{ not json"
       }
     },
