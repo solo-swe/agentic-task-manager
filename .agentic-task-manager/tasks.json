@@ -31545,7 +31545,7 @@
       "number": 1250,
       "name": "The dashboard on sidedb b1c: the filters’ tallies counted by sidedb",
       "type": "feature",
-      "status": "todo",
+      "status": "blocked",
       "description": "Follow-up of [ATM-1223](pages and counts read from sidedb), from [ATM-1248](docs/sidedb-0.6-spike.md). The header's and the filters' counts (ATM-1221's tally: by status kind, priority, type, label and component, with the page's other filters) come from sidedb's `Items::count_by` on a project on sidedb, one call per field, rather than from every task in memory.\n\n## Change\n- The Store trait's optional answer for a tally (none: atm-lib tallies in memory, as the JSON store keeps doing); sidedb's store answers it with `count_by` over the fields ATM-1223's schema indexes (0.4 to 1.6 ms a field at 10,000 tasks in the spike).\n- A label or component counts once per task that has it; the tasks with none are the `None` count.\n- The route, the app's command and the page stay as they are.\n\n## Done when\nA project on sidedb with 5,000 tasks answers its tally without reading the tasks (a benchmark in `tests/scripts/bench.mjs`), with the same answer as now on both stores.\n",
       "priority": "P2",
       "labels": [
@@ -31562,7 +31562,7 @@
         "tests/scripts/bench.mjs"
       ],
       "created_at": "2026-12-24T10:55:47Z",
-      "updated_at": "2026-12-24T10:55:47Z",
+      "updated_at": "2026-12-25T01:59:49Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31575,7 +31575,22 @@
       "related": [
         "01a2a55f-f5d9-7672-9ab0-1a1891012468",
         "01a2a7a8-7d56-723c-b52d-ff38aceac8be"
-      ]
+      ],
+      "started_at": "2026-12-25T01:59:15Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T01:59:15Z"
+      },
+      "waiting_on": "user",
+      "questions": [
+        "The tally counts more than the 5 fields this task names: sprints with their kinds, effective release, stage, agent, resolutions, first creation and problems, across 9 facet groups. sidedb indexes only labels, components, status ID and kind, and the rank. Which way? (a) a 4th schema lens indexing type, worker, release, PR and merge, resolution, the sprint as a field, so every count is count_by (a big schema change), (b) only the kinds and the 5 named facets from count_by, the rest in memory, so tasks are still read, (c) leave the tally in memory: the service keeps the store read between requests, so it costs no read (recommended: drop this task)"
+      ],
+      "blocked_at": "2026-12-25T01:59:49Z"
     },
     {
       "id": "01a2a7b5-c8a8-74ff-a92a-9723da2464c7",
