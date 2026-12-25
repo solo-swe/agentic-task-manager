@@ -18,7 +18,16 @@ const WORKSPACES = 'workspaces';
 const SETTINGS = 'settings';
 const HELP = 'help';
 /** The Settings page's sections (docs/settings-page-design.md §3), in the order its list has them */
-export const SETTINGS_SECTIONS = ['look', 'documents', 'tabs', 'sidebar', 'features', 'general', 'about'] as const;
+export const SETTINGS_SECTIONS = [
+  'look',
+  'documents',
+  'tabs',
+  'sidebar',
+  'features',
+  'keys',
+  'general',
+  'about',
+] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 const isSettingsSection = (value: unknown): value is SettingsSection =>
   SETTINGS_SECTIONS.includes(value as SettingsSection);

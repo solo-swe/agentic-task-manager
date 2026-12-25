@@ -10,6 +10,7 @@
   import AboutSection from './AboutSection.svelte';
   import DocumentsSection from './DocumentsSection.svelte';
   import FeaturesSection from './FeaturesSection.svelte';
+  import KeysSection from './KeysSection.svelte';
   import LookSection from './LookSection.svelte';
   import NotificationsSettings from './NotificationsSettings.svelte';
   import QuickAddSettings from './QuickAddSettings.svelte';
@@ -26,6 +27,7 @@
     tabs: 'columns-2',
     sidebar: 'panel-left',
     features: 'sliders-horizontal',
+    keys: 'keyboard',
     general: 'settings',
     about: 'info',
   };
@@ -86,6 +88,8 @@
     <SidebarSection />
   {:else if section === 'features'}
     <FeaturesSection />
+  {:else if section === 'keys'}
+    <KeysSection />
   {:else if section === 'general'}
     <!-- How the page keeps up with the tasks, then how the app tells you of one needing you (Notifications before) -->
     <section class="settings-section" id="settings-general" aria-labelledby="settings-general-title">

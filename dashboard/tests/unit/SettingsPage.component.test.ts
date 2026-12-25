@@ -46,6 +46,7 @@ describe('SettingsPage', () => {
       'Header and tabs',
       'Sidebar',
       'Features',
+      'Keys',
       'General',
       'About',
     ]);

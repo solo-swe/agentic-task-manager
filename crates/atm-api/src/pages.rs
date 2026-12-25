@@ -1,11 +1,12 @@
 use atm_common::MachineId;
 
-const SETTINGS_SECTIONS: [&str; 7] = [
+const SETTINGS_SECTIONS: [&str; 8] = [
     "look",
     "documents",
     "tabs",
     "sidebar",
     "features",
+    "keys",
     "general",
     "about",
 ];

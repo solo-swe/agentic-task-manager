@@ -143,6 +143,7 @@ test.describe('customization', () => {
       all_projects_view: EVERYTHING.all_projects_view,
       features: ALL_FEATURES,
       new_project_review: 'async',
+      keys: [],
     };
     await expect.poll(() => tasksServer.customization).toEqual(everyTab);
     await leaveSettings(page);
@@ -156,6 +157,7 @@ test.describe('customization', () => {
         ...DEFAULTS,
         features: ALL_FEATURES,
         new_project_review: 'async',
+        keys: [],
       });
   });
 

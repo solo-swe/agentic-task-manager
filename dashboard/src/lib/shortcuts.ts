@@ -90,7 +90,7 @@ export function pressed(e: KeyPress, map: Keymap, action: ShortcutName): boolean
     const typed = sameSet({ ...held, shift: set.shift }, set) && e.key === chars[set.shift ? 1 : 0];
     return typed || (exactly && set.alt && e.code === key);
   }
-  return exactly && e.key === key;
+  return exactly && e.key === (key === 'Space' ? ' ' : key);
 }
 
 const MODIFIER_KEYS = new Set(['Meta', 'Control', 'Alt', 'Shift']);

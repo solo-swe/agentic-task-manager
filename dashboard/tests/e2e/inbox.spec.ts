@@ -1,5 +1,14 @@
 import type { Page } from '@playwright/test';
-import { addressOf, expect, openDashboard, test, type FixtureInboxItem, type TasksServer } from './helpers';
+import {
+  addressOf,
+  expect,
+  leaveSettings,
+  openDashboard,
+  openSettingsSection,
+  test,
+  type FixtureInboxItem,
+  type TasksServer,
+} from './helpers';
 import { E2E_SESSION } from './session.mjs';
 
 const ITEMS: FixtureInboxItem[] = [
@@ -166,6 +175,24 @@ test.describe('the Inbox page', () => {
     await page.locator('#tab-kanban').click();
     await expect(page.locator('#kanban .kanban-card[data-id^="00000000-0000-4000-8000"]')).toHaveCount(0);
     await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
+  });
+
+  test('its key changed in Settings ▸ Keys opens the quick add, q no longer (ATM-1326)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDashboard(page, tasksServer, 'standard');
+    await openSettingsSection(page, 'keys');
+    const field = page.locator('#key-add_to_inbox .key-field');
+    await field.click();
+    await field.press('i');
+    await expect(field).toHaveText('i');
+    await leaveSettings(page);
+    await expect(page.locator('#kanban')).toBeVisible();
+    await page.keyboard.press('q');
+    await expect(page.locator('#quick-add-overlay')).not.toHaveClass(/open/);
+    await page.keyboard.press('i');
+    await expect(page.locator('#quick-add-overlay')).toHaveClass(/open/);
   });
 
   test('q on the Kanban tab opens the quick add, focused; Enter adds to the inbox through its route and closes', async ({

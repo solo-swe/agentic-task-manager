@@ -33379,7 +33379,7 @@
         "deny.toml"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T21:58:23Z",
+      "updated_at": "2026-12-25T22:01:36Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33389,7 +33389,7 @@
           "from": "2026-12-24T23:35:47Z"
         }
       ],
-      "commit": "95f27c3a5bcc27d82da79812cc17678a8bceb9b1",
+      "commit": "e762ac5e8ac0d60a7ee26bac7c47eee1dfc5a83f",
       "attempts": [
         {
           "from": "2026-12-25T00:16:42Z",
@@ -36271,7 +36271,7 @@
       "number": 1326,
       "name": "Shortcuts 6c: Settings ▸ Keys, its refusals, × and Reset",
       "type": "feature",
-      "status": "todo",
+      "status": "in_progress",
       "description": "[The design](docs/keyboard-shortcuts-design.md) §3.8, third part of three.\n\n## Change\n**Settings ▸ Keys** lists every action with a key, grouped as the menus are, then the numbers and the pages' own, each with its key for this machine.\n- Click a key and press another to set it; × takes it away; Reset gives back the default, one action or all.\n- Refused as it is pressed, saying why: another action has it (offered: move it here); the system takes it (⇧⌘3 to ⇧⌘5, ⌘Q, ⌘Tab, ⌃⌘Q on a Mac; Ctrl+Alt+Del, Alt+F4, Alt+Tab, Win+… elsewhere); Esc, Enter, Tab or an arrow alone; a letter or digit with Alt alone on Windows and Linux, or with Ctrl+Alt.\n- The numbers change as a pair of modifiers.\n- In a browser a key the browser takes is marked *in the app only*.\n- Saved through the customization as every setting is.\n\n## Tests\nUnit tests of each refusal; a component test of the section; an e2e spec changing a key and using it.",
       "priority": "P2",
       "labels": [
@@ -36285,7 +36285,7 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-25T20:22:31Z",
-      "updated_at": "2026-12-25T20:22:31Z",
+      "updated_at": "2026-12-25T22:01:50Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -36297,7 +36297,17 @@
       ],
       "components": [
         "dashboard"
-      ]
+      ],
+      "started_at": "2026-12-25T22:01:50Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T22:01:50Z"
+      }
     },
     {
       "id": "01a2aefb-8e8b-754d-9096-8818d3eb08c8",

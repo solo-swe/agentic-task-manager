@@ -1,5 +1,6 @@
 import { OVERVIEW_TABS, SETTINGS_SECTIONS, type SettingsSection } from './address';
 import { ALL_TAB_FEATURE, PROJECT_TAB_FEATURE, type Feature } from './customization';
+import { keyRows } from './key-settings';
 import type { ReviewMode } from './review';
 import { tabEntry, VIEWS } from './tabs';
 import type { IconName } from './ui/Icon.svelte';
@@ -10,6 +11,7 @@ export const SECTION_LABELS: Record<SettingsSection, string> = {
   tabs: 'Header and tabs',
   sidebar: 'Sidebar',
   features: 'Features',
+  keys: 'Keys',
   general: 'General',
   about: 'About',
 };
@@ -72,6 +74,7 @@ const SECTION_ROWS: Record<SettingsSection, readonly string[]> = {
     'Workspaces',
     'Remote projects',
   ],
+  keys: ['Shortcuts', 'Keyboard', 'Reset all', ...keyRows(false).map((row) => row.does)],
   general: [
     'Updates',
     'Auto-refresh',
