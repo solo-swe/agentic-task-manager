@@ -19335,7 +19335,7 @@
       "description": "A9 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §6). The change feed replaces polling.\n\n- The worktree view without per-copy tasks.\n- A sync line from sidedb's sync status: when the project last synced, and whether it is offline.\n- Conflicts shown, for a person to resolve (ATM-1082's `conflicts` entries).\n- No archive view on a project on sidedb.\n- Where each task's work is (commits, branch, PR, merged, release) on its card and in its details, from ATM-1165.\n- **The change feed** in place of polling and file `ETag`s: the service reads sidedb's feed and pushes what changed, and the page applies it in place. On the review page, others' updates are held behind the updates icon, as today.\n- **Counts and long lists:** a filter's \"12 tasks match\" from `Items::count`, and a long list paged through `Items::ids`, loading only what is shown.\n- **Search** from sidedb's index (ATM-1166).\n\n## Done when\nE2e specs cover each, and an update from another process shows without a reload.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-945f2a6d5530",
         "01a29539-bf8e-7151-86b5-07926c26e230",
@@ -19353,7 +19353,7 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-25T07:27:19Z",
+      "updated_at": "2026-12-25T07:31:08Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19373,6 +19373,12 @@
           "kind": "note",
           "text": "sidedb 0.4 (docs/sidedb-0.4-spike.md): long lists page by position (50 of 5,000 in 1.9 ms, stable across writes), and recently updated or created is Query::order (20 last updated of 10,000 in 0.5 ms, against 200 ms loading and sorting). Use both for the task list and board rather than loading every task.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-25T07:31:08Z",
+          "kind": "review",
+          "text": "Its parts were done as ATM-1213 to ATM-1257, each with its e2e spec on the fixture (feed, paging, search, sync line, archive, conflicts, where the work is). Added live-sidedb.spec.ts: a sidedb project served by atm itself, another atm process adds and starts a task, the page shows both without a reload, and a search is answered from sidedb’s index.",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-25T07:27:19Z",
@@ -19381,10 +19387,15 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T07:27:19Z"
-      }
+      "commit": "2026a1f4054dc3b7ba5965f953c631d89daec07e",
+      "review": "batch",
+      "completed_at": "2026-12-25T07:31:08Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "sprint_review": "pending"
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-9465574b8f13",
