@@ -3,13 +3,13 @@ format = 2
 id = "01a2aec0-fb0d-7567-ad9c-1dd7fbe0c263"
 number = 545
 title = "Shortcuts 4: one list of the keys, on ? and in Help"
-status = "open"
+status = "approved"
 covers = ["ATM-1322"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "311e83f3376508e6611ba92834612322dac0a6ee"
 created = 2026-12-25T19:50:12Z
-updated = 2026-12-25T19:50:12Z
+updated = 2026-12-25T20:15:50Z
 +++
 
 Shortcuts 4 (docs/keyboard-shortcuts-design.md §3.6): one list of the keys, on ? and in Help.
