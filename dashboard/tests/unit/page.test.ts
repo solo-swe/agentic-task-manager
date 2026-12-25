@@ -46,6 +46,7 @@ import type {
   ChainComments,
   ReviewChange,
   ReviewHeader,
+  ReviewLines,
   ShownComment,
   ReviewPage as ReviewPageData,
   Round,
@@ -203,8 +204,8 @@ const chain = (id: string, path: string | null, placed: [number, number] | null,
   }) as PlacedChain;
 
 describe('the review’s own files and lines', () => {
-  const ours = { in_review: true, added: [2, 4], deleted: [2] };
-  const theirs = { in_review: false, added: [], deleted: [] };
+  const ours: ReviewLines = { in_review: true, added: [2, 4], deleted: [2], others: 'nobody' };
+  const theirs: ReviewLines = { in_review: false, added: [], deleted: [], others: 'other_tasks' };
   const files = [
     file('a.rs', '', { review_lines: ours }),
     file('b.rs', '', { review_lines: theirs }),

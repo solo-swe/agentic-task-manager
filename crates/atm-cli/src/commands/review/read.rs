@@ -341,7 +341,14 @@ fn review_lines_text(
             parts.push(format!("deleted {}", spans(&file.deleted)));
         }
         let what = match (file.in_review, parts.is_empty()) {
-            (false, _) => "another task's".to_owned(),
+            (false, _) => {
+                use atm_lib::review_pages::OtherWriters;
+                match file.others {
+                    OtherWriters::NoKnownTask => "no known task's".to_owned(),
+                    OtherWriters::Both => "another task's and no known task's".to_owned(),
+                    OtherWriters::OtherTasks | OtherWriters::Nobody => "another task's".to_owned(),
+                }
+            }
             (true, true) => "the whole file".to_owned(),
             (true, false) => parts.join("; "),
         };

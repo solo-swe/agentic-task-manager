@@ -58,10 +58,14 @@ for (const [store, allowed] of [
     });
     after(() => removeDir(root));
     for (const args of COMMANDS(id)) {
-      test(`atm ${args.slice(0, 3).join(' ')} reads every item at most ${allowed} times`, { todo: todoFor(store, args) }, () => {
-        const reads = fullReads(root, args);
-        assert.ok(reads <= allowed, `atm ${args.join(' ')}: ${reads} full reads`);
-      });
+      test(
+        `atm ${args.slice(0, 3).join(' ')} reads every item at most ${allowed} times`,
+        { todo: todoFor(store, args) },
+        () => {
+          const reads = fullReads(root, args);
+          assert.ok(reads <= allowed, `atm ${args.join(' ')}: ${reads} full reads`);
+        },
+      );
     }
   });
 }

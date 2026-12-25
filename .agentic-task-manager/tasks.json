@@ -34462,7 +34462,7 @@
       "number": 1303,
       "name": "Say when a commit has no known task",
       "type": "polish",
-      "status": "todo",
+      "status": "in_progress",
       "description": "Two places hide that attribution doesn't know a commit's task.\n\n## Change\n- `atm review show --round N` prints \"another task's\" for every file that isn't the review's (`review_lines_text` in `crates/atm-cli/src/commands/review/read.rs`). When the file's changed lines have no known task (`Owner::Unknown`), say \"no known task\"; when it has both kinds, say both. `ReviewLines` only has `in_review`, so it needs a field that tells them apart, which `--json` serves too.\n- `atm vcs commit --message` still commits, but warns when attribution can't read the task's key from the subject, and shows the form that works (`feat(ABC-12): …`). The rule for reading a subject stays in one place, shared with `CommitOwners::task_of`.\n\nDon't make `task_of` accept more forms here: message attribution is cached on disk, so that would also need the cache's `FORMAT` raised.\n\n## Tests\n- The label for a file of another task, of no known task, and of both.\n- The warning: a subject with the key as its scope (none), with the key elsewhere, without a key, with another task's key, and the default template (none).",
       "priority": "P2",
       "dependencies": [
@@ -34477,16 +34477,26 @@
         "crates/atm-lib/src/code/commit.rs"
       ],
       "created_at": "2026-12-25T01:04:21Z",
-      "updated_at": "2026-12-25T01:04:21Z",
+      "updated_at": "2026-12-25T06:53:11Z",
       "created_by": "claude:15d07492",
-      "updated_by": "claude:15d07492",
+      "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
           "from": "2026-12-25T01:04:21Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T06:53:11Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T06:53:11Z"
+      }
     },
     {
       "id": "01a2aaba-3c17-7452-9837-0f7978b11342",

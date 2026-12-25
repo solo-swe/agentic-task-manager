@@ -282,6 +282,47 @@ fn a_review_names_its_tasks_by_their_keys_now() {
 }
 
 #[test]
+fn the_other_writers_of_a_file_are_other_tasks_no_known_task_or_both() {
+    let ours = HashSet::from([TaskKey::parse("ATM-1").unwrap()]);
+    let task = |key: &str| Owner::Task(TaskKey::parse(key).unwrap());
+    let unknown = || Owner::Unknown(CommitId::new(id("c9")));
+    for (owners, wanted) in [
+        (vec![], OtherWriters::Nobody),
+        (vec![task("ATM-1"), Owner::Baseline], OtherWriters::Nobody),
+        (vec![task("ATM-1"), task("ATM-2")], OtherWriters::OtherTasks),
+        (vec![unknown()], OtherWriters::NoKnownTask),
+        (
+            vec![task("ATM-2"), unknown(), task("ATM-1")],
+            OtherWriters::Both,
+        ),
+    ] {
+        assert_eq!(
+            OtherWriters::of(owners.clone(), &ours),
+            wanted,
+            "{owners:?}"
+        );
+    }
+}
+
+#[test]
+fn a_view_says_who_else_wrote_a_file_not_the_reviews() {
+    let vcs = history().handle();
+    let project = project();
+    let found = review_lines(
+        &project,
+        &vcs,
+        &review(&["ATM-2"], &["c1", "c3"]),
+        (2, Some(1)),
+    )
+    .unwrap();
+    assert_eq!(
+        found["a.md"].others,
+        OtherWriters::OtherTasks,
+        "c3 is ATM-1's by its record"
+    );
+}
+
+#[test]
 fn a_pointers_move_is_the_reviews_when_its_mover_is_or_isnt_known() {
     let tasks = HashSet::from([TaskKey::parse("ATM-1").unwrap()]);
     let pointer = |owner: Option<Owner>| {

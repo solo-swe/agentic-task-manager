@@ -313,22 +313,30 @@ fn where_a_chain_stands_is_one_line_per_kind_of_placement() {
 
 #[test]
 fn the_reviews_lines_are_one_line_a_file_in_runs() {
-    use atm_lib::review_pages::ReviewLines;
+    use atm_lib::review_pages::{OtherWriters, ReviewLines};
     let file = |in_review: bool, added: &[u32], deleted: &[u32]| ReviewLines {
         in_review,
         added: added.to_vec(),
         deleted: deleted.to_vec(),
+        others: OtherWriters::Nobody,
+    };
+    let others = |others: OtherWriters| ReviewLines {
+        others,
+        ..file(false, &[], &[])
     };
     let lines = std::collections::BTreeMap::from([
         ("a.rs".to_owned(), file(true, &[1, 2, 3, 7], &[])),
         ("b.rs".to_owned(), file(true, &[], &[4])),
         ("c.rs".to_owned(), file(true, &[5, 6], &[5, 9, 10])),
         ("d.bin".to_owned(), file(true, &[], &[])),
-        ("e.rs".to_owned(), file(false, &[], &[])),
+        ("e.rs".to_owned(), others(OtherWriters::OtherTasks)),
+        ("f.rs".to_owned(), others(OtherWriters::NoKnownTask)),
+        ("g.rs".to_owned(), others(OtherWriters::Both)),
     ]);
     assert_eq!(
         super::super::read::review_lines_text(&lines),
         "This review's lines (its tasks'):\n  a.rs: lines 1-3, 7\n  b.rs: deleted 4\n  c.rs: lines 5-6; deleted 5, \
-         9-10\n  d.bin: the whole file\n  e.rs: another task's\n"
+         9-10\n  d.bin: the whole file\n  e.rs: another task's\n  f.rs: no known task's\n  g.rs: another task's \
+         and no known task's\n"
     );
 }

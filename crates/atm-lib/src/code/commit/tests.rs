@@ -125,6 +125,7 @@ fn a_commit_says_its_task_short_id_and_its_messages_first_line() {
         commit: atm_common::CommitSha::parse(commit).unwrap(),
         message: message.into(),
         files: Vec::new(),
+        warning: None,
     };
     assert_eq!(
         made("0123456789abcdef", "feat(T-1): Fix it\n\nWhy.").line(),
@@ -189,6 +190,43 @@ fn with_task_keys_the_id_in_a_message_is_the_tasks_key() {
         committed(&vcs)[0].1,
         "ATM-7 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
     );
+}
+
+#[test]
+fn a_message_whose_subject_doesnt_name_the_task_as_its_scope_is_committed_with_a_warning() {
+    let keyed = || {
+        project(
+            json!({"format": 2, "key": "ATM"}),
+            json!([{"id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", "number": 7, "name": "Keyed", "type": "feature", "status": "in_progress"}]),
+            json!([]),
+            json!({}),
+            "claude:me",
+        )
+    };
+    for (message, warned) in [
+        (Some("feat(ATM-7): the scope"), false),
+        (Some("ATM-7: Add notes"), true),
+        (Some("no key at all"), true),
+        (Some("feat(ATM-8): another task's"), true),
+        (None, false),
+    ] {
+        let mut p = keyed();
+        let vcs = repository();
+        let made = commit_task(
+            &mut p,
+            Some(&vcs.handle()),
+            &tid("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"),
+            &[path("a")],
+            message,
+        )
+        .unwrap();
+        assert_eq!(committed(&vcs).len(), 1, "committed: {message:?}");
+        assert_eq!(made.warning.is_some(), warned, "{message:?}");
+        assert_eq!(json!(made).get("warning").is_some(), warned, "--json too");
+        if let Some(warning) = made.warning {
+            assert!(warning.contains("`feat(ATM-7): …`"), "{warning}");
+        }
+    }
 }
 
 #[test]

@@ -7,6 +7,15 @@ use serde::{Deserialize, Serialize};
 use super::changes::{ChangeSource, walk};
 use super::{CommitId, DiffRecipe, RoundChange, SubmodulePointer, VersionTree};
 
+/// The task a commit message's subject names as its scope (`feat(ATM-1071): …`, as every `atm vcs commit` writes);
+/// none for a subject without one.
+#[must_use]
+pub fn subject_task(message: &str) -> Option<TaskKey> {
+    let subject = message.lines().next()?;
+    let scope = subject.split_once('(')?.1.split_once("):")?.0;
+    TaskKey::parse(scope).ok()
+}
+
 /// The commit → task record (§3): the commits `atm vcs commit` recorded on each task, moved by a rewrite.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommitOwners(HashMap<CommitId, TaskKey>);
@@ -30,10 +39,7 @@ impl CommitOwners {
         if let Some(task) = self.0.get(commit) {
             return Some(task.clone());
         }
-        let message = vcs.message(&commit.rev()).ok()?;
-        let subject = message.lines().next()?;
-        let scope = subject.split_once('(')?.1.split_once("):")?.0;
-        TaskKey::parse(scope).ok()
+        subject_task(&vcs.message(&commit.rev()).ok()?)
     }
 
     /// `changes`, attributed by commits' messages alone (as the cache keeps them: a recipe's commits never change,

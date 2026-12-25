@@ -124,6 +124,9 @@ pub struct TaskCommit {
     pub message: String,
     /// What went in, relative to the repository: the files named, the task file, and the inbox when git has it
     pub files: Vec<ProjectPath>,
+    /// Said when a message given doesn't name the task the way a review reads it from a subject.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
 impl TaskCommit {
@@ -179,6 +182,9 @@ pub fn commit_task(
     let mut text = message.map_or(template, String::from);
     let key = atm_common::keys::key_of(store.record()?, &task);
     let stored_id = task.id().map(ToString::to_string).unwrap_or_default();
+    let named_by = key
+        .clone()
+        .or_else(|| atm_common::TaskKey::parse(&stored_id).ok());
     for (placeholder, value) in [
         (
             "{id}",
@@ -200,6 +206,7 @@ pub fn commit_task(
     if text.trim().is_empty() {
         return Err(Error::Invalid("the commit message is empty".into()));
     }
+    let warning = message.and_then(|_| subject_warning(&text, named_by.as_ref()));
     let named: Vec<String> = files.iter().map(ToString::to_string).collect();
     let mut picked = vcs.paths(&named, None)?;
     let task_file = ProjectPath::parse(&format!("{TASK_DIR}/{TASKS_FILE}"))?;
@@ -228,6 +235,17 @@ pub fn commit_task(
         commit: sha,
         message: text,
         files: picked,
+        warning,
+    })
+}
+
+fn subject_warning(message: &str, task: Option<&atm_common::TaskKey>) -> Option<String> {
+    let task = task?;
+    (atm_review::code_review::subject_task(message).as_ref() != Some(task)).then(|| {
+        format!(
+            "the subject doesn't name {task} as its scope, so a review knows this commit's lines as {task}'s only by \
+             the record on it: write it as `feat({task}): …`"
+        )
     })
 }
 

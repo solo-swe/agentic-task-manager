@@ -31,6 +31,7 @@ pub use live::{LiveReview, reanchor_live};
 mod attribution;
 pub use attribution::{
     ChangeOwners, CommitOwners, DeletedLine, FileOwners, LineOwner, Owner, PointerOwner, attribute,
+    subject_task,
 };
 mod cache;
 pub use cache::RecipeCache;

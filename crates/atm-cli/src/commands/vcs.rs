@@ -185,6 +185,9 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                 }
             }
             let made = commit_task(project, vcs, &task_id, &files, message.as_deref())?;
+            if let Some(warning) = &made.warning {
+                esay!(folder, "atm: {warning}");
+            }
             if ctx.json {
                 print_json(&made);
                 return Ok(());

@@ -481,11 +481,11 @@ fn each_file_says_which_of_its_lines_the_reviews_tasks_wrote() {
         [
             (
                 json!("a.txt"),
-                json!({"in_review": true, "added": [2], "deleted": [2]})
+                json!({"in_review": true, "added": [2], "deleted": [2], "others": "nobody"})
             ),
             (
                 json!("b.txt"),
-                json!({"in_review": false, "added": [], "deleted": []})
+                json!({"in_review": false, "added": [], "deleted": [], "others": "other_tasks"})
             ),
         ]
     );

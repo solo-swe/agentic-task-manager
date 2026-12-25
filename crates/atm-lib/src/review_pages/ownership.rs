@@ -21,6 +21,39 @@ pub struct ReviewLines {
     pub added: Vec<u32>,
     /// Its lines at the view's start that the review's tasks deleted.
     pub deleted: Vec<u32>,
+    /// Who wrote its changed lines that aren't the review's.
+    pub others: OtherWriters,
+}
+
+/// The writers of a file's changed lines that aren't its review's tasks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum OtherWriters {
+    #[default]
+    Nobody,
+    OtherTasks,
+    /// Commits whose task attribution doesn't know: neither recorded on a task nor naming one as their subject's scope.
+    NoKnownTask,
+    Both,
+}
+
+impl OtherWriters {
+    fn of(owners: impl IntoIterator<Item = Owner>, ours: &HashSet<TaskKey>) -> Self {
+        let (mut tasks, mut unknown) = (false, false);
+        for owner in owners {
+            match owner {
+                Owner::Task(task) if !ours.contains(&task) => tasks = true,
+                Owner::Unknown(_) => unknown = true,
+                Owner::Task(_) | Owner::Baseline => {}
+            }
+        }
+        match (tasks, unknown) {
+            (false, false) => Self::Nobody,
+            (true, false) => Self::OtherTasks,
+            (false, true) => Self::NoKnownTask,
+            (true, true) => Self::Both,
+        }
+    }
 }
 
 /// The review's lines of each file of its view of round `shown` (since round `against`), by the file's path; none when
@@ -204,12 +237,18 @@ fn lines_of(changes: &[ChangeOwners], tasks: &HashSet<TaskKey>) -> BTreeMap<Stri
                     .map(|l| l.line.0)
                     .collect();
                 let silent = file.lines.is_empty() && file.deleted.is_empty();
+                let owners = file
+                    .lines
+                    .iter()
+                    .map(|l| l.owner.clone())
+                    .chain(file.deleted.iter().map(|l| l.owner.clone()));
                 Some((
                     path.to_string(),
                     ReviewLines {
                         in_review: silent || !added.is_empty() || !deleted.is_empty(),
                         added,
                         deleted,
+                        others: OtherWriters::of(owners, tasks),
                     },
                 ))
             }
@@ -217,6 +256,7 @@ fn lines_of(changes: &[ChangeOwners], tasks: &HashSet<TaskKey>) -> BTreeMap<Stri
                 pointer.pointer.path.to_string(),
                 ReviewLines {
                     in_review: pointer.owner.as_ref().is_none_or(ours),
+                    others: OtherWriters::of(pointer.owner.clone(), tasks),
                     ..ReviewLines::default()
                 },
             )),

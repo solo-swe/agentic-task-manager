@@ -299,8 +299,8 @@ describe('whose each line of a review is (ATM-1129)', () => {
       );
       const json = ok(['review', 'show', 'CR-1', '--round', '1', '--json'], root, HAKAN).json();
       assert.deepEqual(json.review_lines, {
-        'a.txt': { in_review: true, added: [2, 4], deleted: [2] },
-        'b.txt': { in_review: false, added: [], deleted: [] },
+        'a.txt': { in_review: true, added: [2, 4], deleted: [2], others: 'nobody' },
+        'b.txt': { in_review: false, added: [], deleted: [], others: 'other_tasks' },
       });
     } finally {
       removeDir(root);

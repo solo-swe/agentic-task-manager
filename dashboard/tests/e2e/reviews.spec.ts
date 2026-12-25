@@ -2006,8 +2006,11 @@ test.describe('a review’s page', () => {
   }) => {
     await openDiffs(page, tasksServer);
     const files = [
-      { ...file('src/a.rs', PATCH_A), review_lines: { in_review: true, added: [3], deleted: [3] } },
-      { ...file('docs/b.md', PATCH_B, 'added', null), review_lines: { in_review: false, added: [], deleted: [] } },
+      { ...file('src/a.rs', PATCH_A), review_lines: { in_review: true, added: [3], deleted: [3], others: 'nobody' } },
+      {
+        ...file('docs/b.md', PATCH_B, 'added', null),
+        review_lines: { in_review: false, added: [], deleted: [], others: 'other_tasks' },
+      },
       file('README.md', PATCH_C),
     ];
     tasksServer.setReview('CR-2', reviewPage({ view: { round: 3, against: null, files } }));
