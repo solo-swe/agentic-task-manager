@@ -94,7 +94,11 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let archived = |id: &TaskId| crate::query::archived_task(store, id);
     let runtime = project.runtime();
     let foreign = |other: &atm_common::ForeignReference| crate::foreign::status(runtime, other);
-    let in_scope = FilterGroups::new(project, scope)?;
+    let in_scope = FilterGroups::new(
+        project,
+        scope,
+        &crate::sprints::planned_task_sprints(project)?,
+    )?;
     let tasks: Vec<&Task> = all
         .iter()
         .copied()

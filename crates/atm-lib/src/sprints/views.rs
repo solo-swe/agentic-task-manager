@@ -251,11 +251,15 @@ pub fn task_sprints(project: &Project) -> Result<HashMap<TaskId, TaskSprint>> {
     })
 }
 
-pub(crate) fn planned_task_sprints(
-    project: &Project,
-) -> Result<(Vocabulary, HashMap<TaskId, TaskSprint>)> {
-    with_planned(project, |vocab, working, archived, _| {
-        (vocab.clone(), sprints_of(vocab, working, archived))
+pub(crate) struct SprintPlan {
+    pub(crate) vocabulary: Vocabulary,
+    pub(crate) places: HashMap<TaskId, TaskSprint>,
+}
+
+pub(crate) fn planned_task_sprints(project: &Project) -> Result<SprintPlan> {
+    with_planned(project, |vocab, working, archived, _| SprintPlan {
+        vocabulary: vocab.clone(),
+        places: sprints_of(vocab, working, archived),
     })
 }
 

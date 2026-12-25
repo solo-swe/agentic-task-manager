@@ -105,7 +105,14 @@ fn copy_views(project: &Project, folder: &str) -> HashMap<TaskId, TaskView> {
         .store()
         .copy_store(folder)
         .map(|store| project.on_store(store));
-    let views = copy.and_then(|copy| crate::query::page_of(&copy, &Filters::default(), &[]));
+    let views = copy.and_then(|copy| {
+        crate::query::page_of(
+            &copy,
+            &Filters::default(),
+            &[],
+            crate::query::ViewDetail::Full,
+        )
+    });
     views
         .into_iter()
         .flat_map(|page| page.tasks)

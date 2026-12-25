@@ -180,7 +180,8 @@ pub fn filter_facets(project: &Project, filters: &Filters) -> Result<FilterFacet
     } else {
         crate::worktrees::shown_copies(project)
     };
-    let (candidates, groups) = candidates_among(project, filters, &copies)?;
+    let plan = crate::sprints::planned_task_sprints(project)?;
+    let (candidates, groups) = candidates_among(project, filters, &copies, &plan)?;
     let mut counts = FacetCounts::new();
     for t in candidates {
         let mut misses = groups.misses(vocab, t);

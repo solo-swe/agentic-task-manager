@@ -60,6 +60,15 @@ The table is from ATM-1329. It was measured after these changes:
 - **Space is the files':** sidedb's clone takes about six times the files' (113 MB against 18 MB at 10,000 tasks,
   518 MB against 92 MB at 50,000) and its remote three times (12.4 MB against 4.0 MB, 61.7 MB against 20.1 MB).
 - **Converting** takes 13 s for 10,000 tasks and 65 s for 50,000, once per project.
+- **`atm project status`** reads every task. On sidedb at 10,000 tasks it took 2.78 s; ATM-1330 brought it to 1.78 s,
+  measured with `ATM_TIMINGS=1` (the table doesn't measure it):
+  - Its forecast no longer looks up where every task's commit is (0.53 s).
+  - A page works out its sprints once, not twice.
+  
+  Of what is left:
+  - 0.59 s is reading the tasks.
+  - About 0.95 s is working out sprints from phases, four times. The generated tasks are an unmigrated project's,
+    in phases with no sprints; a project with sprints skips that work.
 
 Against the targets of the lean-commands design (§4, a release atm on 10,000 tasks, without the service): a status
 change, a task's details and a search are within reach (0.05 s, 0.03 s and 0.04 s for the whole process, against 30 ms

@@ -4,7 +4,7 @@ use atm_common::{Actor, Instant, Kind, Result, SprintId, Task, TaskId, TaskKey, 
 use serde::Serialize;
 
 use crate::project::Project;
-use crate::query::{Filters, TaskView, task_views};
+use crate::query::{Filters, TaskView, ViewDetail};
 
 mod forecast;
 mod intervals;
@@ -120,7 +120,8 @@ fn items(project: &Project, vocab: &Vocabulary, now: Instant) -> Result<Vec<Item
             archived,
             ..Filters::default()
         };
-        task_views(project, &filters)
+        crate::query::task_page_of(project, &filters, ViewDetail::WithoutCommitPlaces)
+            .map(|page| page.tasks)
     };
     let (working, archived) = (views(false)?, views(true)?);
     Ok(working
