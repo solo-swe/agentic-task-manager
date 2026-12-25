@@ -35198,7 +35198,7 @@
       "number": 1316,
       "name": "Lean commands i4a: archived tasks' updates in the change set, and the rules that write them",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "An **update of an archived task** in `atm_db::ChangeSet`, checked against its value before as a working task's is, applied by both stores (the JSON one to its archive under its lock; sidedb keeps no archive, so it never gets one). Then the rules that change archived tasks emit them instead of changing the whole record:\n\n- `sprints.rs` `rename_sprint` (the sprint renamed in the archived tasks' sprint and history)\n- `releases.rs` `add_release` with `--pr` (the release given to archived tasks of the PR)\n- `components.rs` `add_component` and `components/edit.rs` `edit_component` with `--assign` (`lookup::in_both`)\n- `code/repository.rs` `set_repository` (the PR links moved in archived tasks)\n- `changes.rs` `change_holding`'s fallback to the whole record on a store that keeps an archive: every task, working and archived, as its scope\n\n## Tests\nThe store contract: an archived task's update written, one changed since refusing the set; each rule's unit tests on a store that keeps an archive.",
       "priority": "P1",
       "labels": [
@@ -35218,7 +35218,7 @@
         "crates/atm-lib/src/changes.rs"
       ],
       "created_at": "2026-12-25T07:43:38Z",
-      "updated_at": "2026-12-25T07:47:14Z",
+      "updated_at": "2026-12-25T07:54:09Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35234,10 +35234,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T07:47:14Z"
-      }
+      "commit": "2383bf54d0ba6c538259fafeaebc0c6283566377",
+      "review": "batch",
+      "completed_at": "2026-12-25T07:54:09Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T07:54:09Z",
+          "kind": "review",
+          "text": "ChangeSet holds archived tasks updates, checked against their value before. The JSON and memory stores write them to the archive, and sidedb refuses them (it keeps no archive). The scope diffs the archive a rule changed. Sprint rename, release add --pr, component --assign, vcs repository and change_holding on a store keeping an archive write change sets now. To check: a task with no ID is no longer given a component by --assign, as a change set names tasks by ID.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     }
   ]
 }
