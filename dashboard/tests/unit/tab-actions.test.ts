@@ -16,6 +16,7 @@ vi.mock('../../src/lib/api/shell', () => ({
   openWindow: async (address: string) => (fakes.did.push(`openWindow ${address}`), true),
 }));
 vi.mock('../../src/lib/tab-parked', () => ({ forgetTab: (id: string) => fakes.did.push(`forgetTab ${id}`) }));
+vi.mock('../../src/lib/held-hints.svelte', () => ({ blinkEntry: (id: string) => fakes.did.push(`blink ${id}`) }));
 
 function fakeTabs(answers: Partial<Record<string, string | null | undefined>> = {}) {
   const did: string[] = [];
@@ -158,6 +159,22 @@ describe('the actions', () => {
     const n = fakeWindow();
     actionsOn(none, n.win).close();
     expect(n.did).toEqual([]);
+  });
+
+  it('close with a project’s row shown (⌘W): the row stays, its number blinks; one named still closes (ATM-1323)', () => {
+    const tabs = fakeTabs();
+    tabs.current = { id: 't1', address: '/projects/a', home: 'a' } as typeof tabs.current;
+    const { win, did } = fakeWindow();
+    const actions = actionsOn(tabs, win);
+    actions.close();
+    expect(fakes.did).toEqual(['blink t1']);
+    expect(tabs.did).toEqual([]);
+    expect(did).toEqual([]);
+    actions.close('t5');
+    expect(tabs.did).toEqual(['close t5']);
+    tabs.current = undefined;
+    actions.close();
+    expect(tabs.did).toEqual(['close t5', 'close t1']);
   });
 
   it('reopen: the last closed, shown; with none to reopen, nothing (ATM-889)', () => {

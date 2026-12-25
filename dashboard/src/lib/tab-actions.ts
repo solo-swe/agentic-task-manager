@@ -1,4 +1,5 @@
-import { appTabs, type AppTabs } from './app-tabs.svelte';
+import { appTabs, isRow, type AppTabs } from './app-tabs.svelte';
+import { blinkEntry } from './held-hints.svelte';
 import { closeWindow, openWindow } from './api/shell';
 import { rememberScroll, showTab } from './navigation';
 import { forgetTab } from './tab-parked';
@@ -31,7 +32,8 @@ export interface TabActions {
    * row's Open in New Tab (ATM-1118) */
   duplicate(address: string): void;
   select(id: string): void;
-  /** Close tab `id`, the active one by default */
+  /** Close tab `id`, the active one by default; the active one a project's row, which stays, its number blinks
+   * instead (§3.4) */
   close(id?: string): void;
   /** Every open tab of the workspace shown closed, the rows and pinned kept (ATM-1267: the sidebar's Clear) */
   closeOpen(): void;
@@ -84,9 +86,12 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
     },
     duplicate: (address) => go(leaving(() => tabs.open(address))),
     select,
-    close: (id = tabs.active) => {
-      forgetTab(id);
-      go(tabs.close(id));
+    close: (id) => {
+      const current = tabs.current;
+      if (id === undefined && current && isRow(current)) return blinkEntry(current.id);
+      const closing = id ?? tabs.active;
+      forgetTab(closing);
+      go(tabs.close(closing));
     },
     closeOpen: () => {
       const open = tabs.openShown.map((t) => t.id);

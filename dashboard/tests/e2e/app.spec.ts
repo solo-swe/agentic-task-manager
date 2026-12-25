@@ -2615,6 +2615,36 @@ test.describe('the dashboard in the atm app', () => {
     await page.keyboard.up('Alt');
   });
 
+  for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+    test.describe(`reduced motion: ${reducedMotion}`, () => {
+      test.use({ reducedMotion });
+
+      test('Close Tab on a project’s row keeps it and shows its number, blinking unless motion is reduced (ATM-1323)', async ({
+        page,
+        tasksServer,
+      }) => {
+        await page.clock.install();
+        await tasksServer.asApp();
+        tasksServer.use('standard');
+        const id = tasksServer.projectId;
+        tasksServer.link(`/projects/${id}/kanban`);
+        await page.goto('/');
+        const row = page.locator(`#app-sidebar-projects .app-sidebar-row[data-row="${id}"]`);
+        await row.locator('.app-sidebar-tab-select').click();
+        await expect(row).toHaveClass(/current/);
+        await tasksServer.chooseMenu({ kind: 'close_tab' });
+        const key = row.locator('.app-sidebar-key.blink');
+        await expect(key).toHaveText('1');
+        const animation = await key.evaluate((el) => getComputedStyle(el).animationName);
+        if (reducedMotion === 'reduce') expect(animation).toBe('none');
+        else expect(animation).toMatch(/app-sidebar-key-blink/);
+        await expect(row).toHaveClass(/current/);
+        await page.clock.runFor(800);
+        await expect(row.locator('.app-sidebar-key')).toHaveCount(0);
+      });
+    });
+  }
+
   test('? lists the keys: the app’s own, then the menus’ as the app has them; not while typing in a box (ATM-1322)', async ({
     page,
     tasksServer,

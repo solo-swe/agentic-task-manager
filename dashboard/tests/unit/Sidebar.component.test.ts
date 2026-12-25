@@ -438,6 +438,7 @@ describe('the Projects section (ATM-904)', () => {
     reload.mockRestore();
     dashboard.sidebarOpen = true;
     heldHints.shown = null;
+    heldHints.blinking = null;
     history.replaceState(null, '', '/');
   });
 
@@ -590,6 +591,24 @@ describe('the Projects section (ATM-904)', () => {
     flushSync();
     expect(container.querySelector('.app-sidebar-key')).toBeNull();
     expect(rowOf(container, 'a').querySelector('.app-sidebar-badge')).toHaveAttribute('title', '2 waiting for you');
+  });
+
+  it('a row blinking (⌘W on it, ATM-1323): its number alone, blinking, in its mark’s place; held, every number and none blinks', () => {
+    const { container } = render(Sidebar);
+    heldHints.blinking = appTabs.row('a')!.id;
+    flushSync();
+    const keys = [...container.querySelectorAll<HTMLElement>('#app-sidebar .app-sidebar-key')];
+    expect(keys.map((k) => [k.closest('[data-row]')?.getAttribute('data-row'), k.textContent])).toEqual([['a', '1']]);
+    expect(keys[0]).toHaveClass('blink');
+    expect(rowOf(container, 'a').querySelector('.app-sidebar-badge')).toBeNull();
+    heldHints.shown = 'entries';
+    flushSync();
+    expect(container.querySelectorAll('#app-sidebar .app-sidebar-key')).toHaveLength(5);
+    expect(container.querySelector('#app-sidebar .app-sidebar-key.blink')).toBeNull();
+    heldHints.shown = null;
+    heldHints.blinking = null;
+    flushSync();
+    expect(container.querySelector('.app-sidebar-key')).toBeNull();
   });
 
   it('hidden, the rail shows each entry’s number over its icon while ⌘ (Ctrl) is held, in its dot’s place', () => {

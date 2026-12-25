@@ -107,6 +107,8 @@
   const sections = $derived(shownSections(appTabs.shown, dashboard.sidebarTabLayouts, projectOfTab));
   const numbers = $derived(entryNumbers(sections));
   const numbersShown = $derived(heldHints.shown === 'entries');
+  const shownNumber = (tab: AppTab) =>
+    numbersShown || heldHints.blinking === tab.id ? numbers.get(tab.id) : undefined;
   const keyOf = (tab: AppTab) => {
     const n = numbers.get(tab.id);
     return n === undefined ? null : entryKeyLabel(n, heldHints.mac);
@@ -518,9 +520,9 @@
 
 <!-- The row's end: its number while ⌘ (Ctrl) is held, the waiting mark making room for it; the mark otherwise -->
 {#snippet endMark(tab: AppTab, badge: number)}
-  {@const n = numbersShown ? numbers.get(tab.id) : undefined}
+  {@const n = shownNumber(tab)}
   {#if n !== undefined}
-    <span class="app-sidebar-key" aria-hidden="true">{n}</span>
+    <span class="app-sidebar-key" class:blink={!numbersShown} aria-hidden="true">{n}</span>
     {#if badge}<span class="visually-hidden">{badge} waiting for you</span>{/if}
   {:else if badge}
     {@render waitingMark(badge)}
@@ -529,9 +531,9 @@
 
 <!-- The rail's number over the icon while ⌘ (Ctrl) is held, in the waiting dot's place -->
 {#snippet railMark(tab: AppTab, badge: number)}
-  {@const n = numbersShown ? numbers.get(tab.id) : undefined}
+  {@const n = shownNumber(tab)}
   {#if n !== undefined}
-    <span class="app-sidebar-key on-icon" aria-hidden="true">{n}</span>
+    <span class="app-sidebar-key on-icon" class:blink={!numbersShown} aria-hidden="true">{n}</span>
   {:else if badge}
     <span class="app-sidebar-badge" aria-hidden="true"></span>
   {/if}
@@ -1230,8 +1232,23 @@
       opacity: 0;
     }
   }
+  /* ⌘W on a project's row, which stays: its number blinks once (§3.4) */
+  .app-sidebar-key.blink {
+    animation: app-sidebar-key-blink 800ms ease-in-out forwards;
+  }
+  @keyframes app-sidebar-key-blink {
+    0%,
+    100% {
+      opacity: 0;
+    }
+    25%,
+    75% {
+      opacity: 1;
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
-    .app-sidebar-key {
+    .app-sidebar-key,
+    .app-sidebar-key.blink {
       animation: none;
     }
   }
