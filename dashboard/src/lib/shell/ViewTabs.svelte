@@ -74,8 +74,8 @@
           ><Icon name={view.icon} size={15} />{view.label}{#if badge?.count}<span
               class="view-tab-badge"
               id={badge.id}
-              title="{badge.count} {badge.says}">{badge.count}</span
-            >{/if}</button
+              title="{badge.count} {badge.says}"
+            ></span>{/if}</button
         >
       {/each}
     </div>

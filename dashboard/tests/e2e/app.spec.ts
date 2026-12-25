@@ -2648,24 +2648,24 @@ test.describe('the dashboard in the atm app', () => {
     const titleCount = page.locator('#app-titlebar-count');
     const rowCount = page.locator(`#app-sidebar-projects [data-row="${tasksServer.projectId}"] .app-sidebar-badge`);
     await expect(titleCount).toHaveText('3');
-    await expect(rowCount).toHaveText('3');
+    await expect(rowCount).toHaveAttribute('title', '3 waiting for you');
     await expect.poll(() => page.title()).toMatch(/^\(3\) /);
 
     await tasksServer.chooseMenu({ kind: 'settings' });
     await page.locator('#settings-item-general').click();
     await page.locator('#notify-scope-active').click();
     await expect(titleCount).toHaveText('1');
-    await expect(rowCount).toHaveText('1');
+    await expect(rowCount).toHaveAttribute('title', '1 waiting for you');
     await page.locator('label:has(#notify-kind-review)').click();
     await expect(titleCount).toHaveCount(0);
     await expect(rowCount).toHaveCount(0);
     await expect.poll(() => page.title()).not.toMatch(/^\(/);
     await page.locator('#notify-scope-all').click();
     await expect(titleCount).toHaveText('2');
-    await expect(rowCount).toHaveText('2');
+    await expect(rowCount).toHaveAttribute('title', '2 waiting for you');
     await page.locator('label:has(#needs-you-title-check)').click();
     await expect(titleCount).toHaveCount(0);
-    await expect(rowCount).toHaveText('2');
+    await expect(rowCount).toHaveAttribute('title', '2 waiting for you');
     await page.locator('label:has(#needs-you-tab-check)').click();
     await expect(rowCount).toHaveCount(0);
     await page.reload();

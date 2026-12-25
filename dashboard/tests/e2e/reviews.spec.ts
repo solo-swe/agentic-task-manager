@@ -279,7 +279,11 @@ test.describe('the reviews tab', () => {
     );
     await openReviews(page, tasksServer);
     const tab = page.locator('#tab-reviews');
-    await expect(page.locator('#reviews-waiting')).toHaveText('2');
+    await expect(page.locator('#reviews-waiting')).toHaveText('');
+    await expect(page.locator('#reviews-waiting')).toHaveAttribute(
+      'title',
+      '2 waiting for you: a decision, a round, or an answer to read',
+    );
     await expect(tab).toHaveAccessibleName(
       'Code Reviews, 2 waiting for you: a decision, a round, or an answer to read',
     );

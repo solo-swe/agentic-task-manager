@@ -95,7 +95,8 @@ describe('ViewTabs', () => {
         inbox: { count: 0, says: 'new' },
       },
     });
-    expect(container.querySelector('#reviews-waiting')).toHaveTextContent('2');
+    expect(container.querySelector('#reviews-waiting')).toHaveTextContent('');
+    expect(container.querySelector('#reviews-waiting')).toHaveAttribute('title', '2 waiting for you');
     expect(container.querySelector('#tab-reviews')).toHaveAttribute('aria-label', 'Code Reviews, 2 waiting for you');
     expect(container.querySelector('#tab-inbox .view-tab-badge')).toBeNull();
   });

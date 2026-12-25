@@ -429,7 +429,7 @@
           >{title}{#if title !== shown.title}<span class="visually-hidden">, {groupName(projectOfTab(tab))}</span
             >{/if}</span
         >
-        {#if badge}<span class="app-sidebar-badge" title="{badge} waiting for you">{badge}</span>{/if}
+        {#if badge}{@render waitingMark(badge)}{/if}
         {#if card}
           <!-- A card (ATM-1110): its status under the page's icon, the title of what it shows under its id -->
           {#if card.status}
@@ -484,6 +484,13 @@
       <p class="app-sidebar-empty" id="app-sidebar-pinned-empty">Drag a tab here, or right-click it ▸ Pin</p>
     {/if}
   </div>
+{/snippet}
+
+<!-- What waits for the user, as a mark without its number (ATM-1262); the number in its tooltip -->
+{#snippet waitingMark(count: number)}
+  <span class="app-sidebar-badge" title="{count} waiting for you"
+    ><span class="visually-hidden">{count} waiting for you</span></span
+  >
 {/snippet}
 
 <!-- A project's header over its tabs in grouped Pinned and Open (ATM-1091), subtle as a machine's: its logo and its name
@@ -565,7 +572,7 @@
         <span class="app-sidebar-name" id="{TAB_ID_PREFIX}{tab.id}-label"
           >{name}{#if machine}<span class="visually-hidden">, on {machine}</span>{/if}</span
         >
-        {#if badge}<span class="app-sidebar-badge" title="{badge} waiting for you">{badge}</span>{/if}
+        {#if badge}{@render waitingMark(badge)}{/if}
       </div>
     {/each}
   </div>
@@ -606,7 +613,7 @@
       >
         {@render rowMark(tab)}
         <span class="app-sidebar-name" aria-hidden="true">{name}</span>
-        {#if badge}<span class="app-sidebar-badge" aria-hidden="true">{badge}</span>{/if}
+        {#if badge}<span class="app-sidebar-badge" aria-hidden="true"></span>{/if}
       </button>
     {/each}
   </div>
@@ -635,7 +642,7 @@
         {#if color}<span class="app-sidebar-tab-mark" aria-hidden="true"></span>{/if}
         <span class="app-sidebar-icon"><Icon name={shown.icon} size={16} /></span>
         <span class="app-sidebar-name" aria-hidden="true">{shownTitle(tab, pinned)}</span>
-        {#if badge}<span class="app-sidebar-badge" aria-hidden="true">{badge}</span>{/if}
+        {#if badge}<span class="app-sidebar-badge" aria-hidden="true"></span>{/if}
         <!-- The row's own buttons, unseen and without width: they give it the sidebar row's height -->
         <span class="app-sidebar-tab-freeze" aria-hidden="true"><Icon name="snowflake" size={13} /></span>
         <span class="app-sidebar-tab-close" aria-hidden="true"><Icon name="x" size={14} /></span>
@@ -824,10 +831,7 @@
   }
   /* Its badge: a dot on the icon's corner */
   .app-sidebar.collapsed .app-sidebar-badge {
-    font-size: 0;
     grid-column: auto;
-    height: 8px;
-    padding: 0;
     position: absolute;
     right: var(--space-1);
     top: var(--space-1);
@@ -1113,13 +1117,13 @@
     color: var(--text);
   }
   .app-sidebar-badge {
+    align-self: center;
     background: var(--accent);
     border-radius: var(--radius-pill);
-    color: var(--on-accent);
-    font-size: var(--text-2xs);
-    font-weight: 600;
     grid-column: 3;
-    padding: 0 var(--space-2);
+    height: 8px;
+    justify-self: center;
+    width: 8px;
   }
   /* × on hover (and on the row shown, which is where the keyboard is) */
   .app-sidebar-tab-close,

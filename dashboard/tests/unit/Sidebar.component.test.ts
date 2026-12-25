@@ -104,12 +104,13 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     expect(tabOf(container, '/projects/b/kanban')).toHaveAttribute('tabindex', '-1');
   });
 
-  it('a row’s badge is its page’s: the inbox’s items, the reviews waiting on you; none elsewhere', () => {
+  it('a row’s mark is its page’s: the inbox’s items, the reviews waiting on you, their number only in its tooltip and to a screen reader; none elsewhere (ATM-1262)', () => {
     const { container } = render(Sidebar);
-    const badge = (address: string) => row(container, address).querySelector('.app-sidebar-badge')?.textContent;
-    expect(badge('/projects/a/inbox')).toBe('3');
-    expect(badge('/projects/a/reviews')).toBe('2');
-    expect(badge('/projects/a/kanban')).toBeUndefined();
+    const badge = (address: string) => row(container, address).querySelector('.app-sidebar-badge');
+    expect(badge('/projects/a/inbox')).toHaveAttribute('title', '3 waiting for you');
+    expect(badge('/projects/a/inbox')?.querySelector('.visually-hidden')).toHaveTextContent('3 waiting for you');
+    expect(badge('/projects/a/reviews')).toHaveAttribute('title', '2 waiting for you');
+    expect(badge('/projects/a/kanban')).toBeNull();
   });
 
   it('each row carries its project’s color at its left edge; a page of no project, none', () => {
@@ -406,7 +407,7 @@ describe('the Projects section (ATM-904)', () => {
   const projectRows = (container: HTMLElement) =>
     [...container.querySelectorAll<HTMLElement>('#app-sidebar-projects .app-sidebar-row')].map((r) => ({
       name: r.querySelector('.app-sidebar-name')?.textContent,
-      badge: r.querySelector('.app-sidebar-badge')?.textContent ?? null,
+      badge: r.querySelector('.app-sidebar-badge')?.getAttribute('title') ?? null,
     }));
   const rowOf = (container: HTMLElement, home: string) =>
     container.querySelector<HTMLElement>(`#app-sidebar-projects [data-row="${home}"]`)!;
@@ -441,10 +442,10 @@ describe('the Projects section (ATM-904)', () => {
     const { container } = render(Sidebar);
     expect(container.querySelector('#app-sidebar-projects-heading')).toHaveTextContent('Projects');
     expect(projectRows(container)).toEqual([
-      { name: 'ALP · Alpha', badge: '2' },
+      { name: 'ALP · Alpha', badge: '2 waiting for you' },
       { name: 'Beta', badge: null },
       { name: 'Gamma', badge: null },
-      { name: 'All Projects', badge: '2' },
+      { name: 'All Projects', badge: '2 waiting for you' },
     ]);
     dashboard.setNeedsYouChoice({ code_reviews: false });
     flushSync();

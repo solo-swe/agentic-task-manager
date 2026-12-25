@@ -32286,7 +32286,7 @@
       "number": 1262,
       "name": "Needs-you shown as a mark, without numbers",
       "type": "polish",
-      "status": "todo",
+      "status": "in_progress",
       "description": "From ATM-IN-75: the counts that say what needs the user's attention (on the sidebar's rows and tabs) are a distraction.\n\n## Change\nShow a mark instead, as the review updates are shown, without a number; what waits stays in its tooltip and the needs-you list. The numbers' place is then free for the keyboard shortcut hints (ATM-IN-72's design).\n\n## Tests\nThe component tests and e2e specs that read the counts, changed to the mark; the screenshots at the sprint's end.",
       "priority": "P2",
       "labels": [
@@ -32299,7 +32299,7 @@
         "dashboard/src/lib/shell"
       ],
       "created_at": "2026-12-24T20:41:38Z",
-      "updated_at": "2026-12-24T20:41:38Z",
+      "updated_at": "2026-12-25T02:53:23Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32311,7 +32311,17 @@
       ],
       "from": [
         "IN-75"
-      ]
+      ],
+      "started_at": "2026-12-25T02:53:23Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T02:53:23Z"
+      }
     },
     {
       "id": "01a2a9c9-b5f1-770f-b8d3-7c6bd7dd09f2",
@@ -33158,7 +33168,7 @@
         "deny.toml"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T01:57:49Z",
+      "updated_at": "2026-12-25T02:53:02Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33178,7 +33188,7 @@
         "who": "claude:1e915263",
         "since": "2026-12-25T00:16:42Z"
       },
-      "commit": "fdac3691e56aca1c6cb23bc81ea96c648cf20ba2"
+      "commit": "95f27c3a5bcc27d82da79812cc17678a8bceb9b1"
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-723e0b4e35fd",
