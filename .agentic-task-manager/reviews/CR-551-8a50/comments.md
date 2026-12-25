@@ -1,6 +1,6 @@
 ## (the review) · round 1 · t1
-<!-- chain {"anchor":"review"} -->
-- [ ] **claude:1e915263** · 2026-12-25T21:57:50Z · c1
+<!-- chain {"anchor":"review","resolved":{"by":"Hakan Serce","at":"2026-12-25T21:58:46Z"}} -->
+- [x] **claude:1e915263** · 2026-12-25T21:57:50Z · c1
   Shortcuts 6b: the page's keys, the held-key hints and the Keys list now read the keys in force (the defaults with the user's changes for this platform family).
 
   - `dashboard/build/generate.ts` writes `.generated/dashboard/shortcuts.ts` (`DEFAULT_SHORTCUTS`) from `crates/atm-common/schema/shortcuts.json`, beside the vocabularies.

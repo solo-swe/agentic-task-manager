@@ -36271,7 +36271,7 @@
       "number": 1326,
       "name": "Shortcuts 6c: Settings ▸ Keys, its refusals, × and Reset",
       "type": "feature",
-      "status": "in_progress",
+      "status": "in_review",
       "description": "[The design](docs/keyboard-shortcuts-design.md) §3.8, third part of three.\n\n## Change\n**Settings ▸ Keys** lists every action with a key, grouped as the menus are, then the numbers and the pages' own, each with its key for this machine.\n- Click a key and press another to set it; × takes it away; Reset gives back the default, one action or all.\n- Refused as it is pressed, saying why: another action has it (offered: move it here); the system takes it (⇧⌘3 to ⇧⌘5, ⌘Q, ⌘Tab, ⌃⌘Q on a Mac; Ctrl+Alt+Del, Alt+F4, Alt+Tab, Win+… elsewhere); Esc, Enter, Tab or an arrow alone; a letter or digit with Alt alone on Windows and Linux, or with Ctrl+Alt.\n- The numbers change as a pair of modifiers.\n- In a browser a key the browser takes is marked *in the app only*.\n- Saved through the customization as every setting is.\n\n## Tests\nUnit tests of each refusal; a component test of the section; an e2e spec changing a key and using it.",
       "priority": "P2",
       "labels": [
@@ -36285,7 +36285,7 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-25T20:22:31Z",
-      "updated_at": "2026-12-25T22:01:50Z",
+      "updated_at": "2026-12-25T22:09:06Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -36307,7 +36307,24 @@
       "worker": {
         "who": "claude:1e915263",
         "since": "2026-12-25T22:01:50Z"
-      }
+      },
+      "commit": "22c1edefc425d341c7aa27e4d13ebc55de505959",
+      "code_reviews": [
+        {
+          "id": "01a2af40-24d7-7300-b383-76a8f824672c",
+          "ref": "CR-552"
+        }
+      ],
+      "review_requested_at": "2026-12-25T22:09:06Z",
+      "notes": [
+        {
+          "at": "2026-12-25T22:09:06Z",
+          "kind": "review",
+          "text": "CR-552: Shortcuts 6c: Settings Keys, its refusals, x and Reset",
+          "by": "claude:1e915263"
+        }
+      ],
+      "review_state": "waiting"
     },
     {
       "id": "01a2aefb-8e8b-754d-9096-8818d3eb08c8",

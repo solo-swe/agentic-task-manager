@@ -3,13 +3,13 @@ format = 2
 id = "01a2af35-9606-7009-93a0-ae7ff2d48a50"
 number = 551
 title = "Shortcuts 6b: the page keys and hints read the keys in force"
-status = "open"
+status = "approved"
 covers = ["ATM-1325"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "97da75fa20c7040915d736321c0a833e82020898"
 created = 2026-12-25T21:57:34Z
-updated = 2026-12-25T21:57:50Z
+updated = 2026-12-25T21:58:47Z
 +++
 
 [The design](docs/keyboard-shortcuts-design.md) §3.8, second part of three (ATM-1324 is 6a).
