@@ -56,9 +56,11 @@
   import { markRowsUpgraded, numberedEntry, rowHomes, rowsUpgraded, shownSections } from '../lib/tab-rows';
   import { newTabAddress } from '../lib/new-tab-clicks';
   import AppContextMenu from '../lib/ui/AppContextMenu.svelte';
-  import { entryNumberOf, inBackground, tabActions, wantsNewTab } from '../lib/tab-actions';
-  import { onMac, tabNumberOf, watchHeldKeys } from '../lib/held-keys';
+  import { inBackground, tabActions, wantsNewTab } from '../lib/tab-actions';
+  import { hintOf, onMac, watchHeldKeys, type HintTarget } from '../lib/held-keys';
   import { heldHints } from '../lib/held-hints.svelte';
+  import { keymap } from '../lib/keymap.svelte';
+  import { numberPressed } from '../lib/shortcuts';
 
   const tabs = tabActions();
 
@@ -99,7 +101,7 @@
     });
 
   function selectNumberedTab(e: KeyboardEvent) {
-    const n = tabNumberOf(e, heldHints.mac);
+    const n = numberPressed(e, keymap.value, 'project_tabs');
     const tab = n === null ? undefined : shownProjectTabs(customization.value)[n - 1];
     if (!tab || !dashboard.onProject) return;
     e.preventDefault();
@@ -110,7 +112,7 @@
   const reviewing = $derived(dashboard.route.page === 'project' && !!reviewOf(addressOf(page.url)).review);
 
   function onkeydown(e: KeyboardEvent) {
-    if (isKeysKey(e) && !e.defaultPrevented) {
+    if (isKeysKey(e, keymap.value) && !e.defaultPrevented) {
       e.preventDefault();
       keysOpen = true;
       return;
@@ -120,7 +122,7 @@
 
   function selectNumbered(e: KeyboardEvent) {
     if (!inApp) return selectNumberedTab(e);
-    const n = entryNumberOf(e);
+    const n = numberPressed(e, keymap.value, 'sidebar_entries');
     if (n === null) return;
     e.preventDefault();
     const sections = shownSections(appTabs.shown, dashboard.sidebarTabLayouts, (t) => tabProject(t.address));
@@ -153,10 +155,10 @@
 
   onMount(() => {
     heldHints.mac = onMac(navigator.userAgent);
+    const hintTargets: HintTarget[] = inApp ? ['entries', 'tabs'] : ['tabs'];
     const stopWatchingKeys = watchHeldKeys(
       window,
-      heldHints.mac,
-      inApp ? ['entries', 'tabs'] : ['tabs'],
+      (key) => hintOf(key, keymap.value, hintTargets),
       (shown) => (heldHints.shown = shown),
       document,
     );
@@ -294,9 +296,9 @@
   {#if inApp}<AppContextMenu />{/if}
   <KeysDialog
     open={keysOpen}
-    mac={heldHints.mac}
+    keymap={keymap.value}
     {inApp}
-    pageRows={reviewing ? pageKeys(heldHints.mac) : []}
+    pageRows={reviewing ? pageKeys(keymap.value) : []}
     pageName="On a code review"
     onclose={() => (keysOpen = false)}
   />

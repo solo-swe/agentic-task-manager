@@ -3,6 +3,7 @@
   import { availableView, featureOn, rowOf, shownProjectTabs, tabFeature } from '../customization';
   import { tabKeys } from '../held-keys';
   import { heldHints } from '../held-hints.svelte';
+  import { keymap } from '../keymap.svelte';
   import { customization, keepTab as keep } from '../customization.svelte';
   import { inboxBadge, inboxQuestions, reviewsWaiting } from '../projects';
   import { dashboard } from '../state.svelte';
@@ -44,7 +45,7 @@
     },
   });
 
-  const keys = $derived(tabKeys(shownProjectTabs(customization.value), heldHints.mac));
+  const keys = $derived(tabKeys(shownProjectTabs(customization.value), keymap.value));
 
   const selectView = (next: ViewId) => next !== view && dashboard.selectTab(next);
 

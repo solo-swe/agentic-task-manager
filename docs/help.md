@@ -172,7 +172,7 @@ On a code review:
 | v | The file at the top viewed |
 | ⌘F | Find in the review |
 | ⌘B | The files sidebar, open or closed |
-| ⌘⌥B | The threads sidebar, open or closed |
+| ⌥⌘B | The threads sidebar, open or closed |
 | ⌘+, ⌘−, ⌘0 | Zoom in, out, and back to 100% |
 
 ## The top bar

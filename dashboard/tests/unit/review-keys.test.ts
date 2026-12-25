@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { diffKey, isFindKey, pageKeys, sidebarKey } from '../../src/lib/reviews/keys';
+import { keymapOf, type KeyPress } from '../../src/lib/shortcuts';
+
+const MAC = keymapOf([], true);
+const OTHERS = keymapOf([], false);
 
 const press = (key: string, more: Partial<Parameters<typeof diffKey>[0]> = {}) => ({
   key,
+  code: '',
   metaKey: false,
   ctrlKey: false,
   altKey: false,
+  shiftKey: /^[A-Z?{}]$/.test(key),
   target: null,
   ...more,
 });
@@ -24,74 +30,124 @@ describe('a key on the Diffs tab', () => {
     ['[', 'previous-file'],
     ['v', 'viewed'],
   ] as const)('%s is %s', (key, action) => {
-    expect(diffKey(press(key))).toBe(action);
+    expect(diffKey(press(key), MAC)).toBe(action);
+    expect(diffKey(press(key), OTHERS)).toBe(action);
   });
 
-  it.each(['N', 'P', 'x', 'Enter', 'Escape', ' ', '?', 'toString', 'constructor'])(
+  it.each(['N', 'P', 'x', 'Enter', 'Escape', ' ', '?', '}', 'toString', 'constructor'])(
     '%s is none of the page’s',
     (key) => {
-      expect(diffKey(press(key))).toBeNull();
+      expect(diffKey(press(key), MAC)).toBeNull();
     },
   );
 
   it.each([{ metaKey: true }, { ctrlKey: true }, { altKey: true }])(
     'is the page’s only without a modifier: %o',
     (modifier) => {
-      expect(diffKey(press('n', modifier))).toBeNull();
+      expect(diffKey(press('n', modifier), MAC)).toBeNull();
     },
   );
 
   it.each(['input', 'textarea', 'select', '[contenteditable="true"]'])('typed in %s is the field’s', (field) => {
-    expect(diffKey(press('n', { target: inside(field) as unknown as EventTarget }))).toBeNull();
+    expect(diffKey(press('n', { target: inside(field) as unknown as EventTarget }), MAC)).toBeNull();
   });
 
   it('pressed on the page, outside a field, is the page’s', () => {
-    expect(diffKey(press('n', { target: inside(null) as unknown as EventTarget }))).toBe('next-change');
+    expect(diffKey(press('n', { target: inside(null) as unknown as EventTarget }), MAC)).toBe('next-change');
+  });
+
+  it('a changed key is its action’s, the default no longer; one taken away does nothing', () => {
+    const map = keymapOf(
+      [
+        { action: 'review_next_change', platform: 'mac', key: 'J' },
+        { action: 'review_viewed', platform: 'mac', key: null },
+      ],
+      true,
+    );
+    expect(diffKey(press('j'), map)).toBe('next-change');
+    expect(diffKey(press('n'), map)).toBeNull();
+    expect(diffKey(press('v'), map)).toBeNull();
+    expect(diffKey(press('p'), map)).toBe('previous-change');
   });
 });
 
 describe('the review page’s keys as ? lists them (ATM-1142, ATM-1322)', () => {
+  const keysOf = (map = MAC) => pageKeys(map).flatMap((row) => row.keys);
+
   it('names ⌘ and ⌥ on a Mac, Ctrl and Alt elsewhere; every key of the page is in it, those of every page in the app’s part', () => {
-    const keysOf = (mac: boolean) => pageKeys(mac).flatMap((row) => row.keys);
-    expect(keysOf(true)).toEqual(['n', 'p', 'c', 'Shift+C', ']', '[', 'v', '⌘F', '⌘B', '⌘⌥B', '⌘+', '⌘−', '⌘0']);
-    expect(keysOf(false)).toEqual(expect.arrayContaining(['Ctrl+F', 'Ctrl+B', 'Ctrl+Alt+B', 'Ctrl+0']));
-    expect(keysOf(false).some((k) => k.includes('⌘') || k.includes('⌥'))).toBe(false);
+    expect(keysOf()).toEqual(['n', 'p', 'c', 'Shift+C', ']', '[', 'v', '⌘F', '⌘B', '⌥⌘B', '⌘+', '⌘−', '⌘0']);
+    expect(keysOf(OTHERS)).toEqual(expect.arrayContaining(['Ctrl+F', 'Ctrl+B', 'Ctrl+Alt+B', 'Ctrl+0']));
+    expect(keysOf(OTHERS).some((k) => k.includes('⌘') || k.includes('⌥'))).toBe(false);
+  });
+
+  it('the keys in force: a changed one as set, one taken away left out, a row left with none too', () => {
+    const map = keymapOf(
+      [
+        { action: 'review_previous_change', platform: 'mac', key: 'Shift+N' },
+        { action: 'review_viewed', platform: 'mac', key: null },
+        { action: 'review_find', platform: 'mac', key: 'Alt+CmdOrCtrl+F' },
+      ],
+      true,
+    );
+    expect(pageKeys(map).map((r) => r.keys.join(' '))).toEqual([
+      'n Shift+N',
+      'c Shift+C',
+      '] [',
+      '⌥⌘F',
+      '⌘B',
+      '⌥⌘B',
+      '⌘+ ⌘− ⌘0',
+    ]);
   });
 });
 
 describe('the sidebars’ keys (ATM-1139)', () => {
-  const sidebar = (code: string, more: Partial<Parameters<typeof sidebarKey>[0]> = {}) =>
-    sidebarKey({ code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...more });
+  const sidebar = (map: typeof MAC, key: string, code: string, more: Partial<KeyPress> = {}) =>
+    sidebarKey({ key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...more }, map);
 
   it.each([
-    ['⌘B', { metaKey: true }, 'files'],
-    ['Ctrl+B', { ctrlKey: true }, 'files'],
-    ['⌘⌥B (typing ∫ on a Mac)', { metaKey: true, altKey: true }, 'threads'],
-    ['Ctrl+Alt+B', { ctrlKey: true, altKey: true }, 'threads'],
-  ] as const)('%s is the %s sidebar', (_, more, which) => {
-    expect(sidebar('KeyB', more)).toBe(which);
+    ['⌘B', MAC, 'b', { metaKey: true }, 'files'],
+    ['Ctrl+B', OTHERS, 'b', { ctrlKey: true }, 'files'],
+    ['⌥⌘B (typing ∫ on a Mac)', MAC, '∫', { metaKey: true, altKey: true }, 'threads'],
+    ['Ctrl+Alt+B', OTHERS, 'b', { ctrlKey: true, altKey: true }, 'threads'],
+  ] as const)('%s is the %s sidebar', (_, map, key, more, which) => {
+    expect(sidebar(map, key, 'KeyB', more)).toBe(which);
   });
 
   it.each([
-    ['B alone', 'KeyB', {}],
-    ['⌥B alone', 'KeyB', { altKey: true }],
-    ['⌘⇧B', 'KeyB', { metaKey: true, shiftKey: true }],
-    ['⌘N', 'KeyN', { metaKey: true }],
-  ] as const)('%s is neither', (_, code, more) => {
-    expect(sidebar(code, more)).toBeNull();
+    ['B alone', 'b', 'KeyB', {}],
+    ['⌥B alone', '∫', 'KeyB', { altKey: true }],
+    ['⌘⇧B', 'B', 'KeyB', { metaKey: true, shiftKey: true }],
+    ['⌘N', 'n', 'KeyN', { metaKey: true }],
+    ['Ctrl+B on a Mac', 'b', 'KeyB', { ctrlKey: true }],
+  ] as const)('%s is neither', (_, key, code, more) => {
+    expect(sidebar(MAC, key, code, more)).toBeNull();
+  });
+
+  it('a changed key opens its sidebar; one taken away, nothing', () => {
+    const map = keymapOf(
+      [
+        { action: 'review_files_sidebar', platform: 'others', key: 'Alt+CmdOrCtrl+E' },
+        { action: 'review_threads_sidebar', platform: 'others', key: null },
+      ],
+      false,
+    );
+    expect(sidebar(map, 'e', 'KeyE', { ctrlKey: true, altKey: true })).toBe('files');
+    expect(sidebar(map, 'b', 'KeyB', { ctrlKey: true })).toBeNull();
+    expect(sidebar(map, 'b', 'KeyB', { ctrlKey: true, altKey: true })).toBeNull();
   });
 });
 
 describe('the diffs’ find key', () => {
-  const find = (key: string, more: Partial<Parameters<typeof isFindKey>[0]> = {}) =>
-    isFindKey({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...more });
+  const find = (map: typeof MAC, key: string, more: Partial<KeyPress> = {}) =>
+    isFindKey({ key, code: '', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...more }, map);
 
   it.each([
-    ['⌘F', 'f', { metaKey: true }],
-    ['Ctrl+F', 'f', { ctrlKey: true }],
-    ['⌘F with Caps Lock', 'F', { metaKey: true }],
-  ] as const)('%s is it', (_, key, more) => {
-    expect(find(key, more)).toBe(true);
+    ['⌘F', MAC, 'f', { metaKey: true }],
+    ['Ctrl+F', OTHERS, 'f', { ctrlKey: true }],
+    ['⌘F with Caps Lock', MAC, 'F', { metaKey: true }],
+  ] as const)('%s is it', (_, map, key, more) => {
+    expect(find(map, key, more)).toBe(true);
   });
 
   it.each([
@@ -100,6 +156,15 @@ describe('the diffs’ find key', () => {
     ['⌘⌥F', 'f', { metaKey: true, altKey: true }],
     ['⌘G', 'g', { metaKey: true }],
   ] as const)('%s is not', (_, key, more) => {
-    expect(find(key, more)).toBe(false);
+    expect(find(MAC, key, more)).toBe(false);
+  });
+
+  it('its key as changed is it; taken away, the browser keeps ⌘F', () => {
+    expect(
+      find(keymapOf([{ action: 'review_find', platform: 'mac', key: 'CmdOrCtrl+G' }], true), 'g', { metaKey: true }),
+    ).toBe(true);
+    expect(find(keymapOf([{ action: 'review_find', platform: 'mac', key: null }], true), 'f', { metaKey: true })).toBe(
+      false,
+    );
   });
 });

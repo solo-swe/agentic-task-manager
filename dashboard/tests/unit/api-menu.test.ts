@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   listenForMenu,
   menuDefinition,
+  modifiersLabel,
   reportMenuState,
   shortcutLabel,
   type MenuAction,
@@ -25,10 +26,20 @@ afterEach(() => clearMocks());
 describe('the app’s menus', () => {
   it('shows shortcuts as Windows and Linux write them', () => {
     expect(shortcutLabel('CmdOrCtrl+Digit3')).toBe('Ctrl+3');
-    expect(shortcutLabel('Alt+CmdOrCtrl+Comma')).toBe('Alt+Ctrl+,');
+    expect(shortcutLabel('Alt+CmdOrCtrl+Comma')).toBe('Ctrl+Alt+,');
     expect(shortcutLabel('Alt+ArrowLeft')).toBe('Alt+←');
-    expect(shortcutLabel('Shift+CmdOrCtrl+Digit2')).toBe('Shift+Ctrl+2');
+    expect(shortcutLabel('Shift+CmdOrCtrl+Digit2')).toBe('Ctrl+Shift+2');
+    expect(shortcutLabel('Shift+Alt+Control+K')).toBe('Ctrl+Alt+Shift+K');
     expect(shortcutLabel(null)).toBe('');
+  });
+
+  it.each([
+    ['CmdOrCtrl', false, 'Ctrl'],
+    ['Shift+CmdOrCtrl', false, 'Ctrl+Shift'],
+    ['CmdOrCtrl', true, '⌘'],
+    ['Alt+CmdOrCtrl', true, '⌥⌘'],
+  ])('writes the modifiers %s alone (on a Mac: %s) as %s', (modifiers, mac, label) => {
+    expect(modifiersLabel(modifiers, mac)).toBe(label);
   });
 
   it('shows every key the menus name as Windows and Linux write it', () => {

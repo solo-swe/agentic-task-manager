@@ -1,6 +1,7 @@
 import type { PlatformFamily, ShortcutChoice } from '$generated/api';
 import type { OverviewTab } from './address';
 import { REVIEW_MODES, type ReviewMode } from './review';
+import { familyOf } from './shortcuts';
 import { ALL_TABS, PROJECT_TABS, type ViewId } from './tabs';
 
 export interface ViewTab<T extends string = string> {
@@ -339,7 +340,7 @@ const FAMILIES: readonly PlatformFamily[] = ['mac', 'others'];
 
 /** The keys the user changed on this machine's platform family: a Mac's, or those of Windows and Linux */
 export function keysOn(c: Customization, mac: boolean): ShortcutChoice[] {
-  const family: PlatformFamily = mac ? 'mac' : 'others';
+  const family = familyOf(mac);
   return c.keys.filter((k) => k.platform === family);
 }
 

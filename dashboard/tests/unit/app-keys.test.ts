@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { MenuDef } from '../../src/lib/api/menu';
 import { appKeys, everywhereKeys, isKeysKey, menuKeys, ownKeys } from '../../src/lib/app-keys';
+import { keymapOf } from '../../src/lib/shortcuts';
 
+const MAC = keymapOf([], true);
+const OTHERS = keymapOf([], false);
 const press = (key: string, more: Partial<Parameters<typeof isKeysKey>[0]> = {}) => ({
   key,
+  code: '',
   metaKey: false,
   ctrlKey: false,
   altKey: false,
+  shiftKey: key === '?',
   repeat: false,
   target: null,
   ...more,
@@ -18,8 +23,8 @@ const inside = (field: string | null) =>
 
 describe('? opens the list (§3.6)', () => {
   it('? alone, outside a field, does', () => {
-    expect(isKeysKey(press('?'))).toBe(true);
-    expect(isKeysKey(press('?', { target: inside(null) }))).toBe(true);
+    expect(isKeysKey(press('?'), MAC)).toBe(true);
+    expect(isKeysKey(press('?', { target: inside(null) }), OTHERS)).toBe(true);
   });
 
   it.each([
@@ -32,7 +37,15 @@ describe('? opens the list (§3.6)', () => {
     ['in a field', press('?', { target: inside('input') })],
     ['in an editable block', press('?', { target: inside('[contenteditable="true"]') })],
   ])('%s: no', (_, e) => {
-    expect(isKeysKey(e)).toBe(false);
+    expect(isKeysKey(e, MAC)).toBe(false);
+  });
+
+  it('its key as changed opens it, ? no longer; taken away, nothing does', () => {
+    const map = keymapOf([{ action: 'show_keys', platform: 'mac', key: 'K' }], true);
+    expect(isKeysKey(press('k'), map)).toBe(true);
+    expect(isKeysKey(press('?'), map)).toBe(false);
+    const none = keymapOf([{ action: 'show_keys', platform: 'mac', key: null }], true);
+    expect(isKeysKey(press('?'), none)).toBe(false);
   });
 });
 
@@ -94,7 +107,7 @@ describe('the menus’ keys', () => {
 
 describe('the app’s part of the list', () => {
   it('in the app: the entries’ and tabs’ numbers, the menus’ keys, then q and ?', () => {
-    const rows = appKeys(MENUS, true, true);
+    const rows = appKeys(MENUS, MAC, true);
     expect(rows.map((r) => r.keys.join(' '))).toEqual([
       '⌘1 to ⌘8 ⌘9',
       'Hold ⌘',
@@ -109,7 +122,7 @@ describe('the app’s part of the list', () => {
   });
 
   it('on Windows and Linux, Ctrl and Ctrl+Shift', () => {
-    expect(ownKeys(false, true).map((r) => r.keys.join(' '))).toEqual([
+    expect(ownKeys(OTHERS, true).map((r) => r.keys.join(' '))).toEqual([
       'Ctrl+1 to Ctrl+8 Ctrl+9',
       'Hold Ctrl',
       'Ctrl+Shift+1 to Ctrl+Shift+9',
@@ -118,7 +131,21 @@ describe('the app’s part of the list', () => {
   });
 
   it('in a browser: the tabs’ keys, q and ?; no sidebar and no menus, whatever is given', () => {
-    expect(appKeys(MENUS, true, false)).toEqual([...ownKeys(true, false), ...everywhereKeys()]);
-    expect(ownKeys(true, false).map((r) => r.keys.join(' '))).toEqual(['⌥⌘1 to ⌥⌘9', 'Hold ⌥⌘']);
+    expect(appKeys(MENUS, MAC, false)).toEqual([...ownKeys(MAC, false), ...everywhereKeys(MAC)]);
+    expect(ownKeys(MAC, false).map((r) => r.keys.join(' '))).toEqual(['⌥⌘1 to ⌥⌘9', 'Hold ⌥⌘']);
+  });
+
+  it('the keys in force: a changed pair and a changed key as set, those taken away left out', () => {
+    const map = keymapOf(
+      [
+        { action: 'project_tabs', platform: 'mac', key: 'Ctrl+CmdOrCtrl' },
+        { action: 'sidebar_entries', platform: 'mac', key: null },
+        { action: 'add_to_inbox', platform: 'mac', key: 'Shift+I' },
+        { action: 'show_keys', platform: 'mac', key: null },
+        { action: 'add_to_inbox', platform: 'others', key: 'J' },
+      ],
+      true,
+    );
+    expect(appKeys([], map, true).map((r) => r.keys.join(' '))).toEqual(['⌃⌘1 to ⌃⌘9', 'Hold ⌃⌘', 'Shift+I']);
   });
 });

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MenuDef } from '../../src/lib/api/menu';
 import KeysDialog from '../../src/lib/dialogs/KeysDialog.svelte';
 import { pageKeys } from '../../src/lib/reviews/keys';
+import { keymapOf, type Keymap } from '../../src/lib/shortcuts';
 
 const MENUS: MenuDef[] = [
   {
@@ -19,13 +20,15 @@ const rowsOf = (id: string) =>
   [...document.querySelectorAll(`#${id} tr`)].map((r) =>
     [...r.querySelectorAll('td')].map((td) => td.textContent?.replace(/\u00a0/g, ' ').trim()),
   );
+const MAC = keymapOf([], true);
+const OTHERS = keymapOf([], false);
 const show = (
-  props: Partial<{ open: boolean; inApp: boolean; mac: boolean; pageRows: ReturnType<typeof pageKeys> }>,
+  props: Partial<{ open: boolean; inApp: boolean; keymap: Keymap; pageRows: ReturnType<typeof pageKeys> }>,
 ) => {
   const onclose = vi.fn();
   const view = render(KeysDialog, {
     open: true,
-    mac: true,
+    keymap: MAC,
     inApp: true,
     pageRows: [],
     pageName: 'On a code review',
@@ -50,9 +53,9 @@ describe('the list of keys (ATM-1322, docs/keyboard-shortcuts-design.md §3.6)',
 
   it('on a code review: its keys after the app’s, under their own heading', async () => {
     mockIPC(() => MENUS);
-    show({ pageRows: pageKeys(false), mac: false });
+    show({ pageRows: pageKeys(OTHERS), keymap: OTHERS });
     await waitFor(() => expect(rowsOf('keys-app')).toContainEqual(['Ctrl+W Ctrl+F4', 'Close Tab']));
-    expect(rowsOf('keys-page')).toHaveLength(pageKeys(false).length);
+    expect(rowsOf('keys-page')).toHaveLength(pageKeys(OTHERS).length);
     expect(rowsOf('keys-page')[0]).toEqual(['n p', 'The next and previous change']);
     expect([...document.querySelectorAll('#keys-panel h4')].map((h) => h.textContent)).toEqual([
       'In the app',
@@ -67,6 +70,22 @@ describe('the list of keys (ATM-1322, docs/keyboard-shortcuts-design.md §3.6)',
     expect(asked).not.toHaveBeenCalled();
     expect(rowsOf('keys-app').map((r) => r[0])).toEqual(['⌥⌘1 to ⌥⌘9', 'Hold ⌥⌘', 'q', '?']);
     expect(document.querySelector('#keys-panel h4')).toHaveTextContent('On every page');
+  });
+
+  it('the keys in force: a changed key shows as set, one taken away is left out', () => {
+    mockIPC(vi.fn());
+    const keymap = keymapOf(
+      [
+        { action: 'add_to_inbox', platform: 'mac', key: 'I' },
+        { action: 'project_tabs', platform: 'mac', key: null },
+      ],
+      true,
+    );
+    show({ inApp: false, keymap });
+    expect(rowsOf('keys-app')).toEqual([
+      ['i', 'Add to the inbox'],
+      ['?', 'This list'],
+    ]);
   });
 
   it('closed: not shown, nothing asked', () => {

@@ -25,6 +25,7 @@
   import { entryNumbers, rowBadge, shownSections, tabBadge } from '../tab-rows';
   import { entryKeyLabel } from '../held-keys';
   import { heldHints } from '../held-hints.svelte';
+  import { keymap } from '../keymap.svelte';
   import { tabCard, type CardSources, type TabCard } from '../tab-cards';
   import { taskCards } from '../task-cards.svelte';
   import { knownDocumentTitle } from '../known-documents.svelte';
@@ -105,13 +106,13 @@
   }
 
   const sections = $derived(shownSections(appTabs.shown, dashboard.sidebarTabLayouts, projectOfTab));
-  const numbers = $derived(entryNumbers(sections));
+  const numbers = $derived(keymap.value.keys.sidebar_entries ? entryNumbers(sections) : new Map<string, number>());
   const numbersShown = $derived(heldHints.shown === 'entries');
   const shownNumber = (tab: AppTab) =>
     numbersShown || heldHints.blinking === tab.id ? numbers.get(tab.id) : undefined;
   const keyOf = (tab: AppTab) => {
     const n = numbers.get(tab.id);
-    return n === undefined ? null : entryKeyLabel(n, heldHints.mac);
+    return n === undefined ? null : entryKeyLabel(n, keymap.value);
   };
   const nameSources = (tab: AppTab) =>
     numbers.has(tab.id)

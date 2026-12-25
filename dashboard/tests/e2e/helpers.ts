@@ -3327,6 +3327,12 @@ export async function follow(page: Page, address: string) {
   }, address);
 }
 
+/** The modifier the page reads as ⌘ or Ctrl: it goes by the browser's user agent, which says Mac in WebKit on Linux
+ * too, where Playwright's `ControlOrMeta` presses Control */
+export async function commandKey(page: Page): Promise<'Meta' | 'Control'> {
+  return (await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.userAgent))) ? 'Meta' : 'Control';
+}
+
 /** Focus the dependency graph once it takes keys (ATM-742): it does from the moment it is laid out in its panel,
  * which is when it sets its SVG's viewBox (DepGraph's `active`). A key pressed before that is dropped, and under a
  * loaded run the page can still be laying it out when a test presses one */

@@ -9,15 +9,6 @@ export function wantsNewTab(e: MouseEvent): boolean {
   return e.metaKey || e.ctrlKey || e.button === 1;
 }
 
-/** The sidebar entry's number a key asks for (ATM-961, ATM-1319, docs/keyboard-shortcuts-design.md §3.1): ⌘1 to ⌘9
- * (Ctrl elsewhere), with no other modifier, from 1; none for any other key */
-export function entryNumberOf(
-  e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
-): number | null {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || !/^[1-9]$/.test(e.key)) return null;
-  return Number(e.key);
-}
-
 /** Whether such a click keeps the new tab in the background, as browsers do: all but ⇧⌘ (⇧Ctrl) brings it forward */
 export function inBackground(e: MouseEvent): boolean {
   return !e.shiftKey;

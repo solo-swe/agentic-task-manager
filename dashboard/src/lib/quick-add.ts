@@ -1,12 +1,13 @@
 import { withProject, withTask } from './routes';
 import { withView } from './tabs';
+import { pressed, type KeyPress, type Keymap } from './shortcuts';
 
 /** A key pressed, as a keydown says it */
-export type QuickAddPress = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'repeat' | 'target'>;
+export type QuickAddPress = KeyPress & Pick<KeyboardEvent, 'repeat' | 'target'>;
 
-/** `q` opens it (Todoist's quick add key; no shortcut of atm's used it): alone, never held down, nor typed in a field */
-export function isQuickAddKey(e: QuickAddPress): boolean {
-  if (e.key !== 'q' || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return false;
+/** Its key in force opens it (`q` by default, Todoist's quick add key): never held down, nor typed in a field */
+export function isQuickAddKey(e: QuickAddPress, map: Keymap): boolean {
+  if (e.repeat || !pressed(e, map, 'add_to_inbox')) return false;
   const target = e.target as { closest?: (selector: string) => unknown } | null;
   return !(
     typeof target?.closest === 'function' && target.closest('input, textarea, select, [contenteditable="true"]')

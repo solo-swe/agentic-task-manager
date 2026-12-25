@@ -3,17 +3,18 @@
   import { appKeys } from '../app-keys';
   import { menuDefinition, type MenuDef } from '../api/menu';
   import type { KeyRow } from '../reviews/keys';
+  import type { Keymap } from '../shortcuts';
 
   let {
     open,
-    mac,
+    keymap,
     inApp,
     pageRows,
     pageName,
     onclose,
   }: {
     open: boolean;
-    mac: boolean;
+    keymap: Keymap;
     inApp: boolean;
     pageRows: readonly KeyRow[];
     pageName: string;
@@ -26,7 +27,7 @@
   });
 
   const parts = $derived([
-    { id: 'keys-app', name: inApp ? 'In the app' : 'On every page', rows: appKeys(menus, mac, inApp) },
+    { id: 'keys-app', name: inApp ? 'In the app' : 'On every page', rows: appKeys(menus, keymap, inApp) },
     ...(pageRows.length ? [{ id: 'keys-page', name: pageName, rows: pageRows }] : []),
   ]);
 </script>

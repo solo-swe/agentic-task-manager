@@ -10,6 +10,7 @@
   import { fileAnnotators, type LineLinks } from './annotations';
   import { setDraftActions, withDrafts, type DraftActions } from './drafts';
   import { diffKey, isFindKey, sidebarKey, type DiffKey, type Sidebar } from './keys';
+  import { keymap } from '../keymap.svelte';
   import { closedSidebars, keepClosedSidebars } from './sidebars';
   import { openTaskLink, setCommentEdits, setDocumentLinks, setFileTexts, setTaskLinks } from './links';
   import type { TaskLinks } from '../compmd';
@@ -547,7 +548,7 @@
       setZoom(zoomed);
       return;
     }
-    if (!isFindKey(e)) return;
+    if (!isFindKey(e, keymap.value)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (finding) document.querySelector<HTMLInputElement>('#find-input')?.select();
@@ -559,13 +560,13 @@
       closeFind();
       return;
     }
-    const sidebar = sidebarKey(e);
+    const sidebar = sidebarKey(e, keymap.value);
     if (sidebar) {
       e.preventDefault();
       showSidebar(sidebar);
       return;
     }
-    const key = diffKey(e);
+    const key = diffKey(e, keymap.value);
     if (!key) return;
     e.preventDefault();
     void keyActions[key]();

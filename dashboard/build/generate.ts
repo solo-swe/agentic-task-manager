@@ -43,6 +43,30 @@ export function typescriptVocabularies(data: Vocabularies): string {
   );
 }
 
+type Shortcut = { action: string; scope: string; mac: string; others: string };
+
+export function typescriptShortcuts(data: { shortcuts?: Shortcut[] }): string {
+  if (!Array.isArray(data.shortcuts)) throw new GenerateError('common/schema/shortcuts.json: missing shortcuts');
+  const fields = ['action', 'scope', 'mac', 'others'] as const;
+  const entry = (s: Shortcut) => {
+    const absent = fields.filter((f) => typeof s[f] !== 'string');
+    if (absent.length)
+      throw new GenerateError(`common/schema/shortcuts.json: ${s.action ?? 'a shortcut'} has no ${absent.join(', ')}`);
+    return `  { ${fields.map((f) => `${f}: '${s[f]}'`).join(', ')} },`;
+  };
+  return (
+    [
+      '// The default keys, generated from crates/atm-common/schema/shortcuts.json by dashboard/build/generate.ts:',
+      "// don't edit it, change that file and run `pnpm run generate` in dashboard/.",
+      '',
+      '/** Each action that has a key, with its default on a Mac and on Windows and Linux */',
+      'export const DEFAULT_SHORTCUTS = [',
+      ...data.shortcuts.map(entry),
+      '] as const;',
+    ].join('\n') + '\n'
+  );
+}
+
 function writeText(file: string, content: string) {
   try {
     if (readFileSync(file, 'utf8') === content) return;
@@ -53,12 +77,12 @@ function writeText(file: string, content: string) {
   renameSync(partial, file);
 }
 
-/** Generate .generated/dashboard/vocabularies.ts from the vocabularies in `schemaDir`, into `outDir`. */
+const readSchema = (schemaDir: string, name: string) => JSON.parse(readFileSync(path.join(schemaDir, name), 'utf8'));
+
+/** Generate .generated/dashboard/vocabularies.ts and shortcuts.ts from the schema in `schemaDir`, into `outDir`. */
 export function generate(schemaDir = SCHEMA_DIR, outDir = GENERATED) {
-  const vocabularies = typescriptVocabularies(
-    JSON.parse(readFileSync(path.join(schemaDir, 'vocabularies.json'), 'utf8')),
-  );
-  writeText(path.join(outDir, 'vocabularies.ts'), vocabularies);
+  writeText(path.join(outDir, 'vocabularies.ts'), typescriptVocabularies(readSchema(schemaDir, 'vocabularies.json')));
+  writeText(path.join(outDir, 'shortcuts.ts'), typescriptShortcuts(readSchema(schemaDir, 'shortcuts.json')));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

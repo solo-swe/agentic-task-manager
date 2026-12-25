@@ -10,37 +10,51 @@ import {
   type QuickAddPress,
   type ShortcutPress,
 } from '../../src/lib/quick-add';
+import { keymapOf } from '../../src/lib/shortcuts';
 
 const field = (selector: string) => ({ closest: (s: string) => (s.includes(selector) ? {} : null) });
 const press = (over: Partial<QuickAddPress> = {}): QuickAddPress => ({
   key: 'q',
+  code: 'KeyQ',
   metaKey: false,
   ctrlKey: false,
   altKey: false,
+  shiftKey: false,
   repeat: false,
   target: null,
   ...over,
 });
+const MAC = keymapOf([], true);
 
 describe('isQuickAddKey', () => {
-  it('q alone opens it, on the page or an element outside a field', () => {
-    expect(isQuickAddKey(press())).toBe(true);
-    expect(isQuickAddKey(press({ target: { closest: () => null } as unknown as EventTarget }))).toBe(true);
+  it('q alone opens it, on the page or an element outside a field; with Caps Lock too', () => {
+    expect(isQuickAddKey(press(), MAC)).toBe(true);
+    expect(isQuickAddKey(press({ target: { closest: () => null } as unknown as EventTarget }), MAC)).toBe(true);
+    expect(isQuickAddKey(press({ key: 'Q' }), keymapOf([], false))).toBe(true);
   });
 
   it.each([
-    ['another key', { key: 'w' }],
-    ['Shift+Q', { key: 'Q' }],
+    ['another key', { key: 'w', code: 'KeyW' }],
+    ['Shift+Q', { key: 'Q', shiftKey: true }],
     ['⌘Q', { metaKey: true }],
     ['Ctrl+Q', { ctrlKey: true }],
     ['Alt+Q', { altKey: true }],
     ['q held down', { repeat: true }],
   ])('%s does not', (_, over) => {
-    expect(isQuickAddKey(press(over as Partial<QuickAddPress>))).toBe(false);
+    expect(isQuickAddKey(press(over as Partial<QuickAddPress>), MAC)).toBe(false);
   });
 
   it.each(['input', 'textarea', 'select', '[contenteditable="true"]'])('q typed in %s is the field’s', (selector) => {
-    expect(isQuickAddKey(press({ target: field(selector) as unknown as EventTarget }))).toBe(false);
+    expect(isQuickAddKey(press({ target: field(selector) as unknown as EventTarget }), MAC)).toBe(false);
+  });
+
+  it('its key as changed opens it, q no longer; taken away, nothing does', () => {
+    const map = keymapOf([{ action: 'add_to_inbox', platform: 'mac', key: 'Shift+A' }], true);
+    expect(isQuickAddKey(press({ key: 'A', code: 'KeyA', shiftKey: true }), map)).toBe(true);
+    expect(isQuickAddKey(press(), map)).toBe(false);
+    expect(isQuickAddKey(press(), keymapOf([{ action: 'add_to_inbox', platform: 'mac', key: null }], true))).toBe(
+      false,
+    );
   });
 });
 

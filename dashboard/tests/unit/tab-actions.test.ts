@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppTabs } from '../../src/lib/app-tabs.svelte';
-import { entryNumberOf, inBackground, tabActions, wantsNewTab, type TabWindow } from '../../src/lib/tab-actions';
+import { inBackground, tabActions, wantsNewTab, type TabWindow } from '../../src/lib/tab-actions';
 
 const fakes = vi.hoisted(() => ({ did: [] as string[] }));
 vi.mock('../../src/lib/app-tabs.svelte', () => ({
@@ -81,18 +81,6 @@ describe('what asks for a tab', () => {
       true,
       false,
     ]);
-  });
-
-  it.each([
-    [{ metaKey: true, key: '1' }, 1],
-    [{ ctrlKey: true, key: '9' }, 9],
-    [{ metaKey: true, key: '0' }, null],
-    [{ metaKey: true, key: 'a' }, null],
-    [{ metaKey: true, altKey: true, key: '2' }, null],
-    [{ metaKey: true, shiftKey: true, key: '2' }, null],
-    [{ key: '3' }, null],
-  ])('the key %j asks for entry %s', (key, n) => {
-    expect(entryNumberOf({ metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...key })).toBe(n);
   });
 });
 

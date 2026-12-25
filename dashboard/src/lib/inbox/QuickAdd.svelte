@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { addInboxItem } from '../api/task-edits';
+  import { keymap } from '../keymap.svelte';
   import { getPref, setPref } from '../prefs';
   import { currentAddress, navigate } from '../navigation';
   import { addedItemAddress, addedItemId, isMoreKey, isQuickAddKey, startingProject } from '../quick-add';
@@ -28,7 +29,7 @@
   });
 
   function onwindowkey(e: KeyboardEvent) {
-    if (dashboard.dialog || !isQuickAddKey(e)) return;
+    if (dashboard.dialog || !isQuickAddKey(e, keymap.value)) return;
     e.preventDefault();
     dashboard.openDialog('quick-add');
   }

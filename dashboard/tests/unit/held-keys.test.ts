@@ -4,15 +4,24 @@ import {
   HINT_DELAY_MS,
   hintOf,
   onMac,
-  tabKeyLabel,
   tabKeys,
-  tabNumberOf,
   watchHeldKeys,
+  type HeldKey,
   type HintTarget,
 } from '../../src/lib/held-keys';
+import { keymapOf, type Keymap } from '../../src/lib/shortcuts';
+import type { ShortcutChoice } from '$generated/api';
 
 const NONE = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
 type Mods = Partial<typeof NONE>;
+const BOTH: HintTarget[] = ['entries', 'tabs'];
+const MAC = keymapOf([], true);
+const OTHERS = keymapOf([], false);
+const changed = (mac: boolean, ...choices: Omit<ShortcutChoice, 'platform'>[]): Keymap =>
+  keymapOf(
+    choices.map((c) => ({ ...c, platform: mac ? 'mac' : 'others' })),
+    mac,
+  );
 
 describe('the platform', () => {
   it.each([
@@ -40,47 +49,53 @@ describe('what holding the modifiers numbers (§3.5, §3.7)', () => {
     ['Meta', { metaKey: true }, false, null],
     ['Shift', { shiftKey: true }, false, null],
   ])('%s with %j, a Mac %s: %s', (key, mods, mac, target) => {
-    expect(hintOf({ key, ...NONE, ...mods }, mac)).toBe(target);
+    expect(hintOf({ key, ...NONE, ...mods }, mac ? MAC : OTHERS, BOTH)).toBe(target);
   });
 
   it('a key that isn’t a modifier numbers nothing, whatever is held with it', () => {
-    expect(hintOf({ key: 'c', ...NONE, metaKey: true }, true)).toBeNull();
-    expect(hintOf({ key: '1', ...NONE, ctrlKey: true }, false)).toBeNull();
+    expect(hintOf({ key: 'c', ...NONE, metaKey: true }, MAC, BOTH)).toBeNull();
+    expect(hintOf({ key: '1', ...NONE, ctrlKey: true }, OTHERS, BOTH)).toBeNull();
   });
-});
 
-describe('the tab bar’s number a key asks for', () => {
-  it.each<[string, Mods, boolean, number | null]>([
-    ['Digit1', { metaKey: true, altKey: true }, true, 1],
-    ['Digit9', { metaKey: true, altKey: true }, true, 9],
-    ['Digit2', { ctrlKey: true, shiftKey: true }, false, 2],
-    ['Digit0', { ctrlKey: true, shiftKey: true }, false, null],
-    ['KeyA', { ctrlKey: true, shiftKey: true }, false, null],
-    ['Digit2', { ctrlKey: true }, false, null],
-    ['Digit2', { ctrlKey: true, altKey: true }, false, null],
-    ['Digit2', { ctrlKey: true, shiftKey: true }, true, null],
-    ['Digit2', { metaKey: true, altKey: true, shiftKey: true }, true, null],
-    ['Digit2', { metaKey: true }, true, null],
-  ])('%s with %j, a Mac %s: %s', (code, mods, mac, n) => {
-    expect(tabNumberOf({ code, ...NONE, ...mods }, mac)).toBe(n);
+  it('only the numbers asked for: in a browser ⌘ alone numbers nothing', () => {
+    expect(hintOf({ key: 'Meta', ...NONE, metaKey: true }, MAC, ['tabs'])).toBeNull();
+  });
+
+  it('the pairs as changed: the hints follow them', () => {
+    const map = changed(true, { action: 'project_tabs', key: 'Ctrl+CmdOrCtrl' });
+    const held = (key: string, mods: Mods): HeldKey => ({ key, ...NONE, ...mods });
+    expect(hintOf(held('Control', { metaKey: true, ctrlKey: true }), map, BOTH)).toBe('tabs');
+    expect(hintOf(held('Alt', { metaKey: true, altKey: true }), map, BOTH)).toBeNull();
+    expect(hintOf(held('Meta', { metaKey: true }), map, BOTH)).toBe('entries');
+  });
+
+  it('a pair taken away numbers nothing', () => {
+    const map = changed(false, { action: 'sidebar_entries', key: null });
+    expect(hintOf({ key: 'Control', ...NONE, ctrlKey: true }, map, BOTH)).toBeNull();
+    expect(hintOf({ key: 'Shift', ...NONE, ctrlKey: true, shiftKey: true }, map, BOTH)).toBe('tabs');
   });
 });
 
 describe('the keys’ names', () => {
   it('a Mac’s symbols, or Windows’ and Linux’s words', () => {
-    expect(entryKeyLabel(3, true)).toBe('⌘3');
-    expect(entryKeyLabel(3, false)).toBe('Ctrl+3');
-    expect(tabKeyLabel(2, true)).toBe('⌥⌘2');
-    expect(tabKeyLabel(2, false)).toBe('Ctrl+Shift+2');
+    expect(entryKeyLabel(3, MAC)).toBe('⌘3');
+    expect(entryKeyLabel(3, OTHERS)).toBe('Ctrl+3');
+    expect(tabKeys(['kanban', 'list'], MAC).list).toEqual({ number: 2, label: '⌥⌘2' });
   });
 
   it('the tab bar’s first nine numbered in its order; none in an empty bar', () => {
     const bar = ['kanban', 'list', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
-    const keys = tabKeys(bar, false);
+    const keys = tabKeys(bar, OTHERS);
     expect(keys.kanban).toEqual({ number: 1, label: 'Ctrl+Shift+1' });
     expect(keys.g).toEqual({ number: 9, label: 'Ctrl+Shift+9' });
     expect(keys.h).toBeUndefined();
-    expect(tabKeys([], true)).toEqual({});
+    expect(tabKeys([], MAC)).toEqual({});
+  });
+
+  it('a changed pair named as set; one taken away, no names', () => {
+    expect(entryKeyLabel(4, changed(false, { action: 'sidebar_entries', key: 'Alt+CmdOrCtrl' }))).toBe('Ctrl+Alt+4');
+    expect(entryKeyLabel(4, changed(true, { action: 'sidebar_entries', key: null }))).toBeNull();
+    expect(tabKeys(['kanban'], changed(true, { action: 'project_tabs', key: null }))).toEqual({});
   });
 });
 
@@ -93,7 +108,12 @@ describe('watching the keys held', () => {
   const press = (type: 'keydown' | 'keyup', key: string, mods: Mods = {}) =>
     window.dispatchEvent(Object.assign(new Event(type), { key, ...NONE, ...mods }));
   const watch = (targets: readonly HintTarget[] = ['entries', 'tabs'], mac = true) => {
-    stop = watchHeldKeys(window, mac, targets, (s) => shown.push(s), page);
+    stop = watchHeldKeys(
+      window,
+      (key) => hintOf(key, mac ? MAC : OTHERS, targets),
+      (s) => shown.push(s),
+      page,
+    );
   };
 
   beforeEach(() => {

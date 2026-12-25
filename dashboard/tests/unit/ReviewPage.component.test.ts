@@ -280,15 +280,15 @@ describe('ReviewPage: the top bar', () => {
     }
   });
 
-  it('⌘B closes and opens the files, ⌘⌥B the threads; kept for this review when it opens again, not for another', async () => {
+  it('Ctrl+B closes and opens the files, Ctrl+Alt+B the threads; kept for this review when it opens again, not for another', async () => {
     const first = show();
     const shown = (c: HTMLElement) => [
       !c.querySelector('.review-pane')?.hasAttribute('hidden'),
       !c.querySelector('#review-threads')?.hasAttribute('hidden'),
     ];
-    await fireEvent.keyDown(window, { key: 'b', code: 'KeyB', metaKey: true });
+    await fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true });
     expect(shown(first.container)).toEqual([false, true]);
-    await fireEvent.keyDown(window, { key: '∫', code: 'KeyB', metaKey: true, altKey: true });
+    await fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true, altKey: true });
     expect(shown(first.container)).toEqual([false, false]);
     await fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true });
     expect(shown(first.container)).toEqual([true, false]);

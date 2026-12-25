@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import {
   addressOf,
+  commandKey,
   EVERYTHING,
   expect,
   loadFixture,
@@ -3503,7 +3504,7 @@ test.describe('the diff viewer on a review’s page', () => {
     { tag: '@webkit' },
     async ({ page, tasksServer }) => {
       await openDiffs(page, tasksServer);
-      await page.keyboard.press('ControlOrMeta+f');
+      await page.keyboard.press(`${await commandKey(page)}+f`);
       const input = page.locator('#find-input');
       await expect(input).toBeFocused();
       await input.fill('line 3');
@@ -3575,7 +3576,7 @@ test.describe('the diff viewer on a review’s page', () => {
       await expect(diffOf(page, 'src/f000.rs').locator('.diff-line').first()).toBeVisible();
       const last = `src/f${String(count - 1).padStart(3, '0')}.rs`;
       await expect(diffOf(page, last)).toHaveCount(0);
-      await page.keyboard.press('ControlOrMeta+f');
+      await page.keyboard.press(`${await commandKey(page)}+f`);
       await page.locator('#find-input').fill('needle');
       await expect(page.locator('#find-count')).toHaveText('in 1 more file');
       await page.locator('#find-input').press('Enter');

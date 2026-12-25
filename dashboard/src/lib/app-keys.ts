@@ -1,9 +1,11 @@
 import { shortcutLabel, type MenuAction, type MenuDef, type MenuEntry } from './api/menu';
 import type { KeyRow } from './reviews/keys';
+import { heldLabel, keyLabel, numberLabel, pressed, type KeyPress, type Keymap } from './shortcuts';
 
-/** `?` opens the list of keys: alone, never held down, nor typed in a field (docs/keyboard-shortcuts-design.md §3.6) */
-export function isKeysKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'repeat' | 'target'>) {
-  if (e.key !== '?' || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return false;
+/** The list of keys' key (`?` by default) opens it: never held down, nor typed in a field
+ * (docs/keyboard-shortcuts-design.md §3.6) */
+export function isKeysKey(e: KeyPress & Pick<KeyboardEvent, 'repeat' | 'target'>, map: Keymap) {
+  if (e.repeat || !pressed(e, map, 'show_keys')) return false;
   const target = e.target as { closest?: (selector: string) => unknown } | null;
   return !(
     typeof target?.closest === 'function' &&
@@ -35,33 +37,38 @@ export function menuKeys(menus: readonly MenuDef[], mac: boolean): KeyRow[] {
   return rows;
 }
 
-/** The keys the page has of its own on every page: in the app the sidebar's entries and the project's tabs by number,
- * in a browser the tabs only, as the browser keeps ⌘1 to ⌘9 */
-export function ownKeys(mac: boolean, inApp: boolean): KeyRow[] {
-  const cmd = mac ? '⌘' : 'Ctrl+';
-  const tab = mac ? '⌥⌘' : 'Ctrl+Shift+';
-  const held = mac ? '⌘' : 'Ctrl';
-  const tabHeld = mac ? '⌥⌘' : 'Ctrl+Shift';
-  const entries: KeyRow[] = [
-    { keys: [`${cmd}1 to ${cmd}8`, `${cmd}9`], does: 'The sidebar’s entries in order; the last one' },
-    { keys: [`Hold ${held}`], does: 'The sidebar’s numbers' },
-  ];
-  return [
-    ...(inApp ? entries : []),
-    { keys: [`${tab}1 to ${tab}9`], does: 'The project’s tabs in their order' },
-    { keys: [`Hold ${tabHeld}`], does: 'The tab bar’s numbers' },
-  ];
+/** The keys the page has of its own on every page, as in force: in the app the sidebar's entries and the project's tabs
+ * by number, in a browser the tabs only, as the browser keeps ⌘1 to ⌘9; a pair taken away left out */
+export function ownKeys(map: Keymap, inApp: boolean): KeyRow[] {
+  const rows: KeyRow[] = [];
+  const entry = (n: number) => numberLabel(map, 'sidebar_entries', n);
+  const entriesHeld = heldLabel(map, 'sidebar_entries');
+  if (inApp && entriesHeld !== null)
+    rows.push(
+      { keys: [`${entry(1)} to ${entry(8)}`, `${entry(9)}`], does: 'The sidebar’s entries in order; the last one' },
+      { keys: [`Hold ${entriesHeld}`], does: 'The sidebar’s numbers' },
+    );
+  const tab = (n: number) => numberLabel(map, 'project_tabs', n);
+  const tabsHeld = heldLabel(map, 'project_tabs');
+  if (tabsHeld !== null)
+    rows.push(
+      { keys: [`${tab(1)} to ${tab(9)}`], does: 'The project’s tabs in their order' },
+      { keys: [`Hold ${tabsHeld}`], does: 'The tab bar’s numbers' },
+    );
+  return rows;
 }
 
-/** Keys of every page that aren't a menu's */
-export function everywhereKeys(): KeyRow[] {
-  return [
-    { keys: ['q'], does: 'Add to the inbox' },
-    { keys: ['?'], does: 'This list' },
-  ];
+/** Keys of every page that aren't a menu's, as in force; one taken away left out */
+export function everywhereKeys(map: Keymap): KeyRow[] {
+  const rows: KeyRow[] = [];
+  const quickAdd = keyLabel(map, 'add_to_inbox');
+  if (quickAdd !== null) rows.push({ keys: [quickAdd], does: 'Add to the inbox' });
+  const keys = keyLabel(map, 'show_keys');
+  if (keys !== null) rows.push({ keys: [keys], does: 'This list' });
+  return rows;
 }
 
 /** The app's part of the list (§3.6): the page's own numbers, the menus' keys, then the keys of every page */
-export function appKeys(menus: readonly MenuDef[], mac: boolean, inApp: boolean): KeyRow[] {
-  return [...ownKeys(mac, inApp), ...(inApp ? menuKeys(menus, mac) : []), ...everywhereKeys()];
+export function appKeys(menus: readonly MenuDef[], map: Keymap, inApp: boolean): KeyRow[] {
+  return [...ownKeys(map, inApp), ...(inApp ? menuKeys(menus, map.mac) : []), ...everywhereKeys(map)];
 }

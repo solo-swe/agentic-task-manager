@@ -124,17 +124,38 @@ const MAC_MODIFIERS: Record<string, string> = {
 
 const MAC_ORDER = ['⌃', '⌥', '⇧', '⌘'];
 
+const OTHER_MODIFIERS: Record<string, string> = {
+  CmdOrCtrl: 'Ctrl',
+  CommandOrControl: 'Ctrl',
+  Control: 'Ctrl',
+  Option: 'Alt',
+};
+
+const OTHERS_ORDER = ['Ctrl', 'Alt', 'Shift'];
+
 const keyName = (part: string) => KEY_NAMES[part] ?? part.replace(/^Digit/, '');
 
-/** A shortcut as the menu shows it: on Windows and Linux `CmdOrCtrl+Digit1` is `Ctrl+1`; on a Mac its modifiers are
- * symbols in the Mac's order, `Shift+CmdOrCtrl+O` is `⇧⌘O` */
+function modifierNames(parts: readonly string[], mac: boolean): string[] {
+  if (mac) {
+    const symbols = parts.map((part) => MAC_MODIFIERS[part] ?? part);
+    return MAC_ORDER.filter((m) => symbols.includes(m));
+  }
+  const names = parts.map((part) => OTHER_MODIFIERS[part] ?? part);
+  return [...OTHERS_ORDER.filter((m) => names.includes(m)), ...names.filter((m) => !OTHERS_ORDER.includes(m))];
+}
+
+/** A shortcut as the menu shows it: on Windows and Linux `Shift+CmdOrCtrl+Digit1` is `Ctrl+Shift+1`, its modifiers in
+ * Ctrl, Alt, Shift order; on a Mac its modifiers are symbols in the Mac's order, `Shift+CmdOrCtrl+O` is `⇧⌘O` */
 export function shortcutLabel(accelerator: string | null, mac = false): string {
   if (!accelerator) return '';
   const parts = accelerator.split('+');
-  if (!mac) return parts.map((part) => (part === 'CmdOrCtrl' ? 'Ctrl' : keyName(part))).join('+');
   const key = keyName(parts.pop() ?? '');
-  const modifiers = parts.map((part) => MAC_MODIFIERS[part] ?? part);
-  return [...MAC_ORDER.filter((m) => modifiers.includes(m)), key].join('');
+  return [...modifierNames(parts, mac), key].join(mac ? '' : '+');
+}
+
+/** Modifiers alone, as `shortcutLabel` writes them: `Alt+CmdOrCtrl` is `⌥⌘` on a Mac */
+export function modifiersLabel(modifiers: string, mac = false): string {
+  return modifierNames(modifiers.split('+'), mac).join(mac ? '' : '+');
 }
 
 /** Listen for the menu's actions, `run` each one */
