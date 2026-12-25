@@ -61,8 +61,8 @@ menu names today: a tab the person turned off has no number, and one they added 
 items keep their names and take their tab's number, or none.
 
 The request asked for ⇧⌘ and a number. On a Mac ⇧⌘3 to ⇧⌘5 are the system's screenshots, which no app gets, so the
-third to fifth tabs would never be reached. ⌥⌘ is free on every platform, is what the View menu uses today, and works in
-a browser too. **To decide in the review:** ⌥⌘ as proposed, or ⇧⌘ with its three gaps on a Mac.
+third to fifth tabs would never be reached, so on a Mac it is ⌥⌘, what the View menu uses today. On Windows and Linux
+nothing takes Ctrl+Shift and a number, so there it is Ctrl+Shift, as asked (§3.7).
 
 ### 3.3 The sidebar: ⌃⌘S, as it is
 
@@ -93,27 +93,91 @@ In a browser only ⌥⌘ shows anything: the tab bar's numbers. ⌘ held there d
 review page's list, §1, becomes its second part). Help's **The sidebar and tabs in the app** gets a **Keys** section
 with the same table, written from the same source (`pageKeys` and the menu's definition), so it can't drift.
 
+### 3.7 Windows and Linux
+
+The same targets and hints, with the keys people there know from Chrome, Firefox, Edge and VS Code:
+
+| Does | Mac | Windows and Linux |
+|---|---|---|
+| A sidebar entry by its number; the last | ⌘1 to ⌘8; ⌘9 | Ctrl+1 to Ctrl+8; Ctrl+9 |
+| A project's tab by its number | ⌥⌘1 to ⌥⌘9 | Ctrl+Shift+1 to Ctrl+Shift+9 |
+| Close the tab | ⌘W | Ctrl+W, and Ctrl+F4 |
+| Next and previous tab | ⌃Tab, ⌃⇧Tab | Ctrl+Tab, Ctrl+Shift+Tab, and Ctrl+PageDown, Ctrl+PageUp |
+| Back and forward | ⌘[, ⌘] | Alt+←, Alt+→ |
+| Show or hide the sidebar | ⌃⌘S | Ctrl+B |
+| The sidebar's numbers | ⌘ held | Ctrl held |
+| The tab bar's numbers | ⌥⌘ held | Ctrl+Shift held |
+
+Why these differ from the Mac's:
+
+- **Ctrl+Shift, not Ctrl+Alt, for a project's tabs.** On Windows, and on Linux with many European layouts, Ctrl+Alt
+  is AltGr: Ctrl+Alt+2 types @ on a German layout, Ctrl+Alt+7 types { . In a field the shortcut would eat the
+  character, and outside one the person may have meant the character. Ctrl+Shift with a number types nothing and no
+  browser or desktop takes it by default. A person who gave Windows' input languages Ctrl+Shift and a number (Settings
+  ▸ Time and language ▸ Typing ▸ Advanced keyboard settings ▸ Input language hot keys) loses that number to the system,
+  as with any app.
+- **Ctrl+F4 and Ctrl+PageDown** are how Windows apps and the browsers there close and step through tabs; atm takes
+  them beside Ctrl+W and Ctrl+Tab.
+- **Ctrl+B** is the sidebar's key there today. On a review's page the page's own Ctrl+B (the files sidebar) comes
+  first, as on a Mac with ⌘B, so the app's sidebar is toggled from the menu or the title bar there.
+- **Holding Ctrl** happens on every Ctrl+C and Ctrl-click, which the 400 ms leave alone. GNOME's *Locate pointer*
+  (Accessibility, off by default) also answers a Ctrl pressed alone: both show, neither takes the key. The hints never
+  use Alt held alone, which shows a Windows window's menu mnemonics and moves the focus to its menu bar.
+- **In a browser** Ctrl+1 to Ctrl+9, Ctrl+W, Ctrl+F4, Ctrl+Tab and Ctrl+PageDown are the browser's. The page has
+  Ctrl+Shift and a number for the project's tabs, and its hint.
+
+### 3.8 Changing a key
+
+**Settings ▸ Keys** lists every action that has a key: the app's (the menus' items, the sidebar's numbers, the tab
+bar's) and the pages' own (a review's n, p, c, …, the inbox's q), grouped as the menus are, each with its key for this
+machine. Clicking a key and pressing another sets it; **×** takes the key away; **Reset** gives back the default, one
+action or all.
+
+- **Kept** in the user's customization (`api/v1/customization`, the app's customization commands), so every window,
+  the app and a browser alike, has the same keys, and a change is checked against the revision it was made from as any
+  customization change is. Only the keys changed are kept; the rest follow atm's defaults, so a new default reaches a
+  user who never changed that key.
+- **One key per platform family:** a change made on a Mac is kept for Macs, one made on Windows or Linux for those, as
+  ⌘ and Ctrl aren't the same key (§3.7).
+- **The menus** are built from the keys in force, so a changed key shows beside its item and runs it, whoever takes
+  the key first, the menu or the page.
+- **Refused as it is pressed,** with why: a key another action has (offered: move it here, the other left without
+  one); one the system takes before any app (⇧⌘3 to ⇧⌘5, ⌘Q, ⌘Tab, ⌃⌘Q on a Mac; Ctrl+Alt+Del, Alt+F4, Alt+Tab, Win+…
+  elsewhere); Esc, Enter, Tab and the arrows alone, which the page needs; a letter or digit with Alt alone on Windows and
+  Linux (the menu's mnemonics) or with Ctrl+Alt (AltGr, §3.7).
+- **The numbers** are changed as a pair of modifiers, not nine keys: ⌘ (Ctrl) for the sidebar's, ⌥⌘ (Ctrl+Shift) for
+  the tab bar's, and the hints follow what is set.
+- **In a browser** a key the browser takes (§1) is offered but marked *in the app only*.
+
 ## 4. What changes, in one table
+
+Mac keys first, Windows and Linux after the slash.
 
 | Keys | Today | Proposed |
 |---|---|---|
-| ⌘1 to ⌘9 | Projects rows only | Every sidebar entry in order; ⌘9 the last |
-| ⌥⌘1 to ⌥⌘9 | Six fixed views | The project's tabs, in its tab bar's order |
-| ⌘ held | Nothing | The sidebar's numbers after 400 ms |
-| ⌥⌘ held | Nothing | The tab bar's numbers after 400 ms |
-| ⌘W on a row | Nothing | The row's number blinks |
+| ⌘1 to ⌘9 / Ctrl+1 to Ctrl+9 | Projects rows only | Every sidebar entry in order; 9 the last |
+| ⌥⌘1 to ⌥⌘9 / Ctrl+Shift+1 to Ctrl+Shift+9 | Six fixed views (Ctrl+Alt elsewhere) | The project's tabs, in its tab bar's order |
+| ⌘ held / Ctrl held | Nothing | The sidebar's numbers after 400 ms |
+| ⌥⌘ held / Ctrl+Shift held | Nothing | The tab bar's numbers after 400 ms |
+| ⌘W on a row / Ctrl+W, Ctrl+F4 on a row | Nothing | The row's number blinks |
+| — / Ctrl+F4, Ctrl+PageDown, Ctrl+PageUp | Nothing | Close, next and previous tab |
 | ? | A review's keys | This page's keys, the app's first |
 
 ## 5. Implementation tasks proposed
 
 1. **Every sidebar entry by its number** (§3.1): `rowNumberOf` and `selectRow` over the shown entries, ⌘9 the last;
    unit tests for each section's numbering and an empty or short sidebar.
-2. **A project's tabs by their number** (§3.2): the View menu's items and their keys from the tab bar's order, up to
-   nine; the menu tests; an e2e spec switching tabs by key.
+2. **A project's tabs by their number** (§3.2, §3.7): the View menu's items and their keys from the tab bar's order,
+   up to nine, ⌥⌘ on a Mac and Ctrl+Shift elsewhere; Ctrl+F4 and Ctrl+PageDown and PageUp on Windows and Linux; the
+   menu tests per platform; an e2e spec switching tabs by key.
 3. **The hints** (§3.5): the held-key timer and what cancels it, the numbers in the sidebar, the rail and the tab bar,
    the needs-you counts making room; component tests, a screenshot of each, WebKit included.
 4. **One list of the keys** (§3.6): `?` on every page, the review page's list as its second part, Help's Keys section
    generated from the same source, with its check.
 5. **⌘W on a row** (§3.4): the blink, with reduced motion.
+6. **Keys the user changes** (§3.8): the keys in the customization, per platform family, with its type and its
+   lenient reading; the menus built from the keys in force; Settings ▸ Keys with its refusals; the page's keys and
+   the hints reading the same; unit tests of each refusal, a component test of the settings, an e2e spec changing a
+   key and using it.
 
-Task 2 waits on the review's decision of §3.2; the others don't depend on one another.
+Task 6 comes after 1 to 4, whose keys it lists; the others don't depend on one another.
