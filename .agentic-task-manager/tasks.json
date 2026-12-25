@@ -34191,9 +34191,9 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T09:40:57Z",
+      "updated_at": "2026-12-25T09:41:02Z",
       "created_by": "claude:1e915263",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
       "sprint_history": [
         {
@@ -34208,7 +34208,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "3ae0d2dc48f3d70d3bddaee8ed22ccf8e6e35084",
+      "commit": "b80247ff61fa8d1895143f9611edfe06114b1092",
       "code_reviews": [
         {
           "id": "01a2ac78-0d7d-7027-bfb6-87cf120dd34c",
@@ -34243,7 +34243,7 @@
       "number": 1295,
       "name": "Lean commands m1: the service answers store calls",
       "type": "feature",
-      "status": "todo",
+      "status": "skipped",
       "description": "As the approved design says: the service answers store calls for its projects over its socket, from its open stores.",
       "priority": "P1",
       "labels": [
@@ -34261,7 +34261,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-25T09:41:02Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34270,6 +34270,15 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-24T23:35:47Z"
         }
+      ],
+      "skipped_at": "2026-12-25T09:41:02Z",
+      "notes": [
+        {
+          "at": "2026-12-25T09:41:02Z",
+          "kind": "note",
+          "text": "Skipped: Hakan decided in CR-541 to drop routing the CLI through atm service: the cold open is milliseconds, and the full reads wait on sidedb read speed instead.",
+          "by": "claude:1e915263"
+        }
       ]
     },
     {
@@ -34277,7 +34286,7 @@
       "number": 1296,
       "name": "Lean commands m2: the CLI uses the service when it runs",
       "type": "feature",
-      "status": "todo",
+      "status": "skipped",
       "description": "As the approved design says: a command's stores go through the running service, its own open store otherwise. `task state` on 10,000 tasks within 10 ms with the service.",
       "priority": "P1",
       "labels": [
@@ -34294,7 +34303,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-25T09:41:03Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34302,6 +34311,15 @@
         {
           "sprint": "atm on sidedb",
           "from": "2026-12-24T23:35:47Z"
+        }
+      ],
+      "skipped_at": "2026-12-25T09:41:03Z",
+      "notes": [
+        {
+          "at": "2026-12-25T09:41:03Z",
+          "kind": "note",
+          "text": "Skipped: Hakan decided in CR-541 to drop routing the CLI through atm service, so the CLI side goes with it.",
+          "by": "claude:1e915263"
         }
       ]
     },
