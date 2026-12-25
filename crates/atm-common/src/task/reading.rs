@@ -134,10 +134,19 @@ impl Task {
         self.resolution
     }
 
-    /// The commit recorded for its work.
+    /// The commit last recorded for its work: what shows.
     #[must_use]
     pub fn commit(&self) -> Option<&CommitSha> {
         self.commit.as_ref()
+    }
+
+    /// Every commit recorded for its work, in the order they were, once each; a task from before the list, its one
+    /// commit.
+    pub fn commits(&self) -> impl Iterator<Item = &CommitSha> {
+        match &self.commits {
+            Some(commits) if !commits.is_empty() => commits.iter(),
+            _ => self.commit.as_slice().iter(),
+        }
     }
 
     /// Who started this round of its work, as written on it (gone once it goes back to to do).

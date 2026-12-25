@@ -20,7 +20,8 @@ For reading `atm task details --json` and the other commands' JSON, not for edit
 - **Blocked:** `waiting_on` (`user` or `agent`), `questions`, `blocked_at`.
 - **Notes:** `notes`, a list of `{at, by, kind, text}`; the kinds: `handoff`, `outcome`, `review`, `rejection`,
   `failure`, `answer`, `note`.
-- **Git:** `commit` (the task's SHA), `pr` (`{number, url}`), `merged_at`. Done, In PR and Merged are derived from them
+- **Git:** `commit` (the latest commit recorded on the task, the one that shows), `commits` (every commit recorded on
+  it, in order, each once; a task with only `commit` has that one), `pr` (`{number, url}`), `merged_at`. Done, In PR and Merged are derived from them
   and never affect dependencies. `atm task details --json` adds `commit_location`, where that commit is now, read
   from git and never stored: `branch` (a local branch holding it), `base`, `in_base` (merged into the base), `release`
   (the first tag holding it); absent when this clone hasn't the commit.

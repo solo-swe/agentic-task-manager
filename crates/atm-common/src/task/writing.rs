@@ -50,6 +50,7 @@ impl Task {
         self.clear_attempt();
         if !keep_commit {
             self.commit = None;
+            self.commits = None;
         }
     }
 
@@ -218,12 +219,17 @@ impl Task {
             self.completed_by = Some(by);
         }
         if let Some(commit) = commit {
-            self.commit = Some(commit.clone());
+            self.record_commit(commit);
         }
     }
 
-    /// The commit of its work is `sha`.
+    /// `sha` is a commit of its work, the latest: added to its commits unless they have it.
     pub fn record_commit(&mut self, sha: &CommitSha) {
+        let mut commits: Vec<CommitSha> = self.commits().cloned().collect();
+        if !commits.contains(sha) {
+            commits.push(sha.clone());
+        }
+        self.commits = Some(commits);
         self.commit = Some(sha.clone());
     }
 

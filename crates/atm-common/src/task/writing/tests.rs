@@ -187,7 +187,9 @@ fn a_completion_records_who_and_the_commit_when_given() {
     t.complete(at(AT), Some(&Actor::named("bob")), Some(&sha("abc")));
     assert_eq!(
         stored(&t),
-        format!(r#"{{"completed_at":"{AT}","completed_by":"bob","commit":"abc"}}"#)
+        format!(
+            r#"{{"completed_at":"{AT}","completed_by":"bob","commit":"abc","commits":["abc"]}}"#
+        )
     );
     for no_one in [None, Some(Actor::named(""))] {
         let mut bare = task(json!({}));
@@ -224,10 +226,13 @@ fn the_person_at_start_and_done_is_recorded_and_goes_with_the_attempt() {
 }
 
 #[test]
-fn a_commit_recorded_replaces_the_one_before() {
+fn a_commit_recorded_is_the_latest_and_joins_the_one_before() {
     let mut t = task(json!({"id": "T-1", "commit": "abc"}));
     t.record_commit(&sha("def"));
-    assert_eq!(stored(&t), r#"{"id":"T-1","commit":"def"}"#);
+    assert_eq!(
+        stored(&t),
+        r#"{"id":"T-1","commit":"def","commits":["abc","def"]}"#
+    );
     let mut first = task(json!({}));
     first.record_commit(&sha("abc"));
     assert_eq!(first.commit(), Some(&sha("abc")));
@@ -385,18 +390,20 @@ fn back_to_todo_clears_the_attempt_and_keeps_the_commit_when_asked() {
     let vocab = Vocabulary::default();
     let (start, now) = ("2026-01-01T00:00:00Z", "2026-01-01T01:00:00Z");
     let mut t = task(
-        json!({"id": "T-1", "status": "in_progress", "started_at": start, "started_by": "a", "commit": "abc"}),
+        json!({"id": "T-1", "status": "in_progress", "started_at": start, "started_by": "a", "commit": "abc", "commits": ["abc"]}),
     );
     t.back_to_todo(&vocab, Some(&Actor::named("bob")), at(now), true);
     assert_eq!(
         json!(t),
-        json!({"id": "T-1", "status": "todo", "commit": "abc",
+        json!({"id": "T-1", "status": "todo", "commit": "abc", "commits": ["abc"],
                "attempts": [{"from": start, "to": now, "by": "a"}],
                "updated_at": now, "updated_by": "bob"})
     );
     t.back_to_todo(&vocab, None, at("2026-01-01T02:00:00Z"), false);
     assert!(t.commit().is_none());
+    assert_eq!(t.commits().count(), 0);
     assert_eq!(json!(t).get("commit"), None);
+    assert_eq!(json!(t).get("commits"), None);
     assert_eq!(json!(t)["attempts"].as_array().unwrap().len(), 1);
 }
 

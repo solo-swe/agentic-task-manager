@@ -186,10 +186,13 @@ fn recorded_owners(project: &Project) -> CommitOwners {
     let tasks = store.list_tasks().unwrap_or_default();
     let archived = store.list_archived().unwrap_or_default();
     for task in tasks.iter().chain(&archived) {
-        if let (Some(key), Some(commit)) = (key_of(settings.as_deref(), task), task.commit())
-            && let Ok(commit) = ObjectId::parse(commit.as_str())
-        {
-            owners.record(CommitId::new(commit), key);
+        let Some(key) = key_of(settings.as_deref(), task) else {
+            continue;
+        };
+        for commit in task.commits() {
+            if let Ok(commit) = ObjectId::parse(commit.as_str()) {
+                owners.record(CommitId::new(commit), key.clone());
+            }
         }
     }
     owners

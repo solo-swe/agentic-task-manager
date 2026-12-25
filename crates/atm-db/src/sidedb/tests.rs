@@ -395,13 +395,57 @@ fn the_schema_is_upgraded_once_from_the_first_version() {
     schema::upgrade(&db).unwrap();
     schema::upgrade(&db).unwrap();
     let after = versions();
-    assert_eq!(after.len(), 5, "{after:?}");
+    assert_eq!(after.len(), 6, "{after:?}");
     assert_eq!(after.iter().filter(|(_, head)| *head).count(), 1);
     let parents: std::collections::HashSet<_> = after
         .iter()
         .filter_map(|(parent, _)| parent.clone())
         .collect();
-    assert_eq!(parents.len(), 4, "one chain: {after:?}");
+    assert_eq!(parents.len(), 5, "one chain: {after:?}");
+}
+
+#[test]
+fn a_database_takes_a_tasks_commits_from_the_sixth_version_its_first_unchanged() {
+    use atm_fs::sidedb::lines::{ImportLine, ItemOp, LineTarget};
+    use sidedb::Repository as _;
+    let db = InMemoryRepository::new()
+        .create_with(DEFAULT_DATABASE)
+        .schema(&schema::schema())
+        .build()
+        .unwrap();
+    let line = ImportLine {
+        target: LineTarget::Create(schema::TASK),
+        ops: vec![ItemOp::Set {
+            field: schema::COMMITS.into(),
+            value: Scalar::List(vec![Scalar::String("aaa".into())]),
+        }],
+    };
+    assert!(
+        write_lines(&db, std::slice::from_ref(&line)).is_err(),
+        "the first version has no commits field"
+    );
+    schema::upgrade(&db).unwrap();
+    assert!(write_lines(&db, &[line]).is_ok());
+}
+
+#[test]
+fn every_commit_recorded_on_a_task_is_kept() {
+    let mut document = document();
+    document["tasks"][0]["commit"] = json!("bbb");
+    document["tasks"][0]["commits"] = json!(["aaa", "bbb"]);
+    let store = store_of(&document);
+    let task = task_commits(&store, 1);
+    assert_eq!(task, ["aaa", "bbb"]);
+}
+
+fn task_commits(store: &SidedbStore<InMemoryRepository>, n: u8) -> Vec<String> {
+    store
+        .get_task(&id(n))
+        .unwrap()
+        .unwrap()
+        .commits()
+        .map(ToString::to_string)
+        .collect()
 }
 
 #[test]
@@ -430,7 +474,7 @@ fn a_database_at_the_page_version_gets_the_later_versions_on_its_chain() {
         .map(|v| v.unwrap())
         .map(|v| (v.parent, v.head))
         .collect();
-    assert_eq!(after.len(), 5, "{after:?}");
+    assert_eq!(after.len(), 6, "{after:?}");
     assert!(
         after
             .iter()
@@ -441,7 +485,7 @@ fn a_database_at_the_page_version_gets_the_later_versions_on_its_chain() {
         .iter()
         .filter_map(|(parent, _)| parent.clone())
         .collect();
-    assert_eq!(parents.len(), 4, "one chain: {after:?}");
+    assert_eq!(parents.len(), 5, "one chain: {after:?}");
     assert_eq!(after.iter().filter(|(_, head)| *head).count(), 1);
 }
 

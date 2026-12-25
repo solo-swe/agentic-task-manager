@@ -74,6 +74,7 @@
               "completed_at": "2026-05-01T10:00:00Z",
               "completed_by": "bob",
               "commit": "abc1234",
+              "commits": ["abc1234"],
               "notes": [
                 {
                   "at": "2026-05-01T10:00:00Z",

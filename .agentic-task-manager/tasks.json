@@ -34516,7 +34516,7 @@
       "number": 1304,
       "name": "Keep every commit recorded on a task",
       "type": "feature",
-      "status": "todo",
+      "status": "in_progress",
       "description": "`Task::record_commit` (`crates/atm-common/src/task/writing.rs`) replaces the task's one `commit`, so after a second `atm vcs commit` the first is known only by its message, and a review with several rounds can lose its lines.\n\n## Design first\nThis changes the data model: agree with the user on how a task stores its commits, and how existing tasks with one `commit` read, before writing code. Keep the model simple, with no side store. The Rust type is the one source of the field.\n\n## Done when\n- A task keeps every commit recorded on it, in order, without duplicates, in both stores (the JSON one and sidedb).\n- Tasks with only one `commit` still read correctly.\n- `recorded_owners` in `crates/atm-lib/src/review_pages/ownership.rs` uses all of them, so every round's lines are the task's whatever the messages say.\n- Merging two branches that each recorded a commit on the task keeps both.\n- What shows a task's commit still shows the latest.\n\n## Tests\nNo, one and several commits; the same commit recorded twice; a task written before this change; the merge; a review of two rounds whose commit messages name no task.",
       "priority": "P2",
       "dependencies": [
@@ -34530,7 +34530,7 @@
         "crates/atm-lib/src/review_pages/ownership.rs"
       ],
       "created_at": "2026-12-25T01:04:21Z",
-      "updated_at": "2026-12-25T03:24:19Z",
+      "updated_at": "2026-12-25T07:09:24Z",
       "created_by": "claude:15d07492",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34547,7 +34547,17 @@
           "text": "Decided with Hakan (2026-12-25): a commits list on the task, in order, without duplicates. An older task’s single commit field reads as a one-item list, and the latest is what shows. A merge takes the union of both lists, in order. The Rust type is the one source of the field.",
           "by": "claude:1e915263"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T07:09:24Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T07:09:24Z"
+      }
     },
     {
       "id": "01a2aabc-4b97-76cd-bf63-572b4330a001",

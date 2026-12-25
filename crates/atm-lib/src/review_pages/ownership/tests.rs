@@ -138,6 +138,34 @@ fn a_commit_recorded_on_a_task_is_its_whatever_its_message_says() {
 }
 
 #[test]
+fn every_commit_recorded_on_a_task_is_its_not_only_the_last() {
+    let vcs = history().handle();
+    let two_rounds = serde_json::from_value(json!({
+        "id": ONE, "number": 1, "name": "a", "type": "feature", "status": "in_review",
+        "commit": sha("c5"), "commits": [sha("c3"), sha("c5")],
+    }))
+    .unwrap();
+    let store = atm_db::MemoryStore::new(
+        vec![two_rounds],
+        Vec::new(),
+        keyed_meta().as_object().unwrap(),
+    )
+    .unwrap();
+    let project = MemoryRuntime::of(store).open("p1");
+    let found = review_lines(
+        &project,
+        &vcs,
+        &review(&["ATM-1"], &["c1", "c3", "c5"]),
+        (3, Some(1)),
+    );
+    assert_eq!(
+        ours(&found.unwrap()),
+        ["a.md: review +[3] -[3]", "d.md: review +[1] -[1]"],
+        "c3 and c5 name no task: both are recorded on ATM-1"
+    );
+}
+
+#[test]
 fn a_review_naming_its_task_by_id_or_an_earlier_prefix_has_its_lines() {
     let vcs = history().handle();
     let project = project();

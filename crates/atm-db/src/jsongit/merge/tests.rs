@@ -126,6 +126,52 @@ fn the_side_further_along_wins_the_progress_and_notes_are_merged() {
 }
 
 #[test]
+fn both_sides_commits_are_kept_in_order_and_the_last_shows() {
+    let task = |fields: Value| {
+        let mut task = json!({"id": "T-1", "status": "in_progress"});
+        task.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        json!({"tasks": [task]})
+    };
+    let merged_commits = |base: &Value, ours: &Value, theirs: &Value| {
+        let (merged, conflicts) = merge_task_files(base, ours, theirs);
+        assert!(conflicts.is_empty(), "{conflicts:?}");
+        (
+            merged["tasks"][0]["commits"].clone(),
+            merged["tasks"][0]["commit"].clone(),
+        )
+    };
+    let base = task(json!({"commit": "a", "commits": ["a"]}));
+    let ours = task(json!({"commit": "b", "commits": ["a", "b"]}));
+    let theirs = task(json!({"commit": "c", "commits": ["a", "c"]}));
+    assert_eq!(
+        merged_commits(&base, &ours, &theirs),
+        (json!(["a", "b", "c"]), json!("c")),
+        "both sides recorded one"
+    );
+    assert_eq!(
+        merged_commits(&base, &ours, &base),
+        (json!(["a", "b"]), json!("b")),
+        "one side recorded one"
+    );
+    let older = task(json!({"commit": "a"}));
+    let older_theirs = task(json!({"commit": "d"}));
+    assert_eq!(
+        merged_commits(&older, &ours, &older_theirs),
+        (json!(["a", "b", "d"]), json!("d")),
+        "a side from before the list gives its one commit"
+    );
+    let (merged, _) = merge_task_files(&older, &older, &older_theirs);
+    assert_eq!(
+        merged["tasks"][0].get("commits"),
+        None,
+        "neither side has the list: as before"
+    );
+    assert_eq!(merged["tasks"][0]["commit"], json!("d"));
+}
+
+#[test]
 fn both_sides_adding_the_same_id_renumbers_theirs_and_its_dependents() {
     let base = json!({"tasks": [{"id": "T-001"}]});
     let ours = json!({"tasks": [{"id": "T-001"}, {"id": "T-002", "name": "ours"}]});

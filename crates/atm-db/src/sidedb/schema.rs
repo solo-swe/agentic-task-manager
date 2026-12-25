@@ -200,9 +200,18 @@ fn scalars(kind: KindSchema, fields: &[String]) -> KindSchema {
         .fold(kind, |kind, f| kind.field(f.as_str(), FieldType::Scalar))
 }
 
+/// A task's commits, every one recorded on it (ATM-1304): a field of the sixth version, as a database's first version
+/// can't change.
+pub const COMMITS: &str = "commits";
+
+const LATER_TASK_FIELDS: [&str; 1] = [COMMITS];
+
 fn task_kind() -> KindSchema {
     let mut kind = KindSchema::new();
-    for field in task_fields() {
+    for field in task_fields()
+        .into_iter()
+        .filter(|f| !LATER_TASK_FIELDS.contains(&f.as_str()))
+    {
         let kind_of = if is_text(&field) {
             FieldType::Text
         } else {
@@ -413,7 +422,13 @@ pub fn aliases_lens() -> Lens {
     Lens::new().index(TASK, ALIASES)
 }
 
-const VERSIONS: usize = 5;
+/// The sixth version, from the aliases lens's (ATM-1304): a task's commits.
+#[must_use]
+pub fn commits_lens() -> Lens {
+    Lens::new().add_field(TASK, COMMITS, FieldType::Scalar, None)
+}
+
+const VERSIONS: usize = 6;
 
 /// `db`'s schema brought to atm's latest version: each lens from the version before it, from the database's first,
 /// which names it the same on every replica, so a version the database keeps already adds nothing. A database with
@@ -440,8 +455,11 @@ pub fn upgrade(db: &impl Database) -> sidedb::Result<()> {
         let holders = db
             .schema()
             .update(&SchemaChange::new(holders_lens()).parent(page))?;
-        db.schema()
+        let aliases = db
+            .schema()
             .update(&SchemaChange::new(aliases_lens()).parent(holders))?;
+        db.schema()
+            .update(&SchemaChange::new(commits_lens()).parent(aliases))?;
     }
     Ok(())
 }

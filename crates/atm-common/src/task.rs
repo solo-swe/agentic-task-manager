@@ -236,6 +236,13 @@ pub struct Task {
     commit: Option<CommitSha>,
     #[serde(
         default,
+        deserialize_with = "lenient_list",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(type = Vec<CommitSha>)]
+    commits: Option<Vec<CommitSha>>,
+    #[serde(
+        default,
         deserialize_with = "lenient_object",
         skip_serializing_if = "Option::is_none"
     )]

@@ -2410,8 +2410,8 @@ run or used as a path, so:
   every open; its merge rule and derived fields are atm's CEL, never built from item text or a project's settings, and
   sidedb bounds the CEL it runs. A database a later sidedb wrote, which refuses atm's schema, is read at its version
   and never written.
-- **Commit IDs read from items are checked before they reach the VCS:** a task's commit is hexadecimal digits only
-  (`CommitSha`), so an item naming `HEAD`, a ref, a range or an option doesn't read as one; a review's commits are full
+- **Commit IDs read from items are checked before they reach the VCS:** a task's commit, and each of its
+  `commits`, is hexadecimal digits only (`CommitSha`; an entry that isn't reads as missing), so an item naming `HEAD`, a ref, a range or an option doesn't read as one; a review's commits are full
   object IDs (`CommitId`, above).
 - **`atm sync` (ATM-1088)** runs the same sync now, with the clone's own remote and git credentials, as sidedb's
   schedule would within its minute; it takes no argument, so no remote or path comes from its caller, and a project on

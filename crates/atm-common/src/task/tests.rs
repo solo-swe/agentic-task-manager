@@ -119,8 +119,41 @@ fn a_change_writes_its_fields_in_their_declared_order() {
     t.set_labels(vec![label("api")]);
     assert_eq!(
         stored(&t),
-        r#"{"id":"T-1","status":"in_progress","labels":["api"],"updated_at":"2026-05-01T08:00:00Z","started_at":"2026-05-01T08:00:00Z","started_by":"claude:1","commit":"abc","worker":{"who":"claude:1","since":"2026-05-01T08:00:00Z"}}"#
+        r#"{"id":"T-1","status":"in_progress","labels":["api"],"updated_at":"2026-05-01T08:00:00Z","started_at":"2026-05-01T08:00:00Z","started_by":"claude:1","commit":"abc","commits":["abc"],"worker":{"who":"claude:1","since":"2026-05-01T08:00:00Z"}}"#
     );
+}
+
+#[test]
+fn every_commit_recorded_is_kept_in_order_once_and_the_latest_shows() {
+    let sha = |text: &str| CommitSha::parse(text).unwrap();
+    let listed = |t: &Task| t.commits().map(ToString::to_string).collect::<Vec<_>>();
+    let mut t = task(json!({"id": "T-1"}));
+    assert_eq!(listed(&t), Vec::<String>::new());
+    assert_eq!(t.commit(), None);
+    t.record_commit(&sha("aaa"));
+    assert_eq!(listed(&t), ["aaa"]);
+    t.record_commit(&sha("bbb"));
+    t.record_commit(&sha("aaa"));
+    assert_eq!(
+        listed(&t),
+        ["aaa", "bbb"],
+        "once each, in the order recorded"
+    );
+    assert_eq!(t.commit(), Some(&sha("aaa")), "the latest recorded shows");
+    let older = task(json!({"id": "T-1", "commit": "ccc"}));
+    assert_eq!(listed(&older), ["ccc"], "a task from before the list");
+    let mut older = older;
+    older.record_commit(&sha("ddd"));
+    assert_eq!(listed(&older), ["ccc", "ddd"]);
+    assert_eq!(older.commit(), Some(&sha("ddd")));
+    let malformed = task(json!({"id": "T-1", "commit": "eee", "commits": 7}));
+    assert_eq!(
+        listed(&malformed),
+        ["eee"],
+        "a malformed list reads as missing"
+    );
+    let named = task(json!({"id": "T-1", "commit": "fff", "commits": ["HEAD", "--all", "fff"]}));
+    assert_eq!(listed(&named), ["fff"], "an entry that isn't a SHA too");
 }
 
 #[test]

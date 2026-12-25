@@ -132,6 +132,25 @@ fn merge_history(ours: Option<&Value>, theirs: Option<&Value>) -> Value {
     ))
 }
 
+fn commits_of(task: &Map<String, Value>) -> Vec<Value> {
+    let commits = list(task.get("commits"));
+    if commits.is_empty() {
+        task.get("commit").cloned().into_iter().collect()
+    } else {
+        commits
+    }
+}
+
+fn merge_commits(ours: &Map<String, Value>, theirs: &Map<String, Value>) -> Vec<Value> {
+    let mut merged = commits_of(ours);
+    for commit in commits_of(theirs) {
+        if !merged.contains(&commit) {
+            merged.push(commit);
+        }
+    }
+    merged
+}
+
 fn merge_set(base: Option<&Value>, ours: Option<&Value>, theirs: Option<&Value>) -> Option<Value> {
     let (base, ours, theirs) = (list(base), list(ours), list(theirs));
     let removed: Vec<&Value> = base
@@ -184,7 +203,9 @@ fn merge_task(
     let (mut merged, mut conflicts) = (Map::new(), Vec::new());
     for key in keys_of(base, ours, theirs) {
         let (b, o, t) = (base.get(&key), ours.get(&key), theirs.get(&key));
-        let value = if PROGRESS_FIELDS.contains(&key.as_str()) {
+        let value = if key == "commits" {
+            continue;
+        } else if PROGRESS_FIELDS.contains(&key.as_str()) {
             progress.get(&key).cloned()
         } else if key == "notes" {
             Some(merge_notes(o, t))
@@ -210,6 +231,13 @@ fn merge_task(
         if let Some(value) = value {
             merged.insert(key, value);
         }
+    }
+    let commits = merge_commits(ours, theirs);
+    if ours.contains_key("commits") || theirs.contains_key("commits") {
+        if let Some(latest) = commits.last() {
+            merged.insert("commit".into(), latest.clone());
+        }
+        merged.insert("commits".into(), Value::Array(commits));
     }
     (merged, conflicts)
 }
