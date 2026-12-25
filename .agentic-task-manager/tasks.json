@@ -32570,7 +32570,7 @@
         "dashboard/tests/"
       ],
       "created_at": "2026-12-24T20:59:26Z",
-      "updated_at": "2026-12-25T02:19:41Z",
+      "updated_at": "2026-12-25T02:22:54Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32592,7 +32592,9 @@
       "worker": {
         "who": "claude:1e915263",
         "since": "2026-12-25T02:19:41Z"
-      }
+      },
+      "commit": "45dd6db4daf8a58de46dba57bb74a2f9ae768f4d",
+      "review": "batch"
     },
     {
       "id": "01a2a9e0-2b2f-77c3-b0f7-94993e57804a",
