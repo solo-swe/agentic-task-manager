@@ -106,6 +106,7 @@ pub fn edit(args: EditArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<
         None => args.description,
     };
     let added_files = !args.add_file.is_empty();
+    folder.resolved_one(&args.task_id)?;
     let project = folder.project_as(args.agent.as_deref())?;
     let stored = project.working_task(&args.task_id)?;
     let vocab = project.store().vocabulary()?;

@@ -77,11 +77,16 @@ pub(super) fn tasks_naming(db: &LoroSqliteDatabase, id: &TaskId) -> Result<Vec<T
     Ok(tasks_of(&found))
 }
 
+pub(super) fn item_of(db: &LoroSqliteDatabase, id: &TaskId) -> Result<Option<sidedb::ItemId>> {
+    Ok(
+        items_of(db, &Query::kind(schema::TASK).eq("id", id.as_str()))?
+            .first()
+            .map(sidedb::Item::id),
+    )
+}
+
 fn made_from(db: &LoroSqliteDatabase, id: &TaskId) -> Result<Vec<sidedb::Item>> {
-    let Some(target) = items_of(db, &Query::kind(schema::TASK).eq("id", id.as_str()))?
-        .first()
-        .map(sidedb::Item::id)
-    else {
+    let Some(target) = item_of(db, id)? else {
         return Ok(Vec::new());
     };
     let holders: Vec<sidedb::ItemId> = db

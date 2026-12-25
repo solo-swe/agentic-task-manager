@@ -41,6 +41,14 @@ left, ~9 ms is opening the database; on a project with no reviews database yet (
 database looked for at each review read and the clone's first sync tried at every command, as no database is kept
 here. `loop next --claim` reads every task once, to choose among them, and writes only its change set.
 
+**The data-problems check after task t** (2026-12-25): it was never a full read on sidedb (its store reports no
+task's problems, only a `tasks.json` left over); the reads left in `task details` and `task deps` were the history's
+task lookup and the dependents' scan, now read by name. A command that names tasks is refused for the settings'
+problems and for those tasks' own, not for another task's: `task details T-2` works while T-1 is malformed. A command
+over every task (`project status`, the lists) is still refused, and so is every write on the files store, which
+rewrites `tasks.json` whole and would lose what it can't read. `task note` and `task edit` still read every item on
+sidedb, through the whole-record write: task h2.
+
 **Full reads per command** (the CLI suite's guard, `tests/scripts/lean-commands.test.mjs`, each store timing a read
 of all its items as `store: every item read`): every command about one task (`task details`, `deps`, `state`, `note`,
 `edit`) reads every item 6 to 7 times on the files and 3 times on sidedb. After h1, `task state` on sidedb reads

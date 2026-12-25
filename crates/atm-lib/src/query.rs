@@ -1225,14 +1225,15 @@ impl LinkedTask {
 /// `NotFound` when the task is neither a working nor an archived one; task data that can't be read.
 pub fn task_dependencies(project: &Project, task_id: &TaskId) -> Result<TaskDependencies> {
     let store = project.store();
-    let task = match store.get_task(task_id)?.filter(|t| !t.is_empty()) {
+    let task = match project.read_task(task_id)?.filter(|t| !t.is_empty()) {
         Some(task) => task,
         None => store
             .get_archived_task(task_id)?
+            .cloned()
             .ok_or_else(|| Error::NotFound(format!("no task {task_id}")))?,
     };
-    let tasks = store.list_tasks()?;
-    let live = |id: &TaskId| tasks.iter().rev().find(|t| t.id() == Some(id)).copied();
+    let tasks = linked_tasks(store, &task, task_id)?;
+    let live = |id: &TaskId| tasks.iter().rev().find(|t| t.id() == Some(id));
     let archived_status = |t: &Task| {
         Some(format!(
             "{}, archived",
@@ -1275,6 +1276,27 @@ pub fn task_dependencies(project: &Project, task_id: &TaskId) -> Result<TaskDepe
         waits_for,
         waited_on_by,
     })
+}
+
+fn linked_tasks(store: &dyn atm_db::Store, task: &Task, task_id: &TaskId) -> Result<Vec<Task>> {
+    let dependencies: Vec<TaskId> = task
+        .dependencies()
+        .filter_map(|d| match d {
+            TaskReference::Task(id) => Some(id.clone()),
+            TaskReference::Foreign(_) => None,
+        })
+        .collect();
+    let (Some(read), Some(naming)) = (store.read_tasks(&dependencies), store.tasks_naming(task_id))
+    else {
+        return Ok(store.list_tasks()?.into_iter().cloned().collect());
+    };
+    let mut tasks = read?;
+    for t in naming? {
+        if !tasks.iter().any(|held| held.id() == t.id()) {
+            tasks.push(t);
+        }
+    }
+    Ok(tasks)
 }
 
 pub(crate) fn foreign_dependency(reference: &ForeignReference, view: &ForeignTask) -> LinkedTask {

@@ -88,6 +88,22 @@ fn project_with(meta: Value, tasks: Value, archive: Value) -> Project {
     )
 }
 
+fn read_by_name(meta: Value, tasks: Value, archive: Value) -> Project {
+    let list = |v: Value| match v {
+        Value::Array(items) => items.into_iter().map(task).collect(),
+        other => panic!("not a list: {other}"),
+    };
+    in_memory(
+        MemoryStore::new(
+            list(tasks),
+            list(archive),
+            &serde_json::from_value(meta).expect("settings"),
+        )
+        .unwrap()
+        .reading_lazily(),
+    )
+}
+
 fn in_memory(store: MemoryStore) -> Project {
     MemoryRuntime::of(store).open("p1")
 }
@@ -1065,24 +1081,32 @@ fn views_derive_what_applies_and_leave_out_the_rest() {
 
 #[test]
 fn deps_say_what_a_task_waits_for_and_what_waits_for_it_archived_ones_too() {
-    let p = project_with(
-        json!({}),
-        json!([
-            {"id": "T-2", "name": "Two", "status": "todo", "dependencies": ["T-1", "T-9"]},
-            {"id": "T-5", "name": "Live", "status": "todo", "dependencies": ["T-2"]}
-        ]),
-        json!([
-            {"id": "T-1", "name": "Old", "status": "done"},
-            {"id": "T-3", "name": "Older", "status": "done", "dependencies": ["T-2"]}
-        ]),
-    );
+    for open in [project_with, read_by_name] {
+        deps_of_a_project(&open(
+            json!({}),
+            json!([
+                {"id": "T-2", "name": "Two", "status": "todo", "dependencies": ["T-1", "T-9", "T-6"]},
+                {"id": "T-5", "name": "Live", "status": "todo", "dependencies": ["T-2"]},
+                {"id": "T-6", "name": "Six", "status": "done"},
+                {"id": "T-8", "name": "Other", "status": "todo"}
+            ]),
+            json!([
+                {"id": "T-1", "name": "Old", "status": "done"},
+                {"id": "T-3", "name": "Older", "status": "done", "dependencies": ["T-2"]}
+            ]),
+        ));
+    }
+}
+
+fn deps_of_a_project(p: &Project) {
     assert_eq!(
-        json!(task_dependencies(&p, &tid("T-2")).unwrap()),
+        json!(task_dependencies(p, &tid("T-2")).unwrap()),
         json!({
             "id": "T-2",
             "waits_for": [
                 {"id": "T-1", "status": "done, archived", "name": "Old"},
-                {"id": "T-9", "status": "missing", "name": ""}
+                {"id": "T-9", "status": "missing", "name": ""},
+                {"id": "T-6", "status": "done", "name": "Six"}
             ],
             "waited_on_by": [
                 {"id": "T-5", "status": "todo", "name": "Live"},
@@ -1090,9 +1114,9 @@ fn deps_say_what_a_task_waits_for_and_what_waits_for_it_archived_ones_too() {
             ]
         })
     );
-    assert_eq!(task_dependencies(&p, &tid("T-1")).unwrap().waits_for, []);
+    assert_eq!(task_dependencies(p, &tid("T-1")).unwrap().waits_for, []);
     assert_eq!(
-        task_dependencies(&p, &tid("T-7")).unwrap_err(),
+        task_dependencies(p, &tid("T-7")).unwrap_err(),
         Error::NotFound("no task T-7".into())
     );
 }

@@ -127,8 +127,12 @@ impl StoreView {
     }
 
     fn holds(&self, id: &TaskId) -> bool {
-        self.snapshot()
-            .is_ok_and(|snapshot| snapshot.record.task(id).is_some())
+        match self.read_tasks(std::slice::from_ref(id)) {
+            Some(read) => read.is_ok_and(|tasks| !tasks.is_empty()),
+            None => self
+                .snapshot()
+                .is_ok_and(|snapshot| snapshot.record.task(id).is_some()),
+        }
     }
 }
 

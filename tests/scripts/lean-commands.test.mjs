@@ -33,7 +33,7 @@ const TODO =
   'today 2 to 3 full reads on the files, 1 on sidedb: whole reads where one task is asked for and claim renewal ' +
   'listing every task (the lean-commands tasks c to f)';
 
-const PASSING = { sidedb: ['state'] };
+const PASSING = { sidedb: ['details', 'deps', 'state'] };
 
 const todoFor = (store, args) => (PASSING[store]?.includes(args[1]) ? false : TODO);
 

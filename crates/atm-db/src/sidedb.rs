@@ -412,14 +412,9 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         id: &atm_common::TaskId,
         limit: std::num::NonZeroU32,
     ) -> Result<atm_common::revision_history::TaskRevisions> {
-        let snapshot = self.read()?;
-        let item = snapshot
-            .tasks
-            .items
-            .item_of(id)
-            .or_else(|| snapshot.inbox.items.item_of(id))
-            .ok_or_else(|| Error::NotFound(format!("no task {id}")))?;
         let db = self.db().ok_or_else(|| self.no_data())?;
+        let item =
+            lazy::item_of(db, id)?.ok_or_else(|| Error::NotFound(format!("no task {id}")))?;
         let history = db
             .items()
             .history(

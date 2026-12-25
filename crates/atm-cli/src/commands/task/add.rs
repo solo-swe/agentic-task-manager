@@ -258,6 +258,7 @@ pub struct NoteArgs {
 /// # Errors
 /// An unknown task, a note too long, a store error.
 pub fn note(args: &NoteArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+    folder.resolved_one(&args.task_id)?;
     let project = folder.project_as(args.agent.as_deref())?;
     let stored = project.working_task(&args.task_id)?;
     if ctx.dry(&format!("add a note to {}", args.task_id)) {

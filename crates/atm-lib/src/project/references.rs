@@ -61,14 +61,10 @@ impl Project {
     /// As [`Project::resolve_task`]; no such working task (saying when it is archived).
     pub fn working_task(&self, reference: &str) -> Result<TaskId> {
         let id = self.resolve_task(reference)?;
-        if self.store().get_task(&id)?.is_some() {
+        if self.read_task(&id)?.is_some() {
             return Ok(id);
         }
-        let archived = self
-            .store()
-            .list_archived()?
-            .iter()
-            .any(|t| t.id() == Some(&id));
+        let archived = self.store().get_archived_task(&id)?.is_some();
         Err(crate::lookup::no_task(reference, archived))
     }
 

@@ -46,14 +46,19 @@ impl Context {
     }
 }
 
-fn refused_for_problems(project: &atm_lib::Project) -> atm_common::Result<()> {
+fn refused_for_problems(
+    project: &atm_lib::Project,
+    named: Option<&[TaskId]>,
+) -> atm_common::Result<()> {
     let Ok(problems) = project.store().problems() else {
         return Ok(());
     };
+    let touched = |id: &str| named.is_none_or(|ids| ids.iter().any(|t| t.as_str() == id));
     let of_a_task = || {
         problems
             .tasks
             .iter()
+            .filter(|(id, _)| touched(id))
             .min_by(|a, b| a.0.cmp(b.0))
             .map(|(id, own)| format!("task {}: {}", atm_common::quote::quoted(id), own.join("; ")))
     };
@@ -77,6 +82,7 @@ pub struct WorkingFolder<'a> {
     collection: atm_common::Collection,
     runner: Option<atm_common::Actor>,
     input: std::cell::OnceCell<String>,
+    named: Option<Vec<TaskId>>,
 }
 
 /// The most of a command's standard input read (a harness's hook's JSON; ATM-708).
@@ -97,6 +103,7 @@ impl<'a> WorkingFolder<'a> {
             collection: atm_common::Collection::Tasks,
             runner: None,
             input: std::cell::OnceCell::new(),
+            named: None,
         }
     }
 
@@ -117,6 +124,7 @@ impl<'a> WorkingFolder<'a> {
             collection: project.collection(),
             project: Some(project),
             input: std::cell::OnceCell::new(),
+            named: None,
         }
     }
 
@@ -136,6 +144,7 @@ impl<'a> WorkingFolder<'a> {
             collection: atm_common::Collection::Tasks,
             runner,
             input: std::cell::OnceCell::new(),
+            named: None,
         }
     }
 
@@ -185,13 +194,15 @@ impl<'a> WorkingFolder<'a> {
     }
 
     /// Its project, opened now if it wasn't yet, refused when its data has problems (T-222: a command never works on
-    /// data it can only read in part).
+    /// data it can only read in part): its settings, and the tasks the command named ([`Self::resolved`]), every task
+    /// when it named none.
     ///
     /// # Errors
     /// A folder that holds no project; the first problem of its data, saying to run `atm doctor`.
     pub fn project(&mut self) -> atm_common::Result<&mut atm_lib::Project> {
+        let named = self.named.clone();
         let project = self.project_with_problems()?;
-        refused_for_problems(project)?;
+        refused_for_problems(project, named.as_deref())?;
         Ok(project)
     }
 
@@ -247,6 +258,7 @@ impl<'a> WorkingFolder<'a> {
             collection: self.collection,
             runner: self.runner.clone().filter(|_| here),
             input: self.input.clone(),
+            named: None,
         }
     }
 
@@ -273,7 +285,10 @@ impl<'a> WorkingFolder<'a> {
     /// A folder that holds no project, or one whose task file can't be read.
     pub fn project_as(&mut self, agent: Option<&str>) -> atm_common::Result<&mut atm_lib::Project> {
         let project = self.opened()?;
-        refused_for_problems(&project)?;
+        if let Err(refused) = refused_for_problems(&project, self.named.as_deref()) {
+            self.project = Some(project);
+            return Err(refused);
+        }
         let actor = self.actor(agent)?;
         Ok(self.project.insert(project.with_actor(Some(actor))))
     }
@@ -286,13 +301,24 @@ impl<'a> WorkingFolder<'a> {
     /// # Errors
     /// A reference that names no task, or several, in a keys-format project.
     pub fn resolved(&mut self, references: &[String]) -> atm_common::Result<Vec<TaskId>> {
-        match self.project() {
-            Ok(project) => project.resolve_tasks(references),
-            Err(e) => references
-                .iter()
-                .map(|r| TaskId::parse(r).map_err(|_| e.clone()))
-                .collect(),
-        }
+        let named = self.named.get_or_insert_default().clone();
+        let settled = self
+            .project_with_problems()
+            .and_then(|project| refused_for_problems(project, Some(&named)).map(|()| project));
+        let ids = match settled {
+            Ok(project) => project.resolve_tasks(references)?,
+            Err(e) => {
+                return references
+                    .iter()
+                    .map(|r| TaskId::parse(r).map_err(|_| e.clone()))
+                    .collect();
+            }
+        };
+        self.named
+            .get_or_insert_default()
+            .extend(ids.iter().cloned());
+        self.project()?;
+        Ok(ids)
     }
 
     /// [`Self::resolved`] for one.

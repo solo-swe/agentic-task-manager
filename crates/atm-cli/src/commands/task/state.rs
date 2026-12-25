@@ -136,8 +136,8 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
             )));
         }
     };
+    let stored = folder.resolved_one(&args.task_id)?;
     let project = folder.project_as(args.agent.as_deref())?;
-    let stored = project.resolve_task(&args.task_id)?;
     let task_id = &stored;
     if state == "todo" {
         command = todo_command(project, task_id, args.reason.is_some())?;

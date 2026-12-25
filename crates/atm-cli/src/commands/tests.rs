@@ -167,6 +167,37 @@ fn a_project_whose_data_has_problems_is_refused_unless_shown() {
 }
 
 #[test]
+fn a_command_naming_tasks_is_refused_for_their_problems_and_the_files_not_for_another_tasks() {
+    let malformed =
+        r#"{"tasks": [{"id": "T-1", "dependencies": "T-2"}, {"id": "T-2"}, {"id": "T-3"}]}"#;
+    let open = |file: &str| {
+        let dir = TestDir::new();
+        dir.with_file(".agentic-task-manager/tasks.json", file);
+        dir
+    };
+    let dir = open(malformed);
+    let mut other = project_folder_in(&dir);
+    assert_eq!(other.resolved_one("T-2").unwrap().to_string(), "T-2");
+    assert!(other.project().is_ok());
+    assert!(other.project_as(None).is_ok());
+    for named in [&["T-1"][..], &["T-3", "T-1"]] {
+        let mut f = project_folder_in(&dir);
+        let names: Vec<String> = named.iter().map(ToString::to_string).collect();
+        let refused = f.resolved(&names).unwrap_err().to_string();
+        assert!(refused.starts_with("task 'T-1': "), "{refused}");
+        assert!(refused.ends_with("; run atm doctor"), "{refused}");
+        assert!(f.project().is_err());
+    }
+    let mut naming_none = project_folder_in(&dir);
+    assert!(naming_none.project().is_err());
+    let file = open(r#"{"tasks": [1, {"id": "T-2"}]}"#);
+    let mut f = project_folder_in(&file);
+    assert_eq!(f.resolved_one("T-2").unwrap().to_string(), "T-2");
+    let refused = f.project().map(|_| ()).unwrap_err().to_string();
+    assert!(refused.starts_with("task #1 isn't a task"), "{refused}");
+}
+
+#[test]
 fn a_project_whose_data_has_no_problems_is_worked_on() {
     let dir = TestDir::new();
     let mut f = project_folder_in(&dir);
