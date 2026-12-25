@@ -219,13 +219,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
         self
     }
 
-    /// Each change sidedb records is by `author`, by name: the handle is opened again as that author.
-    #[cfg(test)]
-    pub fn write_as(&mut self, author: &Actor) {
-        self.author = Some(Author::new(author.to_string()));
-        self.db = OnceLock::new();
-    }
-
     fn hold(&self, db: LoroSqliteDatabase) -> &LoroSqliteDatabase {
         let _scheduling = phase("sidedb reviews open: the schedule attached");
         SyncInterval::schedule(self.interval, &db);
@@ -361,6 +354,11 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
 }
 
 impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewStore<R> {
+    fn write_as(&mut self, author: &Actor) {
+        self.author = Some(Author::new(author.to_string()));
+        self.db = OnceLock::new();
+    }
+
     fn list(&self, filter: &ReviewFilter) -> Result<Vec<ReviewModel>> {
         let (read, _) = self.read(ItemSnapshot::reviews)?;
         Ok(newest_first(

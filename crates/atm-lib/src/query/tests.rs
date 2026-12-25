@@ -20,6 +20,7 @@ fn standings(reach: ReviewReach) -> Value {
     use crate::reviews::test_support::{AGENT, in_progress, project_keeping, tasks};
     use crate::reviews::{ReviewFilter, Status};
     let mut reviews = atm_review::MockReviewStore::new();
+    reviews.expect_write_as().return_const(());
     reviews.expect_reach().return_const(reach);
     let header = |id: &str, reference: &str| crate::reviews::ReviewHeader {
         id: ReviewId(id.into()),

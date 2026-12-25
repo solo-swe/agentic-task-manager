@@ -116,6 +116,20 @@ fn a_reviewer_is_the_actor_or_someone() {
 }
 
 #[test]
+fn its_review_store_writes_as_the_projects_actor_and_none_is_given_without_one() {
+    let mut store = atm_review::MockReviewStore::new();
+    store
+        .expect_write_as()
+        .withf(|author| author == &Actor::from("claude:1"))
+        .times(1)
+        .return_const(());
+    let reviews: Arc<Mutex<dyn atm_review::ReviewStore + Send>> = Arc::new(Mutex::new(store));
+    let atm = MemoryRuntime::of(tasks()).with_reviews("p1", reviews);
+    let _ = atm.open("p1").with_actor(None);
+    let _ = atm.open("p1").with_actor(Some(Actor::from("claude:1")));
+}
+
+#[test]
 fn a_project_keeps_the_review_store_it_was_given() {
     let reviews: Arc<Mutex<dyn atm_review::ReviewStore + Send>> =
         Arc::new(Mutex::new(atm_review::memory::MemoryStore::new()));

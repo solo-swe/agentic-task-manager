@@ -131,6 +131,10 @@ macro_rules! held_store {
                 let $this = self;
                 $get.sync()
             }
+            fn write_as(&mut self, author: &Actor) {
+                let $this = self;
+                $get_mut.write_as(author);
+            }
             fn data_files(&self) -> Vec<String> {
                 let $this = self;
                 $get.data_files()

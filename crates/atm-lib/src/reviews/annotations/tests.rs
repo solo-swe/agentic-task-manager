@@ -253,6 +253,7 @@ fn reviewed_saying(repo: &FakeRepository, said: &str) -> Project {
         vec![on_it],
     ));
     let mut store = MockReviewStore::new();
+    store.expect_write_as().return_const(());
     store
         .expect_list()
         .returning(move |_| Ok(vec![model.clone()]));
@@ -387,6 +388,7 @@ fn what_the_project_hasnt_is_left_unnamed() {
     let repo = history();
     let project = project_on_keeping(&tasks(&[]), HAKAN, repo.handle(), {
         let mut store = MockReviewStore::new();
+        store.expect_write_as().return_const(());
         store.expect_list().returning(|_| Ok(Vec::new()));
         store.expect_rewrites().returning(|| Ok(Vec::new()));
         Arc::new(Mutex::new(store))
@@ -481,6 +483,7 @@ fn outside_git_or_with_reviews_that_cant_be_read_nothing_is_annotated() {
     ));
 
     let mut store = MockReviewStore::new();
+    store.expect_write_as().return_const(());
     store
         .expect_list()
         .returning(|_| Err(Error::failed("the reviews can't be read")));

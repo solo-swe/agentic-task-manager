@@ -357,6 +357,12 @@ pub trait ReviewStore {
         ))
     }
 
+    /// Its writes from now on are by `author`, for a store that records who wrote each change in its history. A store
+    /// that doesn't keeps who did what in the reviews alone, and ignores it.
+    fn write_as(&mut self, author: &Actor) {
+        let _ = author;
+    }
+
     /// The paths, from the project's root, of the files and folders this store keeps reviews in, in the working tree.
     fn data_files(&self) -> Vec<String> {
         Vec::new()

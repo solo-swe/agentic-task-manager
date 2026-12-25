@@ -47,6 +47,7 @@ fn with_mock(
     headers: &[ReviewHeader],
 ) -> Project {
     let mut reviews = MockReviewStore::new();
+    reviews.expect_write_as().return_const(());
     reviews.expect_problems().return_once(move || problems);
     let listed: Vec<_> = headers.iter().map(model_of).collect();
     reviews.expect_list().returning(move |_| Ok(listed.clone()));

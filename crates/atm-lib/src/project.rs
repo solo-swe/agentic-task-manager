@@ -182,8 +182,8 @@ impl Project {
         self.clock().now()
     }
 
-    /// The same project, worked on by `actor` (who changes are recorded as, DM-4.5): its stores write as them too, in a
-    /// store that records each change's author (ADR-017 §2).
+    /// The same project, worked on by `actor` (who changes are recorded as, DM-4.5): its stores, its reviews' too, write
+    /// as them, in a store that records each change's author (ADR-017 §2).
     #[must_use]
     pub fn with_actor(mut self, actor: Option<Actor>) -> Self {
         if let Some(actor) = &actor {
@@ -191,6 +191,11 @@ impl Project {
             if let Some(other) = self.parts.other.as_mut() {
                 other.write_as(actor);
             }
+            self.parts
+                .reviews
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .write_as(actor);
         }
         self.actor = actor;
         self
