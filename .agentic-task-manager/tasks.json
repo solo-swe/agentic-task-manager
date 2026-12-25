@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1312,
+    "next_number": 1316,
     "review": "async"
   },
   "tasks": [
@@ -33961,7 +33961,11 @@
         "01a2aa69-24e0-7458-b3fe-7245e5256b78",
         "01a2aa69-24e0-7458-b3fe-72469737ef05",
         "01a2aa69-24e0-7458-b3fe-7247439ddd39",
-        "01a2aa69-24e0-7458-b3fe-7248c3528216"
+        "01a2aa69-24e0-7458-b3fe-7248c3528216",
+        "01a2ac1d-4fdb-76f5-9b67-ee54394d0fd5",
+        "01a2ac1d-4fdb-76f5-9b67-ee55762773f3",
+        "01a2ac1d-4fdb-76f5-9b67-ee56ecf953f7",
+        "01a2ac1d-4fdb-76f5-9b67-ee57e527d818"
       ],
       "requirements": [],
       "use_cases": [],
@@ -33969,7 +33973,7 @@
         "crates/atm-db/src/"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-25T07:32:16Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34987,6 +34991,137 @@
         }
       ],
       "sprint_review": "pending"
+    },
+    {
+      "id": "01a2ac1d-4fdb-76f5-9b67-ee54394d0fd5",
+      "number": 1312,
+      "name": "Lean commands i1: claims, commits, PRs and review links on change sets",
+      "type": "refactor",
+      "status": "todo",
+      "description": "Move the per-task rules still on the whole-record `Project::change` to change sets (ADR-021): `claims.rs` (take, release, renew), `code/commit.rs`, `code/pull_requests.rs` (both), `reviews/linking.rs` and the lease in `review_listen/lease.rs`. Each reads the tasks it names (`read_task`, `tasks_holding`) and returns updates; the local record goes through `write_changes`.\n\n## Tests\nEach rule's unit tests give it items and check the updates it returns, and that a refusal writes nothing; the CLI suite still passes.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/claims.rs",
+        "crates/atm-lib/src/code/",
+        "crates/atm-lib/src/reviews/linking.rs",
+        "crates/atm-lib/src/review_listen/lease.rs"
+      ],
+      "created_at": "2026-12-25T07:32:11Z",
+      "updated_at": "2026-12-25T07:32:11Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T07:32:11Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2ac1d-4fdb-76f5-9b67-ee55762773f3",
+      "number": 1313,
+      "name": "Lean commands i2: sprints, releases and components on change sets",
+      "type": "refactor",
+      "status": "todo",
+      "description": "Move the list rules still on the whole-record `Project::change` to change sets (ADR-021 §5): sprint add, rename, close, move and delete (`sprints.rs`), release add and `--pr` (`releases.rs`), component add and edit (`components.rs`, `components/edit.rs`). Each changes the settings with `change_settings` and finds the tasks holding a value with `tasks_holding`, emitting an update per holder.\n\n## Tests\nEach rule's unit tests: items in, the settings change and the holders' updates out; a refusal writes nothing.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/sprints.rs",
+        "crates/atm-lib/src/releases.rs",
+        "crates/atm-lib/src/components.rs",
+        "crates/atm-lib/src/components/edit.rs"
+      ],
+      "created_at": "2026-12-25T07:32:11Z",
+      "updated_at": "2026-12-25T07:32:11Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T07:32:11Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2ac1d-4fdb-76f5-9b67-ee56ecf953f7",
+      "number": 1314,
+      "name": "Lean commands i3: the project key, init and repository on change sets",
+      "type": "refactor",
+      "status": "todo",
+      "description": "Move the settings rules still on the whole-record `Project::change` to change sets: `settings/key.rs` (a new key: the settings, and an update per task whose key it rewrites), `settings/init.rs` and `code/repository.rs`.\n\n## Tests\nEach rule's unit tests: items in, the settings change and updates out.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-lib/src/settings/key.rs",
+        "crates/atm-lib/src/settings/init.rs",
+        "crates/atm-lib/src/code/repository.rs"
+      ],
+      "created_at": "2026-12-25T07:32:11Z",
+      "updated_at": "2026-12-25T07:32:11Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T07:32:11Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2ac1d-4fdb-76f5-9b67-ee57e527d818",
+      "number": 1315,
+      "name": "Lean commands i4: removes and archive moves in the change set; delete, archive and unarchive on it",
+      "type": "refactor",
+      "status": "todo",
+      "description": "ADR-021 §1's **remove** an item and **move** an item between the working tasks and the archive, in `atm_db::ChangeSet`, applied by both stores (the JSON one under its lock; sidedb in its batch, which keeps no archive, so a move there is refused as today). Then `delete.rs`, `archive.rs` and `archive/unarchive.rs` emit them instead of changing the whole record.\n\n## Tests\nThe store contract: a remove and a move written, a changed-since item refusing the set; the rules' unit tests: items in, removes and moves out.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/change_set.rs",
+        "crates/atm-lib/src/delete.rs",
+        "crates/atm-lib/src/archive.rs",
+        "crates/atm-lib/src/archive/unarchive.rs"
+      ],
+      "created_at": "2026-12-25T07:32:11Z",
+      "updated_at": "2026-12-25T07:32:11Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T07:32:11Z"
+        }
+      ]
     }
   ]
 }
