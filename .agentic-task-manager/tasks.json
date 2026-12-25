@@ -34997,7 +34997,7 @@
       "number": 1312,
       "name": "Lean commands i1: claims, commits, PRs and review links on change sets",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "Move the per-task rules still on the whole-record `Project::change` to change sets (ADR-021): `claims.rs` (take, release, renew), `code/commit.rs`, `code/pull_requests.rs` (both), `reviews/linking.rs` and the lease in `review_listen/lease.rs`. Each reads the tasks it names (`read_task`, `tasks_holding`) and returns updates; the local record goes through `write_changes`.\n\n## Tests\nEach rule's unit tests give it items and check the updates it returns, and that a refusal writes nothing; the CLI suite still passes.",
       "priority": "P1",
       "labels": [
@@ -35014,7 +35014,7 @@
         "crates/atm-lib/src/review_listen/lease.rs"
       ],
       "created_at": "2026-12-25T07:32:11Z",
-      "updated_at": "2026-12-25T07:32:17Z",
+      "updated_at": "2026-12-25T07:38:40Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35030,10 +35030,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T07:32:17Z"
-      }
+      "commit": "a01b435fe975a3cc42f73b56a67f95984e2d3529",
+      "review": "batch",
+      "completed_at": "2026-12-25T07:38:40Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T07:38:40Z",
+          "kind": "review",
+          "text": "Claims (renew, due heartbeats, expiry), vcs commit, vcs pr, vcs pushed, review links and the watch heartbeat write change sets now. Two helpers in changes.rs: change_named (a scope of the named tasks and those the clone claims) and change_every_task (vcs pushed, whose PR has no index). The due heartbeats read only the active tasks where the store lists them.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2ac1d-4fdb-76f5-9b67-ee55762773f3",
