@@ -35592,9 +35592,19 @@
         "dashboard/src/lib/app-tabs.svelte.ts"
       ],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T09:46:05Z",
+      "updated_at": "2026-12-25T09:51:13Z",
       "created_by": "claude:1e915263",
-      "updated_by": "claude:1e915263"
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T09:51:13Z"
+        }
+      ],
+      "components": [
+        "dashboard"
+      ]
     },
     {
       "id": "01a2ac97-e713-73f3-b370-457f3be3736f",
@@ -35616,9 +35626,19 @@
         "dashboard/src/lib/menu-keys.ts"
       ],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T09:46:05Z",
+      "updated_at": "2026-12-25T09:51:14Z",
       "created_by": "claude:1e915263",
-      "updated_by": "claude:1e915263"
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T09:51:14Z"
+        }
+      ],
+      "components": [
+        "dashboard"
+      ]
     },
     {
       "id": "01a2ac97-e713-73f3-b370-4580d6c10f03",
@@ -35640,9 +35660,19 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T09:46:05Z",
+      "updated_at": "2026-12-25T09:51:14Z",
       "created_by": "claude:1e915263",
-      "updated_by": "claude:1e915263"
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T09:51:14Z"
+        }
+      ],
+      "components": [
+        "dashboard"
+      ]
     },
     {
       "id": "01a2ac97-e713-73f3-b370-4581e3971c6d",
@@ -35667,9 +35697,19 @@
         "docs/help.md"
       ],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T09:46:05Z",
+      "updated_at": "2026-12-25T09:51:14Z",
       "created_by": "claude:1e915263",
-      "updated_by": "claude:1e915263"
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T09:51:14Z"
+        }
+      ],
+      "components": [
+        "dashboard"
+      ]
     },
     {
       "id": "01a2ac97-e713-73f3-b370-4582e5a2ced6",
@@ -35690,9 +35730,19 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T09:46:05Z",
+      "updated_at": "2026-12-25T09:51:15Z",
       "created_by": "claude:1e915263",
-      "updated_by": "claude:1e915263"
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T09:51:15Z"
+        }
+      ],
+      "components": [
+        "dashboard"
+      ]
     },
     {
       "id": "01a2ac97-e713-73f3-b370-45837a728882",
@@ -35716,9 +35766,19 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T09:46:05Z",
+      "updated_at": "2026-12-25T09:51:15Z",
       "created_by": "claude:1e915263",
-      "updated_by": "claude:1e915263"
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T09:51:15Z"
+        }
+      ],
+      "components": [
+        "dashboard"
+      ]
     }
   ]
 }
