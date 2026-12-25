@@ -138,14 +138,23 @@ test.describe('the toast (§3.10)', () => {
 });
 
 test.describe('no one listening (ATM-1157)', () => {
-  test('the review page says no one is listening, and Approve stays', async ({ page, tasksServer }) => {
+  test('the review page says no one is listening, its icon warning of it, and Approve stays', async ({
+    page,
+    tasksServer,
+  }) => {
     const fake = new ReviewFake(page, tasksServer);
     fake.data.listener = { kind: 'away', actor: 'claude:a' };
     await fake.open();
+    const icon = page.locator('#review-states');
+    await expect(icon).toHaveAttribute('data-state', 'review-listening');
     const notice = page.locator('#review-listening');
+    await expect(notice).toBeHidden();
+    await icon.hover();
     await expect(notice).toHaveText('No one is listening');
-    await expect(notice).toHaveAttribute('title', /atm review adopt CR-/);
+    await expect(notice).toBeVisible();
+    await expect(page.locator('#review-states-list')).toContainText(/atm review adopt CR-/);
     await expect(page.locator('#review-turn')).toBeVisible();
+    await expect(page.locator('#review-approve')).toBeEnabled();
   });
 });
 

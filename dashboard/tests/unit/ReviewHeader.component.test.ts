@@ -48,12 +48,29 @@ describe('ReviewHeader: the title row', () => {
     const notice = () => document.getElementById('review-listening');
     expect(notice()).toHaveTextContent('No one is listening');
     expect(notice()).toHaveAttribute('data-listening', 'unheard');
-    expect(notice()?.title).toContain('atm review adopt CR-7');
+    expect(notice()?.nextElementSibling).toHaveTextContent('atm review adopt CR-7');
+    expect(document.getElementById('review-states')).toHaveAttribute('data-state', 'review-listening');
     expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
     await rerender({ page: pageData({ listener: { kind: 'elsewhere', actor: 'claude:a' } }) });
     expect(notice()).toHaveTextContent('Listening: not known here');
     await rerender({ page: pageData({ listener: { kind: 'watching', actor: 'claude:a' } }) });
     expect(notice()).toBeNull();
+  });
+
+  it('one icon for where the review stands, the most pressing state’s; its states and what they mean described to a screen reader, shown pointed at or clicked (ATM-1264)', async () => {
+    show(pageData({ listener: { kind: 'elsewhere', actor: 'claude:a' } }));
+    const icon = screen.getByRole('button', { name: 'Where the review stands' });
+    expect(icon).toHaveAttribute('data-state', 'review-turn');
+    expect(icon).toHaveClass('tone-yours');
+    expect(icon).toHaveAccessibleDescription(
+      /^Waiting on you\s*Your turn: a decision, a round, or an answer to read\s*Listening: not known here/,
+    );
+    expect(icon).toHaveAttribute('aria-expanded', 'false');
+    await fireEvent.click(icon);
+    expect(icon).toHaveAttribute('aria-expanded', 'true');
+    expect(document.querySelector('.review-states')).toHaveClass('open');
+    await fireEvent.keyDown(icon, { key: 'Escape' });
+    expect(icon).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('a review of no task names its project; with no project, the reference and title alone', async () => {

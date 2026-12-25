@@ -32373,7 +32373,7 @@
       "number": 1264,
       "name": "Review title bar: status pills become one icon, the details on hover",
       "type": "polish",
-      "status": "todo",
+      "status": "in_progress",
       "description": "From ATM-IN-74: the review's title bar shows its states as pills (\"needs info\", \"no one is listening\", ...), which take much of its room and say little at a glance.\n\n## Change\nOne icon in their place, its look the most pressing state; pointing at it (or focusing it) shows each state with its explanation. Read the same by a screen reader.\n\n## Tests\nThe review page's component tests and its e2e spec, changed to the icon; the screenshots at the sprint's end.",
       "priority": "P2",
       "labels": [
@@ -32387,7 +32387,7 @@
         "dashboard/src/lib"
       ],
       "created_at": "2026-12-24T20:41:38Z",
-      "updated_at": "2026-12-24T20:41:38Z",
+      "updated_at": "2026-12-25T02:57:41Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32399,7 +32399,17 @@
       ],
       "from": [
         "IN-74"
-      ]
+      ],
+      "started_at": "2026-12-25T02:57:41Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T02:57:41Z"
+      }
     },
     {
       "id": "01a2a9d1-17e8-725c-a0ba-128714b5318d",

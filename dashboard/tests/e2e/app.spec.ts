@@ -904,7 +904,7 @@ test.describe('the dashboard in the atm app', () => {
       await expect(page.locator('#panel-kanban')).toBeVisible();
       await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
       await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
-      await expect(page.locator('.review-status')).toHaveClass(new RegExp(`status-${from}`));
+      await expect(page.locator('#review-turn')).toHaveAttribute('data-status', from);
       tasksServer.setReview('CR-2', pageOf(to));
       const made = tasksServer.reviewChanges.length;
       if (decision === 'approve') await page.locator('#review-approve').click();
@@ -917,7 +917,7 @@ test.describe('the dashboard in the atm app', () => {
         await page.locator(`[data-decision="${decision}"]`).click();
       }
       await expect.poll(() => tasksServer.reviewChanges.length).toBeGreaterThan(made);
-      await expect(page.locator('.review-status')).toHaveClass(new RegExp(`status-${to}`));
+      await expect(page.locator('#review-turn')).toHaveAttribute('data-status', to);
       Object.assign(
         data.tasks.find((t) => t.id === 'T-004')!,
         { review_state: to },

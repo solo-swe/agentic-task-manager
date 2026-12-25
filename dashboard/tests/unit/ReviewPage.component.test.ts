@@ -339,7 +339,7 @@ describe('ReviewPage: the top bar', () => {
     const row = container.querySelector('.review-title-row') as HTMLElement;
     expect(row.querySelector('.review-bar #review-round')).not.toBeNull();
     expect(row.querySelector('.review-bar .review-title-task')).not.toBeNull();
-    expect(row.querySelector('#review-turn + .review-bar')).not.toBeNull();
+    expect(row.querySelector('.review-states + .review-bar')).not.toBeNull();
   });
 });
 

@@ -482,7 +482,7 @@ test.describe('the reviews tab', () => {
         tasksServer.setReview('CR-2', reviewPage({ review: header(2, from), chains }));
         await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
         await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
-        await expect(page.locator('.review-status')).toHaveClass(new RegExp(`status-${from}`));
+        await expect(page.locator('#review-turn')).toHaveAttribute('data-status', from);
         const depth = await page.evaluate(() => history.length);
         tasksServer.setReview('CR-2', reviewPage({ review: header(2, to), chains }));
         const made = tasksServer.reviewChanges.length;
@@ -496,7 +496,7 @@ test.describe('the reviews tab', () => {
           await page.locator(`[data-decision="${decision}"]`).click();
         }
         await expect.poll(() => tasksServer.reviewChanges.length).toBeGreaterThan(made);
-        await expect(page.locator('.review-status')).toHaveClass(new RegExp(`status-${to}`));
+        await expect(page.locator('#review-turn')).toHaveAttribute('data-status', to);
         expect(await page.evaluate(() => history.length), 'no entry added').toBe(depth);
         await page.goBack();
         await expect(page.locator('#kanban')).toBeVisible();
@@ -4289,7 +4289,7 @@ test.describe('a live review (ATM-576)', () => {
     await page.getByRole('button', { name: 'New live review' }).click();
     await expect.poll(() => shown(page)).toBe(reviewPath(tasksServer, '/live'));
     await expect(page.locator('.review-title')).toContainText('Live review (not saved)');
-    await expect(page.locator('#review-following')).toBeVisible();
+    await expect(page.locator('#review-states')).toHaveAttribute('data-state', 'review-following');
     expect(tasksServer.reviewChanges).toHaveLength(0);
     tasksServer.answerReviewChanges(201, { reference: 'CR-5', review: 'CR-5', comment: 'c1' });
     await page.getByRole('button', { name: 'Comment on the review' }).click();

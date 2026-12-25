@@ -5,6 +5,7 @@
   import Icon from '../ui/Icon.svelte';
   import { focusOnShow } from './focus';
   import { listeningNotice } from './listening';
+  import { reviewStates } from './states';
   import { turnOf } from './page';
   import type { ReviewPage } from '$generated/api';
   import { DECISIONS } from './types';
@@ -82,6 +83,19 @@
 
   const turn = $derived(turnOf(page));
   const notice = $derived(listeningNotice(page.listener, review.reference));
+  const states = $derived(
+    reviewStates({
+      turn,
+      status: review.status,
+      needsYou: page.needs_you,
+      following:
+        live && view.now
+          ? 'The working copy as it is being made, against its baseline; a comment follows its line'
+          : null,
+      notice,
+    }),
+  );
+  let statesOpen = $state(false);
   const pokeable = $derived(actionable && !!onpoke && review.author !== page.you);
   const closable = $derived(page.can.close.ok && !!onclose);
   const skippable = $derived(!!page.can.skip?.ok && !!onskip);
@@ -175,26 +189,38 @@
       {#if review.number}<span class="review-ref">{review.reference}</span>{/if}
       <span class="review-name">{review.number ? review.title : `${review.title} (not saved)`}</span>
     </h1>
-    <!-- Whose turn it is, in words (§1): where the review stands, nothing more -->
-    <span
-      class="review-status status-{review.status}"
-      id="review-turn"
-      data-status={review.status}
-      class:yours={page.needs_you}>{turn}</span
-    >
-    {#if live && view.now}<span
-        class="review-following"
-        id="review-following"
-        title="The working copy as it is being made, against its baseline; a comment follows its line"
-        >Following the working copy</span
-      >{/if}
-    {#if notice}<span
-        class="review-listening"
-        class:unheard={notice.kind === 'unheard'}
-        id="review-listening"
-        data-listening={notice.kind}
-        title={notice.title}>{notice.text}</span
-      >{/if}
+    <!-- Where the review stands (ATM-1264): one icon, the most pressing state's; pointed at or focused, each state
+         with what it means -->
+    <span class="review-states" class:open={statesOpen}>
+      <button
+        type="button"
+        class="review-states-button tone-{states[0].tone}"
+        id="review-states"
+        data-state={states[0].id}
+        aria-label="Where the review stands"
+        aria-describedby="review-states-list"
+        aria-expanded={statesOpen}
+        onclick={() => (statesOpen = !statesOpen)}
+        onkeydown={(e) => e.key === 'Escape' && (statesOpen = false)}
+        onblur={() => (statesOpen = false)}><Icon name={states[0].icon} size={16} /></button
+      >
+      <ul class="review-states-list" id="review-states-list" role="tooltip">
+        {#each states as state (state.id)}
+          <li class="review-state tone-{state.tone}">
+            <Icon name={state.icon} size={14} />
+            <span class="review-state-words"
+              ><span
+                class="review-state-text"
+                id={state.id}
+                data-status={state.id === 'review-turn' ? review.status : undefined}
+                data-listening={state.id === 'review-listening' ? notice?.kind : undefined}
+                class:yours={state.id === 'review-turn' && state.tone === 'yours'}>{state.text}</span
+              ><span class="review-state-why">{state.explanation}</span></span
+            >
+          </li>
+        {/each}
+      </ul>
+    </span>
     {@render info?.()}
     {@render updates?.()}
     {#if pokeable}
@@ -629,54 +655,77 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .review-status {
-    padding: var(--space-1) var(--space-5);
+  .review-states {
+    position: relative;
+    display: inline-flex;
+  }
+  .review-states-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-2);
+    border: 1px solid color-mix(in srgb, currentColor 50%, transparent);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    color: var(--text-muted);
+    cursor: default;
+  }
+  .review-states-list {
+    position: absolute;
+    top: calc(100% + var(--space-2));
+    left: 0;
+    z-index: 30;
+    display: none;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 260px;
+    margin: 0;
+    padding: var(--space-4) var(--space-5);
     border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    font-size: var(--text-xs);
-    font-weight: 600;
-    white-space: nowrap;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--overlay) 60%, transparent);
+    list-style: none;
+  }
+  .review-states:hover .review-states-list,
+  .review-states:focus-within .review-states-list,
+  .review-states.open .review-states-list {
+    display: flex;
+  }
+  .review-state {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
     color: var(--text-muted);
   }
-  .review-status.status-approved {
-    color: var(--green);
-    border-color: color-mix(in srgb, var(--green) 50%, transparent);
-    background: color-mix(in srgb, var(--green) 10%, transparent);
+  .review-state-words {
+    display: flex;
+    flex-direction: column;
   }
-  .review-status.status-changes_requested {
-    color: var(--red);
-    border-color: color-mix(in srgb, var(--red) 50%, transparent);
-    background: color-mix(in srgb, var(--red) 10%, transparent);
+  .review-state-text {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--text);
   }
-  .review-status.status-waiting,
-  .review-status.status-live {
-    color: var(--accent);
-    border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  .review-state-why {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
   }
-  /* The reader's turn: in the color the dashboard says *Needs you* in */
-  .review-status.yours {
+  /* The reader's turn in the color the dashboard says *Needs you* in; no one listening (ATM-1157) in a warning's */
+  .tone-yours {
     color: var(--purple);
-    border-color: color-mix(in srgb, var(--purple) 50%, transparent);
-    background: color-mix(in srgb, var(--purple) 10%, transparent);
   }
-  .review-following {
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-    white-space: nowrap;
-  }
-  /* No one listening (ATM-1157): nothing acts on the review until an agent takes it over */
-  .review-listening {
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-    white-space: nowrap;
-  }
-  .review-listening.unheard {
-    padding: var(--space-1) var(--space-5);
-    border-radius: var(--radius-pill);
-    font-weight: 600;
+  .tone-warning {
     color: var(--orange);
-    border: 1px solid color-mix(in srgb, var(--orange) 50%, transparent);
+  }
+  .tone-done {
+    color: var(--green);
+  }
+  .tone-changes {
+    color: var(--red);
+  }
+  .tone-active {
+    color: var(--accent);
   }
   /* The drafts a decision sends (ATM-612): counted on the button, said in its box */
   .review-pending {
