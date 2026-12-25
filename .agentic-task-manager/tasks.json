@@ -19565,7 +19565,7 @@
         "docs/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-24T23:36:00Z",
+      "updated_at": "2026-12-25T09:08:53Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19591,6 +19591,12 @@
           "at": "2026-12-24T23:36:00Z",
           "kind": "handoff",
           "text": "bench.mjs --stores is written (uncommitted). The run showed sidedb doing far too much work, so the numbers wait for docs/lean-commands-design.md (ATM-1280 to ATM-1301). ATM-1301 takes them.",
+          "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-25T09:08:53Z",
+          "kind": "note",
+          "text": "The 1,000 and 10,000 rows are in docs/sidedb-benchmark.md (ATM-1301). The 50,000 row waits on SDB-IN-19: sidedb refuses a conversion that large.",
           "by": "claude:1e915263"
         }
       ],
@@ -34494,7 +34500,7 @@
       "number": 1301,
       "name": "Lean commands r: the sidedb benchmark's numbers in docs",
       "type": "docs",
-      "status": "in_progress",
+      "status": "todo",
       "description": "Once task o is done: `bench.mjs --stores` at 1,000, 10,000 and 50,000 tasks on a release atm, its numbers in `docs/` for ATM-1090, then ATM-1073's analysis on them.",
       "priority": "P2",
       "labels": [
@@ -34510,7 +34516,7 @@
         "docs/"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T09:03:15Z",
+      "updated_at": "2026-12-25T09:08:53Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34520,16 +34526,22 @@
           "from": "2026-12-24T23:35:47Z"
         }
       ],
-      "started_at": "2026-12-25T09:03:15Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T09:03:15Z"
-      }
+      "commit": "efbc94f44350bec657f20dedf292425cffca0f07",
+      "attempts": [
+        {
+          "from": "2026-12-25T09:03:15Z",
+          "to": "2026-12-25T09:08:53Z",
+          "by": "claude:1e915263"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-25T09:08:53Z",
+          "kind": "handoff",
+          "text": "docs/sidedb-benchmark.md has the 1,000 and 10,000 rows from a release atm. 50,000 fails: sidedb 0.7.0 refuses the conversion with too many SQL variables, filed as SDB-IN-19. Left: once a fix is out, run cargo make bench-stores again, fill in the 50,000 row, then ATM-1073 can use the numbers.",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a2aaba-3c17-7452-9837-0f779591e0bf",
