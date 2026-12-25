@@ -97,22 +97,41 @@ export async function menuDefinition(): Promise<MenuDef[]> {
   }
 }
 
-/** A shortcut as the menu shows it on Windows and Linux: `CmdOrCtrl+Digit1` is `Ctrl+1` */
-export function shortcutLabel(accelerator: string | null): string {
+const KEY_NAMES: Record<string, string> = {
+  Comma: ',',
+  Slash: '/',
+  BracketLeft: '[',
+  BracketRight: ']',
+  ArrowLeft: '←',
+  ArrowRight: '→',
+};
+
+const MAC_MODIFIERS: Record<string, string> = {
+  Ctrl: '⌃',
+  Control: '⌃',
+  Alt: '⌥',
+  Option: '⌥',
+  Shift: '⇧',
+  CmdOrCtrl: '⌘',
+  CommandOrControl: '⌘',
+  Cmd: '⌘',
+  Command: '⌘',
+  Super: '⌘',
+};
+
+const MAC_ORDER = ['⌃', '⌥', '⇧', '⌘'];
+
+const keyName = (part: string) => KEY_NAMES[part] ?? part.replace(/^Digit/, '');
+
+/** A shortcut as the menu shows it: on Windows and Linux `CmdOrCtrl+Digit1` is `Ctrl+1`; on a Mac its modifiers are
+ * symbols in the Mac's order, `Shift+CmdOrCtrl+O` is `⇧⌘O` */
+export function shortcutLabel(accelerator: string | null, mac = false): string {
   if (!accelerator) return '';
-  const keys: Record<string, string> = {
-    CmdOrCtrl: 'Ctrl',
-    Comma: ',',
-    Slash: '/',
-    BracketLeft: '[',
-    BracketRight: ']',
-    ArrowLeft: '←',
-    ArrowRight: '→',
-  };
-  return accelerator
-    .split('+')
-    .map((part) => keys[part] ?? part.replace(/^Digit/, ''))
-    .join('+');
+  const parts = accelerator.split('+');
+  if (!mac) return parts.map((part) => (part === 'CmdOrCtrl' ? 'Ctrl' : keyName(part))).join('+');
+  const key = keyName(parts.pop() ?? '');
+  const modifiers = parts.map((part) => MAC_MODIFIERS[part] ?? part);
+  return [...MAC_ORDER.filter((m) => modifiers.includes(m)), key].join('');
 }
 
 /** Listen for the menu's actions, `run` each one */

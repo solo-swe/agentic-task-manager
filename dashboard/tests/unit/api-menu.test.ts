@@ -39,6 +39,22 @@ describe('the app’s menus', () => {
     expect(shortcutLabel('')).toBe('');
   });
 
+  it.each([
+    ['CmdOrCtrl+W', '⌘W'],
+    ['Shift+CmdOrCtrl+O', '⇧⌘O'],
+    ['CmdOrCtrl+Shift+T', '⇧⌘T'],
+    ['Alt+CmdOrCtrl+Digit2', '⌥⌘2'],
+    ['Ctrl+CmdOrCtrl+S', '⌃⌘S'],
+    ['Ctrl+Shift+Tab', '⌃⇧Tab'],
+    ['CmdOrCtrl+Shift+Slash', '⇧⌘/'],
+    ['CmdOrCtrl+Comma', '⌘,'],
+    ['CmdOrCtrl+BracketLeft', '⌘['],
+    ['Option+Command+F', '⌥⌘F'],
+    ['F1', 'F1'],
+  ])('on a Mac, %s is %s: symbols in the Mac’s order', (accelerator, shown) => {
+    expect(shortcutLabel(accelerator, true)).toBe(shown);
+  });
+
   it('asks the app for its menus, none when it can’t say', async () => {
     mockIPC((command) => (command === 'menu' ? [{ label: 'View', windows: false, entries: [] }] : null));
     expect(await menuDefinition()).toEqual([{ label: 'View', windows: false, entries: [] }]);

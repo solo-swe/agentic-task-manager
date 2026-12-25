@@ -130,6 +130,50 @@ And:
 - **Reopen a closed tab** with ⇧⌘T (File ▸ Reopen Closed Tab): the last one closed comes back where it was, with its
   history; again for the one before.
 
+### Keys
+
+**?** lists these anywhere a box you type in doesn't have the focus: the app's keys, then the page's own. On Windows
+and Linux Ctrl takes ⌘'s place and Ctrl+Shift ⌥⌘'s, and the menus show each key as it is there. In a browser the
+browser keeps ⌘1 to ⌘9, ⌘W and the other tab keys; the page has its tabs' keys, **q** and **?**.
+
+| Keys | Does |
+|---|---|
+| ⌘1 to ⌘8, ⌘9 | The sidebar’s entries in order; the last one |
+| Hold ⌘ | The sidebar’s numbers |
+| ⌥⌘1 to ⌥⌘9 | The project’s tabs in their order |
+| Hold ⌥⌘ | The tab bar’s numbers |
+| ⌘, | Settings |
+| ⌘Q | Quit Agentic Task Manager |
+| ⌘N | New Window |
+| ⌘W | Close Tab |
+| ⇧⌘T | Reopen Closed Tab |
+| ⌥⌘C | Copy Link to This Page |
+| ⌘F | Find |
+| ⌃⌘S | Show Sidebar |
+| ⌥⌘F | Show Filters |
+| ⌘R | Reload |
+| ⌘[ | Back |
+| ⌘] | Forward |
+| ⇧⌘O | Projects Overview |
+| ⌃Tab | Next Tab |
+| ⌃⇧Tab | Previous Tab |
+| ⇧⌘/ | Agentic Task Manager Help |
+| q | Add to the inbox |
+| ? | This list |
+
+On a code review:
+
+| Keys | Does |
+|---|---|
+| n, p | The next and previous change |
+| c, Shift+C | The next and previous thread |
+| ], [ | The next and previous file |
+| v | The file at the top viewed |
+| ⌘F | Find in the review |
+| ⌘B | The files sidebar, open or closed |
+| ⌘⌥B | The threads sidebar, open or closed |
+| ⌘+, ⌘−, ⌘0 | Zoom in, out, and back to 100% |
+
 ## The top bar
 
 - **Progress** — the share of tasks done. Click it for the split by status, sprint and type.

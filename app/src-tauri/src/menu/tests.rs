@@ -376,6 +376,63 @@ fn the_platforms_own_shortcuts() {
     );
 }
 
+fn as_on_a_mac(accelerator: &str) -> String {
+    let mut parts: Vec<&str> = accelerator.split('+').collect();
+    let key = parts.pop().unwrap_or_default();
+    let key = match key {
+        "Comma" => ",",
+        "Slash" => "/",
+        "BracketLeft" => "[",
+        "BracketRight" => "]",
+        other => other.strip_prefix("Digit").unwrap_or(other),
+    };
+    let held: Vec<&str> = parts
+        .iter()
+        .map(|part| match *part {
+            "Ctrl" => "⌃",
+            "Alt" => "⌥",
+            "Shift" => "⇧",
+            _ => "⌘",
+        })
+        .collect();
+    ["⌃", "⌥", "⇧", "⌘"]
+        .into_iter()
+        .filter(|symbol| held.contains(symbol))
+        .chain([key])
+        .collect()
+}
+
+fn shortcut_rows(entries: &[MenuEntry], out: &mut Vec<String>) {
+    for entry in entries {
+        match entry {
+            MenuEntry::Item {
+                action,
+                label,
+                accelerator: Some(accelerator),
+                ..
+            } if !matches!(action, MenuAction::View(_)) => out.push(format!(
+                "| {} | {} |",
+                as_on_a_mac(accelerator),
+                label.trim_end_matches('…')
+            )),
+            MenuEntry::Submenu { entries, .. } => shortcut_rows(entries, out),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn helps_keys_table_lists_every_shortcut_of_the_mac_menus() {
+    let help = include_str!("../../../../docs/help.md");
+    let mut rows = Vec::new();
+    for def in definition(Platform::Mac, &with_workspaces(), &Places::default()) {
+        shortcut_rows(&def.entries, &mut rows);
+    }
+    let missing: Vec<&String> = rows.iter().filter(|row| !help.contains(*row)).collect();
+    assert_eq!(missing, Vec::<&String>::new());
+    assert!(rows.len() > 10, "{rows:?}");
+}
+
 fn walk(entries: &[MenuEntry], out: &mut Vec<MenuAction>) {
     for entry in entries {
         match entry {

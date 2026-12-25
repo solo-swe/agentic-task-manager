@@ -2615,6 +2615,37 @@ test.describe('the dashboard in the atm app', () => {
     await page.keyboard.up('Alt');
   });
 
+  test('? lists the keys: the app’s own, then the menus’ as the app has them; not while typing in a box (ATM-1322)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    await page.goto('/');
+    await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
+    const list = page.locator('#keys-panel');
+    await page.keyboard.press('Shift+Slash');
+    await expect(list).toBeVisible();
+    const rows = list.locator('#keys-app tr');
+    await expect(rows.first()).toContainText('Ctrl+1 to Ctrl+8');
+    await expect(list.getByRole('row', { name: /Reload/ })).toContainText('Ctrl+R');
+    await expect(rows.last()).toContainText('This list');
+    await expect(list.locator('#keys-page')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(list).toBeHidden();
+    await page.locator('#task-search').click();
+    await page.keyboard.press('Shift+Slash');
+    await expect(page.locator('#task-search')).toHaveValue('?');
+    await expect(list).toBeHidden();
+  });
+
+  test('in a browser, ? lists the keys the browser leaves the page (ATM-1322)', async ({ page, tasksServer }) => {
+    await openDashboard(page, tasksServer, 'standard');
+    await page.keyboard.press('Shift+Slash');
+    await expect(page.locator('#keys-app tr')).toHaveCount(4);
+    await expect(page.locator('#keys-panel h4')).toHaveText(['On every page']);
+  });
+
   test('in a browser, Ctrl+Shift held shows the tab bar’s numbers and Ctrl+Shift and a number selects a tab; Ctrl held shows nothing (ATM-1321)', async ({
     page,
     tasksServer,

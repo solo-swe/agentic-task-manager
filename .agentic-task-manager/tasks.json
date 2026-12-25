@@ -35805,7 +35805,7 @@
       "number": 1322,
       "name": "Shortcuts 4: one list of the keys, on ? and in Help",
       "type": "feature",
-      "status": "todo",
+      "status": "in_progress",
       "description": "[The design](docs/keyboard-shortcuts-design.md) §3.6.\n\n`?`, outside a field, opens this page's keys: the app's first, then the page's own (the review page's list becomes the second part). Help's sidebar-and-tabs section gets a Keys section generated from the same source (`pageKeys` and the menu's definition), with a check that keeps them in step.",
       "priority": "P2",
       "labels": [
@@ -35823,7 +35823,7 @@
         "docs/help.md"
       ],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T09:51:14Z",
+      "updated_at": "2026-12-25T19:40:19Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35835,7 +35835,17 @@
       ],
       "components": [
         "dashboard"
-      ]
+      ],
+      "started_at": "2026-12-25T19:40:19Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T19:40:19Z"
+      }
     },
     {
       "id": "01a2ac97-e713-73f3-b370-4582e5a2ced6",

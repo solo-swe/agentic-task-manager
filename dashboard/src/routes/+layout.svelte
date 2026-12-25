@@ -19,7 +19,10 @@
   import { afterNavigate, beforeNavigate, goto, replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import App from '../App.svelte';
-  import { addressOf, legacyParams } from '../lib/address';
+  import { addressOf, legacyParams, reviewOf } from '../lib/address';
+  import { isKeysKey } from '../lib/app-keys';
+  import KeysDialog from '../lib/dialogs/KeysDialog.svelte';
+  import { pageKeys } from '../lib/reviews/keys';
   import { watchChanges } from '../lib/api/changes';
   import { machineLinks } from '../lib/machines/links.svelte';
   import { inApp } from '../lib/api/http';
@@ -101,6 +104,18 @@
     if (!tab || !dashboard.onProject) return;
     e.preventDefault();
     runMenuAction({ kind: 'view', id: tab }, dashboard, undefined, tabs);
+  }
+
+  let keysOpen = $state(false);
+  const reviewing = $derived(dashboard.route.page === 'project' && !!reviewOf(addressOf(page.url)).review);
+
+  function onkeydown(e: KeyboardEvent) {
+    if (isKeysKey(e) && !e.defaultPrevented) {
+      e.preventDefault();
+      keysOpen = true;
+      return;
+    }
+    selectNumbered(e);
   }
 
   function selectNumbered(e: KeyboardEvent) {
@@ -265,12 +280,20 @@
   onclickcapture={openInNewTab}
   onauxclickcapture={openInNewTab}
   onmouseup={mouseBackForward}
-  onkeydown={selectNumbered}
+  {onkeydown}
 />
 
 {#if drawn}
   <App />
   <!-- atm's right-click menus, the app only (ATM-699): the browser keeps its own -->
   {#if inApp}<AppContextMenu />{/if}
+  <KeysDialog
+    open={keysOpen}
+    mac={heldHints.mac}
+    {inApp}
+    pageRows={reviewing ? pageKeys(heldHints.mac) : []}
+    pageName="On a code review"
+    onclose={() => (keysOpen = false)}
+  />
 {/if}
 {@render children()}

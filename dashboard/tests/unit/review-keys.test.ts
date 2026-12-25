@@ -23,14 +23,16 @@ describe('a key on the Diffs tab', () => {
     [']', 'next-file'],
     ['[', 'previous-file'],
     ['v', 'viewed'],
-    ['?', 'keys'],
   ] as const)('%s is %s', (key, action) => {
     expect(diffKey(press(key))).toBe(action);
   });
 
-  it.each(['N', 'P', 'x', 'Enter', 'Escape', ' ', 'toString', 'constructor'])('%s is none of the page’s', (key) => {
-    expect(diffKey(press(key))).toBeNull();
-  });
+  it.each(['N', 'P', 'x', 'Enter', 'Escape', ' ', '?', 'toString', 'constructor'])(
+    '%s is none of the page’s',
+    (key) => {
+      expect(diffKey(press(key))).toBeNull();
+    },
+  );
 
   it.each([{ metaKey: true }, { ctrlKey: true }, { altKey: true }])(
     'is the page’s only without a modifier: %o',
@@ -48,26 +50,10 @@ describe('a key on the Diffs tab', () => {
   });
 });
 
-describe('the keys as ? lists them (ATM-1142)', () => {
-  it('names ⌘ and ⌥ on a Mac, Ctrl and Alt elsewhere; every key of the page is in it, ? too', () => {
+describe('the review page’s keys as ? lists them (ATM-1142, ATM-1322)', () => {
+  it('names ⌘ and ⌥ on a Mac, Ctrl and Alt elsewhere; every key of the page is in it, those of every page in the app’s part', () => {
     const keysOf = (mac: boolean) => pageKeys(mac).flatMap((row) => row.keys);
-    expect(keysOf(true)).toEqual([
-      'n',
-      'p',
-      'c',
-      'Shift+C',
-      ']',
-      '[',
-      'v',
-      '⌘F',
-      '⌘B',
-      '⌘⌥B',
-      '⌘+',
-      '⌘−',
-      '⌘0',
-      'q',
-      '?',
-    ]);
+    expect(keysOf(true)).toEqual(['n', 'p', 'c', 'Shift+C', ']', '[', 'v', '⌘F', '⌘B', '⌘⌥B', '⌘+', '⌘−', '⌘0']);
     expect(keysOf(false)).toEqual(expect.arrayContaining(['Ctrl+F', 'Ctrl+B', 'Ctrl+Alt+B', 'Ctrl+0']));
     expect(keysOf(false).some((k) => k.includes('⌘') || k.includes('⌥'))).toBe(false);
   });

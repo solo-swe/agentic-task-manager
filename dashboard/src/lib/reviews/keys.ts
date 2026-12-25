@@ -1,13 +1,6 @@
-/** What a key on the Diffs tab does; `keys`, the list of them (ATM-1142) */
+/** What a key on the Diffs tab does (ATM-1142) */
 export type DiffKey =
-  | 'next-change'
-  | 'previous-change'
-  | 'next-comment'
-  | 'previous-comment'
-  | 'next-file'
-  | 'previous-file'
-  | 'viewed'
-  | 'keys';
+  'next-change' | 'previous-change' | 'next-comment' | 'previous-comment' | 'next-file' | 'previous-file' | 'viewed';
 
 const DIFF_KEYS: Record<string, DiffKey> = {
   n: 'next-change',
@@ -17,16 +10,15 @@ const DIFF_KEYS: Record<string, DiffKey> = {
   ']': 'next-file',
   '[': 'previous-file',
   v: 'viewed',
-  '?': 'keys',
 };
 
-/** One row of the page's keys as `?` lists them (§11): the keys, as written for this machine, and what they do */
+/** One row of the keys as `?` lists them (§11): the keys, as written for this machine, and what they do */
 export interface KeyRow {
   keys: readonly string[];
   does: string;
 }
 
-/** The page's keys (§11), ⌘ written as Ctrl where the machine isn't a Mac */
+/** The review page's own keys (§11), the second part of `?`'s list; ⌘ written as Ctrl where the machine isn't a Mac */
 export function pageKeys(mac: boolean): readonly KeyRow[] {
   const cmd = mac ? '⌘' : 'Ctrl+';
   const alt = mac ? '⌥' : 'Alt+';
@@ -39,8 +31,6 @@ export function pageKeys(mac: boolean): readonly KeyRow[] {
     { keys: [`${cmd}B`], does: 'The files sidebar, open or closed' },
     { keys: [`${cmd}${alt}B`], does: 'The threads sidebar, open or closed' },
     { keys: [`${cmd}+`, `${cmd}−`, `${cmd}0`], does: 'Zoom in, out, and back to 100%' },
-    { keys: ['q'], does: 'Add to the inbox, on any page' },
-    { keys: ['?'], does: 'This list' },
   ];
 }
 

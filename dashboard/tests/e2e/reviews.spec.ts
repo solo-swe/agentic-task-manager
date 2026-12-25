@@ -285,7 +285,7 @@ test.describe('the reviews tab', () => {
       '2 waiting for you: a decision, a round, or an answer to read',
     );
     await expect(tab).toHaveAccessibleName(
-      'Code Reviews, 2 waiting for you: a decision, a round, or an answer to read',
+      /^Code Reviews, 2 waiting for you: a decision, a round, or an answer to read, Ctrl\+Shift\+\d$/,
     );
     tasksServer.setReviews({
       reviews: [
@@ -310,7 +310,7 @@ test.describe('the reviews tab', () => {
     await page.reload();
     await expect(page.locator('.review-row')).toHaveCount(2);
     await expect(page.locator('#reviews-waiting')).toHaveCount(0);
-    await expect(tab).toHaveAccessibleName('Code Reviews');
+    await expect(tab).toHaveAccessibleName(/^Code Reviews, Ctrl\+Shift\+\d$/);
   });
 
   test('the list in groups: waiting for your review first, how long it has waited; a filter lists them plainly', async ({
@@ -1758,11 +1758,14 @@ test.describe('a review’s page', () => {
   }) => {
     await openReviews(page, tasksServer, 'CR-2');
     await expect(card(page, 'src/a.rs')).toBeVisible();
-    const list = page.locator('#review-keys-panel');
+    const list = page.locator('#keys-panel');
     await page.keyboard.press('Shift+Slash');
     await expect(list).toBeVisible();
-    await expect(list.locator('tr')).toHaveCount(10);
-    await expect(list.getByRole('row', { name: /The threads sidebar/ })).toContainText('Ctrl+Alt+B');
+    await expect(list.locator('#keys-page tr')).toHaveCount(8);
+    await expect(list.locator('#keys-page').getByRole('row', { name: /The threads sidebar/ })).toContainText(
+      'Ctrl+Alt+B',
+    );
+    await expect(list.locator('#keys-app').getByRole('row', { name: /This list/ })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(list).toBeHidden();
     await page.getByRole('button', { name: 'Comment on the review' }).click();

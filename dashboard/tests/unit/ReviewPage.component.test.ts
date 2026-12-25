@@ -280,22 +280,6 @@ describe('ReviewPage: the top bar', () => {
     }
   });
 
-  it('? opens the list of keys, Escape or Close closes it; a ? typed in a box is only text', async () => {
-    const { container } = show();
-    const list = () => document.querySelector('#review-keys-overlay.open');
-    const box = document.createElement('textarea');
-    container.append(box);
-    await fireEvent.keyDown(box, { key: '?' });
-    expect(list()).toBeNull();
-    await fireEvent.keyDown(window, { key: '?' });
-    expect(list()).not.toBeNull();
-    const rows = [...document.querySelectorAll('#review-keys-panel tr')].map((r) => r.textContent ?? '');
-    expect(rows).toHaveLength(10);
-    expect(rows[0]).toContain('The next and previous change');
-    await fireEvent.click(within(document.querySelector('#review-keys-panel')!).getByRole('button', { name: 'Close' }));
-    expect(list()).toBeNull();
-  });
-
   it('⌘B closes and opens the files, ⌘⌥B the threads; kept for this review when it opens again, not for another', async () => {
     const first = show();
     const shown = (c: HTMLElement) => [

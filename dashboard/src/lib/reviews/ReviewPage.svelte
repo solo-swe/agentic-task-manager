@@ -45,7 +45,6 @@
   import { foldsFor } from './thread-folds.svelte';
   import { TOAST_MS, type UpdatesNotice } from './updates';
   import { fly } from 'svelte/transition';
-  import ReviewKeys from './ReviewKeys.svelte';
   import type { ReviewPage, ViewFile } from '$generated/api';
   import type { Chain, LineSelection, PlacedChain } from './types';
 
@@ -582,10 +581,7 @@
       const top = files.find((f) => f.path === (atFile ?? files[0]?.path));
       if (top) toggleViewed(top);
     },
-    keys: () => (keysOpen = true),
   };
-  let keysOpen = $state(false);
-  const mac = /Mac|iPhone|iPad/.test(globalThis.navigator?.userAgent ?? '');
 
   let split = $state<HTMLElement>();
   const pageWidth = () => split?.clientWidth || window.innerWidth;
@@ -987,7 +983,6 @@
       </ReviewOverview>
     </aside>
   </div>
-  <ReviewKeys open={keysOpen} {mac} onclose={() => (keysOpen = false)} />
 
   <!-- Others' updates held (ATM-1140, §7; CR-494 c3): an icon beside the poke, counting them, that shakes as more come
        and shows them when pressed; under it a toast says what came, for a few seconds or until clicked -->
