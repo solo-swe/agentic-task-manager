@@ -164,6 +164,44 @@ pub(crate) fn change_holding<T>(
     })
 }
 
+pub(crate) fn change_named<T>(
+    project: &mut Project,
+    named: &[TaskId],
+    rule: impl FnMut(&mut ChangeData) -> Result<T>,
+) -> Result<T> {
+    change_scoped(
+        project,
+        |project| scope::TaskScope::read(project, named, &project.local_record().read()),
+        rule,
+    )
+}
+
+pub(crate) fn change_every_task<T>(
+    project: &mut Project,
+    rule: impl FnMut(&mut ChangeData) -> Result<T>,
+) -> Result<T> {
+    change_scoped(project, scope::TaskScope::every_task, rule)
+}
+
+fn change_scoped<T>(
+    project: &mut Project,
+    read: impl Fn(&Project) -> Result<scope::TaskScope>,
+    mut rule: impl FnMut(&mut ChangeData) -> Result<T>,
+) -> Result<T> {
+    let (out, deferred) = retried(|| {
+        let scope = read(project)?;
+        project.write_changes(|coordination| {
+            let mut work = scope.change_data(std::mem::take(coordination));
+            let ruled = rule(&mut work);
+            *coordination = std::mem::take(&mut work.coordination);
+            let out = ruled?;
+            let changes = scope.changes_making(&work.record, &scope.every_held_task(), &[]);
+            Ok((changes, (out, work.take_deferred())))
+        })
+    })?;
+    deferred.map_or(Ok(out), Err)
+}
+
 const TRIES: u32 = 50;
 
 pub(crate) fn retried<T>(mut attempt: impl FnMut() -> Result<T>) -> Result<T> {

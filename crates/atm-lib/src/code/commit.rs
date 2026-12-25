@@ -2,10 +2,9 @@ use atm_common::project_info::{DEFAULT_COMMIT_TEMPLATE, TrailerRule, Workflow};
 use atm_common::{
     Claim, CommitSha, Error, ProjectPath, Result, TASK_DIR, TASKS_FILE, Task, TaskId,
 };
-use atm_db::working::ChangeData;
 use atm_vcs::Vcs;
 
-use crate::lookup::{no_task, task_at};
+use crate::lookup::no_task;
 use crate::project::Project;
 
 pub(super) fn needs_git(vcs: Option<&Vcs>) -> Result<&Vcs> {
@@ -47,13 +46,13 @@ pub(super) fn record_on_task(
 ) -> Result<Task> {
     let actor = project.actor().cloned();
     let stamp = project.now();
-    project.change(|work: &mut ChangeData| {
-        let at = task_at(work, task_id)?;
-        let task = &mut work.tasks()[at];
-        task.record_commit(sha);
-        task.touch(actor.as_ref(), stamp);
-        Ok(task.clone())
-    })
+    project
+        .change_task(task_id, |task| {
+            task.record_commit(sha);
+            task.touch(actor.as_ref(), stamp);
+            Ok(task.clone())
+        })?
+        .ok_or_else(|| no_task(task_id, false))
 }
 
 /// The files named relative to `cwd`, relative to the repository instead (what [`commit_task`] takes), checked as a

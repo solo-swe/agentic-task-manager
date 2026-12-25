@@ -52,7 +52,8 @@ pub fn renew_lease(project: &mut Project, id: &TaskId, expire: bool) -> Result<C
     let agent = project.actor().cloned();
     let agent = agent.as_ref();
     let now = project.now();
-    let outcome = project.change(|work: &mut ChangeData| {
+    let named = [id.clone()];
+    let outcome = crate::changes::change_named(project, &named, |work: &mut ChangeData| {
         if !expire {
             if !work
                 .coordination
@@ -143,8 +144,15 @@ pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Claim>> {
     let agent = agent.as_ref();
     let now = project.now();
     let due_now = |task: &Task| beat_due(task, agent, now, HeartbeatSource::Command);
-    let beats = match active_tasks(project) {
-        Some(tasks) => tasks.iter().any(due_now),
+    let beating: Option<Vec<TaskId>> = active_tasks(project).map(|tasks| {
+        tasks
+            .iter()
+            .filter(|task| due_now(task))
+            .filter_map(|task| task.id().cloned())
+            .collect()
+    });
+    let beats = match &beating {
+        Some(ids) => !ids.is_empty(),
         None => project
             .store()
             .list_tasks()
@@ -153,13 +161,17 @@ pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Claim>> {
     if !beats && due(&project.local_record().read(), agent, now).is_empty() {
         return Ok(Vec::new());
     }
-    project.change(|work: &mut ChangeData| {
+    let rule = |work: &mut ChangeData| {
         beat(work, agent, now, HeartbeatSource::Command);
         Ok(due(&work.coordination, agent, now)
             .into_iter()
             .filter_map(|task| renew(&mut work.coordination, &task, &work.record, now))
             .collect())
-    })
+    };
+    match beating {
+        Some(ids) => crate::changes::change_named(project, &ids, rule),
+        None => crate::changes::change_every_task(project, rule),
+    }
 }
 
 pub(crate) fn active_tasks(project: &Project) -> Option<Vec<Task>> {
@@ -192,7 +204,7 @@ pub struct LiveClaims {
 /// A store error.
 pub fn expire_claims(project: &mut Project) -> Result<LiveClaims> {
     let now = project.now();
-    project.change(|work: &mut ChangeData| {
+    crate::changes::change_named(project, &[], |work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let expired = expire(work, &vocab, now);
         let mut live = work.coordination.claims();

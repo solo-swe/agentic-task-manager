@@ -77,13 +77,28 @@ impl<'a> ListeningHeartbeat<'a> {
             return;
         };
         let me = Some(self.me);
-        let due = now_open.store().list_tasks().is_ok_and(|tasks| {
-            tasks
-                .iter()
-                .any(|task| crate::claims::beat_due(task, me, now, from) || ended(task, me, from))
-        });
-        if due {
-            let _ = now_open.change(|work| {
+        let due_now = |task: &atm_common::Task| {
+            crate::claims::beat_due(task, me, now, from) || ended(task, me, from)
+        };
+        let due: Vec<atm_common::TaskId> = match crate::claims::active_tasks(&now_open) {
+            Some(tasks) => tasks
+                .into_iter()
+                .filter(due_now)
+                .filter_map(|t| t.id().cloned())
+                .collect(),
+            None => now_open.store().list_tasks().map_or_else(
+                |_| Vec::new(),
+                |tasks| {
+                    tasks
+                        .into_iter()
+                        .filter(|t| due_now(t))
+                        .filter_map(|t| t.id().cloned())
+                        .collect()
+                },
+            ),
+        };
+        if !due.is_empty() {
+            let _ = crate::changes::change_named(&mut now_open, &due, |work| {
                 for task in work.record.tasks_mut() {
                     if crate::claims::beat_due(task, me, now, from) || ended(task, me, from) {
                         task.beat(Heartbeat::new(now, from));

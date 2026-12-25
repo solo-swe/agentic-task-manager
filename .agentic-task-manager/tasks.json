@@ -34997,7 +34997,7 @@
       "number": 1312,
       "name": "Lean commands i1: claims, commits, PRs and review links on change sets",
       "type": "refactor",
-      "status": "todo",
+      "status": "in_progress",
       "description": "Move the per-task rules still on the whole-record `Project::change` to change sets (ADR-021): `claims.rs` (take, release, renew), `code/commit.rs`, `code/pull_requests.rs` (both), `reviews/linking.rs` and the lease in `review_listen/lease.rs`. Each reads the tasks it names (`read_task`, `tasks_holding`) and returns updates; the local record goes through `write_changes`.\n\n## Tests\nEach rule's unit tests give it items and check the updates it returns, and that a refusal writes nothing; the CLI suite still passes.",
       "priority": "P1",
       "labels": [
@@ -35014,7 +35014,7 @@
         "crates/atm-lib/src/review_listen/lease.rs"
       ],
       "created_at": "2026-12-25T07:32:11Z",
-      "updated_at": "2026-12-25T07:32:11Z",
+      "updated_at": "2026-12-25T07:32:17Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35023,7 +35023,17 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-25T07:32:11Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T07:32:17Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T07:32:17Z"
+      }
     },
     {
       "id": "01a2ac1d-4fdb-76f5-9b67-ee55762773f3",

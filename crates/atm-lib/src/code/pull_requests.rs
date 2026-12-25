@@ -35,7 +35,7 @@ pub fn record_pr(
     }
     let actor = project.actor().cloned();
     let stamp = project.now();
-    project.change(|work: &mut ChangeData| {
+    crate::changes::change_named(project, ids, |work: &mut ChangeData| {
         let found = ids
             .iter()
             .map(|id| task_at(work, id))
@@ -140,7 +140,7 @@ fn release_with_merge(
 pub fn record_merge(project: &mut Project, pr: i64, at: Option<Instant>) -> Result<MergeRecord> {
     let actor = project.actor().cloned();
     let stamp = project.now();
-    project.change(|work: &mut ChangeData| {
+    crate::changes::change_every_task(project, |work: &mut ChangeData| {
         let in_pr: Vec<usize> = work
             .record
             .tasks()
