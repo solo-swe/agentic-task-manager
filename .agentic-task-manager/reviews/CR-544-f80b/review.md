@@ -3,13 +3,13 @@ format = 2
 id = "01a2aeb7-b859-7679-88b7-11e6f8acf80b"
 number = 544
 title = "Shortcuts 3: the numbers shown while Cmd or Ctrl is held"
-status = "open"
+status = "approved"
 covers = ["ATM-1321"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "4bab1884383a3058f7d1de1f66e033ee72409622"
 created = 2026-12-25T19:40:05Z
-updated = 2026-12-25T19:40:05Z
+updated = 2026-12-25T20:15:34Z
 +++
 
 Shortcuts 3 (docs/keyboard-shortcuts-design.md §3.5 and §3.7): the numbers shown while ⌘ or Ctrl is held.
