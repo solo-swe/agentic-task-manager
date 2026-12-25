@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use atm_common::{
     ByteCount, CoordinationRecord, ProjectRecord, Result, Source, Task, TaskId, TaskReference,
 };
@@ -38,6 +40,16 @@ fn add(tasks: &mut Vec<Task>, more: Vec<Task>) {
             tasks.push(task);
         }
     }
+}
+
+fn dependencies_unseen(tasks: &[Task], seen: &mut HashSet<TaskId>) -> Vec<TaskId> {
+    tasks
+        .iter()
+        .flat_map(Task::dependencies)
+        .filter_map(task_of)
+        .filter(|id| seen.insert((*id).clone()))
+        .cloned()
+        .collect()
 }
 
 fn missing(tasks: &[Task], ids: impl IntoIterator<Item = TaskId>) -> Vec<TaskId> {
@@ -114,27 +126,16 @@ impl TaskScope {
             return Ok(self);
         }
         let store = project.store();
-        let mut tried: Vec<TaskId> = Vec::new();
-        loop {
-            let held = self.record.tasks();
-            let wanted: Vec<TaskId> = missing(
-                held,
-                held.iter()
-                    .flat_map(Task::dependencies)
-                    .filter_map(task_of)
-                    .filter(|id| !tried.contains(id))
-                    .cloned()
-                    .collect::<Vec<_>>(),
-            );
-            if wanted.is_empty() {
-                return Ok(self);
-            }
-            tried.extend(wanted.iter().cloned());
+        let mut tasks = self.record.tasks().to_vec();
+        let mut seen: HashSet<TaskId> = tasks.iter().filter_map(Task::id).cloned().collect();
+        let mut wanted = dependencies_unseen(&tasks, &mut seen);
+        while !wanted.is_empty() {
             let found = store.read_tasks(&wanted).transpose()?.unwrap_or_default();
-            let mut tasks = self.record.tasks().to_vec();
-            add(&mut tasks, found);
-            self.record = self.record.with_tasks(tasks);
+            wanted = dependencies_unseen(&found, &mut seen);
+            tasks.extend(found);
         }
+        self.record = self.record.with_tasks(tasks);
+        Ok(self)
     }
 
     pub(crate) fn with_highest_numbered(mut self, project: &Project) -> Result<Self> {

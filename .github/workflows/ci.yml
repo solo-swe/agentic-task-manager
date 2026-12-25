@@ -358,6 +358,10 @@ jobs:
       - name: Benchmark atm
         if: runner.os == 'Linux'
         run: node tests/scripts/bench.mjs --cli --check
+      # Each command on 10,000 tasks on both stores, under generous budgets (docs/lean-commands-design.md §3.9)
+      - name: Benchmark the stores
+        if: runner.os == 'Linux'
+        run: node tests/scripts/bench.mjs --stores --sizes 10000 --check
       # This repository's tasks and reviews converted to sidedb and back, nothing lost (ATM-1086): past the suite's
       # limits, so a step of its own
       - name: Convert this repository there and back

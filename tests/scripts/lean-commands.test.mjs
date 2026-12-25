@@ -1,6 +1,5 @@
 // Each command about one task reads no task beyond its own (docs/lean-commands-design.md §3.9): run with atm's
 // ATM_TIMINGS, it never says its store read every item, more than once on a store kept in one file (its one parse).
-// A case still failing is marked to do with the task that removes it; that task takes the mark away.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { generate } from './fixtures/large-project.mjs';
@@ -29,14 +28,6 @@ function project(store) {
   return root;
 }
 
-const TODO =
-  'today 2 to 3 full reads on the files, 1 on sidedb: whole reads where one task is asked for and claim renewal ' +
-  'listing every task (the lean-commands tasks c to f)';
-
-const PASSING = { sidedb: ['details', 'deps', 'state', 'note', 'edit'] };
-
-const todoFor = (store, args) => (PASSING[store]?.includes(args[1]) ? false : TODO);
-
 const COMMANDS = (id) => [
   ['task', 'details', id],
   ['task', 'deps', id],
@@ -58,14 +49,10 @@ for (const [store, allowed] of [
     });
     after(() => removeDir(root));
     for (const args of COMMANDS(id)) {
-      test(
-        `atm ${args.slice(0, 3).join(' ')} reads every item at most ${allowed} times`,
-        { todo: todoFor(store, args) },
-        () => {
-          const reads = fullReads(root, args);
-          assert.ok(reads <= allowed, `atm ${args.join(' ')}: ${reads} full reads`);
-        },
-      );
+      test(`atm ${args.slice(0, 3).join(' ')} reads every item at most ${allowed} times`, () => {
+        const reads = fullReads(root, args);
+        assert.ok(reads <= allowed, `atm ${args.join(' ')}: ${reads} full reads`);
+      });
     }
   });
 }

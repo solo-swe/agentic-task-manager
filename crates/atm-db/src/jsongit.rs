@@ -85,6 +85,7 @@ pub struct JsonGitStore {
 #[derive(Debug)]
 struct TaskSnapshot {
     file: TaskFile,
+    inbox: ProjectRecord,
     problems: Problems,
     text: Option<StoredTexts>,
 }
@@ -141,24 +142,31 @@ impl JsonGitStore {
     }
 
     fn read_strictly(&self) -> Result<TaskSnapshot> {
-        let inbox_paths = self.inbox_paths();
         let text = StoredTexts {
             tasks: read_task_text(&self.paths)?,
-            inbox: read_task_text(&inbox_paths)?,
+            inbox: read_task_text(&self.inbox_paths())?,
         };
-        let tasks = tasks_of_text(text.tasks.as_deref(), &self.paths)?;
-        let inbox = tasks_of_text(text.inbox.as_deref(), &inbox_paths)?;
+        let (tasks, inbox) = self.parsed(&text)?;
         Ok(TaskSnapshot {
             file: TaskFile {
-                record: merged(tasks.record, &inbox.record),
+                record: merged(tasks.record, &inbox),
                 vocabulary: tasks.vocabulary,
             },
+            inbox,
             problems: Problems::default(),
             text: Some(text),
         })
     }
 
+    fn parsed(&self, text: &StoredTexts) -> Result<(TaskFile, ProjectRecord)> {
+        let _every = phase(atm_common::timings::EVERY_ITEM_READ);
+        let tasks = tasks_of_text(text.tasks.as_deref(), &self.paths)?;
+        let inbox = tasks_of_text(text.inbox.as_deref(), &self.inbox_paths())?;
+        Ok((tasks, inbox.record))
+    }
+
     fn read_as_far_as_it_can_be(&self, refusal: &Error) -> Result<TaskSnapshot> {
+        let _every = phase(atm_common::timings::EVERY_ITEM_READ);
         let inbox_paths = self.inbox_paths();
         let (tasks, mut problems) = load_tasks_tolerant(&self.paths)?;
         let (inbox, inbox_problems) = load_tasks_tolerant(&inbox_paths)?;
@@ -177,6 +185,7 @@ impl JsonGitStore {
                 record: merged(tasks.record, &inbox.record),
                 vocabulary: tasks.vocabulary,
             },
+            inbox: inbox.record,
             problems,
             text: None,
         })
@@ -342,13 +351,14 @@ impl JsonGitStore {
             tasks: read_task_text(&self.paths)?,
             inbox: read_task_text(&inbox_paths)?,
         };
-        let inbox_read = tasks_of_text(stored.inbox.as_deref(), &inbox_paths)?.record;
-        let read = match self.loaded.take().and_then(Result::ok) {
-            Some(snapshot) if snapshot.text.as_ref() == Some(&stored) => snapshot.file.record,
-            _ => merged(
-                tasks_of_text(stored.tasks.as_deref(), &self.paths)?.record,
-                &inbox_read,
-            ),
+        let (read, inbox_read) = match self.loaded.take().and_then(Result::ok) {
+            Some(snapshot) if snapshot.text.as_ref() == Some(&stored) => {
+                (snapshot.file.record, snapshot.inbox)
+            }
+            _ => {
+                let (tasks, inbox) = self.parsed(&stored)?;
+                (merged(tasks.record, &inbox), inbox)
+            }
         };
         let record = read.clone();
         drop(loading);
@@ -403,6 +413,7 @@ impl JsonGitStore {
         if let Ok(vocabulary) = Vocabulary::of_record(&record) {
             let _ = self.loaded.set(Ok(TaskSnapshot {
                 file: TaskFile { record, vocabulary },
+                inbox: inbox.unwrap_or(inbox_read),
                 problems: Problems::default(),
                 text: Some(StoredTexts {
                     tasks: Some(text),

@@ -34304,7 +34304,7 @@
       "number": 1298,
       "name": "Lean commands o: the benchmark's guards in CI",
       "type": "test",
-      "status": "todo",
+      "status": "in_progress",
       "description": "[The design](docs/lean-commands-design.md) §3.9, §4. Budgets at 10,000 tasks on both stores in CI (generous, as the large-file benchmark's), and the full-read guard of task a green.",
       "priority": "P1",
       "labels": [
@@ -34323,7 +34323,7 @@
         ".github/workflows/ci.yml"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-25T08:45:28Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34332,7 +34332,17 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-24T23:35:47Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T08:45:28Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T08:45:28Z"
+      }
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-7251307f72f7",

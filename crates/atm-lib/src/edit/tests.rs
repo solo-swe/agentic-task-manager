@@ -1119,6 +1119,34 @@ fn auto_components_come_from_the_files_its_text_mentions_too_which_arent_written
 }
 
 #[test]
+fn a_dependency_added_is_followed_down_its_chain_for_a_cycle_and_another_edit_leaves_the_chain_alone()
+ {
+    let mut p = project(
+        json!([
+            {"id": "T-1", "name": "a", "status": "todo"},
+            {"id": "T-2", "name": "b", "status": "todo", "dependencies": ["T-3"]},
+            {"id": "T-3", "name": "c", "status": "todo", "dependencies": ["T-4"]},
+            {"id": "T-4", "name": "d", "status": "todo", "dependencies": ["T-1"]}
+        ]),
+        json!({}),
+    );
+    let t1 = tid("T-1");
+    let err = edit_existing_task(
+        &mut p,
+        &t1,
+        &edit_of(|e| e.add_dependencies = vec![named("T-2")]),
+    )
+    .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "these dependencies would make a cycle: T-1 -> T-2 -> T-3 -> T-4 -> T-1"
+    );
+    let edited =
+        edit_existing_task(&mut p, &tid("T-2"), &edit_of(|e| e.name = Some("B".into()))).unwrap();
+    assert_eq!(edited.changed, ["name"]);
+}
+
+#[test]
 fn an_edit_says_what_changed_and_writes_nothing_when_it_fails() {
     let mut p = project(
         json!([

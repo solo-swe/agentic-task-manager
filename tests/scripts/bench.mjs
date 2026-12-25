@@ -14,10 +14,11 @@
 //        node tests/scripts/bench.mjs --page [--check] [--sizes N]
 //        instead: a page of the board on 5k tasks unless --sizes says, served on files and on sidedb, its time and
 //        whether sidedb read every task for it (ATM-1257); with --check it fails when it did, or the pages differ.
-//        node tests/scripts/bench.mjs --stores [--sizes 1000,10000,50000] [--atm <path>]
+//        node tests/scripts/bench.mjs --stores [--check] [--sizes 1000,10000,50000] [--atm <path>]
 //        instead: the same tasks on the task files and on sidedb, each with a remote (ATM-1090): the conversion, a
-//        status change, the list, a search, a task in full, a change shared through git, and the bytes each store
-//        takes. Its numbers are in docs/sidedb-benchmark.md, from a release atm (`--atm target/release/atm`).
+//        status change, the list, a search, a task in full, an edit, a change shared through git, and the bytes each
+//        store takes. Its numbers are in docs/sidedb-benchmark.md, from a release atm (`--atm target/release/atm`).
+//        With --check it fails when a timing at 10,000 tasks is far over its limit (STORE_LIMITS), as CI runs it.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -38,6 +39,13 @@ const sizes = (args.includes('--sizes') ? args[args.indexOf('--sizes') + 1] : '1
 const LIMITS = {
   1000: { write: 2, merge: 3, load: 10, reload: 5 },
   10000: { write: 8, merge: 20, load: 60, reload: 30 },
+};
+
+// Seconds at 10,000 tasks on each store, for --stores --check on the debug build (docs/lean-commands-design.md §3.9):
+// about five times a developer machine's, as LIMITS are
+const STORE_LIMITS = {
+  files: { write: 10, list: 8, search: 12, details: 4, edit: 10, share: 10 },
+  sidedb: { convert: 90, write: 1, list: 10, search: 20, details: 1, edit: 1, share: 8 },
 };
 
 const json = (data) => JSON.stringify(data, null, 2) + '\n';
@@ -385,6 +393,7 @@ function benchStores(n) {
       row.list = median([0, 1, 2].map(() => timeAtm(['task', 'list', '--json'], root)));
       row.search = median([0, 1, 2].map(() => timeAtm(['task', 'list', '--search', 'dashboard', '--json'], root)));
       row.details = median([0, 1, 2].map(() => timeAtm(['task', 'details', todo[0].id, '--json'], root)));
+      row.edit = median(['P0', 'P1', 'P2'].map((p) => timeAtm(['task', 'edit', todo[1].id, '--priority', p], root)));
       // A change shared: one note, then what carries it to the remote
       const shares = [];
       for (let i = 0; i < 3; i++) {
@@ -413,9 +422,16 @@ function benchStores(n) {
 
 if (args.includes('--stores')) {
   const mb = (b) => `${(b / 1e6).toFixed(1)} MB`;
-  console.log('tasks   store   convert  write    list     search   details  share    here      remote');
+  let over = false;
+  console.log('tasks   store   convert  write    list     search   details  edit     share    here      remote');
   for (const n of args.includes('--sizes') ? sizes : [1000, 10000, 50000]) {
     for (const [store, r] of Object.entries(benchStores(n))) {
+      for (const [key, limit] of Object.entries(n === 10000 ? STORE_LIMITS[store] : {})) {
+        if (check && r[key] / 1000 > limit) {
+          console.error(`bench: ${n} tasks on ${store}: ${key} took ${seconds(r[key])} s, over the ${limit} s limit`);
+          over = true;
+        }
+      }
       const col = (v, w) => String(v ?? '–').padEnd(w);
       const s = (ms) => (ms === undefined ? undefined : `${seconds(ms)} s`);
       console.log(
@@ -426,13 +442,14 @@ if (args.includes('--stores')) {
           col(s(r.list), 9) +
           col(s(r.search), 9) +
           col(s(r.details), 9) +
+          col(s(r.edit), 9) +
           col(s(r.share), 9) +
           col(mb(r.local), 10) +
           mb(r.remote),
       );
     }
   }
-  process.exit(0);
+  process.exit(over ? 1 : 0);
 }
 
 const rows = [];

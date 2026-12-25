@@ -275,11 +275,12 @@ args = ["--dir", "dashboard", "run", "size"]
 # Performance
 
 [tasks.bench]
-description = "atm's large-file benchmark as CI checks it: a status change and the merge driver on 1k and 10k tasks, on the debug build, failing far over its limits (`tests/scripts/bench.mjs --cli --check`)"
+description = "atm's large-file benchmark as CI checks it: a status change and the merge driver on 1k and 10k tasks, then each command on 10k tasks on both stores, on the debug build, failing far over its limits (`tests/scripts/bench.mjs --cli --check`, `--stores --sizes 10000 --check`)"
 clear = true
 script = '''
 cargo build --locked
 node tests/scripts/bench.mjs --cli --check
+node tests/scripts/bench.mjs --stores --sizes 10000 --check
 '''
 
 [tasks.convert-repository]

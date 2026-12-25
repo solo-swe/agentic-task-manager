@@ -105,7 +105,6 @@ fn parsed(text: Option<&str>) -> Option<Value> {
 /// # Errors
 /// As [`load_tasks`].
 pub fn tasks_of_text(text: Option<&str>, paths: &Paths) -> Result<TaskFile> {
-    let _every = phase(atm_common::timings::EVERY_ITEM_READ);
     let file = paths.tasks.shown();
     let reading = phase("load: parse tasks.json");
     let document = task_document(parsed(text), &file)?;

@@ -790,8 +790,12 @@ pub(crate) fn apply_edit(
         });
     let named: Vec<TaskId> = std::iter::once(task_id.clone()).chain(linked).collect();
     crate::changes::retried(|| {
-        let scope = TaskScope::read(project, &named, &atm_common::CoordinationRecord::default())?
-            .with_dependencies_closed(project)?;
+        let scope = TaskScope::read(project, &named, &atm_common::CoordinationRecord::default())?;
+        let scope = if edit.add_dependencies.is_empty() {
+            scope
+        } else {
+            scope.with_dependencies_closed(project)?
+        };
         project.write_task_changes(|| {
             let mut work = scope.change_data(atm_common::CoordinationRecord::default());
             let report = edit_in(&mut work, task_id, edit, actor.as_ref(), stamp)?;
