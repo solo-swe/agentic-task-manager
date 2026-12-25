@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1317,
+    "next_number": 1319,
     "review": "async"
   },
   "tasks": [
@@ -33948,10 +33948,10 @@
     {
       "id": "01a2aa69-24e0-7458-b3fe-7249bfab6c81",
       "number": 1291,
-      "name": "Lean commands i: the whole-record path removed from the stores",
+      "name": "Lean commands i5: Project::change removed, the whole-record path gone",
       "type": "refactor",
       "status": "todo",
-      "description": "Once every change goes through change sets: the whole-record `change`, the plan over every item and the read back go; renumbering runs after a sync brings another clone's tasks.",
+      "description": "The last of the whole-record path: `Project::change` goes, now that every rule writes a change set (i1 to i4b) and the stores have no `change` (i5a, i5b). The front ends' tests (atm-lib, atm-api, the app) that changed a project through it seed their store, or write a change set (`Project::write_task_changes`).\n\n## Tests\nThe suites pass with no `Project::change` and no `Store::change` left.\n",
       "priority": "P1",
       "labels": [
         "lean-commands",
@@ -33966,7 +33966,9 @@
         "01a2ac1d-4fdb-76f5-9b67-ee55762773f3",
         "01a2ac1d-4fdb-76f5-9b67-ee56ecf953f7",
         "01a2ac1d-4fdb-76f5-9b67-ee57e527d818",
-        "01a2ac27-ca83-7326-bd22-11c18a74ec21"
+        "01a2ac27-ca83-7326-bd22-11c18a74ec21",
+        "01a2ac40-17e9-77fa-8392-bf08f41964f1",
+        "01a2ac40-17ea-73e0-abbd-9eb0ec84e25c"
       ],
       "requirements": [],
       "use_cases": [],
@@ -33974,7 +33976,7 @@
         "crates/atm-db/src/"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T07:43:47Z",
+      "updated_at": "2026-12-25T08:10:20Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33982,6 +33984,21 @@
         {
           "sprint": "atm on sidedb",
           "from": "2026-12-24T23:35:47Z"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-25T08:08:55Z",
+          "to": "2026-12-25T08:10:20Z",
+          "by": "claude:1e915263"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-25T08:10:20Z",
+          "kind": "handoff",
+          "text": "Split: i5a (ATM-1317) moves sidedb renumbering to after a sync, i5b (ATM-1318) removes Store::change. This task is the last step, Project::change.",
+          "by": "claude:1e915263"
         }
       ]
     },
@@ -35274,6 +35291,74 @@
         }
       ],
       "sprint_review": "pending"
+    },
+    {
+      "id": "01a2ac40-17e9-77fa-8392-bf08f41964f1",
+      "number": 1317,
+      "name": "Lean commands i5a: sidedb renumbers keys after a sync, and its whole-record change goes",
+      "type": "refactor",
+      "status": "todo",
+      "description": "ADR-021 §8: keys two clones gave alike are renumbered when a sync brings the other clone's tasks, not on every change. In the sidedb store: after `sync`, and after a write whose batch synced (the replica's last successful sync moved), the tasks sharing a number are renumbered, written as a change set (`updates::write`). Then its whole-record `change` (`apply`: every item read, renumbered, compared, written and read back) goes; `create` keeps writing the first data.\n\n## Tests\nTwo clones giving a key alike are settled at the sync that brings the other's task; a change with no sync between reads and renumbers nothing.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/sidedb.rs",
+        "crates/atm-db/src/sidedb/renumber.rs"
+      ],
+      "created_at": "2026-12-25T08:10:11Z",
+      "updated_at": "2026-12-25T08:10:11Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T08:10:11Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2ac40-17ea-73e0-abbd-9eb0ec84e25c",
+      "number": 1318,
+      "name": "Lean commands i5b: Store::change removed, the stores write change sets",
+      "type": "refactor",
+      "status": "todo",
+      "description": "`Store::change` goes from the trait; `write_changes` is each store's own: the JSON store patches its files under its lock, the memory stores their records, the collection view forwards. `convert.rs`'s `carry_tasks` writes the change set that makes the carried record of the target's (`ChangeSet::making`). The stores' tests write change sets.\n\n## Tests\nThe store contract on change sets for each store; convert's merge and replace as before.",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "storage"
+      ],
+      "dependencies": [
+        "01a2ac40-17e9-77fa-8392-bf08f41964f1"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/interface.rs",
+        "crates/atm-db/src/jsongit.rs",
+        "crates/atm-db/src/memory.rs",
+        "crates/atm-db/src/memory/shared.rs",
+        "crates/atm-db/src/view.rs",
+        "crates/atm-lib/src/convert.rs"
+      ],
+      "created_at": "2026-12-25T08:10:11Z",
+      "updated_at": "2026-12-25T08:10:11Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T08:10:11Z"
+        }
+      ]
     }
   ]
 }
