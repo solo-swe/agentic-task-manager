@@ -36128,7 +36128,7 @@
       "number": 1327,
       "name": "The service opens each project's store once and reuses it",
       "type": "feature",
-      "status": "in_progress",
+      "status": "in_review",
       "description": "Opening a sidedb database takes about 8.5 ms, which is fast for a database: the cost is ours, because the dashboard service opens it again for every request. `workspaces/member.rs` calls `runtime.open_project` per request, which builds a new project, a new store and a new database handle each time.\n\n## Change\nThe service keeps each project it opened, its store and the store's handle, and reuses it for later requests, for as long as the process runs: opened on first use, dropped when its project leaves every workspace or its configuration changes. A CLI command already opens once per process and stays as it is.\n\nNothing above the store's own module learns what a store holds: what is kept is the opened project, through the Store trait.\n\n## Tests\nUnit tests that a second request on the same project opens nothing, and that a project removed or reconfigured is opened again. A measurement with the service: a status change from the dashboard at 10,000 tasks, before and after.",
       "priority": "P1",
       "labels": [
@@ -36140,7 +36140,7 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-25T20:54:11Z",
-      "updated_at": "2026-12-25T21:28:54Z",
+      "updated_at": "2026-12-25T21:37:50Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -36159,7 +36159,24 @@
       "worker": {
         "who": "claude:1e915263",
         "since": "2026-12-25T21:28:54Z"
-      }
+      },
+      "commit": "fd1dc0a45c86fe9a4a2961b6023b65ce691a8787",
+      "code_reviews": [
+        {
+          "id": "01a2af23-86b2-7765-b802-3006ad70dd48",
+          "ref": "CR-549"
+        }
+      ],
+      "review_requested_at": "2026-12-25T21:37:50Z",
+      "notes": [
+        {
+          "at": "2026-12-25T21:37:50Z",
+          "kind": "review",
+          "text": "CR-549: The service reuses opened sidedb handles",
+          "by": "claude:1e915263"
+        }
+      ],
+      "review_state": "waiting"
     }
   ]
 }
