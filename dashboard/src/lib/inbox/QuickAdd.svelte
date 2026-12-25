@@ -2,7 +2,8 @@
   import { untrack } from 'svelte';
   import { addInboxItem } from '../api/task-edits';
   import { getPref, setPref } from '../prefs';
-  import { isQuickAddKey, startingProject } from '../quick-add';
+  import { currentAddress, navigate } from '../navigation';
+  import { addedItemAddress, addedItemId, isMoreKey, isQuickAddKey, startingProject } from '../quick-add';
   import { dashboard } from '../state.svelte';
   import Dialog from '../ui/Dialog.svelte';
 
@@ -32,7 +33,8 @@
     dashboard.openDialog('quick-add');
   }
 
-  async function add() {
+  /** Add what is typed; with `more` (More…, ATM-1269), then open the new item's details in Edit mode */
+  async function add(more = false) {
     const item = text.trim();
     if (!item || !project || adding) return;
     adding = true;
@@ -43,15 +45,24 @@
       box?.focus();
       return;
     }
-    setPref('quickAddProject', project);
+    const added = project;
+    setPref('quickAddProject', added);
     text = '';
     problem = null;
     dashboard.closeDialog();
-    if (project === dashboard.projectId) await dashboard.loader.reload();
+    const id = more ? addedItemId(result.body) : null;
+    if (id) {
+      dashboard.editOnOpen = id;
+      navigate(addedItemAddress(currentAddress(), added, id));
+    }
+    if (added === dashboard.projectId) await dashboard.loader.reload();
   }
 
   function onboxkey(e: KeyboardEvent) {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    if (isMoreKey(e)) {
+      e.preventDefault();
+      void add(true);
+    } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       void add();
     }
@@ -69,7 +80,7 @@
           {#each projects as p (p.id)}<option value={p.id}>{p.name || p.id}</option>{/each}
         </select>
       </label>
-      <span class="quick-add-hint">Enter adds · ⇧Enter a new line · Esc closes</span>
+      <span class="quick-add-hint">Enter adds · ⇧Enter a new line · ⌘Enter (Ctrl+Enter) More… · Esc closes</span>
     </div>
     <textarea
       id="quick-add-text"
@@ -81,6 +92,15 @@
       bind:value={text}
       onkeydown={onboxkey}></textarea>
     {#if problem}<p class="quick-add-problem" role="alert" id="quick-add-problem">{problem}</p>{/if}
+    <div class="quick-add-actions">
+      <button
+        class="quick-add-more"
+        id="quick-add-more"
+        title="Add it, then go on writing in its details"
+        disabled={!text.trim() || adding}
+        onclick={() => void add(true)}>More…</button
+      >
+    </div>
   {:else}
     <p class="quick-add-none" id="quick-add-none">No project to add to yet: add one on the Workspaces page.</p>
   {/if}
@@ -135,5 +155,24 @@
   .quick-add-text:focus {
     outline: none;
     border-color: var(--accent);
+  }
+  .quick-add-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: var(--space-4);
+  }
+  .quick-add-more {
+    padding: var(--space-2) var(--space-5);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+  .quick-add-more:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 </style>

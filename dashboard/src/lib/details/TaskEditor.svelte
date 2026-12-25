@@ -11,12 +11,15 @@
   let {
     task,
     collection = 'tasks',
+    focus = 'name',
     refLabel,
     onsaved,
     oncancel,
   }: {
     task: Task;
     collection?: Collection;
+    /** The field the form opens with the focus in: the name, or the description (ATM-1269: the quick add's More…) */
+    focus?: 'name' | 'description';
     refLabel: (id: string) => string;
     onsaved: () => void;
     oncancel: () => void;
@@ -70,7 +73,7 @@
   <label class="editor-field">
     <span class="editor-label">Name</span>
     <!-- svelte-ignore a11y_autofocus (the form opens on the user's Edit, to type in) -->
-    <input id="edit-name" type="text" bind:value={draft.name} autofocus required />
+    <input id="edit-name" type="text" bind:value={draft.name} autofocus={focus === 'name'} required />
   </label>
 
   <div class="editor-field">
@@ -100,7 +103,9 @@
         <CompMd text={draft.description} {task} />
       </div>
     {:else}
+      <!-- svelte-ignore a11y_autofocus (opened by the quick add's More…, to go on writing) -->
       <textarea
+        autofocus={focus === 'description'}
         id="edit-description"
         aria-labelledby="edit-description-label"
         rows="12"

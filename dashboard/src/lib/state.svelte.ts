@@ -340,6 +340,17 @@ export class DashboardState {
   offered = $derived(offeredValues(this.tally, this.includeArchived));
   /** The project's components, as atm serves them with the vocabulary, in their order; tasks name them by ID (T-323) */
   components = $derived(this.vocab.components);
+  /** The task whose details open in Edit mode, the focus in its description, by its ID (ATM-1269: the quick add's
+   * More…); the details take it once, when they show it */
+  editOnOpen = $state<string | null>(null);
+
+  /** Whether the details of task `id` open in Edit mode: once, as editOnOpen says */
+  takeEditOnOpen(id: string): boolean {
+    if (this.editOnOpen !== id) return false;
+    this.editOnOpen = null;
+    return true;
+  }
+
   /** How many of the page's list are archived: its collection's own (lib/tally.ts archivedCountOf) */
   archivedCount = $derived(archivedCountOf(this.archiveMode, this.collection, this.meta?.archived, this.tally));
 

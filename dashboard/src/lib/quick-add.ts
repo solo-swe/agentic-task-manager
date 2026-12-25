@@ -1,3 +1,6 @@
+import { withProject, withTask } from './routes';
+import { withView } from './tabs';
+
 /** A key pressed, as a keydown says it */
 export type QuickAddPress = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'repeat' | 'target'>;
 
@@ -26,6 +29,24 @@ export function startingProject(
   const there = projects.filter((p) => !p.missing);
   const listed = (id: string | null) => (id && there.some((p) => p.id === id) ? id : null);
   return listed(remembered) ?? listed(shown) ?? there[0]?.id ?? null;
+}
+
+/** Whether a key pressed in the box asks for More… (ATM-1269): ⌘Enter on a Mac, Ctrl+Enter elsewhere */
+export function isMoreKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'isComposing'>): boolean {
+  return e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing;
+}
+
+/** The ID of the item atm added, from its answer (`{item: {id, …}}`): what its details are found by in any project, one
+ * without a key too; none for an answer without one */
+export function addedItemId(answer: Record<string, unknown>): string | null {
+  const id = (answer.item as { id?: unknown } | undefined)?.id;
+  return typeof id === 'string' && id ? id : null;
+}
+
+/** Where an item added from the quick add opens (ATM-1269): its project's Inbox page, in the workspace of `address`,
+ * with its details over it */
+export function addedItemAddress(address: string, project: string, id: string): string {
+  return withTask(withView(withProject(address, project), 'inbox'), id);
 }
 
 /** A key pressed while Settings records the app's system-wide shortcut */

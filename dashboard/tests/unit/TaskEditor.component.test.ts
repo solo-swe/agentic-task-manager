@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/svelte';
+import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TaskEditor from '../../src/lib/details/TaskEditor.svelte';
@@ -144,6 +144,24 @@ describe('the details’ Edit', () => {
     await fireEvent.click(container.querySelector('#edit-cancel')!);
     expect(container.querySelector('#task-editor')).toBeNull();
     expect(container.querySelector('#detail-body')).not.toBeNull();
+  });
+
+  it('Edit puts the focus in the name; a task marked to open in Edit opens in it once, the focus in its description (ATM-1269)', async () => {
+    const { container } = render(DetailPanel);
+    dashboard.showDetail('T-005');
+    await shown();
+    await fireEvent.click(container.querySelector('#detail-edit')!);
+    await waitFor(() => expect(document.activeElement).toBe(container.querySelector('#edit-name')));
+    await fireEvent.click(container.querySelector('#edit-cancel')!);
+    dashboard.editOnOpen = 'T-001';
+    dashboard.showDetail('T-001');
+    await shown();
+    expect(container.querySelector('#task-editor')).not.toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(container.querySelector('#edit-description')));
+    expect(dashboard.editOnOpen).toBeNull();
+    dashboard.showDetail('T-005');
+    await shown();
+    expect(container.querySelector('#task-editor')).toBeNull();
   });
 
   it('leaves the form when another task is shown', async () => {

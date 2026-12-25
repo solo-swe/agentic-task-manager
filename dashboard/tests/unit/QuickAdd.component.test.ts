@@ -6,7 +6,13 @@ import { dashboard } from '../../src/lib/state.svelte';
 
 const sent = vi.hoisted(() => ({
   added: [] as unknown[][],
-  answer: { ok: true } as { ok: boolean; message?: string },
+  answer: { ok: true } as { ok: boolean; message?: string; body?: Record<string, unknown> },
+  went: [] as string[],
+}));
+vi.mock('../../src/lib/navigation', async (original) => ({
+  ...(await original<typeof import('../../src/lib/navigation')>()),
+  currentAddress: () => '/projects/atm/kanban',
+  navigate: (address: string) => void sent.went.push(address),
 }));
 vi.mock('../../src/lib/api/task-edits', () => ({
   addInboxItem: async (...args: unknown[]) => (sent.added.push(args), sent.answer),
@@ -27,6 +33,8 @@ let reload: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   sent.added = [];
   sent.answer = { ok: true };
+  sent.went = [];
+  dashboard.editOnOpen = null;
   prefs.clear();
   dashboard.closeDialog();
   dashboard.projects = [entry('atm', 'ATM'), entry('old', 'Old', true), entry('web', 'Web')];
@@ -123,6 +131,44 @@ describe('QuickAdd', () => {
     await fireEvent.keyDown($('#quick-add-text')!, { key: 'Enter' });
     expect(sent.added).toEqual([]);
     expect(dashboard.dialog).toBe('quick-add');
+  });
+
+  it('More… adds it, closes, and opens the new item over its project’s Inbox page in Edit mode (ATM-1269)', async () => {
+    sent.answer = { ok: true, body: { item: { id: 'u7', number: 7, key: 'WEB-IN-7' } } };
+    await pressQ();
+    await fireEvent.change($('#quick-add-project')!, { target: { value: 'web' } });
+    await fireEvent.input($('#quick-add-text')!, { target: { value: 'Call the bank\nabout the card' } });
+    await fireEvent.click($('#quick-add-more')!);
+    await waitFor(() => expect(dashboard.dialog).toBeNull());
+    expect(sent.added).toEqual([['web', 'Call the bank\nabout the card']]);
+    expect(sent.went).toEqual(['/projects/web/inbox?task=u7']);
+    expect(dashboard.editOnOpen).toBe('u7');
+    expect(dashboard.takeEditOnOpen('u7')).toBe(true);
+    expect(dashboard.takeEditOnOpen('u7')).toBe(false);
+  });
+
+  it('⌘Enter and Ctrl+Enter do what More… does; an empty box adds and opens nothing', async () => {
+    sent.answer = { ok: true, body: { item: { id: 'u3', number: 3, key: 'IN-3' } } };
+    await pressQ();
+    expect($<HTMLButtonElement>('#quick-add-more')).toBeDisabled();
+    await fireEvent.keyDown($('#quick-add-text')!, { key: 'Enter', metaKey: true });
+    expect(sent.added).toEqual([]);
+    expect(dashboard.dialog).toBe('quick-add');
+    await fireEvent.input($('#quick-add-text')!, { target: { value: 'x' } });
+    await fireEvent.keyDown($('#quick-add-text')!, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(dashboard.dialog).toBeNull());
+    expect(sent.went).toEqual(['/projects/atm/inbox?task=u3']);
+    expect(dashboard.editOnOpen).toBe('u3');
+  });
+
+  it('More… refused: said, nothing opened', async () => {
+    sent.answer = { ok: false, message: 'the inbox takes no more' };
+    await pressQ();
+    await fireEvent.input($('#quick-add-text')!, { target: { value: 'x' } });
+    await fireEvent.click($('#quick-add-more')!);
+    await waitFor(() => expect($('#quick-add-problem')).toHaveTextContent('the inbox takes no more'));
+    expect(sent.went).toEqual([]);
+    expect(dashboard.editOnOpen).toBeNull();
   });
 
   it('with no project to add to, it says so', async () => {

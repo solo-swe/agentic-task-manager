@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addedItemAddress,
+  addedItemId,
+  isMoreKey,
   isQuickAddKey,
   shortcutLabel,
   shortcutOf,
@@ -94,6 +97,36 @@ describe('shortcutOf', () => {
   it('none for a key alone, or a press with no code', () => {
     expect(shortcutOf(key('KeyQ'))).toBeNull();
     expect(shortcutOf(key('', { ctrlKey: true }))).toBeNull();
+  });
+});
+
+describe('More… (ATM-1269)', () => {
+  const key = (over: Partial<KeyboardEvent> = {}) => ({
+    key: 'Enter',
+    metaKey: false,
+    ctrlKey: false,
+    isComposing: false,
+    ...over,
+  });
+
+  it('⌘Enter or Ctrl+Enter asks for it; Enter alone, another key, or a key while composing doesn’t', () => {
+    expect(isMoreKey(key({ metaKey: true }))).toBe(true);
+    expect(isMoreKey(key({ ctrlKey: true }))).toBe(true);
+    expect(isMoreKey(key())).toBe(false);
+    expect(isMoreKey(key({ key: 'a', metaKey: true }))).toBe(false);
+    expect(isMoreKey(key({ metaKey: true, isComposing: true }))).toBe(false);
+  });
+
+  it('the added item’s ID, as atm’s answer gives it; none without one', () => {
+    expect(addedItemId({ item: { id: 'u7', number: 7, key: 'ATM-IN-7' } })).toBe('u7');
+    expect(addedItemId({ item: { id: '', key: 'ATM-IN-7' } })).toBeNull();
+    expect(addedItemId({ item: { key: 'ATM-IN-7' } })).toBeNull();
+    expect(addedItemId({})).toBeNull();
+  });
+
+  it('it opens over its project’s Inbox page, in the workspace shown', () => {
+    expect(addedItemAddress('/projects/a/kanban', 'b', 'B-IN-2')).toBe('/projects/b/inbox?task=B-IN-2');
+    expect(addedItemAddress('/w/work/projects', 'b', 'IN-2')).toBe('/w/work/projects/b/inbox?task=IN-2');
   });
 });
 

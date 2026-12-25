@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { dashboard } from '../state.svelte';
   import { featureOn } from '../customization';
   import { customization } from '../customization.svelte';
@@ -203,6 +203,7 @@
   const canEdit = $derived(editable(task, archived, collection));
   const moves = $derived(collection === 'inbox' && !archived);
   let editing = $state(false);
+  let editFocus = $state<'name' | 'description'>('name');
 
   let shownId: string | undefined;
   $effect(() => {
@@ -212,7 +213,15 @@
       spacer = 0;
       jumpTo = null;
       editing = false;
+      editFocus = 'name';
       if (body) body.scrollTop = 0;
+    }
+  });
+  $effect(() => {
+    const id = task.id;
+    if (id && canEdit && dashboard.editOnOpen === id && untrack(() => dashboard.takeEditOnOpen(id))) {
+      editFocus = 'description';
+      editing = true;
     }
   });
 
@@ -240,7 +249,15 @@
             onclick={() => (starting = task.id)}>Comment</button
           >{/if}
         {#if canEdit && !editing}
-          <button class="detail-edit" id="detail-edit" title="Edit the task" onclick={() => (editing = true)}>
+          <button
+            class="detail-edit"
+            id="detail-edit"
+            title="Edit the task"
+            onclick={() => {
+              editFocus = 'name';
+              editing = true;
+            }}
+          >
             <Icon name="pencil" size={14} /><span>Edit</span>
           </button>
         {/if}
@@ -316,6 +333,7 @@
   <TaskEditor
     {task}
     {collection}
+    focus={editFocus}
     refLabel={labelOf}
     onsaved={() => (editing = false)}
     oncancel={() => (editing = false)}

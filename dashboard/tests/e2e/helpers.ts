@@ -1124,7 +1124,17 @@ export class TasksServer {
         created_by: 'Ana',
       };
       this.inbox.unshift(item);
-      return [201, { item }];
+      return [
+        201,
+        {
+          item: {
+            ...item,
+            id: `00000000-0000-4000-8000-${String(next).padStart(12, '0')}`,
+            number: next,
+            key: item.id,
+          },
+        },
+      ];
     }
     const [key, move] = op.move;
     const id = /(IN-\d+)$/.exec(key)?.[1] ?? key;

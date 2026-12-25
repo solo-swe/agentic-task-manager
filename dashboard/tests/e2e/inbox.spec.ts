@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, openDashboard, test, type FixtureInboxItem, type TasksServer } from './helpers';
+import { addressOf, expect, openDashboard, test, type FixtureInboxItem, type TasksServer } from './helpers';
 import { E2E_SESSION } from './session.mjs';
 
 const ITEMS: FixtureInboxItem[] = [
@@ -188,6 +188,29 @@ test.describe('the Inbox page', () => {
     ]);
     await page.locator('#tab-inbox').click();
     await expect(card(page, 'IN-4')).toContainText('Jotted from the board');
+  });
+
+  test('q, then More… (Ctrl+Enter): the item added, and its details open on the Inbox page in Edit mode, writing its description (ATM-1269)', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.inbox = ITEMS.map((i) => ({ ...i }));
+    await openDashboard(page, tasksServer, 'standard');
+    await expect(page.locator('#kanban')).toBeVisible();
+    await page.keyboard.press('q');
+    const box = page.locator('#quick-add-text');
+    await expect(box).toBeFocused();
+    await box.fill('A longer thought');
+    await box.press('Control+Enter');
+    await expect(page.locator('#quick-add-overlay')).not.toHaveClass(/open/);
+    expect(tasksServer.inboxChanges).toEqual([
+      { method: 'POST', path: '', body: { collection: 'inbox', text: 'A longer thought' }, session: E2E_SESSION },
+    ]);
+    await expect
+      .poll(() => addressOf(page))
+      .toMatch(new RegExp(`^/projects/${tasksServer.projectId}/inbox\\?task=${idOf('IN-4')}`));
+    await expect(page.locator('#task-editor')).toBeVisible();
+    await expect(page.locator('#edit-description')).toBeFocused();
   });
 
   test('q typed in the search box is a letter; Esc closes the quick add, adding nothing', async ({
