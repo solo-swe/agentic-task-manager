@@ -3,13 +3,13 @@ format = 2
 id = "01a2aabf-81cb-7045-8088-2dcafcead31f"
 number = 539
 title = "ADR-021: scoped changes and the change set"
-status = "open"
+status = "approved"
 covers = ["ATM-1286"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "bb5e704f6e3444bb3f56d3715abe65addb8fa46d"
 created = 2026-12-25T01:10:07Z
-updated = 2026-12-25T01:10:07Z
+updated = 2026-12-25T03:19:06Z
 +++
 
 The change set, decided: ADR-021 (docs/adr/ADR-021-scoped-changes-and-the-change-set.md), and the line in the lean-commands design pointing to it.
