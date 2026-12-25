@@ -35297,7 +35297,7 @@
       "number": 1317,
       "name": "Lean commands i5a: sidedb renumbers keys after a sync, and its whole-record change goes",
       "type": "refactor",
-      "status": "todo",
+      "status": "in_progress",
       "description": "ADR-021 §8: keys two clones gave alike are renumbered when a sync brings the other clone's tasks, not on every change. In the sidedb store: after `sync`, and after a write whose batch synced (the replica's last successful sync moved), the tasks sharing a number are renumbered, written as a change set (`updates::write`). Then its whole-record `change` (`apply`: every item read, renumbered, compared, written and read back) goes; `create` keeps writing the first data.\n\n## Tests\nTwo clones giving a key alike are settled at the sync that brings the other's task; a change with no sync between reads and renumbers nothing.",
       "priority": "P1",
       "labels": [
@@ -35312,7 +35312,7 @@
         "crates/atm-db/src/sidedb/renumber.rs"
       ],
       "created_at": "2026-12-25T08:10:11Z",
-      "updated_at": "2026-12-25T08:10:11Z",
+      "updated_at": "2026-12-25T08:10:20Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35321,7 +35321,17 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-25T08:10:11Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T08:10:20Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T08:10:20Z"
+      }
     },
     {
       "id": "01a2ac40-17ea-73e0-abbd-9eb0ec84e25c",

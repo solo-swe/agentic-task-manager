@@ -531,17 +531,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
                 });
                 snapshot.refresh(db)?;
             }
-            {
-                let _t = phase("sidedb change: keys renumbered");
-                for collection in Collection::ALL {
-                    if let Some((settled, _)) =
-                        renumber::renumbered(&snapshot.part(collection).record)
-                    {
-                        Self::write_part(db, &snapshot, collection, &settled)?;
-                        snapshot.refresh(db)?;
-                    }
-                }
-            }
             let mut work = {
                 let _t = phase("sidedb change: the record copied");
                 ChangeData::new(
@@ -576,6 +565,34 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         let _ = self.loaded.set(Ok(snapshot));
         deferred.map_or(Ok(()), Err)
     }
+}
+
+fn last_synced(db: &LoroSqliteDatabase) -> Option<i64> {
+    db.status().ok()?.status.last_success
+}
+
+fn settle_keys(db: &LoroSqliteDatabase) -> Result<()> {
+    let _t = phase("sidedb sync: keys given alike renumbered");
+    let mut snapshot = ItemSnapshot::default();
+    snapshot.refresh(db)?;
+    for collection in Collection::ALL {
+        let before = snapshot.part(collection).record.clone();
+        let Some((settled, _)) = renumber::renumbered(&before) else {
+            continue;
+        };
+        let mut changes = crate::ChangeSet::default();
+        for after in settled.tasks() {
+            if let Some(held) = after.id().and_then(|id| before.task(id)) {
+                changes.update(held.clone(), after.clone());
+            }
+        }
+        changes.change_settings(
+            before.with_tasks(Vec::new()),
+            settled.with_tasks(Vec::new()),
+        );
+        in_one_batch(db, |db| updates::write(db, &changes))?;
+    }
+    Ok(())
 }
 
 fn first_beats(record: &mut ProjectRecord) {
@@ -625,8 +642,9 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
             ));
         };
         db.sync_with(&sidedb::SyncOptions::new().now())
-            .map(|_| atm_common::sync_status::SyncOutcome::Synced)
-            .map_err(|e| failed(&e))
+            .map_err(|e| failed(&e))?;
+        settle_keys(db)?;
+        Ok(atm_common::sync_status::SyncOutcome::Synced)
     }
 
     fn get_archived_task(&self, _id: &atm_common::TaskId) -> Result<Option<&Task>> {
@@ -664,6 +682,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         };
         let written = {
             let db = self.db().ok_or_else(|| self.no_data())?;
+            let synced_before = last_synced(db);
             in_one_batch(db, |db| {
                 let set = {
                     let _t = phase("sidedb changes: the rule's change set");
@@ -673,6 +692,12 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
                     return Err(Error::failed(NO_ARCHIVE));
                 }
                 updates::write(db, &set)
+            })
+            .and_then(|()| {
+                if last_synced(db) == synced_before {
+                    return Ok(());
+                }
+                settle_keys(db)
             })
         };
         self.loaded = OnceCell::new();

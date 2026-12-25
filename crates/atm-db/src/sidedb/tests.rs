@@ -1080,7 +1080,7 @@ fn keyed(store: &SidedbStore<InMemoryRepository>) -> Vec<(String, u64, Value)> {
 }
 
 #[test]
-fn keys_given_alike_on_two_clones_are_settled_alike_at_the_next_change() {
+fn keys_given_alike_on_two_clones_are_settled_alike_at_the_sync_that_brings_them_not_at_a_change() {
     let first = InMemoryRepository::new();
     let second = first.replica();
     let mut here = SidedbStore::of(first, DatabaseName::or(None, DEFAULT_DATABASE), None);
@@ -1094,7 +1094,16 @@ fn keys_given_alike_on_two_clones_are_settled_alike_at_the_next_change() {
     sync(&mut there);
     sync(&mut here);
     rename(&mut here, 0, "Changed here");
-    rename(&mut there, 1, "Changed there");
+    let fourth_numbers = |store: &SidedbStore<InMemoryRepository>| -> Vec<u64> {
+        keyed(store)
+            .iter()
+            .filter(|(name, ..)| name.ends_with("fourth"))
+            .map(|(_, n, _)| *n)
+            .collect()
+    };
+    assert_eq!(fourth_numbers(&here), [4, 4], "a change renumbers nothing");
+    Store::sync(&here).unwrap();
+    here.loaded = OnceCell::new();
     sync(&mut here);
     sync(&mut there);
     sync(&mut here);
@@ -1109,6 +1118,38 @@ fn keys_given_alike_on_two_clones_are_settled_alike_at_the_next_change() {
     assert!(numbers.contains(&4) && numbers.contains(&5), "{settled:?}");
     let moved = fourths.iter().find(|(_, n, _)| *n == 5).unwrap();
     assert_eq!(moved.2, json!(["ATM-4"]), "its old key kept");
+}
+
+#[test]
+fn a_write_whose_batch_didnt_sync_renumbers_nothing() {
+    let first = InMemoryRepository::new();
+    let second = first.replica();
+    let mut here = SidedbStore::of(first, DatabaseName::or(None, DEFAULT_DATABASE), None);
+    here.create(&record(&document())).unwrap();
+    sync(&mut here);
+    let mut there = SidedbStore::of(second, DatabaseName::or(None, DEFAULT_DATABASE), None);
+    sync(&mut there);
+    add_fourth(&mut here, "0a", "here's fourth");
+    add_fourth(&mut there, "0b", "there's fourth");
+    sync(&mut there);
+    sync(&mut here);
+    let mut here = here.syncing_every(Some(SyncInterval::parse("5").unwrap()));
+    let task = here.record().unwrap().tasks()[0].clone();
+    let mut renamed = task.clone();
+    renamed.set_name("Renamed in a batch whose sync isn't due");
+    here.write_changes(&mut || {
+        let mut changes = crate::ChangeSet::default();
+        changes.update(task.clone(), renamed.clone());
+        Ok(changes)
+    })
+    .unwrap();
+    let mut numbers: Vec<u64> = keyed(&here)
+        .iter()
+        .filter(|(name, ..)| name.ends_with("fourth"))
+        .map(|(_, n, _)| *n)
+        .collect();
+    numbers.sort_unstable();
+    assert_eq!(numbers, [4, 4]);
 }
 
 fn item_id() -> atm_common::TaskId {

@@ -185,6 +185,13 @@ clones gave alike are renumbered when a sync brings the other clone's tasks, not
 as explicit operations (create, set and unset with the values they replace, links, remove, move), which the store
 applies; nothing compares records.
 
+As built (tasks i1 to i5a): a rule still changes a `ChangeData`, but one holding only its scope (the tasks it names
+and those the clone claims, the holders of a value, or every task for the few whole-project commands: sprint add,
+close, delete and rename, release marks, archive, delete, `vcs pushed`, `vcs repository`), and the scope turns what it
+changed into the change set: updates, archived tasks' updates, removals (a task deleted, or moved between the working
+tasks and the archive) and both settings. The comparison is over the scope's few tasks, never the store's. sidedb
+renumbers keys after `sync` and after a write whose batch synced, as a change set of the tasks that move.
+
 ### 3.4 Claim renewal reads only the agent's own tasks
 
 Claim renewal is not a claim per task: it scans every task to find the one or two this agent works on, then writes
