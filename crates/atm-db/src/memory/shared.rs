@@ -137,27 +137,27 @@ impl Store for MemoryStoreOpening {
         self.snapshot.task_page(query)
     }
 
-    fn settings_record(&self) -> Option<Result<ProjectRecord>> {
+    fn settings_record(&self) -> Result<ProjectRecord> {
         self.snapshot.settings_record()
     }
 
-    fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Option<Result<Vec<Task>>> {
+    fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
         self.snapshot.read_tasks(ids)
     }
 
-    fn tasks_naming(&self, id: &atm_common::TaskId) -> Option<Result<Vec<Task>>> {
+    fn tasks_naming(&self, id: &atm_common::TaskId) -> Result<Vec<Task>> {
         self.snapshot.tasks_naming(id)
     }
 
-    fn tasks_numbered(&self, number: u64) -> Option<Result<Vec<Task>>> {
+    fn tasks_numbered(&self, number: u64) -> Result<Vec<Task>> {
         self.snapshot.tasks_numbered(number)
     }
 
-    fn highest_numbered(&self) -> Option<Result<Vec<Task>>> {
+    fn highest_numbered(&self) -> Result<Vec<Task>> {
         self.snapshot.highest_numbered()
     }
 
-    fn tasks_holding(&self, value: &crate::HeldValue) -> Option<Result<Vec<Task>>> {
+    fn tasks_holding(&self, value: &crate::HeldValue) -> Result<Vec<Task>> {
         self.snapshot.tasks_holding(value)
     }
 

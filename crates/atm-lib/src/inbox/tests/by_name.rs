@@ -19,7 +19,7 @@ fn project(by_name: bool) -> Project {
     .unwrap()
     .with_inbox(read(empty_inbox()), read(empty_inbox()));
     let store = if by_name {
-        store.reading_lazily()
+        store.with_archive_support(atm_db::ArchiveSupport::NotNeeded("kept as items"))
     } else {
         store
     };

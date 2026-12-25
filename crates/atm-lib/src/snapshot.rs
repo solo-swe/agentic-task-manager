@@ -101,13 +101,8 @@ pub fn listed_snapshot(
 /// A filter naming no such sprint or release (exit code 2), task data that can't be read.
 pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Result<TaskSnapshot> {
     let store = project.store();
-    let (meta, vocabulary) = match store.settings_record().transpose()? {
-        Some(settings) => {
-            let vocabulary = Vocabulary::of_record(&settings)?;
-            (settings.info().clone(), vocabulary)
-        }
-        None => (store.record()?.info().clone(), store.vocabulary()?.clone()),
-    };
+    let meta = store.settings_record()?.info().clone();
+    let vocabulary = store.vocabulary()?.clone();
     let archive = crate::archive::archive_mode(project);
     let archive_hint = if filters.archived || archive == ArchiveMode::NotNeeded {
         None

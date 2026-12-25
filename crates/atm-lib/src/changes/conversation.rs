@@ -1,5 +1,5 @@
 use atm_common::task::{CommentId, CommentText, NewComment, Thread};
-use atm_common::{ProjectReference, Result, Task, TaskId, Vocabulary};
+use atm_common::{ProjectReference, Result, Task, TaskId};
 
 use crate::project::Project;
 
@@ -58,7 +58,7 @@ fn change_conversation<T>(
 ) -> Result<(Task, T)> {
     let actor = project.actor().cloned();
     let stamp = project.now();
-    let collection = Vocabulary::of_record(&*project.settings()?)?.collection;
+    let collection = project.store().vocabulary()?.collection;
     collection.require_person(
         collection.policy().comment,
         actor.as_ref(),

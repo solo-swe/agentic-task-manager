@@ -197,7 +197,6 @@ fn on_a_store_that_reads_by_index_the_auto_heartbeat_reads_only_the_active_tasks
             &Map::new(),
         )
         .unwrap()
-        .reading_lazily()
         .with_page(page, std::sync::Arc::clone(&asked));
         let mut p = MemoryRuntime::of(store)
             .at(NOW)

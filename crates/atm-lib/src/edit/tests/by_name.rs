@@ -14,13 +14,9 @@ const NINE: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8009";
 
 fn keyed(tasks: Value, next: u64) -> Project {
     let meta = json!({"format": 2, "key": "ATM", "next_number": next});
-    MemoryRuntime::of(
-        MemoryStore::new(list(tasks), Vec::new(), &fields(meta))
-            .unwrap()
-            .reading_lazily(),
-    )
-    .open("p1")
-    .with_actor(Some("claude:a".into()))
+    MemoryRuntime::of(MemoryStore::new(list(tasks), Vec::new(), &fields(meta)).unwrap())
+        .open("p1")
+        .with_actor(Some("claude:a".into()))
 }
 
 fn id(text: &str) -> TaskId {

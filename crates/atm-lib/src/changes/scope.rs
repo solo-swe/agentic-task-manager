@@ -69,23 +69,18 @@ impl TaskScope {
         local: &CoordinationRecord,
     ) -> Result<Self> {
         let store = project.store();
+        if matches!(store.archive_support(), ArchiveSupport::Kept) {
+            return Self::whole(store);
+        }
         let mut ids: Vec<TaskId> = named.to_vec();
         ids.extend(local.claimed());
         ids.extend(local.waiting_entries().into_iter().map(|(id, _)| id));
         ids.extend(local.resolutions().into_iter().map(|(id, _)| id));
         let ids = missing(&[], ids);
-        let (Some(settings), Some(found)) = (
-            store.settings_record().transpose()?,
-            store.read_tasks(&ids).transpose()?,
-        ) else {
-            return Self::whole(store);
-        };
-        let mut tasks = found;
+        let settings = store.settings_record()?;
+        let mut tasks = store.read_tasks(&ids)?;
         for id in named {
-            add(
-                &mut tasks,
-                store.tasks_naming(id).transpose()?.unwrap_or_default(),
-            );
+            add(&mut tasks, store.tasks_naming(id)?);
         }
         let wanted = missing(
             &tasks,
@@ -95,10 +90,7 @@ impl TaskScope {
                 .cloned()
                 .collect::<Vec<_>>(),
         );
-        add(
-            &mut tasks,
-            store.read_tasks(&wanted).transpose()?.unwrap_or_default(),
-        );
+        add(&mut tasks, store.read_tasks(&wanted)?);
         let mut archived = Vec::new();
         for id in missing(&tasks, wanted) {
             if let Some(task) = store.get_archived_task(&id)? {
@@ -130,7 +122,7 @@ impl TaskScope {
         let mut seen: HashSet<TaskId> = tasks.iter().filter_map(Task::id).cloned().collect();
         let mut wanted = dependencies_unseen(&tasks, &mut seen);
         while !wanted.is_empty() {
-            let found = store.read_tasks(&wanted).transpose()?.unwrap_or_default();
+            let found = store.read_tasks(&wanted)?;
             wanted = dependencies_unseen(&found, &mut seen);
             tasks.extend(found);
         }
@@ -142,11 +134,8 @@ impl TaskScope {
         if self.whole {
             return Ok(self);
         }
-        let Some(highest) = project.store().highest_numbered().transpose()? else {
-            return Self::whole(project.store());
-        };
         let mut tasks = self.record.tasks().to_vec();
-        add(&mut tasks, highest);
+        add(&mut tasks, project.store().highest_numbered()?);
         self.record = self.record.with_tasks(tasks);
         Ok(self)
     }
@@ -156,15 +145,10 @@ impl TaskScope {
         if matches!(store.archive_support(), ArchiveSupport::Kept) {
             return Ok(None);
         }
-        let Some(settings) = store.settings_record().transpose()? else {
-            return Ok(None);
-        };
+        let settings = store.settings_record()?;
         let mut tasks = Vec::new();
         for value in values {
-            let Some(holders) = store.tasks_holding(value).transpose()? else {
-                return Ok(None);
-            };
-            add(&mut tasks, holders);
+            add(&mut tasks, store.tasks_holding(value)?);
         }
         Ok(Some(Self {
             archive: settings.with_tasks(Vec::new()),

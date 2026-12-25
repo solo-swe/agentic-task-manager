@@ -40,6 +40,7 @@ impl SharedStore {
             shared: Rc::clone(self),
             collection,
             snapshot: OnceCell::new(),
+            settings: OnceCell::new(),
             archive: OnceCell::new(),
         }
     }
@@ -56,11 +57,12 @@ pub struct StoreView {
     shared: Rc<SharedStore>,
     collection: Collection,
     working_copy: Option<PathBuf>,
-    snapshot: OnceCell<Result<ViewSnapshot>>,
+    snapshot: OnceCell<Result<ProjectRecord>>,
+    settings: OnceCell<Result<ViewSettings>>,
     archive: OnceCell<Result<Vec<Task>>>,
 }
 
-struct ViewSnapshot {
+struct ViewSettings {
     record: ProjectRecord,
     vocabulary: Vocabulary,
 }
@@ -81,6 +83,7 @@ impl StoreView {
     /// It reads the store again on next use: after a write through another view of the same store.
     pub fn refresh(&mut self) {
         self.snapshot = OnceCell::new();
+        self.settings = OnceCell::new();
         self.archive = OnceCell::new();
     }
 
@@ -88,18 +91,9 @@ impl StoreView {
         self.shared.store.borrow()
     }
 
-    fn snapshot(&self) -> Result<&ViewSnapshot> {
+    fn snapshot(&self) -> Result<&ProjectRecord> {
         self.snapshot
-            .get_or_init(|| {
-                let base = self.base();
-                let record = collection_record(base.record()?, self.collection);
-                let vocabulary = if self.collection == Collection::Tasks {
-                    base.vocabulary()?.clone()
-                } else {
-                    Vocabulary::of_record(&record)?
-                };
-                Ok(ViewSnapshot { record, vocabulary })
-            })
+            .get_or_init(|| Ok(collection_record(self.base().record()?, self.collection)))
             .as_ref()
             .map_err(Clone::clone)
     }
@@ -127,26 +121,38 @@ impl StoreView {
     }
 
     fn holds(&self, id: &TaskId) -> bool {
-        match self.read_tasks(std::slice::from_ref(id)) {
-            Some(read) => read.is_ok_and(|tasks| !tasks.is_empty()),
-            None => self
-                .snapshot()
-                .is_ok_and(|snapshot| snapshot.record.task(id).is_some()),
-        }
+        self.read_tasks(std::slice::from_ref(id))
+            .is_ok_and(|tasks| !tasks.is_empty())
+    }
+
+    fn settings(&self) -> Result<&ViewSettings> {
+        self.settings
+            .get_or_init(|| {
+                let base = self.base();
+                let record = collection_record(&base.settings_record()?, self.collection);
+                let vocabulary = if self.collection == Collection::Tasks {
+                    base.vocabulary()?.clone()
+                } else {
+                    Vocabulary::of_record(&record)?
+                };
+                Ok(ViewSettings { record, vocabulary })
+            })
+            .as_ref()
+            .map_err(Clone::clone)
     }
 }
 
 impl Store for StoreView {
     fn vocabulary(&self) -> Result<&Vocabulary> {
-        Ok(&self.snapshot()?.vocabulary)
+        Ok(&self.settings()?.vocabulary)
     }
 
     fn list_tasks(&self) -> Result<Vec<&Task>> {
-        Ok(self.snapshot()?.record.tasks().iter().collect())
+        Ok(self.snapshot()?.tasks().iter().collect())
     }
 
     fn get_task(&self, id: &TaskId) -> Result<Option<&Task>> {
-        Ok(self.snapshot()?.record.task(id))
+        Ok(self.snapshot()?.task(id))
     }
 
     fn get_archived_task(&self, id: &TaskId) -> Result<Option<&Task>> {
@@ -175,7 +181,7 @@ impl Store for StoreView {
     }
 
     fn record(&self) -> Result<&ProjectRecord> {
-        Ok(&self.snapshot()?.record)
+        self.snapshot()
     }
 
     fn stored_size(&self) -> StoredSize {
@@ -245,12 +251,12 @@ impl Store for StoreView {
 
     fn search(&self, text: &SearchText) -> Result<Vec<TaskId>> {
         let found = self.base().search(text)?;
-        if let Some(read) = self.read_tasks(&found) {
-            let own: std::collections::HashSet<TaskId> =
-                read?.into_iter().filter_map(|t| t.id().cloned()).collect();
-            return Ok(found.into_iter().filter(|id| own.contains(id)).collect());
-        }
-        Ok(found.into_iter().filter(|id| self.holds(id)).collect())
+        let own: std::collections::HashSet<TaskId> = self
+            .read_tasks(&found)?
+            .into_iter()
+            .filter_map(|t| t.id().cloned())
+            .collect();
+        Ok(found.into_iter().filter(|id| own.contains(id)).collect())
     }
 
     fn task_page(&self, query: &TaskPageQuery) -> Option<Result<TaskIdPage>> {
@@ -260,34 +266,28 @@ impl Store for StoreView {
         })
     }
 
-    fn settings_record(&self) -> Option<Result<ProjectRecord>> {
-        let settings = self.base().settings_record()?;
-        Some(settings.map(|record| collection_record(&record, self.collection)))
+    fn settings_record(&self) -> Result<ProjectRecord> {
+        Ok(self.settings()?.record.clone())
     }
 
-    fn read_tasks(&self, ids: &[TaskId]) -> Option<Result<Vec<Task>>> {
-        let read = self.base().read_tasks(ids)?;
-        Some(read.map(|tasks| self.own(tasks)))
+    fn read_tasks(&self, ids: &[TaskId]) -> Result<Vec<Task>> {
+        Ok(self.own(self.base().read_tasks(ids)?))
     }
 
-    fn tasks_naming(&self, id: &TaskId) -> Option<Result<Vec<Task>>> {
-        let naming = self.base().tasks_naming(id)?;
-        Some(naming.map(|tasks| self.own(tasks)))
+    fn tasks_naming(&self, id: &TaskId) -> Result<Vec<Task>> {
+        Ok(self.own(self.base().tasks_naming(id)?))
     }
 
-    fn tasks_numbered(&self, number: u64) -> Option<Result<Vec<Task>>> {
-        let numbered = self.base().tasks_numbered(number)?;
-        Some(numbered.map(|tasks| self.own(tasks)))
+    fn tasks_numbered(&self, number: u64) -> Result<Vec<Task>> {
+        Ok(self.own(self.base().tasks_numbered(number)?))
     }
 
-    fn tasks_holding(&self, value: &crate::HeldValue) -> Option<Result<Vec<Task>>> {
-        let holding = self.base().tasks_holding(value)?;
-        Some(holding.map(|tasks| self.own(tasks)))
+    fn tasks_holding(&self, value: &crate::HeldValue) -> Result<Vec<Task>> {
+        Ok(self.own(self.base().tasks_holding(value)?))
     }
 
-    fn highest_numbered(&self) -> Option<Result<Vec<Task>>> {
-        let highest = self.base().highest_numbered()?;
-        Some(highest.map(|tasks| self.own(tasks)))
+    fn highest_numbered(&self) -> Result<Vec<Task>> {
+        Ok(self.own(self.base().highest_numbered()?))
     }
 
     fn write_as(&mut self, author: &Actor) {

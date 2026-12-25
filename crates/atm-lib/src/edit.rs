@@ -509,7 +509,7 @@ pub fn add_new_tasks(project: &mut Project, entries: &[NewTask]) -> Result<NewTa
 }
 
 fn scope_of_new(project: &Project, entries: &[NewTask]) -> Result<TaskScope> {
-    if !keys_format(&*project.settings()?) {
+    if !keys_format(&project.settings()?) {
         return TaskScope::every_task(project);
     }
     let named: Vec<TaskId> = entries

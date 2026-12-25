@@ -176,7 +176,7 @@ pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Claim>> {
 
 pub(crate) fn active_tasks(project: &Project) -> Option<Vec<Task>> {
     let store = project.store();
-    let vocabulary = Vocabulary::of_record(&store.settings_record()?.ok()?).ok()?;
+    let vocabulary = store.vocabulary().ok()?;
     let query = atm_db::TaskPageQuery {
         statuses: vocabulary
             .statuses_of(Kind::Active)
@@ -186,7 +186,7 @@ pub(crate) fn active_tasks(project: &Project) -> Option<Vec<Task>> {
         ..atm_db::TaskPageQuery::of(project.collection())
     };
     let page = store.task_page(&query)?.ok()?;
-    store.read_tasks(&page.ids)?.ok()
+    store.read_tasks(&page.ids).ok()
 }
 
 /// The live claims, by task, after dropping those whose lease ran out (their tasks back to to do).

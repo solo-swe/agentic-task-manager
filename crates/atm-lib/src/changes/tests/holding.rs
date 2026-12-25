@@ -14,8 +14,7 @@ fn by_name(tasks: &Value, meta: &Value) -> Project {
     MemoryRuntime::of(
         MemoryStore::new(tasks_of(tasks), Vec::new(), &meta)
             .unwrap()
-            .with_archive_support(ArchiveSupport::NotNeeded("kept as items"))
-            .reading_lazily(),
+            .with_archive_support(ArchiveSupport::NotNeeded("kept as items")),
     )
     .open("p1")
     .with_actor(Some("Ana".into()))

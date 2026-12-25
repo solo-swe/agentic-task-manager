@@ -80,7 +80,7 @@ pub(crate) fn project(tasks: &Value, actor: &str) -> Project {
 
 pub(crate) fn project_read_by_name(tasks: &Value, actor: &str) -> Project {
     listing_store(
-        task_store(tasks).reading_lazily(),
+        task_store(tasks),
         &json!({}),
         MemoryRuntime::default().at_iso(NOW),
     )

@@ -2,7 +2,6 @@ use atm_common::coordination::WaitingEntry;
 use atm_common::{Error, Kind, Result, TaskId, WorktreePath};
 
 use crate::project::Project;
-use crate::query::{Filters, task_views};
 use crate::state::Command;
 use crate::tasks::show_tasks;
 
@@ -14,12 +13,16 @@ use crate::tasks::show_tasks;
 /// # Errors
 /// `Invalid` when the task is to do already; `NotFound` when there is no such task.
 pub fn todo_command(project: &Project, task_id: &TaskId, failing: bool) -> Result<Command> {
-    let views = task_views(project, &Filters::default())?;
-    let mut kind = if let Some(view) = views.iter().find(|v| v.id() == Some(task_id)) {
-        view.derived.kind
-    } else {
-        show_tasks(project, std::slice::from_ref(task_id))?;
-        Some(Kind::Done)
+    let copies = crate::worktrees::shown_copies(project);
+    let copy = copies.iter().find(|c| c.view.id() == Some(task_id));
+    let working = project.store().read_tasks(std::slice::from_ref(task_id))?;
+    let mut kind = match (copy, working.first()) {
+        (Some(copy), _) => copy.view.derived.kind,
+        (None, Some(task)) => task.kind(project.store().vocabulary()?),
+        (None, None) => {
+            show_tasks(project, std::slice::from_ref(task_id))?;
+            Some(Kind::Done)
+        }
     };
     if kind == Some(Kind::Todo) {
         let store = project.local_record().read().live(project.now());

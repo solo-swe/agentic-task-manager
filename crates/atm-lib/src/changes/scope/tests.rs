@@ -71,7 +71,7 @@ fn a_named_task_only_in_the_archive_is_held_as_archived() {
 }
 
 #[test]
-fn a_store_that_reads_every_task_at_once_gives_the_whole_record() {
+fn a_store_keeping_an_archive_gives_the_whole_record() {
     let p = project(
         &json!([
             task("T-1", "todo"),

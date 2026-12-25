@@ -187,13 +187,12 @@ fn a_store_that_reads_a_task_alone_shows_it_as_the_whole_record_does() {
         ]
     };
     let meta = json!({"format": 2, "key": "ATM", "next_number": 7});
-    let store = || {
-        MemoryStore::new(list(), Vec::new(), meta.as_object().unwrap())
-            .unwrap()
-            .with_archive_support(atm_db::ArchiveSupport::NotNeeded("none kept"))
-    };
+    let store = || MemoryStore::new(list(), Vec::new(), meta.as_object().unwrap()).unwrap();
     let whole = MemoryRuntime::of(store()).open("p1");
-    let alone = MemoryRuntime::of(store().reading_lazily()).open("p1");
+    let alone = MemoryRuntime::of(
+        store().with_archive_support(atm_db::ArchiveSupport::NotNeeded("none kept")),
+    )
+    .open("p1");
     for n in 1..=6 {
         let shown = ids(&[&uuid(n)]);
         assert_eq!(

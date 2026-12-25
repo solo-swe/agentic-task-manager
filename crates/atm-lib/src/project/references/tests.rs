@@ -67,33 +67,6 @@ fn a_key_an_alias_a_uuid_or_an_old_draft_mark_resolve_to_the_stored_id() {
 }
 
 #[test]
-fn a_store_that_reads_by_index_resolves_every_reference_as_the_whole_record_does() {
-    let lazily = MemoryRuntime::of(keyed_project().reading_lazily()).open("p1");
-    let whole = keyed();
-    for reference in [
-        "ATM-1", "atm-1", "~ATM-1", "ATM-7", ONE, "ATM-2", "ATM-9", TWO, "x",
-    ] {
-        assert_eq!(
-            lazily.resolve_task(reference).map_err(|e| e.to_string()),
-            whole.resolve_task(reference).map_err(|e| e.to_string()),
-            "{reference}"
-        );
-    }
-    let legacy_lazily = MemoryRuntime::of(
-        MemoryStore::new(
-            tasks(&json!([{"id": "T-1", "name": "one", "status": "todo"}])),
-            Vec::new(),
-            &serde_json::Map::new(),
-        )
-        .unwrap()
-        .reading_lazily(),
-    )
-    .open("p1");
-    assert_eq!(legacy_lazily.resolve_task("T-1").unwrap(), "T-1");
-    assert!(legacy_lazily.resolve_task("not an id!").is_err());
-}
-
-#[test]
 fn before_task_keys_a_reference_is_the_id_as_it_is() {
     assert_eq!(legacy().resolve_task("T-9").unwrap(), "T-9");
     assert_eq!(legacy().resolve_task("~T-1").unwrap(), "T-1");

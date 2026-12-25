@@ -48,7 +48,6 @@ struct DerivedData {
         crate::TaskIdPage,
         std::sync::Arc<std::sync::Mutex<Vec<crate::TaskPageQuery>>>,
     )>,
-    lazy: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -208,13 +207,6 @@ impl MemoryStore {
         asked: std::sync::Arc<std::sync::Mutex<Vec<crate::TaskPageQuery>>>,
     ) -> Self {
         self.derived.page = Some((answer, asked));
-        self
-    }
-
-    /// The same store, answering the lazy reads from what it holds, as a store that reads a task alone would.
-    #[must_use]
-    pub fn reading_lazily(mut self) -> Self {
-        self.derived.lazy = true;
         self
     }
 
@@ -481,84 +473,6 @@ impl Store for MemoryStore {
         Some(Ok(answer.clone()))
     }
 
-    fn settings_record(&self) -> Option<Result<ProjectRecord>> {
-        self.derived
-            .lazy
-            .then(|| Ok(self.record.with_tasks(Vec::new())))
-    }
-
-    fn read_tasks(&self, ids: &[TaskId]) -> Option<Result<Vec<Task>>> {
-        self.derived.lazy.then(|| {
-            Ok(self
-                .record
-                .tasks()
-                .iter()
-                .filter(|t| t.id().is_some_and(|id| ids.contains(id)))
-                .cloned()
-                .collect())
-        })
-    }
-
-    fn tasks_naming(&self, id: &TaskId) -> Option<Result<Vec<Task>>> {
-        let names = |t: &Task| {
-            t.dependencies()
-                .chain(t.related())
-                .chain(t.duplicate_of())
-                .chain(t.sources().filter_map(|s| match s {
-                    atm_common::Source::Task(from) => Some(from),
-                    atm_common::Source::Item(_) => None,
-                }))
-                .any(|r| r == id)
-        };
-        self.derived.lazy.then(|| {
-            Ok(self
-                .record
-                .tasks()
-                .iter()
-                .filter(|t| names(t))
-                .cloned()
-                .collect())
-        })
-    }
-
-    fn tasks_numbered(&self, number: u64) -> Option<Result<Vec<Task>>> {
-        self.derived.lazy.then(|| {
-            Ok(self
-                .record
-                .tasks()
-                .iter()
-                .filter(|t| t.number() == Some(number))
-                .cloned()
-                .collect())
-        })
-    }
-
-    fn tasks_holding(&self, value: &crate::HeldValue) -> Option<Result<Vec<Task>>> {
-        self.derived.lazy.then(|| {
-            Ok(self
-                .record
-                .tasks()
-                .iter()
-                .filter(|t| value.held_by(t))
-                .cloned()
-                .collect())
-        })
-    }
-
-    fn highest_numbered(&self) -> Option<Result<Vec<Task>>> {
-        self.derived.lazy.then(|| {
-            Ok(self
-                .record
-                .tasks()
-                .iter()
-                .filter(|t| t.number().is_some())
-                .max_by_key(|t| t.number())
-                .cloned()
-                .into_iter()
-                .collect())
-        })
-    }
-
     fn sprint_counts(
         &self,
     ) -> Option<Result<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>>
@@ -656,7 +570,7 @@ mod tests {
     }
 
     #[test]
-    fn read_lazily_a_task_is_named_by_every_link_and_found_by_its_number() {
+    fn a_task_is_named_by_every_link_found_by_its_number_and_read_by_its_id() {
         let tasks = vec![
             task(json!({"id": "T-1", "number": 1})),
             task(json!({"id": "T-2", "number": 2, "dependencies": ["T-1"]})),
@@ -665,24 +579,28 @@ mod tests {
             task(json!({"id": "T-5", "number": 5, "from": ["T-1", "IN-2"]})),
             task(json!({"id": "T-6", "number": 2, "from": ["IN-1"]})),
         ];
-        let ids = |found: Option<Result<Vec<Task>>>| -> Vec<String> {
+        let ids = |found: Result<Vec<Task>>| -> Vec<String> {
             found
-                .unwrap()
                 .unwrap()
                 .iter()
                 .filter_map(|t| t.id().map(ToString::to_string))
                 .collect()
         };
+        let id = |s: &str| TaskId::parse(s).unwrap();
         let store = MemoryStore::new(tasks.clone(), Vec::new(), &Map::new()).unwrap();
-        assert!(store.tasks_naming(&TaskId::parse("T-1").unwrap()).is_none());
-        assert!(store.tasks_numbered(2).is_none());
-        let lazily = store.reading_lazily();
         assert_eq!(
-            ids(lazily.tasks_naming(&TaskId::parse("T-1").unwrap())),
+            ids(store.tasks_naming(&id("T-1"))),
             ["T-2", "T-3", "T-4", "T-5"]
         );
-        assert_eq!(ids(lazily.tasks_numbered(2)), ["T-2", "T-6"]);
-        assert_eq!(ids(lazily.tasks_numbered(9)), Vec::<String>::new());
+        assert_eq!(ids(store.tasks_numbered(2)), ["T-2", "T-6"]);
+        assert_eq!(ids(store.tasks_numbered(9)), Vec::<String>::new());
+        assert_eq!(
+            ids(store.read_tasks(&[id("T-4"), id("T-2"), id("T-9")])),
+            ["T-2", "T-4"],
+            "those it holds, in its order"
+        );
+        assert_eq!(ids(store.highest_numbered()), ["T-5"]);
+        assert_eq!(store.settings_record().unwrap().tasks(), []);
     }
 
     #[test]

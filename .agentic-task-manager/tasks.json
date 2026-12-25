@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1330,
+    "next_number": 1331,
     "review": "async"
   },
   "tasks": [
@@ -36547,6 +36547,33 @@
         "who": "claude:1e915263",
         "since": "2026-12-25T22:53:02Z"
       }
+    },
+    {
+      "id": "01a2af82-06a4-7530-a6f8-2eb51aeea7ba",
+      "number": 1330,
+      "name": "atm project status reads and works out every task once",
+      "type": "refactor",
+      "status": "todo",
+      "description": "Measured in ATM-1329 on a release atm, 10,000 generated tasks on sidedb: `atm project status --json` takes 2.7 s. Reading every task is 0.56 s of it; the rest is work done twice over every task.\n\n## Where the time goes\n- Two task pages are built in turn (`status_report`, then the stats or the forecast): each works out the ready tasks (about 245 ms) and filters every task (about 240 ms).\n- Where each task's commit is (`commit_location::commit_locations`) takes 530 ms for the whole project.\n\n## Change\n- Build the pages the command needs from one read and one set of ready tasks, rather than one each.\n- Find what makes filtering 10,000 tasks in memory take 240 ms (24 µs a task) and the ready tasks 245 ms, and fix it.\n- Look up commit places only for what the status prints.\n\n## Tests\nThe status report's unit tests stay as they are; measure again with `ATM_TIMINGS=1` and record the numbers in `docs/sidedb-benchmark.md`.",
+      "priority": "P2",
+      "labels": [
+        "performance"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [],
+      "created_at": "2026-12-25T23:21:03Z",
+      "updated_at": "2026-12-25T23:21:03Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T23:21:03Z"
+        }
+      ]
     }
   ]
 }

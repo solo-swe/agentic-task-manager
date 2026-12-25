@@ -82,11 +82,10 @@ fn a_views_lazy_reads_are_its_stores_of_its_own_items() {
         Vec::new(),
         &Map::new(),
     )
-    .unwrap()
-    .reading_lazily();
+    .unwrap();
     let (tasks, inbox) = views_of(store);
-    let found = |read: Option<Result<Vec<Task>>>| -> Vec<String> {
-        let read = read.unwrap().unwrap();
+    let found = |read: Result<Vec<Task>>| -> Vec<String> {
+        let read = read.unwrap();
         ids(&read.iter().collect::<Vec<_>>())
     };
     assert_eq!(found(tasks.tasks_numbered(1)), ["T-1"]);

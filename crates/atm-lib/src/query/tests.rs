@@ -99,8 +99,7 @@ fn read_by_name(meta: Value, tasks: Value, archive: Value) -> Project {
             list(archive),
             &serde_json::from_value(meta).expect("settings"),
         )
-        .unwrap()
-        .reading_lazily(),
+        .unwrap(),
     )
 }
 
@@ -852,7 +851,6 @@ fn a_pages_views_from_its_tasks_alone_are_the_whole_lists() {
         &serde_json::from_value(meta).unwrap(),
     )
     .unwrap()
-    .reading_lazily()
     .with_ready(Vec::new())
     .with_page(
         atm_db::TaskIdPage {

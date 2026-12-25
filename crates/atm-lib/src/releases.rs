@@ -456,7 +456,7 @@ pub fn rename_release(
     id: &ReleaseId,
     new_id: &ReleaseId,
 ) -> Result<RenamedRelease> {
-    let settings = Vocabulary::of_record(&*project.settings()?)?;
+    let settings = project.store().vocabulary()?.clone();
     let stored = release_place(&settings, id)
         .map_or_else(|_| id.clone(), |at| settings.releases[at].id().clone());
     let holding = [atm_db::HeldValue::Release(stored)];

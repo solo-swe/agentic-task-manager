@@ -113,7 +113,6 @@ fn the_tasks_holding_a_value_are_read_by_it_alone() {
         store
             .tasks_holding(&value)
             .unwrap()
-            .unwrap()
             .iter()
             .filter_map(Task::number)
             .collect()
@@ -225,19 +224,18 @@ fn the_rank_follows_the_vocabulary() {
 #[test]
 fn the_lazy_reads_are_the_snapshots_without_reading_it() {
     let store = store_of(&page_document());
-    let settings = store.settings_record().unwrap().unwrap();
+    let settings = store.settings_record().unwrap();
+    let vocabulary = store.vocabulary().unwrap().clone();
     let read = store
         .read_tasks(&[
             id(3),
             id(1),
             atm_common::TaskId::parse("01a00000-0000-7000-8000-00000000000f").unwrap(),
         ])
-        .unwrap()
         .unwrap();
     let naming = |n| -> Vec<u64> {
         store
             .tasks_naming(&id(n))
-            .unwrap()
             .unwrap()
             .iter()
             .filter_map(Task::number)
@@ -247,7 +245,6 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
     let numbered = |n| -> Vec<u64> {
         store
             .tasks_numbered(n)
-            .unwrap()
             .unwrap()
             .iter()
             .filter_map(Task::number)
@@ -268,13 +265,14 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
     assert_eq!(numbered_huge, Vec::<u64>::new(), "past what sidedb keeps");
     assert_eq!(page.ids, [id(1), id(2)]);
     assert_eq!(settings, store.record().unwrap().with_tasks(Vec::new()));
+    assert_eq!(&vocabulary, store.vocabulary().unwrap(), "the snapshot's");
     let held = |n| store.get_task(&id(n)).unwrap().unwrap().clone();
     assert_eq!(
         read,
         [held(1), held(3)],
         "in the order they were made; one not held left out"
     );
-    assert_eq!(store.read_tasks(&[]).unwrap().unwrap(), Vec::<Task>::new());
+    assert_eq!(store.read_tasks(&[]).unwrap(), Vec::<Task>::new());
 }
 
 #[test]
@@ -298,13 +296,10 @@ fn a_views_lazy_reads_are_its_collections() {
     let tasks = shared.filtered_view(Collection::Tasks);
     let inbox = shared.filtered_view(Collection::Inbox);
     assert_eq!(
-        tasks
-            .read_tasks(std::slice::from_ref(&item))
-            .unwrap()
-            .unwrap(),
+        tasks.read_tasks(std::slice::from_ref(&item)).unwrap(),
         Vec::<Task>::new()
     );
-    let read = inbox.read_tasks(&[item.clone(), id(1)]).unwrap().unwrap();
+    let read = inbox.read_tasks(&[item.clone(), id(1)]).unwrap();
     assert_eq!(read.len(), 1);
     assert_eq!(read[0].collection(), Collection::Inbox);
     let numbers = |naming: Vec<Task>| {
@@ -313,20 +308,14 @@ fn a_views_lazy_reads_are_its_collections() {
             .map(|t| t.id().unwrap().clone())
             .collect::<Vec<_>>()
     };
+    assert_eq!(numbers(tasks.tasks_naming(&id(1)).unwrap()), [id(5), id(7)]);
+    assert_eq!(numbers(inbox.tasks_naming(&id(1)).unwrap()), [item]);
     assert_eq!(
-        numbers(tasks.tasks_naming(&id(1)).unwrap().unwrap()),
-        [id(5), id(7)]
-    );
-    assert_eq!(
-        numbers(inbox.tasks_naming(&id(1)).unwrap().unwrap()),
-        [item]
-    );
-    assert_eq!(
-        inbox.settings_record().unwrap().unwrap().info(),
+        inbox.settings_record().unwrap().info(),
         inbox.record().unwrap().info()
     );
     assert_eq!(
-        tasks.settings_record().unwrap().unwrap(),
+        tasks.settings_record().unwrap(),
         tasks.record().unwrap().with_tasks(Vec::new())
     );
 }

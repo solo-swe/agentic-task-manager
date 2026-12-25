@@ -202,59 +202,70 @@ pub trait Store {
         None
     }
 
-    /// Its record without its tasks (the settings, statuses, sprints and releases), read without reading every task
-    /// (ATM-1254), for a store that keeps them apart (the items store); none for one that reads them with the tasks.
+    /// Its record without its tasks: the settings, statuses, sprints and releases. What a command about a few tasks
+    /// reads instead of the whole record (ATM-1254); a store that keeps them apart reads them without its tasks.
     ///
     /// # Errors
     /// When the store can't be read.
-    fn settings_record(&self) -> Option<Result<ProjectRecord>> {
-        None
+    fn settings_record(&self) -> Result<ProjectRecord> {
+        Ok(self.record()?.with_tasks(Vec::new()))
     }
 
-    /// Its working tasks with these IDs (those it holds, in its order), read without reading every task (ATM-1254), for
-    /// a store that reads a task alone (the items store); none for one that reads them all.
+    /// Its working tasks with these IDs, those it holds, in its order.
     ///
     /// # Errors
     /// When the store can't be read.
-    fn read_tasks(&self, _ids: &[TaskId]) -> Option<Result<Vec<Task>>> {
-        None
+    fn read_tasks(&self, ids: &[TaskId]) -> Result<Vec<Task>> {
+        let ids: std::collections::HashSet<&TaskId> = ids.iter().collect();
+        Ok(kept(self.list_tasks()?, |t| {
+            t.id().is_some_and(|id| ids.contains(id))
+        }))
     }
 
     /// Its working tasks that name task `id` as a dependency, a related task, the one they duplicate or one they were
-    /// made from (in its order), for `id`'s backlinks, read without reading every task (ATM-1254); none for a store that
-    /// reads them all.
+    /// made from (in its order): `id`'s backlinks.
     ///
     /// # Errors
     /// When the store can't be read.
-    fn tasks_naming(&self, _id: &TaskId) -> Option<Result<Vec<Task>>> {
-        None
+    fn tasks_naming(&self, id: &TaskId) -> Result<Vec<Task>> {
+        Ok(kept(self.list_tasks()?, |t| names_task(t, id)))
     }
 
-    /// Its working tasks with this number (`ATM-527`'s 527), for resolving a key, read without reading every task;
-    /// none for a store that reads them all.
+    /// Its working tasks with this number (`ATM-527`'s 527), for resolving a key.
     ///
     /// # Errors
     /// When the store can't be read.
-    fn tasks_numbered(&self, _number: u64) -> Option<Result<Vec<Task>>> {
-        None
+    fn tasks_numbered(&self, number: u64) -> Result<Vec<Task>> {
+        Ok(kept(self.list_tasks()?, |t| t.number() == Some(number)))
     }
 
-    /// Its working tasks that hold `value` (their own, as written), for a change to every holder of a value (a rename),
-    /// read without reading every task; none for a store that reads them all.
+    /// Its working tasks that hold `value` (their own, as written), for a change to every holder of a value (a rename).
     ///
     /// # Errors
     /// When the store can't be read.
-    fn tasks_holding(&self, _value: &HeldValue) -> Option<Result<Vec<Task>>> {
-        None
+    fn tasks_holding(&self, value: &HeldValue) -> Result<Vec<Task>> {
+        Ok(kept(self.list_tasks()?, |t| value.held_by(t)))
     }
 
-    /// The working task with the highest number in each collection, for the next number, read without reading every
-    /// task; none for a store that reads them all.
+    /// The working task with the highest number in each collection, for the next number.
     ///
     /// # Errors
     /// When the store can't be read.
-    fn highest_numbered(&self) -> Option<Result<Vec<Task>>> {
-        None
+    fn highest_numbered(&self) -> Result<Vec<Task>> {
+        let tasks = self.list_tasks()?;
+        let highest = |collection| {
+            tasks
+                .iter()
+                .filter(|t| t.number().is_some() && t.collection() == collection)
+                .max_by_key(|t| t.number())
+                .map(|t| (*t).clone())
+        };
+        Ok(
+            [atm_common::Collection::Tasks, atm_common::Collection::Inbox]
+                .into_iter()
+                .filter_map(highest)
+                .collect(),
+        )
     }
 
     /// Its writes from now on are by `author`, for a store that records who wrote each change in its history
@@ -332,6 +343,23 @@ pub trait Store {
     /// # Errors
     /// For a store without working copies, or a copy whose task folder fails its checks.
     fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>>;
+}
+
+fn kept(tasks: Vec<&Task>, keep: impl Fn(&Task) -> bool) -> Vec<Task> {
+    tasks.into_iter().filter(|t| keep(t)).cloned().collect()
+}
+
+/// Whether `task` names task `id` as a dependency, a related task, the one it duplicates or one it was made from.
+#[must_use]
+pub fn names_task(task: &Task, id: &TaskId) -> bool {
+    task.dependencies()
+        .chain(task.related())
+        .chain(task.duplicate_of())
+        .chain(task.sources().filter_map(|s| match s {
+            atm_common::Source::Task(from) => Some(from),
+            atm_common::Source::Item(_) => None,
+        }))
+        .any(|r| r == id)
 }
 
 /// A value a task holds as its own, by which a store finds every task holding it ([`Store::tasks_holding`]).

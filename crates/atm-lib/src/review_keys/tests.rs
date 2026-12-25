@@ -44,9 +44,7 @@ fn keyed_on(vcs: Vcs) -> Project {
 }
 
 fn read_by_name_on(vcs: Vcs) -> Project {
-    MemoryRuntime::of(keyed().reading_lazily())
-        .with_vcs("p1", vcs)
-        .open("p1")
+    MemoryRuntime::of(keyed()).with_vcs("p1", vcs).open("p1")
 }
 
 #[test]

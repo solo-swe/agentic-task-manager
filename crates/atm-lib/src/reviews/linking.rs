@@ -9,7 +9,7 @@ pub(crate) fn kind_of(
     project: &Project,
     id: &TaskId,
 ) -> Result<Option<(Kind, Option<ReviewState>)>> {
-    let vocab = Vocabulary::of_record(&*project.settings()?).unwrap_or_default();
+    let vocab = project.store().vocabulary().cloned().unwrap_or_default();
     Ok(project
         .read_task(id)?
         .map(|task: Task| (task.kind(&vocab).unwrap_or(Kind::Todo), task.review_state())))

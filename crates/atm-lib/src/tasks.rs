@@ -271,20 +271,16 @@ fn scope_of(project: &Project, ids: &[TaskId]) -> Result<Option<atm_common::Proj
     {
         return Ok(None);
     }
-    let Some(settings) = store.settings_record().transpose()? else {
-        return Ok(None);
-    };
-    let Some(mut known) = store.read_tasks(ids).transpose()? else {
-        return Ok(None);
-    };
+    let mut known = store.read_tasks(ids)?;
     if known.len() != ids.len() {
         return Ok(None);
     }
     let wanted: Vec<TaskId> = known.iter().flat_map(referenced).cloned().collect();
-    let mut more = store.read_tasks(&wanted).transpose()?.unwrap_or_default();
+    let mut more = store.read_tasks(&wanted)?;
     for id in ids {
-        more.extend(store.tasks_naming(id).transpose()?.unwrap_or_default());
+        more.extend(store.tasks_naming(id)?);
     }
+    let settings = store.settings_record()?;
     for task in more {
         if !known.iter().any(|k| k.id() == task.id()) {
             known.push(task);

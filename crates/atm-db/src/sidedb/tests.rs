@@ -749,9 +749,8 @@ fn a_subscription_is_told_of_a_change_made_on_another_handle() {
 fn the_settings_are_kept_until_anything_is_written_by_any_writer() {
     use atm_fs::sidedb::lines::{ImportLine, ItemOp, LineTarget};
     let mut store = store_of(&document());
-    let next = |store: &SidedbStore<InMemoryRepository>| {
-        store.settings_record().unwrap().unwrap().next_number()
-    };
+    let next =
+        |store: &SidedbStore<InMemoryRepository>| store.settings_record().unwrap().next_number();
     assert_eq!(next(&store), Some(4));
     assert_eq!(next(&store), Some(4), "kept");
     change(&mut store, &mut |work| {

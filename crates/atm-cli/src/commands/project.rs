@@ -131,7 +131,7 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
     match command {
         KeyCommand::Show => {
             let project = folder.project()?;
-            let record = project.store().record()?;
+            let record = project.store().settings_record()?;
             let key = record.key();
             let history: Vec<&str> = record.key_history().collect();
             if ctx.json {
@@ -165,8 +165,9 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
             }
             let key = ProjectKey::parse(key.trim())?;
             let project = folder.project()?;
-            let legacy = !atm_common::keys::keys_format(project.store().record()?);
-            let current = project.store().record()?.key().cloned();
+            let settings = project.store().settings_record()?;
+            let legacy = !atm_common::keys::keys_format(&settings);
+            let current = settings.key().cloned();
             let set = if legacy && current.as_ref() == Some(&key) {
                 atm_lib::settings::KeySet {
                     from: None,
@@ -363,10 +364,9 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
             };
             let project = folder.project()?;
             let status = status_report(project, &filters)?;
-            let shared = atm_lib::check::shared_key_warning(
-                project,
-                project.store().record()?.key().map(ProjectKey::as_str),
-            );
+            let settings = project.store().settings_record()?;
+            let shared =
+                atm_lib::check::shared_key_warning(project, settings.key().map(ProjectKey::as_str));
             let now = project.now();
             let forecast = project_stats(project, &StatsQuery::default(), now)?.forecast;
             let inbox_open = atm_lib::inbox::open_count(project)?;
@@ -395,7 +395,7 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 return Ok(());
             }
             let labels: &atm_lib::Project = project;
-            let sprints = atm_common::vocabulary::Vocabulary::of_record(project.store().record()?)
+            let sprints = atm_common::vocabulary::Vocabulary::of_record(&settings)
                 .map(|v| {
                     v.sprints
                         .iter()

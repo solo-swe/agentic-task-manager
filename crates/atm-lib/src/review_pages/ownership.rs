@@ -148,7 +148,7 @@ fn review_tasks(
                     .ok()
                     .flatten()
                     .or_else(|| store.get_archived_task(&id).ok().flatten())?;
-                key_of(settings.as_deref(), task)
+                key_of(settings.as_ref(), task)
             }
         })
         .collect()
@@ -186,7 +186,7 @@ fn recorded_owners(project: &Project) -> CommitOwners {
     let tasks = store.list_tasks().unwrap_or_default();
     let archived = store.list_archived().unwrap_or_default();
     for task in tasks.iter().chain(&archived) {
-        let Some(key) = key_of(settings.as_deref(), task) else {
+        let Some(key) = key_of(settings.as_ref(), task) else {
             continue;
         };
         for commit in task.commits() {

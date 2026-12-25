@@ -21,9 +21,9 @@ pub fn task_of(
     let Some(reviews) = reviews else {
         return Ok(id);
     };
-    let holders = match alias_holders_by_query(project, key) {
-        Some(holders) => holders?,
-        None => alias_holders_in_record(project, key)?,
+    let holders = match project.store().archive_support() {
+        atm_db::ArchiveSupport::Kept => alias_holders_in_record(project, key)?,
+        atm_db::ArchiveSupport::NotNeeded(_) => alias_holders_by_query(project, key)?,
     };
     let moved: Vec<TaskId> = holders.into_iter().filter(|other| *other != id).collect();
     if moved.is_empty() {
@@ -55,28 +55,23 @@ fn alias_holders_in_record(project: &Project, key: &str) -> Result<Vec<TaskId>> 
     Ok(ids_of(keys::alias_holders(record, &archive, key)))
 }
 
-fn alias_holders_by_query(project: &Project, key: &str) -> Option<Result<Vec<TaskId>>> {
+fn alias_holders_by_query(project: &Project, key: &str) -> Result<Vec<TaskId>> {
     let store = project.store();
-    let settings = match store.settings_record()? {
-        Ok(settings) => settings,
-        Err(e) => return Some(Err(e)),
-    };
     let Some(number) = keys::key_number(key) else {
-        return Some(Ok(Vec::new()));
+        return Ok(Vec::new());
     };
-    let numbered = match store.tasks_numbered(number)? {
-        Ok(tasks) => tasks,
-        Err(e) => return Some(Err(e)),
-    };
-    let held = settings.with_tasks(numbered);
+    let held = store
+        .settings_record()?
+        .with_tasks(store.tasks_numbered(number)?);
     if !named_by_key(keys::resolve(&held, &[] as &[Task], key)) {
-        return Some(Ok(Vec::new()));
+        return Ok(Vec::new());
     }
     let Ok(alias) = atm_common::TaskAlias::parse(keys::without_draft_mark(key)) else {
-        return Some(Ok(Vec::new()));
+        return Ok(Vec::new());
     };
-    let holders = store.tasks_holding(&atm_db::HeldValue::Alias(alias))?;
-    Some(holders.map(|tasks| ids_of(&tasks)))
+    Ok(ids_of(
+        &store.tasks_holding(&atm_db::HeldValue::Alias(alias))?,
+    ))
 }
 
 fn holder_then(

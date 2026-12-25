@@ -91,7 +91,7 @@ fn a_snapshot_holds_the_meta_vocabulary_tasks_and_problems() {
 }
 
 #[test]
-fn a_store_reading_its_settings_apart_gives_the_same_snapshot() {
+fn a_snapshot_whole_or_paged_holds_the_settings() {
     let meta = json!({
         "project": "atm",
         "labels": [{"id": "ui"}],
@@ -101,14 +101,10 @@ fn a_store_reading_its_settings_apart_gives_the_same_snapshot() {
         {"id": "T-1", "name": "a", "type": "feature", "status": "todo", "sprint": "S1", "labels": ["ui"]},
         {"id": "T-2", "name": "b", "type": "bugfix", "status": "done", "sprint": "S1"}
     ]);
-    let store = |lazy: bool| {
-        let store =
-            MemoryStore::new(tasks_of(&tasks), Vec::new(), meta.as_object().unwrap()).unwrap();
-        let store = if lazy { store.reading_lazily() } else { store };
-        MemoryRuntime::of(store)
-            .at_iso("2026-05-01T08:00:00Z")
-            .open("p1")
-    };
+    let store = MemoryStore::new(tasks_of(&tasks), Vec::new(), meta.as_object().unwrap()).unwrap();
+    let project = MemoryRuntime::of(store)
+        .at_iso("2026-05-01T08:00:00Z")
+        .open("p1");
     let page = Filters {
         page: TaskPage {
             order: Some(TaskOrder::Key),
@@ -118,10 +114,10 @@ fn a_store_reading_its_settings_apart_gives_the_same_snapshot() {
         ..Filters::default()
     };
     for filters in [Filters::default(), page] {
-        let lazily = task_snapshot(&store(true), &filters).unwrap();
-        assert_eq!(lazily, task_snapshot(&store(false), &filters).unwrap());
-        assert_eq!(lazily["meta"]["project"], json!("atm"));
-        assert_eq!(lazily["vocabulary"]["labels"][0]["id"], json!("ui"));
+        let snapshot = task_snapshot(&project, &filters).unwrap();
+        assert_eq!(snapshot["meta"]["project"], json!("atm"));
+        assert!(snapshot["meta"].get("tasks").is_none());
+        assert_eq!(snapshot["vocabulary"]["labels"][0]["id"], json!("ui"));
     }
 }
 

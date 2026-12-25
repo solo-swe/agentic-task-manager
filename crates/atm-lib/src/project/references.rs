@@ -32,16 +32,16 @@ impl Project {
         use atm_common::ids::valid_task_uuid;
         use atm_common::keys::{MatchKind, key_number, keys_format, resolve};
         let store = self.store();
-        let settings = store.settings_record()?.ok()?;
+        let settings = store.settings_record().ok()?;
         if !keys_format(&settings) {
             return Some(
                 TaskId::parse(reference).map_err(|_| crate::lookup::no_task(reference, false)),
             );
         }
         let candidates = if valid_task_uuid(reference) {
-            store.read_tasks(&[TaskId::parse(reference).ok()?])?.ok()?
+            store.read_tasks(&[TaskId::parse(reference).ok()?]).ok()?
         } else {
-            store.tasks_numbered(key_number(reference)?)?.ok()?
+            store.tasks_numbered(key_number(reference)?).ok()?
         };
         let held = settings.with_tasks(candidates);
         let found = resolve(&held, &[] as &[atm_common::Task], reference).ok()?;
@@ -86,7 +86,7 @@ impl Project {
         match self.resolve_task(reference) {
             Ok(id) => Ok(TaskReference::Task(id)),
             Err(e) => {
-                if !atm_common::keys::keys_format(self.store().record()?) {
+                if !atm_common::keys::keys_format(&self.settings()?) {
                     return Err(e);
                 }
                 if let Ok(uuid) = TaskId::parse(reference)
@@ -123,27 +123,24 @@ impl Project {
         references.iter().map(|r| self.resolve_task(r)).collect()
     }
 
-    /// Its settings (the record without its tasks, but what the keys and vocabularies are read from), read without
-    /// reading every task where the store keeps them apart; the record as read otherwise.
+    /// Its settings: the record without its tasks, what the keys and vocabularies are read from.
     ///
     /// # Errors
     /// The task data can't be read.
-    pub fn settings(&self) -> Result<std::borrow::Cow<'_, atm_common::ProjectRecord>> {
-        match self.store().settings_record() {
-            Some(settings) => settings.map(std::borrow::Cow::Owned),
-            None => self.store().record().map(std::borrow::Cow::Borrowed),
-        }
+    pub fn settings(&self) -> Result<atm_common::ProjectRecord> {
+        self.store().settings_record()
     }
 
-    /// The working task `id`, read alone where the store reads a task alone.
+    /// The working task `id`.
     ///
     /// # Errors
     /// The task data can't be read.
     pub fn read_task(&self, id: &TaskId) -> Result<Option<atm_common::Task>> {
-        match self.store().read_tasks(std::slice::from_ref(id)) {
-            Some(read) => Ok(read?.into_iter().find(|t| t.id() == Some(id))),
-            None => Ok(self.store().get_task(id)?.cloned()),
-        }
+        Ok(self
+            .store()
+            .read_tasks(std::slice::from_ref(id))?
+            .into_iter()
+            .next())
     }
 
     /// How a task is named where atm keeps or hands on a reference to it (a review's tasks, `--json`, ATM-594): its key;

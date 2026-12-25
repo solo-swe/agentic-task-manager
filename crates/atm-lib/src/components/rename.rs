@@ -38,7 +38,7 @@ pub fn rename_component(
     id: &ComponentId,
     new: &ComponentId,
 ) -> Result<RenamedComponent> {
-    let settings = Vocabulary::of_record(&*project.settings()?)?;
+    let settings = project.store().vocabulary()?.clone();
     let stored = component_place(&settings, id)
         .map_or_else(|_| id.clone(), |at| settings.components[at].id().clone());
     let holding = [atm_db::HeldValue::Component(stored)];

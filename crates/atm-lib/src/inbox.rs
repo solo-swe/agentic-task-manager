@@ -118,19 +118,14 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
         return Ok(None);
     }
     let store = project.collection_store(TASKS)?;
-    let (vocabulary, working, archive) = match tasks_named(store, &keys)? {
-        Some(working) => (
-            Vocabulary::of_record(&store.settings_record().transpose()?.unwrap_or_default())?,
-            working,
-            Vec::new(),
-        ),
+    let (working, archive) = match tasks_named(store, &keys)? {
+        Some(working) => (working, Vec::new()),
         None => (
-            store.vocabulary()?.clone(),
             store.list_tasks()?.into_iter().cloned().collect(),
             store.list_archived()?.into_iter().cloned().collect(),
         ),
     };
-    let vocabulary = &vocabulary;
+    let vocabulary = store.vocabulary()?;
     let working: Vec<&Task> = working.iter().collect();
     let archive: Vec<&Task> = archive.iter().collect();
     let refs_of = |task: &Task| {
@@ -176,14 +171,10 @@ fn tasks_named(store: &dyn Store, keys: &[&TaskHandle]) -> Result<Option<Vec<Tas
     }
     let mut found: Vec<Task> = Vec::new();
     for key in keys {
-        let read = match key {
-            TaskHandle::Key(key) => store.tasks_numbered(key.number()),
-            TaskHandle::Id(id) => store.read_tasks(std::slice::from_ref(id)),
-        };
-        let Some(read) = read else {
-            return Ok(None);
-        };
-        found.extend(read?);
+        found.extend(match key {
+            TaskHandle::Key(key) => store.tasks_numbered(key.number())?,
+            TaskHandle::Id(id) => store.read_tasks(std::slice::from_ref(id))?,
+        });
     }
     Ok(Some(found))
 }
@@ -303,11 +294,11 @@ pub fn show(project: &Project, id: &ItemReference) -> Result<ShownItem> {
 /// # Errors
 /// Task data that can't be read.
 pub fn key_of(project: &Project) -> Result<Option<ProjectKey>> {
-    let store = project.collection_store(TASKS)?;
-    match store.settings_record() {
-        Some(settings) => Ok(settings?.key().cloned()),
-        None => Ok(store.record()?.key().cloned()),
-    }
+    Ok(project
+        .collection_store(TASKS)?
+        .settings_record()?
+        .key()
+        .cloned())
 }
 
 fn named(project: &Project, item: InboxItem) -> Result<ChangedItem> {
@@ -391,7 +382,7 @@ fn change_item<T>(
     let id = item.id().cloned().ok_or_else(|| no_item(name))?;
     let made = BTreeMap::from([(number, made_for(project, &item)?)]);
     let changed = project.working_on(INBOX, |inbox| {
-        let vocabulary = Vocabulary::of_record(&*inbox.settings()?)?;
+        let vocabulary = inbox.store().vocabulary()?.clone();
         inbox.change_task(&id, |task| {
             let before = item_of(task, &made);
             in_state(&before, name, from, doing)?;
@@ -403,16 +394,11 @@ fn change_item<T>(
 }
 
 fn numbered_item(project: &Project, number: u64) -> Result<Option<Task>> {
-    let store = project.collection_store(INBOX)?;
-    let numbered = |task: &Task| task.number() == Some(number);
-    match store.tasks_numbered(number) {
-        Some(found) => Ok(found?.into_iter().find(numbered)),
-        None => Ok(store
-            .list_tasks()?
-            .into_iter()
-            .find(|t| numbered(t))
-            .cloned()),
-    }
+    Ok(project
+        .collection_store(INBOX)?
+        .tasks_numbered(number)?
+        .into_iter()
+        .next())
 }
 
 fn made_for(project: &Project, item: &Task) -> Result<Vec<TaskHandle>> {
@@ -420,14 +406,12 @@ fn made_for(project: &Project, item: &Task) -> Result<Vec<TaskHandle>> {
         return Ok(Vec::new());
     };
     let store = project.collection_store(TASKS)?;
-    let made = atm_db::HeldValue::MadeFrom(ItemId::numbered(number));
-    let Some(naming) = store.tasks_holding(&made).transpose()? else {
+    if matches!(store.archive_support(), atm_db::ArchiveSupport::Kept) {
         return Ok(made_from(project)?.remove(&number).unwrap_or_default());
-    };
-    let settings = match store.settings_record() {
-        Some(settings) => settings?,
-        None => store.record()?.clone(),
-    };
+    }
+    let made = atm_db::HeldValue::MadeFrom(ItemId::numbered(number));
+    let naming = store.tasks_holding(&made)?;
+    let settings = store.settings_record()?;
     let source = Source::Item(ItemId::numbered(number));
     Ok(naming
         .iter()
@@ -445,11 +429,7 @@ fn made_for(project: &Project, item: &Task) -> Result<Vec<TaskHandle>> {
 /// # Errors
 /// `Invalid` for a project with neither; task data that can't be read.
 pub fn project_name(project: &Project) -> Result<ProjectReference> {
-    let store = project.collection_store(TASKS)?;
-    let record = match store.settings_record() {
-        Some(settings) => settings?,
-        None => store.record()?.clone(),
-    };
+    let record = project.collection_store(TASKS)?.settings_record()?;
     record
         .key()
         .cloned()

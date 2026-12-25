@@ -64,7 +64,7 @@ pub(super) fn project_read_by_name(
     let store = MemoryStore::new(tasks_of(tasks), tasks_of(archived), &Map::new())
         .unwrap()
         .with_here("/wt/main", "main")
-        .reading_lazily();
+        .with_archive_support(atm_db::ArchiveSupport::NotNeeded("kept as items"));
     MemoryRuntime::of(store)
         .with_claims("p1", records.as_object().unwrap())
         .at(NOW)

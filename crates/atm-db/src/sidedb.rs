@@ -244,6 +244,7 @@ pub struct SidedbStore<R: Repository<Database = LoroSqliteDatabase>> {
     db: OnceCell<Option<LentDatabase>>,
     loaded: OnceCell<Result<ItemSnapshot>>,
     settings: std::cell::RefCell<Option<SettingsAtCursor>>,
+    vocabulary: OnceCell<Result<Vocabulary>>,
 }
 
 struct SettingsAtCursor {
@@ -309,6 +310,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             db: OnceCell::new(),
             loaded: OnceCell::new(),
             settings: std::cell::RefCell::new(None),
+            vocabulary: OnceCell::new(),
         }
     }
 
@@ -359,6 +361,15 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             .and_then(LentDatabase::get)
     }
 
+    fn data(&self) -> Result<&LoroSqliteDatabase> {
+        self.db().ok_or_else(|| self.no_data())
+    }
+
+    fn forget_reads(&mut self) {
+        self.loaded = OnceCell::new();
+        self.vocabulary = OnceCell::new();
+    }
+
     fn no_data(&self) -> Error {
         Error::failed(format!(
             "no task data: the sidedb store has no database {:?} yet (atm db init creates it)",
@@ -370,7 +381,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         self.loaded
             .get_or_init(|| {
                 let _reading = phase(atm_common::timings::EVERY_ITEM_READ);
-                let db = self.db().ok_or_else(|| self.no_data())?;
+                let db = self.data()?;
                 let mut snapshot = ItemSnapshot::default();
                 snapshot.refresh(db)?;
                 Ok(snapshot)
@@ -437,7 +448,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
 
     fn ready_ids(&self) -> Result<Vec<atm_common::TaskId>> {
         let snapshot = self.read()?;
-        let db = self.db().ok_or_else(|| self.no_data())?;
+        let db = self.data()?;
         let ids = db
             .items()
             .ids(&Query::kind(schema::TASK).eq("ready", true))
@@ -458,7 +469,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
     }
 
     fn searched_ids(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
-        let db = self.db().ok_or_else(|| self.no_data())?;
+        let db = self.data()?;
         let tasks = || {
             SearchQuery::new(text.as_str())
                 .kind(schema::TASK)
@@ -483,7 +494,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
 
     fn task_clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
         let snapshot = self.read()?;
-        let db = self.db().ok_or_else(|| self.no_data())?;
+        let db = self.data()?;
         let tasks = || ClashQuery::new().kind(schema::TASK).limit(FULL_SCAN_PAGE);
         let mut query = tasks();
         let mut clashes = Vec::new();
@@ -511,7 +522,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         id: &atm_common::TaskId,
         limit: std::num::NonZeroU32,
     ) -> Result<atm_common::revision_history::TaskRevisions> {
-        let db = self.db().ok_or_else(|| self.no_data())?;
+        let db = self.data()?;
         let item =
             lazy::item_of(db, id)?.ok_or_else(|| Error::NotFound(format!("no task {id}")))?;
         let history = db
@@ -544,7 +555,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             .as_str()
             .parse()
             .map_err(|_| Error::Invalid(format!("{} names no clash", id.as_str())))?;
-        let db = self.db().ok_or_else(|| self.no_data())?;
+        let db = self.data()?;
         let settled = db
             .clashes()
             .settle(&clash, value.map(clash::scalar_of))
@@ -555,12 +566,12 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
                 )),
                 e => failed(&e),
             });
-        self.loaded = OnceCell::new();
+        self.forget_reads();
         settled
     }
 
     fn counts(&self) -> Result<BTreeMap<atm_common::SprintId, KindCounts>> {
-        let db = self.db().ok_or_else(|| self.no_data())?;
+        let db = self.data()?;
         let mut counts = BTreeMap::new();
         for item in db
             .items()
@@ -616,7 +627,13 @@ fn settle_keys(db: &LoroSqliteDatabase) -> Result<()> {
 
 impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
     fn vocabulary(&self) -> Result<&Vocabulary> {
-        Ok(&self.read()?.tasks.vocabulary)
+        if let Some(Ok(snapshot)) = self.loaded.get() {
+            return Ok(&snapshot.tasks.vocabulary);
+        }
+        self.vocabulary
+            .get_or_init(|| Vocabulary::of_record(&self.settings_record()?))
+            .as_ref()
+            .map_err(Clone::clone)
     }
 
     fn list_tasks(&self) -> Result<Vec<&Task>> {
@@ -683,7 +700,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
             _ => None,
         };
         let written = {
-            let db = self.db().ok_or_else(|| self.no_data())?;
+            let db = self.data()?;
             let synced_before = last_synced(db);
             in_one_batch(db, |db| {
                 let set = {
@@ -702,7 +719,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
                 settle_keys(db)
             })
         };
-        self.loaded = OnceCell::new();
+        self.forget_reads();
         written
     }
 
@@ -730,7 +747,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         };
         Self::write(&db, &ItemSnapshot::default(), record)?;
         self.db = OnceCell::from(Some(LentDatabase::new(db, self.handle_key())));
-        self.loaded = OnceCell::new();
+        self.forget_reads();
         Ok(())
     }
 
@@ -769,42 +786,52 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         }
     }
 
-    fn settings_record(&self) -> Option<Result<ProjectRecord>> {
-        let db = self.db()?;
+    fn settings_record(&self) -> Result<ProjectRecord> {
+        let db = self.data()?;
         let cursor = db.cursor().ok();
         if let (Some(cursor), Some(kept)) = (cursor, &*self.settings.borrow())
             && kept.cursor == cursor
         {
-            return Some(Ok(kept.settings.clone()));
+            return Ok(kept.settings.clone());
         }
-        let read = lazy::settings_record(db);
-        if let (Some(cursor), Ok(settings)) = (cursor, &read) {
+        let settings = lazy::settings_record(db)?;
+        if let Some(cursor) = cursor {
             *self.settings.borrow_mut() = Some(SettingsAtCursor {
                 cursor,
                 settings: settings.clone(),
             });
         }
-        Some(read)
+        Ok(settings)
     }
 
-    fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Option<Result<Vec<Task>>> {
-        Some(lazy::read_tasks(self.db()?, ids))
+    fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
+        let Some(Ok(snapshot)) = self.loaded.get() else {
+            return lazy::read_tasks(self.data()?, ids);
+        };
+        let ids: std::collections::HashSet<&atm_common::TaskId> = ids.iter().collect();
+        Ok(snapshot
+            .record
+            .tasks()
+            .iter()
+            .filter(|t| t.id().is_some_and(|id| ids.contains(id)))
+            .cloned()
+            .collect())
     }
 
-    fn tasks_naming(&self, id: &atm_common::TaskId) -> Option<Result<Vec<Task>>> {
-        Some(lazy::tasks_naming(self.db()?, id))
+    fn tasks_naming(&self, id: &atm_common::TaskId) -> Result<Vec<Task>> {
+        lazy::tasks_naming(self.data()?, id)
     }
 
-    fn tasks_numbered(&self, number: u64) -> Option<Result<Vec<Task>>> {
-        Some(lazy::tasks_numbered(self.db()?, number))
+    fn tasks_numbered(&self, number: u64) -> Result<Vec<Task>> {
+        lazy::tasks_numbered(self.data()?, number)
     }
 
-    fn highest_numbered(&self) -> Option<Result<Vec<Task>>> {
-        Some(lazy::highest_numbered(self.db()?))
+    fn highest_numbered(&self) -> Result<Vec<Task>> {
+        lazy::highest_numbered(self.data()?)
     }
 
-    fn tasks_holding(&self, value: &crate::HeldValue) -> Option<Result<Vec<Task>>> {
-        Some(lazy::tasks_holding(self.db()?, value))
+    fn tasks_holding(&self, value: &crate::HeldValue) -> Result<Vec<Task>> {
+        lazy::tasks_holding(self.data()?, value)
     }
 
     fn write_as(&mut self, author: &atm_common::Actor) {
