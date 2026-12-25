@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1309,
+    "next_number": 1310,
     "review": "async"
   },
   "tasks": [
@@ -34571,6 +34571,47 @@
         }
       ],
       "sprint_review": "pending"
+    },
+    {
+      "id": "01a2ab52-201d-71eb-b4e3-cd5dfd5f9d65",
+      "number": 1309,
+      "name": "Pin postcss-selector-parser 7.1.8 (Dependabot 14)",
+      "type": "infra",
+      "status": "in_progress",
+      "description": "GHSA-67xj-gfww-g738, Dependabot alert 14 (medium): postcss-selector-parser below 7.1.8 parses some selectors in quadratic time. A development dependency only (ESLint's Svelte plugin asks for 7.1.7; nothing ships). Hakan (2026-12-25): pin 7.1.8 in `dashboard/pnpm-workspace.yaml`'s overrides, as minimatch and cross-spawn are, until the plugin asks for it itself.",
+      "priority": "P2",
+      "labels": [
+        "security"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "dashboard/pnpm-workspace.yaml",
+        "dashboard/pnpm-lock.yaml"
+      ],
+      "created_at": "2026-12-25T03:50:15Z",
+      "updated_at": "2026-12-25T03:50:22Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T03:50:15Z"
+        }
+      ],
+      "review": "batch",
+      "started_at": "2026-12-25T03:50:22Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T03:50:22Z"
+      }
     }
   ]
 }
