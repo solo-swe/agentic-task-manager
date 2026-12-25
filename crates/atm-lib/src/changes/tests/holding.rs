@@ -93,6 +93,39 @@ fn a_component_rename_and_a_types_follow_on_their_tasks() {
 }
 
 #[test]
+fn a_sprints_tasks_are_moved_carried_and_freed_by_its_rules_through_change_sets() {
+    let mut p = by_name(
+        &json!([
+            {"id": "T-1", "name": "a", "status": "todo", "type": "feature", "sprint": "S1"},
+            {"id": "T-2", "name": "b", "status": "done", "type": "feature", "sprint": "S1"},
+            {"id": "T-3", "name": "c", "status": "todo", "type": "feature"}
+        ]),
+        &json!({"sprints": [{"id": "S1", "state": "active"}]}),
+    );
+    let s2 = SprintId::parse("S2").unwrap();
+    crate::sprints::add_sprint(
+        &mut p,
+        Some(&s2),
+        &crate::sprints::SprintEdit::default(),
+        None,
+    )
+    .unwrap();
+    let to_s2 = crate::sprints::SprintDestination::Sprint(s2.clone());
+    let moved = crate::sprints::move_tasks(&mut p, &[TaskId::parse("T-3").unwrap()], &to_s2);
+    assert_eq!(moved.unwrap().len(), 1);
+    assert_eq!(field(&p, "T-3", "sprint"), json!("S2"));
+    let s1 = SprintId::parse("S1").unwrap();
+    let backlog = crate::sprints::SprintDestination::Backlog;
+    let closed = crate::sprints::close_sprint(&mut p, &s1, Some(&backlog), None, false).unwrap();
+    assert_eq!(closed.report.carried, ["T-1"]);
+    assert_eq!(field(&p, "T-1", "sprint"), Value::Null);
+    assert_eq!(field(&p, "T-2", "sprint"), json!("S1"));
+    let deleted = crate::sprints::delete_sprint(&mut p, &s2, None, false).unwrap();
+    assert_eq!(deleted.moved, [Some(TaskId::parse("T-3").unwrap())]);
+    assert_eq!(field(&p, "T-3", "sprint"), Value::Null);
+}
+
+#[test]
 fn a_settings_change_writes_the_settings_and_leaves_every_task_as_it_was() {
     let mut p = project();
     let before: Vec<Value> = ["T-1", "T-2", "T-3"]

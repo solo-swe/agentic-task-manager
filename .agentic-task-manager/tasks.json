@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1316,
+    "next_number": 1317,
     "review": "async"
   },
   "tasks": [
@@ -33965,7 +33965,8 @@
         "01a2ac1d-4fdb-76f5-9b67-ee54394d0fd5",
         "01a2ac1d-4fdb-76f5-9b67-ee55762773f3",
         "01a2ac1d-4fdb-76f5-9b67-ee56ecf953f7",
-        "01a2ac1d-4fdb-76f5-9b67-ee57e527d818"
+        "01a2ac1d-4fdb-76f5-9b67-ee57e527d818",
+        "01a2ac27-ca83-7326-bd22-11c18a74ec21"
       ],
       "requirements": [],
       "use_cases": [],
@@ -33973,7 +33974,7 @@
         "crates/atm-db/src/"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T07:32:16Z",
+      "updated_at": "2026-12-25T07:43:47Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35051,10 +35052,10 @@
     {
       "id": "01a2ac1d-4fdb-76f5-9b67-ee55762773f3",
       "number": 1313,
-      "name": "Lean commands i2: sprints, releases and components on change sets",
+      "name": "Lean commands i2: sprints and release marks on change sets",
       "type": "refactor",
-      "status": "todo",
-      "description": "Move the list rules still on the whole-record `Project::change` to change sets (ADR-021 §5): sprint add, rename, close, move and delete (`sprints.rs`), release add and `--pr` (`releases.rs`), component add and edit (`components.rs`, `components/edit.rs`). Each changes the settings with `change_settings` and finds the tasks holding a value with `tasks_holding`, emitting an update per holder.\n\n## Tests\nEach rule's unit tests: items in, the settings change and the holders' updates out; a refusal writes nothing.",
+      "status": "in_progress",
+      "description": "Move the list rules still on the whole-record `Project::change` that write only working tasks and the settings to change sets (ADR-021 §5): sprint add, close, delete and move (`sprints.rs`), and marking a release released or planned (`releases.rs`). Those that also change archived tasks (sprint rename, release add `--pr`, component add and edit `--assign`) go with archived tasks' updates, in i4a.\n\n## Tests\nEach rule's tests on a store read by name: the settings and the working tasks it changes written, no other; a refusal writes nothing.\n",
       "priority": "P1",
       "labels": [
         "lean-commands",
@@ -35065,12 +35066,10 @@
       "use_cases": [],
       "files": [
         "crates/atm-lib/src/sprints.rs",
-        "crates/atm-lib/src/releases.rs",
-        "crates/atm-lib/src/components.rs",
-        "crates/atm-lib/src/components/edit.rs"
+        "crates/atm-lib/src/releases.rs"
       ],
       "created_at": "2026-12-25T07:32:11Z",
-      "updated_at": "2026-12-25T07:32:11Z",
+      "updated_at": "2026-12-25T07:43:48Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35079,7 +35078,17 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-25T07:32:11Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T07:42:35Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T07:42:35Z"
+      }
     },
     {
       "id": "01a2ac1d-4fdb-76f5-9b67-ee56ecf953f7",
@@ -35139,10 +35148,45 @@
     {
       "id": "01a2ac1d-4fdb-76f5-9b67-ee57e527d818",
       "number": 1315,
-      "name": "Lean commands i4: removes and archive moves in the change set; delete, archive and unarchive on it",
+      "name": "Lean commands i4b: removes and archive moves in the change set, for delete, archive and unarchive",
       "type": "refactor",
       "status": "todo",
-      "description": "ADR-021 §1's **remove** an item and **move** an item between the working tasks and the archive, and an **update of an archived task**, in `atm_db::ChangeSet`, applied by both stores (the JSON one under its lock; sidedb in its batch, which keeps no archive, so a move there is refused as today). Then `delete.rs`, `archive.rs` and `archive/unarchive.rs` emit them instead of changing the whole record, and `code/repository.rs` (`atm vcs repository`: it moves the PR links of the working and the archived tasks) emits the updates of both.\n\n## Tests\nThe store contract: a remove, a move and an archived task's update written, a changed-since item refusing the set; the rules' unit tests: items in, removes, moves and updates out.\n",
+      "description": "ADR-021 §1's **remove** an item and **move** an item between the working tasks and the archive, in `atm_db::ChangeSet`, applied by both stores (the JSON one under its lock; sidedb in its batch, which keeps no archive, so a move there is refused as today). Then `delete.rs`, `archive.rs` and `archive/unarchive.rs` emit them instead of changing the whole record. Archived tasks' updates come first, in i4a.\n\n## Tests\nThe store contract: a remove and a move written, a changed-since item refusing the set; the rules' unit tests: items in, removes and moves out.\n",
+      "priority": "P1",
+      "labels": [
+        "lean-commands",
+        "storage"
+      ],
+      "dependencies": [
+        "01a2ac27-ca83-7326-bd22-11c18a74ec21"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/change_set.rs",
+        "crates/atm-lib/src/delete.rs",
+        "crates/atm-lib/src/archive.rs",
+        "crates/atm-lib/src/archive/unarchive.rs"
+      ],
+      "created_at": "2026-12-25T07:32:11Z",
+      "updated_at": "2026-12-25T07:43:47Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T07:32:11Z"
+        }
+      ]
+    },
+    {
+      "id": "01a2ac27-ca83-7326-bd22-11c18a74ec21",
+      "number": 1316,
+      "name": "Lean commands i4a: archived tasks' updates in the change set, and the rules that write them",
+      "type": "refactor",
+      "status": "todo",
+      "description": "An **update of an archived task** in `atm_db::ChangeSet`, checked against its value before as a working task's is, applied by both stores (the JSON one to its archive under its lock; sidedb keeps no archive, so it never gets one). Then the rules that change archived tasks emit them instead of changing the whole record:\n\n- `sprints.rs` `rename_sprint` (the sprint renamed in the archived tasks' sprint and history)\n- `releases.rs` `add_release` with `--pr` (the release given to archived tasks of the PR)\n- `components.rs` `add_component` and `components/edit.rs` `edit_component` with `--assign` (`lookup::in_both`)\n- `code/repository.rs` `set_repository` (the PR links moved in archived tasks)\n- `changes.rs` `change_holding`'s fallback to the whole record on a store that keeps an archive: every task, working and archived, as its scope\n\n## Tests\nThe store contract: an archived task's update written, one changed since refusing the set; each rule's unit tests on a store that keeps an archive.",
       "priority": "P1",
       "labels": [
         "lean-commands",
@@ -35153,20 +35197,22 @@
       "use_cases": [],
       "files": [
         "crates/atm-db/src/change_set.rs",
-        "crates/atm-lib/src/delete.rs",
-        "crates/atm-lib/src/archive.rs",
-        "crates/atm-lib/src/archive/unarchive.rs",
-        "crates/atm-lib/src/code/repository.rs"
+        "crates/atm-lib/src/sprints.rs",
+        "crates/atm-lib/src/releases.rs",
+        "crates/atm-lib/src/components.rs",
+        "crates/atm-lib/src/components/edit.rs",
+        "crates/atm-lib/src/code/repository.rs",
+        "crates/atm-lib/src/changes.rs"
       ],
-      "created_at": "2026-12-25T07:32:11Z",
-      "updated_at": "2026-12-25T07:39:17Z",
+      "created_at": "2026-12-25T07:43:38Z",
+      "updated_at": "2026-12-25T07:43:38Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
-          "from": "2026-12-25T07:32:11Z"
+          "from": "2026-12-25T07:43:38Z"
         }
       ]
     }

@@ -360,7 +360,7 @@ pub fn mark_release(
         Mark::Released(None) => Some(project.now()),
         Mark::Planned => None,
     };
-    project.change(|work: &mut ChangeData| {
+    crate::changes::change_every_task(project, |work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let at = release_place(&vocab, id)?;
         let mut releases = vocab.releases.clone();
