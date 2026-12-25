@@ -319,8 +319,8 @@ impl<'a> WorkingFolder<'a> {
     pub fn palette(&mut self) -> crate::output::Palette {
         self.project()
             .ok()
-            .and_then(|p| p.store().record().ok())
-            .map(crate::output::Palette::of_record)
+            .and_then(|p| p.settings().ok())
+            .map(|settings| crate::output::Palette::of_record(&settings))
             .unwrap_or_default()
     }
 

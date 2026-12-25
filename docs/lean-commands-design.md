@@ -33,9 +33,18 @@ worked out once, not twice. What is left is the full read (550 ms, sidedb's feed
 in phases, as the benchmark's fixture is, the phases planned as sprints (270 ms; none on a project with sprints).
 `--derived` still builds the views. The 300 ms target waits on the feed's throughput or on the service (§3.7).
 
+**`task state` after task h1** (2026-12-25): about 52 ms of the 1.5 s, with no full read. The command reads its
+scope by name (0.6 ms), its rules take under 0.1 ms, and the write of its change set reads the items it names and
+imports them (2.6 ms), with no read back. What follows the write reads no task in full: the reminder to watch the
+reviews reads only the tasks the open reviews name, and the start's view is styled from the settings. Of what is
+left, ~9 ms is opening the database; on a project with no reviews database yet (the benchmark's), ~16 ms is that
+database looked for at each review read and the clone's first sync tried at every command, as no database is kept
+here. `loop next --claim` reads every task once, to choose among them, and writes only its change set.
+
 **Full reads per command** (the CLI suite's guard, `tests/scripts/lean-commands.test.mjs`, each store timing a read
 of all its items as `store: every item read`): every command about one task (`task details`, `deps`, `state`, `note`,
-`edit`) reads every item 6 to 7 times on the files and 3 times on sidedb.
+`edit`) reads every item 6 to 7 times on the files and 3 times on sidedb. After h1, `task state` on sidedb reads
+none.
 
 **A command on a 3-task project:** 3 ms on the files, ~25 ms on sidedb: opening the repository and the database,
 upgrading the schema and attaching the schedule on every open, the reviews' database too.

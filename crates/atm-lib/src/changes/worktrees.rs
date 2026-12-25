@@ -1,7 +1,7 @@
 use atm_common::coordination::{Resolution, WaitingEntry};
 use atm_common::rules::{ArchivedTask, ForeignDependency};
 use atm_common::{
-    CoordinationRecord, ForeignReference, Instant, Kind, Task, Vocabulary, WorktreePath,
+    CoordinationRecord, ForeignReference, Instant, Kind, Task, TaskId, Vocabulary, WorktreePath,
 };
 use atm_db::working::ChangeData;
 
@@ -51,8 +51,9 @@ pub(super) fn apply_resolutions(
     archived: &ArchivedTask,
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
     now: Instant,
-) {
+) -> Vec<TaskId> {
     let here = work.here().worktree.clone();
+    let mut moved = Vec::new();
     for (task_id, record) in work.coordination.resolutions() {
         if record == Resolution::default() || record.worktree() != here.as_ref() {
             continue;
@@ -85,8 +86,10 @@ pub(super) fn apply_resolutions(
         .is_ok()
         {
             work.tasks()[at] = task;
+            moved.push(task_id);
         }
     }
+    moved
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -211,8 +211,7 @@ impl MemoryStore {
         self
     }
 
-    /// The same store, answering the lazy reads from what it holds, as a store that reads a task alone would (the sidedb
-    /// store, ATM-1254).
+    /// The same store, answering the lazy reads from what it holds, as a store that reads a task alone would.
     #[must_use]
     pub fn reading_lazily(mut self) -> Self {
         self.derived.lazy = true;
@@ -372,6 +371,10 @@ impl Store for MemoryStore {
             .worktree
             .as_ref()
             .map(|here| std::path::Path::new(here.as_str()))
+    }
+
+    fn here(&self) -> WorkLocation {
+        self.here.clone()
     }
 
     fn archive_support(&self) -> crate::ArchiveSupport {

@@ -33,6 +33,10 @@ const TODO =
   'today 2 to 3 full reads on the files, 1 on sidedb: whole reads where one task is asked for and claim renewal ' +
   'listing every task (the lean-commands tasks c to f)';
 
+const PASSING = { sidedb: ['state'] };
+
+const todoFor = (store, args) => (PASSING[store]?.includes(args[1]) ? false : TODO);
+
 const COMMANDS = (id) => [
   ['task', 'details', id],
   ['task', 'deps', id],
@@ -54,7 +58,7 @@ for (const [store, allowed] of [
     });
     after(() => removeDir(root));
     for (const args of COMMANDS(id)) {
-      test(`atm ${args.slice(0, 3).join(' ')} reads every item at most ${allowed} times`, { todo: TODO }, () => {
+      test(`atm ${args.slice(0, 3).join(' ')} reads every item at most ${allowed} times`, { todo: todoFor(store, args) }, () => {
         const reads = fullReads(root, args);
         assert.ok(reads <= allowed, `atm ${args.join(' ')}: ${reads} full reads`);
       });

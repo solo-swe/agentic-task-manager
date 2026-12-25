@@ -81,6 +81,10 @@ impl Store for MemoryStoreOpening {
         self.snapshot.working_copy()
     }
 
+    fn here(&self) -> crate::working::WorkLocation {
+        self.snapshot.here()
+    }
+
     fn archive_support(&self) -> crate::ArchiveSupport {
         self.snapshot.archive_support()
     }

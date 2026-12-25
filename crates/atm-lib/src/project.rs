@@ -11,7 +11,7 @@ use atm_common::{
     ProjectConfig, Result,
 };
 use atm_db::working::ChangeData;
-use atm_db::{LocalRecord, SharedStore, Store, StoreRegistry, StoreStamp, StoreView};
+use atm_db::{ChangeSet, LocalRecord, SharedStore, Store, StoreRegistry, StoreStamp, StoreView};
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
 
@@ -365,6 +365,36 @@ impl Project {
         }
         if let Some(error) = deferred {
             return Err(error);
+        }
+        let skipped = "the task data wasn't changed: the store didn't run the change";
+        out.ok_or_else(|| Error::failed(skipped))
+    }
+
+    /// Write the change set `rule` makes (ADR-021) with the local record, and give back what `rule` returned beside it.
+    /// `rule` runs under the store's isolation with the local record held, after the store's lock; the store writes
+    /// first, then the local record. Nothing is written when `rule` fails, or a task its change set updates changed
+    /// since it was read.
+    ///
+    /// # Errors
+    /// As the store's `write_changes` and the local record's: the locks, a task changed since (`Conflict`), `rule`'s
+    /// own error.
+    pub fn write_changes<T>(
+        &mut self,
+        mut rule: impl FnMut(&mut atm_common::CoordinationRecord) -> Result<(ChangeSet, T)>,
+    ) -> Result<T> {
+        let local = Arc::clone(&self.parts.local);
+        let mut out = None;
+        let mut held = None;
+        self.parts.store.write_changes(&mut || {
+            let mut record = local.hold()?;
+            let (changes, value) = rule(&mut record.record)?;
+            out = Some(value);
+            held = Some(record);
+            Ok(changes)
+        })?;
+        held.map_or(Ok(()), |record| local.write(record))?;
+        if let Some(other) = self.parts.other.as_mut() {
+            other.refresh();
         }
         let skipped = "the task data wasn't changed: the store didn't run the change";
         out.ok_or_else(|| Error::failed(skipped))

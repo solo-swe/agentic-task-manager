@@ -5,6 +5,7 @@ use super::test_support::{field, project, project_with, records, sid, tid};
 use crate::state::test_support::plain;
 use crate::state::{Command, SkipResolution, StatusCommand};
 
+mod by_name;
 mod claims;
 
 #[test]

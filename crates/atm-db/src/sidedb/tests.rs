@@ -11,6 +11,7 @@ use super::*;
 use crate::test_support::told;
 
 mod pages;
+mod updates;
 
 fn json_field(value: &sidedb::Value) -> Value {
     scalar::from_scalar(&scalar::field_scalar(value)).unwrap()

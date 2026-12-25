@@ -9,11 +9,10 @@ pub(crate) fn kind_of(
     project: &Project,
     id: &TaskId,
 ) -> Result<Option<(Kind, Option<ReviewState>)>> {
-    let vocab: &Vocabulary = project.store().vocabulary()?;
+    let vocab = Vocabulary::of_record(&*project.settings()?).unwrap_or_default();
     Ok(project
-        .store()
-        .get_task(id)?
-        .map(|task: &Task| (task.kind(vocab).unwrap_or(Kind::Todo), task.review_state())))
+        .read_task(id)?
+        .map(|task: Task| (task.kind(&vocab).unwrap_or(Kind::Todo), task.review_state())))
 }
 
 pub(super) fn agent_at_work(project: &Project) -> Option<Actor> {

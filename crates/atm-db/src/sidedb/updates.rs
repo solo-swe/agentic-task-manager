@@ -1,0 +1,184 @@
+use atm_common::timings::phase;
+use atm_common::{Collection, ProjectRecord, Result, Source, Task, TaskReference, Vocabulary};
+use sidedb::{Database, Items, LoroSqliteDatabase, Query, Scalar};
+
+use super::record::{ProjectItems, RecordContext, decode_item, link_lines};
+use super::{failed, schema, write_lines};
+use crate::change_set::{ChangeSet, TaskUpdate, changed_since};
+
+const SETTINGS: [&str; 4] = [
+    schema::PROJECT,
+    schema::STATUS,
+    schema::SPRINT,
+    schema::RELEASE,
+];
+
+pub(super) fn write(db: &LoroSqliteDatabase, changes: &ChangeSet) -> Result<()> {
+    let mut parts = Vec::new();
+    for collection in Collection::ALL {
+        let updates: Vec<&TaskUpdate> = changes
+            .updates()
+            .iter()
+            .filter(|u| u.before.collection() == collection)
+            .collect();
+        if !updates.is_empty() {
+            parts.push(read_part(db, collection, &updates)?);
+        }
+    }
+    for part in &parts {
+        part.write(db)?;
+    }
+    Ok(())
+}
+
+struct Part {
+    items: ProjectItems,
+    stored: ProjectRecord,
+    after: ProjectRecord,
+    others: ProjectItems,
+}
+
+fn as_stored(task: &Task) -> Task {
+    let mut task = task.clone();
+    task.set_collection(Collection::Tasks);
+    task
+}
+
+fn items_of(db: &LoroSqliteDatabase, query: &Query) -> Result<Vec<sidedb::Item>> {
+    Ok(db.items().list(query).map_err(|e| failed(&e))?.entries)
+}
+
+fn tasks_with(db: &LoroSqliteDatabase, ids: Vec<String>) -> Result<Vec<sidedb::Item>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    items_of(
+        db,
+        &Query::kind(schema::TASK).is_in("id", ids.into_iter().map(Scalar::from)),
+    )
+}
+
+fn read_part(
+    db: &LoroSqliteDatabase,
+    collection: Collection,
+    updates: &[&TaskUpdate],
+) -> Result<Part> {
+    let _reading = phase("sidedb changes: the items they name read");
+    let mut items = ProjectItems::default();
+    let mut tasks_settings = ProjectItems::default();
+    for kind in SETTINGS {
+        for item in items_of(db, &Query::kind(kind))? {
+            let (of, decoded) = decode_item(&item);
+            if of == collection {
+                items.put(item.id(), decoded.clone());
+            }
+            if of == Collection::Tasks && kind == schema::PROJECT {
+                tasks_settings.put(item.id(), decoded);
+            }
+        }
+    }
+    let ids = updates
+        .iter()
+        .filter_map(|u| u.id().map(|id| id.as_str().to_owned()))
+        .collect();
+    for item in tasks_with(db, ids)? {
+        let (of, decoded) = decode_item(&item);
+        if of == collection {
+            items.put(item.id(), decoded);
+        }
+    }
+    let mut stored = items.record();
+    if collection != Collection::Tasks && items.settings().is_none() {
+        let info = tasks_settings
+            .settings()
+            .cloned()
+            .unwrap_or_default()
+            .for_collection(collection);
+        stored = ProjectRecord::of(info, stored.tasks().to_vec());
+    }
+    let mut after = stored.clone();
+    for update in updates {
+        let before = as_stored(&update.before);
+        let held = update.id().and_then(|id| stored.task(id));
+        if held != Some(&before) {
+            return Err(changed_since(update));
+        }
+        if let Some(task) = after.tasks_mut().iter_mut().find(|t| t.id() == update.id()) {
+            *task = as_stored(&update.after);
+            first_beat(task);
+        }
+    }
+    let mut others = ProjectItems::default();
+    for item in tasks_with(db, linked(&after, &items))? {
+        let (_, decoded) = decode_item(&item);
+        others.put(item.id(), decoded);
+    }
+    Ok(Part {
+        items,
+        stored,
+        after,
+        others,
+    })
+}
+
+fn first_beat(task: &mut Task) {
+    if task.heartbeat().is_none()
+        && let Some(since) = task.worker().map(atm_common::task::Assignment::since)
+    {
+        task.beat(atm_common::task::Heartbeat::new(
+            since,
+            atm_common::task::HeartbeatSource::Command,
+        ));
+    }
+}
+
+fn linked(record: &ProjectRecord, held: &ProjectItems) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for task in record.tasks() {
+        let named = task
+            .dependencies()
+            .chain(task.sources().filter_map(|source| match source {
+                Source::Task(reference) => Some(reference),
+                Source::Item(_) => None,
+            }))
+            .filter_map(|reference| match reference {
+                TaskReference::Task(id) => Some(id),
+                TaskReference::Foreign(_) => None,
+            });
+        for id in named {
+            if held.item_of(id).is_none() && !ids.iter().any(|known| known == id.as_str()) {
+                ids.push(id.as_str().to_owned());
+            }
+        }
+    }
+    ids
+}
+
+impl Part {
+    fn write(&self, db: &LoroSqliteDatabase) -> Result<()> {
+        let stored_vocabulary = Vocabulary::of_record(&self.stored)?;
+        let after_vocabulary = Vocabulary::of_record(&self.after)?;
+        let plan = {
+            let _t = phase("sidedb changes: planned");
+            self.items.plan(
+                RecordContext {
+                    record: &self.stored,
+                    vocabulary: &stored_vocabulary,
+                },
+                RecordContext {
+                    record: &self.after,
+                    vocabulary: &after_vocabulary,
+                },
+                &self.others.names(),
+            )?
+        };
+        let _t = phase("sidedb changes: imported");
+        write_lines(db, &plan.lines)?;
+        if !plan.later_links.is_empty() {
+            let mut names = self.items.names();
+            names.extend(self.others.names());
+            write_lines(db, &link_lines(&plan.later_links, &names))?;
+        }
+        Ok(())
+    }
+}

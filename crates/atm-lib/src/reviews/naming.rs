@@ -94,20 +94,18 @@ pub fn list_naming(project: &Project, filter: &ReviewFilter) -> Result<Vec<Revie
 
 pub(crate) fn key_of_id(project: &Project, id: &TaskId) -> TaskHandle {
     project
-        .store()
-        .get_task(id)
+        .read_task(id)
         .ok()
         .flatten()
-        .and_then(|t| handle_of(project, t))
+        .and_then(|t| handle_of(project, &t))
         .unwrap_or_else(|| TaskHandle::Id(id.clone()))
 }
 
 pub(crate) fn handle_of(project: &Project, task: &atm_common::Task) -> Option<TaskHandle> {
     let key = project
-        .store()
-        .record()
+        .settings()
         .ok()
-        .and_then(|record| atm_common::keys::key_of(record, task));
+        .and_then(|settings| atm_common::keys::key_of(&settings, task));
     key.map(TaskHandle::Key)
         .or_else(|| task.id().cloned().map(TaskHandle::Id))
 }

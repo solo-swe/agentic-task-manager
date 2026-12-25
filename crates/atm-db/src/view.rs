@@ -9,6 +9,7 @@ use atm_common::{
     Vocabulary,
 };
 
+use crate::change_set::ChangeSet;
 use crate::interface::{
     ArchiveSupport, Problems, Store, StoredData, StoredSize, TaskBranchSupport,
 };
@@ -160,6 +161,10 @@ impl Store for StoreView {
         self.working_copy.as_deref()
     }
 
+    fn here(&self) -> crate::working::WorkLocation {
+        self.base().here()
+    }
+
     fn record(&self) -> Result<&ProjectRecord> {
         Ok(&self.snapshot()?.record)
     }
@@ -179,6 +184,12 @@ impl Store for StoreView {
                 change(&mut part)?;
                 data.absorb(part, collection)
             });
+        self.refresh();
+        done
+    }
+
+    fn write_changes(&mut self, changes: &mut dyn FnMut() -> Result<ChangeSet>) -> Result<()> {
+        let done = self.shared.store.borrow_mut().write_changes(changes);
         self.refresh();
         done
     }

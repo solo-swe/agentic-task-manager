@@ -53,6 +53,25 @@ pub(super) fn project_with(
         .with_actor(Some(actor.into()))
 }
 
+pub(super) fn project_read_by_name(
+    tasks: &Value,
+    archived: &Value,
+    actor: &str,
+    claims: &Value,
+) -> Project {
+    let records =
+        json!({"claims": claims, "completed": {}, "waiting": {}, "resolved": {}, "hints": {}});
+    let store = MemoryStore::new(tasks_of(tasks), tasks_of(archived), &Map::new())
+        .unwrap()
+        .with_here("/wt/main", "main")
+        .reading_lazily();
+    MemoryRuntime::of(store)
+        .with_claims("p1", records.as_object().unwrap())
+        .at(NOW)
+        .open("p1")
+        .with_actor(Some(actor.into()))
+}
+
 pub(super) fn project_needing_no_archive(tasks: &Value, meta: &Value, actor: &str) -> Project {
     let store = MemoryStore::new(tasks_of(tasks), Vec::new(), meta.as_object().unwrap())
         .unwrap()

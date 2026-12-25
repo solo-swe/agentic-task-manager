@@ -127,15 +127,37 @@ impl Project {
         references.iter().map(|r| self.resolve_task(r)).collect()
     }
 
+    /// Its settings (the record without its tasks, but what the keys and vocabularies are read from), read without
+    /// reading every task where the store keeps them apart; the record as read otherwise.
+    ///
+    /// # Errors
+    /// The task data can't be read.
+    pub fn settings(&self) -> Result<std::borrow::Cow<'_, atm_common::ProjectRecord>> {
+        match self.store().settings_record() {
+            Some(settings) => settings.map(std::borrow::Cow::Owned),
+            None => self.store().record().map(std::borrow::Cow::Borrowed),
+        }
+    }
+
+    /// The working task `id`, read alone where the store reads a task alone.
+    ///
+    /// # Errors
+    /// The task data can't be read.
+    pub fn read_task(&self, id: &TaskId) -> Result<Option<atm_common::Task>> {
+        match self.store().read_tasks(std::slice::from_ref(id)) {
+            Some(read) => Ok(read?.into_iter().find(|t| t.id() == Some(id))),
+            None => Ok(self.store().get_task(id)?.cloned()),
+        }
+    }
+
     /// How a task is named where atm keeps or hands on a reference to it (a review's tasks, `--json`, ATM-594): its key;
     /// its ID before task keys. A name to show, whichever of the two it is.
     #[must_use]
     pub fn task_key(&self, task: &atm_common::Task) -> String {
         let id = || task.id().map(ToString::to_string).unwrap_or_default();
-        self.store()
-            .record()
+        self.settings()
             .ok()
-            .and_then(|record| atm_common::keys::key_of(record, task))
+            .and_then(|settings| atm_common::keys::key_of(&settings, task))
             .map_or_else(id, |key| key.to_string())
     }
 

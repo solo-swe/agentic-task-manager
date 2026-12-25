@@ -168,6 +168,35 @@ fn a_write_through_a_view_keeps_the_other_collections_items() {
 }
 
 #[test]
+fn a_change_set_through_a_view_is_its_stores_and_the_view_reads_it_after() {
+    let (mut tasks, mut inbox) = views_of(both());
+    let item = inbox.get_task(&tid("IN-1")).unwrap().unwrap().clone();
+    let mut edited = serde_json::to_value(&item).unwrap();
+    edited["name"] = json!("Edited");
+    let edited: Task = serde_json::from_value(edited).unwrap();
+    inbox
+        .write_changes(&mut || {
+            let mut changes = ChangeSet::default();
+            changes.update(item.clone(), edited.clone());
+            Ok(changes)
+        })
+        .unwrap();
+    assert_eq!(
+        inbox.get_task(&tid("IN-1")).unwrap().unwrap().name(),
+        Some("Edited")
+    );
+    assert_eq!(base_ids(&inbox), ["T-1", "IN-1", "T-2"]);
+    let stale = tasks
+        .write_changes(&mut || {
+            let mut changes = ChangeSet::default();
+            changes.update(item.clone(), edited.clone());
+            Ok(changes)
+        })
+        .unwrap_err();
+    assert!(matches!(stale, atm_common::Error::Conflict(_)), "{stale}");
+}
+
+#[test]
 fn a_view_refuses_what_its_collection_cant_do_and_writes_nothing() {
     let (mut tasks, mut inbox) = views_of(both());
     let before = tasks.stamp();

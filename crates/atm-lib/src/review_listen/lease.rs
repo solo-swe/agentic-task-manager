@@ -151,6 +151,27 @@ pub(super) fn answered_by(review: &ReviewModel, mine: &HashSet<TaskHandle>, me: 
     }
 }
 
+fn worked_on(project: &Project, listed: &[ReviewModel], me: &Actor) -> Result<HashSet<TaskHandle>> {
+    let asked: HashSet<&TaskHandle> = listed
+        .iter()
+        .filter(|r| r.data().status.in_play() && r.data().worker.is_none())
+        .flat_map(|r| r.covers().iter())
+        .collect();
+    let mut mine = HashSet::new();
+    for handle in asked {
+        let Ok(id) = project.resolve_task(&handle.to_string()) else {
+            continue;
+        };
+        if project
+            .read_task(&id)?
+            .is_some_and(|t| t.started_by() == Some(&*me) || t.completed_by() == Some(&*me))
+        {
+            mine.insert(handle.clone());
+        }
+    }
+    Ok(mine)
+}
+
 pub(super) fn open_and_changed(
     listed: &[ReviewModel],
     mine: &HashSet<TaskHandle>,
@@ -196,13 +217,7 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
         .iter()
         .map(|review| keyed_now(project, &*store, review))
         .collect();
-    let mine: HashSet<TaskHandle> = project
-        .store()
-        .list_tasks()?
-        .iter()
-        .filter(|t| t.started_by() == Some(&*me) || t.completed_by() == Some(&*me))
-        .filter_map(|t| reviews::handle_of(project, t))
-        .collect();
+    let mine = worked_on(project, &listed, me)?;
     let last_watch = watches(project)
         .cursor(&key, WatchReader::Watch)
         .and_then(|c| c.written);

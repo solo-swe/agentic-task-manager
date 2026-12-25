@@ -5,6 +5,7 @@ mod page;
 pub mod record;
 pub mod renumber;
 pub mod schema;
+mod updates;
 
 use atm_fs::sidedb::lines::{ImportLine, import};
 use atm_fs::sidedb::{DatabaseName, SyncInterval, feed, scalar};
@@ -506,13 +507,17 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             Some(dir) if dir.is_dir() => Some(lock::lock(&dir, None)?),
             _ => None,
         };
-        let mut snapshot = match self.loaded.take() {
-            Some(Ok(snapshot)) => snapshot,
-            _ => ItemSnapshot::default(),
+        let (mut snapshot, held) = match self.loaded.take() {
+            Some(Ok(snapshot)) => (snapshot, true),
+            _ => (ItemSnapshot::default(), false),
         };
         let db = self.db().ok_or_else(|| self.no_data())?;
         {
-            let _t = phase("sidedb change: read the items");
+            let _t = phase(if held {
+                "sidedb change: read the items"
+            } else {
+                atm_common::timings::EVERY_ITEM_READ
+            });
             snapshot.refresh(db)?;
         }
         {
@@ -632,6 +637,27 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
 
     fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
         self.apply(change)
+    }
+
+    fn write_changes(
+        &mut self,
+        changes: &mut dyn FnMut() -> Result<crate::ChangeSet>,
+    ) -> Result<()> {
+        let dir = self.root.as_ref().map(|root| root.join(TASK_DIR));
+        let _lock = match dir {
+            Some(dir) if dir.is_dir() => Some(lock::lock(&dir, None)?),
+            _ => None,
+        };
+        let written = {
+            let db = self.db().ok_or_else(|| self.no_data())?;
+            let set = {
+                let _t = phase("sidedb changes: the rule's change set");
+                changes()?
+            };
+            updates::write(db, &set)
+        };
+        self.loaded = OnceCell::new();
+        written
     }
 
     fn exists(&self) -> bool {

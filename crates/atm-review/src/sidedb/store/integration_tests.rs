@@ -270,7 +270,8 @@ fn titles(store: &Store) -> Vec<String> {
 }
 
 #[test]
-fn a_fresh_clone_reads_the_remotes_reviews_at_once_and_a_clone_with_them_opens_without_syncing_first() {
+fn a_fresh_clone_reads_the_remotes_reviews_at_once_and_a_clone_with_them_opens_without_syncing_first()
+ {
     let dir = TestDir::new();
     let (ada_root, bo_root) = machines(dir.path());
     let mut on_ada = store(&ada_root, &ada());

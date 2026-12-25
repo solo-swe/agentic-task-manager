@@ -4,6 +4,7 @@ mod follow_ups;
 mod next;
 mod note;
 mod records;
+mod scope;
 mod todo;
 mod worktrees;
 
@@ -145,7 +146,6 @@ pub(crate) fn apply_status(
     Ok(changed)
 }
 
-#[allow(clippy::too_many_lines, reason = "one store change, one step per rule")]
 pub(crate) fn move_task_status(
     project: &mut Project,
     change: &StatusCommand,
@@ -154,15 +154,76 @@ pub(crate) fn move_task_status(
 ) -> Result<StatusChange> {
     let command = change.command();
     let actor = project.actor().cloned();
-    let agent = actor.as_ref();
     let now = project.now();
     let person = matches!(command, Command::Start | Command::Done)
         .then(|| project.vcs().and_then(|vcs| vcs.user()))
         .flatten();
     let runtime = project.shared_runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
-    let archives = crate::archive::keeps_an_archive(project).is_ok();
-    let outcome = project.change(|work: &mut ChangeData| {
+    let reading = phase("status: the tasks it reads");
+    let mut named = vec![task_id.clone()];
+    named.extend(change.duplicate_of().cloned());
+    let scope = scope::TaskScope::read(project, &named, &project.local_record().read())?;
+    drop(reading);
+    let hints = scope.is_whole() && crate::archive::keeps_an_archive(project).is_ok();
+    let (outcome, deferred) = project.write_changes(|coordination| {
+        let mut work = scope.change_data(std::mem::take(coordination));
+        let ruled = status_rules(
+            &mut work,
+            &StatusAsk {
+                change,
+                task_id,
+                status,
+                actor: actor.as_ref(),
+                person: person.as_ref(),
+                now,
+                hints,
+            },
+            &foreign,
+        );
+        *coordination = std::mem::take(&mut work.coordination);
+        let (outcome, touched) = ruled?;
+        let _writing = phase("status: the change set");
+        Ok((
+            scope.changes(&work.record, &touched),
+            (outcome, work.take_deferred()),
+        ))
+    })?;
+    if let Some(error) = deferred {
+        return Err(error);
+    }
+    outcome.ok_or_else(|| Error::failed(format!("no change to {task_id}")))
+}
+
+struct StatusAsk<'a> {
+    change: &'a StatusCommand,
+    task_id: &'a TaskId,
+    status: Option<&'a str>,
+    actor: Option<&'a atm_common::Actor>,
+    person: Option<&'a Person>,
+    now: atm_common::Instant,
+    hints: bool,
+}
+
+#[allow(clippy::too_many_lines, reason = "one change, one step per rule")]
+fn status_rules(
+    work: &mut ChangeData,
+    ask: &StatusAsk,
+    foreign: &dyn Fn(&ForeignReference) -> Option<atm_common::rules::ForeignDependency>,
+) -> Result<(Option<StatusChange>, Vec<TaskId>)> {
+    let StatusAsk {
+        change,
+        task_id,
+        status,
+        actor,
+        person,
+        now,
+        hints,
+    } = *ask;
+    let command = change.command();
+    let agent = actor;
+    let archives = hints;
+    {
         let reading = phase("status: vocabulary and archive");
         let vocab = Vocabulary::of_record(&work.record)?;
         let archive = archived_tasks(work)?;
@@ -171,7 +232,14 @@ pub(crate) fn move_task_status(
         let in_archive = |id: &TaskId| -> Result<bool> { Ok(archived_of(id)?.is_some()) };
         let expiring = phase("status: expire claims, apply resolutions");
         let expired = expire(work, &vocab, now);
-        worktrees::apply_resolutions(work, &vocab, &archived_of, &foreign, now);
+        let mut touched: Vec<TaskId> = expired.iter().filter_map(|c| c.task().cloned()).collect();
+        touched.extend(worktrees::apply_resolutions(
+            work,
+            &vocab,
+            &archived_of,
+            foreign,
+            now,
+        ));
         drop(expiring);
         let here = work.here().clone();
         let snapshotting = phase("status: snapshot the tasks");
@@ -185,8 +253,9 @@ pub(crate) fn move_task_status(
             && let Some(theirs) = overtaken(&work.record, &vocab, task_id, agent)
         {
             work.defer(theirs);
-            return Ok(None);
+            return Ok((None, touched));
         }
+        touched.push(task_id.clone());
         if let Some(dup) = change.duplicate_of()
             && !tasks.iter().any(|t| t.id() == Some(dup))
             && !in_archive(dup)?
@@ -220,7 +289,7 @@ pub(crate) fn move_task_status(
                 agent,
                 now,
                 &archived_of,
-                &foreign,
+                foreign,
             )?;
         }
         let previous = if command == Command::Start
@@ -238,10 +307,10 @@ pub(crate) fn move_task_status(
                 status,
                 &vocab,
                 &others,
-                actor.as_ref(),
+                actor,
                 now,
                 &archived_of,
-                &foreign,
+                foreign,
             )?
         };
         if let Some(from) = &taken_from
@@ -250,7 +319,7 @@ pub(crate) fn move_task_status(
         {
             task.add_note(atm_common::task::NoteKind::Note, &text, agent, now);
         }
-        record_person(&mut task, command, person.as_ref());
+        record_person(&mut task, command, person);
         drop(transition);
         let recording = phase("status: record the change for the clone");
         work.tasks()[at] = task.clone();
@@ -269,7 +338,7 @@ pub(crate) fn move_task_status(
         let (all, _) = snapshot(&work.record, task_id);
         let all_refs: Vec<&Task> = all.iter().collect();
         let (unblocked, hint) = if command == Command::Done {
-            let ready = newly_ready(&vocab, &all_refs, task_id, &archived_of, &foreign)?;
+            let ready = newly_ready(&vocab, &all_refs, task_id, &archived_of, foreign)?;
             let hint = archives
                 .then(|| archive_hint_once(work, &vocab, now))
                 .flatten();
@@ -283,21 +352,23 @@ pub(crate) fn move_task_status(
         let lookup = |id: &TaskId| -> Result<Option<Task>> {
             Ok(archive.iter().rev().find(|t| t.id() == Some(id)).cloned())
         };
-        let view = view_task(&all[at], false, &all_refs, &lookup, &foreign, &vocab)?;
+        let view = view_task(&all[at], false, &all_refs, &lookup, foreign, &vocab)?;
         let claim = work.coordination.claim(task_id);
         let task = atm_common::keys::with_key(&work.record, &task);
-        Ok(Some(StatusChange {
-            task,
-            previous,
-            claim,
-            unblocked,
-            hint,
-            stranded,
-            expired,
-            view: Some(view),
-        }))
-    })?;
-    outcome.ok_or_else(|| Error::failed(format!("no change to {task_id}")))
+        Ok((
+            Some(StatusChange {
+                task,
+                previous,
+                claim,
+                unblocked,
+                hint,
+                stranded,
+                expired,
+                view: Some(view),
+            }),
+            touched,
+        ))
+    }
 }
 
 #[cfg(test)]
