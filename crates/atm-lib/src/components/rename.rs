@@ -38,7 +38,11 @@ pub fn rename_component(
     id: &ComponentId,
     new: &ComponentId,
 ) -> Result<RenamedComponent> {
-    project.change(|work: &mut ChangeData| {
+    let settings = Vocabulary::of_record(&*project.settings()?)?;
+    let stored = component_place(&settings, id)
+        .map_or_else(|_| id.clone(), |at| settings.components[at].id().clone());
+    let holding = [atm_db::HeldValue::Component(stored)];
+    crate::changes::change_holding(project, &holding, |work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let at = component_place(&vocab, id)?;
         if new == id {

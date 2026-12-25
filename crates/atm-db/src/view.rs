@@ -290,6 +290,11 @@ impl Store for StoreView {
         Some(numbered.map(|tasks| self.own(tasks)))
     }
 
+    fn tasks_holding(&self, value: &crate::HeldValue) -> Option<Result<Vec<Task>>> {
+        let holding = self.base().tasks_holding(value)?;
+        Some(holding.map(|tasks| self.own(tasks)))
+    }
+
     fn highest_numbered(&self) -> Option<Result<Vec<Task>>> {
         let highest = self.base().highest_numbered()?;
         Some(highest.map(|tasks| self.own(tasks)))

@@ -2,7 +2,7 @@ use atm_common::{
     ByteCount, CoordinationRecord, ProjectRecord, Result, Source, Task, TaskId, TaskReference,
 };
 use atm_db::working::{ChangeData, WorkLocation};
-use atm_db::{ChangeSet, Store};
+use atm_db::{ArchiveSupport, ChangeSet, HeldValue, Store};
 
 use crate::project::Project;
 
@@ -148,6 +148,38 @@ impl TaskScope {
         add(&mut tasks, highest);
         self.record = self.record.with_tasks(tasks);
         Ok(self)
+    }
+
+    pub(crate) fn holding(project: &Project, values: &[HeldValue]) -> Result<Option<Self>> {
+        let store = project.store();
+        if matches!(store.archive_support(), ArchiveSupport::Kept) {
+            return Ok(None);
+        }
+        let Some(settings) = store.settings_record().transpose()? else {
+            return Ok(None);
+        };
+        let mut tasks = Vec::new();
+        for value in values {
+            let Some(holders) = store.tasks_holding(value).transpose()? else {
+                return Ok(None);
+            };
+            add(&mut tasks, holders);
+        }
+        Ok(Some(Self {
+            archive: settings.with_tasks(Vec::new()),
+            record: settings.with_tasks(tasks),
+            here: store.here(),
+            size: store.stored_size().working,
+            whole: false,
+        }))
+    }
+
+    pub(crate) fn every_held_task(&self) -> Vec<TaskId> {
+        self.record
+            .tasks()
+            .iter()
+            .filter_map(|t| t.id().cloned())
+            .collect()
     }
 
     pub(crate) fn every_task(project: &Project) -> Result<Self> {

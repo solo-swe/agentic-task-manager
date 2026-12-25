@@ -77,7 +77,7 @@ pub fn set_workflow(
             "--branches task can't be set: {why}"
         )));
     }
-    project.change(|work: &mut ChangeData| {
+    crate::changes::change_holding(project, &[], |work: &mut ChangeData| {
         let mut workflow = work.record.own_workflow().cloned().unwrap_or_default();
         workflow.set_kind(kind);
         if let Some(base) = &change.base {

@@ -146,6 +146,24 @@ pub(crate) fn apply_status(
     Ok(changed)
 }
 
+pub(crate) fn change_holding<T>(
+    project: &mut Project,
+    values: &[atm_db::HeldValue],
+    mut rule: impl FnMut(&mut ChangeData) -> Result<T>,
+) -> Result<T> {
+    retried(|| {
+        let Some(scope) = scope::TaskScope::holding(project, values)? else {
+            return project.change(&mut rule);
+        };
+        project.write_task_changes(|| {
+            let mut work = scope.change_data(atm_common::CoordinationRecord::default());
+            let out = rule(&mut work)?;
+            let held = scope.every_held_task();
+            Ok((scope.changes_making(&work.record, &held, &[]), out))
+        })
+    })
+}
+
 const TRIES: u32 = 50;
 
 pub(crate) fn retried<T>(mut attempt: impl FnMut() -> Result<T>) -> Result<T> {

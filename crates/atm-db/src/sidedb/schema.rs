@@ -396,7 +396,14 @@ pub fn page_lens() -> Lens {
     lens
 }
 
-const VERSIONS: usize = 3;
+/// The fourth version, from the page lens's (ATM-1289): a task's release indexed, so a release's rename finds the
+/// tasks holding it without reading every task.
+#[must_use]
+pub fn holders_lens() -> Lens {
+    Lens::new().index(TASK, "release")
+}
+
+const VERSIONS: usize = 4;
 
 /// `db`'s schema brought to atm's latest version: each lens from the version before it, from the database's first,
 /// which names it the same on every replica, so a version the database keeps already adds nothing. A database with
@@ -417,8 +424,11 @@ pub fn upgrade(db: &impl Database) -> sidedb::Result<()> {
         let search = db
             .schema()
             .update(&SchemaChange::new(search_lens()).parent(first.id))?;
-        db.schema()
+        let page = db
+            .schema()
             .update(&SchemaChange::new(page_lens()).parent(search))?;
+        db.schema()
+            .update(&SchemaChange::new(holders_lens()).parent(page))?;
     }
     Ok(())
 }

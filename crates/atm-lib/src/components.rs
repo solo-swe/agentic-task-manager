@@ -120,7 +120,11 @@ pub fn add_component(
             "--assign gives the component to the tasks its globs match: it needs --path",
         ));
     }
-    project.change(|work: &mut ChangeData| {
+    let holding: Vec<atm_db::HeldValue> = from_label
+        .map(|label| atm_db::HeldValue::Label(label.clone()))
+        .into_iter()
+        .collect();
+    let adding = |work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         if vocab.find_component(new_id).is_some() {
             return Err(invalid(format!(
@@ -146,7 +150,12 @@ pub fn add_component(
         let moved = move_and_assign(work, &component, from_label, assign)?;
         Vocabulary::of_record(&work.record)?;
         Ok((component, moved))
-    })
+    };
+    if assign {
+        project.change(adding)
+    } else {
+        crate::changes::change_holding(project, &holding, adding)
+    }
 }
 
 #[cfg(test)]

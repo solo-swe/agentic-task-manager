@@ -7,6 +7,7 @@ use crate::state::{Command, SkipResolution, StatusCommand};
 
 mod by_name;
 mod claims;
+mod holding;
 
 #[test]
 fn a_change_another_came_between_is_tried_again_and_any_other_outcome_is_kept() {

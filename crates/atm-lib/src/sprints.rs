@@ -402,7 +402,7 @@ pub fn edit_sprint(
     name: &SprintId,
     edit: &SprintEdit,
 ) -> Result<(Sprint, Vec<String>)> {
-    project.change(|work: &mut ChangeData| {
+    crate::changes::change_holding(project, &[], |work: &mut ChangeData| {
         let vocab = sprints_vocabulary(&work.record)?;
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
@@ -508,7 +508,7 @@ pub fn rename_sprint(
 /// An unknown sprint, a closed or active one, another sprint active.
 pub fn start_sprint(project: &mut Project, name: &SprintId) -> Result<Sprint> {
     let stamp = project.now();
-    project.change(|work: &mut ChangeData| {
+    crate::changes::change_holding(project, &[], |work: &mut ChangeData| {
         let vocab = sprints_vocabulary(&work.record)?;
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();

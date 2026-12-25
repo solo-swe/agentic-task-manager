@@ -155,6 +155,10 @@ impl Store for MemoryStoreOpening {
         self.snapshot.highest_numbered()
     }
 
+    fn tasks_holding(&self, value: &crate::HeldValue) -> Option<Result<Vec<Task>>> {
+        self.snapshot.tasks_holding(value)
+    }
+
     fn sprint_counts(
         &self,
     ) -> Option<Result<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>>

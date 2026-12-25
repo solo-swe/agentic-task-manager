@@ -83,7 +83,7 @@ pub fn ensure_repository(project: &mut Project, vcs: Option<&Vcs>) -> Result<Opt
     else {
         return Ok(None);
     };
-    project.change(|work: &mut ChangeData| {
+    crate::changes::change_holding(project, &[], |work: &mut ChangeData| {
         if work.record.repository().is_some() {
             return Ok(None);
         }

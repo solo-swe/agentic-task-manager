@@ -235,6 +235,15 @@ pub trait Store {
         None
     }
 
+    /// Its working tasks that hold `value` (their own, as written), for a change to every holder of a value (a rename),
+    /// read without reading every task; none for a store that reads them all.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn tasks_holding(&self, _value: &HeldValue) -> Option<Result<Vec<Task>>> {
+        None
+    }
+
     /// The working task with the highest number in each collection, for the next number, read without reading every
     /// task; none for a store that reads them all.
     ///
@@ -319,6 +328,32 @@ pub trait Store {
     /// # Errors
     /// For a store without working copies, or a copy whose task folder fails its checks.
     fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>>;
+}
+
+/// A value a task holds as its own, by which a store finds every task holding it ([`Store::tasks_holding`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HeldValue {
+    Release(atm_common::ReleaseId),
+    Label(atm_common::Label),
+    Component(atm_common::ComponentId),
+    Status(atm_common::StatusId),
+    Type(atm_common::TypeId),
+    Priority(atm_common::PriorityId),
+}
+
+impl HeldValue {
+    /// Whether `task` holds it.
+    #[must_use]
+    pub fn held_by(&self, task: &Task) -> bool {
+        match self {
+            Self::Release(id) => task.release() == Some(id),
+            Self::Label(label) => task.labels().any(|l| l == label),
+            Self::Component(id) => task.components().any(|c| c == id),
+            Self::Status(id) => task.status() == Some(id),
+            Self::Type(id) => task.task_type() == Some(id),
+            Self::Priority(id) => task.priority() == Some(id),
+        }
+    }
 }
 
 /// What the store found wrong with its data, read as far as it could be ([`Store::problems`]), in `atm doctor`'s words.

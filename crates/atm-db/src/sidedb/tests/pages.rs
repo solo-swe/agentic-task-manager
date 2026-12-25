@@ -101,6 +101,52 @@ fn each_order_sidedb_answers_is_atms_own() {
 }
 
 #[test]
+fn the_tasks_holding_a_value_are_read_by_it_alone() {
+    use crate::HeldValue;
+    let mut document = page_document();
+    document["meta"]["releases"] = json!([{"id": "r1", "state": "planned"}]);
+    document["tasks"][1]["release"] = json!("r1");
+    document["tasks"][4]["release"] = json!("r1");
+    let store = store_of(&document);
+    let holding = |value: HeldValue| -> Vec<u64> {
+        store
+            .tasks_holding(&value)
+            .unwrap()
+            .unwrap()
+            .iter()
+            .filter_map(Task::number)
+            .collect()
+    };
+    let label = |text: &str| HeldValue::Label(atm_common::Label::parse(text).unwrap());
+    assert_eq!(
+        holding(HeldValue::Release(
+            atm_common::ReleaseId::parse("r1").unwrap()
+        )),
+        [2, 5]
+    );
+    assert_eq!(holding(label("ui")), [1, 2]);
+    assert_eq!(
+        holding(HeldValue::Component(
+            atm_common::ComponentId::parse("dashboard").unwrap()
+        )),
+        [3, 6]
+    );
+    assert_eq!(
+        holding(HeldValue::Priority(
+            atm_common::PriorityId::parse("P0").unwrap()
+        )),
+        [3, 5]
+    );
+    assert_eq!(
+        holding(HeldValue::Status(
+            atm_common::StatusId::parse("in_progress").unwrap()
+        )),
+        [4, 8]
+    );
+    assert_eq!(holding(label("none")), Vec::<u64>::new());
+}
+
+#[test]
 fn a_page_is_filtered_by_labels_and_components_elements_and_the_statuss_id_and_kind() {
     let store = store_of(&page_document());
     let task = || Query::kind(schema::TASK);

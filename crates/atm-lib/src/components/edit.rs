@@ -60,7 +60,11 @@ pub fn edit_component(
     assign: bool,
 ) -> Result<EditedComponent> {
     check_globs(add_paths)?;
-    project.change(|work: &mut ChangeData| {
+    let holding: Vec<atm_db::HeldValue> = from_label
+        .map(|label| atm_db::HeldValue::Label(label.clone()))
+        .into_iter()
+        .collect();
+    let editing = |work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let at = component_place(&vocab, id)?;
         let mut components = vocab.components.clone();
@@ -87,7 +91,12 @@ pub fn edit_component(
             changed,
             moved,
         })
-    })
+    };
+    if assign {
+        project.change(editing)
+    } else {
+        crate::changes::change_holding(project, &holding, editing)
+    }
 }
 
 #[cfg(test)]

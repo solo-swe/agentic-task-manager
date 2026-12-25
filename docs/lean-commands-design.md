@@ -59,6 +59,18 @@ them again and runs its rule again (up to 50 times), so commands at once still a
 read the whole record under the lock. A project without task keys, whose IDs are counted over every task, still reads
 them all to add one. Every command in the guard reads no task in full on sidedb.
 
+**The project's lists and settings after task h3** (2026-12-25): on a store that reads a task alone and keeps no
+archive (sidedb), a change to the settings alone reads and writes the settings alone: `sprint edit` and `start`,
+`release add`, `edit` and `archive`, `component add` and `edit`, `project workflow set`, the logo, and filling the
+repository and the project's ID. A rename reads the settings and the tasks holding the value, by a query, and writes
+those: `label rename`, `release rename` (its tasks and the sprints delivering to it), `component rename`,
+`project vocab rename`. The sidedb schema's fourth version indexes a task's release for that query. Still read whole,
+each for a reason: a sprint's rename, close, move and delete, and `sprint add` (a task's sprint history names sprints,
+in any case, which no query reaches), `release add --pr` and `release edit --released` (tasks found by their pull
+requests, or by the release their sprint delivers to), `component add|edit --assign` (globs against every task's
+files), `vcs repository` (pull request links on every task), and `db init --meta-file` (a changed vocabulary moves
+what the store derives on every task: a status's kind, a priority's rank). The files store reads them all, as it must.
+
 **Full reads per command** (the CLI suite's guard, `tests/scripts/lean-commands.test.mjs`, each store timing a read
 of all its items as `store: every item read`): every command about one task (`task details`, `deps`, `state`, `note`,
 `edit`) reads every item 6 to 7 times on the files and 3 times on sidedb. After h1, `task state` on sidedb reads

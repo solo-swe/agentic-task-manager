@@ -738,6 +738,10 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         Some(lazy::highest_numbered(self.db()?))
     }
 
+    fn tasks_holding(&self, value: &crate::HeldValue) -> Option<Result<Vec<Task>>> {
+        Some(lazy::tasks_holding(self.db()?, value))
+    }
+
     fn write_as(&mut self, author: &atm_common::Actor) {
         let author = Author::new(author.to_string());
         self.author = Some(author.clone());

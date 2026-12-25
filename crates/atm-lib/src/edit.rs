@@ -869,7 +869,8 @@ pub fn relabel(project: &mut Project, from: &Label, to: &Label) -> Result<Relabe
             quoted(from.as_str())
         )));
     }
-    project.change(|work: &mut ChangeData| {
+    let holding = [atm_db::HeldValue::Label(from.clone())];
+    crate::changes::change_holding(project, &holding, |work: &mut ChangeData| {
         let (tasks, archived) = crate::lookup::in_both(work, |list| relabel_in(list, from, to))?;
         if tasks + archived == 0 {
             return Err(no_task_with_label(from.as_str()));

@@ -59,6 +59,26 @@ pub(super) fn tasks_numbered(db: &LoroSqliteDatabase, number: u64) -> Result<Vec
     Ok(tasks_of(&items_of(db, &query)?))
 }
 
+pub(super) fn tasks_holding(
+    db: &LoroSqliteDatabase,
+    value: &crate::HeldValue,
+) -> Result<Vec<Task>> {
+    use crate::HeldValue;
+    let (field, text) = match value {
+        HeldValue::Release(id) => ("release", id.as_str()),
+        HeldValue::Label(label) => ("labels", label.as_str()),
+        HeldValue::Component(id) => ("components", id.as_str()),
+        HeldValue::Status(id) => (schema::STATUS_ID, id.as_str()),
+        HeldValue::Type(id) => ("type", id.as_str()),
+        HeldValue::Priority(id) => ("priority", id.as_str()),
+    };
+    let found = items_of(db, &Query::kind(schema::TASK).eq(field, text))?;
+    Ok(tasks_of(&found)
+        .into_iter()
+        .filter(|task| value.held_by(task))
+        .collect())
+}
+
 pub(super) fn highest_numbered(db: &LoroSqliteDatabase) -> Result<Vec<Task>> {
     let mut found = Vec::new();
     for collection in Collection::ALL {

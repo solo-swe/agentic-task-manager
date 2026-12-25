@@ -526,6 +526,18 @@ impl Store for MemoryStore {
         })
     }
 
+    fn tasks_holding(&self, value: &crate::HeldValue) -> Option<Result<Vec<Task>>> {
+        self.derived.lazy.then(|| {
+            Ok(self
+                .record
+                .tasks()
+                .iter()
+                .filter(|t| value.held_by(t))
+                .cloned()
+                .collect())
+        })
+    }
+
     fn highest_numbered(&self) -> Option<Result<Vec<Task>>> {
         self.derived.lazy.then(|| {
             Ok(self

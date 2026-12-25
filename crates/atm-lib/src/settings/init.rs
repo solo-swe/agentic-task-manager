@@ -107,7 +107,7 @@ pub fn ensure_project_id(project: &mut Project) -> Result<Option<ProjectUid>> {
     if !project.store().exists() {
         return Ok(None);
     }
-    project.change(|work: &mut ChangeData| {
+    crate::changes::change_holding(project, &[], |work: &mut ChangeData| {
         if work.record.project_id().is_some() {
             return Ok(None);
         }

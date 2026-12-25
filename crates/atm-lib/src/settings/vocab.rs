@@ -80,7 +80,12 @@ pub fn rename_term(
             "nothing to change: give a new ID or --label for {from}"
         )));
     }
-    project.change(|work: &mut ChangeData| {
+    let holding = [match from {
+        TermId::Status(id) => atm_db::HeldValue::Status(id.clone()),
+        TermId::Type(id) => atm_db::HeldValue::Type(id.clone()),
+        TermId::Priority(id) => atm_db::HeldValue::Priority(id.clone()),
+    }];
+    crate::changes::change_holding(project, &holding, |work: &mut ChangeData| {
         let vocab = atm_common::Vocabulary::of_record(&work.record)?;
         let mut entries = entries_in_effect(&vocab, list);
         let ids: Vec<&str> = entries.iter().filter_map(TermEntry::id).collect();

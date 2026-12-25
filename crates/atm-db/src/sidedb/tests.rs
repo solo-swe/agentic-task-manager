@@ -395,13 +395,48 @@ fn the_schema_is_upgraded_once_from_the_first_version() {
     schema::upgrade(&db).unwrap();
     schema::upgrade(&db).unwrap();
     let after = versions();
-    assert_eq!(after.len(), 3, "{after:?}");
+    assert_eq!(after.len(), 4, "{after:?}");
     assert_eq!(after.iter().filter(|(_, head)| *head).count(), 1);
     let parents: std::collections::HashSet<_> = after
         .iter()
         .filter_map(|(parent, _)| parent.clone())
         .collect();
-    assert_eq!(parents.len(), 2, "one chain: {after:?}");
+    assert_eq!(parents.len(), 3, "one chain: {after:?}");
+}
+
+#[test]
+fn a_database_at_the_page_version_gets_the_holders_version_on_its_chain() {
+    use sidedb::{Repository as _, Schema as _};
+    let repo = InMemoryRepository::new();
+    let db = repo
+        .create_with(DEFAULT_DATABASE)
+        .schema(&schema::schema())
+        .build()
+        .unwrap();
+    let first = db.schema().list().unwrap().next().unwrap().unwrap().id;
+    let search = db
+        .schema()
+        .update(&sidedb::SchemaChange::new(schema::search_lens()).parent(first))
+        .unwrap();
+    let page = db
+        .schema()
+        .update(&sidedb::SchemaChange::new(schema::page_lens()).parent(search))
+        .unwrap();
+    schema::upgrade(&db).unwrap();
+    let after: Vec<(Option<sidedb::VersionId>, bool)> = db
+        .schema()
+        .list()
+        .unwrap()
+        .map(|v| v.unwrap())
+        .map(|v| (v.parent, v.head))
+        .collect();
+    assert_eq!(after.len(), 4, "{after:?}");
+    assert!(
+        after
+            .iter()
+            .any(|(parent, head)| *head && parent.as_ref() == Some(&page)),
+        "the new head follows the page version: {after:?}"
+    );
 }
 
 #[test]

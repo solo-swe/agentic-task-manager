@@ -251,7 +251,7 @@ pub fn add_release(
     if prs.iter().any(|n| *n <= 0) {
         return Err(invalid("--pr needs a pull request number"));
     }
-    project.change(|work: &mut ChangeData| {
+    let adding = |work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         if find_release(&vocab, new_id).is_some() {
             return Err(invalid(format!(
@@ -286,7 +286,12 @@ pub fn add_release(
             release,
             tasks: given,
         })
-    })
+    };
+    if prs.is_empty() {
+        crate::changes::change_holding(project, &[], adding)
+    } else {
+        project.change(adding)
+    }
 }
 
 /// `atm release edit`: a release's name or target, each kept, set or removed (`edit`). Returns the release and the
@@ -299,7 +304,7 @@ pub fn edit_release(
     id: &ReleaseId,
     edit: &ReleaseEdit,
 ) -> Result<(Release, Vec<String>)> {
-    project.change(|work: &mut ChangeData| {
+    crate::changes::change_holding(project, &[], |work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let at = release_place(&vocab, id)?;
         let mut releases = vocab.releases.clone();
@@ -451,7 +456,11 @@ pub fn rename_release(
     id: &ReleaseId,
     new_id: &ReleaseId,
 ) -> Result<RenamedRelease> {
-    project.change(|work: &mut ChangeData| {
+    let settings = Vocabulary::of_record(&*project.settings()?)?;
+    let stored = release_place(&settings, id)
+        .map_or_else(|_| id.clone(), |at| settings.releases[at].id().clone());
+    let holding = [atm_db::HeldValue::Release(stored)];
+    crate::changes::change_holding(project, &holding, |work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let at = release_place(&vocab, id)?;
         if new_id == id {
@@ -492,7 +501,7 @@ pub fn rename_release(
 /// # Errors
 /// An unknown release, or one archived already.
 pub fn archive_release(project: &mut Project, id: &ReleaseId) -> Result<Release> {
-    project.change(|work: &mut ChangeData| {
+    crate::changes::change_holding(project, &[], |work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let at = release_place(&vocab, id)?;
         let mut releases = vocab.releases.clone();
