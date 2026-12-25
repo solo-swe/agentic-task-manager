@@ -35939,7 +35939,7 @@
       "number": 1323,
       "name": "Shortcuts 5: ⌘W on a project's row blinks its number",
       "type": "polish",
-      "status": "in_review",
+      "status": "done",
       "description": "[The design](docs/keyboard-shortcuts-design.md) §3.4.\n\n⌘W (Ctrl+W, Ctrl+F4) on a project's row, which can't close, blinks the row's number once, so the key is seen to have been heard. No blink with reduced motion, only the number shown briefly.\n\n## Tests\nA component test with and without reduced motion.",
       "priority": "P3",
       "labels": [
@@ -35953,7 +35953,7 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T20:20:23Z",
+      "updated_at": "2026-12-25T21:41:48Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35972,10 +35972,6 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T20:15:51Z"
-      },
       "commit": "d18cc88161fb50af96564328dfce44e049146f23",
       "code_reviews": [
         {
@@ -35990,9 +35986,33 @@
           "kind": "review",
           "text": "CR-546: Shortcuts 5: Cmd+W on a project row blinks its number",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-25T21:41:36Z",
+          "kind": "note",
+          "text": "Approved: in CR-546 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-25T21:41:48Z",
+          "kind": "outcome",
+          "text": "Approved in CR-546: Cmd+W on a project row blinks its number.",
+          "by": "claude:1e915263"
         }
       ],
-      "review_state": "waiting"
+      "completed_at": "2026-12-25T21:41:48Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "reviews": [
+        {
+          "from": "2026-12-25T20:20:23Z",
+          "to": "2026-12-25T21:41:36Z",
+          "outcome": "approved"
+        }
+      ]
     },
     {
       "id": "01a2ac97-e713-73f3-b370-45837a728882",
