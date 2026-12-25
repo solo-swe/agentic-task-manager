@@ -132,13 +132,18 @@ pub struct WatchState {
 #[must_use]
 pub fn listens(project: &Project, who: &Actor) -> bool {
     let now = project.now();
+    let listening = |task: &atm_common::Task| {
+        task.worker().is_some_and(|w| w.who() == who)
+            && task.heartbeat().is_some_and(|beat| beat.listening_at(now))
+    };
     watches(project).any_lease_holds(&watch_key(project, who), Instant::real_now())
-        || project.store().list_tasks().is_ok_and(|tasks| {
-            tasks.iter().any(|task| {
-                task.worker().is_some_and(|w| w.who() == who)
-                    && task.heartbeat().is_some_and(|beat| beat.listening_at(now))
-            })
-        })
+        || match crate::claims::active_tasks(project) {
+            Some(tasks) => tasks.iter().any(listening),
+            None => project
+                .store()
+                .list_tasks()
+                .is_ok_and(|tasks| tasks.into_iter().any(listening)),
+        }
 }
 
 pub(super) fn answered_by(review: &ReviewModel, mine: &HashSet<TaskHandle>, me: &Actor) -> bool {
@@ -215,6 +220,7 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
     let listed: Vec<ReviewModel> = store
         .list(&ReviewFilter::default())?
         .iter()
+        .filter(|review| review.data().status.in_play())
         .map(|review| keyed_now(project, &*store, review))
         .collect();
     let mine = worked_on(project, &listed, me)?;

@@ -118,6 +118,7 @@ impl ItemSnapshot {
     }
 
     fn reviews(&self) -> (Vec<(HeldReview, SettledReview)>, Vec<UnreadableReview>) {
+        let _settling = phase("sidedb reviews: every review settled");
         let mut read = Vec::new();
         let mut unreadable = Vec::new();
         for held in self.held() {
@@ -274,6 +275,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(db) = self.db() {
+            let _reading = phase("sidedb reviews read: the feed's changes");
             snapshot.refresh(db)?;
         }
         Ok(read(&snapshot))

@@ -93,6 +93,13 @@ Each link is an update that runs them again on its item, while a link written in
 little, which sidedb 0.7 can't do for an item made in the same import (SDB-IN-17). The 2 s goal for 10,000 tasks waits
 on that.
 
+**The reminder's cost after task u** (2026-12-25): every command an agent runs checks whether it watches its reviews.
+That check gave every review its tasks' keys now, each key resolved by reading the project's settings twice: on this
+repository converted to sidedb (539 reviews) every command took 3.7 s, profiled with perf. It now keys only the
+reviews still in play, the only ones it looks at, and finds an agent listening elsewhere among the active tasks
+alone. A command there takes about 0.5 s. What is left of it: the reviews' feed read whole once a process (~110 ms),
+and a review's old key checked against every task's aliases (one full read, ~100 ms) (task v).
+
 **Full reads per command** (the CLI suite's guard, `tests/scripts/lean-commands.test.mjs`, each store timing a read
 of all its items as `store: every item read`): every command about one task (`task details`, `deps`, `state`, `note`,
 `edit`) reads every item 6 to 7 times on the files and 3 times on sidedb. After h1, `task state` on sidedb reads

@@ -31,7 +31,7 @@ pub(crate) fn claim(task: &str, agent: &str, until: &str) -> Value {
     json!({"task": task, "agent": agent, "claimed_at": NOW, "lease_expires_at": until})
 }
 
-fn listing_project(tasks: &Value, claims: &Value, runtime: MemoryRuntime) -> MemoryRuntime {
+fn task_store(tasks: &Value) -> atm_db::MemoryStore {
     let list: Vec<Task> = tasks
         .as_array()
         .unwrap()
@@ -39,7 +39,18 @@ fn listing_project(tasks: &Value, claims: &Value, runtime: MemoryRuntime) -> Mem
         .map(|t| serde_json::from_value::<atm_common::Task>(t.clone()).unwrap())
         .collect();
     let meta = json!({"project": "Reviews", "review": "blocker"});
-    let store = atm_db::MemoryStore::new(list, Vec::new(), meta.as_object().unwrap()).unwrap();
+    atm_db::MemoryStore::new(list, Vec::new(), meta.as_object().unwrap()).unwrap()
+}
+
+fn listing_project(tasks: &Value, claims: &Value, runtime: MemoryRuntime) -> MemoryRuntime {
+    listing_store(task_store(tasks), claims, runtime)
+}
+
+fn listing_store(
+    store: atm_db::MemoryStore,
+    claims: &Value,
+    runtime: MemoryRuntime,
+) -> MemoryRuntime {
     let clock: Arc<dyn Clock> = Arc::clone(runtime.clock()) as Arc<dyn Clock>;
     runtime
         .listing("default", "p1", store)
@@ -65,6 +76,16 @@ pub(crate) fn project(tasks: &Value, actor: &str) -> Project {
         actor,
         MemoryRuntime::default().at_iso(NOW),
     )
+}
+
+pub(crate) fn project_read_by_name(tasks: &Value, actor: &str) -> Project {
+    listing_store(
+        task_store(tasks).reading_lazily(),
+        &json!({}),
+        MemoryRuntime::default().at_iso(NOW),
+    )
+    .open("p1")
+    .with_actor(Some(actor.into()))
 }
 
 pub(crate) fn project_keeping(

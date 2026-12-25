@@ -162,7 +162,7 @@ pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Claim>> {
     })
 }
 
-fn active_tasks(project: &Project) -> Option<Vec<Task>> {
+pub(crate) fn active_tasks(project: &Project) -> Option<Vec<Task>> {
     let store = project.store();
     let vocabulary = Vocabulary::of_record(&store.settings_record()?.ok()?).ok()?;
     let query = atm_db::TaskPageQuery {

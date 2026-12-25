@@ -99,24 +99,43 @@ fn a_watch_beats_on_its_agents_tasks_while_it_runs_and_hands_back_when_it_ends()
     assert_eq!(heartbeat_now(&unbeating), None);
 }
 
+fn beating_task(worker: &str, at: &str, from: &str) -> serde_json::Value {
+    serde_json::json!([{
+        "id": "T-1", "status": "in_progress",
+        "worker": {"who": worker, "since": "2026-05-01T07:00:00Z"},
+        "heartbeat": {"at": at, "from": from}
+    }])
+}
+
+const BEATS: [(&str, &str, &str, bool); 4] = [
+    (
+        crate::reviews::test_support::AGENT,
+        "2026-05-01T07:50:00Z",
+        "watch",
+        true,
+    ),
+    (
+        crate::reviews::test_support::AGENT,
+        "2026-05-01T07:45:00Z",
+        "watch",
+        false,
+    ),
+    (
+        crate::reviews::test_support::AGENT,
+        "2026-05-01T07:59:00Z",
+        "command",
+        false,
+    ),
+    ("claude:other", "2026-05-01T07:59:00Z", "watch", false),
+];
+
 #[test]
 fn an_agent_listens_by_its_lease_here_or_its_watchs_heartbeat_elsewhere() {
     use crate::reviews::test_support::{AGENT, project};
-    let beating = |worker: &str, at: &str, from: &str| {
-        let task = serde_json::json!({
-            "id": "T-1", "status": "in_progress",
-            "worker": {"who": worker, "since": "2026-05-01T07:00:00Z"},
-            "heartbeat": {"at": at, "from": from}
-        });
-        project(&serde_json::json!([task]), AGENT)
-    };
+    let beating =
+        |worker: &str, at: &str, from: &str| project(&beating_task(worker, at, from), AGENT);
     let me = Actor::from(AGENT);
-    for (worker, at, from, listening) in [
-        (AGENT, "2026-05-01T07:50:00Z", "watch", true),
-        (AGENT, "2026-05-01T07:45:00Z", "watch", false),
-        (AGENT, "2026-05-01T07:59:00Z", "command", false),
-        ("claude:other", "2026-05-01T07:59:00Z", "watch", false),
-    ] {
+    for (worker, at, from, listening) in BEATS {
         let p = beating(worker, at, from);
         assert_eq!(listens(&p, &me), listening, "{worker} {from} at {at}");
     }
@@ -127,6 +146,16 @@ fn an_agent_listens_by_its_lease_here_or_its_watchs_heartbeat_elsewhere() {
         Instant::from_unix_seconds(99_999_999_999),
     );
     assert!(listens(&p, &me), "its lease here");
+}
+
+#[test]
+fn on_a_store_read_by_name_an_agent_listens_by_its_active_tasks_heartbeat() {
+    use crate::reviews::test_support::{AGENT, project_read_by_name};
+    let me = Actor::from(AGENT);
+    for (worker, at, from, listening) in BEATS {
+        let p = project_read_by_name(&beating_task(worker, at, from), AGENT);
+        assert_eq!(listens(&p, &me), listening, "{worker} {from} at {at}");
+    }
 }
 
 #[test]

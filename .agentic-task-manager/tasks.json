@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1311,
+    "next_number": 1312,
     "review": "async"
   },
   "tasks": [
@@ -34789,10 +34789,10 @@
     {
       "id": "01a2abc5-3d20-7105-9390-8366b2db899f",
       "number": 1310,
-      "name": "Lean commands u: a review read on sidedb settles only the review it asks for",
+      "name": "Lean commands u: the review-watch reminder keys only the reviews in play",
       "type": "refactor",
-      "status": "todo",
-      "description": "Found while measuring ATM-1293: on this repository converted to sidedb (539 reviews), `atm review comments CR-520 --open` takes 3.7 s on a release build, and the timed phases account for about 0.2 s of it. The review store's reads (`list`, `review`, `by_id`) settle every review in the store each time (`ItemSnapshot::reviews`), and number their references over all of them.\n\n## Change\nA read by ID or number settles that review alone (its items by query, or the snapshot's items of that review), and a list settles what it lists. Time the settling as a phase, so `ATM_TIMINGS` shows it.\n\n## Done when\nA single-review command on 539 reviews takes under 100 ms on sidedb, measured as in ATM-1293 (a local clone converted, with no remote).",
+      "status": "in_progress",
+      "description": "Found while measuring ATM-1293: on this repository converted to sidedb (539 reviews), every command took 3.7 s on a release build, `task details` too, and the timed phases accounted for about 0.2 s of it.\n\n## Cause (perf)\n95% of it was the check every agent's command makes for the reminder that it isn't watching its reviews (`review_listen::lease::watch_state`): it gave every review, decided ones too, its tasks' keys now (`naming::covers_now`), and each key's resolve read the project's settings twice (`resolved_by_index`, `handle_of`), about 1,200 settings reads a command.\n\n## Change\n- The check keys only the reviews still in play, the only ones it looks at.\n- An agent listening on another clone is found among the active tasks alone (as claim renewal finds them), not by reading every task.\n- The review store's feed read and its settling are timed as phases.\n\n## Result\nA command there takes about 0.5 s. The rest (the reviews' feed read whole, every review settled on a read, a key's aliases checked against every task) is ATM-1311.\n",
       "priority": "P2",
       "labels": [
         "lean-commands",
@@ -34803,10 +34803,12 @@
       "use_cases": [],
       "files": [
         "crates/atm-review/src/sidedb/store.rs",
-        "crates/atm-review/src/sidedb/items.rs"
+        "crates/atm-review/src/sidedb/items.rs",
+        "crates/atm-lib/src/review_listen/lease.rs",
+        "crates/atm-lib/src/claims.rs"
       ],
       "created_at": "2026-12-25T05:55:59Z",
-      "updated_at": "2026-12-25T05:55:59Z",
+      "updated_at": "2026-12-25T06:19:48Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34814,6 +34816,51 @@
         {
           "sprint": "atm on sidedb",
           "from": "2026-12-25T05:55:59Z"
+        }
+      ],
+      "started_at": "2026-12-25T05:59:56Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T05:59:56Z"
+      }
+    },
+    {
+      "id": "01a2abda-e971-77f3-aa0d-ef35670496e4",
+      "number": 1311,
+      "name": "Lean commands v: a command on sidedb reads one review and a key's aliases by query",
+      "type": "refactor",
+      "status": "todo",
+      "description": "What is left after ATM-1310 of a command's 0.5 s on this repository converted to sidedb (539 reviews), from a perf profile (`docs/lean-commands-design.md`, the reminder's cost):\n\n- The review store reads its whole feed once a process (`sidedb reviews read: the feed's changes`, ~110 ms), and settles every review on each read (10 to 15 ms each, four times a command). A review asked for by ID or number is read alone, by a query on its items, and a list settles what it lists.\n- `review_keys::task_of` reads every task (`store: every item read`, ~100 ms) to see whether another task holds a review's old key as an alias. The aliases are derived and indexed in a fifth schema version, and the holders found by a held value, as a release's are.\n\n## Done when\nA single-review command and `task details` on 539 reviews each take under 100 ms on sidedb, measured as in ATM-1293 (a local clone converted, with no remote), and the files store reads no more than it does today.",
+      "priority": "P2",
+      "labels": [
+        "lean-commands",
+        "performance"
+      ],
+      "dependencies": [
+        "01a2abc5-3d20-7105-9390-8366b2db899f"
+      ],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-review/src/sidedb/store.rs",
+        "crates/atm-lib/src/review_keys.rs",
+        "crates/atm-db/src/sidedb/schema.rs",
+        "crates/atm-db/src/sidedb/lazy.rs"
+      ],
+      "created_at": "2026-12-25T06:19:40Z",
+      "updated_at": "2026-12-25T06:19:40Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T06:19:40Z"
         }
       ]
     }
