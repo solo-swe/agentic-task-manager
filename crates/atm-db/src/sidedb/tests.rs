@@ -1026,6 +1026,43 @@ fn two_replicas() -> (
 }
 
 #[test]
+fn a_store_opened_to_sync_when_asked_writes_without_syncing_until_its_due_sync() {
+    let (here, mut there) = two_replicas();
+    let mut here = here.syncing(StoreSyncing::WhenAsked);
+    let first_name = |store: &SidedbStore<InMemoryRepository>| {
+        store.list_tasks().unwrap()[0].name().map(str::to_owned)
+    };
+    let before = first_name(&there);
+    rename(&mut here, 0, "Renamed here");
+    sync(&mut there);
+    assert_eq!(first_name(&there), before, "the write stayed here");
+    assert_eq!(
+        here.sync_if_due().unwrap(),
+        atm_common::sync_status::SyncOutcome::Synced
+    );
+    assert!(matches!(
+        here.sync_if_due().unwrap(),
+        atm_common::sync_status::SyncOutcome::NothingToSync(_)
+    ));
+    sync(&mut there);
+    assert_eq!(first_name(&there).as_deref(), Some("Renamed here"));
+}
+
+#[test]
+fn a_store_with_no_data_has_nothing_due() {
+    let store = SidedbStore::of(
+        InMemoryRepository::new(),
+        DatabaseName::or(None, DEFAULT_DATABASE),
+        None,
+    )
+    .syncing(StoreSyncing::WhenAsked);
+    assert!(matches!(
+        store.sync_if_due().unwrap(),
+        atm_common::sync_status::SyncOutcome::NothingToSync(_)
+    ));
+}
+
+#[test]
 fn the_store_holds_both_collections_of_its_database() {
     let (mut here, mut there) = two_replicas();
     add_item(&mut here);

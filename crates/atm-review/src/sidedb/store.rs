@@ -2,14 +2,14 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Once, OnceLock};
 
-use atm_common::project_config::{REVIEWS_DATABASE_KEY, REVIEWS_SYNC_INTERVAL_KEY};
+use atm_common::project_config::{REVIEWS_DATABASE_KEY, REVIEWS_SYNC_INTERVAL_KEY, StoreSyncing};
 use atm_common::review::ChainId;
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::timings::phase;
 use atm_common::{Actor, Clock, Error, ProjectConfig, Result, Revision, TASK_DIR, TaskHandle};
 use atm_fs::sidedb::lines::{ImportLine, LineTarget, field_ops, import};
 use atm_fs::sidedb::scalar::field_scalar;
-use atm_fs::sidedb::{DatabaseName, SyncInterval, feed};
+use atm_fs::sidedb::{DatabaseName, SyncInterval, feed, open_database};
 use sidedb::{
     Author, ChangesQuery, Cursor, Database, GitRepository, ItemId, LoroSqliteDatabase, Repository,
     RepositoryOptions, Scalar, SyncOptions, Update,
@@ -145,6 +145,7 @@ pub struct SidedbReviewStore<R: Repository<Database = LoroSqliteDatabase>> {
     clock: Arc<dyn Clock>,
     author: Option<Author>,
     interval: Option<SyncInterval>,
+    syncing: StoreSyncing,
     config_problems: Vec<String>,
     db: OnceLock<LoroSqliteDatabase>,
     first_sync: Once,
@@ -172,7 +173,8 @@ impl SidedbReviewStore<GitRepository> {
         drop(opening);
         let database = DatabaseName::or(config.get(REVIEWS_DATABASE_KEY), DEFAULT_DATABASE);
         let mut store = Self::of(repo, database, Some(lock_dir), clock)
-            .syncing_every(SyncInterval::of(config, REVIEWS_SYNC_INTERVAL_KEY));
+            .syncing_every(SyncInterval::of(config, REVIEWS_SYNC_INTERVAL_KEY))
+            .syncing(config.store_syncing());
         store.config_problems = SyncInterval::problem(config, REVIEWS_SYNC_INTERVAL_KEY)
             .into_iter()
             .collect();
@@ -205,6 +207,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
             clock,
             author: None,
             interval: None,
+            syncing: StoreSyncing::default(),
             config_problems: Vec::new(),
             db: OnceLock::new(),
             first_sync: Once::new(),
@@ -216,6 +219,14 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
     #[must_use]
     pub fn syncing_every(mut self, interval: Option<SyncInterval>) -> Self {
         self.interval = interval;
+        self
+    }
+
+    /// The same, its replica syncing as `syncing` says: when asked, a handle that never syncs on its own, and no sync
+    /// before its first read.
+    #[must_use]
+    pub fn syncing(mut self, syncing: StoreSyncing) -> Self {
+        self.syncing = syncing;
         self
     }
 
@@ -239,14 +250,16 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
         if let Some(db) = self.db.get() {
             return Some(db);
         }
-        self.first_sync.call_once(|| {
-            let _syncing = phase("sidedb reviews open: the first sync");
-            if let Ok(reports) = self.repo.sync_with(&SyncOptions::new().now()) {
-                reports.for_each(drop);
-            }
-        });
+        if self.syncing == StoreSyncing::OnSchedule {
+            self.first_sync.call_once(|| {
+                let _syncing = phase("sidedb reviews open: the first sync");
+                if let Ok(reports) = self.repo.sync_with(&SyncOptions::new().now()) {
+                    reports.for_each(drop);
+                }
+            });
+        }
         let opening = phase("sidedb reviews open: the database");
-        let db = self.repo.database(self.database.as_str()).ok()?;
+        let db = open_database(&self.repo, &self.database, self.syncing).ok()?;
         drop(opening);
         Some(self.hold(db))
     }
@@ -261,6 +274,12 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
             .schema(&schema())
             .build()
             .map_err(|e| failed(&e))?;
+        if self.syncing == StoreSyncing::WhenAsked {
+            drop(created);
+            let reopened =
+                open_database(&self.repo, &self.database, self.syncing).map_err(|e| failed(&e))?;
+            return Ok(self.hold(reopened));
+        }
         let db = self.hold(created);
         let _ = db.sync_with(&SyncOptions::new().now());
         Ok(db)
@@ -419,6 +438,20 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
             .map_err(|e| failed(&e))
     }
 
+    fn sync_if_due(&self) -> Result<atm_common::sync_status::SyncOutcome> {
+        let Some(db) = self.db() else {
+            return Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
+                "the review store holds no reviews yet",
+            ));
+        };
+        match db.sync().map_err(|e| failed(&e))? {
+            Some(_) => Ok(atm_common::sync_status::SyncOutcome::Synced),
+            None => Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
+                "no sync is due",
+            )),
+        }
+    }
+
     fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<ReviewRevision> {
         self.edit_header(id, |record| {
             record.set_data(data);
@@ -530,10 +563,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         self.database()?;
-        let db = self
-            .repo
-            .database(self.database.as_str())
-            .map_err(|e| failed(&e))?;
+        let db = open_database(&self.repo, &self.database, self.syncing).map_err(|e| failed(&e))?;
         let start = self.read(|snapshot| snapshot.cursor)?;
         feed::subscribe(db, start, on_change, "atm-reviews-feed")
     }

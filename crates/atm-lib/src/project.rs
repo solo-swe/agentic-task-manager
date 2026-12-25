@@ -96,6 +96,7 @@ impl Project {
         runtime: Arc<dyn ProjectRuntime>,
         address: Option<ProjectAddress>,
     ) -> Result<Self> {
+        let config = config.syncing(runtime.stores().store_syncing());
         let (tasks, inbox) = collection_views(open_store(&config, runtime.stores())?);
         let parts = ProjectParts {
             store: tasks,

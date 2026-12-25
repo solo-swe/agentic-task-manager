@@ -41,11 +41,31 @@ fn the_keys_atm_doesnt_know_are_named_but_not_where_it_is() {
         ("theme", "red"),
         ("store.extra", "1"),
     ])
-    .at(Path::new("/work/app"));
+    .at(Path::new("/work/app"))
+    .syncing(StoreSyncing::WhenAsked);
     assert_eq!(config.unknown_keys(), ["store.extra", "theme"]);
     assert_eq!(
         ProjectConfig::default().unknown_keys(),
         Vec::<String>::new()
+    );
+}
+
+#[test]
+fn stores_sync_on_their_schedule_unless_the_opener_says_when_asked() {
+    assert_eq!(
+        ProjectConfig::default().store_syncing(),
+        StoreSyncing::OnSchedule
+    );
+    for syncing in [StoreSyncing::OnSchedule, StoreSyncing::WhenAsked] {
+        assert_eq!(
+            ProjectConfig::default().syncing(syncing).store_syncing(),
+            syncing
+        );
+    }
+    assert_eq!(
+        of(&[(SYNC_KEY, "sometimes")]).store_syncing(),
+        StoreSyncing::OnSchedule,
+        "a value that isn't one reads as none"
     );
 }
 

@@ -860,12 +860,15 @@ pub fn service(args: &ServiceArgs, ctx: Context, folder: &WorkingFolder) -> Resu
 
 /// `atm _serve <home> <port>`: the server process itself (atm-api), until it is stopped: atm's runtime as its
 /// configuration has it in the folder's environment, in the state folder `home` (the one `atm service` records it
-/// in). Served by atm-api's server, an adapter run by its integration tests and the CLI suite's `atm service`.
+/// in), its stores syncing only when it asks (ATM-1274). Served by atm-api's server, an adapter run by its
+/// integration tests and the CLI suite's `atm service`.
 pub fn serve(home: &Path, port: u16, folder: &WorkingFolder) -> u8 {
     let home = atm_common::home::absolute(home);
     let loaded = folder.runtime().and_then(|running| {
         let parameters = atm_common::ConfigValues::of(&[(STATE_DIR_KEY, &home.to_string_lossy())])?;
-        let stores = atm_lib::ProjectRuntime::stores(running).clone();
+        let stores = atm_lib::ProjectRuntime::stores(running)
+            .clone()
+            .syncing(atm_common::project_config::StoreSyncing::WhenAsked);
         atm_lib::AtmRuntime::load_in(Arc::clone(running.environment()), &parameters)
             .map(|runtime| runtime.with_stores(stores))
     });

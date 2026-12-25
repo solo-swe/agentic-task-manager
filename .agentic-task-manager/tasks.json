@@ -32725,7 +32725,7 @@
       "number": 1274,
       "name": "The server's sidedb handles sync only when atm asks",
       "type": "feature",
-      "status": "todo",
+      "status": "in_progress",
       "description": "From [ATM-1271](docs/sidedb-0.7-spike.md#what-atm-should-adopt-as-tasks), task 4, and Hakan's note on SDB-IN-16: atm syncs when needed; a CLI call or another process syncing reaches the server as a change anyway.\n\n## Change\n- atm's server (`atm service`) opens each project's sidedb handles with `SyncControl::Manual` (`repo.database_with(name).sync(SyncControl::Manual).build()`): no request and no followed feed waits on a push.\n- The server syncs each project on its interval itself (`sync()`, which syncs when due), on a thread of its own, and stops with the server.\n- The CLI's handles stay on sidedb's schedule, so a command run with no server running still has its writes pushed.\n- The sync line (ATM-1215, ATM-1228) reads the same status; a failed sync is told as now.\n\n## Tests\nThe store's unit tests on how a handle is opened (manual for the server, scheduled for the CLI); an integration test that the server's handle pushes nothing on a write and pushes when its sync runs.",
       "priority": "P2",
       "labels": [
@@ -32742,7 +32742,7 @@
         "crates/atm-api/src/"
       ],
       "created_at": "2026-12-24T21:16:54Z",
-      "updated_at": "2026-12-24T21:16:54Z",
+      "updated_at": "2026-12-25T02:00:03Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32751,7 +32751,17 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-24T21:16:54Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T02:00:03Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T02:00:03Z"
+      }
     },
     {
       "id": "01a2a9e9-ff33-76be-9010-f7eeeb9cdce7",

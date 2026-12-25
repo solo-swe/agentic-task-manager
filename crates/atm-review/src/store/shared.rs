@@ -131,6 +131,10 @@ macro_rules! held_store {
                 let $this = self;
                 $get.sync()
             }
+            fn sync_if_due(&self) -> Result<atm_common::sync_status::SyncOutcome> {
+                let $this = self;
+                $get.sync_if_due()
+            }
             fn data_files(&self) -> Vec<String> {
                 let $this = self;
                 $get.data_files()

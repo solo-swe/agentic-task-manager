@@ -255,6 +255,44 @@ fn a_draft_is_its_authors_on_both_machines() {
     assert_eq!(shown[0].2[0].3, CommentState::Published);
 }
 
+fn titles(store: &Store) -> Vec<String> {
+    let mut titles: Vec<String> = store
+        .list(&ReviewFilter::default())
+        .map(|reviews| {
+            reviews
+                .iter()
+                .map(|r| r.data().title.as_str().to_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    titles.sort();
+    titles
+}
+
+#[test]
+fn a_store_opened_to_sync_when_asked_pushes_its_writes_only_on_its_due_sync() {
+    let dir = TestDir::new();
+    let (ada_root, bo_root) = machines(dir.path());
+    let config = ProjectConfig::default()
+        .at(&ada_root)
+        .syncing(StoreSyncing::WhenAsked);
+    let mut on_ada = Store::open(&config, fixed_clock()).unwrap();
+    on_ada.write_as(&ada());
+    open_review(&mut on_ada, "First");
+    open_review(&mut on_ada, "Second");
+    drop(on_ada);
+    assert!(
+        titles(&store(&bo_root, &bo())).is_empty(),
+        "no write, nor dropping the store, pushed"
+    );
+    let on_ada = Store::open(&config, fixed_clock()).unwrap();
+    assert_eq!(
+        on_ada.sync_if_due().unwrap(),
+        atm_common::sync_status::SyncOutcome::Synced
+    );
+    assert_eq!(titles(&store(&bo_root, &bo())), ["First", "Second"]);
+}
+
 #[test]
 fn reviews_opened_on_two_machines_before_either_synced_are_both_kept() {
     let dir = TestDir::new();

@@ -5,6 +5,7 @@ use axum::Router;
 
 #[cfg(unix)]
 use crate::corridor_socket::OpenSocket;
+use crate::due_syncs::DueSyncs;
 use crate::ports::listen;
 use crate::stop_signal::StopSignal;
 use crate::{PORT_TRIES, ServerFacts, no_free_port, program_serving, serve_request};
@@ -38,8 +39,12 @@ pub fn serve(runtime: &atm_lib::AtmRuntime, first_port: u16) -> Result<(), Strin
         let stop = StopSignal::listen().map_err(|e| e.to_string())?;
         let kept = record.keep(&served.record(&program_serving(), Instant::now()));
         kept.map_err(|e| e.to_string())?;
+        let syncs = DueSyncs::start(runtime.workspaces(), crate::due_syncs::TICK);
         stop.received().await;
         record.forget(std::process::id());
+        if let Some(syncs) = syncs {
+            syncs.stop();
+        }
         #[cfg(unix)]
         OpenSocket::close(socket);
         Ok(())

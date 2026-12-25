@@ -21,6 +21,37 @@ pub const REVIEWS_DATABASE_KEY: &str = "reviews.database";
 pub const REVIEWS_SYNC_INTERVAL_KEY: &str = "reviews.sync_interval";
 /// The key saying where the project is: its working copy's top folder. Its opener sets it; a config file doesn't.
 pub const ROOT_KEY: &str = "root";
+/// The key saying when the project's stores sync ([`StoreSyncing`]). Its opener sets it; a config file doesn't.
+pub const SYNC_KEY: &str = "sync";
+
+/// When a project's stores sync with their remote: on their own schedule, as every write is pushed when one is due (a
+/// command's, so its writes leave with it), or only when atm asks (`atm service`'s, which syncs its projects itself, so
+/// no request waits on a push).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum StoreSyncing {
+    #[default]
+    OnSchedule,
+    WhenAsked,
+}
+
+impl StoreSyncing {
+    const WHEN_ASKED: &'static str = "when_asked";
+    const ON_SCHEDULE: &'static str = "on_schedule";
+
+    fn of_value(value: Option<&str>) -> Self {
+        match value {
+            Some(Self::WHEN_ASKED) => Self::WhenAsked,
+            _ => Self::OnSchedule,
+        }
+    }
+
+    const fn value(self) -> &'static str {
+        match self {
+            Self::OnSchedule => Self::ON_SCHEDULE,
+            Self::WhenAsked => Self::WHEN_ASKED,
+        }
+    }
+}
 /// The keys a project's config file may have.
 pub const FILE_KEYS: [&str; 7] = [
     STORE_KEY,
@@ -70,13 +101,25 @@ impl ProjectConfig {
         self.get(ROOT_KEY).map(PathBuf::from)
     }
 
+    /// The same, its stores syncing as `syncing` says.
+    #[must_use]
+    pub fn syncing(self, syncing: StoreSyncing) -> Self {
+        self.with(SYNC_KEY, syncing.value())
+    }
+
+    /// When its stores sync: on their schedule unless its opener said otherwise.
+    #[must_use]
+    pub fn store_syncing(&self) -> StoreSyncing {
+        StoreSyncing::of_value(self.get(SYNC_KEY))
+    }
+
     /// The keys its file has that this atm doesn't know (a newer atm's, or a typo), for `atm doctor` to name.
     #[must_use]
     pub fn unknown_keys(&self) -> Vec<String> {
         self.0
             .unknown_keys(&FILE_KEYS)
             .into_iter()
-            .filter(|key| key != ROOT_KEY)
+            .filter(|key| key != ROOT_KEY && key != SYNC_KEY)
             .collect()
     }
 }
