@@ -33026,7 +33026,7 @@
       "number": 1281,
       "name": "Lean commands b: one open per process",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "[The design](docs/lean-commands-design.md) §3.1. Claim renewal (`renew_own_claims`) and the command share one project and its stores, on both stores: no second open, no second full read, no second `tasks.json` parse. A store opens nothing until asked.",
       "priority": "P1",
       "labels": [
@@ -33044,7 +33044,7 @@
         "crates/atm-lib/src/claims.rs"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T00:39:09Z",
+      "updated_at": "2026-12-25T00:41:31Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33060,10 +33060,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T00:39:09Z"
-      }
+      "commit": "d4380b546ca435836dffe3874f4d4798d1ed277d",
+      "review": "batch",
+      "completed_at": "2026-12-25T00:41:31Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T00:41:31Z",
+          "kind": "review",
+          "text": "Check: claim renewal, the command, the error label and the review reminder share the WorkingFolder, so one project and its stores are opened once a command. Full reads a command about one task: files 6 to 7 down to 2 to 3, sidedb 3 down to 1 (the guard counts them).",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-7240ab27a59c",
