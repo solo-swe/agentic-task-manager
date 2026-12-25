@@ -92,7 +92,8 @@ The rules stay in atm-lib and stay one implementation for both stores. What foll
 ready, the view printed) is read from the change set and a scoped read, never recomputed from every task. Keys two
 clones gave alike are renumbered when a sync brings the other clone's tasks, not on every change.
 
-An ADR records the change set (it replaces `ChangeData`'s whole record), with what a scope may hold.
+[ADR-021](adr/ADR-021-scoped-changes-and-the-change-set.md) decides how: rules declare a scope and keep editing a
+record, now the scope's alone, and the store works out the change set by comparing the scope before and after.
 
 ### 3.4 Claim renewal reads only the agent's own tasks
 
