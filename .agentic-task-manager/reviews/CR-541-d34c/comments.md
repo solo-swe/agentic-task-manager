@@ -12,3 +12,10 @@
     Neither needs the service. The sidedb lists wait on sidedb's feed speed (SDB-IN-17), and the files store is the one we're moving away from. Against that, the service path adds a socket, a protocol, a fallback and a security invariant.
 
     My recommendation: drop it. I'd skip m1 and m2 (ATM-1295, ATM-1296), mark this design as not taken, and keep §3.7 of the lean-commands design as a note of what was weighed. Say if you'd rather keep it for the list commands.
+  - **Hakan Serce** · 2026-12-25T09:40:34Z · c3
+    Drop
+
+## (the review) · round 1 · t2
+<!-- chain {"anchor":"review","resolved":{"by":"Hakan Serce","at":"2026-12-25T09:40:58Z"}} -->
+- [x] **Hakan Serce** · 2026-12-25T09:40:58Z · c4
+  Its task ATM-1294 was skipped: closed with it (Not needed).

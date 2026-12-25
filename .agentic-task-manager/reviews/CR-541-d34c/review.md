@@ -3,13 +3,13 @@ format = 2
 id = "01a2ac78-0d7d-7027-bfb6-87cf120dd34c"
 number = 541
 title = "The CLI stores through atm service: design"
-status = "open"
+status = "closed"
 covers = ["ATM-1294"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "5c9961dfbb7230c974e7de15abe167916f90e2e7"
 created = 2026-12-25T09:11:18Z
-updated = 2026-12-25T09:39:41Z
+updated = 2026-12-25T09:40:58Z
 +++
 
 The design for task l of lean commands: with atm service running, a CLI command's task store calls go to the service's open store. A blocker review, before m1.
