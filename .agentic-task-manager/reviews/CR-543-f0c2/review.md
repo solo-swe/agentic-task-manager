@@ -3,13 +3,13 @@ format = 2
 id = "01a2acad-79e6-75e2-9e20-b39435c3f0c2"
 number = 543
 title = "Shortcuts 2: a project tabs by their number"
-status = "open"
+status = "approved"
 covers = ["ATM-1320"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "f6e2b73c6e7b06d1cdb7cbfb7429d77d1bf26726"
 created = 2026-12-25T10:09:39Z
-updated = 2026-12-25T10:09:39Z
+updated = 2026-12-25T19:26:31Z
 +++
 
 Shortcuts 2 (docs/keyboard-shortcuts-design.md §3.2, §3.7): a project's tabs by their number, in the tab bar's order.
