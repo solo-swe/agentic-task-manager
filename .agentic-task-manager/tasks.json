@@ -32381,7 +32381,7 @@
       "number": 1263,
       "name": "Design: global keyboard shortcuts, with hints when Cmd or Ctrl is held",
       "type": "docs",
-      "status": "todo",
+      "status": "in_progress",
       "description": "From ATM-IN-72: research and design atm's keyboard shortcuts across the app and the dashboard, on familiar conventions (browsers, editors, Slack-like apps), building on what the code review page has.\n\n## What it covers\n- Show or hide the sidebar.\n- Close the current tab, where it can be closed (a project's row can't).\n- Jump to a tab: Cmd or Ctrl with a number.\n- Within a project, Cmd or Ctrl with Shift and a number: its tabs (Kanban, Inbox, ...).\n- Hints: holding Cmd or Ctrl shows each target's number where it is (the needs-you counts make room, ATM-IN-75), Shift too the project's tabs'.\n- What exists already, kept or changed, and the conflicts with the system's and the browser's own.\n\n## Done when\nA design document in `docs/` with the research and the shortcut table, and the implementation tasks it leads to proposed.",
       "priority": "P2",
       "labels": [
@@ -32394,7 +32394,7 @@
         "docs"
       ],
       "created_at": "2026-12-24T20:41:38Z",
-      "updated_at": "2026-12-24T20:41:38Z",
+      "updated_at": "2026-12-25T09:05:07Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32406,7 +32406,17 @@
       ],
       "from": [
         "IN-72"
-      ]
+      ],
+      "started_at": "2026-12-25T09:05:07Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T09:05:07Z"
+      }
     },
     {
       "id": "01a2a9c9-b5f1-770f-b8d3-7c6cf0850321",
@@ -34467,7 +34477,7 @@
       "number": 1301,
       "name": "Lean commands r: the sidedb benchmark's numbers in docs",
       "type": "docs",
-      "status": "todo",
+      "status": "in_progress",
       "description": "Once task o is done: `bench.mjs --stores` at 1,000, 10,000 and 50,000 tasks on a release atm, its numbers in `docs/` for ATM-1090, then ATM-1073's analysis on them.",
       "priority": "P2",
       "labels": [
@@ -34483,7 +34493,7 @@
         "docs/"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-25T09:03:15Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34492,7 +34502,17 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-24T23:35:47Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T09:03:15Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T09:03:15Z"
+      }
     },
     {
       "id": "01a2aaba-3c17-7452-9837-0f779591e0bf",
