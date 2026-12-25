@@ -171,6 +171,51 @@ fn the_auto_heartbeat_renews_a_workers_heartbeat_ten_minutes_old() {
 }
 
 #[test]
+fn on_a_store_that_reads_by_index_the_auto_heartbeat_reads_only_the_active_tasks() {
+    let task = |id: &str, status: &str| {
+        serde_json::from_value::<atm_common::Task>(json!({
+            "id": id, "status": status,
+            "worker": {"who": "alice", "since": from_now(-7200)},
+            "heartbeat": {"at": from_now(-900), "from": "command"}
+        }))
+        .unwrap()
+    };
+    let page_of = |ids: &[&str]| atm_db::TaskIdPage {
+        ids: ids
+            .iter()
+            .map(|id| atm_common::TaskId::parse(id).unwrap())
+            .collect(),
+        total: atm_common::task_page::ListCount::of_len(ids.len()),
+        kinds: atm_common::KindCounts::default(),
+        without_kind: atm_common::task_page::ListCount::of_len(0),
+    };
+    for (page, renewed) in [(page_of(&["T-1"]), true), (page_of(&[]), false)] {
+        let asked = std::sync::Arc::default();
+        let store = MemoryStore::new(
+            vec![task("T-1", "in_progress"), task("T-2", "done")],
+            Vec::new(),
+            &Map::new(),
+        )
+        .unwrap()
+        .reading_lazily()
+        .with_page(page, std::sync::Arc::clone(&asked));
+        let mut p = MemoryRuntime::of(store)
+            .at(NOW)
+            .open("p1")
+            .with_actor(Some("alice".into()));
+        renew_due_claims(&mut p).unwrap();
+        let queries = asked.lock().unwrap();
+        let statuses: Vec<_> = queries[0].statuses.iter().map(ToString::to_string).collect();
+        assert_eq!(statuses, ["in_progress"]);
+        assert_eq!(
+            heartbeat_of(&p).map(|b| b.at() == NOW),
+            Some(renewed),
+            "renewed only when the active page names the task"
+        );
+    }
+}
+
+#[test]
 fn an_expired_claim_is_dropped_and_its_task_goes_back_to_todo() {
     let mut p = project(json!({"T-1": claim("alice", -7000, -10)}), "bob");
     let live = expire_claims(&mut p).unwrap();

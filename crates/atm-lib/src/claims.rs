@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use atm_common::task::{Heartbeat, HeartbeatSource};
 use atm_common::{
-    Actor, Claim, CoordinationRecord, Error, Instant, ProjectRecord, Result, Task, TaskId,
+    Actor, Claim, CoordinationRecord, Error, Instant, Kind, ProjectRecord, Result, Task, TaskId,
     Vocabulary,
 };
 use atm_db::working::ChangeData;
@@ -142,11 +142,14 @@ pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Claim>> {
     let agent = project.actor().cloned();
     let agent = agent.as_ref();
     let now = project.now();
-    let beats = project.store().list_tasks().is_ok_and(|tasks| {
-        tasks
-            .iter()
-            .any(|task| beat_due(task, agent, now, HeartbeatSource::Command))
-    });
+    let due_now = |task: &Task| beat_due(task, agent, now, HeartbeatSource::Command);
+    let beats = match active_tasks(project) {
+        Some(tasks) => tasks.iter().any(due_now),
+        None => project
+            .store()
+            .list_tasks()
+            .is_ok_and(|tasks| tasks.into_iter().any(due_now)),
+    };
     if !beats && due(&project.local_record().read(), agent, now).is_empty() {
         return Ok(Vec::new());
     }
@@ -157,6 +160,17 @@ pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Claim>> {
             .filter_map(|task| renew(&mut work.coordination, &task, &work.record, now))
             .collect())
     })
+}
+
+fn active_tasks(project: &Project) -> Option<Vec<Task>> {
+    let store = project.store();
+    let vocabulary = Vocabulary::of_record(&store.settings_record()?.ok()?).ok()?;
+    let query = atm_db::TaskPageQuery {
+        statuses: vocabulary.statuses_of(Kind::Active).into_iter().cloned().collect(),
+        ..atm_db::TaskPageQuery::of(project.collection())
+    };
+    let page = store.task_page(&query)?.ok()?;
+    store.read_tasks(&page.ids)?.ok()
 }
 
 /// The live claims, by task, after dropping those whose lease ran out (their tasks back to to do).
