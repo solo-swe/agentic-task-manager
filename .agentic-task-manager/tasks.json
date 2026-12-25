@@ -32286,7 +32286,7 @@
       "number": 1262,
       "name": "Needs-you shown as a mark, without numbers",
       "type": "polish",
-      "status": "in_progress",
+      "status": "done",
       "description": "From ATM-IN-75: the counts that say what needs the user's attention (on the sidebar's rows and tabs) are a distraction.\n\n## Change\nShow a mark instead, as the review updates are shown, without a number; what waits stays in its tooltip and the needs-you list. The numbers' place is then free for the keyboard shortcut hints (ATM-IN-72's design).\n\n## Tests\nThe component tests and e2e specs that read the counts, changed to the mark; the screenshots at the sprint's end.",
       "priority": "P2",
       "labels": [
@@ -32299,7 +32299,7 @@
         "dashboard/src/lib/shell"
       ],
       "created_at": "2026-12-24T20:41:38Z",
-      "updated_at": "2026-12-25T02:53:23Z",
+      "updated_at": "2026-12-25T02:57:37Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32318,10 +32318,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T02:53:23Z"
-      }
+      "commit": "6715ea31edf71a90fca0b80e8ca14ed6f010900b",
+      "review": "batch",
+      "completed_at": "2026-12-25T02:57:37Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T02:57:37Z",
+          "kind": "review",
+          "text": "The sidebar’s rows and tabs and the Reviews view tab show a dot where the number was: the number is in its tooltip and read by a screen reader. The title bar’s total count is kept. Check the dot’s look in the full sidebar and on the rail.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a9c9-b5f1-770f-b8d3-7c6bd7dd09f2",
