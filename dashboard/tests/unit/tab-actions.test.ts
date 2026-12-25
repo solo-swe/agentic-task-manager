@@ -38,6 +38,8 @@ function fakeTabs(answers: Partial<Record<string, string | null | undefined>> = 
     select: (id: string) => answer('select', id),
     close: (id: string) => answer('close', id),
     reopen: () => answer('reopen'),
+    openShown: [{ id: 't5' }, { id: 't6' }],
+    closeOpen: () => answer('closeOpen'),
     step: (step: number) => answer('step', step),
     move: (id: string, to: number) => void did.push(`move ${id} ${to}`),
     place: (id: string, pinned: boolean, at?: number) => void did.push(`place ${id} ${pinned} ${at}`),
@@ -181,6 +183,18 @@ describe('the actions', () => {
     tabs.canReopen = false;
     actions.reopen();
     expect(tabs.did).toEqual(['reopen']);
+  });
+
+  it('closeOpen: each open tab forgotten, all closed, the page they leave for shown; none shown, nothing (ATM-1267)', () => {
+    const tabs = fakeTabs();
+    const { win, did } = fakeWindow();
+    actionsOn(tabs, win).closeOpen();
+    expect(fakes.did).toEqual(['forgetTab t5', 'forgetTab t6']);
+    expect([tabs.did, did]).toEqual([['closeOpen'], ['leave', 'go /closeOpen']]);
+    const stays = fakeTabs({ closeOpen: undefined });
+    const s = fakeWindow();
+    actionsOn(stays, s.win).closeOpen();
+    expect(s.did).toEqual(['leave']);
   });
 
   it('step: the tab left, the next or previous shown', () => {

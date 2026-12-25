@@ -666,6 +666,49 @@ describe('reopening a closed tab (ATM-889)', () => {
   });
 });
 
+describe('the sidebar’s Clear (ATM-1267)', () => {
+  function window_() {
+    const tabs = new AppTabs();
+    tabs.perWorkspace = true;
+    tabs.start('/x');
+    tabs.open('/p');
+    tabs.place(tabs.tabs[1].id, true);
+    tabs.syncRows('default', ['a', ALL_PROJECTS_ROW]);
+    tabs.open('/projects/a/list');
+    tabs.open('/projects/b');
+    return tabs;
+  }
+  const marked = (tabs: AppTabs) =>
+    tabs.tabs.map((t) => `${t.address}${t.home !== undefined ? '#' : t.pinned ? '*' : ''}`);
+
+  it('closes every open tab, the rows and pinned kept; the tab shown one of them, the first row is shown', () => {
+    const tabs = window_();
+    expect(tabs.openShown.map((t) => t.address)).toEqual(['/projects/a/list', '/projects/b', '/x']);
+    expect(tabs.closeOpen()).toBe('/projects/a');
+    expect(marked(tabs)).toEqual(['/projects/a#', '/projects#', '/p*']);
+    expect(tabs.current?.address).toBe('/projects/a');
+    expect(tabs.openShown).toEqual([]);
+    expect(tabs.closeOpen()).toBeUndefined();
+  });
+
+  it('each goes onto the reopen list, which brings them back one at a time, in their places', () => {
+    const tabs = window_();
+    tabs.closeOpen();
+    expect(tabs.reopen()).toBe('/x');
+    expect(tabs.reopen()).toBe('/projects/b');
+    expect(tabs.reopen()).toBe('/projects/a/list');
+    expect(tabs.openShown.map((t) => t.address)).toEqual(['/projects/a/list', '/projects/b', '/x']);
+    expect(tabs.canReopen).toBe(false);
+  });
+
+  it('a pinned tab or a row shown stays shown', () => {
+    const tabs = window_();
+    tabs.select(tabs.tabs.find((t) => t.pinned)!.id);
+    expect(tabs.closeOpen()).toBeUndefined();
+    expect(tabs.current?.address).toBe('/p');
+  });
+});
+
 describe('Projects rows (ATM-904)', () => {
   const marked = (tabs: AppTabs) =>
     tabs.tabs.map((t) => `${t.address}${t.home !== undefined ? '#' : t.pinned ? '*' : ''}`);

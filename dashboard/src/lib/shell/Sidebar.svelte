@@ -716,7 +716,16 @@
       {/if}
       <h2 class="app-sidebar-heading" id="app-sidebar-pinned-heading">Pinned</h2>
       {@render section(pinnedShown, true, 'Pinned tabs', 'app-sidebar-pinned')}
-      <h2 class="app-sidebar-heading open" id="app-sidebar-open-heading">Open</h2>
+      <h2 class="app-sidebar-heading open" id="app-sidebar-open-heading">
+        <span>Open</span>
+        <!-- Every open tab closed at once, the rows and pinned kept (ATM-1267) -->
+        {#if openShown.length}<button
+            class="app-sidebar-clear"
+            id="app-sidebar-clear"
+            title="Close every open tab (Reopen Closed Tab brings them back)"
+            onclick={() => tabs.closeOpen()}>Clear</button
+          >{/if}
+      </h2>
       {@render section(openShown, false, 'Open tabs', 'app-sidebar-open')}
       <!-- The workspaces, at its bottom (ATM-843): its padding and the row's own leave the rest for the marks; with the
            Workspaces feature on (ATM-964) -->
@@ -858,9 +867,26 @@
   }
   /* The line between Pinned and Open */
   .app-sidebar-heading.open {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     border-top: 1px solid var(--border);
     margin-top: var(--space-3);
     padding-top: var(--space-4);
+  }
+  .app-sidebar-clear {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+  }
+  .app-sidebar-clear:hover,
+  .app-sidebar-clear:focus-visible {
+    color: var(--text);
   }
   .app-sidebar-section {
     display: flex;

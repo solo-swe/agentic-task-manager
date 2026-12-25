@@ -599,6 +599,34 @@ test.describe('the dashboard in the atm app', () => {
     await expect(tabs).toHaveCount(3);
   });
 
+  test('the sidebar’s Clear closes every open tab, the pinned kept; Reopen Closed Tab brings them back (ATM-1267)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    tasksServer.use('standard');
+    const id = tasksServer.projectId;
+    tasksServer.restoredTabs = {
+      addresses: [`/projects/${id}/kanban`, `/projects/${id}/list`, '/projects/second/kanban'],
+      active: 0,
+      pinned: 1,
+    };
+    await page.goto('/');
+    const names = (section: 'pinned' | 'open') => page.locator(`#app-sidebar-${section} .app-sidebar-name`);
+    await expect(names('pinned')).toHaveCount(1);
+    await expect(names('open')).toHaveCount(2);
+    await page.locator('#app-sidebar-clear').click();
+    await expect(names('open')).toHaveCount(0);
+    await expect(names('pinned')).toHaveCount(1);
+    await expect(page.locator('#app-sidebar-clear')).toHaveCount(0);
+    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${id}/kanban`));
+    await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
+    await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
+    await expect(names('open')).toHaveCount(2);
+    await expect(page.locator('#app-sidebar-clear')).toBeVisible();
+  });
+
   test('closing a review opened from the board goes back to the board, not the tab beside it; then to the one used before', async ({
     page,
     tasksServer,

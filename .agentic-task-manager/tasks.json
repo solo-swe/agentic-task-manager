@@ -32473,7 +32473,7 @@
       "number": 1267,
       "name": "A Clear button beside the sidebar's Open section closes every open tab",
       "type": "feature",
-      "status": "todo",
+      "status": "in_progress",
       "description": "A Clear button next to the sidebar's Open heading closes all the open tabs at once.\n\n## Change\n- Rows (the project rows and All) and pinned tabs stay; the window goes to the workspace's first row.\n- The closed tabs go onto the reopen list, so Reopen Closed Tab brings them back one at a time.\n- The button shows only when there is an open tab to close.\n\n## Tests\nUnit tests of the tabs' clear (rows and pins kept, the reopen list, the page shown after), a component test of the button, an e2e spec.",
       "priority": "P2",
       "labels": [
@@ -32488,7 +32488,7 @@
         "dashboard/tests/"
       ],
       "created_at": "2026-12-24T20:49:42Z",
-      "updated_at": "2026-12-24T20:49:42Z",
+      "updated_at": "2026-12-25T02:31:42Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32500,7 +32500,17 @@
       ],
       "from": [
         "IN-70"
-      ]
+      ],
+      "started_at": "2026-12-25T02:31:42Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T02:31:42Z"
+      }
     },
     {
       "id": "01a2a9d1-17e8-725c-a0ba-128af294bfc9",

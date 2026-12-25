@@ -218,6 +218,7 @@ describe('the app’s menu on the page (T-512)', () => {
       select: () => {},
       selectRow: () => {},
       close: () => did.push('close'),
+      closeOpen: () => {},
       reopen: () => did.push('reopen'),
       step: (s: 1 | -1) => did.push(`step ${s}`),
       move: () => {},

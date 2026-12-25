@@ -463,6 +463,30 @@ export class AppTabs implements TabHistory {
     return this.select(before ?? shown[Math.min(Math.max(at, 0), shown.length - 1)].id);
   }
 
+  /** The open tabs of the workspace shown, those neither rows nor pinned: what the sidebar's Clear closes */
+  get openShown(): AppTab[] {
+    return this.shown.filter((t) => !isRow(t) && !t.pinned);
+  }
+
+  /** Close every open tab of the workspace shown (ATM-1267: the sidebar's Clear), the rows and the pinned tabs kept.
+   * Each goes onto the reopen list in its place, so Reopen brings them back one at a time. When the tab shown was one
+   * of them, the workspace's first row is shown, and its address is the answer, to go to; `undefined` otherwise */
+  closeOpen(): string | undefined {
+    const open = this.openShown;
+    if (open.length === 0) return undefined;
+    const closing = open.map((t) => t.id);
+    for (const tab of open) this.#keepClosed(tab, this.tabs[this.tabs.indexOf(tab) + 1]?.id ?? null);
+    this.tabs = this.tabs.filter((t) => !closing.includes(t.id));
+    this.#used = this.#used.filter((u) => !closing.includes(u));
+    if (open.some((t) => t.frozen)) this.#keepFrozen();
+    if (!closing.includes(this.active)) {
+      this.#save();
+      return undefined;
+    }
+    const first = this.shown[0];
+    return first ? (this.select(first.id) ?? undefined) : this.append(withWorkspace(ALL_PROJECTS, this.workspace));
+  }
+
   /** Whether a tab closed in the workspace shown can be reopened (ATM-889) */
   get canReopen(): boolean {
     return this.#lastClosed() >= 0;

@@ -131,6 +131,19 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     expect(appTabs.tabs.map((t) => t.address)).not.toContain('/projects/a/reviews');
   });
 
+  it('Clear beside Open closes every open tab, the pinned kept; shown only while there is one (ATM-1267)', async () => {
+    appTabs.place(appTabs.tabs[1].id, true);
+    appTabs.select(appTabs.tabs[0].id);
+    const { container } = render(Sidebar);
+    const clear = () => container.querySelector<HTMLButtonElement>('#app-sidebar-clear');
+    expect(clear()).toHaveTextContent('Clear');
+    await fireEvent.click(clear()!);
+    expect(rows(container, 'open')).toEqual([]);
+    expect(rows(container, 'pinned')).toEqual(['ALP - Inbox']);
+    expect(clear()).toBeNull();
+    expect(appTabs.canReopen).toBe(true);
+  });
+
   it('a tab’s pin button pins it, and on a pinned tab unpins it, as its menu does; the tab shown stays (ATM-1152)', async () => {
     const { container } = render(Sidebar);
     const pin = (address: string) => row(container, address).querySelector<HTMLElement>('.app-sidebar-tab-pin')!;

@@ -35,6 +35,8 @@ export interface TabActions {
   selectRow(n: number): void;
   /** Close tab `id`, the active one by default */
   close(id?: string): void;
+  /** Every open tab of the workspace shown closed, the rows and pinned kept (ATM-1267: the sidebar's Clear) */
+  closeOpen(): void;
   /** The tab closed last in the workspace shown, opened again and shown (ATM-889: ⇧⌘T); nothing when none is left */
   reopen(): void;
   step(step: 1 | -1): void;
@@ -91,6 +93,11 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
     close: (id = tabs.active) => {
       forgetTab(id);
       go(tabs.close(id));
+    },
+    closeOpen: () => {
+      const open = tabs.openShown.map((t) => t.id);
+      for (const id of open) forgetTab(id);
+      go(leaving(() => tabs.closeOpen()));
     },
     reopen: () => {
       if (tabs.canReopen) go(leaving(() => tabs.reopen()));
