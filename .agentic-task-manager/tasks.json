@@ -34450,7 +34450,7 @@
       "number": 1306,
       "name": "Lean commands t: the data-problems check reads only what a command touches",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "Before any command works on a project, atm refuses it when the task data has problems (T-222: never work on data it can only read in part), and finding them reads every task (`Store::problems`). On sidedb this is the one full read left in a command about one task (the guard in `tests/scripts/lean-commands.test.mjs`).\n\n## Decided with Hakan (2026-12-25)\nCheck what the command touches: the settings, and the tasks the command reads and writes (what its rule names, ADR-021). A malformed task B no longer refuses a command on task A, only one on B. `atm doctor`, the lists and the dashboard keep showing every problem.\n\n## Change\n- The check runs on what the rule reads, as it reads it: a task it names that can be read only in part refuses the command, saying which and pointing to `atm doctor`; the settings are checked every time.\n- Commands over every holder of a value (renames, the archive, convert, migrate) check what their query returns.\n- `docs/lean-commands-design.md` says so.\n\n## Done when\nThe guard's `task details` and `task state` cases on sidedb read no task but those named, and a malformed other task doesn't refuse them; a malformed named task still does (CLI suite).\n",
       "priority": "P1",
       "labels": [
@@ -34469,7 +34469,7 @@
         "tests/scripts/lean-commands.test.mjs"
       ],
       "created_at": "2026-12-25T01:26:39Z",
-      "updated_at": "2026-12-25T04:25:59Z",
+      "updated_at": "2026-12-25T04:35:30Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34485,10 +34485,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T04:25:59Z"
-      }
+      "commit": "cab075820d96ab32d34cea9dcd583ce925842126",
+      "review": "batch",
+      "completed_at": "2026-12-25T04:35:30Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T04:35:30Z",
+          "kind": "review",
+          "text": "A command naming tasks is refused for the settings and those tasks, not another task: task details T-2 works while T-1 is malformed. Commands over every task stay refused, and so does every write on the files store, which rewrites tasks.json whole and would lose what it cannot read (check this choice). On sidedb the check never read every task: the reads were the history lookup and the deps scan, now by name.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2ab47-24a0-77d7-9b4c-0076c3b4b197",
