@@ -26,10 +26,9 @@ pub struct CommitLocation {
 
 fn base_branch(project: &Project) -> BranchName {
     project
-        .store()
-        .record()
+        .settings()
         .ok()
-        .and_then(|record| record.own_workflow().and_then(|w| w.base().cloned()))
+        .and_then(|settings| settings.own_workflow().and_then(|w| w.base().cloned()))
         .unwrap_or_else(|| crate::code::default_base(project))
 }
 

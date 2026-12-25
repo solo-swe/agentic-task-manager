@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 use super::*;
 use crate::runtime::MemoryRuntime;
 
+mod by_name;
+
 const PERSON: &str = "Hakan Serce";
 const AGENT: &str = "claude:ab12";
 const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);

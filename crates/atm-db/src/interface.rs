@@ -339,6 +339,7 @@ pub enum HeldValue {
     Status(atm_common::StatusId),
     Type(atm_common::TypeId),
     Priority(atm_common::PriorityId),
+    MadeFrom(atm_common::ItemId),
 }
 
 impl HeldValue {
@@ -352,6 +353,9 @@ impl HeldValue {
             Self::Status(id) => task.status() == Some(id),
             Self::Type(id) => task.task_type() == Some(id),
             Self::Priority(id) => task.priority() == Some(id),
+            Self::MadeFrom(item) => task.sources().any(
+                |s| matches!(s, atm_common::Source::Item(made) if made.number() == item.number()),
+            ),
         }
     }
 }

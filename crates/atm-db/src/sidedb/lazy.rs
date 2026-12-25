@@ -9,7 +9,15 @@ fn items_of(db: &LoroSqliteDatabase, query: &Query) -> Result<Vec<sidedb::Item>>
 }
 
 pub(super) fn settings_record(db: &LoroSqliteDatabase) -> Result<ProjectRecord> {
+    Ok(settings_items(db, Collection::Tasks)?.0.record())
+}
+
+pub(super) fn settings_items(
+    db: &LoroSqliteDatabase,
+    collection: Collection,
+) -> Result<(ProjectItems, ProjectItems)> {
     let mut items = ProjectItems::default();
+    let mut tasks_settings = ProjectItems::default();
     for kind in [
         schema::PROJECT,
         schema::STATUS,
@@ -17,13 +25,33 @@ pub(super) fn settings_record(db: &LoroSqliteDatabase) -> Result<ProjectRecord> 
         schema::RELEASE,
     ] {
         for item in items_of(db, &Query::kind(kind))? {
-            let (collection, decoded) = decode_item(&item);
-            if collection == Collection::Tasks {
-                items.put(item.id(), decoded);
+            let (of, decoded) = decode_item(&item);
+            if of == collection {
+                items.put(item.id(), decoded.clone());
+            }
+            if of == Collection::Tasks && kind == schema::PROJECT {
+                tasks_settings.put(item.id(), decoded);
             }
         }
     }
-    Ok(items.record())
+    Ok((items, tasks_settings))
+}
+
+pub(super) fn settings_of(
+    items: &ProjectItems,
+    tasks_settings: &ProjectItems,
+    collection: Collection,
+    record: ProjectRecord,
+) -> ProjectRecord {
+    if collection == Collection::Tasks || items.settings().is_some() {
+        return record;
+    }
+    let info = tasks_settings
+        .settings()
+        .cloned()
+        .unwrap_or_default()
+        .for_collection(collection);
+    ProjectRecord::of(info, record.tasks().to_vec())
 }
 
 fn tasks_of(found: &[sidedb::Item]) -> Vec<Task> {
@@ -64,6 +92,7 @@ pub(super) fn tasks_holding(
     value: &crate::HeldValue,
 ) -> Result<Vec<Task>> {
     use crate::HeldValue;
+    let made_from;
     let (field, text) = match value {
         HeldValue::Release(id) => ("release", id.as_str()),
         HeldValue::Label(label) => ("labels", label.as_str()),
@@ -71,6 +100,10 @@ pub(super) fn tasks_holding(
         HeldValue::Status(id) => (schema::STATUS_ID, id.as_str()),
         HeldValue::Type(id) => ("type", id.as_str()),
         HeldValue::Priority(id) => ("priority", id.as_str()),
+        HeldValue::MadeFrom(item) => {
+            made_from = atm_common::ItemId::numbered(item.number()).to_string();
+            ("from", made_from.as_str())
+        }
     };
     let found = items_of(db, &Query::kind(schema::TASK).eq(field, text))?;
     Ok(tasks_of(&found)

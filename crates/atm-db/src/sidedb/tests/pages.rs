@@ -144,6 +144,14 @@ fn the_tasks_holding_a_value_are_read_by_it_alone() {
         [4, 8]
     );
     assert_eq!(holding(label("none")), Vec::<u64>::new());
+    assert_eq!(
+        holding(HeldValue::MadeFrom(atm_common::ItemId::numbered(3))),
+        [6]
+    );
+    assert_eq!(
+        holding(HeldValue::MadeFrom(atm_common::ItemId::numbered(4))),
+        Vec::<u64>::new()
+    );
 }
 
 #[test]

@@ -18,7 +18,9 @@ use atm_db::Store;
 use serde::{Deserialize, Serialize};
 
 use crate::archive::{ArchiveRequest, archive_finished, unarchive_tasks};
+use crate::changes::scope::TaskScope;
 use crate::project::Project;
+use atm_common::CoordinationRecord;
 
 const INBOX: Collection = Collection::Inbox;
 const TASKS: Collection = Collection::Tasks;
@@ -116,9 +118,21 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
         return Ok(None);
     }
     let store = project.collection_store(TASKS)?;
-    let vocabulary = store.vocabulary()?;
-    let working = store.list_tasks()?;
-    let archive = store.list_archived()?;
+    let (vocabulary, working, archive) = match tasks_named(store, &keys)? {
+        Some(working) => (
+            Vocabulary::of_record(&store.settings_record().transpose()?.unwrap_or_default())?,
+            working,
+            Vec::new(),
+        ),
+        None => (
+            store.vocabulary()?.clone(),
+            store.list_tasks()?.into_iter().cloned().collect(),
+            store.list_archived()?.into_iter().cloned().collect(),
+        ),
+    };
+    let vocabulary = &vocabulary;
+    let working: Vec<&Task> = working.iter().collect();
+    let archive: Vec<&Task> = archive.iter().collect();
     let refs_of = |task: &Task| {
         [
             project.task_key(task),
@@ -154,6 +168,24 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
         })
         .collect();
     Ok(Some(states))
+}
+
+fn tasks_named(store: &dyn Store, keys: &[&TaskHandle]) -> Result<Option<Vec<Task>>> {
+    if matches!(store.archive_support(), atm_db::ArchiveSupport::Kept) {
+        return Ok(None);
+    }
+    let mut found: Vec<Task> = Vec::new();
+    for key in keys {
+        let read = match key {
+            TaskHandle::Key(key) => store.tasks_numbered(key.number()),
+            TaskHandle::Id(id) => store.read_tasks(std::slice::from_ref(id)),
+        };
+        let Some(read) = read else {
+            return Ok(None);
+        };
+        found.extend(read?);
+    }
+    Ok(Some(found))
 }
 
 pub(crate) fn made_into(
@@ -251,6 +283,10 @@ pub fn added_by(mut listed: InboxPage, who: &Actor, from: Option<&ProjectReferen
 pub fn show(project: &Project, id: &ItemReference) -> Result<ShownItem> {
     let (number, name) = parsed(project, id)?;
     let key = key_of(project)?;
+    if let Some(found) = numbered_item(project, number)? {
+        let made = BTreeMap::from([(number, made_for(project, &found)?)]);
+        return shown(project, key.as_ref(), &item_of(&found, &made));
+    }
     for archived in [false, true] {
         if let Some(item) = items(project, archived, None)?
             .iter()
@@ -267,7 +303,11 @@ pub fn show(project: &Project, id: &ItemReference) -> Result<ShownItem> {
 /// # Errors
 /// Task data that can't be read.
 pub fn key_of(project: &Project) -> Result<Option<ProjectKey>> {
-    Ok(project.collection_store(TASKS)?.record()?.key().cloned())
+    let store = project.collection_store(TASKS)?;
+    match store.settings_record() {
+        Some(settings) => Ok(settings?.key().cloned()),
+        None => Ok(store.record()?.key().cloned()),
+    }
 }
 
 fn named(project: &Project, item: InboxItem) -> Result<ChangedItem> {
@@ -347,21 +387,57 @@ fn change_item<T>(
     (from, doing): (&[InboxState], &str),
     mut change: impl FnMut(&mut Task, &InboxItem, &Vocabulary) -> Result<T>,
 ) -> Result<(InboxItem, T)> {
-    let made = made_from(project)?;
-    project.working_on(INBOX, |inbox| {
-        inbox.change(|work| {
-            let vocabulary = Vocabulary::of_record(&work.record)?;
-            let task = work
-                .tasks()
-                .iter_mut()
-                .find(|t| t.number() == Some(number))
-                .ok_or_else(|| no_item(name))?;
+    let item = numbered_item(project, number)?.ok_or_else(|| no_item(name))?;
+    let id = item.id().cloned().ok_or_else(|| no_item(name))?;
+    let made = BTreeMap::from([(number, made_for(project, &item)?)]);
+    let changed = project.working_on(INBOX, |inbox| {
+        let vocabulary = Vocabulary::of_record(&*inbox.settings()?)?;
+        inbox.change_task(&id, |task| {
             let before = item_of(task, &made);
             in_state(&before, name, from, doing)?;
             let given = change(task, &before, &vocabulary)?;
             Ok((item_of(task, &made), given))
         })
-    })
+    })?;
+    changed.ok_or_else(|| no_item(name))
+}
+
+fn numbered_item(project: &Project, number: u64) -> Result<Option<Task>> {
+    let store = project.collection_store(INBOX)?;
+    let numbered = |task: &Task| task.number() == Some(number);
+    match store.tasks_numbered(number) {
+        Some(found) => Ok(found?.into_iter().find(numbered)),
+        None => Ok(store
+            .list_tasks()?
+            .into_iter()
+            .find(|t| numbered(t))
+            .cloned()),
+    }
+}
+
+fn made_for(project: &Project, item: &Task) -> Result<Vec<TaskHandle>> {
+    let Some(number) = item.number() else {
+        return Ok(Vec::new());
+    };
+    let store = project.collection_store(TASKS)?;
+    let made = atm_db::HeldValue::MadeFrom(ItemId::numbered(number));
+    let Some(naming) = store.tasks_holding(&made).transpose()? else {
+        return Ok(made_from(project)?.remove(&number).unwrap_or_default());
+    };
+    let settings = match store.settings_record() {
+        Some(settings) => settings?,
+        None => store.record()?.clone(),
+    };
+    let source = Source::Item(ItemId::numbered(number));
+    Ok(naming
+        .iter()
+        .filter(|task| task.sources().any(|s| *s == source))
+        .filter_map(|task| {
+            task_key_of(&settings, task)
+                .map(TaskHandle::Key)
+                .or_else(|| task.id().cloned().map(TaskHandle::Id))
+        })
+        .collect())
 }
 
 /// How another project names `project` in an item it gets from it (`from_project`): its key, else its `meta.id`.
@@ -369,7 +445,11 @@ fn change_item<T>(
 /// # Errors
 /// `Invalid` for a project with neither; task data that can't be read.
 pub fn project_name(project: &Project) -> Result<ProjectReference> {
-    let record = project.collection_store(TASKS)?.record()?;
+    let store = project.collection_store(TASKS)?;
+    let record = match store.settings_record() {
+        Some(settings) => settings?,
+        None => store.record()?.clone(),
+    };
     record
         .key()
         .cloned()
@@ -400,21 +480,27 @@ pub fn add(
     let now = project.now();
     let created = status(InboxState::Created)?;
     let task = project.working_on(INBOX, |inbox| {
-        inbox.change(|work| {
-            let archive: Vec<Task> = work.archive()?.tasks().to_vec();
-            let number = next_task_number(&work.record, &archive)?;
-            let mut task = Task::draft(name_of(&text));
-            task.set_id(&TaskId::new_uuid());
-            task.set_number(number);
-            task.set_description(&text);
-            task.set_status(&created);
-            task.mark_created(now, Some(&by));
-            if let Some(from) = from {
-                task.record_from_project(from);
-            }
-            work.record.set_next_number(number + 1);
-            work.tasks().push(task.clone());
-            Ok(task)
+        crate::changes::retried(|| {
+            let scope = TaskScope::read(inbox, &[], &CoordinationRecord::default())?
+                .with_highest_numbered(inbox)?;
+            inbox.write_task_changes(|| {
+                let mut work = scope.change_data(CoordinationRecord::default());
+                let archive: Vec<Task> = work.archive()?.tasks().to_vec();
+                let number = next_task_number(&work.record, &archive)?;
+                let mut task = Task::draft(name_of(&text));
+                task.set_id(&TaskId::new_uuid());
+                task.set_collection(INBOX);
+                task.set_number(number);
+                task.set_description(&text);
+                task.set_status(&created);
+                task.mark_created(now, Some(&by));
+                if let Some(from) = from {
+                    task.record_from_project(from);
+                }
+                work.tasks().push(task.clone());
+                let made: Vec<TaskId> = task.id().cloned().into_iter().collect();
+                Ok((scope.changes_making(&work.record, &[], &made), task))
+            })
         })
     })?;
     Ok(ChangedItem {
@@ -659,23 +745,22 @@ pub fn inject(
         )));
     }
     let mut ids: Vec<TaskId> = Vec::new();
-    {
-        let store = project.collection_store(TASKS)?;
+    project.working_on(TASKS, |own| {
         for task in tasks {
-            if store.get_task(task)?.is_none() {
-                let archived = store.get_archived_task(task)?.is_some();
+            if own.read_task(task)?.is_none() {
+                let archived = own.store().get_archived_task(task)?.is_some();
                 return Err(crate::lookup::no_task(task, archived));
             }
             if !ids.contains(task) {
                 ids.push(task.clone());
             }
         }
-    }
+        Ok(())
+    })?;
     let open = [InboxState::Created];
-    let item = items(project, false, None)?
-        .into_iter()
-        .find(|i| i.number() == number)
-        .ok_or_else(|| no_item(&name))?;
+    let found = numbered_item(project, number)?.ok_or_else(|| no_item(&name))?;
+    let made = BTreeMap::from([(number, made_for(project, &found)?)]);
+    let item = item_of(&found, &made);
     in_state(&item, &name, &open, "injected")?;
     let full = |item: &InboxItem| {
         if note.is_some() && item.reply_count() >= MAX_REPLIES {
@@ -689,13 +774,20 @@ pub fn inject(
     let by = actor(project);
     let source = Source::Item(ItemId::numbered(number));
     project.working_on(TASKS, |own| {
-        own.change(|work| {
-            for task in work.tasks().iter_mut() {
-                if task.id().is_some_and(|t| ids.contains(t)) {
-                    task.record_source(&source);
-                }
+        crate::changes::retried(|| {
+            let mut read = Vec::new();
+            for id in &ids {
+                read.extend(own.read_task(id)?);
             }
-            Ok(())
+            own.write_task_changes(|| {
+                let mut changes = atm_db::ChangeSet::default();
+                for before in &read {
+                    let mut after = before.clone();
+                    after.record_source(&source);
+                    changes.update(before.clone(), after);
+                }
+                Ok((changes, ()))
+            })
         })
     })?;
     let now = project.now();

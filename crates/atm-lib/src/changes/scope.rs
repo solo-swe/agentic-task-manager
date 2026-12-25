@@ -236,10 +236,12 @@ impl TaskScope {
                 changes.create(task.clone());
             }
         }
-        changes.change_settings(
-            self.record.with_tasks(Vec::new()),
-            after.with_tasks(Vec::new()),
-        );
+        if after.collection() == atm_common::Collection::Tasks {
+            changes.change_settings(
+                self.record.with_tasks(Vec::new()),
+                after.with_tasks(Vec::new()),
+            );
+        }
         changes
     }
 }

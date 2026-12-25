@@ -6,13 +6,6 @@ use super::record::{ProjectItems, RecordContext, decode_item, link_lines};
 use super::{failed, schema, write_lines};
 use crate::change_set::{ChangeSet, SettingsUpdate, TaskUpdate, changed_since, settings_changed};
 
-const SETTINGS: [&str; 4] = [
-    schema::PROJECT,
-    schema::STATUS,
-    schema::SPRINT,
-    schema::RELEASE,
-];
-
 pub(super) fn write(db: &LoroSqliteDatabase, changes: &ChangeSet) -> Result<()> {
     let mut parts = Vec::new();
     for collection in Collection::ALL {
@@ -81,19 +74,7 @@ fn read_part(
 ) -> Result<Part> {
     let updates = &asked.updates;
     let _reading = phase("sidedb changes: the items they name read");
-    let mut items = ProjectItems::default();
-    let mut tasks_settings = ProjectItems::default();
-    for kind in SETTINGS {
-        for item in items_of(db, &Query::kind(kind))? {
-            let (of, decoded) = decode_item(&item);
-            if of == collection {
-                items.put(item.id(), decoded.clone());
-            }
-            if of == Collection::Tasks && kind == schema::PROJECT {
-                tasks_settings.put(item.id(), decoded);
-            }
-        }
-    }
+    let (mut items, tasks_settings) = super::lazy::settings_items(db, collection)?;
     let ids = updates
         .iter()
         .filter_map(|u| u.id())
@@ -106,15 +87,7 @@ fn read_part(
             items.put(item.id(), decoded);
         }
     }
-    let mut stored = items.record();
-    if collection != Collection::Tasks && items.settings().is_none() {
-        let info = tasks_settings
-            .settings()
-            .cloned()
-            .unwrap_or_default()
-            .for_collection(collection);
-        stored = ProjectRecord::of(info, stored.tasks().to_vec());
-    }
+    let stored = super::lazy::settings_of(&items, &tasks_settings, collection, items.record());
     let mut after = stored.clone();
     for task in &asked.creations {
         if let Some(id) = task.id().filter(|id| stored.task(id).is_some()) {

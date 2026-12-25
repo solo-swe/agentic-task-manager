@@ -396,11 +396,11 @@ pub fn page_lens() -> Lens {
     lens
 }
 
-/// The fourth version, from the page lens's (ATM-1289): a task's release indexed, so a release's rename finds the
-/// tasks holding it without reading every task.
+/// The fourth version, from the page lens's (ATM-1289): a task's release and what it was made from indexed, so a
+/// release's rename finds the tasks holding it, and an inbox item the tasks made from it, without reading every task.
 #[must_use]
 pub fn holders_lens() -> Lens {
-    Lens::new().index(TASK, "release")
+    Lens::new().index(TASK, "release").index(TASK, "from")
 }
 
 const VERSIONS: usize = 4;

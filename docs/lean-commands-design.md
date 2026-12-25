@@ -71,6 +71,12 @@ requests, or by the release their sprint delivers to), `component add|edit --ass
 files), `vcs repository` (pull request links on every task), and `db init --meta-file` (a changed vocabulary moves
 what the store derives on every task: a status's kind, a priority's rank). The files store reads them all, as it must.
 
+**The inbox after task h4** (2026-12-25): on sidedb `inbox add`, `edit`, `reply`, `discard`, `restore`, `inject` and
+`show` read no task in full. An item is read by its number, the tasks made from it by a query on their `from` (indexed
+in the schema's fourth version), the tasks `inject` names alone; a new item is numbered after the highest item, as a
+collection other than the tasks has no settings of its own (ADR-020). `task details` of a done task no longer reads
+every task for the workflow's base branch either.
+
 **Full reads per command** (the CLI suite's guard, `tests/scripts/lean-commands.test.mjs`, each store timing a read
 of all its items as `store: every item read`): every command about one task (`task details`, `deps`, `state`, `note`,
 `edit`) reads every item 6 to 7 times on the files and 3 times on sidedb. After h1, `task state` on sidedb reads
