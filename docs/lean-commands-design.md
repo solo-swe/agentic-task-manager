@@ -77,6 +77,12 @@ in the schema's fourth version), the tasks `inject` names alone; a new item is n
 collection other than the tasks has no settings of its own (ADR-020). `task details` of a done task no longer reads
 every task for the workflow's base branch either.
 
+**One batch a write after task j** (2026-12-25): on sidedb a write, a change set or a whole-record change, runs in
+one batch: its reads, its imports and its links with no sync between them, and a sync once after, if one is due. A
+review's write is one import already. Holding syncs over a whole command, from its first read to its last write, is
+the service's to decide when the CLI goes through it (task l): a command opens its store once, and the store's own
+schedule says when it syncs.
+
 **Full reads per command** (the CLI suite's guard, `tests/scripts/lean-commands.test.mjs`, each store timing a read
 of all its items as `store: every item read`): every command about one task (`task details`, `deps`, `state`, `note`,
 `edit`) reads every item 6 to 7 times on the files and 3 times on sidedb. After h1, `task state` on sidedb reads

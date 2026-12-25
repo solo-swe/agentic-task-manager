@@ -51,6 +51,25 @@ fn failed(e: &sidedb::Error) -> Error {
     Error::failed(format!("the sidedb store: {e}"))
 }
 
+struct BatchFailure(Error);
+
+impl From<sidedb::Error> for BatchFailure {
+    fn from(e: sidedb::Error) -> Self {
+        Self(failed(&e))
+    }
+}
+
+impl From<Error> for BatchFailure {
+    fn from(e: Error) -> Self {
+        Self(e)
+    }
+}
+
+fn in_one_batch<D: Database, T>(db: &D, work: impl FnOnce(&D) -> Result<T>) -> Result<T> {
+    db.batch(|db| work(db).map_err(BatchFailure::from))
+        .map_err(|BatchFailure(e)| e)
+}
+
 #[derive(Debug, Default)]
 struct CollectionItems {
     items: ProjectItems,
@@ -506,56 +525,61 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             Some(Ok(snapshot)) => (snapshot, true),
             _ => (ItemSnapshot::default(), false),
         };
+        let here = self.here();
         let db = self.db().ok_or_else(|| self.no_data())?;
-        {
-            let _t = phase(if held {
-                "sidedb change: read the items"
-            } else {
-                atm_common::timings::EVERY_ITEM_READ
-            });
-            snapshot.refresh(db)?;
-        }
-        {
-            let _t = phase("sidedb change: keys renumbered");
-            for collection in Collection::ALL {
-                if let Some((settled, _)) = renumber::renumbered(&snapshot.part(collection).record)
-                {
-                    Self::write_part(db, &snapshot, collection, &settled)?;
-                    snapshot.refresh(db)?;
+        let (snapshot, deferred) = in_one_batch(db, |db| {
+            {
+                let _t = phase(if held {
+                    "sidedb change: read the items"
+                } else {
+                    atm_common::timings::EVERY_ITEM_READ
+                });
+                snapshot.refresh(db)?;
+            }
+            {
+                let _t = phase("sidedb change: keys renumbered");
+                for collection in Collection::ALL {
+                    if let Some((settled, _)) =
+                        renumber::renumbered(&snapshot.part(collection).record)
+                    {
+                        Self::write_part(db, &snapshot, collection, &settled)?;
+                        snapshot.refresh(db)?;
+                    }
                 }
             }
-        }
-        let mut work = {
-            let _t = phase("sidedb change: the record copied");
-            ChangeData::new(
-                snapshot.record.clone(),
-                self.here(),
-                atm_common::ByteCount::default(),
-                Box::new(|| Ok(ProjectRecord::new())),
-            )
-        };
-        {
-            let _t = phase("sidedb change: atm's change");
-            change(&mut work)?;
-        }
-        if work.changed_archive().is_some() {
-            return Err(Error::failed(NO_ARCHIVE));
-        }
-        first_beats(&mut work.record);
-        let differs = {
-            let _t = phase("sidedb change: compared");
-            work.record != snapshot.record
-        };
-        if differs {
-            let _t = phase("sidedb change: written");
-            Self::write(db, &snapshot, &work.record)?;
-        }
-        {
-            let _t = phase("sidedb change: read back");
-            snapshot.refresh(db)?;
-        }
+            let mut work = {
+                let _t = phase("sidedb change: the record copied");
+                ChangeData::new(
+                    snapshot.record.clone(),
+                    here,
+                    atm_common::ByteCount::default(),
+                    Box::new(|| Ok(ProjectRecord::new())),
+                )
+            };
+            {
+                let _t = phase("sidedb change: atm's change");
+                change(&mut work)?;
+            }
+            if work.changed_archive().is_some() {
+                return Err(Error::failed(NO_ARCHIVE));
+            }
+            first_beats(&mut work.record);
+            let differs = {
+                let _t = phase("sidedb change: compared");
+                work.record != snapshot.record
+            };
+            if differs {
+                let _t = phase("sidedb change: written");
+                Self::write(db, &snapshot, &work.record)?;
+            }
+            {
+                let _t = phase("sidedb change: read back");
+                snapshot.refresh(db)?;
+            }
+            Ok((snapshot, work.take_deferred()))
+        })?;
         let _ = self.loaded.set(Ok(snapshot));
-        work.take_deferred().map_or(Ok(()), Err)
+        deferred.map_or(Ok(()), Err)
     }
 }
 
@@ -645,11 +669,13 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         };
         let written = {
             let db = self.db().ok_or_else(|| self.no_data())?;
-            let set = {
-                let _t = phase("sidedb changes: the rule's change set");
-                changes()?
-            };
-            updates::write(db, &set)
+            in_one_batch(db, |db| {
+                let set = {
+                    let _t = phase("sidedb changes: the rule's change set");
+                    changes()?
+                };
+                updates::write(db, &set)
+            })
         };
         self.loaded = OnceCell::new();
         written
