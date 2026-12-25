@@ -1,4 +1,4 @@
-import { addressParams, formatAddress, type Item, type OverviewTab } from './address';
+import { addressParams, formatAddress, withReview, type Item, type OverviewTab } from './address';
 import { FILTER_GROUPS } from './filters';
 
 /** A project's views, in their items' order */
@@ -191,6 +191,14 @@ export function projectPage(address: string, view: ViewId): string {
   }
   params.set('view', view);
   return formatAddress(params);
+}
+
+/** Where a review page of the project `address` shows goes back to when nothing came before it (ATM-1261): the
+ * project's Reviews list while its view shows Reviews, else its project page on the first tab it shows */
+export function reviewsHome(address: string, shown: readonly string[]): string {
+  if (shown.includes('reviews')) return withReview(address, { review: null });
+  const first = shown.find(isView);
+  return projectPage(address, first ?? DEFAULT_VIEW);
 }
 
 /** The neighbor of `value` in `values` for arrow-key navigation, wrapping around at the ends */

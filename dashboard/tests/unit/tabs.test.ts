@@ -11,6 +11,7 @@ import {
   OVERVIEW_ICONS,
   OVERVIEW_LABELS,
   PROJECT_ITEM_VIEWS,
+  reviewsHome,
   tabEntry,
   VIEW_ICONS,
   VIEW_LABELS,
@@ -64,6 +65,20 @@ describe('withView', () => {
 
   it('round-trips through viewOf', () => {
     for (const v of VIEWS) expect(viewOf(withView('/projects/p1?x=y', v))).toBe(v);
+  });
+});
+
+describe('reviewsHome (ATM-1261)', () => {
+  const review = '/projects/p1/reviews?review=CR-7&section=diffs';
+
+  it('the project’s Reviews list while its view shows Reviews', () => {
+    expect(reviewsHome(review, ['kanban', 'reviews'])).toBe('/projects/p1/reviews');
+  });
+
+  it('else its first shown tab, with nothing of the review kept; the default view with none', () => {
+    expect(reviewsHome(review, ['list', 'kanban'])).toBe('/projects/p1/list');
+    expect(reviewsHome(review, ['not-a-tab', 'graph'])).toBe('/projects/p1/graph');
+    expect(reviewsHome(review, [])).toBe(`/projects/p1/${DEFAULT_VIEW}`);
   });
 });
 

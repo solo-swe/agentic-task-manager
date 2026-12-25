@@ -32230,7 +32230,7 @@
       "number": 1261,
       "name": "A review page's back link goes to the project's first shown tab when Reviews is off",
       "type": "bugfix",
-      "status": "todo",
+      "status": "in_progress",
       "description": "From ATM-IN-76: a code review page opened or reloaded directly has a link back to the project's Reviews tab. Reviews is an optional tab, which the customization can turn off.\n\n## Change\nThe back link goes to the Reviews tab when it is shown, else to the project's first shown tab (its default), named so.\n\n## Tests\nA unit test of the link's target with Reviews on and off, and an e2e check in the review page's spec.",
       "priority": "P2",
       "labels": [
@@ -32244,7 +32244,7 @@
         "dashboard/src/lib"
       ],
       "created_at": "2026-12-24T20:41:38Z",
-      "updated_at": "2026-12-24T20:41:38Z",
+      "updated_at": "2026-12-25T02:23:34Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32256,7 +32256,17 @@
       ],
       "from": [
         "IN-76"
-      ]
+      ],
+      "started_at": "2026-12-25T02:23:34Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T02:23:34Z"
+      }
     },
     {
       "id": "01a2a9c9-b5f1-770f-b8d3-7c6ae425459e",

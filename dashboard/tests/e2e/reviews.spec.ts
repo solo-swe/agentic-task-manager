@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import {
   addressOf,
+  EVERYTHING,
   expect,
   loadFixture,
   openDashboard,
@@ -590,6 +591,21 @@ test.describe('the reviews tab', () => {
         await expect(page.locator('#review-threads #review-comments')).toBeVisible();
         await expect(page.locator('.review-back')).toHaveText('Code Reviews');
       }
+    });
+
+    test('opened directly with Reviews off, its back link goes to the first tab the project shows (ATM-1261)', async ({
+      page,
+      tasksServer,
+    }) => {
+      const view = EVERYTHING.project_view.map((t) => (t.tab === 'reviews' ? { ...t, shown: false } : t));
+      const first = view.find((t) => t.shown)!.tab;
+      await openReviews(page, tasksServer);
+      await tasksServer.customize({ ...EVERYTHING, project_view: view });
+      await page.goto(reviewPath(tasksServer, '/CR-2'));
+      await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+      await expect(page.locator('.review-back')).not.toHaveText('Code Reviews');
+      await page.locator('.review-back').click();
+      await expect.poll(() => shown(page)).toBe(`/projects/${tasksServer.projectId}/${first}`);
     });
 
     test('a comment in view is in the query: going to it from the threads, a link to it, Back', async ({

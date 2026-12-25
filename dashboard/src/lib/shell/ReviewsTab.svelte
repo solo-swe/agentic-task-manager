@@ -14,8 +14,9 @@
   import { watchWorkingCopy } from '../api/changes';
   import { inApp, v1FileUrl } from '../api/http';
   import { setWindowTitle } from '../api/shell';
-  import { featureOn } from '../customization';
+  import { featureOn, shownProjectTabs } from '../customization';
   import { customization } from '../customization.svelte';
+  import { reviewsHome } from '../tabs';
   import {
     addComment,
     addDraft,
@@ -304,6 +305,7 @@
   const shownSection = $derived(at.section === 'overview' && at.file ? 'diffs' : at.section);
   const review = $derived(shown?.review.reference ?? at.review ?? '');
   const listAddress = $derived(withReview(currentAddress(), { review: null }));
+  const homeAddress = $derived(reviewsHome(currentAddress(), shownProjectTabs(customization.value)));
   const cameFrom = $derived.by(() => {
     void router.url;
     return backEntry()?.address ?? null;
@@ -370,9 +372,9 @@
           taskHref={taskPage}
           tasks={taskLinks}
           annotations={lineLinks}
-          backHref={inApp ? undefined : (cameFrom ?? listAddress)}
-          backLabel={placeName(cameFrom ?? listAddress)}
-          onback={inApp ? undefined : () => (cameFrom ? goBack() : go(listAddress, true))}
+          backHref={inApp ? undefined : (cameFrom ?? homeAddress)}
+          backLabel={placeName(cameFrom ?? homeAddress)}
+          onback={inApp ? undefined : () => (cameFrom ? goBack() : go(homeAddress, true))}
           {busy}
           {problem}
           updates={held
