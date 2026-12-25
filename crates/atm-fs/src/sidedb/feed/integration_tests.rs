@@ -102,7 +102,10 @@ fn a_subscription_is_told_when_a_sync_fails_and_when_the_next_works() {
         &["remote", "set-url", "origin", remote.to_str().unwrap()],
     );
     sync().expect("the remote is back");
-    assert!(told_once(&received, quiet), "the sync that works again, once");
+    assert!(
+        told_once(&received, quiet),
+        "the sync that works again, once"
+    );
 
     sync().expect("it still works");
     assert_eq!(tells(&received, quiet), 0, "a recovery is told once");
