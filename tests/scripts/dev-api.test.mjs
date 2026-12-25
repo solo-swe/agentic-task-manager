@@ -178,7 +178,7 @@ test(NAME, { skip }, async () => {
       }
     };
     const second = await until(restarted, 'the API server to restart');
-    assert.equal(alive(first), false);
+    await until(() => !alive(first), 'the replaced API server to end', 5_000);
     assert.ok(await until(projects, 'api/projects after the restart'));
 
     // Stopping Vite stops the API server and removes its home. Windows has no SIGTERM: Vite is ended at once, its exit

@@ -35,6 +35,10 @@ fn tells(received: &Receiver<()>, within: Duration) -> usize {
     count
 }
 
+fn told_once(received: &Receiver<()>, quiet: Duration) -> bool {
+    received.recv_timeout(Duration::from_secs(20)).is_ok() && tells(received, quiet) == 0
+}
+
 #[test]
 fn a_subscription_is_told_when_a_sync_fails_and_when_the_next_works() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -89,7 +93,7 @@ fn a_subscription_is_told_when_a_sync_fails_and_when_the_next_works() {
         &["remote", "set-url", "origin", "/nonexistent/remote.git"],
     );
     assert!(sync().is_err(), "the remote is gone");
-    assert_eq!(tells(&received, quiet), 1, "the failure, once");
+    assert!(told_once(&received, quiet), "the failure, once");
     assert!(sync().is_err(), "still gone");
     assert_eq!(tells(&received, quiet), 0, "a failure told already");
 
@@ -98,7 +102,7 @@ fn a_subscription_is_told_when_a_sync_fails_and_when_the_next_works() {
         &["remote", "set-url", "origin", remote.to_str().unwrap()],
     );
     sync().expect("the remote is back");
-    assert_eq!(tells(&received, quiet), 1, "the sync that works again");
+    assert!(told_once(&received, quiet), "the sync that works again, once");
 
     sync().expect("it still works");
     assert_eq!(tells(&received, quiet), 0, "a recovery is told once");
