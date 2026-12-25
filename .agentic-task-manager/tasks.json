@@ -34456,7 +34456,7 @@
       "number": 1307,
       "name": "Syncing is the store's own: no sync policy above the Store traits",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "Hakan (2026-12-25): syncing is each store's business. The layers above know the Store traits and nothing of when or how a store syncs.\n\n## Change\n- Remove what ATM-1274 put above the stores: `StoreSyncing` and the `sync` key in the project config, the registry's `.syncing()`, `sync_if_due` on both store traits, `Workspaces::sync_due`, atm-api's `DueSyncs` thread, `atm _serve` choosing a policy.\n- Each store keeps its own schedule inside its module; the CLI and the service open a store the same way.\n- Keep one neutral call, `sync()` (bring yourself up to date now), for `atm sync` and the dashboard's Sync.\n- The review store syncs first only when its database isn't there yet (a fresh clone), inside its own module.\n\n## Tests\nThe stores' own tests of their schedule and of the first sync on a fresh clone; nothing above them mentions syncing but `sync()`.",
       "priority": "P1",
       "labels": [
@@ -34476,7 +34476,7 @@
         "crates/atm-api/src/due_syncs.rs"
       ],
       "created_at": "2026-12-25T03:38:16Z",
-      "updated_at": "2026-12-25T03:38:16Z",
+      "updated_at": "2026-12-25T03:38:30Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34493,10 +34493,22 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T03:38:16Z"
-      }
+      "commit": "59ddaa01cf72085a7e8885d47139c31ce73dc210",
+      "completed_at": "2026-12-25T03:38:30Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T03:38:30Z",
+          "kind": "review",
+          "text": "Undoes what ATM-1274 put above the stores. Gone: StoreSyncing, the sync config key, the registry policy, sync_if_due on both traits, Workspaces sync_due, the service DueSyncs thread. Stores keep their own schedule. sync() stays as the one bring-up-to-date call. The review store syncs first only when it keeps no copy of its database (a fresh clone), tested on two clones.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     }
   ]
 }
