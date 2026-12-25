@@ -34340,14 +34340,22 @@
         "crates/atm-lib/src/review_pages/ownership.rs"
       ],
       "created_at": "2026-12-25T01:04:21Z",
-      "updated_at": "2026-12-25T01:04:21Z",
+      "updated_at": "2026-12-25T03:24:19Z",
       "created_by": "claude:15d07492",
-      "updated_by": "claude:15d07492",
+      "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
           "from": "2026-12-25T01:04:21Z"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-25T03:24:19Z",
+          "kind": "note",
+          "text": "Decided with Hakan (2026-12-25): a commits list on the task, in order, without duplicates. An older task’s single commit field reads as a one-item list, and the latest is what shows. A merge takes the union of both lists, in order. The Rust type is the one source of the field.",
+          "by": "claude:1e915263"
         }
       ]
     },
