@@ -101,11 +101,16 @@ fn a_settings_change_writes_the_settings_and_leaves_every_task_as_it_was() {
         .collect();
     let sprint = SprintId::parse("S1").unwrap();
     crate::sprints::start_sprint(&mut p, &sprint).unwrap();
+    crate::settings::set_project_key(&mut p, &atm_common::ProjectKey::parse("NEW").unwrap())
+        .unwrap();
+    let given = crate::settings::ensure_project_id(&mut p).unwrap();
     let record = p.store().record().unwrap();
     assert_eq!(
         json!(record)["meta"]["sprints"][0]["state"],
         json!("active")
     );
+    assert_eq!(json!(record)["meta"]["key"], json!("NEW"));
+    assert_eq!(json!(record)["meta"]["id"], json!(given));
     let after: Vec<Value> = ["T-1", "T-2", "T-3"]
         .iter()
         .map(|id| json!(p.store().get_task(&TaskId::parse(id).unwrap()).unwrap()))

@@ -35086,7 +35086,7 @@
       "number": 1314,
       "name": "Lean commands i3: the project key, init and repository on change sets",
       "type": "refactor",
-      "status": "todo",
+      "status": "in_progress",
       "description": "Move the settings rules still on the whole-record `Project::change` to change sets: `settings/key.rs` (a new key: the settings, and an update per task whose key it rewrites), `settings/init.rs` and `code/repository.rs`.\n\n## Tests\nEach rule's unit tests: items in, the settings change and updates out.",
       "priority": "P1",
       "labels": [
@@ -35102,7 +35102,7 @@
         "crates/atm-lib/src/code/repository.rs"
       ],
       "created_at": "2026-12-25T07:32:11Z",
-      "updated_at": "2026-12-25T07:32:11Z",
+      "updated_at": "2026-12-25T07:38:46Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35111,7 +35111,17 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-25T07:32:11Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T07:38:46Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T07:38:46Z"
+      }
     },
     {
       "id": "01a2ac1d-4fdb-76f5-9b67-ee57e527d818",
@@ -35119,7 +35129,7 @@
       "name": "Lean commands i4: removes and archive moves in the change set; delete, archive and unarchive on it",
       "type": "refactor",
       "status": "todo",
-      "description": "ADR-021 §1's **remove** an item and **move** an item between the working tasks and the archive, in `atm_db::ChangeSet`, applied by both stores (the JSON one under its lock; sidedb in its batch, which keeps no archive, so a move there is refused as today). Then `delete.rs`, `archive.rs` and `archive/unarchive.rs` emit them instead of changing the whole record.\n\n## Tests\nThe store contract: a remove and a move written, a changed-since item refusing the set; the rules' unit tests: items in, removes and moves out.",
+      "description": "ADR-021 §1's **remove** an item and **move** an item between the working tasks and the archive, and an **update of an archived task**, in `atm_db::ChangeSet`, applied by both stores (the JSON one under its lock; sidedb in its batch, which keeps no archive, so a move there is refused as today). Then `delete.rs`, `archive.rs` and `archive/unarchive.rs` emit them instead of changing the whole record, and `code/repository.rs` (`atm vcs repository`: it moves the PR links of the working and the archived tasks) emits the updates of both.\n\n## Tests\nThe store contract: a remove, a move and an archived task's update written, a changed-since item refusing the set; the rules' unit tests: items in, removes, moves and updates out.\n",
       "priority": "P1",
       "labels": [
         "lean-commands",
@@ -35132,10 +35142,11 @@
         "crates/atm-db/src/change_set.rs",
         "crates/atm-lib/src/delete.rs",
         "crates/atm-lib/src/archive.rs",
-        "crates/atm-lib/src/archive/unarchive.rs"
+        "crates/atm-lib/src/archive/unarchive.rs",
+        "crates/atm-lib/src/code/repository.rs"
       ],
       "created_at": "2026-12-25T07:32:11Z",
-      "updated_at": "2026-12-25T07:32:11Z",
+      "updated_at": "2026-12-25T07:39:17Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
