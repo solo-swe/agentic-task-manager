@@ -205,26 +205,117 @@ pub fn task_history(
 /// `NotFound` for an ID that is neither a working nor an archived task; any error reading the task data.
 pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>> {
     let store = project.store();
+    if let Some(held) = scope_of(project, ids)? {
+        let vocab = Vocabulary::of_record(&held)?;
+        let tasks: Vec<&Task> = held.tasks().iter().collect();
+        let none = |_: &TaskId| Ok(None);
+        return details_of(
+            project,
+            ids,
+            Held {
+                record: &held,
+                tasks: &tasks,
+                archive: &[],
+                archived: &none,
+                vocab: &vocab,
+            },
+        );
+    }
     let tasks = store.list_tasks()?;
-    let vocab = store.vocabulary()?;
+    let archive: Vec<Task> = store.list_archived()?.into_iter().cloned().collect();
     let archived = |id: &TaskId| store.get_archived_task(id).map(Option::<&Task>::cloned);
+    details_of(
+        project,
+        ids,
+        Held {
+            record: store.record()?,
+            tasks: &tasks,
+            archive: &archive,
+            archived: &archived,
+            vocab: store.vocabulary()?,
+        },
+    )
+}
+
+#[derive(Clone, Copy)]
+struct Held<'a> {
+    record: &'a atm_common::ProjectRecord,
+    tasks: &'a [&'a Task],
+    archive: &'a [Task],
+    archived: &'a dyn Fn(&TaskId) -> Result<Option<Task>>,
+    vocab: &'a Vocabulary,
+}
+
+fn task_of(reference: &TaskReference) -> Option<&TaskId> {
+    match reference {
+        TaskReference::Task(id) => Some(id),
+        TaskReference::Foreign(_) => None,
+    }
+}
+
+fn referenced(task: &Task) -> impl Iterator<Item = &TaskId> {
+    task.dependencies()
+        .chain(task.related())
+        .chain(task.duplicate_of())
+        .filter_map(task_of)
+        .chain(task.sources().filter_map(|s| match s {
+            atm_common::Source::Task(r) => task_of(r),
+            atm_common::Source::Item(_) => None,
+        }))
+}
+
+fn scope_of(project: &Project, ids: &[TaskId]) -> Result<Option<atm_common::ProjectRecord>> {
+    let store = project.store();
+    if project.collection() != atm_common::Collection::Tasks
+        || matches!(store.archive_support(), atm_db::ArchiveSupport::Kept)
+    {
+        return Ok(None);
+    }
+    let Some(settings) = store.settings_record().transpose()? else {
+        return Ok(None);
+    };
+    let Some(mut known) = store.read_tasks(ids).transpose()? else {
+        return Ok(None);
+    };
+    if known.len() != ids.len() {
+        return Ok(None);
+    }
+    let wanted: Vec<TaskId> = known.iter().flat_map(referenced).cloned().collect();
+    let mut more = store.read_tasks(&wanted).transpose()?.unwrap_or_default();
+    for id in ids {
+        more.extend(store.tasks_naming(id).transpose()?.unwrap_or_default());
+    }
+    for task in more {
+        if !known.iter().any(|k| k.id() == task.id()) {
+            known.push(task);
+        }
+    }
+    Ok(Some(settings.with_tasks(known)))
+}
+
+fn details_of(project: &Project, ids: &[TaskId], held: Held) -> Result<Vec<TaskDetails>> {
+    let Held {
+        record,
+        tasks,
+        archive,
+        archived,
+        vocab,
+    } = held;
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
     let mut views = Vec::new();
     for id in ids {
-        let (task, is_archived) = match store.get_task(id)? {
-            Some(task) => (task, false),
-            None => match store.get_archived_task(id)? {
+        let (task, is_archived) = match tasks.iter().find(|t| t.id() == Some(id)) {
+            Some(task) => ((*task).clone(), false),
+            None => match archived(id)? {
                 Some(task) => (task, true),
                 None => return Err(Error::NotFound(format!("no task {id}"))),
             },
         };
-        let mut view = view_task(task, is_archived, &tasks, &archived, &foreign, vocab)?;
-        let record = store.record()?;
+        let mut view = view_task(&task, is_archived, tasks, archived, &foreign, vocab)?;
         if atm_common::keys::keys_format(record) {
-            let archive: Vec<Task> = store.list_archived()?.into_iter().cloned().collect();
             let label = |id: &str| {
-                atm_common::keys::resolve(record, &archive, id).map_or_else(
+                atm_common::keys::resolve(record, archive, id).map_or_else(
                     |_| {
                         ForeignReference::parse(id)
                             .and_then(|other| crate::foreign::label(runtime, &other))

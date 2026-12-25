@@ -173,6 +173,47 @@ fn with_task_keys_the_tasks_named_are_shown_by_their_keys() {
 }
 
 #[test]
+fn a_store_that_reads_a_task_alone_shows_it_as_the_whole_record_does() {
+    let uuid = |n: u32| format!("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8{n:03}");
+    let list = || {
+        vec![
+            task(json!({"id": uuid(1), "number": 1, "status": "todo",
+                "dependencies": [uuid(2), uuid(9)], "related": [uuid(3)]})),
+            task(json!({"id": uuid(2), "number": 2, "status": "done"})),
+            task(json!({"id": uuid(3), "number": 3, "related": [uuid(6)]})),
+            task(json!({"id": uuid(4), "number": 4, "duplicate_of": uuid(1)})),
+            task(json!({"id": uuid(5), "number": 5, "from": [uuid(1), "IN-7"]})),
+            task(json!({"id": uuid(6), "number": 6, "dependencies": [uuid(3)]})),
+        ]
+    };
+    let meta = json!({"format": 2, "key": "ATM", "next_number": 7});
+    let store = || {
+        MemoryStore::new(list(), Vec::new(), meta.as_object().unwrap())
+            .unwrap()
+            .with_archive_support(atm_db::ArchiveSupport::NotNeeded("none kept"))
+    };
+    let whole = MemoryRuntime::of(store()).open("p1");
+    let alone = MemoryRuntime::of(store().reading_lazily()).open("p1");
+    for n in 1..=6 {
+        let shown = ids(&[&uuid(n)]);
+        assert_eq!(
+            show_tasks(&alone, &shown).unwrap(),
+            show_tasks(&whole, &shown).unwrap(),
+            "task {n}"
+        );
+    }
+    let several = ids(&[&uuid(6), &uuid(1)]);
+    assert_eq!(
+        show_tasks(&alone, &several).unwrap(),
+        show_tasks(&whole, &several).unwrap()
+    );
+    assert!(matches!(
+        show_tasks(&alone, &ids(&[&uuid(9)])),
+        Err(Error::NotFound(_))
+    ));
+}
+
+#[test]
 fn what_a_task_was_made_from_and_what_was_made_from_it() {
     let p = project(
         json!([

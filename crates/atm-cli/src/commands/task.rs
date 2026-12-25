@@ -479,7 +479,10 @@ fn details(
             .collect();
         print_json(&tasks);
     } else {
-        let palette = crate::output::Palette::of_record(project.store().record()?);
+        let palette = match project.store().settings_record().transpose()? {
+            Some(settings) => crate::output::Palette::of_record(&settings),
+            None => crate::output::Palette::of_record(project.store().record()?),
+        };
         let rendered: Vec<String> = views
             .iter()
             .zip(&histories)
