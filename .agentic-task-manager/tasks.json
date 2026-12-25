@@ -31935,7 +31935,7 @@
         "dashboard/src/lib/page-loader.svelte.ts"
       ],
       "created_at": "2026-12-24T11:20:48Z",
-      "updated_at": "2026-12-24T18:02:04Z",
+      "updated_at": "2026-12-25T03:42:26Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -31974,6 +31974,12 @@
           "kind": "review",
           "text": "Check the two routes (sprints, releases) and app commands, API 4.4, the tasks route without them, and the page asking them only when its task data changed. e2e: three test races fixed (agents, app T-525, graph-zoom). Failing before this task too: kanban.spec 51 and 417, app.spec 1546, and the needs-you screenshot.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-25T03:42:26Z",
+          "kind": "note",
+          "text": "API 5.0, not 4.4 (Hakan, 2026-12-25): taking the sprints and releases out of the tasks answer breaks a 4.x client, so the major moved. An older client now sees a newer server instead of silently showing no sprints.",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-24T17:36:09Z",
@@ -31982,7 +31988,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "5a36ed26099a7a8b5d1bf49e6973d3c256408bed",
+      "commit": "8dcc61a9642580dbdd9b10ed99c2b854aa1824c1",
       "review": "batch",
       "completed_at": "2026-12-24T18:02:04Z",
       "completed_by": "claude:1e915263",
