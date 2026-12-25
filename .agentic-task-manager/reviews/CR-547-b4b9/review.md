@@ -3,13 +3,13 @@ format = 2
 id = "01a2aefb-4396-759d-a242-c56c73e4b4b9"
 number = 547
 title = "The 50,000 row of the sidedb benchmark, writes and reads in batches"
-status = "open"
+status = "approved"
 covers = ["ATM-1301"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "a739e85e154044b395838d221d0e06e486518c8a"
 created = 2026-12-25T20:53:52Z
-updated = 2026-12-25T20:53:52Z
+updated = 2026-12-25T21:43:23Z
 +++
 
 The sidedb benchmark's 50,000 row, and the batching that made it possible (your call: atm writes in reasonably sized batches; no ask of sidedb).

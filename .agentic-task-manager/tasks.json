@@ -19555,7 +19555,7 @@
       "description": "A12 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12). Measure 1,000, 10,000 and 50,000 tasks on sidedb against the JSON store, through git, with `tests/scripts/bench.mjs`. Its numbers feed ATM-1073's analysis of the default (§6 question 8).\n\n## Done when\nThe numbers are in `docs/`.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_review",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-94638375c2a6",
         "01a2aa69-24e0-7458-b3fe-725051730651"
@@ -19565,7 +19565,7 @@
         "docs/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-25T09:08:53Z",
+      "updated_at": "2026-12-25T21:43:41Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "sprint_history": [
@@ -19598,6 +19598,12 @@
           "kind": "note",
           "text": "The 1,000 and 10,000 rows are in docs/sidedb-benchmark.md (ATM-1301). The 50,000 row waits on SDB-IN-19: sidedb refuses a conversion that large.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-25T21:43:41Z",
+          "kind": "review",
+          "text": "CR-550: The sidedb benchmark at 1,000, 10,000 and 50,000 tasks",
+          "by": "claude:1e915263"
         }
       ],
       "attempts": [
@@ -19606,7 +19612,25 @@
           "to": "2026-12-24T23:36:00Z",
           "by": "claude:1e915263"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T21:42:02Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T21:42:02Z"
+      },
+      "code_reviews": [
+        {
+          "id": "01a2af28-df0e-71e9-bf6f-8af6e8829b07",
+          "ref": "CR-550"
+        }
+      ],
+      "review_requested_at": "2026-12-25T21:43:41Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a27c1b-ca0f-7720-ad9d-467da0c47b8f",
@@ -34578,7 +34602,7 @@
       "number": 1301,
       "name": "Lean commands r: the sidedb benchmark's numbers in docs",
       "type": "docs",
-      "status": "in_review",
+      "status": "done",
       "description": "Once task o is done: `bench.mjs --stores` at 1,000, 10,000 and 50,000 tasks on a release atm, its numbers in `docs/` for ATM-1090, then ATM-1073's analysis on them.",
       "priority": "P2",
       "labels": [
@@ -34594,7 +34618,7 @@
         "docs/"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T20:53:52Z",
+      "updated_at": "2026-12-25T21:43:35Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34624,6 +34648,18 @@
           "kind": "review",
           "text": "CR-547: The 50,000 row of the sidedb benchmark, writes and reads in batches",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-25T21:43:23Z",
+          "kind": "note",
+          "text": "Approved: in CR-547 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-25T21:43:35Z",
+          "kind": "outcome",
+          "text": "Approved in CR-547: writes and reads in batches, the 50,000 row in docs/sidedb-benchmark.md.",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-25T20:45:39Z",
@@ -34632,10 +34668,6 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T20:45:39Z"
-      },
       "code_reviews": [
         {
           "id": "01a2aefb-4396-759d-a242-c56c73e4b4b9",
@@ -34643,7 +34675,19 @@
         }
       ],
       "review_requested_at": "2026-12-25T20:53:52Z",
-      "review_state": "waiting"
+      "completed_at": "2026-12-25T21:43:35Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "reviews": [
+        {
+          "from": "2026-12-25T20:53:52Z",
+          "to": "2026-12-25T21:43:23Z",
+          "outcome": "approved"
+        }
+      ]
     },
     {
       "id": "01a2aaba-3c17-7452-9837-0f779591e0bf",
@@ -36019,7 +36063,7 @@
       "number": 1324,
       "name": "Shortcuts 6a: the keys kept in the customization, the menus built from them",
       "type": "feature",
-      "status": "in_review",
+      "status": "done",
       "description": "[The design](docs/keyboard-shortcuts-design.md) §3.8, first part of three (split with the user: 6a, 6b, 6c).\n\n## Change\n\n- **Default keys in one place:** every action that has a key (the menus' items, the sidebar's and the tab bar's number modifiers, the pages' own keys) with its Mac and Windows/Linux default, as data in `crates/atm-common/schema/shortcuts.json`. Rust reads it. The app's menu takes its accelerators from it instead of literals.\n- **Changed keys in the customization:**\n  - `Customization.keys`: a list of `{ action, platform: mac | others, key: string | null }` (`null` takes the key away).\n  - Only changed keys are kept. The type is a newtype per string.\n  - Lenient reading: a bad entry is dropped, and an unknown action is kept as written.\n  - The config record keeps them (`keys.N`, `.platform`, `.key`), and `check` refuses an action twice for a platform.\n- **The menus built from the keys in force:** the page reports this platform's changed keys in `MenuState`. The app applies them to the menu's items and to the tab keys (the `tabs` modifier pair), dropping one Tauri can't read.\n- Nothing in the UI changes yet.\n\n## Tests\n\n- Rust: the record's reading and writing, leniency, the check, the menu with changed keys.\n- Dashboard: the generated defaults, and the menu state the page sends.\n",
       "priority": "P2",
       "labels": [
@@ -36036,7 +36080,7 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T21:28:35Z",
+      "updated_at": "2026-12-25T21:43:28Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -36055,10 +36099,6 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T20:20:33Z"
-      },
       "commit": "3ee11609902189e7862d2ceaa91c68078032c620",
       "code_reviews": [
         {
@@ -36073,9 +36113,33 @@
           "kind": "review",
           "text": "CR-548: Shortcuts 6a: the keys kept in the customization, the menus built from them",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-25T21:42:42Z",
+          "kind": "note",
+          "text": "Approved: in CR-548 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-25T21:43:28Z",
+          "kind": "outcome",
+          "text": "Approved in CR-548: the keys live in the customization and the app menus are built from the keys in force.",
+          "by": "claude:1e915263"
         }
       ],
-      "review_state": "waiting"
+      "completed_at": "2026-12-25T21:43:28Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "reviews": [
+        {
+          "from": "2026-12-25T21:28:35Z",
+          "to": "2026-12-25T21:42:42Z",
+          "outcome": "approved"
+        }
+      ]
     },
     {
       "id": "01a2aede-930f-75a4-a983-e6eb12db8d7f",
@@ -36148,7 +36212,7 @@
       "number": 1327,
       "name": "The service opens each project's store once and reuses it",
       "type": "feature",
-      "status": "in_review",
+      "status": "done",
       "description": "Opening a sidedb database takes about 8.5 ms, which is fast for a database: the cost is ours, because the dashboard service opens it again for every request. `workspaces/member.rs` calls `runtime.open_project` per request, which builds a new project, a new store and a new database handle each time.\n\n## Change\nThe service keeps each project it opened, its store and the store's handle, and reuses it for later requests, for as long as the process runs: opened on first use, dropped when its project leaves every workspace or its configuration changes. A CLI command already opens once per process and stays as it is.\n\nNothing above the store's own module learns what a store holds: what is kept is the opened project, through the Store trait.\n\n## Tests\nUnit tests that a second request on the same project opens nothing, and that a project removed or reconfigured is opened again. A measurement with the service: a status change from the dashboard at 10,000 tasks, before and after.",
       "priority": "P1",
       "labels": [
@@ -36160,7 +36224,7 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-25T20:54:11Z",
-      "updated_at": "2026-12-25T21:37:50Z",
+      "updated_at": "2026-12-25T21:43:21Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -36176,10 +36240,6 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T21:28:54Z"
-      },
       "commit": "fd1dc0a45c86fe9a4a2961b6023b65ce691a8787",
       "code_reviews": [
         {
@@ -36194,9 +36254,33 @@
           "kind": "review",
           "text": "CR-549: The service reuses opened sidedb handles",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-25T21:42:19Z",
+          "kind": "note",
+          "text": "Approved: in CR-549 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-25T21:43:21Z",
+          "kind": "outcome",
+          "text": "Approved in CR-549: the service opens each project store once and reuses its handle.",
+          "by": "claude:1e915263"
         }
       ],
-      "review_state": "waiting"
+      "completed_at": "2026-12-25T21:43:21Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "reviews": [
+        {
+          "from": "2026-12-25T21:37:50Z",
+          "to": "2026-12-25T21:42:19Z",
+          "outcome": "approved"
+        }
+      ]
     }
   ]
 }

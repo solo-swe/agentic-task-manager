@@ -3,13 +3,13 @@ format = 2
 id = "01a2af1b-0d50-7678-a728-f66465e88b2a"
 number = 548
 title = "Shortcuts 6a: the keys kept in the customization, the menus built from them"
-status = "open"
+status = "approved"
 covers = ["ATM-1324"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "0625d1d0c8f0788cb7859667c43cd68047cfbd2e"
 created = 2026-12-25T21:28:35Z
-updated = 2026-12-25T21:28:35Z
+updated = 2026-12-25T21:42:42Z
 +++
 
 Shortcuts 6a (docs/keyboard-shortcuts-design.md §3.8, first of three, split with you): the keys kept in the customization, and the menus built from them. Nothing in the UI changes yet: 6b makes the page's own keys read them, and 6c is Settings ▸ Keys.

@@ -3,13 +3,13 @@ format = 2
 id = "01a2af23-86b2-7765-b802-3006ad70dd48"
 number = 549
 title = "The service reuses opened sidedb handles"
-status = "open"
+status = "approved"
 covers = ["ATM-1327"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "623ce17c30038acc9e5640d4d7001bfe6dd68db0"
 created = 2026-12-25T21:37:50Z
-updated = 2026-12-25T21:37:50Z
+updated = 2026-12-25T21:42:19Z
 +++
 
 The service reuses opened database handles (your call: 8 ms is a fast open, so reuse the handle instead of asking sidedb for a faster one).

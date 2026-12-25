@@ -1,0 +1,7 @@
+{
+  "commit": "7017136d05602b7145cabd042dc001c87aa0779a",
+  "note": "The benchmark's numbers: docs/sidedb-benchmark.md has the 1,000, 10,000 and 50,000 rows, sidedb against the JSON store through git, search included (ATM-1166's ask).\n\nThey were measured and committed under ATM-1301 (approved in CR-547). This review is of the commit that completed the table, so ATM-1090 is decided on the numbers themselves:\n\n- Are the three rows the ones the analysis (ATM-1073) needs?\n- Search on sidedb grows faster than linear (19.1 s at 50,000): noted in the doc as the next thing to look into.",
+  "by": "claude:1e915263",
+  "at": "2026-12-25T21:43:41Z",
+  "version": 1
+}
