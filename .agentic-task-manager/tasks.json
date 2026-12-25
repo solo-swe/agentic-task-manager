@@ -18074,7 +18074,7 @@
       "description": "Question 8 of [atm on sidedb](docs/git-ref-store-design.md#6-open-questions-for-review), settled by Hakan on 2026-12-15: decide once atm's sidedb integration is done (A3 to A12 of [its plan](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12)), with an analysis. **If it finds no issues, new projects get sidedb (`store = sidedb`, `reviews = sidedb`) by default.**\n\n## The analysis\n- **Speed:** A12's benchmark at 1,000, 10,000 and 50,000 tasks against the JSON store, through git.\n- **Merges:** real concurrent changes on two machines (the remote harness), and how often a person had to resolve a `conflicts` entry.\n- **Dogfooding:** this repository on sidedb for at least a sprint, converted there and back with nothing lost.\n- **Platforms:** Linux, macOS and Windows, the sync in the background and offline.\n- **Hosts:** remotes that refuse custom refs, and what a project on one of them gets instead.\n- **What a user loses:** plain-git readability of task data, and how the JSON export covers it.\n\n## Output\nThe analysis in `docs/`, reviewed with Hakan. With no issues found, a change making sidedb the default for `atm db init` (existing projects stay on what they use, and `atm db convert` moves them). Any issue found becomes a task, and the default waits for it.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-946746256093"
       ],
@@ -18082,7 +18082,7 @@
         "docs/"
       ],
       "created_at": "2026-12-15T18:47:51Z",
-      "updated_at": "2026-12-25T21:58:08Z",
+      "updated_at": "2026-12-25T23:51:57Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:1e915263",
       "related": [
@@ -18097,21 +18097,28 @@
         }
       ],
       "sprint": "atm on sidedb",
-      "started_at": "2026-12-25T21:58:07Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T21:58:07Z"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "The analysis needs this repository on sidedb for at least a sprint (converted there and back), and runs on macOS and Windows with the sync offline. Should I convert this repo with atm db convert now, starting the dogfooding sprint, or write the analysis from the benchmark and tests alone and leave dogfooding as an open item?"
+      "blocks": [
+        {
+          "from": "2026-12-25T21:58:08Z",
+          "to": "2026-12-25T23:51:57Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-25T21:58:08Z"
+      "attempts": [
+        {
+          "from": "2026-12-25T21:58:07Z",
+          "to": "2026-12-25T21:58:08Z",
+          "by": "claude:1e915263"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-25T23:51:57Z",
+          "kind": "answer",
+          "text": "The analysis needs this repository on sidedb for at least a sprint (converted there and back), and runs on macOS and Windows with the sync offline. Should I convert this repo with atm db convert now, starting the dogfooding sprint, or write the analysis from the benchmark and tests alone and leave dogfooding as an open item? → Hakan: convert this repository to sidedb for the dogfooding sprint.",
+          "by": "claude:1e915263"
+        }
+      ]
     },
     {
       "id": "01a27b26-7509-73d3-b974-5e8fb90d82b4",
