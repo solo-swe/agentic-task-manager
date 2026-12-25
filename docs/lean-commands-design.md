@@ -219,6 +219,9 @@ clock); the service holds the data. Without a service the command opens the stor
 A design task settles the calls, their security (who may ask, for which project) and what the service does when a
 command's store is behind: [docs/cli-through-service-design.md](cli-through-service-design.md) (task l).
 
+**Not taken** (2026-12-25, CR-541): the cold open is milliseconds once §3.1 to §3.6 are in, and the reads of every
+task wait on sidedb's read speed (task q), not on a service. Tasks m1 and m2 are skipped.
+
 ### 3.8 Convert in one pass
 
 `atm db convert` writes the tasks as one batch on a manual-sync handle, their links in the same batch, and counts what
@@ -268,8 +271,8 @@ it removes.
 | j | **One batch per command** (absorbs ATM-1273): the command's writes in one batch behind the `Store` trait; when the store syncs is its own, never inside a write | one transaction a write | h1 |
 | k | **Convert in one pass** (§3.8): tasks and links in one batch, no read back; reviews in one batch without settling every review | ~10 s of 12; the reviews' square growth | j |
 | l | **Design: the CLI's stores through `atm service`** (§3.7): the calls, the socket's checks (I39), a store that is behind, the fallback; `docs/security-architecture.md` | — | g |
-| m1 | **The service answers store calls** for its projects over its socket | — | l, i |
-| m2 | **The CLI uses the service when it runs**, its own open store otherwise | every command's cold open | m1 |
+| m1 | ~~**The service answers store calls** for its projects over its socket~~ (skipped, §3.7) | — | l, i |
+| m2 | ~~**The CLI uses the service when it runs**, its own open store otherwise~~ (skipped, §3.7) | every command's cold open | m1 |
 | n | **`task list` reads only what it prints** | the list's record building | e |
 | o | **The benchmark's guards in CI** (§3.9): budgets at 10,000 tasks on both stores, the full-read guard green | regressions | i, n |
 | p | **`bench.mjs --dashboard` fixed:** its fake server lacks today's routes (404s) | a broken benchmark | — |

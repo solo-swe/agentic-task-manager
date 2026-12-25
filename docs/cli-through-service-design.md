@@ -1,7 +1,10 @@
 # The CLI's stores through `atm service`
 
-Status: proposed (2026-12-25), a blocker review with Hakan before task m1. ATM-1294, task l of
-[the lean-commands design](lean-commands-design.md) §3.7.
+Status: **not taken** (2026-12-25, CR-541). ATM-1294, task l of [the lean-commands design](lean-commands-design.md)
+§3.7. A store's cold open is milliseconds, and commands about one task already take 40 to 100 ms on sidedb; what the
+service would still speed up, the reads of every task, waits on sidedb's read speed instead, and the files store is
+the one projects move from. Not worth a socket, a protocol, a fallback and an invariant. Tasks m1 and m2 are skipped;
+the design is kept as a record of what was weighed.
 
 ## 1. What it removes
 
