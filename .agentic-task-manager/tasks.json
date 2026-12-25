@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1329,
+    "next_number": 1330,
     "review": "async"
   },
   "tasks": [
@@ -36432,7 +36432,7 @@
       "number": 1328,
       "name": "sidedb store: full scans read in large pages",
       "type": "bugfix",
-      "status": "in_review",
+      "status": "done",
       "description": "Search on sidedb grew faster than linear (19.1 s at 50,000 tasks, `docs/sidedb-benchmark.md`). sidedb runs a paged query again for every page and skips the pages before it, so a full scan in small pages costs the square of its pages. A scan that only needs the first page or few is fine; one that reads every match must ask for large pages.\n\n## Change\nIn `crates/atm-db/src/sidedb.rs`, the loops that read every page (the search's ids, the clashes) ask for a large page size.\n\n## Tests\nThe store's search and clash tests still pass; the benchmark's search column at 10,000 and 50,000 measured again in `docs/sidedb-benchmark.md`.",
       "priority": "P1",
       "labels": [
@@ -36447,7 +36447,7 @@
         "docs/sidedb-benchmark.md"
       ],
       "created_at": "2026-12-25T22:09:24Z",
-      "updated_at": "2026-12-25T22:44:25Z",
+      "updated_at": "2026-12-25T23:08:15Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -36463,10 +36463,6 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T22:09:30Z"
-      },
       "commit": "55fa3fd24400bb93d23a5940ce000a19a4ef7ac8",
       "code_reviews": [
         {
@@ -36481,9 +36477,76 @@
           "kind": "review",
           "text": "CR-553: A search on sidedb costs its matches, not the project",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-25T23:08:03Z",
+          "kind": "note",
+          "text": "Approved: in CR-553 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-25T23:08:15Z",
+          "kind": "outcome",
+          "text": "Approved in CR-553: full scans read in pages of 10,000 and a search reads ids only.",
+          "by": "claude:1e915263"
         }
       ],
-      "review_state": "waiting"
+      "completed_at": "2026-12-25T23:08:15Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "reviews": [
+        {
+          "from": "2026-12-25T22:44:25Z",
+          "to": "2026-12-25T23:08:03Z",
+          "outcome": "approved"
+        }
+      ]
+    },
+    {
+      "id": "01a2af68-4f9f-779a-a154-ab00f0b70b7d",
+      "number": 1329,
+      "name": "The store answers settings and single tasks without reading every task",
+      "type": "refactor",
+      "status": "in_progress",
+      "description": "A search for one task takes 0.65 s at 10,000 tasks: the list asks the store for its vocabulary, its record and the task, and on a store that keeps tasks apart each of these reads every task first. A command about a few tasks should cost those tasks.\n\n## Change\n- The `Store` trait names what callers need without the whole record: the project's settings (vocabulary, keys, meta) apart from its tasks, and a task by its ID. Each store answers them its own way; nothing above a store's module knows how.\n- The callers that only need settings or a few tasks ask for those, not `record()` or `list_tasks()`; the call patterns that read the whole record again and again are fixed as they are met.\n\n## Done when\nA search for one task on 10,000 tasks takes tens of milliseconds for the whole command, the list and the other commands no slower, `docs/sidedb-benchmark.md` updated.",
+      "priority": "P1",
+      "labels": [
+        "storage",
+        "performance"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-db/src/lib.rs",
+        "crates/atm-db/src/sidedb.rs",
+        "crates/atm-lib/src/query.rs",
+        "docs/sidedb-benchmark.md"
+      ],
+      "created_at": "2026-12-25T22:52:58Z",
+      "updated_at": "2026-12-25T22:53:02Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T22:52:58Z"
+        }
+      ],
+      "started_at": "2026-12-25T22:53:02Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T22:53:02Z"
+      }
     }
   ]
 }
