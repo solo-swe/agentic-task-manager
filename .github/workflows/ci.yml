@@ -405,13 +405,8 @@ jobs:
         with:
           node-version: 24
       - run: npm install --global pnpm@12.14.0
-      # The pinned image's package lists go stale (Debian's security updates replace the files they name), and
-      # install-action installs jq with apt
-      - run: apt-get update
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
-        with:
-          tool: cargo-make@0.37.24
-          fallback: none
+      # Not install-action: it installs jq with apt, and Debian 11's security archive no longer serves its packages
+      - run: cargo install cargo-make --locked --version 0.37.24
       # atm-lib's types, then the dashboard (ATM-1195), which the e2e job runs from here too, built once
       - run: cargo make dashboard
       # The CLI only: the app isn't needed here, nor its webview's libraries

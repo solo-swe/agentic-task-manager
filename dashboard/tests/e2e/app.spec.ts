@@ -1404,9 +1404,9 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#app-sidebar')).toBeVisible();
     await tasksServer.pushLink('/settings/sidebar');
     await page.locator('#sidebar-tabs-open-grouped').click();
-    for (let i = 0; i < 10; i++) {
-      await tasksServer.pushLink(`/projects/${id}/progress`);
-      await tasksServer.pushLink('/projects/second/list');
+    await tasksServer.pushLink('/projects/second/list');
+    for (let i = 1; i <= 10; i++) {
+      await tasksServer.pushLink(`/projects/${id}/tasks/T-${String(i).padStart(3, '0')}`);
     }
     await expect(page.locator('#app-sidebar-open .app-sidebar-group')).toHaveCount(3);
     const layout = await page.evaluate(() => {

@@ -385,7 +385,7 @@ test.describe('Kanban board', () => {
     tasksServer,
   }) => {
     const data = loadFixture('kanban');
-    const labels = ['security', 'dashboard-performance-improvements', 'interactive', 'spike-2', 'ux'];
+    const labels = ['security', 'dashboard-performance-improved', 'interactive', 'spike-2', 'ux'];
     const id = 'T-028';
     data.tasks.find((t) => t.id === id)!.labels = labels;
     await openKanban(page, tasksServer, data);

@@ -1969,6 +1969,7 @@ export class TasksServer {
   worktrees(worktrees: Record<string, unknown>[] | null) {
     this.worktreesBody =
       worktrees === null ? null : JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', worktrees });
+    this.version++;
     return this;
   }
 
@@ -2422,6 +2423,7 @@ export class TasksServer {
    * archived tasks, whatever its meta says */
   archiveNotNeeded() {
     this.archiveKept = false;
+    this.version++;
     return this;
   }
 
