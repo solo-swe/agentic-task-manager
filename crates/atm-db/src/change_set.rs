@@ -8,8 +8,43 @@ use crate::working::ChangeData;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChangeSet {
     updates: Vec<TaskUpdate>,
+    archived: Vec<TaskUpdate>,
     creations: Vec<Task>,
     settings: Option<SettingsUpdate>,
+}
+
+fn put(updates: &mut Vec<TaskUpdate>, before: Task, after: Task) {
+    if let Some(earlier) = updates
+        .iter_mut()
+        .find(|u| u.before.id().is_some() && u.before.id() == before.id())
+    {
+        earlier.after = after;
+    } else if before != after {
+        updates.push(TaskUpdate { before, after });
+    }
+    updates.retain(|u| u.before != u.after);
+}
+
+fn check(updates: &[TaskUpdate], record: &ProjectRecord) -> Result<()> {
+    for update in updates {
+        let held = update.id().and_then(|id| record.task(id));
+        if held != Some(&update.before) {
+            return Err(changed_since(update));
+        }
+    }
+    Ok(())
+}
+
+fn replace(updates: &[TaskUpdate], record: &mut ProjectRecord) {
+    for update in updates {
+        if let Some(task) = record
+            .tasks_mut()
+            .iter_mut()
+            .find(|t| t.id() == update.id())
+        {
+            *task = update.after.clone();
+        }
+    }
 }
 
 /// The project's settings changed (the record without its tasks: its meta and vocabularies, the next task number):
@@ -39,16 +74,13 @@ impl ChangeSet {
     /// `before` becomes `after`; nothing when they are the same. A later update of the same task replaces the
     /// earlier one's after, keeping its before.
     pub fn update(&mut self, before: Task, after: Task) {
-        if let Some(earlier) = self
-            .updates
-            .iter_mut()
-            .find(|u| u.before.id().is_some() && u.before.id() == before.id())
-        {
-            earlier.after = after;
-        } else if before != after {
-            self.updates.push(TaskUpdate { before, after });
-        }
-        self.updates.retain(|u| u.before != u.after);
+        put(&mut self.updates, before, after);
+    }
+
+    /// The archived task `before` becomes `after`, as [`Self::update`] does for a working task. A store that keeps no
+    /// archive refuses a change set holding one.
+    pub fn update_archived(&mut self, before: Task, after: Task) {
+        put(&mut self.archived, before, after);
     }
 
     /// `task` is made.
@@ -73,6 +105,12 @@ impl ChangeSet {
         &self.updates
     }
 
+    /// The archived tasks' updates, in order.
+    #[must_use]
+    pub fn archived_updates(&self) -> &[TaskUpdate] {
+        &self.archived
+    }
+
     /// The tasks it makes, in order.
     #[must_use]
     pub fn creations(&self) -> &[Task] {
@@ -88,20 +126,26 @@ impl ChangeSet {
     /// Whether it changes nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.updates.is_empty() && self.creations.is_empty() && self.settings.is_none()
+        self.updates.is_empty()
+            && self.archived.is_empty()
+            && self.creations.is_empty()
+            && self.settings.is_none()
     }
 
-    /// Apply it to `data`, which holds every collection in full: the updates in place, each collection's new tasks and
-    /// settings in its part.
+    /// Apply it to `data`, which holds every collection in full: the updates in place, the archived tasks' in its
+    /// archive, each collection's new tasks and settings in its part.
     ///
     /// # Errors
-    /// As [`Self::apply_to`]; a part that can't be put back.
+    /// As [`Self::apply_to`], an archived task too; a part that can't be put back, an archive that can't be read.
     pub fn apply_to_data(&self, data: &mut ChangeData) -> Result<()> {
-        let updates = Self {
-            updates: self.updates.clone(),
-            ..Self::default()
-        };
-        updates.apply_to(&mut data.record)?;
+        check(&self.updates, &data.record)?;
+        if !self.archived.is_empty() {
+            check(&self.archived, data.archive()?)?;
+        }
+        replace(&self.updates, &mut data.record);
+        if !self.archived.is_empty() {
+            replace(&self.archived, data.archive()?);
+        }
         for collection in Collection::ALL {
             let of = self.made_in(collection);
             if of.is_empty() {
@@ -117,6 +161,7 @@ impl ChangeSet {
     fn made_in(&self, collection: Collection) -> Self {
         Self {
             updates: Vec::new(),
+            archived: Vec::new(),
             creations: self
                 .creations
                 .iter()
@@ -130,19 +175,14 @@ impl ChangeSet {
         }
     }
 
-    /// Apply it to `record`, which holds the tasks in full: each update's task replaced by its after, the new tasks
-    /// added after the others, the settings replaced.
+    /// Apply it to `record`, which holds the working tasks in full: each update's task replaced by its after, the new
+    /// tasks added after the others, the settings replaced. The archived tasks' updates are [`Self::apply_to_data`]'s.
     ///
     /// # Errors
     /// `Conflict` when a task isn't there or holds another value than the update's before, a new task's ID is taken,
     /// or the settings changed (another change came between the read and the write): nothing is applied then.
     pub fn apply_to(&self, record: &mut ProjectRecord) -> Result<()> {
-        for update in &self.updates {
-            let held = update.id().and_then(|id| record.task(id));
-            if held != Some(&update.before) {
-                return Err(changed_since(update));
-            }
-        }
+        check(&self.updates, record)?;
         for task in &self.creations {
             if let Some(id) = task.id().filter(|id| record.task(id).is_some()) {
                 return Err(Error::Conflict(format!(
@@ -160,15 +200,7 @@ impl ChangeSet {
             *record = settings.after.with_tasks(tasks);
         }
         record.tasks_mut().extend(self.creations.iter().cloned());
-        for update in &self.updates {
-            if let Some(task) = record
-                .tasks_mut()
-                .iter_mut()
-                .find(|t| t.id() == update.id())
-            {
-                *task = update.after.clone();
-            }
-        }
+        replace(&self.updates, record);
         Ok(())
     }
 }

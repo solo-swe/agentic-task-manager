@@ -149,19 +149,16 @@ pub(crate) fn apply_status(
 pub(crate) fn change_holding<T>(
     project: &mut Project,
     values: &[atm_db::HeldValue],
-    mut rule: impl FnMut(&mut ChangeData) -> Result<T>,
+    rule: impl FnMut(&mut ChangeData) -> Result<T>,
 ) -> Result<T> {
-    retried(|| {
-        let Some(scope) = scope::TaskScope::holding(project, values)? else {
-            return project.change(&mut rule);
-        };
-        project.write_task_changes(|| {
-            let mut work = scope.change_data(atm_common::CoordinationRecord::default());
-            let out = rule(&mut work)?;
-            let held = scope.every_held_task();
-            Ok((scope.changes_making(&work.record, &held, &[]), out))
-        })
-    })
+    change_scoped(
+        project,
+        |project| match scope::TaskScope::holding(project, values)? {
+            Some(scope) => Ok(scope),
+            None => scope::TaskScope::every_task(project),
+        },
+        rule,
+    )
 }
 
 pub(crate) fn change_named<T>(
@@ -195,8 +192,7 @@ fn change_scoped<T>(
             let ruled = rule(&mut work);
             *coordination = std::mem::take(&mut work.coordination);
             let out = ruled?;
-            let changes = scope.changes_making(&work.record, &scope.every_held_task(), &[]);
-            Ok((changes, (out, work.take_deferred())))
+            Ok((scope.changes_of(&work), (out, work.take_deferred())))
         })
     })?;
     deferred.map_or(Ok(out), Err)

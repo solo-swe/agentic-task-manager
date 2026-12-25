@@ -224,6 +224,20 @@ impl TaskScope {
         changes
     }
 
+    pub(crate) fn changes_of(&self, work: &ChangeData) -> ChangeSet {
+        let mut changes = self.changes_making(&work.record, &self.every_held_task(), &[]);
+        for after in work
+            .changed_archive()
+            .map(ProjectRecord::tasks)
+            .unwrap_or_default()
+        {
+            if let Some(before) = after.id().and_then(|id| self.archive.task(id)) {
+                changes.update_archived(before.clone(), after.clone());
+            }
+        }
+        changes
+    }
+
     pub(crate) fn changes_making(
         &self,
         after: &ProjectRecord,

@@ -139,7 +139,7 @@ fn assign_gives_the_component_to_the_tasks_whose_files_its_globs_match() {
 }
 
 #[test]
-fn a_task_without_an_id_is_given_the_component_and_listed_by_neither() {
+fn a_task_without_an_id_is_left_as_it_is_and_listed_by_neither() {
     let mut p = project(
         &json!([{"files": ["dashboard/a.ts"]}, {"labels": ["ui"]}]),
         &json!([]),
@@ -157,8 +157,8 @@ fn a_task_without_an_id_is_given_the_component_and_listed_by_neither() {
     .unwrap();
     assert_eq!(moved, ComponentMove::default());
     let doc = document(&p);
-    assert_eq!(doc["tasks"][0]["components"], json!(["ui"]));
-    assert_eq!(doc["tasks"][1], json!({"components": ["ui"]}));
+    assert_eq!(doc["tasks"][0], json!({"files": ["dashboard/a.ts"]}));
+    assert_eq!(doc["tasks"][1], json!({"labels": ["ui"]}));
 }
 
 #[test]

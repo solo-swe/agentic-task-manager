@@ -241,6 +241,28 @@ fn an_empty_change_set_or_a_refused_rule_writes_nothing() {
 }
 
 #[test]
+fn a_change_set_updating_an_archived_task_is_refused_and_writes_nothing() {
+    let mut store = store_of(&document());
+    let held = read_again(&store);
+    let task = store.record().unwrap().tasks()[0].clone();
+    let mut after = task.clone();
+    after.set_name("renamed");
+    let refused = store.write_changes(&mut || {
+        let mut changes = crate::ChangeSet::default();
+        changes.update(task.clone(), after.clone());
+        changes.update_archived(task.clone(), after.clone());
+        Ok(changes)
+    });
+    assert!(
+        refused
+            .unwrap_err()
+            .to_string()
+            .contains("needs no archive")
+    );
+    assert_eq!(read_again(&store), held);
+}
+
+#[test]
 fn an_inbox_items_change_set_writes_it_as_the_inboxs() {
     let mut whole = store_of(&document());
     let mut lean = store_of(&document());

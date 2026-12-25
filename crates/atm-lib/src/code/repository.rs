@@ -51,7 +51,7 @@ pub fn set_repository(
         })?),
         None => None,
     };
-    project.change(|work: &mut ChangeData| {
+    crate::changes::change_every_task(project, |work: &mut ChangeData| {
         let set_before = work.record.repository().unwrap_or_default();
         let before = old.clone().or_else(|| repository_url(set_before));
         work.record.set_repository(&address);

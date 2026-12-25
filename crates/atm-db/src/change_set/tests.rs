@@ -103,6 +103,44 @@ fn applied_to_the_record_it_replaces_each_task_it_updates() {
     assert_eq!(held, record(&[task("T-1", "todo"), task("T-2", "done")]));
 }
 
+fn data(working: &[Task], archived: &[Task]) -> crate::working::ChangeData {
+    let archive = record(archived);
+    crate::working::ChangeData::new(
+        record(working),
+        crate::working::WorkLocation {
+            worktree: None,
+            branch: None,
+        },
+        atm_common::ByteCount::default(),
+        Box::new(move || Ok(archive.clone())),
+    )
+}
+
+#[test]
+fn an_archived_tasks_update_is_written_to_the_archive_and_one_changed_since_refuses_the_whole_set()
+{
+    let mut changes = ChangeSet::default();
+    changes.update(task("T-1", "todo"), task("T-1", "done"));
+    changes.update_archived(task("T-9", "done"), task("T-9", "skipped"));
+    assert!(!changes.is_empty());
+    let mut held = data(&[task("T-1", "todo")], &[task("T-9", "done")]);
+    changes.apply_to_data(&mut held).unwrap();
+    assert_eq!(held.record, record(&[task("T-1", "done")]));
+    assert_eq!(
+        held.changed_archive(),
+        Some(&record(&[task("T-9", "skipped")]))
+    );
+    let mut moved_on = data(&[task("T-1", "todo")], &[task("T-9", "skipped")]);
+    let refused = changes.apply_to_data(&mut moved_on).unwrap_err();
+    assert!(matches!(refused, Error::Conflict(_)), "{refused}");
+    assert_eq!(
+        moved_on.record,
+        record(&[task("T-1", "todo")]),
+        "nothing applied"
+    );
+    assert!(moved_on.changed_archive().is_none());
+}
+
 #[test]
 fn a_task_changed_or_gone_since_it_was_read_refuses_the_whole_set() {
     let mut changes = ChangeSet::default();

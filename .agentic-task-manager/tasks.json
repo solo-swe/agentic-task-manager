@@ -35198,7 +35198,7 @@
       "number": 1316,
       "name": "Lean commands i4a: archived tasks' updates in the change set, and the rules that write them",
       "type": "refactor",
-      "status": "todo",
+      "status": "in_progress",
       "description": "An **update of an archived task** in `atm_db::ChangeSet`, checked against its value before as a working task's is, applied by both stores (the JSON one to its archive under its lock; sidedb keeps no archive, so it never gets one). Then the rules that change archived tasks emit them instead of changing the whole record:\n\n- `sprints.rs` `rename_sprint` (the sprint renamed in the archived tasks' sprint and history)\n- `releases.rs` `add_release` with `--pr` (the release given to archived tasks of the PR)\n- `components.rs` `add_component` and `components/edit.rs` `edit_component` with `--assign` (`lookup::in_both`)\n- `code/repository.rs` `set_repository` (the PR links moved in archived tasks)\n- `changes.rs` `change_holding`'s fallback to the whole record on a store that keeps an archive: every task, working and archived, as its scope\n\n## Tests\nThe store contract: an archived task's update written, one changed since refusing the set; each rule's unit tests on a store that keeps an archive.",
       "priority": "P1",
       "labels": [
@@ -35218,7 +35218,7 @@
         "crates/atm-lib/src/changes.rs"
       ],
       "created_at": "2026-12-25T07:43:38Z",
-      "updated_at": "2026-12-25T07:43:38Z",
+      "updated_at": "2026-12-25T07:47:14Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35227,7 +35227,17 @@
           "sprint": "atm on sidedb",
           "from": "2026-12-25T07:43:38Z"
         }
-      ]
+      ],
+      "started_at": "2026-12-25T07:47:14Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T07:47:14Z"
+      }
     }
   ]
 }

@@ -1,7 +1,7 @@
 use atm_common::Error;
 use serde_json::{Value, json};
 
-use super::super::test_support::{field, held, project_read_by_name, tid};
+use super::super::test_support::{field, held, project_read_by_name, project_with, tid};
 use crate::changes::{change_every_task, change_named};
 use crate::project::Project;
 
@@ -49,6 +49,28 @@ fn a_change_of_every_task_sees_and_writes_them_all() {
         3
     );
     assert_eq!(names(&p), vec![json!("renamed"); 3]);
+}
+
+#[test]
+fn an_archived_task_a_change_of_every_task_changes_is_written_to_the_archive() {
+    let mut p = project_with(
+        &json!([{"id": "T-1", "name": "a", "status": "todo", "type": "feature"}]),
+        &json!([{"id": "T-0", "name": "z", "status": "done", "type": "feature"}]),
+        &json!({}),
+        &json!({}),
+        "claude:x",
+        "main",
+    );
+    change_every_task(&mut p, |work| {
+        for task in work.archive()?.tasks_mut() {
+            task.set_name("renamed");
+        }
+        Ok(())
+    })
+    .unwrap();
+    let archived = p.store().get_archived_task(&tid("T-0")).unwrap().cloned();
+    assert_eq!(archived.unwrap().name(), Some("renamed"));
+    assert_eq!(field(&p, "T-1", "name"), json!("a"));
 }
 
 #[test]

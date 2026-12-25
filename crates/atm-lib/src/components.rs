@@ -152,7 +152,7 @@ pub fn add_component(
         Ok((component, moved))
     };
     if assign {
-        project.change(adding)
+        crate::changes::change_every_task(project, adding)
     } else {
         crate::changes::change_holding(project, &holding, adding)
     }

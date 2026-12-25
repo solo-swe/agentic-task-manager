@@ -290,7 +290,7 @@ pub fn add_release(
     if prs.is_empty() {
         crate::changes::change_holding(project, &[], adding)
     } else {
-        project.change(adding)
+        crate::changes::change_every_task(project, adding)
     }
 }
 

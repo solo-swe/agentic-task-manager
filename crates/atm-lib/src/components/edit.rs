@@ -93,7 +93,7 @@ pub fn edit_component(
         })
     };
     if assign {
-        project.change(editing)
+        crate::changes::change_every_task(project, editing)
     } else {
         crate::changes::change_holding(project, &holding, editing)
     }
