@@ -1,8 +1,8 @@
 // How atm and the dashboard cope with large task files (docs/v4/atm-cli.md §7, data-model.md §5): generates 1k- and
 // 10k-task files with realistic fields and times
 //   --cli        an atm status change (start, then done) and the merge driver on three versions (needs python3)
-//   --dashboard  the dashboard's first load and a reload that changes one task (needs the build and Playwright's
-//                Chromium, as for the e2e tests)
+//   --dashboard  the dashboard's first load and a reload that changes one task, served by atm's own server (needs the
+//                build and Playwright's Chromium, as for the e2e tests)
 // Prints a table. With --check it fails when a timing is far over its limit: the limits are generous, to catch large
 // regressions on slow CI runners, not to measure precisely.
 //
@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { generate } from './fixtures/large-project.mjs';
+import { PRIORITIES, TYPES, at, generate, words } from './fixtures/large-project.mjs';
 import { ATM as BUILT, REPO, baseEnv, makeProject, removeDir, tempDir } from './helpers.mjs';
 
 const args = process.argv.slice(2);
@@ -94,73 +94,61 @@ function benchCli(n) {
   }
 }
 
-/**
- * The answer of GET api/v1/projects/<id>/tasks for a project holding `data` (docs/multi-project-api.md §2.5): its meta
- * and size, and each task with what atm itself derives for it (`atm list --derived --tolerant`). Worked out
- * before the clock starts: the benchmark measures the dashboard, not the server.
- */
-function taskViews(data) {
-  const root = tempDir('atm-bench-views-');
-  try {
-    fs.mkdirSync(path.join(root, '.agentic-task-manager'));
-    const file = json(data);
-    fs.writeFileSync(path.join(root, '.agentic-task-manager', 'tasks.json'), file);
-    // --tolerant: read as atm serve's v1 route reads it, and answered in its shape (meta, tasks, problems)
-    const r = spawnSync(ATM, ['task', 'list', '--derived', '--tolerant'], {
-      cwd: root,
-      encoding: 'utf8',
-      maxBuffer: 1 << 30, // 10k tasks are tens of megabytes of views
-      env: baseEnv(),
-    });
-    if (r.status !== 0) throw new Error(`atm list --derived failed (${r.status}): ${r.stderr}`);
-    return JSON.stringify({ generated_at: at(0), bytes: file.length, ...JSON.parse(r.stdout) });
-  } finally {
-    removeDir(root);
+/** `atm _serve` for the projects listed in the state folder `home`, once it answers: its process, its address and what
+ * it said on stderr so far */
+async function serve(home, env = {}) {
+  let said = '';
+  const server = spawn(ATM, ['_serve', home, '8965'], {
+    env: { ...baseEnv(), ATM_STATE_DIR: home, ...env },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  server.stderr.on('data', (chunk) => (said += chunk));
+  const record = path.join(home, 'server.json');
+  for (let waited = 0; !fs.existsSync(record); waited += 100) {
+    if (waited > 30_000) {
+      server.kill();
+      throw new Error(`atm _serve never started: ${said}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
   }
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const origin = `http://localhost:${JSON.parse(fs.readFileSync(record, 'utf8')).port}`;
+  return { server, origin, said: () => said };
 }
 
 async function benchDashboard(n) {
   const require = createRequire(path.join(REPO, 'dashboard/package.json'));
   const { chromium } = require('@playwright/test');
-  const html = fs.readFileSync(path.join(REPO, 'dashboard/dist/tasks-dashboard.html'), 'utf8');
   const data = generate(n);
-  let body = taskViews(data);
-  const emptyArchive = JSON.stringify({ generated_at: at(0), bytes: 0, tasks: [] });
-  const browser = await chromium.launch();
+  data.meta.review = 'none';
+  const home = tempDir('atm-bench-dashboard-home-');
+  const root = makeProject({ files: { '.agentic-task-manager/tasks.json': data } });
+  const env = { ATM_STATE_DIR: home };
+  let served = null;
+  let browser = null;
   try {
+    timeAtm(['workspace', 'add-project', 'default', root], root, env);
+    // The real server, its project read once before the clock starts: what is measured is the page
+    served = await serve(home);
+    const { id } = (await (await fetch(`${served.origin}/api/projects`)).json()).projects[0];
+    await fetch(`${served.origin}/api/v1/projects/${id}/tasks`);
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    // Everything is served from memory, as atm serve's API (docs/multi-project-api.md) for one project: no server, no
-    // request leaves the page
-    const projects = JSON.stringify({
-      projects: [{ id: 'bench', name: 'Bench', path: '/bench', missing: false, summary: null }],
-    });
-    await page.route('http://bench.local/**', (route) => {
-      const url = new URL(route.request().url());
-      if (url.pathname === '/api/projects') return route.fulfill({ body: projects, contentType: 'application/json' });
-      if (url.pathname === '/api/v1/projects/bench/tasks')
-        // No archive (`?archived=true`): the generated project has none
-        return route.fulfill({
-          body: url.searchParams.get('archived') === 'true' ? emptyArchive : body,
-          contentType: 'application/json',
-        });
-      if (url.pathname === '/') return route.fulfill({ body: html, contentType: 'text/html' });
-      notFound.add(url.pathname);
-      return route.fulfill({ status: 404, body: '' }); // claims.json, worktrees.json, whoami
-    });
-    // What went wrong, when the board never shows: the requests answered 404, and the page's errors
-    const notFound = new Set();
+    // What went wrong, when the board never shows: the requests that failed, and the page's errors
+    const failed = new Set();
     const errors = new Set();
+    page.on('response', (r) => r.status() >= 400 && failed.add(`${r.status()} ${new URL(r.url()).pathname}`));
     page.on('pageerror', (e) => errors.add(e.message));
     page.on('console', (m) => m.type() === 'error' && errors.add(m.text()));
     // The Kanban board: the tab people keep open while agents work
     const t = performance.now();
-    await page.goto('http://bench.local/#view=kanban');
+    await page.goto(`${served.origin}/projects/${id}/kanban`);
     try {
       await page.locator('.kanban-card').first().waitFor({ timeout: 120_000 });
     } catch (e) {
       const shown = (await page.locator('body').innerText()).slice(0, 500);
       throw new Error(
-        `${n} tasks: no Kanban card. 404: ${[...notFound].join(', ') || 'none'}. ` +
+        `${n} tasks: no Kanban card. Failed: ${[...failed].join(', ') || 'none'}. ` +
           `Errors: ${[...errors].join(' | ') || 'none'}. ` +
           `The page shows: ${shown}`,
         { cause: e },
@@ -169,8 +157,7 @@ async function benchDashboard(n) {
     const load = performance.now() - t;
 
     const target = data.tasks.find((x) => x.status === 'todo');
-    target.status = 'in_progress';
-    body = taskViews(data);
+    timeAtm(['task', 'state', target.id, 'in_progress'], root, env);
     const reload = await page.evaluate(async (id) => {
       const start = performance.now();
       document.querySelector('#reload-btn').click();
@@ -182,7 +169,10 @@ async function benchDashboard(n) {
     }, target.id);
     return { load, reload };
   } finally {
-    await browser.close();
+    await browser?.close();
+    served?.server.kill();
+    removeDir(root);
+    removeDir(home);
   }
 }
 
@@ -266,37 +256,29 @@ function pageProject(n, store, home) {
 async function benchPage(n) {
   const home = tempDir('atm-bench-page-home-');
   const roots = [];
-  let server = null;
+  let served = null;
   try {
     for (const store of ['files', 'sidedb']) roots.push(pageProject(n, store, home));
-    let said = '';
-    server = spawn(ATM, ['_serve', home, '8965'], {
-      env: { ...baseEnv(), ATM_STATE_DIR: home, ATM_TIMINGS: '1' },
-      stdio: ['ignore', 'ignore', 'pipe'],
-    });
-    server.stderr.on('data', (chunk) => (said += chunk));
-    const record = path.join(home, 'server.json');
-    for (let waited = 0; !fs.existsSync(record); waited += 100) {
-      if (waited > 30_000) throw new Error(`atm _serve never started: ${said}`);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const origin = `http://localhost:${JSON.parse(fs.readFileSync(record, 'utf8')).port}`;
+    served = await serve(home, { ATM_TIMINGS: '1' });
+    const { origin } = served;
     const listed = await (await fetch(`${origin}/api/projects`)).json();
     const results = {};
     for (const store of ['files', 'sidedb']) {
       const { id } = listed.projects.find((p) => p.name === `Page ${store}`);
       const timed = async (query) => {
-        const before = said.length;
+        const before = served.said().length;
         const t = performance.now();
         const answer = await fetch(`${origin}/api/v1/projects/${id}/tasks?${query}`);
         if (!answer.ok) throw new Error(`${store}: tasks?${query}: HTTP ${answer.status}`);
         const body = await answer.json();
         const ms = performance.now() - t;
         // Each full read the request made, by its time
-        const reads = [...said.slice(before).matchAll(/atm timing: store: every item read ([\d.]+) ms/g)].map((m) =>
-          Number(m[1]),
-        );
+        const reads = [
+          ...served
+            .said()
+            .slice(before)
+            .matchAll(/atm timing: store: every item read ([\d.]+) ms/g),
+        ].map((m) => Number(m[1]));
         return { ms, body, reads, everyItem: reads.length > 0 };
       };
       const board = 'sort=ready_first&status=todo&limit=50';
@@ -317,7 +299,7 @@ async function benchPage(n) {
     }
     return results;
   } finally {
-    server?.kill();
+    served?.server.kill();
     for (const root of roots) removeDir(root);
     removeDir(home);
   }

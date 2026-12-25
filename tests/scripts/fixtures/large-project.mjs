@@ -1,9 +1,11 @@
 // A large project's tasks with realistic fields and times, for the benchmark and the CLI suite's guards.
 
-const TYPES = ['feature', 'bugfix', 'test', 'infra', 'docs', 'refactor', 'polish'];
-const PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
-const at = (minutes) => new Date(Date.UTC(2026, 0, 1) + minutes * 60_000).toISOString().replace('.000Z', 'Z');
-const words = (n, seed) =>
+export const TYPES = ['feature', 'bugfix', 'test', 'infra', 'docs', 'refactor', 'polish'];
+export const PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
+/** A time `minutes` after the generated project's start */
+export const at = (minutes) => new Date(Date.UTC(2026, 0, 1) + minutes * 60_000).toISOString().replace('.000Z', 'Z');
+/** `n` words, the same for the same `seed` */
+export const words = (n, seed) =>
   Array.from({ length: n }, (_, i) => ['task', 'dashboard', 'agent', 'review', 'merge', 'claim'][(seed + i) % 6]).join(
     ' ',
   );
