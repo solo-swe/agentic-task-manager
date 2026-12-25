@@ -34521,7 +34521,7 @@
       "number": 1308,
       "name": "The review store records who changed what, as the task store does",
       "type": "feature",
-      "status": "in_progress",
+      "status": "done",
       "description": "Hakan (2026-12-25): the review store's write-as-author existed only in tests, so the reviews' history recorded no author. The ReviewStore trait gets the same neutral call as the Store trait (its writes from now on are by this author; a store that doesn't record authors ignores it), and the project passes its actor to its review store as it does to its task store.\n\n## Tests\nThe project hands its actor to the review store, and nothing without one.",
       "priority": "P2",
       "labels": [
@@ -34538,7 +34538,7 @@
         "crates/atm-lib/src/project/tests.rs"
       ],
       "created_at": "2026-12-25T03:45:07Z",
-      "updated_at": "2026-12-25T03:45:09Z",
+      "updated_at": "2026-12-25T03:47:57Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34555,10 +34555,22 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T03:45:09Z"
-      }
+      "commit": "0883765d75de0de466db649de2df5b0983cd0dd2",
+      "completed_at": "2026-12-25T03:47:57Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T03:47:57Z",
+          "kind": "review",
+          "text": "ReviewStore has the same neutral write_as as Store (ignored by a store that records no authors), and the project passes its actor to its review store, so the reviews history names who changed what. Check the project test and the mock expectations added.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     }
   ]
 }
