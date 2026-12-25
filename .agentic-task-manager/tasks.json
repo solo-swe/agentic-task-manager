@@ -33964,7 +33964,7 @@
       "number": 1292,
       "name": "Lean commands j: one batch per command",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "The design (docs/lean-commands-design.md §3.3, absorbs ATM-1273): a command’s writes are one batch behind the Store trait. When the store syncs is its own business (ATM-1307), never inside a write.",
       "priority": "P1",
       "labels": [
@@ -33980,7 +33980,7 @@
         "crates/atm-db/src/"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T05:34:15Z",
+      "updated_at": "2026-12-25T05:38:02Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33996,10 +33996,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T05:34:15Z"
-      }
+      "commit": "48c6e68ea6deefede9d1ffaf5b51b039fd4866c3",
+      "review": "batch",
+      "completed_at": "2026-12-25T05:38:02Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T05:38:02Z",
+          "kind": "review",
+          "text": "Each sidedb write, change set or whole record, runs in one batch: no sync between its reads and imports, one after if due. Check sidedb.rs in_one_batch and the design note. Holding syncs over a whole command waits on the service, task l.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-724bb80af1e1",
