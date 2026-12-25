@@ -35759,7 +35759,7 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T19:40:05Z",
+      "updated_at": "2026-12-25T19:50:20Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35796,6 +35796,12 @@
           "kind": "review",
           "text": "CR-544: Shortcuts 3: the numbers shown while Cmd or Ctrl is held",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-25T19:50:20Z",
+          "kind": "note",
+          "text": "The ATM-606 test in reviews.spec.ts expected the Code Reviews tab name without its key. Fixed in the ATM-1322 commit 626088d, as that file holds both changes.",
+          "by": "claude:1e915263"
         }
       ],
       "review_state": "waiting"
@@ -35805,7 +35811,7 @@
       "number": 1322,
       "name": "Shortcuts 4: one list of the keys, on ? and in Help",
       "type": "feature",
-      "status": "in_progress",
+      "status": "in_review",
       "description": "[The design](docs/keyboard-shortcuts-design.md) §3.6.\n\n`?`, outside a field, opens this page's keys: the app's first, then the page's own (the review page's list becomes the second part). Help's sidebar-and-tabs section gets a Keys section generated from the same source (`pageKeys` and the menu's definition), with a check that keeps them in step.",
       "priority": "P2",
       "labels": [
@@ -35823,7 +35829,7 @@
         "docs/help.md"
       ],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T19:40:19Z",
+      "updated_at": "2026-12-25T19:50:12Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35845,7 +35851,24 @@
       "worker": {
         "who": "claude:1e915263",
         "since": "2026-12-25T19:40:19Z"
-      }
+      },
+      "commit": "626088dcfef7709760011dc852c22ee081aaca6c",
+      "code_reviews": [
+        {
+          "id": "01a2aec0-fb0d-7567-ad9c-1dd7fbe0c263",
+          "ref": "CR-545"
+        }
+      ],
+      "review_requested_at": "2026-12-25T19:50:12Z",
+      "notes": [
+        {
+          "at": "2026-12-25T19:50:12Z",
+          "kind": "review",
+          "text": "CR-545: Shortcuts 4: one list of the keys, on ? and in Help",
+          "by": "claude:1e915263"
+        }
+      ],
+      "review_state": "waiting"
     },
     {
       "id": "01a2ac97-e713-73f3-b370-4582e5a2ced6",
