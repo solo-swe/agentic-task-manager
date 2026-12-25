@@ -9,7 +9,7 @@ author = "claude:1e915263"
 reviewers = []
 baseline = "446eb42ccf6df36a2c6f4daa292205576cfb725d"
 created = 2026-12-25T09:06:55Z
-updated = 2026-12-25T09:06:55Z
+updated = 2026-12-25T09:45:08Z
 +++
 
 The keyboard shortcuts design (ATM-IN-72), one new document.
