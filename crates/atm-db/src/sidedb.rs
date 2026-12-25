@@ -49,6 +49,8 @@ use record::{ProjectItems, RecordContext};
 /// The database a project's items are kept in when its configuration names none (ADR-017 §2).
 pub const DEFAULT_DATABASE: &str = "atm";
 
+const FULL_SCAN_PAGE: u32 = 10_000;
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct HandleKey {
     root: PathBuf,
@@ -456,25 +458,20 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
     }
 
     fn searched_ids(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
-        let snapshot = self.read()?;
         let db = self.db().ok_or_else(|| self.no_data())?;
-        let tasks = || SearchQuery::new(text.as_str()).kind(schema::TASK);
+        let tasks = || {
+            SearchQuery::new(text.as_str())
+                .kind(schema::TASK)
+                .limit(FULL_SCAN_PAGE)
+        };
         let mut query = tasks();
         let mut met = std::collections::HashSet::new();
         let mut ids = Vec::new();
         loop {
             let page = db.items().search(&query).map_err(|e| failed(&e))?;
-            for item in &page.entries {
-                let task = snapshot
-                    .tasks
-                    .items
-                    .task(&item.id())
-                    .or_else(|| snapshot.inbox.items.task(&item.id()));
-                if let Some(id) = task
-                    .and_then(Task::id)
-                    .filter(|id| met.insert((*id).clone()))
-                {
-                    ids.push(id.clone());
+            for id in page::task_ids(&page.entries) {
+                if met.insert(id.clone()) {
+                    ids.push(id);
                 }
             }
             match page.next {
@@ -487,7 +484,8 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
     fn task_clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
         let snapshot = self.read()?;
         let db = self.db().ok_or_else(|| self.no_data())?;
-        let mut query = ClashQuery::new().kind(schema::TASK);
+        let tasks = || ClashQuery::new().kind(schema::TASK).limit(FULL_SCAN_PAGE);
+        let mut query = tasks();
         let mut clashes = Vec::new();
         loop {
             let page = db.clashes().list(&query).map_err(|e| failed(&e))?;
@@ -502,7 +500,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
                 }
             }
             match page.next {
-                Some(next) => query = ClashQuery::new().kind(schema::TASK).after(next),
+                Some(next) => query = tasks().after(next),
                 None => return Ok(clashes),
             }
         }

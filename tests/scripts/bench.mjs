@@ -359,7 +359,7 @@ function gitIn(root, argv) {
 /**
  * The same `n` tasks on the task files and on sidedb (ATM-1090, docs/sidedb-benchmark.md), each project with a bare
  * remote: the sidedb one converted from the files (`atm db convert`, timed). On each: a status change (start, then
- * done, three rounds), the whole list, a search, one task in full, and a change shared through git (the files: a
+ * done, three rounds), the whole list, a search for one task's number, one task in full, and a change shared through git (the files: a
  * commit of tasks.json and a push; sidedb: `atm sync`), and the bytes the clone (its git and task folders) and the
  * remote's objects take.
  */
@@ -391,7 +391,8 @@ function benchStores(n) {
       }
       row.write = median(writes);
       row.list = median([0, 1, 2].map(() => timeAtm(['task', 'list', '--json'], root)));
-      row.search = median([0, 1, 2].map(() => timeAtm(['task', 'list', '--search', 'dashboard', '--json'], root)));
+      const rare = String(Math.floor(n / 2));
+      row.search = median([0, 1, 2].map(() => timeAtm(['task', 'list', '--search', rare, '--json'], root)));
       row.details = median([0, 1, 2].map(() => timeAtm(['task', 'details', todo[0].id, '--json'], root)));
       row.edit = median(['P0', 'P1', 'P2'].map((p) => timeAtm(['task', 'edit', todo[1].id, '--priority', p], root)));
       // A change shared: one note, then what carries it to the remote

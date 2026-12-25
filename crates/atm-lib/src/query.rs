@@ -593,7 +593,7 @@ fn listed_page<'p>(
     copies: &'p [ShownCopy],
     ready: &HashSet<TaskId>,
 ) -> Result<Vec<&'p Task>> {
-    if filters.page.size.is_some() {
+    if filters.page.size.is_some() || filters.search.is_some() {
         return Ok(page_tasks(project, filters, copies, ready)?.0);
     }
     let (kept, _) = kept_among(project, filters, copies)?;

@@ -56,7 +56,7 @@ fn kinds_of(counted: &[sidedb::ValueCount]) -> (KindCounts, ListCount) {
     (kinds, ListCount::of_len(without))
 }
 
-fn task_ids(items: &[sidedb::Item]) -> Vec<TaskId> {
+pub(super) fn task_ids(items: &[sidedb::Item]) -> Vec<TaskId> {
     items
         .iter()
         .filter_map(|item| match item.field("id")? {
