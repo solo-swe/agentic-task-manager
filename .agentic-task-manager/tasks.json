@@ -33950,7 +33950,7 @@
       "number": 1291,
       "name": "Lean commands i5: Project::change removed, the whole-record path gone",
       "type": "refactor",
-      "status": "in_progress",
+      "status": "done",
       "description": "The last of the whole-record path: `Project::change` goes, now that every rule writes a change set (i1 to i4b) and the stores have no `change` (i5a, i5b). The front ends' tests (atm-lib, atm-api, the app) that changed a project through it seed their store, or write a change set (`Project::write_task_changes`).\n\n## Tests\nThe suites pass with no `Project::change` and no `Store::change` left.\n",
       "priority": "P1",
       "labels": [
@@ -33976,7 +33976,7 @@
         "crates/atm-db/src/"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T08:36:26Z",
+      "updated_at": "2026-12-25T08:45:19Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33999,6 +33999,12 @@
           "kind": "handoff",
           "text": "Split: i5a (ATM-1317) moves sidedb renumbering to after a sync, i5b (ATM-1318) removes Store::change. This task is the last step, Project::change.",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-25T08:45:19Z",
+          "kind": "review",
+          "text": "Project::change is gone. Every caller writes a change set: change_named, change_every_task or write_task_changes. The test helpers in atm-api, the app and atm-lib were rewritten too, and atm-lib re-exports ChangeSet for the front ends. Check that no test reaches the whole record any more.",
+          "by": "claude:1e915263"
         }
       ],
       "started_at": "2026-12-25T08:36:26Z",
@@ -34007,10 +34013,15 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T08:36:26Z"
-      }
+      "commit": "3ac8d3a5c7691d5af6a396be701c8deee4f70c09",
+      "review": "batch",
+      "completed_at": "2026-12-25T08:45:19Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "sprint_review": "pending"
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-724ace48fbed",
