@@ -33301,7 +33301,7 @@
       "number": 1279,
       "name": "CI green again",
       "type": "infra",
-      "status": "in_progress",
+      "status": "todo",
       "description": "CI on `atm-on-sidedb` fails apart from the rules: `cargo make dashboard` on Windows (Rust build and Clippy), the e2e suite's atm build failing to install a tool (exit 100), and cargo-deny reporting `atomic-polyfill` unmaintained (RUSTSEC-2023-0089, heapless 0.7 under loro: ignoring it needs Hakan's approval). Find each cause, fix it, and iterate until every job passes.\n\n## Done when\nA push of the branch passes `CI passed`.",
       "priority": "P0",
       "labels": [
@@ -33320,7 +33320,7 @@
         "deny.toml"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T02:53:02Z",
+      "updated_at": "2026-12-25T19:26:14Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33330,17 +33330,22 @@
           "from": "2026-12-24T23:35:47Z"
         }
       ],
-      "started_at": "2026-12-25T00:16:42Z",
-      "started_by": "claude:1e915263",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T00:16:42Z"
-      },
-      "commit": "95f27c3a5bcc27d82da79812cc17678a8bceb9b1"
+      "commit": "95f27c3a5bcc27d82da79812cc17678a8bceb9b1",
+      "attempts": [
+        {
+          "from": "2026-12-25T00:16:42Z",
+          "to": "2026-12-25T02:53:02Z",
+          "outcome": "lapsed",
+          "by": "claude:1e915263"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-25T19:26:14Z",
+          "kind": "failure",
+          "text": "lease expired (claude:1e915263)"
+        }
+      ]
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-723e0b4e35fd",
@@ -35577,7 +35582,7 @@
       "number": 1319,
       "name": "Shortcuts 1: every sidebar entry by its number",
       "type": "feature",
-      "status": "in_review",
+      "status": "done",
       "description": "[The design](docs/keyboard-shortcuts-design.md) §3.1 and §3.7.\n\n⌘1 to ⌘8 (Ctrl elsewhere) select the sidebar's entries in their shown order: the Projects rows, All Projects, then Pinned, then Open. ⌘9 selects the last entry. A number with no entry does nothing.\n\n## Tests\nUnit tests of `rowNumberOf` and `selectRow` for each section's numbering, an empty sidebar and a short one, and ⌘9 as the last entry.",
       "priority": "P2",
       "labels": [
@@ -35592,7 +35597,7 @@
         "dashboard/src/lib/app-tabs.svelte.ts"
       ],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T09:56:59Z",
+      "updated_at": "2026-12-25T19:26:23Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35611,10 +35616,6 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T09:51:20Z"
-      },
       "commit": "ff9d42b9768002e83b2f2b1e9c788ae5b4ecf98b",
       "code_reviews": [
         {
@@ -35629,9 +35630,33 @@
           "kind": "review",
           "text": "CR-542: Shortcuts 1: every sidebar entry by its number",
           "by": "claude:1e915263"
+        },
+        {
+          "at": "2026-12-25T19:26:14Z",
+          "kind": "note",
+          "text": "Approved: in CR-542 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-25T19:26:23Z",
+          "kind": "outcome",
+          "text": "Approved in CR-542: every sidebar entry by its number.",
+          "by": "claude:1e915263"
         }
       ],
-      "review_state": "waiting"
+      "completed_at": "2026-12-25T19:26:23Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "reviews": [
+        {
+          "from": "2026-12-25T09:56:59Z",
+          "to": "2026-12-25T19:26:14Z",
+          "outcome": "approved"
+        }
+      ]
     },
     {
       "id": "01a2ac97-e713-73f3-b370-457f3be3736f",
