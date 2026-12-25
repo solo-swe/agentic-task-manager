@@ -1,0 +1,7 @@
+{
+  "commit": "e68c8e7ee66cd9e0fc6dcfea51932002b6184013",
+  "note": "[The design](docs/keyboard-shortcuts-design.md) §3.8, second part of three (ATM-1324 is 6a).\n\n## Change\n\n- **The defaults on the page:** `dashboard/build/generate.ts` writes the TypeScript of `crates/atm-common/schema/shortcuts.json` (6a's one source of the default keys) beside the vocabularies'.\n- **The keys in force** are the defaults with the user's changes for this platform family. Everything that handles a key on the page reads them:\n  - ⌘1 to ⌘9 and ⌥⌘1 to ⌥⌘9: the `sidebar_entries` and `project_tabs` modifier pairs;\n  - the held-key hints, which follow the pairs;\n  - `?`, q, and a review's n, p, c, Shift+C, ], [, v, its find and its sidebars;\n  - the Keys list (`?`), which shows the keys in force.\n- A key taken away does nothing. Help keeps the defaults.\n\n## Tests\n\n- Unit tests of each handler with a changed key and with a key taken away.\n- The Keys list with a changed key.\n- The generated defaults.",
+  "by": "claude:1e915263",
+  "at": "2026-12-25T21:57:34Z",
+  "version": 1
+}

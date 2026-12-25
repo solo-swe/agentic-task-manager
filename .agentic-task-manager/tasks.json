@@ -36166,7 +36166,7 @@
       "number": 1325,
       "name": "Shortcuts 6b: the page's keys and the hints read the keys in force",
       "type": "feature",
-      "status": "in_progress",
+      "status": "in_review",
       "description": "[The design](docs/keyboard-shortcuts-design.md) §3.8, second part of three (ATM-1324 is 6a).\n\n## Change\n\n- **The defaults on the page:** `dashboard/build/generate.ts` writes the TypeScript of `crates/atm-common/schema/shortcuts.json` (6a's one source of the default keys) beside the vocabularies'.\n- **The keys in force** are the defaults with the user's changes for this platform family. Everything that handles a key on the page reads them:\n  - ⌘1 to ⌘9 and ⌥⌘1 to ⌥⌘9: the `sidebar_entries` and `project_tabs` modifier pairs;\n  - the held-key hints, which follow the pairs;\n  - `?`, q, and a review's n, p, c, Shift+C, ], [, v, its find and its sidebars;\n  - the Keys list (`?`), which shows the keys in force.\n- A key taken away does nothing. Help keeps the defaults.\n\n## Tests\n\n- Unit tests of each handler with a changed key and with a key taken away.\n- The Keys list with a changed key.\n- The generated defaults.\n",
       "priority": "P2",
       "labels": [
@@ -36180,7 +36180,7 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-25T20:22:31Z",
-      "updated_at": "2026-12-25T21:43:55Z",
+      "updated_at": "2026-12-25T21:57:34Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -36202,7 +36202,24 @@
       "worker": {
         "who": "claude:1e915263",
         "since": "2026-12-25T21:43:55Z"
-      }
+      },
+      "commit": "e68c8e7ee66cd9e0fc6dcfea51932002b6184013",
+      "code_reviews": [
+        {
+          "id": "01a2af35-9606-7009-93a0-ae7ff2d48a50",
+          "ref": "CR-551"
+        }
+      ],
+      "review_requested_at": "2026-12-25T21:57:34Z",
+      "notes": [
+        {
+          "at": "2026-12-25T21:57:34Z",
+          "kind": "review",
+          "text": "CR-551: Shortcuts 6b: the page keys and hints read the keys in force",
+          "by": "claude:1e915263"
+        }
+      ],
+      "review_state": "waiting"
     },
     {
       "id": "01a2aede-930f-75a4-a983-e6ecc09e08c0",
