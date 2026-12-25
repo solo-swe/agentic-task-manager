@@ -1,0 +1,7 @@
+{
+  "commit": "7f1914da30f083525177c7c9ff61240bbc5a084b",
+  "note": "The keyboard shortcuts design (ATM-IN-72), one new document.\n\nTo check:\n- §1, the table of what exists today, against how you use the app.\n- §3.2, the one decision: a project's tabs on ⌥⌘ and a number, not ⇧⌘ as the inbox item asked, because macOS keeps ⇧⌘3 to ⇧⌘5 for screenshots. Say if you'd rather have ⇧⌘ with those three gaps.\n- §3.1: ⌘9 goes to the last sidebar entry, as in browsers, so the ninth Projects row is no longer ⌘9 once there are more than nine entries.\n- §5, the five implementation tasks. I'll create them once you approve.",
+  "by": "claude:1e915263",
+  "at": "2026-12-25T09:06:55Z",
+  "version": 1
+}
