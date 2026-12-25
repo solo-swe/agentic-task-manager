@@ -216,12 +216,10 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
             &root.join(atm_common::TASK_DIR),
         ));
     }
-    for key in [
-        atm_common::project_config::STORE_SYNC_INTERVAL_KEY,
-        atm_common::project_config::REVIEWS_SYNC_INTERVAL_KEY,
-    ] {
-        found.extend(atm_fs::sidedb::SyncInterval::problem(project.config(), key));
-    }
+    found.extend(project.store().config_problems());
+    found.extend(atm_review::ReviewStore::config_problems(
+        &project.review_store(),
+    ));
     warnings.extend(crate::config::config_file_warnings(
         project.environment().as_ref(),
     ));

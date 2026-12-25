@@ -42,6 +42,14 @@ pub enum SyncState {
     NeverSynced,
 }
 
+/// What a store did when asked to sync, in its own words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "outcome", content = "why", rename_all = "snake_case")]
+pub enum SyncOutcome {
+    Synced,
+    NothingToSync(&'static str),
+}
+
 /// A time as the store records it: milliseconds since 1970-01-01T00:00:00Z, finer than an [`Instant`], so that two
 /// syncs in one second are still told apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

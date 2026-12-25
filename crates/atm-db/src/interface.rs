@@ -121,14 +121,24 @@ pub trait Store {
         StatusIdSupport::Changeable
     }
 
-    /// Sync with the store's other replicas now, for a store that syncs (the items store: push its writes, pull
-    /// theirs, ADR-017 §6); nothing for one that doesn't. `atm db convert` asks it once the data is written, so the
-    /// remote has it before the files go.
+    /// Sync with the store's other replicas now; what it did, in the store's words.
     ///
     /// # Errors
     /// The sync failed (offline, the remote refused).
-    fn sync(&self) -> Result<()> {
-        Ok(())
+    fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
+        Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
+            "this store keeps nothing to sync",
+        ))
+    }
+
+    /// The paths, from the project's root, of the files this store keeps its data in, in the working tree.
+    fn data_files(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// What is wrong with the configuration keys this store reads, in `atm doctor`'s words.
+    fn config_problems(&self) -> Vec<String> {
+        Vec::new()
     }
 
     /// The to-do tasks whose dependencies in this store are all done, when the store derives them itself (the items

@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use atm_common::sync_status::SyncOutcome;
 use atm_common::{Error, Result, SprintId, TaskId};
 use atm_lib::Project;
 use atm_lib::archive::{ArchiveRequest, KeptTask, archive_finished, unarchive_tasks};
@@ -616,17 +617,17 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
 }
 
 fn convert(ctx: Context, folder: &mut WorkingFolder, to: &str) -> Result<()> {
-    let target = atm_lib::convert::StoreTarget::parse(to)?;
+    let project = folder.project_with_problems()?;
+    let target = atm_lib::convert::StoreTarget::of(to, project.runtime().stores())?;
     if ctx.dry_run {
         say!(
-            folder,
+            project,
             "[dry-run] would move this project's tasks, inbox and reviews to {}, commit it and sync",
-            target.name()
+            target.store
         );
         return Ok(());
     }
-    let project = folder.project_with_problems()?;
-    let done = atm_lib::convert::convert(project, target)?;
+    let done = atm_lib::convert::convert(project, to)?;
     if ctx.json {
         print_json(&done);
         return Ok(());
@@ -634,7 +635,7 @@ fn convert(ctx: Context, folder: &mut WorkingFolder, to: &str) -> Result<()> {
     say!(
         project,
         "Moved to {}: {} task(s), {} inbox item(s), {} review(s), {} rewrite(s).",
-        target.name(),
+        done.to.store,
         done.tasks,
         done.inbox,
         done.reviews,
@@ -646,10 +647,10 @@ fn convert(ctx: Context, folder: &mut WorkingFolder, to: &str) -> Result<()> {
     if let Some(commit) = &done.commit {
         say!(project, "Committed {}.", &commit[..commit.len().min(12)]);
     }
-    if target == atm_lib::convert::StoreTarget::JsonGit {
+    if done.archive_kept {
         say!(
             project,
-            "Every task is in tasks.json, none archived: atm db archive moves the finished ones to the archive."
+            "Every task is a working one, none archived: atm db archive moves the finished ones to the archive."
         );
     }
     if let Some(why) = &done.sync_failed {
@@ -661,13 +662,6 @@ fn convert(ctx: Context, folder: &mut WorkingFolder, to: &str) -> Result<()> {
     Ok(())
 }
 
-#[derive(serde::Serialize)]
-struct SyncAnswer {
-    carrier: atm_lib::sync::DataCarrier,
-}
-
-/// `atm sync`: the project's stores on sidedb synced with its remote now; on the task files, said that git carries
-/// them.
 pub fn sync(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     if ctx.dry_run {
         say!(
@@ -677,19 +671,22 @@ pub fn sync(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
         return Ok(());
     }
     let project = folder.project()?;
-    let carrier = atm_lib::sync::sync(project)?;
+    let report = atm_lib::sync::sync(project)?;
     if ctx.json {
-        print_json(&SyncAnswer { carrier });
+        print_json(&report);
         return Ok(());
     }
-    match carrier {
-        atm_lib::sync::DataCarrier::Sidedb => say!(project, "Synced with the remote."),
-        atm_lib::sync::DataCarrier::Git => say!(
-            project,
-            "Nothing to sync: this project's data is in its files, which git pushes and pulls."
-        ),
+    for (what, outcome) in [("Tasks", report.tasks), ("Reviews", report.reviews)] {
+        say!(project, "{}", sync_line(what, outcome));
     }
     Ok(())
+}
+
+fn sync_line(what: &str, outcome: SyncOutcome) -> String {
+    match outcome {
+        SyncOutcome::Synced => format!("{what}: synced with the remote."),
+        SyncOutcome::NothingToSync(why) => format!("{what}: nothing to sync, {why}."),
+    }
 }
 
 #[cfg(test)]

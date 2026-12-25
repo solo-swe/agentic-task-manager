@@ -26,7 +26,7 @@ pub mod open;
 pub mod records;
 pub mod rounds;
 pub mod rules;
-pub mod sidedb;
+mod sidedb;
 pub mod store;
 pub mod waiting;
 pub mod wire;

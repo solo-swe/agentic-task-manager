@@ -2416,12 +2416,12 @@ export class TasksServer {
    * without a status and a test sets them here; atm's own reading and choice are tested by atm-lib and the CLI suite */
   reviewStatuses: Record<string, string> = {};
 
-  private sidedb = false;
+  private archiveKept = true;
 
-  /** Answer for the default project as atm does for one on sidedb: no archive kept, whatever its meta says. Its
-   * worktrees are set with `worktrees`, every copy without tasks of its own, as on sidedb they are the one database */
-  onSidedb() {
-    this.sidedb = true;
+  /** Answer for the default project as atm does for a store that keeps no archive: `archive: 'not_needed'` and no
+   * archived tasks, whatever its meta says */
+  archiveNotNeeded() {
+    this.archiveKept = false;
     return this;
   }
 
@@ -2577,7 +2577,7 @@ export class TasksServer {
   listRequests: string[] = [];
 
   private archivedViews(body: string): string | null {
-    return this.archiveBody !== null && !this.sidedb ? asTaskViews(body, this.archiveBody, true) : null;
+    return this.archiveBody !== null && this.archiveKept ? asTaskViews(body, this.archiveBody, true) : null;
   }
 
   private syncAnswer(project: string): string {
@@ -2586,7 +2586,7 @@ export class TasksServer {
 
   private servedViews(text: string): string {
     const reviewed = this.withWorktreeCopies(this.withCommitLocations(this.withReviewStatuses(text)));
-    if (!this.sidedb) return reviewed;
+    if (this.archiveKept) return reviewed;
     return JSON.stringify({ ...(JSON.parse(reviewed) as Record<string, unknown>), archive: 'not_needed' });
   }
 

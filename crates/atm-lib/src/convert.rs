@@ -1,103 +1,80 @@
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
-use atm_common::inbox::{INBOX_ARCHIVE_FILE, INBOX_FILE};
 use atm_common::project_config::{REVIEWS_KEY, STORE_KEY};
 use atm_common::review::ReviewRef;
-use atm_common::{
-    ARCHIVE_FILE, Collection, Error, ProjectConfig, ProjectPath, ProjectRecord, Result, TASK_DIR,
-    TASKS_FILE, Task,
-};
-use atm_db::{JsonGitStore, SidedbStore, Store};
-use atm_review::folder::REVIEWS_DIR;
-use atm_review::open::ReviewStoreKind;
+use atm_common::sync_status::SyncOutcome;
+use atm_common::{Collection, Error, ProjectConfig, ProjectPath, ProjectRecord, Result, Task};
+use atm_db::{ArchiveSupport, Store, StoreRegistry};
+use atm_review::open::{DEFAULT_REVIEW_STORE, review_store_key, review_store_keys};
 use atm_review::store::UnreadableReview;
 use atm_review::{ReviewFilter, ReviewStore, RewriteRecording};
 
 use crate::project::Project;
 
-/// The store a project's data moves to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum StoreTarget {
-    /// The items store (`sidedb`), its reviews in a database of its own (ADR-017).
-    Sidedb,
-    /// The task files (`json-git`), its reviews in the task folder's `reviews/`.
-    JsonGit,
-}
-
-impl StoreTarget {
-    /// The target `name` says: its store's key.
-    ///
-    /// # Errors
-    /// `Invalid` for a name that isn't one, naming those that are.
-    pub fn parse(name: &str) -> Result<Self> {
-        match name {
-            n if n == SidedbStore::KEY => Ok(Self::Sidedb),
-            n if n == JsonGitStore::KEY => Ok(Self::JsonGit),
-            _ => Err(Error::Invalid(format!(
-                "--to {}: atm converts to {} or {}",
-                atm_common::quote::quoted(name),
-                SidedbStore::KEY,
-                JsonGitStore::KEY
-            ))),
-        }
-    }
-
-    /// Its store's key, as a project's configuration names it.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Sidedb => SidedbStore::KEY,
-            Self::JsonGit => JsonGitStore::KEY,
-        }
-    }
-
-    /// The review store that goes with it.
-    #[must_use]
-    pub fn reviews(self) -> ReviewStoreKind {
-        match self {
-            Self::Sidedb => ReviewStoreKind::Sidedb,
-            Self::JsonGit => ReviewStoreKind::Folder,
-        }
-    }
-
-    fn configured(self, config: &ProjectConfig) -> ProjectConfig {
-        config
-            .clone()
-            .with(STORE_KEY, self.name())
-            .with(REVIEWS_KEY, self.reviews().name())
-    }
-}
+type SharedReviewStore = Arc<Mutex<dyn ReviewStore + Send>>;
 
 /// How the data carried meets what the target holds already.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Carrying {
-    /// The source is the truth: the target ends holding exactly its items (a project moved from one store to the
-    /// other; an items store kept from an earlier move holds older data).
+    /// The source is the truth: the target ends holding exactly its items.
     Replace,
-    /// What the target hasn't, or holds an older version of, is taken from the source, and the rest stays (a clone's
-    /// files left from before the move, carried over once).
+    /// What the target hasn't, or holds an older version of, is taken from the source, and the rest stays.
     Merge,
+}
+
+/// The stores a project's data moves to: a task store and the review store that goes with it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct StoreTarget {
+    pub store: String,
+    pub reviews: String,
+}
+
+impl StoreTarget {
+    /// The target `--to <key>` names among `tasks`' keys: the review store of the same key when there is one, the
+    /// default review store otherwise.
+    ///
+    /// # Errors
+    /// `Invalid` for a key no task store has, naming those that do.
+    pub fn of(key: &str, tasks: &StoreRegistry) -> Result<Self> {
+        if !tasks.keys().any(|known| known == key) {
+            return Err(Error::Invalid(format!(
+                "--to {}: atm converts to {}",
+                atm_common::quote::quoted(key),
+                tasks.keys().collect::<Vec<_>>().join(" or ")
+            )));
+        }
+        let reviews = review_store_keys()
+            .into_iter()
+            .find(|known| *known == key)
+            .unwrap_or(DEFAULT_REVIEW_STORE);
+        Ok(Self {
+            store: key.to_owned(),
+            reviews: reviews.to_owned(),
+        })
+    }
+
+    fn configured(&self, config: &ProjectConfig) -> ProjectConfig {
+        config
+            .clone()
+            .with(STORE_KEY, &self.store)
+            .with(REVIEWS_KEY, &self.reviews)
+    }
 }
 
 /// What `atm db convert` did.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Conversion {
-    /// The store the data is on now.
     pub to: StoreTarget,
-    /// The tasks carried, and the inbox's items.
     pub tasks: usize,
     pub inbox: usize,
-    /// The reviews carried, and the rewrites recorded.
     pub reviews: usize,
     pub rewrites: usize,
-    /// The files it removed from the working tree, from the project's root.
     pub removed: Vec<String>,
-    /// The commit that records it.
     pub commit: Option<String>,
-    /// Why the stores couldn't sync, when they couldn't: the data is kept, and goes at their next sync.
     pub sync_failed: Option<String>,
+    pub archive_kept: bool,
 }
 
 /// Every item `store` holds, of each collection, its archive's too, in one record with its settings.
@@ -139,11 +116,9 @@ pub fn carry_tasks(
     carrying: Carrying,
 ) -> Result<(usize, usize)> {
     if !target.exists() {
-        let _t = atm_common::timings::phase("convert: the target created");
         target.create(&record.with_tasks(Vec::new()))?;
     }
     let mut written = Vec::new();
-    let _t = atm_common::timings::phase("convert: the tasks changed into the target");
     target.change(&mut |work| {
         let tasks = match carrying {
             Carrying::Replace => record.tasks().to_vec(),
@@ -211,26 +186,64 @@ pub fn refuse_unreadable(unreadable: &[UnreadableReview]) -> Result<()> {
     }
 }
 
-fn store_files(root: &Path) -> Vec<String> {
-    [
-        TASKS_FILE,
-        ARCHIVE_FILE,
-        INBOX_FILE,
-        INBOX_ARCHIVE_FILE,
-        REVIEWS_DIR,
-    ]
-    .iter()
-    .map(|name| format!("{TASK_DIR}/{name}"))
-    .filter(|path| std::fs::symlink_metadata(root.join(path)).is_ok())
-    .collect()
+fn present(root: &Path, paths: Vec<String>) -> Vec<String> {
+    paths
+        .into_iter()
+        .filter(|path| std::fs::symlink_metadata(root.join(path)).is_ok())
+        .collect()
 }
 
-/// `atm db convert --to <to>`: `project`'s data moved to `to`'s stores (or, on them already, a task file left from
-/// before the move carried over), its configuration naming them, the old stores' files removed, one commit made.
+struct Source {
+    config: ProjectConfig,
+    carrying: Carrying,
+}
+
+fn left_over_source(
+    project: &Project,
+    root: &Path,
+    target: &StoreTarget,
+    open_reviews: &dyn Fn(&ProjectConfig) -> Result<SharedReviewStore>,
+) -> Option<Source> {
+    let config = target.configured(project.config());
+    let stores = project.runtime().stores();
+    let tasks = stores
+        .keys()
+        .filter(|key| *key != target.store)
+        .find(|key| {
+            stores
+                .open_store(key, &config.clone().with(STORE_KEY, key))
+                .is_ok_and(|store| !present(root, store.data_files()).is_empty())
+        });
+    let reviews = review_store_keys()
+        .into_iter()
+        .filter(|key| *key != target.reviews)
+        .find(|key| {
+            open_reviews(&config.clone().with(REVIEWS_KEY, key))
+                .is_ok_and(|store| !present(root, store.data_files()).is_empty())
+        });
+    if tasks.is_none() && reviews.is_none() {
+        return None;
+    }
+    let mut source = config;
+    if let Some(key) = tasks {
+        source = source.with(STORE_KEY, key);
+    }
+    if let Some(key) = reviews {
+        source = source.with(REVIEWS_KEY, key);
+    }
+    Some(Source {
+        config: source,
+        carrying: Carrying::Merge,
+    })
+}
+
+/// `atm db convert --to <key>`: `project`'s data moved to the stores `key` names (or, on them already, what another
+/// store left in the working tree carried over), its configuration naming them, the old stores' files removed, one
+/// commit made.
 ///
 /// # Errors
-/// A project not in git, or on `to` already with nothing left over; what a store refuses; the commit.
-pub fn convert(project: &Project, to: StoreTarget) -> Result<Conversion> {
+/// A project not in git, or on the target already with nothing left over; what a store refuses; the commit.
+pub fn convert(project: &Project, key: &str) -> Result<Conversion> {
     let root = project
         .root()
         .ok_or_else(|| Error::Invalid("atm db convert works on a project in a folder".into()))?
@@ -238,89 +251,78 @@ pub fn convert(project: &Project, to: StoreTarget) -> Result<Conversion> {
     let vcs = project
         .vcs()
         .ok_or_else(|| Error::Invalid("atm db convert works on a project in git".into()))?;
-    let config = project.config().clone();
-    let on_target = crate::stores::store_key(&config) == to.name()
-        && ReviewStoreKind::of(&config)? == to.reviews();
-    let left_over = root.join(TASK_DIR).join(TASKS_FILE).is_file();
-    let (carrying, source_config) = match (on_target, to, left_over) {
-        (false, _, _) => (Carrying::Replace, config.clone()),
-        (true, StoreTarget::Sidedb, true) => {
-            (Carrying::Merge, StoreTarget::JsonGit.configured(&config))
-        }
-        (true, _, _) => {
-            return Err(Error::Invalid(format!(
-                "this project's data is on {} already",
-                to.name()
-            )));
-        }
-    };
-    let target_config = to.configured(&config);
     let runtime = project.runtime();
-    let open_reviews = |config: &ProjectConfig| {
-        atm_review::open::open(
-            config,
-            std::sync::Arc::clone(runtime.clock()),
-            runtime.git().clone(),
-        )
-    };
-    let timed = atm_common::timings::phase;
-    let source_reviews = open_reviews(&source_config)?;
-    {
-        let _t = timed("convert: the source's reviews checked");
-        refuse_unreadable(&source_reviews.unreadable()?)?;
-    }
     let stores = runtime.stores();
-    let record = {
-        let _t = timed("convert: the source's tasks read");
-        let source = stores.open_store(crate::stores::store_key(&source_config), &source_config)?;
-        everything(&*source)?
+    let target = StoreTarget::of(key, stores)?;
+    let config = project.config().clone();
+    let open_reviews = |config: &ProjectConfig| {
+        atm_review::open::open(config, Arc::clone(runtime.clock()), runtime.git().clone())
     };
-    let mut target = stores.open_store(to.name(), &target_config)?;
-    let (tasks, inbox) = {
-        let _t = timed("convert: the tasks written to the target");
-        carry_tasks(&record, &mut *target, carrying)?
+    let on_target = crate::stores::store_key(&config) == target.store
+        && review_store_key(&config)? == target.reviews;
+    let source = if on_target {
+        left_over_source(project, &root, &target, &open_reviews).ok_or_else(|| {
+            Error::Invalid(format!(
+                "this project's data is on {} already",
+                target.store
+            ))
+        })?
+    } else {
+        Source {
+            config: config.clone(),
+            carrying: Carrying::Replace,
+        }
     };
+    let source_reviews = open_reviews(&source.config)?;
+    refuse_unreadable(&source_reviews.unreadable()?)?;
+    let source_store =
+        stores.open_store(crate::stores::store_key(&source.config), &source.config)?;
+    let record = everything(&*source_store)?;
+    let source_files = source_store.data_files();
+    drop(source_store);
+    let target_config = target.configured(&config);
+    let mut target_store = stores.open_store(&target.store, &target_config)?;
+    let (tasks, inbox) = carry_tasks(&record, &mut *target_store, source.carrying)?;
     let mut target_reviews = open_reviews(&target_config)?;
-    let (reviews, rewrites) = {
-        let _t = timed("convert: the reviews carried");
-        carry_reviews(&source_reviews, &mut target_reviews, carrying)?
-    };
+    let (reviews, rewrites) = carry_reviews(&source_reviews, &mut target_reviews, source.carrying)?;
     let config_changed = atm_db::open::write_config_values(
         &root,
-        &[(STORE_KEY, to.name()), (REVIEWS_KEY, to.reviews().name())],
+        &[(STORE_KEY, &target.store), (REVIEWS_KEY, &target.reviews)],
     )?;
-    let sync_failed = {
-        let _t = timed("convert: the target synced");
-        target
-            .sync()
-            .and_then(|()| target_reviews.sync())
-            .err()
-            .map(|e| e.to_string())
-    };
+    let sync_failed = sync_both(&*target_store, &target_reviews);
+    let target_files = present(
+        &root,
+        [target_store.data_files(), target_reviews.data_files()].concat(),
+    );
+    let old_files: Vec<String> = [source_files, source_reviews.data_files()]
+        .concat()
+        .into_iter()
+        .filter(|path| !target_files.contains(path))
+        .collect();
+    let (removed_tracked, removed) = remove_files(&root, &vcs, present(&root, old_files))?;
     let mut paths = Vec::new();
     if config_changed {
-        paths.push(format!("{TASK_DIR}/{}", atm_db::open::CONFIG_FILE));
+        paths.push(format!(
+            "{}/{}",
+            atm_common::TASK_DIR,
+            atm_db::open::CONFIG_FILE
+        ));
     }
-    let mut removed = Vec::new();
-    if to == StoreTarget::Sidedb {
-        let (tracked, gone) = remove_store_files(&root, &vcs)?;
-        paths.extend(tracked);
-        removed = gone;
-    } else {
-        paths.extend(store_files(&root));
-    }
+    paths.extend(removed_tracked);
+    paths.extend(target_files);
     let paths: Vec<ProjectPath> = paths
         .iter()
         .map(|p| ProjectPath::parse(p))
         .collect::<Result<_>>()?;
-    let message = format!("chore: atm db convert --to {}", to.name());
+    let message = format!("chore: atm db convert --to {}", target.store);
     let commit = if paths.is_empty() {
         None
     } else {
         Some(vcs.commit(&paths, &message)?.to_string())
     };
+    let archive_kept = matches!(target_store.archive_support(), ArchiveSupport::Kept);
     Ok(Conversion {
-        to,
+        to: target,
         tasks,
         inbox,
         reviews,
@@ -328,13 +330,26 @@ pub fn convert(project: &Project, to: StoreTarget) -> Result<Conversion> {
         removed,
         commit,
         sync_failed,
+        archive_kept,
     })
 }
 
-fn remove_store_files(root: &Path, vcs: &atm_vcs::Vcs) -> Result<(Vec<String>, Vec<String>)> {
+fn sync_both(tasks: &dyn Store, reviews: &SharedReviewStore) -> Option<String> {
+    let outcome = tasks.sync().and_then(|_| reviews.sync());
+    match outcome {
+        Ok(SyncOutcome::Synced | SyncOutcome::NothingToSync(_)) => None,
+        Err(e) => Some(e.to_string()),
+    }
+}
+
+fn remove_files(
+    root: &Path,
+    vcs: &atm_vcs::Vcs,
+    paths: Vec<String>,
+) -> Result<(Vec<String>, Vec<String>)> {
     let mut tracked = Vec::new();
     let mut removed = Vec::new();
-    for path in store_files(root) {
+    for path in paths {
         let was_tracked = vcs.tracked(&ProjectPath::parse(&path)?) == Some(true);
         let full = root.join(&path);
         let gone = if full.is_dir() {

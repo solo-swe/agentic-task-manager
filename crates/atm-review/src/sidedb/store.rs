@@ -144,6 +144,7 @@ pub struct SidedbReviewStore<R: Repository<Database = LoroSqliteDatabase>> {
     clock: Arc<dyn Clock>,
     author: Option<Author>,
     interval: Option<SyncInterval>,
+    config_problems: Vec<String>,
     db: OnceLock<LoroSqliteDatabase>,
     first_sync: Once,
     snapshot: Mutex<ItemSnapshot>,
@@ -167,8 +168,12 @@ impl SidedbReviewStore<GitRepository> {
         let lock_dir = reviews_folder(&root.join(TASK_DIR))?;
         let repo = GitRepository::open(&RepositoryOptions::new(&root)).map_err(|e| failed(&e))?;
         let database = DatabaseName::or(config.get(REVIEWS_DATABASE_KEY), DEFAULT_DATABASE);
-        Ok(Self::of(repo, database, Some(lock_dir), clock)
-            .syncing_every(SyncInterval::of(config, REVIEWS_SYNC_INTERVAL_KEY)))
+        let mut store = Self::of(repo, database, Some(lock_dir), clock)
+            .syncing_every(SyncInterval::of(config, REVIEWS_SYNC_INTERVAL_KEY));
+        store.config_problems = SyncInterval::problem(config, REVIEWS_SYNC_INTERVAL_KEY)
+            .into_iter()
+            .collect();
+        Ok(store)
     }
 }
 
@@ -197,6 +202,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
             clock,
             author: None,
             interval: None,
+            config_problems: Vec::new(),
             db: OnceLock::new(),
             first_sync: Once::new(),
             snapshot: Mutex::new(ItemSnapshot::default()),
@@ -211,6 +217,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
     }
 
     /// Each change sidedb records is by `author`, by name: the handle is opened again as that author.
+    #[cfg(test)]
     pub fn write_as(&mut self, author: &Actor) {
         self.author = Some(Author::new(author.to_string()));
         self.db = OnceLock::new();
@@ -390,12 +397,18 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
         self.import(record.review)
     }
 
-    fn sync(&self) -> Result<()> {
+    fn config_problems(&self) -> Vec<String> {
+        self.config_problems.clone()
+    }
+
+    fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
         let Some(db) = self.db() else {
-            return Ok(());
+            return Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
+                "the review store holds no reviews yet",
+            ));
         };
         db.sync_with(&SyncOptions::new().now())
-            .map(|_| ())
+            .map(|_| atm_common::sync_status::SyncOutcome::Synced)
             .map_err(|e| failed(&e))
     }
 

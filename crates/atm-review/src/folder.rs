@@ -670,6 +670,16 @@ impl ReviewStore for FileStore {
         FileStore::problems(self)
     }
 
+    fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
+        Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
+            "its review folders go with the project's git pushes and pulls",
+        ))
+    }
+
+    fn data_files(&self) -> Vec<String> {
+        vec![format!("{}/{REVIEWS_DIR}", atm_common::TASK_DIR)]
+    }
+
     fn unreadable(&self) -> Result<Vec<UnreadableReview>> {
         FileStore::unreadable(self)
     }

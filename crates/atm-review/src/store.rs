@@ -347,13 +347,24 @@ pub trait ReviewStore {
     /// It can't be written.
     fn import(&mut self, review: ReviewModel) -> Result<ReviewModel>;
 
-    /// Sync with the store's other replicas now, for a store that syncs (the sidedb store); nothing for one that
-    /// doesn't. `atm db convert` asks it once the reviews are written.
+    /// Sync with the store's other replicas now; what it did, in the store's words.
     ///
     /// # Errors
     /// The sync failed (offline, the remote refused).
-    fn sync(&self) -> Result<()> {
-        Ok(())
+    fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
+        Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
+            "this review store keeps nothing to sync",
+        ))
+    }
+
+    /// The paths, from the project's root, of the files and folders this store keeps reviews in, in the working tree.
+    fn data_files(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// What is wrong with the configuration keys this store reads, in `atm doctor`'s words.
+    fn config_problems(&self) -> Vec<String> {
+        Vec::new()
     }
 
     /// Record a history rewrite beside the reviews (ADR-018 §4.6, §7), by its name: one of that name already there is

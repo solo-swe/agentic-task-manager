@@ -1993,13 +1993,13 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#settings-about')).toBeVisible();
   });
 
-  test('the status bar has the sync line of a project on sidedb (ATM-1215), from the app’s command', async ({
+  test('the status bar has the sync line of a project with a sync status (ATM-1215), from the app’s command', async ({
     page,
     tasksServer,
   }) => {
     await tasksServer.asApp();
     tasksServer.use('standard');
-    tasksServer.onSidedb().syncing({
+    tasksServer.syncing({
       state: 'offline',
       last_success: null,
       last_failure: { at: new Date().toISOString(), message: 'could not reach the remote' },

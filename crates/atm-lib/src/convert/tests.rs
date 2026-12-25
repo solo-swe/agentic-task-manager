@@ -1,14 +1,15 @@
-use atm_common::{Actor, Collection, ObjectId, ProjectRecord, Task};
-use atm_db::{MemoryStore, Store};
+use atm_common::{Actor, Collection, ObjectId, ProjectConfig, ProjectRecord, Task};
+use atm_db::{MemoryStore, Store, StoreRegistry};
 use atm_review::memory::MemoryStore as Reviews;
+use atm_review::open::DEFAULT_REVIEW_STORE;
 use atm_review::records::new_live_review;
 use atm_review::store::UnreadableReview;
 use atm_review::{ReviewFilter, ReviewStore};
 use serde_json::{Map, Value, json};
 
 use super::{
-    Carrying, StoreTarget, carry_reviews, carry_tasks, everything, merged, refuse_unreadable,
-    store_files,
+    Carrying, StoreTarget, carry_reviews, carry_tasks, everything, merged, present,
+    refuse_unreadable,
 };
 
 fn task(id: u8, name: &str, updated: &str) -> Task {
@@ -49,48 +50,55 @@ fn record(tasks: Vec<Task>) -> ProjectRecord {
     store(tasks, Vec::new()).record().unwrap().clone()
 }
 
+fn registry(keys: &[&str]) -> StoreRegistry {
+    let mut registry = StoreRegistry::default();
+    for key in keys {
+        registry.register(
+            key,
+            std::sync::Arc::new(|_: &ProjectConfig| {
+                Err(atm_common::Error::Invalid("not opened".into()))
+            }),
+        );
+    }
+    registry
+}
+
 #[test]
-fn a_target_is_named_by_its_stores_key() {
-    assert_eq!(StoreTarget::parse("sidedb").unwrap(), StoreTarget::Sidedb);
+fn a_target_is_a_task_stores_key_with_the_review_store_of_that_key_or_the_default() {
+    let review_keys = atm_review::open::review_store_keys();
+    let shared = review_keys[review_keys.len() - 1];
+    let tasks = registry(&["items", shared]);
+    let items = StoreTarget::of("items", &tasks).unwrap();
     assert_eq!(
-        StoreTarget::parse("json-git").unwrap(),
-        StoreTarget::JsonGit
+        (items.store.as_str(), items.reviews.as_str()),
+        ("items", DEFAULT_REVIEW_STORE)
     );
-    let refused = StoreTarget::parse("cloud").unwrap_err().to_string();
-    assert!(refused.contains("sidedb or json-git"), "{refused}");
-    assert_eq!(StoreTarget::Sidedb.reviews().name(), "sidedb");
-    assert_eq!(StoreTarget::JsonGit.reviews().name(), "folder");
+    assert_eq!(StoreTarget::of(shared, &tasks).unwrap().reviews, shared);
+    let refused = StoreTarget::of("cloud", &tasks).unwrap_err().to_string();
+    assert!(refused.contains("atm converts to items or"), "{refused}");
 }
 
 #[test]
-fn a_target_configured_names_its_store_and_reviews_keeping_the_other_keys() {
-    let config = atm_common::ProjectConfig::default()
+fn a_target_configured_names_its_stores_keeping_the_other_keys() {
+    let config = ProjectConfig::default()
         .with("vcs", "git")
-        .with("store", "json-git");
-    for target in [StoreTarget::Sidedb, StoreTarget::JsonGit] {
-        let configured = target.configured(&config);
-        assert_eq!(configured.get("store"), Some(target.name()));
-        assert_eq!(configured.get("reviews"), Some(target.reviews().name()));
-        assert_eq!(configured.get("vcs"), Some("git"));
-    }
+        .with("store", "files");
+    let target = StoreTarget::of("items", &registry(&["items"])).unwrap();
+    let configured = target.configured(&config);
+    assert_eq!(configured.get("store"), Some("items"));
+    assert_eq!(configured.get("reviews"), Some(DEFAULT_REVIEW_STORE));
+    assert_eq!(configured.get("vcs"), Some("git"));
 }
 
 #[test]
-fn the_store_files_are_those_of_the_fixed_list_the_task_folder_has() {
+fn only_the_data_files_the_working_tree_has_are_present() {
     let dir = atm_common::test_dir::TestDir::new();
-    assert_eq!(store_files(dir.path()), Vec::<String>::new());
-    let folder = dir.path().join(".agentic-task-manager");
-    std::fs::create_dir_all(folder.join("reviews")).unwrap();
-    for file in ["tasks.json", "inbox-archive.json", "notes.md"] {
-        std::fs::write(folder.join(file), "{}").unwrap();
-    }
+    std::fs::create_dir_all(dir.path().join("data/folder")).unwrap();
+    std::fs::write(dir.path().join("data/one.json"), "{}").unwrap();
+    let paths = ["data/one.json", "data/two.json", "data/folder"].map(String::from);
     assert_eq!(
-        store_files(dir.path()),
-        [
-            ".agentic-task-manager/tasks.json",
-            ".agentic-task-manager/inbox-archive.json",
-            ".agentic-task-manager/reviews"
-        ]
+        present(dir.path(), paths.to_vec()),
+        ["data/one.json", "data/folder"]
     );
 }
 

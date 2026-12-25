@@ -25,6 +25,7 @@ describe('security invariants (docs/security-architecture.md)', () => {
     expect(offending).toEqual([]);
   });
 
+  // ast-grep-ignore: sidedb-stays-in-its-module-typescript
   it('the sidedb stores write no item text into a commit message: atm gives sidedb none (ATM-1089)', () => {
     const isTest = (file: string) => /(^|\/)(tests|integration_tests)(\.rs|\/)/.test(file.replaceAll('\\', '/'));
     const sources = filesIn('crates', '.rs').filter((file) => !isTest(file) && /SyncOptions/.test(read(file)));

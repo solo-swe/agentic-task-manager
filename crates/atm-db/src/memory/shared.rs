@@ -158,6 +158,10 @@ impl Store for MemoryStoreOpening {
         self.snapshot.clashes()
     }
 
+    fn config_problems(&self) -> Vec<String> {
+        self.snapshot.config_problems()
+    }
+
     fn task_history(
         &self,
         id: &atm_common::TaskId,

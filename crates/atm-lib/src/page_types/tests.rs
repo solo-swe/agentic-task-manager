@@ -18,7 +18,9 @@ fn code_without_comments(text: &str) -> String {
     let mut rest = text;
     while let Some(at) = rest.find("/*") {
         code.push_str(&rest[..at]);
-        rest = rest[at..].find("*/").map_or("", |end| &rest[at + end + 2..]);
+        rest = rest[at..]
+            .find("*/")
+            .map_or("", |end| &rest[at + end + 2..]);
     }
     code.push_str(rest);
     code.lines()

@@ -221,8 +221,16 @@ impl Store for StoreView {
         self.base().status_ids()
     }
 
-    fn sync(&self) -> Result<()> {
+    fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
         self.base().sync()
+    }
+
+    fn data_files(&self) -> Vec<String> {
+        self.base().data_files()
+    }
+
+    fn config_problems(&self) -> Vec<String> {
+        self.base().config_problems()
     }
 
     fn ready_tasks(&self) -> Option<Result<Vec<TaskId>>> {

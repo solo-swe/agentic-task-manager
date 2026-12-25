@@ -127,9 +127,17 @@ macro_rules! held_store {
                 let $this = self;
                 $get_mut.import(review)
             }
-            fn sync(&self) -> Result<()> {
+            fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
                 let $this = self;
                 $get.sync()
+            }
+            fn data_files(&self) -> Vec<String> {
+                let $this = self;
+                $get.data_files()
+            }
+            fn config_problems(&self) -> Vec<String> {
+                let $this = self;
+                $get.config_problems()
             }
             fn record_rewrite(
                 &mut self,

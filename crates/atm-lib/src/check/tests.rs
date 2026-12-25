@@ -358,31 +358,27 @@ fn an_inbox_atm_cant_read_is_an_error() {
 }
 
 #[test]
-fn a_sync_interval_atm_cant_use_is_an_error() {
-    let dir = atm_common::test_dir::TestDir::new();
-    dir.with_file(
-        &format!("{}/tasks.json", atm_common::TASK_DIR),
-        r#"{"meta": {}, "tasks": []}"#,
-    );
-    let config = format!("{}/config", atm_common::TASK_DIR);
-    let errors = |text: &str| {
-        dir.with_file(&config, text);
-        let project = crate::runtime::MemoryRuntime::default()
-            .with_state_dir(dir.path())
-            .runtime()
-            .open_project(&atm_common::ProjectAddress::of_folder(dir.path()))
-            .unwrap();
+fn what_each_store_finds_wrong_in_its_configuration_is_an_error() {
+    let errors = |tasks: &[&str], reviews: &[&str]| {
+        let owned = |found: &[&str]| found.iter().map(ToString::to_string).collect();
+        let store = atm_db::MemoryStore::new(Vec::new(), Vec::new(), &Map::new())
+            .unwrap()
+            .with_config_problems(owned(tasks));
+        let review_store =
+            atm_review::memory::MemoryStore::new().with_config_problems(owned(reviews));
+        let project = crate::runtime::MemoryRuntime::of(store)
+            .with_reviews(
+                "p1",
+                std::sync::Arc::new(std::sync::Mutex::new(review_store)),
+            )
+            .open("p1");
         check_project(&project, false).unwrap().errors
     };
-    for key in ["store.sync_interval", "reviews.sync_interval"] {
-        for bad in ["soon", "0", "-5", "1.5"] {
-            let found = errors(&format!("{key} = {bad}\n"));
-            assert_eq!(found.len(), 1, "{bad}: {found:?}");
-            assert!(found[0].starts_with(&format!("{key}: ")), "{found:?}");
-        }
-        assert_eq!(errors(&format!("{key} = 300\n")), Vec::<String>::new());
-    }
-    assert_eq!(errors("store = json-git\n"), Vec::<String>::new());
+    assert_eq!(errors(&[], &[]), Vec::<String>::new());
+    assert_eq!(
+        errors(&["store.x: not a number"], &["reviews.x: not a number"]),
+        ["store.x: not a number", "reviews.x: not a number"]
+    );
 }
 
 #[test]

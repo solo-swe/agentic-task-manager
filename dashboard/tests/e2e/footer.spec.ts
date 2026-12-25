@@ -41,15 +41,13 @@ test.describe('Footer', () => {
     }
   });
 
-  test('the sync line (ATM-1215): none for files; on sidedb synced and how long ago, offline and why, changes waiting', async ({
+  test('the sync line (ATM-1215): none without a sync status; synced and how long ago, offline and why, changes waiting', async ({
     page,
     tasksServer,
   }) => {
     await expect(page.locator('#sync-line')).toHaveCount(0);
     const fiveMinutesAgo = new Date(Date.now() - 5 * 60_000).toISOString();
-    tasksServer
-      .onSidedb()
-      .syncing({ state: 'synced', last_success: fiveMinutesAgo, last_failure: null, writes: 'empty' });
+    tasksServer.syncing({ state: 'synced', last_success: fiveMinutesAgo, last_failure: null, writes: 'empty' });
     await page.reload();
     const line = page.locator('#site-footer #sync-line');
     await expect(line).toHaveText('Synced 5 m ago');
@@ -70,7 +68,7 @@ test.describe('Footer', () => {
   test('the sync line goes offline and back as atm tells of it', async ({ page, tasksServer }) => {
     const fiveMinutesAgo = new Date(Date.now() - 5 * 60_000).toISOString();
     const synced = { state: 'synced', last_success: fiveMinutesAgo, last_failure: null, writes: 'empty' } as const;
-    tasksServer.onSidedb().syncing(synced);
+    tasksServer.syncing(synced);
     await page.reload();
     const line = page.locator('#site-footer #sync-line');
     await expect(line).toHaveText('Synced 5 m ago');

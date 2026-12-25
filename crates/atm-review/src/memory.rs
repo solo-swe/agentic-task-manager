@@ -27,6 +27,7 @@ pub struct MemoryStore {
     next_listener: AtomicU64,
     clock: Arc<dyn Clock>,
     changes: u64,
+    config_problems: Vec<String>,
 }
 
 impl Default for MemoryStore {
@@ -38,6 +39,7 @@ impl Default for MemoryStore {
             next_listener: AtomicU64::new(0),
             clock: Arc::new(FixedClock::at(Instant::EPOCH)),
             changes: 0,
+            config_problems: Vec::new(),
         }
     }
 }
@@ -79,6 +81,13 @@ impl MemoryStore {
     #[must_use]
     pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.clock = clock;
+        self
+    }
+
+    /// The same store, finding these problems in the project's configuration of it.
+    #[must_use]
+    pub fn with_config_problems(mut self, problems: Vec<String>) -> Self {
+        self.config_problems = problems;
         self
     }
 
@@ -140,6 +149,10 @@ impl MemoryStore {
 }
 
 impl ReviewStore for MemoryStore {
+    fn config_problems(&self) -> Vec<String> {
+        self.config_problems.clone()
+    }
+
     fn list(&self, filter: &ReviewFilter) -> Result<Vec<ReviewModel>> {
         Ok(crate::store::newest_first(
             filter,

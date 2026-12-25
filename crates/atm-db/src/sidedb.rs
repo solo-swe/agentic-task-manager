@@ -158,6 +158,7 @@ pub struct SidedbStore<R: Repository<Database = LoroSqliteDatabase>> {
     root: Option<PathBuf>,
     author: Option<Author>,
     interval: Option<SyncInterval>,
+    config_problems: Vec<String>,
     db: OnceCell<Option<LoroSqliteDatabase>>,
     loaded: OnceCell<Result<ItemSnapshot>>,
 }
@@ -189,8 +190,21 @@ impl SidedbStore<GitRepository> {
         let repo = GitRepository::open(&RepositoryOptions::new(&root)).map_err(|e| failed(&e))?;
         let database = DatabaseName::or(config.get(STORE_DATABASE_KEY), DEFAULT_DATABASE);
         let interval = SyncInterval::of(config, STORE_SYNC_INTERVAL_KEY);
-        Ok(Self::of(repo, database, Some(root)).syncing_every(interval))
+        let mut store = Self::of(repo, database, Some(root)).syncing_every(interval);
+        store.config_problems = SyncInterval::problem(config, STORE_SYNC_INTERVAL_KEY)
+            .into_iter()
+            .collect();
+        Ok(store)
     }
+}
+
+pub(crate) fn register(registry: &mut crate::StoreRegistry) {
+    registry.register(
+        SidedbStore::KEY,
+        std::sync::Arc::new(|config: &ProjectConfig| {
+            Ok(Box::new(SidedbStore::open(config)?) as Box<dyn Store>)
+        }),
+    );
 }
 
 impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
@@ -203,6 +217,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             root,
             author: None,
             interval: None,
+            config_problems: Vec::new(),
             db: OnceCell::new(),
             loaded: OnceCell::new(),
         }
@@ -576,12 +591,18 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         )
     }
 
-    fn sync(&self) -> Result<()> {
+    fn config_problems(&self) -> Vec<String> {
+        self.config_problems.clone()
+    }
+
+    fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
         let Some(db) = self.db() else {
-            return Ok(());
+            return Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
+                "the store holds no data yet",
+            ));
         };
         db.sync_with(&sidedb::SyncOptions::new().now())
-            .map(|_| ())
+            .map(|_| atm_common::sync_status::SyncOutcome::Synced)
             .map_err(|e| failed(&e))
     }
 

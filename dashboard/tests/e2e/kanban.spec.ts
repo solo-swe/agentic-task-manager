@@ -93,11 +93,11 @@ test.describe('Kanban board', () => {
     await expect(column(page, 'todo').locator('.kanban-card[data-id="T-029"]')).toBeVisible();
   });
 
-  test('on sidedb (ATM-1216): every worktree shows the one database, each task once and with no branch', async ({
+  test('worktree copies with no tasks of their own (ATM-1216): each task once and with no branch', async ({
     page,
     tasksServer,
   }) => {
-    tasksServer.onSidedb().worktrees([
+    tasksServer.worktrees([
       { path: '/projects/fixture', branch: 'main', main: true },
       { path: '/projects/fixture-2', branch: 'agent-2', main: false, tasks: [], shown: [] },
       { path: '/projects/fixture-3', branch: 'agent-3', main: false, tasks: [], shown: [] },

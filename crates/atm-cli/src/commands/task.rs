@@ -501,8 +501,7 @@ fn details(
     Ok(())
 }
 
-const NO_HISTORY: &str =
-    "no history: this project's store keeps none (a project on sidedb keeps each task's)";
+const NO_HISTORY: &str = "no history: this project's store keeps none";
 
 fn revision_lines(revisions: &TaskRevisions) -> Vec<String> {
     use crate::output::{DIM, HEADING, paint};

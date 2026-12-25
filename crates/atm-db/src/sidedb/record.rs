@@ -413,8 +413,8 @@ pub struct WritePlan {
     pub later_links: Vec<(ItemName, &'static str, ItemName)>,
 }
 
+#[cfg(test)]
 impl WritePlan {
-    /// Whether it writes nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.lines.is_empty() && self.later_links.is_empty()

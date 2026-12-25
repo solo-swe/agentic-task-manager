@@ -46,6 +46,23 @@ fn quoted_value(value: &Value) -> String {
     }
 }
 
+pub(crate) fn register(registry: &mut crate::StoreRegistry, git: &Git) {
+    let store_git = git.clone();
+    registry.register(
+        JsonGitStore::KEY,
+        std::sync::Arc::new(move |config: &ProjectConfig| {
+            Ok(Box::new(JsonGitStore::open(config, &store_git)?) as Box<dyn Store>)
+        }),
+    );
+    let record_git = git.clone();
+    registry.register_local_record(std::sync::Arc::new(move |config: &ProjectConfig| {
+        Ok(
+            std::sync::Arc::new(local::JsonGitLocalRecord::open(config, &record_git)?)
+                as std::sync::Arc<dyn crate::LocalRecord>,
+        )
+    }));
+}
+
 fn root_of(config: &ProjectConfig) -> Result<std::path::PathBuf> {
     config.root().ok_or_else(|| {
         Error::Invalid("the configuration of a store `json-git` says no root".into())
@@ -408,6 +425,24 @@ impl JsonGitStore {
 impl Store for JsonGitStore {
     fn vocabulary(&self) -> Result<&Vocabulary> {
         Ok(&self.loaded()?.vocabulary)
+    }
+
+    fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
+        Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
+            "its task files go with the project's git pushes and pulls",
+        ))
+    }
+
+    fn data_files(&self) -> Vec<String> {
+        [
+            atm_common::TASKS_FILE,
+            atm_common::ARCHIVE_FILE,
+            atm_common::inbox::INBOX_FILE,
+            atm_common::inbox::INBOX_ARCHIVE_FILE,
+        ]
+        .iter()
+        .map(|name| format!("{}/{name}", atm_common::TASK_DIR))
+        .collect()
     }
 
     fn list_tasks(&self) -> Result<Vec<&Task>> {

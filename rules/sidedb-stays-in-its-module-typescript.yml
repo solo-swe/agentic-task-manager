@@ -2,13 +2,26 @@ id: sidedb-stays-in-its-module-typescript
 language: TypeScript
 severity: error
 message: "sidedb is a store's implementation: the dashboard reads what atm serves and assumes nothing about how a store works."
+note: "Its key is a value a user configures and atm serves: showing it or passing it as one is fine, branching on it or describing what sidedb does is not."
 rule:
-  all:
-    - any:
-        - kind: identifier
-        - kind: property_identifier
-        - kind: type_identifier
+  any:
+    - all:
+        - any:
+            - kind: identifier
+            - kind: property_identifier
+            - kind: type_identifier
+        - regex: "(?i)sidedb"
+    - all:
         - kind: string_fragment
-    - regex: "(?i)sidedb"
+        - regex: "(?i)([a-z0-9/_.]sidedb|sidedb[a-z0-9/_.]|[a-z] sidedb|sidedb [a-z])"
+    - all:
+        - kind: string_fragment
+        - regex: "(?i)sidedb"
+        - inside:
+            kind: string
+            inside:
+              any:
+                - kind: binary_expression
+                - kind: switch_case
 ignores:
   - "spikes/**"

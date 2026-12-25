@@ -16,7 +16,7 @@ pub const RELEASE: &str = "release";
 /// A task.
 pub const TASK: &str = "task";
 
-/// The kinds whose items are matched by their `id` field, in the order the record lists them.
+#[cfg(test)]
 pub const LISTED: [&str; 3] = [STATUS, SPRINT, RELEASE];
 
 /// What an item holds that its kind's schema doesn't name, kept whole as a map (a task file's unknown fields).
@@ -168,8 +168,7 @@ pub fn project_fields() -> Vec<String> {
     owned(field_names::<ProjectInfo>(), &META_LISTS)
 }
 
-/// The meta's list that holds `kind`'s items, by its property name.
-#[must_use]
+#[cfg(test)]
 pub fn meta_list(kind: &str) -> &'static str {
     match kind {
         STATUS => "statuses",

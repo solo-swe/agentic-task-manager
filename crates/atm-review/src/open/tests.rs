@@ -9,29 +9,29 @@ use crate::folder::REVIEWS_DIR;
 use crate::model::{Actor, Status};
 use crate::test_support::{commit_round, opened, outside_git};
 
-fn named(kind: &str, root: &Path) -> ProjectConfig {
-    ProjectConfig::of(ConfigValues::of(&[(REVIEWS_KEY, kind)]).unwrap()).at(root)
+fn named(key: &str, root: &Path) -> ProjectConfig {
+    ProjectConfig::of(ConfigValues::of(&[(REVIEWS_KEY, key)]).unwrap()).at(root)
+}
+
+fn epoch() -> Arc<dyn Clock> {
+    Arc::new(FixedClock::at(Instant::EPOCH))
 }
 
 #[test]
 fn a_project_keeps_its_reviews_in_its_task_folder_by_default_on_the_clock_given() {
     let dir = TestDir::new();
     assert_eq!(
-        ReviewStoreKind::of(&ProjectConfig::default()).unwrap(),
-        ReviewStoreKind::Folder
+        review_store_key(&ProjectConfig::default()).unwrap(),
+        DEFAULT_REVIEW_STORE
     );
-    assert_eq!(
-        ReviewStoreKind::ALL.map(ReviewStoreKind::name),
-        ["folder", "sidedb"]
-    );
-    assert_eq!(
-        ReviewStoreKind::of(&named("sidedb", dir.path())).unwrap(),
-        ReviewStoreKind::Sidedb
-    );
+    assert!(review_store_keys().len() > 1);
+    for key in review_store_keys() {
+        assert_eq!(review_store_key(&named(key, dir.path())).unwrap(), key);
+    }
     let clock = Arc::new(FixedClock::at_iso("2026-05-01T08:00:00Z"));
     for config in [
         ProjectConfig::default().at(dir.path()),
-        named("folder", dir.path()),
+        named(DEFAULT_REVIEW_STORE, dir.path()),
     ] {
         let store = open(&config, clock.clone(), outside_git()).unwrap();
         let ann = Actor::from("Ann");
@@ -53,31 +53,23 @@ fn a_project_keeps_its_reviews_in_its_task_folder_by_default_on_the_clock_given(
 #[test]
 fn a_review_store_atm_doesnt_know_or_one_nowhere_is_refused() {
     let dir = TestDir::new();
-    let clock = || -> Arc<dyn Clock> { Arc::new(FixedClock::at(Instant::EPOCH)) };
-    assert_eq!(
-        open(&named("cloud", dir.path()), clock(), outside_git()).err(),
-        Some(Error::Invalid(
-            "the review store \"cloud\" isn't one atm knows (folder, sidedb)".into()
-        ))
-    );
-    assert_eq!(
-        open(&ProjectConfig::default(), clock(), outside_git()).err(),
-        Some(Error::Invalid(
-            "a review folder's configuration says no root".into()
-        ))
-    );
-    let sidedb = ProjectConfig::of(ConfigValues::of(&[(REVIEWS_KEY, "sidedb")]).unwrap());
-    assert_eq!(
-        open(&sidedb, clock(), outside_git()).err(),
-        Some(Error::Invalid(
-            "the configuration of a review store `sidedb` says no root".into()
-        ))
-    );
-    let outside = open(&named("sidedb", dir.path()), clock(), outside_git())
+    let unknown = open(&named("cloud", dir.path()), epoch(), outside_git())
         .err()
         .unwrap()
         .to_string();
-    assert!(outside.starts_with("the reviews on sidedb: "), "{outside}");
+    assert!(
+        unknown.starts_with("the review store \"cloud\" isn't one atm knows ("),
+        "{unknown}"
+    );
+    for key in review_store_keys() {
+        assert!(unknown.contains(key), "{unknown}");
+        let nowhere = ProjectConfig::of(ConfigValues::of(&[(REVIEWS_KEY, key)]).unwrap());
+        let refused = open(&nowhere, epoch(), outside_git())
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(refused.contains("says no root"), "{key}: {refused}");
+    }
 }
 
 #[cfg(unix)]
@@ -91,14 +83,10 @@ fn a_review_store_refuses_a_symlinked_reviews_folder() {
         dir.path().join(TASK_DIR).join(REVIEWS_DIR),
     )
     .unwrap();
-    for kind in ["folder", "sidedb"] {
-        let refused = open(
-            &named(kind, dir.path()),
-            Arc::new(FixedClock::at(Instant::EPOCH)),
-            outside_git(),
-        )
-        .err()
-        .unwrap();
-        assert!(matches!(refused, Error::Refused(_)), "{kind}: {refused}");
+    for key in review_store_keys() {
+        let refused = open(&named(key, dir.path()), epoch(), outside_git())
+            .err()
+            .unwrap();
+        assert!(matches!(refused, Error::Refused(_)), "{key}: {refused}");
     }
 }

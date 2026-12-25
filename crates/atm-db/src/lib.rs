@@ -17,6 +17,7 @@ pub mod interface;
     reason = "the JSON store: its files are JSON, read, merged and migrated as such"
 )]
 pub mod jsongit;
+mod known_stores;
 pub mod local_record;
 pub mod logo;
 pub mod machine_store;
@@ -30,7 +31,7 @@ pub mod page_query;
 pub mod readme;
 pub mod registry;
 pub mod server_record_store;
-pub mod sidedb;
+mod sidedb;
 pub mod stamp;
 pub mod state_files;
 pub mod store_registry;
@@ -53,6 +54,7 @@ pub use jsongit::maintenance::{
     TaskPaths, merge_store_file, tasks_on_base_branch,
 };
 pub use jsongit::phases::planned_from_phases;
+pub use known_stores::{DEFAULT_STORE, register_known_stores};
 pub use local_record::{LocalChange, LocalRecord};
 pub use machine_store::{FileMachineStore, MachineStore, MemoryMachineStore};
 pub use memory::{MemoryLocalRecord, MemoryStore, SharedMemoryStore};
@@ -61,7 +63,6 @@ pub use page_query::{ElementFilter, SprintFilter, TaskIdPage, TaskPageQuery};
 pub use server_record_store::{
     FileServerRecordStore, MemoryServerRecordStore, ServerRecordStore, ServerStartLock,
 };
-pub use sidedb::SidedbStore;
 pub use stamp::{CopyStamp, StoreStamp};
 pub use store_registry::{StoreFactory, StoreRegistry};
 pub use subscription::{OnChange, Subscription, poll_stamp};

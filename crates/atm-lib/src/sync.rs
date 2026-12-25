@@ -1,41 +1,27 @@
 use atm_common::Result;
-use atm_db::SidedbStore;
-use atm_review::open::ReviewStoreKind;
+use atm_common::sync_status::SyncOutcome;
 
 use crate::project::Project;
 
-/// What carries a project's data to its remote.
+/// What `atm sync` did: each of the project's stores answers in its own words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum DataCarrier {
-    /// sidedb's sync, which `sync` ran now (its tasks, its reviews or both are on sidedb).
-    Sidedb,
-    /// git: the task files and the review folders go with the project's pushes and pulls.
-    Git,
+pub struct SyncReport {
+    pub tasks: SyncOutcome,
+    pub reviews: SyncOutcome,
 }
 
-/// Sync `project`'s stores on sidedb with the remote now; what carries its data.
+/// `project`'s stores synced with their remotes now, as each does it.
 ///
 /// # Errors
-/// A configuration naming an unknown review store, or a sync that fails (no remote, offline, refused).
-pub fn sync(project: &Project) -> Result<DataCarrier> {
-    let config = project.config();
-    let tasks = crate::stores::store_key(config) == SidedbStore::KEY;
-    let reviews = ReviewStoreKind::of(config)? == ReviewStoreKind::Sidedb;
-    if !tasks && !reviews {
-        return Ok(DataCarrier::Git);
-    }
-    if tasks {
-        project.store().sync()?;
-    }
-    if reviews {
-        project
-            .review_store()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .sync()?;
-    }
-    Ok(DataCarrier::Sidedb)
+/// A store's sync failed (offline, the remote refused).
+pub fn sync(project: &Project) -> Result<SyncReport> {
+    let tasks = project.store().sync()?;
+    let reviews = project
+        .review_store()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .sync()?;
+    Ok(SyncReport { tasks, reviews })
 }
 
 #[cfg(test)]

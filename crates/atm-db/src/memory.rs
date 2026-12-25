@@ -41,6 +41,7 @@ struct DerivedData {
     counts: Option<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>,
     sync: Option<atm_common::sync_status::SyncStatus>,
     clashes: Option<Vec<atm_common::clash::FieldClash>>,
+    config_problems: Vec<String>,
     history:
         Option<std::collections::HashMap<TaskId, Vec<atm_common::revision_history::TaskRevision>>>,
     page: Option<(
@@ -169,6 +170,13 @@ impl MemoryStore {
     #[must_use]
     pub fn with_sync_status(mut self, status: atm_common::sync_status::SyncStatus) -> Self {
         self.derived.sync = Some(status);
+        self
+    }
+
+    /// The same store, finding these problems in the project's configuration of it.
+    #[must_use]
+    pub fn with_config_problems(mut self, problems: Vec<String>) -> Self {
+        self.derived.config_problems = problems;
         self
     }
 
@@ -512,6 +520,10 @@ impl Store for MemoryStore {
 
     fn clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
         Ok(self.derived.clashes.clone().unwrap_or_default())
+    }
+
+    fn config_problems(&self) -> Vec<String> {
+        self.derived.config_problems.clone()
     }
 
     fn task_history(

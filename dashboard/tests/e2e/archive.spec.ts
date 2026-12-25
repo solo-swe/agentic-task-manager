@@ -128,11 +128,11 @@ test.describe('archive', () => {
     expect(tasksServer.archiveRequests).toBe(0);
   });
 
-  test('on sidedb (ATM-1216): no archive view, even for a project moved there with archived tasks in its meta', async ({
+  test('a project whose store keeps no archive (ATM-1216): no archive view, even with archived tasks in its meta', async ({
     page,
     tasksServer,
   }) => {
-    tasksServer.archive('archive').onSidedb();
+    tasksServer.archive('archive').archiveNotNeeded();
     await openDashboard(page, tasksServer, archivedProject(), { tab: 'list' });
     await expect(page.locator('.task-card')).toHaveCount(12);
     await expect(page.locator('#subtitle')).toContainText('12 tasks across 3 sprints — loaded');

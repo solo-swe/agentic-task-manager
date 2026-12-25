@@ -1,16 +1,19 @@
+use atm_common::sync_status::SyncOutcome;
 use atm_db::MemoryStore;
 use serde_json::json;
 
-use super::{DataCarrier, sync};
+use super::sync;
 use crate::runtime::MemoryRuntime;
 
 #[test]
-fn a_project_on_no_sidedb_store_has_git_carry_its_data() {
+fn each_store_answers_what_it_did() {
     let store = MemoryStore::new(Vec::new(), Vec::new(), json!({}).as_object().unwrap()).unwrap();
     let project = MemoryRuntime::of(store).open("p1");
-    assert_eq!(sync(&project).unwrap(), DataCarrier::Git);
+    let report = sync(&project).unwrap();
+    assert!(matches!(report.tasks, SyncOutcome::NothingToSync(_)));
+    assert!(matches!(report.reviews, SyncOutcome::NothingToSync(_)));
     assert_eq!(
-        serde_json::to_value(DataCarrier::Git).unwrap(),
-        json!("git")
+        serde_json::to_value(report).unwrap()["tasks"]["outcome"],
+        json!("nothing_to_sync")
     );
 }
