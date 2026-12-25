@@ -968,10 +968,27 @@ describe('card tabs (Settings ▸ Sidebar ▸ Tab size, ATM-1110)', () => {
     ]);
   });
 
-  it('hidden, the rail keeps its icons, one line each', () => {
+  it('hidden, the rail keeps each card: its status under the icon, its title unseen as wide as the sidebar’s, both in its name (ATM-1266)', async () => {
     dashboard.setSidebarTabSize('card');
     dashboard.sidebarOpen = false;
     const { container } = render(Sidebar);
-    expect(container.querySelector('#app-sidebar-rail .card, #app-sidebar-rail .app-sidebar-card-title')).toBeNull();
+    await shown();
+    const rail = container.querySelector<HTMLElement>('#app-sidebar-rail')!;
+    expect(rail.style.getPropertyValue('--sidebar-width')).toMatch(/^\d+px$/);
+    const item = (address: string) => {
+      const tab = appTabs.tabs.find((t) => t.address === address)!;
+      return rail.querySelector<HTMLElement>(`.app-sidebar-rail-item[data-tab="${tab.id}"]`)!;
+    };
+    const review = item('/projects/a/reviews/CR-7');
+    expect(review).toHaveClass('card');
+    expect(review.querySelector<HTMLElement>('.app-sidebar-card-status')!.style.color).toBe('var(--green)');
+    expect(review.querySelector('.app-sidebar-card-title')).toHaveTextContent('The new sign-in');
+    expect(review.querySelector('.app-sidebar-card-title')).toHaveAttribute('aria-hidden', 'true');
+    expect(review).toHaveAttribute('aria-label', 'ALP - CR-7, The new sign-in, Approved');
+    const doc = item('/projects/a/documents/docs/sign-in.md');
+    expect(doc).toHaveClass('card');
+    expect(doc.querySelector('.app-sidebar-card-status')).toBeNull();
+    expect(doc).toHaveAttribute('aria-label', 'ALP - sign-in.md, Signing in');
+    expect(item('/projects/a/kanban')).not.toHaveClass('card');
   });
 });

@@ -628,12 +628,17 @@
       {@const badge = tabBadge(tab.address, dashboard.projects)}
       {@const color = colorOf(tab)}
       {@const header = groupHeaderAt(list, index, pinned)}
+      {@const card = cardOf(tab)}
+      {@const named = card
+        ? `${shown.title}, ${card.title}${card.status ? `, ${card.status.label}` : ''}`
+        : shown.title}
       {#if header}{@render groupHeader(header, true)}{/if}
       <button
         class="app-sidebar-tab app-sidebar-rail-item"
+        class:card={!!card}
         class:current={tab.id === appTabs.active}
         aria-current={tab.id === appTabs.active ? 'page' : undefined}
-        aria-label={badge ? `${shown.title} (${badge} waiting for you)` : shown.title}
+        aria-label={badge ? `${named} (${badge} waiting for you)` : named}
         title={shown.title}
         data-tab={tab.id}
         style:--project-color={color}
@@ -646,6 +651,16 @@
         <!-- The row's own buttons, unseen and without width: they give it the sidebar row's height -->
         <span class="app-sidebar-tab-freeze" aria-hidden="true"><Icon name="snowflake" size={13} /></span>
         <span class="app-sidebar-tab-close" aria-hidden="true"><Icon name="x" size={14} /></span>
+        {#if card}
+          <!-- A card (ATM-1266): its status under the icon, as in the sidebar; its title unseen, on the lines it takes
+               there, so the row keeps its height -->
+          {#if card.status}
+            <span class="app-sidebar-card-status" style:color={card.status.color} aria-hidden="true"
+              ><Icon name={card.status.icon} size={14} /></span
+            >
+          {/if}
+          <span class="app-sidebar-card-title" aria-hidden="true">{card.title}</span>
+        {/if}
       </button>
     {/each}
     {#if pinned && list.length === 0}
@@ -674,6 +689,7 @@
       class="app-sidebar collapsed"
       id="app-sidebar-rail"
       aria-label="Sidebar, hidden: point at it to show it"
+      style:--sidebar-width="{width}px"
       bind:this={railEl}
     >
       <div class="app-sidebar-top" aria-hidden="true"></div>
@@ -805,6 +821,22 @@
     padding-right: 0;
     visibility: hidden;
     width: 0;
+  }
+  /* A card tab (ATM-1266): its status under the icon; its title unseen, as wide as in the sidebar (its width less its
+     border, its padding, the row's, the icon and the gap), so it takes the same lines; clipped by the row */
+  .app-sidebar.collapsed .app-sidebar-tab.card {
+    overflow: hidden;
+    row-gap: var(--space-1);
+  }
+  .app-sidebar.collapsed .app-sidebar-card-status {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .app-sidebar.collapsed .app-sidebar-card-title {
+    grid-column: 2;
+    grid-row: 2;
+    visibility: hidden;
+    width: calc(var(--sidebar-width) - 1px - 3 * var(--space-2) - 2 * var(--space-3) - 16px);
   }
   /* The headings' P and O: the same line as Pinned and Open, centered */
   .app-sidebar.collapsed .app-sidebar-heading {
