@@ -177,20 +177,6 @@ impl Workspaces {
         self.get(&WorkspaceId::default_workspace())
             .expect("default is always there")
     }
-
-    /// The projects of `default`, which lists every project atm met, each synced where its schedule says a sync is due
-    /// ([`crate::sync::sync_if_due`]): what `atm service`, whose stores sync only when asked, runs on a thread of its
-    /// own. What each did, in the list's order; a project that can't be opened isn't synced.
-    #[must_use]
-    pub fn sync_due(&self) -> Vec<Result<crate::sync::SyncReport>> {
-        let workspace = self.default_workspace();
-        workspace
-            .entries()
-            .iter()
-            .filter_map(|entry| workspace.project(entry).ok())
-            .map(|project| crate::sync::sync_if_due(&project))
-            .collect()
-    }
 }
 
 #[cfg(test)]

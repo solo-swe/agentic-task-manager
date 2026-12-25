@@ -357,15 +357,6 @@ pub trait ReviewStore {
         ))
     }
 
-    /// Sync with the store's other replicas if its schedule says one is due (what syncs a store opened to sync only when
-    /// asked); what it did, in the store's words.
-    ///
-    /// # Errors
-    /// A due sync failed (offline, the remote refused).
-    fn sync_if_due(&self) -> Result<atm_common::sync_status::SyncOutcome> {
-        self.sync()
-    }
-
     /// The paths, from the project's root, of the files and folders this store keeps reviews in, in the working tree.
     fn data_files(&self) -> Vec<String> {
         Vec::new()

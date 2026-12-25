@@ -270,27 +270,23 @@ fn titles(store: &Store) -> Vec<String> {
 }
 
 #[test]
-fn a_store_opened_to_sync_when_asked_pushes_its_writes_only_on_its_due_sync() {
+fn a_fresh_clone_reads_the_remotes_reviews_at_once_and_a_clone_with_them_opens_without_syncing_first() {
     let dir = TestDir::new();
     let (ada_root, bo_root) = machines(dir.path());
-    let config = ProjectConfig::default()
-        .at(&ada_root)
-        .syncing(StoreSyncing::WhenAsked);
-    let mut on_ada = Store::open(&config, fixed_clock()).unwrap();
-    on_ada.write_as(&ada());
+    let mut on_ada = store(&ada_root, &ada());
     open_review(&mut on_ada, "First");
+    sync(&on_ada);
+    assert_eq!(titles(&store(&bo_root, &bo())), ["First"]);
     open_review(&mut on_ada, "Second");
-    drop(on_ada);
-    assert!(
-        titles(&store(&bo_root, &bo())).is_empty(),
-        "no write, nor dropping the store, pushed"
-    );
-    let on_ada = Store::open(&config, fixed_clock()).unwrap();
+    sync(&on_ada);
     assert_eq!(
-        on_ada.sync_if_due().unwrap(),
-        atm_common::sync_status::SyncOutcome::Synced
+        titles(&store(&bo_root, &bo())),
+        ["First"],
+        "a clone with the database reads its own copy, the remote's newer reviews on its next sync"
     );
-    assert_eq!(titles(&store(&bo_root, &bo())), ["First", "Second"]);
+    let on_bo = store(&bo_root, &bo());
+    sync(&on_bo);
+    assert_eq!(titles(&on_bo), ["First", "Second"]);
 }
 
 #[test]

@@ -92,7 +92,8 @@ atm-lib's rules stop taking and returning the whole record. Each rule reads a **
 needs to judge them, the settings) and gives a **change set**: the items it creates, the fields it sets and unsets on
 each, the links it makes and removes. The store writes exactly that:
 
-- **sidedb:** the change set is the import's lines, in one batch, on a handle whose sync is atm's to ask for. No plan
+- **sidedb:** the change set is the import's lines, in one batch; when the store syncs is its own, never inside the
+  write. No plan
   over every item, no read back: the batch gives the items it wrote, and the open snapshot (in the service) takes them
   from the feed.
 - **json-git:** reads its file under the lock as today, applies the change set, writes the file. Its cost stays one
@@ -179,7 +180,7 @@ it removes.
 | h3 | **Sprints, releases, labels, components and settings on the change set** | the same, for the settings | h1 |
 | h4 | **The inbox's commands on the change set** | the same, for the inbox | h1 |
 | i | **The whole-record path removed from the sidedb store:** no plan over every item, no read back; renumbering moved to after a sync | the old path | h1–h4 |
-| j | **One batch per command on a manual-sync handle** (absorbs ATM-1273): the command's writes in one batch, the sync asked for at its end when due | one transaction a write | h1 |
+| j | **One batch per command** (absorbs ATM-1273): the command's writes in one batch behind the `Store` trait; when the store syncs is its own, never inside a write | one transaction a write | h1 |
 | k | **Convert in one pass** (§3.8): tasks and links in one batch, no read back; reviews in one batch without settling every review | ~10 s of 12; the reviews' square growth | j |
 | l | **Design: the CLI's stores through `atm service`** (§3.7): the calls, the socket's checks (I39), a store that is behind, the fallback; `docs/security-architecture.md` | — | g |
 | m1 | **The service answers store calls** for its projects over its socket | — | l, i |
@@ -190,5 +191,6 @@ it removes.
 | q | **Requests to sidedb** (its inbox, as before): import throughput (~380 µs an item, ~590 µs a link), links to items created in the same import, the speed of a feed read from the start | sidedb's share | a |
 | r | **ATM-1090's numbers in `docs/`** from the benchmark after o, and ATM-1073's analysis on them | — | o |
 
-ATM-1273 (one batch per change) becomes task j. ATM-1274 (the server's handles sync only when atm asks) stays as it
-is and fits j and m1. ATM-1090 and ATM-1073 wait on o.
+ATM-1273 (one batch per change) becomes task j. ATM-1274 (the server's handles sync only when atm asks) is undone by
+ATM-1307: when and how a store syncs is the store's own, and nothing above the `Store` traits knows it but the one
+call that brings a store up to date (`sync()`). ATM-1090 and ATM-1073 wait on o.

@@ -13,7 +13,7 @@ use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use atm_common::project_config::{STORE_DATABASE_KEY, STORE_SYNC_INTERVAL_KEY, StoreSyncing};
+use atm_common::project_config::{STORE_DATABASE_KEY, STORE_SYNC_INTERVAL_KEY};
 use atm_common::search::SearchText;
 use atm_common::sync_status::{SyncStatus, SyncTime, WriteQueue};
 use atm_common::{
@@ -162,7 +162,6 @@ pub struct SidedbStore<R: Repository<Database = LoroSqliteDatabase>> {
     root: Option<PathBuf>,
     author: Option<Author>,
     interval: Option<SyncInterval>,
-    syncing: StoreSyncing,
     config_problems: Vec<String>,
     db: OnceCell<Option<LoroSqliteDatabase>>,
     loaded: OnceCell<Result<ItemSnapshot>>,
@@ -195,9 +194,7 @@ impl SidedbStore<GitRepository> {
         let repo = GitRepository::open(&RepositoryOptions::new(&root)).map_err(|e| failed(&e))?;
         let database = DatabaseName::or(config.get(STORE_DATABASE_KEY), DEFAULT_DATABASE);
         let interval = SyncInterval::of(config, STORE_SYNC_INTERVAL_KEY);
-        let mut store = Self::of(repo, database, Some(root))
-            .syncing_every(interval)
-            .syncing(config.store_syncing());
+        let mut store = Self::of(repo, database, Some(root)).syncing_every(interval);
         store.config_problems = SyncInterval::problem(config, STORE_SYNC_INTERVAL_KEY)
             .into_iter()
             .collect();
@@ -224,7 +221,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             root,
             author: None,
             interval: None,
-            syncing: StoreSyncing::default(),
             config_problems: Vec::new(),
             db: OnceCell::new(),
             loaded: OnceCell::new(),
@@ -238,19 +234,12 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         self
     }
 
-    /// The same, its replica syncing as `syncing` says: when asked, a handle that never syncs on its own.
-    #[must_use]
-    pub fn syncing(mut self, syncing: StoreSyncing) -> Self {
-        self.syncing = syncing;
-        self
-    }
-
     fn db(&self) -> Option<&LoroSqliteDatabase> {
         self.db
             .get_or_init(|| {
                 let db = {
                     let _t = phase("sidedb open: the database");
-                    atm_fs::sidedb::open_database(&self.repo, &self.database, self.syncing).ok()?
+                    self.repo.database(self.database.as_str()).ok()?
                 };
                 {
                     let _t = phase("sidedb open: the schema upgraded");
@@ -621,20 +610,6 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
             .map_err(|e| failed(&e))
     }
 
-    fn sync_if_due(&self) -> Result<atm_common::sync_status::SyncOutcome> {
-        let Some(db) = self.db() else {
-            return Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
-                "the store holds no data yet",
-            ));
-        };
-        match db.sync().map_err(|e| failed(&e))? {
-            Some(_) => Ok(atm_common::sync_status::SyncOutcome::Synced),
-            None => Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
-                "no sync is due",
-            )),
-        }
-    }
-
     fn get_archived_task(&self, _id: &atm_common::TaskId) -> Result<Option<&Task>> {
         Ok(None)
     }
@@ -818,7 +793,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
     }
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
-        let Ok(db) = atm_fs::sidedb::open_database(&self.repo, &self.database, self.syncing) else {
+        let Some(db) = self.repo.database(self.database.as_str()).ok() else {
             return Err(self.no_data());
         };
         feed::subscribe(db, self.latest_cursor(), on_change, "atm-sidedb-feed")

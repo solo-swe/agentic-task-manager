@@ -51,23 +51,6 @@ fn a_change_with_an_unreadable_local_record_writes_nothing() {
 }
 
 #[test]
-fn its_stores_are_opened_to_sync_as_its_runtimes_registry_says() {
-    use atm_common::project_config::StoreSyncing;
-    let dir = atm_common::test_dir::TestDir::new();
-    let task_dir = dir.path().join(atm_common::TASK_DIR);
-    std::fs::create_dir_all(&task_dir).unwrap();
-    std::fs::write(task_dir.join("tasks.json"), "{\"tasks\": []}").unwrap();
-    let config = atm_common::ProjectConfig::default().at(dir.path());
-    for syncing in [StoreSyncing::OnSchedule, StoreSyncing::WhenAsked] {
-        let atm = MemoryRuntime::default().runtime();
-        let stores = crate::ProjectRuntime::stores(&atm).clone().syncing(syncing);
-        let project =
-            Project::open(config.clone(), Arc::new(atm.with_stores(stores)), None).unwrap();
-        assert_eq!(project.config().store_syncing(), syncing);
-    }
-}
-
-#[test]
 fn a_project_naming_a_store_atm_doesnt_have_isnt_opened() {
     let dir = atm_common::test_dir::TestDir::new();
     let task_dir = dir.path().join(atm_common::TASK_DIR);

@@ -2781,7 +2781,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1307,
+    "next_number": 1308,
     "review": "async"
   },
   "tasks": [
@@ -33864,10 +33864,10 @@
     {
       "id": "01a2aa69-24e0-7458-b3fe-724ace48fbed",
       "number": 1292,
-      "name": "Lean commands j: one batch per command, the sync when asked",
+      "name": "Lean commands j: one batch per command",
       "type": "refactor",
       "status": "todo",
-      "description": "[The design](docs/lean-commands-design.md) §3.3 (absorbs ATM-1273). A command's writes are one batch behind the `Store` trait, and the store syncs when atm asks at the command's end, if due, never inside each write.",
+      "description": "The design (docs/lean-commands-design.md §3.3, absorbs ATM-1273): a command’s writes are one batch behind the Store trait. When the store syncs is its own business (ATM-1307), never inside a write.",
       "priority": "P1",
       "labels": [
         "lean-commands",
@@ -33882,7 +33882,7 @@
         "crates/atm-db/src/"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-24T23:35:47Z",
+      "updated_at": "2026-12-25T03:36:29Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -34450,6 +34450,53 @@
           "from": "2026-12-25T01:26:39Z"
         }
       ]
+    },
+    {
+      "id": "01a2ab47-24a0-77d7-9b4c-0076c3b4b197",
+      "number": 1307,
+      "name": "Syncing is the store's own: no sync policy above the Store traits",
+      "type": "refactor",
+      "status": "in_progress",
+      "description": "Hakan (2026-12-25): syncing is each store's business. The layers above know the Store traits and nothing of when or how a store syncs.\n\n## Change\n- Remove what ATM-1274 put above the stores: `StoreSyncing` and the `sync` key in the project config, the registry's `.syncing()`, `sync_if_due` on both store traits, `Workspaces::sync_due`, atm-api's `DueSyncs` thread, `atm _serve` choosing a policy.\n- Each store keeps its own schedule inside its module; the CLI and the service open a store the same way.\n- Keep one neutral call, `sync()` (bring yourself up to date now), for `atm sync` and the dashboard's Sync.\n- The review store syncs first only when its database isn't there yet (a fresh clone), inside its own module.\n\n## Tests\nThe stores' own tests of their schedule and of the first sync on a fresh clone; nothing above them mentions syncing but `sync()`.",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "dependencies": [],
+      "requirements": [],
+      "use_cases": [],
+      "files": [
+        "crates/atm-common/src/project_config.rs",
+        "crates/atm-db/src/store_registry.rs",
+        "crates/atm-db/src/interface.rs",
+        "crates/atm-db/src/sidedb.rs",
+        "crates/atm-review/src/sidedb/store.rs",
+        "crates/atm-lib/src/sync.rs",
+        "crates/atm-lib/src/workspaces.rs",
+        "crates/atm-api/src/due_syncs.rs"
+      ],
+      "created_at": "2026-12-25T03:38:16Z",
+      "updated_at": "2026-12-25T03:38:16Z",
+      "created_by": "claude:1e915263",
+      "updated_by": "claude:1e915263",
+      "sprint": "atm on sidedb",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-25T03:38:16Z"
+        }
+      ],
+      "review": "batch",
+      "started_at": "2026-12-25T03:38:16Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T03:38:16Z"
+      }
     }
   ]
 }

@@ -30,12 +30,7 @@ fn a_project_opened_from_its_folder_is_json_git_on_git() {
         Some(dir.path()),
         "found above where it was opened"
     );
-    assert_eq!(
-        project.config(),
-        &ProjectConfig::default()
-            .at(dir.path())
-            .syncing(atm_common::project_config::StoreSyncing::OnSchedule)
-    );
+    assert_eq!(project.config(), &ProjectConfig::default().at(dir.path()));
     assert!(project.vcs().is_some() && project.store_maintenance().is_some());
 }
 

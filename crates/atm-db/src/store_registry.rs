@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use atm_common::project_config::StoreSyncing;
 use atm_common::{Error, ProjectConfig, Result};
 
 use crate::{LocalRecord, Store};
@@ -14,13 +13,11 @@ pub type StoreFactory = Arc<dyn Fn(&ProjectConfig) -> Result<Box<dyn Store>> + S
 pub type LocalRecordFactory =
     Arc<dyn Fn(&ProjectConfig) -> Result<Arc<dyn LocalRecord>> + Send + Sync>;
 
-/// The store implementations atm can open, by key, what opens a project's local record, and when the stores it opens
-/// sync.
+/// The store implementations atm can open, by key, and what opens a project's local record.
 #[derive(Clone, Default)]
 pub struct StoreRegistry {
     factories: BTreeMap<String, StoreFactory>,
     local_record: Option<LocalRecordFactory>,
-    syncing: StoreSyncing,
 }
 
 impl std::fmt::Debug for StoreRegistry {
@@ -59,19 +56,6 @@ impl StoreRegistry {
             ))
         })?;
         factory(store_params)
-    }
-
-    /// The same, the stores it opens syncing as `syncing` says.
-    #[must_use]
-    pub fn syncing(mut self, syncing: StoreSyncing) -> Self {
-        self.syncing = syncing;
-        self
-    }
-
-    /// When the stores it opens sync.
-    #[must_use]
-    pub fn store_syncing(&self) -> StoreSyncing {
-        self.syncing
     }
 
     /// A project's local record is opened by `factory` from now on.

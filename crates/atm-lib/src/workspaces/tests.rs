@@ -95,32 +95,6 @@ fn workspaces_are_renamed_and_deleted_but_default_stays() {
 }
 
 #[test]
-fn a_due_sync_goes_to_each_project_default_lists_and_each_store_answers() {
-    let folders = TestDir::new();
-    let workspaces = in_memory();
-    assert!(workspaces.sync_due().is_empty(), "no project, no sync");
-    for name in ["app", "lib"] {
-        let project = a_project(folders.path(), name);
-        workspaces
-            .default_workspace()
-            .add_project(Some(&project.to_string_lossy()), folders.path())
-            .unwrap();
-    }
-    let synced = workspaces.sync_due();
-    assert_eq!(synced.len(), 2);
-    for report in synced {
-        let report = report.unwrap();
-        assert!(matches!(
-            (report.tasks, report.reviews),
-            (
-                atm_common::sync_status::SyncOutcome::NothingToSync(_),
-                atm_common::sync_status::SyncOutcome::NothingToSync(_)
-            )
-        ));
-    }
-}
-
-#[test]
 fn the_summary_lists_each_workspace_in_order_with_its_projects_and_look() {
     let folders = TestDir::new();
     let workspaces = in_memory();

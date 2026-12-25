@@ -306,16 +306,6 @@ async fn the_opener_starts_a_connection_over_ssh_or_refuses_the_machine() {
 }
 
 #[test]
-fn due_syncs_run_on_their_tick_until_stopped() {
-    let atm = MemoryRuntime::of(test_support::project(&serde_json::json!([])));
-    let syncs =
-        crate::due_syncs::DueSyncs::start(atm.runtime().workspaces(), Duration::from_millis(1))
-            .expect("a thread for the syncs");
-    std::thread::sleep(Duration::from_millis(50));
-    syncs.stop();
-}
-
-#[test]
 fn the_server_records_itself_answers_and_stops_on_sigterm() {
     let runtime = MemoryRuntime::default();
     let atm = runtime.runtime();

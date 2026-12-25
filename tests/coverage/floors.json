@@ -25,11 +25,6 @@
       "tested_by": "atm-api's integration_tests: the server records itself, answers whoami and stops on SIGTERM; the CLI suite's atm service"
     },
     {
-      "file": "crates/atm-api/src/due_syncs.rs",
-      "why": "the thread on which atm service syncs its projects where a sync is due, on a timer, until it stops; what a due sync does is atm-lib's Workspaces::sync_due and the stores' sync_if_due, unit-tested (ATM-1274)",
-      "tested_by": "atm-api's integration_tests: due syncs run on a short tick and stop; the server's own start and stop"
-    },
-    {
       "file": "crates/atm-api/src/corridor_socket.rs",
       "why": "makes corridor's Unix socket and its folder owner-only, looks at what is in its place, serves it with corridor on tokio and removes its own; where it is and what is done about a file there are corridor_link's, unit-tested (ATM-1033)",
       "tested_by": "atm-api's integration_tests: the modes, a stale socket replaced, a live one and another file left, only its own removed, a call over corridor's Local transport"

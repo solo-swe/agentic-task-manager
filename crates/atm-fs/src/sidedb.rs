@@ -4,9 +4,8 @@ pub mod scalar;
 
 use std::time::Duration;
 
-use atm_common::project_config::StoreSyncing;
 use atm_common::{Error, ProjectConfig, Result};
-use sidedb::{Database, LoroSqliteDatabase, Repository, Settings, SyncControl};
+use sidedb::{Database, LoroSqliteDatabase, Settings};
 
 /// The name of a sidedb database, in a clone.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,25 +27,6 @@ impl DatabaseName {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
-    }
-}
-
-/// The database `name` of `repo`, its handle syncing as `syncing` says: on sidedb's schedule, or only when asked
-/// (`sync()`), never on a write, a followed feed or its drop.
-///
-/// # Errors
-/// No such database, or one that can't be opened.
-pub fn open_database<R: Repository<Database = LoroSqliteDatabase>>(
-    repo: &R,
-    name: &DatabaseName,
-    syncing: StoreSyncing,
-) -> sidedb::Result<LoroSqliteDatabase> {
-    match syncing {
-        StoreSyncing::OnSchedule => repo.database(name.as_str()),
-        StoreSyncing::WhenAsked => repo
-            .database_with(name.as_str())
-            .sync(SyncControl::Manual)
-            .build(),
     }
 }
 

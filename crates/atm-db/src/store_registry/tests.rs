@@ -63,21 +63,6 @@ fn an_unknown_key_is_refused_naming_those_registered() {
 }
 
 #[test]
-fn the_stores_it_opens_sync_on_their_schedule_until_it_says_when_asked() {
-    use atm_common::project_config::StoreSyncing;
-    assert_eq!(
-        StoreRegistry::default().store_syncing(),
-        StoreSyncing::OnSchedule
-    );
-    assert_eq!(
-        StoreRegistry::default()
-            .syncing(StoreSyncing::WhenAsked)
-            .store_syncing(),
-        StoreSyncing::WhenAsked
-    );
-}
-
-#[test]
 fn the_local_record_is_opened_by_its_registered_factory() {
     let mut registry = StoreRegistry::default();
     let refused = registry

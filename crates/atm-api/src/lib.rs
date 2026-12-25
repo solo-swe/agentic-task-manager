@@ -23,7 +23,6 @@ mod corridor_link;
 #[cfg(unix)]
 mod corridor_socket;
 pub mod dashboard_page;
-mod due_syncs;
 mod pages;
 mod ports;
 /// The read API's routes: public so the app's tests can check its commands answer the same (ADR-003 §5).

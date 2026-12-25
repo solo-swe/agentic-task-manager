@@ -225,10 +225,6 @@ impl Store for StoreView {
         self.base().sync()
     }
 
-    fn sync_if_due(&self) -> Result<atm_common::sync_status::SyncOutcome> {
-        self.base().sync_if_due()
-    }
-
     fn data_files(&self) -> Vec<String> {
         self.base().data_files()
     }
