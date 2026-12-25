@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, HashSet};
 
-use atm_common::{ObjectId, TaskHandle, TaskKey};
+use atm_common::{ObjectId, ProjectRecord, TaskHandle, TaskKey};
+use atm_review::ReviewStore;
 use atm_review::code_review::{
     self, ChangeOwners, CodeReview, CommitId, CommitOwners, DiffRecipe, Owner, RecipeCache,
-    RoundNumber, VersionTree,
+    ReviewModel, RoundNumber, VersionTree,
 };
 use atm_vcs::DiffOptions;
 use serde::Serialize;
@@ -32,7 +33,11 @@ pub fn review_lines(
     review: &CodeReview,
     (shown, against): (u32, Option<u32>),
 ) -> Option<BTreeMap<String, ReviewLines>> {
-    let tasks = review_tasks(project, &review.covers);
+    let model = ReviewModel::Code(review.clone());
+    let tasks = {
+        let store = crate::reviews::store(project).ok()?;
+        review_tasks(project, &*store, &model)
+    };
     if tasks.is_empty() {
         return None;
     }
@@ -49,22 +54,76 @@ pub fn review_lines(
         None => code_review::attribute(&recipe, &*repo, &owners),
     }
     .ok()?;
-    Some(lines_of(&found, &tasks))
+    let store = crate::reviews::store(project).ok()?;
+    let ours: HashSet<TaskKey> = owner_keys(&found)
+        .into_iter()
+        .filter(|key| {
+            key_now(project, &*store, &model, key).is_some_and(|now| tasks.contains(&now))
+        })
+        .collect();
+    Some(lines_of(&found, &ours))
 }
 
-fn review_tasks(project: &Project, handles: &[TaskHandle]) -> HashSet<TaskKey> {
-    handles
+fn owner_keys(changes: &[ChangeOwners]) -> HashSet<TaskKey> {
+    let task = |owner: &Owner| match owner {
+        Owner::Task(key) => Some(key.clone()),
+        Owner::Baseline | Owner::Unknown(_) => None,
+    };
+    changes
         .iter()
-        .filter_map(|handle| match handle {
-            TaskHandle::Key(key) => Some(key.clone()),
-            TaskHandle::Id(id) => project.store().get_task(id).ok().flatten().and_then(key_of),
+        .flat_map(|change| match change {
+            ChangeOwners::File(file) => file
+                .lines
+                .iter()
+                .map(|line| &line.owner)
+                .chain(file.deleted.iter().map(|line| &line.owner))
+                .filter_map(task)
+                .collect::<Vec<_>>(),
+            ChangeOwners::Pointer(pointer) => {
+                pointer.owner.as_ref().and_then(task).into_iter().collect()
+            }
         })
         .collect()
 }
 
-fn key_of(task: &atm_common::Task) -> Option<TaskKey> {
-    task.key()
-        .cloned()
+fn key_now(
+    project: &Project,
+    store: &dyn ReviewStore,
+    review: &ReviewModel,
+    key: &TaskKey,
+) -> Option<TaskKey> {
+    match crate::reviews::key_now(project, Some(store), review, &TaskHandle::Key(key.clone())) {
+        TaskHandle::Key(now) => Some(now),
+        TaskHandle::Id(id) => TaskKey::parse(id.as_str()).ok(),
+    }
+}
+
+fn review_tasks(
+    project: &Project,
+    store: &dyn ReviewStore,
+    review: &ReviewModel,
+) -> HashSet<TaskKey> {
+    let settings = project.settings().ok();
+    crate::reviews::covers_now(project, store, review)
+        .into_iter()
+        .filter_map(|handle| match handle {
+            TaskHandle::Key(key) => Some(key),
+            TaskHandle::Id(id) => {
+                let store = project.store();
+                let task = store
+                    .get_task(&id)
+                    .ok()
+                    .flatten()
+                    .or_else(|| store.get_archived_task(&id).ok().flatten())?;
+                key_of(settings.as_deref(), task)
+            }
+        })
+        .collect()
+}
+
+fn key_of(settings: Option<&ProjectRecord>, task: &atm_common::Task) -> Option<TaskKey> {
+    settings
+        .and_then(|settings| atm_common::keys::key_of(settings, task))
         .or_else(|| TaskKey::parse(task.id()?.as_str()).ok())
 }
 
@@ -89,11 +148,12 @@ pub(crate) fn commit_owners(project: &Project) -> CommitOwners {
 
 fn recorded_owners(project: &Project) -> CommitOwners {
     let store = project.store();
+    let settings = project.settings().ok();
     let mut owners = CommitOwners::default();
     let tasks = store.list_tasks().unwrap_or_default();
     let archived = store.list_archived().unwrap_or_default();
     for task in tasks.iter().chain(&archived) {
-        if let (Some(key), Some(commit)) = (key_of(task), task.commit())
+        if let (Some(key), Some(commit)) = (key_of(settings.as_deref(), task), task.commit())
             && let Ok(commit) = ObjectId::parse(commit.as_str())
         {
             owners.record(CommitId::new(commit), key);
