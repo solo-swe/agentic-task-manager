@@ -6,6 +6,7 @@ import {
   EVERYTHING,
   expect,
   loadFixture,
+  openDashboard,
   openSettings,
   openView,
   projectDocument,
@@ -2572,6 +2573,66 @@ test.describe('the dashboard in the atm app', () => {
     await expect(open.last()).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('ControlOrMeta+6');
     await expect(open.last()).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('Ctrl held shows each sidebar entry’s number, Ctrl+Shift the tab bar’s; another key or a release hides them (ATM-1321)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await page.clock.install();
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
+    await page.goto('/');
+    await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
+    const entryKeys = page.locator('#app-sidebar .app-sidebar-key');
+    const tabKeys = page.locator('.view-tab-key');
+
+    await page.keyboard.down('Control');
+    await page.clock.runFor(300);
+    await expect(entryKeys).toHaveCount(0);
+    await page.clock.runFor(100);
+    await expect(entryKeys).toHaveText(['1', '2', '3', '4']);
+    await expect(tabKeys).toHaveCount(0);
+    await page.keyboard.down('Shift');
+    await expect(entryKeys).toHaveCount(0);
+    await expect(tabKeys.first()).toHaveText('1');
+    await expect(page.locator('#tab-list .view-tab-key')).toHaveText('2');
+    await page.keyboard.up('Shift');
+    await page.keyboard.up('Control');
+    await expect(tabKeys).toHaveCount(0);
+
+    await page.keyboard.down('Control');
+    await page.clock.runFor(200);
+    await page.keyboard.press('KeyC');
+    await page.clock.runFor(400);
+    await expect(entryKeys).toHaveCount(0);
+    await page.keyboard.up('Control');
+    await page.keyboard.down('Alt');
+    await page.clock.runFor(400);
+    await expect(entryKeys).toHaveCount(0);
+    await page.keyboard.up('Alt');
+  });
+
+  test('in a browser, Ctrl+Shift held shows the tab bar’s numbers and Ctrl+Shift and a number selects a tab; Ctrl held shows nothing (ATM-1321)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await page.clock.install();
+    await openDashboard(page, tasksServer, 'standard');
+    await page.keyboard.down('Control');
+    await page.clock.runFor(400);
+    await expect(page.locator('.app-sidebar-key')).toHaveCount(0);
+    await page.keyboard.down('Shift');
+    await page.clock.runFor(400);
+    await expect(page.locator('#tab-kanban .view-tab-key')).toHaveText('1');
+    await expect(page.locator('#tab-graph .view-tab-key')).toHaveText('3');
+    await page.keyboard.press('Digit3');
+    await expect.poll(() => addressOf(page)).toMatch(/\/graph(\?|$)/);
+    await page.keyboard.up('Shift');
+    await page.keyboard.up('Control');
+    await expect(page.locator('.view-tab-key')).toHaveCount(0);
   });
 
   test('a window’s tabs from before the update: a project’s home tab is its row now; the rest stay open; once (ATM-961)', async ({

@@ -95,7 +95,7 @@ without the sidebar: its chevron menu lists the projects, and the browser's own 
 - **Projects** comes first: a row per project in the workspace, in your order, then **All Projects**, set apart,
   when the workspace has more than one. Clicking a row shows that project with your tabs (below), on the tab it was last
   on. ⌘1 to ⌘8 (Ctrl elsewhere) select the sidebar's entries in order, the rows first, then Pinned and Open; ⌘9 the
-  last one. A row is always there: drag it, or press ⌥↑ and ⌥↓ on it, to change the
+  last one. Hold ⌘ (Ctrl) a moment to see each entry's number. A row is always there: drag it, or press ⌥↑ and ⌥↓ on it, to change the
   order, and its badge counts what waits for you in that project. Projects from another machine come after yours,
   under a header per machine, and move only among that machine's rows.
 - **A row keeps its project:** a link in its pages to a task, a review, a document or another project opens in a new
@@ -118,7 +118,7 @@ And:
   **Settings ▸ Header and tabs**, in your order (the views, below). With only one tab there is no tab bar: the page
   starts right under the header. A link to a tab you haven't turned on still opens it, at the end of the row, with
   **Add to my tabs** beside it. ⌥⌘1 to ⌥⌘9 (Ctrl+Shift+1 to Ctrl+Shift+9 on Windows and Linux) go to the tabs in
-  their order; View lists them all.
+  their order, in the app and in a browser; hold ⌥⌘ (Ctrl+Shift) a moment to see their numbers. View lists them all.
 - **On Windows and Linux** Ctrl+F4 also closes a tab, and Ctrl+PageDown and Ctrl+PageUp step through them, as
   Ctrl+Tab and Ctrl+Shift+Tab do.
 - **A tab's title** says its project and page, such as _ATM - Kanban_ or _All - Code Reviews_; a review or a document

@@ -35744,7 +35744,7 @@
       "number": 1321,
       "name": "Shortcuts 3: the numbers shown while ⌘ or Ctrl is held",
       "type": "feature",
-      "status": "todo",
+      "status": "in_progress",
       "description": "[The design](docs/keyboard-shortcuts-design.md) §3.5 and §3.7.\n\nHolding ⌘ (Ctrl) alone for 400 ms shows each sidebar entry's number where it is, the needs-you count making room (ATM-IN-75), and over each icon on the collapsed rail. ⌥⌘ (Ctrl+Shift) held shows the tab bar's numbers. They go on release, on another key, or when the window loses focus. Never Alt alone. Each entry's accessible name says its key, the hint is hidden from screen readers, and reduced motion shows and hides it without a fade. In a browser only the tab bar's hint shows.\n\n## Tests\nComponent tests of the timer and what cancels it; screenshots of the sidebar, the rail and the tab bar, WebKit included.",
       "priority": "P2",
       "labels": [
@@ -35759,7 +35759,7 @@
       "use_cases": [],
       "files": [],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T09:51:14Z",
+      "updated_at": "2026-12-25T19:26:51Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35771,7 +35771,17 @@
       ],
       "components": [
         "dashboard"
-      ]
+      ],
+      "started_at": "2026-12-25T19:26:51Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T19:26:51Z"
+      }
     },
     {
       "id": "01a2ac97-e713-73f3-b370-4581e3971c6d",

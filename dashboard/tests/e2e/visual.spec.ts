@@ -512,6 +512,43 @@ for (const theme of [
   }
 }
 
+test.describe('visual: the numbers while the keys are held (ATM-1321)', { tag: '@webkit' }, () => {
+  test.beforeEach(async ({ page, tasksServer }) => {
+    await page.clock.install();
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
+    await page.goto('/');
+    await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
+  });
+
+  test('the sidebar', async ({ page }) => {
+    await page.keyboard.down('Control');
+    await page.clock.runFor(400);
+    await expect(page.locator('#app-sidebar .app-sidebar-key')).toHaveCount(4);
+    await expect(page.locator('#app-sidebar')).toHaveScreenshot('held-keys-sidebar.png');
+  });
+
+  test('the rail', async ({ page }) => {
+    await page.locator('#app-sidebar-toggle').click();
+    await page.mouse.move(600, 400);
+    await expect(page.locator('#app-sidebar-rail')).toBeVisible();
+    await page.keyboard.down('Control');
+    await page.clock.runFor(400);
+    await expect(page.locator('#app-sidebar-rail .app-sidebar-key')).toHaveCount(4);
+    await expect(page.locator('#app-sidebar-rail')).toHaveScreenshot('held-keys-rail.png');
+  });
+
+  test('the tab bar', async ({ page }) => {
+    await page.keyboard.down('Control');
+    await page.keyboard.down('Shift');
+    await page.clock.runFor(400);
+    await expect(page.locator('.view-tab-key').first()).toBeVisible();
+    await expect(page.locator('.view-tabs')).toHaveScreenshot('held-keys-tab-bar.png');
+  });
+});
+
 for (const colorScheme of ['dark', 'light'] as const) {
   test.describe(colorScheme, () => {
     test.use({ colorScheme });

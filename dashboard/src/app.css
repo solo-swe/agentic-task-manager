@@ -2361,6 +2361,31 @@ html[data-layout='tab'] .document-page {
   border-radius: var(--radius-pill);
   background: var(--yellow);
 }
+/* The tab's number while ⌥⌘ (Ctrl+Shift) is held (docs/keyboard-shortcuts-design.md §3.5), in the badge's place */
+.view-tab-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  animation: view-tab-key-in 120ms ease-out;
+}
+@keyframes view-tab-key-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .view-tab-key {
+    animation: none;
+  }
+}
 .view-tab:hover {
   color: var(--text);
   background: color-mix(in srgb, var(--surface) 60%, transparent);

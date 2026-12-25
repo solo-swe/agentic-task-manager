@@ -54,6 +54,8 @@
   import { newTabAddress } from '../lib/new-tab-clicks';
   import AppContextMenu from '../lib/ui/AppContextMenu.svelte';
   import { entryNumberOf, inBackground, tabActions, wantsNewTab } from '../lib/tab-actions';
+  import { onMac, tabNumberOf, watchHeldKeys } from '../lib/held-keys';
+  import { heldHints } from '../lib/held-hints.svelte';
 
   const tabs = tabActions();
 
@@ -93,8 +95,17 @@
       return true;
     });
 
+  function selectNumberedTab(e: KeyboardEvent) {
+    const n = tabNumberOf(e, heldHints.mac);
+    const tab = n === null ? undefined : shownProjectTabs(customization.value)[n - 1];
+    if (!tab || !dashboard.onProject) return;
+    e.preventDefault();
+    runMenuAction({ kind: 'view', id: tab }, dashboard, undefined, tabs);
+  }
+
   function selectNumbered(e: KeyboardEvent) {
-    const n = inApp ? entryNumberOf(e) : null;
+    if (!inApp) return selectNumberedTab(e);
+    const n = entryNumberOf(e);
     if (n === null) return;
     e.preventDefault();
     const sections = shownSections(appTabs.shown, dashboard.sidebarTabLayouts, (t) => tabProject(t.address));
@@ -126,6 +137,14 @@
   );
 
   onMount(() => {
+    heldHints.mac = onMac(navigator.userAgent);
+    const stopWatchingKeys = watchHeldKeys(
+      window,
+      heldHints.mac,
+      inApp ? ['entries', 'tabs'] : ['tabs'],
+      (shown) => (heldHints.shown = shown),
+      document,
+    );
     settle();
     void customization.load();
     if (!inApp) void dashboard.loader.load();
@@ -152,6 +171,7 @@
         console.error('The menu:', e),
       );
     }
+    return stopWatchingKeys;
   });
 
   $effect(() => {

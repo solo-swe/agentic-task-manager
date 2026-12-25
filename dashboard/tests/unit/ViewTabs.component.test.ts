@@ -101,6 +101,37 @@ describe('ViewTabs', () => {
     expect(container.querySelector('#tab-inbox .view-tab-badge')).toBeNull();
   });
 
+  it('a tab’s key in its accessible name; its number shown only while the keys are held, in its badge’s place', async () => {
+    const props = {
+      views: projectTabs,
+      current: 'kanban' as ViewId,
+      onselect: () => {},
+      idPrefix: 'tab-',
+      panel: (id: ViewId) => `panel-${id}`,
+      label: 'Project',
+      badges: { reviews: { count: 2, says: 'waiting for you', id: 'reviews-waiting' } },
+      keys: { kanban: { number: 1, label: '⌥⌘1' }, reviews: { number: 2, label: '⌥⌘2' } },
+    };
+    const { container, rerender } = render(ViewTabs<ViewId>, props);
+    expect(container.querySelector('#tab-kanban')).toHaveAttribute('aria-label', 'Kanban, ⌥⌘1');
+    expect(container.querySelector('#tab-reviews')).toHaveAttribute(
+      'aria-label',
+      'Code Reviews, 2 waiting for you, ⌥⌘2',
+    );
+    expect(container.querySelector('#tab-list')).not.toHaveAttribute('aria-label');
+    expect(container.querySelector('.view-tab-key')).toBeNull();
+    expect(container.querySelector('#reviews-waiting')).not.toBeNull();
+
+    await rerender({ ...props, keysShown: true });
+    const shown = [...container.querySelectorAll('.view-tab-key')];
+    expect(shown.map((k) => [k.closest('[role=tab]')?.id, k.textContent])).toEqual([
+      ['tab-kanban', '1'],
+      ['tab-reviews', '2'],
+    ]);
+    expect(shown.every((k) => k.getAttribute('aria-hidden') === 'true')).toBe(true);
+    expect(container.querySelector('#reviews-waiting')).toBeNull();
+  });
+
   it('one tab: no row at all, its page alone (§2.2)', () => {
     const { container } = show({ views: projectTabs.slice(0, 1) });
     expect(container.querySelector('[role=tablist]')).toBeNull();

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { tabEntry, type ViewId } from '../tabs';
-  import { availableView, featureOn, rowOf, tabFeature } from '../customization';
+  import { availableView, featureOn, rowOf, shownProjectTabs, tabFeature } from '../customization';
+  import { tabKeys } from '../held-keys';
+  import { heldHints } from '../held-hints.svelte';
   import { customization, keepTab as keep } from '../customization.svelte';
   import { inboxBadge, inboxQuestions, reviewsWaiting } from '../projects';
   import { dashboard } from '../state.svelte';
@@ -41,6 +43,8 @@
       id: 'reviews-waiting',
     },
   });
+
+  const keys = $derived(tabKeys(shownProjectTabs(customization.value), heldHints.mac));
 
   const selectView = (next: ViewId) => next !== view && dashboard.selectTab(next);
 
@@ -86,6 +90,8 @@
       visiting={row.visiting}
       onadd={keepTab}
       visitingOff={row.visiting !== null && !featureOn(customization.value, tabFeature('project', row.visiting))}
+      {keys}
+      keysShown={heldHints.shown === 'tabs'}
       idPrefix="tab-"
       panel={(id) => `panel-${id}`}
       label="Project"

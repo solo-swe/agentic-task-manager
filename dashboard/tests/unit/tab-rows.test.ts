@@ -3,6 +3,7 @@ import type { AppTab } from '../../src/lib/app-tabs.svelte';
 import type { ProjectEntry } from '../../src/lib/load';
 import { EVERY_KIND } from '../../src/lib/needs-you-choice';
 import {
+  entryNumbers,
   markRowsUpgraded,
   newTabRow,
   numberedEntry,
@@ -119,6 +120,53 @@ describe('the entry a number selects (ATM-1319)', () => {
     expect(numberedEntry(sections(2, 1, 0), 4)).toBeUndefined();
     expect(numberedEntry(sections(0, 0, 0), 1)).toBeUndefined();
     expect(numberedEntry(sections(0, 0, 0), 9)).toBeUndefined();
+  });
+
+  it.each<[ReturnType<typeof sections>, [string, number][], string]>([
+    [sections(0, 0, 0), [], 'an empty sidebar: none'],
+    [sections(1, 0, 0), [['r1', 1]], 'one entry: 1'],
+    [
+      sections(2, 1, 2),
+      [
+        ['r1', 1],
+        ['r2', 2],
+        ['p1', 3],
+        ['o1', 4],
+        ['o2', 5],
+      ],
+      'few: each its own, the last no 9',
+    ],
+    [
+      sections(3, 3, 2),
+      [
+        ['r1', 1],
+        ['r2', 2],
+        ['r3', 3],
+        ['p1', 4],
+        ['p2', 5],
+        ['p3', 6],
+        ['o1', 7],
+        ['o2', 8],
+      ],
+      'eight: the eighth keeps its 8',
+    ],
+    [
+      sections(3, 4, 5),
+      [
+        ['r1', 1],
+        ['r2', 2],
+        ['r3', 3],
+        ['p1', 4],
+        ['p2', 5],
+        ['p3', 6],
+        ['p4', 7],
+        ['o1', 8],
+        ['o5', 9],
+      ],
+      'many: the first eight, and 9 on the last',
+    ],
+  ])('%#: the numbers shown', (given, numbers) => {
+    expect([...entryNumbers(given)]).toEqual(numbers);
   });
 });
 

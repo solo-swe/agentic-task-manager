@@ -6,6 +6,7 @@ import { appTabs } from '../../src/lib/app-tabs.svelte';
 import { defaultCustomization, withFeature } from '../../src/lib/customization';
 import { customization } from '../../src/lib/customization.svelte';
 import type { ProjectEntry, ProjectSummary } from '../../src/lib/load';
+import { heldHints } from '../../src/lib/held-hints.svelte';
 import Sidebar from '../../src/lib/shell/Sidebar.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import { learnDocuments } from '../../src/lib/known-documents.svelte';
@@ -99,7 +100,8 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     expect(active).toHaveAttribute('aria-selected', 'true');
     expect(active).toHaveAttribute('tabindex', '0');
     expect(active.id).toBe(`app-tab-${appTabs.tabs[0].id}`);
-    expect(document.getElementById(active.getAttribute('aria-labelledby')!)).toHaveTextContent('ALP - Tasks');
+    expect(document.getElementById(`${active.id}-label`)).toHaveTextContent('ALP - Tasks');
+    expect(document.getElementById(`${active.id}-key`)).toHaveTextContent(', Ctrl+1');
     expect(tabOf(container, '/projects/b/kanban')).toHaveAttribute('aria-selected', 'false');
     expect(tabOf(container, '/projects/b/kanban')).toHaveAttribute('tabindex', '-1');
   });
@@ -333,7 +335,7 @@ describe('the hidden sidebar’s rail (ATM-771, ATM-807)', () => {
     expect(workspace).toHaveAttribute('title', 'default');
     expect(workspace).toHaveTextContent('D');
     const reviews = container.querySelector('.app-sidebar-rail-item[title="ALP - Code Reviews"]')!;
-    expect(reviews).toHaveAttribute('aria-label', 'ALP - Code Reviews (2 waiting for you)');
+    expect(reviews).toHaveAttribute('aria-label', 'ALP - Code Reviews (2 waiting for you), Ctrl+1');
     expect(reviews).toHaveAttribute('aria-current', 'page');
     expect(document.documentElement.style.getPropertyValue('--sidebar-offset')).toBe('0px');
     expect(document.documentElement.style.getPropertyValue('--sidebar-rail')).toBe('44px');
@@ -435,6 +437,7 @@ describe('the Projects section (ATM-904)', () => {
   afterEach(() => {
     reload.mockRestore();
     dashboard.sidebarOpen = true;
+    heldHints.shown = null;
     history.replaceState(null, '', '/');
   });
 
@@ -474,7 +477,11 @@ describe('the Projects section (ATM-904)', () => {
     expect(tab).toHaveAttribute('role', 'tab');
     expect(tab).toHaveAttribute('aria-selected', 'false');
     expect(tab.id).toBe(`app-tab-${appTabs.row('b')!.id}`);
-    expect(document.getElementById(tab.getAttribute('aria-labelledby')!)).toHaveTextContent('Beta');
+    expect(tab).toHaveAttribute(
+      'aria-labelledby',
+      `app-tab-${appTabs.row('b')!.id}-label app-tab-${appTabs.row('b')!.id}-key`,
+    );
+    expect(document.getElementById(`app-tab-${appTabs.row('b')!.id}-label`)).toHaveTextContent('Beta');
     await fireEvent.click(tab);
     expect(appTabs.current?.home).toBe('b');
     expect(rowOf(container, 'b')).toHaveClass('current');
@@ -553,16 +560,66 @@ describe('the Projects section (ATM-904)', () => {
     expect(appTabs.rowCount).toBe(4);
   });
 
+  it('⌘ (Ctrl) held: each entry’s number at its end, the waiting mark making room for it; its key in its name always (ATM-1321)', () => {
+    appTabs.open('/projects/b/kanban');
+    const { container } = render(Sidebar);
+    const nameOf = (el: HTMLElement) =>
+      el
+        .getAttribute('aria-labelledby')!
+        .split(' ')
+        .map((id) => document.getElementById(id)!.textContent)
+        .join('');
+    expect(nameOf(select(container, 'a'))).toBe('ALP · Alpha, Ctrl+1');
+    expect(nameOf(select(container, '*'))).toBe('All Projects, Ctrl+4');
+    const open = row(container, '/projects/b/kanban').querySelector<HTMLElement>('.app-sidebar-tab-select')!;
+    expect(nameOf(open)).toBe('Beta - Tasks, Ctrl+6');
+    expect(container.querySelector('.app-sidebar-key')).toBeNull();
+
+    heldHints.shown = 'entries';
+    flushSync();
+    const keys = [...container.querySelectorAll<HTMLElement>('#app-sidebar .app-sidebar-key')];
+    expect(keys.map((k) => k.textContent)).toEqual(['1', '2', '3', '4', '5', '6']);
+    expect(keys.every((k) => k.getAttribute('aria-hidden') === 'true')).toBe(true);
+    expect(rowOf(container, 'a').querySelector('.app-sidebar-badge')).toBeNull();
+    expect(rowOf(container, 'a')).toHaveTextContent('2 waiting for you');
+
+    heldHints.shown = 'tabs';
+    flushSync();
+    expect(container.querySelector('.app-sidebar-key')).toBeNull();
+    heldHints.shown = null;
+    flushSync();
+    expect(container.querySelector('.app-sidebar-key')).toBeNull();
+    expect(rowOf(container, 'a').querySelector('.app-sidebar-badge')).toHaveAttribute('title', '2 waiting for you');
+  });
+
+  it('hidden, the rail shows each entry’s number over its icon while ⌘ (Ctrl) is held, in its dot’s place', () => {
+    dashboard.sidebarOpen = false;
+    const { container } = render(Sidebar);
+    const rail = container.querySelector<HTMLElement>('#app-sidebar-rail')!;
+    heldHints.shown = 'entries';
+    flushSync();
+    const keys = [...rail.querySelectorAll<HTMLElement>('.app-sidebar-key.on-icon')];
+    expect(keys.map((k) => k.closest('[data-tab]')?.getAttribute('aria-label'))).toEqual([
+      'ALP · Alpha (2 waiting for you), Ctrl+1',
+      'Beta, Ctrl+2',
+      'Gamma, Ctrl+3',
+      'All Projects (2 waiting for you), Ctrl+4',
+      'ALP - Inbox (3 waiting for you), Ctrl+5',
+    ]);
+    expect(keys.map((k) => k.textContent)).toEqual(['1', '2', '3', '4', '5']);
+    expect(rail.querySelector('.app-sidebar-badge')).toBeNull();
+  });
+
   it('hidden, the rail shows each row’s mark on its line, its badge as a dot; a click shows it', async () => {
     dashboard.sidebarOpen = false;
     const { container } = render(Sidebar);
     const rail = container.querySelector<HTMLElement>('#app-sidebar-rail')!;
     const items = [...rail.querySelectorAll<HTMLElement>('[data-rail-section="projects"] .app-sidebar-row')];
     expect(items.map((i) => i.getAttribute('aria-label'))).toEqual([
-      'ALP · Alpha (2 waiting for you)',
-      'Beta',
-      'Gamma',
-      'All Projects (2 waiting for you)',
+      'ALP · Alpha (2 waiting for you), Ctrl+1',
+      'Beta, Ctrl+2',
+      'Gamma, Ctrl+3',
+      'All Projects (2 waiting for you), Ctrl+4',
     ]);
     expect(items[0].querySelector('.project-logo')).not.toBeNull();
     expect(rail.querySelector('.app-sidebar-heading, [data-rail-section="projects"]')).toHaveClass(
@@ -707,7 +764,7 @@ describe('the Projects section’s machines (ATM-1092)', () => {
     expect([...rail.querySelectorAll('.app-sidebar-machine.rail .icon')].map((el) => el.getAttribute('class'))).toEqual(
       ['icon icon-square-terminal', 'icon icon-server'],
     );
-    expect(rail.querySelector('[data-row="x@box"]')).toHaveAttribute('aria-label', 'Xray, on Build box');
+    expect(rail.querySelector('[data-row="x@box"]')).toHaveAttribute('aria-label', 'Xray, on Build box, Ctrl+3');
   });
 });
 
@@ -726,7 +783,8 @@ describe('what Settings ▸ Sidebar asks it to show (ATM-1091)', () => {
     document.getElementById(
       container
         .querySelector(`#app-sidebar-open [data-address="${address}"] .app-sidebar-tab-select`)!
-        .getAttribute('aria-labelledby')!,
+        .getAttribute('aria-labelledby')!
+        .split(' ')[0],
     )!.textContent;
 
   beforeEach(() => {
@@ -984,11 +1042,11 @@ describe('card tabs (Settings ▸ Sidebar ▸ Tab size, ATM-1110)', () => {
     expect(review.querySelector<HTMLElement>('.app-sidebar-card-status')!.style.color).toBe('var(--green)');
     expect(review.querySelector('.app-sidebar-card-title')).toHaveTextContent('The new sign-in');
     expect(review.querySelector('.app-sidebar-card-title')).toHaveAttribute('aria-hidden', 'true');
-    expect(review).toHaveAttribute('aria-label', 'ALP - CR-7, The new sign-in, Approved');
+    expect(review).toHaveAttribute('aria-label', 'ALP - CR-7, The new sign-in, Approved, Ctrl+6');
     const doc = item('/projects/a/documents/docs/sign-in.md');
     expect(doc).toHaveClass('card');
     expect(doc.querySelector('.app-sidebar-card-status')).toBeNull();
-    expect(doc).toHaveAttribute('aria-label', 'ALP - sign-in.md, Signing in');
+    expect(doc).toHaveAttribute('aria-label', 'ALP - sign-in.md, Signing in, Ctrl+7');
     expect(item('/projects/a/kanban')).not.toHaveClass('card');
   });
 });

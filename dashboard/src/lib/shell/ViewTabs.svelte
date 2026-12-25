@@ -8,6 +8,11 @@
     id?: string;
   }
 
+  interface TabKey {
+    number: number;
+    label: string;
+  }
+
   let {
     views,
     current,
@@ -19,6 +24,8 @@
     visiting = null,
     onadd,
     visitingOff = false,
+    keys = {},
+    keysShown = false,
   }: {
     views: readonly { id: T; label: string; icon: IconName }[];
     current: T;
@@ -30,7 +37,15 @@
     visiting?: T | null;
     onadd?: (view: T) => void;
     visitingOff?: boolean;
+    keys?: Partial<Record<T, TabKey>>;
+    keysShown?: boolean;
   } = $props();
+
+  function accessibleName(label: string, badge: Badge | undefined, key: TabKey | undefined): string | undefined {
+    const parts = [label, badge?.count ? `${badge.count} ${badge.says}` : null, key?.label ?? null];
+    const named = parts.filter((part) => part !== null).join(', ');
+    return named === label ? undefined : named;
+  }
 
   const buttons: Partial<Record<string, HTMLButtonElement>> = $state({});
 
@@ -53,6 +68,7 @@
     <div class="view-tabs" role="tablist" aria-label={label}>
       {#each views as view (view.id)}
         {@const badge = badges[view.id]}
+        {@const key = keys[view.id]}
         <button
           bind:this={buttons[view.id]}
           class="view-tab"
@@ -68,13 +84,13 @@
           aria-selected={current === view.id}
           aria-controls={panel(view.id)}
           tabindex={current === view.id ? 0 : -1}
-          aria-label={badge?.count ? `${view.label}, ${badge.count} ${badge.says}` : undefined}
+          aria-label={accessibleName(view.label, badge, key)}
           onclick={() => onselect(view.id)}
           {onkeydown}
-          ><Icon name={view.icon} size={15} />{view.label}{#if badge?.count}<span
-              class="view-tab-badge"
-              id={badge.id}
-              title="{badge.count} {badge.says}"
+          ><Icon name={view.icon} size={15} />{view.label}{#if keysShown && key}<span
+              class="view-tab-key"
+              aria-hidden="true">{key.number}</span
+            >{:else if badge?.count}<span class="view-tab-badge" id={badge.id} title="{badge.count} {badge.says}"
             ></span>{/if}</button
         >
       {/each}

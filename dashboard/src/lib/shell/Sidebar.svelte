@@ -22,7 +22,9 @@
   import { monogram } from '../projects';
   import { dashboard } from '../state.svelte';
   import { tabActions } from '../tab-actions';
-  import { rowBadge, shownSections, tabBadge } from '../tab-rows';
+  import { entryNumbers, rowBadge, shownSections, tabBadge } from '../tab-rows';
+  import { entryKeyLabel } from '../held-keys';
+  import { heldHints } from '../held-hints.svelte';
   import { tabCard, type CardSources, type TabCard } from '../tab-cards';
   import { taskCards } from '../task-cards.svelte';
   import { knownDocumentTitle } from '../known-documents.svelte';
@@ -103,6 +105,20 @@
   }
 
   const sections = $derived(shownSections(appTabs.shown, dashboard.sidebarTabLayouts, projectOfTab));
+  const numbers = $derived(entryNumbers(sections));
+  const numbersShown = $derived(heldHints.shown === 'entries');
+  const keyOf = (tab: AppTab) => {
+    const n = numbers.get(tab.id);
+    return n === undefined ? null : entryKeyLabel(n, heldHints.mac);
+  };
+  const nameSources = (tab: AppTab) =>
+    numbers.has(tab.id)
+      ? `${TAB_ID_PREFIX}${tab.id}-label ${TAB_ID_PREFIX}${tab.id}-key`
+      : `${TAB_ID_PREFIX}${tab.id}-label`;
+  const withKey = (name: string, tab: AppTab) => {
+    const key = keyOf(tab);
+    return key ? `${name}, ${key}` : name;
+  };
   const inboxOn = $derived(featureOn(customization.value, 'inbox'));
   const rowChoice = $derived(dashboard.needsYouTab ? dashboard.needsYouChoice : null);
   const workspacesOn = $derived(featureOn(customization.value, 'workspaces'));
@@ -408,7 +424,7 @@
           id="{TAB_ID_PREFIX}{tab.id}"
           role="tab"
           aria-selected={active}
-          aria-labelledby="{TAB_ID_PREFIX}{tab.id}-label"
+          aria-labelledby={nameSources(tab)}
           aria-describedby={card ? `${TAB_ID_PREFIX}${tab.id}-card` : undefined}
           tabindex={active ? 0 : -1}
           onclick={() => onrowclick(tab)}
@@ -429,7 +445,8 @@
           >{title}{#if title !== shown.title}<span class="visually-hidden">, {groupName(projectOfTab(tab))}</span
             >{/if}</span
         >
-        {#if badge}{@render waitingMark(badge)}{/if}
+        {@render keyName(tab)}
+        {@render endMark(tab, badge)}
         {#if card}
           <!-- A card (ATM-1110): its status under the page's icon, the title of what it shows under its id -->
           {#if card.status}
@@ -491,6 +508,33 @@
   <span class="app-sidebar-badge" title="{count} waiting for you"
     ><span class="visually-hidden">{count} waiting for you</span></span
   >
+{/snippet}
+
+<!-- The entry's key, in its name for a screen reader (docs/keyboard-shortcuts-design.md §3.5) -->
+{#snippet keyName(tab: AppTab)}
+  {@const key = keyOf(tab)}
+  {#if key}<span class="visually-hidden" id="{TAB_ID_PREFIX}{tab.id}-key">, {key}</span>{/if}
+{/snippet}
+
+<!-- The row's end: its number while ⌘ (Ctrl) is held, the waiting mark making room for it; the mark otherwise -->
+{#snippet endMark(tab: AppTab, badge: number)}
+  {@const n = numbersShown ? numbers.get(tab.id) : undefined}
+  {#if n !== undefined}
+    <span class="app-sidebar-key" aria-hidden="true">{n}</span>
+    {#if badge}<span class="visually-hidden">{badge} waiting for you</span>{/if}
+  {:else if badge}
+    {@render waitingMark(badge)}
+  {/if}
+{/snippet}
+
+<!-- The rail's number over the icon while ⌘ (Ctrl) is held, in the waiting dot's place -->
+{#snippet railMark(tab: AppTab, badge: number)}
+  {@const n = numbersShown ? numbers.get(tab.id) : undefined}
+  {#if n !== undefined}
+    <span class="app-sidebar-key on-icon" aria-hidden="true">{n}</span>
+  {:else if badge}
+    <span class="app-sidebar-badge" aria-hidden="true"></span>
+  {/if}
 {/snippet}
 
 <!-- A project's header over its tabs in grouped Pinned and Open (ATM-1091), subtle as a machine's: its logo and its name
@@ -561,7 +605,7 @@
           id="{TAB_ID_PREFIX}{tab.id}"
           role="tab"
           aria-selected={active}
-          aria-labelledby="{TAB_ID_PREFIX}{tab.id}-label"
+          aria-labelledby={nameSources(tab)}
           aria-keyshortcuts={moves ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
           tabindex={active ? 0 : -1}
           onclick={() => onrowclick(tab)}
@@ -572,7 +616,8 @@
         <span class="app-sidebar-name" id="{TAB_ID_PREFIX}{tab.id}-label"
           >{name}{#if machine}<span class="visually-hidden">, on {machine}</span>{/if}</span
         >
-        {#if badge}{@render waitingMark(badge)}{/if}
+        {@render keyName(tab)}
+        {@render endMark(tab, badge)}
       </div>
     {/each}
   </div>
@@ -605,7 +650,7 @@
         class:all={tab.home === ALL_PROJECTS_ROW}
         class:current={tab.id === appTabs.active}
         aria-current={tab.id === appTabs.active ? 'page' : undefined}
-        aria-label={badge ? `${name} (${badge} waiting for you)` : name}
+        aria-label={withKey(badge ? `${name} (${badge} waiting for you)` : name, tab)}
         title={name}
         data-tab={tab.id}
         data-row={tab.home}
@@ -613,7 +658,7 @@
       >
         {@render rowMark(tab)}
         <span class="app-sidebar-name" aria-hidden="true">{name}</span>
-        {#if badge}<span class="app-sidebar-badge" aria-hidden="true"></span>{/if}
+        {@render railMark(tab, badge)}
       </button>
     {/each}
   </div>
@@ -638,7 +683,7 @@
         class:card={!!card}
         class:current={tab.id === appTabs.active}
         aria-current={tab.id === appTabs.active ? 'page' : undefined}
-        aria-label={badge ? `${named} (${badge} waiting for you)` : named}
+        aria-label={withKey(badge ? `${named} (${badge} waiting for you)` : named, tab)}
         title={shown.title}
         data-tab={tab.id}
         style:--project-color={color}
@@ -647,7 +692,7 @@
         {#if color}<span class="app-sidebar-tab-mark" aria-hidden="true"></span>{/if}
         <span class="app-sidebar-icon"><Icon name={shown.icon} size={16} /></span>
         <span class="app-sidebar-name" aria-hidden="true">{shownTitle(tab, pinned)}</span>
-        {#if badge}<span class="app-sidebar-badge" aria-hidden="true"></span>{/if}
+        {@render railMark(tab, badge)}
         <!-- The row's own buttons, unseen and without width: they give it the sidebar row's height -->
         <span class="app-sidebar-tab-freeze" aria-hidden="true"><Icon name="snowflake" size={13} /></span>
         <span class="app-sidebar-tab-close" aria-hidden="true"><Icon name="x" size={14} /></span>
@@ -1156,6 +1201,39 @@
     height: 8px;
     justify-self: center;
     width: 8px;
+  }
+  /* The entry's number while ⌘ (Ctrl) is held (docs/keyboard-shortcuts-design.md §3.5): in the badge's cell, and on
+     the rail over the icon */
+  .app-sidebar-key {
+    align-items: center;
+    animation: app-sidebar-key-in 120ms ease-out;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    display: inline-flex;
+    font-size: var(--text-2xs);
+    font-weight: 600;
+    grid-column: 3;
+    height: 16px;
+    justify-content: center;
+    min-width: 16px;
+  }
+  .app-sidebar-key.on-icon {
+    left: 50%;
+    position: absolute;
+    top: var(--space-2);
+    transform: translateX(-50%);
+  }
+  @keyframes app-sidebar-key-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .app-sidebar-key {
+      animation: none;
+    }
   }
   /* × on hover (and on the row shown, which is where the keyboard is) */
   .app-sidebar-tab-close,

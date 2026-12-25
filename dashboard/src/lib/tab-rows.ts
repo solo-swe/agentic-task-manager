@@ -71,6 +71,15 @@ export function numberedEntry(sections: TabSections, n: number): AppTab | undefi
   return n === 9 ? entries.at(-1) : entries[n - 1];
 }
 
+/** Each numbered entry's number, by its tab's ID: the first eight's own, 9 on the last past them */
+export function entryNumbers(sections: TabSections): Map<string, number> {
+  const entries = [...sections.rows, ...sections.pinned, ...sections.open];
+  const numbers = new Map(entries.slice(0, 8).map((tab, at) => [tab.id, at + 1]));
+  const last = entries.at(-1);
+  if (last && entries.length > 8) numbers.set(last.id, 9);
+  return numbers;
+}
+
 /** The workspace's Projects rows (ATM-904): its projects there, in its order, then All Projects when it has more than
  * one (CR-279). A project whose folder is gone keeps its row, to remove it from there */
 export function rowHomes(projects: readonly ProjectEntry[]): string[] {
