@@ -1,5 +1,3 @@
-use std::fs;
-
 use atm_common::TASK_DIR;
 use atm_common::test_dir::TestDir;
 
@@ -32,7 +30,7 @@ fn a_task_folder_reached_through_a_linked_parent_outside_the_project_is_refused(
     use std::os::unix::fs::symlink;
     let project = TestDir::new();
     let elsewhere = TestDir::new();
-    fs::create_dir_all(elsewhere.path().join(TASK_DIR)).unwrap();
+    std::fs::create_dir_all(elsewhere.path().join(TASK_DIR)).unwrap();
     symlink(elsewhere.path(), project.path().join("linked")).unwrap();
     let error = check_task_folder(
         project.path(),

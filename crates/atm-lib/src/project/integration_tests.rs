@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use atm_common::Error;
 use serde_json::json;
 
 use super::Project;
@@ -20,7 +19,10 @@ fn a_project_whose_review_store_refuses_its_folder_isnt_opened() {
     std::os::unix::fs::symlink(elsewhere.path(), task_dir.join("reviews")).unwrap();
     let config = atm_common::ProjectConfig::default().at(dir.path());
     let refused = Project::open(config, runtime(), None).err().unwrap();
-    assert!(matches!(refused, Error::Refused(_)), "{refused}");
+    assert!(
+        matches!(refused, atm_common::Error::Refused(_)),
+        "{refused}"
+    );
 }
 
 #[test]

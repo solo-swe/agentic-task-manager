@@ -1,6 +1,6 @@
 use std::fs;
 
-use atm_common::inbox::{INBOX_ARCHIVE_FILE, INBOX_FILE};
+use atm_common::inbox::INBOX_FILE;
 use atm_common::{ARCHIVE_FILE, TASK_DIR, TASKS_FILE};
 
 use super::{LegacyTaskFile, legacy_files, paths_at};
@@ -36,7 +36,7 @@ fn a_store_file_linked_elsewhere_is_refused() {
         TASKS_FILE,
         ARCHIVE_FILE,
         INBOX_FILE,
-        INBOX_ARCHIVE_FILE,
+        atm_common::inbox::INBOX_ARCHIVE_FILE,
         ".gitattributes",
     ] {
         let one = TestDir::new();
