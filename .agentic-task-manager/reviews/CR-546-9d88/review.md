@@ -3,13 +3,13 @@ format = 2
 id = "01a2aedc-9b52-7676-ae8e-7ba36a129d88"
 number = 546
 title = "Shortcuts 5: Cmd+W on a project row blinks its number"
-status = "open"
+status = "approved"
 covers = ["ATM-1323"]
 author = "claude:1e915263"
 reviewers = []
 baseline = "db7dd5bf5ebe124bb59f9b23b45b95f359668118"
 created = 2026-12-25T20:20:23Z
-updated = 2026-12-25T20:20:23Z
+updated = 2026-12-25T21:41:36Z
 +++
 
 Shortcuts 5 (docs/keyboard-shortcuts-design.md §3.4): ⌘W on a project's row blinks its number.
