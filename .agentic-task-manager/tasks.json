@@ -33742,7 +33742,7 @@
       "number": 1299,
       "name": "Lean commands p: bench.mjs --dashboard fixed",
       "type": "bugfix",
-      "status": "in_progress",
+      "status": "done",
       "description": "`node tests/scripts/bench.mjs --dashboard` fails: its fake server lacks today's routes (tally, stats, sync, sprints, releases, workspaces' changes, customization, whoami) and the page shows no card. Serve what the page asks, as the e2e fixture does.",
       "priority": "P2",
       "labels": [
@@ -33756,7 +33756,7 @@
         "tests/scripts/bench.mjs"
       ],
       "created_at": "2026-12-24T23:35:47Z",
-      "updated_at": "2026-12-25T01:15:04Z",
+      "updated_at": "2026-12-25T01:15:12Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -33772,10 +33772,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T01:15:04Z"
-      }
+      "commit": "efce301ae06ba06a59487e48a1867b0a9cfe5a56",
+      "review": "batch",
+      "completed_at": "2026-12-25T01:15:12Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T01:15:12Z",
+          "kind": "review",
+          "text": "Check: bench.mjs --dashboard now serves the page from atm _serve (the generated project read once before the clock starts) instead of a fake server that fell behind the routes, so it never misses one again. The reload changes a task with atm task state. It also fixes the generator helpers the move in task a left behind. 1,000 tasks: load 1.45 s, reload 1.34 s.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2aa69-24e0-7458-b3fe-7252fe35558f",
