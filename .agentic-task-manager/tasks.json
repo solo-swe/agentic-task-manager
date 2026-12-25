@@ -32486,7 +32486,7 @@
       "number": 1266,
       "name": "The sidebar rail keeps each row's full height, card tabs too, with their colored line and status icon",
       "type": "bugfix",
-      "status": "in_progress",
+      "status": "done",
       "description": "In the collapsed sidebar (the rail), every row keeps the height it has in the full sidebar, so nothing moves up or down when the sidebar slides open on hover. ATM-893 did this for plain tabs; card tabs (ATM-1110) are taller than the rail's rows, so they still jump.\n\n## Change\n- A card tab in the rail is as tall as in the full sidebar.\n- The rail shows each row's colored line and its status icon, so the rows stay recognizable.\n\n## Tests\nExtend the e2e test that checks showing or hiding the sidebar moves no row (`app.spec.ts`, ATM-893) to card tabs, and to hovering the rail open. Component tests of the rail row's line and icon.",
       "priority": "P2",
       "labels": [
@@ -32500,7 +32500,7 @@
         "dashboard/tests/"
       ],
       "created_at": "2026-12-24T20:49:42Z",
-      "updated_at": "2026-12-25T03:06:48Z",
+      "updated_at": "2026-12-25T03:06:49Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -32519,10 +32519,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "worker": {
-        "who": "claude:1e915263",
-        "since": "2026-12-25T03:06:48Z"
-      }
+      "commit": "fab569ca470187e137d525eb4d7b257f6a998493",
+      "review": "batch",
+      "completed_at": "2026-12-25T03:06:49Z",
+      "completed_by": "claude:1e915263",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-25T03:06:49Z",
+          "kind": "review",
+          "text": "In the rail, a card tab keeps its full height: its title is there but unseen, as wide as in the sidebar, so it takes the same lines. Its status icon shows under the page icon, beside its colored line. Checked: hiding the sidebar or hovering the rail open moves no card row. The test is in card-tabs.spec, in WebKit too.",
+          "by": "claude:1e915263"
+        }
+      ],
+      "sprint_review": "pending"
     },
     {
       "id": "01a2a9d1-17e8-725c-a0ba-1289911bbae9",
