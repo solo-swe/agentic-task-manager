@@ -94,7 +94,8 @@ without the sidebar: its chevron menu lists the projects, and the browser's own 
 
 - **Projects** comes first: a row per project in the workspace, in your order, then **All Projects**, set apart,
   when the workspace has more than one. Clicking a row shows that project with your tabs (below), on the tab it was last
-  on; ⌘1 to ⌘9 select the first nine rows. A row is always there: drag it, or press ⌥↑ and ⌥↓ on it, to change the
+  on. ⌘1 to ⌘8 (Ctrl elsewhere) select the sidebar's entries in order, the rows first, then Pinned and Open; ⌘9 the
+  last one. A row is always there: drag it, or press ⌥↑ and ⌥↓ on it, to change the
   order, and its badge counts what waits for you in that project. Projects from another machine come after yours,
   under a header per machine, and move only among that machine's rows.
 - **A row keeps its project:** a link in its pages to a task, a review, a document or another project opens in a new

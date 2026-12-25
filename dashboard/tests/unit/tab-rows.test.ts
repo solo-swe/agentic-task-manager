@@ -5,9 +5,11 @@ import { EVERY_KIND } from '../../src/lib/needs-you-choice';
 import {
   markRowsUpgraded,
   newTabRow,
+  numberedEntry,
   rowBadge,
   rowHomes,
   rowsUpgraded,
+  shownSections,
   tabBadge,
   tabSections,
 } from '../../src/lib/tab-rows';
@@ -75,6 +77,48 @@ describe('the sidebar’s sections (ATM-807, ATM-904)', () => {
   it('the Projects rows first, in order, in neither of the others', () => {
     const [r1, r2, p, o] = [tab('r1', false, 'x'), tab('r2', false, '*'), tab('p', true), tab('o')];
     expect(tabSections([r1, r2, p, o])).toEqual({ rows: [r1, r2], pinned: [p], open: [o] });
+  });
+
+  const projectOf = (t: AppTab) => t.id.split('-')[0];
+  const [p1, q1, p2] = [tab('p-1', true), tab('q-1', true), tab('p-2', true)];
+  const [o1, o2, o3] = [tab('q-o1'), tab('p-o2'), tab('q-o3')];
+
+  it.each([
+    [{ pinned: 'titled', open: 'titled' }, [p1, q1, p2], [o1, o2, o3]],
+    [{ pinned: 'grouped', open: 'titled' }, [p1, p2, q1], [o1, o2, o3]],
+    [{ pinned: 'titled', open: 'grouped' }, [p1, q1, p2], [o1, o3, o2]],
+  ] as const)('as shown, each section by its layout %j (ATM-1151)', (layouts, pinned, open) => {
+    const row = tab('r', false, 'x');
+    expect(shownSections([row, p1, o1, q1, o2, p2, o3], layouts, projectOf)).toEqual({ rows: [row], pinned, open });
+  });
+});
+
+describe('the entry a number selects (ATM-1319)', () => {
+  const tab = (id: string): AppTab => ({ id, address: `/${id}`, history: { entries: [], at: 0 } });
+  const sections = (rows: number, pinned: number, open: number) => ({
+    rows: Array.from({ length: rows }, (_, i) => tab(`r${i + 1}`)),
+    pinned: Array.from({ length: pinned }, (_, i) => tab(`p${i + 1}`)),
+    open: Array.from({ length: open }, (_, i) => tab(`o${i + 1}`)),
+  });
+
+  it.each([
+    [sections(2, 1, 2), 1, 'r1', 'the first row'],
+    [sections(2, 1, 2), 2, 'r2', 'the last row'],
+    [sections(2, 1, 2), 3, 'p1', 'past the rows: the first pinned'],
+    [sections(2, 1, 2), 4, 'o1', 'past the pinned: the first open'],
+    [sections(2, 0, 2), 3, 'o1', 'no pinned: the open after the rows'],
+    [sections(2, 1, 2), 9, 'o2', '9 the last of few'],
+    [sections(3, 4, 5), 8, 'o1', '8 the eighth of many'],
+    [sections(3, 4, 5), 9, 'o5', '9 the last of many, past the eighth'],
+    [sections(2, 0, 0), 9, 'r2', '9 the last row when there are only rows'],
+  ])('%#: entry %i is %s (%s)', (given, n, id) => {
+    expect(numberedEntry(given, n)?.id).toBe(id);
+  });
+
+  it('none past the last, and none in an empty sidebar', () => {
+    expect(numberedEntry(sections(2, 1, 0), 4)).toBeUndefined();
+    expect(numberedEntry(sections(0, 0, 0), 1)).toBeUndefined();
+    expect(numberedEntry(sections(0, 0, 0), 9)).toBeUndefined();
   });
 });
 

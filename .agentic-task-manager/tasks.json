@@ -35577,7 +35577,7 @@
       "number": 1319,
       "name": "Shortcuts 1: every sidebar entry by its number",
       "type": "feature",
-      "status": "todo",
+      "status": "in_progress",
       "description": "[The design](docs/keyboard-shortcuts-design.md) §3.1 and §3.7.\n\n⌘1 to ⌘8 (Ctrl elsewhere) select the sidebar's entries in their shown order: the Projects rows, All Projects, then Pinned, then Open. ⌘9 selects the last entry. A number with no entry does nothing.\n\n## Tests\nUnit tests of `rowNumberOf` and `selectRow` for each section's numbering, an empty sidebar and a short one, and ⌘9 as the last entry.",
       "priority": "P2",
       "labels": [
@@ -35592,7 +35592,7 @@
         "dashboard/src/lib/app-tabs.svelte.ts"
       ],
       "created_at": "2026-12-25T09:46:05Z",
-      "updated_at": "2026-12-25T09:51:13Z",
+      "updated_at": "2026-12-25T09:51:20Z",
       "created_by": "claude:1e915263",
       "updated_by": "claude:1e915263",
       "sprint": "atm on sidedb",
@@ -35604,7 +35604,17 @@
       ],
       "components": [
         "dashboard"
-      ]
+      ],
+      "started_at": "2026-12-25T09:51:20Z",
+      "started_by": "claude:1e915263",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "worker": {
+        "who": "claude:1e915263",
+        "since": "2026-12-25T09:51:20Z"
+      }
     },
     {
       "id": "01a2ac97-e713-73f3-b370-457f3be3736f",

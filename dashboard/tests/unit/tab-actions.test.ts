@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppTabs } from '../../src/lib/app-tabs.svelte';
-import { inBackground, rowNumberOf, tabActions, wantsNewTab, type TabWindow } from '../../src/lib/tab-actions';
+import { entryNumberOf, inBackground, tabActions, wantsNewTab, type TabWindow } from '../../src/lib/tab-actions';
 
 const fakes = vi.hoisted(() => ({ did: [] as string[] }));
 vi.mock('../../src/lib/app-tabs.svelte', () => ({
@@ -90,8 +90,8 @@ describe('what asks for a tab', () => {
     [{ metaKey: true, altKey: true, key: '2' }, null],
     [{ metaKey: true, shiftKey: true, key: '2' }, null],
     [{ key: '3' }, null],
-  ])('the key %j selects row %s', (key, n) => {
-    expect(rowNumberOf({ metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...key })).toBe(n);
+  ])('the key %j asks for entry %s', (key, n) => {
+    expect(entryNumberOf({ metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...key })).toBe(n);
   });
 });
 
@@ -139,20 +139,6 @@ describe('the actions', () => {
     const q = fakeWindow();
     actionsOn(quiet, q.win).select('t2');
     expect(q.did).toEqual(['leave']);
-  });
-
-  it('a row by its number: the rows counted alone, from 1; the one shown or past the last, nothing (ATM-961)', () => {
-    const tabs = fakeTabs();
-    const { win, did } = fakeWindow();
-    const actions = actionsOn(tabs, win);
-    actions.selectRow(2);
-    expect(tabs.did).toEqual(['select t2']);
-    expect(did).toEqual(['leave', 'go /select']);
-    actions.selectRow(1);
-    actions.selectRow(4);
-    expect(tabs.did).toEqual(['select t2']);
-    actions.selectRow(3);
-    expect(tabs.did).toEqual(['select t2', 'select t3']);
   });
 
   it('close: its questions forgotten, then closed, the active one by default; the last one closes the window', () => {

@@ -34,7 +34,7 @@
     sharedPins,
     sharePins,
   } from '../lib/api/shell';
-  import { appTabs } from '../lib/app-tabs.svelte';
+  import { appTabs, tabProject } from '../lib/app-tabs.svelte';
   import { sendExternalLink } from '../lib/external-links';
   import { menuStateOf, runMenuAction } from '../lib/menu-actions';
   import {
@@ -50,10 +50,10 @@
     type EntryState,
   } from '../lib/navigation';
   import { leavesFrozen, leavesRow } from '../lib/frozen';
-  import { markRowsUpgraded, rowHomes, rowsUpgraded } from '../lib/tab-rows';
+  import { markRowsUpgraded, numberedEntry, rowHomes, rowsUpgraded, shownSections } from '../lib/tab-rows';
   import { newTabAddress } from '../lib/new-tab-clicks';
   import AppContextMenu from '../lib/ui/AppContextMenu.svelte';
-  import { inBackground, rowNumberOf, tabActions, wantsNewTab } from '../lib/tab-actions';
+  import { entryNumberOf, inBackground, tabActions, wantsNewTab } from '../lib/tab-actions';
 
   const tabs = tabActions();
 
@@ -93,11 +93,13 @@
       return true;
     });
 
-  function selectRow(e: KeyboardEvent) {
-    const n = inApp ? rowNumberOf(e) : null;
+  function selectNumbered(e: KeyboardEvent) {
+    const n = inApp ? entryNumberOf(e) : null;
     if (n === null) return;
     e.preventDefault();
-    tabs.selectRow(n);
+    const sections = shownSections(appTabs.shown, dashboard.sidebarTabLayouts, (t) => tabProject(t.address));
+    const entry = numberedEntry(sections, n);
+    if (entry) tabs.select(entry.id);
   }
 
   function mouseBackForward(e: MouseEvent) {
@@ -240,7 +242,7 @@
   onclickcapture={openInNewTab}
   onauxclickcapture={openInNewTab}
   onmouseup={mouseBackForward}
-  onkeydown={selectRow}
+  onkeydown={selectNumbered}
 />
 
 {#if drawn}

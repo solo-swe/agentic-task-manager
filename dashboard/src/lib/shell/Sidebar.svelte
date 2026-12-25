@@ -15,14 +15,14 @@
   import type { ProjectEntry } from '../load';
   import ProjectLogo from '../ui/ProjectLogo.svelte';
   import { scopeName, tabTitle, type ProjectNaming } from '../places';
-  import { groupedDrop, groupedOrder, groupedTitle, rowLabel, tabNaming } from '../sidebar-look';
+  import { groupedDrop, groupedTitle, rowLabel, tabNaming } from '../sidebar-look';
   import { remoteHome } from '../api/remote';
   import { getPref, setPref } from '../prefs';
   import { projectColor, projectColors } from '../project-colors';
   import { monogram } from '../projects';
   import { dashboard } from '../state.svelte';
   import { tabActions } from '../tab-actions';
-  import { rowBadge, tabBadge, tabSections } from '../tab-rows';
+  import { rowBadge, shownSections, tabBadge } from '../tab-rows';
   import { tabCard, type CardSources, type TabCard } from '../tab-cards';
   import { taskCards } from '../task-cards.svelte';
   import { knownDocumentTitle } from '../known-documents.svelte';
@@ -41,6 +41,7 @@
   const MAX = 420;
   const RAIL = 44;
   const tabs = tabActions();
+  const projectOfTab = (tab: AppTab) => tabProject(tab.address);
 
   let width = $state(Math.min(MAX, Math.max(MIN, getPref('sidebarWidth', 240))));
 
@@ -101,7 +102,7 @@
     }
   }
 
-  const sections = $derived(tabSections(appTabs.shown));
+  const sections = $derived(shownSections(appTabs.shown, dashboard.sidebarTabLayouts, projectOfTab));
   const inboxOn = $derived(featureOn(customization.value, 'inbox'));
   const rowChoice = $derived(dashboard.needsYouTab ? dashboard.needsYouChoice : null);
   const workspacesOn = $derived(featureOn(customization.value, 'workspaces'));
@@ -140,9 +141,8 @@
   const pinnedGrouped = $derived(dashboard.sidebarTabLayouts.pinned === 'grouped');
   const openGrouped = $derived(dashboard.sidebarTabLayouts.open === 'grouped');
   const groupedIn = (pinned: boolean) => (pinned ? pinnedGrouped : openGrouped);
-  const projectOfTab = (tab: AppTab) => tabProject(tab.address);
-  const pinnedShown = $derived(pinnedGrouped ? groupedOrder(sections.pinned, projectOfTab) : sections.pinned);
-  const openShown = $derived(openGrouped ? groupedOrder(sections.open, projectOfTab) : sections.open);
+  const pinnedShown = $derived(sections.pinned);
+  const openShown = $derived(sections.open);
   function groupName(id: string | null): string {
     if (id === null) return 'Other';
     const listed = dashboard.projects.find((p) => p.id === id);

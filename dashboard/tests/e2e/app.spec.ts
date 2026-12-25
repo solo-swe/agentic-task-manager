@@ -2529,7 +2529,7 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#app-sidebar-new, #app-tab-new, #new-tab-scopes')).toHaveCount(0);
   });
 
-  test('⌘1 to ⌘9 show the Projects rows in order; with ⌥ or ⇧ they do nothing (ATM-961)', async ({
+  test('⌘1 to ⌘8 show the sidebar’s entries in order, rows then tabs; ⌘9 the last; with ⌥ or ⇧ nothing (ATM-961, ATM-1319)', async ({
     page,
     tasksServer,
   }) => {
@@ -2547,11 +2547,26 @@ test.describe('the dashboard in the atm app', () => {
     await page.keyboard.press('ControlOrMeta+3');
     await expect.poll(() => addressOf(page)).toMatch(/^\/projects(\?|$)/);
     await expect(row('*')).toHaveClass(/current/);
-    await page.keyboard.press('ControlOrMeta+9');
     await page.keyboard.press('ControlOrMeta+Shift+1');
     await expect(row('*')).toHaveClass(/current/);
     await page.keyboard.press('ControlOrMeta+1');
     await expect(row(id)).toHaveClass(/current/);
+
+    await page.locator('#kanban .kanban-card').first().click();
+    const open = page.locator('#app-sidebar-open [role="tab"]');
+    await expect(open).toHaveCount(2);
+    await page.keyboard.press('ControlOrMeta+1');
+    await expect(row(id)).toHaveClass(/current/);
+    await page.keyboard.press('ControlOrMeta+4');
+    await expect(open.first()).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ControlOrMeta+5');
+    await expect(open.last()).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ControlOrMeta+2');
+    await expect(row('second')).toHaveClass(/current/);
+    await page.keyboard.press('ControlOrMeta+9');
+    await expect(open.last()).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ControlOrMeta+6');
+    await expect(open.last()).toHaveAttribute('aria-selected', 'true');
   });
 
   test('a window’s tabs from before the update: a project’s home tab is its row now; the rest stay open; once (ATM-961)', async ({

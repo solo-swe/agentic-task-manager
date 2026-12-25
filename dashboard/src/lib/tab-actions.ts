@@ -1,4 +1,4 @@
-import { appTabs, isRow, type AppTabs } from './app-tabs.svelte';
+import { appTabs, type AppTabs } from './app-tabs.svelte';
 import { closeWindow, openWindow } from './api/shell';
 import { rememberScroll, showTab } from './navigation';
 import { forgetTab } from './tab-parked';
@@ -8,9 +8,9 @@ export function wantsNewTab(e: MouseEvent): boolean {
   return e.metaKey || e.ctrlKey || e.button === 1;
 }
 
-/** The Projects row a key selects (ATM-961, docs/ui-simplification-design.md §3.3): ⌘1 to ⌘9 (Ctrl elsewhere), with
- * no other modifier, the row's number from 1; none for any other key */
-export function rowNumberOf(
+/** The sidebar entry's number a key asks for (ATM-961, ATM-1319, docs/keyboard-shortcuts-design.md §3.1): ⌘1 to ⌘9
+ * (Ctrl elsewhere), with no other modifier, from 1; none for any other key */
+export function entryNumberOf(
   e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
 ): number | null {
   if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || !/^[1-9]$/.test(e.key)) return null;
@@ -31,8 +31,6 @@ export interface TabActions {
    * row's Open in New Tab (ATM-1118) */
   duplicate(address: string): void;
   select(id: string): void;
-  /** The `n`th Projects row of the workspace shown, from 1 (⌘1 to ⌘9, ATM-961), shown; nothing past the last */
-  selectRow(n: number): void;
   /** Close tab `id`, the active one by default */
   close(id?: string): void;
   /** Every open tab of the workspace shown closed, the rows and pinned kept (ATM-1267: the sidebar's Clear) */
@@ -86,10 +84,6 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
     },
     duplicate: (address) => go(leaving(() => tabs.open(address))),
     select,
-    selectRow: (n) => {
-      const row = tabs.shown.filter(isRow)[n - 1];
-      if (row && row.id !== tabs.active) go(leaving(() => tabs.select(row.id)) ?? undefined);
-    },
     close: (id = tabs.active) => {
       forgetTab(id);
       go(tabs.close(id));
