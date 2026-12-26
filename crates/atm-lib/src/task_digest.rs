@@ -11,8 +11,6 @@ use atm_db::{Change, Dao, Query, TaskPlace};
 use crate::project::Project;
 use crate::work::Span;
 
-const NAME_CAP: usize = 80;
-
 const KEPT_FIELDS: [&str; 39] = [
     "attempts",
     "review_rounds",
@@ -68,20 +66,10 @@ pub(crate) struct DigestEntry {
     pub resolution: Option<atm_common::TaskResolution>,
 }
 
-fn capped(name: &str) -> String {
-    if name.chars().count() <= NAME_CAP {
-        return name.to_string();
-    }
-    name.chars().take(NAME_CAP - 1).collect::<String>() + "…"
-}
-
 fn kept_fields_of(task: &Task) -> Task {
     let mut value = serde_json::to_value(task).unwrap_or_default();
     if let serde_json::Value::Object(fields) = &mut value {
         fields.retain(|name, _| KEPT_FIELDS.contains(&name.as_str()));
-        if let Some(serde_json::Value::String(name)) = fields.get_mut("name") {
-            *name = capped(name);
-        }
     }
     serde_json::from_value(value).unwrap_or_else(|_| task.clone())
 }
@@ -231,6 +219,66 @@ impl TaskDigest {
 
     pub(crate) fn tasks(&self) -> impl Iterator<Item = &DigestEntry> {
         self.tasks.values()
+    }
+
+    pub(crate) fn waiting_answers(
+        &self,
+        project: &Project,
+        vocab: &Vocabulary,
+    ) -> HashMap<TaskId, crate::waiting::Answer> {
+        let working: Vec<&Task> = self
+            .tasks()
+            .filter(|t| !t.archived)
+            .map(|t| &t.task)
+            .collect();
+        let archived = |id: &TaskId| -> Result<Option<Task>> {
+            Ok(self
+                .tasks
+                .get(id)
+                .filter(|t| t.archived)
+                .map(|t| t.task.clone()))
+        };
+        let runtime = project.runtime();
+        let foreign = |other: &atm_common::ForeignReference| crate::foreign::status(runtime, other);
+        self.tasks()
+            .filter_map(|entry| {
+                let task = &entry.task;
+                let todo = entry.kind == Some(Kind::Todo) && !entry.archived;
+                let waiting_for: Vec<atm_common::TaskReference> = if todo {
+                    atm_common::rules::unfinished_dependencies(
+                        vocab, &working, task, &archived, &foreign,
+                    )
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(d, _)| d)
+                    .collect()
+                } else {
+                    Vec::new()
+                };
+                let answer = crate::waiting::of(
+                    vocab,
+                    task,
+                    crate::waiting::Context {
+                        ready: todo && waiting_for.is_empty(),
+                        waiting_for: &waiting_for,
+                        in_scope: crate::waiting::in_active_scope(vocab, task),
+                    },
+                );
+                Some((entry.id()?.clone(), answer))
+            })
+            .collect()
+    }
+}
+
+impl DigestEntry {
+    pub(crate) fn work_now(&self, vocab: &Vocabulary, now: Instant) -> Option<crate::work::Work> {
+        if self.finished() {
+            return (!self.spans.is_empty()).then(|| crate::work::Work {
+                spans: self.spans.clone(),
+                live: false,
+            });
+        }
+        crate::work::work_of(vocab, &self.task, now)
     }
 }
 

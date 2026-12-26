@@ -1,11 +1,12 @@
 use atm_common::{
     Actor, ComponentId, Kind, Label, PriorityId, ReleaseId, Result, SprintId, StatusId, TaskId,
-    TaskKey, TaskReference, TypeId,
+    TaskKey, TaskReference, TypeId, Vocabulary,
 };
 use serde::Serialize;
 
 use crate::project::Project;
 use crate::query::{Filters, TaskView, task_views};
+use crate::task_digest::{DigestEntry, TaskDigest};
 
 /// The working tasks' nodes and the archive's (none where the store keeps no archive).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
@@ -60,6 +61,9 @@ pub struct GraphNode {
 /// # Errors
 /// Task data that can't be read.
 pub fn task_graph(project: &Project) -> Result<TaskGraph> {
+    if crate::tally::digest_covers(project, &Filters::default())? {
+        return task_graph_of(project, &TaskDigest::read(project)?);
+    }
     let working = task_views(project, &Filters::default())?;
     let archived = task_views(
         project,
@@ -72,6 +76,53 @@ pub fn task_graph(project: &Project) -> Result<TaskGraph> {
         working: working.iter().filter_map(node_of).collect(),
         archived: archived.iter().filter_map(node_of).collect(),
     })
+}
+
+pub(crate) fn task_graph_of(project: &Project, digest: &TaskDigest) -> Result<TaskGraph> {
+    let vocab = &project.data().vocabulary()?;
+    let mut working: Vec<&DigestEntry> = digest.tasks().filter(|t| !t.archived).collect();
+    let mut archived: Vec<&DigestEntry> = digest.tasks().filter(|t| t.archived).collect();
+    working.sort_by_key(|t| t.task.number());
+    archived.sort_by_key(|t| t.task.number());
+    Ok(TaskGraph {
+        working: working
+            .iter()
+            .filter_map(|t| digest_node(vocab, t))
+            .collect(),
+        archived: archived
+            .iter()
+            .filter_map(|t| digest_node(vocab, t))
+            .collect(),
+    })
+}
+
+pub(crate) fn digest_node(vocab: &Vocabulary, entry: &DigestEntry) -> Option<GraphNode> {
+    let task = &entry.task;
+    Some(GraphNode {
+        id: task.id()?.clone(),
+        key: entry.key.clone(),
+        name: task.name().unwrap_or_default().to_owned(),
+        type_id: task.task_type().cloned(),
+        status: task.status().cloned(),
+        kind: entry.kind,
+        priority: vocab.priority_of(task),
+        sprint: crate::sprints::task_sprint(vocab, task).map(|p| p.sprint),
+        release: entry.release.clone(),
+        stage: crate::query::task_stage(vocab, task).map(str::to_owned),
+        labels: task.labels().cloned().collect(),
+        components: task.components().cloned().collect(),
+        agent: task.worked_by().cloned(),
+        dependencies: own_dependencies(task),
+    })
+}
+
+fn own_dependencies(task: &atm_common::Task) -> Vec<TaskId> {
+    task.dependencies()
+        .filter_map(|d| match d {
+            TaskReference::Task(id) => Some(id.clone()),
+            TaskReference::Foreign(_) => None,
+        })
+        .collect()
 }
 
 /// A view's node; none for a task without an ID, which no edge can name.
@@ -92,13 +143,7 @@ pub fn node_of(view: &TaskView) -> Option<GraphNode> {
         labels: task.labels().cloned().collect(),
         components: task.components().cloned().collect(),
         agent: task.worked_by().cloned(),
-        dependencies: task
-            .dependencies()
-            .filter_map(|d| match d {
-                TaskReference::Task(id) => Some(id.clone()),
-                TaskReference::Foreign(_) => None,
-            })
-            .collect(),
+        dependencies: own_dependencies(task),
     })
 }
 

@@ -62,7 +62,11 @@ fn it_keeps_every_working_task_and_the_archive_with_the_fields_it_counts_only() 
     );
     assert_eq!(first.task.description(), None, "the description isn't kept");
     assert_eq!(first.task.labels().count(), 1, "the labels are");
-    assert_eq!(first.task.name().unwrap().chars().count(), NAME_CAP);
+    assert_eq!(
+        first.task.name().unwrap().chars().count(),
+        100,
+        "its name whole"
+    );
     assert_eq!(first.resolution, Some(atm_common::TaskResolution::Done));
     assert!(first.last_activity.is_some());
 }

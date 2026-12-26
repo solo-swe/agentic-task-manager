@@ -178,58 +178,24 @@ fn digest_items(
             .map(|s| (millis(s.from), millis(s.to), s.by))
             .collect()
     };
-    let working: Vec<&Task> = digest
-        .tasks()
-        .filter(|t| !t.archived)
-        .map(|t| &t.task)
-        .collect();
-    let archived = |id: &TaskId| -> Result<Option<Task>> {
-        Ok(digest
-            .tasks()
-            .find(|t| t.archived && t.id() == Some(id))
-            .map(|t| t.task.clone()))
-    };
-    let runtime = project.runtime();
-    let foreign = |other: &atm_common::ForeignReference| crate::foreign::status(runtime, other);
+    let answers = digest.waiting_answers(project, vocab);
     Ok(digest
         .tasks()
         .filter_map(|entry| {
             let task = &entry.task;
-            let todo = entry.kind == Some(Kind::Todo) && !entry.archived;
-            let waiting_for: Vec<atm_common::TaskReference> = if todo {
-                atm_common::rules::unfinished_dependencies(
-                    vocab, &working, task, &archived, &foreign,
-                )
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(d, _)| d)
-                .collect()
-            } else {
-                Vec::new()
-            };
-            let answer = crate::waiting::of(
-                vocab,
-                task,
-                crate::waiting::Context {
-                    ready: todo && waiting_for.is_empty(),
-                    waiting_for: &waiting_for,
-                    in_scope: crate::waiting::in_active_scope(vocab, task),
-                },
-            );
-            let spans = if entry.finished() {
-                entry.spans.clone()
-            } else {
-                crate::work::work_of(vocab, task, now)
-                    .map(|w| w.spans)
-                    .unwrap_or_default()
-            };
+            let id = entry.id()?;
+            let answer = answers.get(id);
+            let spans = entry
+                .work_now(vocab, now)
+                .map(|w| w.spans)
+                .unwrap_or_default();
             Some(Item {
-                id: entry.id()?.clone(),
+                id: id.clone(),
                 key: entry.key.clone(),
                 kind: entry.kind,
                 sprint: sprint_of(task),
-                agent_work: answer.agent_work,
-                waiting_on: answer.waiting.as_ref().map(|w| w.on),
+                agent_work: answer.is_some_and(|a| a.agent_work),
+                waiting_on: answer.and_then(|a| a.waiting.as_ref()).map(|w| w.on),
                 with_user: task.is_with_user(),
                 archived: entry.archived,
                 spans: spans_of(spans),
