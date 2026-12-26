@@ -156,7 +156,15 @@ impl Member {
     /// As [`Member::tasks`].
     pub fn graph(&self) -> Result<crate::task_graph::TaskGraph> {
         not_too_large(&self.stamp)?;
-        crate::task_graph::task_graph(&self.project()?)
+        let project = self.project()?;
+        if !crate::tally::digest_covers(&project, &Filters::default())? {
+            return crate::task_graph::task_graph(&project);
+        }
+        self.runtime
+            .digests()
+            .with(self.entry.path(), &project, |digest| {
+                crate::task_graph::task_graph_of(&project, digest)
+            })
     }
 
     /// Its tasks' clashes for a person to settle ([`crate::clashes`], ATM-1219).
@@ -181,7 +189,15 @@ impl Member {
     /// As [`Member::tasks`].
     pub fn history(&self) -> Result<crate::task_history::TaskHistory> {
         not_too_large(&self.stamp)?;
-        crate::task_history::task_history(&self.project()?)
+        let project = self.project()?;
+        if !crate::tally::digest_covers(&project, &Filters::default())? {
+            return crate::task_history::task_history(&project);
+        }
+        self.runtime
+            .digests()
+            .with(self.entry.path(), &project, |digest| {
+                crate::task_history::task_history_of(&project, digest)
+            })
     }
 
     /// Its agent work as the Agents tab draws it ([`crate::agent_work`], ATM-1231).

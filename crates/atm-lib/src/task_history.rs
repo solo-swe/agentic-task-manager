@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use crate::project::Project;
 use crate::query::{Filters, TaskView, task_views};
+use crate::task_digest::{DigestEntry, TaskDigest};
 use crate::task_graph::{GraphNode, node_of};
 use crate::work::Work;
 
@@ -69,6 +70,9 @@ pub struct HistoryNode {
 /// # Errors
 /// Task data that can't be read.
 pub fn task_history(project: &Project) -> Result<TaskHistory> {
+    if crate::tally::digest_covers(project, &Filters::default())? {
+        return task_history_of(project, &TaskDigest::read(project)?);
+    }
     let working = task_views(project, &Filters::default())?;
     let archived = task_views(
         project,
@@ -80,6 +84,44 @@ pub fn task_history(project: &Project) -> Result<TaskHistory> {
     Ok(TaskHistory {
         working: working.iter().filter_map(history_node_of).collect(),
         archived: archived.iter().filter_map(history_node_of).collect(),
+    })
+}
+
+pub(crate) fn task_history_of(project: &Project, digest: &TaskDigest) -> Result<TaskHistory> {
+    let vocab = &project.data().vocabulary()?;
+    let now = project.now();
+    let answers = digest.waiting_answers(project, vocab);
+    let node = |entry: &&DigestEntry| -> Option<HistoryNode> {
+        let task = &entry.task;
+        Some(HistoryNode {
+            node: crate::task_graph::digest_node(vocab, entry)?,
+            created_at: task.created_at(),
+            updated_at: task.updated_at(),
+            started_at: task.started_at(),
+            review_requested_at: task.review_requested_at(),
+            blocked_at: task.blocked_at(),
+            completed_at: task.completed_at(),
+            skipped_at: task.skipped_at(),
+            waiting_on: task.waiting_on(),
+            with_user: task.is_with_user(),
+            completed_by: task.completed_by().cloned(),
+            resolution: entry.resolution,
+            work: entry.work_now(vocab, now),
+            agent_work: entry
+                .id()
+                .and_then(|id| answers.get(id))
+                .is_some_and(|a| a.agent_work),
+            reviews: task.review_rounds().cloned().collect(),
+            blocks: task.blocks().cloned().collect(),
+        })
+    };
+    let mut working: Vec<&DigestEntry> = digest.tasks().filter(|t| !t.archived).collect();
+    let mut archived: Vec<&DigestEntry> = digest.tasks().filter(|t| t.archived).collect();
+    working.sort_by_key(|t| t.task.number());
+    archived.sort_by_key(|t| t.task.number());
+    Ok(TaskHistory {
+        working: working.iter().filter_map(node).collect(),
+        archived: archived.iter().filter_map(node).collect(),
     })
 }
 
