@@ -15,7 +15,7 @@ use crate::project::Project;
 use crate::work::Span;
 
 mod view;
-use crate::project_index::{IndexedTask, ProjectIndex, last_activity_of};
+use crate::task_digest::{DigestEntry, TaskDigest, last_activity_of};
 pub use view::{
     ActiveSprint, AgentAtWork, Board, BoardCard, BoardColumn, CardFacts, CardStats, FinishedTask,
     GitLine, InboxBadge, NamedTask, NeedsYouByScope, NeedsYouCounts, ProjectSummary,
@@ -358,15 +358,15 @@ fn board(
 
 fn done_column(
     project: &Project,
-    history: &ProjectIndex,
-    keeps: impl Fn(&IndexedTask) -> bool,
+    digest: &TaskDigest,
+    keeps: impl Fn(&DigestEntry) -> bool,
 ) -> Result<DoneColumn> {
-    let mut done: Vec<&IndexedTask> = history
+    let mut done: Vec<&DigestEntry> = digest
         .tasks()
         .filter(|f| !f.archived && f.kind == Some(Kind::Done) && keeps(f))
         .collect();
     done.sort_by(|a, b| {
-        let at = |f: &IndexedTask| {
+        let at = |f: &DigestEntry| {
             let at = f.task.completed_at();
             (at.is_some(), std::cmp::Reverse(at))
         };
@@ -481,61 +481,24 @@ fn waiting_answers(
         .collect()
 }
 
-#[cfg(test)]
-pub(crate) fn progress_at(
-    project: &Project,
-    now: Instant,
-) -> Result<crate::stats::ProgressOverview> {
-    let history = ProjectIndex::read(project)?;
-    let data = project.data();
-    let vocab = &data.vocabulary()?;
-    let open_held = open_tasks(project, vocab)?;
-    let open: Vec<&Task> = open_held.iter().collect();
-    let kinds: Vec<Option<Kind>> = open.iter().map(|t| t.kind(vocab)).collect();
-    let archived = |id: &TaskId| crate::query::archived_task(&data, id);
-    let none = |_: &ForeignReference| None;
-    let waits_of = |t: &Task| -> Vec<TaskReference> {
-        unfinished_dependencies(vocab, &open, t, &archived, &none)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(d, _)| d)
-            .collect()
-    };
-    let answers = waiting_answers(vocab, &open, &kinds, &waits_of);
-    let open_ids: Vec<Option<&TaskId>> = open.iter().map(|t| t.id()).collect();
-    let finished: Vec<&IndexedTask> = history
-        .tasks()
-        .filter(|f| !open_ids.contains(&f.id()))
-        .collect();
-    crate::stats::overview(
-        project,
-        crate::stats::OverviewTasks {
-            open: &open,
-            answers: &answers,
-            finished: &finished,
-        },
-        now,
-    )
-}
-
 /// A project's numbers for the dashboard's overview and project selector (docs/multi-project-api.md §3.2), by status
 /// kind as atm counts them everywhere else, read whole.
 ///
 /// # Errors
 /// Task data that can't be read.
 pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
-    project_summary_of(project, &ProjectIndex::read(project)?)
+    project_summary_of(project, &TaskDigest::read(project)?)
 }
 
 /// A project's numbers for the dashboard's overview and project selector (docs/multi-project-api.md §3.2), by status
 /// kind as atm counts them everywhere else: done / (total - skipped), the active and recent sprints, live claims,
 /// what needs the user, the latest activity and the completions of the last 14 days, the board and the stats. Its
-/// finished tasks are `history`'s; only its unfinished tasks are read, and the few finished ones its boards show.
+/// finished tasks are `digest`'s; only its unfinished tasks are read, and the few finished ones its boards show.
 ///
 /// # Errors
 /// Task data that can't be read.
 #[allow(clippy::too_many_lines, reason = "one block per part of the summary")]
-pub fn project_summary_of(project: &Project, history: &ProjectIndex) -> Result<ProjectSummary> {
+pub fn project_summary_of(project: &Project, digest: &TaskDigest) -> Result<ProjectSummary> {
     let data = project.data();
     let vocab = &data.vocabulary()?;
     let record = &data.settings()?;
@@ -548,7 +511,7 @@ pub fn project_summary_of(project: &Project, history: &ProjectIndex) -> Result<P
             .iter()
             .filter(|d| !open.iter().any(|t| t.id() == d.id())),
     );
-    let finished: Vec<&IndexedTask> = history
+    let finished: Vec<&DigestEntry> = digest
         .tasks()
         .filter(|f| !f.archived && f.finished())
         .collect();
@@ -777,7 +740,7 @@ pub fn project_summary_of(project: &Project, history: &ProjectIndex) -> Result<P
 
     let todo_refs: Vec<&Todo> = todo.iter().collect();
     let cutoff = current - BOARD_DONE;
-    let recent = done_column(project, history, |f| {
+    let recent = done_column(project, digest, |f| {
         f.task.completed_at().is_some_and(|at| at > cutoff)
     })?;
     let sprint_board = match active {
@@ -792,7 +755,7 @@ pub fn project_summary_of(project: &Project, history: &ProjectIndex) -> Result<P
                 .collect();
             let (in_tasks, in_kinds): (Vec<&Task>, Vec<Option<Kind>>) = pairs.into_iter().unzip();
             let in_todo: Vec<&Todo> = todo.iter().filter(|e| in_active(e.task)).collect();
-            let sprint_done = done_column(project, history, |f| f.sprint.as_ref() == Some(a.id()))?;
+            let sprint_done = done_column(project, digest, |f| f.sprint.as_ref() == Some(a.id()))?;
             Some(board(
                 &shown,
                 &in_tasks,
@@ -810,7 +773,7 @@ pub fn project_summary_of(project: &Project, history: &ProjectIndex) -> Result<P
         .chain(finished.iter().map(|f| &f.task))
         .collect();
     let open_ids: Vec<Option<&TaskId>> = open.iter().map(|t| t.id()).collect();
-    let every: Vec<&IndexedTask> = history
+    let every: Vec<&DigestEntry> = digest
         .tasks()
         .filter(|f| !open_ids.contains(&f.id()))
         .collect();
@@ -840,15 +803,7 @@ pub fn project_summary_of(project: &Project, history: &ProjectIndex) -> Result<P
                 .chain(open_work.iter().map(Vec::as_slice)),
         ),
     };
-    let progress = crate::stats::overview(
-        project,
-        crate::stats::OverviewTasks {
-            open: &open,
-            answers: &answers,
-            finished: &every,
-        },
-        current,
-    )?;
+    let progress = crate::stats::overview(project, digest, current)?;
 
     Ok(ProjectSummary {
         total,

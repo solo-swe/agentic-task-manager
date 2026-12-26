@@ -18,7 +18,7 @@ fn project(tasks: Vec<Value>, archive: Vec<Value>) -> Project {
     MemoryRuntime::of(store).open("p1")
 }
 
-fn held(index: &ProjectIndex) -> Vec<(String, bool)> {
+fn held(index: &TaskDigest) -> Vec<(String, bool)> {
     let mut ids: Vec<(String, bool)> = index
         .tasks()
         .map(|t| (t.id().unwrap().to_string(), t.archived))
@@ -43,7 +43,7 @@ fn tasks() -> Vec<Value> {
 #[test]
 fn it_keeps_every_working_task_and_the_archive_with_the_fields_it_counts_only() {
     let p = project(tasks(), vec![json!({"id": "A-1", "status": "done"})]);
-    let index = ProjectIndex::read(&p).unwrap();
+    let index = TaskDigest::read(&p).unwrap();
     assert_eq!(
         held(&index),
         [
@@ -70,11 +70,11 @@ fn it_keeps_every_working_task_and_the_archive_with_the_fields_it_counts_only() 
 #[test]
 fn each_change_told_is_kept_or_dropped_and_a_reset_asks_for_a_read() {
     let p = project(tasks(), Vec::new());
-    let mut index = ProjectIndex::read(&p).unwrap();
+    let mut index = TaskDigest::read(&p).unwrap();
     let data = p.data();
     let vocab = &data.vocabulary().unwrap();
     let record = &data.settings().unwrap();
-    let shown = IndexContext {
+    let shown = DigestContext {
         vocab,
         record,
         now: p.now(),
@@ -105,7 +105,7 @@ fn each_change_told_is_kept_or_dropped_and_a_reset_asks_for_a_read() {
 #[test]
 fn caught_up_it_holds_what_was_written_since_it_was_read() {
     let p = project(tasks(), Vec::new());
-    let index = ProjectIndex::read(&p).unwrap();
+    let index = TaskDigest::read(&p).unwrap();
     let mut dao = p.data().view().task_dao().unwrap();
     dao.delete(&tid("T-2")).unwrap();
     drop(dao);
@@ -116,9 +116,9 @@ fn caught_up_it_holds_what_was_written_since_it_was_read() {
 }
 
 #[test]
-fn a_kept_index_is_read_once_then_caught_up_one_per_project_and_collection() {
+fn a_kept_digest_is_read_once_then_caught_up_one_per_project_and_collection() {
     let p = project(tasks(), Vec::new());
-    let kept = KeptIndexes::default();
+    let kept = TaskDigests::default();
     let count = |key: &str, project: &Project| {
         kept.with(key, project, |index| Ok(index.tasks().count()))
             .unwrap()

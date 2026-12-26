@@ -8,10 +8,10 @@ use atm_common::{
 use serde::Serialize;
 
 use crate::project::Project;
-use crate::project_index::ProjectIndex;
 use crate::query::{
     FilterGroup, FilterGroups, Filters, TaskView, candidates_among, task_stage, task_views,
 };
+use crate::task_digest::TaskDigest;
 
 /// The working tasks' tally and the archive's (an empty one where the store keeps no archive).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
@@ -276,38 +276,40 @@ fn count<T: Ord>(counted: &mut BTreeMap<T, usize>, values: impl IntoIterator<Ite
 }
 
 /// The project's tasks tallied, the working ones and the archive's, each with the facets of `filters` (whose
-/// `archived`, page and order are left out: each list is tallied whole), from its index read whole.
+/// `archived`, page and order are left out: each list is tallied whole).
 ///
 /// # Errors
 /// A filter naming no such sprint or release; task data that can't be read.
 pub fn task_tallies(project: &Project, filters: &Filters) -> Result<TaskTallies> {
-    if !from_index(project, filters)? {
+    if !digest_covers(project, filters)? {
         return task_tallies_read(project, filters);
     }
-    task_tallies_of(project, filters, &ProjectIndex::read(project)?)
+    task_tallies_of(project, filters, &TaskDigest::read(project)?)
 }
 
-/// Whether `filters`' tallies can come from the project's index: no filter but the groups' (a search, a list of tasks,
-/// ready, blocked, … read the tasks), no working copy shown beside the main one, and sprints of its own.
-///
-/// # Errors
-/// Task data that can't be read.
-pub fn from_index(project: &Project, filters: &Filters) -> Result<bool> {
-    let only_groups = filters.search.is_none()
+fn filters_only_group_values(filters: &Filters) -> bool {
+    filters.search.is_none()
         && filters.only.is_empty()
         && !filters.ready
         && !filters.blocked
         && !filters.in_pr
         && !filters.with_user
-        && !filters.question_for_you;
-    if !only_groups || project.data().vocabulary()?.sprints.is_empty() {
-        return Ok(false);
-    }
-    Ok(project.collection() != atm_common::Collection::Tasks
-        || crate::worktrees::shown_copies(project).is_empty())
+        && !filters.question_for_you
 }
 
-struct Counted<'a> {
+fn shows_no_other_working_copy(project: &Project) -> bool {
+    project.collection() != atm_common::Collection::Tasks
+        || crate::worktrees::shown_copies(project).is_empty()
+}
+
+pub(crate) fn digest_covers(project: &Project, filters: &Filters) -> Result<bool> {
+    let has_own_sprints = !project.data().vocabulary()?.sprints.is_empty();
+    Ok(filters_only_group_values(filters)
+        && has_own_sprints
+        && shows_no_other_working_copy(project))
+}
+
+struct TallyEntry<'a> {
     task: &'a Task,
     sprint: Option<SprintId>,
     in_closed_sprint: bool,
@@ -319,20 +321,16 @@ struct Counted<'a> {
     problems: usize,
 }
 
-/// The project's tasks tallied as [`task_tallies`] tallies them, from `index`: what its store holds now, caught up.
-///
-/// # Errors
-/// A filter naming no such sprint or release; task data that can't be read.
-pub fn task_tallies_of(
+pub(crate) fn task_tallies_of(
     project: &Project,
     filters: &Filters,
-    index: &ProjectIndex,
+    digest: &TaskDigest,
 ) -> Result<TaskTallies> {
     let vocab = &project.data().vocabulary()?;
     let troubled = project.data().store().problems()?.tasks;
     let plan = crate::sprints::SprintPlan {
         vocabulary: vocab.clone(),
-        places: index
+        places: digest
             .tasks()
             .filter_map(|t| {
                 Some((
@@ -344,14 +342,14 @@ pub fn task_tallies_of(
     };
     let groups = crate::query::FilterGroups::new(project, filters, &plan)?;
     let list = |archived: bool| -> TaskTally {
-        let mut kept: Vec<&crate::project_index::IndexedTask> =
-            index.tasks().filter(|t| t.archived == archived).collect();
+        let mut kept: Vec<&crate::task_digest::DigestEntry> =
+            digest.tasks().filter(|t| t.archived == archived).collect();
         kept.sort_by_key(|t| t.task.number());
-        let counted: Vec<Counted> = kept
+        let counted: Vec<TallyEntry> = kept
             .iter()
             .map(|t| {
                 let place = t.id().and_then(|id| plan.places.get(id));
-                Counted {
+                TallyEntry {
                     task: &t.task,
                     sprint: place.map(|p| p.sprint.clone()),
                     in_closed_sprint: place.is_some_and(|p| p.closed) && !t.finished(),
@@ -430,11 +428,11 @@ fn task_tallies_read(project: &Project, filters: &Filters) -> Result<TaskTallies
 /// One list's views tallied.
 #[must_use]
 pub fn tally(views: &[TaskView]) -> TaskTally {
-    let counted: Vec<Counted> = views
+    let counted: Vec<TallyEntry> = views
         .iter()
         .map(|view| {
             let derived = &view.derived;
-            Counted {
+            TallyEntry {
                 task: &view.task,
                 sprint: derived.sprint.clone(),
                 in_closed_sprint: derived.in_closed_sprint,
@@ -450,7 +448,7 @@ pub fn tally(views: &[TaskView]) -> TaskTally {
     tally_counted(&counted)
 }
 
-fn tally_counted(views: &[Counted]) -> TaskTally {
+fn tally_counted(views: &[TallyEntry]) -> TaskTally {
     let mut sprints: BTreeMap<Option<SprintId>, SprintTally> = BTreeMap::new();
     let mut release = BTreeMap::new();
     let mut component = BTreeMap::new();

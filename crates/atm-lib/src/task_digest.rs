@@ -13,7 +13,14 @@ use crate::work::Span;
 
 const NAME_CAP: usize = 80;
 
-const KEPT_FIELDS: [&str; 32] = [
+const KEPT_FIELDS: [&str; 39] = [
+    "attempts",
+    "review_rounds",
+    "blocks",
+    "review_state",
+    "reviewed_at",
+    "waiting_on",
+    "commit",
     "id",
     "key",
     "number",
@@ -49,7 +56,7 @@ const KEPT_FIELDS: [&str; 32] = [
 ];
 
 #[derive(Debug, Clone)]
-pub(crate) struct IndexedTask {
+pub(crate) struct DigestEntry {
     pub task: Task,
     pub kind: Option<Kind>,
     pub sprint: Option<SprintId>,
@@ -94,8 +101,8 @@ pub(crate) fn last_activity_of(task: &Task) -> Option<Instant> {
     .max()
 }
 
-impl IndexedTask {
-    fn of(task: &Task, shown: &IndexContext, archived: bool) -> Self {
+impl DigestEntry {
+    fn of(task: &Task, shown: &DigestContext, archived: bool) -> Self {
         let vocab = shown.vocab;
         Self {
             kind: task.kind(vocab),
@@ -121,7 +128,7 @@ impl IndexedTask {
     }
 }
 
-struct IndexContext<'a> {
+struct DigestContext<'a> {
     vocab: &'a Vocabulary,
     record: &'a ProjectRecord,
     now: Instant,
@@ -136,12 +143,12 @@ enum Telling {
 /// A collection's tasks, the working ones and the archive's, as the dashboard's counts, charts and cards read them,
 /// each with only the fields they read: read once, then kept up to date by the changes its store tells.
 #[derive(Debug, Clone)]
-pub struct ProjectIndex {
-    tasks: HashMap<TaskId, IndexedTask>,
+pub struct TaskDigest {
+    tasks: HashMap<TaskId, DigestEntry>,
     cursor: ChangeCursor,
 }
 
-impl ProjectIndex {
+impl TaskDigest {
     /// `project`'s collection, read whole.
     ///
     /// # Errors
@@ -151,7 +158,7 @@ impl ProjectIndex {
         let cursor = data.store().cursor()?;
         let vocab = &data.vocabulary()?;
         let record = &data.settings()?;
-        let shown = IndexContext {
+        let shown = DigestContext {
             vocab,
             record,
             now: project.now(),
@@ -159,19 +166,19 @@ impl ProjectIndex {
         let mut tasks = HashMap::new();
         for task in data.tasks(&Query::new().in_places(&[TaskPlace::Archive]))? {
             if let Some(id) = task.id().cloned() {
-                tasks.insert(id, IndexedTask::of(&task, &shown, true));
+                tasks.insert(id, DigestEntry::of(&task, &shown, true));
             }
         }
         for task in data.tasks(&Query::new())? {
             if let Some(id) = task.id().cloned() {
-                tasks.insert(id, IndexedTask::of(&task, &shown, false));
+                tasks.insert(id, DigestEntry::of(&task, &shown, false));
             }
         }
         Ok(Self { tasks, cursor })
     }
 
     /// `self`, told what changed in `project` since it was read: read again when the store can't say, or the project's
-    /// settings, sprints or releases changed (what a task's indexed values are worked out with).
+    /// settings, sprints or releases changed (what a task's digested values are worked out with).
     ///
     /// # Errors
     /// When the task data can't be read.
@@ -193,7 +200,7 @@ impl ProjectIndex {
         }
         let vocab = &data.vocabulary()?;
         let record = &data.settings()?;
-        let shown = IndexContext {
+        let shown = DigestContext {
             vocab,
             record,
             now: project.now(),
@@ -205,7 +212,7 @@ impl ProjectIndex {
         Ok(self)
     }
 
-    fn told(&mut self, changes: Vec<Change<Task, TaskId>>, shown: &IndexContext) -> Telling {
+    fn told(&mut self, changes: Vec<Change<Task, TaskId>>, shown: &DigestContext) -> Telling {
         for change in changes {
             match change {
                 Change::Reset => return Telling::ReadAgain,
@@ -214,7 +221,7 @@ impl ProjectIndex {
                 }
                 Change::Kept(task) => {
                     if let Some(id) = task.id().cloned() {
-                        self.tasks.insert(id, IndexedTask::of(&task, shown, false));
+                        self.tasks.insert(id, DigestEntry::of(&task, shown, false));
                     }
                 }
             }
@@ -222,31 +229,31 @@ impl ProjectIndex {
         Telling::Applied
     }
 
-    pub(crate) fn tasks(&self) -> impl Iterator<Item = &IndexedTask> {
+    pub(crate) fn tasks(&self) -> impl Iterator<Item = &DigestEntry> {
         self.tasks.values()
     }
 }
 
-/// Each project's indexes the service keeps, one per collection, each caught up when asked for.
+/// Each project's task digests the service keeps, one per collection, each caught up when asked for.
 #[derive(Default)]
-pub struct KeptIndexes {
-    kept: Mutex<HashMap<IndexKey, Arc<IndexSlot>>>,
+pub struct TaskDigests {
+    kept: Mutex<HashMap<DigestKey, Arc<DigestSlot>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct IndexKey {
+struct DigestKey {
     project: String,
     collection: Collection,
 }
 
 #[derive(Default)]
-struct IndexSlot {
-    index: Mutex<Option<ProjectIndex>>,
+struct DigestSlot {
+    digest: Mutex<Option<TaskDigest>>,
 }
 
-impl KeptIndexes {
-    /// `f` of the index of `project`'s collection, kept under `key`: read on first use, caught up after. Two requests on
-    /// one index take turns; on another, they don't wait.
+impl TaskDigests {
+    /// `f` of the digest of `project`'s collection, kept under `key`: read on first use, caught up after. Two requests
+    /// on one digest take turns; on another, they don't wait.
     ///
     /// # Errors
     /// When the task data can't be read.
@@ -254,25 +261,25 @@ impl KeptIndexes {
         &self,
         key: &str,
         project: &Project,
-        f: impl FnOnce(&ProjectIndex) -> Result<T>,
+        f: impl FnOnce(&TaskDigest) -> Result<T>,
     ) -> Result<T> {
         let slot = self
             .kept
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .entry(IndexKey {
+            .entry(DigestKey {
                 project: key.to_owned(),
                 collection: project.collection(),
             })
             .or_default()
             .clone();
-        let mut held = slot.index.lock().unwrap_or_else(PoisonError::into_inner);
-        let index = match held.take() {
-            Some(index) => index.caught_up(project)?,
-            None => ProjectIndex::read(project)?,
+        let mut held = slot.digest.lock().unwrap_or_else(PoisonError::into_inner);
+        let digest = match held.take() {
+            Some(digest) => digest.caught_up(project)?,
+            None => TaskDigest::read(project)?,
         };
-        let answer = f(&index);
-        *held = Some(index);
+        let answer = f(&digest);
+        *held = Some(digest);
         answer
     }
 }

@@ -112,7 +112,11 @@ impl Member {
     pub fn stats(&self, query: &crate::stats::StatsQuery) -> Result<crate::stats::ProjectStats> {
         not_too_large(&self.stamp)?;
         let project = self.project()?;
-        crate::stats::project_stats(&project, query, project.now())
+        self.runtime
+            .digests()
+            .with(self.entry.path(), &project, |digest| {
+                crate::stats::project_stats_of(&project, query, project.now(), digest)
+            })
     }
 
     /// How its syncing has gone, for the sync line ([`crate::sync_line::sync_answer`], ATM-1215): none for a store
@@ -136,13 +140,13 @@ impl Member {
     ) -> Result<crate::tally::TaskTallies> {
         not_too_large(&self.stamp)?;
         let project = self.project()?.on_collection(collection)?;
-        if !crate::tally::from_index(&project, filters)? {
+        if !crate::tally::digest_covers(&project, filters)? {
             return crate::tally::task_tallies(&project, filters);
         }
         self.runtime
-            .indexes()
-            .with(self.entry.path(), &project, |index| {
-                crate::tally::task_tallies_of(&project, filters, index)
+            .digests()
+            .with(self.entry.path(), &project, |digest| {
+                crate::tally::task_tallies_of(&project, filters, digest)
             })
     }
 

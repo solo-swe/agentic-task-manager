@@ -1106,28 +1106,3 @@ fn deps_of_a_project(p: &Project) {
         Error::NotFound("no task T-7".into())
     );
 }
-
-#[test]
-fn a_page_without_commit_places_asks_version_control_nothing() {
-    let untouched = atm_vcs::Vcs::new(std::sync::Arc::new(atm_vcs::MockVersionControl::new()));
-    let store = MemoryStore::new(
-        vec![task(
-            json!({"id": "T-1", "name": "a", "status": "done", "commit": "abc1234"}),
-        )],
-        Vec::new(),
-        &Map::new(),
-    )
-    .unwrap();
-    let p = MemoryRuntime::of(store)
-        .with_vcs("p1", untouched)
-        .open("p1");
-    let page = page_of(
-        &p,
-        &Filters::default(),
-        &[],
-        ViewDetail::WithoutCommitPlaces,
-    )
-    .unwrap();
-    assert_eq!(page.tasks.len(), 1);
-    assert_eq!(page.tasks[0].derived.commit_location, None);
-}

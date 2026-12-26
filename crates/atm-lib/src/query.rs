@@ -630,27 +630,13 @@ pub struct TaskViewPage {
 /// # Errors
 /// As [`list_matching`].
 pub fn task_page(project: &Project, filters: &Filters) -> Result<TaskViewPage> {
-    task_page_of(project, filters, ViewDetail::Full)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ViewDetail {
-    Full,
-    WithoutCommitPlaces,
-}
-
-pub(crate) fn task_page_of(
-    project: &Project,
-    filters: &Filters,
-    detail: ViewDetail,
-) -> Result<TaskViewPage> {
     let copies = if filters.archived || project.collection() != Collection::Tasks {
         Vec::new()
     } else {
         let _copies = atm_common::timings::phase("list: the working copies' tasks");
         crate::worktrees::shown_copies(project)
     };
-    page_of(project, filters, &copies, detail)
+    page_of(project, filters, &copies)
 }
 
 fn kept_among(
@@ -811,10 +797,9 @@ pub(crate) fn page_of(
     project: &Project,
     filters: &Filters,
     copies: &[ShownCopy],
-    detail: ViewDetail,
 ) -> Result<TaskViewPage> {
     if copies.is_empty()
-        && let Some(page) = lazy_page(project, filters, detail)?
+        && let Some(page) = lazy_page(project, filters)?
     {
         return Ok(page);
     }
@@ -843,7 +828,7 @@ pub(crate) fn page_of(
         &matching,
         LinkTargets::of(&data, record, vocab, &tasks),
     )?;
-    if detail == ViewDetail::Full {
+    {
         let _placing = atm_common::timings::phase("list: where their commits are");
         context.locations = crate::commit_location::commit_locations(project, &matching);
     }
@@ -999,11 +984,7 @@ fn named_ids(t: &Task) -> impl Iterator<Item = &TaskId> {
         })
 }
 
-fn lazy_page(
-    project: &Project,
-    filters: &Filters,
-    detail: ViewDetail,
-) -> Result<Option<TaskViewPage>> {
+fn lazy_page(project: &Project, filters: &Filters) -> Result<Option<TaskViewPage>> {
     let data = project.data();
     if project.collection() != Collection::Tasks || filters.archived {
         return Ok(None);
@@ -1047,7 +1028,7 @@ fn lazy_page(
         LinkTargets::of(&data, &settings, vocab, &known),
     )?;
     drop(paging);
-    if detail == ViewDetail::Full {
+    {
         let _placing = atm_common::timings::phase("list: where their commits are");
         context.locations = crate::commit_location::commit_locations(project, &matching);
     }

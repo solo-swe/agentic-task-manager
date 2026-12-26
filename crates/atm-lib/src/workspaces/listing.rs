@@ -271,8 +271,10 @@ impl Workspace {
         let version = foreign::version(self.runtime(), &others);
         let summary = project.ok().and_then(|project| {
             self.runtime()
-                .indexes()
-                .with(&key, &project, |index| project_summary_of(&project, index))
+                .digests()
+                .with(&key, &project, |digest| {
+                    project_summary_of(&project, digest)
+                })
                 .ok()
         });
         self.summaries

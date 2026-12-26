@@ -4,7 +4,7 @@ use atm_common::{Actor, Instant, Kind, Result, SprintId, Task, TaskId, TaskKey, 
 use serde::Serialize;
 
 use crate::project::Project;
-use crate::query::{Filters, TaskView, ViewDetail};
+use crate::task_digest::TaskDigest;
 
 mod forecast;
 mod intervals;
@@ -59,32 +59,6 @@ pub(crate) fn ms(at: Option<Instant>) -> Option<i64> {
 }
 
 impl Item {
-    fn of(view: &TaskView, vocab: &Vocabulary, now: Instant) -> Option<Self> {
-        let task = view.task.clone();
-        let derived = &view.derived;
-        let id = task.id()?.clone();
-        let work = crate::work::work_of(vocab, &task, now);
-        Some(Self {
-            key: task.key().cloned(),
-            kind: task.kind(vocab),
-            sprint: derived.sprint.clone(),
-            agent_work: derived.agent_work,
-            waiting_on: derived.waiting.as_ref().map(|w| w.on),
-            with_user: task.is_with_user(),
-            archived: derived.archived,
-            spans: work
-                .map(|w| {
-                    w.spans
-                        .into_iter()
-                        .map(|s| (millis(s.from), millis(s.to), s.by))
-                        .collect()
-                })
-                .unwrap_or_default(),
-            id,
-            task,
-        })
-    }
-
     /// When a done task was finished: `completed_at`, or `updated_at` in files from before it.
     pub fn completed_at(&self) -> Option<i64> {
         ms(self.task.completed_at()).or_else(|| ms(self.task.updated_at()))
@@ -112,23 +86,6 @@ impl Item {
                 .as_ref()
                 .is_some_and(|k| slice.contains(&k.to_string()))
     }
-}
-
-fn items(project: &Project, vocab: &Vocabulary, now: Instant) -> Result<Vec<Item>> {
-    let views = |archived| {
-        let filters = Filters {
-            archived,
-            ..Filters::default()
-        };
-        crate::query::task_page_of(project, &filters, ViewDetail::WithoutCommitPlaces)
-            .map(|page| page.tasks)
-    };
-    let (working, archived) = (views(false)?, views(true)?);
-    Ok(working
-        .iter()
-        .chain(&archived)
-        .filter_map(|v| Item::of(v, vocab, now))
-        .collect())
 }
 
 const DAY_MS: i64 = 86_400_000;
@@ -192,65 +149,100 @@ pub struct ProjectStats {
     pub actors: Actors,
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct OverviewTasks<'a> {
-    pub open: &'a [&'a Task],
-    pub answers: &'a [crate::waiting::Answer],
-    pub finished: &'a [&'a crate::project_index::IndexedTask],
+fn planned_sprints(project: &Project) -> Result<Option<crate::sprints::SprintPlan>> {
+    if project.data().vocabulary()?.sprints.is_empty() {
+        return crate::sprints::planned_task_sprints(project).map(Some);
+    }
+    Ok(None)
 }
 
-fn overview_items(tasks: &OverviewTasks, vocab: &Vocabulary, now: Instant) -> Vec<Item> {
+fn digest_items(
+    project: &Project,
+    digest: &TaskDigest,
+    vocab: &Vocabulary,
+    now: Instant,
+) -> Result<Vec<Item>> {
+    let plan = planned_sprints(project)?;
+    let sprint_of = |task: &Task| -> Option<SprintId> {
+        match &plan {
+            Some(plan) => task
+                .id()
+                .and_then(|id| plan.places.get(id))
+                .map(|p| p.sprint.clone()),
+            None => crate::sprints::task_sprint(vocab, task).map(|p| p.sprint),
+        }
+    };
     let spans_of = |spans: Vec<crate::work::Span>| -> Vec<(i64, i64, Option<Actor>)> {
         spans
             .into_iter()
             .map(|s| (millis(s.from), millis(s.to), s.by))
             .collect()
     };
-    let open = tasks
-        .open
-        .iter()
-        .zip(tasks.answers)
-        .filter_map(|(task, answer)| {
+    let working: Vec<&Task> = digest
+        .tasks()
+        .filter(|t| !t.archived)
+        .map(|t| &t.task)
+        .collect();
+    let archived = |id: &TaskId| -> Result<Option<Task>> {
+        Ok(digest
+            .tasks()
+            .find(|t| t.archived && t.id() == Some(id))
+            .map(|t| t.task.clone()))
+    };
+    let runtime = project.runtime();
+    let foreign = |other: &atm_common::ForeignReference| crate::foreign::status(runtime, other);
+    Ok(digest
+        .tasks()
+        .filter_map(|entry| {
+            let task = &entry.task;
+            let todo = entry.kind == Some(Kind::Todo) && !entry.archived;
+            let waiting_for: Vec<atm_common::TaskReference> = if todo {
+                atm_common::rules::unfinished_dependencies(
+                    vocab, &working, task, &archived, &foreign,
+                )
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(d, _)| d)
+                .collect()
+            } else {
+                Vec::new()
+            };
+            let answer = crate::waiting::of(
+                vocab,
+                task,
+                crate::waiting::Context {
+                    ready: todo && waiting_for.is_empty(),
+                    waiting_for: &waiting_for,
+                    in_scope: crate::waiting::in_active_scope(vocab, task),
+                },
+            );
+            let spans = if entry.finished() {
+                entry.spans.clone()
+            } else {
+                crate::work::work_of(vocab, task, now)
+                    .map(|w| w.spans)
+                    .unwrap_or_default()
+            };
             Some(Item {
-                id: task.id()?.clone(),
-                key: task.key().cloned(),
-                kind: task.kind(vocab),
-                sprint: vocab.sprint_of(task).map(|s| s.id().clone()),
+                id: entry.id()?.clone(),
+                key: entry.key.clone(),
+                kind: entry.kind,
+                sprint: sprint_of(task),
                 agent_work: answer.agent_work,
                 waiting_on: answer.waiting.as_ref().map(|w| w.on),
                 with_user: task.is_with_user(),
-                archived: false,
-                spans: spans_of(
-                    crate::work::work_of(vocab, task, now)
-                        .map(|w| w.spans)
-                        .unwrap_or_default(),
-                ),
-                task: (*task).clone(),
+                archived: entry.archived,
+                spans: spans_of(spans),
+                task: task.clone(),
             })
-        });
-    let finished = tasks.finished.iter().filter_map(|facts| {
-        Some(Item {
-            id: facts.id()?.clone(),
-            key: facts.key.clone(),
-            kind: facts.kind,
-            sprint: facts.sprint.clone(),
-            agent_work: matches!(facts.kind, Some(Kind::Todo | Kind::Active) | None),
-            waiting_on: None,
-            with_user: facts.task.is_with_user(),
-            archived: facts.archived,
-            spans: spans_of(facts.spans.clone()),
-            task: facts.task.clone(),
         })
-    });
-    open.chain(finished).collect()
+        .collect())
 }
 
-fn open_releases(vocab: &Vocabulary, tasks: &OverviewTasks) -> Vec<ReleaseProgress> {
-    let placed: Vec<(Option<&atm_common::ReleaseId>, Option<Kind>)> = tasks
-        .open
-        .iter()
-        .map(|t| (vocab.effective_release(t), t.kind(vocab)))
-        .chain(tasks.finished.iter().map(|f| (f.release.as_ref(), f.kind)))
+fn open_releases(vocab: &Vocabulary, digest: &TaskDigest) -> Vec<ReleaseProgress> {
+    let placed: Vec<(Option<&atm_common::ReleaseId>, Option<Kind>)> = digest
+        .tasks()
+        .map(|t| (t.release.as_ref(), t.kind))
         .collect();
     vocab
         .releases
@@ -273,14 +265,14 @@ fn open_releases(vocab: &Vocabulary, tasks: &OverviewTasks) -> Vec<ReleaseProgre
         .collect()
 }
 
-pub(crate) fn overview(
-    project: &Project,
-    tasks: OverviewTasks,
-    now: Instant,
-) -> Result<ProgressOverview> {
+/// What the overview's Progress tab shows of a project, from its digest.
+///
+/// # Errors
+/// Task data that can't be read.
+pub fn overview(project: &Project, digest: &TaskDigest, now: Instant) -> Result<ProgressOverview> {
     let planned = crate::sprints::planned_vocabulary(project)?;
     let vocab = &planned;
-    let all = overview_items(&tasks, vocab, now);
+    let all = digest_items(project, digest, vocab, now)?;
     let now = millis(now);
     let counted: Vec<&Item> = all
         .iter()
@@ -290,7 +282,7 @@ pub(crate) fn overview(
         .iter()
         .filter(|i| i.kind == Some(Kind::Done))
         .count();
-    let open_releases = open_releases(vocab, &tasks);
+    let open_releases = open_releases(vocab, digest);
     let finished: Vec<i64> = counted
         .iter()
         .filter(|i| i.kind == Some(Kind::Done))
@@ -355,14 +347,27 @@ pub(crate) fn overview(
     })
 }
 
-/// The project's stats, progress and forecast, for `query`'s slice and period, at `now`.
+/// The project's stats, progress and forecast, for `query`'s slice and period, at `now`, from its digest read whole.
 ///
 /// # Errors
 /// Task data that can't be read.
 pub fn project_stats(project: &Project, query: &StatsQuery, now: Instant) -> Result<ProjectStats> {
+    project_stats_of(project, query, now, &TaskDigest::read(project)?)
+}
+
+/// The project's stats, progress and forecast, for `query`'s slice and period, at `now`, from `digest`.
+///
+/// # Errors
+/// Task data that can't be read.
+pub fn project_stats_of(
+    project: &Project,
+    query: &StatsQuery,
+    now: Instant,
+    digest: &TaskDigest,
+) -> Result<ProjectStats> {
     let planned = crate::sprints::planned_vocabulary(project)?;
     let vocab = &planned;
-    let all = items(project, vocab, now)?;
+    let all = digest_items(project, digest, vocab, now)?;
     let now = millis(now);
     let slice: Vec<&Item> = match &query.tasks {
         Some(named) => all.iter().filter(|i| i.named(named)).collect(),

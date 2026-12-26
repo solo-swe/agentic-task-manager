@@ -36,6 +36,10 @@ fn done(id: &str, end: i64, minutes: i64, by: &str) -> Value {
            "started_at": at(end - minutes), "completed_at": at(end), "completed_by": by})
 }
 
+fn progress_at(p: &Project, now: atm_common::Instant) -> Result<ProgressOverview> {
+    overview(p, &TaskDigest::read(p)?, now)
+}
+
 fn stats(p: &Project, query: &StatsQuery, now_minutes: i64) -> Value {
     json!(project_stats(p, query, at(now_minutes)).unwrap())
 }
@@ -55,7 +59,7 @@ fn an_archive_that_cant_be_read_gives_no_figures() {
     let p = MemoryRuntime::default()
         .listing_folder("default", "p1", dir.path())
         .open("p1");
-    assert!(crate::summary::progress_at(&p, at(0)).is_err());
+    assert!(progress_at(&p, at(0)).is_err());
     assert!(project_stats(&p, &StatsQuery::default(), at(0)).is_err());
 }
 
@@ -144,7 +148,7 @@ fn the_overview_figures_count_the_archive_and_give_a_daily_burndown_and_the_work
     let mut archived = done("A-1", 30, 10, "claude:a");
     archived["created_at"] = json!(at(0));
     let p = project(&meta, &tasks, &[archived]);
-    let o = json!(crate::summary::progress_at(&p, at(1700)).unwrap());
+    let o = json!(progress_at(&p, at(1700)).unwrap());
     assert_eq!(
         (o["done"].clone(), o["total"].clone()),
         (json!(4), json!(6))
@@ -164,7 +168,7 @@ fn the_overview_figures_count_the_archive_and_give_a_daily_burndown_and_the_work
         &[json!({"id": "T-1", "name": "1", "type": "x", "status": "todo"})],
         &[],
     );
-    let fresh = json!(crate::summary::progress_at(&new, at(0)).unwrap());
+    let fresh = json!(progress_at(&new, at(0)).unwrap());
     assert_eq!(fresh["forecast"], Value::Null);
     assert_eq!(
         fresh["burndown"],
