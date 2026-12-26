@@ -109,14 +109,22 @@ fn each_change_told_is_kept_or_dropped_and_a_reset_asks_for_a_read() {
 #[test]
 fn caught_up_it_holds_what_was_written_since_it_was_read() {
     let p = project(tasks(), Vec::new());
-    let index = TaskDigest::read(&p).unwrap();
+    let read = std::sync::Arc::new(TaskDigest::read(&p).unwrap());
     let mut dao = p.data().view().task_dao().unwrap();
     dao.delete(&tid("T-2")).unwrap();
     drop(dao);
-    let index = index.caught_up(&p).unwrap();
+    let index = TaskDigest::caught_up(std::sync::Arc::clone(&read), &p).unwrap();
     assert_eq!(held(&index), [("T-1".into(), false), ("T-3".into(), false)]);
-    let unchanged = index.caught_up(&p).unwrap();
-    assert_eq!(held(&unchanged).len(), 2);
+    assert_eq!(
+        held(&read).len(),
+        3,
+        "a reader still holding it keeps what it read"
+    );
+    let unchanged = TaskDigest::caught_up(std::sync::Arc::clone(&index), &p).unwrap();
+    assert!(
+        std::sync::Arc::ptr_eq(&index, &unchanged),
+        "nothing changed: the same digest"
+    );
 }
 
 #[test]

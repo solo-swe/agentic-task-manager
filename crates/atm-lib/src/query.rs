@@ -1011,7 +1011,9 @@ fn lazy_page(project: &Project, filters: &Filters) -> Result<Option<TaskViewPage
     };
     drop(asking);
     let paging = atm_common::timings::phase("list: the page's tasks");
+    let reading = atm_common::timings::phase("list: the page's tasks read");
     let page_tasks = data.tasks_with_ids(&page.ids)?;
+    drop(reading);
     let by_id: HashMap<&TaskId, &Task> = page_tasks
         .iter()
         .filter_map(|t| Some((t.id()?, t)))
@@ -1028,8 +1030,12 @@ fn lazy_page(project: &Project, filters: &Filters) -> Result<Option<TaskViewPage
         .filter(|id| seen.insert(id))
         .cloned()
         .collect();
+    let reading = atm_common::timings::phase("list: the tasks they name read");
     let named = data.tasks_with_ids(&wanted)?;
+    drop(reading);
+    let reading = atm_common::timings::phase("list: the tasks naming them read");
     let naming = data.tasks_naming(&page.ids)?;
+    drop(reading);
     let known: Vec<&Task> = page_tasks.iter().chain(&named).chain(&naming).collect();
     let namers: Vec<&Task> = naming.iter().collect();
     let links = crate::tasks::Backlinks::of(&namers);

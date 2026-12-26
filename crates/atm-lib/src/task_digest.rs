@@ -169,26 +169,27 @@ impl TaskDigest {
         Ok(Self { tasks, cursor })
     }
 
-    /// `self`, told what changed in `project` since it was read: read again when the store can't say, or the project's
-    /// settings, sprints or releases changed (what a task's digested values are worked out with).
+    /// `digest`, told what changed in `project` since it was read: read again when the store can't say, or the
+    /// project's settings, sprints or releases changed (what a task's digested values are worked out with). Unchanged,
+    /// the same digest; changed while others still read it, a copy.
     ///
     /// # Errors
     /// When the task data can't be read.
-    pub fn caught_up(mut self, project: &Project) -> Result<Self> {
+    pub fn caught_up(digest: Arc<Self>, project: &Project) -> Result<Arc<Self>> {
         let data = project.data();
         let view = data.view();
-        let settings = view.project_dao()?.changes(&self.cursor)?;
-        let sprints = view.sprint_dao()?.changes(&self.cursor)?;
-        let releases = view.release_dao()?.changes(&self.cursor)?;
+        let settings = view.project_dao()?.changes(&digest.cursor)?;
+        let sprints = view.sprint_dao()?.changes(&digest.cursor)?;
+        let releases = view.release_dao()?.changes(&digest.cursor)?;
         if !(settings.changes.is_empty()
             && sprints.changes.is_empty()
             && releases.changes.is_empty())
         {
-            return Self::read(project);
+            return Ok(Arc::new(Self::read(project)?));
         }
-        let told = view.task_dao()?.changes(&self.cursor)?;
+        let told = view.task_dao()?.changes(&digest.cursor)?;
         if told.changes.is_empty() {
-            return Ok(self);
+            return Ok(digest);
         }
         let vocab = &data.vocabulary()?;
         let record = &data.settings()?;
@@ -197,11 +198,12 @@ impl TaskDigest {
             record,
             now: project.now(),
         };
-        if self.told(told.changes, &shown) == Telling::ReadAgain {
-            return Self::read(project);
+        let mut digest = Arc::unwrap_or_clone(digest);
+        if digest.told(told.changes, &shown) == Telling::ReadAgain {
+            return Ok(Arc::new(Self::read(project)?));
         }
-        self.cursor = settings.cursor;
-        Ok(self)
+        digest.cursor = settings.cursor;
+        Ok(Arc::new(digest))
     }
 
     fn told(&mut self, changes: Vec<Change<Task, TaskId>>, shown: &DigestContext) -> Telling {
@@ -300,12 +302,12 @@ struct DigestKey {
 
 #[derive(Default)]
 struct DigestSlot {
-    digest: Mutex<Option<TaskDigest>>,
+    digest: Mutex<Option<Arc<TaskDigest>>>,
 }
 
 impl TaskDigests {
     /// `f` of the digest of `project`'s collection, kept under `key`: read on first use, caught up after. Two requests
-    /// on one digest take turns; on another, they don't wait.
+    /// on one digest take turns only to catch it up; they read it at once.
     ///
     /// # Errors
     /// When the task data can't be read.
@@ -325,14 +327,16 @@ impl TaskDigests {
             })
             .or_default()
             .clone();
-        let mut held = slot.digest.lock().unwrap_or_else(PoisonError::into_inner);
-        let digest = match held.take() {
-            Some(digest) => digest.caught_up(project)?,
-            None => TaskDigest::read(project)?,
+        let digest = {
+            let mut held = slot.digest.lock().unwrap_or_else(PoisonError::into_inner);
+            let digest = match held.take() {
+                Some(digest) => TaskDigest::caught_up(digest, project)?,
+                None => Arc::new(TaskDigest::read(project)?),
+            };
+            *held = Some(Arc::clone(&digest));
+            digest
         };
-        let answer = f(&digest);
-        *held = Some(digest);
-        answer
+        f(&digest)
     }
 }
 
