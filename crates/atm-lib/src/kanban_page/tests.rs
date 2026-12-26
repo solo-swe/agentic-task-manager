@@ -3,6 +3,7 @@ use serde_json::json;
 
 use super::{ACTIVE_SPRINT, BACKLOG, KanbanPage, kanban_page, with_sprints_named};
 use crate::query::Filters;
+use crate::releases::{ReleaseView, ReleaseViews};
 use crate::runtime::MemoryRuntime;
 use crate::stats::StatsQuery;
 use crate::task_digest::fixture::store_of_every_kind_of_task;
@@ -96,12 +97,25 @@ fn a_column_is_the_tasks_routes_page_of_its_status_and_order() {
 }
 
 #[test]
-fn the_heading_is_what_each_of_its_routes_answers() {
+fn the_heading_is_what_each_of_its_routes_answers_without_what_only_other_tabs_show() {
     let project = member();
     let filters = sprints(&["S2"]);
     let heading = kanban_page(&project, &filters).unwrap().heading;
     assert_eq!(json!(heading.sprints), json!(project.sprints().unwrap()));
-    assert_eq!(json!(heading.releases), json!(project.releases().unwrap()));
+    let releases = project.releases().unwrap();
+    assert!(releases.releases.iter().all(|r| r.notes.is_some()));
+    assert_eq!(
+        json!(heading.releases),
+        json!(ReleaseViews {
+            releases: releases
+                .releases
+                .into_iter()
+                .map(ReleaseView::figures)
+                .collect()
+        }),
+        "the releases' figures, their notes left to the Progress tab"
+    );
+    assert!(heading.releases.releases.iter().all(|r| r.notes.is_none()));
     assert_eq!(
         json!(heading.tally),
         json!(
@@ -114,10 +128,14 @@ fn the_heading_is_what_each_of_its_routes_answers() {
         json!(heading.facets),
         json!(project.tallies(Collection::Tasks, &filters).unwrap())
     );
+    let stats = project.stats(&StatsQuery::default()).unwrap();
+    assert!(stats.histogram.is_some());
     assert_eq!(
         json!(heading.stats),
-        json!(project.stats(&StatsQuery::default()).unwrap())
+        json!(stats.without_histogram()),
+        "the stats, their histogram left to the Project tab"
     );
+    assert!(json!(heading.stats).get("histogram").is_none());
     assert_eq!(json!(heading.sync), json!(project.sync().unwrap()));
     assert_eq!(json!(heading.claims.claims), json!(project.claims()));
     assert!(heading.facts.tasks.is_empty(), "the facts without tasks");

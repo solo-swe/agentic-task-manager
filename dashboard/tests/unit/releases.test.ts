@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { notesText, splitReleases, type Release } from '../../src/lib/releases';
+import { lacksNotes, notesText, splitReleases, type Release } from '../../src/lib/releases';
 
 const release = (fields: Partial<Release> & Pick<Release, 'id'>): Release => ({
   state: 'planned',
@@ -51,5 +51,13 @@ describe('releases', () => {
       ].join('\n'),
     );
     expect(notesText(release({ id: '2.0' }))).toBe('# 2.0\n\nNothing done in it yet.');
+  });
+
+  it('notes not loaded (the Kanban tab’s answer leaves them out, ATM-1352) are none, and asked for', () => {
+    const figures = release({ id: '3.0', notes: undefined });
+    expect(notesText(figures)).toBeNull();
+    expect(lacksNotes([release({ id: '2.0' }), figures])).toBe(true);
+    expect(lacksNotes([release({ id: '2.0' })])).toBe(false);
+    expect(lacksNotes([])).toBe(false);
   });
 });

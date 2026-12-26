@@ -483,14 +483,16 @@ changed, so once per data version; from an atm before 5.0, it reads them from th
 ### 2.5k `…/kanban`: the Kanban tab in one answer (ATM-1352)
 
 Everything the Kanban tab shows before anyone scrolls or opens something, made by atm-lib's
-`kanban_page::kanban_page` from the reads above, one after another: `GET api/v2/workspaces/<w>/projects/<p>/kanban`
+`kanban_page::kanban_page` from the reads above, at once: `GET api/v2/workspaces/<w>/projects/<p>/kanban`
 (and `api/v1/projects/<p>/kanban`), its query the tasks route's filters as the page's address has them, the Sprint
 filter's `:active` (the active sprint, whichever it is; no sprint filter while none is) and `:backlog` (the backlog)
 among the sprints. The answer (`KanbanPage`) is `{generated_at, heading, columns}`:
 
 - `heading` (`ProjectHeading`), what the header, the scope bar and the filters show around any tab: `facts` (the
-  tasks route's answer with `limit=0`), `sprints` and `releases` (§2.5j), `claims`, `sync` (§2.5c), `tally` (§2.5d,
-  without filters), `facets` (the same with the query's filters) and `stats` (§2.5a, the whole project, now);
+  tasks route's answer with `limit=0`), `sprints` and `releases` (§2.5j, the releases without their `notes`), `claims`,
+  `sync` (§2.5c), `tally` (§2.5d, without filters), `facets` (the same with the query's filters) and `stats` (§2.5a,
+  the whole project, now, without its `histogram`). The tabs that show the notes (Progress) and the histogram
+  (Project) ask their routes when opened;
 - `columns`, one per status of the vocabulary the status filter keeps, in its order, then one for the statuses in use
   the vocabulary doesn't name (when any): each `{statuses, tasks, total, kinds}`, the first 50 of the tasks the filters
   keep in that status, in the board's order (to do ready first, in progress the last started, done the last completed,

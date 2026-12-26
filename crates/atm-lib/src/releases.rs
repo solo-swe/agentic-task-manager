@@ -671,7 +671,21 @@ pub struct ReleaseView {
     pub done: usize,
     pub in_pr: usize,
     pub merged: usize,
-    pub notes: NoteDraft,
+    /// Left out where only its figures are shown (the Kanban page's heading, ATM-1352).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = NoteDraft)]
+    pub notes: Option<NoteDraft>,
+}
+
+impl ReleaseView {
+    /// The same, without its notes.
+    #[must_use]
+    pub fn figures(self) -> Self {
+        Self {
+            notes: None,
+            ..self
+        }
+    }
 }
 
 /// The releases route's answer (ATM-1256): every release as [`release_views`] gives them.
@@ -733,7 +747,7 @@ pub(crate) fn release_views_of(project: &Project, digest: &TaskDigest) -> Result
                 done: stages.len(),
                 in_pr: stages.iter().filter(|s| **s == "in_pr").count(),
                 merged: stages.iter().filter(|s| **s == "merged").count(),
-                notes: notes_of(vocab, own, &outcome),
+                notes: Some(notes_of(vocab, own, &outcome)),
             }
         })
         .collect())

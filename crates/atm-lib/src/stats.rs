@@ -145,8 +145,22 @@ pub struct ProjectStats {
     /// None when nobody worked in the period.
     pub time_use: Option<TimeUse>,
     pub stats: ProjectNumbers,
-    pub histogram: Histogram,
+    /// Left out where it isn't drawn (the Kanban page's heading, ATM-1352).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Histogram)]
+    pub histogram: Option<Histogram>,
     pub actors: Actors,
+}
+
+impl ProjectStats {
+    /// The same, without its histogram.
+    #[must_use]
+    pub fn without_histogram(self) -> Self {
+        Self {
+            histogram: None,
+            ..self
+        }
+    }
 }
 
 fn planned_sprints(project: &Project) -> Result<Option<crate::sprints::SprintPlan>> {
@@ -362,7 +376,7 @@ pub fn project_stats_of(
         forecast: StatsForecast { forecast, next },
         time_use: time::time_use(&slice, period, now),
         stats: time::project_numbers(&history, record, vocab, now),
-        histogram: time::histogram(&history),
+        histogram: Some(time::histogram(&history)),
         actors: people::actors(&history, now),
     })
 }

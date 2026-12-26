@@ -304,6 +304,58 @@ describe('PageLoader', () => {
   });
 });
 
+describe('what the Kanban tab’s answer leaves out, asked by the tabs that show it (ATM-1352)', () => {
+  type ProgressPage = FakePage & { releases: unknown[] };
+  const shown = () => Object.assign(fakePage(), { releases: [] as unknown[] }) as ProgressPage;
+
+  it('the release notes: the releases route’s releases, for the project still shown', async () => {
+    const p = shown();
+    await loaderOf(p).loadReleaseNotes();
+    expect(f.loadPlan).toHaveBeenCalledWith('p1');
+    expect(p.releases).toEqual([{ id: '1.0' }]);
+    let answer: (v: unknown) => void = () => {};
+    f.loadPlan.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const loading = loaderOf(p).loadReleaseNotes();
+    p.projectId = 'p2';
+    answer({ releases: [{ id: 'stale' }] });
+    await loading;
+    expect(p.releases).toEqual([{ id: '1.0' }]);
+  });
+
+  it('the time histogram: the stats route’s stats, for the project still shown', async () => {
+    const p = shown();
+    await loaderOf(p).loadHistogram();
+    expect(f.loadStats).toHaveBeenCalledWith('p1');
+    expect(p.stats).toEqual({ total: 1 });
+    let answer: (v: unknown) => void = () => {};
+    f.loadStats.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const loading = loaderOf(p).loadHistogram();
+    p.projectId = 'p2';
+    answer({ total: 9 });
+    await loading;
+    expect(p.stats).toEqual({ total: 1 });
+  });
+
+  it('a failure is logged and keeps what is shown; no project shown asks nothing', async () => {
+    const failed = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const p = Object.assign(shown(), { releases: [{ id: 'kept' }], stats: { total: 3 } });
+    f.loadPlan.mockRejectedValue(new Error('HTTP 500'));
+    f.loadStats.mockRejectedValue(new Error('HTTP 500'));
+    await loaderOf(p).loadReleaseNotes();
+    await loaderOf(p).loadHistogram();
+    expect([p.releases, p.stats]).toEqual([[{ id: 'kept' }], { total: 3 }]);
+    expect(failed).toHaveBeenCalledTimes(2);
+    failed.mockRestore();
+    f.loadPlan.mockClear();
+    f.loadStats.mockClear();
+    const none = Object.assign(shown(), { projectId: null });
+    await loaderOf(none).loadReleaseNotes();
+    await loaderOf(none).loadHistogram();
+    expect(f.loadPlan).not.toHaveBeenCalled();
+    expect(f.loadStats).not.toHaveBeenCalled();
+  });
+});
+
 describe('PageLoader on the Kanban tab (ATM-1352)', () => {
   const KANBAN = {
     loaded: LOADED,

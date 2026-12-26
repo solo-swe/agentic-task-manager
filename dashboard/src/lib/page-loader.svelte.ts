@@ -141,6 +141,28 @@ export class PageLoader {
     }
   }
 
+  /** The releases with their notes, which the Kanban tab's answer leaves out (ATM-1352): for the Progress tab */
+  async loadReleaseNotes() {
+    const project = this.#page.projectId;
+    if (!project) return;
+    const { releases } = await loadPlan(project).catch((e: unknown) => {
+      console.error('Loading the release notes failed:', e);
+      return { releases: null };
+    });
+    if (releases && this.#page.projectId === project) this.#page.releases = releases;
+  }
+
+  /** The stats with their time histogram, which the Kanban tab's answer leaves out (ATM-1352): for the Project tab */
+  async loadHistogram() {
+    const project = this.#page.projectId;
+    if (!project) return;
+    const stats = await loadStats(project).catch((e: unknown) => {
+      console.error('Loading the time histogram failed:', e);
+      return null;
+    });
+    if (stats && this.#page.projectId === project) this.#page.stats = stats;
+  }
+
   /** Another project is shown: what was answered for the last one is not its */
   forgetProject() {
     this.loadError = null;

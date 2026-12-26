@@ -1,8 +1,12 @@
 <script lang="ts">
   import { formatWhen } from '../format';
-  import { notesText, splitReleases, type Release } from '../releases';
+  import { lacksNotes, notesText, splitReleases, type Release } from '../releases';
   import { dashboard } from '../state.svelte';
   import { safeUrl } from '../url';
+
+  $effect(() => {
+    if (lacksNotes(dashboard.releases)) void dashboard.loader.loadReleaseNotes();
+  });
 
   const parts = $derived(splitReleases(dashboard.releases));
   const shown = $derived(parts.open.length + parts.released.length);
@@ -44,14 +48,16 @@
       <div class="release-counts">
         {r.done} of {r.total} done · {r.in_pr} in PR · {r.merged} merged
       </div>
-      <details class="release-notes">
-        <summary
-          >Notes draft <button class="link-button" onclick={() => copy(r.id, notes)}
-            >{copied === r.id ? 'Copied' : 'Copy'}</button
-          ></summary
-        >
-        <pre>{notes}</pre>
-      </details>
+      {#if notes !== null}
+        <details class="release-notes">
+          <summary
+            >Notes draft <button class="link-button" onclick={() => copy(r.id, notes)}
+              >{copied === r.id ? 'Copied' : 'Copy'}</button
+            ></summary
+          >
+          <pre>{notes}</pre>
+        </details>
+      {/if}
     {/if}
   </div>
 {/snippet}

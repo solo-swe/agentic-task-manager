@@ -551,7 +551,10 @@ fn each_release_with_its_sprints_counts_by_stage_and_notes() {
             ("2.0", ReleaseState::Archived, vec![], 1, 1, 0, 0)
         ]
     );
-    let notes = &views[0].notes;
+    let notes = views[0]
+        .notes
+        .as_ref()
+        .expect("the releases route drafts their notes");
     let done: Vec<(Option<&str>, Option<&str>, Option<String>)> = notes
         .groups
         .iter()

@@ -3,7 +3,7 @@ use atm_common::{Collection, Kind, Result, StatusId, Vocabulary};
 use serde::Serialize;
 
 use crate::query::{Filters, TaskView};
-use crate::releases::ReleaseViews;
+use crate::releases::{ReleaseView, ReleaseViews};
 use crate::snapshot::TaskSnapshot;
 use crate::sprints::SprintViews;
 use crate::stats::{ProjectStats, StatsQuery};
@@ -161,7 +161,15 @@ fn project_heading<'s>(
             project.tasks(Collection::Tasks, &paged(Filters::default(), None, 0)?)
         }),
         sprints: timed(scope, "kanban: the sprints", || project.sprints()),
-        releases: timed(scope, "kanban: the releases", || project.releases()),
+        releases: timed(scope, "kanban: the releases", || {
+            project.releases().map(|views| ReleaseViews {
+                releases: views
+                    .releases
+                    .into_iter()
+                    .map(ReleaseView::figures)
+                    .collect(),
+            })
+        }),
         sync: timed(scope, "kanban: the sync", || project.sync()),
         tally: timed(scope, "kanban: the tally", || {
             project.tallies(Collection::Tasks, &Filters::default())
@@ -170,7 +178,9 @@ fn project_heading<'s>(
             project.tallies(Collection::Tasks, filters)
         }),
         stats: timed(scope, "kanban: the stats", || {
-            project.stats(&StatsQuery::default())
+            project
+                .stats(&StatsQuery::default())
+                .map(ProjectStats::without_histogram)
         }),
         claims: ClaimList {
             claims: project.claims(),

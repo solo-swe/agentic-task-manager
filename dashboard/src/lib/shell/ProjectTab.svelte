@@ -26,6 +26,9 @@
   const workflow = $derived(dashboard.vocab.workflow);
   const who = $derived(actorsOf(dashboard.stats));
   const histogram = $derived(histogramOf(dashboard.stats));
+  $effect(() => {
+    if (dashboard.stats && !dashboard.stats.histogram) void dashboard.loader.loadHistogram();
+  });
   const counts = $derived(
     vocabCounts(
       { type: uses('type'), status: uses('status'), priority: uses('priority'), label: uses('label') },
