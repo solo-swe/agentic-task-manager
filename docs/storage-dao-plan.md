@@ -214,3 +214,62 @@ curl -K <scratch>/timing.curlrc http://localhost:8765/api/v1/projects/<id>/inbox
 14. **The tests reading the whole record** (about 45) read through the DAOs, with one shared helper.
 
 7, 8 and 9 can start once 5 is done, apart from each other and from 10 to 14.
+
+## The page in one request (ATM-1352, a design to review)
+
+### What the Kanban tab asks today
+
+Four waves, each waiting for the one before:
+
+1. the workspaces, then `api/projects`;
+2. the project's facts (the tasks route with `limit=0`), its claims, its tally, its stats and its sync line;
+3. its sprints and releases (`loadPlan`), which the page needs to turn its filters into a list query (*the active
+   sprint* into its ID);
+4. the filters' tally (the facets), then each column's first page, one request per column, once the board has
+   rendered; and, whatever the tab, the graph (`ViewPanel`'s prefetch while idle) and the history (the Activity pill).
+
+The auto-refresh asks waves 2 to 4 again.
+
+### The change
+
+**One route per page:** `GET …/projects/<id>/page?tab=kanban&<the address's filters>`. Its answer, `ProjectPage`,
+is everything the tab shows before anyone scrolls or opens something:
+
+| Part | Made from |
+|---|---|
+| `facts`: the project, its vocabulary and workflow (what `limit=0` gives now) | the project DAO |
+| `sprints`, `releases` | the sprint and release DAOs, figures from the task digest |
+| `claims`, `sync` | as their routes make them now |
+| `tally` (the whole project) and `facets` (the filters') | the task digest |
+| `stats`, `activity` (what the Progress and Activity pills show) | the task digest |
+| `columns`: each status column's first page, its total and its kinds | one `Dao::count` and one `list` per column, `Query` from the filters |
+
+- **The filters as the address has them** (`sprint=active`, `release=next`, …). The server turns them into the list
+  query itself, as it holds the sprints, so nothing waits for `loadPlan`.
+- **The tab says what else comes:** the List's first group pages for `tab=list`, the graph for `tab=graph`, the
+  history for `tab=progress`. The graph and history are no longer prefetched on other tabs. The Activity pill's
+  figures come in `activity`; its deep dive asks for the history when it opens.
+- **Each part is a run of store calls, one after another**, on the digest the service keeps and the DAOs. None reads
+  every task, so the page stays under 10 ms on this repository.
+
+**Refreshing:** the answer's `ETag` is the store's `cursor()` with the request. The page asks again when atm says
+the project changed (the changes route the page already waits on), or on the timer, with `If-None-Match`: nothing
+changed answers 304 at once. When something changed, the page comes back whole, as a page is a few KB.
+
+**The dashboard:** `PageLoader` asks for the page once per address and fills what the separate loads filled before
+(the facts, claims, tally, sprints, releases, stats and sync). `ListSource`'s groups start from the answer's columns,
+and `GroupPages.next()` still asks the tasks route for the next pages when a column scrolls. The other routes stay,
+for the views that ask for more and for the CLI suite. The Overview keeps `api/projects`.
+
+### Steps
+
+1. The route and `ProjectPage` in atm-lib (one function, `project_page(project, request)`) and atm-api, with unit
+   tests over a memory runtime.
+2. The dashboard on it for the Kanban tab, the separate loads left for the other tabs.
+3. The List, Graph and Progress tabs on it.
+4. Measured with the browser script: one request, under 10 ms.
+
+### For later, not in this task
+
+The page's parts that changed only, rather than the whole page, from the task DAO's `changes`. This is worth doing if
+a whole page, answered under 10 ms, is still too much.
