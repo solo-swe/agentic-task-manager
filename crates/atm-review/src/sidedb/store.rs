@@ -465,6 +465,35 @@ impl<R: Repository<Database: Send + 'static>> ReviewStore for SidedbReviewStore<
         })
     }
 
+    fn waiting_on(&self, me: &Actor) -> Result<Vec<crate::waiting::WaitingReview>> {
+        use crate::model::Status;
+        let in_play = [
+            Status::Draft,
+            Status::Waiting,
+            Status::Live,
+            Status::ChangesRequested,
+            Status::Approved,
+            Status::Closed,
+        ]
+        .into_iter()
+        .filter(|status| status.in_play())
+        .filter_map(|status| {
+            serde_json::to_value(status)
+                .ok()?
+                .as_str()
+                .map(Scalar::from)
+        });
+        let (read, _) = self
+            .reviews_where(&Query::kind(REVIEW).is_in("status", in_play))?
+            .reviews();
+        Ok(crate::waiting::waiting_on(
+            read.into_iter()
+                .map(|(_, settled)| settled.review)
+                .collect(),
+            me,
+        ))
+    }
+
     fn create_code(&mut self, review: CodeReview, first: RoundContent) -> Result<ReviewModel> {
         let record = ReviewRecord::opened(review, first, self.next_number()?, self.clock.now())?;
         self.keep(&record)

@@ -82,8 +82,8 @@ pub(crate) fn task_graph_of(project: &Project, digest: &TaskDigest) -> Result<Ta
     let vocab = &project.data().vocabulary()?;
     let mut working: Vec<&DigestEntry> = digest.tasks().filter(|t| !t.archived).collect();
     let mut archived: Vec<&DigestEntry> = digest.tasks().filter(|t| t.archived).collect();
-    working.sort_by_key(|t| t.task.number());
-    archived.sort_by_key(|t| t.task.number());
+    working.sort_by(|a, b| in_number_order(a, b));
+    archived.sort_by(|a, b| in_number_order(a, b));
     Ok(TaskGraph {
         working: working
             .iter()
@@ -94,6 +94,17 @@ pub(crate) fn task_graph_of(project: &Project, digest: &TaskDigest) -> Result<Ta
             .filter_map(|t| digest_node(vocab, t))
             .collect(),
     })
+}
+
+fn in_number_order(a: &DigestEntry, b: &DigestEntry) -> std::cmp::Ordering {
+    a.task
+        .number()
+        .cmp(&b.task.number())
+        .then_with(|| atm_common::rules::natural_cmp(shown_id(a), shown_id(b)))
+}
+
+fn shown_id(entry: &DigestEntry) -> &str {
+    entry.task.id().map_or("", TaskId::as_str)
 }
 
 pub(crate) fn digest_node(vocab: &Vocabulary, entry: &DigestEntry) -> Option<GraphNode> {

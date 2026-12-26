@@ -14,7 +14,7 @@ use atm_common::{
     Actor, Collection, Error, ItemId, ProjectKey, ProjectReference, ProjectUid, ReplyId, Result,
     Source, StatusId, Task, TaskHandle, TaskId, Vocabulary,
 };
-use atm_db::{Field, FieldValue, Query, TaskPlace};
+use atm_db::{Dao, Field, FieldValue, Query, TaskPlace};
 use serde::{Deserialize, Serialize};
 
 use crate::archive::{ArchiveRequest, archive_finished, unarchive_tasks};
@@ -942,10 +942,20 @@ pub fn listing_of(state: Option<&str>) -> Result<Listing> {
 /// # Errors
 /// When the inbox can't be read.
 pub fn questions_waiting(project: &Project) -> Result<usize> {
-    Ok(inbox_items(&project.collection_data(INBOX)?, false)?
+    Ok(project
+        .collection_data(INBOX)?
+        .tasks(&open_items())?
         .iter()
+        .map(|t| InboxItem::of_task(t, Vec::new()))
         .filter(|i| i.from_project().is_none() && i.waits_on_requester())
         .count())
+}
+
+fn open_items() -> Query {
+    Query::new().eq(
+        Field::named("status"),
+        FieldValue::Text(InboxState::Created.as_str().to_owned()),
+    )
 }
 
 fn items_elsewhere(project: &Project) -> Option<Vec<InboxItem>> {
@@ -1057,11 +1067,12 @@ pub fn asked_of(project: &Project) -> Result<Vec<AskedItem>> {
 /// # Errors
 /// When the inbox can't be read.
 pub fn open_count(project: &Project) -> Result<usize> {
-    let created = Query::new().eq(
-        Field::named("status"),
-        FieldValue::Text(InboxState::Created.as_str().to_owned()),
-    );
-    Ok(project.collection_data(INBOX)?.tasks(&created)?.len())
+    let counted = project
+        .collection_data(INBOX)?
+        .view()
+        .task_dao()?
+        .count(&open_items())?;
+    Ok(usize::try_from(counted.get()).unwrap_or(usize::MAX))
 }
 
 #[cfg(test)]
