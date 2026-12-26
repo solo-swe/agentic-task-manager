@@ -175,6 +175,44 @@ describe('ListSource', () => {
     expect(source.made(groupPagesKey({ by: 'label', key: 'ui' }))).toBe(ui);
   });
 
+  it('a seed shows its facets and pages with nothing asked, and its pages go on by their own queries (ATM-1352)', async () => {
+    const { load, asked } = routeOf(80);
+    const loadTally = vi.fn(async () => tally(9));
+    const source = new ListSource(loadTally, load);
+    const shown = { project: 'p1', query: new URLSearchParams('sprint=S1'), withArchive: false };
+    const column = new URLSearchParams('sprint=S1&status=todo&sort=ready_first');
+    const first = { tasks: [task('T-1'), task('T-2')], total: 80, kinds: kinds({ todo: 80 }) };
+    source.seed(shown, 4, tally(2), new Map([['board::todo', { query: column, answer: first }]]));
+    await source.show(shown, 4);
+    expect(source.facets).toEqual(tally(2));
+    const todo = source.made('board::todo')!;
+    expect([ids(todo), todo.total, todo.more]).toEqual([['T-1', 'T-2'], 80, true]);
+    await Promise.resolve();
+    expect([asked, loadTally.mock.calls]).toEqual([[], []]);
+    await todo.next();
+    expect(asked).toEqual(['sprint=S1&status=todo&sort=ready_first&offset=2&limit=50']);
+  });
+
+  it('a seed of the query shown fills its pages in place at the new data version, so the next show asks nothing', async () => {
+    const { load, asked } = routeOf(3);
+    const source = new ListSource(async () => tally(1), load);
+    const shown = { project: 'p1', query: new URLSearchParams(), withArchive: false };
+    await source.show(shown, 1);
+    const all = source.pages({ by: 'none', key: 'all' })!;
+    await vi.waitFor(() => expect(ids(all)).toHaveLength(3));
+    const answer = { tasks: [task('T-9')], total: 1, kinds: kinds({ done: 1 }) };
+    source.seed(
+      shown,
+      2,
+      tally(5),
+      new Map([[groupPagesKey({ by: 'none', key: 'all' }), { query: shown.query, answer }]]),
+    );
+    expect(source.made(groupPagesKey({ by: 'none', key: 'all' }))).toBe(all);
+    expect([ids(all), source.facets]).toEqual([['T-9'], tally(5)]);
+    await source.show(shown, 2);
+    expect(asked).toHaveLength(1);
+  });
+
   it('a failed tally is logged, the facets left as they were', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const source = new ListSource(async () => Promise.reject(new Error('HTTP 500')), routeOf(0).load);

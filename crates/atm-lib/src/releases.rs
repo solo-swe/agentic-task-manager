@@ -692,7 +692,12 @@ pub(crate) fn release_views_of(project: &Project, digest: &TaskDigest) -> Result
     let vocab = &project.data().vocabulary()?;
     let mut entries: Vec<&DigestEntry> = digest.tasks().collect();
     entries.sort_by_key(|t| (t.archived, t.task.number()));
-    let tasks: Vec<&Task> = entries.iter().map(|t| &t.task).collect();
+    let mut by_release: HashMap<&ReleaseId, Vec<&Task>> = HashMap::new();
+    for entry in &entries {
+        if let Some(release) = &entry.release {
+            by_release.entry(release).or_default().push(&entry.task);
+        }
+    }
     let outcomes: HashMap<&TaskId, &str> = entries
         .iter()
         .filter_map(|t| Some((t.id()?, t.outcome.as_deref()?)))
@@ -707,7 +712,7 @@ pub(crate) fn release_views_of(project: &Project, digest: &TaskDigest) -> Result
         .iter()
         .map(|r| {
             let id = r.id();
-            let own = own_tasks(vocab, &tasks, id);
+            let own: &[&Task] = by_release.get(id).map_or(&[][..], Vec::as_slice);
             let counted: Vec<&&Task> = own
                 .iter()
                 .filter(|t| t.kind(vocab) != Some(Kind::Skipped))
@@ -728,7 +733,7 @@ pub(crate) fn release_views_of(project: &Project, digest: &TaskDigest) -> Result
                 done: stages.len(),
                 in_pr: stages.iter().filter(|s| **s == "in_pr").count(),
                 merged: stages.iter().filter(|s| **s == "merged").count(),
-                notes: notes_of(vocab, &own, &outcome),
+                notes: notes_of(vocab, own, &outcome),
             }
         })
         .collect())

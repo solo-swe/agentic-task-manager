@@ -8,8 +8,7 @@
   import { inboxBadge, inboxQuestions, reviewsWaiting } from '../projects';
   import { dashboard } from '../state.svelte';
   import { clashSource } from '../clash-source.svelte';
-  import { graphSource } from '../graph/graph-source.svelte';
-  import { listQuery } from '../tasks/list-query';
+  import { shownListQuery } from '../tasks/shown-list';
   import { listSource } from '../tasks/list-source.svelte';
   import AgentsTab from '../agents/AgentsTab.svelte';
   import DepGraph from '../graph/DepGraph.svelte';
@@ -53,24 +52,7 @@
     void dashboard.loadedAt;
     if (dashboard.loaded) void clashSource.show(dashboard.projectId);
   });
-  $effect(() => {
-    const project = dashboard.projectId;
-    if (!dashboard.loaded || !project || !row.tabs.includes('graph')) return;
-    const ask = () => void graphSource.ahead(project);
-    if (typeof requestIdleCallback !== 'function') return void setTimeout(ask, 0);
-    const idle = requestIdleCallback(ask, { timeout: 1000 });
-    return () => cancelIdleCallback(idle);
-  });
-  const listAsk = $derived(
-    listQuery({
-      filters: dashboard.view.filters,
-      model: dashboard.sprints,
-      search: dashboard.view.query,
-      meta: dashboard.meta ?? undefined,
-      sort: dashboard.view.listSort,
-      collection: dashboard.collection,
-    }),
-  );
+  const listAsk = $derived(shownListQuery(dashboard));
   $effect.pre(() => {
     const project = dashboard.projectId;
     void listSource.show(

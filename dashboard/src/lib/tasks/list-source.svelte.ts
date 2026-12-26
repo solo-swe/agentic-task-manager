@@ -57,6 +57,19 @@ export class GroupPages {
     return this.#lists.find((l) => l.total === null || l.tasks.length < l.total);
   }
 
+  /** Its working tasks' first page as atm answered it with another request (the kanban route's column, ATM-1352) */
+  fill(answer: TaskPageAnswer) {
+    const list = this.#lists[0];
+    [list.total, list.kinds, list.tasks] = [answer.total, answer.kinds, answer.tasks];
+    this.tasks = this.#lists.flatMap((l) => l.tasks);
+    this.total = this.#lists.every((l) => l.total !== null)
+      ? this.#lists.reduce((n, l) => n + (l.total ?? 0), 0)
+      : null;
+    this.kinds = this.#lists.reduce((k, l) => addKinds(k, l.kinds), NO_KINDS);
+    this.more = this.#unfinished() !== undefined;
+    this.failed = null;
+  }
+
   /** Load its first pages: each list's, so its total and kinds are known at once */
   async start(): Promise<void> {
     await this.#ask(this.#lists.map((list) => ({ list, offset: 0, size: PAGE_SIZE })));
@@ -102,6 +115,12 @@ export class GroupPages {
       if (asked === this.#asked) this.loading = false;
     }
   }
+}
+
+/** A group's first page answered by another request, with the query its next pages are asked by */
+export interface SeededPage {
+  query: URLSearchParams;
+  answer: TaskPageAnswer;
 }
 
 /** The key of a List group's pages in its source */
@@ -186,6 +205,29 @@ export class ListSource {
     } catch (e) {
       if (asked === this.#asked) console.error('Loading the list’s counts failed:', e);
     }
+  }
+
+  /** What `shown` holds at data `version` as another request answered it (the kanban route, ATM-1352): its facets and
+   * these groups' first pages by their keys, so showing it asks atm for none of them */
+  seed(shown: ListShown, version: DataVersion, facets: TaskTallies, pages: ReadonlyMap<string, SeededPage>) {
+    const key = JSON.stringify([shown.project, shown.query.toString(), shown.withArchive]);
+    const groups =
+      key === this.#key
+        ? this.#groups
+        : // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a cache: each group's pages hold their own state
+          (this.#kept.get(key)?.groups ?? new Map<string, GroupPages>());
+    for (const [pagesKey, { query, answer }] of pages) {
+      const known = groups.get(pagesKey);
+      const filled = known ?? new GroupPages(shown.project, query, shown.withArchive, this.#loadPage);
+      filled.fill(answer);
+      if (!known) groups.set(pagesKey, filled);
+    }
+    if (key === this.#key) {
+      ++this.#asked;
+      this.#version = version;
+      this.facets = facets;
+      this.#made++;
+    } else this.#keep(key, { facets, groups, version });
   }
 
   /** The pages of `group`, its first asked for when it is first wanted; none before anything is shown */

@@ -3,7 +3,7 @@
   import { BACKLOG, sprintSelection } from '../filters';
   import { featureOn } from '../customization';
   import { customization } from '../customization.svelte';
-  import { boardColumns, columnCards, columnQuery, type BoardColumn } from '../kanban';
+  import { boardColumns, columnCards, columnKey, columnQuery, type BoardColumn } from '../kanban';
   import { pagedGroups, severalSprints, shownFacets, sprintsSelected } from '../list-groups';
   import { dashboard } from '../state.svelte';
   import { listSource } from '../tasks/list-source.svelte';
@@ -49,7 +49,7 @@
     const query = listSource.query;
     return defs.map((def) => {
       const asked = query ? columnQuery(query, def, lane) : null;
-      const key = `board:${lane ?? ''}:${def.id}`;
+      const key = columnKey(def, lane);
       const pages = !asked ? null : (listSource.made(key) ?? (asking ? listSource.pagesOf(key, asked) : null));
       return { ...def, cards: columnCards(pages?.tasks ?? [], def.kind, nextUp), count: pages?.total ?? 0, pages };
     });

@@ -5,16 +5,21 @@ import { addressParams, withWorkspace, workspaceOf } from './address';
 import { loadClaims } from './claims';
 import { keepProjects, keptProjects } from './kept-projects';
 import { latest, type Ticket } from './latest';
+import { filterParamsOf } from './filter-params';
+import type { FilterGroup } from './filters';
+import { seededColumns } from './kanban';
 import {
+  loadKanban,
   loadProject,
   loadProjects,
   loadTasks,
   loadWorkspaces,
+  type KanbanLoad,
   type ProjectEntry,
   type RemoteProject,
   type Validators,
 } from './load';
-import { currentAddress, navigate } from './navigation';
+import { currentAddress, currentTab, navigate } from './navigation';
 import { loadProjectSources } from './overview-data';
 import {
   remoteEntries,
@@ -28,8 +33,12 @@ import { loadPlan } from './plan';
 import type { DashboardState } from './state.svelte';
 import { loadStats } from './stats';
 import { loadSync } from './sync-line';
+import { NO_SPRINTS } from './sprints';
 import { loadTally } from './tally';
-import { forgetSavedViews } from './view-store';
+import { kanbanQuery } from './tasks/list-query';
+import { listSource } from './tasks/list-source.svelte';
+import { shownListQuery } from './tasks/shown-list';
+import { forgetSavedViews, projectKey, readView } from './view-store';
 
 const RELOAD_SPIN_MS = 400;
 const REMOTE_LIST_MS = 3000;
@@ -58,6 +67,8 @@ export class PageLoader {
 
   #tasks: Validators | undefined;
   #projects: Validators | undefined;
+  #kanbanText = '';
+  #boardSeed: { project: string; answer: KanbanLoad } | null = null;
   #savedViewsForgotten = false;
   #shownKey = () =>
     this.#page.projectId === null ? '' : this.#page.keptKey(this.#page.projectId, this.#page.collection);
@@ -133,6 +144,8 @@ export class PageLoader {
   forgetProject() {
     this.loadError = null;
     this.#tasks = undefined;
+    this.#kanbanText = '';
+    this.#boardSeed = null;
   }
 
   /** A project shown again from what was kept of it (T-525): asked with its validators as they were */
@@ -166,7 +179,7 @@ export class PageLoader {
     if (!ticket.current()) return;
     const early = this.#showKnownProjects();
     const shownEarly = early ? await this.#loadProjectData(early, ticket).catch(() => false) : false;
-    if (shownEarly) page.showProjectData();
+    if (shownEarly) this.#showProjectData();
     if (!ticket.current()) return;
     const project = await this.#refreshProjects(ticket);
     if (project === undefined) return;
@@ -180,7 +193,7 @@ export class PageLoader {
     }
     if (shownEarly && project === early) return;
     if (!(await this.#loadProjectData(project, ticket))) return;
-    page.showProjectData();
+    this.#showProjectData();
   }
 
   async #refreshWorkspaces() {
@@ -286,7 +299,62 @@ export class PageLoader {
     page.listedIn = page.workspace;
   }
 
+  #kanbanAsk(project: string): { filters: Record<FilterGroup, Iterable<string>>; search: string } | null {
+    const page = this.#page;
+    const fits = page.tab === 'kanban' && page.collection === 'tasks' && page.viewsFit === 'compatible';
+    if (!fits || page.includeArchived) return null;
+    if (page.loaded && page.projectId === project) return { filters: page.view.filters, search: page.view.query };
+    if (filterParamsOf(currentAddress(), NO_SPRINTS)) return null;
+    const saved = readView(projectKey({ id: project }, currentTab()));
+    return { filters: saved.filters, search: saved.query };
+  }
+
+  async #loadKanbanData(project: string, ticket: Ticket): Promise<boolean | null> {
+    const page = this.#page;
+    const asked = this.#kanbanAsk(project);
+    if (!asked) return null;
+    const key = page.keptKey(project, page.collection);
+    const answer = await loadKanban(project, kanbanQuery({ ...asked, meta: page.meta ?? undefined })).catch(
+      (e: unknown): null => {
+        console.warn('The kanban route didn’t answer, the tab’s parts are asked apart:', e);
+        return null;
+      },
+    );
+    if (!answer) return null;
+    if (!ticket.current(key)) return false;
+    const text = JSON.stringify([project, answer.loaded, answer.tally, answer.facets, answer.columns]);
+    const changed = text !== this.#kanbanText;
+    this.#kanbanText = text;
+    page.stats = answer.stats;
+    page.sync = answer.sync;
+    page.showLoaded(project, { loaded: changed ? answer.loaded : null, claims: answer.claims, tally: answer.tally });
+    this.#boardSeed = changed ? { project, answer } : null;
+    if (page.loaded) this.#seedBoard();
+    return true;
+  }
+
+  #seedBoard() {
+    const page = this.#page;
+    const seed = this.#boardSeed;
+    this.#boardSeed = null;
+    if (!seed || page.projectId !== seed.project || !page.loaded || page.includeArchived) return;
+    const query = shownListQuery(page);
+    listSource.seed(
+      { project: seed.project, query, withArchive: false },
+      page.dataVersion,
+      seed.answer.facets,
+      seededColumns(seed.answer.columns, page.vocab, query),
+    );
+  }
+
+  #showProjectData() {
+    this.#page.showProjectData();
+    this.#seedBoard();
+  }
+
   async #loadProjectData(project: string, ticket: Ticket): Promise<boolean> {
+    const kanban = await this.#loadKanbanData(project, ticket);
+    if (kanban !== null) return kanban;
     const page = this.#page;
     const collection = page.collection;
     const key = page.keptKey(project, collection);

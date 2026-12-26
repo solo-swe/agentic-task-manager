@@ -1,4 +1,12 @@
-import { ACTIVE, BACKLOG, FILTER_GROUPS, sprintSelection, type Filters, type ListSort } from '../filters';
+import {
+  ACTIVE,
+  BACKLOG,
+  FILTER_GROUPS,
+  sprintSelection,
+  type FilterGroup,
+  type Filters,
+  type ListSort,
+} from '../filters';
 import type { ListGroupBy } from '../list-groups';
 import type { Collection } from '../collections';
 import { isUuid, ownKey, type KeyMeta } from '../keys';
@@ -40,6 +48,25 @@ export function listQuery({ filters, model, search, meta, sort, collection = 'ta
   if (text && (ownKey(text, meta) || isUuid(text))) query.set('only', text);
   else if (text) query.set('search', text);
   if (sort === 'priority') query.set('sort', 'priority');
+  return query;
+}
+
+/** The kanban route's query for the filters and the search (ATM-1352): as `listQuery`, but the Sprint filter's values
+ * as the address writes them (`:active`, `:backlog`), which atm resolves, so it needs no sprints first */
+export function kanbanQuery({
+  filters,
+  search,
+  meta,
+}: {
+  filters: Record<FilterGroup, Iterable<string>>;
+  search: string;
+  meta?: KeyMeta;
+}): URLSearchParams {
+  const query = new URLSearchParams();
+  for (const group of FILTER_GROUPS) for (const value of filters[group]) query.append(group, value);
+  const text = search.trim();
+  if (text && (ownKey(text, meta) || isUuid(text))) query.set('only', text);
+  else if (text) query.set('search', text);
   return query;
 }
 

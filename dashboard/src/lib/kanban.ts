@@ -1,4 +1,6 @@
 import { BACKLOG } from './filters';
+import type { TaskPageAnswer } from './load';
+import type { SeededPage } from './tasks/list-source.svelte';
 import type { Task } from './types';
 import { DEFAULT_VOCABULARY, type StatusKind, type Vocabulary } from './vocab';
 
@@ -66,6 +68,31 @@ export function boardColumns(
   const others = [...kept].filter((s) => !known.has(s) && (statusFilter.size === 0 || statusFilter.has(s)));
   if (others.length) columns.push({ id: OTHER_COLUMN, label: 'Other', kind: undefined, statuses: others });
   return columns;
+}
+
+/** Where the List's source keeps a board column's pages: its lane's (none, or a sprint's ID or BACKLOG) and its own */
+export function columnKey(column: Pick<BoardColumn, 'id'>, lane?: string): string {
+  return `board:${lane ?? ''}:${column.id}`;
+}
+
+/** The board's columns' first pages as the kanban route answered them (ATM-1352), each under its key with the query
+ * its next pages are asked by (`query`, the List's for the filters on); a column the status filter leaves empty is
+ * left out */
+export function seededColumns(
+  columns: readonly { statuses: string[]; page: TaskPageAnswer }[],
+  vocab: Vocabulary,
+  query: URLSearchParams,
+): Map<string, SeededPage> {
+  const seeded = new Map<string, SeededPage>();
+  for (const { statuses, page } of columns) {
+    const status = statuses.length === 1 ? vocab.statuses.find((s) => s.id === statuses[0]) : undefined;
+    const column: BoardColumn = status
+      ? { id: status.id, label: status.label, kind: status.kind, statuses }
+      : { id: OTHER_COLUMN, label: 'Other', kind: undefined, statuses };
+    const asked = columnQuery(query, column);
+    if (asked) seeded.set(columnKey(column), { query: asked, answer: page });
+  }
+  return seeded;
 }
 
 /** The order atm reads a column of `kind` in (ATM-1237's orders): To Do ready first, In progress the last started,

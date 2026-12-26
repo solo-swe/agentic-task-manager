@@ -112,6 +112,7 @@ describe('DashboardState', () => {
         expect(s.workspaces.map((w) => w.id)).toEqual(['default', 'work']);
         expect(urls()).toEqual([
           '/api/v2/workspaces/work/projects',
+          '/api/v2/workspaces/work/projects/w1/kanban',
           '/api/v2/workspaces/work/projects/w1/tasks',
           '/api/v2/workspaces/work/projects/w1/claims',
           '/api/v2/workspaces/work/projects/w1/tally',
@@ -134,7 +135,7 @@ describe('DashboardState', () => {
       }
     });
 
-    it('with one project, loads the project list, then what comes with its tasks (v1) and its claims', async () => {
+    it('with one project, loads the project list, then its Kanban page, and from an atm without it what comes with its tasks (v1) and its claims', async () => {
       fetchMock = server({ projects: [project('gone', true), project('p2')] });
       vi.stubGlobal('fetch', fetchMock);
       const s = new DashboardState();
@@ -143,6 +144,7 @@ describe('DashboardState', () => {
       expect(s.projectId).toBe('p2');
       expect(urls()).toEqual([
         '/api/projects',
+        '/api/v1/projects/p2/kanban',
         v1Tasks('p2'),
         '/p/p2/claims.json',
         '/api/v1/projects/p2/tally',

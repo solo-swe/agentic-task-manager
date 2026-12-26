@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACTIVE, BACKLOG, emptyFilters, type Filters } from '../../src/lib/filters';
 import { NO_SPRINTS, type SprintModel } from '../../src/lib/sprints';
-import { groupQuery, listQuery, pageQuery, questionQuery } from '../../src/lib/tasks/list-query';
+import { groupQuery, kanbanQuery, listQuery, pageQuery, questionQuery } from '../../src/lib/tasks/list-query';
 
 const withSprints = {
   ...NO_SPRINTS,
@@ -50,6 +50,19 @@ describe('listQuery', () => {
   it('the Sprint filter’s own values: the active sprint by its ID, the backlog as backlog; the active one with none active is none', () => {
     expect(ask(filters({ sprint: [ACTIVE, BACKLOG, 'S0'] }), withSprints)).toBe('sprint=S1&backlog=true&sprint=S0');
     expect(ask(filters({ sprint: [ACTIVE] }), NO_SPRINTS)).toBe('');
+  });
+});
+
+describe('kanbanQuery (ATM-1352)', () => {
+  it('the Sprint filter’s values as the address writes them, which atm resolves; the others and the search as the List asks', () => {
+    const asked = kanbanQuery({ filters: filters({ sprint: [ACTIVE, BACKLOG], label: ['ui'] }), search: ' parser ' });
+    expect(asked.toString()).toBe('sprint=%3Aactive&sprint=%3Abacklog&label=ui&search=parser');
+  });
+
+  it('a saved view’s lists are taken as the filters’ sets are, and a key typed whole is the task it names', () => {
+    const saved = { ...Object.fromEntries(Object.keys(emptyFilters()).map((g) => [g, []])), status: ['todo'] };
+    const asked = kanbanQuery({ filters: saved as never, search: 'ATM-3', meta: { key: 'ATM' } });
+    expect(asked.toString()).toBe('status=todo&only=ATM-3');
   });
 });
 

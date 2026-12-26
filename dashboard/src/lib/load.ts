@@ -1,6 +1,7 @@
 import {
   browserFetch,
   fetchFile,
+  kanbanUrl,
   projectsUrl,
   request,
   searchUrl,
@@ -15,16 +16,20 @@ import type {
   ArchiveHint,
   ArchiveMode,
   Board,
+  KanbanPage,
   KindCounts,
   MachineOs,
+  ProjectStats,
   ProjectSummary,
   SearchResults,
   SprintViews,
+  SyncStatus,
   TaskSnapshot,
   TaskTallies,
   WorkingCopy,
   WorkspaceProjects,
 } from '$generated/api';
+import { parseClaims, type Claim } from './claims';
 import { collectionOf, EVERY_FEATURE, featuresOf, type Collection, type Feature } from './collections';
 import type { Release } from './releases';
 import { fromServedSprints, NO_SPRINTS, type SprintModel } from './sprints';
@@ -454,6 +459,46 @@ export async function loadArchive(
   const file = await fetchFile(`${v1TasksUrl(project)}?archived=true`, fetchFn, since, { tasks: [] });
   if (file.unchanged) return file;
   return { unchanged: false, tasks: viewedTasks((file.data ?? {}) as TaskViewList), validators: file.validators };
+}
+
+/** The Kanban tab's answer (ATM-1352) as the page takes it: what the project's load, its claims, tally, stats and sync
+ * gave apart, the facets of its filters, and each status column's first page */
+export interface KanbanLoad {
+  loaded: LoadedProject;
+  claims: Map<string, Claim>;
+  tally: TaskTallies;
+  facets: TaskTallies;
+  stats: ProjectStats;
+  sync: SyncStatus | null;
+  columns: { statuses: string[]; page: TaskPageAnswer }[];
+}
+
+/** A project's Kanban tab in one request for the address's filters `query` (lib/tasks/list-query.ts `kanbanQuery`):
+ * rejects when it fails, an atm without the route included */
+export async function loadKanban(
+  project: string,
+  query: URLSearchParams,
+  fetchFn: Fetch = browserFetch,
+): Promise<KanbanLoad> {
+  const answer = await request<KanbanPage>(kanbanUrl(project, query), { cache: 'no-store' }, fetchFn);
+  if (!answer.ok || answer.unchanged) throw new Error(answer.ok ? 'HTTP 304' : answer.message);
+  const { heading, columns } = answer.body;
+  return {
+    loaded: {
+      ...factsOf(heading.facts),
+      sprints: fromServedSprints(heading.sprints),
+      releases: heading.releases.releases,
+    },
+    claims: parseClaims(heading.claims),
+    tally: heading.tally,
+    facets: heading.facets,
+    stats: heading.stats,
+    sync: heading.sync.sync ?? null,
+    columns: columns.map((c) => ({
+      statuses: c.statuses,
+      page: { tasks: viewedTasks({ tasks: c.tasks }), total: c.total, kinds: c.kinds },
+    })),
+  };
 }
 
 /** A page of what a list query keeps (ATM-1235): its tasks, how many the query keeps in all, and those by kind */

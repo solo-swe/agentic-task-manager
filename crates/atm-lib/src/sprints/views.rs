@@ -154,12 +154,8 @@ pub struct SprintView {
     pub deadline: SprintDeadline,
 }
 
-fn sprint_view(vocab: &Vocabulary, sprint: &Sprint, tasks: &[&Task], now: Instant) -> SprintView {
+fn sprint_view(vocab: &Vocabulary, sprint: &Sprint, own: &[&Task], now: Instant) -> SprintView {
     let id = sprint.id().as_str();
-    let own: Vec<&&Task> = tasks
-        .iter()
-        .filter(|t| vocab.sprint_id_of(t) == Some(sprint.id()))
-        .collect();
     let kinds: Vec<Option<Kind>> = own.iter().map(|t| t.kind(vocab)).collect();
     let count = |f: &dyn Fn(&Task) -> bool| own.iter().filter(|t| f(t)).count();
     SprintView {
@@ -235,17 +231,23 @@ fn sprint_views_read(project: &Project) -> Result<SprintViews> {
 
 pub(crate) fn sprint_views_of(project: &Project, digest: &TaskDigest) -> Result<SprintViews> {
     let vocab = &project.data().vocabulary()?;
-    let working: Vec<&Task> = digest
+    let mut by_sprint: HashMap<&SprintId, Vec<&Task>> = HashMap::new();
+    for entry in digest.tasks() {
+        if let Some(sprint) = &entry.sprint {
+            by_sprint.entry(sprint).or_default().push(&entry.task);
+        }
+    }
+    let backlog = digest
         .tasks()
-        .filter(|t| !t.archived)
-        .map(|t| &t.task)
-        .collect();
-    let archived: Vec<&Task> = digest
-        .tasks()
-        .filter(|t| t.archived)
-        .map(|t| &t.task)
-        .collect();
-    Ok(views_of(vocab, &working, &archived, false, project.now()))
+        .filter(|t| !t.archived && in_backlog(vocab, &t.task, false))
+        .count();
+    Ok(views_grouped(
+        vocab,
+        &by_sprint,
+        backlog,
+        false,
+        project.now(),
+    ))
 }
 
 fn views_of(
@@ -255,17 +257,36 @@ fn views_of(
     from_phases: bool,
     now: Instant,
 ) -> SprintViews {
-    let all: Vec<&Task> = working.iter().chain(archived).copied().collect();
+    let mut by_sprint: HashMap<&SprintId, Vec<&Task>> = HashMap::new();
+    for task in working.iter().chain(archived) {
+        if let Some(sprint) = vocab.sprint_id_of(task) {
+            by_sprint.entry(sprint).or_default().push(task);
+        }
+    }
+    let backlog = working
+        .iter()
+        .filter(|t| in_backlog(vocab, t, false))
+        .count();
+    views_grouped(vocab, &by_sprint, backlog, from_phases, now)
+}
+
+fn views_grouped(
+    vocab: &Vocabulary,
+    by_sprint: &HashMap<&SprintId, Vec<&Task>>,
+    backlog: usize,
+    from_phases: bool,
+    now: Instant,
+) -> SprintViews {
     SprintViews {
         sprints: vocab
             .sprints
             .iter()
-            .map(|s| sprint_view(vocab, s, &all, now))
+            .map(|s| {
+                let own = by_sprint.get(s.id()).map_or(&[][..], Vec::as_slice);
+                sprint_view(vocab, s, own, now)
+            })
             .collect(),
-        backlog: working
-            .iter()
-            .filter(|t| in_backlog(vocab, t, false))
-            .count(),
+        backlog,
         from_phases,
     }
 }

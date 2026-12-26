@@ -4,6 +4,7 @@ import { setApiWorkspace } from '../../src/lib/api/workspace';
 import {
   DEFAULT_PROJECT_NAME,
   findTasks,
+  loadKanban,
   loadTaskPage,
   loadArchive,
   loadProject,
@@ -465,6 +466,60 @@ describe('loadArchive', () => {
     const odd = await loadArchive('p1', vi.fn().mockResolvedValue(jsonResponse({ tasks: 'x' })));
     expect(!odd.unchanged && odd.tasks).toEqual([]);
     await expect(loadArchive('p1', vi.fn().mockResolvedValue(jsonResponse('boom', 500)))).rejects.toThrow('HTTP 500');
+  });
+});
+
+describe('loadKanban (ATM-1352)', () => {
+  const kinds = { todo: 1, active: 0, review: 0, blocked: 0, done: 0, skipped: 0 };
+  const claim = {
+    task: 'T-090',
+    agent: 'claude:a',
+    claimed_at: '2026-12-26T08:00:00Z',
+    lease_expires_at: '2026-12-26T10:00:00Z',
+  };
+  const answer = {
+    heading: {
+      facts: { ...asTaskViews(standard, 99), tasks: [] },
+      sprints: { sprints: [], backlog: 4, from_phases: false },
+      releases: { releases: [{ id: '2.0' }] },
+      claims: { claims: [claim] },
+      sync: { sync: null },
+      tally: { working: { tasks: 7 } },
+      facets: { working: { tasks: 7, facets: { matching: 1 } } },
+      stats: { total: 7 },
+    },
+    columns: [{ statuses: ['todo'], ...asTaskViews(archive), total: 30, kinds }],
+  };
+
+  it('asks the kanban route with the query, never cached, and answers what the separate loads gave and each column’s page', async () => {
+    const fetchFn = vi.fn(async () => jsonResponse(answer));
+    const loaded = await loadKanban('p1', new URLSearchParams('sprint=:active'), fetchFn);
+    expect(fetchFn).toHaveBeenCalledWith('/api/v1/projects/p1/kanban?sprint=%3Aactive', { cache: 'no-store' });
+    expect([loaded.loaded.projectName, loaded.loaded.sprints.backlog, loaded.loaded.releases]).toEqual([
+      'Standard Project',
+      4,
+      [{ id: '2.0' }],
+    ]);
+    expect([...loaded.claims.keys()]).toEqual(['T-090']);
+    expect([loaded.tally, loaded.facets, loaded.stats, loaded.sync]).toEqual([
+      answer.heading.tally,
+      answer.heading.facets,
+      { total: 7 },
+      null,
+    ]);
+    expect(loaded.columns[0].statuses).toEqual(['todo']);
+    expect(loaded.columns[0].page.tasks.map((t) => t.id)).toEqual(['T-090', 'T-091', 'T-092']);
+    expect([loaded.columns[0].page.total, loaded.columns[0].page.kinds]).toEqual([30, kinds]);
+  });
+
+  it('a refusal or a route this atm doesn’t have rejects, so the page asks the parts apart', async () => {
+    await expect(
+      loadKanban(
+        'p1',
+        new URLSearchParams(),
+        vi.fn(async () => jsonResponse({ error: 'not found' }, 404)),
+      ),
+    ).rejects.toThrow('not found');
   });
 });
 

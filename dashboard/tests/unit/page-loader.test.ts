@@ -17,6 +17,9 @@ const f = vi.hoisted(() => ({
   loadPlan: vi.fn(),
   loadProjectSources: vi.fn(),
   returnedMachines: vi.fn(),
+  loadKanban: vi.fn(),
+  seed: vi.fn(),
+  filterParamsOf: vi.fn(),
 }));
 vi.mock('../../src/lib/api/http', () => ({ browserFetch: vi.fn(), inApp: false }));
 vi.mock('../../src/lib/api/remote', () => ({ listRemoteProjects: vi.fn(), setRemoteHomes: vi.fn() }));
@@ -25,14 +28,31 @@ vi.mock('../../src/lib/api/workspace', () => ({
   apiWorkspace: () => f.apiWorkspace,
   setApiWorkspace: (id: string) => (f.apiWorkspace = id),
 }));
-vi.mock('../../src/lib/navigation', () => ({ currentAddress: () => f.address, navigate: f.navigate }));
-vi.mock('../../src/lib/view-store', () => ({ forgetSavedViews: f.forgetSavedViews }));
+vi.mock('../../src/lib/navigation', () => ({
+  currentAddress: () => f.address,
+  currentTab: () => 'kanban',
+  navigate: f.navigate,
+}));
+vi.mock('../../src/lib/view-store', () => ({
+  forgetSavedViews: f.forgetSavedViews,
+  projectKey: () => 'p1:kanban',
+  readView: () => ({ filters: { sprint: [':active'] }, query: '' }),
+}));
+vi.mock('../../src/lib/filter-params', () => ({ filterParamsOf: f.filterParamsOf }));
+vi.mock('../../src/lib/tasks/list-source.svelte', () => ({ listSource: { seed: f.seed } }));
+vi.mock('../../src/lib/tasks/shown-list', () => ({ shownListQuery: () => new URLSearchParams('sprint=S2') }));
+vi.mock('../../src/lib/kanban', () => ({ seededColumns: () => new Map([['board::todo', 'seeded']]) }));
+vi.mock('../../src/lib/tasks/list-query', () => ({
+  kanbanQuery: ({ filters }: { filters: { sprint: Iterable<string> } }) =>
+    new URLSearchParams({ sprint: [...filters.sprint][0] }),
+}));
 vi.mock('../../src/lib/kept-projects', () => ({ keepProjects: vi.fn(), keptProjects: () => null }));
 vi.mock('../../src/lib/load', () => ({
   loadWorkspaces: f.loadWorkspaces,
   loadProjects: f.loadProjects,
   loadProject: f.loadProject,
   loadTasks: f.loadTasks,
+  loadKanban: f.loadKanban,
 }));
 vi.mock('../../src/lib/claims', () => ({ loadClaims: f.loadClaims }));
 vi.mock('../../src/lib/stats', () => ({ loadStats: f.loadStats }));
@@ -281,5 +301,93 @@ describe('PageLoader', () => {
     await loaderOf(page).reloadWorkspaces();
     expect(page.workspaces).toEqual([{ id: 'default', projects: 1 }]);
     expect(f.navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('PageLoader on the Kanban tab (ATM-1352)', () => {
+  const KANBAN = {
+    loaded: LOADED,
+    claims: CLAIMS,
+    tally: TALLY,
+    facets: { working: { tasks: 1 } },
+    stats: { total: 2 },
+    sync: null,
+    columns: [{ statuses: ['todo'], page: { tasks: [], total: 0 } }],
+  };
+  type KanbanPage = FakePage & {
+    tab: string;
+    includeArchived: boolean;
+    loaded: boolean;
+    view: { filters: { sprint: Set<string> }; query: string };
+    meta: null;
+    vocab: unknown;
+    dataVersion: number;
+    sync: unknown;
+  };
+  let kanban: KanbanPage;
+
+  beforeEach(() => {
+    f.loadKanban.mockResolvedValue(KANBAN);
+    f.filterParamsOf.mockReturnValue(null);
+    kanban = Object.assign(fakePage(), {
+      tab: 'kanban',
+      includeArchived: false,
+      loaded: false,
+      view: { filters: { sprint: new Set(['S1']) }, query: '' },
+      meta: null,
+      vocab: {},
+      dataVersion: 3,
+      sync: undefined as unknown,
+    });
+    kanban.showProjectData.mockImplementation(() => (kanban.loaded = true));
+  });
+
+  it('the tab is one request, its saved view’s filters asked first, the board seeded once the page shows', async () => {
+    await loaderOf(kanban).load();
+    expect(f.loadKanban).toHaveBeenCalledWith('p1', new URLSearchParams({ sprint: ':active' }));
+    for (const apart of [f.loadProject, f.loadTasks, f.loadTally, f.loadPlan, f.loadStats, f.loadClaims])
+      expect(apart).not.toHaveBeenCalled();
+    expect(kanban.showLoaded).toHaveBeenCalledWith('p1', { loaded: LOADED, claims: CLAIMS, tally: TALLY });
+    expect([kanban.stats, kanban.sync]).toEqual([{ total: 2 }, null]);
+    expect(f.seed).toHaveBeenCalledWith(
+      { project: 'p1', query: new URLSearchParams('sprint=S2'), withArchive: false },
+      3,
+      KANBAN.facets,
+      new Map([['board::todo', 'seeded']]),
+    );
+    expect(kanban.showProjectData.mock.invocationCallOrder[0]).toBeLessThan(f.seed.mock.invocationCallOrder[0]);
+  });
+
+  it('a reload asks with the filters shown, and an answer unchanged hands nothing new and seeds nothing', async () => {
+    const loader = loaderOf(kanban);
+    await loader.load();
+    f.seed.mockClear();
+    await loader.reload();
+    expect(f.loadKanban).toHaveBeenLastCalledWith('p1', new URLSearchParams({ sprint: 'S1' }));
+    expect(kanban.showLoaded).toHaveBeenLastCalledWith('p1', { loaded: null, claims: CLAIMS, tally: TALLY });
+    expect(f.seed).not.toHaveBeenCalled();
+  });
+
+  it('the route failing (an older atm, the app) asks the parts apart, and so does an address naming filters', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    f.loadKanban.mockRejectedValue(new Error('HTTP 404'));
+    await loaderOf(kanban).load();
+    expect(f.loadProject).toHaveBeenCalled();
+    expect(warned).toHaveBeenCalled();
+    f.loadKanban.mockClear();
+    f.filterParamsOf.mockReturnValue({ filters: {}, query: '' });
+    await loaderOf(Object.assign(kanban, { loaded: false })).load();
+    expect(f.loadKanban).not.toHaveBeenCalled();
+    warned.mockRestore();
+  });
+
+  it('other tabs, the archive included or an incompatible atm keep the parts apart', async () => {
+    for (const change of [{ tab: 'list' }, { includeArchived: true }, { viewsFit: 'held' }]) {
+      f.loadKanban.mockClear();
+      await loaderOf(
+        Object.assign(kanban, { tab: 'kanban', includeArchived: false, viewsFit: 'compatible' }, change),
+      ).load();
+      expect(f.loadKanban).not.toHaveBeenCalled();
+    }
   });
 });

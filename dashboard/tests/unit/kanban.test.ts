@@ -1,7 +1,16 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { BACKLOG } from '../../src/lib/filters';
-import { boardColumns, columnCards, columnOrder, columnQuery, OTHER_COLUMN, readiness } from '../../src/lib/kanban';
+import {
+  boardColumns,
+  columnCards,
+  columnKey,
+  columnOrder,
+  columnQuery,
+  OTHER_COLUMN,
+  readiness,
+  seededColumns,
+} from '../../src/lib/kanban';
 import type { Task } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
 import { derived, vocabulary } from './views';
@@ -105,6 +114,45 @@ describe('the paged board (ATM-1236)', () => {
     expect(columnCards(tasks, 'done', null)[0].readiness).toBeUndefined();
     expect(columnCards(tasks, 'review', 'T-2').map((c) => c.nextUp)).toEqual([true, false]);
     expect(columnCards(tasks, 'todo', null).some((c) => c.nextUp)).toBe(false);
+  });
+});
+
+describe('the kanban route’s columns seeded (ATM-1352)', () => {
+  const page = (total: number) => ({
+    tasks: [],
+    total,
+    kinds: { todo: 0, active: 0, review: 0, blocked: 0, done: 0, skipped: 0 },
+  });
+
+  it('each column under the board’s key with its own query; the statuses no status names under the Other column', () => {
+    const query = new URLSearchParams('sprint=S1');
+    const seeded = seededColumns(
+      [
+        { statuses: ['todo'], page: page(2) },
+        { statuses: ['done'], page: page(5) },
+        { statuses: ['odd', 'nonsense'], page: page(1) },
+      ],
+      DEFAULT_VOCABULARY,
+      query,
+    );
+    expect([...seeded.keys()]).toEqual([
+      columnKey({ id: 'todo' }),
+      columnKey({ id: 'done' }),
+      columnKey({ id: OTHER_COLUMN }),
+    ]);
+    expect(seeded.get('board::todo')!.query.toString()).toBe('sprint=S1&status=todo&sort=ready_first');
+    expect(seeded.get('board::done')!.answer.total).toBe(5);
+    expect(seeded.get(columnKey({ id: OTHER_COLUMN }))!.query.getAll('status')).toEqual(['odd', 'nonsense']);
+  });
+
+  it('a column the status filter leaves empty is left out, and a lane is part of the key', () => {
+    const seeded = seededColumns(
+      [{ statuses: ['todo'], page: page(2) }],
+      DEFAULT_VOCABULARY,
+      new URLSearchParams('status=done'),
+    );
+    expect(seeded.size).toBe(0);
+    expect(columnKey({ id: 'todo' }, 'S2')).toBe('board:S2:todo');
   });
 });
 

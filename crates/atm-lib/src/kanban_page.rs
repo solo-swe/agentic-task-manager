@@ -70,17 +70,50 @@ pub fn kanban_page(project: &Member, filters: &Filters) -> Result<KanbanPage> {
 }
 
 fn project_heading(project: &Member, filters: &Filters) -> Result<ProjectHeading> {
-    Ok(ProjectHeading {
-        facts: project.tasks(Collection::Tasks, &paged(Filters::default(), None, 0)?)?,
-        sprints: project.sprints()?,
-        releases: project.releases()?,
-        claims: ClaimList {
+    let timed = atm_common::timings::phase;
+    let snapshot = {
+        let _t = timed("kanban: the facts");
+        project.tasks(Collection::Tasks, &paged(Filters::default(), None, 0)?)?
+    };
+    let sprints = {
+        let _t = timed("kanban: the sprints");
+        project.sprints()?
+    };
+    let releases = {
+        let _t = timed("kanban: the releases");
+        project.releases()?
+    };
+    let claims = {
+        let _t = timed("kanban: the claims");
+        ClaimList {
             claims: project.claims(),
-        },
-        sync: project.sync()?,
-        tally: project.tallies(Collection::Tasks, &Filters::default())?,
-        facets: project.tallies(Collection::Tasks, filters)?,
-        stats: project.stats(&StatsQuery::default())?,
+        }
+    };
+    let sync = {
+        let _t = timed("kanban: the sync");
+        project.sync()?
+    };
+    let tally = {
+        let _t = timed("kanban: the tally");
+        project.tallies(Collection::Tasks, &Filters::default())?
+    };
+    let facets = {
+        let _t = timed("kanban: the facets");
+        project.tallies(Collection::Tasks, filters)?
+    };
+    let stats = {
+        let _t = timed("kanban: the stats");
+        project.stats(&StatsQuery::default())?
+    };
+    Ok(ProjectHeading {
+        facts: snapshot,
+        sprints,
+        releases,
+        claims,
+        sync,
+        tally,
+        facets,
+        stats,
     })
 }
 
@@ -94,6 +127,7 @@ fn kanban_column(
         status: statuses.iter().map(ToString::to_string).collect(),
         ..filters.clone()
     };
+    let _t = atm_common::timings::phase("kanban: a column");
     let snapshot = project.tasks(
         Collection::Tasks,
         &paged(asked, Some(column_order(kind)), COLUMN_PAGE)?,

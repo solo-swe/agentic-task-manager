@@ -87,6 +87,12 @@ export function tallyUrl(project: string, collection: Collection = 'tasks'): str
   return collection === 'tasks' ? route : `${route}?collection=${collection}`;
 }
 
+/** A project's Kanban tab in one answer for the address's filters `query` (GET …/projects/<id>/kanban, ATM-1352) */
+export function kanbanUrl(project: string, query: URLSearchParams): string {
+  const text = query.toString();
+  return projectRoute(project, 'kanban') + (text ? `?${text}` : '');
+}
+
 /** A project's tasks as the dependency graph draws them (GET …/projects/<id>/graph, ATM-1224) */
 export function graphUrl(project: string): string {
   return projectRoute(project, 'graph');
