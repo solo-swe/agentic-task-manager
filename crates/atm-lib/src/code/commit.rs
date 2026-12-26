@@ -91,7 +91,7 @@ pub fn folder_changes(
         }
         let other = project.store().get_task(owner_task)?;
         let listed: Vec<&str> = other
-            .into_iter()
+            .iter()
             .flat_map(Task::listed_files)
             .map(ProjectPath::as_str)
             .collect();
@@ -121,7 +121,7 @@ pub struct TaskCommit {
     /// Its full object ID
     pub commit: CommitSha,
     pub message: String,
-    /// What went in, relative to the repository: the files named, the task file, and the inbox when git has it
+    /// What went in, relative to the repository: the files named, and the task file and the inbox when git has them
     pub files: Vec<ProjectPath>,
     /// Said when a message given doesn't name the task the way a review reads it from a subject.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -146,7 +146,7 @@ pub(super) fn short_id(commit: &str) -> &str {
 }
 
 /// `atm vcs commit`: commit exactly `files` (relative to the repository, checked again as a commit checks them) plus
-/// tasks.json, with the workflow's message, then record the commit on the task.
+/// the task and inbox files git has, with the workflow's message, then record the commit on the task.
 ///
 /// # Errors
 /// No git repository or no files, an unknown task, an empty message, what git refuses.
@@ -164,22 +164,21 @@ pub fn commit_task(
         ));
     }
     let store = project.store();
-    let task = if let Some(task) = store.get_task(task_id)? {
-        task.clone()
-    } else {
+    let Some(task) = store.get_task(task_id)? else {
         return Err(no_task(
             task_id,
             store.get_archived_task(task_id)?.is_some(),
         ));
     };
-    let workflow = store.record()?.info().workflow()?;
+    let settings = store.settings_record()?;
+    let workflow = settings.info().workflow()?;
     let template = workflow
         .as_ref()
         .and_then(Workflow::commit_template)
         .unwrap_or(DEFAULT_COMMIT_TEMPLATE)
         .to_string();
     let mut text = message.map_or(template, String::from);
-    let key = atm_common::keys::key_of(store.record()?, &task);
+    let key = atm_common::keys::key_of(&settings, &task);
     let stored_id = task.id().map(ToString::to_string).unwrap_or_default();
     let named_by = key
         .clone()
@@ -208,11 +207,8 @@ pub fn commit_task(
     let warning = message.and_then(|_| subject_warning(&text, named_by.as_ref()));
     let named: Vec<String> = files.iter().map(ToString::to_string).collect();
     let mut picked = vcs.paths(&named, None)?;
-    let task_file = ProjectPath::parse(&format!("{TASK_DIR}/{TASKS_FILE}"))?;
-    if !picked.contains(&task_file) {
-        picked.push(task_file);
-    }
     for name in [
+        TASKS_FILE,
         atm_common::inbox::INBOX_FILE,
         atm_common::inbox::INBOX_ARCHIVE_FILE,
     ] {

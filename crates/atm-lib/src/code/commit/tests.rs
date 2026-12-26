@@ -119,6 +119,14 @@ fn a_commit_is_the_files_named_with_the_task_file_and_the_inbox_when_git_has_it(
 }
 
 #[test]
+fn a_project_whose_tasks_git_doesnt_hold_commits_only_the_files_named() {
+    let mut p = plain();
+    let vcs = FakeRepository::with_files(&[("a", "a")]);
+    commit_task(&mut p, Some(&vcs.handle()), &tid("T-1"), &[path("a")], None).unwrap();
+    assert_eq!(committed(&vcs)[0].0, [path("a")]);
+}
+
+#[test]
 fn a_commit_says_its_task_short_id_and_its_messages_first_line() {
     let made = |commit: &str, message: &str| TaskCommit {
         task: tid("T-1"),
