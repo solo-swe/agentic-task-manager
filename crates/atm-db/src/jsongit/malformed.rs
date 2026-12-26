@@ -1,9 +1,9 @@
 use atm_common::coordination::{Claim, Completion, Resolution, WaitingEntry};
 use atm_common::ids::{ComponentId, ReleaseId, SprintId, TaskId};
-use atm_common::project_info::{TermEntry, Workflow};
+use atm_common::project::{TermEntry, Workflow};
 use atm_common::project_record::VocabList;
 use atm_common::{
-    Component, MalformedField, MalformedValue, ProjectInfo, RecordPlace, Release, Sprint, Task,
+    Component, MalformedField, MalformedValue, Project, RecordPlace, Release, Sprint, Task,
     field_names,
 };
 use serde::de::DeserializeOwned;
@@ -29,16 +29,26 @@ impl Findings {
         read: &Map<String, Value>,
     ) {
         for &name in field_names::<T>() {
-            let Some(held) = stored.get(name).filter(|held| !held.is_null()) else {
-                continue;
-            };
-            match (held, read.get(name)) {
-                (_, None) => self.add(place, name, held),
-                (Value::Array(held), Some(Value::Array(kept))) => {
-                    self.elements(place, name, held, kept);
-                }
-                _ => {}
+            self.field(place, name, stored, read);
+        }
+    }
+
+    fn field(
+        &mut self,
+        place: &RecordPlace,
+        name: &'static str,
+        stored: &Map<String, Value>,
+        read: &Map<String, Value>,
+    ) {
+        let Some(held) = stored.get(name).filter(|held| !held.is_null()) else {
+            return;
+        };
+        match (held, read.get(name)) {
+            (_, None) => self.add(place, name, held),
+            (Value::Array(held), Some(Value::Array(kept))) => {
+                self.elements(place, name, held, kept);
             }
+            _ => {}
         }
     }
 
@@ -110,7 +120,10 @@ fn id_of(entry: &Map<String, Value>) -> Option<&str> {
 }
 
 fn settings(stored: &Map<String, Value>, read: &Map<String, Value>, found: &mut Findings) {
-    found.record::<ProjectInfo>(&RecordPlace::Settings, stored, read);
+    found.record::<Project>(&RecordPlace::Settings, stored, read);
+    for list in ["phases", "sprints", "releases"] {
+        found.field(&RecordPlace::Settings, list, stored, read);
+    }
     if let (Some(Value::Object(held)), Some(Value::Object(kept))) =
         (stored.get("workflow"), read.get("workflow"))
     {

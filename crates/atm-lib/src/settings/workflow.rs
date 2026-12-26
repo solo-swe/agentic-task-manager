@@ -1,4 +1,4 @@
-use atm_common::project_info::{Branches, TrailerRule, Workflow, WorkflowType};
+use atm_common::project::{Branches, TrailerRule, Workflow, WorkflowType};
 use atm_common::{BranchName, Error, Result};
 use atm_db::TaskBranchSupport;
 use atm_db::working::ChangeData;

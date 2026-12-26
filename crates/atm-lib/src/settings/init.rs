@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use atm_common::{Error, ProjectAddress, ProjectInfo, ProjectRecord, ProjectUid, Result};
+use atm_common::{Error, ProjectAddress, ProjectRecord, ProjectUid, Result};
 use atm_db::working::ChangeData;
 
 use crate::AtmRuntime;
@@ -29,7 +29,7 @@ fn changed_by(key: &str) -> &'static str {
 ///
 /// # Errors
 /// Vocabularies that can't work, a key an existing project's file may not change, a store error.
-pub fn init_meta(project: &mut Project, new: &ProjectInfo) -> Result<(bool, Vec<String>)> {
+pub fn init_meta(project: &mut Project, new: &atm_common::Project) -> Result<(bool, Vec<String>)> {
     let given = new.clone().without_id();
     let mut keys: Vec<String> = given.names().map(String::from).collect();
     keys.sort();
@@ -70,16 +70,16 @@ pub fn init_meta(project: &mut Project, new: &ProjectInfo) -> Result<(bool, Vec<
     Ok((false, set))
 }
 
-fn left_out_statuses(held: &ProjectInfo, given: &ProjectInfo) -> Vec<String> {
+fn left_out_statuses(held: &atm_common::Project, given: &atm_common::Project) -> Vec<String> {
     let kept: Vec<&str> = given
         .status_entries()
-        .filter_map(atm_common::project_info::TermEntry::id)
+        .filter_map(atm_common::project::TermEntry::id)
         .collect();
     if given.status_entries().next().is_none() {
         return Vec::new();
     }
     held.status_entries()
-        .filter_map(atm_common::project_info::TermEntry::id)
+        .filter_map(atm_common::project::TermEntry::id)
         .filter(|id| !kept.contains(id))
         .map(String::from)
         .collect()
@@ -154,7 +154,7 @@ pub struct ProjectSetupPlan {
     pub store: crate::maintenance::StoreSetup,
 }
 
-fn with_new_project_review(runtime: &AtmRuntime, exists: bool, meta: &ProjectInfo) -> ProjectInfo {
+fn with_new_project_review(runtime: &AtmRuntime, exists: bool, meta: &atm_common::Project) -> atm_common::Project {
     if exists {
         return meta.clone();
     }
@@ -200,7 +200,7 @@ fn setup_without_files(
 pub fn plan_project_setup(
     runtime: &AtmRuntime,
     cwd: &Path,
-    meta: Option<&ProjectInfo>,
+    meta: Option<&atm_common::Project>,
 ) -> Result<ProjectSetupPlan> {
     let address = ProjectAddress::of_folder(cwd);
     let project = runtime.open_project(&address)?;
@@ -254,7 +254,7 @@ pub fn plan_project_setup(
 pub fn set_up_project(
     runtime: &AtmRuntime,
     cwd: &Path,
-    meta: Option<&ProjectInfo>,
+    meta: Option<&atm_common::Project>,
 ) -> Result<ProjectSetup> {
     let address = ProjectAddress::of_folder(cwd);
     let mut project = runtime.open_project(&address)?;

@@ -79,9 +79,7 @@ impl TaskScope {
         let ids = missing(&[], ids);
         let settings = store.settings_record()?;
         let mut tasks = store.read_tasks(&ids)?;
-        for id in named {
-            add(&mut tasks, store.tasks_naming(id)?);
-        }
+        add(&mut tasks, store.tasks_naming(named)?);
         let wanted = missing(
             &tasks,
             tasks

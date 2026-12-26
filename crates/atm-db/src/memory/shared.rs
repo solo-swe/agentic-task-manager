@@ -1,12 +1,15 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use atm_common::{ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{Project, ProjectRecord, ProjectUid, Result, Task, TaskId, Vocabulary};
 
+use super::dao::{MemoryProjectDao, MemoryTaskDao};
 use super::{Listeners, MemoryStore, lock};
-use crate::interface::Store;
+use crate::held_tasks;
+use crate::interface::{Dao, Store};
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
+use crate::task_store::TaskStore;
 
 /// One project's task data in memory, the same for every open of it.
 #[derive(Clone)]
@@ -27,11 +30,11 @@ impl SharedMemoryStore {
 
     /// The data opened: a store reading it as it is now, whose changes are made on it.
     #[must_use]
-    pub fn open(&self) -> Box<dyn Store> {
-        Box::new(MemoryStoreOpening {
+    pub fn open(&self) -> TaskStore {
+        TaskStore::Memory(Box::new(MemoryStoreOpening {
             snapshot: lock(&self.data).clone(),
             shared: self.clone(),
-        })
+        }))
     }
 
     fn write(
@@ -39,41 +42,62 @@ impl SharedMemoryStore {
         snapshot: &mut MemoryStore,
         write: impl FnOnce(&mut MemoryStore) -> Result<()>,
     ) -> Result<()> {
-        let written = {
-            let mut data = lock(&self.data);
-            let result = write(&mut data);
+        self.write_data(|data| {
+            let result = write(data);
             *snapshot = data.clone();
             result
-        };
+        })
+    }
+
+    pub(super) fn write_data(
+        &self,
+        write: impl FnOnce(&mut MemoryStore) -> Result<()>,
+    ) -> Result<()> {
+        let written = write(&mut lock(&self.data));
         self.listeners.tell();
         written
     }
+
+    pub(super) fn read_data<T>(&self, read: impl FnOnce(&MemoryStore) -> T) -> T {
+        read(&lock(&self.data))
+    }
 }
 
-struct MemoryStoreOpening {
+pub struct MemoryStoreOpening {
     snapshot: MemoryStore,
     shared: SharedMemoryStore,
 }
 
 impl Store for MemoryStoreOpening {
     fn vocabulary(&self) -> Result<&Vocabulary> {
-        self.snapshot.vocabulary()
+        Ok(&self.snapshot.vocabulary)
     }
 
-    fn list_tasks(&self) -> Result<Vec<&Task>> {
-        self.snapshot.list_tasks()
+    fn task_dao(&self) -> Result<impl Dao<Task, Id = TaskId> + '_> {
+        Ok(MemoryTaskDao::new(self.shared.clone()))
     }
 
-    fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
-        self.snapshot.get_task(id)
+    fn project_dao(&self) -> Result<impl Dao<Project, Id = ProjectUid> + '_> {
+        Ok(MemoryProjectDao::new(self.shared.clone()))
+    }
+
+    fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<Task>> {
+        Ok(self.snapshot.record.task(id).cloned())
+    }
+
+    fn search(&self, text: &atm_common::search::SearchText) -> Result<Vec<TaskId>> {
+        Ok(held_tasks::matching(self.snapshot.record.tasks(), text))
     }
 
     fn get_archived_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
-        self.snapshot.get_archived_task(id)
+        Ok(crate::jsongit::files::last_with_id(
+            &self.snapshot.archive,
+            id,
+        ))
     }
 
     fn list_archived(&self) -> Result<Vec<&Task>> {
-        self.snapshot.list_archived()
+        Ok(self.snapshot.archive.iter().collect())
     }
 
     fn working_copy(&self) -> Option<&Path> {
@@ -96,12 +120,15 @@ impl Store for MemoryStoreOpening {
         self.snapshot.task_branches()
     }
 
-    fn record(&self) -> Result<&ProjectRecord> {
-        self.snapshot.record()
+    fn project_record(&self) -> Result<ProjectRecord> {
+        Ok(ProjectRecord::of(
+            self.snapshot.record.info().clone(),
+            Vec::new(),
+        ))
     }
 
     fn stored_size(&self) -> crate::interface::StoredSize {
-        self.snapshot.stored_size()
+        crate::interface::StoredSize::default()
     }
 
     fn write_changes(
@@ -138,27 +165,27 @@ impl Store for MemoryStoreOpening {
     }
 
     fn settings_record(&self) -> Result<ProjectRecord> {
-        self.snapshot.settings_record()
+        Ok(self.snapshot.record.with_tasks(Vec::new()))
     }
 
     fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
-        self.snapshot.read_tasks(ids)
+        Ok(held_tasks::with_ids(self.snapshot.record.tasks(), ids))
     }
 
-    fn tasks_naming(&self, id: &atm_common::TaskId) -> Result<Vec<Task>> {
-        self.snapshot.tasks_naming(id)
+    fn tasks_naming(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
+        Ok(held_tasks::naming(self.snapshot.record.tasks(), ids))
     }
 
     fn tasks_numbered(&self, number: u64) -> Result<Vec<Task>> {
-        self.snapshot.tasks_numbered(number)
+        Ok(held_tasks::numbered(self.snapshot.record.tasks(), number))
     }
 
     fn highest_numbered(&self) -> Result<Vec<Task>> {
-        self.snapshot.highest_numbered()
+        Ok(held_tasks::highest_numbered(self.snapshot.record.tasks()))
     }
 
     fn tasks_holding(&self, value: &crate::HeldValue) -> Result<Vec<Task>> {
-        self.snapshot.tasks_holding(value)
+        Ok(held_tasks::holding(self.snapshot.record.tasks(), value))
     }
 
     fn sprint_counts(
@@ -173,7 +200,7 @@ impl Store for MemoryStoreOpening {
     }
 
     fn clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
-        self.snapshot.clashes()
+        Ok(self.snapshot.derived.clashes.clone().unwrap_or_default())
     }
 
     fn config_problems(&self) -> Vec<String> {
@@ -201,8 +228,11 @@ impl Store for MemoryStoreOpening {
         self.snapshot.copy_tasks(folder)
     }
 
-    fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>> {
-        self.snapshot.copy_store(folder)
+    fn copy_store(&self, folder: &str) -> Result<TaskStore> {
+        self.snapshot
+            .copy_at(folder)
+            .map(|copy| SharedMemoryStore::new(copy.clone()).open())
+            .ok_or_else(|| atm_common::Error::failed(format!("no working copy in {folder}")))
     }
 }
 

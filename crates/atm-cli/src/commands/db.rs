@@ -293,7 +293,7 @@ fn init(
         Some(meta_file) => {
             let text = crate::option_file::read_option_file(cwd, "meta-file", meta_file)?;
             let object = text.trim_start().starts_with('{');
-            let Some(new) = serde_json::from_str::<atm_common::ProjectInfo>(&text)
+            let Some(new) = serde_json::from_str::<atm_common::Project>(&text)
                 .ok()
                 .filter(|_| object)
             else {

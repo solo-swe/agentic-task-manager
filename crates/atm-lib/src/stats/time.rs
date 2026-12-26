@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use atm_common::project_info::{Workflow, WorkflowType};
+use atm_common::project::{Workflow, WorkflowType};
 use atm_common::{Actor, BlockedOn, Kind, ProjectRecord, TaskId, TaskKey, Vocabulary};
 use serde::Serialize;
 

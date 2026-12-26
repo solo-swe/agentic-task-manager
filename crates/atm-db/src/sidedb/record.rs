@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
 
-use atm_common::project_info::TermEntry;
+use atm_common::project::TermEntry;
 use atm_common::project_record::VocabList;
 use atm_common::{
-    Collection, Error, ProjectInfo, ProjectRecord, Release, Result, Source, Sprint, Task,
+    Collection, Error, Project, ProjectRecord, Release, Result, Source, Sprint, Task,
     TaskReference, Vocabulary,
 };
 use atm_fs::sidedb::lines::{self, ImportLine, ItemOp, LineTarget};
@@ -53,7 +53,7 @@ pub struct TaskItem {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ProjectItem {
     /// The project's settings, but its statuses, sprints and releases.
-    Project(Box<ProjectInfo>),
+    Project(Box<Project>),
     Status(ListEntry<TermEntry>),
     Sprint(ListEntry<Sprint>),
     Release(ListEntry<Release>),
@@ -261,7 +261,7 @@ impl RecordContext<'_> {
 
 #[derive(Debug, Clone)]
 enum RecordItem<'a> {
-    Project(Box<ProjectInfo>),
+    Project(Box<Project>),
     Status(i64, &'a TermEntry),
     Sprint(i64, &'a Sprint),
     Release(i64, &'a Release),
@@ -364,7 +364,7 @@ fn record_items(record: &ProjectRecord) -> Result<Vec<(ItemName, RecordItem<'_>)
     let info = record.info();
     let mut items = vec![(
         ItemName::of(PROJECT, ""),
-        RecordItem::Project(Box::new(info.without_listed())),
+        RecordItem::Project(Box::new(info.without_statuses())),
     )];
     let no_id = |list: &str| {
         Error::Invalid(format!(
@@ -375,13 +375,13 @@ fn record_items(record: &ProjectRecord) -> Result<Vec<(ItemName, RecordItem<'_>)
         let id = entry.id().ok_or_else(|| no_id("statuses"))?;
         items.push((ItemName::of(STATUS, id), RecordItem::Status(place, entry)));
     }
-    for (place, entry) in (0..).zip(info.sprint_entries()) {
+    for (place, entry) in (0..).zip(record.sprint_entries()) {
         items.push((
             ItemName::of(SPRINT, entry.id().as_str()),
             RecordItem::Sprint(place, entry),
         ));
     }
-    for (place, entry) in (0..).zip(info.release_entries()) {
+    for (place, entry) in (0..).zip(record.release_entries()) {
         items.push((
             ItemName::of(RELEASE, entry.id().as_str()),
             RecordItem::Release(place, entry),
@@ -465,7 +465,7 @@ impl ProjectItems {
         self.unreadable.clear();
     }
 
-    /// The task item `id` holds, if it holds one.
+    #[cfg(test)]
     #[must_use]
     pub fn task(&self, id: &ItemId) -> Option<&Task> {
         match self.items.get(id)? {
@@ -474,18 +474,9 @@ impl ProjectItems {
         }
     }
 
-    #[cfg(test)]
-    #[must_use]
-    pub fn item_of(&self, id: &atm_common::TaskId) -> Option<ItemId> {
-        self.items.iter().find_map(|(item, held)| match held {
-            ProjectItem::Task(t) if t.task.id() == Some(id) => Some(*item),
-            _ => None,
-        })
-    }
-
     /// The project's settings item, if it holds one.
     #[must_use]
-    pub fn settings(&self) -> Option<&ProjectInfo> {
+    pub fn settings(&self) -> Option<&Project> {
         self.items.values().find_map(|item| match item {
             ProjectItem::Project(info) => Some(info.as_ref()),
             _ => None,

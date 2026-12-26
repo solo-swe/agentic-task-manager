@@ -4,10 +4,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::ids::{PriorityId, StatusId, TypeId, valid_branch};
-use crate::project_info::WorkflowType;
+use crate::project::WorkflowType;
 use crate::project_record::VocabList;
 use crate::quote::quoted;
-use crate::{Component, ProjectInfo, Release, ReviewMode, Sprint, SprintNaming, SprintState};
+use crate::{Component, Project, Release, ReviewMode, Sprint, SprintNaming, SprintState};
 
 const VOCABULARIES_JSON: &str = include_str!("../schema/vocabularies.json");
 
@@ -284,7 +284,7 @@ fn label_of(id: &str) -> String {
     })
 }
 
-fn terms(info: &ProjectInfo, list: VocabList, need_kind: bool) -> Result<Option<Entries>> {
+fn terms(info: &Project, list: VocabList, need_kind: bool) -> Result<Option<Entries>> {
     let key = list.meta_key();
     let Some(items) = list.of(info) else {
         return Ok(None);
@@ -339,7 +339,7 @@ fn terms(info: &ProjectInfo, list: VocabList, need_kind: bool) -> Result<Option<
     Ok(Some(found))
 }
 
-fn statuses(info: &ProjectInfo) -> Result<Vec<Status>> {
+fn statuses(info: &Project) -> Result<Vec<Status>> {
     let Some(found) = terms(info, VocabList::Status, true)? else {
         return Ok(DEFAULTS.statuses.clone());
     };
@@ -354,7 +354,7 @@ fn statuses(info: &ProjectInfo) -> Result<Vec<Status>> {
 }
 
 fn plain_terms<Id: Clone>(
-    info: &ProjectInfo,
+    info: &Project,
     list: VocabList,
     defaults: &[Term<Id>],
     parse: fn(&str) -> Result<Id>,
@@ -373,7 +373,7 @@ fn plain_terms<Id: Clone>(
         .collect()
 }
 
-fn narrow(usable: &mut ProjectInfo, message: &str) {
+fn narrow(usable: &mut crate::ProjectRecord, message: &str) {
     let key = message.find("meta.").map(|at| {
         message[at + "meta.".len()..]
             .chars()
@@ -381,16 +381,16 @@ fn narrow(usable: &mut ProjectInfo, message: &str) {
             .collect::<String>()
     });
     match key.filter(|k| !k.is_empty()) {
-        Some(key) if usable.remove(&key) => {
+        Some(key) if usable.drop_list(&key) => {
             if key == "priorities" {
-                usable.remove("default_priority");
+                usable.drop_list("default_priority");
             }
         }
-        _ => *usable = ProjectInfo::default(),
+        _ => *usable = crate::ProjectRecord::new(),
     }
 }
 
-pub(crate) fn check_workflow(info: &ProjectInfo) -> Result<()> {
+pub(crate) fn check_workflow(info: &Project) -> Result<()> {
     let Some(workflow) = info.workflow.as_ref() else {
         return Ok(());
     };
@@ -406,7 +406,7 @@ pub(crate) fn check_workflow(info: &ProjectInfo) -> Result<()> {
             workflow
                 .base()
                 .is_none_or(|base| valid_branch(base.as_str())),
-            crate::project_info::BASE_BRANCH_RULE,
+            crate::project::BASE_BRANCH_RULE,
         ),
         (
             "max_rounds",
@@ -425,8 +425,8 @@ pub(crate) fn check_workflow(info: &ProjectInfo) -> Result<()> {
     }
 }
 
-fn check_sprints(info: &ProjectInfo) -> Result<Vec<Sprint>> {
-    let Some(sprints) = info.sprints.as_ref() else {
+fn check_sprints(sprints: Option<&[Sprint]>) -> Result<Vec<Sprint>> {
+    let Some(sprints) = sprints else {
         return Ok(Vec::new());
     };
     let mut seen: Vec<String> = Vec::new();
@@ -456,8 +456,8 @@ fn check_sprints(info: &ProjectInfo) -> Result<Vec<Sprint>> {
     Ok(checked)
 }
 
-fn check_releases(info: &ProjectInfo) -> Result<Vec<Release>> {
-    let Some(releases) = info.releases.as_ref() else {
+fn check_releases(releases: Option<&[Release]>) -> Result<Vec<Release>> {
+    let Some(releases) = releases else {
         return Ok(Vec::new());
     };
     let mut seen: Vec<&str> = Vec::new();
@@ -476,7 +476,7 @@ fn check_releases(info: &ProjectInfo) -> Result<Vec<Release>> {
     Ok(checked)
 }
 
-fn check_components(info: &ProjectInfo) -> Result<Vec<Component>> {
+fn check_components(info: &Project) -> Result<Vec<Component>> {
     let Some(components) = info.components.as_ref() else {
         return Ok(Vec::new());
     };
@@ -517,7 +517,7 @@ fn check_setting<T: Copy>(
 
 impl Default for Vocabulary {
     fn default() -> Self {
-        Vocabulary::of_info(&ProjectInfo::default()).expect("the defaults work")
+        Vocabulary::of_info(&Project::default()).expect("the defaults work")
     }
 }
 
@@ -527,18 +527,24 @@ impl Vocabulary {
     /// # Errors
     /// When the settings define something that can't work; the message names it.
     pub fn of_record(record: &crate::ProjectRecord) -> Result<Vocabulary> {
-        Vocabulary::of_info(record.info())
+        Vocabulary::of_parts(
+            record.info(),
+            record.sprints_listed(),
+            record.releases_listed(),
+        )
     }
 
-    /// The vocabularies of `info` as far as they work, and what doesn't (the dashboard reads them so, T-377): each
-    /// list or setting [`Vocabulary::of_info`] refuses is left out, its default used instead. Returns (the
-    /// vocabularies, the problems in their words, the settings without what was left out).
+    /// The vocabularies of `record`'s settings as far as they work, and what doesn't (the dashboard reads them so,
+    /// T-377): each list or setting [`Vocabulary::of_record`] refuses is left out, its default used instead. Returns
+    /// (the vocabularies, the problems in their words, the settings without what was left out, with no tasks).
     #[must_use]
-    pub fn tolerant(info: &ProjectInfo) -> (Vocabulary, Vec<String>, ProjectInfo) {
-        let mut usable = info.clone();
+    pub fn tolerant(
+        record: &crate::ProjectRecord,
+    ) -> (Vocabulary, Vec<String>, crate::ProjectRecord) {
+        let mut usable = record.with_tasks(Vec::new());
         let mut problems = Vec::new();
         loop {
-            match Vocabulary::of_info(&usable) {
+            match Vocabulary::of_record(&usable) {
                 Ok(vocab) => return (vocab, problems, usable),
                 Err(e) => {
                     let message = e.to_string();
@@ -554,7 +560,15 @@ impl Vocabulary {
     ///
     /// # Errors
     /// When the settings define something that can't work; the message names it.
-    pub fn of_info(info: &ProjectInfo) -> Result<Vocabulary> {
+    pub fn of_info(info: &Project) -> Result<Vocabulary> {
+        Vocabulary::of_parts(info, None, None)
+    }
+
+    fn of_parts(
+        info: &Project,
+        sprints: Option<&[Sprint]>,
+        releases: Option<&[Release]>,
+    ) -> Result<Vocabulary> {
         let collection = info.collection();
         let statuses = if let Some(fixed) = collection.fixed_statuses() {
             fixed
@@ -600,8 +614,8 @@ impl Vocabulary {
             types: plain_terms(info, VocabList::Type, &DEFAULTS.types, TypeId::parse)?,
             priorities,
             default_priority,
-            sprints: check_sprints(info)?,
-            releases: check_releases(info)?,
+            sprints: check_sprints(sprints)?,
+            releases: check_releases(releases)?,
             sprint_names: check_setting(
                 ("sprint_names", info.sprint_names.as_ref()),
                 (SprintNaming::parse, SprintNaming::names()),

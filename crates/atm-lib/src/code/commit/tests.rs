@@ -1,4 +1,4 @@
-use atm_common::project_info::TrailerRule;
+use atm_common::project::TrailerRule;
 use atm_common::{ProjectPath, TASK_DIR};
 use atm_vcs::Vcs;
 use atm_vcs::fake::{CommitLogEntry, FakeRepository};

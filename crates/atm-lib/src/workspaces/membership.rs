@@ -192,7 +192,7 @@ impl Workspaces {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let meta = atm_common::ProjectInfo::named(&name);
+            let meta = atm_common::Project::named(&name);
             crate::settings::set_up_project(self.runtime(), &root, Some(&meta))?;
         }
         let mut added = to.add_project(Some(&root.to_string_lossy()), &root)?;

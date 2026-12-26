@@ -152,7 +152,7 @@ fn a_task_a_change_set_makes_and_the_settings_it_moves_are_written_as_the_record
     })
     .unwrap();
     assert_eq!(read_again(&lean), read_again(&whole));
-    assert_eq!(lean.record().unwrap().next_number(), Some(8));
+    assert_eq!(lean.settings_record().unwrap().next_number(), Some(8));
     let highest = lean.highest_numbered().unwrap();
     assert_eq!(
         highest.iter().map(Task::number).collect::<Vec<_>>(),
@@ -241,7 +241,7 @@ fn an_empty_change_set_or_a_refused_rule_writes_nothing() {
 fn a_change_set_updating_an_archived_task_is_refused_and_writes_nothing() {
     let mut store = store_of(&document());
     let held = read_again(&store);
-    let task = store.record().unwrap().tasks()[0].clone();
+    let task = crate::test_support::held_tasks(&store)[0].clone();
     let mut after = task.clone();
     after.set_name("renamed");
     let refused = store.write_changes(&mut || {
@@ -264,7 +264,7 @@ fn a_removal_deletes_its_task_one_stale_or_into_an_archive_is_refused_and_writes
     use crate::TaskPlace::Working;
     let mut store = store_of(&document());
     let held = read_again(&store);
-    let task = store.record().unwrap().tasks()[0].clone();
+    let task = crate::test_support::held_tasks(&store)[0].clone();
     let id = task.id().unwrap().clone();
     let mut stale = task.clone();
     stale.set_name("as it was once");
@@ -285,7 +285,10 @@ fn a_removal_deletes_its_task_one_stale_or_into_an_archive_is_refused_and_writes
         })
         .unwrap();
     assert!(store.get_task(&id).unwrap().is_none());
-    assert_eq!(store.record().unwrap().tasks().len(), held_tasks(&held) - 1);
+    assert_eq!(
+        crate::test_support::held_tasks(&store).len(),
+        held_tasks(&held) - 1
+    );
 }
 
 fn held_tasks(document: &serde_json::Value) -> usize {

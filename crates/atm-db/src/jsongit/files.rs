@@ -346,10 +346,11 @@ fn tolerant_tasks(mut document: Value, file: &str) -> Result<(TaskFile, Problems
     {
         problems.file.push(problem);
     }
-    let mut record = record_of(document, file)?;
-    let (vocabulary, vocabulary_problems, usable) = Vocabulary::tolerant(record.info());
+    let mut read = record_of(document, file)?;
+    let tasks = std::mem::take(read.tasks_mut());
+    let (vocabulary, vocabulary_problems, usable) = Vocabulary::tolerant(&read);
     problems.file.extend(vocabulary_problems);
-    record.set_info(usable);
+    let record = usable.with_tasks(tasks);
     Ok((TaskFile { record, vocabulary }, problems))
 }
 

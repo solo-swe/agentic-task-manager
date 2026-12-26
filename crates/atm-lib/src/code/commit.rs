@@ -1,4 +1,4 @@
-use atm_common::project_info::{DEFAULT_COMMIT_TEMPLATE, TrailerRule, Workflow};
+use atm_common::project::{DEFAULT_COMMIT_TEMPLATE, TrailerRule, Workflow};
 use atm_common::{
     Claim, CommitSha, Error, ProjectPath, Result, TASK_DIR, TASKS_FILE, Task, TaskId,
 };

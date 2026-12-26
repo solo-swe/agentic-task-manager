@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use super::super::test_support::{meta_of, record, with_meta};
 use super::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
-use crate::project_info::{TrailerRule, Workflow, WorkflowType};
+use crate::project::{TrailerRule, Workflow, WorkflowType};
 use crate::{Instant, ProjectKey, ProjectRecord, ProjectUid};
 
 fn at(text: &str) -> Instant {

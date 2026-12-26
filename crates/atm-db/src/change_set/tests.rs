@@ -8,7 +8,7 @@ fn task(id: &str, status: &str) -> Task {
 }
 
 fn record(tasks: &[Task]) -> ProjectRecord {
-    ProjectRecord::of(atm_common::ProjectInfo::default(), tasks.to_vec())
+    ProjectRecord::of(atm_common::Project::default(), tasks.to_vec())
 }
 
 #[test]

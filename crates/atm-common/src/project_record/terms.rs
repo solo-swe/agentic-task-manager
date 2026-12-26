@@ -1,10 +1,10 @@
 use std::fmt;
 
 use super::ProjectRecord;
-use crate::ProjectInfo;
+use crate::Project;
 use crate::error::Result;
 use crate::ids::{PriorityId, StatusId, TypeId};
-use crate::project_info::{TermEntry, put};
+use crate::project::{TermEntry, put};
 
 /// The ID of an entry of one of the project's vocabularies: a status's, a type's or a priority's.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -94,7 +94,7 @@ impl VocabList {
         }
     }
 
-    pub(crate) fn of(self, info: &ProjectInfo) -> Option<&Vec<TermEntry>> {
+    pub(crate) fn of(self, info: &Project) -> Option<&Vec<TermEntry>> {
         match self {
             Self::Status => info.statuses.as_ref(),
             Self::Type => info.types.as_ref(),
@@ -102,7 +102,7 @@ impl VocabList {
         }
     }
 
-    fn of_mut(self, info: &mut ProjectInfo) -> &mut Option<Vec<TermEntry>> {
+    fn of_mut(self, info: &mut Project) -> &mut Option<Vec<TermEntry>> {
         match self {
             Self::Status => &mut info.statuses,
             Self::Type => &mut info.types,
@@ -118,7 +118,7 @@ impl ProjectRecord {
     /// `from` isn't an entry of it (the defaults are in effect).
     pub fn rename_term(&mut self, from: &TermId, to: &TermId, label: Option<&str>) -> bool {
         let (list, from, to) = (from.list(), from.as_str(), to.as_str());
-        let Some(info) = self.info.as_mut() else {
+        let Some(info) = self.held_info_mut() else {
             return false;
         };
         let Some(entry) = list

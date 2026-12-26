@@ -1,4 +1,4 @@
-use atm_common::project_info::Branches;
+use atm_common::project::Branches;
 use atm_common::{BranchName, Error, ObjectId, ProjectPath, Result, TaskKey, WorktreePath};
 use atm_vcs::MergeTrial;
 

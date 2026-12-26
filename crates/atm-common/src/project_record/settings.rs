@@ -4,7 +4,7 @@ use super::ProjectRecord;
 use crate::Actor;
 use crate::Instant;
 use crate::ids::{Label, ProjectKey, ProjectUid, TaskId};
-use crate::project_info::{Creation, Tombstone, Workflow, put};
+use crate::project::{Creation, Tombstone, Workflow, put};
 
 /// How long a claim lasts without a renewal, in minutes (`meta.lease_minutes` sets a project's own): two hours
 /// (T-439), as every atm command an agent runs renews its claims.
@@ -80,7 +80,7 @@ impl ProjectRecord {
 
     /// The project names no logo any more. Whether it named one.
     pub fn unset_logo(&mut self) -> bool {
-        self.info.as_mut().is_some_and(|info| info.remove("logo"))
+        self.held_info_mut().is_some_and(|info| info.remove("logo"))
     }
 
     /// The project's lease length in minutes: `meta.lease_minutes` when it is a positive number (or a text of one),
@@ -93,7 +93,7 @@ impl ProjectRecord {
             .as_ref()
             .map_or(
                 Some(DEFAULT_LEASE_MINUTES),
-                crate::project_info::LeaseMinutes::minutes,
+                crate::project::LeaseMinutes::minutes,
             )
             .filter(|m| m.is_finite() && *m > 0.0)
             .map_or(DEFAULT_LEASE_MINUTES, |m| m.min(MAX_LEASE_MINUTES))
@@ -173,10 +173,7 @@ impl ProjectRecord {
     /// Whether the file still has phases (`meta.phases`), from before sprints.
     #[must_use]
     pub fn has_phases(&self) -> bool {
-        self.info()
-            .phases
-            .as_ref()
-            .is_some_and(|phases| !phases.is_empty())
+        self.phases().next().is_some()
     }
 
     /// Whether the project lists `label` among its labels (`meta.labels`).
@@ -198,7 +195,7 @@ impl ProjectRecord {
     /// list for this.
     pub fn drop_label(&mut self, label: &Label) {
         let label = label.as_str();
-        let Some(info) = self.info.as_mut() else {
+        let Some(info) = self.held_info_mut() else {
             return;
         };
         let Some(entries) = info.labels.as_mut() else {
@@ -214,7 +211,7 @@ impl ProjectRecord {
     /// gets no list for this.
     pub fn rename_label(&mut self, from: &Label, to: &Label) {
         let (from, to) = (from.as_str(), to.as_str());
-        let Some(info) = self.info.as_mut() else {
+        let Some(info) = self.held_info_mut() else {
             return;
         };
         let Some(entries) = info.labels.as_mut() else {

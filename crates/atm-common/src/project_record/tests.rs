@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use super::ProjectRecord;
-use crate::{ProjectInfo, Task};
+use crate::{Project, Task};
 
 fn record(value: Value) -> ProjectRecord {
     serde_json::from_value(value).unwrap()
@@ -71,7 +71,7 @@ fn a_record_holding_other_tasks_keeps_its_settings() {
 
 #[test]
 fn a_record_of_settings_and_tasks_stores_them_in_that_order() {
-    let info: ProjectInfo = serde_json::from_value(json!({"key": "ATM"})).unwrap();
+    let info: Project = serde_json::from_value(json!({"key": "ATM"})).unwrap();
     let made = ProjectRecord::of(
         info,
         vec![serde_json::from_value::<Task>(json!({"id": "T-1"})).unwrap()],
@@ -81,7 +81,7 @@ fn a_record_of_settings_and_tasks_stores_them_in_that_order() {
         r#"{"meta":{"key":"ATM"},"tasks":[{"id":"T-1"}]}"#
     );
     assert_eq!(
-        serde_json::to_string(&ProjectRecord::of(ProjectInfo::default(), Vec::new())).unwrap(),
+        serde_json::to_string(&ProjectRecord::of(Project::default(), Vec::new())).unwrap(),
         r#"{"meta":{},"tasks":[]}"#
     );
 }
@@ -128,6 +128,44 @@ fn tolerant_settings_replace_the_records_whole() {
     assert_eq!(
         serde_json::to_value(&read).unwrap(),
         json!({"meta": {"project": "P"}, "tasks": []})
+    );
+}
+
+#[test]
+fn the_sprints_releases_and_phases_are_the_records_beside_its_settings() {
+    let read = record(json!({"meta": {
+        "key": "ATM",
+        "sprints": [{"id": "S1"}, {"goal": "no id"}],
+        "releases": [{"id": "v1"}],
+        "phases": [{"id": 1, "name": "One"}, "two"]
+    }}));
+    let sprints: Vec<&str> = read.sprint_entries().map(|s| s.id().as_str()).collect();
+    assert_eq!(sprints, ["S1"]);
+    let releases: Vec<&str> = read.release_entries().map(|r| r.id().as_str()).collect();
+    assert_eq!(releases, ["v1"]);
+    let phases: Vec<_> = read.phases().map(|p| (p.id(), p.name())).collect();
+    assert_eq!(
+        phases,
+        [(Some(1), Some("One"))],
+        "an entry that isn't a phase is none"
+    );
+    assert!(read.has_phases());
+    assert_eq!(
+        serde_json::to_value(read.info()).unwrap(),
+        json!({"key": "ATM"})
+    );
+    assert_eq!(record(json!({})).sprint_entries().count(), 0);
+}
+
+#[test]
+fn new_settings_leave_the_sprints_and_releases_as_they_are() {
+    let mut read = record(
+        json!({"meta": {"key": "ATM", "sprints": [{"id": "S1"}], "releases": [{"id": "v1"}]}}),
+    );
+    read.set_info(serde_json::from_value(json!({"project": "P"})).unwrap());
+    assert_eq!(
+        serde_json::to_value(&read).unwrap(),
+        json!({"meta": {"project": "P", "sprints": [{"id": "S1"}], "releases": [{"id": "v1"}]}, "tasks": []})
     );
 }
 

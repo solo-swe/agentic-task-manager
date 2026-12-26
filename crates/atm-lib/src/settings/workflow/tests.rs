@@ -1,4 +1,4 @@
-use atm_common::project_info::{Branches, WorkflowType};
+use atm_common::project::{Branches, WorkflowType};
 use serde_json::json;
 
 use super::super::test_support::{meta, project_with, shared_only};

@@ -238,7 +238,7 @@ pub fn collection_record(record: &ProjectRecord, collection: Collection) -> Proj
     part
 }
 
-fn settings_of(record: &ProjectRecord) -> atm_common::ProjectInfo {
+fn settings_of(record: &ProjectRecord) -> atm_common::Project {
     let mut settings = ProjectRecord::of(record.info().clone(), Vec::new());
     settings.clear_next_number();
     settings.clear_archived_count();

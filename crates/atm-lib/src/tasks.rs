@@ -277,9 +277,7 @@ fn scope_of(project: &Project, ids: &[TaskId]) -> Result<Option<atm_common::Proj
     }
     let wanted: Vec<TaskId> = known.iter().flat_map(referenced).cloned().collect();
     let mut more = store.read_tasks(&wanted)?;
-    for id in ids {
-        more.extend(store.tasks_naming(id)?);
-    }
+    more.extend(store.tasks_naming(ids)?);
     let settings = store.settings_record()?;
     for task in more {
         if !known.iter().any(|k| k.id() == task.id()) {

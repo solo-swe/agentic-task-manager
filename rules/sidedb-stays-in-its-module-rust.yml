@@ -31,6 +31,7 @@ ignores:
   - "spikes/**"
   - "crates/atm-db/src/sidedb.rs"
   - "crates/atm-db/src/sidedb/**"
+  - "crates/atm-db/src/task_store.rs"
   - "crates/atm-review/src/sidedb.rs"
   - "crates/atm-review/src/sidedb/**"
   - "crates/atm-fs/src/sidedb.rs"

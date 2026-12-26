@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::super::test_support::{meta_of, record, with_meta};
 use super::{TermId, VocabList};
-use crate::project_info::TermEntry;
+use crate::project::TermEntry;
 use crate::{Kind, PriorityId, ProjectRecord};
 
 fn rename(

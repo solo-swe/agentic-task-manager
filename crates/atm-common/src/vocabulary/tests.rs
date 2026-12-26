@@ -2,15 +2,23 @@ use serde_json::{Value, json};
 
 use super::*;
 
-fn info(value: Value) -> ProjectInfo {
+fn info(value: Value) -> Project {
     assert!(value.is_object(), "not a meta object: {value}");
     serde_json::from_value(value).unwrap()
 }
 
+fn record(meta: Value) -> crate::ProjectRecord {
+    assert!(meta.is_object(), "not a meta object: {meta}");
+    let document = serde_json::Map::from_iter([("meta".to_owned(), meta)]);
+    serde_json::from_value(Value::Object(document)).unwrap()
+}
+
+fn of_meta(meta: Value) -> Result<Vocabulary> {
+    Vocabulary::of_record(&record(meta))
+}
+
 fn error(value: Value) -> String {
-    Vocabulary::of_info(&info(value))
-        .expect_err("refused")
-        .to_string()
+    of_meta(value).expect_err("refused").to_string()
 }
 
 #[test]
@@ -245,10 +253,7 @@ fn the_workflow_is_checked_when_set() {
 
 #[test]
 fn sprints_are_checked_and_planned_by_default() {
-    let vocab = Vocabulary::of_info(&info(
-        json!({"sprints": [{"id": "A"}, {"id": "B", "state": "active"}]}),
-    ))
-    .unwrap();
+    let vocab = of_meta(json!({"sprints": [{"id": "A"}, {"id": "B", "state": "active"}]})).unwrap();
     assert_eq!(vocab.sprints[0].state(), crate::SprintState::Planned);
     assert_eq!(vocab.sprints[1].state(), crate::SprintState::Active);
     for (sprints, message) in [
@@ -277,7 +282,7 @@ fn sprints_are_checked_and_planned_by_default() {
         (json!([{"id": "A", "due": "2026-1-1"}]), 1),
         (json!([{"id": "A", "goal": 1}]), 1),
     ] {
-        let vocab = Vocabulary::of_info(&info(json!({"sprints": sprints}))).unwrap();
+        let vocab = of_meta(json!({"sprints": sprints})).unwrap();
         assert_eq!(vocab.sprints.len(), left, "{sprints}");
     }
 }
@@ -315,7 +320,7 @@ fn releases_and_components_are_checked() {
         (json!({"components": [{"id": "api", "review": 2}]}), 0, 1),
         (json!({"components": [{"id": "api", "label": 5}]}), 0, 1),
     ] {
-        let vocab = Vocabulary::of_info(&info(meta.clone())).unwrap();
+        let vocab = of_meta(meta.clone()).unwrap();
         assert_eq!(
             (vocab.releases.len(), vocab.components.len()),
             (releases, components),
@@ -352,8 +357,9 @@ fn settings_must_be_one_of_their_choices() {
 
 #[test]
 fn what_a_tolerant_read_refuses_is_left_out_of_the_settings_and_said() {
-    let given = info(json!({
-        "project": "P", "types": [], "priorities": [], "default_priority": "a", "review": "x"
+    let given = record(json!({
+        "project": "P", "types": [], "priorities": [], "default_priority": "a", "review": "x",
+        "sprints": [{"id": "A"}, {"id": "a"}]
     }));
     let (vocab, problems, usable) = Vocabulary::tolerant(&given);
     assert_eq!(
@@ -361,43 +367,50 @@ fn what_a_tolerant_read_refuses_is_left_out_of_the_settings_and_said() {
         [
             "meta.priorities must be a non-empty list",
             "meta.types must be a non-empty list",
+            "meta.sprints: 'a' is listed twice",
             "meta.review must be one of blocker, async, batch, none"
         ]
     );
     assert_eq!(vocab, Vocabulary::default());
     assert_eq!(
         serde_json::to_value(&usable).unwrap(),
-        json!({"project": "P"})
+        json!({"meta": {"project": "P"}, "tasks": []})
     );
-    let (vocab, problems, usable) = Vocabulary::tolerant(&info(json!({"x": 1, "statuses": [
+    let (vocab, problems, usable) = Vocabulary::tolerant(&record(json!({"x": 1, "statuses": [
         {"id": "a", "kind": "todo"}
     ]})));
     assert_eq!(vocab, Vocabulary::default());
     assert_eq!(problems.len(), 1);
-    assert_eq!(serde_json::to_value(&usable).unwrap(), json!({}));
+    assert_eq!(
+        serde_json::to_value(&usable).unwrap(),
+        json!({"meta": {}, "tasks": []})
+    );
 }
 
 #[test]
 fn a_problem_narrows_the_settings_to_the_rest() {
-    let mut usable =
-        info(json!({"project": "P", "review": "x", "priorities": [], "default_priority": "a"}));
+    let mut usable = record(json!({
+        "project": "P", "review": "x", "priorities": [], "default_priority": "a",
+        "releases": [{"id": "1"}, {"id": "1"}]
+    }));
     super::narrow(
         &mut usable,
         "meta.review must be one of blocker, async, batch, none",
     );
     super::narrow(&mut usable, "meta.priorities must be a non-empty list");
+    super::narrow(&mut usable, "meta.releases: '1' is listed twice");
     assert_eq!(
         serde_json::to_value(&usable).unwrap(),
-        json!({"project": "P"})
+        json!({"meta": {"project": "P"}, "tasks": []})
     );
     for nothing in [
         "something else is wrong",
         "meta.",
         "meta.types must be a non-empty list",
     ] {
-        let mut usable = info(json!({"project": "P"}));
+        let mut usable = record(json!({"project": "P"}));
         super::narrow(&mut usable, nothing);
-        assert_eq!(usable, ProjectInfo::default(), "{nothing}");
+        assert_eq!(usable, crate::ProjectRecord::new(), "{nothing}");
     }
 }
 
@@ -449,7 +462,7 @@ fn the_status_of_a_kind_is_the_first_or_the_one_chosen() {
 
 #[test]
 fn what_atm_cant_read_is_absent() {
-    let vocab = Vocabulary::of_info(&info(json!({
+    let vocab = of_meta(json!({
         "statuses": [
             {"id": "todo", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "done", "kind": "done"}, 5
         ],
@@ -457,7 +470,7 @@ fn what_atm_cant_read_is_absent() {
         "sprints": [{"id": "S1", "goal": 5, "state": "active"}, {"id": "no $"}],
         "review": 5,
         "default_priority": 3
-    })))
+    }))
     .unwrap();
     assert_eq!(vocab.statuses.len(), 3);
     assert_eq!(

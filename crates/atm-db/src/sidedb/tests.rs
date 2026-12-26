@@ -8,7 +8,7 @@ use sidedb::{
 };
 
 use super::*;
-use crate::test_support::{change, told};
+use crate::test_support::{change, held_record, held_tasks, tasks_of, told};
 
 mod pages;
 mod updates;
@@ -55,6 +55,66 @@ fn store_of(document: &Value) -> SidedbStore<InMemoryRepository> {
 
 fn record(document: &Value) -> ProjectRecord {
     serde_json::from_value(document.clone()).expect("a record")
+}
+
+fn project_of(value: Value) -> atm_common::Project {
+    serde_json::from_value(value).expect("a project")
+}
+
+#[test]
+fn the_project_is_its_item_with_its_statuses_and_no_sprint() {
+    use crate::interface::Dao;
+    let store = store_of(&json!({
+        "meta": {
+            "id": "p1", "project": "P", "key": "PRJ",
+            "statuses": [{"id": "todo", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "done", "kind": "done"}],
+            "sprints": [{"id": "S1"}]
+        },
+        "tasks": []
+    }));
+    let p1 = atm_common::ProjectUid::parse("p1").unwrap();
+    let statuses =
+        |store: &SidedbStore<InMemoryRepository>| count(store, &Query::kind(schema::STATUS));
+    {
+        let dao = store.project_dao().unwrap();
+        let read = dao.read(&p1).unwrap().expect("the project");
+        let ids: Vec<Option<&str>> = read.status_entries().map(|s| s.id()).collect();
+        assert_eq!(ids, [Some("todo"), Some("doing"), Some("done")]);
+        assert_eq!(
+            dao.list(&crate::record_query::Query::new(), None)
+                .unwrap()
+                .entries,
+            [read]
+        );
+    }
+    let fewer = project_of(json!({
+        "id": "p1", "project": "Renamed", "key": "PRJ",
+        "statuses": [{"id": "open", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "closed", "kind": "done"}]
+    }));
+    let written = store.project_dao().unwrap().update(&fewer).unwrap();
+    assert_eq!(written, fewer);
+    assert_eq!(statuses(&store), 3, "a status item each");
+    let sprints: Vec<String> = store
+        .settings_record()
+        .unwrap()
+        .sprint_entries()
+        .map(|s| s.id().to_string())
+        .collect();
+    assert_eq!(sprints, ["S1"], "the sprint kept");
+    let mut dao = store.project_dao().unwrap();
+    assert!(matches!(
+        dao.create(&project_of(json!({"id": "p2"}))),
+        Err(Error::Conflict(_))
+    ));
+    assert!(matches!(
+        dao.update(&project_of(json!({"id": "p2"}))),
+        Err(Error::NotFound(_))
+    ));
+    assert!(matches!(dao.delete(&p1), Err(Error::Invalid(_))));
+}
+
+fn count(store: &SidedbStore<InMemoryRepository>, query: &Query) -> usize {
+    store.db().unwrap().items().count(query).unwrap()
 }
 
 fn id(n: u8) -> atm_common::TaskId {
@@ -111,7 +171,7 @@ fn each_write_is_recorded_as_atms_actor() {
         .filter(|(_, last)| *last == agent)
         .collect();
     assert_eq!(changed, [(ada, agent)], "the one task renamed");
-    assert_eq!(store.list_tasks().unwrap()[0].name(), Some("Renamed"));
+    assert_eq!(tasks_of(&store).unwrap()[0].name(), Some("Renamed"));
 }
 
 #[test]
@@ -165,7 +225,7 @@ fn a_tasks_history_lists_its_revisions_newest_first_by_who_wrote_them() {
 fn a_record_is_kept_whole_as_items_and_read_back() {
     let store = store_of(&document());
     assert!(store.exists());
-    let record = serde_json::to_value(store.record().unwrap()).unwrap();
+    let record = serde_json::to_value(held_record(&store)).unwrap();
     assert_eq!(
         record["meta"].get("future"),
         None,
@@ -554,7 +614,7 @@ fn a_renamed_status_label_touches_no_task() {
         .collect();
     assert_eq!(kinds, ["status"]);
     assert_eq!(
-        serde_json::to_value(store.record().unwrap()).unwrap()["meta"]["statuses"][0]["label"],
+        serde_json::to_value(held_record(&store)).unwrap()["meta"]["statuses"][0]["label"],
         "Backlog"
     );
 }
@@ -571,7 +631,7 @@ fn a_write_larger_than_one_import_keeps_every_task_and_every_link_across_its_imp
             .len()
     };
     let waiting_before = waiting(&store);
-    let tasks_before = store.list_tasks().unwrap().len();
+    let tasks_before = tasks_of(&store).unwrap().len();
     let count = LINES_PER_IMPORT * 2 + 7;
     let task_id = |n: usize| format!("01a00000-0000-7000-8000-{n:012}");
     change(&mut store, &mut |work| {
@@ -595,7 +655,7 @@ fn a_write_larger_than_one_import_keeps_every_task_and_every_link_across_its_imp
         waiting_before + count - 1,
         "each linked to the one before"
     );
-    assert_eq!(store.list_tasks().unwrap().len(), tasks_before + count);
+    assert_eq!(tasks_of(&store).unwrap().len(), tasks_before + count);
 }
 
 #[test]
@@ -613,9 +673,7 @@ fn tasks_added_with_dependencies_on_each_other_and_removed() {
             Ok(())
         })
         .unwrap();
-    let ids: Vec<String> = store
-        .list_tasks()
-        .unwrap()
+    let ids: Vec<String> = held_tasks(&store)
         .iter()
         .map(|t| t.id().unwrap().to_string())
         .collect();
@@ -671,7 +729,7 @@ fn a_change_that_fails_writes_nothing_and_one_moving_tasks_to_an_archive_is_refu
         "{archived}"
     );
     assert_eq!(store.latest_cursor(), before);
-    assert_eq!(store.list_tasks().unwrap().len(), 3);
+    assert_eq!(tasks_of(&store).unwrap().len(), 3);
     assert_eq!(
         store.archive_support(),
         crate::ArchiveSupport::NotNeeded(NO_ARCHIVE)
@@ -705,7 +763,7 @@ fn a_store_without_its_database_has_no_data_until_created() {
     );
     assert!(!store.exists());
     assert_eq!(store.database.as_str(), "atm");
-    let none = store.record().unwrap_err().to_string();
+    let none = store.settings_record().unwrap_err().to_string();
     assert!(none.contains("atm db init"), "{none}");
     assert!(store.subscribe(std::sync::Arc::new(|| {})).is_err());
     assert_eq!(store.stamp(), StoreStamp::default());
@@ -834,7 +892,7 @@ fn a_stores_handle_is_given_back_when_it_goes_and_the_next_store_of_its_clone_ta
 
     let next = in_clone(dir.path());
     assert_eq!(
-        next.list_tasks().unwrap().len(),
+        tasks_of(&next).unwrap().len(),
         3,
         "the first store's database, through its handle: this store's own repository has none"
     );
@@ -971,14 +1029,14 @@ fn a_clash_is_listed_by_task_and_settled_with_a_persons_value() {
     there
         .settle(&clash.id, Some(&ClashValue::Text("agreed".into())))
         .unwrap();
-    assert_eq!(there.list_tasks().unwrap()[0].name(), Some("agreed"));
+    assert_eq!(tasks_of(&there).unwrap()[0].name(), Some("agreed"));
     assert_eq!(there.clashes().unwrap(), []);
     let again = there.settle(&clash.id, Some(&ClashValue::Text("late".into())));
     assert!(
         matches!(again, Err(atm_common::Error::Conflict(_))),
         "{again:?}"
     );
-    assert_eq!(there.list_tasks().unwrap()[0].name(), Some("agreed"));
+    assert_eq!(tasks_of(&there).unwrap()[0].name(), Some("agreed"));
     let unknown = there.settle(&atm_common::clash::ClashId::of("nonsense"), None);
     assert!(
         matches!(unknown, Err(atm_common::Error::Invalid(_))),
@@ -987,7 +1045,7 @@ fn a_clash_is_listed_by_task_and_settled_with_a_persons_value() {
 }
 
 fn status_of(store: &SidedbStore<InMemoryRepository>) -> String {
-    store.list_tasks().unwrap()[0].status().unwrap().to_string()
+    tasks_of(store).unwrap()[0].status().unwrap().to_string()
 }
 
 #[test]
@@ -1048,7 +1106,7 @@ fn take(store: &mut SidedbStore<InMemoryRepository>, take: Option<(&str, i64)>) 
 }
 
 fn worker_of(store: &SidedbStore<InMemoryRepository>) -> Option<String> {
-    store.list_tasks().unwrap()[0]
+    tasks_of(store).unwrap()[0]
         .worker()
         .map(|w| w.who().to_string())
 }
@@ -1064,7 +1122,7 @@ fn a_take_gets_its_first_heartbeat_on_both_clones() {
     let mut there = SidedbStore::of(second, DatabaseName::or(None, DEFAULT_DATABASE), None);
     sync(&mut there);
     for store in [&here, &there] {
-        let beat = store.list_tasks().unwrap()[0].heartbeat().copied().unwrap();
+        let beat = tasks_of(store).unwrap()[0].heartbeat().copied().unwrap();
         assert_eq!(
             (beat.at(), beat.from()),
             (
@@ -1082,7 +1140,7 @@ fn a_take_gets_its_first_heartbeat_on_both_clones() {
         Ok(())
     })
     .unwrap();
-    assert_eq!(here.list_tasks().unwrap()[0].heartbeat(), Some(&watch));
+    assert_eq!(tasks_of(&here).unwrap()[0].heartbeat(), Some(&watch));
 }
 
 #[test]
@@ -1149,9 +1207,7 @@ fn add_fourth(store: &mut SidedbStore<InMemoryRepository>, uuid_tail: &str, name
 }
 
 fn keyed(store: &SidedbStore<InMemoryRepository>) -> Vec<(String, u64, Value)> {
-    let mut found: Vec<_> = store
-        .list_tasks()
-        .unwrap()
+    let mut found: Vec<_> = held_tasks(store)
         .iter()
         .map(|t| {
             let value = serde_json::to_value(t).unwrap();
@@ -1221,7 +1277,7 @@ fn a_write_whose_batch_didnt_sync_renumbers_nothing() {
     sync(&mut there);
     sync(&mut here);
     let mut here = here.syncing_every(Some(SyncInterval::parse("5").unwrap()));
-    let task = here.record().unwrap().tasks()[0].clone();
+    let task = held_tasks(&here)[0].clone();
     let mut renamed = task.clone();
     renamed.set_name("Renamed in a batch whose sync isn't due");
     here.write_changes(&mut || {
@@ -1289,16 +1345,21 @@ fn the_store_holds_both_collections_of_its_database() {
         (1, 1),
         "its conversation and notes kept"
     );
-    let inbox = &here.read().unwrap().inbox.record;
+    let (items, tasks_settings) =
+        lazy::settings_items(here.db().unwrap(), Collection::Inbox).unwrap();
+    let inbox = lazy::settings_of(&items, &tasks_settings, Collection::Inbox, items.record());
     assert_eq!(
         serde_json::to_value(inbox.info()).unwrap(),
         json!({"collection": "inbox", "format": 2, "key": "ATM"}),
         "the inbox's settings, the tasks' key and format"
     );
-    assert_eq!(here.record().unwrap().collection(), Collection::Tasks);
+    assert_eq!(
+        here.settings_record().unwrap().collection(),
+        Collection::Tasks
+    );
     sync(&mut here);
     sync(&mut there);
-    assert_eq!(there.list_tasks().unwrap().len(), 4, "every item");
+    assert_eq!(tasks_of(&there).unwrap().len(), 4, "every item");
     rename(&mut there, 0, "First, renamed");
     sync(&mut there);
     sync(&mut here);
@@ -1311,12 +1372,8 @@ fn the_store_holds_both_collections_of_its_database() {
     rename(&mut here, 3, "A better idea");
     sync(&mut here);
     sync(&mut there);
-    let names: Vec<Option<&str>> = there
-        .list_tasks()
-        .unwrap()
-        .iter()
-        .map(|t| t.name())
-        .collect();
+    let held = held_tasks(&there);
+    let names: Vec<Option<&str>> = held.iter().map(|t| t.name()).collect();
     assert_eq!(
         names[0],
         Some("First, renamed"),
@@ -1337,15 +1394,8 @@ fn a_tasks_from_links_to_its_inbox_item_and_a_sprint_counts_only_tasks() {
     })
     .unwrap();
     let db = tasks.db().unwrap();
-    let snapshot = tasks.read().unwrap();
-    let item = *snapshot
-        .inbox
-        .items
-        .names()
-        .get(&record::ItemName {
-            kind: schema::TASK,
-            id: item_id().as_str().to_string(),
-        })
+    let item = lazy::stored_id_of(db, &item_id())
+        .unwrap()
         .expect("the item, seen by the tasks' store");
     let third = db
         .items()
@@ -1421,8 +1471,5 @@ fn a_store_with_a_sync_interval_reads_and_writes_as_without() {
         .syncing_every(Some(SyncInterval::parse("300").unwrap()));
     store.create(&record(&document())).unwrap();
     rename(&mut store, 2, "Third, renamed");
-    assert_eq!(
-        store.list_tasks().unwrap()[2].name(),
-        Some("Third, renamed")
-    );
+    assert_eq!(tasks_of(&store).unwrap()[2].name(), Some("Third, renamed"));
 }

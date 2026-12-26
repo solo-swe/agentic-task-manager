@@ -12,6 +12,7 @@ pub mod change_set;
 pub mod collection_parts;
 pub mod customization_store;
 pub mod folder;
+mod held_tasks;
 pub mod interface;
 #[allow(
     clippy::disallowed_types,
@@ -19,6 +20,11 @@ pub mod interface;
 )]
 pub mod jsongit;
 mod known_stores;
+#[allow(
+    clippy::disallowed_types,
+    reason = "the stores held whole match a query on their records' JSON fields"
+)]
+mod listing;
 pub mod local_record;
 pub mod logo;
 pub mod machine_store;
@@ -30,6 +36,7 @@ pub mod memory;
 pub mod open;
 pub mod page_query;
 pub mod readme;
+pub mod record_query;
 pub mod registry;
 pub mod server_record_store;
 mod sidedb;
@@ -37,6 +44,7 @@ pub mod stamp;
 pub mod state_files;
 pub mod store_registry;
 pub mod subscription;
+pub mod task_store;
 pub mod undo_store;
 pub mod view;
 pub mod watch_store;
@@ -48,7 +56,8 @@ pub use customization_store::{
     CustomizationStore, FileCustomizationStore, MemoryCustomizationStore,
 };
 pub use interface::{
-    ArchiveSupport, HeldValue, StatusIdSupport, Store, StoredSize, TaskBranchSupport,
+    ArchiveSupport, Dao, HeldValue, StatusIdSupport, StorageReport, Store, StoredSize,
+    TaskBranchSupport,
 };
 pub use jsongit::JsonGitStore;
 pub use jsongit::hooks::{HookState, RewriteHook, rewrite_hook_warning};
@@ -64,14 +73,16 @@ pub use machine_store::{FileMachineStore, MachineStore, MemoryMachineStore};
 pub use memory::{MemoryLocalRecord, MemoryStore, SharedMemoryStore};
 pub use open::project_config;
 pub use page_query::{ElementFilter, SprintFilter, TaskIdPage, TaskPageQuery};
+pub use record_query::{Condition, Direction, Field, FieldTest, FieldValue, OrderKey, Page, Query};
 pub use server_record_store::{
     FileServerRecordStore, MemoryServerRecordStore, ServerRecordStore, ServerStartLock,
 };
 pub use stamp::{CopyStamp, StoreStamp};
 pub use store_registry::{StoreFactory, StoreRegistry};
 pub use subscription::{OnChange, Subscription, poll_stamp};
+pub use task_store::TaskStore;
 pub use undo_store::{FileUndoStore, MemoryUndoStore, UndoStore};
-pub use view::{SharedStore, StoreView};
+pub use view::StoreView;
 pub use watch_store::{FileWatchStore, MemoryWatchStore, WatchKey, WatchStore};
 pub use workspace_store::{
     FileWorkspaceStore, LookEdit, MemoryWorkspaceStore, WorkspaceChangeReport, WorkspaceStore,

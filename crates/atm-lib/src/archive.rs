@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use atm_common::archive::{ArchiveMode, archivable_by};
 use atm_common::keys::{keys_format, next_task_number};
 use atm_common::{
-    Error, Instant, ProjectInfo, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary,
+    Error, Instant, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary,
 };
 use atm_db::ArchiveSupport;
 use atm_db::working::ChangeData;
@@ -191,7 +191,7 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
     if request.dry_run {
         let store = project.store();
         let archived: Vec<Task> = store.list_archived()?.into_iter().cloned().collect();
-        let mut archive = ProjectRecord::of(ProjectInfo::default(), archived);
+        let mut archive = ProjectRecord::of(atm_common::Project::default(), archived);
         let ArchivePlan {
             moving,
             dropped,

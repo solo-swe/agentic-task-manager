@@ -1,0 +1,79 @@
+use atm_common::task_page::ListCount;
+use atm_common::{Error, Project, ProjectUid, Result};
+use sidedb::Database;
+
+use super::{lazy, updates};
+use crate::change_set::ChangeSet;
+use crate::interface::Dao;
+use crate::listing::{page_of, project_value};
+use crate::record_query::{Page, Query};
+
+pub struct SidedbProjectDao<'a, D: Database> {
+    db: &'a D,
+}
+
+impl<'a, D: Database> SidedbProjectDao<'a, D> {
+    #[must_use]
+    pub fn new(db: &'a D) -> Self {
+        Self { db }
+    }
+
+    fn written(&self, project: &Project) -> Result<Project> {
+        let held = lazy::settings_record(self.db)?;
+        let mut after = held.clone();
+        after.set_info(project.clone());
+        let mut changes = ChangeSet::default();
+        changes.change_settings(held, after);
+        updates::write(self.db, &changes)?;
+        lazy::stored_project(self.db)?
+            .ok_or_else(|| Error::failed("the project's settings weren't kept"))
+    }
+}
+
+fn id_of(project: &Project) -> Result<&ProjectUid> {
+    project
+        .id()
+        .ok_or_else(|| Error::Invalid("a project without an ID can't be kept".into()))
+}
+
+impl<D: Database> Dao<Project> for SidedbProjectDao<'_, D> {
+    type Id = ProjectUid;
+    type Position = ListCount;
+
+    fn create(&mut self, record: &Project) -> Result<Project> {
+        let id = id_of(record)?;
+        if lazy::stored_project(self.db)?.is_some() {
+            return Err(Error::Conflict(format!(
+                "a project is kept already: {id} can't be made"
+            )));
+        }
+        self.written(record)
+    }
+
+    fn read(&self, id: &ProjectUid) -> Result<Option<Project>> {
+        Ok(lazy::stored_project(self.db)?.filter(|project| project.id() == Some(id)))
+    }
+
+    fn update(&mut self, record: &Project) -> Result<Project> {
+        let id = id_of(record)?;
+        if self.read(id)?.is_none() {
+            return Err(Error::NotFound(format!("no project {id}")));
+        }
+        self.written(record)
+    }
+
+    fn delete(&mut self, id: &ProjectUid) -> Result<()> {
+        Err(Error::Invalid(format!(
+            "the project {id} can't be deleted from its own task data"
+        )))
+    }
+
+    fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<Project, ListCount>> {
+        Ok(page_of(
+            &lazy::stored_project(self.db)?,
+            project_value,
+            query,
+            after,
+        ))
+    }
+}

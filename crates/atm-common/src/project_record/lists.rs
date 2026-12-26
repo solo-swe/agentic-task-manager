@@ -1,5 +1,5 @@
 use super::ProjectRecord;
-use crate::project_info::put;
+use crate::project::put;
 use crate::{Component, Release, Sprint};
 
 impl ProjectRecord {
@@ -10,12 +10,12 @@ impl ProjectRecord {
 
     /// The project's releases are `releases`, in that order.
     pub fn set_releases(&mut self, releases: &[Release]) {
-        put(&mut self.info_mut().releases, releases.to_vec());
+        put(&mut self.meta_mut().releases, releases.to_vec());
     }
 
     /// The project's sprints are `sprints`, in that order.
     pub fn set_sprints(&mut self, sprints: &[Sprint]) {
-        put(&mut self.info_mut().sprints, sprints.to_vec());
+        put(&mut self.meta_mut().sprints, sprints.to_vec());
     }
 }
 

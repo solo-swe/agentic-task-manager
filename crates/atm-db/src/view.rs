@@ -1,366 +1,82 @@
-use std::cell::{OnceCell, Ref, RefCell};
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use atm_common::{Collection, Project, ProjectUid, Result, Task, TaskId};
 
-use atm_common::search::SearchText;
-use atm_common::{
-    Actor, BranchName, Collection, KindCounts, ProjectRecord, Result, SprintId, Task, TaskId,
-    Vocabulary,
-};
+use crate::interface::{Dao, Store};
+use crate::record_query::{Field, FieldValue, Page, Query};
+use crate::task_store::TaskStore;
 
-use crate::change_set::ChangeSet;
-use crate::interface::{
-    ArchiveSupport, Problems, Store, StoredData, StoredSize, TaskBranchSupport,
-};
-use crate::page_query::{TaskIdPage, TaskPageQuery};
-use crate::stamp::StoreStamp;
-use crate::subscription::{OnChange, Subscription};
-use crate::working::collection_record;
-
-/// A store its views share: the one store of a project's items.
-pub struct SharedStore {
-    store: RefCell<Box<dyn Store>>,
-}
-
-impl SharedStore {
-    /// `store`, to be shared by its views.
-    #[must_use]
-    pub fn new(store: Box<dyn Store>) -> Rc<Self> {
-        Rc::new(Self {
-            store: RefCell::new(store),
-        })
-    }
-
-    /// The view of `collection`'s items of this store.
-    #[must_use]
-    pub fn filtered_view(self: &Rc<Self>, collection: Collection) -> StoreView {
-        StoreView {
-            working_copy: self.store().working_copy().map(Path::to_path_buf),
-            shared: Rc::clone(self),
-            collection,
-            snapshot: OnceCell::new(),
-            settings: OnceCell::new(),
-            archive: OnceCell::new(),
-        }
-    }
-
-    /// The store itself, unfiltered: every item as stored.
-    #[must_use]
-    pub fn store(&self) -> Ref<'_, Box<dyn Store>> {
-        self.store.borrow()
-    }
-}
-
-/// One collection's items of a shared store, as a store of their own (ADR-020).
-pub struct StoreView {
-    shared: Rc<SharedStore>,
+#[derive(Clone, Copy)]
+pub struct StoreView<'a> {
+    store: &'a TaskStore,
     collection: Collection,
-    working_copy: Option<PathBuf>,
-    snapshot: OnceCell<Result<ProjectRecord>>,
-    settings: OnceCell<Result<ViewSettings>>,
-    archive: OnceCell<Result<Vec<Task>>>,
 }
 
-struct ViewSettings {
-    record: ProjectRecord,
-    vocabulary: Vocabulary,
-}
+impl<'a> StoreView<'a> {
+    #[must_use]
+    pub fn new(store: &'a TaskStore, collection: Collection) -> Self {
+        Self { store, collection }
+    }
 
-impl StoreView {
-    /// The collection it shows.
     #[must_use]
     pub fn collection(&self) -> Collection {
         self.collection
     }
 
-    /// The store it is a view of.
     #[must_use]
-    pub fn shared(&self) -> &Rc<SharedStore> {
-        &self.shared
+    pub fn store(&self) -> &'a dyn Store {
+        self.store.store()
     }
 
-    /// It reads the store again on next use: after a write through another view of the same store.
-    pub fn refresh(&mut self) {
-        self.snapshot = OnceCell::new();
-        self.settings = OnceCell::new();
-        self.archive = OnceCell::new();
+    /// # Errors
+    /// When the task data can't be opened.
+    pub fn task_dao(&self) -> Result<impl Dao<Task, Id = TaskId> + 'a> {
+        Ok(CollectionTaskDao {
+            dao: self.store.task_dao()?,
+            collection: self.collection,
+        })
     }
 
-    fn base(&self) -> Ref<'_, Box<dyn Store>> {
-        self.shared.store.borrow()
-    }
-
-    fn snapshot(&self) -> Result<&ProjectRecord> {
-        self.snapshot
-            .get_or_init(|| Ok(collection_record(self.base().record()?, self.collection)))
-            .as_ref()
-            .map_err(Clone::clone)
-    }
-
-    fn archived(&self) -> Result<&[Task]> {
-        self.archive
-            .get_or_init(|| {
-                Ok(self
-                    .base()
-                    .list_archived()?
-                    .into_iter()
-                    .filter(|task| task.collection() == self.collection)
-                    .cloned()
-                    .collect())
-            })
-            .as_deref()
-            .map_err(Clone::clone)
-    }
-
-    fn own(&self, tasks: Vec<Task>) -> Vec<Task> {
-        tasks
-            .into_iter()
-            .filter(|task| task.collection() == self.collection)
-            .collect()
-    }
-
-    fn holds(&self, id: &TaskId) -> bool {
-        self.read_tasks(std::slice::from_ref(id))
-            .is_ok_and(|tasks| !tasks.is_empty())
-    }
-
-    fn settings(&self) -> Result<&ViewSettings> {
-        self.settings
-            .get_or_init(|| {
-                let base = self.base();
-                let record = collection_record(&base.settings_record()?, self.collection);
-                let vocabulary = if self.collection == Collection::Tasks {
-                    base.vocabulary()?.clone()
-                } else {
-                    Vocabulary::of_record(&record)?
-                };
-                Ok(ViewSettings { record, vocabulary })
-            })
-            .as_ref()
-            .map_err(Clone::clone)
+    /// # Errors
+    /// When the task data can't be opened.
+    pub fn project_dao(&self) -> Result<impl Dao<Project, Id = ProjectUid> + 'a> {
+        self.store.project_dao()
     }
 }
 
-impl Store for StoreView {
-    fn vocabulary(&self) -> Result<&Vocabulary> {
-        Ok(&self.settings()?.vocabulary)
+struct CollectionTaskDao<D> {
+    dao: D,
+    collection: Collection,
+}
+
+impl<D: Dao<Task>> Dao<Task> for CollectionTaskDao<D> {
+    type Id = D::Id;
+    type Position = D::Position;
+
+    fn create(&mut self, record: &Task) -> Result<Task> {
+        self.dao.create(record)
     }
 
-    fn list_tasks(&self) -> Result<Vec<&Task>> {
-        Ok(self.snapshot()?.tasks().iter().collect())
+    fn read(&self, id: &Self::Id) -> Result<Option<Task>> {
+        self.dao.read(id)
     }
 
-    fn get_task(&self, id: &TaskId) -> Result<Option<&Task>> {
-        Ok(self.snapshot()?.task(id))
+    fn update(&mut self, record: &Task) -> Result<Task> {
+        self.dao.update(record)
     }
 
-    fn get_archived_task(&self, id: &TaskId) -> Result<Option<&Task>> {
-        Ok(self
-            .archived()?
-            .iter()
-            .rev()
-            .find(|task| task.id() == Some(id)))
+    fn delete(&mut self, id: &Self::Id) -> Result<()> {
+        self.dao.delete(id)
     }
 
-    fn list_archived(&self) -> Result<Vec<&Task>> {
-        Ok(self.archived()?.iter().collect())
-    }
-
-    fn archive_record(&self) -> Result<ProjectRecord> {
-        let tasks = self.archived()?.to_vec();
-        Ok(self.base().archive_record()?.with_tasks(tasks))
-    }
-
-    fn working_copy(&self) -> Option<&Path> {
-        self.working_copy.as_deref()
-    }
-
-    fn here(&self) -> crate::working::WorkLocation {
-        self.base().here()
-    }
-
-    fn record(&self) -> Result<&ProjectRecord> {
-        self.snapshot()
-    }
-
-    fn stored_size(&self) -> StoredSize {
-        self.base().stored_size()
-    }
-
-    fn write_changes(&mut self, changes: &mut dyn FnMut() -> Result<ChangeSet>) -> Result<()> {
-        let done = self.shared.store.borrow_mut().write_changes(changes);
-        self.refresh();
-        done
-    }
-
-    fn exists(&self) -> bool {
-        self.base().exists()
-    }
-
-    fn create(&mut self, record: &ProjectRecord) -> Result<()> {
-        let done = self.shared.store.borrow_mut().create(record);
-        self.refresh();
-        done
-    }
-
-    fn raw(&self) -> Result<StoredData> {
-        self.base().raw()
-    }
-
-    fn problems(&self) -> Result<Problems> {
-        let mut problems = self.base().problems()?;
-        problems
-            .tasks
-            .retain(|id, _| TaskId::parse(id).map_or(true, |id| self.holds(&id)));
-        Ok(problems)
-    }
-
-    fn branch(&self) -> Option<BranchName> {
-        self.base().branch()
-    }
-
-    fn task_branches(&self) -> TaskBranchSupport {
-        self.base().task_branches()
-    }
-
-    fn archive_support(&self) -> ArchiveSupport {
-        self.base().archive_support()
-    }
-
-    fn status_ids(&self) -> crate::StatusIdSupport {
-        self.base().status_ids()
-    }
-
-    fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
-        self.base().sync()
-    }
-
-    fn data_files(&self) -> Vec<String> {
-        self.base().data_files()
-    }
-
-    fn config_problems(&self) -> Vec<String> {
-        self.base().config_problems()
-    }
-
-    fn ready_tasks(&self) -> Option<Result<Vec<TaskId>>> {
-        let ready = self.base().ready_tasks()?;
-        Some(ready.map(|ids| ids.into_iter().filter(|id| self.holds(id)).collect()))
-    }
-
-    fn search(&self, text: &SearchText) -> Result<Vec<TaskId>> {
-        let found = self.base().search(text)?;
-        let own: std::collections::HashSet<TaskId> = self
-            .read_tasks(&found)?
-            .into_iter()
-            .filter_map(|t| t.id().cloned())
-            .collect();
-        Ok(found.into_iter().filter(|id| own.contains(id)).collect())
-    }
-
-    fn task_page(&self, query: &TaskPageQuery) -> Option<Result<TaskIdPage>> {
-        self.base().task_page(&TaskPageQuery {
-            collection: self.collection,
-            ..query.clone()
-        })
-    }
-
-    fn settings_record(&self) -> Result<ProjectRecord> {
-        Ok(self.settings()?.record.clone())
-    }
-
-    fn read_tasks(&self, ids: &[TaskId]) -> Result<Vec<Task>> {
-        Ok(self.own(self.base().read_tasks(ids)?))
-    }
-
-    fn tasks_naming(&self, id: &TaskId) -> Result<Vec<Task>> {
-        Ok(self.own(self.base().tasks_naming(id)?))
-    }
-
-    fn tasks_numbered(&self, number: u64) -> Result<Vec<Task>> {
-        Ok(self.own(self.base().tasks_numbered(number)?))
-    }
-
-    fn tasks_holding(&self, value: &crate::HeldValue) -> Result<Vec<Task>> {
-        Ok(self.own(self.base().tasks_holding(value)?))
-    }
-
-    fn highest_numbered(&self) -> Result<Vec<Task>> {
-        Ok(self.own(self.base().highest_numbered()?))
-    }
-
-    fn write_as(&mut self, author: &Actor) {
-        self.shared.store.borrow_mut().write_as(author);
-    }
-
-    fn sprint_counts(&self) -> Option<Result<BTreeMap<SprintId, KindCounts>>> {
-        if !self
-            .collection
-            .policy()
-            .has(atm_common::collection::Feature::Sprints)
-        {
-            return None;
-        }
-        self.base().sprint_counts()
-    }
-
-    fn sync_status(&self) -> Option<Result<atm_common::sync_status::SyncStatus>> {
-        self.base().sync_status()
-    }
-
-    fn clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
-        let clashes = self.base().clashes()?;
-        Ok(clashes
-            .into_iter()
-            .filter(|c| self.holds(&c.task))
-            .collect())
-    }
-
-    fn task_history(
+    fn list(
         &self,
-        id: &atm_common::TaskId,
-        limit: std::num::NonZeroU32,
-    ) -> Option<Result<atm_common::revision_history::TaskRevisions>> {
-        let history = self.base().task_history(id, limit)?;
-        Some(if self.holds(id) {
-            history
-        } else {
-            Err(atm_common::Error::NotFound(format!("no task {id}")))
-        })
-    }
-
-    fn settle(
-        &mut self,
-        clash: &atm_common::clash::ClashId,
-        value: Option<&atm_common::clash::ClashValue>,
-    ) -> Result<()> {
-        let done = self.shared.store.borrow_mut().settle(clash, value);
-        self.refresh();
-        done
-    }
-
-    fn stamp(&self) -> StoreStamp {
-        self.base().stamp()
-    }
-
-    fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
-        self.base().subscribe(on_change)
-    }
-
-    fn copy_tasks(&self, folder: &str) -> Vec<Task> {
-        self.base()
-            .copy_tasks(folder)
-            .into_iter()
-            .filter(|task| task.collection() == self.collection)
-            .collect()
-    }
-
-    fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>> {
-        let copy = self.base().copy_store(folder)?;
-        Ok(Box::new(
-            SharedStore::new(copy).filtered_view(self.collection),
-        ))
+        query: &Query,
+        after: Option<&Self::Position>,
+    ) -> Result<Page<Task, Self::Position>> {
+        let in_collection = query.clone().eq(
+            Field::named("collection"),
+            FieldValue::Text(self.collection.name().to_owned()),
+        );
+        self.dao.list(&in_collection, after)
     }
 }
 

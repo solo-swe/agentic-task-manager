@@ -7,11 +7,13 @@ use atm_common::revision_history::TaskRevisions;
 use atm_common::search::SearchText;
 use atm_common::sync_status::SyncStatus;
 use atm_common::{
-    Actor, KindCounts, MalformedValue, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary,
+    Actor, KindCounts, MalformedValue, Project, ProjectRecord, ProjectUid, Result, SprintId, Task,
+    TaskId, Vocabulary,
 };
 
 use crate::change_set::ChangeSet;
 use crate::page_query::{TaskIdPage, TaskPageQuery};
+use crate::record_query::{Page, Query};
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
 use crate::working::WorkLocation;
@@ -24,17 +26,25 @@ pub trait Store {
     /// When the task data can't be read, or its vocabularies can't work.
     fn vocabulary(&self) -> Result<&Vocabulary>;
 
-    /// The working tasks, in their order.
+    /// Where the project's tasks are kept, each read, written and listed on its own.
     ///
     /// # Errors
-    /// When the task data can't be read.
-    fn list_tasks(&self) -> Result<Vec<&Task>>;
+    /// When the task data can't be opened.
+    fn task_dao(&self) -> Result<impl Dao<Task, Id = TaskId> + '_>
+    where
+        Self: Sized;
+
+    /// # Errors
+    /// When the task data can't be opened.
+    fn project_dao(&self) -> Result<impl Dao<Project, Id = ProjectUid> + '_>
+    where
+        Self: Sized;
 
     /// The working task with this ID, if there is one.
     ///
     /// # Errors
     /// When the task data can't be read.
-    fn get_task(&self, id: &TaskId) -> Result<Option<&Task>>;
+    fn get_task(&self, id: &TaskId) -> Result<Option<Task>>;
 
     /// The archived task with this ID, if there is one.
     ///
@@ -55,7 +65,7 @@ pub trait Store {
     /// When the archive exists but can't be read.
     fn archive_record(&self) -> Result<ProjectRecord> {
         Ok(ProjectRecord::of(
-            atm_common::ProjectInfo::default(),
+            atm_common::Project::default(),
             self.list_archived()?.into_iter().cloned().collect(),
         ))
     }
@@ -74,11 +84,11 @@ pub trait Store {
         }
     }
 
-    /// The project's record: its settings and its working tasks.
+    /// The project's own settings (its project entry), with no tasks.
     ///
     /// # Errors
     /// When the task data can't be read.
-    fn record(&self) -> Result<&ProjectRecord>;
+    fn project_record(&self) -> Result<ProjectRecord>;
 
     /// How much room the task data takes where this store keeps it: what the archive hint weighs and the reports
     /// show. Each store measures its own storage; one that keeps nothing measurable answers none.
@@ -102,18 +112,9 @@ pub trait Store {
     /// When it has some already, or it can't be written.
     fn create(&mut self, record: &ProjectRecord) -> Result<()>;
 
-    /// The task data as stored, unchecked (nothing left out, its vocabularies as they are), for `atm doctor` to
-    /// report on.
-    ///
-    /// # Errors
-    /// When there is no task data at all.
-    fn raw(&self) -> Result<StoredData> {
-        Ok(StoredData {
-            record: Some(self.record()?.clone()),
-            archive: self.list_archived()?.into_iter().cloned().collect(),
-            archive_error: None,
-            malformed: Vec::new(),
-        })
+    /// What is wrong with the storage itself, in `atm doctor`'s words; atm's own checks of the data are atm's.
+    fn doctor(&self) -> StorageReport {
+        StorageReport::default()
     }
 
     /// What a tolerant read found wrong with the task data (T-377); nothing for a strict one.
@@ -183,14 +184,7 @@ pub trait Store {
     ///
     /// # Errors
     /// When the store can't be read.
-    fn search(&self, text: &SearchText) -> Result<Vec<TaskId>> {
-        Ok(self
-            .list_tasks()?
-            .into_iter()
-            .filter(|t| text.finds(t))
-            .filter_map(|t| t.id().cloned())
-            .collect())
-    }
+    fn search(&self, text: &SearchText) -> Result<Vec<TaskId>>;
 
     /// A page of its working tasks from its index (ATM-1252), when it keeps one that answers `query` as atm-lib would
     /// in memory: the filters, the order and the cut. None when it keeps no such index, or when one of the query's
@@ -207,66 +201,38 @@ pub trait Store {
     ///
     /// # Errors
     /// When the store can't be read.
-    fn settings_record(&self) -> Result<ProjectRecord> {
-        Ok(self.record()?.with_tasks(Vec::new()))
-    }
+    fn settings_record(&self) -> Result<ProjectRecord>;
 
     /// Its working tasks with these IDs, those it holds, in its order.
     ///
     /// # Errors
     /// When the store can't be read.
-    fn read_tasks(&self, ids: &[TaskId]) -> Result<Vec<Task>> {
-        let ids: std::collections::HashSet<&TaskId> = ids.iter().collect();
-        Ok(kept(self.list_tasks()?, |t| {
-            t.id().is_some_and(|id| ids.contains(id))
-        }))
-    }
+    fn read_tasks(&self, ids: &[TaskId]) -> Result<Vec<Task>>;
 
-    /// Its working tasks that name task `id` as a dependency, a related task, the one they duplicate or one they were
-    /// made from (in its order): `id`'s backlinks.
+    /// Its working tasks that name any of the tasks `ids` as a dependency, a related task, the one they duplicate or one
+    /// they were made from (in its order, each once): their backlinks.
     ///
     /// # Errors
     /// When the store can't be read.
-    fn tasks_naming(&self, id: &TaskId) -> Result<Vec<Task>> {
-        Ok(kept(self.list_tasks()?, |t| names_task(t, id)))
-    }
+    fn tasks_naming(&self, ids: &[TaskId]) -> Result<Vec<Task>>;
 
     /// Its working tasks with this number (`ATM-527`'s 527), for resolving a key.
     ///
     /// # Errors
     /// When the store can't be read.
-    fn tasks_numbered(&self, number: u64) -> Result<Vec<Task>> {
-        Ok(kept(self.list_tasks()?, |t| t.number() == Some(number)))
-    }
+    fn tasks_numbered(&self, number: u64) -> Result<Vec<Task>>;
 
     /// Its working tasks that hold `value` (their own, as written), for a change to every holder of a value (a rename).
     ///
     /// # Errors
     /// When the store can't be read.
-    fn tasks_holding(&self, value: &HeldValue) -> Result<Vec<Task>> {
-        Ok(kept(self.list_tasks()?, |t| value.held_by(t)))
-    }
+    fn tasks_holding(&self, value: &HeldValue) -> Result<Vec<Task>>;
 
     /// The working task with the highest number in each collection, for the next number.
     ///
     /// # Errors
     /// When the store can't be read.
-    fn highest_numbered(&self) -> Result<Vec<Task>> {
-        let tasks = self.list_tasks()?;
-        let highest = |collection| {
-            tasks
-                .iter()
-                .filter(|t| t.number().is_some() && t.collection() == collection)
-                .max_by_key(|t| t.number())
-                .map(|t| (*t).clone())
-        };
-        Ok(
-            [atm_common::Collection::Tasks, atm_common::Collection::Inbox]
-                .into_iter()
-                .filter_map(highest)
-                .collect(),
-        )
-    }
+    fn highest_numbered(&self) -> Result<Vec<Task>>;
 
     /// Its writes from now on are by `author`, for a store that records who wrote each change in its history
     /// (ADR-017 §2). A store that doesn't keeps who did what in the data alone (`updated_by`), and ignores it.
@@ -342,11 +308,51 @@ pub trait Store {
     ///
     /// # Errors
     /// For a store without working copies, or a copy whose task folder fails its checks.
-    fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>>;
+    fn copy_store(&self, folder: &str) -> Result<crate::task_store::TaskStore>;
 }
 
-fn kept(tasks: Vec<&Task>, keep: impl Fn(&Task) -> bool) -> Vec<Task> {
-    tasks.into_iter().filter(|t| keep(t)).cloned().collect()
+/// Where a store keeps one kind of record `T` (a task, a sprint, a release, a status, the project): each record read,
+/// written and listed on its own.
+pub trait Dao<T> {
+    /// What names one record of `T`.
+    type Id;
+    type Position;
+
+    /// Keep `record`, which the store holds none like yet: the record as kept, with what the store wrote into it (its
+    /// ID, its timestamps).
+    ///
+    /// # Errors
+    /// When a record with its ID is kept already, or it can't be written.
+    fn create(&mut self, record: &T) -> Result<T>;
+
+    /// The record `id` names, if the store keeps one.
+    ///
+    /// # Errors
+    /// When it can't be read.
+    fn read(&self, id: &Self::Id) -> Result<Option<T>>;
+
+    /// Keep `record` in place of the one with its ID: the record as kept, with what the store wrote into it (its
+    /// timestamps).
+    ///
+    /// # Errors
+    /// When the store keeps none with its ID, or it can't be written.
+    fn update(&mut self, record: &T) -> Result<T>;
+
+    /// Keep the record `id` names no more.
+    ///
+    /// # Errors
+    /// When the store keeps none, or it can't be written.
+    fn delete(&mut self, id: &Self::Id) -> Result<()>;
+
+    /// The records `query` matches, in its order, from `after` on.
+    ///
+    /// # Errors
+    /// When the store can't be read, or `after` isn't one of its positions.
+    fn list(
+        &self,
+        query: &Query,
+        after: Option<&Self::Position>,
+    ) -> Result<Page<T, Self::Position>>;
 }
 
 /// Whether `task` names task `id` as a dependency, a related task, the one it duplicates or one it was made from.
@@ -438,18 +444,10 @@ pub enum TaskBranchSupport {
     SharedOnly(&'static str),
 }
 
-/// The task data as stored ([`Store::raw`]).
-#[derive(Debug, Clone, PartialEq)]
-pub struct StoredData {
-    /// The project's record as stored, read leniently (a value of the wrong type kept as it is); none when it isn't
-    /// task data (an object with a `tasks` list).
-    pub record: Option<ProjectRecord>,
-    /// The archived tasks (empty when the archive can't be read).
-    pub archive: Vec<Task>,
-    /// Why the archive can't be read, if it can't.
-    pub archive_error: Option<String>,
-    /// The values the store holds that atm couldn't read (read as absent, kept as they are): none for a store that
-    /// holds nothing atm can't read.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StorageReport {
+    pub errors: Vec<String>,
+    pub warnings: Vec<String>,
     pub malformed: Vec<MalformedValue>,
 }
 

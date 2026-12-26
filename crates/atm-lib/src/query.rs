@@ -1024,28 +1024,25 @@ fn lazy_page(
     let Some(page) = store_page(project, filters, Some(vocab))? else {
         return Ok(None);
     };
+    let paging = atm_common::timings::phase("list: the page's tasks");
     let page_tasks = store.read_tasks(&page.ids)?;
-    let matching: Vec<&Task> = page
-        .ids
+    let by_id: HashMap<&TaskId, &Task> = page_tasks
         .iter()
-        .filter_map(|id| page_tasks.iter().find(|t| t.id() == Some(id)))
+        .filter_map(|t| Some((t.id()?, t)))
         .collect();
-    let mut wanted: Vec<TaskId> = Vec::new();
-    for id in matching.iter().flat_map(|t| named_ids(t)) {
-        if !wanted.contains(id) {
-            wanted.push(id.clone());
-        }
-    }
+    let matching: Vec<&Task> = page.ids.iter().filter_map(|id| by_id.get(id).copied()).collect();
+    let mut seen: HashSet<&TaskId> = HashSet::new();
+    let wanted: Vec<TaskId> = matching
+        .iter()
+        .flat_map(|t| named_ids(t))
+        .filter(|id| seen.insert(id))
+        .cloned()
+        .collect();
     let named = store.read_tasks(&wanted)?;
-    let mut naming: HashMap<TaskId, Vec<Task>> = HashMap::new();
-    for id in matching.iter().filter_map(|t| t.id()) {
-        naming.insert(id.clone(), store.tasks_naming(id)?);
-    }
-    let known: Vec<&Task> = page_tasks
-        .iter()
-        .chain(&named)
-        .chain(naming.values().flatten())
-        .collect();
+    let naming = store.tasks_naming(&page.ids)?;
+    let known: Vec<&Task> = page_tasks.iter().chain(&named).chain(&naming).collect();
+    let namers: Vec<&Task> = naming.iter().collect();
+    let links = crate::tasks::Backlinks::of(&namers);
     let mut context = PageContext::of(
         project,
         filters,
@@ -1053,12 +1050,15 @@ fn lazy_page(
         &settings,
         LinkTargets::of(store, &settings, vocab, &known),
     )?;
+    drop(paging);
     if detail == ViewDetail::Full {
+        let _placing = atm_common::timings::phase("list: where their commits are");
         context.locations = crate::commit_location::commit_locations(project, &matching);
     }
     let archived = |id: &TaskId| archived_task(store, id);
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
+    let _viewing = atm_common::timings::phase("list: each task's view");
     let mut views = Vec::with_capacity(matching.len());
     for t in matching {
         let todo = t.kind(vocab) == Some(Kind::Todo);
@@ -1070,12 +1070,6 @@ fn lazy_page(
         } else {
             Vec::new()
         };
-        let namers: Vec<&Task> = t
-            .id()
-            .and_then(|id| naming.get(id))
-            .map(|n| n.iter().collect())
-            .unwrap_or_default();
-        let links = crate::tasks::Backlinks::of(&namers);
         let facts = TaskFacts {
             ready: todo && waiting_for.is_empty(),
             place: crate::sprints::task_sprint(vocab, t),
@@ -1328,7 +1322,7 @@ fn linked_tasks(store: &dyn atm_db::Store, task: &Task, task_id: &TaskId) -> Res
         })
         .collect();
     let mut tasks = store.read_tasks(&dependencies)?;
-    for t in store.tasks_naming(task_id)? {
+    for t in store.tasks_naming(std::slice::from_ref(task_id))? {
         if !tasks.iter().any(|held| held.id() == t.id()) {
             tasks.push(t);
         }

@@ -2,9 +2,9 @@ use serde_json::{Value, json};
 
 use super::super::test_support::{meta_of, record, with_meta};
 use super::GIVEN_SETTINGS;
-use crate::ProjectInfo;
+use crate::Project;
 
-fn given(settings: Value) -> ProjectInfo {
+fn given(settings: Value) -> Project {
     assert!(settings.is_object(), "not an object: {settings}");
     serde_json::from_value(settings).unwrap()
 }
@@ -37,8 +37,8 @@ fn a_setting_outside_the_files_own_is_refused_only_when_it_would_change() {
     }));
     assert_eq!(
         project.settings_not_given(&file),
-        ["format", "sprints"],
-        "the key it already has, and what it has the same, is left as it is; what atm doesn't know isn't read"
+        ["format"],
+        "the key it already has, and what it has the same, is left as it is; what isn't a project setting isn't read"
     );
     assert_eq!(
         project.settings_not_given(&given(json!({"project": "Other", "labels": ["ux"]}))),
@@ -69,7 +69,7 @@ fn the_files_own_settings_are_set_and_the_others_left_alone() {
         json!({"key": "ATM", "project": "Atlas", "labels": ["api"], "description": "Maps", "repository_type": "git"})
     );
     let mut bare = record(json!({"tasks": []}));
-    assert_eq!(bare.set_given(&ProjectInfo::default()), [""; 0]);
+    assert_eq!(bare.set_given(&Project::default()), [""; 0]);
     assert_eq!(
         serde_json::to_value(&bare).unwrap(),
         json!({"tasks": []}),
@@ -98,7 +98,7 @@ fn a_new_project_is_made_today_with_the_settings_given_then_its_key_and_task_num
         json!({"created": "2025-01-02", "key": "APP", "format": 2, "next_number": 1})
     );
     assert_eq!(
-        super::ProjectRecord::new_project(&ProjectInfo::default(), now)
+        super::ProjectRecord::new_project(&Project::default(), now)
             .key()
             .unwrap()
             .as_str(),
@@ -109,7 +109,7 @@ fn a_new_project_is_made_today_with_the_settings_given_then_its_key_and_task_num
 #[test]
 fn settings_are_named_given_no_id_and_a_review_mode_unless_they_name_one() {
     assert_eq!(
-        serde_json::to_value(ProjectInfo::named("Atlas")).unwrap(),
+        serde_json::to_value(Project::named("Atlas")).unwrap(),
         json!({"project": "Atlas"})
     );
     let file = given(json!({"id": "abcd1234", "project": "Atlas"}));

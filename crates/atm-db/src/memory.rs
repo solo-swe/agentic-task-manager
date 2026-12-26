@@ -2,19 +2,20 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use atm_common::inbox::Inbox;
-use atm_common::{ProjectInfo, ProjectRecord, Result, Revision, Task, TaskId, Vocabulary};
+use atm_common::{ProjectRecord, Result, Revision, Task, TaskId, Vocabulary};
 use serde_json::{Map, Value};
 
-use crate::interface::Store;
 use crate::stamp::{CopyStamp, StoreStamp};
 
+mod dao;
 mod local;
 mod shared;
 
 use crate::subscription::{OnChange, Subscription};
 use crate::working::{ChangeData, WorkLocation, WorkingCopy};
+pub use dao::{MemoryProjectDao, MemoryTaskDao};
 pub use local::MemoryLocalRecord;
-pub use shared::SharedMemoryStore;
+pub use shared::{MemoryStoreOpening, SharedMemoryStore};
 
 /// Task data held in memory.
 #[derive(Debug, Clone)]
@@ -125,11 +126,12 @@ impl MemoryStore {
     /// # Errors
     /// When `meta`'s vocabularies can't work.
     pub fn new(tasks: Vec<Task>, archive: Vec<Task>, meta: &Map<String, Value>) -> Result<Self> {
-        let info: ProjectInfo = serde_json::from_value(Value::Object(meta.clone()))
-            .map_err(|e| atm_common::Error::failed(e.to_string()))?;
+        let settings: ProjectRecord =
+            serde_json::from_value(serde_json::json!({ "meta": Value::Object(meta.clone()) }))
+                .map_err(|e| atm_common::Error::failed(e.to_string()))?;
         Ok(Self {
-            vocabulary: Vocabulary::of_info(&info)?,
-            record: ProjectRecord::of(info, tasks),
+            vocabulary: Vocabulary::of_record(&settings)?,
+            record: settings.with_tasks(tasks),
             archive,
             listeners: Listeners::default(),
             here: WorkLocation {
@@ -345,7 +347,7 @@ impl MemoryStore {
     }
 
     fn apply(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
-        let archive = ProjectRecord::of(atm_common::ProjectInfo::default(), self.archive.clone());
+        let archive = ProjectRecord::of(atm_common::Project::default(), self.archive.clone());
         let mut work = ChangeData::new(
             self.record.clone(),
             self.here.clone(),
@@ -367,19 +369,7 @@ impl MemoryStore {
     }
 }
 
-impl Store for MemoryStore {
-    fn vocabulary(&self) -> Result<&Vocabulary> {
-        Ok(&self.vocabulary)
-    }
-
-    fn list_tasks(&self) -> Result<Vec<&Task>> {
-        Ok(self.tasks().collect())
-    }
-
-    fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
-        Ok(self.tasks().find(|t| t.id() == Some(id)))
-    }
-
+impl MemoryStore {
     fn working_copy(&self) -> Option<&std::path::Path> {
         self.here
             .worktree
@@ -421,32 +411,10 @@ impl Store for MemoryStore {
         Ok(())
     }
 
-    fn get_archived_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
-        Ok(crate::jsongit::files::last_with_id(&self.archive, id))
-    }
-
-    fn list_archived(&self) -> Result<Vec<&Task>> {
-        Ok(self.archive.iter().collect())
-    }
-
-    fn record(&self) -> Result<&ProjectRecord> {
-        Ok(&self.record)
-    }
-
     fn copy_tasks(&self, folder: &str) -> Vec<Task> {
         self.copy_at(folder)
             .map(|s| s.tasks().cloned().collect())
             .unwrap_or_default()
-    }
-
-    fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>> {
-        self.copy_at(folder)
-            .map(|s| Box::new(s.clone()) as Box<dyn Store>)
-            .ok_or_else(|| atm_common::Error::failed(format!("no working copy in {folder}")))
-    }
-
-    fn stored_size(&self) -> crate::interface::StoredSize {
-        crate::interface::StoredSize::default()
     }
 
     fn write_changes(
@@ -454,10 +422,6 @@ impl Store for MemoryStore {
         changes: &mut dyn FnMut() -> Result<crate::ChangeSet>,
     ) -> Result<()> {
         self.apply(&mut |work: &mut ChangeData| changes()?.apply_to_data(work))
-    }
-
-    fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
-        Ok(self.listeners.add(on_change))
     }
 
     fn ready_tasks(&self) -> Option<Result<Vec<atm_common::TaskId>>> {
@@ -482,10 +446,6 @@ impl Store for MemoryStore {
 
     fn sync_status(&self) -> Option<Result<atm_common::sync_status::SyncStatus>> {
         self.derived.sync.clone().map(Ok)
-    }
-
-    fn clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
-        Ok(self.derived.clashes.clone().unwrap_or_default())
     }
 
     fn config_problems(&self) -> Vec<String> {
@@ -558,11 +518,29 @@ impl Store for MemoryStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::change;
+    use crate::interface::Store;
+    use crate::test_support::{change, held_record};
     use serde_json::json;
 
     fn task(v: Value) -> Task {
         serde_json::from_value(v).expect("a task")
+    }
+
+    fn opened(store: MemoryStore) -> MemoryStoreOpening {
+        match SharedMemoryStore::new(store).open() {
+            crate::TaskStore::Memory(opening) => *opening,
+            _ => panic!("the memory store opens as itself"),
+        }
+    }
+
+    fn with_task(mut store: MemoryStore, id: &str) -> MemoryStore {
+        let mut changes = crate::ChangeSet::default();
+        changes.create(task(json!({ "id": id })));
+        let mut once = Some(changes);
+        store
+            .write_changes(&mut || Ok(once.take().expect("one change")))
+            .unwrap();
+        store
     }
 
     fn record(v: Value) -> ProjectRecord {
@@ -587,9 +565,9 @@ mod tests {
                 .collect()
         };
         let id = |s: &str| TaskId::parse(s).unwrap();
-        let store = MemoryStore::new(tasks.clone(), Vec::new(), &Map::new()).unwrap();
+        let store = opened(MemoryStore::new(tasks.clone(), Vec::new(), &Map::new()).unwrap());
         assert_eq!(
-            ids(store.tasks_naming(&id("T-1"))),
+            ids(store.tasks_naming(&[id("T-1")])),
             ["T-2", "T-3", "T-4", "T-5"]
         );
         assert_eq!(ids(store.tasks_numbered(2)), ["T-2", "T-6"]);
@@ -605,15 +583,19 @@ mod tests {
 
     #[test]
     fn a_memory_store_has_no_stored_size() {
-        let store =
-            MemoryStore::new(vec![task(json!({"id": "T-2"}))], Vec::new(), &Map::new()).unwrap();
+        let store = opened(
+            MemoryStore::new(vec![task(json!({"id": "T-2"}))], Vec::new(), &Map::new()).unwrap(),
+        );
         assert_eq!(store.stored_size(), crate::interface::StoredSize::default());
     }
 
     #[test]
     fn each_parts_revision_moves_with_its_own_writes_only() {
-        assert_eq!(MemoryStore::without_data().stamp(), StoreStamp::default());
-        let mut store = MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
+        assert_eq!(
+            opened(MemoryStore::without_data()).stamp(),
+            StoreStamp::default()
+        );
+        let mut store = opened(MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap());
         let at = |n| Some(Revision::counted(n));
         let first = store.stamp();
         assert_eq!(
@@ -626,7 +608,7 @@ mod tests {
             (at(0), at(0), None, None)
         );
         assert!(first.has_tasks() && first.head.is_none() && first.copies.is_empty());
-        let stored = atm_common::json_text::to_json(store.record().unwrap());
+        let stored = atm_common::json_text::to_json(&held_record(&store));
         assert_eq!(first.size, atm_common::ByteCount::of_text(&stored));
         change(&mut store, &mut |_| Ok(())).unwrap();
         assert_eq!(
@@ -642,7 +624,7 @@ mod tests {
         let added = store.stamp();
         assert_eq!((added.tasks, added.claims), (at(1), None));
         assert!(added.size > first.size);
-        let mut created = MemoryStore::without_data();
+        let mut created = opened(MemoryStore::without_data());
         created.create(&record(json!({"tasks": []}))).unwrap();
         assert_eq!(
             created.stamp().tasks,
@@ -654,15 +636,12 @@ mod tests {
     #[test]
     fn each_working_copy_is_stamped_by_its_own_task_writes() {
         let empty = || MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
-        let mut other = empty();
-        change(&mut other, &mut |work| {
-            work.tasks().push(task(json!({"id": "T-2"})));
-            Ok(())
-        })
-        .unwrap();
-        let main = empty()
-            .with_here("/repo", "main")
-            .with_copy("/wt/a", Some("agent-a"), other);
+        let other = with_task(empty(), "T-2");
+        let main = opened(empty().with_here("/repo", "main").with_copy(
+            "/wt/a",
+            Some("agent-a"),
+            other,
+        ));
         let copies: Vec<(String, Option<Revision>)> = main
             .stamp()
             .copies
@@ -680,26 +659,26 @@ mod tests {
 
     #[test]
     fn a_change_is_made_in_the_working_copy_the_store_was_given() {
-        let here = |store: &mut MemoryStore| {
+        let here = |store: MemoryStore| {
+            let mut store = opened(store);
             let mut seen = None;
-            change(store, &mut |work| {
+            change(&mut store, &mut |work| {
                 seen = Some(work.here().clone());
                 Ok(())
             })
             .unwrap();
             seen.unwrap()
         };
-        let mut none = MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
+        let none = || MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
         assert_eq!(
-            here(&mut none),
+            here(none()),
             WorkLocation {
                 worktree: None,
                 branch: None
             }
         );
-        let mut linked = none.with_here("/wt/agent-2", "agent-2");
         assert_eq!(
-            here(&mut linked),
+            here(none().with_here("/wt/agent-2", "agent-2")),
             WorkLocation {
                 worktree: Some(atm_common::WorktreePath::parse("/wt/agent-2").unwrap()),
                 branch: Some(atm_common::BranchName::parse("agent-2").unwrap())
@@ -708,34 +687,8 @@ mod tests {
     }
 
     #[test]
-    fn a_memory_store_tells_its_writes_to_its_subscriptions() {
-        let mut store = MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
-        let (on_change, received) = crate::test_support::told();
-        let subscription = store.subscribe(on_change).unwrap();
-        let mut clone = store.clone();
-        change(&mut clone, &mut |_| Ok(())).unwrap();
-        assert!(received.try_recv().is_err(), "a clone is another store");
-        let _ = change(&mut store, &mut |_| Err(atm_common::Error::failed("no")));
-        assert!(received.try_recv().is_err(), "nothing written");
-        change(&mut store, &mut |work| {
-            work.tasks().push(task(json!({"id": "T-1"})));
-            Ok(())
-        })
-        .unwrap();
-        assert!(received.try_recv().is_ok(), "told, on the writer's thread");
-        drop(subscription);
-        change(&mut store, &mut |_| Ok(())).unwrap();
-        assert!(received.try_recv().is_err(), "nothing once dropped");
-        let (on_change, _received) = crate::test_support::told();
-        let outliving = store.subscribe(on_change).unwrap();
-        assert!(format!("{store:?}").contains("Listeners(1)"), "{store:?}");
-        drop(store);
-        drop(outliving);
-    }
-
-    #[test]
     fn a_store_without_data_is_created_once_with_its_first_data() {
-        let mut store = MemoryStore::without_data();
+        let mut store = opened(MemoryStore::without_data());
         assert!(!store.exists());
         let (on_change, received) = crate::test_support::told();
         let _subscription = store.subscribe(on_change).unwrap();
@@ -749,7 +702,7 @@ mod tests {
             json!({"meta": {"project": "x", "default_priority": "P1"}, "tasks": [{"id": "T-1"}]});
         store.create(&record(first.clone())).unwrap();
         assert!(store.exists() && received.try_recv().is_ok());
-        assert_eq!(json!(store.record().unwrap()), first);
+        assert_eq!(json!(held_record(&store)), first);
         let first = record(first);
         assert_eq!(store.vocabulary().unwrap().default_priority, "P1");
         assert_eq!(
@@ -772,11 +725,12 @@ mod tests {
         );
         let other =
             MemoryStore::new(vec![task(json!({"id": "T-2"}))], Vec::new(), &Map::new()).unwrap();
-        let main = MemoryStore::new(vec![task(json!({"id": "T-1"}))], Vec::new(), &Map::new())
+        let held = MemoryStore::new(vec![task(json!({"id": "T-1"}))], Vec::new(), &Map::new())
             .unwrap()
             .with_here("/repo", "main")
             .with_copy("/wt/a", Some("agent-a"), other)
             .with_copy("/wt/b", None, empty());
+        let main = held.clone();
         assert_eq!(
             json!(main.working_copies()),
             json!([
@@ -785,12 +739,13 @@ mod tests {
                 {"path": "/wt/b", "branch": null, "main": false},
             ])
         );
+        let main = opened(held);
         assert_eq!(main.copy_tasks("/repo"), [task(json!({"id": "T-1"}))]);
         assert_eq!(main.copy_tasks("/wt/a"), [task(json!({"id": "T-2"}))]);
         assert_eq!(main.copy_tasks("/elsewhere"), Vec::<Task>::new());
         let a = main.copy_store("/wt/a").unwrap();
         let t2 = atm_common::TaskId::parse("T-2").unwrap();
-        assert!(a.get_task(&t2).unwrap().is_some());
+        assert!(a.store().get_task(&t2).unwrap().is_some());
         assert_eq!(
             main.copy_store("/elsewhere").err().unwrap().to_string(),
             "no working copy in /elsewhere"

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{ProjectKey, ProjectUid};
 use crate::json_record::{lenient, lenient_list, lenient_object};
-use crate::{Collection, Component, Instant, Release, Sprint};
+use crate::{Collection, Component, Instant};
 
 mod entries;
 mod workflow;
@@ -19,7 +19,7 @@ pub use workflow::{
 /// The project's settings, as the task file's `meta` has them. An entry of a list that isn't one reads as none: its
 /// type says `null` there.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
-pub struct ProjectInfo {
+pub struct Project {
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -33,6 +33,10 @@ pub struct ProjectInfo {
         skip_serializing_if = "Option::is_none"
     )]
     #[specta(type = String)]
+    #[expect(
+        clippy::struct_field_names,
+        reason = "a setting's field is named as its key in meta"
+    )]
     pub(crate) project: Option<String>,
     #[serde(
         default,
@@ -151,13 +155,6 @@ pub struct ProjectInfo {
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
-    #[specta(type = Vec<LegacyPhase>)]
-    pub(crate) phases: Option<Vec<LegacyPhase>>,
-    #[serde(
-        default,
-        deserialize_with = "lenient_list",
-        skip_serializing_if = "Option::is_none"
-    )]
     #[specta(type = Vec<LabelEntry>)]
     pub(crate) labels: Option<Vec<LabelEntry>>,
     #[serde(
@@ -207,20 +204,6 @@ pub struct ProjectInfo {
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
-    #[specta(type = Vec<Sprint>)]
-    pub(crate) sprints: Option<Vec<Sprint>>,
-    #[serde(
-        default,
-        deserialize_with = "lenient_list",
-        skip_serializing_if = "Option::is_none"
-    )]
-    #[specta(type = Vec<Release>)]
-    pub(crate) releases: Option<Vec<Release>>,
-    #[serde(
-        default,
-        deserialize_with = "lenient_list",
-        skip_serializing_if = "Option::is_none"
-    )]
     #[specta(type = Vec<Component>)]
     pub(crate) components: Option<Vec<Component>>,
     #[serde(
@@ -245,7 +228,7 @@ pub(crate) fn put<T>(slot: &mut Option<T>, value: T) {
 
 macro_rules! by_name {
     ($($field:ident),* $(,)?) => {
-        impl ProjectInfo {
+        impl Project {
             /// The setting `name` goes. Whether the settings had it.
             pub(crate) fn remove(&mut self, name: &str) -> bool {
                 match name {
@@ -299,7 +282,6 @@ by_name!(
     archived,
     archived_at,
     archive,
-    phases,
     labels,
     deleted,
     workflow,
@@ -307,14 +289,12 @@ by_name!(
     types,
     priorities,
     default_priority,
-    sprints,
-    releases,
     components,
     sprint_names,
     review,
 );
 
-impl ProjectInfo {
+impl Project {
     /// Whether the settings say nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -389,34 +369,22 @@ impl ProjectInfo {
         self.labels.iter().flatten()
     }
 
-    /// The phases from before sprints, in the file's order: each entry that is an object.
-    pub fn phases(&self) -> impl Iterator<Item = &LegacyPhase> {
-        self.phases.iter().flatten()
-    }
-
     /// The statuses' entries, in the file's order.
     pub fn status_entries(&self) -> impl Iterator<Item = &TermEntry> {
         self.statuses.iter().flatten()
     }
 
-    /// The sprints' entries, in the file's order.
-    pub fn sprint_entries(&self) -> impl Iterator<Item = &Sprint> {
-        self.sprints.iter().flatten()
-    }
-
-    /// The releases' entries, in the file's order.
-    pub fn release_entries(&self) -> impl Iterator<Item = &Release> {
-        self.releases.iter().flatten()
-    }
-
-    /// The same settings without their statuses, sprints and releases: what a store that keeps each of those on its
-    /// own (the sidedb store's items) keeps as the project's.
     #[must_use]
-    pub fn without_listed(&self) -> Self {
+    pub fn id(&self) -> Option<&ProjectUid> {
+        self.id.as_ref()
+    }
+
+    /// The same settings without their statuses: what a store that keeps each status on its own keeps as the
+    /// project's.
+    #[must_use]
+    pub fn without_statuses(&self) -> Self {
         let mut rest = self.clone();
-        for listed in ["statuses", "sprints", "releases"] {
-            rest.remove(listed);
-        }
+        rest.remove("statuses");
         rest
     }
 }

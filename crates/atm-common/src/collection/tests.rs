@@ -127,7 +127,7 @@ fn a_finished_task_is_edited_only_where_the_window_is_always() {
     }
 }
 
-fn info_of(meta: serde_json::Value) -> crate::ProjectInfo {
+fn info_of(meta: serde_json::Value) -> crate::Project {
     serde_json::from_value(meta).unwrap()
 }
 
@@ -156,7 +156,7 @@ fn a_file_holds_the_collection_its_meta_names_tasks_when_none_or_unreadable() {
 
 #[test]
 fn setting_the_collection_writes_the_inbox_and_leaves_tasks_unsaid() {
-    let inbox = crate::ProjectInfo::default().of_collection(Collection::Inbox);
+    let inbox = crate::Project::default().of_collection(Collection::Inbox);
     assert_eq!(
         serde_json::to_value(&inbox).unwrap(),
         serde_json::json!({"collection": "inbox"})

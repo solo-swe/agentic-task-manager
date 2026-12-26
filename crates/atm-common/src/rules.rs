@@ -269,7 +269,8 @@ mod tests {
 
     fn vocab(meta: Value) -> Vocabulary {
         assert!(meta.is_object(), "not settings: {meta}");
-        Vocabulary::of_info(&serde_json::from_value(meta).unwrap()).unwrap()
+        let document = serde_json::Map::from_iter([("meta".to_owned(), meta)]);
+        Vocabulary::of_record(&serde_json::from_value(Value::Object(document)).unwrap()).unwrap()
     }
 
     fn texts(

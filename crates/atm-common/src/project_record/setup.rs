@@ -1,6 +1,6 @@
 use super::ProjectRecord;
-use crate::project_info::{Creation, put};
-use crate::{Date, Instant, ProjectInfo};
+use crate::project::{Creation, put};
+use crate::{Date, Instant, Project};
 
 /// The settings a setup file may set on a project that has its task data.
 pub const GIVEN_SETTINGS: [&str; 16] = [
@@ -30,8 +30,8 @@ impl ProjectRecord {
     /// # Panics
     /// Never: an instant's date is a day, and a suggested key is a key.
     #[must_use]
-    pub fn new_project(given: &ProjectInfo, now: Instant) -> Self {
-        let mut info = ProjectInfo::default();
+    pub fn new_project(given: &Project, now: Instant) -> Self {
+        let mut info = Project::default();
         let today = Date::parse(&now.date()).expect("an instant's date is a day");
         put(&mut info.created, Creation::Day(today));
         for name in given.names() {
@@ -51,7 +51,7 @@ impl ProjectRecord {
     /// The settings of `given` a setup file may not change here, in its order: each one outside [`GIVEN_SETTINGS`]
     /// that isn't as the project has it (one the project has the same is left as it is, and isn't named).
     #[must_use]
-    pub fn settings_not_given<'a>(&self, given: &'a ProjectInfo) -> Vec<&'a str> {
+    pub fn settings_not_given<'a>(&self, given: &'a Project) -> Vec<&'a str> {
         given
             .names()
             .filter(|name| !GIVEN_SETTINGS.contains(name) && !self.info().same_as(given, name))
@@ -61,7 +61,7 @@ impl ProjectRecord {
     /// Each of [`GIVEN_SETTINGS`] that `given` has is set as it has it; the others are left alone. The settings
     /// set, in `given`'s order. Whether the vocabularies still work is the vocabulary's to check before the record
     /// is written.
-    pub fn set_given(&mut self, given: &ProjectInfo) -> Vec<String> {
+    pub fn set_given(&mut self, given: &Project) -> Vec<String> {
         let names: Vec<&str> = given
             .names()
             .filter(|name| GIVEN_SETTINGS.contains(name))

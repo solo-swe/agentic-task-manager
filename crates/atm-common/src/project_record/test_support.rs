@@ -4,7 +4,11 @@ use super::ProjectRecord;
 
 pub(super) fn with_meta(meta: Value) -> ProjectRecord {
     assert!(meta.is_object(), "not an object: {meta}");
-    ProjectRecord::of(serde_json::from_value(meta).expect("settings"), Vec::new())
+    let document = serde_json::Map::from_iter([
+        ("meta".to_owned(), meta),
+        ("tasks".to_owned(), Value::Array(Vec::new())),
+    ]);
+    serde_json::from_value(Value::Object(document)).expect("settings")
 }
 
 pub(super) fn record(stored: Value) -> ProjectRecord {
@@ -12,5 +16,5 @@ pub(super) fn record(stored: Value) -> ProjectRecord {
 }
 
 pub(super) fn meta_of(record: &ProjectRecord) -> Value {
-    serde_json::to_value(record.info()).expect("settings are JSON")
+    serde_json::to_value(record).expect("a record is JSON")["meta"].clone()
 }

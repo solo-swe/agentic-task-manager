@@ -1,0 +1,120 @@
+use std::cmp::Ordering;
+
+use atm_common::task_page::ListCount;
+use atm_common::{Project, Task};
+use serde_json::Value;
+
+use crate::record_query::{Condition, Direction, FieldTest, FieldValue, OrderKey, Page, Query};
+
+pub fn task_value(task: &Task) -> Value {
+    let mut value = serde_json::to_value(task).unwrap_or_default();
+    if let Value::Object(fields) = &mut value {
+        fields
+            .entry("collection")
+            .or_insert_with(|| Value::String(task.collection().name().to_owned()));
+    }
+    value
+}
+
+pub fn project_value(project: &Project) -> Value {
+    serde_json::to_value(project).unwrap_or_default()
+}
+
+pub fn page_of<'a, T: Clone + 'a>(
+    records: impl IntoIterator<Item = &'a T>,
+    value_of: impl Fn(&T) -> Value,
+    query: &Query,
+    after: Option<&ListCount>,
+) -> Page<T, ListCount> {
+    let mut kept: Vec<(Value, &T)> = records
+        .into_iter()
+        .map(|record| (value_of(record), record))
+        .filter(|(stored, _)| query.conditions.iter().all(|c| passes(stored, c)))
+        .collect();
+    kept.sort_by(|(a, _), (b, _)| by_keys(a, b, &query.order));
+    let start = after.map_or(0, |before| {
+        usize::try_from(before.get()).unwrap_or(usize::MAX)
+    });
+    let limit = query.limit.map_or(usize::MAX, |l| {
+        usize::try_from(l.get()).unwrap_or(usize::MAX)
+    });
+    let end = start.saturating_add(limit);
+    Page {
+        entries: kept
+            .iter()
+            .skip(start)
+            .take(limit)
+            .map(|(_, record)| (*record).clone())
+            .collect(),
+        next: (end < kept.len()).then(|| ListCount::of_len(end)),
+    }
+}
+
+fn field_of<'a>(stored: &'a Value, name: &str) -> Option<&'a Value> {
+    stored.get(name).filter(|value| !value.is_null())
+}
+
+fn equals(stored: &Value, value: &FieldValue) -> bool {
+    match (stored, value) {
+        (Value::Array(elements), _) => elements.iter().any(|e| equals(e, value)),
+        (Value::String(text), FieldValue::Text(wanted)) => text == wanted,
+        (Value::String(text), FieldValue::Time(at)) => *text == at.to_string(),
+        (Value::Number(n), FieldValue::Number(wanted)) => n.as_i64() == Some(*wanted),
+        (Value::Bool(flag), FieldValue::Flag(wanted)) => flag == wanted,
+        _ => false,
+    }
+}
+
+fn passes(stored: &Value, condition: &Condition) -> bool {
+    let field = field_of(stored, condition.field.name());
+    match &condition.test {
+        FieldTest::Equals(value) => field.is_some_and(|f| equals(f, value)),
+        FieldTest::OneOf(values) => field.is_some_and(|f| values.iter().any(|v| equals(f, v))),
+        FieldTest::Empty => match field {
+            None => true,
+            Some(Value::Array(elements)) => elements.is_empty(),
+            Some(_) => false,
+        },
+    }
+}
+
+fn rank(value: &Value) -> u8 {
+    match value {
+        Value::Bool(_) | Value::Number(_) => 0,
+        Value::String(_) => 1,
+        _ => 2,
+    }
+}
+
+fn compared(a: &Value, b: &Value) -> Ordering {
+    let number = |v: &Value| match v {
+        Value::Bool(flag) => Some(f64::from(u8::from(*flag))),
+        Value::Number(n) => n.as_f64(),
+        _ => None,
+    };
+    rank(a).cmp(&rank(b)).then_with(|| match (a, b) {
+        (Value::String(x), Value::String(y)) => x.as_bytes().cmp(y.as_bytes()),
+        _ => match (number(a), number(b)) {
+            (Some(x), Some(y)) => x.total_cmp(&y),
+            _ => Ordering::Equal,
+        },
+    })
+}
+
+fn by_keys(a: &Value, b: &Value, keys: &[OrderKey]) -> Ordering {
+    for key in keys {
+        let order = match (field_of(a, key.field.name()), field_of(b, key.field.name())) {
+            (Some(x), Some(y)) => match key.direction {
+                Direction::Ascending => compared(x, y),
+                Direction::Descending => compared(y, x),
+            },
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => Ordering::Equal,
+        };
+        if order != Ordering::Equal {
+            return order;
+        }
+    }
+    Ordering::Equal
+}

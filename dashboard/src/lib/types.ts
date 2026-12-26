@@ -1,4 +1,4 @@
-import type { DerivedFacts, ProjectInfo, Task as StoredTask } from '$generated/api';
+import type { DerivedFacts, Project, Task as StoredTask } from '$generated/api';
 
 export type { Note } from '$generated/api';
 
@@ -29,6 +29,6 @@ export interface Task extends StoredTask {
 
 export interface TasksFile {
   /** The project's settings as atm serves them (its `meta`) */
-  meta?: ProjectInfo;
+  meta?: Project;
   tasks?: Task[];
 }

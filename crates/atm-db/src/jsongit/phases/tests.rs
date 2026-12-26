@@ -111,7 +111,7 @@ fn the_planned_copy_has_the_sprints_its_phases_make() {
     .unwrap();
     let archived = task(json!({"id": "T-9", "phase": 2, "status": "done"}));
     let (planned, archive) = planned_from_phases(&record, &[&archived], &vocabulary(), now());
-    let (vocab, _, _) = Vocabulary::tolerant(planned.info());
+    let (vocab, _, _) = Vocabulary::tolerant(&planned);
     let sprints: Vec<&str> = vocab.sprints.iter().map(|s| s.id().as_str()).collect();
     assert_eq!(sprints, ["Setup", "Phase 2"]);
     assert_eq!(json!(planned.tasks()[0])["sprint"], json!("Setup"));

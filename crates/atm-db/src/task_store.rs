@@ -1,0 +1,135 @@
+use atm_common::{Error, Project, ProjectUid, Result, Task, TaskId};
+use sidedb::GitRepository;
+
+use crate::interface::{Dao, Store};
+use crate::jsongit::JsonGitStore;
+use crate::memory::MemoryStoreOpening;
+use crate::record_query::{Page, Query};
+use crate::sidedb::SidedbStore;
+
+pub enum TaskStore {
+    JsonGit(Box<JsonGitStore>),
+    Sidedb(Box<SidedbStore<GitRepository>>),
+    Memory(Box<MemoryStoreOpening>),
+}
+
+impl TaskStore {
+    #[must_use]
+    pub fn store(&self) -> &dyn Store {
+        match self {
+            Self::JsonGit(store) => &**store,
+            Self::Sidedb(store) => &**store,
+            Self::Memory(store) => &**store,
+        }
+    }
+
+    pub fn store_mut(&mut self) -> &mut dyn Store {
+        match self {
+            Self::JsonGit(store) => &mut **store,
+            Self::Sidedb(store) => &mut **store,
+            Self::Memory(store) => &mut **store,
+        }
+    }
+
+    /// # Errors
+    /// When the task data can't be opened.
+    pub fn task_dao(&self) -> Result<impl Dao<Task, Id = TaskId> + '_> {
+        Ok(match self {
+            Self::JsonGit(store) => StoreVariant::JsonGit(store.task_dao()?),
+            Self::Sidedb(store) => StoreVariant::Sidedb(store.task_dao()?),
+            Self::Memory(store) => StoreVariant::Memory(store.task_dao()?),
+        })
+    }
+
+    /// # Errors
+    /// When the task data can't be opened.
+    pub fn project_dao(&self) -> Result<impl Dao<Project, Id = ProjectUid> + '_> {
+        Ok(match self {
+            Self::JsonGit(store) => StoreVariant::JsonGit(store.project_dao()?),
+            Self::Sidedb(store) => StoreVariant::Sidedb(store.project_dao()?),
+            Self::Memory(store) => StoreVariant::Memory(store.project_dao()?),
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum StoreVariant<J, S, M> {
+    JsonGit(J),
+    Sidedb(S),
+    Memory(M),
+}
+
+fn of_variant<T, P, V>(page: Result<Page<T, P>>, variant: impl Fn(P) -> V) -> Result<Page<T, V>> {
+    page.map(|page| Page {
+        entries: page.entries,
+        next: page.next.map(variant),
+    })
+}
+
+fn foreign_position() -> Error {
+    Error::Invalid("a list's position came from another store".into())
+}
+
+impl<T, J, S, M> Dao<T> for StoreVariant<J, S, M>
+where
+    J: Dao<T>,
+    S: Dao<T, Id = J::Id>,
+    M: Dao<T, Id = J::Id>,
+{
+    type Id = J::Id;
+    type Position = StoreVariant<J::Position, S::Position, M::Position>;
+
+    fn create(&mut self, record: &T) -> Result<T> {
+        match self {
+            Self::JsonGit(dao) => dao.create(record),
+            Self::Sidedb(dao) => dao.create(record),
+            Self::Memory(dao) => dao.create(record),
+        }
+    }
+
+    fn read(&self, id: &Self::Id) -> Result<Option<T>> {
+        match self {
+            Self::JsonGit(dao) => dao.read(id),
+            Self::Sidedb(dao) => dao.read(id),
+            Self::Memory(dao) => dao.read(id),
+        }
+    }
+
+    fn update(&mut self, record: &T) -> Result<T> {
+        match self {
+            Self::JsonGit(dao) => dao.update(record),
+            Self::Sidedb(dao) => dao.update(record),
+            Self::Memory(dao) => dao.update(record),
+        }
+    }
+
+    fn delete(&mut self, id: &Self::Id) -> Result<()> {
+        match self {
+            Self::JsonGit(dao) => dao.delete(id),
+            Self::Sidedb(dao) => dao.delete(id),
+            Self::Memory(dao) => dao.delete(id),
+        }
+    }
+
+    fn list(
+        &self,
+        query: &Query,
+        after: Option<&Self::Position>,
+    ) -> Result<Page<T, Self::Position>> {
+        match (self, after) {
+            (Self::JsonGit(dao), None) => of_variant(dao.list(query, None), StoreVariant::JsonGit),
+            (Self::JsonGit(dao), Some(StoreVariant::JsonGit(at))) => {
+                of_variant(dao.list(query, Some(at)), StoreVariant::JsonGit)
+            }
+            (Self::Sidedb(dao), None) => of_variant(dao.list(query, None), StoreVariant::Sidedb),
+            (Self::Sidedb(dao), Some(StoreVariant::Sidedb(at))) => {
+                of_variant(dao.list(query, Some(at)), StoreVariant::Sidedb)
+            }
+            (Self::Memory(dao), None) => of_variant(dao.list(query, None), StoreVariant::Memory),
+            (Self::Memory(dao), Some(StoreVariant::Memory(at))) => {
+                of_variant(dao.list(query, Some(at)), StoreVariant::Memory)
+            }
+            _ => Err(foreign_position()),
+        }
+    }
+}

@@ -1,15 +1,23 @@
-use atm_common::{Claim, Error, ProjectRecord, TASK_DIR, Task, TaskId};
+use atm_common::{Claim, Error, Project, ProjectRecord, ProjectUid, TASK_DIR, Task, TaskId};
 use serde_json::{Value, json};
 
-use super::Store;
+use super::{Dao, Store};
 use crate::jsongit::paths;
-use crate::test_support::{change, outside_git};
-use crate::{JsonGitStore, MemoryStore};
+use crate::memory::MemoryStoreOpening;
+use crate::record_query::{Field, FieldValue, Query};
+use crate::task_store::TaskStore;
+use crate::test_support::{change, held_tasks, outside_git};
+use crate::{JsonGitStore, MemoryStore, SharedMemoryStore};
 use atm_common::test_dir::TestDir;
 
 fn held() -> Value {
     json!({
-        "meta": {"project": "Contract", "default_priority": "P1"},
+        "meta": {
+            "id": "p1",
+            "project": "Contract",
+            "default_priority": "P1",
+            "sprints": [{"id": "S1"}]
+        },
         "tasks": [{"id": "T-1", "status": "done"}, {"id": "T-2"}]
     })
 }
@@ -58,8 +66,18 @@ fn tid(id: &str) -> TaskId {
     TaskId::parse(id).unwrap()
 }
 
-fn listed(store: &dyn Store) -> Vec<String> {
-    ids(&store.list_tasks().unwrap())
+fn listed<S: Store>(store: &S) -> Vec<String> {
+    held_tasks(store)
+        .iter()
+        .filter_map(|t| t.id().map(ToString::to_string))
+        .collect()
+}
+
+fn opened(store: MemoryStore) -> MemoryStoreOpening {
+    match SharedMemoryStore::new(store).open() {
+        TaskStore::Memory(opening) => *opening,
+        _ => panic!("the memory store opens as itself"),
+    }
 }
 
 macro_rules! on_every_store {
@@ -77,14 +95,9 @@ macro_rules! on_every_store {
         }
         mod memory {
             use crate::MemoryStore;
-            $(#[test] fn $case() { super::$case(&mut super::in_memory()); })*
-            $(#[test] fn $first() { super::$first(&mut MemoryStore::without_data()); })*
-        }
-        mod shared {
-            use crate::{MemoryStore, SharedMemoryStore};
-            $(#[test] fn $case() { super::$case(&mut *SharedMemoryStore::new(super::in_memory()).open()); })*
+            $(#[test] fn $case() { super::$case(&mut super::opened(super::in_memory())); })*
             $(#[test] fn $first() {
-                super::$first(&mut *SharedMemoryStore::new(MemoryStore::without_data()).open());
+                super::$first(&mut super::opened(MemoryStore::without_data()));
             })*
         }
     };
@@ -100,11 +113,94 @@ on_every_store!(
         each_parts_revision_moves_with_its_own_writes_only,
         a_task_moved_into_the_archive_is_read_there,
         a_store_with_data_is_not_created_again,
+        the_project_is_read_and_listed_by_its_id,
+        the_project_is_updated_whole_with_its_vocabulary,
+        a_project_that_isnt_the_one_kept_is_refused,
     ],
-    empty: [the_first_data_is_created_once],
+    empty: [
+        the_first_data_is_created_once,
+        the_project_is_created_once_with_its_id,
+    ],
 );
 
-fn it_reads_the_tasks_the_archive_and_the_settings_it_holds(store: &mut dyn Store) {
+fn pid(id: &str) -> ProjectUid {
+    ProjectUid::parse(id).unwrap()
+}
+
+fn project(value: Value) -> Project {
+    serde_json::from_value(value).expect("a project")
+}
+
+fn the_project_is_read_and_listed_by_its_id(store: &mut impl Store) {
+    let dao = store.project_dao().unwrap();
+    let read = dao.read(&pid("p1")).unwrap().expect("the project kept");
+    assert_eq!(serde_json::to_value(&read).unwrap()["project"], "Contract");
+    assert_eq!(dao.read(&pid("other")).unwrap(), None);
+    let page = dao.list(&Query::new(), None).unwrap();
+    assert_eq!(page.entries, [read]);
+    assert!(page.next.is_none(), "one page");
+    let none = Query::new().eq(Field::named("project"), FieldValue::Text("Other".into()));
+    assert_eq!(dao.list(&none, None).unwrap().entries, []);
+}
+
+fn the_project_is_updated_whole_with_its_vocabulary(store: &mut impl Store) {
+    let renamed = project(json!({
+        "id": "p1",
+        "project": "Renamed",
+        "types": [{"id": "chore"}],
+        "statuses": [
+            {"id": "open", "kind": "todo"}, {"id": "doing", "kind": "active"},
+            {"id": "shipped", "kind": "done"}
+        ]
+    }));
+    let written = store.project_dao().unwrap().update(&renamed).unwrap();
+    assert_eq!(
+        written, renamed,
+        "as given: the default priority it had is gone"
+    );
+    assert_eq!(
+        store.project_dao().unwrap().read(&pid("p1")).unwrap(),
+        Some(renamed)
+    );
+    let settings = store.settings_record().unwrap();
+    let sprints: Vec<&str> = settings.sprint_entries().map(|s| s.id().as_str()).collect();
+    assert_eq!(sprints, ["S1"], "the sprints are no part of the project");
+}
+
+fn a_project_that_isnt_the_one_kept_is_refused(store: &mut impl Store) {
+    let mut dao = store.project_dao().unwrap();
+    assert!(matches!(
+        dao.update(&project(json!({"project": "No ID"}))),
+        Err(Error::Invalid(_))
+    ));
+    assert!(matches!(
+        dao.update(&project(json!({"id": "p2"}))),
+        Err(Error::NotFound(_))
+    ));
+    assert!(matches!(
+        dao.create(&project(json!({"id": "p2"}))),
+        Err(Error::Conflict(_))
+    ));
+    assert!(matches!(dao.delete(&pid("p1")), Err(Error::Invalid(_))));
+    assert!(dao.read(&pid("p1")).unwrap().is_some(), "nothing written");
+}
+
+fn the_project_is_created_once_with_its_id(store: &mut impl Store) {
+    let mut dao = store.project_dao().unwrap();
+    assert!(matches!(
+        dao.create(&project(json!({"project": "No ID"}))),
+        Err(Error::Invalid(_))
+    ));
+    let made = project(json!({"id": "p1", "project": "Made", "key": "MD"}));
+    assert_eq!(dao.create(&made).unwrap(), made);
+    assert_eq!(dao.read(&pid("p1")).unwrap(), Some(made));
+    assert!(matches!(
+        dao.create(&project(json!({"id": "p2"}))),
+        Err(Error::Conflict(_))
+    ));
+}
+
+fn it_reads_the_tasks_the_archive_and_the_settings_it_holds(store: &mut impl Store) {
     assert!(store.exists());
     assert_eq!(listed(store), ["T-1", "T-2"], "in their order");
     assert!(store.get_task(&tid("T-2")).unwrap().is_some());
@@ -117,11 +213,17 @@ fn it_reads_the_tasks_the_archive_and_the_settings_it_holds(store: &mut dyn Stor
     assert!(store.get_archived_task(&tid("T-0")).unwrap().is_some());
     assert!(store.get_archived_task(&tid("T-1")).unwrap().is_none());
     assert_eq!(store.vocabulary().unwrap().default_priority, "P1");
-    assert_eq!(store.record().unwrap().project_name(), Some("Contract"));
-    assert_eq!(store.record().unwrap().tasks().len(), 2);
+    assert_eq!(
+        store.settings_record().unwrap().project_name(),
+        Some("Contract")
+    );
+    assert_eq!(
+        store.project_record().unwrap().project_name(),
+        Some("Contract")
+    );
 }
 
-fn a_change_is_kept_and_read_back(store: &mut dyn Store) {
+fn a_change_is_kept_and_read_back(store: &mut impl Store) {
     change(store, &mut |work| {
         work.tasks().push(task("T-3"));
         Ok(())
@@ -129,10 +231,9 @@ fn a_change_is_kept_and_read_back(store: &mut dyn Store) {
     .unwrap();
     assert_eq!(listed(store), ["T-1", "T-2", "T-3"]);
     assert!(store.get_task(&tid("T-3")).unwrap().is_some());
-    assert_eq!(store.record().unwrap().tasks().len(), 3);
 }
 
-fn a_failed_change_keeps_nothing(store: &mut dyn Store) {
+fn a_failed_change_keeps_nothing(store: &mut impl Store) {
     let before = store.stamp();
     let error = change(store, &mut |work| {
         work.tasks().push(task("T-3"));
@@ -144,7 +245,7 @@ fn a_failed_change_keeps_nothing(store: &mut dyn Store) {
     assert_eq!(store.stamp(), before, "nothing written");
 }
 
-fn a_deferred_error_comes_after_the_write(store: &mut dyn Store) {
+fn a_deferred_error_comes_after_the_write(store: &mut impl Store) {
     let error = change(store, &mut |work| {
         work.tasks().push(task("T-3"));
         work.defer(Error::failed("later"));
@@ -155,14 +256,14 @@ fn a_deferred_error_comes_after_the_write(store: &mut dyn Store) {
     assert_eq!(listed(store), ["T-1", "T-2", "T-3"]);
 }
 
-fn a_change_that_changes_nothing_moves_no_part(store: &mut dyn Store) {
+fn a_change_that_changes_nothing_moves_no_part(store: &mut impl Store) {
     let before = store.stamp();
     change(store, &mut |_| Ok(())).unwrap();
     assert_eq!(store.stamp(), before);
     assert_eq!(listed(store), ["T-1", "T-2"]);
 }
 
-fn each_parts_revision_moves_with_its_own_writes_only(store: &mut dyn Store) {
+fn each_parts_revision_moves_with_its_own_writes_only(store: &mut impl Store) {
     let first = store.stamp();
     assert!(first.has_tasks());
     assert_eq!(first.claims, None);
@@ -186,7 +287,7 @@ fn each_parts_revision_moves_with_its_own_writes_only(store: &mut dyn Store) {
     );
 }
 
-fn a_task_moved_into_the_archive_is_read_there(store: &mut dyn Store) {
+fn a_task_moved_into_the_archive_is_read_there(store: &mut impl Store) {
     let before = store.stamp();
     change(store, &mut |work| {
         let done = work.tasks().remove(0);
@@ -204,7 +305,7 @@ fn a_task_moved_into_the_archive_is_read_there(store: &mut dyn Store) {
     assert_ne!(after.tasks, before.tasks);
 }
 
-fn a_store_with_data_is_not_created_again(store: &mut dyn Store) {
+fn a_store_with_data_is_not_created_again(store: &mut impl Store) {
     assert!(
         store
             .create(&record(json!({"tasks": [{"id": "X-1"}]})))
@@ -217,7 +318,7 @@ fn record(value: Value) -> ProjectRecord {
     serde_json::from_value(value).expect("a record")
 }
 
-fn the_first_data_is_created_once(store: &mut dyn Store) {
+fn the_first_data_is_created_once(store: &mut impl Store) {
     assert!(!store.exists());
     assert!(!store.stamp().has_tasks(), "no data, no stamp");
     store.create(&record(held())).unwrap();

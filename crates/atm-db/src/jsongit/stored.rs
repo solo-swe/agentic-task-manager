@@ -1,5 +1,5 @@
 use atm_common::ids::LEGACY_FORMAT;
-use atm_common::{Kind, ProjectInfo, Result, StatusId, Vocabulary};
+use atm_common::{Kind, ProjectRecord, Result, StatusId, Vocabulary};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -18,12 +18,14 @@ pub fn file_format(document: &Value) -> Option<u64> {
 /// # Errors
 /// When `meta` defines something that can't work; the message names it.
 pub fn vocabulary_of(document: &Value) -> Result<Vocabulary> {
-    let info = document
+    let settings = document
         .get("meta")
         .filter(|meta| meta.is_object())
-        .and_then(|meta| <ProjectInfo as Deserialize>::deserialize(meta).ok())
+        .and_then(|meta| {
+            <ProjectRecord as Deserialize>::deserialize(&serde_json::json!({ "meta": meta })).ok()
+        })
         .unwrap_or_default();
-    Vocabulary::of_info(&info)
+    Vocabulary::of_record(&settings)
 }
 
 /// The kind of a stored status, as [`Vocabulary::kind_of_status`] reads it; any value that isn't a status ID has none.

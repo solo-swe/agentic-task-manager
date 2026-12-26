@@ -1,13 +1,13 @@
 use serde_json::{Value, json};
 
-use super::{Creation, LabelEntry, LeaseMinutes, ProjectInfo, put};
+use super::{Creation, LabelEntry, LeaseMinutes, Project, put};
 use crate::{Date, Instant, ProjectKey, ProjectUid};
 
-fn info(value: Value) -> ProjectInfo {
+fn info(value: Value) -> Project {
     serde_json::from_value(value).unwrap()
 }
 
-fn text(info: &ProjectInfo) -> String {
+fn text(info: &Project) -> String {
     serde_json::to_string(info).unwrap()
 }
 
@@ -29,28 +29,29 @@ fn a_collections_settings_are_its_collection_with_their_format_and_key() {
 }
 
 #[test]
-fn the_listed_entries_read_in_their_order_and_the_rest_without_them() {
+fn the_statuses_read_in_their_order_and_the_rest_without_them() {
     let settings = info(json!({
         "key": "ATM",
         "statuses": [{"id": "todo", "kind": "todo"}, 3],
-        "sprints": [{"id": "S1"}, {"goal": "no id"}],
-        "releases": [{"id": "v1"}],
         "review": "async"
     }));
     let statuses: Vec<Option<&str>> = settings.status_entries().map(|e| e.id()).collect();
     assert_eq!(statuses, [Some("todo")]);
-    let sprints: Vec<&str> = settings.sprint_entries().map(|s| s.id().as_str()).collect();
-    assert_eq!(sprints, ["S1"]);
-    let releases: Vec<&str> = settings
-        .release_entries()
-        .map(|r| r.id().as_str())
-        .collect();
-    assert_eq!(releases, ["v1"]);
     assert_eq!(
-        text(&settings.without_listed()),
+        text(&settings.without_statuses()),
         r#"{"key":"ATM","review":"async"}"#
     );
-    assert_eq!(info(json!({})).sprint_entries().count(), 0);
+}
+
+#[test]
+fn a_projects_settings_hold_no_sprints_releases_or_phases() {
+    let read = info(json!({
+        "key": "ATM",
+        "sprints": [{"id": "S1"}],
+        "releases": [{"id": "v1"}],
+        "phases": [{"id": 1, "name": "P"}]
+    }));
+    assert_eq!(text(&read), r#"{"key":"ATM"}"#);
 }
 
 #[test]
@@ -65,9 +66,14 @@ fn settings_atm_wrote_are_written_back_byte_for_byte() {
         r#"{"lease_minutes":" 45 ","archived":3,"archived_at":"2026-12-09T10:00:00Z","logo":"art/x.svg","phases":[{"id":1,"name":"P"},2]}"#,
         r#"{"created":"2026-01-02T03:04:05Z","review":"async","sprint_names":"time","repository":"https://x/y"}"#,
     ] {
-        let written = text(&serde_json::from_str::<ProjectInfo>(stored).unwrap());
-        let again: ProjectInfo = serde_json::from_str(&written).unwrap();
-        assert_eq!(text(&again), written, "{stored}");
+        let read = |text: &str| -> crate::ProjectRecord {
+            serde_json::from_str(&format!(r#"{{"meta":{text}}}"#)).unwrap()
+        };
+        let written = serde_json::to_string(&read(stored)).unwrap();
+        let again =
+            serde_json::to_string(&serde_json::from_str::<crate::ProjectRecord>(&written).unwrap())
+                .unwrap();
+        assert_eq!(again, written, "{stored}");
     }
     assert_eq!(
         text(&info(
@@ -81,7 +87,7 @@ fn settings_atm_wrote_are_written_back_byte_for_byte() {
 #[test]
 fn a_setting_of_the_wrong_type_reads_as_absent_and_is_kept_as_the_file_has_it() {
     let stored = r#"{"id":"","project":3,"key":"x y","format":"2","next_number":-1,"next_id":1.5,"logo":{},"created":"soon","archived_at":"today","workflow":"direct","statuses":"x","sprints":{},"labels":"ux","dashboard":false,"archive":7,"lease_minutes":[1],"review":null}"#;
-    let read: ProjectInfo = serde_json::from_str(stored).unwrap();
+    let read: Project = serde_json::from_str(stored).unwrap();
     assert_eq!(read.id, None);
     assert_eq!(read.project, None);
     assert_eq!(read.key, None);
@@ -93,7 +99,6 @@ fn a_setting_of_the_wrong_type_reads_as_absent_and_is_kept_as_the_file_has_it() 
     assert_eq!(read.archived_at, None);
     assert_eq!(read.workflow, None);
     assert_eq!(read.statuses, None);
-    assert_eq!(read.sprints, None);
     assert_eq!(read.labels, None);
     assert_eq!(read.dashboard, None);
     assert_eq!(read.archive, None);
@@ -106,7 +111,7 @@ fn a_setting_of_the_wrong_type_reads_as_absent_and_is_kept_as_the_file_has_it() 
 fn each_setting_reads_as_its_type() {
     let read = info(json!({
         "id": "ab12", "key": "ATM", "created": "2026-01-02", "lease_minutes": 30, "format": 2,
-        "labels": ["ux", {"id": "api", "label": "API"}], "phases": [{"id": 1, "name": "One"}, "two"]
+        "labels": ["ux", {"id": "api", "label": "API"}]
     }));
     assert_eq!(read.id, Some(ProjectUid::parse("ab12").unwrap()));
     assert_eq!(read.key, Some(ProjectKey::parse("ATM").unwrap()));
@@ -131,13 +136,6 @@ fn each_setting_reads_as_its_type() {
             .collect::<Vec<_>>(),
         [(Some("ux"), None), (Some("api"), Some("API"))]
     );
-    assert_eq!(
-        read.phases()
-            .map(|p| (p.id(), p.name()))
-            .collect::<Vec<_>>(),
-        [(Some(1), Some("One"))],
-        "an entry that isn't a phase is none"
-    );
     assert!(matches!(
         read.labels().next(),
         Some(LabelEntry::Name(name)) if name == "ux"
@@ -146,7 +144,7 @@ fn each_setting_reads_as_its_type() {
 
 #[test]
 fn empty_settings_say_nothing() {
-    assert!(ProjectInfo::default().is_empty());
+    assert!(Project::default().is_empty());
     assert!(info(json!({})).is_empty());
     assert!(!info(json!({"key": "ATM"})).is_empty());
     for nothing_read in [json!({"x": 1}), json!({"key": 3})] {
@@ -198,7 +196,7 @@ fn settings_are_the_same_by_name() {
 
 #[test]
 fn the_workflow_is_checked_and_its_defaults_filled_in() {
-    assert_eq!(ProjectInfo::default().workflow().unwrap(), None);
+    assert_eq!(Project::default().workflow().unwrap(), None);
     let read = info(json!({"workflow": {"type": "direct"}}))
         .workflow()
         .unwrap()

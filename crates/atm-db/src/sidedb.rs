@@ -1,10 +1,13 @@
 pub mod clash;
+mod doctor;
 pub mod history;
 mod lazy;
 mod page;
+mod project_dao;
 pub mod record;
 pub mod renumber;
 pub mod schema;
+mod task_dao;
 mod updates;
 
 use atm_fs::sidedb::lines::{ImportLine, import};
@@ -23,14 +26,14 @@ use atm_common::{
 };
 use sidedb::{
     Author, ChangesQuery, ClashQuery, Clashes, Cursor, Database, GitRepository, HistoryQuery,
-    Items, LoroSqliteDatabase, Query, Repository, RepositoryOptions, Scalar, SearchQuery, Update,
+    Items, Query, Repository, RepositoryOptions, Scalar, SearchQuery, Update,
 };
 
 use atm_common::timings::phase;
 
 const LINES_PER_IMPORT: usize = 1_000;
 
-fn write_lines(db: &LoroSqliteDatabase, lines: &[ImportLine]) -> Result<Vec<sidedb::ItemId>> {
+fn write_lines(db: &impl Database, lines: &[ImportLine]) -> Result<Vec<sidedb::ItemId>> {
     let mut ids = Vec::with_capacity(lines.len());
     for batch in lines.chunks(LINES_PER_IMPORT) {
         ids.extend(import(db, batch).map_err(|e| failed(&e))?);
@@ -40,7 +43,7 @@ fn write_lines(db: &LoroSqliteDatabase, lines: &[ImportLine]) -> Result<Vec<side
 
 use crate::collection_parts::{inbox_part, merged, tasks_part};
 use crate::folder::check_task_folder;
-use crate::interface::{Store, StoredSize};
+use crate::interface::{StorageReport, Store, StoredSize};
 use crate::jsongit::lock;
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
@@ -58,19 +61,24 @@ struct HandleKey {
     author: Option<Author>,
 }
 
+type IdleHandle = Box<dyn std::any::Any + Send>;
+
 #[derive(Default)]
 struct IdleHandles {
-    idle: std::sync::Mutex<std::collections::HashMap<HandleKey, Vec<LoroSqliteDatabase>>>,
+    idle: std::sync::Mutex<std::collections::HashMap<HandleKey, Vec<IdleHandle>>>,
 }
 
 impl IdleHandles {
-    fn take(&self, key: &HandleKey) -> Option<LoroSqliteDatabase> {
-        self.idle.lock().ok()?.get_mut(key)?.pop()
+    fn take<D: Database + Send + 'static>(&self, key: &HandleKey) -> Option<D> {
+        let mut idle = self.idle.lock().ok()?;
+        let held = idle.get_mut(key)?;
+        let at = held.iter().rposition(|db| db.is::<D>())?;
+        held.remove(at).downcast::<D>().ok().map(|db| *db)
     }
 
-    fn give_back(&self, key: HandleKey, db: LoroSqliteDatabase) {
+    fn give_back<D: Database + Send + 'static>(&self, key: HandleKey, db: D) {
         if let Ok(mut idle) = self.idle.lock() {
-            idle.entry(key).or_default().push(db);
+            idle.entry(key).or_default().push(Box::new(db));
         }
     }
 
@@ -84,29 +92,29 @@ impl IdleHandles {
 
 static IDLE: std::sync::LazyLock<IdleHandles> = std::sync::LazyLock::new(IdleHandles::default);
 
-struct LentDatabase {
-    db: Option<LoroSqliteDatabase>,
+struct LentDatabase<D: Database + Send + 'static> {
+    db: Option<D>,
     back_to: Option<HandleKey>,
 }
 
-impl LentDatabase {
-    fn new(db: LoroSqliteDatabase, back_to: Option<HandleKey>) -> Self {
+impl<D: Database + Send + 'static> LentDatabase<D> {
+    fn new(db: D, back_to: Option<HandleKey>) -> Self {
         Self {
             db: Some(db),
             back_to,
         }
     }
 
-    fn get(&self) -> Option<&LoroSqliteDatabase> {
+    fn get(&self) -> Option<&D> {
         self.db.as_ref()
     }
 
-    fn into_inner(mut self) -> Option<LoroSqliteDatabase> {
+    fn into_inner(mut self) -> Option<D> {
         self.db.take()
     }
 }
 
-impl Drop for LentDatabase {
+impl<D: Database + Send + 'static> Drop for LentDatabase<D> {
     fn drop(&mut self) {
         if let (Some(key), Some(db)) = (self.back_to.take(), self.db.take()) {
             IDLE.give_back(key, db);
@@ -121,10 +129,7 @@ fn failed(e: &sidedb::Error) -> Error {
     Error::failed(format!("the sidedb store: {e}"))
 }
 
-fn in_one_batch<T>(
-    db: &LoroSqliteDatabase,
-    work: impl FnOnce(&LoroSqliteDatabase) -> Result<T>,
-) -> Result<T> {
+fn in_one_batch<D: Database, T>(db: &D, work: impl FnOnce(&D) -> Result<T>) -> Result<T> {
     atm_fs::sidedb::lines::in_one_batch(db, failed, work)
 }
 
@@ -182,7 +187,7 @@ impl ItemSnapshot {
         ProjectRecord::of(info, record.tasks().to_vec())
     }
 
-    fn refresh(&mut self, db: &LoroSqliteDatabase) -> Result<()> {
+    fn refresh(&mut self, db: &impl Database) -> Result<()> {
         let query = match self.cursor {
             Some(cursor) => ChangesQuery::new().since(cursor),
             None => ChangesQuery::new(),
@@ -234,14 +239,14 @@ impl ItemSnapshot {
 
 /// A project's task data of one collection (ADR-019) as items of one database in a sidedb repository (a clone's, or one
 /// in memory for tests): both collections in the one database, as links don't cross databases.
-pub struct SidedbStore<R: Repository<Database = LoroSqliteDatabase>> {
+pub struct SidedbStore<R: Repository<Database: Send + 'static>> {
     repo: R,
     database: DatabaseName,
     root: Option<PathBuf>,
     author: Option<Author>,
     interval: Option<SyncInterval>,
     config_problems: Vec<String>,
-    db: OnceCell<Option<LentDatabase>>,
+    db: OnceCell<Option<LentDatabase<R::Database>>>,
     loaded: OnceCell<Result<ItemSnapshot>>,
     settings: std::cell::RefCell<Option<SettingsAtCursor>>,
     vocabulary: OnceCell<Result<Vocabulary>>,
@@ -252,7 +257,7 @@ struct SettingsAtCursor {
     settings: ProjectRecord,
 }
 
-impl<R: Repository<Database = LoroSqliteDatabase>> std::fmt::Debug for SidedbStore<R> {
+impl<R: Repository<Database: Send + 'static>> std::fmt::Debug for SidedbStore<R> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SidedbStore")
             .field("database", &self.database)
@@ -291,12 +296,14 @@ pub(crate) fn register(registry: &mut crate::StoreRegistry) {
     registry.register(
         SidedbStore::KEY,
         std::sync::Arc::new(|config: &ProjectConfig| {
-            Ok(Box::new(SidedbStore::open(config)?) as Box<dyn Store>)
+            Ok(crate::task_store::TaskStore::Sidedb(Box::new(
+                SidedbStore::open(config)?,
+            )))
         }),
     );
 }
 
-impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
+impl<R: Repository<Database: Send + 'static>> SidedbStore<R> {
     /// The store of `database` in `repo`, for the project at `root` (none: in no working copy).
     #[must_use]
     pub fn of(repo: R, database: DatabaseName, root: Option<PathBuf>) -> Self {
@@ -321,7 +328,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         self
     }
 
-    fn open_database(&self) -> Option<LoroSqliteDatabase> {
+    fn open_database(&self) -> Option<R::Database> {
         let db = {
             let _t = phase("sidedb open: the database");
             self.repo.database(self.database.as_str()).ok()?
@@ -343,7 +350,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         })
     }
 
-    fn db(&self) -> Option<&LoroSqliteDatabase> {
+    fn db(&self) -> Option<&R::Database> {
         self.db
             .get_or_init(|| {
                 let key = self.handle_key();
@@ -361,7 +368,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
             .and_then(LentDatabase::get)
     }
 
-    fn data(&self) -> Result<&LoroSqliteDatabase> {
+    fn data(&self) -> Result<&R::Database> {
         self.db().ok_or_else(|| self.no_data())
     }
 
@@ -377,28 +384,11 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
         ))
     }
 
-    fn read(&self) -> Result<&ItemSnapshot> {
-        self.loaded
-            .get_or_init(|| {
-                let _reading = phase(atm_common::timings::EVERY_ITEM_READ);
-                let db = self.data()?;
-                let mut snapshot = ItemSnapshot::default();
-                snapshot.refresh(db)?;
-                Ok(snapshot)
-            })
-            .as_ref()
-            .map_err(Clone::clone)
-    }
-
     fn latest_cursor(&self) -> Option<Cursor> {
         self.db()?.cursor().ok()
     }
 
-    fn write(
-        db: &LoroSqliteDatabase,
-        snapshot: &ItemSnapshot,
-        record: &ProjectRecord,
-    ) -> Result<()> {
+    fn write(db: &impl Database, snapshot: &ItemSnapshot, record: &ProjectRecord) -> Result<()> {
         let tasks = tasks_part(record);
         if tasks != snapshot.tasks.record {
             Self::write_part(db, snapshot, Collection::Tasks, &tasks)?;
@@ -411,7 +401,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
     }
 
     fn write_part(
-        db: &LoroSqliteDatabase,
+        db: &impl Database,
         snapshot: &ItemSnapshot,
         collection: Collection,
         record: &ProjectRecord,
@@ -447,25 +437,14 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
     }
 
     fn ready_ids(&self) -> Result<Vec<atm_common::TaskId>> {
-        let snapshot = self.read()?;
         let db = self.data()?;
-        let ids = db
+        let items = db
             .items()
             .ids(&Query::kind(schema::TASK).eq("ready", true))
-            .map_err(|e| failed(&e))?;
-        Ok(ids
-            .entries
-            .iter()
-            .filter_map(|id| {
-                snapshot
-                    .tasks
-                    .items
-                    .task(id)
-                    .or_else(|| snapshot.inbox.items.task(id))?
-                    .id()
-                    .cloned()
-            })
-            .collect())
+            .map_err(|e| failed(&e))?
+            .entries;
+        let mut ids = lazy::task_ids_of(db, &items)?;
+        Ok(items.iter().filter_map(|item| ids.remove(item)).collect())
     }
 
     fn searched_ids(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
@@ -493,20 +472,16 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
     }
 
     fn task_clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
-        let snapshot = self.read()?;
         let db = self.data()?;
         let tasks = || ClashQuery::new().kind(schema::TASK).limit(FULL_SCAN_PAGE);
         let mut query = tasks();
         let mut clashes = Vec::new();
         loop {
             let page = db.clashes().list(&query).map_err(|e| failed(&e))?;
+            let items: Vec<sidedb::ItemId> = page.entries.iter().map(|c| c.item).collect();
+            let ids = lazy::task_ids_of(db, &items)?;
             for c in &page.entries {
-                let task = snapshot
-                    .tasks
-                    .items
-                    .task(&c.item)
-                    .or_else(|| snapshot.inbox.items.task(&c.item));
-                if let Some(id) = task.and_then(Task::id) {
+                if let Some(id) = ids.get(&c.item) {
                     clashes.push(clash::field_clash(c, id.clone()));
                 }
             }
@@ -524,7 +499,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
     ) -> Result<atm_common::revision_history::TaskRevisions> {
         let db = self.data()?;
         let item =
-            lazy::item_of(db, id)?.ok_or_else(|| Error::NotFound(format!("no task {id}")))?;
+            lazy::stored_id_of(db, id)?.ok_or_else(|| Error::NotFound(format!("no task {id}")))?;
         let history = db
             .items()
             .history(
@@ -597,11 +572,11 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbStore<R> {
     }
 }
 
-fn last_synced(db: &LoroSqliteDatabase) -> Option<i64> {
+fn last_synced(db: &impl Database) -> Option<i64> {
     db.status().ok()?.status.last_success
 }
 
-fn settle_keys(db: &LoroSqliteDatabase) -> Result<()> {
+fn settle_keys(db: &impl Database) -> Result<()> {
     let _t = phase("sidedb sync: keys given alike renumbered");
     let mut snapshot = ItemSnapshot::default();
     snapshot.refresh(db)?;
@@ -625,7 +600,7 @@ fn settle_keys(db: &LoroSqliteDatabase) -> Result<()> {
     Ok(())
 }
 
-impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
+impl<R: Repository<Database: Send + 'static>> Store for SidedbStore<R> {
     fn vocabulary(&self) -> Result<&Vocabulary> {
         if let Some(Ok(snapshot)) = self.loaded.get() {
             return Ok(&snapshot.tasks.vocabulary);
@@ -636,12 +611,21 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
             .map_err(Clone::clone)
     }
 
-    fn list_tasks(&self) -> Result<Vec<&Task>> {
-        Ok(self.read()?.record.tasks().iter().collect())
+    fn task_dao(&self) -> Result<impl crate::interface::Dao<Task, Id = atm_common::TaskId> + '_> {
+        Ok(task_dao::SidedbTaskDao::new(self.data()?))
     }
 
-    fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
-        Ok(self.read()?.record.task(id))
+    fn project_dao(
+        &self,
+    ) -> Result<impl crate::interface::Dao<atm_common::Project, Id = atm_common::ProjectUid> + '_>
+    {
+        Ok(project_dao::SidedbProjectDao::new(self.data()?))
+    }
+
+    fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<Task>> {
+        let query = Query::kind(schema::TASK).eq("id", id.as_str());
+        let stored = lazy::stored_tasks(self.data()?, &query)?;
+        Ok(stored.first().and_then(lazy::task_from_stored))
     }
 
     fn archive_support(&self) -> crate::ArchiveSupport {
@@ -682,8 +666,8 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
         self.root.as_deref()
     }
 
-    fn record(&self) -> Result<&ProjectRecord> {
-        Ok(&self.read()?.record)
+    fn project_record(&self) -> Result<ProjectRecord> {
+        lazy::project_record(self.data()?)
     }
 
     fn stored_size(&self) -> StoredSize {
@@ -818,8 +802,8 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
             .collect())
     }
 
-    fn tasks_naming(&self, id: &atm_common::TaskId) -> Result<Vec<Task>> {
-        lazy::tasks_naming(self.data()?, id)
+    fn tasks_naming(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
+        lazy::tasks_naming(self.data()?, ids)
     }
 
     fn tasks_numbered(&self, number: u64) -> Result<Vec<Task>> {
@@ -867,6 +851,16 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
 
     fn clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
         self.task_clashes()
+    }
+
+    fn doctor(&self) -> StorageReport {
+        match self.data() {
+            Ok(db) => doctor::report(db),
+            Err(e) => StorageReport {
+                errors: vec![e.to_string()],
+                ..StorageReport::default()
+            },
+        }
     }
 
     fn task_history(
@@ -922,12 +916,24 @@ impl<R: Repository<Database = LoroSqliteDatabase>> Store for SidedbStore<R> {
     }
 
     fn copy_tasks(&self, _folder: &str) -> Vec<Task> {
-        self.list_tasks()
-            .map(|tasks| tasks.into_iter().cloned().collect())
-            .unwrap_or_default()
+        use crate::interface::Dao;
+        let Ok(dao) = self.task_dao() else {
+            return Vec::new();
+        };
+        let every = crate::record_query::Query::new();
+        let mut tasks = Vec::new();
+        let mut after = None;
+        while let Ok(page) = dao.list(&every, after.as_ref()) {
+            tasks.extend(page.entries);
+            match page.next {
+                Some(next) => after = Some(next),
+                None => break,
+            }
+        }
+        tasks
     }
 
-    fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>> {
+    fn copy_store(&self, folder: &str) -> Result<crate::task_store::TaskStore> {
         Err(Error::failed(format!(
             "{folder}: a project whose tasks are in sidedb has one task list for every working copy"
         )))

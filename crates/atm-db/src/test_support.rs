@@ -5,16 +5,44 @@ use std::time::Duration;
 use atm_fs::git::scripted::ScriptedGit;
 use atm_fs::git::{Git, GitCommands};
 
-use atm_common::Result;
+use atm_common::{ProjectRecord, Result, Task};
 
+use crate::interface::Dao;
+use crate::record_query::Query;
 use crate::working::ChangeData;
 use crate::{ChangeSet, OnChange, Store};
 
-pub(crate) fn change<S: Store + ?Sized>(
+pub(crate) fn tasks_of<S: Store>(store: &S) -> Result<Vec<Task>> {
+    let dao = store.task_dao()?;
+    let every = Query::new();
+    let mut tasks = Vec::new();
+    let mut after = None;
+    loop {
+        let page = dao.list(&every, after.as_ref())?;
+        tasks.extend(page.entries);
+        match page.next {
+            Some(next) => after = Some(next),
+            None => return Ok(tasks),
+        }
+    }
+}
+
+pub(crate) fn held_tasks<S: Store>(store: &S) -> Vec<Task> {
+    tasks_of(store).expect("the tasks list")
+}
+
+pub(crate) fn held_record<S: Store>(store: &S) -> ProjectRecord {
+    store
+        .settings_record()
+        .expect("the settings read")
+        .with_tasks(held_tasks(store))
+}
+
+pub(crate) fn change<S: Store>(
     store: &mut S,
     change: &mut dyn FnMut(&mut ChangeData) -> Result<()>,
 ) -> Result<()> {
-    let record = store.record()?.clone();
+    let record = held_record(store);
     let archive = store.archive_record()?;
     let held = archive.clone();
     let mut work = ChangeData::new(

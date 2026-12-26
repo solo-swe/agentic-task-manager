@@ -696,7 +696,7 @@ fn a_workflows_trailers_and_base_are_checked() {
     };
     assert_eq!(
         run(ProjectCommand::Workflow(base), TEXT, &mut f).unwrap_err(),
-        atm_common::project_info::base_refusal()
+        atm_common::project::base_refusal()
     );
     assert_eq!(meta_now(&mut f)["workflow"], json!({"type": "direct"}));
 }

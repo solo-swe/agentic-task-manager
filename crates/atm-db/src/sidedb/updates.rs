@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use atm_common::timings::phase;
 use atm_common::{Collection, ProjectRecord, Result, Source, Task, TaskReference, Vocabulary};
-use sidedb::{Database, Items, LoroSqliteDatabase, Query};
+use sidedb::{Database, Items, Query};
 
 use super::record::{ProjectItems, RecordContext, decode_item, link_lines};
 use super::{failed, schema, write_lines};
@@ -10,7 +10,7 @@ use crate::change_set::{
     ChangeSet, SettingsUpdate, TaskRemoval, TaskUpdate, changed_since, gone_since, settings_changed,
 };
 
-pub(super) fn write(db: &LoroSqliteDatabase, changes: &ChangeSet) -> Result<()> {
+pub(super) fn write(db: &impl Database, changes: &ChangeSet) -> Result<()> {
     let mut parts = Vec::new();
     for collection in Collection::ALL {
         let asked = CollectionChanges {
@@ -67,12 +67,12 @@ fn as_stored(task: &Task) -> Task {
     task
 }
 
-fn items_of(db: &LoroSqliteDatabase, query: &Query) -> Result<Vec<sidedb::Item>> {
+fn items_of(db: &impl Database, query: &Query) -> Result<Vec<sidedb::Item>> {
     Ok(db.items().list(query).map_err(|e| failed(&e))?.entries)
 }
 
 fn read_part(
-    db: &LoroSqliteDatabase,
+    db: &impl Database,
     collection: Collection,
     asked: &CollectionChanges,
 ) -> Result<Part> {
@@ -90,7 +90,7 @@ fn read_part(
         Some(settings) if derived_fields_move(settings)? => {
             items_of(db, &Query::kind(schema::TASK))?
         }
-        _ => super::lazy::task_items_with(db, &ids)?,
+        _ => super::lazy::stored_tasks_with_ids(db, &ids)?,
     };
     for item in named {
         let (of, decoded) = decode_item(&item);
@@ -137,9 +137,9 @@ fn read_part(
     let mut others = ProjectItems::default();
     let linked_ids = linked(&after);
     let linked_ids: Vec<&str> = linked_ids.iter().map(String::as_str).collect();
-    for item in super::lazy::task_items_with(db, &linked_ids)? {
-        let (_, decoded) = decode_item(&item);
-        others.put(item.id(), decoded);
+    for stored in super::lazy::stored_tasks_with_ids(db, &linked_ids)? {
+        let (_, decoded) = decode_item(&stored);
+        others.put(stored.id(), decoded);
     }
     Ok(Part {
         items,
@@ -200,7 +200,7 @@ fn linked(record: &ProjectRecord) -> Vec<String> {
 }
 
 impl Part {
-    fn write(&self, db: &LoroSqliteDatabase) -> Result<()> {
+    fn write(&self, db: &impl Database) -> Result<()> {
         let stored_vocabulary = Vocabulary::of_record(&self.stored)?;
         let after_vocabulary = Vocabulary::of_record(&self.after)?;
         let plan = {

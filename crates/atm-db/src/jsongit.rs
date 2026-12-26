@@ -1,4 +1,5 @@
 pub mod claims;
+mod doctor;
 pub mod files;
 pub mod hooks;
 pub mod local;
@@ -10,8 +11,10 @@ pub mod migrate;
 pub mod paths;
 pub mod phases;
 mod preserve;
+mod project_dao;
 pub mod setup;
 pub mod stored;
+mod task_dao;
 pub mod worktrees;
 
 use std::cell::OnceCell;
@@ -28,10 +31,12 @@ use serde_json::Value;
 
 use crate::collection_parts::{inbox_part, merged, tasks_part};
 use crate::git::{Git, checked_out_branch};
-use crate::interface::{Problems, Store, StoredData, StoredSize};
+use crate::held_tasks;
+use crate::interface::{Problems, StorageReport, Store, StoredSize};
 use crate::stamp::{CopyStamp, StoreStamp};
 use crate::subscription::{OnChange, Subscription};
 use crate::working::{ChangeData, WorkLocation};
+use atm_common::search::SearchText;
 use files::{
     TaskFile, archive_document, last_with_id, load_archive, load_tasks_tolerant, read_json,
     read_task_text, tasks_of_text,
@@ -51,7 +56,9 @@ pub(crate) fn register(registry: &mut crate::StoreRegistry, git: &Git) {
     registry.register(
         JsonGitStore::KEY,
         std::sync::Arc::new(move |config: &ProjectConfig| {
-            Ok(Box::new(JsonGitStore::open(config, &store_git)?) as Box<dyn Store>)
+            Ok(crate::task_store::TaskStore::JsonGit(Box::new(
+                JsonGitStore::open(config, &store_git)?,
+            )))
         }),
     );
     let record_git = git.clone();
@@ -193,6 +200,16 @@ impl JsonGitStore {
 
     fn loaded(&self) -> Result<&TaskFile> {
         self.read().map(|snapshot| &snapshot.file)
+    }
+
+    fn write_change_set(&mut self, changes: crate::change_set::ChangeSet) -> Result<()> {
+        let mut once = Some(changes);
+        self.write_changes(&mut || {
+            once.take()
+                .ok_or_else(|| Error::failed("the change ran twice"))
+        })?;
+        *self = Self::new(self.paths.clone());
+        Ok(())
     }
 
     fn relative_tasks(&self) -> std::path::PathBuf {
@@ -449,12 +466,47 @@ impl Store for JsonGitStore {
         .collect()
     }
 
-    fn list_tasks(&self) -> Result<Vec<&Task>> {
-        Ok(self.loaded()?.tasks().collect())
+    fn task_dao(&self) -> Result<impl crate::interface::Dao<Task, Id = atm_common::TaskId> + '_> {
+        Ok(task_dao::JsonGitTaskDao::new(self.paths.clone()))
     }
 
-    fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
-        Ok(self.loaded()?.tasks().find(|t| t.id() == Some(id)))
+    fn project_dao(
+        &self,
+    ) -> Result<impl crate::interface::Dao<atm_common::Project, Id = atm_common::ProjectUid> + '_>
+    {
+        Ok(project_dao::JsonGitProjectDao::new(self.paths.clone()))
+    }
+
+    fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<Task>> {
+        Ok(self.loaded()?.tasks().find(|t| t.id() == Some(id)).cloned())
+    }
+
+    fn search(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
+        Ok(held_tasks::matching(self.loaded()?.record.tasks(), text))
+    }
+
+    fn settings_record(&self) -> Result<ProjectRecord> {
+        Ok(self.loaded()?.record.with_tasks(Vec::new()))
+    }
+
+    fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
+        Ok(held_tasks::with_ids(self.loaded()?.record.tasks(), ids))
+    }
+
+    fn tasks_naming(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
+        Ok(held_tasks::naming(self.loaded()?.record.tasks(), ids))
+    }
+
+    fn tasks_numbered(&self, number: u64) -> Result<Vec<Task>> {
+        Ok(held_tasks::numbered(self.loaded()?.record.tasks(), number))
+    }
+
+    fn tasks_holding(&self, value: &crate::HeldValue) -> Result<Vec<Task>> {
+        Ok(held_tasks::holding(self.loaded()?.record.tasks(), value))
+    }
+
+    fn highest_numbered(&self) -> Result<Vec<Task>> {
+        Ok(held_tasks::highest_numbered(self.loaded()?.record.tasks()))
     }
 
     fn get_archived_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
@@ -473,8 +525,11 @@ impl Store for JsonGitStore {
         Some(&self.paths.root)
     }
 
-    fn record(&self) -> Result<&ProjectRecord> {
-        Ok(&self.loaded()?.record)
+    fn project_record(&self) -> Result<ProjectRecord> {
+        Ok(ProjectRecord::of(
+            self.loaded()?.record.info().clone(),
+            Vec::new(),
+        ))
     }
 
     fn stored_size(&self) -> StoredSize {
@@ -516,37 +571,8 @@ impl Store for JsonGitStore {
         Ok(())
     }
 
-    fn raw(&self) -> Result<StoredData> {
-        if !self.exists() {
-            return Err(Error::failed(format!(
-                "no tasks.json in {}. Run /atm-create-tasks first.",
-                self.paths.dir.shown()
-            )));
-        }
-        let document = files::read_json(&self.paths.tasks)
-            .filter(|d| d.is_object() && d.get("tasks").is_some_and(Value::is_array));
-        let record = document
-            .clone()
-            .and_then(|document| serde_json::from_value::<ProjectRecord>(document).ok());
-        let mut found = match (&document, &record) {
-            (Some(stored), Some(record)) => {
-                malformed::of_task_file(stored, &serde_json::to_value(record).unwrap_or_default())
-            }
-            _ => Vec::new(),
-        };
-        let (archive, archive_error) = match load_archive(&self.paths) {
-            Ok(archive) => (archive, None),
-            Err(e) => (Vec::new(), Some(e.to_string())),
-        };
-        if let Ok(stored) = files::archive_document(&self.paths) {
-            found.extend(malformed::of_archive(&stored, &archive));
-        }
-        Ok(StoredData {
-            record,
-            archive,
-            archive_error,
-            malformed: found,
-        })
+    fn doctor(&self) -> StorageReport {
+        doctor::report(&self.paths)
     }
 
     fn problems(&self) -> Result<Problems> {
@@ -617,9 +643,11 @@ impl Store for JsonGitStore {
             .unwrap_or_default()
     }
 
-    fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>> {
+    fn copy_store(&self, folder: &str) -> Result<crate::task_store::TaskStore> {
         let paths = paths::paths_at(std::path::Path::new(folder), &self.paths.git)?;
-        Ok(Box::new(JsonGitStore::new(paths)))
+        Ok(crate::task_store::TaskStore::JsonGit(Box::new(
+            JsonGitStore::new(paths),
+        )))
     }
 }
 

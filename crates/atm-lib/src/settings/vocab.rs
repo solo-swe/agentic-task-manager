@@ -1,4 +1,4 @@
-use atm_common::project_info::TermEntry;
+use atm_common::project::TermEntry;
 use atm_common::{Error, Result, Task};
 use atm_db::working::ChangeData;
 

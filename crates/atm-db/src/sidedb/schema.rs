@@ -1,6 +1,6 @@
-use atm_common::project_info::TermEntry;
+use atm_common::project::TermEntry;
 use atm_common::task_page::TaskOrder;
-use atm_common::{ProjectInfo, Release, Sprint, Task, field_names};
+use atm_common::{Project, Release, Sprint, Task, field_names};
 use sidedb::{
     Aggregate, Database, EventRule, FieldType, KindSchema, Lens, Schema, SchemaChange, SortKey,
 };
@@ -165,7 +165,7 @@ pub fn task_fields() -> Vec<String> {
 /// The project item's fields: those atm's settings type, but those that are items of their own.
 #[must_use]
 pub fn project_fields() -> Vec<String> {
-    owned(field_names::<ProjectInfo>(), &META_LISTS)
+    owned(field_names::<Project>(), &META_LISTS)
 }
 
 #[cfg(test)]

@@ -1,9 +1,9 @@
 use super::served;
-use atm_common::ProjectInfo;
+use atm_common::Project;
 use atm_common::vocabulary::Vocabulary;
 use serde_json::{Value, json};
 
-fn info(meta: Value) -> ProjectInfo {
+fn info(meta: Value) -> Project {
     assert!(meta.is_object(), "a meta object");
     serde_json::from_value(meta).unwrap()
 }

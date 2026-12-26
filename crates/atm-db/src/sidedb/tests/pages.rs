@@ -78,7 +78,8 @@ fn sorted_in(store: &SidedbStore<InMemoryRepository>, order: TaskOrder) -> Vec<u
     let vocab = store.vocabulary().unwrap();
     let ready: HashSet<atm_common::TaskId> =
         store.ready_tasks().unwrap().unwrap().into_iter().collect();
-    let mut tasks = store.list_tasks().unwrap();
+    let held = crate::test_support::held_tasks(store);
+    let mut tasks: Vec<&Task> = held.iter().collect();
     order.sort(&mut tasks, vocab, &ready);
     tasks.iter().filter_map(|t| t.number()).collect()
 }
@@ -235,13 +236,19 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
         .unwrap();
     let naming = |n| -> Vec<u64> {
         store
-            .tasks_naming(&id(n))
+            .tasks_naming(&[id(n)])
             .unwrap()
             .iter()
             .filter_map(Task::number)
             .collect()
     };
     let (named_1, named_4, named_2) = (naming(1), naming(4), naming(2));
+    let named_together: Vec<u64> = store
+        .tasks_naming(&[id(4), id(1), id(2), id(1)])
+        .unwrap()
+        .iter()
+        .filter_map(Task::number)
+        .collect();
     let numbered = |n| -> Vec<u64> {
         store
             .tasks_numbered(n)
@@ -260,11 +267,16 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
     assert_eq!(named_1, [5, 7]);
     assert_eq!(named_4, [3]);
     assert_eq!(named_2, [6], "made from it");
+    assert_eq!(
+        named_together,
+        [3, 5, 6, 7],
+        "each once, in the order they were made"
+    );
     assert_eq!(numbered_3, [3]);
     assert_eq!(numbered_none, Vec::<u64>::new());
     assert_eq!(numbered_huge, Vec::<u64>::new(), "past what sidedb keeps");
     assert_eq!(page.ids, [id(1), id(2)]);
-    assert_eq!(settings, store.record().unwrap().with_tasks(Vec::new()));
+    assert!(settings.tasks().is_empty() && settings.key().is_some());
     assert_eq!(&vocabulary, store.vocabulary().unwrap(), "the snapshot's");
     let held = |n| store.get_task(&id(n)).unwrap().unwrap().clone();
     assert_eq!(
@@ -273,51 +285,6 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
         "in the order they were made; one not held left out"
     );
     assert_eq!(store.read_tasks(&[]).unwrap(), Vec::<Task>::new());
-}
-
-#[test]
-fn a_views_lazy_reads_are_its_collections() {
-    let mut store = store_of(&page_document());
-    change(&mut store, &mut |work| {
-        let mut item: Task = serde_json::from_value(json!({
-            "id": "01a00000-0000-7000-8000-00000000000a",
-            "name": "an item",
-            "status": "todo",
-            "related": ["01a00000-0000-7000-8000-000000000001"]
-        }))
-        .unwrap();
-        item.set_collection(Collection::Inbox);
-        work.tasks().push(item);
-        Ok(())
-    })
-    .unwrap();
-    let shared = crate::view::SharedStore::new(Box::new(store));
-    let item = atm_common::TaskId::parse("01a00000-0000-7000-8000-00000000000a").unwrap();
-    let tasks = shared.filtered_view(Collection::Tasks);
-    let inbox = shared.filtered_view(Collection::Inbox);
-    assert_eq!(
-        tasks.read_tasks(std::slice::from_ref(&item)).unwrap(),
-        Vec::<Task>::new()
-    );
-    let read = inbox.read_tasks(&[item.clone(), id(1)]).unwrap();
-    assert_eq!(read.len(), 1);
-    assert_eq!(read[0].collection(), Collection::Inbox);
-    let numbers = |naming: Vec<Task>| {
-        naming
-            .iter()
-            .map(|t| t.id().unwrap().clone())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(numbers(tasks.tasks_naming(&id(1)).unwrap()), [id(5), id(7)]);
-    assert_eq!(numbers(inbox.tasks_naming(&id(1)).unwrap()), [item]);
-    assert_eq!(
-        inbox.settings_record().unwrap().info(),
-        inbox.record().unwrap().info()
-    );
-    assert_eq!(
-        tasks.settings_record().unwrap(),
-        tasks.record().unwrap().with_tasks(Vec::new())
-    );
 }
 
 use crate::page_query::{ElementFilter, SprintFilter, TaskIdPage, TaskPageQuery};
@@ -490,7 +457,9 @@ fn a_page_sidedb_cant_answer_exactly_is_none() {
         "the rest is answered"
     );
     assert!(answered(&store, &ranked()).is_some());
-    let item = store.read().unwrap().tasks.items.item_of(&id(5)).unwrap();
+    let item = lazy::stored_id_of(store.db().unwrap(), &id(5))
+        .unwrap()
+        .unwrap();
     store
         .db()
         .unwrap()

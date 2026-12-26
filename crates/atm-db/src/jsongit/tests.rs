@@ -4,7 +4,7 @@ use serde_json::json;
 use super::{JsonGitStore, paths};
 use crate::Store;
 use crate::interface::Problems;
-use crate::test_support::{change, outside_git};
+use crate::test_support::{change, outside_git, tasks_of};
 use atm_common::test_dir::TestDir;
 
 fn tid(id: &str) -> atm_common::TaskId {
@@ -56,7 +56,7 @@ fn the_store_reads_tasks_and_the_archive_on_first_use() {
         r#"{"tasks": [{"id": "T-1"}]}"#,
     )
     .unwrap();
-    assert_eq!(store.list_tasks().unwrap().len(), 1);
+    assert_eq!(tasks_of(&store).unwrap().len(), 1);
     assert!(store.get_task(&tid("T-2")).unwrap().is_some());
     assert!(store.get_task(&tid("T-1")).unwrap().is_none());
     assert!(store.get_archived_task(&tid("T-1")).unwrap().is_some());
@@ -78,8 +78,8 @@ fn another_working_copys_tasks_and_store_are_its_own() {
         .collect();
     assert_eq!(ids, ["T-7", "T-8"]);
     let opened = store.copy_store(folder).expect("its store");
-    assert!(opened.get_task(&tid("T-7")).unwrap().is_some());
-    assert!(opened.get_task(&tid("T-1")).unwrap().is_none());
+    assert!(opened.store().get_task(&tid("T-7")).unwrap().is_some());
+    assert!(opened.store().get_task(&tid("T-1")).unwrap().is_none());
     let empty = TestDir::new();
     let nowhere = empty.path().to_str().expect("a folder");
     assert_eq!(store.copy_tasks(nowhere).len(), 0, "no task file");
@@ -88,30 +88,43 @@ fn another_working_copys_tasks_and_store_are_its_own() {
 }
 
 #[test]
-fn the_stored_data_is_read_as_it_is() {
+fn the_doctor_reports_what_is_wrong_with_the_task_files() {
     let (dir, store) = project_with("[]");
-    let raw = store.raw().expect("read");
-    assert_eq!(raw.record, None);
-    assert_eq!((raw.archive.len(), raw.archive_error), (0, None));
+    let report = store.doctor();
+    assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+    assert!(
+        report.errors[0].contains("is not a task file"),
+        "{:?}",
+        report.errors
+    );
+    std::fs::write(&store.paths().tasks, "{\n  \"tasks\": [\n").unwrap();
+    let report = store.doctor();
+    assert!(
+        report.errors[0].contains("is not valid JSON") && report.errors[0].contains("line 3"),
+        "the position: {:?}",
+        report.errors
+    );
     std::fs::write(dir.path().join(TASK_DIR).join("tasks-archive.json"), "{").unwrap();
     std::fs::write(
         &store.paths().tasks,
-        r#"{"meta": {"types": []}, "tasks": [{"id": "T-1"}]}"#,
+        r#"{"meta": {"types": [], "key": 5}, "tasks": [{"id": "T-1"}]}"#,
     )
     .unwrap();
-    let raw = store.raw().expect("read");
+    let report = store.doctor();
+    assert_eq!(report.errors.len(), 1, "the archive: {:?}", report.errors);
     assert_eq!(
-        raw.record.map(|r| json!(r)),
-        Some(json!({"meta": {"types": []}, "tasks": [{"id": "T-1"}]}))
+        report
+            .malformed
+            .iter()
+            .map(|m| m.field.name())
+            .collect::<Vec<_>>(),
+        ["key"]
     );
-    assert!(raw.archive_error.is_some());
     std::fs::remove_file(&store.paths().tasks).unwrap();
-    assert!(
-        store
-            .raw()
-            .unwrap_err()
-            .to_string()
-            .contains("Run /atm-create-tasks first")
+    assert!(store.doctor().errors[0].contains("Run /atm-create-tasks first"));
+    assert_eq!(
+        project_with(r#"{"tasks": []}"#).1.doctor(),
+        crate::StorageReport::default()
     );
 }
 
@@ -167,13 +180,13 @@ fn each_working_copy_is_stamped_and_watched() {
 #[test]
 fn a_change_writes_what_changed_and_the_store_reads_it_again() {
     let (_dir, mut store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
-    assert_eq!(store.list_tasks().unwrap().len(), 1);
+    assert_eq!(tasks_of(&store).unwrap().len(), 1);
     change(&mut store, &mut |work| {
         work.tasks().push(task(json!({"id": "T-2"})));
         Ok(())
     })
     .unwrap();
-    assert_eq!(store.list_tasks().unwrap().len(), 2);
+    assert_eq!(tasks_of(&store).unwrap().len(), 2);
     let text = std::fs::read_to_string(&store.paths().tasks).unwrap();
     assert_eq!(
         text,
@@ -188,7 +201,7 @@ fn a_change_writes_what_changed_and_the_store_reads_it_again() {
 #[test]
 fn a_change_set_applies_to_the_file_as_it_is_under_the_lock() {
     let (_dir, mut store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
-    assert_eq!(store.list_tasks().unwrap().len(), 1, "the snapshot read");
+    assert_eq!(tasks_of(&store).unwrap().len(), 1, "the snapshot read");
     std::fs::write(
         &store.paths().tasks,
         "{\"tasks\": [{\"id\": \"T-1\"}, {\"id\": \"T-3\"}]}",
@@ -201,8 +214,7 @@ fn a_change_set_applies_to_the_file_as_it_is_under_the_lock() {
             Ok(changes)
         })
         .unwrap();
-    let ids: Vec<String> = store
-        .list_tasks()
+    let ids: Vec<String> = tasks_of(&store)
         .unwrap()
         .iter()
         .filter_map(|t| t.id().map(ToString::to_string))
@@ -220,7 +232,7 @@ fn changes_in_a_row_each_start_from_what_the_last_wrote() {
         })
         .unwrap();
     }
-    assert_eq!(store.list_tasks().unwrap().len(), 2);
+    assert_eq!(tasks_of(&store).unwrap().len(), 2);
     let written = std::fs::read_to_string(&store.paths().tasks).unwrap();
     assert!(
         written.contains("T-1") && written.contains("T-2"),
@@ -259,7 +271,7 @@ fn tasks_json_never_holds_a_heartbeat() {
     let written = std::fs::read_to_string(&store.paths().tasks).unwrap();
     assert!(written.contains("\"worker\""), "{written}");
     assert!(!written.contains("heartbeat"), "{written}");
-    assert_eq!(store.list_tasks().unwrap()[0].heartbeat(), None);
+    assert_eq!(tasks_of(&store).unwrap()[0].heartbeat(), None);
     let time = std::fs::metadata(&store.paths().tasks)
         .unwrap()
         .modified()
@@ -288,7 +300,7 @@ fn tasks_json_never_holds_a_heartbeat() {
 fn after_a_failed_change_the_store_reads_the_file_again() {
     let tasks = "{\"tasks\": [{\"id\": \"T-1\"}]}";
     let (_dir, mut store) = project_with(tasks);
-    assert_eq!(store.list_tasks().unwrap().len(), 1);
+    assert_eq!(tasks_of(&store).unwrap().len(), 1);
     let refused = change(&mut store, &mut |work| {
         work.tasks().push(task(json!({"id": "T-2"})));
         Err(atm_common::Error::failed("refused"))
@@ -298,14 +310,14 @@ fn after_a_failed_change_the_store_reads_the_file_again() {
         std::fs::read_to_string(&store.paths().tasks).unwrap(),
         tasks
     );
-    assert_eq!(store.list_tasks().unwrap().len(), 1);
+    assert_eq!(tasks_of(&store).unwrap().len(), 1);
 }
 
 #[test]
 fn a_malformed_file_is_read_with_what_is_wrong_with_it() {
     let (_dir, store) =
         project_with("{\"tasks\": [{\"id\": \"T-1\"}, {\"id\": \"T-2\", \"dependencies\": 3}]}");
-    assert_eq!(store.list_tasks().unwrap().len(), 2);
+    assert_eq!(tasks_of(&store).unwrap().len(), 2);
     let problems = store.problems().unwrap();
     assert_eq!(problems.tasks.keys().cloned().collect::<Vec<_>>(), ["T-2"]);
     let (_dir, sound) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
@@ -336,14 +348,14 @@ fn a_change_to_a_malformed_file_is_refused_and_writes_nothing() {
         std::fs::read_to_string(&store.paths().tasks).unwrap(),
         malformed
     );
-    assert_eq!(store.list_tasks().unwrap().len(), 1);
+    assert_eq!(tasks_of(&store).unwrap().len(), 1);
     std::fs::write(&store.paths().tasks, "{\"tasks\": [{\"id\": \"T-1\"}]}").unwrap();
     change(&mut store, &mut |work| {
         work.tasks().push(task(json!({"id": "T-2"})));
         Ok(())
     })
     .unwrap();
-    assert_eq!(store.list_tasks().unwrap().len(), 2);
+    assert_eq!(tasks_of(&store).unwrap().len(), 2);
     assert_eq!(store.problems().unwrap(), Problems::default());
 }
 
@@ -430,7 +442,7 @@ fn the_inbox_collection_is_its_own_files() {
 #[test]
 fn the_inbox_items_are_read_from_and_written_to_their_own_file() {
     let (dir, mut store) = project_with(TASKS_WITH_KEY);
-    assert_eq!(store.list_tasks().unwrap().len(), 0);
+    assert_eq!(tasks_of(&store).unwrap().len(), 0);
     change(&mut store, &mut |work| {
         work.tasks().push(task(
             json!({"id": ITEM, "number": 1, "status": "created", "collection": "inbox"}),
@@ -447,7 +459,7 @@ fn the_inbox_items_are_read_from_and_written_to_their_own_file() {
         written["tasks"],
         json!([{"id": ITEM, "number": 1, "status": "created"}])
     );
-    let read = store.list_tasks().unwrap();
+    let read = tasks_of(&store).unwrap();
     assert_eq!(read.len(), 1);
     assert_eq!(read[0].collection(), atm_common::Collection::Inbox);
     assert_eq!(
@@ -462,7 +474,7 @@ fn an_inbox_file_of_the_old_shape_reads_as_empty_and_is_never_written_over() {
     let file = dir.path().join(TASK_DIR).join("inbox.json");
     let old = r#"{"version": 1, "next": 2, "items": [{"number": 1, "text": "x"}]}"#;
     std::fs::write(&file, old).unwrap();
-    assert_eq!(store.list_tasks().unwrap().len(), 0);
+    assert_eq!(tasks_of(&store).unwrap().len(), 0);
     let problems = store.problems().unwrap().file;
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(
@@ -488,7 +500,7 @@ fn an_inbox_file_of_the_old_shape_reads_as_empty_and_is_never_written_over() {
         "{error}"
     );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), old);
-    assert_eq!(store.list_tasks().unwrap().len(), 1, "the tasks written");
+    assert_eq!(tasks_of(&store).unwrap().len(), 1, "the tasks written");
 }
 
 #[test]
@@ -559,7 +571,7 @@ fn the_inbox_items_are_archived_in_their_own_archive() {
 #[test]
 fn a_file_holding_another_collection_is_refused() {
     let (dir, store) = project_with(r#"{"meta": {"collection": "inbox"}, "tasks": []}"#);
-    let error = store.list_tasks().unwrap_err().to_string();
+    let error = tasks_of(&store).unwrap_err().to_string();
     assert!(
         error.contains("holds the collection 'inbox' where 'tasks' belongs"),
         "{error}"
@@ -571,10 +583,7 @@ fn a_file_holding_another_collection_is_refused() {
     )
     .unwrap();
     let paths = paths::paths_at(dir2.path(), &outside_git()).unwrap();
-    let error = JsonGitStore::new(paths)
-        .list_tasks()
-        .unwrap_err()
-        .to_string();
+    let error = tasks_of(&JsonGitStore::new(paths)).unwrap_err().to_string();
     assert!(
         error.contains("holds the collection 'tasks' where 'inbox' belongs"),
         "{error}"
@@ -586,7 +595,7 @@ fn a_file_holding_another_collection_is_refused() {
 fn an_error_reading_is_the_same_on_every_ask() {
     let dir = TestDir::new();
     let store = JsonGitStore::new(paths::paths_at(dir.path(), &outside_git()).unwrap());
-    let first = store.list_tasks().unwrap_err();
+    let first = tasks_of(&store).unwrap_err();
     assert_eq!(store.get_task(&tid("T-1")).unwrap_err(), first);
 }
 
@@ -598,7 +607,7 @@ fn the_store_opens_from_its_configuration() {
     let (dir, _) = project_with(r#"{"tasks": [{"id": "T-1"}]}"#);
     let config = ProjectConfig::default().at(dir.path());
     let store = JsonGitStore::open(&config, &outside_git()).unwrap();
-    assert_eq!(store.list_tasks().unwrap().len(), 1);
+    assert_eq!(tasks_of(&store).unwrap().len(), 1);
     let local = JsonGitLocalRecord::open(&config, &outside_git()).unwrap();
     assert_eq!(local.read(), CoordinationRecord::default());
     let nowhere = ProjectConfig::default();

@@ -1,6 +1,6 @@
 use atm_common::task_page::{ListCount, TaskOrder};
 use atm_common::{Collection, Kind, KindCounts, Result, TaskId, Vocabulary};
-use sidedb::{CountQuery, Database, Items, LoroSqliteDatabase, Order, Query, Scalar};
+use sidedb::{CountQuery, Database, Items, Order, Query, Scalar};
 
 use super::{failed, schema};
 use crate::page_query::{ElementFilter, TaskIdPage, TaskPageQuery};
@@ -67,7 +67,7 @@ pub(super) fn task_ids(items: &[sidedb::Item]) -> Vec<TaskId> {
 }
 
 pub(super) fn task_page(
-    db: &LoroSqliteDatabase,
+    db: &impl Database,
     vocabulary: &Vocabulary,
     query: &TaskPageQuery,
 ) -> Option<Result<TaskIdPage>> {
@@ -109,7 +109,7 @@ pub(super) fn task_page(
 }
 
 fn exact(
-    db: &LoroSqliteDatabase,
+    db: &impl Database,
     base: &Query,
     vocabulary: &Vocabulary,
     query: &TaskPageQuery,
@@ -200,11 +200,15 @@ fn filtered(base: Query, vocabulary: &Vocabulary, query: &TaskPageQuery) -> Opti
     Some(q)
 }
 
-fn page_ids(
-    db: &LoroSqliteDatabase,
+fn page_ids(db: &impl Database, ordered: &Query, query: &TaskPageQuery) -> Result<Vec<TaskId>> {
+    Ok(task_ids(&page_items(db, ordered, query)?))
+}
+
+fn page_items(
+    db: &impl Database,
     ordered: &Query,
     query: &TaskPageQuery,
-) -> Result<Vec<TaskId>> {
+) -> Result<Vec<sidedb::Item>> {
     let size = query.page.size.map(atm_common::task_page::PageSize::get);
     if size == Some(0) {
         return Ok(Vec::new());
@@ -222,10 +226,21 @@ fn page_ids(
             None => return Ok(Vec::new()),
         }
     };
-    let from = match size {
-        Some(size) => from.limit(size),
-        None => from,
-    };
-    let page = db.items().list(&from).map_err(|e| failed(&e))?;
-    Ok(task_ids(&page.entries))
+    if let Some(size) = size {
+        return Ok(db
+            .items()
+            .list(&from.limit(size))
+            .map_err(|e| failed(&e))?
+            .entries);
+    }
+    let mut items = Vec::new();
+    let mut next = from.clone().limit(super::FULL_SCAN_PAGE);
+    loop {
+        let page = db.items().list(&next).map_err(|e| failed(&e))?;
+        items.extend(page.entries);
+        match page.next {
+            Some(position) => next = from.clone().after(position).limit(super::FULL_SCAN_PAGE),
+            None => return Ok(items),
+        }
+    }
 }

@@ -1,4 +1,4 @@
-use atm_common::project_info::{Branches, TrailerRule, Workflow, WorkflowType};
+use atm_common::project::{Branches, TrailerRule, Workflow, WorkflowType};
 use atm_common::{Error, Result};
 use atm_lib::Project;
 use atm_lib::code::default_base;
@@ -153,7 +153,7 @@ pub fn workflow(args: WorkflowArgs, ctx: Context, folder: &mut WorkingFolder) ->
                 .as_deref()
                 .map(|base| {
                     atm_common::BranchName::parse(base)
-                        .map_err(|_| atm_common::project_info::base_refusal())
+                        .map_err(|_| atm_common::project::base_refusal())
                 })
                 .transpose()?,
             verify: args.verify.as_deref().map(|v| v == "true"),
