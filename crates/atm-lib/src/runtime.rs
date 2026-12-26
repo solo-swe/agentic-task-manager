@@ -12,6 +12,7 @@ use atm_db::{
 use atm_fs::git::Git;
 use atm_fs::processes::SystemProcesses;
 
+use crate::change_watches::ChangeWatches;
 use crate::foreign::ForeignProjectCache;
 use crate::project::{ListedWorkspace, ProjectRuntime};
 use crate::remote::{CorridorOpener, MachineLinks};
@@ -45,6 +46,7 @@ pub struct AtmRuntime {
     stores: StoreRegistry,
     foreign: Arc<ForeignProjectCache>,
     digests: Arc<TaskDigests>,
+    change_watches: Arc<ChangeWatches>,
     customization: Arc<dyn CustomizationStore>,
     undo: Arc<dyn UndoStore>,
     watches: Arc<dyn WatchStore>,
@@ -106,7 +108,14 @@ impl AtmRuntime {
             stores: StoreRegistry::default(),
             foreign: Arc::default(),
             digests: Arc::default(),
+            change_watches: Arc::default(),
         }
+    }
+
+    /// The watches of its stores' changes it keeps, shared by everyone waiting for a change.
+    #[must_use]
+    pub fn change_watches(&self) -> &ChangeWatches {
+        &self.change_watches
     }
 
     /// The task digests it keeps, one per project and collection, each caught up with its store's changes when asked

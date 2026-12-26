@@ -16,6 +16,7 @@ pub mod agent_hooks;
 pub mod agent_work;
 pub mod agents;
 pub mod archive;
+pub mod change_watches;
 pub mod changes;
 pub mod check;
 pub mod claims;

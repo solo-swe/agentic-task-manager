@@ -13,6 +13,7 @@ use atm_db::{OnChange, StoreStamp, Subscription, WorkspaceStore, registry};
 
 use super::listing::{RemoteListEntry, SummaryRecord, remote_entries};
 use super::{MAX_SERVED_BYTES, Member};
+use crate::change_watches::WatchedData;
 use crate::project::ProjectRuntime;
 use crate::settings::get_logo;
 use crate::snapshot::project_stamp;
@@ -197,10 +198,21 @@ impl Workspace {
     /// # Errors
     /// Its list or a project's store can't be watched.
     pub fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
+        let entries = self.entries();
+        let listed: Vec<String> = entries.iter().map(|e| e.path().to_owned()).collect();
+        self.runtime.change_watches().subscribe(
+            &WatchedData::workspace(&self.id, &listed),
+            self.runtime.clock(),
+            |told| self.watch_stores(&entries, told),
+            on_change,
+        )
+    }
+
+    fn watch_stores(&self, entries: &[ProjectEntry], on_change: OnChange) -> Result<Subscription> {
         let mut parts = Vec::new();
-        for entry in self.entries() {
-            if let Ok(project) = self.project(&entry) {
-                let shown = self.on_shown_change(&entry, Arc::clone(&on_change));
+        for entry in entries {
+            if let Ok(project) = self.project(entry) {
+                let shown = self.on_shown_change(entry, Arc::clone(&on_change));
                 parts.push(project.subscribe(shown)?);
                 let has_reviews = project
                     .root()

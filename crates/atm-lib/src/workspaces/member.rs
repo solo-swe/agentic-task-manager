@@ -450,6 +450,15 @@ impl Member {
     /// # Errors
     /// As [`Project::open`]; a store that can't be watched.
     pub fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
+        self.runtime.change_watches().subscribe(
+            &crate::change_watches::WatchedData::project(self.entry.path()),
+            self.runtime.clock(),
+            |told| self.watch_store(told),
+            on_change,
+        )
+    }
+
+    fn watch_store(&self, on_change: OnChange) -> Result<Subscription> {
         let (runtime, address) = (self.runtime.clone(), self.entry.address()?);
         let shown =
             crate::shown::on_shown_change(move || runtime.open_project(&address).ok(), on_change);
