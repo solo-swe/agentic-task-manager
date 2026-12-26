@@ -203,6 +203,58 @@ fn caught_up_after_a_sprint_is_added_its_tasks_are_read_again_in_it() {
 }
 
 #[test]
+fn a_search_kept_answers_as_the_store_does_until_the_store_is_written_to() {
+    let tasks = [
+        json!({"id": "T-1", "number": 1, "status": "todo", "name": "sidedb pages"}),
+        json!({"id": "T-2", "number": 2, "status": "todo", "name": "other"}),
+        json!({"id": "IN-1", "number": 1, "status": "created", "collection": "inbox",
+               "name": "sidedb idea"}),
+    ];
+    let store = MemoryStore::new(
+        tasks.into_iter().map(task).collect(),
+        Vec::new(),
+        json!({"key": "ATM", "format": 2}).as_object().unwrap(),
+    )
+    .unwrap();
+    let runtime = MemoryRuntime::of(store);
+    let p = runtime.open("p1");
+    let kept = TaskDigests::default();
+    let text = atm_common::search::SearchText::parse("sidedb").unwrap();
+    let found = |project: &Project| kept.found("one", &project.data(), &text).unwrap();
+    assert_eq!(found(&p), p.data().search(&text).unwrap());
+    assert_eq!(found(&p), [tid("T-1")], "the collection's own");
+    assert_eq!(found(&p), [tid("T-1")], "asked again, the same");
+    let mut dao = p.data().view().task_dao().unwrap();
+    dao.create(&task(
+        json!({"id": "T-3", "number": 3, "status": "todo", "name": "sidedb more"}),
+    ))
+    .unwrap();
+    drop(dao);
+    let mut after = found(&runtime.open("p1"));
+    after.sort();
+    assert_eq!(
+        after,
+        [tid("T-1"), tid("T-3")],
+        "written since: asked of the store again"
+    );
+    let inbox = p.on_collection(Collection::Inbox).unwrap();
+    assert_eq!(found(&inbox), [tid("IN-1")], "the inbox's own, kept apart");
+    let reopened = runtime.open("p1");
+    for n in 0..70 {
+        let other = atm_common::search::SearchText::parse(&format!("word{n}")).unwrap();
+        assert_eq!(
+            kept.found("one", &reopened.data(), &other).unwrap(),
+            Vec::<TaskId>::new()
+        );
+    }
+    assert_eq!(
+        found(&reopened).len(),
+        2,
+        "past the searches kept, asked again"
+    );
+}
+
+#[test]
 fn a_kept_digest_is_read_once_then_caught_up_one_per_project_and_collection() {
     let p = project(tasks(), Vec::new());
     let kept = TaskDigests::default();

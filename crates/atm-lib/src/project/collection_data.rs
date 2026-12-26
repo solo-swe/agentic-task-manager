@@ -167,12 +167,22 @@ impl<'a> CollectionData<'a> {
     /// # Errors
     /// When the task data can't be read.
     pub fn search(&self, text: &SearchText) -> Result<Vec<TaskId>> {
+        let searching = atm_common::timings::phase("search: the store's index");
         let found = self.store().search(text)?;
-        let own: HashSet<TaskId> = self
-            .tasks_with_ids(&found)?
-            .into_iter()
-            .filter_map(|task| task.id().cloned())
-            .collect();
+        drop(searching);
+        let _own = atm_common::timings::phase("search: the collection's own kept");
+        let paged = self.task_page(&TaskPageQuery {
+            only: Some(found.clone()),
+            ..TaskPageQuery::of(self.collection())
+        });
+        let own: HashSet<TaskId> = match paged {
+            Some(page) => page?.ids.into_iter().collect(),
+            None => self
+                .tasks_with_ids(&found)?
+                .into_iter()
+                .filter_map(|task| task.id().cloned())
+                .collect(),
+        };
         Ok(found.into_iter().filter(|id| own.contains(id)).collect())
     }
 

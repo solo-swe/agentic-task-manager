@@ -308,6 +308,18 @@ impl FilterGroups {
     }
 }
 
+pub(crate) fn found_by(
+    project: &Project,
+    data: &CollectionData<'_>,
+    text: &SearchText,
+) -> Result<Vec<TaskId>> {
+    let folder = project
+        .root()
+        .map(|root| root.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    project.runtime().task_digests().found(&folder, data, text)
+}
+
 pub(crate) enum SearchFilter<'a> {
     Everything,
     Found(HashSet<TaskId>),
@@ -316,6 +328,7 @@ pub(crate) enum SearchFilter<'a> {
 
 impl<'a> SearchFilter<'a> {
     pub(crate) fn of(
+        project: &Project,
         data: &CollectionData<'_>,
         search: Option<&'a SearchText>,
         archived: bool,
@@ -323,7 +336,7 @@ impl<'a> SearchFilter<'a> {
         Ok(match search {
             None => Self::Everything,
             Some(text) if archived => Self::Matching(text),
-            Some(text) => Self::Found(data.search(text)?.into_iter().collect()),
+            Some(text) => Self::Found(found_by(project, data, text)?.into_iter().collect()),
         })
     }
 
@@ -407,7 +420,7 @@ pub(crate) fn candidates_among(
         }
         merged(data.tasks(&Query::new())?, copies)
     };
-    let found = SearchFilter::of(&data, filters.search.as_ref(), filters.archived)?;
+    let found = SearchFilter::of(project, &data, filters.search.as_ref(), filters.archived)?;
     let only: Vec<TaskId> = filters
         .only
         .iter()
@@ -724,7 +737,7 @@ fn store_page(
         .collect();
     let only = match &filters.search {
         Some(text) => Some(
-            data.search(text)?
+            found_by(project, &data, text)?
                 .into_iter()
                 .filter(|id| named_tasks.is_empty() || named_tasks.contains(id))
                 .collect(),

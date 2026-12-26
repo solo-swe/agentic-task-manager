@@ -123,6 +123,39 @@ fn the_tasks_are_those_the_querys_filters_keep_with_the_projects_meta() {
 }
 
 #[test]
+fn fields_card_answers_the_views_as_cards_and_anything_else_is_400() {
+    let fixture = MemoryRuntime::of(project(&json!([
+        {"id": "T-1", "status": "todo", "description": "Long words.", "files": ["a.rs"]}
+    ])));
+    let member = fixture.member("p1");
+    let get = |text: &str| answer(get_tasks(&member, &query(text), &plain()));
+    let whole = get("");
+    assert_eq!(
+        whole.json()["tasks"][0]["task"]["description"],
+        "Long words."
+    );
+    let cards = get("fields=card");
+    assert_eq!(cards.status, StatusCode::OK);
+    let mut expected = member
+        .tasks(Collection::Tasks, &Filters::default())
+        .unwrap()
+        .as_cards();
+    expected.tasks.truncate(1);
+    assert_eq!(cards.unstamped()["tasks"], json!(expected.tasks));
+    assert_eq!(cards.json()["tasks"][0]["task"].get("description"), None);
+    assert_ne!(
+        cards.tag(),
+        whole.tag(),
+        "tagged apart from the whole views"
+    );
+    for bad in ["fields=all", "fields=card,name"] {
+        let refused = get(bad);
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{bad}");
+        assert!(refused.error().contains("fields: card"), "{bad}");
+    }
+}
+
+#[test]
 fn the_tasks_are_a_304_until_the_task_data_or_the_query_changes() {
     let fixture = two_tasks();
     let tag = answer(get_tasks(

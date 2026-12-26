@@ -7,7 +7,7 @@ import { groupQuery, PAGE_SIZE, pageQuery, type ListGroupKey } from './list-quer
 const NO_KINDS: KindCounts = { todo: 0, active: 0, review: 0, blocked: 0, done: 0, skipped: 0 };
 
 /** How long a search typed waits for the next key before it is asked (ATM-1359): a word asks once, not per letter */
-export const SEARCH_PAUSE_MS = 150;
+export const SEARCH_PAUSE_MS = 80;
 
 const withoutSearch = (query: URLSearchParams) =>
   [...query]

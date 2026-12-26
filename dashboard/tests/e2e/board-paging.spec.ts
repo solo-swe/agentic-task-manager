@@ -23,11 +23,11 @@ test.describe('the paged board', () => {
     await expect(page.locator('.kanban-column[data-status="done"] .kanban-count')).toHaveText('3');
     await expect(page.locator('.kanban-column[data-status="in_progress"] .kanban-empty')).toHaveText('No tasks');
     await expect(todo.locator('.kanban-card')).toHaveCount(50);
-    expect(tasksServer.listRequests).toContain('status=todo&sort=ready_first&offset=0&limit=50');
-    expect(tasksServer.listRequests).toContain('status=done&sort=recently_completed&offset=0&limit=50');
+    expect(tasksServer.listRequests).toContain('status=todo&sort=ready_first&fields=card&offset=0&limit=50');
+    expect(tasksServer.listRequests).toContain('status=done&sort=recently_completed&fields=card&offset=0&limit=50');
     await todo.locator('.kanban-load-more').scrollIntoViewIfNeeded();
     await expect(todo.locator('.kanban-card')).toHaveCount(100);
-    expect(tasksServer.listRequests).toContain('status=todo&sort=ready_first&offset=50&limit=50');
+    expect(tasksServer.listRequests).toContain('status=todo&sort=ready_first&fields=card&offset=50&limit=50');
   });
 
   test('the project page asks atm for no task beyond its pages (ATM-1218): its load is a page of none', async ({

@@ -1103,6 +1103,70 @@ fn views_derive_what_applies_and_leave_out_the_rest() {
 }
 
 #[test]
+fn a_cards_view_leaves_out_what_only_the_details_show_and_keeps_the_latest_review_note() {
+    let p = project(json!([
+        {"id": "T-1", "name": "Shown", "status": "in_review", "description": "long words",
+         "files": ["a.rs"], "requirements": ["R-1"], "use_cases": ["UC-1"], "labels": ["ui"],
+         "sprint_history": [{"sprint": "S1"}], "dependencies": ["T-2"],
+         "started_at": "2026-01-01T10:00:00Z", "completed_at": "2026-01-01T11:00:00Z",
+         "notes": [
+            {"at": "2026-01-01T10:00:00Z", "kind": "review", "text": "Check the old one."},
+            {"at": "2026-01-02T10:00:00Z", "kind": "handoff", "text": "Left."},
+            {"at": "2026-01-03T10:00:00Z", "kind": "review", "text": "Check this."}
+         ]},
+        {"id": "T-2", "name": "Needed", "status": "done"}
+    ]));
+    let views = task_views(&p, &Filters::default()).unwrap();
+    let whole = views
+        .into_iter()
+        .find(|v| v.id() == Some(&tid("T-1")))
+        .unwrap();
+    assert_ne!(whole.derived.linked.len(), 0);
+    let card = json!(whole.clone().as_card());
+    for gone in [
+        "description",
+        "files",
+        "requirements",
+        "use_cases",
+        "sprint_history",
+    ] {
+        assert_eq!(card["task"].get(gone), None, "{gone}");
+    }
+    assert_eq!(
+        card["task"]["notes"],
+        json!([{"at": "2026-01-03T10:00:00Z", "kind": "review", "text": "Check this."}])
+    );
+    assert_eq!(card["derived"].get("linked"), None);
+    assert_eq!(card["derived"].get("work"), None);
+    let mut kept = json!(whole);
+    for part in ["task", "derived"] {
+        for field in [
+            "description",
+            "files",
+            "requirements",
+            "use_cases",
+            "sprint_history",
+            "notes",
+            "linked",
+            "work",
+        ] {
+            kept[part].as_object_mut().unwrap().remove(field);
+        }
+    }
+    let mut shown = card.clone();
+    shown["task"].as_object_mut().unwrap().remove("notes");
+    assert_eq!(shown, kept, "the rest as the whole view has it");
+    let without_review =
+        project(json!([{"id": "T-3", "status": "todo", "notes": [{"kind": "note", "text": "x"}]}]));
+    let card = json!(
+        task_views(&without_review, &Filters::default()).unwrap()[0]
+            .clone()
+            .as_card()
+    );
+    assert_eq!(card["task"].get("notes"), None, "no review note, no notes");
+}
+
+#[test]
 fn deps_say_what_a_task_waits_for_and_what_waits_for_it_archived_ones_too() {
     for open in [project_with, read_by_name] {
         deps_of_a_project(&open(

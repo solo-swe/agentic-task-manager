@@ -348,7 +348,11 @@ pub(crate) fn task_tallies_of(
     };
     let groups = crate::query::FilterGroups::new(project, filters, &plan)?;
     let found: Option<HashSet<atm_common::TaskId>> = match &filters.search {
-        Some(text) => Some(project.data().store().search(text)?.into_iter().collect()),
+        Some(text) => Some(
+            crate::query::found_by(project, &project.data(), text)?
+                .into_iter()
+                .collect(),
+        ),
         None => None,
     };
     let searched = |t: &crate::task_digest::DigestEntry| match &found {

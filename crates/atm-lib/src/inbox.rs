@@ -126,7 +126,7 @@ fn items(project: &Project, archived: bool, search: Option<&SearchText>) -> Resu
     let data = project.collection_data(INBOX)?;
     let made = made_from(project)?;
     let tasks = data.tasks(&Query::new().in_places(&[place_of(archived)]))?;
-    let found = crate::query::SearchFilter::of(&data, search, archived)?;
+    let found = crate::query::SearchFilter::of(project, &data, search, archived)?;
     Ok(tasks
         .iter()
         .filter(|t| found.keeps(t))

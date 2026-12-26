@@ -41,7 +41,9 @@ test.describe('the Inbox page', () => {
     await expect(column(page, 'discarded')).toHaveCount(0);
     await page.locator('#kanban-show-skipped').check();
     await expect(column(page, 'discarded').locator('.kanban-card')).toHaveCount(1);
-    expect(tasksServer.listRequests).toContain('collection=inbox&status=created&sort=ready_first&offset=0&limit=50');
+    expect(tasksServer.listRequests).toContain(
+      'collection=inbox&status=created&sort=ready_first&fields=card&offset=0&limit=50',
+    );
     const open = card(page, 'IN-3');
     await expect(open).toContainText('Look at how others triage');
     await expect(open.locator('.kanban-card-sprint, .priority-badge, .kanban-claim, .kanban-next-up')).toHaveCount(0);

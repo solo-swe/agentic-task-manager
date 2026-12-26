@@ -98,7 +98,7 @@ fn kanban_column(
     let page = project.task_page(Collection::Tasks, asked)?;
     Ok(KanbanColumn {
         statuses,
-        tasks: page.tasks,
+        tasks: page.tasks.into_iter().map(TaskView::as_card).collect(),
         total: page.total,
         kinds: page.kinds,
     })

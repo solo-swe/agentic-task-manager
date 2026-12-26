@@ -91,9 +91,9 @@ describe('the paged board (ATM-1236)', () => {
     ]);
     const [todo, , , , done] = boardColumns(new Set(), new Set(), opts());
     const base = new URLSearchParams('label=ui&sort=priority&sprint=S1');
-    expect(columnQuery(base, todo)!.toString()).toBe('label=ui&sort=ready_first&sprint=S1&status=todo');
+    expect(columnQuery(base, todo)!.toString()).toBe('label=ui&sort=ready_first&sprint=S1&status=todo&fields=card');
     expect(columnQuery(base, done, BACKLOG)!.toString()).toBe(
-      'label=ui&sort=recently_completed&status=done&backlog=true',
+      'label=ui&sort=recently_completed&status=done&fields=card&backlog=true',
     );
     expect(columnQuery(base, done, 'S2')!.get('sprint')).toBe('S2');
     const filtered = new URLSearchParams('status=done');
@@ -140,7 +140,7 @@ describe('the kanban route’s columns seeded (ATM-1352)', () => {
       columnKey({ id: 'done' }),
       columnKey({ id: OTHER_COLUMN }),
     ]);
-    expect(seeded.get('board::todo')!.query.toString()).toBe('sprint=S1&status=todo&sort=ready_first');
+    expect(seeded.get('board::todo')!.query.toString()).toBe('sprint=S1&status=todo&sort=ready_first&fields=card');
     expect(seeded.get('board::done')!.answer.total).toBe(5);
     expect(seeded.get(columnKey({ id: OTHER_COLUMN }))!.query.getAll('status')).toEqual(['odd', 'nonsense']);
   });

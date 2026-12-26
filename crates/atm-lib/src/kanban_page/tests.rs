@@ -62,7 +62,7 @@ fn each_status_is_a_column_of_the_active_sprints_tasks_in_its_order_then_the_oth
 }
 
 #[test]
-fn a_column_is_the_tasks_routes_page_of_its_status_and_order() {
+fn a_column_is_the_tasks_routes_page_of_its_status_and_order_as_cards() {
     let project = member();
     let page = kanban_page(&project, &sprints(&["S1"])).unwrap();
     let done = page
@@ -83,8 +83,10 @@ fn a_column_is_the_tasks_routes_page_of_its_status_and_order() {
                 ..sprints(&["S1"])
             },
         )
-        .unwrap();
+        .unwrap()
+        .as_cards();
     assert_eq!(json!(done.tasks), json!(route.tasks));
+    assert_eq!(json!(done.tasks[1].task).get("description"), None);
     assert_eq!(json!(done.kinds), json!(route.kinds));
     assert_eq!(
         done.tasks

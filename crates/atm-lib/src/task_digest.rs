@@ -2,13 +2,14 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use atm_common::keys::key_of;
+use atm_common::search::SearchText;
 use atm_common::{
     ChangeCursor, Collection, Instant, Kind, ProjectRecord, ReleaseId, Result, SprintId, Task,
     TaskId, TaskKey, Vocabulary,
 };
 use atm_db::{Change, Dao, Query, TaskPlace};
 
-use crate::project::Project;
+use crate::project::{CollectionData, Project};
 use crate::work::Span;
 
 const KEPT_FIELDS: [&str; 41] = [
@@ -288,11 +289,27 @@ impl DigestEntry {
     }
 }
 
-/// Each project's task digests the service keeps, one per collection, each caught up when asked for.
+/// Each project's task digests the service keeps, one per collection, each caught up when asked for; and the tasks
+/// its latest searches found, while nothing was written since.
 #[derive(Default)]
 pub struct TaskDigests {
     kept: Mutex<HashMap<DigestKey, Arc<DigestSlot>>>,
+    found: Mutex<HashMap<SearchKey, Arc<SearchSlot>>>,
 }
+
+#[derive(Default)]
+struct SearchSlot {
+    ids: Mutex<Option<Vec<TaskId>>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct SearchKey {
+    digest: DigestKey,
+    cursor: ChangeCursor,
+    text: String,
+}
+
+const KEPT_SEARCHES: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct DigestKey {
@@ -337,6 +354,42 @@ impl TaskDigests {
             digest
         };
         f(&digest)
+    }
+
+    /// The tasks of the collection `data` that `text` finds ([`CollectionData::search`]), kept under `key` until its
+    /// store is written to (ATM-1360): the parts of a page searched at once ask its store once, the others waiting for
+    /// that answer. An answer that fails is not kept.
+    ///
+    /// # Errors
+    /// When the task data can't be read or searched.
+    pub fn found(
+        &self,
+        key: &str,
+        data: &CollectionData<'_>,
+        text: &SearchText,
+    ) -> Result<Vec<TaskId>> {
+        let search_key = SearchKey {
+            digest: DigestKey {
+                project: key.to_owned(),
+                collection: data.collection(),
+            },
+            cursor: data.store().cursor()?,
+            text: text.to_string(),
+        };
+        let slot = {
+            let mut found = self.found.lock().unwrap_or_else(PoisonError::into_inner);
+            if found.len() >= KEPT_SEARCHES && !found.contains_key(&search_key) {
+                found.clear();
+            }
+            Arc::clone(found.entry(search_key).or_default())
+        };
+        let mut held = slot.ids.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(ids) = held.as_ref() {
+            return Ok(ids.clone());
+        }
+        let ids = data.search(text)?;
+        *held = Some(ids.clone());
+        Ok(ids)
     }
 }
 

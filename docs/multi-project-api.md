@@ -303,7 +303,9 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   a sprint or `backlog`, a label or component or `:none`), more as its end scrolls into view; with Include archived,
   the archive's pages after the working ones. The board too (ATM-1236): each column asks for its statuses (in place of
   the status filter's; none when that filter leaves it empty) in its order (`ready_first`, `recently_started`,
-  `recently_completed`, else `phase`), its count the answer's `total`; grouped by sprint, each lane's columns with the
+  `recently_completed`, else `phase`), its count the answer's `total`, its tasks as cards (`fields=card`, ATM-1360:
+  each view without its description, files, requirements, use cases, sprint history, linked tasks and work, its notes
+  only the latest review note, which its details ask for whole; any other `fields` gets `400`); grouped by sprint, each lane's columns with the
   lane's sprint, asked once the lane is on screen. The Inbox page's board and list ask the same way with
   `collection=inbox`, and its Waiting on you with `question_for_you` (ATM-1240). A remote project's are asked of its
   machine through the app's `remote_request`, the same queries on its v2 route (ATM-1241), once atm there said a

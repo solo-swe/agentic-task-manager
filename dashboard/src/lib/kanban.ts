@@ -106,8 +106,8 @@ export function columnOrder(kind: StatusKind | undefined): string {
 
 /**
  * A column's query (ATM-1236): the board's filters (`query`, lib/tasks/list-query.ts's) with the column's statuses in
- * place of the status filter's and its order; in a swimlane, the lane's sprint too (`lane`: its ID or BACKLOG). None
- * when the status filter leaves the column empty.
+ * place of the status filter's and its order, its tasks as a card shows them (ATM-1360); in a swimlane, the lane's
+ * sprint too (`lane`: its ID or BACKLOG). None when the status filter leaves the column empty.
  */
 export function columnQuery(query: URLSearchParams, column: BoardColumn, lane?: string): URLSearchParams | null {
   const filtered = query.getAll('status');
@@ -117,6 +117,7 @@ export function columnQuery(query: URLSearchParams, column: BoardColumn, lane?: 
   asked.delete('status');
   for (const s of statuses) asked.append('status', s);
   asked.set('sort', columnOrder(column.kind));
+  asked.set('fields', 'card');
   if (lane !== undefined) {
     asked.delete('sprint');
     asked.delete('backlog');

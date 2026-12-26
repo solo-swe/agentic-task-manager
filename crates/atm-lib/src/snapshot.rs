@@ -61,6 +61,15 @@ impl Default for TaskSnapshot {
     }
 }
 
+impl TaskSnapshot {
+    /// Its tasks as a board's cards show them ([`TaskView::as_card`], ATM-1360).
+    #[must_use]
+    pub fn as_cards(mut self) -> Self {
+        self.tasks = self.tasks.into_iter().map(TaskView::as_card).collect();
+        self
+    }
+}
+
 /// A snapshot as `atm task list --json --all` prints it: without its size, which only the REST API serves, and with the
 /// sprints and releases, which the REST API serves on routes of their own (ATM-1256).
 #[derive(Debug, Clone, Serialize)]

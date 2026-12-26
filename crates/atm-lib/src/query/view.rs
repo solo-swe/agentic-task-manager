@@ -18,10 +18,45 @@ pub struct TaskView {
     pub derived: DerivedFacts,
 }
 
+const LEFT_OFF_A_CARD: [&str; 6] = [
+    "description",
+    "files",
+    "requirements",
+    "use_cases",
+    "sprint_history",
+    "notes",
+];
+
 impl TaskView {
     #[must_use]
     pub fn id(&self) -> Option<&TaskId> {
         self.task.id()
+    }
+
+    /// The view as a board's card shows it (ATM-1360): without what only the details show (the description, files,
+    /// requirements and use cases, the sprints it went through, the tasks it links, its work's spans), its notes but
+    /// the latest left with a review request, which the card's waiting line shows.
+    #[must_use]
+    pub fn as_card(mut self) -> Self {
+        let review_note = self
+            .task
+            .notes()
+            .filter(|n| n.kind() == Some(atm_common::task::NoteKind::Review))
+            .max_by(|a, b| a.at().cmp(&b.at()))
+            .and_then(|n| serde_json::to_value(n).ok());
+        let mut value = serde_json::to_value(&self.task).unwrap_or_default();
+        if let serde_json::Value::Object(fields) = &mut value {
+            fields.retain(|name, _| !LEFT_OFF_A_CARD.contains(&name.as_str()));
+            if let Some(note) = review_note {
+                fields.insert("notes".into(), serde_json::Value::Array(vec![note]));
+            }
+        }
+        if let Ok(task) = serde_json::from_value(value) {
+            self.task = task;
+        }
+        self.derived.linked = Vec::new();
+        self.derived.work = None;
+        self
     }
 }
 

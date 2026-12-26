@@ -84,8 +84,20 @@ pub(super) fn get_tasks(project: &Member, query: &Query, request: &HeaderMap) ->
     if unchanged(request, &tag) {
         return not_modified(&tag, &[]);
     }
+    let cards = match query.first("fields") {
+        None => false,
+        Some("card") => true,
+        Some(other) => {
+            return error_response(&atm_common::Error::Invalid(format!(
+                "fields: card, or none for the whole view, not {other}"
+            )));
+        }
+    };
     match task_filters(query).and_then(|filters| project.tasks(collection, &filters)) {
-        Ok(snapshot) => ok_json(&stamped(snapshot, now_of(project)), Some(&tag)),
+        Ok(snapshot) => {
+            let snapshot = if cards { snapshot.as_cards() } else { snapshot };
+            ok_json(&stamped(snapshot, now_of(project)), Some(&tag))
+        }
         Err(e) => error_response(&e),
     }
 }
