@@ -158,8 +158,20 @@ history read on the first request):
 Of the 0.57 s, the waiting code reviews' feed read is 110 ms (`review_pages::waiting_reviews`); a card after a change
 reads only the task DAO's changes, not the history again.
 
-To take them again (task 9, each after its change, with `atm service --refresh` on the build installed), a curl
-config in a scratch folder:
+After task 9 (ATM-1339, 2026-12-26): the inbox's pages come from the store's page like the tasks', whatever the
+project's sprints; its tally from its own task digest; and the tasks made from a page's items from one query on their
+`from` (`inbox::made_for_items`), not every task. On a server of this build, warm (the browser, before, beside the
+page's other requests):
+
+| Request | Before task 9 | After |
+|---|---|---|
+| the inbox's tasks route, `limit=0` | 667 ms | 19 ms |
+| the inbox's page of its injected items (50) | 635 ms | 59 ms |
+| the inbox's page of its new items, ready first | 266 ms | 15 ms |
+| the inbox's tally | 421 ms | 15–27 ms |
+
+To take them again (each after its change, with `atm service --refresh` on the build installed), a curl config in a
+scratch folder:
 
 ```
 silent

@@ -917,7 +917,7 @@ impl<'p> PageContext<'p> {
                 project.store().problems()?.tasks
             },
             made: if project.collection() == Collection::Inbox {
-                Some(crate::inbox::made_from(project)?)
+                Some(crate::inbox::made_for_items(project, page)?)
             } else {
                 None
             },
@@ -997,12 +997,12 @@ fn named_ids(t: &Task) -> impl Iterator<Item = &TaskId> {
 
 fn lazy_page(project: &Project, filters: &Filters) -> Result<Option<TaskViewPage>> {
     let data = project.data();
-    if project.collection() != Collection::Tasks || filters.archived {
+    if filters.archived {
         return Ok(None);
     }
     let settings = data.settings()?;
     let vocab = &data.vocabulary()?;
-    if vocab.sprints.is_empty() {
+    if project.collection() == Collection::Tasks && vocab.sprints.is_empty() {
         return Ok(None);
     }
     let asking = atm_common::timings::phase("list: the store's page");

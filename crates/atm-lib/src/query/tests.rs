@@ -810,6 +810,43 @@ fn a_store_with_an_index_answers_the_page_from_the_filters() {
 }
 
 #[test]
+fn the_inboxs_pages_are_the_stores_whatever_the_sprints_and_a_project_without_sprints_reads_its_tasks_whole()
+ {
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let store = MemoryStore::new(
+        vec![task(
+            json!({"id": "T-1", "status": "created", "collection": "inbox"}),
+        )],
+        Vec::new(),
+        &serde_json::Map::new(),
+    )
+    .unwrap()
+    .with_page(
+        atm_db::TaskIdPage {
+            ids: vec![tid("T-1")],
+            total: ListCount::new(1),
+            kinds: atm_common::KindCounts::default(),
+            without_kind: ListCount::new(0),
+        },
+        std::sync::Arc::clone(&asked),
+    );
+    let p = in_memory(store);
+    task_page(&p, &Filters::default()).unwrap();
+    assert!(
+        asked.lock().unwrap().is_empty(),
+        "no sprints of its own: read whole"
+    );
+    let inbox = p.on_collection(Collection::Inbox).unwrap();
+    task_page(&inbox, &Filters::default()).unwrap();
+    let query = asked
+        .lock()
+        .unwrap()
+        .pop()
+        .expect("the store asked for the inbox's page");
+    assert_eq!(query.collection, Collection::Inbox);
+}
+
+#[test]
 fn a_pages_views_from_its_tasks_alone_are_the_whole_lists() {
     let meta =
         json!({"sprints": [{"id": "S1", "state": "active"}, {"id": "S2", "state": "closed"}]});

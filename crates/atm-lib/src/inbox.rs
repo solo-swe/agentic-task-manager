@@ -65,6 +65,42 @@ pub(crate) fn made_from(project: &Project) -> Result<BTreeMap<u64, Vec<TaskHandl
     Ok(made)
 }
 
+pub(crate) fn made_for_items(
+    project: &Project,
+    items: &[&Task],
+) -> Result<BTreeMap<u64, Vec<TaskHandle>>> {
+    let numbers: Vec<u64> = items.iter().filter_map(|t| t.number()).collect();
+    let mut made: BTreeMap<u64, Vec<TaskHandle>> = BTreeMap::new();
+    if numbers.is_empty() {
+        return Ok(made);
+    }
+    let data = project.collection_data(TASKS)?;
+    let settings = data.settings()?;
+    let naming = Query::new()
+        .in_places(&[TaskPlace::Working, TaskPlace::Archive])
+        .one_of(
+            Field::named("from"),
+            numbers
+                .iter()
+                .map(|n| FieldValue::Text(ItemId::numbered(*n).to_string()))
+                .collect(),
+        );
+    for task in &data.tasks(&naming)? {
+        let handle = task_key_of(&settings, task)
+            .map(TaskHandle::Key)
+            .or_else(|| task.id().cloned().map(TaskHandle::Id));
+        let Some(handle) = handle else { continue };
+        for source in task.sources() {
+            if let Source::Item(item) = source
+                && numbers.contains(&item.number())
+            {
+                made.entry(item.number()).or_default().push(handle.clone());
+            }
+        }
+    }
+    Ok(made)
+}
+
 fn item_of(task: &Task, made: &BTreeMap<u64, Vec<TaskHandle>>) -> InboxItem {
     let tasks = task.number().and_then(|n| made.get(&n)).cloned();
     InboxItem::of_task(task, tasks.unwrap_or_default())

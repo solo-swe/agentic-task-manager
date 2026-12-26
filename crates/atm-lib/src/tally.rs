@@ -307,10 +307,11 @@ fn search_from_the_index(project: &Project, filters: &Filters) -> bool {
 }
 
 pub(crate) fn digest_covers(project: &Project, filters: &Filters) -> Result<bool> {
-    let has_own_sprints = !project.data().vocabulary()?.sprints.is_empty();
+    let plan_from_the_digest = project.collection() == atm_common::Collection::Inbox
+        || !project.data().vocabulary()?.sprints.is_empty();
     Ok(filters_only_group_values(filters)
         && search_from_the_index(project, filters)
-        && has_own_sprints
+        && plan_from_the_digest
         && shows_no_other_working_copy(project))
 }
 

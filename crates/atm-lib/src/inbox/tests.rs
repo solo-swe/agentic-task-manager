@@ -716,6 +716,44 @@ fn an_item_is_shown_from_the_inbox_or_else_its_archive() {
 }
 
 #[test]
+fn a_pages_items_are_given_the_tasks_made_from_them_and_only_theirs_archived_ones_too() {
+    let store = MemoryStore::new(
+        vec![
+            task(json!({"id": "T-1", "status": "todo", "from": ["IN-1"]})),
+            task(json!({"id": "T-2", "status": "todo", "from": ["IN-1", "IN-2"]})),
+            task(json!({"id": "T-3", "status": "todo", "from": ["IN-3"]})),
+        ],
+        vec![task(
+            json!({"id": "T-0", "status": "done", "from": ["IN-2"]}),
+        )],
+        &serde_json::Map::new(),
+    )
+    .unwrap();
+    let p = MemoryRuntime::of(store).open("p1");
+    let page = [
+        task(json!({"id": "I-1", "number": 1, "status": "injected"})),
+        task(json!({"id": "I-2", "number": 2, "status": "injected"})),
+        task(json!({"id": "I-9", "status": "created"})),
+    ];
+    let made = super::made_for_items(&p, &page.iter().collect::<Vec<_>>()).unwrap();
+    let shown: Vec<(u64, Vec<String>)> = made
+        .into_iter()
+        .map(|(n, handles)| (n, handles.iter().map(ToString::to_string).collect()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (1, vec!["T-1".to_string(), "T-2".to_string()]),
+            (2, vec!["T-2".to_string(), "T-0".to_string()]),
+        ]
+    );
+    assert!(
+        super::made_for_items(&p, &[]).unwrap().is_empty(),
+        "no item: nothing asked"
+    );
+}
+
+#[test]
 fn an_injected_item_is_read_with_what_its_tasks_are_now() {
     let injected = item("IN-1", "injected", Some("2026-11-24T10:00:00Z"));
     let store = MemoryStore::new(

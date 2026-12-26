@@ -339,6 +339,40 @@ fn the_digest_counts_as_the_tasks_read_whole_whatever_the_filters() {
 }
 
 #[test]
+fn the_inbox_is_counted_from_its_digest_as_read_whole() {
+    let tasks = json!([
+        {"id": "T-1", "status": "todo"},
+        {"id": "T-2", "status": "created", "collection": "inbox", "labels": ["idea"]},
+        {"id": "T-3", "status": "injected", "collection": "inbox"}
+    ]);
+    let store = MemoryStore::new(
+        serde_json::from_value(tasks).expect("tasks"),
+        Vec::new(),
+        &serde_json::Map::new(),
+    )
+    .expect("a store");
+    let inbox = MemoryRuntime::of(store)
+        .open("p1")
+        .on_collection(atm_common::Collection::Inbox)
+        .unwrap();
+    assert!(super::digest_covers(&inbox, &Filters::default()).unwrap());
+    let digest = TaskDigest::read(&inbox).expect("its digest");
+    for filters in [
+        Filters::default(),
+        Filters {
+            label: vec!["idea".into()],
+            ..Filters::default()
+        },
+    ] {
+        assert_eq!(
+            json!(task_tallies_of(&inbox, &filters, &digest).unwrap()),
+            json!(task_tallies_read(&inbox, &filters).unwrap()),
+            "{filters:?}"
+        );
+    }
+}
+
+#[test]
 fn the_finished_tasks_are_counted_by_resolution() {
     let t = tallies(
         &json!([
