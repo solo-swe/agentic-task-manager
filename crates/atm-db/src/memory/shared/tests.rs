@@ -124,6 +124,34 @@ fn data_created_through_one_open_exists_for_the_next() {
 }
 
 #[test]
+fn a_write_through_a_dao_reaches_the_shared_data_and_its_listeners() {
+    use crate::interface::Dao;
+    let data = shared();
+    let (sender, received) = mpsc::channel();
+    let _subscription = opened(&data)
+        .subscribe(std::sync::Arc::new(move || sender.send(()).unwrap()))
+        .unwrap();
+    let open = opened(&data);
+    let made = open.task_dao().unwrap().create(&task("T-2")).unwrap();
+    assert_eq!(made, task("T-2"));
+    assert_eq!(received.try_recv(), Ok(()), "told of the task");
+    assert_eq!(ids(&opened(&data)), ["T-1", "T-2"]);
+    let project: atm_common::Project =
+        serde_json::from_value(json!({"id": "p1", "project": "Named"})).unwrap();
+    let mut projects = open.project_dao().unwrap();
+    assert_eq!(
+        projects.update(&project).unwrap_err().to_string(),
+        "no project p1"
+    );
+    assert_eq!(projects.create(&project).unwrap(), project);
+    assert_eq!(received.try_recv(), Ok(()), "told of the project");
+    assert_eq!(
+        opened(&data).settings_record().unwrap().project_name(),
+        Some("Named")
+    );
+}
+
+#[test]
 fn every_subscription_is_told_of_any_opens_writes_and_may_open_it_again() {
     let data = shared();
     let (sender, received) = mpsc::channel();

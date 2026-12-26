@@ -118,3 +118,6 @@ fn by_keys(a: &Value, b: &Value, keys: &[OrderKey]) -> Ordering {
     }
     Ordering::Equal
 }
+
+#[cfg(test)]
+mod tests;

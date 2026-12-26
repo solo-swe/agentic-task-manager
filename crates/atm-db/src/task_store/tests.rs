@@ -1,0 +1,90 @@
+use atm_common::{Error, Result};
+
+use super::StoreVariant;
+use crate::interface::Dao;
+use crate::record_query::{Page, Query};
+
+#[derive(Debug, Clone, PartialEq)]
+struct ArmDao(&'static str);
+
+impl Dao<String> for ArmDao {
+    type Id = u8;
+    type Position = u8;
+
+    fn create(&mut self, record: &String) -> Result<String> {
+        Ok(format!("{} created {record}", self.0))
+    }
+
+    fn read(&self, id: &u8) -> Result<Option<String>> {
+        Ok(Some(format!("{} read {id}", self.0)))
+    }
+
+    fn update(&mut self, record: &String) -> Result<String> {
+        Ok(format!("{} updated {record}", self.0))
+    }
+
+    fn delete(&mut self, id: &u8) -> Result<()> {
+        Err(Error::NotFound(format!("{} has no {id}", self.0)))
+    }
+
+    fn list(&self, _query: &Query, after: Option<&u8>) -> Result<Page<String, u8>> {
+        let at = after.copied().unwrap_or(0);
+        Ok(Page {
+            entries: vec![format!("{} from {at}", self.0)],
+            next: Some(at + 1),
+        })
+    }
+}
+
+type Variant = StoreVariant<ArmDao, ArmDao, ArmDao>;
+
+fn arms() -> [Variant; 2] {
+    [
+        StoreVariant::JsonGit(ArmDao("jsongit")),
+        StoreVariant::Memory(ArmDao("memory")),
+    ]
+}
+
+#[test]
+fn each_call_is_passed_to_its_arm() {
+    for (mut dao, name) in arms().into_iter().zip(["jsongit", "memory"]) {
+        assert_eq!(
+            dao.create(&"x".into()).unwrap(),
+            format!("{name} created x")
+        );
+        assert_eq!(dao.read(&4).unwrap(), Some(format!("{name} read 4")));
+        assert_eq!(
+            dao.update(&"y".into()).unwrap(),
+            format!("{name} updated y")
+        );
+        assert_eq!(
+            dao.delete(&4).unwrap_err(),
+            Error::NotFound(format!("{name} has no 4"))
+        );
+    }
+}
+
+#[test]
+fn a_list_goes_on_from_its_own_arms_position_and_refuses_another_arms() {
+    let wrap = [StoreVariant::JsonGit(1), StoreVariant::Memory(1)];
+    for (dao, own) in arms().iter().zip(&wrap) {
+        let first = dao.list(&Query::new(), None).unwrap();
+        assert_eq!(
+            first.next.as_ref(),
+            Some(own),
+            "the arm's position, wrapped"
+        );
+        let second = dao.list(&Query::new(), first.next.as_ref()).unwrap();
+        assert!(
+            second.entries[0].ends_with("from 1"),
+            "{:?}",
+            second.entries
+        );
+        for other in wrap.iter().filter(|other| *other != own) {
+            assert!(matches!(
+                dao.list(&Query::new(), Some(other)),
+                Err(Error::Invalid(_))
+            ));
+        }
+    }
+}
