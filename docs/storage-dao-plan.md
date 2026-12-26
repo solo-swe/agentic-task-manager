@@ -281,7 +281,7 @@ for the views that ask for more and for the CLI suite. The Overview keeps `api/p
 3. `ListPage`, `GraphPage` and `ProgressPage`, their routes, and their tabs on them.
 4. Measured with the browser script: one request, under 10 ms.
 
-### For later, not in this task
+### The follow-up
 
-A tab's parts that changed only, rather than its whole page, from the task DAO's `changes`. This is worth doing if
-a whole page, answered under 10 ms, is still too much.
+A tab's parts that changed only, rather than its whole page, from the task DAO's `changes`: ATM-1354, done
+after this one whatever the page's time.
