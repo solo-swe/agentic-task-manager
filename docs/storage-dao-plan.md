@@ -233,8 +233,15 @@ The auto-refresh asks waves 2 to 4 again.
 
 ### The change
 
-**One route per page:** `GET …/projects/<id>/page?tab=kanban&<the address's filters>`. Its answer, `ProjectPage`,
-is everything the tab shows before anyone scrolls or opens something:
+**One route per tab, its answer named for it:** `GET …/projects/<id>/kanban?<the address's filters>` answers a
+`KanbanPage`: everything the Kanban tab shows before anyone scrolls or opens something.
+
+| Part | Made from |
+|---|---|
+| `heading`, a `ProjectHeading`: what the header, the scope bar and the filters show around any tab (below) | |
+| `columns`: each status column's first page, its total and its kinds | one `Dao::count` and one `list` per column, `Query` from the filters |
+
+`ProjectHeading`, the same in each tab's answer:
 
 | Part | Made from |
 |---|---|
@@ -243,7 +250,6 @@ is everything the tab shows before anyone scrolls or opens something:
 | `claims`, `sync` | as their routes make them now |
 | `tally` (the whole project) and `facets` (the filters') | the task digest |
 | `stats`, `activity` (what the Progress and Activity pills show) | the task digest |
-| `columns`: each status column's first page, its total and its kinds | one `Dao::count` and one `list` per column, `Query` from the filters |
 
 - **From the address alone:** the workspace and the project are in the address, so the tab's request goes out at
   once and waits for no list. A project the workspace doesn't list answers 404, and the page shows that as it shows an
@@ -251,8 +257,9 @@ is everything the tab shows before anyone scrolls or opens something:
   lists load beside the tab's request, not before it.
 - **The filters as the address has them** (`sprint=active`, `release=next`, …). The server turns them into the list
   query itself, as it holds the sprints, so nothing waits for `loadPlan`.
-- **The tab says what else comes:** the List's first group pages for `tab=list`, the graph for `tab=graph`, the
-  history for `tab=progress`. The graph and history are no longer prefetched on other tabs. The Activity pill's
+- **The other tabs, each its own route and answer:** `…/list` a `ListPage` (the heading and the first group
+  pages), `…/graph` a `GraphPage` (the heading and the graph), `…/progress` a `ProgressPage` (the heading and the
+  history). The graph and history are no longer prefetched on other tabs. The Activity pill's
   figures come in `activity`; its deep dive asks for the history when it opens.
 - **Each part is a run of store calls, one after another**, on the digest the service keeps and the DAOs. None reads
   every task, so the page stays under 10 ms on this repository.
@@ -261,20 +268,20 @@ is everything the tab shows before anyone scrolls or opens something:
 the project changed (the changes route the page already waits on), or on the timer, with `If-None-Match`: nothing
 changed answers 304 at once. When something changed, the page comes back whole, as a page is a few KB.
 
-**The dashboard:** `PageLoader` asks for the page once per address and fills what the separate loads filled before
+**The dashboard:** `PageLoader` asks for the tab's page once per address and fills what the separate loads filled before
 (the facts, claims, tally, sprints, releases, stats and sync). `ListSource`'s groups start from the answer's columns,
 and `GroupPages.next()` still asks the tasks route for the next pages when a column scrolls. The other routes stay,
 for the views that ask for more and for the CLI suite. The Overview keeps `api/projects`.
 
 ### Steps
 
-1. The route and `ProjectPage` in atm-lib (one function, `project_page(project, request)`) and atm-api, with unit
-   tests over a memory runtime.
-2. The dashboard on it for the Kanban tab, the separate loads left for the other tabs.
-3. The List, Graph and Progress tabs on it.
+1. `ProjectHeading` and `KanbanPage` in atm-lib (`project_heading(project, filters)` and
+   `kanban_page(project, filters)`) and the `kanban` route in atm-api, with unit tests over a memory runtime.
+2. The dashboard's Kanban tab on it, the separate loads left for the other tabs.
+3. `ListPage`, `GraphPage` and `ProgressPage`, their routes, and their tabs on them.
 4. Measured with the browser script: one request, under 10 ms.
 
 ### For later, not in this task
 
-The page's parts that changed only, rather than the whole page, from the task DAO's `changes`. This is worth doing if
+A tab's parts that changed only, rather than its whole page, from the task DAO's `changes`. This is worth doing if
 a whole page, answered under 10 ms, is still too much.
