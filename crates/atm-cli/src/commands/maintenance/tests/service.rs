@@ -227,7 +227,7 @@ fn start_runs_the_server_and_waits_for_it_to_answer() {
     assert_eq!(
         only.line.environment,
         [
-            ("MALLOC_ARENA_MAX", "2"),
+            ("MALLOC_ARENA_MAX", "8"),
             ("MALLOC_MMAP_THRESHOLD_", "131072"),
             ("MALLOC_TRIM_THRESHOLD_", "131072"),
         ]
@@ -235,8 +235,8 @@ fn start_runs_the_server_and_waits_for_it_to_answer() {
             name: name.into(),
             value: value.into(),
         }),
-        "glibc's allocator kept to two arenas, its large blocks mapped apart and freed memory given back from 128 KB, \
-         so what a request frees isn't held"
+        "glibc's allocator kept to eight arenas (enough for a page's parts at once, ATM-1352), its large blocks \
+         mapped apart and freed memory given back from 128 KB, so what a request frees isn't held"
     );
     assert_eq!(
         (&only.folder, only.log.as_deref()),
