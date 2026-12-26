@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use notify_debouncer_full::DebounceEventResult;
 
+mod listeners;
 mod watcher;
 pub use watcher::{watch, watch_tree, watch_tree_where};
 

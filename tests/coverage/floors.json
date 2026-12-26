@@ -61,7 +61,7 @@
     },
     {
       "file": "crates/atm-fs/src/watch/watcher.rs",
-      "why": "starts the system's file watcher, debounced; which settled burst it tells of is burst_counts in watch.rs, unit-tested (ATM-949)",
+      "why": "starts the process's one system file watcher, debounced, and watches and unwatches folders on it; which folders and which listener a settled burst concerns is listeners.rs, unit-tested (ATM-949, ATM-1355)",
       "tested_by": "atm-fs's watch integration_tests, and the stores' subscriptions in atm-db's and atm-review's, on folders of their own"
     },
     {
