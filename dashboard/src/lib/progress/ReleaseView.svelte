@@ -5,7 +5,7 @@
   import { safeUrl } from '../url';
 
   $effect(() => {
-    if (lacksNotes(dashboard.releases)) void dashboard.loader.loadReleaseNotes();
+    if (dashboard.tab === 'progress' && lacksNotes(dashboard.releases)) void dashboard.loader.loadReleaseNotes();
   });
 
   const parts = $derived(splitReleases(dashboard.releases));
