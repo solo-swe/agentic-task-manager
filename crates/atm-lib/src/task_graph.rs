@@ -64,6 +64,10 @@ pub fn task_graph(project: &Project) -> Result<TaskGraph> {
     if crate::tally::digest_covers(project, &Filters::default())? {
         return task_graph_of(project, &TaskDigest::read(project)?);
     }
+    task_graph_read(project)
+}
+
+fn task_graph_read(project: &Project) -> Result<TaskGraph> {
     let working = task_views(project, &Filters::default())?;
     let archived = task_views(
         project,
@@ -96,10 +100,11 @@ pub(crate) fn task_graph_of(project: &Project, digest: &TaskDigest) -> Result<Ta
     })
 }
 
-fn in_number_order(a: &DigestEntry, b: &DigestEntry) -> std::cmp::Ordering {
-    a.task
-        .number()
-        .cmp(&b.task.number())
+pub(crate) fn in_number_order(a: &DigestEntry, b: &DigestEntry) -> std::cmp::Ordering {
+    let unnumbered_last =
+        |entry: &DigestEntry| (entry.task.number().is_none(), entry.task.number());
+    unnumbered_last(a)
+        .cmp(&unnumbered_last(b))
         .then_with(|| atm_common::rules::natural_cmp(shown_id(a), shown_id(b)))
 }
 

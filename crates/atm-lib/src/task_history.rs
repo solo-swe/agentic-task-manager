@@ -73,6 +73,10 @@ pub fn task_history(project: &Project) -> Result<TaskHistory> {
     if crate::tally::digest_covers(project, &Filters::default())? {
         return task_history_of(project, &TaskDigest::read(project)?);
     }
+    task_history_read(project)
+}
+
+fn task_history_read(project: &Project) -> Result<TaskHistory> {
     let working = task_views(project, &Filters::default())?;
     let archived = task_views(
         project,
@@ -117,8 +121,8 @@ pub(crate) fn task_history_of(project: &Project, digest: &TaskDigest) -> Result<
     };
     let mut working: Vec<&DigestEntry> = digest.tasks().filter(|t| !t.archived).collect();
     let mut archived: Vec<&DigestEntry> = digest.tasks().filter(|t| t.archived).collect();
-    working.sort_by_key(|t| t.task.number());
-    archived.sort_by_key(|t| t.task.number());
+    working.sort_by(|a, b| crate::task_graph::in_number_order(a, b));
+    archived.sort_by(|a, b| crate::task_graph::in_number_order(a, b));
     Ok(TaskHistory {
         working: working.iter().filter_map(node).collect(),
         archived: archived.iter().filter_map(node).collect(),

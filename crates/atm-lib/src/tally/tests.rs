@@ -2,9 +2,10 @@ use atm_common::Task;
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
-use super::task_tallies;
+use super::{task_tallies, task_tallies_of, task_tallies_read};
 use crate::query::Filters;
 use crate::runtime::MemoryRuntime;
+use crate::task_digest::TaskDigest;
 
 fn tasks(list: &Value) -> Vec<Task> {
     serde_json::from_value(list.clone()).expect("tasks")
@@ -266,6 +267,44 @@ fn the_facets_refuse_an_unknown_sprint() {
         },
     );
     assert_eq!(refused.map(|_| ()).unwrap_err().code(), 2);
+}
+
+#[test]
+fn the_digest_counts_as_the_tasks_read_whole_whatever_the_filters() {
+    let p = crate::task_digest::fixture::project_of_every_kind_of_task();
+    let digest = TaskDigest::read(&p).expect("its digest");
+    let cases = [
+        Filters::default(),
+        Filters {
+            sprint: vec!["S2".into()],
+            ..Filters::default()
+        },
+        Filters {
+            backlog: true,
+            ..Filters::default()
+        },
+        Filters {
+            release: vec!["1.0".into()],
+            label: vec!["ui".into()],
+            ..Filters::default()
+        },
+        Filters {
+            status: vec!["todo".into(), "nonsense".into()],
+            priority: vec!["P0".into()],
+            ..Filters::default()
+        },
+        Filters {
+            agent: vec!["claude:b".into()],
+            ..Filters::default()
+        },
+    ];
+    for filters in cases {
+        assert_eq!(
+            json!(task_tallies_of(&p, &filters, &digest).expect("from the digest")),
+            json!(task_tallies_read(&p, &filters).expect("read whole")),
+            "{filters:?}"
+        );
+    }
 }
 
 #[test]

@@ -223,6 +223,10 @@ pub fn sprint_views(project: &Project) -> Result<SprintViews> {
     if !project.data().vocabulary()?.sprints.is_empty() {
         return sprint_views_of(project, &TaskDigest::read(project)?);
     }
+    sprint_views_read(project)
+}
+
+fn sprint_views_read(project: &Project) -> Result<SprintViews> {
     let now = project.now();
     with_planned(project, |vocab, working, archived, from_phases| {
         views_of(vocab, working, archived, from_phases, now)

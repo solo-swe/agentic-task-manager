@@ -20,6 +20,16 @@ fn history(working: &Value, archive: &Value) -> Value {
 }
 
 #[test]
+fn the_digest_tells_the_history_the_tasks_read_whole_tell() {
+    let p = crate::task_digest::fixture::project_of_every_kind_of_task();
+    let digest = crate::task_digest::TaskDigest::read(&p).expect("its digest");
+    assert_eq!(
+        json!(super::task_history_of(&p, &digest).expect("from the digest")),
+        json!(super::task_history_read(&p).expect("read whole"))
+    );
+}
+
+#[test]
 fn an_empty_project_has_no_history() {
     assert_eq!(
         history(&json!([]), &json!([])),

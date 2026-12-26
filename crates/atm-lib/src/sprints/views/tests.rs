@@ -158,6 +158,16 @@ fn each_sprint_in_order_with_its_figures_by_one_rule() {
 }
 
 #[test]
+fn the_digest_gives_the_sprints_the_tasks_read_whole_give() {
+    let p = crate::task_digest::fixture::project_of_every_kind_of_task();
+    let digest = crate::task_digest::TaskDigest::read(&p).expect("its digest");
+    assert_eq!(
+        json!(super::sprint_views_of(&p, &digest).expect("from the digest")),
+        json!(super::sprint_views_read(&p).expect("read whole"))
+    );
+}
+
+#[test]
 fn an_open_sprints_due_date_ends_at_its_last_local_second() {
     let v = views(
         json!([]),

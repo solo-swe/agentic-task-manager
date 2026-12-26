@@ -28,6 +28,16 @@ fn an_empty_project_has_no_nodes() {
 }
 
 #[test]
+fn the_digest_draws_the_graph_the_tasks_read_whole_draw() {
+    let p = crate::task_digest::fixture::project_of_every_kind_of_task();
+    let digest = crate::task_digest::TaskDigest::read(&p).expect("its digest");
+    assert_eq!(
+        json!(super::task_graph_of(&p, &digest).expect("from the digest")),
+        json!(super::task_graph_read(&p).expect("read whole"))
+    );
+}
+
+#[test]
 fn a_node_is_what_the_graph_and_its_filters_read_of_the_view() {
     let g = graph(
         &json!([
