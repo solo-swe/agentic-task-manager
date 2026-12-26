@@ -192,14 +192,95 @@ pub struct ProjectStats {
     pub actors: Actors,
 }
 
-/// What the overview's Progress tab shows of a project.
-///
-/// # Errors
-/// Task data that can't be read.
-pub fn overview(project: &Project, now: Instant) -> Result<ProgressOverview> {
+#[derive(Clone, Copy)]
+pub(crate) struct OverviewTasks<'a> {
+    pub open: &'a [&'a Task],
+    pub answers: &'a [crate::waiting::Answer],
+    pub finished: &'a [&'a crate::summary::TaskFacts],
+}
+
+fn overview_items(tasks: &OverviewTasks, vocab: &Vocabulary, now: Instant) -> Vec<Item> {
+    let spans_of = |spans: Vec<crate::work::Span>| -> Vec<(i64, i64, Option<Actor>)> {
+        spans
+            .into_iter()
+            .map(|s| (millis(s.from), millis(s.to), s.by))
+            .collect()
+    };
+    let open = tasks
+        .open
+        .iter()
+        .zip(tasks.answers)
+        .filter_map(|(task, answer)| {
+            Some(Item {
+                id: task.id()?.clone(),
+                key: task.key().cloned(),
+                kind: task.kind(vocab),
+                sprint: vocab.sprint_of(task).map(|s| s.id().clone()),
+                agent_work: answer.agent_work,
+                waiting_on: answer.waiting.as_ref().map(|w| w.on),
+                with_user: task.is_with_user(),
+                archived: false,
+                spans: spans_of(
+                    crate::work::work_of(vocab, task, now)
+                        .map(|w| w.spans)
+                        .unwrap_or_default(),
+                ),
+                task: (*task).clone(),
+            })
+        });
+    let finished = tasks.finished.iter().filter_map(|facts| {
+        Some(Item {
+            id: facts.id()?.clone(),
+            key: facts.key.clone(),
+            kind: facts.kind,
+            sprint: facts.sprint.clone(),
+            agent_work: matches!(facts.kind, Some(Kind::Todo | Kind::Active) | None),
+            waiting_on: None,
+            with_user: facts.task.is_with_user(),
+            archived: facts.archived,
+            spans: spans_of(facts.spans.clone()),
+            task: facts.task.clone(),
+        })
+    });
+    open.chain(finished).collect()
+}
+
+fn open_releases(vocab: &Vocabulary, tasks: &OverviewTasks) -> Vec<ReleaseProgress> {
+    let placed: Vec<(Option<&atm_common::ReleaseId>, Option<Kind>)> = tasks
+        .open
+        .iter()
+        .map(|t| (vocab.effective_release(t), t.kind(vocab)))
+        .chain(tasks.finished.iter().map(|f| (f.release.as_ref(), f.kind)))
+        .collect();
+    vocab
+        .releases
+        .iter()
+        .filter(|r| r.state() == atm_common::ReleaseState::Planned)
+        .map(|r| {
+            let own: Vec<Option<Kind>> = placed
+                .iter()
+                .filter(|(release, _)| *release == Some(r.id()))
+                .map(|(_, kind)| *kind)
+                .filter(|kind| *kind != Some(Kind::Skipped))
+                .collect();
+            ReleaseProgress {
+                id: r.id().to_string(),
+                name: r.name().map(String::from),
+                done: own.iter().filter(|k| **k == Some(Kind::Done)).count(),
+                total: own.len(),
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn overview(
+    project: &Project,
+    tasks: OverviewTasks,
+    now: Instant,
+) -> Result<ProgressOverview> {
     let planned = crate::sprints::planned_vocabulary(project)?;
     let vocab = &planned;
-    let all = items(project, vocab, now)?;
+    let all = overview_items(&tasks, vocab, now);
     let now = millis(now);
     let counted: Vec<&Item> = all
         .iter()
@@ -209,16 +290,7 @@ pub fn overview(project: &Project, now: Instant) -> Result<ProgressOverview> {
         .iter()
         .filter(|i| i.kind == Some(Kind::Done))
         .count();
-    let open_releases: Vec<ReleaseProgress> = crate::releases::release_views(project)?
-        .into_iter()
-        .filter(|r| r.release.release().state() == atm_common::ReleaseState::Planned)
-        .map(|r| ReleaseProgress {
-            id: r.release.release().id().to_string(),
-            name: r.release.release().name().map(String::from),
-            done: r.done,
-            total: r.total,
-        })
-        .collect();
+    let open_releases = open_releases(vocab, &tasks);
     let finished: Vec<i64> = counted
         .iter()
         .filter(|i| i.kind == Some(Kind::Done))

@@ -359,15 +359,17 @@ fn the_recent_sprints_are_the_open_ones_with_tasks_then_the_latest_closed_up_to_
         {"sprint": "C3", "status": "done"}, {"sprint": "Now", "status": "todo"},
         {"sprint": "P1", "status": "todo"}
     ]));
-    let refs: Vec<&Task> = list.iter().collect();
-    let kinds: Vec<Option<Kind>> = refs.iter().map(|t| t.kind(&v)).collect();
-    let ids: Vec<String> = recent_sprints(&v, &refs, &kinds, NOW)
+    let placed: Vec<SprintKind> = list
+        .iter()
+        .map(|t| (sprint_id_of(&v, t), t.kind(&v)))
+        .collect();
+    let ids: Vec<String> = recent_sprints(&v, &placed, NOW)
         .unwrap()
         .into_iter()
         .map(|s| s.id.to_string())
         .collect();
     assert_eq!(ids, ["C2", "C3", "Now", "P1"]);
-    assert_eq!(recent_sprints(&vocab(&json!({})), &refs, &kinds, NOW), None);
+    assert_eq!(recent_sprints(&vocab(&json!({})), &placed, NOW), None);
 }
 
 #[test]
@@ -382,8 +384,15 @@ fn agent_time_merges_an_agents_overlapping_work_and_adds_up_parallel_agents() {
     };
     let minutes = |list: Value| {
         let list = tasks(&list);
-        let refs: Vec<&Task> = list.iter().collect();
-        agent_minutes(&v, &refs, Instant::EPOCH)
+        let works: Vec<Vec<Span>> = list
+            .iter()
+            .map(|t| {
+                crate::work::work_of(&v, t, Instant::EPOCH)
+                    .map(|w| w.spans)
+                    .unwrap_or_default()
+            })
+            .collect();
+        agent_minutes(works.iter().map(Vec::as_slice))
     };
     assert_eq!(
         minutes(json!([

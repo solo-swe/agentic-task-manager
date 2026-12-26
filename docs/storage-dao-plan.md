@@ -34,8 +34,17 @@ pub trait Dao<T> {
     fn update(&mut self, record: &T) -> Result<T>;
     fn delete(&mut self, id: &Self::Id) -> Result<()>;
     fn list(&self, query: &Query, after: Option<&Self::Position>) -> Result<Page<T, Self::Position>>;
+    fn count(&self, query: &Query) -> Result<ListCount>;
+    fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<T, Self::Id>>;
 }
 ```
+
+- `count` is how many records a query matches, its order and limit aside: sidedb counts through its index, the other
+  stores count what `list` would find.
+- `changes` is what happened to the DAO's records after a cursor (`Store::cursor`, where the store's data stands, read
+  without reading it): each record kept as it is now (`Change::Kept`), removed (`Removed`), or `Reset` when the store
+  can't say, and the cursor to ask from next. sidedb reads its change feed for the DAO's kind; the JSON and memory
+  stores say `Reset` when their data moved. A `StoreView` turns a task gone to another collection into `Removed`.
 
 - `create` and `update` return the record as stored: the store writes IDs and times.
 - A record holds an optional ID, given by the store when it has none (a task), or by atm (a project's).
@@ -82,7 +91,7 @@ storage itself (a malformed file and where, a sync failing); atm's doctor runs i
 
 ## Where it stands
 
-Done and pushed: tasks 1 to 6, and 7.
+Done and pushed: tasks 1 to 6, 7 and 8.
 
 - The `Dao` trait and `record_query`; the task, project, sprint and release DAOs of the three stores, archived tasks a
   condition of the task DAO; `TaskStore` and `StoreVariant`; `StoreView` as above; `Store::doctor()` in place of
@@ -96,6 +105,12 @@ Done and pushed: tasks 1 to 6, and 7.
   (ATM-1327's fix: its pool kept every database it opened, and grew to 20 GB).
 - The tasks route reads only the reviews its page names (`ReviewStore::statuses`), and the review store's revision is
   its database's cursor, with no feed read (task 7).
+- A project's card (task 8): its counts from `Dao::count`; its board, next tasks, what needs the user and its agents
+  from its unfinished tasks and the tasks they depend on; the few finished tasks its done columns show read by ID; its
+  history (last done, completions, stats, the Progress tab, the sprints' and releases' numbers) from a
+  `ProjectHistory` the service keeps per project: what the card needs of each finished or archived task, read once,
+  then kept up to date by the task DAO's `changes` (read again on `Reset`, or when the settings, sprints or releases
+  change).
 
 ## Measured
 
@@ -132,7 +147,18 @@ Before it, the reviews were most of a page: the review store replayed its whole 
 each), once for the `ETag`'s revision and once for the page's review statuses. After it, a page of 50 is: the reviews
 it names, 8 ms; its tasks, 35 ms; where their commits are, 14 ms; their views, 9 ms.
 
-To take them again (tasks 8 and 9, each after its change, with `atm service --refresh` on the build installed), a curl
+After task 8 (2026-12-26), `api/projects` on the same kind of server (every registered project, this repository's
+history read on the first request):
+
+| Request | Before task 8 | After |
+|---|---|---|
+| `api/projects`, nothing cached | 1.6 s | 0.57 s |
+| `api/projects`, cached | 38 ms | 30 ms |
+
+Of the 0.57 s, the waiting code reviews' feed read is 110 ms (`review_pages::waiting_reviews`); a card after a change
+reads only the task DAO's changes, not the history again.
+
+To take them again (task 9, each after its change, with `atm service --refresh` on the build installed), a curl
 config in a scratch folder:
 
 ```
