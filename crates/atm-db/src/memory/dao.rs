@@ -4,8 +4,9 @@ use atm_common::{Error, Project, ProjectUid, Result, Task, TaskId};
 use super::shared::SharedMemoryStore;
 use crate::change_set::{ChangeSet, TaskPlace};
 use crate::interface::Dao;
-use crate::listing::{page_of, project_value, task_value};
+use crate::listing::{entry_value, page_of, project_value, task_value};
 use crate::record_query::{Page, Query};
+use crate::settings_entry::{self, SettingsEntry};
 
 pub struct MemoryTaskDao {
     shared: SharedMemoryStore,
@@ -98,6 +99,73 @@ impl Dao<Task> for MemoryTaskDao {
                 after,
             )
         }))
+    }
+}
+
+pub struct MemoryEntryDao<T> {
+    shared: SharedMemoryStore,
+    entry: std::marker::PhantomData<T>,
+}
+
+impl<T: SettingsEntry> MemoryEntryDao<T> {
+    #[must_use]
+    pub fn new(shared: SharedMemoryStore) -> Self {
+        Self {
+            shared,
+            entry: std::marker::PhantomData,
+        }
+    }
+
+    fn held(&self) -> Vec<T> {
+        self.shared.read_data(|data| T::held(&data.record))
+    }
+
+    fn keep(&self, entries: &[T]) -> Result<()> {
+        self.shared.write_data(|data| {
+            let held = data.record.with_tasks(Vec::new());
+            let mut after = held.clone();
+            T::put(&mut after, entries);
+            let mut changes = ChangeSet::default();
+            changes.change_settings(held, after);
+            let mut once = Some(changes);
+            data.write_changes(&mut || {
+                once.take()
+                    .ok_or_else(|| Error::failed("the change ran twice"))
+            })
+        })
+    }
+
+    fn written(&self, entries: &[T], id: &T::Id) -> Result<T> {
+        self.keep(entries)?;
+        settings_entry::written(&self.held(), id)
+    }
+}
+
+impl<T: SettingsEntry> Dao<T> for MemoryEntryDao<T> {
+    type Id = T::Id;
+    type Position = ListCount;
+
+    fn create(&mut self, record: &T) -> Result<T> {
+        let entries = settings_entry::with_created(self.held(), record)?;
+        self.written(&entries, record.entry_id())
+    }
+
+    fn read(&self, id: &T::Id) -> Result<Option<T>> {
+        Ok(settings_entry::find(&self.held(), id).cloned())
+    }
+
+    fn update(&mut self, record: &T) -> Result<T> {
+        let entries = settings_entry::with_updated(self.held(), record)?;
+        self.written(&entries, record.entry_id())
+    }
+
+    fn delete(&mut self, id: &T::Id) -> Result<()> {
+        let entries = settings_entry::without(self.held(), id)?;
+        self.keep(&entries)
+    }
+
+    fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<T, ListCount>> {
+        Ok(page_of(&self.held(), entry_value, query, after))
     }
 }
 

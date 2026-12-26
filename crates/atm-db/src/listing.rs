@@ -20,6 +20,10 @@ pub fn project_value(project: &Project) -> Value {
     serde_json::to_value(project).unwrap_or_default()
 }
 
+pub fn entry_value<T: serde::Serialize>(entry: &T) -> Value {
+    serde_json::to_value(entry).unwrap_or_default()
+}
+
 pub fn page_of<'a, T: Clone + 'a>(
     records: impl IntoIterator<Item = &'a T>,
     value_of: impl Fn(&T) -> Value,

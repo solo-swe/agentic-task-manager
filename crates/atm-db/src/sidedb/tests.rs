@@ -114,6 +114,20 @@ fn the_project_is_its_item_with_its_statuses_and_no_sprint() {
 }
 
 #[test]
+fn sprints_are_its_items_kept_in_order_read_changed_and_deleted_by_their_ids() {
+    crate::interface::tests::sprints_are_kept_in_order_read_changed_and_deleted_by_their_ids(
+        &mut store_of(&document()),
+    );
+}
+
+#[test]
+fn releases_are_its_items_listed_with_a_condition_an_order_and_in_pages() {
+    crate::interface::tests::releases_are_listed_with_a_condition_an_order_and_in_pages(
+        &mut store_of(&document()),
+    );
+}
+
+#[test]
 fn every_task_is_working_so_a_list_of_the_archive_is_empty() {
     use crate::change_set::TaskPlace::{Archive, Working};
     use crate::interface::Dao;

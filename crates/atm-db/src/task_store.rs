@@ -1,4 +1,6 @@
-use atm_common::{Error, Project, ProjectUid, Result, Task, TaskId};
+use atm_common::{
+    Error, Project, ProjectUid, Release, ReleaseId, Result, Sprint, SprintId, Task, TaskId,
+};
 use sidedb::GitRepository;
 
 use crate::interface::{Dao, Store};
@@ -48,6 +50,26 @@ impl TaskStore {
             Self::JsonGit(store) => StoreVariant::JsonGit(store.project_dao()?),
             Self::Sidedb(store) => StoreVariant::Sidedb(store.project_dao()?),
             Self::Memory(store) => StoreVariant::Memory(store.project_dao()?),
+        })
+    }
+
+    /// # Errors
+    /// When the task data can't be opened.
+    pub fn sprint_dao(&self) -> Result<impl Dao<Sprint, Id = SprintId> + '_> {
+        Ok(match self {
+            Self::JsonGit(store) => StoreVariant::JsonGit(store.sprint_dao()?),
+            Self::Sidedb(store) => StoreVariant::Sidedb(store.sprint_dao()?),
+            Self::Memory(store) => StoreVariant::Memory(store.sprint_dao()?),
+        })
+    }
+
+    /// # Errors
+    /// When the task data can't be opened.
+    pub fn release_dao(&self) -> Result<impl Dao<Release, Id = ReleaseId> + '_> {
+        Ok(match self {
+            Self::JsonGit(store) => StoreVariant::JsonGit(store.release_dao()?),
+            Self::Sidedb(store) => StoreVariant::Sidedb(store.release_dao()?),
+            Self::Memory(store) => StoreVariant::Memory(store.release_dao()?),
         })
     }
 }

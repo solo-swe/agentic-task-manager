@@ -1,10 +1,14 @@
-use atm_common::{Claim, Error, Project, ProjectRecord, ProjectUid, TASK_DIR, Task, TaskId};
+use atm_common::task_page::PageSize;
+use atm_common::{
+    Claim, Error, Project, ProjectRecord, ProjectUid, Release, ReleaseId, Sprint, SprintId,
+    TASK_DIR, Task, TaskId,
+};
 use serde_json::{Value, json};
 
 use super::{Dao, Store};
 use crate::jsongit::paths;
 use crate::memory::MemoryStoreOpening;
-use crate::record_query::{Field, FieldValue, Query};
+use crate::record_query::{Direction, Field, FieldValue, Page, Query};
 use crate::task_store::TaskStore;
 use crate::test_support::{change, held_tasks, outside_git};
 use crate::{JsonGitStore, MemoryStore, SharedMemoryStore};
@@ -118,6 +122,8 @@ on_every_store!(
         a_project_that_isnt_the_one_kept_is_refused,
         a_list_gives_the_working_tasks_unless_it_asks_for_the_archive,
         an_archived_task_is_read_by_its_id_but_not_changed,
+        sprints_are_kept_in_order_read_changed_and_deleted_by_their_ids,
+        releases_are_listed_with_a_condition_an_order_and_in_pages,
     ],
     empty: [
         the_first_data_is_created_once,
@@ -131,6 +137,82 @@ fn pid(id: &str) -> ProjectUid {
 
 fn project(value: Value) -> Project {
     serde_json::from_value(value).expect("a project")
+}
+
+fn sprint_ids(dao: &impl Dao<Sprint, Id = SprintId>, query: &Query) -> Vec<String> {
+    dao.list(query, None)
+        .unwrap()
+        .entries
+        .iter()
+        .map(|s| s.id().to_string())
+        .collect()
+}
+
+pub(crate) fn sprints_are_kept_in_order_read_changed_and_deleted_by_their_ids(
+    store: &mut impl Store,
+) {
+    let sprint = |value: Value| -> Sprint { serde_json::from_value(value).expect("a sprint") };
+    let sid = |id: &str| SprintId::parse(id).unwrap();
+    let mut dao = store.sprint_dao().unwrap();
+    assert_eq!(
+        dao.read(&sid("S1")).unwrap().map(|s| s.id().to_string()),
+        Some("S1".into())
+    );
+    assert_eq!(dao.read(&sid("S9")).unwrap(), None);
+    let second = sprint(json!({"id": "S2", "goal": "Ship"}));
+    assert_eq!(dao.create(&second).unwrap(), second);
+    assert!(matches!(
+        dao.create(&sprint(json!({"id": "S1"}))),
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(sprint_ids(&dao, &Query::new()), ["S1", "S2"], "added last");
+    let goal = sprint(json!({"id": "S1", "goal": "Plan"}));
+    assert_eq!(dao.update(&goal).unwrap(), goal);
+    assert_eq!(dao.read(&sid("S1")).unwrap(), Some(goal));
+    assert!(matches!(
+        dao.update(&sprint(json!({"id": "S9"}))),
+        Err(Error::NotFound(_))
+    ));
+    dao.delete(&sid("S2")).unwrap();
+    assert!(matches!(dao.delete(&sid("S2")), Err(Error::NotFound(_))));
+    assert_eq!(sprint_ids(&dao, &Query::new()), ["S1"]);
+    let project = store
+        .project_dao()
+        .unwrap()
+        .list(&Query::new(), None)
+        .unwrap();
+    assert_eq!(project.entries.len(), 1, "the project kept beside them");
+}
+
+pub(crate) fn releases_are_listed_with_a_condition_an_order_and_in_pages(store: &mut impl Store) {
+    let release = |id: &str, state: &str| -> Release {
+        serde_json::from_value(json!({"id": id, "state": state})).expect("a release")
+    };
+    let mut dao = store.release_dao().unwrap();
+    assert_eq!(dao.list(&Query::new(), None).unwrap().entries, []);
+    for (id, state) in [("1.0", "released"), ("1.1", "planned"), ("2.0", "planned")] {
+        dao.create(&release(id, state)).unwrap();
+    }
+    let ids = |page: &Page<Release, _>| -> Vec<String> {
+        page.entries.iter().map(|r| r.id().to_string()).collect()
+    };
+    let planned = Query::new().eq(Field::named("state"), FieldValue::Text("planned".into()));
+    assert_eq!(ids(&dao.list(&planned, None).unwrap()), ["1.1", "2.0"]);
+    let newest = Query::new().order_by(Field::named("id"), Direction::Descending);
+    assert_eq!(
+        ids(&dao.list(&newest, None).unwrap()),
+        ["2.0", "1.1", "1.0"]
+    );
+    let two = Query::new().limit(PageSize::new(2).unwrap());
+    let first = dao.list(&two, None).unwrap();
+    assert_eq!(ids(&first), ["1.0", "1.1"]);
+    let rest = dao.list(&two, first.next.as_ref()).unwrap();
+    assert_eq!(ids(&rest), ["2.0"]);
+    assert!(rest.next.is_none(), "the last page");
+    assert!(matches!(
+        dao.read(&ReleaseId::parse("1.0").unwrap()),
+        Ok(Some(_))
+    ));
 }
 
 fn listed_in(store: &impl Store, query: &Query) -> Vec<String> {

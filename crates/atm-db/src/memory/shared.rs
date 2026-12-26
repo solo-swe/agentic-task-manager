@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use atm_common::{Project, ProjectRecord, ProjectUid, Result, Task, TaskId, Vocabulary};
 
-use super::dao::{MemoryProjectDao, MemoryTaskDao};
+use super::dao::{MemoryEntryDao, MemoryProjectDao, MemoryTaskDao};
 use super::{Listeners, MemoryStore, lock};
 use crate::held_tasks;
 use crate::interface::{Dao, Store};
@@ -79,6 +79,16 @@ impl Store for MemoryStoreOpening {
 
     fn project_dao(&self) -> Result<impl Dao<Project, Id = ProjectUid> + '_> {
         Ok(MemoryProjectDao::new(self.shared.clone()))
+    }
+
+    fn sprint_dao(&self) -> Result<impl Dao<atm_common::Sprint, Id = atm_common::SprintId> + '_> {
+        Ok(MemoryEntryDao::new(self.shared.clone()))
+    }
+
+    fn release_dao(
+        &self,
+    ) -> Result<impl Dao<atm_common::Release, Id = atm_common::ReleaseId> + '_> {
+        Ok(MemoryEntryDao::new(self.shared.clone()))
     }
 
     fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<Task>> {

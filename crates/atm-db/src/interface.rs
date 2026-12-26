@@ -7,8 +7,8 @@ use atm_common::revision_history::TaskRevisions;
 use atm_common::search::SearchText;
 use atm_common::sync_status::SyncStatus;
 use atm_common::{
-    Actor, KindCounts, MalformedValue, Project, ProjectRecord, ProjectUid, Result, SprintId, Task,
-    TaskId, Vocabulary,
+    Actor, KindCounts, MalformedValue, Project, ProjectRecord, ProjectUid, Release, ReleaseId,
+    Result, Sprint, SprintId, Task, TaskId, Vocabulary,
 };
 
 use crate::change_set::ChangeSet;
@@ -37,6 +37,18 @@ pub trait Store {
     /// # Errors
     /// When the task data can't be opened.
     fn project_dao(&self) -> Result<impl Dao<Project, Id = ProjectUid> + '_>
+    where
+        Self: Sized;
+
+    /// # Errors
+    /// When the task data can't be opened.
+    fn sprint_dao(&self) -> Result<impl Dao<Sprint, Id = SprintId> + '_>
+    where
+        Self: Sized;
+
+    /// # Errors
+    /// When the task data can't be opened.
+    fn release_dao(&self) -> Result<impl Dao<Release, Id = ReleaseId> + '_>
     where
         Self: Sized;
 
@@ -452,4 +464,4 @@ pub struct StorageReport {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

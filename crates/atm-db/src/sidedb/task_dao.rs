@@ -50,17 +50,19 @@ pub(super) fn with_conditions(mut asked: sidedb::Query, query: &Query) -> sidedb
     asked
 }
 
+fn order_of(query: &Query) -> Order {
+    Order::by(query.order.iter().map(|key| match key.direction {
+        Direction::Ascending => SortKey::ascending(key.field.name()),
+        Direction::Descending => SortKey::descending(key.field.name()),
+    }))
+}
+
 fn sidedb_query(query: &Query) -> sidedb::Query {
     let asked = with_conditions(sidedb::Query::kind(schema::TASK), query);
     if query.order.is_empty() {
         return asked;
     }
-    asked.order(Order::by(query.order.iter().map(
-        |key| match key.direction {
-            Direction::Ascending => SortKey::ascending(key.field.name()),
-            Direction::Descending => SortKey::descending(key.field.name()),
-        },
-    )))
+    asked.order(order_of(query))
 }
 
 impl<D: Database> Dao<Task> for SidedbTaskDao<'_, D> {

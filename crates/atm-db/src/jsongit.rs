@@ -1,5 +1,6 @@
 pub mod claims;
 mod doctor;
+mod entry_dao;
 pub mod files;
 pub mod hooks;
 pub mod local;
@@ -475,6 +476,20 @@ impl Store for JsonGitStore {
     ) -> Result<impl crate::interface::Dao<atm_common::Project, Id = atm_common::ProjectUid> + '_>
     {
         Ok(project_dao::JsonGitProjectDao::new(self.paths.clone()))
+    }
+
+    fn sprint_dao(
+        &self,
+    ) -> Result<impl crate::interface::Dao<atm_common::Sprint, Id = atm_common::SprintId> + '_>
+    {
+        Ok(entry_dao::JsonGitEntryDao::new(self.paths.clone()))
+    }
+
+    fn release_dao(
+        &self,
+    ) -> Result<impl crate::interface::Dao<atm_common::Release, Id = atm_common::ReleaseId> + '_>
+    {
+        Ok(entry_dao::JsonGitEntryDao::new(self.paths.clone()))
     }
 
     fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<Task>> {

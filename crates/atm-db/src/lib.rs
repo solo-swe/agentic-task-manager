@@ -39,6 +39,7 @@ pub mod readme;
 pub mod record_query;
 pub mod registry;
 pub mod server_record_store;
+pub mod settings_entry;
 mod sidedb;
 pub mod stamp;
 pub mod state_files;

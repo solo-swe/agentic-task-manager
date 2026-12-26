@@ -13,7 +13,7 @@ mod shared;
 
 use crate::subscription::{OnChange, Subscription};
 use crate::working::{ChangeData, WorkLocation, WorkingCopy};
-pub use dao::{MemoryProjectDao, MemoryTaskDao};
+pub use dao::{MemoryEntryDao, MemoryProjectDao, MemoryTaskDao};
 pub use local::MemoryLocalRecord;
 pub use shared::{MemoryStoreOpening, SharedMemoryStore};
 

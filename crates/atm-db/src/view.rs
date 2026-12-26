@@ -1,4 +1,6 @@
-use atm_common::{Collection, Project, ProjectUid, Result, Task, TaskId};
+use atm_common::{
+    Collection, Project, ProjectUid, Release, ReleaseId, Result, Sprint, SprintId, Task, TaskId,
+};
 
 use crate::interface::{Dao, Store};
 use crate::record_query::{Field, FieldValue, Page, Query};
@@ -39,6 +41,18 @@ impl<'a> StoreView<'a> {
     /// When the task data can't be opened.
     pub fn project_dao(&self) -> Result<impl Dao<Project, Id = ProjectUid> + 'a> {
         self.store.project_dao()
+    }
+
+    /// # Errors
+    /// When the task data can't be opened.
+    pub fn sprint_dao(&self) -> Result<impl Dao<Sprint, Id = SprintId> + 'a> {
+        self.store.sprint_dao()
+    }
+
+    /// # Errors
+    /// When the task data can't be opened.
+    pub fn release_dao(&self) -> Result<impl Dao<Release, Id = ReleaseId> + 'a> {
+        self.store.release_dao()
     }
 }
 

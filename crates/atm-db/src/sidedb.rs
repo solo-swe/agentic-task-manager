@@ -1,5 +1,6 @@
 pub mod clash;
 mod doctor;
+mod entry_dao;
 pub mod history;
 mod lazy;
 mod page;
@@ -620,6 +621,20 @@ impl<R: Repository<Database: Send + 'static>> Store for SidedbStore<R> {
     ) -> Result<impl crate::interface::Dao<atm_common::Project, Id = atm_common::ProjectUid> + '_>
     {
         Ok(project_dao::SidedbProjectDao::new(self.data()?))
+    }
+
+    fn sprint_dao(
+        &self,
+    ) -> Result<impl crate::interface::Dao<atm_common::Sprint, Id = atm_common::SprintId> + '_>
+    {
+        Ok(entry_dao::SidedbEntryDao::new(self.data()?))
+    }
+
+    fn release_dao(
+        &self,
+    ) -> Result<impl crate::interface::Dao<atm_common::Release, Id = atm_common::ReleaseId> + '_>
+    {
+        Ok(entry_dao::SidedbEntryDao::new(self.data()?))
     }
 
     fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<Task>> {
