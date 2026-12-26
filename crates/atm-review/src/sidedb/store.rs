@@ -418,8 +418,11 @@ impl<R: Repository<Database: Send + 'static>> SidedbReviewStore<R> {
         id: &ReviewId,
         edit: impl FnOnce(&mut ReviewRecord, atm_common::Instant) -> Result<T>,
     ) -> Result<(T, ReviewModel)> {
+        let locking = phase("sidedb reviews write: the lock");
         let _lock = self.lock()?;
+        drop(locking);
         let stamp = self.clock.now();
+        let reading = phase("sidedb reviews write: the review read");
         let (held, settled) = self
             .read(|snapshot| {
                 snapshot
@@ -429,13 +432,17 @@ impl<R: Repository<Database: Send + 'static>> SidedbReviewStore<R> {
                     .find(|(held, _)| &held.review.id == id)
             })?
             .ok_or_else(|| Error::NotFound(format!("no review {}", id.0)))?;
+        drop(reading);
         let mut record = ReviewRecord {
             review: settled.review.clone(),
             unread: Vec::new(),
         };
         let out = edit(&mut record, stamp)?;
         record.data_mut().updated = stamp;
+        let writing = phase("sidedb reviews write: written");
         self.write(&held.plan(&settled, &record.review)?)?;
+        drop(writing);
+        let _reading = phase("sidedb reviews write: read back");
         Ok((out, self.by_id(id)?))
     }
 

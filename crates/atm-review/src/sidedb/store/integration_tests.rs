@@ -219,6 +219,35 @@ fn comments_replies_and_resolutions_made_apart_are_all_kept_after_a_sync() {
 }
 
 #[test]
+fn a_store_opened_after_a_write_in_the_same_clone_reads_it_at_once() {
+    let dir = TestDir::new();
+    let (ada_root, _) = machines(dir.path());
+    let mut writer = store(&ada_root, &ada());
+    let reference = open_review(&mut writer, "Read back");
+    let anchor = on_the_review(&writer.review(&reference).unwrap());
+    let comment = Reviews::new(&mut writer)
+        .comment(&reference, &anchor, "One.", &ada())
+        .unwrap()
+        .comment;
+    let resolved = |root: &Path| chains(&store(root, &ada()).review(&reference).unwrap())[0].1;
+    assert!(!resolved(&ada_root));
+    Reviews::new(&mut writer)
+        .resolve(&reference, &comment, true, &ada())
+        .unwrap();
+    assert!(
+        resolved(&ada_root),
+        "the resolve, read by a store opened after it"
+    );
+    Reviews::new(&mut store(&ada_root, &ada()))
+        .resolve(&reference, &comment, false, &ada())
+        .unwrap();
+    assert!(
+        !resolved(&ada_root),
+        "and by the next, after another store's write"
+    );
+}
+
+#[test]
 fn a_draft_is_its_authors_on_both_machines() {
     let dir = TestDir::new();
     let (ada_root, bo_root) = machines(dir.path());

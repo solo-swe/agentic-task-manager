@@ -2,10 +2,10 @@ use atm_common::review_draft::Draft;
 use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::review_pages::{self, ReviewChange};
 use atm_lib::review_requests::{
-    CommentAnswer, CommentUpdate, Decision, DraftRemoval, NewComment, PokeAnswer, ReviewClosing,
-    ReviewDrafts, ReviewOpening,
+    CommentAnswer, CommentUpdate, Decision, DraftRemoval, NewComment, PokeAnswer, ReviewAnswer,
+    ReviewClosing, ReviewDrafts, ReviewOpening,
 };
-use atm_lib::reviews::{CommentId, ReviewHeader, ReviewRef};
+use atm_lib::reviews::{CommentId, ReviewRef};
 use atm_lib::{Project, Workspaces};
 use atm_lib::{review_drafts, review_requests};
 use tauri::State;
@@ -40,10 +40,11 @@ pub async fn create_review(
     workspace: WorkspaceId,
     project: ProjectId,
     opening: RequestBody<ReviewOpening>,
-) -> Result<ReviewHeader, AppError> {
+) -> Result<ReviewAnswer, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let opening = opening.request()?;
-    Ok(review_requests::open_review(&mut project, opening)?)
+    let header = review_requests::open_review(&mut project, opening)?;
+    Ok(ReviewAnswer::of(&project, header))
 }
 
 /// `PATCH …/reviews/<CR>`: the review closed.
@@ -58,14 +59,11 @@ pub async fn close_review(
     project: ProjectId,
     review: String,
     closing: RequestBody<ReviewClosing>,
-) -> Result<ReviewHeader, AppError> {
+) -> Result<ReviewAnswer, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let closing = closing.request()?;
-    Ok(review_requests::close_review(
-        &mut project,
-        &review_ref(&review),
-        &closing,
-    )?)
+    let header = review_requests::close_review(&mut project, &review_ref(&review), &closing)?;
+    Ok(ReviewAnswer::of(&project, header))
 }
 
 /// `PUT …/reviews/<CR>/tasks`: the tasks it reviews, as a whole.
@@ -80,14 +78,11 @@ pub async fn set_review_tasks(
     project: ProjectId,
     review: String,
     tasks: Vec<String>,
-) -> Result<ReviewHeader, AppError> {
+) -> Result<ReviewAnswer, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let wanted = review_requests::ReviewTasks { tasks };
-    Ok(review_requests::set_review_tasks(
-        &mut project,
-        &review_ref(&review),
-        &wanted,
-    )?)
+    let header = review_requests::set_review_tasks(&mut project, &review_ref(&review), &wanted)?;
+    Ok(ReviewAnswer::of(&project, header))
 }
 
 /// `PUT …/reviews/<CR>/baseline`: the commit a live review's working copy is compared with (ATM-1123), from a
@@ -103,14 +98,11 @@ pub async fn set_review_baseline(
     project: ProjectId,
     review: String,
     baseline: String,
-) -> Result<ReviewHeader, AppError> {
+) -> Result<ReviewAnswer, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let wanted = review_requests::ReviewBaseline { baseline };
-    Ok(review_requests::set_review_baseline(
-        &mut project,
-        &review_ref(&review),
-        &wanted,
-    )?)
+    let header = review_requests::set_review_baseline(&mut project, &review_ref(&review), &wanted)?;
+    Ok(ReviewAnswer::of(&project, header))
 }
 
 /// `POST …/reviews/<CR>/decisions`: a reviewer's decision.
@@ -125,14 +117,11 @@ pub async fn submit_review_decision(
     project: ProjectId,
     review: String,
     decision: RequestBody<Decision>,
-) -> Result<ReviewHeader, AppError> {
+) -> Result<ReviewAnswer, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let decision = decision.request()?;
-    Ok(review_requests::submit_decision(
-        &mut project,
-        &review_ref(&review),
-        &decision,
-    )?)
+    let header = review_requests::submit_decision(&mut project, &review_ref(&review), &decision)?;
+    Ok(ReviewAnswer::of(&project, header))
 }
 
 /// `POST …/reviews/<CR>/comments`: a new chain, on a live review or another alike (an unsaved live view is no review:
@@ -234,7 +223,11 @@ pub async fn poke_review(
     let poke = review_requests::NewPoke { body };
     let review = review_ref(&review);
     let id = review_requests::poke_review(&project, &review, &poke)?;
-    Ok(PokeAnswer { review, poke: id })
+    Ok(PokeAnswer {
+        change: review_pages::review_change(&project, &review, None).ok(),
+        review,
+        poke: id,
+    })
 }
 
 /// `POST …/reviews/<CR>/reopenings` (ATM-1111): an approved or closed review opened again, with why.
@@ -249,14 +242,11 @@ pub async fn reopen_review(
     project: ProjectId,
     review: String,
     reason: String,
-) -> Result<ReviewHeader, AppError> {
+) -> Result<ReviewAnswer, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let reopening = review_requests::ReviewReopening { reason };
-    Ok(review_requests::reopen_review(
-        &mut project,
-        &review_ref(&review),
-        &reopening,
-    )?)
+    let header = review_requests::reopen_review(&mut project, &review_ref(&review), &reopening)?;
+    Ok(ReviewAnswer::of(&project, header))
 }
 
 /// `GET …/reviews/<CR>/drafts` (ATM-612): the user's drafts on the review.

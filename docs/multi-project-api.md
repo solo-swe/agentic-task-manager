@@ -747,11 +747,11 @@ that copy (or nobody yet).
 
 | Method and resource | Body (JSON) | Does | Answers |
 |---|---|---|---|
-| `POST reviews` | `{title, summary?, tasks?, reviewers?, start?: open\|draft\|live, change: {range?: "BASE..HEAD", uncommitted?, base?, files?}}` | opens a review (`atm review create`, `live`) | `201`, its header |
-| `PATCH reviews/<CR>` | `{status: "closed", reason, reject_tasks?, skip_tasks?}` | closes it (`close`); with `skip_tasks`, the page's *Skip task* (ATM-1111): the user skips its tasks in review with the reason, as their `atm task state <key> skipped` does, and the review closes with them (not with `reject_tasks`) | `200`, its header |
-| `PUT reviews/<CR>/tasks` | `{tasks: [<key>, …]}` | the tasks it reviews, as a whole (`tasks`) | `200`, its header |
-| `PUT reviews/<CR>/baseline` | `{baseline: <rev>}` | the commit a live review's working copy is compared with (ATM-1123): the revision (a commit or a branch) resolved to its commit before it is kept; refused on a review that isn't live | `200`, its header |
-| `POST reviews/<CR>/decisions` | `{decision: approve\|request_changes\|comment, body?, override_rules?: {reason}}` | a reviewer's decision (`submit`), sent with the user's drafts (ATM-612; every check first; an approval is refused while a top-level comment, or a top-level draft of the user's, is open, ATM-1135); `comment` with no `body` only sends the drafts (*Publish comments*); with `override_rules`, the user's decision over the rule on who decides (their own review, say), recorded in the review with the reason | `201`, its header |
+| `POST reviews` | `{title, summary?, tasks?, reviewers?, start?: open\|draft\|live, change: {range?: "BASE..HEAD", uncommitted?, base?, files?}}` | opens a review (`atm review create`, `live`) | `201`, its header and `change?` |
+| `PATCH reviews/<CR>` | `{status: "closed", reason, reject_tasks?, skip_tasks?}` | closes it (`close`); with `skip_tasks`, the page's *Skip task* (ATM-1111): the user skips its tasks in review with the reason, as their `atm task state <key> skipped` does, and the review closes with them (not with `reject_tasks`) | `200`, its header and `change?` |
+| `PUT reviews/<CR>/tasks` | `{tasks: [<key>, …]}` | the tasks it reviews, as a whole (`tasks`) | `200`, its header and `change?` |
+| `PUT reviews/<CR>/baseline` | `{baseline: <rev>}` | the commit a live review's working copy is compared with (ATM-1123): the revision (a commit or a branch) resolved to its commit before it is kept; refused on a review that isn't live | `200`, its header and `change?` |
+| `POST reviews/<CR>/decisions` | `{decision: approve\|request_changes\|comment, body?, override_rules?: {reason}}` | a reviewer's decision (`submit`), sent with the user's drafts (ATM-612; every check first; an approval is refused while a top-level comment, or a top-level draft of the user's, is open, ATM-1135); `comment` with no `body` only sends the drafts (*Publish comments*); with `override_rules`, the user's decision over the rule on who decides (their own review, say), recorded in the review with the reason | `201`, its header and `change?` |
 | `POST reviews/<CR>/comments` | `{path?, lines?: [a, b], side?: new\|old, quote?, round?, body}` | a new chain (`comment`) | `201`, `{review, comment, change?}` |
 | `PATCH reviews/<CR>/comments/<c>` | `{body}` or `{resolved}` | one's own text, or a top-level comment's box (`edit`, `resolve`) | `200`, `{review, comment, change?}` |
 | `POST reviews/<CR>/comments/<c>/replies` | `{body}` | a reply (`reply`) | `201`, `{review, comment, reply_to, change?}` |
@@ -760,9 +760,12 @@ A comment's, an edit's, a resolve's and a reply's answer carries `change` (ATM-9
 showing, `{review: <header>, chain: {id, anchor, comments}, needs_you, can}`, the chain without its place in a view
 (a page keeps the place it has). The page applies it without reading the review again: a new chain made on the round
 shown it places at its lines, as atm does; one on another round, or on a live review's working copy (which the
-comment makes a round), it reads the page for. Absent when it couldn't be read; the page then reads the review.
-| `POST reviews/<CR>/pokes` | `{body?}` | a poke (`poke`, ATM-611): the user's nudge on the whole review, which its agent hears through its watch (`kind: "poke"`) and answers; never open; refused for an agent | `201`, `{review, poke}` |
-| `POST reviews/<CR>/reopenings` | `{reason}` | an approved or closed review opened again (`reopen`, ATM-1111): it waits on its reviewers, its tasks back in review, the reason a note on each and a resolved comment on the review; refused for an agent (its round reopens it) and on a review that hasn't ended | `201`, its header |
+comment makes a round), it reads the page for. Absent when it couldn't be read; the page then reads the review. Every
+other change to a review (opening, closing, its tasks, its baseline, a decision, a poke, a reopening) answers with
+`change` too (ATM-1357), without `chain`: the page shows what it left at once, a decision's button included, and reads
+the review only for what a decision added (its message, the drafts it sent) after.
+| `POST reviews/<CR>/pokes` | `{body?}` | a poke (`poke`, ATM-611): the user's nudge on the whole review, which its agent hears through its watch (`kind: "poke"`) and answers; never open; refused for an agent | `201`, `{review, poke, change?}` |
+| `POST reviews/<CR>/reopenings` | `{reason}` | an approved or closed review opened again (`reopen`, ATM-1111): it waits on its reviewers, its tasks back in review, the reason a note on each and a resolved comment on the review; refused for an agent (its round reopens it) and on a review that hasn't ended | `201`, its header and `change?` |
 | `POST reviews/<CR>/drafts` | a comment's `{path?, lines?, side?, quote?, round?, body}`, or `{reply_to, body}` | a draft of the user's (`draft add`, ATM-612, ATM-1175): a comment of theirs in the review in the Draft state, shown to them alone; published with their next decision; refused for an agent | `201`, the draft: `{id: c7, at, body, kind: comment\|reply, …}` |
 | `PATCH reviews/<CR>/drafts/<c>` | `{body}` | a draft's text (`draft edit`) | `200`, the draft |
 | `DELETE reviews/<CR>/drafts/<c>` | `{}` | a draft thrown away (`draft remove`) | `200`, `{review, draft, removed}` |

@@ -1,7 +1,7 @@
 mod answers;
 mod bodies;
 
-pub use answers::{CommentAnswer, DraftRemoval, PokeAnswer, ReviewDrafts};
+pub use answers::{CommentAnswer, DraftRemoval, PokeAnswer, ReviewAnswer, ReviewDrafts};
 pub(crate) use bodies::checked_text;
 pub use bodies::{
     ChangeToReview, CommentUpdate, Decision, DecisionKind, MAX_TEXT, NewComment, NewPoke, NewReply,

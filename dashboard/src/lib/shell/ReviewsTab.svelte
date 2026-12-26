@@ -255,7 +255,7 @@
     if (refused) {
       await load(true);
       problem = refused;
-    }
+    } else void load(true);
     return refused;
   }
 

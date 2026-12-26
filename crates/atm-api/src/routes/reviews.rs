@@ -1,10 +1,11 @@
 use atm_common::Instant;
-use atm_common::json_text::to_json;
 use atm_lib::Project;
 use atm_lib::review_drafts;
 use atm_lib::review_pages::{self, ReviewChange, ReviewQuery};
-use atm_lib::review_requests::{self, CommentAnswer, DraftRemoval, PokeAnswer, ReviewDrafts};
-use atm_lib::reviews::{CommentId, ReviewRef};
+use atm_lib::review_requests::{
+    self, CommentAnswer, DraftRemoval, PokeAnswer, ReviewAnswer, ReviewDrafts,
+};
+use atm_lib::reviews::{CommentId, ReviewHeader, ReviewRef};
 use atm_lib::workspaces::{Member, project_id, workspace_id};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
@@ -87,8 +88,18 @@ pub(super) fn get_unsaved_live(project: &Member, query: &Query, request: &Header
     }
 }
 
-fn change_of(project: &Project, review: &ReviewRef, comment: &CommentId) -> Option<ReviewChange> {
-    review_pages::review_change(project, review, Some(comment)).ok()
+fn change_of(
+    project: &Project,
+    review: &ReviewRef,
+    comment: Option<&CommentId>,
+) -> Option<ReviewChange> {
+    let _t = atm_common::timings::phase("review change: its answer");
+    review_pages::review_change(project, review, comment).ok()
+}
+
+fn with_change(project: &Project, header: ReviewHeader) -> ReviewAnswer {
+    let _t = atm_common::timings::phase("review change: its answer");
+    ReviewAnswer::of(project, header)
 }
 
 fn review_answer<T: Serialize>(
@@ -103,7 +114,7 @@ fn review_answer<T: Serialize>(
             } else {
                 StatusCode::OK
             },
-            to_json(&stamped(body, now)).into_bytes(),
+            serde_json::to_vec(&stamped(body, now)).expect("JSON values always serialize"),
             "application/json",
             None,
             &[],
@@ -117,7 +128,8 @@ fn post_review(project: &mut Project, body: &RequestBody, now: Instant) -> Respo
         now,
         true,
         body.request()
-            .and_then(|opening| review_requests::open_review(project, opening)),
+            .and_then(|opening| review_requests::open_review(project, opening))
+            .map(|header| with_change(project, header)),
     )
 }
 
@@ -131,7 +143,8 @@ fn patch_review(
         now,
         false,
         body.request()
-            .and_then(|closing| review_requests::close_review(project, review, &closing)),
+            .and_then(|closing| review_requests::close_review(project, review, &closing))
+            .map(|header| with_change(project, header)),
     )
 }
 
@@ -145,7 +158,8 @@ fn put_review_tasks(
         now,
         false,
         body.request()
-            .and_then(|tasks| review_requests::set_review_tasks(project, review, &tasks)),
+            .and_then(|tasks| review_requests::set_review_tasks(project, review, &tasks))
+            .map(|header| with_change(project, header)),
     )
 }
 
@@ -159,7 +173,8 @@ fn put_review_baseline(
         now,
         false,
         body.request()
-            .and_then(|baseline| review_requests::set_review_baseline(project, review, &baseline)),
+            .and_then(|baseline| review_requests::set_review_baseline(project, review, &baseline))
+            .map(|header| with_change(project, header)),
     )
 }
 
@@ -173,7 +188,8 @@ fn post_decision(
         now,
         true,
         body.request()
-            .and_then(|decision| review_requests::submit_decision(project, review, &decision)),
+            .and_then(|decision| review_requests::submit_decision(project, review, &decision))
+            .map(|header| with_change(project, header)),
     )
 }
 
@@ -190,7 +206,7 @@ fn post_comment(
             .and_then(|comment| review_requests::add_comment(project, review, comment))
             .map(|id| CommentAnswer {
                 review: review.clone(),
-                change: change_of(project, review, &id),
+                change: change_of(project, review, Some(&id)),
                 comment: id,
                 reply_to: None,
             }),
@@ -208,10 +224,13 @@ fn patch_comment(
         now,
         false,
         body.request()
-            .and_then(|update| review_requests::update_comment(project, review, comment, update))
+            .and_then(|update| {
+                let _t = atm_common::timings::phase("review change: the comment updated");
+                review_requests::update_comment(project, review, comment, update)
+            })
             .map(|()| CommentAnswer {
                 review: review.clone(),
-                change: change_of(project, review, comment),
+                change: change_of(project, review, Some(comment)),
                 comment: comment.clone(),
                 reply_to: None,
             }),
@@ -232,7 +251,7 @@ fn post_reply(
             .and_then(|reply| review_requests::reply_to_comment(project, review, comment, &reply))
             .map(|id| CommentAnswer {
                 review: review.clone(),
-                change: change_of(project, review, &id),
+                change: change_of(project, review, Some(&id)),
                 comment: id,
                 reply_to: Some(comment.clone()),
             }),
@@ -252,6 +271,7 @@ fn post_poke(
             .and_then(|poke| review_requests::poke_review(project, review, &poke))
             .map(|id| PokeAnswer {
                 review: review.clone(),
+                change: change_of(project, review, None),
                 poke: id,
             }),
     )
@@ -267,7 +287,8 @@ fn post_reopening(
         now,
         true,
         body.request()
-            .and_then(|reopening| review_requests::reopen_review(project, review, &reopening)),
+            .and_then(|reopening| review_requests::reopen_review(project, review, &reopening))
+            .map(|header| with_change(project, header)),
     )
 }
 
@@ -432,11 +453,13 @@ pub fn serve_review_change(
         return send_error(StatusCode::NOT_FOUND, "unknown workspace");
     };
     let now = now_in(&workspace);
+    let opening = atm_common::timings::phase("review change: the project opened as the user");
     let member = project_id(p).and_then(|p| workspace.member(&p));
     let mut project = match member.and_then(|m| m.project_as_user()) {
         Ok(project) => project,
         Err(e) => return error_response(&e),
     };
+    drop(opening);
     let reviews = &mut project;
     match route {
         Route::OpenReview => post_review(reviews, body, now),

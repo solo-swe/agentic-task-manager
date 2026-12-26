@@ -22,8 +22,8 @@ use crate::review_drafts::{DraftUpdate, NewDraft};
 use crate::review_pages::{ReviewList, ReviewPage};
 use crate::review_requests::{
     CommentAnswer, CommentUpdate, Decision, DraftRemoval, NewComment, NewPoke, NewReply,
-    PokeAnswer, ReviewBaseline, ReviewClosing, ReviewDrafts, ReviewOpening, ReviewReopening,
-    ReviewTasks,
+    PokeAnswer, ReviewAnswer, ReviewBaseline, ReviewClosing, ReviewDrafts, ReviewOpening,
+    ReviewReopening, ReviewTasks,
 };
 use crate::reviews::{Annotations, ReviewHeader};
 use crate::snapshot::TaskSnapshot;
@@ -79,6 +79,7 @@ pub fn page_types() -> Types {
         .register::<Annotations>()
         .register::<CommentAnswer>()
         .register::<PokeAnswer>()
+        .register::<ReviewAnswer>()
         .register::<ReviewDrafts>()
         .register::<DraftRemoval>()
         .register::<Document>()

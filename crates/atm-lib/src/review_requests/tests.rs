@@ -5,8 +5,9 @@ use atm_vcs::{Diff, MockVersionControl, Rev, Vcs};
 use serde_json::Map;
 
 use super::{
-    ChangeToReview, Decision, DecisionKind, NewPoke, ReviewClosing, ReviewOpening, ReviewStart,
-    RulesOverride, close_review, first_round, open_review, poke_review, submit_decision,
+    ChangeToReview, Decision, DecisionKind, NewPoke, ReviewAnswer, ReviewClosing, ReviewOpening,
+    ReviewStart, RulesOverride, close_review, first_round, open_review, poke_review,
+    submit_decision,
 };
 use crate::project::Project;
 use crate::reviews::{Actor, Increment, ReviewRef, Status};
@@ -183,6 +184,40 @@ fn a_new_reviews_title_is_checked_once_its_change_is_read() {
             .unwrap_err()
             .to_string(),
         "a range is BASE..HEAD, not not a range"
+    );
+}
+
+#[test]
+fn a_reviews_answer_is_its_header_with_the_review_as_its_page_shows_it_now_and_none_when_unreadable()
+ {
+    let mut project = project();
+    let opened = open_review(
+        &mut project,
+        ReviewOpening {
+            title: "Look".into(),
+            summary: String::new(),
+            tasks: vec![],
+            reviewers: vec![],
+            start: ReviewStart::Open,
+            change: ChangeToReview {
+                range: Some("main..HEAD".into()),
+                ..ChangeToReview::default()
+            },
+        },
+    )
+    .unwrap();
+    let answer = ReviewAnswer::of(&project, opened.clone());
+    let change = answer.change.expect("the review just opened");
+    assert_eq!(change.review, opened);
+    assert!(change.chain.is_none(), "a change to the review as a whole");
+    assert!(change.can.contains_key("approve"));
+    let gone = atm_common::review::ReviewHeader {
+        reference: ReviewRef("CR-9".into()),
+        ..opened
+    };
+    assert!(
+        ReviewAnswer::of(&project, gone).change.is_none(),
+        "unreadable: the page reads it"
     );
 }
 

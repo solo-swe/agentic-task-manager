@@ -669,10 +669,32 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
     assert!(!page().contains(r#""resolved":false"#), "{}", page());
 }
 
+fn its_change_is_its_page(fixture: &MemoryRuntime, answer: &Answer) {
+    let answer = answer.unstamped();
+    let change = &answer["change"];
+    let cr = answer["reference"].as_str().expect("a review's header");
+    let page = json!(fixture.member("p1").review(&r(cr), None, None).unwrap());
+    assert_eq!(change["review"], page["review"], "{answer}");
+    assert_eq!(change["can"], page["can"], "{answer}");
+    assert_eq!(change["needs_you"], page["needs_you"], "{answer}");
+    assert_eq!(change["review"]["status"], answer["status"], "{answer}");
+    assert!(change.get("chain").is_none_or(Value::is_null), "{answer}");
+}
+
 #[test]
-fn a_decision_and_closing_answer_the_status_they_leave() {
+fn a_decision_and_closing_answer_the_status_they_leave_and_the_review_as_its_page_shows_it_now() {
     let dir = TestDir::new();
     let fixture = with_review(&dir);
+    let tasks = send(
+        &fixture,
+        &Method::PUT,
+        "/CR-1/tasks",
+        json!({"tasks": ["APP-1"]}),
+    );
+    its_change_is_its_page(&fixture, &tasks);
+    let poke = send(&fixture, &Method::POST, "/CR-1/pokes", json!({}));
+    assert_eq!(poke.unstamped()["change"]["review"]["reference"], "CR-1");
+    assert!(poke.unstamped()["change"]["can"].is_object());
     let decided = send(
         &fixture,
         &Method::POST,
@@ -682,6 +704,7 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
     check(&decided, StatusCode::CREATED);
     assert_eq!(decided.unstamped()["status"], "approved");
     assert_eq!(listed_status(&fixture, "CR-1"), Some(json!("approved")));
+    its_change_is_its_page(&fixture, &decided);
 
     let opened = send(
         &fixture,
@@ -691,6 +714,7 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
     );
     check(&opened, StatusCode::CREATED);
     assert_eq!(opened.unstamped()["reference"], "CR-2");
+    its_change_is_its_page(&fixture, &opened);
     let closed = send(
         &fixture,
         &Method::PATCH,
@@ -699,6 +723,7 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
     );
     check(&closed, StatusCode::OK);
     assert_eq!(closed.unstamped()["status"], "closed");
+    its_change_is_its_page(&fixture, &closed);
     assert_eq!(listed_status(&fixture, "CR-1"), Some(json!("approved")));
     assert_eq!(listed_status(&fixture, "CR-2"), Some(json!("closed")));
 
@@ -710,6 +735,7 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
     );
     check(&reopened, StatusCode::CREATED);
     assert_eq!(reopened.unstamped()["status"], "waiting");
+    its_change_is_its_page(&fixture, &reopened);
     assert_eq!(listed_status(&fixture, "CR-2"), Some(json!("waiting")));
 }
 
