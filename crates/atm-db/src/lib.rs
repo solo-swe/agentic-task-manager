@@ -73,7 +73,9 @@ pub use machine_store::{FileMachineStore, MachineStore, MemoryMachineStore};
 pub use memory::{MemoryLocalRecord, MemoryStore, SharedMemoryStore};
 pub use open::project_config;
 pub use page_query::{ElementFilter, SprintFilter, TaskIdPage, TaskPageQuery};
-pub use record_query::{Condition, Direction, Field, FieldTest, FieldValue, OrderKey, Page, Query};
+pub use record_query::{
+    Condition, Direction, Field, FieldTest, FieldValue, OrderKey, PLACE, Page, Query,
+};
 pub use server_record_store::{
     FileServerRecordStore, MemoryServerRecordStore, ServerRecordStore, ServerStartLock,
 };

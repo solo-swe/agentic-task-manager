@@ -102,8 +102,15 @@ impl<D: Database> Dao<Task> for SidedbTaskDao<'_, D> {
     }
 
     fn list(&self, query: &Query, after: Option<&Position>) -> Result<Page<Task, Position>> {
+        if !query.asks_place(TaskPlace::Working) {
+            return Ok(Page {
+                entries: Vec::new(),
+                next: None,
+            });
+        }
+        let query = query.without_place();
         let mut asked =
-            sidedb_query(query).limit(query.limit.map_or(FULL_SCAN_PAGE, PageSize::get));
+            sidedb_query(&query).limit(query.limit.map_or(FULL_SCAN_PAGE, PageSize::get));
         if let Some(position) = after {
             asked = asked.after(position.clone());
         }

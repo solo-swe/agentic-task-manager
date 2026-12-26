@@ -113,6 +113,32 @@ fn the_project_is_its_item_with_its_statuses_and_no_sprint() {
     assert!(matches!(dao.delete(&p1), Err(Error::Invalid(_))));
 }
 
+#[test]
+fn every_task_is_working_so_a_list_of_the_archive_is_empty() {
+    use crate::change_set::TaskPlace::{Archive, Working};
+    use crate::interface::Dao;
+    use crate::record_query::Query as Asked;
+    let store = store_of(&document());
+    let dao = store.task_dao().unwrap();
+    let numbers = |query: &Asked| -> Vec<u64> {
+        dao.list(query, None)
+            .unwrap()
+            .entries
+            .iter()
+            .filter_map(Task::number)
+            .collect()
+    };
+    assert_eq!(numbers(&Asked::new()), [1, 2, 3]);
+    assert_eq!(
+        numbers(&Asked::new().in_places(&[Working, Archive])),
+        [1, 2, 3]
+    );
+    assert_eq!(
+        numbers(&Asked::new().in_places(&[Archive])),
+        Vec::<u64>::new()
+    );
+}
+
 fn count(store: &SidedbStore<InMemoryRepository>, query: &Query) -> usize {
     store.db().unwrap().items().count(query).unwrap()
 }

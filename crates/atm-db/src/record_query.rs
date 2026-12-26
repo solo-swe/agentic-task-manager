@@ -1,6 +1,11 @@
 use atm_common::Instant;
 use atm_common::task_page::PageSize;
 
+use crate::change_set::TaskPlace;
+
+/// A task's place, working or archived: a task lists as working unless a query asks for another place.
+pub const PLACE: Field = Field::named("place");
+
 /// A field of a kind of record, as a query names it: each record type says which fields it has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Field(&'static str);
@@ -106,6 +111,46 @@ impl Query {
     pub fn limit(mut self, limit: PageSize) -> Self {
         self.limit = Some(limit);
         self
+    }
+
+    /// Only tasks in one of `places`.
+    #[must_use]
+    pub fn in_places(self, places: &[TaskPlace]) -> Self {
+        let named = places
+            .iter()
+            .map(|place| FieldValue::Text(place.name().to_owned()))
+            .collect();
+        self.one_of(PLACE, named)
+    }
+
+    pub(crate) fn asks_place(&self, place: TaskPlace) -> bool {
+        let named = FieldValue::Text(place.name().to_owned());
+        let mut tests = self
+            .conditions
+            .iter()
+            .filter(|condition| condition.field == PLACE)
+            .map(|condition| &condition.test)
+            .peekable();
+        if tests.peek().is_none() {
+            return place == TaskPlace::Working;
+        }
+        tests.all(|test| match test {
+            FieldTest::Equals(value) => *value == named,
+            FieldTest::OneOf(values) => values.contains(&named),
+            FieldTest::Empty => false,
+        })
+    }
+
+    pub(crate) fn without_place(&self) -> Self {
+        Self {
+            conditions: self
+                .conditions
+                .iter()
+                .filter(|condition| condition.field != PLACE)
+                .cloned()
+                .collect(),
+            ..self.clone()
+        }
     }
 
     fn with(mut self, field: Field, test: FieldTest) -> Self {

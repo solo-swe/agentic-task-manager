@@ -24,9 +24,23 @@ impl JsonGitTaskDao {
         Ok(self.store.loaded()?.tasks().collect())
     }
 
+    fn tasks_in(&self, query: &Query) -> Result<Vec<&Task>> {
+        let mut held = Vec::new();
+        if query.asks_place(TaskPlace::Working) {
+            held.extend(self.tasks()?);
+        }
+        if query.asks_place(TaskPlace::Archive) {
+            held.extend(self.store.archive()?);
+        }
+        Ok(held)
+    }
+
     fn held(&self, id: &TaskId) -> Result<Task> {
-        self.read(id)?
-            .ok_or_else(|| Error::NotFound(format!("no task {id}")))
+        self.tasks()?
+            .into_iter()
+            .find(|t| t.id() == Some(id))
+            .cloned()
+            .ok_or_else(|| Error::NotFound(format!("no working task {id}")))
     }
 
     fn written(&mut self, changes: ChangeSet, id: &TaskId) -> Result<Task> {
@@ -52,11 +66,11 @@ impl Dao<Task> for JsonGitTaskDao {
     }
 
     fn read(&self, id: &TaskId) -> Result<Option<Task>> {
-        Ok(self
-            .tasks()?
-            .into_iter()
-            .find(|t| t.id() == Some(id))
-            .cloned())
+        let working = self.tasks()?.into_iter().find(|t| t.id() == Some(id));
+        match working {
+            Some(task) => Ok(Some(task.clone())),
+            None => Ok(super::files::last_with_id(self.store.archive()?, id).cloned()),
+        }
     }
 
     fn update(&mut self, record: &Task) -> Result<Task> {
@@ -76,6 +90,11 @@ impl Dao<Task> for JsonGitTaskDao {
     }
 
     fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<Task, ListCount>> {
-        Ok(page_of(self.tasks()?, task_value, query, after))
+        Ok(page_of(
+            self.tasks_in(query)?,
+            task_value,
+            &query.without_place(),
+            after,
+        ))
     }
 }

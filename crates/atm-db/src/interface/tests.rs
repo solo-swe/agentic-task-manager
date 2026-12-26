@@ -116,6 +116,8 @@ on_every_store!(
         the_project_is_read_and_listed_by_its_id,
         the_project_is_updated_whole_with_its_vocabulary,
         a_project_that_isnt_the_one_kept_is_refused,
+        a_list_gives_the_working_tasks_unless_it_asks_for_the_archive,
+        an_archived_task_is_read_by_its_id_but_not_changed,
     ],
     empty: [
         the_first_data_is_created_once,
@@ -129,6 +131,58 @@ fn pid(id: &str) -> ProjectUid {
 
 fn project(value: Value) -> Project {
     serde_json::from_value(value).expect("a project")
+}
+
+fn listed_in(store: &impl Store, query: &Query) -> Vec<String> {
+    store
+        .task_dao()
+        .unwrap()
+        .list(query, None)
+        .unwrap()
+        .entries
+        .iter()
+        .filter_map(|t| t.id().map(ToString::to_string))
+        .collect()
+}
+
+fn a_list_gives_the_working_tasks_unless_it_asks_for_the_archive(store: &mut impl Store) {
+    use crate::change_set::TaskPlace::{Archive, Working};
+    assert_eq!(listed_in(store, &Query::new()), ["T-1", "T-2"]);
+    assert_eq!(
+        listed_in(store, &Query::new().in_places(&[Working])),
+        ["T-1", "T-2"]
+    );
+    assert_eq!(
+        listed_in(store, &Query::new().in_places(&[Archive])),
+        ["T-0"]
+    );
+    assert_eq!(
+        listed_in(store, &Query::new().in_places(&[Working, Archive])),
+        ["T-1", "T-2", "T-0"]
+    );
+    assert_eq!(
+        listed_in(store, &Query::new().in_places(&[])),
+        Vec::<String>::new()
+    );
+    let done = Query::new()
+        .in_places(&[Working, Archive])
+        .eq(Field::named("status"), FieldValue::Text("done".into()));
+    assert_eq!(
+        listed_in(store, &done),
+        ["T-1"],
+        "the other conditions hold too"
+    );
+}
+
+fn an_archived_task_is_read_by_its_id_but_not_changed(store: &mut impl Store) {
+    let mut dao = store.task_dao().unwrap();
+    let archived = dao
+        .read(&tid("T-0"))
+        .unwrap()
+        .expect("found in the archive");
+    assert!(matches!(dao.update(&archived), Err(Error::NotFound(_))));
+    assert!(matches!(dao.delete(&tid("T-0")), Err(Error::NotFound(_))));
+    assert!(matches!(dao.create(&task("T-0")), Err(Error::Conflict(_))));
 }
 
 fn the_project_is_read_and_listed_by_its_id(store: &mut impl Store) {

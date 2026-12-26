@@ -18,8 +18,9 @@ impl MemoryTaskDao {
     }
 
     fn held(&self, id: &TaskId) -> Result<Task> {
-        self.read(id)?
-            .ok_or_else(|| Error::NotFound(format!("no task {id}")))
+        self.shared
+            .read_data(|data| data.record.task(id).cloned())
+            .ok_or_else(|| Error::NotFound(format!("no working task {id}")))
     }
 
     fn written(&self, changes: ChangeSet, id: &TaskId) -> Result<Task> {
@@ -55,7 +56,12 @@ impl Dao<Task> for MemoryTaskDao {
     }
 
     fn read(&self, id: &TaskId) -> Result<Option<Task>> {
-        Ok(self.shared.read_data(|data| data.record.task(id).cloned()))
+        Ok(self.shared.read_data(|data| {
+            data.record
+                .task(id)
+                .or_else(|| crate::jsongit::files::last_with_id(&data.archive, id))
+                .cloned()
+        }))
     }
 
     fn update(&mut self, record: &Task) -> Result<Task> {
@@ -75,9 +81,23 @@ impl Dao<Task> for MemoryTaskDao {
     }
 
     fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<Task, ListCount>> {
-        Ok(self
-            .shared
-            .read_data(|data| page_of(data.record.tasks(), task_value, query, after)))
+        Ok(self.shared.read_data(|data| {
+            let working = data
+                .record
+                .tasks()
+                .iter()
+                .filter(|_| query.asks_place(TaskPlace::Working));
+            let archived = data
+                .archive
+                .iter()
+                .filter(|_| query.asks_place(TaskPlace::Archive));
+            page_of(
+                working.chain(archived),
+                task_value,
+                &query.without_place(),
+                after,
+            )
+        }))
     }
 }
 

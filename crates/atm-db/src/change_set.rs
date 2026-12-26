@@ -31,6 +31,15 @@ impl TaskPlace {
             Self::Archive => Self::Working,
         }
     }
+
+    /// Its name, as a query on a task's place says it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Working => "working",
+            Self::Archive => "archive",
+        }
+    }
 }
 
 /// A task taken out of its place: its value there, which the store checks it still holds, and what it becomes in the
