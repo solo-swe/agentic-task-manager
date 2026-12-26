@@ -156,6 +156,35 @@ fn start(store: &mut Store, review: &ReviewModel, chain: &str, comment: &str) ->
         .unwrap()
 }
 
+#[test]
+fn what_waits_on_someone_is_the_reviews_in_play_as_the_default_answers() {
+    let mut store = store();
+    for (title, status) in [
+        ("draft", Status::Draft),
+        ("waiting", Status::Waiting),
+        ("changes", Status::ChangesRequested),
+        ("approved", Status::Approved),
+        ("closed", Status::Closed),
+    ] {
+        let review = opened(title, status, &[], Some(&by()), Some(&"a1".repeat(20)));
+        let first =
+            round_content(&review, &stored_round(Some(&"a1".repeat(20)), "", &by())).unwrap();
+        store.create_code(review, first).unwrap();
+    }
+    let every_review = store.list(&ReviewFilter::default()).unwrap();
+    let mut waiting = 0;
+    for me in [by(), Actor::from("Hakan Serce")] {
+        let answer = store.waiting_on(&me).unwrap();
+        assert_eq!(
+            answer,
+            crate::waiting::waiting_on(every_review.clone(), &me),
+            "{me:?}"
+        );
+        waiting += answer.len();
+    }
+    assert!(waiting > 0, "some review waits on someone");
+}
+
 fn import_raw(store: &Store, lines: &[ImportLine]) -> Vec<ItemId> {
     store.write(lines).unwrap()
 }

@@ -1,5 +1,6 @@
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 use super::*;
 use crate::runtime::MemoryRuntime;
@@ -124,6 +125,80 @@ fn caught_up_it_holds_what_was_written_since_it_was_read() {
     assert!(
         std::sync::Arc::ptr_eq(&index, &unchanged),
         "nothing changed: the same digest"
+    );
+}
+
+type DigestFacts = Vec<(String, bool, Option<Kind>, Option<String>)>;
+
+fn facts(index: &TaskDigest) -> DigestFacts {
+    let mut facts: DigestFacts = index
+        .tasks()
+        .map(|t| {
+            (
+                t.id().unwrap().to_string(),
+                t.archived,
+                t.kind,
+                t.sprint.as_ref().map(ToString::to_string),
+            )
+        })
+        .collect();
+    facts.sort_by(|a, b| a.0.cmp(&b.0));
+    facts
+}
+
+fn caught_up_after(p: &mut Project, write: impl FnOnce(&mut Project)) -> Arc<TaskDigest> {
+    let read = Arc::new(TaskDigest::read(p).unwrap());
+    write(p);
+    let caught = TaskDigest::caught_up(read, p).unwrap();
+    assert_eq!(
+        facts(&caught),
+        facts(&TaskDigest::read(p).unwrap()),
+        "the same as read now"
+    );
+    caught
+}
+
+#[test]
+fn caught_up_after_an_archive_it_holds_the_moved_tasks_as_archived() {
+    let mut tasks = tasks();
+    tasks[0]["completed_at"] = json!("2020-01-01T00:00:00Z");
+    let mut p = project(tasks, Vec::new());
+    let request = crate::archive::ArchiveRequest {
+        before: Some("2021-01-01".into()),
+        ..crate::archive::ArchiveRequest::default()
+    };
+    let caught = caught_up_after(&mut p, |p| {
+        let report = crate::archive::archive_finished(p, &request).unwrap();
+        assert_eq!(report.moved, [Some(tid("T-1"))]);
+    });
+    assert!(
+        caught
+            .tasks()
+            .any(|t| t.id() == Some(&tid("T-1")) && t.archived)
+    );
+}
+
+#[test]
+fn caught_up_after_a_sprint_is_added_its_tasks_are_read_again_in_it() {
+    let mut tasks = tasks();
+    tasks.push(json!({"id": "T-4", "number": 4, "status": "todo", "sprint": "B"}));
+    let mut p = project(tasks, Vec::new());
+    let caught = caught_up_after(&mut p, |p| {
+        crate::sprints::add_sprint(
+            p,
+            Some(&atm_common::SprintId::parse("B").unwrap()),
+            &crate::sprints::SprintEdit::default(),
+            None,
+        )
+        .unwrap();
+    });
+    let fourth = caught
+        .tasks()
+        .find(|t| t.id() == Some(&tid("T-4")))
+        .unwrap();
+    assert_eq!(
+        fourth.sprint.as_ref().map(ToString::to_string),
+        Some("B".into())
     );
 }
 

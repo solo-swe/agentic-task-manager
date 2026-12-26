@@ -294,6 +294,54 @@ fn a_search_is_counted_from_the_digest_only_where_no_archive_is_kept_as_the_inde
 }
 
 #[test]
+fn the_digest_covers_filters_on_group_values_in_a_project_with_sprints_only() {
+    let p = crate::task_digest::fixture::project_of_every_kind_of_task();
+    let not_covered = [
+        Filters {
+            ready: true,
+            ..Filters::default()
+        },
+        Filters {
+            blocked: true,
+            ..Filters::default()
+        },
+        Filters {
+            in_pr: true,
+            ..Filters::default()
+        },
+        Filters {
+            with_user: true,
+            ..Filters::default()
+        },
+        Filters {
+            question_for_you: true,
+            ..Filters::default()
+        },
+        Filters {
+            only: vec![atm_common::TaskId::parse("T-1").unwrap()],
+            ..Filters::default()
+        },
+    ];
+    for filters in not_covered {
+        assert!(!super::digest_covers(&p, &filters).unwrap(), "{filters:?}");
+    }
+    let covered = Filters {
+        sprint: vec!["S2".into()],
+        label: vec!["ui".into()],
+        ..Filters::default()
+    };
+    assert!(super::digest_covers(&p, &covered).unwrap());
+    let store = MemoryStore::new(
+        tasks(&json!([{"id": "T-1", "status": "todo"}])),
+        Vec::new(),
+        &serde_json::Map::new(),
+    )
+    .expect("a store");
+    let without_sprints = MemoryRuntime::of(store).open("p1");
+    assert!(!super::digest_covers(&without_sprints, &Filters::default()).unwrap());
+}
+
+#[test]
 fn the_digest_counts_as_the_tasks_read_whole_whatever_the_filters() {
     let p = crate::task_digest::fixture::project_of_every_kind_of_task();
     let digest = TaskDigest::read(&p).expect("its digest");
