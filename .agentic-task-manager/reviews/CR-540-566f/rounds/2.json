@@ -1,7 +1,0 @@
-{
-  "commit": "bc1b64faf8d3593870087c0b969ea52fe04591c1",
-  "note": "Round 2: your two questions answered in the design.\n\n- §3.7, Windows and Linux: each key beside its Mac one. A project's tabs use Ctrl+Shift with a number there (Ctrl+Alt is AltGr on European layouts), Ctrl+F4 and Ctrl+PageDown/PageUp are taken as well, and what the browsers keep is listed.\n- §3.8, changing a key: Settings ▸ Keys, kept in your customization per platform family, the menus built from the keys in force, and the keys refused as they're pressed.\n- §4 shows both platforms; §5 adds task 6, keys the user changes.",
-  "by": "claude:1e915263",
-  "at": "2026-12-25T09:45:08Z",
-  "version": 1
-}

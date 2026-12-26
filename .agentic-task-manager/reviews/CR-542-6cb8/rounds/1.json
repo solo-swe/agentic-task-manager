@@ -1,7 +1,0 @@
-{
-  "commit": "ff9d42b9768002e83b2f2b1e9c788ae5b4ecf98b",
-  "note": "Shortcuts 1 (docs/keyboard-shortcuts-design.md §3.1): ⌘1 to ⌘8 (Ctrl elsewhere) select the sidebar's entries in the order shown. The Projects rows come first, then Pinned, then Open, each grouped by project where its layout says. ⌘9 selects the last entry.\n\nTo check:\n- tab-rows.ts: `shownSections` is now the one order the sidebar renders and the keys count, and `numberedEntry` picks the nth entry, 9 being the last. Sidebar.svelte uses `shownSections` in place of its own grouping.\n- tab-actions.ts: `selectRow` is gone. The layout picks the entry and calls `select`, which does nothing for the tab already shown.\n- With nine or more rows, ⌘9 is now the last entry, not the ninth row, as in browsers.\n- Tests: unit tests of each section's numbering, an empty or short sidebar, and 9 as the last entry. The e2e spec goes through the rows, two open tabs, and ⌘9.",
-  "by": "claude:1e915263",
-  "at": "2026-12-25T09:56:59Z",
-  "version": 1
-}

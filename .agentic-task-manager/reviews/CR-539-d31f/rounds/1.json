@@ -1,7 +1,0 @@
-{
-  "commit": "d304903eddec4177ae37a489bcea80f0fd822e1c",
-  "note": "The change set, decided: ADR-021 (docs/adr/ADR-021-scoped-changes-and-the-change-set.md), and the line in the lean-commands design pointing to it.\n\nWhat to decide: option B. Rules declare a **scope** (the settings, tasks by ID, their dependencies or the tasks naming them, the agent's active tasks, or everything) and keep editing a `ChangeData` record, now holding only that scope. The store compares the scope before and after and writes that difference, the **change set**. Option A (every rule emits explicit operations, 45 rules rewritten) stays open for rules that gain from it.\n\nWorth checking:\n- The risk of a rule reading beyond its scope and seeing too little, and the three guards against it (the partial mark with its helpers asking the store, tests on a store answering only the scope, the CLI suite on both stores).\n- The order of h1 to h4: per-task rules first; renames, archive and convert stay on everything.\n- Undo working on change sets.\n\nNothing of h1 to h4 starts before this is decided.",
-  "by": "claude:1e915263",
-  "at": "2026-12-25T01:10:07Z",
-  "version": 1
-}

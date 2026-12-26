@@ -1,7 +1,0 @@
-{
-  "commit": "05b9c2bf1922ad8572b7b42e6ba7caa9c9ae8c03",
-  "note": "Round 2: option A, as you chose. ADR-021 is now \"Rules emit change sets\" (file renamed), and the lean-commands design's pointer says so.\n\nWhat to look at:\n- The change set's operations: create, set and unset (each with the value it replaced, so undo reverses it), add and remove a link, remove, move between working and archive.\n- Rules read what they name through the store's reads and return their change set and outcome. Their tests give items and check operations, with no store.\n- The store refuses a change set whose recorded values no longer match (another writer came between), and the command retries once.\n- Renames and the archive find their holders by a query on the field, never by reading every task.\n- The order: h1 state and claims, h2 edits, notes, conversation, add and undo, h3 lists and settings with renames and the archive, h4 the inbox. Then i removes the whole-record path.",
-  "by": "claude:1e915263",
-  "at": "2026-12-25T03:16:58Z",
-  "version": 1
-}

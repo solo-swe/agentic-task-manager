@@ -1,7 +1,0 @@
-{
-  "commit": "3ae0d2dc48f3d70d3bddaee8ed22ccf8e6e35084",
-  "note": "The design for task l of lean commands: with atm service running, a CLI command's task store calls go to the service's open store. A blocker review, before m1.\n\nThe shape: the rules stay in the CLI, and a served store forwards the Store trait's calls. A write sends the change set the rule made, and the service applies it under its own store's lock and checks.\n\nTo check:\n- §3: which store a call reaches, matched by project ID, root and store line. Anything else is not served, and the command opens its own store.\n- §4: a store that is behind. A read is answered from the store as it is now, found out through stamp(). A write is caught by its before-values.\n- §5: the fallbacks, and why a write that may have landed is safe to run again.\n- §6: security. It uses a socket of its own (store.sock), so corridor's socket and I39 stay as they are, and an app connected over SSH never reaches store calls.\n- §8: four decisions for you. A separate socket rather than corridor's, Windows falling back for now, whether the reviews store goes through the service now or later, and the 2 s wait.\n\nThe invariant goes into docs/security-architecture.md with m1, once its checks exist.",
-  "by": "claude:1e915263",
-  "at": "2026-12-25T09:11:18Z",
-  "version": 1
-}
