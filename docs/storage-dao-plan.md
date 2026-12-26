@@ -82,9 +82,54 @@ storage itself (a malformed file and where, a sync failing); atm's doctor runs i
 
 ## Where it stands
 
-Done, uncommitted: the `Dao` trait and `record_query`; the task and project DAOs of the three stores; `TaskStore` and
-`StoreVariant`; `StoreView` as above; `Store::doctor()` in place of `raw()`; `ProjectInfo` renamed `Project`. atm-db
-doesn't build yet: the old whole-read methods are deleted from the trait and their callers not moved.
+Done, in local commits not yet pushed: the `Dao` trait and `record_query`; the task and project DAOs of the three
+stores; `TaskStore` and `StoreVariant`; `StoreView` as above; `Store::doctor()` in place of `raw()`; `ProjectInfo`
+renamed `Project` (tasks 1, 3 and 4). atm-common and atm-db build and pass; atm-lib and the crates above it don't until
+task 5 moves the callers of the deleted whole-read methods, so nothing is pushed before it.
+
+## Measured
+
+Before the fix (ATM-1336, 2026-12-26), the installed atm 0.52.0 service on this repository (on sidedb, 1,344
+tasks), each request twice, the same both times:
+
+| Request | Answer | Time |
+|---|---|---|
+| `api/projects` (every registered project) | 242 KB | 1.12–1.15 s |
+| the tasks route, `limit=0` | 114 KB | 2.04 s |
+| the tasks route, a page of 50 | 356 KB | 2.29 s |
+| the inbox's page (`collection=inbox`, 50) | 211 KB | 2.13 s |
+| the inbox's tally | 3 KB | 2.14 s |
+| an inbox item's details (`tasks/ATM-IN-37?collection=inbox`) | 1 KB | 2.18 s |
+| the inbox's *Asked of you* (`inbox/asked`) | 2 KB | 1.01 s |
+
+What it says:
+
+- **About 2 s is a project's opening, whatever is asked.** A 1 KB item and a 3 KB tally take as long as a page of 50;
+  a page's 50 tasks add 0.25 s. That is the whole read on opening (task 7's target first), not the page's own work.
+- **`limit=0` still answers 114 KB:** the project and what is worked out from every task come with an empty page.
+- **The Inbox tab is several of these one after another:** its page, tally and first item at about 2.1 s each, with
+  *Asked of you* and the projects list, about 8.5 s before its first item shows: the "10+ s" seen.
+
+To take them again (tasks 7 to 9, each after its change, with `atm service --refresh` on the build installed), a curl
+config in a scratch folder:
+
+```
+silent
+output = "<scratch>/body.out"
+write-out = "%{http_code} %{size_download}B %{time_total}s\n"
+```
+
+then, with this repository's project ID from `api/projects` (`cb66fd8c` here):
+
+```
+curl -K <scratch>/timing.curlrc http://localhost:8765/api/projects
+curl -K <scratch>/timing.curlrc -G -d limit=0 http://localhost:8765/api/v1/projects/<id>/tasks
+curl -K <scratch>/timing.curlrc -G -d limit=50 http://localhost:8765/api/v1/projects/<id>/tasks
+curl -K <scratch>/timing.curlrc -G -d collection=inbox -d limit=50 http://localhost:8765/api/v1/projects/<id>/tasks
+curl -K <scratch>/timing.curlrc -G -d collection=inbox http://localhost:8765/api/v1/projects/<id>/tally
+curl -K <scratch>/timing.curlrc -G -d collection=inbox http://localhost:8765/api/v1/projects/<id>/tasks/<an item's key>
+curl -K <scratch>/timing.curlrc http://localhost:8765/api/v1/projects/<id>/inbox/asked
+```
 
 ## The tasks
 
