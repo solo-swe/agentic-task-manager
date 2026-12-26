@@ -111,6 +111,31 @@ pub(crate) fn an_empty_store_lists_and_finds_nothing(store: &mut dyn ReviewStore
     ));
 }
 
+pub(crate) fn the_statuses_are_those_of_the_reviews_named(store: &mut dyn ReviewStore) {
+    let waiting = open(store, &new_review("Waiting", Status::Waiting, &["ATM-1"]));
+    let approved = open(store, &new_review("Approved", Status::Approved, &["ATM-2"]));
+    open(store, &new_review("Not named", Status::Waiting, &["ATM-3"]));
+    let report = store
+        .statuses(&[
+            waiting.identity().id.clone(),
+            approved.identity().id.clone(),
+            ReviewId("unknown".into()),
+        ])
+        .unwrap();
+    assert_eq!(
+        report.statuses,
+        [
+            (waiting.identity().id.clone(), Status::Waiting),
+            (approved.identity().id.clone(), Status::Approved),
+        ]
+        .into_iter()
+        .collect(),
+        "the reviews named it holds, and none other"
+    );
+    assert_eq!(report.unreadable, Vec::<String>::new());
+    assert_eq!(store.statuses(&[]).unwrap().statuses.len(), 0);
+}
+
 pub(crate) fn a_review_is_read_in_the_model_by_its_reference_or_id(store: &mut dyn ReviewStore) {
     let code = open(store, &new_review("Code", Status::Waiting, &["ATM-1"]));
     let live = store.create_live(new_live(Vec::new())).unwrap();

@@ -34,6 +34,10 @@ macro_rules! held_store {
                 let $this = self;
                 $get.review(reference)
             }
+            fn statuses(&self, ids: &[ReviewId]) -> Result<super::ReviewStatusReport> {
+                let $this = self;
+                $get.statuses(ids)
+            }
             fn create_code(
                 &mut self,
                 review: CodeReview,

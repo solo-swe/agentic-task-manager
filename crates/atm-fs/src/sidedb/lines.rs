@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Serialize, Serializer};
-use sidedb::{Database, ItemId, Items, LinkId, LoroSqliteDatabase, Scalar};
+use sidedb::{Database, ItemId, Items, LinkId, Scalar};
 
 fn as_text<T: std::fmt::Display, S: Serializer>(id: &T, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.collect_str(id)
@@ -93,7 +93,7 @@ pub fn field_ops(
 ///
 /// # Errors
 /// sidedb's, when it refuses the import (a line its schema refuses, an item it hasn't): nothing is written then.
-pub fn import(db: &LoroSqliteDatabase, lines: &[ImportLine]) -> sidedb::Result<Vec<ItemId>> {
+pub fn import(db: &impl Database, lines: &[ImportLine]) -> sidedb::Result<Vec<ItemId>> {
     if lines.is_empty() {
         return Ok(Vec::new());
     }

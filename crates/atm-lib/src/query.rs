@@ -492,24 +492,20 @@ pub(crate) struct ReviewStatuses {
 }
 
 impl ReviewStatuses {
-    pub(crate) fn of(project: &Project) -> Self {
+    pub(crate) fn of(project: &Project, tasks: &[&Task]) -> Self {
         use crate::reviews::ReviewStore as _;
         let store = project.review_store();
-        let by_id = store
-            .list(&crate::reviews::ReviewFilter::default())
-            .unwrap_or_default()
-            .into_iter()
-            .map(|review| (review.identity().id.clone(), review.data().status))
+        let mut ids: Vec<ReviewId> = tasks
+            .iter()
+            .flat_map(|t| t.code_reviews())
+            .filter_map(|link| link.id().cloned())
             .collect();
-        let unreadable = store
-            .unreadable()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|u| u.reference)
-            .collect();
+        ids.sort();
+        ids.dedup();
+        let report = store.statuses(&ids).unwrap_or_default();
         Self {
-            by_id,
-            unreadable,
+            by_id: report.statuses.into_iter().collect(),
+            unreadable: report.unreadable.into_iter().collect(),
             reach: store.reach(),
         }
     }
@@ -835,18 +831,18 @@ pub(crate) fn page_of(
     let sprints = &plan.places;
     let links = crate::tasks::Backlinks::of(&tasks);
     let record = &data.settings()?.with_tasks(held.clone());
-    let mut context = PageContext::of(
-        project,
-        filters,
-        vocab,
-        record,
-        LinkTargets::of(&data, record, vocab, &tasks),
-    )?;
     drop(preparing);
     let paging = atm_common::timings::phase("list: the page's tasks");
     let (page, total, kinds) = kept_page(project, filters, copies, &ready, &plan)?;
     let matching: Vec<&Task> = page.iter().collect();
     drop(paging);
+    let mut context = PageContext::of(
+        project,
+        filters,
+        (vocab, record),
+        &matching,
+        LinkTargets::of(&data, record, vocab, &tasks),
+    )?;
     if detail == ViewDetail::Full {
         let _placing = atm_common::timings::phase("list: where their commits are");
         context.locations = crate::commit_location::commit_locations(project, &matching);
@@ -909,8 +905,8 @@ impl<'p> PageContext<'p> {
     fn of(
         project: &'p Project,
         filters: &Filters,
-        vocab: &'p Vocabulary,
-        record: &'p atm_common::ProjectRecord,
+        (vocab, record): (&'p Vocabulary, &'p atm_common::ProjectRecord),
+        page: &[&Task],
         targets: LinkTargets<'p>,
     ) -> Result<Self> {
         Ok(Self {
@@ -918,7 +914,7 @@ impl<'p> PageContext<'p> {
             archived: filters.archived,
             vocab,
             record,
-            statuses: ReviewStatuses::of(project),
+            statuses: ReviewStatuses::of(project, page),
             troubled: if filters.archived {
                 HashMap::new()
             } else {
@@ -1046,8 +1042,8 @@ fn lazy_page(
     let mut context = PageContext::of(
         project,
         filters,
-        vocab,
-        &settings,
+        (vocab, &settings),
+        &matching,
         LinkTargets::of(&data, &settings, vocab, &known),
     )?;
     drop(paging);

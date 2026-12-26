@@ -531,7 +531,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
             })
         }
     };
-    let review_statuses = crate::query::ReviewStatuses::of(project);
+    let review_statuses = crate::query::ReviewStatuses::of(project, &tasks);
     let review = |t: &Task| crate::waiting::review_of(t, &review_statuses.of_task(t));
     let shown = KeyContext {
         vocab,

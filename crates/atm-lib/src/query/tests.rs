@@ -17,38 +17,26 @@ fn a_tasks_code_reviews_stand_as_the_reviews_say() {
 }
 
 fn standings(reach: ReviewReach) -> Value {
+    use crate::reviews::Status;
     use crate::reviews::test_support::{AGENT, in_progress, project_keeping, tasks};
-    use crate::reviews::{ReviewFilter, Status};
     let mut reviews = atm_review::MockReviewStore::new();
     reviews.expect_write_as().return_const(());
     reviews.expect_reach().return_const(reach);
-    let header = |id: &str, reference: &str| crate::reviews::ReviewHeader {
-        id: ReviewId(id.into()),
-        reference: crate::reviews::ReviewRef(reference.into()),
-        number: 1,
-        title: "T".into(),
-        status: Status::Waiting,
-        tasks: Vec::new(),
-        author: None,
-        worker: None,
-        reviewers: Vec::new(),
-        baseline: None,
-        created: atm_common::Instant::EPOCH,
-        updated: atm_common::Instant::EPOCH,
-    };
-    let listed = vec![crate::reviews::test_support::model_of(&header(
-        "r1", "CR-1",
-    ))];
+    let named: Vec<ReviewId> = ["r1", "r2", "r3"]
+        .iter()
+        .map(|id| ReviewId((*id).into()))
+        .collect();
     reviews
-        .expect_list()
-        .returning(move |_: &ReviewFilter| Ok(listed.clone()));
-    reviews.expect_unreadable().returning(|| {
-        Ok(vec![atm_review::store::UnreadableReview {
-            name: "CR-2-ab12".into(),
-            reference: "CR-2".into(),
-            problem: "no review.md".into(),
-        }])
-    });
+        .expect_statuses()
+        .withf(move |ids: &[ReviewId]| ids == named.as_slice())
+        .returning(|_| {
+            Ok(atm_review::store::ReviewStatusReport {
+                statuses: [(ReviewId("r1".into()), Status::Waiting)]
+                    .into_iter()
+                    .collect(),
+                unreadable: vec!["CR-2".into()],
+            })
+        });
     let mut linked = in_progress("T-1");
     linked["code_reviews"] = json!([
         {"id": "r1", "ref": "CR-1"},
@@ -62,7 +50,7 @@ fn standings(reach: ReviewReach) -> Value {
         std::sync::Arc::new(std::sync::Mutex::new(reviews)),
     );
     let task: Task = serde_json::from_value(linked).unwrap();
-    json!(ReviewStatuses::of(&p).of_task(&task))
+    json!(ReviewStatuses::of(&p, &[&task]).of_task(&task))
 }
 
 fn task(value: Value) -> Task {

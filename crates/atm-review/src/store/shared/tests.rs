@@ -58,6 +58,7 @@ fn a_boxed_store_keeps_the_contract() {
     contract::a_new_review_is_kept_numbered_with_its_first_round(&mut boxed());
     contract::a_new_live_review_is_kept_with_its_baseline_and_no_round(&mut boxed());
     contract::a_review_is_read_in_the_model_by_its_reference_or_id(&mut boxed());
+    contract::the_statuses_are_those_of_the_reviews_named(&mut boxed());
     contract::reviews_are_listed_newest_first_and_filtered(&mut boxed());
     contract::a_new_review_with_rounds_or_chains_is_refused(&mut boxed());
     contract::what_it_keeps_is_stamped_by_the_store(&mut boxed());
@@ -76,6 +77,7 @@ fn a_shared_store_keeps_the_contract() {
     contract::a_new_review_is_kept_numbered_with_its_first_round(&mut shared());
     contract::a_new_live_review_is_kept_with_its_baseline_and_no_round(&mut shared());
     contract::a_review_is_read_in_the_model_by_its_reference_or_id(&mut shared());
+    contract::the_statuses_are_those_of_the_reviews_named(&mut shared());
     contract::reviews_are_listed_newest_first_and_filtered(&mut shared());
     contract::a_new_review_with_rounds_or_chains_is_refused(&mut shared());
     contract::what_it_keeps_is_stamped_by_the_store(&mut shared());

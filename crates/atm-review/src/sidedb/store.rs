@@ -11,8 +11,8 @@ use atm_fs::sidedb::lines::{ImportLine, LineTarget, field_ops, import};
 use atm_fs::sidedb::scalar::field_scalar;
 use atm_fs::sidedb::{DatabaseName, SyncInterval, feed};
 use sidedb::{
-    Author, ChangesQuery, Cursor, Database, GitRepository, ItemId, Items, LoroSqliteDatabase,
-    Query, Repository, RepositoryOptions, Scalar, SyncOptions, Update,
+    Author, ChangesQuery, Cursor, Database, GitRepository, ItemId, Items, Query, Repository,
+    RepositoryOptions, Scalar, SyncOptions, Update,
 };
 
 use super::items::{HeldReview, ReviewItem, RewriteFields, SettledReview, new_review_lines};
@@ -27,8 +27,8 @@ use crate::folder::format::ReviewRecord;
 use crate::folder::reviews_folder;
 use crate::model::{CommentId, ReviewId, ReviewRef};
 use crate::store::{
-    ChainRevision, ReviewConversion, ReviewFilter, ReviewReach, ReviewRevision, ReviewStore,
-    RewriteRecording, RoundRevision, UnreadableReview, find_review, newest_first,
+    ChainRevision, ReviewConversion, ReviewFilter, ReviewReach, ReviewRevision, ReviewStatusReport,
+    ReviewStore, RewriteRecording, RoundRevision, UnreadableReview, find_review, newest_first,
     number_references,
 };
 
@@ -49,7 +49,7 @@ struct ItemSnapshot {
 }
 
 impl ItemSnapshot {
-    fn refresh(&mut self, db: &LoroSqliteDatabase) -> Result<()> {
+    fn refresh(&mut self, db: &impl Database) -> Result<()> {
         let query = match self.cursor {
             Some(cursor) => ChangesQuery::new().since(cursor),
             None => ChangesQuery::new(),
@@ -148,7 +148,7 @@ impl ItemSnapshot {
 }
 
 /// A project's reviews as items of one database in a sidedb repository (a clone's, or one in memory for tests).
-pub struct SidedbReviewStore<R: Repository<Database = LoroSqliteDatabase>> {
+pub struct SidedbReviewStore<R: Repository<Database: Send + 'static>> {
     repo: R,
     database: DatabaseName,
     lock_dir: Option<PathBuf>,
@@ -156,7 +156,7 @@ pub struct SidedbReviewStore<R: Repository<Database = LoroSqliteDatabase>> {
     author: Option<Author>,
     interval: Option<SyncInterval>,
     config_problems: Vec<String>,
-    db: OnceLock<LoroSqliteDatabase>,
+    db: OnceLock<R::Database>,
     first_sync: Once,
     snapshot: Mutex<ItemSnapshot>,
 }
@@ -190,7 +190,7 @@ impl SidedbReviewStore<GitRepository> {
     }
 }
 
-impl<R: Repository<Database = LoroSqliteDatabase>> std::fmt::Debug for SidedbReviewStore<R> {
+impl<R: Repository<Database: Send + 'static>> std::fmt::Debug for SidedbReviewStore<R> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SidedbReviewStore")
             .field("database", &self.database)
@@ -198,7 +198,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> std::fmt::Debug for SidedbRev
     }
 }
 
-impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
+impl<R: Repository<Database: Send + 'static>> SidedbReviewStore<R> {
     /// The reviews in `database` of `repo`, stamped by `clock`, its writers locking `lock_dir` (none: no lock). Nothing
     /// is read until something is asked for.
     #[must_use]
@@ -229,7 +229,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
         self
     }
 
-    fn hold(&self, db: LoroSqliteDatabase) -> &LoroSqliteDatabase {
+    fn hold(&self, db: R::Database) -> &R::Database {
         let _scheduling = phase("sidedb reviews open: the schedule attached");
         SyncInterval::schedule(self.interval, &db);
         self.db.get_or_init(|| match &self.author {
@@ -238,7 +238,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
         })
     }
 
-    fn db(&self) -> Option<&LoroSqliteDatabase> {
+    fn db(&self) -> Option<&R::Database> {
         if let Some(db) = self.db.get() {
             return Some(db);
         }
@@ -257,13 +257,13 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
     }
 
     fn kept_here(&self) -> bool {
-        let _listing = phase("sidedb reviews open: the databases listed");
-        self.repo.databases(false).is_ok_and(|mut kept| {
-            kept.any(|summary| summary.is_ok_and(|s| s.kept && s.name == self.database.as_str()))
+        let _listing = phase("sidedb reviews open: the kept databases listed");
+        self.repo.status().is_ok_and(|mut kept| {
+            kept.any(|status| status.is_ok_and(|s| s.name == self.database.as_str()))
         })
     }
 
-    fn database(&self) -> Result<&LoroSqliteDatabase> {
+    fn database(&self) -> Result<&R::Database> {
         if let Some(db) = self.db() {
             return Ok(db);
         }
@@ -408,7 +408,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> SidedbReviewStore<R> {
     }
 }
 
-impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewStore<R> {
+impl<R: Repository<Database: Send + 'static>> ReviewStore for SidedbReviewStore<R> {
     fn write_as(&mut self, author: &Actor) {
         self.author = Some(Author::new(author.to_string()));
         self.db = OnceLock::new();
@@ -444,6 +444,25 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
         };
         let (read, unreadable) = self.reviews_where(&asked)?.reviews();
         find_review(reference, read.iter().map(|(_, s)| &s.review), &unreadable).cloned()
+    }
+
+    fn statuses(&self, ids: &[ReviewId]) -> Result<ReviewStatusReport> {
+        if ids.is_empty() {
+            return Ok(ReviewStatusReport::default());
+        }
+        let asked =
+            Query::kind(REVIEW).is_in("id", ids.iter().map(|id| Scalar::from(id.0.as_str())));
+        let (read, unreadable) = self.reviews_where(&asked)?.reviews();
+        Ok(ReviewStatusReport {
+            statuses: read
+                .into_iter()
+                .map(|(_, settled)| {
+                    let review = settled.review;
+                    (review.identity().id.clone(), review.data().status)
+                })
+                .collect(),
+            unreadable: unreadable.into_iter().map(|u| u.reference).collect(),
+        })
     }
 
     fn create_code(&mut self, review: CodeReview, first: RoundContent) -> Result<ReviewModel> {
@@ -678,10 +697,7 @@ impl<R: Repository<Database = LoroSqliteDatabase>> ReviewStore for SidedbReviewS
     }
 
     fn revision(&self) -> Revision {
-        let latest = self
-            .db()
-            .and_then(|db| feed::latest(db, self.read(|snapshot| snapshot.cursor).ok()?));
-        latest.map_or_else(
+        self.db().and_then(|db| db.cursor().ok()).map_or_else(
             || Revision::counted(0),
             |c| Revision::of_text(&c.to_string()),
         )

@@ -5,7 +5,7 @@ pub mod scalar;
 use std::time::Duration;
 
 use atm_common::{Error, ProjectConfig, Result};
-use sidedb::{Database, LoroSqliteDatabase, Settings};
+use sidedb::{Database, Settings};
 
 /// The name of a sidedb database, in a clone.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,7 +92,7 @@ impl SyncInterval {
 
     /// Put the replica of `db` on it. A replica that can't take it (read-only) keeps its own: the schedule only says
     /// when syncs run, and never stops a command.
-    pub fn schedule(interval: Option<Self>, db: &LoroSqliteDatabase) {
+    pub fn schedule(interval: Option<Self>, db: &impl Database) {
         if let Some(interval) = interval {
             let _ = db.update(&interval.settings());
         }

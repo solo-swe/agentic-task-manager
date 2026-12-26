@@ -55,6 +55,11 @@ fn reviews_are_listed_newest_first_and_filtered() {
 }
 
 #[test]
+fn the_statuses_are_those_of_the_reviews_named() {
+    contract::the_statuses_are_those_of_the_reviews_named(&mut store());
+}
+
+#[test]
 fn a_new_review_with_rounds_or_chains_is_refused() {
     contract::a_new_review_with_rounds_or_chains_is_refused(&mut store());
 }
@@ -269,6 +274,18 @@ fn items_it_cant_read_are_named_and_the_rest_read() {
     assert!(problems.iter().any(|p| p.contains("(round)")));
     assert!(problems.iter().any(|p| p.contains("(review)")));
     assert!(problems.iter().any(|p| p.starts_with("CR-2 ")));
+    let named = store
+        .statuses(&[good.identity().id.clone(), broken.identity().id.clone()])
+        .unwrap();
+    assert_eq!(
+        named.statuses.into_iter().collect::<Vec<_>>(),
+        [(good.identity().id.clone(), Status::Waiting)]
+    );
+    assert_eq!(
+        named.unreadable,
+        ["CR-2"],
+        "the one named that can't be read"
+    );
     let refused = store
         .review(&ReviewRef::numbered(2))
         .unwrap_err()

@@ -328,6 +328,11 @@ mod tests {
     }
 
     #[test]
+    fn the_statuses_are_those_of_the_reviews_named() {
+        contract::the_statuses_are_those_of_the_reviews_named(&mut MemoryStore::new());
+    }
+
+    #[test]
     fn reviews_are_listed_newest_first_and_filtered() {
         contract::reviews_are_listed_newest_first_and_filtered(&mut MemoryStore::new());
     }

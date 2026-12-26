@@ -6,13 +6,13 @@ use sidedb::{FieldType, InMemoryRepository, KindSchema, Repository, SchemaChange
 use super::*;
 use crate::sidedb::lines::{ImportLine, ItemOp, LineTarget, import};
 
-fn notes(repo: &InMemoryRepository) -> LoroSqliteDatabase {
+fn notes(repo: &InMemoryRepository) -> <InMemoryRepository as Repository>::Database {
     let schema =
         SchemaChange::first().kind("note", KindSchema::new().field("n", FieldType::Scalar));
     repo.create_with("notes").schema(&schema).build().unwrap()
 }
 
-fn add_note(db: &LoroSqliteDatabase) {
+fn add_note(db: &impl Database) {
     import(
         db,
         &[ImportLine {

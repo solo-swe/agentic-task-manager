@@ -25,6 +25,14 @@ pub struct UnreadableReview {
     pub problem: String,
 }
 
+/// The statuses of the reviews asked for that a store holds, and the references (`CR-13`) of those among them it holds
+/// but can't read: what a page of tasks shows of the reviews its tasks name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReviewStatusReport {
+    pub statuses: std::collections::BTreeMap<ReviewId, atm_common::review::Status>,
+    pub unreadable: Vec<String>,
+}
+
 /// What a write to what a review says about itself (its data, the tasks it covers, its baseline) or a comment removed
 /// left (ATM-1147): its data as it is now, and the review's new version, so the caller shows it without reading the
 /// review again.
@@ -229,6 +237,29 @@ pub trait ReviewStore {
                 branch: None,
             })
             .collect())
+    }
+
+    /// The statuses of the reviews `ids` name, and which of them it holds but can't read. The default reads every
+    /// review; a store with an index reads only those.
+    ///
+    /// # Errors
+    /// When the reviews can't be read.
+    fn statuses(&self, ids: &[ReviewId]) -> Result<ReviewStatusReport> {
+        let statuses = self
+            .list(&ReviewFilter::default())?
+            .into_iter()
+            .filter(|review| ids.contains(&review.identity().id))
+            .map(|review| (review.identity().id.clone(), review.data().status))
+            .collect();
+        let unreadable = self
+            .unreadable()?
+            .into_iter()
+            .map(|review| review.reference)
+            .collect();
+        Ok(ReviewStatusReport {
+            statuses,
+            unreadable,
+        })
     }
 
     /// The review a reference names (`CR-7`, `CR-8.1`, or its ID), in ADR-018's model (CR-520 c21), under the

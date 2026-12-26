@@ -82,10 +82,20 @@ storage itself (a malformed file and where, a sync failing); atm's doctor runs i
 
 ## Where it stands
 
-Done, in local commits not yet pushed: the `Dao` trait and `record_query`; the task and project DAOs of the three
-stores; `TaskStore` and `StoreVariant`; `StoreView` as above; `Store::doctor()` in place of `raw()`; `ProjectInfo`
-renamed `Project` (tasks 1, 3 and 4). atm-common and atm-db build and pass; atm-lib and the crates above it don't until
-task 5 moves the callers of the deleted whole-read methods, so nothing is pushed before it.
+Done and pushed: tasks 1 to 6, and 7.
+
+- The `Dao` trait and `record_query`; the task, project, sprint and release DAOs of the three stores, archived tasks a
+  condition of the task DAO; `TaskStore` and `StoreVariant`; `StoreView` as above; `Store::doctor()` in place of
+  `raw()`; `ProjectInfo` renamed `Project`.
+- atm-lib's `Project` owns the `TaskStore`; `project.data()` gives the collection's `CollectionData`, which reads
+  through the DAOs (task 5). With it went most of tasks 10, 11 and 14: every caller of the deleted whole reads moved.
+  Whole reads left on purpose: status, summary, the projects list's cards, releases and the foreign snapshot.
+- The JSON store's DAOs work on its files (`jsongit::TaskFiles`), never on `JsonGitStore`, as sidedb's work on the
+  `Database`; the memory store's on its shared data.
+- The service keeps one sidedb database per project, and starts its server with glibc's allocator held to two arenas
+  (ATM-1327's fix: its pool kept every database it opened, and grew to 20 GB).
+- The tasks route reads only the reviews its page names (`ReviewStore::statuses`), and the review store's revision is
+  its database's cursor, with no feed read (task 7).
 
 ## Measured
 
@@ -110,7 +120,19 @@ What it says:
 - **The Inbox tab is several of these one after another:** its page, tally and first item at about 2.1 s each, with
   *Asked of you* and the projects list, about 8.5 s before its first item shows: the "10+ s" seen.
 
-To take them again (tasks 7 to 9, each after its change, with `atm service --refresh` on the build installed), a curl
+After task 7 (2026-12-26), the tasks route on a server of this build with its own copy of the state folder, nothing
+else asking it, `ATM_TIMINGS` on (through cargo's `--config "env.ATM_TIMINGS='1'"`):
+
+| Request | Before task 7 | After |
+|---|---|---|
+| the tasks route, `limit=0` (on the installed service) | 114 KB, 2.04 s | 6 KB, 0.92 s |
+| the tasks route, a page of 50 | 355 ms | 90 ms |
+
+Before it, the reviews were most of a page: the review store replayed its whole feed twice a request (about 105 ms
+each), once for the `ETag`'s revision and once for the page's review statuses. After it, a page of 50 is: the reviews
+it names, 8 ms; its tasks, 35 ms; where their commits are, 14 ms; their views, 9 ms.
+
+To take them again (tasks 8 and 9, each after its change, with `atm service --refresh` on the build installed), a curl
 config in a scratch folder:
 
 ```

@@ -17,7 +17,7 @@ fn item_id(n: usize) -> ItemId {
     format!("01900000-0000-7000-8000-{n:012}").parse().unwrap()
 }
 
-fn notes() -> LoroSqliteDatabase {
+fn notes() -> <InMemoryRepository as Repository>::Database {
     let schema = SchemaChange::first().kind(
         "note",
         KindSchema::new()
@@ -155,7 +155,7 @@ fn an_import_creates_and_changes_its_items_in_one_or_writes_nothing() {
         }],
     )
     .unwrap();
-    let held = |db: &LoroSqliteDatabase| -> Vec<Scalar> {
+    let held = |db: &<InMemoryRepository as Repository>::Database| -> Vec<Scalar> {
         db.items()
             .list(&Query::kind("note"))
             .unwrap()

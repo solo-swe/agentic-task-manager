@@ -626,6 +626,12 @@ mod contract {
     }
 
     #[test]
+    fn the_statuses_are_those_of_the_reviews_named() {
+        let (_dir, mut store) = fresh();
+        contract::the_statuses_are_those_of_the_reviews_named(&mut store);
+    }
+
+    #[test]
     fn a_new_review_with_rounds_or_chains_is_refused() {
         let (_dir, mut store) = fresh();
         contract::a_new_review_with_rounds_or_chains_is_refused(&mut store);

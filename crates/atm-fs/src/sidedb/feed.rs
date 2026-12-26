@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Error, Result};
-use sidedb::{ChangesQuery, Cursor, Database, LoroSqliteDatabase, Update};
+use sidedb::{ChangesQuery, Cursor, Database, Update};
 
 const FOLLOW_TIMEOUT: Duration = Duration::from_millis(250);
 
@@ -14,7 +14,7 @@ fn after(since: Option<Cursor>) -> ChangesQuery {
 /// The cursor after the latest change `db` holds past `since`: `since` with none past it; none when the feed can't be
 /// read.
 #[must_use]
-pub fn latest(db: &LoroSqliteDatabase, since: Option<Cursor>) -> Option<Cursor> {
+pub fn latest(db: &impl Database, since: Option<Cursor>) -> Option<Cursor> {
     let mut latest = since;
     for update in db.changes(&after(since)).ok()? {
         latest = Some(update.ok()?.cursor());
@@ -27,7 +27,7 @@ pub fn latest(db: &LoroSqliteDatabase, since: Option<Cursor>) -> Option<Cursor> 
 /// # Errors
 /// The thread can't be started.
 pub fn subscribe(
-    db: LoroSqliteDatabase,
+    db: impl Database + Send + 'static,
     start: Option<Cursor>,
     on_change: OnChange,
     name: &str,
@@ -81,12 +81,7 @@ impl SyncAlarm {
     }
 }
 
-fn follow(
-    db: &LoroSqliteDatabase,
-    start: Option<Cursor>,
-    on_change: &OnChange,
-    stopped: &Receiver<()>,
-) {
+fn follow(db: &impl Database, start: Option<Cursor>, on_change: &OnChange, stopped: &Receiver<()>) {
     let mut cursor = start;
     let mut alarm = SyncAlarm::default();
     while let Err(TryRecvError::Empty) = stopped.try_recv() {
