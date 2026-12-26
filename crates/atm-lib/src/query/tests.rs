@@ -1084,6 +1084,31 @@ fn deps_say_what_a_task_waits_for_and_what_waits_for_it_archived_ones_too() {
     }
 }
 
+#[test]
+fn a_migrated_project_has_no_phases_so_their_order_is_the_tasks_number() {
+    let page = |order| TaskPage {
+        order,
+        ..TaskPage::default()
+    };
+    let cases = [
+        (Some(TaskOrder::Phase), true, Some(TaskOrder::Key)),
+        (Some(TaskOrder::Phase), false, Some(TaskOrder::Phase)),
+        (
+            Some(TaskOrder::ReadyFirst),
+            true,
+            Some(TaskOrder::ReadyFirst),
+        ),
+        (None, true, None),
+    ];
+    for (asked, migrated, ordered) in cases {
+        assert_eq!(
+            without_phases(page(asked), migrated).order,
+            ordered,
+            "{asked:?}, migrated {migrated}"
+        );
+    }
+}
+
 fn deps_of_a_project(p: &Project) {
     assert_eq!(
         json!(task_dependencies(p, &tid("T-2")).unwrap()),

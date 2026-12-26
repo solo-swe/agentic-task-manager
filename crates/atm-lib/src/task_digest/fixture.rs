@@ -10,6 +10,10 @@ fn tasks(list: Value) -> Vec<Task> {
 }
 
 pub(crate) fn project_of_every_kind_of_task() -> Project {
+    MemoryRuntime::of(store_of_every_kind_of_task()).open("p1")
+}
+
+pub(crate) fn store_of_every_kind_of_task() -> MemoryStore {
     let working = json!([
         {"id": "T-1", "number": 1, "name": "Done", "status": "done", "type": "feature", "priority": "P1",
          "labels": ["ui"], "components": ["app"], "sprint": "S1", "started_by": "claude:a",
@@ -57,11 +61,10 @@ pub(crate) fn project_of_every_kind_of_task() -> Project {
         ],
         "releases": [{"id": "1.0", "state": "released"}, {"id": "2.0"}]
     });
-    let store = MemoryStore::new(
+    MemoryStore::new(
         tasks(working),
         tasks(archive),
         meta.as_object().expect("meta"),
     )
-    .expect("a store");
-    MemoryRuntime::of(store).open("p1")
+    .expect("a store")
 }

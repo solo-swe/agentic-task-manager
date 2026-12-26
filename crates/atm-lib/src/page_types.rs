@@ -11,6 +11,7 @@ use crate::clashes::{ClashSettlement, ProjectClashes};
 use crate::customization::{CustomizationAnswer, CustomizationSnapshot};
 use crate::edit::{TaskEditAnswer, TaskEditRequest};
 use crate::inbox::{AskedList, ItemAnswer, NewTask, StatusMove};
+use crate::kanban_page::KanbanPage;
 use crate::machines::{
     MachineAddition, MachineCatalog, MachineList, MachineRemoval, MachineSuggestionList,
     RemoteAddition, RemoteEntryRemoval, RemoteProjectMove,
@@ -85,6 +86,7 @@ pub fn page_types() -> Types {
         .register::<ProjectStats>()
         .register::<SyncAnswer>()
         .register::<TaskTallies>()
+        .register::<KanbanPage>()
         .register::<TaskGraph>()
         .register::<AgentWork>()
         .register::<TaskHistory>()

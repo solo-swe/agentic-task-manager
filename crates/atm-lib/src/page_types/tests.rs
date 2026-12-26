@@ -36,7 +36,7 @@ fn the_types_are_the_api_version_they_say() {
             API_VERSION.to_string(),
             format!("{:016x}", types_fingerprint())
         ),
-        ("5.4".to_string(), "19dfdafb9a8a1a6e".to_string()),
+        ("5.5".to_string(), "1ae0827af8c379fc".to_string()),
         "a request or answer type changed: move API_VERSION, then update this test's version and fingerprint"
     );
 }
@@ -95,6 +95,9 @@ fn every_answer_and_the_types_it_holds_are_written() {
         "WorkspaceProjects",
         "SprintViews",
         "ReleaseViews",
+        "KanbanPage",
+        "ProjectHeading",
+        "KanbanColumn",
         "WorkspaceOverview",
         "ListedProject",
         "ProjectEntry",

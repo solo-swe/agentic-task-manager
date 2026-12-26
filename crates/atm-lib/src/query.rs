@@ -5,7 +5,7 @@ use atm_common::quote::quoted;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::search::SearchText;
 use atm_common::task::Note;
-use atm_common::task_page::{ListCount, TaskPage};
+use atm_common::task_page::{ListCount, TaskOrder, TaskPage};
 use atm_common::{
     Claim, Collection, ComponentId, Error, ForeignReference, Instant, Kind, Label, ReleaseId,
     Result, SprintId, StatusId, Task, TaskId, TaskReference, TaskResolution, TypeId, Vocabulary,
@@ -690,6 +690,7 @@ fn store_page(
         return Ok(None);
     }
     let data = project.data();
+    let migrated = sprints.is_some_and(|vocab| !vocab.sprints.is_empty());
     let (Some(statuses), Some(types), Some(priorities), Some(labels), Some(components)) = (
         parsed(&given(&filters.status), StatusId::parse),
         parsed(&given(&filters.type_), TypeId::parse),
@@ -741,10 +742,20 @@ fn store_page(
         ready: filters.ready,
         blocked: filters.blocked,
         only,
-        page: filters.page,
+        page: without_phases(filters.page, migrated),
         ..atm_db::TaskPageQuery::of(project.collection())
     };
     data.task_page(&query).transpose()
+}
+
+fn without_phases(page: TaskPage, migrated: bool) -> TaskPage {
+    match page.order {
+        Some(TaskOrder::Phase) if migrated => TaskPage {
+            order: Some(TaskOrder::Key),
+            ..page
+        },
+        _ => page,
+    }
 }
 
 fn page_tasks(

@@ -202,7 +202,10 @@ fn each_project_path_answers_its_read_of_its_workspaces_project() {
     let dir = atm_common::test_dir::TestDir::new();
     let fixture = two_workspaces(&dir);
     let projects = Projects::of(fixture.workspaces());
-    let reads: [(&str, &str, &str, ReadRoute); 21] = [
+    let reads: [(&str, &str, &str, ReadRoute); 22] = [
+        ("kanban", "kanban", "status=pending", |p, q, _| {
+            kanban::get_kanban(p, q)
+        }),
         ("graph", "graph", "", |p, _, _| graph::get_graph(p)),
         ("sprints", "sprints", "", |p, _, r| plan::get_sprints(p, r)),
         ("releases", "releases", "", |p, _, r| {

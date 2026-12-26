@@ -34,6 +34,7 @@ parallel. The e2e `tasksServer` fixture and the dev server (`dashboard/build/dev
 | `GET /p/<id>/worktrees.json` | that project's git worktrees and their changed tasks (§2.2) | yes |
 | `GET /p/<id>/logo` | that project's logo image (§2.3) | yes |
 | `GET /api/v1/projects/<id>/tasks` | that project's tasks, each with what atm derives for it (§2.5) | yes |
+| `GET /api/v1/projects/<id>/kanban` (and v2's) | the Kanban tab in one answer: its heading and its columns' first pages (§2.5k, ATM-1352) | no |
 | `GET /api/v1/projects/<id>/documents?path=<p>` | a file of that project, for the document viewer (§2.6); `&at=<rev>` as a commit or tree has it | yes (with `at`, only at a full object ID, kept by the browser) |
 | `GET /api/v1/projects/<id>/documents` (no `path`; `?q=`) | the project's documents, for the Documents page (§2.6, ATM-765) | yes |
 | `GET /api/v1/projects/<id>/files?path=<p>` | an image file of that project, its bytes (§2.6) | yes |
@@ -478,6 +479,25 @@ archive: `304` until the task data changes. The page asks for both with the proj
 changed, so once per data version; from an atm before 5.0, it reads them from the tasks route's answer. `atm task list
 --json --all` still prints them beside the tasks. Task data over the size limit: `413`. The app's commands are
 `project_sprints` and `project_releases`.
+
+### 2.5k `…/kanban`: the Kanban tab in one answer (ATM-1352)
+
+Everything the Kanban tab shows before anyone scrolls or opens something, made by atm-lib's
+`kanban_page::kanban_page` from the reads above, one after another: `GET api/v2/workspaces/<w>/projects/<p>/kanban`
+(and `api/v1/projects/<p>/kanban`), its query the tasks route's filters as the page's address has them, the Sprint
+filter's `:active` (the active sprint, whichever it is; no sprint filter while none is) and `:backlog` (the backlog)
+among the sprints. The answer (`KanbanPage`) is `{generated_at, heading, columns}`:
+
+- `heading` (`ProjectHeading`), what the header, the scope bar and the filters show around any tab: `facts` (the
+  tasks route's answer with `limit=0`), `sprints` and `releases` (§2.5j), `claims`, `sync` (§2.5c), `tally` (§2.5d,
+  without filters), `facets` (the same with the query's filters) and `stats` (§2.5a, the whole project, now);
+- `columns`, one per status of the vocabulary the status filter keeps, in its order, then one for the statuses in use
+  the vocabulary doesn't name (when any): each `{statuses, tasks, total, kinds}`, the first 50 of the tasks the filters
+  keep in that status, in the board's order (to do ready first, in progress the last started, done the last completed,
+  the others by number), as the tasks route answers that query. The next pages come from the tasks route.
+
+A sprint or release the project doesn't have, or a filter that can't be read: `400`. Never cached, as the stats
+aren't. Task data over the size limit: `413`.
 
 ### 2.5h `…/clashes` and `…/settlements`: the clashes a person settles (ATM-1219)
 
