@@ -382,7 +382,11 @@ pub(crate) fn task_tallies_of(
             })
             .collect();
         let mut tally = tally_counted(&counted);
-        tally.facets = facets_of(vocab, &groups, kept.iter().filter(|t| searched(t)).map(|t| &t.task));
+        tally.facets = facets_of(
+            vocab,
+            &groups,
+            kept.iter().filter(|t| searched(t)).map(|t| &t.task),
+        );
         tally
     };
     Ok(TaskTallies {

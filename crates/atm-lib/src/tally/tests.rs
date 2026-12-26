@@ -277,7 +277,8 @@ fn searched(text: &str) -> Filters {
 }
 
 #[test]
-fn a_search_is_counted_from_the_digest_only_where_no_archive_is_kept_as_the_index_holds_no_archive() {
+fn a_search_is_counted_from_the_digest_only_where_no_archive_is_kept_as_the_index_holds_no_archive()
+{
     let p = crate::task_digest::fixture::project_of_every_kind_of_task();
     assert_eq!(
         crate::archive::archive_mode(&p),

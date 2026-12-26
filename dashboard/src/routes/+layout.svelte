@@ -148,8 +148,7 @@
   let waitedLong = $state(false);
   const DRAWN_LATEST_MS = 5000;
   const SEARCH_PAUSE_MS = 150;
-  /** The tabs that keep a search's matches themselves; the others' pages atm searches (ATM-1359) */
-  const MATCHED_HERE: ReadonlySet<string> = new Set(['graph', 'agents', 'progress']);
+  const TABS_MATCHING_SEARCH_HERE: ReadonlySet<string> = new Set(['graph', 'agents', 'progress']);
   if (inApp) setTimeout(() => (waitedLong = true), DRAWN_LATEST_MS);
   const drawn = $derived(
     started && (!inApp || dashboard.projectsLoaded || dashboard.loader.loadError !== null || waitedLong),
@@ -247,7 +246,7 @@
     void dashboard.loadedAt;
     if (!project) return;
     const scope = { project, collection: dashboard.collection, archive: dashboard.archiveMode === 'kept' };
-    const matched = MATCHED_HERE.has(dashboard.tab);
+    const matched = TABS_MATCHING_SEARCH_HERE.has(dashboard.tab);
     const timer = setTimeout(() => void dashboard.search.ask(scope, text, matched), SEARCH_PAUSE_MS);
     return () => clearTimeout(timer);
   });

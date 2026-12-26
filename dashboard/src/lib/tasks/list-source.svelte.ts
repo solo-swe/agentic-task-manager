@@ -9,14 +9,13 @@ const NO_KINDS: KindCounts = { todo: 0, active: 0, review: 0, blocked: 0, done: 
 /** How long a search typed waits for the next key before it is asked (ATM-1359): a word asks once, not per letter */
 export const SEARCH_PAUSE_MS = 150;
 
-const withoutSearch = (query: URLSearchParams) => {
-  const rest = new URLSearchParams(query);
-  rest.delete('search');
-  return rest.toString();
-};
+const withoutSearch = (query: URLSearchParams) =>
+  [...query]
+    .filter(([name]) => name !== 'search')
+    .map(([name, value]) => `${name}=${value}`)
+    .join('&');
 
-/** Whether `next` is what is shown with another search text only: a search being typed */
-const searchTyped = (shown: ListShown | null, next: ListShown | null) =>
+const onlySearchChanged = (shown: ListShown | null, next: ListShown | null) =>
   !!shown &&
   !!next &&
   shown.project === next.project &&
@@ -201,7 +200,7 @@ export class ListSource {
     const key = shown ? JSON.stringify([shown.project, shown.query.toString(), shown.withArchive]) : '';
     const waiting = ++this.#waits;
     if (key === this.#key && version === this.#version) return;
-    if (searchTyped(this.#shown, shown)) {
+    if (onlySearchChanged(this.#shown, shown)) {
       await new Promise((resolve) => setTimeout(resolve, SEARCH_PAUSE_MS));
       if (waiting !== this.#waits) return;
     }
