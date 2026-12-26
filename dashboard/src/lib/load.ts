@@ -545,12 +545,17 @@ export type SearchFound = { ids: Set<string> } | { refused: string };
 export async function findTasks(
   project: string,
   text: string,
-  { collection = 'tasks', archived = false }: { collection?: Collection; archived?: boolean } = {},
+  {
+    collection = 'tasks',
+    archived = false,
+    limit,
+  }: { collection?: Collection; archived?: boolean; limit?: number } = {},
   fetchFn: Fetch = browserFetch,
 ): Promise<SearchFound> {
   const query = new URLSearchParams({ search: text });
   if (collection !== 'tasks') query.set('collection', collection);
   if (archived) query.set('archived', 'true');
+  if (limit !== undefined) query.set('limit', String(limit));
   const answer = await request<TaskViewList>(`${v1TasksUrl(project)}?${query}`, { cache: 'no-store' }, fetchFn);
   if (answer.ok && !answer.unchanged) return { ids: new Set(viewedTasks(answer.body ?? {}).map((t) => t.id)) };
   if (!answer.ok && answer.status === 400) return { refused: answer.message };

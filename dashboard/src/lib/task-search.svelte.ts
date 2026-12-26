@@ -26,17 +26,24 @@ export class TaskSearch {
   /** atm's words for the text, when it isn't a search */
   readonly refused = $derived(this.#found && 'refused' in this.#found ? this.#found.refused : null);
 
-  /** Ask atm for what `text` finds in `scope`, its working tasks and, with `scope.archive`, its archive's. A blank
-   * text asks nothing. A failure keeps what was shown, and says so in the log */
-  async ask(scope: SearchScope, text: string): Promise<void> {
+  /** Ask atm for what `text` finds in `scope`, its working tasks and, with `scope.archive`, its archive's. With
+   * `matched` false (a tab whose pages atm searches itself, ATM-1359), only whether atm takes the text: no task is
+   * sent, and every task matches until a tab that matches here asks. A blank text asks nothing. A failure keeps what
+   * was shown, and says so in the log */
+  async ask(scope: SearchScope, text: string, matched = true): Promise<void> {
     const words = text.trim();
-    const key = keyOf(scope, words);
+    const key = keyOf(scope, words) + (matched ? '' : ':checked');
     this.#asked = key;
     if (!words) {
       this.#found = null;
       return;
     }
     try {
+      if (!matched) {
+        const checked = await this.#find(scope.project, words, { collection: scope.collection, limit: 0 });
+        if (this.#asked === key) this.#found = 'refused' in checked ? checked : null;
+        return;
+      }
       const options = { collection: scope.collection };
       const [working, archived] = await Promise.all([
         this.#find(scope.project, words, options),

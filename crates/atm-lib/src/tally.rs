@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use atm_common::task_page::{ListCount, TaskPage};
 use atm_common::{
@@ -288,8 +288,7 @@ pub fn task_tallies(project: &Project, filters: &Filters) -> Result<TaskTallies>
 }
 
 fn filters_only_group_values(filters: &Filters) -> bool {
-    filters.search.is_none()
-        && filters.only.is_empty()
+    filters.only.is_empty()
         && !filters.ready
         && !filters.blocked
         && !filters.in_pr
@@ -302,9 +301,15 @@ fn shows_no_other_working_copy(project: &Project) -> bool {
         || crate::worktrees::shown_copies(project).is_empty()
 }
 
+fn search_from_the_index(project: &Project, filters: &Filters) -> bool {
+    filters.search.is_none()
+        || crate::archive::archive_mode(project) == atm_common::archive::ArchiveMode::NotNeeded
+}
+
 pub(crate) fn digest_covers(project: &Project, filters: &Filters) -> Result<bool> {
     let has_own_sprints = !project.data().vocabulary()?.sprints.is_empty();
     Ok(filters_only_group_values(filters)
+        && search_from_the_index(project, filters)
         && has_own_sprints
         && shows_no_other_working_copy(project))
 }
@@ -341,6 +346,14 @@ pub(crate) fn task_tallies_of(
             .collect(),
     };
     let groups = crate::query::FilterGroups::new(project, filters, &plan)?;
+    let found: Option<HashSet<atm_common::TaskId>> = match &filters.search {
+        Some(text) => Some(project.data().store().search(text)?.into_iter().collect()),
+        None => None,
+    };
+    let searched = |t: &crate::task_digest::DigestEntry| match &found {
+        None => true,
+        Some(ids) => !t.archived && t.id().is_some_and(|id| ids.contains(id)),
+    };
     let list = |archived: bool| -> TaskTally {
         let mut kept: Vec<&crate::task_digest::DigestEntry> =
             digest.tasks().filter(|t| t.archived == archived).collect();
@@ -369,7 +382,7 @@ pub(crate) fn task_tallies_of(
             })
             .collect();
         let mut tally = tally_counted(&counted);
-        tally.facets = facets_of(vocab, &groups, kept.iter().map(|t| &t.task));
+        tally.facets = facets_of(vocab, &groups, kept.iter().filter(|t| searched(t)).map(|t| &t.task));
         tally
     };
     Ok(TaskTallies {

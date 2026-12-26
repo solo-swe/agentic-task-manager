@@ -563,6 +563,8 @@ describe('findTasks', () => {
     expect(fetchFn).toHaveBeenLastCalledWith(`${v1Tasks('p1')}?search=a+%22b%22&collection=inbox&archived=true`, {
       cache: 'no-store',
     });
+    await findTasks('p1', 'x', { limit: 0 }, fetchFn);
+    expect(fetchFn).toHaveBeenLastCalledWith(`${v1Tasks('p1')}?search=x&limit=0`, { cache: 'no-store' });
   });
 
   it('a text atm refuses is its words; no archive finds nothing; anything else that fails rejects', async () => {

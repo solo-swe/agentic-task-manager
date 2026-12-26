@@ -6,6 +6,24 @@ import { groupQuery, PAGE_SIZE, pageQuery, type ListGroupKey } from './list-quer
 
 const NO_KINDS: KindCounts = { todo: 0, active: 0, review: 0, blocked: 0, done: 0, skipped: 0 };
 
+/** How long a search typed waits for the next key before it is asked (ATM-1359): a word asks once, not per letter */
+export const SEARCH_PAUSE_MS = 150;
+
+const withoutSearch = (query: URLSearchParams) => {
+  const rest = new URLSearchParams(query);
+  rest.delete('search');
+  return rest.toString();
+};
+
+/** Whether `next` is what is shown with another search text only: a search being typed */
+const searchTyped = (shown: ListShown | null, next: ListShown | null) =>
+  !!shown &&
+  !!next &&
+  shown.project === next.project &&
+  shown.withArchive === next.withArchive &&
+  shown.query.get('search') !== next.query.get('search') &&
+  withoutSearch(shown.query) === withoutSearch(next.query);
+
 interface PagedList {
   archived: boolean;
   total: number | null;
@@ -157,6 +175,7 @@ export class ListSource {
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a cache: each group's pages hold their own state
   #groups = new Map<string, GroupPages>();
   #asked = 0;
+  #waits = 0;
   #made = $state(0);
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a cache, read only by show()
   #kept = new Map<string, ShownPages>();
@@ -180,7 +199,12 @@ export class ListSource {
    * the app ran this again, asking every page it held) */
   async show(shown: ListShown | null, version: DataVersion): Promise<void> {
     const key = shown ? JSON.stringify([shown.project, shown.query.toString(), shown.withArchive]) : '';
+    const waiting = ++this.#waits;
     if (key === this.#key && version === this.#version) return;
+    if (searchTyped(this.#shown, shown)) {
+      await new Promise((resolve) => setTimeout(resolve, SEARCH_PAUSE_MS));
+      if (waiting !== this.#waits) return;
+    }
     const asked = ++this.#asked;
     if (key !== this.#key) {
       if (this.#key && this.#version !== null)

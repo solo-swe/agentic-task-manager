@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { KindCounts, TaskTallies } from '$generated/api';
 import type { TaskPageAnswer } from '../../src/lib/load';
-import { GroupPages, groupPagesKey, ListSource } from '../../src/lib/tasks/list-source.svelte';
+import { GroupPages, groupPagesKey, ListSource, SEARCH_PAUSE_MS } from '../../src/lib/tasks/list-source.svelte';
 import type { Task } from '../../src/lib/types';
 
 const kinds = (k: Partial<KindCounts> = {}): KindCounts => ({
@@ -211,6 +211,37 @@ describe('ListSource', () => {
     expect([ids(all), source.facets]).toEqual([['T-9'], tally(5)]);
     await source.show(shown, 2);
     expect(asked).toHaveLength(1);
+  });
+
+  it('a search typed is asked once the keys pause, the last text alone; another change is asked at once (ATM-1359)', async () => {
+    vi.useFakeTimers();
+    try {
+      const loadTally = vi.fn(async () => tally(3));
+      const source = new ListSource(loadTally, routeOf(3).load);
+      const shown = (query: string) => ({ project: 'p1', query: new URLSearchParams(query), withArchive: false });
+      await source.show(shown('sprint=S1'), 1);
+      loadTally.mockClear();
+      const typed = ['s', 'si', 'sid'].map((text) => source.show(shown(`sprint=S1&search=${text}`), 1));
+      await vi.advanceTimersByTimeAsync(SEARCH_PAUSE_MS - 1);
+      expect(loadTally).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await Promise.all(typed);
+      expect(loadTally.mock.calls.map((c) => c[3].toString())).toEqual(['sprint=S1&search=sid']);
+      expect(source.query?.toString()).toBe('sprint=S1&search=sid');
+
+      loadTally.mockClear();
+      const backspaced = source.show(shown('sprint=S1&search=si'), 1);
+      await source.show(shown('sprint=S1&search=sid'), 1);
+      await vi.advanceTimersByTimeAsync(SEARCH_PAUSE_MS);
+      await backspaced;
+      expect(loadTally).not.toHaveBeenCalled();
+      expect(source.query?.toString()).toBe('sprint=S1&search=sid');
+
+      await source.show(shown('sprint=S2&search=sid'), 1);
+      expect(loadTally.mock.calls.map((c) => c[3].toString())).toEqual(['sprint=S2&search=sid']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a failed tally is logged, the facets left as they were', async () => {

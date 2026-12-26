@@ -269,6 +269,29 @@ fn the_facets_refuse_an_unknown_sprint() {
     assert_eq!(refused.map(|_| ()).unwrap_err().code(), 2);
 }
 
+fn searched(text: &str) -> Filters {
+    Filters {
+        search: Some(atm_common::search::SearchText::parse(text).expect("a search")),
+        ..Filters::default()
+    }
+}
+
+#[test]
+fn a_search_is_counted_from_the_digest_only_where_no_archive_is_kept_as_the_index_holds_no_archive() {
+    let p = crate::task_digest::fixture::project_of_every_kind_of_task();
+    assert_eq!(
+        crate::archive::archive_mode(&p),
+        atm_common::archive::ArchiveMode::Kept
+    );
+    assert!(super::digest_covers(&p, &Filters::default()).unwrap());
+    assert!(!super::digest_covers(&p, &searched("old")).unwrap());
+    assert_eq!(
+        json!(task_tallies(&p, &searched("old")).unwrap()),
+        json!(task_tallies_read(&p, &searched("old")).unwrap()),
+        "the archive's tasks found by their text"
+    );
+}
+
 #[test]
 fn the_digest_counts_as_the_tasks_read_whole_whatever_the_filters() {
     let p = crate::task_digest::fixture::project_of_every_kind_of_task();
@@ -296,6 +319,13 @@ fn the_digest_counts_as_the_tasks_read_whole_whatever_the_filters() {
         Filters {
             agent: vec!["claude:b".into()],
             ..Filters::default()
+        },
+        searched("working"),
+        searched("ready OR blocked"),
+        searched("number"),
+        Filters {
+            sprint: vec!["S2".into()],
+            ..searched("no*")
         },
     ];
     for filters in cases {

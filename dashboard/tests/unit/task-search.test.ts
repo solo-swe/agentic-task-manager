@@ -67,6 +67,21 @@ describe('TaskSearch', () => {
     }
   });
 
+  it('for a tab whose pages atm searches, only whether atm takes the text: no task asked, all kept (ATM-1359)', async () => {
+    const { search, find } = searchAnswering(() => found());
+    await search.ask({ ...SCOPE, archive: true }, ' config ', false);
+    expect(find).toHaveBeenCalledExactlyOnceWith('p1', 'config', { collection: 'tasks', limit: 0 });
+    expect([search.matches(TASKS, 'config'), search.refused]).toEqual([TASKS, null]);
+    const refusing = searchAnswering(() => ({ refused: 'has ":"' }));
+    await refusing.search.ask(SCOPE, 'name:x', false);
+    expect([refusing.search.matches(TASKS, 'name:x'), refusing.search.refused]).toEqual([[], 'has ":"']);
+    const later = searchAnswering(() => found('u-1'));
+    await later.search.ask(SCOPE, 'config', false);
+    await later.search.ask(SCOPE, 'config');
+    expect(ids(later.search.matches(TASKS, 'config'))).toEqual(['u-1']);
+    expect(later.find).toHaveBeenCalledTimes(2);
+  });
+
   it('until its answer comes, what the last search found is kept; an earlier answer coming late is dropped', async () => {
     let answerFirst: (found: SearchFound) => void = () => {};
     const answers = [new Promise<SearchFound>((resolve) => (answerFirst = resolve)), Promise.resolve(found('u-2'))];
