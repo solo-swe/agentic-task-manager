@@ -86,5 +86,26 @@ impl Revision {
     }
 }
 
+/// Where a store's data stands, as only the store that gave it reads it: what changed since is asked for after it.
+///
+/// Served as its text.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, serde::Deserialize, specta::Type)]
+#[serde(transparent)]
+#[specta(transparent)]
+pub struct ChangeCursor(String);
+
+impl ChangeCursor {
+    /// The cursor `text` writes, as its store wrote it or a client gave it back.
+    #[must_use]
+    pub fn of_text(text: impl Into<String>) -> Self {
+        Self(text.into())
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 #[cfg(test)]
 mod tests;

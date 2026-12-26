@@ -6,14 +6,15 @@ use atm_common::clash::{ClashId, ClashValue, FieldClash};
 use atm_common::revision_history::TaskRevisions;
 use atm_common::search::SearchText;
 use atm_common::sync_status::SyncStatus;
+use atm_common::task_page::ListCount;
 use atm_common::{
-    Actor, KindCounts, MalformedValue, Project, ProjectRecord, ProjectUid, Release, ReleaseId,
-    Result, Sprint, SprintId, Task, TaskId, Vocabulary,
+    Actor, ChangeCursor, KindCounts, MalformedValue, Project, ProjectRecord, ProjectUid, Release,
+    ReleaseId, Result, Sprint, SprintId, Task, TaskId, Vocabulary,
 };
 
 use crate::change_set::ChangeSet;
 use crate::page_query::{TaskIdPage, TaskPageQuery};
-use crate::record_query::{Page, Query};
+use crate::record_query::{ChangeBatch, Page, Query};
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
 use crate::working::WorkLocation;
@@ -302,6 +303,13 @@ pub trait Store {
     /// store without files has none.
     fn stamp(&self) -> StoreStamp;
 
+    /// Where its data stands now, read without reading the data: taken before a read, it is where the changes since
+    /// that read start ([`Dao::changes`]).
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn cursor(&self) -> Result<ChangeCursor>;
+
     /// Be told when the project's task data changes (its tasks, or a working copy's), until the [`Subscription`] is
     /// dropped. How is the store's own business, and every store must do one or the other: push (the JSON store
     /// watches its files; the memory store is told by its own writes) or poll (a store that can't push, with its own
@@ -365,6 +373,19 @@ pub trait Dao<T> {
         query: &Query,
         after: Option<&Self::Position>,
     ) -> Result<Page<T, Self::Position>>;
+
+    /// How many records `query` matches, its order and limit aside.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn count(&self, query: &Query) -> Result<ListCount>;
+
+    /// What happened to its records after `since` ([`Store::cursor`]), each as it is now, and the cursor to ask from
+    /// next: a [`Change::Reset`] when the store can't say.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<T, Self::Id>>;
 }
 
 /// Whether `task` names task `id` as a dependency, a related task, the one it duplicates or one it was made from.

@@ -1,9 +1,11 @@
+use atm_common::task_page::ListCount;
 use atm_common::{
-    Collection, Project, ProjectUid, Release, ReleaseId, Result, Sprint, SprintId, Task, TaskId,
+    ChangeCursor, Collection, Project, ProjectUid, Release, ReleaseId, Result, Sprint, SprintId,
+    Task, TaskId,
 };
 
 use crate::interface::{Dao, Store};
-use crate::record_query::{Field, FieldValue, Page, Query};
+use crate::record_query::{Change, ChangeBatch, Field, FieldValue, Page, Query};
 use crate::task_store::TaskStore;
 
 #[derive(Clone, Copy)]
@@ -61,8 +63,8 @@ struct CollectionTaskDao<D> {
     collection: Collection,
 }
 
-impl<D: Dao<Task>> Dao<Task> for CollectionTaskDao<D> {
-    type Id = D::Id;
+impl<D: Dao<Task, Id = TaskId>> Dao<Task> for CollectionTaskDao<D> {
+    type Id = TaskId;
     type Position = D::Position;
 
     fn create(&mut self, record: &Task) -> Result<Task> {
@@ -86,11 +88,38 @@ impl<D: Dao<Task>> Dao<Task> for CollectionTaskDao<D> {
         query: &Query,
         after: Option<&Self::Position>,
     ) -> Result<Page<Task, Self::Position>> {
-        let in_collection = query.clone().eq(
+        self.dao.list(&self.in_collection(query), after)
+    }
+
+    fn count(&self, query: &Query) -> Result<ListCount> {
+        self.dao.count(&self.in_collection(query))
+    }
+
+    fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<Task, Self::Id>> {
+        let batch = self.dao.changes(since)?;
+        let changes = batch
+            .changes
+            .into_iter()
+            .map(|change| match change {
+                Change::Kept(task) if task.collection() != self.collection => {
+                    task.id().cloned().map_or(Change::Reset, Change::Removed)
+                }
+                other => other,
+            })
+            .collect();
+        Ok(ChangeBatch {
+            changes,
+            cursor: batch.cursor,
+        })
+    }
+}
+
+impl<D> CollectionTaskDao<D> {
+    fn in_collection(&self, query: &Query) -> Query {
+        query.clone().eq(
             Field::named("collection"),
             FieldValue::Text(self.collection.name().to_owned()),
-        );
-        self.dao.list(&in_collection, after)
+        )
     }
 }
 

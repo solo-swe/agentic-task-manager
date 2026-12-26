@@ -1,14 +1,14 @@
-use atm_common::task_page::PageSize;
+use atm_common::task_page::{ListCount, PageSize};
 use atm_common::{
-    Claim, Error, Project, ProjectRecord, ProjectUid, Release, ReleaseId, Sprint, SprintId,
-    TASK_DIR, Task, TaskId,
+    ChangeCursor, Claim, Error, Project, ProjectRecord, ProjectUid, Release, ReleaseId, Sprint,
+    SprintId, TASK_DIR, Task, TaskId,
 };
 use serde_json::{Value, json};
 
 use super::{Dao, Store};
 use crate::jsongit::paths;
 use crate::memory::MemoryStoreOpening;
-use crate::record_query::{Direction, Field, FieldValue, Page, Query};
+use crate::record_query::{Change, Direction, Field, FieldValue, Page, Query};
 use crate::task_store::TaskStore;
 use crate::test_support::{change, held_tasks, outside_git};
 use crate::{JsonGitStore, MemoryStore, SharedMemoryStore};
@@ -124,6 +124,8 @@ on_every_store!(
         an_archived_task_is_read_by_its_id_but_not_changed,
         sprints_are_kept_in_order_read_changed_and_deleted_by_their_ids,
         releases_are_listed_with_a_condition_an_order_and_in_pages,
+        a_count_is_what_the_list_holds_whatever_its_limit,
+        changes_since_a_cursor_tell_of_each_write_after_it,
     ],
     empty: [
         the_first_data_is_created_once,
@@ -253,6 +255,66 @@ fn a_list_gives_the_working_tasks_unless_it_asks_for_the_archive(store: &mut imp
         listed_in(store, &done),
         ["T-1"],
         "the other conditions hold too"
+    );
+}
+
+pub(crate) fn a_count_is_what_the_list_holds_whatever_its_limit(store: &mut impl Store) {
+    use crate::change_set::TaskPlace::{Archive, Working};
+    let tasks = store.task_dao().unwrap();
+    let status = Field::named("status");
+    for query in [
+        Query::new(),
+        Query::new().in_places(&[Archive]),
+        Query::new().in_places(&[Working, Archive]),
+        Query::new().in_places(&[]),
+        Query::new().eq(status, FieldValue::Text("done".into())),
+        Query::new().empty(status),
+        Query::new().one_of(status, vec![FieldValue::Text("gone".into())]),
+    ] {
+        let listed = tasks.list(&query, None).unwrap().entries.len();
+        let one = query.clone().limit(PageSize::new(1).unwrap());
+        assert_eq!(
+            tasks.count(&one).unwrap(),
+            ListCount::of_len(listed),
+            "{query:?}"
+        );
+    }
+    let sprints = store.sprint_dao().unwrap();
+    assert_eq!(sprints.count(&Query::new()).unwrap(), ListCount::of_len(1));
+    let project = store.project_dao().unwrap();
+    assert_eq!(project.count(&Query::new()).unwrap(), ListCount::of_len(1));
+}
+
+pub(crate) fn changes_since_a_cursor_tell_of_each_write_after_it(store: &mut impl Store) {
+    let since = store.cursor().unwrap();
+    let mut tasks = store.task_dao().unwrap();
+    let quiet = tasks.changes(&since).unwrap();
+    assert_eq!(quiet.changes, [], "nothing written since");
+    tasks.create(&task("T-3")).unwrap();
+    let written = tasks.changes(&since).unwrap();
+    assert_ne!(written.changes, [], "the write told");
+    assert!(
+        written.changes.iter().all(|change| match change {
+            Change::Kept(task) => task.id() == Some(&tid("T-3")),
+            Change::Removed(_) => false,
+            Change::Reset => true,
+        }),
+        "{:?}",
+        written.changes
+    );
+    assert_eq!(
+        tasks.changes(&written.cursor).unwrap().changes,
+        [],
+        "nothing after the cursor it gave"
+    );
+    let foreign = ChangeCursor::of_text("not a cursor of this store");
+    assert!(
+        tasks
+            .changes(&foreign)
+            .unwrap()
+            .changes
+            .contains(&Change::Reset),
+        "a cursor it never gave: read again"
     );
 }
 

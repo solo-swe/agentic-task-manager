@@ -1,15 +1,16 @@
 use std::marker::PhantomData;
 
 use atm_common::task_page::ListCount;
-use atm_common::{Collection, Release, Result, Sprint};
+use atm_common::{ChangeCursor, Collection, Release, Result, Sprint};
 use sidedb::{Database, Items};
 
+use super::changes::changes_of;
 use super::record::{ProjectItem, decode_item};
 use super::{failed, lazy, schema, updates};
 use crate::change_set::ChangeSet;
 use crate::interface::Dao;
-use crate::listing::{entry_value, page_of};
-use crate::record_query::{Page, Query};
+use crate::listing::{count_of, entry_value, page_of};
+use crate::record_query::{ChangeBatch, Page, Query};
 use crate::settings_entry::{self, SettingsEntry};
 
 pub trait StoredEntry: SettingsEntry {
@@ -112,5 +113,22 @@ impl<D: Database, T: StoredEntry> Dao<T> for SidedbEntryDao<'_, D, T> {
 
     fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<T, ListCount>> {
         Ok(page_of(&self.held()?, entry_value, query, after))
+    }
+
+    fn count(&self, query: &Query) -> Result<ListCount> {
+        Ok(count_of(&self.held()?, entry_value, query))
+    }
+
+    fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<T, T::Id>> {
+        changes_of(
+            self.db,
+            &[T::KIND],
+            since,
+            |item| match decode_item(item) {
+                (Collection::Tasks, Some(decoded)) => T::of_item(decoded).map(|(_, entry)| entry),
+                _ => None,
+            },
+            |entry| Some(entry.entry_id().clone()),
+        )
     }
 }

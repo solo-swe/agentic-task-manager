@@ -1,11 +1,11 @@
 use atm_common::task_page::ListCount;
-use atm_common::{Error, Project, ProjectRecord, ProjectUid, Result};
+use atm_common::{ChangeCursor, Error, Project, ProjectRecord, ProjectUid, Result};
 
 use super::task_files::TaskFiles;
 use crate::change_set::ChangeSet;
 use crate::interface::Dao;
-use crate::listing::{page_of, project_value};
-use crate::record_query::{Page, Query};
+use crate::listing::{count_of, page_of, project_value};
+use crate::record_query::{ChangeBatch, Page, Query};
 
 pub struct JsonGitProjectDao<'a> {
     files: &'a TaskFiles,
@@ -90,5 +90,13 @@ impl Dao<Project> for JsonGitProjectDao<'_> {
 
     fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<Project, ListCount>> {
         Ok(page_of(&self.stored()?, project_value, query, after))
+    }
+
+    fn count(&self, query: &Query) -> Result<ListCount> {
+        Ok(count_of(&self.stored()?, project_value, query))
+    }
+
+    fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<Project, ProjectUid>> {
+        Ok(ChangeBatch::of_whole_data(since, self.files.cursor()))
     }
 }

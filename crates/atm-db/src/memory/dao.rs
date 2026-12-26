@@ -1,11 +1,11 @@
 use atm_common::task_page::ListCount;
-use atm_common::{Error, Project, ProjectUid, Result, Task, TaskId};
+use atm_common::{ChangeCursor, Error, Project, ProjectUid, Result, Task, TaskId};
 
 use super::shared::SharedMemoryStore;
 use crate::change_set::{ChangeSet, TaskPlace};
 use crate::interface::Dao;
-use crate::listing::{entry_value, page_of, project_value, task_value};
-use crate::record_query::{Page, Query};
+use crate::listing::{count_of, entry_value, page_of, project_value, task_value};
+use crate::record_query::{ChangeBatch, Page, Query};
 use crate::settings_entry::{self, SettingsEntry};
 
 pub struct MemoryTaskDao {
@@ -100,6 +100,25 @@ impl Dao<Task> for MemoryTaskDao {
             )
         }))
     }
+
+    fn count(&self, query: &Query) -> Result<ListCount> {
+        Ok(self.shared.read_data(|data| {
+            let working = data
+                .record
+                .tasks()
+                .iter()
+                .filter(|_| query.asks_place(TaskPlace::Working));
+            let archived = data
+                .archive
+                .iter()
+                .filter(|_| query.asks_place(TaskPlace::Archive));
+            count_of(working.chain(archived), task_value, &query.without_place())
+        }))
+    }
+
+    fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<Task, TaskId>> {
+        Ok(ChangeBatch::of_whole_data(since, self.shared.cursor()))
+    }
 }
 
 pub struct MemoryEntryDao<T> {
@@ -166,6 +185,14 @@ impl<T: SettingsEntry> Dao<T> for MemoryEntryDao<T> {
 
     fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<T, ListCount>> {
         Ok(page_of(&self.held(), entry_value, query, after))
+    }
+
+    fn count(&self, query: &Query) -> Result<ListCount> {
+        Ok(count_of(&self.held(), entry_value, query))
+    }
+
+    fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<T, T::Id>> {
+        Ok(ChangeBatch::of_whole_data(since, self.shared.cursor()))
     }
 }
 
@@ -247,5 +274,13 @@ impl Dao<Project> for MemoryProjectDao {
 
     fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<Project, ListCount>> {
         Ok(page_of(&self.stored(), project_value, query, after))
+    }
+
+    fn count(&self, query: &Query) -> Result<ListCount> {
+        Ok(count_of(&self.stored(), project_value, query))
+    }
+
+    fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<Project, ProjectUid>> {
+        Ok(ChangeBatch::of_whole_data(since, self.shared.cursor()))
     }
 }

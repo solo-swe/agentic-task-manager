@@ -61,6 +61,10 @@ impl SharedMemoryStore {
     pub(super) fn read_data<T>(&self, read: impl FnOnce(&MemoryStore) -> T) -> T {
         read(&lock(&self.data))
     }
+
+    pub(super) fn cursor(&self) -> atm_common::ChangeCursor {
+        self.read_data(MemoryStore::cursor)
+    }
 }
 
 pub struct MemoryStoreOpening {
@@ -160,6 +164,10 @@ impl Store for MemoryStoreOpening {
 
     fn stamp(&self) -> StoreStamp {
         lock(&self.shared.data).stamp()
+    }
+
+    fn cursor(&self) -> Result<atm_common::ChangeCursor> {
+        Ok(self.shared.cursor())
     }
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {

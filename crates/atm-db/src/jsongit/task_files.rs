@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use atm_common::home::write_text_atomic;
 use atm_common::timings::phase;
-use atm_common::{Collection, Error, PathText, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{
+    ChangeCursor, Collection, Error, FileStamp, PathText, ProjectRecord, Result, Task, Vocabulary,
+};
 use serde_json::Value;
 
 use super::files::{
@@ -68,6 +70,18 @@ impl TaskFiles {
 
     pub fn exists(&self) -> bool {
         self.paths.tasks.is_file()
+    }
+
+    pub fn cursor(&self) -> ChangeCursor {
+        let stamp = |file: &std::path::Path| {
+            FileStamp::of(file).map_or_else(String::new, |s| format!("{}-{}", s.size, s.modified))
+        };
+        ChangeCursor::of_text(format!(
+            "{}:{}:{}",
+            stamp(&self.paths.tasks),
+            stamp(&self.paths.inbox()),
+            stamp(&self.paths.archive())
+        ))
     }
 
     pub fn snapshot(&self) -> Result<Arc<TaskSnapshot>> {

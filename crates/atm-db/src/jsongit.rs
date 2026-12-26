@@ -324,6 +324,10 @@ impl Store for JsonGitStore {
         }
     }
 
+    fn cursor(&self) -> Result<atm_common::ChangeCursor> {
+        Ok(self.files.cursor())
+    }
+
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         crate::subscription::watch(&self.watched_folders(), on_change)
     }

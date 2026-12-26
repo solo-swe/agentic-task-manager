@@ -1,12 +1,12 @@
 use atm_common::task_page::ListCount;
-use atm_common::{Error, Result, Task, TaskId};
+use atm_common::{ChangeCursor, Error, Result, Task, TaskId};
 
 use super::files::last_with_id;
 use super::task_files::TaskFiles;
 use crate::change_set::{ChangeSet, TaskPlace};
 use crate::interface::Dao;
-use crate::listing::{page_of, task_value};
-use crate::record_query::{Page, Query};
+use crate::listing::{count_of, page_of, task_value};
+use crate::record_query::{ChangeBatch, Page, Query};
 
 pub struct JsonGitTaskDao<'a> {
     files: &'a TaskFiles,
@@ -92,5 +92,28 @@ impl Dao<Task> for JsonGitTaskDao<'_> {
             &query.without_place(),
             after,
         ))
+    }
+
+    fn count(&self, query: &Query) -> Result<ListCount> {
+        let snapshot = self.files.snapshot()?;
+        let archive = if query.asks_place(TaskPlace::Archive) {
+            Some(self.files.archive()?)
+        } else {
+            None
+        };
+        let working = snapshot
+            .file
+            .tasks()
+            .filter(|_| query.asks_place(TaskPlace::Working));
+        let archived = archive.iter().flat_map(|archive| archive.iter());
+        Ok(count_of(
+            working.chain(archived),
+            task_value,
+            &query.without_place(),
+        ))
+    }
+
+    fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<Task, TaskId>> {
+        Ok(ChangeBatch::of_whole_data(since, self.files.cursor()))
     }
 }

@@ -513,6 +513,10 @@ impl MemoryStore {
             size: atm_common::ByteCount::of_text(&atm_common::json_text::to_json(&self.record)),
         }
     }
+
+    fn cursor(&self) -> atm_common::ChangeCursor {
+        atm_common::ChangeCursor::of_text(format!("{}:{}", self.writes.tasks, self.writes.archive))
+    }
 }
 
 #[cfg(test)]

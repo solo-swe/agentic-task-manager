@@ -1,13 +1,13 @@
 use std::marker::PhantomData;
 
 use atm_common::task_page::ListCount;
-use atm_common::{ProjectRecord, Result};
+use atm_common::{ChangeCursor, ProjectRecord, Result};
 
 use super::task_files::TaskFiles;
 use crate::change_set::ChangeSet;
 use crate::interface::Dao;
-use crate::listing::{entry_value, page_of};
-use crate::record_query::{Page, Query};
+use crate::listing::{count_of, entry_value, page_of};
+use crate::record_query::{ChangeBatch, Page, Query};
 use crate::settings_entry::{self, SettingsEntry};
 
 pub struct JsonGitEntryDao<'a, T> {
@@ -75,5 +75,13 @@ impl<T: SettingsEntry> Dao<T> for JsonGitEntryDao<'_, T> {
 
     fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<T, ListCount>> {
         Ok(page_of(&self.held()?, entry_value, query, after))
+    }
+
+    fn count(&self, query: &Query) -> Result<ListCount> {
+        Ok(count_of(&self.held()?, entry_value, query))
+    }
+
+    fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<T, T::Id>> {
+        Ok(ChangeBatch::of_whole_data(since, self.files.cursor()))
     }
 }

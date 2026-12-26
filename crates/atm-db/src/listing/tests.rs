@@ -2,7 +2,7 @@ use atm_common::task_page::{ListCount, PageSize};
 use atm_common::{Collection, Task};
 use serde_json::{Value, json};
 
-use super::{page_of, task_value};
+use super::{count_of, page_of, task_value};
 use crate::record_query::{Direction, Field, FieldValue, Query};
 
 fn task(stored: Value) -> Task {
@@ -72,6 +72,12 @@ fn each_condition_keeps_the_records_it_passes() {
         (Query::new().eq(priority, FieldValue::Number(1)), vec![]),
     ] {
         assert_eq!(ids(&query), kept, "{query:?}");
+        let limited = query.clone().limit(PageSize::new(1).unwrap());
+        assert_eq!(
+            count_of(&held(), task_value, &limited),
+            ListCount::of_len(kept.len()),
+            "{query:?}: counted whatever the limit"
+        );
     }
 }
 

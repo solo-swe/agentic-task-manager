@@ -1,5 +1,5 @@
-use atm_common::Instant;
 use atm_common::task_page::PageSize;
+use atm_common::{ChangeCursor, Instant};
 
 use crate::change_set::TaskPlace;
 
@@ -73,6 +73,41 @@ pub struct Query {
 pub struct Page<T, P> {
     pub entries: Vec<T>,
     pub next: Option<P>,
+}
+
+/// What happened to one record since a cursor.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Change<T, Id> {
+    /// It is kept, as it is now: made or changed.
+    Kept(T),
+    /// It is kept no more.
+    Removed(Id),
+    /// The store can't say what changed: read again.
+    Reset,
+}
+
+/// What changed since a cursor, in the order it happened, and the cursor to ask from next.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChangeBatch<T, Id> {
+    pub changes: Vec<Change<T, Id>>,
+    pub cursor: ChangeCursor,
+}
+
+impl<T, Id> ChangeBatch<T, Id> {
+    /// What a store that keeps no record of single changes says: read again when its data moved past `since`, to
+    /// `now`, and nothing when it didn't.
+    #[must_use]
+    pub fn of_whole_data(since: &ChangeCursor, now: ChangeCursor) -> Self {
+        let changes = if *since == now {
+            Vec::new()
+        } else {
+            vec![Change::Reset]
+        };
+        Self {
+            changes,
+            cursor: now,
+        }
+    }
 }
 
 impl Query {

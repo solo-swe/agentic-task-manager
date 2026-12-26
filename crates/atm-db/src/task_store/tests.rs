@@ -1,8 +1,9 @@
-use atm_common::{Error, Result};
+use atm_common::task_page::ListCount;
+use atm_common::{ChangeCursor, Error, Result};
 
 use super::StoreVariant;
 use crate::interface::Dao;
-use crate::record_query::{Page, Query};
+use crate::record_query::{Change, ChangeBatch, Page, Query};
 
 #[derive(Debug, Clone, PartialEq)]
 struct ArmDao(&'static str);
@@ -34,6 +35,17 @@ impl Dao<String> for ArmDao {
             next: Some(at + 1),
         })
     }
+
+    fn count(&self, _query: &Query) -> Result<ListCount> {
+        Ok(ListCount::of_len(self.0.len()))
+    }
+
+    fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<String, u8>> {
+        Ok(ChangeBatch {
+            changes: vec![Change::Kept(format!("{} after {}", self.0, since.as_str()))],
+            cursor: ChangeCursor::of_text(self.0),
+        })
+    }
 }
 
 type Variant = StoreVariant<ArmDao, ArmDao, ArmDao>;
@@ -60,6 +72,17 @@ fn each_call_is_passed_to_its_arm() {
         assert_eq!(
             dao.delete(&4).unwrap_err(),
             Error::NotFound(format!("{name} has no 4"))
+        );
+        assert_eq!(
+            dao.count(&Query::new()).unwrap(),
+            ListCount::of_len(name.len())
+        );
+        assert_eq!(
+            dao.changes(&ChangeCursor::of_text("c1")).unwrap(),
+            ChangeBatch {
+                changes: vec![Change::Kept(format!("{name} after c1"))],
+                cursor: ChangeCursor::of_text(name),
+            }
         );
     }
 }

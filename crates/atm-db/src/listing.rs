@@ -54,6 +54,21 @@ pub fn page_of<'a, T: Clone + 'a>(
     }
 }
 
+pub fn count_of<'a, T: 'a>(
+    records: impl IntoIterator<Item = &'a T>,
+    value_of: impl Fn(&T) -> Value,
+    query: &Query,
+) -> ListCount {
+    let matching = records
+        .into_iter()
+        .filter(|record| {
+            let stored = value_of(record);
+            query.conditions.iter().all(|c| passes(&stored, c))
+        })
+        .count();
+    ListCount::of_len(matching)
+}
+
 fn field_of<'a>(stored: &'a Value, name: &str) -> Option<&'a Value> {
     stored.get(name).filter(|value| !value.is_null())
 }

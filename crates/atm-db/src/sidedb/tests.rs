@@ -128,6 +128,71 @@ fn releases_are_its_items_listed_with_a_condition_an_order_and_in_pages() {
 }
 
 #[test]
+fn a_count_is_its_index_count_of_what_the_list_holds() {
+    crate::interface::tests::a_count_is_what_the_list_holds_whatever_its_limit(&mut store_of(
+        &json!({
+            "meta": {"id": "p1", "project": "Contract", "sprints": [{"id": "S1"}]},
+            "tasks": [{"id": "T-1", "status": "done"}, {"id": "T-2"}]
+        }),
+    ));
+}
+
+#[test]
+fn changes_since_a_cursor_tell_of_each_write_after_it() {
+    crate::interface::tests::changes_since_a_cursor_tell_of_each_write_after_it(&mut store_of(
+        &document(),
+    ));
+}
+
+#[test]
+fn each_dao_tells_each_record_written_since_as_it_is_now() {
+    use crate::interface::Dao;
+    use crate::record_query::Change;
+    let store = store_of(&document());
+    let since = store.cursor().unwrap();
+    let mut tasks = store.task_dao().unwrap();
+    let made = tasks
+        .create(&serde_json::from_value(json!({"id": "T-9", "name": "new"})).unwrap())
+        .unwrap();
+    let mut renamed = made.clone();
+    renamed.set_name("renamed");
+    let renamed = tasks.update(&renamed).unwrap();
+    assert_eq!(
+        tasks.changes(&since).unwrap().changes,
+        [Change::Kept(renamed)],
+        "the task once, as it is now"
+    );
+    let at_rename = tasks.changes(&since).unwrap().cursor;
+    let id = atm_common::TaskId::parse("T-9").unwrap();
+    tasks.delete(&id).unwrap();
+    assert_eq!(
+        tasks.changes(&at_rename).unwrap().changes,
+        [Change::Removed(id)]
+    );
+    let sprints = store.sprint_dao().unwrap();
+    assert_eq!(
+        sprints.changes(&since).unwrap().changes,
+        [],
+        "no sprint written"
+    );
+    let since = store.cursor().unwrap();
+    let goal: atm_common::Sprint =
+        serde_json::from_value(json!({"id": "S1", "state": "active", "goal": "Ship"})).unwrap();
+    let mut sprints = store.sprint_dao().unwrap();
+    let goal = sprints.update(&goal).unwrap();
+    assert_eq!(
+        sprints.changes(&since).unwrap().changes,
+        [Change::Kept(goal)]
+    );
+    let projects = store.project_dao().unwrap();
+    assert_eq!(
+        projects.changes(&since).unwrap().changes,
+        [],
+        "the project untouched"
+    );
+}
+
+#[test]
 fn every_task_is_working_so_a_list_of_the_archive_is_empty() {
     use crate::change_set::TaskPlace::{Archive, Working};
     use crate::interface::Dao;

@@ -1,3 +1,4 @@
+mod changes;
 pub mod clash;
 mod doctor;
 mod entry_dao;
@@ -927,6 +928,10 @@ impl<R: Repository<Database: Send + 'static>> Store for SidedbStore<R> {
                 .map(|c| Revision::of_text(&c.to_string())),
             ..StoreStamp::default()
         }
+    }
+
+    fn cursor(&self) -> Result<atm_common::ChangeCursor> {
+        changes::cursor_of(self.data()?)
     }
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {

@@ -1,12 +1,14 @@
+use atm_common::task_page::ListCount;
 use atm_common::{
-    Error, Project, ProjectUid, Release, ReleaseId, Result, Sprint, SprintId, Task, TaskId,
+    ChangeCursor, Error, Project, ProjectUid, Release, ReleaseId, Result, Sprint, SprintId, Task,
+    TaskId,
 };
 use sidedb::GitRepository;
 
 use crate::interface::{Dao, Store};
 use crate::jsongit::JsonGitStore;
 use crate::memory::MemoryStoreOpening;
-use crate::record_query::{Page, Query};
+use crate::record_query::{ChangeBatch, Page, Query};
 use crate::sidedb::SidedbStore;
 
 pub enum TaskStore {
@@ -152,6 +154,22 @@ where
                 of_variant(dao.list(query, Some(at)), StoreVariant::Memory)
             }
             _ => Err(foreign_position()),
+        }
+    }
+
+    fn count(&self, query: &Query) -> Result<ListCount> {
+        match self {
+            Self::JsonGit(dao) => dao.count(query),
+            Self::Sidedb(dao) => dao.count(query),
+            Self::Memory(dao) => dao.count(query),
+        }
+    }
+
+    fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<T, Self::Id>> {
+        match self {
+            Self::JsonGit(dao) => dao.changes(since),
+            Self::Sidedb(dao) => dao.changes(since),
+            Self::Memory(dao) => dao.changes(since),
         }
     }
 }

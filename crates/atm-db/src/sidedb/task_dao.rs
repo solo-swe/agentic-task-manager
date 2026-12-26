@@ -1,11 +1,12 @@
-use atm_common::task_page::PageSize;
-use atm_common::{Error, Result, Task, TaskId};
+use atm_common::task_page::{ListCount, PageSize};
+use atm_common::{ChangeCursor, Error, Result, Task, TaskId};
 use sidedb::{Database, Items, Order, Position, Scalar, SortKey};
 
+use super::changes::changes_of;
 use super::{FULL_SCAN_PAGE, failed, lazy, schema, updates};
 use crate::change_set::{ChangeSet, TaskPlace};
 use crate::interface::Dao;
-use crate::record_query::{Direction, FieldTest, FieldValue, Page, Query};
+use crate::record_query::{ChangeBatch, Direction, FieldTest, FieldValue, Page, Query};
 
 pub struct SidedbTaskDao<'a, D: Database> {
     db: &'a D,
@@ -129,5 +130,24 @@ impl<D: Database> Dao<Task> for SidedbTaskDao<'_, D> {
             entries: lazy::tasks_from_stored(&page.entries),
             next: page.next,
         })
+    }
+
+    fn count(&self, query: &Query) -> Result<ListCount> {
+        if !query.asks_place(TaskPlace::Working) {
+            return Ok(ListCount::new(0));
+        }
+        let asked = with_conditions(sidedb::Query::kind(schema::TASK), &query.without_place());
+        let counted = self.db.items().count(&asked).map_err(|e| failed(&e))?;
+        Ok(ListCount::of_len(counted))
+    }
+
+    fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<Task, TaskId>> {
+        changes_of(
+            self.db,
+            &[schema::TASK],
+            since,
+            lazy::task_from_stored,
+            |task| task.id().cloned(),
+        )
     }
 }

@@ -1,12 +1,13 @@
 use atm_common::task_page::ListCount;
-use atm_common::{Error, Project, ProjectUid, Result};
+use atm_common::{ChangeCursor, Error, Project, ProjectUid, Result};
 use sidedb::Database;
 
-use super::{lazy, updates};
+use super::changes::changes_of;
+use super::{lazy, schema, updates};
 use crate::change_set::ChangeSet;
 use crate::interface::Dao;
-use crate::listing::{page_of, project_value};
-use crate::record_query::{Page, Query};
+use crate::listing::{count_of, page_of, project_value};
+use crate::record_query::{Change, ChangeBatch, Page, Query};
 
 pub struct SidedbProjectDao<'a, D: Database> {
     db: &'a D,
@@ -75,5 +76,34 @@ impl<D: Database> Dao<Project> for SidedbProjectDao<'_, D> {
             query,
             after,
         ))
+    }
+
+    fn count(&self, query: &Query) -> Result<ListCount> {
+        Ok(count_of(
+            &lazy::stored_project(self.db)?,
+            project_value,
+            query,
+        ))
+    }
+
+    fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<Project, ProjectUid>> {
+        let touched = changes_of(
+            self.db,
+            &[schema::PROJECT, schema::STATUS],
+            since,
+            |_| Some(()),
+            |()| None::<ProjectUid>,
+        )?;
+        let changes = if touched.changes.is_empty() {
+            Vec::new()
+        } else if touched.changes.contains(&Change::Reset) {
+            vec![Change::Reset]
+        } else {
+            vec![lazy::stored_project(self.db)?.map_or(Change::Reset, Change::Kept)]
+        };
+        Ok(ChangeBatch {
+            changes,
+            cursor: touched.cursor,
+        })
     }
 }
