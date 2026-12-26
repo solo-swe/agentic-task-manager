@@ -185,7 +185,7 @@ impl<'de> serde::Deserialize<'de> for JsonObject {
 fn ok_json<T: serde::Serialize + ?Sized>(body: &T, tag: Option<&str>) -> Response {
     send(
         StatusCode::OK,
-        to_json(body).into_bytes(),
+        serde_json::to_vec(body).expect("JSON values always serialize"),
         "application/json",
         tag,
         &[],
