@@ -216,7 +216,8 @@ describe('ListSource', () => {
   it('a search typed is asked once the keys pause, the last text alone; another change is asked at once (ATM-1359)', async () => {
     vi.useFakeTimers();
     try {
-      const loadTally = vi.fn(async () => tally(3));
+      const loadTally = vi.fn<(...asked: unknown[]) => Promise<ReturnType<typeof tally>>>(async () => tally(3));
+      const asked = () => loadTally.mock.calls.map((c) => String(c[3]));
       const source = new ListSource(loadTally, routeOf(3).load);
       const shown = (query: string) => ({ project: 'p1', query: new URLSearchParams(query), withArchive: false });
       await source.show(shown('sprint=S1'), 1);
@@ -226,7 +227,7 @@ describe('ListSource', () => {
       expect(loadTally).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       await Promise.all(typed);
-      expect(loadTally.mock.calls.map((c) => c[3].toString())).toEqual(['sprint=S1&search=sid']);
+      expect(asked()).toEqual(['sprint=S1&search=sid']);
       expect(source.query?.toString()).toBe('sprint=S1&search=sid');
 
       loadTally.mockClear();
@@ -238,7 +239,7 @@ describe('ListSource', () => {
       expect(source.query?.toString()).toBe('sprint=S1&search=sid');
 
       await source.show(shown('sprint=S2&search=sid'), 1);
-      expect(loadTally.mock.calls.map((c) => c[3].toString())).toEqual(['sprint=S2&search=sid']);
+      expect(asked()).toEqual(['sprint=S2&search=sid']);
     } finally {
       vi.useRealTimers();
     }

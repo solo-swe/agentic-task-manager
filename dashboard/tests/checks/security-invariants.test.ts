@@ -67,7 +67,7 @@ describe('security invariants (docs/security-architecture.md)', () => {
     );
     const maintenance = read('crates/atm-cli/src/commands/maintenance.rs');
     expect(read('crates/atm-cli/src/commands/claim.rs')).toContain('let own_binary = std::env::current_exe()');
-    expect(maintenance).toContain('let line = CommandLine::of(&own_program()?, arguments);');
+    expect(maintenance).toContain('let line = CommandLine::of(&own_program()?, arguments)');
     expect(maintenance).toMatch(/fn own_program\(\) -> Result<PathBuf> \{\s*std::env::current_exe\(\)/);
     expect(maintenance).toContain('CommandLine::of(Path::new(opener_on(std::env::consts::OS)), [url])');
     expect(maintenance).toMatch(
