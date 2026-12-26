@@ -351,7 +351,7 @@ fn work_with_you_is_due_in_the_active_sprint_or_when_none_is_active() {
     let meta = |state: &str| {
         let m =
             json!({"sprints": [{"id": "S1", "state": state}, {"id": "S2", "state": "planned"}]});
-        Vocabulary::of_info(&serde_json::from_value(m.clone()).unwrap()).unwrap()
+        Vocabulary::of_record(&serde_json::from_value(json!({ "meta": m })).unwrap()).unwrap()
     };
     let in_s1 = task(json!({"sprint": "s1"}));
     let in_s2 = task(json!({"sprint": "S2"}));

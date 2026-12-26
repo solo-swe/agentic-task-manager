@@ -398,11 +398,11 @@ fn run(project: &mut Project, id: &TaskId, way: Way) -> Result<UndoReport> {
     let task = match command {
         TaskCommand::Edit { edit } => {
             let now = project
-                .store()
-                .get_task(id)?
+                .data()
+                .task(id)?
                 .ok_or_else(|| Error::NotFound(format!("no task {id}")))?;
             if let Some(TaskCommand::Edit { edit: made }) = made
-                && let Some(field) = changed_since(now, made)
+                && let Some(field) = changed_since(&now, made)
             {
                 return Err(Error::Refused(format!(
                     "{id}'s {field} was changed since: its {what} can't be {}",

@@ -7,9 +7,7 @@ use std::collections::HashSet;
 
 use atm_common::archive::{ArchiveMode, archivable_by};
 use atm_common::keys::{keys_format, next_task_number};
-use atm_common::{
-    Error, Instant, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary,
-};
+use atm_common::{Error, Instant, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary};
 use atm_db::ArchiveSupport;
 use atm_db::working::ChangeData;
 use serde::Serialize;
@@ -189,19 +187,21 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
     let before = parse_before(request.before.as_deref())?;
     let now = project.now();
     if request.dry_run {
-        let store = project.store();
-        let archived: Vec<Task> = store.list_archived()?.into_iter().cloned().collect();
-        let mut archive = ProjectRecord::of(atm_common::Project::default(), archived);
+        let data = project.data();
+        let mut archive = ProjectRecord::of(atm_common::Project::default(), data.archived_tasks()?);
+        let record = data
+            .settings()?
+            .with_tasks(data.tasks(&atm_db::Query::new())?);
         let ArchivePlan {
             moving,
             dropped,
             kept,
-        } = plan_archive(store.record()?, &mut archive, request, before, now)?;
+        } = plan_archive(&record, &mut archive, request, before, now)?;
         return Ok(ArchiveReport {
             moved: moving.iter().map(id_of).collect(),
             duplicates_dropped: dropped,
             kept,
-            sizes: store.stored_size(),
+            sizes: data.store().stored_size(),
         });
     }
     let (moved, duplicates_dropped, kept) =

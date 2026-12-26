@@ -43,7 +43,7 @@ fn project_with_archive(tasks: Value, archive: Value, meta: Value) -> Project {
 }
 
 fn document(p: &Project) -> Value {
-    serde_json::to_value(p.store().record().unwrap()).unwrap()
+    serde_json::to_value(crate::test_reads::whole_record(p)).unwrap()
 }
 
 fn refused<T: std::fmt::Debug>(
@@ -217,7 +217,7 @@ fn editing_a_release_leaves_what_isnt_given_and_refuses_an_unknown_one() {
         "served with its state said"
     );
     assert_eq!(
-        serde_json::to_value(p.store().record().unwrap()).unwrap()["meta"]["releases"],
+        serde_json::to_value(crate::test_reads::whole_record(&p)).unwrap()["meta"]["releases"],
         json!([{"id": "1.0", "name": "One"}]),
         "the file is left as it was"
     );

@@ -33,7 +33,7 @@ fn take(project: &mut Project, review: &ReviewModel, by: &Actor) -> Result<Adopt
         let Ok(id) = project.resolve_task(&key.to_string()) else {
             continue;
         };
-        if project.store().get_task(&id)?.is_some() {
+        if project.data().task(&id)?.is_some() {
             crate::changes::add_task_note(project, &id, &note)?;
         }
     }

@@ -80,27 +80,16 @@ impl<'a> ListeningHeartbeat<'a> {
         let due_now = |task: &atm_common::Task| {
             crate::claims::beat_due(task, me, now, from) || ended(task, me, from)
         };
-        let due: Vec<atm_common::TaskId> = match crate::claims::active_tasks(&now_open) {
-            Some(tasks) => tasks
-                .into_iter()
-                .filter(due_now)
-                .filter_map(|t| t.id().cloned())
-                .collect(),
-            None => now_open.store().list_tasks().map_or_else(
-                |_| Vec::new(),
-                |tasks| {
-                    tasks
-                        .into_iter()
-                        .filter(|t| due_now(t))
-                        .filter_map(|t| t.id().cloned())
-                        .collect()
-                },
-            ),
-        };
+        let due: Vec<atm_common::TaskId> = crate::claims::active_tasks(&now_open)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(due_now)
+            .filter_map(|t| t.id().cloned())
+            .collect();
         if !due.is_empty() {
             let _ = crate::changes::change_named(&mut now_open, &due, |work| {
                 for task in work.record.tasks_mut() {
-                    if crate::claims::beat_due(task, me, now, from) || ended(task, me, from) {
+                    if task.id().is_some_and(|id| due.contains(id)) && due_now(task) {
                         task.beat(Heartbeat::new(now, from));
                     }
                 }
@@ -152,13 +141,7 @@ pub fn listens(project: &Project, who: &Actor) -> bool {
             && task.heartbeat().is_some_and(|beat| beat.listening_at(now))
     };
     watches(project).any_lease_holds(&watch_key(project, who), Instant::real_now())
-        || match crate::claims::active_tasks(project) {
-            Some(tasks) => tasks.iter().any(listening),
-            None => project
-                .store()
-                .list_tasks()
-                .is_ok_and(|tasks| tasks.into_iter().any(listening)),
-        }
+        || crate::claims::active_tasks(project).is_ok_and(|tasks| tasks.iter().any(listening))
 }
 
 pub(super) fn answered_by(review: &ReviewModel, mine: &HashSet<TaskHandle>, me: &Actor) -> bool {

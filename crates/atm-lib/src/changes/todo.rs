@@ -15,10 +15,11 @@ use crate::tasks::show_tasks;
 pub fn todo_command(project: &Project, task_id: &TaskId, failing: bool) -> Result<Command> {
     let copies = crate::worktrees::shown_copies(project);
     let copy = copies.iter().find(|c| c.view.id() == Some(task_id));
-    let working = project.store().read_tasks(std::slice::from_ref(task_id))?;
-    let mut kind = match (copy, working.first()) {
+    let data = project.data();
+    let working = data.task(task_id)?;
+    let mut kind = match (copy, working.as_ref()) {
         (Some(copy), _) => copy.view.derived.kind,
-        (None, Some(task)) => task.kind(project.store().vocabulary()?),
+        (None, Some(task)) => task.kind(&data.vocabulary()?),
         (None, None) => {
             show_tasks(project, std::slice::from_ref(task_id))?;
             Some(Kind::Done)
@@ -36,7 +37,7 @@ pub fn todo_command(project: &Project, task_id: &TaskId, failing: bool) -> Resul
         if store.claim(task_id).is_some() {
             kind = Some(Kind::Active);
         } else if let Some(record) = record.filter(|r| r.worktree() != here.as_ref()) {
-            let vocab = project.store().vocabulary()?;
+            let vocab = data.vocabulary()?;
             kind = record.status().and_then(|s| vocab.kind_of_status(s));
         }
     }

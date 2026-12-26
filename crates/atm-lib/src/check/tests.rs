@@ -352,9 +352,16 @@ fn an_inbox_atm_cant_read_is_an_error() {
         &format!("{}/tasks.json", atm_common::TASK_DIR),
         r#"{"meta": {"statuses": [{"id": "todo", "kind": "todo"}]}, "tasks": []}"#,
     );
-    let tasks = errors("not JSON");
-    assert_eq!(tasks.len(), 1, "{tasks:?}");
-    assert!(tasks[0].contains("'active'"), "{tasks:?}");
+    let unread = errors("not JSON");
+    assert_eq!(unread.len(), 1, "{unread:?}");
+    assert!(
+        unread[0].contains("inbox.json"),
+        "no task data is read until the inbox can be: {unread:?}"
+    );
+    assert_eq!(
+        errors(r#"{"meta": {"collection": "inbox"}, "tasks": []}"#),
+        ["meta.statuses needs at least one status of the kind 'active'"]
+    );
 }
 
 #[test]

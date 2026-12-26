@@ -309,7 +309,7 @@ fn a_projects_tasks_are_atm_libs_for_the_filters_and_a_reload_nothing_until_they
         )
     );
     let mut project = atm.open("p1");
-    let before = project.store().record().expect("its tasks").clone();
+    let before = atm_lib::test_reads::whole_record(&project);
     let mut after = before.clone();
     after.tasks_mut().pop();
     project

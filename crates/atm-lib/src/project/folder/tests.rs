@@ -43,7 +43,7 @@ fn a_malformed_task_file_is_read_as_far_as_it_can_be() {
     )
     .unwrap();
     let project = open(&dir, dir.path()).unwrap();
-    assert_eq!(project.store().list_tasks().unwrap().len(), 0);
+    assert_eq!(crate::test_reads::working_tasks(&project).len(), 0);
 }
 
 #[test]

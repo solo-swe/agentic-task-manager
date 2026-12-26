@@ -9,6 +9,7 @@ pub use rename::{RenamedComponent, rename_component};
 use atm_common::quote::quoted;
 use atm_common::{Component, ComponentId, Error, Label, Result, ReviewMode, Vocabulary};
 use atm_db::working::ChangeData;
+use atm_db::{Field, FieldValue, Query, TaskPlace};
 use serde::Serialize;
 
 use crate::project::Project;
@@ -76,21 +77,23 @@ pub struct ListedComponent {
 /// # Errors
 /// A task file that can't be read.
 pub fn list_components(project: &Project) -> Result<Vec<ListedComponent>> {
-    let store = project.store();
-    let mut tasks = store.list_tasks()?;
-    tasks.extend(store.list_archived()?);
-    Ok(store
-        .vocabulary()?
+    let data = project.data();
+    data.vocabulary()?
         .components
         .iter()
-        .map(|c| ListedComponent {
-            component: ComponentDetails::of(c.clone()),
-            tasks: tasks
-                .iter()
-                .filter(|t| t.components().any(|own| c.id() == own))
-                .count(),
+        .map(|c| {
+            let holding = Query::new()
+                .in_places(&[TaskPlace::Working, TaskPlace::Archive])
+                .eq(
+                    Field::named("components"),
+                    FieldValue::Text(c.id().as_str().to_owned()),
+                );
+            Ok(ListedComponent {
+                component: ComponentDetails::of(c.clone()),
+                tasks: data.tasks(&holding)?.len(),
+            })
         })
-        .collect())
+        .collect()
 }
 
 fn check_globs(globs: &[String]) -> Result<()> {

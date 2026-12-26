@@ -48,13 +48,13 @@ fn a_type_renamed_is_followed_by_the_tasks_of_both_files_and_the_defaults_are_wr
     );
     let types = meta(&p)["types"].as_array().unwrap().clone();
     assert!(types.contains(&json!({"id": "bug", "label": "Bug"})));
-    let stored = |task: Option<&atm_common::Task>| task.unwrap().task_type().cloned();
+    let stored = |task: Option<atm_common::Task>| task.unwrap().task_type().cloned();
     assert_eq!(
         stored(p.store().get_task(&tid("T-1")).unwrap()).unwrap(),
         "bug"
     );
     assert_eq!(
-        stored(p.store().get_archived_task(&tid("T-0")).unwrap()).unwrap(),
+        stored(p.store().get_archived_task(&tid("T-0")).unwrap().cloned()).unwrap(),
         "bug"
     );
 }

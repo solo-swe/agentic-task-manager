@@ -142,13 +142,13 @@ fn review_tasks(
         .filter_map(|handle| match handle {
             TaskHandle::Key(key) => Some(key),
             TaskHandle::Id(id) => {
-                let store = project.store();
-                let task = store
-                    .get_task(&id)
+                let data = project.data();
+                let task = data
+                    .task(&id)
                     .ok()
                     .flatten()
-                    .or_else(|| store.get_archived_task(&id).ok().flatten())?;
-                key_of(settings.as_ref(), task)
+                    .or_else(|| data.archived_task(&id).ok().flatten())?;
+                key_of(settings.as_ref(), &task)
             }
         })
         .collect()
@@ -180,12 +180,11 @@ pub(crate) fn commit_owners(project: &Project) -> CommitOwners {
 }
 
 fn recorded_owners(project: &Project) -> CommitOwners {
-    let store = project.store();
     let settings = project.settings().ok();
     let mut owners = CommitOwners::default();
-    let tasks = store.list_tasks().unwrap_or_default();
-    let archived = store.list_archived().unwrap_or_default();
-    for task in tasks.iter().chain(&archived) {
+    let every_place =
+        atm_db::Query::new().in_places(&[atm_db::TaskPlace::Working, atm_db::TaskPlace::Archive]);
+    for task in &project.data().tasks(&every_place).unwrap_or_default() {
         let Some(key) = key_of(settings.as_ref(), task) else {
             continue;
         };

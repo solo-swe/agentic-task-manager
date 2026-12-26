@@ -468,10 +468,10 @@ pub fn timeline(
     bucket: Option<Bucket>,
     now: Instant,
 ) -> Result<Timeline> {
-    let store = project.store();
-    let vocabulary = store.vocabulary()?;
-    let working = store.list_tasks()?;
-    let archive = store.list_archived()?;
+    let data = project.data();
+    let vocabulary = &data.vocabulary()?;
+    let working = data.tasks(&atm_db::Query::new())?;
+    let archive = data.archived_tasks()?;
     let inbox: Vec<InboxItem> = crate::inbox::every_item(project)?;
     let key = crate::inbox::key_of(project)?;
     let reviews = crate::reviews::store(project)
@@ -492,8 +492,8 @@ pub fn timeline(
     let sources = Sources {
         tasks: working
             .iter()
-            .map(|t| (*t, false))
-            .chain(archive.iter().map(|t| (*t, true)))
+            .map(|t| (t, false))
+            .chain(archive.iter().map(|t| (t, true)))
             .collect(),
         sprints: vocabulary.sprints.clone(),
         releases: vocabulary.releases.clone(),

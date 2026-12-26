@@ -1,3 +1,4 @@
+mod collection_data;
 mod folder;
 mod references;
 mod runtime;
@@ -10,22 +11,22 @@ use atm_common::{
     Actor, Clock, Collection, Environment, Error, Instant, PathText, Processes, ProjectAddress,
     ProjectConfig, Result,
 };
-use atm_db::{ChangeSet, LocalRecord, SharedStore, Store, StoreRegistry, StoreStamp, StoreView};
+use atm_db::{ChangeSet, LocalRecord, Store, StoreRegistry, StoreStamp, StoreView, TaskStore};
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
 
+pub use collection_data::CollectionData;
 pub use runtime::{ListedWorkspace, ProjectRuntime};
 
 const NO_OTHER_COLLECTION: &str =
     "a copy of the project on another working copy's tasks has no other collection";
 
 pub(crate) struct ProjectParts {
-    /// The view of its task store's items of the collection it works on (ADR-020): the `tasks` collection's when it is
-    /// built.
-    pub store: StoreView,
-    /// The view of the same store's items of the other collection: the `inbox`, what a person noted for later, when it
-    /// is built. None for a copy of the project on another working copy's tasks, which are all it is read for.
-    pub other: Option<StoreView>,
+    /// Its task store: every collection's items (ADR-020).
+    pub store: TaskStore,
+    /// The collection it can switch to from the one it works on: the `inbox`, what a person noted for later, when it is
+    /// built. None for a copy of the project on another working copy's tasks, which are all it is read for.
+    pub other: Option<Collection>,
     /// What stays on the machine (ADR-017 §4, ATM-1079): the clone's working copies and the claims taken in them,
     /// shared with a copy of the project on another working copy's tasks.
     pub local: Arc<dyn LocalRecord>,
@@ -35,7 +36,7 @@ pub(crate) struct ProjectParts {
     pub reviews: Arc<Mutex<dyn ReviewStore + Send>>,
 }
 
-fn open_store(config: &ProjectConfig, stores: &StoreRegistry) -> Result<Box<dyn Store>> {
+fn open_store(config: &ProjectConfig, stores: &StoreRegistry) -> Result<TaskStore> {
     stores
         .open_store(crate::stores::store_key(config), config)
         .map_err(|e| match (&e, config.root()) {
@@ -44,14 +45,6 @@ fn open_store(config: &ProjectConfig, stores: &StoreRegistry) -> Result<Box<dyn 
             }
             _ => e,
         })
-}
-
-pub(crate) fn collection_views(store: Box<dyn Store>) -> (StoreView, StoreView) {
-    let shared = SharedStore::new(store);
-    (
-        shared.filtered_view(Collection::Tasks),
-        shared.filtered_view(Collection::Inbox),
-    )
 }
 
 /// A project, as atm-lib works on it: everything goes through its store; changes are recorded as its actor's, at its
@@ -95,10 +88,9 @@ impl Project {
         runtime: Arc<dyn ProjectRuntime>,
         address: Option<ProjectAddress>,
     ) -> Result<Self> {
-        let (tasks, inbox) = collection_views(open_store(&config, runtime.stores())?);
         let parts = ProjectParts {
-            store: tasks,
-            other: Some(inbox),
+            store: open_store(&config, runtime.stores())?,
+            other: Some(Collection::Inbox),
             local: runtime.stores().open_local_record(&config)?,
             vcs: Some(atm_vcs::open(&config, runtime.git().clone())?),
             reviews: atm_review::open::open(
@@ -111,15 +103,17 @@ impl Project {
     }
 
     #[must_use]
-    pub(crate) fn on_store(&self, store: Box<dyn Store>) -> Self {
+    pub(crate) fn on_store(&self, store: TaskStore) -> Self {
         let parts = ProjectParts {
-            store: SharedStore::new(store).filtered_view(self.collection),
+            store,
             other: None,
             local: Arc::clone(&self.parts.local),
             vcs: None,
             reviews: Arc::clone(&self.parts.reviews),
         };
-        Self::of_parts(parts, self.config.clone(), self.shared_runtime(), None)
+        let mut copy = Self::of_parts(parts, self.config.clone(), self.shared_runtime(), None);
+        copy.collection = self.collection;
+        copy
     }
 
     /// The atm it runs in.
@@ -186,10 +180,7 @@ impl Project {
     #[must_use]
     pub fn with_actor(mut self, actor: Option<Actor>) -> Self {
         if let Some(actor) = &actor {
-            self.parts.store.write_as(actor);
-            if let Some(other) = self.parts.other.as_mut() {
-                other.write_as(actor);
-            }
+            self.parts.store.store_mut().write_as(actor);
             self.parts
                 .reviews
                 .lock()
@@ -220,10 +211,32 @@ impl Project {
             .unwrap_or_else(|| Actor::User("someone".into()))
     }
 
-    /// Its store, on the collection it works on: its tasks, unless it was opened [on another](Self::on_collection).
+    /// Its store, whatever the collection: for what is the same in every collection (its stamp, its working copy, its
+    /// sync). What a collection holds is read through [`Project::data`].
     #[must_use]
     pub fn store(&self) -> &dyn Store {
-        &self.parts.store
+        self.parts.store.store()
+    }
+
+    /// Its data on the collection it works on: its tasks, unless it was opened [on another](Self::on_collection).
+    #[must_use]
+    pub fn data(&self) -> CollectionData<'_> {
+        CollectionData::new(&self.parts.store, self.collection)
+    }
+
+    /// Every task of every collection `query` matches, page after page: for what reads the store whole (`atm doctor`, a
+    /// conversion).
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn stored_tasks(&self, query: &atm_db::Query) -> Result<Vec<atm_common::Task>> {
+        crate::pages::every(&self.parts.store.task_dao()?, query)
+    }
+
+    /// Its tasks on the collection it works on, read, written and listed on their own.
+    #[must_use]
+    pub fn view(&self) -> StoreView<'_> {
+        self.data().view()
     }
 
     /// The collection it works on (ADR-019): what [`Project::store`] and [`Project::change`] read and write.
@@ -260,35 +273,30 @@ impl Project {
         done
     }
 
-    /// The store of `collection`: its own, or its other collection's.
+    /// Its data on `collection`: its own, or its other collection's.
     ///
     /// # Errors
     /// As [`Project::on_collection`].
-    pub fn collection_store(&self, collection: Collection) -> Result<&dyn Store> {
-        if collection == self.collection {
-            return Ok(self.store());
+    pub fn collection_data(&self, collection: Collection) -> Result<CollectionData<'_>> {
+        if collection == self.collection || self.parts.other == Some(collection) {
+            return Ok(CollectionData::new(&self.parts.store, collection));
         }
-        self.parts
-            .other
-            .as_ref()
-            .map(|view| view as &dyn Store)
-            .ok_or_else(|| Error::Refused(NO_OTHER_COLLECTION.into()))
+        Err(Error::Refused(NO_OTHER_COLLECTION.into()))
     }
 
     fn switch_to(&mut self, collection: Collection) -> Result<()> {
         if collection == self.collection {
             return Ok(());
         }
-        let Some(other) = self.parts.other.as_mut() else {
+        if self.parts.other != Some(collection) {
             return Err(Error::Refused(NO_OTHER_COLLECTION.into()));
-        };
-        std::mem::swap(&mut self.parts.store, other);
+        }
+        self.parts.other = Some(self.collection);
         self.collection = collection;
         Ok(())
     }
 
-    /// Settle the clash `clash` with `value` (none: unset the field) in its store, as its actor; its other collection's
-    /// view reads the store again.
+    /// Settle the clash `clash` with `value` (none: unset the field) in its store, as its actor.
     ///
     /// # Errors
     /// As the store's `settle`.
@@ -297,16 +305,12 @@ impl Project {
         clash: &atm_common::clash::ClashId,
         value: Option<&atm_common::clash::ClashValue>,
     ) -> Result<()> {
-        let settled = self.parts.store.settle(clash, value);
-        if let Some(other) = self.parts.other.as_mut() {
-            other.refresh();
-        }
-        settled
+        self.parts.store.store_mut().settle(clash, value)
     }
 
     /// Its store, to change.
     pub fn store_mut(&mut self) -> &mut dyn Store {
-        &mut self.parts.store
+        self.parts.store.store_mut()
     }
 
     /// Its local record (ATM-1079): the clone's working copies, and who works on what in them.
@@ -321,7 +325,7 @@ impl Project {
     pub fn stamp(&self) -> StoreStamp {
         StoreStamp {
             claims: self.parts.local.revision(),
-            ..self.parts.store.stamp()
+            ..self.store().stamp()
         }
     }
 
@@ -330,7 +334,7 @@ impl Project {
     /// # Errors
     /// When either can't be watched.
     pub fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
-        let tasks = self.parts.store.subscribe(Arc::clone(&on_change))?;
+        let tasks = self.store().subscribe(Arc::clone(&on_change))?;
         let local = self.parts.local.subscribe(on_change)?;
         Ok(Subscription::merged(vec![tasks, local]))
     }
@@ -350,7 +354,7 @@ impl Project {
         let local = Arc::clone(&self.parts.local);
         let mut out = None;
         let mut held = None;
-        self.parts.store.write_changes(&mut || {
+        self.parts.store.store_mut().write_changes(&mut || {
             let mut record = local.hold()?;
             let (changes, value) = rule(&mut record.record)?;
             out = Some(value);
@@ -358,9 +362,6 @@ impl Project {
             Ok(changes)
         })?;
         held.map_or(Ok(()), |record| local.write(record))?;
-        if let Some(other) = self.parts.other.as_mut() {
-            other.refresh();
-        }
         let skipped = "the task data wasn't changed: the store didn't run the change";
         out.ok_or_else(|| Error::failed(skipped))
     }
@@ -401,14 +402,11 @@ impl Project {
         mut rule: impl FnMut() -> Result<(ChangeSet, T)>,
     ) -> Result<T> {
         let mut out = None;
-        self.parts.store.write_changes(&mut || {
+        self.parts.store.store_mut().write_changes(&mut || {
             let (changes, value) = rule()?;
             out = Some(value);
             Ok(changes)
         })?;
-        if let Some(other) = self.parts.other.as_mut() {
-            other.refresh();
-        }
         let skipped = "the task data wasn't changed: the store didn't run the change";
         out.ok_or_else(|| Error::failed(skipped))
     }

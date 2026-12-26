@@ -292,11 +292,7 @@ fn init(
     let new = match meta_file.filter(|m| !m.is_empty()) {
         Some(meta_file) => {
             let text = crate::option_file::read_option_file(cwd, "meta-file", meta_file)?;
-            let object = text.trim_start().starts_with('{');
-            let Some(new) = serde_json::from_str::<atm_common::Project>(&text)
-                .ok()
-                .filter(|_| object)
-            else {
+            let Ok(new) = atm_common::ProjectRecord::of_setup_text(&text) else {
                 return Err(Error::Invalid(format!(
                     "{meta_file} must hold a JSON object: the meta keys to set"
                 )));

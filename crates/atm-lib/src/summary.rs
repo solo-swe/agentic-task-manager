@@ -440,10 +440,10 @@ fn project_stats(
     tasks: &[&Task],
     current: Instant,
 ) -> CardStats {
-    let archived = project.store().list_archived().unwrap_or_default();
+    let archived = project.data().archived_tasks().unwrap_or_default();
     let ids: Vec<Option<&TaskId>> = tasks.iter().map(|t| t.id()).collect();
     let mut every: Vec<&Task> = tasks.to_vec();
-    every.extend(archived.into_iter().filter(|t| !ids.contains(&t.id())));
+    every.extend(archived.iter().filter(|t| !ids.contains(&t.id())));
     let mut created: Vec<Instant> = every.iter().filter_map(|t| t.created_at()).collect();
     if created.is_empty() {
         created.extend(record.created_at());
@@ -467,11 +467,12 @@ fn day_of(at: Instant) -> i64 {
 /// Task data that can't be read.
 #[allow(clippy::too_many_lines, reason = "one block per part of the summary")]
 pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
-    let store = project.store();
-    let record = store.record()?;
-    let vocab = store.vocabulary()?;
-    let tasks = store.list_tasks()?;
-    let archived = |id: &TaskId| crate::query::archived_task(store, id);
+    let data = project.data();
+    let vocab = &data.vocabulary()?;
+    let held = data.tasks(&atm_db::Query::new())?;
+    let tasks: Vec<&Task> = held.iter().collect();
+    let record = &data.settings()?.with_tasks(held.clone());
+    let archived = |id: &TaskId| crate::query::archived_task(&data, id);
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
     let kinds: Vec<Option<Kind>> = tasks.iter().map(|t| t.kind(vocab)).collect();
@@ -515,14 +516,9 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         .collect();
     let label = |reference: &TaskReference| match reference {
         TaskReference::Task(id) => {
-            let own = by_id(Some(id)).cloned().or_else(|| {
-                store
-                    .get_archived_task(id)
-                    .ok()
-                    .flatten()
-                    .filter(|t| !t.is_empty())
-                    .cloned()
-            });
+            let own = by_id(Some(id))
+                .cloned()
+                .or_else(|| crate::query::archived_task(&data, id).ok().flatten());
             own.map_or_else(|| id.to_string(), |t| label_of(&with_key(record, &t)))
         }
         TaskReference::Foreign(other) => {
@@ -543,7 +539,8 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         label: &label,
         review: &review,
     };
-    let here = store
+    let here = data
+        .store()
         .working_copy()
         .and_then(|folder| atm_common::WorktreePath::of(folder).ok());
     let live_claims = claims.live(current);

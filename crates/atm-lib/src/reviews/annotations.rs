@@ -275,7 +275,7 @@ impl CodeIndexes {
 
 fn task_name(project: &Project, key: &TaskKey) -> Option<String> {
     let id = project.resolve_task(&key.to_string()).ok()?;
-    let task = project.store().get_task(&id).ok()??;
+    let task = project.data().task(&id).ok()??;
     task.name().map(str::to_owned)
 }
 

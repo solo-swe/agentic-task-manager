@@ -24,11 +24,13 @@ pub(super) fn work_of(project: &Project, me: &Actor) -> Work {
         others: Vec::new(),
         uncommitted: Vec::new(),
     };
-    let vocab = project.store().vocabulary().ok();
+    let data = project.data();
+    let vocab = data.vocabulary().ok();
+    let vocab = vocab.as_ref();
     let vcs = reviews::vcs(project).ok();
     let mut known = watches(project).commit_files(project.root());
     let mut learned = false;
-    for task in project.store().list_tasks().unwrap_or_default() {
+    for task in &data.tasks(&atm_db::Query::new()).unwrap_or_default() {
         let started = task.started_by() == Some(me);
         let Some(key) = reviews::handle_of(project, task) else {
             continue;

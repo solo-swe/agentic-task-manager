@@ -53,7 +53,7 @@ fn doctor_names_a_decided_review_whose_task_still_waits_and_the_command_that_rec
     let mut project = keyed(&dir.0, "claude:1");
     let header = open_review(&mut project, &["ATM-12", "ATM-11"]);
     crate::fixtures::change_review(&project, &header, |data| data.status = Status::Approved);
-    let document = project.store().record().unwrap().clone();
+    let document = crate::fixtures::whole_record(&project);
     let (errors, warnings) = atm_lib::reviews::check(&project, &document);
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(
@@ -74,7 +74,7 @@ fn doctor_names_a_decided_review_whose_task_still_waits_and_the_command_that_rec
         )
         .unwrap();
     }
-    let document = hakan.store().record().unwrap().clone();
+    let document = crate::fixtures::whole_record(&hakan);
     assert_eq!(
         atm_lib::reviews::check(&hakan, &document),
         (Vec::new(), Vec::new())

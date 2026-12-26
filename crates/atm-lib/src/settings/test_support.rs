@@ -59,5 +59,5 @@ fn in_time(store: MemoryStore) -> Project {
 }
 
 pub(super) fn meta(p: &Project) -> Value {
-    serde_json::to_value(p.store().record().unwrap()).unwrap()["meta"].clone()
+    serde_json::to_value(crate::test_reads::whole_record(p)).unwrap()["meta"].clone()
 }

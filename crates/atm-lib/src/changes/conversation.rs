@@ -58,7 +58,7 @@ fn change_conversation<T>(
 ) -> Result<(Task, T)> {
     let actor = project.actor().cloned();
     let stamp = project.now();
-    let collection = project.store().vocabulary()?.collection;
+    let collection = project.data().vocabulary()?.collection;
     collection.require_person(
         collection.policy().comment,
         actor.as_ref(),

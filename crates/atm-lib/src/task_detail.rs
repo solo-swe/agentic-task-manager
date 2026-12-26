@@ -9,7 +9,7 @@ use crate::query::{Filters, TaskView, task_views};
 /// A reference that names no task of the project (`NotFound`, saying why); task data that can't be read.
 pub fn task_detail(project: &Project, reference: &str) -> Result<TaskView> {
     let id = project.resolve_task(reference)?;
-    let archived = project.store().get_task(&id)?.is_none();
+    let archived = project.data().task(&id)?.is_none();
     let filters = Filters {
         only: vec![id],
         archived,

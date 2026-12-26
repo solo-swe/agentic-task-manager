@@ -1,55 +1,40 @@
 use atm_common::task_page::ListCount;
 use atm_common::{Error, Result, Task, TaskId};
 
-use super::JsonGitStore;
-use super::paths::Paths;
+use super::files::last_with_id;
+use super::task_files::TaskFiles;
 use crate::change_set::{ChangeSet, TaskPlace};
 use crate::interface::Dao;
 use crate::listing::{page_of, task_value};
 use crate::record_query::{Page, Query};
 
-pub struct JsonGitTaskDao {
-    store: JsonGitStore,
+pub struct JsonGitTaskDao<'a> {
+    files: &'a TaskFiles,
 }
 
-impl JsonGitTaskDao {
+impl<'a> JsonGitTaskDao<'a> {
     #[must_use]
-    pub fn new(paths: Paths) -> Self {
-        Self {
-            store: JsonGitStore::new(paths),
-        }
-    }
-
-    fn tasks(&self) -> Result<Vec<&Task>> {
-        Ok(self.store.loaded()?.tasks().collect())
-    }
-
-    fn tasks_in(&self, query: &Query) -> Result<Vec<&Task>> {
-        let mut held = Vec::new();
-        if query.asks_place(TaskPlace::Working) {
-            held.extend(self.tasks()?);
-        }
-        if query.asks_place(TaskPlace::Archive) {
-            held.extend(self.store.archive()?);
-        }
-        Ok(held)
+    pub fn new(files: &'a TaskFiles) -> Self {
+        Self { files }
     }
 
     fn held(&self, id: &TaskId) -> Result<Task> {
-        self.tasks()?
-            .into_iter()
+        self.files
+            .snapshot()?
+            .file
+            .tasks()
             .find(|t| t.id() == Some(id))
             .cloned()
             .ok_or_else(|| Error::NotFound(format!("no working task {id}")))
     }
 
-    fn written(&mut self, changes: ChangeSet, id: &TaskId) -> Result<Task> {
-        self.store.write_change_set(changes)?;
+    fn written(&self, changes: ChangeSet, id: &TaskId) -> Result<Task> {
+        self.files.write_change_set(changes)?;
         self.held(id)
     }
 }
 
-impl Dao<Task> for JsonGitTaskDao {
+impl Dao<Task> for JsonGitTaskDao<'_> {
     type Id = TaskId;
     type Position = ListCount;
 
@@ -66,11 +51,11 @@ impl Dao<Task> for JsonGitTaskDao {
     }
 
     fn read(&self, id: &TaskId) -> Result<Option<Task>> {
-        let working = self.tasks()?.into_iter().find(|t| t.id() == Some(id));
-        match working {
-            Some(task) => Ok(Some(task.clone())),
-            None => Ok(super::files::last_with_id(self.store.archive()?, id).cloned()),
+        let snapshot = self.files.snapshot()?;
+        if let Some(task) = snapshot.file.tasks().find(|t| t.id() == Some(id)) {
+            return Ok(Some(task.clone()));
         }
+        Ok(last_with_id(&self.files.archive()?, id).cloned())
     }
 
     fn update(&mut self, record: &Task) -> Result<Task> {
@@ -86,12 +71,23 @@ impl Dao<Task> for JsonGitTaskDao {
     fn delete(&mut self, id: &TaskId) -> Result<()> {
         let mut changes = ChangeSet::default();
         changes.remove(TaskPlace::Working, self.held(id)?, None);
-        self.store.write_change_set(changes)
+        self.files.write_change_set(changes)
     }
 
     fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<Task, ListCount>> {
+        let snapshot = self.files.snapshot()?;
+        let archive = if query.asks_place(TaskPlace::Archive) {
+            Some(self.files.archive()?)
+        } else {
+            None
+        };
+        let working = snapshot
+            .file
+            .tasks()
+            .filter(|_| query.asks_place(TaskPlace::Working));
+        let archived = archive.iter().flat_map(|archive| archive.iter());
         Ok(page_of(
-            self.tasks_in(query)?,
+            working.chain(archived),
             task_value,
             &query.without_place(),
             after,

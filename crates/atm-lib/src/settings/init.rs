@@ -29,9 +29,13 @@ fn changed_by(key: &str) -> &'static str {
 ///
 /// # Errors
 /// Vocabularies that can't work, a key an existing project's file may not change, a store error.
-pub fn init_meta(project: &mut Project, new: &atm_common::Project) -> Result<(bool, Vec<String>)> {
-    let given = new.clone().without_id();
-    let mut keys: Vec<String> = given.names().map(String::from).collect();
+pub fn init_meta(project: &mut Project, new: &ProjectRecord) -> Result<(bool, Vec<String>)> {
+    let given = without_id(new);
+    let mut keys: Vec<String> = given
+        .setting_names()
+        .into_iter()
+        .map(String::from)
+        .collect();
     keys.sort();
     if !project.store().exists() {
         let record = ProjectRecord::new_project(&given, project.now());
@@ -42,7 +46,7 @@ pub fn init_meta(project: &mut Project, new: &atm_common::Project) -> Result<(bo
     let fixed = project.store().status_ids();
     let mut set = crate::changes::change_named(project, &[], |work: &mut ChangeData| {
         if let atm_db::StatusIdSupport::Fixed(why) = fixed {
-            let gone = left_out_statuses(work.record.info(), &given);
+            let gone = left_out_statuses(work.record.info(), given.info());
             if !gone.is_empty() {
                 return Err(Error::Invalid(format!(
                     "meta.statuses leaves out {}: {why}",
@@ -68,6 +72,12 @@ pub fn init_meta(project: &mut Project, new: &atm_common::Project) -> Result<(bo
     })?;
     set.sort();
     Ok((false, set))
+}
+
+fn without_id(given: &ProjectRecord) -> ProjectRecord {
+    let mut given = given.clone();
+    given.set_info(given.info().clone().without_id());
+    given
 }
 
 fn left_out_statuses(held: &atm_common::Project, given: &atm_common::Project) -> Vec<String> {
@@ -154,9 +164,14 @@ pub struct ProjectSetupPlan {
     pub store: crate::maintenance::StoreSetup,
 }
 
-fn with_new_project_review(runtime: &AtmRuntime, exists: bool, meta: &atm_common::Project) -> atm_common::Project {
+fn with_new_project_review(
+    runtime: &AtmRuntime,
+    exists: bool,
+    meta: &ProjectRecord,
+) -> ProjectRecord {
+    let mut meta = meta.clone();
     if exists {
-        return meta.clone();
+        return meta;
     }
     let mode = runtime
         .customization_store()
@@ -164,7 +179,8 @@ fn with_new_project_review(runtime: &AtmRuntime, exists: bool, meta: &atm_common
         .0
         .customization()
         .new_project_review();
-    meta.clone().with_review_unless_named(mode.name())
+    meta.set_info(meta.info().clone().with_review_unless_named(mode.name()));
+    meta
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,20 +216,20 @@ fn setup_without_files(
 pub fn plan_project_setup(
     runtime: &AtmRuntime,
     cwd: &Path,
-    meta: Option<&atm_common::Project>,
+    meta: Option<&ProjectRecord>,
 ) -> Result<ProjectSetupPlan> {
     let address = ProjectAddress::of_folder(cwd);
     let project = runtime.open_project(&address)?;
     let exists = project.store().exists();
     let meta = meta.map(|new| {
-        let new = with_new_project_review(runtime, exists, new).without_id();
-        let mut keys: Vec<String> = new.names().map(String::from).collect();
+        let new = without_id(&with_new_project_review(runtime, exists, new));
+        let mut keys: Vec<String> = new.setting_names().into_iter().map(String::from).collect();
         keys.sort();
         (!exists, keys)
     });
     let will_exist = exists || meta.is_some();
     let record = if exists {
-        Some(project.store().record()?)
+        Some(project.store().settings_record()?)
     } else {
         None
     };
@@ -254,7 +270,7 @@ pub fn plan_project_setup(
 pub fn set_up_project(
     runtime: &AtmRuntime,
     cwd: &Path,
-    meta: Option<&atm_common::Project>,
+    meta: Option<&ProjectRecord>,
 ) -> Result<ProjectSetup> {
     let address = ProjectAddress::of_folder(cwd);
     let mut project = runtime.open_project(&address)?;

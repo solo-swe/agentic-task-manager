@@ -11,6 +11,7 @@ use atm_common::{
     ProjectReference, ProjectUid, Result, Revision, StatusId, Task, TaskId, TaskKey, TaskReference,
     Vocabulary, WorkspaceId,
 };
+use atm_db::{Query, TaskPlace};
 use serde::Serialize;
 
 use crate::project::{Project, ProjectRuntime};
@@ -244,16 +245,16 @@ fn data_stamp(project: &Project) -> TaskDataStamp {
 
 fn read(project: &Project) -> Option<Snapshot> {
     static GENERATION: AtomicU64 = AtomicU64::new(0);
-    let store = project.store();
-    let record = store.record().ok()?.clone();
+    let data = project.data();
+    let record = data
+        .settings()
+        .ok()?
+        .with_tasks(data.tasks(&Query::new()).ok()?);
     let meta_id = record.project_id().cloned();
     Some(Snapshot {
         meta_id,
-        archive: store
-            .list_archived()
-            .map(|a| a.into_iter().cloned().collect())
-            .unwrap_or_default(),
-        vocabulary: store.vocabulary().ok().cloned(),
+        archive: data.archived_tasks().unwrap_or_default(),
+        vocabulary: data.vocabulary().ok(),
         record,
         generation: GENERATION.fetch_add(1, Ordering::Relaxed),
     })
@@ -354,7 +355,7 @@ fn listed_others(project: &Project) -> Vec<OtherProject> {
             let Ok(other) = runtime.open_project(&address) else {
                 continue;
             };
-            let Ok(record) = other.store().record() else {
+            let Ok(record) = other.store().settings_record() else {
                 continue;
             };
             let key = record.key().cloned();
@@ -450,10 +451,10 @@ pub fn label(runtime: &dyn ProjectRuntime, reference: &ForeignReference) -> Opti
 #[must_use]
 pub fn referenced(project: &Project) -> Vec<ProjectUid> {
     let mut ids: Vec<ProjectUid> = project
-        .store()
-        .list_tasks()
+        .data()
+        .tasks(&Query::new())
         .unwrap_or_default()
-        .into_iter()
+        .iter()
         .flat_map(Task::dependencies)
         .filter_map(TaskReference::foreign)
         .map(|r| r.project().clone())
@@ -479,20 +480,8 @@ pub fn named_by(project: &Project) -> Vec<ProjectUid> {
     {
         return ids.clone();
     }
-    let store = project.store();
-    let tasks: Vec<Task> = store
-        .list_tasks()
-        .unwrap_or_default()
-        .into_iter()
-        .cloned()
-        .chain(
-            store
-                .list_archived()
-                .unwrap_or_default()
-                .into_iter()
-                .cloned(),
-        )
-        .collect();
+    let every_place = Query::new().in_places(&[TaskPlace::Working, TaskPlace::Archive]);
+    let tasks = project.data().tasks(&every_place).unwrap_or_default();
     let mut ids: Vec<ProjectUid> = tasks
         .iter()
         .flat_map(|t| t.dependencies().chain(t.related()).chain(t.duplicate_of()))

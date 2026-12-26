@@ -82,16 +82,18 @@ fn active_sprint(vocab: &Vocabulary, tasks: &[&Task]) -> Option<SprintStatus> {
 /// An unknown sprint or release in the scope (exit code 2); task data that can't be read.
 #[allow(clippy::too_many_lines, reason = "one block per part of the report")]
 pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport> {
-    let store = project.store();
-    let vocab = store.vocabulary()?;
-    let record = store.record()?;
-    let all = store.list_tasks()?;
+    let data = project.data();
+    let store = data.store();
+    let vocab = &data.vocabulary()?;
+    let held = data.tasks(&atm_db::Query::new())?;
+    let all: Vec<&Task> = held.iter().collect();
+    let record = &data.settings()?.with_tasks(held.clone());
     let claims = project.local_record().read();
     let atm_db::StoredSize {
         working: file_bytes,
         archive: archive_bytes,
     } = store.stored_size();
-    let archived = |id: &TaskId| crate::query::archived_task(store, id);
+    let archived = |id: &TaskId| crate::query::archived_task(&data, id);
     let runtime = project.runtime();
     let foreign = |other: &atm_common::ForeignReference| crate::foreign::status(runtime, other);
     let in_scope = FilterGroups::new(
@@ -275,7 +277,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
             .take(3)
             .map(|(bytes, _, id)| TaskSize { id, bytes })
             .collect(),
-        archived: store.list_archived()?.len(),
+        archived: data.archived_tasks()?.len(),
         archive_bytes,
         open_in_closed_sprints: open_in_closed_sprints(vocab, record),
         suggest: crate::archive::keeps_an_archive(project)

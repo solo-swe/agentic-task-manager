@@ -40,6 +40,7 @@ pub mod loop_rules;
 pub mod machines;
 pub mod maintenance;
 pub mod page_types;
+mod pages;
 pub mod project;
 pub mod query;
 pub mod releases;
@@ -69,6 +70,9 @@ pub mod task_detail;
 pub mod task_graph;
 pub mod task_history;
 pub mod tasks;
+/// What a test reads to check a project's data whole, in atm-lib and in a front end's unit tests.
+#[cfg(any(test, feature = "memory"))]
+pub mod test_reads;
 pub mod timeline;
 pub mod undo;
 pub mod vocabulary;

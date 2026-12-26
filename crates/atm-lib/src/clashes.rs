@@ -26,8 +26,8 @@ pub struct ClashSettlement {
 pub fn project_clashes(project: &Project) -> Result<ProjectClashes> {
     let mut clashes = Vec::new();
     for collection in [Collection::Tasks, Collection::Inbox] {
-        if let Ok(store) = project.collection_store(collection) {
-            clashes.extend(store.clashes()?);
+        if let Ok(data) = project.collection_data(collection) {
+            clashes.extend(data.clashes()?);
         }
     }
     Ok(ProjectClashes { clashes })

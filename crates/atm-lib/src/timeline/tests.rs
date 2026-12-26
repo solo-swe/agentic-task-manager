@@ -196,7 +196,7 @@ fn sprints_overlapping_the_window_by_their_start_and_end_one_going_runs_to_now()
 fn sprints(stored: Value) -> Vec<atm_common::Sprint> {
     let mut meta = json!({"releases": [{"id": "1.0"}]});
     meta["sprints"] = stored;
-    atm_common::Vocabulary::of_info(&serde_json::from_value(meta).unwrap())
+    atm_common::Vocabulary::of_record(&serde_json::from_value(json!({ "meta": meta })).unwrap())
         .expect("sprints the vocabulary takes")
         .sprints
 }
@@ -204,7 +204,7 @@ fn sprints(stored: Value) -> Vec<atm_common::Sprint> {
 fn releases(stored: Value) -> Vec<atm_common::Release> {
     let mut meta = json!({});
     meta["releases"] = stored;
-    atm_common::Vocabulary::of_info(&serde_json::from_value(meta).unwrap())
+    atm_common::Vocabulary::of_record(&serde_json::from_value(json!({ "meta": meta })).unwrap())
         .expect("releases the vocabulary takes")
         .releases
 }

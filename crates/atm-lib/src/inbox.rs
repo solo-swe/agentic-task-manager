@@ -14,12 +14,12 @@ use atm_common::{
     Actor, Collection, Error, ItemId, ProjectKey, ProjectReference, ProjectUid, ReplyId, Result,
     Source, StatusId, Task, TaskHandle, TaskId, Vocabulary,
 };
-use atm_db::Store;
+use atm_db::{Field, FieldValue, Query, TaskPlace};
 use serde::{Deserialize, Serialize};
 
 use crate::archive::{ArchiveRequest, archive_finished, unarchive_tasks};
 use crate::changes::scope::TaskScope;
-use crate::project::Project;
+use crate::project::{CollectionData, Project};
 use atm_common::CoordinationRecord;
 
 const INBOX: Collection = Collection::Inbox;
@@ -47,15 +47,12 @@ pub struct InboxPage {
 }
 
 pub(crate) fn made_from(project: &Project) -> Result<BTreeMap<u64, Vec<TaskHandle>>> {
-    let store = project.collection_store(TASKS)?;
-    let record = store.record()?;
+    let data = project.collection_data(TASKS)?;
+    let settings = data.settings()?;
+    let every_place = Query::new().in_places(&[TaskPlace::Working, TaskPlace::Archive]);
     let mut made: BTreeMap<u64, Vec<TaskHandle>> = BTreeMap::new();
-    for task in store
-        .list_tasks()?
-        .into_iter()
-        .chain(store.list_archived()?)
-    {
-        let handle = task_key_of(record, task)
+    for task in &data.tasks(&every_place)? {
+        let handle = task_key_of(&settings, task)
             .map(TaskHandle::Key)
             .or_else(|| task.id().cloned().map(TaskHandle::Id));
         let Some(handle) = handle else { continue };
@@ -73,29 +70,29 @@ fn item_of(task: &Task, made: &BTreeMap<u64, Vec<TaskHandle>>) -> InboxItem {
     InboxItem::of_task(task, tasks.unwrap_or_default())
 }
 
-fn inbox_items(store: &dyn Store, archived: bool) -> Result<Vec<InboxItem>> {
-    let tasks = if archived {
-        store.list_archived()?
+fn place_of(archived: bool) -> TaskPlace {
+    if archived {
+        TaskPlace::Archive
     } else {
-        store.list_tasks()?
-    };
+        TaskPlace::Working
+    }
+}
+
+fn inbox_items(data: &CollectionData<'_>, archived: bool) -> Result<Vec<InboxItem>> {
+    let tasks = data.tasks(&Query::new().in_places(&[place_of(archived)]))?;
     Ok(tasks
-        .into_iter()
+        .iter()
         .map(|t| InboxItem::of_task(t, Vec::new()))
         .collect())
 }
 
 fn items(project: &Project, archived: bool, search: Option<&SearchText>) -> Result<Vec<InboxItem>> {
-    let store = project.collection_store(INBOX)?;
+    let data = project.collection_data(INBOX)?;
     let made = made_from(project)?;
-    let tasks = if archived {
-        store.list_archived()?
-    } else {
-        store.list_tasks()?
-    };
-    let found = crate::query::SearchFilter::of(store, search, archived)?;
+    let tasks = data.tasks(&Query::new().in_places(&[place_of(archived)]))?;
+    let found = crate::query::SearchFilter::of(&data, search, archived)?;
     Ok(tasks
-        .into_iter()
+        .iter()
         .filter(|t| found.keeps(t))
         .map(|t| item_of(t, &made))
         .collect())
@@ -117,15 +114,9 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
     if keys.is_empty() {
         return Ok(None);
     }
-    let store = project.collection_store(TASKS)?;
-    let (working, archive) = match tasks_named(store, &keys)? {
-        Some(working) => (working, Vec::new()),
-        None => (
-            store.list_tasks()?.into_iter().cloned().collect(),
-            store.list_archived()?.into_iter().cloned().collect(),
-        ),
-    };
-    let vocabulary = store.vocabulary()?;
+    let data = project.collection_data(TASKS)?;
+    let (working, archive) = tasks_named(&data, &keys)?;
+    let vocabulary = &data.vocabulary()?;
     let working: Vec<&Task> = working.iter().collect();
     let archive: Vec<&Task> = archive.iter().collect();
     let refs_of = |task: &Task| {
@@ -165,18 +156,26 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
     Ok(Some(states))
 }
 
-fn tasks_named(store: &dyn Store, keys: &[&TaskHandle]) -> Result<Option<Vec<Task>>> {
-    if matches!(store.archive_support(), atm_db::ArchiveSupport::Kept) {
-        return Ok(None);
-    }
-    let mut found: Vec<Task> = Vec::new();
+fn tasks_named(data: &CollectionData<'_>, keys: &[&TaskHandle]) -> Result<(Vec<Task>, Vec<Task>)> {
+    let (mut working, mut archive) = (Vec::new(), Vec::new());
     for key in keys {
-        found.extend(match key {
-            TaskHandle::Key(key) => store.tasks_numbered(key.number())?,
-            TaskHandle::Id(id) => store.read_tasks(std::slice::from_ref(id))?,
-        });
+        match key {
+            TaskHandle::Key(key) => {
+                working.extend(data.tasks_numbered(key.number())?);
+                if let Ok(number) = i64::try_from(key.number()) {
+                    let archived = Query::new()
+                        .in_places(&[TaskPlace::Archive])
+                        .eq(Field::named("number"), FieldValue::Number(number));
+                    archive.extend(data.tasks(&archived)?);
+                }
+            }
+            TaskHandle::Id(id) => {
+                working.extend(data.task(id)?);
+                archive.extend(data.archived_task(id)?);
+            }
+        }
     }
-    Ok(Some(found))
+    Ok((working, archive))
 }
 
 pub(crate) fn made_into(
@@ -294,11 +293,7 @@ pub fn show(project: &Project, id: &ItemReference) -> Result<ShownItem> {
 /// # Errors
 /// Task data that can't be read.
 pub fn key_of(project: &Project) -> Result<Option<ProjectKey>> {
-    Ok(project
-        .collection_store(TASKS)?
-        .settings_record()?
-        .key()
-        .cloned())
+    Ok(project.collection_data(TASKS)?.settings()?.key().cloned())
 }
 
 fn named(project: &Project, item: InboxItem) -> Result<ChangedItem> {
@@ -382,7 +377,7 @@ fn change_item<T>(
     let id = item.id().cloned().ok_or_else(|| no_item(name))?;
     let made = BTreeMap::from([(number, made_for(project, &item)?)]);
     let changed = project.working_on(INBOX, |inbox| {
-        let vocabulary = inbox.store().vocabulary()?.clone();
+        let vocabulary = inbox.data().vocabulary()?;
         inbox.change_task(&id, |task| {
             let before = item_of(task, &made);
             in_state(&before, name, from, doing)?;
@@ -395,7 +390,7 @@ fn change_item<T>(
 
 fn numbered_item(project: &Project, number: u64) -> Result<Option<Task>> {
     Ok(project
-        .collection_store(INBOX)?
+        .collection_data(INBOX)?
         .tasks_numbered(number)?
         .into_iter()
         .next())
@@ -405,13 +400,15 @@ fn made_for(project: &Project, item: &Task) -> Result<Vec<TaskHandle>> {
     let Some(number) = item.number() else {
         return Ok(Vec::new());
     };
-    let store = project.collection_store(TASKS)?;
-    if matches!(store.archive_support(), atm_db::ArchiveSupport::Kept) {
-        return Ok(made_from(project)?.remove(&number).unwrap_or_default());
-    }
-    let made = atm_db::HeldValue::MadeFrom(ItemId::numbered(number));
-    let naming = store.tasks_holding(&made)?;
-    let settings = store.settings_record()?;
+    let data = project.collection_data(TASKS)?;
+    let made = Query::new()
+        .in_places(&[TaskPlace::Working, TaskPlace::Archive])
+        .eq(
+            Field::named("from"),
+            FieldValue::Text(ItemId::numbered(number).to_string()),
+        );
+    let naming = data.tasks(&made)?;
+    let settings = data.settings()?;
     let source = Source::Item(ItemId::numbered(number));
     Ok(naming
         .iter()
@@ -429,7 +426,7 @@ fn made_for(project: &Project, item: &Task) -> Result<Vec<TaskHandle>> {
 /// # Errors
 /// `Invalid` for a project with neither; task data that can't be read.
 pub fn project_name(project: &Project) -> Result<ProjectReference> {
-    let record = project.collection_store(TASKS)?.settings_record()?;
+    let record = project.collection_data(TASKS)?.settings()?;
     record
         .key()
         .cloned()
@@ -728,7 +725,7 @@ pub fn inject(
     project.working_on(TASKS, |own| {
         for task in tasks {
             if own.read_task(task)?.is_none() {
-                let archived = own.store().get_archived_task(task)?.is_some();
+                let archived = own.data().archived_task(task)?.is_some();
                 return Err(crate::lookup::no_task(task, archived));
             }
             if !ids.contains(task) {
@@ -809,7 +806,7 @@ pub fn inject(
 pub fn archive(project: &mut Project, keep_days: Option<f64>) -> Result<Vec<ItemId>> {
     let keep_days = match keep_days {
         Some(days) => days,
-        None => archive_settings(project.collection_store(TASKS)?.record()?).keep_days,
+        None => archive_settings(&project.collection_data(TASKS)?.settings()?).keep_days,
     };
     let request = ArchiveRequest {
         keep_days: Some(keep_days),
@@ -818,9 +815,9 @@ pub fn archive(project: &mut Project, keep_days: Option<f64>) -> Result<Vec<Item
     project.working_on(INBOX, |inbox| {
         let moved = archive_finished(inbox, &request)?.moved;
         Ok(inbox
-            .store()
-            .list_archived()?
-            .into_iter()
+            .data()
+            .archived_tasks()?
+            .iter()
             .filter(|t| moved.iter().flatten().any(|id| t.id() == Some(id)))
             .filter_map(Task::number)
             .map(ItemId::numbered)
@@ -838,7 +835,7 @@ pub fn unarchive(project: &mut Project, ids: &[ItemReference]) -> Result<Vec<Ite
         .map(|id| parsed(project, id))
         .collect::<Result<_>>()?;
     project.working_on(INBOX, |inbox| {
-        let archived = inbox.store().list_archived()?;
+        let archived = inbox.data().archived_tasks()?;
         let mut tasks: Vec<TaskId> = Vec::new();
         let mut names: Vec<ItemId> = Vec::new();
         for (number, name) in &asked {
@@ -945,14 +942,14 @@ pub fn listing_of(state: Option<&str>) -> Result<Listing> {
 /// # Errors
 /// When the inbox can't be read.
 pub fn questions_waiting(project: &Project) -> Result<usize> {
-    Ok(inbox_items(project.collection_store(INBOX)?, false)?
+    Ok(inbox_items(&project.collection_data(INBOX)?, false)?
         .iter()
         .filter(|i| i.from_project().is_none() && i.waits_on_requester())
         .count())
 }
 
 fn items_elsewhere(project: &Project) -> Option<Vec<InboxItem>> {
-    inbox_items(project.collection_store(INBOX).ok()?, false).ok()
+    inbox_items(&project.collection_data(INBOX).ok()?, false).ok()
 }
 
 /// The other registered projects whose inbox has a question about an item this project left there (ATM-810,
@@ -1039,10 +1036,10 @@ pub fn asked_of(project: &Project) -> Result<Vec<AskedItem>> {
         .iter()
         .flat_map(|other| {
             let id = other
-                .collection_store(TASKS)
-                .and_then(|s| s.record().map(|r| r.project_id().cloned()))
+                .store()
+                .settings_record()
                 .ok()
-                .flatten();
+                .and_then(|r| r.project_id().cloned());
             let Some(id) = id else {
                 return Vec::new();
             };
@@ -1060,10 +1057,11 @@ pub fn asked_of(project: &Project) -> Result<Vec<AskedItem>> {
 /// # Errors
 /// When the inbox can't be read.
 pub fn open_count(project: &Project) -> Result<usize> {
-    Ok(inbox_items(project.collection_store(INBOX)?, false)?
-        .iter()
-        .filter(|i| i.state() == InboxState::Created)
-        .count())
+    let created = Query::new().eq(
+        Field::named("status"),
+        FieldValue::Text(InboxState::Created.as_str().to_owned()),
+    );
+    Ok(project.collection_data(INBOX)?.tasks(&created)?.len())
 }
 
 #[cfg(test)]

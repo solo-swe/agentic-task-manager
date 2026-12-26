@@ -89,7 +89,7 @@ pub fn folder_changes(
         if claim == Claim::default() || owner_task == task_id || claim.agent() == project.actor() {
             continue;
         }
-        let other = project.store().get_task(owner_task)?;
+        let other = project.data().task(owner_task)?;
         let listed: Vec<&str> = other
             .iter()
             .flat_map(Task::listed_files)
@@ -163,14 +163,11 @@ pub fn commit_task(
             "atm vcs commit needs --file (once per file the task changed), --dir FOLDER, or --record REV".into(),
         ));
     }
-    let store = project.store();
-    let Some(task) = store.get_task(task_id)? else {
-        return Err(no_task(
-            task_id,
-            store.get_archived_task(task_id)?.is_some(),
-        ));
+    let data = project.data();
+    let Some(task) = data.task(task_id)? else {
+        return Err(no_task(task_id, data.archived_task(task_id)?.is_some()));
     };
-    let settings = store.settings_record()?;
+    let settings = data.settings()?;
     let workflow = settings.info().workflow()?;
     let template = workflow
         .as_ref()

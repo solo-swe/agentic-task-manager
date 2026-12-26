@@ -56,7 +56,7 @@ fn heartbeat_now(project: &Project) -> Option<atm_common::task::Heartbeat> {
         .runtime()
         .open_project(&project.address().unwrap())
         .unwrap();
-    now_open.store().list_tasks().unwrap()[0]
+    crate::test_reads::working_tasks(&now_open)[0]
         .heartbeat()
         .copied()
 }

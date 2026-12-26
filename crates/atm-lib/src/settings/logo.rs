@@ -16,7 +16,8 @@ fn root_of(project: &Project) -> Option<PathBuf> {
 /// # Errors
 /// A task file that can't be read.
 pub fn get_logo(project: &Project) -> Result<(Option<Logo>, Option<String>)> {
-    let named = project.store().record()?.logo();
+    let settings = project.store().settings_record()?;
+    let named = settings.logo();
     let found = root_of(project).and_then(|root| find_logo(&root, named));
     Ok((found, named.map(String::from)))
 }

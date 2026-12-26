@@ -68,7 +68,7 @@ fn a_release_rename_reaches_its_tasks_and_the_sprints_delivering_to_it() {
     let renamed = crate::releases::rename_release(&mut p, &from, &to).unwrap();
     assert_eq!((renamed.tasks, renamed.sprints), (1, 1));
     assert_eq!(field(&p, "T-1", "release"), json!("r2"));
-    let record = p.store().record().unwrap();
+    let record = &crate::test_reads::whole_record(&p);
     assert_eq!(json!(record)["meta"]["sprints"][0]["release"], json!("r2"));
 }
 
@@ -136,7 +136,7 @@ fn a_settings_change_writes_the_settings_and_leaves_every_task_as_it_was() {
     crate::settings::set_project_key(&mut p, &atm_common::ProjectKey::parse("NEW").unwrap())
         .unwrap();
     let given = crate::settings::ensure_project_id(&mut p).unwrap();
-    let record = p.store().record().unwrap();
+    let record = &crate::test_reads::whole_record(&p);
     assert_eq!(
         json!(record)["meta"]["sprints"][0]["state"],
         json!("active")

@@ -47,22 +47,23 @@ fn ids_of<'a>(tasks: impl IntoIterator<Item = &'a Task>) -> Vec<TaskId> {
 }
 
 fn alias_holders_in_record(project: &Project, key: &str) -> Result<Vec<TaskId>> {
-    let record = project.store().record()?;
-    let archive = project.store().list_archived()?;
-    if !named_by_key(keys::resolve(record, &archive, key)) {
+    let data = project.data();
+    let record = data
+        .settings()?
+        .with_tasks(data.tasks(&atm_db::Query::new())?);
+    let archive = data.archived_tasks()?;
+    if !named_by_key(keys::resolve(&record, &archive, key)) {
         return Ok(Vec::new());
     }
-    Ok(ids_of(keys::alias_holders(record, &archive, key)))
+    Ok(ids_of(keys::alias_holders(&record, &archive, key)))
 }
 
 fn alias_holders_by_query(project: &Project, key: &str) -> Result<Vec<TaskId>> {
-    let store = project.store();
+    let data = project.data();
     let Some(number) = keys::key_number(key) else {
         return Ok(Vec::new());
     };
-    let held = store
-        .settings_record()?
-        .with_tasks(store.tasks_numbered(number)?);
+    let held = data.settings()?.with_tasks(data.tasks_numbered(number)?);
     if !named_by_key(keys::resolve(&held, &[] as &[Task], key)) {
         return Ok(Vec::new());
     }
@@ -70,7 +71,7 @@ fn alias_holders_by_query(project: &Project, key: &str) -> Result<Vec<TaskId>> {
         return Ok(Vec::new());
     };
     Ok(ids_of(
-        &store.tasks_holding(&atm_db::HeldValue::Alias(alias))?,
+        &data.tasks_holding(&atm_db::HeldValue::Alias(alias))?,
     ))
 }
 

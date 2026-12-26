@@ -15,12 +15,14 @@ impl Project {
         if let Some(id) = self.resolved_by_index(reference) {
             return id;
         }
-        let record = self.store().record()?;
-        if !atm_common::keys::keys_format(record) {
+        let data = self.data();
+        let settings = data.settings()?;
+        if !atm_common::keys::keys_format(&settings) {
             return TaskId::parse(reference).map_err(|_| crate::lookup::no_task(reference, false));
         }
-        let archive = self.store().list_archived()?;
-        let found = atm_common::keys::resolve(record, &archive, reference)?;
+        let record = settings.with_tasks(data.tasks(&atm_db::Query::new())?);
+        let archive = data.archived_tasks()?;
+        let found = atm_common::keys::resolve(&record, &archive, reference)?;
         found
             .task
             .id()
@@ -31,17 +33,18 @@ impl Project {
     fn resolved_by_index(&self, reference: &str) -> Option<Result<TaskId>> {
         use atm_common::ids::valid_task_uuid;
         use atm_common::keys::{MatchKind, key_number, keys_format, resolve};
-        let store = self.store();
-        let settings = store.settings_record().ok()?;
+        let data = self.data();
+        let settings = data.settings().ok()?;
         if !keys_format(&settings) {
             return Some(
                 TaskId::parse(reference).map_err(|_| crate::lookup::no_task(reference, false)),
             );
         }
         let candidates = if valid_task_uuid(reference) {
-            store.read_tasks(&[TaskId::parse(reference).ok()?]).ok()?
+            data.tasks_with_ids(&[TaskId::parse(reference).ok()?])
+                .ok()?
         } else {
-            store.tasks_numbered(key_number(reference)?).ok()?
+            data.tasks_numbered(key_number(reference)?).ok()?
         };
         let held = settings.with_tasks(candidates);
         let found = resolve(&held, &[] as &[atm_common::Task], reference).ok()?;
@@ -64,7 +67,7 @@ impl Project {
         if self.read_task(&id)?.is_some() {
             return Ok(id);
         }
-        let archived = self.store().get_archived_task(&id)?.is_some();
+        let archived = self.data().archived_task(&id)?.is_some();
         Err(crate::lookup::no_task(reference, archived))
     }
 
@@ -128,7 +131,7 @@ impl Project {
     /// # Errors
     /// The task data can't be read.
     pub fn settings(&self) -> Result<atm_common::ProjectRecord> {
-        self.store().settings_record()
+        self.data().settings()
     }
 
     /// The working task `id`.
@@ -136,11 +139,7 @@ impl Project {
     /// # Errors
     /// The task data can't be read.
     pub fn read_task(&self, id: &TaskId) -> Result<Option<atm_common::Task>> {
-        Ok(self
-            .store()
-            .read_tasks(std::slice::from_ref(id))?
-            .into_iter()
-            .next())
+        self.data().task(id)
     }
 
     /// How a task is named where atm keeps or hands on a reference to it (a review's tasks, `--json`, ATM-594): its key;
@@ -190,7 +189,7 @@ impl Project {
         if let Ok(Some(task)) = self.read_task(&id) {
             return Some(task);
         }
-        self.store().get_archived_task(&id).ok().flatten().cloned()
+        self.data().archived_task(&id).ok().flatten()
     }
 }
 

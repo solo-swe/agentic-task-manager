@@ -181,14 +181,14 @@ pub fn shown_copies(project: &Project) -> Vec<ShownCopy> {
 /// linked copies have, from the first of them.
 #[must_use]
 pub fn worktree_copies(project: &Project) -> Vec<WorktreeCopy> {
-    let store = project.store();
-    let vocab = store.vocabulary().ok();
-    let rank = |task: &Task| Progress::of(vocab.and_then(|v| task.kind(v)));
+    let data = project.data();
+    let vocab = data.vocabulary().ok();
+    let rank = |task: &Task| Progress::of(vocab.as_ref().and_then(|v| task.kind(v)));
     let mut listed = copies(project);
     let mut best: HashMap<TaskId, (Progress, Option<usize>)> = HashMap::new();
     for (at, tree) in listed.iter().enumerate() {
         let Some(board) = &tree.board else {
-            for t in store.copy_tasks(&tree.copy.path) {
+            for t in data.copy_tasks(&tree.copy.path) {
                 if let Some(id) = t.id() {
                     best.insert(id.clone(), (rank(&t), None));
                 }
@@ -222,7 +222,7 @@ pub fn worktree_copies(project: &Project) -> Vec<WorktreeCopy> {
 }
 
 fn copies(project: &Project) -> Vec<WorktreeCopy> {
-    let store = project.store();
+    let data = project.data();
     let local = project.local_record();
     let stale: Vec<(Option<atm_common::WorktreePath>, TaskId)> = local
         .read()
@@ -233,7 +233,7 @@ fn copies(project: &Project) -> Vec<WorktreeCopy> {
     let mut listed = Vec::new();
     let mut main: HashMap<TaskId, Task> = HashMap::new();
     for copy in local.working_copies() {
-        let tasks = store.copy_tasks(&copy.path);
+        let tasks = data.copy_tasks(&copy.path);
         if copy.main {
             for t in tasks {
                 if let Some(id) = t.id() {

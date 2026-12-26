@@ -3,55 +3,54 @@ use std::marker::PhantomData;
 use atm_common::task_page::ListCount;
 use atm_common::{ProjectRecord, Result};
 
-use super::JsonGitStore;
-use super::paths::Paths;
+use super::task_files::TaskFiles;
 use crate::change_set::ChangeSet;
-use crate::interface::{Dao, Store};
+use crate::interface::Dao;
 use crate::listing::{entry_value, page_of};
 use crate::record_query::{Page, Query};
 use crate::settings_entry::{self, SettingsEntry};
 
-pub struct JsonGitEntryDao<T> {
-    store: JsonGitStore,
+pub struct JsonGitEntryDao<'a, T> {
+    files: &'a TaskFiles,
     entry: PhantomData<T>,
 }
 
-impl<T: SettingsEntry> JsonGitEntryDao<T> {
+impl<'a, T: SettingsEntry> JsonGitEntryDao<'a, T> {
     #[must_use]
-    pub fn new(paths: Paths) -> Self {
+    pub fn new(files: &'a TaskFiles) -> Self {
         Self {
-            store: JsonGitStore::new(paths),
+            files,
             entry: PhantomData,
         }
     }
 
     fn settings(&self) -> Result<ProjectRecord> {
-        Ok(self.store.loaded()?.record.with_tasks(Vec::new()))
+        Ok(self.files.snapshot()?.file.record.with_tasks(Vec::new()))
     }
 
     fn held(&self) -> Result<Vec<T>> {
-        if !self.store.exists() {
+        if !self.files.exists() {
             return Ok(Vec::new());
         }
         Ok(T::held(&self.settings()?))
     }
 
-    fn keep(&mut self, entries: &[T]) -> Result<()> {
+    fn keep(&self, entries: &[T]) -> Result<()> {
         let held = self.settings()?;
         let mut after = held.clone();
         T::put(&mut after, entries);
         let mut changes = ChangeSet::default();
         changes.change_settings(held, after);
-        self.store.write_change_set(changes)
+        self.files.write_change_set(changes)
     }
 
-    fn written(&mut self, entries: &[T], id: &T::Id) -> Result<T> {
+    fn written(&self, entries: &[T], id: &T::Id) -> Result<T> {
         self.keep(entries)?;
         settings_entry::written(&self.held()?, id)
     }
 }
 
-impl<T: SettingsEntry> Dao<T> for JsonGitEntryDao<T> {
+impl<T: SettingsEntry> Dao<T> for JsonGitEntryDao<'_, T> {
     type Id = T::Id;
     type Position = ListCount;
 

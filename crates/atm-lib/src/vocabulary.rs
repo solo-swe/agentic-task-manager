@@ -1,6 +1,8 @@
 use atm_common::project::Workflow;
 use atm_common::vocabulary::{Status, Term, Vocabulary};
-use atm_common::{Component, ComponentId, Label, PriorityId, Project, ReviewMode, TypeId};
+use atm_common::{
+    Component, ComponentId, Label, PriorityId, Project, ProjectRecord, ReviewMode, TypeId,
+};
 use serde::Serialize;
 
 /// A label a task may carry: `meta.labels`' entry, its text its ID when it has none.
@@ -52,7 +54,8 @@ pub struct VocabularyView {
 
 /// The project's vocabulary `vocab`, with what only its settings hold (its labels, workflow and phases).
 #[must_use]
-pub fn served(vocab: &Vocabulary, info: &Project) -> VocabularyView {
+pub fn served(vocab: &Vocabulary, settings: &ProjectRecord) -> VocabularyView {
+    let info = settings.info();
     VocabularyView {
         statuses: vocab.statuses.clone(),
         types: vocab.types.clone(),
@@ -62,12 +65,13 @@ pub fn served(vocab: &Vocabulary, info: &Project) -> VocabularyView {
         components: components(&vocab.components),
         workflow: info.workflow().ok().flatten(),
         review: vocab.review,
-        phases: phases(info),
+        phases: phases(settings),
     }
 }
 
-fn phases(info: &Project) -> Vec<NamedPhase> {
-    info.phases()
+fn phases(settings: &ProjectRecord) -> Vec<NamedPhase> {
+    settings
+        .phases()
         .filter_map(|p| {
             let name = p.name().filter(|n| !n.is_empty())?;
             Some(NamedPhase {

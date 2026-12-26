@@ -513,7 +513,7 @@ fn a_list_is_the_views_tasks_in_their_order_with_their_key_kind_and_effective_pr
         filters(|f| f.archived = true),
         filters(|f| f.page.order = Some(atm_common::task_page::TaskOrder::ReadyFirst)),
     ] {
-        let record = p.store().record().unwrap();
+        let record = &crate::test_reads::whole_record(&p);
         let of_views: Vec<_> = task_views(&p, &f)
             .unwrap()
             .into_iter()

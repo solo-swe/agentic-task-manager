@@ -6,6 +6,7 @@ use atm_common::{
     Vocabulary,
 };
 use atm_db::working::ChangeData;
+use atm_db::{Field, FieldValue, Query};
 
 use crate::leases::{check_holder, expire, lease_until, overtaken, own_lease_expired};
 use crate::project::Project;
@@ -120,14 +121,15 @@ pub(crate) fn beat_due(
         && task.heartbeat().is_some_and(|beat| beat.due_at(now, from))
 }
 
-pub(crate) fn beat(
+fn beat(
     work: &mut ChangeData,
+    beating: &[TaskId],
     agent: Option<&Actor>,
     now: Instant,
     from: HeartbeatSource,
 ) {
     for task in work.record.tasks_mut() {
-        if beat_due(task, agent, now, from) {
+        if task.id().is_some_and(|id| beating.contains(id)) && beat_due(task, agent, now, from) {
             task.beat(Heartbeat::new(now, from));
         }
     }
@@ -144,49 +146,34 @@ pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Claim>> {
     let agent = agent.as_ref();
     let now = project.now();
     let due_now = |task: &Task| beat_due(task, agent, now, HeartbeatSource::Command);
-    let beating: Option<Vec<TaskId>> = active_tasks(project).map(|tasks| {
-        tasks
-            .iter()
-            .filter(|task| due_now(task))
-            .filter_map(|task| task.id().cloned())
-            .collect()
-    });
-    let beats = match &beating {
-        Some(ids) => !ids.is_empty(),
-        None => project
-            .store()
-            .list_tasks()
-            .is_ok_and(|tasks| tasks.into_iter().any(due_now)),
-    };
-    if !beats && due(&project.local_record().read(), agent, now).is_empty() {
+    let beating: Vec<TaskId> = active_tasks(project)
+        .unwrap_or_default()
+        .iter()
+        .filter(|task| due_now(task))
+        .filter_map(|task| task.id().cloned())
+        .collect();
+    if beating.is_empty() && due(&project.local_record().read(), agent, now).is_empty() {
         return Ok(Vec::new());
     }
     let rule = |work: &mut ChangeData| {
-        beat(work, agent, now, HeartbeatSource::Command);
+        beat(work, &beating, agent, now, HeartbeatSource::Command);
         Ok(due(&work.coordination, agent, now)
             .into_iter()
             .filter_map(|task| renew(&mut work.coordination, &task, &work.record, now))
             .collect())
     };
-    match beating {
-        Some(ids) => crate::changes::change_named(project, &ids, rule),
-        None => crate::changes::change_every_task(project, rule),
-    }
+    crate::changes::change_named(project, &beating, rule)
 }
 
-pub(crate) fn active_tasks(project: &Project) -> Option<Vec<Task>> {
-    let store = project.store();
-    let vocabulary = store.vocabulary().ok()?;
-    let query = atm_db::TaskPageQuery {
-        statuses: vocabulary
-            .statuses_of(Kind::Active)
-            .into_iter()
-            .cloned()
-            .collect(),
-        ..atm_db::TaskPageQuery::of(project.collection())
-    };
-    let page = store.task_page(&query)?.ok()?;
-    store.read_tasks(&page.ids).ok()
+pub(crate) fn active_tasks(project: &Project) -> Result<Vec<Task>> {
+    let data = project.data();
+    let active = data
+        .vocabulary()?
+        .statuses_of(Kind::Active)
+        .into_iter()
+        .map(|status| FieldValue::Text(status.as_str().to_owned()))
+        .collect();
+    data.tasks(&Query::new().one_of(Field::named("status"), active))
 }
 
 /// The live claims, by task, after dropping those whose lease ran out (their tasks back to to do).

@@ -12,8 +12,10 @@ use atm_common::{
 };
 use serde::Serialize;
 
+use atm_db::{Field, FieldValue, Query};
+
 use crate::foreign::{ForeignTask, ForeignTasks};
-use crate::project::Project;
+use crate::project::{CollectionData, Project};
 use crate::sprints::SprintPlan;
 use crate::waiting::{CodeReviewStanding, CodeReviewStatuses};
 use crate::worktrees::ShownCopy;
@@ -99,31 +101,34 @@ pub fn ready_ids(project: &Project) -> Result<HashSet<TaskId>> {
     ready_ids_of(project)
 }
 
-pub(crate) fn archived_task(store: &dyn atm_db::Store, id: &TaskId) -> Result<Option<Task>> {
-    Ok(store
-        .get_archived_task(id)?
-        .filter(|t| !t.is_empty())
-        .cloned())
+pub(crate) fn archived_task(data: &CollectionData<'_>, id: &TaskId) -> Result<Option<Task>> {
+    Ok(data.archived_task(id)?.filter(|t| !t.is_empty()))
+}
+
+pub(crate) fn of_statuses(vocab: &Vocabulary, kind: Kind) -> Query {
+    let statuses = vocab
+        .statuses_of(kind)
+        .into_iter()
+        .map(|status| FieldValue::Text(status.as_str().to_owned()))
+        .collect();
+    Query::new().one_of(Field::named("status"), statuses)
 }
 
 fn ready_ids_of(project: &Project) -> Result<HashSet<TaskId>> {
-    let store = project.store();
-    let vocab = store.vocabulary()?;
-    let tasks = store.list_tasks()?;
-    let archived = |id: &TaskId| archived_task(store, id);
+    let data = project.data();
+    let vocab = &data.vocabulary()?;
+    let archived = |id: &TaskId| archived_task(&data, id);
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
-    let candidates: Option<HashSet<TaskId>> = store
-        .ready_tasks()
-        .transpose()?
-        .map(|ids| ids.into_iter().collect());
+    let candidates = match data.ready_tasks().transpose()? {
+        Some(ids) => data.tasks_with_ids(&ids)?,
+        None => data.tasks(&of_statuses(vocab, Kind::Todo))?,
+    };
+    let held = data.dependencies_of(&candidates)?;
+    let tasks: Vec<&Task> = held.iter().collect();
     let mut ready = HashSet::new();
-    for t in &tasks {
-        let candidate = candidates
-            .as_ref()
-            .is_none_or(|c| t.id().is_some_and(|id| c.contains(id)));
-        if candidate
-            && t.kind(vocab) == Some(Kind::Todo)
+    for t in &candidates {
+        if t.kind(vocab) == Some(Kind::Todo)
             && unfinished_dependencies(vocab, &tasks, t, &archived, &foreign)?.is_empty()
             && let Some(id) = t.id()
         {
@@ -217,7 +222,7 @@ fn any_of_list<'a>(values: &[String], own: impl IntoIterator<Item = &'a str>) ->
 
 impl FilterGroups {
     pub(crate) fn new(project: &Project, filters: &Filters, plan: &SprintPlan) -> Result<Self> {
-        let vocab = project.store().vocabulary()?;
+        let vocab = &project.data().vocabulary()?;
         let release = given(&filters.release)
             .iter()
             .map(|name| Ok(vocab.release_named(name)?.id().clone()))
@@ -311,14 +316,14 @@ pub(crate) enum SearchFilter<'a> {
 
 impl<'a> SearchFilter<'a> {
     pub(crate) fn of(
-        store: &dyn atm_db::Store,
+        data: &CollectionData<'_>,
         search: Option<&'a SearchText>,
         archived: bool,
     ) -> Result<Self> {
         Ok(match search {
             None => Self::Everything,
             Some(text) if archived => Self::Matching(text),
-            Some(text) => Self::Found(store.search(text)?.into_iter().collect()),
+            Some(text) => Self::Found(data.search(text)?.into_iter().collect()),
         })
     }
 
@@ -331,15 +336,11 @@ impl<'a> SearchFilter<'a> {
     }
 }
 
-fn merged<'p>(main: Vec<&'p Task>, copies: &'p [ShownCopy]) -> Vec<&'p Task> {
+fn merged(main: Vec<Task>, copies: &[ShownCopy]) -> Vec<Task> {
     if copies.is_empty() {
         return main;
     }
     let copy_of = |id: Option<&TaskId>| copies.iter().find(|c| id.is_some() && c.view.id() == id);
-    let mut tasks: Vec<&Task> = main
-        .iter()
-        .map(|t| copy_of(t.id()).map_or(*t, |c| &c.view.task))
-        .collect();
     let mut added: Vec<&Task> = copies
         .iter()
         .filter(|c| {
@@ -354,6 +355,11 @@ fn merged<'p>(main: Vec<&'p Task>, copies: &'p [ShownCopy]) -> Vec<&'p Task> {
         &atm_common::Vocabulary::default(),
         &HashSet::new(),
     );
+    let added: Vec<Task> = added.into_iter().cloned().collect();
+    let mut tasks: Vec<Task> = main
+        .into_iter()
+        .map(|t| copy_of(t.id()).map_or(t.clone(), |c| c.view.task.clone()))
+        .collect();
     tasks.extend(added);
     tasks
 }
@@ -362,8 +368,8 @@ fn merged<'p>(main: Vec<&'p Task>, copies: &'p [ShownCopy]) -> Vec<&'p Task> {
 ///
 /// # Errors
 /// An unknown sprint or release (exit code 2); task data that can't be read.
-pub fn list_matching<'p>(project: &'p Project, filters: &Filters) -> Result<Vec<&'p Task>> {
-    let vocab = project.store().vocabulary()?;
+pub fn list_matching(project: &Project, filters: &Filters) -> Result<Vec<Task>> {
+    let vocab = &project.data().vocabulary()?;
     let (candidates, groups) = candidates(project, filters)?;
     Ok(candidates
         .into_iter()
@@ -371,22 +377,22 @@ pub fn list_matching<'p>(project: &'p Project, filters: &Filters) -> Result<Vec<
         .collect())
 }
 
-pub(crate) fn candidates<'p>(
-    project: &'p Project,
+pub(crate) fn candidates(
+    project: &Project,
     filters: &Filters,
-) -> Result<(Vec<&'p Task>, FilterGroups)> {
+) -> Result<(Vec<Task>, FilterGroups)> {
     let plan = crate::sprints::planned_task_sprints(project)?;
     candidates_among(project, filters, &[], &plan)
 }
 
-pub(crate) fn candidates_among<'p>(
-    project: &'p Project,
+pub(crate) fn candidates_among(
+    project: &Project,
     filters: &Filters,
-    copies: &'p [ShownCopy],
+    copies: &[ShownCopy],
     plan: &SprintPlan,
-) -> Result<(Vec<&'p Task>, FilterGroups)> {
-    let store = project.store();
-    let vocab = store.vocabulary()?;
+) -> Result<(Vec<Task>, FilterGroups)> {
+    let data = project.data();
+    let vocab = &data.vocabulary()?;
     let mut groups = FilterGroups::new(project, filters, plan)?;
     let mut ready = if filters.ready || filters.blocked {
         ready_ids(project)?
@@ -394,14 +400,14 @@ pub(crate) fn candidates_among<'p>(
         HashSet::new()
     };
     let source = if filters.archived {
-        store.list_archived()?
+        data.tasks(&Query::new().in_places(&[atm_db::TaskPlace::Archive]))?
     } else {
         for copy in copies {
             groups.shown_from_copy(copy, &mut ready);
         }
-        merged(store.list_tasks()?, copies)
+        merged(data.tasks(&Query::new())?, copies)
     };
-    let found = SearchFilter::of(store, filters.search.as_ref(), filters.archived)?;
+    let found = SearchFilter::of(&data, filters.search.as_ref(), filters.archived)?;
     let only: Vec<TaskId> = filters
         .only
         .iter()
@@ -413,7 +419,7 @@ pub(crate) fn candidates_among<'p>(
         .collect();
     let mut kept = Vec::new();
     for t in source {
-        if !found.keeps(t) {
+        if !found.keeps(&t) {
             continue;
         }
         if !only.is_empty() && !t.id().is_some_and(|id| only.contains(id)) {
@@ -425,9 +431,9 @@ pub(crate) fn candidates_among<'p>(
             && (!filters.blocked
                 || kind == Some(Kind::Blocked)
                 || (kind == Some(Kind::Todo) && !in_ready))
-            && (!filters.in_pr || in_open_pr(t))
+            && (!filters.in_pr || in_open_pr(&t))
             && (!filters.with_user || t.is_with_user())
-            && (!filters.question_for_you || has_question_for_you(vocab, t));
+            && (!filters.question_for_you || has_question_for_you(vocab, &t));
         if keep {
             kept.push(t);
         }
@@ -570,44 +576,44 @@ pub fn listed_tasks<'p>(project: &'p Project, filters: &Filters) -> Result<Vec<L
         HashSet::new()
     };
     let _paging = atm_common::timings::phase("list: the page's tasks");
-    let store = project.store();
-    let (vocab, settings) = (store.vocabulary()?, store.settings_record()?);
-    let listed = |task: Cow<'p, Task>| ListedTask {
+    let data = project.data();
+    let (vocab, settings) = (&data.vocabulary()?, data.settings()?);
+    let listed = |task: Task| ListedTask {
         kind: task.kind(vocab),
         priority: vocab.priority_of(&task),
         key: atm_common::keys::key_of(&settings, &task),
-        task,
+        task: Cow::Owned(task),
     };
-    if copies.is_empty() {
-        return Ok(listed_page(project, filters, &[], &ready)?
-            .into_iter()
-            .map(listed)
-            .collect());
-    }
     Ok(listed_page(project, filters, &copies, &ready)?
         .into_iter()
-        .map(|t| listed(Cow::Owned(t.into_owned())))
+        .map(listed)
         .collect())
 }
 
-fn listed_page<'p>(
-    project: &'p Project,
+fn page_cut(
+    project: &Project,
     filters: &Filters,
-    copies: &'p [ShownCopy],
+    kept: &[Task],
     ready: &HashSet<TaskId>,
-) -> Result<Vec<Cow<'p, Task>>> {
+) -> Result<(Vec<Task>, ListCount)> {
+    let vocab = &project.data().vocabulary()?;
+    let refs: Vec<&Task> = kept.iter().collect();
+    let (matching, total) = filters.page.of(refs, vocab, ready);
+    Ok((matching.into_iter().cloned().collect(), total))
+}
+
+fn listed_page(
+    project: &Project,
+    filters: &Filters,
+    copies: &[ShownCopy],
+    ready: &HashSet<TaskId>,
+) -> Result<Vec<Task>> {
     if filters.page.size.is_some() || filters.search.is_some() {
         return Ok(page_tasks(project, filters, copies, ready)?.0);
     }
     let plan = crate::sprints::planned_task_sprints(project)?;
     let (kept, _) = kept_among(project, filters, copies, &plan)?;
-    Ok(filters
-        .page
-        .of(kept, project.store().vocabulary()?, ready)
-        .0
-        .into_iter()
-        .map(Cow::Borrowed)
-        .collect())
+    Ok(page_cut(project, filters, &kept, ready)?.0)
 }
 
 /// A page of the tasks the filters keep, and what they keep before it is cut.
@@ -651,15 +657,15 @@ pub(crate) fn task_page_of(
     page_of(project, filters, &copies, detail)
 }
 
-fn kept_among<'p>(
-    project: &'p Project,
+fn kept_among(
+    project: &Project,
     filters: &Filters,
-    copies: &'p [ShownCopy],
+    copies: &[ShownCopy],
     plan: &SprintPlan,
-) -> Result<(Vec<&'p Task>, crate::tally::KindCounts)> {
-    let vocab = project.store().vocabulary()?;
+) -> Result<(Vec<Task>, crate::tally::KindCounts)> {
+    let vocab = &project.data().vocabulary()?;
     let (candidates, groups) = candidates_among(project, filters, copies, plan)?;
-    let kept: Vec<&Task> = candidates
+    let kept: Vec<Task> = candidates
         .into_iter()
         .filter(|t| groups.keep_all(vocab, t))
         .collect();
@@ -701,7 +707,7 @@ fn store_page(
     if in_memory_only {
         return Ok(None);
     }
-    let store = project.store();
+    let data = project.data();
     let (Some(statuses), Some(types), Some(priorities), Some(labels), Some(components)) = (
         parsed(&given(&filters.status), StatusId::parse),
         parsed(&given(&filters.type_), TypeId::parse),
@@ -735,8 +741,7 @@ fn store_page(
         .collect();
     let only = match &filters.search {
         Some(text) => Some(
-            store
-                .search(text)?
+            data.search(text)?
                 .into_iter()
                 .filter(|id| named_tasks.is_empty() || named_tasks.contains(id))
                 .collect(),
@@ -757,27 +762,22 @@ fn store_page(
         page: filters.page,
         ..atm_db::TaskPageQuery::of(project.collection())
     };
-    store.task_page(&query).transpose()
+    data.task_page(&query).transpose()
 }
 
-fn page_tasks<'p>(
-    project: &'p Project,
+fn page_tasks(
+    project: &Project,
     filters: &Filters,
-    copies: &'p [ShownCopy],
+    copies: &[ShownCopy],
     ready: &HashSet<TaskId>,
-) -> Result<(Vec<Cow<'p, Task>>, ListCount, crate::tally::KindCounts)> {
-    let store = project.store();
+) -> Result<(Vec<Task>, ListCount, crate::tally::KindCounts)> {
     let answered = if copies.is_empty() {
         store_page(project, filters, None)?
     } else {
         None
     };
     if let Some(page) = answered {
-        let matching = store
-            .read_tasks(&page.ids)?
-            .into_iter()
-            .map(Cow::Owned)
-            .collect();
+        let matching = project.data().tasks_with_ids(&page.ids)?;
         let kinds = crate::tally::KindCounts::of_store(&page.kinds, page.without_kind);
         return Ok((matching, page.total, kinds));
     }
@@ -785,21 +785,16 @@ fn page_tasks<'p>(
     kept_page(project, filters, copies, ready, &plan)
 }
 
-fn kept_page<'p>(
-    project: &'p Project,
+fn kept_page(
+    project: &Project,
     filters: &Filters,
-    copies: &'p [ShownCopy],
+    copies: &[ShownCopy],
     ready: &HashSet<TaskId>,
     plan: &SprintPlan,
-) -> Result<(Vec<Cow<'p, Task>>, ListCount, crate::tally::KindCounts)> {
-    let store = project.store();
+) -> Result<(Vec<Task>, ListCount, crate::tally::KindCounts)> {
     let (kept, kinds) = kept_among(project, filters, copies, plan)?;
-    let (matching, total) = filters.page.of(kept, store.vocabulary()?, ready);
-    Ok((
-        matching.into_iter().map(Cow::Borrowed).collect(),
-        total,
-        kinds,
-    ))
+    let (matching, total) = page_cut(project, filters, &kept, ready)?;
+    Ok((matching, total, kinds))
 }
 
 fn ready_among(project: &Project, copies: &[ShownCopy]) -> Result<HashSet<TaskId>> {
@@ -813,7 +808,7 @@ fn ready_among(project: &Project, copies: &[ShownCopy]) -> Result<HashSet<TaskId
 fn copy_of<'c>(copies: &'c [ShownCopy], t: &Task) -> Option<&'c ShownCopy> {
     copies
         .iter()
-        .find(|c| std::ptr::eq(std::ptr::from_ref(&c.view.task), t))
+        .find(|c| c.view.id().is_some() && c.view.id() == t.id())
 }
 
 pub(crate) fn page_of(
@@ -827,29 +822,30 @@ pub(crate) fn page_of(
     {
         return Ok(page);
     }
-    let store = project.store();
+    let data = project.data();
     let preparing = atm_common::timings::phase("list: ready tasks, sprints, links, context");
-    let vocab = store.vocabulary()?;
-    let tasks = store.list_tasks()?;
+    let vocab = &data.vocabulary()?;
+    let held = data.tasks(&Query::new())?;
+    let tasks: Vec<&Task> = held.iter().collect();
     let ready = ready_among(project, copies)?;
-    let archived = |id: &TaskId| archived_task(store, id);
+    let archived = |id: &TaskId| archived_task(&data, id);
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
     let plan = crate::sprints::planned_task_sprints(project)?;
     let sprints = &plan.places;
     let links = crate::tasks::Backlinks::of(&tasks);
-    let record = store.record()?;
+    let record = &data.settings()?.with_tasks(held.clone());
     let mut context = PageContext::of(
         project,
         filters,
         vocab,
         record,
-        LinkTargets::of(store, record, vocab, &tasks),
+        LinkTargets::of(&data, record, vocab, &tasks),
     )?;
     drop(preparing);
     let paging = atm_common::timings::phase("list: the page's tasks");
     let (page, total, kinds) = kept_page(project, filters, copies, &ready, &plan)?;
-    let matching: Vec<&Task> = page.iter().map(AsRef::as_ref).collect();
+    let matching: Vec<&Task> = page.iter().collect();
     drop(paging);
     if detail == ViewDetail::Full {
         let _placing = atm_common::timings::phase("list: where their commits are");
@@ -1012,12 +1008,12 @@ fn lazy_page(
     filters: &Filters,
     detail: ViewDetail,
 ) -> Result<Option<TaskViewPage>> {
-    let store = project.store();
+    let data = project.data();
     if project.collection() != Collection::Tasks || filters.archived {
         return Ok(None);
     }
-    let settings = store.settings_record()?;
-    let vocab = store.vocabulary()?;
+    let settings = data.settings()?;
+    let vocab = &data.vocabulary()?;
     if vocab.sprints.is_empty() {
         return Ok(None);
     }
@@ -1025,12 +1021,16 @@ fn lazy_page(
         return Ok(None);
     };
     let paging = atm_common::timings::phase("list: the page's tasks");
-    let page_tasks = store.read_tasks(&page.ids)?;
+    let page_tasks = data.tasks_with_ids(&page.ids)?;
     let by_id: HashMap<&TaskId, &Task> = page_tasks
         .iter()
         .filter_map(|t| Some((t.id()?, t)))
         .collect();
-    let matching: Vec<&Task> = page.ids.iter().filter_map(|id| by_id.get(id).copied()).collect();
+    let matching: Vec<&Task> = page
+        .ids
+        .iter()
+        .filter_map(|id| by_id.get(id).copied())
+        .collect();
     let mut seen: HashSet<&TaskId> = HashSet::new();
     let wanted: Vec<TaskId> = matching
         .iter()
@@ -1038,8 +1038,8 @@ fn lazy_page(
         .filter(|id| seen.insert(id))
         .cloned()
         .collect();
-    let named = store.read_tasks(&wanted)?;
-    let naming = store.tasks_naming(&page.ids)?;
+    let named = data.tasks_with_ids(&wanted)?;
+    let naming = data.tasks_naming(&page.ids)?;
     let known: Vec<&Task> = page_tasks.iter().chain(&named).chain(&naming).collect();
     let namers: Vec<&Task> = naming.iter().collect();
     let links = crate::tasks::Backlinks::of(&namers);
@@ -1048,14 +1048,14 @@ fn lazy_page(
         filters,
         vocab,
         &settings,
-        LinkTargets::of(store, &settings, vocab, &known),
+        LinkTargets::of(&data, &settings, vocab, &known),
     )?;
     drop(paging);
     if detail == ViewDetail::Full {
         let _placing = atm_common::timings::phase("list: where their commits are");
         context.locations = crate::commit_location::commit_locations(project, &matching);
     }
-    let archived = |id: &TaskId| archived_task(store, id);
+    let archived = |id: &TaskId| archived_task(&data, id);
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
     let _viewing = atm_common::timings::phase("list: each task's view");
@@ -1089,14 +1089,14 @@ fn lazy_page(
 
 struct LinkTargets<'p> {
     working: std::collections::HashMap<&'p TaskId, &'p Task>,
-    store: &'p dyn atm_db::Store,
+    data: CollectionData<'p>,
     record: &'p atm_common::ProjectRecord,
     vocab: &'p atm_common::Vocabulary,
 }
 
 impl<'p> LinkTargets<'p> {
     fn of(
-        store: &'p dyn atm_db::Store,
+        data: &CollectionData<'p>,
         record: &'p atm_common::ProjectRecord,
         vocab: &'p atm_common::Vocabulary,
         tasks: &[&'p Task],
@@ -1106,7 +1106,7 @@ impl<'p> LinkTargets<'p> {
                 .iter()
                 .filter_map(|t| t.id().map(|id| (id, *t)))
                 .collect(),
-            store,
+            data: *data,
             record,
             vocab,
         }
@@ -1132,7 +1132,7 @@ impl<'p> LinkTargets<'p> {
             }
             if let Some(t) = self.working.get(&id) {
                 linked.push(TaskLink::of(id, t, false, self.record, self.vocab));
-            } else if let Some(t) = archived_task(self.store, &id)? {
+            } else if let Some(t) = archived_task(&self.data, &id)? {
                 linked.push(TaskLink::of(id, &t, true, self.record, self.vocab));
             }
         }
@@ -1177,9 +1177,9 @@ pub fn search_tasks(project: &Project, query: &str, also: &str) -> Result<Vec<Ta
     }
     let extra = also.to_lowercase();
     Ok(project
-        .store()
-        .list_tasks()?
-        .into_iter()
+        .data()
+        .tasks(&Query::new())?
+        .iter()
         .filter_map(|t| {
             let id = t.id()?;
             let text = format!("{extra} {}", search_text(t));
@@ -1259,15 +1259,14 @@ impl LinkedTask {
 /// # Errors
 /// `NotFound` when the task is neither a working nor an archived one; task data that can't be read.
 pub fn task_dependencies(project: &Project, task_id: &TaskId) -> Result<TaskDependencies> {
-    let store = project.store();
+    let data = project.data();
     let task = match project.read_task(task_id)?.filter(|t| !t.is_empty()) {
         Some(task) => task,
-        None => store
-            .get_archived_task(task_id)?
-            .cloned()
+        None => data
+            .archived_task(task_id)?
             .ok_or_else(|| Error::NotFound(format!("no task {task_id}")))?,
     };
-    let tasks = linked_tasks(store, &task, task_id)?;
+    let tasks = linked_tasks(&data, &task, task_id)?;
     let live = |id: &TaskId| tasks.iter().rev().find(|t| t.id() == Some(id));
     let archived_status = |t: &Task| {
         Some(format!(
@@ -1288,8 +1287,8 @@ pub fn task_dependencies(project: &Project, task_id: &TaskId) -> Result<TaskDepe
         };
         let entry = match live(d).filter(|t| !t.is_empty()) {
             Some(t) => LinkedTask::of(Some(d), status(t), Some(t)),
-            None => match store.get_archived_task(d)?.filter(|t| !t.is_empty()) {
-                Some(t) => LinkedTask::of(Some(d), archived_status(t), Some(t)),
+            None => match archived_task(&data, d)? {
+                Some(t) => LinkedTask::of(Some(d), archived_status(&t), Some(&t)),
                 None => LinkedTask::of(Some(d), Some("missing".into()), None),
             },
         };
@@ -1301,7 +1300,11 @@ pub fn task_dependencies(project: &Project, task_id: &TaskId) -> Result<TaskDepe
         .filter(|t| depends_on_it(t))
         .map(|t| LinkedTask::of(t.id(), status(t), Some(t)))
         .collect();
-    for t in store.list_archived()? {
+    let archived_dependents = Query::new().in_places(&[atm_db::TaskPlace::Archive]).eq(
+        Field::named("dependencies"),
+        FieldValue::Text(task_id.as_str().to_owned()),
+    );
+    for t in &data.tasks(&archived_dependents)? {
         if t.id().is_none_or(|id| live(id).is_none()) && depends_on_it(t) {
             waited_on_by.push(LinkedTask::of(t.id(), archived_status(t), Some(t)));
         }
@@ -1313,7 +1316,7 @@ pub fn task_dependencies(project: &Project, task_id: &TaskId) -> Result<TaskDepe
     })
 }
 
-fn linked_tasks(store: &dyn atm_db::Store, task: &Task, task_id: &TaskId) -> Result<Vec<Task>> {
+fn linked_tasks(data: &CollectionData<'_>, task: &Task, task_id: &TaskId) -> Result<Vec<Task>> {
     let dependencies: Vec<TaskId> = task
         .dependencies()
         .filter_map(|d| match d {
@@ -1321,8 +1324,8 @@ fn linked_tasks(store: &dyn atm_db::Store, task: &Task, task_id: &TaskId) -> Res
             TaskReference::Foreign(_) => None,
         })
         .collect();
-    let mut tasks = store.read_tasks(&dependencies)?;
-    for t in store.tasks_naming(std::slice::from_ref(task_id))? {
+    let mut tasks = data.tasks_with_ids(&dependencies)?;
+    for t in data.tasks_naming(std::slice::from_ref(task_id))? {
         if !tasks.iter().any(|held| held.id() == t.id()) {
             tasks.push(t);
         }

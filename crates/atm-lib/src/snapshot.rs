@@ -49,7 +49,7 @@ impl Default for TaskSnapshot {
             collection: Collection::Tasks,
             features: Collection::Tasks.policy().features(),
             archive: ArchiveMode::Kept,
-            vocabulary: crate::vocabulary::served(&vocabulary, &meta),
+            vocabulary: crate::vocabulary::served(&vocabulary, &atm_common::ProjectRecord::new()),
             meta,
             bytes: atm_common::ByteCount::default(),
             tasks: Vec::new(),
@@ -100,15 +100,17 @@ pub fn listed_snapshot(
 /// # Errors
 /// A filter naming no such sprint or release (exit code 2), task data that can't be read.
 pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Result<TaskSnapshot> {
-    let store = project.store();
-    let meta = store.settings_record()?.info().clone();
-    let vocabulary = store.vocabulary()?.clone();
+    let data = project.data();
+    let store = data.store();
+    let settings = data.settings()?;
+    let meta = settings.info().clone();
+    let vocabulary = data.vocabulary()?;
     let archive = crate::archive::archive_mode(project);
     let archive_hint = if filters.archived || archive == ArchiveMode::NotNeeded {
         None
     } else {
         atm_common::archive::archive_hint(
-            store.record()?,
+            &settings.with_tasks(data.tasks(&atm_db::Query::new())?),
             &vocabulary,
             store.stored_size().working,
             project.now(),
@@ -123,7 +125,7 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
         collection: project.collection(),
         features: project.collection().policy().features(),
         archive,
-        vocabulary: crate::vocabulary::served(&vocabulary, &meta),
+        vocabulary: crate::vocabulary::served(&vocabulary, &settings),
         meta,
         bytes: store.stored_size().working,
         tasks,

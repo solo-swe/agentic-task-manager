@@ -54,17 +54,15 @@ pub(super) fn task_id(id: &str) -> TaskId {
 }
 
 pub(super) fn working_ids(p: &Project) -> Vec<Option<TaskId>> {
-    p.store()
-        .list_tasks()
-        .unwrap()
+    crate::test_reads::working_tasks(p)
         .iter()
         .map(|t| t.id().cloned())
         .collect()
 }
 
 pub(super) fn archived_ids(p: &Project) -> Vec<Option<TaskId>> {
-    p.store()
-        .list_archived()
+    p.data()
+        .archived_tasks()
         .unwrap()
         .iter()
         .map(|t| t.id().cloned())
@@ -72,5 +70,5 @@ pub(super) fn archived_ids(p: &Project) -> Vec<Option<TaskId>> {
 }
 
 pub(super) fn meta(p: &Project) -> Value {
-    serde_json::to_value(p.store().record().unwrap()).unwrap()["meta"].clone()
+    serde_json::to_value(crate::test_reads::whole_record(p)).unwrap()["meta"].clone()
 }

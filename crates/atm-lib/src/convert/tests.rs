@@ -1,5 +1,5 @@
 use atm_common::{Actor, Collection, ObjectId, ProjectConfig, ProjectRecord, Task};
-use atm_db::{MemoryStore, Store, StoreRegistry};
+use atm_db::{MemoryStore, Query, SharedMemoryStore, StoreRegistry, TaskStore};
 use atm_review::memory::MemoryStore as Reviews;
 use atm_review::open::DEFAULT_REVIEW_STORE;
 use atm_review::records::new_live_review;
@@ -42,12 +42,24 @@ fn meta() -> Map<String, Value> {
         .clone()
 }
 
-fn store(tasks: Vec<Task>, archive: Vec<Task>) -> MemoryStore {
-    MemoryStore::new(tasks, archive, &meta()).unwrap()
+fn store(tasks: Vec<Task>, archive: Vec<Task>) -> TaskStore {
+    SharedMemoryStore::new(MemoryStore::new(tasks, archive, &meta()).unwrap()).open()
+}
+
+fn listed(store: &TaskStore) -> Vec<Task> {
+    crate::pages::every(&store.task_dao().unwrap(), &Query::new()).unwrap()
 }
 
 fn record(tasks: Vec<Task>) -> ProjectRecord {
-    store(tasks, Vec::new()).record().unwrap().clone()
+    let held = store(tasks, Vec::new());
+    held.store()
+        .settings_record()
+        .unwrap()
+        .with_tasks(listed(&held))
+}
+
+fn names_of(store: &TaskStore) -> Vec<String> {
+    names(&listed(store).iter().collect::<Vec<_>>())
 }
 
 fn registry(keys: &[&str]) -> StoreRegistry {
@@ -135,7 +147,7 @@ fn everything_a_store_holds_is_its_items_and_its_archive() {
         names(&all.tasks().iter().collect::<Vec<_>>()),
         ["Note", "One"]
     );
-    assert_eq!(all.info(), held.record().unwrap().info());
+    assert_eq!(all.info(), held.store().settings_record().unwrap().info());
 }
 
 #[test]
@@ -146,16 +158,19 @@ fn tasks_are_carried_replacing_or_merging() {
         task(3, "Three", "2026-12-01T00:00:00Z"),
         item(4, "A note"),
     ]);
-    let mut empty = MemoryStore::without_data();
+    let mut empty = SharedMemoryStore::new(MemoryStore::without_data()).open();
     assert_eq!(
         carry_tasks(&source, &mut empty, Carrying::Replace).unwrap(),
         (3, 1)
     );
     assert_eq!(
-        names(&empty.list_tasks().unwrap()),
+        names_of(&empty),
         ["One, later", "Two, earlier", "Three", "A note"]
     );
-    assert_eq!(empty.record().unwrap().info(), source.info());
+    assert_eq!(
+        empty.store().settings_record().unwrap().info(),
+        source.info()
+    );
 
     let mut held = store(
         vec![
@@ -170,7 +185,7 @@ fn tasks_are_carried_replacing_or_merging() {
         (4, 1)
     );
     assert_eq!(
-        names(&held.list_tasks().unwrap()),
+        names_of(&held),
         [
             "One, later",
             "Two, later",
@@ -181,7 +196,7 @@ fn tasks_are_carried_replacing_or_merging() {
     );
     carry_tasks(&source, &mut held, Carrying::Replace).unwrap();
     assert_eq!(
-        names(&held.list_tasks().unwrap()),
+        names_of(&held),
         ["One, later", "Two, earlier", "Three", "A note"],
         "replacing, its own others go"
     );

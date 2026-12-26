@@ -63,13 +63,7 @@ fn each_tasks_commit_is_placed_by_the_branches_the_base_and_the_tags() {
         with_commit("T-6", id("released").as_str()),
     ];
     let p = project(json!({}), tasks, Some(repository("main").handle()));
-    let all: Vec<Task> = p
-        .store()
-        .list_tasks()
-        .unwrap()
-        .into_iter()
-        .cloned()
-        .collect();
+    let all: Vec<Task> = crate::test_reads::working_tasks(&p);
     let refs: Vec<&Task> = all.iter().collect();
     let found = commit_locations(&p, &refs);
     let at = |commit: &str, on: &str, in_base: bool, release: Option<&str>| CommitLocation {
@@ -103,13 +97,7 @@ fn the_base_is_the_workflows_when_it_names_one() {
     let tasks = vec![with_commit("T-1", id("merged").as_str())];
     let meta = json!({"workflow": {"type": "pull-request", "base": "develop"}});
     let p = project(meta, tasks, Some(repository("develop").handle()));
-    let all: Vec<Task> = p
-        .store()
-        .list_tasks()
-        .unwrap()
-        .into_iter()
-        .cloned()
-        .collect();
+    let all: Vec<Task> = crate::test_reads::working_tasks(&p);
     let found = commit_locations(&p, &all.iter().collect::<Vec<_>>());
     assert_eq!(found[&tid("T-1")].base, branch("develop"));
     assert!(found[&tid("T-1")].in_base);
@@ -120,13 +108,7 @@ fn nothing_is_asked_without_commits_or_a_repository_and_a_failure_shows_nothing(
     let untouched = atm_vcs::Vcs::new(Arc::new(atm_vcs::MockVersionControl::new()));
     let todo = vec![task(json!({"id": "T-1", "status": "todo"}))];
     let p = project(json!({}), todo, Some(untouched));
-    let all: Vec<Task> = p
-        .store()
-        .list_tasks()
-        .unwrap()
-        .into_iter()
-        .cloned()
-        .collect();
+    let all: Vec<Task> = crate::test_reads::working_tasks(&p);
     assert!(commit_locations(&p, &all.iter().collect::<Vec<_>>()).is_empty());
 
     let done = || vec![with_commit("T-1", id("merged").as_str())];
@@ -137,13 +119,7 @@ fn nothing_is_asked_without_commits_or_a_repository_and_a_failure_shows_nothing(
         done(),
         Some(atm_vcs::Vcs::new(Arc::new(outside))),
     );
-    let all: Vec<Task> = p
-        .store()
-        .list_tasks()
-        .unwrap()
-        .into_iter()
-        .cloned()
-        .collect();
+    let all: Vec<Task> = crate::test_reads::working_tasks(&p);
     assert!(commit_locations(&p, &all.iter().collect::<Vec<_>>()).is_empty());
 
     let mut failing = atm_vcs::MockVersionControl::new();
@@ -159,23 +135,11 @@ fn nothing_is_asked_without_commits_or_a_repository_and_a_failure_shows_nothing(
         done(),
         Some(atm_vcs::Vcs::new(Arc::new(failing))),
     );
-    let all: Vec<Task> = p
-        .store()
-        .list_tasks()
-        .unwrap()
-        .into_iter()
-        .cloned()
-        .collect();
+    let all: Vec<Task> = crate::test_reads::working_tasks(&p);
     assert!(commit_locations(&p, &all.iter().collect::<Vec<_>>()).is_empty());
 
     let p = project(json!({}), done(), None);
-    let all: Vec<Task> = p
-        .store()
-        .list_tasks()
-        .unwrap()
-        .into_iter()
-        .cloned()
-        .collect();
+    let all: Vec<Task> = crate::test_reads::working_tasks(&p);
     assert!(commit_locations(&p, &all.iter().collect::<Vec<_>>()).is_empty());
 }
 

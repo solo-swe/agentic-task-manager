@@ -22,11 +22,7 @@ fn task_ids(runtime: &MemoryRuntime, workspace: &str, id: &str) -> Vec<String> {
         .member(&super::project_named(id))
         .and_then(|m| m.project())
         .expect("the project");
-    project
-        .store()
-        .record()
-        .expect("its record")
-        .tasks()
+    crate::test_reads::working_tasks(&project)
         .iter()
         .filter_map(|t| t.id().map(ToString::to_string))
         .collect()
@@ -91,13 +87,7 @@ fn its_workspaces_kept_in_its_state_folder_are_the_files_there_listing_none_of_i
         "workspaces in memory don't read them"
     );
     assert_eq!(
-        runtime
-            .open("p1")
-            .store()
-            .record()
-            .expect("its record")
-            .tasks()
-            .len(),
+        crate::test_reads::working_tasks(&runtime.open("p1")).len(),
         1,
         "its project still opened"
     );

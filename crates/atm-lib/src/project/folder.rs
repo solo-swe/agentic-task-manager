@@ -26,15 +26,15 @@ impl Project {
             atm_common::Error::Invalid("a project without a folder joins no workspace".into())
         })?;
         let store = self.runtime().workspace_store();
-        let Ok(record) = self.store().record() else {
+        let Ok(record) = self.store().settings_record() else {
             return Ok(atm_db::registry::registered_id(
                 store,
                 &path,
                 &ProjectRecord::default(),
             ));
         };
-        atm_db::registry::register(store, &path, record, true)?;
-        Ok(atm_db::registry::registered_id(store, &path, record))
+        atm_db::registry::register(store, &path, &record, true)?;
+        Ok(atm_db::registry::registered_id(store, &path, &record))
     }
 
     /// The harness hook's cheap way into `default` (after every tool call): one read of the workspace's file, and
@@ -44,9 +44,9 @@ impl Project {
         let store = self.runtime().workspace_store();
         if let Some(path) = self.listed_folder()
             && !atm_db::registry::seen_lately(store, &path)
-            && let Ok(record) = self.store().record()
+            && let Ok(record) = self.store().settings_record()
         {
-            let _ = atm_db::registry::register(store, &path, record, false);
+            let _ = atm_db::registry::register(store, &path, &record, false);
         }
     }
 

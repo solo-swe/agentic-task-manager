@@ -255,17 +255,19 @@ pub(crate) fn check_decision(
     ids: &[TaskId],
     change: &StatusCommand,
 ) -> Result<()> {
-    let vocab: &Vocabulary = project.store().vocabulary()?;
-    let tasks = project.store().list_tasks()?;
+    let data = project.data();
+    let vocab: &Vocabulary = &data.vocabulary()?;
     let stamp = project.now();
     let runtime = project.runtime();
     for id in ids {
-        let Some(task) = project.store().get_task(id)? else {
+        let Some(task) = data.task(id)? else {
             return Err(Error::NotFound(format!("no task {id}")));
         };
         if task.kind(vocab) != Some(Kind::Review) {
             continue;
         }
+        let held = data.dependencies_of(std::slice::from_ref(&task))?;
+        let tasks: Vec<&atm_common::Task> = held.iter().collect();
         let mut copy = task.clone();
         crate::state::change_status(
             &mut copy,
@@ -275,13 +277,13 @@ pub(crate) fn check_decision(
             &tasks,
             project.actor(),
             stamp,
-            &|id| crate::query::archived_task(project.store(), id),
+            &|id| crate::query::archived_task(&data, id),
             &|other| crate::foreign::status(runtime, other),
         )
         .map_err(|e| {
             Error::failed(format!(
                 "the decision can't reach {}, so it isn't recorded: {e}",
-                project.task_key(task)
+                project.task_key(&task)
             ))
         })?;
     }

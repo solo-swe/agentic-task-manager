@@ -36,7 +36,6 @@ fn stored(atm: &MemoryRuntime) -> Value {
         .store()
         .get_task(&atm_common::TaskId::parse("T-1").unwrap())
         .unwrap()
-        .cloned()
         .unwrap();
     json!(task)
 }

@@ -162,7 +162,7 @@ fn a_merge_releases_the_planned_releases_it_completes_when_their_last_task_was_m
             .collect::<Vec<_>>(),
         ["2.0", "10.0"]
     );
-    let stored = serde_json::to_value(p.store().record().unwrap()).unwrap();
+    let stored = serde_json::to_value(crate::test_reads::whole_record(&p)).unwrap();
     let releases = &stored["meta"]["releases"];
     assert_eq!(
         releases[0],
@@ -180,7 +180,7 @@ fn a_release_completed_by_a_pr_without_an_address_records_only_its_number() {
     );
     record_merge(&mut p, 7, Some(at("2026-05-02T00:00:00Z"))).unwrap();
     assert_eq!(
-        serde_json::to_value(p.store().record().unwrap()).unwrap()["meta"]["releases"][0],
+        serde_json::to_value(crate::test_reads::whole_record(&p)).unwrap()["meta"]["releases"][0],
         json!({"id": "1.0", "state": "released", "pr": {"number": 7}, "released_at": "2026-05-02T00:00:00Z"})
     );
 }

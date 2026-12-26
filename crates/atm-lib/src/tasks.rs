@@ -196,7 +196,7 @@ pub fn task_history(
     id: &TaskId,
     limit: std::num::NonZeroU32,
 ) -> Result<Option<atm_common::revision_history::TaskRevisions>> {
-    project.store().task_history(id, limit).transpose()
+    project.data().task_history(id, limit).transpose()
 }
 
 /// `atm task details`: the tasks in full, archived ones too, in the order asked for.
@@ -204,7 +204,7 @@ pub fn task_history(
 /// # Errors
 /// `NotFound` for an ID that is neither a working nor an archived task; any error reading the task data.
 pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>> {
-    let store = project.store();
+    let data = project.data();
     if let Some(scope) = scope_of(project, ids)? {
         let vocab = Vocabulary::of_record(&scope)?;
         let tasks: Vec<&Task> = scope.tasks().iter().collect();
@@ -221,18 +221,19 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
             },
         );
     }
-    let tasks = store.list_tasks()?;
-    let archive: Vec<Task> = store.list_archived()?.into_iter().cloned().collect();
-    let archived = |id: &TaskId| store.get_archived_task(id).map(Option::<&Task>::cloned);
+    let held = data.tasks(&atm_db::Query::new())?;
+    let tasks: Vec<&Task> = held.iter().collect();
+    let archive = data.archived_tasks()?;
+    let archived = |id: &TaskId| data.archived_task(id);
     details_of(
         project,
         ids,
         DetailsSource {
-            record: store.record()?,
+            record: &data.settings()?.with_tasks(held.clone()),
             tasks: &tasks,
             archive: &archive,
             archived: &archived,
-            vocab: store.vocabulary()?,
+            vocab: &data.vocabulary()?,
         },
     )
 }
@@ -265,20 +266,20 @@ fn referenced(task: &Task) -> impl Iterator<Item = &TaskId> {
 }
 
 fn scope_of(project: &Project, ids: &[TaskId]) -> Result<Option<atm_common::ProjectRecord>> {
-    let store = project.store();
+    let data = project.data();
     if project.collection() != atm_common::Collection::Tasks
-        || matches!(store.archive_support(), atm_db::ArchiveSupport::Kept)
+        || matches!(data.store().archive_support(), atm_db::ArchiveSupport::Kept)
     {
         return Ok(None);
     }
-    let mut known = store.read_tasks(ids)?;
+    let mut known = data.tasks_with_ids(ids)?;
     if known.len() != ids.len() {
         return Ok(None);
     }
     let wanted: Vec<TaskId> = known.iter().flat_map(referenced).cloned().collect();
-    let mut more = store.read_tasks(&wanted)?;
-    more.extend(store.tasks_naming(ids)?);
-    let settings = store.settings_record()?;
+    let mut more = data.tasks_with_ids(&wanted)?;
+    more.extend(data.tasks_naming(ids)?);
+    let settings = data.settings()?;
     for task in more {
         if !known.iter().any(|k| k.id() == task.id()) {
             known.push(task);

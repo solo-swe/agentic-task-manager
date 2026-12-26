@@ -1,52 +1,49 @@
 use atm_common::task_page::ListCount;
 use atm_common::{Error, Project, ProjectRecord, ProjectUid, Result};
 
-use super::JsonGitStore;
-use super::paths::Paths;
+use super::task_files::TaskFiles;
 use crate::change_set::ChangeSet;
-use crate::interface::{Dao, Store};
+use crate::interface::Dao;
 use crate::listing::{page_of, project_value};
 use crate::record_query::{Page, Query};
 
-pub struct JsonGitProjectDao {
-    store: JsonGitStore,
+pub struct JsonGitProjectDao<'a> {
+    files: &'a TaskFiles,
 }
 
-impl JsonGitProjectDao {
+impl<'a> JsonGitProjectDao<'a> {
     #[must_use]
-    pub fn new(paths: Paths) -> Self {
-        Self {
-            store: JsonGitStore::new(paths),
-        }
+    pub fn new(files: &'a TaskFiles) -> Self {
+        Self { files }
     }
 
     fn settings(&self) -> Result<ProjectRecord> {
-        Ok(self.store.loaded()?.record.with_tasks(Vec::new()))
+        Ok(self.files.snapshot()?.file.record.with_tasks(Vec::new()))
     }
 
     fn stored(&self) -> Result<Option<Project>> {
-        if !self.store.exists() {
+        if !self.files.exists() {
             return Ok(None);
         }
         let held = self.settings()?;
         Ok((!held.info().is_empty()).then(|| held.info().clone()))
     }
 
-    fn written(&mut self, project: &Project) -> Result<Project> {
-        let held = if self.store.exists() {
+    fn written(&self, project: &Project) -> Result<Project> {
+        let exists = self.files.exists();
+        let held = if exists {
             self.settings()?
         } else {
             ProjectRecord::new()
         };
         let mut after = held.clone();
         after.set_info(project.clone());
-        if self.store.exists() {
+        if exists {
             let mut changes = ChangeSet::default();
             changes.change_settings(held, after);
-            self.store.write_change_set(changes)?;
+            self.files.write_change_set(changes)?;
         } else {
-            self.store.create(&after)?;
-            self.store = JsonGitStore::new(self.store.paths.clone());
+            self.files.create(&after)?;
         }
         self.stored()?
             .ok_or_else(|| Error::failed("the project's settings weren't kept"))
@@ -59,7 +56,7 @@ fn id_of(project: &Project) -> Result<&ProjectUid> {
         .ok_or_else(|| Error::Invalid("a project without an ID can't be kept".into()))
 }
 
-impl Dao<Project> for JsonGitProjectDao {
+impl Dao<Project> for JsonGitProjectDao<'_> {
     type Id = ProjectUid;
     type Position = ListCount;
 

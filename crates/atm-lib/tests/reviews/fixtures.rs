@@ -161,8 +161,8 @@ pub fn lapse(project: &mut Project, id: &str) {
 /// Task `id`'s number moved to `to` at a merge (ADR-009): its old key kept as an alias, as the merge driver leaves it.
 pub fn renumber(project: &mut Project, id: &str, to: u64) {
     let id = tid(id);
-    let key = project.task_key(project.store().get_task(&id).unwrap().unwrap());
-    let before = project.store().get_task(&id).unwrap().unwrap().clone();
+    let before = project.store().get_task(&id).unwrap().unwrap();
+    let key = project.task_key(&before);
     let mut stored = json!(before);
     stored["number"] = to.into();
     stored["aliases"] = json!([key]);
@@ -177,8 +177,15 @@ pub fn renumber(project: &mut Project, id: &str, to: u64) {
 }
 
 /// Task `id` gone from the project's task file, as another branch's merge or a hand edit can leave it.
+pub fn whole_record(project: &Project) -> atm_common::ProjectRecord {
+    let data = project.data();
+    data.settings()
+        .unwrap()
+        .with_tasks(data.tasks(&atm_db::Query::new()).unwrap())
+}
+
 pub fn drop_task(project: &mut Project, id: &str) {
-    let before = project.store().record().unwrap().clone();
+    let before = whole_record(project);
     let id = tid(id);
     let after = before.with_tasks(
         before

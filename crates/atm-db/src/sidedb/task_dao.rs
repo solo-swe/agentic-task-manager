@@ -38,9 +38,17 @@ fn scalar(value: &FieldValue) -> Scalar {
     }
 }
 
+fn stored_field(name: &'static str) -> &'static str {
+    if name == schema::TASK_STATUS {
+        schema::STATUS_ID
+    } else {
+        name
+    }
+}
+
 pub(super) fn with_conditions(mut asked: sidedb::Query, query: &Query) -> sidedb::Query {
     for condition in &query.conditions {
-        let field = condition.field.name();
+        let field = stored_field(condition.field.name());
         asked = match &condition.test {
             FieldTest::Equals(value) => asked.eq(field, scalar(value)),
             FieldTest::OneOf(values) => asked.is_in(field, values.iter().map(scalar)),
@@ -52,8 +60,8 @@ pub(super) fn with_conditions(mut asked: sidedb::Query, query: &Query) -> sidedb
 
 fn order_of(query: &Query) -> Order {
     Order::by(query.order.iter().map(|key| match key.direction {
-        Direction::Ascending => SortKey::ascending(key.field.name()),
-        Direction::Descending => SortKey::descending(key.field.name()),
+        Direction::Ascending => SortKey::ascending(stored_field(key.field.name())),
+        Direction::Descending => SortKey::descending(stored_field(key.field.name())),
     }))
 }
 

@@ -45,10 +45,7 @@ fn t(n: u64, status: &str, more: Value) -> Value {
 }
 
 fn ids(project: &Project) -> Vec<String> {
-    project
-        .store()
-        .list_tasks()
-        .unwrap()
+    crate::test_reads::working_tasks(project)
         .iter()
         .map(|t| t.id().unwrap().to_string())
         .collect()
@@ -75,7 +72,7 @@ fn a_task_is_deleted_and_leaves_a_tombstone_its_number_kept_used() {
         json!({"deleted": [{"id": "u5", "key": "ATM-5", "name": "task 5", "archived": false}]})
     );
     assert_eq!(ids(&p), ["u1"]);
-    let document = serde_json::to_value(p.store().record().unwrap()).unwrap();
+    let document = serde_json::to_value(crate::test_reads::whole_record(&p)).unwrap();
     let tombstone = &document["meta"]["deleted"][0];
     assert_eq!(
         (&tombstone["id"], &tombstone["key"], &tombstone["by"]),
@@ -102,7 +99,7 @@ fn an_archived_task_and_several_at_once() {
     assert_eq!(ids(&p), ["u1"]);
     assert_eq!(p.store().list_archived().unwrap().len(), 0);
     assert_eq!(
-        serde_json::to_value(p.store().record().unwrap()).unwrap()["meta"]["deleted"]
+        serde_json::to_value(crate::test_reads::whole_record(&p)).unwrap()["meta"]["deleted"]
             .as_array()
             .unwrap()
             .len(),
@@ -221,7 +218,7 @@ fn a_task_another_project_waits_for_is_refused_and_nothing_deleted() {
     ask(&mut p, &[&uuid(3)], false).unwrap();
     assert_eq!(ids(&p), [uuid(1), uuid(2), "u9".into()]);
     ask(&mut p, &["u9"], false).unwrap();
-    let document = serde_json::to_value(p.store().record().unwrap()).unwrap();
+    let document = serde_json::to_value(crate::test_reads::whole_record(&p)).unwrap();
     assert_eq!(document["meta"]["next_number"], json!(10));
 }
 

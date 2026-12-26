@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 
 use super::ProjectScheme;
 use crate::Project;
-use crate::project::{ProjectParts, ProjectRuntime, collection_views};
+use crate::project::{ProjectParts, ProjectRuntime};
 
 /// The scheme of a project in memory: `memory:<name>`.
 pub const MEMORY_SCHEME: &str = "memory";
@@ -63,10 +63,9 @@ impl MemoryProject {
     /// control; its configuration says its store is in memory.
     #[must_use]
     pub fn open(&self, runtime: Arc<dyn ProjectRuntime>, address: ProjectAddress) -> Project {
-        let (tasks, inbox) = collection_views(self.tasks.open());
         let parts = ProjectParts {
-            store: tasks,
-            other: Some(inbox),
+            store: self.tasks.open(),
+            other: Some(atm_common::Collection::Inbox),
             local: Arc::new(self.local.clone()),
             vcs: self.vcs.clone(),
             reviews: Arc::clone(self.reviews.get_or_init(|| {

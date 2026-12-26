@@ -98,7 +98,7 @@ fn no_sprint(vocab: &Vocabulary, name: &str) -> Error {
 /// # Errors
 /// A text no sprint can be called; task data that can't be read.
 pub fn sprint_named(project: &Project, text: &str) -> Result<SprintId> {
-    SprintId::parse(text).or_else(|_| Err(no_sprint(project.store().vocabulary()?, text)))
+    SprintId::parse(text).or_else(|_| Err(no_sprint(&project.data().vocabulary()?, text)))
 }
 
 pub(crate) fn open_sprint(vocab: &Vocabulary, name: &SprintId) -> Result<SprintId> {

@@ -25,7 +25,7 @@ pub(super) fn project(tasks: &Value, archived: &Value, meta: &Value) -> Project 
 }
 
 pub(super) fn document(p: &Project) -> Value {
-    serde_json::to_value(p.store().record().unwrap()).unwrap()
+    serde_json::to_value(crate::test_reads::whole_record(p)).unwrap()
 }
 
 pub(super) fn archived(p: &Project, id: &str) -> Value {

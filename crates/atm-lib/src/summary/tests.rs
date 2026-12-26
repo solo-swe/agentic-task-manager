@@ -268,7 +268,7 @@ fn a_keys_format_project_gives_its_tasks_keys_and_a_legacy_one_does_not() {
 }
 
 fn vocab(meta: &Value) -> Vocabulary {
-    Vocabulary::of_info(&serde_json::from_value(meta.clone()).unwrap()).unwrap()
+    Vocabulary::of_record(&serde_json::from_value(json!({ "meta": meta })).unwrap()).unwrap()
 }
 
 fn tasks(list: &Value) -> Vec<Task> {
@@ -304,7 +304,7 @@ fn the_overall_percent_counts_done_of_the_unskipped_and_an_all_skipped_project_i
 
 fn sprint(entry: &Value) -> Sprint {
     let meta = json!({"sprints": [entry]});
-    Vocabulary::of_info(&serde_json::from_value(meta.clone()).unwrap())
+    Vocabulary::of_record(&serde_json::from_value(json!({ "meta": meta })).unwrap())
         .unwrap()
         .sprints
         .remove(0)

@@ -165,7 +165,7 @@ fn auto_heartbeat(agent: Option<&str>, here: &WorkingFolder) {
 
 fn renew_due_claims_of(actor: &Actor, folder: &mut WorkingFolder) {
     if let Ok(project) = folder.project_as(Some(&actor.to_string()))
-        && project.store().list_tasks().is_ok()
+        && project.data().settings().is_ok()
     {
         project.join_default_workspace_if_needed();
         let _ = renew_due_claims(project);

@@ -81,7 +81,7 @@ fn doctor_names_a_task_stranded_in_review_and_not_one_a_review_waits_on() {
     let dir = dir();
     let mut hakan = project(&dir.0, "Hakan");
     ask(&mut hakan, "T-2").unwrap();
-    let document = hakan.store().record().unwrap().clone();
+    let document = crate::fixtures::whole_record(&hakan);
     let (errors, warnings) = atm_lib::reviews::check(&hakan, &document);
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(
@@ -93,7 +93,7 @@ fn doctor_names_a_task_stranded_in_review_and_not_one_a_review_waits_on() {
     );
     let mut agent = reopen(&dir.0, "claude:1");
     open_review(&mut agent, &["T-1", "T-2"]);
-    let document = agent.store().record().unwrap().clone();
+    let document = crate::fixtures::whole_record(&agent);
     assert_eq!(
         atm_lib::reviews::check(&agent, &document),
         (Vec::new(), Vec::new())

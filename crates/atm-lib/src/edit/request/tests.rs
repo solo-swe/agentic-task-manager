@@ -43,12 +43,7 @@ fn t1() -> TaskId {
 }
 
 fn stored(p: &Project, id: &str) -> Value {
-    let task = p
-        .store()
-        .get_task(&TaskId::parse(id).unwrap())
-        .unwrap()
-        .cloned()
-        .unwrap();
+    let task = p.data().task(&TaskId::parse(id).unwrap()).unwrap().unwrap();
     json!(task)
 }
 

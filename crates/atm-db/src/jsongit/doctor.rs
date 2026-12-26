@@ -31,9 +31,9 @@ fn check_task_file(paths: &Paths, report: &mut StorageReport) {
         Err(e) => return report.errors.push(format!("{file} is not valid JSON: {e}")),
     };
     if !document.get("tasks").is_some_and(Value::is_array) {
-        return report.errors.push(format!(
-            "{file} is not a task file (expected an object with a 'tasks' list)"
-        ));
+        return report
+            .errors
+            .push("tasks.json is not a task file (expected an object with a 'tasks' list)".into());
     }
     match serde_json::from_value::<ProjectRecord>(document.clone()) {
         Ok(record) => report.malformed.extend(malformed::of_task_file(

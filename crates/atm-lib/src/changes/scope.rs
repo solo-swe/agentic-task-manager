@@ -4,9 +4,9 @@ use atm_common::{
     ByteCount, CoordinationRecord, ProjectRecord, Result, Source, Task, TaskId, TaskReference,
 };
 use atm_db::working::{ChangeData, WorkLocation};
-use atm_db::{ArchiveSupport, ChangeSet, HeldValue, Store};
+use atm_db::{ArchiveSupport, ChangeSet, HeldValue, Query};
 
-use crate::project::Project;
+use crate::project::{CollectionData, Project};
 
 pub(crate) struct TaskScope {
     record: ProjectRecord,
@@ -68,18 +68,19 @@ impl TaskScope {
         named: &[TaskId],
         local: &CoordinationRecord,
     ) -> Result<Self> {
-        let store = project.store();
+        let data = project.data();
+        let store = data.store();
         if matches!(store.archive_support(), ArchiveSupport::Kept) {
-            return Self::whole(store);
+            return Self::whole(data);
         }
         let mut ids: Vec<TaskId> = named.to_vec();
         ids.extend(local.claimed());
         ids.extend(local.waiting_entries().into_iter().map(|(id, _)| id));
         ids.extend(local.resolutions().into_iter().map(|(id, _)| id));
         let ids = missing(&[], ids);
-        let settings = store.settings_record()?;
-        let mut tasks = store.read_tasks(&ids)?;
-        add(&mut tasks, store.tasks_naming(named)?);
+        let settings = data.settings()?;
+        let mut tasks = data.tasks_with_ids(&ids)?;
+        add(&mut tasks, data.tasks_naming(named)?);
         let wanted = missing(
             &tasks,
             tasks
@@ -88,18 +89,18 @@ impl TaskScope {
                 .cloned()
                 .collect::<Vec<_>>(),
         );
-        add(&mut tasks, store.read_tasks(&wanted)?);
+        add(&mut tasks, data.tasks_with_ids(&wanted)?);
         let mut archived = Vec::new();
         for id in missing(&tasks, wanted) {
-            if let Some(task) = store.get_archived_task(&id)? {
-                archived.push(task.clone());
+            if let Some(task) = data.archived_task(&id)? {
+                archived.push(task);
             }
         }
         for id in named {
             if !tasks.iter().any(|t| t.id() == Some(id))
-                && let Some(task) = store.get_archived_task(id)?
+                && let Some(task) = data.archived_task(id)?
             {
-                archived.push(task.clone());
+                archived.push(task);
             }
         }
         Ok(Self {
@@ -115,12 +116,12 @@ impl TaskScope {
         if self.whole {
             return Ok(self);
         }
-        let store = project.store();
+        let data = project.data();
         let mut tasks = self.record.tasks().to_vec();
         let mut seen: HashSet<TaskId> = tasks.iter().filter_map(Task::id).cloned().collect();
         let mut wanted = dependencies_unseen(&tasks, &mut seen);
         while !wanted.is_empty() {
-            let found = store.read_tasks(&wanted)?;
+            let found = data.tasks_with_ids(&wanted)?;
             wanted = dependencies_unseen(&found, &mut seen);
             tasks.extend(found);
         }
@@ -133,20 +134,21 @@ impl TaskScope {
             return Ok(self);
         }
         let mut tasks = self.record.tasks().to_vec();
-        add(&mut tasks, project.store().highest_numbered()?);
+        add(&mut tasks, project.data().highest_numbered()?);
         self.record = self.record.with_tasks(tasks);
         Ok(self)
     }
 
     pub(crate) fn holding(project: &Project, values: &[HeldValue]) -> Result<Option<Self>> {
-        let store = project.store();
+        let data = project.data();
+        let store = data.store();
         if matches!(store.archive_support(), ArchiveSupport::Kept) {
             return Ok(None);
         }
-        let settings = store.settings_record()?;
+        let settings = data.settings()?;
         let mut tasks = Vec::new();
         for value in values {
-            add(&mut tasks, store.tasks_holding(value)?);
+            add(&mut tasks, data.tasks_holding(value)?);
         }
         Ok(Some(Self {
             archive: settings.with_tasks(Vec::new()),
@@ -158,13 +160,14 @@ impl TaskScope {
     }
 
     pub(crate) fn every_task(project: &Project) -> Result<Self> {
-        Self::whole(project.store())
+        Self::whole(project.data())
     }
 
-    fn whole(store: &dyn Store) -> Result<Self> {
+    fn whole(data: CollectionData<'_>) -> Result<Self> {
+        let store = data.store();
         Ok(Self {
-            archive: store.archive_record()?,
-            record: store.record()?.clone(),
+            archive: store.archive_record()?.with_tasks(data.archived_tasks()?),
+            record: data.settings()?.with_tasks(data.tasks(&Query::new())?),
             here: store.here(),
             size: store.stored_size().working,
             whole: true,

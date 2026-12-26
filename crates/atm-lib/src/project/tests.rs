@@ -30,14 +30,17 @@ fn a_project_in_memory_has_no_folder_and_no_maintenance_and_says_its_store_is_in
 #[test]
 fn a_projects_store_is_the_one_its_configuration_names() {
     use atm_common::{Collection, ConfigValues, ProjectConfig};
-    use atm_db::{Store, StoreRegistry};
+    use atm_db::{Query, SharedMemoryStore, StoreRegistry};
     let with = |ids: &'static [&'static str]| {
         Arc::new(move |_: &ProjectConfig| {
             let tasks = ids
                 .iter()
                 .map(|id| serde_json::from_value::<atm_common::Task>(json!({ "id": id })).unwrap())
                 .collect();
-            Ok(Box::new(MemoryStore::new(tasks, vec![], &Map::new()).unwrap()) as Box<dyn Store>)
+            Ok(
+                SharedMemoryStore::new(MemoryStore::new(tasks, vec![], &Map::new()).unwrap())
+                    .open(),
+            )
         })
     };
     let mut stores = StoreRegistry::default();
@@ -46,13 +49,20 @@ fn a_projects_store_is_the_one_its_configuration_names() {
     let dir = atm_common::test_dir::TestDir::new();
     let of =
         |pairs: &[(&str, &str)]| ProjectConfig::of(ConfigValues::of(pairs).unwrap()).at(dir.path());
+    let listed = |store: &atm_db::TaskStore, collection: Collection| {
+        super::CollectionData::new(store, collection)
+            .tasks(&Query::new())
+            .unwrap()
+            .len()
+    };
 
-    let (tasks, inbox) = super::collection_views(super::open_store(&of(&[]), &stores).unwrap());
-    assert_eq!(tasks.list_tasks().unwrap().len(), 1);
-    assert_eq!(inbox.list_tasks().unwrap().len(), 0);
+    let store = super::open_store(&of(&[]), &stores).unwrap();
+    assert_eq!(listed(&store, Collection::Tasks), 1);
+    assert_eq!(listed(&store, Collection::Inbox), 0);
+    let inbox = super::CollectionData::new(&store, Collection::Inbox);
     assert_eq!(inbox.vocabulary().unwrap().collection, Collection::Inbox);
     let other = super::open_store(&of(&[(STORE_KEY, "other")]), &stores).unwrap();
-    assert_eq!(other.list_tasks().unwrap().len(), 2);
+    assert_eq!(listed(&other, Collection::Tasks), 2);
     let refused = super::open_store(&of(&[(STORE_KEY, "cloud")]), &stores)
         .err()
         .unwrap()
@@ -152,12 +162,12 @@ fn a_change_set_written_gives_back_its_value_and_a_failed_one_writes_nothing() {
     let added = project.write_task_changes(|| Ok((made("T-1"), 7))).unwrap();
     assert_eq!(added, 7);
     let id = |text: &str| atm_common::TaskId::parse(text).unwrap();
-    assert!(project.store().get_task(&id("T-1")).unwrap().is_some());
+    assert!(project.data().task(&id("T-1")).unwrap().is_some());
     let refused = project.write_task_changes(|| -> atm_common::Result<(ChangeSet, ())> {
         Err(Error::Invalid("no".into()))
     });
     assert_eq!(refused, Err(Error::Invalid("no".into())));
-    assert!(project.store_mut().get_task(&id("T-2")).unwrap().is_none());
+    assert!(project.data().task(&id("T-2")).unwrap().is_none());
 }
 
 #[test]
@@ -172,7 +182,7 @@ fn a_change_set_writes_the_local_record_with_the_tasks_or_neither() {
         })
         .unwrap();
     assert!(project.local_record().read().claim(&id("T-1")).is_some());
-    assert!(project.store().get_task(&id("T-1")).unwrap().is_some());
+    assert!(project.data().task(&id("T-1")).unwrap().is_some());
     let claimed = project.stamp();
     assert_ne!(claimed.claims, before.claims, "a claim moves the claims");
     let refused = project.write_changes(|coordination| -> atm_common::Result<(ChangeSet, ())> {
@@ -220,21 +230,61 @@ fn a_project_works_on_one_collection_at_a_time_and_a_copy_on_other_tasks_has_onl
     })
     .unwrap();
     assert_eq!(
-        inbox.store().vocabulary().unwrap().collection,
+        inbox.data().vocabulary().unwrap().collection,
         Collection::Inbox
     );
-    assert!(inbox.store().get_task(&id).unwrap().is_some());
+    assert!(inbox.data().task(&id).unwrap().is_some());
     let same = inbox.on_collection(Collection::Inbox).unwrap();
-    assert!(same.store().get_task(&id).unwrap().is_some());
+    assert!(same.data().task(&id).unwrap().is_some());
     let tasks_again = same.on_collection(Collection::Tasks).unwrap();
-    assert!(tasks_again.store().get_task(&id).unwrap().is_none());
+    assert!(tasks_again.data().task(&id).unwrap().is_none());
     assert_eq!(
-        tasks_again.store().vocabulary().unwrap().collection,
+        tasks_again.data().vocabulary().unwrap().collection,
         Collection::Tasks
     );
-    let copy = tasks_again.on_store(Box::new(tasks()));
+    let copy = tasks_again.on_store(atm_db::SharedMemoryStore::new(tasks()).open());
+    assert_eq!(
+        copy.collection_data(Collection::Inbox).err(),
+        Some(Error::Refused(super::NO_OTHER_COLLECTION.into()))
+    );
     assert_eq!(
         copy.on_collection(Collection::Inbox).err(),
         Some(Error::Refused(super::NO_OTHER_COLLECTION.into()))
+    );
+}
+
+#[test]
+fn a_projects_view_lists_the_collection_it_is_on_and_its_other_collection_is_at_hand() {
+    use atm_common::{Collection, Task};
+    use atm_db::{Dao, Query};
+    let mut item: Task = serde_json::from_value(json!({"id": "I-1"})).unwrap();
+    item.set_collection(Collection::Inbox);
+    let task: Task = serde_json::from_value(json!({"id": "T-1"})).unwrap();
+    let store = MemoryStore::new(vec![task, item], vec![], &Map::new()).unwrap();
+    let project = MemoryRuntime::of(store).open("p1");
+    let listed = |data: super::CollectionData<'_>| -> Vec<String> {
+        data.view()
+            .task_dao()
+            .unwrap()
+            .list(&Query::new(), None)
+            .unwrap()
+            .entries
+            .iter()
+            .filter_map(|t| t.id().map(ToString::to_string))
+            .collect()
+    };
+    assert_eq!(listed(project.data()), ["T-1"]);
+    let inbox = project.collection_data(Collection::Inbox).unwrap();
+    assert_eq!(listed(inbox), ["I-1"]);
+    assert_eq!(
+        project.stored_tasks(&Query::new()).unwrap().len(),
+        2,
+        "every collection's"
+    );
+    let on_inbox = project.on_collection(Collection::Inbox).unwrap();
+    assert_eq!(listed(on_inbox.data()), ["I-1"]);
+    assert_eq!(
+        listed(on_inbox.collection_data(Collection::Tasks).unwrap()),
+        ["T-1"]
     );
 }

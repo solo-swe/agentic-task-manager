@@ -104,9 +104,10 @@ fn sprint_of(vocab: &Vocabulary, all: &[&Task]) -> Option<SprintGlance> {
 /// Task data that can't be read; a review store that can't be read while a task is in review.
 pub fn glance(project: &Project) -> Result<Glance> {
     let report = status_report(project, &Filters::default())?.report;
-    let store = project.store();
-    let vocab = store.vocabulary()?;
-    let all = store.list_tasks()?;
+    let data = project.data();
+    let vocab = &data.vocabulary()?;
+    let held = data.tasks(&atm_db::Query::new())?;
+    let all: Vec<&Task> = held.iter().collect();
     let listed = if report.in_review.iter().any(|r| r.review.is_some()) {
         crate::reviews::store(project)?.list(&crate::reviews::ReviewFilter::default())?
     } else {

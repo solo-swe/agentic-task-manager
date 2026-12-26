@@ -9,7 +9,7 @@ pub(crate) fn kind_of(
     project: &Project,
     id: &TaskId,
 ) -> Result<Option<(Kind, Option<ReviewState>)>> {
-    let vocab = project.store().vocabulary().cloned().unwrap_or_default();
+    let vocab = project.data().vocabulary().unwrap_or_default();
     Ok(project
         .read_task(id)?
         .map(|task: Task| (task.kind(&vocab).unwrap_or(Kind::Todo), task.review_state())))
@@ -30,7 +30,7 @@ pub(super) fn agent_at_work(project: &Project) -> Option<Actor> {
 
 pub(super) fn agent_of_tasks(project: &Project, ids: &[TaskId]) -> Option<Actor> {
     ids.iter().find_map(|id| {
-        let task = project.store().get_task(id).ok().flatten()?;
+        let task = project.data().task(id).ok().flatten()?;
         let agent = task.started_by()?.clone();
         agent.is_agent().then_some(agent)
     })
@@ -141,7 +141,8 @@ pub(crate) fn openings(project: &Project, ids: &[TaskId]) -> Result<Vec<Opening>
     let me = project.actor();
     let now = project.now();
     let claims = crate::query::list_claims(project);
-    let vocab: &Vocabulary = project.store().vocabulary()?;
+    let data = project.data();
+    let vocab: &Vocabulary = &data.vocabulary()?;
     if !ids.is_empty() {
         vocab
             .collection
@@ -149,9 +150,10 @@ pub(crate) fn openings(project: &Project, ids: &[TaskId]) -> Result<Vec<Opening>
     }
     let mut planned = Vec::with_capacity(ids.len());
     for id in ids {
-        let Some(task) = project.store().get_task(id)? else {
+        let Some(task) = data.task(id)? else {
             return Err(Error::NotFound(format!("no task {id}")));
         };
+        let task = &task;
         let key = project.task_key(task);
         let claim = claims.iter().find(|c| c.task() == Some(id));
         let held_by = claim.and_then(|c| c.holder(now));

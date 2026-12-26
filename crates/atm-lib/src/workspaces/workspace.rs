@@ -252,13 +252,13 @@ impl Workspace {
             .runtime
             .open_project(&ProjectAddress::of_folder(&root))?;
         let path = project.listed_folder().unwrap_or(root);
-        let record = project.store().record().map_err(|_| {
+        let record = project.store().settings_record().map_err(|_| {
             Error::failed(format!(
                 "no task data in {}. Run /atm-create-tasks there first.",
                 path.join(atm_common::TASK_DIR).shown()
             ))
         })?;
-        registry::add_project(self.store(), &self.id, &path, record)
+        registry::add_project(self.store(), &self.id, &path, &record)
     }
 
     /// Remove the project with the ID or path `target` (`~` the home folder its runtime's environment names; a folder

@@ -1,4 +1,4 @@
-use atm_common::Project;
+use atm_common::ProjectRecord;
 use serde_json::{Map, Value, json};
 
 use atm_db::MemoryStore;
@@ -15,8 +15,8 @@ fn a_new_project_gets_the_review_mode_its_user_chose_while_reviews_is_on_else_no
             .customized(text)
             .runtime()
     };
-    let review = |text: &str, exists: bool, given: &Project| {
-        json!(with_new_project_review(&customized(text), exists, given))
+    let review = |text: &str, exists: bool, given: &ProjectRecord| {
+        json!(with_new_project_review(&customized(text), exists, given).info())
             .get("review")
             .cloned()
     };
@@ -33,13 +33,13 @@ fn a_new_project_gets_the_review_mode_its_user_chose_while_reviews_is_on_else_no
     assert_eq!(review(on, false, &own), Some(json!("async")));
     assert_eq!(review(on, true, &given), None);
     assert_eq!(
-        json!(with_new_project_review(&customized(on), false, &given))["project"],
+        json!(with_new_project_review(&customized(on), false, &given).info())["project"],
         "x"
     );
 }
 
-fn settings(value: &Value) -> Project {
-    serde_json::from_value(value.clone()).expect("settings")
+fn settings(value: &Value) -> ProjectRecord {
+    serde_json::from_value(json!({ "meta": value })).expect("settings")
 }
 
 #[test]

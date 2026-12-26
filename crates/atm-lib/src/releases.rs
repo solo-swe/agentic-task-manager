@@ -5,6 +5,7 @@ use atm_common::{
     Sprint, SprintId, StatusId, Task, TaskId, TaskKey, TypeId, Vocabulary,
 };
 use atm_db::working::ChangeData;
+use atm_db::{Query, TaskPlace};
 use serde::Serialize;
 
 use crate::project::Project;
@@ -144,6 +145,10 @@ fn release_overview(
         .collect()
 }
 
+fn every_place() -> Query {
+    Query::new().in_places(&[TaskPlace::Working, TaskPlace::Archive])
+}
+
 /// `atm release list`: the releases in order with their tasks by kind and stage, and whether there are any at all.
 ///
 /// # Errors
@@ -152,10 +157,10 @@ pub fn list_releases(
     project: &Project,
     include_archived: bool,
 ) -> Result<(Vec<ReleaseOverview>, bool)> {
-    let store = project.store();
-    let vocab = store.vocabulary()?;
-    let mut tasks = store.list_tasks()?;
-    tasks.extend(store.list_archived()?);
+    let data = project.data();
+    let vocab = &data.vocabulary()?;
+    let held = data.tasks(&every_place())?;
+    let tasks: Vec<&Task> = held.iter().collect();
     Ok((
         release_overview(vocab, &tasks, include_archived),
         !vocab.releases.is_empty(),
@@ -456,7 +461,7 @@ pub fn rename_release(
     id: &ReleaseId,
     new_id: &ReleaseId,
 ) -> Result<RenamedRelease> {
-    let settings = project.store().vocabulary()?.clone();
+    let settings = project.data().vocabulary()?;
     let stored = release_place(&settings, id)
         .map_or_else(|_| id.clone(), |at| settings.releases[at].id().clone());
     let holding = [atm_db::HeldValue::Release(stored)];
@@ -577,11 +582,11 @@ pub struct ReleaseNotes {
 /// # Errors
 /// An unknown release, a task file that can't be read.
 pub fn release_notes(project: &Project, id: &ReleaseId) -> Result<ReleaseNotes> {
-    let store = project.store();
-    let vocab = store.vocabulary()?;
+    let data = project.data();
+    let vocab = &data.vocabulary()?;
     let release = find_release(vocab, id).ok_or_else(|| unknown_release(vocab, id))?;
-    let mut tasks = store.list_tasks()?;
-    tasks.extend(store.list_archived()?);
+    let held = data.tasks(&every_place())?;
+    let tasks: Vec<&Task> = held.iter().collect();
     Ok(ReleaseNotes {
         release: ReleaseDetails::of(release.clone()),
         draft: notes_of(vocab, &own_tasks(vocab, &tasks, id)),
@@ -674,10 +679,10 @@ pub struct ReleaseViews {
 /// # Errors
 /// A task file that can't be read.
 pub fn release_views(project: &Project) -> Result<Vec<ReleaseView>> {
-    let store = project.store();
-    let vocab = store.vocabulary()?;
-    let mut tasks = store.list_tasks()?;
-    tasks.extend(store.list_archived()?);
+    let data = project.data();
+    let vocab = &data.vocabulary()?;
+    let held = data.tasks(&every_place())?;
+    let tasks: Vec<&Task> = held.iter().collect();
     Ok(vocab
         .releases
         .iter()

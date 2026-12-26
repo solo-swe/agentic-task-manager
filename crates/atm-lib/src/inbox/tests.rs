@@ -45,9 +45,10 @@ fn read(stored: Value) -> Inbox {
 }
 
 fn stored_items(project: &Project) -> Vec<Value> {
-    let store = project.collection_store(Collection::Inbox).unwrap();
-    store
-        .list_tasks()
+    project
+        .collection_data(Collection::Inbox)
+        .unwrap()
+        .tasks(&atm_db::Query::new())
         .unwrap()
         .iter()
         .map(|t| json!(t))

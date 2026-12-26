@@ -44,11 +44,11 @@ fn a_dry_run_says_what_would_move_and_changes_nothing() {
         &json!([{"id": "T-1", "status": "done", "completed_at": OLD}, {"id": "T-2", "status": "todo"}]),
         &json!([{"id": "T-2", "status": "done"}]),
     );
-    let before = p.store().record().unwrap().clone();
+    let before = crate::test_reads::whole_record(&p);
     let report = archive_finished(&mut p, &dry()).unwrap();
     assert_eq!(report.moved, ids(&["T-1"]));
     assert_eq!(report.duplicates_dropped, ids(&["T-2"]));
-    assert_eq!(p.store().record().unwrap(), &before);
+    assert_eq!(crate::test_reads::whole_record(&p), before);
     assert_eq!(archived_ids(&p), ids(&["T-2"]));
 }
 
@@ -58,26 +58,26 @@ fn a_project_needing_no_archive_refuses_both_saying_why() {
         {"id": "T-1", "status": "done", "completed_at": OLD},
         {"id": "T-2", "status": "todo"}
     ]));
-    let before = p.store().record().unwrap().clone();
+    let before = crate::test_reads::whole_record(&p);
     for request in [dry(), ArchiveRequest::default()] {
         let refused = archive_finished(&mut p, &request).unwrap_err();
         assert_eq!(refused.to_string(), "no archive here");
     }
     let refused = super::unarchive_tasks(&mut p, &[task_id("T-1")]).unwrap_err();
     assert_eq!(refused.to_string(), "no archive here");
-    assert_eq!(p.store().record().unwrap(), &before);
+    assert_eq!(crate::test_reads::whole_record(&p), before);
 }
 
 #[test]
 fn nothing_to_archive_changes_nothing() {
     let mut p = project(&json!([{"id": "T-1", "status": "todo"}]), &json!([]));
-    let before = p.store().record().unwrap().clone();
+    let before = crate::test_reads::whole_record(&p);
     let result = archive_finished(&mut p, &ArchiveRequest::default()).unwrap();
     assert_eq!(
         (result.moved, result.duplicates_dropped, result.kept),
         (vec![], vec![], vec![])
     );
-    assert_eq!(p.store().record().unwrap(), &before);
+    assert_eq!(crate::test_reads::whole_record(&p), before);
 }
 
 #[test]

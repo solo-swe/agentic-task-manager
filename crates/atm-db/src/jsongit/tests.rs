@@ -328,6 +328,7 @@ fn a_malformed_file_is_read_with_what_is_wrong_with_it() {
 fn a_refusal_with_no_problem_found_is_the_files_problem() {
     let (_dir, store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
     let snapshot = store
+        .files
         .read_as_far_as_it_can_be(&atm_common::Error::failed("refused"))
         .unwrap();
     assert_eq!(snapshot.problems.file, ["refused"]);

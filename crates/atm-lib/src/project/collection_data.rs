@@ -1,0 +1,270 @@
+use std::collections::{BTreeMap, HashSet};
+use std::num::NonZeroU32;
+
+use atm_common::clash::FieldClash;
+use atm_common::collection::Feature;
+use atm_common::revision_history::TaskRevisions;
+use atm_common::search::SearchText;
+use atm_common::{
+    Collection, Error, KindCounts, ProjectRecord, Result, SprintId, Task, TaskId, TaskReference,
+    Vocabulary,
+};
+use atm_db::working::collection_record;
+use atm_db::{HeldValue, Query, Store, StoreView, TaskIdPage, TaskPageQuery, TaskStore};
+
+/// A project's data on one collection (ADR-020): its tasks or its inbox's items, with the settings and vocabulary that
+/// collection has. Every read keeps to the collection.
+#[derive(Clone, Copy)]
+pub struct CollectionData<'a> {
+    view: StoreView<'a>,
+}
+
+impl<'a> CollectionData<'a> {
+    #[must_use]
+    pub fn new(store: &'a TaskStore, collection: Collection) -> Self {
+        Self {
+            view: StoreView::new(store, collection),
+        }
+    }
+
+    #[must_use]
+    pub fn collection(&self) -> Collection {
+        self.view.collection()
+    }
+
+    /// Its store, whatever the collection: for what is the same in every collection.
+    #[must_use]
+    pub fn store(&self) -> &'a dyn Store {
+        self.view.store()
+    }
+
+    /// Its tasks, read, written and listed on their own; a list keeps to the collection.
+    #[must_use]
+    pub fn view(&self) -> StoreView<'a> {
+        self.view
+    }
+
+    /// Every task of the collection `query` matches, in its order, read page after page from the task DAO.
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn tasks(&self, query: &Query) -> Result<Vec<Task>> {
+        crate::pages::every(&self.view.task_dao()?, query)
+    }
+
+    fn own(&self, tasks: Vec<Task>) -> Vec<Task> {
+        tasks
+            .into_iter()
+            .filter(|task| task.collection() == self.collection())
+            .collect()
+    }
+
+    fn holds(&self, id: &TaskId) -> Result<bool> {
+        Ok(self.task(id)?.is_some())
+    }
+
+    /// The collection's settings: the project's, as the collection has them, without its tasks.
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn settings(&self) -> Result<ProjectRecord> {
+        Ok(collection_record(
+            &self.store().settings_record()?,
+            self.collection(),
+        ))
+    }
+
+    /// The collection's vocabularies, checked.
+    ///
+    /// # Errors
+    /// When the task data can't be read, or its vocabularies can't work.
+    pub fn vocabulary(&self) -> Result<Vocabulary> {
+        if self.collection() == Collection::Tasks {
+            return self.store().vocabulary().cloned();
+        }
+        Vocabulary::of_record(&self.settings()?)
+    }
+
+    /// The collection's working task `id`.
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn task(&self, id: &TaskId) -> Result<Option<Task>> {
+        Ok(self
+            .store()
+            .get_task(id)?
+            .filter(|task| task.collection() == self.collection()))
+    }
+
+    /// The collection's working tasks of `ids`.
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn tasks_with_ids(&self, ids: &[TaskId]) -> Result<Vec<Task>> {
+        Ok(self.own(self.store().read_tasks(ids)?))
+    }
+
+    /// The working tasks the rules on `tasks`' dependencies look up: those they depend on, and the tasks those
+    /// duplicate, read together.
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn dependencies_of(&self, tasks: &[Task]) -> Result<Vec<Task>> {
+        let mut named: Vec<TaskId> = tasks
+            .iter()
+            .flat_map(Task::dependencies)
+            .filter_map(TaskReference::task)
+            .cloned()
+            .collect();
+        named.sort();
+        named.dedup();
+        let mut held = self.tasks_with_ids(&named)?;
+        let duplicated: Vec<TaskId> = held
+            .iter()
+            .filter_map(Task::duplicate_of)
+            .filter_map(TaskReference::task)
+            .filter(|id| !named.contains(id))
+            .cloned()
+            .collect();
+        held.extend(self.tasks_with_ids(&duplicated)?);
+        Ok(held)
+    }
+
+    /// The collection's working tasks that name any of `ids` (as a dependency, a related task, …).
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn tasks_naming(&self, ids: &[TaskId]) -> Result<Vec<Task>> {
+        Ok(self.own(self.store().tasks_naming(ids)?))
+    }
+
+    /// The collection's working tasks numbered `number`.
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn tasks_numbered(&self, number: u64) -> Result<Vec<Task>> {
+        Ok(self.own(self.store().tasks_numbered(number)?))
+    }
+
+    /// The collection's working tasks holding `value`.
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn tasks_holding(&self, value: &HeldValue) -> Result<Vec<Task>> {
+        Ok(self.own(self.store().tasks_holding(value)?))
+    }
+
+    /// The collection's working tasks with the highest number.
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn highest_numbered(&self) -> Result<Vec<Task>> {
+        Ok(self.own(self.store().highest_numbered()?))
+    }
+
+    /// The collection's working tasks matching `text`, best first.
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn search(&self, text: &SearchText) -> Result<Vec<TaskId>> {
+        let found = self.store().search(text)?;
+        let own: HashSet<TaskId> = self
+            .tasks_with_ids(&found)?
+            .into_iter()
+            .filter_map(|task| task.id().cloned())
+            .collect();
+        Ok(found.into_iter().filter(|id| own.contains(id)).collect())
+    }
+
+    /// The collection's ready tasks, where the store works them out.
+    #[must_use]
+    pub fn ready_tasks(&self) -> Option<Result<Vec<TaskId>>> {
+        let ready = self.store().ready_tasks()?;
+        Some(ready.and_then(|ids| {
+            let own: HashSet<TaskId> = self
+                .tasks_with_ids(&ids)?
+                .into_iter()
+                .filter_map(|task| task.id().cloned())
+                .collect();
+            Ok(ids.into_iter().filter(|id| own.contains(id)).collect())
+        }))
+    }
+
+    /// A page of the collection's task IDs, where the store pages them.
+    #[must_use]
+    pub fn task_page(&self, query: &TaskPageQuery) -> Option<Result<TaskIdPage>> {
+        self.store().task_page(&TaskPageQuery {
+            collection: self.collection(),
+            ..query.clone()
+        })
+    }
+
+    /// Each sprint's tasks by status kind, where the store counts them: none for a collection without sprints.
+    #[must_use]
+    pub fn sprint_counts(&self) -> Option<Result<BTreeMap<SprintId, KindCounts>>> {
+        if !self.collection().policy().has(Feature::Sprints) {
+            return None;
+        }
+        self.store().sprint_counts()
+    }
+
+    /// The clashes on the collection's tasks.
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn clashes(&self) -> Result<Vec<FieldClash>> {
+        let mut own = Vec::new();
+        for clash in self.store().clashes()? {
+            if self.holds(&clash.task)? {
+                own.push(clash);
+            }
+        }
+        Ok(own)
+    }
+
+    /// Task `id`'s revisions, newest first, where the store keeps them; not found for a task of another collection.
+    #[must_use]
+    pub fn task_history(&self, id: &TaskId, limit: NonZeroU32) -> Option<Result<TaskRevisions>> {
+        let history = self.store().task_history(id, limit)?;
+        Some(match self.holds(id) {
+            Ok(true) => history,
+            Ok(false) => Err(Error::NotFound(format!("no task {id}"))),
+            Err(e) => Err(e),
+        })
+    }
+
+    /// The collection's tasks in the working copy at `folder`, as its task data there holds them.
+    #[must_use]
+    pub fn copy_tasks(&self, folder: &str) -> Vec<Task> {
+        self.own(self.store().copy_tasks(folder))
+    }
+
+    /// The collection's archived tasks.
+    ///
+    /// # Errors
+    /// When the archive can't be read.
+    pub fn archived_tasks(&self) -> Result<Vec<Task>> {
+        Ok(self
+            .store()
+            .list_archived()?
+            .into_iter()
+            .filter(|task| task.collection() == self.collection())
+            .cloned()
+            .collect())
+    }
+
+    /// The collection's archived task `id`, its latest.
+    ///
+    /// # Errors
+    /// When the archive can't be read.
+    pub fn archived_task(&self, id: &TaskId) -> Result<Option<Task>> {
+        Ok(self
+            .store()
+            .get_archived_task(id)?
+            .filter(|task| task.collection() == self.collection())
+            .cloned())
+    }
+}
+
+#[cfg(test)]
+mod tests;

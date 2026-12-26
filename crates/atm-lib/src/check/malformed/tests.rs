@@ -180,7 +180,8 @@ fn only_the_entries_of_this_project_in_the_workspaces_are_named() {
             "'soon'"
         )]
     );
-    let copy = project.on_store(Box::new(atm_db::MemoryStore::without_data()));
+    let copy = project
+        .on_store(atm_db::SharedMemoryStore::new(atm_db::MemoryStore::without_data()).open());
     assert_eq!(
         errors_of(|errors| check_workspace_entries(&copy, errors)),
         Vec::<String>::new()

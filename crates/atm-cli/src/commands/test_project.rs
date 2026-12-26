@@ -142,10 +142,10 @@ pub fn meta_now(folder: &mut WorkingFolder) -> Value {
     let record = folder
         .project()
         .expect("a project")
-        .store()
-        .record()
+        .data()
+        .settings()
         .expect("a task file");
-    serde_json::to_value(record.info()).expect("settings are JSON")
+    serde_json::to_value(record).expect("settings are JSON")["meta"].clone()
 }
 
 fn tasks(list: Value) -> Vec<Task> {
@@ -184,9 +184,7 @@ fn in_memory<'a>(path: &'a Path, runtime: &MemoryRuntime) -> WorkingFolder<'a> {
 
 /// The tasks the project's task file holds now, as stored.
 pub fn stored_tasks(project: &Project) -> Value {
-    serde_json::to_value(project.store().record().expect("a task file")).expect("a record is JSON")
-        ["tasks"]
-        .clone()
+    json!(atm_lib::test_reads::working_tasks(project))
 }
 
 /// The archived tasks, as stored.

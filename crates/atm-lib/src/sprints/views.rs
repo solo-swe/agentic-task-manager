@@ -175,24 +175,32 @@ fn with_planned<T>(
     project: &Project,
     f: impl FnOnce(&Vocabulary, &[&Task], &[&Task], bool) -> T,
 ) -> Result<T> {
-    let store = project.store();
-    let vocab = store.vocabulary()?;
-    let working = store.list_tasks()?;
-    let archived = store.list_archived()?;
+    let data = project.data();
+    let vocab = &data.vocabulary()?;
+    let held = data.tasks(&atm_db::Query::new())?;
+    let held_archive = data.archived_tasks()?;
+    let working: Vec<&Task> = held.iter().collect();
+    let archived: Vec<&Task> = held_archive.iter().collect();
+    let settings = data.settings()?;
     let phased = vocab.sprints.is_empty()
-        && (store.record()?.has_phases() || working.iter().chain(&archived).any(|t| t.has_phase()));
+        && (settings.has_phases() || working.iter().chain(&archived).any(|t| t.has_phase()));
     if !phased {
         return Ok(f(vocab, &working, &archived, false));
     }
+    let record = settings.with_tasks(held.clone());
     let (migrated, archived) =
-        atm_db::planned_from_phases(store.record()?, &archived, vocab, project.now());
-    let (planned, _, _) = Vocabulary::tolerant(migrated.info());
+        atm_db::planned_from_phases(&record, &archived, vocab, project.now());
+    let (planned, _, _) = Vocabulary::tolerant(&migrated);
     let (working, archived): (Vec<&Task>, Vec<&Task>) =
         (migrated.tasks().iter().collect(), archived.iter().collect());
     Ok(f(&planned, &working, &archived, true))
 }
 
 pub(crate) fn planned_vocabulary(project: &Project) -> Result<Vocabulary> {
+    let vocab = project.data().vocabulary()?;
+    if !vocab.sprints.is_empty() {
+        return Ok(vocab);
+    }
     with_planned(project, |vocab, _, _, _| vocab.clone())
 }
 

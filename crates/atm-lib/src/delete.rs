@@ -6,6 +6,7 @@ use atm_common::{
     TaskReference, Vocabulary,
 };
 use atm_db::working::ChangeData;
+use atm_db::{Query, TaskPlace};
 use serde::Serialize;
 
 use crate::Project;
@@ -113,29 +114,25 @@ impl ProjectTasks<'_> {
 }
 
 fn foreign_dependents(project: &Project, ids: &[TaskId]) -> Result<Vec<(TaskId, String)>> {
-    let own_id = project.store().record()?.project_id().cloned();
+    let own_id = project.store().settings_record()?.project_id().cloned();
     let Some(own_id) = own_id else {
         return Ok(Vec::new());
     };
     let mut found = Vec::new();
+    let every_place = Query::new().in_places(&[TaskPlace::Working, TaskPlace::Archive]);
     let others = crate::foreign::other_projects(project);
     for (other, record) in others
         .iter()
-        .filter_map(|o| Some((o, o.store().record().ok()?)))
+        .filter_map(|o| Some((o, o.data().settings().ok()?)))
     {
-        let tasks = other
-            .store()
-            .list_tasks()
-            .unwrap_or_default()
-            .into_iter()
-            .chain(other.store().list_archived().unwrap_or_default());
-        for task in tasks {
+        let tasks = other.data().tasks(&every_place).unwrap_or_default();
+        for task in &tasks {
             for id in ids {
                 let Some(reference) = ForeignReference::of(&own_id, id) else {
                     continue;
                 };
                 if waits_for(task, &TaskReference::Foreign(reference)) {
-                    found.push((id.clone(), key_of(record, task)));
+                    found.push((id.clone(), key_of(&record, task)));
                 }
             }
         }

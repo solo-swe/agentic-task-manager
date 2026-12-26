@@ -49,7 +49,7 @@ pub struct Outcome {
 }
 
 fn back_in_review(project: &Project, id: &TaskId) -> Result<Vec<StatusCommand>> {
-    let Some(task) = project.store().get_task(id)? else {
+    let Some(task) = project.data().task(id)? else {
         return Ok(Vec::new());
     };
     let kind = reviews::kind_of(project, id)?.map(|(kind, _)| kind);
@@ -83,14 +83,16 @@ fn check_moves(
     if moves.is_empty() {
         return Ok(());
     }
-    let vocab = project.store().vocabulary()?;
-    let tasks = project.store().list_tasks()?;
+    let data = project.data();
+    let vocab = &data.vocabulary()?;
     let stamp = project.now();
     let runtime = project.runtime();
     for (id, commands) in moves {
-        let Some(task) = project.store().get_task(id)? else {
+        let Some(task) = data.task(id)? else {
             return Err(Error::NotFound(format!("no task {id}")));
         };
+        let held = data.dependencies_of(std::slice::from_ref(&task))?;
+        let tasks: Vec<&atm_common::Task> = held.iter().collect();
         let mut copy = task.clone();
         for change in commands {
             crate::state::change_status(
@@ -101,10 +103,10 @@ fn check_moves(
                 &tasks,
                 project.actor(),
                 stamp,
-                &|id| crate::query::archived_task(project.store(), id),
+                &|id| data.archived_task(id),
                 &|other| crate::foreign::status(runtime, other),
             )
-            .map_err(|e| refused(&project.task_key(task), &e))?;
+            .map_err(|e| refused(&project.task_key(&task), &e))?;
         }
     }
     Ok(())
@@ -227,9 +229,9 @@ fn check_no_task_skipped(project: &Project, reference: &ReviewRef, ids: &[TaskId
     for id in ids {
         if reviews::kind_of(project, id)?.is_some_and(|(kind, _)| kind == Kind::Skipped) {
             let key = project
-                .store()
-                .get_task(id)?
-                .map_or_else(|| id.to_string(), |t| project.task_key(t));
+                .data()
+                .task(id)?
+                .map_or_else(|| id.to_string(), |t| project.task_key(&t));
             return Err(Error::failed(format!(
                 "{reference} is closed and its task {key} was skipped: a person reopens it (atm review reopen)"
             )));
@@ -353,10 +355,10 @@ pub fn check(
     if matches!(event, Event::Round) && status != Status::Draft {
         let mut moves = Vec::new();
         for id in &ids {
-            let Some(task) = project.store().get_task(id)? else {
+            let Some(task) = project.data().task(id)? else {
                 continue;
             };
-            let own = by.is_agent() && lapsed_for(task, by);
+            let own = by.is_agent() && lapsed_for(&task, by);
             match reviews::kind_of(project, id)? {
                 Some((kind, state)) if reviews::asked_into_review(kind, state) => {
                     moves.push((id.clone(), vec![REVIEW]));

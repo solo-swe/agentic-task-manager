@@ -16,34 +16,30 @@ mod project_dao;
 pub mod setup;
 pub mod stored;
 mod task_dao;
+mod task_files;
 pub mod worktrees;
 
 use std::cell::OnceCell;
+use std::sync::Arc;
+
+use task_files::{TaskFiles, TaskSnapshot};
 
 use atm_common::PathText;
 
-use atm_common::home::write_text_atomic;
-use atm_common::json_text::to_json;
-use atm_common::timings::phase;
 use atm_common::{
-    Collection, Error, FileStamp, ProjectConfig, ProjectRecord, Result, Revision, Task, Vocabulary,
+    Error, FileStamp, ProjectConfig, ProjectRecord, Result, Revision, Task, Vocabulary,
 };
 use serde_json::Value;
 
-use crate::collection_parts::{inbox_part, merged, tasks_part};
 use crate::git::{Git, checked_out_branch};
 use crate::held_tasks;
 use crate::interface::{Problems, StorageReport, Store, StoredSize};
 use crate::stamp::{CopyStamp, StoreStamp};
 use crate::subscription::{OnChange, Subscription};
-use crate::working::{ChangeData, WorkLocation};
+use crate::working::ChangeData;
 use atm_common::search::SearchText;
-use files::{
-    TaskFile, archive_document, last_with_id, load_archive, load_tasks_tolerant, read_json,
-    read_task_text, tasks_of_text,
-};
+use files::{TaskFile, last_with_id, read_json};
 use paths::Paths;
-use preserve::preserved_text;
 
 fn quoted_value(value: &Value) -> String {
     match value {
@@ -79,29 +75,16 @@ fn root_of(config: &ProjectConfig) -> Result<std::path::PathBuf> {
 
 /// The task files of one project, read once (one atm command works on one snapshot of them): every item of the
 /// project, each collection's in a file of its own (ADR-020: `tasks.json`, and the inbox's `inbox.json`), read into
-/// one record whose items say their collection, and written back each to its collection's file.
+/// one record whose items say their collection, and written back each to its collection's file. Its DAOs work on the
+/// files themselves ([`TaskFiles`]), never on the store.
 ///
 /// A malformed file is read as far as it can be, to show it (T-377), what is wrong with it said by
 /// [`Store::problems`]; a change to it is refused with what is wrong, as every write reads the files strictly.
 #[derive(Debug)]
 pub struct JsonGitStore {
-    paths: Paths,
-    loaded: OnceCell<Result<TaskSnapshot>>,
-    archive: OnceCell<Result<Vec<Task>>>,
-}
-
-#[derive(Debug)]
-struct TaskSnapshot {
-    file: TaskFile,
-    inbox: ProjectRecord,
-    problems: Problems,
-    text: Option<StoredTexts>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct StoredTexts {
-    tasks: Option<String>,
-    inbox: Option<String>,
+    files: TaskFiles,
+    kept: OnceCell<Arc<TaskSnapshot>>,
+    kept_archive: OnceCell<Arc<Vec<Task>>>,
 }
 
 impl JsonGitStore {
@@ -109,9 +92,9 @@ impl JsonGitStore {
     #[must_use]
     pub fn new(paths: Paths) -> Self {
         Self {
-            paths,
-            loaded: OnceCell::new(),
-            archive: OnceCell::new(),
+            files: TaskFiles::new(paths),
+            kept: OnceCell::new(),
+            kept_archive: OnceCell::new(),
         }
     }
 
@@ -132,315 +115,28 @@ impl JsonGitStore {
     /// Where its files are.
     #[must_use]
     pub fn paths(&self) -> &Paths {
-        &self.paths
-    }
-
-    fn inbox_paths(&self) -> Paths {
-        self.paths.of_collection(Collection::Inbox)
-    }
-
-    fn read(&self) -> Result<&TaskSnapshot> {
-        self.loaded
-            .get_or_init(|| {
-                self.read_strictly()
-                    .or_else(|refusal| self.read_as_far_as_it_can_be(&refusal))
-            })
-            .as_ref()
-            .map_err(Clone::clone)
-    }
-
-    fn read_strictly(&self) -> Result<TaskSnapshot> {
-        let text = StoredTexts {
-            tasks: read_task_text(&self.paths)?,
-            inbox: read_task_text(&self.inbox_paths())?,
-        };
-        let (tasks, inbox) = self.parsed(&text)?;
-        Ok(TaskSnapshot {
-            file: TaskFile {
-                record: merged(tasks.record, &inbox),
-                vocabulary: tasks.vocabulary,
-            },
-            inbox,
-            problems: Problems::default(),
-            text: Some(text),
-        })
-    }
-
-    fn parsed(&self, text: &StoredTexts) -> Result<(TaskFile, ProjectRecord)> {
-        let _every = phase(atm_common::timings::EVERY_ITEM_READ);
-        let tasks = tasks_of_text(text.tasks.as_deref(), &self.paths)?;
-        let inbox = tasks_of_text(text.inbox.as_deref(), &self.inbox_paths())?;
-        Ok((tasks, inbox.record))
-    }
-
-    fn read_as_far_as_it_can_be(&self, refusal: &Error) -> Result<TaskSnapshot> {
-        let _every = phase(atm_common::timings::EVERY_ITEM_READ);
-        let inbox_paths = self.inbox_paths();
-        let (tasks, mut problems) = load_tasks_tolerant(&self.paths)?;
-        let (inbox, inbox_problems) = load_tasks_tolerant(&inbox_paths)?;
-        problems.file.extend(
-            inbox_problems
-                .file
-                .into_iter()
-                .map(|problem| format!("{}: {problem}", inbox_paths.tasks.shown())),
-        );
-        problems.tasks.extend(inbox_problems.tasks);
-        if problems.file.is_empty() && problems.tasks.is_empty() {
-            problems.file.push(refusal.to_string());
-        }
-        Ok(TaskSnapshot {
-            file: TaskFile {
-                record: merged(tasks.record, &inbox.record),
-                vocabulary: tasks.vocabulary,
-            },
-            inbox: inbox.record,
-            problems,
-            text: None,
-        })
+        &self.files.paths
     }
 
     fn loaded(&self) -> Result<&TaskFile> {
-        self.read().map(|snapshot| &snapshot.file)
-    }
-
-    fn write_change_set(&mut self, changes: crate::change_set::ChangeSet) -> Result<()> {
-        let mut once = Some(changes);
-        self.write_changes(&mut || {
-            once.take()
-                .ok_or_else(|| Error::failed("the change ran twice"))
-        })?;
-        *self = Self::new(self.paths.clone());
-        Ok(())
-    }
-
-    fn relative_tasks(&self) -> std::path::PathBuf {
-        self.paths
-            .tasks
-            .strip_prefix(&self.paths.root)
-            .map_or_else(|_| self.paths.tasks.clone(), std::path::Path::to_path_buf)
+        if let Some(kept) = self.kept.get() {
+            return Ok(&kept.file);
+        }
+        let read = self.files.snapshot()?;
+        Ok(&self.kept.get_or_init(|| read).file)
     }
 
     fn archive(&self) -> Result<&[Task]> {
-        self.archive
-            .get_or_init(|| {
-                let mut archive = load_archive(&self.paths)?;
-                archive.extend(
-                    load_archive(&self.inbox_paths())?
-                        .into_iter()
-                        .map(|mut item| {
-                            item.set_collection(Collection::Inbox);
-                            item
-                        }),
-                );
-                Ok(archive)
-            })
-            .as_deref()
-            .map_err(Clone::clone)
+        if let Some(kept) = self.kept_archive.get() {
+            return Ok(kept);
+        }
+        let read = self.files.archive()?;
+        Ok(self.kept_archive.get_or_init(|| read))
     }
 
-    fn write_tasks(
-        &self,
-        record: &ProjectRecord,
-        read: &ProjectRecord,
-        stored: Option<&str>,
-    ) -> Result<String> {
-        let serializing = phase("write: serialize tasks.json");
-        let text = preserved_text(stored, read, record);
-        drop(serializing);
-        if stored == Some(text.as_str()) || record == read {
-            return Ok(stored.map_or(text, String::from));
-        }
-        let _writing = phase("write: tasks.json to disk");
-        write_text_atomic(&self.paths.tasks, &text)
-            .map_err(|e| Error::failed(format!("{}: {e}", self.paths.tasks.shown())))?;
-        Ok(text)
-    }
-
-    fn write_archives(
-        &self,
-        tasks: Option<&ProjectRecord>,
-        inbox: Option<&ProjectRecord>,
-    ) -> Result<()> {
-        if let Some(archive) = tasks {
-            Self::write_archive(&self.paths, archive)?;
-            setup::ensure_archive_merge(&self.paths)?;
-        }
-        if let Some(archive) = inbox {
-            Self::write_archive(&self.inbox_paths(), archive)?;
-        }
-        Ok(())
-    }
-
-    fn write_archive(paths: &Paths, archive: &ProjectRecord) -> Result<()> {
-        let file = paths.archive();
-        let stored = std::fs::read_to_string(&file).ok();
-        let read = archive_record(paths).unwrap_or_default();
-        write_text_atomic(&file, &preserved_text(stored.as_deref(), &read, archive))
-            .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
-    }
-}
-
-fn merged_archive(paths: &Paths) -> Result<ProjectRecord> {
-    serde_json::from_value(merged_archive_document(paths)?).map_err(|_| {
-        Error::failed("the archive is not valid (expected an object with a 'tasks' list)")
-    })
-}
-
-fn merged_archive_document(paths: &Paths) -> Result<Value> {
-    let mut document = archive_document(paths)?;
-    let inbox = archive_document(&paths.of_collection(Collection::Inbox))?;
-    if let Some(tasks) = document.get_mut("tasks").and_then(Value::as_array_mut) {
-        for mut item in inbox["tasks"].as_array().cloned().unwrap_or_default() {
-            if let Some(fields) = item.as_object_mut() {
-                fields.insert("collection".into(), Value::from(Collection::Inbox.name()));
-            }
-            tasks.push(item);
-        }
-    }
-    Ok(document)
-}
-
-fn archive_record(paths: &Paths) -> Result<ProjectRecord> {
-    serde_json::from_value(archive_document(paths)?).map_err(|_| {
-        Error::failed(format!(
-            "{} is not a valid archive (expected an object with a 'tasks' list)",
-            paths.archive().shown()
-        ))
-    })
-}
-
-struct CollectionWrites {
-    inbox: Option<ProjectRecord>,
-    tasks_archive: Option<ProjectRecord>,
-    inbox_archive: Option<ProjectRecord>,
-}
-
-impl JsonGitStore {
-    fn collection_writes(
-        &self,
-        read: &ProjectRecord,
-        inbox_read: &ProjectRecord,
-        work: &ChangeData,
-    ) -> Result<CollectionWrites> {
-        let inbox_paths = self.inbox_paths();
-        let mut inbox = inbox_part(&work.record, inbox_read);
-        let (tasks_archive, inbox_archive) = match work.changed_archive() {
-            Some(archive) => {
-                let inbox_archive = archive_record(&inbox_paths)?;
-                let tasks_archive = tasks_part(archive);
-                let items = inbox_part(archive, &inbox_archive);
-                (
-                    (tasks_archive != archive_record(&self.paths)?).then_some(tasks_archive),
-                    (items != inbox_archive).then_some(items),
-                )
-            }
-            None => (None, None),
-        };
-        let inbox_changed = inbox != inbox_part(read, inbox_read);
-        if (inbox_changed || inbox_archive.is_some()) && files::in_inbox_shape(&inbox_paths) {
-            return Err(Error::failed(format!(
-                "{} is still the inbox's own file: atm db migrate rewrites it as a task file first",
-                inbox_paths.tasks.shown()
-            )));
-        }
-        if inbox_changed {
-            let kept = inbox_archive.as_ref().map_or_else(
-                || load_archive(&inbox_paths),
-                |archive| Ok(archive.tasks().to_vec()),
-            )?;
-            let next = atm_common::keys::next_task_number(&inbox, &kept)?;
-            inbox.set_next_number(next);
-        }
-        Ok(CollectionWrites {
-            inbox: inbox_changed.then_some(inbox),
-            tasks_archive,
-            inbox_archive,
-        })
-    }
-
-    fn apply(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
-        let _applied = phase("store: the whole change");
-        let locking = phase("store: lock");
-        let _lock = lock::lock(&self.paths.dir, None)?;
-        drop(locking);
-        let loading = phase("store: tasks.json under the lock");
-        let inbox_paths = self.inbox_paths();
-        let stored = StoredTexts {
-            tasks: read_task_text(&self.paths)?,
-            inbox: read_task_text(&inbox_paths)?,
-        };
-        let (read, inbox_read) = match self.loaded.take().and_then(Result::ok) {
-            Some(snapshot) if snapshot.text.as_ref() == Some(&stored) => {
-                (snapshot.file.record, snapshot.inbox)
-            }
-            _ => {
-                let (tasks, inbox) = self.parsed(&stored)?;
-                (merged(tasks.record, &inbox), inbox)
-            }
-        };
-        let record = read.clone();
-        drop(loading);
-        let reading = phase("store: the working copy");
-        let size = atm_common::ByteCount::of_file(&self.paths.tasks);
-        let root = self.paths.root.clone();
-        let here = WorkLocation {
-            worktree: atm_common::WorktreePath::of(&root).ok(),
-            branch: checked_out_branch(&root),
-        };
-        let paths = self.paths.clone();
-        let mut work =
-            ChangeData::new(record, here, size, Box::new(move || merged_archive(&paths)));
-        drop(reading);
-        let changing = phase("store: the change's rules");
-        change(&mut work)?;
-        drop(changing);
-        for task in work.record.tasks_mut() {
-            task.forget_heartbeat();
-        }
-        let CollectionWrites {
-            inbox,
-            tasks_archive,
-            inbox_archive,
-        } = self.collection_writes(&read, &inbox_read, &work)?;
-        let inbox_changed = inbox.is_some();
-        let first = work.archive_first();
-        if first {
-            self.write_archives(tasks_archive.as_ref(), inbox_archive.as_ref())?;
-        }
-        let text = self.write_tasks(
-            &tasks_part(&work.record),
-            &tasks_part(&read),
-            stored.tasks.as_deref(),
-        )?;
-        let inbox_text = if let Some(inbox) = &inbox {
-            let text = preserved_text(stored.inbox.as_deref(), &inbox_read, inbox);
-            write_text_atomic(&inbox_paths.tasks, &text)
-                .map_err(|e| Error::failed(format!("{}: {e}", inbox_paths.tasks.shown())))?;
-            Some(text)
-        } else {
-            stored.inbox.clone()
-        };
-        if !first {
-            self.write_archives(tasks_archive.as_ref(), inbox_archive.as_ref())?;
-        }
-        if inbox_changed || inbox_archive.is_some() {
-            setup::ensure_inbox_merge(&inbox_paths)?;
-        }
-        self.loaded = OnceCell::new();
-        let record = std::mem::take(&mut work.record);
-        if let Ok(vocabulary) = Vocabulary::of_record(&record) {
-            let _ = self.loaded.set(Ok(TaskSnapshot {
-                file: TaskFile { record, vocabulary },
-                inbox: inbox.unwrap_or(inbox_read),
-                problems: Problems::default(),
-                text: Some(StoredTexts {
-                    tasks: Some(text),
-                    inbox: inbox_text,
-                }),
-            }));
-        }
-        self.archive = OnceCell::new();
-        work.take_deferred().map_or(Ok(()), Err)
+    fn forget_reads(&mut self) {
+        self.kept = OnceCell::new();
+        self.kept_archive = OnceCell::new();
     }
 }
 
@@ -468,28 +164,28 @@ impl Store for JsonGitStore {
     }
 
     fn task_dao(&self) -> Result<impl crate::interface::Dao<Task, Id = atm_common::TaskId> + '_> {
-        Ok(task_dao::JsonGitTaskDao::new(self.paths.clone()))
+        Ok(task_dao::JsonGitTaskDao::new(&self.files))
     }
 
     fn project_dao(
         &self,
     ) -> Result<impl crate::interface::Dao<atm_common::Project, Id = atm_common::ProjectUid> + '_>
     {
-        Ok(project_dao::JsonGitProjectDao::new(self.paths.clone()))
+        Ok(project_dao::JsonGitProjectDao::new(&self.files))
     }
 
     fn sprint_dao(
         &self,
     ) -> Result<impl crate::interface::Dao<atm_common::Sprint, Id = atm_common::SprintId> + '_>
     {
-        Ok(entry_dao::JsonGitEntryDao::new(self.paths.clone()))
+        Ok(entry_dao::JsonGitEntryDao::new(&self.files))
     }
 
     fn release_dao(
         &self,
     ) -> Result<impl crate::interface::Dao<atm_common::Release, Id = atm_common::ReleaseId> + '_>
     {
-        Ok(entry_dao::JsonGitEntryDao::new(self.paths.clone()))
+        Ok(entry_dao::JsonGitEntryDao::new(&self.files))
     }
 
     fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<Task>> {
@@ -533,11 +229,11 @@ impl Store for JsonGitStore {
     }
 
     fn archive_record(&self) -> Result<ProjectRecord> {
-        merged_archive(&self.paths)
+        task_files::merged_archive(&self.files.paths)
     }
 
     fn working_copy(&self) -> Option<&std::path::Path> {
-        Some(&self.paths.root)
+        Some(&self.files.paths.root)
     }
 
     fn project_record(&self) -> Result<ProjectRecord> {
@@ -549,8 +245,8 @@ impl Store for JsonGitStore {
 
     fn stored_size(&self) -> StoredSize {
         StoredSize {
-            working: atm_common::ByteCount::of_file(&self.paths.tasks),
-            archive: atm_common::ByteCount::of_file(&self.paths.archive()),
+            working: atm_common::ByteCount::of_file(&self.files.paths.tasks),
+            archive: atm_common::ByteCount::of_file(&self.files.paths.archive()),
         }
     }
 
@@ -558,41 +254,30 @@ impl Store for JsonGitStore {
         &mut self,
         changes: &mut dyn FnMut() -> Result<crate::ChangeSet>,
     ) -> Result<()> {
-        self.apply(&mut |work: &mut ChangeData| changes()?.apply_to_data(work))
+        let applied = self
+            .files
+            .apply(&mut |work: &mut ChangeData| changes()?.apply_to_data(work));
+        self.forget_reads();
+        applied
     }
 
     fn exists(&self) -> bool {
-        self.paths.tasks.is_file()
+        self.files.exists()
     }
 
     fn create(&mut self, record: &ProjectRecord) -> Result<()> {
-        let folder = &self.paths.dir;
-        let _lock = if folder.is_dir() {
-            Some(lock::lock(folder, None)?)
-        } else {
-            None
-        };
-        if self.exists() {
-            return Err(Error::failed(format!(
-                "{} exists already",
-                self.paths.tasks.shown()
-            )));
-        }
-        std::fs::create_dir_all(folder)
-            .map_err(|e| Error::failed(format!("{}: {e}", folder.shown())))?;
-        write_text_atomic(&self.paths.tasks, &(to_json(record) + "\n"))
-            .map_err(|e| Error::failed(format!("{}: {e}", self.paths.tasks.shown())))?;
-        self.loaded = OnceCell::new();
-        Ok(())
+        let created = self.files.create(record);
+        self.forget_reads();
+        created
     }
 
     fn doctor(&self) -> StorageReport {
-        doctor::report(&self.paths)
+        doctor::report(&self.files.paths)
     }
 
     fn problems(&self) -> Result<Problems> {
-        let mut problems = self.read().map(|snapshot| snapshot.problems.clone())?;
-        let inbox = self.inbox_paths();
+        let mut problems = self.files.snapshot()?.problems.clone();
+        let inbox = self.files.inbox_paths();
         if files::in_inbox_shape(&inbox) {
             problems.file.insert(
                 0,
@@ -607,7 +292,7 @@ impl Store for JsonGitStore {
     }
 
     fn branch(&self) -> Option<atm_common::BranchName> {
-        checked_out_branch(&self.paths.root)
+        checked_out_branch(&self.files.paths.root)
     }
 
     fn task_branches(&self) -> crate::TaskBranchSupport {
@@ -618,23 +303,23 @@ impl Store for JsonGitStore {
     }
 
     fn stamp(&self) -> StoreStamp {
-        let relative = self.relative_tasks();
+        let relative = self.files.relative_tasks();
         let revision = |file: &std::path::Path| FileStamp::of(file).map(Revision::of_file);
-        let copies = worktrees::worktrees(&self.paths.root)
+        let copies = worktrees::worktrees(&self.files.paths.root)
             .into_iter()
             .map(|tree| {
                 let stamp = revision(&std::path::Path::new(&tree.path).join(&relative));
                 CopyStamp(tree, stamp)
             })
             .collect();
-        let tasks = FileStamp::of(&self.paths.tasks);
+        let tasks = FileStamp::of(&self.files.paths.tasks);
         StoreStamp {
             tasks: tasks.map(Revision::of_file),
-            archive: revision(&self.paths.archive()),
+            archive: revision(&self.files.paths.archive()),
             claims: None,
-            head: revision(&self.paths.root.join(".git").join("HEAD")),
+            head: revision(&self.files.paths.root.join(".git").join("HEAD")),
             copies,
-            inbox: revision(&self.paths.inbox()),
+            inbox: revision(&self.files.paths.inbox()),
             size: atm_common::ByteCount::new(tasks.map_or(0, |t| t.size)),
         }
     }
@@ -644,7 +329,7 @@ impl Store for JsonGitStore {
     }
 
     fn copy_tasks(&self, folder: &str) -> Vec<Task> {
-        let data = read_json(&std::path::Path::new(folder).join(self.relative_tasks()));
+        let data = read_json(&std::path::Path::new(folder).join(self.files.relative_tasks()));
         data.as_ref()
             .and_then(|d| d.get("tasks"))
             .and_then(Value::as_array)
@@ -659,7 +344,7 @@ impl Store for JsonGitStore {
     }
 
     fn copy_store(&self, folder: &str) -> Result<crate::task_store::TaskStore> {
-        let paths = paths::paths_at(std::path::Path::new(folder), &self.paths.git)?;
+        let paths = paths::paths_at(std::path::Path::new(folder), &self.files.paths.git)?;
         Ok(crate::task_store::TaskStore::JsonGit(Box::new(
             JsonGitStore::new(paths),
         )))
@@ -668,9 +353,9 @@ impl Store for JsonGitStore {
 
 impl JsonGitStore {
     fn watched_folders(&self) -> Vec<std::path::PathBuf> {
-        let relative = self.relative_tasks();
-        let mut folders = vec![self.paths.dir.clone()];
-        for tree in worktrees::worktrees(&self.paths.root) {
+        let relative = self.files.relative_tasks();
+        let mut folders = vec![self.files.paths.dir.clone()];
+        for tree in worktrees::worktrees(&self.files.paths.root) {
             if let Some(dir) = std::path::Path::new(&tree.path).join(&relative).parent() {
                 folders.push(dir.to_path_buf());
             }

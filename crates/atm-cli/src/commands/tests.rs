@@ -61,7 +61,7 @@ fn a_date_option_keeps_removes_or_sets_its_field() {
 fn a_folder_without_a_project_has_no_task_data_to_read() {
     let mut empty = nowhere();
     assert_eq!(empty.path(), super::test_project::nowhere_folder());
-    assert!(empty.project().unwrap().store().list_tasks().is_err());
+    assert!(empty.project().unwrap().data().settings().is_err());
     assert_eq!(printed(), "");
 }
 
@@ -74,8 +74,8 @@ fn its_project_is_the_same_each_time_it_is_asked_for() {
     );
     let label = |name: &str| atm_common::Label::parse(name).unwrap();
     atm_lib::edit::relabel(f.project().unwrap(), &label("ui"), &label("front")).unwrap();
-    let again = serde_json::to_value(f.project().unwrap().store().record().unwrap()).unwrap();
-    assert_eq!(again["tasks"][0]["labels"], json!(["front"]));
+    let again = json!(atm_lib::test_reads::working_tasks(f.project().unwrap()));
+    assert_eq!(again[0]["labels"], json!(["front"]));
 }
 
 const SEVEN: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8007";
@@ -162,7 +162,8 @@ fn a_project_whose_data_has_problems_is_refused_unless_shown() {
         assert!(refused.ends_with("; run atm doctor"), "{refused}");
         assert!(f.project_as(None).is_err());
         let shown = f.project_with_problems().unwrap();
-        assert!(shown.store().list_tasks().is_ok());
+        assert!(shown.data().settings().is_ok());
+        assert_ne!(atm_lib::test_reads::working_tasks(shown), []);
     }
 }
 
@@ -208,7 +209,7 @@ fn a_project_whose_data_has_no_problems_is_worked_on() {
     );
     let mut again = project_folder_in(&dir);
     assert_eq!(
-        again.project().unwrap().store().list_tasks().unwrap().len(),
+        atm_lib::test_reads::working_tasks(again.project().unwrap()).len(),
         1
     );
 }

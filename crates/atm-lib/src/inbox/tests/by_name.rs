@@ -70,9 +70,9 @@ fn run(p: &mut Project) -> Vec<Value> {
 }
 
 fn stored(p: &Project, collection: Collection) -> Vec<Value> {
-    p.collection_store(collection)
+    p.collection_data(collection)
         .unwrap()
-        .list_tasks()
+        .tasks(&atm_db::Query::new())
         .unwrap()
         .iter()
         .map(|t| {

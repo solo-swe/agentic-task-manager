@@ -174,7 +174,7 @@ impl FacetCounts {
 /// # Errors
 /// As [`crate::query::list_matching`].
 pub fn filter_facets(project: &Project, filters: &Filters) -> Result<FilterFacets> {
-    let vocab = project.store().vocabulary()?;
+    let vocab = &project.data().vocabulary()?;
     let copies = if filters.archived || project.collection() != atm_common::Collection::Tasks {
         Vec::new()
     } else {
@@ -183,7 +183,7 @@ pub fn filter_facets(project: &Project, filters: &Filters) -> Result<FilterFacet
     let plan = crate::sprints::planned_task_sprints(project)?;
     let (candidates, groups) = candidates_among(project, filters, &copies, &plan)?;
     let mut counts = FacetCounts::new();
-    for t in candidates {
+    for t in &candidates {
         let mut misses = groups.misses(vocab, t);
         match (misses.next(), misses.next()) {
             (None, _) => {

@@ -239,12 +239,13 @@ pub struct SprintList {
 /// # Errors
 /// A task file that can't be read.
 pub fn list_sprints(project: &Project, include_closed: bool) -> Result<SprintList> {
-    let store = project.store();
-    let vocab = store.vocabulary()?;
-    let mut tasks = store.list_tasks()?;
-    let current = tasks.len();
-    tasks.extend(store.list_archived()?);
-    let kept = store.sprint_counts().transpose()?;
+    let data = project.data();
+    let vocab = &data.vocabulary()?;
+    let mut held = data.tasks(&atm_db::Query::new())?;
+    let current = held.len();
+    held.extend(data.archived_tasks()?);
+    let tasks: Vec<&Task> = held.iter().collect();
+    let kept = data.sprint_counts().transpose()?;
     Ok(SprintList {
         sprints: sprint_overview(vocab, &tasks, kept.as_ref(), include_closed),
         backlog: tasks[..current]
@@ -260,15 +261,14 @@ pub fn list_sprints(project: &Project, include_closed: bool) -> Result<SprintLis
 /// # Errors
 /// A task file that can't be read.
 pub fn backlog_tasks(project: &Project, finished: bool) -> Result<(Vec<Task>, Vocabulary)> {
-    let store = project.store();
-    let vocab = store.vocabulary()?;
-    let tasks = store
-        .list_tasks()?
+    let data = project.data();
+    let vocab = data.vocabulary()?;
+    let tasks = data
+        .tasks(&atm_db::Query::new())?
         .into_iter()
-        .filter(|t| in_backlog(vocab, t, finished))
-        .cloned()
+        .filter(|t| in_backlog(&vocab, t, finished))
         .collect();
-    Ok((tasks, vocab.clone()))
+    Ok((tasks, vocab))
 }
 
 fn sprint_place(vocab: &Vocabulary, name: &SprintId) -> Result<usize> {

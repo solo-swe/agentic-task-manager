@@ -12,8 +12,8 @@ use atm_common::ids::ProjectKey;
 use atm_common::quote::quoted;
 use atm_common::rules::ForeignDependency;
 use atm_common::{
-    ForeignReference, MalformedValue, ProjectId, ProjectRecord, RecordPlace, Result, StatusId,
-    Task, TaskId, Vocabulary, WorkspaceId,
+    Error, ForeignReference, MalformedValue, ProjectId, ProjectRecord, RecordPlace, Result,
+    StatusId, Task, TaskId, Vocabulary, WorkspaceId,
 };
 
 use crate::edit::find_cycle;
@@ -46,7 +46,7 @@ pub fn check_data(
 ) -> (Vec<String>, Vec<String>) {
     let (mut errors, mut warnings) = (Vec::new(), Vec::new());
     malformed::check(malformed, malformed::of_the_settings, &mut errors);
-    let vocab = Vocabulary::of_info(record.info()).unwrap_or_else(|e| {
+    let vocab = Vocabulary::of_record(record).unwrap_or_else(|e| {
         errors.push(e.to_string());
         Vocabulary::default()
     });
@@ -164,7 +164,7 @@ pub fn key_users(project: &Project, key: &str) -> Vec<(WorkspaceId, String)> {
             };
             if other
                 .store()
-                .record()
+                .settings_record()
                 .is_ok_and(|r| r.key().is_some_and(|k| k.is_named(key)))
             {
                 let name = entry.name().or(entry.id().map(ProjectId::as_str));
@@ -181,26 +181,43 @@ pub fn key_users(project: &Project, key: &str) -> Vec<(WorkspaceId, String)> {
 /// # Errors
 /// When there is no task data at all.
 pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
-    let raw = project.store().raw()?;
-    let Some(record) = raw.record else {
-        return Ok(DoctorReport {
-            errors: vec![
-                "tasks.json is not a task file (expected an object with a 'tasks' list)".into(),
-            ],
-            warnings: Vec::new(),
-            count: None,
-        });
+    let store = project.store();
+    let storage = store.doctor();
+    if !store.exists() {
+        let none = storage.errors.into_iter().next();
+        return Err(Error::failed(none.unwrap_or_else(|| "no task data".into())));
+    }
+    let read = store.settings_record().and_then(|settings| {
+        let tasks = project.stored_tasks(&atm_db::Query::new())?;
+        let archived: Vec<Task> = store.list_archived()?.into_iter().cloned().collect();
+        Ok((settings.with_tasks(tasks), archived))
+    });
+    let (record, archived) = match read {
+        Ok(read) => read,
+        Err(unread) => {
+            let mut errors = storage.errors;
+            if errors.is_empty() {
+                errors.push(unread.to_string());
+            }
+            return Ok(DoctorReport {
+                errors,
+                warnings: storage.warnings,
+                count: None,
+            });
+        }
     };
     let runtime = project.runtime();
     let (mut found, mut warnings) = check_data(
-        (&record, &raw.malformed),
-        project.store().working_copy(),
+        (&record, &storage.malformed),
+        store.working_copy(),
         files,
-        &raw.archive,
+        &archived,
         &|other| crate::foreign::status(runtime, other),
     );
+    warnings.extend(storage.warnings);
     let key = record.key().map(ProjectKey::as_str).or_else(|| {
-        raw.malformed
+        storage
+            .malformed
             .iter()
             .find(|value| value.place == RecordPlace::Settings && value.field.name() == "key")
             .and_then(|value| value.field.held_text())
@@ -229,8 +246,7 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
         warnings.extend(atm_db::rewrite_hook_warning(&hook));
     }
     if found.is_empty() {
-        let store = project.store();
-        match store.list_tasks().and_then(|_| store.problems()) {
+        match store.problems() {
             Ok(problems) => found.extend(problems.file),
             Err(e) => found.push(e.to_string()),
         }
@@ -240,7 +256,7 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     required::check_coordination(&local.read(), &local_malformed, &mut found);
     malformed::check(&local_malformed, |_| true, &mut found);
     malformed::check_workspace_entries(project, &mut found);
-    let mut errors: Vec<String> = raw.archive_error.into_iter().collect();
+    let mut errors = storage.errors;
     errors.extend(found);
     let (review_errors, review_warnings) = crate::reviews::check(project, &record);
     errors.extend(review_errors);
@@ -250,7 +266,7 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
         warnings,
         count: Some(
             record.tasks().len()
-                + raw
+                + storage
                     .malformed
                     .iter()
                     .filter(|value| value.place == RecordPlace::TaskList)

@@ -1,16 +1,18 @@
 use super::served;
-use atm_common::Project;
+use atm_common::ProjectRecord;
 use atm_common::vocabulary::Vocabulary;
 use serde_json::{Value, json};
 
-fn info(meta: Value) -> Project {
+fn record(meta: Value) -> ProjectRecord {
     assert!(meta.is_object(), "a meta object");
-    serde_json::from_value(meta).unwrap()
+    let mut record = serde_json::Map::new();
+    record.insert("meta".into(), meta);
+    serde_json::from_value(Value::Object(record)).unwrap()
 }
 
 fn serve(meta: Value) -> Value {
-    let info = info(meta);
-    json!(served(&Vocabulary::of_info(&info).unwrap(), &info))
+    let record = record(meta);
+    json!(served(&Vocabulary::of_record(&record).unwrap(), &record))
 }
 
 #[test]
@@ -147,9 +149,9 @@ fn the_workflow_has_its_defaults_filled_in() {
 
 #[test]
 fn a_broken_list_is_served_as_its_default_by_a_tolerant_read() {
-    let meta =
-        info(json!({"statuses": [{"id": "x", "kind": "nonsense"}], "types": [{"id": "chore"}]}));
-    let (vocab, problems, usable) = Vocabulary::tolerant(&meta);
+    let record =
+        record(json!({"statuses": [{"id": "x", "kind": "nonsense"}], "types": [{"id": "chore"}]}));
+    let (vocab, problems, usable) = Vocabulary::tolerant(&record);
     assert_eq!(problems.len(), 1, "{problems:?}");
     let v = json!(served(&vocab, &usable));
     assert_eq!(v["statuses"][0]["id"], json!("todo"));

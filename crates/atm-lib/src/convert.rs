@@ -6,7 +6,7 @@ use atm_common::project_config::{REVIEWS_KEY, STORE_KEY};
 use atm_common::sync_status::SyncOutcome;
 use atm_common::timings::phase;
 use atm_common::{Collection, Error, ProjectConfig, ProjectPath, ProjectRecord, Result, Task};
-use atm_db::{ArchiveSupport, ChangeSet, Store, StoreRegistry};
+use atm_db::{ArchiveSupport, ChangeSet, Query, Store, StoreRegistry, TaskPlace, TaskStore};
 use atm_review::open::{DEFAULT_REVIEW_STORE, review_store_key, review_store_keys};
 use atm_review::store::UnreadableReview;
 use atm_review::{ReviewFilter, ReviewStore, RewriteRecording};
@@ -81,11 +81,10 @@ pub struct Conversion {
 ///
 /// # Errors
 /// The store can't be read.
-pub fn everything(store: &dyn Store) -> Result<ProjectRecord> {
-    let record = store.record()?;
-    let mut tasks = record.tasks().to_vec();
-    tasks.extend(store.list_archived()?.into_iter().cloned());
-    Ok(record.with_tasks(tasks))
+pub fn everything(store: &TaskStore) -> Result<ProjectRecord> {
+    let every_place = Query::new().in_places(&[TaskPlace::Working, TaskPlace::Archive]);
+    let tasks = crate::pages::every(&store.task_dao()?, &every_place)?;
+    Ok(store.store().settings_record()?.with_tasks(tasks))
 }
 
 fn merged(held: &[Task], from: &[Task]) -> Vec<Task> {
@@ -112,12 +111,13 @@ fn merged(held: &[Task], from: &[Task]) -> Vec<Task> {
 /// What the target refuses, or can't write.
 pub fn carry_tasks(
     record: &ProjectRecord,
-    target: &mut dyn Store,
+    target: &mut TaskStore,
     carrying: Carrying,
 ) -> Result<(usize, usize)> {
-    if !target.exists() {
-        target.create(&record.with_tasks(Vec::new()))?;
-        target.write_changes(&mut || {
+    if !target.store().exists() {
+        let store = target.store_mut();
+        store.create(&record.with_tasks(Vec::new()))?;
+        store.write_changes(&mut || {
             let mut changes = ChangeSet::default();
             for task in record.tasks() {
                 changes.create(task.clone());
@@ -126,12 +126,15 @@ pub fn carry_tasks(
         })?;
         return Ok(counted(record.tasks()));
     }
-    let held = target.record()?.clone();
+    let held_tasks = crate::pages::every(&target.task_dao()?, &Query::new())?;
+    let held = target.store().settings_record()?.with_tasks(held_tasks);
     let carried = match carrying {
         Carrying::Replace => record.clone(),
         Carrying::Merge => held.with_tasks(merged(held.tasks(), record.tasks())),
     };
-    target.write_changes(&mut || Ok(ChangeSet::making(&held, &carried)))?;
+    target
+        .store_mut()
+        .write_changes(&mut || Ok(ChangeSet::making(&held, &carried)))?;
     Ok(counted(carried.tasks()))
 }
 
@@ -223,7 +226,7 @@ fn left_over_source(
         .find(|key| {
             stores
                 .open_store(key, &config.clone().with(STORE_KEY, key))
-                .is_ok_and(|store| !present(root, store.data_files()).is_empty())
+                .is_ok_and(|store| !present(root, store.store().data_files()).is_empty())
         });
     let reviews = review_store_keys()
         .into_iter()
@@ -289,14 +292,13 @@ pub fn convert(project: &Project, key: &str) -> Result<Conversion> {
     refuse_unreadable(&source_reviews.unreadable()?)?;
     let source_store =
         stores.open_store(crate::stores::store_key(&source.config), &source.config)?;
-    let record = everything(&*source_store)?;
-    let source_files = source_store.data_files();
-    drop(source_store);
-    drop(reading);
+    let record = everything(&source_store)?;
+    let source_files = source_store.store().data_files();
+    drop((source_store, reading));
     let target_config = target.configured(&config);
     let carrying = phase("convert: the tasks carried");
     let mut target_store = stores.open_store(&target.store, &target_config)?;
-    let (tasks, inbox) = carry_tasks(&record, &mut *target_store, source.carrying)?;
+    let (tasks, inbox) = carry_tasks(&record, &mut target_store, source.carrying)?;
     drop(carrying);
     let carrying = phase("convert: the reviews carried");
     let mut target_reviews = open_reviews(&target_config)?;
@@ -307,12 +309,16 @@ pub fn convert(project: &Project, key: &str) -> Result<Conversion> {
         &[(STORE_KEY, &target.store), (REVIEWS_KEY, &target.reviews)],
     )?;
     let syncing = phase("convert: synced");
-    let sync_failed = sync_both(&*target_store, &target_reviews);
+    let sync_failed = sync_both(target_store.store(), &target_reviews);
     drop(syncing);
     let _committing = phase("convert: old files removed and committed");
     let target_files = present(
         &root,
-        [target_store.data_files(), target_reviews.data_files()].concat(),
+        [
+            target_store.store().data_files(),
+            target_reviews.data_files(),
+        ]
+        .concat(),
     );
     let old_files: Vec<String> = [source_files, source_reviews.data_files()]
         .concat()
@@ -340,7 +346,7 @@ pub fn convert(project: &Project, key: &str) -> Result<Conversion> {
     } else {
         Some(vcs.commit(&paths, &message)?.to_string())
     };
-    let archive_kept = matches!(target_store.archive_support(), ArchiveSupport::Kept);
+    let archive_kept = matches!(target_store.store().archive_support(), ArchiveSupport::Kept);
     Ok(Conversion {
         to: target,
         tasks,

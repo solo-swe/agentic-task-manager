@@ -140,12 +140,8 @@ fn worked_on(worker: &str, beat: Option<Value>, actor: &str) -> Project {
 }
 
 fn heartbeat_of(p: &Project) -> Option<Heartbeat> {
-    p.runtime()
-        .open_project(&p.address().unwrap())
-        .unwrap()
-        .store()
-        .list_tasks()
-        .unwrap()[0]
+    let reopened = p.runtime().open_project(&p.address().unwrap()).unwrap();
+    crate::test_reads::working_tasks(&reopened)[0]
         .heartbeat()
         .copied()
 }
@@ -171,7 +167,7 @@ fn the_auto_heartbeat_renews_a_workers_heartbeat_ten_minutes_old() {
 }
 
 #[test]
-fn on_a_store_that_reads_by_index_the_auto_heartbeat_reads_only_the_active_tasks() {
+fn the_auto_heartbeat_renews_the_active_tasks_only() {
     let task = |id: &str, status: &str| {
         serde_json::from_value::<atm_common::Task>(json!({
             "id": id, "status": status,
@@ -180,42 +176,22 @@ fn on_a_store_that_reads_by_index_the_auto_heartbeat_reads_only_the_active_tasks
         }))
         .unwrap()
     };
-    let page_of = |ids: &[&str]| atm_db::TaskIdPage {
-        ids: ids
-            .iter()
-            .map(|id| atm_common::TaskId::parse(id).unwrap())
-            .collect(),
-        total: atm_common::task_page::ListCount::of_len(ids.len()),
-        kinds: atm_common::KindCounts::default(),
-        without_kind: atm_common::task_page::ListCount::of_len(0),
-    };
-    for (page, renewed) in [(page_of(&["T-1"]), true), (page_of(&[]), false)] {
-        let asked = std::sync::Arc::default();
-        let store = MemoryStore::new(
-            vec![task("T-1", "in_progress"), task("T-2", "done")],
-            Vec::new(),
-            &Map::new(),
-        )
-        .unwrap()
-        .with_page(page, std::sync::Arc::clone(&asked));
-        let mut p = MemoryRuntime::of(store)
-            .at(NOW)
-            .open("p1")
-            .with_actor(Some("alice".into()));
-        renew_due_claims(&mut p).unwrap();
-        let queries = asked.lock().unwrap();
-        let statuses: Vec<_> = queries[0]
-            .statuses
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        assert_eq!(statuses, ["in_progress"]);
-        assert_eq!(
-            heartbeat_of(&p).map(|b| b.at() == NOW),
-            Some(renewed),
-            "renewed only when the active page names the task"
-        );
-    }
+    let store = MemoryStore::new(
+        vec![task("T-1", "in_progress"), task("T-2", "done")],
+        Vec::new(),
+        &Map::new(),
+    )
+    .unwrap();
+    let mut p = MemoryRuntime::of(store)
+        .at(NOW)
+        .open("p1")
+        .with_actor(Some("alice".into()));
+    renew_due_claims(&mut p).unwrap();
+    let renewed: Vec<bool> = crate::test_reads::working_tasks(&p)
+        .iter()
+        .map(|t| t.heartbeat().is_some_and(|b| b.at() == NOW))
+        .collect();
+    assert_eq!(renewed, [true, false], "the done task's heartbeat stays");
 }
 
 #[test]
@@ -224,7 +200,7 @@ fn an_expired_claim_is_dropped_and_its_task_goes_back_to_todo() {
     let live = expire_claims(&mut p).unwrap();
     assert_eq!(live.claims.len(), 0);
     assert_eq!(live.expired.len(), 1);
-    let record = p.store().record().unwrap();
+    let record = &crate::test_reads::whole_record(&p);
     assert_eq!(
         record.tasks()[0].status().map(atm_common::StatusId::as_str),
         Some("todo")

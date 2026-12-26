@@ -14,7 +14,7 @@ use crate::reviews::{ReviewHeader, ReviewId, ReviewRef, Status, create};
 use crate::runtime::MemoryRuntime;
 
 fn document(p: &Project) -> ProjectRecord {
-    p.store().record().unwrap().clone()
+    crate::test_reads::whole_record(p)
 }
 
 fn record(document: &Value) -> ProjectRecord {
