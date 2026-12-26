@@ -56,6 +56,11 @@ fn parse_names(output: &str) -> HashMap<String, Option<String>> {
         .collect()
 }
 
+fn joined<T>(run: std::thread::ScopedJoinHandle<'_, Result<T>>) -> Result<T> {
+    run.join()
+        .unwrap_or_else(|_| Err(atm_common::Error::failed("git name-rev's thread panicked")))
+}
+
 impl GitVcs {
     fn names_among(
         &self,
@@ -85,9 +90,13 @@ impl GitVcs {
         if commits.is_empty() {
             return Ok(HashMap::new());
         }
-        let branches = self.names_among(commits, &RefSet::Branches)?;
-        let in_base = self.names_among(commits, &RefSet::Base(base))?;
-        let tags = self.names_among(commits, &RefSet::Tags)?;
+        let (branches, in_base, tags) = std::thread::scope(|scope| {
+            let in_base = scope.spawn(|| self.names_among(commits, &RefSet::Base(base)));
+            let tags = scope.spawn(|| self.names_among(commits, &RefSet::Tags));
+            let branches = self.names_among(commits, &RefSet::Branches);
+            (branches, joined(in_base), joined(tags))
+        });
+        let (branches, in_base, tags) = (branches?, in_base?, tags?);
         Ok(commits
             .iter()
             .filter_map(|commit| {

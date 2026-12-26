@@ -62,10 +62,25 @@ pub fn kanban_page(project: &Member, filters: &Filters) -> Result<KanbanPage> {
     let filters = with_sprints_named(filters, &vocab);
     let heading = project_heading(project, &filters)?;
     let other = statuses_outside(&vocab, &heading.tally);
-    let columns = column_statuses(&vocab, other, &filters.status)
+    let shown = column_statuses(&vocab, other, &filters.status);
+    let asked = shown
+        .iter()
+        .map(|(statuses, kind)| column_filters(&filters, statuses, *kind))
+        .collect::<Result<Vec<_>>>()?;
+    let pages = {
+        let _t = atm_common::timings::phase("kanban: the columns");
+        project.task_pages(Collection::Tasks, &asked)?
+    };
+    let columns = shown
         .into_iter()
-        .map(|(statuses, kind)| kanban_column(project, &filters, statuses, kind))
-        .collect::<Result<_>>()?;
+        .zip(pages)
+        .map(|((statuses, _), page)| KanbanColumn {
+            statuses,
+            tasks: page.tasks,
+            total: page.total,
+            kinds: page.kinds,
+        })
+        .collect();
     Ok(KanbanPage { heading, columns })
 }
 
@@ -117,27 +132,12 @@ fn project_heading(project: &Member, filters: &Filters) -> Result<ProjectHeading
     })
 }
 
-fn kanban_column(
-    project: &Member,
-    filters: &Filters,
-    statuses: Vec<StatusId>,
-    kind: Option<Kind>,
-) -> Result<KanbanColumn> {
+fn column_filters(filters: &Filters, statuses: &[StatusId], kind: Option<Kind>) -> Result<Filters> {
     let asked = Filters {
         status: statuses.iter().map(ToString::to_string).collect(),
         ..filters.clone()
     };
-    let _t = atm_common::timings::phase("kanban: a column");
-    let snapshot = project.tasks(
-        Collection::Tasks,
-        &paged(asked, Some(column_order(kind)), COLUMN_PAGE)?,
-    )?;
-    Ok(KanbanColumn {
-        statuses,
-        tasks: snapshot.tasks,
-        total: snapshot.total,
-        kinds: snapshot.kinds,
-    })
+    paged(asked, Some(column_order(kind)), COLUMN_PAGE)
 }
 
 fn paged(filters: Filters, order: Option<TaskOrder>, size: u32) -> Result<Filters> {

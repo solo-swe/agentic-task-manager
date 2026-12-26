@@ -781,7 +781,7 @@ impl<R: Repository<Database: Send + 'static>> Store for SidedbStore<R> {
         query: &crate::page_query::TaskPageQuery,
     ) -> Option<Result<crate::page_query::TaskIdPage>> {
         let db = self.db()?;
-        let vocabulary = lazy::settings_record(db).and_then(|record| {
+        let vocabulary = self.settings_record().and_then(|record| {
             Vocabulary::of_record(&crate::working::collection_record(
                 &record,
                 query.collection,

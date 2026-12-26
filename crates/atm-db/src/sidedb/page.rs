@@ -39,6 +39,15 @@ fn elements<T>(
     query.is_in(field, values)
 }
 
+fn total_of(counted: &[sidedb::ValueCount]) -> ListCount {
+    ListCount::of_len(
+        counted
+            .iter()
+            .map(|c| usize::try_from(c.count).unwrap_or(usize::MAX))
+            .fold(0, usize::saturating_add),
+    )
+}
+
 fn kinds_of(counted: &[sidedb::ValueCount]) -> (KindCounts, ListCount) {
     let mut kinds = KindCounts::default();
     let mut without = 0;
@@ -77,9 +86,12 @@ pub(super) fn task_page(
     };
     let base = of_collection(query.collection);
     let answered = (|| -> Result<Option<TaskIdPage>> {
+        let checking = atm_common::timings::phase("sidedb page: exact");
         if !exact(db, &base, vocabulary, query)? {
             return Ok(None);
         }
+        drop(checking);
+        let _counting = atm_common::timings::phase("sidedb page: counted, listed");
         let Some(q) = filtered(base, vocabulary, query) else {
             return Ok(Some(TaskIdPage {
                 ids: Vec::new(),
@@ -88,11 +100,11 @@ pub(super) fn task_page(
                 without_kind: ListCount::default(),
             }));
         };
-        let total = ListCount::of_len(db.items().count(&q).map_err(|e| failed(&e))?);
         let counted = db
             .items()
             .count_by(&CountQuery::new(q.clone(), schema::STATUS_KIND))
             .map_err(|e| failed(&e))?;
+        let total = total_of(&counted.entries);
         let (kinds, without_kind) = kinds_of(&counted.entries);
         let ordered = match keys {
             Some(keys) => q.order(Order::by(keys)),

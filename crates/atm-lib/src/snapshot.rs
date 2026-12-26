@@ -100,12 +100,14 @@ pub fn listed_snapshot(
 /// # Errors
 /// A filter naming no such sprint or release (exit code 2), task data that can't be read.
 pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Result<TaskSnapshot> {
+    let preparing = atm_common::timings::phase("snapshot: settings, vocabulary, archive");
     let data = project.data();
     let store = data.store();
     let settings = data.settings()?;
     let meta = settings.info().clone();
     let vocabulary = data.vocabulary()?;
     let archive = crate::archive::archive_mode(project);
+    drop(preparing);
     let archive_hint = if filters.archived || archive == ArchiveMode::NotNeeded {
         None
     } else {
@@ -121,6 +123,7 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
         total,
         kinds,
     } = crate::query::task_page(project, filters)?;
+    let _finishing = atm_common::timings::phase("snapshot: vocabulary served, size, problems");
     Ok(TaskSnapshot {
         collection: project.collection(),
         features: project.collection().policy().features(),

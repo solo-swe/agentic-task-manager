@@ -1005,9 +1005,11 @@ fn lazy_page(project: &Project, filters: &Filters) -> Result<Option<TaskViewPage
     if vocab.sprints.is_empty() {
         return Ok(None);
     }
+    let asking = atm_common::timings::phase("list: the store's page");
     let Some(page) = store_page(project, filters, Some(vocab))? else {
         return Ok(None);
     };
+    drop(asking);
     let paging = atm_common::timings::phase("list: the page's tasks");
     let page_tasks = data.tasks_with_ids(&page.ids)?;
     let by_id: HashMap<&TaskId, &Task> = page_tasks
