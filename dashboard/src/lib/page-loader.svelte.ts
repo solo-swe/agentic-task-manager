@@ -69,6 +69,7 @@ export class PageLoader {
   #projects: Validators | undefined;
   #kanbanText = '';
   #boardSeed: { project: string; answer: KanbanLoad } | null = null;
+  #kanbanEarly: { project: string; query: string; answer: Promise<KanbanLoad | null> } | null = null;
   #savedViewsForgotten = false;
   #shownKey = () =>
     this.#page.projectId === null ? '' : this.#page.keptKey(this.#page.projectId, this.#page.collection);
@@ -174,6 +175,7 @@ export class PageLoader {
 
   async #fetchAndApplyFor(ticket: Ticket) {
     const page = this.#page;
+    this.#askKanbanEarly();
     if (page.projectsLoaded) void this.#refreshWorkspaces();
     else await this.#refreshWorkspaces();
     if (!ticket.current()) return;
@@ -309,17 +311,37 @@ export class PageLoader {
     return { filters: saved.filters, search: saved.query };
   }
 
+  #kanbanQueryFor(project: string): URLSearchParams | null {
+    const asked = this.#kanbanAsk(project);
+    return asked && kanbanQuery({ ...asked, meta: this.#page.meta ?? undefined });
+  }
+
+  #askKanban(project: string, query: URLSearchParams): Promise<KanbanLoad | null> {
+    return loadKanban(project, query).catch((e: unknown): null => {
+      console.warn('The kanban route didn’t answer, the tab’s parts are asked apart:', e);
+      return null;
+    });
+  }
+
+  #askKanbanEarly() {
+    if (this.#page.projectsLoaded) return;
+    const address = currentAddress();
+    const project = addressParams(address).get('project');
+    if (!project || workspaceOf(address) !== apiWorkspace()) return;
+    const query = this.#kanbanQueryFor(project);
+    if (!query) return;
+    this.#kanbanEarly = { project, query: query.toString(), answer: this.#askKanban(project, query) };
+  }
+
   async #loadKanbanData(project: string, ticket: Ticket): Promise<boolean | null> {
     const page = this.#page;
-    const asked = this.#kanbanAsk(project);
-    if (!asked) return null;
+    const query = this.#kanbanQueryFor(project);
+    const early = this.#kanbanEarly;
+    this.#kanbanEarly = null;
+    if (!query) return null;
     const key = page.keptKey(project, page.collection);
-    const answer = await loadKanban(project, kanbanQuery({ ...asked, meta: page.meta ?? undefined })).catch(
-      (e: unknown): null => {
-        console.warn('The kanban route didn’t answer, the tab’s parts are asked apart:', e);
-        return null;
-      },
-    );
+    const asked = early?.project === project && early.query === query.toString();
+    const answer = await (asked ? early.answer : this.#askKanban(project, query));
     if (!answer) return null;
     if (!ticket.current(key)) return false;
     const text = JSON.stringify([project, answer.loaded, answer.tally, answer.facets, answer.columns]);

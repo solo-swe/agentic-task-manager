@@ -358,6 +358,27 @@ describe('PageLoader on the Kanban tab (ATM-1352)', () => {
     expect(kanban.showProjectData.mock.invocationCallOrder[0]).toBeLessThan(f.seed.mock.invocationCallOrder[0]);
   });
 
+  it('the first load asks the tab from the address at once, before the workspaces and the projects answer', () => {
+    f.loadWorkspaces.mockReturnValue(new Promise(() => {}));
+    void loaderOf(kanban).load();
+    expect(f.loadKanban).toHaveBeenCalledWith('p1', new URLSearchParams({ sprint: ':active' }));
+  });
+
+  it('once the list names that project, the page shows that answer, never asked again', async () => {
+    await loaderOf(kanban).load();
+    expect(f.loadKanban).toHaveBeenCalledOnce();
+    expect(kanban.showLoaded).toHaveBeenCalledWith('p1', { loaded: LOADED, claims: CLAIMS, tally: TALLY });
+  });
+
+  it('an address in another workspace than the one asked, or naming no project, waits for the list', async () => {
+    f.address = '/w/work/projects/p1/kanban';
+    f.loadWorkspaces.mockReturnValue(new Promise(() => {}));
+    void loaderOf(kanban).load();
+    f.address = '/board';
+    void loaderOf(Object.assign(fakePage(), kanban, { projectsLoaded: false })).load();
+    expect(f.loadKanban).not.toHaveBeenCalled();
+  });
+
   it('a reload asks with the filters shown, and an answer unchanged hands nothing new and seeds nothing', async () => {
     const loader = loaderOf(kanban);
     await loader.load();

@@ -977,8 +977,8 @@ fn in_clone(root: &std::path::Path) -> SidedbStore<InMemoryRepository> {
     )
 }
 
-fn kept_at(root: &std::path::Path) -> bool {
-    KEPT.keeps(&DatabaseKey {
+fn idle_at(root: &std::path::Path) -> usize {
+    KEPT.idle(&DatabaseKey {
         root: root.to_path_buf(),
         database: DEFAULT_DATABASE.to_owned(),
     })
@@ -990,9 +990,9 @@ fn a_stores_database_is_kept_when_it_goes_and_the_next_store_of_its_clone_takes_
     let dir = atm_common::test_dir::TestDir::new();
     let mut first = in_clone(dir.path());
     first.create(&record(&document())).unwrap();
-    assert!(!kept_at(dir.path()), "held while the store is");
+    assert_eq!(idle_at(dir.path()), 0, "held while the store is");
     drop(first);
-    assert!(kept_at(dir.path()));
+    assert_eq!(idle_at(dir.path()), 1);
 
     let next = in_clone(dir.path());
     assert_eq!(
@@ -1000,18 +1000,34 @@ fn a_stores_database_is_kept_when_it_goes_and_the_next_store_of_its_clone_takes_
         3,
         "the first store's database: this store's own repository has none"
     );
-    assert!(!kept_at(dir.path()));
-    let at_once = in_clone(dir.path());
+    assert_eq!(idle_at(dir.path()), 0);
+    let mut at_once = in_clone(dir.path());
     assert!(
         !at_once.exists(),
         "a database serves one store at a time: another opens its own"
     );
+    at_once.create(&record(&document())).unwrap();
     drop(at_once);
     drop(next);
-    assert!(
-        kept_at(dir.path()),
-        "one database kept for the project, the last given back"
+    assert_eq!(
+        idle_at(dir.path()),
+        2,
+        "both kept, so the next two stores at once open nothing"
     );
+}
+
+#[test]
+fn at_most_a_few_databases_are_kept_for_a_project_however_many_stores_were_open_at_once() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let open: Vec<_> = (0..KEPT_PER_DATABASE + 2)
+        .map(|_| {
+            let mut store = in_clone(dir.path());
+            store.create(&record(&document())).unwrap();
+            store
+        })
+        .collect();
+    drop(open);
+    assert_eq!(idle_at(dir.path()), KEPT_PER_DATABASE);
 }
 
 #[test]
@@ -1024,7 +1040,7 @@ fn a_store_writing_as_another_author_takes_the_database_writing_as_its_own() {
     ada.write_as(&Actor::named("Ada"));
     assert!(ada.exists(), "the project's one database");
     drop(ada);
-    assert!(kept_at(dir.path()));
+    assert_eq!(idle_at(dir.path()), 1);
 }
 
 fn sync(store: &mut SidedbStore<InMemoryRepository>) {

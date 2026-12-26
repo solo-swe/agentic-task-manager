@@ -60,76 +60,122 @@ pub struct KanbanPage {
 pub fn kanban_page(project: &Member, filters: &Filters) -> Result<KanbanPage> {
     let vocab = project.project()?.data().vocabulary()?;
     let filters = with_sprints_named(filters, &vocab);
-    let heading = project_heading(project, &filters)?;
+    let named = column_statuses(&vocab, Vec::new(), &filters.status);
+    let (heading, mut columns) = std::thread::scope(|scope| -> Result<_> {
+        let heading = project_heading(scope, project, &filters);
+        let columns = named
+            .into_iter()
+            .map(|(statuses, kind)| {
+                let asked = column_filters(&filters, &statuses, kind)?;
+                Ok(timed(scope, "kanban: a column", move || {
+                    kanban_column(project, statuses, &asked)
+                }))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let heading = heading.joined()?;
+        let columns = columns
+            .into_iter()
+            .map(joined)
+            .collect::<Result<Vec<_>>>()?;
+        Ok((heading, columns))
+    })?;
     let other = statuses_outside(&vocab, &heading.tally);
-    let shown = column_statuses(&vocab, other, &filters.status);
-    let asked = shown
-        .iter()
-        .map(|(statuses, kind)| column_filters(&filters, statuses, *kind))
-        .collect::<Result<Vec<_>>>()?;
-    let pages = {
-        let _t = atm_common::timings::phase("kanban: the columns");
-        project.task_pages(Collection::Tasks, &asked)?
-    };
-    let columns = shown
+    if let Some((statuses, _)) = column_statuses(&vocab, other, &filters.status)
         .into_iter()
-        .zip(pages)
-        .map(|((statuses, _), page)| KanbanColumn {
-            statuses,
-            tasks: page.tasks,
-            total: page.total,
-            kinds: page.kinds,
-        })
-        .collect();
+        .find(|(_, kind)| kind.is_none())
+    {
+        let asked = column_filters(&filters, &statuses, None)?;
+        columns.push(kanban_column(project, statuses, &asked)?);
+    }
     Ok(KanbanPage { heading, columns })
 }
 
-fn project_heading(project: &Member, filters: &Filters) -> Result<ProjectHeading> {
-    let timed = atm_common::timings::phase;
-    let snapshot = {
-        let _t = timed("kanban: the facts");
-        project.tasks(Collection::Tasks, &paged(Filters::default(), None, 0)?)?
-    };
-    let sprints = {
-        let _t = timed("kanban: the sprints");
-        project.sprints()?
-    };
-    let releases = {
-        let _t = timed("kanban: the releases");
-        project.releases()?
-    };
-    let claims = {
-        let _t = timed("kanban: the claims");
-        ClaimList {
-            claims: project.claims(),
-        }
-    };
-    let sync = {
-        let _t = timed("kanban: the sync");
-        project.sync()?
-    };
-    let tally = {
-        let _t = timed("kanban: the tally");
-        project.tallies(Collection::Tasks, &Filters::default())?
-    };
-    let facets = {
-        let _t = timed("kanban: the facets");
-        project.tallies(Collection::Tasks, filters)?
-    };
-    let stats = {
-        let _t = timed("kanban: the stats");
-        project.stats(&StatsQuery::default())?
-    };
-    Ok(ProjectHeading {
-        facts: snapshot,
-        sprints,
-        releases,
-        claims,
-        sync,
-        tally,
-        facets,
-        stats,
+fn kanban_column(
+    project: &Member,
+    statuses: Vec<StatusId>,
+    asked: &Filters,
+) -> Result<KanbanColumn> {
+    let page = project.task_page(Collection::Tasks, asked)?;
+    Ok(KanbanColumn {
+        statuses,
+        tasks: page.tasks,
+        total: page.total,
+        kinds: page.kinds,
     })
+}
+
+type Part<'s, T> = std::thread::ScopedJoinHandle<'s, Result<T>>;
+
+fn timed<'s, T: Send + 's>(
+    scope: &'s std::thread::Scope<'s, '_>,
+    phase: &'static str,
+    part: impl FnOnce() -> Result<T> + Send + 's,
+) -> Part<'s, T> {
+    scope.spawn(move || {
+        let _t = atm_common::timings::phase(phase);
+        part()
+    })
+}
+
+fn joined<T>(part: Part<'_, T>) -> Result<T> {
+    part.join().unwrap_or_else(|_| {
+        Err(atm_common::Error::failed(
+            "a part of the Kanban page panicked",
+        ))
+    })
+}
+
+struct HeadingParts<'s> {
+    facts: Part<'s, TaskSnapshot>,
+    sprints: Part<'s, SprintViews>,
+    releases: Part<'s, ReleaseViews>,
+    sync: Part<'s, SyncAnswer>,
+    tally: Part<'s, TaskTallies>,
+    facets: Part<'s, TaskTallies>,
+    stats: Part<'s, ProjectStats>,
+    claims: ClaimList,
+}
+
+impl HeadingParts<'_> {
+    fn joined(self) -> Result<ProjectHeading> {
+        Ok(ProjectHeading {
+            facts: joined(self.facts)?,
+            sprints: joined(self.sprints)?,
+            releases: joined(self.releases)?,
+            claims: self.claims,
+            sync: joined(self.sync)?,
+            tally: joined(self.tally)?,
+            facets: joined(self.facets)?,
+            stats: joined(self.stats)?,
+        })
+    }
+}
+
+fn project_heading<'s>(
+    scope: &'s std::thread::Scope<'s, '_>,
+    project: &'s Member,
+    filters: &'s Filters,
+) -> HeadingParts<'s> {
+    HeadingParts {
+        facts: timed(scope, "kanban: the facts", || {
+            project.tasks(Collection::Tasks, &paged(Filters::default(), None, 0)?)
+        }),
+        sprints: timed(scope, "kanban: the sprints", || project.sprints()),
+        releases: timed(scope, "kanban: the releases", || project.releases()),
+        sync: timed(scope, "kanban: the sync", || project.sync()),
+        tally: timed(scope, "kanban: the tally", || {
+            project.tallies(Collection::Tasks, &Filters::default())
+        }),
+        facets: timed(scope, "kanban: the facets", || {
+            project.tallies(Collection::Tasks, filters)
+        }),
+        stats: timed(scope, "kanban: the stats", || {
+            project.stats(&StatsQuery::default())
+        }),
+        claims: ClaimList {
+            claims: project.claims(),
+        },
+    }
 }
 
 fn column_filters(filters: &Filters, statuses: &[StatusId], kind: Option<Kind>) -> Result<Filters> {

@@ -62,29 +62,37 @@ struct DatabaseKey {
     database: String,
 }
 
+const KEPT_PER_DATABASE: usize = 16;
+
 #[derive(Default)]
 struct KeptDatabases {
-    kept: std::sync::Mutex<std::collections::HashMap<DatabaseKey, Box<dyn std::any::Any + Send>>>,
+    kept: std::sync::Mutex<
+        std::collections::HashMap<DatabaseKey, Vec<Box<dyn std::any::Any + Send>>>,
+    >,
 }
 
 impl KeptDatabases {
     fn take<D: Database + Send + 'static>(&self, key: &DatabaseKey) -> Option<D> {
         let mut kept = self.kept.lock().ok()?;
-        if !kept.get(key)?.is::<D>() {
-            return None;
-        }
-        kept.remove(key)?.downcast::<D>().ok().map(|db| *db)
+        let idle = kept.get_mut(key)?;
+        let at = idle.iter().rposition(|db| db.is::<D>())?;
+        idle.swap_remove(at).downcast::<D>().ok().map(|db| *db)
     }
 
     fn give_back<D: Database + Send + 'static>(&self, key: DatabaseKey, db: D) {
         if let Ok(mut kept) = self.kept.lock() {
-            kept.insert(key, Box::new(db));
+            let idle = kept.entry(key).or_default();
+            if idle.len() < KEPT_PER_DATABASE {
+                idle.push(Box::new(db));
+            }
         }
     }
 
     #[cfg(test)]
-    fn keeps(&self, key: &DatabaseKey) -> bool {
-        self.kept.lock().is_ok_and(|kept| kept.contains_key(key))
+    fn idle(&self, key: &DatabaseKey) -> usize {
+        self.kept
+            .lock()
+            .map_or(0, |kept| kept.get(key).map_or(0, Vec::len))
     }
 }
 

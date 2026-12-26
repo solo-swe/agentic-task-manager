@@ -84,21 +84,17 @@ impl Member {
         task_snapshot(&self.project()?.on_collection(collection)?, filters)
     }
 
-    /// One page of its `collection`'s tasks for each of `asked`, from one opening of the project: a board's columns.
+    /// The page of its `collection`'s tasks the filters keep, without the snapshot around it: a board's column.
     ///
     /// # Errors
     /// As [`Member::tasks`].
-    pub fn task_pages(
+    pub fn task_page(
         &self,
         collection: Collection,
-        asked: &[Filters],
-    ) -> Result<Vec<crate::query::TaskViewPage>> {
+        filters: &Filters,
+    ) -> Result<crate::query::TaskViewPage> {
         not_too_large(&self.stamp)?;
-        let project = self.project()?.on_collection(collection)?;
-        asked
-            .iter()
-            .map(|filters| crate::query::task_page(&project, filters))
-            .collect()
+        crate::query::task_page(&self.project()?.on_collection(collection)?, filters)
     }
 
     /// Its sprints with their figures ([`crate::sprints::sprint_views`]): their route's answer (ATM-1256).
