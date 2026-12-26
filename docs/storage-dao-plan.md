@@ -221,7 +221,8 @@ curl -K <scratch>/timing.curlrc http://localhost:8765/api/v1/projects/<id>/inbox
 
 Four waves, each waiting for the one before:
 
-1. the workspaces, then `api/projects`;
+1. the workspaces, then `api/projects`: not the tab's own needs, but the loader finds the project the address names in
+   that list before it asks for anything of it (`PageLoader.#refreshProjects`, then `showRoute`);
 2. the project's facts (the tasks route with `limit=0`), its claims, its tally, its stats and its sync line;
 3. its sprints and releases (`loadPlan`), which the page needs to turn its filters into a list query (*the active
    sprint* into its ID);
@@ -244,6 +245,10 @@ is everything the tab shows before anyone scrolls or opens something:
 | `stats`, `activity` (what the Progress and Activity pills show) | the task digest |
 | `columns`: each status column's first page, its total and its kinds | one `Dao::count` and one `list` per column, `Query` from the filters |
 
+- **From the address alone:** the workspace and the project are in the address, so the tab's request goes out at
+  once and waits for no list. A project the workspace doesn't list answers 404, and the page shows that as it shows an
+  unknown project now. The workspaces and the projects belong to the shell, the switchers and the Overview, and their
+  lists load beside the tab's request, not before it.
 - **The filters as the address has them** (`sprint=active`, `release=next`, …). The server turns them into the list
   query itself, as it holds the sprints, so nothing waits for `loadPlan`.
 - **The tab says what else comes:** the List's first group pages for `tab=list`, the graph for `tab=graph`, the
