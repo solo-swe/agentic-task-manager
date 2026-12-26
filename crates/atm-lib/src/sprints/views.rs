@@ -5,6 +5,7 @@ use serde::Serialize;
 
 use super::in_backlog;
 use crate::project::Project;
+use crate::task_digest::TaskDigest;
 
 fn entered(task: &Task, sprint: &str) -> Option<Instant> {
     history(task)
@@ -219,22 +220,50 @@ pub struct SprintViews {
 /// # Errors
 /// A task file that can't be read.
 pub fn sprint_views(project: &Project) -> Result<SprintViews> {
+    if !project.data().vocabulary()?.sprints.is_empty() {
+        return sprint_views_of(project, &TaskDigest::read(project)?);
+    }
     let now = project.now();
     with_planned(project, |vocab, working, archived, from_phases| {
-        let all: Vec<&Task> = working.iter().chain(archived).copied().collect();
-        SprintViews {
-            sprints: vocab
-                .sprints
-                .iter()
-                .map(|s| sprint_view(vocab, s, &all, now))
-                .collect(),
-            backlog: working
-                .iter()
-                .filter(|t| in_backlog(vocab, t, false))
-                .count(),
-            from_phases,
-        }
+        views_of(vocab, working, archived, from_phases, now)
     })
+}
+
+pub(crate) fn sprint_views_of(project: &Project, digest: &TaskDigest) -> Result<SprintViews> {
+    let vocab = &project.data().vocabulary()?;
+    let working: Vec<&Task> = digest
+        .tasks()
+        .filter(|t| !t.archived)
+        .map(|t| &t.task)
+        .collect();
+    let archived: Vec<&Task> = digest
+        .tasks()
+        .filter(|t| t.archived)
+        .map(|t| &t.task)
+        .collect();
+    Ok(views_of(vocab, &working, &archived, false, project.now()))
+}
+
+fn views_of(
+    vocab: &Vocabulary,
+    working: &[&Task],
+    archived: &[&Task],
+    from_phases: bool,
+    now: Instant,
+) -> SprintViews {
+    let all: Vec<&Task> = working.iter().chain(archived).copied().collect();
+    SprintViews {
+        sprints: vocab
+            .sprints
+            .iter()
+            .map(|s| sprint_view(vocab, s, &all, now))
+            .collect(),
+        backlog: working
+            .iter()
+            .filter(|t| in_backlog(vocab, t, false))
+            .count(),
+        from_phases,
+    }
 }
 
 /// A task's place in the sprints, as the views count them.

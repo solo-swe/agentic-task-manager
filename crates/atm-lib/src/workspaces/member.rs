@@ -90,7 +90,15 @@ impl Member {
     /// As [`Member::tasks`].
     pub fn sprints(&self) -> Result<crate::sprints::SprintViews> {
         not_too_large(&self.stamp)?;
-        crate::sprints::sprint_views(&self.project()?)
+        let project = self.project()?;
+        if project.data().vocabulary()?.sprints.is_empty() {
+            return crate::sprints::sprint_views(&project);
+        }
+        self.runtime
+            .digests()
+            .with(self.entry.path(), &project, |digest| {
+                crate::sprints::sprint_views_of(&project, digest)
+            })
     }
 
     /// Its releases with their figures and notes ([`crate::releases::release_views`]): their route's answer
@@ -100,9 +108,14 @@ impl Member {
     /// As [`Member::tasks`].
     pub fn releases(&self) -> Result<crate::releases::ReleaseViews> {
         not_too_large(&self.stamp)?;
-        Ok(crate::releases::ReleaseViews {
-            releases: crate::releases::release_views(&self.project()?)?,
-        })
+        let project = self.project()?;
+        let releases = self
+            .runtime
+            .digests()
+            .with(self.entry.path(), &project, |digest| {
+                crate::releases::release_views_of(&project, digest)
+            })?;
+        Ok(crate::releases::ReleaseViews { releases })
     }
 
     /// Its stats, progress and forecast for `query`'s slice and period, now ([`crate::stats::project_stats`]).

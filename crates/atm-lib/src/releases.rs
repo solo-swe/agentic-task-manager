@@ -9,6 +9,8 @@ use atm_db::{Query, TaskPlace};
 use serde::Serialize;
 
 use crate::project::Project;
+use crate::task_digest::{DigestEntry, TaskDigest};
+use std::collections::HashMap;
 
 /// How many of a release's done tasks are at each stage of delivery (DM-4.3), in order; a stage no task is at is left
 /// out where it is served.
@@ -523,7 +525,7 @@ pub fn archive_release(project: &mut Project, id: &ReleaseId) -> Result<Release>
     })
 }
 
-fn outcome_of(task: &Task) -> Option<String> {
+pub(crate) fn outcome_of(task: &Task) -> Option<String> {
     task.notes()
         .rfind(|n| n.kind() == Some(NoteKind::Outcome))
         .and_then(Note::text)
@@ -589,7 +591,7 @@ pub fn release_notes(project: &Project, id: &ReleaseId) -> Result<ReleaseNotes> 
     let tasks: Vec<&Task> = held.iter().collect();
     Ok(ReleaseNotes {
         release: ReleaseDetails::of(release.clone()),
-        draft: notes_of(vocab, &own_tasks(vocab, &tasks, id)),
+        draft: notes_of(vocab, &own_tasks(vocab, &tasks, id), &outcome_of),
     })
 }
 
@@ -601,7 +603,11 @@ fn own_tasks<'t>(vocab: &Vocabulary, tasks: &[&'t Task], id: &ReleaseId) -> Vec<
         .collect()
 }
 
-fn notes_of(vocab: &Vocabulary, own: &[&Task]) -> NoteDraft {
+fn notes_of(
+    vocab: &Vocabulary,
+    own: &[&Task],
+    outcome: &dyn Fn(&Task) -> Option<String>,
+) -> NoteDraft {
     let owned = |text: Option<&str>| text.map(String::from);
     let done: Vec<&Task> = own
         .iter()
@@ -629,7 +635,7 @@ fn notes_of(vocab: &Vocabulary, own: &[&Task]) -> NoteDraft {
                 .map(|t| NoteTask {
                     id: t.id().cloned(),
                     name: owned(t.name()),
-                    outcome: outcome_of(t),
+                    outcome: outcome(t),
                     key: t.key().cloned(),
                 })
                 .collect();
@@ -679,10 +685,23 @@ pub struct ReleaseViews {
 /// # Errors
 /// A task file that can't be read.
 pub fn release_views(project: &Project) -> Result<Vec<ReleaseView>> {
-    let data = project.data();
-    let vocab = &data.vocabulary()?;
-    let held = data.tasks(&every_place())?;
-    let tasks: Vec<&Task> = held.iter().collect();
+    release_views_of(project, &TaskDigest::read(project)?)
+}
+
+pub(crate) fn release_views_of(project: &Project, digest: &TaskDigest) -> Result<Vec<ReleaseView>> {
+    let vocab = &project.data().vocabulary()?;
+    let mut entries: Vec<&DigestEntry> = digest.tasks().collect();
+    entries.sort_by_key(|t| (t.archived, t.task.number()));
+    let tasks: Vec<&Task> = entries.iter().map(|t| &t.task).collect();
+    let outcomes: HashMap<&TaskId, &str> = entries
+        .iter()
+        .filter_map(|t| Some((t.id()?, t.outcome.as_deref()?)))
+        .collect();
+    let outcome = |t: &Task| -> Option<String> {
+        t.id()
+            .and_then(|id| outcomes.get(id))
+            .map(|text| (*text).to_owned())
+    };
     Ok(vocab
         .releases
         .iter()
@@ -709,7 +728,7 @@ pub fn release_views(project: &Project) -> Result<Vec<ReleaseView>> {
                 done: stages.len(),
                 in_pr: stages.iter().filter(|s| **s == "in_pr").count(),
                 merged: stages.iter().filter(|s| **s == "merged").count(),
-                notes: notes_of(vocab, &own),
+                notes: notes_of(vocab, &own, &outcome),
             }
         })
         .collect())

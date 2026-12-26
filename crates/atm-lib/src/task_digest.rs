@@ -11,7 +11,8 @@ use atm_db::{Change, Dao, Query, TaskPlace};
 use crate::project::Project;
 use crate::work::Span;
 
-const KEPT_FIELDS: [&str; 39] = [
+const KEPT_FIELDS: [&str; 40] = [
+    "sprint_review",
     "attempts",
     "review_rounds",
     "blocks",
@@ -64,6 +65,7 @@ pub(crate) struct DigestEntry {
     pub spans: Vec<Span>,
     pub last_activity: Option<Instant>,
     pub resolution: Option<atm_common::TaskResolution>,
+    pub outcome: Option<String>,
 }
 
 fn kept_fields_of(task: &Task) -> Task {
@@ -103,6 +105,7 @@ impl DigestEntry {
                 .unwrap_or_default(),
             last_activity: last_activity_of(task),
             resolution: crate::query::task_resolution(vocab, task),
+            outcome: crate::releases::outcome_of(task),
             task: kept_fields_of(task),
         }
     }
