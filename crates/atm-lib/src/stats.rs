@@ -196,7 +196,7 @@ pub struct ProjectStats {
 pub(crate) struct OverviewTasks<'a> {
     pub open: &'a [&'a Task],
     pub answers: &'a [crate::waiting::Answer],
-    pub finished: &'a [&'a crate::summary::TaskFacts],
+    pub finished: &'a [&'a crate::project_index::IndexedTask],
 }
 
 fn overview_items(tasks: &OverviewTasks, vocab: &Vocabulary, now: Instant) -> Vec<Item> {

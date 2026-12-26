@@ -135,7 +135,15 @@ impl Member {
         filters: &Filters,
     ) -> Result<crate::tally::TaskTallies> {
         not_too_large(&self.stamp)?;
-        crate::tally::task_tallies(&self.project()?.on_collection(collection)?, filters)
+        let project = self.project()?.on_collection(collection)?;
+        if !crate::tally::from_index(&project, filters)? {
+            return crate::tally::task_tallies(&project, filters);
+        }
+        self.runtime
+            .indexes()
+            .with(self.entry.path(), &project, |index| {
+                crate::tally::task_tallies_of(&project, filters, index)
+            })
     }
 
     /// Its tasks as the dependency graph draws them ([`crate::task_graph`], ATM-1224).

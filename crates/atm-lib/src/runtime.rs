@@ -14,6 +14,7 @@ use atm_fs::processes::SystemProcesses;
 
 use crate::foreign::ForeignProjectCache;
 use crate::project::{ListedWorkspace, ProjectRuntime};
+use crate::project_index::KeptIndexes;
 use crate::remote::{CorridorOpener, MachineLinks};
 use crate::schemes::{ProjectScheme, ProjectSchemes};
 use crate::{AtmConfig, Project, Workspaces};
@@ -43,6 +44,7 @@ pub struct AtmRuntime {
     git: Git,
     stores: StoreRegistry,
     foreign: Arc<ForeignProjectCache>,
+    indexes: Arc<KeptIndexes>,
     customization: Arc<dyn CustomizationStore>,
     undo: Arc<dyn UndoStore>,
     watches: Arc<dyn WatchStore>,
@@ -103,7 +105,15 @@ impl AtmRuntime {
             git: Git::system(),
             stores: StoreRegistry::default(),
             foreign: Arc::default(),
+            indexes: Arc::default(),
         }
+    }
+
+    /// The task indexes it keeps, one per project and collection, each caught up with its store's changes when asked
+    /// for: what the dashboard's counts, charts and cards are read from.
+    #[must_use]
+    pub fn indexes(&self) -> &KeptIndexes {
+        &self.indexes
     }
 
     /// The same, asking `git` who runs atm.

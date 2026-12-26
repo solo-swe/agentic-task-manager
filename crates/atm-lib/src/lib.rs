@@ -42,6 +42,7 @@ pub mod maintenance;
 pub mod page_types;
 mod pages;
 pub mod project;
+pub mod project_index;
 pub mod query;
 pub mod releases;
 pub mod remote;

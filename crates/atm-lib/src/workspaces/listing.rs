@@ -9,7 +9,7 @@ use serde::{Serialize, Serializer};
 use super::workspace::{ProjectStamp, too_large};
 use super::{SEARCH_QUERY_CAP, SEARCH_RESULTS_CAP, Workspace};
 use crate::foreign::{self, ProjectVersions};
-use crate::summary::{ProjectHistory, ProjectSummary, project_summary_of};
+use crate::summary::{ProjectSummary, project_summary_of};
 use crate::worktrees::{WorkingCopy, working_copies};
 
 pub(super) struct SummaryRecord {
@@ -17,7 +17,6 @@ pub(super) struct SummaryRecord {
     others: Vec<ProjectUid>,
     version: ProjectVersions,
     summary: Option<ProjectSummary>,
-    history: Option<ProjectHistory>,
 }
 
 /// A project as the dashboard's project list shows it.
@@ -264,31 +263,18 @@ impl Workspace {
                 return cached.summary.clone();
             }
         }
-        let kept = self
-            .summaries
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get_mut(&key)
-            .and_then(|cached| cached.history.take());
         let project = self.project(entry);
         let others = project
             .as_ref()
             .map(foreign::referenced)
             .unwrap_or_default();
         let version = foreign::version(self.runtime(), &others);
-        let (summary, history) = match project {
-            Ok(project) => {
-                let history = match kept {
-                    Some(history) => history.caught_up(&project),
-                    None => ProjectHistory::read(&project),
-                };
-                match history {
-                    Ok(history) => (project_summary_of(&project, &history).ok(), Some(history)),
-                    Err(_) => (None, None),
-                }
-            }
-            Err(_) => (None, None),
-        };
+        let summary = project.ok().and_then(|project| {
+            self.runtime()
+                .indexes()
+                .with(&key, &project, |index| project_summary_of(&project, index))
+                .ok()
+        });
         self.summaries
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -299,7 +285,6 @@ impl Workspace {
                     others,
                     version,
                     summary: summary.clone(),
-                    history,
                 },
             );
         summary

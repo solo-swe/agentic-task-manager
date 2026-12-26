@@ -3,7 +3,6 @@ use std::time::Duration;
 
 use atm_common::keys::{key_of, keys_format, label_of, number_of, with_key};
 use atm_common::rules::{ForeignDependency, natural_cmp, unfinished_dependencies};
-use atm_common::task::Note;
 use atm_common::task_page::ListCount;
 use atm_common::{
     BlockedOn, Claim, ForeignReference, Instant, Kind, ProjectRecord, Result, Sprint, SprintId,
@@ -15,10 +14,8 @@ use crate::loop_rules::{Selection, loop_order};
 use crate::project::Project;
 use crate::work::Span;
 
-mod history;
 mod view;
-pub use history::ProjectHistory;
-pub(crate) use history::TaskFacts;
+use crate::project_index::{IndexedTask, ProjectIndex, last_activity_of};
 pub use view::{
     ActiveSprint, AgentAtWork, Board, BoardCard, BoardColumn, CardFacts, CardStats, FinishedTask,
     GitLine, InboxBadge, NamedTask, NeedsYouByScope, NeedsYouCounts, ProjectSummary,
@@ -34,34 +31,12 @@ const BOARD_CAP: usize = 30;
 const BOARD_READY_CAP: usize = 10;
 const BOARD_DONE: Duration = Duration::from_hours(24);
 
-fn activity_times(task: &Task) -> impl Iterator<Item = Instant> {
-    [
-        task.updated_at(),
-        task.started_at(),
-        task.completed_at(),
-        task.review_requested_at(),
-        task.blocked_at(),
-        task.skipped_at(),
-    ]
-    .into_iter()
-    .flatten()
-}
-
-fn last_activity_of(task: &Task) -> Option<Instant> {
-    activity_times(task)
-        .chain(task.notes().filter_map(Note::at))
-        .max()
-}
-
-fn capped_to(name: &str, cap: usize) -> String {
-    if name.chars().count() <= cap {
+fn capped(name: Option<&str>) -> String {
+    let name = name.unwrap_or_default();
+    if name.chars().count() <= NAME_CAP {
         return name.to_string();
     }
-    name.chars().take(cap - 1).collect::<String>() + "…"
-}
-
-fn capped(name: Option<&str>) -> String {
-    capped_to(name.unwrap_or_default(), NAME_CAP)
+    name.chars().take(NAME_CAP - 1).collect::<String>() + "…"
 }
 
 pub(crate) fn percent(part: usize, whole: usize) -> i64 {
@@ -383,15 +358,15 @@ fn board(
 
 fn done_column(
     project: &Project,
-    history: &ProjectHistory,
-    keeps: impl Fn(&TaskFacts) -> bool,
+    history: &ProjectIndex,
+    keeps: impl Fn(&IndexedTask) -> bool,
 ) -> Result<DoneColumn> {
-    let mut done: Vec<&TaskFacts> = history
+    let mut done: Vec<&IndexedTask> = history
         .tasks()
         .filter(|f| !f.archived && f.kind == Some(Kind::Done) && keeps(f))
         .collect();
     done.sort_by(|a, b| {
-        let at = |f: &TaskFacts| {
+        let at = |f: &IndexedTask| {
             let at = f.task.completed_at();
             (at.is_some(), std::cmp::Reverse(at))
         };
@@ -511,7 +486,7 @@ pub(crate) fn progress_at(
     project: &Project,
     now: Instant,
 ) -> Result<crate::stats::ProgressOverview> {
-    let history = ProjectHistory::read(project)?;
+    let history = ProjectIndex::read(project)?;
     let data = project.data();
     let vocab = &data.vocabulary()?;
     let open_held = open_tasks(project, vocab)?;
@@ -528,7 +503,7 @@ pub(crate) fn progress_at(
     };
     let answers = waiting_answers(vocab, &open, &kinds, &waits_of);
     let open_ids: Vec<Option<&TaskId>> = open.iter().map(|t| t.id()).collect();
-    let finished: Vec<&TaskFacts> = history
+    let finished: Vec<&IndexedTask> = history
         .tasks()
         .filter(|f| !open_ids.contains(&f.id()))
         .collect();
@@ -549,7 +524,7 @@ pub(crate) fn progress_at(
 /// # Errors
 /// Task data that can't be read.
 pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
-    project_summary_of(project, &ProjectHistory::read(project)?)
+    project_summary_of(project, &ProjectIndex::read(project)?)
 }
 
 /// A project's numbers for the dashboard's overview and project selector (docs/multi-project-api.md §3.2), by status
@@ -560,7 +535,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
 /// # Errors
 /// Task data that can't be read.
 #[allow(clippy::too_many_lines, reason = "one block per part of the summary")]
-pub fn project_summary_of(project: &Project, history: &ProjectHistory) -> Result<ProjectSummary> {
+pub fn project_summary_of(project: &Project, history: &ProjectIndex) -> Result<ProjectSummary> {
     let data = project.data();
     let vocab = &data.vocabulary()?;
     let record = &data.settings()?;
@@ -573,7 +548,10 @@ pub fn project_summary_of(project: &Project, history: &ProjectHistory) -> Result
             .iter()
             .filter(|d| !open.iter().any(|t| t.id() == d.id())),
     );
-    let finished: Vec<&TaskFacts> = history.tasks().filter(|f| !f.archived).collect();
+    let finished: Vec<&IndexedTask> = history
+        .tasks()
+        .filter(|f| !f.archived && f.finished())
+        .collect();
     let archived = |id: &TaskId| crate::query::archived_task(&data, id);
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
@@ -832,7 +810,7 @@ pub fn project_summary_of(project: &Project, history: &ProjectHistory) -> Result
         .chain(finished.iter().map(|f| &f.task))
         .collect();
     let open_ids: Vec<Option<&TaskId>> = open.iter().map(|t| t.id()).collect();
-    let every: Vec<&TaskFacts> = history
+    let every: Vec<&IndexedTask> = history
         .tasks()
         .filter(|f| !open_ids.contains(&f.id()))
         .collect();

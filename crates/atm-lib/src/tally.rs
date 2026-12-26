@@ -8,6 +8,7 @@ use atm_common::{
 use serde::Serialize;
 
 use crate::project::Project;
+use crate::project_index::ProjectIndex;
 use crate::query::{
     FilterGroup, FilterGroups, Filters, TaskView, candidates_among, task_stage, task_views,
 };
@@ -182,21 +183,7 @@ pub fn filter_facets(project: &Project, filters: &Filters) -> Result<FilterFacet
     };
     let plan = crate::sprints::planned_task_sprints(project)?;
     let (candidates, groups) = candidates_among(project, filters, &copies, &plan)?;
-    let mut counts = FacetCounts::new();
-    for t in &candidates {
-        let mut misses = groups.misses(vocab, t);
-        match (misses.next(), misses.next()) {
-            (None, _) => {
-                counts.matching += 1;
-                for group in FilterGroup::ALL {
-                    counts.add(group, vocab, &groups, t);
-                }
-            }
-            (Some(group), None) => counts.add(group, vocab, &groups, t),
-            (Some(_), Some(_)) => {}
-        }
-    }
-    Ok(counts.facets())
+    Ok(facets_of(vocab, &groups, candidates.iter()))
 }
 
 /// A sprint's tasks in one list (`sprint` none: the backlog's).
@@ -289,11 +276,133 @@ fn count<T: Ord>(counted: &mut BTreeMap<T, usize>, values: impl IntoIterator<Ite
 }
 
 /// The project's tasks tallied, the working ones and the archive's, each with the facets of `filters` (whose
-/// `archived`, page and order are left out: each list is tallied whole).
+/// `archived`, page and order are left out: each list is tallied whole), from its index read whole.
 ///
 /// # Errors
 /// A filter naming no such sprint or release; task data that can't be read.
 pub fn task_tallies(project: &Project, filters: &Filters) -> Result<TaskTallies> {
+    if !from_index(project, filters)? {
+        return task_tallies_read(project, filters);
+    }
+    task_tallies_of(project, filters, &ProjectIndex::read(project)?)
+}
+
+/// Whether `filters`' tallies can come from the project's index: no filter but the groups' (a search, a list of tasks,
+/// ready, blocked, … read the tasks), no working copy shown beside the main one, and sprints of its own.
+///
+/// # Errors
+/// Task data that can't be read.
+pub fn from_index(project: &Project, filters: &Filters) -> Result<bool> {
+    let only_groups = filters.search.is_none()
+        && filters.only.is_empty()
+        && !filters.ready
+        && !filters.blocked
+        && !filters.in_pr
+        && !filters.with_user
+        && !filters.question_for_you;
+    if !only_groups || project.data().vocabulary()?.sprints.is_empty() {
+        return Ok(false);
+    }
+    Ok(project.collection() != atm_common::Collection::Tasks
+        || crate::worktrees::shown_copies(project).is_empty())
+}
+
+struct Counted<'a> {
+    task: &'a Task,
+    sprint: Option<SprintId>,
+    in_closed_sprint: bool,
+    kind: Option<Kind>,
+    effective_release: Option<ReleaseId>,
+    priority: PriorityId,
+    stage: Option<&'static str>,
+    resolution: Option<TaskResolution>,
+    problems: usize,
+}
+
+/// The project's tasks tallied as [`task_tallies`] tallies them, from `index`: what its store holds now, caught up.
+///
+/// # Errors
+/// A filter naming no such sprint or release; task data that can't be read.
+pub fn task_tallies_of(
+    project: &Project,
+    filters: &Filters,
+    index: &ProjectIndex,
+) -> Result<TaskTallies> {
+    let vocab = &project.data().vocabulary()?;
+    let troubled = project.data().store().problems()?.tasks;
+    let plan = crate::sprints::SprintPlan {
+        vocabulary: vocab.clone(),
+        places: index
+            .tasks()
+            .filter_map(|t| {
+                Some((
+                    t.id()?.clone(),
+                    crate::sprints::task_sprint(vocab, &t.task)?,
+                ))
+            })
+            .collect(),
+    };
+    let groups = crate::query::FilterGroups::new(project, filters, &plan)?;
+    let list = |archived: bool| -> TaskTally {
+        let mut kept: Vec<&crate::project_index::IndexedTask> =
+            index.tasks().filter(|t| t.archived == archived).collect();
+        kept.sort_by_key(|t| t.task.number());
+        let counted: Vec<Counted> = kept
+            .iter()
+            .map(|t| {
+                let place = t.id().and_then(|id| plan.places.get(id));
+                Counted {
+                    task: &t.task,
+                    sprint: place.map(|p| p.sprint.clone()),
+                    in_closed_sprint: place.is_some_and(|p| p.closed) && !t.finished(),
+                    kind: t.kind,
+                    effective_release: t.release.clone(),
+                    priority: vocab.priority_of(&t.task),
+                    stage: task_stage(vocab, &t.task),
+                    resolution: t.resolution,
+                    problems: if archived {
+                        0
+                    } else {
+                        t.id()
+                            .and_then(|id| troubled.get(id.as_str()))
+                            .map_or(0, Vec::len)
+                    },
+                }
+            })
+            .collect();
+        let mut tally = tally_counted(&counted);
+        tally.facets = facets_of(vocab, &groups, kept.iter().map(|t| &t.task));
+        tally
+    };
+    Ok(TaskTallies {
+        working: list(false),
+        archived: list(true),
+    })
+}
+
+fn facets_of<'t>(
+    vocab: &Vocabulary,
+    groups: &crate::query::FilterGroups,
+    candidates: impl Iterator<Item = &'t Task>,
+) -> FilterFacets {
+    let mut counts = FacetCounts::new();
+    for t in candidates {
+        let mut misses = groups.misses(vocab, t);
+        match (misses.next(), misses.next()) {
+            (None, _) => {
+                counts.matching += 1;
+                for group in FilterGroup::ALL {
+                    counts.add(group, vocab, groups, t);
+                }
+            }
+            (Some(group), None) => counts.add(group, vocab, groups, t),
+            (Some(_), Some(_)) => {}
+        }
+    }
+    counts.facets()
+}
+
+fn task_tallies_read(project: &Project, filters: &Filters) -> Result<TaskTallies> {
     let list = |archived: bool| -> Result<TaskTally> {
         let mut tally = tally(&task_views(
             project,
@@ -321,6 +430,27 @@ pub fn task_tallies(project: &Project, filters: &Filters) -> Result<TaskTallies>
 /// One list's views tallied.
 #[must_use]
 pub fn tally(views: &[TaskView]) -> TaskTally {
+    let counted: Vec<Counted> = views
+        .iter()
+        .map(|view| {
+            let derived = &view.derived;
+            Counted {
+                task: &view.task,
+                sprint: derived.sprint.clone(),
+                in_closed_sprint: derived.in_closed_sprint,
+                kind: derived.kind,
+                effective_release: derived.effective_release.clone(),
+                priority: derived.priority.clone(),
+                stage: derived.stage,
+                resolution: derived.resolution,
+                problems: derived.problems.as_ref().map_or(0, Vec::len),
+            }
+        })
+        .collect();
+    tally_counted(&counted)
+}
+
+fn tally_counted(views: &[Counted]) -> TaskTally {
     let mut sprints: BTreeMap<Option<SprintId>, SprintTally> = BTreeMap::new();
     let mut release = BTreeMap::new();
     let mut component = BTreeMap::new();
@@ -332,7 +462,7 @@ pub fn tally(views: &[TaskView]) -> TaskTally {
     let mut stage = BTreeMap::new();
     let mut resolutions: Vec<ValueUse<TaskResolution>> = Vec::new();
     for view in views {
-        let (task, derived) = (&view.task, &view.derived);
+        let (task, derived) = (view.task, view);
         let sprint = sprints
             .entry(derived.sprint.clone())
             .or_insert_with(|| SprintTally {
@@ -382,13 +512,7 @@ pub fn tally(views: &[TaskView]) -> TaskTally {
         resolutions,
         facets: FilterFacets::default(),
         first_created: views.iter().filter_map(|v| v.task.created_at()).min(),
-        problems: ListCount::of_len(
-            views
-                .iter()
-                .filter_map(|v| v.derived.problems.as_ref())
-                .map(Vec::len)
-                .sum(),
-        ),
+        problems: ListCount::of_len(views.iter().map(|v| v.problems).sum()),
     }
 }
 
