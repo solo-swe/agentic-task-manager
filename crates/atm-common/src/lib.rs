@@ -118,7 +118,7 @@ pub use machine::{
 };
 pub use pathtext::PathText;
 pub use person::Person;
-pub use processes::{CommandLine, FakeProcesses, ProcessIdentity, Processes};
+pub use processes::{CommandLine, EnvironmentVariable, FakeProcesses, ProcessIdentity, Processes};
 pub use project::Project;
 pub use project_address::ProjectAddress;
 pub use project_config::ProjectConfig;

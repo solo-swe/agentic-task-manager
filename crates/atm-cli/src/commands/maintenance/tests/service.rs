@@ -225,6 +225,14 @@ fn start_runs_the_server_and_waits_for_it_to_answer() {
     let expected: Vec<OsString> = vec!["_serve".into(), home.clone().into(), "7777".into()];
     assert_eq!(only.line.arguments, expected);
     assert_eq!(
+        only.line.environment,
+        [atm_common::EnvironmentVariable {
+            name: "MALLOC_ARENA_MAX".into(),
+            value: "2".into(),
+        }],
+        "glibc's allocator kept to two arenas, so freed memory isn't held once per thread"
+    );
+    assert_eq!(
         (&only.folder, only.log.as_deref()),
         (&home, Some(home.join(SERVER_LOG).as_path()))
     );

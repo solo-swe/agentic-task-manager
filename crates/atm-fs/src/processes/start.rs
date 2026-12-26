@@ -22,6 +22,11 @@ pub fn detached(line: &CommandLine, folder: &Path, log: Option<&Path>) -> Result
     let mut command = Command::new(&line.program);
     command
         .args(&line.arguments)
+        .envs(
+            line.environment
+                .iter()
+                .map(|variable| (&variable.name, &variable.value)),
+        )
         .current_dir(folder)
         .stdin(Stdio::null());
     command.stdout(output(log)?).stderr(output(log)?);

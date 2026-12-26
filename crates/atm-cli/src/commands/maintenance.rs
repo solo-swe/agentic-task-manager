@@ -24,6 +24,8 @@ const KILL_WAIT: Duration = Duration::from_secs(2);
 const START_WAIT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(50);
 const REAP_WAIT: Duration = Duration::from_secs(2);
+const GLIBC_ARENA_LIMIT: &str = "MALLOC_ARENA_MAX";
+const SERVER_ARENAS: &str = "2";
 
 /// `atm doctor [--files]`: the errors and warnings in the task data; exit code 1 when there are errors.
 ///
@@ -238,7 +240,8 @@ impl<'a> DashboardService<'a> {
             home.as_os_str().to_owned(),
             port.to_string().into(),
         ];
-        let line = CommandLine::of(&own_program()?, arguments);
+        let line = CommandLine::of(&own_program()?, arguments)
+            .with_variable(GLIBC_ARENA_LIMIT, SERVER_ARENAS);
         let pid = self
             .processes
             .start_detached(&line, home, Some(&log_path))

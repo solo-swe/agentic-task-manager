@@ -39,11 +39,20 @@ pub trait Processes: Send + Sync {
     fn whoami(&self, port: u16, timeout: Duration) -> Option<ServerIdentity>;
 }
 
-/// A program and its arguments: one atm starts, or one a process runs.
+/// A variable set in a started process's environment, on top of what it inherits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnvironmentVariable {
+    pub name: OsString,
+    pub value: OsString,
+}
+
+/// A program and its arguments: one atm starts, or one a process runs. One atm starts may set variables in its
+/// environment; one read from a running process has none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandLine {
     pub program: PathBuf,
     pub arguments: Vec<OsString>,
+    pub environment: Vec<EnvironmentVariable>,
 }
 
 impl CommandLine {
@@ -53,7 +62,18 @@ impl CommandLine {
         Self {
             program: program.to_path_buf(),
             arguments: arguments.into_iter().map(Into::into).collect(),
+            environment: Vec::new(),
         }
+    }
+
+    /// The same, started with `name` set to `value` in its environment.
+    #[must_use]
+    pub fn with_variable(mut self, name: &str, value: &str) -> Self {
+        self.environment.push(EnvironmentVariable {
+            name: name.into(),
+            value: value.into(),
+        });
+        self
     }
 
     /// Whether it is an atm dashboard server, `atm _serve …` (ATM-673, audit C6): what `atm service stop` may stop. A

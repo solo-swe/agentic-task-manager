@@ -56,50 +56,46 @@ pub const DEFAULT_DATABASE: &str = "atm";
 const FULL_SCAN_PAGE: u32 = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct HandleKey {
+struct DatabaseKey {
     root: PathBuf,
     database: String,
-    author: Option<Author>,
 }
-
-type IdleHandle = Box<dyn std::any::Any + Send>;
 
 #[derive(Default)]
-struct IdleHandles {
-    idle: std::sync::Mutex<std::collections::HashMap<HandleKey, Vec<IdleHandle>>>,
+struct KeptDatabases {
+    kept: std::sync::Mutex<std::collections::HashMap<DatabaseKey, Box<dyn std::any::Any + Send>>>,
 }
 
-impl IdleHandles {
-    fn take<D: Database + Send + 'static>(&self, key: &HandleKey) -> Option<D> {
-        let mut idle = self.idle.lock().ok()?;
-        let held = idle.get_mut(key)?;
-        let at = held.iter().rposition(|db| db.is::<D>())?;
-        held.remove(at).downcast::<D>().ok().map(|db| *db)
+impl KeptDatabases {
+    fn take<D: Database + Send + 'static>(&self, key: &DatabaseKey) -> Option<D> {
+        let mut kept = self.kept.lock().ok()?;
+        if !kept.get(key)?.is::<D>() {
+            return None;
+        }
+        kept.remove(key)?.downcast::<D>().ok().map(|db| *db)
     }
 
-    fn give_back<D: Database + Send + 'static>(&self, key: HandleKey, db: D) {
-        if let Ok(mut idle) = self.idle.lock() {
-            idle.entry(key).or_default().push(Box::new(db));
+    fn give_back<D: Database + Send + 'static>(&self, key: DatabaseKey, db: D) {
+        if let Ok(mut kept) = self.kept.lock() {
+            kept.insert(key, Box::new(db));
         }
     }
 
     #[cfg(test)]
-    fn count(&self, key: &HandleKey) -> usize {
-        self.idle
-            .lock()
-            .map_or(0, |idle| idle.get(key).map_or(0, Vec::len))
+    fn keeps(&self, key: &DatabaseKey) -> bool {
+        self.kept.lock().is_ok_and(|kept| kept.contains_key(key))
     }
 }
 
-static IDLE: std::sync::LazyLock<IdleHandles> = std::sync::LazyLock::new(IdleHandles::default);
+static KEPT: std::sync::LazyLock<KeptDatabases> = std::sync::LazyLock::new(KeptDatabases::default);
 
 struct LentDatabase<D: Database + Send + 'static> {
     db: Option<D>,
-    back_to: Option<HandleKey>,
+    back_to: Option<DatabaseKey>,
 }
 
 impl<D: Database + Send + 'static> LentDatabase<D> {
-    fn new(db: D, back_to: Option<HandleKey>) -> Self {
+    fn new(db: D, back_to: Option<DatabaseKey>) -> Self {
         Self {
             db: Some(db),
             back_to,
@@ -110,15 +106,23 @@ impl<D: Database + Send + 'static> LentDatabase<D> {
         self.db.as_ref()
     }
 
-    fn into_inner(mut self) -> Option<D> {
-        self.db.take()
+    fn returned_to(mut self) -> Option<DatabaseKey> {
+        self.db = None;
+        self.back_to.take()
+    }
+
+    fn writing_as(mut self, author: Author) -> Self {
+        Self {
+            db: self.db.take().map(|db| db.with_author(author)),
+            back_to: self.back_to.take(),
+        }
     }
 }
 
 impl<D: Database + Send + 'static> Drop for LentDatabase<D> {
     fn drop(&mut self) {
         if let (Some(key), Some(db)) = (self.back_to.take(), self.db.take()) {
-            IDLE.give_back(key, db);
+            KEPT.give_back(key, db);
         }
     }
 }
@@ -343,22 +347,21 @@ impl<R: Repository<Database: Send + 'static>> SidedbStore<R> {
         Some(db)
     }
 
-    fn handle_key(&self) -> Option<HandleKey> {
-        Some(HandleKey {
+    fn key(&self) -> Option<DatabaseKey> {
+        Some(DatabaseKey {
             root: self.root.clone()?,
             database: self.database.as_str().to_owned(),
-            author: self.author.clone(),
         })
     }
 
     fn db(&self) -> Option<&R::Database> {
         self.db
             .get_or_init(|| {
-                let key = self.handle_key();
-                if let Some(db) = key.as_ref().and_then(|key| IDLE.take(key)) {
-                    return Some(LentDatabase::new(db, key));
-                }
-                let db = self.open_database()?;
+                let key = self.key();
+                let db = match key.as_ref().and_then(|key| KEPT.take(key)) {
+                    Some(db) => db,
+                    None => self.open_database()?,
+                };
                 let db = match &self.author {
                     Some(author) => db.with_author(author.clone()),
                     None => db,
@@ -745,7 +748,11 @@ impl<R: Repository<Database: Send + 'static>> Store for SidedbStore<R> {
             None => db,
         };
         Self::write(&db, &ItemSnapshot::default(), record)?;
-        self.db = OnceCell::from(Some(LentDatabase::new(db, self.handle_key())));
+        let back_to = match self.db.take().flatten() {
+            Some(lent) => lent.returned_to(),
+            None => self.key(),
+        };
+        self.db = OnceCell::from(Some(LentDatabase::new(db, back_to)));
         self.forget_reads();
         Ok(())
     }
@@ -836,9 +843,8 @@ impl<R: Repository<Database: Send + 'static>> Store for SidedbStore<R> {
     fn write_as(&mut self, author: &atm_common::Actor) {
         let author = Author::new(author.to_string());
         self.author = Some(author.clone());
-        if let Some(db) = self.db.take().flatten().and_then(LentDatabase::into_inner) {
-            let db = db.with_author(author);
-            self.db = OnceCell::from(Some(LentDatabase::new(db, self.handle_key())));
+        if let Some(lent) = self.db.take().flatten() {
+            self.db = OnceCell::from(Some(lent.writing_as(author)));
         }
     }
 

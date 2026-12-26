@@ -34,6 +34,7 @@ pub fn command_line(pid: u32) -> Option<CommandLine> {
         Some(CommandLine {
             program: p.exe()?.to_path_buf(),
             arguments: p.cmd().iter().skip(1).cloned().collect(),
+            environment: Vec::new(),
         })
     })
 }

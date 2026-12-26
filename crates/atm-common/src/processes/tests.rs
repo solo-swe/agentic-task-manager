@@ -24,6 +24,31 @@ fn server(pid: u32, port: u16) -> ServerIdentity {
 }
 
 #[test]
+fn a_command_line_sets_no_variables_unless_given_them_in_their_order() {
+    assert_eq!(line("/usr/bin/atm", &["_serve"]).environment, []);
+    let given = line("/usr/bin/atm", &["_serve"])
+        .with_variable("MALLOC_ARENA_MAX", "2")
+        .with_variable("LANG", "C");
+    assert_eq!(
+        given.environment,
+        [
+            super::EnvironmentVariable {
+                name: "MALLOC_ARENA_MAX".into(),
+                value: "2".into(),
+            },
+            super::EnvironmentVariable {
+                name: "LANG".into(),
+                value: "C".into(),
+            },
+        ]
+    );
+    assert!(
+        given.is_atm_server(),
+        "its variables don't change what it runs"
+    );
+}
+
+#[test]
 fn an_atm_server_is_atms_program_serving() {
     for (program, arguments, server) in [
         ("/usr/bin/atm", &["_serve", "/state", "8080"][..], true),
