@@ -226,11 +226,17 @@ fn start_runs_the_server_and_waits_for_it_to_answer() {
     assert_eq!(only.line.arguments, expected);
     assert_eq!(
         only.line.environment,
-        [atm_common::EnvironmentVariable {
-            name: "MALLOC_ARENA_MAX".into(),
-            value: "2".into(),
-        }],
-        "glibc's allocator kept to two arenas, so freed memory isn't held once per thread"
+        [
+            ("MALLOC_ARENA_MAX", "2"),
+            ("MALLOC_MMAP_THRESHOLD_", "131072"),
+            ("MALLOC_TRIM_THRESHOLD_", "131072"),
+        ]
+        .map(|(name, value)| atm_common::EnvironmentVariable {
+            name: name.into(),
+            value: value.into(),
+        }),
+        "glibc's allocator kept to two arenas, its large blocks mapped apart and freed memory given back from 128 KB, \
+         so what a request frees isn't held"
     );
     assert_eq!(
         (&only.folder, only.log.as_deref()),

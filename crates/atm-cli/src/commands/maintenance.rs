@@ -26,6 +26,9 @@ const POLL: Duration = Duration::from_millis(50);
 const REAP_WAIT: Duration = Duration::from_secs(2);
 const GLIBC_ARENA_LIMIT: &str = "MALLOC_ARENA_MAX";
 const SERVER_ARENAS: &str = "2";
+const GLIBC_MMAP_THRESHOLD: &str = "MALLOC_MMAP_THRESHOLD_";
+const GLIBC_TRIM_THRESHOLD: &str = "MALLOC_TRIM_THRESHOLD_";
+const SERVER_RETURNED_BYTES: &str = "131072";
 
 /// `atm doctor [--files]`: the errors and warnings in the task data; exit code 1 when there are errors.
 ///
@@ -241,7 +244,9 @@ impl<'a> DashboardService<'a> {
             port.to_string().into(),
         ];
         let line = CommandLine::of(&own_program()?, arguments)
-            .with_variable(GLIBC_ARENA_LIMIT, SERVER_ARENAS);
+            .with_variable(GLIBC_ARENA_LIMIT, SERVER_ARENAS)
+            .with_variable(GLIBC_MMAP_THRESHOLD, SERVER_RETURNED_BYTES)
+            .with_variable(GLIBC_TRIM_THRESHOLD, SERVER_RETURNED_BYTES);
         let pid = self
             .processes
             .start_detached(&line, home, Some(&log_path))
