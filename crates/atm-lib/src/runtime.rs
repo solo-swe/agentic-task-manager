@@ -344,6 +344,10 @@ impl ProjectRuntime for AtmRuntime {
     fn foreign_cache(&self) -> &ForeignProjectCache {
         &self.foreign
     }
+
+    fn task_digests(&self) -> &TaskDigests {
+        &self.digests
+    }
 }
 
 #[cfg(test)]

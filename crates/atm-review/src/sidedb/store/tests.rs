@@ -405,7 +405,7 @@ fn sync(store: &mut Store) {
         report.unwrap_or_else(|e| panic!("{name}: {e}"));
     }
     store.db = OnceLock::new();
-    store.snapshot = Mutex::new(ItemSnapshot::default());
+    store.snapshot = Arc::default();
 }
 
 fn replicas() -> (Store, Store, ReviewModel) {

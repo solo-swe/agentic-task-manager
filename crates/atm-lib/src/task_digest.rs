@@ -11,7 +11,8 @@ use atm_db::{Change, Dao, Query, TaskPlace};
 use crate::project::Project;
 use crate::work::Span;
 
-const KEPT_FIELDS: [&str; 40] = [
+const KEPT_FIELDS: [&str; 41] = [
+    "commits",
     "sprint_review",
     "attempts",
     "review_rounds",

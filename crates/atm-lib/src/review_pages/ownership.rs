@@ -181,20 +181,28 @@ pub(crate) fn commit_owners(project: &Project) -> CommitOwners {
 
 fn recorded_owners(project: &Project) -> CommitOwners {
     let settings = project.settings().ok();
-    let mut owners = CommitOwners::default();
-    let every_place =
-        atm_db::Query::new().in_places(&[atm_db::TaskPlace::Working, atm_db::TaskPlace::Archive]);
-    for task in &project.data().tasks(&every_place).unwrap_or_default() {
-        let Some(key) = key_of(settings.as_ref(), task) else {
-            continue;
-        };
-        for commit in task.commits() {
-            if let Ok(commit) = ObjectId::parse(commit.as_str()) {
-                owners.record(CommitId::new(commit), key.clone());
+    let folder = project
+        .root()
+        .map(|root| root.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    project
+        .runtime()
+        .task_digests()
+        .with(&folder, project, |digest| {
+            let mut owners = CommitOwners::default();
+            for entry in digest.tasks() {
+                let Some(key) = key_of(settings.as_ref(), &entry.task) else {
+                    continue;
+                };
+                for commit in entry.task.commits() {
+                    if let Ok(commit) = ObjectId::parse(commit.as_str()) {
+                        owners.record(CommitId::new(commit), key.clone());
+                    }
+                }
             }
-        }
-    }
-    owners
+            Ok(owners)
+        })
+        .unwrap_or_default()
 }
 
 fn view_commits(

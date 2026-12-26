@@ -57,4 +57,7 @@ pub trait ProjectRuntime: Send + Sync {
 
     /// What it has read of the projects its workspaces list, for other projects' tasks.
     fn foreign_cache(&self) -> &ForeignProjectCache;
+
+    /// The task digests it keeps, one per project and collection.
+    fn task_digests(&self) -> &crate::task_digest::TaskDigests;
 }

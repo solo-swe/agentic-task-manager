@@ -147,9 +147,41 @@ impl ItemSnapshot {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+struct KeptDatabase {
+    root: PathBuf,
+    database: String,
+}
+
+static KNOWN_KEPT: std::sync::LazyLock<Mutex<std::collections::HashSet<KeptDatabase>>> =
+    std::sync::LazyLock::new(Mutex::default);
+
+static SNAPSHOTS: std::sync::LazyLock<Mutex<BTreeMap<KeptDatabase, Arc<Mutex<ItemSnapshot>>>>> =
+    std::sync::LazyLock::new(Mutex::default);
+
+impl KeptDatabase {
+    fn snapshot(self) -> Arc<Mutex<ItemSnapshot>> {
+        let mut kept = SNAPSHOTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(kept.entry(self).or_default())
+    }
+
+    fn known(&self) -> bool {
+        KNOWN_KEPT.lock().is_ok_and(|known| known.contains(self))
+    }
+
+    fn remember(self) {
+        if let Ok(mut known) = KNOWN_KEPT.lock() {
+            known.insert(self);
+        }
+    }
+}
+
 /// A project's reviews as items of one database in a sidedb repository (a clone's, or one in memory for tests).
 pub struct SidedbReviewStore<R: Repository<Database: Send + 'static>> {
     repo: R,
+    root: Option<PathBuf>,
     database: DatabaseName,
     lock_dir: Option<PathBuf>,
     clock: Arc<dyn Clock>,
@@ -158,7 +190,7 @@ pub struct SidedbReviewStore<R: Repository<Database: Send + 'static>> {
     config_problems: Vec<String>,
     db: OnceLock<R::Database>,
     first_sync: Once,
-    snapshot: Mutex<ItemSnapshot>,
+    snapshot: Arc<Mutex<ItemSnapshot>>,
 }
 
 impl SidedbReviewStore<GitRepository> {
@@ -186,6 +218,12 @@ impl SidedbReviewStore<GitRepository> {
         store.config_problems = SyncInterval::problem(config, REVIEWS_SYNC_INTERVAL_KEY)
             .into_iter()
             .collect();
+        store.snapshot = KeptDatabase {
+            root: root.clone(),
+            database: store.database.as_str().to_owned(),
+        }
+        .snapshot();
+        store.root = Some(root);
         Ok(store)
     }
 }
@@ -210,6 +248,7 @@ impl<R: Repository<Database: Send + 'static>> SidedbReviewStore<R> {
     ) -> Self {
         Self {
             repo,
+            root: None,
             database,
             lock_dir,
             clock,
@@ -218,7 +257,7 @@ impl<R: Repository<Database: Send + 'static>> SidedbReviewStore<R> {
             config_problems: Vec::new(),
             db: OnceLock::new(),
             first_sync: Once::new(),
-            snapshot: Mutex::new(ItemSnapshot::default()),
+            snapshot: Arc::default(),
         }
     }
 
@@ -257,10 +296,21 @@ impl<R: Repository<Database: Send + 'static>> SidedbReviewStore<R> {
     }
 
     fn kept_here(&self) -> bool {
+        let known = self.root.as_ref().map(|root| KeptDatabase {
+            root: root.clone(),
+            database: self.database.as_str().to_owned(),
+        });
+        if known.as_ref().is_some_and(KeptDatabase::known) {
+            return true;
+        }
         let _listing = phase("sidedb reviews open: the kept databases listed");
-        self.repo.status().is_ok_and(|mut kept| {
+        let kept = self.repo.status().is_ok_and(|mut kept| {
             kept.any(|status| status.is_ok_and(|s| s.name == self.database.as_str()))
-        })
+        });
+        if kept && let Some(known) = known {
+            known.remember();
+        }
+        kept
     }
 
     fn database(&self) -> Result<&R::Database> {
