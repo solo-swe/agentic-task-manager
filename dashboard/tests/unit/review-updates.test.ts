@@ -111,6 +111,7 @@ describe('a read arriving while the page shows the review', () => {
   it('bringing a thread or a round, is held: the page takes its header, what the reader may do and their drafts', () => {
     const read: ReviewPage = {
       ...SHOWN,
+      version: 'bbbbbbbbbbbbbbbb',
       review: { ...SHOWN.review, status: 'approved' },
       can: { ...SHOWN.can, approve: { ok: false, why: 'approved' } },
       drafts: [],
@@ -125,5 +126,6 @@ describe('a read arriving while the page shows the review', () => {
     expect(held.shown.view).toBe(SHOWN.view);
     expect(held.shown).toEqual(withHeaderOf(SHOWN, read));
     expect([held.shown.review.status, held.shown.can.approve.ok, held.shown.drafts]).toEqual(['approved', false, []]);
+    expect(held.shown.version).toBe('bbbbbbbbbbbbbbbb');
   });
 });

@@ -71,6 +71,7 @@ export const NOTES_FILE: ViewFile = {
 /** CR-7, waiting on Ana: two rounds of the agent's commits, two files, Ana's question on line 5 */
 export function reviewFixture(): ReviewPage {
   return {
+    version: null,
     review: {
       id: 'r7',
       reference: 'CR-7',

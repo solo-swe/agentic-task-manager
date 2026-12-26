@@ -9,9 +9,9 @@ use atm_review::code_review::{
 use serde::Serialize;
 
 use super::{
-    Actor, Anchor, Draft, Error, PageRounds, Project, Result, ReviewFilter, ReviewHeader, ReviewId,
-    ReviewRef, ReviewStore, ReviewView, Round, ShownChain, ShownComment, ShownDraft, drafts_of, me,
-    needs, reviews, reviews_stamp, rounds, shown_with,
+    Actor, Anchor, Draft, Error, PageRounds, Project, Result, ReviewHeader, ReviewId, ReviewRef,
+    ReviewStore, ReviewView, Round, ShownChain, ShownComment, ShownDraft, drafts_of, me, needs,
+    reviews, reviews_stamp, rounds, shown_with,
 };
 
 /// What a live review's page of its working copy now is made from, cheap to read (ATM-607): the same while the page
@@ -75,6 +75,9 @@ pub struct ActionPermission {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ReviewPage {
     pub review: ReviewHeader,
+    /// The review's version this page shows (ATM-1358): what the page waits on a change from; none for an unsaved
+    /// live view, which isn't stored.
+    pub version: Option<ReviewVersion>,
     pub summary: String,
     /// The branch it was found on.
     pub branch: Option<atm_common::BranchName>,
@@ -167,6 +170,14 @@ pub struct ReviewChange {
     pub chain: Option<ChainComments>,
     pub needs_you: bool,
     pub can: BTreeMap<&'static str, ActionPermission>,
+}
+
+/// A review's version now (ATM-1358): what `…/reviews/<CR>/changes` answers once the review is at another version
+/// than its page shows, so the page reads it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct ReviewVersionAnswer {
+    pub review: ReviewRef,
+    pub version: ReviewVersion,
 }
 
 /// The review `reference` as a change to it, in the chain holding `comment` (a top-level comment or a reply), left it.
@@ -341,6 +352,7 @@ pub fn unsaved_live_page(project: &Project, base: Option<&str>) -> Result<Review
     .into_iter()
     .collect();
     Ok(ReviewPage {
+        version: None,
         needs_you: false,
         listener: None,
         delivery: DecisionDelivery::of(project),
@@ -368,7 +380,8 @@ pub fn review_page(
     against: Option<u32>,
 ) -> Result<ReviewPage> {
     let reading = atm_common::timings::phase("review page: read the review");
-    let model = reviews::store(project)?.review(reference)?;
+    let store = reviews::store(project)?;
+    let model = store.review(reference)?;
     drop(reading);
     let vcs = reviews::vcs(project)?;
     let drafts = drafts_of(project, reference);
@@ -405,17 +418,12 @@ pub fn review_page(
     drop(owning);
     let served = reviews::served(project, &model);
     let branching = atm_common::timings::phase("review page: its branch");
-    let branch = reviews::list_naming(project, &ReviewFilter::default())
-        .ok()
-        .and_then(|all| {
-            all.into_iter()
-                .find(|f| f.review.identity().id == model.identity().id)
-        })
-        .and_then(|f| f.branch);
+    let branch = store.branch_of(&model.identity().id).ok().flatten();
     drop(branching);
     let _permitting = atm_common::timings::phase("review page: what the reader may do");
     let can = permissions(project, &served.header.reference, &me, &drafts)?;
     Ok(ReviewPage {
+        version: Some(model.version()),
         needs_you: needs(model.data(), &me),
         listener: crate::review_listen::open_listener(project, model.data()),
         delivery: DecisionDelivery::of(project),

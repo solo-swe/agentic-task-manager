@@ -649,6 +649,27 @@ test.describe('the reviews tab', () => {
     });
   });
 
+  test('a review’s page follows its review (ATM-1358): another’s reply is told within a second, with no timer and the project not read again', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openReviews(page, tasksServer);
+    tasksServer.setReview('CR-2', reviewPage({ version: '000000000000000a' }));
+    await page.goto(reviewPath(tasksServer, '/CR-2'));
+    await expect(page.locator('#review-threads [data-chain="t1"]')).toBeVisible();
+    await expect.poll(() => tasksServer.reviewChangeWaits).toContain('CR-2@000000000000000a');
+    const reviewReads = tasksServer.reviewRequests.length;
+    const projectReads = tasksServer.requests;
+    const replied = reviewPage({ version: '000000000000000b' });
+    replied.chains[0].comments[0].replies.push({ ...comment('c9', 'Because.'), author: 'claude:a' });
+    tasksServer.setReview('CR-2', replied);
+    const told = page.locator('#review-threads [data-chain="t1"]').getByText('Because.').or(heldSay(page));
+    await expect(told).toBeVisible({ timeout: 3000 });
+    expect(tasksServer.reviewRequests.slice(reviewReads)).toEqual(['CR-2']);
+    await expect.poll(() => tasksServer.reviewChangeWaits).toContain('CR-2@000000000000000b');
+    expect(tasksServer.requests).toBe(projectReads);
+  });
+
   test('⌘ or Ctrl opens a review in a browser tab of its own; the list stays', async ({ page, tasksServer }) => {
     await openReviews(page, tasksServer);
     const [opened] = await Promise.all([

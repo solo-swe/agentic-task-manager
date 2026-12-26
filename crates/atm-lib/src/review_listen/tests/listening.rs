@@ -5,7 +5,8 @@ use atm_common::{Clock, FixedClock};
 use serde_json::json;
 
 use super::super::{
-    ReviewEvent, WaitFor, WatchOptions, inbox, reminder, unread_line, wait, watch, watch_state,
+    ReviewEvent, WaitFor, WatchOptions, changed_from, inbox, reminder, unread_line, wait, watch,
+    watch_state,
 };
 use crate::project::Project;
 use crate::review_requests::{NewComment, add_comment};
@@ -249,6 +250,96 @@ fn a_wait_woken_by_another_change_waits_on_until_its_time() {
     comments_meanwhile(&p, &clock, HAKAN, "Not a decision.");
     assert_eq!(
         wait(&p, &cr1(), WaitFor::Decision, LONG, &the_agent()).unwrap(),
+        None
+    );
+    assert_eq!(clock.now(), at("2099-01-01T00:10:00Z"));
+}
+
+fn version_of(p: &Project) -> atm_common::review::ReviewVersion {
+    crate::reviews::store(p)
+        .unwrap()
+        .review(&cr1())
+        .unwrap()
+        .version()
+}
+
+fn told_of(
+    p: &Project,
+) -> (
+    atm_common::subscription::Subscription,
+    std::sync::mpsc::Receiver<()>,
+) {
+    let (sent, told) = std::sync::mpsc::channel();
+    let subscription = crate::reviews::store(p)
+        .unwrap()
+        .subscribe(Arc::new(move || {
+            let _ = sent.send(());
+        }))
+        .unwrap();
+    (subscription, told)
+}
+
+#[test]
+fn a_change_wait_without_a_version_or_from_another_answers_the_version_now_at_once() {
+    let state = TestDir::new();
+    let (p, clock) = reviewed_on_clock(&state);
+    let (_watching, told) = told_of(&p);
+    let now = version_of(&p);
+    assert_eq!(
+        changed_from(&p, &cr1(), None, &told, LONG).unwrap(),
+        Some(now)
+    );
+    let other = atm_common::review::ReviewVersion::of_bytes(b"another");
+    assert_eq!(
+        changed_from(&p, &cr1(), Some(other), &told, LONG).unwrap(),
+        Some(now)
+    );
+    assert_eq!(clock.now(), at("2099-01-01T00:00:00Z"), "no wait");
+}
+
+#[test]
+fn a_change_wait_answers_the_new_version_once_the_review_changes() {
+    let state = TestDir::new();
+    let (p, clock) = reviewed_on_clock(&state);
+    let (_watching, told) = told_of(&p);
+    let before = version_of(&p);
+    comments_meanwhile(&p, &clock, HAKAN, "Why?");
+    let after = changed_from(&p, &cr1(), Some(before), &told, LONG)
+        .unwrap()
+        .unwrap();
+    assert_ne!(after, before);
+    assert_eq!(after, version_of(&p));
+    assert_eq!(clock.now(), at("2099-01-01T00:00:00Z"), "told at once");
+}
+
+#[test]
+fn a_change_wait_with_nothing_changed_ends_with_none_when_its_time_is_up() {
+    let state = TestDir::new();
+    let (p, clock) = reviewed_on_clock(&state);
+    let (_watching, told) = told_of(&p);
+    let now = version_of(&p);
+    assert_eq!(
+        changed_from(&p, &cr1(), Some(now), &told, LONG).unwrap(),
+        None
+    );
+    assert_eq!(clock.now(), at("2099-01-01T00:10:00Z"));
+    assert!(
+        changed_from(&p, &ReviewRef("CR-9".into()), None, &told, LONG).is_err(),
+        "no such review"
+    );
+}
+
+#[test]
+fn a_change_wait_woken_with_its_review_the_same_waits_on() {
+    let state = TestDir::new();
+    let (p, clock) = reviewed_on_clock(&state);
+    let (sent, told) = std::sync::mpsc::channel();
+    let now = version_of(&p);
+    clock.meanwhile(move || {
+        let _ = sent.send(());
+    });
+    assert_eq!(
+        changed_from(&p, &cr1(), Some(now), &told, LONG).unwrap(),
         None
     );
     assert_eq!(clock.now(), at("2099-01-01T00:10:00Z"));

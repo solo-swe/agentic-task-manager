@@ -185,6 +185,19 @@ fn what_waits_on_someone_is_the_reviews_in_play_as_the_default_answers() {
     assert!(waiting > 0, "some review waits on someone");
 }
 
+#[test]
+fn every_review_is_on_no_branch() {
+    let mut store = store();
+    let review = keep_review(&mut store, "One");
+    assert_eq!(store.branch_of(&review.identity().id).unwrap(), None);
+    let shared: Arc<std::sync::Mutex<Store>> = Arc::new(std::sync::Mutex::new(store));
+    assert_eq!(
+        shared.branch_of(&review.identity().id).unwrap(),
+        None,
+        "held, the same"
+    );
+}
+
 fn import_raw(store: &Store, lines: &[ImportLine]) -> Vec<ItemId> {
     store.write(lines).unwrap()
 }

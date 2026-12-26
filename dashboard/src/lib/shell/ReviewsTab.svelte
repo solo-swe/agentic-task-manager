@@ -11,7 +11,7 @@
     withReview,
     withReviewList,
   } from '../address';
-  import { watchWorkingCopy } from '../api/changes';
+  import { followReview, watchWorkingCopy } from '../api/changes';
   import { inApp, v1FileUrl } from '../api/http';
   import { setWindowTitle } from '../api/shell';
   import { featureOn, shownProjectTabs } from '../customization';
@@ -186,11 +186,23 @@
     if (!inApp || !followingLive || !id) return;
     return watchWorkingCopy(dashboard.workspace, id, () => void load());
   });
+  const followed = $derived(!inApp && !!at.review && !unsaved && !!shown?.version ? at.review : null);
+  $effect(() => {
+    const id = project;
+    const review = followed;
+    if (!id || !review) return;
+    reviewWindow.following = true;
+    const stop = followReview(id, review, () => shown?.version ?? null, load);
+    return () => {
+      stop();
+      reviewWindow.following = false;
+    };
+  });
   let ticks = 0;
   const timer = setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     ticks += 1;
-    if ((followingLive && !inApp) || ticks % (10_000 / LIVE_MS) === 0) void load();
+    if ((followingLive && !inApp) || (!followed && ticks % (10_000 / LIVE_MS) === 0)) void load();
   }, LIVE_MS);
   onDestroy(() => clearInterval(timer));
 

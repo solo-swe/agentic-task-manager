@@ -731,6 +731,14 @@ impl ReviewStore for FileStore {
         Ok(found)
     }
 
+    fn branch_of(&self, id: &ReviewId) -> Result<Option<atm_common::BranchName>> {
+        Ok(self
+            .listed(&ReviewFilter::default())?
+            .into_iter()
+            .find(|f| f.review.identity().id == *id)
+            .and_then(|f| f.branch))
+    }
+
     fn list(&self, filter: &ReviewFilter) -> Result<Vec<ReviewModel>> {
         Ok(crate::store::newest_first(
             filter,

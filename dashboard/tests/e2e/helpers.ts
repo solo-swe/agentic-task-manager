@@ -46,6 +46,8 @@ const ALL_TIMELINE = /\/api\/timeline(\?.*)?$/;
 const V1_DOCUMENTS = /\/api\/v1\/projects\/([^/]+)\/documents(\?|$)/;
 const V1_FILES = /\/api\/v1\/projects\/([^/]+)\/files\?/;
 const V1_REVIEWS = /\/api\/v1\/projects\/([^/]+)\/reviews(?:\/([^/?]+))?(?:\?.*)?$/;
+const V1_REVIEW_CHANGES = /\/api\/v1\/projects\/([^/]+)\/reviews\/([^/?]+)\/changes(?:\?.*)?$/;
+const REVIEW_WAIT_MS = 1000;
 const V2_REVIEW_CHANGES = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/reviews(\/[^?]*)?(?:\?.*)?$/;
 const V2_ANNOTATIONS = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/annotations(?:\?.*)?$/;
 const TASK_EDIT = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/tasks\/([^/?]+)(?:\?.*)?$/;
@@ -1083,6 +1085,9 @@ export class TasksServer {
   private revisionDocuments = new Map<string, unknown>();
   /** The reviews list's queries and the reviews' pages asked for (`CR-7?round=2&against=1`), in order */
   reviewRequests: string[] = [];
+  /** The review page's waits for a change to its review, each `CR-7@<since>` (ATM-1358): answered once the page
+   * `setReview` keeps has another `version`, or with nothing after a short while; a page without one is 404 */
+  reviewChangeWaits: string[] = [];
   /** The changes the page sent: method, path past `reviews`, body, and its session token; a remote project's, the
    * machine it went to (ATM-1051) */
   reviewChanges: { method: string; path: string; body: unknown; session: string | undefined; machine?: string }[] = [];
@@ -1728,6 +1733,26 @@ export class TasksServer {
             contentType: 'application/json',
             body: JSON.stringify({ error: `no review ${decodeURIComponent(review)}` }),
           });
+    });
+    await this.page.route(V1_REVIEW_CHANGES, async (route) => {
+      const [, id, review] = V1_REVIEW_CHANGES.exec(route.request().url())!;
+      const since = new URL(route.request().url()).searchParams.get('since');
+      const reference = decodeURIComponent(review);
+      this.reviewChangeWaits.push(`${reference}@${since}`);
+      const version = () => (this.reviewPages.get(reference) as { version?: string } | undefined)?.version;
+      if (decodeURIComponent(id) !== this.projectId || version() === undefined)
+        return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "no such review"}' });
+      for (let waited = 0; version() === since && waited < REVIEW_WAIT_MS; waited += 50)
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      return version() === since
+        ? route.fulfill({ status: 204 }).catch(() => undefined)
+        : route
+            .fulfill({
+              status: 200,
+              contentType: 'application/json',
+              body: JSON.stringify({ review: reference, version: version() }),
+            })
+            .catch(() => undefined);
     });
     await this.page.route(V2_ANNOTATIONS, (route) => {
       const [, id] = V2_ANNOTATIONS.exec(route.request().url())!;

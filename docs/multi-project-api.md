@@ -40,6 +40,7 @@ parallel. The e2e `tasksServer` fixture and the dev server (`dashboard/build/dev
 | `GET /api/v1/projects/<id>/files?path=<p>` | an image file of that project, its bytes (§2.6) | yes |
 | `GET /api/v1/projects/<id>/reviews?q=&status=&…` | that project's code reviews (§2.9) | no |
 | `GET /api/v1/projects/<id>/reviews/<CR>?round=&against=` | a review's page for one view of it (§2.9) | no |
+| `GET /api/v1/projects/<id>/reviews/<CR>/changes?since=<version>` (and v2's) | `{review, version}` as soon as the review is at a version other than `since` (at once without one), or 204, no body, after 25 s with no change: the review page's long poll, after which it reads the review again (§2.9, ATM-1358) | no |
 | `GET /__atm/whoami` | who this server is (§4) | no |
 | `GET /_app/version.json` | `{"version": …}`, the page's own version: SvelteKit's check for a new deployment, which it makes when the tab regains focus (atm's reload offer comes from whoami) | no |
 | `GET /api/v2/workspaces` | the workspaces (§2.8) | no |
@@ -730,6 +731,15 @@ old parameters from its hash and moves to the new address.
   shown, and `in_view`, whether the view holds the increment of the round it was made on (ATM-725; else the page lists
   it as on that round). A round that isn't a whole number from 1 is `400`, one the review doesn't have `404`, a round against itself
   `400`; a reference two reviews share (`CR-8`, two clones took the number) is `400` naming both (`CR-8.1`, `CR-8.2`).
+  The page has the review's `version` too (ATM-1358; `null` for an unsaved live view), the one a change's `change`
+  carries after it.
+- `GET …/reviews/<CR>/changes?since=<version>` (ATM-1358): the review page's long poll. `{review, version}` as soon as
+  the review is at a version other than `since` (at once without `since`, or when it already is), or `204` with no
+  body after 25 s with none; the page then reads the review again, and asks again from the version it shows. Woken by
+  the project's review store telling of a change, through one watch per project that every waiting page shares, and
+  then reads that review alone. A `since` that isn't 16 hexadecimal digits is `400`, a review the project hasn't `404`.
+  In the browser the review page follows its review so, with no timer and no project data read beside it (the page
+  stops waiting on the project's changes while a review is shown).
   A live review with no `round` asked for is shown as its working copy is now (ATM-576): `view.now: true`, its
   `round` the one after its checkpoints (`rounds` lists only those) when the copy changed since the last checkpoint,
   that checkpoint when it didn't. Nothing is written: the page asks again every 2 s while it shows

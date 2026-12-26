@@ -72,6 +72,7 @@ export function withHeaderOf(shown: ReviewPage, read: ReviewPage): ReviewPage {
   return {
     ...shown,
     review: read.review,
+    version: read.version,
     summary: read.summary,
     needs_you: read.needs_you,
     you: read.you,

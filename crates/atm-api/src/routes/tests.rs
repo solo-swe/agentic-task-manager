@@ -197,6 +197,37 @@ fn assert_same(got: &Answer, expected: &Answer, what: &str) {
 }
 
 #[test]
+fn a_reviews_changes_are_served_at_its_v1_and_v2_paths() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let fixture = two_workspaces(&dir);
+    let projects = Projects::of(fixture.workspaces());
+    for (workspace, path) in [
+        (
+            "work",
+            "/api/v2/workspaces/work/projects/p1/reviews/CR-7/changes",
+        ),
+        ("default", "/api/v1/projects/p1/reviews/CR-7/changes"),
+    ] {
+        let member = projects
+            .workspaces
+            .get(&workspace_named(workspace))
+            .unwrap()
+            .member(&project_named("p1"))
+            .unwrap();
+        let expected = answer(reviews::wait_for_review_change(
+            &member,
+            &ReviewRef("CR-7".into()),
+            &query("since=x"),
+        ));
+        assert_same(
+            &served(&projects, path, "since=x", &plain()),
+            &expected,
+            path,
+        );
+    }
+}
+
+#[test]
 fn each_project_path_answers_its_read_of_its_workspaces_project() {
     type ReadRoute = fn(&Member, &Query, &HeaderMap) -> Response;
     let dir = atm_common::test_dir::TestDir::new();

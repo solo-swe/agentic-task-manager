@@ -19,7 +19,7 @@ use crate::machines::{
 use crate::releases::ReleaseViews;
 use crate::remote::{ConnectionNotice, MachineNotice, RemoteChangeNotice, RemoteReply};
 use crate::review_drafts::{DraftUpdate, NewDraft};
-use crate::review_pages::{ReviewList, ReviewPage};
+use crate::review_pages::{ReviewList, ReviewPage, ReviewVersionAnswer};
 use crate::review_requests::{
     CommentAnswer, CommentUpdate, Decision, DraftRemoval, NewComment, NewPoke, NewReply,
     PokeAnswer, ReviewAnswer, ReviewBaseline, ReviewClosing, ReviewDrafts, ReviewOpening,
@@ -75,6 +75,7 @@ pub fn page_types() -> Types {
         .register::<SearchResults>()
         .register::<ReviewList>()
         .register::<ReviewPage>()
+        .register::<ReviewVersionAnswer>()
         .register::<ReviewHeader>()
         .register::<Annotations>()
         .register::<CommentAnswer>()

@@ -1,4 +1,5 @@
 import { isTauri } from '@tauri-apps/api/core';
+import type { ReviewVersionAnswer } from '$generated/api';
 import type { Collection } from '../collections';
 import { dashboardVersion } from '../release-notes';
 import { idSegment } from './id-segment';
@@ -377,6 +378,26 @@ export async function waitForChanges(
 ): Promise<boolean> {
   const resp = await fetchFn(changesUrl(workspace, project), { signal, cache: 'no-store' });
   return resp.status === 204;
+}
+
+/** Where the page waits for review `review` of project `project` to be at a version other than `since` (ATM-1358) */
+export function reviewChangesUrl(project: string, review: string, since: string): string {
+  return `${projectRoute(project, `reviews/${encodeURIComponent(review)}/changes`)}?since=${encodeURIComponent(since)}`;
+}
+
+/** Wait until atm says review `review` is at a version other than `since`: that version, or null when a while went by
+ * without one. Rejects when atm refuses, the request fails or `signal` ends it. */
+export async function waitForReviewChange(
+  project: string,
+  review: string,
+  since: string,
+  signal: AbortSignal,
+  fetchFn: Fetch = browserFetch,
+): Promise<string | null> {
+  const resp = await fetchFn(reviewChangesUrl(project, review, since), { signal, cache: 'no-store' });
+  if (resp.status === 204) return null;
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  return ((await resp.json()) as ReviewVersionAnswer).version;
 }
 
 /** Where the user's preferences for every project are kept (ATM-903) */

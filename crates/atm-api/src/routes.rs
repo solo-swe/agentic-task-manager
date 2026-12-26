@@ -248,6 +248,7 @@ enum ProjectRead {
     UnsavedLive,
     Review(ReviewRef),
     Drafts(ReviewRef),
+    ReviewChanges(ReviewRef),
     Asked,
     Timeline,
     Annotations,
@@ -279,6 +280,7 @@ impl ProjectRead {
             ["reviews", atm_lib::review_pages::UNSAVED_LIVE] => Self::UnsavedLive,
             ["reviews", cr] if !cr.is_empty() => Self::Review(review(cr)),
             ["reviews", cr, "drafts"] if !cr.is_empty() => Self::Drafts(review(cr)),
+            ["reviews", cr, "changes"] if !cr.is_empty() => Self::ReviewChanges(review(cr)),
             ["inbox", "asked"] => Self::Asked,
             ["timeline"] => Self::Timeline,
             ["annotations"] => Self::Annotations,
@@ -322,6 +324,9 @@ fn serve_project_read(
         ProjectRead::UnsavedLive => reviews::get_unsaved_live(project, query, request),
         ProjectRead::Review(review) => reviews::get_review(project, &review, query, request),
         ProjectRead::Drafts(review) => reviews::get_drafts(project, &review),
+        ProjectRead::ReviewChanges(review) => {
+            reviews::wait_for_review_change(project, &review, query)
+        }
         ProjectRead::Asked => inbox::get_asked(project, request),
         ProjectRead::Timeline => timeline::get_timeline(project, query, request),
         ProjectRead::Annotations => annotations::get_annotations(project, query),
@@ -410,6 +415,7 @@ pub fn serve(
             | ProjectRead::Files
             | ProjectRead::Reviews
             | ProjectRead::Review(_)
+            | ProjectRead::ReviewChanges(_)
             | ProjectRead::Asked
             | ProjectRead::Timeline),
         ) = ProjectRead::named(&route.split('/').collect::<Vec<_>>())

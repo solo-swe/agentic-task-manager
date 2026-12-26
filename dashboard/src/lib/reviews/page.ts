@@ -384,6 +384,7 @@ export function withChange(page: ReviewPage, change: ReviewChange): ReviewPage |
   return {
     ...page,
     review: change.review,
+    version: change.version,
     needs_you: change.needs_you,
     can: change.can,
     chains: !chain

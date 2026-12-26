@@ -783,6 +783,7 @@ describe('a change applied from atm’s answer', () => {
     expect(next?.chains[0].placed).toEqual([3, 4]);
     expect(next?.chains[1]).toBe(shown.chains[1]);
     expect([next?.review.updated, next?.needs_you, next?.can.approve.ok]).toEqual(['now', false, true]);
+    expect(next?.version).toBe('v2');
     expect(next?.view).toBe(shown.view);
     expect(shown.chains[0].comments).toEqual([comment('c1', 'Why?')]);
   });

@@ -168,6 +168,23 @@ describe('PageLoader', () => {
     expect(f.loadPlan).toHaveBeenCalledOnce();
   });
 
+  it('a review’s page reads its project once: a reload reads the list, not the project again (ATM-1358)', async () => {
+    f.address = '/projects/p1/reviews/CR-1';
+    const reviewing = { ...page, loaded: false };
+    const loader = loaderOf(reviewing);
+    await loader.load();
+    expect(f.loadProject).toHaveBeenCalledOnce();
+    reviewing.loaded = true;
+    await loader.reload();
+    expect(f.loadProjects).toHaveBeenCalledTimes(2);
+    expect(f.loadProject).toHaveBeenCalledOnce();
+    expect(f.loadStats).toHaveBeenCalledOnce();
+    expect(reviewing.showLoaded).toHaveBeenCalledOnce();
+    f.address = '/projects/p1/kanban';
+    await loader.reload();
+    expect(f.loadProject).toHaveBeenCalledTimes(2);
+  });
+
   it('the inbox has no sprints or releases to ask for; a failing plan fails the load', async () => {
     page.collection = 'inbox';
     await loaderOf(page).load();

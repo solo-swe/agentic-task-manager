@@ -30,6 +30,10 @@ macro_rules! held_store {
                 let $this = self;
                 $get.listed(filter)
             }
+            fn branch_of(&self, id: &ReviewId) -> Result<Option<atm_common::BranchName>> {
+                let $this = self;
+                $get.branch_of(id)
+            }
             fn review(&self, reference: &ReviewRef) -> Result<ReviewModel> {
                 let $this = self;
                 $get.review(reference)

@@ -171,6 +171,36 @@ fn a_page_is_the_round_asked_for_stamped_and_never_cached() {
 }
 
 #[test]
+fn a_reviews_changes_are_its_version_once_other_than_since_and_nothing_when_the_wait_ends() {
+    let dir = TestDir::new();
+    let member = with_review(&dir).member("p1");
+    let changes = |text: &str| answer(wait_for_review_change(&member, &r("CR-1"), &query(text)));
+    let now = changes("");
+    assert_eq!(now.status, StatusCode::OK);
+    assert_eq!(now.json()["review"], "CR-1");
+    let version = now.json()["version"].as_str().unwrap().to_owned();
+    let page = answer(get_review(&member, &r("CR-1"), &query(""), &plain())).unstamped();
+    assert_eq!(
+        page["version"],
+        version.as_str(),
+        "the version its page shows"
+    );
+    let same = changes(&format!("since={version}"));
+    assert_eq!(same.status, StatusCode::NO_CONTENT);
+    assert_eq!(same.body, b"");
+    let other = changes("since=0000000000000000");
+    assert_eq!(other.status, StatusCode::OK);
+    assert_eq!(other.json()["version"], version.as_str());
+    for bad in ["since=x", "since=123", "since=00000000000000000"] {
+        let refused = changes(bad);
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{bad}");
+        assert!(refused.error().contains("a review's version"), "{bad}");
+    }
+    let unknown = answer(wait_for_review_change(&member, &r("CR-9"), &query("")));
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+}
+
+#[test]
 fn a_round_that_isnt_a_rounds_number_is_400() {
     let dir = TestDir::new();
     let member = with_review(&dir).member("p1");

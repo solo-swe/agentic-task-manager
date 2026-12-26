@@ -69,6 +69,7 @@ const REOPENABLE: Permissions = { ...ENDED, reopen: yes };
 
 function data(more: Partial<ReviewPageData> = {}, view: Partial<ReviewPageData['view']> = {}): ReviewPageData {
   return {
+    version: null,
     review: {
       id: 'r1',
       reference: 'CR-7',

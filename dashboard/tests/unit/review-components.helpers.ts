@@ -49,6 +49,7 @@ export const REVIEWER: ReviewPage['can'] = {
 
 export function pageData(more: Partial<ReviewPage> = {}): ReviewPage {
   return {
+    version: null,
     review: {
       id: 'r1',
       reference: 'CR-7',

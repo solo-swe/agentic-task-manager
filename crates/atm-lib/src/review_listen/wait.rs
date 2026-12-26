@@ -1,4 +1,5 @@
 use atm_common::WakeUp;
+use atm_common::review::ReviewVersion;
 
 use super::{
     Actor, Arc, Chain, Comment, Duration, HashSet, HeardComment, Project, Receiver, Result,
@@ -38,6 +39,37 @@ pub(super) fn listen(
         let _ = sent.send(());
     }))?;
     Ok((subscription, received))
+}
+
+/// Wait until the review `reference` is at a version other than `since`, or `timeout`, looking again each time `told`
+/// says its store changed: its version then, none on the timeout. Without `since`, its version at once.
+///
+/// # Errors
+/// No such review, or the reviews can't be read.
+pub fn changed_from(
+    project: &Project,
+    reference: &ReviewRef,
+    since: Option<ReviewVersion>,
+    told: &Receiver<()>,
+    timeout: Duration,
+) -> Result<Option<ReviewVersion>> {
+    let store = reviews::store(project)?;
+    let clock = project.clock();
+    let mut left = timeout;
+    loop {
+        while told.try_recv().is_ok() {}
+        let now = store.review(reference)?.version();
+        if since != Some(now) {
+            return Ok(Some(now));
+        }
+        if left.is_zero() {
+            return Ok(None);
+        }
+        match clock.wait(told, left) {
+            WakeUp::Told { after } => left = left.saturating_sub(after),
+            WakeUp::TimeUp => return Ok(None),
+        }
+    }
 }
 
 /// Wait until a review is submitted on (or decided), or `timeout`: what happened (its header and the comments added

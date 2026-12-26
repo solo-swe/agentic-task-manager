@@ -478,6 +478,31 @@ impl Member {
         self.project()?.subscribe(shown)
     }
 
+    /// Wait until the review `review` is at a version other than `since`, or `timeout` (ATM-1358): its version then,
+    /// none on the timeout ([`crate::review_listen::changed_from`]). Woken by its reviews' changes, through the one
+    /// watch of them every page waiting on a review of the project shares.
+    ///
+    /// # Errors
+    /// As [`Project::open`]; no such review; reviews that can't be read or watched.
+    pub fn review_changed_from(
+        &self,
+        review: &crate::reviews::ReviewRef,
+        since: Option<atm_common::review::ReviewVersion>,
+        timeout: std::time::Duration,
+    ) -> Result<Option<atm_common::review::ReviewVersion>> {
+        let project = self.project()?;
+        let (tell, told) = std::sync::mpsc::channel();
+        let _watching = self.runtime.change_watches().subscribe(
+            &crate::change_watches::WatchedData::reviews(self.entry.path()),
+            self.runtime.clock(),
+            |on_change| crate::reviews::store(&project)?.subscribe(on_change),
+            std::sync::Arc::new(move || {
+                let _ = tell.send(());
+            }),
+        )?;
+        crate::review_listen::changed_from(&project, review, since, &told, timeout)
+    }
+
     /// Be told when its working copy changes as a live review shows it (ATM-607), until the subscription is dropped.
     ///
     /// # Errors

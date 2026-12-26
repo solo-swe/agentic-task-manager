@@ -1,5 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
-import { inApp, waitForChanges } from './http';
+import { inApp, waitForChanges, waitForReviewChange } from './http';
 import { remoteHome } from './remote';
 
 /** How long the page waits before asking again when atm refused to wait or couldn't be reached */
@@ -31,6 +31,38 @@ export function waitForEachChange(
       if (stop.signal.aborted) return;
       if (answered) onChange({ workspace, project });
       else await after(RETRY_MS, stop.signal);
+    }
+  };
+  void loop();
+  return () => stop.abort();
+}
+
+/**
+ * Follow review `review` of project `project` (ATM-1358): ask atm, again and again, to answer once the review is at a
+ * version other than the one the page shows (`shown`, asked before each wait), and call `onChange` for each such
+ * answer, so the page reads the review again; the next wait starts once that read is done. A refusal or a failed request is asked again after {@link RETRY_MS}.
+ * Returns the function that ends it, the request under way too.
+ */
+export function followReview(
+  project: string,
+  review: string,
+  shown: () => string | null,
+  onChange: () => Promise<void>,
+  wait: typeof waitForReviewChange = waitForReviewChange,
+  after: typeof pause = pause,
+): () => void {
+  const stop = new AbortController();
+  const loop = async () => {
+    while (!stop.signal.aborted) {
+      const since = shown();
+      if (since === null) return;
+      const answered = await wait(project, review, since, stop.signal).then(
+        (version) => ({ version }),
+        () => null,
+      );
+      if (stop.signal.aborted) return;
+      if (!answered) await after(RETRY_MS, stop.signal);
+      else if (answered.version !== null && answered.version !== shown()) await onChange().catch(() => undefined);
     }
   };
   void loop();

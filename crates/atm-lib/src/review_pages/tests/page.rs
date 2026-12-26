@@ -127,12 +127,14 @@ fn opened_in(mut p: Project) -> Project {
 
 #[test]
 fn a_page_shows_a_rounds_files_with_their_two_sides() {
-    let page = review_page(&opened(), &cr1(), None, None).unwrap();
+    let reviewed = opened();
+    let page = review_page(&reviewed, &cr1(), None, None).unwrap();
     let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
     assert_eq!(
         keys(&page),
         [
             "review",
+            "version",
             "summary",
             "branch",
             "rounds",
@@ -145,6 +147,15 @@ fn a_page_shows_a_rounds_files_with_their_two_sides() {
             "delivery",
             "can"
         ]
+    );
+    let model = crate::reviews::store(&reviewed)
+        .unwrap()
+        .review(&cr1())
+        .unwrap();
+    assert_eq!(
+        page["version"],
+        json!(model.version().to_string()),
+        "the review's version"
     );
     assert_eq!(page["listener"]["kind"], json!("elsewhere"));
     assert_eq!(page["delivery"], json!("here"));

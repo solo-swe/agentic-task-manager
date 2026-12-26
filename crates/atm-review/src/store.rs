@@ -239,6 +239,16 @@ pub trait ReviewStore {
             .collect())
     }
 
+    /// The branch the review `id` is on, as [`ReviewStore::listed`] gives it: none in a store that keeps every review
+    /// in one place, which answers without reading any.
+    ///
+    /// # Errors
+    /// When the reviews can't be read.
+    fn branch_of(&self, id: &ReviewId) -> Result<Option<atm_common::BranchName>> {
+        let _ = id;
+        Ok(None)
+    }
+
     /// The statuses of the reviews `ids` name, and which of them it holds but can't read. The default reads every
     /// review; a store with an index reads only those.
     ///

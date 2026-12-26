@@ -24,6 +24,12 @@ impl WatchedData {
     pub fn project(path: &str) -> Self {
         Self(format!("project {path}"))
     }
+
+    /// The reviews of the project at `path`.
+    #[must_use]
+    pub fn reviews(path: &str) -> Self {
+        Self(format!("reviews {path}"))
+    }
 }
 
 #[derive(Default)]

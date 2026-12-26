@@ -1,7 +1,7 @@
 import { browserFetch, inApp } from './api/http';
 import { listRemoteProjects, setRemoteHomes, type RemoteListing } from './api/remote';
 import { apiWorkspace, DEFAULT_WORKSPACE, setApiWorkspace } from './api/workspace';
-import { addressParams, withWorkspace, workspaceOf } from './address';
+import { addressParams, reviewOf, withWorkspace, workspaceOf } from './address';
 import { loadClaims } from './claims';
 import { keepProjects, keptProjects } from './kept-projects';
 import { latest, type Ticket } from './latest';
@@ -202,7 +202,8 @@ export class PageLoader {
     else await this.#refreshWorkspaces();
     if (!ticket.current()) return;
     const early = this.#showKnownProjects();
-    const shownEarly = early ? await this.#loadProjectData(early, ticket).catch(() => false) : false;
+    const shownEarly =
+      early && !this.#reviewingLoaded(early) ? await this.#loadProjectData(early, ticket).catch(() => false) : false;
     if (shownEarly) this.#showProjectData();
     if (!ticket.current()) return;
     const project = await this.#refreshProjects(ticket);
@@ -216,6 +217,7 @@ export class PageLoader {
       return;
     }
     if (shownEarly && project === early) return;
+    if (this.#reviewingLoaded(project)) return;
     if (!(await this.#loadProjectData(project, ticket))) return;
     this.#showProjectData();
   }
@@ -389,6 +391,11 @@ export class PageLoader {
       seed.answer.facets,
       seededColumns(seed.answer.columns, page.vocab, query),
     );
+  }
+
+  #reviewingLoaded(project: string): boolean {
+    const page = this.#page;
+    return !inApp && page.loaded && page.projectId === project && !!reviewOf(currentAddress()).review;
   }
 
   #showProjectData() {

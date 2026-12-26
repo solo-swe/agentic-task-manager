@@ -66,7 +66,7 @@ fn another_worktrees_reviews_are_listed_with_its_branch_and_one_that_cant_be_rea
     let mut mine = store_in(&main);
     let shared = keep(&mut mine, &new_review("mine")).unwrap();
     let mut theirs = store_in(&other);
-    keep(&mut theirs, &new_review("theirs")).unwrap();
+    let their_own = keep(&mut theirs, &new_review("theirs")).unwrap();
     keep(&mut theirs, &new_review("theirs too")).unwrap();
     let folder = super::super::folder_name(shared.number, &shared.id);
     let copied = other
@@ -103,6 +103,14 @@ fn another_worktrees_reviews_are_listed_with_its_branch_and_one_that_cant_be_rea
         ]
     );
     assert_eq!(mine.list(&ReviewFilter::default()).unwrap().len(), 1);
+    let branch_of = |id| mine.branch_of(id).unwrap().map(|b| b.as_str().to_string());
+    assert_eq!(
+        branch_of(&shared.id),
+        Some("main".to_string()),
+        "this one's own"
+    );
+    assert_eq!(branch_of(&their_own.id), Some("0123456".to_string()));
+    assert_eq!(branch_of(&crate::model::ReviewId("none-such".into())), None);
 }
 
 #[test]

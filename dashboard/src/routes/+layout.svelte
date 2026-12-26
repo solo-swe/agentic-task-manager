@@ -23,6 +23,7 @@
   import { isKeysKey } from '../lib/app-keys';
   import KeysDialog from '../lib/dialogs/KeysDialog.svelte';
   import { pageKeys } from '../lib/reviews/keys';
+  import { reviewWindow } from '../lib/reviews/window.svelte';
   import { watchChanges } from '../lib/api/changes';
   import { machineLinks } from '../lib/machines/links.svelte';
   import { inApp } from '../lib/api/http';
@@ -235,7 +236,7 @@
   });
 
   $effect(() => {
-    if (!dashboard.live) return;
+    if (!dashboard.live || reviewWindow.following) return;
     void machineLinks.generation;
     return watchChanges(dashboard.workspace, dashboard.projectId, () => void dashboard.loader.reload());
   });

@@ -71,6 +71,38 @@ pub(super) fn get_review(
     }
 }
 
+const REVIEW_WAIT: std::time::Duration = std::time::Duration::from_secs(25);
+
+pub(super) fn wait_for_review_change(
+    project: &Member,
+    review: &ReviewRef,
+    query: &Query,
+) -> Response {
+    let since = match query.first("since") {
+        None => None,
+        Some(text) => match atm_common::review::ReviewVersion::parse(text) {
+            Some(version) => Some(version),
+            None => {
+                return send_error(
+                    StatusCode::BAD_REQUEST,
+                    "since is a review's version: 16 hexadecimal digits",
+                );
+            }
+        },
+    };
+    match project.review_changed_from(review, since, REVIEW_WAIT) {
+        Ok(Some(version)) => ok_json(
+            &review_pages::ReviewVersionAnswer {
+                review: review.clone(),
+                version,
+            },
+            None,
+        ),
+        Ok(None) => send(StatusCode::NO_CONTENT, Vec::new(), "text/plain", None, &[]),
+        Err(e) => error_response(&e),
+    }
+}
+
 pub(super) fn get_unsaved_live(project: &Member, query: &Query, request: &HeaderMap) -> Response {
     let base = query.first("base").filter(|b| !b.is_empty());
     let tag = match project.unsaved_live_stamp(base) {
