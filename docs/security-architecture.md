@@ -2823,6 +2823,13 @@ Such a PR adds the threat (with its boundary) and, if it needs one, the invarian
     0.57.4 at most, tao 0.37.3), on `gtk` 0.18 and `glib` 0.18.5. wry 0.58 is on `gtk` 0.19, but only the Tauri 3
     alphas use it. Still no crate but `glib` names `VariantStrIter` or `array_iter_str`. The alert stays open for the
     owner to dismiss; the advisory goes when a stable Tauri moves to wry 0.58 or later.
+- **zbus: a message with an unknown header field (RUSTSEC-2026-0724, ATM-1279, 2026-12-27):** a zbus connection
+  stopped reading at a header field it didn't know, so one message from a peer cut the program off from the bus.
+  Fixed in zbus 6.9. notify-rust's zbus 6 is updated to 6.9.0 (which brings `zocket` and `windows-sys` 0.101,
+  approved by Hakan). zbus 5.19 stays, with no fixed 5.x: Tauri's notification, opener and single-instance plugins
+  ask for it, at their newest versions. On Linux only, the app is a client on the session bus, so a peer there could
+  stop its notifications and its second-instance hand-off, nothing more. RUSTSEC-2026-0724 is in `deny.toml`'s ignore
+  list with this reason, approved by Hakan; it goes when those plugins move to zbus 6.9 or later.
 - **Dependabot alerts on the dashboard's development dependencies (ATM-837, 2026-12-02):** `cross-spawn` 7.0.6
   (GHSA-ghv9-86vm-4v8m, critical) and `minimatch` 11.0.1 (GHSA-cf2h-pxjq-68xw, high; GHSA-c859-jr93-m5j4, moderate),
   both pulled in only by ESLint and typescript-eslint, so they run on developer machines and in CI, never in what

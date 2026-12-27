@@ -21,6 +21,11 @@ ignore = [
   # Tauri moves: wry 0.58 is on gtk 0.19, so a stable Tauri on wry 0.58 or later (checked again in ATM-938). No crate
   # in the tree calls the unsound iterator
   { id = "RUSTSEC-2024-0429", reason = "glib 0.18 VariantStrIter: Tauri 2's GTK 3 webview, Linux only; nothing in the tree calls VariantStrIter" },
+  # A vulnerability with no fixed zbus 5 (ATM-1279, approved by Hakan, 2026-12-27): fixed in zbus 6.9, which notify-rust's
+  # zbus 6 is on; the notification, opener and single-instance plugins, at their newest, are still on zbus 5. The app
+  # is a client on the session bus: a peer there could stop its notifications and its single-instance hand-off, nothing
+  # more. It goes when those plugins move to zbus 6.9 or later
+  { id = "RUSTSEC-2026-0724", reason = "zbus 5 unknown header field: Tauri's notification, opener and single-instance plugins, Linux only; a session-bus client" },
   # Unsound, through sidedb (ATM-1089, approved by Hakan, 2026-12-24): heapless 0.7.17, which postcard 1.2 (loro 1.21's
   # encoding, sidedb's CRDT) holds at ^0.7. atm calls no heapless code itself; they go when loro or postcard moves to
   # heapless 0.9, asked of sidedb
