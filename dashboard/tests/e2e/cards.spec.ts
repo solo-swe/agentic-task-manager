@@ -6,20 +6,22 @@ test.describe('task cards', () => {
   test('one card per task, in file order', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard', { tab: 'list' });
     await page.locator('#list-group').selectOption('none');
-    await expect.poll(() => visibleCardIds(page)).toEqual([
-      'T-001',
-      'T-002',
-      'T-003',
-      'T-004',
-      'T-005',
-      'T-006',
-      'T-007',
-      'T-008',
-      'T-009',
-      'T-010',
-      'T-011',
-      'T-012',
-    ]);
+    await expect
+      .poll(() => visibleCardIds(page))
+      .toEqual([
+        'T-001',
+        'T-002',
+        'T-003',
+        'T-004',
+        'T-005',
+        'T-006',
+        'T-007',
+        'T-008',
+        'T-009',
+        'T-010',
+        'T-011',
+        'T-012',
+      ]);
     await expect(matchCount(page)).toHaveText('12 of 12 tasks');
   });
 
