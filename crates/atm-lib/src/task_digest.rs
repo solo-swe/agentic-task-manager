@@ -100,7 +100,7 @@ impl DigestEntry {
             kind: task.kind(vocab),
             sprint: vocab.sprint_of(task).map(|s| s.id().clone()),
             release: vocab.effective_release(task).cloned(),
-            key: key_of(shown.record, task),
+            key: key_of(shown.record.info(), task),
             archived,
             spans: crate::work::work_of(vocab, task, shown.now)
                 .map(|work| work.spans)

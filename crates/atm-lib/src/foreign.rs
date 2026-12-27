@@ -437,7 +437,7 @@ pub fn label(runtime: &dyn ProjectRuntime, reference: &ForeignReference) -> Opti
     )
     .ok()?
     .task;
-    let key = key_of(&snapshot.record, task)?;
+    let key = key_of(snapshot.record.info(), task)?;
     let prefix = snapshot.key()?;
     if cache.with_key(runtime, prefix, None).len() > 1 {
         let uuid = task.id().map(TaskId::as_str).unwrap_or_default();
@@ -775,7 +775,7 @@ fn look_up(projects: &[ForeignProject], reference: &ForeignReference) -> Foreign
     } else {
         snapshot.vocabulary.as_ref().and_then(|v| task.kind(v))
     };
-    let key = key_of(record, task).map(|key| {
+    let key = key_of(record.info(), task).map(|key| {
         let sharing = snapshot.key().map_or(0, |prefix| {
             projects
                 .iter()
@@ -846,7 +846,7 @@ pub fn resolve_in_other_project(
         }
     };
     let snapshot = &other.snapshot;
-    if !keys_format(&snapshot.record) {
+    if !keys_format(snapshot.record.info()) {
         return Ok(None);
     }
     let found = resolve(&snapshot.record, &snapshot.archive, reference)?;

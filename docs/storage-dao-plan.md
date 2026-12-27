@@ -218,6 +218,11 @@ curl -K <scratch>/timing.curlrc http://localhost:8765/api/v1/projects/<id>/inbox
 
 10. **The read callers** on the DAOs: status, summary, stats, the sprint views, the snapshot, the rest of query, the
     commit's key and names, and the settings-only callers (workflow, logo, repository, the project's ID and key).
+    Decided with Hakan (2026-12-27): `Dao<Project>` stays a DAO like the others, with IDs and listing, since a store
+    on GitHub issues or Jira may hold many projects. atm-lib's `Project::settings()` is the layer above it: the
+    project its configuration names (`project = <id>`), else the only one its store holds, the defaults while it
+    holds none; a store holding several with none named is refused. The key helpers (`key_of`, `with_key`,
+    `keys_format`) take that `Project`, not the whole record.
 11. **The writes** on the DAOs: `changes/scope.rs`'s whole snapshot becomes reads of the tasks named and DAO updates;
     settings changes through the project DAO.
 12. **`atm doctor`** on `Store::doctor()` and paged reads; archive and convert, which read everything by nature, paged.

@@ -590,7 +590,7 @@ pub fn listed_tasks<'p>(project: &'p Project, filters: &Filters) -> Result<Vec<L
     let listed = |task: Task| ListedTask {
         kind: task.kind(vocab),
         priority: vocab.priority_of(&task),
-        key: atm_common::keys::key_of(&settings, &task),
+        key: atm_common::keys::key_of(settings.info(), &task),
         task: Cow::Owned(task),
     };
     Ok(listed_page(project, filters, &copies, &ready)?
@@ -1033,7 +1033,7 @@ impl<'p> PageContext<'p> {
         };
         derived.linked = self.targets.linked(t, &derived)?;
         Ok(TaskView {
-            task: atm_common::keys::with_key(self.record, t),
+            task: atm_common::keys::with_key(self.record.info(), t),
             derived,
         })
     }

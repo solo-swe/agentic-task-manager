@@ -11,7 +11,7 @@ pub struct RenumberedKey {
 /// `record` with no two tasks sharing a number, and what moved; none when no two do (or it has no task keys).
 #[must_use]
 pub fn renumbered(record: &ProjectRecord) -> Option<(ProjectRecord, Vec<RenumberedKey>)> {
-    if !keys_format(record) {
+    if !keys_format(record.info()) {
         return None;
     }
     let key = record.key()?.as_str().to_string();

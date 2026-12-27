@@ -154,7 +154,7 @@ fn choose(
     }
     Ok((
         NextTask {
-            task: task.map(|t| atm_common::keys::with_key(&work.record, &t)),
+            task: task.map(|t| atm_common::keys::with_key(work.record.info(), &t)),
             claim: new,
             reason,
             expired,

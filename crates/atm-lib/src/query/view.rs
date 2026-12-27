@@ -228,7 +228,7 @@ impl TaskLink {
     ) -> Self {
         Self {
             id,
-            key: atm_common::keys::key_of(record, task),
+            key: atm_common::keys::key_of(record.info(), task),
             name: task.name().unwrap_or_default().to_owned(),
             status: task.status().cloned(),
             kind: task.kind(vocab),

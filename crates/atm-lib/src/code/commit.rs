@@ -175,7 +175,7 @@ pub fn commit_task(
         .unwrap_or(DEFAULT_COMMIT_TEMPLATE)
         .to_string();
     let mut text = message.map_or(template, String::from);
-    let key = atm_common::keys::key_of(&settings, &task);
+    let key = atm_common::keys::key_of(settings.info(), &task);
     let stored_id = task.id().map(ToString::to_string).unwrap_or_default();
     let named_by = key
         .clone()

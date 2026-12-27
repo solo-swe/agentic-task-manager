@@ -47,7 +47,9 @@ fn an_inbox_task_is_keyed_and_found_with_its_infix() {
         "tasks": [{"id": A, "number": 5}]
     }));
     assert_eq!(
-        key_of(&record, &record.tasks()[0]).unwrap().to_string(),
+        key_of(record.info(), &record.tasks()[0])
+            .unwrap()
+            .to_string(),
         "ATM-IN-5"
     );
     let via = |reference: &str| {
@@ -229,11 +231,11 @@ fn keys_numbers_and_order() {
     let (record, archive) = project();
     let tasks: Vec<&Task> = tasks_of(&record).collect();
     assert_eq!(
-        key_of(&record, tasks[0]).map(|key| key.to_string()),
+        key_of(record.info(), tasks[0]).map(|key| key.to_string()),
         Some("ATM-527".to_string())
     );
     assert_eq!(
-        key_of(&record_from(json!({"tasks": []})), tasks[0]),
+        key_of(record_from(json!({"tasks": []})).info(), tasks[0]),
         None,
         "legacy: no keys"
     );

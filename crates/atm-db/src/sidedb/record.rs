@@ -243,7 +243,7 @@ impl RecordContext<'_> {
             ),
             (
                 KEY,
-                atm_common::keys::key_of(self.record, task).map(|key| text(key.to_string())),
+                atm_common::keys::key_of(self.record.info(), task).map(|key| text(key.to_string())),
             ),
             (COLLECTION, Some(self.collection())),
             (

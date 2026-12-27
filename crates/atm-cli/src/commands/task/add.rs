@@ -220,8 +220,7 @@ pub fn add(args: AddArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()
             )?),
             None => args.description.clone(),
         };
-        let settings = folder.project_as(agent.as_deref())?.settings()?;
-        let vocab = atm_common::Vocabulary::of_record(&settings)?;
+        let vocab = folder.project_as(agent.as_deref())?.data().vocabulary()?;
         vec![entry(args, description, &vocab)?]
     };
     let added = add_new_tasks(folder.project_as(agent.as_deref())?, &entries)?;

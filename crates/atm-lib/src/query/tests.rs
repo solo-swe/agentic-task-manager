@@ -566,7 +566,7 @@ fn a_list_is_the_views_tasks_in_their_order_with_their_key_kind_and_effective_pr
             .unwrap()
             .into_iter()
             .map(|l| {
-                let shown = atm_common::keys::with_key(record, &l.task);
+                let shown = atm_common::keys::with_key(record.info(), &l.task);
                 (shown, l.key, l.kind, l.priority)
             })
             .collect();

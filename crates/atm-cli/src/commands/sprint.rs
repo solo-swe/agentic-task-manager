@@ -489,7 +489,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
         SprintCommand::Backlog { all } => {
             let project = folder.project()?;
             let (tasks, vocab) = backlog_tasks(project, all)?;
-            let settings = project.store().settings_record()?;
+            let settings = project.settings()?;
             let keyed: Vec<(atm_common::Task, atm_common::PriorityId)> = tasks
                 .iter()
                 .map(|t| atm_common::keys::with_key(&settings, t))

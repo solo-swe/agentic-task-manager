@@ -11,16 +11,16 @@ fn mentions(text: &str, id: &str) -> bool {
     })
 }
 
-fn names_of(record: &atm_common::ProjectRecord, task: &atm_common::Task) -> Vec<String> {
+fn names_of(settings: &atm_common::Project, task: &atm_common::Task) -> Vec<String> {
     let id = task.id().map(ToString::to_string).unwrap_or_default();
     let mut names: Vec<String> = vec![id];
     if let (Some(key), Some(n)) = (
-        atm_common::keys::key_of(record, task),
+        atm_common::keys::key_of(settings, task),
         atm_common::keys::number_of(task),
     ) {
         names.push(key.to_string());
         names.extend(
-            record
+            settings
                 .key_history()
                 .map(|p| atm_common::ids::task_key(p, n)),
         );
@@ -92,7 +92,7 @@ pub fn record_commit(
     let text = vcs.message(&commit)?;
     let sha = CommitSha::of(&sha);
     let task = record_on_task(project, task_id, &sha)?;
-    let names = names_of(&project.data().settings()?, &task);
+    let names = names_of(project.data().settings()?.info(), &task);
     let shown = names.get(1).unwrap_or(&names[0]).clone();
     let hint = (!names.iter().any(|n| mentions(&text, n)))
         .then(|| format!("its message doesn't mention {shown}: is it the task's commit?"));

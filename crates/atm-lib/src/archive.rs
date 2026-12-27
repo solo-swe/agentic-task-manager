@@ -144,7 +144,7 @@ fn write_archive(
 ) -> Result<()> {
     let ids: Vec<Option<TaskId>> = moving.iter().map(id_of).collect();
     work.moving_into_archive();
-    if keys_format(&work.record) {
+    if keys_format(work.record.info()) {
         let next = next_task_number(&work.record, archive.tasks())?;
         work.record.set_next_number(next);
     } else {

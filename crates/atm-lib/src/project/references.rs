@@ -17,7 +17,7 @@ impl Project {
         }
         let data = self.data();
         let settings = data.settings()?;
-        if !atm_common::keys::keys_format(&settings) {
+        if !atm_common::keys::keys_format(settings.info()) {
             return TaskId::parse(reference).map_err(|_| crate::lookup::no_task(reference, false));
         }
         let record = settings.with_tasks(data.tasks(&atm_db::Query::new())?);
@@ -35,7 +35,7 @@ impl Project {
         use atm_common::keys::{MatchKind, key_number, keys_format, resolve};
         let data = self.data();
         let settings = data.settings().ok()?;
-        if !keys_format(&settings) {
+        if !keys_format(settings.info()) {
             return Some(
                 TaskId::parse(reference).map_err(|_| crate::lookup::no_task(reference, false)),
             );
@@ -126,14 +126,6 @@ impl Project {
         references.iter().map(|r| self.resolve_task(r)).collect()
     }
 
-    /// Its settings: the record without its tasks, what the keys and vocabularies are read from.
-    ///
-    /// # Errors
-    /// The task data can't be read.
-    pub fn settings(&self) -> Result<atm_common::ProjectRecord> {
-        self.data().settings()
-    }
-
     /// The working task `id`.
     ///
     /// # Errors
@@ -191,10 +183,7 @@ impl Project {
 
 /// [`Project::task_key`] with the project's `settings` read once, for naming many tasks.
 #[must_use]
-pub fn task_key_in(
-    settings: Option<&atm_common::ProjectRecord>,
-    task: &atm_common::Task,
-) -> String {
+pub fn task_key_in(settings: Option<&atm_common::Project>, task: &atm_common::Task) -> String {
     settings
         .and_then(|settings| atm_common::keys::key_of(settings, task))
         .map_or_else(

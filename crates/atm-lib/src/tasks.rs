@@ -312,7 +312,7 @@ fn details_of(
             },
         };
         let mut view = view_task(&task, is_archived, tasks, archived, &foreign, vocab)?;
-        if atm_common::keys::keys_format(record) {
+        if atm_common::keys::keys_format(record.info()) {
             let label = |id: &str| {
                 atm_common::keys::resolve(record, archive, id).map_or_else(
                     |_| {
@@ -320,7 +320,12 @@ fn details_of(
                             .and_then(|other| crate::foreign::label(runtime, &other))
                             .unwrap_or_else(|| id.to_string())
                     },
-                    |f| atm_common::keys::label_of(&atm_common::keys::with_key(record, f.task)),
+                    |f| {
+                        atm_common::keys::label_of(&atm_common::keys::with_key(
+                            record.info(),
+                            f.task,
+                        ))
+                    },
                 )
             };
             for d in &mut view.dependencies {
@@ -330,7 +335,7 @@ fn details_of(
             view.duplicated_by = view.duplicated_by.iter().map(|r| label(r)).collect();
             view.made_from = view.made_from.iter().map(|r| label(r)).collect();
             view.made_into = view.made_into.iter().map(|r| label(r)).collect();
-            view.task = atm_common::keys::with_key(record, &view.task);
+            view.task = atm_common::keys::with_key(record.info(), &view.task);
         }
         views.push(view);
     }

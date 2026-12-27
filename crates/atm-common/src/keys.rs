@@ -4,12 +4,12 @@ use std::cmp::Ordering;
 use crate::ids::{ProjectKey, TaskId, TaskKey, valid_task_uuid};
 use crate::quote::quoted;
 use crate::rules::natural_cmp;
-use crate::{Error, ProjectRecord, Result, Task};
+use crate::{Error, Project, ProjectRecord, Result, Task};
 
-/// Whether the record is in the keys format (tasks stored by UUID, shown by key).
+/// Whether the project is in the keys format (tasks stored by UUID, shown by key).
 #[must_use]
-pub fn keys_format(record: &ProjectRecord) -> bool {
-    record.keys_format()
+pub fn keys_format(project: &Project) -> bool {
+    project.keys_format()
 }
 
 /// A task's number in its project (`number`), if it has one.
@@ -18,22 +18,22 @@ pub fn number_of(task: &Task) -> Option<u64> {
     task.number()
 }
 
-/// A task's key (`ATM-527`, `ATM-IN-56` in the inbox) in a keys-format record; None in a legacy one, or for a task
+/// A task's key (`ATM-527`, `ATM-IN-56` in the inbox) in a keys-format project; None in a legacy one, or for a task
 /// without a number.
 #[must_use]
-pub fn key_of(record: &ProjectRecord, task: &Task) -> Option<TaskKey> {
-    if !keys_format(record) {
+pub fn key_of(project: &Project, task: &Task) -> Option<TaskKey> {
+    if !keys_format(project) {
         return None;
     }
     Some(TaskKey::in_collection(
-        record.key()?,
-        record.collection(),
+        project.key()?,
+        project.collection(),
         number_of(task)?,
     ))
 }
 
-fn is_prefix(record: &ProjectRecord, prefix: &str, key: &str) -> bool {
-    match record.collection().key_infix() {
+fn is_prefix(project: &Project, prefix: &str, key: &str) -> bool {
+    match project.collection().key_infix() {
         None => prefix.eq_ignore_ascii_case(key),
         Some(infix) => {
             prefix.eq_ignore_ascii_case(infix)
@@ -44,11 +44,11 @@ fn is_prefix(record: &ProjectRecord, prefix: &str, key: &str) -> bool {
     }
 }
 
-/// A copy of a task to show (ADR-007 §1): in a keys-format record, its `key` right after its `id` (worked out, never
+/// A copy of a task to show (ADR-007 §1): in a keys-format project, its `key` right after its `id` (worked out, never
 /// stored); before task keys, the task as it is.
 #[must_use]
-pub fn with_key(record: &ProjectRecord, task: &Task) -> Task {
-    let Some(key) = key_of(record, task) else {
+pub fn with_key(project: &Project, task: &Task) -> Task {
+    let Some(key) = key_of(project, task) else {
         return task.clone();
     };
     let mut out = task.clone();
@@ -239,7 +239,7 @@ pub fn resolve<'a, A: Borrow<Task>>(
 ) -> Result<TaskMatch<'a>> {
     let reference = without_draft_mark(reference);
     let id_is = |t: &Task| t.id().is_some_and(|id| id.as_str() == reference);
-    if !keys_format(record) {
+    if !keys_format(record.info()) {
         return one(&matching(record, archive, &id_is), reference, MatchKind::Id)?
             .ok_or_else(|| Error::NotFound(format!("no task {}", quoted(reference))));
     }
@@ -254,10 +254,10 @@ pub fn resolve<'a, A: Borrow<Task>>(
     let is_key = |prefix: &str| {
         record
             .key()
-            .is_some_and(|key| is_prefix(record, prefix, key.as_str()))
+            .is_some_and(|key| is_prefix(record.info(), prefix, key.as_str()))
     };
     let history: Vec<&str> = record.key_history().collect();
-    let was_key = |prefix: &str| history.iter().any(|h| is_prefix(record, prefix, h));
+    let was_key = |prefix: &str| history.iter().any(|h| is_prefix(record.info(), prefix, h));
     let parsed = split_key(reference);
     if let Some((prefix, number)) = parsed {
         let has_number = |t: &Task| number_of(t) == Some(number);

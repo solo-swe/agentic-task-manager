@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashSet};
 
-use atm_common::{ObjectId, ProjectRecord, TaskHandle, TaskKey};
+use atm_common::{ObjectId, TaskHandle, TaskKey};
 use atm_review::ReviewStore;
 use atm_review::code_review::{
     self, ChangeOwners, CodeReview, CommitId, CommitOwners, DiffRecipe, Owner, RecipeCache,
@@ -154,7 +154,7 @@ fn review_tasks(
         .collect()
 }
 
-fn key_of(settings: Option<&ProjectRecord>, task: &atm_common::Task) -> Option<TaskKey> {
+fn key_of(settings: Option<&atm_common::Project>, task: &atm_common::Task) -> Option<TaskKey> {
     settings
         .and_then(|settings| atm_common::keys::key_of(settings, task))
         .or_else(|| TaskKey::parse(task.id()?.as_str()).ok())

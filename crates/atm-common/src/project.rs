@@ -379,6 +379,36 @@ impl Project {
         self.id.as_ref()
     }
 
+    /// The task data's format (ADR-007 §6): `format`, [`crate::ids::LEGACY_FORMAT`] without one. None when it is
+    /// under 1.
+    #[must_use]
+    pub fn format(&self) -> Option<u64> {
+        Some(self.format.unwrap_or(crate::ids::LEGACY_FORMAT)).filter(|n| *n >= 1)
+    }
+
+    /// Whether tasks are stored by UUID and shown by key (ADR-007).
+    #[must_use]
+    pub fn keys_format(&self) -> bool {
+        self.format() == Some(crate::ids::KEYS_FORMAT)
+    }
+
+    /// The project's short name (`key`), if it has one.
+    #[must_use]
+    pub fn key(&self) -> Option<&ProjectKey> {
+        self.key.as_ref()
+    }
+
+    /// The project's earlier short names, oldest first, whose keys still find their tasks (`key_history`).
+    pub fn key_history(&self) -> impl Iterator<Item = &str> {
+        self.key_history.iter().flatten().map(String::as_str)
+    }
+
+    /// The workflow as the project sets it, without the defaults; none when none is set.
+    #[must_use]
+    pub fn own_workflow(&self) -> Option<&Workflow> {
+        self.workflow.as_ref()
+    }
+
     /// The same settings without their statuses: what a store that keeps each status on its own keeps as the
     /// project's.
     #[must_use]

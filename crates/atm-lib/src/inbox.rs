@@ -52,7 +52,7 @@ pub(crate) fn made_from(project: &Project) -> Result<BTreeMap<u64, Vec<TaskHandl
     let every_place = Query::new().in_places(&[TaskPlace::Working, TaskPlace::Archive]);
     let mut made: BTreeMap<u64, Vec<TaskHandle>> = BTreeMap::new();
     for task in &data.tasks(&every_place)? {
-        let handle = task_key_of(&settings, task)
+        let handle = task_key_of(settings.info(), task)
             .map(TaskHandle::Key)
             .or_else(|| task.id().cloned().map(TaskHandle::Id));
         let Some(handle) = handle else { continue };
@@ -86,7 +86,7 @@ pub(crate) fn made_for_items(
                 .collect(),
         );
     for task in &data.tasks(&naming)? {
-        let handle = task_key_of(&settings, task)
+        let handle = task_key_of(settings.info(), task)
             .map(TaskHandle::Key)
             .or_else(|| task.id().cloned().map(TaskHandle::Id));
         let Some(handle) = handle else { continue };
@@ -451,7 +451,7 @@ fn made_for(project: &Project, item: &Task) -> Result<Vec<TaskHandle>> {
         .iter()
         .filter(|task| task.sources().any(|s| *s == source))
         .filter_map(|task| {
-            task_key_of(&settings, task)
+            task_key_of(settings.info(), task)
                 .map(TaskHandle::Key)
                 .or_else(|| task.id().cloned().map(TaskHandle::Id))
         })

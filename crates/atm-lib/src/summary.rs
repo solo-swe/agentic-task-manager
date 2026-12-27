@@ -166,7 +166,7 @@ fn git_summary(project: &Project, tasks: &[&Task]) -> GitLine {
 }
 
 fn key(record: &ProjectRecord, task: Option<&Task>) -> Option<TaskKey> {
-    task.and_then(|t| key_of(record, t))
+    task.and_then(|t| key_of(record.info(), t))
 }
 
 struct KeyContext<'a> {
@@ -293,7 +293,7 @@ fn board(
     let todo_cards = todo
         .iter()
         .map(|e| {
-            let labels = (!e.waits.is_empty() && keys_format(shown.record))
+            let labels = (!e.waits.is_empty() && keys_format(shown.record.info()))
                 .then(|| e.waits.iter().map(|d| (shown.label)(d)).collect());
             let facts = CardFacts::Todo {
                 with_user: e.task.is_with_user(),
@@ -569,7 +569,10 @@ pub fn project_summary_of(project: &Project, digest: &TaskDigest) -> Result<Proj
             let own = by_id(Some(id))
                 .cloned()
                 .or_else(|| crate::query::archived_task(&data, id).ok().flatten());
-            own.map_or_else(|| id.to_string(), |t| label_of(&with_key(record, &t)))
+            own.map_or_else(
+                || id.to_string(),
+                |t| label_of(&with_key(record.info(), &t)),
+            )
         }
         TaskReference::Foreign(other) => {
             crate::foreign::label(runtime, other).unwrap_or_else(|| {

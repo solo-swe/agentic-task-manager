@@ -28,7 +28,7 @@ fn base_branch(project: &Project) -> BranchName {
     project
         .settings()
         .ok()
-        .and_then(|settings| settings.own_workflow().and_then(|w| w.base().cloned()))
+        .and_then(|settings| settings.own_workflow()?.base().cloned())
         .unwrap_or_else(|| crate::code::default_base(project))
 }
 

@@ -420,7 +420,7 @@ fn status_rules(
         };
         let view = view_task(&all[at], false, &all_refs, &lookup, foreign, &vocab)?;
         let claim = work.coordination.claim(task_id);
-        let task = atm_common::keys::with_key(&work.record, &task);
+        let task = atm_common::keys::with_key(work.record.info(), &task);
         Ok((
             Some(StatusChange {
                 task,

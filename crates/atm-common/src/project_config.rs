@@ -21,8 +21,12 @@ pub const REVIEWS_DATABASE_KEY: &str = "reviews.database";
 pub const REVIEWS_SYNC_INTERVAL_KEY: &str = "reviews.sync_interval";
 /// The key saying where the project is: its working copy's top folder. Its opener sets it; a config file doesn't.
 pub const ROOT_KEY: &str = "root";
+/// The key naming which of its store's projects the project is, by its ID: needed only where the store holds more
+/// than one.
+pub const PROJECT_KEY: &str = "project";
 /// The keys a project's config file may have.
-pub const FILE_KEYS: [&str; 7] = [
+pub const FILE_KEYS: [&str; 8] = [
+    PROJECT_KEY,
     STORE_KEY,
     STORE_DATABASE_KEY,
     STORE_SYNC_INTERVAL_KEY,

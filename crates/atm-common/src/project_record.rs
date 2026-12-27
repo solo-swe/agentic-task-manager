@@ -2,7 +2,7 @@ use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{KEYS_FORMAT, LEGACY_FORMAT, ProjectKey, TaskId};
+use crate::ids::{ProjectKey, TaskId};
 use crate::json_record::{lenient_list, lenient_object};
 use crate::project::LegacyPhase;
 use crate::{Project, Release, Sprint, Task};
@@ -173,19 +173,19 @@ impl ProjectRecord {
     /// whole number). None when it is under 1.
     #[must_use]
     pub fn format(&self) -> Option<u64> {
-        Some(self.info().format.unwrap_or(LEGACY_FORMAT)).filter(|n| *n >= 1)
+        self.info().format()
     }
 
     /// Whether tasks are stored by UUID and shown by key (ADR-007).
     #[must_use]
     pub fn keys_format(&self) -> bool {
-        self.format() == Some(KEYS_FORMAT)
+        self.info().keys_format()
     }
 
     /// The project's short name (`meta.key`), if it has one.
     #[must_use]
     pub fn key(&self) -> Option<&ProjectKey> {
-        self.info().key.as_ref()
+        self.info().key()
     }
 
     /// The collection the record holds (`meta.collection`, ADR-019): `tasks` when it says none.

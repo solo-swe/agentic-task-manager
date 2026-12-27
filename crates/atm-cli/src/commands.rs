@@ -345,8 +345,8 @@ impl<'a> WorkingFolder<'a> {
     pub fn palette(&mut self) -> crate::output::Palette {
         self.project()
             .ok()
-            .and_then(|p| p.settings().ok())
-            .map(|settings| crate::output::Palette::of_record(&settings))
+            .and_then(|p| p.data().vocabulary().ok())
+            .map(crate::output::Palette::of_vocab)
             .unwrap_or_default()
     }
 

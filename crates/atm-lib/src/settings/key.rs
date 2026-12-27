@@ -24,7 +24,7 @@ pub struct KeySet {
 /// The same key it has.
 pub fn set_project_key(project: &mut Project, key: &ProjectKey) -> Result<KeySet> {
     crate::changes::change_named(project, &[], |work: &mut ChangeData| {
-        let keyed = atm_common::keys::keys_format(&work.record);
+        let keyed = atm_common::keys::keys_format(work.record.info());
         let from = work.record.key().cloned();
         if from.as_ref() == Some(key) {
             return Err(Error::Invalid(format!(

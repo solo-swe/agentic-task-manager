@@ -165,7 +165,7 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
             }
             let key = ProjectKey::parse(key.trim())?;
             let project = folder.project()?;
-            let settings = project.store().settings_record()?;
+            let settings = project.settings()?;
             let legacy = !atm_common::keys::keys_format(&settings);
             let current = settings.key().cloned();
             let set = if legacy && current.as_ref() == Some(&key) {

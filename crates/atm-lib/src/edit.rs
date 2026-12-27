@@ -322,7 +322,7 @@ fn add_tasks(
             )));
         }
     }
-    if keys_format(&work.record) {
+    if keys_format(work.record.info()) {
         return add_keyed_tasks(work, tasks, entries);
     }
     let ids = allocate_ids(&mut work.record, tasks.len())?;
@@ -458,7 +458,7 @@ fn add_keyed_tasks(
         let shown = |id: &TaskId| {
             all.iter()
                 .find(|t| t.id() == Some(id))
-                .and_then(|t| key_of(&work.record, t))
+                .and_then(|t| key_of(work.record.info(), t))
                 .map_or_else(|| id.to_string(), |key| key.to_string())
         };
         return Err(Error::Invalid(format!(

@@ -101,7 +101,7 @@ impl ProjectRecord {
 
     /// The project's earlier short names, oldest first, whose keys still find their tasks (`meta.key_history`).
     pub fn key_history(&self) -> impl Iterator<Item = &str> {
-        self.info().key_history.iter().flatten().map(String::as_str)
+        self.info().key_history()
     }
 
     /// The project's short name is `key`, and `history` its earlier ones (none: the file keeps no list of them).
@@ -236,7 +236,7 @@ impl ProjectRecord {
     /// set isn't an object).
     #[must_use]
     pub fn own_workflow(&self) -> Option<&Workflow> {
-        self.info().workflow.as_ref()
+        self.info().own_workflow()
     }
 
     /// The workflow is `workflow`, as given.
