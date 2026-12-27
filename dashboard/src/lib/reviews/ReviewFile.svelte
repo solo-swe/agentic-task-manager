@@ -253,7 +253,7 @@
     </label>
   </header>
   {#if !folded}
-    <div class="review-file-body" bind:this={body}>
+    <div class="review-file-body" class:remade={measured > 0} bind:this={body}>
       {#each drifted as chain (chain.id)}
         <p class="review-drifted" class:review-outdated={!!chain.outdated_by} data-chain={chain.id}>
           {#if chain.outdated_by}
@@ -413,8 +413,11 @@
   /* A diff not drawn yet stands at its estimate (ATM-615, `DRAWING`), so the pane doesn't shrink under the reader
      while it loads. ATM-1174: a long document made again as it came near above the view stood a line high while
      its CompMD page drew, the review 12,000 px shorter for that moment: the pane, pushed to its new end, was thrown to
-     the review's end by WebKit's scroll anchoring once the document was drawn */
-  .review-file-body:has(:global(.diff-loading), :global([data-compmd='loading'])) {
+     the review's end by WebKit's scroll anchoring once the document was drawn. Only a card drawn before holds while
+     its page draws (ATM-1367): a first one's estimate is a guess, and its drop to the height drawn moved a file just
+     jumped to */
+  .review-file-body:has(:global(.diff-loading)),
+  .review-file-body.remade:has(:global([data-compmd='loading'])) {
     min-height: var(--card-estimate);
   }
   .review-file-head {
