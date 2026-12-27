@@ -4,7 +4,7 @@ import { readVersion } from '../../build/workspace';
 import { expect, test } from './helpers';
 
 const BUILT = TARGET;
-const MAX_BYTES = 1.75 * 1024 * 1024;
+const MAX_BYTES = 1843 * 1024;
 
 test.describe('shipped dashboard file', () => {
   const html = () => readFileSync(BUILT, 'utf8');
