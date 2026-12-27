@@ -793,8 +793,9 @@
         {#if openShown.length}<button
             class="app-sidebar-clear"
             id="app-sidebar-clear"
-            title="Close every open tab (Reopen Closed Tab brings them back)"
-            onclick={() => tabs.closeOpen()}>Clear</button
+            title="Clear: close every open tab (Reopen Closed Tab brings them back)"
+            aria-label="Clear the open tabs"
+            onclick={() => tabs.closeOpen()}><Icon name="list-x" size={14} /></button
           >{/if}
       </h2>
       {@render section(openShown, false, 'Open tabs', 'app-sidebar-open')}
@@ -958,18 +959,21 @@
     margin-top: var(--space-3);
     padding-top: var(--space-4);
   }
+  /* Its box overhangs the heading's line, so the heading stays the rail's height and no row below moves */
   .app-sidebar-clear {
-    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    margin: calc(-1 * var(--space-2)) 0;
+    padding: var(--space-1);
     border: 0;
+    border-radius: var(--radius-sm);
     background: none;
     color: inherit;
-    font: inherit;
-    letter-spacing: inherit;
-    text-transform: inherit;
     cursor: pointer;
   }
   .app-sidebar-clear:hover,
   .app-sidebar-clear:focus-visible {
+    background: var(--surface);
     color: var(--text);
   }
   .app-sidebar-section {
