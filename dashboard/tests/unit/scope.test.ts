@@ -1,23 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { Sprint, SprintState } from '$generated/api';
+import type { SprintState } from '$generated/api';
 import { ACTIVE, BACKLOG } from '../../src/lib/filters';
 import { lastClosed, scopeOf } from '../../src/lib/scope';
 import { NO_SPRINTS } from '../../src/lib/sprints';
-import type { Task } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
-import { sprintModel, withKinds, type FixtureFile } from './views';
+import { servedOf, sprintModel, withKinds } from './views';
 import sprintsFile from '../fixtures/sprints.json';
 
-const file = sprintsFile as FixtureFile;
-const tasks = withKinds(file.tasks as Task[]);
+const { file, sprints = [] } = servedOf(sprintsFile);
+const tasks = withKinds(file.tasks ?? []);
 const vocab = DEFAULT_VOCABULARY;
-const model = sprintModel(file.meta, tasks, vocab);
+const model = sprintModel(sprints, tasks, vocab);
 const withStates = (states: Record<string, SprintState>) =>
   sprintModel(
-    {
-      ...file.meta,
-      sprints: (file.meta!.sprints as Sprint[]).map((s) => ({ ...s, state: states[s.id] ?? s.state })),
-    },
+    sprints.map((s) => ({ ...s, state: states[s.id] ?? s.state })),
     tasks,
     vocab,
   );

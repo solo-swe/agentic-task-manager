@@ -5,13 +5,12 @@ import { fromServed, NO_FORECAST, type Forecast } from '../../src/lib/forecast';
 import type { SprintModel } from '../../src/lib/sprints';
 import type { Task } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
-import progress from '../fixtures/progress.json';
 import { progressTasks, sprintModel, taskWith, vocabulary, withKinds } from './views';
 
 const NOW = Date.parse('2026-04-06T12:00:00Z');
 const tasks = progressTasks;
 const at = (iso: string) => Date.parse(iso);
-const model = sprintModel(progress.meta, tasks, DEFAULT_VOCABULARY);
+const model = sprintModel(undefined, tasks, DEFAULT_VOCABULARY);
 
 function forecastWith(
   m: SprintModel,
@@ -93,20 +92,18 @@ describe('burndown', () => {
   });
 
   it("a focused closed sprint ends where it closed; an open sprint's due date is marked", () => {
-    const meta = {
-      sprints: [
-        { id: 'Old', state: 'closed' as const, start: '2026-04-01T08:00:00Z', end: '2026-04-02T16:00:00Z' },
-        {
-          id: 'Now',
-          state: 'active' as const,
-          start: '2026-04-02T16:00:00Z',
-          due: '2026-04-08',
-          due_end: '2026-04-08T23:59:59Z',
-        },
-      ],
-    };
+    const sprints = [
+      { id: 'Old', state: 'closed' as const, start: '2026-04-01T08:00:00Z', end: '2026-04-02T16:00:00Z' },
+      {
+        id: 'Now',
+        state: 'active' as const,
+        start: '2026-04-02T16:00:00Z',
+        due: '2026-04-08',
+        due_end: '2026-04-08T23:59:59Z',
+      },
+    ];
     const inSprints = tasks.map((x) => ({ ...x, sprint: x.phase === 0 ? 'Old' : 'Now' }));
-    const m = sprintModel(meta, inSprints, DEFAULT_VOCABULARY);
+    const m = sprintModel(sprints, inSprints, DEFAULT_VOCABULARY);
     const f = forecastWith(m, [['Old'], ['Now', [30, 20, 40]]], 'Now');
     const old = burndown(inSprints, f, NOW, 'Old', undefined, m);
     expect(old.end).toBe(at('2026-04-02T16:00:00Z'));

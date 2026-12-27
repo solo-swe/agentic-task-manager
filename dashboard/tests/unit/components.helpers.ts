@@ -6,12 +6,16 @@ import type { Release } from '../../src/lib/releases';
 import type { SprintModel } from '../../src/lib/sprints';
 import type { Task, TasksFile } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY, type Vocabulary } from '../../src/lib/vocab';
-import { sprintModel, tallyOf, withKinds, withLinks, type FixtureFile } from './views';
+import type { Release as StoredRelease, Sprint as StoredSprint } from '$generated/api';
+import { servedOf, sprintModel, tallyOf, withKinds, withLinks } from './views';
 
-/** What atm serves beside the tasks, as a test gives it */
+/** What atm serves beside the tasks, as a test gives it: the views themselves, or the project's stored sprints and
+ * releases the fakes make them from (views.ts) */
 export interface TaskFileExtras {
   sprints?: SprintModel;
   releases?: Release[];
+  sprintRecords?: readonly Partial<StoredSprint>[];
+  releaseRecords?: readonly Partial<StoredRelease>[];
 }
 
 let loadedTasks: { tasks: Task[]; byId: ReadonlyMap<string, Task>; archived: Task[] } = {
@@ -36,20 +40,20 @@ export function fixtureTask(id: string): Task {
 /**
  * Put the shared dashboard state into a freshly loaded state for a component test, as atm serves the project: its
  * vocabulary (`vocab`, the defaults unless given), each task's kind (ATM-718), and its sprints and releases (ATM-720:
- * `served`'s, else the fake's for the fixture's meta, views.ts), atm's tally of them; the tasks themselves are the
- * test's to give (`fixtureTasks`, `fixtureTask`). `archive` stands for the project's archive, counted in the tally.
+ * `served`'s, else the fakes' of its stored ones, views.ts), atm's tally of them; the tasks themselves are the test's
+ * to give (`fixtureTasks`, `fixtureTask`). `archive` stands for the project's archive, counted in the tally.
  */
 export function loadIntoDashboard(
-  data: FixtureFile,
+  data: TasksFile,
   archive?: TasksFile,
   vocab: Vocabulary = DEFAULT_VOCABULARY,
   served: TaskFileExtras = {},
 ) {
-  const withTheirKinds = { ...data, tasks: withLinks(withKinds(data.tasks ?? [], vocab), data.meta) };
+  const withTheirKinds = { ...data, tasks: withLinks(withKinds(data.tasks ?? [], vocab), served.sprintRecords) };
   const { tasks, taskMap, projectName, meta, bytes } = parseTasksFile(withTheirKinds, JSON.stringify(data).length);
   const archived = withKinds(archive?.tasks ?? [], vocab);
-  const releases = (meta as { releases?: { id: string }[] } | undefined)?.releases ?? [];
-  const sprints = served.sprints ?? sprintModel(meta, [...tasks, ...archived], vocab);
+  const releases = served.releaseRecords ?? [];
+  const sprints = served.sprints ?? sprintModel(served.sprintRecords, [...tasks, ...archived], vocab);
   loadedTasks = { tasks, byId: taskMap, archived };
   Object.assign(dashboard, {
     projectName,
@@ -78,6 +82,16 @@ export function loadIntoDashboard(
   });
   Object.assign(dashboard.view, { filters: emptyFilters(), query: '' });
   dashboard.loader.loadError = null;
+}
+
+/** `loadIntoDashboard` for a task file as stored (views.ts `servedOf`): its sprints and releases served apart */
+export function loadStored(
+  stored: Parameters<typeof servedOf>[0],
+  archive?: TasksFile,
+  vocab: Vocabulary = DEFAULT_VOCABULARY,
+) {
+  const { file, sprints, releases } = servedOf(stored);
+  loadIntoDashboard(file, archive, vocab, { sprintRecords: sprints, releaseRecords: releases });
 }
 
 /** Let Bits UI's layers arm (T-431): a dialog or popup listens for Escape and outside clicks a moment after it opens */

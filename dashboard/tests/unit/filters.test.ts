@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { Sprint } from '$generated/api';
 import {
   ACTIVE,
   BACKLOG,
@@ -20,7 +19,7 @@ import { NO_SPRINTS, type SprintModel } from '../../src/lib/sprints';
 import type { OfferedValues } from '../../src/lib/tally';
 import type { Task } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY, type Vocabulary } from '../../src/lib/vocab';
-import { sprintModel, vocabulary, withKinds, withLinks, type FixtureFile } from './views';
+import { servedOf, sprintModel, vocabulary, withKinds, withLinks } from './views';
 import standardFile from '../fixtures/standard.json';
 import edgeFile from '../fixtures/edge-cases.json';
 import sprintsFile from '../fixtures/sprints.json';
@@ -53,7 +52,7 @@ describe('shownSprintOptions (SR-7.1)', () => {
 });
 
 const standard = withKinds(standardFile.tasks as Task[]);
-const model = sprintModel(standardFile.meta, standard, DEFAULT_VOCABULARY);
+const model = sprintModel(undefined, standard, DEFAULT_VOCABULARY);
 const ids = (tasks: Task[]) => tasks.map((t) => t.id);
 const filters = (f: Partial<Record<keyof Filters, string[]>>): Filters => ({
   sprint: new Set(f.sprint),
@@ -124,7 +123,7 @@ describe('filterOptions', () => {
       types: [{ id: 'test', label: 'Tests' }],
       phaseNames: new Map([[1, 'Core']]),
     });
-    const o = optionsOf(standard, vocab, sprintModel({}, standard, vocab));
+    const o = optionsOf(standard, vocab, sprintModel(undefined, standard, vocab));
     expect(o.status.map((x) => x.label)).toEqual(['Doing', 'Backlog', 'Shipped', 'Blocked', 'In Progress', 'Skipped']);
     expect(o.type.slice(0, 3).map((x) => x.label)).toEqual(['Tests', 'Bugfix', 'Docs']);
     expect(o.sprint.map((x) => x.label)).toEqual(['Core', 'Phase 2', 'Phase 0']);
@@ -133,7 +132,7 @@ describe('filterOptions', () => {
   it('lists sprints in their order (phases numerically, not as strings)', () => {
     const t = { name: 'x', type: 'feature', description: '', status: 'todo' };
     const tasks = [10, 2, 1].map((phase, i) => ({ ...t, id: `T-${i}`, phase })) as Task[];
-    const m = sprintModel({}, tasks, DEFAULT_VOCABULARY);
+    const m = sprintModel(undefined, tasks, DEFAULT_VOCABULARY);
     expect(optionsOf(tasks, undefined, m).sprint.map((x) => x.value)).toEqual(['Phase 1', 'Phase 2', 'Phase 10']);
   });
 
@@ -181,9 +180,9 @@ describe('filterOptions', () => {
 });
 
 describe('sprints, releases and components (SR-7.1)', () => {
-  const file = sprintsFile as FixtureFile;
-  const tasks = withLinks(withKinds(file.tasks as Task[]), file.meta);
-  const m = sprintModel(file.meta, tasks, DEFAULT_VOCABULARY);
+  const { file, sprints = [] } = servedOf(sprintsFile);
+  const tasks = withLinks(withKinds(file.tasks ?? []), sprints);
+  const m = sprintModel(sprints, tasks, DEFAULT_VOCABULARY);
   const withComponents = tasks.map((t, i) => (i < 2 ? { ...t, components: ['api', 'ui'] } : t));
 
   it('the Sprint group: the active sprint, the planned ones, the backlog, then the closed ones', () => {
@@ -197,7 +196,7 @@ describe('sprints, releases and components (SR-7.1)', () => {
   it('ACTIVE selects the active sprint, and nothing while none is active (T-323)', () => {
     expect(ids(filterTasks(tasks, filters({ sprint: [ACTIVE] }), undefined, m))).toEqual(['T-002', 'T-003', 'T-004']);
     const none = sprintModel(
-      { ...file.meta, sprints: (file.meta!.sprints as Sprint[]).map((s) => ({ ...s, state: 'closed' as const })) },
+      sprints.map((s) => ({ ...s, state: 'closed' as const })),
       tasks,
       DEFAULT_VOCABULARY,
     );

@@ -3,10 +3,9 @@ import type { StatsForecast } from '$generated/api';
 import { BACKLOG } from '../../src/lib/filters';
 import { fromServed, NO_FORECAST, sprintKey } from '../../src/lib/forecast';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
-import progress from '../fixtures/progress.json';
 import { progressTasks, sprintModel } from './views';
 
-const model = sprintModel(progress.meta, progressTasks, DEFAULT_VOCABULARY);
+const model = sprintModel(undefined, progressTasks, DEFAULT_VOCABULARY);
 
 const served: StatsForecast = {
   pace: { likely: 20, low: 15, high: 25, based_on: 3 },

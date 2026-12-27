@@ -11,7 +11,7 @@ import { derived } from './views';
 import archiveFile from '../fixtures/archive.json';
 import sprints from '../fixtures/sprints.json';
 import standard from '../fixtures/standard.json';
-import { loadIntoDashboard } from './components.helpers';
+import { loadIntoDashboard, loadStored } from './components.helpers';
 import { shown } from './task-detail.fakes';
 
 vi.mock('../../src/lib/compmd', async (actual) => ({
@@ -83,7 +83,7 @@ describe('DetailPanel', () => {
   });
 
   it('shows its sprint and release, and the sprints it was carried through, flagged from twice (SR-7.6, SR-4.5)', async () => {
-    loadIntoDashboard(sprints as TasksFile);
+    loadStored(sprints);
     const { container } = render(DetailPanel);
     dashboard.showDetail('T-003');
     await shown();
@@ -208,11 +208,10 @@ describe('DetailPanel', () => {
   });
 
   it('a task carried twice or more is flagged, as atm counts it (derived.carried)', async () => {
-    const data = sprints as TasksFile;
-    const tasks = (data.tasks ?? []).map((t) =>
-      t.id === 'T-003' ? { ...t, derived: { ...t.derived, carried: 2 } as Task['derived'] } : t,
+    const tasks = sprints.tasks.map((t) =>
+      t.id === 'T-003' ? { ...t, derived: { carried: 2 } as Task['derived'] } : t,
     );
-    loadIntoDashboard({ ...data, tasks });
+    loadStored({ ...sprints, tasks });
     const { container } = render(DetailPanel);
     dashboard.showDetail('T-003');
     await shown();

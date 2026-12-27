@@ -209,10 +209,12 @@ describe('TaskCard', () => {
   });
 
   it('a task open in a closed sprint: its sprint badge is marked (T-323)', () => {
-    loadIntoDashboard({
-      meta: { sprints: [{ id: 'Old', state: 'closed' }] },
-      tasks: [{ ...task('T-001'), phase: undefined, sprint: 'Old', status: 'todo' } as unknown as Task],
-    });
+    loadIntoDashboard(
+      { tasks: [{ ...task('T-001'), phase: undefined, sprint: 'Old', status: 'todo' } as unknown as Task] },
+      undefined,
+      undefined,
+      { sprintRecords: [{ id: 'Old', state: 'closed' }] },
+    );
     const { container } = render(TaskCard, { task: fixtureTask('T-001'), showSprint: true });
     const badge = container.querySelector('.task-card-sprint')!;
     expect(badge).toHaveClass('leftover');

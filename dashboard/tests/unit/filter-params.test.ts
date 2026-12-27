@@ -11,7 +11,7 @@ import { NO_SPRINTS } from '../../src/lib/sprints';
 import { withView } from '../../src/lib/tabs';
 import { sprintModel } from './views';
 
-const model = sprintModel({ sprints: [{ id: 'Phase 1' }, { id: 'Phase 2' }] } as never, []);
+const model = sprintModel([{ id: 'Phase 1' }, { id: 'Phase 2' }], []);
 const filters = (given: Partial<Record<keyof Filters, string[]>>): Filters =>
   ({ ...emptyFilters(), ...Object.fromEntries(Object.entries(given).map(([g, v]) => [g, new Set(v)])) }) as Filters;
 const plain = (f: Filters) => Object.fromEntries(FILTER_GROUPS.map((g) => [g, [...f[g]].sort()]));

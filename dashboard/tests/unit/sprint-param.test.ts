@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { ACTIVE, BACKLOG } from '../../src/lib/filters';
 import { sprintParamOf, sprintParamValues, withSprintParam } from '../../src/lib/sprint-param';
-import type { Task, TasksFile } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
-import { sprintModel, withKinds } from './views';
+import { servedOf, sprintModel, withKinds } from './views';
 import sprintsFile from '../fixtures/sprints.json';
 
-const file = sprintsFile as TasksFile;
-const model = sprintModel(file.meta, withKinds(file.tasks as Task[]), DEFAULT_VOCABULARY);
+const { file, sprints } = servedOf(sprintsFile);
+const model = sprintModel(sprints, withKinds(file.tasks ?? []), DEFAULT_VOCABULARY);
 
 describe('the Sprint filter in the address (T-323)', () => {
   it('reads active, backlog, all and names (any case); unknown names are dropped; none without the parameter', () => {
@@ -21,7 +20,7 @@ describe('the Sprint filter in the address (T-323)', () => {
 
   it('reads back a sprint whose name holds a comma, alone or with others, as it writes it (T-494)', () => {
     const withComma = sprintModel(
-      { ...file.meta, sprints: [{ id: 'Library, gallery and blog' }, { id: 'Library' }, { id: 'Next' }] },
+      [{ id: 'Library, gallery and blog' }, { id: 'Library' }, { id: 'Next' }],
       [],
       DEFAULT_VOCABULARY,
     );

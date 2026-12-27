@@ -2,15 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { BACKLOG } from '../../src/lib/filters';
 import type { FilterFacets, TaskTallies } from '$generated/api';
 import { NO_VALUE, pagedGroups, severalSprints, shownFacets } from '../../src/lib/list-groups';
-import type { Task, TasksFile } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
-import { sprintModel, vocabulary, withKinds } from './views';
+import { servedOf, sprintModel, vocabulary, withKinds } from './views';
 import sprintsFile from '../fixtures/sprints.json';
 
-const file = sprintsFile as TasksFile;
-const tasks = withKinds(file.tasks as Task[]);
+const { file, sprints } = servedOf(sprintsFile);
+const tasks = withKinds(file.tasks ?? []);
 const vocab = DEFAULT_VOCABULARY;
-const model = sprintModel(file.meta, tasks, vocab);
+const model = sprintModel(sprints, tasks, vocab);
 
 const facet = (values: Record<string, number>, none = 0, tasks = 0) => ({
   tasks,
@@ -84,15 +83,13 @@ describe('shownFacets and severalSprints', () => {
 describe('pagedGroups’ order (T-323)', () => {
   it('by sprint: the active one, the planned ones in order, the backlog, then the closed ones, most recent first', () => {
     const more = sprintModel(
-      {
-        sprints: [
-          { id: 'Old', state: 'closed' },
-          { id: 'Newer', state: 'closed' },
-          { id: 'Now', state: 'active' },
-          { id: 'Next', state: 'planned' },
-          { id: 'Later', state: 'planned' },
-        ],
-      },
+      [
+        { id: 'Old', state: 'closed' },
+        { id: 'Newer', state: 'closed' },
+        { id: 'Now', state: 'active' },
+        { id: 'Next', state: 'planned' },
+        { id: 'Later', state: 'planned' },
+      ],
       [],
       vocab,
     );

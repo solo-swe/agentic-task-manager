@@ -4,11 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ScopeBar from '../../src/lib/shell/ScopeBar.svelte';
 import { ACTIVE, BACKLOG } from '../../src/lib/filters';
 import { dashboard } from '../../src/lib/state.svelte';
-import type { Sprint as StoredSprint } from '$generated/api';
-import type { Task, TasksFile } from '../../src/lib/types';
+import type { Release as StoredRelease, Sprint as StoredSprint } from '$generated/api';
+import type { Task } from '../../src/lib/types';
 import sprintsFile from '../fixtures/sprints.json';
 import { loadIntoDashboard, settled } from './components.helpers';
-import type { FixtureFile } from './views';
+import { servedOf } from './views';
 import { matchingOf } from '../../src/lib/tally';
 
 vi.mock('../../src/lib/tally', async (actual) => ({
@@ -17,13 +17,24 @@ vi.mock('../../src/lib/tally', async (actual) => ({
 }));
 
 const NOW = Date.parse('2026-04-09T12:00:00Z');
-const file = sprintsFile as FixtureFile;
+const stored = servedOf(sprintsFile);
 
-function load(edit: (t: Task) => Partial<Task> = () => ({}), meta = file.meta) {
-  loadIntoDashboard({ meta, tasks: (file.tasks as Task[]).map((t) => ({ ...t, ...edit(t) })) });
+function load(
+  edit: (t: Task) => Partial<Task> = () => ({}),
+  sprints: StoredSprint[] = stored.sprints ?? [],
+  releases: StoredRelease[] = stored.releases ?? [],
+) {
+  const tasks = (stored.file.tasks ?? []).map((t) => ({ ...t, ...edit(t) }));
+  loadIntoDashboard({ ...stored.file, tasks }, undefined, undefined, {
+    sprintRecords: sprints,
+    releaseRecords: releases,
+  });
   dashboard.loadedAt = NOW;
   dashboard.tab = 'kanban';
 }
+
+const adaClosed = () =>
+  (stored.sprints ?? []).map((s) => (s.id === 'Ada Lovelace' ? { ...s, state: 'closed' as const } : s));
 
 const text = (c: HTMLElement, selector: string) => c.querySelector(selector)?.textContent?.replace(/\s+/g, ' ').trim();
 
@@ -107,13 +118,7 @@ describe('ScopeBar (T-323)', () => {
     expect(text(container, '#scope-hint')).toBe(
       'starts once Ada Lovelace is closed · /atm-close-sprint then /atm-plan-sprint',
     );
-    const meta = {
-      ...file.meta,
-      sprints: (file.meta!.sprints as StoredSprint[]).map((s) =>
-        s.id === 'Ada Lovelace' ? { ...s, state: 'closed' as const } : s,
-      ),
-    };
-    load(undefined, meta);
+    load(undefined, adaClosed());
     dashboard.view.setSprintScope(['Alan Turing']);
     await tick();
     expect(text(container, '#scope-hint')).toBe('start it with /atm-plan-sprint');
@@ -137,11 +142,8 @@ describe('ScopeBar (T-323)', () => {
   });
 
   it("a closed sprint's release: released once it shipped", async () => {
-    const meta = { ...file.meta, releases: [{ id: '0.9', state: 'released' as const }] };
-    const sprints = (meta.sprints as StoredSprint[]).map((s) =>
-      s.id === 'Foundations' ? { ...s, release: '0.9' } : s,
-    );
-    load(undefined, { ...meta, sprints });
+    const sprints = (stored.sprints ?? []).map((s) => (s.id === 'Foundations' ? { ...s, release: '0.9' } : s));
+    load(undefined, sprints, [{ id: '0.9', state: 'released' } as StoredRelease]);
     dashboard.view.setSprintScope(['Foundations']);
     const { container } = render(ScopeBar);
     await tick();
@@ -185,13 +187,7 @@ describe('ScopeBar (T-323)', () => {
   });
 
   it('no active sprint: the last closed and the next planned, and how to start it; ACTIVE selects nothing', async () => {
-    const meta = {
-      ...file.meta,
-      sprints: (file.meta!.sprints as StoredSprint[]).map((s) =>
-        s.id === 'Ada Lovelace' ? { ...s, state: 'closed' as const } : s,
-      ),
-    };
-    load(undefined, meta);
+    load(undefined, adaClosed());
     dashboard.view.setSprintScope([ACTIVE]);
     const { container } = render(ScopeBar);
     await tick();
@@ -229,7 +225,7 @@ describe('ScopeBar (T-323)', () => {
   });
 
   it('a project without sprints has no scope bar', () => {
-    loadIntoDashboard({ meta: { project: 'Plain' }, tasks: [] } as unknown as TasksFile);
+    loadIntoDashboard({ meta: { project: 'Plain' }, tasks: [] });
     const { container } = render(ScopeBar);
     expect(container.querySelector('#scope-bar')).toBeNull();
   });

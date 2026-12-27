@@ -7,7 +7,7 @@ import { dashboard } from '../../src/lib/state.svelte';
 import { listSource } from '../../src/lib/tasks/list-source.svelte';
 import type { TasksFile } from '../../src/lib/types';
 import sprints from '../fixtures/sprints.json';
-import { fixtureTasks, loadIntoDashboard } from './components.helpers';
+import { fixtureTasks, loadIntoDashboard, loadStored } from './components.helpers';
 import { tallyOf } from './views';
 
 describe('KanbanBoard toolbar', () => {
@@ -23,7 +23,7 @@ describe('KanbanBoard toolbar', () => {
   });
 
   it('with sprints: no toolbar, the scope bar holds the options', () => {
-    loadIntoDashboard(sprints as TasksFile);
+    loadStored(sprints);
     const { container } = render(KanbanBoard);
     expect(container.querySelector('.kanban-toolbar')).toBeNull();
   });
@@ -31,7 +31,7 @@ describe('KanbanBoard toolbar', () => {
 
 describe('KanbanBoard grouping by sprint', () => {
   beforeEach(() => {
-    loadIntoDashboard(sprints as TasksFile);
+    loadStored(sprints);
     listSource.facets = tallyOf(fixtureTasks(), [], dashboard.vocab, dashboard.sprints);
   });
 

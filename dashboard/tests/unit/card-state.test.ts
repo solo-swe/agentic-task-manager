@@ -3,15 +3,13 @@ import { taskCardState, type CardContext } from '../../src/lib/card-state';
 import type { Claim } from '../../src/lib/claims';
 import { phaseColor } from '../../src/lib/theme';
 import type { Task } from '../../src/lib/types';
-import { sprintModel, viewed, withKinds, type FixtureMeta } from './views';
+import { sprintModel, viewed, withKinds } from './views';
 
 const NOW = Date.parse('2026-05-01T12:00:00Z');
-const meta: FixtureMeta = {
-  sprints: [
-    { id: 'S1', state: 'closed' },
-    { id: 'S2', state: 'active' },
-  ],
-};
+const sprints = [
+  { id: 'S1', state: 'closed' as const },
+  { id: 'S2', state: 'active' as const },
+];
 const [inS2, inBacklog, active, inReview, leftover] = withKinds([
   { id: 'T-1', name: '1', type: 'feature', status: 'todo', sprint: 'S2' },
   { id: 'T-2', name: '2', type: 'bugfix', status: 'todo' },
@@ -27,7 +25,7 @@ const claim: Claim = {
   lease_expires_at: '2026-05-01T13:00:00Z',
 };
 const context = (tasks: Task[]): CardContext => ({
-  sprints: sprintModel(meta, tasks),
+  sprints: sprintModel(sprints, tasks),
   claims: new Map([['T-3', claim]]),
   loadedAt: NOW,
 });

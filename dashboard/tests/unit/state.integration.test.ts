@@ -11,7 +11,7 @@ const project = (id: string, missing = false) => ({ id, name: id, path: `/${id}`
 const PROJECTS = { projects: [project('p1')] };
 let projectFailures: number[] = [];
 const failProjects = (status: number) => projectFailures.push(status);
-const server = (projects: unknown = PROJECTS, data: { meta?: unknown; tasks?: unknown[] } = standard) =>
+const server = (projects: unknown = PROJECTS, data: { meta?: object; tasks?: object[] } = standard) =>
   vi.fn((url: string) => {
     const path = String(url);
     if (path.startsWith('/api/v2/workspaces'))

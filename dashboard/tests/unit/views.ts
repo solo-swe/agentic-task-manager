@@ -1,5 +1,6 @@
 import type {
   DerivedFacts,
+  Project,
   Release as StoredRelease,
   Sprint as StoredSprint,
   SprintTally,
@@ -15,15 +16,18 @@ import progress from '../fixtures/progress.json';
 
 const FIGURES = { done: 0, total: 0, percent: 100, added: 0, carried: 0, review_pending: 0 };
 
-/** A fixture's project settings as its file writes them: the project's, with its sprints and releases */
-export type FixtureMeta = NonNullable<TasksFile['meta']> & {
-  sprints?: Partial<StoredSprint>[];
-  releases?: Partial<StoredRelease>[];
-};
-
-/** A fixture's task file */
-export interface FixtureFile extends Omit<TasksFile, 'meta'> {
-  meta?: FixtureMeta;
+/**
+ * A task file as stored (a fixture such as sprints.json, which the e2e suite gives atm as its tasks.json), split as
+ * atm serves it: the tasks with the project's settings, and its sprints and releases apart, as their own routes give
+ * them
+ */
+export function servedOf(stored: { meta?: object; tasks?: readonly object[] }) {
+  const { sprints, releases, ...settings } = (stored.meta ?? {}) as Project & {
+    sprints?: StoredSprint[];
+    releases?: StoredRelease[];
+  };
+  const file: TasksFile = { meta: settings, tasks: (stored.tasks ?? []) as Task[] };
+  return { file, sprints, releases };
 }
 
 /** A sprint as atm serves it, with the figures the test gives (the rest zero) */
@@ -34,20 +38,21 @@ export const sprint = (fields: Partial<SprintView> & Pick<SprintView, 'id'>): Sp
 });
 
 /**
- * A fake of the sprints atm serves with the tasks (ATM-720), for unit tests on fixtures: `meta.sprints` with their
- * stored fields, or a fixture's phases as sprints ("Phase n", or the phase's name in `vocab`; closed once all its
- * tasks are finished), each task in its sprint. Their figures are zero but `done`. atm's own rules (the phases'
- * names, every figure) are atm-lib's tests; these only give the views something to group by.
+ * A fake of the sprints atm serves (ATM-720), for unit tests on fixtures: the project's stored sprints (`records`,
+ * the fields the test gives), or without them a fixture's phases as sprints ("Phase n", or the phase's name in
+ * `vocab`; closed once all its tasks are finished), each task in its sprint. Their figures are zero but `done`. atm's
+ * own rules (the phases' names, every figure) are atm-lib's tests; these only give the views something to group by.
  */
 export function sprintModel(
-  meta: FixtureMeta | undefined,
+  records: readonly Partial<StoredSprint>[] | undefined,
   tasks: readonly Task[],
   vocab: Vocabulary = DEFAULT_VOCABULARY,
 ): SprintModel {
   const kind = (t: Task) => vocab.statuses.find((s) => s.id === t.status)?.kind;
-  const listed = (meta as { sprints?: Partial<SprintView>[] } | undefined)?.sprints;
-  if (Array.isArray(listed)) {
-    const sprints = listed.filter((s) => typeof s?.id === 'string' && s.id).map((s) => sprint({ ...s, id: s.id! }));
+  if (records) {
+    const sprints = records
+      .filter((s) => typeof s?.id === 'string' && s.id)
+      .map((s) => sprint({ ...(s as Partial<SprintView>), id: s.id! }));
     const byName = new Map(sprints.map((s) => [s.id.toLowerCase(), s.id]));
     const sprintOf = (t: Task) => (typeof t.sprint === 'string' ? byName.get(t.sprint.toLowerCase()) : undefined);
     for (const s of sprints) s.done = tasks.filter((t) => sprintOf(t) === s.id && kind(t) === 'done').length;
@@ -112,17 +117,16 @@ function resolutionOf(t: Task, kind: string | undefined): string | undefined {
 }
 
 /**
- * A fake of atm's links and places (ATM-719) for unit tests on fixtures, over the project's `tasks` and its `meta`:
- * the links pointing at each task (`required_by`, `related_by`, `duplicated_by`), its release (its own, else its
- * sprint's: `effective_release`) and whether it is left open in a closed sprint (`in_closed_sprint`). atm's rules are
- * atm-lib's (`tasks::Backlinks`, `query`), tested there; this gives the panels what atm would.
+ * A fake of atm's links and places (ATM-719) for unit tests on fixtures, over the project's `tasks` and its stored
+ * sprints (`records`): the links pointing at each task (`required_by`, `related_by`, `duplicated_by`), its release
+ * (its own, else its sprint's: `effective_release`) and whether it is left open in a closed sprint
+ * (`in_closed_sprint`). atm's rules are atm-lib's (`tasks::Backlinks`, `query`), tested there; this gives the panels
+ * what atm would.
  */
-export function withLinks<T extends Task>(tasks: readonly T[], meta: TasksFile['meta'] = {}): T[] {
-  const sprints = ((meta as { sprints?: { id: string; state?: string; release?: string }[] }).sprints ?? []).filter(
-    (s) => s && typeof s.id === 'string',
-  );
+export function withLinks<T extends Task>(tasks: readonly T[], records: readonly Partial<StoredSprint>[] = []): T[] {
+  const sprints = records.filter((s) => s && typeof s.id === 'string');
   const sprintOf = (t: Task) =>
-    typeof t.sprint === 'string' ? sprints.find((s) => s.id.toLowerCase() === t.sprint!.toLowerCase()) : undefined;
+    typeof t.sprint === 'string' ? sprints.find((s) => s.id!.toLowerCase() === t.sprint!.toLowerCase()) : undefined;
   const pointing = (t: Task, at: (other: Task) => boolean) =>
     tasks.filter((other) => other.id !== t.id && at(other)).map((other) => other.id);
   return tasks.map((t) => {

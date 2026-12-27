@@ -6,7 +6,7 @@ import type { TasksFile } from '../../src/lib/types';
 import archive from '../fixtures/archive.json';
 import sprints from '../fixtures/sprints.json';
 import standard from '../fixtures/standard.json';
-import { loadIntoDashboard } from './components.helpers';
+import { loadIntoDashboard, loadStored } from './components.helpers';
 
 describe('Header', () => {
   beforeEach(() => loadIntoDashboard(standard));
@@ -48,7 +48,7 @@ describe('Header', () => {
   });
 
   it('counts the sprints and the backlog in a migrated project (SR-7.6)', () => {
-    loadIntoDashboard(sprints as TasksFile);
+    loadStored(sprints);
     const { container } = render(Header);
     expect(container.querySelector('#subtitle')).toHaveTextContent('5 tasks across 2 sprints · 1 in the backlog');
   });
