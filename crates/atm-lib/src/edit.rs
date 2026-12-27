@@ -410,7 +410,13 @@ fn add_keyed_tasks(
         if let Some(i) = placeholder_of(entries, reference) {
             return Some(uuids[i].clone());
         }
-        let found = resolve(&work.record, &archive, reference.as_text()?).ok()?;
+        let found = resolve(
+            work.record.info(),
+            work.record.tasks(),
+            &archive,
+            reference.as_text()?,
+        )
+        .ok()?;
         found.task.id().cloned()
     };
     for ((n, task), entry) in tasks.iter_mut().enumerate().zip(entries) {

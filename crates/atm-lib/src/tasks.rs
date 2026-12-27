@@ -313,7 +313,7 @@ fn details_of(
         let mut view = view_task(&task, is_archived, tasks, archived, &foreign, vocab)?;
         if atm_common::keys::keys_format(record.info()) {
             let label = |id: &str| {
-                atm_common::keys::resolve(record, archive, id).map_or_else(
+                atm_common::keys::resolve(record.info(), record.tasks(), archive, id).map_or_else(
                     |_| {
                         ForeignReference::parse(id)
                             .and_then(|other| crate::foreign::label(runtime, &other))

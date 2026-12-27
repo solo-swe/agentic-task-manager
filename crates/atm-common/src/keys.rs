@@ -159,16 +159,14 @@ pub fn key_number(reference: &str) -> Option<u64> {
     split_key(reference).map(|(_, number)| number)
 }
 
-fn tasks_of(record: &ProjectRecord) -> impl Iterator<Item = &Task> {
-    record.tasks().iter()
-}
-
-fn matching<'a, A: Borrow<Task>>(
-    record: &'a ProjectRecord,
+fn matching<'a, W: Borrow<Task>, A: Borrow<Task>>(
+    tasks: &'a [W],
     archive: &'a [A],
     test: &dyn Fn(&Task) -> bool,
 ) -> Vec<(&'a Task, bool)> {
-    let mut found: Vec<(&Task, bool)> = tasks_of(record)
+    let mut found: Vec<(&Task, bool)> = tasks
+        .iter()
+        .map(Borrow::borrow)
         .filter(|t| test(t))
         .map(|t| (t, false))
         .collect();
@@ -207,63 +205,66 @@ fn one<'a>(
 /// The tasks that have `reference` among their aliases (any case, a leading `~` ignored), working and archived: the
 /// tasks a merge moved off a number (ADR-009) that another task may hold now (ATM-630).
 #[must_use]
-pub fn alias_holders<'a, A: Borrow<Task>>(
-    record: &'a ProjectRecord,
+pub fn alias_holders<'a, W: Borrow<Task>, A: Borrow<Task>>(
+    tasks: &'a [W],
     archive: &'a [A],
     reference: &str,
 ) -> Vec<&'a Task> {
     let reference = without_draft_mark(reference);
     let has = |t: &&Task| t.aliases().any(|x| x.is_named(reference));
-    tasks_of(record)
+    tasks
+        .iter()
+        .map(Borrow::borrow)
         .filter(has)
         .chain(archive.iter().map(Borrow::borrow).filter(has))
         .collect()
 }
 
-/// The task a reference names (ADR-007 §5). In a keys-format record, in this order: the UUID; the current key
-/// (`ATM-527`, any case); a key with an earlier prefix (`T-527`, from `meta.key_history`); a task's own alias (a key
-/// that moved, an ID from before task keys). A current key wins over an alias: when a provisional number moved, the
-/// task that holds the number now is the one its key names, and the alias finds the other only once no task holds
-/// it. In a legacy record, the ID exactly. The archive too, after the working tasks.
+/// The task a reference names (ADR-007 §5), of `tasks`, then of `archive`, in a project of `settings`. In the keys
+/// format, in this order: the UUID; the current key (`ATM-527`, any case); a key with an earlier prefix (`T-527`, from
+/// `meta.key_history`); a task's own alias (a key that moved, an ID from before task keys). A current key wins over an
+/// alias: when a provisional number moved, the task that holds the number now is the one its key names, and the alias
+/// finds the other only once no task holds it. Before task keys, the ID exactly.
 ///
 /// # Errors
 /// [`Error::NotFound`] when nothing matches, saying why (another project's key, no such number); a failure when the
 /// reference names more than one task (a file to repair).
 ///
-/// The archive as the store lists it (`&[&Task]`) or owned: never copied to be read (ATM-708: a copy a call, on
-/// every key of every review, made a review watch's look take seconds).
-pub fn resolve<'a, A: Borrow<Task>>(
-    record: &'a ProjectRecord,
+/// The tasks as the store lists them (`&[&Task]`) or owned: never copied to be read (ATM-708: a copy a call, on every
+/// key of every review, made a review watch's look take seconds).
+pub fn resolve<'a, W: Borrow<Task>, A: Borrow<Task>>(
+    settings: &Project,
+    tasks: &'a [W],
     archive: &'a [A],
     reference: &str,
 ) -> Result<TaskMatch<'a>> {
     let reference = without_draft_mark(reference);
     let id_is = |t: &Task| t.id().is_some_and(|id| id.as_str() == reference);
-    if !keys_format(record.info()) {
-        return one(&matching(record, archive, &id_is), reference, MatchKind::Id)?
+    if !keys_format(settings) {
+        return one(&matching(tasks, archive, &id_is), reference, MatchKind::Id)?
             .ok_or_else(|| Error::NotFound(format!("no task {}", quoted(reference))));
     }
     if valid_task_uuid(reference) {
         return one(
-            &matching(record, archive, &id_is),
+            &matching(tasks, archive, &id_is),
             reference,
             MatchKind::Uuid,
         )?
         .ok_or_else(|| Error::NotFound(format!("no task with the UUID {reference}")));
     }
     let is_key = |prefix: &str| {
-        record
+        settings
             .key()
-            .is_some_and(|key| is_prefix(record.info(), prefix, key.as_str()))
+            .is_some_and(|key| is_prefix(settings, prefix, key.as_str()))
     };
-    let history: Vec<&str> = record.key_history().collect();
-    let was_key = |prefix: &str| history.iter().any(|h| is_prefix(record.info(), prefix, h));
+    let history: Vec<&str> = settings.key_history().collect();
+    let was_key = |prefix: &str| history.iter().any(|h| is_prefix(settings, prefix, h));
     let parsed = split_key(reference);
     if let Some((prefix, number)) = parsed {
         let has_number = |t: &Task| number_of(t) == Some(number);
         if is_key(prefix)
             && let Some(found) = one(
-                &matching(record, archive, &has_number),
+                &matching(tasks, archive, &has_number),
                 reference,
                 MatchKind::Key,
             )?
@@ -272,7 +273,7 @@ pub fn resolve<'a, A: Borrow<Task>>(
         }
         if was_key(prefix)
             && let Some(found) = one(
-                &matching(record, archive, &has_number),
+                &matching(tasks, archive, &has_number),
                 reference,
                 MatchKind::EarlierPrefix,
             )?
@@ -282,14 +283,14 @@ pub fn resolve<'a, A: Borrow<Task>>(
     }
     let alias_is = |t: &Task| t.aliases().any(|x| x.is_named(reference));
     if let Some(found) = one(
-        &matching(record, archive, &alias_is),
+        &matching(tasks, archive, &alias_is),
         reference,
         MatchKind::Alias,
     )? {
         return Ok(found);
     }
-    let key = record.key().map(ProjectKey::as_str).unwrap_or_default();
-    let key = match record.collection().key_infix() {
+    let key = settings.key().map(ProjectKey::as_str).unwrap_or_default();
+    let key = match settings.collection().key_infix() {
         Some(infix) => format!("{key}-{infix}"),
         None => key.to_string(),
     };

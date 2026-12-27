@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 use atm_common::keys::{key_of, keys_format, resolve};
 use atm_common::rules::ForeignDependency;
 use atm_common::{
-    Error, ForeignReference, Kind, ProjectAddress, ProjectId, ProjectKey, ProjectRecord,
-    ProjectReference, ProjectUid, Result, Revision, StatusId, Task, TaskId, TaskKey, TaskReference,
-    Vocabulary, WorkspaceId,
+    Error, ForeignReference, Kind, ProjectAddress, ProjectId, ProjectKey, ProjectReference,
+    ProjectUid, Result, Revision, StatusId, Task, TaskId, TaskKey, TaskReference, Vocabulary,
+    WorkspaceId,
 };
 use atm_db::{Query, TaskPlace};
 use serde::Serialize;
@@ -33,7 +33,8 @@ struct Registry {
 
 struct Snapshot {
     meta_id: Option<ProjectUid>,
-    record: ProjectRecord,
+    settings: atm_common::Project,
+    tasks: Vec<Task>,
     archive: Vec<Task>,
     vocabulary: Option<Vocabulary>,
     generation: u64,
@@ -41,11 +42,16 @@ struct Snapshot {
 
 impl Snapshot {
     fn key(&self) -> Option<&ProjectKey> {
-        self.record.key()
+        self.settings.key()
+    }
+
+    fn found(&self, reference: &str) -> Result<atm_common::keys::TaskMatch<'_>> {
+        resolve(&self.settings, &self.tasks, &self.archive, reference)
     }
 
     fn same_data(&self, other: &Self) -> bool {
-        self.record == other.record
+        self.settings == other.settings
+            && self.tasks == other.tasks
             && self.archive == other.archive
             && self.vocabulary == other.vocabulary
     }
@@ -246,13 +252,13 @@ fn data_stamp(project: &Project) -> TaskDataStamp {
 fn read(project: &Project) -> Option<Snapshot> {
     static GENERATION: AtomicU64 = AtomicU64::new(0);
     let data = project.data();
-    let record = data.record(data.tasks(&Query::new()).ok()?).ok()?;
-    let meta_id = record.project_id().cloned();
+    let settings = data.settings(&project.settings().ok()?);
     Some(Snapshot {
-        meta_id,
+        meta_id: settings.id().cloned(),
+        tasks: data.tasks(&Query::new()).ok()?,
         archive: data.archived_tasks().unwrap_or_default(),
         vocabulary: data.vocabulary().ok(),
-        record,
+        settings,
         generation: GENERATION.fetch_add(1, Ordering::Relaxed),
     })
 }
@@ -391,12 +397,7 @@ pub fn status(
         .foreign_cache()
         .project_by_id(runtime, reference.project())?;
     let snapshot = &other.snapshot;
-    let found = resolve(
-        &snapshot.record,
-        &snapshot.archive,
-        reference.task().as_str(),
-    )
-    .ok()?;
+    let found = snapshot.found(reference.task().as_str()).ok()?;
     let status = found.task.status().cloned();
     let kind_of = |task: &Task, archived: bool| {
         let kind = snapshot.vocabulary.as_ref().and_then(|v| task.kind(v));
@@ -407,7 +408,8 @@ pub fn status(
     };
     let duplicate_done = |duplicate: &TaskReference| {
         duplicate.task().is_some_and(|id| {
-            resolve(&snapshot.record, &snapshot.archive, id.as_str())
+            snapshot
+                .found(id.as_str())
                 .is_ok_and(|d| kind_of(d.task, d.archived) == Some(Kind::Done))
         })
     };
@@ -427,14 +429,8 @@ pub fn label(runtime: &dyn ProjectRuntime, reference: &ForeignReference) -> Opti
     let cache = runtime.foreign_cache();
     let other = cache.project_by_id(runtime, reference.project())?;
     let snapshot = &other.snapshot;
-    let task = resolve(
-        &snapshot.record,
-        &snapshot.archive,
-        reference.task().as_str(),
-    )
-    .ok()?
-    .task;
-    let key = key_of(snapshot.record.info(), task)?;
+    let task = snapshot.found(reference.task().as_str()).ok()?.task;
+    let key = key_of(&snapshot.settings, task)?;
     let prefix = snapshot.key()?;
     if cache.with_key(runtime, prefix, None).len() > 1 {
         let uuid = task.id().map(TaskId::as_str).unwrap_or_default();
@@ -758,12 +754,11 @@ fn look_up(projects: &[ForeignProject], reference: &ForeignReference) -> Foreign
         return answer(ForeignTaskState::Unregistered);
     };
     let snapshot = &other.snapshot;
-    let record = &snapshot.record;
     let registration = ForeignRegistration {
-        name: record.project_name().map(String::from),
+        name: snapshot.settings.project_name().map(String::from),
         places: other.places.clone(),
     };
-    let Ok(found) = resolve(record, &snapshot.archive, reference.task().as_str()) else {
+    let Ok(found) = snapshot.found(reference.task().as_str()) else {
         return answer(ForeignTaskState::Missing(registration));
     };
     let task = found.task;
@@ -772,7 +767,7 @@ fn look_up(projects: &[ForeignProject], reference: &ForeignReference) -> Foreign
     } else {
         snapshot.vocabulary.as_ref().and_then(|v| task.kind(v))
     };
-    let key = key_of(record.info(), task).map(|key| {
+    let key = key_of(&snapshot.settings, task).map(|key| {
         let sharing = snapshot.key().map_or(0, |prefix| {
             projects
                 .iter()
@@ -807,7 +802,7 @@ pub fn find_uuid(project: &Project, uuid: &TaskId) -> Option<ForeignReference> {
         .into_iter()
         .find_map(|other| {
             let snapshot = &other.snapshot;
-            resolve(&snapshot.record, &snapshot.archive, uuid.as_str()).ok()?;
+            snapshot.found(uuid.as_str()).ok()?;
             ForeignReference::of(snapshot.meta_id.as_ref()?, uuid)
         })
 }
@@ -843,10 +838,10 @@ pub fn resolve_in_other_project(
         }
     };
     let snapshot = &other.snapshot;
-    if !keys_format(snapshot.record.info()) {
+    if !keys_format(&snapshot.settings) {
         return Ok(None);
     }
-    let found = resolve(&snapshot.record, &snapshot.archive, reference)?;
+    let found = snapshot.found(reference)?;
     let id = snapshot.meta_id.as_ref().ok_or_else(|| {
         Error::failed(format!(
             "the project with the key {prefix} has no meta.id (atm db init gives it one)"

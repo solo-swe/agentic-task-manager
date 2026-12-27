@@ -16,12 +16,13 @@ impl Project {
             return id;
         }
         let data = self.data();
-        if !atm_common::keys::keys_format(&self.settings()?) {
+        let settings = data.settings(&self.settings()?);
+        if !atm_common::keys::keys_format(&settings) {
             return TaskId::parse(reference).map_err(|_| crate::lookup::no_task(reference, false));
         }
-        let record = data.record(data.tasks(&atm_db::Query::new())?)?;
+        let tasks = data.tasks(&atm_db::Query::new())?;
         let archive = data.archived_tasks()?;
-        let found = atm_common::keys::resolve(&record, &archive, reference)?;
+        let found = atm_common::keys::resolve(&settings, &tasks, &archive, reference)?;
         found
             .task
             .id()
@@ -33,7 +34,8 @@ impl Project {
         use atm_common::ids::valid_task_uuid;
         use atm_common::keys::{MatchKind, key_number, keys_format, resolve};
         let data = self.data();
-        if !keys_format(&self.settings().ok()?) {
+        let settings = data.settings(&self.settings().ok()?);
+        if !keys_format(&settings) {
             return Some(
                 TaskId::parse(reference).map_err(|_| crate::lookup::no_task(reference, false)),
             );
@@ -44,8 +46,13 @@ impl Project {
         } else {
             data.tasks_numbered(key_number(reference)?).ok()?
         };
-        let held = data.record(candidates).ok()?;
-        let found = resolve(&held, &[] as &[atm_common::Task], reference).ok()?;
+        let found = resolve(
+            &settings,
+            &candidates,
+            &[] as &[atm_common::Task],
+            reference,
+        )
+        .ok()?;
         matches!(
             found.via,
             MatchKind::Uuid | MatchKind::Key | MatchKind::EarlierPrefix

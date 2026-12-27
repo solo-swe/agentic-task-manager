@@ -48,12 +48,13 @@ fn ids_of<'a>(tasks: impl IntoIterator<Item = &'a Task>) -> Vec<TaskId> {
 
 fn alias_holders_in_record(project: &Project, key: &str) -> Result<Vec<TaskId>> {
     let data = project.data();
-    let record = data.record(data.tasks(&atm_db::Query::new())?)?;
+    let settings = data.settings(&project.settings()?);
+    let tasks = data.tasks(&atm_db::Query::new())?;
     let archive = data.archived_tasks()?;
-    if !named_by_key(keys::resolve(&record, &archive, key)) {
+    if !named_by_key(keys::resolve(&settings, &tasks, &archive, key)) {
         return Ok(Vec::new());
     }
-    Ok(ids_of(keys::alias_holders(&record, &archive, key)))
+    Ok(ids_of(keys::alias_holders(&tasks, &archive, key)))
 }
 
 fn alias_holders_by_query(project: &Project, key: &str) -> Result<Vec<TaskId>> {
@@ -61,8 +62,9 @@ fn alias_holders_by_query(project: &Project, key: &str) -> Result<Vec<TaskId>> {
     let Some(number) = keys::key_number(key) else {
         return Ok(Vec::new());
     };
-    let held = data.record(data.tasks_numbered(number)?)?;
-    if !named_by_key(keys::resolve(&held, &[] as &[Task], key)) {
+    let settings = data.settings(&project.settings()?);
+    let held = data.tasks_numbered(number)?;
+    if !named_by_key(keys::resolve(&settings, &held, &[] as &[Task], key)) {
         return Ok(Vec::new());
     }
     let Ok(alias) = atm_common::TaskAlias::parse(keys::without_draft_mark(key)) else {
@@ -99,7 +101,7 @@ fn holder_then(
         let blob = atm_vcs::Rev::of(&blob);
         let record: atm_common::ProjectRecord =
             serde_json::from_slice(&vcs.blob_bytes(&blob).ok()?).ok()?;
-        let found = keys::resolve::<Task>(&record, &[], key).ok()?;
+        let found = keys::resolve::<Task, Task>(record.info(), record.tasks(), &[], key).ok()?;
         found.task.id().cloned()
     })
 }

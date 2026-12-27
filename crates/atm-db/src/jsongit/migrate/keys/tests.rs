@@ -139,7 +139,7 @@ fn every_old_id_still_finds_its_task() {
         ("T-P1-03", 14, MatchKind::Alias),
         ("T-001", 1, MatchKind::EarlierPrefix),
     ] {
-        let found = resolve(&record, &archived, old).unwrap();
+        let found = resolve(record.info(), record.tasks(), &archived, old).unwrap();
         assert_eq!(
             (found.task.number(), found.via),
             (Some(number), via),
