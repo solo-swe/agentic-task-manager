@@ -2,6 +2,7 @@
 // reviews, without waiting on sidedb's schedule. Two clones of one remote: a task added in one, both synced, is in the
 // other. A project on the task files has nothing of atm's to sync, and each store says why.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { git, makeProject, removeDir, runAtm, tempDir } from './helpers.mjs';
@@ -104,6 +105,41 @@ test('two clones that each started the store before either synced merge at their
   } finally {
     removeDir(one);
     removeDir(dir);
+    removeDir(remote);
+  }
+});
+
+test('a remote that refuses the data is told apart from being offline, with what to do', () => {
+  const remote = tempDir('atm-sync-remote-');
+  git(['init', '-q', '--bare', '-b', 'main', remote], remote);
+  const hook = path.join(remote, 'hooks', 'pre-receive');
+  fs.writeFileSync(
+    hook,
+    '#!/bin/sh\nwhile read old new ref; do case "$ref" in refs/heads/*|refs/tags/*) ;; *) echo "only branches and tags" >&2; exit 1;; esac; done\n',
+  );
+  fs.chmodSync(hook, 0o755);
+  const root = makeProject({
+    files: {
+      '.agentic-task-manager/config': 'store = sidedb\nvcs = git\nreviews = sidedb\n',
+      'meta.json': { project: 'Refused', key: 'REF', review: 'none' },
+    },
+    git: true,
+  });
+  try {
+    git(['remote', 'add', 'origin', remote], root);
+    git(['add', '.agentic-task-manager'], root);
+    git(['commit', '-q', '-m', 'setup'], root);
+    git(['push', '-q', 'origin', 'main'], root);
+    atm(root, ['db', 'init', '--meta-file', 'meta.json']);
+    atm(root, ['task', 'add', '--name', 'Kept here', '--type', 'feature']);
+    const sync = runAtm(['sync'], root, AGENT);
+    assert.notEqual(sync.code, 0);
+    assert.match(sync.stderr, /the remote refuses to hold atm's data/);
+    assert.match(sync.stderr, /atm db convert --to json-git/);
+    assert.match(sync.stderr, /\[remote rejected\]/);
+    assert.deepEqual(names(root), ['Kept here']);
+  } finally {
+    removeDir(root);
     removeDir(remote);
   }
 });

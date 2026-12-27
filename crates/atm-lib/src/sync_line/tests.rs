@@ -1,4 +1,4 @@
-use atm_common::sync_status::{SyncState, SyncStatus, SyncTime, WriteQueue};
+use atm_common::sync_status::{SyncFailureKind, SyncState, SyncStatus, SyncTime, WriteQueue};
 use atm_db::MemoryStore;
 use serde_json::{Map, json};
 
@@ -19,7 +19,11 @@ fn a_project_whose_store_doesnt_sync_has_none() {
 fn a_project_whose_store_syncs_answers_its_status() {
     let status = SyncStatus::of(
         Some(SyncTime::from_unix_millis(1_000)),
-        Some((SyncTime::from_unix_millis(2_000), "offline".into())),
+        Some((
+            SyncTime::from_unix_millis(2_000),
+            "offline".into(),
+            SyncFailureKind::Other,
+        )),
         WriteQueue::Waiting,
     );
     let p = MemoryRuntime::of(store().with_sync_status(status.clone())).open("p1");

@@ -1,4 +1,4 @@
-use atm_common::sync_status::{SyncStatus, SyncTime, WriteQueue};
+use atm_common::sync_status::{SyncFailureKind, SyncStatus, SyncTime, WriteQueue};
 use atm_lib::runtime::MemoryRuntime;
 use axum::http::StatusCode;
 use serde_json::json;
@@ -19,7 +19,11 @@ fn a_store_that_doesnt_sync_answers_none() {
 fn a_store_that_syncs_answers_its_status() {
     let status = SyncStatus::of(
         Some(SyncTime::from_unix_millis(60_000)),
-        Some((SyncTime::from_unix_millis(120_000), "offline".into())),
+        Some((
+            SyncTime::from_unix_millis(120_000),
+            "offline".into(),
+            SyncFailureKind::Other,
+        )),
         WriteQueue::Waiting,
     );
     let member = MemoryRuntime::of(project(&json!([])).with_sync_status(status)).member("p1");

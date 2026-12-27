@@ -62,8 +62,25 @@ describe('syncLineOf (ATM-1215)', () => {
     expect(failing.title).toBe('The last sync failed.\nNever synced.');
   });
 
+  it('refused (ATM-1372): says the remote won’t hold the data and how to move, git’s words after, the dot red', () => {
+    const line = syncLineOf(
+      status({
+        state: 'refused',
+        last_failure: { at: '2026-12-23T11:59:00Z', message: '[remote rejected] (pre-receive hook declined)' },
+      }),
+      NOW,
+    );
+    expect([line.text, line.offline]).toEqual(['Remote refuses atm’s data', true]);
+    expect(line.title).toMatch(/^The remote won’t hold atm’s data/);
+    expect(line.title).toContain('atm db convert --to json-git');
+    expect(line.title).toContain('[remote rejected] (pre-receive hook declined)');
+    expect(line.title).toContain('Last synced');
+    const unsaid = syncLineOf(status({ state: 'refused', last_failure: null }), NOW);
+    expect(unsaid.title.split('\n')).toHaveLength(3);
+  });
+
   it('changes waiting to go out, whatever the state', () => {
-    for (const state of ['synced', 'offline', 'never_synced'] as const) {
+    for (const state of ['synced', 'offline', 'refused', 'never_synced'] as const) {
       const line = syncLineOf(status({ state, writes: 'waiting' }), NOW);
       expect(line.text, state).toMatch(/ · changes waiting$/);
       expect(line.title, state).toContain('wait for the next sync');

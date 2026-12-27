@@ -36,6 +36,20 @@ export function syncLineOf(status: SyncStatus, now: number): SyncLineView {
         offline: true,
       };
     }
+    case 'refused': {
+      const failure = status.last_failure;
+      return {
+        text: `Remote refuses atm’s data${tail}`,
+        title: lines(
+          'The remote won’t hold atm’s data, so this project shares nothing through it.',
+          'Move it to the task files, which travel on its branches: atm db convert --to json-git',
+          failure ? `Sync refused ${formatDateTime(failure.at)}: ${failure.message}` : '',
+          lastSynced,
+          waitingNote,
+        ),
+        offline: true,
+      };
+    }
     case 'synced':
       return {
         text: `Synced ${status.last_success ? formatAgo(status.last_success, now) : ''}`.trimEnd() + tail,

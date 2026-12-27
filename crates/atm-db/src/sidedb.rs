@@ -7,6 +7,7 @@ mod lazy;
 mod page;
 mod project_dao;
 pub mod record;
+mod refusal;
 pub mod renumber;
 pub mod schema;
 mod task_dao;
@@ -590,7 +591,7 @@ impl<R: Repository<Database: Send + 'static>> Store for SidedbStore<R> {
             ));
         };
         db.sync_with(&sidedb::SyncOptions::new().now())
-            .map_err(|e| failed(&e))?;
+            .map_err(|e| Error::failed(refusal::said(format!("the sidedb store: {e}"))))?;
         settle_keys(db)?;
         Ok(atm_common::sync_status::SyncOutcome::Synced)
     }
@@ -777,9 +778,10 @@ impl<R: Repository<Database: Send + 'static>> Store for SidedbStore<R> {
             let status = shown.status;
             SyncStatus::of(
                 status.last_success.map(SyncTime::from_unix_millis),
-                status
-                    .last_failure
-                    .map(|f| (SyncTime::from_unix_millis(f.time), f.message)),
+                status.last_failure.map(|f| {
+                    let kind = refusal::failure_kind(&f.message);
+                    (SyncTime::from_unix_millis(f.time), f.message, kind)
+                }),
                 if status.pending_writes {
                     WriteQueue::Waiting
                 } else {
@@ -886,3 +888,6 @@ impl<R: Repository<Database: Send + 'static>> Store for SidedbStore<R> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod integration_tests;

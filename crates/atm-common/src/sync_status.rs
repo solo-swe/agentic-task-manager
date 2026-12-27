@@ -38,8 +38,19 @@ pub enum SyncState {
     Synced,
     /// The last sync failed: a failure later than the last success, or one with no success ever.
     Offline,
+    /// The last sync failed because the remote refuses to hold the store's data: no later sync works there.
+    Refused,
     /// No sync has run yet, worked or failed.
     NeverSynced,
+}
+
+/// What a failed sync's failure was, as the store tells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncFailureKind {
+    /// The remote refuses to hold the store's data, whatever the next sync does.
+    Refused,
+    /// Anything else: the remote out of reach, a push that lost a race; a later sync may work.
+    Other,
 }
 
 /// What a store did when asked to sync, in its own words.
@@ -64,23 +75,28 @@ impl SyncTime {
 
 impl SyncStatus {
     /// The status of a replica whose last sync worked at `last_success` and whose latest failure was `last_failure`
-    /// (when, and what was said): offline when that failure is later than the last success (Hakan, ATM-1215).
+    /// (when, what was said, and its kind): offline when that failure is later than the last success (Hakan,
+    /// ATM-1215), refused when it was the remote refusing the data (ATM-1372).
     #[must_use]
     pub fn of(
         last_success: Option<SyncTime>,
-        last_failure: Option<(SyncTime, String)>,
+        last_failure: Option<(SyncTime, String, SyncFailureKind)>,
         writes: WriteQueue,
     ) -> Self {
+        let failing = |kind: SyncFailureKind| match kind {
+            SyncFailureKind::Refused => SyncState::Refused,
+            SyncFailureKind::Other => SyncState::Offline,
+        };
         let state = match (last_success, &last_failure) {
             (None, None) => SyncState::NeverSynced,
-            (None, Some(_)) => SyncState::Offline,
-            (Some(success), Some((failed, _))) if *failed > success => SyncState::Offline,
+            (None, Some((_, _, kind))) => failing(*kind),
+            (Some(success), Some((failed, _, kind))) if *failed > success => failing(*kind),
             (Some(_), _) => SyncState::Synced,
         };
         Self {
             state,
             last_success: last_success.map(|t| Instant::from_unix_millis(t.0)),
-            last_failure: last_failure.map(|(at, message)| SyncFailure {
+            last_failure: last_failure.map(|(at, message, _)| SyncFailure {
                 at: Instant::from_unix_millis(at.0),
                 message,
             }),

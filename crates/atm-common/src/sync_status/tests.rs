@@ -2,18 +2,29 @@ use super::*;
 
 const T: fn(i64) -> SyncTime = SyncTime::from_unix_millis;
 
-fn failed(at: i64) -> (SyncTime, String) {
-    (T(at), "offline".to_string())
+fn failed(at: i64) -> (SyncTime, String, SyncFailureKind) {
+    (T(at), "offline".to_string(), SyncFailureKind::Other)
+}
+
+fn refused(at: i64) -> (SyncTime, String, SyncFailureKind) {
+    (
+        T(at),
+        "[remote rejected]".to_string(),
+        SyncFailureKind::Refused,
+    )
 }
 
 #[test]
-fn the_state_is_offline_when_the_last_failure_is_later_than_the_last_success() {
+fn the_state_is_the_last_failures_when_it_is_later_than_the_last_success() {
     for (success, failure, state) in [
         (None, None, SyncState::NeverSynced),
         (None, Some(failed(1_000)), SyncState::Offline),
+        (None, Some(refused(1_000)), SyncState::Refused),
         (Some(T(1_000)), None, SyncState::Synced),
         (Some(T(2_000)), Some(failed(1_000)), SyncState::Synced),
+        (Some(T(2_000)), Some(refused(1_000)), SyncState::Synced),
         (Some(T(1_000)), Some(failed(2_000)), SyncState::Offline),
+        (Some(T(1_000)), Some(refused(2_000)), SyncState::Refused),
         (Some(T(10_200)), Some(failed(10_800)), SyncState::Offline),
         (Some(T(10_800)), Some(failed(10_200)), SyncState::Synced),
     ] {
