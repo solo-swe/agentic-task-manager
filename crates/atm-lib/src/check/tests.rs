@@ -476,6 +476,33 @@ fn a_cycle_is_found_among_the_tasks_whose_dependencies_are_a_list() {
 }
 
 #[test]
+fn a_store_holding_both_collections_checks_its_tasks_and_leaves_the_inbox_alone() {
+    let item: atm_common::Task = serde_json::from_value(json!({
+        "id": "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a02", "number": 1, "collection": "inbox",
+        "name": "an idea", "status": "injected"
+    }))
+    .unwrap();
+    let store = atm_db::MemoryStore::new(
+        vec![
+            serde_json::from_value::<atm_common::Task>(task("T-1", &json!({}))).unwrap(),
+            item,
+        ],
+        vec![],
+        &Map::new(),
+    )
+    .unwrap();
+    let project = crate::runtime::MemoryRuntime::of(store).open("p1");
+    assert_eq!(
+        check_project(&project, false).unwrap(),
+        DoctorReport {
+            errors: vec![],
+            warnings: vec![],
+            count: Some(1),
+        }
+    );
+}
+
+#[test]
 fn a_project_is_checked_as_its_store_holds_it_with_its_count() {
     let store = atm_db::MemoryStore::new(
         vec![

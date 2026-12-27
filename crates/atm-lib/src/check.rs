@@ -188,7 +188,9 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
         return Err(Error::failed(none.unwrap_or_else(|| "no task data".into())));
     }
     let read = store.settings_record().and_then(|settings| {
-        let tasks = project.stored_tasks(&atm_db::Query::new())?;
+        let tasks = project
+            .collection_data(atm_common::Collection::Tasks)?
+            .tasks(&atm_db::Query::new())?;
         let archived: Vec<Task> = store.list_archived()?.into_iter().cloned().collect();
         Ok((settings.with_tasks(tasks), archived))
     });
