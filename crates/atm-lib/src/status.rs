@@ -224,7 +224,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let live = claims.live(now);
     let found = next_task(
         vocab,
-        record,
+        record.info(),
         &all,
         &live,
         here.as_ref(),

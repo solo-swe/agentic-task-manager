@@ -4,8 +4,8 @@ use atm_common::keys::task_order;
 use atm_common::quote::quoted;
 use atm_common::rules::{ForeignDependency, unfinished_dependencies};
 use atm_common::{
-    Actor, CoordinationRecord, Error, ForeignReference, Instant, Kind, ProjectRecord, Result,
-    ReviewState, Sprint, SprintId, SprintState, Task, TaskId, TypeId, Vocabulary, WorktreePath,
+    Actor, CoordinationRecord, Error, ForeignReference, Instant, Kind, Result, ReviewState, Sprint,
+    SprintId, SprintState, Task, TaskId, TypeId, Vocabulary, WorktreePath,
 };
 
 pub use atm_common::project_record::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
@@ -169,7 +169,12 @@ fn select<'t>(
     })
 }
 
-fn offered_to(record: &ProjectRecord, task: &Task, agent: Option<&Actor>, now: Instant) -> bool {
+fn offered_to(
+    settings: &atm_common::Project,
+    task: &Task,
+    agent: Option<&Actor>,
+    now: Instant,
+) -> bool {
     let Some(agent) = agent.filter(|a| **a != "") else {
         return true;
     };
@@ -179,7 +184,7 @@ fn offered_to(record: &ProjectRecord, task: &Task, agent: Option<&Actor>, now: I
     let Some(reviewed) = task.reviewed_at() else {
         return true;
     };
-    now >= crate::leases::lease_until(record, reviewed)
+    now >= crate::leases::lease_until(settings, reviewed)
 }
 
 /// What the loop sees for a selection: the tasks it could take now in its order, the selection's tasks, the
@@ -218,7 +223,7 @@ fn waiting_elsewhere(store: &CoordinationRecord, here: Option<&WorktreePath>) ->
 #[allow(clippy::too_many_arguments, reason = "the loop's inputs")]
 pub fn loop_order<'t>(
     vocab: &Vocabulary,
-    record: &ProjectRecord,
+    settings: &atm_common::Project,
     tasks: &[&'t Task],
     store: &CoordinationRecord,
     here: Option<&WorktreePath>,
@@ -248,7 +253,7 @@ pub fn loop_order<'t>(
     for (t, r) in selected.tasks.iter().zip(&selected.rank) {
         let rework = kind(t) == Some(Kind::Review)
             && t.review_state().is_some_and(ReviewState::awaits_agent)
-            && offered_to(record, t, agent, now);
+            && offered_to(settings, t, agent, now);
         if rework {
             candidates.push((t, true, *r));
         }
@@ -309,7 +314,7 @@ pub fn loop_order<'t>(
 )]
 pub fn next_task<'t>(
     vocab: &Vocabulary,
-    record: &ProjectRecord,
+    settings: &atm_common::Project,
     tasks: &[&'t Task],
     store: &CoordinationRecord,
     here: Option<&WorktreePath>,
@@ -321,7 +326,7 @@ pub fn next_task<'t>(
     now: Instant,
 ) -> Result<(Option<&'t Task>, Option<String>)> {
     let order = loop_order(
-        vocab, record, tasks, store, here, sel, agent, with_user, archived, foreign, now,
+        vocab, settings, tasks, store, here, sel, agent, with_user, archived, foreign, now,
     )?;
     if let Some(problem) = order.problem {
         return Ok((None, Some(problem)));

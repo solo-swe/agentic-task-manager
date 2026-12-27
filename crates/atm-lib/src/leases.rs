@@ -9,8 +9,8 @@ use atm_db::working::{ChangeData, WorkLocation};
 
 /// When a lease taken at `now` runs out: the project's lease length (positive, at most a year) later, to the second.
 #[must_use]
-pub fn lease_until(record: &ProjectRecord, now: Instant) -> Instant {
-    now + Duration::try_from_secs_f64(record.lease_minutes() * 60.0).unwrap_or(Duration::ZERO)
+pub fn lease_until(settings: &atm_common::Project, now: Instant) -> Instant {
+    now + Duration::try_from_secs_f64(settings.lease_minutes() * 60.0).unwrap_or(Duration::ZERO)
 }
 
 fn minutes_text(minutes: f64) -> String {
@@ -184,7 +184,13 @@ pub fn claim_record(
     agent: Option<&Actor>,
     now: Instant,
 ) -> Claim {
-    Claim::new(task_id, agent, place(here), now, lease_until(record, now))
+    Claim::new(
+        task_id,
+        agent,
+        place(here),
+        now,
+        lease_until(record.info(), now),
+    )
 }
 
 fn place(here: &WorkLocation) -> (Option<&WorktreePath>, Option<&BranchName>) {
@@ -351,7 +357,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            lease_until(&record, NOW).to_string(),
+            lease_until(record.info(), NOW).to_string(),
             "2026-05-01T08:30:00Z"
         );
         assert_eq!(

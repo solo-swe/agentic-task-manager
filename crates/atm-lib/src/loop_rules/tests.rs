@@ -1,3 +1,4 @@
+use atm_common::ProjectRecord;
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -57,7 +58,7 @@ impl Fixture {
         let store = CoordinationRecord::default();
         let order = loop_order(
             &vocab,
-            &self.record,
+            self.record.info(),
             &tasks,
             &store,
             Some(&here()),
@@ -82,7 +83,7 @@ impl Fixture {
         let store = CoordinationRecord::default();
         next_task(
             &vocab,
-            &self.record,
+            self.record.info(),
             &tasks,
             &store,
             Some(&here()),
@@ -112,7 +113,7 @@ impl Fixture {
         let archived = |_: &TaskId| Ok(None);
         let (t, reason) = next_task(
             &vocab,
-            &self.record,
+            self.record.info(),
             &tasks,
             &store,
             Some(&here()),
@@ -339,7 +340,7 @@ fn a_wait_recorded_in_this_worktree_doesnt_hold_a_task_back_one_in_another_does(
     let ready = |here: Option<&WorktreePath>| -> Vec<String> {
         loop_order(
             &vocab,
-            &f.record,
+            f.record.info(),
             &tasks,
             &store,
             here,
@@ -496,7 +497,7 @@ fn an_archived_dependency_is_done() {
     let store = CoordinationRecord::default();
     let (task, _) = next_task(
         &vocab,
-        &f.record,
+        f.record.info(),
         &tasks,
         &store,
         Some(&here()),
@@ -522,7 +523,7 @@ fn an_archive_that_cant_be_read_is_an_error() {
     let store = CoordinationRecord::default();
     let result = next_task(
         &vocab,
-        &f.record,
+        f.record.info(),
         &tasks,
         &store,
         Some(&here()),
@@ -696,7 +697,7 @@ fn listed_tasks_go_in_their_order_and_unknown_ones_are_refused() {
     let store = CoordinationRecord::default();
     let error = next_task(
         &vocab,
-        &f.record,
+        f.record.info(),
         &tasks,
         &store,
         Some(&here()),
@@ -718,7 +719,7 @@ fn listed_tasks_go_in_their_order_and_unknown_ones_are_refused() {
 fn a_lease_of_a_huge_length_still_runs_out_within_a_year() {
     let long =
         serde_json::from_value::<ProjectRecord>(json!({"meta": {"lease_minutes": 1e300}})).unwrap();
-    let until = crate::leases::lease_until(&long, NOW);
+    let until = crate::leases::lease_until(long.info(), NOW);
     assert!(
         until
             .duration_since(NOW)

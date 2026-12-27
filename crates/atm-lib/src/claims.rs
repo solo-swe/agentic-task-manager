@@ -37,7 +37,7 @@ fn renew(
     now: Instant,
 ) -> Option<Claim> {
     let mut claim = store.claim(task_id)?;
-    claim.renew(lease_until(record, now), now);
+    claim.renew(lease_until(record.info(), now), now);
     store.set_claim(task_id, &claim);
     Some(claim)
 }

@@ -103,7 +103,7 @@ fn choose(
     let here = work.here().clone();
     let (found, reason) = next_task(
         &vocab,
-        &work.record,
+        work.record.info(),
         &refs,
         &work.coordination,
         here.worktree.as_ref(),

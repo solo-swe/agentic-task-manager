@@ -5,8 +5,8 @@ use atm_common::keys::{key_of, keys_format, label_of, number_of, with_key};
 use atm_common::rules::{ForeignDependency, natural_cmp, unfinished_dependencies};
 use atm_common::task_page::ListCount;
 use atm_common::{
-    BlockedOn, Claim, ForeignReference, Instant, Kind, ProjectRecord, Result, Sprint, SprintId,
-    SprintState, Task, TaskHandle, TaskId, TaskKey, TaskReference, Vocabulary,
+    BlockedOn, Claim, ForeignReference, Instant, Kind, Result, Sprint, SprintId, SprintState, Task,
+    TaskHandle, TaskId, TaskKey, TaskReference, Vocabulary,
 };
 use atm_db::{Dao, Field, FieldValue, Query};
 
@@ -165,13 +165,13 @@ fn git_summary(project: &Project, tasks: &[&Task]) -> GitLine {
     }
 }
 
-fn key(record: &ProjectRecord, task: Option<&Task>) -> Option<TaskKey> {
-    task.and_then(|t| key_of(record.info(), t))
+fn key(settings: &atm_common::Project, task: Option<&Task>) -> Option<TaskKey> {
+    task.and_then(|t| key_of(settings, t))
 }
 
 struct KeyContext<'a> {
     vocab: &'a Vocabulary,
-    record: &'a ProjectRecord,
+    settings: &'a atm_common::Project,
     label: &'a dyn Fn(&TaskReference) -> String,
     review: &'a dyn Fn(&Task) -> Option<crate::waiting::ReviewLink>,
 }
@@ -185,7 +185,7 @@ fn board_card(shown: &KeyContext, task: &Task, facts: CardFacts) -> BoardCard {
         priority: shown.vocab.priority_of(task),
         labels: task.labels().cloned().collect(),
         facts,
-        key: key(shown.record, Some(task)),
+        key: key(shown.settings, Some(task)),
     }
 }
 
@@ -293,7 +293,7 @@ fn board(
     let todo_cards = todo
         .iter()
         .map(|e| {
-            let labels = (!e.waits.is_empty() && keys_format(shown.record.info()))
+            let labels = (!e.waits.is_empty() && keys_format(shown.settings))
                 .then(|| e.waits.iter().map(|d| (shown.label)(d)).collect());
             let facts = CardFacts::Todo {
                 with_user: e.task.is_with_user(),
@@ -501,7 +501,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
 pub fn project_summary_of(project: &Project, digest: &TaskDigest) -> Result<ProjectSummary> {
     let data = project.data();
     let vocab = &data.vocabulary()?;
-    let record = &data.record(Vec::new())?;
+    let settings = &data.settings(&project.settings()?);
     let open_held = open_tasks(project, vocab)?;
     let open: Vec<&Task> = open_held.iter().collect();
     let dependencies = data.dependencies_of(&open_held)?;
@@ -560,7 +560,7 @@ pub fn project_summary_of(project: &Project, digest: &TaskDigest) -> Result<Proj
                 name: capped(task.and_then(Task::name)),
                 agent: c.agent().cloned(),
                 branch: c.branch().cloned(),
-                key: key(record, task),
+                key: key(settings, task),
             }
         })
         .collect();
@@ -569,10 +569,7 @@ pub fn project_summary_of(project: &Project, digest: &TaskDigest) -> Result<Proj
             let own = by_id(Some(id))
                 .cloned()
                 .or_else(|| crate::query::archived_task(&data, id).ok().flatten());
-            own.map_or_else(
-                || id.to_string(),
-                |t| label_of(&with_key(record.info(), &t)),
-            )
+            own.map_or_else(|| id.to_string(), |t| label_of(&with_key(settings, &t)))
         }
         TaskReference::Foreign(other) => {
             crate::foreign::label(runtime, other).unwrap_or_else(|| {
@@ -588,7 +585,7 @@ pub fn project_summary_of(project: &Project, digest: &TaskDigest) -> Result<Proj
     let review = |t: &Task| crate::waiting::review_of(t, &review_statuses.of_task(t));
     let shown = KeyContext {
         vocab,
-        record,
+        settings,
         label: &label,
         review: &review,
     };
@@ -599,7 +596,7 @@ pub fn project_summary_of(project: &Project, digest: &TaskDigest) -> Result<Proj
     let live_claims = claims.live(current);
     let order = loop_order(
         vocab,
-        record,
+        settings,
         &all,
         &live_claims,
         here.as_ref(),
@@ -617,7 +614,7 @@ pub fn project_summary_of(project: &Project, digest: &TaskDigest) -> Result<Proj
         .map(|t| NamedTask {
             id: t.id().cloned(),
             name: capped(t.name()),
-            key: key(record, Some(t)),
+            key: key(settings, Some(t)),
         })
         .collect();
     let todo = todo_order(
@@ -706,7 +703,7 @@ pub fn project_summary_of(project: &Project, digest: &TaskDigest) -> Result<Proj
                 id: t.id().cloned(),
                 name: capped(t.name()),
                 reason,
-                key: key(record, Some(t)),
+                key: key(settings, Some(t)),
             });
         }
     }
@@ -718,7 +715,7 @@ pub fn project_summary_of(project: &Project, digest: &TaskDigest) -> Result<Proj
             let in_sprint: Vec<(Option<TaskKey>, Option<&TaskId>)> = open
                 .iter()
                 .filter(|t| sprint_id_of(vocab, t).as_ref() == Some(a.id()))
-                .map(|t| (key(record, Some(t)), t.id()))
+                .map(|t| (key(settings, Some(t)), t.id()))
                 .chain(
                     finished
                         .iter()
@@ -794,7 +791,7 @@ pub fn project_summary_of(project: &Project, digest: &TaskDigest) -> Result<Proj
         .chain(every.iter().filter_map(|f| f.task.created_at()))
         .collect();
     if created.is_empty() {
-        created.extend(record.created_at());
+        created.extend(settings.created_at());
     }
     let stats = CardStats {
         started: created.iter().min().copied(),
@@ -837,8 +834,8 @@ pub fn project_summary_of(project: &Project, digest: &TaskDigest) -> Result<Proj
             })
             .collect(),
         git: git_summary(project, &with_prs),
-        description: description(record.description()),
-        key: record.key().cloned(),
+        description: description(settings.description()),
+        key: settings.key().cloned(),
         last_activity: last,
         completions_14d: completions,
         board: board(&shown, &open, &kinds, &todo_refs, &live, &recent),
