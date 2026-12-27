@@ -383,6 +383,11 @@ mod tests {
     }
 
     #[test]
+    fn the_outlines_are_those_of_the_reviews_listed() {
+        contract::the_outlines_are_those_of_the_reviews_listed(&mut MemoryStore::new());
+    }
+
+    #[test]
     fn reviews_imported_together_are_kept_as_each_alone() {
         contract::reviews_imported_together_are_kept_as_each_alone(&mut MemoryStore::new());
     }

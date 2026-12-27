@@ -8,7 +8,7 @@ use atm_common::{
 use serde::Serialize;
 
 use crate::project::Project;
-use crate::reviews::{ReviewFilter, ReviewModel};
+use crate::reviews::{ReviewFilter, ReviewOutline, Status};
 use crate::task_digest::TaskDigest;
 use crate::workspaces::Workspace;
 
@@ -84,18 +84,6 @@ impl Window {
     }
 }
 
-/// A review as the timeline reads it: its reference, title and status, when it was opened, its rounds' times, and its
-/// last change (a decided review's decision).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReviewDates {
-    pub reference: String,
-    pub title: String,
-    pub status: String,
-    pub created: Instant,
-    pub updated: Instant,
-    pub rounds: Vec<Instant>,
-}
-
 /// What a timeline is made from, read from a project ([`timeline`]) or given (the tests).
 #[derive(Debug, Clone, Default)]
 pub struct Sources<'a> {
@@ -104,7 +92,8 @@ pub struct Sources<'a> {
     /// The project's sprints and releases, in its order.
     pub sprints: Vec<Sprint>,
     pub releases: Vec<Release>,
-    pub reviews: Vec<ReviewDates>,
+    /// Its reviews' outlines; a decided review's last change is its decision.
+    pub reviews: Vec<ReviewOutline>,
     /// The inbox's items, the archive's too.
     pub inbox: Vec<InboxItem>,
     /// The project's key, which its inbox's items are named with (`ATM-IN-3`, ATM-831).
@@ -410,18 +399,19 @@ fn tasks_in(
     TaskEvents::Counted(counts)
 }
 
-fn reviews_in(reviews: &[ReviewDates], window: Window, now: Instant) -> Vec<ReviewSpan> {
+fn reviews_in(reviews: &[ReviewOutline], window: Window, now: Instant) -> Vec<ReviewSpan> {
     reviews
         .iter()
         .filter_map(|r| {
             let opened = r.created;
-            let decided = matches!(r.status.as_str(), "approved" | "closed").then_some(r.updated);
+            let decided =
+                matches!(r.status, Status::Approved | Status::Closed).then_some(r.updated);
             window
                 .overlaps(opened, decided.or(Some(now.max(opened))))
                 .then(|| ReviewSpan {
-                    reference: r.reference.clone(),
+                    reference: r.reference.0.clone(),
                     title: r.title.clone(),
-                    status: r.status.clone(),
+                    status: r.status.name().to_string(),
                     opened,
                     decided,
                     rounds: r
@@ -508,10 +498,7 @@ fn timeline_with(
     let vocabulary = &project.data().vocabulary()?;
     let inbox: Vec<InboxItem> = crate::inbox::every_item(project)?;
     let key = crate::inbox::key_of(project)?;
-    let reviews = reviews_overlapping(project, window)
-        .iter()
-        .map(dates_of)
-        .collect();
+    let reviews = reviews_overlapping(project, window);
     let settings = project.settings().ok();
     let sources = Sources {
         tasks,
@@ -531,20 +518,9 @@ fn timeline_with(
     ))
 }
 
-fn dates_of(review: &ReviewModel) -> ReviewDates {
-    ReviewDates {
-        reference: review.identity().reference.to_string(),
-        title: review.data().title.as_str().to_owned(),
-        status: review.data().status.name().to_string(),
-        created: review.data().created,
-        updated: review.data().updated,
-        rounds: review.rounds().iter().map(|round| round.at).collect(),
-    }
-}
-
-/// The reviews a timeline of `window` can show: those not decided, which run to now, and those changed since it starts
-/// (a decided review ends at its last change). None for a project whose reviews can't be read.
-fn reviews_overlapping(project: &Project, window: Window) -> Vec<ReviewModel> {
+/// The outlines of the reviews a timeline of `window` can show: those not decided, which run to now, and those changed
+/// since it starts (a decided review ends at its last change). None for a project whose reviews can't be read.
+fn reviews_overlapping(project: &Project, window: Window) -> Vec<ReviewOutline> {
     let Ok(store) = crate::reviews::store(project) else {
         return Vec::new();
     };
@@ -556,12 +532,9 @@ fn reviews_overlapping(project: &Project, window: Window) -> Vec<ReviewModel> {
         changed_since: Some(window.from),
         ..ReviewFilter::default()
     };
-    let mut reviews = store.list(&open).unwrap_or_default();
-    for review in store.list(&changed).unwrap_or_default() {
-        if !reviews
-            .iter()
-            .any(|r| r.identity().id == review.identity().id)
-        {
+    let mut reviews = store.outlines(&open).unwrap_or_default();
+    for review in store.outlines(&changed).unwrap_or_default() {
+        if !reviews.iter().any(|r| r.reference == review.reference) {
             reviews.push(review);
         }
     }

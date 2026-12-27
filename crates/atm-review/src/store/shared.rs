@@ -26,6 +26,10 @@ macro_rules! held_store {
                 let $this = self;
                 $get.list(filter)
             }
+            fn outlines(&self, filter: &ReviewFilter) -> Result<Vec<super::ReviewOutline>> {
+                let $this = self;
+                $get.outlines(filter)
+            }
             fn listed(&self, filter: &ReviewFilter) -> Result<Vec<super::ReviewEntry>> {
                 let $this = self;
                 $get.listed(filter)

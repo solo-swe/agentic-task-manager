@@ -15,7 +15,7 @@ pub use atm_review::records::{baseline_at, new_code_review, new_live_review, rev
 pub use atm_review::rules::{Verdict, check_anchor, is_live_review, on_the_review};
 pub use atm_review::{
     Actor, Anchor, Chain, Comment, CommentFilter, CommentId, Patch, Review, ReviewFilter,
-    ReviewHeader, ReviewId, ReviewRef, ReviewStore, Reviews, RoundKind, Status,
+    ReviewHeader, ReviewId, ReviewOutline, ReviewRef, ReviewStore, Reviews, RoundKind, Status,
 };
 
 use crate::changes::move_task_status as change_task_status;

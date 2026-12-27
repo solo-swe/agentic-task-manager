@@ -69,6 +69,31 @@ fn a_boxed_store_keeps_the_contract() {
     contract::writes_answer_with_what_they_changed_and_the_version(&mut boxed());
     contract::every_method_on_a_review_it_hasnt_is_not_found(&mut boxed());
     contract::rewrites_are_recorded_once_by_name_and_listed_by_it(&mut boxed());
+    contract::the_outlines_are_those_of_the_reviews_listed(&mut boxed());
+}
+
+#[cfg(feature = "mock")]
+#[test]
+fn a_held_store_asks_its_store_for_outlines_never_for_whole_reviews() {
+    let filter = ReviewFilter {
+        statuses: vec![Status::Waiting],
+        ..ReviewFilter::default()
+    };
+    let held = || {
+        let mut store = crate::store::MockReviewStore::new();
+        let asked = filter.clone();
+        store
+            .expect_outlines()
+            .withf(move |given| *given == asked)
+            .times(1)
+            .returning(|_| Ok(Vec::new()));
+        store.expect_list().never();
+        store
+    };
+    let boxed: Box<crate::store::MockReviewStore> = Box::new(held());
+    assert_eq!(boxed.outlines(&filter).unwrap(), Vec::new());
+    let shared = Arc::new(Mutex::new(held()));
+    assert_eq!(shared.outlines(&filter).unwrap(), Vec::new());
 }
 
 #[test]
@@ -88,6 +113,7 @@ fn a_shared_store_keeps_the_contract() {
     contract::writes_answer_with_what_they_changed_and_the_version(&mut shared());
     contract::every_method_on_a_review_it_hasnt_is_not_found(&mut shared());
     contract::rewrites_are_recorded_once_by_name_and_listed_by_it(&mut shared());
+    contract::the_outlines_are_those_of_the_reviews_listed(&mut shared());
 }
 
 #[test]

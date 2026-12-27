@@ -100,6 +100,11 @@ fn a_listing_since_a_time_has_the_reviews_updated_since() {
 }
 
 #[test]
+fn the_outlines_are_those_of_the_reviews_listed() {
+    contract::the_outlines_are_those_of_the_reviews_listed(&mut store());
+}
+
+#[test]
 fn reviews_imported_together_are_kept_as_each_alone() {
     contract::reviews_imported_together_are_kept_as_each_alone(&mut store());
 }
@@ -573,6 +578,21 @@ fn two_reviews_of_one_number_are_told_apart() {
         by_status,
         ["CR-1", "CR-2.1", "CR-2.2"],
         "a listing by status tells them apart too"
+    );
+    let by_status_filter = ReviewFilter {
+        statuses: vec![status],
+        ..ReviewFilter::default()
+    };
+    let listed: Vec<ReviewOutline> = here
+        .list(&by_status_filter)
+        .unwrap()
+        .iter()
+        .map(ReviewOutline::of)
+        .collect();
+    assert_eq!(
+        here.outlines(&by_status_filter).unwrap(),
+        listed,
+        "their outlines tell them apart as the listing does"
     );
     let clash = here.review(&ReviewRef::numbered(2)).unwrap_err();
     assert!(matches!(clash, Error::Invalid(_)), "{clash}");

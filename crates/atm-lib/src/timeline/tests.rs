@@ -260,10 +260,10 @@ fn releases_made_or_planned_in_the_window() {
 #[test]
 fn reviews_open_in_the_window_with_their_rounds_in_it_and_a_decision_when_decided() {
     let review = |reference: &str, status: &str, created: &str, updated: &str, rounds: &[&str]| {
-        ReviewDates {
-            reference: reference.into(),
+        ReviewOutline {
+            reference: crate::reviews::ReviewRef(reference.into()),
             title: format!("{reference} title"),
-            status: status.into(),
+            status: serde_json::from_value(serde_json::json!(status)).unwrap(),
             created: t(created),
             updated: t(updated),
             rounds: rounds.iter().map(|r| t(r)).collect(),
@@ -450,12 +450,12 @@ fn the_reviews_asked_for_are_those_listing_every_review_would_show() {
             crate::reviews::close(&mut p, &review, "replaced", false).unwrap();
         }
     }
-    let every: Vec<ReviewDates> = crate::reviews::store(&p)
+    let every: Vec<ReviewOutline> = crate::reviews::store(&p)
         .unwrap()
         .list(&ReviewFilter::default())
         .unwrap()
         .iter()
-        .map(dates_of)
+        .map(ReviewOutline::of)
         .collect();
     let references = |spans: Vec<ReviewSpan>| {
         let mut shown: Vec<String> = spans.into_iter().map(|r| r.reference).collect();

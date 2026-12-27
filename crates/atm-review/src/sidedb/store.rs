@@ -15,25 +15,72 @@ use sidedb::{
     RepositoryOptions, Scalar, SyncOptions, Update,
 };
 
-use super::items::{HeldReview, ReviewItem, RewriteFields, SettledReview, new_review_lines};
+use super::items::{
+    HeldReview, ReviewFields, ReviewItem, RewriteFields, SettledReview, new_review_lines,
+};
 use super::schema::{
     CHAIN, COMMENT, DEFAULT_DATABASE, OF_REVIEW, REVIEW, REWRITE, ROUND, is_text, schema,
 };
 use crate::code_review::{
     Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, ReviewData, ReviewModel,
-    Rewrite, RoundContent,
+    Rewrite, RoundContent, RoundNumber,
 };
 use crate::folder::format::ReviewRecord;
 use crate::folder::reviews_folder;
 use crate::model::{CommentId, ReviewId, ReviewRef};
 use crate::store::{
-    ChainRevision, ReviewConversion, ReviewFilter, ReviewReach, ReviewRevision, ReviewStatusReport,
-    ReviewStore, RewriteRecording, RoundRevision, UnreadableReview, find_review, newest_first,
-    number_references,
+    ChainRevision, ReviewConversion, ReviewFilter, ReviewOutline, ReviewReach, ReviewRevision,
+    ReviewStatusReport, ReviewStore, RewriteRecording, RoundRevision, UnreadableReview,
+    find_review, name_by_number, newest_first, number_references,
 };
 
 fn failed(e: &sidedb::Error) -> Error {
     Error::failed(format!("the reviews on sidedb: {e}"))
+}
+
+fn asked_for(filter: &ReviewFilter) -> Query {
+    let mut asked = Query::kind(REVIEW);
+    if !filter.statuses.is_empty() {
+        let statuses = filter
+            .statuses
+            .iter()
+            .map(|status| Scalar::from(status.name()));
+        asked = asked.is_in("status", statuses);
+    }
+    if let Some(since) = filter.changed_since {
+        asked = asked.last_updated_between(since.unix_millis(), i64::MAX);
+    }
+    asked
+}
+
+fn decoded(item: &sidedb::Item) -> Option<ReviewItem> {
+    let fields: BTreeMap<String, Scalar> = item
+        .fields()
+        .map(|(name, value)| (name.to_owned(), field_scalar(value)))
+        .collect();
+    ReviewItem::decode(item.kind().as_str(), &fields)
+}
+
+fn items_where(db: &impl Database, query: &Query) -> Result<Vec<sidedb::Item>> {
+    Ok(db.items().list(query).map_err(|e| failed(&e))?.entries)
+}
+
+fn field_of(items: &[sidedb::Item], field: &str) -> Vec<Scalar> {
+    items
+        .iter()
+        .filter_map(|item| item.field(field))
+        .map(field_scalar)
+        .collect()
+}
+
+/// The review items `asked` keeps and every other sharing a number with one of them, which names them; none when
+/// `asked` keeps none.
+fn sharing_numbers(db: &impl Database, asked: &Query) -> Result<Option<Vec<sidedb::Item>>> {
+    let numbers = field_of(&items_where(db, asked)?, "number");
+    if numbers.is_empty() {
+        return Ok(None);
+    }
+    items_where(db, &Query::kind(REVIEW).is_in("number", numbers)).map(Some)
 }
 
 fn number_in(reference: &ReviewRef) -> Option<u32> {
@@ -80,17 +127,12 @@ impl ItemSnapshot {
         if item.is_deleted() {
             return;
         }
-        let kind = item.kind().as_str().to_owned();
-        let fields: BTreeMap<String, Scalar> = item
-            .fields()
-            .map(|(name, value)| (name.to_owned(), field_scalar(value)))
-            .collect();
-        match ReviewItem::decode(&kind, &fields) {
+        match decoded(item) {
             Some(decoded) => {
                 self.items.insert(id, decoded);
             }
             None => {
-                self.unreadable.insert(id, kind);
+                self.unreadable.insert(id, item.kind().as_str().to_owned());
             }
         }
     }
@@ -111,6 +153,53 @@ impl ItemSnapshot {
                     parts: parts.get(&review.id).cloned().unwrap_or_default(),
                 }),
                 _ => None,
+            })
+            .collect()
+    }
+
+    fn outlines(&self, filter: &ReviewFilter) -> Vec<ReviewOutline> {
+        let _outlining = phase("sidedb reviews: the outlines asked for");
+        let mut rounds: BTreeMap<&ReviewId, BTreeMap<RoundNumber, atm_common::Instant>> =
+            BTreeMap::new();
+        let mut named: Vec<(&ReviewFields, ReviewRef)> = Vec::new();
+        for item in self.items.values() {
+            match item {
+                ReviewItem::Review(review) => {
+                    named.push((review, ReviewRef::numbered(review.number)));
+                }
+                ReviewItem::Round(round) => {
+                    rounds
+                        .entry(&round.review)
+                        .or_default()
+                        .insert(round.number, round.at);
+                }
+                _ => {}
+            }
+        }
+        name_by_number(
+            &mut named,
+            |(review, _)| (review.number, review.created, review.id.clone()),
+            |(_, reference), name| *reference = name,
+        );
+        named.retain(|(review, _)| {
+            (filter.statuses.is_empty() || filter.statuses.contains(&review.status))
+                && filter
+                    .changed_since
+                    .is_none_or(|since| review.updated >= since)
+        });
+        named.sort_by(|(a, _), (b, _)| (&b.created, &b.id).cmp(&(&a.created, &a.id)));
+        named
+            .into_iter()
+            .map(|(review, reference)| ReviewOutline {
+                rounds: rounds
+                    .remove(&review.id)
+                    .map(|at| at.into_values().collect())
+                    .unwrap_or_default(),
+                reference,
+                title: review.title.clone(),
+                status: review.status,
+                created: review.created,
+                updated: review.updated,
             })
             .collect()
     }
@@ -371,27 +460,15 @@ impl<R: Repository<Database: Send + 'static>> SidedbReviewStore<R> {
             return Ok(found);
         };
         let _reading = phase("sidedb reviews read: the reviews asked for");
-        let list = |query: &Query| -> Result<Vec<sidedb::Item>> {
-            Ok(db.items().list(query).map_err(|e| failed(&e))?.entries)
-        };
-        let field_of = |items: &[sidedb::Item], field: &str| -> Vec<Scalar> {
-            items
-                .iter()
-                .filter_map(|item| item.field(field))
-                .map(field_scalar)
-                .collect()
-        };
-        let numbers = field_of(&list(asked)?, "number");
-        if numbers.is_empty() {
+        let Some(sharing_numbers) = sharing_numbers(db, asked)? else {
             return Ok(found);
-        }
-        let sharing_numbers = list(&Query::kind(REVIEW).is_in("number", numbers))?;
+        };
         let ids = field_of(&sharing_numbers, "id");
         for item in &sharing_numbers {
             found.put(item);
         }
         for kind in [ROUND, CHAIN, COMMENT] {
-            for item in list(&Query::kind(kind).is_in(OF_REVIEW, ids.iter().cloned()))? {
+            for item in items_where(db, &Query::kind(kind).is_in(OF_REVIEW, ids.iter().cloned()))? {
                 found.put(&item);
             }
         }
@@ -475,23 +552,19 @@ impl<R: Repository<Database: Send + 'static>> ReviewStore for SidedbReviewStore<
         let (read, _) = if filter.statuses.is_empty() && filter.changed_since.is_none() {
             self.read(ItemSnapshot::reviews)?
         } else {
-            let mut asked = Query::kind(REVIEW);
-            if !filter.statuses.is_empty() {
-                let statuses = filter
-                    .statuses
-                    .iter()
-                    .map(|status| Scalar::from(status.name()));
-                asked = asked.is_in("status", statuses);
-            }
-            if let Some(since) = filter.changed_since {
-                asked = asked.last_updated_between(since.unix_millis(), i64::MAX);
-            }
-            self.reviews_where(&asked)?.reviews()
+            self.reviews_where(&asked_for(filter))?.reviews()
         };
         Ok(newest_first(
             filter,
             read.into_iter().map(|(_, s)| s.review),
         ))
+    }
+
+    fn outlines(&self, filter: &ReviewFilter) -> Result<Vec<ReviewOutline>> {
+        if filter.task.is_some() {
+            return Ok(self.list(filter)?.iter().map(ReviewOutline::of).collect());
+        }
+        self.read(|snapshot| snapshot.outlines(filter))
     }
 
     fn review(&self, reference: &ReviewRef) -> Result<ReviewModel> {

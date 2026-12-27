@@ -9,8 +9,8 @@ use crate::code_review::{
 use crate::model::{Actor, Anchor, Chain, CommentId, ReviewId, ReviewRef, RoundKind, Status};
 use crate::records::{new_live_review, place_of, round_content};
 use crate::store::{
-    ChainRevision, CommentFilter, ReviewFilter, ReviewRevision, ReviewStore, ReviewVersion,
-    RewriteRecording,
+    ChainRevision, CommentFilter, ReviewFilter, ReviewOutline, ReviewRevision, ReviewStore,
+    ReviewVersion, RewriteRecording,
 };
 use crate::test_support::{opened, served, stored_change, stored_round};
 
@@ -375,6 +375,65 @@ pub(crate) fn reviews_are_listed_newest_first_and_filtered(store: &mut dyn Revie
     ] {
         assert_eq!(titles(filter.clone()), listed, "{filter:?}");
     }
+}
+
+pub(crate) fn the_outlines_are_those_of_the_reviews_listed(store: &mut dyn ReviewStore) {
+    let one = open(store, &new_review("One", Status::Waiting, &["ATM-1"]));
+    let id = one.identity().id.clone();
+    store
+        .add_chain(
+            &id,
+            ChainId("t1".into()),
+            place_of(&one, &anchor()),
+            remark("c1", "Why?", &hakan()),
+        )
+        .unwrap();
+    for patch in ["+two\n", "+three\n"] {
+        let ReviewModel::Code(code) = kept(store, &id) else {
+            panic!("a code review");
+        };
+        store
+            .add_round(&id, round_content(&code, &round(patch)).unwrap())
+            .unwrap();
+    }
+    open(
+        store,
+        &new_review("Two", Status::Draft, &["ATM-1", "ATM-2"]),
+    );
+    open(store, &new_review("Three", Status::Live, &[]));
+    let since = |iso: &str| ReviewFilter {
+        changed_since: Some(Instant::parse(iso).unwrap()),
+        ..ReviewFilter::default()
+    };
+    for filter in [
+        ReviewFilter::default(),
+        ReviewFilter {
+            statuses: vec![Status::Waiting, Status::Live],
+            ..ReviewFilter::default()
+        },
+        ReviewFilter {
+            task: Some(atm_common::TaskHandle::parse("ATM-1").unwrap()),
+            ..ReviewFilter::default()
+        },
+        ReviewFilter {
+            statuses: vec![Status::Closed],
+            ..ReviewFilter::default()
+        },
+        since("2000-01-01T00:00:00Z"),
+        since("2999-01-01T00:00:00Z"),
+    ] {
+        let listed: Vec<ReviewOutline> = store
+            .list(&filter)
+            .unwrap()
+            .iter()
+            .map(ReviewOutline::of)
+            .collect();
+        assert_eq!(store.outlines(&filter).unwrap(), listed, "{filter:?}");
+    }
+    let outlines = store.outlines(&ReviewFilter::default()).unwrap();
+    let first = outlines.iter().find(|h| h.title == "One").unwrap();
+    assert_eq!(first.rounds.len(), 3, "every round's time, in order");
+    assert!(first.rounds.is_sorted());
 }
 
 pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn ReviewStore) {

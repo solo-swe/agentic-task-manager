@@ -33,6 +33,33 @@ pub struct ReviewStatusReport {
     pub unreadable: Vec<String>,
 }
 
+/// A review at a glance, read without its comments (ATM-1366): what a timeline draws of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewOutline {
+    pub reference: ReviewRef,
+    pub title: String,
+    pub status: atm_common::review::Status,
+    pub created: atm_common::Instant,
+    pub updated: atm_common::Instant,
+    /// When each of its rounds came, in order.
+    pub rounds: Vec<atm_common::Instant>,
+}
+
+impl ReviewOutline {
+    /// The header of a review read whole.
+    #[must_use]
+    pub fn of(review: &ReviewModel) -> Self {
+        Self {
+            reference: review.identity().reference.clone(),
+            title: review.data().title.as_str().to_owned(),
+            status: review.data().status,
+            created: review.data().created,
+            updated: review.data().updated,
+            rounds: review.rounds().iter().map(|round| round.at).collect(),
+        }
+    }
+}
+
 /// What a write to what a review says about itself (its data, the tasks it covers, its baseline) or a comment removed
 /// left (ATM-1147): its data as it is now, and the review's new version, so the caller shows it without reading the
 /// review again.
@@ -135,29 +162,43 @@ pub(crate) fn newest_first(
 }
 
 pub(crate) fn number_references(reviews: &mut [&mut ReviewModel]) {
-    reviews.sort_by(|a, b| {
-        let key = |r: &ReviewModel| {
+    name_by_number(
+        reviews,
+        |r| {
             (
                 r.identity().number,
                 r.data().created,
                 r.identity().id.clone(),
             )
-        };
-        key(a).cmp(&key(b))
-    });
+        },
+        |r, reference| r.refer_to_as(reference),
+    );
+}
+
+/// Names `reviews` by their numbers (`key`: number, when made, id): `CR-7` for one alone with its number, `CR-7.1`,
+/// `CR-7.2`, … in the order they were made for several sharing it.
+pub(crate) fn name_by_number<T>(
+    reviews: &mut [T],
+    key: impl Fn(&T) -> (u32, atm_common::Instant, ReviewId),
+    mut name: impl FnMut(&mut T, ReviewRef),
+) {
+    reviews.sort_by_key(|r| key(r));
     let mut at = 0;
     while at < reviews.len() {
-        let number = reviews[at].identity().number;
+        let number = key(&reviews[at]).0;
         let same = reviews[at..]
             .iter()
-            .take_while(|r| r.identity().number == number)
+            .take_while(|r| key(r).0 == number)
             .count();
         for (i, review) in reviews[at..at + same].iter_mut().enumerate() {
-            review.refer_to_as(if same == 1 {
-                ReviewRef::numbered(number)
-            } else {
-                ReviewRef(format!("CR-{number}.{}", i + 1))
-            });
+            name(
+                review,
+                if same == 1 {
+                    ReviewRef::numbered(number)
+                } else {
+                    ReviewRef(format!("CR-{number}.{}", i + 1))
+                },
+            );
         }
         at += same;
     }
@@ -221,6 +262,15 @@ pub trait ReviewStore {
     /// # Errors
     /// When the reviews can't be read.
     fn list(&self, filter: &ReviewFilter) -> Result<Vec<ReviewModel>>;
+
+    /// The outlines of the reviews [`ReviewStore::list`] gives for `filter`, in its order, without their comments. The
+    /// default reads them whole; a store that keeps comments apart reads only the reviews and their rounds.
+    ///
+    /// # Errors
+    /// When the reviews can't be read.
+    fn outlines(&self, filter: &ReviewFilter) -> Result<Vec<ReviewOutline>> {
+        Ok(self.list(filter)?.iter().map(ReviewOutline::of).collect())
+    }
 
     /// Every review `filter` keeps, wherever the store holds it, each with its branch ([`ReviewEntry`]): the reviews
     /// lists and searches show. [`ReviewStore::list`] gives those the project's own branch holds; a store that keeps

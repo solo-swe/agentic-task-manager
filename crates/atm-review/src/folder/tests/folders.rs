@@ -680,6 +680,12 @@ mod contract {
     }
 
     #[test]
+    fn the_outlines_are_those_of_the_reviews_listed() {
+        let (_dir, mut store) = fresh();
+        contract::the_outlines_are_those_of_the_reviews_listed(&mut store);
+    }
+
+    #[test]
     fn reviews_imported_together_are_kept_as_each_alone() {
         let (_dir, mut store) = fresh();
         contract::reviews_imported_together_are_kept_as_each_alone(&mut store);
