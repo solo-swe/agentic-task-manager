@@ -209,10 +209,11 @@ cargo test --locked --workspace --doc
 '''
 
 [tasks.integration-cli]
-description = "atm's CLI suite (`tests/scripts/`): builds the binary and drives it as users run it, each file in its own process"
+description = "atm's CLI suite (`tests/scripts/`): builds what changed, then drives the binary as users run it, each file in its own process; the arguments go to run.mjs (files, `--shard=N/M`)"
 clear = true
-command = "${PNPM}"
-args = ["--dir", "dashboard", "run", "test:scripts"]
+dependencies = ["build"]
+command = "node"
+args = ["tests/scripts/run.mjs", "${@}"]
 
 # The dashboard
 
@@ -231,9 +232,28 @@ command = "${PNPM}"
 args = ["--dir", "dashboard", "install", "--frozen-lockfile"]
 
 [tasks.dashboard]
-description = "Build the dashboard atm embeds, and CompMD's runtime, into `dashboard/dist/` (writes atm-lib's types and installs its packages first)"
+description = "Build the dashboard atm embeds, and CompMD's runtime, into `dashboard/dist/` (writes atm-lib's types and installs its packages first); skipped while the built page is newer than everything it is built from"
 clear = true
 dependencies = ["types", "dashboard-install"]
+condition = { files_modified = { input = [
+  "${CARGO_MAKE_WORKING_DIRECTORY}/dashboard/src/**/*",
+  "${CARGO_MAKE_WORKING_DIRECTORY}/dashboard/build/**/*",
+  "${CARGO_MAKE_WORKING_DIRECTORY}/dashboard/compmd/**/*",
+  "${CARGO_MAKE_WORKING_DIRECTORY}/dashboard/compmd.config.json",
+  "${CARGO_MAKE_WORKING_DIRECTORY}/dashboard/package.json",
+  "${CARGO_MAKE_WORKING_DIRECTORY}/dashboard/pnpm-lock.yaml",
+  "${CARGO_MAKE_WORKING_DIRECTORY}/dashboard/pnpm-workspace.yaml",
+  "${CARGO_MAKE_WORKING_DIRECTORY}/dashboard/tsconfig.json",
+  "${CARGO_MAKE_WORKING_DIRECTORY}/dashboard/vite.config.ts",
+  "${CARGO_MAKE_WORKING_DIRECTORY}/dashboard/vite.compmd.config.ts",
+  "${CARGO_MAKE_WORKING_DIRECTORY}/.generated/dashboard/**/*",
+  "${CARGO_MAKE_WORKING_DIRECTORY}/crates/atm-common/schema/**/*",
+  "${CARGO_MAKE_WORKING_DIRECTORY}/docs/help.md",
+  "${CARGO_MAKE_WORKING_DIRECTORY}/Cargo.toml",
+  "${CARGO_MAKE_WORKING_DIRECTORY}/Cargo.lock",
+  "${CARGO_MAKE_WORKING_DIRECTORY}/CHANGELOG.md",
+  "${CARGO_MAKE_WORKING_DIRECTORY}/WHATS-NEW.md",
+], output = ["${CARGO_MAKE_WORKING_DIRECTORY}/dashboard/dist/tasks-dashboard.html"] } }
 command = "${PNPM}"
 args = ["--dir", "dashboard", "run", "build"]
 
@@ -257,6 +277,13 @@ clear = true
 dependencies = ["types"]
 command = "${PNPM}"
 args = ["--dir", "dashboard", "run", "test:e2e"]
+
+[tasks.playwright]
+description = "Chosen e2e specs (Playwright) on a fresh build: builds what changed, then passes its arguments to `playwright test` (`cargo make playwright kanban --project=svelte`)"
+clear = true
+dependencies = ["build"]
+command = "${PNPM}"
+args = ["--dir", "dashboard", "exec", "playwright", "test", "${@}"]
 
 [tasks.e2e-visual]
 description = "The dashboard's screenshots against their Linux baselines, in the pinned Playwright container (needs Docker); the release task regenerates them with `pnpm run test:e2e:visual:update`. Not part of `ci`: CI runs them in their own step"

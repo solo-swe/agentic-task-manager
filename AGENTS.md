@@ -137,7 +137,12 @@ script alone doesn't; the pnpm script each runs is named after it, for what it d
   Linux atm that `pnpm run build:atm-linux` builds first (in the pinned Rust image, into `target/linux/`)
 - `cargo make dashboard-check` (`pnpm run check`) — the release notes' entries (`scripts/check-versions.mjs`),
   svelte-check, ESLint, Prettier
-- `cargo make integration-cli` (`pnpm run test:scripts`) — atm's test suite (builds the binary; see below)
+- `cargo make integration-cli [<file>.test.mjs …]` — atm's test suite, on a fresh build (see below)
+- `cargo make playwright <playwright test's arguments>` — chosen e2e specs on a fresh build
+  (`cargo make playwright kanban --project=svelte`)
+- **Run the suites through these targets, never their scripts directly** (ATM-1370): each builds what changed first
+  (the dashboard only when one of its sources is newer than the built page, then `cargo build`), so a test never
+  runs an atm older than the code. Run twice, the second builds nothing
 - `pnpm run branding` — regenerate `branding/` (the logo for the README and GitHub) from `src/assets/atm-logo.svg`
 - `pnpm run verify` — everything above (needs Docker for the screenshots)
 
@@ -150,8 +155,8 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
 - `cargo build`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all`, `cargo deny check`
   (from the repository root; `cargo make dashboard` first, as atm-api embeds the dashboard, or `cargo make build`
   for the whole build in order).
-- Tests (`tests/scripts/`, `cargo make integration-cli`, or `node tests/scripts/run.mjs` after
-  `cargo build`) drive the binary exactly as users run it, each file in its own process with a watchdog. Prefer
+- Tests (`tests/scripts/`, `cargo make integration-cli`, which builds first) drive the binary exactly as users run
+  it, each file in its own process with a watchdog. Prefer
   data-driven scenarios in `tests/scripts/scenarios/*.json` (format at the top of `scenarios.test.mjs`); use
   `*.test.mjs` with `helpers.mjs` for things scenarios can't express (servers, concurrency, git merges). CI runs the
   suite on Linux, macOS and Windows (ATM-482); on Windows each process starts several times slower, so the suite's
@@ -242,7 +247,7 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   `.filter-btn[data-filter]`, `.task-card[data-id]`, `#detail-overlay.open`, …) that date from the pre-Svelte
   dashboard, which was the parity oracle during the port and is kept, unused, at `tests/legacy/`.
 - **Which tests to run (T-345):** while working on a task, the specs of the area you change
-  (`pnpm exec playwright test kanban`, after `cargo make dashboard`) and the unit tests; the whole functional suite
+  (`cargo make playwright kanban`) and the unit tests; the whole functional suite
   (`pnpm run test:e2e`, about 40 s) once, before committing. Not the screenshots: they run in CI on every push, and are
   regenerated once a sprint, in the release task. `pnpm run verify` runs everything, the screenshots too.
 - **Screenshots** (`visual.spec.ts`) have **Linux baselines only**, made and checked in the pinned Playwright
