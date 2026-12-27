@@ -6,10 +6,10 @@ decide once the integration is done, with an analysis; with no issues found, new
 
 ## The answer
 
-**Not yet.** sidedb is faster where a person or an agent waits (a command about one task, a search), its merges
-are covered case by case, and this repository has run on it since 2026-12-26 with nothing lost. But the analysis
-found four issues, each now a task, and the dogfooding is shorter than the sprint the question asked for. The default
-waits for them (§8).
+**Not yet.** sidedb is faster where a person or an agent waits (a command about one task, a search), it removes
+what the task files cost every project (§6), its merges are covered case by case, and this repository and sidedb's
+own have run on it with nothing lost. But the analysis
+found issues, each now a task: one is fixed (ATM-1371), and the default waits for the others (§8).
 
 ## 1. Speed
 
@@ -58,7 +58,8 @@ Converting there and back with nothing lost is checked on a copy of this reposit
 there and back" step (`tests/scripts/convert-repository.mjs`).
 
 Since then the rest of the sprint has run on it: its tasks started, reviewed and finished through atm, with
-`atm sync` after each.
+`atm sync` after each. sidedb's own repository runs its tasks on sidedb too (Hakan, 2026-12-27), a second project
+with other people's habits and another history.
 
 What it found:
 - **The dashboard's slow tabs** (§1), fixed in ATM-1364 and ATM-1366.
@@ -66,10 +67,12 @@ What it found:
   (ATM-1365).
 - **`atm doctor` reports every inbox item as broken:** checked against the tasks' vocabulary, each item "needs a
   'type'" and its status (`injected`, `discarded`) "is not one of the project's statuses", about 80 errors on this
-  repository. The items are right; the check is wrong (§8, issue 1).
+  repository. The items were right; the check was wrong, and checks the tasks only since ATM-1371.
 - **Tests that read this repository's own task files** failed once the files were gone (removed in ATM-1279).
 
-It ran a day and a half, not the sprint the question asked for (§8, issue 4).
+The project's data has been on sidedb since 2026-12-26, but the sprint that built the store, the longest so far, ran
+on it piece by piece as each part landed: its tasks' reads and writes, the reviews, the sync and the conversion.
+Hakan judged that dogfooding enough (2026-12-27).
 
 ## 4. Platforms
 
@@ -93,15 +96,43 @@ sidedb keeps its data on `refs/sidedb/db/atm`. A remote that refuses custom refs
 `atm db init` doesn't try the remote first, so a new project would find out only at its first sync (§8, issue 2).
 What a project there should get is the task files (`store = json-git`), which travel on the branch.
 
-## 6. What a user loses
+Nothing written meanwhile is lost: two clones that each started the store while the remote couldn't take it, each
+adding its own tasks, merge at their syncs once they reach a remote that does, every task on both, with keys
+told apart (`tests/scripts/sync.test.mjs`, "two clones that each started the store before either synced").
 
+## 6. What a user gains, and what they lose
+
+What the task files cost every project, and sidedb doesn't (Hakan, 2026-12-27):
+- **Agents keep off the data.** `tasks.json` sits in the working tree, and agents, whatever their instructions say,
+  sometimes read or edit it directly. sidedb's data is on its own ref, so atm is the only way in.
+- **No task commits.** The task files must be committed on purpose, and those commits fill the branch's history
+  beside the code's. sidedb's writes never touch the branch.
+- **Several people on one sprint without git routines.** On the task files, sharing a start or a status means a
+  commit, a pull and a push (`atm docs shared`). On sidedb a write is shared by the store's own sync, in the
+  background.
+- **No archiving.** The task files grow until `atm db archive` moves finished tasks out; sidedb reads one task
+  without reading the rest, so a large project needs none.
+- **The schema can change without breaking older versions.** sidedb's lenses translate between schema versions, so
+  an older atm keeps reading and writing a project a newer one changed.
+
+What they lose:
 - **Task data readable in plain git:** the task files are JSON on the branch, diffed and reviewed with the code. On
-  sidedb, the data is on its own ref, in sidedb's documents; only atm reads it.
-- **What covers it:** `atm db convert --to json-git` writes everything back as task files, with nothing lost, and
-  the ref stays on the remote. `atm task details`, `atm task history` and the dashboard read it.
-- **Space:** a sidedb clone takes about six times the task files' (113 MB against 18 MB at 10,000 tasks), its remote
-  three times.
-- **A one-time conversion** for a large project: 13 s at 10,000 tasks, 65 s at 50,000.
+  sidedb, the data is on its own ref, in sidedb's documents, read through atm or sidedb's own commands.
+- **What covers it:** `atm task details`, `atm task history` and the dashboard read it, and sidedb's command line
+  reads and queries it without atm. `atm db convert --to json-git` writes everything back as task files, with
+  nothing lost.
+- **Space:** a sidedb clone takes about five times the task files' (101 MB against 18 MB at 10,000 tasks), but
+  most of it is the clone's local store, which is never pushed. What is shared is three times the files' (12.4 MB
+  of git objects against 4.0 MB):
+
+  | 10,000 tasks | Git objects (pushed) | Local store | Task folder | Clone |
+  |---|---|---|---|---|
+  | Task files | 4.0 MB | – | 14.3 MB (`tasks.json`) | 18.4 MB |
+  | sidedb | 12.4 MB | 88.9 MB | – | 101.3 MB |
+
+  (`cargo make bench-stores --sizes 10000`, its last three columns.)
+- **A one-time conversion** for a large project: 13 s at 10,000 tasks, 65 s at 50,000. That is fine once it shows
+  its progress, which it doesn't yet (ATM-1374).
 
 ## 7. The change, once the issues are settled
 
@@ -113,10 +144,10 @@ What a project there should get is the task files (`store = json-git`), which tr
 
 ## 8. The issues, as tasks
 
-1. **`atm doctor` checks inbox items against the tasks' vocabulary** on sidedb: each item is reported without a
-   type, its status unknown. Each collection must be checked against its own vocabulary (ATM-1371).
+1. **`atm doctor` checked inbox items against the tasks' vocabulary** on sidedb: each item was reported without a
+   type, its status unknown. Fixed: it checks the tasks only (ATM-1371).
 2. **A remote that refuses the data ref** looks like being offline, and `atm db init` doesn't check for it. The sync
    status must name a refusal apart from offline and say what to do (ATM-1372). With sidedb as the default, init
    must try the remote first and fall back to the task files.
 3. **A page's first load:** ATM-1352 and ATM-1354, already in this sprint.
-4. **The dogfooding's length:** a sprint on sidedb, the next one, before the default changes.
+4. **The conversion's progress:** `atm db convert` shows none (ATM-1374).

@@ -60,6 +60,54 @@ test('a task added in one clone is in the other once both sync', () => {
   }
 });
 
+test('two clones that each started the store before either synced merge at their syncs', () => {
+  const remote = tempDir('atm-sync-remote-');
+  const dir = tempDir('atm-sync-');
+  git(['init', '-q', '--bare', '-b', 'main', remote], remote);
+  const one = makeProject({
+    files: {
+      '.agentic-task-manager/config': 'store = sidedb\nvcs = git\nreviews = sidedb\nstore.sync_interval = 86400\n',
+      'meta.json': { project: 'Apart', key: 'APA', review: 'none' },
+    },
+    git: true,
+  });
+  try {
+    git(['remote', 'add', 'origin', remote], one);
+    git(['add', '.agentic-task-manager'], one);
+    git(['commit', '-q', '-m', 'setup'], one);
+    git(['push', '-q', 'origin', 'main'], one);
+    const two = path.join(dir, 'two');
+    git(['clone', '-q', remote, two], dir);
+    git(['config', 'user.email', 'two@example.com'], two);
+    git(['config', 'user.name', 'atm two'], two);
+    const nowhere = path.join(dir, 'unreachable.git');
+    for (const clone of [one, two]) git(['remote', 'set-url', 'origin', nowhere], clone);
+
+    atm(one, ['db', 'init', '--meta-file', 'meta.json']);
+    atm(one, ['task', 'add', '--name', 'From one', '--type', 'feature']);
+    atm(two, ['db', 'init', '--meta-file', path.join(one, 'meta.json')]);
+    atm(two, ['task', 'add', '--name', 'From two', '--type', 'feature']);
+    assert.deepEqual(names(one), ['From one']);
+    assert.deepEqual(names(two), ['From two']);
+
+    for (const clone of [one, two]) git(['remote', 'set-url', 'origin', remote], clone);
+    atm(one, ['sync']);
+    atm(two, ['sync']);
+    atm(one, ['sync']);
+    const keys = (root) =>
+      JSON.parse(atm(root, ['task', 'list', '--json']))
+        .map((t) => `${t.key} ${t.name}`)
+        .sort();
+    assert.deepEqual(names(one).sort(), ['From one', 'From two']);
+    assert.deepEqual(keys(one), keys(two));
+    assert.equal(new Set(keys(one).map((k) => k.split(' ')[0])).size, 2);
+  } finally {
+    removeDir(one);
+    removeDir(dir);
+    removeDir(remote);
+  }
+});
+
 test('on the task files there is nothing of atm’s to sync', () => {
   const root = makeProject({ files: { 'meta.json': { project: 'Files', key: 'FIL' } }, git: true });
   try {

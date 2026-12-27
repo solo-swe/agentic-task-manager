@@ -346,7 +346,7 @@ description = "The same tasks on each store, at 1k, 10k and 50k: the conversion,
 clear = true
 script = '''
 cargo build --locked --release
-node tests/scripts/bench.mjs --stores --atm target/release/atm
+node tests/scripts/bench.mjs --stores --atm target/release/atm ${@}
 '''
 
 # Every check

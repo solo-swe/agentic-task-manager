@@ -410,7 +410,11 @@ function benchStores(n) {
       }
       row.share = median(shares);
       // The clone's git folder and task folder together: where a store keeps its data in the git folder is its own
-      row.local = bytesUnder(path.join(root, '.git')) + bytesUnder(path.join(root, '.agentic-task-manager'));
+      const git = bytesUnder(path.join(root, '.git'));
+      row.objects = bytesUnder(path.join(root, '.git', 'objects'));
+      row.store = git - row.objects;
+      row.folder = bytesUnder(path.join(root, '.agentic-task-manager'));
+      row.local = git + row.folder;
       row.remote = bytesUnder(path.join(remote, 'objects'));
       results[store] = row;
       removeDir(root);
@@ -424,7 +428,10 @@ function benchStores(n) {
 if (args.includes('--stores')) {
   const mb = (b) => `${(b / 1e6).toFixed(1)} MB`;
   let over = false;
-  console.log('tasks   store   convert  write    list     search   details  edit     share    here      remote');
+  console.log(
+    'tasks   store   convert  write    list     search   details  edit     share    here      remote    ' +
+      'objects   rest      folder',
+  );
   for (const n of args.includes('--sizes') ? sizes : [1000, 10000, 50000]) {
     for (const [store, r] of Object.entries(benchStores(n))) {
       for (const [key, limit] of Object.entries(n === 10000 ? STORE_LIMITS[store] : {})) {
@@ -446,7 +453,10 @@ if (args.includes('--stores')) {
           col(s(r.edit), 9) +
           col(s(r.share), 9) +
           col(mb(r.local), 10) +
-          mb(r.remote),
+          col(mb(r.remote), 10) +
+          col(mb(r.objects), 10) +
+          col(mb(r.store), 10) +
+          mb(r.folder),
       );
     }
   }
