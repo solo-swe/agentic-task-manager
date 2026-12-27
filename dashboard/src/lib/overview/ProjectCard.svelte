@@ -125,7 +125,7 @@
 
   {#if project.missing}
     <p class="project-card-note">
-      Not found: its folder or tasks.json is gone. Remove it with <code
+      Not found: its folder or task data is gone. Remove it with <code
         >atm workspace prune{dashboard.workspace === 'default' ? '' : ` ${dashboard.workspace}`}</code
       >.
     </p>

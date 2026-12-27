@@ -28,8 +28,8 @@
   class="menu-trigger reload-btn"
   class:spinning={dashboard.loader.reloading}
   id="reload-btn"
-  title="Reload tasks.json · {status} · last loaded {lastLoaded}"
-  aria-label="Reload tasks.json"
+  title="Reload the tasks · {status} · last loaded {lastLoaded}"
+  aria-label="Reload the tasks"
   onclick={() => dashboard.loader.reload()}
 >
   <Icon name="refresh-cw" />

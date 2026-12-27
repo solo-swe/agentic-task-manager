@@ -3,7 +3,7 @@ import { expect, openDashboard, test } from './helpers';
 
 const V1_TASKS = /\/api\/v1\/projects\/[^/]+\/tasks(\?.*)?$/;
 
-test.describe('loading tasks.json', () => {
+test.describe('loading the tasks', () => {
   test('uses meta.project for the page and heading titles', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard');
     await expect(page).toHaveTitle('Standard Project');
@@ -12,12 +12,12 @@ test.describe('loading tasks.json', () => {
 
   test('subtitle counts tasks and sprints (here the phases, read as sprints)', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard');
-    await expect(page.locator('#subtitle')).toHaveText('12 tasks across 3 sprints — loaded from tasks.json');
+    await expect(page.locator('#subtitle')).toHaveText('12 tasks across 3 sprints');
   });
 
   test('subtitle uses singular "sprint" (but always "tasks")', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'minimal');
-    await expect(page.locator('#subtitle')).toHaveText('1 tasks across 1 sprint — loaded from tasks.json');
+    await expect(page.locator('#subtitle')).toHaveText('1 tasks across 1 sprint');
   });
 
   test('falls back to "Task Dashboard" without meta', async ({ page, tasksServer }) => {
@@ -49,11 +49,11 @@ test.describe('loading tasks.json', () => {
     await expect(page.locator('#subtitle')).toContainText('1 tasks across 1 sprint');
   });
 
-  test('shows how to start the server when tasks.json is missing', async ({ page, tasksServer }) => {
+  test('shows how to start the server when the tasks are missing', async ({ page, tasksServer }) => {
     tasksServer.fail(404);
     await page.goto('/');
     const error = page.locator('#load-error');
-    await expect(error).toContainText('Failed to load tasks.json');
+    await expect(error).toContainText('Failed to load the tasks');
     await expect(error).toContainText('HTTP 404');
     await expect(error).toContainText('/atm-serve');
     await expect(error).toContainText('atm serve --open');
@@ -80,7 +80,7 @@ test.describe('loading tasks.json', () => {
     );
     await expect(page.locator('.task-card')).toHaveCount(2);
     const notice = page.locator('#problems-notice');
-    await expect(notice).toHaveText('atm check finds 2 problems in tasks.json');
+    await expect(notice).toHaveText('atm check finds 2 problems in the task data');
     await expect(notice).toHaveAttribute('title', /isn't a task/);
     await page.locator('.task-card[data-id="T-2"] .task-name').click();
     await expect(page.locator('#detail-problems')).toContainText("its dependencies aren't a list of task IDs");
@@ -96,7 +96,7 @@ test.describe('loading tasks.json', () => {
     tasksServer.use('minimal');
     await page.route(V1_TASKS, (route) => route.fulfill({ body: '{ not json' }));
     await page.goto('/');
-    await expect(page.locator('#load-error')).toContainText('Failed to load tasks.json');
+    await expect(page.locator('#load-error')).toContainText('Failed to load the tasks');
     await expect(page.locator('#load-error')).toContainText('JSON');
   });
 });

@@ -34,7 +34,7 @@ for (const fixture of ['standard', 'large-90', 'empty', 'edge-cases']) {
   test.describe(`visual: ${fixture}`, () => {
     test.beforeEach(async ({ page, tasksServer }) => {
       await openDashboard(page, tasksServer, fixture, { tab: 'graph' });
-      await expect(page.locator('#subtitle')).toContainText('loaded from tasks.json');
+      await expect(page.locator('#subtitle')).toContainText(/\d+ tasks/);
     });
 
     if (fixture === 'standard') {
@@ -324,7 +324,7 @@ for (const mode of ['dark', 'light'] as const) {
     await page.clock.setFixedTime(new Date('2026-04-06T12:00:00Z'));
     await tasksServer.serverBuild('newer-build');
     await openDashboard(page, tasksServer.withAtmSummary(), 'standard');
-    await expect(page.locator('#subtitle')).toContainText('loaded from tasks.json');
+    await expect(page.locator('#subtitle')).toContainText(/\d+ tasks/);
     await expect(page.locator('#update-notice')).toBeVisible();
     await expect(page).toHaveScreenshot(`update-notice-${mode}.png`, {
       mask: [page.locator('#version-chip'), page.locator('#footer-version')],
@@ -342,7 +342,7 @@ for (const mode of ['dark', 'light'] as const) {
       .addProject('third', 'minimal', 'Third Project', third);
     await openDashboard(page, tasksServer, 'standard');
     await follow(page, '/projects/second');
-    await expect(page.locator('#subtitle')).toContainText('loaded from tasks.json');
+    await expect(page.locator('#subtitle')).toContainText(/\d+ tasks/);
     await page.locator('#project-selector').click();
     await expect(page.locator('#project-menu')).toHaveScreenshot(`project-selector-${mode}.png`);
   });

@@ -19,7 +19,7 @@ describe('Header', () => {
   it('shows how many tasks are archived, from meta.archived, else as atm’s tally counts the archive', () => {
     loadIntoDashboard({ ...standard, meta: { ...standard.meta, archived: 600 } });
     const { container } = render(Header);
-    expect(container.querySelector('#subtitle')).toHaveTextContent('12 tasks across 3 sprints · 600 archived —');
+    expect(container.querySelector('#subtitle')).toHaveTextContent(/^12 tasks across 3 sprints · 600 archived$/);
     loadIntoDashboard(standard, archive as TasksFile);
     expect(dashboard.archivedCount).toBe((archive as TasksFile).tasks?.length);
   });
@@ -44,9 +44,7 @@ describe('Header', () => {
   it('without an archive, no toggle: the subtitle is one text, as before the archive existed', () => {
     const { container } = render(Header);
     expect(container.querySelector('#archived-count')).toBeNull();
-    expect(container.querySelector('#subtitle')).toHaveTextContent(
-      '12 tasks across 3 sprints — loaded from tasks.json',
-    );
+    expect(container.querySelector('#subtitle')).toHaveTextContent(/^12 tasks across 3 sprints$/);
   });
 
   it('counts the sprints and the backlog in a migrated project (SR-7.6)', () => {

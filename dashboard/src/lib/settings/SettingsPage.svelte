@@ -100,7 +100,7 @@
         <p class="settings-note" id="general-live">The page updates as tasks change.</p>
       {:else}
         <div class="settings-row">
-          <label class="auto-refresh-toggle" title="Auto-refresh tasks.json"
+          <label class="auto-refresh-toggle" title="Auto-refresh the tasks"
             ><input
               type="checkbox"
               id="auto-refresh-check"

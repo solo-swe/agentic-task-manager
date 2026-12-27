@@ -73,10 +73,9 @@
           : 'Show the archived tasks too (search, List, Graph, Agents)'}
         onclick={() => dashboard.setIncludeArchived(!dashboard.includeArchived)}
         >{dashboard.includeArchived ? 'showing ' : ''}{dashboard.archivedCount} archived</button
-      >{hosted ? '' : ' — loaded from tasks.json'}
+      >
     {:else}
-      <!-- In the title bar, the counts alone: where they're loaded from is the webapp's word -->
-      {hosted ? counts : `${counts} — loaded from tasks.json`}
+      {counts}
     {/if}
     <NeedsYouMenu
       items={needYou}
@@ -87,7 +86,7 @@
       menuId="needs-you-menu"
     />
   {:else}
-    Loading tasks.json…
+    Loading tasks…
   {/if}
 {/snippet}
 <!-- And All projects' page: how many projects -->

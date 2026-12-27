@@ -43,7 +43,7 @@
       class="archive-notice footer-cut"
       id="problems-notice"
       title={[...dashboard.fileProblems, 'Run `atm check` for the list.'].join('\n')}
-      >atm check finds {problems} problem{problems === 1 ? '' : 's'} in tasks.json</span
+      >atm check finds {problems} problem{problems === 1 ? '' : 's'} in the task data</span
     >{/if}
 {/snippet}
 

@@ -44,7 +44,7 @@
   <section class="landing-note" id="unknown-project" role="alert">
     <h2>No project “{unknown.id}”</h2>
     <p>
-      The atm server doesn't list it, or its folder or tasks.json is gone. <a href="/projects">See all projects</a>.
+      The atm server doesn't list it, or its folder or task data is gone. <a href="/projects">See all projects</a>.
     </p>
   </section>
 {/if}

@@ -21,7 +21,7 @@ describe('LoadError', () => {
     expect(alert !== null).toBe(shown);
     if (shown) {
       expect(alert).toHaveAttribute('role', 'alert');
-      expect(alert).toHaveTextContent('Failed to load tasks.json');
+      expect(alert).toHaveTextContent('Failed to load the tasks');
       expect(alert).toHaveTextContent(`${loadError}The dashboard is served by atm.`);
     }
   });

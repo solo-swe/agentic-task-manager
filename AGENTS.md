@@ -63,9 +63,7 @@ These hold in every language here (Rust, TypeScript, Svelte); the guides say how
   Rust, TypeScript and Svelte's `<script lang="ts">`: a type named by a standalone past participle or adjective fails.
   A rule is changed in hstack first, then copied here. One place is skipped with
   `// ast-grep-ignore: <rule-id>` on the line above it.
-- **No tautological doc comments.** A comment that restates the type's name as a sentence (`/// Represents a seen
-  item` on `struct Seen`) is not written. A doc comment says what the name can't: a domain invariant, a lifecycle
-  constraint, non-obvious behavior.
+- Do not write comments unless absolutely necessary. Code should explain itself by good structure and names. 
 
 ## Security
 `docs/security-architecture.md` holds the threat model and the invariants every change keeps, each with its check.
