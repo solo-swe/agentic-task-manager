@@ -846,6 +846,13 @@ read; its query is the tasks route's filters, parsed as there (`task_filters`), 
 `:backlog` compared as text and never used as a path. Its tests: atm-api's `routes::kanban` and atm-lib's
 `kanban_page`.
 
+It also adds the list route (`…/projects/<p>/list`, a GET under I11) and its app command `project_list` (in the main
+window's capability): read-only, of a registered project only, under the tasks' size limit, one atm-lib call
+(`list_page::list_page`) made of the kanban route's heading and the tasks route's pages, so nothing new is read. Its
+query is the tasks route's filters, parsed as there, with `by`, one of four names (anything else 400), and `group`,
+keys compared as text with the facets' values, never used as a path or in a query of their own. Its tests: atm-api's
+`routes::list`, atm-lib's `list_page`, and the app's `commands::reads` and integration test.
+
 - **Each command is a read through the same atm-lib call as its route** (`Workspace`, `Member`), so it has the same
   checks: the task folder's symlink checks, the size limit, the document viewer's path rules. A test per read checks
   the route and the command answer the same (`each_command_answers_what_its_rest_route_does`), and the main window's

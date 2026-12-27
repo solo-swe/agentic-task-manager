@@ -39,6 +39,9 @@ test.describe('the paged List', () => {
     await page.locator('#list-group').selectOption('label');
     const header = (key: string) => page.locator(`.list-group[data-group="${key}"] .list-group-count`);
     await expect(header('even')).toHaveText('60 tasks · 5 of 60 done');
+    await expect(header(':none')).toHaveText('60 tasks');
+    expect(tasksServer.listRequests).not.toContain('label=%3Anone&offset=0&limit=50');
+    await page.locator('.list-group[data-group=":none"]').scrollIntoViewIfNeeded();
     await expect(header(':none')).toHaveText('60 tasks · 5 of 60 done');
     await expect(page.locator('.list-group[data-group=":none"] .list-group-name')).toHaveText('No label');
     expect(tasksServer.listRequests).toContain('label=%3Anone&offset=0&limit=50');

@@ -58,7 +58,49 @@ impl TaskView {
         self.derived.work = None;
         self
     }
+
+    /// The view as a row of the List shows it: without its files and the sprints it went through, its description
+    /// cut to the excerpt the row shows, its notes but the latest left with a review request and the latest outcome or
+    /// handoff, which the row's waiting and note lines show.
+    #[must_use]
+    pub fn as_row(mut self) -> Self {
+        use atm_common::task::NoteKind;
+        let latest = |kinds: &[NoteKind]| {
+            self.task
+                .notes()
+                .filter(|n| n.kind().is_some_and(|k| kinds.contains(&k)))
+                .max_by(|a, b| a.at().cmp(&b.at()))
+                .and_then(|n| serde_json::to_value(n).ok())
+        };
+        let notes: Vec<_> = [
+            latest(&[NoteKind::Review]),
+            latest(&[NoteKind::Outcome, NoteKind::Handoff]),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let mut value = serde_json::to_value(&self.task).unwrap_or_default();
+        if let serde_json::Value::Object(fields) = &mut value {
+            fields.retain(|name, _| !LEFT_OFF_A_ROW.contains(&name.as_str()));
+            if let Some(serde_json::Value::String(text)) = fields.get_mut("description")
+                && let Some((cut, _)) = text.char_indices().nth(ROW_EXCERPT_CHARS)
+            {
+                text.truncate(cut);
+            }
+            if !notes.is_empty() {
+                fields.insert("notes".into(), serde_json::Value::Array(notes));
+            }
+        }
+        if let Ok(task) = serde_json::from_value(value) {
+            self.task = task;
+        }
+        self
+    }
 }
+
+const LEFT_OFF_A_ROW: [&str; 3] = ["files", "sprint_history", "notes"];
+
+const ROW_EXCERPT_CHARS: usize = 400;
 
 /// What atm derives for a task.
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]

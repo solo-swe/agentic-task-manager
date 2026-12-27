@@ -5,6 +5,7 @@ import {
   DEFAULT_PROJECT_NAME,
   findTasks,
   loadKanban,
+  loadListGroups,
   loadTaskPage,
   loadArchive,
   loadProject,
@@ -517,6 +518,40 @@ describe('loadKanban (ATM-1352)', () => {
       loadKanban(
         'p1',
         new URLSearchParams(),
+        vi.fn(async () => jsonResponse({ error: 'not found' }, 404)),
+      ),
+    ).rejects.toThrow('not found');
+  });
+});
+
+describe('loadListGroups', () => {
+  const kinds = { todo: 1, active: 0, review: 0, blocked: 0, done: 0, skipped: 0 };
+
+  it('asks the list route with the query, the grouping and the groups, never cached, and answers each group’s page by its key', async () => {
+    const answer = { heading: {}, groups: [{ key: 'S1', ...asTaskViews(archive), total: 30, kinds }] };
+    const fetchFn = vi.fn(async () => jsonResponse(answer));
+    const groups = await loadListGroups(
+      'p1',
+      new URLSearchParams('status=todo'),
+      'sprint',
+      ['S1', ':backlog'],
+      fetchFn,
+    );
+    expect(fetchFn).toHaveBeenCalledWith('/api/v1/projects/p1/list?status=todo&by=sprint&group=S1&group=%3Abacklog', {
+      cache: 'no-store',
+    });
+    expect([...groups.keys()]).toEqual(['S1']);
+    expect(groups.get('S1')!.tasks.map((t) => t.id)).toEqual(['T-090', 'T-091', 'T-092']);
+    expect([groups.get('S1')!.total, groups.get('S1')!.kinds]).toEqual([30, kinds]);
+  });
+
+  it('a refusal or a route this atm doesn’t have rejects, so the groups ask apart', async () => {
+    await expect(
+      loadListGroups(
+        'p1',
+        new URLSearchParams(),
+        'sprint',
+        [],
         vi.fn(async () => jsonResponse({ error: 'not found' }, 404)),
       ),
     ).rejects.toThrow('not found');

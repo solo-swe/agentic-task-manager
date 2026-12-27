@@ -29,6 +29,7 @@ pub mod convert;
 pub mod customization;
 pub mod delete;
 pub mod kanban_page;
+pub mod list_page;
 /// A project's files for the document viewer: the atm-docs component (docs/code-review-design.md §3.1).
 pub use atm_docs as documents;
 pub mod edit;

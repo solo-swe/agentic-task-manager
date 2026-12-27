@@ -136,6 +136,11 @@ function projectCall(workspace: string, project: string, route: string[], query:
       return { command: 'project_clashes', args: at };
     case 'tally':
       return { command: 'project_tally', args: { ...at, filters: taskFilters(query) } };
+    case 'list':
+      return {
+        command: 'project_list',
+        args: { ...at, filters: taskFilters(query), by: query.get('by') ?? 'sprint', groups: query.getAll('group') },
+      };
     case 'documents':
       if (!query.get('path') && !query.get('at'))
         return { command: 'project_documents', args: { ...at, q: query.get('q') || undefined } };

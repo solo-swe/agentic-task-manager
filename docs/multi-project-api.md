@@ -35,6 +35,7 @@ parallel. The e2e `tasksServer` fixture and the dev server (`dashboard/build/dev
 | `GET /p/<id>/logo` | that project's logo image (§2.3) | yes |
 | `GET /api/v1/projects/<id>/tasks` | that project's tasks, each with what atm derives for it (§2.5) | yes |
 | `GET /api/v1/projects/<id>/kanban` (and v2's) | the Kanban tab in one answer: its heading and its columns' first pages (§2.5k, ATM-1352) | no |
+| `GET /api/v1/projects/<id>/list?by=&group=` (and v2's) | the List tab in one answer: its heading and its groups' first pages as rows (§2.5l, ATM-1352) | no |
 | `GET /api/v1/projects/<id>/documents?path=<p>` | a file of that project, for the document viewer (§2.6); `&at=<rev>` as a commit or tree has it | yes (with `at`, only at a full object ID, kept by the browser) |
 | `GET /api/v1/projects/<id>/documents` (no `path`; `?q=`) | the project's documents, for the Documents page (§2.6, ATM-765) | yes |
 | `GET /api/v1/projects/<id>/files?path=<p>` | an image file of that project, its bytes (§2.6) | yes |
@@ -503,6 +504,28 @@ among the sprints. The answer (`KanbanPage`) is `{generated_at, heading, columns
 
 A sprint or release the project doesn't have, or a filter that can't be read: `400`. Never cached, as the stats
 aren't. Task data over the size limit: `413`.
+
+### 2.5l `…/list`: the List tab in one answer (ATM-1352)
+
+The List's groups' first pages, made by atm-lib's `list_page::list_page`: `GET
+api/v2/workspaces/<w>/projects/<p>/list` (and `api/v1/projects/<p>/list`; in the app, the `project_list` command), its
+query the tasks route's filters and sort as the List asks them (the Sprint filter's `:active` and `:backlog` taken as
+the kanban route takes them), with `by`, what the List groups by (`sprint`, the default, `label`, `component` or
+`none`), and `group`, repeated, the keys of the groups wanted (every group when none is named). The answer (`ListPage`)
+is `{generated_at, heading, groups}`:
+
+- `heading`, the kanban route's (§2.5k);
+- `groups`, one per value of the grouping among the tasks the filters keep (by sprint each sprint in use, then
+  `:backlog`; by label or component each in use, then `:none` for the tasks with none; ungrouped one, `all`), those
+  the grouping's own filter names only, then those `group` names only: each `{key, tasks, total, kinds}`, the first 50
+  of the group's tasks in the List's order as the tasks route answers that group's query, each as its row shows it:
+  without its files and the sprints it went through, its description cut to its first 400 characters, its notes but
+  the latest review request and the latest outcome or handoff. The next pages come from the tasks route.
+
+The List asks for the groups in view together, then in a second request those within a screen of it, so a long
+list asks for the rest as they are scrolled near.
+An unknown grouping, a sprint or release the project doesn't have, or a filter that can't be read: `400`. Never cached.
+Task data over the size limit: `413`.
 
 ### 2.5h `…/clashes` and `…/settlements`: the clashes a person settles (ATM-1219)
 

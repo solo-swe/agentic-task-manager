@@ -13,6 +13,7 @@
     "allow-project-stats",
     "allow-project-sync",
     "allow-project-tally",
+    "allow-project-list",
     "allow-project-task",
     "allow-task-changes",
     "allow-project-graph",

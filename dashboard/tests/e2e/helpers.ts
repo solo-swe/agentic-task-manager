@@ -32,6 +32,7 @@ const V1_TASKS = /\/api\/v1\/projects\/([^/]+)\/tasks(\?.*)?$/;
 const V1_STATS = /\/api\/v1\/projects\/([^/]+)\/stats(\?.*)?$/;
 const V1_SYNC = /\/api\/v1\/projects\/([^/]+)\/sync$/;
 const V1_TALLY = /\/api\/v1\/projects\/([^/]+)\/tally(\?.*)?$/;
+const V1_LIST = /\/api\/v1\/projects\/([^/]+)\/list(\?.*)?$/;
 const V1_TASK = /\/api\/v1\/projects\/([^/]+)\/tasks\/([^/?]+)(\?.*)?$/;
 const V1_TASK_CHANGES = /\/api\/v1\/projects\/([^/]+)\/tasks\/([^/?]+)\/changes(\?.*)?$/;
 const TASK_UNDO = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/tasks\/([^/?]+)\/(undo|redo)(?:\?.*)?$/;
@@ -350,6 +351,23 @@ function withoutTasks(json: string): string {
   delete rest.sprints;
   delete rest.releases;
   return JSON.stringify({ ...rest, tasks: [], total: answer.tasks.length });
+}
+
+function asListRow(view: ServedView): ServedView {
+  const task: Record<string, unknown> = { ...view.task };
+  delete task.files;
+  delete task.sprint_history;
+  if (typeof task.description === 'string') task.description = [...task.description].slice(0, 400).join('');
+  type Note = { at?: string; kind?: string };
+  const notes = Array.isArray(task.notes) ? (task.notes as Note[]) : [];
+  const latest = (kinds: string[]) =>
+    notes
+      .filter((n) => kinds.includes(n.kind ?? ''))
+      .reduce<Note | undefined>((last, n) => (!last || (n.at ?? '') >= (last.at ?? '') ? n : last), undefined);
+  const kept = [latest(['review']), latest(['outcome', 'handoff'])].filter((n) => n !== undefined);
+  if (kept.length) task.notes = kept;
+  else delete task.notes;
+  return { ...view, task };
 }
 
 function asPlan(views: string, part: 'sprints' | 'releases'): string {
@@ -1658,6 +1676,11 @@ export class TasksServer {
         ? route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' })
         : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
     });
+    await this.page.route(V1_LIST, (route) => {
+      const url = new URL(route.request().url());
+      const answer = this.listPageAnswer(decodeURIComponent(V1_LIST.exec(url.href)![1]), url.searchParams);
+      return route.fulfill({ status: answer.status, contentType: 'application/json', body: answer.body });
+    });
     await this.page.route(V1_TIMELINE, (route) => {
       const url = new URL(route.request().url());
       const id = decodeURIComponent(V1_TIMELINE.exec(url.href)![1]);
@@ -2613,6 +2636,77 @@ export class TasksServer {
   /** The List's page queries (ATM-1235) the default project's tasks route was asked, in order */
   listRequests: string[] = [];
 
+  /** The groupings the default project's list route was asked for, in order */
+  listPageRequests: string[] = [];
+
+  private listPageAnswer(project: string, given: URLSearchParams): { status: number; body: string } {
+    const query = new URLSearchParams(given);
+    const by = query.get('by') ?? 'sprint';
+    const asked = query.getAll('group');
+    query.delete('by');
+    query.delete('group');
+    const mine = project === this.projectId;
+    const body = mine ? this.body : (this.others.get(project)?.body ?? null);
+    const tally = this.tallyAnswer(project, 'tasks', query);
+    if (body === null || tally === null) return { status: 404, body: '{"error": "unknown project"}' };
+    if (mine) this.listPageRequests.push(by);
+    type GroupFacet = { values: { value: string; tasks: number }[]; none: number };
+    const facets = (JSON.parse(tally) as { working: { facets: Record<'sprint' | 'label' | 'component', GroupFacet> } })
+      .working.facets;
+    const groupKeys = (): string[] => {
+      if (by === 'none') return ['all'];
+      const facet = facets[by as 'sprint' | 'label' | 'component'];
+      const none = by === 'sprint' ? ':backlog' : ':none';
+      const selected =
+        by === 'sprint'
+          ? [...query.getAll('sprint'), ...(query.get('backlog') === 'true' ? [none] : [])]
+          : query.getAll(by);
+      return [...facet.values.filter((v) => v.tasks > 0).map((v) => v.value), ...(facet.none > 0 ? [none] : [])].filter(
+        (key) => selected.length === 0 || selected.includes(key),
+      );
+    };
+    const groupOf = (key: string) => {
+      const narrowed = new URLSearchParams(query);
+      if (by === 'sprint') {
+        narrowed.delete('sprint');
+        narrowed.delete('backlog');
+        if (key === ':backlog') narrowed.set('backlog', 'true');
+        else narrowed.set('sprint', key);
+      } else if (by !== 'none') narrowed.set(by, key);
+      narrowed.set('offset', '0');
+      narrowed.set('limit', '50');
+      const { tasks, total, kinds } = JSON.parse(this.listAnswer(project, narrowed).body) as {
+        tasks: ServedView[];
+        total: number;
+        kinds: unknown;
+      };
+      return { key, tasks: tasks.map(asListRow), total, kinds };
+    };
+    const views = mine
+      ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
+      : asTaskViews(body);
+    const heading = {
+      facts: JSON.parse(withoutTasks(views)) as unknown,
+      sprints: JSON.parse(asPlan(views, 'sprints')) as unknown,
+      releases: JSON.parse(asPlan(views, 'releases')) as unknown,
+      claims: { claims: mine && this.claimsBody !== null ? (JSON.parse(this.claimsBody) as unknown) : {} },
+      sync: JSON.parse(this.syncAnswer(project)) as unknown,
+      tally: JSON.parse(this.tallyAnswer(project, 'tasks')!) as unknown,
+      facets: JSON.parse(tally) as unknown,
+      stats: JSON.parse(asStats(body, mine ? this.archiveBody : null, new URLSearchParams())) as unknown,
+    };
+    return {
+      status: 200,
+      body: JSON.stringify({
+        generated_at: new Date().toISOString(),
+        heading,
+        groups: groupKeys()
+          .filter((key) => asked.length === 0 || asked.includes(key))
+          .map(groupOf),
+      }),
+    };
+  }
+
   private archivedViews(body: string): string | null {
     return this.archiveBody !== null && this.archiveKept ? asTaskViews(body, this.archiveBody, true) : null;
   }
@@ -2813,6 +2907,15 @@ export class TasksServer {
           queryOfFilters(filters),
         );
         return answer === null ? unknown : { ok: views(answer) };
+      }
+      case 'project_list': {
+        const query = queryOfFilters((args.filters ?? {}) as Record<string, unknown>);
+        query.set('by', String(args.by ?? 'sprint'));
+        for (const key of Array.isArray(args.groups) ? (args.groups as string[]) : []) query.append('group', key);
+        const answer = this.listPageAnswer(project, query);
+        return answer.status === 200
+          ? { ok: views(answer.body) }
+          : { error: { kind: answer.status === 404 ? 'not_found' : 'invalid', message: answer.body } };
       }
       case 'project_timeline': {
         if (!body || !isTaskFile(body)) return unknown;

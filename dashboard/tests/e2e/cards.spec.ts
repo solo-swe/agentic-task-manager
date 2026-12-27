@@ -6,7 +6,7 @@ test.describe('task cards', () => {
   test('one card per task, in file order', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard', { tab: 'list' });
     await page.locator('#list-group').selectOption('none');
-    expect(await visibleCardIds(page)).toEqual([
+    await expect.poll(() => visibleCardIds(page)).toEqual([
       'T-001',
       'T-002',
       'T-003',
@@ -83,6 +83,7 @@ test.describe('task cards', () => {
     await openDashboard(page, tasksServer, data, { tab: 'list' });
 
     const target = card(page, 'T-001');
+    await page.locator('.list-group[data-group="Phase 6"]').scrollIntoViewIfNeeded();
     await card(page, 'T-090').scrollIntoViewIfNeeded();
     await expect(target).not.toBeInViewport();
 

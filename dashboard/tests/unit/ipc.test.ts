@@ -51,6 +51,11 @@ describe('the IPC transport (T-457)', () => {
     const tally = callFor('/api/v1/projects/p1/tally?collection=inbox&label=a&label=b')!;
     expect(tally.command).toBe('project_tally');
     expect(tally.args.filters).toMatchObject({ collection: 'inbox', label: ['a', 'b'], type: [] });
+    const list = callFor('/api/v1/projects/p1/list?label=a&by=label&group=a&group=%3Anone')!;
+    expect(list.command).toBe('project_list');
+    expect([list.args.by, list.args.groups]).toEqual(['label', ['a', ':none']]);
+    expect(list.args.filters).toMatchObject({ label: ['a'] });
+    expect(callFor('/api/v1/projects/p1/list')!.args).toMatchObject({ by: 'sprint', groups: [] });
     expect(callFor('/api/v2/workspaces/w/projects/p1/tasks/ATM-7')).toEqual({
       command: 'project_task',
       args: { ...at('w'), key: 'ATM-7', collection: null },

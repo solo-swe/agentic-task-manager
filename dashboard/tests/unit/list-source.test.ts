@@ -141,6 +141,58 @@ describe('ListSource', () => {
     expect(source.pages({ by: 'label', key: 'ui' })).not.toBe(ui);
   });
 
+  it('the groups wanted together are asked in one list request by their keys; one alone, or with the archive, of its own', async () => {
+    const { load, asked } = routeOf(3);
+    const answer = (n: number): TaskPageAnswer => ({ tasks: [task(`G-${n}`)], total: 1, kinds: kinds({ todo: 1 }) });
+    const loadGroups = vi.fn(async () => new Map([['S1', answer(1)]]));
+    const source = new ListSource(async () => tally(3), load, loadGroups);
+    const shown = { project: 'p1', query: new URLSearchParams('status=todo'), withArchive: false };
+    await source.show(shown, 1);
+    const s1 = source.pages({ by: 'sprint', key: 'S1' })!;
+    const s2 = source.pages({ by: 'sprint', key: 'S2' })!;
+    expect(s1.loading).toBe(false);
+    await Promise.resolve();
+    expect(loadGroups).toHaveBeenCalledWith('p1', shown.query, 'sprint', ['S1', 'S2']);
+    await vi.waitFor(() => expect(ids(s2)).toEqual(['T-1', 'T-2', 'T-3']));
+    expect(ids(s1)).toEqual(['G-1']);
+    expect(asked).toEqual(['status=todo&sprint=S2&offset=0&limit=50']);
+    const s3 = source.pages({ by: 'sprint', key: 'S3' })!;
+    await vi.waitFor(() => expect(ids(s3)).toHaveLength(3));
+    expect(loadGroups).toHaveBeenCalledTimes(1);
+    await source.show({ ...shown, withArchive: true }, 1);
+    source.pages({ by: 'sprint', key: 'S1' });
+    source.pages({ by: 'sprint', key: 'S2' });
+    await Promise.resolve();
+    expect(loadGroups).toHaveBeenCalledTimes(1);
+  });
+
+  it('a list request that fails has each group ask of its own, and a group asked since keeps its own answer', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { load } = routeOf(2);
+    const source = new ListSource(
+      async () => tally(2),
+      load,
+      async () => Promise.reject(new Error('not found')),
+    );
+    await source.show({ project: 'p1', query: new URLSearchParams(), withArchive: false }, 1);
+    const ui = source.pages({ by: 'label', key: 'ui' })!;
+    const api = source.pages({ by: 'label', key: 'api' })!;
+    await vi.waitFor(() =>
+      expect([ids(ui), ids(api)]).toEqual([
+        ['T-1', 'T-2'],
+        ['T-1', 'T-2'],
+      ]),
+    );
+    let give: (a: TaskPageAnswer | null) => void = () => {};
+    const pages = new GroupPages('p1', new URLSearchParams(), false, load);
+    const from = pages.startFrom(new Promise((resolve) => (give = resolve)));
+    expect(pages.loading).toBe(true);
+    await pages.refresh();
+    give({ tasks: [task('old')], total: 1, kinds: kinds({ todo: 1 }) });
+    await from;
+    expect(ids(pages)).toEqual(['T-1', 'T-2']);
+  });
+
   it('a query shown lately comes back as it was left, its facets and pages at once; asked again only of new data', async () => {
     const { load, asked } = routeOf(3);
     const source = new ListSource(async (project) => tally(project === 'p1' ? 1 : 2), load);

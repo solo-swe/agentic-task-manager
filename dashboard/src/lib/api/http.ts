@@ -94,6 +94,15 @@ export function kanbanUrl(project: string, query: URLSearchParams): string {
   return projectRoute(project, 'kanban') + (text ? `?${text}` : '');
 }
 
+/** A project's List tab in one answer for the List's query `query`, the first pages of its groups `by` a grouping
+ * whose keys are `groups` (GET …/projects/<id>/list) */
+export function listUrl(project: string, query: URLSearchParams, by: string, groups: readonly string[]): string {
+  const asked = new URLSearchParams(query);
+  asked.set('by', by);
+  for (const key of groups) asked.append('group', key);
+  return `${projectRoute(project, 'list')}?${asked}`;
+}
+
 /** A project's tasks as the dependency graph draws them (GET …/projects/<id>/graph, ATM-1224) */
 export function graphUrl(project: string): string {
   return projectRoute(project, 'graph');

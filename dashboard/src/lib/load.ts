@@ -2,6 +2,7 @@ import {
   browserFetch,
   fetchFile,
   kanbanUrl,
+  listUrl,
   projectsUrl,
   request,
   searchUrl,
@@ -18,6 +19,7 @@ import type {
   Board,
   KanbanPage,
   KindCounts,
+  ListPage,
   MachineOs,
   ProjectStats,
   ProjectSummary,
@@ -499,6 +501,23 @@ export async function loadKanban(
       page: { tasks: viewedTasks({ tasks: c.tasks }), total: c.total, kinds: c.kinds },
     })),
   };
+}
+
+/** The first pages of the List's groups `by` a grouping whose keys are `groups`, for its query `query`, in one
+ * request, by their keys (the list route's groups, as its rows show them): rejects when it fails, an atm without the
+ * route included */
+export async function loadListGroups(
+  project: string,
+  query: URLSearchParams,
+  by: string,
+  groups: readonly string[],
+  fetchFn: Fetch = browserFetch,
+): Promise<Map<string, TaskPageAnswer>> {
+  const answer = await request<ListPage>(listUrl(project, query, by, groups), { cache: 'no-store' }, fetchFn);
+  if (!answer.ok || answer.unchanged) throw new Error(answer.ok ? 'HTTP 304' : answer.message);
+  return new Map(
+    answer.body.groups.map((g) => [g.key, { tasks: viewedTasks({ tasks: g.tasks }), total: g.total, kinds: g.kinds }]),
+  );
 }
 
 /** A page of what a list query keeps (ATM-1235): its tasks, how many the query keeps in all, and those by kind */

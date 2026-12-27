@@ -1,5 +1,6 @@
 import type { KindCounts, TaskTallies } from '$generated/api';
-import { loadTaskPage, type TaskPageAnswer } from '../load';
+import type { ListGroupBy } from '../list-groups';
+import { loadListGroups, loadTaskPage, type TaskPageAnswer } from '../load';
 import { loadTally } from '../tally';
 import type { Task } from '../types';
 import { groupQuery, PAGE_SIZE, pageQuery, type ListGroupKey } from './list-query';
@@ -92,6 +93,18 @@ export class GroupPages {
     await this.#ask(this.#lists.map((list) => ({ list, offset: 0, size: PAGE_SIZE })));
   }
 
+  /** Its working tasks' first page from `first`, another request's answer for several groups (the list route's);
+   * asked of its own when that has none for it. An ask since, as a refresh, wins over it */
+  async startFrom(first: Promise<TaskPageAnswer | null>): Promise<void> {
+    const asked = ++this.#asked;
+    this.loading = true;
+    const answer = await first;
+    if (asked !== this.#asked) return;
+    if (!answer) return this.start();
+    this.fill(answer);
+    this.loading = false;
+  }
+
   /** Load its next page: of the working tasks until they are all here, then of the archive's */
   async next(): Promise<void> {
     const list = this.#unfinished();
@@ -180,10 +193,17 @@ export class ListSource {
   #kept = new Map<string, ShownPages>();
   readonly #loadTally: typeof loadTally;
   readonly #loadPage: typeof loadTaskPage;
+  readonly #loadGroups: typeof loadListGroups;
+  #wanted: { by: ListGroupBy; groups: Map<string, GroupPages> } | null = null;
 
-  constructor(load: typeof loadTally = loadTally, loadPage: typeof loadTaskPage = loadTaskPage) {
+  constructor(
+    load: typeof loadTally = loadTally,
+    loadPage: typeof loadTaskPage = loadTaskPage,
+    loadGroups: typeof loadListGroups = loadListGroups,
+  ) {
     this.#loadTally = load;
     this.#loadPage = loadPage;
+    this.#loadGroups = loadGroups;
   }
 
   #keep(key: string, pages: ShownPages) {
@@ -215,6 +235,7 @@ export class ListSource {
       this.query = shown?.query ?? null;
       // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a cache: each group's pages hold their own state
       this.#groups = kept?.groups ?? new Map();
+      this.#made++;
       this.facets = kept?.facets ?? null;
       this.#version = version;
       if (kept?.facets && kept.version === version) return;
@@ -253,11 +274,44 @@ export class ListSource {
     } else this.#keep(key, { facets, groups, version });
   }
 
-  /** The pages of `group`, its first asked for when it is first wanted; none before anything is shown */
+  /** The pages of `group`, its first asked for when it is first wanted; none before anything is shown. The groups
+   * first wanted together (a render of the List) are asked in one request, the list route's */
   pages(group: ListGroupKey): GroupPages | null {
     const shown = this.#shown;
     if (!shown) return null;
-    return this.pagesOf(groupPagesKey(group), groupQuery(shown.query, group));
+    void this.#made;
+    const key = groupPagesKey(group);
+    const made = this.#groups.get(key);
+    if (made) return made;
+    const pages = new GroupPages(shown.project, groupQuery(shown.query, group), shown.withArchive, this.#loadPage);
+    this.#groups.set(key, pages);
+    if (!this.#wanted) {
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a batch asked once, never read by a render
+      const wanted = { by: group.by, groups: new Map<string, GroupPages>() };
+      this.#wanted = wanted;
+      queueMicrotask(() => this.#startWanted(shown, wanted));
+    }
+    if (this.#wanted.by === group.by) this.#wanted.groups.set(group.key, pages);
+    else
+      queueMicrotask(() => {
+        this.#made++;
+        void pages.start();
+      });
+    return pages;
+  }
+
+  #startWanted(shown: ListShown, { by, groups }: { by: ListGroupBy; groups: Map<string, GroupPages> }) {
+    this.#wanted = null;
+    this.#made++;
+    if (groups.size < 2 || shown.withArchive) {
+      for (const pages of groups.values()) void pages.start();
+      return;
+    }
+    const answer = this.#loadGroups(shown.project, shown.query, by, [...groups.keys()]).catch((e: unknown): null => {
+      console.warn('The list route didn’t answer, the List’s groups are asked apart:', e);
+      return null;
+    });
+    for (const [key, pages] of groups) void pages.startFrom(answer.then((a) => a?.get(key) ?? null));
   }
 
   /** The pages of `key` made already, asking for none: what a view kept while its tab is hidden shows */

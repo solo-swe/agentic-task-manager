@@ -10,6 +10,7 @@ mod graph;
 mod history;
 mod inbox;
 mod kanban;
+mod list;
 mod logo;
 mod plan;
 mod query;
@@ -234,6 +235,7 @@ enum ProjectRead {
     Sync,
     Tally,
     Kanban,
+    List,
     Graph,
     Sprints,
     Releases,
@@ -266,6 +268,7 @@ impl ProjectRead {
             ["sync"] => Self::Sync,
             ["tally"] => Self::Tally,
             ["kanban"] => Self::Kanban,
+            ["list"] => Self::List,
             ["graph"] => Self::Graph,
             ["sprints"] => Self::Sprints,
             ["releases"] => Self::Releases,
@@ -310,6 +313,7 @@ fn serve_project_read(
         ProjectRead::Sync => sync::get_sync(project),
         ProjectRead::Tally => tally::get_tally(project, query),
         ProjectRead::Kanban => kanban::get_kanban(project, query),
+        ProjectRead::List => list::get_list(project, query),
         ProjectRead::Graph => graph::get_graph(project),
         ProjectRead::Sprints => plan::get_sprints(project, request),
         ProjectRead::Releases => plan::get_releases(project, request),
@@ -406,6 +410,7 @@ pub fn serve(
             | ProjectRead::Sync
             | ProjectRead::Tally
             | ProjectRead::Kanban
+            | ProjectRead::List
             | ProjectRead::Graph
             | ProjectRead::Sprints
             | ProjectRead::Releases

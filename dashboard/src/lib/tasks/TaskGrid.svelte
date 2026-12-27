@@ -7,8 +7,10 @@
   import ListOptions from './ListOptions.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
   import TaskCard from './TaskCard.svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { groupPagesKey, listSource } from './list-source.svelte';
-  import { loadMore } from './load-more';
+  import { PAGE_SIZE } from './list-query';
+  import { loadMore, onScreenTogether } from './load-more';
 
   const groupBy = $derived(dashboard.listGroups);
   let { asked }: { asked?: boolean } = $props();
@@ -33,18 +35,28 @@
   const nothing = $derived(!!listSource.facets && facets.reduce((n, f) => n + f.matching, 0) === 0);
   const showSprint = $derived(groupBy !== 'sprint' && severalSprints(facets, sprints));
   const tasksText = (n: number) => `${n} ${n === 1 ? 'task' : 'tasks'}`;
+  const onScreenKeys = new SvelteSet<string>();
+  const groupOnScreen = onScreenTogether((keys) => {
+    for (const key of keys) onScreenKeys.add(key);
+  });
 </script>
 
 <!-- A group's pages: those it has first, so that a switch of tab, which only changes `asking`, doesn't draw the List
      again -->
 {#snippet group(g: PagedGroup)}
+  {@const key = groupPagesKey({ by: groupBy, key: g.key })}
   {@const pages =
-    listSource.made(groupPagesKey({ by: groupBy, key: g.key })) ??
-    (asking ? listSource.pages({ by: groupBy, key: g.key }) : null)}
+    listSource.made(key) ?? (asking && onScreenKeys.has(key) ? listSource.pages({ by: groupBy, key: g.key }) : null)}
   {@const tasks = pages?.tasks ?? []}
   {@const count = pages?.total ?? g.count}
   {@const done = pages && pages.total !== null ? { done: pages.kinds.done, total: count - pages.kinds.skipped } : null}
-  <section class="list-group" data-group={g.key}>
+  <section
+    class="list-group"
+    class:list-group-waiting={!pages}
+    style:--rows={pages ? null : Math.min(count, PAGE_SIZE)}
+    data-group={g.key}
+    use:groupOnScreen={key}
+  >
     {#if groupBy !== 'none'}
       <header class="list-group-header">
         {#if g.sprint}<SprintMarker state={g.sprint.state} />{/if}
@@ -168,6 +180,9 @@
   }
   .list-more {
     margin-top: var(--space-3);
+  }
+  .list-group-waiting .task-grid {
+    min-height: calc(var(--rows) * 5rem);
   }
   .list-failed {
     margin-top: var(--space-3);

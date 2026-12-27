@@ -101,6 +101,7 @@ vi.mock('../../src/lib/load', async (actual) => ({
   loadProject: f.loadProject,
   loadTasks: f.loadTasks,
   loadTaskPage: vi.fn(),
+  loadListGroups: vi.fn(),
   loadKanban: vi.fn(async () => {
     throw new Error('this atm has no kanban route');
   }),

@@ -455,6 +455,48 @@ fn the_tally_is_atm_libs_for_the_collection_and_filters_named() {
 }
 
 #[test]
+fn the_list_page_is_atm_libs_for_the_filters_and_grouping_named() {
+    let atm = atm();
+    let app = app_on(&atm);
+    let filters = TaskFilters {
+        type_: vec!["bug".into()],
+        ..TaskFilters::default()
+    };
+    let lib = Filters::try_from(filters.clone()).expect("filters");
+    let answer = block_on(project_list(
+        app.state(),
+        default(),
+        p1(),
+        filters,
+        "label".into(),
+        None,
+    ))
+    .expect("the list page");
+    assert_eq!(
+        serde_json::to_value(answer).expect("json"),
+        serde_json::to_value(
+            atm_lib::list_page::list_page(
+                &member(&atm),
+                &lib,
+                atm_lib::list_page::ListGrouping::Label,
+                &[]
+            )
+            .expect("list page")
+        )
+        .expect("json")
+    );
+    let by_status = block_on(project_list(
+        app.state(),
+        default(),
+        p1(),
+        TaskFilters::default(),
+        "status".into(),
+        None,
+    ));
+    assert!(by_status.is_err(), "no such grouping");
+}
+
+#[test]
 fn the_graph_is_atm_libs() {
     let atm = atm();
     let app = app_on(&atm);

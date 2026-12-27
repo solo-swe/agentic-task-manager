@@ -1167,6 +1167,46 @@ fn a_cards_view_leaves_out_what_only_the_details_show_and_keeps_the_latest_revie
 }
 
 #[test]
+fn a_rows_view_keeps_what_the_row_shows_its_description_cut_to_the_excerpt() {
+    let long = "é".repeat(500);
+    let p = project(json!([
+        {"id": "T-1", "name": "Shown", "status": "in_review", "description": long,
+         "files": ["a.rs"], "requirements": ["R-1"], "use_cases": ["UC-1"],
+         "sprint_history": [{"sprint": "S1"}],
+         "notes": [
+            {"at": "2026-01-01T10:00:00Z", "kind": "review", "text": "Check the old one."},
+            {"at": "2026-01-02T10:00:00Z", "kind": "handoff", "text": "Left."},
+            {"at": "2026-01-03T10:00:00Z", "kind": "review", "text": "Check this."},
+            {"at": "2026-01-04T10:00:00Z", "kind": "outcome", "text": "Done."},
+            {"at": "2026-01-05T10:00:00Z", "kind": "note", "text": "Aside."}
+         ]},
+        {"id": "T-2", "status": "todo", "description": "short", "notes": [{"kind": "note", "text": "x"}]}
+    ]));
+    let views = task_views(&p, &Filters::default()).unwrap();
+    let row = json!(views[0].clone().as_row());
+    assert_eq!(row["task"].get("files"), None);
+    assert_eq!(row["task"].get("sprint_history"), None);
+    assert_eq!(row["task"]["requirements"], json!(["R-1"]));
+    assert_eq!(row["task"]["use_cases"], json!(["UC-1"]));
+    assert_eq!(row["task"]["description"], json!("é".repeat(400)));
+    assert_eq!(
+        row["task"]["notes"],
+        json!([
+            {"at": "2026-01-03T10:00:00Z", "kind": "review", "text": "Check this."},
+            {"at": "2026-01-04T10:00:00Z", "kind": "outcome", "text": "Done."}
+        ])
+    );
+    assert_eq!(json!(row["derived"]), json!(views[0].derived));
+    let short = json!(views[1].clone().as_row());
+    assert_eq!(short["task"]["description"], "short");
+    assert_eq!(
+        short["task"].get("notes"),
+        None,
+        "no note a row shows, no notes"
+    );
+}
+
+#[test]
 fn deps_say_what_a_task_waits_for_and_what_waits_for_it_archived_ones_too() {
     for open in [project_with, read_by_name] {
         deps_of_a_project(&open(

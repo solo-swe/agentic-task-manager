@@ -3,6 +3,7 @@ use atm_common::{Collection, DocumentPath, ObjectId, ProjectId, WorkspaceId};
 use atm_lib::Workspaces;
 use atm_lib::agent_work::AgentWork;
 use atm_lib::clashes::ProjectClashes;
+use atm_lib::list_page::{ListGrouping, ListPage, list_page};
 use atm_lib::query::{Filters, TaskView};
 use atm_lib::releases::ReleaseViews;
 use atm_lib::review_pages::{ReviewList, ReviewPage};
@@ -214,6 +215,29 @@ pub fn tally_of(
         .workspace(w)?
         .member(p)?
         .tallies(collection, &Filters::try_from(filters)?)?)
+}
+
+/// `GET …/projects/<p>/list`: the List tab in one answer, its groups' first pages `by` the grouping named, those of
+/// `groups` (every one when empty).
+///
+/// # Errors
+/// No such workspace, project or grouping, task data over the limit or that can't be read, or filters naming no such
+/// sprint or release.
+pub fn list_of(
+    workspaces: &Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+    filters: TaskFilters,
+    by: &str,
+    groups: &[String],
+) -> Result<ListPage, AppError> {
+    let by = ListGrouping::named(by)?;
+    Ok(list_page(
+        &workspaces.workspace(w)?.member(p)?,
+        &Filters::try_from(filters)?,
+        by,
+        groups,
+    )?)
 }
 
 /// `GET …/projects/<p>/graph` (ATM-1224): the project's tasks as the dependency graph draws them.
@@ -559,6 +583,31 @@ pub async fn project_tally(
     filters: TaskFilters,
 ) -> Result<TaskTallies, AppError> {
     tally_of(&state.workspaces, &workspace, &project, filters)
+}
+
+/// A project's List tab in one answer: its heading and its groups' first pages, grouped `by` a sprint, label,
+/// component or none, those of `groups` (every one when none).
+///
+/// # Errors
+/// As [`list_of`].
+#[tauri::command]
+#[specta::specta]
+pub async fn project_list(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    filters: TaskFilters,
+    by: String,
+    groups: Option<Vec<String>>,
+) -> Result<ListPage, AppError> {
+    list_of(
+        &state.workspaces,
+        &workspace,
+        &project,
+        filters,
+        &by,
+        &groups.unwrap_or_default(),
+    )
 }
 
 /// A project's tasks as the dependency graph draws them (ATM-1224).

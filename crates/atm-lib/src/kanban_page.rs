@@ -104,9 +104,9 @@ fn kanban_column(
     })
 }
 
-type Part<'s, T> = std::thread::ScopedJoinHandle<'s, Result<T>>;
+pub(crate) type Part<'s, T> = std::thread::ScopedJoinHandle<'s, Result<T>>;
 
-fn timed<'s, T: Send + 's>(
+pub(crate) fn timed<'s, T: Send + 's>(
     scope: &'s std::thread::Scope<'s, '_>,
     phase: &'static str,
     part: impl FnOnce() -> Result<T> + Send + 's,
@@ -117,15 +117,12 @@ fn timed<'s, T: Send + 's>(
     })
 }
 
-fn joined<T>(part: Part<'_, T>) -> Result<T> {
-    part.join().unwrap_or_else(|_| {
-        Err(atm_common::Error::failed(
-            "a part of the Kanban page panicked",
-        ))
-    })
+pub(crate) fn joined<T>(part: Part<'_, T>) -> Result<T> {
+    part.join()
+        .unwrap_or_else(|_| Err(atm_common::Error::failed("a part of the page panicked")))
 }
 
-struct HeadingParts<'s> {
+pub(crate) struct HeadingParts<'s> {
     facts: Part<'s, TaskSnapshot>,
     sprints: Part<'s, SprintViews>,
     releases: Part<'s, ReleaseViews>,
@@ -137,7 +134,7 @@ struct HeadingParts<'s> {
 }
 
 impl HeadingParts<'_> {
-    fn joined(self) -> Result<ProjectHeading> {
+    pub(crate) fn joined(self) -> Result<ProjectHeading> {
         Ok(ProjectHeading {
             facts: joined(self.facts)?,
             sprints: joined(self.sprints)?,
@@ -151,7 +148,7 @@ impl HeadingParts<'_> {
     }
 }
 
-fn project_heading<'s>(
+pub(crate) fn project_heading<'s>(
     scope: &'s std::thread::Scope<'s, '_>,
     project: &'s Member,
     filters: &'s Filters,
@@ -196,7 +193,7 @@ fn column_filters(filters: &Filters, statuses: &[StatusId], kind: Option<Kind>) 
     paged(asked, Some(column_order(kind)), COLUMN_PAGE)
 }
 
-fn paged(filters: Filters, order: Option<TaskOrder>, size: u32) -> Result<Filters> {
+pub(crate) fn paged(filters: Filters, order: Option<TaskOrder>, size: u32) -> Result<Filters> {
     Ok(Filters {
         page: TaskPage {
             order,
@@ -216,7 +213,7 @@ fn column_order(kind: Option<Kind>) -> TaskOrder {
     }
 }
 
-fn with_sprints_named(filters: &Filters, vocab: &Vocabulary) -> Filters {
+pub(crate) fn with_sprints_named(filters: &Filters, vocab: &Vocabulary) -> Filters {
     let active = vocab.active_sprint().map(|s| s.id().to_string());
     Filters {
         backlog: filters.backlog || filters.sprint.iter().any(|s| s == BACKLOG),
