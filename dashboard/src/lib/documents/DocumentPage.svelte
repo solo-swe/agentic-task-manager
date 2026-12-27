@@ -44,7 +44,6 @@
     lines: number;
     parts?: readonly PagePart[] | null;
     marked?: (from: number, to: number) => boolean;
-    /** Whether a row's lines start a thread, whose mark is beside them: its + only once picked, by its number */
     threaded?: (from: number, to: number) => boolean;
     imageUrl?: (path: string) => string | null;
     readText?: (path: string) => Promise<string | null>;
