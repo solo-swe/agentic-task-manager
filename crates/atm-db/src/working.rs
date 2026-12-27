@@ -14,7 +14,7 @@ pub struct WorkLocation {
 }
 
 /// One of a clone's working copies (a git worktree, for the JSON-in-git store), served as `{path, branch, main}`.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, specta::Type)]
 pub struct WorkingCopy {
     /// Its folder.
     pub path: String,

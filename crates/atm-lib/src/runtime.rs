@@ -14,6 +14,8 @@ use atm_fs::processes::SystemProcesses;
 
 use crate::change_watches::ChangeWatches;
 use crate::foreign::ForeignProjectCache;
+use crate::in_flight::InFlight;
+use crate::kanban_page::{KanbanAsk, KanbanPage};
 use crate::project::{ListedWorkspace, ProjectRuntime};
 use crate::project_pool::{HeldProject, PoolKey, ProjectPool};
 use crate::remote::{CorridorOpener, MachineLinks};
@@ -47,6 +49,7 @@ pub struct AtmRuntime {
     stores: StoreRegistry,
     foreign: Arc<ForeignProjectCache>,
     digests: Arc<TaskDigests>,
+    kanban_pages: Arc<InFlight<KanbanAsk, KanbanPage>>,
     change_watches: Arc<ChangeWatches>,
     customization: Arc<dyn CustomizationStore>,
     undo: Arc<dyn UndoStore>,
@@ -110,6 +113,7 @@ impl AtmRuntime {
             stores: StoreRegistry::default(),
             foreign: Arc::default(),
             digests: Arc::default(),
+            kanban_pages: Arc::default(),
             change_watches: Arc::default(),
             projects: None,
         }
@@ -146,6 +150,12 @@ impl AtmRuntime {
     #[must_use]
     pub fn digests(&self) -> &TaskDigests {
         &self.digests
+    }
+
+    /// The Kanban tabs being made now, which a request asking for the same tab of the same data waits for.
+    #[must_use]
+    pub fn kanban_pages(&self) -> &InFlight<KanbanAsk, KanbanPage> {
+        &self.kanban_pages
     }
 
     /// The same, asking `git` who runs atm.

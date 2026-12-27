@@ -281,10 +281,16 @@ fn count<T: Ord>(counted: &mut BTreeMap<T, usize>, values: impl IntoIterator<Ite
 /// # Errors
 /// A filter naming no such sprint or release; task data that can't be read.
 pub fn task_tallies(project: &Project, filters: &Filters) -> Result<TaskTallies> {
-    if !digest_covers(project, filters)? {
+    if !digest_tallies(filters, project) {
         return task_tallies_read(project, filters);
     }
     task_tallies_of(project, filters, &TaskDigest::read(project)?)
+}
+
+pub(crate) fn digest_tallies(filters: &Filters, project: &Project) -> bool {
+    filters_only_group_values(filters)
+        && search_from_the_index(project, filters)
+        && shows_no_other_working_copy(project)
 }
 
 fn filters_only_group_values(filters: &Filters) -> bool {
@@ -334,17 +340,22 @@ pub(crate) fn task_tallies_of(
 ) -> Result<TaskTallies> {
     let vocab = &project.data().vocabulary()?;
     let troubled = project.data().store().problems()?.tasks;
-    let plan = crate::sprints::SprintPlan {
-        vocabulary: vocab.clone(),
-        places: digest
-            .tasks()
-            .filter_map(|t| {
-                Some((
-                    t.id()?.clone(),
-                    crate::sprints::task_sprint(vocab, &t.task)?,
-                ))
-            })
-            .collect(),
+    let plan = if project.collection() == atm_common::Collection::Tasks && vocab.sprints.is_empty()
+    {
+        crate::sprints::planned_task_sprints(project)?
+    } else {
+        crate::sprints::SprintPlan {
+            vocabulary: vocab.clone(),
+            places: digest
+                .tasks()
+                .filter_map(|t| {
+                    Some((
+                        t.id()?.clone(),
+                        crate::sprints::task_sprint(vocab, &t.task)?,
+                    ))
+                })
+                .collect(),
+        }
     };
     let groups = crate::query::FilterGroups::new(project, filters, &plan)?;
     let found: Option<HashSet<atm_common::TaskId>> = match &filters.search {
@@ -362,7 +373,12 @@ pub(crate) fn task_tallies_of(
     let list = |archived: bool| -> TaskTally {
         let mut kept: Vec<&crate::task_digest::DigestEntry> =
             digest.tasks().filter(|t| t.archived == archived).collect();
-        kept.sort_by_key(|t| t.task.number());
+        kept.sort_by(|a, b| {
+            a.task
+                .number()
+                .cmp(&b.task.number())
+                .then_with(|| a.id().cmp(&b.id()))
+        });
         let counted: Vec<TallyEntry> = kept
             .iter()
             .map(|t| {

@@ -29,7 +29,7 @@ pub use view::{DerivedFacts, TaskLink, TaskView};
 /// What a read keeps (`atm task list`'s options, the page's filters: ATM-1234); what isn't given keeps everything.
 /// Each list keeps a task with any of its values, every list together, as the page's filters do; an empty value is
 /// none given.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 #[allow(
     clippy::struct_excessive_bools,
     reason = "each is one of `atm task list`'s flags"
@@ -643,13 +643,32 @@ pub struct TaskViewPage {
 /// # Errors
 /// As [`list_matching`].
 pub fn task_page(project: &Project, filters: &Filters) -> Result<TaskViewPage> {
-    let copies = if filters.archived || project.collection() != Collection::Tasks {
-        Vec::new()
-    } else {
-        let _copies = atm_common::timings::phase("list: the working copies' tasks");
-        crate::worktrees::shown_copies(project)
-    };
-    page_of(project, filters, &copies)
+    page_of(
+        project,
+        filters,
+        &shown_copies_for(project, filters.archived),
+    )
+}
+
+/// [`task_page`] of each of `asked`, in their order: a board's columns. When all of them ask for the working tasks,
+/// or all for the archive's, the pages its store can't answer are made from one read of the tasks.
+///
+/// # Errors
+/// As [`task_page`]: the first page refused.
+pub fn task_pages(project: &Project, asked: &[Filters]) -> Result<Vec<TaskViewPage>> {
+    let archived = asked.iter().any(|f| f.archived);
+    if archived && !asked.iter().all(|f| f.archived) {
+        return asked.iter().map(|f| task_page(project, f)).collect();
+    }
+    pages_of(project, asked, &shown_copies_for(project, archived))
+}
+
+fn shown_copies_for(project: &Project, archived: bool) -> Vec<ShownCopy> {
+    if archived || project.collection() != Collection::Tasks {
+        return Vec::new();
+    }
+    let _copies = atm_common::timings::phase("list: the working copies' tasks");
+    crate::worktrees::shown_copies(project)
 }
 
 fn kept_among(
@@ -822,10 +841,26 @@ pub(crate) fn page_of(
     filters: &Filters,
     copies: &[ShownCopy],
 ) -> Result<TaskViewPage> {
-    if copies.is_empty()
-        && let Some(page) = lazy_page(project, filters)?
-    {
-        return Ok(page);
+    pages_of(project, std::slice::from_ref(filters), copies)?
+        .pop()
+        .ok_or_else(|| atm_common::Error::failed("no page was made"))
+}
+
+fn pages_of(
+    project: &Project,
+    asked: &[Filters],
+    copies: &[ShownCopy],
+) -> Result<Vec<TaskViewPage>> {
+    let mut pages = Vec::with_capacity(asked.len());
+    for filters in asked {
+        pages.push(if copies.is_empty() {
+            lazy_page(project, filters)?
+        } else {
+            None
+        });
+    }
+    if pages.iter().all(Option::is_some) {
+        return Ok(pages.into_iter().flatten().collect());
     }
     let data = project.data();
     let preparing = atm_common::timings::phase("list: ready tasks, sprints, links, context");
@@ -841,51 +876,57 @@ pub(crate) fn page_of(
     let links = crate::tasks::Backlinks::of(&tasks);
     let record = &data.settings()?.with_tasks(held.clone());
     drop(preparing);
-    let paging = atm_common::timings::phase("list: the page's tasks");
-    let (page, total, kinds) = kept_page(project, filters, copies, &ready, &plan)?;
-    let matching: Vec<&Task> = page.iter().collect();
-    drop(paging);
-    let mut context = PageContext::of(
-        project,
-        filters,
-        (vocab, record),
-        &matching,
-        LinkTargets::of(&data, record, vocab, &tasks),
-    )?;
-    {
-        let _placing = atm_common::timings::phase("list: where their commits are");
-        context.locations = crate::commit_location::commit_locations(project, &matching);
-    }
-    let _viewing = atm_common::timings::phase("list: each task's view");
-    let mut views = Vec::new();
-    for t in matching {
-        if let Some(copy) = copy_of(copies, t) {
-            views.push(copy.shown());
+    for (made, filters) in pages.iter_mut().zip(asked) {
+        if made.is_some() {
             continue;
         }
-        let waiting_for: Vec<TaskReference> = if t.kind(vocab) == Some(Kind::Todo) {
-            unfinished_dependencies(vocab, &tasks, t, &archived, &foreign)?
-                .into_iter()
-                .map(|(d, _)| d)
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let facts = TaskFacts {
-            ready: t.id().is_some_and(|id| ready.contains(id)),
-            place: t.id().and_then(|id| sprints.get(id)).cloned(),
-            required_by: links.required_by(t),
-            related_by: links.related_by(t),
-            duplicated_by: links.duplicated_by(t),
-            waiting_for,
-        };
-        views.push(context.view_of(t, facts)?);
+        let paging = atm_common::timings::phase("list: the page's tasks");
+        let (page, total, kinds) = kept_page(project, filters, copies, &ready, &plan)?;
+        let matching: Vec<&Task> = page.iter().collect();
+        drop(paging);
+        let mut context = PageContext::of(
+            project,
+            filters,
+            (vocab, record),
+            &matching,
+            LinkTargets::of(&data, record, vocab, &tasks),
+        )?;
+        {
+            let _placing = atm_common::timings::phase("list: where their commits are");
+            context.locations = crate::commit_location::commit_locations(project, &matching);
+        }
+        let _viewing = atm_common::timings::phase("list: each task's view");
+        let mut views = Vec::new();
+        for t in matching {
+            if let Some(copy) = copy_of(copies, t) {
+                views.push(copy.shown());
+                continue;
+            }
+            let waiting_for: Vec<TaskReference> = if t.kind(vocab) == Some(Kind::Todo) {
+                unfinished_dependencies(vocab, &tasks, t, &archived, &foreign)?
+                    .into_iter()
+                    .map(|(d, _)| d)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let facts = TaskFacts {
+                ready: t.id().is_some_and(|id| ready.contains(id)),
+                place: t.id().and_then(|id| sprints.get(id)).cloned(),
+                required_by: links.required_by(t),
+                related_by: links.related_by(t),
+                duplicated_by: links.duplicated_by(t),
+                waiting_for,
+            };
+            views.push(context.view_of(t, facts)?);
+        }
+        *made = Some(TaskViewPage {
+            tasks: views,
+            total,
+            kinds,
+        });
     }
-    Ok(TaskViewPage {
-        tasks: views,
-        total,
-        kinds,
-    })
+    Ok(pages.into_iter().flatten().collect())
 }
 
 struct TaskFacts {

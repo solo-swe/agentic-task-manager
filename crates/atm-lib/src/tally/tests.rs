@@ -421,6 +421,48 @@ fn the_inbox_is_counted_from_its_digest_as_read_whole() {
 }
 
 #[test]
+fn an_unmigrated_projects_phases_are_counted_from_the_digest_as_read_whole() {
+    let mut meta = serde_json::Map::new();
+    meta.insert(
+        "phases".into(),
+        json!([{"id": 1, "name": "Setup"}, {"id": 2, "name": "Build"}]),
+    );
+    let store = MemoryStore::new(
+        tasks(&json!([
+            {"id": "T-1", "phase": 1, "status": "done", "labels": ["ui"]},
+            {"id": "T-2", "phase": 2, "status": "todo", "labels": ["ui"]},
+            {"id": "T-3", "phase": 2, "status": "in_progress"},
+            {"id": "T-4", "status": "todo"}
+        ])),
+        tasks(&json!([{"id": "T-0", "phase": 1, "status": "done"}])),
+        &meta,
+    )
+    .expect("a store");
+    let p = MemoryRuntime::of(store).open("p1");
+    assert!(super::digest_tallies(&Filters::default(), &p));
+    assert!(!super::digest_covers(&p, &Filters::default()).unwrap());
+    let digest = TaskDigest::read(&p).expect("its digest");
+    for filters in [
+        Filters::default(),
+        Filters {
+            sprint: vec!["Build".into()],
+            ..Filters::default()
+        },
+        Filters {
+            backlog: true,
+            label: vec!["ui".into()],
+            ..Filters::default()
+        },
+    ] {
+        assert_eq!(
+            json!(task_tallies_of(&p, &filters, &digest).unwrap()),
+            json!(task_tallies_read(&p, &filters).unwrap()),
+            "{filters:?}"
+        );
+    }
+}
+
+#[test]
 fn the_finished_tasks_are_counted_by_resolution() {
     let t = tallies(
         &json!([

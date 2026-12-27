@@ -52,32 +52,51 @@ pub struct KanbanPage {
     pub columns: Vec<KanbanColumn>,
 }
 
+/// A Kanban tab asked for: its project, what its data is made of, and its filters. Two requests asking the same at
+/// once get one page ([`crate::in_flight::InFlight`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KanbanAsk {
+    project: atm_common::ProjectAddress,
+    stamp: atm_db::StoreStamp,
+    filters: Filters,
+}
+
 /// `project`'s Kanban tab for `filters` as the page's address gives them ([`ACTIVE_SPRINT`] and [`BACKLOG`] among
-/// the sprints).
+/// the sprints): the one another request is making of the same data now, or else one made for this one.
 ///
 /// # Errors
 /// As the routes it is made of: task data that can't be read, a filter naming no such sprint or release.
 pub fn kanban_page(project: &Member, filters: &Filters) -> Result<KanbanPage> {
+    let asked = KanbanAsk {
+        project: project.entry.address()?,
+        stamp: project.stamp.clone(),
+        filters: filters.clone(),
+    };
+    project
+        .runtime
+        .kanban_pages()
+        .answer(&asked, || kanban_page_now(project, filters))
+}
+
+fn kanban_page_now(project: &Member, filters: &Filters) -> Result<KanbanPage> {
     let vocab = project.project()?.data().vocabulary()?;
     let filters = with_sprints_named(filters, &vocab);
     let named = column_statuses(&vocab, Vec::new(), &filters.status);
+    let asked = named
+        .iter()
+        .map(|(statuses, kind)| column_filters(&filters, statuses, *kind))
+        .collect::<Result<Vec<_>>>()?;
     let (heading, mut columns) = std::thread::scope(|scope| -> Result<_> {
         let heading = project_heading(scope, project, &filters);
-        let columns = named
-            .into_iter()
-            .map(|(statuses, kind)| {
-                let asked = column_filters(&filters, &statuses, kind)?;
-                Ok(timed(scope, "kanban: a column", move || {
-                    kanban_column(project, statuses, &asked)
-                }))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let heading = heading.joined()?;
-        let columns = columns
-            .into_iter()
-            .map(joined)
-            .collect::<Result<Vec<_>>>()?;
-        Ok((heading, columns))
+        let columns = timed(scope, "kanban: the columns", || {
+            let statuses = named.into_iter().map(|(statuses, _)| statuses);
+            let pages = project.task_pages(Collection::Tasks, &asked)?;
+            Ok(statuses
+                .zip(pages)
+                .map(|(statuses, page)| column_of(statuses, page))
+                .collect::<Vec<_>>())
+        });
+        Ok((heading.joined()?, joined(columns)?))
     })?;
     let other = statuses_outside(&vocab, &heading.tally);
     if let Some((statuses, _)) = column_statuses(&vocab, other, &filters.status)
@@ -95,13 +114,19 @@ fn kanban_column(
     statuses: Vec<StatusId>,
     asked: &Filters,
 ) -> Result<KanbanColumn> {
-    let page = project.task_page(Collection::Tasks, asked)?;
-    Ok(KanbanColumn {
+    Ok(column_of(
+        statuses,
+        project.task_page(Collection::Tasks, asked)?,
+    ))
+}
+
+fn column_of(statuses: Vec<StatusId>, page: crate::query::TaskViewPage) -> KanbanColumn {
+    KanbanColumn {
         statuses,
         tasks: page.tasks.into_iter().map(TaskView::as_card).collect(),
         total: page.total,
         kinds: page.kinds,
-    })
+    }
 }
 
 pub(crate) type Part<'s, T> = std::thread::ScopedJoinHandle<'s, Result<T>>;

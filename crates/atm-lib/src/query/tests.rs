@@ -119,6 +119,58 @@ fn filters(f: impl FnOnce(&mut Filters)) -> Filters {
     out
 }
 
+fn page_shown(page: &TaskViewPage) -> Value {
+    json!({"tasks": page.tasks, "total": page.total, "kinds": page.kinds})
+}
+
+#[test]
+fn a_boards_pages_are_each_the_page_of_its_filters_read_whole_or_by_the_store() {
+    let tasks = json!([
+        {"id": "T-1", "status": "todo", "sprint": "S1", "dependencies": ["T-2"]},
+        {"id": "T-2", "status": "done", "sprint": "S1"},
+        {"id": "T-3", "status": "todo", "labels": ["ui"]},
+        {"id": "T-4", "status": "in_progress", "sprint": "S1"}
+    ]);
+    let archive = json!([{"id": "T-0", "status": "done"}]);
+    let without_sprints = project_with(json!({}), tasks.clone(), archive.clone());
+    let with_sprints = project_with(
+        json!({"sprints": [{"id": "S1", "state": "active"}]}),
+        tasks,
+        archive,
+    );
+    let columns = [
+        filters(|f| f.status = vec!["todo".into()]),
+        filters(|f| {
+            f.status = vec!["done".into(), "in_progress".into()];
+            f.page.size = Some(atm_common::task_page::PageSize::new(1).expect("a page size"));
+        }),
+        filters(|f| f.label = vec!["ui".into()]),
+    ];
+    let archived = filters(|f| f.archived = true);
+    let mixed = [columns[0].clone(), archived.clone()];
+    for p in [&without_sprints, &with_sprints] {
+        for asked in [&columns[..], &mixed[..], std::slice::from_ref(&archived)] {
+            let pages: Vec<Value> = task_pages(p, asked)
+                .unwrap()
+                .iter()
+                .map(page_shown)
+                .collect();
+            let each: Vec<Value> = asked
+                .iter()
+                .map(|f| page_shown(&task_page(p, f).unwrap()))
+                .collect();
+            assert_eq!(pages, each, "{asked:?}");
+        }
+    }
+    assert!(
+        task_pages(
+            &without_sprints,
+            &[filters(|f| f.sprint = vec!["Nope".into()])]
+        )
+        .is_err()
+    );
+}
+
 #[test]
 fn an_unmigrated_projects_phases_are_its_sprints_to_filter_by() {
     let p = project(json!([

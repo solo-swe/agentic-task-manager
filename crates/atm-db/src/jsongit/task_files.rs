@@ -24,7 +24,8 @@ use crate::working::{ChangeData, WorkLocation};
 
 /// A project's task files (ADR-020: `tasks.json`, and the inbox's `inbox.json`, with their archives), read once into
 /// one record whose items say their collection, and written back each to its collection's file under the folder's
-/// lock. What it read is kept until it writes, which keeps what it wrote.
+/// lock. What it read is kept until it writes, which keeps what it wrote, or until it is told to forget it with the
+/// files changed since.
 ///
 /// A malformed file is read as far as it can be, to show it (T-377), what is wrong with it in its problems; a change to
 /// it is refused with what is wrong, as every write reads the files strictly.
@@ -33,6 +34,7 @@ pub struct TaskFiles {
     pub paths: Paths,
     snapshot: RefCell<Option<Result<Arc<TaskSnapshot>>>>,
     archive: RefCell<Option<Result<Arc<Vec<Task>>>>>,
+    read_at: RefCell<Option<ChangeCursor>>,
 }
 
 #[derive(Debug)]
@@ -61,6 +63,7 @@ impl TaskFiles {
             paths,
             snapshot: RefCell::new(None),
             archive: RefCell::new(None),
+            read_at: RefCell::new(None),
         }
     }
 
@@ -84,15 +87,33 @@ impl TaskFiles {
         ))
     }
 
-    pub fn forget_reads(&self) {
+    /// Forgets what it read when the files changed since it first read them, and says whether it did.
+    pub fn forget_reads(&self) -> bool {
+        if self
+            .read_at
+            .borrow()
+            .as_ref()
+            .is_some_and(|read_at| *read_at == self.cursor())
+        {
+            return false;
+        }
         *self.snapshot.borrow_mut() = None;
         *self.archive.borrow_mut() = None;
+        *self.read_at.borrow_mut() = None;
+        true
+    }
+
+    fn reading(&self) {
+        if self.read_at.borrow().is_none() {
+            *self.read_at.borrow_mut() = Some(self.cursor());
+        }
     }
 
     pub fn snapshot(&self) -> Result<Arc<TaskSnapshot>> {
         if let Some(kept) = self.snapshot.borrow().as_ref() {
             return kept.clone();
         }
+        self.reading();
         let read = self
             .read_strictly()
             .or_else(|refusal| self.read_as_far_as_it_can_be(&refusal))
@@ -105,6 +126,7 @@ impl TaskFiles {
         if let Some(kept) = self.archive.borrow().as_ref() {
             return kept.clone();
         }
+        self.reading();
         let read = self.read_archive().map(Arc::new);
         *self.archive.borrow_mut() = Some(read.clone());
         read
@@ -203,6 +225,7 @@ impl TaskFiles {
         )
         .map_err(|e| Error::failed(format!("{}: {e}", self.paths.tasks.shown())))?;
         *self.snapshot.borrow_mut() = None;
+        *self.read_at.borrow_mut() = None;
         Ok(())
     }
 
@@ -370,6 +393,7 @@ impl TaskFiles {
             }))
         });
         *self.archive.borrow_mut() = None;
+        *self.read_at.borrow_mut() = Some(self.cursor());
         work.take_deferred().map_or(Ok(()), Err)
     }
 }

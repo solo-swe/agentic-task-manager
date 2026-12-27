@@ -252,7 +252,8 @@ pub trait Store {
     fn write_as(&mut self, _author: &Actor) {}
 
     /// Forget what it has read, so the next read is of the data as it is then: a store kept open between requests
-    /// would otherwise answer with what it read for an earlier one.
+    /// would otherwise answer with what it read for an earlier one. A store that can tell its data unchanged since
+    /// may keep what it read.
     fn forget_reads(&mut self);
 
     /// The checks of its folder it runs when it opens, run again: a store kept open between requests may find its

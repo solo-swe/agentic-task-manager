@@ -5,13 +5,13 @@ use crate::working::WorkingCopy;
 
 /// One of the clone's working copies and its task data's revision (none without any there). Served as `[copy,
 /// revision]`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 pub struct CopyStamp(pub WorkingCopy, pub Option<Revision>);
 
 /// What a store's data is made of now: per part, the revision it is at, none for a part not there. A file store's
 /// are its files' ([`Revision::of_file`]); a memory store counts its writes. It changes when the data does; what
 /// depends on a part (an `ETag`, a cache) compares that part's.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize)]
 pub struct StoreStamp {
     /// The project's settings and working tasks
     pub tasks: Option<Revision>,

@@ -1,11 +1,12 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use atm_common::{Instant, Kind, Result, Sprint, SprintId, SprintState, Task, TaskId, Vocabulary};
 use serde::Serialize;
 
 use super::in_backlog;
 use crate::project::Project;
-use crate::task_digest::TaskDigest;
+use crate::task_digest::{PhasePlan, TaskDigest};
 
 fn entered(task: &Task, sprint: &str) -> Option<Instant> {
     history(task)
@@ -184,13 +185,31 @@ fn with_planned<T>(
     if !phased {
         return Ok(f(vocab, &working, &archived, false));
     }
-    let record = settings.with_tasks(held.clone());
-    let (migrated, archived) =
-        atm_db::planned_from_phases(&record, &archived, vocab, project.now());
-    let (planned, _, _) = Vocabulary::tolerant(&migrated);
-    let (working, archived): (Vec<&Task>, Vec<&Task>) =
-        (migrated.tasks().iter().collect(), archived.iter().collect());
-    Ok(f(&planned, &working, &archived, true))
+    let plan = || {
+        let record = settings.with_tasks(held.clone());
+        let (migrated, archived) =
+            atm_db::planned_from_phases(&record, &archived, vocab, project.now());
+        let (planned, _, _) = Vocabulary::tolerant(&migrated);
+        PhasePlan {
+            vocabulary: planned,
+            record: migrated,
+            archived,
+        }
+    };
+    let plan = match project.root() {
+        Some(root) => {
+            project
+                .runtime()
+                .task_digests()
+                .phase_plan(&root.to_string_lossy(), &data, plan)?
+        }
+        None => Arc::new(plan()),
+    };
+    let (working, archived): (Vec<&Task>, Vec<&Task>) = (
+        plan.record.tasks().iter().collect(),
+        plan.archived.iter().collect(),
+    );
+    Ok(f(&plan.vocabulary, &working, &archived, true))
 }
 
 pub(crate) fn planned_vocabulary(project: &Project) -> Result<Vocabulary> {

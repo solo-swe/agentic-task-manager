@@ -255,6 +255,43 @@ fn a_search_kept_answers_as_the_store_does_until_the_store_is_written_to() {
 }
 
 #[test]
+fn a_phase_plan_is_worked_out_once_per_project_and_store_version() {
+    let runtime = MemoryRuntime::of(
+        MemoryStore::new(
+            vec![task(json!({"id": "T-1", "number": 1, "status": "todo"}))],
+            Vec::new(),
+            json!({"key": "ATM", "format": 2}).as_object().unwrap(),
+        )
+        .unwrap(),
+    );
+    let p = runtime.open("p1");
+    let kept = TaskDigests::default();
+    let worked = std::cell::Cell::new(0);
+    let plan_of = |project: &Project, key: &str| {
+        kept.phase_plan(key, &project.data(), || {
+            worked.set(worked.get() + 1);
+            PhasePlan {
+                vocabulary: project.data().vocabulary().unwrap(),
+                record: ProjectRecord::default(),
+                archived: Vec::new(),
+            }
+        })
+        .unwrap()
+    };
+    let first = plan_of(&p, "one");
+    assert!(Arc::ptr_eq(&first, &plan_of(&p, "one")), "kept");
+    assert_eq!(worked.get(), 1);
+    plan_of(&p, "two");
+    assert_eq!(worked.get(), 2, "another project's own");
+    let mut dao = p.data().view().task_dao().unwrap();
+    dao.create(&task(json!({"id": "T-2", "number": 2, "status": "todo"})))
+        .unwrap();
+    drop(dao);
+    assert!(!Arc::ptr_eq(&first, &plan_of(&runtime.open("p1"), "one")));
+    assert_eq!(worked.get(), 3, "written since: worked out again");
+}
+
+#[test]
 fn a_kept_digest_is_read_once_then_caught_up_one_per_project_and_collection() {
     let p = project(tasks(), Vec::new());
     let kept = TaskDigests::default();

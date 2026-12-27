@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use atm_common::TASK_DIR;
 use serde_json::json;
 
@@ -92,6 +94,40 @@ fn what_it_read_is_kept_until_it_forgets_it_then_the_files_are_read_again() {
     store.forget_reads();
     assert!(store.get_task(&tid("T-2")).unwrap().is_some());
     assert_eq!(store.list_archived().unwrap().len(), 1);
+}
+
+#[test]
+fn what_it_read_is_kept_when_told_to_forget_it_with_the_files_unchanged_since() {
+    let (dir, mut store) = project_with(r#"{"tasks": [{"id": "T-1"}]}"#);
+    let read = store.files.snapshot().unwrap();
+    let archive = store.files.archive().unwrap();
+    store.forget_reads();
+    assert!(Arc::ptr_eq(&read, &store.files.snapshot().unwrap()));
+    assert!(Arc::ptr_eq(&archive, &store.files.archive().unwrap()));
+    std::fs::write(
+        dir.path().join(TASK_DIR).join("tasks.json"),
+        r#"{"tasks": [{"id": "T-1"}, {"id": "T-2"}]}"#,
+    )
+    .unwrap();
+    store.forget_reads();
+    assert!(!Arc::ptr_eq(&read, &store.files.snapshot().unwrap()));
+    assert!(store.get_task(&tid("T-2")).unwrap().is_some());
+}
+
+#[test]
+fn what_it_wrote_is_kept_when_told_to_forget_it_with_nothing_written_since() {
+    let (_dir, mut store) = project_with(r#"{"tasks": [{"id": "T-1"}]}"#);
+    store
+        .write_changes(&mut || {
+            let mut changes = crate::ChangeSet::default();
+            changes.create(task(json!({"id": "T-2"})));
+            Ok(changes)
+        })
+        .unwrap();
+    let written = store.files.snapshot().unwrap();
+    store.forget_reads();
+    assert!(Arc::ptr_eq(&written, &store.files.snapshot().unwrap()));
+    assert!(store.get_task(&tid("T-2")).unwrap().is_some());
 }
 
 #[cfg(unix)]

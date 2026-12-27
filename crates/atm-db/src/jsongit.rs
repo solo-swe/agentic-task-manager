@@ -146,8 +146,9 @@ impl Store for JsonGitStore {
     }
 
     fn forget_reads(&mut self) {
-        self.files.forget_reads();
-        self.forget_own_reads();
+        if self.files.forget_reads() {
+            self.forget_own_reads();
+        }
     }
 
     fn vocabulary(&self) -> Result<&Vocabulary> {

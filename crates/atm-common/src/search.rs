@@ -17,6 +17,12 @@ pub struct SearchText {
     expression: SearchExpression,
 }
 
+impl std::hash::Hash for SearchText {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.text.hash(state);
+    }
+}
+
 impl SearchText {
     /// `text` as a search.
     ///

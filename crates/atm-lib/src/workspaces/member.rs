@@ -105,6 +105,20 @@ impl Member {
         crate::query::task_page(&*self.project_on(collection)?, filters)
     }
 
+    /// The pages of its `collection`'s tasks each of `asked` keeps, in their order: a board's columns
+    /// ([`crate::query::task_pages`]).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn task_pages(
+        &self,
+        collection: Collection,
+        asked: &[Filters],
+    ) -> Result<Vec<crate::query::TaskViewPage>> {
+        not_too_large(&self.stamp)?;
+        crate::query::task_pages(&*self.project_on(collection)?, asked)
+    }
+
     /// Its sprints with their figures ([`crate::sprints::sprint_views`]): their route's answer (ATM-1256).
     ///
     /// # Errors
@@ -174,7 +188,7 @@ impl Member {
     ) -> Result<crate::tally::TaskTallies> {
         not_too_large(&self.stamp)?;
         let project = self.project_on(collection)?;
-        if !crate::tally::digest_covers(&project, filters)? {
+        if !crate::tally::digest_tallies(filters, &project) {
             return crate::tally::task_tallies(&project, filters);
         }
         self.runtime
