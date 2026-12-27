@@ -526,6 +526,20 @@ fn a_commit_rounds_tree_is_its_commits_and_a_view_from_the_base_starts_at_its_ba
 }
 
 #[test]
+fn a_commit_round_whose_commit_isnt_in_the_clone_says_to_fetch_it() {
+    let vcs = history().handle();
+    let r = commit_review("a", &["b", "gone"]);
+    let trees = RoundTrees::new(&r);
+    let Err(Error::NotFound(message)) = trees.tree(&vcs, 2) else {
+        panic!("a missing commit is not found");
+    };
+    assert!(message.contains("round 2"), "{message}");
+    assert!(message.contains(&id("gone").to_string()), "{message}");
+    assert!(message.contains("git fetch"), "{message}");
+    assert!(trees.tree(&vcs, 1).is_ok());
+}
+
+#[test]
 fn a_range_after_a_commit_round_is_recorded_from_its_commit() {
     let vcs = history().handle();
     let r = commit_review("a", &["b"]);

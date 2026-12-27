@@ -54,7 +54,19 @@ impl<'a> RoundTrees<'a> {
             return Ok(kept.clone());
         }
         let tree = match self.round(number)?.content.version.tree(&**repo)? {
-            VersionTree::Commit(commit) => Rev::of(&repo.tree_of(&commit.rev())?),
+            VersionTree::Commit(commit) => {
+                let rev = commit.rev();
+                let tree = repo.tree_of(&rev).map_err(|failure| {
+                    if repo.resolve(&rev).is_some() {
+                        return failure;
+                    }
+                    Error::NotFound(format!(
+                        "{} round {number}: its commit {rev} isn't in this clone. Fetch it (git fetch), then open the review again",
+                        self.review.identity().reference
+                    ))
+                })?;
+                Rev::of(&tree)
+            }
             VersionTree::Tree(tree) => Rev::of(&tree),
         };
         self.trees.borrow_mut().insert(number, tree.clone());
