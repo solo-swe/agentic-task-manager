@@ -409,6 +409,82 @@ impl Project {
         self.workflow.as_ref()
     }
 
+    /// What people call the project (`project`).
+    #[must_use]
+    pub fn project_name(&self) -> Option<&str> {
+        self.project.as_deref()
+    }
+
+    /// Whether the project shows on the dashboard: unless it opted out (`dashboard.listed` is false).
+    #[must_use]
+    pub fn on_dashboard(&self) -> bool {
+        self.dashboard.as_ref().and_then(|d| d.listed) != Some(false)
+    }
+
+    /// What the project is, in a line or two (`description`).
+    #[must_use]
+    pub fn description(&self) -> Option<&str> {
+        self.description.as_deref()
+    }
+
+    /// When the project's task data was made (`created`), when it says it to the second (an earlier atm wrote the
+    /// time; atm writes the day, which says no time).
+    #[must_use]
+    pub fn created_at(&self) -> Option<Instant> {
+        match self.created {
+            Some(Creation::Time(at)) => Some(at),
+            Some(Creation::Day(_)) | None => None,
+        }
+    }
+
+    /// The repository's web address (`repository`), when one is set.
+    #[must_use]
+    pub fn repository(&self) -> Option<&str> {
+        self.repository
+            .as_deref()
+            .filter(|address| !address.is_empty())
+    }
+
+    /// The image `logo` names, relative to the project: the path is checked where it is read.
+    #[must_use]
+    pub fn logo(&self) -> Option<&str> {
+        self.logo.as_deref()
+    }
+
+    /// The project's lease length in minutes: `lease_minutes` when it is a positive number (or a text of one), at
+    /// most a year (ATM-666, audit L9); [`crate::project_record::DEFAULT_LEASE_MINUTES`] otherwise (ATM-1191: a value of another type
+    /// reads as none).
+    #[must_use]
+    pub fn lease_minutes(&self) -> f64 {
+        use crate::project_record::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
+        self.lease_minutes
+            .as_ref()
+            .map_or(Some(DEFAULT_LEASE_MINUTES), LeaseMinutes::minutes)
+            .filter(|m| m.is_finite() && *m > 0.0)
+            .map_or(DEFAULT_LEASE_MINUTES, |m| m.min(MAX_LEASE_MINUTES))
+    }
+
+    /// How many days a finished task stays before it is archived, as the project writes the number
+    /// (`archive.keep_days`).
+    #[must_use]
+    pub fn keep_days(&self) -> Option<&serde_json::Number> {
+        self.archive.as_ref().and_then(|a| a.keep_days.as_ref())
+    }
+
+    /// Whether the project lists `label` among its labels (`labels`).
+    #[must_use]
+    pub fn defines_label(&self, label: &crate::ids::Label) -> bool {
+        self.labels().any(|e| e.id() == Some(label.as_str()))
+    }
+
+    /// The text `labels` gives `label` (e.g. "Dashboard" for dashboard).
+    #[must_use]
+    pub fn label_text(&self, label: &crate::ids::Label) -> Option<&str> {
+        self.labels()
+            .find(|e| e.id() == Some(label.as_str()))?
+            .label()
+    }
+
     /// The same settings without their statuses: what a store that keeps each status on its own keeps as the
     /// project's.
     #[must_use]

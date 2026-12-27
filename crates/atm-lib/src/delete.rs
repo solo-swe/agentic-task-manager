@@ -114,7 +114,7 @@ impl ProjectTasks<'_> {
 }
 
 fn foreign_dependents(project: &Project, ids: &[TaskId]) -> Result<Vec<(TaskId, String)>> {
-    let own_id = project.store().settings_record()?.project_id().cloned();
+    let own_id = project.settings()?.id().cloned();
     let Some(own_id) = own_id else {
         return Ok(Vec::new());
     };

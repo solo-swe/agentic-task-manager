@@ -1082,11 +1082,7 @@ pub fn asked_of(project: &Project) -> Result<Vec<AskedItem>> {
     Ok(crate::foreign::other_projects(project)
         .iter()
         .flat_map(|other| {
-            let id = other
-                .store()
-                .settings_record()
-                .ok()
-                .and_then(|r| r.project_id().cloned());
+            let id = other.settings().ok().and_then(|s| s.id().cloned());
             let Some(id) = id else {
                 return Vec::new();
             };

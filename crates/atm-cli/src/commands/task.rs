@@ -317,7 +317,7 @@ fn list(args: ListArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> 
     } else if rows.is_empty() {
         say!(project, "No tasks match.");
     } else {
-        let palette = crate::output::Palette::of_record(&project.store().settings_record()?);
+        let palette = crate::output::Palette::of_vocab(project.data().vocabulary()?);
         for line in list_lines(&rows, &palette) {
             say!(project, "{line}");
         }
@@ -488,7 +488,7 @@ fn details(
             .collect();
         print_json(&tasks);
     } else {
-        let palette = crate::output::Palette::of_record(&project.store().settings_record()?);
+        let palette = crate::output::Palette::of_vocab(project.data().vocabulary()?);
         let rendered: Vec<String> = views
             .iter()
             .zip(&histories)

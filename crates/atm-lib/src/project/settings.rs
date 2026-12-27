@@ -10,8 +10,13 @@ impl Project {
     /// data that sets nothing).
     ///
     /// # Errors
-    /// The store can't be read; it holds none of the ID named; it holds several and the configuration names none.
+    /// The project has no task data yet; the store can't be read; it holds none of the ID named; it holds several and
+    /// the configuration names none.
     pub fn settings(&self) -> Result<atm_common::Project> {
+        if !self.store().exists() {
+            self.data().view().task_dao()?.list(&Query::new(), None)?;
+            return Err(Error::NotFound("the project has no task data yet".into()));
+        }
         own_project(self.config(), &self.data().view().project_dao()?)
     }
 }

@@ -228,13 +228,13 @@ pub fn plan_project_setup(
         (!exists, keys)
     });
     let will_exist = exists || meta.is_some();
-    let record = if exists {
-        Some(project.store().settings_record()?)
+    let settings = if exists {
+        Some(project.settings()?)
     } else {
         None
     };
-    let project_id = record.as_ref().and_then(|r| r.project_id().cloned());
-    let recorded = record.as_ref().and_then(|r| r.repository()).is_some();
+    let project_id = settings.as_ref().and_then(|s| s.id().cloned());
+    let recorded = settings.as_ref().and_then(|s| s.repository()).is_some();
     let vcs = project.vcs();
     let repository = if will_exist && !recorded {
         vcs.as_ref()

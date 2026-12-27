@@ -127,18 +127,31 @@ fn timeline(
     Ok(())
 }
 
+fn sprint_states(project: &atm_lib::Project) -> Vec<(String, String)> {
+    project
+        .data()
+        .vocabulary()
+        .map(|v| {
+            v.sprints
+                .iter()
+                .map(|s| (s.id().to_string(), s.state().name().to_string()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
         KeyCommand::Show => {
             let project = folder.project()?;
-            let record = project.store().settings_record()?;
-            let key = record.key();
-            let history: Vec<&str> = record.key_history().collect();
+            let settings = project.settings()?;
+            let key = settings.key();
+            let history: Vec<&str> = settings.key_history().collect();
             if ctx.json {
                 print_json(&KeyShown {
                     key,
                     history: &history,
-                    format: record.format(),
+                    format: settings.format(),
                 });
             } else {
                 match key {
@@ -364,7 +377,7 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
             };
             let project = folder.project()?;
             let status = status_report(project, &filters)?;
-            let settings = project.store().settings_record()?;
+            let settings = project.settings()?;
             let shared =
                 atm_lib::check::shared_key_warning(project, settings.key().map(ProjectKey::as_str));
             let now = project.now();
@@ -395,17 +408,9 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 return Ok(());
             }
             let labels: &atm_lib::Project = project;
-            let sprints = atm_common::vocabulary::Vocabulary::of_record(&settings)
-                .map(|v| {
-                    v.sprints
-                        .iter()
-                        .map(|s| (s.id().to_string(), s.state().name().to_string()))
-                        .collect()
-                })
-                .unwrap_or_default();
             let with = StatusText {
                 labels,
-                sprints,
+                sprints: sprint_states(project),
                 all,
             };
             for line in status_lines(&status, &with) {

@@ -3,9 +3,9 @@ mod folders;
 use super::*;
 use serde_json::{Value, json};
 
-fn project(meta: Value) -> ProjectRecord {
+fn project(meta: Value) -> Project {
     assert!(meta.is_object(), "not an object: {meta}");
-    ProjectRecord::of(serde_json::from_value(meta).unwrap(), Vec::new())
+    serde_json::from_value(meta).unwrap()
 }
 
 fn workspace(stored: Value) -> WorkspaceRecord {

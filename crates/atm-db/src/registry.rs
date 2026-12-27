@@ -6,7 +6,7 @@ use atm_common::workspace_record::{
     AddedProject, ListedProject, ProjectList, PrunedProjects, Registration, RemovedProject,
 };
 use atm_common::{
-    Error, Instant, Order, PathText, ProjectEntry, ProjectId, ProjectRecord, Result, TASK_DIR,
+    Error, Instant, Order, PathText, Project, ProjectEntry, ProjectId, Result, TASK_DIR,
     WorkspaceId, WorkspaceRecord,
 };
 
@@ -123,14 +123,14 @@ fn folder_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn project_id(project: &ProjectRecord, path: &str) -> String {
-    match project.project_id() {
+fn project_id(project: &Project, path: &str) -> String {
+    match project.id() {
         Some(id) => id.to_string(),
         None => format!("p{}", &sha1_hex(path.as_bytes())[..7]),
     }
 }
 
-fn project_name(project: &ProjectRecord, path: &Path) -> String {
+fn project_name(project: &Project, path: &Path) -> String {
     project
         .project_name()
         .filter(|p| !p.is_empty())
@@ -145,11 +145,7 @@ fn seen_long_ago(entry: &ProjectEntry) -> bool {
     })
 }
 
-fn update_entry(
-    registry: &mut WorkspaceRecord,
-    path: &Path,
-    project: &ProjectRecord,
-) -> Registration {
+fn update_entry(registry: &mut WorkspaceRecord, path: &Path, project: &Project) -> Registration {
     let key = text(path);
     let at = registry.position(&key);
     if !project.on_dashboard() {
@@ -178,7 +174,7 @@ fn damaged(report: &WorkspaceChangeReport) -> Option<String> {
     report.damaged.as_deref().map(PathText::shown)
 }
 
-/// List the project listed by the folder `path` (its main worktree), whose record is `project`, in `store`'s `default`
+/// List the project listed by the folder `path` (its main worktree), whose settings are `project`, in `store`'s `default`
 /// workspace. With `wait` false the store is tried once and the project is skipped if another change is under way (a
 /// hook never waits). Returns what the registry did, or `busy` when skipped.
 ///
@@ -187,7 +183,7 @@ fn damaged(report: &WorkspaceChangeReport) -> Option<String> {
 pub fn register(
     store: &dyn WorkspaceStore,
     path: &Path,
-    project: &ProjectRecord,
+    project: &Project,
     wait: bool,
 ) -> Result<&'static str> {
     let default = WorkspaceId::default_workspace();
@@ -207,15 +203,11 @@ pub fn register(
     Ok(result.name())
 }
 
-/// (id, listed) of the project listed by the folder `path`, whose record is `project`, as `store`'s `default`
-/// workspace has it: the ID it gave the project (`meta.id`, or another when that one is taken), and whether it is
+/// (id, listed) of the project listed by the folder `path`, whose settings are `project`, as `store`'s `default`
+/// workspace has it: the ID it gave the project (its `id`, or another when that one is taken), and whether it is
 /// listed on the dashboard.
 #[must_use]
-pub fn registered_id(
-    store: &dyn WorkspaceStore,
-    path: &Path,
-    project: &ProjectRecord,
-) -> (String, bool) {
+pub fn registered_id(store: &dyn WorkspaceStore, path: &Path, project: &Project) -> (String, bool) {
     let key = text(path);
     let given = store
         .projects(&WorkspaceId::default_workspace(), Order::Display)
@@ -265,8 +257,8 @@ pub fn list_projects(
     })
 }
 
-/// Add to `workspace` the project listed by the folder `path` (its main worktree), whose record is `stored`: what that
-/// did, and its entry.
+/// Add to `workspace` the project listed by the folder `path` (its main worktree), whose settings are `stored`: what
+/// that did, and its entry.
 ///
 /// # Errors
 /// A project that opted out of the dashboard, no such workspace, the store.
@@ -274,7 +266,7 @@ pub fn add_project(
     store: &dyn WorkspaceStore,
     workspace: &WorkspaceId,
     path: &Path,
-    stored: &ProjectRecord,
+    stored: &Project,
 ) -> Result<AddedProject> {
     if !stored.on_dashboard() {
         return Err(Error::failed(format!(

@@ -4,7 +4,7 @@ use super::ProjectRecord;
 use crate::Actor;
 use crate::Instant;
 use crate::ids::{Label, ProjectKey, ProjectUid, TaskId};
-use crate::project::{Creation, Tombstone, Workflow, put};
+use crate::project::{Tombstone, Workflow, put};
 
 /// How long a claim lasts without a renewal, in minutes (`meta.lease_minutes` sets a project's own): two hours
 /// (T-439), as every atm command an agent runs renews its claims.
@@ -17,7 +17,7 @@ impl ProjectRecord {
     /// What the dashboard and other projects know the project by (`meta.id`).
     #[must_use]
     pub fn project_id(&self) -> Option<&ProjectUid> {
-        self.info().id.as_ref()
+        self.info().id()
     }
 
     /// The project is known by `id` from now on.
@@ -28,38 +28,31 @@ impl ProjectRecord {
     /// What people call the project (`meta.project`).
     #[must_use]
     pub fn project_name(&self) -> Option<&str> {
-        self.info().project.as_deref()
+        self.info().project_name()
     }
 
     /// Whether the project shows on the dashboard: unless it opted out (`meta.dashboard.listed` is false).
     #[must_use]
     pub fn on_dashboard(&self) -> bool {
-        self.info().dashboard.as_ref().and_then(|d| d.listed) != Some(false)
+        self.info().on_dashboard()
     }
 
     /// What the project is, in a line or two (`meta.description`).
     #[must_use]
     pub fn description(&self) -> Option<&str> {
-        self.info().description.as_deref()
+        self.info().description()
     }
 
-    /// When the project's task data was made (`meta.created`), when the file says it to the second (an earlier atm
-    /// wrote the time; atm writes the day, which says no time).
+    /// When the project's task data was made (`meta.created`), when the file says it to the second.
     #[must_use]
     pub fn created_at(&self) -> Option<Instant> {
-        match self.info().created {
-            Some(Creation::Time(at)) => Some(at),
-            Some(Creation::Day(_)) | None => None,
-        }
+        self.info().created_at()
     }
 
     /// The repository's web address (`meta.repository`), when one is set.
     #[must_use]
     pub fn repository(&self) -> Option<&str> {
-        self.info()
-            .repository
-            .as_deref()
-            .filter(|address| !address.is_empty())
+        self.info().repository()
     }
 
     /// The repository's web address is `address`.
@@ -70,7 +63,7 @@ impl ProjectRecord {
     /// The image `meta.logo` names, relative to the project: the path is checked where it is read.
     #[must_use]
     pub fn logo(&self) -> Option<&str> {
-        self.info().logo.as_deref()
+        self.info().logo()
     }
 
     /// The logo is the image at `path`, relative to the project.
@@ -88,15 +81,7 @@ impl ProjectRecord {
     /// out); [`DEFAULT_LEASE_MINUTES`] otherwise (ATM-1191: a value of another type reads as none).
     #[must_use]
     pub fn lease_minutes(&self) -> f64 {
-        self.info()
-            .lease_minutes
-            .as_ref()
-            .map_or(
-                Some(DEFAULT_LEASE_MINUTES),
-                crate::project::LeaseMinutes::minutes,
-            )
-            .filter(|m| m.is_finite() && *m > 0.0)
-            .map_or(DEFAULT_LEASE_MINUTES, |m| m.min(MAX_LEASE_MINUTES))
+        self.info().lease_minutes()
     }
 
     /// The project's earlier short names, oldest first, whose keys still find their tasks (`meta.key_history`).
@@ -164,10 +149,7 @@ impl ProjectRecord {
     /// (`meta.archive.keep_days`).
     #[must_use]
     pub fn keep_days(&self) -> Option<&Number> {
-        self.info()
-            .archive
-            .as_ref()
-            .and_then(|a| a.keep_days.as_ref())
+        self.info().keep_days()
     }
 
     /// Whether the file still has phases (`meta.phases`), from before sprints.
@@ -179,16 +161,13 @@ impl ProjectRecord {
     /// Whether the project lists `label` among its labels (`meta.labels`).
     #[must_use]
     pub fn defines_label(&self, label: &Label) -> bool {
-        self.info().labels().any(|e| e.id() == Some(label.as_str()))
+        self.info().defines_label(label)
     }
 
     /// The text `meta.labels` gives `label` (e.g. "Dashboard" for dashboard).
     #[must_use]
     pub fn label_text(&self, label: &Label) -> Option<&str> {
-        self.info()
-            .labels()
-            .find(|e| e.id() == Some(label.as_str()))?
-            .label()
+        self.info().label_text(label)
     }
 
     /// `label` leaves the project's labels; a list left empty goes with it. A project that lists no labels gets no

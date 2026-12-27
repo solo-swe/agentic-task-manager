@@ -12,11 +12,7 @@ use crate::project::Project;
 /// # Errors
 /// A task file that can't be read.
 pub fn get_repository(project: &Project) -> Result<Option<String>> {
-    Ok(project
-        .store()
-        .settings_record()?
-        .repository()
-        .map(String::from))
+    Ok(project.settings()?.repository().map(String::from))
 }
 
 /// The repository's address once set, and the tasks' PR links that moved with it.

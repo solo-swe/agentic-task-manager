@@ -355,11 +355,11 @@ fn listed_others(project: &Project) -> Vec<OtherProject> {
             let Ok(other) = runtime.open_project(&address) else {
                 continue;
             };
-            let Ok(record) = other.store().settings_record() else {
+            let Ok(settings) = other.settings() else {
                 continue;
             };
-            let key = record.key().cloned();
-            let id = record.project_id().cloned();
+            let key = settings.key().cloned();
+            let id = settings.id().cloned();
             others.push(OtherProject {
                 address,
                 key,

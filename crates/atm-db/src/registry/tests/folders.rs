@@ -19,7 +19,7 @@ fn folder(name: &str) -> PathBuf {
     atm_common::test_path::absolute(&format!("w/{name}"))
 }
 
-fn known(id: &str) -> ProjectRecord {
+fn known(id: &str) -> Project {
     project(json!({"id": id, "project": id}))
 }
 

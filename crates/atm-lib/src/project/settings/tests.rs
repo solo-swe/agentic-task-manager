@@ -119,6 +119,12 @@ fn a_store_holding_none_yet_has_the_defaults_and_an_id_it_holds_none_of_is_not_f
 }
 
 #[test]
+fn a_project_without_task_data_has_no_settings() {
+    let empty = MemoryRuntime::of(MemoryStore::without_data()).open("p1");
+    assert_eq!(empty.settings().unwrap_err().code(), 1);
+}
+
+#[test]
 fn a_projects_settings_are_read_through_its_stores_project_dao() {
     let meta = json!({"id": "p-1", "project": "Demo", "key": "DEM"});
     let store = MemoryStore::new(Vec::new(), Vec::new(), meta.as_object().unwrap()).unwrap();

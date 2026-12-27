@@ -229,14 +229,6 @@ pub struct Palette {
 }
 
 impl Palette {
-    /// The palette of a project's task file (none when it can't be read: everything plain).
-    #[must_use]
-    pub fn of_record(record: &atm_common::ProjectRecord) -> Self {
-        Palette {
-            vocab: Vocabulary::of_record(record).ok(),
-        }
-    }
-
     /// The palette of a project's vocabularies.
     #[must_use]
     pub fn of_vocab(vocab: Vocabulary) -> Self {
