@@ -237,7 +237,8 @@ fn one_watcher_is_started_for_the_first_listener_and_asked_for_what_each_listene
             counter().1,
         )
         .unwrap();
-    watch.tell(&Ok(vec![created(&a.join("x").to_string_lossy())]));
+    let real = std::fs::canonicalize(&a).unwrap();
+    watch.tell(&Ok(vec![created(&real.join("x").to_string_lossy())]));
     assert_eq!(count.load(Ordering::Relaxed), 1);
     drop((first, second, missing));
     assert_eq!(fake.starts.load(Ordering::Relaxed), 1);
@@ -245,6 +246,25 @@ fn one_watcher_is_started_for_the_first_listener_and_asked_for_what_each_listene
         *fake.asked.lock().unwrap(),
         ["watch a NonRecursive", "watch a Recursive", "unwatch a"]
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_named_through_a_link_is_told_of_changes_the_system_names_by_its_real_path() {
+    let (dir, fake) = (TestDir::new(), WatcherCalls::default());
+    let real = dir.path().join("real");
+    std::fs::create_dir(&real).unwrap();
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let watch = shared(&fake);
+    let (count, on_change) = counter();
+    let _listening = watch
+        .listen(&[link], RecursiveMode::NonRecursive, None, on_change)
+        .unwrap();
+    let real = std::fs::canonicalize(&real).unwrap();
+    watch.tell(&Ok(vec![created(&real.join("x").to_string_lossy())]));
+    assert_eq!(count.load(Ordering::Relaxed), 1);
+    assert_eq!(*fake.asked.lock().unwrap(), ["watch real NonRecursive"]);
 }
 
 #[test]

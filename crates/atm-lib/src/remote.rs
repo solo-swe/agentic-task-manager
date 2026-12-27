@@ -126,14 +126,13 @@ fn remote_id(id: &str) -> Result<RemoteId> {
 /// # Panics
 /// Outside a tokio runtime.
 pub fn tell_updates(mut events: Box<dyn RemoteEvents>, on_change: OnChange) -> Subscription {
-    let telling = tokio::spawn(async move {
+    Subscription::new(TaskEnd::spawn(|open| async move {
         while let Some(update) = events.next().await {
-            if update.is_ok() {
-                on_change();
+            if update.is_ok() && !TaskEnd::while_open(&open, || on_change()) {
+                return;
             }
         }
-    });
-    Subscription::new(TaskEnd(telling))
+    }))
 }
 
 /// The runtime's way to reach a machine: it opens a machine's connection, which starts connecting in the background.
@@ -561,19 +560,49 @@ pub fn tell_states(
     tell: impl Fn(LinkState) + Send + 'static,
 ) -> Subscription {
     tell(states.borrow_and_update().clone());
-    let telling = tokio::spawn(async move {
+    Subscription::new(TaskEnd::spawn(|open| async move {
         while states.changed().await.is_ok() {
-            tell(states.borrow_and_update().clone());
+            let state = states.borrow_and_update().clone();
+            if !TaskEnd::while_open(&open, || tell(state)) {
+                return;
+            }
         }
-    });
-    Subscription::new(TaskEnd(telling))
+    }))
 }
 
-struct TaskEnd(tokio::task::JoinHandle<()>);
+struct TaskEnd {
+    task: tokio::task::JoinHandle<()>,
+    open: Arc<Mutex<bool>>,
+}
+
+impl TaskEnd {
+    fn spawn<F>(body: impl FnOnce(Arc<Mutex<bool>>) -> F) -> Self
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let open = Arc::new(Mutex::new(true));
+        let task = tokio::spawn(body(Arc::clone(&open)));
+        Self { task, open }
+    }
+
+    fn while_open(open: &Mutex<bool>, tell: impl FnOnce()) -> bool {
+        let open = open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *open {
+            tell();
+        }
+        *open
+    }
+}
 
 impl Drop for TaskEnd {
     fn drop(&mut self) {
-        self.0.abort();
+        *self
+            .open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = false;
+        self.task.abort();
     }
 }
 

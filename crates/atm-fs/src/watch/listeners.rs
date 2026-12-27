@@ -169,7 +169,11 @@ impl SharedWatch {
         keep: Option<PathFilter>,
         on_change: OnChange,
     ) -> Result<Subscription> {
-        let there: Vec<PathBuf> = folders.iter().filter(|f| f.is_dir()).cloned().collect();
+        let there: Vec<PathBuf> = folders
+            .iter()
+            .filter(|f| f.is_dir())
+            .map(|f| std::fs::canonicalize(f).unwrap_or_else(|_| f.clone()))
+            .collect();
         let (id, changes) = self
             .listeners
             .lock()
