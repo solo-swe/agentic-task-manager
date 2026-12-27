@@ -175,8 +175,6 @@ pub(crate) fn number_references(reviews: &mut [&mut ReviewModel]) {
     );
 }
 
-/// Names `reviews` by their numbers (`key`: number, when made, id): `CR-7` for one alone with its number, `CR-7.1`,
-/// `CR-7.2`, … in the order they were made for several sharing it.
 pub(crate) fn name_by_number<T>(
     reviews: &mut [T],
     key: impl Fn(&T) -> (u32, atm_common::Instant, ReviewId),

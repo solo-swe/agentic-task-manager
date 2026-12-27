@@ -471,6 +471,28 @@ fn time_waiting_on_you_counts_blocks_on_the_user_and_a_review_waiting_now() {
 }
 
 #[test]
+fn the_slowest_tasks_tied_on_time_come_in_their_ids_order() {
+    let tasks = [
+        done("T-10", 100, 30, "claude:a"),
+        done("T-2", 200, 30, "claude:a"),
+        done("T-1", 300, 30, "claude:a"),
+        done("T-3", 400, 60, "claude:a"),
+    ];
+    let p = project(&json!({}), &tasks, &[]);
+    let slowest = &stats(&p, &StatsQuery::default(), 500)["histogram"]["slowest"];
+    let ids: Vec<&Value> = slowest
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| &t["id"])
+        .collect();
+    assert_eq!(
+        ids,
+        [&json!("T-3"), &json!("T-1"), &json!("T-2"), &json!("T-10")]
+    );
+}
+
+#[test]
 fn the_projects_numbers_people_and_agents_and_the_time_per_task() {
     let mut with_you = done("D-2", 200, 90, "claude:b");
     with_you["with"] = json!("user");

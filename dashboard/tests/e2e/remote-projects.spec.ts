@@ -37,7 +37,9 @@ test.describe('remote projects in the app', () => {
     await expect
       .poll(() =>
         tasksServer.remoteRequests.some((r) =>
-          r.startsWith('box GET api/v2/workspaces/work/projects/atm/tasks?status=todo&sort=ready_first&offset=0'),
+          r.startsWith(
+            'box GET api/v2/workspaces/work/projects/atm/tasks?status=todo&sort=ready_first&fields=card&offset=0',
+          ),
         ),
       )
       .toBe(true);

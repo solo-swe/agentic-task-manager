@@ -391,7 +391,11 @@ pub(super) fn histogram(items: &[&Item]) -> Histogram {
             .collect()
     };
     let mut slowest: Vec<&(&Item, f64)> = timed.iter().collect();
-    slowest.sort_by(|a, b| b.1.total_cmp(&a.1));
+    slowest.sort_by(|a, b| {
+        b.1.total_cmp(&a.1)
+            .then_with(|| a.0.task.number().cmp(&b.0.task.number()))
+            .then_with(|| atm_common::rules::natural_cmp(a.0.id.as_str(), b.0.id.as_str()))
+    });
     #[allow(clippy::cast_precision_loss, reason = "a count of tasks")]
     let average = (!minutes.is_empty()).then(|| minutes.iter().sum::<f64>() / minutes.len() as f64);
     Histogram {

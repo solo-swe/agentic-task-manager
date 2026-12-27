@@ -473,10 +473,6 @@ pub fn timeline(
     timeline_with(project, tasks, window, bucket, now)
 }
 
-/// The same, its tasks from `digest`, which holds every field a timeline reads of them (ATM-1364).
-///
-/// # Errors
-/// As [`timeline`].
 pub(crate) fn timeline_of(
     project: &Project,
     digest: &TaskDigest,
@@ -518,8 +514,6 @@ fn timeline_with(
     ))
 }
 
-/// The outlines of the reviews a timeline of `window` can show: those not decided, which run to now, and those changed
-/// since it starts (a decided review ends at its last change). None for a project whose reviews can't be read.
 fn reviews_overlapping(project: &Project, window: Window) -> Vec<ReviewOutline> {
     let Ok(store) = crate::reviews::store(project) else {
         return Vec::new();

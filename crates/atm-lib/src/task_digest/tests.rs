@@ -205,10 +205,10 @@ fn caught_up_after_a_sprint_is_added_its_tasks_are_read_again_in_it() {
 #[test]
 fn a_search_kept_answers_as_the_store_does_until_the_store_is_written_to() {
     let tasks = [
-        json!({"id": "T-1", "number": 1, "status": "todo", "name": "sidedb pages"}),
+        json!({"id": "T-1", "number": 1, "status": "todo", "name": "ledger pages"}),
         json!({"id": "T-2", "number": 2, "status": "todo", "name": "other"}),
         json!({"id": "IN-1", "number": 1, "status": "created", "collection": "inbox",
-               "name": "sidedb idea"}),
+               "name": "ledger idea"}),
     ];
     let store = MemoryStore::new(
         tasks.into_iter().map(task).collect(),
@@ -219,14 +219,14 @@ fn a_search_kept_answers_as_the_store_does_until_the_store_is_written_to() {
     let runtime = MemoryRuntime::of(store);
     let p = runtime.open("p1");
     let kept = TaskDigests::default();
-    let text = atm_common::search::SearchText::parse("sidedb").unwrap();
+    let text = atm_common::search::SearchText::parse("ledger").unwrap();
     let found = |project: &Project| kept.found("one", &project.data(), &text).unwrap();
     assert_eq!(found(&p), p.data().search(&text).unwrap());
     assert_eq!(found(&p), [tid("T-1")], "the collection's own");
     assert_eq!(found(&p), [tid("T-1")], "asked again, the same");
     let mut dao = p.data().view().task_dao().unwrap();
     dao.create(&task(
-        json!({"id": "T-3", "number": 3, "status": "todo", "name": "sidedb more"}),
+        json!({"id": "T-3", "number": 3, "status": "todo", "name": "ledger more"}),
     ))
     .unwrap();
     drop(dao);

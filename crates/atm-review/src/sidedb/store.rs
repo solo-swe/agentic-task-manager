@@ -73,8 +73,6 @@ fn field_of(items: &[sidedb::Item], field: &str) -> Vec<Scalar> {
         .collect()
 }
 
-/// The review items `asked` keeps and every other sharing a number with one of them, which names them; none when
-/// `asked` keeps none.
 fn sharing_numbers(db: &impl Database, asked: &Query) -> Result<Option<Vec<sidedb::Item>>> {
     let numbers = field_of(&items_where(db, asked)?, "number");
     if numbers.is_empty() {

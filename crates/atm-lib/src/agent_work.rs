@@ -36,10 +36,6 @@ pub fn agent_work(project: &Project) -> Result<AgentWork> {
     agent_work_read(project)
 }
 
-/// The same, from `digest`: the tasks' work and nodes as the digest holds them, in number order (ATM-1364).
-///
-/// # Errors
-/// The vocabulary can't be read.
 pub(crate) fn agent_work_of(project: &Project, digest: &TaskDigest) -> Result<AgentWork> {
     let vocab = &project.data().vocabulary()?;
     let now = project.now();
