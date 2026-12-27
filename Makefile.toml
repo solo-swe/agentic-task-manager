@@ -285,6 +285,20 @@ dependencies = ["build"]
 command = "${PNPM}"
 args = ["--dir", "dashboard", "exec", "playwright", "test", "${@}"]
 
+[tasks.run-cli]
+description = "This checkout's atm, on a fresh build: the dashboard it embeds built first when its sources changed, then `atm` with the arguments given (`cargo make run-cli project status`)"
+clear = true
+dependencies = ["dashboard"]
+command = "cargo"
+args = ["run", "--locked", "--quiet", "-p", "atm-cli", "--bin", "atm", "--", "${@}"]
+
+[tasks.run-app]
+description = "This checkout's atm app, on a fresh build: the dashboard it embeds built first when its sources changed (docs/guides/tauri.md; `cargo tauri dev` follows the dashboard's sources as they change)"
+clear = true
+dependencies = ["dashboard"]
+command = "cargo"
+args = ["run", "--locked", "-p", "atm-app", "--", "${@}"]
+
 [tasks.e2e-visual]
 description = "The dashboard's screenshots against their Linux baselines, in the pinned Playwright container (needs Docker); the release task regenerates them with `pnpm run test:e2e:visual:update`. Not part of `ci`: CI runs them in their own step"
 clear = true

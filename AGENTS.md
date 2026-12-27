@@ -140,7 +140,10 @@ script alone doesn't; the pnpm script each runs is named after it, for what it d
 - `cargo make integration-cli [<file>.test.mjs …]` — atm's test suite, on a fresh build (see below)
 - `cargo make playwright <playwright test's arguments>` — chosen e2e specs on a fresh build
   (`cargo make playwright kanban --project=svelte`)
-- **Run the suites through these targets, never their scripts directly** (ATM-1370): each builds what changed first
+- `cargo make run-cli <atm's arguments>` and `cargo make run-app` — this checkout's atm and app, the dashboard they
+  embed built first when its sources changed (`cargo make run-cli task list --json`)
+- **Run the suites, atm and the app through these targets, never their scripts or `cargo run` directly** (ATM-1370):
+  each builds what changed first
   (the dashboard only when one of its sources is newer than the built page, then `cargo build`), so a test never
   runs an atm older than the code. Run twice, the second builds nothing
 - `pnpm run branding` — regenerate `branding/` (the logo for the README and GitHub) from `src/assets/atm-logo.svg`

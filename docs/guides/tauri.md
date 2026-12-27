@@ -114,15 +114,16 @@ Written in American English, its menus, messages, names and comments alike (ATM-
   URL only for http), which is why the frames are CompMD's: their policies name their scheme.
 - **Nothing CompMD does fails silently:** `CompMd.svelte` shows a note when CompMD can't load or a component draws
   nothing, and logs the cause; keep both when changing it.
-- **Check the app in a window, both ways:** `cargo tauri dev` (the CLI's server) and `cargo run -p atm-app`
-  (`tauri://localhost`, as the bundle), before a task that changes the window is done.
+- **Check the app in a window, both ways:** `cargo tauri dev` (the CLI's server) and `cargo make run-app`
+  (`cargo run -p atm-app` with the dashboard built first when its sources changed: `tauri://localhost`, as the
+  bundle), before a task that changes the window is done.
 - **`cargo tauri dev` follows the dashboard's sources:** it starts `pnpm run watch:page` (`beforeDevCommand`,
   `dashboard/build/watch-page.ts`), which builds the page again a few seconds after a change in `dashboard/src/`, the
   schemas or `docs/help.md`; the CLI's server serves `dashboard/dist/` and reloads the window when the page is
   written. The reload is at the page's current route (`/projects/<id>/board`), which the server answers with
   `index.html`, so `watch:page` also writes the page there; a build removes it, so the bundle never embeds it. No
   restart for a page change; a Rust change, or CompMD's runtime (`cargo make dashboard`, embedded by `build.rs`), still
-  needs one. `cargo run -p atm-app` shows the page as it was last built. (The command finds the
+  needs one. `cargo make run-app` shows the page as its sources are, built once at the start. (The command finds the
   dashboard with `git rev-parse`, in `sh`: on Windows, run `pnpm run watch:page` in `dashboard/` yourself.)
 
 ## Platform features
