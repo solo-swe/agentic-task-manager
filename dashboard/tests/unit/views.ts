@@ -1,4 +1,12 @@
-import type { DerivedFacts, SprintTally, SprintView, TaskTallies, TaskTally } from '$generated/api';
+import type {
+  DerivedFacts,
+  Release as StoredRelease,
+  Sprint as StoredSprint,
+  SprintTally,
+  SprintView,
+  TaskTallies,
+  TaskTally,
+} from '$generated/api';
 import { filterValues, type FilterGroup } from '../../src/lib/filters';
 import { NO_SPRINTS, type Sprint, type SprintModel } from '../../src/lib/sprints';
 import type { Task, TasksFile } from '../../src/lib/types';
@@ -6,6 +14,17 @@ import { DEFAULT_VOCABULARY, taskKind, type Vocabulary } from '../../src/lib/voc
 import progress from '../fixtures/progress.json';
 
 const FIGURES = { done: 0, total: 0, percent: 100, added: 0, carried: 0, review_pending: 0 };
+
+/** A fixture's project settings as its file writes them: the project's, with its sprints and releases */
+export type FixtureMeta = NonNullable<TasksFile['meta']> & {
+  sprints?: Partial<StoredSprint>[];
+  releases?: Partial<StoredRelease>[];
+};
+
+/** A fixture's task file */
+export interface FixtureFile extends Omit<TasksFile, 'meta'> {
+  meta?: FixtureMeta;
+}
 
 /** A sprint as atm serves it, with the figures the test gives (the rest zero) */
 export const sprint = (fields: Partial<SprintView> & Pick<SprintView, 'id'>): Sprint => ({
@@ -21,7 +40,7 @@ export const sprint = (fields: Partial<SprintView> & Pick<SprintView, 'id'>): Sp
  * names, every figure) are atm-lib's tests; these only give the views something to group by.
  */
 export function sprintModel(
-  meta: TasksFile['meta'],
+  meta: FixtureMeta | undefined,
   tasks: readonly Task[],
   vocab: Vocabulary = DEFAULT_VOCABULARY,
 ): SprintModel {

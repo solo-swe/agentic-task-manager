@@ -6,7 +6,7 @@ import type { Release } from '../../src/lib/releases';
 import type { SprintModel } from '../../src/lib/sprints';
 import type { Task, TasksFile } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY, type Vocabulary } from '../../src/lib/vocab';
-import { sprintModel, tallyOf, withKinds, withLinks } from './views';
+import { sprintModel, tallyOf, withKinds, withLinks, type FixtureFile } from './views';
 
 /** What atm serves beside the tasks, as a test gives it */
 export interface TaskFileExtras {
@@ -40,7 +40,7 @@ export function fixtureTask(id: string): Task {
  * test's to give (`fixtureTasks`, `fixtureTask`). `archive` stands for the project's archive, counted in the tally.
  */
 export function loadIntoDashboard(
-  data: TasksFile,
+  data: FixtureFile,
   archive?: TasksFile,
   vocab: Vocabulary = DEFAULT_VOCABULARY,
   served: TaskFileExtras = {},

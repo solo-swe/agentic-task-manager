@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { Project } from '$generated/api';
 import type { Task } from '../../src/lib/types';
 import { velocity } from '../../src/lib/velocity';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
-import { sprintModel, withKinds } from './views';
+import { sprintModel, withKinds, type FixtureMeta } from './views';
 
 const vocab = DEFAULT_VOCABULARY;
 const task = (id: string, sprint: string, status: string) =>
   withKinds([{ id, sprint, status, type: 'feature' } as Task])[0];
 
 describe('velocity (T-323)', () => {
-  const meta: Project = {
+  const meta: FixtureMeta = {
     sprints: [
       {
         id: 'A',

@@ -3,12 +3,12 @@ import type { Sprint, SprintState } from '$generated/api';
 import { ACTIVE, BACKLOG } from '../../src/lib/filters';
 import { lastClosed, scopeOf } from '../../src/lib/scope';
 import { NO_SPRINTS } from '../../src/lib/sprints';
-import type { Task, TasksFile } from '../../src/lib/types';
+import type { Task } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
-import { sprintModel, withKinds } from './views';
+import { sprintModel, withKinds, type FixtureFile } from './views';
 import sprintsFile from '../fixtures/sprints.json';
 
-const file = sprintsFile as TasksFile;
+const file = sprintsFile as FixtureFile;
 const tasks = withKinds(file.tasks as Task[]);
 const vocab = DEFAULT_VOCABULARY;
 const model = sprintModel(file.meta, tasks, vocab);

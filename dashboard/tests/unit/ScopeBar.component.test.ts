@@ -8,6 +8,7 @@ import type { Sprint as StoredSprint } from '$generated/api';
 import type { Task, TasksFile } from '../../src/lib/types';
 import sprintsFile from '../fixtures/sprints.json';
 import { loadIntoDashboard, settled } from './components.helpers';
+import type { FixtureFile } from './views';
 import { matchingOf } from '../../src/lib/tally';
 
 vi.mock('../../src/lib/tally', async (actual) => ({
@@ -16,10 +17,10 @@ vi.mock('../../src/lib/tally', async (actual) => ({
 }));
 
 const NOW = Date.parse('2026-04-09T12:00:00Z');
-const file = sprintsFile as TasksFile;
+const file = sprintsFile as FixtureFile;
 
 function load(edit: (t: Task) => Partial<Task> = () => ({}), meta = file.meta) {
-  loadIntoDashboard({ meta, tasks: (file.tasks as Task[]).map((t) => ({ ...t, ...edit(t) })) } as TasksFile);
+  loadIntoDashboard({ meta, tasks: (file.tasks as Task[]).map((t) => ({ ...t, ...edit(t) })) });
   dashboard.loadedAt = NOW;
   dashboard.tab = 'kanban';
 }

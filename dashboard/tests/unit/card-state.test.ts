@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { taskCardState, type CardContext } from '../../src/lib/card-state';
 import type { Claim } from '../../src/lib/claims';
 import { phaseColor } from '../../src/lib/theme';
-import type { Project } from '$generated/api';
 import type { Task } from '../../src/lib/types';
-import { sprintModel, viewed, withKinds } from './views';
+import { sprintModel, viewed, withKinds, type FixtureMeta } from './views';
 
 const NOW = Date.parse('2026-05-01T12:00:00Z');
-const meta: Project = {
+const meta: FixtureMeta = {
   sprints: [
     { id: 'S1', state: 'closed' },
     { id: 'S2', state: 'active' },

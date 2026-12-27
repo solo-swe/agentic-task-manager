@@ -22,10 +22,12 @@ fn a_subscription_says_when_a_watched_folder_changes_and_ends_with_unsubscribe()
     let id = state
         .watch("main", |c| workspace.subscribe(c), channel, message)
         .expect("watching");
-    std::thread::sleep(Duration::from_millis(200));
-    std::fs::write(dir.join("workspaces").join("default.conf"), "").expect("a change");
-    let body = received
-        .recv_timeout(Duration::from_secs(10))
+    let changed = dir.join("workspaces").join("default.conf");
+    let body = (0..20)
+        .find_map(|round| {
+            std::fs::write(&changed, format!("{round}")).expect("a change");
+            received.recv_timeout(Duration::from_millis(500)).ok()
+        })
         .expect("told of the change");
     let tauri::ipc::InvokeResponseBody::Json(text) = body else {
         panic!("a JSON message");

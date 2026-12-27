@@ -18,9 +18,9 @@ import {
 import type { Component } from '../../src/lib/components';
 import { NO_SPRINTS, type SprintModel } from '../../src/lib/sprints';
 import type { OfferedValues } from '../../src/lib/tally';
-import type { Task, TasksFile } from '../../src/lib/types';
+import type { Task } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY, type Vocabulary } from '../../src/lib/vocab';
-import { sprintModel, vocabulary, withKinds, withLinks } from './views';
+import { sprintModel, vocabulary, withKinds, withLinks, type FixtureFile } from './views';
 import standardFile from '../fixtures/standard.json';
 import edgeFile from '../fixtures/edge-cases.json';
 import sprintsFile from '../fixtures/sprints.json';
@@ -181,7 +181,7 @@ describe('filterOptions', () => {
 });
 
 describe('sprints, releases and components (SR-7.1)', () => {
-  const file = sprintsFile as TasksFile;
+  const file = sprintsFile as FixtureFile;
   const tasks = withLinks(withKinds(file.tasks as Task[]), file.meta);
   const m = sprintModel(file.meta, tasks, DEFAULT_VOCABULARY);
   const withComponents = tasks.map((t, i) => (i < 2 ? { ...t, components: ['api', 'ui'] } : t));

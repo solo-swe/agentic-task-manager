@@ -12,18 +12,27 @@ fn notes(repo: &InMemoryRepository) -> <InMemoryRepository as Repository>::Datab
     repo.create_with("notes").schema(&schema).build().unwrap()
 }
 
-fn add_note(db: &impl Database) {
-    import(
-        db,
-        &[ImportLine {
-            target: LineTarget::Create("note"),
-            ops: vec![ItemOp::Set {
-                field: "n".into(),
-                value: sidedb::Scalar::Int(1),
-            }],
+fn note_line() -> ImportLine {
+    ImportLine {
+        target: LineTarget::Create("note"),
+        ops: vec![ItemOp::Set {
+            field: "n".into(),
+            value: sidedb::Scalar::Int(1),
         }],
-    )
-    .unwrap();
+    }
+}
+
+fn add_note(db: &impl Database) {
+    import(db, &[note_line()]).unwrap();
+}
+
+fn add_note_while_polled(db: &impl Database) {
+    let mut tries = 0;
+    while let Err(refusal) = import(db, &[note_line()]) {
+        tries += 1;
+        assert!(tries < 100, "{refusal:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 fn told() -> (OnChange, Receiver<()>) {
@@ -84,12 +93,12 @@ fn a_subscription_is_told_of_each_change_after_its_start_until_it_is_dropped() {
         received.recv_timeout(Duration::from_millis(300)).is_err(),
         "not of the change before its start"
     );
-    add_note(&db);
+    add_note_while_polled(&db);
     received
         .recv_timeout(Duration::from_secs(10))
         .expect("told of the change");
     drop(subscription);
-    add_note(&db);
+    add_note_while_polled(&db);
     let stopped = loop {
         match received.recv_timeout(Duration::from_secs(10)) {
             Ok(()) => {}
