@@ -21,6 +21,7 @@
     lines,
     parts,
     marked,
+    threaded,
     imageUrl,
     readText,
     onopen,
@@ -43,6 +44,8 @@
     lines: number;
     parts?: readonly PagePart[] | null;
     marked?: (from: number, to: number) => boolean;
+    /** Whether a row's lines start a thread, whose mark is beside them: its + only once picked, by its number */
+    threaded?: (from: number, to: number) => boolean;
     imageUrl?: (path: string) => string | null;
     readText?: (path: string) => Promise<string | null>;
     onopen?: (ref: DocumentRef) => void;
@@ -180,7 +183,7 @@
         >
           <!-- A row of several lines (a paragraph's, on one visual line) by its first: the range is the + 's to say -->
           {row.from}
-          {#if onpress && row.drawn && (hover === row.from || isHeld(row))}
+          {#if onpress && row.drawn && (isHeld(row) || (hover === row.from && !threaded?.(row.from, row.to)))}
             <LinePlus
               line={row.from === row.to ? row.from : `${row.from}–${row.to}`}
               held={isHeld(row)}

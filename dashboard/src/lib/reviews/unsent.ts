@@ -7,6 +7,9 @@ export interface UnsentDraft {
 
 const kept = new Map<string, UnsentDraft>();
 
+/** The key of the box a new thread is written in, in the threads (ATM-1375): one at a time */
+export const NEW_THREAD = 'new-thread';
+
 /** What is kept for `key`, if anything */
 export function unsent(key: string): UnsentDraft | undefined {
   return kept.get(key);

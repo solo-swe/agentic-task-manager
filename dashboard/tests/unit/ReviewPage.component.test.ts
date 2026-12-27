@@ -735,19 +735,46 @@ describe('ReviewPage: Diffs', () => {
     expect(onround).toHaveBeenCalledWith(1, null);
   });
 
-  it('a comment written on a file’s lines goes to the page with the file', async () => {
+  it('a comment on a file’s lines is written in the threads (ATM-1375), at its place among them, and goes to the page with the file', async () => {
     const { container, oncomment } = await diffs();
     await vi.waitFor(() => expect(card(container, 'src/a.rs').querySelector('[aria-label="Line 2"]')).not.toBeNull());
     const two = [...card(container, 'src/a.rs').querySelectorAll('.diff-new [aria-label="Line 2"]')][0];
     await fireEvent.mouseDown(two, { button: 0 });
     await fireEvent.mouseUp(window);
-    await fireEvent.input(screen.getByRole('textbox', { name: 'Comment on line 2' }), { target: { value: 'Why?' } });
-    await fireEvent.click(within(card(container, 'src/a.rs')).getByRole('button', { name: 'Comment' }));
+    expect(card(container, 'src/a.rs').querySelector('.diff-composer')).toBeNull();
+    const threads = container.querySelector('#review-threads') as HTMLElement;
+    const box = await within(threads).findByRole('textbox', { name: 'Comment on src/a.rs · Line 2' });
+    await fireEvent.input(box, { target: { value: 'Why?' } });
+    await fireEvent.click(
+      within(threads.querySelector('.new-thread') as HTMLElement).getByRole('button', { name: 'Comment' }),
+    );
     expect(oncomment).toHaveBeenCalledWith({
       path: 'src/a.rs',
       picked: { side: 'new', lines: [2, 2], quote: 'TWO' },
       body: 'Why?',
     });
+    await vi.waitFor(() => expect(threads.querySelector('.new-thread')).toBeNull());
+    expect(card(container, 'src/a.rs').querySelector('.diff-line.picked')).toBeNull();
+  });
+
+  it('a new thread is canceled by Escape, its lines let go; picking others moves it there, its text kept (ATM-1375)', async () => {
+    const { container } = await diffs();
+    await vi.waitFor(() => expect(card(container, 'src/a.rs').querySelector('[aria-label="Line 2"]')).not.toBeNull());
+    const line = (n: number) =>
+      [...card(container, 'src/a.rs').querySelectorAll(`.diff-new [aria-label="Line ${n}"]`)][0];
+    await fireEvent.mouseDown(line(2), { button: 0 });
+    await fireEvent.mouseUp(window);
+    const threads = container.querySelector('#review-threads') as HTMLElement;
+    await fireEvent.input(await within(threads).findByRole('textbox', { name: 'Comment on src/a.rs · Line 2' }), {
+      target: { value: 'Half' },
+    });
+    await fireEvent.mouseDown(line(1), { button: 0 });
+    await fireEvent.mouseUp(window);
+    const moved = await within(threads).findByRole('textbox', { name: 'Comment on src/a.rs · Line 1' });
+    expect((moved as HTMLTextAreaElement).value).toBe('Half');
+    await fireEvent.keyDown(moved, { key: 'Escape' });
+    await vi.waitFor(() => expect(threads.querySelector('.new-thread')).toBeNull());
+    expect(card(container, 'src/a.rs').querySelector('.diff-line.picked')).toBeNull();
   });
 
   it('keys: ] and [ go to the next and previous file, none past either end; v marks the file at the top viewed', async () => {
@@ -875,7 +902,7 @@ describe('ReviewPage: the threads’ comments', () => {
       'Open 3',
       'Resolved 1',
     ]);
-    expect(listed()).toEqual(['t1', 't2', 't3']);
+    expect(listed()).toEqual(['t1', 't3', 't2']);
     expect(container.querySelectorAll('[data-chain="t4"]')).toHaveLength(1);
     expect(inConversation()).toEqual(['t4']);
     await fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
@@ -910,13 +937,13 @@ describe('ReviewPage: the threads’ comments', () => {
       [...container.querySelectorAll('#review-threads .chain')].map(
         (c) => `${c.getAttribute('data-chain')}:${c.querySelector('.chain-gist')?.getAttribute('aria-expanded')}`,
       );
-    expect(expanded()).toEqual(['t4:true', 't1:true', 't2:false', 't3:true']);
+    expect(expanded()).toEqual(['t4:true', 't1:true', 't3:true', 't2:false']);
     await fireEvent.click(screen.getByRole('button', { name: 'Collapse all threads' }));
-    expect(expanded()).toEqual(['t4:false', 't1:false', 't2:false', 't3:false']);
+    expect(expanded()).toEqual(['t4:false', 't1:false', 't3:false', 't2:false']);
     await fireEvent.click(screen.getByRole('button', { name: 'Expand all threads' }));
-    expect(expanded()).toEqual(['t4:true', 't1:true', 't2:true', 't3:true']);
+    expect(expanded()).toEqual(['t4:true', 't1:true', 't3:true', 't2:true']);
     await fireEvent.click(container.querySelector('#review-threads [data-chain="t1"] .chain-gist') as HTMLElement);
-    expect(expanded()).toEqual(['t4:true', 't1:false', 't2:true', 't3:true']);
+    expect(expanded()).toEqual(['t4:true', 't1:false', 't3:true', 't2:true']);
   });
 
   it('resolving, reopening and replying are the page’s', async () => {

@@ -29,6 +29,7 @@
     whole = false,
     chains = [],
     chainBox,
+    threadMark,
     composer,
     imageUrl,
     readText,
@@ -37,6 +38,7 @@
     whole?: boolean;
     chains?: readonly Chain[];
     chainBox?: Snippet<[Chain]>;
+    threadMark?: Snippet<[Chain]>;
     composer?: Snippet;
     doc: ProjectDocument;
     side: Side;
@@ -229,7 +231,26 @@
     });
   });
   const marginHeight = $derived(balloons.length ? Math.max(...balloons.map((b) => b.top + (heights[b.id] ?? 64))) : 0);
-  const hasMargin = $derived(chains.length > 0 || (!!picking && !!composer));
+  const hasMargin = $derived((!!chainBox && chains.length > 0) || (!!picking && !!composer));
+  const threadMarks = $derived.by(() => {
+    if (!threadMark) return [];
+    const starts = chains
+      .flatMap((c) => (c.anchor.lines ? [c.anchor.lines[0]] : []))
+      .filter((line, i, all) => all.indexOf(line) === i);
+    return starts.flatMap((line) => {
+      const rects = drawn.filter((l) => l.line === line).flatMap((l) => l.rects);
+      if (!rects.length) return [];
+      const first = rects.reduce((a, r) => (r.y < a.y ? r : a));
+      return [
+        {
+          line,
+          chains: chains.filter((c) => c.anchor.lines?.[0] === line),
+          x: Math.min(...rects.filter((r) => r.y < first.y + 2).map((r) => r.x)),
+          y: first.y,
+        },
+      ];
+    });
+  });
 
   const scale = $derived(zoom / 100);
   let natural = $state({ width: 0, height: 0 });
@@ -280,6 +301,9 @@
           lines={doc.lines}
           {parts}
           marked={rowMarked}
+          threaded={threadMark
+            ? (from, to) => chains.some((c) => !!c.anchor.lines && c.anchor.lines[0] >= from && c.anchor.lines[0] <= to)
+            : undefined}
           onplaced={placedOn}
           onunfold={unfold}
           onpress={onpick ? press : undefined}
@@ -297,6 +321,11 @@
                 style:width="{mark.rect.width + 8}px"
                 style:height="{mark.rect.height}px"
               ></div>
+            {/each}
+            {#each threadMarks as m (m.line)}
+              <div class="doc-thread-mark" style:left="{m.x}px" style:top="{m.y}px">
+                {#each m.chains as chain (chain.id)}{@render threadMark?.(chain)}{/each}
+              </div>
             {/each}
           {/snippet}
         </DocumentPage>
@@ -435,6 +464,15 @@
   .doc-callouts polyline.writing {
     stroke: var(--accent);
     stroke-dasharray: none;
+  }
+  /* A thread's mark (ATM-1375), in the page's own margin left of its text's first line: no room taken beside the page */
+  .doc-thread-mark {
+    position: absolute;
+    z-index: 2;
+    display: flex;
+    gap: var(--space-1);
+    translate: calc(-100% - var(--space-5)) 0;
+    font-family: var(--font-sans);
   }
   .diff-block-mark {
     position: absolute;

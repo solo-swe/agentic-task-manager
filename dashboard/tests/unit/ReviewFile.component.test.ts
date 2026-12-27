@@ -254,9 +254,17 @@ describe('ReviewFile: a submodule’s move (ATM-583)', () => {
     const { container } = show({ file: moved('1111111aaaa', '2222222bbbb'), chains: [chain], onthread, you: 'Me' });
     expect(container.querySelector('.review-submodule .chain')).toBeNull();
     await fireEvent.click(
-      screen.getByRole('button', { name: 'Thread by Ana, 1 comment, waits on you: open it in the threads' }),
+      screen.getByRole('button', { name: 'Thread by Ana, 1 comment, waits on you: show it in the threads' }),
     );
     expect(onthread).toHaveBeenCalledWith(chain);
+  });
+
+  it('where threads are started in the sidebar (ATM-1375), Comment on this submodule starts one there on the whole file, no box here', async () => {
+    const onstart = vi.fn();
+    show({ file: moved('1111111aaaa', '2222222bbbb'), onthread: vi.fn(), onstart });
+    await fireEvent.click(screen.getByText('Comment on this submodule'));
+    expect(onstart).toHaveBeenCalledWith(null);
+    expect(screen.queryByLabelText('Comment on lib')).toBeNull();
   });
 
   it('a comment refused stays, saying why; Cancel and Escape close the box', async () => {

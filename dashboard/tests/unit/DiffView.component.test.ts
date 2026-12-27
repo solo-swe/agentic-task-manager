@@ -609,7 +609,7 @@ describe('DiffView: chains and keys', () => {
     expect(marked()).toEqual([]);
   });
 
-  it('where the threads are read elsewhere (ATM-1137), each is a mark after its last line: hovered it marks its lines, clicked it opens the thread there and keeps them marked', async () => {
+  it('where the threads are read elsewhere (ATM-1137, ATM-1375), each is a small mark beside its first line’s number, its lines tinted: hovered it marks its lines, clicked it opens the thread there and keeps them marked', async () => {
     const onthread = vi.fn();
     const t1 = chain('t1', 'new', [7, 9], 'Three lines.');
     const { container } = show({
@@ -620,10 +620,17 @@ describe('DiffView: chains and keys', () => {
     await numbers();
     const marked = () => [...container.querySelectorAll('.diff-line.commented .diff-number')].map((n) => n.textContent);
     expect(container.querySelector('.chain')).toBeNull();
+    expect(container.querySelector('.thread-mark-row')).toBeNull();
     const mark = container.querySelector('.thread-mark[data-chain="t1"]') as HTMLElement;
-    expect(mark.closest('.thread-mark-row')?.previousElementSibling).toHaveClass('diff-run');
-    expect(mark.textContent?.replace(/\s+/g, ' ').trim()).toBe('1 Hakan Serce Waits on you');
-    expect(container.querySelector('.diff-elsewhere .thread-mark[data-chain="t2"]')).toHaveAttribute('data-resolved');
+    expect(mark.closest('.diff-line')?.querySelector('.diff-number')?.textContent).toBe('7');
+    expect(mark.textContent?.trim()).toBe('1');
+    expect(mark).toHaveAccessibleName('Thread by Hakan Serce, 1 comment, waits on you: show it in the threads');
+    expect(container.querySelectorAll('.thread-mark[data-chain="t1"]')).toHaveLength(1);
+    expect(container.querySelector('.diff-tint.anchored')).not.toBeNull();
+    const folded = container.querySelector('.thread-mark[data-chain="t2"]') as HTMLElement;
+    expect(folded).toHaveAttribute('data-resolved');
+    expect(folded.closest('.diff-old .diff-line')?.querySelector('.diff-number')?.textContent).toBe('1');
+    expect(container.querySelector('.diff-elsewhere')).toBeNull();
     await fireEvent.mouseEnter(mark);
     expect(marked()).toEqual(['7', '8', '9']);
     await fireEvent.mouseLeave(mark);
@@ -631,6 +638,26 @@ describe('DiffView: chains and keys', () => {
     await fireEvent.click(mark);
     expect(onthread).toHaveBeenCalledWith(t1);
     expect(marked()).toEqual(['7', '8', '9']);
+  });
+
+  it('where the threads are read elsewhere (ATM-1375), picked lines start a thread there: no box in the diff, the lines held until it ends', async () => {
+    const onstart = vi.fn();
+    const { container, rerender } = show({ onthread: vi.fn(), onstart });
+    await numbers();
+    const held = () => [...container.querySelectorAll('.diff-line.picked .diff-number')].map((n) => n.textContent);
+    await fireEvent.mouseDown(lineOn(container, 'new', 7), { button: 0 });
+    await fireEvent.mouseUp(window);
+    await fireEvent.mouseDown(lineOn(container, 'new', 8), { button: 0, shiftKey: true });
+    await fireEvent.mouseUp(window);
+    expect(container.querySelector('.diff-composer')).toBeNull();
+    expect(composer()).toBeNull();
+    expect(onstart).toHaveBeenLastCalledWith({ side: 'new', lines: [7, 8], quote: expect.any(String) });
+    const calls = onstart.mock.calls.length;
+    await rerender({ starting: { side: 'new', lines: [7, 8], quote: 'q' } });
+    expect(onstart).toHaveBeenCalledTimes(calls);
+    expect(held()).toEqual(['7', '8']);
+    await rerender({ starting: null });
+    expect(held()).toEqual([]);
   });
 
   it('a comment on a line inside another chain’s lines opens right under that line; both chains show, each on its own', async () => {

@@ -418,6 +418,37 @@ export function filterChains<C extends Chain>(chains: C[], filter: ChainFilter):
   return filter === 'all' ? chains : chains.filter(filter === 'open' ? isOpen : isResolved);
 }
 
+/** A place in the review's files: a file and the first line there (none for the file as a whole) */
+export interface FilePlace {
+  path: string;
+  line: number | null;
+}
+
+const placeOf = (c: PlacedChain): FilePlace => ({
+  path: c.anchor.path ?? '',
+  line: (c.placed ?? c.drifted?.lines ?? c.anchor.lines)?.[0] ?? null,
+});
+
+function comparePlaces(a: FilePlace, b: FilePlace, files: readonly string[]): number {
+  const at = (path: string) => {
+    const i = files.indexOf(path);
+    return i < 0 ? files.length : i;
+  };
+  return at(a.path) - at(b.path) || (a.line ?? 0) - (b.line ?? 0);
+}
+
+/** The chains in the documents' order (ATM-1375): by file, in `files`' order (the tree's), then by line, a chain on a
+ * file as a whole first; chains at one place keep their order */
+export function inDocumentOrder<C extends PlacedChain>(chains: readonly C[], files: readonly string[]): C[] {
+  return [...chains].sort((a, b) => comparePlaces(placeOf(a), placeOf(b), files));
+}
+
+/** Where a new thread at `place` goes among `chains`, which are in the documents' order: after those at or before it */
+export function placeAmong(chains: readonly PlacedChain[], place: FilePlace, files: readonly string[]): number {
+  const after = chains.findIndex((c) => comparePlaces(placeOf(c), place, files) > 0);
+  return after < 0 ? chains.length : after;
+}
+
 /** A review's page's title, the window's and the tab's: the project's short name, the review's reference, its title */
 export function reviewTitle(project: string | null | undefined, reference: string, title: string): string {
   return [project, reference].filter(Boolean).join(' ') + (title ? `: ${title}` : '');

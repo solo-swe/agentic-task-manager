@@ -58,9 +58,13 @@
     onprevfile,
     annotate,
     onthread,
+    onstart,
+    starting = null,
     you = '',
   }: {
     onthread?: (chain: Chain) => void;
+    onstart?: (picked: LineSelection) => void;
+    starting?: LineSelection | null;
     you?: string;
     annotate?: FileAnnotator;
     path: string;
@@ -320,6 +324,62 @@
   let renderedPick = $state<LineSelection | null>(null);
   const composing = $derived(shownView === 'rendered' ? renderedPick : dragging ? null : pickedLines);
 
+  const sameLines = (a: LineSelection | null, b: LineSelection | null) =>
+    a?.side === b?.side && a?.lines[0] === b?.lines[0] && a?.lines[1] === b?.lines[1];
+  let startedAt: LineSelection | null = null;
+  $effect(() => {
+    const at = composing;
+    if (!onstart || !at) return;
+    untrack(() => {
+      if (sameLines(at, startedAt)) return;
+      startedAt = at;
+      onstart(at);
+    });
+  });
+  let wasStarting = untrack(() => starting);
+  $effect(() => {
+    const now = starting;
+    untrack(() => {
+      const ended = wasStarting !== null && now === null;
+      wasStarting = now;
+      if (!ended || !onstart) return;
+      picked = null;
+      renderedPick = null;
+      startedAt = null;
+    });
+  });
+
+  $effect.pre(() => {
+    if (!onthread) return;
+    const shown = blocks;
+    const folds = chains.flatMap((c) => {
+      if (!c.anchor.lines) return [];
+      const at = { side: c.anchor.side, lines: c.anchor.lines, quote: '' };
+      const fold = rowsOf(shown, at) === 'folded' ? foldOver(shown, at) : null;
+      return fold ? [foldKey(fold)] : [];
+    });
+    untrack(() => {
+      const more = folds.filter((k) => !expanded.has(k));
+      if (more.length) expanded = new Set([...expanded, ...more]);
+    });
+  });
+
+  function threadsIn(rows: (SplitRow | UnifiedRow)[], s: Side | 'both') {
+    const onLines: number[] = [];
+    const at: Record<number, Chain[]> = {};
+    for (const c of chains) {
+      if (!c.anchor.lines || (s !== 'both' && s !== c.anchor.side)) continue;
+      const [from, to] = c.anchor.lines;
+      rows.forEach((r, i) => {
+        const n = c.anchor.side === 'old' ? r.old : r.new;
+        if (n === null || n < from || n > to) return;
+        onLines.push(i);
+        if (n === from) at[i] = [...(at[i] ?? []), c];
+      });
+    }
+    return { anchored: new Set(onLines), starts: new Set(Object.keys(at).map(Number)), at };
+  }
+
   function cancel() {
     forgetUnsent(`comment:${path}`);
     picked = null;
@@ -447,6 +507,23 @@
   {/if}
 {/snippet}
 
+{#snippet marksOf(list: Chain[])}
+  {#each list as chain (chain.id)}
+    <ThreadMark
+      {chain}
+      {you}
+      selected={selectedId === chain.id}
+      onopen={() => {
+        kept = chain.id;
+        onthread?.(chain);
+      }}
+      onselect={(on) => select(chain.id, on, false)}
+    />
+  {/each}
+{/snippet}
+
+{#snippet renderedMark(chain: Chain)}{@render marksOf([chain])}{/snippet}
+
 {#snippet renderedComposer()}
   {#if renderedPick}{@render composer(renderedPick)}{/if}
 {/snippet}
@@ -548,8 +625,13 @@
             {#each ['old', 'new'] as const as s (s)}
               {@const run = `${b}-${segment.first}`}
               {@const sideLines = splitSide(segment.rows as SplitRow[], s)}
+              {@const threads = onthread ? threadsIn(segment.rows, s) : null}
+              {#snippet sideMarks(i: number)}{@render marksOf(threads?.at[i] ?? [])}{/snippet}
               <div class="diff-column diff-{s}">
                 <DiffCode
+                  anchored={threads?.anchored}
+                  threadsAt={threads?.starts}
+                  threadMarks={threads ? sideMarks : undefined}
                   lines={sideLines}
                   others={otherLines(sideLines, ours)}
                   {language}
@@ -569,8 +651,13 @@
             {/each}
           {:else}
             {@const allLines = unifiedLines(segment.rows as UnifiedRow[])}
+            {@const threads = onthread ? threadsIn(segment.rows, 'both') : null}
+            {#snippet allMarks(i: number)}{@render marksOf(threads?.at[i] ?? [])}{/snippet}
             <div class="diff-column">
               <DiffCode
+                anchored={threads?.anchored}
+                threadsAt={threads?.starts}
+                threadMarks={threads ? allMarks : undefined}
                 lines={allLines}
                 others={layout === 'final' ? undefined : otherLines(allLines, ours)}
                 {language}
@@ -587,10 +674,12 @@
             </div>
           {/if}
         </div>
-        {#if composing && picked && picked.block === b && picked.to >= segment.first && picked.to < segment.first + segment.rows.length && oncomment}
-          {@render composer(composing)}
+        {#if !onthread}
+          {#if composing && picked && picked.block === b && picked.to >= segment.first && picked.to < segment.first + segment.rows.length && oncomment}
+            {@render composer(composing)}
+          {/if}
+          {#each segment.chains as chain (chain.id)}{@render chainBox(chain)}{/each}
         {/if}
-        {#each segment.chains as chain (chain.id)}{@render chainBox(chain)}{/each}
       {/if}
     {/each}
     {#if limit < items.total}
@@ -617,8 +706,9 @@
             {zoom}
             whole={mode === 'final'}
             chains={chains.filter((c) => c.anchor.side === s && c.anchor.lines)}
-            {chainBox}
-            composer={renderedPick?.side === s && oncomment ? renderedComposer : undefined}
+            chainBox={onthread ? undefined : chainBox}
+            threadMark={onthread ? renderedMark : undefined}
+            composer={renderedPick?.side === s && oncomment && !onthread ? renderedComposer : undefined}
             label={layout === 'final'
               ? 'After the change'
               : oneSide === 'added'
@@ -642,7 +732,7 @@
     </div>
   {/if}
 
-  {#if loaded && !problem && elsewhere.length}
+  {#if loaded && !problem && elsewhere.length && !onthread}
     <div class="diff-elsewhere">
       {#each elsewhere as chain (chain.id)}{@render chainBox(chain)}{/each}
     </div>

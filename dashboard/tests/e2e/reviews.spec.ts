@@ -2120,7 +2120,7 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(page.locator('.diff-view[data-mode="unified"]')).toHaveCount(3);
     await expect(view.locator('.diff-run').first().locator('.diff-column')).toHaveCount(1);
     await expect(view.locator('.compmd:not([data-compmd="ready"])')).toHaveCount(0);
-    const fold = view.getByRole('button', { name: /Show \d+ unchanged lines/ }).nth(1);
+    const fold = view.getByRole('button', { name: /Show \d+ unchanged lines/ }).last();
     const shownBefore = await view.locator('.diff-line').count();
     await fold.click();
     await expect.poll(() => view.locator('.diff-line').count()).toBeGreaterThan(shownBefore);
@@ -2215,7 +2215,7 @@ test.describe('the diff viewer on a review’s page', () => {
     for (const marked of ['.diff-removed', '.diff-added', '.diff-changed'])
       await expect(view.locator(`.diff-line${marked}`), marked).toHaveCount(0);
     await expect(view.locator('.diff-code.both')).toHaveCount(0);
-    await expect(view.locator('.diff-run + .thread-mark-row [data-chain="t1"]').first()).toBeVisible();
+    await expect(view.locator('.diff-line .thread-mark[data-chain="t1"]').first()).toBeVisible();
     await expect(view.locator('.diff-elsewhere [data-chain="t1"]')).toHaveCount(0);
     await page.reload();
     await expect(diffOf(page, 'src/a.rs')).toHaveAttribute('data-mode', 'final');
@@ -2424,9 +2424,9 @@ test.describe('the diff viewer on a review’s page', () => {
       expect(Math.abs(number.y + number.height / 2 - (heading150.y + heading150.height / 2))).toBeLessThan(8);
       await page.mouse.move(heading150.x + 30, heading150.y + heading150.height / 2);
       await newSide.getByRole('button', { name: 'Comment on line 1' }).click();
-      const composer = view.locator('.diff-composer');
+      const composer = page.locator('#review-threads .new-thread');
       await expect(composer).toContainText('Line 1');
-      await page.getByRole('textbox', { name: 'Comment on line 1' }).press('ControlOrMeta+Equal');
+      await page.getByRole('textbox', { name: 'Comment on docs/plan.md · Line 1' }).press('ControlOrMeta+Equal');
       await expect(level).toHaveText('150%');
       await composer.getByRole('button', { name: 'Cancel' }).click();
 
@@ -2503,7 +2503,7 @@ test.describe('the diff viewer on a review’s page', () => {
   );
 
   test(
-    'Rendered: each chain in a balloon in the margin, beside its text, a callout to it; the page whole; a new comment there too',
+    'Rendered (ATM-1375): each chain a small mark in the page’s own margin, left of its text; no margin of comments beside the page; a mark shows its thread; a new comment is written in the threads',
     WEBKIT_TOO,
     async ({ page, tasksServer }) => {
       const chain = (id: string, lines: [number, number], body: string, resolved: boolean | null = false) => ({
@@ -2525,28 +2525,29 @@ test.describe('the diff viewer on a review’s page', () => {
       await page.getByRole('button', { name: 'Rendered' }).click();
       const newSide = view.locator('.diff-pane.diff-new');
       const pageBox = newSide.locator('.doc-page');
-      const beside = async (id: string, text: string, below = 0) => {
-        const balloon = newSide.locator(`.doc-balloon[data-balloon="${id}"]`);
-        await expect(balloon.locator(id === 'new' ? '.diff-composer' : `[data-chain="${id}"]`)).toBeVisible();
+      const markOf = (id: string) => newSide.locator(`.doc-thread-mark .thread-mark[data-chain="${id}"]`);
+      const leftOf = async (id: string, text: string) => {
+        await expect(markOf(id)).toBeVisible();
         await expect
           .poll(async () => {
             const [para, at, sheet] = [
               (await newSide.locator('.compmd-page p', { hasText: text }).boundingBox())!,
-              (await balloon.boundingBox())!,
+              (await markOf(id).boundingBox())!,
               (await pageBox.boundingBox())!,
             ];
-            const level = Math.abs(at.y - (para.y + para.height / 2 - 16)) < 4;
-            return { right: at.x >= sheet.x + sheet.width, placed: level || at.y >= below };
+            return {
+              left: at.x + at.width <= para.x && at.x >= sheet.x,
+              level: Math.abs(at.y - para.y) < 12,
+            };
           })
-          .toEqual({ right: true, placed: true });
-        return (await balloon.boundingBox())!;
+          .toEqual({ left: true, level: true });
       };
       for (const layout of ['Split', 'Unified'] as const) {
         await pickLayout(page, layout);
-        const first = await beside('t6', 'First step.');
-        await beside('t5', 'New ending.', first.y + first.height);
-        await expect(newSide.locator('.doc-callouts polyline')).toHaveCount(2);
-        await expect(newSide.locator('[data-chain="t6"]')).toHaveAttribute('data-resolved', '');
+        await leftOf('t6', 'First step.');
+        await leftOf('t5', 'New ending.');
+        await expect(markOf('t6')).toHaveAttribute('data-resolved', '');
+        await expect(view.locator('.doc-margin, .doc-balloon, .doc-callouts')).toHaveCount(0);
         await expect(view.locator('.diff-elsewhere [data-chain]')).toHaveCount(0);
         await expect(newSide.locator('.doc-part')).toHaveCount(1);
         const [step, ending] = [
@@ -2556,12 +2557,13 @@ test.describe('the diff viewer on a review’s page', () => {
         expect(ending.y - (step.y + step.height)).toBeLessThan(60);
       }
       await pickLayout(page, 'Split');
-      const plus = newSide.locator('.doc-gutter-lines [data-line="3"]');
-      await plus.hover();
-      await newSide.getByRole('button', { name: 'Comment on line 3' }).click();
-      await beside('new', 'First step.');
-      const composer = newSide.locator('.doc-balloon[data-balloon="new"] .diff-composer');
-      await expect(composer).toBeVisible();
+      const number = newSide.locator('.doc-gutter-lines [data-line="3"]');
+      await number.hover();
+      await expect(newSide.getByRole('button', { name: 'Comment on line 3' })).toHaveCount(0);
+      await number.click();
+      const composer = page.locator('#review-threads .new-thread');
+      await expect(composer).toContainText('docs/plan.md · Line 3');
+      await expect(view.locator('.diff-composer')).toHaveCount(0);
       await composer.getByRole('textbox').fill('Say why.');
       tasksServer.setReview(
         'CR-2',
@@ -2572,12 +2574,8 @@ test.describe('the diff viewer on a review’s page', () => {
       );
       await composer.getByRole('button', { name: 'Comment' }).click();
       await expect.poll(() => tasksServer.reviewChanges.at(-1)?.path).toBe('/CR-2/comments');
-      const resolved = (await newSide.locator('.doc-balloon[data-balloon="t6"]').boundingBox())!;
-      await beside('t7', 'First step.', resolved.y + resolved.height);
-      const boxes = await newSide
-        .locator('.doc-balloon')
-        .evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).sort((a, b) => a.top - b.top));
-      for (let i = 1; i < boxes.length; i++) expect(boxes[i].top).toBeGreaterThanOrEqual(boxes[i - 1].bottom);
+      await expect(page.locator('#review-threads .new-thread')).toHaveCount(0);
+      await leftOf('t7', 'First step.');
       await page.mouse.move(0, 0);
       const endingText = newSide.locator('.compmd-page p', { hasText: 'New ending.' });
       await expect
@@ -2598,6 +2596,8 @@ test.describe('the diff viewer on a review’s page', () => {
             ),
         )
         .toBe(true);
+      await markOf('t5').click();
+      await expect(page.locator('#review-threads [data-chain="t5"]')).toBeInViewport();
     },
   );
 
@@ -2628,7 +2628,7 @@ test.describe('the diff viewer on a review’s page', () => {
       await reply.fill('Half a reply');
       await newSide.locator('.doc-gutter-lines [data-line="3"]').hover();
       await newSide.getByRole('button', { name: 'Comment on line 3' }).click();
-      const box = newSide.locator('.doc-balloon[data-balloon="new"] .diff-composer textarea');
+      const box = page.locator('#review-threads .new-thread textarea');
       await box.fill('Half a comment');
       await box.press('ArrowLeft');
       const caret = 'Half a comment'.length - 1;
@@ -2707,7 +2707,7 @@ test.describe('the diff viewer on a review’s page', () => {
     const newSide = view.locator('.diff-pane.diff-new');
     await newSide.locator('.doc-gutter-lines [data-line="3"]').hover();
     await newSide.getByRole('button', { name: 'Comment on line 3' }).click();
-    const box = newSide.locator('.doc-balloon[data-balloon="new"] .diff-composer textarea');
+    const box = page.locator('#review-threads .new-thread textarea');
     await box.fill('Half a comment');
     const ending = newSide.locator('.compmd-page p', { hasText: 'New ending.' });
     const before = (await ending.boundingBox())!.y;
@@ -2896,7 +2896,7 @@ test.describe('the diff viewer on a review’s page', () => {
   });
 
   for (const unified of [false, true])
-    test(`Rendered${unified ? ', unified' : ''}: text selected opens its comment box, on top and near it`, async ({
+    test(`Rendered${unified ? ', unified' : ''}: text selected starts its thread in the threads, its box focused and in view (ATM-1375)`, async ({
       page,
       tasksServer,
     }) => {
@@ -2932,23 +2932,15 @@ test.describe('the diff viewer on a review’s page', () => {
         window.getSelection()!.addRange(range);
         p.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
       });
-      const box = page.getByRole('textbox', { name: /^Comment on/ });
+      const box = page.getByRole('textbox', { name: 'Comment on docs/long.md · Line 5' });
       await expect(box).toBeFocused();
       await expect(box).toBeInViewport();
-      const composer = view.locator('.diff-composer');
-      const center = (await composer.boundingBox())!;
-      const top = await page.evaluate(
-        ([x, y]) => document.elementFromPoint(x, y)?.closest('.diff-composer') !== null,
-        [center.x + center.width / 2, center.y + center.height / 2],
-      );
-      expect(top).toBe(true);
-      const text = (await picked.boundingBox())!;
-      const sheet = (await view.locator(`.diff-pane.diff-new .doc-page`).boundingBox())!;
-      expect(center.x).toBeGreaterThanOrEqual(sheet.x + sheet.width);
-      expect(Math.abs(center.y - (text.y + text.height / 2 - 16))).toBeLessThan(40);
+      await expect(page.locator('#review-threads .new-thread')).toContainText('docs/long.md · Line 5');
+      await expect(view.locator('.diff-composer')).toHaveCount(0);
+      await expect(newSide.locator('.diff-block-mark.diff-picked')).not.toHaveCount(0);
     });
 
-  test('Rendered: the + of a block under the pointer, clicked, opens the comment box under it, on its lines', async ({
+  test('Rendered: the + of a block under the pointer, clicked, starts its thread in the threads, opening them, on its lines (ATM-1375)', async ({
     page,
     tasksServer,
   }) => {
@@ -2983,20 +2975,19 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(newSide.locator('.diff-plus')).toHaveCount(0);
     await page.mouse.move(text.x + 20, text.y + text.height / 2);
     await plus.click();
-    const composer = view.locator('.diff-composer');
-    await expect(composer).toContainText('Line 1');
-    await expect(page.getByRole('textbox', { name: 'Comment on line 1' })).toBeFocused();
-    const box = (await composer.boundingBox())!;
-    const sheet = (await newSide.locator('.doc-page').boundingBox())!;
-    expect(box.x).toBeGreaterThanOrEqual(sheet.x + sheet.width);
-    expect(Math.abs(box.y - (number.y + number.height / 2 - 16))).toBeLessThan(4);
+    await expect(page.locator('#review-threads')).toBeVisible();
+    const composer = page.locator('#review-threads .new-thread');
+    await expect(composer).toContainText('docs/plan.md · Line 1');
+    await expect(page.getByRole('textbox', { name: 'Comment on docs/plan.md · Line 1' })).toBeFocused();
+    await expect(view.locator('.diff-composer')).toHaveCount(0);
     await page.mouse.move(0, 0);
     await expect(newSide.locator('.diff-plus.held')).toHaveCount(1);
     await expect(newSide.locator('.diff-block-mark.diff-picked')).not.toHaveCount(0);
     await composer.getByRole('button', { name: 'Cancel' }).click();
     await expect(composer).toHaveCount(0);
+    await expect(newSide.locator('.diff-block-mark.diff-picked')).toHaveCount(0);
     await newSide.locator('.doc-gutter-lines [data-line="3"]').click();
-    await expect(view.locator('.diff-composer')).toContainText('Line 3');
+    await expect(page.locator('#review-threads .new-thread')).toContainText('Line 3');
   });
 
   test('Rendered: the + dragged over two blocks picks their lines; the comment is sent on them and shows in the source view', async ({
@@ -3025,7 +3016,7 @@ test.describe('the diff viewer on a review’s page', () => {
     await page.mouse.down();
     await page.mouse.move(plus.x + plus.width / 2, last.y + last.height / 2, { steps: 4 });
     await page.mouse.up();
-    const composer = view.locator('.diff-composer');
+    const composer = page.locator('#review-threads .new-thread');
     await expect(composer).toContainText('Lines 3–5');
     await expect(newSide.locator('.diff-plus.held')).toHaveCount(2);
     await composer.getByRole('textbox').fill('Both steps.');
@@ -3060,10 +3051,12 @@ test.describe('the diff viewer on a review’s page', () => {
     );
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await page.getByRole('button', { name: 'Source' }).click();
-    const chain = view.locator('[data-chain="tr"]');
+    const chain = view.locator('.thread-mark[data-chain="tr"]');
     await expect(chain).toBeVisible();
-    const lineFive = (await view.locator('.diff-new [data-row]').last().boundingBox())!;
-    expect((await chain.boundingBox())!.y).toBeGreaterThanOrEqual(lineFive.y + lineFive.height - 1);
+    await expect(chain).toHaveCount(1);
+    await expect(
+      view.locator('.diff-line', { has: page.locator('.thread-mark[data-chain="tr"]') }).locator('.diff-number'),
+    ).toHaveText('3');
   });
 
   test('Rendered folds: the blocks near a change, with their own line numbers; the rest folded, each fold opened by a click', async ({
@@ -3381,6 +3374,7 @@ test.describe('the diff viewer on a review’s page', () => {
       round: 3,
       placed: [2, 2],
       drifted: null,
+      in_view: true,
     };
     tasksServer.setReview('CR-2', reviewPage({ drafts: [draft] }));
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));

@@ -92,10 +92,14 @@
     onround,
     annotate,
     onthread,
+    onstart,
+    starting = null,
     you = '',
   }: {
     annotate?: FileAnnotator;
     onthread?: (chain: Chain) => void;
+    onstart?: (picked: LineSelection | null) => void;
+    starting?: LineSelection | null;
     you?: string;
     file: ViewFile;
     chains: Chain[];
@@ -313,7 +317,11 @@
                 {onresolve}
               />{/if}
           {/each}
-          {#if writing}
+          {#if onstart}
+            <button class="review-submodule-comment" onclick={() => onstart(null)}>
+              <Icon name="message-square" size={13} /> Comment on this submodule
+            </button>
+          {:else if writing}
             <form
               class="review-submodule-composer"
               onsubmit={(e) => {
@@ -379,6 +387,8 @@
           {onviewed}
           {annotate}
           {onthread}
+          onstart={onstart ? (picked) => onstart(picked) : undefined}
+          {starting}
           {you}
         />
       {:else}

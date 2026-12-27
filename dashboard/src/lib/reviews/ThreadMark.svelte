@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Icon from '../ui/Icon.svelte';
   import { isResolved, threadGist } from './page';
   import type { Chain } from './types';
 
@@ -22,78 +21,61 @@
   const count = $derived(gist ? gist.replies + 1 : 0);
 </script>
 
+<!-- A thread's mark beside its lines (ATM-1375): small, as the diff's width is the reader's; its thread is in the
+     threads panel, which a click scrolls to -->
 {#if gist}
-  <div class="thread-mark-row">
-    <button
-      class="thread-mark"
-      class:resolved
-      class:waits={gist.waitsOnYou}
-      class:selected
-      data-chain={chain.id}
-      data-resolved={resolved ? '' : undefined}
-      aria-label="{resolved ? 'Resolved thread' : 'Thread'} by {gist.author}, {count} {count === 1
-        ? 'comment'
-        : 'comments'}{gist.waitsOnYou ? ', waits on you' : ''}: open it in the threads"
-      title="{gist.author}: {gist.firstLine}"
-      onclick={onopen}
-      onmouseenter={() => onselect?.(true)}
-      onmouseleave={() => onselect?.(false)}
-      onfocus={() => onselect?.(true)}
-      onblur={() => onselect?.(false)}
-    >
-      <Icon name={resolved ? 'circle-check' : 'message-square'} size={12} />
-      <span class="thread-mark-count">{count}</span>
-      <span class="thread-mark-author">{gist.author}</span>
-      {#if gist.waitsOnYou}<span class="thread-mark-waits">Waits on you</span>{/if}
-    </button>
-  </div>
+  <button
+    class="thread-mark"
+    class:resolved
+    class:waits={gist.waitsOnYou}
+    class:selected
+    data-chain={chain.id}
+    data-resolved={resolved ? '' : undefined}
+    aria-label="{resolved ? 'Resolved thread' : 'Thread'} by {gist.author}, {count} {count === 1
+      ? 'comment'
+      : 'comments'}{gist.waitsOnYou ? ', waits on you' : ''}: show it in the threads"
+    title="{gist.author}: {gist.firstLine}"
+    onclick={onopen}
+    onmouseenter={() => onselect?.(true)}
+    onmouseleave={() => onselect?.(false)}
+    onfocus={() => onselect?.(true)}
+    onblur={() => onselect?.(false)}
+  >
+    <span class="thread-mark-count">{count}</span>
+  </button>
 {/if}
 
 <style>
-  .thread-mark-row {
-    padding: var(--space-1) var(--space-6) var(--space-1) var(--space-10);
-    font-family: var(--font-sans);
-    white-space: normal;
-  }
   .thread-mark {
+    pointer-events: auto;
     display: inline-flex;
     align-items: center;
-    gap: var(--space-2);
-    max-width: 100%;
-    padding: var(--space-1) var(--space-4);
-    border: 1px solid var(--border);
-    border-left: 3px solid var(--accent);
+    justify-content: center;
+    min-width: var(--space-7);
+    height: var(--space-7);
+    padding: 0 var(--space-1);
+    border: none;
     border-radius: var(--radius-pill);
-    background: var(--surface);
-    color: var(--text-muted);
-    font: inherit;
-    font-size: var(--text-xs);
+    border-bottom-left-radius: 0;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-family: var(--font-sans);
+    font-size: var(--text-2xs);
+    font-weight: 700;
+    line-height: 1;
     cursor: pointer;
+    box-shadow: 0 0 0 1px var(--bg);
+  }
+  .thread-mark.waits {
+    background: var(--purple);
+  }
+  .thread-mark.resolved {
+    background: color-mix(in srgb, var(--green) 70%, var(--surface));
   }
   .thread-mark:hover,
   .thread-mark:focus-visible,
   .thread-mark.selected {
-    border-color: var(--accent);
-    color: var(--text);
-  }
-  .thread-mark.resolved {
-    border-left-color: var(--green);
-  }
-  .thread-mark.waits {
-    border-left-color: var(--purple);
-  }
-  .thread-mark-count {
-    color: var(--text);
-    font-weight: 600;
-  }
-  .thread-mark-author {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .thread-mark-waits {
-    color: var(--purple);
-    font-weight: 600;
-    white-space: nowrap;
+    outline: 2px solid var(--yellow);
+    outline-offset: 1px;
   }
 </style>

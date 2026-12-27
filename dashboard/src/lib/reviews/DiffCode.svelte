@@ -10,6 +10,7 @@
 </script>
 
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { FRONTMATTER_LINES, type DrawnLine } from '../compmd';
   import CompMd from '../documents/CompMd.svelte';
   import LinePlus from '../ui/LinePlus.svelte';
@@ -32,7 +33,13 @@
     onpick,
     onover,
     annotate,
+    anchored,
+    threadsAt,
+    threadMarks,
   }: {
+    anchored?: ReadonlySet<number>;
+    threadsAt?: ReadonlySet<number>;
+    threadMarks?: Snippet<[number]>;
     annotate?: FileAnnotator;
     wrap?: boolean;
     heights?: readonly number[] | null;
@@ -205,6 +212,7 @@
     const runs: {
       kind: string;
       commented: boolean;
+      anchored: boolean;
       picked: boolean;
       other: boolean;
       top: number;
@@ -215,19 +223,31 @@
       const row = rowOf(i);
       if (!row) return;
       const [kind, commented, picked, other] = [line.kind, isMarked(i), isPicked(i), !!others?.has(i)];
-      if (kind === 'context' && !commented && !picked) return;
+      const onThread = !!anchored?.has(i);
+      if (kind === 'context' && !commented && !picked && !onThread) return;
       const last = runs.at(-1);
       if (
         last &&
         last.end === i - 1 &&
         last.kind === kind &&
         last.commented === commented &&
+        last.anchored === onThread &&
         last.picked === picked &&
         last.other === other
       ) {
         last.bottom = Math.max(last.bottom, row.top + row.height);
         last.end = i;
-      } else runs.push({ kind, commented, picked, other, top: row.top, bottom: row.top + row.height, end: i });
+      } else
+        runs.push({
+          kind,
+          commented,
+          anchored: onThread,
+          picked,
+          other,
+          top: row.top,
+          bottom: row.top + row.height,
+          end: i,
+        });
     });
     return runs;
   });
@@ -253,6 +273,7 @@
       <div
         class="diff-tint diff-{tint.kind}"
         class:commented={tint.commented}
+        class:anchored={tint.anchored}
         class:picked={tint.picked}
         class:other={tint.other}
         style:top="{tint.top}px"
@@ -291,7 +312,11 @@
               onlist={(open) => (listing = open)}
             />
           {/if}
-          {#if onpick && (hover === i || isPicked(i))}
+          {#if threadMarks && threadsAt?.has(i) && !isPicked(i)}
+            <div class="diff-thread-marks" style:top={wrap ? 'calc(var(--line-height) / 2)' : '50%'}>
+              {@render threadMarks(i)}
+            </div>
+          {:else if onpick && (hover === i || isPicked(i))}
             <LinePlus
               line={line.new ?? line.old ?? ''}
               held={isPicked(i)}
@@ -426,6 +451,29 @@
       color-mix(in srgb, var(--yellow) 22%, transparent),
       color-mix(in srgb, var(--yellow) 22%, transparent)
     );
+  }
+  /* Lines a thread is on (ATM-1375): faintly, with the gutter's edge, as the rendered view marks them */
+  .diff-tint.anchored {
+    box-shadow: inset 2px 0 0 color-mix(in srgb, var(--yellow) 70%, transparent);
+    background-image: linear-gradient(
+      color-mix(in srgb, var(--yellow) 10%, transparent),
+      color-mix(in srgb, var(--yellow) 10%, transparent)
+    );
+  }
+  /* A thread's marks, in the +'s room beside the line numbers: no room of their own */
+  .diff-thread-marks {
+    position: absolute;
+    left: calc(var(--gutter) + var(--marks) + var(--space-1));
+    display: flex;
+    translate: 0 -50%;
+    z-index: 1;
+  }
+  /* Several threads on one line overlap, as stacked avatars, within the +'s room */
+  .diff-thread-marks :global(.thread-mark + .thread-mark) {
+    margin-left: calc(var(--space-6) * -1);
+  }
+  .diff-thread-marks :global(.thread-mark:hover) {
+    z-index: 1;
   }
   .diff-tint.picked {
     box-shadow: inset 3px 0 0 var(--accent);

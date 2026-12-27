@@ -19,12 +19,13 @@
   import ReviewComments from './ReviewComments.svelte';
   import ReviewFile, { holdNearCards, whenIdle } from './ReviewFile.svelte';
   import ReviewHeader from './ReviewHeader.svelte';
+  import NewThread from './NewThread.svelte';
   import ReviewOverview from './ReviewOverview.svelte';
   import ReviewTree from './ReviewTree.svelte';
   import BaselinePicker from './BaselinePicker.svelte';
   import LayoutMenu from './LayoutMenu.svelte';
   import RoundRange from './RoundRange.svelte';
-  import { openUnsent, unsent } from './unsent';
+  import { forgetUnsent, NEW_THREAD, openUnsent, unsent } from './unsent';
   import { isDiffMode, type DiffMode } from './diff';
   import { seenAtFirst, setUnseenMarks, unseenOf, withSeen, type ReadState } from './unseen';
   import {
@@ -687,6 +688,28 @@
     commentShown = null;
     void showComment(id);
   }
+  let starting = $state<{ path: string; at: LineSelection | null } | null>(null);
+  async function startThread(path: string, at: LineSelection | null) {
+    const was = starting;
+    const typed = unsent(NEW_THREAD)?.text.trim();
+    if (was && typed && ondrafts) {
+      forgetUnsent(NEW_THREAD);
+      starting = null;
+      await tick();
+      void ondrafts.comment(was.path, was.at, typed);
+    }
+    starting = { path, at };
+    showSidebar('threads', true);
+    await tick();
+    document.querySelector('#review-threads .new-thread')?.scrollIntoView({ block: 'nearest' });
+  }
+  function showStarting() {
+    const s = starting;
+    if (!s) return;
+    const picked = cardOf(s.path)?.querySelector('.diff-tint.picked, .diff-picked');
+    if (picked) picked.scrollIntoView({ block: 'center' });
+    else void showFile(s.path);
+  }
   const threadFolds = $derived(foldsFor(review.reference));
   async function openThread(chain: Chain, focus = true) {
     showSidebar('threads', true);
@@ -974,6 +997,8 @@
             {onresolve}
             onround={(round) => onround(round, null)}
             onthread={(chain) => void openThread(chain)}
+            onstart={(at) => void startThread(f.path, at)}
+            starting={starting?.path === f.path ? starting.at : null}
             you={page.you}
           />
         {/each}
@@ -1028,6 +1053,9 @@
         {#snippet after()}
           <ReviewComments
             chains={allChains}
+            files={files.map((f) => f.path)}
+            startingAt={starting ? { path: starting.path, line: starting.at?.lines[0] ?? null } : null}
+            {newThread}
             {filter}
             onwhere={showWhere}
             {onreply}
@@ -1039,6 +1067,20 @@
       </ReviewOverview>
     </aside>
   </div>
+
+  {#snippet newThread()}
+    {#if starting}
+      {@const s = starting}
+      <NewThread
+        path={s.path}
+        at={s.at}
+        {busy}
+        oncomment={(body) => oncomment({ path: s.path, picked: s.at, body })}
+        onwhere={showStarting}
+        ondone={() => (starting = null)}
+      />
+    {/if}
+  {/snippet}
 
   <!-- Others' updates held (ATM-1140, §7; CR-494 c3): an icon beside the poke, counting them, that shakes as more come
        and shows them when pressed; under it a toast says what came, for a few seconds or until clicked -->

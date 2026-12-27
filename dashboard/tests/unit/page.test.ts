@@ -13,6 +13,7 @@ import {
   groupReviews,
   hasOthers,
   hashOf,
+  inDocumentOrder,
   inReview,
   isOpen,
   isResolved,
@@ -22,6 +23,7 @@ import {
   openedTo,
   optimistic,
   otherLines,
+  placeAmong,
   reviewChains,
   reviewChangeOf,
   reviewTitle,
@@ -202,6 +204,44 @@ const chain = (id: string, path: string | null, placed: [number, number] | null,
     in_view: true,
     ...more,
   }) as PlacedChain;
+
+describe('threads in the documents’ order (ATM-1375)', () => {
+  const files = ['src/a.rs', 'src/b.rs'];
+  const wholeFile = (id: string, path: string) =>
+    chain(id, path, null, { anchor: { round: 1, path, side: 'new', lines: null, quote: null } });
+
+  it('by file in the tree’s order, then by line, a file’s own thread first, a file not listed last', () => {
+    const listed = [
+      chain('b9', 'src/b.rs', [9, 9]),
+      chain('a20', 'src/a.rs', [20, 21]),
+      chain('gone', 'src/gone.rs', [1, 1]),
+      wholeFile('aFile', 'src/a.rs'),
+      chain('a3', 'src/a.rs', [3, 3]),
+    ];
+    expect(inDocumentOrder(listed, files).map((c) => c.id)).toEqual(['aFile', 'a3', 'a20', 'b9', 'gone']);
+  });
+
+  it('a drifted thread by where it was made; threads at one place keep their order', () => {
+    const drifted = chain('drift', 'src/a.rs', null, { drifted: { round: 1, lines: [5, 5] } });
+    const [x, y] = [chain('x', 'src/a.rs', [7, 7]), chain('y', 'src/a.rs', [7, 8])];
+    expect(inDocumentOrder([y, x, drifted], files).map((c) => c.id)).toEqual(['drift', 'y', 'x']);
+  });
+
+  it('a new thread goes after the threads at or before its place', () => {
+    const listed = inDocumentOrder(
+      [chain('a3', 'src/a.rs', [3, 3]), chain('a9', 'src/a.rs', [9, 9]), chain('b1', 'src/b.rs', [1, 1])],
+      files,
+    );
+    for (const [place, at] of [
+      [{ path: 'src/a.rs', line: 1 }, 0],
+      [{ path: 'src/a.rs', line: 3 }, 1],
+      [{ path: 'src/a.rs', line: 12 }, 2],
+      [{ path: 'src/b.rs', line: 4 }, 3],
+    ] as const)
+      expect(placeAmong(listed, place, files), JSON.stringify(place)).toBe(at);
+    expect(placeAmong([], { path: 'src/a.rs', line: 1 }, files)).toBe(0);
+  });
+});
 
 describe('the review’s own files and lines', () => {
   const ours: ReviewLines = { in_review: true, added: [2, 4], deleted: [2], others: 'nobody' };
