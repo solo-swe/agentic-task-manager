@@ -351,6 +351,13 @@ impl Project {
         self
     }
 
+    /// The same without a next number.
+    #[must_use]
+    pub fn without_next_number(mut self) -> Self {
+        self.remove("next_number");
+        self
+    }
+
     /// The settings of `collection` while it has none of its own (ADR-019): its collection, with these settings' format
     /// and key, as they have them.
     #[must_use]

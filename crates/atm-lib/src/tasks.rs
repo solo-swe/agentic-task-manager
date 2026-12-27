@@ -229,7 +229,7 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
         project,
         ids,
         DetailsSource {
-            record: &data.settings()?.with_tasks(held.clone()),
+            record: &data.record(held.clone())?,
             tasks: &tasks,
             archive: &archive,
             archived: &archived,
@@ -279,13 +279,12 @@ fn scope_of(project: &Project, ids: &[TaskId]) -> Result<Option<atm_common::Proj
     let wanted: Vec<TaskId> = known.iter().flat_map(referenced).cloned().collect();
     let mut more = data.tasks_with_ids(&wanted)?;
     more.extend(data.tasks_naming(ids)?);
-    let settings = data.settings()?;
     for task in more {
         if !known.iter().any(|k| k.id() == task.id()) {
             known.push(task);
         }
     }
-    Ok(Some(settings.with_tasks(known)))
+    Ok(Some(data.record(known)?))
 }
 
 fn details_of(

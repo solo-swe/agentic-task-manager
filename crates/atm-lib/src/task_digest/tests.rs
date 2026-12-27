@@ -78,10 +78,10 @@ fn each_change_told_is_kept_or_dropped_and_a_reset_asks_for_a_read() {
     let mut index = TaskDigest::read(&p).unwrap();
     let data = p.data();
     let vocab = &data.vocabulary().unwrap();
-    let record = &data.settings().unwrap();
+    let settings = &data.settings(&p.settings().unwrap());
     let shown = DigestContext {
         vocab,
-        record,
+        settings,
         now: p.now(),
     };
     let told = index.told(

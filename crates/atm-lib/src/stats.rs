@@ -361,7 +361,7 @@ pub fn project_stats_of(
             end: to.unwrap_or(now),
         }),
     };
-    let record = &project.data().settings()?;
+    let settings = &project.data().settings(&project.settings()?);
     let whole = forecast::forecast(&history, &history, vocab, now);
     let next = whole.next_in_loop(vocab).map(|r| LoopPlace {
         sprint: r.sprint.clone(),
@@ -375,7 +375,7 @@ pub fn project_stats_of(
         progress: progress::progress(&slice, vocab),
         forecast: StatsForecast { forecast, next },
         time_use: time::time_use(&slice, period, now),
-        stats: time::project_numbers(&history, record, vocab, now),
+        stats: time::project_numbers(&history, settings, vocab, now),
         histogram: Some(time::histogram(&history)),
         actors: people::actors(&history, now),
     })

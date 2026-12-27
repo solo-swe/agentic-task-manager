@@ -48,11 +48,11 @@ pub struct InboxPage {
 
 pub(crate) fn made_from(project: &Project) -> Result<BTreeMap<u64, Vec<TaskHandle>>> {
     let data = project.collection_data(TASKS)?;
-    let settings = data.settings()?;
+    let settings = data.settings(&project.settings()?);
     let every_place = Query::new().in_places(&[TaskPlace::Working, TaskPlace::Archive]);
     let mut made: BTreeMap<u64, Vec<TaskHandle>> = BTreeMap::new();
     for task in &data.tasks(&every_place)? {
-        let handle = task_key_of(settings.info(), task)
+        let handle = task_key_of(&settings, task)
             .map(TaskHandle::Key)
             .or_else(|| task.id().cloned().map(TaskHandle::Id));
         let Some(handle) = handle else { continue };
@@ -75,7 +75,7 @@ pub(crate) fn made_for_items(
         return Ok(made);
     }
     let data = project.collection_data(TASKS)?;
-    let settings = data.settings()?;
+    let settings = data.settings(&project.settings()?);
     let naming = Query::new()
         .in_places(&[TaskPlace::Working, TaskPlace::Archive])
         .one_of(
@@ -86,7 +86,7 @@ pub(crate) fn made_for_items(
                 .collect(),
         );
     for task in &data.tasks(&naming)? {
-        let handle = task_key_of(settings.info(), task)
+        let handle = task_key_of(&settings, task)
             .map(TaskHandle::Key)
             .or_else(|| task.id().cloned().map(TaskHandle::Id));
         let Some(handle) = handle else { continue };
@@ -330,7 +330,7 @@ pub fn show(project: &Project, id: &ItemReference) -> Result<ShownItem> {
 /// # Errors
 /// Task data that can't be read.
 pub fn key_of(project: &Project) -> Result<Option<ProjectKey>> {
-    Ok(project.collection_data(TASKS)?.settings()?.key().cloned())
+    Ok(project.settings()?.key().cloned())
 }
 
 fn named(project: &Project, item: InboxItem) -> Result<ChangedItem> {
@@ -445,13 +445,13 @@ fn made_for(project: &Project, item: &Task) -> Result<Vec<TaskHandle>> {
             FieldValue::Text(ItemId::numbered(number).to_string()),
         );
     let naming = data.tasks(&made)?;
-    let settings = data.settings()?;
+    let settings = data.settings(&project.settings()?);
     let source = Source::Item(ItemId::numbered(number));
     Ok(naming
         .iter()
         .filter(|task| task.sources().any(|s| *s == source))
         .filter_map(|task| {
-            task_key_of(settings.info(), task)
+            task_key_of(&settings, task)
                 .map(TaskHandle::Key)
                 .or_else(|| task.id().cloned().map(TaskHandle::Id))
         })
@@ -463,12 +463,12 @@ fn made_for(project: &Project, item: &Task) -> Result<Vec<TaskHandle>> {
 /// # Errors
 /// `Invalid` for a project with neither; task data that can't be read.
 pub fn project_name(project: &Project) -> Result<ProjectReference> {
-    let record = project.collection_data(TASKS)?.settings()?;
-    record
+    let settings = project.settings()?;
+    settings
         .key()
         .cloned()
         .map(ProjectReference::Key)
-        .or_else(|| record.project_id().cloned().map(ProjectReference::Uid))
+        .or_else(|| settings.id().cloned().map(ProjectReference::Uid))
         .ok_or_else(|| Error::Invalid("this project has no key or ID to name it by".into()))
 }
 
@@ -843,7 +843,7 @@ pub fn inject(
 pub fn archive(project: &mut Project, keep_days: Option<f64>) -> Result<Vec<ItemId>> {
     let keep_days = match keep_days {
         Some(days) => days,
-        None => archive_settings(&project.collection_data(TASKS)?.settings()?).keep_days,
+        None => archive_settings(&project.settings()?).keep_days,
     };
     let request = ArchiveRequest {
         keep_days: Some(keep_days),

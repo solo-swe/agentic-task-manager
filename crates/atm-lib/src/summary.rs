@@ -501,7 +501,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
 pub fn project_summary_of(project: &Project, digest: &TaskDigest) -> Result<ProjectSummary> {
     let data = project.data();
     let vocab = &data.vocabulary()?;
-    let record = &data.settings()?;
+    let record = &data.record(Vec::new())?;
     let open_held = open_tasks(project, vocab)?;
     let open: Vec<&Task> = open_held.iter().collect();
     let dependencies = data.dependencies_of(&open_held)?;

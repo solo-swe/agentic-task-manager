@@ -7,15 +7,15 @@ use super::Project;
 impl Project {
     /// Its project's own settings, read through its store's project DAO: the project its configuration names
     /// (`project = <id>`), or, named by none, the only one its store holds; the defaults while it holds none (task
-    /// data that sets nothing).
+    /// data that sets nothing, or none yet where the store reads that as empty).
     ///
     /// # Errors
-    /// The project has no task data yet; the store can't be read; it holds none of the ID named; it holds several and
-    /// the configuration names none.
+    /// The store can't be read (a store without task data yet, in its own words); it holds none of the ID named; it
+    /// holds several and the configuration names none.
     pub fn settings(&self) -> Result<atm_common::Project> {
         if !self.store().exists() {
             self.data().view().task_dao()?.list(&Query::new(), None)?;
-            return Err(Error::NotFound("the project has no task data yet".into()));
+            return Ok(atm_common::Project::default());
         }
         own_project(self.config(), &self.data().view().project_dao()?)
     }

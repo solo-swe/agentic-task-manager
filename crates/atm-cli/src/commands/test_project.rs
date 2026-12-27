@@ -143,7 +143,7 @@ pub fn meta_now(folder: &mut WorkingFolder) -> Value {
         .project()
         .expect("a project")
         .data()
-        .settings()
+        .record(Vec::new())
         .expect("a task file");
     serde_json::to_value(record).expect("settings are JSON")["meta"].clone()
 }

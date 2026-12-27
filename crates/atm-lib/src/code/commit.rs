@@ -167,15 +167,15 @@ pub fn commit_task(
     let Some(task) = data.task(task_id)? else {
         return Err(no_task(task_id, data.archived_task(task_id)?.is_some()));
     };
-    let settings = data.settings()?;
-    let workflow = settings.info().workflow()?;
+    let settings = data.settings(&project.settings()?);
+    let workflow = settings.workflow()?;
     let template = workflow
         .as_ref()
         .and_then(Workflow::commit_template)
         .unwrap_or(DEFAULT_COMMIT_TEMPLATE)
         .to_string();
     let mut text = message.map_or(template, String::from);
-    let key = atm_common::keys::key_of(settings.info(), &task);
+    let key = atm_common::keys::key_of(&settings, &task);
     let stored_id = task.id().map(ToString::to_string).unwrap_or_default();
     let named_by = key
         .clone()

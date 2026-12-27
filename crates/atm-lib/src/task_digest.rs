@@ -100,7 +100,7 @@ impl DigestEntry {
             kind: task.kind(vocab),
             sprint: vocab.sprint_of(task).map(|s| s.id().clone()),
             release: vocab.effective_release(task).cloned(),
-            key: key_of(shown.record.info(), task),
+            key: key_of(shown.settings, task),
             archived,
             spans: crate::work::work_of(vocab, task, shown.now)
                 .map(|work| work.spans)
@@ -123,7 +123,7 @@ impl DigestEntry {
 
 struct DigestContext<'a> {
     vocab: &'a Vocabulary,
-    record: &'a ProjectRecord,
+    settings: &'a atm_common::Project,
     now: Instant,
 }
 
@@ -150,10 +150,10 @@ impl TaskDigest {
         let data = project.data();
         let cursor = data.store().cursor()?;
         let vocab = &data.vocabulary()?;
-        let record = &data.settings()?;
+        let settings = &data.settings(&project.settings()?);
         let shown = DigestContext {
             vocab,
-            record,
+            settings,
             now: project.now(),
         };
         let mut tasks = HashMap::new();
@@ -193,10 +193,9 @@ impl TaskDigest {
             return Ok(digest);
         }
         let vocab = &data.vocabulary()?;
-        let record = &data.settings()?;
         let shown = DigestContext {
             vocab,
-            record,
+            settings: &data.settings(&project.settings()?),
             now: project.now(),
         };
         let mut digest = Arc::unwrap_or_clone(digest);

@@ -179,16 +179,16 @@ fn with_planned<T>(
     let held_archive = data.archived_tasks()?;
     let working: Vec<&Task> = held.iter().collect();
     let archived: Vec<&Task> = held_archive.iter().collect();
-    let settings = data.settings()?;
+    let settings = data.record(Vec::new())?;
     let phased = vocab.sprints.is_empty()
         && (settings.has_phases() || working.iter().chain(&archived).any(|t| t.has_phase()));
     if !phased {
         return Ok(f(vocab, &working, &archived, false));
     }
     let plan = || {
-        let record = settings.with_tasks(held.clone());
+        let record = &settings.with_tasks(held.clone());
         let (migrated, archived) =
-            atm_db::planned_from_phases(&record, &archived, vocab, project.now());
+            atm_db::planned_from_phases(record, &archived, vocab, project.now());
         let (planned, _, _) = Vocabulary::tolerant(&migrated);
         PhasePlan {
             vocabulary: planned,

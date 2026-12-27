@@ -78,7 +78,6 @@ impl TaskScope {
         ids.extend(local.waiting_entries().into_iter().map(|(id, _)| id));
         ids.extend(local.resolutions().into_iter().map(|(id, _)| id));
         let ids = missing(&[], ids);
-        let settings = data.settings()?;
         let mut tasks = data.tasks_with_ids(&ids)?;
         add(&mut tasks, data.tasks_naming(named)?);
         let wanted = missing(
@@ -105,7 +104,7 @@ impl TaskScope {
         }
         Ok(Self {
             archive: store.archive_record()?.with_tasks(archived),
-            record: settings.with_tasks(tasks),
+            record: data.record(tasks)?,
             here: store.here(),
             size: store.stored_size().working,
             whole: false,
@@ -145,14 +144,13 @@ impl TaskScope {
         if matches!(store.archive_support(), ArchiveSupport::Kept) {
             return Ok(None);
         }
-        let settings = data.settings()?;
         let mut tasks = Vec::new();
         for value in values {
             add(&mut tasks, data.tasks_holding(value)?);
         }
         Ok(Some(Self {
-            archive: settings.with_tasks(Vec::new()),
-            record: settings.with_tasks(tasks),
+            archive: data.record(Vec::new())?,
+            record: data.record(tasks)?,
             here: store.here(),
             size: store.stored_size().working,
             whole: false,
@@ -167,7 +165,7 @@ impl TaskScope {
         let store = data.store();
         Ok(Self {
             archive: store.archive_record()?.with_tasks(data.archived_tasks()?),
-            record: data.settings()?.with_tasks(data.tasks(&Query::new())?),
+            record: data.record(data.tasks(&Query::new())?)?,
             here: store.here(),
             size: store.stored_size().working,
             whole: true,

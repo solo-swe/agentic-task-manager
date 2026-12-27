@@ -21,8 +21,8 @@ pub struct ArchiveSettings {
 
 /// The project's archive settings.
 #[must_use]
-pub fn archive_settings(record: &ProjectRecord) -> ArchiveSettings {
-    let given = record.info().archive.as_ref();
+pub fn archive_settings(settings: &crate::Project) -> ArchiveSettings {
+    let given = settings.archive.as_ref();
     let number = |given: Option<&Number>, default: f64| {
         given
             .and_then(Number::as_f64)
@@ -66,7 +66,7 @@ pub fn archivable<'a>(
 /// The time `keep` days before `now` (`meta.archive.keep_days` without one); after it for a negative `keep`.
 #[must_use]
 pub fn recent_since(record: &ProjectRecord, keep: Option<f64>, now: Instant) -> Instant {
-    let days = keep.unwrap_or_else(|| archive_settings(record).keep_days);
+    let days = keep.unwrap_or_else(|| archive_settings(record.info()).keep_days);
     let seconds = days * 86_400.0;
     let span = if seconds.is_nan() {
         Duration::ZERO
@@ -159,7 +159,7 @@ pub fn archive_hint(
     size: ByteCount,
     now: Instant,
 ) -> Option<ArchiveHint> {
-    let settings = archive_settings(record);
+    let settings = archive_settings(record.info());
     let movable = archivable(record, vocab, now).len();
     #[allow(
         clippy::cast_precision_loss,
@@ -219,9 +219,12 @@ mod tests {
 
     #[test]
     fn settings_have_defaults_and_ignore_what_cant_work() {
-        let s = archive_settings(&record_from(
-            json!({"meta": {"archive": {"keep_days": 3, "threshold_kb": -1, "auto": "no"}}}),
-        ));
+        let s = archive_settings(
+            record_from(
+                json!({"meta": {"archive": {"keep_days": 3, "threshold_kb": -1, "auto": "no"}}}),
+            )
+            .info(),
+        );
         assert_eq!(
             s,
             ArchiveSettings {

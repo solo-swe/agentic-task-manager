@@ -87,7 +87,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let vocab = &data.vocabulary()?;
     let held = data.tasks(&atm_db::Query::new())?;
     let all: Vec<&Task> = held.iter().collect();
-    let record = &data.settings()?.with_tasks(held.clone());
+    let record = &data.record(held.clone())?;
     let claims = project.local_record().read();
     let atm_db::StoredSize {
         working: file_bytes,

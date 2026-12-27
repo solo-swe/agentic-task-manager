@@ -20,7 +20,6 @@ pub fn working_tasks(project: &Project) -> Vec<Task> {
 pub fn whole_record(project: &Project) -> ProjectRecord {
     project
         .data()
-        .settings()
+        .record(working_tasks(project))
         .expect("the settings")
-        .with_tasks(working_tasks(project))
 }

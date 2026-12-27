@@ -8,7 +8,7 @@ use atm_common::{Instant, ProjectRecord, SprintId, Task, TaskId, Vocabulary};
 use super::{KeptTask, id_of, tasks_of};
 
 pub(super) fn days_text(record: &ProjectRecord, keep: Option<f64>) -> String {
-    let days = keep.unwrap_or_else(|| archive_settings(record).keep_days);
+    let days = keep.unwrap_or_else(|| archive_settings(record.info()).keep_days);
     format!("{days}")
 }
 

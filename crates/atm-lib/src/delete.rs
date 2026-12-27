@@ -2,8 +2,7 @@ use std::collections::HashSet;
 
 use atm_common::ids::task_key;
 use atm_common::{
-    Actor, Error, ForeignReference, Instant, Kind, ProjectRecord, Result, Task, TaskId,
-    TaskReference, Vocabulary,
+    Actor, Error, ForeignReference, Instant, Kind, Result, Task, TaskId, TaskReference, Vocabulary,
 };
 use atm_db::working::ChangeData;
 use atm_db::{Query, TaskPlace};
@@ -57,8 +56,8 @@ fn waits_for(task: &Task, reference: &TaskReference) -> bool {
     task.dependencies().any(|d| d == reference)
 }
 
-fn key_of(record: &ProjectRecord, task: &Task) -> String {
-    match (record.key(), task.number()) {
+fn key_of(settings: &atm_common::Project, task: &Task) -> String {
+    match (settings.key(), task.number()) {
         (Some(prefix), Some(n)) => task_key(prefix.as_str(), n),
         _ => task.id().map(ToString::to_string).unwrap_or_default(),
     }
@@ -121,9 +120,9 @@ fn foreign_dependents(project: &Project, ids: &[TaskId]) -> Result<Vec<(TaskId, 
     let mut found = Vec::new();
     let every_place = Query::new().in_places(&[TaskPlace::Working, TaskPlace::Archive]);
     let others = crate::foreign::other_projects(project);
-    for (other, record) in others
+    for (other, settings) in others
         .iter()
-        .filter_map(|o| Some((o, o.data().settings().ok()?)))
+        .filter_map(|o| Some((o, o.data().settings(&o.settings().ok()?))))
     {
         let tasks = other.data().tasks(&every_place).unwrap_or_default();
         for task in &tasks {
@@ -132,7 +131,7 @@ fn foreign_dependents(project: &Project, ids: &[TaskId]) -> Result<Vec<(TaskId, 
                     continue;
                 };
                 if waits_for(task, &TaskReference::Foreign(reference)) {
-                    found.push((id.clone(), key_of(&record, task)));
+                    found.push((id.clone(), key_of(&settings, task)));
                 }
             }
         }
@@ -160,7 +159,7 @@ fn refused_or_gone(
     let mut refusals = Vec::new();
     let mut gone = Vec::new();
     for (id, (task, in_archive)) in ids.iter().filter_map(|id| Some((id, found.get(id)?))) {
-        let key = key_of(&work.record, &task);
+        let key = key_of(work.record.info(), &task);
         if !in_archive && task.kind(&vocabulary) == Some(Kind::Active) {
             refusals.push(format!("{key} is in progress"));
         }
@@ -177,7 +176,7 @@ fn refused_or_gone(
             .filter(|t| {
                 !t.id().is_some_and(|other| ids.contains(other)) && waits_for(t, &reference)
             })
-            .map(|t| key_of(&work.record, t))
+            .map(|t| key_of(work.record.info(), t))
             .chain(
                 foreign
                     .iter()

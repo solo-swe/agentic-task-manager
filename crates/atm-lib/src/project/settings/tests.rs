@@ -119,9 +119,9 @@ fn a_store_holding_none_yet_has_the_defaults_and_an_id_it_holds_none_of_is_not_f
 }
 
 #[test]
-fn a_project_without_task_data_has_no_settings() {
+fn a_project_without_task_data_has_the_defaults_where_its_store_reads_it_as_empty() {
     let empty = MemoryRuntime::of(MemoryStore::without_data()).open("p1");
-    assert_eq!(empty.settings().unwrap_err().code(), 1);
+    assert_eq!(empty.settings().unwrap(), atm_common::Project::default());
 }
 
 #[test]

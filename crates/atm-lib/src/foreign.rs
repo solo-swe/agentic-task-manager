@@ -246,10 +246,7 @@ fn data_stamp(project: &Project) -> TaskDataStamp {
 fn read(project: &Project) -> Option<Snapshot> {
     static GENERATION: AtomicU64 = AtomicU64::new(0);
     let data = project.data();
-    let record = data
-        .settings()
-        .ok()?
-        .with_tasks(data.tasks(&Query::new()).ok()?);
+    let record = data.record(data.tasks(&Query::new()).ok()?).ok()?;
     let meta_id = record.project_id().cloned();
     Some(Snapshot {
         meta_id,

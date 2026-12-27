@@ -63,15 +63,28 @@ impl<'a> CollectionData<'a> {
         Ok(self.task(id)?.is_some())
     }
 
-    /// The collection's settings: the project's, as the collection has them, without its tasks.
+    /// The collection's settings, of the project's `project` ([`crate::Project::settings`]): another collection than
+    /// the tasks holds its own collection and no next number (ADR-020).
+    #[must_use]
+    pub fn settings(&self, project: &atm_common::Project) -> atm_common::Project {
+        if self.collection() == Collection::Tasks {
+            return project.clone();
+        }
+        project
+            .clone()
+            .of_collection(self.collection())
+            .without_next_number()
+    }
+
+    /// The collection's settings with its sprints and releases, holding `tasks`.
     ///
     /// # Errors
     /// When the task data can't be read.
-    pub fn settings(&self) -> Result<ProjectRecord> {
-        Ok(collection_record(
-            &self.store().settings_record()?,
-            self.collection(),
-        ))
+    pub fn record(&self, tasks: Vec<Task>) -> Result<ProjectRecord> {
+        Ok(
+            collection_record(&self.store().settings_record()?, self.collection())
+                .with_tasks(tasks),
+        )
     }
 
     /// The collection's vocabularies, checked.
@@ -82,7 +95,7 @@ impl<'a> CollectionData<'a> {
         if self.collection() == Collection::Tasks {
             return self.store().vocabulary().cloned();
         }
-        Vocabulary::of_record(&self.settings()?)
+        Vocabulary::of_record(&self.record(Vec::new())?)
     }
 
     /// The collection's working task `id`.

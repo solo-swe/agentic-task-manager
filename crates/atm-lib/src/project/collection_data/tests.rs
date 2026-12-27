@@ -74,6 +74,24 @@ fn the_inbox_has_its_own_vocabulary_and_settings_and_no_sprint_counts() {
 }
 
 #[test]
+fn the_inbox_holds_the_projects_settings_as_its_own_collection_without_a_next_number() {
+    let project = project();
+    let settings: atm_common::Project =
+        serde_json::from_value(json!({"project": "Demo", "key": "DEM", "next_number": 7})).unwrap();
+    assert_eq!(project.data().settings(&settings), settings);
+    let inbox = project
+        .collection_data(Collection::Inbox)
+        .unwrap()
+        .settings(&settings);
+    assert_eq!(inbox.collection(), Collection::Inbox);
+    assert_eq!(inbox.key(), settings.key());
+    assert_eq!(
+        serde_json::to_value(&inbox).unwrap(),
+        json!({"project": "Demo", "key": "DEM", "collection": "inbox"})
+    );
+}
+
+#[test]
 fn the_dependencies_rules_look_up_are_those_named_and_what_they_duplicate() {
     let project = project();
     let tasks = project.data();

@@ -189,9 +189,7 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
     if request.dry_run {
         let data = project.data();
         let mut archive = ProjectRecord::of(atm_common::Project::default(), data.archived_tasks()?);
-        let record = data
-            .settings()?
-            .with_tasks(data.tasks(&atm_db::Query::new())?);
+        let record = data.record(data.tasks(&atm_db::Query::new())?)?;
         let ArchivePlan {
             moving,
             dropped,

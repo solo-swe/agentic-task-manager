@@ -61,7 +61,7 @@ fn a_date_option_keeps_removes_or_sets_its_field() {
 fn a_folder_without_a_project_has_no_task_data_to_read() {
     let mut empty = nowhere();
     assert_eq!(empty.path(), super::test_project::nowhere_folder());
-    assert!(empty.project().unwrap().data().settings().is_err());
+    assert!(empty.project().unwrap().settings().is_err());
     assert_eq!(printed(), "");
 }
 
@@ -162,7 +162,7 @@ fn a_project_whose_data_has_problems_is_refused_unless_shown() {
         assert!(refused.ends_with("; run atm doctor"), "{refused}");
         assert!(f.project_as(None).is_err());
         let shown = f.project_with_problems().unwrap();
-        assert!(shown.data().settings().is_ok());
+        assert!(shown.settings().is_ok());
         assert_ne!(atm_lib::test_reads::working_tasks(shown), []);
     }
 }

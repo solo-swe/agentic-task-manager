@@ -48,9 +48,7 @@ fn ids_of<'a>(tasks: impl IntoIterator<Item = &'a Task>) -> Vec<TaskId> {
 
 fn alias_holders_in_record(project: &Project, key: &str) -> Result<Vec<TaskId>> {
     let data = project.data();
-    let record = data
-        .settings()?
-        .with_tasks(data.tasks(&atm_db::Query::new())?);
+    let record = data.record(data.tasks(&atm_db::Query::new())?)?;
     let archive = data.archived_tasks()?;
     if !named_by_key(keys::resolve(&record, &archive, key)) {
         return Ok(Vec::new());
@@ -63,7 +61,7 @@ fn alias_holders_by_query(project: &Project, key: &str) -> Result<Vec<TaskId>> {
     let Some(number) = keys::key_number(key) else {
         return Ok(Vec::new());
     };
-    let held = data.settings()?.with_tasks(data.tasks_numbered(number)?);
+    let held = data.record(data.tasks_numbered(number)?)?;
     if !named_by_key(keys::resolve(&held, &[] as &[Task], key)) {
         return Ok(Vec::new());
     }

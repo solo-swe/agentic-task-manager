@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use atm_common::project::{Workflow, WorkflowType};
-use atm_common::{Actor, BlockedOn, Kind, ProjectRecord, TaskId, TaskKey, Vocabulary};
+use atm_common::{Actor, BlockedOn, Kind, TaskId, TaskKey, Vocabulary};
 use serde::Serialize;
 
 use super::Item;
@@ -258,7 +258,7 @@ fn agent_tasks<'a>(items: &[&'a Item]) -> Vec<&'a Item> {
 
 pub(super) fn project_numbers(
     items: &[&Item],
-    record: &ProjectRecord,
+    settings: &atm_common::Project,
     vocab: &Vocabulary,
     now: i64,
 ) -> ProjectNumbers {
@@ -267,7 +267,7 @@ pub(super) fn project_numbers(
         .iter()
         .map(|i| super::ms(i.task.created_at()))
         .collect());
-    let meta_created = super::ms(record.created_at());
+    let meta_created = super::ms(settings.created_at());
     let first_start = min(items
         .iter()
         .map(|i| super::ms(i.task.started_at()))
@@ -292,7 +292,7 @@ pub(super) fn project_numbers(
         .iter()
         .filter_map(|i| i.task.pull_request_number())
         .collect();
-    let direct = record.own_workflow().and_then(Workflow::kind) == Some(WorkflowType::Direct);
+    let direct = settings.own_workflow().and_then(Workflow::kind) == Some(WorkflowType::Direct);
     let agents = agent_tasks(items);
     let (together, alone): (Vec<&Item>, Vec<&Item>) = agents.iter().partition(|i| i.with_user);
     let use_of = |list: &[&Item]| time_use(list, None, now);

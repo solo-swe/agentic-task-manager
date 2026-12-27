@@ -586,11 +586,11 @@ pub fn listed_tasks<'p>(project: &'p Project, filters: &Filters) -> Result<Vec<L
     };
     let _paging = atm_common::timings::phase("list: the page's tasks");
     let data = project.data();
-    let (vocab, settings) = (&data.vocabulary()?, data.settings()?);
+    let (vocab, settings) = (&data.vocabulary()?, data.settings(&project.settings()?));
     let listed = |task: Task| ListedTask {
         kind: task.kind(vocab),
         priority: vocab.priority_of(&task),
-        key: atm_common::keys::key_of(settings.info(), &task),
+        key: atm_common::keys::key_of(&settings, &task),
         task: Cow::Owned(task),
     };
     Ok(listed_page(project, filters, &copies, &ready)?
@@ -874,7 +874,7 @@ fn pages_of(
     let plan = crate::sprints::planned_task_sprints(project)?;
     let sprints = &plan.places;
     let links = crate::tasks::Backlinks::of(&tasks);
-    let record = &data.settings()?.with_tasks(held.clone());
+    let record = &data.record(held.clone())?;
     drop(preparing);
     for (made, filters) in pages.iter_mut().zip(asked) {
         if made.is_some() {
@@ -1054,7 +1054,7 @@ fn lazy_page(project: &Project, filters: &Filters) -> Result<Option<TaskViewPage
     if filters.archived {
         return Ok(None);
     }
-    let settings = data.settings()?;
+    let settings = data.record(Vec::new())?;
     let vocab = &data.vocabulary()?;
     if project.collection() == Collection::Tasks && vocab.sprints.is_empty() {
         return Ok(None);

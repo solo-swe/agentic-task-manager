@@ -112,8 +112,8 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
     let preparing = atm_common::timings::phase("snapshot: settings, vocabulary, archive");
     let data = project.data();
     let store = data.store();
-    let settings = data.settings()?;
-    let meta = settings.info().clone();
+    let settings = data.record(Vec::new())?;
+    let meta = data.settings(&project.settings()?);
     let vocabulary = data.vocabulary()?;
     let archive = crate::archive::archive_mode(project);
     drop(preparing);
