@@ -623,7 +623,7 @@ fn convert(ctx: Context, folder: &mut WorkingFolder, to: &str) -> Result<()> {
         );
         return Ok(());
     }
-    let done = atm_lib::convert::convert(project, to)?;
+    let done = atm_lib::convert::convert(project, to, &mut show_progress)?;
     if ctx.json {
         print_json(&done);
         return Ok(());
@@ -656,6 +656,19 @@ fn convert(ctx: Context, folder: &mut WorkingFolder, to: &str) -> Result<()> {
         );
     }
     Ok(())
+}
+
+fn show_progress(progress: atm_lib::convert::ConversionProgress) {
+    use atm_lib::convert::ConvertedPart;
+    let part = match progress.part {
+        ConvertedPart::Tasks => "tasks",
+        ConvertedPart::InboxItems => "inbox items",
+        ConvertedPart::Reviews => "reviews",
+    };
+    crate::output::progress(
+        &format!("Moving {part}: {} of {}", progress.done, progress.total),
+        progress.done == progress.total,
+    );
 }
 
 pub fn sync(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {

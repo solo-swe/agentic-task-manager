@@ -19,6 +19,13 @@ pub enum ColorMode {
 struct Settings {
     color: bool,
     width: Option<usize>,
+    progress: ProgressShown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProgressShown {
+    OverOneLine,
+    LineByLine,
 }
 
 static SETTINGS: OnceLock<Settings> = OnceLock::new();
@@ -37,7 +44,24 @@ fn settings() -> Settings {
     *SETTINGS.get_or_init(|| Settings {
         color: false,
         width: None,
+        progress: ProgressShown::LineByLine,
     })
+}
+
+/// A step of a long command's progress on standard error, cleaned ([`clean`]): in a terminal over the step before
+/// it, the line ended once `finished`; elsewhere a line of its own.
+pub fn progress(line: &str, finished: bool) {
+    err(&progress_text(line, finished, settings().progress));
+}
+
+fn progress_text(line: &str, finished: bool, shown: ProgressShown) -> String {
+    match shown {
+        ProgressShown::OverOneLine => {
+            let end = if finished { "\n" } else { "" };
+            format!("\r\x1b[2K{}{end}", clean(line))
+        }
+        ProgressShown::LineByLine => clean(line).into_owned() + "\n",
+    }
 }
 
 /// The terminal's width; `None` in a pipe or a file, where nothing is cut.

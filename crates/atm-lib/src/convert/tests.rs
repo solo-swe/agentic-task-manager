@@ -8,8 +8,8 @@ use atm_review::{ReviewFilter, ReviewStore};
 use serde_json::{Map, Value, json};
 
 use super::{
-    Carrying, StoreTarget, carry_reviews, carry_tasks, everything, merged, present,
-    refuse_unreadable,
+    BATCH, Carrying, ConversionProgress, ConvertedPart, StoreTarget, carry_reviews, carry_tasks,
+    everything, merged, present, refuse_unreadable,
 };
 
 fn task(id: u8, name: &str, updated: &str) -> Task {
@@ -159,9 +159,21 @@ fn tasks_are_carried_replacing_or_merging() {
         item(4, "A note"),
     ]);
     let mut empty = SharedMemoryStore::new(MemoryStore::without_data()).open();
+    let mut told = Vec::new();
     assert_eq!(
-        carry_tasks(&source, &mut empty, Carrying::Replace).unwrap(),
+        carry_tasks(&source, &mut empty, Carrying::Replace, &mut |p| told
+            .push(p))
+        .unwrap(),
         (3, 1)
+    );
+    assert_eq!(
+        told,
+        [
+            progress(ConvertedPart::Tasks, 0, 3),
+            progress(ConvertedPart::Tasks, 3, 3),
+            progress(ConvertedPart::InboxItems, 0, 1),
+            progress(ConvertedPart::InboxItems, 1, 1),
+        ]
     );
     assert_eq!(
         names_of(&empty),
@@ -180,9 +192,20 @@ fn tasks_are_carried_replacing_or_merging() {
         ],
         Vec::new(),
     );
+    let mut told = Vec::new();
     assert_eq!(
-        carry_tasks(&source, &mut held, Carrying::Merge).unwrap(),
+        carry_tasks(&source, &mut held, Carrying::Merge, &mut |p| told.push(p)).unwrap(),
         (4, 1)
+    );
+    assert_eq!(
+        told,
+        [
+            progress(ConvertedPart::Tasks, 0, 4),
+            progress(ConvertedPart::InboxItems, 0, 1),
+            progress(ConvertedPart::Tasks, 4, 4),
+            progress(ConvertedPart::InboxItems, 1, 1),
+        ],
+        "into data there already: one write, told before and after"
     );
     assert_eq!(
         names_of(&held),
@@ -194,12 +217,51 @@ fn tasks_are_carried_replacing_or_merging() {
             "A note"
         ]
     );
-    carry_tasks(&source, &mut held, Carrying::Replace).unwrap();
+    carry_tasks(&source, &mut held, Carrying::Replace, &mut |_| ()).unwrap();
     assert_eq!(
         names_of(&held),
         ["One, later", "Two, earlier", "Three", "A note"],
         "replacing, its own others go"
     );
+}
+
+fn progress(part: ConvertedPart, done: usize, total: usize) -> ConversionProgress {
+    ConversionProgress { part, done, total }
+}
+
+#[test]
+fn many_tasks_are_written_in_batches_each_told_and_none_lost() {
+    let many = 2 * BATCH + 1;
+    let source = record(
+        (1..=many)
+            .map(|n| {
+                serde_json::from_value(json!({
+                    "id": format!("01a00000-0000-7000-8000-{n:012}"),
+                    "name": "A task",
+                    "status": "todo",
+                }))
+                .unwrap()
+            })
+            .collect(),
+    );
+    let mut empty = SharedMemoryStore::new(MemoryStore::without_data()).open();
+    let mut told = Vec::new();
+    assert_eq!(
+        carry_tasks(&source, &mut empty, Carrying::Replace, &mut |p| told
+            .push(p))
+        .unwrap(),
+        (many, 0)
+    );
+    assert_eq!(
+        told,
+        [
+            progress(ConvertedPart::Tasks, 0, many),
+            progress(ConvertedPart::Tasks, BATCH, many),
+            progress(ConvertedPart::Tasks, 2 * BATCH, many),
+            progress(ConvertedPart::Tasks, many, many),
+        ]
+    );
+    assert_eq!(names_of(&empty).len(), many);
 }
 
 #[test]
@@ -224,17 +286,29 @@ fn reviews_are_carried_whole_and_merged_by_their_update() {
             .unwrap();
     }
     let mut target = Reviews::new();
+    let mut told = Vec::new();
     assert_eq!(
-        carry_reviews(&source, &mut target, Carrying::Replace).unwrap(),
+        carry_reviews(&source, &mut target, Carrying::Replace, &mut |p| told
+            .push(p))
+        .unwrap(),
         (2, 0)
+    );
+    assert_eq!(
+        told,
+        [
+            progress(ConvertedPart::Reviews, 0, 2),
+            progress(ConvertedPart::Reviews, 2, 2),
+        ]
     );
     assert_eq!(
         target.list(&ReviewFilter::default()).unwrap(),
         source.list(&ReviewFilter::default()).unwrap()
     );
+    let mut told = Vec::new();
     assert_eq!(
-        carry_reviews(&source, &mut target, Carrying::Merge).unwrap(),
+        carry_reviews(&source, &mut target, Carrying::Merge, &mut |p| told.push(p)).unwrap(),
         (0, 0),
         "it holds them as updated already"
     );
+    assert!(told.is_empty(), "nothing to move, nothing told");
 }

@@ -105,6 +105,32 @@ fn priorities_are_styled_by_their_place() {
 }
 
 #[test]
+fn progress_is_written_over_one_line_in_a_terminal_and_a_line_each_elsewhere() {
+    let over = ProgressShown::OverOneLine;
+    assert_eq!(
+        progress_text("Moving tasks: 0 of 3", false, over),
+        "\r\u{1b}[2KMoving tasks: 0 of 3"
+    );
+    assert_eq!(
+        progress_text("Moving tasks: 3 of 3", true, over),
+        "\r\u{1b}[2KMoving tasks: 3 of 3\n"
+    );
+    for finished in [false, true] {
+        assert_eq!(
+            progress_text("Moving tasks: 1 of 3", finished, ProgressShown::LineByLine),
+            "Moving tasks: 1 of 3\n"
+        );
+    }
+    assert_eq!(
+        progress_text("a\u{1b}]52;c;x\u{7}b", false, ProgressShown::LineByLine),
+        "a]52;c;xb\n",
+        "cleaned"
+    );
+    progress("Moving reviews: 1 of 1", true);
+    assert_eq!(printed().1, "Moving reviews: 1 of 1\n");
+}
+
+#[test]
 fn nothing_is_styled_unless_styling_is_on() {
     assert_eq!(paint(HEADING, "x"), "x");
     assert_eq!(error_prefix(), "error:");

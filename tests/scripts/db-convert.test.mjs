@@ -91,7 +91,22 @@ test('a project goes to sidedb and back with nothing lost, the archive working a
     assert.equal(tasks.size, 4);
     assert.ok(reviews.get('CR-1').comments.length > 0);
 
-    const to = atm(root, ['db', 'convert', '--to', 'sidedb']);
+    const moving = runAtm(['db', 'convert', '--to', 'sidedb'], root, AGENT);
+    assert.equal(moving.code, 0, moving.stderr);
+    const to = moving.stdout;
+    assert.equal(
+      moving.stderr,
+      [
+        'Moving tasks: 0 of 3',
+        'Moving tasks: 3 of 3',
+        'Moving inbox items: 0 of 1',
+        'Moving inbox items: 1 of 1',
+        'Moving reviews: 0 of 1',
+        'Moving reviews: 1 of 1',
+        '',
+      ].join('\n'),
+      'its progress, a plain line each outside a terminal',
+    );
     assert.match(to, /^Moved to sidedb: 3 task\(s\), 1 inbox item\(s\), 1 review\(s\)/m);
     assert.match(to, /^Committed [0-9a-f]{12}\.$/m);
     for (const gone of ['tasks.json', 'tasks-archive.json', 'inbox.json', 'reviews']) {
@@ -106,7 +121,11 @@ test('a project goes to sidedb and back with nothing lost, the archive working a
     assert.notEqual(again.code, 0);
     assert.match(again.stderr, /on sidedb already/);
 
-    const back = atm(root, ['db', 'convert', '--to', 'json-git']);
+    const movingBack = runAtm(['db', 'convert', '--to', 'json-git'], root, AGENT);
+    assert.equal(movingBack.code, 0, movingBack.stderr);
+    const back = movingBack.stdout;
+    assert.match(movingBack.stderr, /^Moving tasks: 3 of 3$/m);
+    assert.match(movingBack.stderr, /^Moving reviews: 1 of 1$/m);
     assert.match(back, /^Moved to json-git: 3 task\(s\), 1 inbox item\(s\), 1 review\(s\)/m);
     assert.match(back, /none archived: atm db archive/);
     assert.equal(git(['status', '--porcelain', '--', '.agentic-task-manager'], root), '', 'all committed');

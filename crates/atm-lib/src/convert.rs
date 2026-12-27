@@ -63,6 +63,25 @@ impl StoreTarget {
     }
 }
 
+/// What a conversion moves, in the order it moves them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConvertedPart {
+    Tasks,
+    InboxItems,
+    Reviews,
+}
+
+/// How far a conversion is in moving one of its parts: told as it starts it, and after each batch written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct ConversionProgress {
+    pub part: ConvertedPart,
+    pub done: usize,
+    pub total: usize,
+}
+
+const BATCH: usize = 500;
+
 /// What `atm db convert` did.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Conversion {
@@ -105,7 +124,8 @@ fn merged(held: &[Task], from: &[Task]) -> Vec<Task> {
 }
 
 /// Write `record`'s items into `target` as `carrying` says, its settings too when it replaces; the target's data made
-/// first when it has none. The tasks carried and the inbox's items.
+/// first when it has none, its tasks then its inbox's items written in batches, each `told` as it goes. Into data
+/// there already, the change is one write, `told` before and after. The tasks carried and the inbox's items.
 ///
 /// # Errors
 /// What the target refuses, or can't write.
@@ -113,18 +133,27 @@ pub fn carry_tasks(
     record: &ProjectRecord,
     target: &mut TaskStore,
     carrying: Carrying,
+    told: &mut dyn FnMut(ConversionProgress),
 ) -> Result<(usize, usize)> {
     if !target.store().exists() {
         let store = target.store_mut();
         store.create(&record.with_tasks(Vec::new()))?;
-        store.write_changes(&mut || {
-            let mut changes = ChangeSet::default();
-            for task in record.tasks() {
-                changes.create(task.clone());
-            }
-            Ok(changes)
-        })?;
-        return Ok(counted(record.tasks()));
+        let (inbox, tasks) = by_collection(record.tasks());
+        for (part, items) in [
+            (ConvertedPart::Tasks, &tasks),
+            (ConvertedPart::InboxItems, &inbox),
+        ] {
+            in_batches(part, items, told, &mut |batch| {
+                store.write_changes(&mut || {
+                    let mut changes = ChangeSet::default();
+                    for task in batch {
+                        changes.create((*task).clone());
+                    }
+                    Ok(changes)
+                })
+            })?;
+        }
+        return Ok((tasks.len(), inbox.len()));
     }
     let held_tasks = crate::pages::every(&target.task_dao()?, &Query::new())?;
     let held = target.store().settings_record()?.with_tasks(held_tasks);
@@ -132,22 +161,65 @@ pub fn carry_tasks(
         Carrying::Replace => record.clone(),
         Carrying::Merge => held.with_tasks(merged(held.tasks(), record.tasks())),
     };
+    let (inbox, tasks) = by_collection(carried.tasks());
+    let parts = [
+        (ConvertedPart::Tasks, tasks.len()),
+        (ConvertedPart::InboxItems, inbox.len()),
+    ];
+    let parts = parts.into_iter().filter(|(_, total)| *total > 0);
+    for (part, total) in parts.clone() {
+        told(ConversionProgress {
+            part,
+            done: 0,
+            total,
+        });
+    }
     target
         .store_mut()
         .write_changes(&mut || Ok(ChangeSet::making(&held, &carried)))?;
-    Ok(counted(carried.tasks()))
+    for (part, total) in parts {
+        told(ConversionProgress {
+            part,
+            done: total,
+            total,
+        });
+    }
+    Ok((tasks.len(), inbox.len()))
 }
 
-fn counted(tasks: &[Task]) -> (usize, usize) {
-    let inbox = tasks
+fn by_collection(tasks: &[Task]) -> (Vec<&Task>, Vec<&Task>) {
+    tasks
         .iter()
-        .filter(|t| t.collection() == Collection::Inbox)
-        .count();
-    (tasks.len() - inbox, inbox)
+        .partition(|t| t.collection() == Collection::Inbox)
+}
+
+fn in_batches<T>(
+    part: ConvertedPart,
+    items: &[T],
+    told: &mut dyn FnMut(ConversionProgress),
+    write: &mut dyn FnMut(&[T]) -> Result<()>,
+) -> Result<()> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    let total = items.len();
+    told(ConversionProgress {
+        part,
+        done: 0,
+        total,
+    });
+    let mut done = 0;
+    for batch in items.chunks(BATCH) {
+        write(batch)?;
+        done += batch.len();
+        told(ConversionProgress { part, done, total });
+    }
+    Ok(())
 }
 
 /// Keep `source`'s reviews in `target`, each whole, as `carrying` says (merging, one `target` holds updated as late or
-/// later stays), and record its rewrites. The reviews carried and the rewrites recorded.
+/// later stays), in batches each `told` as it goes, and record its rewrites. The reviews carried and the rewrites
+/// recorded.
 ///
 /// # Errors
 /// Either store can't be read, or `target` written.
@@ -155,6 +227,7 @@ pub fn carry_reviews(
     source: &dyn ReviewStore,
     target: &mut dyn ReviewStore,
     carrying: Carrying,
+    told: &mut dyn FnMut(ConversionProgress),
 ) -> Result<(usize, usize)> {
     let held: HashMap<_, _> = match carrying {
         Carrying::Replace => HashMap::new(),
@@ -172,7 +245,11 @@ pub fn carry_reviews(
                 .is_none_or(|updated| *updated < review.data().updated)
         })
         .collect();
-    let reviews = target.import_all(carried)?;
+    let mut reviews = 0;
+    in_batches(ConvertedPart::Reviews, &carried, told, &mut |batch| {
+        reviews += target.import_all(batch.to_vec())?;
+        Ok(())
+    })?;
     let mut rewrites = 0;
     for rewrite in source.rewrites()? {
         if target.record_rewrite(&rewrite)? == RewriteRecording::Recorded {
@@ -253,11 +330,15 @@ fn left_over_source(
 
 /// `atm db convert --to <key>`: `project`'s data moved to the stores `key` names (or, on them already, what another
 /// store left in the working tree carried over), its configuration naming them, the old stores' files removed, one
-/// commit made.
+/// commit made; how far it is in moving the data `told` as it goes ([`ConversionProgress`]).
 ///
 /// # Errors
 /// A project not in git, or on the target already with nothing left over; what a store refuses; the commit.
-pub fn convert(project: &Project, key: &str) -> Result<Conversion> {
+pub fn convert(
+    project: &Project,
+    key: &str,
+    told: &mut dyn FnMut(ConversionProgress),
+) -> Result<Conversion> {
     let root = project
         .root()
         .ok_or_else(|| Error::Invalid("atm db convert works on a project in a folder".into()))?
@@ -298,19 +379,21 @@ pub fn convert(project: &Project, key: &str) -> Result<Conversion> {
     let target_config = target.configured(&config);
     let carrying = phase("convert: the tasks carried");
     let mut target_store = stores.open_store(&target.store, &target_config)?;
-    let (tasks, inbox) = carry_tasks(&record, &mut target_store, source.carrying)?;
+    let (tasks, inbox) = carry_tasks(&record, &mut target_store, source.carrying, told)?;
     drop(carrying);
     let carrying = phase("convert: the reviews carried");
     let mut target_reviews = open_reviews(&target_config)?;
-    let (reviews, rewrites) = carry_reviews(&source_reviews, &mut target_reviews, source.carrying)?;
+    let (reviews, rewrites) =
+        carry_reviews(&source_reviews, &mut target_reviews, source.carrying, told)?;
     drop(carrying);
     let config_changed = atm_db::open::write_config_values(
         &root,
         &[(STORE_KEY, &target.store), (REVIEWS_KEY, &target.reviews)],
     )?;
-    let syncing = phase("convert: synced");
-    let sync_failed = sync_both(target_store.store(), &target_reviews);
-    drop(syncing);
+    let sync_failed = {
+        let _syncing = phase("convert: synced");
+        sync_both(target_store.store(), &target_reviews)
+    };
     let _committing = phase("convert: old files removed and committed");
     let target_files = present(
         &root,
@@ -336,16 +419,7 @@ pub fn convert(project: &Project, key: &str) -> Result<Conversion> {
     }
     paths.extend(removed_tracked);
     paths.extend(target_files);
-    let paths: Vec<ProjectPath> = paths
-        .iter()
-        .map(|p| ProjectPath::parse(p))
-        .collect::<Result<_>>()?;
-    let message = format!("chore: atm db convert --to {}", target.store);
-    let commit = if paths.is_empty() {
-        None
-    } else {
-        Some(vcs.commit(&paths, &message)?.to_string())
-    };
+    let commit = committed(&vcs, &paths, &target.store)?;
     let archive_kept = matches!(target_store.store().archive_support(), ArchiveSupport::Kept);
     Ok(Conversion {
         to: target,
@@ -358,6 +432,18 @@ pub fn convert(project: &Project, key: &str) -> Result<Conversion> {
         sync_failed,
         archive_kept,
     })
+}
+
+fn committed(vcs: &atm_vcs::Vcs, paths: &[String], store: &str) -> Result<Option<String>> {
+    if paths.is_empty() {
+        return Ok(None);
+    }
+    let paths: Vec<ProjectPath> = paths
+        .iter()
+        .map(|p| ProjectPath::parse(p))
+        .collect::<Result<_>>()?;
+    let message = format!("chore: atm db convert --to {store}");
+    Ok(Some(vcs.commit(&paths, &message)?.to_string()))
 }
 
 fn sync_both(tasks: &dyn Store, reviews: &SharedReviewStore) -> Option<String> {
