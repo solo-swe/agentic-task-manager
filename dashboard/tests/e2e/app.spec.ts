@@ -864,6 +864,94 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.getByLabel('Summary')).toHaveValue('Half written');
   });
 
+  test('a review scrolled, left for another tab and shown again, is where it was left (ATM-1373) @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    const header = {
+      id: 'r2',
+      reference: 'CR-2',
+      number: 2,
+      title: 'Many files',
+      status: 'waiting',
+      tasks: [],
+      author: 'claude:a',
+      reviewers: [],
+      created: '2026-11-17T10:00:00Z',
+      updated: '2026-11-17T10:00:00Z',
+    };
+    const head = ['line 1', 'line 2', 'line 3'];
+    const files = Array.from({ length: 12 }, (_, i) => {
+      const path = `src/f${String(i).padStart(2, '0')}.rs`;
+      const added = Array.from({ length: 60 }, (_, n) => `let value_${n} = ${n};`);
+      const doc = (lines: string[]) =>
+        projectDocument(path, lines.join('\n') + '\n', { kind: 'code', language: 'rust', line_offset: 1 });
+      tasksServer.setRevisionDocument(`b${i}`, doc(head)).setRevisionDocument(`a${i}`, doc([...head, ...added]));
+      return {
+        path,
+        old_path: path,
+        status: 'modified',
+        binary: false,
+        patch:
+          `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,3 +1,63 @@\n line 1\n line 2\n line 3\n` +
+          added.map((l) => `+${l}`).join('\n') +
+          '\n',
+        before: `b${i}`,
+        after: `a${i}`,
+      };
+    });
+    tasksServer
+      .setReviews({ reviews: [{ review: header, branch: null, chains: 0, open: 0, needs_you: true }], you: 'Ana' })
+      .setReview('CR-2', {
+        review: header,
+        summary: '',
+        branch: null,
+        rounds: [{ number: 1, kind: { kind: 'range' }, files: [], by: 'claude:a', at: '' }],
+        chains: [],
+        view: { round: 1, against: null, files },
+        needs_you: true,
+        you: 'Ana',
+      });
+    tasksServer.link(`/projects/${tasksServer.projectId}/reviews/CR-2`);
+    await page.goto('/');
+    const tabs = page.locator('[role="tab"][id^="app-tab-"]:not(#app-sidebar-projects *)');
+    const pane = page.locator('.review-diffs');
+    await expect(page.locator('.review-file-card')).toHaveCount(12);
+    await expect(pane.locator('.diff-line').first()).toBeVisible();
+
+    const box = await pane.boundingBox();
+    if (!box) throw new Error('no pane');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 500);
+    const place = () =>
+      pane.evaluate((el) => {
+        const top = el.getBoundingClientRect().top;
+        const card = [...el.querySelectorAll<HTMLElement>('.review-file-card')].find(
+          (c) => c.getBoundingClientRect().bottom > top + 1,
+        );
+        return card ? `${card.dataset.file} ${Math.round(card.getBoundingClientRect().top - top)}` : '';
+      });
+    let left = '';
+    await expect
+      .poll(async () => {
+        const now = await place();
+        const still = now === left;
+        left = now;
+        return still;
+      })
+      .toBe(true);
+    expect(left).not.toMatch(/^src\/f00\.rs /);
+
+    await tasksServer.pushLink(`/projects/${tasksServer.projectId}/list`);
+    await expect(tabs).toHaveCount(2);
+    await expect(page.locator('#review-page')).toHaveCount(0);
+    await tabs.nth(0).click();
+    await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+    await expect.poll(place).toBe(left);
+  });
+
   for (const { decision, from, to } of [
     { decision: 'approve', from: 'waiting', to: 'approved' },
     { decision: 'request_changes', from: 'waiting', to: 'changes_requested' },

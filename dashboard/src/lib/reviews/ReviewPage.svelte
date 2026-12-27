@@ -3,6 +3,7 @@
   import type { DocumentRef } from '../documents';
   import type { DocumentSource } from '../documents/source';
   import { readStored, writeStored } from '../prefs';
+  import { park, unpark } from '../tab-parked';
   import Icon from '../ui/Icon.svelte';
   import FindBar from '../ui/FindBar.svelte';
   import { findAll, markMatches, normalized, stepped } from '../find';
@@ -234,7 +235,15 @@
 
   type Place = { path: string; top: number };
 
-  let commentShown: string | null = null;
+  const placeKey = untrack(() => `review-place:${review.id}`);
+  const shownOn = untrack(() => appTab);
+  const leftAt = unpark<Place>(shownOn, placeKey);
+  let readAt: Place | null = leftAt ?? null;
+  onDestroy(() => {
+    if (readAt) park(shownOn, placeKey, readAt);
+  });
+
+  let commentShown: string | null = leftAt ? untrack(() => comment) : null;
   $effect(() => {
     const id = comment;
     void allChains;
@@ -333,6 +342,7 @@
     scrolling = requestAnimationFrame(() => {
       scrolling = 0;
       findTop();
+      readAt = firstInView();
     });
   }
 
@@ -358,13 +368,13 @@
     const off = card.getBoundingClientRect().top - el.getBoundingClientRect().top - at;
     if (Math.abs(off) >= 1) el.scrollTop += off;
   }
-  async function showFile(path: string, address = true, comment: string | null = null) {
+  async function showFile(path: string, address = true, comment: string | null = null, at = 0) {
     opened = true;
     holdNearCards();
     wanted = path;
-    pinOffset = 0;
+    pinOffset = at;
     await tick();
-    toTop(cardOf(path));
+    toTop(cardOf(path), at);
     atFile = chosen = pinned = path;
     writing?.();
     if (address) writing = whenIdle(() => (comment ? onfile(path, comment) : onfile(path)));
@@ -405,7 +415,13 @@
   });
   let opened = false;
   $effect(() => {
-    if (opened || !list || !file || !files.some((f) => f.path === file)) return;
+    if (opened || !list) return;
+    if (leftAt && files.some((f) => f.path === leftAt.path)) {
+      opened = true;
+      void showFile(leftAt.path, false, null, leftAt.top);
+      return;
+    }
+    if (!file || !files.some((f) => f.path === file)) return;
     opened = true;
     void showFile(file, false);
   });
