@@ -889,5 +889,5 @@ impl<R: Repository<Database: Send + 'static>> Store for SidedbStore<R> {
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod integration_tests;

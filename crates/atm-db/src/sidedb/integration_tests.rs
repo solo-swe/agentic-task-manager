@@ -13,7 +13,6 @@ fn git(dir: &Path, args: &[&str]) {
     );
 }
 
-#[cfg(unix)]
 fn refusing_all_but_branches_and_tags(remote: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let hook = remote.join("hooks").join("pre-receive");
@@ -26,7 +25,6 @@ fn refusing_all_but_branches_and_tags(remote: &Path) {
     std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-#[cfg(unix)]
 #[test]
 fn a_remote_that_refuses_the_data_is_the_status_refused_and_the_sync_says_what_to_do() {
     let dir = atm_common::test_dir::TestDir::new();
