@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import type { Locator } from '@playwright/test';
 import {
   addressOf,
   ALL_FEATURES,
@@ -2264,6 +2265,32 @@ test.describe('the dashboard in the atm app', () => {
       await expect.poll(() => opacity('work')).toBe(1);
     },
   );
+
+  test('the ⋯ menu of the workspaces that don’t fit is in the menus’ size, as anything shown over the page is (ATM-1362)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    tasksServer.workspaces(Array.from({ length: 12 }, (_, n) => `space-${n + 1}`));
+    await page.goto('/');
+    await page.locator('#sidebar-workspace-more').click();
+    const menu = page.locator('#sidebar-workspace-more-menu');
+    await expect(menu.locator('.workspace-option').first()).toBeVisible();
+    const size = (part: Locator) => part.evaluate((el) => getComputedStyle(el).fontSize);
+    expect(await size(menu.locator('.workspace-option-name').first())).toBe('12px');
+    expect(await size(menu.locator('.workspace-option-count').first())).toBe('11px');
+    const beside = await page.evaluate(() => {
+      const shown = document.createElement('div');
+      shown.textContent = 'shown over the page';
+      document.body.append(shown);
+      const fontSize = getComputedStyle(shown).fontSize;
+      shown.remove();
+      return fontSize;
+    });
+    expect(beside, 'anything put beside the app’s root').toBe('12px');
+    expect(await size(page.locator('.app-root')), 'the app’s own text keeps its base').toBe('16px');
+  });
 
   test(
     'a project’s right-click: Add to workspace ▸, Move to ▸, Remove from… (ATM-845)',

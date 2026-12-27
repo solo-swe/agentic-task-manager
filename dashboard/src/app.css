@@ -20,6 +20,14 @@ body {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  /* What Bits UI shows over the page (menus, popovers) is put beside the app's root, not in it: it takes the menus'
+     size, so a part that sets none is never in the browser's 16px (ATM-1362) */
+  font-size: var(--text-sm);
+}
+
+/* The app itself, in app.html: its text keeps the browser's base size it was designed on */
+.app-root {
+  font-size: medium;
 }
 
 /* Every page's main area (App.svelte), between the title bar and the status bar: it takes the rest of the
