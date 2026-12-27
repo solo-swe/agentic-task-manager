@@ -1022,8 +1022,8 @@ needs a C toolchain but not WebKitGTK.
 
 ```bash
 cargo make build                 # atm-lib's types, the page atm and the app embed, then atm and the app
-cargo run -p atm-cli -- project status
-cargo run -p atm-app             # the app, showing the page as last built
+cargo make run-cli project status   # this checkout's atm, the page it embeds rebuilt first if its sources changed
+cargo make run-app               # the app, the same way
 cargo make dashboard-dev         # Vite dev server, on this checkout's atm and this repo's tasks
 ```
 
