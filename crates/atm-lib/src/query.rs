@@ -874,7 +874,7 @@ fn pages_of(
     let plan = crate::sprints::planned_task_sprints(project)?;
     let sprints = &plan.places;
     let links = crate::tasks::Backlinks::of(&tasks);
-    let record = &data.record(held.clone())?;
+    let settings = &data.settings(&project.settings()?);
     drop(preparing);
     for (made, filters) in pages.iter_mut().zip(asked) {
         if made.is_some() {
@@ -887,9 +887,9 @@ fn pages_of(
         let mut context = PageContext::of(
             project,
             filters,
-            (vocab, record),
+            (vocab, settings),
             &matching,
-            LinkTargets::of(&data, record, vocab, &tasks),
+            LinkTargets::of(&data, settings, vocab, &tasks),
         )?;
         {
             let _placing = atm_common::timings::phase("list: where their commits are");
@@ -942,7 +942,7 @@ struct PageContext<'p> {
     project: &'p Project,
     archived: bool,
     vocab: &'p Vocabulary,
-    record: &'p atm_common::ProjectRecord,
+    settings: &'p atm_common::Project,
     statuses: ReviewStatuses,
     troubled: HashMap<String, Vec<String>>,
     made: Option<std::collections::BTreeMap<u64, Vec<atm_common::TaskHandle>>>,
@@ -955,7 +955,7 @@ impl<'p> PageContext<'p> {
     fn of(
         project: &'p Project,
         filters: &Filters,
-        (vocab, record): (&'p Vocabulary, &'p atm_common::ProjectRecord),
+        (vocab, settings): (&'p Vocabulary, &'p atm_common::Project),
         page: &[&Task],
         targets: LinkTargets<'p>,
     ) -> Result<Self> {
@@ -963,7 +963,7 @@ impl<'p> PageContext<'p> {
             project,
             archived: filters.archived,
             vocab,
-            record,
+            settings,
             statuses: ReviewStatuses::of(project, page),
             troubled: if filters.archived {
                 HashMap::new()
@@ -1033,7 +1033,7 @@ impl<'p> PageContext<'p> {
         };
         derived.linked = self.targets.linked(t, &derived)?;
         Ok(TaskView {
-            task: atm_common::keys::with_key(self.record.info(), t),
+            task: atm_common::keys::with_key(self.settings, t),
             derived,
         })
     }
@@ -1054,7 +1054,7 @@ fn lazy_page(project: &Project, filters: &Filters) -> Result<Option<TaskViewPage
     if filters.archived {
         return Ok(None);
     }
-    let settings = data.record(Vec::new())?;
+    let settings = data.settings(&project.settings()?);
     let vocab = &data.vocabulary()?;
     if project.collection() == Collection::Tasks && vocab.sprints.is_empty() {
         return Ok(None);
@@ -1140,14 +1140,14 @@ fn lazy_page(project: &Project, filters: &Filters) -> Result<Option<TaskViewPage
 struct LinkTargets<'p> {
     working: std::collections::HashMap<&'p TaskId, &'p Task>,
     data: CollectionData<'p>,
-    record: &'p atm_common::ProjectRecord,
+    settings: &'p atm_common::Project,
     vocab: &'p atm_common::Vocabulary,
 }
 
 impl<'p> LinkTargets<'p> {
     fn of(
         data: &CollectionData<'p>,
-        record: &'p atm_common::ProjectRecord,
+        settings: &'p atm_common::Project,
         vocab: &'p atm_common::Vocabulary,
         tasks: &[&'p Task],
     ) -> Self {
@@ -1157,7 +1157,7 @@ impl<'p> LinkTargets<'p> {
                 .filter_map(|t| t.id().map(|id| (id, *t)))
                 .collect(),
             data: *data,
-            record,
+            settings,
             vocab,
         }
     }
@@ -1181,9 +1181,9 @@ impl<'p> LinkTargets<'p> {
                 continue;
             }
             if let Some(t) = self.working.get(&id) {
-                linked.push(TaskLink::of(id, t, false, self.record, self.vocab));
+                linked.push(TaskLink::of(id, t, false, self.settings, self.vocab));
             } else if let Some(t) = archived_task(&self.data, &id)? {
-                linked.push(TaskLink::of(id, &t, true, self.record, self.vocab));
+                linked.push(TaskLink::of(id, &t, true, self.settings, self.vocab));
             }
         }
         Ok(linked)

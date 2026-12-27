@@ -42,7 +42,7 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[TaskId]) -> Result<Unarchiv
     let now = project.now();
     let moves_back = crate::changes::change_every_task(project, |work: &mut ChangeData| {
         let mut archive = work.archive()?.clone();
-        drop_duplicates(&work.record, &mut archive);
+        drop_duplicates(work.record.tasks(), &mut archive);
         let found = |id: &TaskId| {
             archive
                 .tasks()
@@ -59,12 +59,19 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[TaskId]) -> Result<Unarchiv
         let back: Vec<Task> = ids.iter().filter_map(found).collect();
         work.tasks().extend(back);
         let vocab = Vocabulary::of_record(&work.record)?;
-        let again: Vec<TaskId> = archivable_by(&work.record, &vocab, None, None, now)
-            .into_iter()
-            .filter_map(Task::id)
-            .filter(|id| ids.contains(id))
-            .cloned()
-            .collect();
+        let again: Vec<TaskId> = archivable_by(
+            work.record.info(),
+            work.record.tasks(),
+            &vocab,
+            None,
+            None,
+            now,
+        )
+        .into_iter()
+        .filter_map(Task::id)
+        .filter(|id| ids.contains(id))
+        .cloned()
+        .collect();
         archive
             .tasks_mut()
             .retain(|t| !t.id().is_some_and(|id| ids.contains(id)));

@@ -87,6 +87,14 @@ impl<'a> CollectionData<'a> {
         )
     }
 
+    /// The phases the project's settings still list from before sprints, to be planned as sprints.
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn legacy_phases(&self) -> Result<Vec<atm_common::project::LegacyPhase>> {
+        Ok(self.store().settings_record()?.phases().cloned().collect())
+    }
+
     /// The collection's vocabularies, checked.
     ///
     /// # Errors

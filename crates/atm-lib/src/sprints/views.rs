@@ -179,12 +179,13 @@ fn with_planned<T>(
     let held_archive = data.archived_tasks()?;
     let working: Vec<&Task> = held.iter().collect();
     let archived: Vec<&Task> = held_archive.iter().collect();
-    let settings = data.record(Vec::new())?;
     let phased = vocab.sprints.is_empty()
-        && (settings.has_phases() || working.iter().chain(&archived).any(|t| t.has_phase()));
+        && (!data.legacy_phases()?.is_empty()
+            || working.iter().chain(&archived).any(|t| t.has_phase()));
     if !phased {
         return Ok(f(vocab, &working, &archived, false));
     }
+    let settings = data.record(Vec::new())?;
     let plan = || {
         let record = &settings.with_tasks(held.clone());
         let (migrated, archived) =

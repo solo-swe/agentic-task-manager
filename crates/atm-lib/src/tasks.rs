@@ -205,15 +205,16 @@ pub fn task_history(
 /// `NotFound` for an ID that is neither a working nor an archived task; any error reading the task data.
 pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>> {
     let data = project.data();
+    let settings = data.settings(&project.settings()?);
+    let vocab = data.vocabulary()?;
     if let Some(scope) = scope_of(project, ids)? {
-        let vocab = Vocabulary::of_record(&scope)?;
-        let tasks: Vec<&Task> = scope.tasks().iter().collect();
+        let tasks: Vec<&Task> = scope.iter().collect();
         let none = |_: &TaskId| Ok(None);
         return details_of(
             project,
             ids,
             DetailsSource {
-                record: &scope,
+                settings: &settings,
                 tasks: &tasks,
                 archive: &[],
                 archived: &none,
@@ -229,18 +230,18 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
         project,
         ids,
         DetailsSource {
-            record: &data.record(held.clone())?,
+            settings: &settings,
             tasks: &tasks,
             archive: &archive,
             archived: &archived,
-            vocab: &data.vocabulary()?,
+            vocab: &vocab,
         },
     )
 }
 
 #[derive(Clone, Copy)]
 struct DetailsSource<'a> {
-    record: &'a atm_common::ProjectRecord,
+    settings: &'a atm_common::Project,
     tasks: &'a [&'a Task],
     archive: &'a [Task],
     archived: &'a dyn Fn(&TaskId) -> Result<Option<Task>>,
@@ -265,7 +266,7 @@ fn referenced(task: &Task) -> impl Iterator<Item = &TaskId> {
         }))
 }
 
-fn scope_of(project: &Project, ids: &[TaskId]) -> Result<Option<atm_common::ProjectRecord>> {
+fn scope_of(project: &Project, ids: &[TaskId]) -> Result<Option<Vec<Task>>> {
     let data = project.data();
     if project.collection() != atm_common::Collection::Tasks
         || matches!(data.store().archive_support(), atm_db::ArchiveSupport::Kept)
@@ -284,7 +285,7 @@ fn scope_of(project: &Project, ids: &[TaskId]) -> Result<Option<atm_common::Proj
             known.push(task);
         }
     }
-    Ok(Some(data.record(known)?))
+    Ok(Some(known))
 }
 
 fn details_of(
@@ -293,7 +294,7 @@ fn details_of(
     source: DetailsSource,
 ) -> Result<Vec<TaskDetails>> {
     let DetailsSource {
-        record,
+        settings,
         tasks,
         archive,
         archived,
@@ -311,20 +312,15 @@ fn details_of(
             },
         };
         let mut view = view_task(&task, is_archived, tasks, archived, &foreign, vocab)?;
-        if atm_common::keys::keys_format(record.info()) {
+        if atm_common::keys::keys_format(settings) {
             let label = |id: &str| {
-                atm_common::keys::resolve(record.info(), record.tasks(), archive, id).map_or_else(
+                atm_common::keys::resolve(settings, tasks, archive, id).map_or_else(
                     |_| {
                         ForeignReference::parse(id)
                             .and_then(|other| crate::foreign::label(runtime, &other))
                             .unwrap_or_else(|| id.to_string())
                     },
-                    |f| {
-                        atm_common::keys::label_of(&atm_common::keys::with_key(
-                            record.info(),
-                            f.task,
-                        ))
-                    },
+                    |f| atm_common::keys::label_of(&atm_common::keys::with_key(settings, f.task)),
                 )
             };
             for d in &mut view.dependencies {
@@ -334,7 +330,7 @@ fn details_of(
             view.duplicated_by = view.duplicated_by.iter().map(|r| label(r)).collect();
             view.made_from = view.made_from.iter().map(|r| label(r)).collect();
             view.made_into = view.made_into.iter().map(|r| label(r)).collect();
-            view.task = atm_common::keys::with_key(record.info(), &view.task);
+            view.task = atm_common::keys::with_key(settings, &view.task);
         }
         views.push(view);
     }

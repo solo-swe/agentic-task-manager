@@ -87,7 +87,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let vocab = &data.vocabulary()?;
     let held = data.tasks(&atm_db::Query::new())?;
     let all: Vec<&Task> = held.iter().collect();
-    let record = &data.record(held.clone())?;
+    let settings = &data.settings(&project.settings()?);
     let claims = project.local_record().read();
     let atm_db::StoredSize {
         working: file_bytes,
@@ -224,7 +224,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let live = claims.live(now);
     let found = next_task(
         vocab,
-        record.info(),
+        settings,
         &all,
         &live,
         here.as_ref(),
@@ -279,10 +279,10 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
             .collect(),
         archived: data.archived_tasks()?.len(),
         archive_bytes,
-        open_in_closed_sprints: open_in_closed_sprints(vocab, record),
+        open_in_closed_sprints: open_in_closed_sprints(vocab, &held),
         suggest: crate::archive::keeps_an_archive(project)
             .ok()
-            .and_then(|()| archive_hint(record, vocab, file_bytes, project.now()))
+            .and_then(|()| archive_hint(settings, &held, vocab, file_bytes, project.now()))
             .map(|archive| Suggestion { archive }),
     };
     Ok(StatusReport {

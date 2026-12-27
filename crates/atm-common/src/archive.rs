@@ -1,10 +1,11 @@
+use std::borrow::Borrow;
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Number;
 
 use crate::vocabulary::Vocabulary;
-use crate::{ByteCount, Instant, ProjectRecord, SprintId, StatusId, Task, TaskId};
+use crate::{ByteCount, Instant, SprintId, StatusId, Task, TaskId};
 
 /// `meta.archive`, with the defaults for what it doesn't set (DM-2).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -44,29 +45,27 @@ pub fn finished_at(task: &Task) -> Option<Instant> {
     task.finished_at()
 }
 
-fn tasks_of(record: &ProjectRecord) -> impl Iterator<Item = &Task> {
-    record.tasks().iter()
-}
-
 fn finished(vocab: &Vocabulary, task: &Task) -> bool {
     task.is_finished(vocab)
 }
 
-/// The tasks `atm db archive` would move (DM-5.1): done- and skipped-kind, not finished in the last `keep_days`, not
-/// in an open PR.
+/// Of a project's `tasks`, those `atm db archive` would move (DM-5.1): done- and skipped-kind, not finished in the
+/// last `keep_days` of its `settings`, not in an open PR.
 #[must_use]
-pub fn archivable<'a>(
-    record: &'a ProjectRecord,
+pub fn archivable<'a, W: Borrow<Task>>(
+    settings: &crate::Project,
+    tasks: &'a [W],
     vocab: &Vocabulary,
     now: Instant,
 ) -> Vec<&'a Task> {
-    archivable_by(record, vocab, None, None, now)
+    archivable_by(settings, tasks, vocab, None, None, now)
 }
 
-/// The time `keep` days before `now` (`meta.archive.keep_days` without one); after it for a negative `keep`.
+/// The time `keep` days before `now` (the `settings`' `archive.keep_days` without one); after it for a negative
+/// `keep`.
 #[must_use]
-pub fn recent_since(record: &ProjectRecord, keep: Option<f64>, now: Instant) -> Instant {
-    let days = keep.unwrap_or_else(|| archive_settings(record.info()).keep_days);
+pub fn recent_since(settings: &crate::Project, keep: Option<f64>, now: Instant) -> Instant {
+    let days = keep.unwrap_or_else(|| archive_settings(settings).keep_days);
     let seconds = days * 86_400.0;
     let span = if seconds.is_nan() {
         Duration::ZERO
@@ -97,15 +96,18 @@ pub fn awaits_sprint_review(task: &Task) -> bool {
 /// those finished before `before` when given (`atm db archive --keep-days`, `--before`). A task waiting for its
 /// sprint's review stays.
 #[must_use]
-pub fn archivable_by<'a>(
-    record: &'a ProjectRecord,
+pub fn archivable_by<'a, W: Borrow<Task>>(
+    settings: &crate::Project,
+    tasks: &'a [W],
     vocab: &Vocabulary,
     before: Option<Instant>,
     keep: Option<f64>,
     now: Instant,
 ) -> Vec<&'a Task> {
-    let recent = recent_since(record, keep, now);
-    tasks_of(record)
+    let recent = recent_since(settings, keep, now);
+    tasks
+        .iter()
+        .map(Borrow::borrow)
         .filter(|t| finished(vocab, t))
         .filter(|t| !in_open_pr(t))
         .filter(|t| !awaits_sprint_review(t))
@@ -153,14 +155,15 @@ pub struct StrandedTask {
 /// The suggestion to archive (CLI-5.1), or None: when the working task data (`size`) is over `threshold_kb`, or has
 /// more archivable tasks than `threshold_tasks`, and there is something to move.
 #[must_use]
-pub fn archive_hint(
-    record: &ProjectRecord,
+pub fn archive_hint<W: Borrow<Task>>(
+    project: &crate::Project,
+    tasks: &[W],
     vocab: &Vocabulary,
     size: ByteCount,
     now: Instant,
 ) -> Option<ArchiveHint> {
-    let settings = archive_settings(record.info());
-    let movable = archivable(record, vocab, now).len();
+    let settings = archive_settings(project);
+    let movable = archivable(project, tasks, vocab, now).len();
     #[allow(
         clippy::cast_precision_loss,
         reason = "sizes and counts far below 2^52"
@@ -172,7 +175,10 @@ pub fn archive_hint(
     if movable == 0 || !(over_size || over_count) {
         return None;
     }
-    let done = tasks_of(record).filter(|t| finished(vocab, t)).count();
+    let done = tasks
+        .iter()
+        .filter(|t| finished(vocab, (*t).borrow()))
+        .count();
     Some(ArchiveHint {
         bytes: size,
         finished: done,
@@ -187,9 +193,14 @@ pub fn archive_hint(
 /// Unfinished tasks whose sprint is closed (T-330): reopened there, or left by a merge; the loop's default selection
 /// never takes them.
 #[must_use]
-pub fn open_in_closed_sprints(vocab: &Vocabulary, record: &ProjectRecord) -> Vec<StrandedTask> {
-    tasks_of(record)
-        .filter_map(|t| {
+pub fn open_in_closed_sprints<W: Borrow<Task>>(
+    vocab: &Vocabulary,
+    tasks: &[W],
+) -> Vec<StrandedTask> {
+    tasks
+        .iter()
+        .map(Borrow::borrow)
+        .filter_map(|t: &Task| {
             let sprint = vocab.sprint_of(t)?;
             (sprint.state() == crate::SprintState::Closed && !finished(vocab, t)).then(|| {
                 StrandedTask {
@@ -208,6 +219,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::ProjectRecord;
 
     fn vocab(record: &ProjectRecord) -> Vocabulary {
         Vocabulary::of_record(record).unwrap()
@@ -252,7 +264,7 @@ mod tests {
         ]});
         let record = record_from(doc);
         let ids = |now: Instant| -> Vec<Value> {
-            archivable(&record, &vocab(&record), now)
+            archivable(record.info(), record.tasks(), &vocab(&record), now)
                 .iter()
                 .map(|t| json!(t.id()))
                 .collect()
@@ -272,10 +284,17 @@ mod tests {
         ]});
         let record = record_from(doc);
         let ids = |before: Option<Instant>, keep: Option<f64>| -> Vec<Value> {
-            archivable_by(&record, &vocab(&record), before, keep, NOW)
-                .iter()
-                .map(|t| json!(t.id()))
-                .collect()
+            archivable_by(
+                record.info(),
+                record.tasks(),
+                &vocab(&record),
+                before,
+                keep,
+                NOW,
+            )
+            .iter()
+            .map(|t| json!(t.id()))
+            .collect()
         };
         assert_eq!(ids(None, None), Vec::<Value>::new());
         assert_eq!(ids(None, Some(7.0)), [json!("T-1")]);
@@ -284,10 +303,11 @@ mod tests {
             ids(Instant::parse("2026-04-21T00:00:00Z"), Some(0.0)),
             [json!("T-1")]
         );
-        assert_eq!(recent_since(&record, Some(1.0), NOW), NOW - DAY);
-        assert_eq!(recent_since(&record, Some(-1.0), NOW), NOW + DAY);
-        assert_eq!(recent_since(&record, Some(0.5), NOW), NOW - DAY / 2);
-        assert_eq!(recent_since(&record, Some(f64::NAN), NOW), NOW);
+        let settings = record.info();
+        assert_eq!(recent_since(settings, Some(1.0), NOW), NOW - DAY);
+        assert_eq!(recent_since(settings, Some(-1.0), NOW), NOW + DAY);
+        assert_eq!(recent_since(settings, Some(0.5), NOW), NOW - DAY / 2);
+        assert_eq!(recent_since(settings, Some(f64::NAN), NOW), NOW);
     }
 
     #[test]
@@ -295,7 +315,14 @@ mod tests {
         let record = record_from(
             json!({"meta": {"archive": {"threshold_tasks": 0}}, "tasks": [{"id": "T-1", "status": "done"}]}),
         );
-        let hint = archive_hint(&record, &vocab(&record), ByteCount::new(2048), NOW).unwrap();
+        let hint = archive_hint(
+            record.info(),
+            record.tasks(),
+            &vocab(&record),
+            ByteCount::new(2048),
+            NOW,
+        )
+        .unwrap();
         assert_eq!(
             hint,
             ArchiveHint {
@@ -316,7 +343,13 @@ mod tests {
         );
         let small = record_from(json!({"tasks": [{"id": "T-1", "status": "done"}]}));
         assert_eq!(
-            archive_hint(&small, &vocab(&small), ByteCount::new(2048), NOW),
+            archive_hint(
+                small.info(),
+                small.tasks(),
+                &vocab(&small),
+                ByteCount::new(2048),
+                NOW
+            ),
             None
         );
     }
@@ -328,7 +361,7 @@ mod tests {
             {"id": "T-3", "status": "blocked", "sprint": "Old"}
         ]});
         let record = record_from(doc);
-        let stranded = open_in_closed_sprints(&vocab(&record), &record);
+        let stranded = open_in_closed_sprints(&vocab(&record), record.tasks());
         assert_eq!(
             json!(stranded),
             json!([

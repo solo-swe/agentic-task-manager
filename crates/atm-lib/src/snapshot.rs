@@ -49,7 +49,7 @@ impl Default for TaskSnapshot {
             collection: Collection::Tasks,
             features: Collection::Tasks.policy().features(),
             archive: ArchiveMode::Kept,
-            vocabulary: crate::vocabulary::served(&vocabulary, &atm_common::ProjectRecord::new()),
+            vocabulary: crate::vocabulary::served(&vocabulary, &meta, &[]),
             meta,
             bytes: atm_common::ByteCount::default(),
             tasks: Vec::new(),
@@ -112,7 +112,6 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
     let preparing = atm_common::timings::phase("snapshot: settings, vocabulary, archive");
     let data = project.data();
     let store = data.store();
-    let settings = data.record(Vec::new())?;
     let meta = data.settings(&project.settings()?);
     let vocabulary = data.vocabulary()?;
     let archive = crate::archive::archive_mode(project);
@@ -121,7 +120,8 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
         None
     } else {
         atm_common::archive::archive_hint(
-            &settings.with_tasks(data.tasks(&atm_db::Query::new())?),
+            &meta,
+            &data.tasks(&atm_db::Query::new())?,
             &vocabulary,
             store.stored_size().working,
             project.now(),
@@ -137,7 +137,7 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
         collection: project.collection(),
         features: project.collection().policy().features(),
         archive,
-        vocabulary: crate::vocabulary::served(&vocabulary, &settings),
+        vocabulary: crate::vocabulary::served(&vocabulary, &meta, &data.legacy_phases()?),
         meta,
         bytes: store.stored_size().working,
         tasks,

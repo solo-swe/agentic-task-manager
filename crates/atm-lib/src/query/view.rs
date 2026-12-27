@@ -1,7 +1,7 @@
 use atm_common::inbox::TaskState;
 use atm_common::{
-    BlockedOn, Kind, PriorityId, ProjectRecord, ReleaseId, ReviewMode, SprintId, StatusId, Task,
-    TaskId, TaskKey, TaskReference, TaskResolution, Vocabulary,
+    BlockedOn, Kind, PriorityId, ReleaseId, ReviewMode, SprintId, StatusId, Task, TaskId, TaskKey,
+    TaskReference, TaskResolution, Vocabulary,
 };
 use serde::Serialize;
 
@@ -223,12 +223,12 @@ impl TaskLink {
         id: TaskId,
         task: &Task,
         archived: bool,
-        record: &ProjectRecord,
+        settings: &atm_common::Project,
         vocab: &Vocabulary,
     ) -> Self {
         Self {
             id,
-            key: atm_common::keys::key_of(record.info(), task),
+            key: atm_common::keys::key_of(settings, task),
             name: task.name().unwrap_or_default().to_owned(),
             status: task.status().cloned(),
             kind: task.kind(vocab),

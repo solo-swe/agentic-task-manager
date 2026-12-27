@@ -52,16 +52,12 @@ pub struct ArchiveRequest {
     pub dry_run: bool,
 }
 
-fn tasks_of(record: &ProjectRecord) -> impl Iterator<Item = &Task> {
-    record.tasks().iter()
-}
-
 fn id_of(task: &Task) -> Option<TaskId> {
     task.id().cloned()
 }
 
-fn drop_duplicates(record: &ProjectRecord, archive: &mut ProjectRecord) -> Vec<Option<TaskId>> {
-    let ids: Vec<Option<TaskId>> = record.tasks().iter().map(id_of).collect();
+fn drop_duplicates(tasks: &[Task], archive: &mut ProjectRecord) -> Vec<Option<TaskId>> {
+    let ids: Vec<Option<TaskId>> = tasks.iter().map(id_of).collect();
     let archived = archive.tasks_mut();
     let dropped: Vec<Option<TaskId>> = archived
         .iter()
@@ -92,19 +88,30 @@ struct ArchivePlan {
     kept: Vec<KeptTask>,
 }
 
+struct ArchiveSource<'a> {
+    settings: &'a atm_common::Project,
+    vocab: &'a Vocabulary,
+    tasks: &'a [Task],
+}
+
 fn plan_archive(
-    record: &ProjectRecord,
+    source: &ArchiveSource,
     archive: &mut ProjectRecord,
     request: &ArchiveRequest,
     before: Option<Instant>,
     now: Instant,
 ) -> Result<ArchivePlan> {
-    let vocab = Vocabulary::of_record(record)?;
-    let dropped = drop_duplicates(record, archive);
-    let mut moving: Vec<Task> = archivable_by(record, &vocab, before, request.keep_days, now)
-        .into_iter()
-        .cloned()
-        .collect();
+    let ArchiveSource {
+        settings,
+        vocab,
+        tasks,
+    } = *source;
+    let dropped = drop_duplicates(tasks, archive);
+    let mut moving: Vec<Task> =
+        archivable_by(settings, tasks, vocab, before, request.keep_days, now)
+            .into_iter()
+            .cloned()
+            .collect();
     let mut names = None;
     if !request.sprints.is_empty() {
         let mut chosen = HashSet::new();
@@ -121,8 +128,7 @@ fn plan_archive(
         names = Some(chosen);
     }
     let kept = kept_finished(
-        record,
-        &vocab,
+        source,
         &moving,
         before,
         request.keep_days,
@@ -189,12 +195,16 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
     if request.dry_run {
         let data = project.data();
         let mut archive = ProjectRecord::of(atm_common::Project::default(), data.archived_tasks()?);
-        let record = data.record(data.tasks(&atm_db::Query::new())?)?;
+        let source = ArchiveSource {
+            settings: &data.settings(&project.settings()?),
+            vocab: &data.vocabulary()?,
+            tasks: &data.tasks(&atm_db::Query::new())?,
+        };
         let ArchivePlan {
             moving,
             dropped,
             kept,
-        } = plan_archive(&record, &mut archive, request, before, now)?;
+        } = plan_archive(&source, &mut archive, request, before, now)?;
         return Ok(ArchiveReport {
             moved: moving.iter().map(id_of).collect(),
             duplicates_dropped: dropped,
@@ -206,11 +216,16 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
         crate::changes::change_every_task(project, |work: &mut ChangeData| {
             let record = work.record.clone();
             let mut archive = work.archive()?.clone();
+            let source = ArchiveSource {
+                settings: record.info(),
+                vocab: &Vocabulary::of_record(&record)?,
+                tasks: record.tasks(),
+            };
             let ArchivePlan {
                 moving,
                 dropped,
                 kept,
-            } = plan_archive(&record, &mut archive, request, before, now)?;
+            } = plan_archive(&source, &mut archive, request, before, now)?;
             let ids: Vec<Option<TaskId>> = moving.iter().map(id_of).collect();
             if !moving.is_empty() || !dropped.is_empty() {
                 write_archive(work, archive, moving, now)?;

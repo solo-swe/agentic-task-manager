@@ -112,7 +112,9 @@ fn the_days_kept_are_the_projects_or_those_asked_for() {
 fn the_days_kept_are_written_as_numbers() {
     let days = |stored: Value, keep: Option<f64>| {
         days_text(
-            &serde_json::from_value::<atm_common::ProjectRecord>(stored).unwrap(),
+            serde_json::from_value::<atm_common::ProjectRecord>(stored)
+                .unwrap()
+                .info(),
             keep,
         )
     };

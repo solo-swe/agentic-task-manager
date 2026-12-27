@@ -3,29 +3,33 @@ use std::collections::HashSet;
 use atm_common::archive::{
     archive_settings, awaits_sprint_review, finished_at, in_open_pr, recent_since,
 };
-use atm_common::{Instant, ProjectRecord, SprintId, Task, TaskId, Vocabulary};
+use atm_common::{Instant, Project, SprintId, Task, TaskId};
 
-use super::{KeptTask, id_of, tasks_of};
+use super::{ArchiveSource, KeptTask, id_of};
 
-pub(super) fn days_text(record: &ProjectRecord, keep: Option<f64>) -> String {
-    let days = keep.unwrap_or_else(|| archive_settings(record.info()).keep_days);
+pub(super) fn days_text(settings: &Project, keep: Option<f64>) -> String {
+    let days = keep.unwrap_or_else(|| archive_settings(settings).keep_days);
     format!("{days}")
 }
 
 pub(super) fn kept_finished(
-    record: &ProjectRecord,
-    vocab: &Vocabulary,
+    source: &ArchiveSource,
     moving: &[Task],
     before: Option<Instant>,
     keep: Option<f64>,
     sprints: Option<&HashSet<SprintId>>,
     now: Instant,
 ) -> Vec<KeptTask> {
-    let days = days_text(record, keep);
-    let recent = recent_since(record, keep, now);
+    let ArchiveSource {
+        settings,
+        vocab,
+        tasks,
+    } = *source;
+    let days = days_text(settings, keep);
+    let recent = recent_since(settings, keep, now);
     let moved: Vec<Option<TaskId>> = moving.iter().map(id_of).collect();
     let mut kept = Vec::new();
-    for t in tasks_of(record) {
+    for t in tasks {
         let id = id_of(t);
         if moved.contains(&id) || !t.is_finished(vocab) {
             continue;

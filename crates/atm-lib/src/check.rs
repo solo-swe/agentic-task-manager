@@ -102,7 +102,7 @@ pub fn check_data(
         required::check_task(&record, task, &fields, &mut errors);
         malformed::check(malformed, |at| *at == place, &mut errors);
     }
-    for t in open_in_closed_sprints(&vocab, record) {
+    for t in open_in_closed_sprints(&vocab, record.tasks()) {
         let Some(id) = t.id.as_ref() else {
             continue;
         };

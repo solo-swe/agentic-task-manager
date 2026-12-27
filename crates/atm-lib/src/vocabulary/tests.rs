@@ -12,7 +12,12 @@ fn record(meta: Value) -> ProjectRecord {
 
 fn serve(meta: Value) -> Value {
     let record = record(meta);
-    json!(served(&Vocabulary::of_record(&record).unwrap(), &record))
+    let phases: Vec<_> = record.phases().cloned().collect();
+    json!(served(
+        &Vocabulary::of_record(&record).unwrap(),
+        record.info(),
+        &phases
+    ))
 }
 
 #[test]
@@ -153,7 +158,7 @@ fn a_broken_list_is_served_as_its_default_by_a_tolerant_read() {
         record(json!({"statuses": [{"id": "x", "kind": "nonsense"}], "types": [{"id": "chore"}]}));
     let (vocab, problems, usable) = Vocabulary::tolerant(&record);
     assert_eq!(problems.len(), 1, "{problems:?}");
-    let v = json!(served(&vocab, &usable));
+    let v = json!(served(&vocab, usable.info(), &[]));
     assert_eq!(v["statuses"][0]["id"], json!("todo"));
     assert_eq!(v["types"], json!([{"id": "chore", "label": "Chore"}]));
 }

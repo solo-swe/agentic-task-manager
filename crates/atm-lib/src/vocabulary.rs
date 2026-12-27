@@ -1,8 +1,6 @@
-use atm_common::project::Workflow;
+use atm_common::project::{LegacyPhase, Workflow};
 use atm_common::vocabulary::{Status, Term, Vocabulary};
-use atm_common::{
-    Component, ComponentId, Label, PriorityId, Project, ProjectRecord, ReviewMode, TypeId,
-};
+use atm_common::{Component, ComponentId, Label, PriorityId, Project, ReviewMode, TypeId};
 use serde::Serialize;
 
 /// A label a task may carry: `meta.labels`' entry, its text its ID when it has none.
@@ -52,10 +50,10 @@ pub struct VocabularyView {
     pub phases: Vec<NamedPhase>,
 }
 
-/// The project's vocabulary `vocab`, with what only its settings hold (its labels, workflow and phases).
+/// The project's vocabulary `vocab`, with what only its `settings` hold (its labels and workflow) and its `phases`
+/// from before sprints.
 #[must_use]
-pub fn served(vocab: &Vocabulary, settings: &ProjectRecord) -> VocabularyView {
-    let info = settings.info();
+pub fn served(vocab: &Vocabulary, info: &Project, phases: &[LegacyPhase]) -> VocabularyView {
     VocabularyView {
         statuses: vocab.statuses.clone(),
         types: vocab.types.clone(),
@@ -65,13 +63,13 @@ pub fn served(vocab: &Vocabulary, settings: &ProjectRecord) -> VocabularyView {
         components: components(&vocab.components),
         workflow: info.workflow().ok().flatten(),
         review: vocab.review,
-        phases: phases(settings),
+        phases: named(phases),
     }
 }
 
-fn phases(settings: &ProjectRecord) -> Vec<NamedPhase> {
-    settings
-        .phases()
+fn named(phases: &[LegacyPhase]) -> Vec<NamedPhase> {
+    phases
+        .iter()
         .filter_map(|p| {
             let name = p.name().filter(|n| !n.is_empty())?;
             Some(NamedPhase {

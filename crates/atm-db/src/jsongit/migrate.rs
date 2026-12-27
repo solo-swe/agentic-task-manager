@@ -729,7 +729,13 @@ pub fn migrate(
     result.insert("inbox_rewritten".into(), json!(migrate_inbox(paths)?));
     let hint = super::files::load_tasks(paths).ok().and_then(|loaded| {
         let size = atm_common::ByteCount::of_file(&paths.tasks);
-        archive_hint(&loaded.record, &loaded.vocabulary, size, now)
+        archive_hint(
+            loaded.record.info(),
+            loaded.record.tasks(),
+            &loaded.vocabulary,
+            size,
+            now,
+        )
     });
     if let Some(hint) = hint {
         result.insert("suggest".into(), json!({"archive": hint}));
