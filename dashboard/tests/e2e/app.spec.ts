@@ -1919,6 +1919,17 @@ test.describe('the dashboard in the atm app', () => {
     await expect(rail.locator('.app-sidebar-new')).toHaveCount(0);
     await expect(rail.locator('.app-sidebar-heading')).toHaveText(['Projects', 'P', 'O']);
     await expect(rail.locator('.app-sidebar-heading-hidden')).toBeHidden();
+    // ATM-1369: P and O both on the rail's middle line
+    const offCenter = await rail.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const middle = box.left + box.width / 2;
+      return [...el.querySelectorAll('h2.app-sidebar-heading > span')].map((s) => {
+        const letter = s.getBoundingClientRect();
+        return Math.round(Math.abs(letter.left + letter.width / 2 - middle));
+      });
+    });
+    expect(offCenter).toHaveLength(2);
+    for (const off of offCenter) expect(off, `P and O off the middle: ${offCenter}`).toBeLessThanOrEqual(1);
     await rail.locator('.app-sidebar-section:not(.pinned, .projects)').evaluate((el) => (el.scrollTop = 120));
     const scrolled = await tops('#app-sidebar-rail');
     const peek = page.locator('#app-sidebar.peeking');

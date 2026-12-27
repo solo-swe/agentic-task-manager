@@ -889,6 +889,7 @@
   }
   /* The headings' P and O: the same line as Pinned and Open, centered */
   .app-sidebar.collapsed .app-sidebar-heading {
+    justify-content: center;
     margin-left: 0;
     margin-right: 0;
     text-align: center;
