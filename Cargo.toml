@@ -59,6 +59,9 @@ sidedb = "=0.7.0"
 # Mocks for the unit tests (ATM-918; approved by Hakan): atm-vcs's `MockVersionControl`, behind its `mock` feature,
 # which only the crates' dev-dependencies turn on
 mockall = "0.15"
+# The service's pool of open projects (ATM-1361; approved by Hakan, 2026-12-27): its unmanaged pool only, taken from
+# and given back to without waiting, on the request's own thread
+deadpool ={ version = "0.13", default-features = false, features = ["unmanaged"] }
 # The lock (T-445): the host name and whether a lock's owner still runs; `claim hold`'s watcher follows its shell with it
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 # The lock is released when atm is stopped with SIGTERM, as the Python atm releases it (Unix only)

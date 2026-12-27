@@ -95,12 +95,12 @@ const STORE_FILES: [&str; 6] = [
     ".gitattributes",
 ];
 
-/// Where the task files of the project at `root` are, its working copy running `git`, after the task folder's checks
-/// and the store's own: none of its files a symlink (docs/security-review.md F7, I6).
+/// The task folder's checks and the store's own for the project at `root`: none of the store's files a symlink
+/// (docs/security-review.md F7, I6).
 ///
 /// # Errors
 /// When the task folder fails [`check_task_folder`], or one of the store's files there is a symlink.
-pub fn paths_at(root: &Path, git: &Git) -> Result<Paths> {
+pub fn check_store_folder(root: &Path) -> Result<()> {
     let dir = root.join(TASK_DIR);
     check_task_folder(root, &dir)?;
     for name in STORE_FILES {
@@ -112,6 +112,17 @@ pub fn paths_at(root: &Path, git: &Git) -> Result<Paths> {
             )));
         }
     }
+    Ok(())
+}
+
+/// Where the task files of the project at `root` are, its working copy running `git`, after the task folder's checks
+/// and the store's own: none of its files a symlink (docs/security-review.md F7, I6).
+///
+/// # Errors
+/// When the task folder fails [`check_task_folder`], or one of the store's files there is a symlink.
+pub fn paths_at(root: &Path, git: &Git) -> Result<Paths> {
+    check_store_folder(root)?;
+    let dir = root.join(TASK_DIR);
     let tasks = dir.join(TASKS_FILE);
     Ok(Paths {
         root: root.to_path_buf(),

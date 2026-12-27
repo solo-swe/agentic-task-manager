@@ -28,6 +28,7 @@ mod workspaces;
 use atm_common::Instant;
 use atm_common::json_text::to_json;
 use atm_common::sha1::sha1_hex;
+use atm_lib::project_pool::HeldProject;
 use atm_lib::reviews::ReviewRef;
 use atm_lib::workspaces::Member;
 use atm_lib::workspaces::{project_id, workspace_id};
@@ -89,7 +90,7 @@ fn project_as_user(
     projects: &Projects,
     w: &str,
     p: &str,
-) -> Result<(atm_lib::Project, Instant), Box<Response>> {
+) -> Result<(HeldProject, Instant), Box<Response>> {
     let Some(workspace) = workspace_id(w)
         .ok()
         .and_then(|w| projects.workspaces.get(&w))

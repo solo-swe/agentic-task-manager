@@ -10,13 +10,15 @@ use crate::stop_signal::StopSignal;
 use crate::{PORT_TRIES, ServerFacts, no_free_port, program_serving, serve_request};
 
 /// Serve `runtime`'s workspaces on the first free port from `first_port`, record it in its state folder, run until
-/// stopped (SIGTERM or SIGINT, which remove the record). The facts, the requests and the record are unit-tested.
+/// stopped (SIGTERM or SIGINT, which remove the record). Its projects are kept open between the requests that use them
+/// ([`atm_lib::AtmRuntime::keeping_projects`]). The facts, the requests and the record are unit-tested.
 ///
 /// # Errors
 /// No free port, the record can't be written, or the server can't run.
 pub fn serve(runtime: &atm_lib::AtmRuntime, first_port: u16) -> Result<(), String> {
     let (v4, v6) = listen(first_port, PORT_TRIES).ok_or_else(|| no_free_port(first_port))?;
     let port = v4.local_addr().map_err(|e| e.to_string())?.port();
+    let runtime = &runtime.clone().keeping_projects();
     let served = Arc::new(ServerFacts::of(runtime, port));
     let record = runtime.server_record();
     let tokio = tokio::runtime::Builder::new_multi_thread()

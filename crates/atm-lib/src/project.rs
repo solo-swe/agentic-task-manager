@@ -191,6 +191,17 @@ impl Project {
         self
     }
 
+    /// The same project from now: what its store read forgotten, so it reads the data as it is now, and its folder's
+    /// checks run again. A project kept open between requests ([`crate::project_pool::ProjectPool`]) when it is taken
+    /// again.
+    ///
+    /// # Errors
+    /// What its store's opening would refuse now (its folder linked since, say).
+    pub(crate) fn renewed(&mut self) -> Result<()> {
+        self.parts.store.store_mut().forget_reads();
+        self.parts.store.store().check_folder()
+    }
+
     /// Who works on it.
     #[must_use]
     pub fn actor(&self) -> Option<&Actor> {

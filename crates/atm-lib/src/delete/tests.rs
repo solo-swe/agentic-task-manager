@@ -199,11 +199,7 @@ fn a_task_another_project_waits_for_is_refused_and_nothing_deleted() {
             )]),
         ),
     );
-    let mut p = fixture
-        .member("p1")
-        .project()
-        .unwrap()
-        .with_actor(Some("Hakan Serce".into()));
+    let mut p = fixture.open("p1").with_actor(Some("Hakan Serce".into()));
     let error = ask(&mut p, &[&uuid(1), &uuid(2)], false).unwrap_err();
     assert!(
         matches!(&error, Error::Refused(m)

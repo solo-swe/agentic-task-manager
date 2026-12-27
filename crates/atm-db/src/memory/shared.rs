@@ -73,6 +73,14 @@ pub struct MemoryStoreOpening {
 }
 
 impl Store for MemoryStoreOpening {
+    fn forget_reads(&mut self) {
+        self.snapshot = self.shared.read_data(MemoryStore::clone);
+    }
+
+    fn check_folder(&self) -> Result<()> {
+        Ok(())
+    }
+
     fn vocabulary(&self) -> Result<&Vocabulary> {
         Ok(&self.snapshot.vocabulary)
     }

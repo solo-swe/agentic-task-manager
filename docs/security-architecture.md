@@ -2753,6 +2753,15 @@ project's review store that every waiting page of the project shares (atm-lib's 
 a store watch per request. The review's page gains `version`, the same value. No command, field agents act on, file
 or CI permission is added.
 
+**The service keeps projects open between requests (ATM-1361, the sprint atm on sidedb).** `atm serve` and the app
+keep the projects they open in atm-lib's `ProjectPool` (deadpool's unmanaged pool), one per project, collection and
+role (atm, or the user at the machine), so a request no longer opens and closes a project's stores. The checks every
+request ran on opening still run on every request: a project taken from the pool forgets what its store read and runs
+its folder's checks again (`Store::check_folder`: `check_task_folder`, and the json-git store's `paths_at` checks, F7
+and F8); one that fails them is closed, and the request opens the project anew, refused as before (`serve.test.mjs` "a
+task file that is a symlink is never read…"). A command opens and closes its own, as before. No entry point, field,
+command or CI permission is added; the new dependency is deadpool (MIT or Apache-2.0, `cargo deny` checked).
+
 ## 4. Keeping it current
 
 This document changes **in the same PR** as a change that:

@@ -1,5 +1,6 @@
 use atm_common::review_draft::Draft;
 use atm_common::{ProjectId, WorkspaceId};
+use atm_lib::project_pool::HeldProject;
 use atm_lib::review_pages::{self, ReviewChange};
 use atm_lib::review_requests::{
     CommentAnswer, CommentUpdate, Decision, DraftRemoval, NewComment, PokeAnswer, ReviewAnswer,
@@ -17,7 +18,7 @@ pub(super) fn as_user(
     workspaces: &Workspaces,
     w: &WorkspaceId,
     p: &ProjectId,
-) -> Result<atm_lib::Project, AppError> {
+) -> Result<HeldProject, AppError> {
     Ok(workspaces.workspace(w)?.member(p)?.project_as_user()?)
 }
 

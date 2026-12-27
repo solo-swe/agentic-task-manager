@@ -84,44 +84,39 @@ pub fn serve_task_change(
         Ok(route) => route,
         Err((status, why)) => return send_error(status, why),
     };
-    let (project, now) = match project_as_user(projects, w, p) {
+    let (mut project, now) = match project_as_user(projects, w, p) {
         Ok(opened) => opened,
         Err(refused) => return *refused,
     };
     match route {
         Route::Add => item_answer(
             StatusCode::CREATED,
-            body.object_request::<NewTask>().and_then(|new| {
-                let mut project = project;
-                add_from_page(&mut project, &new)
-            }),
+            body.object_request::<NewTask>()
+                .and_then(|new| add_from_page(&mut project, &new)),
             now,
         ),
-        Route::Edit(key) => edit(project, key, body, now),
+        Route::Edit(key) => edit(&mut project, key, body, now),
         Route::MoveStatus(key) => item_answer(
             StatusCode::OK,
-            body.object_request::<StatusMove>().and_then(|move_to| {
-                let mut project = project;
-                move_status(&mut project, key, &move_to)
-            }),
+            body.object_request::<StatusMove>()
+                .and_then(|move_to| move_status(&mut project, key, &move_to)),
             now,
         ),
-        Route::Undo(key) => undo(project, key, body, now, atm_lib::undo::undo_task),
-        Route::Redo(key) => undo(project, key, body, now, atm_lib::undo::redo_task),
+        Route::Undo(key) => undo(&mut project, key, body, now, atm_lib::undo::undo_task),
+        Route::Redo(key) => undo(&mut project, key, body, now, atm_lib::undo::redo_task),
     }
 }
 
 fn undo(
-    project: Project,
+    project: &mut Project,
     key: &str,
     body: &RequestBody,
     now: Instant,
     run: fn(&mut Project, &TaskId) -> atm_common::Result<atm_lib::undo::UndoReport>,
 ) -> Response {
-    let done = body.object_request::<UndoBody>().and_then(|_| {
-        let (mut project, task) = holding(project, key)?;
-        run(&mut project, &task)
-    });
+    let done = body
+        .object_request::<UndoBody>()
+        .and_then(|_| on_its_collection(project, key, run));
     match done {
         Ok(report) => send(
             StatusCode::OK,
@@ -158,12 +153,13 @@ fn item_answer(
     }
 }
 
-fn edit(project: Project, key: &str, body: &RequestBody, now: Instant) -> Response {
+fn edit(project: &mut Project, key: &str, body: &RequestBody, now: Instant) -> Response {
     let edited = body
         .object_request::<TaskEditRequest>()
         .and_then(|request| {
-            let (mut project, task) = holding(project, key)?;
-            edit_by_request(&mut project, &task, &request)
+            on_its_collection(project, key, |project, task| {
+                edit_by_request(project, task, &request)
+            })
         });
     match edited {
         Ok(report) => send(
@@ -184,14 +180,19 @@ fn edit(project: Project, key: &str, body: &RequestBody, now: Instant) -> Respon
     }
 }
 
-fn holding(project: Project, key: &str) -> atm_common::Result<(Project, TaskId)> {
+fn on_its_collection<T>(
+    project: &mut Project,
+    key: &str,
+    work: impl FnOnce(&mut Project, &TaskId) -> atm_common::Result<T>,
+) -> atm_common::Result<T> {
     let refusal = match project.working_task(key) {
-        Ok(task) => return Ok((project, task)),
+        Ok(task) => return work(project, &task),
         Err(refusal) => refusal,
     };
-    let inbox = project.on_collection(Collection::Inbox)?;
-    let task = inbox.working_task(key).map_err(|_| refusal)?;
-    Ok((inbox, task))
+    project.working_on(Collection::Inbox, |inbox| {
+        let task = inbox.working_task(key).map_err(|_| refusal)?;
+        work(inbox, &task)
+    })
 }
 
 #[cfg(test)]

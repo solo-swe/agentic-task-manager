@@ -15,6 +15,7 @@ use super::listing::{RemoteListEntry, SummaryRecord, remote_entries};
 use super::{MAX_SERVED_BYTES, Member};
 use crate::change_watches::WatchedData;
 use crate::project::ProjectRuntime;
+use crate::project_pool::{HeldProject, PoolKey, ProjectRole};
 use crate::settings::get_logo;
 use crate::snapshot::project_stamp;
 use crate::{AtmRuntime, Project};
@@ -138,12 +139,17 @@ impl Workspace {
         self.entries().into_iter().find(|e| e.id() == Some(id))
     }
 
-    /// The project of `entry`, opened by its address's scheme ([`AtmRuntime::open_project`]).
+    /// The project of `entry`, opened by its address's scheme ([`AtmRuntime::open_project`]), or one its runtime keeps
+    /// ([`AtmRuntime::held_project`]).
     ///
     /// # Errors
     /// An entry that has no address; as [`AtmRuntime::open_project`].
-    pub fn project(&self, entry: &ProjectEntry) -> Result<Project> {
-        self.runtime.open_project(&entry.address()?)
+    pub fn project(&self, entry: &ProjectEntry) -> Result<HeldProject> {
+        self.runtime.held_project(&PoolKey {
+            address: entry.address()?,
+            collection: None,
+            role: ProjectRole::Atm,
+        })
     }
 
     /// What the project is made of now, or none when it is missing, refused or has no task file.
@@ -160,7 +166,7 @@ impl Workspace {
     /// The file and content type of a project's logo (`meta.logo`, or one found), if it has one.
     #[must_use]
     pub fn logo(&self, entry: &ProjectEntry) -> Option<(PathBuf, &'static str)> {
-        logo_of(&self.project(entry).ok()?)
+        logo_of(&*self.project(entry).ok()?)
     }
 
     /// Its project `id`, there and readable: where a request about one project starts.

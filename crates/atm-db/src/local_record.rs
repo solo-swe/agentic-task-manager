@@ -6,7 +6,7 @@ use crate::working::WorkingCopy;
 
 /// Where a project keeps what stays on the machine: `claims.json` in the clone's git folder (`json-git`), or memory
 /// (tests).
-pub trait LocalRecord {
+pub trait LocalRecord: Send + Sync {
     /// The record as kept now, read without a lock (its file is replaced atomically): one that can't be read reads as
     /// empty.
     fn read(&self) -> CoordinationRecord;

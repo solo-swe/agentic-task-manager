@@ -251,6 +251,17 @@ pub trait Store {
     /// (ADR-017 §2). A store that doesn't keeps who did what in the data alone (`updated_by`), and ignores it.
     fn write_as(&mut self, _author: &Actor) {}
 
+    /// Forget what it has read, so the next read is of the data as it is then: a store kept open between requests
+    /// would otherwise answer with what it read for an earlier one.
+    fn forget_reads(&mut self);
+
+    /// The checks of its folder it runs when it opens, run again: a store kept open between requests may find its
+    /// folder changed since (docs/security-review.md F7, F8).
+    ///
+    /// # Errors
+    /// What its opening would refuse now.
+    fn check_folder(&self) -> Result<()>;
+
     /// How many of each sprint's tasks have each status kind, when the store keeps the counts itself (the items
     /// store's aggregates, ADR-017 §3); none when the rules count the tasks they read.
     ///

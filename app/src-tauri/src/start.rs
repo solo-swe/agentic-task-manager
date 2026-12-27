@@ -19,7 +19,7 @@ pub fn run() {
         Ok(runtime) => {
             let git = atm_lib::ProjectRuntime::git(&runtime);
             let stores = atm_lib::register_known_stores(atm_lib::StoreRegistry::default(), git);
-            runtime.with_stores(stores).workspaces()
+            runtime.with_stores(stores).keeping_projects().workspaces()
         }
         Err(error) => return unreadable::say(&error),
     };

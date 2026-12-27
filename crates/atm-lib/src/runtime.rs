@@ -15,6 +15,7 @@ use atm_fs::processes::SystemProcesses;
 use crate::change_watches::ChangeWatches;
 use crate::foreign::ForeignProjectCache;
 use crate::project::{ListedWorkspace, ProjectRuntime};
+use crate::project_pool::{HeldProject, PoolKey, ProjectPool};
 use crate::remote::{CorridorOpener, MachineLinks};
 use crate::schemes::{ProjectScheme, ProjectSchemes};
 use crate::task_digest::TaskDigests;
@@ -53,6 +54,7 @@ pub struct AtmRuntime {
     server_record: Arc<dyn ServerRecordStore>,
     machines: Arc<dyn MachineStore>,
     links: Arc<MachineLinks>,
+    projects: Option<Arc<ProjectPool>>,
 }
 
 impl AtmRuntime {
@@ -109,6 +111,27 @@ impl AtmRuntime {
             foreign: Arc::default(),
             digests: Arc::default(),
             change_watches: Arc::default(),
+            projects: None,
+        }
+    }
+
+    /// The same, keeping the projects its workspaces' members open between the requests that use them
+    /// ([`ProjectPool`]): a long-running atm's, its service's. A command opens and closes its own.
+    #[must_use]
+    pub fn keeping_projects(mut self) -> Self {
+        self.projects = Some(Arc::default());
+        self
+    }
+
+    /// The project `key` names: one this runtime keeps, when it keeps them, or else one opened for the caller alone.
+    ///
+    /// # Errors
+    /// As [`PoolKey::opened`].
+    pub fn held_project(&self, key: &PoolKey) -> Result<HeldProject> {
+        let open = || key.opened(self);
+        match &self.projects {
+            Some(pool) => pool.take(key.clone(), open),
+            None => open().map(HeldProject::Own),
         }
     }
 

@@ -26,6 +26,9 @@ serde_json.workspace = true
 atm-protocol.workspace = true
 corridor = { workspace = true, features = ["embedded-bridges"] }
 tokio.workspace = true
+# The projects the service keeps open between requests (ATM-1361): their stores' databases stay open, so none is
+# closed, and none pushes, at a request's end
+deadpool.workspace = true
 # The actor's host name (`user@host`, when nothing else names who works)
 sysinfo.workspace = true
 # The requests and answers the page sees, as TypeScript (ATM-1195): always derived, so every build compiles this crate

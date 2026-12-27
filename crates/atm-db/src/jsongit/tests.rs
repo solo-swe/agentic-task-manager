@@ -65,6 +65,52 @@ fn the_store_reads_tasks_and_the_archive_on_first_use() {
 }
 
 #[test]
+fn what_it_read_is_kept_until_it_forgets_it_then_the_files_are_read_again() {
+    let (dir, mut store) = project_with(r#"{"tasks": [{"id": "T-1"}]}"#);
+    let folder = dir.path().join(TASK_DIR);
+    assert_eq!(tasks_of(&store).unwrap().len(), 1);
+    assert_eq!(store.list_archived().unwrap().len(), 0);
+    std::fs::write(
+        folder.join("tasks.json"),
+        r#"{"tasks": [{"id": "T-1"}, {"id": "T-2"}]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("tasks-archive.json"),
+        r#"{"tasks": [{"id": "A-1"}]}"#,
+    )
+    .unwrap();
+    assert!(
+        store.get_task(&tid("T-2")).unwrap().is_none(),
+        "kept: written behind it"
+    );
+    assert_eq!(
+        store.list_archived().unwrap().len(),
+        0,
+        "the archive kept too"
+    );
+    store.forget_reads();
+    assert!(store.get_task(&tid("T-2")).unwrap().is_some());
+    assert_eq!(store.list_archived().unwrap().len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn its_folder_is_checked_again_as_on_opening_a_file_linked_since_refused() {
+    let (dir, store) = project_with(r#"{"tasks": []}"#);
+    assert!(store.check_folder().is_ok());
+    let secret = dir.path().join("secret.json");
+    std::fs::write(&secret, r#"{"tasks": []}"#).unwrap();
+    std::os::unix::fs::symlink(
+        &secret,
+        dir.path().join(TASK_DIR).join("tasks-archive.json"),
+    )
+    .unwrap();
+    let refused = store.check_folder().unwrap_err().to_string();
+    assert!(refused.contains("is a symlink"), "{refused}");
+}
+
+#[test]
 fn another_working_copys_tasks_and_store_are_its_own() {
     let (_dir, store) = project_with(r#"{"tasks": [{"id": "T-1"}]}"#);
     let (other, _) = project_with(

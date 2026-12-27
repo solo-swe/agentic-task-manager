@@ -9,12 +9,13 @@ use serde::Serialize;
 
 use super::MAX_SERVED_BYTES;
 use super::workspace::{logo_of, too_large};
+use crate::AtmRuntime;
 use crate::documents::{read_document, read_image};
 use crate::foreign;
+use crate::project_pool::{HeldProject, PoolKey, ProjectRole};
 use crate::query::Filters;
 use crate::snapshot::{TaskSnapshot, task_snapshot};
 use crate::worktrees::{WorktreeCopy, worktree_copies};
-use crate::{AtmRuntime, Project};
 
 /// A project's claims held now: `GET …/claims`' and the `claims` command's answer.
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
@@ -53,8 +54,8 @@ impl Member {
     ///
     /// # Errors
     /// As [`AtmRuntime::open_project`].
-    pub fn project(&self) -> Result<Project> {
-        self.runtime.open_project(&self.entry.address()?)
+    pub fn project(&self) -> Result<HeldProject> {
+        self.held(None, ProjectRole::Atm)
     }
 
     /// The project, opened to act as the user at the machine (the app's and the browser's review requests, ATM-572):
@@ -63,13 +64,20 @@ impl Member {
     ///
     /// # Errors
     /// As [`AtmRuntime::open_project`].
-    pub fn project_as_user(&self) -> Result<Project> {
-        let project = self.project()?;
-        let user = match project.root() {
-            Some(root) => crate::actor::user_identity(project.runtime(), root),
-            None => crate::actor::machine_user(project.environment().as_ref()),
-        };
-        Ok(project.with_actor(Some(user)))
+    pub fn project_as_user(&self) -> Result<HeldProject> {
+        self.held(None, ProjectRole::User)
+    }
+
+    fn project_on(&self, collection: Collection) -> Result<HeldProject> {
+        self.held(Some(collection), ProjectRole::Atm)
+    }
+
+    fn held(&self, collection: Option<Collection>, role: ProjectRole) -> Result<HeldProject> {
+        self.runtime.held_project(&PoolKey {
+            address: self.entry.address()?,
+            collection,
+            role,
+        })
     }
 
     /// The tasks of its `collection` (ADR-019: its tasks, or its inbox's items) the filters keep, each with its derived
@@ -81,7 +89,7 @@ impl Member {
     /// task file.
     pub fn tasks(&self, collection: Collection, filters: &Filters) -> Result<TaskSnapshot> {
         not_too_large(&self.stamp)?;
-        task_snapshot(&self.project()?.on_collection(collection)?, filters)
+        task_snapshot(&*self.project_on(collection)?, filters)
     }
 
     /// The page of its `collection`'s tasks the filters keep, without the snapshot around it: a board's column.
@@ -94,7 +102,7 @@ impl Member {
         filters: &Filters,
     ) -> Result<crate::query::TaskViewPage> {
         not_too_large(&self.stamp)?;
-        crate::query::task_page(&self.project()?.on_collection(collection)?, filters)
+        crate::query::task_page(&*self.project_on(collection)?, filters)
     }
 
     /// Its sprints with their figures ([`crate::sprints::sprint_views`]): their route's answer (ATM-1256).
@@ -151,7 +159,7 @@ impl Member {
     /// # Errors
     /// It can't be opened, or its store's record of its syncing can't be read.
     pub fn sync(&self) -> Result<crate::sync_line::SyncAnswer> {
-        crate::sync_line::sync_answer(&self.project()?)
+        crate::sync_line::sync_answer(&*self.project()?)
     }
 
     /// The tasks of `collection` counted and the values its filters offer ([`crate::tally`], ATM-1221), with the facets
@@ -165,7 +173,7 @@ impl Member {
         filters: &Filters,
     ) -> Result<crate::tally::TaskTallies> {
         not_too_large(&self.stamp)?;
-        let project = self.project()?.on_collection(collection)?;
+        let project = self.project_on(collection)?;
         if !crate::tally::digest_covers(&project, filters)? {
             return crate::tally::task_tallies(&project, filters);
         }
@@ -198,7 +206,7 @@ impl Member {
     /// # Errors
     /// The store can't be read.
     pub fn clashes(&self) -> Result<crate::clashes::ProjectClashes> {
-        crate::clashes::project_clashes(&self.project()?)
+        crate::clashes::project_clashes(&*self.project()?)
     }
 
     /// A clash settled as the user at the machine ([`Member::project_as_user`]) with the value `settlement` gives.
@@ -206,7 +214,7 @@ impl Member {
     /// # Errors
     /// As [`crate::clashes::settle`].
     pub fn settle(&self, settlement: &crate::clashes::ClashSettlement) -> Result<()> {
-        crate::clashes::settle(&mut self.project_as_user()?, settlement)
+        crate::clashes::settle(&mut *self.project_as_user()?, settlement)
     }
 
     /// Its tasks as the progress tab and the activity chart read them ([`crate::task_history`], ATM-1232).
@@ -232,7 +240,7 @@ impl Member {
     /// As [`Member::tasks`].
     pub fn work(&self) -> Result<crate::agent_work::AgentWork> {
         not_too_large(&self.stamp)?;
-        crate::agent_work::agent_work(&self.project()?)
+        crate::agent_work::agent_work(&*self.project()?)
     }
 
     /// The view of the task of `collection` that `reference` names ([`crate::task_detail`], ATM-1222).
@@ -245,7 +253,7 @@ impl Member {
         reference: &str,
     ) -> Result<crate::query::TaskView> {
         not_too_large(&self.stamp)?;
-        crate::task_detail::task_detail(&self.project()?.on_collection(collection)?, reference)
+        crate::task_detail::task_detail(&*self.project_on(collection)?, reference)
     }
 
     /// The working task of `collection` that `reference` names: its latest `limit` revisions and what an undo and a
@@ -260,7 +268,7 @@ impl Member {
         limit: std::num::NonZeroU32,
     ) -> Result<crate::undo::TaskChangesAnswer> {
         not_too_large(&self.stamp)?;
-        let project = self.project()?.on_collection(collection)?;
+        let project = self.project_on(collection)?;
         let id = project.working_task(reference)?;
         crate::undo::task_changes(&project, &id, limit)
     }
@@ -309,7 +317,7 @@ impl Member {
     /// Its logo's file and content type, if it has one.
     #[must_use]
     pub fn logo(&self) -> Option<(PathBuf, &'static str)> {
-        logo_of(&self.project().ok()?)
+        logo_of(&*self.project().ok()?)
     }
 
     /// The version of the file at `path` in its working copy, once atm-docs has checked the path: what a document's
@@ -375,7 +383,7 @@ impl Member {
         &self,
         query: &crate::review_pages::ReviewQuery,
     ) -> Result<crate::review_pages::ReviewList> {
-        crate::review_pages::list_reviews(&self.project_as_user()?, query)
+        crate::review_pages::list_reviews(&*self.project_as_user()?, query)
     }
 
     /// What is behind a file's lines (ATM-1133), as the user: `lines` in full, else each at a glance.
@@ -388,7 +396,7 @@ impl Member {
         at: Option<&str>,
         lines: Option<&str>,
     ) -> Result<crate::reviews::Annotations> {
-        crate::reviews::annotations(&self.project_as_user()?, path, at, lines)
+        crate::reviews::annotations(&*self.project_as_user()?, path, at, lines)
     }
 
     /// A review's page for one view: round `round` (the latest when none), against round `against` when given.
@@ -401,7 +409,7 @@ impl Member {
         round: Option<u32>,
         against: Option<u32>,
     ) -> Result<crate::review_pages::ReviewPage> {
-        crate::review_pages::review_page(&self.project_as_user()?, review, round, against)
+        crate::review_pages::review_page(&*self.project_as_user()?, review, round, against)
     }
 
     /// The working copy against `base` as an unsaved live view (ATM-628), as the user.
@@ -409,7 +417,7 @@ impl Member {
     /// # Errors
     /// As [`crate::review_pages::unsaved_live_page`].
     pub fn unsaved_live(&self, base: Option<&str>) -> Result<crate::review_pages::ReviewPage> {
-        crate::review_pages::unsaved_live_page(&self.project_as_user()?, base)
+        crate::review_pages::unsaved_live_page(&*self.project_as_user()?, base)
     }
 
     /// What an unsaved live view's page is made from (ATM-628).
@@ -420,7 +428,7 @@ impl Member {
         &self,
         base: Option<&str>,
     ) -> Result<Option<crate::review_pages::LivePageStamp>> {
-        crate::review_pages::unsaved_live_stamp(&self.project_as_user()?, base)
+        crate::review_pages::unsaved_live_stamp(&*self.project_as_user()?, base)
     }
 
     /// What a live review's page of its working copy now is made from (ATM-607); none for any other page.
@@ -433,7 +441,7 @@ impl Member {
         round: Option<u32>,
         against: Option<u32>,
     ) -> Result<Option<crate::review_pages::LivePageStamp>> {
-        crate::review_pages::live_page_stamp(&self.project_as_user()?, review, round, against)
+        crate::review_pages::live_page_stamp(&*self.project_as_user()?, review, round, against)
     }
 
     /// The image at `path` in its working copy, and its content type.
@@ -508,7 +516,7 @@ impl Member {
     /// # Errors
     /// As [`crate::reviews::subscribe_working_copy`].
     pub fn subscribe_working_copy(&self, on_change: OnChange) -> Result<Subscription> {
-        crate::reviews::subscribe_working_copy(&self.project()?, on_change)
+        crate::reviews::subscribe_working_copy(&*self.project()?, on_change)
     }
 }
 

@@ -134,13 +134,22 @@ impl JsonGitStore {
         Ok(self.kept_archive.get_or_init(|| read))
     }
 
-    fn forget_reads(&mut self) {
+    fn forget_own_reads(&mut self) {
         self.kept = OnceCell::new();
         self.kept_archive = OnceCell::new();
     }
 }
 
 impl Store for JsonGitStore {
+    fn check_folder(&self) -> Result<()> {
+        paths::check_store_folder(&self.paths().root)
+    }
+
+    fn forget_reads(&mut self) {
+        self.files.forget_reads();
+        self.forget_own_reads();
+    }
+
     fn vocabulary(&self) -> Result<&Vocabulary> {
         Ok(&self.loaded()?.vocabulary)
     }
@@ -257,7 +266,7 @@ impl Store for JsonGitStore {
         let applied = self
             .files
             .apply(&mut |work: &mut ChangeData| changes()?.apply_to_data(work));
-        self.forget_reads();
+        self.forget_own_reads();
         applied
     }
 
@@ -267,7 +276,7 @@ impl Store for JsonGitStore {
 
     fn create(&mut self, record: &ProjectRecord) -> Result<()> {
         let created = self.files.create(record);
-        self.forget_reads();
+        self.forget_own_reads();
         created
     }
 

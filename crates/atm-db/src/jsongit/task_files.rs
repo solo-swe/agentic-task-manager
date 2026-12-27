@@ -84,6 +84,11 @@ impl TaskFiles {
         ))
     }
 
+    pub fn forget_reads(&self) {
+        *self.snapshot.borrow_mut() = None;
+        *self.archive.borrow_mut() = None;
+    }
+
     pub fn snapshot(&self) -> Result<Arc<TaskSnapshot>> {
         if let Some(kept) = self.snapshot.borrow().as_ref() {
             return kept.clone();

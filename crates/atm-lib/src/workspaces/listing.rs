@@ -266,7 +266,7 @@ impl Workspace {
         let project = self.project(entry);
         let others = project
             .as_ref()
-            .map(foreign::referenced)
+            .map(|project| foreign::referenced(project))
             .unwrap_or_default();
         let version = foreign::version(self.runtime(), &others);
         let summary = project.ok().and_then(|project| {
@@ -302,10 +302,15 @@ impl Workspace {
                 return (None, Vec::new(), None, None, None);
             };
             let project = self.project(e).ok();
-            let tree = project.as_ref().map(working_copies).unwrap_or_default();
+            let tree = project
+                .as_ref()
+                .map(|project| working_copies(project))
+                .unwrap_or_default();
             let logo = self.logo(e);
             let logo_stamp = logo.as_ref().and_then(|(file, _)| FileStamp::of(file));
-            let other = project.as_ref().map(foreign::named_version);
+            let other = project
+                .as_ref()
+                .map(|project| foreign::named_version(project));
             (Some(stamp), tree, logo, logo_stamp, other)
         });
         let mut stamps = Vec::with_capacity(read.len());
