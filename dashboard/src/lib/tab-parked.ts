@@ -1,5 +1,8 @@
 const parked = new Map<string, Map<string, unknown>>();
 
+/** The tab a page in a browser keeps for itself: the browser's tab is the page's own */
+export const THE_BROWSER_PAGE = 'browser-page';
+
 /** Keep `value` for tab `tab` under `key`, until it is taken back; none kept without a tab */
 export function park(tab: string | undefined, key: string, value: unknown): void {
   if (!tab) return;

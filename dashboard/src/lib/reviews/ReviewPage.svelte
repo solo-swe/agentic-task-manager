@@ -3,7 +3,8 @@
   import type { DocumentRef } from '../documents';
   import type { DocumentSource } from '../documents/source';
   import { readStored, writeStored } from '../prefs';
-  import { park, unpark } from '../tab-parked';
+  import { park, unpark, THE_BROWSER_PAGE } from '../tab-parked';
+  import { holdScrolled } from '../scroll';
   import Icon from '../ui/Icon.svelte';
   import FindBar from '../ui/FindBar.svelte';
   import { findAll, markMatches, normalized, stepped } from '../find';
@@ -235,12 +236,43 @@
 
   type Place = { path: string; top: number };
 
+  type PageLeft = { file: string | null; comment: string | null; diffs: Place | null; tree: number; threads: number };
   const placeKey = untrack(() => `review-place:${review.id}`);
-  const shownOn = untrack(() => appTab);
-  const leftAt = unpark<Place>(shownOn, placeKey);
-  let readAt: Place | null = leftAt ?? null;
-  onDestroy(() => {
-    if (readAt) park(shownOn, placeKey, readAt);
+  const shownOn = untrack(() => appTab ?? THE_BROWSER_PAGE);
+  const kept = unpark<PageLeft>(shownOn, placeKey);
+  const leftAt = untrack(() => (kept && kept.file === file && kept.comment === comment ? kept : undefined));
+  let readAt: Place | null = leftAt?.diffs ?? null;
+  let treeTop = leftAt?.tree ?? 0;
+  let threadsTop = leftAt?.threads ?? 0;
+  let pageRoot = $state<HTMLElement | null>(null);
+  let threadsPane = $state<HTMLElement | null>(null);
+  onDestroy(() => park(shownOn, placeKey, { file, comment, diffs: readAt, tree: treeTop, threads: threadsTop }));
+  $effect(() => {
+    const tree = pageRoot?.querySelector<HTMLElement>('.review-files') ?? null;
+    const threads = threadsPane;
+    const watched: [HTMLElement, (top: number) => void][] = [];
+    if (tree) watched.push([tree, (top) => (treeTop = top)]);
+    if (threads) watched.push([threads, (top) => (threadsTop = top)]);
+    const offs = watched.map(([el, keep]) => {
+      const onScroll = () => keep(el.scrollTop);
+      el.addEventListener('scroll', onScroll, { passive: true });
+      return () => el.removeEventListener('scroll', onScroll);
+    });
+    return () => offs.forEach((off) => off());
+  });
+  let treeRestored = false;
+  let threadsRestored = false;
+  $effect(() => {
+    const tree = pageRoot?.querySelector<HTMLElement>('.review-files') ?? null;
+    if (!leftAt) return;
+    if (tree && !treeRestored) {
+      treeRestored = true;
+      holdScrolled(tree, leftAt.tree);
+    }
+    if (threadsPane && !threadsRestored) {
+      threadsRestored = true;
+      holdScrolled(threadsPane, leftAt.threads);
+    }
   });
 
   let commentShown: string | null = leftAt ? untrack(() => comment) : null;
@@ -416,9 +448,10 @@
   let opened = false;
   $effect(() => {
     if (opened || !list) return;
-    if (leftAt && files.some((f) => f.path === leftAt.path)) {
+    const diffs = leftAt?.diffs;
+    if (diffs && files.some((f) => f.path === diffs.path)) {
       opened = true;
-      void showFile(leftAt.path, false, null, leftAt.top);
+      void showFile(diffs.path, false, null, diffs.top);
       return;
     }
     if (!file || !files.some((f) => f.path === file)) return;
@@ -670,7 +703,7 @@
 <svelte:window {onkeydown} />
 <svelte:document onkeydowncapture={findKey} />
 
-<article class="review-page" id="review-page" data-review={review.reference} aria-busy={busy}>
+<article class="review-page" id="review-page" data-review={review.reference} aria-busy={busy} bind:this={pageRoot}>
   <header class="review-top">
     <ReviewHeader
       {page}
@@ -963,7 +996,13 @@
       onpointerdown={dragThreads}
       onkeydown={nudgeThreads}
     ></div>
-    <aside class="review-threads" id="review-threads" aria-label="Threads" hidden={!threadsOpen}>
+    <aside
+      class="review-threads"
+      id="review-threads"
+      aria-label="Threads"
+      hidden={!threadsOpen}
+      bind:this={threadsPane}
+    >
       <div class="review-threads-head">
         {#if threadsOpen}{@render threadsToggle()}{/if}
       </div>

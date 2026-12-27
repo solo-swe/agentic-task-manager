@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
   addressOf,
   ALL_FEATURES,
@@ -12,6 +12,7 @@ import {
   openView,
   projectDocument,
   test,
+  type TasksServer,
 } from './helpers';
 import { PREFS_KEY } from '../../src/lib/prefs';
 
@@ -864,11 +865,7 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.getByLabel('Summary')).toHaveValue('Half written');
   });
 
-  test('a review scrolled, left for another tab and shown again, is where it was left (ATM-1373) @webkit', async ({
-    page,
-    tasksServer,
-  }) => {
-    await tasksServer.asApp();
+  async function scrolledReview(page: Page, tasksServer: TasksServer) {
     tasksServer.use('standard');
     const header = {
       id: 'r2',
@@ -883,9 +880,9 @@ test.describe('the dashboard in the atm app', () => {
       updated: '2026-11-17T10:00:00Z',
     };
     const head = ['line 1', 'line 2', 'line 3'];
-    const files = Array.from({ length: 12 }, (_, i) => {
-      const path = `src/f${String(i).padStart(2, '0')}.rs`;
-      const added = Array.from({ length: 60 }, (_, n) => `let value_${n} = ${n};`);
+    const files = Array.from({ length: 40 }, (_, i) => {
+      const path = `src/d${i % 4}/f${String(i).padStart(2, '0')}.rs`;
+      const added = Array.from({ length: 30 }, (_, n) => `let value_${n} = ${n};`);
       const doc = (lines: string[]) =>
         projectDocument(path, lines.join('\n') + '\n', { kind: 'code', language: 'rust', line_offset: 1 });
       tasksServer.setRevisionDocument(`b${i}`, doc(head)).setRevisionDocument(`a${i}`, doc([...head, ...added]));
@@ -895,7 +892,7 @@ test.describe('the dashboard in the atm app', () => {
         status: 'modified',
         binary: false,
         patch:
-          `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,3 +1,63 @@\n line 1\n line 2\n line 3\n` +
+          `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,3 +1,33 @@\n line 1\n line 2\n line 3\n` +
           added.map((l) => `+${l}`).join('\n') +
           '\n',
         before: `b${i}`,
@@ -909,47 +906,137 @@ test.describe('the dashboard in the atm app', () => {
         summary: '',
         branch: null,
         rounds: [{ number: 1, kind: { kind: 'range' }, files: [], by: 'claude:a', at: '' }],
-        chains: [],
+        chains: Array.from({ length: 30 }, (_, i) => ({
+          id: `t${i}`,
+          anchor: { round: 1, path: null, side: 'new', lines: null, quote: null },
+          comments: [
+            {
+              id: `c${i}`,
+              author: 'Ana',
+              at: '2026-11-17T10:00:00Z',
+              body: `Point ${i}: ${'a remark long enough to take a few lines in the threads. '.repeat(3)}`,
+              resolved: false,
+              replies: [],
+            },
+          ],
+          placed: null,
+          drifted: null,
+        })),
         view: { round: 1, against: null, files },
         needs_you: true,
         you: 'Ana',
       });
-    tasksServer.link(`/projects/${tasksServer.projectId}/reviews/CR-2`);
-    await page.goto('/');
-    const tabs = page.locator('[role="tab"][id^="app-tab-"]:not(#app-sidebar-projects *)');
-    const pane = page.locator('.review-diffs');
-    await expect(page.locator('.review-file-card')).toHaveCount(12);
-    await expect(pane.locator('.diff-line').first()).toBeVisible();
-
-    const box = await pane.boundingBox();
-    if (!box) throw new Error('no pane');
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 500);
-    const place = () =>
-      pane.evaluate((el) => {
-        const top = el.getBoundingClientRect().top;
-        const card = [...el.querySelectorAll<HTMLElement>('.review-file-card')].find(
+    const reviewAddress = `/projects/${tasksServer.projectId}/reviews/CR-2`;
+    const panes = {
+      tree: page.locator('#review-page .review-files'),
+      diffs: page.locator('.review-diffs'),
+      threads: page.locator('#review-threads'),
+    };
+    const shown = async () => {
+      await expect(page.locator('.review-file-card')).toHaveCount(40);
+      await expect(panes.diffs.locator('.diff-line').first()).toBeVisible();
+      await expect(panes.threads.locator('[data-comment="c29"]')).toBeAttached();
+    };
+    const scrollAll = async () => {
+      for (const [name, steps] of [
+        ['tree', 3],
+        ['diffs', 12],
+        ['threads', 4],
+      ] as const) {
+        const box = await panes[name].boundingBox();
+        if (!box) throw new Error(`no ${name}`);
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        for (let i = 0; i < steps; i++) await page.mouse.wheel(0, 300);
+      }
+    };
+    const where = () =>
+      page.evaluate(() => {
+        const diffs = document.querySelector<HTMLElement>('.review-diffs')!;
+        const top = diffs.getBoundingClientRect().top;
+        const card = [...diffs.querySelectorAll<HTMLElement>('.review-file-card')].find(
           (c) => c.getBoundingClientRect().bottom > top + 1,
         );
-        return card ? `${card.dataset.file} ${Math.round(card.getBoundingClientRect().top - top)}` : '';
+        return {
+          diffs: card ? `${card.dataset.file} ${Math.round(card.getBoundingClientRect().top - top)}` : '',
+          tree: Math.round(document.querySelector('#review-page .review-files')!.scrollTop),
+          threads: Math.round(document.querySelector('#review-threads')!.scrollTop),
+        };
       });
-    let left = '';
-    await expect
-      .poll(async () => {
-        const now = await place();
-        const still = now === left;
-        left = now;
-        return still;
-      })
-      .toBe(true);
-    expect(left).not.toMatch(/^src\/f00\.rs /);
+    const settledWhere = async () => {
+      let last = '';
+      await expect
+        .poll(async () => {
+          const now = JSON.stringify(await where());
+          const still = now === last;
+          last = now;
+          return still;
+        })
+        .toBe(true);
+      return JSON.parse(last) as Awaited<ReturnType<typeof where>>;
+    };
+    type Where = Awaited<ReturnType<typeof where>>;
+    const close = (at: Where, left: Where) => {
+      const [file, offset] = at.diffs.split(' ');
+      const [leftFile, leftOffset] = left.diffs.split(' ');
+      return (
+        file === leftFile &&
+        Math.abs(Number(offset) - Number(leftOffset)) <= 2 &&
+        Math.abs(at.tree - left.tree) <= 2 &&
+        Math.abs(at.threads - left.threads) <= 2
+      );
+    };
+    const whereLeft = (left: Where) => async () => {
+      const at = await where();
+      return close(at, left) ? left : at;
+    };
+    return { reviewAddress, shown, scrollAll, settledWhere, whereLeft };
+  }
+
+  const leftWhereItWas = (left: { diffs: string; tree: number; threads: number }) => {
+    expect(left.diffs).not.toMatch(/f00\.rs /);
+    expect(left.tree).toBeGreaterThan(0);
+    expect(left.threads).toBeGreaterThan(0);
+  };
+
+  test('a review scrolled, left for another tab and shown again, is where it was left: its tree, diffs and threads (ATM-1373) @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    const review = await scrolledReview(page, tasksServer);
+    tasksServer.link(review.reviewAddress);
+    await page.goto('/');
+    const tabs = page.locator('[role="tab"][id^="app-tab-"]:not(#app-sidebar-projects *)');
+    await review.shown();
+    await review.scrollAll();
+    const left = await review.settledWhere();
+    leftWhereItWas(left);
 
     await tasksServer.pushLink(`/projects/${tasksServer.projectId}/list`);
     await expect(tabs).toHaveCount(2);
     await expect(page.locator('#review-page')).toHaveCount(0);
     await tabs.nth(0).click();
     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
-    await expect.poll(place).toBe(left);
+    await expect.poll(review.whereLeft(left)).toEqual(left);
+  });
+
+  test('in a browser, a review scrolled, left for the list and opened again, is where it was left (ATM-1373)', async ({
+    page,
+    tasksServer,
+  }) => {
+    const review = await scrolledReview(page, tasksServer);
+    await page.goto(review.reviewAddress);
+    await review.shown();
+    await review.scrollAll();
+    const left = await review.settledWhere();
+    leftWhereItWas(left);
+
+    await page.locator('.review-back').click();
+    await expect(page.locator('#review-list')).toBeVisible();
+    await expect(page.locator('#review-page')).toHaveCount(0);
+    await page.locator('.review-row[data-review="CR-2"] .review-link').click();
+    await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+    await expect.poll(review.whereLeft(left)).toEqual(left);
   });
 
   for (const { decision, from, to } of [
