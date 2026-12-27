@@ -30,12 +30,11 @@ pub async fn project_timeline(
         .filter(|b| !b.trim().is_empty())
         .map(|b| Bucket::parse(&b))
         .transpose()?;
-    let project = state
+    Ok(state
         .workspaces
         .workspace(&workspace)?
         .member(&project)?
-        .project()?;
-    Ok(timeline::timeline(&project, window, bucket, now)?)
+        .timeline(window, bucket, now)?)
 }
 
 /// `GET <w>/timeline?from=&to=`: All projects' timeline, each listed project's sprints and releases in the window; a

@@ -39,10 +39,7 @@ pub(super) fn get_timeline(project: &Member, query: &Query, request: &HeaderMap)
         Ok(asked) => asked,
         Err(e) => return error_response(&e),
     };
-    match project
-        .project()
-        .and_then(|p| timeline::timeline(&p, window, bucket, now))
-    {
+    match project.timeline(window, bucket, now) {
         Ok(timeline) => tagged(&timeline, request, now_of(project)),
         Err(e) => error_response(&e),
     }

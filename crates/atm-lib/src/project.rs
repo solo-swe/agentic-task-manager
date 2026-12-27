@@ -1,6 +1,7 @@
 mod collection_data;
 mod folder;
 mod references;
+pub(crate) use references::task_key_in;
 mod runtime;
 
 use std::path::{Path, PathBuf};

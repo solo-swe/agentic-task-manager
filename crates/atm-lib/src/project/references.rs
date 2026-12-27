@@ -146,11 +146,7 @@ impl Project {
     /// its ID before task keys. A name to show, whichever of the two it is.
     #[must_use]
     pub fn task_key(&self, task: &atm_common::Task) -> String {
-        let id = || task.id().map(ToString::to_string).unwrap_or_default();
-        self.settings()
-            .ok()
-            .and_then(|settings| atm_common::keys::key_of(&settings, task))
-            .map_or_else(id, |key| key.to_string())
+        task_key_in(self.settings().ok().as_ref(), task)
     }
 
     /// How a task is shown to people: its key, plain from creation (ADR-009), in a keys-format file; its ID before task
@@ -191,6 +187,20 @@ impl Project {
         }
         self.data().archived_task(&id).ok().flatten()
     }
+}
+
+/// [`Project::task_key`] with the project's `settings` read once, for naming many tasks.
+#[must_use]
+pub fn task_key_in(
+    settings: Option<&atm_common::ProjectRecord>,
+    task: &atm_common::Task,
+) -> String {
+    settings
+        .and_then(|settings| atm_common::keys::key_of(settings, task))
+        .map_or_else(
+            || task.id().map(ToString::to_string).unwrap_or_default(),
+            |key| key.to_string(),
+        )
 }
 
 #[cfg(test)]

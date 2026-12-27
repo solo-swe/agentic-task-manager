@@ -8,6 +8,8 @@ use atm_common::{
 use serde::Serialize;
 
 use crate::project::Project;
+use crate::reviews::{ReviewFilter, ReviewModel};
+use crate::task_digest::TaskDigest;
 use crate::workspaces::Workspace;
 
 /// How task events are summed: per UTC day, or per week from Monday.
@@ -360,34 +362,36 @@ fn tasks_in(
     window: Window,
     bucket: Option<Bucket>,
 ) -> TaskEvents {
-    let mut task_events: Vec<(Instant, TaskEventKind, &Task)> = Vec::new();
+    let mut task_events: Vec<TaskEvent> = Vec::new();
     for (task, archived) in tasks {
         let written = |time: Option<Instant>| time.filter(|t| window.holds(*t));
-        if let Some(started) = written(task.started_at()) {
-            task_events.push((started, TaskEventKind::Started, task));
-        }
+        let started = written(task.started_at());
         let kind = kind_of(task);
         let done = kind == Some(Kind::Done) || (*archived && kind != Some(Kind::Skipped));
-        if done && let Some(finished) = written(task.completed_at()) {
-            task_events.push((finished, TaskEventKind::Done, task));
+        let finished = written(task.completed_at()).filter(|_| done);
+        if started.is_none() && finished.is_none() {
+            continue;
         }
+        let key = key_of(task);
+        let event = |at: Instant, kind: TaskEventKind| TaskEvent {
+            at,
+            kind,
+            key: key.clone(),
+            name: task.name().unwrap_or_default().to_string(),
+        };
+        task_events.extend(started.map(|at| event(at, TaskEventKind::Started)));
+        task_events.extend(finished.map(|at| event(at, TaskEventKind::Done)));
     }
-    task_events.sort_by_key(|(when, ..)| *when);
+    task_events.sort_by(|one, other| {
+        one.at
+            .cmp(&other.at)
+            .then_with(|| atm_common::rules::natural_cmp(&one.key, &other.key))
+    });
     let Some(bucket) = bucket else {
-        return TaskEvents::Each(
-            task_events
-                .iter()
-                .map(|(at, kind, task)| TaskEvent {
-                    at: *at,
-                    kind: *kind,
-                    key: key_of(task),
-                    name: task.name().unwrap_or_default().to_string(),
-                })
-                .collect(),
-        );
+        return TaskEvents::Each(task_events);
     };
     let mut counts: Vec<TaskCount> = Vec::new();
-    for (when, kind, _) in &task_events {
+    for TaskEvent { at: when, kind, .. } in &task_events {
         let start = bucket.start_of(*when);
         let started = u64::from(*kind == TaskEventKind::Started);
         let done = 1 - started;
@@ -469,32 +473,48 @@ pub fn timeline(
     now: Instant,
 ) -> Result<Timeline> {
     let data = project.data();
-    let vocabulary = &data.vocabulary()?;
     let working = data.tasks(&atm_db::Query::new())?;
     let archive = data.archived_tasks()?;
+    let tasks = working
+        .iter()
+        .map(|t| (t, false))
+        .chain(archive.iter().map(|t| (t, true)))
+        .collect();
+    timeline_with(project, tasks, window, bucket, now)
+}
+
+/// The same, its tasks from `digest`, which holds every field a timeline reads of them (ATM-1364).
+///
+/// # Errors
+/// As [`timeline`].
+pub(crate) fn timeline_of(
+    project: &Project,
+    digest: &TaskDigest,
+    window: Window,
+    bucket: Option<Bucket>,
+    now: Instant,
+) -> Result<Timeline> {
+    let tasks = digest.tasks().map(|t| (&t.task, t.archived)).collect();
+    timeline_with(project, tasks, window, bucket, now)
+}
+
+fn timeline_with(
+    project: &Project,
+    tasks: Vec<(&Task, bool)>,
+    window: Window,
+    bucket: Option<Bucket>,
+    now: Instant,
+) -> Result<Timeline> {
+    let vocabulary = &project.data().vocabulary()?;
     let inbox: Vec<InboxItem> = crate::inbox::every_item(project)?;
     let key = crate::inbox::key_of(project)?;
-    let reviews = crate::reviews::store(project)
-        .and_then(|s| s.list(&crate::reviews::ReviewFilter::default()))
-        .map(|all| {
-            all.iter()
-                .map(|r| ReviewDates {
-                    reference: r.identity().reference.to_string(),
-                    title: r.data().title.as_str().to_owned(),
-                    status: r.data().status.name().to_string(),
-                    created: r.data().created,
-                    updated: r.data().updated,
-                    rounds: r.rounds().iter().map(|round| round.at).collect(),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let reviews = reviews_overlapping(project, window)
+        .iter()
+        .map(dates_of)
+        .collect();
+    let settings = project.settings().ok();
     let sources = Sources {
-        tasks: working
-            .iter()
-            .map(|t| (t, false))
-            .chain(archive.iter().map(|t| (t, true)))
-            .collect(),
+        tasks,
         sprints: vocabulary.sprints.clone(),
         releases: vocabulary.releases.clone(),
         reviews,
@@ -504,11 +524,48 @@ pub fn timeline(
     Ok(events_in(
         &sources,
         &|task| task.kind(vocabulary),
-        &|task| project.task_key(task),
+        &|task| crate::project::task_key_in(settings.as_ref(), task),
         window,
         bucket,
         now,
     ))
+}
+
+fn dates_of(review: &ReviewModel) -> ReviewDates {
+    ReviewDates {
+        reference: review.identity().reference.to_string(),
+        title: review.data().title.as_str().to_owned(),
+        status: review.data().status.name().to_string(),
+        created: review.data().created,
+        updated: review.data().updated,
+        rounds: review.rounds().iter().map(|round| round.at).collect(),
+    }
+}
+
+/// The reviews a timeline of `window` can show: those not decided, which run to now, and those changed since it starts
+/// (a decided review ends at its last change). None for a project whose reviews can't be read.
+fn reviews_overlapping(project: &Project, window: Window) -> Vec<ReviewModel> {
+    let Ok(store) = crate::reviews::store(project) else {
+        return Vec::new();
+    };
+    let open = ReviewFilter {
+        statuses: atm_common::review::Status::OPEN.to_vec(),
+        ..ReviewFilter::default()
+    };
+    let changed = ReviewFilter {
+        changed_since: Some(window.from),
+        ..ReviewFilter::default()
+    };
+    let mut reviews = store.list(&open).unwrap_or_default();
+    for review in store.list(&changed).unwrap_or_default() {
+        if !reviews
+            .iter()
+            .any(|r| r.identity().id == review.identity().id)
+        {
+            reviews.push(review);
+        }
+    }
+    reviews
 }
 
 const DEFAULT_SPAN: Duration = Duration::from_hours(30 * 24);

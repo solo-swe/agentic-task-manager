@@ -234,13 +234,43 @@ impl Member {
             })
     }
 
-    /// Its agent work as the Agents tab draws it ([`crate::agent_work`], ATM-1231).
+    /// Its timeline in `window` ([`crate::timeline`], ATM-815), its tasks from its kept digest (ATM-1364).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn timeline(
+        &self,
+        window: crate::timeline::Window,
+        bucket: Option<crate::timeline::Bucket>,
+        now: atm_common::Instant,
+    ) -> Result<crate::timeline::Timeline> {
+        not_too_large(&self.stamp)?;
+        let project = self.project()?;
+        if !crate::tally::digest_covers(&project, &Filters::default())? {
+            return crate::timeline::timeline(&project, window, bucket, now);
+        }
+        self.runtime
+            .digests()
+            .with(self.entry.path(), &project, |digest| {
+                crate::timeline::timeline_of(&project, digest, window, bucket, now)
+            })
+    }
+
+    /// Its agent work as the Agents tab draws it ([`crate::agent_work`], ATM-1231), from its kept digest (ATM-1364).
     ///
     /// # Errors
     /// As [`Member::tasks`].
     pub fn work(&self) -> Result<crate::agent_work::AgentWork> {
         not_too_large(&self.stamp)?;
-        crate::agent_work::agent_work(&*self.project()?)
+        let project = self.project()?;
+        if !crate::tally::digest_covers(&project, &Filters::default())? {
+            return crate::agent_work::agent_work(&project);
+        }
+        self.runtime
+            .digests()
+            .with(self.entry.path(), &project, |digest| {
+                crate::agent_work::agent_work_of(&project, digest)
+            })
     }
 
     /// The view of the task of `collection` that `reference` names ([`crate::task_detail`], ATM-1222).

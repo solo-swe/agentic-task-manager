@@ -134,14 +134,15 @@ fn items(project: &Project, archived: bool, search: Option<&SearchText>) -> Resu
         .collect())
 }
 
-/// Every item of the project's inbox, then of its archive, each with the tasks made from it: what its timeline reads
-/// (ATM-815).
+/// Every item of the project's inbox, then of its archive: what its timeline reads (ATM-815), which draws no tasks
+/// made from them, so none are looked for (ATM-1364).
 ///
 /// # Errors
-/// When the inbox or the task data can't be read.
+/// When the inbox can't be read.
 pub fn every_item(project: &Project) -> Result<Vec<InboxItem>> {
-    let mut every = items(project, false, None)?;
-    every.extend(items(project, true, None)?);
+    let data = project.collection_data(INBOX)?;
+    let mut every = inbox_items(&data, false)?;
+    every.extend(inbox_items(&data, true)?);
     Ok(every)
 }
 

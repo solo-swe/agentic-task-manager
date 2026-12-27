@@ -20,6 +20,22 @@ fn work(working: &Value, archive: &Value) -> Value {
 }
 
 #[test]
+fn the_digest_gives_the_work_the_tasks_read_whole_give() {
+    let p = crate::task_digest::fixture::project_of_every_kind_of_task();
+    let digest = crate::task_digest::TaskDigest::read(&p).expect("its digest");
+    let of_digest = json!(super::agent_work_of(&p, &digest).expect("from the digest"));
+    assert_eq!(
+        of_digest,
+        json!(super::agent_work_read(&p).expect("read whole"))
+    );
+    assert_ne!(
+        of_digest["working"],
+        json!([]),
+        "the fixture has work to give"
+    );
+}
+
+#[test]
 fn an_empty_project_has_no_work() {
     assert_eq!(
         work(&json!([]), &json!([])),

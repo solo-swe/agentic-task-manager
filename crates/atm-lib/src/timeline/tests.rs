@@ -418,6 +418,75 @@ fn a_project_s_timeline_has_the_reviews_of_its_store() {
 }
 
 #[test]
+fn the_reviews_asked_for_are_those_listing_every_review_would_show() {
+    use crate::reviews::Status;
+    use crate::reviews::test_support::{AGENT, in_progress, new_review, project_at, round, tasks};
+    let runtime = crate::runtime::MemoryRuntime::default().at_iso("2026-10-01T09:00:00Z");
+    let clock = std::sync::Arc::clone(runtime.clock());
+    let working: Vec<Value> = (1..=6).map(|n| in_progress(&format!("T-{n}"))).collect();
+    let mut p = project_at(&tasks(&working), &json!({}), AGENT, runtime);
+    for (n, (opened, closed)) in [
+        ("2026-10-01T09:00:00Z", None),
+        ("2026-10-02T09:00:00Z", Some("2026-10-02T10:00:00Z")),
+        ("2026-10-03T09:00:00Z", Some("2026-10-05T09:00:00Z")),
+        ("2026-10-20T09:00:00Z", Some("2026-11-10T09:00:00Z")),
+        ("2026-11-12T09:00:00Z", None),
+        ("2026-12-15T09:00:00Z", None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        clock.set(t(opened));
+        let task = format!("T-{}", n + 1);
+        crate::reviews::create(
+            &mut p,
+            new_review(&[&task], Status::Waiting, Some(AGENT)),
+            &round(AGENT),
+        )
+        .unwrap();
+        if let Some(closed) = closed {
+            clock.set(t(closed));
+            let review = crate::reviews::ReviewRef(format!("CR-{}", n + 1));
+            crate::reviews::close(&mut p, &review, "replaced", false).unwrap();
+        }
+    }
+    let every: Vec<ReviewDates> = crate::reviews::store(&p)
+        .unwrap()
+        .list(&ReviewFilter::default())
+        .unwrap()
+        .iter()
+        .map(dates_of)
+        .collect();
+    let references = |spans: Vec<ReviewSpan>| {
+        let mut shown: Vec<String> = spans.into_iter().map(|r| r.reference).collect();
+        shown.sort();
+        shown
+    };
+    let shown = references(timeline(&p, november(), None, t(NOW)).unwrap().reviews);
+    assert_eq!(shown, references(reviews_in(&every, november(), t(NOW))));
+    assert_eq!(
+        shown,
+        ["CR-1", "CR-4", "CR-5"],
+        "the one open since before, and those of the window; neither decided before it nor opened after"
+    );
+}
+
+#[test]
+fn the_digest_gives_the_timeline_the_tasks_read_whole_give() {
+    let p = crate::task_digest::fixture::project_of_every_kind_of_task();
+    let digest = crate::task_digest::TaskDigest::read(&p).unwrap();
+    let year = Window::new(t("2025-01-01T00:00:00Z"), t("2027-12-31T23:59:59Z")).unwrap();
+    for bucket in [None, Some(Bucket::Week)] {
+        let of_digest = json!(timeline_of(&p, &digest, year, bucket, t(NOW)).unwrap());
+        assert_eq!(
+            of_digest,
+            json!(timeline(&p, year, bucket, t(NOW)).unwrap()),
+            "{bucket:?}"
+        );
+    }
+}
+
+#[test]
 fn a_requests_window_dates_or_times_the_last_30_days_by_default() {
     let now = t(NOW);
     let window = |from: Option<&str>, to: Option<&str>| window_of(from, to, now);
