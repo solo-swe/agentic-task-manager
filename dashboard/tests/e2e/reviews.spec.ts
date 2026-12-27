@@ -3805,6 +3805,38 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(diffOf(page, 'src/a.rs').locator('.diff-new .diff-line.commented')).toHaveCount(1);
   });
 
+  test(
+    'a thread’s mark clicked draws a line from its lines to its thread, as either pane scrolls; none with the threads closed',
+    WEBKIT_TOO,
+    async ({ page, tasksServer }) => {
+      await openDiffs(page, tasksServer);
+      const link = page.locator('.thread-link');
+      await expect(link).toHaveCount(0);
+      await diffOf(page, 'src/a.rs').locator('.thread-mark[data-chain="t1"]').click();
+      await expect(link).toHaveAttribute('data-chain', 't1');
+      const ends = async () => {
+        const [line, thread] = await Promise.all([
+          diffOf(page, 'src/a.rs').locator('.thread-mark[data-chain="t1"]').boundingBox(),
+          page.locator('#review-threads .chain[data-chain="t1"]').boundingBox(),
+        ]);
+        const drawn = await link.locator('path').boundingBox();
+        return { line: line!, thread: thread!, drawn: drawn! };
+      };
+      const { line, thread, drawn } = await ends();
+      expect(Math.abs(drawn.x - (line.x + line.width))).toBeLessThan(4);
+      expect(Math.abs(drawn.x + drawn.width - thread.x)).toBeLessThan(4);
+      await page.locator('.review-diffs').evaluate((el) => (el.scrollTop += 10));
+      await expect
+        .poll(async () => {
+          const now = (await ends()).drawn;
+          return [now.y, now.height];
+        })
+        .not.toEqual([drawn.y, drawn.height]);
+      await page.locator('#review-threads-toggle').click();
+      await expect(link).toHaveCount(0);
+    },
+  );
+
   test('Approve is as the server’s can says: blocked with its why, then allowed; Request changes too', async ({
     page,
     tasksServer,

@@ -20,6 +20,7 @@
   import ReviewFile, { holdNearCards, whenIdle } from './ReviewFile.svelte';
   import ReviewHeader from './ReviewHeader.svelte';
   import NewThread from './NewThread.svelte';
+  import ThreadLink from './ThreadLink.svelte';
   import ReviewOverview from './ReviewOverview.svelte';
   import ReviewTree from './ReviewTree.svelte';
   import BaselinePicker from './BaselinePicker.svelte';
@@ -679,7 +680,13 @@
     all: allChains.length,
     open: allChains.filter(isOpen).length,
   });
+  let linked = $state<string | null>(null);
+  function linkFromThreads(e: MouseEvent) {
+    const thread = (e.target as Element | null)?.closest<HTMLElement>('.chain[data-chain]');
+    if (thread?.dataset.chain) linked = thread.dataset.chain;
+  }
   async function showWhere(chain: PlacedChain) {
+    linked = chain.id;
     showSidebar('threads', true);
     const id = chain.comments[0]?.id ?? null;
     if (!chain.anchor.path) return;
@@ -712,6 +719,7 @@
   }
   const threadFolds = $derived(foldsFor(review.reference));
   async function openThread(chain: Chain, focus = true) {
+    linked = chain.id;
     showSidebar('threads', true);
     if (filter === 'open' && !isOpen(chain)) filter = 'all';
     threadFolds.open(chain);
@@ -1021,12 +1029,15 @@
       onpointerdown={dragThreads}
       onkeydown={nudgeThreads}
     ></div>
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (a click in a
+         thread links it to its lines; the keyboard reaches its heading and buttons) -->
     <aside
       class="review-threads"
       id="review-threads"
       aria-label="Threads"
       hidden={!threadsOpen}
       bind:this={threadsPane}
+      onclick={linkFromThreads}
     >
       <div class="review-threads-head">
         {#if threadsOpen}{@render threadsToggle()}{/if}
@@ -1066,6 +1077,7 @@
         {/snippet}
       </ReviewOverview>
     </aside>
+    <ThreadLink root={split ?? null} chain={linked} />
   </div>
 
   {#snippet newThread()}
@@ -1435,6 +1447,7 @@
   /* The three panes, right under the header (§1): the tree and its splitter, the diffs, the threads; a pane closed takes
      no room */
   .review-split {
+    position: relative;
     flex: 1;
     min-height: 0;
     display: grid;
