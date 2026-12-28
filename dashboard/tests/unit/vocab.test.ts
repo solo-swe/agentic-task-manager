@@ -8,7 +8,6 @@ import {
   fromServed,
   humanize,
   kindOf,
-  phaseLabel,
   priorityLabel,
   priorityOf,
   priorityRank,
@@ -46,7 +45,6 @@ const custom: VocabularyView = {
     trailers: { require: ['Signed-off-by: x'] },
   },
   review: 'blocker',
-  phases: [{ id: 1, name: 'Foundations' }],
 };
 
 describe('fromServed', () => {
@@ -79,7 +77,6 @@ describe('fromServed', () => {
     expect(v.types).toEqual(custom.types);
     expect(v.priorities.map((p) => p.id)).toEqual(['must', 'should', 'could']);
     expect(v.defaultPriority).toBe('should');
-    expect([...v.phaseNames]).toEqual([[1, 'Foundations']]);
     expect(v.labels).toEqual([{ id: 'ux', label: 'UX' }]);
     expect(v.components).toEqual(custom.components);
   });
@@ -116,15 +113,13 @@ describe('lookups', () => {
     expect(kindOf(v, 'weird')).toBeUndefined();
   });
 
-  it('labels statuses, types and phases', () => {
+  it('labels statuses and types', () => {
     expect(statusLabel(v, 'shipped')).toBe('Shipped');
     expect(statusLabel(v, 'in_review')).toBe('In Review');
     expect(statusLabel(v, 'on_hold')).toBe('On hold');
     expect(typeLabel(v, 'chore')).toBe('Chore');
     expect(typeLabel(v, 'bug')).toBe('Bug');
     expect(typeLabel(v, undefined)).toBe('');
-    expect(phaseLabel(v, 1)).toBe('Phase 1 · Foundations');
-    expect(phaseLabel(v, 2)).toBe('Phase 2');
     expect(humanize('in_progress')).toBe('In progress');
   });
 

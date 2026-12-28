@@ -225,7 +225,10 @@ curl -K <scratch>/timing.curlrc http://localhost:8765/api/v1/projects/<id>/inbox
     on GitHub issues or Jira may hold many projects. atm-lib's `Project::settings()` is the layer above it: the
     project its configuration names (`project = <id>`), else the only one its store holds, the defaults while it
     holds none; a store holding several with none named is refused. The key helpers (`key_of`, `with_key`,
-    `keys_format`) take that `Project`, not the whole record.
+    `keys_format`) take that `Project`, not the whole record. `CollectionData` holds the project's configuration, so
+    a collection's vocabulary and `Project::settings` read the project the same way. Decided with Hakan
+    (2026-12-28): atm no longer previews an unmigrated project's phases as sprints, which only the whole settings
+    record could read. Its tasks are in no sprint until `atm db migrate` makes the phases sprints.
 11. **The writes** on the DAOs: `changes/scope.rs`'s whole snapshot becomes reads of the tasks named and DAO updates;
     settings changes through the project DAO. Decided with Hakan (2026-12-28): a change's settings are no longer one
     update of the whole settings record but a project update and each sprint's and release's creation, update or

@@ -18,8 +18,10 @@ pub fn working_tasks(project: &Project) -> Vec<Task> {
 /// When the settings or the tasks can't be read.
 #[must_use]
 pub fn whole_record(project: &Project) -> ProjectRecord {
-    project
-        .data()
-        .record(working_tasks(project))
-        .expect("the settings")
+    let data = project.data();
+    data.working_record(
+        &data.project_settings().expect("the settings"),
+        working_tasks(project),
+    )
+    .expect("the sprints and releases")
 }

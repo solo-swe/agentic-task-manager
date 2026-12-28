@@ -18,10 +18,6 @@ describe('actorsOf', () => {
 
 describe('vocabCounts', () => {
   const vocab = vocabulary({
-    phaseNames: new Map([
-      [0, 'Foundations'],
-      [3, 'Later'],
-    ]),
     labels: [
       { id: 'ux', label: 'User experience' },
       { id: 'unused', label: 'Not used yet' },
@@ -59,7 +55,6 @@ describe('vocabCounts', () => {
         sprint({ id: 'Four' }),
       ],
       backlog: 1,
-      from_phases: false,
     });
     const counted = vocabCounts({ type: none, status: none, priority: none, label: none }, DEFAULT_VOCABULARY, model);
     expect(counted.sprints).toEqual([

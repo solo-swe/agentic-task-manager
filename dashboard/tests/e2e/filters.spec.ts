@@ -49,7 +49,8 @@ test.describe('filters', () => {
     await filterButton(page, 'sprint', 'Phase 2').click();
     await filterButton(page, 'type', 'test').click();
     await filterButton(page, 'sprint', 'all').click();
-    expect(await visibleCardIds(page)).toEqual(['T-009', 'T-003']);
+    await expect(filterButton(page, 'sprint', 'Phase 2')).not.toHaveClass(/active/);
+    await expect(filterButton(page, 'type', 'test')).toHaveClass(/active/);
   });
 
   test('clicking an active value deselects it', async ({ page }) => {

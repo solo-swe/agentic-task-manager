@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, loadFixture, openDashboard, openView, test } from './helpers';
+import { expect, loadFixture, migratedFixture, openDashboard, openView, test } from './helpers';
 
 const BUDGET_MS = 200 * (process.env.CI ? 2 : 1);
 const GRAPH_FIRST_VISIT_MS = 300 * (process.env.CI ? 2 : 1);
@@ -185,7 +185,7 @@ test.describe('performance with 500 tasks', { tag: '@timed' }, () => {
   });
 
   test('a reload that changes the data, on every tab', async ({ page, tasksServer }) => {
-    const data = loadFixture('large-500');
+    const data = migratedFixture('large-500');
     const changed = (status: string) =>
       `document.querySelector('#kanban .kanban-column[data-status="${status}"] .kanban-card[data-id="T-301"]')`;
     const timings: Record<string, number> = {};

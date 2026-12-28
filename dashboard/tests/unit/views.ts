@@ -39,8 +39,8 @@ export const sprint = (fields: Partial<SprintView> & Pick<SprintView, 'id'>): Sp
 
 /**
  * A fake of the sprints atm serves (ATM-720), for unit tests on fixtures: the project's stored sprints (`records`,
- * the fields the test gives), or without them a fixture's phases as sprints ("Phase n", or the phase's name in
- * `vocab`; closed once all its tasks are finished), each task in its sprint. Their figures are zero but `done`. atm's
+ * the fields the test gives), or without them a fixture's phases as sprints ("Phase n"; closed once all its tasks
+ * are finished), each task in its sprint. Their figures are zero but `done`. atm's
  * own rules (the phases' names, every figure) are atm-lib's tests; these only give the views something to group by.
  */
 export function sprintModel(
@@ -57,20 +57,18 @@ export function sprintModel(
     const sprintOf = (t: Task) => (typeof t.sprint === 'string' ? byName.get(t.sprint.toLowerCase()) : undefined);
     for (const s of sprints) s.done = tasks.filter((t) => sprintOf(t) === s.id && kind(t) === 'done').length;
     const backlog = tasks.filter((t) => !sprintOf(t) && !['done', 'skipped'].includes(kind(t) ?? '')).length;
-    return { sprints, derived: false, backlog, sprintOf };
+    return { sprints, backlog, sprintOf };
   }
-  const phases = [
-    ...new Set([...vocab.phaseNames.keys(), ...tasks.flatMap((t) => (typeof t.phase === 'number' ? [t.phase] : []))]),
-  ];
-  if (!phases.length) return { sprints: [], derived: false, backlog: 0, sprintOf: () => undefined };
-  const names = new Map(phases.sort((a, b) => a - b).map((p) => [p, vocab.phaseNames.get(p) ?? `Phase ${p}`]));
+  const phases = [...new Set(tasks.flatMap((t) => (typeof t.phase === 'number' ? [t.phase] : [])))];
+  if (!phases.length) return { sprints: [], backlog: 0, sprintOf: () => undefined };
+  const names = new Map(phases.sort((a, b) => a - b).map((p) => [p, `Phase ${p}`]));
   const sprintOf = (t: Task) => (typeof t.phase === 'number' ? names.get(t.phase) : undefined);
   const sprints = [...names.values()].map((id) => {
     const own = tasks.filter((t) => sprintOf(t) === id);
     const finished = own.length > 0 && own.every((t) => ['done', 'skipped'].includes(kind(t) ?? ''));
     return sprint({ id, state: finished ? 'closed' : 'planned', done: own.filter((t) => kind(t) === 'done').length });
   });
-  return { sprints, derived: true, backlog: 0, sprintOf };
+  return { sprints, backlog: 0, sprintOf };
 }
 
 /** What atm derives for a task, as the test gives it: atm's answers always there are empty or their defaults */

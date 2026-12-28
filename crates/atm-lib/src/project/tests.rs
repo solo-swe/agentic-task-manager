@@ -49,8 +49,9 @@ fn a_projects_store_is_the_one_its_configuration_names() {
     let dir = atm_common::test_dir::TestDir::new();
     let of =
         |pairs: &[(&str, &str)]| ProjectConfig::of(ConfigValues::of(pairs).unwrap()).at(dir.path());
+    let config = of(&[]);
     let listed = |store: &atm_db::TaskStore, collection: Collection| {
-        super::CollectionData::new(store, collection)
+        super::CollectionData::new(store, collection, &config)
             .tasks(&Query::new())
             .unwrap()
             .len()
@@ -59,7 +60,7 @@ fn a_projects_store_is_the_one_its_configuration_names() {
     let store = super::open_store(&of(&[]), &stores).unwrap();
     assert_eq!(listed(&store, Collection::Tasks), 1);
     assert_eq!(listed(&store, Collection::Inbox), 0);
-    let inbox = super::CollectionData::new(&store, Collection::Inbox);
+    let inbox = super::CollectionData::new(&store, Collection::Inbox, &config);
     assert_eq!(inbox.vocabulary().unwrap().collection, Collection::Inbox);
     let other = super::open_store(&of(&[(STORE_KEY, "other")]), &stores).unwrap();
     assert_eq!(listed(&other, Collection::Tasks), 2);

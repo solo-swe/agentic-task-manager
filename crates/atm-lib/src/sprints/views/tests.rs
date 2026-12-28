@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use atm_common::{Instant, SprintState, Task};
+use atm_common::{Instant, Task};
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
@@ -183,38 +183,31 @@ fn an_open_sprints_due_date_ends_at_its_last_local_second() {
 }
 
 #[test]
-fn an_unmigrated_projects_phases_are_the_sprints_the_migration_would_make() {
-    let phased = |id: &str, status: &str, phase: i64| json!({"id": id, "name": id, "type": "feature", "status": status, "phase": phase});
-    let working = json!([phased("T-1", "done", 0), phased("T-2", "todo", 1), {"id": "T-3", "name": "c", "status": "todo"}]);
-    let meta = json!({"phases": [{"id": 1, "name": "Core"}]});
-    let v = views(working.clone(), json!([]), &meta);
-    let sprints: Vec<_> = v
-        .sprints
-        .iter()
-        .map(|s| {
-            (
-                s.sprint.sprint().id().as_str(),
-                s.sprint.sprint().state(),
-                s.progress.done,
-                s.progress.total,
-            )
-        })
-        .collect();
-    assert_eq!(
-        sprints,
-        [
-            ("Phase 0", SprintState::Closed, 1, 1),
-            ("Core", SprintState::Planned, 0, 1)
-        ]
+fn an_unmigrated_projects_phases_are_no_sprints() {
+    let phased =
+        |id: &str, phase: i64| json!({"id": id, "name": id, "status": "todo", "phase": phase});
+    let unmigrated = |working: Value, archive: Value| {
+        in_memory(
+            MemoryStore::new(tasks(working), tasks(archive), &serde_json::Map::new()).unwrap(),
+        )
+    };
+    for (p, backlog) in [
+        (unmigrated(json!([phased("T-1", 1)]), json!([])), 1),
+        (unmigrated(json!([]), json!([phased("T-1", 1)])), 0),
+    ] {
+        let views = super::sprint_views(&p).unwrap();
+        assert_eq!((views.sprints.len(), views.backlog), (0, backlog));
+        assert!(super::task_sprints(&p).unwrap().is_empty(), "in no sprint");
+    }
+    let migrated = in_memory(
+        MemoryStore::new(
+            tasks(json!([phased("T-1", 1)])),
+            Vec::new(),
+            json!({"sprints": [{"id": "Core"}]}).as_object().unwrap(),
+        )
+        .unwrap(),
     );
-    assert_eq!(v.backlog, 1);
-    let store = MemoryStore::new(tasks(working), Vec::new(), meta.as_object().unwrap()).unwrap();
-    let by_task = super::task_sprints(&in_memory(store)).unwrap();
-    let sprint = |id: &str| by_task.get(&tid(id)).map(|p| p.sprint.as_str());
-    assert_eq!(sprint("T-1"), Some("Phase 0"));
-    assert_eq!(sprint("T-2"), Some("Core"));
-    assert_eq!(sprint("T-3"), None);
-    assert!(v.from_phases);
+    assert_eq!(super::sprint_views(&migrated).unwrap().sprints.len(), 1);
 }
 
 #[test]
@@ -253,6 +246,6 @@ fn a_project_without_sprints_has_none_and_everything_open_in_the_backlog() {
     );
     assert_eq!(
         serde_json::to_value(&v).unwrap(),
-        json!({"sprints": [], "backlog": 1, "from_phases": false})
+        json!({"sprints": [], "backlog": 1})
     );
 }

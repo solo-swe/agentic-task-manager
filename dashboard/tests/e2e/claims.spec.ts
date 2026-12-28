@@ -1,4 +1,4 @@
-import { expect, openDashboard, test } from './helpers';
+import { expect, openDashboard, showClosedSprints, test } from './helpers';
 
 const minutesFromNow = (m: number) => new Date(Date.now() + m * 60_000).toISOString().replace(/\.\d+Z$/, 'Z');
 const claim = (task: string, overrides: Record<string, unknown> = {}) => ({
@@ -34,6 +34,7 @@ test.describe('claims', () => {
   test('a claim on a task that is not in progress is not shown', async ({ page, tasksServer }) => {
     tasksServer.claims([claim('T-006')]);
     await openDashboard(page, tasksServer, 'standard', { tab: 'list' });
+    await showClosedSprints(page);
     await expect(page.locator('.task-card')).toHaveCount(12);
     await expect(page.locator('.task-claim')).toHaveCount(0);
   });
@@ -42,6 +43,7 @@ test.describe('claims', () => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await openDashboard(page, tasksServer, 'standard', { tab: 'list' });
+    await showClosedSprints(page);
     await expect(page.locator('.task-card')).toHaveCount(12);
     await expect(page.locator('.task-claim')).toHaveCount(0);
     expect(errors).toEqual([]);

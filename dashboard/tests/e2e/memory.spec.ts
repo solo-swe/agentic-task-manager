@@ -6,6 +6,7 @@ import {
   loadFixture,
   openDashboard,
   projectDocument,
+  showClosedSprints,
   test,
   type TasksServer,
 } from './helpers';
@@ -172,6 +173,7 @@ for (const tab of ['kanban', 'list', 'graph', 'progress', 'agents', 'project'] a
     test.setTimeout(120_000);
     const data = loadFixture('standard');
     await openDashboard(page, tasksServer, data, { tab });
+    if (tab === 'list') await showClosedSprints(page);
     const named = ['kanban', 'list', 'graph'].includes(tab);
     for (let n = 1; n <= 10; n++) await refreshWithNewData(page, tasksServer, data, n, named);
     const start = await alive(page);

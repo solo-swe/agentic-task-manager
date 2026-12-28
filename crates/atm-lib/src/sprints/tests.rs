@@ -960,10 +960,7 @@ fn a_sprint_with_a_history_is_deleted_only_with_force() {
     assert_eq!(gone.moved.len(), 0);
     let forced = delete_sprint(&mut p, &named("S"), None, true).unwrap();
     assert_eq!(forced.moved, [Some(tid("T-1"))]);
-    assert_eq!(
-        serde_json::to_value(crate::test_reads::whole_record(&p)).unwrap()["meta"]["sprints"],
-        json!([])
-    );
+    assert_eq!(p.data().sprints().unwrap(), []);
 }
 
 #[test]

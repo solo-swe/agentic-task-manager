@@ -250,7 +250,7 @@ fn open_releases(vocab: &Vocabulary, digest: &TaskDigest) -> Vec<ReleaseProgress
 /// # Errors
 /// Task data that can't be read.
 pub fn overview(project: &Project, digest: &TaskDigest, now: Instant) -> Result<ProgressOverview> {
-    let planned = crate::sprints::planned_vocabulary(project)?;
+    let planned = project.data().vocabulary()?;
     let vocab = &planned;
     let all = digest_items(project, digest, vocab, now)?;
     let now = millis(now);
@@ -345,7 +345,7 @@ pub fn project_stats_of(
     now: Instant,
     digest: &TaskDigest,
 ) -> Result<ProjectStats> {
-    let planned = crate::sprints::planned_vocabulary(project)?;
+    let planned = project.data().vocabulary()?;
     let vocab = &planned;
     let all = digest_items(project, digest, vocab, now)?;
     let now = millis(now);

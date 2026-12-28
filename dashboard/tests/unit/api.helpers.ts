@@ -22,7 +22,7 @@ export function asTaskViews(data: { meta?: object; tasks?: object[] }, bytes = J
     generated_at: '2026-01-01T00:00:00Z',
     meta: file.meta ?? {},
     bytes,
-    sprints: { sprints: model.sprints, backlog: model.backlog, from_phases: model.derived },
+    sprints: { sprints: model.sprints, backlog: model.backlog },
     tasks: tasks.map((task) => {
       const sprint = model.sprintOf(task);
       return { task, derived: sprint ? { sprint } : {} };

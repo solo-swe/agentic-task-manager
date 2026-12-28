@@ -1,5 +1,5 @@
 use atm_common::vocabulary::MAX_SPRINT_NAME;
-use atm_common::{Instant, Kind, ProjectRecord, Task, Vocabulary};
+use atm_common::{Instant, Kind, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use super::stored::kind_of;
@@ -225,26 +225,6 @@ pub fn phases_to_sprints(
     }
     archived.iter_mut().for_each(&mut move_task);
     added
-}
-
-/// `record` and the `archived` tasks with the sprints `atm db migrate` would make of their phases (SR-8.1), on a
-/// copy: what the sprint views show of a project not migrated yet. Without phases, the tasks are as they were.
-#[must_use]
-pub fn planned_from_phases(
-    record: &ProjectRecord,
-    archived: &[&Task],
-    vocab: &Vocabulary,
-    now: Instant,
-) -> (ProjectRecord, Vec<Task>) {
-    let mut document = json!(record);
-    let mut archive: Vec<Value> = archived.iter().map(|t| json!(t)).collect();
-    phases_to_sprints(&mut document, &mut archive, vocab, now);
-    let migrated: ProjectRecord = serde_json::from_value(document).unwrap_or_default();
-    let archived = archive
-        .into_iter()
-        .filter_map(|t| serde_json::from_value(t).ok())
-        .collect();
-    (migrated, archived)
 }
 
 #[cfg(test)]

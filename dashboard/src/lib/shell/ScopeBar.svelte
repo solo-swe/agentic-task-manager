@@ -229,15 +229,12 @@
           <span class="sprint-size">{tasks(counts.total)}</span>
           {#if s.release}<span class="sprint-release">release {s.release}</span>{/if}
           {#if s.due}<span class="sprint-due-date">due {dateOf(s.due + 'T12:00:00')}</span>{/if}
-          <!-- A project not migrated yet reads its phases as planned sprints, some of them under way -->
           {#if counts.done + counts.active + counts.review + counts.blocked}{@render progress()}{/if}
           <!-- atm starts no sprint while another is active: that one closes first -->
-          {#if !model.derived && active}<span class="scope-hint" id="scope-hint"
+          {#if active}<span class="scope-hint" id="scope-hint"
               >starts once {active.id} is closed · <code>/atm-close-sprint</code> then
               <code>/atm-plan-sprint</code></span
-            >{:else if !model.derived}<span class="scope-hint" id="scope-hint"
-              >start it with <code>/atm-plan-sprint</code></span
-            >{/if}
+            >{:else}<span class="scope-hint" id="scope-hint">start it with <code>/atm-plan-sprint</code></span>{/if}
         {:else if counts.total === 0}
           <span class="scope-hint" id="scope-hint"
             >No tasks yet · pull some from the backlog ({tasks(backlogOpen)}) with <code>/atm-plan-sprint</code></span
@@ -297,8 +294,7 @@
               >{scope.active.id}</button
             > is active</span
           >
-        {:else if !model.derived}
-          <!-- Not for a project not migrated yet: its phases, read as sprints, are never active -->
+        {:else}
           <span class="scope-hint" id="scope-hint"
             >No active sprint{#if scope.last}&nbsp;· last: {scope.last.id}{#if scope.last.end}, closed {formatWhen(
                   Date.parse(scope.last.end),

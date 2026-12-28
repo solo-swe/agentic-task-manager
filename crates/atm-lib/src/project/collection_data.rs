@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::num::NonZeroU32;
 
+use atm_common::ProjectConfig;
 use atm_common::clash::FieldClash;
 use atm_common::collection::Feature;
 use atm_common::revision_history::TaskRevisions;
@@ -9,22 +10,39 @@ use atm_common::{
     Collection, Error, KindCounts, ProjectRecord, Release, Result, Sprint, SprintId, Task, TaskId,
     TaskReference, Vocabulary,
 };
-use atm_db::working::collection_record;
-use atm_db::{HeldValue, Query, Store, StoreView, TaskIdPage, TaskPageQuery, TaskStore};
+use atm_db::{Dao, HeldValue, Query, Store, StoreView, TaskIdPage, TaskPageQuery, TaskStore};
 
 /// A project's data on one collection (ADR-020): its tasks or its inbox's items, with the settings and vocabulary that
 /// collection has. Every read keeps to the collection.
 #[derive(Clone, Copy)]
 pub struct CollectionData<'a> {
     view: StoreView<'a>,
+    config: &'a ProjectConfig,
 }
 
 impl<'a> CollectionData<'a> {
+    /// The data of `collection` in `store`, of the project `config` sets up.
     #[must_use]
-    pub fn new(store: &'a TaskStore, collection: Collection) -> Self {
+    pub fn new(store: &'a TaskStore, collection: Collection, config: &'a ProjectConfig) -> Self {
         Self {
             view: StoreView::new(store, collection),
+            config,
         }
+    }
+
+    /// Its project's own settings, read through its store's project DAO: the project its configuration names
+    /// (`project = <id>`), or, named by none, the only one its store holds; the defaults while it holds none (task
+    /// data that sets nothing, or none yet where the store reads that as empty).
+    ///
+    /// # Errors
+    /// The store can't be read (a store without task data yet, in its own words); it holds none of the ID named; it
+    /// holds several and the configuration names none.
+    pub fn project_settings(&self) -> Result<atm_common::Project> {
+        if !self.store().exists() {
+            self.view.task_dao()?.list(&Query::new(), None)?;
+            return Ok(atm_common::Project::default());
+        }
+        super::settings::own_project(self.config, &self.view.project_dao()?)
     }
 
     #[must_use]
@@ -114,25 +132,6 @@ impl<'a> CollectionData<'a> {
         Ok(record)
     }
 
-    /// The collection's settings with its sprints and releases, holding `tasks`.
-    ///
-    /// # Errors
-    /// When the task data can't be read.
-    pub fn record(&self, tasks: Vec<Task>) -> Result<ProjectRecord> {
-        Ok(
-            collection_record(&self.store().settings_record()?, self.collection())
-                .with_tasks(tasks),
-        )
-    }
-
-    /// The phases the project's settings still list from before sprints, to be planned as sprints.
-    ///
-    /// # Errors
-    /// When the task data can't be read.
-    pub fn legacy_phases(&self) -> Result<Vec<atm_common::project::LegacyPhase>> {
-        Ok(self.store().settings_record()?.phases().cloned().collect())
-    }
-
     /// The collection's vocabularies, checked.
     ///
     /// # Errors
@@ -141,7 +140,7 @@ impl<'a> CollectionData<'a> {
         if self.collection() == Collection::Tasks {
             return self.store().vocabulary().cloned();
         }
-        Vocabulary::of_record(&self.record(Vec::new())?)
+        Vocabulary::of_record(&self.working_record(&self.project_settings()?, Vec::new())?)
     }
 
     /// The collection's working task `id`.

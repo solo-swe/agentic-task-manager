@@ -179,8 +179,11 @@ pub fn renumber(project: &mut Project, id: &str, to: u64) {
 /// Task `id` gone from the project's task file, as another branch's merge or a hand edit can leave it.
 pub fn whole_record(project: &Project) -> atm_common::ProjectRecord {
     let data = project.data();
-    data.record(data.tasks(&atm_db::Query::new()).unwrap())
-        .unwrap()
+    data.working_record(
+        &data.project_settings().unwrap(),
+        data.tasks(&atm_db::Query::new()).unwrap(),
+    )
+    .unwrap()
 }
 
 pub fn drop_task(project: &mut Project, id: &str) {

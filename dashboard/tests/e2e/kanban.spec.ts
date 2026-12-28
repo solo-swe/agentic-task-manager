@@ -1,5 +1,15 @@
 import type { Page } from '@playwright/test';
-import { closeFilters, expect, filterButton, loadFixture, openDashboard, openFilters, openView, test } from './helpers';
+import {
+  closeFilters,
+  expect,
+  filterButton,
+  loadFixture,
+  openDashboard,
+  openFilters,
+  openView,
+  test,
+  withoutPhases,
+} from './helpers';
 
 const column = (page: Page, status: string) => page.locator(`.kanban-column[data-status="${status}"]`);
 const cardIds = (page: Page, status: string) =>
@@ -37,11 +47,11 @@ test.describe('Kanban board', () => {
   });
 
   test('cards are ordered like the loop works', async ({ page, tasksServer }) => {
-    await openKanban(page, tasksServer, 'kanban');
+    await openKanban(page, tasksServer, withoutPhases('kanban'));
     expect(await cardIds(page, 'todo')).toEqual(['T-028', 'T-029', 'T-032', 'T-030', 'T-031', 'T-033']);
     expect(await cardIds(page, 'in_progress')).toEqual(['T-027', 'T-025', 'T-026']);
     expect((await cardIds(page, 'done')).slice(0, 3)).toEqual(['T-024', 'T-023', 'T-022']);
-    expect(await cardIds(page, 'blocked')).toEqual(['T-035', 'T-034']);
+    expect(await cardIds(page, 'blocked')).toEqual(['T-034', 'T-035']);
   });
 
   test("a project's git worktrees on one board: each task where it got furthest, with its branch", async ({
@@ -121,12 +131,12 @@ test.describe('Kanban board', () => {
   });
 
   test('Next up marks the task the loop would pick, and moves when it is done', async ({ page, tasksServer }) => {
-    await openKanban(page, tasksServer, 'kanban');
+    await openKanban(page, tasksServer, withoutPhases('kanban'));
     await expect(page.locator('.kanban-card.next-up')).toHaveCount(1);
     await expect(card(page, 'T-028')).toHaveClass(/next-up/);
     await expect(card(page, 'T-028').locator('.kanban-next-up')).toHaveText('Next up');
 
-    const data = loadFixture('kanban');
+    const data = withoutPhases('kanban');
     data.tasks.find((t) => t.id === 'T-028')!.status = 'done';
     tasksServer.use(data);
     await page.locator('#reload-btn').click();
@@ -188,7 +198,7 @@ test.describe('Kanban board', () => {
   });
 
   test('Next up for the standard fixture', async ({ page, tasksServer }) => {
-    await openKanban(page, tasksServer, 'standard');
+    await openKanban(page, tasksServer, withoutPhases('standard'));
     await expect(page.locator('.kanban-card.next-up')).toHaveAttribute('data-id', 'T-006');
   });
 
@@ -384,7 +394,7 @@ test.describe('Kanban board', () => {
     page,
     tasksServer,
   }) => {
-    const data = loadFixture('kanban');
+    const data = withoutPhases('kanban');
     const labels = ['security', 'dashboard-performance-improved', 'interactive', 'spike-2', 'ux'];
     const id = 'T-028';
     data.tasks.find((t) => t.id === id)!.labels = labels;

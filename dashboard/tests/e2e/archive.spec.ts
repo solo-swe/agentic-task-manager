@@ -7,10 +7,11 @@ import {
   openFilters,
   test,
   type TasksData,
+  withoutPhases,
 } from './helpers';
 
 function archivedProject(): TasksData {
-  const data = loadFixture('standard');
+  const data = withoutPhases('standard');
   data.meta = { ...data.meta, archived: 3 };
   data.tasks.find((t) => t.id === 'T-001')!.dependencies = ['T-090'];
   return data;
@@ -21,7 +22,7 @@ test.describe('archive', () => {
     tasksServer.archive('archive');
     await openDashboard(page, tasksServer, archivedProject(), { tab: 'list' });
     await expect(page.locator('#archived-count')).toHaveText('3 archived');
-    await expect(page.locator('#subtitle')).toContainText('12 tasks across 3 sprints · 3 archived');
+    await expect(page.locator('#subtitle')).toContainText('12 tasks · 3 archived');
     await expect(page.locator('.task-card')).toHaveCount(12);
     await page.getByRole('tab', { name: /^Kanban(,|$)/ }).click();
     await page.getByRole('tab', { name: 'Dependencies' }).click();
@@ -135,7 +136,7 @@ test.describe('archive', () => {
     tasksServer.archive('archive').archiveNotNeeded();
     await openDashboard(page, tasksServer, archivedProject(), { tab: 'list' });
     await expect(page.locator('.task-card')).toHaveCount(12);
-    await expect(page.locator('#subtitle')).toContainText('12 tasks across 3 sprints');
+    await expect(page.locator('#subtitle')).toContainText('12 tasks');
     await expect(page.locator('#archived-count')).toHaveCount(0);
     await expect(page.locator('#list-archived-toggle')).toHaveCount(0);
     await openFilters(page);

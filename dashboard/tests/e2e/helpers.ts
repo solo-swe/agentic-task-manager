@@ -373,9 +373,7 @@ function asListRow(view: ServedView): ServedView {
 function asPlan(views: string, part: 'sprints' | 'releases'): string {
   const served = JSON.parse(views) as { sprints?: unknown; releases?: unknown };
   return JSON.stringify(
-    part === 'sprints'
-      ? (served.sprints ?? { sprints: [], backlog: 0, from_phases: false })
-      : { releases: served.releases ?? [] },
+    part === 'sprints' ? (served.sprints ?? { sprints: [], backlog: 0 }) : { releases: served.releases ?? [] },
   );
 }
 
@@ -604,6 +602,24 @@ const atmEnv = (dir: string) => ({
   ...(atmNow ? { ATM_NOW: atmNow } : {}),
 });
 
+function writeTaskFiles(dir: string, body: string, archive: string | null) {
+  mkdirSync(path.join(dir, '.agentic-task-manager'));
+  writeFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), body);
+  if (archive !== null) writeFileSync(path.join(dir, '.agentic-task-manager/tasks-archive.json'), archive);
+  if (!onPhases(body)) return;
+  const [program, ...args] = atm(['db', 'migrate']);
+  const r = spawnSync(program, args, { cwd: dir, encoding: 'utf8', env: atmEnv(dir) });
+  if (r.status !== 0) throw new Error(`atm db migrate failed: ${r.error?.message ?? r.stderr}`);
+}
+
+function onPhases(body: string): boolean {
+  if (!isTaskFile(body)) return false;
+  const data = JSON.parse(body) as TasksData;
+  const sprints = (data.meta as { sprints?: unknown } | undefined)?.sprints;
+  if (Array.isArray(sprints) && sprints.length) return false;
+  return /"phases?"\s*:/.test(body);
+}
+
 function atmViews(
   body: string,
   archive: string | null,
@@ -614,9 +630,7 @@ function atmViews(
   const env = atmEnv(dir);
   const others: string[] = [];
   try {
-    mkdirSync(path.join(dir, '.agentic-task-manager'));
-    writeFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), body);
-    if (archive !== null) writeFileSync(path.join(dir, '.agentic-task-manager/tasks-archive.json'), archive);
+    writeTaskFiles(dir, body, archive);
     for (const other of registered) {
       const folder = mkdtempSync(path.join(os.tmpdir(), 'atm-other-'));
       others.push(folder);
@@ -655,9 +669,7 @@ function atmSearch(
 ): { views: string } | { refused: string } {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'atm-search-'));
   try {
-    mkdirSync(path.join(dir, '.agentic-task-manager'));
-    writeFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), body);
-    if (archive !== null) writeFileSync(path.join(dir, '.agentic-task-manager/tasks-archive.json'), archive);
+    writeTaskFiles(dir, body, archive);
     const [program, ...args] = atm([
       'task',
       'list',
@@ -788,9 +800,7 @@ export function asStats(body: string, archive: string | null, query: URLSearchPa
   if (cached !== undefined) return cached;
   const dir = mkdtempSync(path.join(os.tmpdir(), 'atm-stats-'));
   try {
-    mkdirSync(path.join(dir, '.agentic-task-manager'));
-    writeFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), body);
-    if (archive !== null) writeFileSync(path.join(dir, '.agentic-task-manager/tasks-archive.json'), archive);
+    writeTaskFiles(dir, body, archive);
     const slice = (query.get('tasks') ?? '').split(',').filter(Boolean);
     const args = [
       'project',
@@ -822,9 +832,7 @@ export function asTimeline(body: string, archive: string | null, query: URLSearc
   if (cached !== undefined) return cached;
   const dir = mkdtempSync(path.join(os.tmpdir(), 'atm-timeline-'));
   try {
-    mkdirSync(path.join(dir, '.agentic-task-manager'));
-    writeFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), body);
-    if (archive !== null) writeFileSync(path.join(dir, '.agentic-task-manager/tasks-archive.json'), archive);
+    writeTaskFiles(dir, body, archive);
     const args = ['project', 'timeline', '--json'];
     for (const name of ['from', 'to', 'bucket']) if (query.get(name)) args.push(`--${name}`, query.get(name)!);
     const [program, ...rest] = atm(args);
@@ -851,8 +859,7 @@ function atm(args: string[]): string[] {
 function atmSummary(body: string): Record<string, unknown> {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'atm-summary-'));
   try {
-    mkdirSync(path.join(dir, '.agentic-task-manager'));
-    writeFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), body);
+    writeTaskFiles(dir, body, null);
     const [program, ...args] = atm(['project', 'summary']);
     const r = spawnSync(program, args, {
       cwd: dir,
@@ -997,8 +1004,46 @@ function channelId(channel: unknown): number {
   return Number(typeof channel === 'string' ? channel.split(':')[1] : (channel as { id?: unknown } | null)?.id);
 }
 
+const fixtureText = (name: string) => readFileSync(new URL(`../fixtures/${name}.json`, import.meta.url), 'utf8');
+const migratedFixtures = new Map<string, string>();
+
 export function loadFixture(name: string): TasksData {
-  return JSON.parse(readFileSync(new URL(`../fixtures/${name}.json`, import.meta.url), 'utf8'));
+  return JSON.parse(fixtureText(name)) as TasksData;
+}
+
+/** Fixture `name` migrated once, its phases made sprints as `atm db migrate` makes them: for a test that changes it on
+ * each reload and times it, which migrating every changed copy would slow */
+export function migratedFixture(name: string): TasksData {
+  let text = migratedFixtures.get(name);
+  if (text === undefined) {
+    text = fixtureText(name);
+    if (onPhases(text)) {
+      const dir = mkdtempSync(path.join(os.tmpdir(), 'atm-fixture-'));
+      try {
+        writeTaskFiles(dir, text, null);
+        text = readFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), 'utf8');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+    migratedFixtures.set(name, text);
+  }
+  return JSON.parse(text) as TasksData;
+}
+
+/** Fixture `name` without its phases: a project with no sprints, whose loop takes every task */
+export function withoutPhases(name: string): TasksData {
+  const data = loadFixture(name);
+  if (data.meta) delete data.meta.phases;
+  for (const task of data.tasks) delete task.phase;
+  return data;
+}
+
+/** The List's closed sprints, folded under their chip, shown, when it has any */
+export async function showClosedSprints(page: Page) {
+  await expect(page.locator('.task-card').first()).toBeVisible();
+  const toggle = page.locator('#list-closed-toggle');
+  if ((await toggle.count()) && (await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
 }
 
 const toBody = (data: string | TasksData) => JSON.stringify(typeof data === 'string' ? loadFixture(data) : data);

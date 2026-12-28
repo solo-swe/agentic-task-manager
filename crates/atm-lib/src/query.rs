@@ -738,7 +738,7 @@ fn store_page(
     } else {
         let sprints = match sprints {
             Some(vocab) => sprint_names(vocab, &named)?,
-            None => sprint_names(&crate::sprints::planned_vocabulary(project)?, &named)?,
+            None => sprint_names(&project.data().vocabulary()?, &named)?,
         };
         Some(atm_db::SprintFilter {
             sprints,

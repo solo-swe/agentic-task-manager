@@ -1,4 +1,4 @@
-use atm_common::project::{LegacyPhase, Workflow};
+use atm_common::project::Workflow;
 use atm_common::vocabulary::{Status, Term, Vocabulary};
 use atm_common::{Component, ComponentId, Label, PriorityId, Project, ReviewMode, TypeId};
 use serde::Serialize;
@@ -23,13 +23,6 @@ pub struct ComponentTerm {
     pub review: Option<ReviewMode>,
 }
 
-/// A named phase of a project from before sprints (`meta.phases`): what an unmigrated project calls it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
-pub struct NamedPhase {
-    pub id: i64,
-    pub name: String,
-}
-
 /// The vocabulary the dashboard works with, served in this order.
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct VocabularyView {
@@ -47,13 +40,11 @@ pub struct VocabularyView {
     pub workflow: Option<Workflow>,
     /// The project's review mode.
     pub review: ReviewMode,
-    pub phases: Vec<NamedPhase>,
 }
 
-/// The project's vocabulary `vocab`, with what only its `settings` hold (its labels and workflow) and its `phases`
-/// from before sprints.
+/// The project's vocabulary `vocab`, with what only its `settings` hold (its labels and workflow).
 #[must_use]
-pub fn served(vocab: &Vocabulary, info: &Project, phases: &[LegacyPhase]) -> VocabularyView {
+pub fn served(vocab: &Vocabulary, info: &Project) -> VocabularyView {
     VocabularyView {
         statuses: vocab.statuses.clone(),
         types: vocab.types.clone(),
@@ -63,21 +54,7 @@ pub fn served(vocab: &Vocabulary, info: &Project, phases: &[LegacyPhase]) -> Voc
         components: components(&vocab.components),
         workflow: info.workflow().ok().flatten(),
         review: vocab.review,
-        phases: named(phases),
     }
-}
-
-fn named(phases: &[LegacyPhase]) -> Vec<NamedPhase> {
-    phases
-        .iter()
-        .filter_map(|p| {
-            let name = p.name().filter(|n| !n.is_empty())?;
-            Some(NamedPhase {
-                id: p.id()?,
-                name: name.to_string(),
-            })
-        })
-        .collect()
 }
 
 fn labels(info: &Project) -> Vec<LabelTerm> {

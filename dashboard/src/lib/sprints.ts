@@ -8,8 +8,6 @@ export type Sprint = SprintView;
 
 export interface SprintModel {
   sprints: Sprint[];
-  /** Read from phases: the project hasn't been migrated, and its sprints can't be changed */
-  derived: boolean;
   /** Unfinished tasks in no sprint, as `atm sprint list` counts them */
   backlog: number;
   /** The sprint a task is in (its ID), or undefined: the backlog */
@@ -17,7 +15,7 @@ export interface SprintModel {
 }
 
 /** A project without sprints */
-export const NO_SPRINTS: SprintModel = { sprints: [], derived: false, backlog: 0, sprintOf: () => undefined };
+export const NO_SPRINTS: SprintModel = { sprints: [], backlog: 0, sprintOf: () => undefined };
 
 /** The sprints atm serves (the sprints route's answer, or an older atm's tasks answer's `sprints`), as the dashboard
  * uses them; none before atm has served any */
@@ -25,7 +23,6 @@ export function fromServedSprints(served: SprintViews | undefined): SprintModel 
   if (!served) return NO_SPRINTS;
   return {
     sprints: served.sprints,
-    derived: served.from_phases,
     backlog: served.backlog,
     sprintOf: (t) => t.derived?.sprint ?? undefined,
   };

@@ -1,5 +1,15 @@
 import type { Page } from '@playwright/test';
-import { expect, filterButton, focusGraph, matchCount, openDashboard, openFilters, openView, test } from './helpers';
+import {
+  expect,
+  filterButton,
+  focusGraph,
+  matchCount,
+  openDashboard,
+  openFilters,
+  openView,
+  showClosedSprints,
+  test,
+} from './helpers';
 
 const TABS = ['kanban', 'list', 'graph', 'project', 'inbox', 'reviews', 'documents', 'timeline', 'progress', 'agents'];
 
@@ -178,6 +188,7 @@ test.describe('the page’s tabs', () => {
     await expect(page.locator('.task-card').first()).toBeHidden();
     await openView(page, 'list');
     await expectSelected(page, 'list');
+    await showClosedSprints(page);
     await expect(page.locator('.task-card')).toHaveCount(12);
     await expect(page.locator('.task-card').first()).toBeVisible();
   });

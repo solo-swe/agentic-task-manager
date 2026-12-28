@@ -113,7 +113,7 @@ describe('filterOptions', () => {
     ]);
   });
 
-  it("uses a project's vocabulary: its order and labels, phase names; values it doesn't list come last", () => {
+  it("uses a project's vocabulary: its order and labels; values it doesn't list come last", () => {
     const vocab = vocabulary({
       statuses: [
         { id: 'doing', label: 'Doing', kind: 'active' },
@@ -121,12 +121,11 @@ describe('filterOptions', () => {
         { id: 'done', label: 'Shipped', kind: 'done' },
       ],
       types: [{ id: 'test', label: 'Tests' }],
-      phaseNames: new Map([[1, 'Core']]),
     });
     const o = optionsOf(standard, vocab, sprintModel(undefined, standard, vocab));
     expect(o.status.map((x) => x.label)).toEqual(['Doing', 'Backlog', 'Shipped', 'Blocked', 'In Progress', 'Skipped']);
     expect(o.type.slice(0, 3).map((x) => x.label)).toEqual(['Tests', 'Bugfix', 'Docs']);
-    expect(o.sprint.map((x) => x.label)).toEqual(['Core', 'Phase 2', 'Phase 0']);
+    expect(o.sprint.map((x) => x.label)).toEqual(['Phase 1', 'Phase 2', 'Phase 0']);
   });
 
   it('lists sprints in their order (phases numerically, not as strings)', () => {

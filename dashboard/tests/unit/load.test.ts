@@ -375,7 +375,6 @@ describe('loadTasks', () => {
       components: [{ id: 'api', label: 'API', paths: [] }],
       workflow: { type: 'direct' },
       review: 'none',
-      phases: [],
     };
     const served = await loadTasks(
       'p1',
@@ -481,7 +480,7 @@ describe('loadKanban (ATM-1352)', () => {
   const answer = {
     heading: {
       facts: { ...asTaskViews(standard, 99), tasks: [] },
-      sprints: { sprints: [], backlog: 4, from_phases: false },
+      sprints: { sprints: [], backlog: 4 },
       releases: { releases: [{ id: '2.0' }] },
       claims: { claims: [claim] },
       sync: { sync: null },

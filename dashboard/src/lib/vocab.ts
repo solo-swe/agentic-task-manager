@@ -32,8 +32,6 @@ export interface Vocabulary {
   /** Most urgent first */
   priorities: Term[];
   defaultPriority: string;
-  /** Phase names, of a project from before sprints */
-  phaseNames: ReadonlyMap<number, string>;
   /** meta.labels: the text and order of labels it lists (others show as they are, after them) */
   labels: Term[];
   /** The project's components, in order */
@@ -52,7 +50,6 @@ export const DEFAULT_VOCABULARY: Vocabulary = {
   types: DEFAULT_TYPES,
   priorities: DEFAULT_PRIORITIES,
   defaultPriority: common.DEFAULT_PRIORITY,
-  phaseNames: new Map(),
   labels: [],
   components: [],
   workflow: null,
@@ -68,7 +65,6 @@ export function fromServed(served: VocabularyView | undefined): Vocabulary {
     types: served.types,
     priorities: served.priorities,
     defaultPriority: served.default_priority,
-    phaseNames: new Map(served.phases.map((p) => [p.id, p.name])),
     labels: served.labels,
     components: served.components,
     workflow: w
@@ -134,12 +130,6 @@ export function statusLabel(vocab: Vocabulary, status: string): string {
 export function typeLabel(vocab: Vocabulary, type: string | undefined): string {
   if (!type) return '';
   return vocab.types.find((t) => t.id === type)?.label ?? humanize(type);
-}
-
-/** "Phase 2" or "Phase 2 · Foundations" when the phase is named */
-export function phaseLabel(vocab: Vocabulary, phase: number): string {
-  const name = vocab.phaseNames.get(phase);
-  return name ? `Phase ${phase} · ${name}` : `Phase ${phase}`;
 }
 
 /** The task's priority ID, as atm says (`derived.priority`, ATM-680); without it (a task atm hasn't served), its own

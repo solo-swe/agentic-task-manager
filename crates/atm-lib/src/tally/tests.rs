@@ -421,7 +421,7 @@ fn the_inbox_is_counted_from_its_digest_as_read_whole() {
 }
 
 #[test]
-fn an_unmigrated_projects_phases_are_counted_from_the_digest_as_read_whole() {
+fn an_unmigrated_projects_tasks_are_counted_from_the_digest_as_read_whole() {
     let mut meta = serde_json::Map::new();
     meta.insert(
         "phases".into(),
@@ -444,10 +444,6 @@ fn an_unmigrated_projects_phases_are_counted_from_the_digest_as_read_whole() {
     let digest = TaskDigest::read(&p).expect("its digest");
     for filters in [
         Filters::default(),
-        Filters {
-            sprint: vec!["Build".into()],
-            ..Filters::default()
-        },
         Filters {
             backlog: true,
             label: vec!["ui".into()],

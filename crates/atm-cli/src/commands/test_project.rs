@@ -139,12 +139,11 @@ pub fn nowhere() -> WorkingFolder<'static> {
 
 /// The project's settings now, as the task file has them (`meta`).
 pub fn meta_now(folder: &mut WorkingFolder) -> Value {
-    let record = folder
-        .project()
-        .expect("a project")
-        .data()
-        .record(Vec::new())
-        .expect("a task file");
+    let project = folder.project().expect("a project");
+    let data = project.data();
+    let record = data
+        .working_record(&data.project_settings().expect("a task file"), Vec::new())
+        .expect("its sprints and releases");
     serde_json::to_value(record).expect("settings are JSON")["meta"].clone()
 }
 

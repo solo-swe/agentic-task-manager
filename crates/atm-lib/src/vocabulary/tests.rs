@@ -12,11 +12,9 @@ fn record(meta: Value) -> ProjectRecord {
 
 fn serve(meta: Value) -> Value {
     let record = record(meta);
-    let phases: Vec<_> = record.phases().cloned().collect();
     json!(served(
         &Vocabulary::of_record(&record).unwrap(),
-        record.info(),
-        &phases
+        record.info()
     ))
 }
 
@@ -34,8 +32,7 @@ fn the_vocabulary_is_served_in_its_order() {
             "labels",
             "components",
             "workflow",
-            "review",
-            "phases"
+            "review"
         ]
     );
 }
@@ -64,15 +61,6 @@ fn without_a_vocabulary_the_defaults_are_served() {
     assert_eq!(v["components"], json!([]));
     assert_eq!(v["workflow"], Value::Null);
     assert!(v["review"].is_string());
-    assert_eq!(v["phases"], json!([]));
-}
-
-#[test]
-fn named_phases_are_served_others_left_out() {
-    let v = serve(json!({"phases": [
-        {"id": 1, "name": "Foundations"}, {"id": 2}, {"id": "x", "name": "not a number"}, {"id": 3, "name": ""}
-    ]}));
-    assert_eq!(v["phases"], json!([{"id": 1, "name": "Foundations"}]));
 }
 
 #[test]
@@ -158,7 +146,7 @@ fn a_broken_list_is_served_as_its_default_by_a_tolerant_read() {
         record(json!({"statuses": [{"id": "x", "kind": "nonsense"}], "types": [{"id": "chore"}]}));
     let (vocab, problems, usable) = Vocabulary::tolerant(&record);
     assert_eq!(problems.len(), 1, "{problems:?}");
-    let v = json!(served(&vocab, usable.info(), &[]));
+    let v = json!(served(&vocab, usable.info()));
     assert_eq!(v["statuses"][0]["id"], json!("todo"));
     assert_eq!(v["types"], json!([{"id": "chore", "label": "Chore"}]));
 }

@@ -1,12 +1,11 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use atm_common::{Instant, Kind, Result, Sprint, SprintId, SprintState, Task, TaskId, Vocabulary};
 use serde::Serialize;
 
 use super::in_backlog;
 use crate::project::Project;
-use crate::task_digest::{PhasePlan, TaskDigest};
+use crate::task_digest::TaskDigest;
 
 fn entered(task: &Task, sprint: &str) -> Option<Instant> {
     history(task)
@@ -169,9 +168,9 @@ fn sprint_view(vocab: &Vocabulary, sprint: &Sprint, own: &[&Task], now: Instant)
     }
 }
 
-fn with_planned<T>(
+fn with_sprints<T>(
     project: &Project,
-    f: impl FnOnce(&Vocabulary, &[&Task], &[&Task], bool) -> T,
+    f: impl FnOnce(&Vocabulary, &[&Task], &[&Task]) -> T,
 ) -> Result<T> {
     let data = project.data();
     let vocab = &data.vocabulary()?;
@@ -179,56 +178,15 @@ fn with_planned<T>(
     let held_archive = data.archived_tasks()?;
     let working: Vec<&Task> = held.iter().collect();
     let archived: Vec<&Task> = held_archive.iter().collect();
-    let phased = vocab.sprints.is_empty()
-        && (!data.legacy_phases()?.is_empty()
-            || working.iter().chain(&archived).any(|t| t.has_phase()));
-    if !phased {
-        return Ok(f(vocab, &working, &archived, false));
-    }
-    let settings = data.record(Vec::new())?;
-    let plan = || {
-        let record = &settings.with_tasks(held.clone());
-        let (migrated, archived) =
-            atm_db::planned_from_phases(record, &archived, vocab, project.now());
-        let (planned, _, _) = Vocabulary::tolerant(&migrated);
-        PhasePlan {
-            vocabulary: planned,
-            record: migrated,
-            archived,
-        }
-    };
-    let plan = match project.root() {
-        Some(root) => {
-            project
-                .runtime()
-                .task_digests()
-                .phase_plan(&root.to_string_lossy(), &data, plan)?
-        }
-        None => Arc::new(plan()),
-    };
-    let (working, archived): (Vec<&Task>, Vec<&Task>) = (
-        plan.record.tasks().iter().collect(),
-        plan.archived.iter().collect(),
-    );
-    Ok(f(&plan.vocabulary, &working, &archived, true))
-}
-
-pub(crate) fn planned_vocabulary(project: &Project) -> Result<Vocabulary> {
-    let vocab = project.data().vocabulary()?;
-    if !vocab.sprints.is_empty() {
-        return Ok(vocab);
-    }
-    with_planned(project, |vocab, _, _, _| vocab.clone())
+    Ok(f(vocab, &working, &archived))
 }
 
 /// The project's sprints for the dashboard: each in its order (closed ones too) with its figures over the working
-/// tasks and the archive, how many unfinished tasks are in no sprint, and whether the sprints are an unmigrated
-/// project's phases (which can't be changed until `atm db migrate`).
+/// tasks and the archive, and how many unfinished tasks are in no sprint.
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct SprintViews {
     pub sprints: Vec<SprintView>,
     pub backlog: usize,
-    pub from_phases: bool,
 }
 
 /// The project's sprints for the dashboard.
@@ -244,8 +202,8 @@ pub fn sprint_views(project: &Project) -> Result<SprintViews> {
 
 fn sprint_views_read(project: &Project) -> Result<SprintViews> {
     let now = project.now();
-    with_planned(project, |vocab, working, archived, from_phases| {
-        views_of(vocab, working, archived, from_phases, now)
+    with_sprints(project, |vocab, working, archived| {
+        views_of(vocab, working, archived, now)
     })
 }
 
@@ -261,20 +219,13 @@ pub(crate) fn sprint_views_of(project: &Project, digest: &TaskDigest) -> Result<
         .tasks()
         .filter(|t| !t.archived && in_backlog(vocab, &t.task, false))
         .count();
-    Ok(views_grouped(
-        vocab,
-        &by_sprint,
-        backlog,
-        false,
-        project.now(),
-    ))
+    Ok(views_grouped(vocab, &by_sprint, backlog, project.now()))
 }
 
 fn views_of(
     vocab: &Vocabulary,
     working: &[&Task],
     archived: &[&Task],
-    from_phases: bool,
     now: Instant,
 ) -> SprintViews {
     let mut by_sprint: HashMap<&SprintId, Vec<&Task>> = HashMap::new();
@@ -287,14 +238,13 @@ fn views_of(
         .iter()
         .filter(|t| in_backlog(vocab, t, false))
         .count();
-    views_grouped(vocab, &by_sprint, backlog, from_phases, now)
+    views_grouped(vocab, &by_sprint, backlog, now)
 }
 
 fn views_grouped(
     vocab: &Vocabulary,
     by_sprint: &HashMap<&SprintId, Vec<&Task>>,
     backlog: usize,
-    from_phases: bool,
     now: Instant,
 ) -> SprintViews {
     SprintViews {
@@ -307,7 +257,6 @@ fn views_grouped(
             })
             .collect(),
         backlog,
-        from_phases,
     }
 }
 
@@ -328,9 +277,7 @@ pub struct TaskSprint {
 /// # Errors
 /// A task file that can't be read.
 pub fn task_sprints(project: &Project) -> Result<HashMap<TaskId, TaskSprint>> {
-    with_planned(project, |vocab, working, archived, _| {
-        sprints_of(vocab, working, archived)
-    })
+    with_sprints(project, sprints_of)
 }
 
 pub(crate) struct SprintPlan {
@@ -339,7 +286,7 @@ pub(crate) struct SprintPlan {
 }
 
 pub(crate) fn planned_task_sprints(project: &Project) -> Result<SprintPlan> {
-    with_planned(project, |vocab, working, archived, _| SprintPlan {
+    with_sprints(project, |vocab, working, archived| SprintPlan {
         vocabulary: vocab.clone(),
         places: sprints_of(vocab, working, archived),
     })

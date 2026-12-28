@@ -374,7 +374,7 @@ fn progress_counts_archived_tasks_as_they_are_by_status_type_and_sprint() {
 }
 
 #[test]
-fn an_unmigrated_projects_phases_are_its_sprints() {
+fn an_unmigrated_projects_phases_are_no_sprints() {
     let mut first = done("T-1", 10, 5, "claude:a");
     first["phase"] = json!(0);
     let tasks = vec![
@@ -390,14 +390,14 @@ fn an_unmigrated_projects_phases_are_its_sprints() {
         .iter()
         .map(|r| r["sprint"].clone())
         .collect();
-    assert_eq!(rows, [json!("Phase 0"), json!("Phase 1"), Value::Null]);
+    assert_eq!(rows, [Value::Null]);
     let by_sprint: Vec<Value> = s["progress"]["by_sprint"]
         .as_array()
         .unwrap()
         .iter()
         .map(|r| r["key"].clone())
         .collect();
-    assert_eq!(by_sprint, [json!("Phase 0"), json!("Phase 1"), Value::Null]);
+    assert_eq!(by_sprint, [Value::Null]);
 }
 
 #[test]

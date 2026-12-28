@@ -229,7 +229,7 @@ impl Project {
     /// Its data on the collection it works on: its tasks, unless it was opened [on another](Self::on_collection).
     #[must_use]
     pub fn data(&self) -> CollectionData<'_> {
-        CollectionData::new(&self.parts.store, self.collection)
+        CollectionData::new(&self.parts.store, self.collection, &self.config)
     }
 
     /// Every task of every collection `query` matches, page after page: for what reads the store whole (`atm doctor`, a
@@ -287,7 +287,11 @@ impl Project {
     /// As [`Project::on_collection`].
     pub fn collection_data(&self, collection: Collection) -> Result<CollectionData<'_>> {
         if collection == self.collection || self.parts.other == Some(collection) {
-            return Ok(CollectionData::new(&self.parts.store, collection));
+            return Ok(CollectionData::new(
+                &self.parts.store,
+                collection,
+                &self.config,
+            ));
         }
         Err(Error::Refused(NO_OTHER_COLLECTION.into()))
     }

@@ -19,7 +19,6 @@ const served: SprintViews = {
     sprint({ id: 'Alan Turing' }),
   ],
   backlog: 2,
-  from_phases: false,
 };
 const task = (id: string, sprintName?: string, fields: Partial<Task> = {}): Task =>
   viewed(
@@ -37,14 +36,13 @@ describe('fromServedSprints', () => {
       ['Ada Lovelace', 'active', 33],
       ['Alan Turing', 'planned', 100],
     ]);
-    expect([model.backlog, model.derived]).toEqual([2, false]);
+    expect(model.backlog).toBe(2);
     expect(activeSprint(model)).toMatchObject({ id: 'Ada Lovelace', goal: 'Sign-in' });
     expect(ids(sprintTasks(model, tasks, 'Ada Lovelace'))).toEqual(['T-2', 'T-3']);
     expect(ids(backlog(model, tasks))).toEqual(['T-4']);
   });
 
-  it("an unmigrated project's phases, read-only; none before atm has served any", () => {
-    expect(fromServedSprints({ ...served, from_phases: true }).derived).toBe(true);
+  it('none before atm has served any', () => {
     expect(fromServedSprints(undefined)).toBe(NO_SPRINTS);
     expect(activeSprint(NO_SPRINTS)).toBeUndefined();
   });

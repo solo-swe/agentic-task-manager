@@ -1,5 +1,14 @@
 import type { Page } from '@playwright/test';
-import { expect, filterButton, loadFixture, matchCount, openDashboard, openFilters, test } from './helpers';
+import {
+  expect,
+  filterButton,
+  loadFixture,
+  matchCount,
+  openDashboard,
+  openFilters,
+  showClosedSprints,
+  test,
+} from './helpers';
 
 const NOW = new Date('2026-04-10T12:00:00Z');
 const card = (page: Page, id: string) => page.locator(`.kanban-card[data-id="${id}"]`);
@@ -12,6 +21,7 @@ test.describe('v4 project', () => {
 
   test('labels: chips in meta.labels’ text, and a Labels filter', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'v4', { tab: 'list' });
+    await showClosedSprints(page);
     await expect(page.locator('.task-card[data-id="T-002"] .label-chip')).toHaveText(['API', 'UX']);
     await openFilters(page);
     await filterButton(page, 'label', 'spike-1').click();
@@ -53,6 +63,7 @@ test.describe('v4 project', () => {
     await expect(place('T-002')).toHaveCount(0);
 
     await page.getByRole('tab', { name: 'List' }).click();
+    await showClosedSprints(page);
     await expect(page.locator('.task-card[data-id="T-003"] .work-place-chip')).toHaveText('fast-releases');
     await page.locator('.task-card[data-id="T-003"] .task-name').click();
     await expect(page.locator('#detail-commit code')).toHaveText('0f1e2d3');
@@ -80,6 +91,7 @@ test.describe('v4 project', () => {
     tasksServer,
   }) => {
     await openDashboard(page, tasksServer, 'v4', { tab: 'list' });
+    await showClosedSprints(page);
     await page.locator('.task-card[data-id="T-005"] .task-name').click();
     await expect(page.locator('#detail-blocked li')).toHaveText([
       'Which provider: SES or Postmark?',

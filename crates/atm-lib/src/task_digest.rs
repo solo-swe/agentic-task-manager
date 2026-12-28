@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use atm_common::keys::key_of;
 use atm_common::search::SearchText;
 use atm_common::{
-    ChangeCursor, Collection, Instant, Kind, ProjectRecord, ReleaseId, Result, SprintId, Task,
-    TaskId, TaskKey, Vocabulary,
+    ChangeCursor, Collection, Instant, Kind, ReleaseId, Result, SprintId, Task, TaskId, TaskKey,
+    Vocabulary,
 };
 use atm_db::{Change, Dao, Query, TaskPlace};
 
@@ -289,31 +289,17 @@ impl DigestEntry {
 }
 
 /// Each project's task digests the service keeps, one per collection, each caught up when asked for; and the tasks
-/// its latest searches found, and the sprints an unmigrated project's phases make, while nothing was written since.
+/// its latest searches found, while nothing was written since.
 #[derive(Default)]
 pub struct TaskDigests {
     kept: Mutex<HashMap<DigestKey, Arc<DigestSlot>>>,
     found: Mutex<HashMap<SearchKey, Arc<SearchSlot>>>,
-    planned: Mutex<HashMap<VersionKey, Arc<PlanSlot>>>,
 }
 
 #[derive(Default)]
 struct SearchSlot {
     ids: Mutex<Option<Vec<TaskId>>>,
 }
-
-#[derive(Default)]
-struct PlanSlot {
-    plan: Mutex<Option<Arc<PhasePlan>>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct VersionKey {
-    digest: DigestKey,
-    cursor: ChangeCursor,
-}
-
-const KEPT_PLANS: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct SearchKey {
@@ -404,37 +390,6 @@ impl TaskDigests {
         *held = Some(ids.clone());
         Ok(ids)
     }
-
-    pub(crate) fn phase_plan(
-        &self,
-        key: &str,
-        data: &CollectionData<'_>,
-        plan: impl FnOnce() -> PhasePlan,
-    ) -> Result<Arc<PhasePlan>> {
-        let version = VersionKey {
-            digest: DigestKey {
-                project: key.to_owned(),
-                collection: data.collection(),
-            },
-            cursor: data.store().cursor()?,
-        };
-        let slot = {
-            let mut planned = self.planned.lock().unwrap_or_else(PoisonError::into_inner);
-            if planned.len() >= KEPT_PLANS && !planned.contains_key(&version) {
-                planned.clear();
-            }
-            Arc::clone(planned.entry(version).or_default())
-        };
-        let mut held = slot.plan.lock().unwrap_or_else(PoisonError::into_inner);
-        Ok(Arc::clone(held.get_or_insert_with(|| Arc::new(plan()))))
-    }
-}
-
-#[derive(Debug)]
-pub(crate) struct PhasePlan {
-    pub vocabulary: Vocabulary,
-    pub record: ProjectRecord,
-    pub archived: Vec<Task>,
 }
 
 #[cfg(test)]

@@ -107,9 +107,8 @@
     {/if}
     <div class="list-groups">
       {#each open as g (g.key)}{@render group(g)}{/each}
-      {#if closed.length && (dashboard.view.narrowed || dashboard.sprints.derived)}
-        <!-- A search or filter looks for something: what it finds in closed sprints shows, not folded. Nor in a project
-             not migrated yet, whose finished phases are read as closed sprints nobody closed -->
+      {#if closed.length && dashboard.view.narrowed}
+        <!-- A search or filter looks for something: what it finds in closed sprints shows, not folded -->
         {#each closed as g (g.key)}{@render group(g)}{/each}
       {:else if closed.length}
         <button

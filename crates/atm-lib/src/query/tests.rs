@@ -172,36 +172,21 @@ fn a_boards_pages_are_each_the_page_of_its_filters_read_whole_or_by_the_store() 
 }
 
 #[test]
-fn an_unmigrated_projects_phases_are_its_sprints_to_filter_by() {
+fn an_unmigrated_projects_phases_are_no_sprints_to_filter_by() {
     let p = project(json!([
         {"id": "T-1", "status": "done", "phase": 0},
         {"id": "T-2", "status": "todo", "phase": 1},
         {"id": "T-3", "status": "todo"}
     ]));
-    assert_eq!(
-        ids(&p, &filters(|f| f.sprint = vec!["Phase 1".into()])),
-        ["T-2"]
-    );
-    assert_eq!(ids(&p, &filters(|f| f.backlog = true)), ["T-3"]);
-    assert_eq!(
-        ids(
-            &p,
-            &filters(|f| {
-                f.sprint = vec!["phase 0".into()];
-                f.backlog = true;
-            })
-        ),
-        ["T-1", "T-3"]
-    );
-    let refused = list_matching(&p, &filters(|f| f.sprint = vec!["Phase 7".into()]));
+    let refused = list_matching(&p, &filters(|f| f.sprint = vec!["Phase 1".into()]));
     assert!(matches!(refused, Err(Error::Invalid(_))), "{refused:?}");
+    assert_eq!(
+        ids(&p, &filters(|f| f.backlog = true)),
+        ["T-1", "T-2", "T-3"]
+    );
     let facet =
         json!(crate::tally::filter_facets(&p, &Filters::default()).unwrap())["sprint"].clone();
-    assert_eq!(facet["none"], json!(1));
-    assert_eq!(
-        facet["values"],
-        json!([{"value": "Phase 0", "tasks": 1}, {"value": "Phase 1", "tasks": 1}])
-    );
+    assert_eq!(facet["values"], json!([]));
 }
 
 #[test]

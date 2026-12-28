@@ -5,6 +5,7 @@ import {
   matchCount,
   openDashboard,
   openFilters,
+  showClosedSprints,
   test,
   visibleCardIds,
 } from './helpers';
@@ -23,6 +24,7 @@ test.describe('priority', () => {
     tasksServer,
   }) => {
     await openDashboard(page, tasksServer, withPriorities(), { tab: 'list' });
+    await showClosedSprints(page);
     const badge = (id: string) => page.locator(`.task-card[data-id="${id}"] .priority-badge`);
     await expect(badge('T-006')).toHaveText('P0');
     await expect(badge('T-006')).toHaveAttribute('title', 'P0 Critical priority');

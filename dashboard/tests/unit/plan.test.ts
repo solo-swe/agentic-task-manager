@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { loadPlan } from '../../src/lib/plan';
 import type { Fetch } from '../../src/lib/api/http';
 
-const SPRINTS = { sprints: [{ id: 'S1', state: 'active' }], backlog: 3, from_phases: false };
+const SPRINTS = { sprints: [{ id: 'S1', state: 'active' }], backlog: 3 };
 const RELEASES = { releases: [{ id: '1.0' }] };
 
 function fetching(answers: Record<string, unknown>, failing?: string) {
@@ -24,7 +24,7 @@ describe('loadPlan', () => {
     ]);
     expect(fetchFn.mock.calls.every(([, init]) => init?.cache === 'no-store')).toBe(true);
     expect(plan.sprints.sprints).toEqual(SPRINTS.sprints);
-    expect([plan.sprints.backlog, plan.sprints.derived]).toEqual([3, false]);
+    expect(plan.sprints.backlog).toBe(3);
     expect(plan.releases).toEqual(RELEASES.releases);
   });
 

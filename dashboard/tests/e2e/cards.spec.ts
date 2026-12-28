@@ -1,4 +1,4 @@
-import { expect, loadFixture, matchCount, openDashboard, test, visibleCardIds } from './helpers';
+import { expect, loadFixture, matchCount, openDashboard, showClosedSprints, test, visibleCardIds } from './helpers';
 
 const card = (page: import('@playwright/test').Page, id: string) => page.locator(`.task-card[data-id="${id}"]`);
 
@@ -74,6 +74,7 @@ test.describe('task cards', () => {
 
   test('tasks without dependencies have no "needs:" label', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard', { tab: 'list' });
+    await showClosedSprints(page);
     await expect(card(page, 'T-001').locator('.deps-label')).toHaveCount(0);
     await expect(card(page, 'T-001').locator('.task-tags')).toBeEmpty();
   });
@@ -81,8 +82,10 @@ test.describe('task cards', () => {
   test('dependency link scrolls to and briefly highlights the target', async ({ page, tasksServer }) => {
     const data = loadFixture('large-90');
     data.tasks[89].dependencies = ['T-001'];
+    data.tasks[0].status = 'todo';
     await page.clock.install();
     await openDashboard(page, tasksServer, data, { tab: 'list' });
+    await showClosedSprints(page);
 
     const target = card(page, 'T-001');
     await page.locator('.list-group[data-group="Phase 6"]').scrollIntoViewIfNeeded();
