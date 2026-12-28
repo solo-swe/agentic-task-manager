@@ -436,7 +436,12 @@ fn it_reads_the_tasks_the_archive_and_the_settings_it_holds(store: &mut impl Sto
     assert_eq!(ids(&archived_of(&*store).unwrap()), ["T-0"]);
     assert!(archived_task_of(&*store, &tid("T-0")).unwrap().is_some());
     assert!(archived_task_of(&*store, &tid("T-1")).unwrap().is_none());
-    assert_eq!(store.vocabulary().unwrap().default_priority, "P1");
+    assert_eq!(
+        crate::test_support::held_vocabulary(&*store)
+            .unwrap()
+            .default_priority,
+        "P1"
+    );
     let projects = store
         .project_dao()
         .unwrap()
@@ -551,7 +556,12 @@ fn the_first_data_is_created_once(store: &mut impl Store) {
     store.create(&record(held())).unwrap();
     assert!(store.exists());
     assert_eq!(listed(store), ["T-1", "T-2"]);
-    assert_eq!(store.vocabulary().unwrap().default_priority, "P1");
+    assert_eq!(
+        crate::test_support::held_vocabulary(&*store)
+            .unwrap()
+            .default_priority,
+        "P1"
+    );
     assert!(store.stamp().has_tasks());
     assert!(store.create(&record(json!({"tasks": []}))).is_err(), "once");
     assert_eq!(listed(store), ["T-1", "T-2"]);

@@ -137,7 +137,7 @@ fn a_task_a_change_set_makes_and_the_settings_it_moves_are_written_as_the_record
 {
     let mut whole = store_of(&document());
     let mut lean = store_of(&document());
-    let settings = lean.settings().unwrap();
+    let settings = held_settings(&lean).unwrap();
     change(&mut whole, &mut |work| {
         work.tasks().push(new_task(1));
         work.record.set_next_number(8);
@@ -152,7 +152,7 @@ fn a_task_a_change_set_makes_and_the_settings_it_moves_are_written_as_the_record
     })
     .unwrap();
     assert_eq!(read_again(&lean), read_again(&whole));
-    assert_eq!(lean.settings().unwrap().next_number(), Some(8));
+    assert_eq!(held_settings(&lean).unwrap().next_number(), Some(8));
     let highest =
         crate::task_reads::highest_numbered(&lean.task_dao().unwrap(), Collection::Tasks).unwrap();
     assert_eq!(highest.and_then(|t| t.number()), Some(7));
@@ -161,7 +161,7 @@ fn a_task_a_change_set_makes_and_the_settings_it_moves_are_written_as_the_record
 #[test]
 fn a_change_set_whose_settings_changed_since_or_whose_new_task_is_there_writes_nothing() {
     let mut store = store_of(&document());
-    let settings = store.settings().unwrap();
+    let settings = held_settings(&store).unwrap();
     store
         .write_changes(&mut || {
             let mut changes = crate::ChangeSet::default();

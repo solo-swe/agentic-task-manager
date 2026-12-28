@@ -623,7 +623,12 @@ mod tests {
         assert!(store.exists() && received.try_recv().is_ok());
         assert_eq!(json!(held_record(&store)), first);
         let first = record(first);
-        assert_eq!(store.vocabulary().unwrap().default_priority, "P1");
+        assert_eq!(
+            crate::test_support::held_vocabulary(&store)
+                .unwrap()
+                .default_priority,
+            "P1"
+        );
         assert_eq!(
             store.create(&first).unwrap_err().to_string(),
             "the project has task data already"

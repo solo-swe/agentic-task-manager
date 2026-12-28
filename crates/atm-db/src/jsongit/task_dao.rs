@@ -75,6 +75,7 @@ impl Dao<Task> for JsonGitTaskDao<'_> {
     }
 
     fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<Task, ListCount>> {
+        query.search(after)?;
         let snapshot = self.files.snapshot()?;
         let archive = if query.asks_place(TaskPlace::Archive) {
             Some(self.files.archive()?)
@@ -87,15 +88,16 @@ impl Dao<Task> for JsonGitTaskDao<'_> {
             .filter(|_| query.asks_place(TaskPlace::Working));
         let archived = archive.iter().flat_map(|archive| archive.iter());
         let held = HeldTasks::of(snapshot.file.tasks(), &snapshot.file.vocabulary);
-        Ok(page_of(
-            working.chain(archived),
+        page_of(
+            working.chain(archived).filter(|task| query.finds(task)),
             |task| held.value(task),
-            &query.without_place(),
+            &query.without_place().without_text(),
             after,
-        ))
+        )
     }
 
     fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
+        query.search::<ListCount>(None)?;
         let snapshot = self.files.snapshot()?;
         let archive = if query.asks_place(TaskPlace::Archive) {
             Some(self.files.archive()?)
@@ -108,12 +110,12 @@ impl Dao<Task> for JsonGitTaskDao<'_> {
             .filter(|_| query.asks_place(TaskPlace::Working));
         let archived = archive.iter().flat_map(|archive| archive.iter());
         let held = HeldTasks::of(snapshot.file.tasks(), &snapshot.file.vocabulary);
-        Ok(count_of(
-            working.chain(archived),
+        count_of(
+            working.chain(archived).filter(|task| query.finds(task)),
             |task| held.value(task),
-            &query.without_place(),
+            &query.without_place().without_text(),
             by,
-        ))
+        )
     }
 
     fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<Task, TaskId>> {

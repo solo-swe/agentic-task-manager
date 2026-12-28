@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use atm_common::task_page::ListCount;
-use atm_common::{Kind, Project, Task, TaskId, TaskReference, Vocabulary};
+use atm_common::{Kind, Project, Result, Task, TaskId, TaskReference, Vocabulary};
 use serde_json::Value;
 
 use crate::record_query::{
@@ -116,7 +116,8 @@ pub fn page_of<'a, T: Clone + 'a>(
     value_of: impl Fn(&T) -> Value,
     query: &Query,
     after: Option<&ListCount>,
-) -> Page<T, ListCount> {
+) -> Result<Page<T, ListCount>> {
+    let query = query.of_no_text()?;
     let mut kept: Vec<(Value, &T)> = records
         .into_iter()
         .map(|record| (value_of(record), record))
@@ -130,7 +131,7 @@ pub fn page_of<'a, T: Clone + 'a>(
         usize::try_from(l.get()).unwrap_or(usize::MAX)
     });
     let end = start.saturating_add(limit);
-    Page {
+    Ok(Page {
         entries: kept
             .iter()
             .skip(start)
@@ -138,7 +139,7 @@ pub fn page_of<'a, T: Clone + 'a>(
             .map(|(_, record)| (*record).clone())
             .collect(),
         next: (end < kept.len()).then(|| ListCount::of_len(end)),
-    }
+    })
 }
 
 pub fn count_of<'a, T: 'a>(
@@ -146,7 +147,8 @@ pub fn count_of<'a, T: 'a>(
     value_of: impl Fn(&T) -> Value,
     query: &Query,
     by: Option<Field>,
-) -> FieldCounts {
+) -> Result<FieldCounts> {
+    let query = query.of_no_text()?;
     let mut total = 0;
     let mut held: Vec<(FieldValue, usize)> = Vec::new();
     for record in records {
@@ -171,14 +173,14 @@ pub fn count_of<'a, T: 'a>(
     }
     let total = ListCount::of_len(total);
     if by.is_none() {
-        return FieldCounts::of_total(total);
+        return Ok(FieldCounts::of_total(total));
     }
-    FieldCounts::of_values(
+    Ok(FieldCounts::of_values(
         total,
         held.into_iter()
             .map(|(value, count)| (value, ListCount::of_len(count)))
             .collect(),
-    )
+    ))
 }
 
 fn field_value(stored: &Value) -> Option<FieldValue> {

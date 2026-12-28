@@ -20,14 +20,13 @@ use std::cell::OnceCell;
 use std::path::PathBuf;
 
 use atm_common::project_config::{STORE_DATABASE_KEY, STORE_SYNC_INTERVAL_KEY};
-use atm_common::search::SearchText;
 use atm_common::sync_status::{SyncOutcome, SyncStatus, SyncTime, SyncUrgency, WriteQueue};
 use atm_common::{
     Collection, Error, ProjectConfig, ProjectRecord, Result, Revision, TASK_DIR, Task, Vocabulary,
 };
 use sidedb::{
     Author, ClashQuery, Cursor, Database, GitRepository, HistoryQuery, Repository,
-    RepositoryOptions, Scalar, SearchQuery,
+    RepositoryOptions, Scalar,
 };
 
 use atm_common::timings::phase;
@@ -127,13 +126,6 @@ pub struct SidedbStore<R: Repository> {
     interval: Option<SyncInterval>,
     config_problems: Vec<String>,
     db: OnceCell<Option<Database>>,
-    settings: std::cell::RefCell<Option<SettingsAtCursor>>,
-    vocabulary: OnceCell<Result<Vocabulary>>,
-}
-
-struct SettingsAtCursor {
-    cursor: Cursor,
-    settings: ProjectRecord,
 }
 
 impl<R: Repository> std::fmt::Debug for SidedbStore<R> {
@@ -194,8 +186,6 @@ impl<R: Repository> SidedbStore<R> {
             interval: None,
             config_problems: Vec::new(),
             db: OnceCell::new(),
-            settings: std::cell::RefCell::new(None),
-            vocabulary: OnceCell::new(),
         }
     }
 
@@ -246,24 +236,6 @@ impl<R: Repository> SidedbStore<R> {
         ))
     }
 
-    fn settings(&self) -> Result<ProjectRecord> {
-        let db = self.data()?;
-        let cursor = db.cursor().ok();
-        if let (Some(cursor), Some(kept)) = (cursor, &*self.settings.borrow())
-            && kept.cursor == cursor
-        {
-            return Ok(kept.settings.clone());
-        }
-        let settings = lazy::settings_record(db)?;
-        if let Some(cursor) = cursor {
-            *self.settings.borrow_mut() = Some(SettingsAtCursor {
-                cursor,
-                settings: settings.clone(),
-            });
-        }
-        Ok(settings)
-    }
-
     fn latest_cursor(&self) -> Option<Cursor> {
         self.db()?.cursor().ok()
     }
@@ -305,30 +277,6 @@ impl<R: Repository> SidedbStore<R> {
         }
         let _t = phase("sidedb write: links imported");
         write_links(db, &plan.later_links, &names)
-    }
-
-    fn searched_ids(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
-        let db = self.data()?;
-        let tasks = || {
-            SearchQuery::new(text.as_str())
-                .kind(schema::TASK)
-                .limit(FULL_SCAN_PAGE)
-        };
-        let mut query = tasks();
-        let mut met = std::collections::HashSet::new();
-        let mut ids = Vec::new();
-        loop {
-            let page = db.items().search(&query).map_err(|e| failed(&e))?;
-            for id in page::task_ids(&page.entries) {
-                if met.insert(id.clone()) {
-                    ids.push(id);
-                }
-            }
-            match page.next {
-                Some(next) => query = tasks().after(next),
-                None => return Ok(ids),
-            }
-        }
     }
 
     fn task_clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
@@ -529,15 +477,8 @@ fn settle_keys(db: &Database) -> Result<()> {
     Ok(())
 }
 
-impl<R: Repository> SidedbStore<R> {
-    pub(crate) fn forget_reads(&mut self) {
-        self.vocabulary = OnceCell::new();
-    }
-}
-
 impl<R: Repository> Store for SidedbStore<R> {
     fn refresh(&mut self) -> Result<()> {
-        self.forget_reads();
         match &self.root {
             Some(root) => check_task_folder(root, &root.join(TASK_DIR)),
             None => Ok(()),
@@ -552,13 +493,6 @@ impl<R: Repository> Store for SidedbStore<R> {
                 "on sidedb a status's ID is fixed once made: each task holds it (give every status its ID, and change its label to rename it)",
             ),
         }
-    }
-
-    fn vocabulary(&self) -> Result<&Vocabulary> {
-        self.vocabulary
-            .get_or_init(|| Vocabulary::of_record(&self.settings()?))
-            .as_ref()
-            .map_err(Clone::clone)
     }
 
     fn task_dao(&self) -> Result<impl crate::interface::Dao<Task, Id = atm_common::TaskId> + '_> {
@@ -611,7 +545,7 @@ impl<R: Repository> Store for SidedbStore<R> {
             Some(dir) if dir.is_dir() => Some(lock::lock(&dir, None)?),
             _ => None,
         };
-        let written = in_one_batch(self.data()?, |db| {
+        in_one_batch(self.data()?, |db| {
             let set = {
                 let _t = phase("sidedb changes: the rule's change set");
                 changes()?
@@ -620,9 +554,7 @@ impl<R: Repository> Store for SidedbStore<R> {
                 return Err(Error::failed(NO_ARCHIVE));
             }
             updates::write(db, &set)
-        });
-        self.forget_reads();
-        written
+        })
     }
 
     fn exists(&self) -> bool {
@@ -651,7 +583,6 @@ impl<R: Repository> Store for SidedbStore<R> {
         };
         Self::write_first(&db, record)?;
         self.db = OnceCell::from(Some(db));
-        self.forget_reads();
         Ok(())
     }
 
@@ -659,10 +590,6 @@ impl<R: Repository> Store for SidedbStore<R> {
         self.root
             .as_deref()
             .and_then(crate::git::checked_out_branch)
-    }
-
-    fn search(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
-        self.searched_ids(text)
     }
 
     fn write_as(&mut self, author: &atm_common::Actor) {

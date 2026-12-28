@@ -20,6 +20,7 @@ use atm_review::ReviewStore;
 use atm_vcs::Vcs;
 
 pub use collection_data::CollectionData;
+use collection_data::VocabularyCache;
 pub use runtime::{ListedWorkspace, ProjectRuntime};
 pub(crate) use settings::own_project;
 
@@ -62,6 +63,7 @@ pub struct Project {
     address: Option<ProjectAddress>,
     config: ProjectConfig,
     root: Option<PathBuf>,
+    vocabularies: VocabularyCache,
 }
 
 impl Project {
@@ -80,6 +82,7 @@ impl Project {
             address,
             root: config.root(),
             config,
+            vocabularies: VocabularyCache::default(),
         }
     }
 
@@ -197,7 +200,7 @@ impl Project {
     }
 
     pub(crate) fn renewed(&mut self) -> Result<()> {
-        self.parts.store.store_mut().refresh()
+        self.store_mut().refresh()
     }
 
     /// Who works on it.
@@ -230,7 +233,12 @@ impl Project {
     /// Its data on the collection it works on: its tasks, unless it was opened [on another](Self::on_collection).
     #[must_use]
     pub fn data(&self) -> CollectionData<'_> {
-        CollectionData::new(&self.parts.store, self.collection, &self.config)
+        CollectionData::new(
+            &self.parts.store,
+            self.collection,
+            &self.config,
+            &self.vocabularies,
+        )
     }
 
     /// Every task of every collection `query` matches, page after page: for what reads the store whole (`atm doctor`, a
@@ -292,6 +300,7 @@ impl Project {
                 &self.parts.store,
                 collection,
                 &self.config,
+                &self.vocabularies,
             ));
         }
         Err(Error::Refused(NO_OTHER_COLLECTION.into()))
@@ -331,8 +340,9 @@ impl Project {
         self.renewed()
     }
 
-    /// Its store, to change.
+    /// Its store, to change: what it read of the store is read again after.
     pub fn store_mut(&mut self) -> &mut dyn Store {
+        self.vocabularies.clear();
         self.parts.store.store_mut()
     }
 
@@ -377,7 +387,7 @@ impl Project {
         let local = Arc::clone(&self.parts.local);
         let mut out = None;
         let mut held = None;
-        self.parts.store.store_mut().write_changes(&mut || {
+        self.store_mut().write_changes(&mut || {
             let mut record = local.hold()?;
             let (changes, value) = rule(&mut record.record)?;
             out = Some(value);
@@ -425,7 +435,7 @@ impl Project {
         mut rule: impl FnMut() -> Result<(ChangeSet, T)>,
     ) -> Result<T> {
         let mut out = None;
-        self.parts.store.store_mut().write_changes(&mut || {
+        self.store_mut().write_changes(&mut || {
             let (changes, value) = rule()?;
             out = Some(value);
             Ok(changes)

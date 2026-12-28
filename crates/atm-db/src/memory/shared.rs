@@ -3,11 +3,10 @@ use std::sync::{Arc, Mutex};
 
 use atm_common::clash::{ClashId, ClashValue, FieldClash};
 use atm_common::sync_status::{SyncOutcome, SyncStatus, SyncUrgency};
-use atm_common::{Project, ProjectRecord, ProjectUid, Result, Task, TaskId, Vocabulary};
+use atm_common::{Project, ProjectRecord, ProjectUid, Result, Task, TaskId};
 
 use super::dao::{MemoryEntryDao, MemoryProjectDao, MemoryTaskDao};
 use super::{Listeners, MemoryStore, lock};
-use crate::held_tasks;
 use crate::interface::{Dao, Store};
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
@@ -80,10 +79,6 @@ impl Store for MemoryStoreOpening {
         Ok(())
     }
 
-    fn vocabulary(&self) -> Result<&Vocabulary> {
-        Ok(&self.snapshot.vocabulary)
-    }
-
     fn task_dao(&self) -> Result<impl Dao<Task, Id = TaskId> + '_> {
         Ok(MemoryTaskDao::new(self.shared.clone()))
     }
@@ -100,10 +95,6 @@ impl Store for MemoryStoreOpening {
         &self,
     ) -> Result<impl Dao<atm_common::Release, Id = atm_common::ReleaseId> + '_> {
         Ok(MemoryEntryDao::new(self.shared.clone()))
-    }
-
-    fn search(&self, text: &atm_common::search::SearchText) -> Result<Vec<TaskId>> {
-        Ok(held_tasks::matching(self.snapshot.record.tasks(), text))
     }
 
     fn archive_record(&self) -> Result<ProjectRecord> {

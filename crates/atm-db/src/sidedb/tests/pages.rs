@@ -75,7 +75,7 @@ fn numbers(store: &SidedbStore<InMemoryRepository>, query: &Query) -> Vec<u64> {
 }
 
 fn sorted_in(store: &SidedbStore<InMemoryRepository>, order: TaskOrder) -> Vec<u64> {
-    let vocab = store.vocabulary().unwrap();
+    let vocab = &held_vocabulary(store).unwrap();
     let ready: HashSet<atm_common::TaskId> = crate::test_support::ready_of(store)
         .unwrap()
         .into_iter()
@@ -244,8 +244,8 @@ fn the_rank_follows_the_vocabulary() {
 #[test]
 fn the_lazy_reads_are_the_snapshots_without_reading_it() {
     let store = store_of(&page_document());
-    let settings = store.settings().unwrap();
-    let vocabulary = store.vocabulary().unwrap().clone();
+    let settings = held_settings(&store).unwrap();
+    let vocabulary = held_vocabulary(&store).unwrap();
     let dao = store.task_dao().unwrap();
     let read = crate::task_reads::tasks_with_ids(
         &dao,
@@ -293,7 +293,11 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
     assert_eq!(numbered_huge, Vec::<u64>::new(), "past what sidedb keeps");
     assert_eq!(page.ids, [id(1), id(2)]);
     assert!(settings.tasks().is_empty() && settings.key().is_some());
-    assert_eq!(&vocabulary, store.vocabulary().unwrap(), "the snapshot's");
+    assert_eq!(
+        vocabulary,
+        Vocabulary::of_record(&settings).unwrap(),
+        "the settings'"
+    );
     let held = |n| working_task(&store, &id(n)).unwrap().unwrap().clone();
     assert_eq!(
         read,
@@ -310,8 +314,12 @@ use crate::page_query::{ElementFilter, SprintFilter, TaskIdPage, TaskPageQuery};
 use atm_common::task_page::{ListCount, PageSize, TaskPage};
 
 fn page_of(store: &SidedbStore<InMemoryRepository>, q: &TaskPageQuery) -> Option<TaskIdPage> {
-    crate::page_query::task_page(&store.task_dao().unwrap(), store.vocabulary().unwrap(), q)
-        .unwrap()
+    crate::page_query::task_page(
+        &store.task_dao().unwrap(),
+        &held_vocabulary(store).unwrap(),
+        q,
+    )
+    .unwrap()
 }
 
 fn query(order: Option<TaskOrder>, start: u32, size: Option<u32>) -> TaskPageQuery {

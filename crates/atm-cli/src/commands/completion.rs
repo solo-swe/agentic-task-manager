@@ -27,7 +27,7 @@ fn with_vocabulary(
     folder
         .project()
         .ok()
-        .and_then(|p| p.store().vocabulary().ok().map(pick))
+        .and_then(|p| p.data().vocabulary().ok().as_ref().map(pick))
         .unwrap_or_default()
 }
 

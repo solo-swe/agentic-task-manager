@@ -30,7 +30,7 @@ fn ids(query: &Query) -> Vec<String> {
 
 fn ids_after(query: &Query, after: Option<&ListCount>) -> (Vec<String>, Option<ListCount>) {
     let tasks = held();
-    let page = page_of(&tasks, task_value, query, after);
+    let page = page_of(&tasks, task_value, query, after).unwrap();
     let listed = page
         .entries
         .iter()
@@ -74,7 +74,9 @@ fn each_condition_keeps_the_records_it_passes() {
         assert_eq!(ids(&query), kept, "{query:?}");
         let limited = query.clone().limit(PageSize::new(1).unwrap());
         assert_eq!(
-            count_of(&held(), task_value, &limited, None).total(),
+            count_of(&held(), task_value, &limited, None)
+                .unwrap()
+                .total(),
             ListCount::of_len(kept.len()),
             "{query:?}: counted whatever the limit"
         );
@@ -104,7 +106,7 @@ fn one_of_or_empty_keeps_a_value_given_or_nothing_held() {
 #[test]
 fn a_count_by_a_field_counts_each_value_and_each_element_of_a_list() {
     let priority = Field::named("priority");
-    let by_priority = count_of(&held(), task_value, &Query::new(), Some(priority));
+    let by_priority = count_of(&held(), task_value, &Query::new(), Some(priority)).unwrap();
     assert_eq!(by_priority.total(), ListCount::of_len(4));
     assert_eq!(by_priority.of(&text("P1")), ListCount::of_len(2));
     assert_eq!(by_priority.of(&text("P2")), ListCount::of_len(1));
@@ -114,7 +116,8 @@ fn a_count_by_a_field_counts_each_value_and_each_element_of_a_list() {
         task_value,
         &Query::new(),
         Some(Field::named("labels")),
-    );
+    )
+    .unwrap();
     let labels: Vec<_> = by_label.values().cloned().collect();
     assert_eq!(
         labels,
@@ -128,15 +131,25 @@ fn a_count_by_a_field_counts_each_value_and_each_element_of_a_list() {
         task_value,
         &Query::new().eq(priority, text("P1")),
         Some(Field::named("number")),
-    );
+    )
+    .unwrap();
     assert_eq!(by_number.total(), ListCount::of_len(2));
     assert_eq!(
         by_number.values().cloned().collect::<Vec<_>>(),
         [(FieldValue::Number(1), ListCount::of_len(1))],
         "I-1 has none: in the total only"
     );
-    let plain = count_of(&held(), task_value, &Query::new(), None);
+    let plain = count_of(&held(), task_value, &Query::new(), None).unwrap();
     assert_eq!(plain.values().count(), 0);
+}
+
+#[test]
+fn a_query_with_a_text_is_refused_by_the_listing_of_other_records() {
+    let text = atm_common::search::SearchText::parse("api").unwrap();
+    let query = Query::new().matching(text);
+    let listed = page_of(&held(), task_value, &query, None).unwrap_err();
+    assert!(listed.to_string().contains("only tasks"), "{listed}");
+    assert!(count_of(&held(), task_value, &query, None).is_err());
 }
 
 #[test]

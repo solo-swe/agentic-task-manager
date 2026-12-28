@@ -158,7 +158,7 @@ fn version_key(id: &str) -> (Vec<u64>, String) {
 
 fn release_to_find(project: &Project, given: &str) -> Result<ReleaseId> {
     ReleaseId::parse(given).or_else(|_| {
-        let vocab = project.store().vocabulary()?;
+        let vocab = project.data().vocabulary()?;
         vocab.release_named(given).map(|r| r.id().clone())
     })
 }

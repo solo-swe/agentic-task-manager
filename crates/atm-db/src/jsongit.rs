@@ -19,26 +19,19 @@ mod task_dao;
 mod task_files;
 pub mod worktrees;
 
-use std::cell::OnceCell;
-use std::sync::Arc;
-
-use task_files::{TaskFiles, TaskSnapshot};
+use task_files::TaskFiles;
 
 use atm_common::PathText;
 
-use atm_common::{
-    Error, FileStamp, ProjectConfig, ProjectRecord, Result, Revision, Task, Vocabulary,
-};
+use atm_common::{Error, FileStamp, ProjectConfig, ProjectRecord, Result, Revision, Task};
 use serde_json::Value;
 
 use crate::git::{Git, checked_out_branch};
-use crate::held_tasks;
 use crate::interface::{Problems, StorageReport, Store, StoredSize};
 use crate::stamp::{CopyStamp, StoreStamp};
 use crate::subscription::{OnChange, Subscription};
 use crate::working::ChangeData;
-use atm_common::search::SearchText;
-use files::{TaskFile, read_json};
+use files::read_json;
 use paths::Paths;
 
 fn quoted_value(value: &Value) -> String {
@@ -83,7 +76,6 @@ fn root_of(config: &ProjectConfig) -> Result<std::path::PathBuf> {
 #[derive(Debug)]
 pub struct JsonGitStore {
     files: TaskFiles,
-    kept: OnceCell<Arc<TaskSnapshot>>,
 }
 
 impl JsonGitStore {
@@ -92,7 +84,6 @@ impl JsonGitStore {
     pub fn new(paths: Paths) -> Self {
         Self {
             files: TaskFiles::new(paths),
-            kept: OnceCell::new(),
         }
     }
 
@@ -116,24 +107,6 @@ impl JsonGitStore {
         &self.files.paths
     }
 
-    fn loaded(&self) -> Result<&TaskFile> {
-        if let Some(kept) = self.kept.get() {
-            return Ok(&kept.file);
-        }
-        let read = self.files.snapshot()?;
-        Ok(&self.kept.get_or_init(|| read).file)
-    }
-
-    fn forget_own_reads(&mut self) {
-        self.kept = OnceCell::new();
-    }
-
-    fn forget_reads(&mut self) {
-        if self.files.forget_reads() {
-            self.forget_own_reads();
-        }
-    }
-
     fn check_folder(&self) -> Result<()> {
         paths::check_store_folder(&self.paths().root)
     }
@@ -141,7 +114,7 @@ impl JsonGitStore {
 
 impl Store for JsonGitStore {
     fn refresh(&mut self) -> Result<()> {
-        self.forget_reads();
+        self.files.forget_reads();
         self.check_folder()
     }
 
@@ -154,10 +127,6 @@ impl Store for JsonGitStore {
             archive: crate::ArchiveSupport::Kept,
             status_ids: crate::StatusIdSupport::Changeable,
         }
-    }
-
-    fn vocabulary(&self) -> Result<&Vocabulary> {
-        Ok(&self.loaded()?.vocabulary)
     }
 
     fn replica(&self) -> crate::ReplicaSupport<'_> {
@@ -209,10 +178,6 @@ impl Store for JsonGitStore {
         Ok(entry_dao::JsonGitEntryDao::new(&self.files))
     }
 
-    fn search(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
-        Ok(held_tasks::matching(self.loaded()?.record.tasks(), text))
-    }
-
     fn archive_record(&self) -> Result<ProjectRecord> {
         task_files::merged_archive(&self.files.paths)
     }
@@ -232,11 +197,8 @@ impl Store for JsonGitStore {
         &mut self,
         changes: &mut dyn FnMut() -> Result<crate::ChangeSet>,
     ) -> Result<()> {
-        let applied = self
-            .files
-            .apply(&mut |work: &mut ChangeData| changes()?.apply_to_data(work));
-        self.forget_own_reads();
-        applied
+        self.files
+            .apply(&mut |work: &mut ChangeData| changes()?.apply_to_data(work))
     }
 
     fn exists(&self) -> bool {
@@ -244,9 +206,7 @@ impl Store for JsonGitStore {
     }
 
     fn create(&mut self, record: &ProjectRecord) -> Result<()> {
-        let created = self.files.create(record);
-        self.forget_own_reads();
-        created
+        self.files.create(record)
     }
 
     fn doctor(&self) -> StorageReport {

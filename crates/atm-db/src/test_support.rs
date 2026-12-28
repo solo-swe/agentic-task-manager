@@ -83,6 +83,10 @@ pub(crate) fn held_settings<S: Store>(store: &S) -> Result<ProjectRecord> {
     Ok(settings)
 }
 
+pub(crate) fn held_vocabulary<S: Store>(store: &S) -> Result<atm_common::Vocabulary> {
+    atm_common::Vocabulary::of_record(&held_settings(store)?)
+}
+
 pub(crate) fn working_task<S: Store>(store: &S, id: &TaskId) -> Result<Option<Task>> {
     Ok(
         crate::task_reads::tasks_with_ids(&store.task_dao()?, std::slice::from_ref(id))?

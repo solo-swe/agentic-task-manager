@@ -67,7 +67,7 @@ fn moved_text(label: Option<&str>, moved: &ComponentMove, assign: bool) -> Strin
 
 fn component_to_find(project: &Project, id: &str) -> Result<ComponentId> {
     ComponentId::parse(id).or_else(|_| {
-        let vocab = project.store().vocabulary()?;
+        let vocab = project.data().vocabulary()?;
         let ids: Vec<&str> = vocab.components.iter().map(|c| c.id().as_str()).collect();
         let listed = if ids.is_empty() {
             "none yet".to_string()

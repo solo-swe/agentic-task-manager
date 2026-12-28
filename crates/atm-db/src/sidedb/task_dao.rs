@@ -1,9 +1,12 @@
+use std::collections::{HashMap, HashSet};
+
+use atm_common::search::SearchText;
 use atm_common::task_page::{ListCount, PageSize};
 use atm_common::{ChangeCursor, Error, Result, Task, TaskId};
-use sidedb::{Database, Order, Position, Scalar, SortKey};
+use sidedb::{Database, Order, Position, Scalar, SearchQuery, SortKey};
 
 use super::changes::changes_of;
-use super::{FULL_SCAN_PAGE, failed, lazy, schema, updates};
+use super::{FULL_SCAN_PAGE, failed, lazy, page, schema, updates};
 use crate::change_set::{ChangeSet, TaskPlace};
 use crate::interface::Dao;
 use crate::record_query::{
@@ -29,6 +32,52 @@ impl<'a> SidedbTaskDao<'a> {
     fn written(&self, changes: &ChangeSet, id: &TaskId) -> Result<Task> {
         updates::write(self.db, changes)?;
         self.held(id)
+    }
+
+    fn ranked_ids(&self, text: &SearchText) -> Result<Vec<TaskId>> {
+        let tasks = || {
+            SearchQuery::new(text.as_str())
+                .kind(schema::TASK)
+                .limit(FULL_SCAN_PAGE)
+        };
+        let mut query = tasks();
+        let mut met = HashSet::new();
+        let mut ids = Vec::new();
+        loop {
+            let page = self.db.items().search(&query).map_err(|e| failed(&e))?;
+            for id in page::task_ids(&page.entries) {
+                if met.insert(id.clone()) {
+                    ids.push(id);
+                }
+            }
+            match page.next {
+                Some(next) => query = tasks().after(next),
+                None => return Ok(ids),
+            }
+        }
+    }
+
+    fn searched(&self, query: &Query, text: &SearchText) -> Result<Vec<Task>> {
+        let ranked = self.ranked_ids(text)?;
+        let rest = query.without_text();
+        let mut held: HashMap<TaskId, Task> = HashMap::new();
+        for batch in ranked.chunks(lazy::IDS_PER_QUERY) {
+            let asked = with_conditions(
+                sidedb::Query::kind(schema::TASK)
+                    .is_in("id", batch.iter().map(|id| Scalar::from(id.as_str()))),
+                &rest,
+            );
+            for task in lazy::tasks_from_stored(&lazy::stored_tasks(self.db, &asked)?) {
+                if let Some(id) = task.id().cloned() {
+                    held.insert(id, task);
+                }
+            }
+        }
+        let mut found: Vec<Task> = ranked.iter().filter_map(|id| held.remove(id)).collect();
+        if let Some(limit) = query.limit {
+            found.truncate(usize::try_from(limit.get()).unwrap_or(usize::MAX));
+        }
+        Ok(found)
     }
 }
 
@@ -125,6 +174,12 @@ impl Dao<Task> for SidedbTaskDao<'_> {
             });
         }
         let query = query.without_place();
+        if let Some(text) = query.search(after)? {
+            return Ok(Page {
+                entries: self.searched(&query, text)?,
+                next: None,
+            });
+        }
         let mut asked =
             sidedb_query(&query).limit(query.limit.map_or(FULL_SCAN_PAGE, PageSize::get));
         if let Some(position) = after {
@@ -140,6 +195,15 @@ impl Dao<Task> for SidedbTaskDao<'_> {
     fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
         if !query.asks_place(TaskPlace::Working) {
             return Ok(FieldCounts::default());
+        }
+        if let Some(text) = query.search::<Position>(None)? {
+            if by.is_some() {
+                return Err(Error::Invalid(
+                    "a search is counted whole, not by a field".into(),
+                ));
+            }
+            let found = self.searched(&query.without_place(), text)?;
+            return Ok(FieldCounts::of_total(ListCount::of_len(found.len())));
         }
         let asked = with_conditions(sidedb::Query::kind(schema::TASK), &query.without_place());
         let total = ListCount::of_len(self.db.items().count(&asked).map_err(|e| failed(&e))?);

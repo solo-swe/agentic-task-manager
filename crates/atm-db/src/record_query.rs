@@ -1,5 +1,6 @@
+use atm_common::search::SearchText;
 use atm_common::task_page::{ListCount, PageSize};
-use atm_common::{ChangeCursor, Instant};
+use atm_common::{ChangeCursor, Instant, Result, Task};
 
 use crate::change_set::TaskPlace;
 
@@ -134,6 +135,9 @@ pub struct Query {
     pub conditions: Vec<Condition>,
     pub order: Vec<OrderKey>,
     pub limit: Option<PageSize>,
+    /// Only tasks whose searched fields match it, best match first where the store keeps a full-text index (in its own
+    /// order otherwise): a search is of tasks alone, one page with no other order.
+    pub text: Option<SearchText>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -219,6 +223,58 @@ impl Query {
     pub fn limit(mut self, limit: PageSize) -> Self {
         self.limit = Some(limit);
         self
+    }
+
+    /// Only tasks whose searched fields match `text` ([`SearchText::finds`]).
+    #[must_use]
+    pub fn matching(mut self, text: SearchText) -> Self {
+        self.text = Some(text);
+        self
+    }
+
+    /// Whether `task` matches its text, as a store that keeps no full-text index finds it; every task without one.
+    #[must_use]
+    pub fn finds(&self, task: &Task) -> bool {
+        self.text.as_ref().is_none_or(|text| text.finds(task))
+    }
+
+    /// The same query with no text.
+    #[must_use]
+    pub fn without_text(&self) -> Self {
+        Self {
+            text: None,
+            ..self.clone()
+        }
+    }
+
+    /// Its text, when it has one: refused with an order or a page after the first, as a search is one page, best match
+    /// first.
+    ///
+    /// # Errors
+    /// `Invalid` for a text with an order, or with `after`.
+    pub fn search<P>(&self, after: Option<&P>) -> Result<Option<&SearchText>> {
+        let Some(text) = &self.text else {
+            return Ok(None);
+        };
+        if !self.order.is_empty() || after.is_some() {
+            return Err(atm_common::Error::Invalid(
+                "a search is one page, best match first: no order or later page".into(),
+            ));
+        }
+        Ok(Some(text))
+    }
+
+    /// Refused when it has a text: only the task DAO searches.
+    ///
+    /// # Errors
+    /// `Invalid` for a query with a text.
+    pub fn of_no_text(&self) -> Result<&Self> {
+        match self.text {
+            Some(_) => Err(atm_common::Error::Invalid(
+                "only tasks are searched by their text".into(),
+            )),
+            None => Ok(self),
+        }
     }
 
     /// Only tasks in one of `places`.

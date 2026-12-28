@@ -12,7 +12,6 @@ pub mod change_set;
 pub mod collection_parts;
 pub mod customization_store;
 pub mod folder;
-mod held_tasks;
 pub mod interface;
 #[allow(
     clippy::disallowed_types,

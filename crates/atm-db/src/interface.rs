@@ -4,11 +4,10 @@ use std::path::Path;
 
 use atm_common::clash::{ClashId, ClashValue, FieldClash};
 use atm_common::revision_history::TaskRevisions;
-use atm_common::search::SearchText;
 use atm_common::sync_status::{SyncOutcome, SyncStatus, SyncUrgency};
 use atm_common::{
     Actor, ChangeCursor, MalformedValue, Project, ProjectRecord, ProjectUid, Release, ReleaseId,
-    Result, Sprint, SprintId, Task, TaskId, Vocabulary,
+    Result, Sprint, SprintId, Task, TaskId,
 };
 
 use crate::change_set::ChangeSet;
@@ -19,12 +18,6 @@ use crate::working::WorkLocation;
 
 /// A project's task data, as atm-lib reads it. One store is one snapshot: the data is read once, on first use.
 pub trait Store {
-    /// The project's vocabularies, checked.
-    ///
-    /// # Errors
-    /// When the task data can't be read, or its vocabularies can't work.
-    fn vocabulary(&self) -> Result<&Vocabulary>;
-
     /// Where the project's tasks are kept, each read, written and listed on its own.
     ///
     /// # Errors
@@ -122,14 +115,6 @@ pub trait Store {
     fn data_files(&self) -> Vec<String> {
         Vec::new()
     }
-
-    /// The IDs of its working tasks (not the archive) whose searched fields match `text` (ATM-1166): from the store's
-    /// full-text index, best match first, where it keeps one (the items store's, ADR-017); otherwise the tasks it
-    /// lists, matched in memory by the same syntax, in its order.
-    ///
-    /// # Errors
-    /// When the store can't be read.
-    fn search(&self, text: &SearchText) -> Result<Vec<TaskId>>;
 
     /// Its writes from now on are by `author`, for a store that records who wrote each change in its history
     /// (ADR-017 §2). A store that doesn't keeps who did what in the data alone (`updated_by`), and ignores it.

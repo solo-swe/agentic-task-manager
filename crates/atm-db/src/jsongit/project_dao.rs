@@ -89,11 +89,11 @@ impl Dao<Project> for JsonGitProjectDao<'_> {
     }
 
     fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<Project, ListCount>> {
-        Ok(page_of(&self.stored()?, project_value, query, after))
+        page_of(&self.stored()?, project_value, query, after)
     }
 
     fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
-        Ok(count_of(&self.stored()?, project_value, query, by))
+        count_of(&self.stored()?, project_value, query, by)
     }
 
     fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<Project, ProjectUid>> {

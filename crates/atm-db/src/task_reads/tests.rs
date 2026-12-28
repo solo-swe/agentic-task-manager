@@ -60,6 +60,47 @@ fn ids(tasks: &[Task]) -> Vec<&str> {
 }
 
 #[test]
+fn a_search_keeps_the_tasks_matching_its_text_and_the_querys_other_conditions() {
+    use atm_common::search::SearchText;
+    use atm_common::task_page::ListCount;
+
+    let tasks = store(
+        vec![
+            task(json!({"id": "T-1", "name": "parser crash", "priority": "P1"})),
+            task(json!({"id": "T-2", "name": "lexer crash"})),
+            task(json!({"id": "T-3", "name": "docs"})),
+        ],
+        vec![task(json!({"id": "T-0", "name": "old crash"}))],
+    );
+    let dao = tasks.task_dao().unwrap();
+    let crash = Query::new().matching(SearchText::parse("crash").unwrap());
+    assert_eq!(
+        ids(&every(&dao, &crash).unwrap()),
+        ["T-1", "T-2"],
+        "working only"
+    );
+    let p1 = crash
+        .clone()
+        .eq(Field::named("priority"), FieldValue::Text("P1".into()));
+    assert_eq!(ids(&every(&dao, &p1).unwrap()), ["T-1"]);
+    assert_eq!(
+        dao.count(&crash, None).unwrap().total(),
+        ListCount::of_len(2)
+    );
+    let ordered = crash
+        .clone()
+        .order_by(NUMBER, crate::record_query::Direction::Ascending);
+    assert!(dao.list(&ordered, None).is_err(), "best match first");
+    let one = atm_common::task_page::PageSize::new(1).unwrap();
+    let next = dao.list(&Query::new().limit(one), None).unwrap().next;
+    assert!(dao.list(&crash, next.as_ref()).is_err(), "one page");
+    assert!(
+        tasks.sprint_dao().unwrap().list(&crash, None).is_err(),
+        "only tasks are searched"
+    );
+}
+
+#[test]
 fn the_tasks_with_ids_are_those_held_each_once() {
     let store = held();
     let dao = store.task_dao().unwrap();

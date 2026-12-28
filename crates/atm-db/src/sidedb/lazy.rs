@@ -90,7 +90,7 @@ pub(super) fn tasks_from_stored(stored: &[sidedb::Item]) -> Vec<Task> {
     stored.iter().filter_map(task_from_stored).collect()
 }
 
-const IDS_PER_QUERY: usize = 500;
+pub(super) const IDS_PER_QUERY: usize = 500;
 
 pub(super) fn stored_tasks_with_ids(db: &Database, ids: &[&str]) -> Result<Vec<sidedb::Item>> {
     let mut stored = Vec::new();

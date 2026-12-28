@@ -1,5 +1,5 @@
-use std::collections::HashSet;
 use std::num::NonZeroU32;
+use std::sync::Mutex;
 
 use atm_common::ProjectConfig;
 use atm_common::clash::FieldClash;
@@ -13,21 +13,62 @@ use atm_db::{
     Dao, HeldValue, Query, Store, StoreView, TaskIdPage, TaskPageQuery, TaskStore, task_reads,
 };
 
+#[derive(Debug, Default)]
+pub(crate) struct VocabularyCache(Mutex<Vec<(Collection, Vocabulary)>>);
+
+impl VocabularyCache {
+    fn get_or_read(
+        &self,
+        collection: Collection,
+        read: impl FnOnce() -> Result<Vocabulary>,
+    ) -> Result<Vocabulary> {
+        let kept = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .find(|(c, _)| *c == collection)
+            .map(|(_, vocabulary)| vocabulary.clone());
+        if let Some(vocabulary) = kept {
+            return Ok(vocabulary);
+        }
+        let vocabulary = read()?;
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((collection, vocabulary.clone()));
+        Ok(vocabulary)
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.0
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
+}
+
 /// A project's data on one collection (ADR-020): its tasks or its inbox's items, with the settings and vocabulary that
 /// collection has. Every read keeps to the collection.
 #[derive(Clone, Copy)]
 pub struct CollectionData<'a> {
     view: StoreView<'a>,
     config: &'a ProjectConfig,
+    vocabularies: &'a VocabularyCache,
 }
 
 impl<'a> CollectionData<'a> {
-    /// The data of `collection` in `store`, of the project `config` sets up.
     #[must_use]
-    pub fn new(store: &'a TaskStore, collection: Collection, config: &'a ProjectConfig) -> Self {
+    pub(crate) fn new(
+        store: &'a TaskStore,
+        collection: Collection,
+        config: &'a ProjectConfig,
+        vocabularies: &'a VocabularyCache,
+    ) -> Self {
         Self {
             view: StoreView::new(store, collection),
             config,
+            vocabularies,
         }
     }
 
@@ -138,10 +179,9 @@ impl<'a> CollectionData<'a> {
     /// # Errors
     /// When the task data can't be read, or its vocabularies can't work.
     pub fn vocabulary(&self) -> Result<Vocabulary> {
-        if self.collection() == Collection::Tasks {
-            return self.store().vocabulary().cloned();
-        }
-        Vocabulary::of_record(&self.working_record(&self.project_settings()?, Vec::new())?)
+        self.vocabularies.get_or_read(self.collection(), || {
+            Vocabulary::of_record(&self.working_record(&self.project_settings()?, Vec::new())?)
+        })
     }
 
     /// The collection's working task `id`.
@@ -226,16 +266,15 @@ impl<'a> CollectionData<'a> {
     /// # Errors
     /// When the task data can't be read.
     pub fn search(&self, text: &SearchText) -> Result<Vec<TaskId>> {
-        let searching = atm_common::timings::phase("search: the store's index");
-        let found = self.store().search(text)?;
-        drop(searching);
-        let _own = atm_common::timings::phase("search: the collection's own kept");
-        let own: HashSet<TaskId> = self
-            .tasks_with_ids(&found)?
+        let _searching = atm_common::timings::phase("search: the task DAO");
+        Ok(self
+            .view
+            .task_dao()?
+            .list(&Query::new().matching(text.clone()), None)?
+            .entries
             .into_iter()
             .filter_map(|task| task.id().cloned())
-            .collect();
-        Ok(found.into_iter().filter(|id| own.contains(id)).collect())
+            .collect())
     }
 
     /// A page of the collection's task IDs from its task DAO's lists and counts: none when the store can't answer it

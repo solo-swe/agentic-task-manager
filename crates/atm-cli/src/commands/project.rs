@@ -284,7 +284,7 @@ fn vocab(command: VocabCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
     let project = folder.project()?;
     let new = new.map(|n| TermId::parse(which, n)).transpose()?;
     let from = TermId::parse(which, &id).or_else(|_| {
-        let vocab = project.store().vocabulary()?;
+        let vocab = project.data().vocabulary()?;
         let ids: Vec<String> = match which {
             VocabList::Status => vocab.statuses.iter().map(|s| s.id.to_string()).collect(),
             VocabList::Type => vocab.types.iter().map(|t| t.id.to_string()).collect(),

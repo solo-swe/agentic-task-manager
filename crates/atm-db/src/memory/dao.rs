@@ -82,7 +82,8 @@ impl Dao<Task> for MemoryTaskDao {
     }
 
     fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<Task, ListCount>> {
-        Ok(self.shared.read_data(|data| {
+        query.search(after)?;
+        self.shared.read_data(|data| {
             let working = data
                 .record
                 .tasks()
@@ -94,16 +95,17 @@ impl Dao<Task> for MemoryTaskDao {
                 .filter(|_| query.asks_place(TaskPlace::Archive));
             let held = HeldTasks::of(data.record.tasks(), &data.vocabulary);
             page_of(
-                working.chain(archived),
+                working.chain(archived).filter(|task| query.finds(task)),
                 |task| held.value(task),
-                &query.without_place(),
+                &query.without_place().without_text(),
                 after,
             )
-        }))
+        })
     }
 
     fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
-        Ok(self.shared.read_data(|data| {
+        query.search::<ListCount>(None)?;
+        self.shared.read_data(|data| {
             let working = data
                 .record
                 .tasks()
@@ -115,12 +117,12 @@ impl Dao<Task> for MemoryTaskDao {
                 .filter(|_| query.asks_place(TaskPlace::Archive));
             let held = HeldTasks::of(data.record.tasks(), &data.vocabulary);
             count_of(
-                working.chain(archived),
+                working.chain(archived).filter(|task| query.finds(task)),
                 |task| held.value(task),
-                &query.without_place(),
+                &query.without_place().without_text(),
                 by,
             )
-        }))
+        })
     }
 
     fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<Task, TaskId>> {
@@ -191,11 +193,11 @@ impl<T: SettingsEntry> Dao<T> for MemoryEntryDao<T> {
     }
 
     fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<T, ListCount>> {
-        Ok(page_of(&self.held(), entry_value, query, after))
+        page_of(&self.held(), entry_value, query, after)
     }
 
     fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
-        Ok(count_of(&self.held(), entry_value, query, by))
+        count_of(&self.held(), entry_value, query, by)
     }
 
     fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<T, T::Id>> {
@@ -280,11 +282,11 @@ impl Dao<Project> for MemoryProjectDao {
     }
 
     fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<Project, ListCount>> {
-        Ok(page_of(&self.stored(), project_value, query, after))
+        page_of(&self.stored(), project_value, query, after)
     }
 
     fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
-        Ok(count_of(&self.stored(), project_value, query, by))
+        count_of(&self.stored(), project_value, query, by)
     }
 
     fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<Project, ProjectUid>> {

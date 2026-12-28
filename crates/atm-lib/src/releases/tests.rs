@@ -379,7 +379,7 @@ fn release_notes_group_the_done_tasks_by_type_in_the_projects_order() {
             )
         })
         .collect();
-    let vocab = p.store().vocabulary().unwrap();
+    let vocab = p.data().vocabulary().unwrap();
     let place = |ty: &str| vocab.types.iter().position(|t| t.id == ty).unwrap();
     assert!(
         place("feature") < place("bugfix"),

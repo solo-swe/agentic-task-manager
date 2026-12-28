@@ -50,8 +50,9 @@ fn a_projects_store_is_the_one_its_configuration_names() {
     let of =
         |pairs: &[(&str, &str)]| ProjectConfig::of(ConfigValues::of(pairs).unwrap()).at(dir.path());
     let config = of(&[]);
+    let vocabularies = super::VocabularyCache::default();
     let listed = |store: &atm_db::TaskStore, collection: Collection| {
-        super::CollectionData::new(store, collection, &config)
+        super::CollectionData::new(store, collection, &config, &vocabularies)
             .tasks(&Query::new())
             .unwrap()
             .len()
@@ -60,7 +61,7 @@ fn a_projects_store_is_the_one_its_configuration_names() {
     let store = super::open_store(&of(&[]), &stores).unwrap();
     assert_eq!(listed(&store, Collection::Tasks), 1);
     assert_eq!(listed(&store, Collection::Inbox), 0);
-    let inbox = super::CollectionData::new(&store, Collection::Inbox, &config);
+    let inbox = super::CollectionData::new(&store, Collection::Inbox, &config, &vocabularies);
     assert_eq!(inbox.vocabulary().unwrap().collection, Collection::Inbox);
     let other = super::open_store(&of(&[(STORE_KEY, "other")]), &stores).unwrap();
     assert_eq!(listed(&other, Collection::Tasks), 2);
@@ -155,6 +156,44 @@ fn made(text: &str) -> ChangeSet {
     let mut changes = ChangeSet::default();
     changes.create(serde_json::from_value::<atm_common::Task>(json!({"id": text})).unwrap());
     changes
+}
+
+fn default_priority_set(project: &mut Project, priority: &str) {
+    let before = crate::test_reads::whole_record(project);
+    let mut after = json!(before);
+    after["meta"]["default_priority"] = json!(priority);
+    let after: atm_common::ProjectRecord = serde_json::from_value(after).unwrap();
+    project
+        .write_task_changes(|| {
+            let mut changes = ChangeSet::default();
+            changes.change_settings(&before, &after);
+            Ok((changes, ()))
+        })
+        .unwrap();
+}
+
+#[test]
+fn its_vocabulary_is_read_once_until_it_writes_or_is_renewed() {
+    let atm = MemoryRuntime::of(tasks());
+    let (mut reader, mut writer) = (atm.open("p1"), atm.open("p1"));
+    let priority = |project: &Project| project.data().vocabulary().unwrap().default_priority;
+    assert_eq!(priority(&reader), "P2");
+    default_priority_set(&mut writer, "P1");
+    assert_eq!(priority(&writer), "P1", "read again after its own write");
+    assert_eq!(priority(&reader), "P2", "kept");
+    reader.renewed().unwrap();
+    assert_eq!(priority(&reader), "P1", "read again once renewed");
+    default_priority_set(&mut writer, "P3");
+    reader.write_task_changes(|| Ok((made("T-1"), ()))).unwrap();
+    assert_eq!(priority(&reader), "P3", "read again after a write");
+    let inbox = reader
+        .collection_data(atm_common::Collection::Inbox)
+        .unwrap();
+    assert_eq!(
+        inbox.vocabulary().unwrap().collection,
+        atm_common::Collection::Inbox,
+        "each collection's own"
+    );
 }
 
 #[test]

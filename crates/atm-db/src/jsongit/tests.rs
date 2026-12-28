@@ -67,7 +67,12 @@ fn the_store_reads_tasks_and_the_archive_on_first_use() {
     assert!(working_task(&store, &tid("T-2")).unwrap().is_some());
     assert!(working_task(&store, &tid("T-1")).unwrap().is_none());
     assert!(archived_task_of(&store, &tid("T-1")).unwrap().is_some());
-    assert_eq!(store.vocabulary().unwrap().default_priority, "P2");
+    assert_eq!(
+        crate::test_support::held_vocabulary(&store)
+            .unwrap()
+            .default_priority,
+        "P2"
+    );
     assert_eq!(store.paths().tasks, folder.join("tasks.json"));
 }
 

@@ -112,11 +112,11 @@ impl<T: StoredEntry> Dao<T> for SidedbEntryDao<'_, T> {
     }
 
     fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<T, ListCount>> {
-        Ok(page_of(&self.held()?, entry_value, query, after))
+        page_of(&self.held()?, entry_value, query, after)
     }
 
     fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
-        Ok(count_of(&self.held()?, entry_value, query, by))
+        count_of(&self.held()?, entry_value, query, by)
     }
 
     fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<T, T::Id>> {

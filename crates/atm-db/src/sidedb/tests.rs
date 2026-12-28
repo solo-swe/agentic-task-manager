@@ -10,8 +10,8 @@ use sidedb::{
 use super::*;
 use crate::Replica as _;
 use crate::test_support::{
-    change, held_record, held_settings, held_tasks, ready_of, sprint_kinds, tasks_of, told,
-    working_task,
+    change, held_record, held_settings, held_tasks, held_vocabulary, ready_of, sprint_kinds,
+    tasks_of, told, working_task,
 };
 
 mod pages;
@@ -350,7 +350,7 @@ fn a_record_is_kept_whole_as_items_and_read_back() {
         "the store's own fields aren't the task's, and its status reads back as its ID"
     );
     assert_eq!(read_again(&store), record);
-    assert_eq!(store.vocabulary().unwrap().statuses.len(), 3);
+    assert_eq!(held_vocabulary(&store).unwrap().statuses.len(), 3);
     assert_eq!(
         working_task(&store, &id(2)).unwrap().unwrap().id(),
         Some(&id(2))
@@ -519,11 +519,27 @@ fn ready_tasks_counts_and_a_search_are_refused_without_a_database() {
     );
     assert!(ready_of(&store).is_err());
     assert!(sprint_kinds(&store).is_err());
-    assert!(store.search(&search("first")).is_err());
+    assert!(store.task_dao().is_err(), "nothing to search");
 }
 
-fn search(text: &str) -> SearchText {
-    SearchText::parse(text).unwrap()
+fn search(text: &str) -> atm_common::search::SearchText {
+    atm_common::search::SearchText::parse(text).unwrap()
+}
+
+fn searched(
+    store: &SidedbStore<InMemoryRepository>,
+    query: &crate::Query,
+) -> Vec<atm_common::TaskId> {
+    use crate::interface::Dao as _;
+    store
+        .task_dao()
+        .unwrap()
+        .list(query, None)
+        .unwrap()
+        .entries
+        .iter()
+        .filter_map(|task| task.id().cloned())
+        .collect()
 }
 
 #[test]
@@ -531,7 +547,7 @@ fn a_search_comes_from_sidedbs_index_of_both_collections() {
     let mut store = store_of(&document());
     add_item(&mut store);
     let found = |text: &str| {
-        let mut ids = store.search(&search(text)).unwrap();
+        let mut ids = searched(&store, &crate::Query::new().matching(search(text)));
         ids.sort();
         ids
     };
@@ -552,6 +568,44 @@ fn a_search_comes_from_sidedbs_index_of_both_collections() {
             "{unsearched}"
         );
     }
+}
+
+#[test]
+fn a_search_keeps_to_the_querys_other_conditions_its_limit_and_one_page() {
+    use atm_common::task_page::{ListCount, PageSize};
+
+    use crate::Query;
+    use crate::interface::Dao as _;
+    use crate::record_query::{Direction, FieldValue, NUMBER};
+    let mut store = store_of(&document());
+    add_item(&mut store);
+    let both = Query::new().matching(search("idea OR sec*"));
+    let of_tasks = crate::page_query::of_collection(both.clone(), Collection::Tasks);
+    assert_eq!(
+        searched(&store, &of_tasks),
+        [id(2)],
+        "the inbox item left out"
+    );
+    let one = both.clone().limit(PageSize::new(1).unwrap());
+    assert_eq!(searched(&store, &one).len(), 1);
+    let dao = store.task_dao().unwrap();
+    assert_eq!(
+        dao.count(&both, None).unwrap().total(),
+        ListCount::of_len(2)
+    );
+    assert!(dao.count(&both, Some(NUMBER)).is_err(), "counted whole");
+    let ordered = both.clone().order_by(NUMBER, Direction::Ascending);
+    assert!(dao.list(&ordered, None).is_err(), "best match first");
+    let next = dao
+        .list(&Query::new().limit(PageSize::new(1).unwrap()), None)
+        .unwrap()
+        .next;
+    assert!(next.is_some());
+    assert!(dao.list(&both, next.as_ref()).is_err(), "one page");
+    let none = Query::new()
+        .matching(search("idea"))
+        .eq(NUMBER, FieldValue::Number(99));
+    assert_eq!(searched(&store, &none), [] as [atm_common::TaskId; 0]);
 }
 
 #[test]
@@ -1040,20 +1094,6 @@ fn the_store_opens_from_its_configuration_in_a_clone() {
     assert!(outside.contains("the sidedb store"), "{outside}");
 }
 
-#[test]
-fn the_vocabulary_it_read_is_kept_until_it_forgets_it() {
-    let mut store = store_of(&document());
-    let read = store.vocabulary().unwrap().clone();
-    assert!(store.vocabulary.get().is_some(), "kept once read");
-    store.forget_reads();
-    assert!(store.vocabulary.get().is_none(), "forgotten");
-    assert_eq!(
-        store.vocabulary().unwrap(),
-        &read,
-        "read again as the data is"
-    );
-}
-
 fn sync(store: &mut SidedbStore<InMemoryRepository>) {
     for (name, report) in store.repo.sync_with(&SyncOptions::new().now()).unwrap() {
         report.unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1510,7 +1550,10 @@ fn the_store_holds_both_collections_of_its_database() {
         json!({"collection": "inbox", "format": 2, "key": "ATM"}),
         "the inbox's settings, the tasks' key and format"
     );
-    assert_eq!(here.settings().unwrap().collection(), Collection::Tasks);
+    assert_eq!(
+        held_settings(&here).unwrap().collection(),
+        Collection::Tasks
+    );
     sync(&mut here);
     sync(&mut there);
     assert_eq!(tasks_of(&there).unwrap().len(), 4, "every item");
