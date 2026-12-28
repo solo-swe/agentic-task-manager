@@ -90,11 +90,6 @@ pub trait Store {
     /// §6), or why it has none, in the store's words.
     fn replica(&self) -> ReplicaSupport<'_>;
 
-    /// The paths, from the project's root, of the files this store keeps its data in, in the working tree.
-    fn data_files(&self) -> Vec<String> {
-        Vec::new()
-    }
-
     /// Its writes from now on are by `author`, for a store that records who wrote each change in its history
     /// (ADR-017 §2). A store that doesn't keeps who did what in the data alone (`updated_by`), and ignores it.
     fn write_as(&mut self, _author: &Actor) {}
@@ -135,16 +130,6 @@ pub trait Store {
     /// # Errors
     /// When the store can't be watched (or polled).
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription>;
-
-    /// The tasks in the working copy at `folder`, as its task file has them (entries that aren't tasks, or have no
-    /// ID, left out).
-    fn copy_tasks(&self, folder: &str) -> Vec<Task>;
-
-    /// The working copy at `folder` as a store of its own, read tolerantly, for its tasks' derived values.
-    ///
-    /// # Errors
-    /// For a store without working copies, or a copy whose task folder fails its checks.
-    fn copy_store(&self, folder: &str) -> Result<crate::task_store::TaskStore>;
 }
 
 /// Where a store keeps one kind of record `T` (a task, a sprint, a release, a status, the project): each record read,

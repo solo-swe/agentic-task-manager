@@ -101,10 +101,7 @@ pub fn working_copies(project: &Project) -> Vec<WorkingCopy> {
 }
 
 fn copy_views(project: &Project, folder: &str) -> HashMap<TaskId, TaskView> {
-    let copy = project
-        .store()
-        .copy_store(folder)
-        .map(|store| project.on_store(store));
+    let copy = project.on_working_copy(folder);
     let views = copy.and_then(|copy| crate::query::page_of(&copy, &Filters::default(), &[]));
     views
         .into_iter()

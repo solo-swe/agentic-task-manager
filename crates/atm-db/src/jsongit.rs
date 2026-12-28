@@ -141,18 +141,6 @@ impl Store for JsonGitStore {
         None
     }
 
-    fn data_files(&self) -> Vec<String> {
-        [
-            atm_common::TASKS_FILE,
-            atm_common::ARCHIVE_FILE,
-            atm_common::inbox::INBOX_FILE,
-            atm_common::inbox::INBOX_ARCHIVE_FILE,
-        ]
-        .iter()
-        .map(|name| format!("{}/{name}", atm_common::TASK_DIR))
-        .collect()
-    }
-
     fn task_dao(&self) -> Result<impl crate::interface::Dao<Task, Id = atm_common::TaskId> + '_> {
         Ok(task_dao::JsonGitTaskDao::new(&self.files))
     }
@@ -254,8 +242,10 @@ impl Store for JsonGitStore {
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         crate::subscription::watch(&self.watched_folders(), on_change)
     }
+}
 
-    fn copy_tasks(&self, folder: &str) -> Vec<Task> {
+impl JsonGitStore {
+    pub(crate) fn working_copy_tasks(&self, folder: &str) -> Vec<Task> {
         let data = read_json(&std::path::Path::new(folder).join(self.files.relative_tasks()));
         data.as_ref()
             .and_then(|d| d.get("tasks"))
@@ -270,7 +260,7 @@ impl Store for JsonGitStore {
             .unwrap_or_default()
     }
 
-    fn copy_store(&self, folder: &str) -> Result<crate::task_store::TaskStore> {
+    pub(crate) fn working_copy_store(&self, folder: &str) -> Result<crate::task_store::TaskStore> {
         let paths = paths::paths_at(std::path::Path::new(folder), &self.files.paths.git)?;
         Ok(crate::task_store::TaskStore::JsonGit(Box::new(
             JsonGitStore::new(paths),

@@ -124,6 +124,14 @@ impl Project {
         copy
     }
 
+    /// The project as kept in the clone's working copy at `folder`, its own task data there.
+    ///
+    /// # Errors
+    /// For a store with one task list for every working copy (sidedb), or a copy whose task folder fails its checks.
+    pub fn on_working_copy(&self, folder: &str) -> Result<Self> {
+        Ok(self.on_store(self.parts.store.working_copy_store(folder)?))
+    }
+
     /// The atm it runs in.
     #[must_use]
     pub fn runtime(&self) -> &dyn ProjectRuntime {

@@ -991,10 +991,8 @@ fn its_doctor_report_carries_what_is_wrong_with_its_configuration_with_data_or_w
 }
 
 #[test]
-fn every_working_copy_has_the_same_tasks_and_branches_are_supported() {
+fn branches_are_supported_and_a_status_id_is_fixed() {
     let store = store_of(&document());
-    assert_eq!(store.copy_tasks("/elsewhere").len(), 3);
-    assert!(store.copy_store("/elsewhere").is_err());
     let can = store.capabilities();
     assert_eq!(can.task_branches, crate::TaskBranchSupport::Supported);
     assert!(

@@ -661,30 +661,6 @@ impl<R: Repository> Store for SidedbStore<R> {
         )?;
         feed::subscribe(db, syncer, start, on_change, "atm-sidedb-feed")
     }
-
-    fn copy_tasks(&self, _folder: &str) -> Vec<Task> {
-        use crate::interface::Dao;
-        let Ok(dao) = self.task_dao() else {
-            return Vec::new();
-        };
-        let every = crate::record_query::Query::new();
-        let mut tasks = Vec::new();
-        let mut after = None;
-        while let Ok(page) = dao.list(&every, after.as_ref()) {
-            tasks.extend(page.entries);
-            match page.next {
-                Some(next) => after = Some(next),
-                None => break,
-            }
-        }
-        tasks
-    }
-
-    fn copy_store(&self, folder: &str) -> Result<crate::task_store::TaskStore> {
-        Err(Error::failed(format!(
-            "{folder}: a project whose tasks are in sidedb has one task list for every working copy"
-        )))
-    }
 }
 
 #[cfg(test)]

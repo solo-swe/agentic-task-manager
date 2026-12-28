@@ -73,6 +73,53 @@ impl TaskStore {
             Self::Memory(store) => StoreVariant::Memory(store.release_dao()?),
         })
     }
+
+    /// The paths, from the project's root, of the files the store keeps its data in, in the working tree: the files
+    /// store's task files; none for a store that keeps no files there.
+    #[must_use]
+    pub fn data_files(&self) -> Vec<String> {
+        match self {
+            Self::JsonGit(_) => [
+                atm_common::TASKS_FILE,
+                atm_common::ARCHIVE_FILE,
+                atm_common::inbox::INBOX_FILE,
+                atm_common::inbox::INBOX_ARCHIVE_FILE,
+            ]
+            .iter()
+            .map(|name| format!("{}/{name}", atm_common::TASK_DIR))
+            .collect(),
+            Self::Sidedb(_) | Self::Memory(_) => Vec::new(),
+        }
+    }
+
+    /// The tasks the clone's working copy at `folder` holds: the task file there, for the files store (entries that
+    /// aren't tasks, or have no ID, left out); every task, for sidedb, which keeps one task list for every working
+    /// copy; none when they can't be read.
+    #[must_use]
+    pub fn working_copy_tasks(&self, folder: &str) -> Vec<Task> {
+        match self {
+            Self::JsonGit(store) => store.working_copy_tasks(folder),
+            Self::Sidedb(store) => store
+                .task_dao()
+                .and_then(|dao| crate::task_reads::every(&dao, &Query::new()))
+                .unwrap_or_default(),
+            Self::Memory(store) => store.working_copy_tasks(folder),
+        }
+    }
+
+    /// The clone's working copy at `folder` as a store of its own, read tolerantly, for its tasks' derived values.
+    ///
+    /// # Errors
+    /// For sidedb, which has no task data of a working copy's own, or a copy whose task folder fails its checks.
+    pub fn working_copy_store(&self, folder: &str) -> Result<Self> {
+        match self {
+            Self::JsonGit(store) => store.working_copy_store(folder),
+            Self::Sidedb(_) => Err(Error::failed(format!(
+                "{folder}: a project whose tasks are in sidedb has one task list for every working copy"
+            ))),
+            Self::Memory(store) => store.working_copy_store(folder),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

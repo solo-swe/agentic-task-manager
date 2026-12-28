@@ -327,7 +327,7 @@ fn left_over_source(
         .find(|key| {
             stores
                 .open_store(key, &config.clone().with(STORE_KEY, key))
-                .is_ok_and(|store| !present(root, store.store().data_files()).is_empty())
+                .is_ok_and(|store| !present(root, store.data_files()).is_empty())
         });
     let reviews = review_store_keys()
         .into_iter()
@@ -398,7 +398,7 @@ pub fn convert(
     let source_store =
         stores.open_store(crate::stores::store_key(&source.config), &source.config)?;
     let record = everything(&source_store, &source.config)?;
-    let source_files = source_store.store().data_files();
+    let source_files = source_store.data_files();
     drop((source_store, reading));
     let target_config = target.configured(&config);
     let carrying = phase("convert: the tasks carried");
@@ -426,11 +426,7 @@ pub fn convert(
     let _committing = phase("convert: old files removed and committed");
     let target_files = present(
         &root,
-        [
-            target_store.store().data_files(),
-            target_reviews.data_files(),
-        ]
-        .concat(),
+        [target_store.data_files(), target_reviews.data_files()].concat(),
     );
     let old_files: Vec<String> = [source_files, source_reviews.data_files()]
         .concat()

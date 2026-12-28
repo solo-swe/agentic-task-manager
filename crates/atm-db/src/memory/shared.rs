@@ -159,12 +159,14 @@ impl Store for MemoryStoreOpening {
     ) -> Option<Result<atm_common::revision_history::TaskRevisions>> {
         self.snapshot.task_history(id, limit)
     }
+}
 
-    fn copy_tasks(&self, folder: &str) -> Vec<Task> {
+impl MemoryStoreOpening {
+    pub(crate) fn working_copy_tasks(&self, folder: &str) -> Vec<Task> {
         self.snapshot.copy_tasks(folder)
     }
 
-    fn copy_store(&self, folder: &str) -> Result<TaskStore> {
+    pub(crate) fn working_copy_store(&self, folder: &str) -> Result<TaskStore> {
         self.snapshot
             .copy_at(folder)
             .map(|copy| SharedMemoryStore::new(copy.clone()).open())

@@ -29,6 +29,12 @@ impl<'a> StoreView<'a> {
         self.store.store()
     }
 
+    /// The store of the kind it is, for what only some kinds have (another working copy's task data).
+    #[must_use]
+    pub fn task_store(&self) -> &'a TaskStore {
+        self.store
+    }
+
     /// # Errors
     /// When the task data can't be opened.
     pub fn task_dao(&self) -> Result<impl Dao<Task, Id = TaskId> + 'a> {

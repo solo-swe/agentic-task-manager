@@ -159,24 +159,29 @@ fn its_folder_is_checked_again_as_on_opening_a_file_linked_since_refused() {
 #[test]
 fn another_working_copys_tasks_and_store_are_its_own() {
     let (_dir, store) = project_with(r#"{"tasks": [{"id": "T-1"}]}"#);
+    let store = crate::task_store::TaskStore::JsonGit(Box::new(store));
     let (other, _) = project_with(
         r#"{"tasks": [{"id": "T-7"}, {"name": "no ID"}, "not a task", {"id": "T-8"}]}"#,
     );
     let folder = other.path().to_str().expect("a folder");
     let ids: Vec<String> = store
-        .copy_tasks(folder)
+        .working_copy_tasks(folder)
         .iter()
         .filter_map(|t| t.id().map(ToString::to_string))
         .collect();
     assert_eq!(ids, ["T-7", "T-8"]);
-    let opened = store.copy_store(folder).expect("its store");
+    let opened = store.working_copy_store(folder).expect("its store");
     assert!(working_task_of(&opened, &tid("T-7")).unwrap().is_some());
     assert!(working_task_of(&opened, &tid("T-1")).unwrap().is_none());
     let empty = TestDir::new();
     let nowhere = empty.path().to_str().expect("a folder");
-    assert_eq!(store.copy_tasks(nowhere).len(), 0, "no task file");
+    assert_eq!(store.working_copy_tasks(nowhere).len(), 0, "no task file");
     std::fs::write(other.path().join(TASK_DIR).join("tasks.json"), "{}").unwrap();
-    assert_eq!(store.copy_tasks(folder).len(), 0, "no list of tasks");
+    assert_eq!(
+        store.working_copy_tasks(folder).len(),
+        0,
+        "no list of tasks"
+    );
 }
 
 #[test]

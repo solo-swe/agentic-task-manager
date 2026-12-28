@@ -647,11 +647,17 @@ mod tests {
                 {"path": "/wt/b", "branch": null, "main": false},
             ])
         );
-        let main = opened(held);
-        assert_eq!(main.copy_tasks("/repo"), [task(json!({"id": "T-1"}))]);
-        assert_eq!(main.copy_tasks("/wt/a"), [task(json!({"id": "T-2"}))]);
-        assert_eq!(main.copy_tasks("/elsewhere"), Vec::<Task>::new());
-        let a = main.copy_store("/wt/a").unwrap();
+        let main = SharedMemoryStore::new(held).open();
+        assert_eq!(
+            main.working_copy_tasks("/repo"),
+            [task(json!({"id": "T-1"}))]
+        );
+        assert_eq!(
+            main.working_copy_tasks("/wt/a"),
+            [task(json!({"id": "T-2"}))]
+        );
+        assert_eq!(main.working_copy_tasks("/elsewhere"), Vec::<Task>::new());
+        let a = main.working_copy_store("/wt/a").unwrap();
         let t2 = atm_common::TaskId::parse("T-2").unwrap();
         assert!(
             crate::test_support::working_task_of(&a, &t2)
@@ -659,7 +665,10 @@ mod tests {
                 .is_some()
         );
         assert_eq!(
-            main.copy_store("/elsewhere").err().unwrap().to_string(),
+            main.working_copy_store("/elsewhere")
+                .err()
+                .unwrap()
+                .to_string(),
             "no working copy in /elsewhere"
         );
     }

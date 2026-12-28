@@ -98,6 +98,26 @@ fn each_call_is_passed_to_its_arm() {
 }
 
 #[test]
+fn the_files_store_keeps_its_task_files_in_the_working_tree_and_memory_none() {
+    let dir = atm_common::test_dir::TestDir::new();
+    std::fs::create_dir(dir.path().join(atm_common::TASK_DIR)).unwrap();
+    let paths =
+        crate::jsongit::paths::paths_at(dir.path(), &crate::test_support::outside_git()).unwrap();
+    let files = super::TaskStore::JsonGit(Box::new(crate::JsonGitStore::new(paths)));
+    assert_eq!(
+        files.data_files(),
+        [
+            ".agentic-task-manager/tasks.json",
+            ".agentic-task-manager/tasks-archive.json",
+            ".agentic-task-manager/inbox.json",
+            ".agentic-task-manager/inbox-archive.json",
+        ]
+    );
+    let memory = crate::SharedMemoryStore::new(crate::MemoryStore::without_data()).open();
+    assert_eq!(memory.data_files(), Vec::<String>::new());
+}
+
+#[test]
 fn a_list_goes_on_from_its_own_arms_position_and_refuses_another_arms() {
     let wrap = [StoreVariant::JsonGit(1), StoreVariant::Memory(1)];
     for (dao, own) in arms().iter().zip(&wrap) {

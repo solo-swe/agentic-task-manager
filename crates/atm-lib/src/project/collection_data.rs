@@ -321,7 +321,7 @@ impl<'a> CollectionData<'a> {
     /// The collection's tasks in the working copy at `folder`, as its task data there holds them.
     #[must_use]
     pub fn copy_tasks(&self, folder: &str) -> Vec<Task> {
-        self.own(self.store().copy_tasks(folder))
+        self.own(self.view.task_store().working_copy_tasks(folder))
     }
 
     /// The collection's archived tasks.
