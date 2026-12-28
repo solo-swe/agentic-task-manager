@@ -48,24 +48,27 @@ which is most of atm-lib. The scope's diffing becomes the plan's maker.
 **The alternative** is rules calling the DAOs themselves. That is simpler in principle, but every rule would then
 read and write through a store, and lose the pure `ChangeData` it is unit-tested on today. I recommend the plan.
 
-### 2. The grouping scope: a bracket, not a handle
+### 2. The batch: a bracket, not a handle
+
+A batch is the writes of one command, sent together, in the plan's order: not records grouped by a field, and not a
+transaction.
 
 ```rust
 impl TaskStore {
-    /// `work`'s writes, grouped as this store writes best: the files store writes each file once at the end, sidedb
-    /// in one `Database::batch`, the memory store under its lock. No all-or-nothing promise: a write that fails
-    /// leaves the ones before it written.
-    pub fn grouped<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T>) -> Result<T>;
+    /// `work`'s writes, sent as one batch the way this store writes best: the files store writes each file once at
+    /// the end, sidedb in one `Database::batch`, the memory store under its lock. No all-or-nothing promise: a write
+    /// that fails leaves the ones before it written.
+    pub fn batch<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T>) -> Result<T>;
 }
 ```
 
 Inside `work`, the DAOs are taken as anywhere else (`store.task_dao()?.update(&task)?`). The files store's
-`TaskFiles` holds its writes while a group is open and writes the files when it closes. On `TaskStore` (the enum of
+`TaskFiles` holds its writes while a batch is open and writes the files when it closes. On `TaskStore` (the enum of
 known stores) rather than on `Store`, because the DAOs are generic (`impl Dao`) and need the concrete store.
 
-**The alternative** is a scope object handing out its own DAOs (`store.group(|tx| tx.task_dao().update(..))`). It
-makes "inside a group" visible in the types, but every store would need a second set of DAOs, or DAOs that know
-whether a group is open. I recommend the bracket.
+**The alternative** is a batch object handing out its own DAOs (`store.batch(|b| b.task_dao().update(..))`). It
+makes "inside a batch" visible in the types, but every store would need a second set of DAOs, or DAOs that know
+whether a batch is open. I recommend the bracket.
 
 ### 3. The author: given when the store is opened
 
@@ -74,7 +77,7 @@ whether a group is open. I recommend the bracket.
 (`Database::with_author`). A project that changes actor opens its store again. That's cheap: nothing is read until
 asked for.
 
-**The alternative** is an author argument on each group. A project's actor never changes within a command, so I
+**The alternative** is an author argument on each batch. A project's actor never changes within a command, so I
 recommend opening with it.
 
 ### 4. The order of writes, and what a rerun does
@@ -96,7 +99,7 @@ what is stored, so the writes that went through aren't repeated. The cases to ch
 - **Archiving:** on the files store, a move between collections, in one file write per file, as today. sidedb keeps
   no archive.
 - **Settings with tasks** (a status's ID changed, which rewrites the tasks holding it): only the files store allows
-  it, and its group writes one file, so nothing is seen halfway. sidedb keeps a status's ID fixed
+  it, and its batch writes one file, so nothing is seen halfway. sidedb keeps a status's ID fixed
   (`StatusIdSupport::Fixed`), so a rename there is its label, the project alone.
 
 ### 5. atm's file lock on sidedb
@@ -109,7 +112,7 @@ So the lock can go. That is the sidedb store's own decision; the Store promises 
 ## Questions for Hakan
 
 1. The plan applied through the DAOs (§1), or rules calling the DAOs themselves?
-2. The bracket on `TaskStore` (§2), or a scope object with its own DAOs?
-3. The author given at open (§3), or per group?
+2. The batch as a bracket on `TaskStore` (§2), or a batch object with its own DAOs?
+3. The author given at open (§3), or per batch?
 4. The order of writes (§4)?
 5. sidedb drops atm's file lock (§5)?
