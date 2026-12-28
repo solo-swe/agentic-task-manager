@@ -26,7 +26,7 @@ use atm_common::PathText;
 use atm_common::{Error, FileStamp, ProjectConfig, ProjectRecord, Result, Revision, Task};
 use serde_json::Value;
 
-use crate::git::{Git, checked_out_branch};
+use crate::git::Git;
 use crate::interface::{Problems, StorageReport, Store, StoredSize};
 use crate::stamp::{CopyStamp, StoreStamp};
 use crate::subscription::{OnChange, Subscription};
@@ -182,10 +182,6 @@ impl Store for JsonGitStore {
         task_files::merged_archive(&self.files.paths)
     }
 
-    fn working_copy(&self) -> Option<&std::path::Path> {
-        Some(&self.files.paths.root)
-    }
-
     fn stored_size(&self) -> StoredSize {
         StoredSize {
             working: atm_common::ByteCount::of_file(&self.files.paths.tasks),
@@ -227,10 +223,6 @@ impl Store for JsonGitStore {
             );
         }
         Ok(problems)
-    }
-
-    fn branch(&self) -> Option<atm_common::BranchName> {
-        checked_out_branch(&self.files.paths.root)
     }
 
     fn stamp(&self) -> StoreStamp {

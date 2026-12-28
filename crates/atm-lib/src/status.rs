@@ -3,7 +3,6 @@ use atm_common::coordination::WaitingEntry;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::{
     ByteCount, Claim, Kind, Result, SprintId, StatusId, Task, TaskId, TypeId, Vocabulary,
-    WorktreePath,
 };
 
 use crate::loop_rules::{Selection, next_task};
@@ -182,9 +181,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         .map(|b| b.id.clone())
         .chain(in_review.iter().map(|r| r.id.clone()))
         .collect();
-    let here = store
-        .working_copy()
-        .and_then(|folder| WorktreePath::of(folder).ok());
+    let here = project.here().worktree;
     for (_, r) in claims.waiting_entries() {
         if r == WaitingEntry::default() {
             continue;

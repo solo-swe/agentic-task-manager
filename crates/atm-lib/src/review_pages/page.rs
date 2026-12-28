@@ -358,7 +358,7 @@ pub fn unsaved_live_page(project: &Project, base: Option<&str>) -> Result<Review
         delivery: DecisionDelivery::of(project),
         summary: live.data.summary.as_str().to_owned(),
         review: reviews::served_header(&ReviewModel::Live(live)),
-        branch: project.store().branch(),
+        branch: project.here().branch,
         rounds: Vec::new(),
         chains,
         drafts,

@@ -223,8 +223,23 @@ impl Project {
             .unwrap_or_else(|| Actor::User("someone".into()))
     }
 
-    /// Its store, whatever the collection: for what is the same in every collection (its stamp, its working copy, its
-    /// sync). What a collection holds is read through [`Project::data`].
+    /// The working copy it runs in and the branch checked out there, as its local record says: neither outside a
+    /// working copy.
+    #[must_use]
+    pub fn here(&self) -> atm_db::working::WorkLocation {
+        self.parts.local.here()
+    }
+
+    /// The folder of the working copy it runs in; none outside one.
+    #[must_use]
+    pub fn working_copy(&self) -> Option<PathBuf> {
+        self.here()
+            .worktree
+            .map(|worktree| PathBuf::from(worktree.as_str()))
+    }
+
+    /// Its store, whatever the collection: for what is the same in every collection (its stamp, its sync). What a
+    /// collection holds is read through [`Project::data`].
     #[must_use]
     pub fn store(&self) -> &dyn Store {
         self.parts.store.store()

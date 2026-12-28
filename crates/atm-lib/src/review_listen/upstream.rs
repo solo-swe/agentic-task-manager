@@ -27,7 +27,7 @@ impl SharedBranch {
         }
         Some(Self::on(
             project.vcs().filter(|v| v.in_repository())?,
-            project.store().branch()?,
+            project.here().branch?,
         ))
     }
 

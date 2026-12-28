@@ -160,7 +160,7 @@ fn git_summary(project: &Project, tasks: &[&Task]) -> GitLine {
         }
     }
     GitLine {
-        branch: project.store().branch(),
+        branch: project.here().branch,
         pr: prs.into_iter().max_by_key(|p| p.number),
     }
 }
@@ -594,10 +594,7 @@ pub fn project_summary_of(project: &Project, digest: &TaskDigest) -> Result<Proj
         label: &label,
         review: &review,
     };
-    let here = data
-        .store()
-        .working_copy()
-        .and_then(|folder| atm_common::WorktreePath::of(folder).ok());
+    let here = project.here().worktree;
     let live_claims = claims.live(current);
     let order = loop_order(
         vocab,

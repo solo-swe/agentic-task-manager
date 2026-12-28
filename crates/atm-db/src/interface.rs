@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::num::NonZeroU32;
-use std::path::Path;
 
 use atm_common::clash::{ClashId, ClashValue, FieldClash};
 use atm_common::revision_history::TaskRevisions;
@@ -14,7 +13,6 @@ use crate::change_set::ChangeSet;
 use crate::record_query::{ChangeBatch, Field, FieldCounts, Page, Query};
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
-use crate::working::WorkLocation;
 
 /// A project's task data, as atm-lib reads it. One store is one snapshot: the data is read once, on first use.
 pub trait Store {
@@ -51,20 +49,6 @@ pub trait Store {
     /// When the archive exists but can't be read.
     fn archive_record(&self) -> Result<ProjectRecord>;
 
-    /// The folder the project's files are in (its working copy), when the store has one.
-    fn working_copy(&self) -> Option<&Path>;
-
-    /// Where a change runs: its working copy and the branch checked out there, as a change's [`ChangeData::here`]
-    /// says.
-    fn here(&self) -> WorkLocation {
-        WorkLocation {
-            worktree: self
-                .working_copy()
-                .and_then(|root| atm_common::WorktreePath::of(root).ok()),
-            branch: self.branch(),
-        }
-    }
-
     /// How much room the task data takes where this store keeps it: what the archive hint weighs and the reports
     /// show. Each store measures its own storage; one that keeps nothing measurable answers none.
     fn stored_size(&self) -> StoredSize;
@@ -97,11 +81,6 @@ pub trait Store {
     /// When the task data can't be read.
     fn problems(&self) -> Result<Problems> {
         Ok(Problems::default())
-    }
-
-    /// The branch checked out in the working copy (a detached `HEAD`'s short SHA), for a store that has one.
-    fn branch(&self) -> Option<atm_common::BranchName> {
-        None
     }
 
     /// What it can do: task branches, an archive, statuses' IDs changed.

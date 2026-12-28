@@ -528,10 +528,6 @@ impl<R: Repository> Store for SidedbStore<R> {
         Ok(ProjectRecord::new())
     }
 
-    fn working_copy(&self) -> Option<&std::path::Path> {
-        self.root.as_deref()
-    }
-
     fn stored_size(&self) -> StoredSize {
         StoredSize::default()
     }
@@ -584,12 +580,6 @@ impl<R: Repository> Store for SidedbStore<R> {
         Self::write_first(&db, record)?;
         self.db = OnceCell::from(Some(db));
         Ok(())
-    }
-
-    fn branch(&self) -> Option<atm_common::BranchName> {
-        self.root
-            .as_deref()
-            .and_then(crate::git::checked_out_branch)
     }
 
     fn write_as(&mut self, author: &atm_common::Actor) {

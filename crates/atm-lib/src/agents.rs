@@ -281,7 +281,7 @@ impl specta::Type for SkillFolder {
 /// The project's folder, for `--project`: its working copy (where its task folder is).
 #[must_use]
 pub fn project_folder(project: &Project) -> Option<PathBuf> {
-    project.store().working_copy().map(Path::to_path_buf)
+    project.working_copy()
 }
 
 /// The IDs `--harness` takes: each skill folder's, then each harness's that isn't one already, with their names.

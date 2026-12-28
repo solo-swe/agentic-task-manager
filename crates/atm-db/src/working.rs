@@ -5,7 +5,7 @@ use atm_common::{
 };
 
 /// Where a change runs: its working copy and the branch checked out there.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkLocation {
     /// The working copy's folder, for a store that has them.
     pub worktree: Option<WorktreePath>,

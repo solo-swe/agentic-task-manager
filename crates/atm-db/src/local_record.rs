@@ -2,7 +2,7 @@ use atm_common::{CoordinationRecord, MalformedValue, Result, Revision};
 
 use crate::jsongit::lock::Lock;
 use crate::subscription::{OnChange, Subscription};
-use crate::working::WorkingCopy;
+use crate::working::{WorkLocation, WorkingCopy};
 
 /// Where a project keeps what stays on the machine: `claims.json` in the clone's git folder (`json-git`), or memory
 /// (tests).
@@ -19,6 +19,10 @@ pub trait LocalRecord: Send + Sync {
 
     /// The clone's working copies, main first; none where there are none.
     fn working_copies(&self) -> Vec<WorkingCopy>;
+
+    /// The working copy this atm runs in and the branch checked out there (a detached `HEAD`'s short SHA): what a
+    /// change records its claims and completions at. Neither, outside a working copy.
+    fn here(&self) -> WorkLocation;
 
     /// The revision the record is at, for the REST API's `ETag`s; none while there is none.
     fn revision(&self) -> Option<Revision>;

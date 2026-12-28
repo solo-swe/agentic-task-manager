@@ -8,7 +8,7 @@ use atm_db::working::ChangeData;
 use crate::project::Project;
 
 fn root_of(project: &Project) -> Option<PathBuf> {
-    project.store().working_copy().map(Path::to_path_buf)
+    project.working_copy()
 }
 
 /// `atm project logo`: the logo the project has (set or found), and the path `meta.logo` names, if it names one.

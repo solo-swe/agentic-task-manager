@@ -1,5 +1,5 @@
 use atm_common::coordination::WaitingEntry;
-use atm_common::{Error, Kind, Result, TaskId, WorktreePath};
+use atm_common::{Error, Kind, Result, TaskId};
 
 use crate::project::Project;
 use crate::state::Command;
@@ -30,10 +30,7 @@ pub fn todo_command(project: &Project, task_id: &TaskId, failing: bool) -> Resul
         let record = store
             .waiting(task_id)
             .filter(|r| *r != WaitingEntry::default());
-        let here = project
-            .store()
-            .working_copy()
-            .and_then(|folder| WorktreePath::of(folder).ok());
+        let here = project.here().worktree;
         if store.claim(task_id).is_some() {
             kind = Some(Kind::Active);
         } else if let Some(record) = record.filter(|r| r.worktree() != here.as_ref()) {

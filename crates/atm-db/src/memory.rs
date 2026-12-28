@@ -335,14 +335,9 @@ impl MemoryStore {
 }
 
 impl MemoryStore {
-    fn working_copy(&self) -> Option<&std::path::Path> {
-        self.here
-            .worktree
-            .as_ref()
-            .map(|here| std::path::Path::new(here.as_str()))
-    }
-
-    fn here(&self) -> WorkLocation {
+    /// The working copy and branch [`Self::with_here`] gave it: what the memory scheme's local record says it runs in.
+    #[must_use]
+    pub fn here(&self) -> WorkLocation {
         self.here.clone()
     }
 
@@ -577,31 +572,20 @@ mod tests {
     }
 
     #[test]
-    fn a_change_is_made_in_the_working_copy_the_store_was_given() {
-        let here = |store: MemoryStore| {
-            let mut store = opened(store);
-            let mut seen = None;
-            change(&mut store, &mut |work| {
-                seen = Some(work.here().clone());
-                Ok(())
-            })
-            .unwrap();
-            seen.unwrap()
-        };
+    fn a_store_is_in_the_working_copy_it_was_given_or_none() {
         let none = || MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
+        assert_eq!(none().here(), WorkLocation::default());
         assert_eq!(
-            here(none()),
-            WorkLocation {
-                worktree: None,
-                branch: None
-            }
-        );
-        assert_eq!(
-            here(none().with_here("/wt/agent-2", "agent-2")),
+            none().with_here("/wt/agent-2", "agent-2").here(),
             WorkLocation {
                 worktree: Some(atm_common::WorktreePath::parse("/wt/agent-2").unwrap()),
                 branch: Some(atm_common::BranchName::parse("agent-2").unwrap())
             }
+        );
+        assert_eq!(
+            none().with_here("/wt/main", "-bad").here().branch,
+            None,
+            "a branch that isn't one is none"
         );
     }
 

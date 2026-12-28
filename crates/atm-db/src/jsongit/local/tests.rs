@@ -25,6 +25,32 @@ fn a_record_not_there_reads_empty_at_no_revision() {
 }
 
 #[test]
+fn it_runs_in_its_folder_on_the_branch_checked_out_there() {
+    let dir = TestDir::new();
+    let local = JsonGitLocalRecord::new(task_folder(&dir));
+    let here = local.here();
+    assert_eq!(
+        here.worktree.map(|w| w.to_string()),
+        Some(
+            atm_common::WorktreePath::of(dir.path())
+                .unwrap()
+                .to_string()
+        )
+    );
+    assert_eq!(here.branch, None, "outside git");
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::write(
+        dir.path().join(".git").join("HEAD"),
+        "ref: refs/heads/dev\n",
+    )
+    .unwrap();
+    assert_eq!(
+        local.here().branch.map(|b| b.to_string()),
+        Some("dev".to_owned())
+    );
+}
+
+#[test]
 fn a_held_record_is_written_only_when_it_changed() {
     let dir = TestDir::new();
     let paths = task_folder(&dir);

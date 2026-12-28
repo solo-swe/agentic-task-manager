@@ -211,7 +211,7 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     let runtime = project.runtime();
     let (mut found, mut warnings) = check_data(
         (&record, &storage.malformed),
-        store.working_copy(),
+        project.working_copy().as_deref(),
         files,
         &archived,
         &|other| crate::foreign::status(runtime, other),

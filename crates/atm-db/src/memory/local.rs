@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 use super::{Listeners, lock};
 use crate::local_record::{LocalChange, LocalRecord};
 use crate::subscription::{OnChange, Subscription};
-use crate::working::WorkingCopy;
+use crate::working::{WorkLocation, WorkingCopy};
 
 /// A local record held in memory: the record, the clone's working copies, and how many times it was written (its
 /// revision).
@@ -17,6 +17,7 @@ pub struct MemoryLocalRecord(Arc<Mutex<LocalState>>);
 struct LocalState {
     record: CoordinationRecord,
     copies: Vec<WorkingCopy>,
+    here: WorkLocation,
     writes: u64,
     listeners: Listeners,
 }
@@ -26,6 +27,13 @@ impl MemoryLocalRecord {
     #[must_use]
     pub fn with_copies(self, copies: Vec<WorkingCopy>) -> Self {
         lock(&self.0).copies = copies;
+        self
+    }
+
+    /// The same record, run in this working copy, on this branch (a memory store's, [`crate::MemoryStore::here`]).
+    #[must_use]
+    pub fn at(self, here: WorkLocation) -> Self {
+        lock(&self.0).here = here;
         self
     }
 
@@ -46,6 +54,10 @@ impl LocalRecord for MemoryLocalRecord {
 
     fn working_copies(&self) -> Vec<WorkingCopy> {
         lock(&self.0).copies.clone()
+    }
+
+    fn here(&self) -> WorkLocation {
+        lock(&self.0).here.clone()
     }
 
     fn revision(&self) -> Option<Revision> {

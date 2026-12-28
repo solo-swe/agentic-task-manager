@@ -31,7 +31,9 @@ impl MemoryProject {
     #[must_use]
     pub fn new(tasks: MemoryStore) -> Self {
         Self {
-            local: MemoryLocalRecord::default().with_copies(tasks.working_copies()),
+            local: MemoryLocalRecord::default()
+                .with_copies(tasks.working_copies())
+                .at(tasks.here()),
             tasks: SharedMemoryStore::new(tasks.holding_inbox()),
             reviews: Arc::new(OnceLock::new()),
             vcs: None,

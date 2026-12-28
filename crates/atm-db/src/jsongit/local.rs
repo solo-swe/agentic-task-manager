@@ -9,7 +9,7 @@ use super::paths::Paths;
 use super::worktrees::worktrees;
 use crate::local_record::{LocalChange, LocalRecord};
 use crate::subscription::{OnChange, Subscription};
-use crate::working::WorkingCopy;
+use crate::working::{WorkLocation, WorkingCopy};
 
 /// The local record of the project whose task folder `paths` are.
 #[derive(Debug, Clone)]
@@ -51,6 +51,13 @@ impl LocalRecord for JsonGitLocalRecord {
 
     fn working_copies(&self) -> Vec<WorkingCopy> {
         worktrees(&self.paths.root)
+    }
+
+    fn here(&self) -> WorkLocation {
+        WorkLocation {
+            worktree: atm_common::WorktreePath::of(&self.paths.root).ok(),
+            branch: crate::git::checked_out_branch(&self.paths.root),
+        }
     }
 
     fn revision(&self) -> Option<Revision> {

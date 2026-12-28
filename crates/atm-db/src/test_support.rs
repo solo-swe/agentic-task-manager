@@ -130,7 +130,7 @@ pub(crate) fn change<S: Store>(
     let held = archive.clone();
     let mut work = ChangeData::new(
         record.clone(),
-        store.here(),
+        crate::working::WorkLocation::default(),
         atm_common::ByteCount::default(),
         Box::new(move || Ok(held.clone())),
     );

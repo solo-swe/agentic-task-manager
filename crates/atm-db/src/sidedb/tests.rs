@@ -1002,8 +1002,6 @@ fn every_working_copy_has_the_same_tasks_and_branches_are_supported() {
         "{can:?}"
     );
     assert_eq!(store.stored_size(), StoredSize::default());
-    assert!(store.working_copy().is_none());
-    assert!(store.branch().is_none());
 }
 
 #[test]

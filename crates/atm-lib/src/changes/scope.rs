@@ -105,7 +105,7 @@ impl TaskScope {
         Ok(Self {
             archive: store.archive_record()?.with_tasks(archived),
             record: data.working_record(&project.settings()?, tasks)?,
-            here: store.here(),
+            here: project.here(),
             size: store.stored_size().working,
             whole: false,
         })
@@ -154,7 +154,7 @@ impl TaskScope {
         Ok(Some(Self {
             archive: ProjectRecord::new(),
             record: data.working_record(&project.settings()?, tasks)?,
-            here: store.here(),
+            here: project.here(),
             size: store.stored_size().working,
             whole: false,
         }))
@@ -170,7 +170,7 @@ impl TaskScope {
         Ok(Self {
             archive: store.archive_record()?.with_tasks(data.archived_tasks()?),
             record: data.working_record(&project.settings()?, data.tasks(&Query::new())?)?,
-            here: store.here(),
+            here: project.here(),
             size: store.stored_size().working,
             whole: true,
         })

@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use atm_common::clash::{ClashId, ClashValue, FieldClash};
@@ -102,14 +101,6 @@ impl Store for MemoryStoreOpening {
             atm_common::Project::default(),
             self.snapshot.archive.clone(),
         ))
-    }
-
-    fn working_copy(&self) -> Option<&Path> {
-        self.snapshot.working_copy()
-    }
-
-    fn here(&self) -> crate::working::WorkLocation {
-        self.snapshot.here()
     }
 
     fn capabilities(&self) -> crate::StoreCapabilities {

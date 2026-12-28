@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::MemoryLocalRecord;
 use crate::local_record::LocalRecord;
-use crate::working::WorkingCopy;
+use crate::working::{WorkLocation, WorkingCopy};
 
 #[test]
 fn a_record_is_seeded_with_claims_and_working_copies() {
@@ -23,6 +23,12 @@ fn a_record_is_seeded_with_claims_and_working_copies() {
                 .unwrap(),
         );
     assert_eq!(local.working_copies(), copies);
+    assert_eq!(local.here(), WorkLocation::default(), "in no working copy");
+    let here = WorkLocation {
+        worktree: atm_common::WorktreePath::parse("/wt/main").ok(),
+        branch: atm_common::BranchName::parse("main").ok(),
+    };
+    assert_eq!(local.clone().at(here.clone()).here(), here);
     assert!(local.read().claim(&TaskId::parse("T-1").unwrap()).is_some());
     let odd = MemoryLocalRecord::default().with_claims(json!({"claims": 1}).as_object().unwrap());
     assert_eq!(json!(odd.read()), json!(CoordinationRecord::default()));
