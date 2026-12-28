@@ -497,39 +497,6 @@ mod tests {
     }
 
     #[test]
-    fn a_task_is_named_by_every_link_found_by_its_number_and_read_by_its_id() {
-        let tasks = vec![
-            task(json!({"id": "T-1", "number": 1})),
-            task(json!({"id": "T-2", "number": 2, "dependencies": ["T-1"]})),
-            task(json!({"id": "T-3", "number": 3, "related": ["T-1"]})),
-            task(json!({"id": "T-4", "number": 4, "duplicate_of": "T-1"})),
-            task(json!({"id": "T-5", "number": 5, "from": ["T-1", "IN-2"]})),
-            task(json!({"id": "T-6", "number": 2, "from": ["IN-1"]})),
-        ];
-        let ids = |found: Result<Vec<Task>>| -> Vec<String> {
-            found
-                .unwrap()
-                .iter()
-                .filter_map(|t| t.id().map(ToString::to_string))
-                .collect()
-        };
-        let id = |s: &str| TaskId::parse(s).unwrap();
-        let store = opened(MemoryStore::new(tasks.clone(), Vec::new(), &Map::new()).unwrap());
-        assert_eq!(
-            ids(store.tasks_naming(&[id("T-1")])),
-            ["T-2", "T-3", "T-4", "T-5"]
-        );
-        assert_eq!(ids(store.tasks_numbered(2)), ["T-2", "T-6"]);
-        assert_eq!(ids(store.tasks_numbered(9)), Vec::<String>::new());
-        assert_eq!(
-            ids(store.read_tasks(&[id("T-4"), id("T-2"), id("T-9")])),
-            ["T-2", "T-4"],
-            "those it holds, in its order"
-        );
-        assert_eq!(ids(store.highest_numbered()), ["T-5"]);
-    }
-
-    #[test]
     fn a_memory_store_has_no_stored_size() {
         let store = opened(
             MemoryStore::new(vec![task(json!({"id": "T-2"}))], Vec::new(), &Map::new()).unwrap(),
@@ -694,7 +661,7 @@ mod tests {
         let a = main.copy_store("/wt/a").unwrap();
         let t2 = atm_common::TaskId::parse("T-2").unwrap();
         assert!(
-            crate::test_support::working_task(a.store(), &t2)
+            crate::test_support::working_task_of(&a, &t2)
                 .unwrap()
                 .is_some()
         );

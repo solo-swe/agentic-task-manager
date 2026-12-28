@@ -6,7 +6,9 @@ use serde_json::json;
 use super::{JsonGitStore, paths};
 use crate::Store;
 use crate::interface::Problems;
-use crate::test_support::{change, outside_git, tasks_of, working_task};
+use crate::test_support::{
+    archived_of, archived_task_of, change, outside_git, tasks_of, working_task, working_task_of,
+};
 use atm_common::test_dir::TestDir;
 
 fn tid(id: &str) -> atm_common::TaskId {
@@ -61,7 +63,7 @@ fn the_store_reads_tasks_and_the_archive_on_first_use() {
     assert_eq!(tasks_of(&store).unwrap().len(), 1);
     assert!(working_task(&store, &tid("T-2")).unwrap().is_some());
     assert!(working_task(&store, &tid("T-1")).unwrap().is_none());
-    assert!(store.get_archived_task(&tid("T-1")).unwrap().is_some());
+    assert!(archived_task_of(&store, &tid("T-1")).unwrap().is_some());
     assert_eq!(store.vocabulary().unwrap().default_priority, "P2");
     assert_eq!(store.paths().tasks, folder.join("tasks.json"));
 }
@@ -71,7 +73,7 @@ fn what_it_read_is_kept_until_it_forgets_it_then_the_files_are_read_again() {
     let (dir, mut store) = project_with(r#"{"tasks": [{"id": "T-1"}]}"#);
     let folder = dir.path().join(TASK_DIR);
     assert_eq!(tasks_of(&store).unwrap().len(), 1);
-    assert_eq!(store.list_archived().unwrap().len(), 0);
+    assert_eq!(archived_of(&store).unwrap().len(), 0);
     std::fs::write(
         folder.join("tasks.json"),
         r#"{"tasks": [{"id": "T-1"}, {"id": "T-2"}]}"#,
@@ -87,13 +89,13 @@ fn what_it_read_is_kept_until_it_forgets_it_then_the_files_are_read_again() {
         "kept: written behind it"
     );
     assert_eq!(
-        store.list_archived().unwrap().len(),
+        archived_of(&store).unwrap().len(),
         0,
         "the archive kept too"
     );
     store.forget_reads();
     assert!(working_task(&store, &tid("T-2")).unwrap().is_some());
-    assert_eq!(store.list_archived().unwrap().len(), 1);
+    assert_eq!(archived_of(&store).unwrap().len(), 1);
 }
 
 #[test]
@@ -160,8 +162,8 @@ fn another_working_copys_tasks_and_store_are_its_own() {
         .collect();
     assert_eq!(ids, ["T-7", "T-8"]);
     let opened = store.copy_store(folder).expect("its store");
-    assert!(working_task(opened.store(), &tid("T-7")).unwrap().is_some());
-    assert!(working_task(opened.store(), &tid("T-1")).unwrap().is_none());
+    assert!(working_task_of(&opened, &tid("T-7")).unwrap().is_some());
+    assert!(working_task_of(&opened, &tid("T-1")).unwrap().is_none());
     let empty = TestDir::new();
     let nowhere = empty.path().to_str().expect("a folder");
     assert_eq!(store.copy_tasks(nowhere).len(), 0, "no task file");
@@ -463,7 +465,7 @@ fn a_task_moves_into_the_archive_and_back() {
     })
     .unwrap();
     assert!(working_task(&store, &tid("T-1")).unwrap().is_none());
-    assert!(store.get_archived_task(&tid("T-1")).unwrap().is_some());
+    assert!(archived_task_of(&store, &tid("T-1")).unwrap().is_some());
     change(&mut store, &mut |work| {
         let back = std::mem::take(work.archive()?.tasks_mut());
         work.tasks().extend(back);
@@ -471,7 +473,7 @@ fn a_task_moves_into_the_archive_and_back() {
     })
     .unwrap();
     assert!(working_task(&store, &tid("T-1")).unwrap().is_some());
-    assert!(store.get_archived_task(&tid("T-1")).unwrap().is_none());
+    assert!(archived_task_of(&store, &tid("T-1")).unwrap().is_none());
 }
 
 #[test]
@@ -504,7 +506,7 @@ fn a_change_set_moves_a_task_into_the_archive_with_its_settings_and_back() {
         })
         .unwrap();
     assert!(working_task(&store, &tid("T-1")).unwrap().is_some());
-    assert!(store.get_archived_task(&tid("T-1")).unwrap().is_none());
+    assert!(archived_task_of(&store, &tid("T-1")).unwrap().is_none());
 }
 
 const TASKS_WITH_KEY: &str = r#"{"meta": {"format": 2, "key": "ATM"}, "tasks": []}"#;
@@ -605,7 +607,7 @@ fn the_inbox_items_are_archived_in_their_own_archive() {
         json!({"tasks": [{"id": ARCHIVED, "number": 7, "status": "injected"}]}).to_string(),
     )
     .unwrap();
-    let archived = store.list_archived().unwrap();
+    let archived = archived_of(&store).unwrap();
     assert_eq!(archived.len(), 1);
     assert_eq!(archived[0].collection(), atm_common::Collection::Inbox);
     let mut archive_it = |work: &mut crate::working::ChangeData| {

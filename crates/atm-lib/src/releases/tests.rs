@@ -125,7 +125,7 @@ fn a_release_from_pull_requests_takes_their_tasks_in_both_files() {
     assert_eq!(doc["tasks"][1]["release"], json!("1.0"));
     assert!(doc["tasks"][2].get("release").is_none());
     assert_eq!(
-        p.store().list_archived().unwrap()[0]
+        p.data().archived_tasks().unwrap()[0]
             .release()
             .map(ReleaseId::as_str),
         Some("1.0")
@@ -276,7 +276,7 @@ fn renaming_a_release_renames_it_on_its_tasks_and_sprints() {
     assert_eq!(doc["tasks"][0]["updated_at"], json!("2020-01-01T00:00:00Z"));
     assert_eq!(doc["meta"]["sprints"][0]["release"], json!("1.1"));
     assert_eq!(
-        p.store().list_archived().unwrap()[0]
+        p.data().archived_tasks().unwrap()[0]
             .release()
             .map(ReleaseId::as_str),
         Some("1.1")

@@ -61,8 +61,8 @@ fn a_new_address_moves_the_pr_links_of_the_old_one_in_both_files() {
     );
     assert_eq!(
         json!(
-            p.store()
-                .get_archived_task(&super::super::test_support::tid("T-0"))
+            p.data()
+                .archived_task(&super::super::test_support::tid("T-0"))
                 .unwrap()
                 .unwrap()
         )["pr"]["url"],

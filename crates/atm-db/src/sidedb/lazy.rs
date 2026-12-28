@@ -101,49 +101,12 @@ pub(super) fn stored_tasks_with_ids(db: &Database, ids: &[&str]) -> Result<Vec<s
     Ok(stored)
 }
 
-pub(super) fn read_tasks(db: &Database, ids: &[TaskId]) -> Result<Vec<Task>> {
-    let ids: Vec<&str> = ids.iter().map(TaskId::as_str).collect();
-    Ok(tasks_from_stored(&stored_tasks_with_ids(db, &ids)?))
-}
-
 pub(super) fn tasks_numbered(db: &Database, number: u64) -> Result<Vec<Task>> {
     let Ok(number) = i64::try_from(number) else {
         return Ok(Vec::new());
     };
     let query = Query::kind(schema::TASK).eq(schema::NUMBER, number);
     Ok(tasks_from_stored(&stored_tasks(db, &query)?))
-}
-
-pub(super) fn tasks_holding(db: &Database, value: &crate::HeldValue) -> Result<Vec<Task>> {
-    use crate::HeldValue;
-    let tasks = Query::kind(schema::TASK);
-    let query = match value {
-        HeldValue::Release(id) => tasks.eq("release", id.as_str()),
-        HeldValue::Label(label) => tasks.eq("labels", label.as_str()),
-        HeldValue::Component(id) => tasks.eq("components", id.as_str()),
-        HeldValue::Status(id) => tasks.eq(schema::STATUS_ID, id.as_str()),
-        HeldValue::Type(id) => tasks.eq("type", id.as_str()),
-        HeldValue::Priority(id) => tasks.eq("priority", id.as_str()),
-        HeldValue::MadeFrom(item) => tasks.eq(
-            "from",
-            atm_common::ItemId::numbered(item.number()).to_string(),
-        ),
-        HeldValue::Alias(alias) => {
-            let mut spellings = vec![
-                alias.as_str().to_owned(),
-                alias.as_str().to_ascii_uppercase(),
-                alias.as_str().to_ascii_lowercase(),
-            ];
-            spellings.sort();
-            spellings.dedup();
-            tasks.is_in(schema::ALIASES, spellings.into_iter().map(Scalar::from))
-        }
-    };
-    let stored = stored_tasks(db, &query)?;
-    Ok(tasks_from_stored(&stored)
-        .into_iter()
-        .filter(|task| value.held_by(task))
-        .collect())
 }
 
 pub(super) fn highest_numbered(db: &Database) -> Result<Vec<Task>> {
@@ -157,25 +120,6 @@ pub(super) fn highest_numbered(db: &Database) -> Result<Vec<Task>> {
         stored.extend(stored_tasks(db, &query)?);
     }
     Ok(tasks_from_stored(&stored))
-}
-
-pub(super) fn tasks_naming(db: &Database, ids: &[TaskId]) -> Result<Vec<Task>> {
-    let ids: Vec<&str> = ids.iter().map(TaskId::as_str).collect();
-    let mut naming: std::collections::BTreeMap<sidedb::ItemId, sidedb::Item> =
-        std::collections::BTreeMap::new();
-    for field in schema::NAMING_FIELDS {
-        for batch in ids.chunks(IDS_PER_QUERY) {
-            let query =
-                Query::kind(schema::TASK).is_in(field, batch.iter().map(|id| Scalar::from(*id)));
-            for stored in stored_tasks(db, &query)? {
-                naming.entry(stored.id()).or_insert(stored);
-            }
-        }
-    }
-    for stored in made_from(db, &ids)? {
-        naming.entry(stored.id()).or_insert(stored);
-    }
-    Ok(tasks_from_stored(&naming.into_values().collect::<Vec<_>>()))
 }
 
 pub(super) fn stored_id_of(db: &Database, id: &TaskId) -> Result<Option<sidedb::ItemId>> {
@@ -201,24 +145,4 @@ pub(super) fn task_ids_of(
         }
     }
     Ok(ids)
-}
-
-fn made_from(db: &Database, ids: &[&str]) -> Result<Vec<sidedb::Item>> {
-    let mut holding = std::collections::BTreeSet::new();
-    for target in stored_tasks_with_ids(db, ids)? {
-        let edges = db
-            .items()
-            .links(target.id(), Some(schema::FROM), sidedb::Direction::Incoming)
-            .map_err(|e| failed(&e))?;
-        holding.extend(edges.into_iter().map(|edge| edge.from));
-    }
-    let holders: Vec<sidedb::ItemId> = holding.into_iter().collect();
-    if holders.is_empty() {
-        return Ok(Vec::new());
-    }
-    db.items()
-        .show(&holders)
-        .map_err(|e| failed(&e))?
-        .map(|item| item.map_err(|e| failed(&e)))
-        .collect()
 }

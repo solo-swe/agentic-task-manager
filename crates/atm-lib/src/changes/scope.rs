@@ -133,7 +133,10 @@ impl TaskScope {
             return Ok(self);
         }
         let mut tasks = self.record.tasks().to_vec();
-        add(&mut tasks, project.data().highest_numbered()?);
+        add(
+            &mut tasks,
+            project.data().highest_numbered()?.into_iter().collect(),
+        );
         self.record = self.record.with_tasks(tasks);
         Ok(self)
     }

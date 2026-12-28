@@ -45,6 +45,7 @@ pub mod stamp;
 pub mod state_files;
 pub mod store_registry;
 pub mod subscription;
+pub mod task_reads;
 pub mod task_store;
 pub mod undo_store;
 pub mod view;

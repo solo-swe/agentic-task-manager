@@ -354,8 +354,16 @@ fn a_record_is_kept_whole_as_items_and_read_back() {
         working_task(&store, &id(2)).unwrap().unwrap().id(),
         Some(&id(2))
     );
-    assert_eq!(store.list_archived().unwrap(), [] as [&Task; 0]);
-    assert!(store.get_archived_task(&id(1)).unwrap().is_none());
+    assert_eq!(
+        crate::test_support::archived_of(&store).unwrap(),
+        Vec::<Task>::new()
+    );
+    assert!(
+        crate::test_support::archived_task_of(&store, &id(1))
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(store.archive_record().unwrap(), ProjectRecord::new());
 }
 
 #[test]

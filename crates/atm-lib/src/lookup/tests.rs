@@ -42,14 +42,13 @@ fn a_change_in_both_runs_on_the_working_tasks_then_the_archived_ones() {
     .unwrap();
     assert_eq!(counts, (1, 1));
     assert_eq!(seen, [2, 1], "the working tasks first");
-    let store = p.store();
     assert_eq!(
         p.data().task(&id("T-1")).unwrap().unwrap().status(),
         Some(&new)
     );
     assert_eq!(
-        store
-            .get_archived_task(&id("T-0"))
+        p.data()
+            .archived_task(&id("T-0"))
             .unwrap()
             .unwrap()
             .status(),

@@ -10,7 +10,9 @@ use crate::jsongit::paths;
 use crate::memory::MemoryStoreOpening;
 use crate::record_query::{Change, Direction, Field, FieldValue, Page, Query};
 use crate::task_store::TaskStore;
-use crate::test_support::{change, held_settings, held_tasks, outside_git, working_task};
+use crate::test_support::{
+    archived_of, archived_task_of, change, held_settings, held_tasks, outside_git, working_task,
+};
 use crate::{JsonGitStore, MemoryStore, SharedMemoryStore};
 use atm_common::test_dir::TestDir;
 
@@ -59,7 +61,7 @@ fn in_memory() -> MemoryStore {
     MemoryStore::new(tasks(held()), tasks(archived()), &meta).unwrap()
 }
 
-fn ids(tasks: &[&Task]) -> Vec<String> {
+fn ids(tasks: &[Task]) -> Vec<String> {
     tasks
         .iter()
         .filter_map(|t| t.id().map(ToString::to_string))
@@ -431,9 +433,9 @@ fn it_reads_the_tasks_the_archive_and_the_settings_it_holds(store: &mut impl Sto
         "an archived task isn't a working one"
     );
     assert!(working_task(&*store, &tid("T-9")).unwrap().is_none());
-    assert_eq!(ids(&store.list_archived().unwrap()), ["T-0"]);
-    assert!(store.get_archived_task(&tid("T-0")).unwrap().is_some());
-    assert!(store.get_archived_task(&tid("T-1")).unwrap().is_none());
+    assert_eq!(ids(&archived_of(&*store).unwrap()), ["T-0"]);
+    assert!(archived_task_of(&*store, &tid("T-0")).unwrap().is_some());
+    assert!(archived_task_of(&*store, &tid("T-1")).unwrap().is_none());
     assert_eq!(store.vocabulary().unwrap().default_priority, "P1");
     let projects = store
         .project_dao()
@@ -523,8 +525,8 @@ fn a_task_moved_into_the_archive_is_read_there(store: &mut impl Store) {
     .unwrap();
     assert_eq!(listed(store), ["T-2"]);
     assert!(working_task(&*store, &tid("T-1")).unwrap().is_none());
-    assert_eq!(ids(&store.list_archived().unwrap()), ["T-0", "T-1"]);
-    assert!(store.get_archived_task(&tid("T-1")).unwrap().is_some());
+    assert_eq!(ids(&archived_of(&*store).unwrap()), ["T-0", "T-1"]);
+    assert!(archived_task_of(&*store, &tid("T-1")).unwrap().is_some());
     let after = store.stamp();
     assert_ne!(after.archive, before.archive);
     assert_ne!(after.tasks, before.tasks);

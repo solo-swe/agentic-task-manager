@@ -51,29 +51,12 @@ pub trait Store {
     where
         Self: Sized;
 
-    /// The archived task with this ID, if there is one.
+    /// The archive as it is kept, for a change that writes it: its own settings and the archived tasks. A store that
+    /// keeps none of its settings answers with no settings, and one that keeps no archive with no tasks.
     ///
     /// # Errors
     /// When the archive exists but can't be read.
-    fn get_archived_task(&self, id: &TaskId) -> Result<Option<&Task>>;
-
-    /// The archived tasks, in the archive's order.
-    ///
-    /// # Errors
-    /// When the archive exists but can't be read.
-    fn list_archived(&self) -> Result<Vec<&Task>>;
-
-    /// The archive as it is kept: its own settings and the archived tasks. A store that keeps none of its settings
-    /// answers with no settings.
-    ///
-    /// # Errors
-    /// When the archive exists but can't be read.
-    fn archive_record(&self) -> Result<ProjectRecord> {
-        Ok(ProjectRecord::of(
-            atm_common::Project::default(),
-            self.list_archived()?.into_iter().cloned().collect(),
-        ))
-    }
+    fn archive_record(&self) -> Result<ProjectRecord>;
 
     /// The folder the project's files are in (its working copy), when the store has one.
     fn working_copy(&self) -> Option<&Path>;
@@ -177,37 +160,6 @@ pub trait Store {
     /// # Errors
     /// When the store can't be read.
     fn search(&self, text: &SearchText) -> Result<Vec<TaskId>>;
-
-    /// Its working tasks with these IDs, those it holds, in its order.
-    ///
-    /// # Errors
-    /// When the store can't be read.
-    fn read_tasks(&self, ids: &[TaskId]) -> Result<Vec<Task>>;
-
-    /// Its working tasks that name any of the tasks `ids` as a dependency, a related task, the one they duplicate or one
-    /// they were made from (in its order, each once): their backlinks.
-    ///
-    /// # Errors
-    /// When the store can't be read.
-    fn tasks_naming(&self, ids: &[TaskId]) -> Result<Vec<Task>>;
-
-    /// Its working tasks with this number (`ATM-527`'s 527), for resolving a key.
-    ///
-    /// # Errors
-    /// When the store can't be read.
-    fn tasks_numbered(&self, number: u64) -> Result<Vec<Task>>;
-
-    /// Its working tasks that hold `value` (their own, as written), for a change to every holder of a value (a rename).
-    ///
-    /// # Errors
-    /// When the store can't be read.
-    fn tasks_holding(&self, value: &HeldValue) -> Result<Vec<Task>>;
-
-    /// The working task with the highest number in each collection, for the next number.
-    ///
-    /// # Errors
-    /// When the store can't be read.
-    fn highest_numbered(&self) -> Result<Vec<Task>>;
 
     /// Its writes from now on are by `author`, for a store that records who wrote each change in its history
     /// (ADR-017 §2). A store that doesn't keeps who did what in the data alone (`updated_by`), and ignores it.

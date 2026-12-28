@@ -188,7 +188,7 @@ pub fn stored_tasks(project: &Project) -> Value {
 
 /// The archived tasks, as stored.
 pub fn archived_tasks(project: &Project) -> Value {
-    json!(project.store().list_archived().expect("an archive"))
+    json!(project.data().archived_tasks().expect("an archive"))
 }
 
 /// What the test printed on standard output since it last asked.

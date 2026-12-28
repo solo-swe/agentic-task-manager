@@ -24,8 +24,8 @@ pub fn add_task_note(project: &mut Project, task_id: &TaskId, text: &str) -> Res
 
 pub(crate) fn not_working(project: &Project, task_id: &TaskId) -> atm_common::Error {
     let archived = project
-        .store()
-        .get_archived_task(task_id)
+        .data()
+        .archived_task(task_id)
         .is_ok_and(|found| found.is_some());
     crate::lookup::no_task(task_id, archived)
 }

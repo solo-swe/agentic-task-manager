@@ -153,11 +153,9 @@ fn a_task_a_change_set_makes_and_the_settings_it_moves_are_written_as_the_record
     .unwrap();
     assert_eq!(read_again(&lean), read_again(&whole));
     assert_eq!(lean.settings().unwrap().next_number(), Some(8));
-    let highest = lean.highest_numbered().unwrap();
-    assert_eq!(
-        highest.iter().map(Task::number).collect::<Vec<_>>(),
-        [Some(7)]
-    );
+    let highest =
+        crate::task_reads::highest_numbered(&lean.task_dao().unwrap(), Collection::Tasks).unwrap();
+    assert_eq!(highest.and_then(|t| t.number()), Some(7));
 }
 
 #[test]

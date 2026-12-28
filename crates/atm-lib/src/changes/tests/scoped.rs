@@ -68,7 +68,7 @@ fn an_archived_task_a_change_of_every_task_changes_is_written_to_the_archive() {
         Ok(())
     })
     .unwrap();
-    let archived = p.store().get_archived_task(&tid("T-0")).unwrap().cloned();
+    let archived = p.data().archived_task(&tid("T-0")).unwrap();
     assert_eq!(archived.unwrap().name(), Some("renamed"));
     assert_eq!(field(&p, "T-1", "name"), json!("a"));
 }

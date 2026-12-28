@@ -842,7 +842,7 @@ fn a_label_is_renamed_on_every_task_and_in_the_vocabulary() {
         json!(["new", {"id": "new", "label": "Old"}, "x"])
     );
     assert_eq!(
-        json!(p.store().list_archived().unwrap()[0])["labels"],
+        json!(p.data().archived_tasks().unwrap()[0])["labels"],
         json!(["new"])
     );
 }

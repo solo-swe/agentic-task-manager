@@ -29,7 +29,7 @@ pub(super) fn document(p: &Project) -> Value {
 }
 
 pub(super) fn archived(p: &Project, id: &str) -> Value {
-    json!(p.store().get_archived_task(&task_id(id)).unwrap().unwrap())
+    json!(p.data().archived_task(&task_id(id)).unwrap().unwrap())
 }
 
 pub(super) fn cid(id: &str) -> ComponentId {

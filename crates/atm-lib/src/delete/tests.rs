@@ -97,7 +97,7 @@ fn an_archived_task_and_several_at_once() {
         .collect();
     assert_eq!(removed, [("ATM-2", false), ("ATM-3", true)]);
     assert_eq!(ids(&p), ["u1"]);
-    assert_eq!(p.store().list_archived().unwrap().len(), 0);
+    assert_eq!(p.data().archived_tasks().unwrap().len(), 0);
     assert_eq!(
         serde_json::to_value(crate::test_reads::whole_record(&p)).unwrap()["meta"]["deleted"]
             .as_array()

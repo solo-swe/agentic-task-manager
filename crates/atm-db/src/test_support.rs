@@ -9,6 +9,7 @@ use atm_common::{ProjectRecord, Result, Task, TaskId};
 
 use crate::interface::Dao;
 use crate::record_query::Query;
+use crate::task_store::TaskStore;
 use crate::working::ChangeData;
 use crate::{ChangeSet, OnChange, Store};
 
@@ -82,11 +83,28 @@ pub(crate) fn held_settings<S: Store>(store: &S) -> Result<ProjectRecord> {
     Ok(settings)
 }
 
-pub(crate) fn working_task<S: Store + ?Sized>(store: &S, id: &TaskId) -> Result<Option<Task>> {
-    Ok(store
-        .read_tasks(std::slice::from_ref(id))?
-        .into_iter()
-        .next())
+pub(crate) fn working_task<S: Store>(store: &S, id: &TaskId) -> Result<Option<Task>> {
+    Ok(
+        crate::task_reads::tasks_with_ids(&store.task_dao()?, std::slice::from_ref(id))?
+            .into_iter()
+            .next(),
+    )
+}
+
+pub(crate) fn working_task_of(store: &TaskStore, id: &TaskId) -> Result<Option<Task>> {
+    Ok(
+        crate::task_reads::tasks_with_ids(&store.task_dao()?, std::slice::from_ref(id))?
+            .into_iter()
+            .next(),
+    )
+}
+
+pub(crate) fn archived_of<S: Store>(store: &S) -> Result<Vec<Task>> {
+    crate::task_reads::archived(&store.task_dao()?)
+}
+
+pub(crate) fn archived_task_of<S: Store>(store: &S, id: &TaskId) -> Result<Option<Task>> {
+    crate::task_reads::archived_task(&store.task_dao()?, id)
 }
 
 pub(crate) fn held_tasks<S: Store>(store: &S) -> Vec<Task> {

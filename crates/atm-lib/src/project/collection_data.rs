@@ -9,7 +9,9 @@ use atm_common::{
     Collection, Error, ProjectRecord, Release, Result, Sprint, Task, TaskId, TaskReference,
     Vocabulary,
 };
-use atm_db::{Dao, HeldValue, Query, Store, StoreView, TaskIdPage, TaskPageQuery, TaskStore};
+use atm_db::{
+    Dao, HeldValue, Query, Store, StoreView, TaskIdPage, TaskPageQuery, TaskStore, task_reads,
+};
 
 /// A project's data on one collection (ADR-020): its tasks or its inbox's items, with the settings and vocabulary that
 /// collection has. Every read keeps to the collection.
@@ -158,7 +160,7 @@ impl<'a> CollectionData<'a> {
     /// # Errors
     /// When the task data can't be read.
     pub fn tasks_with_ids(&self, ids: &[TaskId]) -> Result<Vec<Task>> {
-        Ok(self.own(self.store().read_tasks(ids)?))
+        task_reads::tasks_with_ids(&self.view.task_dao()?, ids)
     }
 
     /// The working tasks the rules on `tasks`' dependencies look up: those they depend on, and the tasks those
@@ -192,7 +194,7 @@ impl<'a> CollectionData<'a> {
     /// # Errors
     /// When the task data can't be read.
     pub fn tasks_naming(&self, ids: &[TaskId]) -> Result<Vec<Task>> {
-        Ok(self.own(self.store().tasks_naming(ids)?))
+        task_reads::tasks_naming(&self.view.task_dao()?, ids)
     }
 
     /// The collection's working tasks numbered `number`.
@@ -200,7 +202,7 @@ impl<'a> CollectionData<'a> {
     /// # Errors
     /// When the task data can't be read.
     pub fn tasks_numbered(&self, number: u64) -> Result<Vec<Task>> {
-        Ok(self.own(self.store().tasks_numbered(number)?))
+        task_reads::tasks_numbered(&self.view.task_dao()?, number)
     }
 
     /// The collection's working tasks holding `value`.
@@ -208,15 +210,15 @@ impl<'a> CollectionData<'a> {
     /// # Errors
     /// When the task data can't be read.
     pub fn tasks_holding(&self, value: &HeldValue) -> Result<Vec<Task>> {
-        Ok(self.own(self.store().tasks_holding(value)?))
+        task_reads::tasks_holding(&self.view.task_dao()?, value)
     }
 
-    /// The collection's working tasks with the highest number.
+    /// The collection's working task with the highest number, when one has a number.
     ///
     /// # Errors
     /// When the task data can't be read.
-    pub fn highest_numbered(&self) -> Result<Vec<Task>> {
-        Ok(self.own(self.store().highest_numbered()?))
+    pub fn highest_numbered(&self) -> Result<Option<Task>> {
+        task_reads::highest_numbered(&self.view.task_dao()?, self.collection())
     }
 
     /// The collection's working tasks matching `text`, best first.
@@ -288,7 +290,7 @@ impl<'a> CollectionData<'a> {
     /// # Errors
     /// When the archive can't be read.
     pub fn archived_tasks(&self) -> Result<Vec<Task>> {
-        self.tasks(&Query::new().in_places(&[atm_db::TaskPlace::Archive]))
+        task_reads::archived(&self.view.task_dao()?)
     }
 
     /// The collection's archived task `id`, its latest.
@@ -296,11 +298,7 @@ impl<'a> CollectionData<'a> {
     /// # Errors
     /// When the archive can't be read.
     pub fn archived_task(&self, id: &TaskId) -> Result<Option<Task>> {
-        Ok(self
-            .store()
-            .get_archived_task(id)?
-            .filter(|task| task.collection() == self.collection())
-            .cloned())
+        task_reads::archived_task(&self.view.task_dao()?, id)
     }
 }
 

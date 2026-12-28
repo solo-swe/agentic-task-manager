@@ -38,7 +38,7 @@ use crate::stamp::{CopyStamp, StoreStamp};
 use crate::subscription::{OnChange, Subscription};
 use crate::working::ChangeData;
 use atm_common::search::SearchText;
-use files::{TaskFile, last_with_id, read_json};
+use files::{TaskFile, read_json};
 use paths::Paths;
 
 fn quoted_value(value: &Value) -> String {
@@ -84,7 +84,6 @@ fn root_of(config: &ProjectConfig) -> Result<std::path::PathBuf> {
 pub struct JsonGitStore {
     files: TaskFiles,
     kept: OnceCell<Arc<TaskSnapshot>>,
-    kept_archive: OnceCell<Arc<Vec<Task>>>,
 }
 
 impl JsonGitStore {
@@ -94,7 +93,6 @@ impl JsonGitStore {
         Self {
             files: TaskFiles::new(paths),
             kept: OnceCell::new(),
-            kept_archive: OnceCell::new(),
         }
     }
 
@@ -126,17 +124,8 @@ impl JsonGitStore {
         Ok(&self.kept.get_or_init(|| read).file)
     }
 
-    fn archive(&self) -> Result<&[Task]> {
-        if let Some(kept) = self.kept_archive.get() {
-            return Ok(kept);
-        }
-        let read = self.files.archive()?;
-        Ok(self.kept_archive.get_or_init(|| read))
-    }
-
     fn forget_own_reads(&mut self) {
         self.kept = OnceCell::new();
-        self.kept_archive = OnceCell::new();
     }
 }
 
@@ -203,34 +192,6 @@ impl Store for JsonGitStore {
 
     fn search(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
         Ok(held_tasks::matching(self.loaded()?.record.tasks(), text))
-    }
-
-    fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
-        Ok(held_tasks::with_ids(self.loaded()?.record.tasks(), ids))
-    }
-
-    fn tasks_naming(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
-        Ok(held_tasks::naming(self.loaded()?.record.tasks(), ids))
-    }
-
-    fn tasks_numbered(&self, number: u64) -> Result<Vec<Task>> {
-        Ok(held_tasks::numbered(self.loaded()?.record.tasks(), number))
-    }
-
-    fn tasks_holding(&self, value: &crate::HeldValue) -> Result<Vec<Task>> {
-        Ok(held_tasks::holding(self.loaded()?.record.tasks(), value))
-    }
-
-    fn highest_numbered(&self) -> Result<Vec<Task>> {
-        Ok(held_tasks::highest_numbered(self.loaded()?.record.tasks()))
-    }
-
-    fn get_archived_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
-        Ok(last_with_id(self.archive()?, id))
-    }
-
-    fn list_archived(&self) -> Result<Vec<&Task>> {
-        Ok(self.archive()?.iter().collect())
     }
 
     fn archive_record(&self) -> Result<ProjectRecord> {

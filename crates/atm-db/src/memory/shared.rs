@@ -107,15 +107,11 @@ impl Store for MemoryStoreOpening {
         Ok(held_tasks::matching(self.snapshot.record.tasks(), text))
     }
 
-    fn get_archived_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
-        Ok(crate::jsongit::files::last_with_id(
-            &self.snapshot.archive,
-            id,
+    fn archive_record(&self) -> Result<ProjectRecord> {
+        Ok(ProjectRecord::of(
+            atm_common::Project::default(),
+            self.snapshot.archive.clone(),
         ))
-    }
-
-    fn list_archived(&self) -> Result<Vec<&Task>> {
-        Ok(self.snapshot.archive.iter().collect())
     }
 
     fn working_copy(&self) -> Option<&Path> {
@@ -169,26 +165,6 @@ impl Store for MemoryStoreOpening {
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         Ok(self.shared.listeners.add(on_change))
-    }
-
-    fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
-        Ok(held_tasks::with_ids(self.snapshot.record.tasks(), ids))
-    }
-
-    fn tasks_naming(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
-        Ok(held_tasks::naming(self.snapshot.record.tasks(), ids))
-    }
-
-    fn tasks_numbered(&self, number: u64) -> Result<Vec<Task>> {
-        Ok(held_tasks::numbered(self.snapshot.record.tasks(), number))
-    }
-
-    fn highest_numbered(&self) -> Result<Vec<Task>> {
-        Ok(held_tasks::highest_numbered(self.snapshot.record.tasks()))
-    }
-
-    fn tasks_holding(&self, value: &crate::HeldValue) -> Result<Vec<Task>> {
-        Ok(held_tasks::holding(self.snapshot.record.tasks(), value))
     }
 
     fn sync_status(&self) -> Option<Result<atm_common::sync_status::SyncStatus>> {

@@ -561,12 +561,8 @@ impl<R: Repository> Store for SidedbStore<R> {
         Ok(SyncOutcome::Synced)
     }
 
-    fn get_archived_task(&self, _id: &atm_common::TaskId) -> Result<Option<&Task>> {
-        Ok(None)
-    }
-
-    fn list_archived(&self) -> Result<Vec<&Task>> {
-        Ok(Vec::new())
+    fn archive_record(&self) -> Result<ProjectRecord> {
+        Ok(ProjectRecord::new())
     }
 
     fn working_copy(&self) -> Option<&std::path::Path> {
@@ -642,26 +638,6 @@ impl<R: Repository> Store for SidedbStore<R> {
 
     fn search(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
         self.searched_ids(text)
-    }
-
-    fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
-        lazy::read_tasks(self.data()?, ids)
-    }
-
-    fn tasks_naming(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
-        lazy::tasks_naming(self.data()?, ids)
-    }
-
-    fn tasks_numbered(&self, number: u64) -> Result<Vec<Task>> {
-        lazy::tasks_numbered(self.data()?, number)
-    }
-
-    fn highest_numbered(&self) -> Result<Vec<Task>> {
-        lazy::highest_numbered(self.data()?)
-    }
-
-    fn tasks_holding(&self, value: &crate::HeldValue) -> Result<Vec<Task>> {
-        lazy::tasks_holding(self.data()?, value)
     }
 
     fn write_as(&mut self, author: &atm_common::Actor) {

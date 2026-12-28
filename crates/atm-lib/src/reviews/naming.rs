@@ -97,14 +97,7 @@ pub(crate) fn key_of_id(project: &Project, id: &TaskId) -> TaskHandle {
         .read_task(id)
         .ok()
         .flatten()
-        .or_else(|| {
-            project
-                .store()
-                .get_archived_task(id)
-                .ok()
-                .flatten()
-                .cloned()
-        })
+        .or_else(|| project.data().archived_task(id).ok().flatten())
         .and_then(|t| handle_of(project, &t))
         .unwrap_or_else(|| TaskHandle::Id(id.clone()))
 }

@@ -369,7 +369,10 @@ the `depends_on` neighbors, and the rank it writes), the JSON and memory stores 
 (`listing::HeldTasks`). atm-lib's ready tasks are the ready and unsure ones the ready rule judges, as a dependency in
 another project or a missing one is the rule's to decide; each sprint's counts by kind are a count grouped by sprint
 for each kind (`Dao::count` with `by`); a page of tasks is counts and lists of the task DAO (`atm_db::task_page`),
-none when a store can't answer it exactly, and atm-lib then makes it in memory (ATM-1343).
+none when a store can't answer it exactly, and atm-lib then makes it in memory (ATM-1343). The other reads of tasks
+are task DAO queries too (`atm_db::task_reads`): tasks by IDs, the tasks naming others, those with a number, those
+holding a vocabulary value, a collection's highest numbered task and the archive's tasks. `Store` keeps only the
+full-text `search` and the archive as kept (`archive_record`), for the writes that move tasks in and out of it.
 
 `TaskFilter` names only stored fields (IDs, status, sprint or backlog, type, priority, label, component, release,
 `with`); what is derived (ready, waiting, effective review) is atm-lib's. The JSON-in-git store filters in memory.

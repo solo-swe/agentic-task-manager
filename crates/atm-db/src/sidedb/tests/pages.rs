@@ -129,9 +129,9 @@ fn the_tasks_holding_a_value_are_read_by_it_alone() {
     document["tasks"][4]["release"] = json!("r1");
     document["tasks"][2]["aliases"] = json!(["ATM-12", "T-003"]);
     let store = store_of(&document);
+    let dao = store.task_dao().unwrap();
     let holding = |value: HeldValue| -> Vec<u64> {
-        store
-            .tasks_holding(&value)
+        crate::task_reads::tasks_holding(&dao, &value)
             .unwrap()
             .iter()
             .filter_map(Task::number)
@@ -246,31 +246,32 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
     let store = store_of(&page_document());
     let settings = store.settings().unwrap();
     let vocabulary = store.vocabulary().unwrap().clone();
-    let read = store
-        .read_tasks(&[
+    let dao = store.task_dao().unwrap();
+    let read = crate::task_reads::tasks_with_ids(
+        &dao,
+        &[
             id(3),
             id(1),
             atm_common::TaskId::parse("01a00000-0000-7000-8000-00000000000f").unwrap(),
-        ])
-        .unwrap();
+        ],
+    )
+    .unwrap();
     let naming = |n| -> Vec<u64> {
-        store
-            .tasks_naming(&[id(n)])
+        crate::task_reads::tasks_naming(&dao, &[id(n)])
             .unwrap()
             .iter()
             .filter_map(Task::number)
             .collect()
     };
     let (named_1, named_4, named_2) = (naming(1), naming(4), naming(2));
-    let named_together: Vec<u64> = store
-        .tasks_naming(&[id(4), id(1), id(2), id(1)])
-        .unwrap()
-        .iter()
-        .filter_map(Task::number)
-        .collect();
+    let named_together: Vec<u64> =
+        crate::task_reads::tasks_naming(&dao, &[id(4), id(1), id(2), id(1)])
+            .unwrap()
+            .iter()
+            .filter_map(Task::number)
+            .collect();
     let numbered = |n| -> Vec<u64> {
-        store
-            .tasks_numbered(n)
+        crate::task_reads::tasks_numbered(&dao, n)
             .unwrap()
             .iter()
             .filter_map(Task::number)
@@ -299,7 +300,10 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
         [held(1), held(3)],
         "in the order they were made; one not held left out"
     );
-    assert_eq!(store.read_tasks(&[]).unwrap(), Vec::<Task>::new());
+    assert_eq!(
+        crate::task_reads::tasks_with_ids(&dao, &[]).unwrap(),
+        Vec::<Task>::new()
+    );
 }
 
 use crate::page_query::{ElementFilter, SprintFilter, TaskIdPage, TaskPageQuery};
