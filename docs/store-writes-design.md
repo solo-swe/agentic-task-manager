@@ -2,8 +2,7 @@
 
 Decided with Hakan (2026-12-28): the Store promises no transaction. sidedb 0.8 has none across items
 (`Database::batch`: "It isn't a transaction: each write is saved by itself, other processes see it at once, and an
-error undoes none"), and a Jira store has none either. This document proposes how atm writes instead, for Hakan to
-decide before the code changes.
+error undoes none"), and a Jira store has none either. This document says how atm writes instead.
 
 ## What happens today
 
@@ -12,8 +11,8 @@ a `ChangeSet`: each task before and after, the tasks created and removed, the se
 `Store::write_changes` writes it under the store's isolation:
 
 - **The files store** applies it to its record under its lock and writes each file once. That is all or nothing.
-- **sidedb** takes atm's file lock, reads every record the set names and refuses with `Conflict` if one moved. Then
-  it writes them one by one in `Database::batch`, and an error halfway keeps what was written.
+- **sidedb** takes the files store's lock, reads every record the set names and refuses with `Conflict` if one moved.
+  Then it writes them one by one in `Database::batch`, and an error halfway keeps what was written.
 - **The memory store** applies it under its mutex.
 
 `Project::write_changes` holds the local record (the claims) inside that call. `retried` reruns the rule on
@@ -21,32 +20,59 @@ a `ChangeSet`: each task before and after, the tasks created and removed, the se
 
 The DAOs' own `create`, `update` and `delete` exist, but only tests call them.
 
-## The proposal
+## The design
 
-### 1. The rules stay as they are; atm-lib applies their change through the DAOs
+### 1. Read, decide, write
 
-A rule still changes a `ChangeData`, and the scope still says what changed, but as a plan of record writes:
+A rule has two parts, and only one of them is worth keeping.
 
-```rust
-pub(crate) enum RecordWrite {
-    CreateTask(Task),
-    UpdateTask(Task),          // carries the version it was read at (ATM-1376)
-    RemoveTask(TaskId),
-    UpdateProject(Project),
-    CreateSprint { sprint: Sprint, after: Option<SprintId> },
-    UpdateSprint(Sprint),
-    DeleteSprint(SprintId),
-    CreateRelease(Release),
-    UpdateRelease(Release),
-}
-```
+- **The decision** is what a status change, a delete, a claim or a sprint edit decides: the refusals ("X is in
+  progress", "waited for by Y"), which records change and how, the duplicate closed with a task, the next number.
+  It is a pure function of the records, and most of atm-lib's unit tests test it. It stays.
+- **The machinery around it** is `ChangeData`, `TaskScope` and `ChangeSet`, left from the store that was one file.
+  `TaskScope` guesses before the rule runs which tasks it may read (the named ones, the claimed ones, what they
+  reference, the archived ones, the dependencies closed, the highest number, the tasks holding a value), and on the
+  files store reads the whole project. It packs them into a `ProjectRecord`, so the rule acts as if it held the whole
+  file. `ChangeSet` diffs before and after to find out what the rule did. It all goes.
 
-atm-lib writes the plan with the DAOs, one record at a time, in the plan's order. `ChangeSet` (atm-db's,
-before/after) goes. The plan is atm-lib's, so the Store only sees DAO calls. The rules and their tests don't change,
-which is most of atm-lib. The scope's diffing becomes the plan's maker.
+Each command becomes three steps:
 
-**The alternative** is rules calling the DAOs themselves. That is simpler in principle, but every rule would then
-read and write through a store, and lose the pure `ChangeData` it is unit-tested on today. I recommend the plan.
+1. **Read**: the command reads what its decision needs through the DAOs, each read the query it means ("the tasks
+   that wait for X": `list` with a condition, not a scan of a copy). The command knows what that is, so nothing is
+   guessed.
+2. **Decide**: a pure function takes those records, with the claims from the local record, the actor and the time,
+   and returns its outcome and the writes it decided:
+
+   ```rust
+   pub(crate) struct Decision<T> {
+       outcome: T,
+       writes: Vec<RecordWrite>,
+       claims: Vec<ClaimChange>,
+   }
+
+   pub(crate) enum RecordWrite {
+       CreateTask(Task),
+       UpdateTask(TaskId, FieldChanges<Task>),
+       RemoveTask(TaskId),
+       UpdateProject(FieldChanges<Project>),
+       CreateSprint { sprint: Sprint, after: Option<SprintId> },
+       UpdateSprint(SprintId, FieldChanges<Sprint>),
+       DeleteSprint(SprintId),
+       CreateRelease(Release),
+       UpdateRelease(ReleaseId, FieldChanges<Release>),
+   }
+   ```
+
+   Its inputs are a type of its own (a status change takes the task, its duplicate, the tasks it waits for and the
+   claims), not `&mut ChangeData`. Its tests build those records and check the outcome and the writes.
+3. **Write**: one writer, atm-lib's, applies the writes through the DAOs in one batch (§2), in the order of §4, then
+   the claim changes to the local record.
+
+`ChangeData`, `TaskScope`, `ChangeSet` and `Store::write_changes` go. The commands move over one at a time, as the
+DAOs did: about 25 files and their tests, each its own commit.
+
+**The alternative** was rules calling the DAOs themselves: none of the machinery either, but the decisions mixed with
+reading and writing, their tests needing a store, and each rule ordering its own writes for a retry.
 
 ### 2. The batch: a bracket, not a handle
 
@@ -62,57 +88,77 @@ impl TaskStore {
 }
 ```
 
-Inside `work`, the DAOs are taken as anywhere else (`store.task_dao()?.update(&task)?`). The files store's
-`TaskFiles` holds its writes while a batch is open and writes the files when it closes. On `TaskStore` (the enum of
-known stores) rather than on `Store`, because the DAOs are generic (`impl Dao`) and need the concrete store.
+Inside `work`, the DAOs are taken as anywhere else (`store.task_dao()?.update(..)?`). The files store's `TaskFiles`
+holds its writes while a batch is open and writes the files when it closes. On `TaskStore` (the enum of known stores)
+rather than on `Store`, because the DAOs are generic (`impl Dao`) and need the concrete store.
 
 **The alternative** is a batch object handing out its own DAOs (`store.batch(|b| b.task_dao().update(..))`). It
 makes "inside a batch" visible in the types, but every store would need a second set of DAOs, or DAOs that know
-whether a batch is open. I recommend the bracket.
+whether a batch is open.
 
 ### 3. The author: given when the store is opened
 
+The author is whoever runs this atm: the project's actor, a person (from their git identity) or an agent. The store
+records it on each change it writes (sidedb on the revision, `Database::with_author`), which is how a task's history
+shows who changed what. It is not a field of a record: the assignee, the worker and the claim's holder stay data a
+decision writes like any other. Hakan reassigning a task to an agent writes `assignee` on the task, and the
+revision's author is Hakan.
+
 `write_as` goes. The store factory gets the actor with the configuration
-(`StoreRegistry::open_store(key, config, author)`), as sidedb's handle takes its author when it is made
-(`Database::with_author`). A project that changes actor opens its store again. That's cheap: nothing is read until
-asked for.
+(`StoreRegistry::open_store(key, config, author)`), as sidedb's handle takes its author when it is made. A project
+that changes actor opens its store again. That's cheap: nothing is read until asked for.
 
-**The alternative** is an author argument on each batch. A project's actor never changes within a command, so I
-recommend opening with it.
+### 4. Idempotent writes, replayed
 
-### 4. The order of writes, and what a rerun does
+Every write can be applied twice with the effect of once, so a batch that stopped halfway (a crash, a timeout, a
+conflict) is finished by writing it again from the start. A retry replays the writes, not the decision.
 
-A plan is written in this order, so a write that fails halfway leaves something a rerun completes:
+- **An update sets fields to values** (`FieldChanges`: `status = done`, `assignee = X`), never "add one" or "toggle".
+  It is conditional on the version it read (ATM-1376). On `Conflict` the writer reads the record again:
+  - the fields it sets already hold its values: done (an earlier attempt of ours went through);
+  - other fields moved: it sets its fields on the new version, as sidedb's `Items::update(id, read_at, change)`
+    merges, refusing only when one field gets two values;
+  - another writer set one of the same fields: the command reads again and decides again, on the new state.
+- **A create carries its id**, chosen by atm in the decision, never by the store. A create of an id that exists with
+  the same content is done, so a replay never makes a second task. The task's number is chosen in the decision too,
+  and the project's next number is written as a value (`next = n + 1`), not incremented.
+- **A delete of what is gone is done.**
+- **An entry added to a list** (a note, a code review, a history entry) has an id of its own, given in the decision,
+  and one already there is skipped. A note has no id today: giving notes one is the first task (below).
 
-1. **The project** (its settings, the next number on the files store): anything the other writes depend on.
+The order, so that a batch stopped halfway leaves the fewest odd states (a retry no longer depends on it):
+
+1. **The project** (its settings, the next number): what the other writes depend on.
 2. **Sprints and releases** created or changed, before the tasks that name them.
-3. **Tasks**: created, then updated, then removed. Within a status change, the task asked for comes first, then
-   what follows from it (a duplicate closed with it).
+3. **Tasks**: created, then updated, then removed. Within a status change, the task asked for comes first, then what
+   follows from it (a duplicate closed with it).
 4. **Sprints and releases deleted**, after no task names them.
-5. **The local record** (claims), after the store, as today.
+5. **The claims**, in the local record, after the store.
 
-On `Conflict`, `retried` reads again and reruns the rule. The plan from a rerun holds only what still differs from
-what is stored, so the writes that went through aren't repeated. The cases to check:
+The cases to check:
 
-- **A status change with its duplicate:** the task done, then the duplicate. Stopped between them, the rerun sees the
-  task done and writes only the duplicate.
-- **Archiving:** on the files store, a move between collections, in one file write per file, as today. sidedb keeps
+- **A status change with its duplicate**, stopped between them: the replay finds the task done (a no-op) and writes
+  the duplicate.
+- **Archiving**: on the files store, a move between collections, in one file write per file, as today. sidedb keeps
   no archive.
 - **Settings with tasks** (a status's ID changed, which rewrites the tasks holding it): only the files store allows
   it, and its batch writes one file, so nothing is seen halfway. sidedb keeps a status's ID fixed
   (`StatusIdSupport::Fixed`), so a rename there is its label, the project alone.
 
-### 5. atm's file lock on sidedb
+### 5. No lock above the stores
 
-sidedb serializes writes between processes itself ("a write is one transaction, and waits up to 5 seconds for
-another process's"). atm's lock around `write_changes` kept two atm processes from interleaving their check and
-writes. With each write checked against its record's version, an interleaving shows up as `Conflict` and a rerun.
-So the lock can go. That is the sidedb store's own decision; the Store promises nothing about it.
+The Store promises nothing about locking. A store that needs a lock keeps it inside its implementation: the files
+store keeps its own (`jsongit::lock`), as its file write reads and writes whole files. The sidedb store stops
+borrowing it: sidedb serializes writes between processes itself, and each write checked against its record's version
+shows an interleaving as `Conflict`.
 
-## Questions for Hakan
+## The tasks
 
-1. The plan applied through the DAOs (§1), or rules calling the DAOs themselves?
-2. The batch as a bracket on `TaskStore` (§2), or a batch object with its own DAOs?
-3. The author given at open (§3), or per batch?
-4. The order of writes (§4)?
-5. sidedb drops atm's file lock (§5)?
+1. **Notes get ids**: each note (and any other list entry without one) gets an id when it is made; the readers keep
+   reading notes without one.
+2. **The writer**: `RecordWrite`, `FieldChanges`, `TaskStore::batch` and the idempotent apply of §4, with their
+   tests on each store; the author given at open (§3); the sidedb store without the lock (§5).
+3. **The commands, one at a time**: each command's read, its decision with its own input type, and its writes,
+   until nothing calls `write_changes`; then `ChangeData`, `TaskScope`, `ChangeSet`, `Store::write_changes` and
+   `write_as` go.
+4. **The archive through the task DAO** (ATM-1388), after 3.
