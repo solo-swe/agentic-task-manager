@@ -608,13 +608,12 @@ pub struct TaskEditAnswer {
 
 #[allow(clippy::too_many_lines, reason = "one step per option")]
 fn edit_task(
-    work: &mut ChangeData,
+    input: &EditInput,
     task: &mut Task,
     edit: &TaskEdit,
-    archived: &mut ArchiveIndex,
     stamp: Instant,
 ) -> Result<Vec<&'static str>> {
-    let vocab = Vocabulary::of_record(&work.record)?;
+    let vocab = &input.vocabulary;
     let collection = vocab.collection;
     if !matches!(edit.sprint, FieldChange::Keep) || !matches!(edit.release, FieldChange::Keep) {
         collection.require(Feature::Sprints)?;
@@ -647,7 +646,7 @@ fn edit_task(
         FieldChange::Keep => {}
         FieldChange::Remove => note("sprint", task.set_sprint(None, stamp)),
         FieldChange::Set(name) => {
-            let sprint = open_sprint(&vocab, name)?;
+            let sprint = open_sprint(vocab, name)?;
             note("sprint", task.set_sprint(Some(&sprint), stamp));
         }
     }
@@ -702,19 +701,18 @@ fn edit_task(
         FieldChange::Keep => {}
     }
     if edit.components_auto {
-        let suggested = suggest_components(&vocab, &task.files());
+        let suggested = suggest_components(vocab, &task.files());
         note("components", task.edit_components(&suggested, &[]));
     }
-    check_components(&vocab, &edit.add_components)?;
+    check_components(vocab, &edit.add_components)?;
     note(
         "components",
         task.edit_components(&edit.add_components, &edit.remove_components),
     );
-    let known: HashSet<TaskId> = task_ids(&work.record).cloned().collect();
-    let mut exists = |reference: &TaskReference| -> Result<bool> {
+    let exists = |reference: &TaskReference| -> Result<bool> {
         match reference {
             TaskReference::Foreign(_) => Ok(true),
-            TaskReference::Task(id) => Ok(known.contains(id) || archived.has(work, id)?),
+            TaskReference::Task(id) => Ok(input.existing.contains(id)),
         }
     };
     for other in &edit.add_related {
@@ -786,66 +784,88 @@ pub(crate) fn apply_edit(
 ) -> Result<TaskEditReport> {
     let actor = project.actor().cloned();
     let stamp = project.now();
-    let linked = edit
-        .add_dependencies
-        .iter()
-        .chain(&edit.add_related)
-        .filter_map(|reference| match reference {
-            TaskReference::Task(id) => Some(id.clone()),
-            TaskReference::Foreign(_) => None,
-        });
-    let named: Vec<TaskId> = std::iter::once(task_id.clone()).chain(linked).collect();
     crate::changes::retried(|| {
-        let scope = TaskScope::read(project, &named, &atm_common::CoordinationRecord::default())?;
-        let scope = if edit.add_dependencies.is_empty() {
-            scope
-        } else {
-            scope.with_dependencies_closed(project)?
-        };
-        project.write_task_changes(|| {
-            let mut work = scope.change_data(atm_common::CoordinationRecord::default());
-            let report = edit_in(&mut work, task_id, edit, actor.as_ref(), stamp)?;
-            Ok((
-                scope.changes(&work.record, std::slice::from_ref(task_id)),
-                report,
-            ))
-        })
+        let input = read_edit(project, task_id, edit)?;
+        let decision = decide_edit(input, edit, actor.as_ref(), stamp)?;
+        project.write_decision(decision)
     })
 }
 
-fn edit_in(
-    work: &mut ChangeData,
-    task_id: &TaskId,
+struct EditInput {
+    task: Task,
+    vocabulary: Vocabulary,
+    existing: HashSet<TaskId>,
+    reachable: Vec<Task>,
+}
+
+fn read_edit(project: &Project, task_id: &TaskId, edit: &TaskEdit) -> Result<EditInput> {
+    let data = project.data();
+    let Some(task) = data.task(task_id)? else {
+        let archived = data.archived_task(task_id)?.is_some();
+        return Err(crate::lookup::no_task(task_id, archived));
+    };
+    let mut existing = HashSet::new();
+    for reference in edit.add_dependencies.iter().chain(&edit.add_related) {
+        if let TaskReference::Task(id) = reference
+            && (data.task(id)?.is_some() || data.archived_task(id)?.is_some())
+        {
+            existing.insert(id.clone());
+        }
+    }
+    let reachable = if edit.add_dependencies.is_empty() {
+        Vec::new()
+    } else {
+        let mut linked = task.clone();
+        linked.edit_dependencies(&edit.add_dependencies, &[]);
+        data.dependency_closure(std::slice::from_ref(&linked))?
+    };
+    Ok(EditInput {
+        task,
+        vocabulary: data.vocabulary()?,
+        existing,
+        reachable,
+    })
+}
+
+fn decide_edit(
+    input: EditInput,
     edit: &TaskEdit,
     actor: Option<&atm_common::Actor>,
     stamp: Instant,
-) -> Result<TaskEditReport> {
-    let vocab = Vocabulary::of_record(&work.record)?;
+) -> Result<crate::changes::Decision<TaskEditReport>> {
+    let vocab = &input.vocabulary;
     let collection = vocab.collection;
     collection.require_person(collection.policy().edit, actor, "edit a task")?;
-    let mut archived = ArchiveIndex::default();
-    let at = crate::lookup::task_at(work, task_id)?;
-    let mut task = work.record.tasks()[at].clone();
-    collection.require_editable(task.status().and_then(|s| vocab.kind_of_status(s)))?;
-    let changed = edit_task(work, &mut task, edit, &mut archived, stamp)?;
-    let mut all: Vec<Task> = work.record.tasks().to_vec();
-    all[at].clone_from(&task);
-    if let Some(cycle) = find_cycle(&all.iter().collect::<Vec<_>>()) {
+    collection.require_editable(input.task.status().and_then(|s| vocab.kind_of_status(s)))?;
+    let read = input.task.clone();
+    let mut task = input.task.clone();
+    let changed = edit_task(&input, &mut task, edit, stamp)?;
+    let mut all: Vec<&Task> = vec![&task];
+    all.extend(input.reachable.iter().filter(|t| t.id() != task.id()));
+    if let Some(cycle) = find_cycle(&all) {
         return Err(Error::Invalid(format!(
             "these dependencies would make a cycle: {}",
             shown_cycle(&cycle)
         )));
     }
+    let mut writes = Vec::new();
     if !changed.is_empty() {
         task.touch(actor, stamp);
-        work.tasks()[at] = task.clone();
+        if let Some(id) = task.id() {
+            writes.push(crate::changes::RecordWrite::UpdateTask(
+                id.clone(),
+                crate::changes::FieldChanges::between(&read, &task),
+            ));
+        }
     }
-    let vocab = Vocabulary::of_record(&work.record)?;
-    Ok(TaskEditReport {
-        task,
-        changed,
-        vocab,
-    })
+    Ok(crate::changes::Decision::writing(
+        TaskEditReport {
+            task,
+            changed,
+            vocab: input.vocabulary,
+        },
+        writes,
+    ))
 }
 
 /// What a label's rename changed: how many tasks follow it.

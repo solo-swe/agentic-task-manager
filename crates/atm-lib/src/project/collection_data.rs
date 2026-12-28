@@ -229,6 +229,32 @@ impl<'a> CollectionData<'a> {
         Ok(held)
     }
 
+    /// The working tasks `tasks` reach through their dependencies, and those reach, and so on: what a dependency cycle
+    /// through them is looked for in. `tasks` themselves aren't among them.
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn dependency_closure(&self, tasks: &[Task]) -> Result<Vec<Task>> {
+        let mut seen: std::collections::HashSet<TaskId> =
+            tasks.iter().filter_map(Task::id).cloned().collect();
+        let unseen = |from: &[Task], seen: &mut std::collections::HashSet<TaskId>| -> Vec<TaskId> {
+            from.iter()
+                .flat_map(Task::dependencies)
+                .filter_map(TaskReference::task)
+                .filter(|id| seen.insert((*id).clone()))
+                .cloned()
+                .collect()
+        };
+        let mut reached = Vec::new();
+        let mut wanted = unseen(tasks, &mut seen);
+        while !wanted.is_empty() {
+            let found = self.tasks_with_ids(&wanted)?;
+            wanted = unseen(&found, &mut seen);
+            reached.extend(found);
+        }
+        Ok(reached)
+    }
+
     /// The collection's working tasks that name any of `ids` (as a dependency, a related task, …).
     ///
     /// # Errors

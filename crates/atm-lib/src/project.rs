@@ -522,6 +522,15 @@ impl Project {
         self.parts.local.write(local)
     }
 
+    /// Write what `decision` decided ([`Self::write_records`]) and give back its outcome.
+    ///
+    /// # Errors
+    /// As [`Self::write_records`].
+    pub fn write_decision<T>(&mut self, decision: crate::changes::Decision<T>) -> Result<T> {
+        self.write_records(&decision.writes, &decision.claims)?;
+        Ok(decision.outcome)
+    }
+
     /// Its version control: none for a project outside one.
     #[must_use]
     pub fn vcs(&self) -> Option<Vcs> {

@@ -16,7 +16,7 @@ pub use decide::{TaskDecision, decide_task};
 pub use next::{NextTask, next_task_for};
 pub use note::add_task_note;
 pub use todo::todo_command;
-pub use writes::{ClaimChange, FieldChanges, RecordWrite, write_records};
+pub use writes::{ClaimChange, Decision, FieldChanges, RecordWrite, write_records};
 
 use atm_common::timings::phase;
 use atm_common::{

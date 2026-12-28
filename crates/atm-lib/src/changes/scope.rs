@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use atm_common::{
     ByteCount, CoordinationRecord, ProjectRecord, Result, Source, Task, TaskId, TaskReference,
 };
@@ -40,16 +38,6 @@ fn add(tasks: &mut Vec<Task>, more: Vec<Task>) {
             tasks.push(task);
         }
     }
-}
-
-fn dependencies_unseen(tasks: &[Task], seen: &mut HashSet<TaskId>) -> Vec<TaskId> {
-    tasks
-        .iter()
-        .flat_map(Task::dependencies)
-        .filter_map(task_of)
-        .filter(|id| seen.insert((*id).clone()))
-        .cloned()
-        .collect()
 }
 
 fn missing(tasks: &[Task], ids: impl IntoIterator<Item = TaskId>) -> Vec<TaskId> {
@@ -109,23 +97,6 @@ impl TaskScope {
             size: store.stored_size().working,
             whole: false,
         })
-    }
-
-    pub(crate) fn with_dependencies_closed(mut self, project: &Project) -> Result<Self> {
-        if self.whole {
-            return Ok(self);
-        }
-        let data = project.data();
-        let mut tasks = self.record.tasks().to_vec();
-        let mut seen: HashSet<TaskId> = tasks.iter().filter_map(Task::id).cloned().collect();
-        let mut wanted = dependencies_unseen(&tasks, &mut seen);
-        while !wanted.is_empty() {
-            let found = data.tasks_with_ids(&wanted)?;
-            wanted = dependencies_unseen(&found, &mut seen);
-            tasks.extend(found);
-        }
-        self.record = self.record.with_tasks(tasks);
-        Ok(self)
     }
 
     pub(crate) fn with_highest_numbered(mut self, project: &Project) -> Result<Self> {

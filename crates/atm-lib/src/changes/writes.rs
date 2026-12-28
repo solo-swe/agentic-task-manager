@@ -132,6 +132,37 @@ impl RecordWrite {
     }
 }
 
+/// What a decision decided (docs/store-writes-design.md §1): its outcome, the record writes it makes and the claim
+/// changes after them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Decision<T> {
+    pub outcome: T,
+    pub writes: Vec<RecordWrite>,
+    pub claims: Vec<ClaimChange>,
+}
+
+impl<T> Decision<T> {
+    /// `outcome`, with nothing to write.
+    #[must_use]
+    pub fn unchanged(outcome: T) -> Self {
+        Self {
+            outcome,
+            writes: Vec::new(),
+            claims: Vec::new(),
+        }
+    }
+
+    /// `outcome`, with `writes` to make.
+    #[must_use]
+    pub fn writing(outcome: T, writes: Vec<RecordWrite>) -> Self {
+        Self {
+            outcome,
+            writes,
+            claims: Vec::new(),
+        }
+    }
+}
+
 /// A change to the claims in the clone's local record, written after the store.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ClaimChange {

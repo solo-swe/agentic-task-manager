@@ -1224,3 +1224,96 @@ fn an_edit_says_what_changed_and_writes_nothing_when_it_fails() {
         );
     }
 }
+
+fn edit_input(held: Value, existing: &[&str], reachable: Value) -> EditInput {
+    EditInput {
+        task: task(held),
+        vocabulary: Vocabulary::of_record(&atm_common::ProjectRecord::new()).unwrap(),
+        existing: existing
+            .iter()
+            .map(|id| TaskId::parse(id).unwrap())
+            .collect(),
+        reachable: list(reachable),
+    }
+}
+
+#[test]
+fn an_edit_decides_one_update_of_the_fields_it_changed_with_who_and_when() {
+    let at = Instant::parse("2026-12-28T10:00:00Z").unwrap();
+    let actor = atm_common::Actor::from("claude:a");
+    let rename = TaskEdit {
+        name: Some("Renamed".into()),
+        ..TaskEdit::default()
+    };
+    let decided = decide_edit(
+        edit_input(json!({"id": "T-1", "name": "One"}), &[], json!([])),
+        &rename,
+        Some(&actor),
+        at,
+    )
+    .unwrap();
+    assert_eq!(decided.outcome.changed, ["name"]);
+    assert_eq!(decided.claims, []);
+    let [crate::changes::RecordWrite::UpdateTask(id, changes)] = decided.writes.as_slice() else {
+        panic!("one update: {:?}", decided.writes);
+    };
+    assert_eq!(id.as_str(), "T-1");
+    let named: Vec<&str> = changes
+        .fields()
+        .iter()
+        .map(|f| <Task as atm_common::RecordFields>::field_name(*f))
+        .collect();
+    assert_eq!(named, ["name", "updated_at", "updated_by"]);
+
+    let unchanged = decide_edit(
+        edit_input(json!({"id": "T-1", "name": "One"}), &[], json!([])),
+        &TaskEdit::default(),
+        Some(&actor),
+        at,
+    )
+    .unwrap();
+    assert_eq!(unchanged.writes, []);
+}
+
+#[test]
+fn an_edit_decides_on_the_tasks_it_was_given_for_links_and_cycles() {
+    let at = Instant::parse("2026-12-28T10:00:00Z").unwrap();
+    let depend = TaskEdit {
+        add_dependencies: vec![named("T-2")],
+        ..TaskEdit::default()
+    };
+    let missing = decide_edit(
+        edit_input(json!({"id": "T-1"}), &[], json!([])),
+        &depend,
+        None,
+        at,
+    )
+    .unwrap_err();
+    assert_eq!(
+        missing.to_string(),
+        "T-1 can't depend on T-2, which doesn't exist"
+    );
+    let cycle = decide_edit(
+        edit_input(
+            json!({"id": "T-1"}),
+            &["T-2"],
+            json!([{"id": "T-2", "dependencies": ["T-1"]}]),
+        ),
+        &depend,
+        None,
+        at,
+    )
+    .unwrap_err();
+    assert_eq!(
+        cycle.to_string(),
+        "these dependencies would make a cycle: T-1 -> T-2 -> T-1"
+    );
+    let linked = decide_edit(
+        edit_input(json!({"id": "T-1"}), &["T-2"], json!([{"id": "T-2"}])),
+        &depend,
+        None,
+        at,
+    )
+    .unwrap();
+    assert_eq!(linked.outcome.changed, ["dependencies"]);
+}

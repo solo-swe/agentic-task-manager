@@ -222,7 +222,7 @@
     "args": ["task", "edit", "T-2", "--add-dep", "T-1"],
     "expect": {
       "exit": 2,
-      "stderrIncludes": ["atm: these dependencies would make a cycle: T-1 -> T-2 -> T-1"],
+      "stderrIncludes": ["atm: these dependencies would make a cycle: T-2 -> T-1 -> T-2"],
       "files": {
         ".agentic-task-manager/tasks.json": {
           "tasks": [
