@@ -260,7 +260,10 @@ fn sprint_count(kinds: &[&str]) -> Aggregate {
 }
 
 fn sprint_kind() -> KindSchema {
-    let fields = listed_fields(SPRINT);
+    let fields: Vec<String> = listed_fields(SPRINT)
+        .into_iter()
+        .filter(|f| f != MANUAL_ORDER)
+        .collect();
     scalars(KindSchema::new(), &fields)
         .field(EXTRA, FieldType::Scalar)
         .field(PLACE, FieldType::Scalar)
@@ -428,7 +431,16 @@ pub fn commits_lens() -> Lens {
     Lens::new().add_field(TASK, COMMITS, FieldType::Scalar, None)
 }
 
-const VERSIONS: usize = 6;
+/// A sprint's place among the sprints put in order by hand (ATM-1341): a field of the seventh version.
+pub const MANUAL_ORDER: &str = "manual_order";
+
+/// The seventh version, from the commits lens's (ATM-1341): a sprint's manual order.
+#[must_use]
+pub fn manual_order_lens() -> Lens {
+    Lens::new().add_field(SPRINT, MANUAL_ORDER, FieldType::Scalar, None)
+}
+
+const VERSIONS: usize = 7;
 
 /// `db`'s schema brought to atm's latest version: each lens from the version before it, from the database's first,
 /// which names it the same on every replica, so a version the database keeps already adds nothing. A database with
@@ -458,8 +470,11 @@ pub fn upgrade(db: &impl Database) -> sidedb::Result<()> {
         let aliases = db
             .schema()
             .update(&SchemaChange::new(aliases_lens()).parent(holders))?;
-        db.schema()
+        let commits = db
+            .schema()
             .update(&SchemaChange::new(commits_lens()).parent(aliases))?;
+        db.schema()
+            .update(&SchemaChange::new(manual_order_lens()).parent(commits))?;
     }
     Ok(())
 }

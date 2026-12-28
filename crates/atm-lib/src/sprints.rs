@@ -387,6 +387,9 @@ pub fn add_sprint(
                 )));
             };
             position = previous + 1;
+            if position < sprints.len() {
+                sprint.set_manual_order(atm_common::ManualOrder::after(&sprints, previous));
+            }
         }
         sprints.insert(position, sprint.clone());
         store_sprints(work, &sprints)?;

@@ -168,8 +168,12 @@ pub(crate) fn sprints_are_kept_in_order_read_changed_and_deleted_by_their_ids(
         Err(Error::Conflict(_))
     ));
     assert_eq!(sprint_ids(&dao, &Query::new()), ["S1", "S2"], "added last");
-    let goal = sprint(json!({"id": "S1", "goal": "Plan"}));
-    assert_eq!(dao.update(&goal).unwrap(), goal);
+    let goal = sprint(json!({"id": "S1", "goal": "Plan", "manual_order": 0.5}));
+    assert_eq!(
+        dao.update(&goal).unwrap(),
+        goal,
+        "its manual order kept too"
+    );
     assert_eq!(dao.read(&sid("S1")).unwrap(), Some(goal));
     assert!(matches!(
         dao.update(&sprint(json!({"id": "S9"}))),

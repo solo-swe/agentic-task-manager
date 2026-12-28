@@ -174,11 +174,29 @@ fn a_new_sprint_goes_after_the_one_named_else_last() {
     let mut p = project(json!([]), json!({"sprints": [{"id": "A"}, {"id": "B"}]}));
     add_sprint(&mut p, Some(&named("C")), &kept(), None).unwrap();
     add_sprint(&mut p, Some(&named("A2")), &kept(), Some(&named("a"))).unwrap();
-    assert_eq!(sprint_ids(&p), ["A", "A2", "B", "C"]);
+    add_sprint(&mut p, Some(&named("D")), &kept(), Some(&named("c"))).unwrap();
+    assert_eq!(sprint_ids(&p), ["A", "A2", "B", "C", "D"]);
+    let orders: Vec<Value> = document(&p)["meta"]["sprints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["manual_order"].clone())
+        .collect();
+    assert_eq!(
+        orders,
+        [
+            json!(null),
+            json!(0.5),
+            json!(null),
+            json!(null),
+            json!(null)
+        ],
+        "between A and B its order is halfway; at the end it needs none"
+    );
     assert_eq!(
         refused(&mut p, |p| add_sprint(
             p,
-            Some(&named("D")),
+            Some(&named("E")),
             &kept(),
             Some(&named("Z"))
         )),

@@ -224,7 +224,11 @@ curl -K <scratch>/timing.curlrc http://localhost:8765/api/v1/projects/<id>/inbox
     holds none; a store holding several with none named is refused. The key helpers (`key_of`, `with_key`,
     `keys_format`) take that `Project`, not the whole record.
 11. **The writes** on the DAOs: `changes/scope.rs`'s whole snapshot becomes reads of the tasks named and DAO updates;
-    settings changes through the project DAO.
+    settings changes through the project DAO. Decided with Hakan (2026-12-28): a change's settings are no longer one
+    update of the whole settings record but a project update and each sprint's and release's creation, update or
+    deletion; a sprint's order is its `manual_order` (one put after another goes halfway to the next; one without it
+    keeps its stored place), so a creation says where it goes. Refusing a write whose record moved since it was read
+    is ATM-1376's, on sidedb's optimistic locking.
 12. **`atm doctor`** on `Store::doctor()` and paged reads; archive and convert, which read everything by nature, paged.
 13. **The `Store` trait shrunk:** `project_record`, `settings_record`, `get_task`, the derived-read defaults and
     `ItemSnapshot::refresh` (sidedb's whole-feed replay) deleted.

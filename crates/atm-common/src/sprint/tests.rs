@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::{Sprint, SprintReport, SprintState};
+use super::{ManualOrder, Sprint, SprintReport, SprintState, place_for};
 use crate::ids::{ReleaseId, SprintId};
 use crate::{Date, Instant};
 
@@ -238,4 +238,52 @@ fn a_malformed_field_reads_as_absent() {
     assert_eq!(entry(&read), r#"{"id":"A"}"#);
     assert!(read.set_goal(Some("Ship".into())));
     assert!(!read.set_release(None), "it had no release it read");
+}
+
+fn sprints(stored: Value) -> Vec<Sprint> {
+    serde_json::from_value(stored).unwrap()
+}
+
+#[test]
+fn a_manual_order_is_read_written_and_absent_when_it_isnt_a_number() {
+    let ordered = sprint(json!({"id": "A", "manual_order": 1.5}));
+    assert_eq!(ordered.manual_order(), Some(ManualOrder::new(1.5)));
+    assert_eq!(entry(&ordered), r#"{"id":"A","manual_order":1.5}"#);
+    for odd in [json!("first"), json!(null), json!([1])] {
+        let read = sprint(json!({"id": "A", "manual_order": odd}));
+        assert_eq!(read.manual_order(), None, "{odd}");
+    }
+    let mut set = Sprint::planned(name("B"));
+    set.set_manual_order(ManualOrder::new(2.0));
+    assert_eq!(set.manual_order().map(ManualOrder::value), Some(2.0));
+}
+
+#[test]
+fn a_sprint_put_after_another_goes_halfway_to_the_next_or_one_past_the_last() {
+    let unordered = sprints(json!([{"id": "A"}, {"id": "B"}, {"id": "C"}]));
+    assert_eq!(ManualOrder::after(&unordered, 0), ManualOrder::new(0.5));
+    assert_eq!(ManualOrder::after(&unordered, 2), ManualOrder::new(3.0));
+    let ordered =
+        sprints(json!([{"id": "A", "manual_order": 0.5}, {"id": "B", "manual_order": 0.75}]));
+    assert_eq!(ManualOrder::after(&ordered, 0), ManualOrder::new(0.625));
+}
+
+#[test]
+fn a_sprint_of_an_order_goes_before_the_first_ordered_higher() {
+    let held = sprints(json!([{"id": "A"}, {"id": "A2", "manual_order": 0.5}, {"id": "B"}]));
+    for (order, at) in [
+        (Some(0.25), 1),
+        (Some(0.5), 2),
+        (Some(0.75), 2),
+        (Some(9.0), 3),
+        (Some(-1.0), 0),
+        (None, 3),
+    ] {
+        assert_eq!(
+            place_for(&held, order.map(ManualOrder::new)),
+            at,
+            "{order:?}"
+        );
+    }
+    assert_eq!(place_for(&[], Some(ManualOrder::new(1.0))), 0);
 }

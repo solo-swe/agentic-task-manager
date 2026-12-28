@@ -32,6 +32,57 @@ impl SprintState {
     }
 }
 
+/// Where a sprint goes among the project's sprints when they are put in order by hand, lowest first. A sprint without
+/// one keeps the place it is stored in, which counts as its order.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Serialize, Deserialize, specta::Type)]
+#[serde(transparent)]
+pub struct ManualOrder(f64);
+
+impl ManualOrder {
+    #[must_use]
+    pub fn new(order: f64) -> Self {
+        Self(order)
+    }
+
+    #[must_use]
+    pub fn value(self) -> f64 {
+        self.0
+    }
+
+    /// The order of a sprint put among `sprints` right after the one at `after`: halfway between that sprint's order and
+    /// the next one's, one past it at the end.
+    #[must_use]
+    pub fn after(sprints: &[Sprint], after: usize) -> Self {
+        let order_at = |at: usize| order_of(sprints, at).value();
+        let previous = order_at(after);
+        Self(if after + 1 < sprints.len() {
+            f64::midpoint(previous, order_at(after + 1))
+        } else {
+            previous + 1.0
+        })
+    }
+}
+
+/// The order of the sprint at `at` among `sprints`: its own, else its place.
+#[must_use]
+pub fn order_of(sprints: &[Sprint], at: usize) -> ManualOrder {
+    sprints
+        .get(at)
+        .and_then(Sprint::manual_order)
+        .unwrap_or_else(|| ManualOrder(f64::from(u32::try_from(at).unwrap_or(u32::MAX))))
+}
+
+/// Where among `sprints` a sprint of order `order` goes: before the first whose order is higher, at the end without one.
+#[must_use]
+pub fn place_for(sprints: &[Sprint], order: Option<ManualOrder>) -> usize {
+    let Some(order) = order else {
+        return sprints.len();
+    };
+    (0..sprints.len())
+        .find(|at| order_of(sprints, *at) > order)
+        .unwrap_or(sprints.len())
+}
+
 /// What closing a sprint recorded on it, by the tasks' IDs: those done in it (archived ones too), those carried out of it
 /// unfinished and where to (`backlog` for none; absent when none were carried), and those added after it started.
 /// Stored on the sprint as `report`, its fields in this order; a report an older atm stored may have fewer, and is
@@ -130,6 +181,13 @@ pub struct Sprint {
     )]
     #[specta(type = SprintReport)]
     report: Option<SprintReport>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(type = ManualOrder)]
+    manual_order: Option<ManualOrder>,
 }
 
 impl Sprint {
@@ -153,7 +211,19 @@ impl Sprint {
             started_at: None,
             ended_at: None,
             report: None,
+            manual_order: None,
         }
+    }
+
+    /// Where it goes among the sprints put in order by hand; none: the place it is stored in.
+    #[must_use]
+    pub fn manual_order(&self) -> Option<ManualOrder> {
+        self.manual_order
+    }
+
+    /// It goes at `order` among the sprints put in order by hand.
+    pub fn set_manual_order(&mut self, order: ManualOrder) {
+        self.manual_order = Some(order);
     }
 
     /// What it is for is `goal` now (none: it has none). Whether that changed it.
