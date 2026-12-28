@@ -137,7 +137,7 @@ The same sections as 0.7's spike, run on 0.8 with updates from the version just 
 |---|---|
 | The first open, and a count | 5.5 ms (nothing rebuilt) |
 | Then a count and the 20 last updated | 0.8 ms |
-| A status change | 80 ms |
+| A status change | 80 ms: this store's sprints derive their counts over their 2,000 neighbors (section 10's schema, 70 ms on 0.7, 80 on 0.8), which atm's design never does; without that rule a change costs 0.2 ms (section 18) |
 | Opened again | 5.6 ms |
 | Opened by 0.7 after 0.8 opened it | **refused:** `NewerStoreFormat { found: 10, supported: 8 }` |
 
