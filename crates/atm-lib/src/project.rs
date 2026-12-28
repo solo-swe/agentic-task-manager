@@ -473,12 +473,6 @@ impl Project {
         })
     }
 
-    /// A decision on the record `read` gives (the collection's settings, with the tasks it names): `rule` decides on a
-    /// copy of it, and what differs is written ([`crate::changes::record_writes`]); read and decided again when another
-    /// write came between.
-    ///
-    /// # Errors
-    /// What `read` or `rule` refuse; as [`Self::write_records`].
     pub(crate) fn decide_on<T>(
         &mut self,
         mut read: impl FnMut(&Self) -> Result<atm_common::ProjectRecord>,
@@ -493,10 +487,6 @@ impl Project {
         })
     }
 
-    /// The collection's settings, its sprints and releases, and `tasks`: what a decision on them reads.
-    ///
-    /// # Errors
-    /// When the task data can't be read.
     pub(crate) fn settings_with(
         &self,
         tasks: Vec<atm_common::Task>,
