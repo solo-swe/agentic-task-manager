@@ -617,19 +617,20 @@ fn ready_and_blocked_follow_the_dependencies() {
 }
 
 #[test]
-fn a_store_deriving_its_ready_tasks_names_the_candidates_the_rule_judges() {
+fn the_stores_ready_and_unsure_tasks_are_the_candidates_the_rule_judges() {
     let tasks: Vec<Task> = [
         json!({"id": "T-1", "status": "done"}),
         json!({"id": "T-2", "status": "todo", "dependencies": ["T-1"]}),
         json!({"id": "T-3", "status": "todo"}),
         json!({"id": "T-4", "status": "todo", "dependencies": ["T-9"]}),
+        json!({"id": "T-5", "status": "skipped", "duplicate_of": "T-1"}),
+        json!({"id": "T-6", "status": "todo", "dependencies": ["T-5"]}),
+        json!({"id": "T-7", "status": "todo", "dependencies": ["T-3"]}),
     ]
     .into_iter()
     .map(task)
     .collect();
-    let store = MemoryStore::new(tasks, Vec::new(), &Map::new())
-        .unwrap()
-        .with_ready(vec![tid("T-2"), tid("T-4")]);
+    let store = MemoryStore::new(tasks, Vec::new(), &Map::new()).unwrap();
     let mut ready: Vec<String> = ready_ids(&in_memory(store))
         .unwrap()
         .iter()
@@ -638,8 +639,8 @@ fn a_store_deriving_its_ready_tasks_names_the_candidates_the_rule_judges() {
     ready.sort();
     assert_eq!(
         ready,
-        ["T-2"],
-        "T-3 not a candidate; T-4 waits on a task that isn't there"
+        ["T-2", "T-3", "T-6"],
+        "T-4 waits on a task that isn't there; T-6's skipped one duplicates a done task; T-7 waits on T-3"
     );
 }
 
@@ -913,7 +914,6 @@ fn a_pages_views_from_its_tasks_alone_are_the_whole_lists() {
         &serde_json::from_value(meta).unwrap(),
     )
     .unwrap()
-    .with_ready(Vec::new())
     .with_page(
         atm_db::TaskIdPage {
             ids: (1..=6).map(|n| tid(&format!("T-{n}"))).collect(),

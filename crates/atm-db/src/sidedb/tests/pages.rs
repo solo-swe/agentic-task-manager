@@ -76,8 +76,10 @@ fn numbers(store: &SidedbStore<InMemoryRepository>, query: &Query) -> Vec<u64> {
 
 fn sorted_in(store: &SidedbStore<InMemoryRepository>, order: TaskOrder) -> Vec<u64> {
     let vocab = store.vocabulary().unwrap();
-    let ready: HashSet<atm_common::TaskId> =
-        store.ready_tasks().unwrap().unwrap().into_iter().collect();
+    let ready: HashSet<atm_common::TaskId> = crate::test_support::ready_of(store)
+        .unwrap()
+        .into_iter()
+        .collect();
     let held = crate::test_support::held_tasks(store);
     let mut tasks: Vec<&Task> = held.iter().collect();
     order.sort(&mut tasks, vocab, &ready);

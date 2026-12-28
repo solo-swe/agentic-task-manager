@@ -38,7 +38,6 @@ pub struct MemoryStore {
 
 #[derive(Debug, Clone, Default)]
 struct DerivedData {
-    ready: Option<Vec<atm_common::TaskId>>,
     counts: Option<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>,
     sync: Option<atm_common::sync_status::SyncStatus>,
     clashes: Option<Vec<atm_common::clash::FieldClash>>,
@@ -148,13 +147,6 @@ impl MemoryStore {
             status_ids: crate::StatusIdSupport::Changeable,
             derived: DerivedData::default(),
         })
-    }
-
-    /// The same store, answering as one that derives its ready tasks would: these, whatever its tasks say.
-    #[must_use]
-    pub fn with_ready(mut self, ready: Vec<atm_common::TaskId>) -> Self {
-        self.derived.ready = Some(ready);
-        self
     }
 
     /// The same store, answering as one that keeps its sprints' counts would: these, whatever its tasks say.
@@ -422,10 +414,6 @@ impl MemoryStore {
         changes: &mut dyn FnMut() -> Result<crate::ChangeSet>,
     ) -> Result<()> {
         self.apply(&mut |work: &mut ChangeData| changes()?.apply_to_data(work))
-    }
-
-    fn ready_tasks(&self) -> Option<Result<Vec<atm_common::TaskId>>> {
-        self.derived.ready.clone().map(Ok)
     }
 
     fn task_page(&self, query: &crate::TaskPageQuery) -> Option<Result<crate::TaskIdPage>> {

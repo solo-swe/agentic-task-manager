@@ -244,20 +244,6 @@ impl<'a> CollectionData<'a> {
         Ok(found.into_iter().filter(|id| own.contains(id)).collect())
     }
 
-    /// The collection's ready tasks, where the store works them out.
-    #[must_use]
-    pub fn ready_tasks(&self) -> Option<Result<Vec<TaskId>>> {
-        let ready = self.store().ready_tasks()?;
-        Some(ready.and_then(|ids| {
-            let own: HashSet<TaskId> = self
-                .tasks_with_ids(&ids)?
-                .into_iter()
-                .filter_map(|task| task.id().cloned())
-                .collect();
-            Ok(ids.into_iter().filter(|id| own.contains(id)).collect())
-        }))
-    }
-
     /// A page of the collection's task IDs, where the store pages them.
     #[must_use]
     pub fn task_page(&self, query: &TaskPageQuery) -> Option<Result<TaskIdPage>> {

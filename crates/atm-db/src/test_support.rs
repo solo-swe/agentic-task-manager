@@ -30,6 +30,21 @@ pub(crate) fn tasks_of<S: Store>(store: &S) -> Result<Vec<Task>> {
     every(&store.task_dao()?)
 }
 
+pub(crate) fn ready_of<S: Store>(store: &S) -> Result<Vec<TaskId>> {
+    let ready = Query::new().eq(crate::READY, crate::FieldValue::Flag(true));
+    let dao = store.task_dao()?;
+    let mut ids = Vec::new();
+    let mut after = None;
+    loop {
+        let page = dao.list(&ready, after.as_ref())?;
+        ids.extend(page.entries.iter().filter_map(|t| t.id().cloned()));
+        match page.next {
+            Some(next) => after = Some(next),
+            None => return Ok(ids),
+        }
+    }
+}
+
 pub(crate) fn held_settings<S: Store>(store: &S) -> Result<ProjectRecord> {
     let project = every(&store.project_dao()?)?
         .into_iter()

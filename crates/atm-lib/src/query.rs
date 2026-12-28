@@ -120,10 +120,8 @@ fn ready_ids_of(project: &Project) -> Result<HashSet<TaskId>> {
     let archived = |id: &TaskId| archived_task(&data, id);
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
-    let candidates = match data.ready_tasks().transpose()? {
-        Some(ids) => data.tasks_with_ids(&ids)?,
-        None => data.tasks(&of_statuses(vocab, Kind::Todo))?,
-    };
+    let mut candidates = data.tasks(&Query::new().eq(atm_db::READY, FieldValue::Flag(true)))?;
+    candidates.extend(data.tasks(&Query::new().eq(atm_db::READY_UNSURE, FieldValue::Flag(true)))?);
     let held = data.dependencies_of(&candidates)?;
     let tasks: Vec<&Task> = held.iter().collect();
     let mut ready = HashSet::new();

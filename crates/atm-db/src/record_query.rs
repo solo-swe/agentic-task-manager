@@ -6,6 +6,14 @@ use crate::change_set::TaskPlace;
 /// A task's place, working or archived: a task lists as working unless a query asks for another place.
 pub const PLACE: Field = Field::named("place");
 
+/// Whether a task is ready, as the store can tell: to do, and every task it depends on that the store holds is done.
+/// One it doesn't hold (another project's, a missing one) is the rules' to judge.
+pub const READY: Field = Field::named("ready");
+
+/// Whether a to-do task's readiness is the rules' to judge, not [`READY`]'s: it depends on a task the store doesn't
+/// hold, or on a skipped one.
+pub const READY_UNSURE: Field = Field::named("ready_unsure");
+
 /// A field of a kind of record, as a query names it: each record type says which fields it has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Field(&'static str);

@@ -5,7 +5,7 @@ use super::files::last_with_id;
 use super::task_files::TaskFiles;
 use crate::change_set::{ChangeSet, TaskPlace};
 use crate::interface::Dao;
-use crate::listing::{count_of, page_of, task_value};
+use crate::listing::{HeldTasks, count_of, page_of};
 use crate::record_query::{ChangeBatch, Page, Query};
 
 pub struct JsonGitTaskDao<'a> {
@@ -86,9 +86,10 @@ impl Dao<Task> for JsonGitTaskDao<'_> {
             .tasks()
             .filter(|_| query.asks_place(TaskPlace::Working));
         let archived = archive.iter().flat_map(|archive| archive.iter());
+        let held = HeldTasks::of(snapshot.file.tasks(), &snapshot.file.vocabulary);
         Ok(page_of(
             working.chain(archived),
-            task_value,
+            |task| held.value(task),
             &query.without_place(),
             after,
         ))
@@ -106,9 +107,10 @@ impl Dao<Task> for JsonGitTaskDao<'_> {
             .tasks()
             .filter(|_| query.asks_place(TaskPlace::Working));
         let archived = archive.iter().flat_map(|archive| archive.iter());
+        let held = HeldTasks::of(snapshot.file.tasks(), &snapshot.file.vocabulary);
         Ok(count_of(
             working.chain(archived),
-            task_value,
+            |task| held.value(task),
             &query.without_place(),
         ))
     }

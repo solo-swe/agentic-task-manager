@@ -309,17 +309,6 @@ impl<R: Repository> SidedbStore<R> {
         write_links(db, &plan.later_links, &names)
     }
 
-    fn ready_ids(&self) -> Result<Vec<atm_common::TaskId>> {
-        let db = self.data()?;
-        let items = db
-            .items()
-            .ids(&Query::kind(schema::TASK).eq("ready", true))
-            .map_err(|e| failed(&e))?
-            .entries;
-        let mut ids = lazy::task_ids_of(db, &items)?;
-        Ok(items.iter().filter_map(|item| ids.remove(item)).collect())
-    }
-
     fn searched_ids(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
         let db = self.data()?;
         let tasks = || {
@@ -677,10 +666,6 @@ impl<R: Repository> Store for SidedbStore<R> {
 
     fn task_branches(&self) -> crate::TaskBranchSupport {
         crate::TaskBranchSupport::Supported
-    }
-
-    fn ready_tasks(&self) -> Option<Result<Vec<atm_common::TaskId>>> {
-        Some(self.ready_ids())
     }
 
     fn search(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {

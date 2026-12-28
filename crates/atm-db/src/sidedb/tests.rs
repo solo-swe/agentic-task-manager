@@ -8,7 +8,7 @@ use sidedb::{
 
 use super::*;
 use crate::test_support::{
-    change, held_record, held_settings, held_tasks, tasks_of, told, working_task,
+    change, held_record, held_settings, held_tasks, ready_of, tasks_of, told, working_task,
 };
 
 mod pages;
@@ -389,7 +389,7 @@ fn ready_tasks_and_a_sprints_counts_come_from_sidedb() {
     assert_eq!(sprint.derived_field("tasks"), Some(&Scalar::Int(2)));
     assert_eq!(sprint.derived_field("done"), Some(&Scalar::Int(1)));
     assert_eq!(sprint.derived_field("open"), Some(&Scalar::Int(1)));
-    assert_eq!(store.ready_tasks().unwrap().unwrap(), [id(2)]);
+    assert_eq!(ready_of(&store).unwrap(), [id(2)]);
     let counts = store.sprint_counts().unwrap().unwrap();
     let s1 = counts[&atm_common::SprintId::parse("S1").unwrap()];
     assert_eq!(
@@ -505,7 +505,7 @@ fn ready_tasks_counts_and_a_search_are_refused_without_a_database() {
         DatabaseName::or(None, DEFAULT_DATABASE),
         None,
     );
-    assert!(store.ready_tasks().unwrap().is_err());
+    assert!(ready_of(&store).is_err());
     assert!(store.sprint_counts().unwrap().is_err());
     assert!(store.search(&search("first")).is_err());
 }
@@ -1550,7 +1550,7 @@ fn a_tasks_from_links_to_its_inbox_item_and_a_sprint_counts_only_tasks() {
         2,
         "the task reads its from as it wrote it"
     );
-    let mut ready = tasks.ready_tasks().unwrap().unwrap();
+    let mut ready = ready_of(&tasks).unwrap();
     ready.sort();
     assert_eq!(ready, [id(2), item_id()]);
     let counts = tasks.sprint_counts().unwrap().unwrap();

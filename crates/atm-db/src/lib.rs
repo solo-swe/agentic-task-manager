@@ -75,7 +75,7 @@ pub use open::project_config;
 pub use page_query::{ElementFilter, SprintFilter, TaskIdPage, TaskPageQuery};
 pub use record_query::{
     Change, ChangeBatch, Condition, Direction, Field, FieldTest, FieldValue, OrderKey, PLACE, Page,
-    Query,
+    Query, READY, READY_UNSURE,
 };
 pub use server_record_store::{
     FileServerRecordStore, MemoryServerRecordStore, ServerRecordStore, ServerStartLock,

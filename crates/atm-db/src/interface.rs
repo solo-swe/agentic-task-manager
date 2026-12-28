@@ -172,16 +172,6 @@ pub trait Store {
         Vec::new()
     }
 
-    /// The to-do tasks whose dependencies in this store are all done, when the store derives them itself (the items
-    /// store's query, ADR-017 §3); none when the rules work them out from the tasks they read. Only a candidate list:
-    /// a dependency the store doesn't hold (another project's, a missing one) is the rules' to judge.
-    ///
-    /// # Errors
-    /// When the store can't be read.
-    fn ready_tasks(&self) -> Option<Result<Vec<TaskId>>> {
-        None
-    }
-
     /// The IDs of its working tasks (not the archive) whose searched fields match `text` (ATM-1166): from the store's
     /// full-text index, best match first, where it keeps one (the items store's, ADR-017); otherwise the tasks it
     /// lists, matched in memory by the same syntax, in its order.

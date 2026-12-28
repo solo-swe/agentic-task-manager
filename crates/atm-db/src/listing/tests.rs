@@ -2,8 +2,8 @@ use atm_common::task_page::{ListCount, PageSize};
 use atm_common::{Collection, Task};
 use serde_json::{Value, json};
 
-use super::{count_of, page_of, task_value};
-use crate::record_query::{Direction, Field, FieldValue, Query};
+use super::{HeldTasks, count_of, page_of, task_value};
+use crate::record_query::{Direction, Field, FieldValue, Query, READY, READY_UNSURE};
 
 fn task(stored: Value) -> Task {
     serde_json::from_value(stored).expect("a task")
@@ -113,4 +113,43 @@ fn a_limit_makes_pages_each_starting_where_the_last_ended() {
     assert_eq!(after, None, "the last page");
     let (past, none) = ids_after(&two, Some(&ListCount::of_len(9)));
     assert_eq!((past, none), (Vec::<String>::new(), None));
+}
+
+#[test]
+fn a_held_tasks_readiness_is_what_the_store_can_tell_and_the_rest_unsure() {
+    let tasks: Vec<Task> = [
+        json!({"id": "T-1", "status": "done"}),
+        json!({"id": "T-2", "status": "todo"}),
+        json!({"id": "T-3", "status": "todo", "dependencies": ["T-1"]}),
+        json!({"id": "T-4", "status": "todo", "dependencies": ["T-2"]}),
+        json!({"id": "T-5", "status": "todo", "dependencies": ["T-1", "T-9"]}),
+        json!({"id": "T-6", "status": "todo", "dependencies": ["01a00000-0000-7000-8000-000000000001:01a00000-0000-7000-8000-000000000002"]}),
+        json!({"id": "T-7", "status": "skipped"}),
+        json!({"id": "T-8", "status": "todo", "dependencies": ["T-7"]}),
+        json!({"id": "T-10", "status": "in_progress", "dependencies": ["T-9"]}),
+        json!({"id": "T-11", "status": "todo", "dependencies": ["T-12"]}),
+        json!({"id": "T-12"}),
+    ]
+    .into_iter()
+    .map(task)
+    .collect();
+    let vocabulary = atm_common::Vocabulary::default();
+    let held = HeldTasks::of(&tasks, &vocabulary);
+    let flagged = |field: Field| -> Vec<String> {
+        tasks
+            .iter()
+            .filter(|t| held.value(t)[field.name()] == json!(true))
+            .filter_map(|t| t.id().map(ToString::to_string))
+            .collect()
+    };
+    assert_eq!(
+        flagged(READY),
+        ["T-2", "T-3", "T-5", "T-6"],
+        "T-4 waits on T-2; T-8's dependency is skipped; T-11's has no status; T-10 isn't to do"
+    );
+    assert_eq!(
+        flagged(READY_UNSURE),
+        ["T-5", "T-6", "T-8"],
+        "one not held, another project's, a skipped one"
+    );
 }

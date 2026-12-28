@@ -1,10 +1,13 @@
 use std::cmp::Ordering;
+use std::collections::HashMap;
 
 use atm_common::task_page::ListCount;
-use atm_common::{Project, Task};
+use atm_common::{Kind, Project, Task, TaskId, TaskReference, Vocabulary};
 use serde_json::Value;
 
-use crate::record_query::{Condition, Direction, FieldTest, FieldValue, OrderKey, Page, Query};
+use crate::record_query::{
+    Condition, Direction, FieldTest, FieldValue, OrderKey, Page, Query, READY, READY_UNSURE,
+};
 
 pub fn task_value(task: &Task) -> Value {
     let mut value = serde_json::to_value(task).unwrap_or_default();
@@ -14,6 +17,63 @@ pub fn task_value(task: &Task) -> Value {
             .or_insert_with(|| Value::String(task.collection().name().to_owned()));
     }
     value
+}
+
+/// The working tasks a store holds, with its vocabulary: what a task's derived fields are worked out from, as sidedb
+/// derives them.
+pub struct HeldTasks<'a> {
+    vocabulary: &'a Vocabulary,
+    kinds: HashMap<&'a TaskId, Option<Kind>>,
+}
+
+impl<'a> HeldTasks<'a> {
+    #[must_use]
+    pub fn of(working: impl IntoIterator<Item = &'a Task>, vocabulary: &'a Vocabulary) -> Self {
+        Self {
+            vocabulary,
+            kinds: working
+                .into_iter()
+                .filter_map(|task| Some((task.id()?, task.kind(vocabulary))))
+                .collect(),
+        }
+    }
+
+    fn ready(&self, task: &Task) -> bool {
+        task.kind(self.vocabulary) == Some(Kind::Todo)
+            && task
+                .dependencies()
+                .filter_map(TaskReference::task)
+                .all(|id| {
+                    self.kinds
+                        .get(id)
+                        .is_none_or(|kind| *kind == Some(Kind::Done))
+                })
+    }
+
+    fn ready_unsure(&self, task: &Task) -> bool {
+        task.kind(self.vocabulary) == Some(Kind::Todo)
+            && task.dependencies().any(|dependency| match dependency {
+                TaskReference::Foreign(_) => true,
+                TaskReference::Task(id) => self
+                    .kinds
+                    .get(id)
+                    .is_none_or(|kind| *kind == Some(Kind::Skipped)),
+            })
+    }
+
+    /// `task`'s value with its derived fields.
+    #[must_use]
+    pub fn value(&self, task: &Task) -> Value {
+        let mut value = task_value(task);
+        if let Value::Object(fields) = &mut value {
+            fields.insert(READY.name().to_owned(), Value::Bool(self.ready(task)));
+            fields.insert(
+                READY_UNSURE.name().to_owned(),
+                Value::Bool(self.ready_unsure(task)),
+            );
+        }
+        value
+    }
 }
 
 pub fn project_value(project: &Project) -> Value {

@@ -4,7 +4,7 @@ use atm_common::{ChangeCursor, Error, Project, ProjectUid, Result, Task, TaskId}
 use super::shared::SharedMemoryStore;
 use crate::change_set::{ChangeSet, TaskPlace};
 use crate::interface::Dao;
-use crate::listing::{count_of, entry_value, page_of, project_value, task_value};
+use crate::listing::{HeldTasks, count_of, entry_value, page_of, project_value};
 use crate::record_query::{ChangeBatch, Page, Query};
 use crate::settings_entry::{self, SettingsEntry};
 
@@ -92,9 +92,10 @@ impl Dao<Task> for MemoryTaskDao {
                 .archive
                 .iter()
                 .filter(|_| query.asks_place(TaskPlace::Archive));
+            let held = HeldTasks::of(data.record.tasks(), &data.vocabulary);
             page_of(
                 working.chain(archived),
-                task_value,
+                |task| held.value(task),
                 &query.without_place(),
                 after,
             )
@@ -112,7 +113,12 @@ impl Dao<Task> for MemoryTaskDao {
                 .archive
                 .iter()
                 .filter(|_| query.asks_place(TaskPlace::Archive));
-            count_of(working.chain(archived), task_value, &query.without_place())
+            let held = HeldTasks::of(data.record.tasks(), &data.vocabulary);
+            count_of(
+                working.chain(archived),
+                |task| held.value(task),
+                &query.without_place(),
+            )
         }))
     }
 
