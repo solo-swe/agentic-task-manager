@@ -3,7 +3,6 @@ use std::path::{Component, Path, PathBuf};
 use atm_common::Result;
 use atm_common::pathtext::normalize;
 use atm_db::logo::{Logo, find_logo, logo_file};
-use atm_db::working::ChangeData;
 
 use crate::project::Project;
 
@@ -54,8 +53,8 @@ pub fn set_logo(project: &mut Project, path: &str, cwd: &Path) -> Result<String>
         }
         None => path.to_string(),
     };
-    crate::changes::change_holding(project, &[], |work: &mut ChangeData| {
-        work.record.set_logo(&relative);
+    project.change_settings(|settings| {
+        settings.set_logo(&relative);
         Ok(())
     })?;
     Ok(relative)
@@ -66,9 +65,7 @@ pub fn set_logo(project: &mut Project, path: &str, cwd: &Path) -> Result<String>
 /// # Errors
 /// A store error.
 pub fn unset_logo(project: &mut Project) -> Result<bool> {
-    crate::changes::change_holding(project, &[], |work: &mut ChangeData| {
-        Ok(work.record.unset_logo())
-    })
+    project.change_settings(|settings| Ok(settings.unset_logo()))
 }
 
 #[cfg(test)]

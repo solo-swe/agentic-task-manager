@@ -103,6 +103,12 @@ impl<'a> HeldTasks<'a> {
     }
 }
 
+/// Whether an update of the project `id` names may write the store's one project: it may when that is the project,
+/// and when it has no ID yet, which the update gives it.
+pub fn named(project: &Project, id: &atm_common::ProjectUid) -> bool {
+    project.id().is_none_or(|own| own == id)
+}
+
 pub fn project_value(project: &Project) -> Value {
     serde_json::to_value(project).unwrap_or_default()
 }

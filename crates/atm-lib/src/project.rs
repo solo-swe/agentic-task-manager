@@ -473,6 +473,28 @@ impl Project {
         })
     }
 
+    /// Change the project's settings: read, changed by `rule` (on a record that holds them alone, no tasks), and the
+    /// fields `rule` changed written ([`Self::write_records`]); read and changed again when another write set one of them
+    /// in between. Settings without an ID gain one with the write.
+    ///
+    /// # Errors
+    /// As [`Self::write_records`]; `rule`'s own error.
+    pub fn change_settings<T>(
+        &mut self,
+        mut rule: impl FnMut(&mut atm_common::ProjectRecord) -> Result<T>,
+    ) -> Result<T> {
+        crate::changes::retried(|| {
+            let read = self.settings()?;
+            let mut record = atm_common::ProjectRecord::new();
+            record.set_info(read.clone());
+            let out = rule(&mut record)?;
+            if let Some(write) = crate::changes::RecordWrite::project_update(&read, record.info()) {
+                self.write_records(&[write], &[])?;
+            }
+            Ok(out)
+        })
+    }
+
     /// Write the change set `rule` makes (ADR-021) to the task store alone, for a change that leaves the clone's local
     /// record as it is, and give back what `rule` returned beside it.
     ///

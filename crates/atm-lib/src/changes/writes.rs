@@ -122,13 +122,46 @@ impl RecordWrite {
             }
             Self::UpdateTask(id, changes) => update(store.task_dao()?, id, changes),
             Self::RemoveTask(id) => delete(store.task_dao()?, id),
-            Self::UpdateProject(id, changes) => update(store.project_dao()?, id, changes),
+            Self::UpdateProject(id, changes) => update_project(store.project_dao()?, id, changes),
             Self::CreateSprint(sprint) => create(store.sprint_dao()?, sprint.id(), sprint),
             Self::UpdateSprint(id, changes) => update(store.sprint_dao()?, id, changes),
             Self::DeleteSprint(id) => delete(store.sprint_dao()?, id),
             Self::CreateRelease(release) => create(store.release_dao()?, release.id(), release),
             Self::UpdateRelease(id, changes) => update(store.release_dao()?, id, changes),
         }
+    }
+}
+
+pub(crate) fn random_id() -> ProjectUid {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::hash::RandomState::new().build_hasher();
+    hasher.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    );
+    hasher.write_u32(std::process::id());
+    ProjectUid::parse(&format!("{:08x}", hasher.finish() & 0xffff_ffff))
+        .expect("eight hexadecimal digits are an ID")
+}
+
+impl RecordWrite {
+    /// The write of the project's settings `after` in place of `read`, none when they are the same. Settings without
+    /// an ID gain one with it: the first time atm writes a project that has none.
+    #[must_use]
+    pub fn project_update(read: &Project, after: &Project) -> Option<Self> {
+        if FieldChanges::between(read, after).is_empty() {
+            return None;
+        }
+        let mut after = after.clone();
+        let id = if let Some(id) = after.id() {
+            id.clone()
+        } else {
+            let id = random_id();
+            after.set_id(id.clone());
+            id
+        };
+        Some(Self::UpdateProject(id, FieldChanges::between(read, &after)))
     }
 }
 
@@ -191,6 +224,33 @@ fn create<T: RecordFields, I: Display>(
     }
 }
 
+enum WriteStep {
+    Done,
+    Again,
+}
+
+fn write_onto<T: RecordFields, I: Display>(
+    dao: &mut impl Dao<T, Id = I>,
+    id: &I,
+    changes: &FieldChanges<T>,
+    current: &T,
+) -> Result<WriteStep> {
+    match changes.against(current) {
+        UpdateOutcome::Held => Ok(WriteStep::Done),
+        UpdateOutcome::Clash(field) => Err(Error::Conflict(format!(
+            "{id}'s {field} was changed by another write since this command read it"
+        ))),
+        UpdateOutcome::Write(merged) => match dao.update(&merged) {
+            Err(Error::Conflict(_)) => Ok(WriteStep::Again),
+            written => written.map(|_| WriteStep::Done),
+        },
+    }
+}
+
+fn kept_changing(id: &impl Display) -> Error {
+    Error::Conflict(format!("{id} kept changing while this command wrote it"))
+}
+
 fn update<T: RecordFields, I: Display>(
     mut dao: impl Dao<T, Id = I>,
     id: &I,
@@ -200,22 +260,37 @@ fn update<T: RecordFields, I: Display>(
         let current = dao
             .read(id)?
             .ok_or_else(|| Error::Conflict(format!("{id} is gone since this command read it")))?;
-        match changes.against(&current) {
-            UpdateOutcome::Held => return Ok(()),
-            UpdateOutcome::Clash(field) => {
-                return Err(Error::Conflict(format!(
-                    "{id}'s {field} was changed by another write since this command read it"
-                )));
-            }
-            UpdateOutcome::Write(merged) => match dao.update(&merged) {
-                Err(Error::Conflict(_)) => {}
-                written => return written.map(drop),
-            },
+        if let WriteStep::Done = write_onto(&mut dao, id, changes, &current)? {
+            return Ok(());
         }
     }
-    Err(Error::Conflict(format!(
-        "{id} kept changing while this command wrote it"
-    )))
+    Err(kept_changing(id))
+}
+
+fn update_project(
+    mut dao: impl Dao<Project, Id = ProjectUid>,
+    id: &ProjectUid,
+    changes: &FieldChanges<Project>,
+) -> Result<()> {
+    for _ in 0..TRIES {
+        let held = dao
+            .list(&atm_db::Query::new(), None)?
+            .entries
+            .into_iter()
+            .next();
+        let Some(current) = held else {
+            return dao.create(&changes.after).map(drop);
+        };
+        if let Some(own) = current.id().filter(|own| *own != id) {
+            return Err(Error::Conflict(format!(
+                "the project's ID is {own} since this command read it, not {id}"
+            )));
+        }
+        if let WriteStep::Done = write_onto(&mut dao, id, changes, &current)? {
+            return Ok(());
+        }
+    }
+    Err(kept_changing(id))
 }
 
 fn delete<T, I>(mut dao: impl Dao<T, Id = I>, id: &I) -> Result<()> {

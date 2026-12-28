@@ -57,7 +57,9 @@ impl Dao<Project> for SidedbProjectDao<'_> {
 
     fn update(&mut self, record: &Project) -> Result<Project> {
         let id = id_of(record)?;
-        if self.read(id)?.is_none() {
+        if !lazy::stored_project(self.db)?
+            .is_some_and(|project| crate::listing::named(&project, id))
+        {
             return Err(Error::NotFound(format!("no project {id}")));
         }
         self.written(record)

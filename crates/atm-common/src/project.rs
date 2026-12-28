@@ -426,6 +426,11 @@ impl Project {
         self.statuses.iter().flatten()
     }
 
+    /// They become the project `id`'s: what a project without an ID gains the first time atm writes it.
+    pub fn set_id(&mut self, id: ProjectUid) {
+        put(&mut self.id, id);
+    }
+
     #[must_use]
     pub fn id(&self) -> Option<&ProjectUid> {
         self.id.as_ref()

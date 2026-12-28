@@ -245,6 +245,65 @@ fn sprints_and_releases_are_made_and_changed_field_by_field_and_made_once() {
     );
 }
 
+fn held_project(store: &TaskStore) -> Option<atm_common::Project> {
+    crate::pages::every(&store.project_dao().unwrap(), &Query::new())
+        .unwrap()
+        .into_iter()
+        .next()
+}
+
+#[test]
+fn a_project_without_an_id_gains_one_the_first_time_it_is_written_and_none_is_given_for_nothing() {
+    let meta = json!({"key": "REF"});
+    let store = SharedMemoryStore::new(
+        MemoryStore::new(vec![], vec![], meta.as_object().unwrap()).unwrap(),
+    )
+    .open();
+    let read = held_project(&store).unwrap();
+    assert_eq!(read.id(), None);
+    assert_eq!(RecordWrite::project_update(&read, &read), None);
+    let renamed = with(&read, &[("project", json!("Named"))]);
+    let write = RecordWrite::project_update(&read, &renamed).unwrap();
+    let RecordWrite::UpdateProject(given, _) = &write else {
+        panic!("a project update: {write:?}");
+    };
+    write_records(&store, std::slice::from_ref(&write)).unwrap();
+    write_records(&store, std::slice::from_ref(&write)).unwrap();
+    let kept = held_project(&store).unwrap();
+    assert_eq!(kept.id(), Some(given));
+    assert_eq!(kept.project_name(), Some("Named"));
+}
+
+#[test]
+fn a_store_with_no_settings_yet_is_given_them() {
+    let store = SharedMemoryStore::new(
+        MemoryStore::new(
+            vec![record(json!({"id": ONE}))],
+            vec![],
+            &serde_json::Map::new(),
+        )
+        .unwrap(),
+    )
+    .open();
+    assert_eq!(held_project(&store), None);
+    let named: atm_common::Project = record(json!({"project": "Named"}));
+    let write = RecordWrite::project_update(&atm_common::Project::default(), &named).unwrap();
+    write_records(&store, &[write]).unwrap();
+    assert_eq!(held_project(&store).unwrap().project_name(), Some("Named"));
+}
+
+#[test]
+fn a_project_whose_id_changed_since_it_was_read_is_not_written() {
+    let store = store();
+    let read = held_project(&store).unwrap();
+    let other: atm_common::Project = record(json!({"id": "other", "project": "Other"}));
+    let write =
+        RecordWrite::project_update(&other, &with(&other, &[("project", json!("X"))])).unwrap();
+    let refused = write_records(&store, &[write]).unwrap_err();
+    assert!(matches!(refused, Error::Conflict(_)), "{refused}");
+    assert_eq!(held_project(&store), Some(read));
+}
+
 #[test]
 fn the_project_is_changed_field_by_field() {
     let store = store();

@@ -95,18 +95,7 @@ fn left_out_statuses(held: &atm_common::Project, given: &atm_common::Project) ->
         .collect()
 }
 
-fn random_id() -> ProjectUid {
-    use std::hash::{BuildHasher, Hasher};
-    let mut hasher = std::hash::RandomState::new().build_hasher();
-    hasher.write_u128(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos()),
-    );
-    hasher.write_u32(std::process::id());
-    ProjectUid::parse(&format!("{:08x}", hasher.finish() & 0xffff_ffff))
-        .expect("eight hexadecimal digits are an ID")
-}
+use crate::changes::random_id;
 
 /// `atm db init`: give the project a `meta.id` if it has none (the dashboard keeps each project's saved view under
 /// it). The new ID, if it gave one.
