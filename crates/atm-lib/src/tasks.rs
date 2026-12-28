@@ -269,7 +269,10 @@ fn referenced(task: &Task) -> impl Iterator<Item = &TaskId> {
 fn scope_of(project: &Project, ids: &[TaskId]) -> Result<Option<Vec<Task>>> {
     let data = project.data();
     if project.collection() != atm_common::Collection::Tasks
-        || matches!(data.store().archive_support(), atm_db::ArchiveSupport::Kept)
+        || matches!(
+            data.store().capabilities().archive,
+            atm_db::ArchiveSupport::Kept
+        )
     {
         return Ok(None);
     }

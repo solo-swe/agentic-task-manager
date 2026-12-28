@@ -346,16 +346,12 @@ impl MemoryStore {
         self.here.clone()
     }
 
-    fn archive_support(&self) -> crate::ArchiveSupport {
-        self.archive_support
-    }
-
-    fn status_ids(&self) -> crate::StatusIdSupport {
-        self.status_ids
-    }
-
-    fn task_branches(&self) -> crate::TaskBranchSupport {
-        self.task_branches
+    fn capabilities(&self) -> crate::StoreCapabilities {
+        crate::StoreCapabilities {
+            task_branches: self.task_branches,
+            archive: self.archive_support,
+            status_ids: self.status_ids,
+        }
     }
 
     fn exists(&self) -> bool {
@@ -393,8 +389,11 @@ impl MemoryStore {
         self.derived.sync.clone().map(Ok)
     }
 
-    fn config_problems(&self) -> Vec<String> {
-        self.derived.config_problems.clone()
+    fn doctor(&self) -> crate::StorageReport {
+        crate::StorageReport {
+            config: self.derived.config_problems.clone(),
+            ..crate::StorageReport::default()
+        }
     }
 
     fn task_history(

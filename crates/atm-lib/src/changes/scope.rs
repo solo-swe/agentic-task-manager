@@ -70,7 +70,7 @@ impl TaskScope {
     ) -> Result<Self> {
         let data = project.data();
         let store = data.store();
-        if matches!(store.archive_support(), ArchiveSupport::Kept) {
+        if matches!(store.capabilities().archive, ArchiveSupport::Kept) {
             return Self::whole(project);
         }
         let mut ids: Vec<TaskId> = named.to_vec();
@@ -144,7 +144,7 @@ impl TaskScope {
     pub(crate) fn holding(project: &Project, values: &[HeldValue]) -> Result<Option<Self>> {
         let data = project.data();
         let store = data.store();
-        if matches!(store.archive_support(), ArchiveSupport::Kept) {
+        if matches!(store.capabilities().archive, ArchiveSupport::Kept) {
             return Ok(None);
         }
         let mut tasks = Vec::new();

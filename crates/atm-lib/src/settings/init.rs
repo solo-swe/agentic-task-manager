@@ -43,7 +43,7 @@ pub fn init_meta(project: &mut Project, new: &ProjectRecord) -> Result<(bool, Ve
         project.store_mut().create(&record)?;
         return Ok((true, keys));
     }
-    let fixed = project.store().status_ids();
+    let fixed = project.store().capabilities().status_ids;
     let mut set = crate::changes::change_named(project, &[], |work: &mut ChangeData| {
         if let atm_db::StatusIdSupport::Fixed(why) = fixed {
             let gone = left_out_statuses(work.record.info(), given.info());

@@ -45,10 +45,13 @@ fn a_stored_value_is_quoted_when_a_text_and_its_json_otherwise() {
 #[test]
 fn its_tasks_are_worked_on_the_shared_branch_only_saying_why() {
     let (_dir, store) = project_with(r#"{"tasks": []}"#);
-    let crate::TaskBranchSupport::SharedOnly(why) = store.task_branches() else {
+    let can = store.capabilities();
+    let crate::TaskBranchSupport::SharedOnly(why) = can.task_branches else {
         panic!("a branch per task refused (ATM-1132)");
     };
     assert!(why.contains("committed with the work"), "{why}");
+    assert_eq!(can.archive, crate::ArchiveSupport::Kept);
+    assert_eq!(can.status_ids, crate::StatusIdSupport::Changeable);
 }
 
 #[test]
@@ -93,7 +96,7 @@ fn what_it_read_is_kept_until_it_forgets_it_then_the_files_are_read_again() {
         0,
         "the archive kept too"
     );
-    store.forget_reads();
+    store.refresh().unwrap();
     assert!(working_task(&store, &tid("T-2")).unwrap().is_some());
     assert_eq!(archived_of(&store).unwrap().len(), 1);
 }
@@ -103,7 +106,7 @@ fn what_it_read_is_kept_when_told_to_forget_it_with_the_files_unchanged_since() 
     let (dir, mut store) = project_with(r#"{"tasks": [{"id": "T-1"}]}"#);
     let read = store.files.snapshot().unwrap();
     let archive = store.files.archive().unwrap();
-    store.forget_reads();
+    store.refresh().unwrap();
     assert!(Arc::ptr_eq(&read, &store.files.snapshot().unwrap()));
     assert!(Arc::ptr_eq(&archive, &store.files.archive().unwrap()));
     std::fs::write(
@@ -111,7 +114,7 @@ fn what_it_read_is_kept_when_told_to_forget_it_with_the_files_unchanged_since() 
         r#"{"tasks": [{"id": "T-1"}, {"id": "T-2"}]}"#,
     )
     .unwrap();
-    store.forget_reads();
+    store.refresh().unwrap();
     assert!(!Arc::ptr_eq(&read, &store.files.snapshot().unwrap()));
     assert!(working_task(&store, &tid("T-2")).unwrap().is_some());
 }
@@ -127,7 +130,7 @@ fn what_it_wrote_is_kept_when_told_to_forget_it_with_nothing_written_since() {
         })
         .unwrap();
     let written = store.files.snapshot().unwrap();
-    store.forget_reads();
+    store.refresh().unwrap();
     assert!(Arc::ptr_eq(&written, &store.files.snapshot().unwrap()));
     assert!(working_task(&store, &tid("T-2")).unwrap().is_some());
 }
@@ -135,8 +138,8 @@ fn what_it_wrote_is_kept_when_told_to_forget_it_with_nothing_written_since() {
 #[cfg(unix)]
 #[test]
 fn its_folder_is_checked_again_as_on_opening_a_file_linked_since_refused() {
-    let (dir, store) = project_with(r#"{"tasks": []}"#);
-    assert!(store.check_folder().is_ok());
+    let (dir, mut store) = project_with(r#"{"tasks": []}"#);
+    assert!(store.refresh().is_ok());
     let secret = dir.path().join("secret.json");
     std::fs::write(&secret, r#"{"tasks": []}"#).unwrap();
     std::os::unix::fs::symlink(
@@ -144,7 +147,7 @@ fn its_folder_is_checked_again_as_on_opening_a_file_linked_since_refused() {
         dir.path().join(TASK_DIR).join("tasks-archive.json"),
     )
     .unwrap();
-    let refused = store.check_folder().unwrap_err().to_string();
+    let refused = store.refresh().unwrap_err().to_string();
     assert!(refused.contains("is a symlink"), "{refused}");
 }
 

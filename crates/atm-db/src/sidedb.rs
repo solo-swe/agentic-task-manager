@@ -475,16 +475,29 @@ fn settle_keys(db: &Database) -> Result<()> {
     Ok(())
 }
 
+impl<R: Repository> SidedbStore<R> {
+    pub(crate) fn forget_reads(&mut self) {
+        self.vocabulary = OnceCell::new();
+    }
+}
+
 impl<R: Repository> Store for SidedbStore<R> {
-    fn check_folder(&self) -> Result<()> {
+    fn refresh(&mut self) -> Result<()> {
+        self.forget_reads();
         match &self.root {
             Some(root) => check_task_folder(root, &root.join(TASK_DIR)),
             None => Ok(()),
         }
     }
 
-    fn forget_reads(&mut self) {
-        self.vocabulary = OnceCell::new();
+    fn capabilities(&self) -> crate::StoreCapabilities {
+        crate::StoreCapabilities {
+            task_branches: crate::TaskBranchSupport::Supported,
+            archive: crate::ArchiveSupport::NotNeeded(NO_ARCHIVE),
+            status_ids: crate::StatusIdSupport::Fixed(
+                "on sidedb a status's ID is fixed once made: each task holds it (give every status its ID, and change its label to rename it)",
+            ),
+        }
     }
 
     fn vocabulary(&self) -> Result<&Vocabulary> {
@@ -517,20 +530,6 @@ impl<R: Repository> Store for SidedbStore<R> {
     ) -> Result<impl crate::interface::Dao<atm_common::Release, Id = atm_common::ReleaseId> + '_>
     {
         Ok(entry_dao::SidedbEntryDao::new(self.data()?))
-    }
-
-    fn archive_support(&self) -> crate::ArchiveSupport {
-        crate::ArchiveSupport::NotNeeded(NO_ARCHIVE)
-    }
-
-    fn status_ids(&self) -> crate::StatusIdSupport {
-        crate::StatusIdSupport::Fixed(
-            "on sidedb a status's ID is fixed once made: each task holds it (give every status its ID, and change its label to rename it)",
-        )
-    }
-
-    fn config_problems(&self) -> Vec<String> {
-        self.config_problems.clone()
     }
 
     fn sync(&self, urgency: SyncUrgency) -> Result<SyncOutcome> {
@@ -632,10 +631,6 @@ impl<R: Repository> Store for SidedbStore<R> {
             .and_then(crate::git::checked_out_branch)
     }
 
-    fn task_branches(&self) -> crate::TaskBranchSupport {
-        crate::TaskBranchSupport::Supported
-    }
-
     fn search(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
         self.searched_ids(text)
     }
@@ -676,9 +671,13 @@ impl<R: Repository> Store for SidedbStore<R> {
 
     fn doctor(&self) -> StorageReport {
         match self.data() {
-            Ok(_) => doctor::report(&self.repo, self.database.as_str()),
+            Ok(_) => StorageReport {
+                config: self.config_problems.clone(),
+                ..doctor::report(&self.repo, self.database.as_str())
+            },
             Err(e) => StorageReport {
                 errors: vec![e.to_string()],
+                config: self.config_problems.clone(),
                 ..StorageReport::default()
             },
         }

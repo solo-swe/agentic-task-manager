@@ -92,19 +92,26 @@ fn the_stamp_is_the_datas_now_and_moves_with_any_opens_write() {
 #[test]
 fn an_open_says_what_its_store_does_of_an_archive_and_task_branches() {
     let open = opened(&shared());
-    assert_eq!(open.archive_support(), crate::ArchiveSupport::Kept);
-    assert_eq!(open.task_branches(), crate::TaskBranchSupport::Supported);
+    assert_eq!(
+        open.capabilities(),
+        crate::StoreCapabilities {
+            task_branches: crate::TaskBranchSupport::Supported,
+            archive: crate::ArchiveSupport::Kept,
+            status_ids: crate::StatusIdSupport::Changeable,
+        }
+    );
     let none = MemoryStore::without_data()
         .with_archive_support(crate::ArchiveSupport::NotNeeded("none"))
-        .with_task_branches(crate::TaskBranchSupport::SharedOnly("shared only"));
+        .with_task_branches(crate::TaskBranchSupport::SharedOnly("shared only"))
+        .with_status_ids(crate::StatusIdSupport::Fixed("fixed"));
     let open = opened(&SharedMemoryStore::new(none));
     assert_eq!(
-        open.archive_support(),
-        crate::ArchiveSupport::NotNeeded("none")
-    );
-    assert_eq!(
-        open.task_branches(),
-        crate::TaskBranchSupport::SharedOnly("shared only")
+        open.capabilities(),
+        crate::StoreCapabilities {
+            task_branches: crate::TaskBranchSupport::SharedOnly("shared only"),
+            archive: crate::ArchiveSupport::NotNeeded("none"),
+            status_ids: crate::StatusIdSupport::Fixed("fixed"),
+        }
     );
 }
 

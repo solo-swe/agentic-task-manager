@@ -877,7 +877,7 @@ fn a_change_that_fails_writes_nothing_and_one_moving_tasks_to_an_archive_is_refu
     assert_eq!(store.latest_cursor(), before);
     assert_eq!(tasks_of(&store).unwrap().len(), 3);
     assert_eq!(
-        store.archive_support(),
+        store.capabilities().archive,
         crate::ArchiveSupport::NotNeeded(NO_ARCHIVE)
     );
 }
@@ -919,11 +919,33 @@ fn a_store_without_its_database_has_no_data_until_created() {
 }
 
 #[test]
+fn its_doctor_report_carries_what_is_wrong_with_its_configuration_with_data_or_without() {
+    let problem = vec!["store.sync_interval: not a duration".to_owned()];
+    let mut store = store_of(&document());
+    store.config_problems.clone_from(&problem);
+    assert_eq!(store.doctor().config, problem);
+    let mut empty = SidedbStore::of(
+        InMemoryRepository::new(),
+        DatabaseName::or(None, DEFAULT_DATABASE),
+        None,
+    );
+    empty.config_problems.clone_from(&problem);
+    let report = empty.doctor();
+    assert_eq!(report.config, problem);
+    assert_eq!(report.errors.len(), 1, "no data: {report:?}");
+}
+
+#[test]
 fn every_working_copy_has_the_same_tasks_and_branches_are_supported() {
     let store = store_of(&document());
     assert_eq!(store.copy_tasks("/elsewhere").len(), 3);
     assert!(store.copy_store("/elsewhere").is_err());
-    assert_eq!(store.task_branches(), crate::TaskBranchSupport::Supported);
+    let can = store.capabilities();
+    assert_eq!(can.task_branches, crate::TaskBranchSupport::Supported);
+    assert!(
+        matches!(can.status_ids, crate::StatusIdSupport::Fixed(why) if why.contains("fixed once made")),
+        "{can:?}"
+    );
     assert_eq!(store.stored_size(), StoredSize::default());
     assert!(store.working_copy().is_none());
     assert!(store.branch().is_none());

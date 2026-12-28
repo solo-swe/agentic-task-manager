@@ -449,7 +449,8 @@ pub fn convert(
     paths.extend(removed_tracked);
     paths.extend(target_files);
     let commit = committed(&vcs, &paths, &target.store)?;
-    let archive_kept = matches!(target_store.store().archive_support(), ArchiveSupport::Kept);
+    let can = target_store.store().capabilities();
+    let archive_kept = can.archive == ArchiveSupport::Kept;
     Ok(Conversion {
         to: target,
         tasks,

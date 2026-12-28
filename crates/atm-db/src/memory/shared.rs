@@ -73,11 +73,8 @@ pub struct MemoryStoreOpening {
 }
 
 impl Store for MemoryStoreOpening {
-    fn forget_reads(&mut self) {
+    fn refresh(&mut self) -> Result<()> {
         self.snapshot = self.shared.read_data(MemoryStore::clone);
-    }
-
-    fn check_folder(&self) -> Result<()> {
         Ok(())
     }
 
@@ -122,16 +119,8 @@ impl Store for MemoryStoreOpening {
         self.snapshot.here()
     }
 
-    fn archive_support(&self) -> crate::ArchiveSupport {
-        self.snapshot.archive_support()
-    }
-
-    fn status_ids(&self) -> crate::StatusIdSupport {
-        self.snapshot.status_ids()
-    }
-
-    fn task_branches(&self) -> crate::TaskBranchSupport {
-        self.snapshot.task_branches()
+    fn capabilities(&self) -> crate::StoreCapabilities {
+        self.snapshot.capabilities()
     }
 
     fn stored_size(&self) -> crate::interface::StoredSize {
@@ -175,8 +164,8 @@ impl Store for MemoryStoreOpening {
         Ok(self.snapshot.derived.clashes.clone().unwrap_or_default())
     }
 
-    fn config_problems(&self) -> Vec<String> {
-        self.snapshot.config_problems()
+    fn doctor(&self) -> crate::StorageReport {
+        self.snapshot.doctor()
     }
 
     fn task_history(

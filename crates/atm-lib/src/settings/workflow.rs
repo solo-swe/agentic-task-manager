@@ -71,7 +71,7 @@ pub fn set_workflow(
         })
         .transpose()?;
     if change.branches == Some(Branches::Task)
-        && let TaskBranchSupport::SharedOnly(why) = project.store().task_branches()
+        && let TaskBranchSupport::SharedOnly(why) = project.store().capabilities().task_branches
     {
         return Err(Error::Invalid(format!(
             "--branches task can't be set: {why}"

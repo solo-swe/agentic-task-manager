@@ -195,8 +195,7 @@ impl Project {
     }
 
     pub(crate) fn renewed(&mut self) -> Result<()> {
-        self.parts.store.store_mut().forget_reads();
-        self.parts.store.store().check_folder()
+        self.parts.store.store_mut().refresh()
     }
 
     /// Who works on it.

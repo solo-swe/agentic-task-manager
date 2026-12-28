@@ -21,7 +21,7 @@ pub fn task_of(
     let Some(reviews) = reviews else {
         return Ok(id);
     };
-    let holders = match project.store().archive_support() {
+    let holders = match project.store().capabilities().archive {
         atm_db::ArchiveSupport::Kept => alias_holders_in_record(project, key)?,
         atm_db::ArchiveSupport::NotNeeded(_) => alias_holders_by_query(project, key)?,
     };

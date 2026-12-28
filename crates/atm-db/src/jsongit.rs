@@ -127,16 +127,32 @@ impl JsonGitStore {
     fn forget_own_reads(&mut self) {
         self.kept = OnceCell::new();
     }
-}
-
-impl Store for JsonGitStore {
-    fn check_folder(&self) -> Result<()> {
-        paths::check_store_folder(&self.paths().root)
-    }
 
     fn forget_reads(&mut self) {
         if self.files.forget_reads() {
             self.forget_own_reads();
+        }
+    }
+
+    fn check_folder(&self) -> Result<()> {
+        paths::check_store_folder(&self.paths().root)
+    }
+}
+
+impl Store for JsonGitStore {
+    fn refresh(&mut self) -> Result<()> {
+        self.forget_reads();
+        self.check_folder()
+    }
+
+    fn capabilities(&self) -> crate::StoreCapabilities {
+        crate::StoreCapabilities {
+            task_branches: crate::TaskBranchSupport::SharedOnly(
+                "this project's tasks are kept in .agentic-task-manager/ and committed with the work, so every branch \
+                 would carry statuses of its own: its tasks are worked on one shared branch",
+            ),
+            archive: crate::ArchiveSupport::Kept,
+            status_ids: crate::StatusIdSupport::Changeable,
         }
     }
 
@@ -252,13 +268,6 @@ impl Store for JsonGitStore {
 
     fn branch(&self) -> Option<atm_common::BranchName> {
         checked_out_branch(&self.files.paths.root)
-    }
-
-    fn task_branches(&self) -> crate::TaskBranchSupport {
-        crate::TaskBranchSupport::SharedOnly(
-            "this project's tasks are kept in .agentic-task-manager/ and committed with the work, so every branch would \
-             carry statuses of its own: its tasks are worked on one shared branch",
-        )
     }
 
     fn stamp(&self) -> StoreStamp {

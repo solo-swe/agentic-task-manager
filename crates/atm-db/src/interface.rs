@@ -94,10 +94,9 @@ pub trait Store {
     /// When it has some already, or it can't be written.
     fn create(&mut self, record: &ProjectRecord) -> Result<()>;
 
-    /// What is wrong with the storage itself, in `atm doctor`'s words; atm's own checks of the data are atm's.
-    fn doctor(&self) -> StorageReport {
-        StorageReport::default()
-    }
+    /// What is wrong with the storage itself and the configuration keys it reads, in `atm doctor`'s words; atm's own
+    /// checks of the data are atm's.
+    fn doctor(&self) -> StorageReport;
 
     /// What a tolerant read found wrong with the task data (T-377); nothing for a strict one.
     ///
@@ -112,23 +111,8 @@ pub trait Store {
         None
     }
 
-    /// Whether the project's tasks can be worked on branches of their own (ADR-018 §5.1), or on the shared branch only:
-    /// the store's to say, as only it knows where its data lives.
-    fn task_branches(&self) -> TaskBranchSupport {
-        TaskBranchSupport::Supported
-    }
-
-    /// Whether the project keeps finished tasks in an archive (`atm db archive`), or needs none: the store's to say, as
-    /// only it knows how its lists are read.
-    fn archive_support(&self) -> ArchiveSupport {
-        ArchiveSupport::Kept
-    }
-
-    /// Whether a status's ID may change once it is made, or only its label (the items store: a task holds its status's
-    /// ID, ADR-017 §2.3, so a changed ID would leave its tasks on a status that is gone): the store's to say.
-    fn status_ids(&self) -> StatusIdSupport {
-        StatusIdSupport::Changeable
-    }
+    /// What it can do: task branches, an archive, statuses' IDs changed.
+    fn capabilities(&self) -> StoreCapabilities;
 
     /// Sync with the store's other replicas as `urgency` says; what it did, in the store's words.
     ///
@@ -148,11 +132,6 @@ pub trait Store {
         Vec::new()
     }
 
-    /// What is wrong with the configuration keys this store reads, in `atm doctor`'s words.
-    fn config_problems(&self) -> Vec<String> {
-        Vec::new()
-    }
-
     /// The IDs of its working tasks (not the archive) whose searched fields match `text` (ATM-1166): from the store's
     /// full-text index, best match first, where it keeps one (the items store's, ADR-017); otherwise the tasks it
     /// lists, matched in memory by the same syntax, in its order.
@@ -165,17 +144,14 @@ pub trait Store {
     /// (ADR-017 §2). A store that doesn't keeps who did what in the data alone (`updated_by`), and ignores it.
     fn write_as(&mut self, _author: &Actor) {}
 
-    /// Forget what it has read, so the next read is of the data as it is then: a store kept open between requests
-    /// would otherwise answer with what it read for an earlier one. A store that can tell its data unchanged since
-    /// may keep what it read.
-    fn forget_reads(&mut self);
-
-    /// The checks of its folder it runs when it opens, run again: a store kept open between requests may find its
-    /// folder changed since (docs/security-review.md F7, F8).
+    /// Ready it for another request, as a store kept open between requests must be: forget what it has read, so the
+    /// next read is of the data as it is then (a store that can tell its data unchanged since may keep it), and run
+    /// the checks of its folder it runs when it opens again, as the folder may have changed since
+    /// (docs/security-review.md F7, F8).
     ///
     /// # Errors
     /// What its opening would refuse now.
-    fn check_folder(&self) -> Result<()>;
+    fn refresh(&mut self) -> Result<()>;
 
     /// How its syncing with other replicas has gone, for a store that syncs (the items store's replica, ADR-017 §6;
     /// ATM-1215); none for one that doesn't.
@@ -369,7 +345,19 @@ pub struct StoredSize {
     pub archive: atm_common::ByteCount,
 }
 
-/// [`Store::archive_support`]: whether a store keeps finished tasks in an archive.
+/// [`Store::capabilities`]: what a store can do, which only it knows, as only it knows where and how its data lives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StoreCapabilities {
+    /// Whether the project's tasks can be worked on branches of their own (ADR-018 §5.1), or on the shared branch only.
+    pub task_branches: TaskBranchSupport,
+    /// Whether the project keeps finished tasks in an archive (`atm db archive`), or needs none.
+    pub archive: ArchiveSupport,
+    /// Whether a status's ID may change once it is made, or only its label (the items store: a task holds its
+    /// status's ID, ADR-017 §2.3, so a changed ID would leave its tasks on a status that is gone).
+    pub status_ids: StatusIdSupport,
+}
+
+/// Whether a store keeps finished tasks in an archive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArchiveSupport {
     /// Finished tasks move to an archive, so the working tasks stay small.
@@ -378,7 +366,7 @@ pub enum ArchiveSupport {
     NotNeeded(&'static str),
 }
 
-/// [`Store::status_ids`]: whether a status's ID may change once made.
+/// Whether a status's ID may change once made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusIdSupport {
     /// It may change (the task file: a project renames its statuses' IDs as it likes).
@@ -387,7 +375,7 @@ pub enum StatusIdSupport {
     Fixed(&'static str),
 }
 
-/// [`Store::task_branches`]: whether a store can keep tasks worked on branches of their own.
+/// Whether a store can keep tasks worked on branches of their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskBranchSupport {
     Supported,
@@ -395,11 +383,14 @@ pub enum TaskBranchSupport {
     SharedOnly(&'static str),
 }
 
+/// [`Store::doctor`]: what is wrong with the storage itself and the configuration it reads.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StorageReport {
     pub errors: Vec<String>,
     pub warnings: Vec<String>,
     pub malformed: Vec<MalformedValue>,
+    /// What is wrong with the configuration keys the store reads.
+    pub config: Vec<String>,
 }
 
 #[cfg(test)]

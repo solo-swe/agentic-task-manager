@@ -235,7 +235,7 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
             &root.join(atm_common::TASK_DIR),
         ));
     }
-    found.extend(project.store().config_problems());
+    found.extend(storage.config);
     let reviews = project.review_store();
     found.extend(atm_review::ReviewStore::config_problems(&reviews));
     let review_health = atm_review::ReviewStore::health(&reviews);

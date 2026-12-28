@@ -167,7 +167,7 @@ fn write_archive(
 }
 
 pub(crate) fn keeps_an_archive(project: &Project) -> Result<()> {
-    match project.store().archive_support() {
+    match project.store().capabilities().archive {
         ArchiveSupport::Kept => Ok(()),
         ArchiveSupport::NotNeeded(why) => Err(Error::failed(why)),
     }
@@ -176,7 +176,7 @@ pub(crate) fn keeps_an_archive(project: &Project) -> Result<()> {
 /// Whether the project keeps an archive, as the dashboard is told it (ATM-1216).
 #[must_use]
 pub fn archive_mode(project: &Project) -> ArchiveMode {
-    match project.store().archive_support() {
+    match project.store().capabilities().archive {
         ArchiveSupport::Kept => ArchiveMode::Kept,
         ArchiveSupport::NotNeeded(_) => ArchiveMode::NotNeeded,
     }
