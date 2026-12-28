@@ -66,6 +66,7 @@
               "blocked_at": "2026-05-01T10:00:00Z",
               "notes": [
                 {
+                  "id": "019de2fb-1900-7390-be46-87f98116f358",
                   "at": "2026-05-01T10:00:00Z",
                   "kind": "note",
                   "text": "Needs the reviewer agent's call on the schema",
@@ -113,6 +114,7 @@
               "attempts": [{ "from": "2026-05-01T09:00:00Z", "to": "2026-05-01T09:30:00Z", "by": "alice" }],
               "notes": [
                 {
+                  "id": "019de2fb-1900-782b-ac3c-95ceb2ce6fef",
                   "at": "2026-05-01T10:00:00Z",
                   "kind": "answer",
                   "text": "Which API? → The REST one; Keep v1? → No",
@@ -143,7 +145,7 @@
         "updated_at": "2026-05-01T10:00:00Z",
         "updated_by": "Hakan",
         "notes": [
-          { "at": "2026-05-01T10:00:00Z", "kind": "answer", "text": "A? → Yes; B? → (no answer)", "by": "Hakan" }
+          { "id": "019de2fb-1900-7bab-8789-73d517219f2a", "at": "2026-05-01T10:00:00Z", "kind": "answer", "text": "A? → Yes; B? → (no answer)", "by": "Hakan" }
         ],
         "claim": null
       }
@@ -180,9 +182,9 @@
           { "from": "2026-05-01T12:00:00Z", "to": "2026-05-01T12:30:00Z", "on": "agent" }
         ],
         "notes": [
-          { "at": "2026-05-01T11:00:00Z", "kind": "answer", "text": "A? → Yes", "by": "Hakan" },
-          { "at": "2026-05-01T12:00:00Z", "kind": "note", "text": "Schema", "by": "alice" },
-          { "at": "2026-05-01T12:30:00Z", "kind": "note", "text": "Skipped: Not needed", "by": "Hakan" }
+          { "id": "019de332-0780-761e-9765-890aa2f5578e", "at": "2026-05-01T11:00:00Z", "kind": "answer", "text": "A? → Yes", "by": "Hakan" },
+          { "id": "019de368-f600-76c3-a3c2-8ad3b5b01c82", "at": "2026-05-01T12:00:00Z", "kind": "note", "text": "Schema", "by": "alice" },
+          { "id": "019de384-6d40-75c0-b83e-e2a40a8a1ed3", "at": "2026-05-01T12:30:00Z", "kind": "note", "text": "Skipped: Not needed", "by": "Hakan" }
         ],
         "skipped_at": "2026-05-01T12:30:00Z",
         "claim": null

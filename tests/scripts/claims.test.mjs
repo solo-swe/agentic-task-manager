@@ -198,7 +198,9 @@ describe('claims', () => {
       assert.equal(t.status, 'todo');
       assert.equal(t.started_at, undefined);
       assert.equal(t.started_by, undefined);
-      assert.deepEqual(t.notes, [{ at: at(31), kind: 'failure', text: 'lease expired (alice)' }]);
+      assert.deepEqual(t.notes, [
+        { id: '019de317-7aa0-7b3e-a7e2-772d92c1b734', at: at(31), kind: 'failure', text: 'lease expired (alice)' },
+      ]);
       // Now bob can take it; alice's late heartbeat is told what happened
       assert.equal(runAtm(['task', 'state', 'T-001', 'in_progress'], root, as('bob', 32)).code, 0);
       const late = runAtm(['claim', 'heartbeat', 'T-001'], root, as('alice', 33));

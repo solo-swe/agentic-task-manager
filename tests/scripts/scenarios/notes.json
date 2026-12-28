@@ -30,6 +30,7 @@
               "attempts": [{ "from": "2026-05-01T09:00:00Z", "to": "2026-05-01T10:00:00Z", "by": "alice" }],
               "notes": [
                 {
+                  "id": "019de2fb-1900-7e52-86ed-8d495397ce50",
                   "at": "2026-05-01T10:00:00Z",
                   "kind": "handoff",
                   "text": "Linux baselines still to regenerate; src/a.ts is uncommitted",
@@ -77,6 +78,7 @@
               "commits": ["abc1234"],
               "notes": [
                 {
+                  "id": "019de2fb-1900-783b-95ee-72c090edc6b8",
                   "at": "2026-05-01T10:00:00Z",
                   "kind": "outcome",
                   "text": "Added the footer; 3 new tests",
@@ -114,6 +116,7 @@
     "env": { "ATM_NOW": "2026-05-01T10:00:00Z", "ATM_AGENT": "carol" },
     "expect": {
       "json": {
+        "id": "019de2fb-1900-7a60-ab28-d5b8af484d05",
         "at": "2026-05-01T10:00:00Z",
         "kind": "note",
         "text": "Follow-up in T-9",
@@ -132,6 +135,7 @@
                   "text": "first"
                 },
                 {
+                  "id": "019de2fb-1900-7a60-ab28-d5b8af484d05",
                   "at": "2026-05-01T10:00:00Z",
                   "kind": "note",
                   "text": "Follow-up in T-9",

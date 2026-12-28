@@ -158,12 +158,14 @@
               "notes": [
                 {
                   "at": "2026-01-01T09:00:00Z",
+                  "id": "019b78c9-0a80-71d2-9d40-c8d125c384fe",
                   "by": "me",
                   "kind": "note",
                   "text": "Skipped: not needed"
                 },
                 {
                   "at": "2026-01-02T09:00:00Z",
+                  "id": "019b7def-6680-71bd-b795-5c4827a71750",
                   "by": "me",
                   "kind": "note",
                   "text": "Reopened: needed after all"

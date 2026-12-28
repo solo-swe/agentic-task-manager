@@ -28,7 +28,7 @@
         "updated_at": "2026-05-01T10:00:00Z",
         "updated_by": "Hakan",
         "reviewed_at": "2026-05-01T10:00:00Z",
-        "notes": [{ "at": "2026-05-01T10:00:00Z", "by": "Hakan", "kind": "rejection", "text": "Name the columns" }],
+        "notes": [{ "id": "019de2fb-1900-7315-a3cc-ce886224b66c", "at": "2026-05-01T10:00:00Z", "by": "Hakan", "kind": "rejection", "text": "Name the columns" }],
         "claim": null
       }
     }
@@ -136,6 +136,7 @@
               "reviewed_at": "2026-05-01T10:00:00Z",
               "notes": [
                 {
+                  "id": "019de2fb-1900-71c5-a462-3f743d940dc7",
                   "at": "2026-05-01T10:00:00Z",
                   "by": "Hakan",
                   "kind": "note",

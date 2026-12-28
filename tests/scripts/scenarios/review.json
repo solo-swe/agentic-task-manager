@@ -26,6 +26,7 @@
         "review_state": "waiting",
         "notes": [
           {
+            "id": "019de304-40c0-727b-a402-9d9e26b49c87",
             "at": "2026-05-01T10:10:00Z",
             "kind": "review",
             "text": "Check the column order",
@@ -81,6 +82,7 @@
               ],
               "notes": [
                 {
+                  "id": "019de2fb-1900-7fc0-9743-9d4827811f61",
                   "at": "2026-05-01T10:00:00Z",
                   "kind": "outcome",
                   "text": "Looks good",
@@ -138,6 +140,7 @@
         "reviewed_at": "2026-05-01T10:00:00Z",
         "notes": [
           {
+            "id": "019de2fb-1900-7422-896d-bcc24d35c8ec",
             "at": "2026-05-01T10:00:00Z",
             "kind": "rejection",
             "text": "Names don't match the API",

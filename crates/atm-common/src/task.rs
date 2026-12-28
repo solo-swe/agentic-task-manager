@@ -17,7 +17,7 @@ pub use conversation::{
     Comment, CommentId, CommentText, MAX_COMMENT, NewComment, Thread, WaitingOn, may_resolve,
 };
 pub use history_entry::HistoryEntry;
-pub use notes::{Answer, MAX_NOTE, Note, NoteKind, NoteText, Question};
+pub use notes::{Answer, MAX_NOTE, Note, NoteId, NoteKind, NoteText, Question};
 pub use values::{
     BlockedOn, Collaborator, Outcome, ReviewMode, ReviewState, SprintNaming, SprintReviewState,
     TaskResolution,

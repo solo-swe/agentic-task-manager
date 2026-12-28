@@ -32,7 +32,7 @@
               "skipped_at": "2026-05-01T12:00:00Z",
               "resolution": "duplicate",
               "duplicate_of": "T-1",
-              "notes": [{ "at": "2026-05-01T12:00:00Z", "by": "bob", "kind": "note", "text": "Skipped: Same as T-1" }]
+              "notes": [{ "id": "019de368-f600-7247-ae84-a208b20e914a", "at": "2026-05-01T12:00:00Z", "by": "bob", "kind": "note", "text": "Skipped: Same as T-1" }]
             }
           ]
         }
@@ -62,7 +62,7 @@
         "updated_by": "bob",
         "skipped_at": "2026-05-01T12:00:00Z",
         "resolution": "obsolete",
-        "notes": [{ "at": "2026-05-01T12:00:00Z", "by": "bob", "kind": "note", "text": "Skipped: Gone" }],
+        "notes": [{ "id": "019de368-f600-7c98-abed-3627e9752246", "at": "2026-05-01T12:00:00Z", "by": "bob", "kind": "note", "text": "Skipped: Gone" }],
         "claim": null
       },
       "files": { ".agentic-task-manager/tasks.json": true }
@@ -80,7 +80,7 @@
         "updated_at": "2026-05-01T12:00:00Z",
         "updated_by": "bob",
         "skipped_at": "2026-05-01T12:00:00Z",
-        "notes": [{ "at": "2026-05-01T12:00:00Z", "by": "bob", "kind": "note", "text": "Skipped: Not needed" }],
+        "notes": [{ "id": "019de368-f600-73d9-8b9d-36e43b523351", "at": "2026-05-01T12:00:00Z", "by": "bob", "kind": "note", "text": "Skipped: Not needed" }],
         "claim": null
       }
     }
@@ -146,8 +146,8 @@
         "updated_at": "2026-05-01T12:00:00Z",
         "updated_by": "bob",
         "notes": [
-          { "at": "2026-05-01T12:00:00Z", "by": "bob", "kind": "note", "text": "Skipped: Not needed" },
-          { "at": "2026-05-01T12:00:00Z", "by": "bob", "kind": "note", "text": "Reopened: Needed after all" }
+          { "id": "019de368-f600-73d9-8b9d-36e43b523351", "at": "2026-05-01T12:00:00Z", "by": "bob", "kind": "note", "text": "Skipped: Not needed" },
+          { "id": "019de368-f600-7d85-bd5d-c86ab56620f5", "at": "2026-05-01T12:00:00Z", "by": "bob", "kind": "note", "text": "Reopened: Needed after all" }
         ],
         "claim": null
       }

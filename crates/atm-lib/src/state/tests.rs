@@ -564,9 +564,15 @@ fn block_says_what_it_waits_for_and_unblock_turns_the_answers_into_a_note() {
         json!(t)["blocks"],
         json!([{"from": "2026-01-01T00:00:00Z", "to": "2026-01-01T00:00:00Z", "on": "user"}])
     );
+    let answer = atm_common::task::NoteId::of(
+        atm_common::task::NoteKind::Answer,
+        "Which? → A",
+        Some("u"),
+        atm_common::Instant::parse("2026-01-01T00:00:00Z").unwrap(),
+    );
     assert_eq!(
         json!(t)["notes"][0],
-        json!({"at": "2026-01-01T00:00:00Z", "kind": "answer", "text": "Which? → A", "by": "u"})
+        json!({"id": answer.as_str(), "at": "2026-01-01T00:00:00Z", "kind": "answer", "text": "Which? → A", "by": "u"})
     );
 }
 

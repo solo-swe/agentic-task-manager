@@ -1,10 +1,14 @@
 use serde_json::{Value, json};
 
-use super::{Answer, MAX_NOTE, Note, NoteKind, NoteText, Question};
+use super::{Answer, MAX_NOTE, Note, NoteId, NoteKind, NoteText, Question};
 use crate::{Actor, Instant, Task};
 
 fn task(stored: Value) -> Task {
     serde_json::from_value(stored).expect("a task")
+}
+
+fn id_of(kind: NoteKind, text: &str, by: Option<&str>, at_time: &str) -> String {
+    NoteId::of(kind, text, by, at(at_time)).as_str().to_string()
 }
 
 fn at(text: &str) -> Instant {
@@ -32,15 +36,24 @@ fn notes_say_who_wrote_them() {
         Some(&Actor::named("")),
         at("2026-01-01T00:00:02Z"),
     );
+    let shipped = id_of(
+        NoteKind::Outcome,
+        "Shipped",
+        Some("alice"),
+        "2026-01-01T00:00:00Z",
+    );
+    let x = id_of(NoteKind::Note, "x", None, "2026-01-01T00:00:01Z");
+    let y = id_of(NoteKind::Note, "y", None, "2026-01-01T00:00:02Z");
     assert_eq!(
         json!(t)["notes"],
         json!([
-            {"at": "2026-01-01T00:00:00Z", "kind": "outcome", "text": "Shipped", "by": "alice"},
-            {"at": "2026-01-01T00:00:01Z", "kind": "note", "text": "x"},
-            {"at": "2026-01-01T00:00:02Z", "kind": "note", "text": "y"}
+            {"id": shipped, "at": "2026-01-01T00:00:00Z", "kind": "outcome", "text": "Shipped", "by": "alice"},
+            {"id": x, "at": "2026-01-01T00:00:01Z", "kind": "note", "text": "x"},
+            {"id": y, "at": "2026-01-01T00:00:02Z", "kind": "note", "text": "y"}
         ])
     );
     let first = t.notes().next().unwrap();
+    assert_eq!(first.id().map(NoteId::as_str), Some(shipped.as_str()));
     assert_eq!(
         (first.at(), first.kind(), first.text(), first.by()),
         (
@@ -104,9 +117,10 @@ fn a_question_is_written_and_read_as_its_text_and_a_long_one_isnt_one() {
 fn a_note_on_notes_that_arent_a_list_starts_the_list() {
     let mut t = task(json!({"id": "T-1", "notes": "broken"}));
     t.add_note(NoteKind::Handoff, &text("Left"), None, Instant::EPOCH);
+    let left = id_of(NoteKind::Handoff, "Left", None, "1970-01-01T00:00:00Z");
     assert_eq!(
         json!(t)["notes"],
-        json!([{"at": "1970-01-01T00:00:00Z", "kind": "handoff", "text": "Left"}])
+        json!([{"id": left, "at": "1970-01-01T00:00:00Z", "kind": "handoff", "text": "Left"}])
     );
 }
 
@@ -136,10 +150,113 @@ fn an_entry_that_isnt_a_note_is_none() {
     let mut t = task(json!({"notes": ["junk", {"kind": "note", "text": "x"}]}));
     assert_eq!(t.notes().count(), 1);
     t.add_note(NoteKind::Note, &text("y"), None, Instant::EPOCH);
+    let y = id_of(NoteKind::Note, "y", None, "1970-01-01T00:00:00Z");
     assert_eq!(
         json!(t)["notes"],
-        json!([{"kind": "note", "text": "x"}, {"at": "1970-01-01T00:00:00Z", "kind": "note", "text": "y"}])
+        json!([{"kind": "note", "text": "x"}, {"id": y, "at": "1970-01-01T00:00:00Z", "kind": "note", "text": "y"}])
     );
+}
+
+#[test]
+fn a_notes_id_is_a_uuid_v7_of_its_time_and_differs_with_what_it_says_by_whom_and_of_which_kind() {
+    let first = NoteId::of(
+        NoteKind::Note,
+        "x",
+        Some("alice"),
+        at("2026-01-01T00:00:00Z"),
+    );
+    let parsed = uuid::Uuid::parse_str(first.as_str()).unwrap();
+    assert_eq!(parsed.get_version_num(), 7);
+    let (seconds, _) = parsed.get_timestamp().unwrap().to_unix();
+    assert_eq!(
+        i64::try_from(seconds).unwrap(),
+        at("2026-01-01T00:00:00Z").unix_seconds()
+    );
+    let others = [
+        NoteId::of(
+            NoteKind::Outcome,
+            "x",
+            Some("alice"),
+            at("2026-01-01T00:00:00Z"),
+        ),
+        NoteId::of(
+            NoteKind::Note,
+            "y",
+            Some("alice"),
+            at("2026-01-01T00:00:00Z"),
+        ),
+        NoteId::of(NoteKind::Note, "x", Some("bob"), at("2026-01-01T00:00:00Z")),
+        NoteId::of(NoteKind::Note, "x", None, at("2026-01-01T00:00:00Z")),
+        NoteId::of(
+            NoteKind::Note,
+            "x",
+            Some("alice"),
+            at("2026-01-01T00:00:01Z"),
+        ),
+    ];
+    for other in &others {
+        assert_ne!(other, &first);
+    }
+    assert_eq!(
+        NoteId::of(
+            NoteKind::Note,
+            "x",
+            Some("alice"),
+            at("2026-01-01T00:00:00Z")
+        ),
+        first,
+        "the same note has the same id"
+    );
+    assert_eq!(
+        NoteId::of(NoteKind::Note, "x", None, Instant::from_unix_millis(-5)),
+        NoteId::of(NoteKind::Note, "x", None, Instant::EPOCH),
+        "a time before 1970 counts from it"
+    );
+}
+
+#[test]
+fn the_same_note_added_again_is_kept_once_and_another_is_added() {
+    let mut t = task(json!({"id": "T-1"}));
+    let alice = Actor::named("alice");
+    let when = at("2026-01-01T00:00:00Z");
+    t.add_note(NoteKind::Note, &text("x"), Some(&alice), when);
+    t.add_note(NoteKind::Note, &text("x"), Some(&alice), when);
+    t.add_answers(
+        &[Question::try_from("Q").unwrap()],
+        &[Answer::try_from("A").unwrap()],
+        None,
+        when,
+    );
+    t.add_answers(
+        &[Question::try_from("Q").unwrap()],
+        &[Answer::try_from("A").unwrap()],
+        None,
+        when,
+    );
+    t.add_note(
+        NoteKind::Note,
+        &text("x"),
+        Some(&alice),
+        at("2026-01-01T00:00:01Z"),
+    );
+    let texts: Vec<_> = t.notes().map(|n| (n.text(), n.at())).collect();
+    assert_eq!(
+        texts,
+        [
+            (Some("x"), Some(when)),
+            (Some("Q → A"), Some(when)),
+            (Some("x"), Some(at("2026-01-01T00:00:01Z")))
+        ]
+    );
+}
+
+#[test]
+fn notes_without_ids_are_never_taken_for_the_same_note() {
+    let stored = json!({"kind": "note", "text": "x", "at": "2026-01-01T00:00:00Z"});
+    let mut t = task(json!({"id": "T-1", "notes": [stored, stored]}));
+    assert_eq!(t.notes().map(Note::id).collect::<Vec<_>>(), [None, None]);
+    t.add_note(NoteKind::Note, &text("x"), None, at("2026-01-01T00:00:00Z"));
+    assert_eq!(t.notes().count(), 3);
 }
 
 #[test]

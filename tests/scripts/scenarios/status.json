@@ -243,6 +243,7 @@
               "attempts": [{ "from": "2026-05-01T09:00:00Z", "to": "2026-05-01T10:00:00Z" }],
               "notes": [
                 {
+                  "id": "019de2fb-1900-74fe-8c26-729a674b49b0",
                   "at": "2026-05-01T10:00:00Z",
                   "kind": "failure",
                   "text": "tests failed twice",

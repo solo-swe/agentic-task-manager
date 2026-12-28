@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use super::name_of;
 use crate::inbox::InboxItem;
-use crate::task::NoteKind;
+use crate::task::{NoteId, NoteKind};
 use crate::{Task, TaskHandle, TaskId};
 
 const ID: &str = "01a29606-e8d7-74f6-b361-01bd5144f87c";
@@ -94,9 +94,15 @@ fn a_discarded_item_is_skipped_with_its_reason_as_an_outcome_note() {
     let stored_task = written(&task);
     assert_eq!(stored_task["status"], "discarded");
     assert_eq!(stored_task["skipped_at"], "2026-11-26T09:00:00Z");
+    let note = NoteId::of(
+        NoteKind::Outcome,
+        "Not now",
+        Some("claude:abc"),
+        crate::Instant::parse("2026-11-26T09:00:00Z").unwrap(),
+    );
     assert_eq!(
         stored_task["notes"],
-        json!([{"at": "2026-11-26T09:00:00Z", "kind": "outcome", "text": "Not now", "by": "claude:abc"}])
+        json!([{"id": note.as_str(), "at": "2026-11-26T09:00:00Z", "kind": "outcome", "text": "Not now", "by": "claude:abc"}])
     );
     let shown = stored(&InboxItem::of_task(&task, Vec::new()));
     for field in ["state", "reason", "decided_at", "decided_by", "text"] {

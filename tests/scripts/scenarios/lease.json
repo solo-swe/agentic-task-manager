@@ -221,7 +221,7 @@
               "status": "todo",
               "updated_at": "2026-05-01T11:00:00Z",
               "updated_by": "alice",
-              "notes": [{ "at": "2026-05-01T11:00:00Z", "kind": "failure", "text": "broke", "by": "alice" }]
+              "notes": [{ "id": "019de332-0780-7afb-a3ec-cf84a8204700", "at": "2026-05-01T11:00:00Z", "kind": "failure", "text": "broke", "by": "alice" }]
             }
           ]
         }
