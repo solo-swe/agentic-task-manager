@@ -28,6 +28,7 @@ pub struct MemoryStore {
     clock: Arc<dyn Clock>,
     changes: u64,
     config_problems: Vec<String>,
+    health: atm_common::StoreFindings,
 }
 
 impl Default for MemoryStore {
@@ -40,6 +41,7 @@ impl Default for MemoryStore {
             clock: Arc::new(FixedClock::at(Instant::EPOCH)),
             changes: 0,
             config_problems: Vec::new(),
+            health: atm_common::StoreFindings::default(),
         }
     }
 }
@@ -88,6 +90,13 @@ impl MemoryStore {
     #[must_use]
     pub fn with_config_problems(mut self, problems: Vec<String>) -> Self {
         self.config_problems = problems;
+        self
+    }
+
+    /// The same store, its own check of its reviews finding `found`.
+    #[must_use]
+    pub fn with_health(mut self, found: atm_common::StoreFindings) -> Self {
+        self.health = found;
         self
     }
 
@@ -151,6 +160,10 @@ impl MemoryStore {
 impl ReviewStore for MemoryStore {
     fn config_problems(&self) -> Vec<String> {
         self.config_problems.clone()
+    }
+
+    fn health(&self) -> atm_common::StoreFindings {
+        self.health.clone()
     }
 
     fn list(&self, filter: &ReviewFilter) -> Result<Vec<ReviewModel>> {

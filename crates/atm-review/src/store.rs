@@ -480,6 +480,12 @@ pub trait ReviewStore {
         Vec::new()
     }
 
+    /// What the store's own check of the reviews it keeps finds, reading only, in `atm doctor`'s words: nothing for a
+    /// store with no check of its own, or none to check yet.
+    fn health(&self) -> atm_common::StoreFindings {
+        atm_common::StoreFindings::default()
+    }
+
     /// Record a history rewrite beside the reviews (ADR-018 §4.6, §7), by its name: one of that name already there is
     /// kept as it is.
     ///

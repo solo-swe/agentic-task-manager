@@ -829,7 +829,7 @@ impl<R: Repository> Store for SidedbStore<R> {
 
     fn doctor(&self) -> StorageReport {
         match self.data() {
-            Ok(db) => doctor::report(db),
+            Ok(_) => doctor::report(&self.repo, self.database.as_str()),
             Err(e) => StorageReport {
                 errors: vec![e.to_string()],
                 ..StorageReport::default()

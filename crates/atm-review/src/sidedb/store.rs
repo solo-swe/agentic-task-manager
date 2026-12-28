@@ -718,6 +718,19 @@ impl<R: Repository> ReviewStore for SidedbReviewStore<R> {
         self.config_problems.clone()
     }
 
+    fn health(&self) -> atm_common::StoreFindings {
+        if self.db().is_none() {
+            return atm_common::StoreFindings::default();
+        }
+        atm_fs::sidedb::health::findings(
+            &self.repo,
+            &atm_fs::sidedb::health::CheckedDatabase {
+                what: "the reviews",
+                name: self.database.as_str(),
+            },
+        )
+    }
+
     fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
         let Some(db) = self.db() else {
             return Ok(atm_common::sync_status::SyncOutcome::NothingToSync(

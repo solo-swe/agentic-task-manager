@@ -70,6 +70,7 @@ pub mod skills;
 pub mod sprint;
 pub mod sprint_names;
 pub mod stamp;
+pub mod store_findings;
 pub mod subscription;
 pub mod sync_status;
 pub mod task;
@@ -132,6 +133,7 @@ pub use server_record::{ServerIdentity, ServerRecord};
 pub use shortcuts::{KeyCombo, PlatformFamily, ShortcutAction, ShortcutChoice};
 pub use sprint::{ManualOrder, Sprint, SprintReport, SprintState};
 pub use stamp::{ChangeCursor, FileStamp, Revision};
+pub use store_findings::StoreFindings;
 pub use task::{
     BlockedOn, Collaborator, Outcome, ReviewMode, ReviewState, SprintNaming, SprintReviewState,
     Task, TaskResolution,

@@ -389,6 +389,31 @@ fn what_each_store_finds_wrong_in_its_configuration_is_an_error() {
 }
 
 #[test]
+fn what_the_review_stores_own_check_finds_is_doctors_errors_and_warnings() {
+    let store = atm_db::MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
+    let review_store =
+        atm_review::memory::MemoryStore::new().with_health(atm_common::StoreFindings {
+            errors: vec!["the reviews, its index: rebuild it".into()],
+            warnings: vec!["the reviews, its clashes: 2 to settle".into()],
+        });
+    let project = crate::runtime::MemoryRuntime::of(store)
+        .with_reviews(
+            "p1",
+            std::sync::Arc::new(std::sync::Mutex::new(review_store)),
+        )
+        .open("p1");
+    let report = check_project(&project, false).unwrap();
+    assert_eq!(report.errors, ["the reviews, its index: rebuild it"]);
+    assert!(
+        report
+            .warnings
+            .contains(&"the reviews, its clashes: 2 to settle".to_owned()),
+        "{:?}",
+        report.warnings
+    );
+}
+
+#[test]
 fn another_registered_project_with_the_same_key_is_warned_about() {
     let project = keyed_projects().open("p1");
     assert_eq!(

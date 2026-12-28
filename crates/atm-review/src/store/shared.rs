@@ -159,6 +159,10 @@ macro_rules! held_store {
                 let $this = self;
                 $get.config_problems()
             }
+            fn health(&self) -> atm_common::StoreFindings {
+                let $this = self;
+                $get.health()
+            }
             fn record_rewrite(
                 &mut self,
                 rewrite: &crate::code_review::Rewrite,
