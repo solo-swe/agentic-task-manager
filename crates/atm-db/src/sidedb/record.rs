@@ -106,17 +106,6 @@ impl RecordValue<'_> {
 }
 
 impl ProjectItem {
-    fn read_at(&mut self, version: &RecordVersion) {
-        let version = version.clone();
-        match self {
-            Self::Project(settings) => settings.set_version(version),
-            Self::Sprint(sprint) => sprint.entry.set_version(version),
-            Self::Release(release) => release.entry.set_version(version),
-            Self::Task(item) => item.task.set_version(version),
-            Self::Status(_) => {}
-        }
-    }
-
     fn name(&self) -> Option<ItemName> {
         match self {
             Self::Project(_) => Some(ItemName::of(PROJECT, "")),
@@ -128,14 +117,19 @@ impl ProjectItem {
     }
 }
 
-fn typed<T: DeserializeOwned>(fields: &BTreeMap<String, Scalar>, known: &[String]) -> Option<T> {
+fn typed<T: DeserializeOwned>(
+    fields: &BTreeMap<String, Scalar>,
+    known: &[String],
+    read_at: Option<&Scalar>,
+) -> Option<T> {
     let mut object: Vec<(&str, &Scalar)> = known
         .iter()
         .filter_map(|field| Some((field.as_str(), field_value(fields, field)?)))
+        .chain(read_at.map(|version| (RecordVersion::READ_FIELD, version)))
         .collect();
     if let Some(Scalar::Map(extra)) = fields.get(EXTRA) {
         for (name, value) in extra {
-            if !object.iter().any(|(held, _)| held == name) {
+            if name != RecordVersion::READ_FIELD && !object.iter().any(|(held, _)| held == name) {
                 object.push((name, value));
             }
         }
@@ -154,34 +148,37 @@ fn field_value<'a>(fields: &'a BTreeMap<String, Scalar>, field: &str) -> Option<
     Some(value)
 }
 
-/// An item of `kind`, from its fields and its links, as what it is. None for a kind atm doesn't know, or an entry or a
-/// task without an ID: the next write deletes it.
+/// An item of `kind`, from its fields and its links, as what it is, read at `version` (none: an item not read from
+/// the store). None for a kind atm doesn't know, or an entry or a task without an ID: the next write deletes it.
 #[must_use]
 pub fn decode(
     kind: &str,
     fields: &BTreeMap<String, Scalar>,
     links: Vec<StoredLink>,
+    version: Option<&ItemVersion>,
 ) -> Option<ProjectItem> {
     let place = match fields.get(PLACE) {
         Some(Scalar::Int(place)) => *place,
         _ => 0,
     };
+    let read_at = version.map(|v| Scalar::String(v.to_string()));
+    let read_at = read_at.as_ref();
     let item = match kind {
-        PROJECT => ProjectItem::Project(Box::new(typed(fields, &PROJECT_FIELDS)?)),
+        PROJECT => ProjectItem::Project(Box::new(typed(fields, &PROJECT_FIELDS, read_at)?)),
         STATUS => ProjectItem::Status(ListEntry {
             place,
-            entry: typed(fields, &STATUS_FIELDS)?,
+            entry: typed(fields, &STATUS_FIELDS, None)?,
         }),
         SPRINT => ProjectItem::Sprint(ListEntry {
             place,
-            entry: typed(fields, &SPRINT_FIELDS)?,
+            entry: typed(fields, &SPRINT_FIELDS, read_at)?,
         }),
         RELEASE => ProjectItem::Release(ListEntry {
             place,
-            entry: typed(fields, &RELEASE_FIELDS)?,
+            entry: typed(fields, &RELEASE_FIELDS, read_at)?,
         }),
         TASK => ProjectItem::Task(Box::new(TaskItem {
-            task: typed(fields, &TASK_FIELDS)?,
+            task: typed(fields, &TASK_FIELDS, read_at)?,
             links,
             rank: match fields.get(RANK) {
                 Some(Scalar::Int(rank)) => Some(*rank),
@@ -222,10 +219,7 @@ pub fn decode_item(item: &sidedb::Item) -> (Collection, Option<ProjectItem>) {
         })
         .collect();
     let kind = item.kind().as_str();
-    let mut decoded = decode(kind, &fields, links);
-    if let Some(decoded) = &mut decoded {
-        decoded.read_at(&RecordVersion::of_text(item.version().to_string()));
-    }
+    let decoded = decode(kind, &fields, links, Some(item.version()));
     (collection_of(kind, &fields), decoded)
 }
 

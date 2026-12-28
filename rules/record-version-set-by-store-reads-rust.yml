@@ -1,9 +1,11 @@
 id: record-version-set-by-store-reads-rust
 language: Rust
 severity: error
-message: "A record's version is set only by a store's read, as it decodes what it read: never put a version on a value it wasn't read with."
-note: "A change names the version its new value arrived with from its read (the after's own version); nothing moves a version from one record to another. A store's decoder is the one place that sets it."
+message: "A record's version arrives only with a store's read, in the fields its decoder reads: never name the read field anywhere else."
+note: "A record reads its version from RecordVersion::READ_FIELD as it is decoded, and never writes it; there is no setter. A change names the version its new value arrived with from its read (the after's own version)."
 rule:
-  pattern: $RECORD.set_version($VERSION)
+  pattern: RecordVersion::READ_FIELD
 ignores:
   - "crates/atm-db/src/sidedb/record.rs"
+  - "crates/atm-db/src/sidedb/record/tests.rs"
+  - "crates/atm-common/src/record_version.rs"

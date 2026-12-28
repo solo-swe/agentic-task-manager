@@ -462,7 +462,7 @@ pub struct Task {
     )]
     #[specta(type = Heartbeat)]
     heartbeat: Option<Heartbeat>,
-    #[serde(skip)]
+    #[serde(rename = "read_version", default, skip_serializing)]
     #[specta(skip)]
     version: VersionSlot,
 }
@@ -479,12 +479,6 @@ impl Task {
     #[must_use]
     pub fn version(&self) -> Option<&RecordVersion> {
         self.version.get()
-    }
-
-    /// The version the store gave as it read the task. Only a store's read calls it, as it decodes what it read (a
-    /// repository check holds it there): a version is never put on a value it wasn't read with.
-    pub fn set_version(&mut self, version: RecordVersion) {
-        self.version.set(Some(version));
     }
 
     /// Its ID, when it has one (ATM-681: the one copy); none when the field holds something that isn't one.

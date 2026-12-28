@@ -189,7 +189,7 @@ pub struct Sprint {
     )]
     #[specta(type = ManualOrder)]
     manual_order: Option<ManualOrder>,
-    #[serde(skip)]
+    #[serde(rename = "read_version", default, skip_serializing)]
     #[specta(skip)]
     version: VersionSlot,
 }
@@ -200,12 +200,6 @@ impl Sprint {
     #[must_use]
     pub fn version(&self) -> Option<&RecordVersion> {
         self.version.get()
-    }
-
-    /// The version the store gave as it read the sprint. Only a store's read calls it, as it decodes what it read (a
-    /// repository check holds it there): a version is never put on a value it wasn't read with.
-    pub fn set_version(&mut self, version: RecordVersion) {
-        self.version.set(Some(version));
     }
 
     /// Whether its entry in the task file says its state: one that doesn't (or says one atm can't read) is planned,

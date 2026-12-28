@@ -221,7 +221,7 @@ pub struct Project {
     )]
     #[specta(type = String)]
     pub(crate) review: Option<String>,
-    #[serde(skip)]
+    #[serde(rename = "read_version", default, skip_serializing)]
     #[specta(skip)]
     pub(crate) version: VersionSlot,
 }
@@ -304,12 +304,6 @@ impl Project {
     #[must_use]
     pub fn version(&self) -> Option<&RecordVersion> {
         self.version.get()
-    }
-
-    /// The version the store gave as it read the settings. Only a store's read calls it, as it decodes what it read (a
-    /// repository check holds it there): a version is never put on a value it wasn't read with.
-    pub fn set_version(&mut self, version: RecordVersion) {
-        self.version.set(Some(version));
     }
 
     /// Whether the settings say nothing.

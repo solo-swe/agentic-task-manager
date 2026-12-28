@@ -75,11 +75,9 @@ fn stored(record: &ProjectRecord) -> ProjectItems {
                     })
                 })
                 .collect();
-            items.put(
-                ids[name],
-                version(n + 1),
-                decode(name.kind, &item.fields(context), links),
-            );
+            let read_at = version(n + 1);
+            let decoded = decode(name.kind, &item.fields(context), links, Some(&read_at));
+            items.put(ids[name], read_at, decoded);
         }
         items
     })
@@ -317,15 +315,15 @@ fn later_links_name_their_items_once_created() {
 
 #[test]
 fn an_item_of_a_kind_atm_doesnt_know_or_without_an_id_is_unreadable_and_deleted() {
-    assert_eq!(decode("widget", &no_fields(), Vec::new()), None);
-    assert_eq!(decode("task", &no_fields(), Vec::new()), None);
-    assert_eq!(decode("sprint", &no_fields(), Vec::new()), None);
+    assert_eq!(decode("widget", &no_fields(), Vec::new(), None), None);
+    assert_eq!(decode("task", &no_fields(), Vec::new(), None), None);
+    assert_eq!(decode("sprint", &no_fields(), Vec::new(), None), None);
     let mut items = ProjectItems::default();
     items.put(item_id(1), version(1), None);
     items.put(
         item_id(2),
         version(2),
-        decode("task", &no_fields(), Vec::new()),
+        decode("task", &no_fields(), Vec::new(), Some(&version(2))),
     );
     assert!(items.names().is_empty());
     let empty = ProjectRecord::new();
@@ -340,6 +338,40 @@ fn an_item_of_a_kind_atm_doesnt_know_or_without_an_id_is_unreadable_and_deleted(
     items.remove(&item_id(1));
     items.clear();
     assert_eq!(items, ProjectItems::default());
+}
+
+#[test]
+fn each_record_but_a_status_carries_the_version_it_was_read_at_and_a_field_of_that_name_is_not_it()
+{
+    let read_at = version(7);
+    let mut held = fields(&json!({"id": "s1"}));
+    held.insert(
+        EXTRA.into(),
+        Scalar::Map(BTreeMap::from([(
+            atm_common::RecordVersion::READ_FIELD.to_string(),
+            Scalar::String("forged".into()),
+        )])),
+    );
+    let read = |kind| decode(kind, &held, Vec::new(), Some(&read_at));
+    let versions = [PROJECT, SPRINT, RELEASE, TASK].map(|kind| match read(kind) {
+        Some(ProjectItem::Project(info)) => info.version().cloned(),
+        Some(ProjectItem::Sprint(sprint)) => sprint.entry.version().cloned(),
+        Some(ProjectItem::Release(release)) => release.entry.version().cloned(),
+        Some(ProjectItem::Task(item)) => item.task.version().cloned(),
+        other => panic!("{kind}: {other:?}"),
+    });
+    let read_at = read_at.to_string();
+    for (kind, version) in [PROJECT, SPRINT, RELEASE, TASK].iter().zip(versions) {
+        assert_eq!(
+            version.as_ref().map(atm_common::RecordVersion::as_str),
+            Some(read_at.as_str()),
+            "{kind}"
+        );
+    }
+    let Some(ProjectItem::Task(unread)) = decode(TASK, &held, Vec::new(), None) else {
+        panic!("a task");
+    };
+    assert_eq!(unread.task.version(), None, "read at no version");
 }
 
 #[test]
@@ -361,7 +393,7 @@ fn entries_and_tasks_the_store_cant_key_are_refused() {
 #[test]
 fn a_malformed_value_reads_as_missing() {
     let held = fields(&json!({"format": "not a number"}));
-    let Some(ProjectItem::Project(info)) = decode("project", &held, Vec::new()) else {
+    let Some(ProjectItem::Project(info)) = decode("project", &held, Vec::new(), None) else {
         panic!("a project item");
     };
     assert_eq!(serde_json::to_value(&info).unwrap().get("format"), None);
