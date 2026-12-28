@@ -136,13 +136,14 @@ fn a_settings_change_writes_the_settings_and_leaves_every_task_as_it_was() {
     crate::settings::set_project_key(&mut p, &atm_common::ProjectKey::parse("NEW").unwrap())
         .unwrap();
     let given = crate::settings::ensure_project_id(&mut p).unwrap();
+    assert_eq!(given, None, "the key's write gave the project its ID");
     let record = &crate::test_reads::whole_record(&p);
     assert_eq!(
         json!(record)["meta"]["sprints"][0]["state"],
         json!("active")
     );
     assert_eq!(json!(record)["meta"]["key"], json!("NEW"));
-    assert_eq!(json!(record)["meta"]["id"], json!(given));
+    assert!(json!(record)["meta"]["id"].is_string());
     let after: Vec<Value> = ["T-1", "T-2", "T-3"]
         .iter()
         .map(|id| json!(p.data().task(&TaskId::parse(id).unwrap()).unwrap()))

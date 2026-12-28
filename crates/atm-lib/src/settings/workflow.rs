@@ -1,7 +1,6 @@
 use atm_common::project::{Branches, TrailerRule, Workflow, WorkflowType};
 use atm_common::{BranchName, Error, Result};
 use atm_db::TaskBranchSupport;
-use atm_db::working::ChangeData;
 
 use crate::project::Project;
 
@@ -77,8 +76,8 @@ pub fn set_workflow(
             "--branches task can't be set: {why}"
         )));
     }
-    crate::changes::change_holding(project, &[], |work: &mut ChangeData| {
-        let mut workflow = work.record.own_workflow().cloned().unwrap_or_default();
+    project.change_settings(|settings| {
+        let mut workflow = settings.own_workflow().cloned().unwrap_or_default();
         workflow.set_kind(kind);
         if let Some(base) = &change.base {
             workflow.set_base(base);
@@ -101,8 +100,8 @@ pub fn set_workflow(
         if let Some(branches) = change.branches {
             workflow.set_branches(branches);
         }
-        work.record.set_workflow(workflow);
-        Ok(work.record.info().workflow()?.unwrap_or_default())
+        settings.set_workflow(workflow);
+        Ok(settings.info().workflow()?.unwrap_or_default())
     })
 }
 

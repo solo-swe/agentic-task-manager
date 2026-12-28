@@ -1,7 +1,6 @@
 use std::path::Path;
 
 use atm_common::{Error, ProjectAddress, ProjectRecord, ProjectUid, Result};
-use atm_db::working::ChangeData;
 
 use crate::AtmRuntime;
 use crate::project::Project;
@@ -44,9 +43,9 @@ pub fn init_meta(project: &mut Project, new: &ProjectRecord) -> Result<(bool, Ve
         return Ok((true, keys));
     }
     let fixed = project.store().capabilities().status_ids;
-    let mut set = crate::changes::change_named(project, &[], |work: &mut ChangeData| {
+    let mut set = project.change_settings(|settings| {
         if let atm_db::StatusIdSupport::Fixed(why) = fixed {
-            let gone = left_out_statuses(work.record.info(), given.info());
+            let gone = left_out_statuses(settings.info(), given.info());
             if !gone.is_empty() {
                 return Err(Error::Invalid(format!(
                     "meta.statuses leaves out {}: {why}",
@@ -54,8 +53,7 @@ pub fn init_meta(project: &mut Project, new: &ProjectRecord) -> Result<(bool, Ve
                 )));
             }
         }
-        let refused: Vec<String> = work
-            .record
+        let refused: Vec<String> = settings
             .settings_not_given(&given)
             .into_iter()
             .map(|key| format!("meta.{key}: {}", changed_by(key)))
@@ -66,8 +64,8 @@ pub fn init_meta(project: &mut Project, new: &ProjectRecord) -> Result<(bool, Ve
                 refused.join("; ")
             )));
         }
-        let set = work.record.set_given(&given);
-        atm_common::Vocabulary::of_record(&work.record)?;
+        let set = settings.set_given(&given);
+        atm_common::Vocabulary::of_record(settings)?;
         Ok(set)
     })?;
     set.sort();
@@ -106,12 +104,12 @@ pub fn ensure_project_id(project: &mut Project) -> Result<Option<ProjectUid>> {
     if !project.store().exists() {
         return Ok(None);
     }
-    crate::changes::change_named(project, &[], |work: &mut ChangeData| {
-        if work.record.project_id().is_some() {
+    project.change_settings(|settings| {
+        if settings.project_id().is_some() {
             return Ok(None);
         }
         let id = random_id();
-        work.record.set_project_id(id.clone());
+        settings.set_project_id(id.clone());
         Ok(Some(id))
     })
 }
