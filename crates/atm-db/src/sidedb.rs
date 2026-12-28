@@ -380,9 +380,66 @@ impl<R: Repository> SidedbStore<R> {
             history.trimmed,
         ))
     }
+}
 
-    fn settle_clash(
-        &mut self,
+impl<R: Repository> crate::Replica for SidedbStore<R> {
+    fn sync(&self, urgency: SyncUrgency) -> Result<SyncOutcome> {
+        let db = match urgency {
+            SyncUrgency::Now => self.db(),
+            SyncUrgency::WhenDue => self.db.get().and_then(Option::as_ref),
+        };
+        let Some(db) = db else {
+            return Ok(SyncOutcome::NothingToSync(match urgency {
+                SyncUrgency::Now => "the store holds no data yet",
+                SyncUrgency::WhenDue => "nothing was read or written",
+            }));
+        };
+        let synced = match urgency {
+            SyncUrgency::Now => db.sync_with(&sidedb::SyncOptions::new().now()),
+            SyncUrgency::WhenDue => db.sync(),
+        }
+        .map_err(|e| {
+            Error::failed(sync_failure::said(
+                sync_failure::of_error(&e),
+                format!("the sidedb store: {e}"),
+            ))
+        })?;
+        if synced.is_none() && urgency == SyncUrgency::WhenDue {
+            return Ok(SyncOutcome::NothingToSync("no sync is due"));
+        }
+        settle_keys(db)?;
+        Ok(SyncOutcome::Synced)
+    }
+
+    fn sync_status(&self) -> Result<SyncStatus> {
+        let Some(db) = self.db() else {
+            return Ok(SyncStatus::of(None, None, WriteQueue::Empty));
+        };
+        let shown = db.status().map_err(|e| failed(&e))?;
+        let status = shown.status;
+        Ok(SyncStatus::of(
+            status.last_success.map(SyncTime::from_unix_millis),
+            status.last_failure.map(|f| {
+                (
+                    SyncTime::from_unix_millis(f.time),
+                    f.message,
+                    sync_failure::kind_of(f.kind),
+                )
+            }),
+            if status.pending_writes {
+                WriteQueue::Waiting
+            } else {
+                WriteQueue::Empty
+            },
+        ))
+    }
+
+    fn clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
+        self.task_clashes()
+    }
+
+    fn settle(
+        &self,
         id: &atm_common::clash::ClashId,
         value: Option<&atm_common::clash::ClashValue>,
     ) -> Result<()> {
@@ -390,8 +447,7 @@ impl<R: Repository> SidedbStore<R> {
             .as_str()
             .parse()
             .map_err(|_| Error::Invalid(format!("{} names no clash", id.as_str())))?;
-        let db = self.data()?;
-        let settled = db
+        self.data()?
             .clashes()
             .settle(&clash, value.map(clash::scalar_of))
             .map_err(|e| match e {
@@ -400,9 +456,7 @@ impl<R: Repository> SidedbStore<R> {
                     id.as_str()
                 )),
                 e => failed(&e),
-            });
-        self.forget_reads();
-        settled
+            })
     }
 }
 
@@ -532,32 +586,8 @@ impl<R: Repository> Store for SidedbStore<R> {
         Ok(entry_dao::SidedbEntryDao::new(self.data()?))
     }
 
-    fn sync(&self, urgency: SyncUrgency) -> Result<SyncOutcome> {
-        let db = match urgency {
-            SyncUrgency::Now => self.db(),
-            SyncUrgency::WhenDue => self.db.get().and_then(Option::as_ref),
-        };
-        let Some(db) = db else {
-            return Ok(SyncOutcome::NothingToSync(match urgency {
-                SyncUrgency::Now => "the store holds no data yet",
-                SyncUrgency::WhenDue => "nothing was read or written",
-            }));
-        };
-        let synced = match urgency {
-            SyncUrgency::Now => db.sync_with(&sidedb::SyncOptions::new().now()),
-            SyncUrgency::WhenDue => db.sync(),
-        }
-        .map_err(|e| {
-            Error::failed(sync_failure::said(
-                sync_failure::of_error(&e),
-                format!("the sidedb store: {e}"),
-            ))
-        })?;
-        if synced.is_none() && urgency == SyncUrgency::WhenDue {
-            return Ok(SyncOutcome::NothingToSync("no sync is due"));
-        }
-        settle_keys(db)?;
-        Ok(SyncOutcome::Synced)
+    fn replica(&self) -> crate::ReplicaSupport<'_> {
+        crate::ReplicaSupport::Kept(self)
     }
 
     fn archive_record(&self) -> Result<ProjectRecord> {
@@ -643,32 +673,6 @@ impl<R: Repository> Store for SidedbStore<R> {
         }
     }
 
-    fn sync_status(&self) -> Option<Result<SyncStatus>> {
-        let db = self.db()?;
-        Some(db.status().map_err(|e| failed(&e)).map(|shown| {
-            let status = shown.status;
-            SyncStatus::of(
-                status.last_success.map(SyncTime::from_unix_millis),
-                status.last_failure.map(|f| {
-                    (
-                        SyncTime::from_unix_millis(f.time),
-                        f.message,
-                        sync_failure::kind_of(f.kind),
-                    )
-                }),
-                if status.pending_writes {
-                    WriteQueue::Waiting
-                } else {
-                    WriteQueue::Empty
-                },
-            )
-        }))
-    }
-
-    fn clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
-        self.task_clashes()
-    }
-
     fn doctor(&self) -> StorageReport {
         match self.data() {
             Ok(_) => StorageReport {
@@ -689,14 +693,6 @@ impl<R: Repository> Store for SidedbStore<R> {
         limit: std::num::NonZeroU32,
     ) -> Option<Result<atm_common::revision_history::TaskRevisions>> {
         Some(self.revisions(id, limit))
-    }
-
-    fn settle(
-        &mut self,
-        clash: &atm_common::clash::ClashId,
-        value: Option<&atm_common::clash::ClashValue>,
-    ) -> Result<()> {
-        self.settle_clash(clash, value)
     }
 
     fn problems(&self) -> Result<crate::interface::Problems> {

@@ -1,5 +1,6 @@
 use atm_common::Result;
 use atm_common::sync_status::SyncStatus;
+use atm_db::ReplicaSupport;
 use serde::Serialize;
 
 use crate::project::Project;
@@ -17,7 +18,10 @@ pub struct SyncAnswer {
 /// The store's record of its syncing can't be read.
 pub fn sync_answer(project: &Project) -> Result<SyncAnswer> {
     Ok(SyncAnswer {
-        sync: project.store().sync_status().transpose()?,
+        sync: match project.store().replica() {
+            ReplicaSupport::Kept(replica) => Some(replica.sync_status()?),
+            ReplicaSupport::NotKept(_) => None,
+        },
     })
 }
 

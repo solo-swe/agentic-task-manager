@@ -58,8 +58,8 @@ pub use customization_store::{
     CustomizationStore, FileCustomizationStore, MemoryCustomizationStore,
 };
 pub use interface::{
-    ArchiveSupport, Dao, HeldValue, StatusIdSupport, StorageReport, Store, StoreCapabilities,
-    StoredSize, TaskBranchSupport,
+    ArchiveSupport, Dao, HeldValue, Replica, ReplicaSupport, StatusIdSupport, StorageReport, Store,
+    StoreCapabilities, StoredSize, TaskBranchSupport,
 };
 pub use jsongit::JsonGitStore;
 pub use jsongit::hooks::{HookState, RewriteHook, rewrite_hook_warning};

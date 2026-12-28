@@ -260,7 +260,7 @@ impl<'a> CollectionData<'a> {
     /// When the task data can't be read.
     pub fn clashes(&self) -> Result<Vec<FieldClash>> {
         let mut own = Vec::new();
-        for clash in self.store().clashes()? {
+        for clash in self.store().replica().clashes()? {
             if self.holds(&clash.task)? {
                 own.push(clash);
             }

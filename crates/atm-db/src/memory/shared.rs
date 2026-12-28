@@ -1,6 +1,8 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use atm_common::clash::{ClashId, ClashValue, FieldClash};
+use atm_common::sync_status::{SyncOutcome, SyncStatus, SyncUrgency};
 use atm_common::{Project, ProjectRecord, ProjectUid, Result, Task, TaskId, Vocabulary};
 
 use super::dao::{MemoryEntryDao, MemoryProjectDao, MemoryTaskDao};
@@ -156,12 +158,12 @@ impl Store for MemoryStoreOpening {
         Ok(self.shared.listeners.add(on_change))
     }
 
-    fn sync_status(&self) -> Option<Result<atm_common::sync_status::SyncStatus>> {
-        self.snapshot.sync_status()
-    }
-
-    fn clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
-        Ok(self.snapshot.derived.clashes.clone().unwrap_or_default())
+    fn replica(&self) -> crate::ReplicaSupport<'_> {
+        if self.snapshot.keeps_a_replica() {
+            crate::ReplicaSupport::Kept(self)
+        } else {
+            crate::ReplicaSupport::NotKept("this store keeps nothing to sync")
+        }
     }
 
     fn doctor(&self) -> crate::StorageReport {
@@ -176,15 +178,6 @@ impl Store for MemoryStoreOpening {
         self.snapshot.task_history(id, limit)
     }
 
-    fn settle(
-        &mut self,
-        clash: &atm_common::clash::ClashId,
-        value: Option<&atm_common::clash::ClashValue>,
-    ) -> Result<()> {
-        let shared = self.shared.clone();
-        shared.write(&mut self.snapshot, |data| data.settle(clash, value))
-    }
-
     fn copy_tasks(&self, folder: &str) -> Vec<Task> {
         self.snapshot.copy_tasks(folder)
     }
@@ -194,6 +187,24 @@ impl Store for MemoryStoreOpening {
             .copy_at(folder)
             .map(|copy| SharedMemoryStore::new(copy.clone()).open())
             .ok_or_else(|| atm_common::Error::failed(format!("no working copy in {folder}")))
+    }
+}
+
+impl crate::Replica for MemoryStoreOpening {
+    fn sync(&self, _urgency: SyncUrgency) -> Result<SyncOutcome> {
+        Ok(SyncOutcome::Synced)
+    }
+
+    fn sync_status(&self) -> Result<SyncStatus> {
+        Ok(self.snapshot.sync_status())
+    }
+
+    fn clashes(&self) -> Result<Vec<FieldClash>> {
+        Ok(self.snapshot.clashes())
+    }
+
+    fn settle(&self, clash: &ClashId, _value: Option<&ClashValue>) -> Result<()> {
+        self.shared.write_data(|data| data.settle(clash))
     }
 }
 

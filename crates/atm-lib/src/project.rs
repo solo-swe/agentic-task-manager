@@ -13,7 +13,9 @@ use atm_common::{
     Actor, Clock, Collection, Environment, Error, Instant, PathText, Processes, ProjectAddress,
     ProjectConfig, Result,
 };
-use atm_db::{ChangeSet, LocalRecord, Store, StoreRegistry, StoreStamp, StoreView, TaskStore};
+use atm_db::{
+    ChangeSet, LocalRecord, ReplicaSupport, Store, StoreRegistry, StoreStamp, StoreView, TaskStore,
+};
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
 
@@ -307,16 +309,26 @@ impl Project {
         Ok(())
     }
 
-    /// Settle the clash `clash` with `value` (none: unset the field) in its store, as its actor.
+    /// Settle the clash `clash` with `value` (none: unset the field) in its store's replica, as its actor, and read the
+    /// store afresh after it.
     ///
     /// # Errors
-    /// As the store's `settle`.
+    /// `NotFound` for a store without a replica; as the replica's `settle`.
     pub fn settle(
         &mut self,
         clash: &atm_common::clash::ClashId,
         value: Option<&atm_common::clash::ClashValue>,
     ) -> Result<()> {
-        self.parts.store.store_mut().settle(clash, value)
+        match self.store().replica() {
+            ReplicaSupport::Kept(replica) => replica.settle(clash, value)?,
+            ReplicaSupport::NotKept(_) => {
+                return Err(Error::NotFound(format!(
+                    "no clash {}: this project's store keeps none",
+                    clash.as_str()
+                )));
+            }
+        }
+        self.renewed()
     }
 
     /// Its store, to change.

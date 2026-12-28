@@ -385,8 +385,22 @@ impl MemoryStore {
         self.apply(&mut |work: &mut ChangeData| changes()?.apply_to_data(work))
     }
 
-    fn sync_status(&self) -> Option<Result<atm_common::sync_status::SyncStatus>> {
-        self.derived.sync.clone().map(Ok)
+    fn keeps_a_replica(&self) -> bool {
+        self.derived.sync.is_some() || self.derived.clashes.is_some()
+    }
+
+    fn sync_status(&self) -> atm_common::sync_status::SyncStatus {
+        self.derived.sync.clone().unwrap_or_else(|| {
+            atm_common::sync_status::SyncStatus::of(
+                None,
+                None,
+                atm_common::sync_status::WriteQueue::Empty,
+            )
+        })
+    }
+
+    fn clashes(&self) -> Vec<atm_common::clash::FieldClash> {
+        self.derived.clashes.clone().unwrap_or_default()
     }
 
     fn doctor(&self) -> crate::StorageReport {
@@ -411,17 +425,8 @@ impl MemoryStore {
         )))
     }
 
-    fn settle(
-        &mut self,
-        clash: &atm_common::clash::ClashId,
-        _value: Option<&atm_common::clash::ClashValue>,
-    ) -> Result<()> {
-        let Some(clashes) = self.derived.clashes.as_mut() else {
-            return Err(atm_common::Error::NotFound(format!(
-                "no clash {}: this project's store keeps none",
-                clash.as_str()
-            )));
-        };
+    fn settle(&mut self, clash: &atm_common::clash::ClashId) -> Result<()> {
+        let clashes = self.derived.clashes.get_or_insert_default();
         let before = clashes.len();
         clashes.retain(|c| &c.id != clash);
         if clashes.len() == before {

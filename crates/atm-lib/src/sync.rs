@@ -16,7 +16,7 @@ pub struct SyncReport {
 /// # Errors
 /// A store's sync failed (offline, the remote refused).
 pub fn sync(project: &Project, urgency: SyncUrgency) -> Result<SyncReport> {
-    let tasks = project.store().sync(urgency)?;
+    let tasks = project.store().replica().sync(urgency)?;
     let reviews = project
         .review_store()
         .lock()

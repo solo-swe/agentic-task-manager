@@ -160,13 +160,16 @@ impl Store for JsonGitStore {
         Ok(&self.loaded()?.vocabulary)
     }
 
-    fn sync(
+    fn replica(&self) -> crate::ReplicaSupport<'_> {
+        crate::ReplicaSupport::NotKept("its task files go with the project's git pushes and pulls")
+    }
+
+    fn task_history(
         &self,
-        _urgency: atm_common::sync_status::SyncUrgency,
-    ) -> Result<atm_common::sync_status::SyncOutcome> {
-        Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
-            "its task files go with the project's git pushes and pulls",
-        ))
+        _id: &atm_common::TaskId,
+        _limit: std::num::NonZeroU32,
+    ) -> Option<Result<atm_common::revision_history::TaskRevisions>> {
+        None
     }
 
     fn data_files(&self) -> Vec<String> {

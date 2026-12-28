@@ -90,6 +90,33 @@ fn the_stamp_is_the_datas_now_and_moves_with_any_opens_write() {
 }
 
 #[test]
+fn an_open_keeps_a_replica_only_when_its_store_syncs_or_has_clashes() {
+    use atm_common::sync_status::{SyncOutcome, SyncState, SyncUrgency};
+
+    use crate::ReplicaSupport;
+
+    let open = opened(&shared());
+    let ReplicaSupport::NotKept(why) = open.replica() else {
+        panic!("no replica without syncing");
+    };
+    assert_eq!(why, "this store keeps nothing to sync");
+    assert_eq!(
+        open.replica().sync(SyncUrgency::Now).unwrap(),
+        SyncOutcome::NothingToSync(why)
+    );
+    assert_eq!(open.replica().clashes().unwrap(), []);
+
+    let syncing = SharedMemoryStore::new(MemoryStore::without_data().with_clashes(Vec::new()));
+    let open = opened(&syncing);
+    let ReplicaSupport::Kept(replica) = open.replica() else {
+        panic!("a replica with clashes");
+    };
+    assert_eq!(replica.sync(SyncUrgency::Now).unwrap(), SyncOutcome::Synced);
+    assert_eq!(replica.sync_status().unwrap().state, SyncState::NeverSynced);
+    assert_eq!(replica.clashes().unwrap(), []);
+}
+
+#[test]
 fn an_open_says_what_its_store_does_of_an_archive_and_task_branches() {
     let open = opened(&shared());
     assert_eq!(

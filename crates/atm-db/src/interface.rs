@@ -5,7 +5,7 @@ use std::path::Path;
 use atm_common::clash::{ClashId, ClashValue, FieldClash};
 use atm_common::revision_history::TaskRevisions;
 use atm_common::search::SearchText;
-use atm_common::sync_status::SyncStatus;
+use atm_common::sync_status::{SyncOutcome, SyncStatus, SyncUrgency};
 use atm_common::{
     Actor, ChangeCursor, MalformedValue, Project, ProjectRecord, ProjectUid, Release, ReleaseId,
     Result, Sprint, SprintId, Task, TaskId, Vocabulary,
@@ -114,18 +114,9 @@ pub trait Store {
     /// What it can do: task branches, an archive, statuses' IDs changed.
     fn capabilities(&self) -> StoreCapabilities;
 
-    /// Sync with the store's other replicas as `urgency` says; what it did, in the store's words.
-    ///
-    /// # Errors
-    /// The sync failed (offline, the remote refused).
-    fn sync(
-        &self,
-        _urgency: atm_common::sync_status::SyncUrgency,
-    ) -> Result<atm_common::sync_status::SyncOutcome> {
-        Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
-            "this store keeps nothing to sync",
-        ))
-    }
+    /// Its replica, for a store whose data is kept on several that sync with each other (the items store's, ADR-017
+    /// §6), or why it has none, in the store's words.
+    fn replica(&self) -> ReplicaSupport<'_>;
 
     /// The paths, from the project's root, of the files this store keeps its data in, in the working tree.
     fn data_files(&self) -> Vec<String> {
@@ -153,44 +144,12 @@ pub trait Store {
     /// What its opening would refuse now.
     fn refresh(&mut self) -> Result<()>;
 
-    /// How its syncing with other replicas has gone, for a store that syncs (the items store's replica, ADR-017 §6;
-    /// ATM-1215); none for one that doesn't.
-    ///
-    /// # Errors
-    /// When the store's record of its syncing can't be read.
-    fn sync_status(&self) -> Option<Result<SyncStatus>> {
-        None
-    }
-
-    /// Its tasks' fields whose writes on two replicas clashed and that no rule settled (ATM-1219), for a person to
-    /// settle: none for a store that doesn't sync.
-    ///
-    /// # Errors
-    /// When the store can't be read.
-    fn clashes(&self) -> Result<Vec<FieldClash>> {
-        Ok(Vec::new())
-    }
-
     /// Task `id`'s latest `limit` revisions, newest first (ATM-1245), for a store that records its writes (the items
     /// store's history, ADR-017 §7); none for one that keeps no history.
     ///
     /// # Errors
     /// `NotFound` for a task it doesn't hold; the store can't be read.
-    fn task_history(&self, _id: &TaskId, _limit: NonZeroU32) -> Option<Result<TaskRevisions>> {
-        None
-    }
-
-    /// Settle the clash `clash` with `value` (none: unset the field), as the store's author.
-    ///
-    /// # Errors
-    /// `NotFound` for a store without clashes; `Conflict` when another value came since or it was settled already
-    /// (nothing written); the store can't be written.
-    fn settle(&mut self, clash: &ClashId, _value: Option<&ClashValue>) -> Result<()> {
-        Err(atm_common::Error::NotFound(format!(
-            "no clash {}: this project's store keeps none",
-            clash.as_str()
-        )))
-    }
+    fn task_history(&self, id: &TaskId, limit: NonZeroU32) -> Option<Result<TaskRevisions>>;
 
     /// What the data is made of now, for the REST API's `ETag`s and the caches: per part, what changes with it. A
     /// store without files has none.
@@ -343,6 +302,68 @@ pub struct Problems {
 pub struct StoredSize {
     pub working: atm_common::ByteCount,
     pub archive: atm_common::ByteCount,
+}
+
+/// A store's replica: its copy of data kept on several that sync with each other (ADR-017 §6).
+pub trait Replica {
+    /// Sync with the other replicas as `urgency` says; what it did, in the store's words.
+    ///
+    /// # Errors
+    /// The sync failed (offline, the remote refused).
+    fn sync(&self, urgency: SyncUrgency) -> Result<SyncOutcome>;
+
+    /// How its syncing with the others has gone (ATM-1215).
+    ///
+    /// # Errors
+    /// When its record of its syncing can't be read.
+    fn sync_status(&self) -> Result<SyncStatus>;
+
+    /// Its tasks' fields whose writes on two replicas clashed and that no rule settled (ATM-1219), for a person to
+    /// settle.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn clashes(&self) -> Result<Vec<FieldClash>>;
+
+    /// Settle the clash `clash` with `value` (none: unset the field), as the store's author. What the store read
+    /// before is stale then: refresh it ([`Store::refresh`]).
+    ///
+    /// # Errors
+    /// `Conflict` when another value came since or it was settled already (nothing written); `Invalid` for an ID
+    /// that names no clash; the store can't be written.
+    fn settle(&self, clash: &ClashId, value: Option<&ClashValue>) -> Result<()>;
+}
+
+/// [`Store::replica`]: a store's replica, or why it has none.
+#[derive(Clone, Copy)]
+pub enum ReplicaSupport<'a> {
+    Kept(&'a dyn Replica),
+    /// No replica, and why, in words for the person who asked to sync.
+    NotKept(&'static str),
+}
+
+impl ReplicaSupport<'_> {
+    /// Sync as `urgency` says; nothing, and why, without a replica.
+    ///
+    /// # Errors
+    /// The replica's sync failed.
+    pub fn sync(&self, urgency: SyncUrgency) -> Result<SyncOutcome> {
+        match self {
+            Self::Kept(replica) => replica.sync(urgency),
+            Self::NotKept(why) => Ok(SyncOutcome::NothingToSync(why)),
+        }
+    }
+
+    /// The replica's clashes; none without a replica.
+    ///
+    /// # Errors
+    /// The replica can't be read.
+    pub fn clashes(&self) -> Result<Vec<FieldClash>> {
+        match self {
+            Self::Kept(replica) => replica.clashes(),
+            Self::NotKept(_) => Ok(Vec::new()),
+        }
+    }
 }
 
 /// [`Store::capabilities`]: what a store can do, which only it knows, as only it knows where and how its data lives.

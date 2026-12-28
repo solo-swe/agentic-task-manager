@@ -8,6 +8,7 @@ use sidedb::{
 };
 
 use super::*;
+use crate::Replica as _;
 use crate::test_support::{
     change, held_record, held_settings, held_tasks, ready_of, sprint_kinds, tasks_of, told,
     working_task,
@@ -1377,7 +1378,7 @@ fn keys_given_alike_on_two_clones_are_settled_alike_at_the_sync_that_brings_them
             .collect()
     };
     assert_eq!(fourth_numbers(&here), [4, 4], "a change renumbers nothing");
-    Store::sync(&here, SyncUrgency::Now).unwrap();
+    crate::Replica::sync(&here, SyncUrgency::Now).unwrap();
     sync(&mut here);
     sync(&mut there);
     sync(&mut here);
@@ -1409,7 +1410,7 @@ fn of_tasks_given_one_number_and_made_at_once_the_lower_id_keeps_it() {
     add_fourth(&mut here, "0a", "here's fourth", made);
     sync(&mut there);
     sync(&mut here);
-    Store::sync(&here, SyncUrgency::Now).unwrap();
+    crate::Replica::sync(&here, SyncUrgency::Now).unwrap();
     let moved: Vec<String> = keyed(&here)
         .into_iter()
         .filter(|(_, n, _)| *n == 5)
@@ -1606,23 +1607,21 @@ fn the_sync_status_is_the_replicas_record_of_its_syncing() {
         DatabaseName::or(None, DEFAULT_DATABASE),
         None,
     );
-    assert!(none.sync_status().is_none());
+    assert_eq!(
+        none.sync_status().unwrap().state,
+        SyncState::NeverSynced,
+        "no data yet"
+    );
     let (mut here, _there) = two_replicas();
-    let synced = here.sync_status().unwrap().unwrap();
+    let synced = here.sync_status().unwrap();
     assert_eq!(synced.state, SyncState::Synced);
     assert!(synced.last_success.is_some());
     assert_eq!(synced.last_failure, None);
     assert_eq!(synced.writes, WriteQueue::Empty);
     rename(&mut here, 0, "Written, not sent");
-    assert_eq!(
-        here.sync_status().unwrap().unwrap().writes,
-        WriteQueue::Waiting
-    );
+    assert_eq!(here.sync_status().unwrap().writes, WriteQueue::Waiting);
     sync(&mut here);
-    assert_eq!(
-        here.sync_status().unwrap().unwrap().writes,
-        WriteQueue::Empty
-    );
+    assert_eq!(here.sync_status().unwrap().writes, WriteQueue::Empty);
 }
 
 #[test]

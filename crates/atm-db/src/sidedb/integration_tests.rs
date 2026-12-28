@@ -5,6 +5,7 @@ use serde_json::json;
 use sidedb::{GitRepository, RepositoryOptions};
 
 use super::*;
+use crate::Replica as _;
 
 fn git(dir: &Path, args: &[&str]) {
     assert!(
@@ -62,7 +63,7 @@ fn a_remote_that_refuses_only_refs_holds_the_data_on_a_branch() {
     let dir = atm_common::test_dir::TestDir::new();
     let store = store_behind(dir.path(), "refs/heads/*|refs/tags/*");
     store.sync(SyncUrgency::Now).unwrap();
-    let status = store.sync_status().unwrap().unwrap();
+    let status = store.sync_status().unwrap();
     assert_eq!(status.state, SyncState::Synced, "{status:?}");
 }
 
@@ -94,7 +95,7 @@ fn a_remote_that_refuses_the_data_is_the_status_refused_and_the_sync_says_what_t
     let refused = store.sync(SyncUrgency::Now).unwrap_err().to_string();
     assert!(refused.contains(sync_failure::ADVICE), "{refused}");
     assert!(refused.contains("[remote rejected]"), "{refused}");
-    let status = store.sync_status().unwrap().unwrap();
+    let status = store.sync_status().unwrap();
     assert_eq!(status.state, SyncState::Refused, "{status:?}");
 }
 
@@ -108,6 +109,6 @@ fn a_remote_that_cannot_be_reached_is_the_status_offline_and_the_sync_says_so() 
         unreachable.contains(sync_failure::UNREACHABLE),
         "{unreachable}"
     );
-    let status = store.sync_status().unwrap().unwrap();
+    let status = store.sync_status().unwrap();
     assert_eq!(status.state, SyncState::Offline, "{status:?}");
 }
