@@ -1,9 +1,10 @@
 use serde::{Deserialize, Serialize};
 
-use crate::Instant;
 use crate::date::Date;
 use crate::ids::ReleaseId;
 use crate::json_record::{changed, lenient, lenient_object};
+use crate::record_version::VersionSlot;
+use crate::{Instant, RecordVersion};
 
 /// Where a release stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -114,9 +115,24 @@ pub struct Release {
     )]
     #[specta(type = Instant)]
     released_at: Option<Instant>,
+    #[serde(skip)]
+    #[specta(skip)]
+    version: VersionSlot,
 }
 
 impl Release {
+    /// The version its store gave when it was read, which a write of it names; none when it wasn't read from a store
+    /// that keeps versions.
+    #[must_use]
+    pub fn version(&self) -> Option<&RecordVersion> {
+        self.version.get()
+    }
+
+    /// The same release, read at `version`.
+    pub fn set_version(&mut self, version: Option<RecordVersion>) {
+        self.version.set(version);
+    }
+
     /// Whether its entry in the task file says its state: one that doesn't (or says one atm can't read) is planned,
     /// and what atm serves of it says so.
     #[must_use]
@@ -135,6 +151,7 @@ impl Release {
             target: None,
             pr: None,
             released_at: None,
+            version: VersionSlot::default(),
         }
     }
 

@@ -83,7 +83,20 @@ const NO_ARCHIVE: &str = "a project whose tasks are on sidedb needs no archive: 
     and its lists come from sidedb's index";
 
 fn failed(e: &sidedb::Error) -> Error {
-    Error::failed(format!("the sidedb store: {e}"))
+    match e {
+        sidedb::Error::Conflict { clashes, .. } => {
+            let fields: Vec<&str> = clashes.iter().map(|clash| clash.field.as_str()).collect();
+            Error::Conflict(format!(
+                "{} changed since it was read, to another value than this change gives it: read it again \
+                 and redo the change",
+                fields.join(", ")
+            ))
+        }
+        sidedb::Error::UnknownVersion { .. } => Error::Conflict(
+            "what this change read isn't a version the store gave: read it again and redo the change".into(),
+        ),
+        _ => Error::failed(format!("the sidedb store: {e}")),
+    }
 }
 
 fn in_one_batch<T>(db: &Database, work: impl FnOnce(&Database) -> Result<T>) -> Result<T> {

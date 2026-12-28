@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{ProjectKey, ProjectUid};
 use crate::json_record::{lenient, lenient_list, lenient_object};
-use crate::{Collection, Component, Instant};
+use crate::record_version::VersionSlot;
+use crate::{Collection, Component, Instant, RecordVersion};
 
 mod entries;
 mod workflow;
@@ -220,6 +221,9 @@ pub struct Project {
     )]
     #[specta(type = String)]
     pub(crate) review: Option<String>,
+    #[serde(skip)]
+    #[specta(skip)]
+    pub(crate) version: VersionSlot,
 }
 
 pub(crate) fn put<T>(slot: &mut Option<T>, value: T) {
@@ -295,6 +299,18 @@ by_name!(
 );
 
 impl Project {
+    /// The version its store gave when they were read, which a write of them names; none when they weren't read from
+    /// a store that keeps versions.
+    #[must_use]
+    pub fn version(&self) -> Option<&RecordVersion> {
+        self.version.get()
+    }
+
+    /// The same settings, read at `version`.
+    pub fn set_version(&mut self, version: Option<RecordVersion>) {
+        self.version.set(version);
+    }
+
     /// Whether the settings say nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {

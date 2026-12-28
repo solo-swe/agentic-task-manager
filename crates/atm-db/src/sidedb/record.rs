@@ -4,8 +4,8 @@ use std::sync::LazyLock;
 use atm_common::project::TermEntry;
 use atm_common::project_record::VocabList;
 use atm_common::{
-    Collection, Error, Project, ProjectRecord, Release, Result, Source, Sprint, Task,
-    TaskReference, Vocabulary,
+    Collection, Error, Project, ProjectRecord, RecordVersion, Release, Result, Source, Sprint,
+    Task, TaskReference, Vocabulary,
 };
 use atm_fs::sidedb::lines::{self, ImportLine, ItemOp, LineTarget};
 use serde::Serialize;
@@ -77,7 +77,47 @@ impl ItemName {
     }
 }
 
+/// A record as a writer read it, with the version it was read at.
+#[derive(Debug, Clone, Copy)]
+pub enum ReaderRecord<'a> {
+    Task(&'a Task),
+    Project(&'a Project),
+    Sprint(&'a Sprint),
+    Release(&'a Release),
+}
+
+impl ReaderRecord<'_> {
+    fn version(&self) -> Option<&RecordVersion> {
+        match self {
+            Self::Task(task) => task.version(),
+            Self::Project(project) => project.version(),
+            Self::Sprint(sprint) => sprint.version(),
+            Self::Release(release) => release.version(),
+        }
+    }
+
+    fn name(&self) -> Option<ItemName> {
+        match self {
+            Self::Task(task) => task.id().map(|id| ItemName::of(TASK, id.as_str())),
+            Self::Project(_) => Some(ItemName::of(PROJECT, "")),
+            Self::Sprint(sprint) => Some(ItemName::of(SPRINT, sprint.id().as_str())),
+            Self::Release(release) => Some(ItemName::of(RELEASE, release.id().as_str())),
+        }
+    }
+}
+
 impl ProjectItem {
+    fn read_at(&mut self, version: &RecordVersion) {
+        let version = Some(version.clone());
+        match self {
+            Self::Project(settings) => settings.set_version(version),
+            Self::Sprint(sprint) => sprint.entry.set_version(version),
+            Self::Release(release) => release.entry.set_version(version),
+            Self::Task(item) => item.task.set_version(version),
+            Self::Status(_) => {}
+        }
+    }
+
     fn name(&self) -> Option<ItemName> {
         match self {
             Self::Project(_) => Some(ItemName::of(PROJECT, "")),
@@ -183,7 +223,11 @@ pub fn decode_item(item: &sidedb::Item) -> (Collection, Option<ProjectItem>) {
         })
         .collect();
     let kind = item.kind().as_str();
-    (collection_of(kind, &fields), decode(kind, &fields, links))
+    let mut decoded = decode(kind, &fields, links);
+    if let Some(decoded) = &mut decoded {
+        decoded.read_at(&RecordVersion::of_text(item.version().to_string()));
+    }
+    (collection_of(kind, &fields), decoded)
 }
 
 fn fields_of<T: Serialize>(value: &T, known: &[String]) -> BTreeMap<String, Scalar> {
@@ -468,6 +512,50 @@ impl ProjectItems {
         self.items.clear();
         self.unreadable.clear();
         self.versions.clear();
+    }
+
+    /// Each item holding one of `records` is taken as its writer read it: its value, at the version it was read at, so
+    /// a write names that version and changes only what the writer changed. A record read at no version, or one no
+    /// item holds, leaves the items as they are.
+    ///
+    /// # Errors
+    /// `Conflict` for a version this store never gave.
+    pub fn read_as<'a>(
+        &mut self,
+        records: impl IntoIterator<Item = ReaderRecord<'a>>,
+    ) -> Result<()> {
+        let names = self.names();
+        for record in records {
+            let (Some(version), Some(name)) = (record.version(), record.name()) else {
+                continue;
+            };
+            let Some(id) = names.get(&name).copied() else {
+                continue;
+            };
+            let version: ItemVersion = version.as_str().parse().map_err(|_| {
+                Error::Conflict(format!(
+                    "{} was read at a version this store never gave: read it again",
+                    name.id
+                ))
+            })?;
+            match (self.items.get_mut(&id), record) {
+                (Some(ProjectItem::Task(item)), ReaderRecord::Task(task)) => {
+                    item.task = task.clone();
+                }
+                (Some(ProjectItem::Project(settings)), ReaderRecord::Project(project)) => {
+                    **settings = project.without_statuses();
+                }
+                (Some(ProjectItem::Sprint(held)), ReaderRecord::Sprint(sprint)) => {
+                    held.entry = sprint.clone();
+                }
+                (Some(ProjectItem::Release(held)), ReaderRecord::Release(release)) => {
+                    held.entry = release.clone();
+                }
+                _ => continue,
+            }
+            self.versions.insert(id, version);
+        }
+        Ok(())
     }
 
     fn update_of(&self, id: ItemId) -> Result<LineTarget> {

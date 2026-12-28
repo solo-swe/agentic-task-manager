@@ -93,7 +93,10 @@ fn departures(
         .collect()
 }
 
-fn put(updates: &mut Vec<TaskUpdate>, before: Task, after: Task) {
+fn put(updates: &mut Vec<TaskUpdate>, mut before: Task, after: Task) {
+    if let Some(version) = after.version() {
+        before.set_version(Some(version.clone()));
+    }
     if let Some(earlier) = updates
         .iter_mut()
         .find(|u| u.before.id().is_some() && u.before.id() == before.id())
@@ -221,7 +224,8 @@ impl ChangeSet {
     }
 
     /// `before` becomes `after`; nothing when they are the same. A later update of the same task replaces the
-    /// earlier one's after, keeping its before.
+    /// earlier one's after, keeping its before. The update names the version `after` was read at, when it has one: a
+    /// store that keeps versions checks the write against what was read.
     pub fn update(&mut self, before: Task, after: Task) {
         put(&mut self.updates, before, after);
     }

@@ -91,7 +91,8 @@ storage itself (a malformed file and where, a sync failing); atm's doctor runs i
 
 ## Where it stands
 
-Done and pushed: tasks 1 to 12, apart from task 11's refusals, ATM-1376's. `atm doctor`, `atm db archive` and
+Done and pushed: tasks 1 to 12, task 11's refusals on sidedb's optimistic locking too (ATM-1376, on sidedb 0.8,
+ATM-1378). `atm doctor`, `atm db archive` and
 `atm db convert` read their settings through the project, sprint and release DAOs and their tasks, archived ones too,
 page by page.
 
@@ -230,7 +231,13 @@ curl -K <scratch>/timing.curlrc http://localhost:8765/api/v1/projects/<id>/inbox
     update of the whole settings record but a project update and each sprint's and release's creation, update or
     deletion; a sprint's order is its `manual_order` (one put after another goes halfway to the next; one without it
     keeps its stored place), so a creation says where it goes. Refusing a write whose record moved since it was read
-    is ATM-1376's, on sidedb's optimistic locking.
+    is ATM-1376's, on sidedb's optimistic locking. Decided with Hakan (2026-12-28): each task, project, sprint and
+    release carries the version its store gave when it was read (`RecordVersion`: opaque, never stored, never part
+    of a record's value), and an update names the version its new value was read at. On sidedb a change set's write
+    starts from what its writer read, at that version: another writer's change to another field is kept, one to the
+    same field refuses the whole change with `Conflict`, nothing written. A DAO update has no read value of the
+    caller's to start from, only the version, so it is refused when any field it writes moved since. The JSON and
+    memory stores give no versions and keep their own checks.
 12. **`atm doctor`** on `Store::doctor()` and paged reads; archive and convert, which read everything by nature, paged.
 13. **The `Store` trait shrunk:** `project_record`, `settings_record`, `get_task`, the derived-read defaults and
     `ItemSnapshot::refresh` (sidedb's whole-feed replay) deleted.

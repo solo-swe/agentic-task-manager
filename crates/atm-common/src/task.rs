@@ -31,7 +31,8 @@ use crate::ids::{
     SprintId, StatusId, TaskAlias, TaskId, TaskKey, TaskReference, TypeId,
 };
 use crate::json_record::{lenient, lenient_list, lenient_object};
-use crate::{Actor, Collection, Instant, Person, PullRequestRef};
+use crate::record_version::VersionSlot;
+use crate::{Actor, Collection, Instant, Person, PullRequestRef, RecordVersion};
 
 /// A task as the project holds it. Read from any object: no field is required, and each reads anything (as absent when
 /// it is of the wrong type).
@@ -461,6 +462,9 @@ pub struct Task {
     )]
     #[specta(type = Heartbeat)]
     heartbeat: Option<Heartbeat>,
+    #[serde(skip)]
+    #[specta(skip)]
+    version: VersionSlot,
 }
 
 impl Task {
@@ -468,6 +472,18 @@ impl Task {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The version its store gave when it was read, which a write of it names; none when it wasn't read from a store
+    /// that keeps versions.
+    #[must_use]
+    pub fn version(&self) -> Option<&RecordVersion> {
+        self.version.get()
+    }
+
+    /// The same task, read at `version`.
+    pub fn set_version(&mut self, version: Option<RecordVersion>) {
+        self.version.set(version);
     }
 
     /// Its ID, when it has one (ATM-681: the one copy); none when the field holds something that isn't one.

@@ -62,6 +62,14 @@ pub struct SettingsChanges {
     pub releases: Vec<EntryChange<Release>>,
 }
 
+fn read_as_after<T: SettingsEntry>(before: &T, after: &T) -> T {
+    let mut before = before.clone();
+    if let Some(version) = after.version() {
+        before.set_version(Some(version.clone()));
+    }
+    before
+}
+
 fn entry_changes<T: SettingsEntry>(before: &[T], after: &[T]) -> Vec<EntryChange<T>> {
     let gone = |at: usize| {
         before
@@ -72,13 +80,13 @@ fn entry_changes<T: SettingsEntry>(before: &[T], after: &[T]) -> Vec<EntryChange
     for (at, entry) in after.iter().enumerate() {
         match find(before, entry.entry_id()) {
             Some(held) if held != entry => changes.push(EntryChange::Updated {
-                before: held.clone(),
+                before: read_as_after(held, entry),
                 after: entry.clone(),
             }),
             Some(_) => {}
             None => changes.push(match gone(at) {
                 Some(renamed) => EntryChange::Updated {
-                    before: renamed.clone(),
+                    before: read_as_after(renamed, entry),
                     after: entry.clone(),
                 },
                 None => EntryChange::Created(entry.clone()),
@@ -140,13 +148,20 @@ fn applied<T: SettingsEntry>(mut held: Vec<T>, changes: &[EntryChange<T>]) -> Re
 }
 
 impl SettingsChanges {
-    /// What makes the settings of `after` of those of `before`, each a record whose tasks are left aside.
+    /// What makes the settings of `after` of those of `before`, each a record whose tasks are left aside. A record's
+    /// before names the version its after was read at, when it has one: the write is checked against what was read.
     #[must_use]
     pub fn of(before: &ProjectRecord, after: &ProjectRecord) -> Self {
         Self {
-            project: (before.info() != after.info()).then(|| ProjectUpdate {
-                before: before.info().clone(),
-                after: after.info().clone(),
+            project: (before.info() != after.info()).then(|| {
+                let mut read = before.info().clone();
+                if let Some(version) = after.info().version() {
+                    read.set_version(Some(version.clone()));
+                }
+                ProjectUpdate {
+                    before: read,
+                    after: after.info().clone(),
+                }
             }),
             sprints: entry_changes(&Sprint::held(before), &Sprint::held(after)),
             releases: entry_changes(&Release::held(before), &Release::held(after)),

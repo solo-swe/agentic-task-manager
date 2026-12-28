@@ -23,7 +23,7 @@ fn a_change_set_writes_what_the_same_change_writes_on_the_record_touching_only_i
     let mut whole = store_of(&document());
     let mut lean = store_of(&document());
     lean.write_as(&Actor::named("claude:a"));
-    let before = task(&whole, 2);
+    let before = task(&lean, 2);
     let after = with(
         &with(&before, "status", json!("done")),
         "dependencies",
@@ -54,7 +54,7 @@ fn a_change_set_writes_what_the_same_change_writes_on_the_record_touching_only_i
 fn a_dependency_added_by_a_change_set_is_linked_as_the_record_would_link_it() {
     let mut whole = store_of(&document());
     let mut lean = store_of(&document());
-    let before = task(&whole, 1);
+    let before = task(&lean, 1);
     let after = with(
         &before,
         "dependencies",
@@ -195,20 +195,41 @@ fn a_change_set_whose_settings_changed_since_or_whose_new_task_is_there_writes_n
 }
 
 #[test]
-fn a_change_set_whose_task_changed_since_writes_nothing() {
+fn a_change_set_from_a_stale_read_merges_another_field_and_refuses_one_changed_since() {
     let mut store = store_of(&document());
     let read = task(&store, 2);
     rename(&mut store, 1, "Renamed meanwhile");
-    let held = read_again(&store);
-    let refused = store
+    assert_eq!(task(&store, 2).name(), Some("Renamed meanwhile"));
+    store
         .write_changes(&mut || {
             let mut changes = crate::ChangeSet::default();
             changes.update(read.clone(), with(&read, "status", json!("done")));
             Ok(changes)
         })
+        .unwrap();
+    let merged = task(&store, 2);
+    assert_eq!(
+        (
+            merged.name(),
+            merged.status().map(atm_common::StatusId::as_str)
+        ),
+        (Some("Renamed meanwhile"), Some("done")),
+        "the other writer's name kept, this one's status written"
+    );
+    let held = read_again(&store);
+    let refused = store
+        .write_changes(&mut || {
+            let mut changes = crate::ChangeSet::default();
+            changes.update(
+                read.clone(),
+                with(&read, "name", json!("Renamed from the old read")),
+            );
+            Ok(changes)
+        })
         .unwrap_err();
     assert!(matches!(refused, Error::Conflict(_)), "{refused}");
-    assert_eq!(read_again(&store), held);
+    assert!(refused.to_string().contains("name"), "{refused}");
+    assert_eq!(read_again(&store), held, "nothing written");
     let gone = with(&read, "id", json!("01a00000-0000-7000-8000-000000000009"));
     let refused = store
         .write_changes(&mut || {
@@ -219,6 +240,91 @@ fn a_change_set_whose_task_changed_since_writes_nothing() {
         .unwrap_err();
     assert!(matches!(refused, Error::Conflict(_)), "{refused}");
     assert_eq!(read_again(&store), held);
+}
+
+fn refused_and_nothing_written(
+    store: &SidedbStore<InMemoryRepository>,
+    write: impl FnOnce() -> Result<()>,
+) {
+    let held = read_again(store);
+    let refused = write().unwrap_err();
+    assert!(matches!(refused, Error::Conflict(_)), "{refused}");
+    assert_eq!(read_again(store), held, "nothing written");
+}
+
+#[test]
+fn a_dao_write_of_a_record_changed_since_it_was_read_is_refused_and_writes_nothing() {
+    use crate::interface::Dao;
+    let store = store_of(&document());
+
+    let read = store.task_dao().unwrap().read(&id(2)).unwrap().unwrap();
+    let mut meanwhile = read.clone();
+    meanwhile.set_name("by another");
+    store.task_dao().unwrap().update(&meanwhile).unwrap();
+    let mut mine = read;
+    mine.set_name("by me");
+    refused_and_nothing_written(&store, || store.task_dao()?.update(&mine).map(drop));
+
+    let p1 = atm_common::ProjectUid::parse("abcd1234").unwrap();
+    let read = store.project_dao().unwrap().read(&p1).unwrap().unwrap();
+    let described = |text: &str| {
+        let mut json = serde_json::to_value(&read).unwrap();
+        json["description"] = json!(text);
+        let mut project: atm_common::Project = serde_json::from_value(json).unwrap();
+        project.set_version(read.version().cloned());
+        project
+    };
+    store
+        .project_dao()
+        .unwrap()
+        .update(&described("by another"))
+        .unwrap();
+    let mine = described("by me");
+    refused_and_nothing_written(&store, || store.project_dao()?.update(&mine).map(drop));
+
+    let s1 = atm_common::SprintId::parse("S1").unwrap();
+    let read = store.sprint_dao().unwrap().read(&s1).unwrap().unwrap();
+    let mut meanwhile = read.clone();
+    meanwhile.set_goal(Some("by another".into()));
+    store.sprint_dao().unwrap().update(&meanwhile).unwrap();
+    let mut mine = read;
+    mine.set_goal(Some("by me".into()));
+    refused_and_nothing_written(&store, || store.sprint_dao()?.update(&mine).map(drop));
+
+    let r1 = atm_common::ReleaseId::parse("1.0").unwrap();
+    store
+        .release_dao()
+        .unwrap()
+        .create(&atm_common::Release::planned(r1.clone()))
+        .unwrap();
+    let read = store.release_dao().unwrap().read(&r1).unwrap().unwrap();
+    let mut meanwhile = read.clone();
+    meanwhile.set_name(Some("by another".into()));
+    store.release_dao().unwrap().update(&meanwhile).unwrap();
+    let mut mine = read;
+    mine.set_name(Some("by me".into()));
+    refused_and_nothing_written(&store, || store.release_dao()?.update(&mine).map(drop));
+}
+
+#[test]
+fn a_dao_write_of_a_record_read_again_after_another_write_goes_through() {
+    use crate::interface::Dao;
+    let store = store_of(&document());
+    let mut meanwhile = store.task_dao().unwrap().read(&id(2)).unwrap().unwrap();
+    meanwhile.set_name("by another");
+    store.task_dao().unwrap().update(&meanwhile).unwrap();
+    let mut mine = store.task_dao().unwrap().read(&id(2)).unwrap().unwrap();
+    mine.set_name("by me");
+    let written = store.task_dao().unwrap().update(&mine).unwrap();
+    assert_eq!(written.name(), Some("by me"));
+    let mut fresh = store.task_dao().unwrap().read(&id(2)).unwrap().unwrap();
+    fresh.set_version(None);
+    fresh.set_name("from a record read at no version");
+    assert_eq!(
+        store.task_dao().unwrap().update(&fresh).unwrap().name(),
+        Some("from a record read at no version"),
+        "a record read at no version is checked against what the store holds now"
+    );
 }
 
 #[test]
@@ -301,7 +407,7 @@ fn an_inbox_items_change_set_writes_it_as_the_inboxs() {
     let mut lean = store_of(&document());
     add_item(&mut whole);
     add_item(&mut lean);
-    let before = whole.get_task(&item_id()).unwrap().unwrap().clone();
+    let before = lean.get_task(&item_id()).unwrap().unwrap().clone();
     assert_eq!(before.collection(), Collection::Inbox);
     let after = with(&before, "name", json!("noted, edited"));
     change(&mut whole, &mut |work| {

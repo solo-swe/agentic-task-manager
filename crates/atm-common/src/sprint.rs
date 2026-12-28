@@ -1,9 +1,10 @@
 use serde::{Deserialize, Serialize};
 
-use crate::Instant;
 use crate::date::Date;
 use crate::ids::{ReleaseId, SprintId};
 use crate::json_record::{changed, lenient, lenient_elements, lenient_object};
+use crate::record_version::VersionSlot;
+use crate::{Instant, RecordVersion};
 
 /// Where a sprint stands: one is active at most.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -188,9 +189,24 @@ pub struct Sprint {
     )]
     #[specta(type = ManualOrder)]
     manual_order: Option<ManualOrder>,
+    #[serde(skip)]
+    #[specta(skip)]
+    version: VersionSlot,
 }
 
 impl Sprint {
+    /// The version its store gave when it was read, which a write of it names; none when it wasn't read from a store
+    /// that keeps versions.
+    #[must_use]
+    pub fn version(&self) -> Option<&RecordVersion> {
+        self.version.get()
+    }
+
+    /// The same sprint, read at `version`.
+    pub fn set_version(&mut self, version: Option<RecordVersion>) {
+        self.version.set(version);
+    }
+
     /// Whether its entry in the task file says its state: one that doesn't (or says one atm can't read) is planned,
     /// and what atm serves of it says so.
     #[must_use]
@@ -212,6 +228,7 @@ impl Sprint {
             ended_at: None,
             report: None,
             manual_order: None,
+            version: VersionSlot::default(),
         }
     }
 
