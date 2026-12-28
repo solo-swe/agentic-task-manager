@@ -53,12 +53,6 @@ pub trait Store {
     where
         Self: Sized;
 
-    /// The working task with this ID, if there is one.
-    ///
-    /// # Errors
-    /// When the task data can't be read.
-    fn get_task(&self, id: &TaskId) -> Result<Option<Task>>;
-
     /// The archived task with this ID, if there is one.
     ///
     /// # Errors
@@ -96,12 +90,6 @@ pub trait Store {
             branch: self.branch(),
         }
     }
-
-    /// The project's own settings (its project entry), with no tasks.
-    ///
-    /// # Errors
-    /// When the task data can't be read.
-    fn project_record(&self) -> Result<ProjectRecord>;
 
     /// How much room the task data takes where this store keeps it: what the archive hint weighs and the reports
     /// show. Each store measures its own storage; one that keeps nothing measurable answers none.
@@ -211,13 +199,6 @@ pub trait Store {
     fn task_page(&self, _query: &TaskPageQuery) -> Option<Result<TaskIdPage>> {
         None
     }
-
-    /// Its record without its tasks: the settings, statuses, sprints and releases. What a command about a few tasks
-    /// reads instead of the whole record (ATM-1254); a store that keeps them apart reads them without its tasks.
-    ///
-    /// # Errors
-    /// When the store can't be read.
-    fn settings_record(&self) -> Result<ProjectRecord>;
 
     /// Its working tasks with these IDs, those it holds, in its order.
     ///

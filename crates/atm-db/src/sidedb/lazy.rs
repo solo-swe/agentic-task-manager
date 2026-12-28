@@ -12,16 +12,6 @@ pub(super) fn settings_record(db: &Database) -> Result<ProjectRecord> {
     Ok(settings_items(db, Collection::Tasks)?.0.record())
 }
 
-pub(super) fn project_record(db: &Database) -> Result<ProjectRecord> {
-    let mut project = ProjectItems::default();
-    for item in items_of(db, &Query::kind(schema::PROJECT))? {
-        if let (Collection::Tasks, decoded) = decode_item(&item) {
-            project.put(item.id(), item.version().clone(), decoded);
-        }
-    }
-    Ok(project.record())
-}
-
 pub(super) fn stored_project(db: &Database) -> Result<Option<Project>> {
     let mut held = ProjectItems::default();
     for kind in [schema::PROJECT, schema::STATUS] {

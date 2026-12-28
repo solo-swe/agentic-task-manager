@@ -335,9 +335,6 @@ fn an_item_of_a_kind_atm_doesnt_know_or_without_an_id_is_unreadable_and_deleted(
         .map(|l| &l.target)
         .collect();
     assert_eq!(deleted, [&update(1), &update(2)]);
-    items.remove(&item_id(1));
-    items.clear();
-    assert_eq!(items, ProjectItems::default());
 }
 
 #[test]

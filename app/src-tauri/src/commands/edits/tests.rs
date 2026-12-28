@@ -33,8 +33,8 @@ fn fixture() -> MemoryRuntime {
 fn stored(atm: &MemoryRuntime) -> Value {
     let project = atm.member("p1").project().unwrap();
     let task = project
-        .store()
-        .get_task(&atm_common::TaskId::parse("T-1").unwrap())
+        .data()
+        .task(&atm_common::TaskId::parse("T-1").unwrap())
         .unwrap()
         .unwrap();
     json!(task)

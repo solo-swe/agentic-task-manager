@@ -493,20 +493,6 @@ impl ProjectItems {
         }
     }
 
-    /// Item `id` is gone.
-    pub fn remove(&mut self, id: &ItemId) {
-        self.items.remove(id);
-        self.unreadable.remove(id);
-        self.versions.remove(id);
-    }
-
-    /// Every item is gone.
-    pub fn clear(&mut self) {
-        self.items.clear();
-        self.unreadable.clear();
-        self.versions.clear();
-    }
-
     /// Each item holding one of `records` is taken as its writer read it: its value, at the version it was read at, so
     /// a write names that version and changes only what the writer changed. A record read at no version, or one no
     /// item holds, leaves the items as they are.

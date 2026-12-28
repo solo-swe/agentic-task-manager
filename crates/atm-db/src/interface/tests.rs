@@ -10,7 +10,7 @@ use crate::jsongit::paths;
 use crate::memory::MemoryStoreOpening;
 use crate::record_query::{Change, Direction, Field, FieldValue, Page, Query};
 use crate::task_store::TaskStore;
-use crate::test_support::{change, held_tasks, outside_git};
+use crate::test_support::{change, held_settings, held_tasks, outside_git, working_task};
 use crate::{JsonGitStore, MemoryStore, SharedMemoryStore};
 use atm_common::test_dir::TestDir;
 
@@ -364,7 +364,7 @@ fn the_project_is_updated_whole_with_its_vocabulary(store: &mut impl Store) {
         store.project_dao().unwrap().read(&pid("p1")).unwrap(),
         Some(renamed)
     );
-    let settings = store.settings_record().unwrap();
+    let settings = held_settings(&*store).unwrap();
     let sprints: Vec<&str> = settings.sprint_entries().map(|s| s.id().as_str()).collect();
     assert_eq!(sprints, ["S1"], "the sprints are no part of the project");
 }
@@ -405,24 +405,27 @@ fn the_project_is_created_once_with_its_id(store: &mut impl Store) {
 fn it_reads_the_tasks_the_archive_and_the_settings_it_holds(store: &mut impl Store) {
     assert!(store.exists());
     assert_eq!(listed(store), ["T-1", "T-2"], "in their order");
-    assert!(store.get_task(&tid("T-2")).unwrap().is_some());
+    assert!(working_task(&*store, &tid("T-2")).unwrap().is_some());
     assert!(
-        store.get_task(&tid("T-0")).unwrap().is_none(),
+        working_task(&*store, &tid("T-0")).unwrap().is_none(),
         "an archived task isn't a working one"
     );
-    assert!(store.get_task(&tid("T-9")).unwrap().is_none());
+    assert!(working_task(&*store, &tid("T-9")).unwrap().is_none());
     assert_eq!(ids(&store.list_archived().unwrap()), ["T-0"]);
     assert!(store.get_archived_task(&tid("T-0")).unwrap().is_some());
     assert!(store.get_archived_task(&tid("T-1")).unwrap().is_none());
     assert_eq!(store.vocabulary().unwrap().default_priority, "P1");
-    assert_eq!(
-        store.settings_record().unwrap().project_name(),
-        Some("Contract")
-    );
-    assert_eq!(
-        store.project_record().unwrap().project_name(),
-        Some("Contract")
-    );
+    let projects = store
+        .project_dao()
+        .unwrap()
+        .list(&Query::new(), None)
+        .unwrap()
+        .entries;
+    let names: Vec<Option<&str>> = projects
+        .iter()
+        .map(atm_common::Project::project_name)
+        .collect();
+    assert_eq!(names, [Some("Contract")]);
 }
 
 fn a_change_is_kept_and_read_back(store: &mut impl Store) {
@@ -432,7 +435,7 @@ fn a_change_is_kept_and_read_back(store: &mut impl Store) {
     })
     .unwrap();
     assert_eq!(listed(store), ["T-1", "T-2", "T-3"]);
-    assert!(store.get_task(&tid("T-3")).unwrap().is_some());
+    assert!(working_task(&*store, &tid("T-3")).unwrap().is_some());
 }
 
 fn a_failed_change_keeps_nothing(store: &mut impl Store) {
@@ -499,7 +502,7 @@ fn a_task_moved_into_the_archive_is_read_there(store: &mut impl Store) {
     })
     .unwrap();
     assert_eq!(listed(store), ["T-2"]);
-    assert!(store.get_task(&tid("T-1")).unwrap().is_none());
+    assert!(working_task(&*store, &tid("T-1")).unwrap().is_none());
     assert_eq!(ids(&store.list_archived().unwrap()), ["T-0", "T-1"]);
     assert!(store.get_archived_task(&tid("T-1")).unwrap().is_some());
     let after = store.stamp();

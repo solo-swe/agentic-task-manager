@@ -2,10 +2,14 @@ use std::time::Duration;
 
 use atm_common::{Actor, Instant};
 use serde_json::{Value, json};
-use sidedb::{ChangesQuery, Event, EventQuery, InMemoryRepository, Query, Scalar, SyncOptions};
+use sidedb::{
+    ChangesQuery, Event, EventQuery, InMemoryRepository, Query, Scalar, SyncOptions, Update,
+};
 
 use super::*;
-use crate::test_support::{change, held_record, held_tasks, tasks_of, told};
+use crate::test_support::{
+    change, held_record, held_settings, held_tasks, tasks_of, told, working_task,
+};
 
 mod pages;
 mod updates;
@@ -91,8 +95,7 @@ fn the_project_is_its_item_with_its_statuses_and_no_sprint() {
     let written = store.project_dao().unwrap().update(&fewer).unwrap();
     assert_eq!(written, fewer);
     assert_eq!(statuses(&store), 3, "a status item each");
-    let sprints: Vec<String> = store
-        .settings_record()
+    let sprints: Vec<String> = held_settings(&store)
         .unwrap()
         .sprint_entries()
         .map(|s| s.id().to_string())
@@ -224,10 +227,7 @@ fn id(n: u8) -> atm_common::TaskId {
 }
 
 fn read_again(store: &SidedbStore<InMemoryRepository>) -> Value {
-    let db = store.db().unwrap();
-    let mut snapshot = ItemSnapshot::default();
-    snapshot.refresh(db).unwrap();
-    serde_json::to_value(&snapshot.record).unwrap()
+    serde_json::to_value(held_record(store)).unwrap()
 }
 
 fn authors(store: &SidedbStore<InMemoryRepository>) -> Vec<(Option<String>, Option<String>)> {
@@ -348,7 +348,10 @@ fn a_record_is_kept_whole_as_items_and_read_back() {
     );
     assert_eq!(read_again(&store), record);
     assert_eq!(store.vocabulary().unwrap().statuses.len(), 3);
-    assert_eq!(store.get_task(&id(2)).unwrap().unwrap().id(), Some(&id(2)));
+    assert_eq!(
+        working_task(&store, &id(2)).unwrap().unwrap().id(),
+        Some(&id(2))
+    );
     assert_eq!(store.list_archived().unwrap(), [] as [&Task; 0]);
     assert!(store.get_archived_task(&id(1)).unwrap().is_none());
 }
@@ -447,7 +450,11 @@ fn blocked_tasks_and_open_issues_are_kept_to_query_by() {
         ["ATM-1", "ATM-3", "ATM-4"]
     );
     assert_eq!(
-        store.get_task(&id(2)).unwrap().unwrap().comments().count(),
+        working_task(&store, &id(2))
+            .unwrap()
+            .unwrap()
+            .comments()
+            .count(),
         4,
         "the store's own field isn't the task's"
     );
@@ -630,8 +637,7 @@ fn every_commit_recorded_on_a_task_is_kept() {
 }
 
 fn task_commits(store: &SidedbStore<InMemoryRepository>, n: u8) -> Vec<String> {
-    store
-        .get_task(&id(n))
+    working_task(store, &id(n))
         .unwrap()
         .unwrap()
         .commits()
@@ -707,8 +713,7 @@ fn a_change_writes_only_what_it_changed() {
         .collect();
     assert_eq!(changed, ["\"ATM-2\""], "one task's item");
     assert_eq!(
-        store
-            .get_task(&id(2))
+        working_task(&store, &id(2))
             .unwrap()
             .unwrap()
             .status()
@@ -810,7 +815,7 @@ fn tasks_added_with_dependencies_on_each_other_and_removed() {
         .map(|t| t.id().unwrap().to_string())
         .collect();
     assert_eq!(ids.len(), 4);
-    assert!(store.get_task(&id(3)).unwrap().is_none());
+    assert!(working_task(&store, &id(3)).unwrap().is_none());
     let db = store.db().unwrap();
     let waiting = db
         .items()
@@ -828,9 +833,7 @@ fn tasks_added_with_dependencies_on_each_other_and_removed() {
 #[test]
 fn the_stamp_is_the_feeds_latest_cursor_read_without_the_items() {
     let mut store = store_of(&document());
-    store.loaded = OnceCell::new();
     let stamp = store.stamp();
-    assert!(store.loaded.get().is_none(), "no item read for the stamp");
     let feeds_last = feed::latest(store.db().unwrap(), None).unwrap();
     assert_eq!(
         stamp.tasks,
@@ -895,7 +898,7 @@ fn a_store_without_its_database_has_no_data_until_created() {
     );
     assert!(!store.exists());
     assert_eq!(store.database.as_str(), "atm");
-    let none = store.settings_record().unwrap_err().to_string();
+    let none = held_settings(&store).unwrap_err().to_string();
     assert!(none.contains("atm db init"), "{none}");
     assert!(store.subscribe(std::sync::Arc::new(|| {})).is_err());
     assert_eq!(store.stamp(), StoreStamp::default());
@@ -940,7 +943,7 @@ fn the_settings_are_kept_until_anything_is_written_by_any_writer() {
     use atm_fs::sidedb::lines::{ImportLine, ItemOp, LineTarget};
     let mut store = store_of(&document());
     let next =
-        |store: &SidedbStore<InMemoryRepository>| store.settings_record().unwrap().next_number();
+        |store: &SidedbStore<InMemoryRepository>| held_settings(store).unwrap().next_number();
     assert_eq!(next(&store), Some(4));
     assert_eq!(next(&store), Some(4), "kept");
     change(&mut store, &mut |work| {
@@ -1022,7 +1025,6 @@ fn sync(store: &mut SidedbStore<InMemoryRepository>) {
         report.unwrap_or_else(|e| panic!("{name}: {e}"));
     }
     store.db = OnceCell::new();
-    store.loaded = OnceCell::new();
 }
 
 fn clashes(store: &SidedbStore<InMemoryRepository>, since: Cursor) -> Vec<String> {
@@ -1284,11 +1286,16 @@ fn a_task_taken_apart_on_two_clones_keeps_the_earliest_take() {
     }
 }
 
-fn add_fourth(store: &mut SidedbStore<InMemoryRepository>, uuid_tail: &str, name: &str) {
+fn add_fourth(
+    store: &mut SidedbStore<InMemoryRepository>,
+    uuid_tail: &str,
+    name: &str,
+    made: &str,
+) {
     change(store, &mut |work| {
             let task = serde_json::from_value(json!({
                 "id": format!("01a00000-0000-7000-8000-0000000000{uuid_tail}"), "number": 4, "name": name,
-                "type": "feature", "status": "todo"
+                "type": "feature", "status": "todo", "created_at": made
             }))
             .unwrap();
             work.tasks().push(task);
@@ -1323,9 +1330,9 @@ fn keys_given_alike_on_two_clones_are_settled_alike_at_the_sync_that_brings_them
     sync(&mut here);
     let mut there = SidedbStore::of(second, DatabaseName::or(None, DEFAULT_DATABASE), None);
     sync(&mut there);
-    add_fourth(&mut here, "0a", "here's fourth");
+    add_fourth(&mut here, "0a", "here's fourth", "2026-12-02T00:00:00Z");
     sync(&mut here);
-    add_fourth(&mut there, "0b", "there's fourth");
+    add_fourth(&mut there, "0b", "there's fourth", "2026-12-01T00:00:00Z");
     sync(&mut there);
     sync(&mut here);
     rename(&mut here, 0, "Changed here");
@@ -1338,7 +1345,6 @@ fn keys_given_alike_on_two_clones_are_settled_alike_at_the_sync_that_brings_them
     };
     assert_eq!(fourth_numbers(&here), [4, 4], "a change renumbers nothing");
     Store::sync(&here, SyncUrgency::Now).unwrap();
-    here.loaded = OnceCell::new();
     sync(&mut here);
     sync(&mut there);
     sync(&mut here);
@@ -1352,11 +1358,12 @@ fn keys_given_alike_on_two_clones_are_settled_alike_at_the_sync_that_brings_them
     let numbers: Vec<u64> = fourths.iter().map(|(_, n, _)| *n).collect();
     assert!(numbers.contains(&4) && numbers.contains(&5), "{settled:?}");
     let moved = fourths.iter().find(|(_, n, _)| *n == 5).unwrap();
+    assert_eq!(moved.0, "here's fourth", "the one made later moves");
     assert_eq!(moved.2, json!(["ATM-4"]), "its old key kept");
 }
 
 #[test]
-fn a_write_whose_batch_didnt_sync_renumbers_nothing() {
+fn of_tasks_given_one_number_and_made_at_once_the_lower_id_keeps_it() {
     let first = InMemoryRepository::new();
     let second = first.replica();
     let mut here = SidedbStore::of(first, DatabaseName::or(None, DEFAULT_DATABASE), None);
@@ -1364,8 +1371,32 @@ fn a_write_whose_batch_didnt_sync_renumbers_nothing() {
     sync(&mut here);
     let mut there = SidedbStore::of(second, DatabaseName::or(None, DEFAULT_DATABASE), None);
     sync(&mut there);
-    add_fourth(&mut here, "0a", "here's fourth");
-    add_fourth(&mut there, "0b", "there's fourth");
+    let made = "2026-12-01T00:00:00Z";
+    add_fourth(&mut there, "0b", "there's fourth", made);
+    add_fourth(&mut here, "0a", "here's fourth", made);
+    sync(&mut there);
+    sync(&mut here);
+    Store::sync(&here, SyncUrgency::Now).unwrap();
+    let moved: Vec<String> = keyed(&here)
+        .into_iter()
+        .filter(|(_, n, _)| *n == 5)
+        .map(|(name, ..)| name)
+        .collect();
+    assert_eq!(moved, ["there's fourth"]);
+}
+
+#[test]
+fn a_write_renumbers_nothing() {
+    let first = InMemoryRepository::new();
+    let second = first.replica();
+    let mut here = SidedbStore::of(first, DatabaseName::or(None, DEFAULT_DATABASE), None);
+    here.create(&record(&document())).unwrap();
+    sync(&mut here);
+    let mut there = SidedbStore::of(second, DatabaseName::or(None, DEFAULT_DATABASE), None);
+    sync(&mut there);
+    let made = "2026-12-01T00:00:00Z";
+    add_fourth(&mut here, "0a", "here's fourth", made);
+    add_fourth(&mut there, "0b", "there's fourth", made);
     sync(&mut there);
     sync(&mut here);
     let mut here = here.syncing_every(Some(SyncInterval::parse("5").unwrap()));
@@ -1430,7 +1461,7 @@ fn the_store_holds_both_collections_of_its_database() {
         keys_of(&here, &Query::kind("task").eq("collection", "inbox")),
         ["ATM-IN-1"]
     );
-    let item = here.get_task(&item_id()).unwrap().unwrap();
+    let item = working_task(&here, &item_id()).unwrap().unwrap();
     assert_eq!(item.collection(), Collection::Inbox);
     assert_eq!(
         (item.comments().count(), item.notes().len()),
@@ -1445,17 +1476,14 @@ fn the_store_holds_both_collections_of_its_database() {
         json!({"collection": "inbox", "format": 2, "key": "ATM"}),
         "the inbox's settings, the tasks' key and format"
     );
-    assert_eq!(
-        here.settings_record().unwrap().collection(),
-        Collection::Tasks
-    );
+    assert_eq!(here.settings().unwrap().collection(), Collection::Tasks);
     sync(&mut here);
     sync(&mut there);
     assert_eq!(tasks_of(&there).unwrap().len(), 4, "every item");
     rename(&mut there, 0, "First, renamed");
     sync(&mut there);
     sync(&mut here);
-    let item = here.get_task(&item_id()).unwrap().unwrap();
+    let item = working_task(&here, &item_id()).unwrap().unwrap();
     assert_eq!(
         (item.name(), item.collection()),
         (Some("An idea"), Collection::Inbox),
@@ -1514,7 +1542,11 @@ fn a_tasks_from_links_to_its_inbox_item_and_a_sprint_counts_only_tasks() {
         "an item of before (IN-7) names no item"
     );
     assert_eq!(
-        tasks.get_task(&id(3)).unwrap().unwrap().sources().count(),
+        working_task(&tasks, &id(3))
+            .unwrap()
+            .unwrap()
+            .sources()
+            .count(),
         2,
         "the task reads its from as it wrote it"
     );

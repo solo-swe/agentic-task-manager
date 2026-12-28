@@ -52,8 +52,7 @@ fn listed(store: &TaskStore) -> Vec<Task> {
 
 fn record(tasks: Vec<Task>) -> ProjectRecord {
     let held = store(tasks, Vec::new());
-    held.store()
-        .settings_record()
+    settings_of(&held, &ProjectConfig::default())
         .unwrap()
         .with_tasks(listed(&held))
 }
@@ -147,7 +146,7 @@ fn everything_a_store_holds_is_its_items_and_its_archive() {
         names(&all.tasks().iter().collect::<Vec<_>>()),
         ["Note", "One"]
     );
-    assert_eq!(all.info(), held.store().settings_record().unwrap().info());
+    assert_eq!(all.project_name(), Some("Demo"));
 }
 
 #[test]
@@ -161,7 +160,8 @@ fn a_stores_settings_are_its_project_sprints_and_releases_from_their_daos() {
     let held =
         SharedMemoryStore::new(MemoryStore::new(Vec::new(), Vec::new(), &meta).unwrap()).open();
     let settings = settings_of(&held, &ProjectConfig::default()).unwrap();
-    assert_eq!(settings, held.store().settings_record().unwrap());
+    let held_as_given: ProjectRecord = serde_json::from_value(json!({"meta": meta})).unwrap();
+    assert_eq!(settings, held_as_given);
     let empty = SharedMemoryStore::new(MemoryStore::without_data()).open();
     assert_eq!(
         settings_of(&empty, &ProjectConfig::default()).unwrap(),
@@ -212,10 +212,7 @@ fn tasks_are_carried_replacing_or_merging() {
         names_of(&empty),
         ["One, later", "Two, earlier", "Three", "A note"]
     );
-    assert_eq!(
-        empty.store().settings_record().unwrap().info(),
-        source.info()
-    );
+    assert_eq!(settings_of(&empty, &config).unwrap().info(), source.info());
 
     let mut held = store(
         vec![

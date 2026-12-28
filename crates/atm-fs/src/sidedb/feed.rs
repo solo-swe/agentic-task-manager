@@ -70,8 +70,8 @@ static SYNCERS: LazyLock<Mutex<HashMap<SyncedDatabase, Weak<Syncer>>>> =
     LazyLock::new(Mutex::default);
 
 /// The syncer of database `name` of `repo`, the repository of the working copy at `root`: the one this process runs
-/// already, else one started on a thread named `thread`. None for a repository with no working copy (in memory),
-/// which has no remote to sync with.
+/// already, else one started on a thread named `thread`, which runs `after_changes` on its handle after each run of
+/// changes it followed. None for a repository with no working copy (in memory), which has no remote to sync with.
 ///
 /// # Errors
 /// The database can't be opened, or the thread started.
@@ -81,6 +81,7 @@ pub fn syncer<R: Repository>(
     name: &str,
     start: Option<Cursor>,
     thread: &str,
+    after_changes: fn(&Database),
 ) -> Result<Option<Arc<Syncer>>> {
     let Some(root) = root else {
         return Ok(None);
@@ -93,7 +94,7 @@ pub fn syncer<R: Repository>(
     if let Some(running) = syncers.get(&key).and_then(Weak::upgrade) {
         return Ok(Some(running));
     }
-    let started = start_syncer(repo, name, start, thread)?;
+    let started = start_syncer(repo, name, start, thread, after_changes)?;
     syncers.retain(|_, held| held.strong_count() > 0);
     syncers.insert(key, Arc::downgrade(&started));
     Ok(Some(started))
@@ -104,6 +105,7 @@ fn start_syncer<R: Repository>(
     name: &str,
     start: Option<Cursor>,
     thread: &str,
+    after_changes: fn(&Database),
 ) -> Result<Arc<Syncer>> {
     let db = repo
         .database(name)
@@ -111,12 +113,17 @@ fn start_syncer<R: Repository>(
     let (stop, stopped) = channel::<()>();
     std::thread::Builder::new()
         .name(thread.to_owned())
-        .spawn(move || keep_synced(&db, start, &stopped))
+        .spawn(move || keep_synced(&db, start, &stopped, after_changes))
         .map_err(|e| Error::failed(format!("syncing the database: {e}")))?;
     Ok(Arc::new(Syncer { _stop: stop }))
 }
 
-fn keep_synced(db: &Database, start: Option<Cursor>, stopped: &Receiver<()>) {
+fn keep_synced(
+    db: &Database,
+    start: Option<Cursor>,
+    stopped: &Receiver<()>,
+    after_changes: fn(&Database),
+) {
     let mut cursor = start;
     while let Err(TryRecvError::Empty) = stopped.try_recv() {
         let query = after(cursor).follow().timeout(FOLLOW_TIMEOUT);
@@ -124,12 +131,16 @@ fn keep_synced(db: &Database, start: Option<Cursor>, stopped: &Receiver<()>) {
             std::thread::sleep(FOLLOW_TIMEOUT);
             continue;
         };
+        let before = cursor;
         for update in updates {
             let Ok(update) = update else { break };
             cursor = Some(update.cursor());
             if matches!(stopped.try_recv(), Err(TryRecvError::Disconnected)) {
                 return;
             }
+        }
+        if cursor != before {
+            after_changes(db);
         }
     }
 }

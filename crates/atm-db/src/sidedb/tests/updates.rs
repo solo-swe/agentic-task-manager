@@ -7,7 +7,7 @@ fn with(task: &Task, field: &str, value: Value) -> Task {
 }
 
 fn task(store: &SidedbStore<InMemoryRepository>, n: u8) -> Task {
-    store.get_task(&id(n)).unwrap().unwrap().clone()
+    working_task(store, &id(n)).unwrap().unwrap()
 }
 
 fn written_by(store: &SidedbStore<InMemoryRepository>, who: &str) -> usize {
@@ -137,7 +137,7 @@ fn a_task_a_change_set_makes_and_the_settings_it_moves_are_written_as_the_record
 {
     let mut whole = store_of(&document());
     let mut lean = store_of(&document());
-    let settings = lean.settings_record().unwrap();
+    let settings = lean.settings().unwrap();
     change(&mut whole, &mut |work| {
         work.tasks().push(new_task(1));
         work.record.set_next_number(8);
@@ -152,7 +152,7 @@ fn a_task_a_change_set_makes_and_the_settings_it_moves_are_written_as_the_record
     })
     .unwrap();
     assert_eq!(read_again(&lean), read_again(&whole));
-    assert_eq!(lean.settings_record().unwrap().next_number(), Some(8));
+    assert_eq!(lean.settings().unwrap().next_number(), Some(8));
     let highest = lean.highest_numbered().unwrap();
     assert_eq!(
         highest.iter().map(Task::number).collect::<Vec<_>>(),
@@ -163,7 +163,7 @@ fn a_task_a_change_set_makes_and_the_settings_it_moves_are_written_as_the_record
 #[test]
 fn a_change_set_whose_settings_changed_since_or_whose_new_task_is_there_writes_nothing() {
     let mut store = store_of(&document());
-    let settings = store.settings_record().unwrap();
+    let settings = store.settings().unwrap();
     store
         .write_changes(&mut || {
             let mut changes = crate::ChangeSet::default();
@@ -393,7 +393,7 @@ fn a_removal_deletes_its_task_one_stale_or_into_an_archive_is_refused_and_writes
             Ok(changes)
         })
         .unwrap();
-    assert!(store.get_task(&id).unwrap().is_none());
+    assert!(working_task(&store, &id).unwrap().is_none());
     assert_eq!(
         crate::test_support::held_tasks(&store).len(),
         held_tasks(&held) - 1
@@ -410,7 +410,7 @@ fn an_inbox_items_change_set_writes_it_as_the_inboxs() {
     let mut lean = store_of(&document());
     add_item(&mut whole);
     add_item(&mut lean);
-    let before = lean.get_task(&item_id()).unwrap().unwrap().clone();
+    let before = working_task(&lean, &item_id()).unwrap().unwrap();
     assert_eq!(before.collection(), Collection::Inbox);
     let after = with(&before, "name", json!("noted, edited"));
     change(&mut whole, &mut |work| {
@@ -430,7 +430,7 @@ fn an_inbox_items_change_set_writes_it_as_the_inboxs() {
     })
     .unwrap();
     assert_eq!(read_again(&lean), read_again(&whole));
-    let edited = lean.get_task(&item_id()).unwrap().unwrap().clone();
+    let edited = working_task(&lean, &item_id()).unwrap().unwrap();
     assert_eq!(
         (edited.name(), edited.collection()),
         (Some("noted, edited"), Collection::Inbox)

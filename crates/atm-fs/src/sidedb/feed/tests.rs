@@ -89,7 +89,7 @@ fn a_subscription_is_told_of_each_change_after_its_start_until_it_is_dropped() {
     let (on_change, received) = told();
     let handle = manual(&repo, "notes").unwrap();
     let start = latest(&db, None);
-    let syncing = syncer(&repo, None, "notes", start, "test-sync").unwrap();
+    let syncing = syncer(&repo, None, "notes", start, "test-sync", |_| {}).unwrap();
     assert!(syncing.is_none(), "in memory: nothing to sync with");
     let subscription = subscribe(handle, syncing, start, on_change, "test-feed").unwrap();
     assert!(
@@ -117,10 +117,10 @@ fn a_database_of_a_working_copy_has_one_syncer_while_it_is_held() {
     let db = notes(&repo);
     let start = latest(&db, None);
     let root = std::path::Path::new("/a/working/copy");
-    let first = syncer(&repo, Some(root), "notes", start, "test-sync")
+    let first = syncer(&repo, Some(root), "notes", start, "test-sync", |_| {})
         .unwrap()
         .unwrap();
-    let second = syncer(&repo, Some(root), "notes", start, "test-sync")
+    let second = syncer(&repo, Some(root), "notes", start, "test-sync", |_| {})
         .unwrap()
         .unwrap();
     assert!(Arc::ptr_eq(&first, &second), "one per database");
@@ -130,6 +130,41 @@ fn a_database_of_a_working_copy_has_one_syncer_while_it_is_held() {
     assert!(held.upgrade().is_some(), "still held by the other");
     drop(second);
     assert!(held.upgrade().is_none(), "gone with its last holder");
+}
+
+static FOLLOWED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn count_followed(_: &Database) {
+    FOLLOWED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[test]
+fn a_syncer_runs_its_work_after_a_run_of_changes_past_its_start() {
+    let repo = InMemoryRepository::new();
+    let db = notes(&repo);
+    add_note(&db);
+    let start = latest(&db, None);
+    let root = std::path::Path::new("/a/working/copy/followed");
+    let syncing = syncer(
+        &repo,
+        Some(root),
+        "notes",
+        start,
+        "test-sync",
+        count_followed,
+    )
+    .unwrap()
+    .unwrap();
+    let followed = || FOLLOWED.load(std::sync::atomic::Ordering::SeqCst);
+    std::thread::sleep(FOLLOW_TIMEOUT * 2);
+    assert_eq!(followed(), 0, "nothing past its start");
+    add_note_while_polled(&db);
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    while followed() == 0 && std::time::Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(followed() > 0, "run after the change");
+    drop(syncing);
 }
 
 #[test]

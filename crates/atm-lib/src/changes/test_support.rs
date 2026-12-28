@@ -129,8 +129,8 @@ pub(super) fn records(p: &Project, section: &str) -> Map<String, Value> {
 }
 
 pub(super) fn field(p: &Project, id: &str, key: &str) -> Value {
-    p.store()
-        .get_task(&tid(id))
+    p.data()
+        .task(&tid(id))
         .unwrap()
         .map_or(Value::Null, |t| json!(t)[key].clone())
 }

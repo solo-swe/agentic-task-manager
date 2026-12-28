@@ -27,8 +27,8 @@ fn send(fixture: &MemoryRuntime, method: &Method, resource: &str, body: Value) -
 fn stored(fixture: &MemoryRuntime) -> Value {
     let project = fixture.member("p1").project().unwrap();
     let task = project
-        .store()
-        .get_task(&atm_common::TaskId::parse("T-1").unwrap())
+        .data()
+        .task(&atm_common::TaskId::parse("T-1").unwrap())
         .unwrap()
         .unwrap();
     json!(task)["comments"].clone()

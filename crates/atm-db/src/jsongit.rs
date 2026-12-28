@@ -201,16 +201,8 @@ impl Store for JsonGitStore {
         Ok(entry_dao::JsonGitEntryDao::new(&self.files))
     }
 
-    fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<Task>> {
-        Ok(self.loaded()?.tasks().find(|t| t.id() == Some(id)).cloned())
-    }
-
     fn search(&self, text: &SearchText) -> Result<Vec<atm_common::TaskId>> {
         Ok(held_tasks::matching(self.loaded()?.record.tasks(), text))
-    }
-
-    fn settings_record(&self) -> Result<ProjectRecord> {
-        Ok(self.loaded()?.record.with_tasks(Vec::new()))
     }
 
     fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
@@ -247,13 +239,6 @@ impl Store for JsonGitStore {
 
     fn working_copy(&self) -> Option<&std::path::Path> {
         Some(&self.files.paths.root)
-    }
-
-    fn project_record(&self) -> Result<ProjectRecord> {
-        Ok(ProjectRecord::of(
-            self.loaded()?.record.info().clone(),
-            Vec::new(),
-        ))
     }
 
     fn stored_size(&self) -> StoredSize {

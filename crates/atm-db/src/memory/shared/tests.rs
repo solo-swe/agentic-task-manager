@@ -146,7 +146,9 @@ fn a_write_through_a_dao_reaches_the_shared_data_and_its_listeners() {
     assert_eq!(projects.create(&project).unwrap(), project);
     assert_eq!(received.try_recv(), Ok(()), "told of the project");
     assert_eq!(
-        opened(&data).settings_record().unwrap().project_name(),
+        crate::test_support::held_settings(&opened(&data))
+            .unwrap()
+            .project_name(),
         Some("Named")
     );
 }

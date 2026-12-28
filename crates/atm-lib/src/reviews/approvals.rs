@@ -72,10 +72,7 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
             TaskApproval::Stale(reference)
         }));
     }
-    let recorded = project
-        .store()
-        .get_task(id)?
-        .and_then(|t| t.commit().cloned());
+    let recorded = project.data().task(id)?.and_then(|t| t.commit().cloned());
     Ok(Some(match recorded {
         None => TaskApproval::Current(reference),
         Some(sha) if reviewed(&repo, code, sha.as_str()) => TaskApproval::Current(reference),

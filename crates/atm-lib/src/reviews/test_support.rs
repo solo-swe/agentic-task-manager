@@ -133,7 +133,7 @@ pub(crate) fn as_actor(project: Project, actor: &str) -> Project {
 }
 
 pub(crate) fn task(project: &Project, id: &str) -> Value {
-    serde_json::to_value(project.store().get_task(&tid(id)).unwrap().unwrap()).unwrap()
+    serde_json::to_value(project.data().task(&tid(id)).unwrap().unwrap()).unwrap()
 }
 
 pub(crate) fn tid(id: &str) -> atm_common::TaskId {

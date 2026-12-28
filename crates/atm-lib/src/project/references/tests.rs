@@ -183,18 +183,13 @@ fn a_text_shows_its_tasks_by_their_keys() {
 fn a_task_is_handed_on_by_its_key_or_before_task_keys_its_id() {
     let project = keyed();
     let id = |text: &str| atm_common::TaskId::parse(text).unwrap();
-    let task = project.store().get_task(&id(ONE)).unwrap().unwrap().clone();
+    let task = project.data().task(&id(ONE)).unwrap().unwrap().clone();
     assert_eq!(
         (project.task_key(&task), project.task_label(&task)),
         ("ATM-1".into(), "ATM-1".into())
     );
     let project = legacy();
-    let task = project
-        .store()
-        .get_task(&id("T-1"))
-        .unwrap()
-        .unwrap()
-        .clone();
+    let task = project.data().task(&id("T-1")).unwrap().unwrap().clone();
     assert_eq!(project.task_label(&task), "T-1");
     assert_eq!(
         project.task_key(&atm_common::Task::new()),

@@ -875,6 +875,7 @@ impl<R: Repository> ReviewStore for SidedbReviewStore<R> {
             name,
             start,
             "atm-reviews-sync",
+            |_| {},
         )?;
         feed::subscribe(db, syncer, start, on_change, "atm-reviews-feed")
     }

@@ -103,10 +103,6 @@ impl Store for MemoryStoreOpening {
         Ok(MemoryEntryDao::new(self.shared.clone()))
     }
 
-    fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<Task>> {
-        Ok(self.snapshot.record.task(id).cloned())
-    }
-
     fn search(&self, text: &atm_common::search::SearchText) -> Result<Vec<TaskId>> {
         Ok(held_tasks::matching(self.snapshot.record.tasks(), text))
     }
@@ -140,13 +136,6 @@ impl Store for MemoryStoreOpening {
 
     fn task_branches(&self) -> crate::TaskBranchSupport {
         self.snapshot.task_branches()
-    }
-
-    fn project_record(&self) -> Result<ProjectRecord> {
-        Ok(ProjectRecord::of(
-            self.snapshot.record.info().clone(),
-            Vec::new(),
-        ))
     }
 
     fn stored_size(&self) -> crate::interface::StoredSize {
@@ -188,10 +177,6 @@ impl Store for MemoryStoreOpening {
 
     fn task_page(&self, query: &crate::TaskPageQuery) -> Option<Result<crate::TaskIdPage>> {
         self.snapshot.task_page(query)
-    }
-
-    fn settings_record(&self) -> Result<ProjectRecord> {
-        Ok(self.snapshot.record.with_tasks(Vec::new()))
     }
 
     fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {

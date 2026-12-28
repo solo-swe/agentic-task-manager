@@ -6,7 +6,7 @@ use serde_json::json;
 use super::{JsonGitStore, paths};
 use crate::Store;
 use crate::interface::Problems;
-use crate::test_support::{change, outside_git, tasks_of};
+use crate::test_support::{change, outside_git, tasks_of, working_task};
 use atm_common::test_dir::TestDir;
 
 fn tid(id: &str) -> atm_common::TaskId {
@@ -59,8 +59,8 @@ fn the_store_reads_tasks_and_the_archive_on_first_use() {
     )
     .unwrap();
     assert_eq!(tasks_of(&store).unwrap().len(), 1);
-    assert!(store.get_task(&tid("T-2")).unwrap().is_some());
-    assert!(store.get_task(&tid("T-1")).unwrap().is_none());
+    assert!(working_task(&store, &tid("T-2")).unwrap().is_some());
+    assert!(working_task(&store, &tid("T-1")).unwrap().is_none());
     assert!(store.get_archived_task(&tid("T-1")).unwrap().is_some());
     assert_eq!(store.vocabulary().unwrap().default_priority, "P2");
     assert_eq!(store.paths().tasks, folder.join("tasks.json"));
@@ -83,7 +83,7 @@ fn what_it_read_is_kept_until_it_forgets_it_then_the_files_are_read_again() {
     )
     .unwrap();
     assert!(
-        store.get_task(&tid("T-2")).unwrap().is_none(),
+        working_task(&store, &tid("T-2")).unwrap().is_none(),
         "kept: written behind it"
     );
     assert_eq!(
@@ -92,7 +92,7 @@ fn what_it_read_is_kept_until_it_forgets_it_then_the_files_are_read_again() {
         "the archive kept too"
     );
     store.forget_reads();
-    assert!(store.get_task(&tid("T-2")).unwrap().is_some());
+    assert!(working_task(&store, &tid("T-2")).unwrap().is_some());
     assert_eq!(store.list_archived().unwrap().len(), 1);
 }
 
@@ -111,7 +111,7 @@ fn what_it_read_is_kept_when_told_to_forget_it_with_the_files_unchanged_since() 
     .unwrap();
     store.forget_reads();
     assert!(!Arc::ptr_eq(&read, &store.files.snapshot().unwrap()));
-    assert!(store.get_task(&tid("T-2")).unwrap().is_some());
+    assert!(working_task(&store, &tid("T-2")).unwrap().is_some());
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn what_it_wrote_is_kept_when_told_to_forget_it_with_nothing_written_since() {
     let written = store.files.snapshot().unwrap();
     store.forget_reads();
     assert!(Arc::ptr_eq(&written, &store.files.snapshot().unwrap()));
-    assert!(store.get_task(&tid("T-2")).unwrap().is_some());
+    assert!(working_task(&store, &tid("T-2")).unwrap().is_some());
 }
 
 #[cfg(unix)]
@@ -160,8 +160,8 @@ fn another_working_copys_tasks_and_store_are_its_own() {
         .collect();
     assert_eq!(ids, ["T-7", "T-8"]);
     let opened = store.copy_store(folder).expect("its store");
-    assert!(opened.store().get_task(&tid("T-7")).unwrap().is_some());
-    assert!(opened.store().get_task(&tid("T-1")).unwrap().is_none());
+    assert!(working_task(opened.store(), &tid("T-7")).unwrap().is_some());
+    assert!(working_task(opened.store(), &tid("T-1")).unwrap().is_none());
     let empty = TestDir::new();
     let nowhere = empty.path().to_str().expect("a folder");
     assert_eq!(store.copy_tasks(nowhere).len(), 0, "no task file");
@@ -462,7 +462,7 @@ fn a_task_moves_into_the_archive_and_back() {
         Ok(())
     })
     .unwrap();
-    assert!(store.get_task(&tid("T-1")).unwrap().is_none());
+    assert!(working_task(&store, &tid("T-1")).unwrap().is_none());
     assert!(store.get_archived_task(&tid("T-1")).unwrap().is_some());
     change(&mut store, &mut |work| {
         let back = std::mem::take(work.archive()?.tasks_mut());
@@ -470,7 +470,7 @@ fn a_task_moves_into_the_archive_and_back() {
         Ok(())
     })
     .unwrap();
-    assert!(store.get_task(&tid("T-1")).unwrap().is_some());
+    assert!(working_task(&store, &tid("T-1")).unwrap().is_some());
     assert!(store.get_archived_task(&tid("T-1")).unwrap().is_none());
 }
 
@@ -478,7 +478,7 @@ fn a_task_moves_into_the_archive_and_back() {
 fn a_change_set_moves_a_task_into_the_archive_with_its_settings_and_back() {
     use crate::TaskPlace::{Archive, Working};
     let (_dir, mut store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
-    let one = store.get_task(&tid("T-1")).unwrap().unwrap().clone();
+    let one = working_task(&store, &tid("T-1")).unwrap().unwrap().clone();
     let kept = store.archive_record().unwrap();
     assert_eq!(kept.tasks(), []);
     let stamped: atm_common::ProjectRecord = serde_json::from_value(
@@ -493,7 +493,7 @@ fn a_change_set_moves_a_task_into_the_archive_with_its_settings_and_back() {
             Ok(changes)
         })
         .unwrap();
-    assert!(store.get_task(&tid("T-1")).unwrap().is_none());
+    assert!(working_task(&store, &tid("T-1")).unwrap().is_none());
     let archive = store.archive_record().unwrap();
     assert_eq!(archive, stamped.with_tasks(vec![one.clone()]));
     store
@@ -503,7 +503,7 @@ fn a_change_set_moves_a_task_into_the_archive_with_its_settings_and_back() {
             Ok(changes)
         })
         .unwrap();
-    assert!(store.get_task(&tid("T-1")).unwrap().is_some());
+    assert!(working_task(&store, &tid("T-1")).unwrap().is_some());
     assert!(store.get_archived_task(&tid("T-1")).unwrap().is_none());
 }
 
@@ -679,7 +679,7 @@ fn an_error_reading_is_the_same_on_every_ask() {
     let dir = TestDir::new();
     let store = JsonGitStore::new(paths::paths_at(dir.path(), &outside_git()).unwrap());
     let first = tasks_of(&store).unwrap_err();
-    assert_eq!(store.get_task(&tid("T-1")).unwrap_err(), first);
+    assert_eq!(working_task(&store, &tid("T-1")).unwrap_err(), first);
 }
 
 #[test]

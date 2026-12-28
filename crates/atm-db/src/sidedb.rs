@@ -28,8 +28,8 @@ use atm_common::{
     Task, Vocabulary,
 };
 use sidedb::{
-    Author, ChangesQuery, ClashQuery, Cursor, Database, GitRepository, HistoryQuery, Query,
-    Repository, RepositoryOptions, Scalar, SearchQuery, Update,
+    Author, ClashQuery, Cursor, Database, GitRepository, HistoryQuery, Query, Repository,
+    RepositoryOptions, Scalar, SearchQuery,
 };
 
 use atm_common::timings::phase;
@@ -66,7 +66,7 @@ fn write_links<S: std::hash::BuildHasher>(
     Ok(())
 }
 
-use crate::collection_parts::{inbox_part, merged, tasks_part};
+use crate::collection_parts::{inbox_part, tasks_part};
 use crate::folder::check_task_folder;
 use crate::interface::{StorageReport, Store, StoredSize};
 use crate::jsongit::lock;
@@ -119,95 +119,6 @@ impl CollectionItems {
     }
 }
 
-#[derive(Debug, Default)]
-struct ItemSnapshot {
-    tasks: CollectionItems,
-    inbox: CollectionItems,
-    cursor: Option<Cursor>,
-    record: ProjectRecord,
-}
-
-impl ItemSnapshot {
-    fn part(&self, collection: Collection) -> &CollectionItems {
-        match collection {
-            Collection::Tasks => &self.tasks,
-            Collection::Inbox => &self.inbox,
-        }
-    }
-
-    fn part_mut(&mut self, collection: Collection) -> &mut ProjectItems {
-        match collection {
-            Collection::Tasks => &mut self.tasks.items,
-            Collection::Inbox => &mut self.inbox.items,
-        }
-    }
-
-    fn inbox_record(&self) -> ProjectRecord {
-        let record = self.inbox.items.record();
-        if self.inbox.items.settings().is_some() {
-            return record;
-        }
-        let info = self
-            .tasks
-            .items
-            .settings()
-            .cloned()
-            .unwrap_or_default()
-            .for_collection(Collection::Inbox);
-        ProjectRecord::of(info, record.tasks().to_vec())
-    }
-
-    fn refresh(&mut self, db: &Database) -> Result<()> {
-        let query = match self.cursor {
-            Some(cursor) => ChangesQuery::new().since(cursor),
-            None => ChangesQuery::new(),
-        };
-        let mut changed = self.cursor.is_none();
-        let feed = phase("sidedb read: the feed's changes, decoded");
-        let mut decoding = std::time::Duration::ZERO;
-        for update in db.changes(&query).map_err(|e| failed(&e))? {
-            let update = update.map_err(|e| failed(&e))?;
-            self.cursor = Some(update.cursor());
-            match update {
-                Update::Item { item, .. } => {
-                    changed = true;
-                    self.tasks.items.remove(&item.id());
-                    self.inbox.items.remove(&item.id());
-                    if !item.is_deleted() {
-                        let started = std::time::Instant::now();
-                        let (collection, decoded) = record::decode_item(&item);
-                        decoding += started.elapsed();
-                        self.part_mut(collection)
-                            .put(item.id(), item.version().clone(), decoded);
-                    }
-                }
-                Update::Removed { id, .. } => {
-                    changed = true;
-                    self.tasks.items.remove(&id);
-                    self.inbox.items.remove(&id);
-                }
-                Update::Reset { .. } => {
-                    changed = true;
-                    self.tasks.items.clear();
-                    self.inbox.items.clear();
-                }
-                _ => {}
-            }
-        }
-        drop(feed);
-        atm_common::timings::summed("sidedb read: of it, decoded by atm", decoding);
-        let _records = phase("sidedb read: the records and vocabularies made");
-        if changed {
-            self.tasks.record = self.tasks.items.record();
-            self.tasks.vocabulary = Vocabulary::of_record(&self.tasks.record)?;
-            self.inbox.record = self.inbox_record();
-            self.inbox.vocabulary = Vocabulary::of_record(&self.inbox.record)?;
-            self.record = merged(self.tasks.record.clone(), &self.inbox.record);
-        }
-        Ok(())
-    }
-}
-
 /// A project's task data of one collection (ADR-019) as items of one database in a sidedb repository (a clone's, or one
 /// in memory for tests): both collections in the one database, as links don't cross databases.
 pub struct SidedbStore<R: Repository> {
@@ -218,7 +129,6 @@ pub struct SidedbStore<R: Repository> {
     interval: Option<SyncInterval>,
     config_problems: Vec<String>,
     db: OnceCell<Option<Database>>,
-    loaded: OnceCell<Result<ItemSnapshot>>,
     settings: std::cell::RefCell<Option<SettingsAtCursor>>,
     vocabulary: OnceCell<Result<Vocabulary>>,
 }
@@ -286,7 +196,6 @@ impl<R: Repository> SidedbStore<R> {
             interval: None,
             config_problems: Vec::new(),
             db: OnceCell::new(),
-            loaded: OnceCell::new(),
             settings: std::cell::RefCell::new(None),
             vocabulary: OnceCell::new(),
         }
@@ -339,33 +248,42 @@ impl<R: Repository> SidedbStore<R> {
         ))
     }
 
+    fn settings(&self) -> Result<ProjectRecord> {
+        let db = self.data()?;
+        let cursor = db.cursor().ok();
+        if let (Some(cursor), Some(kept)) = (cursor, &*self.settings.borrow())
+            && kept.cursor == cursor
+        {
+            return Ok(kept.settings.clone());
+        }
+        let settings = lazy::settings_record(db)?;
+        if let Some(cursor) = cursor {
+            *self.settings.borrow_mut() = Some(SettingsAtCursor {
+                cursor,
+                settings: settings.clone(),
+            });
+        }
+        Ok(settings)
+    }
+
     fn latest_cursor(&self) -> Option<Cursor> {
         self.db()?.cursor().ok()
     }
 
-    fn write(db: &Database, snapshot: &ItemSnapshot, record: &ProjectRecord) -> Result<()> {
+    fn write_first(db: &Database, record: &ProjectRecord) -> Result<()> {
+        let nothing = CollectionItems::default();
         let tasks = tasks_part(record);
-        if tasks != snapshot.tasks.record {
-            Self::write_part(db, snapshot, Collection::Tasks, &tasks)?;
+        if tasks != nothing.record {
+            Self::write_part(db, &nothing, &tasks)?;
         }
-        let inbox = inbox_part(record, &snapshot.inbox.record);
-        if inbox != snapshot.inbox.record {
-            Self::write_part(db, snapshot, Collection::Inbox, &inbox)?;
+        let inbox = inbox_part(record, &nothing.record);
+        if inbox != nothing.record {
+            Self::write_part(db, &nothing, &inbox)?;
         }
         Ok(())
     }
 
-    fn write_part(
-        db: &Database,
-        snapshot: &ItemSnapshot,
-        collection: Collection,
-        record: &ProjectRecord,
-    ) -> Result<()> {
-        let part = snapshot.part(collection);
-        let other = snapshot.part(match collection {
-            Collection::Tasks => Collection::Inbox,
-            Collection::Inbox => Collection::Tasks,
-        });
+    fn write_part(db: &Database, nothing: &CollectionItems, record: &ProjectRecord) -> Result<()> {
         let vocabulary = Vocabulary::of_record(record)?;
         let after = RecordContext {
             record,
@@ -373,14 +291,15 @@ impl<R: Repository> SidedbStore<R> {
         };
         let plan = {
             let _t = phase("sidedb write: planned");
-            part.items
-                .plan(part.context(), after, &other.items.names())?
+            nothing
+                .items
+                .plan(nothing.context(), after, &nothing.items.names())?
         };
         let ids = {
             let _t = phase("sidedb write: imported");
             write_lines(db, &plan.lines)?
         };
-        let mut names = part.items.names();
+        let mut names = nothing.items.names();
         for (line, name) in &plan.created {
             if let Some(id) = ids.get(*line) {
                 names.insert(name.clone(), *id);
@@ -526,16 +445,60 @@ impl<R: Repository> SidedbStore<R> {
     }
 }
 
-fn last_synced(db: &Database) -> Option<i64> {
-    db.status().ok()?.status.last_success
+fn numbers_shared(db: &Database, collection: Collection) -> Result<Vec<u64>> {
+    let counted = db
+        .items()
+        .count_by(&sidedb::CountQuery::new(
+            page::of_collection(collection),
+            schema::NUMBER,
+        ))
+        .map_err(|e| failed(&e))?;
+    Ok(counted
+        .entries
+        .iter()
+        .filter(|c| c.count > 1)
+        .filter_map(|c| match c.value {
+            Some(Scalar::Int(n)) => u64::try_from(n).ok(),
+            _ => None,
+        })
+        .collect())
+}
+
+fn sharing_numbers(db: &Database, collection: Collection, numbers: &[u64]) -> Result<Vec<Task>> {
+    let mut sharing = Vec::new();
+    for number in numbers {
+        let mut holders: Vec<Task> = lazy::tasks_numbered(db, *number)?
+            .into_iter()
+            .filter(|t| t.collection() == collection)
+            .collect();
+        if holders.len() > 1 {
+            holders.sort_by(|a, b| (a.created_at(), a.id()).cmp(&(b.created_at(), b.id())));
+            sharing.extend(holders);
+        }
+    }
+    Ok(sharing)
+}
+
+fn settle_keys_followed(db: &Database) {
+    let _ = settle_keys(db);
 }
 
 fn settle_keys(db: &Database) -> Result<()> {
     let _t = phase("sidedb sync: keys given alike renumbered");
-    let mut snapshot = ItemSnapshot::default();
-    snapshot.refresh(db)?;
     for collection in Collection::ALL {
-        let before = snapshot.part(collection).record.clone();
+        let numbers = numbers_shared(db, collection)?;
+        let mut held = sharing_numbers(db, collection, &numbers)?;
+        if held.is_empty() {
+            continue;
+        }
+        for highest in lazy::highest_numbered(db)? {
+            if highest.collection() == collection && !held.iter().any(|t| t.id() == highest.id()) {
+                held.push(highest);
+            }
+        }
+        let (items, tasks_settings) = lazy::settings_items(db, collection)?;
+        let before =
+            lazy::settings_of(&items, &tasks_settings, collection, items.record()).with_tasks(held);
         let Some((settled, _)) = renumber::renumbered(&before) else {
             continue;
         };
@@ -560,16 +523,12 @@ impl<R: Repository> Store for SidedbStore<R> {
     }
 
     fn forget_reads(&mut self) {
-        self.loaded = OnceCell::new();
         self.vocabulary = OnceCell::new();
     }
 
     fn vocabulary(&self) -> Result<&Vocabulary> {
-        if let Some(Ok(snapshot)) = self.loaded.get() {
-            return Ok(&snapshot.tasks.vocabulary);
-        }
         self.vocabulary
-            .get_or_init(|| Vocabulary::of_record(&self.settings_record()?))
+            .get_or_init(|| Vocabulary::of_record(&self.settings()?))
             .as_ref()
             .map_err(Clone::clone)
     }
@@ -597,12 +556,6 @@ impl<R: Repository> Store for SidedbStore<R> {
     ) -> Result<impl crate::interface::Dao<atm_common::Release, Id = atm_common::ReleaseId> + '_>
     {
         Ok(entry_dao::SidedbEntryDao::new(self.data()?))
-    }
-
-    fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<Task>> {
-        let query = Query::kind(schema::TASK).eq("id", id.as_str());
-        let stored = lazy::stored_tasks(self.data()?, &query)?;
-        Ok(stored.first().and_then(lazy::task_from_stored))
     }
 
     fn archive_support(&self) -> crate::ArchiveSupport {
@@ -659,10 +612,6 @@ impl<R: Repository> Store for SidedbStore<R> {
         self.root.as_deref()
     }
 
-    fn project_record(&self) -> Result<ProjectRecord> {
-        lazy::project_record(self.data()?)
-    }
-
     fn stored_size(&self) -> StoredSize {
         StoredSize::default()
     }
@@ -676,26 +625,16 @@ impl<R: Repository> Store for SidedbStore<R> {
             Some(dir) if dir.is_dir() => Some(lock::lock(&dir, None)?),
             _ => None,
         };
-        let written = {
-            let db = self.data()?;
-            let synced_before = last_synced(db);
-            in_one_batch(db, |db| {
-                let set = {
-                    let _t = phase("sidedb changes: the rule's change set");
-                    changes()?
-                };
-                if set.touches_archive() {
-                    return Err(Error::failed(NO_ARCHIVE));
-                }
-                updates::write(db, &set)
-            })
-            .and_then(|()| {
-                if last_synced(db) == synced_before {
-                    return Ok(());
-                }
-                settle_keys(db)
-            })
-        };
+        let written = in_one_batch(self.data()?, |db| {
+            let set = {
+                let _t = phase("sidedb changes: the rule's change set");
+                changes()?
+            };
+            if set.touches_archive() {
+                return Err(Error::failed(NO_ARCHIVE));
+            }
+            updates::write(db, &set)
+        });
         self.forget_reads();
         written
     }
@@ -724,7 +663,7 @@ impl<R: Repository> Store for SidedbStore<R> {
             Some(author) => db.with_author(author.clone()),
             None => db,
         };
-        Self::write(&db, &ItemSnapshot::default(), record)?;
+        Self::write_first(&db, record)?;
         self.db = OnceCell::from(Some(db));
         self.forget_reads();
         Ok(())
@@ -753,7 +692,7 @@ impl<R: Repository> Store for SidedbStore<R> {
         query: &crate::page_query::TaskPageQuery,
     ) -> Option<Result<crate::page_query::TaskIdPage>> {
         let db = self.db()?;
-        let vocabulary = self.settings_record().and_then(|record| {
+        let vocabulary = self.settings().and_then(|record| {
             Vocabulary::of_record(&crate::working::collection_record(
                 &record,
                 query.collection,
@@ -765,36 +704,8 @@ impl<R: Repository> Store for SidedbStore<R> {
         }
     }
 
-    fn settings_record(&self) -> Result<ProjectRecord> {
-        let db = self.data()?;
-        let cursor = db.cursor().ok();
-        if let (Some(cursor), Some(kept)) = (cursor, &*self.settings.borrow())
-            && kept.cursor == cursor
-        {
-            return Ok(kept.settings.clone());
-        }
-        let settings = lazy::settings_record(db)?;
-        if let Some(cursor) = cursor {
-            *self.settings.borrow_mut() = Some(SettingsAtCursor {
-                cursor,
-                settings: settings.clone(),
-            });
-        }
-        Ok(settings)
-    }
-
     fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
-        let Some(Ok(snapshot)) = self.loaded.get() else {
-            return lazy::read_tasks(self.data()?, ids);
-        };
-        let ids: std::collections::HashSet<&atm_common::TaskId> = ids.iter().collect();
-        Ok(snapshot
-            .record
-            .tasks()
-            .iter()
-            .filter(|t| t.id().is_some_and(|id| ids.contains(id)))
-            .cloned()
-            .collect())
+        lazy::read_tasks(self.data()?, ids)
     }
 
     fn tasks_naming(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
@@ -922,6 +833,7 @@ impl<R: Repository> Store for SidedbStore<R> {
             name,
             start,
             "atm-sidedb-sync",
+            settle_keys_followed,
         )?;
         feed::subscribe(db, syncer, start, on_change, "atm-sidedb-feed")
     }

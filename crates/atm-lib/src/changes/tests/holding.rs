@@ -22,8 +22,8 @@ fn by_name(tasks: &Value, meta: &Value) -> Project {
 
 fn field(p: &Project, id: &str, key: &str) -> Value {
     let task = p
-        .store()
-        .get_task(&TaskId::parse(id).unwrap())
+        .data()
+        .task(&TaskId::parse(id).unwrap())
         .unwrap()
         .unwrap()
         .clone();
@@ -129,7 +129,7 @@ fn a_settings_change_writes_the_settings_and_leaves_every_task_as_it_was() {
     let mut p = project();
     let before: Vec<Value> = ["T-1", "T-2", "T-3"]
         .iter()
-        .map(|id| json!(p.store().get_task(&TaskId::parse(id).unwrap()).unwrap()))
+        .map(|id| json!(p.data().task(&TaskId::parse(id).unwrap()).unwrap()))
         .collect();
     let sprint = SprintId::parse("S1").unwrap();
     crate::sprints::start_sprint(&mut p, &sprint).unwrap();
@@ -145,7 +145,7 @@ fn a_settings_change_writes_the_settings_and_leaves_every_task_as_it_was() {
     assert_eq!(json!(record)["meta"]["id"], json!(given));
     let after: Vec<Value> = ["T-1", "T-2", "T-3"]
         .iter()
-        .map(|id| json!(p.store().get_task(&TaskId::parse(id).unwrap()).unwrap()))
+        .map(|id| json!(p.data().task(&TaskId::parse(id).unwrap()).unwrap()))
         .collect();
     assert_eq!(after, before);
     assert!(crate::sprints::start_sprint(&mut p, &sprint).is_err());

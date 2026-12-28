@@ -114,7 +114,7 @@ pub fn tid(id: &str) -> atm_common::TaskId {
 }
 
 pub fn task(project: &Project, id: &str) -> Value {
-    json!(project.store().get_task(&tid(id)).unwrap().unwrap())
+    json!(project.data().task(&tid(id)).unwrap().unwrap())
 }
 
 /// The page of one view of `review`, as it is served
@@ -161,7 +161,7 @@ pub fn lapse(project: &mut Project, id: &str) {
 /// Task `id`'s number moved to `to` at a merge (ADR-009): its old key kept as an alias, as the merge driver leaves it.
 pub fn renumber(project: &mut Project, id: &str, to: u64) {
     let id = tid(id);
-    let before = project.store().get_task(&id).unwrap().unwrap();
+    let before = project.data().task(&id).unwrap().unwrap();
     let key = project.task_key(&before);
     let mut stored = json!(before);
     stored["number"] = to.into();

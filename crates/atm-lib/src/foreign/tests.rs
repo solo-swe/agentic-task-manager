@@ -458,12 +458,7 @@ fn listings_of_no_project_are_left_out_and_one_listed_twice_is_one() {
     let first = lookup.view(&reference());
     assert_eq!(lookup.view(&reference()), first);
     assert_eq!(
-        fixture
-            .open("atm")
-            .store()
-            .settings_record()
-            .unwrap()
-            .project_id(),
+        crate::test_reads::whole_record(&fixture.open("atm")).project_id(),
         Some(&uid("b-id"))
     );
 }
@@ -508,9 +503,7 @@ fn others_of(project: &Project) -> Vec<String> {
     other_projects(project)
         .iter()
         .map(|p| {
-            p.store()
-                .settings_record()
-                .unwrap()
+            crate::test_reads::whole_record(p)
                 .project_id()
                 .map(ToString::to_string)
                 .unwrap_or_default()
@@ -558,9 +551,7 @@ fn other_projects_are_those_its_atms_workspaces_list_but_itself() {
 #[test]
 fn a_registered_project_is_found_by_its_key_or_id_never_the_one_asking() {
     let id_of = |p: Project| {
-        p.store()
-            .settings_record()
-            .unwrap()
+        crate::test_reads::whole_record(&p)
             .project_id()
             .unwrap()
             .to_string()

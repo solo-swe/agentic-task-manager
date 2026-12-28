@@ -5,26 +5,53 @@ use std::time::Duration;
 use atm_fs::git::scripted::ScriptedGit;
 use atm_fs::git::{Git, GitCommands};
 
-use atm_common::{ProjectRecord, Result, Task};
+use atm_common::{ProjectRecord, Result, Task, TaskId};
 
 use crate::interface::Dao;
 use crate::record_query::Query;
 use crate::working::ChangeData;
 use crate::{ChangeSet, OnChange, Store};
 
-pub(crate) fn tasks_of<S: Store>(store: &S) -> Result<Vec<Task>> {
-    let dao = store.task_dao()?;
-    let every = Query::new();
-    let mut tasks = Vec::new();
+fn every<T, D: Dao<T>>(dao: &D) -> Result<Vec<T>> {
+    let query = Query::new();
+    let mut records = Vec::new();
     let mut after = None;
     loop {
-        let page = dao.list(&every, after.as_ref())?;
-        tasks.extend(page.entries);
+        let page = dao.list(&query, after.as_ref())?;
+        records.extend(page.entries);
         match page.next {
             Some(next) => after = Some(next),
-            None => return Ok(tasks),
+            None => return Ok(records),
         }
     }
+}
+
+pub(crate) fn tasks_of<S: Store>(store: &S) -> Result<Vec<Task>> {
+    every(&store.task_dao()?)
+}
+
+pub(crate) fn held_settings<S: Store>(store: &S) -> Result<ProjectRecord> {
+    let project = every(&store.project_dao()?)?
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    let mut settings = ProjectRecord::of(project, Vec::new());
+    let sprints = every(&store.sprint_dao()?)?;
+    if !sprints.is_empty() {
+        settings.set_sprints(&sprints);
+    }
+    let releases = every(&store.release_dao()?)?;
+    if !releases.is_empty() {
+        settings.set_releases(&releases);
+    }
+    Ok(settings)
+}
+
+pub(crate) fn working_task<S: Store + ?Sized>(store: &S, id: &TaskId) -> Result<Option<Task>> {
+    Ok(store
+        .read_tasks(std::slice::from_ref(id))?
+        .into_iter()
+        .next())
 }
 
 pub(crate) fn held_tasks<S: Store>(store: &S) -> Vec<Task> {
@@ -32,8 +59,7 @@ pub(crate) fn held_tasks<S: Store>(store: &S) -> Vec<Task> {
 }
 
 pub(crate) fn held_record<S: Store>(store: &S) -> ProjectRecord {
-    store
-        .settings_record()
+    held_settings(store)
         .expect("the settings read")
         .with_tasks(held_tasks(store))
 }

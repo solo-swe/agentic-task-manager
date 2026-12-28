@@ -149,9 +149,9 @@ impl<'a> CollectionData<'a> {
     /// When the task data can't be read.
     pub fn task(&self, id: &TaskId) -> Result<Option<Task>> {
         Ok(self
-            .store()
-            .get_task(id)?
-            .filter(|task| task.collection() == self.collection()))
+            .tasks_with_ids(std::slice::from_ref(id))?
+            .into_iter()
+            .next())
     }
 
     /// The collection's working tasks of `ids`.

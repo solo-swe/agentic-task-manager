@@ -50,7 +50,7 @@ fn new_tasks_on_a_store_read_by_name_take_the_numbers_after_the_highest_and_name
         added.tasks[0].dependencies().cloned().collect::<Vec<_>>(),
         [TaskReference::Task(id(THREE))]
     );
-    assert_eq!(p.store().settings_record().unwrap().next_number(), Some(13));
+    assert_eq!(crate::test_reads::whole_record(&p).next_number(), Some(13));
     assert_eq!(crate::test_reads::working_tasks(&p).len(), 7);
     let again = add_new_tasks(&mut p, &[entry(json!({"name": "d", "type": "feature"}))]).unwrap();
     assert_eq!(again.tasks[0].number(), Some(13));
@@ -68,7 +68,7 @@ fn a_new_task_naming_one_there_isnt_is_refused_and_nothing_is_written() {
     .unwrap_err();
     assert!(error.to_string().contains("which doesn't exist"), "{error}");
     assert_eq!(crate::test_reads::working_tasks(&p).len(), 4);
-    assert_eq!(p.store().settings_record().unwrap().next_number(), Some(4));
+    assert_eq!(crate::test_reads::whole_record(&p).next_number(), Some(4));
 }
 
 #[test]
@@ -88,7 +88,7 @@ fn an_edit_on_a_store_read_by_name_sees_a_cycle_through_tasks_it_didnt_name() {
     )
     .unwrap();
     assert_eq!(edited.changed, ["dependencies"]);
-    let stored = p.store().get_task(&id(THREE)).unwrap().unwrap().clone();
+    let stored = p.data().task(&id(THREE)).unwrap().unwrap().clone();
     assert_eq!(
         stored.dependencies().cloned().collect::<Vec<_>>(),
         [TaskReference::Task(id(NINE))]

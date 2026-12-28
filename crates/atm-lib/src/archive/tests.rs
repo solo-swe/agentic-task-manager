@@ -93,7 +93,7 @@ fn a_task_in_both_files_keeps_its_working_copy() {
     );
     assert_eq!(archived_ids(&p), ids(&["T-0"]));
     assert_eq!(
-        p.store().get_task(&task_id("T-1")).unwrap().unwrap().name(),
+        p.data().task(&task_id("T-1")).unwrap().unwrap().name(),
         Some("working")
     );
     assert_eq!(meta(&p)["archived"], json!(1));

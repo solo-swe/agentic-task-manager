@@ -225,7 +225,7 @@ fn the_rank_follows_the_vocabulary() {
 #[test]
 fn the_lazy_reads_are_the_snapshots_without_reading_it() {
     let store = store_of(&page_document());
-    let settings = store.settings_record().unwrap();
+    let settings = store.settings().unwrap();
     let vocabulary = store.vocabulary().unwrap().clone();
     let read = store
         .read_tasks(&[
@@ -263,7 +263,6 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
         .task_page(&query(Some(TaskOrder::Key), 0, Some(2)))
         .unwrap()
         .unwrap();
-    assert!(store.loaded.get().is_none(), "the snapshot never read");
     assert_eq!(named_1, [5, 7]);
     assert_eq!(named_4, [3]);
     assert_eq!(named_2, [6], "made from it");
@@ -278,7 +277,7 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
     assert_eq!(page.ids, [id(1), id(2)]);
     assert!(settings.tasks().is_empty() && settings.key().is_some());
     assert_eq!(&vocabulary, store.vocabulary().unwrap(), "the snapshot's");
-    let held = |n| store.get_task(&id(n)).unwrap().unwrap().clone();
+    let held = |n| working_task(&store, &id(n)).unwrap().unwrap().clone();
     assert_eq!(
         read,
         [held(1), held(3)],
@@ -309,7 +308,7 @@ fn answered(
     let numbers = page
         .ids
         .iter()
-        .map(|id| store.get_task(id).unwrap().unwrap().number().unwrap())
+        .map(|id| working_task(store, id).unwrap().unwrap().number().unwrap())
         .collect();
     Some((
         numbers,

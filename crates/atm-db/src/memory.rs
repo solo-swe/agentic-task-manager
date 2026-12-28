@@ -582,7 +582,6 @@ mod tests {
             "those it holds, in its order"
         );
         assert_eq!(ids(store.highest_numbered()), ["T-5"]);
-        assert_eq!(store.settings_record().unwrap().tasks(), []);
     }
 
     #[test]
@@ -749,7 +748,11 @@ mod tests {
         assert_eq!(main.copy_tasks("/elsewhere"), Vec::<Task>::new());
         let a = main.copy_store("/wt/a").unwrap();
         let t2 = atm_common::TaskId::parse("T-2").unwrap();
-        assert!(a.store().get_task(&t2).unwrap().is_some());
+        assert!(
+            crate::test_support::working_task(a.store(), &t2)
+                .unwrap()
+                .is_some()
+        );
         assert_eq!(
             main.copy_store("/elsewhere").err().unwrap().to_string(),
             "no working copy in /elsewhere"

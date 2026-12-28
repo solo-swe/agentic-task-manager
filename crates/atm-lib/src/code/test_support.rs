@@ -39,7 +39,7 @@ pub(super) fn project(
 }
 
 pub(super) fn stored(project: &Project, id: &str) -> Value {
-    serde_json::to_value(project.store().get_task(&tid(id)).unwrap().unwrap()).unwrap()
+    serde_json::to_value(project.data().task(&tid(id)).unwrap().unwrap()).unwrap()
 }
 
 pub(super) fn tid(id: &str) -> TaskId {

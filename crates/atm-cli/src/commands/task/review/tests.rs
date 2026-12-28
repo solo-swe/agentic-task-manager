@@ -50,8 +50,8 @@ fn each_decision_is_recorded_and_said_and_the_task_stays_in_review() {
                 in_review()
                     .project()
                     .unwrap()
-                    .store()
-                    .get_task(&atm_common::TaskId::parse("T-1").unwrap())
+                    .data()
+                    .task(&atm_common::TaskId::parse("T-1").unwrap())
                     .unwrap()
                     .unwrap()
             ),

@@ -41,7 +41,7 @@ fn the_last_archived_copy_of_a_task_comes_back_and_the_others_go() {
     );
     unarchive_tasks(&mut p, &task_ids(&["T-1"])).unwrap();
     assert_eq!(
-        p.store().get_task(&task_id("T-1")).unwrap().unwrap().name(),
+        p.data().task(&task_id("T-1")).unwrap().unwrap().name(),
         Some("last")
     );
     assert_eq!(archived_ids(&p), ids(&[]));

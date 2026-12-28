@@ -27,8 +27,8 @@ fn opened(atm: &MemoryRuntime) -> Project {
 
 fn task(atm: &MemoryRuntime) -> Task {
     opened(atm)
-        .store()
-        .get_task(&tid("T-1"))
+        .data()
+        .task(&tid("T-1"))
         .unwrap()
         .unwrap()
         .clone()
