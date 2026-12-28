@@ -91,7 +91,7 @@ storage itself (a malformed file and where, a sync failing); atm's doctor runs i
 
 ## Where it stands
 
-Done and pushed: tasks 1 to 12, task 11's refusals on sidedb's optimistic locking too (ATM-1376, on sidedb 0.8,
+Done and pushed: tasks 1 to 13, task 11's refusals on sidedb's optimistic locking too (ATM-1376, on sidedb 0.8,
 ATM-1378). `atm doctor`, `atm db archive` and
 `atm db convert` read their settings through the project, sprint and release DAOs and their tasks, archived ones too,
 page by page.
@@ -246,7 +246,17 @@ curl -K <scratch>/timing.curlrc http://localhost:8765/api/v1/projects/<id>/inbox
     memory stores give no versions and keep their own checks.
 12. **`atm doctor`** on `Store::doctor()` and paged reads; archive and convert, which read everything by nature, paged.
 13. **The `Store` trait shrunk:** `project_record`, `settings_record`, `get_task`, the derived-read defaults and
-    `ItemSnapshot::refresh` (sidedb's whole-feed replay) deleted.
+    `ItemSnapshot::refresh` (sidedb's whole-feed replay) deleted. Decided with Hakan (2026-12-28):
+    - Keys two clones gave alike are found by one count of each collection's tasks grouped by number, from sidedb's
+      index, after each sync and each run of changes the syncer follows; the task made first keeps its number (the
+      lower ID when made at once), the others move to the next free ones.
+    - The derived reads are task DAO queries: `ready`, `ready_unsure`, `blocked`, `status_kind` and `rank` are fields
+      every store answers. `Dao::count` counts by a field when asked (`FieldCounts`), so a sprint's counts by kind are
+      six grouped counts, whatever the number of sprints. A page is the task DAO's counts and lists
+      (`atm_db::task_page`), none when a store can't answer it exactly.
+    - A query has no OR between conditions, as sidedb's has none: "these sprints or the backlog" is one test,
+      `FieldTest::OneOfOrEmpty`, which sidedb answers with `is_in` and a null. sidedb is asked to document that
+      (SDB-IN-24).
 14. **The tests reading the whole record** (about 45) read through the DAOs, with one shared helper.
 
 7, 8 and 9 can start once 5 is done, apart from each other and from 10 to 14.

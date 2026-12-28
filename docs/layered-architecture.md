@@ -363,10 +363,13 @@ items, and a task's `from` is a `from` link, which reaches the other collection.
 store. `atm db init` sets nothing up in git for it: no merge driver and no rewrite hook,
 as there is no task file (`store_maintenance()` is none).
 
-**What a store derives itself:** `Store::ready_tasks` and `Store::sprint_counts` are none by default. The sidedb store
-answers them from sidedb: its `ready` derived field (CEL, over the `depends_on` neighbors), queried, and each sprint
-item's aggregates, one per status kind. atm-lib takes them when given. The ready rule still judges the candidates it
-names, because a dependency in another project or a missing one is the rule's to decide.
+**What every store derives:** a task's `ready`, `ready_unsure`, `blocked`, `status_kind` and `rank` are fields of the
+task DAO's queries (`record_query`), which every store answers: sidedb from its schema (derived fields in CEL over
+the `depends_on` neighbors, and the rank it writes), the JSON and memory stores from the tasks they hold
+(`listing::HeldTasks`). atm-lib's ready tasks are the ready and unsure ones the ready rule judges, as a dependency in
+another project or a missing one is the rule's to decide; each sprint's counts by kind are a count grouped by sprint
+for each kind (`Dao::count` with `by`); a page of tasks is counts and lists of the task DAO (`atm_db::task_page`),
+none when a store can't answer it exactly, and atm-lib then makes it in memory (ATM-1343).
 
 `TaskFilter` names only stored fields (IDs, status, sprint or backlog, type, priority, label, component, release,
 `with`); what is derived (ready, waiting, effective review) is atm-lib's. The JSON-in-git store filters in memory.
