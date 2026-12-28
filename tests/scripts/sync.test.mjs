@@ -115,7 +115,7 @@ test('a remote that refuses the data is told apart from being offline, with what
   const hook = path.join(remote, 'hooks', 'pre-receive');
   fs.writeFileSync(
     hook,
-    '#!/bin/sh\nwhile read old new ref; do case "$ref" in refs/heads/*|refs/tags/*) ;; *) echo "only branches and tags" >&2; exit 1;; esac; done\n',
+    '#!/bin/sh\nwhile read old new ref; do case "$ref" in refs/heads/main|refs/tags/*) ;; *) echo "only main and tags" >&2; exit 1;; esac; done\n',
   );
   fs.chmodSync(hook, 0o755);
   const root = makeProject({

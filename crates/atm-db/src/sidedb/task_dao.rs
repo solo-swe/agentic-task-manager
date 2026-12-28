@@ -1,6 +1,6 @@
 use atm_common::task_page::{ListCount, PageSize};
 use atm_common::{ChangeCursor, Error, Result, Task, TaskId};
-use sidedb::{Database, Items, Order, Position, Scalar, SortKey};
+use sidedb::{Database, Order, Position, Scalar, SortKey};
 
 use super::changes::changes_of;
 use super::{FULL_SCAN_PAGE, failed, lazy, schema, updates};
@@ -8,14 +8,14 @@ use crate::change_set::{ChangeSet, TaskPlace};
 use crate::interface::Dao;
 use crate::record_query::{ChangeBatch, Direction, FieldTest, FieldValue, Page, Query};
 
-pub struct SidedbTaskDao<'a, D: Database> {
-    db: &'a D,
+pub struct SidedbTaskDao<'a> {
+    db: &'a Database,
 }
 
-impl<'a, D: Database> SidedbTaskDao<'a, D> {
+impl<'a> SidedbTaskDao<'a> {
     /// The tasks of `db`.
     #[must_use]
-    pub fn new(db: &'a D) -> Self {
+    pub fn new(db: &'a Database) -> Self {
         Self { db }
     }
 
@@ -74,7 +74,7 @@ fn sidedb_query(query: &Query) -> sidedb::Query {
     asked.order(order_of(query))
 }
 
-impl<D: Database> Dao<Task> for SidedbTaskDao<'_, D> {
+impl Dao<Task> for SidedbTaskDao<'_> {
     type Id = TaskId;
     type Position = Position;
 

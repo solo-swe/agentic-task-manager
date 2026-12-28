@@ -1,33 +1,33 @@
 use atm_common::{Collection, Project, ProjectRecord, Result, Task, TaskId};
-use sidedb::{Database, Items, Query, Scalar};
+use sidedb::{Database, Query, Scalar};
 
 use super::record::{ProjectItem, ProjectItems, decode_item};
 use super::{failed, schema};
 
-fn items_of(db: &impl Database, query: &Query) -> Result<Vec<sidedb::Item>> {
+fn items_of(db: &Database, query: &Query) -> Result<Vec<sidedb::Item>> {
     Ok(db.items().list(query).map_err(|e| failed(&e))?.entries)
 }
 
-pub(super) fn settings_record(db: &impl Database) -> Result<ProjectRecord> {
+pub(super) fn settings_record(db: &Database) -> Result<ProjectRecord> {
     Ok(settings_items(db, Collection::Tasks)?.0.record())
 }
 
-pub(super) fn project_record(db: &impl Database) -> Result<ProjectRecord> {
+pub(super) fn project_record(db: &Database) -> Result<ProjectRecord> {
     let mut project = ProjectItems::default();
     for item in items_of(db, &Query::kind(schema::PROJECT))? {
         if let (Collection::Tasks, decoded) = decode_item(&item) {
-            project.put(item.id(), decoded);
+            project.put(item.id(), item.version().clone(), decoded);
         }
     }
     Ok(project.record())
 }
 
-pub(super) fn stored_project(db: &impl Database) -> Result<Option<Project>> {
+pub(super) fn stored_project(db: &Database) -> Result<Option<Project>> {
     let mut held = ProjectItems::default();
     for kind in [schema::PROJECT, schema::STATUS] {
         for item in items_of(db, &Query::kind(kind))? {
             if let (Collection::Tasks, decoded) = decode_item(&item) {
-                held.put(item.id(), decoded);
+                held.put(item.id(), item.version().clone(), decoded);
             }
         }
     }
@@ -38,7 +38,7 @@ pub(super) fn stored_project(db: &impl Database) -> Result<Option<Project>> {
 }
 
 pub(super) fn settings_items(
-    db: &impl Database,
+    db: &Database,
     collection: Collection,
 ) -> Result<(ProjectItems, ProjectItems)> {
     let mut items = ProjectItems::default();
@@ -52,10 +52,10 @@ pub(super) fn settings_items(
         for item in items_of(db, &Query::kind(kind))? {
             let (of, decoded) = decode_item(&item);
             if of == collection {
-                items.put(item.id(), decoded.clone());
+                items.put(item.id(), item.version().clone(), decoded.clone());
             }
             if of == Collection::Tasks && kind == schema::PROJECT {
-                tasks_settings.put(item.id(), decoded);
+                tasks_settings.put(item.id(), item.version().clone(), decoded);
             }
         }
     }
@@ -79,7 +79,7 @@ pub(super) fn settings_of(
     ProjectRecord::of(info, record.tasks().to_vec())
 }
 
-pub(super) fn stored_tasks(db: &impl Database, query: &Query) -> Result<Vec<sidedb::Item>> {
+pub(super) fn stored_tasks(db: &Database, query: &Query) -> Result<Vec<sidedb::Item>> {
     items_of(db, query)
 }
 
@@ -102,7 +102,7 @@ pub(super) fn tasks_from_stored(stored: &[sidedb::Item]) -> Vec<Task> {
 
 const IDS_PER_QUERY: usize = 500;
 
-pub(super) fn stored_tasks_with_ids(db: &impl Database, ids: &[&str]) -> Result<Vec<sidedb::Item>> {
+pub(super) fn stored_tasks_with_ids(db: &Database, ids: &[&str]) -> Result<Vec<sidedb::Item>> {
     let mut stored = Vec::new();
     for batch in ids.chunks(IDS_PER_QUERY) {
         let query = Query::kind(schema::TASK).is_in("id", batch.iter().map(|id| Scalar::from(*id)));
@@ -111,12 +111,12 @@ pub(super) fn stored_tasks_with_ids(db: &impl Database, ids: &[&str]) -> Result<
     Ok(stored)
 }
 
-pub(super) fn read_tasks(db: &impl Database, ids: &[TaskId]) -> Result<Vec<Task>> {
+pub(super) fn read_tasks(db: &Database, ids: &[TaskId]) -> Result<Vec<Task>> {
     let ids: Vec<&str> = ids.iter().map(TaskId::as_str).collect();
     Ok(tasks_from_stored(&stored_tasks_with_ids(db, &ids)?))
 }
 
-pub(super) fn tasks_numbered(db: &impl Database, number: u64) -> Result<Vec<Task>> {
+pub(super) fn tasks_numbered(db: &Database, number: u64) -> Result<Vec<Task>> {
     let Ok(number) = i64::try_from(number) else {
         return Ok(Vec::new());
     };
@@ -124,7 +124,7 @@ pub(super) fn tasks_numbered(db: &impl Database, number: u64) -> Result<Vec<Task
     Ok(tasks_from_stored(&stored_tasks(db, &query)?))
 }
 
-pub(super) fn tasks_holding(db: &impl Database, value: &crate::HeldValue) -> Result<Vec<Task>> {
+pub(super) fn tasks_holding(db: &Database, value: &crate::HeldValue) -> Result<Vec<Task>> {
     use crate::HeldValue;
     let tasks = Query::kind(schema::TASK);
     let query = match value {
@@ -156,7 +156,7 @@ pub(super) fn tasks_holding(db: &impl Database, value: &crate::HeldValue) -> Res
         .collect())
 }
 
-pub(super) fn highest_numbered(db: &impl Database) -> Result<Vec<Task>> {
+pub(super) fn highest_numbered(db: &Database) -> Result<Vec<Task>> {
     let mut stored = Vec::new();
     for collection in Collection::ALL {
         let query = super::page::of_collection(collection)
@@ -169,7 +169,7 @@ pub(super) fn highest_numbered(db: &impl Database) -> Result<Vec<Task>> {
     Ok(tasks_from_stored(&stored))
 }
 
-pub(super) fn tasks_naming(db: &impl Database, ids: &[TaskId]) -> Result<Vec<Task>> {
+pub(super) fn tasks_naming(db: &Database, ids: &[TaskId]) -> Result<Vec<Task>> {
     let ids: Vec<&str> = ids.iter().map(TaskId::as_str).collect();
     let mut naming: std::collections::BTreeMap<sidedb::ItemId, sidedb::Item> =
         std::collections::BTreeMap::new();
@@ -188,7 +188,7 @@ pub(super) fn tasks_naming(db: &impl Database, ids: &[TaskId]) -> Result<Vec<Tas
     Ok(tasks_from_stored(&naming.into_values().collect::<Vec<_>>()))
 }
 
-pub(super) fn stored_id_of(db: &impl Database, id: &TaskId) -> Result<Option<sidedb::ItemId>> {
+pub(super) fn stored_id_of(db: &Database, id: &TaskId) -> Result<Option<sidedb::ItemId>> {
     Ok(
         stored_tasks(db, &Query::kind(schema::TASK).eq("id", id.as_str()))?
             .first()
@@ -197,7 +197,7 @@ pub(super) fn stored_id_of(db: &impl Database, id: &TaskId) -> Result<Option<sid
 }
 
 pub(super) fn task_ids_of(
-    db: &impl Database,
+    db: &Database,
     items: &[sidedb::ItemId],
 ) -> Result<std::collections::HashMap<sidedb::ItemId, TaskId>> {
     if items.is_empty() {
@@ -213,7 +213,7 @@ pub(super) fn task_ids_of(
     Ok(ids)
 }
 
-fn made_from(db: &impl Database, ids: &[&str]) -> Result<Vec<sidedb::Item>> {
+fn made_from(db: &Database, ids: &[&str]) -> Result<Vec<sidedb::Item>> {
     let mut holding = std::collections::BTreeSet::new();
     for target in stored_tasks_with_ids(db, ids)? {
         let edges = db

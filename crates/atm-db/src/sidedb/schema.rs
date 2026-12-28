@@ -1,9 +1,7 @@
 use atm_common::project::TermEntry;
 use atm_common::task_page::TaskOrder;
 use atm_common::{Project, Release, Sprint, Task, field_names};
-use sidedb::{
-    Aggregate, Database, EventRule, FieldType, KindSchema, Lens, Schema, SchemaChange, SortKey,
-};
+use sidedb::{Aggregate, Database, EventRule, FieldType, KindSchema, Lens, SchemaChange, SortKey};
 
 /// The project's settings and vocabularies: one item, its fields the meta's (but its statuses, sprints and releases).
 pub const PROJECT: &str = "project";
@@ -448,7 +446,7 @@ const VERSIONS: usize = 7;
 ///
 /// # Errors
 /// sidedb's: the schema can't be listed, or refuses a lens.
-pub fn upgrade(db: &impl Database) -> sidedb::Result<()> {
+pub fn upgrade(db: &Database) -> sidedb::Result<()> {
     let versions: Vec<_> = db
         .schema()
         .list()?

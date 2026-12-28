@@ -6,7 +6,7 @@ use atm_fs::sidedb::lines::{ImportLine, ItemOp, LineTarget, field_ops};
 use atm_fs::sidedb::scalar::{from_fields, to_scalar};
 use atm_vcs::{LineNumber, LineOrigin};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use sidedb::{ItemId, Scalar};
+use sidedb::{ItemId, ItemVersion, Scalar};
 
 use super::schema::{CHAIN, COMMENT, REVIEW, REWRITE, ROUND, is_text};
 use crate::code_review::{
@@ -481,12 +481,14 @@ pub fn items_of(
     Ok(items)
 }
 
-/// A review as the database holds it: its item, and its parts' items, each with its ID, as they were read.
+/// A review as the database holds it: its item, and its parts' items, each with its ID, as they were read, and the
+/// version each was read at, which a write names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldReview {
     pub item: ItemId,
     pub review: ReviewFields,
     pub parts: Vec<(ItemId, ReviewItem)>,
+    pub versions: BTreeMap<ItemId, ItemVersion>,
 }
 
 /// A review read from its items, its numbers and IDs settled: the review, and which item holds each of its parts.
@@ -667,7 +669,12 @@ impl HeldReview {
     /// # Errors
     /// As [`items_of`].
     pub fn plan(&self, settled: &SettledReview, after: &ReviewModel) -> Result<Vec<ImportLine>> {
-        plan(&self.stored_fields()?, &settled.items, after)
+        plan(
+            &self.stored_fields()?,
+            &self.versions,
+            &settled.items,
+            after,
+        )
     }
 }
 
@@ -736,11 +743,21 @@ fn model_of(
 /// # Errors
 /// As [`items_of`].
 pub fn new_review_lines(review: &ReviewModel) -> Result<Vec<ImportLine>> {
-    plan(&BTreeMap::new(), &BTreeMap::new(), review)
+    plan(&BTreeMap::new(), &BTreeMap::new(), &BTreeMap::new(), review)
+}
+
+fn update_of(versions: &BTreeMap<ItemId, ItemVersion>, item: ItemId) -> Result<LineTarget> {
+    let version = versions.get(&item).ok_or_else(|| {
+        Error::failed(format!(
+            "the reviews on sidedb: item {item} was read at no version"
+        ))
+    })?;
+    Ok(LineTarget::Update(item, version.clone()))
 }
 
 fn plan(
     stored: &BTreeMap<ItemId, BTreeMap<String, Scalar>>,
+    versions: &BTreeMap<ItemId, ItemVersion>,
     items: &BTreeMap<PartKey, ItemId>,
     after: &ReviewModel,
 ) -> Result<Vec<ImportLine>> {
@@ -765,7 +782,7 @@ fn plan(
                 kept.insert(*item);
                 if !ops.is_empty() {
                     lines.push(ImportLine {
-                        target: LineTarget::Update(*item),
+                        target: update_of(versions, *item)?,
                         ops,
                     });
                 }
@@ -778,7 +795,7 @@ fn plan(
     }
     for item in stored.keys().filter(|item| !kept.contains(item)) {
         lines.push(ImportLine {
-            target: LineTarget::Update(*item),
+            target: update_of(versions, *item)?,
             ops: vec![ItemOp::Delete],
         });
     }

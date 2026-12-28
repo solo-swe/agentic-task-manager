@@ -28,20 +28,42 @@ use atm_common::{
     Task, Vocabulary,
 };
 use sidedb::{
-    Author, ChangesQuery, ClashQuery, Clashes, Cursor, Database, GitRepository, HistoryQuery,
-    Items, Query, Repository, RepositoryOptions, Scalar, SearchQuery, Update,
+    Author, ChangesQuery, ClashQuery, Cursor, Database, GitRepository, HistoryQuery, Query,
+    Repository, RepositoryOptions, Scalar, SearchQuery, Update,
 };
 
 use atm_common::timings::phase;
 
 const LINES_PER_IMPORT: usize = 1_000;
 
-fn write_lines(db: &impl Database, lines: &[ImportLine]) -> Result<Vec<sidedb::ItemId>> {
+fn write_lines(db: &Database, lines: &[ImportLine]) -> Result<Vec<sidedb::ItemId>> {
     let mut ids = Vec::with_capacity(lines.len());
     for batch in lines.chunks(LINES_PER_IMPORT) {
         ids.extend(import(db, batch).map_err(|e| failed(&e))?);
     }
     Ok(ids)
+}
+
+fn write_links<S: std::hash::BuildHasher>(
+    db: &Database,
+    later: &[(record::ItemName, &'static str, record::ItemName)],
+    names: &std::collections::HashMap<record::ItemName, sidedb::ItemId, S>,
+) -> Result<()> {
+    if later.is_empty() {
+        return Ok(());
+    }
+    let sources = record::link_sources(later, names);
+    let versions = db
+        .items()
+        .show(&sources)
+        .map_err(|e| failed(&e))?
+        .map(|item| {
+            let item = item.map_err(|e| failed(&e))?;
+            Ok((item.id(), item.version().clone()))
+        })
+        .collect::<Result<std::collections::HashMap<_, _>>>()?;
+    write_lines(db, &record::link_lines(later, names, &versions))?;
+    Ok(())
 }
 
 use crate::collection_parts::{inbox_part, merged, tasks_part};
@@ -64,7 +86,7 @@ fn failed(e: &sidedb::Error) -> Error {
     Error::failed(format!("the sidedb store: {e}"))
 }
 
-fn in_one_batch<D: Database, T>(db: &D, work: impl FnOnce(&D) -> Result<T>) -> Result<T> {
+fn in_one_batch<T>(db: &Database, work: impl FnOnce(&Database) -> Result<T>) -> Result<T> {
     atm_fs::sidedb::lines::in_one_batch(db, failed, work)
 }
 
@@ -122,7 +144,7 @@ impl ItemSnapshot {
         ProjectRecord::of(info, record.tasks().to_vec())
     }
 
-    fn refresh(&mut self, db: &impl Database) -> Result<()> {
+    fn refresh(&mut self, db: &Database) -> Result<()> {
         let query = match self.cursor {
             Some(cursor) => ChangesQuery::new().since(cursor),
             None => ChangesQuery::new(),
@@ -142,7 +164,8 @@ impl ItemSnapshot {
                         let started = std::time::Instant::now();
                         let (collection, decoded) = record::decode_item(&item);
                         decoding += started.elapsed();
-                        self.part_mut(collection).put(item.id(), decoded);
+                        self.part_mut(collection)
+                            .put(item.id(), item.version().clone(), decoded);
                     }
                 }
                 Update::Removed { id, .. } => {
@@ -174,14 +197,14 @@ impl ItemSnapshot {
 
 /// A project's task data of one collection (ADR-019) as items of one database in a sidedb repository (a clone's, or one
 /// in memory for tests): both collections in the one database, as links don't cross databases.
-pub struct SidedbStore<R: Repository<Database: Send + 'static>> {
+pub struct SidedbStore<R: Repository> {
     repo: R,
     database: DatabaseName,
     root: Option<PathBuf>,
     author: Option<Author>,
     interval: Option<SyncInterval>,
     config_problems: Vec<String>,
-    db: OnceCell<Option<R::Database>>,
+    db: OnceCell<Option<Database>>,
     loaded: OnceCell<Result<ItemSnapshot>>,
     settings: std::cell::RefCell<Option<SettingsAtCursor>>,
     vocabulary: OnceCell<Result<Vocabulary>>,
@@ -192,7 +215,7 @@ struct SettingsAtCursor {
     settings: ProjectRecord,
 }
 
-impl<R: Repository<Database: Send + 'static>> std::fmt::Debug for SidedbStore<R> {
+impl<R: Repository> std::fmt::Debug for SidedbStore<R> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SidedbStore")
             .field("database", &self.database)
@@ -238,7 +261,7 @@ pub(crate) fn register(registry: &mut crate::StoreRegistry) {
     );
 }
 
-impl<R: Repository<Database: Send + 'static>> SidedbStore<R> {
+impl<R: Repository> SidedbStore<R> {
     /// The store of `database` in `repo`, for the project at `root` (none: in no working copy).
     #[must_use]
     pub fn of(repo: R, database: DatabaseName, root: Option<PathBuf>) -> Self {
@@ -263,7 +286,7 @@ impl<R: Repository<Database: Send + 'static>> SidedbStore<R> {
         self
     }
 
-    fn open_database(&self) -> Option<R::Database> {
+    fn open_database(&self) -> Option<Database> {
         let db = {
             let _t = phase("sidedb open: the database");
             self.repo.database(self.database.as_str()).ok()?
@@ -277,7 +300,7 @@ impl<R: Repository<Database: Send + 'static>> SidedbStore<R> {
         Some(db)
     }
 
-    fn db(&self) -> Option<&R::Database> {
+    fn db(&self) -> Option<&Database> {
         self.db
             .get_or_init(|| {
                 let db = self.open_database()?;
@@ -289,7 +312,7 @@ impl<R: Repository<Database: Send + 'static>> SidedbStore<R> {
             .as_ref()
     }
 
-    fn data(&self) -> Result<&R::Database> {
+    fn data(&self) -> Result<&Database> {
         self.db().ok_or_else(|| self.no_data())
     }
 
@@ -304,7 +327,7 @@ impl<R: Repository<Database: Send + 'static>> SidedbStore<R> {
         self.db()?.cursor().ok()
     }
 
-    fn write(db: &impl Database, snapshot: &ItemSnapshot, record: &ProjectRecord) -> Result<()> {
+    fn write(db: &Database, snapshot: &ItemSnapshot, record: &ProjectRecord) -> Result<()> {
         let tasks = tasks_part(record);
         if tasks != snapshot.tasks.record {
             Self::write_part(db, snapshot, Collection::Tasks, &tasks)?;
@@ -317,7 +340,7 @@ impl<R: Repository<Database: Send + 'static>> SidedbStore<R> {
     }
 
     fn write_part(
-        db: &impl Database,
+        db: &Database,
         snapshot: &ItemSnapshot,
         collection: Collection,
         record: &ProjectRecord,
@@ -348,8 +371,7 @@ impl<R: Repository<Database: Send + 'static>> SidedbStore<R> {
             }
         }
         let _t = phase("sidedb write: links imported");
-        write_lines(db, &record::link_lines(&plan.later_links, &names))?;
-        Ok(())
+        write_links(db, &plan.later_links, &names)
     }
 
     fn ready_ids(&self) -> Result<Vec<atm_common::TaskId>> {
@@ -488,11 +510,11 @@ impl<R: Repository<Database: Send + 'static>> SidedbStore<R> {
     }
 }
 
-fn last_synced(db: &impl Database) -> Option<i64> {
+fn last_synced(db: &Database) -> Option<i64> {
     db.status().ok()?.status.last_success
 }
 
-fn settle_keys(db: &impl Database) -> Result<()> {
+fn settle_keys(db: &Database) -> Result<()> {
     let _t = phase("sidedb sync: keys given alike renumbered");
     let mut snapshot = ItemSnapshot::default();
     snapshot.refresh(db)?;
@@ -513,7 +535,7 @@ fn settle_keys(db: &impl Database) -> Result<()> {
     Ok(())
 }
 
-impl<R: Repository<Database: Send + 'static>> Store for SidedbStore<R> {
+impl<R: Repository> Store for SidedbStore<R> {
     fn check_folder(&self) -> Result<()> {
         match &self.root {
             Some(root) => check_task_folder(root, &root.join(TASK_DIR)),

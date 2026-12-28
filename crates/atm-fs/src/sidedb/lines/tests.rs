@@ -17,7 +17,22 @@ fn item_id(n: usize) -> ItemId {
     format!("01900000-0000-7000-8000-{n:012}").parse().unwrap()
 }
 
-fn notes() -> <InMemoryRepository as Repository>::Database {
+fn version(text: &str) -> ItemVersion {
+    text.parse().unwrap()
+}
+
+fn read_at(db: &Database, id: ItemId) -> ItemVersion {
+    db.items()
+        .show(&[id])
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .version()
+        .clone()
+}
+
+fn notes() -> Database {
     let schema = SchemaChange::first().kind(
         "note",
         KindSchema::new()
@@ -87,7 +102,7 @@ fn each_line_is_as_sidedbs_import_reads_it() {
     let link: LinkId = "01900000-0000-7000-9000-000000000002".parse().unwrap();
     assert_eq!(
         json(&ImportLine {
-            target: LineTarget::Update(item_id(1)),
+            target: LineTarget::Update(item_id(1), version("7:12")),
             ops: vec![
                 ItemOp::Link {
                     rel: "in",
@@ -98,7 +113,7 @@ fn each_line_is_as_sidedbs_import_reads_it() {
             ],
         }),
         format!(
-            "{{\"update\":\"{}\",\"ops\":[{{\"op\":\"link\",\"rel\":\"in\",\"target\":\"{}\"}},\
+            "{{\"update\":\"{}\",\"read_at\":\"7:12\",\"ops\":[{{\"op\":\"link\",\"rel\":\"in\",\"target\":\"{}\"}},\
              {{\"op\":\"unlink\",\"link\":\"{link}\"}},{{\"op\":\"delete\"}}]}}\n",
             item_id(1),
             item_id(3)
@@ -147,7 +162,7 @@ fn an_import_creates_and_changes_its_items_in_one_or_writes_nothing() {
     import(
         &db,
         &[ImportLine {
-            target: LineTarget::Update(ids[1]),
+            target: LineTarget::Update(ids[1], read_at(&db, ids[1])),
             ops: vec![ItemOp::Set {
                 field: "n".into(),
                 value: Scalar::Int(20),
@@ -155,7 +170,7 @@ fn an_import_creates_and_changes_its_items_in_one_or_writes_nothing() {
         }],
     )
     .unwrap();
-    let held = |db: &<InMemoryRepository as Repository>::Database| -> Vec<Scalar> {
+    let held = |db: &Database| -> Vec<Scalar> {
         db.items()
             .list(&Query::kind("note"))
             .unwrap()
@@ -169,7 +184,7 @@ fn an_import_creates_and_changes_its_items_in_one_or_writes_nothing() {
         &[
             create(3),
             ImportLine {
-                target: LineTarget::Update(item_id(99)),
+                target: LineTarget::Update(item_id(99), version("1:1")),
                 ops: vec![ItemOp::Delete],
             },
         ],
@@ -180,7 +195,7 @@ fn an_import_creates_and_changes_its_items_in_one_or_writes_nothing() {
         &db,
         &[
             ImportLine {
-                target: LineTarget::Update(ids[0]),
+                target: LineTarget::Update(ids[0], read_at(&db, ids[0])),
                 ops: vec![ItemOp::Set {
                     field: "n".into(),
                     value: Scalar::Int(10),

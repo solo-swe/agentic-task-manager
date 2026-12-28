@@ -10,7 +10,7 @@ use atm_common::{
 use atm_fs::sidedb::lines::{self, ImportLine, ItemOp, LineTarget};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use sidedb::{ItemId, LinkId, Scalar};
+use sidedb::{ItemId, ItemVersion, LinkId, Scalar};
 
 use super::schema::{
     self, COLLECTION, DEPENDS_ON, EVENT_TIMES, EXTRA, FROM, IN, KEY, OPEN_ISSUES, PLACE, PROJECT,
@@ -434,16 +434,19 @@ fn field_ops(
     }
 }
 
-/// The items a store holds, each as what it is, and those it can't read, which the next write deletes.
+/// The items a store holds, each as what it is, and those it can't read, which the next write deletes, each with the
+/// version it was read at, which a write names.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ProjectItems {
     items: BTreeMap<ItemId, ProjectItem>,
     unreadable: BTreeSet<ItemId>,
+    versions: BTreeMap<ItemId, ItemVersion>,
 }
 
 impl ProjectItems {
-    /// Item `id` holds `item` now; none for one atm can't read ([`decode`]).
-    pub fn put(&mut self, id: ItemId, item: Option<ProjectItem>) {
+    /// Item `id` holds `item` now, read at `version`; none for one atm can't read ([`decode`]).
+    pub fn put(&mut self, id: ItemId, version: ItemVersion, item: Option<ProjectItem>) {
+        self.versions.insert(id, version);
         if let Some(item) = item {
             self.unreadable.remove(&id);
             self.items.insert(id, item);
@@ -457,12 +460,23 @@ impl ProjectItems {
     pub fn remove(&mut self, id: &ItemId) {
         self.items.remove(id);
         self.unreadable.remove(id);
+        self.versions.remove(id);
     }
 
     /// Every item is gone.
     pub fn clear(&mut self) {
         self.items.clear();
         self.unreadable.clear();
+        self.versions.clear();
+    }
+
+    fn update_of(&self, id: ItemId) -> Result<LineTarget> {
+        let version = self.versions.get(&id).ok_or_else(|| {
+            Error::failed(format!(
+                "the sidedb store: item {id} was read at no version"
+            ))
+        })?;
+        Ok(LineTarget::Update(id, version.clone()))
     }
 
     #[cfg(test)]
@@ -596,7 +610,7 @@ impl ProjectItems {
             match existing {
                 Some((id, _)) if !ops.is_empty() => {
                     plan.lines.push(ImportLine {
-                        target: LineTarget::Update(id),
+                        target: self.update_of(id)?,
                         ops,
                     });
                 }
@@ -618,7 +632,7 @@ impl ProjectItems {
             .chain(&self.unreadable);
         for id in gone {
             plan.lines.push(ImportLine {
-                target: LineTarget::Update(*id),
+                target: self.update_of(*id)?,
                 ops: vec![ItemOp::Delete],
             });
         }
@@ -637,12 +651,31 @@ fn same_store_fields(held: &ProjectItem, stored: RecordContext, after: RecordCon
     }
 }
 
-/// The lines that write a plan's later links, once the import has given the items it created their IDs (`ids`, by
-/// name, with every item stored before it).
+/// The items a plan's later links are written from, once the import has given the items it created their IDs (`ids`,
+/// by name, with every item stored before it).
 #[must_use]
-pub fn link_lines<S: std::hash::BuildHasher>(
+pub fn link_sources<S: std::hash::BuildHasher>(
     later: &[(ItemName, &'static str, ItemName)],
     ids: &HashMap<ItemName, ItemId, S>,
+) -> Vec<ItemId> {
+    let mut sources: Vec<ItemId> = later
+        .iter()
+        .filter(|(_, _, to)| ids.contains_key(to))
+        .filter_map(|(from, _, _)| ids.get(from).copied())
+        .collect();
+    sources.sort_unstable();
+    sources.dedup();
+    sources
+}
+
+/// The lines that write a plan's later links, once the import has given the items it created their IDs (`ids`, by
+/// name, with every item stored before it), each from the version of its item `versions` holds; one whose item has
+/// none isn't written.
+#[must_use]
+pub fn link_lines<S: std::hash::BuildHasher, V: std::hash::BuildHasher>(
+    later: &[(ItemName, &'static str, ItemName)],
+    ids: &HashMap<ItemName, ItemId, S>,
+    versions: &HashMap<ItemId, ItemVersion, V>,
 ) -> Vec<ImportLine> {
     let mut by_item: Vec<(ItemId, Vec<ItemOp>)> = Vec::new();
     let mut place: HashMap<ItemId, usize> = HashMap::new();
@@ -659,9 +692,11 @@ pub fn link_lines<S: std::hash::BuildHasher>(
     }
     by_item
         .into_iter()
-        .map(|(id, ops)| ImportLine {
-            target: LineTarget::Update(id),
-            ops,
+        .filter_map(|(id, ops)| {
+            Some(ImportLine {
+                target: LineTarget::Update(id, versions.get(&id)?.clone()),
+                ops,
+            })
         })
         .collect()
 }

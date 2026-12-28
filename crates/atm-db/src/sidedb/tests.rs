@@ -2,10 +2,7 @@ use std::time::Duration;
 
 use atm_common::{Actor, Instant};
 use serde_json::{Value, json};
-use sidedb::{
-    ChangesQuery, Database, Event, EventQuery, Events, InMemoryRepository, Items, Query, Scalar,
-    SyncOptions,
-};
+use sidedb::{ChangesQuery, Event, EventQuery, InMemoryRepository, Query, Scalar, SyncOptions};
 
 use super::*;
 use crate::test_support::{change, held_record, held_tasks, tasks_of, told};
@@ -540,7 +537,7 @@ fn a_search_comes_from_sidedbs_index_of_both_collections() {
 
 #[test]
 fn the_schema_is_upgraded_once_from_the_first_version() {
-    use sidedb::{Repository as _, Schema as _};
+    use sidedb::Repository as _;
     let repo = InMemoryRepository::new();
     let db = repo
         .create_with(DEFAULT_DATABASE)
@@ -644,7 +641,7 @@ fn task_commits(store: &SidedbStore<InMemoryRepository>, n: u8) -> Vec<String> {
 
 #[test]
 fn a_database_at_the_page_version_gets_the_later_versions_on_its_chain() {
-    use sidedb::{Repository as _, Schema as _};
+    use sidedb::Repository as _;
     let repo = InMemoryRepository::new();
     let db = repo
         .create_with(DEFAULT_DATABASE)
@@ -958,10 +955,17 @@ fn the_settings_are_kept_until_anything_is_written_by_any_writer() {
         .ids(&Query::kind(schema::PROJECT))
         .unwrap()
         .entries[0];
+    let read = db
+        .items()
+        .show(&[project])
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
     write_lines(
         db,
         &[ImportLine {
-            target: LineTarget::Update(project),
+            target: LineTarget::Update(project, read.version().clone()),
             ops: vec![ItemOp::Set {
                 field: "next_number".into(),
                 value: Scalar::Int(9),

@@ -2,7 +2,7 @@ use sidedb::Database;
 
 use crate::interface::StorageReport;
 
-pub fn report(db: &impl Database) -> StorageReport {
+pub fn report(db: &Database) -> StorageReport {
     let mut report = StorageReport::default();
     match db.status() {
         Ok(shown) => {

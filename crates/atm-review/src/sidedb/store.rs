@@ -11,7 +11,7 @@ use atm_fs::sidedb::lines::{ImportLine, LineTarget, field_ops, import};
 use atm_fs::sidedb::scalar::field_scalar;
 use atm_fs::sidedb::{DatabaseName, SyncInterval, feed};
 use sidedb::{
-    Author, ChangesQuery, Cursor, Database, GitRepository, ItemId, Items, Query, Repository,
+    Author, ChangesQuery, Cursor, Database, GitRepository, ItemId, ItemVersion, Query, Repository,
     RepositoryOptions, Scalar, SyncOptions, Update,
 };
 
@@ -61,7 +61,7 @@ fn decoded(item: &sidedb::Item) -> Option<ReviewItem> {
     ReviewItem::decode(item.kind().as_str(), &fields)
 }
 
-fn items_where(db: &impl Database, query: &Query) -> Result<Vec<sidedb::Item>> {
+fn items_where(db: &Database, query: &Query) -> Result<Vec<sidedb::Item>> {
     Ok(db.items().list(query).map_err(|e| failed(&e))?.entries)
 }
 
@@ -73,7 +73,7 @@ fn field_of(items: &[sidedb::Item], field: &str) -> Vec<Scalar> {
         .collect()
 }
 
-fn sharing_numbers(db: &impl Database, asked: &Query) -> Result<Option<Vec<sidedb::Item>>> {
+fn sharing_numbers(db: &Database, asked: &Query) -> Result<Option<Vec<sidedb::Item>>> {
     let numbers = field_of(&items_where(db, asked)?, "number");
     if numbers.is_empty() {
         return Ok(None);
@@ -90,11 +90,12 @@ fn number_in(reference: &ReviewRef) -> Option<u32> {
 struct ItemSnapshot {
     items: BTreeMap<ItemId, ReviewItem>,
     unreadable: BTreeMap<ItemId, String>,
+    versions: BTreeMap<ItemId, ItemVersion>,
     cursor: Option<Cursor>,
 }
 
 impl ItemSnapshot {
-    fn refresh(&mut self, db: &impl Database) -> Result<()> {
+    fn refresh(&mut self, db: &Database) -> Result<()> {
         let query = match self.cursor {
             Some(cursor) => ChangesQuery::new().since(cursor),
             None => ChangesQuery::new(),
@@ -107,10 +108,12 @@ impl ItemSnapshot {
                 Update::Removed { id, .. } => {
                     self.items.remove(&id);
                     self.unreadable.remove(&id);
+                    self.versions.remove(&id);
                 }
                 Update::Reset { .. } => {
                     self.items.clear();
                     self.unreadable.clear();
+                    self.versions.clear();
                 }
                 _ => {}
             }
@@ -122,9 +125,11 @@ impl ItemSnapshot {
         let id = item.id();
         self.items.remove(&id);
         self.unreadable.remove(&id);
+        self.versions.remove(&id);
         if item.is_deleted() {
             return;
         }
+        self.versions.insert(id, item.version().clone());
         match decoded(item) {
             Some(decoded) => {
                 self.items.insert(id, decoded);
@@ -145,11 +150,19 @@ impl ItemSnapshot {
         self.items
             .iter()
             .filter_map(|(id, item)| match item {
-                ReviewItem::Review(review) => Some(HeldReview {
-                    item: *id,
-                    review: review.clone(),
-                    parts: parts.get(&review.id).cloned().unwrap_or_default(),
-                }),
+                ReviewItem::Review(review) => {
+                    let parts = parts.get(&review.id).cloned().unwrap_or_default();
+                    let versions = std::iter::once(*id)
+                        .chain(parts.iter().map(|(part, _)| *part))
+                        .filter_map(|item| Some((item, self.versions.get(&item)?.clone())))
+                        .collect();
+                    Some(HeldReview {
+                        item: *id,
+                        review: review.clone(),
+                        parts,
+                        versions,
+                    })
+                }
                 _ => None,
             })
             .collect()
@@ -266,7 +279,7 @@ impl KeptDatabase {
 }
 
 /// A project's reviews as items of one database in a sidedb repository (a clone's, or one in memory for tests).
-pub struct SidedbReviewStore<R: Repository<Database: Send + 'static>> {
+pub struct SidedbReviewStore<R: Repository> {
     repo: R,
     root: Option<PathBuf>,
     database: DatabaseName,
@@ -275,7 +288,7 @@ pub struct SidedbReviewStore<R: Repository<Database: Send + 'static>> {
     author: Option<Author>,
     interval: Option<SyncInterval>,
     config_problems: Vec<String>,
-    db: OnceLock<R::Database>,
+    db: OnceLock<Database>,
     first_sync: Once,
     snapshot: Arc<Mutex<ItemSnapshot>>,
 }
@@ -315,7 +328,7 @@ impl SidedbReviewStore<GitRepository> {
     }
 }
 
-impl<R: Repository<Database: Send + 'static>> std::fmt::Debug for SidedbReviewStore<R> {
+impl<R: Repository> std::fmt::Debug for SidedbReviewStore<R> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SidedbReviewStore")
             .field("database", &self.database)
@@ -323,7 +336,7 @@ impl<R: Repository<Database: Send + 'static>> std::fmt::Debug for SidedbReviewSt
     }
 }
 
-impl<R: Repository<Database: Send + 'static>> SidedbReviewStore<R> {
+impl<R: Repository> SidedbReviewStore<R> {
     /// The reviews in `database` of `repo`, stamped by `clock`, its writers locking `lock_dir` (none: no lock). Nothing
     /// is read until something is asked for.
     #[must_use]
@@ -355,7 +368,7 @@ impl<R: Repository<Database: Send + 'static>> SidedbReviewStore<R> {
         self
     }
 
-    fn hold(&self, db: R::Database) -> &R::Database {
+    fn hold(&self, db: Database) -> &Database {
         let _scheduling = phase("sidedb reviews open: the schedule attached");
         SyncInterval::schedule(self.interval, &db);
         self.db.get_or_init(|| match &self.author {
@@ -364,7 +377,7 @@ impl<R: Repository<Database: Send + 'static>> SidedbReviewStore<R> {
         })
     }
 
-    fn db(&self) -> Option<&R::Database> {
+    fn db(&self) -> Option<&Database> {
         if let Some(db) = self.db.get() {
             return Some(db);
         }
@@ -400,7 +413,7 @@ impl<R: Repository<Database: Send + 'static>> SidedbReviewStore<R> {
         kept
     }
 
-    fn database(&self) -> Result<&R::Database> {
+    fn database(&self) -> Result<&Database> {
         if let Some(db) = self.db() {
             return Ok(db);
         }
@@ -540,7 +553,7 @@ impl<R: Repository<Database: Send + 'static>> SidedbReviewStore<R> {
     }
 }
 
-impl<R: Repository<Database: Send + 'static>> ReviewStore for SidedbReviewStore<R> {
+impl<R: Repository> ReviewStore for SidedbReviewStore<R> {
     fn write_as(&mut self, author: &Actor) {
         self.author = Some(Author::new(author.to_string()));
         self.db = OnceLock::new();

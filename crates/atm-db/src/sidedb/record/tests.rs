@@ -33,6 +33,14 @@ fn item_id(n: usize) -> ItemId {
     format!("01900000-0000-7000-8000-{n:012}").parse().unwrap()
 }
 
+fn version(n: usize) -> ItemVersion {
+    format!("7:{n}").parse().unwrap()
+}
+
+fn update(n: usize) -> LineTarget {
+    LineTarget::Update(item_id(n), version(n))
+}
+
 fn link_id(n: usize) -> LinkId {
     format!("01900000-0000-7000-9000-{n:012}").parse().unwrap()
 }
@@ -67,7 +75,11 @@ fn stored(record: &ProjectRecord) -> ProjectItems {
                     })
                 })
                 .collect();
-            items.put(ids[name], decode(name.kind, &item.fields(context), links));
+            items.put(
+                ids[name],
+                version(n + 1),
+                decode(name.kind, &item.fields(context), links),
+            );
         }
         items
     })
@@ -225,7 +237,7 @@ fn a_change_writes_only_what_it_changed_sets_unsets_links_unlinks_and_deletes() 
     assert!(plan.created.is_empty() && plan.later_links.is_empty());
     assert_eq!(plan.lines.len(), 2, "{:?}", plan.lines);
     let two = &plan.lines[0];
-    assert_eq!(two.target, LineTarget::Update(item_id(5)));
+    assert_eq!(two.target, update(5), "from the version item 5 was read at");
     assert_eq!(
         ops_of(two),
         ["set", "set", "set", "link", "unlink"],
@@ -233,7 +245,7 @@ fn a_change_writes_only_what_it_changed_sets_unsets_links_unlinks_and_deletes() 
     );
     assert_eq!(
         line(&plan.lines[1]),
-        json!({"update": item_id(4).to_string(), "ops": [{"op": "delete"}]})
+        json!({"update": item_id(4).to_string(), "read_at": "7:4", "ops": [{"op": "delete"}]})
     );
 }
 
@@ -280,13 +292,26 @@ fn later_links_name_their_items_once_created() {
     ]
     .into_iter()
     .collect();
-    let lines = link_lines(&later, &ids);
+    assert_eq!(
+        link_sources(&later, &ids),
+        [item_id(1)],
+        "c's target is missing"
+    );
+    let versions: HashMap<ItemId, ItemVersion> = [(item_id(1), version(1))].into_iter().collect();
+    let lines = link_lines(&later, &ids, &versions);
     assert_eq!(
         lines.iter().map(line).collect::<Vec<_>>(),
-        [json!({"update": item_id(1).to_string(), "ops": [
-            {"op": "link", "rel": "depends_on", "target": item_id(2).to_string()},
-            {"op": "link", "rel": "in", "target": item_id(3).to_string()}
-        ]})]
+        [
+            json!({"update": item_id(1).to_string(), "read_at": "7:1", "ops": [
+                {"op": "link", "rel": "depends_on", "target": item_id(2).to_string()},
+                {"op": "link", "rel": "in", "target": item_id(3).to_string()}
+            ]})
+        ]
+    );
+    assert_eq!(
+        link_lines(&later, &ids, &HashMap::<ItemId, ItemVersion>::new()),
+        [],
+        "an item read at no version isn't written"
     );
 }
 
@@ -296,8 +321,12 @@ fn an_item_of_a_kind_atm_doesnt_know_or_without_an_id_is_unreadable_and_deleted(
     assert_eq!(decode("task", &no_fields(), Vec::new()), None);
     assert_eq!(decode("sprint", &no_fields(), Vec::new()), None);
     let mut items = ProjectItems::default();
-    items.put(item_id(1), None);
-    items.put(item_id(2), decode("task", &no_fields(), Vec::new()));
+    items.put(item_id(1), version(1), None);
+    items.put(
+        item_id(2),
+        version(2),
+        decode("task", &no_fields(), Vec::new()),
+    );
     assert!(items.names().is_empty());
     let empty = ProjectRecord::new();
     let plan = plan_of(&items, &empty, &empty);
@@ -307,13 +336,7 @@ fn an_item_of_a_kind_atm_doesnt_know_or_without_an_id_is_unreadable_and_deleted(
         .filter(|l| l.ops == [ItemOp::Delete])
         .map(|l| &l.target)
         .collect();
-    assert_eq!(
-        deleted,
-        [
-            &LineTarget::Update(item_id(1)),
-            &LineTarget::Update(item_id(2))
-        ]
-    );
+    assert_eq!(deleted, [&update(1), &update(2)]);
     items.remove(&item_id(1));
     items.clear();
     assert_eq!(items, ProjectItems::default());

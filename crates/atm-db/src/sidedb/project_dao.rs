@@ -9,13 +9,13 @@ use crate::interface::Dao;
 use crate::listing::{count_of, page_of, project_value};
 use crate::record_query::{Change, ChangeBatch, Page, Query};
 
-pub struct SidedbProjectDao<'a, D: Database> {
-    db: &'a D,
+pub struct SidedbProjectDao<'a> {
+    db: &'a Database,
 }
 
-impl<'a, D: Database> SidedbProjectDao<'a, D> {
+impl<'a> SidedbProjectDao<'a> {
     #[must_use]
-    pub fn new(db: &'a D) -> Self {
+    pub fn new(db: &'a Database) -> Self {
         Self { db }
     }
 
@@ -37,7 +37,7 @@ fn id_of(project: &Project) -> Result<&ProjectUid> {
         .ok_or_else(|| Error::Invalid("a project without an ID can't be kept".into()))
 }
 
-impl<D: Database> Dao<Project> for SidedbProjectDao<'_, D> {
+impl Dao<Project> for SidedbProjectDao<'_> {
     type Id = ProjectUid;
     type Position = ListCount;
 

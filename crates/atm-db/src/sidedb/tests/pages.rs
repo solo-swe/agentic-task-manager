@@ -457,14 +457,15 @@ fn a_page_sidedb_cant_answer_exactly_is_none() {
         "the rest is answered"
     );
     assert!(answered(&store, &ranked()).is_some());
-    let item = lazy::stored_id_of(store.db().unwrap(), &id(5))
-        .unwrap()
-        .unwrap();
-    store
-        .db()
-        .unwrap()
-        .items()
-        .update(item, &Change::new().set(schema::RANK, Scalar::Null))
+    let db = store.db().unwrap();
+    let item = lazy::stored_id_of(db, &id(5)).unwrap().unwrap();
+    let read = db.items().show(&[item]).unwrap().next().unwrap().unwrap();
+    db.items()
+        .update(
+            item,
+            read.version(),
+            &Change::new().set(schema::RANK, Scalar::Null),
+        )
         .unwrap();
     let store = SidedbStore::of(store.repo, store.database, None);
     assert!(answered(&store, &ranked()).is_none());

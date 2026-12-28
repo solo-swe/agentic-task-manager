@@ -4,13 +4,13 @@ use sidedb::{ChangesQuery, Cursor, Database, Item, Update};
 use super::failed;
 use crate::record_query::{Change, ChangeBatch};
 
-pub(super) fn cursor_of(db: &impl Database) -> Result<ChangeCursor> {
+pub(super) fn cursor_of(db: &Database) -> Result<ChangeCursor> {
     let cursor = db.cursor().map_err(|e| failed(&e))?;
     Ok(ChangeCursor::of_text(cursor.to_string()))
 }
 
 pub(super) fn changes_of<T, Id>(
-    db: &impl Database,
+    db: &Database,
     kinds: &[&str],
     since: &ChangeCursor,
     decode: impl Fn(&Item) -> Option<T>,

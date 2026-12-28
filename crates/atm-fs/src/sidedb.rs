@@ -92,7 +92,7 @@ impl SyncInterval {
 
     /// Put the replica of `db` on it. A replica that can't take it (read-only) keeps its own: the schedule only says
     /// when syncs run, and never stops a command.
-    pub fn schedule(interval: Option<Self>, db: &impl Database) {
+    pub fn schedule(interval: Option<Self>, db: &Database) {
         if let Some(interval) = interval {
             let _ = db.update(&interval.settings());
         }
@@ -102,7 +102,7 @@ impl SyncInterval {
 #[cfg(test)]
 mod tests {
     use atm_common::{ConfigValues, ProjectConfig};
-    use sidedb::{Database, InMemoryRepository, Repository};
+    use sidedb::{InMemoryRepository, Repository};
 
     use super::{DatabaseName, SyncInterval};
 

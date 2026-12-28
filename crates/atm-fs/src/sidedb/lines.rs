@@ -1,18 +1,36 @@
 use std::collections::BTreeMap;
 
+use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
-use sidedb::{Database, ItemId, Items, LinkId, Scalar};
+use sidedb::{Database, ItemId, ItemVersion, LinkId, Scalar};
 
 fn as_text<T: std::fmt::Display, S: Serializer>(id: &T, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.collect_str(id)
 }
 
-/// The item a line of an import changes: one it creates, of a kind, or one it updates.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
+/// The item a line of an import changes: one it creates, of a kind, or one it updates from the version it was read at.
+#[derive(Debug, Clone, PartialEq)]
 pub enum LineTarget {
     Create(&'static str),
-    Update(#[serde(serialize_with = "as_text")] ItemId),
+    Update(ItemId, ItemVersion),
+}
+
+impl Serialize for LineTarget {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Create(kind) => {
+                let mut map = serializer.serialize_map(Some(1))?;
+                map.serialize_entry("create", kind)?;
+                map.end()
+            }
+            Self::Update(id, read_at) => {
+                let mut map = serializer.serialize_map(Some(2))?;
+                map.serialize_entry("update", &id.to_string())?;
+                map.serialize_entry("read_at", &read_at.to_string())?;
+                map.end()
+            }
+        }
+    }
 }
 
 /// One change to an item's fields or links, as sidedb's import reads it.
@@ -93,7 +111,7 @@ pub fn field_ops(
 ///
 /// # Errors
 /// sidedb's, when it refuses the import (a line its schema refuses, an item it hasn't): nothing is written then.
-pub fn import(db: &impl Database, lines: &[ImportLine]) -> sidedb::Result<Vec<ItemId>> {
+pub fn import(db: &Database, lines: &[ImportLine]) -> sidedb::Result<Vec<ItemId>> {
     if lines.is_empty() {
         return Ok(Vec::new());
     }
@@ -120,10 +138,10 @@ impl From<sidedb::Error> for BatchFailure {
 ///
 /// # Errors
 /// What `work` gives, or sidedb's, as `failed` makes it.
-pub fn in_one_batch<D: Database, T>(
-    db: &D,
+pub fn in_one_batch<T>(
+    db: &Database,
     failed: impl Fn(&sidedb::Error) -> atm_common::Error,
-    work: impl FnOnce(&D) -> atm_common::Result<T>,
+    work: impl FnOnce(&Database) -> atm_common::Result<T>,
 ) -> atm_common::Result<T> {
     db.batch(|db| work(db).map_err(BatchFailure::Work))
         .map_err(|e| match e {

@@ -276,7 +276,7 @@ fn items_it_cant_read_are_named_and_the_rest_read() {
     let good = keep_review(&mut store, "Good");
     let broken = keep_review(&mut store, "Broken");
     start(&mut store, &broken, "t1", "c1");
-    let round = store
+    let (round, read_at) = store
         .read(|snapshot| {
             snapshot
                 .items
@@ -284,14 +284,14 @@ fn items_it_cant_read_are_named_and_the_rest_read() {
                 .find(|(_, item)| {
                     matches!(item, ReviewItem::Round(r) if r.review == broken.identity().id)
                 })
-                .map(|(id, _)| *id)
+                .map(|(id, _)| (*id, snapshot.versions[id].clone()))
         })
         .unwrap()
         .unwrap();
     import_raw(
         &store,
         &[ImportLine {
-            target: LineTarget::Update(round),
+            target: LineTarget::Update(round, read_at),
             ops: vec![ItemOp::Set {
                 field: "version".into(),
                 value: Scalar::Map(BTreeMap::from([

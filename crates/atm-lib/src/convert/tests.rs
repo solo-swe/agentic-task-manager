@@ -228,7 +228,7 @@ fn tasks_are_carried_replacing_or_merging() {
     let mut told = Vec::new();
     assert_eq!(
         carry_tasks(&source, (&mut held, &config), Carrying::Merge, &mut |p| {
-            told.push(p)
+            told.push(p);
         })
         .unwrap(),
         (4, 1)

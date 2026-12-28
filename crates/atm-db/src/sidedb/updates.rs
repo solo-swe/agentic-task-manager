@@ -2,15 +2,15 @@ use std::collections::HashSet;
 
 use atm_common::timings::phase;
 use atm_common::{Collection, ProjectRecord, Result, Source, Task, TaskReference, Vocabulary};
-use sidedb::{Database, Items, Query};
+use sidedb::{Database, Query};
 
-use super::record::{ProjectItems, RecordContext, decode_item, link_lines};
-use super::{failed, schema, write_lines};
+use super::record::{ProjectItems, RecordContext, decode_item};
+use super::{failed, schema, write_lines, write_links};
 use crate::change_set::{
     ChangeSet, SettingsChanges, TaskRemoval, TaskUpdate, changed_since, gone_since,
 };
 
-pub(super) fn write(db: &impl Database, changes: &ChangeSet) -> Result<()> {
+pub(super) fn write(db: &Database, changes: &ChangeSet) -> Result<()> {
     let mut parts = Vec::new();
     for collection in Collection::ALL {
         let asked = CollectionChanges {
@@ -67,15 +67,11 @@ fn as_stored(task: &Task) -> Task {
     task
 }
 
-fn items_of(db: &impl Database, query: &Query) -> Result<Vec<sidedb::Item>> {
+fn items_of(db: &Database, query: &Query) -> Result<Vec<sidedb::Item>> {
     Ok(db.items().list(query).map_err(|e| failed(&e))?.entries)
 }
 
-fn read_part(
-    db: &impl Database,
-    collection: Collection,
-    asked: &CollectionChanges,
-) -> Result<Part> {
+fn read_part(db: &Database, collection: Collection, asked: &CollectionChanges) -> Result<Part> {
     let updates = &asked.updates;
     let _reading = phase("sidedb changes: the items they name read");
     let (mut items, tasks_settings) = super::lazy::settings_items(db, collection)?;
@@ -97,7 +93,7 @@ fn read_part(
     for item in named {
         let (of, decoded) = decode_item(&item);
         if of == collection {
-            items.put(item.id(), decoded);
+            items.put(item.id(), item.version().clone(), decoded);
         }
     }
     let stored = super::lazy::settings_of(&items, &tasks_settings, collection, items.record());
@@ -138,7 +134,7 @@ fn read_part(
     let linked_ids: Vec<&str> = linked_ids.iter().map(String::as_str).collect();
     for stored in super::lazy::stored_tasks_with_ids(db, &linked_ids)? {
         let (_, decoded) = decode_item(&stored);
-        others.put(stored.id(), decoded);
+        others.put(stored.id(), stored.version().clone(), decoded);
     }
     Ok(Part {
         items,
@@ -201,7 +197,7 @@ fn linked(record: &ProjectRecord) -> Vec<String> {
 }
 
 impl Part {
-    fn write(&self, db: &impl Database) -> Result<()> {
+    fn write(&self, db: &Database) -> Result<()> {
         let stored_vocabulary = Vocabulary::of_record(&self.stored)?;
         let after_vocabulary = Vocabulary::of_record(&self.after)?;
         let plan = {
@@ -228,7 +224,7 @@ impl Part {
                     .iter()
                     .filter_map(|(line, name)| Some((name.clone(), *ids.get(*line)?))),
             );
-            write_lines(db, &link_lines(&plan.later_links, &names))?;
+            write_links(db, &plan.later_links, &names)?;
         }
         Ok(())
     }

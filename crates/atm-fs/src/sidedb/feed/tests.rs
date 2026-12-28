@@ -6,7 +6,7 @@ use sidedb::{FieldType, InMemoryRepository, KindSchema, Repository, SchemaChange
 use super::*;
 use crate::sidedb::lines::{ImportLine, ItemOp, LineTarget, import};
 
-fn notes(repo: &InMemoryRepository) -> <InMemoryRepository as Repository>::Database {
+fn notes(repo: &InMemoryRepository) -> Database {
     let schema =
         SchemaChange::first().kind("note", KindSchema::new().field("n", FieldType::Scalar));
     repo.create_with("notes").schema(&schema).build().unwrap()
@@ -22,11 +22,11 @@ fn note_line() -> ImportLine {
     }
 }
 
-fn add_note(db: &impl Database) {
+fn add_note(db: &Database) {
     import(db, &[note_line()]).unwrap();
 }
 
-fn add_note_while_polled(db: &impl Database) {
+fn add_note_while_polled(db: &Database) {
     let mut tries = 0;
     while let Err(refusal) = import(db, &[note_line()]) {
         tries += 1;

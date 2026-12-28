@@ -1,6 +1,6 @@
 use atm_common::task_page::{ListCount, TaskOrder};
 use atm_common::{Collection, Kind, KindCounts, Result, TaskId, Vocabulary};
-use sidedb::{CountQuery, Database, Items, Order, Query, Scalar};
+use sidedb::{CountQuery, Database, Order, Query, Scalar};
 
 use super::{failed, schema};
 use crate::page_query::{ElementFilter, TaskIdPage, TaskPageQuery};
@@ -76,7 +76,7 @@ pub(super) fn task_ids(items: &[sidedb::Item]) -> Vec<TaskId> {
 }
 
 pub(super) fn task_page(
-    db: &impl Database,
+    db: &Database,
     vocabulary: &Vocabulary,
     query: &TaskPageQuery,
 ) -> Option<Result<TaskIdPage>> {
@@ -121,7 +121,7 @@ pub(super) fn task_page(
 }
 
 fn exact(
-    db: &impl Database,
+    db: &Database,
     base: &Query,
     vocabulary: &Vocabulary,
     query: &TaskPageQuery,
@@ -212,15 +212,11 @@ fn filtered(base: Query, vocabulary: &Vocabulary, query: &TaskPageQuery) -> Opti
     Some(q)
 }
 
-fn page_ids(db: &impl Database, ordered: &Query, query: &TaskPageQuery) -> Result<Vec<TaskId>> {
+fn page_ids(db: &Database, ordered: &Query, query: &TaskPageQuery) -> Result<Vec<TaskId>> {
     Ok(task_ids(&page_items(db, ordered, query)?))
 }
 
-fn page_items(
-    db: &impl Database,
-    ordered: &Query,
-    query: &TaskPageQuery,
-) -> Result<Vec<sidedb::Item>> {
+fn page_items(db: &Database, ordered: &Query, query: &TaskPageQuery) -> Result<Vec<sidedb::Item>> {
     let size = query.page.size.map(atm_common::task_page::PageSize::get);
     if size == Some(0) {
         return Ok(Vec::new());

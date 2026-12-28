@@ -2,7 +2,7 @@ use std::marker::PhantomData;
 
 use atm_common::task_page::ListCount;
 use atm_common::{ChangeCursor, Collection, Release, Result, Sprint};
-use sidedb::{Database, Items};
+use sidedb::Database;
 
 use super::changes::changes_of;
 use super::record::{ProjectItem, decode_item};
@@ -41,14 +41,14 @@ impl StoredEntry for Release {
     }
 }
 
-pub struct SidedbEntryDao<'a, D: Database, T> {
-    db: &'a D,
+pub struct SidedbEntryDao<'a, T> {
+    db: &'a Database,
     entry: PhantomData<T>,
 }
 
-impl<'a, D: Database, T: StoredEntry> SidedbEntryDao<'a, D, T> {
+impl<'a, T: StoredEntry> SidedbEntryDao<'a, T> {
     #[must_use]
-    pub fn new(db: &'a D) -> Self {
+    pub fn new(db: &'a Database) -> Self {
         Self {
             db,
             entry: PhantomData,
@@ -88,7 +88,7 @@ impl<'a, D: Database, T: StoredEntry> SidedbEntryDao<'a, D, T> {
     }
 }
 
-impl<D: Database, T: StoredEntry> Dao<T> for SidedbEntryDao<'_, D, T> {
+impl<T: StoredEntry> Dao<T> for SidedbEntryDao<'_, T> {
     type Id = T::Id;
     type Position = ListCount;
 

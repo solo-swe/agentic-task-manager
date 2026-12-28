@@ -203,11 +203,30 @@ fn held(review: &ReviewModel) -> HeldReview {
             part => parts.push((item_id(n), part)),
         }
     }
-    HeldReview {
+    let mut review = HeldReview {
         item: item_id(1),
         review: head.expect("the review's item"),
         parts,
-    }
+        versions: BTreeMap::new(),
+    };
+    each_read_at_a_version(&mut review);
+    review
+}
+
+fn version_of(item: ItemId) -> ItemVersion {
+    let n: u64 = item.to_string()[24..].parse().unwrap();
+    format!("7:{n}").parse().unwrap()
+}
+
+fn update(n: usize) -> LineTarget {
+    LineTarget::Update(item_id(n), version_of(item_id(n)))
+}
+
+fn each_read_at_a_version(held: &mut HeldReview) {
+    held.versions = std::iter::once(held.item)
+        .chain(held.parts.iter().map(|(item, _)| *item))
+        .map(|item| (item, version_of(item)))
+        .collect();
 }
 
 fn read_back(held: &HeldReview) -> Result<ReviewModel> {
@@ -507,6 +526,7 @@ fn numbers_and_ids_taken_apart_are_settled() {
             )),
         ));
     }
+    each_read_at_a_version(&mut held);
     let settled = held.settled().unwrap();
     let read = &settled.review;
     let notes: Vec<(u32, &str)> = read
@@ -547,14 +567,7 @@ fn numbers_and_ids_taken_apart_are_settled() {
     );
     let lines = held.plan(&settled, read).unwrap();
     let targets: Vec<&LineTarget> = lines.iter().map(|l| &l.target).collect();
-    assert_eq!(
-        targets,
-        [
-            &LineTarget::Update(item_id(311)),
-            &LineTarget::Update(item_id(301)),
-            &LineTarget::Update(item_id(321)),
-        ]
-    );
+    assert_eq!(targets, [&update(311), &update(301), &update(321)]);
     assert_eq!(
         lines[1].ops,
         [
@@ -591,10 +604,7 @@ fn a_write_is_planned_as_only_what_changed() {
     ))
     .unwrap();
     let lines = held.plan(&settled, &after).unwrap();
-    let summary = lines
-        .iter()
-        .find(|l| l.target == LineTarget::Update(item_id(1)))
-        .unwrap();
+    let summary = lines.iter().find(|l| l.target == update(1)).unwrap();
     assert_eq!(
         summary.ops,
         [ItemOp::SetText {
@@ -602,10 +612,7 @@ fn a_write_is_planned_as_only_what_changed() {
             text: "What to check now".into()
         }]
     );
-    let body = lines
-        .iter()
-        .find(|l| l.target == LineTarget::Update(item_id(101)))
-        .unwrap();
+    let body = lines.iter().find(|l| l.target == update(101)).unwrap();
     assert_eq!(
         body.ops,
         [ItemOp::SetText {
