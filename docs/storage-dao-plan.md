@@ -91,7 +91,7 @@ storage itself (a malformed file and where, a sync failing); atm's doctor runs i
 
 ## Where it stands
 
-Done and pushed: tasks 1 to 13, task 11's refusals on sidedb's optimistic locking too (ATM-1376, on sidedb 0.8,
+Done and pushed: tasks 1 to 14, task 11's refusals on sidedb's optimistic locking too (ATM-1376, on sidedb 0.8,
 ATM-1378). `atm doctor`, `atm db archive` and
 `atm db convert` read their settings through the project, sprint and release DAOs and their tasks, archived ones too,
 page by page.
@@ -257,7 +257,18 @@ curl -K <scratch>/timing.curlrc http://localhost:8765/api/v1/projects/<id>/inbox
     - A query has no OR between conditions, as sidedb's has none: "these sprints or the backlog" is one test,
       `FieldTest::OneOfOrEmpty`, which sidedb answers with `is_in` and a null. sidedb is asked to document that
       (SDB-IN-24).
-14. **The tests reading the whole record** (about 45) read through the DAOs, with one shared helper.
+14. **The tests reading the whole record** (about 45) read through the DAOs, with one shared helper. Done along
+    with 10 to 13: no test reads `store().record()`; atm-lib's and the front ends' unit tests read the settings and
+    working tasks through `atm_lib::test_reads::whole_record` (the project, sprint, release and task DAOs). atm-lib's
+    integration tests keep a copy in their fixtures, as `test_reads` comes with the `memory` feature they don't turn on.
+15. **What stays on `Store`** (decided with Hakan, 2026-12-28): the Store is a database of one project's records; a
+    method stays only when every store (files, sidedb, a Jira one) has it naturally. It keeps the DAOs, `cursor`
+    (one position across its collections, each DAO's `changes` since it) and `subscribe`, `exists` and `create`, and
+    promises **no transaction**: sidedb, like Jira, has none across records, so writes are each DAO's, refused when
+    the record's version moved, in a grouping scope with no all-or-nothing promise, and atm-lib's rules are safe to
+    run again after a partial write (ATM-1384). The rest folds into `refresh`, `report` and `capabilities`
+    (ATM-1385), moves behind an optional `replica()` (ATM-1386), is read through the DAOs (ATM-1387, ATM-1388), or
+    moves to version control and the local record (ATM-1389).
 
 7, 8 and 9 can start once 5 is done, apart from each other and from 10 to 14.
 
