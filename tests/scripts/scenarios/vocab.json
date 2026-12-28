@@ -283,7 +283,15 @@
               "status": "backlog",
               "updated_at": "2026-05-01T10:00:00Z",
               "updated_by": "alice",
-              "notes": [{ "id": "019de2fb-1900-7fe7-a7fc-db5630aa86b9", "at": "2026-05-01T10:00:00Z", "kind": "failure", "text": "broken", "by": "alice" }]
+              "notes": [
+                {
+                  "id": "019de2fb-1900-7fe7-a7fc-db5630aa86b9",
+                  "at": "2026-05-01T10:00:00Z",
+                  "kind": "failure",
+                  "text": "broken",
+                  "by": "alice"
+                }
+              ]
             }
           ]
         }

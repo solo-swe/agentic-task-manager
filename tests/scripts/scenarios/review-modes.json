@@ -67,7 +67,13 @@
               "completed_by": "claude:abcd1234",
               "sprint_review": "pending",
               "notes": [
-                { "id": "019de821-7500-75ec-a5e0-e896016a0d71", "at": "2026-05-02T10:00:00Z", "by": "claude:abcd1234", "kind": "review", "text": "Check the colors" }
+                {
+                  "id": "019de821-7500-75ec-a5e0-e896016a0d71",
+                  "at": "2026-05-02T10:00:00Z",
+                  "by": "claude:abcd1234",
+                  "kind": "review",
+                  "text": "Check the colors"
+                }
               ]
             }
           ]

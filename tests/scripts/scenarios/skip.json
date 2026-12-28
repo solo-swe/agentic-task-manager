@@ -16,7 +16,13 @@
               "updated_by": "bob",
               "skipped_at": "2026-05-01T12:00:00Z",
               "notes": [
-                { "id": "019de368-f600-7737-a717-ee7e842c115e", "at": "2026-05-01T12:00:00Z", "by": "bob", "kind": "note", "text": "Skipped: Covered by T-002" }
+                {
+                  "id": "019de368-f600-7737-a717-ee7e842c115e",
+                  "at": "2026-05-01T12:00:00Z",
+                  "by": "bob",
+                  "kind": "note",
+                  "text": "Skipped: Covered by T-002"
+                }
               ]
             }
           ]
@@ -54,7 +60,15 @@
               "updated_by": "bob",
               "skipped_at": "2026-05-01T12:00:00Z",
               "blocks": [{ "from": "2026-05-01T09:00:00Z", "to": "2026-05-01T12:00:00Z", "on": "user" }],
-              "notes": [{ "id": "019de368-f600-73d9-8b9d-36e43b523351", "at": "2026-05-01T12:00:00Z", "by": "bob", "kind": "note", "text": "Skipped: Not needed" }]
+              "notes": [
+                {
+                  "id": "019de368-f600-73d9-8b9d-36e43b523351",
+                  "at": "2026-05-01T12:00:00Z",
+                  "by": "bob",
+                  "kind": "note",
+                  "text": "Skipped: Not needed"
+                }
+              ]
             }
           ]
         }
@@ -114,7 +128,15 @@
               "started_by": "alice",
               "started_by_person": { "name": "atm test", "email": "test@example.com" },
               "skipped_at": "2026-05-01T10:10:00Z",
-              "notes": [{ "id": "019de304-40c0-7e4c-a946-427135631807", "at": "2026-05-01T10:10:00Z", "kind": "note", "text": "Skipped: Not needed", "by": "alice" }]
+              "notes": [
+                {
+                  "id": "019de304-40c0-7e4c-a946-427135631807",
+                  "at": "2026-05-01T10:10:00Z",
+                  "kind": "note",
+                  "text": "Skipped: Not needed",
+                  "by": "alice"
+                }
+              ]
             },
             {
               "id": "T-002",
@@ -122,7 +144,15 @@
               "updated_at": "2026-05-01T10:10:00Z",
               "updated_by": "Hakan",
               "skipped_at": "2026-05-01T10:10:00Z",
-              "notes": [{ "id": "019de304-40c0-7c03-84bc-30f5ad92521f", "at": "2026-05-01T10:10:00Z", "kind": "note", "text": "Skipped: Rejected", "by": "Hakan" }]
+              "notes": [
+                {
+                  "id": "019de304-40c0-7c03-84bc-30f5ad92521f",
+                  "at": "2026-05-01T10:10:00Z",
+                  "kind": "note",
+                  "text": "Skipped: Rejected",
+                  "by": "Hakan"
+                }
+              ]
             }
           ]
         }
