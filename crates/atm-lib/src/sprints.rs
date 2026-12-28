@@ -967,42 +967,48 @@ pub fn move_tasks(
 ) -> Result<Vec<TaskMove>> {
     let actor = project.actor().cloned();
     let now = project.now();
-    crate::changes::change_named(project, ids, |work: &mut ChangeData| {
-        let vocab = sprints_vocabulary(&work.record)?;
-        let mut plans: Vec<(usize, Option<SprintId>)> = Vec::new();
-        for task_id in ids {
-            let at = crate::lookup::task_at(work, task_id)?;
-            let task = work.record.tasks()[at].clone();
-            let kind = task.kind(&vocab);
-            if let Some(Kind::Done | Kind::Skipped) = kind {
-                return Err(invalid(format!(
-                    "{task_id} is {}: finished work stays in the sprint it was done in",
-                    task.status().map_or("None", StatusId::as_str)
-                )));
-            }
-            plans.push((at, move_target(&vocab, &task, to)?));
+    let mut archived = Vec::new();
+    for id in ids {
+        if project.data().archived_task(id)?.is_some() {
+            archived.push(id.clone());
         }
-        Ok(plans
-            .into_iter()
-            .map(|(at, target)| {
-                let from = work.record.tasks()[at].sprint().cloned();
-                move_task(
-                    &mut work.record,
-                    at,
-                    target.as_ref(),
-                    actor.as_ref(),
-                    now,
-                    false,
-                );
-                let id = work.record.tasks()[at].id().cloned();
-                TaskMove {
-                    id,
-                    from,
-                    to: target,
+    }
+    project.decide_on(
+        |p| p.settings_with(p.data().tasks_with_ids(ids)?),
+        |held| {
+            let vocab = sprints_vocabulary(held)?;
+            let mut plans: Vec<(usize, Option<SprintId>)> = Vec::new();
+            for task_id in ids {
+                let at = held
+                    .tasks()
+                    .iter()
+                    .position(|t| t.id() == Some(task_id))
+                    .ok_or_else(|| crate::lookup::no_task(task_id, archived.contains(task_id)))?;
+                let task = held.tasks()[at].clone();
+                let kind = task.kind(&vocab);
+                if let Some(Kind::Done | Kind::Skipped) = kind {
+                    return Err(invalid(format!(
+                        "{task_id} is {}: finished work stays in the sprint it was done in",
+                        task.status().map_or("None", StatusId::as_str)
+                    )));
                 }
-            })
-            .collect())
-    })
+                plans.push((at, move_target(&vocab, &task, to)?));
+            }
+            Ok(plans
+                .into_iter()
+                .map(|(at, target)| {
+                    let from = held.tasks()[at].sprint().cloned();
+                    move_task(held, at, target.as_ref(), actor.as_ref(), now, false);
+                    let id = held.tasks()[at].id().cloned();
+                    TaskMove {
+                        id,
+                        from,
+                        to: target,
+                    }
+                })
+                .collect())
+        },
+    )
 }
 
 #[cfg(test)]
