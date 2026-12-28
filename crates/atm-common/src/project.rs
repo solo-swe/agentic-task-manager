@@ -306,9 +306,10 @@ impl Project {
         self.version.get()
     }
 
-    /// The same settings, read at `version`.
-    pub fn set_version(&mut self, version: Option<RecordVersion>) {
-        self.version.set(version);
+    /// The version the store gave as it read the settings. Only a store's read calls it, as it decodes what it read (a
+    /// repository check holds it there): a version is never put on a value it wasn't read with.
+    pub fn set_version(&mut self, version: RecordVersion) {
+        self.version.set(Some(version));
     }
 
     /// Whether the settings say nothing.

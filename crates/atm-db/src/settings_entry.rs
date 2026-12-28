@@ -22,9 +22,8 @@ pub trait SettingsEntry: Clone + PartialEq + serde::Serialize {
     /// `record`, keeping `entries` as the records of its kind.
     fn put(record: &mut ProjectRecord, entries: &[Self]);
 
+    /// The version it arrived with from the store's read, when it has one.
     fn version(&self) -> Option<&RecordVersion>;
-
-    fn set_version(&mut self, version: Option<RecordVersion>);
 }
 
 impl SettingsEntry for Sprint {
@@ -50,10 +49,6 @@ impl SettingsEntry for Sprint {
     fn version(&self) -> Option<&RecordVersion> {
         Sprint::version(self)
     }
-
-    fn set_version(&mut self, version: Option<RecordVersion>) {
-        Sprint::set_version(self, version);
-    }
 }
 
 impl SettingsEntry for Release {
@@ -78,10 +73,6 @@ impl SettingsEntry for Release {
 
     fn version(&self) -> Option<&RecordVersion> {
         Release::version(self)
-    }
-
-    fn set_version(&mut self, version: Option<RecordVersion>) {
-        Release::set_version(self, version);
     }
 }
 

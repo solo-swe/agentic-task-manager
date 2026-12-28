@@ -1,14 +1,17 @@
 use std::collections::HashSet;
 
 use atm_common::timings::phase;
-use atm_common::{Collection, ProjectRecord, Result, Source, Task, TaskReference, Vocabulary};
+use atm_common::{
+    Collection, ProjectRecord, RecordVersion, Result, Source, Task, TaskReference, Vocabulary,
+};
 use sidedb::{Database, Query};
 
-use super::record::{ProjectItems, ReaderRecord, RecordContext, decode_item};
+use super::record::{ProjectItems, ReaderRecord, RecordContext, RecordValue, decode_item};
 use super::{failed, schema, write_lines, write_links};
 use crate::change_set::{
     ChangeSet, EntryChange, SettingsChanges, TaskRemoval, TaskUpdate, changed_since, gone_since,
 };
+use crate::settings_entry::SettingsEntry;
 
 pub(super) fn write(db: &Database, changes: &ChangeSet) -> Result<()> {
     let mut parts = Vec::new();
@@ -100,7 +103,11 @@ fn read_part(db: &Database, collection: Collection, asked: &CollectionChanges) -
     items.read_as(
         read_tasks
             .iter()
-            .map(ReaderRecord::Task)
+            .zip(updates)
+            .map(|(before, update)| ReaderRecord {
+                value: RecordValue::Task(before),
+                version: update.after.version(),
+            })
             .chain(asked.settings.into_iter().flat_map(settings_read)),
     )?;
     let stored = super::lazy::settings_of(&items, &tasks_settings, collection, items.record());
@@ -151,32 +158,35 @@ fn read_part(db: &Database, collection: Collection, asked: &CollectionChanges) -
     })
 }
 
-fn updated<T>(change: &EntryChange<T>) -> Option<&T> {
+fn updated<T: SettingsEntry>(change: &EntryChange<T>) -> Option<(&T, Option<&RecordVersion>)> {
     match change {
-        EntryChange::Updated { before, .. } => Some(before),
+        EntryChange::Updated { before, after } => Some((before, after.version())),
         _ => None,
     }
 }
 
 fn settings_read(settings: &SettingsChanges) -> impl Iterator<Item = ReaderRecord<'_>> {
-    settings
-        .project
+    let project = settings.project.iter().map(|update| ReaderRecord {
+        value: RecordValue::Project(&update.before),
+        version: update.after.version(),
+    });
+    let sprints = settings
+        .sprints
         .iter()
-        .map(|update| ReaderRecord::Project(&update.before))
-        .chain(
-            settings
-                .sprints
-                .iter()
-                .filter_map(updated)
-                .map(ReaderRecord::Sprint),
-        )
-        .chain(
-            settings
-                .releases
-                .iter()
-                .filter_map(updated)
-                .map(ReaderRecord::Release),
-        )
+        .filter_map(updated)
+        .map(|(before, version)| ReaderRecord {
+            value: RecordValue::Sprint(before),
+            version,
+        });
+    let releases = settings
+        .releases
+        .iter()
+        .filter_map(updated)
+        .map(|(before, version)| ReaderRecord {
+            value: RecordValue::Release(before),
+            version,
+        });
+    project.chain(sprints).chain(releases)
 }
 
 fn derived_fields_move(held: &ProjectRecord, settings: &SettingsChanges) -> Result<bool> {

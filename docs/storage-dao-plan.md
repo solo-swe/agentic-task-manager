@@ -233,7 +233,9 @@ curl -K <scratch>/timing.curlrc http://localhost:8765/api/v1/projects/<id>/inbox
     keeps its stored place), so a creation says where it goes. Refusing a write whose record moved since it was read
     is ATM-1376's, on sidedb's optimistic locking. Decided with Hakan (2026-12-28): each task, project, sprint and
     release carries the version its store gave when it was read (`RecordVersion`: opaque, never stored, never part
-    of a record's value), and an update names the version its new value was read at. On sidedb a change set's write
+    of a record's value). Only a store's read sets it, as it decodes what it read (an ast-grep rule holds it there,
+    CR-604): a version is never put on a value it wasn't read with, nor moved from one record to another. An update
+    names the version its new value arrived with from its read. On sidedb a change set's write
     starts from what its writer read, at that version: another writer's change to another field is kept, one to the
     same field refuses the whole change with `Conflict`, nothing written. A DAO update has no read value of the
     caller's to start from, only the version, so it is refused when any field it writes moved since. The JSON and

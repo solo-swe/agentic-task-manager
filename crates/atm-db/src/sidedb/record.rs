@@ -77,25 +77,24 @@ impl ItemName {
     }
 }
 
-/// A record as a writer read it, with the version it was read at.
+/// A record's value, as a change starts from it.
 #[derive(Debug, Clone, Copy)]
-pub enum ReaderRecord<'a> {
+pub enum RecordValue<'a> {
     Task(&'a Task),
     Project(&'a Project),
     Sprint(&'a Sprint),
     Release(&'a Release),
 }
 
-impl ReaderRecord<'_> {
-    fn version(&self) -> Option<&RecordVersion> {
-        match self {
-            Self::Task(task) => task.version(),
-            Self::Project(project) => project.version(),
-            Self::Sprint(sprint) => sprint.version(),
-            Self::Release(release) => release.version(),
-        }
-    }
+/// What a writer's change starts from: the record's value, and the version its writer's copy arrived with from the
+/// store's read.
+#[derive(Debug, Clone, Copy)]
+pub struct ReaderRecord<'a> {
+    pub value: RecordValue<'a>,
+    pub version: Option<&'a RecordVersion>,
+}
 
+impl RecordValue<'_> {
     fn name(&self) -> Option<ItemName> {
         match self {
             Self::Task(task) => task.id().map(|id| ItemName::of(TASK, id.as_str())),
@@ -108,7 +107,7 @@ impl ReaderRecord<'_> {
 
 impl ProjectItem {
     fn read_at(&mut self, version: &RecordVersion) {
-        let version = Some(version.clone());
+        let version = version.clone();
         match self {
             Self::Project(settings) => settings.set_version(version),
             Self::Sprint(sprint) => sprint.entry.set_version(version),
@@ -526,7 +525,7 @@ impl ProjectItems {
     ) -> Result<()> {
         let names = self.names();
         for record in records {
-            let (Some(version), Some(name)) = (record.version(), record.name()) else {
+            let (Some(version), Some(name)) = (record.version, record.value.name()) else {
                 continue;
             };
             let Some(id) = names.get(&name).copied() else {
@@ -538,17 +537,17 @@ impl ProjectItems {
                     name.id
                 ))
             })?;
-            match (self.items.get_mut(&id), record) {
-                (Some(ProjectItem::Task(item)), ReaderRecord::Task(task)) => {
+            match (self.items.get_mut(&id), record.value) {
+                (Some(ProjectItem::Task(item)), RecordValue::Task(task)) => {
                     item.task = task.clone();
                 }
-                (Some(ProjectItem::Project(settings)), ReaderRecord::Project(project)) => {
+                (Some(ProjectItem::Project(settings)), RecordValue::Project(project)) => {
                     **settings = project.without_statuses();
                 }
-                (Some(ProjectItem::Sprint(held)), ReaderRecord::Sprint(sprint)) => {
+                (Some(ProjectItem::Sprint(held)), RecordValue::Sprint(sprint)) => {
                     held.entry = sprint.clone();
                 }
-                (Some(ProjectItem::Release(held)), ReaderRecord::Release(release)) => {
+                (Some(ProjectItem::Release(held)), RecordValue::Release(release)) => {
                     held.entry = release.clone();
                 }
                 _ => continue,

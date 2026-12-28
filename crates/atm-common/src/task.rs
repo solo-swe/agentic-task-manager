@@ -481,9 +481,10 @@ impl Task {
         self.version.get()
     }
 
-    /// The same task, read at `version`.
-    pub fn set_version(&mut self, version: Option<RecordVersion>) {
-        self.version.set(version);
+    /// The version the store gave as it read the task. Only a store's read calls it, as it decodes what it read (a
+    /// repository check holds it there): a version is never put on a value it wasn't read with.
+    pub fn set_version(&mut self, version: RecordVersion) {
+        self.version.set(Some(version));
     }
 
     /// Its ID, when it has one (ATM-681: the one copy); none when the field holds something that isn't one.
