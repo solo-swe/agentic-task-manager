@@ -63,14 +63,13 @@ fn each_read_keeps_to_its_collection() {
 }
 
 #[test]
-fn the_inbox_has_its_own_vocabulary_and_settings_and_no_sprint_counts() {
+fn the_inbox_has_its_own_vocabulary_and_settings() {
     let project = project();
     let tasks = project.data();
     let inbox = project.collection_data(Collection::Inbox).unwrap();
     assert_eq!(tasks.vocabulary().unwrap().collection, Collection::Tasks);
     assert_eq!(inbox.vocabulary().unwrap().collection, Collection::Inbox);
     assert_eq!(inbox.collection(), Collection::Inbox);
-    assert!(inbox.sprint_counts().is_none());
 }
 
 #[test]

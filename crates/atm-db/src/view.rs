@@ -1,11 +1,10 @@
-use atm_common::task_page::ListCount;
 use atm_common::{
     ChangeCursor, Collection, Project, ProjectUid, Release, ReleaseId, Result, Sprint, SprintId,
     Task, TaskId,
 };
 
 use crate::interface::{Dao, Store};
-use crate::record_query::{Change, ChangeBatch, Field, FieldValue, Page, Query};
+use crate::record_query::{Change, ChangeBatch, Field, FieldCounts, FieldValue, Page, Query};
 use crate::task_store::TaskStore;
 
 #[derive(Clone, Copy)]
@@ -91,8 +90,8 @@ impl<D: Dao<Task, Id = TaskId>> Dao<Task> for CollectionTaskDao<D> {
         self.dao.list(&self.in_collection(query), after)
     }
 
-    fn count(&self, query: &Query) -> Result<ListCount> {
-        self.dao.count(&self.in_collection(query))
+    fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
+        self.dao.count(&self.in_collection(query), by)
     }
 
     fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<Task, Self::Id>> {

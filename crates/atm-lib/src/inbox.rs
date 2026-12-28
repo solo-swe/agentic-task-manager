@@ -1104,8 +1104,8 @@ pub fn open_count(project: &Project) -> Result<usize> {
         .collection_data(INBOX)?
         .view()
         .task_dao()?
-        .count(&open_items())?;
-    Ok(usize::try_from(counted.get()).unwrap_or(usize::MAX))
+        .count(&open_items(), None)?;
+    Ok(usize::try_from(counted.total().get()).unwrap_or(usize::MAX))
 }
 
 #[cfg(test)]

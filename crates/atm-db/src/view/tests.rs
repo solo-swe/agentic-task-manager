@@ -64,8 +64,9 @@ fn a_views_count_counts_its_collections_tasks_only() {
         StoreView::new(&store, collection)
             .task_dao()
             .unwrap()
-            .count(&Query::new())
+            .count(&Query::new(), None)
             .unwrap()
+            .total()
     };
     assert_eq!(count(Collection::Tasks), ListCount::of_len(2));
     assert_eq!(count(Collection::Inbox), ListCount::of_len(1));
@@ -100,8 +101,12 @@ impl Dao<Task> for ChangedTasks {
         })
     }
 
-    fn count(&self, _query: &Query) -> Result<ListCount> {
-        Ok(ListCount::new(0))
+    fn count(
+        &self,
+        _query: &Query,
+        _by: Option<crate::record_query::Field>,
+    ) -> Result<crate::record_query::FieldCounts> {
+        Ok(crate::record_query::FieldCounts::default())
     }
 
     fn changes(&self, _since: &ChangeCursor) -> Result<ChangeBatch<Task, TaskId>> {

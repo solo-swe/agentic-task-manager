@@ -6,7 +6,9 @@ use super::changes::changes_of;
 use super::{FULL_SCAN_PAGE, failed, lazy, schema, updates};
 use crate::change_set::{ChangeSet, TaskPlace};
 use crate::interface::Dao;
-use crate::record_query::{ChangeBatch, Direction, FieldTest, FieldValue, Page, Query};
+use crate::record_query::{
+    ChangeBatch, Direction, Field, FieldCounts, FieldTest, FieldValue, Page, Query,
+};
 
 pub struct SidedbTaskDao<'a> {
     db: &'a Database,
@@ -132,13 +134,37 @@ impl Dao<Task> for SidedbTaskDao<'_> {
         })
     }
 
-    fn count(&self, query: &Query) -> Result<ListCount> {
+    fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
         if !query.asks_place(TaskPlace::Working) {
-            return Ok(ListCount::new(0));
+            return Ok(FieldCounts::default());
         }
         let asked = with_conditions(sidedb::Query::kind(schema::TASK), &query.without_place());
-        let counted = self.db.items().count(&asked).map_err(|e| failed(&e))?;
-        Ok(ListCount::of_len(counted))
+        let total = ListCount::of_len(self.db.items().count(&asked).map_err(|e| failed(&e))?);
+        let Some(by) = by else {
+            return Ok(FieldCounts::of_total(total));
+        };
+        let counted = self
+            .db
+            .items()
+            .count_by(&sidedb::CountQuery::new(asked, stored_field(by.name())))
+            .map_err(|e| failed(&e))?;
+        let values = counted
+            .entries
+            .iter()
+            .filter_map(|c| {
+                let value = match c.value.as_ref()? {
+                    Scalar::String(text) => FieldValue::Text(text.clone()),
+                    Scalar::Int(n) => FieldValue::Number(*n),
+                    Scalar::Bool(flag) => FieldValue::Flag(*flag),
+                    _ => return None,
+                };
+                Some((
+                    value,
+                    ListCount::of_len(usize::try_from(c.count).unwrap_or(usize::MAX)),
+                ))
+            })
+            .collect();
+        Ok(FieldCounts::of_values(total, values))
     }
 
     fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<Task, TaskId>> {

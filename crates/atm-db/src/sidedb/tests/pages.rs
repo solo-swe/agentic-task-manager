@@ -315,7 +315,12 @@ fn answered(
     Some((
         numbers,
         page.total.get(),
-        [Kind::Todo, Kind::Active, Kind::Done].map(|k| page.kinds.of(k)),
+        [
+            atm_common::Kind::Todo,
+            atm_common::Kind::Active,
+            atm_common::Kind::Done,
+        ]
+        .map(|k| page.kinds.of(k)),
         page.without_kind.get(),
     ))
 }

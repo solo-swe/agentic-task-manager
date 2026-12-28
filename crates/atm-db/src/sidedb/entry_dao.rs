@@ -10,7 +10,7 @@ use super::{failed, lazy, schema, updates};
 use crate::change_set::ChangeSet;
 use crate::interface::Dao;
 use crate::listing::{count_of, entry_value, page_of};
-use crate::record_query::{ChangeBatch, Page, Query};
+use crate::record_query::{ChangeBatch, Field, FieldCounts, Page, Query};
 use crate::settings_entry::{self, SettingsEntry};
 
 pub trait StoredEntry: SettingsEntry {
@@ -115,8 +115,8 @@ impl<T: StoredEntry> Dao<T> for SidedbEntryDao<'_, T> {
         Ok(page_of(&self.held()?, entry_value, query, after))
     }
 
-    fn count(&self, query: &Query) -> Result<ListCount> {
-        Ok(count_of(&self.held()?, entry_value, query))
+    fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
+        Ok(count_of(&self.held()?, entry_value, query, by))
     }
 
     fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<T, T::Id>> {

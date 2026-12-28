@@ -7,7 +7,7 @@ use super::{lazy, schema, updates};
 use crate::change_set::ChangeSet;
 use crate::interface::Dao;
 use crate::listing::{count_of, page_of, project_value};
-use crate::record_query::{Change, ChangeBatch, Page, Query};
+use crate::record_query::{Change, ChangeBatch, Field, FieldCounts, Page, Query};
 
 pub struct SidedbProjectDao<'a> {
     db: &'a Database,
@@ -78,11 +78,12 @@ impl Dao<Project> for SidedbProjectDao<'_> {
         ))
     }
 
-    fn count(&self, query: &Query) -> Result<ListCount> {
+    fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
         Ok(count_of(
             &lazy::stored_project(self.db)?,
             project_value,
             query,
+            by,
         ))
     }
 

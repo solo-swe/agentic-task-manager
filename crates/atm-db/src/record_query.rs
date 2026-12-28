@@ -1,4 +1,4 @@
-use atm_common::task_page::PageSize;
+use atm_common::task_page::{ListCount, PageSize};
 use atm_common::{ChangeCursor, Instant};
 
 use crate::change_set::TaskPlace;
@@ -13,6 +13,53 @@ pub const READY: Field = Field::named("ready");
 /// Whether a to-do task's readiness is the rules' to judge, not [`READY`]'s: it depends on a task the store doesn't
 /// hold, or on a skipped one.
 pub const READY_UNSURE: Field = Field::named("ready_unsure");
+
+/// The kind of a task's status (`todo`, `active`, …), from the project's statuses: none for a status it doesn't have.
+pub const KIND: Field = Field::named("status_kind");
+
+/// How many records a query matches, and, counted by a field, how many hold each of its values.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FieldCounts {
+    total: ListCount,
+    values: Vec<(FieldValue, ListCount)>,
+}
+
+impl FieldCounts {
+    /// `total` records, counted by no field.
+    #[must_use]
+    pub fn of_total(total: ListCount) -> Self {
+        Self {
+            total,
+            values: Vec::new(),
+        }
+    }
+
+    /// `total` records, of which those holding each value are `values`: one with none (or a value no other kind of
+    /// value) is in the total only.
+    #[must_use]
+    pub fn of_values(total: ListCount, values: Vec<(FieldValue, ListCount)>) -> Self {
+        Self { total, values }
+    }
+
+    #[must_use]
+    pub fn total(&self) -> ListCount {
+        self.total
+    }
+
+    /// How many hold `value`.
+    #[must_use]
+    pub fn of(&self, value: &FieldValue) -> ListCount {
+        self.values
+            .iter()
+            .find(|(held, _)| held == value)
+            .map_or_else(ListCount::default, |(_, count)| *count)
+    }
+
+    /// Each value held, with how many hold it.
+    pub fn values(&self) -> impl Iterator<Item = &(FieldValue, ListCount)> {
+        self.values.iter()
+    }
+}
 
 /// A field of a kind of record, as a query names it: each record type says which fields it has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

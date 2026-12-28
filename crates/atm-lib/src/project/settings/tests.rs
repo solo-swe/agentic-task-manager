@@ -45,10 +45,10 @@ impl Dao<atm_common::Project> for HeldProjects {
         })
     }
 
-    fn count(&self, _query: &Query) -> Result<ListCount> {
-        Ok(ListCount::new(
-            u32::try_from(self.0.len()).unwrap_or(u32::MAX),
-        ))
+    fn count(&self, _query: &Query, _by: Option<atm_db::Field>) -> Result<atm_db::FieldCounts> {
+        Ok(atm_db::FieldCounts::of_total(ListCount::of_len(
+            self.0.len(),
+        )))
     }
 
     fn changes(

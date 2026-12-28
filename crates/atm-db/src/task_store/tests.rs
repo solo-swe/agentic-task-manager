@@ -3,7 +3,7 @@ use atm_common::{ChangeCursor, Error, Result};
 
 use super::StoreVariant;
 use crate::interface::Dao;
-use crate::record_query::{Change, ChangeBatch, Page, Query};
+use crate::record_query::{Change, ChangeBatch, Field, FieldCounts, FieldValue, Page, Query};
 
 #[derive(Debug, Clone, PartialEq)]
 struct ArmDao(&'static str);
@@ -36,8 +36,14 @@ impl Dao<String> for ArmDao {
         })
     }
 
-    fn count(&self, _query: &Query) -> Result<ListCount> {
-        Ok(ListCount::of_len(self.0.len()))
+    fn count(&self, _query: &Query, by: Option<Field>) -> Result<FieldCounts> {
+        let total = ListCount::of_len(self.0.len());
+        Ok(match by {
+            Some(field) => {
+                FieldCounts::of_values(total, vec![(FieldValue::Text(field.name().into()), total)])
+            }
+            None => FieldCounts::of_total(total),
+        })
     }
 
     fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<String, u8>> {
@@ -73,9 +79,13 @@ fn each_call_is_passed_to_its_arm() {
             dao.delete(&4).unwrap_err(),
             Error::NotFound(format!("{name} has no 4"))
         );
+        let named = FieldValue::Text("sprint".into());
+        let counted = dao
+            .count(&Query::new(), Some(Field::named("sprint")))
+            .unwrap();
         assert_eq!(
-            dao.count(&Query::new()).unwrap(),
-            ListCount::of_len(name.len())
+            (counted.total(), counted.of(&named)),
+            (ListCount::of_len(name.len()), ListCount::of_len(name.len()))
         );
         assert_eq!(
             dao.changes(&ChangeCursor::of_text("c1")).unwrap(),

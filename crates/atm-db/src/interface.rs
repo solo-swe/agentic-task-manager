@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::path::Path;
 
@@ -6,15 +6,14 @@ use atm_common::clash::{ClashId, ClashValue, FieldClash};
 use atm_common::revision_history::TaskRevisions;
 use atm_common::search::SearchText;
 use atm_common::sync_status::SyncStatus;
-use atm_common::task_page::ListCount;
 use atm_common::{
-    Actor, ChangeCursor, KindCounts, MalformedValue, Project, ProjectRecord, ProjectUid, Release,
-    ReleaseId, Result, Sprint, SprintId, Task, TaskId, Vocabulary,
+    Actor, ChangeCursor, MalformedValue, Project, ProjectRecord, ProjectUid, Release, ReleaseId,
+    Result, Sprint, SprintId, Task, TaskId, Vocabulary,
 };
 
 use crate::change_set::ChangeSet;
 use crate::page_query::{TaskIdPage, TaskPageQuery};
-use crate::record_query::{ChangeBatch, Page, Query};
+use crate::record_query::{ChangeBatch, Field, FieldCounts, Page, Query};
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
 use crate::working::WorkLocation;
@@ -237,15 +236,6 @@ pub trait Store {
     /// What its opening would refuse now.
     fn check_folder(&self) -> Result<()>;
 
-    /// How many of each sprint's tasks have each status kind, when the store keeps the counts itself (the items
-    /// store's aggregates, ADR-017 §3); none when the rules count the tasks they read.
-    ///
-    /// # Errors
-    /// When the store can't be read.
-    fn sprint_counts(&self) -> Option<Result<BTreeMap<SprintId, KindCounts>>> {
-        None
-    }
-
     /// How its syncing with other replicas has gone, for a store that syncs (the items store's replica, ADR-017 §6;
     /// ATM-1215); none for one that doesn't.
     ///
@@ -360,11 +350,12 @@ pub trait Dao<T> {
         after: Option<&Self::Position>,
     ) -> Result<Page<T, Self::Position>>;
 
-    /// How many records `query` matches, its order and limit aside.
+    /// How many records `query` matches, its order and limit aside, and, `by` a field, how many hold each of its
+    /// values (a list field: each of its elements).
     ///
     /// # Errors
     /// When the store can't be read.
-    fn count(&self, query: &Query) -> Result<ListCount>;
+    fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts>;
 
     /// What happened to its records after `since` ([`Store::cursor`]), each as it is now, and the cursor to ask from
     /// next: a [`Change::Reset`] when the store can't say.

@@ -278,15 +278,35 @@ pub(crate) fn a_count_is_what_the_list_holds_whatever_its_limit(store: &mut impl
         let listed = tasks.list(&query, None).unwrap().entries.len();
         let one = query.clone().limit(PageSize::new(1).unwrap());
         assert_eq!(
-            tasks.count(&one).unwrap(),
+            tasks.count(&one, None).unwrap().total(),
             ListCount::of_len(listed),
             "{query:?}"
         );
+        for by in [status, crate::record_query::KIND] {
+            let counted = tasks.count(&one, Some(by)).unwrap();
+            assert_eq!(counted.total(), ListCount::of_len(listed), "{query:?}");
+            for (value, count) in counted.values() {
+                assert_eq!(
+                    tasks
+                        .count(&query.clone().eq(by, value.clone()), None)
+                        .unwrap()
+                        .total(),
+                    *count,
+                    "{query:?} by {by:?}: {value:?}"
+                );
+            }
+        }
     }
     let sprints = store.sprint_dao().unwrap();
-    assert_eq!(sprints.count(&Query::new()).unwrap(), ListCount::of_len(1));
+    assert_eq!(
+        sprints.count(&Query::new(), None).unwrap().total(),
+        ListCount::of_len(1)
+    );
     let project = store.project_dao().unwrap();
-    assert_eq!(project.count(&Query::new()).unwrap(), ListCount::of_len(1));
+    assert_eq!(
+        project.count(&Query::new(), None).unwrap().total(),
+        ListCount::of_len(1)
+    );
 }
 
 pub(crate) fn changes_since_a_cursor_tell_of_each_write_after_it(store: &mut impl Store) {

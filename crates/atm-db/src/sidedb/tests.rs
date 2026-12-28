@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use atm_common::{Actor, Instant};
+use atm_fs::sidedb::scalar;
 use serde_json::{Value, json};
 use sidedb::{
     ChangesQuery, Event, EventQuery, InMemoryRepository, Query, Scalar, SyncOptions, Update,
@@ -8,7 +9,8 @@ use sidedb::{
 
 use super::*;
 use crate::test_support::{
-    change, held_record, held_settings, held_tasks, ready_of, tasks_of, told, working_task,
+    change, held_record, held_settings, held_tasks, ready_of, sprint_kinds, tasks_of, told,
+    working_task,
 };
 
 mod pages;
@@ -390,13 +392,14 @@ fn ready_tasks_and_a_sprints_counts_come_from_sidedb() {
     assert_eq!(sprint.derived_field("done"), Some(&Scalar::Int(1)));
     assert_eq!(sprint.derived_field("open"), Some(&Scalar::Int(1)));
     assert_eq!(ready_of(&store).unwrap(), [id(2)]);
-    let counts = store.sprint_counts().unwrap().unwrap();
-    let s1 = counts[&atm_common::SprintId::parse("S1").unwrap()];
+    let counts = sprint_kinds(&store).unwrap();
     assert_eq!(
-        (s1.total(), s1.of(Kind::Done), s1.of(Kind::Todo)),
-        (2, 1, 1)
+        counts.into_iter().collect::<Vec<_>>(),
+        [
+            (("S1".to_owned(), "done"), 1),
+            (("S1".to_owned(), "todo"), 1)
+        ]
     );
-    assert_eq!(counts.len(), 1);
 }
 
 fn keys_of(store: &SidedbStore<InMemoryRepository>, query: &Query) -> Vec<String> {
@@ -506,7 +509,7 @@ fn ready_tasks_counts_and_a_search_are_refused_without_a_database() {
         None,
     );
     assert!(ready_of(&store).is_err());
-    assert!(store.sprint_counts().unwrap().is_err());
+    assert!(sprint_kinds(&store).is_err());
     assert!(store.search(&search("first")).is_err());
 }
 
@@ -1553,11 +1556,15 @@ fn a_tasks_from_links_to_its_inbox_item_and_a_sprint_counts_only_tasks() {
     let mut ready = ready_of(&tasks).unwrap();
     ready.sort();
     assert_eq!(ready, [id(2), item_id()]);
-    let counts = tasks.sprint_counts().unwrap().unwrap();
-    let s1 = &counts[&atm_common::SprintId::parse("S1").unwrap()];
     assert_eq!(
-        serde_json::to_value(s1).unwrap(),
-        json!({"todo": 1, "done": 1})
+        sprint_kinds(&tasks)
+            .unwrap()
+            .into_iter()
+            .collect::<Vec<_>>(),
+        [
+            (("S1".to_owned(), "done"), 1),
+            (("S1".to_owned(), "todo"), 1)
+        ]
     );
 }
 

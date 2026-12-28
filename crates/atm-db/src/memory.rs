@@ -38,7 +38,6 @@ pub struct MemoryStore {
 
 #[derive(Debug, Clone, Default)]
 struct DerivedData {
-    counts: Option<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>,
     sync: Option<atm_common::sync_status::SyncStatus>,
     clashes: Option<Vec<atm_common::clash::FieldClash>>,
     config_problems: Vec<String>,
@@ -147,16 +146,6 @@ impl MemoryStore {
             status_ids: crate::StatusIdSupport::Changeable,
             derived: DerivedData::default(),
         })
-    }
-
-    /// The same store, answering as one that keeps its sprints' counts would: these, whatever its tasks say.
-    #[must_use]
-    pub fn with_sprint_counts(
-        mut self,
-        counts: std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>,
-    ) -> Self {
-        self.derived.counts = Some(counts);
-        self
     }
 
     /// The same store, answering as one that syncs would: this of its syncing (ATM-1215).
@@ -423,13 +412,6 @@ impl MemoryStore {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(query.clone());
         Some(Ok(answer.clone()))
-    }
-
-    fn sprint_counts(
-        &self,
-    ) -> Option<Result<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>>
-    {
-        self.derived.counts.clone().map(Ok)
     }
 
     fn sync_status(&self) -> Option<Result<atm_common::sync_status::SyncStatus>> {

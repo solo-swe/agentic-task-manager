@@ -74,11 +74,49 @@ fn each_condition_keeps_the_records_it_passes() {
         assert_eq!(ids(&query), kept, "{query:?}");
         let limited = query.clone().limit(PageSize::new(1).unwrap());
         assert_eq!(
-            count_of(&held(), task_value, &limited),
+            count_of(&held(), task_value, &limited, None).total(),
             ListCount::of_len(kept.len()),
             "{query:?}: counted whatever the limit"
         );
     }
+}
+
+#[test]
+fn a_count_by_a_field_counts_each_value_and_each_element_of_a_list() {
+    let priority = Field::named("priority");
+    let by_priority = count_of(&held(), task_value, &Query::new(), Some(priority));
+    assert_eq!(by_priority.total(), ListCount::of_len(4));
+    assert_eq!(by_priority.of(&text("P1")), ListCount::of_len(2));
+    assert_eq!(by_priority.of(&text("P2")), ListCount::of_len(1));
+    assert_eq!(by_priority.of(&text("P3")), ListCount::default());
+    let by_label = count_of(
+        &held(),
+        task_value,
+        &Query::new(),
+        Some(Field::named("labels")),
+    );
+    let labels: Vec<_> = by_label.values().cloned().collect();
+    assert_eq!(
+        labels,
+        [
+            (text("ux"), ListCount::of_len(1)),
+            (text("api"), ListCount::of_len(1))
+        ]
+    );
+    let by_number = count_of(
+        &held(),
+        task_value,
+        &Query::new().eq(priority, text("P1")),
+        Some(Field::named("number")),
+    );
+    assert_eq!(by_number.total(), ListCount::of_len(2));
+    assert_eq!(
+        by_number.values().cloned().collect::<Vec<_>>(),
+        [(FieldValue::Number(1), ListCount::of_len(1))],
+        "I-1 has none: in the total only"
+    );
+    let plain = count_of(&held(), task_value, &Query::new(), None);
+    assert_eq!(plain.values().count(), 0);
 }
 
 #[test]

@@ -9,6 +9,9 @@ use atm_common::{
     Sprint, SprintId, SprintReport, SprintState, StatusId, Task, TaskId, Vocabulary,
 };
 use atm_db::working::ChangeData;
+use atm_db::{Dao, Field, FieldValue};
+
+use crate::project::CollectionData;
 use serde::Serialize;
 
 use crate::edit::{open_sprint, sprint_named};
@@ -145,7 +148,7 @@ pub struct SprintOverview {
 fn sprint_overview(
     vocab: &Vocabulary,
     tasks: &[&Task],
-    kept: Option<&BTreeMap<SprintId, KindCounts>>,
+    counts: &BTreeMap<SprintId, KindCounts>,
     include_closed: bool,
 ) -> Vec<SprintOverview> {
     vocab
@@ -157,10 +160,7 @@ fn sprint_overview(
                 .iter()
                 .filter(|task| vocab.sprint_id_of(task) == Some(s.id()))
                 .collect();
-            let by_kind: KindCounts = match kept {
-                Some(kept) => kept.get(s.id()).copied().unwrap_or_default(),
-                None => own.iter().filter_map(|task| task.kind(vocab)).collect(),
-            };
+            let by_kind = counts.get(s.id()).copied().unwrap_or_default();
             SprintOverview {
                 sprint: SprintDetails::of(s.clone()),
                 tasks: by_kind.total(),
@@ -234,6 +234,32 @@ pub struct SprintList {
     pub has_sprints: bool,
 }
 
+fn sprint_counts(
+    data: &CollectionData<'_>,
+    vocab: &Vocabulary,
+) -> Result<BTreeMap<SprintId, KindCounts>> {
+    let dao = data.view().task_dao()?;
+    let mut counts: BTreeMap<SprintId, KindCounts> = BTreeMap::new();
+    for kind in Kind::ALL {
+        let of_kind = atm_db::Query::new()
+            .in_places(&[atm_db::TaskPlace::Working, atm_db::TaskPlace::Archive])
+            .eq(atm_db::KIND, FieldValue::Text(kind.as_str().to_owned()));
+        let counted = dao.count(&of_kind, Some(Field::named("sprint")))?;
+        for (value, count) in counted.values() {
+            if let FieldValue::Text(id) = value
+                && let Ok(id) = SprintId::parse(id)
+                && let Some(sprint) = vocab.find_sprint(&id)
+            {
+                counts
+                    .entry(sprint.id().clone())
+                    .or_default()
+                    .add_count(kind, usize::try_from(count.get()).unwrap_or(usize::MAX));
+            }
+        }
+    }
+    Ok(counts)
+}
+
 /// `atm sprint list`: the sprints in order with their task counts (tasks.json and the archive).
 ///
 /// # Errors
@@ -245,9 +271,9 @@ pub fn list_sprints(project: &Project, include_closed: bool) -> Result<SprintLis
     let current = held.len();
     held.extend(data.archived_tasks()?);
     let tasks: Vec<&Task> = held.iter().collect();
-    let kept = data.sprint_counts().transpose()?;
+    let counts = sprint_counts(&data, vocab)?;
     Ok(SprintList {
-        sprints: sprint_overview(vocab, &tasks, kept.as_ref(), include_closed),
+        sprints: sprint_overview(vocab, &tasks, &counts, include_closed),
         backlog: tasks[..current]
             .iter()
             .filter(|t| in_backlog(vocab, t, false))

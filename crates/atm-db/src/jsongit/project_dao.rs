@@ -5,7 +5,7 @@ use super::task_files::TaskFiles;
 use crate::change_set::ChangeSet;
 use crate::interface::Dao;
 use crate::listing::{count_of, page_of, project_value};
-use crate::record_query::{ChangeBatch, Page, Query};
+use crate::record_query::{ChangeBatch, Field, FieldCounts, Page, Query};
 
 pub struct JsonGitProjectDao<'a> {
     files: &'a TaskFiles,
@@ -92,8 +92,8 @@ impl Dao<Project> for JsonGitProjectDao<'_> {
         Ok(page_of(&self.stored()?, project_value, query, after))
     }
 
-    fn count(&self, query: &Query) -> Result<ListCount> {
-        Ok(count_of(&self.stored()?, project_value, query))
+    fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
+        Ok(count_of(&self.stored()?, project_value, query, by))
     }
 
     fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<Project, ProjectUid>> {

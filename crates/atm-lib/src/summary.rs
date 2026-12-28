@@ -437,7 +437,12 @@ fn day_of(at: Instant) -> i64 {
 }
 
 fn count_of(project: &Project, query: &Query) -> Result<usize> {
-    let counted: ListCount = project.data().view().task_dao()?.count(query)?;
+    let counted: ListCount = project
+        .data()
+        .view()
+        .task_dao()?
+        .count(query, None)?
+        .total();
     Ok(usize::try_from(counted.get()).unwrap_or(usize::MAX))
 }
 

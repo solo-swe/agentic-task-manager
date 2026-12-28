@@ -6,7 +6,7 @@ use super::task_files::TaskFiles;
 use crate::change_set::{ChangeSet, TaskPlace};
 use crate::interface::Dao;
 use crate::listing::{HeldTasks, count_of, page_of};
-use crate::record_query::{ChangeBatch, Page, Query};
+use crate::record_query::{ChangeBatch, Field, FieldCounts, Page, Query};
 
 pub struct JsonGitTaskDao<'a> {
     files: &'a TaskFiles,
@@ -95,7 +95,7 @@ impl Dao<Task> for JsonGitTaskDao<'_> {
         ))
     }
 
-    fn count(&self, query: &Query) -> Result<ListCount> {
+    fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
         let snapshot = self.files.snapshot()?;
         let archive = if query.asks_place(TaskPlace::Archive) {
             Some(self.files.archive()?)
@@ -112,6 +112,7 @@ impl Dao<Task> for JsonGitTaskDao<'_> {
             working.chain(archived),
             |task| held.value(task),
             &query.without_place(),
+            by,
         ))
     }
 

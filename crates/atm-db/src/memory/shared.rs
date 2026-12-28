@@ -195,13 +195,6 @@ impl Store for MemoryStoreOpening {
         Ok(held_tasks::holding(self.snapshot.record.tasks(), value))
     }
 
-    fn sprint_counts(
-        &self,
-    ) -> Option<Result<std::collections::BTreeMap<atm_common::SprintId, atm_common::KindCounts>>>
-    {
-        self.snapshot.sprint_counts()
-    }
-
     fn sync_status(&self) -> Option<Result<atm_common::sync_status::SyncStatus>> {
         self.snapshot.sync_status()
     }

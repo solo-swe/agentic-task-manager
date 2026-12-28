@@ -30,6 +30,26 @@ pub(crate) fn tasks_of<S: Store>(store: &S) -> Result<Vec<Task>> {
     every(&store.task_dao()?)
 }
 
+pub(crate) fn sprint_kinds<S: Store>(
+    store: &S,
+) -> Result<std::collections::BTreeMap<(String, &'static str), u32>> {
+    let dao = store.task_dao()?;
+    let mut counts = std::collections::BTreeMap::new();
+    for kind in atm_common::Kind::ALL {
+        let of_kind = Query::new().eq(
+            crate::KIND,
+            crate::FieldValue::Text(kind.as_str().to_owned()),
+        );
+        let counted = dao.count(&of_kind, Some(crate::Field::named("sprint")))?;
+        for (value, count) in counted.values() {
+            if let crate::FieldValue::Text(sprint) = value {
+                counts.insert((sprint.clone(), kind.as_str()), count.get());
+            }
+        }
+    }
+    Ok(counts)
+}
+
 pub(crate) fn ready_of<S: Store>(store: &S) -> Result<Vec<TaskId>> {
     let ready = Query::new().eq(crate::READY, crate::FieldValue::Flag(true));
     let dao = store.task_dao()?;

@@ -5,7 +5,7 @@ use super::shared::SharedMemoryStore;
 use crate::change_set::{ChangeSet, TaskPlace};
 use crate::interface::Dao;
 use crate::listing::{HeldTasks, count_of, entry_value, page_of, project_value};
-use crate::record_query::{ChangeBatch, Page, Query};
+use crate::record_query::{ChangeBatch, Field, FieldCounts, Page, Query};
 use crate::settings_entry::{self, SettingsEntry};
 
 pub struct MemoryTaskDao {
@@ -102,7 +102,7 @@ impl Dao<Task> for MemoryTaskDao {
         }))
     }
 
-    fn count(&self, query: &Query) -> Result<ListCount> {
+    fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
         Ok(self.shared.read_data(|data| {
             let working = data
                 .record
@@ -118,6 +118,7 @@ impl Dao<Task> for MemoryTaskDao {
                 working.chain(archived),
                 |task| held.value(task),
                 &query.without_place(),
+                by,
             )
         }))
     }
@@ -193,8 +194,8 @@ impl<T: SettingsEntry> Dao<T> for MemoryEntryDao<T> {
         Ok(page_of(&self.held(), entry_value, query, after))
     }
 
-    fn count(&self, query: &Query) -> Result<ListCount> {
-        Ok(count_of(&self.held(), entry_value, query))
+    fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
+        Ok(count_of(&self.held(), entry_value, query, by))
     }
 
     fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<T, T::Id>> {
@@ -282,8 +283,8 @@ impl Dao<Project> for MemoryProjectDao {
         Ok(page_of(&self.stored(), project_value, query, after))
     }
 
-    fn count(&self, query: &Query) -> Result<ListCount> {
-        Ok(count_of(&self.stored(), project_value, query))
+    fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
+        Ok(count_of(&self.stored(), project_value, query, by))
     }
 
     fn changes(&self, since: &ChangeCursor) -> Result<ChangeBatch<Project, ProjectUid>> {

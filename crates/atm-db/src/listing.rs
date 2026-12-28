@@ -6,7 +6,8 @@ use atm_common::{Kind, Project, Task, TaskId, TaskReference, Vocabulary};
 use serde_json::Value;
 
 use crate::record_query::{
-    Condition, Direction, FieldTest, FieldValue, OrderKey, Page, Query, READY, READY_UNSURE,
+    Condition, Direction, Field, FieldCounts, FieldTest, FieldValue, KIND, OrderKey, Page, Query,
+    READY, READY_UNSURE,
 };
 
 pub fn task_value(task: &Task) -> Value {
@@ -71,6 +72,12 @@ impl<'a> HeldTasks<'a> {
                 READY_UNSURE.name().to_owned(),
                 Value::Bool(self.ready_unsure(task)),
             );
+            if let Some(kind) = task.kind(self.vocabulary) {
+                fields.insert(
+                    KIND.name().to_owned(),
+                    Value::String(kind.as_str().to_owned()),
+                );
+            }
         }
         value
     }
@@ -118,15 +125,49 @@ pub fn count_of<'a, T: 'a>(
     records: impl IntoIterator<Item = &'a T>,
     value_of: impl Fn(&T) -> Value,
     query: &Query,
-) -> ListCount {
-    let matching = records
-        .into_iter()
-        .filter(|record| {
-            let stored = value_of(record);
-            query.conditions.iter().all(|c| passes(&stored, c))
-        })
-        .count();
-    ListCount::of_len(matching)
+    by: Option<Field>,
+) -> FieldCounts {
+    let mut total = 0;
+    let mut held: Vec<(FieldValue, usize)> = Vec::new();
+    for record in records {
+        let stored = value_of(record);
+        if !query.conditions.iter().all(|c| passes(&stored, c)) {
+            continue;
+        }
+        total += 1;
+        let Some(field) = by.and_then(|by| field_of(&stored, by.name())) else {
+            continue;
+        };
+        let elements = match field {
+            Value::Array(elements) => elements.iter().collect(),
+            one => vec![one],
+        };
+        for value in elements.into_iter().filter_map(field_value) {
+            match held.iter_mut().find(|(seen, _)| *seen == value) {
+                Some((_, count)) => *count += 1,
+                None => held.push((value, 1)),
+            }
+        }
+    }
+    let total = ListCount::of_len(total);
+    if by.is_none() {
+        return FieldCounts::of_total(total);
+    }
+    FieldCounts::of_values(
+        total,
+        held.into_iter()
+            .map(|(value, count)| (value, ListCount::of_len(count)))
+            .collect(),
+    )
+}
+
+fn field_value(stored: &Value) -> Option<FieldValue> {
+    match stored {
+        Value::String(text) => Some(FieldValue::Text(text.clone())),
+        Value::Number(n) => n.as_i64().map(FieldValue::Number),
+        Value::Bool(flag) => Some(FieldValue::Flag(*flag)),
+        _ => None,
+    }
 }
 
 fn field_of<'a>(stored: &'a Value, name: &str) -> Option<&'a Value> {

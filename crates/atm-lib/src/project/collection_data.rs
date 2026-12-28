@@ -1,14 +1,13 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::num::NonZeroU32;
 
 use atm_common::ProjectConfig;
 use atm_common::clash::FieldClash;
-use atm_common::collection::Feature;
 use atm_common::revision_history::TaskRevisions;
 use atm_common::search::SearchText;
 use atm_common::{
-    Collection, Error, KindCounts, ProjectRecord, Release, Result, Sprint, SprintId, Task, TaskId,
-    TaskReference, Vocabulary,
+    Collection, Error, ProjectRecord, Release, Result, Sprint, Task, TaskId, TaskReference,
+    Vocabulary,
 };
 use atm_db::{Dao, HeldValue, Query, Store, StoreView, TaskIdPage, TaskPageQuery, TaskStore};
 
@@ -251,15 +250,6 @@ impl<'a> CollectionData<'a> {
             collection: self.collection(),
             ..query.clone()
         })
-    }
-
-    /// Each sprint's tasks by status kind, where the store counts them: none for a collection without sprints.
-    #[must_use]
-    pub fn sprint_counts(&self) -> Option<Result<BTreeMap<SprintId, KindCounts>>> {
-        if !self.collection().policy().has(Feature::Sprints) {
-            return None;
-        }
-        self.store().sprint_counts()
     }
 
     /// The clashes on the collection's tasks.

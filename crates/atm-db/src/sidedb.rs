@@ -14,21 +14,19 @@ mod task_dao;
 mod updates;
 
 use atm_fs::sidedb::lines::{ImportLine, import};
-use atm_fs::sidedb::{DatabaseName, SyncInterval, feed, scalar};
+use atm_fs::sidedb::{DatabaseName, SyncInterval, feed};
 
 use std::cell::OnceCell;
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use atm_common::project_config::{STORE_DATABASE_KEY, STORE_SYNC_INTERVAL_KEY};
 use atm_common::search::SearchText;
 use atm_common::sync_status::{SyncOutcome, SyncStatus, SyncTime, SyncUrgency, WriteQueue};
 use atm_common::{
-    Collection, Error, Kind, KindCounts, ProjectConfig, ProjectRecord, Result, Revision, TASK_DIR,
-    Task, Vocabulary,
+    Collection, Error, ProjectConfig, ProjectRecord, Result, Revision, TASK_DIR, Task, Vocabulary,
 };
 use sidedb::{
-    Author, ClashQuery, Cursor, Database, GitRepository, HistoryQuery, Query, Repository,
+    Author, ClashQuery, Cursor, Database, GitRepository, HistoryQuery, Repository,
     RepositoryOptions, Scalar, SearchQuery,
 };
 
@@ -406,32 +404,6 @@ impl<R: Repository> SidedbStore<R> {
         self.forget_reads();
         settled
     }
-
-    fn counts(&self) -> Result<BTreeMap<atm_common::SprintId, KindCounts>> {
-        let db = self.data()?;
-        let mut counts = BTreeMap::new();
-        for item in db
-            .items()
-            .list(&Query::kind(schema::SPRINT))
-            .map_err(|e| failed(&e))?
-        {
-            let Some(id) = item
-                .field("id")
-                .and_then(|v| scalar::from_scalar::<String>(&scalar::field_scalar(v)).ok())
-                .and_then(|id| atm_common::SprintId::parse(&id).ok())
-            else {
-                continue;
-            };
-            let mut by_kind = KindCounts::default();
-            for kind in Kind::ALL {
-                if let Some(Scalar::Int(n)) = item.derived_field(kind.as_str()) {
-                    by_kind.add_count(kind, usize::try_from(*n).unwrap_or(0));
-                }
-            }
-            counts.insert(id, by_kind);
-        }
-        Ok(counts)
-    }
 }
 
 fn numbers_shared(db: &Database, collection: Collection) -> Result<Vec<u64>> {
@@ -715,10 +687,6 @@ impl<R: Repository> Store for SidedbStore<R> {
         if let Some(db) = self.db.take().flatten() {
             self.db = OnceCell::from(Some(db.with_author(author)));
         }
-    }
-
-    fn sprint_counts(&self) -> Option<Result<BTreeMap<atm_common::SprintId, KindCounts>>> {
-        Some(self.counts())
     }
 
     fn sync_status(&self) -> Option<Result<SyncStatus>> {
