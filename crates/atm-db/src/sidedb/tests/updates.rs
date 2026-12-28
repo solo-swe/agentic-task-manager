@@ -147,7 +147,7 @@ fn a_task_a_change_set_makes_and_the_settings_it_moves_are_written_as_the_record
     lean.write_changes(&mut || {
         let mut changes = crate::ChangeSet::default();
         changes.create(new_task(1));
-        changes.change_settings(settings.clone(), next_after(&settings, 8));
+        changes.change_settings(&settings, &next_after(&settings, 8));
         Ok(changes)
     })
     .unwrap();
@@ -167,7 +167,7 @@ fn a_change_set_whose_settings_changed_since_or_whose_new_task_is_there_writes_n
     store
         .write_changes(&mut || {
             let mut changes = crate::ChangeSet::default();
-            changes.change_settings(settings.clone(), next_after(&settings, 20));
+            changes.change_settings(&settings, &next_after(&settings, 20));
             Ok(changes)
         })
         .unwrap();
@@ -176,7 +176,7 @@ fn a_change_set_whose_settings_changed_since_or_whose_new_task_is_there_writes_n
         .write_changes(&mut || {
             let mut changes = crate::ChangeSet::default();
             changes.create(new_task(1));
-            changes.change_settings(settings.clone(), next_after(&settings, 8));
+            changes.change_settings(&settings, &next_after(&settings, 8));
             Ok(changes)
         })
         .unwrap_err();

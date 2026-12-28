@@ -706,7 +706,10 @@ pub fn close_sprint(
                 SprintDestination::New => {
                     let taken = taken_names(&vocab, record, &archived);
                     let fresh = checked_name(&vocab, new_sprint, || taken, when, seed.as_deref())?;
-                    let new = Sprint::planned(fresh.clone());
+                    let mut new = Sprint::planned(fresh.clone());
+                    if at + 1 < sprints.len() {
+                        new.set_manual_order(atm_common::ManualOrder::after(&sprints, at));
+                    }
                     created = Some(new.clone());
                     sprints.insert(at + 1, new);
                     target = Some(fresh);

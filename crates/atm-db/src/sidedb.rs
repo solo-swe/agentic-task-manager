@@ -507,10 +507,7 @@ fn settle_keys(db: &impl Database) -> Result<()> {
                 changes.update(held.clone(), after.clone());
             }
         }
-        changes.change_settings(
-            before.with_tasks(Vec::new()),
-            settled.with_tasks(Vec::new()),
-        );
+        changes.change_settings(&before, &settled);
         in_one_batch(db, |db| updates::write(db, &changes))?;
     }
     Ok(())

@@ -57,7 +57,14 @@
           "meta": {
             "sprints": [
               { "id": "A" },
-              { "id": "B", "state": "planned", "goal": "The middle", "release": "1.0", "due": "2026-06-01" },
+              {
+                "id": "B",
+                "state": "planned",
+                "goal": "The middle",
+                "release": "1.0",
+                "due": "2026-06-01",
+                "manual_order": 0.5
+              },
               { "id": "C" }
             ],
             "releases": [{ "id": "1.0" }]

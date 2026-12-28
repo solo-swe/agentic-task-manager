@@ -49,7 +49,7 @@ fn numbered(next: u64, tasks: &[Task]) -> ProjectRecord {
 fn applied_to_the_record_it_adds_the_new_tasks_after_the_others_and_replaces_the_settings() {
     let mut changes = ChangeSet::default();
     changes.create(task("T-3", "todo"));
-    changes.change_settings(numbered(3, &[]), numbered(4, &[]));
+    changes.change_settings(&numbered(3, &[]), &numbered(4, &[]));
     assert!(!changes.is_empty());
     let mut held = numbered(3, &[task("T-1", "todo")]);
     changes.apply_to(&mut held).unwrap();
@@ -62,14 +62,14 @@ fn applied_to_the_record_it_adds_the_new_tasks_after_the_others_and_replaces_the
 #[test]
 fn settings_that_dont_change_are_no_update_and_a_later_change_keeps_the_first_before() {
     let mut changes = ChangeSet::default();
-    changes.change_settings(numbered(3, &[]), numbered(3, &[]));
+    changes.change_settings(&numbered(3, &[]), &numbered(3, &[]));
     assert!(changes.is_empty());
-    changes.change_settings(numbered(3, &[]), numbered(4, &[]));
-    changes.change_settings(numbered(4, &[]), numbered(5, &[]));
-    let settings = changes.settings().unwrap();
+    changes.change_settings(&numbered(3, &[]), &numbered(4, &[]));
+    changes.change_settings(&numbered(4, &[]), &numbered(5, &[]));
+    let update = changes.settings().unwrap().project.as_ref().unwrap();
     assert_eq!(
-        (settings.before.next_number(), settings.after.next_number()),
-        (Some(3), Some(5))
+        (&update.before, &update.after),
+        (numbered(3, &[]).info(), numbered(5, &[]).info())
     );
 }
 
@@ -86,7 +86,7 @@ fn a_new_tasks_id_taken_or_settings_changed_since_refuse_the_whole_set() {
 
     let mut moved = ChangeSet::default();
     moved.create(task("T-3", "todo"));
-    moved.change_settings(numbered(3, &[]), numbered(4, &[]));
+    moved.change_settings(&numbered(3, &[]), &numbered(4, &[]));
     let held = numbered(4, &[task("T-1", "todo")]);
     let mut after = held.clone();
     let refused = moved.apply_to(&mut after).unwrap_err();

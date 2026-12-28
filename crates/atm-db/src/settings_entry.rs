@@ -3,13 +3,16 @@ use std::fmt::Display;
 use atm_common::{Error, ProjectRecord, Release, ReleaseId, Result, Sprint, SprintId};
 
 /// A record kept in a list beside the project's settings, in its order: a sprint or a release.
-pub trait SettingsEntry: Clone + serde::Serialize {
+pub trait SettingsEntry: Clone + PartialEq + serde::Serialize {
     type Id: Clone + PartialEq + Display;
 
     /// What the record is, as a message names it.
     const NAME: &'static str;
 
     fn entry_id(&self) -> &Self::Id;
+
+    /// Where among `held` a new `entry` goes.
+    fn place_for(held: &[Self], entry: &Self) -> usize;
 
     /// The records of its kind `record` keeps, in their order.
     fn held(record: &ProjectRecord) -> Vec<Self>;
@@ -24,6 +27,10 @@ impl SettingsEntry for Sprint {
 
     fn entry_id(&self) -> &SprintId {
         self.id()
+    }
+
+    fn place_for(held: &[Self], entry: &Self) -> usize {
+        atm_common::sprint::place_for(held, entry.manual_order())
     }
 
     fn held(record: &ProjectRecord) -> Vec<Self> {
@@ -41,6 +48,10 @@ impl SettingsEntry for Release {
 
     fn entry_id(&self) -> &ReleaseId {
         self.id()
+    }
+
+    fn place_for(held: &[Self], _entry: &Self) -> usize {
+        held.len()
     }
 
     fn held(record: &ProjectRecord) -> Vec<Self> {

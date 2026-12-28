@@ -24,7 +24,7 @@ impl<'a, D: Database> SidedbProjectDao<'a, D> {
         let mut after = held.clone();
         after.set_info(project.clone());
         let mut changes = ChangeSet::default();
-        changes.change_settings(held, after);
+        changes.change_settings(&held, &after);
         updates::write(self.db, &changes)?;
         lazy::stored_project(self.db)?
             .ok_or_else(|| Error::failed("the project's settings weren't kept"))

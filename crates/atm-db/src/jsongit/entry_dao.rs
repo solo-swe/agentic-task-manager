@@ -40,7 +40,7 @@ impl<'a, T: SettingsEntry> JsonGitEntryDao<'a, T> {
         let mut after = held.clone();
         T::put(&mut after, entries);
         let mut changes = ChangeSet::default();
-        changes.change_settings(held, after);
+        changes.change_settings(&held, &after);
         self.files.write_change_set(changes)
     }
 

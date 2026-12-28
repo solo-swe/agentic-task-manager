@@ -145,7 +145,7 @@ impl<T: SettingsEntry> MemoryEntryDao<T> {
             let mut after = held.clone();
             T::put(&mut after, entries);
             let mut changes = ChangeSet::default();
-            changes.change_settings(held, after);
+            changes.change_settings(&held, &after);
             let mut once = Some(changes);
             data.write_changes(&mut || {
                 once.take()
@@ -219,7 +219,7 @@ impl MemoryProjectDao {
             after.set_info(project.clone());
             if data.exists {
                 let mut changes = ChangeSet::default();
-                changes.change_settings(held, after);
+                changes.change_settings(&held, &after);
                 let mut once = Some(changes);
                 data.write_changes(&mut || {
                     once.take()

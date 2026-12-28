@@ -2,6 +2,10 @@ use atm_common::{Collection, Error, ProjectRecord, Result, Task, TaskId};
 
 use crate::working::ChangeData;
 
+mod settings;
+
+pub use settings::{EntryChange, ProjectUpdate, SettingsChanges};
+
 /// What a change does to a project's items, as the rule that made it says (ADR-021), in the order the store writes it.
 /// Each update carries the value it replaces: the store writes it only while the item still holds that value, and
 /// the update reverses from it.
@@ -11,7 +15,7 @@ pub struct ChangeSet {
     archived: Vec<TaskUpdate>,
     removals: Vec<TaskRemoval>,
     creations: Vec<Task>,
-    settings: Option<SettingsUpdate>,
+    settings: SettingsChanges,
     archive_settings: Option<SettingsUpdate>,
 }
 
@@ -123,8 +127,8 @@ fn replace(updates: &[TaskUpdate], record: &mut ProjectRecord) {
     }
 }
 
-/// The project's settings changed (the record without its tasks: its meta and vocabularies, the next task number):
-/// their value before, which the store checks they still hold, and after.
+/// The archive's own settings changed (the archive's record without its tasks): their value before, which the store
+/// checks they still hold, and after.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SettingsUpdate {
     pub before: ProjectRecord,
@@ -191,10 +195,7 @@ impl ChangeSet {
             }
         }
         if record_after.collection() == Collection::Tasks {
-            changes.change_settings(
-                record.with_tasks(Vec::new()),
-                record_after.with_tasks(Vec::new()),
-            );
+            changes.change_settings(record, record_after);
         }
         let no_archive = archive.with_tasks(Vec::new());
         let archive_now = archive_after.unwrap_or(&no_archive);
@@ -236,15 +237,10 @@ impl ChangeSet {
         self.creations.push(task);
     }
 
-    /// The settings `before` become `after` (each a record without its tasks); nothing when they are the same.
-    pub fn change_settings(&mut self, before: ProjectRecord, after: ProjectRecord) {
-        let before = self
-            .settings
-            .take()
-            .map_or(before, |earlier| earlier.before);
-        if before != after {
-            self.settings = Some(SettingsUpdate { before, after });
-        }
+    /// The settings of `before` become those of `after` (their tasks left aside), record by record: the project's own,
+    /// and each sprint and release; nothing when they are the same. A later change of one keeps its first before.
+    pub fn change_settings(&mut self, before: &ProjectRecord, after: &ProjectRecord) {
+        self.settings.then(SettingsChanges::of(before, after));
     }
 
     /// The archive's own settings `before` become `after` (each a record without its tasks), as
@@ -312,8 +308,8 @@ impl ChangeSet {
 
     /// The settings it changes, if it does.
     #[must_use]
-    pub fn settings(&self) -> Option<&SettingsUpdate> {
-        self.settings.as_ref()
+    pub fn settings(&self) -> Option<&SettingsChanges> {
+        (!self.settings.is_empty()).then_some(&self.settings)
     }
 
     /// Whether it changes nothing.
@@ -323,7 +319,7 @@ impl ChangeSet {
             && self.archived.is_empty()
             && self.removals.is_empty()
             && self.creations.is_empty()
-            && self.settings.is_none()
+            && self.settings.is_empty()
             && self.archive_settings.is_none()
     }
 
@@ -412,10 +408,11 @@ impl ChangeSet {
                 .filter(|t| t.collection() == collection)
                 .cloned()
                 .collect(),
-            settings: self
-                .settings
-                .clone()
-                .filter(|s| s.before.collection() == collection),
+            settings: if collection == Collection::Tasks {
+                self.settings.clone()
+            } else {
+                SettingsChanges::default()
+            },
             archive_settings: None,
         }
     }
@@ -435,15 +432,7 @@ impl ChangeSet {
                 )));
             }
         }
-        if let Some(settings) = &self.settings
-            && record.with_tasks(Vec::new()) != settings.before
-        {
-            return Err(settings_changed());
-        }
-        if let Some(settings) = &self.settings {
-            let tasks = std::mem::take(record.tasks_mut());
-            *record = settings.after.with_tasks(tasks);
-        }
+        self.settings.apply_to(record)?;
         record.tasks_mut().extend(self.creations.iter().cloned());
         replace(&self.updates, record);
         Ok(())

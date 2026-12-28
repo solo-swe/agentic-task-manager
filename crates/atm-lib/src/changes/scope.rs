@@ -215,10 +215,7 @@ impl TaskScope {
             }
         }
         if after.collection() == atm_common::Collection::Tasks {
-            changes.change_settings(
-                self.record.with_tasks(Vec::new()),
-                after.with_tasks(Vec::new()),
-            );
+            changes.change_settings(&self.record, after);
         }
         changes
     }

@@ -78,7 +78,7 @@ impl<'a, D: Database, T: StoredEntry> SidedbEntryDao<'a, D, T> {
         let mut after = held.clone();
         T::put(&mut after, entries);
         let mut changes = ChangeSet::default();
-        changes.change_settings(held, after);
+        changes.change_settings(&held, &after);
         updates::write(self.db, &changes)
     }
 

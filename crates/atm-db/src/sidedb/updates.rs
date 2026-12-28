@@ -7,7 +7,7 @@ use sidedb::{Database, Items, Query};
 use super::record::{ProjectItems, RecordContext, decode_item, link_lines};
 use super::{failed, schema, write_lines};
 use crate::change_set::{
-    ChangeSet, SettingsUpdate, TaskRemoval, TaskUpdate, changed_since, gone_since, settings_changed,
+    ChangeSet, SettingsChanges, TaskRemoval, TaskUpdate, changed_since, gone_since,
 };
 
 pub(super) fn write(db: &impl Database, changes: &ChangeSet) -> Result<()> {
@@ -31,7 +31,7 @@ pub(super) fn write(db: &impl Database, changes: &ChangeSet) -> Result<()> {
                 .collect(),
             settings: changes
                 .settings()
-                .filter(|s| s.before.collection() == collection),
+                .filter(|_| collection == Collection::Tasks),
         };
         if !asked.updates.is_empty()
             || !asked.removals.is_empty()
@@ -51,7 +51,7 @@ struct CollectionChanges<'a> {
     updates: Vec<&'a TaskUpdate>,
     removals: Vec<&'a TaskRemoval>,
     creations: Vec<&'a Task>,
-    settings: Option<&'a SettingsUpdate>,
+    settings: Option<&'a SettingsChanges>,
 }
 
 struct Part {
@@ -86,8 +86,10 @@ fn read_part(
         .chain(asked.creations.iter().filter_map(|t| t.id()))
         .map(atm_common::TaskId::as_str)
         .collect();
+    let held_settings =
+        super::lazy::settings_of(&items, &tasks_settings, collection, items.record());
     let named = match asked.settings {
-        Some(settings) if derived_fields_move(settings)? => {
+        Some(settings) if derived_fields_move(&held_settings, settings)? => {
             items_of(db, &Query::kind(schema::TASK))?
         }
         _ => super::lazy::stored_tasks_with_ids(db, &ids)?,
@@ -108,10 +110,7 @@ fn read_part(
         }
     }
     if let Some(settings) = asked.settings {
-        if stored.with_tasks(Vec::new()) != settings.before {
-            return Err(settings_changed());
-        }
-        after = settings.after.with_tasks(after.tasks().to_vec());
+        settings.apply_to(&mut after)?;
     }
     for update in updates {
         let before = as_stored(&update.before);
@@ -149,9 +148,11 @@ fn read_part(
     })
 }
 
-fn derived_fields_move(settings: &SettingsUpdate) -> Result<bool> {
-    let before = Vocabulary::of_record(&settings.before)?;
-    let after = Vocabulary::of_record(&settings.after)?;
+fn derived_fields_move(held: &ProjectRecord, settings: &SettingsChanges) -> Result<bool> {
+    let mut changed = held.with_tasks(Vec::new());
+    settings.apply_to(&mut changed)?;
+    let before = Vocabulary::of_record(held)?;
+    let after = Vocabulary::of_record(&changed)?;
     let ranks = |v: &Vocabulary| {
         let order: Vec<_> = v.priorities.iter().map(|p| p.id.clone()).collect();
         (order, v.default_priority.clone())

@@ -40,7 +40,7 @@ impl<'a> JsonGitProjectDao<'a> {
         after.set_info(project.clone());
         if exists {
             let mut changes = ChangeSet::default();
-            changes.change_settings(held, after);
+            changes.change_settings(&held, &after);
             self.files.write_change_set(changes)?;
         } else {
             self.files.create(&after)?;
