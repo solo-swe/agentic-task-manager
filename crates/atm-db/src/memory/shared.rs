@@ -171,10 +171,6 @@ impl Store for MemoryStoreOpening {
         Ok(self.shared.listeners.add(on_change))
     }
 
-    fn task_page(&self, query: &crate::TaskPageQuery) -> Option<Result<crate::TaskIdPage>> {
-        self.snapshot.task_page(query)
-    }
-
     fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
         Ok(held_tasks::with_ids(self.snapshot.record.tasks(), ids))
     }

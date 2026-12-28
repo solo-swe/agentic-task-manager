@@ -228,28 +228,28 @@ impl<'a> CollectionData<'a> {
         let found = self.store().search(text)?;
         drop(searching);
         let _own = atm_common::timings::phase("search: the collection's own kept");
-        let paged = self.task_page(&TaskPageQuery {
-            only: Some(found.clone()),
-            ..TaskPageQuery::of(self.collection())
-        });
-        let own: HashSet<TaskId> = match paged {
-            Some(page) => page?.ids.into_iter().collect(),
-            None => self
-                .tasks_with_ids(&found)?
-                .into_iter()
-                .filter_map(|task| task.id().cloned())
-                .collect(),
-        };
+        let own: HashSet<TaskId> = self
+            .tasks_with_ids(&found)?
+            .into_iter()
+            .filter_map(|task| task.id().cloned())
+            .collect();
         Ok(found.into_iter().filter(|id| own.contains(id)).collect())
     }
 
-    /// A page of the collection's task IDs, where the store pages them.
-    #[must_use]
-    pub fn task_page(&self, query: &TaskPageQuery) -> Option<Result<TaskIdPage>> {
-        self.store().task_page(&TaskPageQuery {
-            collection: self.collection(),
-            ..query.clone()
-        })
+    /// A page of the collection's task IDs from its task DAO's lists and counts: none when the store can't answer it
+    /// exactly ([`atm_db::task_page`]).
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn task_page(&self, query: &TaskPageQuery) -> Result<Option<TaskIdPage>> {
+        atm_db::task_page(
+            &self.view.task_dao()?,
+            &self.vocabulary()?,
+            &TaskPageQuery {
+                collection: self.collection(),
+                ..query.clone()
+            },
+        )
     }
 
     /// The clashes on the collection's tasks.

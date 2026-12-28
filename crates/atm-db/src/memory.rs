@@ -43,10 +43,6 @@ struct DerivedData {
     config_problems: Vec<String>,
     history:
         Option<std::collections::HashMap<TaskId, Vec<atm_common::revision_history::TaskRevision>>>,
-    page: Option<(
-        crate::TaskIdPage,
-        std::sync::Arc<std::sync::Mutex<Vec<crate::TaskPageQuery>>>,
-    )>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -178,18 +174,6 @@ impl MemoryStore {
         history: impl IntoIterator<Item = (TaskId, Vec<atm_common::revision_history::TaskRevision>)>,
     ) -> Self {
         self.derived.history = Some(history.into_iter().collect());
-        self
-    }
-
-    /// The same store, answering every page asked of it with `answer`, as one with an index would (ATM-1252), each
-    /// query it is asked kept in `asked`.
-    #[must_use]
-    pub fn with_page(
-        mut self,
-        answer: crate::TaskIdPage,
-        asked: std::sync::Arc<std::sync::Mutex<Vec<crate::TaskPageQuery>>>,
-    ) -> Self {
-        self.derived.page = Some((answer, asked));
         self
     }
 
@@ -403,15 +387,6 @@ impl MemoryStore {
         changes: &mut dyn FnMut() -> Result<crate::ChangeSet>,
     ) -> Result<()> {
         self.apply(&mut |work: &mut ChangeData| changes()?.apply_to_data(work))
-    }
-
-    fn task_page(&self, query: &crate::TaskPageQuery) -> Option<Result<crate::TaskIdPage>> {
-        let (answer, asked) = self.derived.page.as_ref()?;
-        asked
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(query.clone());
-        Some(Ok(answer.clone()))
     }
 
     fn sync_status(&self) -> Option<Result<atm_common::sync_status::SyncStatus>> {

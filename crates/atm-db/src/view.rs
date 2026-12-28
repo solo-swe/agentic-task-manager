@@ -4,7 +4,7 @@ use atm_common::{
 };
 
 use crate::interface::{Dao, Store};
-use crate::record_query::{Change, ChangeBatch, Field, FieldCounts, FieldValue, Page, Query};
+use crate::record_query::{Change, ChangeBatch, Field, FieldCounts, Page, Query};
 use crate::task_store::TaskStore;
 
 #[derive(Clone, Copy)]
@@ -115,10 +115,7 @@ impl<D: Dao<Task, Id = TaskId>> Dao<Task> for CollectionTaskDao<D> {
 
 impl<D> CollectionTaskDao<D> {
     fn in_collection(&self, query: &Query) -> Query {
-        query.clone().eq(
-            Field::named("collection"),
-            FieldValue::Text(self.collection.name().to_owned()),
-        )
+        crate::page_query::of_collection(query.clone(), self.collection)
     }
 }
 

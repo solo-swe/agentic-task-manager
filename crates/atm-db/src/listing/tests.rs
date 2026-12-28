@@ -82,6 +82,26 @@ fn each_condition_keeps_the_records_it_passes() {
 }
 
 #[test]
+fn one_of_or_empty_keeps_a_value_given_or_nothing_held() {
+    let priority = Field::named("priority");
+    let labels = Field::named("labels");
+    assert_eq!(
+        ids(&Query::new().one_of_or_empty(priority, vec![text("P2")])),
+        ["T-1", "T-3"]
+    );
+    assert_eq!(
+        ids(&Query::new().one_of_or_empty(labels, vec![text("api")])),
+        ["T-1", "T-2", "I-1", "T-3"],
+        "T-2 and I-1 hold none, T-3 an empty list"
+    );
+    assert_eq!(
+        ids(&Query::new().one_of_or_empty(priority, Vec::new())),
+        ["T-3"],
+        "no values: those holding nothing"
+    );
+}
+
+#[test]
 fn a_count_by_a_field_counts_each_value_and_each_element_of_a_list() {
     let priority = Field::named("priority");
     let by_priority = count_of(&held(), task_value, &Query::new(), Some(priority));

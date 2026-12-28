@@ -775,7 +775,7 @@ fn store_page(
         page: without_phases(filters.page, migrated),
         ..atm_db::TaskPageQuery::of(project.collection())
     };
-    data.task_page(&query).transpose()
+    data.task_page(&query)
 }
 
 fn without_phases(page: TaskPage, migrated: bool) -> TaskPage {

@@ -12,7 +12,6 @@ use atm_common::{
 };
 
 use crate::change_set::ChangeSet;
-use crate::page_query::{TaskIdPage, TaskPageQuery};
 use crate::record_query::{ChangeBatch, Field, FieldCounts, Page, Query};
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
@@ -178,16 +177,6 @@ pub trait Store {
     /// # Errors
     /// When the store can't be read.
     fn search(&self, text: &SearchText) -> Result<Vec<TaskId>>;
-
-    /// A page of its working tasks from its index (ATM-1252), when it keeps one that answers `query` as atm-lib would
-    /// in memory: the filters, the order and the cut. None when it keeps no such index, or when one of the query's
-    /// filters or its order is one it can't answer exactly; atm-lib then pages the tasks it lists.
-    ///
-    /// # Errors
-    /// When the store can't be read.
-    fn task_page(&self, _query: &TaskPageQuery) -> Option<Result<TaskIdPage>> {
-        None
-    }
 
     /// Its working tasks with these IDs, those it holds, in its order.
     ///

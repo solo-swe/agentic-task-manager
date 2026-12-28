@@ -72,7 +72,7 @@ pub use local_record::{LocalChange, LocalRecord};
 pub use machine_store::{FileMachineStore, MachineStore, MemoryMachineStore};
 pub use memory::{MemoryLocalRecord, MemoryStore, SharedMemoryStore};
 pub use open::project_config;
-pub use page_query::{ElementFilter, SprintFilter, TaskIdPage, TaskPageQuery};
+pub use page_query::{ElementFilter, SprintFilter, TaskIdPage, TaskPageQuery, task_page};
 pub use record_query::{
     Change, ChangeBatch, Condition, Direction, Field, FieldCounts, FieldTest, FieldValue, KIND,
     OrderKey, PLACE, Page, Query, READY, READY_UNSURE,

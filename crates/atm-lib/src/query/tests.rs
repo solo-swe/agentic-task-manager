@@ -769,119 +769,147 @@ fn none_keeps_the_tasks_without_a_label_or_component_and_a_page_counts_its_kinds
     assert_eq!((page.kinds.todo.get(), page.kinds.done.get()), (1, 2));
 }
 
-#[test]
-fn a_store_with_an_index_answers_the_page_from_the_filters() {
-    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut kinds = atm_common::KindCounts::default();
-    kinds.add_count(Kind::Done, 4);
-    let answer = atm_db::TaskIdPage {
-        ids: vec![tid("T-2")],
-        total: ListCount::new(7),
-        kinds,
-        without_kind: ListCount::new(3),
-    };
-    let store = MemoryStore::new(
-        vec![
-            task(json!({"id": "T-1", "status": "todo", "sprint": "Alpha"})),
-            task(json!({"id": "T-2", "status": "done", "labels": ["ui"]})),
-        ],
-        Vec::new(),
-        &serde_json::from_value(json!({"sprints": [{"id": "Alpha"}]})).unwrap(),
+fn paged_tasks() -> Project {
+    project_with(
+        json!({"sprints": [{"id": "Alpha", "state": "active"}, {"id": "Beta"}]}),
+        json!([
+            {"id": "T-1", "number": 1, "status": "todo", "sprint": "Alpha", "priority": "P1",
+                "labels": ["ui"], "created_at": "2026-12-01T00:00:00Z"},
+            {"id": "T-2", "number": 2, "status": "done", "labels": ["ui", "api"],
+                "created_at": "2026-12-03T00:00:00Z", "completed_at": "2026-12-04T00:00:00Z"},
+            {"id": "T-3", "number": 3, "status": "todo", "dependencies": ["T-1"], "priority": "P0",
+                "sprint": "Beta"},
+            {"id": "T-4", "number": 4, "status": "in_progress", "sprint": "Alpha",
+                "started_at": "2026-12-02T00:00:00Z", "components": ["app"]},
+            {"id": "T-5", "number": 5, "status": "todo", "dependencies": ["T-2"], "priority": "P3"},
+            {"id": "T-6", "number": 6, "status": "blocked", "labels": []}
+        ]),
+        json!([]),
     )
-    .unwrap()
-    .with_page(answer, std::sync::Arc::clone(&asked));
-    let p = in_memory(store);
-    let page = task_page(
-        &p,
-        &filters(|f| {
-            f.label = vec!["ui".into(), NO_VALUE.into()];
+}
+
+#[test]
+fn the_stores_page_is_the_one_atm_lib_makes_in_memory() {
+    use atm_common::task_page::{PageSize, TaskOrder};
+    let p = paged_tasks();
+    let ready = ready_ids(&p).unwrap();
+    let plan = crate::sprints::planned_task_sprints(&p).unwrap();
+    let ordered = |order| filters(|f| f.page.order = Some(order));
+    let mut cases = vec![
+        Filters::default(),
+        filters(|f| f.label = vec!["ui".into(), NO_VALUE.into()]),
+        filters(|f| f.label = vec![NO_VALUE.into()]),
+        filters(|f| f.component = vec!["app".into()]),
+        filters(|f| {
             f.sprint = vec!["ALPHA".into()];
             f.backlog = true;
-            f.priority = vec!["P1".into()];
-            f.ready = true;
-            f.only = vec![tid("T-2")];
-            f.page.order = Some(atm_common::task_page::TaskOrder::Priority);
         }),
+        filters(|f| f.sprint = vec!["Beta".into()]),
+        filters(|f| f.backlog = true),
+        filters(|f| f.priority = vec!["P1".into(), "P2".into()]),
+        filters(|f| f.status = vec!["todo".into()]),
+        filters(|f| f.ready = true),
+        filters(|f| f.blocked = true),
+        filters(|f| f.only = vec![tid("T-2"), tid("T-5")]),
+        filters(|f| {
+            f.page.order = Some(TaskOrder::Key);
+            f.page.start = ListCount::new(2);
+            f.page.size = Some(PageSize::new(2).unwrap());
+        }),
+    ];
+    cases.extend(
+        [
+            TaskOrder::Key,
+            TaskOrder::Priority,
+            TaskOrder::ReadyFirst,
+            TaskOrder::RecentlyStarted,
+            TaskOrder::RecentlyCompleted,
+            TaskOrder::RecentlyUpdated,
+            TaskOrder::RecentlyCreated,
+        ]
+        .map(ordered),
+    );
+    for case in cases {
+        let page = store_page(&p, &case, None)
+            .unwrap()
+            .unwrap_or_else(|| panic!("the store answers {case:?}"));
+        let (kept, total, kinds) = kept_page(&p, &case, &[], &ready, &plan).unwrap();
+        let kept: Vec<TaskId> = kept.iter().filter_map(|t| t.id().cloned()).collect();
+        assert_eq!(
+            (
+                page.ids,
+                page.total,
+                crate::tally::KindCounts::of_store(&page.kinds, page.without_kind)
+            ),
+            (kept, total, kinds),
+            "{case:?}"
+        );
+    }
+}
+
+#[test]
+fn a_page_the_store_cant_answer_exactly_is_made_in_memory() {
+    use atm_common::task_page::TaskOrder;
+    let p = paged_tasks();
+    for in_memory_only in [
+        filters(|f| f.stage = vec!["merged".into()]),
+        filters(|f| f.archived = true),
+        filters(|f| f.with_user = true),
+        filters(|f| f.page.order = Some(TaskOrder::Phase)),
+    ] {
+        assert_eq!(
+            store_page(&p, &in_memory_only, None).unwrap(),
+            None,
+            "{in_memory_only:?}"
+        );
+    }
+    let unnumbered = project(json!([{"id": "T-1", "status": "todo"}]));
+    assert_eq!(
+        store_page(
+            &unnumbered,
+            &filters(|f| f.page.order = Some(TaskOrder::Key)),
+            None
+        )
+        .unwrap(),
+        None,
+        "a task without a number, ordered"
+    );
+    let elsewhere = project(json!([
+        {"id": "T-1", "number": 1, "status": "todo", "dependencies": ["abcd9999:01a00000-0000-7000-8000-000000000009"]}
+    ]));
+    assert_eq!(
+        store_page(&elsewhere, &filters(|f| f.ready = true), None).unwrap(),
+        None,
+        "readiness another project's task decides"
+    );
+}
+
+#[test]
+fn the_inboxs_pages_are_the_stores_and_a_project_without_sprints_reads_its_tasks_whole() {
+    let store = MemoryStore::new(
+        vec![
+            task(json!({"id": "T-1", "status": "created", "collection": "inbox"})),
+            task(json!({"id": "T-2", "status": "todo"})),
+        ],
+        Vec::new(),
+        &serde_json::Map::new(),
     )
     .unwrap();
+    let p = in_memory(store);
+    assert!(
+        lazy_page(&p, &Filters::default()).unwrap().is_none(),
+        "no sprints of its own: read whole"
+    );
+    let inbox = p.on_collection(Collection::Inbox).unwrap();
+    let page = lazy_page(&inbox, &Filters::default())
+        .unwrap()
+        .expect("the store's page of the inbox");
     let shown: Vec<&str> = page
         .tasks
         .iter()
         .map(|v| v.id().unwrap().as_str())
         .collect();
-    assert_eq!(shown, ["T-2"]);
-    assert_eq!(page.total.get(), 7);
-    assert_eq!((page.kinds.todo.get(), page.kinds.done.get()), (3, 4));
-    let query = asked.lock().unwrap().pop().expect("the store asked");
-    assert_eq!(
-        query.labels,
-        atm_db::ElementFilter {
-            values: vec![Label::parse("ui").unwrap()],
-            none: true
-        }
-    );
-    assert_eq!(
-        query.sprints,
-        Some(atm_db::SprintFilter {
-            sprints: vec![SprintId::parse("Alpha").unwrap()],
-            backlog: true
-        })
-    );
-    assert_eq!(
-        query.priorities,
-        [atm_common::PriorityId::parse("P1").unwrap()]
-    );
-    assert!(query.ready && !query.blocked);
-    assert_eq!(query.only, Some(vec![tid("T-2")]));
-    assert_eq!(
-        query.page.order,
-        Some(atm_common::task_page::TaskOrder::Priority)
-    );
-    for only_here in [
-        filters(|f| f.stage = vec!["merged".into()]),
-        filters(|f| f.archived = true),
-        filters(|f| f.with_user = true),
-    ] {
-        task_page(&p, &only_here).unwrap();
-    }
-    assert!(asked.lock().unwrap().is_empty());
-}
-
-#[test]
-fn the_inboxs_pages_are_the_stores_whatever_the_sprints_and_a_project_without_sprints_reads_its_tasks_whole()
- {
-    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let store = MemoryStore::new(
-        vec![task(
-            json!({"id": "T-1", "status": "created", "collection": "inbox"}),
-        )],
-        Vec::new(),
-        &serde_json::Map::new(),
-    )
-    .unwrap()
-    .with_page(
-        atm_db::TaskIdPage {
-            ids: vec![tid("T-1")],
-            total: ListCount::new(1),
-            kinds: atm_common::KindCounts::default(),
-            without_kind: ListCount::new(0),
-        },
-        std::sync::Arc::clone(&asked),
-    );
-    let p = in_memory(store);
-    task_page(&p, &Filters::default()).unwrap();
-    assert!(
-        asked.lock().unwrap().is_empty(),
-        "no sprints of its own: read whole"
-    );
-    let inbox = p.on_collection(Collection::Inbox).unwrap();
-    task_page(&inbox, &Filters::default()).unwrap();
-    let query = asked
-        .lock()
-        .unwrap()
-        .pop()
-        .expect("the store asked for the inbox's page");
-    assert_eq!(query.collection, Collection::Inbox);
+    assert_eq!(shown, ["T-1"]);
 }
 
 #[test]
@@ -913,17 +941,13 @@ fn a_pages_views_from_its_tasks_alone_are_the_whole_lists() {
         Vec::new(),
         &serde_json::from_value(meta).unwrap(),
     )
-    .unwrap()
-    .with_page(
-        atm_db::TaskIdPage {
-            ids: (1..=6).map(|n| tid(&format!("T-{n}"))).collect(),
-            total: ListCount::new(6),
-            kinds: atm_common::KindCounts::default(),
-            without_kind: ListCount::new(0),
-        },
-        std::sync::Arc::default(),
-    );
-    assert_eq!(views(&in_memory(lazy)), whole);
+    .unwrap();
+    let unordered = filters(|_| {});
+    let lazy = in_memory(lazy);
+    let from_store = lazy_page(&lazy, &unordered)
+        .unwrap()
+        .expect("the store's page");
+    assert_eq!(serde_json::to_value(from_store.tasks).unwrap(), whole);
     let of = |key: &str, field: &str| {
         whole
             .as_array()

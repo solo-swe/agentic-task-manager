@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use atm_common::task_page::TaskOrder;
-use sidedb::{Change, CountQuery, Order};
+use sidedb::{Change, CountQuery, Order, SortKey};
 
 use super::*;
 
@@ -101,6 +101,23 @@ fn each_order_sidedb_answers_is_atms_own() {
         );
     }
     assert_eq!(schema::order_keys(TaskOrder::Phase), None, "atm-lib's");
+}
+
+#[test]
+fn each_order_a_page_is_listed_by_is_one_sidedb_indexes() {
+    use crate::record_query::Direction;
+    for order in schema::PAGE_ORDERS {
+        let paged: Vec<SortKey> = crate::page_query::order_keys(order)
+            .unwrap()
+            .into_iter()
+            .map(|key| match key.direction {
+                Direction::Ascending => SortKey::ascending(key.field.name()),
+                Direction::Descending => SortKey::descending(key.field.name()),
+            })
+            .collect();
+        assert_eq!(Some(paged), schema::order_keys(order), "{order:?}");
+    }
+    assert_eq!(crate::page_query::order_keys(TaskOrder::Phase), None);
 }
 
 #[test]
@@ -261,10 +278,7 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
     };
     let (numbered_3, numbered_none, numbered_huge) =
         (numbered(3), numbered(99), numbered(u64::MAX));
-    let page = store
-        .task_page(&query(Some(TaskOrder::Key), 0, Some(2)))
-        .unwrap()
-        .unwrap();
+    let page = page_of(&store, &query(Some(TaskOrder::Key), 0, Some(2))).unwrap();
     assert_eq!(named_1, [5, 7]);
     assert_eq!(named_4, [3]);
     assert_eq!(named_2, [6], "made from it");
@@ -291,6 +305,11 @@ fn the_lazy_reads_are_the_snapshots_without_reading_it() {
 use crate::page_query::{ElementFilter, SprintFilter, TaskIdPage, TaskPageQuery};
 use atm_common::task_page::{ListCount, PageSize, TaskPage};
 
+fn page_of(store: &SidedbStore<InMemoryRepository>, q: &TaskPageQuery) -> Option<TaskIdPage> {
+    crate::page_query::task_page(&store.task_dao().unwrap(), store.vocabulary().unwrap(), q)
+        .unwrap()
+}
+
 fn query(order: Option<TaskOrder>, start: u32, size: Option<u32>) -> TaskPageQuery {
     TaskPageQuery {
         page: TaskPage {
@@ -306,7 +325,7 @@ fn answered(
     store: &SidedbStore<InMemoryRepository>,
     q: &TaskPageQuery,
 ) -> Option<(Vec<u64>, u32, [usize; 3], u32)> {
-    let page: TaskIdPage = store.task_page(q)?.unwrap();
+    let page: TaskIdPage = page_of(store, q)?;
     let numbers = page
         .ids
         .iter()

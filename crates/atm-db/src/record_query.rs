@@ -17,6 +17,16 @@ pub const READY_UNSURE: Field = Field::named("ready_unsure");
 /// The kind of a task's status (`todo`, `active`, …), from the project's statuses: none for a status it doesn't have.
 pub const KIND: Field = Field::named("status_kind");
 
+/// Whether a task is blocked: its status is of the blocked kind, or it is to do and waits on a task the store holds.
+pub const BLOCKED: Field = Field::named("blocked");
+
+/// A task's priority's place among the project's priorities, the default's for none: what a priority filter and order
+/// read.
+pub const RANK: Field = Field::named("rank");
+
+/// A task's number, its key's.
+pub const NUMBER: Field = Field::named("number");
+
 /// How many records a query matches, and, counted by a field, how many hold each of its values.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FieldCounts {
@@ -94,6 +104,8 @@ pub enum FieldTest {
     Equals(FieldValue),
     OneOf(Vec<FieldValue>),
     Empty,
+    /// One of the values, or nothing in the field ([`FieldTest::Empty`]'s): a task in these sprints or in none.
+    OneOfOrEmpty(Vec<FieldValue>),
 }
 
 /// One condition of a query: `field` passes `test`.
@@ -190,6 +202,12 @@ impl Query {
         self.with(field, FieldTest::Empty)
     }
 
+    /// Only records whose `field` is one of `values`, or holds nothing.
+    #[must_use]
+    pub fn one_of_or_empty(self, field: Field, values: Vec<FieldValue>) -> Self {
+        self.with(field, FieldTest::OneOfOrEmpty(values))
+    }
+
     /// Ordered by `field` too, running `direction`, after the keys given before.
     #[must_use]
     pub fn order_by(mut self, field: Field, direction: Direction) -> Self {
@@ -226,7 +244,7 @@ impl Query {
         }
         tests.all(|test| match test {
             FieldTest::Equals(value) => *value == named,
-            FieldTest::OneOf(values) => values.contains(&named),
+            FieldTest::OneOf(values) | FieldTest::OneOfOrEmpty(values) => values.contains(&named),
             FieldTest::Empty => false,
         })
     }

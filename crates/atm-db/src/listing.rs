@@ -6,8 +6,8 @@ use atm_common::{Kind, Project, Task, TaskId, TaskReference, Vocabulary};
 use serde_json::Value;
 
 use crate::record_query::{
-    Condition, Direction, Field, FieldCounts, FieldTest, FieldValue, KIND, OrderKey, Page, Query,
-    READY, READY_UNSURE,
+    BLOCKED, Condition, Direction, Field, FieldCounts, FieldTest, FieldValue, KIND, OrderKey, Page,
+    Query, RANK, READY, READY_UNSURE,
 };
 
 pub fn task_value(task: &Task) -> Value {
@@ -51,6 +51,21 @@ impl<'a> HeldTasks<'a> {
                 })
     }
 
+    fn blocked(&self, task: &Task) -> bool {
+        match task.kind(self.vocabulary) {
+            Some(Kind::Blocked) => true,
+            Some(Kind::Todo) => task
+                .dependencies()
+                .filter_map(TaskReference::task)
+                .any(|id| {
+                    self.kinds
+                        .get(id)
+                        .is_some_and(|kind| *kind != Some(Kind::Done))
+                }),
+            _ => false,
+        }
+    }
+
     fn ready_unsure(&self, task: &Task) -> bool {
         task.kind(self.vocabulary) == Some(Kind::Todo)
             && task.dependencies().any(|dependency| match dependency {
@@ -71,6 +86,11 @@ impl<'a> HeldTasks<'a> {
             fields.insert(
                 READY_UNSURE.name().to_owned(),
                 Value::Bool(self.ready_unsure(task)),
+            );
+            fields.insert(BLOCKED.name().to_owned(), Value::Bool(self.blocked(task)));
+            fields.insert(
+                RANK.name().to_owned(),
+                Value::from(task.priority_rank(self.vocabulary)),
             );
             if let Some(kind) = task.kind(self.vocabulary) {
                 fields.insert(
@@ -190,11 +210,18 @@ fn passes(stored: &Value, condition: &Condition) -> bool {
     match &condition.test {
         FieldTest::Equals(value) => field.is_some_and(|f| equals(f, value)),
         FieldTest::OneOf(values) => field.is_some_and(|f| values.iter().any(|v| equals(f, v))),
-        FieldTest::Empty => match field {
-            None => true,
-            Some(Value::Array(elements)) => elements.is_empty(),
-            Some(_) => false,
-        },
+        FieldTest::Empty => holds_nothing(field),
+        FieldTest::OneOfOrEmpty(values) => {
+            holds_nothing(field) || field.is_some_and(|f| values.iter().any(|v| equals(f, v)))
+        }
+    }
+}
+
+fn holds_nothing(field: Option<&Value>) -> bool {
+    match field {
+        None => true,
+        Some(Value::Array(elements)) => elements.is_empty(),
+        Some(_) => false,
     }
 }
 

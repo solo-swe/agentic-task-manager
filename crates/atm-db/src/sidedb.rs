@@ -644,23 +644,6 @@ impl<R: Repository> Store for SidedbStore<R> {
         self.searched_ids(text)
     }
 
-    fn task_page(
-        &self,
-        query: &crate::page_query::TaskPageQuery,
-    ) -> Option<Result<crate::page_query::TaskIdPage>> {
-        let db = self.db()?;
-        let vocabulary = self.settings().and_then(|record| {
-            Vocabulary::of_record(&crate::working::collection_record(
-                &record,
-                query.collection,
-            ))
-        });
-        match vocabulary {
-            Ok(vocabulary) => page::task_page(db, &vocabulary, query),
-            Err(e) => Some(Err(e)),
-        }
-    }
-
     fn read_tasks(&self, ids: &[atm_common::TaskId]) -> Result<Vec<Task>> {
         lazy::read_tasks(self.data()?, ids)
     }

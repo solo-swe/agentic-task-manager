@@ -56,6 +56,9 @@ pub(super) fn with_conditions(mut asked: sidedb::Query, query: &Query) -> sidedb
             FieldTest::Equals(value) => asked.eq(field, scalar(value)),
             FieldTest::OneOf(values) => asked.is_in(field, values.iter().map(scalar)),
             FieldTest::Empty => asked.empty(field),
+            FieldTest::OneOfOrEmpty(values) => {
+                asked.is_in(field, values.iter().map(scalar).chain([Scalar::Null]))
+            }
         };
     }
     asked
