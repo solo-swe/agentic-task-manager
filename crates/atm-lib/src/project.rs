@@ -473,6 +473,37 @@ impl Project {
         })
     }
 
+    /// A decision on the record `read` gives (the collection's settings, with the tasks it names): `rule` decides on a
+    /// copy of it, and what differs is written ([`crate::changes::record_writes`]); read and decided again when another
+    /// write came between.
+    ///
+    /// # Errors
+    /// What `read` or `rule` refuse; as [`Self::write_records`].
+    pub(crate) fn decide_on<T>(
+        &mut self,
+        mut read: impl FnMut(&Self) -> Result<atm_common::ProjectRecord>,
+        mut rule: impl FnMut(&mut atm_common::ProjectRecord) -> Result<T>,
+    ) -> Result<T> {
+        crate::changes::retried(|| {
+            let held = read(self)?;
+            let mut decided = held.clone();
+            let out = rule(&mut decided)?;
+            let writes = crate::changes::record_writes(&held, &decided, self.collection)?;
+            self.write_decision(crate::changes::Decision::writing(out, writes))
+        })
+    }
+
+    /// The collection's settings, its sprints and releases, and `tasks`: what a decision on them reads.
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub(crate) fn settings_with(
+        &self,
+        tasks: Vec<atm_common::Task>,
+    ) -> Result<atm_common::ProjectRecord> {
+        self.data().working_record(&self.settings()?, tasks)
+    }
+
     /// Change the project's settings: read, changed by `rule` (on a record that holds them alone, no tasks), and the
     /// fields `rule` changed written ([`Self::write_records`]); read and changed again when another write set one of them
     /// in between. Settings without an ID gain one with the write.

@@ -314,9 +314,9 @@ fn sprint_place(vocab: &Vocabulary, name: &SprintId) -> Result<usize> {
         })
 }
 
-fn store_sprints(work: &mut ChangeData, sprints: &[Sprint]) -> Result<()> {
-    work.record.set_sprints(sprints);
-    Vocabulary::of_record(&work.record)?;
+fn store_sprints(record: &mut ProjectRecord, sprints: &[Sprint]) -> Result<()> {
+    record.set_sprints(sprints);
+    Vocabulary::of_record(record)?;
     Ok(())
 }
 
@@ -389,36 +389,46 @@ pub fn add_sprint(
 ) -> Result<Sprint> {
     let now = project.now();
     let seed = project.var("ATM_SEED");
-    crate::changes::change_every_task(project, |work: &mut ChangeData| {
-        let vocab = sprints_vocabulary(&work.record)?;
-        let archived = work.archive()?.tasks().to_vec();
-        let sprint_name = checked_name(
-            &vocab,
-            name,
-            || taken_names(&vocab, &work.record, &archived),
-            now,
-            seed.as_deref(),
-        )?;
-        let mut sprint = Sprint::planned(sprint_name);
-        edit.clone().apply(&mut sprint, &vocab)?;
-        let mut sprints = vocab.sprints.clone();
-        let mut position = sprints.len();
-        if let Some(after) = after {
-            let Some(previous) = sprints.iter().position(|s| s.is_named(after.as_str())) else {
-                return Err(not_found(format!(
-                    "no sprint {} to add it after",
-                    quoted(after.as_str())
-                )));
-            };
-            position = previous + 1;
-            if position < sprints.len() {
-                sprint.set_manual_order(atm_common::ManualOrder::after(&sprints, previous));
-            }
+    let named = |p: &Project| -> Result<(Vec<Task>, Vec<Task>)> {
+        if name.is_some() {
+            return Ok((Vec::new(), Vec::new()));
         }
-        sprints.insert(position, sprint.clone());
-        store_sprints(work, &sprints)?;
-        Ok(sprint)
-    })
+        let data = p.data();
+        Ok((data.tasks(&atm_db::Query::new())?, data.archived_tasks()?))
+    };
+    let (working, archived) = named(project)?;
+    project.decide_on(
+        |p| p.settings_with(Vec::new()),
+        |settings| {
+            let vocab = sprints_vocabulary(settings)?;
+            let sprint_name = checked_name(
+                &vocab,
+                name,
+                || taken_names(&vocab, &settings.with_tasks(working.clone()), &archived),
+                now,
+                seed.as_deref(),
+            )?;
+            let mut sprint = Sprint::planned(sprint_name);
+            edit.clone().apply(&mut sprint, &vocab)?;
+            let mut sprints = vocab.sprints.clone();
+            let mut position = sprints.len();
+            if let Some(after) = after {
+                let Some(previous) = sprints.iter().position(|s| s.is_named(after.as_str())) else {
+                    return Err(not_found(format!(
+                        "no sprint {} to add it after",
+                        quoted(after.as_str())
+                    )));
+                };
+                position = previous + 1;
+                if position < sprints.len() {
+                    sprint.set_manual_order(atm_common::ManualOrder::after(&sprints, previous));
+                }
+            }
+            sprints.insert(position, sprint.clone());
+            store_sprints(settings, &sprints)?;
+            Ok(sprint)
+        },
+    )
 }
 
 /// `atm sprint edit`: a sprint's goal, release or due date, each kept, set or removed (`edit`). Returns the sprint and
@@ -431,16 +441,19 @@ pub fn edit_sprint(
     name: &SprintId,
     edit: &SprintEdit,
 ) -> Result<(Sprint, Vec<String>)> {
-    crate::changes::change_holding(project, &[], |work: &mut ChangeData| {
-        let vocab = sprints_vocabulary(&work.record)?;
-        let at = sprint_place(&vocab, name)?;
-        let mut sprints = vocab.sprints.clone();
-        let changed = edit.clone().apply(&mut sprints[at], &vocab)?;
-        if !changed.is_empty() {
-            store_sprints(work, &sprints)?;
-        }
-        Ok((sprints.swap_remove(at), changed))
-    })
+    project.decide_on(
+        |p| p.settings_with(Vec::new()),
+        |settings| {
+            let vocab = sprints_vocabulary(settings)?;
+            let at = sprint_place(&vocab, name)?;
+            let mut sprints = vocab.sprints.clone();
+            let changed = edit.clone().apply(&mut sprints[at], &vocab)?;
+            if !changed.is_empty() {
+                store_sprints(settings, &sprints)?;
+            }
+            Ok((sprints.swap_remove(at), changed))
+        },
+    )
 }
 
 /// What a sprint's rename changed: its names, and how many tasks and sprint reports follow it.
@@ -520,7 +533,7 @@ pub fn rename_sprint(
             .map(|t| rename_in_task(t, &from_id, new))
             .filter(|changed| *changed)
             .count();
-        store_sprints(work, &sprints)?;
+        store_sprints(&mut work.record, &sprints)?;
         Ok(SprintRename {
             from: from_id,
             to: new.clone(),
@@ -776,7 +789,7 @@ pub fn close_sprint(
         let was_active = sprint.state() == SprintState::Active;
         sprints[at].close(when, &report);
         let closed = sprints[at].clone();
-        store_sprints(work, &sprints)?;
+        store_sprints(&mut work.record, &sprints)?;
         Ok(SprintClosure {
             sprint: closed,
             report,
@@ -893,7 +906,7 @@ pub fn delete_sprint(
             );
         }
         sprints.remove(at);
-        store_sprints(work, &sprints)?;
+        store_sprints(&mut work.record, &sprints)?;
         Ok(SprintDeletion {
             sprint,
             state,

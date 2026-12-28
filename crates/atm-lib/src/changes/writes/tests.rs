@@ -304,6 +304,69 @@ fn a_project_whose_id_changed_since_it_was_read_is_not_written() {
     assert_eq!(held_project(&store), Some(read));
 }
 
+fn kinds(writes: &[RecordWrite]) -> Vec<String> {
+    writes
+        .iter()
+        .map(|write| match write {
+            RecordWrite::CreateTask(task) => {
+                format!("CreateTask {}", task.name().unwrap_or_default())
+            }
+            RecordWrite::UpdateTask(id, _) => format!("UpdateTask {}", &id.as_str()[35..]),
+            RecordWrite::RemoveTask(id) => format!("RemoveTask {}", &id.as_str()[35..]),
+            RecordWrite::UpdateProject(..) => "UpdateProject".into(),
+            RecordWrite::CreateSprint(s) => format!("CreateSprint {}", s.id().as_str()),
+            RecordWrite::UpdateSprint(id, _) => format!("UpdateSprint {}", id.as_str()),
+            RecordWrite::DeleteSprint(id) => format!("DeleteSprint {}", id.as_str()),
+            RecordWrite::CreateRelease(r) => format!("CreateRelease {}", r.id().as_str()),
+            RecordWrite::UpdateRelease(id, _) => format!("UpdateRelease {}", id.as_str()),
+            RecordWrite::DeleteRelease(id) => format!("DeleteRelease {}", id.as_str()),
+        })
+        .collect()
+}
+
+#[test]
+fn a_decided_record_is_written_as_what_differs_from_the_record_read_its_counters_aside() {
+    use super::record_writes;
+    use atm_common::{Collection, ProjectRecord};
+    let read: ProjectRecord = record(json!({
+        "meta": {"id": "p1", "key": "REF", "next_number": 3,
+                 "sprints": [{"id": "A"}, {"id": "B"}], "releases": [{"id": "1.0"}, {"id": "2.0"}]},
+        "tasks": [{"id": ONE, "name": "One"}, {"id": TWO, "name": "Two"}]
+    }));
+    assert_eq!(record_writes(&read, &read, Collection::Tasks).unwrap(), []);
+    let mut counted = read.clone();
+    counted.set_next_number(9);
+    assert_eq!(
+        record_writes(&read, &counted, Collection::Tasks).unwrap(),
+        [],
+        "the store keeps the counter"
+    );
+    let decided: ProjectRecord = record(json!({
+        "meta": {"id": "p1", "key": "NEW", "next_number": 4,
+                 "sprints": [{"id": "A", "goal": "Ship"}, {"id": "C"}],
+                 "releases": [{"id": "1.0", "name": "First"}, {"id": "3.0"}]},
+        "tasks": [{"id": ONE, "name": "Renamed"}, {"id": NEW, "name": "New"}]
+    }));
+    let writes = record_writes(&read, &decided, Collection::Tasks).unwrap();
+    assert_eq!(
+        kinds(&writes),
+        [
+            "UpdateProject",
+            "UpdateSprint A",
+            "CreateSprint C",
+            "DeleteSprint B",
+            "UpdateRelease 1.0",
+            "CreateRelease 3.0",
+            "DeleteRelease 2.0",
+            "UpdateTask 1",
+            "CreateTask New",
+            "RemoveTask 2"
+        ]
+    );
+    let refused = record_writes(&read, &decided, Collection::Inbox).unwrap_err();
+    assert!(refused.to_string().contains("inbox"), "{refused}");
+}
+
 #[test]
 fn the_project_is_changed_field_by_field() {
     let store = store();

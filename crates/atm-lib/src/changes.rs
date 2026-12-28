@@ -17,7 +17,7 @@ pub use next::{NextTask, next_task_for};
 pub use note::add_task_note;
 pub use todo::todo_command;
 pub(crate) use writes::random_id;
-pub use writes::{ClaimChange, Decision, FieldChanges, RecordWrite, write_records};
+pub use writes::{ClaimChange, Decision, FieldChanges, RecordWrite, record_writes, write_records};
 
 use atm_common::timings::phase;
 use atm_common::{

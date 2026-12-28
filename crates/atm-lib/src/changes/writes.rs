@@ -1,8 +1,9 @@
 use std::fmt::Display;
 
+use atm_common::project::ProjectField;
 use atm_common::{
-    Claim, Error, Project, ProjectUid, RecordFields, Release, ReleaseId, Result, Sprint, SprintId,
-    Task, TaskId,
+    Claim, Collection, Error, Project, ProjectRecord, ProjectUid, RecordFields, Release, ReleaseId,
+    Result, Sprint, SprintId, Task, TaskId,
 };
 use atm_db::{Dao, TaskStore};
 
@@ -51,6 +52,13 @@ impl<T: RecordFields> FieldChanges<T> {
         &self.fields
     }
 
+    /// The same, setting none of `kept`.
+    #[must_use]
+    pub fn without(mut self, kept: &[T::Field]) -> Self {
+        self.fields.retain(|field| !kept.contains(field));
+        self
+    }
+
     fn against(&self, current: &T) -> UpdateOutcome<T> {
         let substantive: Vec<T::Field> = self
             .fields
@@ -95,6 +103,7 @@ pub enum RecordWrite {
     DeleteSprint(SprintId),
     CreateRelease(Release),
     UpdateRelease(ReleaseId, FieldChanges<Release>),
+    DeleteRelease(ReleaseId),
 }
 
 impl RecordWrite {
@@ -108,7 +117,7 @@ impl RecordWrite {
             Self::CreateTask(_) => 2,
             Self::UpdateTask(..) => 3,
             Self::RemoveTask(_) => 4,
-            Self::DeleteSprint(_) => 5,
+            Self::DeleteSprint(_) | Self::DeleteRelease(_) => 5,
         }
     }
 
@@ -128,6 +137,7 @@ impl RecordWrite {
             Self::DeleteSprint(id) => delete(store.sprint_dao()?, id),
             Self::CreateRelease(release) => create(store.release_dao()?, release.id(), release),
             Self::UpdateRelease(id, changes) => update(store.release_dao()?, id, changes),
+            Self::DeleteRelease(id) => delete(store.release_dao()?, id),
         }
     }
 }
@@ -150,7 +160,10 @@ impl RecordWrite {
     /// an ID gain one with it: the first time atm writes a project that has none.
     #[must_use]
     pub fn project_update(read: &Project, after: &Project) -> Option<Self> {
-        if FieldChanges::between(read, after).is_empty() {
+        if FieldChanges::between(read, after)
+            .without(COUNTERS)
+            .is_empty()
+        {
             return None;
         }
         let mut after = after.clone();
@@ -161,8 +174,101 @@ impl RecordWrite {
             after.set_id(id.clone());
             id
         };
-        Some(Self::UpdateProject(id, FieldChanges::between(read, &after)))
+        Some(Self::UpdateProject(
+            id,
+            FieldChanges::between(read, &after).without(COUNTERS),
+        ))
     }
+}
+
+const COUNTERS: &[ProjectField] = &[ProjectField::NextNumber, ProjectField::NextId];
+
+fn by_id<'a, T, I: PartialEq>(
+    entries: impl Iterator<Item = &'a T>,
+    id: impl Fn(&T) -> Option<&I>,
+    wanted: &I,
+) -> Option<&'a T>
+where
+    T: 'a,
+{
+    entries.into_iter().find(|entry| id(entry) == Some(wanted))
+}
+
+/// The writes that make `read` into `after`, both as a decision read and decided them: the project's settings (their
+/// counters aside: each store keeps its own), the sprints and releases made, changed or gone, and the tasks made,
+/// changed or gone, matched by ID. The settings of a collection other than the tasks' aren't the project's, and
+/// aren't written.
+///
+/// # Errors
+/// A change to another collection's settings than its counters; a task without an ID.
+pub fn record_writes(
+    read: &ProjectRecord,
+    after: &ProjectRecord,
+    collection: Collection,
+) -> Result<Vec<RecordWrite>> {
+    let mut writes = Vec::new();
+    if let Some(project) = RecordWrite::project_update(read.info(), after.info()) {
+        if collection != Collection::Tasks {
+            return Err(Error::failed(format!(
+                "the {} collection's settings aren't the project's to write",
+                collection.name()
+            )));
+        }
+        writes.push(project);
+    }
+    for sprint in after.sprint_entries() {
+        match by_id(read.sprint_entries(), |s| Some(s.id()), sprint.id()) {
+            None => writes.push(RecordWrite::CreateSprint(sprint.clone())),
+            Some(held) if held != sprint => writes.push(RecordWrite::UpdateSprint(
+                sprint.id().clone(),
+                FieldChanges::between(held, sprint),
+            )),
+            Some(_) => {}
+        }
+    }
+    for gone in read
+        .sprint_entries()
+        .filter(|s| by_id(after.sprint_entries(), |a| Some(a.id()), s.id()).is_none())
+    {
+        writes.push(RecordWrite::DeleteSprint(gone.id().clone()));
+    }
+    for release in after.release_entries() {
+        match by_id(read.release_entries(), |r| Some(r.id()), release.id()) {
+            None => writes.push(RecordWrite::CreateRelease(release.clone())),
+            Some(held) if held != release => writes.push(RecordWrite::UpdateRelease(
+                release.id().clone(),
+                FieldChanges::between(held, release),
+            )),
+            Some(_) => {}
+        }
+    }
+    for gone in read
+        .release_entries()
+        .filter(|r| by_id(after.release_entries(), |a| Some(a.id()), r.id()).is_none())
+    {
+        writes.push(RecordWrite::DeleteRelease(gone.id().clone()));
+    }
+    for task in after.tasks() {
+        let id = task
+            .id()
+            .ok_or_else(|| Error::Invalid("a task is written with its ID".into()))?;
+        match by_id(read.tasks().iter(), Task::id, id) {
+            None => writes.push(RecordWrite::CreateTask(Box::new(task.clone()))),
+            Some(held) if held != task => writes.push(RecordWrite::UpdateTask(
+                id.clone(),
+                FieldChanges::between(held, task),
+            )),
+            Some(_) => {}
+        }
+    }
+    for gone in read.tasks() {
+        if let Some(id) = gone.id()
+            && by_id(after.tasks().iter(), Task::id, id).is_none()
+        {
+            writes.push(RecordWrite::RemoveTask(id.clone()));
+        }
+    }
+    Ok(writes)
 }
 
 /// What a decision decided (docs/store-writes-design.md §1): its outcome, the record writes it makes and the claim
