@@ -670,7 +670,10 @@ impl ReviewStore for FileStore {
         FileStore::problems(self)
     }
 
-    fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
+    fn sync(
+        &self,
+        _urgency: atm_common::sync_status::SyncUrgency,
+    ) -> Result<atm_common::sync_status::SyncOutcome> {
         Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
             "its review folders go with the project's git pushes and pulls",
         ))

@@ -454,14 +454,20 @@ pub trait ReviewStore {
         Ok(count)
     }
 
-    /// Sync with the store's other replicas now; what it did, in the store's words.
+    /// Sync with the store's other replicas as `urgency` says; what it did, in the store's words.
     ///
     /// # Errors
     /// The sync failed (offline, the remote refused).
-    fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
-        Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
-            "this review store keeps nothing to sync",
-        ))
+    fn sync(
+        &self,
+        urgency: atm_common::sync_status::SyncUrgency,
+    ) -> Result<atm_common::sync_status::SyncOutcome> {
+        use atm_common::sync_status::SyncUrgency::{Now, WhenDue};
+        match urgency {
+            Now | WhenDue => Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
+                "this review store keeps nothing to sync",
+            )),
+        }
     }
 
     /// Its writes from now on are by `author`, for a store that records who wrote each change in its history. A store

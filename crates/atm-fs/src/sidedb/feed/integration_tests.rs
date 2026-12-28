@@ -83,8 +83,10 @@ fn a_subscription_is_told_when_a_sync_fails_and_when_the_next_works() {
     sync().expect("the first sync works");
 
     let (on_change, received) = told();
-    let handle = repo.database("notes").unwrap();
-    let _subscription = subscribe(handle, latest(&db, None), on_change, "test-feed").unwrap();
+    let handle = manual(&repo, "notes").unwrap();
+    let start = latest(&db, None);
+    let syncing = syncer(&repo, Some(&clone), "notes", start, "test-sync").unwrap();
+    let _subscription = subscribe(handle, syncing, start, on_change, "test-feed").unwrap();
     let quiet = Duration::from_secs(2);
     assert_eq!(tells(&received, quiet), 0, "nothing past its start");
 

@@ -206,6 +206,12 @@ impl<'a> WorkingFolder<'a> {
         Ok(project)
     }
 
+    /// Its project, if the command opened it; none opened now.
+    #[must_use]
+    pub fn opened_project(&self) -> Option<&atm_lib::Project> {
+        self.project.as_ref()
+    }
+
     /// Its project, opened now if it wasn't yet, its data read as far as it can be when it has problems: for the
     /// commands that show it as the dashboard does (T-377), what is wrong with it said by its store.
     ///

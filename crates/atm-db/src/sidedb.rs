@@ -22,7 +22,7 @@ use std::path::PathBuf;
 
 use atm_common::project_config::{STORE_DATABASE_KEY, STORE_SYNC_INTERVAL_KEY};
 use atm_common::search::SearchText;
-use atm_common::sync_status::{SyncStatus, SyncTime, WriteQueue};
+use atm_common::sync_status::{SyncOutcome, SyncStatus, SyncTime, SyncUrgency, WriteQueue};
 use atm_common::{
     Collection, Error, Kind, KindCounts, ProjectConfig, ProjectRecord, Result, Revision, TASK_DIR,
     Task, Vocabulary,
@@ -300,9 +300,12 @@ impl<R: Repository> SidedbStore<R> {
     }
 
     fn open_database(&self) -> Option<Database> {
+        if let Some(root) = &self.root {
+            feed::take_in(&self.repo, root, self.database.as_str());
+        }
         let db = {
             let _t = phase("sidedb open: the database");
-            self.repo.database(self.database.as_str()).ok()?
+            feed::manual(&self.repo, self.database.as_str()).ok()?
         };
         {
             let _t = phase("sidedb open: the schema upgraded");
@@ -616,21 +619,32 @@ impl<R: Repository> Store for SidedbStore<R> {
         self.config_problems.clone()
     }
 
-    fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
-        let Some(db) = self.db() else {
-            return Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
-                "the store holds no data yet",
-            ));
+    fn sync(&self, urgency: SyncUrgency) -> Result<SyncOutcome> {
+        let db = match urgency {
+            SyncUrgency::Now => self.db(),
+            SyncUrgency::WhenDue => self.db.get().and_then(Option::as_ref),
         };
-        db.sync_with(&sidedb::SyncOptions::new().now())
-            .map_err(|e| {
-                Error::failed(sync_failure::said(
-                    sync_failure::of_error(&e),
-                    format!("the sidedb store: {e}"),
-                ))
-            })?;
+        let Some(db) = db else {
+            return Ok(SyncOutcome::NothingToSync(match urgency {
+                SyncUrgency::Now => "the store holds no data yet",
+                SyncUrgency::WhenDue => "nothing was read or written",
+            }));
+        };
+        let synced = match urgency {
+            SyncUrgency::Now => db.sync_with(&sidedb::SyncOptions::new().now()),
+            SyncUrgency::WhenDue => db.sync(),
+        }
+        .map_err(|e| {
+            Error::failed(sync_failure::said(
+                sync_failure::of_error(&e),
+                format!("the sidedb store: {e}"),
+            ))
+        })?;
+        if synced.is_none() && urgency == SyncUrgency::WhenDue {
+            return Ok(SyncOutcome::NothingToSync("no sync is due"));
+        }
         settle_keys(db)?;
-        Ok(atm_common::sync_status::SyncOutcome::Synced)
+        Ok(SyncOutcome::Synced)
     }
 
     fn get_archived_task(&self, _id: &atm_common::TaskId) -> Result<Option<&Task>> {
@@ -697,12 +711,14 @@ impl<R: Repository> Store for SidedbStore<R> {
                 self.database.as_str()
             )));
         }
-        let db = self
-            .repo
-            .create_with(self.database.as_str())
-            .schema(&schema::schema())
-            .build()
-            .map_err(|e| failed(&e))?;
+        drop(
+            self.repo
+                .create_with(self.database.as_str())
+                .schema(&schema::schema())
+                .build()
+                .map_err(|e| failed(&e))?,
+        );
+        let db = feed::manual(&self.repo, self.database.as_str()).map_err(|e| failed(&e))?;
         schema::upgrade(&db).map_err(|e| failed(&e))?;
         let db = match &self.author {
             Some(author) => db.with_author(author.clone()),
@@ -895,10 +911,19 @@ impl<R: Repository> Store for SidedbStore<R> {
     }
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
-        let Some(db) = self.repo.database(self.database.as_str()).ok() else {
+        let name = self.database.as_str();
+        let Ok(db) = feed::manual(&self.repo, name) else {
             return Err(self.no_data());
         };
-        feed::subscribe(db, self.latest_cursor(), on_change, "atm-sidedb-feed")
+        let start = self.latest_cursor();
+        let syncer = feed::syncer(
+            &self.repo,
+            self.root.as_deref(),
+            name,
+            start,
+            "atm-sidedb-sync",
+        )?;
+        feed::subscribe(db, syncer, start, on_change, "atm-sidedb-feed")
     }
 
     fn copy_tasks(&self, _folder: &str) -> Vec<Task> {

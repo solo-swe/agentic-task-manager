@@ -45,6 +45,10 @@ pub struct Cli {
     #[arg(short = 'n', long = "dry-run", global = true)]
     dry_run: bool,
 
+    /// Don't sync the project's data with its remote after the command, even when a sync is due
+    #[arg(long = "no-sync", global = true)]
+    pub no_sync: bool,
+
     /// When to style the output: auto (on a terminal, without NO_COLOR), always or never
     #[arg(
         long = "color",
@@ -297,9 +301,10 @@ pub fn parse(args: &[OsString]) -> Result<Cli, u8> {
 }
 
 /// Run `cli`, read from `args`, in `folder`: its exit code. Around the command, never in its way: an outdated dashboard
-/// server brought along, an agent's session refused when it acts as a person, the caller's due claims renewed, and an
-/// agent reminded to watch its reviews.
+/// server brought along, an agent's session refused when it acts as a person, the caller's due claims renewed, an
+/// agent reminded to watch its reviews, and the project's data synced if a sync is due (unless `--no-sync`).
 pub fn run(cli: Cli, args: &[OsString], folder: &mut commands::WorkingFolder) -> u8 {
+    let syncs = !cli.no_sync;
     let as_json = wants_json(args);
     let ctx = Context {
         json: cli.json,
@@ -332,6 +337,9 @@ pub fn run(cli: Cli, args: &[OsString], folder: &mut commands::WorkingFolder) ->
     };
     if reminds {
         remind_to_watch(folder);
+    }
+    if syncs && let Some(project) = folder.opened_project() {
+        let _ = atm_lib::sync::sync(project, atm_common::sync_status::SyncUrgency::WhenDue);
     }
     code
 }

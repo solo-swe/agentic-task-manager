@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, Once, OnceLock};
 use atm_common::project_config::{REVIEWS_DATABASE_KEY, REVIEWS_SYNC_INTERVAL_KEY};
 use atm_common::review::ChainId;
 use atm_common::subscription::{OnChange, Subscription};
+use atm_common::sync_status::{SyncOutcome, SyncUrgency};
 use atm_common::timings::phase;
 use atm_common::{Actor, Clock, Error, ProjectConfig, Result, Revision, TASK_DIR, TaskHandle};
 use atm_fs::sidedb::lines::{ImportLine, LineTarget, field_ops, import};
@@ -390,7 +391,7 @@ impl<R: Repository> SidedbReviewStore<R> {
             });
         }
         let opening = phase("sidedb reviews open: the database");
-        let db = self.repo.database(self.database.as_str()).ok()?;
+        let db = feed::manual(&self.repo, self.database.as_str()).ok()?;
         drop(opening);
         Some(self.hold(db))
     }
@@ -423,9 +424,10 @@ impl<R: Repository> SidedbReviewStore<R> {
             .schema(&schema())
             .build()
             .map_err(|e| failed(&e))?;
-        let db = self.hold(created);
-        let _ = db.sync_with(&SyncOptions::new().now());
-        Ok(db)
+        let _ = created.sync_with(&SyncOptions::new().now());
+        drop(created);
+        let db = feed::manual(&self.repo, self.database.as_str()).map_err(|e| failed(&e))?;
+        Ok(self.hold(db))
     }
 
     fn read<T>(&self, read: impl FnOnce(&ItemSnapshot) -> T) -> Result<T> {
@@ -731,15 +733,26 @@ impl<R: Repository> ReviewStore for SidedbReviewStore<R> {
         )
     }
 
-    fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
-        let Some(db) = self.db() else {
-            return Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
-                "the review store holds no reviews yet",
-            ));
+    fn sync(&self, urgency: SyncUrgency) -> Result<SyncOutcome> {
+        let db = match urgency {
+            SyncUrgency::Now => self.db(),
+            SyncUrgency::WhenDue => self.db.get(),
         };
-        db.sync_with(&SyncOptions::new().now())
-            .map(|_| atm_common::sync_status::SyncOutcome::Synced)
-            .map_err(|e| failed(&e))
+        let Some(db) = db else {
+            return Ok(SyncOutcome::NothingToSync(match urgency {
+                SyncUrgency::Now => "the review store holds no reviews yet",
+                SyncUrgency::WhenDue => "nothing was read or written",
+            }));
+        };
+        let synced = match urgency {
+            SyncUrgency::Now => db.sync_with(&SyncOptions::new().now()),
+            SyncUrgency::WhenDue => db.sync(),
+        }
+        .map_err(|e| failed(&e))?;
+        Ok(match (synced, urgency) {
+            (None, SyncUrgency::WhenDue) => SyncOutcome::NothingToSync("no sync is due"),
+            _ => SyncOutcome::Synced,
+        })
     }
 
     fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<ReviewRevision> {
@@ -853,12 +866,17 @@ impl<R: Repository> ReviewStore for SidedbReviewStore<R> {
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         self.database()?;
-        let db = self
-            .repo
-            .database(self.database.as_str())
-            .map_err(|e| failed(&e))?;
+        let name = self.database.as_str();
+        let db = feed::manual(&self.repo, name).map_err(|e| failed(&e))?;
         let start = self.read(|snapshot| snapshot.cursor)?;
-        feed::subscribe(db, start, on_change, "atm-reviews-feed")
+        let syncer = feed::syncer(
+            &self.repo,
+            self.root.as_deref(),
+            name,
+            start,
+            "atm-reviews-sync",
+        )?;
+        feed::subscribe(db, syncer, start, on_change, "atm-reviews-feed")
     }
 
     fn problems(&self) -> Result<Vec<String>> {

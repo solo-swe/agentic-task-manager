@@ -61,16 +61,37 @@ fn store_behind(work: &Path, allowed: &str) -> SidedbStore<GitRepository> {
 fn a_remote_that_refuses_only_refs_holds_the_data_on_a_branch() {
     let dir = atm_common::test_dir::TestDir::new();
     let store = store_behind(dir.path(), "refs/heads/*|refs/tags/*");
-    store.sync().unwrap();
+    store.sync(SyncUrgency::Now).unwrap();
     let status = store.sync_status().unwrap().unwrap();
     assert_eq!(status.state, SyncState::Synced, "{status:?}");
+}
+
+#[test]
+fn a_sync_when_due_syncs_only_a_store_that_was_used_and_is_due() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let store = store_behind(dir.path(), "refs/*");
+    store.sync(SyncUrgency::Now).unwrap();
+    assert_eq!(
+        store.sync(SyncUrgency::WhenDue).unwrap(),
+        SyncOutcome::NothingToSync("no sync is due"),
+        "just synced"
+    );
+    let unused = SidedbStore::of(
+        GitRepository::open(&RepositoryOptions::new(dir.path().join("clone"))).unwrap(),
+        DatabaseName::or(None, DEFAULT_DATABASE),
+        None,
+    );
+    assert_eq!(
+        unused.sync(SyncUrgency::WhenDue).unwrap(),
+        SyncOutcome::NothingToSync("nothing was read or written")
+    );
 }
 
 #[test]
 fn a_remote_that_refuses_the_data_is_the_status_refused_and_the_sync_says_what_to_do() {
     let dir = atm_common::test_dir::TestDir::new();
     let store = store_behind(dir.path(), "refs/heads/main|refs/tags/*");
-    let refused = store.sync().unwrap_err().to_string();
+    let refused = store.sync(SyncUrgency::Now).unwrap_err().to_string();
     assert!(refused.contains(sync_failure::ADVICE), "{refused}");
     assert!(refused.contains("[remote rejected]"), "{refused}");
     let status = store.sync_status().unwrap().unwrap();
@@ -82,7 +103,7 @@ fn a_remote_that_cannot_be_reached_is_the_status_offline_and_the_sync_says_so() 
     let dir = atm_common::test_dir::TestDir::new();
     let store = store_behind(dir.path(), "refs/*");
     std::fs::remove_dir_all(dir.path().join("remote.git")).unwrap();
-    let unreachable = store.sync().unwrap_err().to_string();
+    let unreachable = store.sync(SyncUrgency::Now).unwrap_err().to_string();
     assert!(
         unreachable.contains(sync_failure::UNREACHABLE),
         "{unreachable}"

@@ -87,8 +87,11 @@ fn a_subscription_is_told_of_each_change_after_its_start_until_it_is_dropped() {
     let db = notes(&repo);
     add_note(&db);
     let (on_change, received) = told();
-    let handle = repo.database("notes").unwrap();
-    let subscription = subscribe(handle, latest(&db, None), on_change, "test-feed").unwrap();
+    let handle = manual(&repo, "notes").unwrap();
+    let start = latest(&db, None);
+    let syncing = syncer(&repo, None, "notes", start, "test-sync").unwrap();
+    assert!(syncing.is_none(), "in memory: nothing to sync with");
+    let subscription = subscribe(handle, syncing, start, on_change, "test-feed").unwrap();
     assert!(
         received.recv_timeout(Duration::from_millis(300)).is_err(),
         "not of the change before its start"
@@ -106,4 +109,35 @@ fn a_subscription_is_told_of_each_change_after_its_start_until_it_is_dropped() {
         }
     };
     assert_eq!(stopped, std::sync::mpsc::RecvTimeoutError::Disconnected);
+}
+
+#[test]
+fn a_database_of_a_working_copy_has_one_syncer_while_it_is_held() {
+    let repo = InMemoryRepository::new();
+    let db = notes(&repo);
+    let start = latest(&db, None);
+    let root = std::path::Path::new("/a/working/copy");
+    let first = syncer(&repo, Some(root), "notes", start, "test-sync")
+        .unwrap()
+        .unwrap();
+    let second = syncer(&repo, Some(root), "notes", start, "test-sync")
+        .unwrap()
+        .unwrap();
+    assert!(Arc::ptr_eq(&first, &second), "one per database");
+    assert_eq!(Arc::strong_count(&first), 2, "held by both");
+    let held = Arc::downgrade(&first);
+    drop(first);
+    assert!(held.upgrade().is_some(), "still held by the other");
+    drop(second);
+    assert!(held.upgrade().is_none(), "gone with its last holder");
+}
+
+#[test]
+fn a_manual_handle_reads_what_another_handle_wrote() {
+    let repo = InMemoryRepository::new();
+    let db = notes(&repo);
+    let reader = manual(&repo, "notes").unwrap();
+    let before = latest(&reader, None);
+    add_note(&db);
+    assert_ne!(latest(&reader, None), before);
 }

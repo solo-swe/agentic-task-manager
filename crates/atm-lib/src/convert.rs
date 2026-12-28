@@ -476,7 +476,8 @@ fn committed(vcs: &atm_vcs::Vcs, paths: &[String], store: &str) -> Result<Option
 }
 
 fn sync_both(tasks: &dyn Store, reviews: &SharedReviewStore) -> Option<String> {
-    let outcome = tasks.sync().and_then(|_| reviews.sync());
+    let now = atm_common::sync_status::SyncUrgency::Now;
+    let outcome = tasks.sync(now).and_then(|_| reviews.sync(now));
     match outcome {
         Ok(SyncOutcome::Synced | SyncOutcome::NothingToSync(_)) => None,
         Err(e) => Some(e.to_string()),

@@ -161,11 +161,14 @@ pub trait Store {
         StatusIdSupport::Changeable
     }
 
-    /// Sync with the store's other replicas now; what it did, in the store's words.
+    /// Sync with the store's other replicas as `urgency` says; what it did, in the store's words.
     ///
     /// # Errors
     /// The sync failed (offline, the remote refused).
-    fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
+    fn sync(
+        &self,
+        _urgency: atm_common::sync_status::SyncUrgency,
+    ) -> Result<atm_common::sync_status::SyncOutcome> {
         Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
             "this store keeps nothing to sync",
         ))

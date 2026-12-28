@@ -143,9 +143,12 @@ macro_rules! held_store {
                 let $this = self;
                 $get_mut.import_all(reviews)
             }
-            fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
+            fn sync(
+                &self,
+                urgency: atm_common::sync_status::SyncUrgency,
+            ) -> Result<atm_common::sync_status::SyncOutcome> {
                 let $this = self;
-                $get.sync()
+                $get.sync(urgency)
             }
             fn write_as(&mut self, author: &Actor) {
                 let $this = self;

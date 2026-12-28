@@ -49,6 +49,15 @@ test('a task added in one clone is in the other once both sync', () => {
     git(['config', 'user.email', 'two@example.com'], two);
     git(['config', 'user.name', 'atm two'], two);
     assert.deepEqual(names(two), ['First']);
+    for (const args of [
+      ['--no-sync', 'task', 'list', '--json'],
+      ['task', 'list', '--no-sync', '--json'],
+    ]) {
+      assert.deepEqual(
+        JSON.parse(atm(two, args)).map((t) => t.name),
+        ['First'],
+      );
+    }
 
     atm(one, ['task', 'add', '--name', 'Second', '--type', 'feature']);
     atm(one, ['sync']);

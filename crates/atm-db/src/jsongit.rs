@@ -155,7 +155,10 @@ impl Store for JsonGitStore {
         Ok(&self.loaded()?.vocabulary)
     }
 
-    fn sync(&self) -> Result<atm_common::sync_status::SyncOutcome> {
+    fn sync(
+        &self,
+        _urgency: atm_common::sync_status::SyncUrgency,
+    ) -> Result<atm_common::sync_status::SyncOutcome> {
         Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
             "its task files go with the project's git pushes and pulls",
         ))

@@ -680,7 +680,7 @@ pub fn sync(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
         return Ok(());
     }
     let project = folder.project()?;
-    let report = atm_lib::sync::sync(project)?;
+    let report = atm_lib::sync::sync(project, atm_common::sync_status::SyncUrgency::Now)?;
     if ctx.json {
         print_json(&report);
         return Ok(());

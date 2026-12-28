@@ -58,6 +58,15 @@ pub enum SyncFailureKind {
     Other,
 }
 
+/// When a store asked to sync syncs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncUrgency {
+    /// At once, whatever its own schedule says (`atm sync`).
+    Now,
+    /// Only when its own schedule says a sync is due (after a command).
+    WhenDue,
+}
+
 /// What a store did when asked to sync, in its own words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "outcome", content = "why", rename_all = "snake_case")]

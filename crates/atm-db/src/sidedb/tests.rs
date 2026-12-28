@@ -1337,7 +1337,7 @@ fn keys_given_alike_on_two_clones_are_settled_alike_at_the_sync_that_brings_them
             .collect()
     };
     assert_eq!(fourth_numbers(&here), [4, 4], "a change renumbers nothing");
-    Store::sync(&here).unwrap();
+    Store::sync(&here, SyncUrgency::Now).unwrap();
     here.loaded = OnceCell::new();
     sync(&mut here);
     sync(&mut there);
