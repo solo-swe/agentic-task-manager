@@ -1,6 +1,6 @@
 use atm_common::{
-    ChangeCursor, Error, Project, ProjectUid, Release, ReleaseId, Result, Sprint, SprintId, Task,
-    TaskId,
+    Actor, ChangeCursor, Error, Project, ProjectUid, Release, ReleaseId, Result, Sprint, SprintId,
+    Task, TaskId,
 };
 use sidedb::GitRepository;
 
@@ -72,6 +72,30 @@ impl TaskStore {
             Self::Sidedb(store) => StoreVariant::Sidedb(store.release_dao()?),
             Self::Memory(store) => StoreVariant::Memory(store.release_dao()?),
         })
+    }
+
+    /// The same store, its writes by `author` from now on, for a store that records who wrote each change (ADR-017 §2);
+    /// a store that doesn't keeps who did what in the data alone (`updated_by`).
+    #[must_use]
+    pub fn written_by(self, author: Option<&Actor>) -> Self {
+        match self {
+            Self::Sidedb(store) => Self::Sidedb(Box::new(store.written_by(author))),
+            other => other,
+        }
+    }
+
+    /// `work`'s writes, sent as one batch the way this store writes best: the files store writes each file once at the
+    /// end, sidedb in one batch of its database, the memory store each as it comes. No all-or-nothing promise: a write
+    /// that fails leaves the ones before it written.
+    ///
+    /// # Errors
+    /// What `work` gives; the store can't be opened, or the writes held for the end can't be written.
+    pub fn batch<T>(&self, work: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
+        match self {
+            Self::JsonGit(store) => store.batch(|| work(self)),
+            Self::Sidedb(store) => store.batch(|| work(self)),
+            Self::Memory(_) => work(self),
+        }
     }
 
     /// The paths, from the project's root, of the files the store keeps its data in, in the working tree: the files

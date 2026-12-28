@@ -21,8 +21,7 @@ fn written_by(store: &SidedbStore<InMemoryRepository>, who: &str) -> usize {
 #[test]
 fn a_change_set_writes_what_the_same_change_writes_on_the_record_touching_only_its_tasks() {
     let mut whole = store_of(&document());
-    let mut lean = store_of(&document());
-    lean.write_as(&Actor::named("claude:a"));
+    let mut lean = store_of(&document()).written_by(Some(&Actor::named("claude:a")));
     let before = task(&lean, 2);
     let after = with(
         &with(&before, "status", json!("done")),
@@ -72,6 +71,28 @@ fn a_dependency_added_by_a_change_set_is_linked_as_the_record_would_link_it() {
     })
     .unwrap();
     assert_eq!(read_again(&lean), read_again(&whole));
+}
+
+#[test]
+fn a_batchs_writes_are_each_kept_as_they_come_and_read_back_at_once() {
+    use crate::interface::Dao;
+    let store = store_of(&document());
+    let renamed = store
+        .batch(|| {
+            let mut dao = store.task_dao()?;
+            let held = dao.read(&id(1))?.unwrap();
+            dao.update(&with(&held, "name", json!("Renamed")))?;
+            dao.delete(&id(2))?;
+            Ok(dao.read(&id(1))?.and_then(|t| t.name().map(String::from)))
+        })
+        .unwrap();
+    assert_eq!(renamed.as_deref(), Some("Renamed"));
+    assert_eq!(task(&store, 1).name(), Some("Renamed"));
+    assert!(working_task(&store, &id(2)).unwrap().is_none());
+    let refused = store
+        .batch(|| -> Result<()> { Err(Error::failed("the work failed")) })
+        .unwrap_err();
+    assert_eq!(refused.to_string(), "the work failed");
 }
 
 fn rels_of(store: &SidedbStore<InMemoryRepository>, number: i64) -> Vec<String> {

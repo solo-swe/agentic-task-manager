@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use atm_common::{ConfigValues, Error, ProjectConfig};
+use atm_common::{Actor, ConfigValues, Error, ProjectConfig};
 
 use super::StoreRegistry;
 use crate::{LocalRecord, MemoryLocalRecord, MemoryStore, SharedMemoryStore};
@@ -10,22 +10,37 @@ fn config(pairs: &[(&str, &str)]) -> ProjectConfig {
 }
 
 #[test]
-fn a_registered_key_is_opened_by_its_factory_with_the_projects_configuration() {
+fn a_registered_key_is_opened_by_its_factory_with_the_projects_configuration_and_its_author() {
     let given = Arc::new(Mutex::new(None));
     let seen = Arc::clone(&given);
     let mut registry = StoreRegistry::default();
     registry.register(
         "memory",
-        Arc::new(move |params: &ProjectConfig| {
-            *seen.lock().unwrap() = params.get("memory.file").map(String::from);
+        Arc::new(move |params: &ProjectConfig, author: Option<&Actor>| {
+            *seen.lock().unwrap() = Some((
+                params.get("memory.file").map(String::from),
+                author.map(Actor::to_string),
+            ));
             Ok(SharedMemoryStore::new(MemoryStore::without_data()).open())
         }),
     );
+    let ada = Actor::named("Ada");
     let store = registry
-        .open_store("memory", &config(&[("memory.file", "tasks.db")]))
+        .open_store(
+            "memory",
+            &config(&[("memory.file", "tasks.db")]),
+            Some(&ada),
+        )
         .unwrap();
     assert!(!store.store().exists());
-    assert_eq!(given.lock().unwrap().as_deref(), Some("tasks.db"));
+    assert_eq!(
+        given.lock().unwrap().clone(),
+        Some((Some("tasks.db".into()), Some("Ada".into())))
+    );
+    registry
+        .open_store("memory", &ProjectConfig::default(), None)
+        .unwrap();
+    assert_eq!(given.lock().unwrap().clone(), Some((None, None)));
 }
 
 #[test]
@@ -34,13 +49,13 @@ fn an_unknown_key_is_refused_naming_those_registered() {
     for key in ["sidedb", "json-git"] {
         registry.register(
             key,
-            Arc::new(|_: &ProjectConfig| {
+            Arc::new(|_: &ProjectConfig, _: Option<&Actor>| {
                 Ok(SharedMemoryStore::new(MemoryStore::without_data()).open())
             }),
         );
     }
     let refused = registry
-        .open_store("cloud", &ProjectConfig::default())
+        .open_store("cloud", &ProjectConfig::default(), None)
         .err()
         .unwrap();
     assert_eq!(
@@ -53,7 +68,7 @@ fn an_unknown_key_is_refused_naming_those_registered() {
         r#"StoreRegistry { keys: ["json-git", "sidedb"] }"#
     );
     let empty = StoreRegistry::default()
-        .open_store("json-git", &ProjectConfig::default())
+        .open_store("json-git", &ProjectConfig::default(), None)
         .err()
         .unwrap();
     assert_eq!(
@@ -92,10 +107,10 @@ fn what_a_factory_refuses_is_the_registrys_answer() {
     let mut registry = StoreRegistry::default();
     registry.register(
         "broken",
-        Arc::new(|_: &ProjectConfig| Err(Error::failed("no clone here"))),
+        Arc::new(|_: &ProjectConfig, _: Option<&Actor>| Err(Error::failed("no clone here"))),
     );
     let refused = registry
-        .open_store("broken", &ProjectConfig::default())
+        .open_store("broken", &ProjectConfig::default(), None)
         .err()
         .unwrap();
     assert_eq!(refused.to_string(), "no clone here");

@@ -251,7 +251,7 @@ fn each_write_is_recorded_as_atms_actor() {
         DatabaseName::or(None, DEFAULT_DATABASE),
         None,
     );
-    store.write_as(&atm_common::Actor::named("Ada"));
+    store = store.written_by(Some(&atm_common::Actor::named("Ada")));
     store.create(&record(&document())).unwrap();
     let ada = Some("Ada".to_owned());
     assert!(
@@ -261,7 +261,7 @@ fn each_write_is_recorded_as_atms_actor() {
         "{:?}",
         authors(&store)
     );
-    store.write_as(&atm_common::Actor::named("claude:1234abcd"));
+    store = store.written_by(Some(&atm_common::Actor::named("claude:1234abcd")));
     change(&mut store, &mut |work| {
         let task = &mut work.tasks()[0];
         let mut value = serde_json::to_value(&*task).unwrap();
@@ -286,9 +286,9 @@ fn a_tasks_history_lists_its_revisions_newest_first_by_who_wrote_them() {
         DatabaseName::or(None, DEFAULT_DATABASE),
         None,
     );
-    store.write_as(&Actor::named("Ada"));
+    store = store.written_by(Some(&Actor::named("Ada")));
     store.create(&record(&document())).unwrap();
-    store.write_as(&Actor::named("claude:1234abcd"));
+    store = store.written_by(Some(&Actor::named("claude:1234abcd")));
     rename(&mut store, 0, "Renamed");
     let limit = |n| std::num::NonZeroU32::new(n).unwrap();
     let latest = store.task_history(&id(1), limit(1)).unwrap().unwrap();
@@ -1148,8 +1148,8 @@ fn a_clash_is_listed_by_task_and_settled_with_a_persons_value() {
     sync(&mut here);
     let mut there = SidedbStore::of(second, DatabaseName::or(None, DEFAULT_DATABASE), None);
     sync(&mut there);
-    here.write_as(&atm_common::Actor::from("claude:a"));
-    there.write_as(&atm_common::Actor::from("claude:b"));
+    here = here.written_by(Some(&atm_common::Actor::from("claude:a")));
+    there = there.written_by(Some(&atm_common::Actor::from("claude:b")));
     rename(&mut here, "here's");
     sync(&mut here);
     rename(&mut there, "there's");

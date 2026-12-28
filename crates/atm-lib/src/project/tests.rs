@@ -32,7 +32,7 @@ fn a_projects_store_is_the_one_its_configuration_names() {
     use atm_common::{Collection, ConfigValues, ProjectConfig};
     use atm_db::{Query, SharedMemoryStore, StoreRegistry};
     let with = |ids: &'static [&'static str]| {
-        Arc::new(move |_: &ProjectConfig| {
+        Arc::new(move |_: &ProjectConfig, _: Option<&Actor>| {
             let tasks = ids
                 .iter()
                 .map(|id| serde_json::from_value::<atm_common::Task>(json!({ "id": id })).unwrap())

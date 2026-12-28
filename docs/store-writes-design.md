@@ -50,12 +50,12 @@ Each command becomes three steps:
        claims: Vec<ClaimChange>,
    }
 
-   pub(crate) enum RecordWrite {
-       CreateTask(Task),
+   pub enum RecordWrite {
+       CreateTask(Box<Task>),
        UpdateTask(TaskId, FieldChanges<Task>),
        RemoveTask(TaskId),
-       UpdateProject(FieldChanges<Project>),
-       CreateSprint { sprint: Sprint, after: Option<SprintId> },
+       UpdateProject(ProjectUid, FieldChanges<Project>),
+       CreateSprint(Sprint),
        UpdateSprint(SprintId, FieldChanges<Sprint>),
        DeleteSprint(SprintId),
        CreateRelease(Release),
@@ -65,6 +65,11 @@ Each command becomes three steps:
 
    Its inputs are a type of its own (a status change takes the task, its duplicate, the tasks it waits for and the
    claims), not `&mut ChangeData`. Its tests build those records and check the outcome and the writes.
+
+   As built (ATM-1400): a new sprint's place is its own `manual_order`, so `CreateSprint` carries the sprint alone.
+   `FieldChanges::between(read, after)` names the fields that differ, as the record is written, with what each held
+   when read. The claim changes are `ClaimChange::Set` and `ClaimChange::Remove`; `Project::write_records(writes,
+   claims)` writes both.
 3. **Write**: one writer, atm-lib's, applies the writes through the DAOs in one batch (§2), in the order of §4, then
    the claim changes to the local record.
 
@@ -84,9 +89,13 @@ impl TaskStore {
     /// `work`'s writes, sent as one batch the way this store writes best: the files store writes each file once at
     /// the end, sidedb in one `Database::batch`, the memory store under its lock. No all-or-nothing promise: a write
     /// that fails leaves the ones before it written.
-    pub fn batch<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T>) -> Result<T>;
+    pub fn batch<T>(&self, work: impl FnOnce(&Self) -> Result<T>) -> Result<T>;
 }
 ```
+
+As built (ATM-1400): the memory store writes each as it comes, since its DAOs take its lock for each write and
+holding it across the batch would leave them waiting on it. While a files store batch is open, a read sees the writes
+held so far. A write that fails ends the batch with the writes before it written.
 
 Inside `work`, the DAOs are taken as anywhere else (`store.task_dao()?.update(..)?`). The files store's `TaskFiles`
 holds its writes while a batch is open and writes the files when it closes. On `TaskStore` (the enum of known stores)
@@ -107,6 +116,10 @@ revision's author is Hakan.
 `write_as` goes. The store factory gets the actor with the configuration
 (`StoreRegistry::open_store(key, config, author)`), as sidedb's handle takes its author when it is made. A project
 that changes actor opens its store again. That's cheap: nothing is read until asked for.
+
+As built (ATM-1400): `Store::write_as` is gone. A project opened before its actor is known gets its store handle made
+again for the actor (`TaskStore::written_by`: sidedb makes its database handle again with the author, and the other
+stores record none).
 
 ### 4. Idempotent writes, replayed
 
@@ -159,6 +172,5 @@ shows an interleaving as `Conflict`.
 2. **The writer**: `RecordWrite`, `FieldChanges`, `TaskStore::batch` and the idempotent apply of §4, with their
    tests on each store; the author given at open (§3); the sidedb store without the lock (§5).
 3. **The commands, one at a time**: each command's read, its decision with its own input type, and its writes,
-   until nothing calls `write_changes`; then `ChangeData`, `TaskScope`, `ChangeSet`, `Store::write_changes` and
-   `write_as` go.
+   until nothing calls `write_changes`; then `ChangeData`, `TaskScope`, `ChangeSet` and `Store::write_changes` go.
 4. **The archive through the task DAO** (ATM-1388), after 3.

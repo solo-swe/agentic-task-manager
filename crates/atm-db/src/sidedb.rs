@@ -66,7 +66,6 @@ fn write_links<S: std::hash::BuildHasher>(
 use crate::collection_parts::{inbox_part, tasks_part};
 use crate::folder::check_task_folder;
 use crate::interface::{StorageReport, Store, StoredSize};
-use crate::jsongit::lock;
 use crate::subscription::{OnChange, Subscription};
 use record::{ProjectItems, RecordContext};
 
@@ -165,11 +164,13 @@ impl SidedbStore<GitRepository> {
 pub(crate) fn register(registry: &mut crate::StoreRegistry) {
     registry.register(
         SidedbStore::KEY,
-        std::sync::Arc::new(|config: &ProjectConfig| {
-            Ok(crate::task_store::TaskStore::Sidedb(Box::new(
-                SidedbStore::open(config)?,
-            )))
-        }),
+        std::sync::Arc::new(
+            |config: &ProjectConfig, author: Option<&atm_common::Actor>| {
+                Ok(crate::task_store::TaskStore::Sidedb(Box::new(
+                    SidedbStore::open(config)?.written_by(author),
+                )))
+            },
+        ),
     );
 }
 
@@ -186,6 +187,16 @@ impl<R: Repository> SidedbStore<R> {
             config_problems: Vec::new(),
             db: OnceCell::new(),
         }
+    }
+
+    /// The same, recording `author` on each change it writes (none: no author).
+    #[must_use]
+    pub fn written_by(mut self, author: Option<&atm_common::Actor>) -> Self {
+        self.author = author.map(|author| Author::new(author.to_string()));
+        if let (Some(author), Some(db)) = (&self.author, self.db.take().flatten()) {
+            self.db = OnceCell::from(Some(db.with_author(author.clone())));
+        }
+        self
     }
 
     /// The same, its replica syncing every `interval` (sidedb's own schedule with none).
@@ -233,6 +244,10 @@ impl<R: Repository> SidedbStore<R> {
             "no task data: the sidedb store has no database {:?} yet (atm db init creates it)",
             self.database.as_str()
         ))
+    }
+
+    pub(crate) fn batch<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
+        in_one_batch(self.data()?, |_| work())
     }
 
     fn latest_cursor(&self) -> Option<Cursor> {
@@ -535,11 +550,6 @@ impl<R: Repository> Store for SidedbStore<R> {
         &mut self,
         changes: &mut dyn FnMut() -> Result<crate::ChangeSet>,
     ) -> Result<()> {
-        let dir = self.root.as_ref().map(|root| root.join(TASK_DIR));
-        let _lock = match dir {
-            Some(dir) if dir.is_dir() => Some(lock::lock(&dir, None)?),
-            _ => None,
-        };
         in_one_batch(self.data()?, |db| {
             let set = {
                 let _t = phase("sidedb changes: the rule's change set");
@@ -579,14 +589,6 @@ impl<R: Repository> Store for SidedbStore<R> {
         Self::write_first(&db, record)?;
         self.db = OnceCell::from(Some(db));
         Ok(())
-    }
-
-    fn write_as(&mut self, author: &atm_common::Actor) {
-        let author = Author::new(author.to_string());
-        self.author = Some(author.clone());
-        if let Some(db) = self.db.take().flatten() {
-            self.db = OnceCell::from(Some(db.with_author(author)));
-        }
     }
 
     fn doctor(&self) -> StorageReport {

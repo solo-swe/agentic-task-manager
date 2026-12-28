@@ -1,13 +1,15 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use atm_common::{Error, ProjectConfig, Result};
+use atm_common::{Actor, Error, ProjectConfig, Result};
 
 use crate::LocalRecord;
 use crate::task_store::TaskStore;
 
-/// What opens a store of one implementation: given the project's configuration, the store it says.
-pub type StoreFactory = Arc<dyn Fn(&ProjectConfig) -> Result<TaskStore> + Send + Sync>;
+/// What opens a store of one implementation: given the project's configuration and who writes through it (none: no
+/// one named), the store it says. A store that records each change's author records theirs.
+pub type StoreFactory =
+    Arc<dyn Fn(&ProjectConfig, Option<&Actor>) -> Result<TaskStore> + Send + Sync>;
 
 /// What opens a project's local record (its clone's claims, ATM-1079), whatever its store: given the project's
 /// configuration.
@@ -40,11 +42,17 @@ impl StoreRegistry {
         self.factories.keys().map(String::as_str)
     }
 
-    /// The store `store_key` names, opened by its factory with `store_params`, the project's configuration.
+    /// The store `store_key` names, opened by its factory with `store_params`, the project's configuration, writing as
+    /// `author`.
     ///
     /// # Errors
     /// `Invalid` for a key no implementation is registered under, naming those that are; what the factory refuses.
-    pub fn open_store(&self, store_key: &str, store_params: &ProjectConfig) -> Result<TaskStore> {
+    pub fn open_store(
+        &self,
+        store_key: &str,
+        store_params: &ProjectConfig,
+        author: Option<&Actor>,
+    ) -> Result<TaskStore> {
         let factory = self.factories.get(store_key).ok_or_else(|| {
             let known: Vec<&str> = self.keys().collect();
             Error::Invalid(format!(
@@ -52,7 +60,7 @@ impl StoreRegistry {
                 known.join(", ")
             ))
         })?;
-        factory(store_params)
+        factory(store_params, author)
     }
 
     /// A project's local record is opened by `factory` from now on.

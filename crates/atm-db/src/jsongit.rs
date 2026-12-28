@@ -44,11 +44,13 @@ pub(crate) fn register(registry: &mut crate::StoreRegistry, git: &Git) {
     let store_git = git.clone();
     registry.register(
         JsonGitStore::KEY,
-        std::sync::Arc::new(move |config: &ProjectConfig| {
-            Ok(crate::task_store::TaskStore::JsonGit(Box::new(
-                JsonGitStore::open(config, &store_git)?,
-            )))
-        }),
+        std::sync::Arc::new(
+            move |config: &ProjectConfig, _: Option<&atm_common::Actor>| {
+                Ok(crate::task_store::TaskStore::JsonGit(Box::new(
+                    JsonGitStore::open(config, &store_git)?,
+                )))
+            },
+        ),
     );
     let record_git = git.clone();
     registry.register_local_record(std::sync::Arc::new(move |config: &ProjectConfig| {
@@ -108,6 +110,10 @@ impl JsonGitStore {
 
     fn check_folder(&self) -> Result<()> {
         paths::check_store_folder(&self.paths().root)
+    }
+
+    pub(crate) fn batch<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.files.batch(work)
     }
 }
 

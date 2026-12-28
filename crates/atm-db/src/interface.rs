@@ -5,8 +5,8 @@ use atm_common::clash::{ClashId, ClashValue, FieldClash};
 use atm_common::revision_history::TaskRevisions;
 use atm_common::sync_status::{SyncOutcome, SyncStatus, SyncUrgency};
 use atm_common::{
-    Actor, ChangeCursor, MalformedValue, Project, ProjectRecord, ProjectUid, Release, ReleaseId,
-    Result, Sprint, SprintId, Task, TaskId,
+    ChangeCursor, MalformedValue, Project, ProjectRecord, ProjectUid, Release, ReleaseId, Result,
+    Sprint, SprintId, Task, TaskId,
 };
 
 use crate::change_set::ChangeSet;
@@ -88,10 +88,6 @@ pub trait Store {
     /// Its replica, for a store whose data is kept on several that sync with each other (the items store's, ADR-017
     /// §6), or why it has none, in the store's words.
     fn replica(&self) -> ReplicaSupport<'_>;
-
-    /// Its writes from now on are by `author`, for a store that records who wrote each change in its history
-    /// (ADR-017 §2). A store that doesn't keeps who did what in the data alone (`updated_by`), and ignores it.
-    fn write_as(&mut self, _author: &Actor) {}
 
     /// Ready it for another request, as a store kept open between requests must be: forget what it has read, so the
     /// next read is of the data as it is then (a store that can tell its data unchanged since may keep it), and run

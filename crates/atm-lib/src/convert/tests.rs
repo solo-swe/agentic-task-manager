@@ -66,7 +66,7 @@ fn registry(keys: &[&str]) -> StoreRegistry {
     for key in keys {
         registry.register(
             key,
-            std::sync::Arc::new(|_: &ProjectConfig| {
+            std::sync::Arc::new(|_: &ProjectConfig, _: Option<&atm_common::Actor>| {
                 Err(atm_common::Error::Invalid("not opened".into()))
             }),
         );

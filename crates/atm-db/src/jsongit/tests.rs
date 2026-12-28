@@ -304,6 +304,64 @@ fn a_change_writes_what_changed_and_the_store_reads_it_again() {
 }
 
 #[test]
+fn a_batchs_writes_are_read_back_at_once_and_written_to_the_file_when_it_ends() {
+    use crate::interface::Dao;
+    let held = "{\"tasks\": [{\"id\": \"T-1\"}]}";
+    let (_dir, store) = project_with(held);
+    let ids = |store: &JsonGitStore| -> Vec<String> {
+        tasks_of(store)
+            .unwrap()
+            .iter()
+            .filter_map(|t| t.id().map(ToString::to_string))
+            .collect()
+    };
+    store
+        .batch(|| {
+            let mut dao = store.task_dao()?;
+            dao.create(&task(json!({"id": "T-2"})))?;
+            assert!(dao.read(&tid("T-2"))?.is_some());
+            dao.update(&task(json!({"id": "T-2", "name": "Two"})))?;
+            dao.delete(&tid("T-1"))?;
+            assert_eq!(ids(&store), ["T-2"], "read back inside the batch");
+            assert_eq!(
+                std::fs::read_to_string(&store.paths().tasks).unwrap(),
+                held,
+                "nothing written yet"
+            );
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&store.paths().tasks).unwrap(),
+        "{\n  \"tasks\": [\n    {\n      \"id\": \"T-2\",\n      \"name\": \"Two\"\n    }\n  ]\n}\n"
+    );
+    assert_eq!(ids(&store), ["T-2"]);
+}
+
+#[test]
+fn a_batch_that_fails_halfway_writes_what_came_before_and_says_why() {
+    use crate::interface::Dao;
+    let (_dir, store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
+    let refused = store
+        .batch(|| {
+            let mut dao = store.task_dao()?;
+            dao.create(&task(json!({"id": "T-2"})))?;
+            dao.create(&task(json!({"id": "T-2"})))?;
+            Ok(())
+        })
+        .unwrap_err();
+    assert!(
+        matches!(refused, atm_common::Error::Conflict(_)),
+        "{refused}"
+    );
+    assert_eq!(tasks_of(&store).unwrap().len(), 2, "T-2 written");
+    let unchanged = store.batch(|| Ok(7)).unwrap();
+    assert_eq!(unchanged, 7);
+    let nested = store.batch(|| store.batch(|| Ok("inner"))).unwrap();
+    assert_eq!(nested, "inner");
+}
+
+#[test]
 fn a_change_set_applies_to_the_file_as_it_is_under_the_lock() {
     let (_dir, mut store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
     assert_eq!(tasks_of(&store).unwrap().len(), 1, "the snapshot read");

@@ -326,7 +326,7 @@ fn left_over_source(
         .filter(|key| *key != target.store)
         .find(|key| {
             stores
-                .open_store(key, &config.clone().with(STORE_KEY, key))
+                .open_store(key, &config.clone().with(STORE_KEY, key), None)
                 .is_ok_and(|store| !present(root, store.data_files()).is_empty())
         });
     let reviews = review_store_keys()
@@ -395,14 +395,17 @@ pub fn convert(
     let reading = phase("convert: the source read");
     let source_reviews = open_reviews(&source.config)?;
     refuse_unreadable(&source_reviews.unreadable()?)?;
-    let source_store =
-        stores.open_store(crate::stores::store_key(&source.config), &source.config)?;
+    let source_store = stores.open_store(
+        crate::stores::store_key(&source.config),
+        &source.config,
+        None,
+    )?;
     let record = everything(&source_store, &source.config)?;
     let source_files = source_store.data_files();
     drop((source_store, reading));
     let target_config = target.configured(&config);
     let carrying = phase("convert: the tasks carried");
-    let mut target_store = stores.open_store(&target.store, &target_config)?;
+    let mut target_store = stores.open_store(&target.store, &target_config, project.actor())?;
     let (tasks, inbox) = carry_tasks(
         &record,
         (&mut target_store, &target_config),

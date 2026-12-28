@@ -7,6 +7,11 @@ mod records;
 pub(crate) mod scope;
 mod todo;
 mod worktrees;
+#[allow(
+    clippy::disallowed_types,
+    reason = "an update names a record's fields as they are written, each compared and set on its own, whatever the record"
+)]
+mod writes;
 
 pub use conversation::{
     CommentReceipt, CommentRequest, ThreadAnswer, comment_on_task, resolve_task_thread, thread_of,
@@ -15,6 +20,7 @@ pub use decide::{TaskDecision, decide_task};
 pub use next::{NextTask, next_task_for};
 pub use note::add_task_note;
 pub use todo::todo_command;
+pub use writes::{ClaimChange, FieldChanges, Record, RecordWrite, write_records};
 
 use atm_common::timings::phase;
 use atm_common::{

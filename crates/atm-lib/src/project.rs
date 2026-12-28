@@ -46,7 +46,7 @@ pub(crate) struct ProjectParts {
 
 fn open_store(config: &ProjectConfig, stores: &StoreRegistry) -> Result<TaskStore> {
     stores
-        .open_store(crate::stores::store_key(config), config)
+        .open_store(crate::stores::store_key(config), config, None)
         .map_err(|e| match (&e, config.root()) {
             (Error::Invalid(_), Some(root)) => {
                 Error::Invalid(format!("{}: {e}", atm_db::open::config_path(&root).shown()))
@@ -198,7 +198,7 @@ impl Project {
     #[must_use]
     pub fn with_actor(mut self, actor: Option<Actor>) -> Self {
         if let Some(actor) = &actor {
-            self.parts.store.store_mut().write_as(actor);
+            self.parts.store = self.parts.store.written_by(Some(actor));
             self.parts
                 .reviews
                 .lock()
@@ -490,6 +490,36 @@ impl Project {
         })?;
         let skipped = "the task data wasn't changed: the store didn't run the change";
         out.ok_or_else(|| Error::failed(skipped))
+    }
+
+    /// Write what a decision decided: `writes` to its store in one batch ([`crate::changes::write_records`]), then
+    /// `claims` to its local record. Each write is done when the store holds it already, so a decision whose writes
+    /// stopped halfway is finished by writing them again.
+    ///
+    /// # Errors
+    /// As [`crate::changes::write_records`]; the local record can't be held or written.
+    pub fn write_records(
+        &mut self,
+        writes: &[crate::changes::RecordWrite],
+        claims: &[crate::changes::ClaimChange],
+    ) -> Result<()> {
+        self.vocabularies.clear();
+        crate::changes::write_records(&self.parts.store, writes)?;
+        if claims.is_empty() {
+            return Ok(());
+        }
+        let mut local = self.parts.local.hold()?;
+        for claim in claims {
+            match claim {
+                crate::changes::ClaimChange::Set(task, held) => {
+                    local.record.set_claim(task, held);
+                }
+                crate::changes::ClaimChange::Remove(task) => {
+                    local.record.remove_claim(task);
+                }
+            }
+        }
+        self.parts.local.write(local)
     }
 
     /// Its version control: none for a project outside one.

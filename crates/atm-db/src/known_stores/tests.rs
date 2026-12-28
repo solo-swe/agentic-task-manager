@@ -19,7 +19,7 @@ fn every_store_and_the_local_record_are_registered_and_ask_for_a_root() {
     assert!(registry.keys().any(|key| key == DEFAULT_STORE));
     for key in registry.keys() {
         let refused = registry
-            .open_store(key, &ProjectConfig::default())
+            .open_store(key, &ProjectConfig::default(), None)
             .err()
             .unwrap();
         assert!(

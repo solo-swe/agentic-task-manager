@@ -35,6 +35,7 @@ pub struct TaskFiles {
     snapshot: RefCell<Option<Result<Arc<TaskSnapshot>>>>,
     archive: RefCell<Option<Result<Arc<Vec<Task>>>>>,
     read_at: RefCell<Option<ChangeCursor>>,
+    held_writes: RefCell<Option<Vec<ChangeSet>>>,
 }
 
 #[derive(Debug)]
@@ -64,6 +65,7 @@ impl TaskFiles {
             snapshot: RefCell::new(None),
             archive: RefCell::new(None),
             read_at: RefCell::new(None),
+            held_writes: RefCell::new(None),
         }
     }
 
@@ -196,11 +198,61 @@ impl TaskFiles {
     }
 
     pub fn write_change_set(&self, changes: ChangeSet) -> Result<()> {
-        let mut once = Some(changes);
+        if self.held_writes.borrow().is_some() {
+            self.hold(changes)
+        } else {
+            self.write_all(vec![changes])
+        }
+    }
+
+    /// `work`, its writes held and written when it ends, each file once: those made before a write failed, too.
+    pub fn batch<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
+        if self.held_writes.borrow().is_some() {
+            return work();
+        }
+        *self.held_writes.borrow_mut() = Some(Vec::new());
+        let done = work();
+        let held = self.held_writes.borrow_mut().take().unwrap_or_default();
+        if held.is_empty() {
+            return done;
+        }
+        *self.snapshot.borrow_mut() = None;
+        let written = self.write_all(held);
+        let value = done?;
+        written.map(|()| value)
+    }
+
+    fn hold(&self, changes: ChangeSet) -> Result<()> {
+        let read = self.snapshot()?;
+        let mut work = ChangeData::new(
+            read.file.record.clone(),
+            WorkLocation::default(),
+            atm_common::ByteCount::of_file(&self.paths.tasks),
+            Box::new(|| Err(Error::failed("a batch's writes leave the archive as it is"))),
+        );
+        changes.apply_to_data(&mut work)?;
+        let record = std::mem::take(&mut work.record);
+        let vocabulary = Vocabulary::of_record(&record)?;
+        let inbox = inbox_part(&record, &read.inbox);
+        *self.snapshot.borrow_mut() = Some(Ok(Arc::new(TaskSnapshot {
+            file: TaskFile { record, vocabulary },
+            inbox,
+            problems: Problems::default(),
+            text: None,
+        })));
+        if let Some(held) = self.held_writes.borrow_mut().as_mut() {
+            held.push(changes);
+        }
+        Ok(())
+    }
+
+    fn write_all(&self, sets: Vec<ChangeSet>) -> Result<()> {
+        let mut once = Some(sets);
         self.apply(&mut |work: &mut ChangeData| {
-            once.take()
-                .ok_or_else(|| Error::failed("the change ran twice"))?
-                .apply_to_data(work)
+            let sets = once
+                .take()
+                .ok_or_else(|| Error::failed("the change ran twice"))?;
+            sets.iter().try_for_each(|set| set.apply_to_data(work))
         })
     }
 
