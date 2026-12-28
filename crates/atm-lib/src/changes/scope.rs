@@ -6,7 +6,7 @@ use atm_common::{
 use atm_db::working::{ChangeData, WorkLocation};
 use atm_db::{ArchiveSupport, ChangeSet, HeldValue, Query};
 
-use crate::project::{CollectionData, Project};
+use crate::project::Project;
 
 pub(crate) struct TaskScope {
     record: ProjectRecord,
@@ -71,7 +71,7 @@ impl TaskScope {
         let data = project.data();
         let store = data.store();
         if matches!(store.archive_support(), ArchiveSupport::Kept) {
-            return Self::whole(data);
+            return Self::whole(project);
         }
         let mut ids: Vec<TaskId> = named.to_vec();
         ids.extend(local.claimed());
@@ -104,7 +104,7 @@ impl TaskScope {
         }
         Ok(Self {
             archive: store.archive_record()?.with_tasks(archived),
-            record: data.record(tasks)?,
+            record: data.working_record(&project.settings()?, tasks)?,
             here: store.here(),
             size: store.stored_size().working,
             whole: false,
@@ -149,8 +149,8 @@ impl TaskScope {
             add(&mut tasks, data.tasks_holding(value)?);
         }
         Ok(Some(Self {
-            archive: data.record(Vec::new())?,
-            record: data.record(tasks)?,
+            archive: ProjectRecord::new(),
+            record: data.working_record(&project.settings()?, tasks)?,
             here: store.here(),
             size: store.stored_size().working,
             whole: false,
@@ -158,14 +158,15 @@ impl TaskScope {
     }
 
     pub(crate) fn every_task(project: &Project) -> Result<Self> {
-        Self::whole(project.data())
+        Self::whole(project)
     }
 
-    fn whole(data: CollectionData<'_>) -> Result<Self> {
+    fn whole(project: &Project) -> Result<Self> {
+        let data = project.data();
         let store = data.store();
         Ok(Self {
             archive: store.archive_record()?.with_tasks(data.archived_tasks()?),
-            record: data.record(data.tasks(&Query::new())?)?,
+            record: data.working_record(&project.settings()?, data.tasks(&Query::new())?)?,
             here: store.here(),
             size: store.stored_size().working,
             whole: true,

@@ -6,8 +6,8 @@ use atm_common::collection::Feature;
 use atm_common::revision_history::TaskRevisions;
 use atm_common::search::SearchText;
 use atm_common::{
-    Collection, Error, KindCounts, ProjectRecord, Result, SprintId, Task, TaskId, TaskReference,
-    Vocabulary,
+    Collection, Error, KindCounts, ProjectRecord, Release, Result, Sprint, SprintId, Task, TaskId,
+    TaskReference, Vocabulary,
 };
 use atm_db::working::collection_record;
 use atm_db::{HeldValue, Query, Store, StoreView, TaskIdPage, TaskPageQuery, TaskStore};
@@ -74,6 +74,44 @@ impl<'a> CollectionData<'a> {
             .clone()
             .of_collection(self.collection())
             .without_next_number()
+    }
+
+    /// The project's sprints, in their order, from its sprint DAO.
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn sprints(&self) -> Result<Vec<Sprint>> {
+        crate::pages::every(&self.view.sprint_dao()?, &Query::new())
+    }
+
+    /// The project's releases, in their order, from its release DAO.
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn releases(&self) -> Result<Vec<Release>> {
+        crate::pages::every(&self.view.release_dao()?, &Query::new())
+    }
+
+    /// What a change works on: the collection's settings of the project's `project` ([`crate::Project::settings`]),
+    /// the sprints and releases from their DAOs, and `tasks`.
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn working_record(
+        &self,
+        project: &atm_common::Project,
+        tasks: Vec<Task>,
+    ) -> Result<ProjectRecord> {
+        let mut record = ProjectRecord::of(self.settings(project), tasks);
+        let sprints = self.sprints()?;
+        if !sprints.is_empty() {
+            record.set_sprints(&sprints);
+        }
+        let releases = self.releases()?;
+        if !releases.is_empty() {
+            record.set_releases(&releases);
+        }
+        Ok(record)
     }
 
     /// The collection's settings with its sprints and releases, holding `tasks`.
