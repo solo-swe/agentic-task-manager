@@ -447,12 +447,12 @@ impl Project {
         out.ok_or_else(|| Error::failed(skipped))
     }
 
-    /// Change the working task `id` alone (ADR-021): read by itself where the store reads a task alone, changed by
-    /// `rule`, and written as the change set of that one task; read and changed again when another change came between.
-    /// None when there is no such working task.
+    /// Change the working task `id` alone: read by itself, changed by `rule`, and the fields `rule` changed written
+    /// ([`Self::write_records`]); read and changed again when another write set one of them in between. None when there
+    /// is no such working task.
     ///
     /// # Errors
-    /// As [`Self::write_changes`]: the task kept changing while it was read (`Conflict`), `rule`'s own error.
+    /// As [`Self::write_records`]: the task kept changing while it was read (`Conflict`), `rule`'s own error.
     pub fn change_task<T>(
         &mut self,
         id: &atm_common::TaskId,
@@ -462,14 +462,14 @@ impl Project {
             let Some(before) = self.read_task(id)? else {
                 return Ok(None);
             };
-            self.write_task_changes(|| {
-                let mut after = before.clone();
-                let out = rule(&mut after)?;
-                let mut changes = ChangeSet::default();
-                changes.update(before.clone(), after);
-                Ok((changes, out))
-            })
-            .map(Some)
+            let mut after = before.clone();
+            let out = rule(&mut after)?;
+            let changes = crate::changes::FieldChanges::between(&before, &after);
+            if !changes.is_empty() {
+                let write = crate::changes::RecordWrite::UpdateTask(id.clone(), changes);
+                self.write_records(&[write], &[])?;
+            }
+            Ok(Some(out))
         })
     }
 
