@@ -29,7 +29,21 @@ export function syncLineOf(status: SyncStatus, now: number): SyncLineView {
       return {
         text: `Offline${tail}`,
         title: lines(
-          failure ? `Sync failed ${formatDateTime(failure.at)}: ${failure.message}` : 'The last sync failed.',
+          'The remote can’t be reached.',
+          failure ? `Sync failed ${formatDateTime(failure.at)}: ${failure.message}` : '',
+          lastSynced,
+          waitingNote,
+        ),
+        offline: true,
+      };
+    }
+    case 'failing': {
+      const failure = status.last_failure;
+      return {
+        text: `Sync failing${tail}`,
+        title: lines(
+          'The remote answered, but the sync didn’t go through. The next sync tries again.',
+          failure ? `Sync failed ${formatDateTime(failure.at)}: ${failure.message}` : '',
           lastSynced,
           waitingNote,
         ),

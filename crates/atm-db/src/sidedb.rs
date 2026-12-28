@@ -7,9 +7,9 @@ mod lazy;
 mod page;
 mod project_dao;
 pub mod record;
-mod refusal;
 pub mod renumber;
 pub mod schema;
+mod sync_failure;
 mod task_dao;
 mod updates;
 
@@ -623,7 +623,12 @@ impl<R: Repository> Store for SidedbStore<R> {
             ));
         };
         db.sync_with(&sidedb::SyncOptions::new().now())
-            .map_err(|e| Error::failed(refusal::said(format!("the sidedb store: {e}"))))?;
+            .map_err(|e| {
+                Error::failed(sync_failure::said(
+                    sync_failure::of_error(&e),
+                    format!("the sidedb store: {e}"),
+                ))
+            })?;
         settle_keys(db)?;
         Ok(atm_common::sync_status::SyncOutcome::Synced)
     }
@@ -811,8 +816,11 @@ impl<R: Repository> Store for SidedbStore<R> {
             SyncStatus::of(
                 status.last_success.map(SyncTime::from_unix_millis),
                 status.last_failure.map(|f| {
-                    let kind = refusal::failure_kind(&f.message);
-                    (SyncTime::from_unix_millis(f.time), f.message, kind)
+                    (
+                        SyncTime::from_unix_millis(f.time),
+                        f.message,
+                        sync_failure::kind_of(f.kind),
+                    )
                 }),
                 if status.pending_writes {
                     WriteQueue::Waiting

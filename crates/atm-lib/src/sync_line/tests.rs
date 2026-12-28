@@ -22,7 +22,7 @@ fn a_project_whose_store_syncs_answers_its_status() {
         Some((
             SyncTime::from_unix_millis(2_000),
             "offline".into(),
-            SyncFailureKind::Other,
+            SyncFailureKind::Unreachable,
         )),
         WriteQueue::Waiting,
     );

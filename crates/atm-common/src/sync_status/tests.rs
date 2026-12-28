@@ -3,7 +3,7 @@ use super::*;
 const T: fn(i64) -> SyncTime = SyncTime::from_unix_millis;
 
 fn failed(at: i64) -> (SyncTime, String, SyncFailureKind) {
-    (T(at), "offline".to_string(), SyncFailureKind::Other)
+    (T(at), "offline".to_string(), SyncFailureKind::Unreachable)
 }
 
 fn refused(at: i64) -> (SyncTime, String, SyncFailureKind) {
@@ -14,17 +14,24 @@ fn refused(at: i64) -> (SyncTime, String, SyncFailureKind) {
     )
 }
 
+fn other(at: i64) -> (SyncTime, String, SyncFailureKind) {
+    (T(at), "lost a race".to_string(), SyncFailureKind::Other)
+}
+
 #[test]
 fn the_state_is_the_last_failures_when_it_is_later_than_the_last_success() {
     for (success, failure, state) in [
         (None, None, SyncState::NeverSynced),
         (None, Some(failed(1_000)), SyncState::Offline),
         (None, Some(refused(1_000)), SyncState::Refused),
+        (None, Some(other(1_000)), SyncState::Failing),
         (Some(T(1_000)), None, SyncState::Synced),
         (Some(T(2_000)), Some(failed(1_000)), SyncState::Synced),
         (Some(T(2_000)), Some(refused(1_000)), SyncState::Synced),
+        (Some(T(2_000)), Some(other(1_000)), SyncState::Synced),
         (Some(T(1_000)), Some(failed(2_000)), SyncState::Offline),
         (Some(T(1_000)), Some(refused(2_000)), SyncState::Refused),
+        (Some(T(1_000)), Some(other(2_000)), SyncState::Failing),
         (Some(T(10_200)), Some(failed(10_800)), SyncState::Offline),
         (Some(T(10_800)), Some(failed(10_200)), SyncState::Synced),
     ] {

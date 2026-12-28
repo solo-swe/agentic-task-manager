@@ -144,6 +144,30 @@ test('a remote that refuses the data is told apart from being offline, with what
   }
 });
 
+test('a remote that cannot be reached is told as offline, the changes kept', () => {
+  const dir = tempDir('atm-sync-');
+  const root = makeProject({
+    files: {
+      '.agentic-task-manager/config': 'store = sidedb\nvcs = git\nreviews = sidedb\nstore.sync_interval = 86400\n',
+      'meta.json': { project: 'Offline', key: 'OFF', review: 'none' },
+    },
+    git: true,
+  });
+  try {
+    git(['remote', 'add', 'origin', path.join(dir, 'gone.git')], root);
+    atm(root, ['db', 'init', '--meta-file', 'meta.json']);
+    atm(root, ['task', 'add', '--name', 'Kept here', '--type', 'feature']);
+    const sync = runAtm(['sync'], root, AGENT);
+    assert.notEqual(sync.code, 0);
+    assert.match(sync.stderr, /the remote can't be reached \(offline\)/);
+    assert.doesNotMatch(sync.stderr, /refuses to hold/);
+    assert.deepEqual(names(root), ['Kept here']);
+  } finally {
+    removeDir(root);
+    removeDir(dir);
+  }
+});
+
 test('on the task files there is nothing of atm’s to sync', () => {
   const root = makeProject({ files: { 'meta.json': { project: 'Files', key: 'FIL' } }, git: true });
   try {

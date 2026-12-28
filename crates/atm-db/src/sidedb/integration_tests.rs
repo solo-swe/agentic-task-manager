@@ -71,8 +71,22 @@ fn a_remote_that_refuses_the_data_is_the_status_refused_and_the_sync_says_what_t
     let dir = atm_common::test_dir::TestDir::new();
     let store = store_behind(dir.path(), "refs/heads/main|refs/tags/*");
     let refused = store.sync().unwrap_err().to_string();
-    assert!(refused.contains(refusal::ADVICE), "{refused}");
+    assert!(refused.contains(sync_failure::ADVICE), "{refused}");
     assert!(refused.contains("[remote rejected]"), "{refused}");
     let status = store.sync_status().unwrap().unwrap();
     assert_eq!(status.state, SyncState::Refused, "{status:?}");
+}
+
+#[test]
+fn a_remote_that_cannot_be_reached_is_the_status_offline_and_the_sync_says_so() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let store = store_behind(dir.path(), "refs/*");
+    std::fs::remove_dir_all(dir.path().join("remote.git")).unwrap();
+    let unreachable = store.sync().unwrap_err().to_string();
+    assert!(
+        unreachable.contains(sync_failure::UNREACHABLE),
+        "{unreachable}"
+    );
+    let status = store.sync_status().unwrap().unwrap();
+    assert_eq!(status.state, SyncState::Offline, "{status:?}");
 }

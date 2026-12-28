@@ -36,10 +36,13 @@ pub enum WriteQueue {
 pub enum SyncState {
     /// The last sync worked: no failure since the last success.
     Synced,
-    /// The last sync failed: a failure later than the last success, or one with no success ever.
+    /// The last sync failed because the remote couldn't be reached: a failure later than the last success, or one
+    /// with no success ever.
     Offline,
     /// The last sync failed because the remote refuses to hold the store's data: no later sync works there.
     Refused,
+    /// The last sync failed otherwise: the remote answered, and a later sync may work.
+    Failing,
     /// No sync has run yet, worked or failed.
     NeverSynced,
 }
@@ -47,9 +50,11 @@ pub enum SyncState {
 /// What a failed sync's failure was, as the store tells it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncFailureKind {
+    /// The remote couldn't be reached: offline, a server that doesn't answer, no repository there.
+    Unreachable,
     /// The remote refuses to hold the store's data, whatever the next sync does.
     Refused,
-    /// Anything else: the remote out of reach, a push that lost a race; a later sync may work.
+    /// Anything else, a push that lost a race: a later sync may work.
     Other,
 }
 
@@ -75,8 +80,8 @@ impl SyncTime {
 
 impl SyncStatus {
     /// The status of a replica whose last sync worked at `last_success` and whose latest failure was `last_failure`
-    /// (when, what was said, and its kind): offline when that failure is later than the last success (Hakan,
-    /// ATM-1215), refused when it was the remote refusing the data (ATM-1372).
+    /// (when, what was said, and its kind), when that failure is later than the last success (Hakan, ATM-1215):
+    /// offline when the remote couldn't be reached, refused when it refused the data (ATM-1372), failing otherwise.
     #[must_use]
     pub fn of(
         last_success: Option<SyncTime>,
@@ -84,8 +89,9 @@ impl SyncStatus {
         writes: WriteQueue,
     ) -> Self {
         let failing = |kind: SyncFailureKind| match kind {
+            SyncFailureKind::Unreachable => SyncState::Offline,
             SyncFailureKind::Refused => SyncState::Refused,
-            SyncFailureKind::Other => SyncState::Offline,
+            SyncFailureKind::Other => SyncState::Failing,
         };
         let state = match (last_success, &last_failure) {
             (None, None) => SyncState::NeverSynced,

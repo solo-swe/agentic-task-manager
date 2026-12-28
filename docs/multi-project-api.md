@@ -366,8 +366,9 @@ atm-lib's `sync_line::sync_answer`, for the page's sync line: `GET api/v2/worksp
 `api/v1/projects/<p>/sync`), no query. The answer is `{sync}` (atm-lib's `SyncAnswer`): `null` for a store that doesn't
 sync (files, shared through git), else atm-common's `SyncStatus`, from sidedb's record of its replica's syncing:
 
-- `state`: `synced`, `offline` (the last failure is later than the last success, or there is a failure and no success)
-  or `never_synced`;
+- `state`: `synced`, `never_synced`, or, when the last failure is later than the last success (or there is a failure
+  and no success), the kind sidedb gives it (ATM-1381): `offline` (the remote couldn't be reached), `refused` (it
+  answered and won't hold the data, ATM-1372) or `failing` (any other failure);
 - `last_success` and `last_failure` (`{at, message}`, the message as sidedb gives it), times in ISO 8601, to the second;
 - `writes`: `waiting` while changes made here haven't gone out, else `empty` (sidedb says whether, not how many).
 
