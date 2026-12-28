@@ -5,7 +5,7 @@ use axum::response::Response;
 use super::{error_response, etag, not_modified, now_of, ok_json, stamped, unchanged};
 
 fn plan_tag(project: &Member, route: &str) -> String {
-    etag(&(route, &project.stamp.tasks, &project.stamp.archive))
+    etag(&(route, &project.stamp.tasks))
 }
 
 pub(super) fn get_sprints(project: &Member, request: &HeaderMap) -> Response {

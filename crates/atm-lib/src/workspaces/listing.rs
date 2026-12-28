@@ -219,8 +219,6 @@ pub struct SummaryStamp {
     /// What is checked out: the branch is on the card
     pub head: Option<Revision>,
     pub reviews: Option<Revision>,
-    /// Its open items are counted (ATM-761)
-    pub inbox: Option<Revision>,
 }
 
 fn summary_stamp(stamp: &ProjectStamp, now: Instant) -> SummaryStamp {
@@ -230,7 +228,6 @@ fn summary_stamp(stamp: &ProjectStamp, now: Instant) -> SummaryStamp {
         day: now.date(),
         head: stamp.store.head.clone(),
         reviews: stamp.reviews.clone(),
-        inbox: stamp.store.inbox.clone(),
     }
 }
 

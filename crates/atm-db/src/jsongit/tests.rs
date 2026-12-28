@@ -263,9 +263,17 @@ fn the_folders_watched_are_the_task_folders_there() {
 fn each_working_copy_is_stamped_and_watched() {
     let (dir, store) = project_with(r#"{"tasks": []}"#);
     dir.with_file(".git/HEAD", "ref: refs/heads/main\n");
-    let copies = store.stamp().copies;
-    assert_eq!(copies.len(), 1, "the main working copy");
-    assert!(copies[0].1.is_some(), "its task file's revision");
+    let main = dir.path().to_str().expect("a folder");
+    assert!(
+        store.working_copy_revision(main).is_some(),
+        "its task file's revision"
+    );
+    let empty = TestDir::new();
+    assert_eq!(
+        store.working_copy_revision(empty.path().to_str().expect("a folder")),
+        None,
+        "no task file"
+    );
     let folders = store.watched_folders();
     assert!(
         folders.iter().filter(|f| **f == store.paths().dir).count() >= 1,

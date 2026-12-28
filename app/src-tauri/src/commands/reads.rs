@@ -100,8 +100,6 @@ fn member_tasks(
     }
     let parts = (
         &member.stamp.tasks,
-        &member.stamp.archive,
-        &member.stamp.inbox,
         filters.clone(),
         member.others_version(),
         member.copies_version(),

@@ -897,16 +897,12 @@ fn tasks_added_with_dependencies_on_each_other_and_removed() {
 }
 
 #[test]
-fn the_stamp_is_the_feeds_latest_cursor_read_without_the_items() {
+fn the_cursor_moves_with_a_change() {
     let mut store = store_of(&document());
-    let stamp = store.stamp();
-    let feeds_last = feed::latest(store.db().unwrap(), None).unwrap();
-    assert_eq!(
-        stamp.tasks,
-        Some(Revision::of_text(&feeds_last.to_string()))
-    );
+    let before = store.cursor().unwrap();
+    assert_eq!(store.cursor().unwrap(), before, "read again, the same");
     rename(&mut store, 1, "renamed");
-    assert_ne!(store.stamp().tasks, stamp.tasks, "a change moves it");
+    assert_ne!(store.cursor().unwrap(), before, "a change moves it");
 }
 
 #[test]
@@ -967,10 +963,10 @@ fn a_store_without_its_database_has_no_data_until_created() {
     let none = held_settings(&store).unwrap_err().to_string();
     assert!(none.contains("atm db init"), "{none}");
     assert!(store.subscribe(std::sync::Arc::new(|| {})).is_err());
-    assert_eq!(store.stamp(), StoreStamp::default());
+    assert!(store.cursor().is_err(), "no data, no cursor");
     store.create(&ProjectRecord::new()).unwrap();
     assert!(store.create(&ProjectRecord::new()).is_err(), "created once");
-    assert!(store.stamp().tasks.is_some());
+    assert!(store.cursor().is_ok());
 }
 
 #[test]

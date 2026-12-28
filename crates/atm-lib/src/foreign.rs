@@ -58,20 +58,18 @@ impl Snapshot {
 }
 
 struct Entry {
-    stamp: TaskDataStamp,
+    stamp: Option<Revision>,
     at: Instant,
     snapshot: Option<Arc<Snapshot>>,
     reads: u64,
 }
-
-type TaskDataStamp = (Option<Revision>, Option<Revision>);
 
 #[derive(Default)]
 struct CacheState {
     registry: Option<Registry>,
     projects: HashMap<ProjectAddress, Entry>,
     ids: HashMap<ProjectUid, ProjectAddress>,
-    named: HashMap<ProjectAddress, (TaskDataStamp, Vec<ProjectUid>)>,
+    named: HashMap<ProjectAddress, (Option<Revision>, Vec<ProjectUid>)>,
 }
 
 /// What an atm has read of the projects its workspaces list, to answer for other projects' tasks (see the module): the
@@ -245,8 +243,8 @@ impl ForeignProjectCache {
     }
 }
 
-fn data_stamp(project: &Project) -> TaskDataStamp {
-    project.store().stamp().task_data()
+fn data_stamp(project: &Project) -> Option<Revision> {
+    project.stamp().tasks
 }
 
 fn read(project: &Project) -> Option<Snapshot> {

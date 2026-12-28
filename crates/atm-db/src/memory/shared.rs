@@ -7,7 +7,6 @@ use atm_common::{Project, ProjectRecord, ProjectUid, Result, Task, TaskId};
 use super::dao::{MemoryEntryDao, MemoryProjectDao, MemoryTaskDao};
 use super::{Listeners, MemoryStore, lock};
 use crate::interface::{Dao, Store};
-use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
 use crate::task_store::TaskStore;
 
@@ -128,10 +127,6 @@ impl Store for MemoryStoreOpening {
         shared.write(&mut self.snapshot, |data| data.create(record))
     }
 
-    fn stamp(&self) -> StoreStamp {
-        lock(&self.shared.data).stamp()
-    }
-
     fn cursor(&self) -> Result<atm_common::ChangeCursor> {
         Ok(self.shared.cursor())
     }
@@ -162,6 +157,10 @@ impl Store for MemoryStoreOpening {
 }
 
 impl MemoryStoreOpening {
+    pub(crate) fn working_copy_revision(&self, folder: &str) -> Option<atm_common::Revision> {
+        self.shared.read_data(|data| data.copy_revision(folder))
+    }
+
     pub(crate) fn working_copy_tasks(&self, folder: &str) -> Vec<Task> {
         self.snapshot.copy_tasks(folder)
     }

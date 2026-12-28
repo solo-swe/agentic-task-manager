@@ -8,13 +8,15 @@ mod runtime;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use atm_common::Revision;
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{
     Actor, Clock, Collection, Environment, Error, Instant, PathText, Processes, ProjectAddress,
     ProjectConfig, Result,
 };
 use atm_db::{
-    ChangeSet, LocalRecord, ReplicaSupport, Store, StoreRegistry, StoreStamp, StoreView, TaskStore,
+    ChangeSet, CopyStamp, LocalRecord, ReplicaSupport, Store, StoreRegistry, StoreStamp, StoreView,
+    TaskStore,
 };
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
@@ -375,13 +377,36 @@ impl Project {
         self.parts.local.as_ref()
     }
 
-    /// What its data is made of now, by part, for the REST API's `ETag`s: its store's stamp, and its local record's
-    /// revision as the claims'.
+    /// What its data is made of now, by part, for the REST API's `ETag`s and the caches: where its store's data stands
+    /// (none without data), its local record's revision as the claims', the branch checked out (a detached `HEAD`'s
+    /// commit), each working copy's own task data, and the working tasks' stored size.
     #[must_use]
     pub fn stamp(&self) -> StoreStamp {
+        let store = self.store();
+        let tasks = store
+            .exists()
+            .then(|| store.cursor().ok())
+            .flatten()
+            .map(|cursor| Revision::of_text(cursor.as_str()));
+        let copies = self
+            .parts
+            .local
+            .working_copies()
+            .into_iter()
+            .map(|copy| {
+                let revision = self.parts.store.working_copy_revision(&copy.path);
+                CopyStamp(copy, revision)
+            })
+            .collect();
         StoreStamp {
+            tasks,
             claims: self.parts.local.revision(),
-            ..self.store().stamp()
+            head: self
+                .here()
+                .branch
+                .map(|branch| Revision::of_text(branch.as_str())),
+            copies,
+            size: store.stored_size().working,
         }
     }
 

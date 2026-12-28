@@ -28,7 +28,6 @@ use serde_json::Value;
 
 use crate::git::Git;
 use crate::interface::{Problems, StorageReport, Store, StoredSize};
-use crate::stamp::{CopyStamp, StoreStamp};
 use crate::subscription::{OnChange, Subscription};
 use crate::working::ChangeData;
 use files::read_json;
@@ -213,28 +212,6 @@ impl Store for JsonGitStore {
         Ok(problems)
     }
 
-    fn stamp(&self) -> StoreStamp {
-        let relative = self.files.relative_tasks();
-        let revision = |file: &std::path::Path| FileStamp::of(file).map(Revision::of_file);
-        let copies = worktrees::worktrees(&self.files.paths.root)
-            .into_iter()
-            .map(|tree| {
-                let stamp = revision(&std::path::Path::new(&tree.path).join(&relative));
-                CopyStamp(tree, stamp)
-            })
-            .collect();
-        let tasks = FileStamp::of(&self.files.paths.tasks);
-        StoreStamp {
-            tasks: tasks.map(Revision::of_file),
-            archive: revision(&self.files.paths.archive()),
-            claims: None,
-            head: revision(&self.files.paths.root.join(".git").join("HEAD")),
-            copies,
-            inbox: revision(&self.files.paths.inbox()),
-            size: atm_common::ByteCount::new(tasks.map_or(0, |t| t.size)),
-        }
-    }
-
     fn cursor(&self) -> Result<atm_common::ChangeCursor> {
         Ok(self.files.cursor())
     }
@@ -245,6 +222,11 @@ impl Store for JsonGitStore {
 }
 
 impl JsonGitStore {
+    pub(crate) fn working_copy_revision(&self, folder: &str) -> Option<Revision> {
+        let file = std::path::Path::new(folder).join(self.files.relative_tasks());
+        FileStamp::of(&file).map(Revision::of_file)
+    }
+
     pub(crate) fn working_copy_tasks(&self, folder: &str) -> Vec<Task> {
         let data = read_json(&std::path::Path::new(folder).join(self.files.relative_tasks()));
         data.as_ref()

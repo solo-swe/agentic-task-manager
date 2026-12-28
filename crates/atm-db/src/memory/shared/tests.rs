@@ -1,6 +1,6 @@
 use std::sync::mpsc;
 
-use atm_common::{Revision, Task};
+use atm_common::Task;
 use serde_json::{Map, json};
 
 use super::{MemoryStoreOpening, SharedMemoryStore};
@@ -81,12 +81,12 @@ fn a_refused_change_writes_nothing_and_says_why() {
 }
 
 #[test]
-fn the_stamp_is_the_datas_now_and_moves_with_any_opens_write() {
+fn the_cursor_is_the_datas_now_and_moves_with_any_opens_write() {
     let data = shared();
     let reader = opened(&data);
-    assert_eq!(reader.stamp().tasks, Some(Revision::counted(0)));
+    let before = reader.cursor().unwrap();
     add(&mut opened(&data), "T-2");
-    assert_eq!(reader.stamp().tasks, Some(Revision::counted(1)));
+    assert_ne!(reader.cursor().unwrap(), before);
 }
 
 #[test]

@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use atm_common::project_config::{STORE_DATABASE_KEY, STORE_SYNC_INTERVAL_KEY};
 use atm_common::sync_status::{SyncOutcome, SyncStatus, SyncTime, SyncUrgency, WriteQueue};
 use atm_common::{
-    Collection, Error, ProjectConfig, ProjectRecord, Result, Revision, TASK_DIR, Task, Vocabulary,
+    Collection, Error, ProjectConfig, ProjectRecord, Result, TASK_DIR, Task, Vocabulary,
 };
 use sidedb::{
     Author, ClashQuery, Cursor, Database, GitRepository, HistoryQuery, Repository,
@@ -67,7 +67,6 @@ use crate::collection_parts::{inbox_part, tasks_part};
 use crate::folder::check_task_folder;
 use crate::interface::{StorageReport, Store, StoredSize};
 use crate::jsongit::lock;
-use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
 use record::{ProjectItems, RecordContext};
 
@@ -630,15 +629,6 @@ impl<R: Repository> Store for SidedbStore<R> {
                 .unwrap_or_default(),
             tasks: std::collections::HashMap::new(),
         })
-    }
-
-    fn stamp(&self) -> StoreStamp {
-        StoreStamp {
-            tasks: self
-                .latest_cursor()
-                .map(|c| Revision::of_text(&c.to_string())),
-            ..StoreStamp::default()
-        }
     }
 
     fn cursor(&self) -> Result<atm_common::ChangeCursor> {

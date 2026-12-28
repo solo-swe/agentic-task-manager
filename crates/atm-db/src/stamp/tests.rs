@@ -10,17 +10,13 @@ fn at(writes: u64) -> Revision {
 
 #[test]
 fn a_store_without_data_has_no_task_data() {
-    let none = StoreStamp::default();
-    assert!(!none.has_tasks());
-    assert_eq!(none.task_data(), (None, None));
+    assert!(!StoreStamp::default().has_tasks());
     let some = StoreStamp {
         tasks: Some(at(1)),
-        archive: Some(at(2)),
         claims: Some(at(3)),
         ..StoreStamp::default()
     };
     assert!(some.has_tasks());
-    assert_eq!(some.task_data(), (Some(at(1)), Some(at(2))));
 }
 
 #[test]
@@ -41,11 +37,9 @@ fn a_store_stamp_is_served_by_part_each_copy_as_a_pair() {
         json!(stamp).to_string(),
         json!({
             "tasks": "1",
-            "archive": null,
             "claims": null,
             "head": "4",
             "copies": [[{"path": "/p", "branch": "main", "main": true}, "1"]],
-            "inbox": null,
             "size": 10
         })
         .to_string()

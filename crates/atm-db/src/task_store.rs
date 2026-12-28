@@ -92,6 +92,17 @@ impl TaskStore {
         }
     }
 
+    /// The revision of the task data the clone's working copy at `folder` holds, for the `ETag`s: its task file's, for
+    /// the files store; none for sidedb, whose one task list every working copy shares, or a copy without task data.
+    #[must_use]
+    pub fn working_copy_revision(&self, folder: &str) -> Option<atm_common::Revision> {
+        match self {
+            Self::JsonGit(store) => store.working_copy_revision(folder),
+            Self::Sidedb(_) => None,
+            Self::Memory(store) => store.working_copy_revision(folder),
+        }
+    }
+
     /// The tasks the clone's working copy at `folder` holds: the task file there, for the files store (entries that
     /// aren't tasks, or have no ID, left out); every task, for sidedb, which keeps one task list for every working
     /// copy; none when they can't be read.

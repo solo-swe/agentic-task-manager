@@ -466,7 +466,7 @@ fn a_change_is_kept_and_read_back(store: &mut impl Store) {
 }
 
 fn a_failed_change_keeps_nothing(store: &mut impl Store) {
-    let before = store.stamp();
+    let before = store.cursor().unwrap();
     let error = change(store, &mut |work| {
         work.tasks().push(task("T-3"));
         Err(Error::failed("no"))
@@ -474,7 +474,7 @@ fn a_failed_change_keeps_nothing(store: &mut impl Store) {
     .unwrap_err();
     assert_eq!(error, Error::failed("no"));
     assert_eq!(listed(store), ["T-1", "T-2"]);
-    assert_eq!(store.stamp(), before, "nothing written");
+    assert_eq!(store.cursor().unwrap(), before, "nothing written");
 }
 
 fn a_deferred_error_comes_after_the_write(store: &mut impl Store) {
@@ -489,38 +489,34 @@ fn a_deferred_error_comes_after_the_write(store: &mut impl Store) {
 }
 
 fn a_change_that_changes_nothing_moves_no_part(store: &mut impl Store) {
-    let before = store.stamp();
+    let before = store.cursor().unwrap();
     change(store, &mut |_| Ok(())).unwrap();
-    assert_eq!(store.stamp(), before);
+    assert_eq!(store.cursor().unwrap(), before);
     assert_eq!(listed(store), ["T-1", "T-2"]);
 }
 
 fn each_parts_revision_moves_with_its_own_writes_only(store: &mut impl Store) {
-    let first = store.stamp();
-    assert!(first.has_tasks());
-    assert_eq!(first.claims, None);
+    let first = store.cursor().unwrap();
     change(store, &mut |work| {
         work.coordination.set_claim(&tid("T-2"), &Claim::default());
         Ok(())
     })
     .unwrap();
-    assert_eq!(store.stamp(), first, "a claim is no part of the store");
+    assert_eq!(
+        store.cursor().unwrap(),
+        first,
+        "a claim is no part of the store"
+    );
     change(store, &mut |work| {
         work.tasks().push(task("T-3"));
         Ok(())
     })
     .unwrap();
-    let added = store.stamp();
-    assert_ne!(added.tasks, first.tasks, "a task moves the tasks");
-    assert!(added.size > first.size, "and the size");
-    assert_eq!(
-        (&added.claims, &added.archive, &added.inbox),
-        (&first.claims, &first.archive, &first.inbox)
-    );
+    assert_ne!(store.cursor().unwrap(), first, "a task moves it");
 }
 
 fn a_task_moved_into_the_archive_is_read_there(store: &mut impl Store) {
-    let before = store.stamp();
+    let before = store.cursor().unwrap();
     change(store, &mut |work| {
         let done = work.tasks().remove(0);
         work.moving_into_archive();
@@ -532,9 +528,7 @@ fn a_task_moved_into_the_archive_is_read_there(store: &mut impl Store) {
     assert!(working_task(&*store, &tid("T-1")).unwrap().is_none());
     assert_eq!(ids(&archived_of(&*store).unwrap()), ["T-0", "T-1"]);
     assert!(archived_task_of(&*store, &tid("T-1")).unwrap().is_some());
-    let after = store.stamp();
-    assert_ne!(after.archive, before.archive);
-    assert_ne!(after.tasks, before.tasks);
+    assert_ne!(store.cursor().unwrap(), before);
 }
 
 fn a_store_with_data_is_not_created_again(store: &mut impl Store) {
@@ -552,7 +546,6 @@ fn record(value: Value) -> ProjectRecord {
 
 fn the_first_data_is_created_once(store: &mut impl Store) {
     assert!(!store.exists());
-    assert!(!store.stamp().has_tasks(), "no data, no stamp");
     store.create(&record(held())).unwrap();
     assert!(store.exists());
     assert_eq!(listed(store), ["T-1", "T-2"]);
@@ -562,7 +555,6 @@ fn the_first_data_is_created_once(store: &mut impl Store) {
             .default_priority,
         "P1"
     );
-    assert!(store.stamp().has_tasks());
     assert!(store.create(&record(json!({"tasks": []}))).is_err(), "once");
     assert_eq!(listed(store), ["T-1", "T-2"]);
 }

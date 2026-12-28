@@ -75,8 +75,6 @@ pub(super) fn get_tasks(project: &Member, query: &Query, request: &HeaderMap) ->
     }
     let tag = etag(&(
         &stamp.tasks,
-        &stamp.archive,
-        &stamp.inbox,
         query,
         project.others_version(),
         project.copies_version(),

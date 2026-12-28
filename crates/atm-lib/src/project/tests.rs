@@ -235,6 +235,45 @@ fn a_change_set_writes_the_local_record_with_the_tasks_or_neither() {
 }
 
 #[test]
+fn its_stamp_is_its_stores_cursor_its_branch_and_each_working_copys_own_writes() {
+    let without = MemoryRuntime::of(MemoryStore::without_data()).open("p1");
+    assert!(!without.stamp().has_tasks(), "no data, no stamp of it");
+    let other = MemoryStore::new(
+        vec![serde_json::from_value(json!({"id": "T-2"})).unwrap()],
+        vec![],
+        &Map::new(),
+    )
+    .unwrap();
+    let store = tasks()
+        .with_here("/repo", "main")
+        .with_copy("/wt/a", Some("agent-a"), other);
+    let mut project = MemoryRuntime::of(store).open("p1");
+    let first = project.stamp();
+    assert!(first.has_tasks());
+    assert_eq!(
+        first.head,
+        Some(atm_common::Revision::of_text("main")),
+        "the branch checked out"
+    );
+    let copies: Vec<(String, Option<atm_common::Revision>)> = first
+        .copies
+        .iter()
+        .map(|atm_db::CopyStamp(copy, revision)| (copy.path.clone(), revision.clone()))
+        .collect();
+    assert_eq!(
+        copies,
+        [
+            ("/repo".to_owned(), Some(atm_common::Revision::counted(0))),
+            ("/wt/a".to_owned(), Some(atm_common::Revision::counted(0)))
+        ]
+    );
+    project
+        .write_task_changes(|| Ok((made("T-1"), ())))
+        .unwrap();
+    assert_ne!(project.stamp().tasks, first.tasks, "a write moves the data");
+}
+
+#[test]
 fn a_projects_subscription_is_told_of_its_local_records_changes() {
     let mut project = bare();
     let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));

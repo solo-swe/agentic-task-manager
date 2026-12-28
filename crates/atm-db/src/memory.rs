@@ -5,8 +5,6 @@ use atm_common::inbox::Inbox;
 use atm_common::{ProjectRecord, Result, Revision, Task, TaskId, Vocabulary};
 use serde_json::{Map, Value};
 
-use crate::stamp::{CopyStamp, StoreStamp};
-
 mod dao;
 mod local;
 mod shared;
@@ -435,27 +433,9 @@ impl MemoryStore {
         Ok(())
     }
 
-    fn stamp(&self) -> StoreStamp {
-        if !self.exists {
-            return StoreStamp::default();
-        }
-        let copies = self
-            .working_copies()
-            .into_iter()
-            .map(|copy| {
-                let writes = self.copy_at(&copy.path).map(|s| s.writes.tasks);
-                CopyStamp(copy, writes.map(Revision::counted))
-            })
-            .collect();
-        StoreStamp {
-            tasks: Some(Revision::counted(self.writes.tasks)),
-            archive: Some(Revision::counted(self.writes.archive)),
-            claims: None,
-            head: None,
-            copies,
-            inbox: None,
-            size: atm_common::ByteCount::of_text(&atm_common::json_text::to_json(&self.record)),
-        }
+    fn copy_revision(&self, folder: &str) -> Option<Revision> {
+        self.copy_at(folder)
+            .map(|copy| Revision::counted(copy.writes.tasks))
     }
 
     fn cursor(&self) -> atm_common::ChangeCursor {
@@ -504,29 +484,12 @@ mod tests {
     }
 
     #[test]
-    fn each_parts_revision_moves_with_its_own_writes_only() {
-        assert_eq!(
-            opened(MemoryStore::without_data()).stamp(),
-            StoreStamp::default()
-        );
+    fn its_cursor_moves_with_its_writes_only() {
         let mut store = opened(MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap());
-        let at = |n| Some(Revision::counted(n));
-        let first = store.stamp();
-        assert_eq!(
-            (
-                first.tasks.clone(),
-                first.archive.clone(),
-                first.claims.clone(),
-                first.inbox.clone()
-            ),
-            (at(0), at(0), None, None)
-        );
-        assert!(first.has_tasks() && first.head.is_none() && first.copies.is_empty());
-        let stored = atm_common::json_text::to_json(&held_record(&store));
-        assert_eq!(first.size, atm_common::ByteCount::of_text(&stored));
+        let first = store.cursor().unwrap();
         change(&mut store, &mut |_| Ok(())).unwrap();
         assert_eq!(
-            store.stamp(),
+            store.cursor().unwrap(),
             first,
             "a change that changes nothing moves nothing"
         );
@@ -535,40 +498,36 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        let added = store.stamp();
-        assert_eq!((added.tasks, added.claims), (at(1), None));
-        assert!(added.size > first.size);
+        assert_ne!(store.cursor().unwrap(), first);
         let mut created = opened(MemoryStore::without_data());
+        let before = created.cursor().unwrap();
         created.create(&record(json!({"tasks": []}))).unwrap();
-        assert_eq!(
-            created.stamp().tasks,
-            at(1),
+        assert_ne!(
+            created.cursor().unwrap(),
+            before,
             "its first data is its first write"
         );
     }
 
     #[test]
-    fn each_working_copy_is_stamped_by_its_own_task_writes() {
+    fn each_working_copy_is_at_its_own_task_writes() {
         let empty = || MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
         let other = with_task(empty(), "T-2");
-        let main = opened(empty().with_here("/repo", "main").with_copy(
+        let main = SharedMemoryStore::new(empty().with_here("/repo", "main").with_copy(
             "/wt/a",
             Some("agent-a"),
             other,
-        ));
-        let copies: Vec<(String, Option<Revision>)> = main
-            .stamp()
-            .copies
-            .into_iter()
-            .map(|CopyStamp(copy, revision)| (copy.path, revision))
-            .collect();
+        ))
+        .open();
         assert_eq!(
-            copies,
-            [
-                ("/repo".to_string(), Some(Revision::counted(0))),
-                ("/wt/a".to_string(), Some(Revision::counted(1)))
-            ]
+            main.working_copy_revision("/repo"),
+            Some(Revision::counted(0))
         );
+        assert_eq!(
+            main.working_copy_revision("/wt/a"),
+            Some(Revision::counted(1))
+        );
+        assert_eq!(main.working_copy_revision("/elsewhere"), None);
     }
 
     #[test]

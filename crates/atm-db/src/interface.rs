@@ -11,7 +11,6 @@ use atm_common::{
 
 use crate::change_set::ChangeSet;
 use crate::record_query::{ChangeBatch, Field, FieldCounts, Page, Query};
-use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
 
 /// A project's task data, as atm-lib reads it. One store is one snapshot: the data is read once, on first use.
@@ -109,10 +108,6 @@ pub trait Store {
     /// # Errors
     /// `NotFound` for a task it doesn't hold; the store can't be read.
     fn task_history(&self, id: &TaskId, limit: NonZeroU32) -> Option<Result<TaskRevisions>>;
-
-    /// What the data is made of now, for the REST API's `ETag`s and the caches: per part, what changes with it. A
-    /// store without files has none.
-    fn stamp(&self) -> StoreStamp;
 
     /// Where its data stands now, read without reading the data: taken before a read, it is where the changes since
     /// that read start ([`Dao::changes`]).
