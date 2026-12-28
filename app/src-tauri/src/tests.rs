@@ -90,6 +90,7 @@ fn the_windows_csp_is_strict() {
     assert_eq!(csp["default-src"], json!("'none'"));
     assert_eq!(csp["script-src"], json!("'wasm-unsafe-eval'"));
     assert_eq!(csp["img-src"], json!("'self' data: blob: https: http:"));
+    assert_eq!(csp["font-src"], json!("data:"));
     assert_eq!(
         csp["connect-src"],
         json!(format!(

@@ -37,6 +37,7 @@ export default defineConfig({
     securityHeaders(),
     sizeReport(),
   ],
+  build: { assetsInlineLimit: (file) => (file.endsWith('.woff2') ? true : undefined) },
   resolve: { alias: { $generated: GENERATED } },
   server: { fs: { allow: [searchForWorkspaceRoot(process.cwd()), GENERATED] } },
 });

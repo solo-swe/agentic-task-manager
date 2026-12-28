@@ -117,7 +117,7 @@
 
 <style>
   .sidebar-workspaces {
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--sidebar-line);
     margin-top: var(--space-3);
     padding: var(--space-3) var(--space-2) 0;
   }
@@ -141,7 +141,7 @@
     width: 28px;
   }
   .sidebar-workspace:hover {
-    background: var(--surface);
+    background: var(--sidebar-row-hover);
   }
   /* The other workspaces' marks, slightly dimmed (ATM-885); at full strength when pointed at or focused */
   .sidebar-workspace[data-id]:not(.current) :global(.workspace-mark) {
@@ -153,8 +153,9 @@
   }
   /* The current one, filled */
   .sidebar-workspace.current {
-    background: var(--surface);
-    border-color: var(--border);
+    background: var(--sidebar-row-current);
+    border-color: var(--sidebar-row-current-line);
+    box-shadow: var(--sidebar-row-current-shadow);
   }
   .sidebar-workspace-dot {
     background: var(--accent);

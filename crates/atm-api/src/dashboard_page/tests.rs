@@ -60,7 +60,8 @@ fn the_page_policy_is_atms_own_with_compmds_sources_on_its_origin() {
             format!(
                 "default-src 'none'; script-src 'sha256-a=' 'wasm-unsafe-eval' \
                  {origin}/assets/compmd/1.0.0/compmd.js {bundle}frames/; style-src 'unsafe-inline'; \
-                 img-src 'self' data: blob: https: http:; connect-src 'self' https: http: {bundle}frames/ \
+                 img-src 'self' data: blob: https: http:; font-src data:; \
+                 connect-src 'self' https: http: {bundle}frames/ \
                  {bundle}registry/; \
                  base-uri 'none'; form-action 'none'; frame-ancestors 'none'; frame-src {bundle}"
             )

@@ -2116,6 +2116,52 @@ test.describe('the dashboard in the atm app', () => {
     expect(await tops('#app-sidebar.peeking')).toEqual(scrolled);
   });
 
+  test('the page draws its text in Inter, the font it carries, not only names it (ATM-1383)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    await page.goto('/');
+    await expect(page.locator('#app-sidebar')).toBeVisible();
+    const inter = await page.evaluate(async () => {
+      await document.fonts.load('13px Inter', 'Pinned');
+      await document.fonts.ready;
+      return [...document.fonts].filter((f) => f.family.replaceAll('"', '') === 'Inter').map((f) => f.status);
+    });
+    expect(inter).toEqual(['loaded']);
+    const family = await page
+      .locator('#app-sidebar-pinned-heading')
+      .evaluate((el) => getComputedStyle(el).fontFamily.split(',')[0].replaceAll('"', '').trim());
+    expect(family).toBe('Inter');
+  });
+
+  test('the sidebar takes its colors from the page’s: a custom Background or Text changes it (ATM-1383)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    await page.goto('/');
+    const sidebar = page.locator('#app-sidebar');
+    await expect(sidebar).toBeVisible();
+    const look = () =>
+      sidebar.evaluate((el) => {
+        const current = el.querySelector('.app-sidebar-tab.current');
+        return [getComputedStyle(el).backgroundColor, current ? getComputedStyle(current).backgroundColor : null];
+      });
+    const [background, current] = await look();
+    await page.evaluate(() => {
+      const root = document.documentElement;
+      root.style.setProperty('--bg', '#203040');
+      root.style.setProperty('--surface', '#304050');
+      root.style.setProperty('--text', '#ffeecc');
+    });
+    const [customBackground, customCurrent] = await look();
+    expect(customBackground).not.toBe(background);
+    if (current !== null) expect(customCurrent).not.toBe(current);
+  });
+
   for (const theme of ['default', 'sticky-notes']) {
     test(`in the app, the board fits its tab and each column scrolls inside it, without a scrollbar (${theme}) @webkit`, async ({
       page,

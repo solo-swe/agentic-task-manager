@@ -21,6 +21,7 @@ const DEV_OWN: Sources = {
   'script-src': ["'self'", "'wasm-unsafe-eval'"],
   'style-src': ["'self'", "'unsafe-inline'"],
   'img-src': ["'self'", 'data:', 'blob:', 'https:', 'http:'],
+  'font-src': ['data:'],
   'connect-src': ["'self'", 'https:', 'http:', 'ws://localhost:*', 'ws://127.0.0.1:*'],
   'base-uri': ["'none'"],
   'form-action': ["'none'"],

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { THEMES } from '../../src/lib/appearance';
-import { contrast, palette, rgb, scoped, tint } from './theme-tokens';
+import { contrast, palette, rgb, scoped, sidebar, tint } from './theme-tokens';
 
 const COLORED = ['accent', 'green', 'yellow', 'red', 'purple', 'pink', 'orange', 'cyan'];
 
@@ -49,6 +49,17 @@ for (const { id } of THEMES) {
         for (const s of ['series-remaining', 'series-scope'])
           expect(contrast(t[s], t.surface), s).toBeGreaterThanOrEqual(3);
       });
+
+      it(`the sidebar: names ${TEXT}:1, muted headings ${TEXT}:1 and icons ${LABEL}:1 on it, hovered and current`, () => {
+        const rows = sidebar(id, mode);
+        for (const [row, under] of Object.entries(rows)) {
+          expect(contrast(t.text, under), `names on the ${row}`).toBeGreaterThanOrEqual(TEXT);
+          expect(contrast(t['text-muted'], under), `muted on the ${row}`).toBeGreaterThanOrEqual(
+            row === 'background' ? TEXT : LABEL,
+          );
+          expect(contrast(t.accent, under), `the current icon on the ${row}`).toBeGreaterThanOrEqual(LABEL);
+        }
+      });
     });
   }
 }
@@ -77,6 +88,18 @@ for (const { id } of THEMES) {
       }
     });
   }
+}
+
+for (const mode of ['dark', 'light'] as const) {
+  it(`${mode}: a custom Background, Surface or Text color changes the sidebar, which derives from them`, () => {
+    const page = mode === 'light' ? palette('default', 'light') : palette('default', 'dark');
+    const own = sidebar('default', mode, page);
+    const custom = (token: string, color: string) => sidebar('default', mode, { ...page, [token]: color });
+    const bgOrSurface = mode === 'light' ? 'surface' : 'bg';
+    expect(custom(bgOrSurface, '#336699').background).not.toBe(own.background);
+    expect(custom('surface', '#336699').current).not.toBe(own.current);
+    expect(custom('text', '#ff0000').hovered).not.toBe(own.hovered);
+  });
 }
 
 const NOTES = ['yellow', 'pink', 'green', 'blue', 'orange', 'purple'];

@@ -819,8 +819,8 @@
   /* A column of the window's full height, as Notion's (T-535): the title bar is only over the area right of it. Its
      sections share the height: Pinned up to half of it, Open the rest, each scrolling itself */
   .app-sidebar {
-    background: var(--surface2);
-    border-right: 1px solid var(--border);
+    background: var(--sidebar-bg);
+    border-right: 1px solid var(--sidebar-line);
     bottom: 0;
     display: flex;
     flex-direction: column;
@@ -909,7 +909,7 @@
     width: 100%;
   }
   .app-sidebar-rail-item.current {
-    background: var(--surface);
+    background: var(--sidebar-row-current);
   }
   /* Its badge: a dot on the icon's corner */
   .app-sidebar.collapsed .app-sidebar-badge {
@@ -922,7 +922,7 @@
   /* The workspace shown, at its bottom (ATM-843) */
   .app-sidebar-rail-workspace {
     align-self: center;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--sidebar-line);
     display: inline-flex;
     margin-top: auto;
     padding-top: var(--space-3);
@@ -930,7 +930,7 @@
   /* Its top strip: the title bar's height and color, the buttons on its middle line */
   .app-sidebar-top {
     align-items: center;
-    background: var(--surface2);
+    background: var(--sidebar-bg);
     display: flex;
     flex: none;
     height: 40px;
@@ -945,18 +945,16 @@
   .app-sidebar-heading {
     color: var(--text-muted);
     flex: none;
-    font-size: var(--text-2xs);
-    font-weight: 600;
-    letter-spacing: 0.04em;
+    font-size: var(--text-xs);
+    font-weight: 500;
     margin: var(--space-4) var(--space-3) var(--space-1);
-    text-transform: uppercase;
   }
   /* The line between Pinned and Open */
   .app-sidebar-heading.open {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--sidebar-line);
     margin-top: var(--space-3);
     padding-top: var(--space-4);
   }
@@ -974,7 +972,7 @@
   }
   .app-sidebar-clear:hover,
   .app-sidebar-clear:focus-visible {
-    background: var(--surface);
+    background: var(--sidebar-row-hover);
     color: var(--text);
   }
   .app-sidebar-section {
@@ -1007,7 +1005,7 @@
   /* All Projects, set apart (CR-279): outlined, a little room above it */
   .app-sidebar-row.all {
     margin-top: var(--space-1);
-    outline: 1px solid var(--border);
+    outline: 1px solid var(--sidebar-line);
     outline-offset: -1px;
   }
   .app-sidebar:not(.collapsed) .app-sidebar-row {
@@ -1074,17 +1072,18 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* About 32px high: a 13px name on its line and the padding around it */
   .app-sidebar-tab {
     align-items: center;
     background: none;
     border: none;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     color: var(--text);
     display: grid;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     gap: var(--space-2);
     grid-template-columns: auto 1fr auto auto;
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-3) var(--space-3);
     position: relative;
     text-align: left;
     width: 100%;
@@ -1118,11 +1117,14 @@
     position: relative;
   }
   .app-sidebar-tab:hover {
-    background: var(--surface);
+    background: var(--sidebar-row-hover);
   }
   .app-sidebar-tab.current {
-    background: var(--surface);
-    font-weight: 600;
+    background: var(--sidebar-row-current);
+    box-shadow:
+      inset 0 0 0 1px var(--sidebar-row-current-line),
+      var(--sidebar-row-current-shadow);
+    font-weight: 500;
   }
   .app-sidebar-tab.dragging {
     opacity: 0.5;
@@ -1289,7 +1291,7 @@
   .app-sidebar-tab-close:hover,
   .app-sidebar-tab-freeze:hover,
   .app-sidebar-tab-pin:hover {
-    background: var(--surface2);
+    background: var(--sidebar-row-hover);
     color: var(--text);
   }
   .app-sidebar-edge {

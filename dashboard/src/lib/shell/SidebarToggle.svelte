@@ -29,6 +29,6 @@
     color: var(--text);
   }
   .app-sidebar-toggle:hover {
-    background: var(--surface);
+    background: var(--sidebar-row-hover);
   }
 </style>

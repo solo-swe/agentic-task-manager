@@ -56,11 +56,12 @@ pub static COMPMD_POLICY: &str = include_str!("../../../dashboard/dist/compmd-cs
 
 const ORIGIN: &str = "{origin}";
 
-const OWN_POLICY: [(&str, &str); 8] = [
+const OWN_POLICY: [(&str, &str); 9] = [
     ("default-src", "'none'"),
     ("script-src", "'wasm-unsafe-eval'"),
     ("style-src", "'unsafe-inline'"),
     ("img-src", "'self' data: blob: https: http:"),
+    ("font-src", "data:"),
     ("connect-src", "'self' https: http:"),
     ("base-uri", "'none'"),
     ("form-action", "'none'"),

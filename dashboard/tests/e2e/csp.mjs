@@ -13,6 +13,7 @@ const OWN = [
   ['script-src', ["'wasm-unsafe-eval'"]],
   ['style-src', ["'unsafe-inline'"]],
   ['img-src', ["'self'", 'data:', 'blob:', 'https:', 'http:']],
+  ['font-src', ['data:']],
   ['connect-src', ["'self'", 'https:', 'http:']],
   ['base-uri', ["'none'"]],
   ['form-action', ["'none'"]],

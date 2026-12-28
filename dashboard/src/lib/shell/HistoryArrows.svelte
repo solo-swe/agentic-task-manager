@@ -119,7 +119,7 @@
     width: 28px;
   }
   .app-history-arrow:hover:not(:disabled) {
-    background: var(--surface);
+    background: var(--sidebar-row-hover);
     color: var(--text);
   }
   .app-history-arrow:disabled {
