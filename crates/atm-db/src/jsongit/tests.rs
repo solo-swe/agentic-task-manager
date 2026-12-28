@@ -339,6 +339,43 @@ fn a_batchs_writes_are_read_back_at_once_and_written_to_the_file_when_it_ends() 
 }
 
 #[test]
+fn a_task_made_keeps_the_collections_counter_in_step_where_it_keeps_one() {
+    use crate::interface::Dao;
+    let meta = |store: &JsonGitStore| -> serde_json::Value {
+        let text = std::fs::read_to_string(&store.paths().tasks).unwrap();
+        serde_json::from_str::<serde_json::Value>(&text).unwrap()["meta"].clone()
+    };
+    let (_keyed, store) = project_with(
+        "{\"meta\": {\"format\": 2, \"key\": \"REF\", \"next_number\": 2}, \"tasks\": [{\"id\": \"01a00000-0000-7000-8000-000000000001\", \"number\": 1}]}",
+    );
+    store
+        .task_dao()
+        .unwrap()
+        .create(&task(
+            json!({"id": "01a00000-0000-7000-8000-000000000005", "number": 5}),
+        ))
+        .unwrap();
+    assert_eq!(meta(&store)["next_number"], 6);
+
+    let (_legacy, store) =
+        project_with("{\"meta\": {\"next_id\": 2}, \"tasks\": [{\"id\": \"T-1\"}]}");
+    store
+        .task_dao()
+        .unwrap()
+        .create(&task(json!({"id": "T-7"})))
+        .unwrap();
+    assert_eq!(meta(&store)["next_id"], 8);
+
+    let (_uncounted, store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
+    store
+        .task_dao()
+        .unwrap()
+        .create(&task(json!({"id": "T-7"})))
+        .unwrap();
+    assert_eq!(meta(&store), serde_json::Value::Null, "none begun");
+}
+
+#[test]
 fn a_batch_that_fails_halfway_writes_what_came_before_and_says_why() {
     use crate::interface::Dao;
     let (_dir, store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");

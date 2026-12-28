@@ -393,6 +393,7 @@ impl ChangeSet {
             }
             let mut part = data.part(collection);
             of.apply_to(&mut part.record)?;
+            keep_counter(&mut part.record, &of.creations)?;
             data.absorb(part, collection)?;
         }
         Ok(())
@@ -438,6 +439,36 @@ impl ChangeSet {
         replace(&self.updates, record);
         Ok(())
     }
+}
+
+fn legacy_number(id: &TaskId) -> Option<i64> {
+    let text = id.as_str();
+    let digits = text.len() - text.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    text[text.len() - digits..].parse().ok()
+}
+
+fn keep_counter(record: &mut ProjectRecord, made: &[Task]) -> Result<()> {
+    if made.is_empty() {
+        return Ok(());
+    }
+    if record.keys_format() {
+        let next = atm_common::keys::next_task_number(record, &[])?;
+        if record.next_number() != Some(next) {
+            record.set_next_number(next);
+        }
+        return Ok(());
+    }
+    let highest = made
+        .iter()
+        .filter_map(Task::id)
+        .filter_map(legacy_number)
+        .max();
+    if let Some(after) = highest.and_then(|n| n.checked_add(1))
+        && record.next_id().is_some_and(|kept| kept < after)
+    {
+        record.set_next_id(after);
+    }
+    Ok(())
 }
 
 fn place(data: &mut ChangeData, place: TaskPlace) -> Result<&mut ProjectRecord> {

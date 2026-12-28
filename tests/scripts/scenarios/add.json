@@ -48,8 +48,7 @@
               "created_by": "alice",
               "updated_by": "alice"
             }
-          ],
-          "meta": { "next_id": 3 }
+          ]
         }
       }
     }
@@ -241,7 +240,7 @@
       "stdoutIncludes": ["T-001", "T-002"],
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "sprints": [{ "id": "Now", "state": "active" }], "next_id": 3 },
+          "meta": { "sprints": [{ "id": "Now", "state": "active" }] },
           "tasks": [
             {
               "id": "T-001",

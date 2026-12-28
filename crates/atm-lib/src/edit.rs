@@ -12,7 +12,6 @@ use atm_common::{
 };
 use atm_db::working::ChangeData;
 
-use crate::changes::scope::TaskScope;
 use crate::project::Project;
 
 mod input_value;
@@ -271,19 +270,6 @@ fn shown_cycle(cycle: &[&TaskId]) -> String {
         .join(" -> ")
 }
 
-#[derive(Default)]
-struct ArchiveIndex(Option<HashSet<TaskId>>);
-
-impl ArchiveIndex {
-    fn has(&mut self, work: &mut ChangeData, id: &TaskId) -> Result<bool> {
-        if self.0.is_none() {
-            let ids = task_ids(work.archive()?).cloned().collect();
-            self.0 = Some(ids);
-        }
-        Ok(self.0.as_ref().is_some_and(|ids| ids.contains(id)))
-    }
-}
-
 fn join(references: &[BatchReference]) -> String {
     references
         .iter()
@@ -299,7 +285,7 @@ fn placeholder_of(entries: &[NewTask], reference: &BatchReference) -> Option<usi
 }
 
 fn add_tasks(
-    work: &mut ChangeData,
+    work: &mut AddInput,
     entries: &[NewTask],
     actor: Option<&Actor>,
     stamp: Instant,
@@ -333,15 +319,15 @@ fn add_tasks(
         }
     };
     let existing: HashSet<TaskId> = task_ids(&work.record).cloned().collect();
-    let known = |id: &TaskId| existing.contains(id) || ids.contains(id);
-    let mut archived = ArchiveIndex::default();
+    let archived: HashSet<&TaskId> = work.archive.iter().filter_map(Task::id).collect();
+    let known = |id: &TaskId| existing.contains(id) || ids.contains(id) || archived.contains(id);
     for ((task, real), entry) in tasks.iter_mut().zip(&ids).zip(entries) {
         task.set_id(real);
         let mut missing = Vec::new();
         let mut found = Vec::new();
         for d in &entry.dependencies {
             match rename(d) {
-                Some(id) if known(&id) || archived.has(work, &id)? => {
+                Some(id) if known(&id) => {
                     found.push(TaskReference::Task(id));
                 }
                 Some(id) => missing.push(BatchReference::Text(id.to_string())),
@@ -364,7 +350,7 @@ fn add_tasks(
                     return Err(Error::Invalid(format!("{real} can't be related to itself")));
                 }
                 match id {
-                    Some(id) if known(&id) || archived.has(work, &id)? => {
+                    Some(id) if known(&id) => {
                         kept.push(TaskReference::Task(id));
                     }
                     _ => {
@@ -384,16 +370,16 @@ fn add_tasks(
             shown_cycle(&cycle)
         )));
     }
-    work.tasks().extend(tasks.iter().cloned());
+    work.record.tasks_mut().extend(tasks.iter().cloned());
     Ok(tasks)
 }
 
 fn add_keyed_tasks(
-    work: &mut ChangeData,
+    work: &mut AddInput,
     mut tasks: Vec<Task>,
     entries: &[NewTask],
 ) -> Result<Vec<Task>> {
-    let archive: Vec<Task> = work.archive()?.tasks().to_vec();
+    let archive: Vec<Task> = work.archive.clone();
     let first = next_task_number(&work.record, &archive)?;
     first
         .checked_add(tasks.len() as u64)
@@ -477,7 +463,7 @@ fn add_keyed_tasks(
         )));
     }
     work.record.set_next_number(first + tasks.len() as u64);
-    work.tasks().extend(tasks.iter().cloned());
+    work.record.tasks_mut().extend(tasks.iter().cloned());
     Ok(tasks)
 }
 
@@ -500,32 +486,60 @@ pub fn add_new_tasks(project: &mut Project, entries: &[NewTask]) -> Result<NewTa
     let actor = project.actor().cloned();
     let stamp = project.now();
     crate::changes::retried(|| {
-        let scope = scope_of_new(project, entries)?;
-        project.write_task_changes(|| {
-            let mut work = scope.change_data(atm_common::CoordinationRecord::default());
-            let tasks = add_tasks(&mut work, entries, actor.as_ref(), stamp)?;
-            let created: Vec<TaskId> = tasks.iter().filter_map(|t| t.id().cloned()).collect();
-            let vocab = Vocabulary::of_record(&work.record)?;
-            Ok((
-                scope.changes_making(&work.record, &[], &created),
-                NewTasks { tasks, vocab },
-            ))
-        })
+        let input = read_add(project, entries)?;
+        let decision = decide_add(input, entries, actor.as_ref(), stamp)?;
+        project.write_decision(decision)
     })
 }
 
-fn scope_of_new(project: &Project, entries: &[NewTask]) -> Result<TaskScope> {
-    if !keys_format(&project.settings()?) {
-        return TaskScope::every_task(project);
-    }
-    let named: Vec<TaskId> = entries
+struct AddInput {
+    record: ProjectRecord,
+    archive: Vec<Task>,
+}
+
+fn read_add(project: &Project, entries: &[NewTask]) -> Result<AddInput> {
+    let data = project.data();
+    let settings = project.settings()?;
+    let tasks = if keys_format(&settings) {
+        let named: Vec<TaskId> = entries
+            .iter()
+            .flat_map(|e| e.dependencies.iter().chain(&e.related))
+            .filter(|reference| placeholder_of(entries, reference).is_none())
+            .filter_map(|reference| project.resolve_task(reference.as_text()?).ok())
+            .collect();
+        let mut tasks = data.tasks_with_ids(&named)?;
+        tasks.extend(data.dependency_closure(&tasks)?);
+        if let Some(highest) = data.highest_numbered()?
+            && !tasks.iter().any(|t| t.id() == highest.id())
+        {
+            tasks.push(highest);
+        }
+        tasks
+    } else {
+        data.tasks(&atm_db::Query::new())?
+    };
+    Ok(AddInput {
+        record: data.working_record(&settings, tasks)?,
+        archive: data.archived_tasks()?,
+    })
+}
+
+fn decide_add(
+    mut input: AddInput,
+    entries: &[NewTask],
+    actor: Option<&Actor>,
+    stamp: Instant,
+) -> Result<crate::changes::Decision<NewTasks>> {
+    let tasks = add_tasks(&mut input, entries, actor, stamp)?;
+    let vocab = Vocabulary::of_record(&input.record)?;
+    let writes = tasks
         .iter()
-        .flat_map(|e| e.dependencies.iter().chain(&e.related))
-        .filter(|reference| placeholder_of(entries, reference).is_none())
-        .filter_map(|reference| project.resolve_task(reference.as_text()?).ok())
+        .map(|task| crate::changes::RecordWrite::CreateTask(Box::new(task.clone())))
         .collect();
-    TaskScope::read(project, &named, &atm_common::CoordinationRecord::default())?
-        .with_highest_numbered(project)
+    Ok(crate::changes::Decision::writing(
+        NewTasks { tasks, vocab },
+        writes,
+    ))
 }
 
 /// What `atm task edit` changes: what isn't given (`None`, or an empty list) changes nothing; `backlog` takes the task

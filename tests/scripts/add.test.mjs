@@ -1,5 +1,5 @@
-// Several agents adding tasks at once (DM-2.3): meta.next_id is read and advanced under the lock, so every new task
-// gets its own ID and the file stays valid.
+// Several agents adding tasks at once (DM-2.3): each new task carries the ID its command chose, and one made meanwhile
+// under that ID sends the command to choose again, so every new task gets its own ID and the file stays valid.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -35,7 +35,7 @@ test(`${AGENTS} agents adding ${EACH} tasks each at once: every task gets its ow
     const ids = data.tasks.map((t) => t.id);
     assert.equal(ids.length, AGENTS * EACH);
     assert.equal(new Set(ids).size, ids.length, 'no ID given twice');
-    assert.equal(data.meta.next_id, AGENTS * EACH + 1);
+    assert.equal(data.meta, undefined, 'a file that keeps no counter is given none');
     assert.deepEqual(
       [...ids].sort(),
       Array.from({ length: AGENTS * EACH }, (_, i) => `T-${String(i + 1).padStart(3, '0')}`),

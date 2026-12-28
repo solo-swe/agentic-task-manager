@@ -36,6 +36,7 @@ pub struct TaskFiles {
     archive: RefCell<Option<Result<Arc<Vec<Task>>>>>,
     read_at: RefCell<Option<ChangeCursor>>,
     held_writes: RefCell<Option<Vec<ChangeSet>>>,
+    as_read: RefCell<Option<Arc<TaskSnapshot>>>,
 }
 
 #[derive(Debug)]
@@ -66,6 +67,7 @@ impl TaskFiles {
             archive: RefCell::new(None),
             read_at: RefCell::new(None),
             held_writes: RefCell::new(None),
+            as_read: RefCell::new(None),
         }
     }
 
@@ -216,7 +218,7 @@ impl TaskFiles {
         if held.is_empty() {
             return done;
         }
-        *self.snapshot.borrow_mut() = None;
+        *self.snapshot.borrow_mut() = self.as_read.borrow_mut().take().map(Ok);
         let written = self.write_all(held);
         let value = done?;
         written.map(|()| value)
@@ -224,6 +226,9 @@ impl TaskFiles {
 
     fn hold(&self, changes: ChangeSet) -> Result<()> {
         let read = self.snapshot()?;
+        if read.text.is_some() && self.as_read.borrow().is_none() {
+            *self.as_read.borrow_mut() = Some(Arc::clone(&read));
+        }
         let mut work = ChangeData::new(
             read.file.record.clone(),
             WorkLocation::default(),
