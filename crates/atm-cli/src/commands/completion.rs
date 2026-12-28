@@ -179,13 +179,21 @@ fn candidates_in(values: Values, folder: &mut WorkingFolder) -> Vec<CompletionCa
         .collect()
 }
 
+/// Where the shell's completions come from: the runtime the process loaded, and the folder it runs in (none when that
+/// can't be read: nothing of a project completes then).
+#[derive(Clone)]
+pub struct CompletionSource {
+    pub runtime: atm_common::Result<atm_lib::AtmRuntime>,
+    pub folder: Option<std::path::PathBuf>,
+}
+
 /// The command at `path` and its subcommands, with no `help` subcommand in any group (`atm help` is atm's own) and, given
-/// a runtime, atm's completers on their arguments, completing in it.
+/// a source, atm's completers on their arguments, completing from it.
 #[must_use]
 pub fn settle(
     command: clap::Command,
     path: &str,
-    runtime: Option<&atm_common::Result<atm_lib::AtmRuntime>>,
+    source: Option<&CompletionSource>,
 ) -> clap::Command {
     let ids: Vec<String> = command
         .get_arguments()
@@ -200,11 +208,11 @@ pub fn settle(
         command = command.mut_arg(id, |a| a.index(at + 1));
     }
     for id in ids {
-        if let (Some(values), Some(runtime)) = (values_for(path, &id), runtime) {
-            let runtime = runtime.clone();
+        if let (Some(values), Some(source)) = (values_for(path, &id), source) {
+            let source = source.clone();
             command = command.mut_arg(id, |a| {
                 a.add(ArgValueCandidates::new(move || {
-                    shell::candidates(values, runtime.clone())
+                    shell::candidates(values, source.clone())
                 }))
             });
         }
@@ -219,7 +227,7 @@ pub fn settle(
         } else {
             format!("{path} {name}")
         };
-        command = command.mut_subcommand(name, |s| settle(s, &sub_path, runtime));
+        command = command.mut_subcommand(name, |s| settle(s, &sub_path, source));
     }
     command
 }

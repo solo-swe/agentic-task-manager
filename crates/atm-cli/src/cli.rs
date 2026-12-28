@@ -251,10 +251,10 @@ pub fn cli_command() -> clap::Command {
     commands::completion::settle(Cli::command(), "", None)
 }
 
-/// The command tree as shell completion reads it: [`cli_command`]'s, with atm's values completed in `runtime` (task
+/// The command tree as shell completion reads it: [`cli_command`]'s, with atm's values completed from `source` (task
 /// IDs, sprints, statuses, …).
-pub fn completing_command(runtime: &atm_common::Result<atm_lib::AtmRuntime>) -> clap::Command {
-    commands::completion::settle(Cli::command(), "", Some(runtime))
+pub fn completing_command(source: &commands::completion::CompletionSource) -> clap::Command {
+    commands::completion::settle(Cli::command(), "", Some(source))
 }
 
 /// The folder atm runs in: the current one, `--dir`'s when it gave one (`refused_dir` when it isn't a folder atm could

@@ -40,6 +40,10 @@ const FOLDER_GIVEN_A_RUNTIME: Record<string, string> = {
   'crates/atm-cli/src/commands/tests.rs': 'the folder’s own tests, in the test runtime',
 };
 
+const READING_CURRENT_FOLDER: Record<string, string> = {
+  'crates/atm-cli/src/main.rs': 'the CLI’s process reads the folder it runs in where it starts, and hands it on',
+};
+
 function isIntegrationTest(path: string): boolean {
   return /^(crates\/[^/]+|app\/src-tauri)\/tests\//.test(path) || /(^|\/)integration_tests(\.rs|\/)/.test(path);
 }
@@ -83,6 +87,10 @@ describe('unit tests run on the test runtime', () => {
 
   it('a CLI folder is made in a runtime handed to it only where the process starts, and in its own tests', () => {
     expect(naming(/\bWorkingFolder::new\(/)).toEqual(Object.keys(FOLDER_GIVEN_A_RUNTIME).sort());
+  });
+
+  it('the folder the process runs in is read only where atm starts: a test never finds this repository’s project', () => {
+    expect(naming(/\bcurrent_dir\(\)/)).toEqual(Object.keys(READING_CURRENT_FOLDER).sort());
   });
 
   it('a crate’s integration tests are told apart from its unit tests', () => {

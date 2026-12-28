@@ -119,8 +119,11 @@ fn candidates_carry_their_help_and_a_failure_is_nothing() {
 
 #[test]
 fn the_tree_is_settled_with_its_completers_only_for_completion() {
-    let runtime = Ok(atm_lib::runtime::MemoryRuntime::default().runtime());
-    let completing = crate::cli::completing_command(&runtime);
+    let source = CompletionSource {
+        runtime: Ok(atm_lib::runtime::MemoryRuntime::default().runtime()),
+        folder: None,
+    };
+    let completing = crate::cli::completing_command(&source);
     for tree in [crate::cli::cli_command(), completing.clone()] {
         let state = tree
             .find_subcommand("task")
@@ -141,13 +144,11 @@ fn the_tree_is_settled_with_its_completers_only_for_completion() {
         tree.find_subcommand("task")
             .and_then(|t| t.find_subcommand("state"))
             .and_then(|s| s.get_arguments().find(|a| a.get_id() == "task_id"))
-            .and_then(|a| {
-                a.get::<clap_complete::engine::ArgValueCandidates>()
-                    .map(clap_complete::engine::ArgValueCandidates::candidates)
-            })
+            .and_then(|a| a.get::<clap_complete::engine::ArgValueCandidates>())
+            .is_some()
     };
-    assert!(completer(&completing).is_some());
-    assert!(completer(&crate::cli::cli_command()).is_none());
+    assert!(completer(&completing));
+    assert!(!completer(&crate::cli::cli_command()));
 }
 
 #[test]

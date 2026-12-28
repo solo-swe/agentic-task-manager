@@ -134,7 +134,7 @@
     },
     {
       "file": "crates/atm-cli/src/commands/completion/shell.rs",
-      "why": "answers the shell's completion request in the folder it is in, in the runtime the process loaded (ATM-987); what each argument completes to is candidates_in's, unit-tested (ATM-956)",
+      "why": "answers the shell's completion request in the folder and the runtime the process read where it started (ATM-987, ATM-1379); what each argument completes to is candidates_in's, unit-tested (ATM-956)",
       "tested_by": "the CLI suite's completion tests (cli.test.mjs), which ask the built atm for completions as a shell does",
       "run_by": "program"
     },

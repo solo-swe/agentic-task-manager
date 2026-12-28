@@ -32,7 +32,11 @@ fn real_runtime() -> atm_common::Result<atm_lib::AtmRuntime> {
 
 fn command_line() -> u8 {
     let runtime = real_runtime();
-    clap_complete::CompleteEnv::with_factory(|| cli::completing_command(&runtime)).complete();
+    let source = commands::completion::CompletionSource {
+        runtime: runtime.clone(),
+        folder: std::env::current_dir().ok(),
+    };
+    clap_complete::CompleteEnv::with_factory(|| cli::completing_command(&source)).complete();
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let (dir, args) = cli::leading_dir(&args);
     let refused = dir.filter(|dir| std::env::set_current_dir(dir).is_err());
