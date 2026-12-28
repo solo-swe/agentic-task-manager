@@ -67,8 +67,10 @@ Each command becomes three steps:
    claims), not `&mut ChangeData`. Its tests build those records and check the outcome and the writes.
 
    As built (ATM-1400): a new sprint's place is its own `manual_order`, so `CreateSprint` carries the sprint alone.
-   `FieldChanges::between(read, after)` names the fields that differ, as the record is written, with what each held
-   when read. The claim changes are `ClaimChange::Set` and `ClaimChange::Remove`; `Project::write_records(writes,
+   `FieldChanges::between(read, after)` keeps both records and names the fields that differ, each a variant of the
+   record's own field enum (`TaskField`, `SprintField`, …: atm-common's `RecordFields`, made beside each record by a
+   macro that fails to compile when a field is left out). An update compares and copies those fields one by one; the
+   record it writes is the one just read with them taken from `after`, so it carries that read's version. The claim changes are `ClaimChange::Set` and `ClaimChange::Remove`; `Project::write_records(writes,
    claims)` writes both.
 3. **Write**: one writer, atm-lib's, applies the writes through the DAOs in one batch (§2), in the order of §4, then
    the claim changes to the local record.

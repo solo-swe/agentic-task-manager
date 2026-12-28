@@ -298,6 +298,40 @@ by_name!(
     review,
 );
 
+crate::record_fields::record_fields!(
+    Project, ProjectField {
+        Id => id,
+        Project => project,
+        Description => description,
+        Created => created,
+        Format => format,
+        Key => key,
+        Collection => collection,
+        KeyHistory => key_history,
+        NextNumber => next_number,
+        NextId => next_id,
+        Repository => repository,
+        RepositoryType => repository_type,
+        Logo => logo,
+        Dashboard => dashboard,
+        LeaseMinutes => lease_minutes,
+        Archived => archived,
+        ArchivedAt => archived_at,
+        Archive => archive,
+        Labels => labels,
+        Deleted => deleted,
+        Workflow => workflow,
+        Statuses => statuses,
+        Types => types,
+        Priorities => priorities,
+        DefaultPriority => default_priority,
+        Components => components,
+        SprintNames => sprint_names,
+        Review => review,
+    }
+    stamps []
+);
+
 impl Project {
     /// The version its store gave when they were read, which a write of them names; none when they weren't read from
     /// a store that keeps versions.

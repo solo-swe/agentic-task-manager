@@ -194,6 +194,21 @@ pub struct Sprint {
     version: VersionSlot,
 }
 
+crate::record_fields::record_fields!(
+    Sprint, SprintField {
+        Id => id,
+        State => state,
+        Goal => goal,
+        Release => release,
+        Due => due,
+        StartedAt => started_at,
+        EndedAt => ended_at,
+        Report => report,
+        ManualOrder => manual_order,
+    }
+    stamps []
+);
+
 impl Sprint {
     /// The version its store gave when it was read, which a write of it names; none when it wasn't read from a store
     /// that keeps versions.

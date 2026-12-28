@@ -69,10 +69,7 @@ fn with(held: &Task, fields: &[(&str, Value)]) -> Task {
 
 fn update(store: &TaskStore, at: &str, fields: &[(&str, Value)]) -> RecordWrite {
     let read = task(store, at);
-    RecordWrite::UpdateTask(
-        id(at),
-        FieldChanges::between(&read, &with(&read, fields)).unwrap(),
-    )
+    RecordWrite::UpdateTask(id(at), FieldChanges::between(&read, &with(&read, fields)))
 }
 
 fn written_elsewhere(store: &TaskStore, at: &str, fields: &[(&str, Value)]) {

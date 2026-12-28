@@ -1,153 +1,84 @@
 use std::fmt::Display;
 
 use atm_common::{
-    Claim, Error, Project, ProjectUid, RecordVersion, Release, ReleaseId, Result, Sprint, SprintId,
+    Claim, Error, Project, ProjectUid, RecordFields, Release, ReleaseId, Result, Sprint, SprintId,
     Task, TaskId,
 };
 use atm_db::{Dao, TaskStore};
-use serde::Serialize;
-use serde::de::DeserializeOwned;
-use serde_json::{Map, Value};
 
 use super::TRIES;
-
-/// A record a decision writes field by field: a task, a sprint, a release, the project.
-pub trait Record: Serialize + DeserializeOwned {
-    /// The fields every write sets afresh (when, and by whom), which two writes never clash on.
-    const STAMPS: &'static [&'static str] = &[];
-
-    /// The state of the record the store gave when it was read, for a write to name.
-    fn version(&self) -> Option<&RecordVersion>;
-}
-
-impl Record for Task {
-    const STAMPS: &'static [&'static str] = &["updated_at", "updated_by"];
-
-    fn version(&self) -> Option<&RecordVersion> {
-        Task::version(self)
-    }
-}
-
-impl Record for Project {
-    fn version(&self) -> Option<&RecordVersion> {
-        Project::version(self)
-    }
-}
-
-impl Record for Sprint {
-    fn version(&self) -> Option<&RecordVersion> {
-        Sprint::version(self)
-    }
-}
-
-impl Record for Release {
-    fn version(&self) -> Option<&RecordVersion> {
-        Release::version(self)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct FieldChange {
-    field: String,
-    read: Option<Value>,
-    value: Option<Value>,
-}
 
 /// The fields an update of a `T` sets, each to a value (never "add one" or "toggle"), with what each held when the
 /// record was read: so it can be written again with the effect of once (docs/store-writes-design.md §4).
 #[derive(Debug, Clone, PartialEq)]
-pub struct FieldChanges<T> {
-    changes: Vec<FieldChange>,
-    record: std::marker::PhantomData<T>,
+pub struct FieldChanges<T: RecordFields> {
+    read: Box<T>,
+    after: Box<T>,
+    fields: Vec<T::Field>,
 }
 
 enum UpdateOutcome<T> {
     Held,
     Write(T),
-    Clash(String),
+    Clash(&'static str),
 }
 
-fn fields_of<T: Serialize>(record: &T) -> Result<Map<String, Value>> {
-    match serde_json::to_value(record) {
-        Ok(Value::Object(fields)) => Ok(fields),
-        Ok(_) => Err(Error::failed("a record is written as an object of fields")),
-        Err(e) => Err(Error::failed(format!("a record can't be written: {e}"))),
-    }
-}
-
-impl<T: Record> FieldChanges<T> {
+impl<T: RecordFields> FieldChanges<T> {
     /// The fields `after` sets that `read`, the record as read, held otherwise.
-    ///
-    /// # Errors
-    /// When either can't be written as fields.
-    pub fn between(read: &T, after: &T) -> Result<Self> {
-        let read = fields_of(read)?;
-        let after = fields_of(after)?;
-        let mut names: Vec<&String> = read.keys().chain(after.keys()).collect();
-        names.sort();
-        names.dedup();
-        let changes = names
-            .into_iter()
-            .filter(|name| read.get(*name) != after.get(*name))
-            .map(|name| FieldChange {
-                field: name.clone(),
-                read: read.get(name).cloned(),
-                value: after.get(name).cloned(),
-            })
+    #[must_use]
+    pub fn between(read: &T, after: &T) -> Self {
+        let fields = T::FIELDS
+            .iter()
+            .copied()
+            .filter(|field| !read.same_field(after, *field))
             .collect();
-        Ok(Self {
-            changes,
-            record: std::marker::PhantomData,
-        })
+        Self {
+            read: Box::new(read.clone()),
+            after: Box::new(after.clone()),
+            fields,
+        }
     }
 
     /// Whether it sets nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.changes.is_empty()
+        self.fields.is_empty()
     }
 
-    fn stamp(change: &FieldChange) -> bool {
-        T::STAMPS.contains(&change.field.as_str())
+    /// The fields it sets, in the order the record declares them.
+    #[must_use]
+    pub fn fields(&self) -> &[T::Field] {
+        &self.fields
     }
 
-    fn against(&self, current: &T) -> Result<UpdateOutcome<T>> {
-        let mut held = fields_of(current)?;
-        let substantive: Vec<&FieldChange> =
-            self.changes.iter().filter(|c| !Self::stamp(c)).collect();
+    fn against(&self, current: &T) -> UpdateOutcome<T> {
+        let substantive: Vec<T::Field> = self
+            .fields
+            .iter()
+            .copied()
+            .filter(|field| !T::STAMPS.contains(field))
+            .collect();
         let considered = if substantive.is_empty() {
-            self.changes.iter().collect()
+            &self.fields
         } else {
-            substantive.clone()
+            &substantive
         };
         if considered
             .iter()
-            .all(|c| held.get(&c.field) == c.value.as_ref())
+            .all(|field| current.same_field(&self.after, *field))
         {
-            return Ok(UpdateOutcome::Held);
+            return UpdateOutcome::Held;
         }
-        if let Some(clash) = substantive.iter().find(|c| {
-            let now = held.get(&c.field);
-            now != c.value.as_ref() && now != c.read.as_ref()
+        if let Some(clash) = substantive.iter().find(|field| {
+            !current.same_field(&self.after, **field) && !current.same_field(&self.read, **field)
         }) {
-            return Ok(UpdateOutcome::Clash(clash.field.clone()));
+            return UpdateOutcome::Clash(T::field_name(*clash));
         }
-        for change in &self.changes {
-            match &change.value {
-                Some(value) => held.insert(change.field.clone(), value.clone()),
-                None => held.remove(&change.field),
-            };
+        let mut merged = current.clone();
+        for field in &self.fields {
+            merged.take_field(&self.after, *field);
         }
-        if let Some(version) = current.version() {
-            held.insert(
-                // ast-grep-ignore: record-version-set-by-store-reads-rust
-                RecordVersion::READ_FIELD.into(),
-                Value::from(version.as_str()),
-            );
-        }
-        serde_json::from_value(Value::Object(held))
-            .map(UpdateOutcome::Write)
-            .map_err(|e| Error::failed(format!("an updated record can't be read: {e}")))
+        UpdateOutcome::Write(merged)
     }
 }
 
@@ -208,24 +139,28 @@ pub enum ClaimChange {
     Remove(TaskId),
 }
 
-fn holds<T: Record>(kept: &T, made: &T) -> Result<bool> {
-    let kept = fields_of(kept)?;
-    Ok(fields_of(made)?
+fn holds<T: RecordFields>(kept: &T, made: &T) -> bool {
+    T::FIELDS
         .iter()
-        .all(|(field, value)| kept.get(field) == Some(value)))
+        .filter(|field| !T::STAMPS.contains(field))
+        .all(|field| kept.same_field(made, *field))
 }
 
-fn create<T: Record, I: Display>(mut dao: impl Dao<T, Id = I>, id: &I, record: &T) -> Result<()> {
+fn create<T: RecordFields, I: Display>(
+    mut dao: impl Dao<T, Id = I>,
+    id: &I,
+    record: &T,
+) -> Result<()> {
     match dao.read(id)? {
         None => dao.create(record).map(drop),
-        Some(kept) if holds(&kept, record)? => Ok(()),
+        Some(kept) if holds(&kept, record) => Ok(()),
         Some(_) => Err(Error::Conflict(format!(
             "another record was made as {id} since this command read"
         ))),
     }
 }
 
-fn update<T: Record, I: Display>(
+fn update<T: RecordFields, I: Display>(
     mut dao: impl Dao<T, Id = I>,
     id: &I,
     changes: &FieldChanges<T>,
@@ -234,7 +169,7 @@ fn update<T: Record, I: Display>(
         let current = dao
             .read(id)?
             .ok_or_else(|| Error::Conflict(format!("{id} is gone since this command read it")))?;
-        match changes.against(&current)? {
+        match changes.against(&current) {
             UpdateOutcome::Held => return Ok(()),
             UpdateOutcome::Clash(field) => {
                 return Err(Error::Conflict(format!(

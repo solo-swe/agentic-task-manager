@@ -62,10 +62,7 @@ fn names(store: &TaskStore) -> Vec<String> {
 
 fn update(store: &TaskStore, at: &str, fields: &[(&str, Value)]) -> RecordWrite {
     let read = task(store, at).unwrap();
-    RecordWrite::UpdateTask(
-        id(at),
-        FieldChanges::between(&read, &with(&read, fields)).unwrap(),
-    )
+    RecordWrite::UpdateTask(id(at), FieldChanges::between(&read, &with(&read, fields)))
 }
 
 fn written_elsewhere(store: &TaskStore, at: &str, fields: &[(&str, Value)]) {
@@ -78,26 +75,21 @@ fn written_elsewhere(store: &TaskStore, at: &str, fields: &[(&str, Value)]) {
 }
 
 #[test]
-fn field_changes_name_the_fields_that_differ_with_what_each_held_when_read() {
+fn field_changes_name_the_fields_that_differ_in_the_order_the_record_declares_them() {
+    use atm_common::RecordFields;
     let read: Task = record(json!({"id": ONE, "name": "One", "status": "todo"}));
-    assert!(FieldChanges::between(&read, &read).unwrap().is_empty());
+    assert!(FieldChanges::between(&read, &read).is_empty());
     let after = with(
         &read,
-        &[("name", json!("Renamed")), ("status", Value::Null)],
+        &[("status", Value::Null), ("name", json!("Renamed"))],
     );
-    let changes = FieldChanges::between(&read, &after).unwrap();
-    let named: Vec<(&str, Option<&Value>, Option<&Value>)> = changes
-        .changes
+    let changes = FieldChanges::between(&read, &after);
+    let named: Vec<&str> = changes
+        .fields()
         .iter()
-        .map(|c| (c.field.as_str(), c.read.as_ref(), c.value.as_ref()))
+        .map(|field| Task::field_name(*field))
         .collect();
-    assert_eq!(
-        named,
-        [
-            ("name", Some(&json!("One")), Some(&json!("Renamed"))),
-            ("status", Some(&json!("todo")), None),
-        ]
-    );
+    assert_eq!(named, ["name", "status"]);
 }
 
 #[test]
@@ -236,7 +228,7 @@ fn sprints_and_releases_are_made_and_changed_field_by_field_and_made_once() {
         RecordWrite::CreateRelease(release),
         RecordWrite::UpdateRelease(
             held.id().clone(),
-            FieldChanges::between(&held, &with(&held, &[("name", json!("First"))])).unwrap(),
+            FieldChanges::between(&held, &with(&held, &[("name", json!("First"))])),
         ),
     ];
     write_records(&store, &writes).unwrap();
@@ -261,7 +253,7 @@ fn the_project_is_changed_field_by_field() {
     let renamed = with(&held, &[("project", json!("Renamed"))]);
     let write = RecordWrite::UpdateProject(
         held.id().unwrap().clone(),
-        FieldChanges::between(&held, &renamed).unwrap(),
+        FieldChanges::between(&held, &renamed),
     );
     write_records(&store, std::slice::from_ref(&write)).unwrap();
     write_records(&store, &[write]).unwrap();
@@ -273,7 +265,7 @@ fn the_project_is_changed_field_by_field() {
 fn the_writes_go_project_first_then_sprints_and_releases_then_tasks_then_sprints_deleted() {
     let sprint = |name: &str| atm_common::SprintId::parse(name).unwrap();
     let held: Task = record(json!({"id": ONE}));
-    let changes = FieldChanges::between(&held, &with(&held, &[("name", json!("X"))])).unwrap();
+    let changes = FieldChanges::between(&held, &with(&held, &[("name", json!("X"))]));
     let project: atm_common::Project = record(json!({"id": "p1"}));
     let writes = [
         RecordWrite::DeleteSprint(sprint("A")),
@@ -284,7 +276,7 @@ fn the_writes_go_project_first_then_sprints_and_releases_then_tasks_then_sprints
         RecordWrite::CreateSprint(record(json!({"id": "B"}))),
         RecordWrite::UpdateProject(
             project.id().unwrap().clone(),
-            FieldChanges::between(&project, &project).unwrap(),
+            FieldChanges::between(&project, &project),
         ),
     ];
     let mut ordered: Vec<&RecordWrite> = writes.iter().collect();
@@ -335,7 +327,7 @@ fn a_project_writes_the_records_then_the_claims_to_its_local_record() {
     let started = with(&read, &[("status", json!("in_progress"))]);
     let writes = [RecordWrite::UpdateTask(
         id(ONE),
-        FieldChanges::between(&read, &started).unwrap(),
+        FieldChanges::between(&read, &started),
     )];
     project
         .write_records(&writes, &[ClaimChange::Set(id(ONE), claim.clone())])

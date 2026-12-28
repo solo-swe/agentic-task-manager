@@ -120,6 +120,18 @@ pub struct Release {
     version: VersionSlot,
 }
 
+crate::record_fields::record_fields!(
+    Release, ReleaseField {
+        Id => id,
+        State => state,
+        Name => name,
+        Target => target,
+        Pr => pr,
+        ReleasedAt => released_at,
+    }
+    stamps []
+);
+
 impl Release {
     /// The version its store gave when it was read, which a write of it names; none when it wasn't read from a store
     /// that keeps versions.
