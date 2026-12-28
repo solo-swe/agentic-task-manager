@@ -204,10 +204,22 @@ fn release_place(vocab: &Vocabulary, id: &ReleaseId) -> Result<usize> {
         .ok_or_else(|| unknown_release(vocab, id))
 }
 
-fn store_releases(work: &mut ChangeData, releases: &[Release]) -> Result<()> {
-    work.record.set_releases(releases);
-    Vocabulary::of_record(&work.record)?;
+fn store_releases(record: &mut atm_common::ProjectRecord, releases: &[Release]) -> Result<()> {
+    record.set_releases(releases);
+    Vocabulary::of_record(record)?;
     Ok(())
+}
+
+fn new_release(vocab: &Vocabulary, new_id: &ReleaseId, edit: &ReleaseEdit) -> Result<Release> {
+    if find_release(vocab, new_id).is_some() {
+        return Err(invalid(format!(
+            "there is already a release {}",
+            quoted(new_id.as_str())
+        )));
+    }
+    let mut release = Release::planned(new_id.clone());
+    edit.clone().apply(&mut release);
+    Ok(release)
 }
 
 /// What `atm release add` added: the release, and the tasks its pull requests gave it.
@@ -258,16 +270,28 @@ pub fn add_release(
     if prs.iter().any(|n| *n <= 0) {
         return Err(invalid("--pr needs a pull request number"));
     }
-    let adding = |work: &mut ChangeData| {
+    if prs.is_empty() {
+        return project.decide_on(
+            |p| p.settings_with(Vec::new()),
+            |settings| {
+                let vocab = Vocabulary::of_record(settings)?;
+                let mut release = new_release(&vocab, new_id, edit)?;
+                if let Some(at) = released_at {
+                    release.release(at);
+                }
+                let mut releases = vocab.releases.clone();
+                releases.push(release.clone());
+                store_releases(settings, &releases)?;
+                Ok(AddedRelease {
+                    release,
+                    tasks: Vec::new(),
+                })
+            },
+        );
+    }
+    crate::changes::change_every_task(project, |work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
-        if find_release(&vocab, new_id).is_some() {
-            return Err(invalid(format!(
-                "there is already a release {}",
-                quoted(new_id.as_str())
-            )));
-        }
-        let mut release = Release::planned(new_id.clone());
-        edit.clone().apply(&mut release);
+        let mut release = new_release(&vocab, new_id, edit)?;
         let mut given = Vec::new();
         for number in prs {
             let mut own = Vec::new();
@@ -288,17 +312,12 @@ pub fn add_release(
         }
         let mut releases = vocab.releases.clone();
         releases.push(release.clone());
-        store_releases(work, &releases)?;
+        store_releases(&mut work.record, &releases)?;
         Ok(AddedRelease {
             release,
             tasks: given,
         })
-    };
-    if prs.is_empty() {
-        crate::changes::change_holding(project, &[], adding)
-    } else {
-        crate::changes::change_every_task(project, adding)
-    }
+    })
 }
 
 /// `atm release edit`: a release's name or target, each kept, set or removed (`edit`). Returns the release and the
@@ -311,16 +330,19 @@ pub fn edit_release(
     id: &ReleaseId,
     edit: &ReleaseEdit,
 ) -> Result<(Release, Vec<String>)> {
-    crate::changes::change_holding(project, &[], |work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.record)?;
-        let at = release_place(&vocab, id)?;
-        let mut releases = vocab.releases.clone();
-        let changed = edit.clone().apply(&mut releases[at]);
-        if !changed.is_empty() {
-            store_releases(work, &releases)?;
-        }
-        Ok((releases.swap_remove(at), changed))
-    })
+    project.decide_on(
+        |p| p.settings_with(Vec::new()),
+        |settings| {
+            let vocab = Vocabulary::of_record(settings)?;
+            let at = release_place(&vocab, id)?;
+            let mut releases = vocab.releases.clone();
+            let changed = edit.clone().apply(&mut releases[at]);
+            if !changed.is_empty() {
+                store_releases(settings, &releases)?;
+            }
+            Ok((releases.swap_remove(at), changed))
+        },
+    )
 }
 
 /// What marking a release by hand did: the release after it, and its tasks that weren't merged.
@@ -367,12 +389,15 @@ pub fn mark_release(
         Mark::Released(None) => Some(project.now()),
         Mark::Planned => None,
     };
-    crate::changes::change_every_task(project, |work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.record)?;
+    let archived = project.data().archived_tasks()?;
+    project.decide_on(
+        |p| p.settings_with(p.data().tasks(&atm_db::Query::new())?),
+        |work| {
+        let vocab = Vocabulary::of_record(work)?;
         let at = release_place(&vocab, id)?;
         let mut releases = vocab.releases.clone();
-        let mut tasks: Vec<Task> = work.record.tasks().to_vec();
-        tasks.extend(work.archive()?.tasks().iter().cloned());
+        let mut tasks: Vec<Task> = work.tasks().to_vec();
+        tasks.extend(archived.iter().cloned());
         let mine: Vec<&Task> = tasks
             .iter()
             .filter(|t| vocab.effective_release(t) == Some(id))
@@ -413,7 +438,8 @@ pub fn mark_release(
             open: open.clone(),
             unmerged: unmerged.clone(),
         })
-    })
+        },
+    )
 }
 
 /// What a release's rename changed: its IDs, and how many tasks and sprints follow it.
@@ -492,7 +518,7 @@ pub fn rename_release(
         if sprints > 0 {
             work.record.set_sprints(&delivering);
         }
-        store_releases(work, &releases)?;
+        store_releases(&mut work.record, &releases)?;
         Ok(RenamedRelease {
             from: old_id,
             to: new_id.clone(),
