@@ -313,13 +313,7 @@ impl<'a> CollectionData<'a> {
     /// # Errors
     /// When the archive can't be read.
     pub fn archived_tasks(&self) -> Result<Vec<Task>> {
-        Ok(self
-            .store()
-            .list_archived()?
-            .into_iter()
-            .filter(|task| task.collection() == self.collection())
-            .cloned()
-            .collect())
+        self.tasks(&Query::new().in_places(&[atm_db::TaskPlace::Archive]))
     }
 
     /// The collection's archived task `id`, its latest.

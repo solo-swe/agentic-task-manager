@@ -91,7 +91,9 @@ storage itself (a malformed file and where, a sync failing); atm's doctor runs i
 
 ## Where it stands
 
-Done and pushed: tasks 1 to 6, 7 and 8.
+Done and pushed: tasks 1 to 12, apart from task 11's refusals, ATM-1376's. `atm doctor`, `atm db archive` and
+`atm db convert` read their settings through the project, sprint and release DAOs and their tasks, archived ones too,
+page by page.
 
 - The `Dao` trait and `record_query`; the task, project, sprint and release DAOs of the three stores, archived tasks a
   condition of the task DAO; `TaskStore` and `StoreVariant`; `StoreView` as above; `Store::doctor()` in place of

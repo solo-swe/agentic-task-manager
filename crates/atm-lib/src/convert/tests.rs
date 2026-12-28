@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 
 use super::{
     BATCH, Carrying, ConversionProgress, ConvertedPart, StoreTarget, carry_reviews, carry_tasks,
-    everything, merged, present, refuse_unreadable,
+    everything, merged, present, refuse_unreadable, settings_of,
 };
 
 fn task(id: u8, name: &str, updated: &str) -> Task {
@@ -142,12 +142,40 @@ fn everything_a_store_holds_is_its_items_and_its_archive() {
         vec![item(2, "Note")],
         vec![task(1, "One", "2026-12-01T00:00:00Z")],
     );
-    let all = everything(&held).unwrap();
+    let all = everything(&held, &ProjectConfig::default()).unwrap();
     assert_eq!(
         names(&all.tasks().iter().collect::<Vec<_>>()),
         ["Note", "One"]
     );
     assert_eq!(all.info(), held.store().settings_record().unwrap().info());
+}
+
+#[test]
+fn a_stores_settings_are_its_project_sprints_and_releases_from_their_daos() {
+    let mut meta = meta();
+    meta.insert(
+        "sprints".into(),
+        json!([{"id": "S1"}, {"id": "S2", "manual_order": 0.5}]),
+    );
+    meta.insert("releases".into(), json!([{"id": "1.0"}]));
+    let held =
+        SharedMemoryStore::new(MemoryStore::new(Vec::new(), Vec::new(), &meta).unwrap()).open();
+    let settings = settings_of(&held, &ProjectConfig::default()).unwrap();
+    assert_eq!(settings, held.store().settings_record().unwrap());
+    let empty = SharedMemoryStore::new(MemoryStore::without_data()).open();
+    assert_eq!(
+        settings_of(&empty, &ProjectConfig::default()).unwrap(),
+        ProjectRecord::of(atm_common::Project::default(), Vec::new()),
+        "a store with no data yet: the defaults, no sprints or releases"
+    );
+    let named = ProjectConfig::default().with(
+        atm_common::project_config::PROJECT_KEY,
+        "01a00000-0000-7000-8000-0000000000ff",
+    );
+    assert!(
+        settings_of(&held, &named).is_err(),
+        "a project the configuration names that the store doesn't hold"
+    );
 }
 
 #[test]
@@ -158,11 +186,16 @@ fn tasks_are_carried_replacing_or_merging() {
         task(3, "Three", "2026-12-01T00:00:00Z"),
         item(4, "A note"),
     ]);
+    let config = ProjectConfig::default();
     let mut empty = SharedMemoryStore::new(MemoryStore::without_data()).open();
     let mut told = Vec::new();
     assert_eq!(
-        carry_tasks(&source, &mut empty, Carrying::Replace, &mut |p| told
-            .push(p))
+        carry_tasks(
+            &source,
+            (&mut empty, &config),
+            Carrying::Replace,
+            &mut |p| told.push(p)
+        )
         .unwrap(),
         (3, 1)
     );
@@ -194,7 +227,10 @@ fn tasks_are_carried_replacing_or_merging() {
     );
     let mut told = Vec::new();
     assert_eq!(
-        carry_tasks(&source, &mut held, Carrying::Merge, &mut |p| told.push(p)).unwrap(),
+        carry_tasks(&source, (&mut held, &config), Carrying::Merge, &mut |p| {
+            told.push(p)
+        })
+        .unwrap(),
         (4, 1)
     );
     assert_eq!(
@@ -217,7 +253,13 @@ fn tasks_are_carried_replacing_or_merging() {
             "A note"
         ]
     );
-    carry_tasks(&source, &mut held, Carrying::Replace, &mut |_| ()).unwrap();
+    carry_tasks(
+        &source,
+        (&mut held, &config),
+        Carrying::Replace,
+        &mut |_| (),
+    )
+    .unwrap();
     assert_eq!(
         names_of(&held),
         ["One, later", "Two, earlier", "Three", "A note"],
@@ -247,8 +289,12 @@ fn many_tasks_are_written_in_batches_each_told_and_none_lost() {
     let mut empty = SharedMemoryStore::new(MemoryStore::without_data()).open();
     let mut told = Vec::new();
     assert_eq!(
-        carry_tasks(&source, &mut empty, Carrying::Replace, &mut |p| told
-            .push(p))
+        carry_tasks(
+            &source,
+            (&mut empty, &ProjectConfig::default()),
+            Carrying::Replace,
+            &mut |p| told.push(p)
+        )
         .unwrap(),
         (many, 0)
     );

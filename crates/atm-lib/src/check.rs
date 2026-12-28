@@ -163,9 +163,8 @@ pub fn key_users(project: &Project, key: &str) -> Vec<(WorkspaceId, String)> {
                 continue;
             };
             if other
-                .store()
-                .settings_record()
-                .is_ok_and(|r| r.key().is_some_and(|k| k.is_named(key)))
+                .settings()
+                .is_ok_and(|s| s.key().is_some_and(|k| k.is_named(key)))
             {
                 let name = entry.name().or(entry.id().map(ProjectId::as_str));
                 found.push((workspace.id.clone(), name.unwrap_or_default().to_owned()));
@@ -187,12 +186,13 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
         let none = storage.errors.into_iter().next();
         return Err(Error::failed(none.unwrap_or_else(|| "no task data".into())));
     }
-    let read = store.settings_record().and_then(|settings| {
-        let tasks = project
-            .collection_data(atm_common::Collection::Tasks)?
-            .tasks(&atm_db::Query::new())?;
-        let archived: Vec<Task> = store.list_archived()?.into_iter().cloned().collect();
-        Ok((settings.with_tasks(tasks), archived))
+    let read = project.settings().and_then(|settings| {
+        let data = project.collection_data(atm_common::Collection::Tasks)?;
+        let tasks = data.tasks(&atm_db::Query::new())?;
+        Ok((
+            data.working_record(&settings, tasks)?,
+            data.archived_tasks()?,
+        ))
     });
     let (record, archived) = match read {
         Ok(read) => read,

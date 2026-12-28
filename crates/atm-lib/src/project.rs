@@ -19,6 +19,7 @@ use atm_vcs::Vcs;
 
 pub use collection_data::CollectionData;
 pub use runtime::{ListedWorkspace, ProjectRuntime};
+pub(crate) use settings::own_project;
 
 const NO_OTHER_COLLECTION: &str =
     "a copy of the project on another working copy's tasks has no other collection";

@@ -96,14 +96,38 @@ pub struct Conversion {
     pub archive_kept: bool,
 }
 
-/// Every item `store` holds, of each collection, its archive's too, in one record with its settings.
+/// The settings `store` holds, its project's as `config` names it ([`Project::settings`]'s rule) with its sprints and
+/// releases, each from its DAO, page by page.
+///
+/// # Errors
+/// The store can't be read; it holds several projects and `config` names none.
+pub fn settings_of(store: &TaskStore, config: &ProjectConfig) -> Result<ProjectRecord> {
+    let project = if store.store().exists() {
+        crate::project::own_project(config, &store.project_dao()?)?
+    } else {
+        atm_common::Project::default()
+    };
+    let mut record = ProjectRecord::of(project, Vec::new());
+    let sprints = crate::pages::every(&store.sprint_dao()?, &Query::new())?;
+    if !sprints.is_empty() {
+        record.set_sprints(&sprints);
+    }
+    let releases = crate::pages::every(&store.release_dao()?, &Query::new())?;
+    if !releases.is_empty() {
+        record.set_releases(&releases);
+    }
+    Ok(record)
+}
+
+/// Every item `store` holds, of each collection, its archive's too, in one record with its settings (`config` naming
+/// its project), read page by page.
 ///
 /// # Errors
 /// The store can't be read.
-pub fn everything(store: &TaskStore) -> Result<ProjectRecord> {
+pub fn everything(store: &TaskStore, config: &ProjectConfig) -> Result<ProjectRecord> {
     let every_place = Query::new().in_places(&[TaskPlace::Working, TaskPlace::Archive]);
     let tasks = crate::pages::every(&store.task_dao()?, &every_place)?;
-    Ok(store.store().settings_record()?.with_tasks(tasks))
+    Ok(settings_of(store, config)?.with_tasks(tasks))
 }
 
 fn merged(held: &[Task], from: &[Task]) -> Vec<Task> {
@@ -131,7 +155,7 @@ fn merged(held: &[Task], from: &[Task]) -> Vec<Task> {
 /// What the target refuses, or can't write.
 pub fn carry_tasks(
     record: &ProjectRecord,
-    target: &mut TaskStore,
+    (target, target_config): (&mut TaskStore, &ProjectConfig),
     carrying: Carrying,
     told: &mut dyn FnMut(ConversionProgress),
 ) -> Result<(usize, usize)> {
@@ -156,7 +180,7 @@ pub fn carry_tasks(
         return Ok((tasks.len(), inbox.len()));
     }
     let held_tasks = crate::pages::every(&target.task_dao()?, &Query::new())?;
-    let held = target.store().settings_record()?.with_tasks(held_tasks);
+    let held = settings_of(target, target_config)?.with_tasks(held_tasks);
     let carried = match carrying {
         Carrying::Replace => record.clone(),
         Carrying::Merge => held.with_tasks(merged(held.tasks(), record.tasks())),
@@ -373,13 +397,18 @@ pub fn convert(
     refuse_unreadable(&source_reviews.unreadable()?)?;
     let source_store =
         stores.open_store(crate::stores::store_key(&source.config), &source.config)?;
-    let record = everything(&source_store)?;
+    let record = everything(&source_store, &source.config)?;
     let source_files = source_store.store().data_files();
     drop((source_store, reading));
     let target_config = target.configured(&config);
     let carrying = phase("convert: the tasks carried");
     let mut target_store = stores.open_store(&target.store, &target_config)?;
-    let (tasks, inbox) = carry_tasks(&record, &mut target_store, source.carrying, told)?;
+    let (tasks, inbox) = carry_tasks(
+        &record,
+        (&mut target_store, &target_config),
+        source.carrying,
+        told,
+    )?;
     drop(carrying);
     let carrying = phase("convert: the reviews carried");
     let mut target_reviews = open_reviews(&target_config)?;

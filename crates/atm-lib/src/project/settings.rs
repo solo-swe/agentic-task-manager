@@ -21,7 +21,7 @@ impl Project {
     }
 }
 
-fn own_project(
+pub(crate) fn own_project(
     config: &ProjectConfig,
     dao: &impl Dao<atm_common::Project, Id = ProjectUid>,
 ) -> Result<atm_common::Project> {
