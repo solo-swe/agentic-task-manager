@@ -76,10 +76,12 @@ there is the order the switcher numbers them (§5).
 - **Step 3: pins.** *Pin* shows on an item (a review, a task, a document) and puts it in the bar's right end; a click
   returns to it, in whichever project it is. Pins are today's pinned tabs that show an item. A project or a view is
   not pinned: the switcher and the levels reach those.
-- **Step 4: queue mode.** *Needs you · 5* in the bar starts it: each waiting item opens in turn (reviews, questions,
-  inbox items, documents to read, across the workspace's projects, oldest first), with *Done, next* and *Skip* in a
-  bar under the page. Leaving or finishing returns to the page it was started from. It reads what the Needs you menu
-  reads.
+- **Step 4: queue mode.** *Needs you · 5* in the bar starts it: each waiting item opens in turn, with *Done, next*
+  and *Skip* in a bar under the page. Leaving or finishing returns to the page it was started from. It reads what the
+  Needs you menu reads, of the kinds its choice counts (`lib/needs-you-queue.ts`, ATM-1417): the workspace's projects
+  in their order, and in each its code reviews waiting for you, then its tasks waiting on you, then its Inbox page
+  while items are open. atm serves no time an item began waiting and nothing of documents to read, so it is neither
+  oldest first nor has documents (Hakan, ATM-1417: built from what atm serves).
 
 ## 6. How it is built beside today's shell
 
