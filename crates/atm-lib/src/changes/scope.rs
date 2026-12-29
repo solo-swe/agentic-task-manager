@@ -99,19 +99,6 @@ impl TaskScope {
         })
     }
 
-    pub(crate) fn with_highest_numbered(mut self, project: &Project) -> Result<Self> {
-        if self.whole {
-            return Ok(self);
-        }
-        let mut tasks = self.record.tasks().to_vec();
-        add(
-            &mut tasks,
-            project.data().highest_numbered()?.into_iter().collect(),
-        );
-        self.record = self.record.with_tasks(tasks);
-        Ok(self)
-    }
-
     pub(crate) fn holding(project: &Project, values: &[HeldValue]) -> Result<Option<Self>> {
         let data = project.data();
         let store = data.store();
@@ -175,24 +162,6 @@ impl TaskScope {
 
     pub(crate) fn changes_of(&self, work: &ChangeData) -> ChangeSet {
         ChangeSet::of_work(&self.record, &self.archive, work)
-    }
-
-    pub(crate) fn changes_making(
-        &self,
-        after: &ProjectRecord,
-        touched: &[TaskId],
-        created: &[TaskId],
-    ) -> ChangeSet {
-        let mut changes = self.changes(after, touched);
-        for id in created {
-            if let Some(task) = after.task(id) {
-                changes.create(task.clone());
-            }
-        }
-        if after.collection() == atm_common::Collection::Tasks {
-            changes.change_settings(&self.record, after);
-        }
-        changes
     }
 }
 

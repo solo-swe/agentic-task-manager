@@ -18,9 +18,7 @@ use atm_db::{Dao, Field, FieldValue, Query, TaskPlace};
 use serde::{Deserialize, Serialize};
 
 use crate::archive::{ArchiveRequest, archive_finished, unarchive_tasks};
-use crate::changes::scope::TaskScope;
 use crate::project::{CollectionData, Project};
-use atm_common::CoordinationRecord;
 
 const INBOX: Collection = Collection::Inbox;
 const TASKS: Collection = Collection::Tasks;
@@ -494,13 +492,11 @@ pub fn add(
     let now = project.now();
     let created = status(InboxState::Created)?;
     let task = project.working_on(INBOX, |inbox| {
-        crate::changes::retried(|| {
-            let scope = TaskScope::read(inbox, &[], &CoordinationRecord::default())?
-                .with_highest_numbered(inbox)?;
-            inbox.write_task_changes(|| {
-                let mut work = scope.change_data(CoordinationRecord::default());
-                let archive: Vec<Task> = work.archive()?.tasks().to_vec();
-                let number = next_task_number(&work.record, &archive)?;
+        let archive = inbox.data().archived_tasks()?;
+        inbox.decide_on(
+            |p| p.settings_with(p.data().highest_numbered()?.into_iter().collect()),
+            |held| {
+                let number = next_task_number(held, &archive)?;
                 let mut task = Task::draft(name_of(&text));
                 task.set_id(&TaskId::new_uuid());
                 task.set_collection(INBOX);
@@ -511,11 +507,10 @@ pub fn add(
                 if let Some(from) = from {
                     task.record_from_project(from);
                 }
-                work.tasks().push(task.clone());
-                let made: Vec<TaskId> = task.id().cloned().into_iter().collect();
-                Ok((scope.changes_making(&work.record, &[], &made), task))
-            })
-        })
+                held.tasks_mut().push(task.clone());
+                Ok(task)
+            },
+        )
     })?;
     Ok(ChangedItem {
         item: InboxItem::of_task(&task, Vec::new()),
@@ -788,21 +783,15 @@ pub fn inject(
     let by = actor(project);
     let source = Source::Item(ItemId::numbered(number));
     project.working_on(TASKS, |own| {
-        crate::changes::retried(|| {
-            let mut read = Vec::new();
-            for id in &ids {
-                read.extend(own.read_task(id)?);
-            }
-            own.write_task_changes(|| {
-                let mut changes = atm_db::ChangeSet::default();
-                for before in &read {
-                    let mut after = before.clone();
-                    after.record_source(&source);
-                    changes.update(before.clone(), after);
+        own.decide_on(
+            |p| p.settings_with(p.data().tasks_with_ids(&ids)?),
+            |held| {
+                for task in held.tasks_mut() {
+                    task.record_source(&source);
                 }
-                Ok((changes, ()))
-            })
-        })
+                Ok(())
+            },
+        )
     })?;
     let now = project.now();
     let injected = status(InboxState::Injected)?;
