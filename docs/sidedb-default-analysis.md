@@ -11,30 +11,31 @@ sidedb 0.8.0, after the sprint's store work (the DAOs, writes through the writer
 command about one task, a search), it removes what the task files cost every project (§6), its merges are covered
 case by case, and this repository and sidedb's own have run on it with nothing lost. Of the issues the analysis found
 (§8), those that were sidedb's are fixed: `atm doctor` on inbox items (ATM-1371), a remote refusing the data told
-apart from being offline (ATM-1372), the conversion's progress (ATM-1374). Two are open, both the same on either
-store, so neither is a reason to keep the task files the default: a tab's page answering only what changed
-(ATM-1354), and writes slower since they go through the writer (ATM-1402, found by this update).
+apart from being offline (ATM-1372), the conversion's progress (ATM-1374). The two found the same on either store
+are fixed too: a tab's page answering only what changed (ATM-1354), and writes slower since they went through the
+writer (ATM-1402, found by this update).
 
 ## 1. Speed
 
 From [the benchmark](sidedb-benchmark.md) (`cargo make bench-stores --sizes 10000`), the whole `atm` process, at
-10,000 tasks, on 2026-12-29 (two runs alike) and on 2026-12-25 before the sprint's store work:
+10,000 tasks, on 2026-12-29 after ATM-1402 and on 2026-12-25 before the sprint's store work:
 
 | | sidedb | Task files | sidedb, 12-25 | Task files, 12-25 |
 |---|---|---|---|---|
-| Status change | 0.20 s | 1.16 s | 0.05 s | 0.65 s |
-| A task's details | 0.05 s | 0.34 s | 0.03 s | 0.22 s |
-| An edit | 0.11 s | 0.79 s | 0.03 s | 0.62 s |
-| A search | 0.05 s | 0.40 s | 0.04 s | 0.56 s |
-| Every task listed | 1.16 s | 0.49 s | 0.92 s | 0.51 s |
-| A change shared | 0.23 s | 0.99 s | 0.75 s | 0.81 s |
+| Status change | 0.13 s | 0.70 s | 0.05 s | 0.65 s |
+| A task's details | 0.05 s | 0.23 s | 0.03 s | 0.22 s |
+| An edit | 0.09 s | 0.62 s | 0.03 s | 0.62 s |
+| A search | 0.05 s | 0.28 s | 0.04 s | 0.56 s |
+| Every task listed | 1.17 s | 0.31 s | 0.92 s | 0.51 s |
+| A change shared | 0.17 s | 0.86 s | 0.75 s | 0.81 s |
 
 - **One task and a search are sidedb's,** about six times faster than the files, and its time hardly grows with the
   project: on 2026-12-25 a status change took 0.10 s at 50,000 tasks, against 3.24 s on the files.
-- **Writes got slower on both stores** since they go through the writer (read, decide, write): a status change four
-  times on sidedb, nearly twice on the files. Now ATM-1402.
-- **Sharing is now sidedb's:** 0.23 s against 0.99 s.
-- **Reading every task is the files':** 1.16 s against 0.49 s at 10,000 tasks. The lean-commands target is 300 ms.
+- **Writes got slower on both stores** when they went through the writer (read, decide, write): a status change four
+  times on sidedb, nearly twice on the files. ATM-1402 brought the files' back to within 0.05 s of 12-25, and
+  sidedb's from 0.20 s to 0.13 s, mostly by no longer syncing at a command's end.
+- **Sharing is now sidedb's:** 0.17 s against 0.86 s.
+- **Reading every task is the files':** 1.17 s against 0.31 s at 10,000 tasks. The lean-commands target is 300 ms.
 - **The dashboard, on this repository** (1,330 tasks, 555 reviews), was where it showed. The Timeline took 0.55 s
   and Agents about 1 s until ATM-1364 and ATM-1366 brought them to 16–18 ms and 10–16 ms. The first Timeline after
   the service starts still takes about 350 ms, while the review store fills its copy of the items. Each of the
@@ -122,8 +123,8 @@ What the task files cost every project, and sidedb doesn't (Hakan, 2026-12-27):
 - **No task commits.** The task files must be committed on purpose, and those commits fill the branch's history
   beside the code's. sidedb's writes never touch the branch.
 - **Several people on one sprint without git routines.** On the task files, sharing a start or a status means a
-  commit, a pull and a push (`atm docs shared`). On sidedb a write is shared by the store's own sync, in the
-  background.
+  commit, a pull and a push (`atm docs shared`). On sidedb a write is shared by `atm sync`, or by the
+  service's sync while it runs.
 - **No archiving.** The task files grow until `atm db archive` moves finished tasks out; sidedb reads one task
   without reading the rest, so a large project needs none.
 - **The schema can change without breaking older versions.** sidedb's lenses translate between schema versions, so
@@ -168,4 +169,5 @@ What they lose:
    only what changed after is open (ATM-1354), the same on either store.
 4. **The conversion's progress:** `atm db convert` showed none. Fixed (ATM-1374).
 5. **Writes slower since they go through the writer** (§1): a status change at 10,000 tasks from 0.05 s to 0.20 s
-   on sidedb, and from 0.65 s to 1.16 s on the files. Open (ATM-1402), the same on either store.
+   on sidedb, and from 0.65 s to 1.16 s on the files. Fixed: 0.13 s and 0.70 s (ATM-1402); no command syncs at its
+   end any more, syncing is `atm sync` or the service's.

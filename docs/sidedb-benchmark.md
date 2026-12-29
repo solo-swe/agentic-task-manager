@@ -49,7 +49,18 @@ own DAO), at 10,000 tasks only, two runs alike:
 | 10,000 | sidedb | 17.05 s | 0.20 s | 1.16 s | 0.05 s | 0.05 s | 0.11 s | 0.23 s | 99.7 MB | 11.6 MB |
 
 Writes got slower on both stores (a status change four times on sidedb, nearly twice on the files), and sharing
-faster on sidedb: ATM-1402 looks into the writes. What follows is of the 2026-12-25 numbers.
+faster on sidedb. After ATM-1402, the same day:
+
+| Tasks | Store | Convert | Status change | List | Search | One task | Edit | Share | Clone | Remote |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 10,000 | files | – | 0.70 s | 0.31 s | 0.28 s | 0.23 s | 0.62 s | 0.86 s | 18.4 MB | 4.0 MB |
+| 10,000 | sidedb | 17.89 s | 0.13 s | 1.17 s | 0.05 s | 0.05 s | 0.09 s | 0.17 s | 99.7 MB | 11.6 MB |
+
+On the files, a write had worked out its changes by looking each task up in a list (quadratic), a query by a task's
+collection read every task whole, and a status change read the task file again for the project's key; each is gone.
+On sidedb, a command synced at its end when a sync was due, and while the clone kept no review database, every
+command synced the whole repository when it opened the review store; no command syncs now, only `atm sync` and the
+service. What follows is of the 2026-12-25 numbers.
 
 ## What they say
 
