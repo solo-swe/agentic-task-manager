@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { KEPT_PROJECTS_KEY, keepProjects, keptProjects } from '../../src/lib/kept-projects';
 
-// The workspaces' project lists kept for the next start (lib/kept-projects.ts, ATM-776). What is stored and how a
-// list is read back are other modules' (prefs.test.ts, load.test.ts): faked, recording what they were given
 const fakes = vi.hoisted(() => ({ stored: {} as Record<string, unknown>, read: [] as unknown[] }));
 vi.mock('../../src/lib/prefs', () => ({
   readStored: (key: string) => (fakes.stored[key] ?? {}) as Record<string, unknown>,
@@ -39,7 +37,6 @@ describe('kept projects (ATM-776)', () => {
     expect(fakes.read).toEqual([[{ id: 'a' }, { id: 'b' }]]);
   });
 
-  // ATM-1039: an unchanged answer to the tag kept doesn't bring them again
   it('its remote list kept with it, as the answer gave it, read back through its rule', () => {
     keepProjects('default', [], [{ machine: 'box' }], { etag: '"t1"' });
     expect(fakes.stored[KEPT_PROJECTS_KEY]).toEqual({

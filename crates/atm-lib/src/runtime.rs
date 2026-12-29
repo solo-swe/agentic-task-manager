@@ -1,9 +1,3 @@
-//! One running atm (ADR-013 §5): its configuration, the store its workspaces are kept in, its clock and environment,
-//! and the schemes it opens projects by. A front end builds one where it starts ([`AtmRuntime::load_in`] the process's
-//! environment) and hands it down; below it, workspaces and projects are opened through it, so a unit test runs on the
-//! test runtime ([`MemoryRuntime`]: workspaces in memory listing memory projects, a fixed clock, a fake environment,
-//! fake processes, a scripted git) and nothing it runs reads or writes the user's or starts a process (ATM-987).
-
 use std::sync::Arc;
 
 use atm_common::{
@@ -11,20 +5,29 @@ use atm_common::{
     SystemEnvironment,
 };
 use atm_db::{
-    CustomizationStore, DraftStore, FileCustomizationStore, FileDraftStore, FileMachineStore,
-    FileServerRecordStore, FileWatchStore, FileWorkspaceStore, MachineStore, WatchStore,
-    WorkspaceStore,
+    CustomizationStore, FileCustomizationStore, FileMachineStore, FileServerRecordStore,
+    FileUndoStore, FileWatchStore, FileWorkspaceStore, MachineStore, StoreRegistry, UndoStore,
+    WatchStore, WorkspaceStore,
 };
 use atm_fs::git::Git;
 use atm_fs::processes::SystemProcesses;
 
+use crate::change_watches::ChangeWatches;
 use crate::foreign::ForeignProjectCache;
+use crate::in_flight::InFlight;
+use crate::kanban_page::{KanbanAsk, KanbanPage};
 use crate::project::{ListedWorkspace, ProjectRuntime};
+use crate::project_pool::{HeldProject, PoolKey, ProjectPool};
 use crate::remote::{CorridorOpener, MachineLinks};
 use crate::schemes::{ProjectScheme, ProjectSchemes};
+use crate::task_digest::TaskDigests;
 use crate::{AtmConfig, Project, Workspaces};
 
 #[cfg(any(test, feature = "memory"))]
+#[allow(
+    clippy::disallowed_types,
+    reason = "the tests' runtime: seeded with the JSON a test writes"
+)]
 mod memory;
 
 #[cfg(any(test, feature = "memory"))]
@@ -42,21 +45,20 @@ pub struct AtmRuntime {
     clock: Arc<dyn Clock>,
     environment: Arc<dyn Environment>,
     processes: Arc<dyn Processes>,
-    /// The machine's git, as atm asks it who runs atm and in which worktree (ATM-955)
     git: Git,
+    stores: StoreRegistry,
     foreign: Arc<ForeignProjectCache>,
-    /// The user's customization (ATM-903)
+    digests: Arc<TaskDigests>,
+    review_views: Arc<crate::review_pages::ReviewViews>,
+    kanban_pages: Arc<InFlight<KanbanAsk, KanbanPage>>,
+    change_watches: Arc<ChangeWatches>,
     customization: Arc<dyn CustomizationStore>,
-    /// The user's drafts on reviews (ATM-612)
-    drafts: Arc<dyn DraftStore>,
-    /// What the agents' review watches keep (ATM-624)
+    undo: Arc<dyn UndoStore>,
     watches: Arc<dyn WatchStore>,
-    /// The user's dashboard server's record
     server_record: Arc<dyn ServerRecordStore>,
-    /// The machines the user reaches remote projects on (ATM-1034)
     machines: Arc<dyn MachineStore>,
-    /// Their connections, each opened on first use and shared by every clone of the runtime (ATM-1035)
     links: Arc<MachineLinks>,
+    projects: Option<Arc<ProjectPool>>,
 }
 
 impl AtmRuntime {
@@ -68,7 +70,6 @@ impl AtmRuntime {
     /// As [`AtmConfig::load_in`].
     pub fn load_in(environment: Arc<dyn Environment>, parameters: &ConfigValues) -> Result<Self> {
         let config = AtmConfig::load_in(&*environment, parameters)?;
-        // An older atm's projects taken in from the legacy folder the environment names (T-501)
         let legacy = atm_common::home::legacy_folder_of(config.state_dir(), &*environment);
         let workspaces = Arc::new(FileWorkspaceStore::at(config.state_dir(), legacy));
         Ok(Self {
@@ -98,7 +99,7 @@ impl AtmRuntime {
     pub fn new(config: AtmConfig, workspaces: Arc<dyn WorkspaceStore>) -> Self {
         Self {
             customization: Arc::new(FileCustomizationStore::at(config.state_dir())),
-            drafts: Arc::new(FileDraftStore::at(config.state_dir())),
+            undo: Arc::new(FileUndoStore::at(config.state_dir())),
             watches: Arc::new(FileWatchStore::at(config.state_dir())),
             server_record: Arc::new(FileServerRecordStore::at(config.state_dir())),
             machines: Arc::new(FileMachineStore::at(config.state_dir())),
@@ -110,14 +111,66 @@ impl AtmRuntime {
             environment: Arc::new(SystemEnvironment),
             processes: Arc::new(SystemProcesses),
             git: Git::system(),
+            stores: StoreRegistry::default(),
             foreign: Arc::default(),
+            digests: Arc::default(),
+            review_views: Arc::default(),
+            kanban_pages: Arc::default(),
+            change_watches: Arc::default(),
+            projects: None,
         }
+    }
+
+    /// The same, keeping the projects its workspaces' members open between the requests that use them
+    /// ([`ProjectPool`]): a long-running atm's, its service's. A command opens and closes its own.
+    #[must_use]
+    pub fn keeping_projects(mut self) -> Self {
+        self.projects = Some(Arc::default());
+        self
+    }
+
+    /// The project `key` names: one this runtime keeps, when it keeps them, or else one opened for the caller alone.
+    ///
+    /// # Errors
+    /// As [`PoolKey::opened`].
+    pub fn held_project(&self, key: &PoolKey) -> Result<HeldProject> {
+        let open = || key.opened(self);
+        match &self.projects {
+            Some(pool) => pool.take(key.clone(), open),
+            None => open().map(HeldProject::Own),
+        }
+    }
+
+    /// The watches of its stores' changes it keeps, shared by everyone waiting for a change.
+    #[must_use]
+    pub fn change_watches(&self) -> &ChangeWatches {
+        &self.change_watches
+    }
+
+    /// The task digests it keeps, one per project and collection, each caught up with its store's changes when asked
+    /// for: what the dashboard's counts, charts and cards are read from.
+    #[must_use]
+    pub fn digests(&self) -> &TaskDigests {
+        &self.digests
+    }
+
+    /// The Kanban tabs being made now, which a request asking for the same tab of the same data waits for.
+    #[must_use]
+    pub fn kanban_pages(&self) -> &InFlight<KanbanAsk, KanbanPage> {
+        &self.kanban_pages
     }
 
     /// The same, asking `git` who runs atm.
     #[must_use]
     pub fn with_git(mut self, git: Git) -> Self {
         self.git = git;
+        self
+    }
+
+    /// The same, opening projects' task stores through `stores` (a front end's: [`crate::register_known_stores`]).
+    #[must_use]
+    pub fn with_stores(mut self, stores: StoreRegistry) -> Self {
+        self.stores = stores;
         self
     }
 
@@ -128,10 +181,10 @@ impl AtmRuntime {
         self
     }
 
-    /// The same, keeping its user's drafts on reviews in `drafts`.
+    /// The same, keeping its user's undo list in `undo`.
     #[must_use]
-    pub fn with_drafts(mut self, drafts: Arc<dyn DraftStore>) -> Self {
-        self.drafts = drafts;
+    pub fn with_undo(mut self, undo: Arc<dyn UndoStore>) -> Self {
+        self.undo = undo;
         self
     }
 
@@ -163,17 +216,14 @@ impl AtmRuntime {
         self
     }
 
-    /// Its machines' connections (reached by a machine's ID: [`crate::machines::Machines::link`]).
     pub(crate) fn links(&self) -> &MachineLinks {
         &self.links
     }
 
-    /// Where the user's machines are kept (their reading and changing: [`crate::machines`]).
     pub(crate) fn machine_store(&self) -> &dyn MachineStore {
         &*self.machines
     }
 
-    /// The same, for a task that outlives a call (a connection's watcher recording what it learns).
     pub(crate) fn shared_machine_store(&self) -> Arc<dyn MachineStore> {
         Arc::clone(&self.machines)
     }
@@ -190,7 +240,6 @@ impl AtmRuntime {
         &*self.server_record
     }
 
-    /// Where the user's customization is kept (its reading and changing: [`crate::customization`]).
     pub(crate) fn customization_store(&self) -> &dyn CustomizationStore {
         &*self.customization
     }
@@ -267,12 +316,12 @@ impl AtmRuntime {
     }
 
     /// The project at `address`, opened by its scheme in this runtime: on this clock and environment and with this
-    /// state folder; with `tolerant`, a malformed task file is read as far as it can be (to show it).
+    /// state folder.
     ///
     /// # Errors
     /// A scheme it has none of; what the scheme refuses.
-    pub fn open_project(&self, address: &ProjectAddress, tolerant: bool) -> Result<Project> {
-        self.schemes.open(address, Arc::new(self.clone()), tolerant)
+    pub fn open_project(&self, address: &ProjectAddress) -> Result<Project> {
+        self.schemes.open(address, Arc::new(self.clone()))
     }
 }
 
@@ -289,6 +338,10 @@ impl ProjectRuntime for AtmRuntime {
         &self.processes
     }
 
+    fn stores(&self) -> &StoreRegistry {
+        &self.stores
+    }
+
     fn git(&self) -> &Git {
         &self.git
     }
@@ -297,12 +350,12 @@ impl ProjectRuntime for AtmRuntime {
         &*self.workspaces
     }
 
-    fn draft_store(&self) -> &dyn DraftStore {
-        &*self.drafts
-    }
-
     fn watch_store(&self) -> &dyn WatchStore {
         &*self.watches
+    }
+
+    fn undo_store(&self) -> &dyn UndoStore {
+        &*self.undo
     }
 
     fn listed_workspaces(&self) -> Vec<ListedWorkspace> {
@@ -319,12 +372,20 @@ impl ProjectRuntime for AtmRuntime {
             .collect()
     }
 
-    fn open_project(&self, address: &ProjectAddress, tolerant: bool) -> Result<Project> {
-        Self::open_project(self, address, tolerant)
+    fn open_project(&self, address: &ProjectAddress) -> Result<Project> {
+        Self::open_project(self, address)
     }
 
     fn foreign_cache(&self) -> &ForeignProjectCache {
         &self.foreign
+    }
+
+    fn task_digests(&self) -> &TaskDigests {
+        &self.digests
+    }
+
+    fn review_views(&self) -> &crate::review_pages::ReviewViews {
+        &self.review_views
     }
 }
 

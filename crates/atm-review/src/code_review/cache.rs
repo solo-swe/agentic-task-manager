@@ -1,10 +1,3 @@
-//! The review cache (ADR-018 §7): what the views compute from a recipe, kept in the clone's data folder (in git,
-//! `.git/atm/cache/`), which every worktree shares. One file per entry, named by what it holds, the format it is
-//! written in and the recipe's key, written whole (to a file of its own, then renamed into place), so a reader never
-//! sees half of one. A recipe names two commits, which never change, so an entry never goes stale; deleting the cache
-//! costs only time. An entry missing, unreadable or that doesn't parse is computed again and written over, and one
-//! that can't be written is only not kept.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -16,8 +9,6 @@ use serde::de::DeserializeOwned;
 
 use super::{ChangeOwners, CommitOwners, DiffRecipe, RoundChange, attribute, changes};
 
-/// The version of the format entries are written in: a change to what they hold is a new one, so an older atm's
-/// entries are never read as this one's.
 const FORMAT: u32 = 1;
 
 /// The cache of one clone.
@@ -54,7 +45,6 @@ impl RecipeCache {
             .iter()
             .all(|change| matches!(change, RoundChange::File(_)))
         {
-            // A cache that can't be written costs only time
             let _ = self.write(&entry, &computed);
         }
         Ok(computed)
@@ -90,14 +80,11 @@ impl RecipeCache {
         Ok(found)
     }
 
-    /// The file of the entry `what` of `recipe`.
     fn entry(&self, what: &str, recipe: &DiffRecipe) -> PathBuf {
         self.folder
             .join(format!("{what}-f{FORMAT}-{}.json", recipe.key()))
     }
 
-    /// `value` written to `entry` whole: to a file of its own beside it, then renamed into place; that file removed
-    /// when the rename fails.
     fn write(&self, entry: &Path, value: &impl Serialize) -> std::io::Result<()> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         fs::create_dir_all(&self.folder)?;
@@ -113,7 +100,6 @@ impl RecipeCache {
     }
 }
 
-/// The entry at `entry`; none when it is missing, can't be read or doesn't parse.
 fn read<T: DeserializeOwned>(entry: &Path) -> Option<T> {
     serde_json::from_slice(&fs::read(entry).ok()?).ok()
 }

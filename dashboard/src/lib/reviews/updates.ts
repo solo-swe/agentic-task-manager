@@ -1,8 +1,5 @@
-// Others' updates to an open review, held (ATM-1140, docs/review-page-design.md §7): while a review is open nothing
-// moves but by the reader's hand. A read that brings something new keeps it aside, behind one toast that counts it;
-// only what moves nothing is shown at once: the header's fields (its status, a decision by someone else), what the
-// reader may do now, and the reader's own drafts. Show puts the rest on the page.
-import type { Chain, ReviewPageData, ViewFile } from './types';
+import type { ReviewPage, ViewFile } from '$generated/api';
+import type { Chain } from './types';
 
 /** What a held read brings that the page doesn't show yet, counted for the toast */
 export interface HeldCounts {
@@ -22,13 +19,11 @@ export interface HeldCounts {
 /** A read of the review held while the page shows another: the page as shown, with what moves nothing taken from the
  * read, and the read itself, for Show */
 export interface HeldRead {
-  shown: ReviewPageData;
-  held: ReviewPageData;
+  shown: ReviewPage;
+  held: ReviewPage;
   counts: HeldCounts;
 }
 
-/** Every comment of `chains`, by id: whether it starts its thread, who wrote it, and what of it can change (its text,
- * resolved) */
 function commentsOf(chains: readonly Chain[]): Map<string, { first: boolean; author: string; text: string }> {
   const found = new Map<string, { first: boolean; author: string; text: string }>();
   const walk = (list: Chain['comments'], top: boolean) =>
@@ -40,13 +35,12 @@ function commentsOf(chains: readonly Chain[]): Map<string, { first: boolean; aut
   return found;
 }
 
-/** Every file of `files`, by path: its change as drawn (the revisions it is read at left out) */
 function changesOf(files: readonly ViewFile[]): Map<string, string> {
   return new Map(files.map((f) => [f.path, JSON.stringify({ ...f, before: null, after: null })]));
 }
 
 /** What `read` brings that `shown` doesn't show: others' work (the reader's own comments came by their hand) */
-export function heldCounts(shown: ReviewPageData, read: ReviewPageData): HeldCounts {
+export function heldCounts(shown: ReviewPage, read: ReviewPage): HeldCounts {
   const before = commentsOf(shown.chains);
   const after = commentsOf(read.chains);
   const counts: HeldCounts = { comments: 0, replies: 0, round: null, changed: 0, files: 0 };
@@ -59,7 +53,6 @@ export function heldCounts(shown: ReviewPageData, read: ReviewPageData): HeldCou
     } else if (was.text !== c.text) counts.changed += 1;
   }
   for (const id of before.keys()) if (!after.has(id)) counts.changed += 1;
-  // Files are compared within one view only: another round's files are another view, offered by the round
   if (shown.view.round === read.view.round && shown.view.against === read.view.against) {
     const was = changesOf(shown.view.files);
     const now = changesOf(read.view.files);
@@ -75,10 +68,11 @@ export function heldCounts(shown: ReviewPageData, read: ReviewPageData): HeldCou
 export const anyHeld = (counts: HeldCounts) => heldTotal(counts) > 0;
 
 /** The page as shown with what moves nothing taken from `read`: the header, what the reader may do, their drafts */
-export function withHeaderOf(shown: ReviewPageData, read: ReviewPageData): ReviewPageData {
+export function withHeaderOf(shown: ReviewPage, read: ReviewPage): ReviewPage {
   return {
     ...shown,
     review: read.review,
+    version: read.version,
     summary: read.summary,
     needs_you: read.needs_you,
     you: read.you,
@@ -90,7 +84,7 @@ export function withHeaderOf(shown: ReviewPageData, read: ReviewPageData): Revie
 /** A read arriving while `shown` is on the page: shown at once when it brings nothing that would move it (null);
  * otherwise held, the page taking only what moves nothing. A read of another view (another round or what it is
  * against: the reader's own choice) is never held: nor is one that differs only in what moves nothing */
-export function holdRead(shown: ReviewPageData, read: ReviewPageData): HeldRead | null {
+export function holdRead(shown: ReviewPage, read: ReviewPage): HeldRead | null {
   if (shown.review.id !== read.review.id) return null;
   const counts = heldCounts(shown, read);
   const sameRest =

@@ -1,6 +1,3 @@
-//! The repository's web address (ATM-918), on the in-memory store: read, set (the PR links moving with it), and
-//! filled from the version control's remote.
-
 use serde_json::{Value, json};
 
 use atm_vcs::fake::FakeRepository;
@@ -64,8 +61,8 @@ fn a_new_address_moves_the_pr_links_of_the_old_one_in_both_files() {
     );
     assert_eq!(
         json!(
-            p.store()
-                .get_archived_task(&super::super::test_support::tid("T-0"))
+            p.data()
+                .archived_task(&super::super::test_support::tid("T-0"))
                 .unwrap()
                 .unwrap()
         )["pr"]["url"],
@@ -107,7 +104,6 @@ fn a_first_address_moves_nothing_and_comes_from_nowhere() {
     );
     let set = set_repository(&mut p, "https://github.com/a/b", None).unwrap();
     assert_eq!((set.moved_links, set.previous), (0, None));
-    // Serialized with no previous address as null
     assert_eq!(
         serde_json::to_value(
             set_repository(&mut bare(json!({})), "https://github.com/c/d", None).unwrap()
@@ -155,7 +151,6 @@ fn the_address_is_filled_from_the_remote_only_when_there_is_none() {
         ensure_repository(&mut set, Some(&vcs.handle())).unwrap(),
         None
     );
-    // No version control, no remote, or a remote that isn't a web address: nothing set
     let mut local = FakeRepository::default();
     local.remote = Some("/srv/git/atm".into());
     for nothing in [

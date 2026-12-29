@@ -1,14 +1,10 @@
 // @vitest-environment node
-// The dev server's fallback page, written and removed in a folder of its own, for real (the page's stamping, on
-// values, is finish-page.test.ts)
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { devFallback, removeDevFallback, writeDevFallback } from '../../build/finish-page';
 
-// `cargo tauri dev`'s server answers an address that isn't a file with index.html: watch:page writes the page there,
-// and a build removes it, so the app's bundle never embeds it
 describe('the dev server fallback', () => {
   const dist = () => {
     const dir = mkdtempSync(join(tmpdir(), 'atm-dist-'));

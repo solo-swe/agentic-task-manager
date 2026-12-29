@@ -1,26 +1,11 @@
-//! Where the app's webviews may go, and which of their pages may call the app (ATM-677, audit A6, A10). Tauri counts
-//! every scheme the app registers as local, so a window's capability covers the `CompMD` frames (`compmd:`) and atm's
-//! own files (`atm:`) as well as the app's page: these checks keep the commands to the page, and the webviews to the
-//! app's own origins.
-//!
-//! - **Navigation (ATM-1099):** the main frame loads only the app's page (and `about:`); a link elsewhere opens in
-//!   the user's browser through `open_url` (`external`), never in the window. Frames go where the page's `frame-src`
-//!   lets them, which `CompMD` gives and checks, with no rule of atm's on top. Tauri's navigation handler gets only the
-//!   URL, so where the platform tells it a frame's navigation too (Linux, macOS), the main frame is guarded by the
-//!   platform's own means instead ([`may_load`]; ATM-1100 on macOS).
-//! - **Invokes:** a command is answered only for a call from the app's page. A call says where it comes from in its
-//!   `Origin` header; one from a frame (the `CompMD` sandbox) or from atm's files is refused.
-
 use tauri::{Runtime, Url};
 
-/// The app's page, as each platform serves it (`tauri://localhost`; on Windows and Android `http(s)://tauri.localhost`).
 const APP_PAGE: [(&str, &str); 3] = [
     ("tauri", "localhost"),
     ("http", "tauri.localhost"),
     ("https", "tauri.localhost"),
 ];
 
-/// The other origins a webview loads: the `CompMD` frames and atm's files (each platform's form).
 const FRAMES_AND_FILES: [(&str, &str); 4] = [
     ("compmd", "localhost"),
     ("http", "compmd.localhost"),
@@ -28,9 +13,6 @@ const FRAMES_AND_FILES: [(&str, &str); 4] = [
     ("http", "atm.localhost"),
 ];
 
-/// The app's page as this platform serves it, for the tests' calls (ATM-997): Tauri counts a call as the page's own
-/// (local, under the window's capability) only from its platform's form, so a test calling from `tauri://localhost`
-/// on Windows is a remote page there, refused before the app's guard sees it.
 #[cfg(test)]
 pub(crate) const PLATFORM_PAGE: &str = if cfg!(any(windows, target_os = "android")) {
     "http://tauri.localhost"
@@ -38,7 +20,6 @@ pub(crate) const PLATFORM_PAGE: &str = if cfg!(any(windows, target_os = "android
     "tauri://localhost"
 };
 
-/// The `CompMD` frames' origin as this platform serves them, for the tests' calls ([`PLATFORM_PAGE`]'s reason).
 #[cfg(test)]
 pub(crate) const PLATFORM_FRAMES: &str = if cfg!(any(windows, target_os = "android")) {
     "http://compmd.localhost"
@@ -46,7 +27,6 @@ pub(crate) const PLATFORM_FRAMES: &str = if cfg!(any(windows, target_os = "andro
     "compmd://localhost"
 };
 
-/// A development build's page, from the dev server on this machine.
 fn dev_page(url: &Url) -> bool {
     cfg!(debug_assertions)
         && url.scheme() == "http"
@@ -65,7 +45,6 @@ pub fn main_frame_may_load(url: &Url) -> bool {
     url.scheme() == "about" || is(url, &APP_PAGE) || dev_page(url)
 }
 
-/// Whether the main frame may load the page at `uri`, as a platform gives it; one refused is said on stderr.
 #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 fn main_frame_loads(uri: Option<&str>) -> bool {
     let allowed = uri
@@ -80,16 +59,10 @@ fn main_frame_loads(uri: Option<&str>) -> bool {
     allowed
 }
 
-/// How the platform's navigation handler is told of a webview's navigations, which says what [`may_load`] guards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HandlerReach {
-    /// The main frame's alone (`WebView2`'s `NavigationStarting`): the handler is the main frame's guard.
     MainFrame,
-    /// Every frame's, with no word of which (`WebKitGTK`, and `WebKit` on macOS through wry), while the platform guards
-    /// the main frame itself (`main_frame`, `main_frame_macos`): the handler lets frames go to the web.
     EveryFrameMainGuarded,
-    /// Every frame's, with no word of which, and no guard of the main frame's own (a platform with none yet): the
-    /// handler keeps every frame to the app's own origins.
     EveryFrame,
 }
 
@@ -107,9 +80,6 @@ pub fn may_load(url: &Url) -> bool {
     may_load_where(REACH, url)
 }
 
-/// Whether the navigation handler lets a webview go to `url`, told of navigations as `reach` says: the main frame's
-/// rule where it sees the main frame alone; else also the `CompMD` frames and atm's files, and the web where the main
-/// frame has a guard of its own. `file:`, `data:`, `javascript:` and `blob:` never.
 fn may_load_where(reach: HandlerReach, url: &Url) -> bool {
     let web = matches!(url.scheme(), "https" | "http");
     main_frame_may_load(url)
@@ -147,7 +117,6 @@ pub fn guarded<R: Runtime>(
     }
 }
 
-/// Whether a webview goes to `url` ([`may_load`]); one refused is said on stderr.
 fn navigates(url: &Url) -> bool {
     let allowed = may_load(url);
     if !allowed {
@@ -215,7 +184,6 @@ mod tests {
         "blob:tauri://localhost/abc",
     ];
 
-    /// The main frame loads the app's page and `about:`, nothing else: not the frames' origins, not the web
     #[test]
     fn the_main_frame_loads_only_the_apps_page() {
         for allowed in APP_PAGES {
@@ -226,8 +194,6 @@ mod tests {
         }
     }
 
-    /// A page the platform gives by its address: loaded when the main frame may load it; refused when it may not, has
-    /// no address or one that isn't a URL
     #[test]
     fn the_main_frame_loads_a_platforms_page_only_when_it_may() {
         assert!(main_frame_loads(Some(
@@ -238,9 +204,6 @@ mod tests {
         assert!(!main_frame_loads(None));
     }
 
-    /// What the navigation handler lets through, by how the platform tells it of navigations: the main frame's rule
-    /// alone where it sees the main frame alone; the frames' origins too where it sees every frame; the web too where
-    /// the main frame has a guard of its own; the other schemes never
     #[test]
     fn the_handler_lets_through_what_its_platform_leaves_to_it() {
         for reach in [
@@ -271,7 +234,6 @@ mod tests {
         }
     }
 
-    /// Windows' handler sees the main frame alone, so it is the main frame's guard: the web refused
     #[cfg(windows)]
     #[test]
     fn on_windows_the_handler_is_the_main_frames_guard() {
@@ -279,8 +241,6 @@ mod tests {
         assert!(!may_load(&url("https://example.com/")));
     }
 
-    /// Linux's and macOS's handler sees every frame and lets frames go to the web; the platform's response decision
-    /// guards the main frame (`WebKitGTK`'s, ATM-1099; `WebKit`'s, ATM-1100)
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn on_linux_and_macos_the_handler_lets_frames_go_to_the_web() {
@@ -317,8 +277,6 @@ mod tests {
         "pong"
     }
 
-    /// The guarded handler answers a call from the app's page (or one without an origin) and refuses one from any
-    /// other origin, saying so, without calling the command
     #[test]
     fn only_the_apps_page_reaches_a_command() {
         let app = tauri::test::mock_builder()
@@ -357,14 +315,12 @@ mod tests {
         );
     }
 
-    /// The guard lets a webview go where it may load, and refuses anywhere else
     #[test]
     fn the_guard_lets_a_webview_go_only_where_it_may_load() {
         assert!(navigates(&url("tauri://localhost/tasks-dashboard.html")));
         assert!(!navigates(&url("file:///etc/passwd")));
     }
 
-    /// A development build's page comes from the dev server; a release build's never does
     #[test]
     fn the_dev_server_is_the_page_only_in_a_development_build() {
         let dev = url("http://localhost:1430/tasks-dashboard.html");

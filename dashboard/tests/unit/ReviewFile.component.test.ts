@@ -3,24 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentResult } from '../../src/lib/documents';
 import type { DocumentSource } from '../../src/lib/documents/source';
 import ReviewFile, { FAR, MARGIN, holdNearCards, inView, whenIdle } from '../../src/lib/reviews/ReviewFile.svelte';
-import type { PlacedChain, ViewFile } from '../../src/lib/reviews/types';
+import type { ViewFile } from '$generated/api';
+import type { PlacedChain } from '../../src/lib/reviews/types';
+import { file as viewFile } from './review-components.helpers';
 
-// A file's card on a review's Diffs tab (lib/reviews/ReviewFile.svelte, ATM-574): its header, its fold, and its diff,
-// made once the card nears the view. The diff viewer is its own unit (DiffView.component.test.ts); here its sides are
-// stubs and CompMD doesn't load.
 const loadCompmd = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
 
-const file = (more: Partial<ViewFile> = {}): ViewFile => ({
-  path: 'src/a.rs',
-  old_path: 'src/a.rs',
-  status: 'modified',
-  binary: false,
-  patch: '@@ -1,2 +1,3 @@\n one\n-two\n+TWO\n+three\n',
-  before: 'b',
-  after: 'a',
-  ...more,
-});
+const file = (more: Partial<ViewFile> = {}): ViewFile =>
+  viewFile('src/a.rs', { patch: '@@ -1,2 +1,3 @@\n one\n-two\n+TWO\n+three\n', before: 'b', after: 'a', ...more });
 
 const side = (text: string): DocumentSource => ({
   id: text,
@@ -71,7 +62,6 @@ function show(more: Record<string, unknown> = {}) {
   return { ...result, ...handlers };
 }
 
-/** An IntersectionObserver the test drives: `seen()` brings every card it watches into view */
 function observer() {
   const watched: { callback: IntersectionObserverCallback; options?: IntersectionObserverInit }[] = [];
   const disconnect = vi.fn();
@@ -91,11 +81,9 @@ function observer() {
   };
 }
 
-/** A box from `top` to `bottom` */
 const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 100, width: 100, height: bottom - top });
 
 describe('when a card is made', () => {
-  // The observer's box is the list's grown by MARGIN on each side: the view is what is inside the margin
   const entry = (top: number, bottom: number, bounds: ReturnType<typeof rect> | null = rect(0, 600 + 2 * MARGIN)) =>
     ({ rootBounds: bounds, boundingClientRect: rect(top, bottom) }) as unknown as IntersectionObserverEntry;
 
@@ -197,7 +185,6 @@ describe('ReviewFile: a submodule’s move (ATM-583)', () => {
     ['moved', moved('1111111aaaa', '2222222bbbb'), 'The submodule moved from 1111111 to 2222222.'],
     ['added', moved(null, '3333333cccc'), 'The submodule was added, at 3333333.'],
     ['removed', moved('4444444dddd', null), 'The submodule was removed; it was at 4444444.'],
-    // ATM-599: only its folder moved, its commit the same
     [
       'its folder moved',
       { ...moved('5555555eeee', '5555555eeee'), path: 'crates/lib', status: 'renamed' as const, patch: '' },
@@ -239,7 +226,6 @@ describe('ReviewFile: a submodule’s move (ATM-583)', () => {
       ],
     } as unknown as PlacedChain;
     const { container, oncomment } = show({ file: moved('1111111aaaa', '2222222bbbb'), chains: [chain] });
-    // The chain, as a whole file's (its body is CompMD's to render, not loaded here)
     expect(container.querySelector('.review-submodule')?.textContent).toMatch(/The file[\s\S]*Hakan Serce/);
     await fireEvent.click(screen.getByText('Comment on this submodule'));
     const box = screen.getByLabelText('Comment on lib') as HTMLTextAreaElement;
@@ -260,9 +246,17 @@ describe('ReviewFile: a submodule’s move (ATM-583)', () => {
     const { container } = show({ file: moved('1111111aaaa', '2222222bbbb'), chains: [chain], onthread, you: 'Me' });
     expect(container.querySelector('.review-submodule .chain')).toBeNull();
     await fireEvent.click(
-      screen.getByRole('button', { name: 'Thread by Ana, 1 comment, waits on you: open it in the threads' }),
+      screen.getByRole('button', { name: 'Thread by Ana, 1 comment, waits on you: show it in the threads' }),
     );
     expect(onthread).toHaveBeenCalledWith(chain);
+  });
+
+  it('where threads are started in the sidebar (ATM-1375), Comment on this submodule starts one there on the whole file, no box here', async () => {
+    const onstart = vi.fn();
+    show({ file: moved('1111111aaaa', '2222222bbbb'), onthread: vi.fn(), onstart });
+    await fireEvent.click(screen.getByText('Comment on this submodule'));
+    expect(onstart).toHaveBeenCalledWith(null);
+    expect(screen.queryByLabelText('Comment on lib')).toBeNull();
   });
 
   it('a comment refused stays, saying why; Cancel and Escape close the box', async () => {
@@ -313,7 +307,6 @@ describe('ReviewFile: its diff, made when near the view', () => {
     const { container } = show({ root });
     expect(container.querySelector('.diff-view')).toBeNull();
     expect(container.querySelector('.review-file-later')).toHaveStyle({ height: '220px' });
-    // The page's Next goes to it to make it
     expect(container.querySelector('.review-file-card')).toHaveAttribute('data-pending');
     expect(io.watched[0].options).toMatchObject({ root, rootMargin: '800px 0px' });
     io.seen(false);
@@ -324,7 +317,6 @@ describe('ReviewFile: its diff, made when near the view', () => {
     expect(io.disconnect).toHaveBeenCalled();
   });
 
-  // CompMD's CR-1: a long file stood shorter than its lines, so the end moved away once it was drawn (ATM-587)
   it('a long file waits as tall as all its lines, however many', () => {
     observer();
     const lines = Array.from({ length: 600 }, (_, i) => `+line ${i}`).join('\n');
@@ -345,8 +337,6 @@ describe('ReviewFile: its diff, made when near the view', () => {
     expect(container.querySelector('.diff-view')).toBeNull();
     idle!();
     await vi.waitFor(() => expect(container.querySelector('.diff-view')).not.toBeNull());
-    // Another card: near, then in view before the page is idle (its observer is the second making one: a made card
-    // has one of its own for when it is far, FAR)
     const other = show();
     const view = { ...near, boundingClientRect: rect(900, 1000) };
     const making = io.watched.filter((w) => w.options?.rootMargin === `${MARGIN}px 0px`);
@@ -368,7 +358,6 @@ describe('ReviewFile: its diff, made when near the view', () => {
       io.seen();
       await vi.waitFor(() => expect(container.querySelector('.diff-view')).not.toBeNull());
       expect(far(io)).toHaveLength(1);
-      // Still within FAR: kept
       far(io)[0].callback([{ isIntersecting: true } as IntersectionObserverEntry], {} as never);
       expect(container.querySelector('.diff-view')).not.toBeNull();
       leave(io);
@@ -418,7 +407,6 @@ describe('ReviewFile: its diff, made when near the view', () => {
       const { container } = show();
       const inViewEntry = { isIntersecting: true, rootBounds: rect(0, 2600), boundingClientRect: rect(900, 1000) };
       io.watched[0].callback([inViewEntry as unknown as IntersectionObserverEntry], {} as never);
-      // Idle, but still held: it waits out the hold, then for the page to be idle again
       idle!();
       idle = null;
       await Promise.resolve();
@@ -428,7 +416,6 @@ describe('ReviewFile: its diff, made when near the view', () => {
       idle!();
       vi.useRealTimers();
       await vi.waitFor(() => expect(container.querySelector('.diff-view')).not.toBeNull());
-      // The wanted one, without waiting for anything
       holdNearCards(400);
       const wanted = show({ wanted: true });
       await vi.waitFor(() => expect(wanted.container.querySelector('.diff-view')).not.toBeNull());
@@ -459,7 +446,6 @@ describe('ReviewFile: its diff, made when near the view', () => {
     expect(binary.container.querySelector('.review-file-card')).not.toHaveAttribute('data-pending');
   });
 
-  // ATM-910: a refresh gives the card a new file entry for the same file; Final shows a long file whole
   it('a refresh keeps a long file’s rows as drawn: the same text redraws nothing, a changed line only itself', async () => {
     const lines = Array.from({ length: 250 }, (_, i) => `line ${i + 1}`);
     const added = (all: string[]) =>
@@ -473,12 +459,10 @@ describe('ReviewFile: its diff, made when near the view', () => {
     const rows = () => [...container.querySelectorAll('.diff-line')];
     await vi.waitFor(() => expect(rows()).toHaveLength(250));
     const [first, last] = [rows()[0], rows()[249]];
-    // The same file again, as a refresh gives it: a new entry, a new revision of the same text
     await rerender({ file: { ...added(lines), after: 'a2' }, after: side(lines.join('\n') + '\n') });
     expect(rows()).toHaveLength(250);
     await vi.waitFor(() => expect(rows()[249]).toBe(last));
     expect(rows()[0]).toBe(first);
-    // Its last line changed: that line shows it, the first stays as drawn
     const changed = [...lines.slice(0, 249), 'line 250, changed'];
     await rerender({ file: { ...added(changed), after: 'a3' }, after: side(changed.join('\n') + '\n') });
     await vi.waitFor(() => expect(container.querySelector('.diff-view')).toHaveTextContent('line 250, changed'));
@@ -490,7 +474,6 @@ describe('ReviewFile: its diff, made when near the view', () => {
     const { container, oncomment } = show({ mode: 'unified' });
     await vi.waitFor(() => expect(container.querySelector('.diff-view')).toHaveAttribute('data-mode', 'unified'));
     expect(container.querySelector('.diff-header')).toBeNull();
-    // Unified: the old line 2 removed, then the new line 2 added
     const [, two] = await screen.findAllByRole('button', { name: 'Line 2' });
     await fireEvent.mouseDown(two, { button: 0 });
     await fireEvent.mouseUp(window);

@@ -1,5 +1,3 @@
-//! `atm loop`: the work loop, the next task to work on.
-
 use atm_common::{Error, Result, SprintId, TaskId, TypeId};
 use atm_lib::changes::next_task_for;
 use atm_lib::loop_rules::Selection;
@@ -10,33 +8,27 @@ use super::{Context, WorkingFolder, print_json};
 
 /// `atm loop next`'s options.
 #[derive(Debug, Args)]
-#[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is one of the command's flags"
+)]
 pub struct NextArgs {
-    /// This sprint's tasks (repeatable; default: the active one)
     #[arg(long)]
     sprint: Vec<String>,
-    /// These tasks, in this order
     #[arg(long, value_name = "ID,ID")]
     tasks: Option<String>,
-    /// Every task: the active sprint, the planned ones, the backlog
     #[arg(long)]
     all: bool,
-    /// The tasks with no sprint
     #[arg(long)]
     backlog: bool,
-    /// Only this task type
     #[arg(long = "type")]
     type_: Option<String>,
-    /// Also tasks done together with the user (the user is watching)
     #[arg(long)]
     with_user: bool,
-    /// Also start and claim it, atomically
     #[arg(long)]
     claim: bool,
-    /// Pick among same-kind statuses
     #[arg(long)]
     status: Option<String>,
-    /// Who you are
     #[arg(long)]
     agent: Option<String>,
 }
@@ -103,7 +95,6 @@ fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> 
         task_type: args.type_.as_deref().map(TypeId::parse).transpose()?,
     };
     let project = folder.project_as(args.agent.as_deref())?;
-    // Keys, earlier prefixes, aliases or UUIDs (ADR-007 §5)
     sel.tasks = project.resolve_tasks(&references)?;
     let result = next_task_for(
         project,
@@ -114,7 +105,6 @@ fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> 
     )?;
     super::task::state::report_expired(project, &result.expired);
     if ctx.json {
-        // Whether the agent's reviews are watched (ATM-642): the loop starts its watch first when not
         let watch = project
             .actor()
             .and_then(|me| atm_lib::review_listen::watch_state(project, me).ok());
@@ -147,7 +137,6 @@ fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> 
     Ok(if result.task.is_some() { 0 } else { 3 })
 }
 
-/// `atm loop next --json`: the task picked (none: why), its claim, and the reviews' watch.
 #[derive(Serialize)]
 struct LoopPick<'a, T, C, R, W> {
     task: &'a T,

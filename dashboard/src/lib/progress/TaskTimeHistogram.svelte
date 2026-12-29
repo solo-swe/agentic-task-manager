@@ -5,9 +5,6 @@
   import { dashboard } from '../state.svelte';
   import InfoTip from '../ui/InfoTip.svelte';
 
-  // Time per task (docs/project-stats-proposal.md §4.1, T-254): how many tasks took how long, in bins that widen with
-  // time; each bar agents alone (solid) under with you (hatched, tasks done with you), one hue, told apart by texture.
-  // A median marker per kind under the axis; the five slowest tasks under the chart.
   let { histogram }: { histogram: TimeHistogram } = $props();
 
   const W = 520;
@@ -21,10 +18,8 @@
   const maxCount = $derived(Math.max(1, ...bins.map((b) => b.alone.length + b.withYou.length)));
   const y = (count: number) => H - (count / maxCount) * (H - TOP);
   const total = $derived(bins.reduce((n, b) => n + b.alone.length + b.withYou.length, 0));
-  // Edges labeled under the axis: enough to read the scale without crowding it
   const TICKS = new Set([0, 10, 30, 60, 120, 240]);
   const tickLabel = (m: number) => (m === 240 ? '4 h+' : m < 60 ? `${m} m` : `${m / 60} h`);
-  // Where a median falls: its bin, and how far into it (the open-ended last bin: its middle)
   const xOf = (minutes: number) => {
     const i = Math.max(0, bins.filter((b) => b.from <= minutes).length - 1);
     const b = bins[i];

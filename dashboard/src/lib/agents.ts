@@ -1,5 +1,3 @@
-// Who did what, when: one lane per agent with a bar per stretch of a task's work (atm's, work.ts: every attempt and
-// round, to now while active). The agent is who did the stretch (atm says it) or, for work in progress, its live claim.
 import type { ClaimMap } from './claims';
 import { median } from './insights';
 import type { Task } from './types';
@@ -64,7 +62,6 @@ export function agentTimeline(
 ): AgentTimeline | null {
   const byAgent = new Map<string, AgentBar[]>();
   for (const task of tasks) {
-    // A bar per stretch of its work, as atm counts it (ATM-721): each attempt and round, in the lane of who did it
     const pieces = workSpans(task, now);
     pieces.forEach((piece, i) => {
       const last = i === pieces.length - 1;
@@ -78,8 +75,6 @@ export function agentTimeline(
 
   const lanes: AgentLane[] = [...byAgent].map(([agent, all]) => {
     const bars = matching ? all.filter((b) => matching.has(b.task.id)) : all;
-    // Work handed over for review is finished work, but the task isn't done yet. A task's stretches in a lane count as
-    // one task, their minutes together
     const finished = new Map<Task, number>();
     for (const b of bars)
       if (!bars.some((o) => o.task === b.task && o.live))
@@ -88,7 +83,6 @@ export function agentTimeline(
       agent,
       bars: all.sort((a, b) => a.start - b.start),
       matches: bars.length > 0,
-      // Done in the lane that worked its last stretch, not in one whose attempt it took over
       done: [...finished.keys()].filter((t) => taskKind(t) === 'done' && bars.some((b) => b.task === t && !b.earlier))
         .length,
       medianMinutes: median([...finished.values()]),
@@ -96,7 +90,6 @@ export function agentTimeline(
       lastActive: Math.max(...all.map((b) => b.end)),
     };
   });
-  // Most recently active first; tasks without an agent last
   lanes.sort(
     (a, b) => Number(a.agent === UNATTRIBUTED) - Number(b.agent === UNATTRIBUTED) || b.lastActive - a.lastActive,
   );

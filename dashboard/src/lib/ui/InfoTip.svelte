@@ -3,17 +3,11 @@
   import { Popover } from 'bits-ui';
   import Icon from './Icon.svelte';
 
-  // An ⓘ next to a section's title that explains it (docs/progress-tab-review.md: what it shows, how it's counted,
-  // when to be careful). A click opens a small popover, Bits UI's (T-431): Escape, a click outside or the button again
-  // closes it, and focus goes back to the button. It is placed by CSS, under the button, where it was before.
   let { label, id, children }: { label: string; id?: string; children: Snippet } = $props();
   let open = $state(false);
   let popover = $state<HTMLElement | null>(null);
-  /** How far the popover moves left so it fits, in px: 0 where it fits as placed */
   let shift = $state(0);
 
-  /** The area the popover must stay inside: the nearest ancestor that clips (a popup, a scrolling panel), within the
-   * window */
   function bounds(el: HTMLElement): { left: number; right: number } {
     let right = document.documentElement.clientWidth;
     let left = 0;
@@ -29,11 +23,9 @@
     return { left, right };
   }
 
-  // Opened near the right edge of what clips it (the Activity popup's last card), the popover moves left to fit,
-  // never past the left edge
   $effect(() => {
     if (!open || !popover) {
-      shift = 0; // so it opens next time where it is placed, and is measured there
+      shift = 0;
       return;
     }
     const box = popover.getBoundingClientRect();

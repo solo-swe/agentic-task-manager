@@ -1,8 +1,3 @@
-//! The fake repository's diffs and their application: git's patch of one set of files to another, with no lines of
-//! context (`git diff -U0`), and a patch applied to files as `git apply` does, refused where a hunk's lines aren't
-//! there. A file without a last newline says so (`\ No newline at end of file`); a binary file (a NUL, or not UTF-8)
-//! is listed, never in the patch.
-
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::ops::Range;
@@ -16,8 +11,6 @@ pub type Files = BTreeMap<String, Vec<u8>>;
 
 const NO_NEWLINE: &str = "\\ No newline at end of file";
 
-/// A text file's lines; the last marked when it has no newline after it, so that a newline added or taken away is a
-/// change of that line.
 pub(super) fn lines(data: &[u8]) -> Option<Vec<String>> {
     if data.contains(&0) {
         return None;
@@ -37,7 +30,6 @@ pub(super) fn lines(data: &[u8]) -> Option<Vec<String>> {
     Some(lines)
 }
 
-/// The bytes of `lines` ([`lines`]'s).
 fn text(lines: &[String]) -> Vec<u8> {
     let mut out = String::new();
     for line in lines {
@@ -62,13 +54,10 @@ fn write_line(patch: &mut String, sign: char, line: &str) {
     }
 }
 
-/// A hunk's start as git writes it: the line before for none.
 pub(super) fn start(at: usize, count: usize) -> usize {
     if count == 0 { at } else { at + 1 }
 }
 
-/// The stretches of `old` and `new` that differ, in order: a longest common subsequence's gaps, each the lines of
-/// `old` it takes away and the lines of `new` it puts in their place. What lies between two is the same in both.
 pub(super) fn alignment(old: &[String], new: &[String]) -> Vec<(Range<usize>, Range<usize>)> {
     let (n, m) = (old.len(), new.len());
     let mut common = vec![vec![0usize; m + 1]; n + 1];
@@ -102,7 +91,6 @@ pub(super) fn alignment(old: &[String], new: &[String]) -> Vec<(Range<usize>, Ra
     stretches
 }
 
-/// The hunks from `old` to `new`, each with no line of context.
 fn hunks(patch: &mut String, old: &[String], new: &[String]) {
     for (gone, put) in alignment(old, new) {
         let _ = writeln!(
@@ -130,8 +118,6 @@ pub fn left_out(path: &str, leave_out: &[&str]) -> bool {
         .any(|folder| path == *folder || path.starts_with(&format!("{folder}/")))
 }
 
-/// How alike two files are, in percent, as git's rename detection judges it: the same bytes 100; text files the share
-/// of the longer one's lines the other has too; a binary file that isn't the same 0.
 fn similarity(old: &[u8], new: &[u8]) -> usize {
     if old == new {
         return 100;
@@ -155,9 +141,6 @@ fn similarity(old: &[u8], new: &[u8]) -> usize {
     common * 100 / old.len().max(new.len()).max(1)
 }
 
-/// The renames from `before` to `after`, as `git diff -M<at_least>%` finds them: a path gone paired with a path new
-/// whose bytes are at least `at_least` percent the same, the most alike first, each path in one pair at most. New path
-/// to the old one, with their similarity.
 pub(super) fn renames(
     before: &Files,
     after: &Files,
@@ -182,7 +165,6 @@ pub(super) fn renames(
     found
 }
 
-/// A rename's part of the patch, as git writes it: its headers, then the hunks of what changed with it, when it did.
 fn write_rename(
     diff: &mut Diff,
     (from, path): (&str, &str),
@@ -209,7 +191,6 @@ fn write_rename(
 /// The diff from `before` to `after`: each path that differs, in order, a rename once, under its new path.
 #[must_use]
 pub fn diff(before: &Files, after: &Files) -> Diff {
-    // git's default: half the same
     let renamed = renames(before, after, 50);
     let mut paths: Vec<&String> = before
         .keys()
@@ -276,7 +257,6 @@ pub fn diff(before: &Files, after: &Files) -> Diff {
     diff
 }
 
-/// One file's part of a patch: its path before and after (none for `/dev/null`) and its hunks' lines.
 struct FilePatch {
     before: Option<String>,
     after: Option<String>,
@@ -365,7 +345,6 @@ pub fn apply(files: &Files, patch: &str, skip: &[String]) -> Result<Files> {
             continue;
         }
         let refuse = |why: &str| Error::failed(format!("error: {named}: {why}"));
-        // A rename alone: its bytes move as they are, a binary file's too
         if let (Some(before), Some(after), true) =
             (&file.before, &file.after, file.hunks.is_empty())
             && before != after

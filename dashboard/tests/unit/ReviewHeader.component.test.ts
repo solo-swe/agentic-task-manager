@@ -2,14 +2,11 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ReviewHeader from '../../src/lib/reviews/ReviewHeader.svelte';
-import type { ReviewPageData } from '../../src/lib/reviews/types';
+import type { ReviewPage } from '$generated/api';
 import { settled } from './components.helpers';
 import { REVIEWER, chain, pageData } from './review-components.helpers';
 
-// A review page's title row (lib/reviews/ReviewHeader.svelte, ATM-745): what it shows, and the forms it owns (Poke,
-// Reopen, Submit), reported through its handlers (stubs)
-
-function show(page: ReviewPageData = pageData(), more: Record<string, unknown> = {}) {
+function show(page: ReviewPage = pageData(), more: Record<string, unknown> = {}) {
   const onsubmit = vi.fn();
   const result = render(ReviewHeader, { page, project: 'ATM', onsubmit, ...more });
   return { ...result, onsubmit };
@@ -31,8 +28,7 @@ describe('ReviewHeader: the title row', () => {
     expect(turn).toHaveClass('yours');
   });
 
-  // §1: whose turn it is, in words, a sign only: it changes no control
-  it.each<[string, Partial<ReviewPageData['review']>, string]>([
+  it.each<[string, Partial<ReviewPage['review']>, string]>([
     ['waiting on its reviewers', { status: 'waiting' }, 'Waiting on Ana'],
     ['waiting on nobody named', { status: 'waiting', reviewers: [] }, 'Waiting on a reviewer'],
     ['sent back', { status: 'changes_requested' }, 'Waiting on claude:a'],
@@ -47,18 +43,34 @@ describe('ReviewHeader: the title row', () => {
     expect(document.getElementById('review-turn')).not.toHaveClass('yours');
   });
 
-  // ATM-1157: beside the actions, no one listening or not known here; nothing while its agent listens; Approve stays
   it('says when no one listens, or it isn’t known here, and Approve stays', async () => {
     const { rerender } = show(pageData({ listener: { kind: 'away', actor: 'claude:a' } }));
     const notice = () => document.getElementById('review-listening');
     expect(notice()).toHaveTextContent('No one is listening');
     expect(notice()).toHaveAttribute('data-listening', 'unheard');
-    expect(notice()?.title).toContain('atm review adopt CR-7');
+    expect(notice()?.nextElementSibling).toHaveTextContent('atm review adopt CR-7');
+    expect(document.getElementById('review-states')).toHaveAttribute('data-state', 'review-listening');
     expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
     await rerender({ page: pageData({ listener: { kind: 'elsewhere', actor: 'claude:a' } }) });
     expect(notice()).toHaveTextContent('Listening: not known here');
     await rerender({ page: pageData({ listener: { kind: 'watching', actor: 'claude:a' } }) });
     expect(notice()).toBeNull();
+  });
+
+  it('one icon for where the review stands, the most pressing state’s; its states and what they mean described to a screen reader, shown pointed at or clicked (ATM-1264)', async () => {
+    show(pageData({ listener: { kind: 'elsewhere', actor: 'claude:a' } }));
+    const icon = screen.getByRole('button', { name: 'Where the review stands' });
+    expect(icon).toHaveAttribute('data-state', 'review-turn');
+    expect(icon).toHaveClass('tone-yours');
+    expect(icon).toHaveAccessibleDescription(
+      /^Waiting on you\s*Your turn: a decision, a round, or an answer to read\s*Listening: not known here/,
+    );
+    expect(icon).toHaveAttribute('aria-expanded', 'false');
+    await fireEvent.click(icon);
+    expect(icon).toHaveAttribute('aria-expanded', 'true');
+    expect(document.querySelector('.review-states')).toHaveClass('open');
+    await fireEvent.keyDown(icon, { key: 'Escape' });
+    expect(icon).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('a review of no task names its project; with no project, the reference and title alone', async () => {
@@ -106,7 +118,6 @@ describe('ReviewHeader: the decisions', () => {
     expect(onsubmit.mock.calls).toEqual([['request_changes', 'Rename it.']]);
   });
 
-  // ATM-1159: on a shared branch, the decision's form says it goes out with the next pull and push; elsewhere nothing
   it('says a decision goes out with the next pull and push on a shared branch', async () => {
     const shared = blocked();
     shared.delivery = 'next_push';
@@ -121,7 +132,6 @@ describe('ReviewHeader: the decisions', () => {
     expect(document.getElementById('review-delivery-note')).toBeNull();
   });
 
-  // §4: Request changes beside Approve, Close review and Skip task under More, each only as atm allows it
   it('Request changes, Approve, then More, in that order; More only with a decision under it', async () => {
     const { unmount } = show(pageData({ can: { ...REVIEWER, skip: { ok: true } } }), {
       onclose: vi.fn(),
@@ -146,7 +156,6 @@ describe('ReviewHeader: the decisions', () => {
       ['skip', 'Skip taskNot to be done, the review closes with it'],
     ]);
     unmount();
-    // Neither offered (no handler, or atm refusing): no More
     show(pageData());
     expect(screen.queryByRole('button', { name: /^More/ })).toBeNull();
   });
@@ -154,7 +163,7 @@ describe('ReviewHeader: the decisions', () => {
   it('no decision allowed: no decisions, and no Poke', () => {
     const none = Object.fromEntries(
       Object.keys(REVIEWER).map((action) => [action, { ok: false, why: 'not yours' }]),
-    ) as ReviewPageData['can'];
+    ) as ReviewPage['can'];
     show(pageData({ can: none }), { onpoke: vi.fn() });
     expect(screen.queryByRole('button', { name: /Approve|Submit review|Poke/ })).toBeNull();
   });
@@ -190,7 +199,6 @@ describe('ReviewHeader: Poke and Reopen', () => {
   it('a poke is sent with its message; refused, its box stays with the text and why', async () => {
     const onpoke = vi.fn().mockResolvedValueOnce('atm serve isn’t answering').mockResolvedValueOnce(null);
     show(pageData(), { onpoke });
-    // CR-487 c24: its icon alone, its words in the tooltip
     const button = screen.getByRole('button', { name: 'Poke the agent' });
     expect(button.textContent?.trim()).toBe('');
     expect(button.title).toMatch(/^Poke the agent:/);
@@ -204,7 +212,6 @@ describe('ReviewHeader: Poke and Reopen', () => {
     expect(onpoke.mock.calls).toEqual([['Still there?'], ['Still there?']]);
   });
 
-  // §4: whoever's turn it is, but not for the review's own author, nor on an ended review
   it('Poke the agent: not for its author, nor without a way to send it', () => {
     const own = pageData();
     own.review = { ...own.review, author: 'Ana' };
@@ -223,7 +230,7 @@ describe('ReviewHeader: Poke and Reopen', () => {
           action,
           action === 'reopen' ? { ok: true } : { ok: false, why: 'ended' },
         ]),
-      ) as ReviewPageData['can'],
+      ) as ReviewPage['can'],
     });
     ended.review = { ...ended.review, status: 'approved' };
     show(ended, { onreopen });

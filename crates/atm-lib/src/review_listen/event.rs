@@ -1,11 +1,8 @@
-//! What the listeners tell (§3.9): a comment heard, a decision, and what a wait ends with. Printed one object a line
-//! with `--json` (I30), and in words for people and for the agent's hook.
-
 use atm_common::review::{ChainId, CommentId, ReviewRef};
 use atm_common::{Instant, TaskHandle};
 use serde::Serialize;
 
-use super::{Chain, Comment, ReviewHeader, Status};
+use super::{Chain, Comment, ReviewHeader, ReviewIdentity, ReviewModel, Status};
 use crate::reviews::Actor;
 
 /// How a comment was made.
@@ -38,12 +35,14 @@ pub enum Arrival {
 }
 
 impl Arrival {
-    #[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's skip_serializing_if passes a reference
+    #[allow(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's skip_serializing_if passes a reference"
+    )]
     fn is_here(&self) -> bool {
         *self == Self::Here
     }
 
-    /// ` (upstream: pull first)`, or nothing.
     fn note(self) -> &'static str {
         match self {
             Self::Here => "",
@@ -81,33 +80,32 @@ pub struct HeardComment {
 
 impl HeardComment {
     pub(super) fn of(
-        review: &ReviewHeader,
+        review: &ReviewIdentity,
         chain: &Chain,
         comment: &Comment,
         reply_to: Option<&Comment>,
         task: Option<&TaskHandle>,
     ) -> Self {
+        let place = atm_review::wire::anchor(chain, false);
         Self {
             review: review.reference.clone(),
             task: task.cloned(),
             chain: chain.id.clone(),
-            comment: comment.id.clone(),
-            kind: if comment.poke {
-                CommentKind::Poke
-            } else {
-                CommentKind::Comment
+            comment: comment.content.id.clone(),
+            kind: match comment.content.kind {
+                atm_review::code_review::CommentKind::Poke => CommentKind::Poke,
+                atm_review::code_review::CommentKind::Remark => CommentKind::Comment,
             },
-            reply_to: reply_to.map(|c| c.id.clone()),
-            author: comment.author.clone(),
+            reply_to: reply_to.map(|c| c.content.id.clone()),
+            author: comment.content.author.clone(),
             at: comment.at,
-            path: chain.anchor.path.clone(),
-            lines: chain.anchor.lines,
-            body: comment.body.clone(),
+            path: place.path,
+            lines: place.lines,
+            body: comment.content.body.as_str().to_owned(),
             arrival: Arrival::Here,
         }
     }
 
-    /// ` (T-1)`, or nothing.
     fn task_part(&self) -> String {
         self.task
             .as_ref()
@@ -155,13 +153,14 @@ pub struct HeardDecision {
 }
 
 impl HeardDecision {
-    pub(super) fn of(review: &ReviewHeader, task: Option<&TaskHandle>) -> Self {
+    pub(super) fn of(review: &ReviewModel, task: Option<&TaskHandle>) -> Self {
+        let data = review.data();
         Self {
-            review: review.reference.clone(),
+            review: review.identity().reference.clone(),
             task: task.cloned(),
-            decision: review.status,
-            at: review.updated,
-            title: review.title.clone(),
+            decision: data.status,
+            at: data.updated,
+            title: data.title.as_str().to_owned(),
             arrival: Arrival::Here,
         }
     }
@@ -184,13 +183,13 @@ pub struct HeardTakeover {
 }
 
 impl HeardTakeover {
-    pub(super) fn of(review: &ReviewHeader, take: &super::Takeover) -> Self {
+    pub(super) fn of(review: &ReviewModel, take: &super::Takeover) -> Self {
         Self {
-            review: review.reference.clone(),
-            task: review.tasks.first().cloned(),
+            review: review.identity().reference.clone(),
+            task: review.covers().first().cloned(),
             taken_by: take.by.clone(),
             at: take.at,
-            title: review.title.clone(),
+            title: review.data().title.as_str().to_owned(),
         }
     }
 }
@@ -206,8 +205,6 @@ pub enum ReviewEvent {
 }
 
 impl ReviewEvent {
-    /// The same comment or decision, heard on the shared branch (ATM-1159); none for a takeover, which a watch tells
-    /// only once it is pulled.
     pub(super) fn upstream(self) -> Option<Self> {
         match self {
             Self::Comment(c) => Some(Self::Comment(HeardComment {

@@ -1,16 +1,11 @@
 <script lang="ts">
-  // The reviews search (ATM-738): titles, summaries and comments, every word. In the title bar, where a project's
-  // search is, with its look ("/" focuses it); the list it searches offers it (search.svelte.ts). What is typed goes
-  // to the list's query a moment after typing stops, trimmed.
   import Icon from '../ui/Icon.svelte';
   import type { OfferedSearch } from './search.svelte';
 
   let { offered }: { offered: OfferedSearch } = $props();
 
-  /** After typing stops, the query takes it */
   const SEARCH_PAUSE_MS = 250;
 
-  // What is typed, until the query takes it, then the query's
   let text = $derived(offered.q);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let input = $state<HTMLInputElement>();
@@ -29,7 +24,6 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
-    // "/" focuses the search, unless the user is typing somewhere already
     const typing = e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]');
     if (e.key === '/' && !e.metaKey && !e.ctrlKey && !typing) {
       e.preventDefault();

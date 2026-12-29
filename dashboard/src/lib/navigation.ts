@@ -1,15 +1,3 @@
-// Moving between addresses (T-429). The page's layout hands in SvelteKit's router (`goto`, `page.state`), so its
-// history entries are the router's and Back and links go through it; without one (the unit tests) the browser's
-// history is used directly. The address written last is kept, so code that reads it right after writing sees the
-// new one, though the router's navigation finishes a moment later.
-//
-// Every entry pushed remembers the address it was reached from (ATM-686), so a page's own back button can go Back,
-// saying where to (docs/tabs-and-navigation-design.md §4.3). A replaced entry keeps what it had.
-//
-// In the app each title-bar tab has its own history (ATM-694, §4.1): `useTabHistory` hands in the tabs, `navigate`
-// steps in the active tab's history, `back` and `forward` walk it, each entry's scroll restored, and the page's own
-// history stays one entry deep (every move replaces it). A switch of tab shows the other tab as it was left
-// (`showTab`), adding nothing. In the browser, a browser tab is the tab: its own history, as before.
 import { addressOf } from './address';
 
 /** What the document viewer marks its own history entries with (state.svelte.ts documentDepth), and where an entry
@@ -25,8 +13,6 @@ export type EntryState = {
   atmPrev?: string;
 };
 
-/** An address's page: its path, without what is open over it (the query); a review's sub-tabs (…/CR-7/diffs, ATM-697)
- * are its one page */
 const pathOf = (address: string) => address.split(/[?#]/)[0].replace(/(\/reviews\/[^/]+)\/(?:diffs|comments)$/, '$1');
 
 export interface Router {
@@ -90,7 +76,6 @@ export function useTabHistory(next: TabHistory | null) {
   tabHistory = next;
 }
 
-/** What may take a step elsewhere instead (ATM-890: a frozen tab opens it in a new tab); true when it did */
 type ElsewhereHandler = (address: string, from: string) => boolean;
 let elsewhere: ElsewhereHandler | null = null;
 
@@ -99,7 +84,6 @@ export function useElsewhere(take: ElsewhereHandler | null) {
   elsewhere = take;
 }
 
-/** The most scrolled elements an entry remembers */
 const SCROLL_LIMIT = 20;
 
 /** Where the page is scrolled now: the elements with an ID that are scrolled */
@@ -114,7 +98,6 @@ export function scrollOf(root: ParentNode = document): ScrollMemo {
   return memo;
 }
 
-/** The scroll to restore once the page has drawn the entry gone to (arrived) */
 let pendingScroll: ScrollMemo | null = null;
 
 /** Scroll the page as `memo` says, once its elements are there: now, and again after the next frames (a view drawn
@@ -140,7 +123,6 @@ export function rememberScroll() {
   if (entry && typeof document !== 'undefined') tabHistory!.replace({ ...entry, scroll: scrollOf() });
 }
 
-/** Show `entry` of the tab's history: the page's one entry replaced by it, its scroll restored once it is drawn */
 function show(entry: HistoryEntry) {
   written = entry.address;
   pendingScroll = entry.scroll ?? null;
@@ -187,7 +169,6 @@ export function navigate(
   { replace = false, fresh = false, state = {} }: { replace?: boolean; fresh?: boolean; state?: EntryState } = {},
 ) {
   if (address === currentAddress() && !replace) return;
-  // A step out of a frozen tab (ATM-890) opens in a new tab instead; a change in place stays
   if (!replace && !fresh && elsewhere?.(address, currentAddress())) return;
   const { atmFrom, atmSteps, atmPrev } = router.state();
   const where: EntryState = fresh
@@ -197,7 +178,6 @@ export function navigate(
       : { ...originOf(address, currentAddress(), router.state()), atmPrev: currentAddress() };
   const entryState = { ...where, ...state };
   if (tabHistory) {
-    // The app (ATM-694): a step in the active tab's history; the page's own history stays one entry deep
     if (replace) {
       const shown = tabHistory.entry();
       tabHistory.replace({ address, state: entryState, ...(shown?.scroll ? { scroll: shown.scroll } : {}) });

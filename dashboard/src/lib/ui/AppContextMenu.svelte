@@ -1,9 +1,4 @@
 <script lang="ts">
-  // atm's right-click menus in the app (ATM-699, docs/tabs-and-navigation-design.md §4.5; the rules in
-  // lib/context-menus.ts): one menu for the window, opened where it was right-clicked. WebKit's own menu is turned off,
-  // except in a field you type in (the system's Cut, Copy and Paste) and where something already answered the click
-  // (the Back and Forward arrows' history lists); selected text gets atm's menu, with Copy. Bits UI's menu (T-431): the arrows move, Enter chooses, Escape or a click outside
-  // closes. The app only: the routes' layout mounts it there.
   import { DropdownMenu } from 'bits-ui';
   import { appTabs } from '../app-tabs.svelte';
   import { remoteHome } from '../api/remote';
@@ -25,11 +20,9 @@
   const tabs = tabActions();
   const plain = (result: { ok: true } | { ok: false; message: string }) =>
     result.ok ? { ok: true as const } : { ok: false as const, message: result.message };
-  // A project's workspace items (ATM-845): the app's workspace commands, as the Workspaces screen makes them
   const projectDeps: ProjectMenuDeps = {
     workspaces: () => dashboard.workspaces,
     current: () => dashboard.workspace,
-    // Until the projects are read, every project counts as the workspace's
     listed: (id) =>
       dashboard.projectsLoaded
         ? (dashboard.projects.find((p) => p.id === id)?.name ?? null)
@@ -50,7 +43,6 @@
       }
       return null;
     },
-    // A page of the Workspaces screen: its one tab, as the ⋯ menu's Workspaces… opens it (ATM-964)
     go: (address) => openPage(address, namesWorkspaces),
     changed: async () => {
       await dashboard.loader.reloadWorkspaces();
@@ -72,17 +64,13 @@
     duplicateTab: (address) => tabs.duplicate(address),
     closeTab: (id) => tabs.close(id),
     openWindow,
-    // Pinning, freezing and duplicating are tab-focused's only (ATM-892)
-    // Pin and Unpin: the tab-focused sidebar's sections (ATM-807)
     pinTab: (id: string, pinned: boolean) => tabs.place(id, pinned),
-    // Freeze and Unfreeze (ATM-890), with Settings ▸ Features ▸ Frozen tabs on (ATM-1153): read when the menu opens
     get freezeTab() {
       return featureOn(customization.value, 'frozen_tabs')
         ? (id: string, frozen: boolean) => tabs.freeze(id, frozen)
         : undefined;
     },
     projectItems: (id) => projectWorkspaceItems(id, projectDeps, (at) => dashboard.workspacesScreen(at)),
-    // A workspace's mark in the sidebar (ATM-884): the Workspaces screen on it, or a move a place along
     workspaceItems: (id) =>
       workspaceItems(id, {
         ids: () => dashboard.workspaces.map((w) => w.id),
@@ -102,18 +90,15 @@
 
   let open = $state(false);
   let items = $state<MenuItem[]>([]);
-  /** Where it was right-clicked: the menu's anchor, a point */
   let at = $state({ x: 0, y: 0 });
   const anchor = {
     getBoundingClientRect: () => DOMRect.fromRect({ x: at.x, y: at.y, width: 0, height: 0 }),
   };
 
   function oncontextmenu(e: MouseEvent) {
-    // Something answered it already (a menu of its own): it stays theirs
     if (e.defaultPrevented) return;
     const target = menuTargetAt(e.target as Element | null, currentAddress(), getSelection()?.toString() ?? '');
     const listed = menuItems(target, deps);
-    // In a field you type in: the system's menu, with its text items
     if (listed.length === 0) return;
     e.preventDefault();
     at = { x: e.clientX, y: e.clientY };

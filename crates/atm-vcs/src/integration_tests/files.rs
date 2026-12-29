@@ -1,5 +1,3 @@
-//! Files: the working copy's and a commit's, ignore rules and tracking, the working state, submodules.
-
 use atm_common::{ObjectId, ProjectPath};
 
 use super::*;
@@ -75,7 +73,6 @@ fn a_tracked_file_is_never_ignored_and_ignore_rules_decide_the_rest() {
     git(&dir.0, &["commit", "-q", "-m", "first"]);
     write(&vcs, "new.log", "n");
     write(&vcs, "new.txt", "n");
-    // (the file, ignored, tracked)
     for (file, ignored, tracked) in [
         ("kept.log", false, true),
         ("new.log", true, false),
@@ -87,8 +84,6 @@ fn a_tracked_file_is_never_ignored_and_ignore_rules_decide_the_rest() {
     }
 }
 
-/// ATM-607: a burst of changes counts when any file in it is one git doesn't ignore, in one git run
-/// ATM-607: the working copy's state changes with a file of the work written, and only then
 #[test]
 fn the_working_state_changes_with_the_work_only() {
     let dir = scratch();
@@ -141,8 +136,6 @@ fn the_working_state_changes_with_the_work_only() {
     );
 }
 
-/// ATM-670 (audit H1): a rename's old path, the record after it, lost three bytes (`README.md` read as `DME.md`),
-/// and one starting with a multibyte character panicked
 #[test]
 fn a_staged_rename_is_read_with_both_its_paths_whole() {
     let dir = scratch();
@@ -152,9 +145,7 @@ fn a_staged_rename_is_read_with_both_its_paths_whole() {
     git(&dir.0, &["commit", "-q", "-m", "first"]);
     git(&dir.0, &["mv", "éé/README.md", "éé/x.md"]);
     let state = vcs.working_state().unwrap();
-    // The new path after its status, the old one whole after it
     assert!(state.contains("R  éé/x.md\0éé/README.md\t"), "{state:?}");
-    // The old path moved too: a different state
     git(&dir.0, &["mv", "éé/x.md", "éé/y.md"]);
     assert_ne!(vcs.working_state().unwrap(), state);
 }
@@ -187,7 +178,6 @@ fn a_burst_counts_when_any_of_its_files_isnt_ignored() {
     );
 }
 
-/// ATM-599: a submodule's link in a commit or a tree gives its commit; a file, a folder or nothing there, none
 #[test]
 fn a_submodules_link_in_a_commit_or_tree_names_its_commit() {
     let dir = scratch();
@@ -262,13 +252,11 @@ fn a_file_in_a_submodule_is_answered_by_the_submodules_own_repository() {
         Some(sub_head.as_str())
     );
     assert_eq!(vcs.submodule_of("top.txt"), None);
-    // A folder with a `.git` that this repository doesn't record as a submodule is no submodule
     let nested = init(&dir.0.join("repo/nested"));
     write(&nested, "b.txt", "b");
     assert_eq!(vcs.submodule_of("nested/b.txt"), None);
 }
 
-/// ATM-764: the working copy's files as git has them, for the Documents page
 #[test]
 fn the_listed_files_are_the_tracked_and_the_untracked_not_ignored_and_the_submodules_recorded() {
     let dir = scratch();
@@ -295,7 +283,6 @@ fn the_listed_files_are_the_tracked_and_the_untracked_not_ignored_and_the_submod
     commit_all(&vcs, "the submodule");
     write(&vcs, "new.md", "n");
     write(&vcs, "out.log", "ignored");
-    // A repository of its own that this one doesn't record: neither its files nor it
     let nested = init(&dir.0.join("repo/nested"));
     write(&nested, "b.md", "b");
     let listing = vcs.listed_files().unwrap();
@@ -321,7 +308,6 @@ fn the_listed_files_are_the_tracked_and_the_untracked_not_ignored_and_the_submod
             checked_out: true
         }]
     );
-    // From the submodule's own repository: its files
     let inner = vcs.submodule_at("lib").unwrap().listed_files().unwrap();
     assert_eq!(
         inner.files,
@@ -330,14 +316,11 @@ fn the_listed_files_are_the_tracked_and_the_untracked_not_ignored_and_the_submod
             tracked: true
         }]
     );
-    // Not checked out
     git(&vcs.root, &["submodule", "deinit", "-q", "-f", "lib"]);
     assert!(!vcs.listed_files().unwrap().submodules[0].checked_out);
-    // The start of a file, no more
     assert_eq!(vcs.read_file_start("docs/a b.md", 3).unwrap(), b"spa");
     assert_eq!(vcs.read_file_start("docs/a b.md", 100).unwrap(), b"spaced");
     assert_eq!(vcs.read_file_start("missing.md", 3), None);
-    // Outside a repository: nothing
     assert_eq!(
         on_system_git(&dir.0.join("sub-origin/..")).listed_files(),
         None

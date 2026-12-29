@@ -1,6 +1,3 @@
-//! The task folder's README: its text from the built-in skills, written when missing or out of date and left alone when
-//! current, and the doctor's warning for each.
-
 use atm_common::skills::SKILLS;
 use atm_common::test_dir::TestDir;
 
@@ -25,7 +22,6 @@ fn the_text_says_the_files_are_atms_and_lists_every_skill_with_what_it_is_for() 
 fn it_is_written_when_missing_or_out_of_date_and_left_alone_when_current() {
     let dir = TestDir::new();
     let file = dir.path().join(README_FILE);
-    // (what is there, where it stood)
     let cases = [
         (None, ReadmeState::Missing),
         (Some("an older atm's text".to_owned()), ReadmeState::Stale),
@@ -68,7 +64,6 @@ fn the_doctor_warns_of_a_missing_or_stale_readme_only() {
             .unwrap()
             .starts_with(".agentic-task-manager/README.md is out of date:")
     );
-    // A folder where the file should be: neither readable nor missing
     std::fs::remove_file(&file).unwrap();
     std::fs::create_dir(&file).unwrap();
     assert_eq!(readme_state(dir.path()), ReadmeState::Stale);

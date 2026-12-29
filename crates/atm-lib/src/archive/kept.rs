@@ -1,38 +1,35 @@
-//! Why a finished task stays in `tasks.json` when the others are archived (T-352).
-
 use std::collections::HashSet;
 
 use atm_common::archive::{
     archive_settings, awaits_sprint_review, finished_at, in_open_pr, recent_since,
 };
-use atm_common::{Instant, ProjectRecord, SprintId, Task, TaskId, Vocabulary};
+use atm_common::{Instant, Project, SprintId, Task, TaskId};
 
-use super::{KeptTask, id_of, tasks_of};
+use super::{ArchiveSource, KeptTask, id_of};
 
-/// The number of days kept, as a message says it (`3`, `1.5`): `--keep-days`, else the project's setting, else the
-/// default.
-pub(super) fn days_text(record: &ProjectRecord, keep: Option<f64>) -> String {
-    let days = keep.unwrap_or_else(|| archive_settings(record).keep_days);
+pub(super) fn days_text(settings: &Project, keep: Option<f64>) -> String {
+    let days = keep.unwrap_or_else(|| archive_settings(settings).keep_days);
     format!("{days}")
 }
 
-/// The finished tasks that stay in `tasks.json`, and why, as [`atm_common::archive::archivable_by`] decides: in an
-/// open PR, waiting for its sprint's review (ATM-668), finished in the last keep days, not before `--before`, not in
-/// the `--sprint` chosen. In file order.
 pub(super) fn kept_finished(
-    record: &ProjectRecord,
-    vocab: &Vocabulary,
+    source: &ArchiveSource,
     moving: &[Task],
     before: Option<Instant>,
     keep: Option<f64>,
     sprints: Option<&HashSet<SprintId>>,
     now: Instant,
 ) -> Vec<KeptTask> {
-    let days = days_text(record, keep);
-    let recent = recent_since(record, keep, now);
+    let ArchiveSource {
+        settings,
+        vocab,
+        tasks,
+    } = *source;
+    let days = days_text(settings, keep);
+    let recent = recent_since(settings, keep, now);
     let moved: Vec<Option<TaskId>> = moving.iter().map(id_of).collect();
     let mut kept = Vec::new();
-    for t in tasks_of(record) {
+    for t in tasks {
         let id = id_of(t);
         if moved.contains(&id) || !t.is_finished(vocab) {
             continue;
@@ -53,8 +50,6 @@ pub(super) fn kept_finished(
         {
             format!("finished on or after {}", &before.to_string()[..10])
         } else {
-            // The reasons above are archivable_by's: a finished task that stays for none of them was left out by the
-            // sprints chosen
             debug_assert!(sprints.is_some(), "{id:?} stays for no reason");
             "not in the sprints chosen".to_string()
         };

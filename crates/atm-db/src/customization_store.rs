@@ -1,12 +1,3 @@
-//! Where a user's customization is kept (docs/ui-simplification-design.md §6, ATM-903): one per user, beside their
-//! workspaces, never in a project. A [`CustomizationStore`] holds that record only; what it may be and how it reads is
-//! atm-common's [`CustomizationRecord`], and which part a front end changes is atm-lib's.
-//!
-//! Its backends: a file in the state folder ([`FileCustomizationStore`]) and memory ([`MemoryCustomizationStore`], for
-//! tests). Both are at the revision of the text they keep, so a change made from a copy that is no longer the kept one
-//! (two windows, each changing what it read) is refused, never written over the other.
-
-use atm_common::json_text::to_json;
 use atm_common::{CustomizationRecord, Error, Result, Revision};
 
 mod files;
@@ -32,16 +23,10 @@ pub trait CustomizationStore: Send + Sync {
     fn update(&self, base: Option<&Revision>, change: CustomizationChange<'_>) -> Result<Revision>;
 }
 
-/// The record `text` keeps: the empty one when there is none, or it isn't one (read as missing, replaced by the next
-/// change).
 pub(crate) fn record_of(text: &str) -> CustomizationRecord {
-    serde_json::from_str(text).unwrap_or_default()
+    CustomizationRecord::of_text(text)
 }
 
-/// The text that follows `text` once `change` is made, if it is still at `base`.
-///
-/// # Errors
-/// As [`CustomizationStore::update`], but the store's.
 pub(crate) fn next_text(
     text: &str,
     base: Option<&Revision>,
@@ -54,7 +39,7 @@ pub(crate) fn next_text(
     }
     let mut record = record_of(text);
     change(&mut record)?;
-    Ok(to_json(&record) + "\n")
+    Ok(record.to_text())
 }
 
 #[cfg(test)]

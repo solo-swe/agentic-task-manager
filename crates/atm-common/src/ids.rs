@@ -1,6 +1,3 @@
-//! IDs and the names agents put into shell commands (docs/security-review.md F5): kept to characters a shell doesn't
-//! treat specially.
-
 use std::fmt;
 
 /// A task's ID as the task file stores it: its UUID, or in a file from before task keys its legacy ID (`T-001`). Both
@@ -479,7 +476,6 @@ macro_rules! text_id {
 
         impl fmt::Display for $id {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                // Padded, so a width or an alignment holds as for the text
                 f.pad(&self.0)
             }
         }
@@ -514,6 +510,12 @@ macro_rules! text_id {
             }
         }
 
+        impl specta::Type for $id {
+            fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+                <String as specta::Type>::definition(types)
+            }
+        }
+
         impl<'de> serde::Deserialize<'de> for $id {
             fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
                 let text = <String as serde::Deserialize>::deserialize(deserializer)?;
@@ -523,12 +525,17 @@ macro_rules! text_id {
     };
 }
 
-/// Written and read as its text: [`fmt::Display`] and [`std::str::FromStr`]-like `parse`, through serde too.
 macro_rules! text_form {
     ($id:ident) => {
         impl serde::Serialize for $id {
             fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
                 serializer.collect_str(self)
+            }
+        }
+
+        impl specta::Type for $id {
+            fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+                <String as specta::Type>::definition(types)
             }
         }
 
@@ -557,37 +564,55 @@ text_id!(SprintId);
 text_id!(ProjectUid);
 text_id!(ProjectKey);
 
-/// A task's key, as people read it (ADR-007 §1): its project's key and its number there, `ATM-527` (no padding).
-/// Worked out, never stored: a served task carries it beside its ID.
+/// A task's key, as people read it (ADR-007 §1): its project's key, its collection's infix (none for the project's
+/// tasks, `IN` for its inbox: ADR-019) and its number there, `ATM-527` or `ATM-IN-56` (no padding). Worked out, never
+/// stored: a served task carries it beside its ID.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TaskKey {
     project: ProjectKey,
+    collection: crate::Collection,
     number: u64,
 }
 
 impl TaskKey {
-    /// The key of task `number` of the project whose key is `project`.
+    /// The key of task `number` of the project whose key is `project`, in its `tasks` collection.
     #[must_use]
     pub fn new(project: &ProjectKey, number: u64) -> Self {
+        Self::in_collection(project, crate::Collection::Tasks, number)
+    }
+
+    /// The key of task `number` of `collection`, in the project whose key is `project`.
+    #[must_use]
+    pub fn in_collection(project: &ProjectKey, collection: crate::Collection, number: u64) -> Self {
         Self {
             project: project.clone(),
+            collection,
             number,
         }
     }
 
-    /// `key` as a task's key: a project's key, `-`, and the number as atm writes it (no padding, from 1).
+    /// `key` as a task's key: a project's key, `-`, its collection's infix and `-` for a collection that has one, and
+    /// the number as atm writes it (no padding, from 1).
     ///
     /// # Errors
     /// `Invalid` for anything else.
     pub fn parse(key: &str) -> crate::Result<Self> {
-        let parsed = key.rsplit_once('-').and_then(|(project, digits)| {
+        let parsed = key.rsplit_once('-').and_then(|(prefix, digits)| {
             let number: u64 = digits.parse().ok()?;
+            let (project, collection) = match prefix.rsplit_once('-') {
+                Some((project, infix)) => (project, crate::Collection::of_key_infix(infix)?),
+                None => (prefix, crate::Collection::Tasks),
+            };
             let project = ProjectKey::parse(project).ok()?;
-            (number.to_string() == digits).then_some(Self { project, number })
+            (number.to_string() == digits).then_some(Self {
+                project,
+                collection,
+                number,
+            })
         });
         parsed.ok_or_else(|| {
             crate::Error::Invalid(format!(
-                "{} isn't a task's key: a project's key and a number (ATM-527)",
+                "{} isn't a task's key: a project's key and a number (ATM-527, ATM-IN-56)",
                 crate::quote::quoted(key)
             ))
         })
@@ -599,6 +624,12 @@ impl TaskKey {
         &self.project
     }
 
+    /// The collection the task is in.
+    #[must_use]
+    pub fn collection(&self) -> crate::Collection {
+        self.collection
+    }
+
     /// The task's number in it.
     #[must_use]
     pub fn number(&self) -> u64 {
@@ -608,7 +639,10 @@ impl TaskKey {
 
 impl fmt::Display for TaskKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.pad(&format!("{}-{}", self.project, self.number))
+        match self.collection.key_infix() {
+            Some(infix) => f.pad(&format!("{}-{infix}-{}", self.project, self.number)),
+            None => f.pad(&format!("{}-{}", self.project, self.number)),
+        }
     }
 }
 
@@ -710,6 +744,40 @@ impl PartialEq<TaskId> for TaskReference {
 
 text_form!(TaskReference);
 
+/// What a task was made from (`from`, docs/inbox-as-tasks-design.md §4.2): an item of the inbox as it is kept until
+/// its move into a collection (`IN-<n>`), or a task, this project's or another's: an item of the `inbox` collection, a
+/// task split into others. Read from both ends: what was made of a task are the tasks whose `from` names it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Source {
+    /// An inbox item, by today's ID (`IN-12`).
+    Item(ItemId),
+    /// A task, by reference as a dependency names one.
+    Task(TaskReference),
+}
+
+impl Source {
+    /// `source` as an inbox item's ID when it is `IN-<n>`, else as a task's reference.
+    ///
+    /// # Errors
+    /// `Invalid` when it is neither.
+    pub fn parse(source: &str) -> crate::Result<Self> {
+        ItemId::parse(source)
+            .map(Self::Item)
+            .or_else(|_| TaskReference::parse(source).map(Self::Task))
+    }
+}
+
+impl fmt::Display for Source {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Item(item) => fmt::Display::fmt(item, f),
+            Self::Task(task) => fmt::Display::fmt(task, f),
+        }
+    }
+}
+
+text_form!(Source);
+
 /// Whether a task file may hold this task ID.
 #[must_use]
 pub fn valid_task_id(value: &str) -> bool {
@@ -724,16 +792,6 @@ pub const KEYS_FORMAT: u64 = 2;
 
 /// The atm version that first wrote [`KEYS_FORMAT`], for the message an older atm can't give (it can only say "newer").
 pub const KEYS_FORMAT_SINCE: &str = "0.38.0";
-
-/// A file's format: `meta.format`, or [`LEGACY_FORMAT`] when it has none. None when `meta.format` isn't a whole number
-/// of at least 1.
-#[must_use]
-pub fn file_format(document: &serde_json::Value) -> Option<u64> {
-    match document.get("meta").and_then(|m| m.get("format")) {
-        None => Some(LEGACY_FORMAT),
-        Some(v) => v.as_u64().filter(|n| *n >= 1),
-    }
-}
 
 /// A new task's UUID: version 7 (its first bits the time, so they sort by creation), in its hyphenated lower-case form.
 #[must_use]
@@ -765,7 +823,6 @@ pub fn first_task_uuid(text: &str) -> Option<usize> {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ForeignReference {
     project: ProjectUid,
-    /// A UUID ([`TaskId::is_uuid`]).
     task: TaskId,
 }
 
@@ -875,30 +932,13 @@ impl BranchName {
     /// # Errors
     /// `Invalid`: a name git refuses for a branch.
     pub fn parse(name: &str) -> crate::Result<Self> {
-        let refused_byte = |b: u8| {
-            b < 0x20
-                || b == 0x7f
-                || matches!(b, b' ' | b'~' | b'^' | b':' | b'?' | b'*' | b'[' | b'\\')
-        };
-        // Git's own rule, which tells `a.LOCK` from `a.lock`
-        let parts_fit = name.split('/').all(|part| {
-            !part.is_empty() && !part.starts_with('.') && !part.as_bytes().ends_with(b".lock")
-        });
-        if name.is_empty()
-            || name == "@"
-            || name.starts_with('-')
-            || name.ends_with('.')
-            || name.bytes().any(refused_byte)
-            || name.contains("..")
-            || name.contains("@{")
-            || !parts_fit
-        {
+        if git_ref_name(name) {
+            Ok(Self(name.to_string()))
+        } else {
             Err(crate::Error::Invalid(format!(
                 "{}: not a branch's name",
                 crate::quote::quoted(name)
             )))
-        } else {
-            Ok(Self(name.to_string()))
         }
     }
 
@@ -913,6 +953,44 @@ impl BranchName {
     #[must_use]
     pub fn of_task(key: &TaskKey) -> Self {
         Self(format!("atm/{key}"))
+    }
+}
+
+fn git_ref_name(name: &str) -> bool {
+    let refused_byte = |b: u8| {
+        b < 0x20 || b == 0x7f || matches!(b, b' ' | b'~' | b'^' | b':' | b'?' | b'*' | b'[' | b'\\')
+    };
+    let parts_fit = name.split('/').all(|part| {
+        !part.is_empty() && !part.starts_with('.') && !part.as_bytes().ends_with(b".lock")
+    });
+    !(name.is_empty()
+        || name == "@"
+        || name.starts_with('-')
+        || name.ends_with('.')
+        || name.bytes().any(refused_byte)
+        || name.contains("..")
+        || name.contains("@{")
+        || !parts_fit)
+}
+
+/// A git tag: a release's, the first one holding a task's commit (ATM-1165). Any name git takes as a tag's.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TagName(String);
+
+impl TagName {
+    /// `name` as a tag's.
+    ///
+    /// # Errors
+    /// `Invalid`: a name git refuses for a tag.
+    pub fn parse(name: &str) -> crate::Result<Self> {
+        if git_ref_name(name) {
+            Ok(Self(name.to_string()))
+        } else {
+            Err(crate::Error::Invalid(format!(
+                "{}: not a tag's name",
+                crate::quote::quoted(name)
+            )))
+        }
     }
 }
 
@@ -947,6 +1025,7 @@ impl WorktreePath {
 }
 
 text_id!(BranchName);
+text_id!(TagName);
 text_id!(WorktreePath);
 
 /// Whether `text` is a git object's full ID: SHA-1's 40 hexadecimal digits, or SHA-256's 64. Anything shorter could
@@ -986,7 +1065,6 @@ impl ObjectId {
 
 text_id!(ObjectId);
 
-/// Hashed and compared as its text, so a map keyed by objects is looked up by a revision's text.
 impl std::borrow::Borrow<str> for ObjectId {
     fn borrow(&self) -> &str {
         &self.0
@@ -1036,8 +1114,6 @@ impl DocumentPath {
         if crate::secrets::key_file(name) {
             return refused("key files");
         }
-        // In any case (ATM-671, audit H2: macOS's and Windows' file systems find `.GIT/config` as `.git/config`), and as
-        // Windows also reads a name with dots or spaces after it (`.git.`, `.git `)
         let own_folder = |s: &str| {
             let name = s.trim_end_matches(['.', ' ']).to_ascii_lowercase();
             name == ".git" || name == ".agentic-task-manager"
@@ -1061,13 +1137,30 @@ mod document_path_tests;
 mod tests {
     use super::*;
 
-    /// The initials, else the old prefix, else the name's first letters and digits, else TASK
+    #[test]
+    fn a_tasks_commit_is_only_hexadecimal_digits() {
+        for good in ["abc1234", "ABCDEF0", &"a".repeat(40), &"0".repeat(64)] {
+            assert_eq!(CommitSha::parse(good).unwrap().as_str(), good);
+        }
+        for bad in [
+            "",
+            "HEAD",
+            "main",
+            "--output=x",
+            "abc..def",
+            "abc 123",
+            "g123",
+            &"a".repeat(65),
+        ] {
+            assert!(CommitSha::parse(bad).is_err(), "{bad:?}");
+        }
+    }
+
     #[test]
     fn a_suggested_key_is_the_initials_or_the_old_prefix_or_the_names_letters_or_task() {
         for (name, prefix, key) in [
             ("Agentic Task Manager", Some("T"), "ATM"),
             ("Fig", Some("FIG"), "FIG"),
-            // Initials too short, the prefix too
             ("Notes", Some("NT"), "NOTES"),
             ("A b", Some("T"), "TASK"),
             ("Learn Forever Blog", None, "LFB"),
@@ -1077,8 +1170,6 @@ mod tests {
         }
     }
 
-    /// The first task UUID in a text, wherever it is; none in a text too short, with only an upper-case or unhyphenated
-    /// one, or with one cut short; multi-byte characters around it are stepped over
     #[test]
     fn the_first_task_uuid_in_a_text_is_found_where_it_starts() {
         const ONE: &str = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
@@ -1100,7 +1191,6 @@ mod tests {
         }
     }
 
-    /// Any name git takes for a branch, wider than atm's own rule for the base; each that git refuses is no branch's
     #[test]
     fn a_branch_is_any_name_git_takes_for_one() {
         for name in [
@@ -1132,7 +1222,17 @@ mod tests {
         assert!(BranchName::parse(BranchName::of_task(&key).as_str()).is_ok());
     }
 
-    /// A working copy's folder as atm writes it: any path but an empty one or one a line can't hold
+    #[test]
+    fn a_tag_is_any_name_git_takes_for_one() {
+        for name in ["v0.52.0", "release/1.0", "1.0-rc.1"] {
+            assert_eq!(TagName::parse(name).unwrap().as_str(), name);
+        }
+        for name in ["", "-v1", "v1^0", "v1~2", "a..b", "a b"] {
+            let error = TagName::parse(name).unwrap_err();
+            assert!(error.to_string().ends_with("not a tag's name"), "{name:?}");
+        }
+    }
+
     #[test]
     fn a_worktrees_folder_is_any_path_on_one_line() {
         for path in [
@@ -1184,7 +1284,6 @@ mod tests {
         assert!(!reference("LFB").is(&reference("ATM")));
     }
 
-    /// A task's key where it can be one, else its ID, written back as it was read, and named in any case
     #[test]
     fn a_task_handle_is_a_key_when_it_can_be_one_else_an_id() {
         let handle = |h: &str| TaskHandle::parse(h).unwrap();
@@ -1231,8 +1330,6 @@ mod tests {
         }
     }
 
-    /// A page names a revision by its full ID as git writes it; a name, a short ID, an expression or an ID in upper
-    /// case is refused with why
     #[test]
     fn a_revision_a_page_names_is_a_full_object_id_in_lower_case() {
         for id in [
@@ -1261,7 +1358,6 @@ mod tests {
         }
     }
 
-    /// ATM-942: a map of objects is looked up by a revision's text, and the commit git named is a task's commit whole
     #[test]
     fn an_object_is_found_by_its_text_and_is_a_tasks_commit_whole() {
         let id = ObjectId::parse(&"ab".repeat(20)).unwrap();
@@ -1353,23 +1449,6 @@ mod tests {
     }
 
     #[test]
-    fn the_format_is_meta_format_or_1_without_one() {
-        use serde_json::json;
-        assert_eq!(file_format(&json!({"tasks": []})), Some(LEGACY_FORMAT));
-        assert_eq!(
-            file_format(&json!({"meta": {"format": 2}})),
-            Some(KEYS_FORMAT)
-        );
-        for bad in [json!(0), json!("2"), json!(1.5), json!(-1)] {
-            assert_eq!(
-                file_format(&json!({"meta": {"format": bad}})),
-                None,
-                "{bad}"
-            );
-        }
-    }
-
-    #[test]
     fn a_task_id_shows_as_its_text_and_is_a_short_id() {
         assert_eq!(TaskId::parse("T-1").unwrap().to_string(), "T-1");
         assert_eq!(TaskId::parse("T-1").unwrap().as_str(), "T-1");
@@ -1396,6 +1475,32 @@ mod tests {
             "ATM-1"
         );
         for bad in ["ATM-05", "ATM-", "T-1", "ATM-x", "ATM", ""] {
+            assert!(TaskKey::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn an_inbox_tasks_key_has_its_collections_infix() {
+        let key = TaskKey::parse("ATM-IN-56").unwrap();
+        assert_eq!(
+            (key.project().as_str(), key.collection(), key.number()),
+            ("ATM", crate::Collection::Inbox, 56)
+        );
+        assert_eq!(key.to_string(), "ATM-IN-56");
+        assert_eq!(
+            TaskKey::parse("atm-in-3").unwrap().collection(),
+            crate::Collection::Inbox
+        );
+        assert_eq!(
+            TaskKey::parse("ATM-527").unwrap().collection(),
+            crate::Collection::Tasks
+        );
+        let atm = ProjectKey::parse("ATM").unwrap();
+        assert_eq!(
+            TaskKey::in_collection(&atm, crate::Collection::Inbox, 1).to_string(),
+            "ATM-IN-1"
+        );
+        for bad in ["ATM-XX-5", "ATM-IN-", "IN-5", "ATM-IN-05", "A-B-IN-5"] {
             assert!(TaskKey::parse(bad).is_err(), "{bad}");
         }
     }
@@ -1431,8 +1536,6 @@ mod tests {
         assert!(PriorityId::parse("P1").is_ok() && PriorityId::parse("").is_err());
     }
 
-    /// `<project id>:<UUID>`: a project before the first `:`, a task UUID after it; anything else is no other
-    /// project's task
     #[test]
     fn another_projects_task_is_its_project_id_and_the_tasks_uuid() {
         const UUID: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
@@ -1455,7 +1558,6 @@ mod tests {
             TaskReference::Task(TaskId::parse("T-1").unwrap())
         );
         assert!(TaskReference::parse("lfb-id:ATM-1").is_err());
-        // A reference is its task's ID only when it names one of this project's
         let t1 = TaskId::parse("T-1").unwrap();
         assert_eq!(TaskReference::parse("T-1").unwrap(), t1);
         assert_ne!(TaskReference::parse("T-2").unwrap(), t1);

@@ -1,15 +1,10 @@
-// The Project tab's Information (docs/project-stats-proposal.md §3, T-252): who worked on the project, how it pushes,
-// and its vocabularies with how many tasks use each entry. From the history (archived tasks too), whatever the filters.
-import type { Stats } from '$generated/types';
+import type { ProjectStats } from '$generated/api';
 import { NO_SPRINTS, type SprintModel, type SprintState } from './sprints';
-import type { Task } from './types';
 import {
   DEFAULT_VOCABULARY,
   kindOf,
   labelOrder,
   labelText,
-  labelsOf,
-  priorityOf,
   statusLabel,
   typeLabel,
   type StatusKind,
@@ -32,14 +27,10 @@ export interface AgentsSummary {
   agentMs: number;
 }
 
-const count = <K>(map: Map<K, number>, key: K) => map.set(key, (map.get(key) ?? 0) + 1);
-
 /** The people and the agents, as atm counts them (ATM-722: the stats route's `actors`): the people with the tasks they
  * created, started and completed, most active first; the agents in one summary. None before atm has answered */
-export function actorsOf(stats: Stats | null | undefined): { people: Person[]; agents: AgentsSummary } {
-  const served = stats?.actors as
-    | { people?: Person[]; agents?: { sessions: number; started: number; completed: number; agent_ms: number } }
-    | undefined;
+export function actorsOf(stats: ProjectStats | null | undefined): { people: Person[]; agents: AgentsSummary } {
+  const served = stats?.actors;
   const agents = served?.agents;
   return {
     people: served?.people ?? [],
@@ -65,9 +56,12 @@ export interface VocabCounts {
   priorities: { id: string; label: string; count: number; isDefault: boolean }[];
 }
 
+/** How many tasks use each type, status, priority (the effective one) and label, as atm's tally counts them (ATM-1230) */
+export type VocabUses = Record<'type' | 'status' | 'priority' | 'label', ReadonlyMap<string, number>>;
+
 /** Each vocabulary entry with how many tasks use it; entries the tasks use but the vocabulary lacks come last */
 export function vocabCounts(
-  tasks: Task[],
+  uses: VocabUses,
   vocab: Vocabulary = DEFAULT_VOCABULARY,
   model: SprintModel = NO_SPRINTS,
 ): VocabCounts {
@@ -79,8 +73,7 @@ export function vocabCounts(
     count: s.total,
   }));
 
-  const labelUse = new Map<string, number>();
-  for (const t of tasks) for (const l of labelsOf(vocab, t)) count(labelUse, l);
+  const labelUse = uses.label;
   const labels = [...new Set([...vocab.labels.map((l) => l.id), ...labelUse.keys()])]
     .sort(labelOrder(vocab))
     .map((id) => ({
@@ -90,16 +83,8 @@ export function vocabCounts(
       listed: vocab.labels.some((l) => l.id === id),
     }));
 
-  const typeUse = new Map<string, number>();
-  const statusUse = new Map<string, number>();
-  const priorityUse = new Map<string, number>();
-  for (const t of tasks) {
-    count(typeUse, t.type);
-    count(statusUse, t.status);
-    count(priorityUse, priorityOf(vocab, t));
-  }
-  // The vocabulary's IDs, then the ones only tasks use
-  const ids = (defined: { id: string }[], use: Map<string, number>) => [
+  const { type: typeUse, status: statusUse, priority: priorityUse } = uses;
+  const ids = (defined: { id: string }[], use: ReadonlyMap<string, number>) => [
     ...defined.map((d) => d.id),
     ...[...use.keys()].filter((id) => !defined.some((d) => d.id === id)).sort(),
   ];

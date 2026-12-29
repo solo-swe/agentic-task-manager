@@ -1,6 +1,3 @@
-//! `atm vcs` on a project in memory: the PR and merge records, the repository's address, what each dry run would run,
-//! and the options refused. A commit itself goes through git: atm-lib's rules on a mock repository, and the CLI suite.
-
 use atm_common::Result;
 use serde_json::{Value, json};
 
@@ -106,7 +103,6 @@ fn a_merge_is_recorded_once_and_says_which_releases_it_completes() {
     assert_eq!(again["tasks"], json!([]));
 }
 
-/// A release still waiting on more than one task says them in the plural
 #[test]
 fn a_release_waiting_on_several_tasks_says_them_all() {
     let mut f = folder(
@@ -126,7 +122,6 @@ fn a_release_waiting_on_several_tasks_says_them_all() {
     );
 }
 
-/// PR links moved from the old address are counted, in the singular or the plural
 #[test]
 fn the_pr_links_moved_are_counted() {
     let old =
@@ -148,7 +143,6 @@ fn the_pr_links_moved_are_counted() {
     );
 }
 
-/// The merge's time is a time, refused before anything is written
 #[test]
 fn a_merge_time_that_isnt_one_is_refused_and_nothing_changes() {
     let mut f = released();
@@ -290,7 +284,6 @@ fn each_dry_run_says_the_command_it_would_run() {
     }
 }
 
-/// A repository with the task file, `a` and `src/a.rs` tracked, `src/b.rs` new
 fn repository() -> atm_lib::FakeRepository {
     let mut repository = atm_lib::FakeRepository::with_files(&[
         (".agentic-task-manager/tasks.json", "{}"),
@@ -305,8 +298,6 @@ fn working() -> Value {
     json!([{"id": "T-1", "name": "Fix it", "type": "bugfix", "status": "in_progress"}])
 }
 
-/// A commit is the files named and those changed under the folders named (each once), with the task file: said with
-/// its files, as JSON the commit made
 #[test]
 fn a_commit_is_the_files_and_folders_named_and_said_with_its_files() {
     let repository = repository();
@@ -345,7 +336,6 @@ fn a_commit_is_the_files_and_folders_named_and_said_with_its_files() {
     assert!(made["files"].is_array(), "{made}");
 }
 
-/// An existing commit recorded on the task: said, or as JSON
 #[test]
 fn an_existing_commit_is_recorded_on_its_task() {
     let repository = repository();
@@ -360,8 +350,6 @@ fn an_existing_commit_is_recorded_on_its_task() {
     assert!(recorded.is_object(), "{recorded}");
 }
 
-/// ATM-1131: the rewrite hook's pairs, on standard input, recorded once and said; nothing on it, nothing recorded; a
-/// line that isn't two commit IDs refused
 #[test]
 fn a_rewrite_the_hook_reports_is_recorded_once_and_said() {
     let mut repository = repository();
@@ -373,7 +361,6 @@ fn a_rewrite_the_hook_reports_is_recorded_once_and_said() {
         vcs(&mut f, &["rewritten", "rebase"], TEXT).unwrap(),
         format!("Recorded rewrite {old}-{new}: 1 commit, 0 comments moved.\n")
     );
-    // The same input again, in the same project
     assert_eq!(
         vcs(&mut f, &["rewritten", "rebase"], TEXT).unwrap(),
         format!("Rewrite {old}-{new} already recorded.\n")

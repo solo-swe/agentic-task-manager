@@ -1,6 +1,3 @@
-//! SHA-256 (FIPS 180-4) and Base64 (RFC 4648), for the dashboard server: the hashes of the page's inline scripts its
-//! Content-Security-Policy allows (`'sha256-…'`), and the ID of an atm folder (`home_id`).
-
 use std::fmt::Write;
 
 const K: [u32; 64] = [
@@ -72,7 +69,10 @@ const K: [u32; 64] = [
 
 /// The SHA-256 digest of `data`.
 #[must_use]
-#[allow(clippy::many_single_char_names)] // reason: the names FIPS 180-4 gives the working variables
+#[allow(
+    clippy::many_single_char_names,
+    reason = "the names FIPS 180-4 gives the working variables"
+)]
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     let mut h: [u32; 8] = [
         0x6a09_e667,

@@ -1,6 +1,4 @@
 <script lang="ts">
-  // The Settings page (ATM-964, docs/settings-page-design.md §3): every setting, its sections down the left under a
-  // search, the one chosen (its address's) on the right. Changes apply at once, as before: no Save button
   import { tick } from 'svelte';
   import { settingsPage, settingsSectionOf, withWorkspace, type SettingsSection } from '../address';
   import type { Feature } from '../customization';
@@ -12,12 +10,13 @@
   import AboutSection from './AboutSection.svelte';
   import DocumentsSection from './DocumentsSection.svelte';
   import FeaturesSection from './FeaturesSection.svelte';
+  import KeysSection from './KeysSection.svelte';
   import LookSection from './LookSection.svelte';
   import NotificationsSettings from './NotificationsSettings.svelte';
+  import QuickAddSettings from './QuickAddSettings.svelte';
   import SidebarSection from './SidebarSection.svelte';
   import ViewSection from './ViewSection.svelte';
 
-  /** The page's address (the layout's, from the router) */
   let { address }: { address: string } = $props();
 
   let query = $state('');
@@ -28,22 +27,19 @@
     tabs: 'columns-2',
     sidebar: 'panel-left',
     features: 'sliders-horizontal',
+    keys: 'keyboard',
     general: 'settings',
     about: 'info',
   };
   const items = $derived(found.map((id) => ({ id, label: SECTION_LABELS[id], icon: ICONS[id] })));
   const asked = $derived(settingsSectionOf(address));
-  // The section the address names, unless the search left it out: then the first it finds
   const section = $derived<SettingsSection | null>(found.includes(asked) ? asked : (found[0] ?? null));
 
-  // A section replaces the one shown in the history, so Back leaves Settings in one step, as closing the dialog did
   const select = (s: SettingsSection) =>
     navigate(withWorkspace(settingsPage(s), dashboard.workspace), { replace: true });
 
-  /** The feature whose switch to point at once Features shows (the router shows it a moment after the address moves) */
   let pointAt = $state<Feature | null>(null);
 
-  /** "Off in Features" (Tabs, Look's card chips): Features, at the feature's switch, which flashes a moment */
   function toFeature(feature: Feature | null) {
     query = '';
     pointAt = feature;
@@ -64,7 +60,6 @@
     });
   });
 
-  // Like the old popup, the interval only applies on "change" (blur, Enter), not on every keystroke
   function onIntervalChange(e: Event) {
     dashboard.setAutoRefreshSeconds(parseInt((e.currentTarget as HTMLInputElement).value) || 5);
   }
@@ -93,6 +88,8 @@
     <SidebarSection />
   {:else if section === 'features'}
     <FeaturesSection />
+  {:else if section === 'keys'}
+    <KeysSection />
   {:else if section === 'general'}
     <!-- How the page keeps up with the tasks, then how the app tells you of one needing you (Notifications before) -->
     <section class="settings-section" id="settings-general" aria-labelledby="settings-general-title">
@@ -103,7 +100,7 @@
         <p class="settings-note" id="general-live">The page updates as tasks change.</p>
       {:else}
         <div class="settings-row">
-          <label class="auto-refresh-toggle" title="Auto-refresh tasks.json"
+          <label class="auto-refresh-toggle" title="Auto-refresh the tasks"
             ><input
               type="checkbox"
               id="auto-refresh-check"
@@ -126,6 +123,7 @@
         </div>
       {/if}
       <NotificationsSettings />
+      <QuickAddSettings />
     </section>
   {:else}
     <AboutSection />

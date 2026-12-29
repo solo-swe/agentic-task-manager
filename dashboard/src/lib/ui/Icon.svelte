@@ -1,10 +1,4 @@
 <script lang="ts" module>
-  // Lucide's icons (https://lucide.dev, ISC license) from its package (T-432), as data: each icon is a list of SVG
-  // elements with their attributes, imported by name so only these are bundled, and drawn here as elements, never as
-  // markup. The dashboard makes no external requests. A new icon is one more import and entry here.
-  //
-  // `lucide` rather than its Svelte package: the same icons, but a component per icon made the page 14 kB larger
-  // (5 kB gzipped); this way about 3 kB more than the embedded copies (2 kB gzipped).
   import {
     Apple,
     ArrowLeft,
@@ -36,11 +30,13 @@
     GripVertical,
     Inbox,
     Info,
+    Keyboard,
     Layers,
     LayoutDashboard,
     LayoutGrid,
     List,
     ListTodo,
+    ListX,
     Maximize2,
     MessageSquare,
     Minus,
@@ -75,8 +71,10 @@
     SquareKanban,
     SquareTerminal,
     Sun,
+    Tag,
     Trash2,
     TrendingUp,
+    TriangleAlert,
     User,
     WrapText,
     X,
@@ -116,11 +114,13 @@
     history: RotateCcwClock,
     inbox: Inbox,
     info: Info,
+    keyboard: Keyboard,
     layers: Layers,
     'layout-dashboard': LayoutDashboard,
     'layout-grid': LayoutGrid,
     list: List,
     'list-todo': ListTodo,
+    'list-x': ListX,
     'maximize-2': Maximize2,
     'message-square': MessageSquare,
     minus: Minus,
@@ -154,8 +154,10 @@
     'square-kanban': SquareKanban,
     'square-terminal': SquareTerminal,
     sun: Sun,
+    tag: Tag,
     'trash-2': Trash2,
     'trending-up': TrendingUp,
+    'triangle-alert': TriangleAlert,
     user: User,
     'wrap-text': WrapText,
     x: X,
@@ -163,7 +165,6 @@
 
   export type IconName = keyof typeof ICONS;
 
-  /** Icons drawn filled, as the embedded copies were */
   const FILLED: ReadonlySet<IconName> = new Set(['play']);
 </script>
 

@@ -3,9 +3,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import SidebarSection from '../../src/lib/settings/SidebarSection.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 
-// Settings ▸ Sidebar (settings/SidebarSection.svelte, ATM-1091): its choices, kept as the dashboard keeps them, and the
-// sample sidebar beside them following each at once
-/** The sample's Pinned and Open: a project's header as `[name]`, a tab by its title */
 const sample = (container: HTMLElement) =>
   [
     ...container.querySelectorAll<HTMLElement>(
@@ -64,7 +61,6 @@ describe('SidebarSection', () => {
       ['ATM-1110', 'Settings ▸ Sidebar: minimal or card tabs', true],
       ['ATM - sidebar-design.md', 'Sidebar design', false],
     ]);
-    // The pages with no title of their own stay one line
     expect(container.querySelectorAll('#sidebar-sample .sample-tab:not(.card)')).toHaveLength(4);
   });
 

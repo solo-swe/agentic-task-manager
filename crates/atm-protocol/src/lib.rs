@@ -7,6 +7,11 @@
 //! Every value is checked as it is made and as it is read off the wire (`try_from`), so a call that reaches the
 //! server's handler is one the router can be given, and fits in one corridor message.
 
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_types, reason = "a test writes the JSON it means")
+)]
+
 use std::fmt;
 
 use base64::Engine as _;
@@ -47,8 +52,6 @@ impl Protocol for AtmProtocol {
     type Event = Event;
 
     const NAME: &'static str = "atm";
-    /// Raised with the REST API: when a route the app calls changes so that an older server's answer, or an older
-    /// app's request, no longer works. `COMPATIBLE` is then the oldest version the new side still works with.
     const VERSION: u32 = 1;
     const COMPATIBLE: u32 = 1;
     const ENDPOINT: Endpoint = Endpoint::unix(SOCKET);
@@ -376,7 +379,6 @@ impl Serialize for HttpBody {
 impl<'de> Deserialize<'de> for HttpBody {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
-        // Refused before decoding, so an oversized body costs no allocation of its size
         if text.len() > MAX_BODY.div_ceil(3) * 4 {
             return Err(serde::de::Error::custom(ProtocolError::BodyTooLarge(
                 text.len() / 4 * 3,

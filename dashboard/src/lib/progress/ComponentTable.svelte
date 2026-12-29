@@ -3,8 +3,6 @@
   import { dashboard } from '../state.svelte';
   import type { Task } from '../types';
 
-  // The Progress tab's "By component" table (T-323): the tasks the tab shows (the focused sprint's, or all), by
-  // component. A row filters by its component: the board views and this tab then show only its tasks; again to undo.
   let { tasks, scope }: { tasks: readonly Task[]; scope: string } = $props();
 
   const rows = $derived(componentProgress(tasks, dashboard.components));

@@ -1,8 +1,4 @@
 <script lang="ts">
-  // Settings ▸ Look (ATM-964, docs/settings-page-design.md §3.1): the mode, as the ⋯ menu's switch; how the board is
-  // drawn; the color theme, a list, its colors under it, each one the person can change (the theme then reads Custom);
-  // the chips task cards show, each as text or color (ATM-905, a section of its own before); and beside them a small
-  // board in the look chosen, its cards' chips the cards' own (CardChips)
   import { tick } from 'svelte';
   import {
     BOARD_STYLES,
@@ -36,7 +32,6 @@
   import type { Task } from '../types';
   import Icon, { type IconName } from '../ui/Icon.svelte';
 
-  /** "Off in Features" on the Components chip: Features, at its switch */
   let { onfeature }: { onfeature: (feature: Feature | null) => void } = $props();
 
   const MODE_ICONS: Record<ModePref, IconName> = { system: 'monitor', light: 'sun', dark: 'moon' };
@@ -46,14 +41,11 @@
     'hand-drawn': 'pencil',
   };
 
-  /** The person changed a color in the mode shown: the theme is theirs */
   const custom = $derived(Object.keys(dashboard.themeColors[dashboard.mode] ?? {}).length > 0);
   const themeName = $derived(THEMES.find((t) => t.id === dashboard.theme)?.name ?? dashboard.theme);
 
-  /** The colors shown now, as the page computes them: the theme's, with the person's over them */
   let colors = $state<Partial<Record<ThemeColor, string>>>({});
   $effect(() => {
-    // Read again whenever what decides them changes (the page applies them in an effect of its own, App.svelte)
     void [dashboard.theme, dashboard.mode, dashboard.themeColors, dashboard.boardStyle];
     void tick().then(() => {
       const computed = getComputedStyle(document.documentElement);
@@ -63,7 +55,6 @@
     });
   });
 
-  /** Custom chosen in the list, before any color is changed: its colors are shown, from the theme chosen before */
   let customizing = $state(false);
   const showCustom = $derived(custom || customizing);
 
@@ -73,7 +64,6 @@
     if (!customizing) dashboard.setTheme(value);
   }
 
-  // The cards' chips (ATM-905): which, in what order, each as text or color
   const c = $derived(customization.value);
   const changeChips = (rows: ViewTab<CardChipName>[]) =>
     void customization.change({ ...c, card_chips: withChipRows(c.card_chips, rows) });
@@ -81,7 +71,6 @@
   const setLook = (chip: CardChipName, look: ChipLook) =>
     void customization.change({ ...c, card_chips: withLook(c.card_chips, chip, look) });
 
-  /** A task the preview's board shows: enough of one for the board's card */
   const task = (
     id: string,
     status: string,
@@ -91,7 +80,6 @@
     labels: string[],
     components: string[],
   ) => ({ id, key: id, status, name, type, priority, labels, components }) as unknown as Task;
-  /** The preview's board: the first two columns, with a card of each kind of note, as the board makes them */
   const PREVIEW: { title: string; color: string; cards: KanbanCardData[] }[] = [
     {
       title: 'To do',

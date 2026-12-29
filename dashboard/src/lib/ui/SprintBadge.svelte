@@ -1,8 +1,6 @@
 <script lang="ts">
   import SprintMarker from '../progress/SprintMarker.svelte';
 
-  // A card's sprint, in the sprint's color (ATM-745: the Kanban and Task List cards' one badge); `stranded`: its sprint
-  // is closed, so no loop takes the task until it is moved. `name` is the card's own class for it
   let {
     sprint,
     color,

@@ -1,8 +1,3 @@
-//! What a page shows of a project, and whether it changed (ATM-767, docs/memory-growth-analysis.md §3b): a change of
-//! the project's data that leaves it the same is no change for the page. Every atm command an agent runs renews its
-//! lease, rewriting the claims store; the page shows a claim's holder, not its lease's end, so a renewal alone reloads
-//! nothing. The app's subscriptions are told of a project's changes through [`on_shown_change`].
-
 use std::sync::{Arc, Mutex};
 
 use atm_common::CoordinationRecord;
@@ -11,11 +6,12 @@ use atm_db::StoreStamp;
 
 use crate::project::Project;
 
-/// What the page shows of a project, cheap to read: its store's stamp, but the claims store by what it holds, the
-/// leases' ends and renewals left out ([`CoordinationRecord::without_leases`]), as the page doesn't show them.
+/// What the page shows of a project, cheap to read: its stamp without the claims' revision, and its local record by
+/// what it holds, the leases' ends and renewals left out ([`CoordinationRecord::without_leases`]), as the page doesn't
+/// show them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShownStamp {
-    /// The store's stamp, without the claims store's
+    /// The project's stamp, without the claims' revision (a renewed lease moves it)
     pub store: StoreStamp,
     pub claims: CoordinationRecord,
 }
@@ -26,9 +22,9 @@ pub fn shown_stamp(project: &Project) -> ShownStamp {
     ShownStamp {
         store: StoreStamp {
             claims: None,
-            ..project.store().stamp()
+            ..project.stamp()
         },
-        claims: project.store().read_coordination().without_leases(),
+        claims: project.local_record().read().without_leases(),
     }
 }
 

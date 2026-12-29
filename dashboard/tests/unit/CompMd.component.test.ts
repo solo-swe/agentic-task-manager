@@ -6,11 +6,8 @@ import { appFile } from '../../src/lib/api/images';
 import { resetTurns, turnsWaiting } from '../../src/lib/render-turns';
 import { realCompmd } from './compmd.helpers';
 
-// Nothing fails silently (ADR-004, docs/tauri-compmd-design.md §4.3): when CompMD can't load, or a component draws
-// nothing, the text says so, and the console says why
 const loadCompmd = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
-// Where the page runs: the browser unless a test says the app
 const where = vi.hoisted(() => ({ app: false }));
 vi.mock('../../src/lib/api/http', async (actual) => ({
   ...(await actual<typeof import('../../src/lib/api/http')>()),
@@ -21,7 +18,6 @@ vi.mock('../../src/lib/api/http', async (actual) => ({
 
 type Listener = (event: { component: string; reason: string; message: string }) => void;
 
-/** The real processor, with a sandbox whose view only records its listeners, so a test can raise its events */
 async function compmdWithView() {
   const listeners: Record<string, Listener[]> = {};
   const view = {
@@ -41,7 +37,6 @@ async function compmdWithView() {
   return {
     raise: (event: string, data: Parameters<Listener>[0]) => listeners[event]?.forEach((l) => l(data)),
     createSandbox,
-    /** What the view was opened with: its folder */
     opened: () => open.mock.calls[0]?.[1],
     lineHeights: view.lineHeights,
   };
@@ -54,8 +49,6 @@ afterEach(() => {
 });
 
 describe('CompMd', () => {
-  // ATM-616: a diff's two sides kept level, wrapped: the lines' heights given to CompMD's view as they change, and
-  // cleared once none are asked for; a text no one sizes lines of never calls it
   it('gives the view the lines’ heights asked for, as they change; none asked for clears them, once', async () => {
     const { lineHeights } = await compmdWithView();
     const { rerender } = render(CompMd, { text: '```rust\nfn a() {}\n```\n', plain: 'fn a() {}' });
@@ -72,8 +65,6 @@ describe('CompMd', () => {
     expect(lineHeights.mock.calls.length).toBe(calls);
   });
 
-  // ATM-586: a code review's summary and comments are the project's text: given onopen, their relative links open the
-  // document viewer, as a task's do; without it (Help, What's new) they are the links CompMD rendered
   it('given onopen, a relative link opens its document; without, it is the link CompMD rendered', async () => {
     loadCompmd.mockImplementation(realCompmd);
     const onopen = vi.fn();
@@ -94,7 +85,6 @@ describe('CompMd', () => {
     ]);
   });
 
-  // ATM-898: a document's relative images, resolved from its folder by the view (CompMD 0.18.0's per-view resolver)
   it('given imageUrl, the view resolves the document’s relative images from its folder, the one shown now', async () => {
     const { opened } = await compmdWithView();
     const imageUrl = (path: string) => `/files?path=${path}`;
@@ -104,9 +94,7 @@ describe('CompMd', () => {
     expect(folder.resolve!('img/x.png', 'image')).toBe('/files?path=docs/img/x.png');
     expect(folder.resolve!('../../out.png', 'image')).toBe('data:,');
     expect(folder.resolve!('b.md', 'link')).toBe('b.md');
-    // In the browser the page loads each address itself
     expect(folder.files).toBeUndefined();
-    // The same view, kept for another document, resolves from that one's folder
     await rerender({ text: 'b', path: 'notes/deep/b.md', imageUrl });
     expect(folder.resolve!('img/x.png', 'image')).toBe('/files?path=notes/deep/img/x.png');
   });
@@ -127,8 +115,6 @@ describe('CompMd', () => {
     expect(opened()).not.toHaveProperty('files');
   });
 
-  // ATM-1102: task text with a frontmatter of its own reads the project's files it names, from the project's root, and
-  // renders them; a text without one, nearly every text, reads nothing
   it('task text with its own frontmatter reads the files it names and renders them; one without reads nothing', async () => {
     loadCompmd.mockImplementation(realCompmd);
     const readText = vi.fn(async (path: string) => (path === 'data/sales.csv' ? 'month,total\nJan,12\n' : null));
@@ -204,7 +190,6 @@ describe('CompMd', () => {
       const { container } = render(CompMd, { text: '```ts\nlet a = 1;\n```', plain: 'let a = 1;' });
       const waiting = () => container.querySelector('.compmd-waiting');
       expect(waiting()).toHaveTextContent('let a = 1;');
-      // Its turn when the page is idle: only then made and rendered
       await vi.waitFor(() => expect(idle).toHaveLength(1));
       expect(createSandbox).not.toHaveBeenCalled();
       idle.shift()!();
@@ -216,8 +201,6 @@ describe('CompMd', () => {
       expect(container.querySelector('.compmd')).toHaveAttribute('data-compmd', 'ready');
     });
 
-    // ATM-625: a run cut in two by a comment kept its old drawing (all its old lines) until its next turn, so the box
-    // under its first half was far below, and focusing it scrolled the pane
     it('drawn, then given a new text: the new text as written at once, the old drawing hidden, until its turn', async () => {
       const idle: (() => void)[] = [];
       vi.stubGlobal('requestIdleCallback', (act: () => void) => idle.push(act));
@@ -230,13 +213,12 @@ describe('CompMd', () => {
       const page = () => container.querySelector('.compmd-page:not(.compmd-waiting)') as HTMLElement;
       const waiting = () => container.querySelector('.compmd-waiting');
       await vi.waitFor(() => expect(outer()).toHaveAttribute('data-compmd', 'ready'));
-      page().textContent = 'one two three'; // what CompMD drew
+      page().textContent = 'one two three';
       await rerender({ text: 'one', plain: 'one' });
       expect(outer()).toHaveAttribute('data-compmd', 'loading');
       expect(outer()).toHaveClass('compmd-stale');
       expect(page().hidden).toBe(true);
       expect(waiting()).toHaveTextContent(/^one$/);
-      // Its turn: drawn, and the plain text gives way
       await vi.waitFor(() => expect(idle).toHaveLength(1));
       idle.shift()!();
       raise('rendered', {} as never);
@@ -260,7 +242,6 @@ describe('CompMd', () => {
       first.unmount();
     });
 
-    // ATM-620: a view made after its text was gone was never destroyed, and held its card in memory
     it('gone after its turn was given, before the page was idle, it never renders, and the next one goes', async () => {
       const idle: (() => void)[] = [];
       vi.stubGlobal('requestIdleCallback', (act: () => void) => idle.push(act));

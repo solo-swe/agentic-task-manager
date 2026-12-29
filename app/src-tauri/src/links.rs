@@ -1,9 +1,3 @@
-//! The app's deep links (T-459): `atm://projects/<id>[/<tab>]?task=…&doc=…` (and `atm://w/<w>/…`, `atm://board`, …)
-//! open the app at that page. A link is only ever an address for the dashboard's own router: its path and query,
-//! checked here and parsed by the page's address code (`dashboard/src/lib/address.ts`), never fetched or run. macOS
-//! hands the app its links (`RunEvent::Opened`; the scheme is in `Info.plist`); the page gets them on a channel
-//! (`subscribe_links`), and a link that started the app waits for it.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -12,10 +6,7 @@ use tauri::ipc::Channel;
 
 /// The scheme the app registers.
 pub const SCHEME: &str = "atm";
-/// A link longer than this is refused: no page's address comes near it.
 const MAX_LINK: usize = 4096;
-/// The first part of a page's path: the dashboard's pages (`docs/multi-project-api.md` §2.7; All's `list` and the
-/// new tab, `new`, ATM-751; All's `timeline`, ATM-818; the Workspaces screen, `workspaces`, ATM-844).
 const PAGES: [&str; 10] = [
     "projects",
     "board",
@@ -29,8 +20,6 @@ const PAGES: [&str; 10] = [
     "w",
 ];
 
-/// Whether `segment` names a remote project as a page's path does (`<id>@<machine>`, ATM-1040): one `@`, an ID before
-/// it and a machine's ID after it.
 fn remote_project(segment: &str) -> bool {
     segment
         .split_once('@')
@@ -57,7 +46,6 @@ pub fn link_address(link: &str) -> Option<String> {
     };
     let segments: Vec<&str> = path.split('/').collect();
     let page = segments.first().copied().unwrap_or_default();
-    // A project's segment, the one that may name a remote project (`<id>@<machine>`, ATM-1040); `@` nowhere else
     let project_at = match segments.as_slice() {
         ["projects", ..] => Some(1),
         ["w", _, "projects", ..] => Some(3),
@@ -89,9 +77,7 @@ pub struct Links {
 
 #[derive(Default)]
 struct LinkChannels {
-    /// Each window's page's channel, by the window's label
     channels: HashMap<String, Channel<String>>,
-    /// The address waiting for each window's page
     waiting: HashMap<String, String>,
 }
 

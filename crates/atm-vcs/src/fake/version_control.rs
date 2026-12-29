@@ -1,6 +1,3 @@
-//! The fake repository as a version control: each question answered from what it holds, as git answers it; a commit
-//! made through it moves its `HEAD`.
-
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -11,12 +8,11 @@ use super::patch::{self, Files};
 use super::range_comparison;
 use super::{CommitLogEntry, FakeRepository, RepositoryCommit, blame, changes, id, tree_id};
 use crate::{
-    BlameLine, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, Gitlink, KeepName,
-    LineOrigin, LineRange, LineStep, ListedFile, ListedSubmodule, Listing, MergeTrial, Rev,
-    ReverseBlameLine, Vcs, VersionControl, WHOLE_TREE,
+    BlameLine, CommitAuthor, CommitPairing, CommitRange, CommitRecord, Diff, DiffOptions,
+    FileChange, Gitlink, KeepName, LineOrigin, LineRange, LineStep, ListedFile, ListedSubmodule,
+    Listing, MergeTrial, Rev, ReverseBlameLine, Vcs, VersionControl, WHOLE_TREE,
 };
 
-/// The version control of a [`FakeRepository`].
 #[derive(Debug)]
 pub(super) struct FakeGit(Mutex<FakeRepository>);
 
@@ -30,16 +26,24 @@ impl FakeGit {
     }
 }
 
-/// The ID of the empty tree.
+fn changed_paths<V: PartialEq>(
+    before: &std::collections::BTreeMap<String, V>,
+    after: &std::collections::BTreeMap<String, V>,
+) -> Vec<String> {
+    before
+        .keys()
+        .chain(after.keys())
+        .filter(|path| before.get(*path) != after.get(*path))
+        .cloned()
+        .collect()
+}
+
 fn empty_tree() -> ObjectId {
     id("empty tree")
 }
 
 impl FakeRepository {
-    /// The commit `rev` names: `HEAD`, a name, a commit's ID or an unambiguous start of one (four characters at
-    /// least).
     fn resolve_commit(&self, rev: &str) -> Option<ObjectId> {
-        // A branch by its full ref is its name
         if let Some(branch) = rev.strip_prefix("refs/heads/") {
             return self.names.get(branch).cloned();
         }
@@ -69,7 +73,6 @@ impl FakeRepository {
         }
     }
 
-    /// The files of a commit or a tree `rev` names: none when it names neither.
     fn files_of(&self, rev: &str) -> Option<Files> {
         if empty_tree() == rev {
             return Some(Files::new());
@@ -86,13 +89,10 @@ impl FakeRepository {
         let sha = self.resolve_commit(rev)?;
         match self.commits.get(&sha) {
             Some(commit) => Some(commit.files.clone()),
-            // `HEAD` with no commit held: an empty history
             None => (self.head.as_ref() == Some(&sha)).then(Files::new),
         }
     }
 
-    /// What a blame of `path` (as the project shows it) over `from..to` reads, refused as git refuses an end it hasn't
-    /// or a path outside it.
     fn blame_ends(&self, from: &Rev, to: &Rev, path: &ProjectPath) -> Result<blame::BlameEnds> {
         let commit = |rev: &Rev| {
             self.resolve_commit(rev.as_str())
@@ -127,7 +127,6 @@ impl FakeRepository {
             .ok_or_else(|| Error::failed(format!("{rev} isn't a commit or a tree here")))
     }
 
-    /// The working copy's files git sees: those it doesn't ignore.
     fn working_files(&self) -> Files {
         self.working
             .iter()
@@ -137,7 +136,6 @@ impl FakeRepository {
     }
 }
 
-/// `files` but those in the folders `leave_out`.
 fn without(mut files: Files, leave_out: &[&str]) -> Files {
     files.retain(|p, _| !patch::left_out(p, leave_out));
     files
@@ -156,8 +154,6 @@ impl VersionControl for FakeGit {
     fn shown_folder(&self) -> Option<String> {
         self.repo().shown_folder.clone()
     }
-    /// As git's: its files shown from the project's root (`lib/a.rs`), under this one's own folder when it is a
-    /// submodule too.
     fn submodule_at(&self, folder: &str) -> Option<Vcs> {
         let repo = self.repo();
         let (_, sub) = repo.submodules.iter().find(|(f, _)| f == folder)?;
@@ -168,7 +164,6 @@ impl VersionControl for FakeGit {
         });
         Some(sub.handle())
     }
-    /// The fake has no folders on disk: no folder is in a submodule.
     fn submodule_containing(&self, _: &Path) -> Option<String> {
         None
     }
@@ -231,7 +226,6 @@ impl VersionControl for FakeGit {
                 || repo.head_files().contains_key(relative.as_str()),
         )
     }
-    /// What the working copy is now: `HEAD` and each file's path, size and time.
     fn working_state(&self) -> Option<String> {
         let repo = self.repo();
         if repo.not_a_repository {
@@ -245,7 +239,6 @@ impl VersionControl for FakeGit {
         files.sort();
         Some(format!("{:?}\n{}", repo.head, files.join("\n")))
     }
-    /// The files that differ from `HEAD`'s, outside the task folder, as its working-copy diff has them.
     fn uncommitted_files(&self) -> Option<Vec<ProjectPath>> {
         if self.repo().not_a_repository {
             return None;
@@ -291,8 +284,6 @@ impl VersionControl for FakeGit {
                 .collect(),
         })
     }
-    /// Paths named from the repository's root, `./` dropped: one outside it, one staging the whole tree, or one git
-    /// neither has nor tracks, refused.
     fn paths(&self, files: &[String], _: Option<&Path>) -> Result<Vec<ProjectPath>> {
         let repo = self.repo();
         let head = repo.head_files();
@@ -319,8 +310,6 @@ impl VersionControl for FakeGit {
         }
         Ok(picked)
     }
-    /// Every change under each folder: the working copy's files git doesn't ignore that `HEAD` hasn't as they are, and
-    /// those `HEAD` has that are gone.
     fn changes_under(&self, folders: &[String], _: Option<&Path>) -> Result<Vec<ProjectPath>> {
         let repo = self.repo();
         let (head, now) = (repo.head_files(), repo.working_files());
@@ -368,8 +357,6 @@ impl VersionControl for FakeGit {
         }
         Ok(picked)
     }
-    /// A commit on `HEAD` of `HEAD`'s files with `files` as the working copy has them (one gone: removed); refused
-    /// outside a repository and by a refusing hook.
     fn commit(&self, files: &[ProjectPath], message: &str) -> Result<ObjectId> {
         let mut repo = self.repo();
         if repo.not_a_repository {
@@ -401,6 +388,7 @@ impl VersionControl for FakeGit {
                 message: message.to_owned(),
                 parent,
                 merged: None,
+                author: None,
             },
         );
         repo.head = Some(sha.clone());
@@ -417,8 +405,6 @@ impl VersionControl for FakeGit {
     fn remote_url(&self) -> Option<String> {
         self.repo().remote.clone()
     }
-    /// The origin's branch as [`FakeRepository::origin_branches`] has it, now its remote-tracking branch; no origin,
-    /// or no such branch there, fails as git's fetch does
     fn fetch_branch(&self, branch: &atm_common::BranchName) -> Result<()> {
         let mut repo = self.repo();
         if repo.remote.is_none() {
@@ -461,7 +447,6 @@ impl VersionControl for FakeGit {
             .as_ref()
             .is_some_and(|head| repo.ancestors(head).iter().any(|a| a == sha.as_str()))
     }
-    /// As git's `merge-base --is-ancestor`: a commit is in its own history; either not a commit held is git's failure.
     fn is_ancestor(&self, ancestor: &Rev, descendant: &Rev) -> Result<bool> {
         let repo = self.repo();
         let held = |rev: &Rev| {
@@ -476,6 +461,54 @@ impl VersionControl for FakeGit {
         let (ancestor, descendant) = (held(ancestor)?, held(descendant)?);
         Ok(repo.ancestors(&descendant).contains(&ancestor))
     }
+    fn commit_places(
+        &self,
+        commits: &[atm_common::CommitSha],
+        base: &BranchName,
+    ) -> Result<std::collections::HashMap<atm_common::CommitSha, crate::CommitPlace>> {
+        let repo = self.repo();
+        let nearest = |names: Vec<(&String, &ObjectId)>, commit: &ObjectId| {
+            names
+                .into_iter()
+                .map(|(name, tip)| (repo.ancestors(tip), name))
+                .filter(|(history, _)| history.contains(commit))
+                .min_by(|(a, an), (b, bn)| a.len().cmp(&b.len()).then(an.cmp(bn)))
+                .map(|(_, name)| name.clone())
+        };
+        let mut out = std::collections::HashMap::new();
+        for given in commits {
+            let Some(commit) = repo
+                .resolve_commit(given.as_str())
+                .filter(|sha| repo.commits.contains_key(sha))
+            else {
+                continue;
+            };
+            let branches = repo
+                .names
+                .iter()
+                .filter(|(name, _)| repo.branches.contains(name))
+                .collect();
+            let tags = repo
+                .names
+                .iter()
+                .filter(|(name, _)| repo.tags.contains(name))
+                .collect();
+            let in_base = [
+                repo.names.get(base.as_str()),
+                repo.origin_branches.get(base.as_str()),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|tip| repo.ancestors(tip).contains(&commit));
+            let place = crate::CommitPlace {
+                branch: nearest(branches, &commit).and_then(|b| BranchName::parse(&b).ok()),
+                in_base,
+                release: nearest(tags, &commit).and_then(|t| atm_common::TagName::parse(&t).ok()),
+            };
+            out.insert(given.clone(), place);
+        }
+        Ok(out)
+    }
     fn message(&self, sha: &Rev) -> Result<String> {
         let repo = self.repo();
         repo.resolve_commit(sha.as_str())
@@ -483,7 +516,13 @@ impl VersionControl for FakeGit {
             .map(|c| c.message.clone())
             .ok_or_else(|| Error::NotFound(sha.to_string()))
     }
-    /// The commits of `base..head`, oldest first, each with its message.
+    fn author(&self, sha: &Rev) -> Result<CommitAuthor> {
+        let repo = self.repo();
+        repo.resolve_commit(sha.as_str())
+            .and_then(|sha| repo.commits.get(&sha))
+            .and_then(|c| c.author.clone())
+            .ok_or_else(|| Error::NotFound(format!("{sha}'s author")))
+    }
     fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(ObjectId, String)>> {
         let repo = self.repo();
         if repo.unlisted_history {
@@ -507,6 +546,44 @@ impl VersionControl for FakeGit {
             .collect();
         out.reverse();
         Ok(out)
+    }
+    fn commit_records(&self, base: &Rev, head: &Rev) -> Result<Vec<CommitRecord>> {
+        let listed = self.commits_between(base, head)?;
+        let repo = self.repo();
+        listed
+            .into_iter()
+            .map(|(id, message)| {
+                let commit = &repo.commits[&id];
+                let parents: Vec<ObjectId> = commit
+                    .parent
+                    .iter()
+                    .chain(&commit.merged)
+                    .cloned()
+                    .collect();
+                let mut paths = std::collections::BTreeSet::new();
+                for parent in parents.iter().filter_map(|p| repo.commits.get(p)) {
+                    paths.extend(changed_paths(&parent.files, &commit.files));
+                    paths.extend(changed_paths(&parent.submodules, &commit.submodules));
+                }
+                if parents.is_empty() {
+                    paths.extend(commit.files.keys().cloned());
+                    paths.extend(commit.submodules.keys().cloned());
+                }
+                let shown = repo
+                    .shown_folder
+                    .as_ref()
+                    .map_or_else(String::new, |folder| format!("{folder}/"));
+                Ok(CommitRecord {
+                    id,
+                    parents,
+                    message,
+                    paths: paths
+                        .iter()
+                        .map(|path| ProjectPath::parse(&format!("{shown}{path}")))
+                        .collect::<Result<_>>()?,
+                })
+            })
+            .collect()
     }
     fn first_commit_adding(&self, relative: &str) -> Option<ObjectId> {
         let repo = self.repo();
@@ -546,17 +623,19 @@ impl VersionControl for FakeGit {
             .any(|(folder, _)| folder == relative)
             .then(|| id(relative))
     }
-    /// As git's `ls-tree -r`: the commit's submodule entries, by path; not a commit held is git's failure.
     fn submodules_at(&self, commit: &Rev) -> Result<Vec<Gitlink>> {
         let repo = self.repo();
-        let held = repo
+        let Some(held) = repo
             .resolve_commit(commit.as_str())
             .and_then(|sha| repo.commits.get(&sha))
-            .ok_or_else(|| {
-                Error::failed(format!(
-                    "git ls-tree failed: fatal: Not a valid object name {commit}^{{commit}}"
-                ))
-            })?;
+        else {
+            return match repo.files_of(commit.as_str()) {
+                Some(_) => Ok(Vec::new()),
+                None => Err(Error::failed(format!(
+                    "git ls-tree failed: fatal: Not a valid object name {commit}^{{tree}}"
+                ))),
+            };
+        };
         held.submodules
             .iter()
             .map(|(folder, sha)| {
@@ -567,9 +646,6 @@ impl VersionControl for FakeGit {
             })
             .collect()
     }
-    /// What the diff from one commit or tree to another did to each file, as `options` ask (`changes`' module says
-    /// where that isn't git's); its submodules' pointers are not files.
-    /// As git's: the path as the project shows it, and each origin's too, under a submodule's folder.
     fn blame(&self, from: &Rev, to: &Rev, path: &ProjectPath) -> Result<Vec<BlameLine>> {
         let repo = self.repo();
         let ends = repo.blame_ends(from, to, path)?;
@@ -635,7 +711,6 @@ impl VersionControl for FakeGit {
         };
         Ok(crate::range_comparison::pair(&read(&old), &read(&new)))
     }
-    /// As git's: a commit it hasn't is refused, and so is a name keeping another commit
     fn keep(&self, name: &KeepName, commit: &Rev) -> Result<ObjectId> {
         let sha = self
             .resolve(commit)
@@ -657,8 +732,6 @@ impl VersionControl for FakeGit {
     fn kept(&self, name: &KeepName) -> Option<ObjectId> {
         self.repo().keeps.get(name).cloned()
     }
-    /// As git's `switch`: `HEAD` moves to the branch (made from `from` first), the files it doesn't change on the way
-    /// follow it, and a change not committed is carried along, or refused where the branches' versions differ.
     fn switch_branch(&self, branch: &BranchName, from: Option<&BranchName>) -> Result<()> {
         let mut repo = self.repo();
         let exists = repo.names.contains_key(branch.as_str());
@@ -715,7 +788,6 @@ impl VersionControl for FakeGit {
         repo.checked_out = Some(branch.to_string());
         Ok(())
     }
-    /// As git's `merge-base`: the first of `one`'s history that `other`'s holds.
     fn merge_base(&self, one: &Rev, other: &Rev) -> Option<ObjectId> {
         let repo = self.repo();
         let (one, other) = (
@@ -727,8 +799,6 @@ impl VersionControl for FakeGit {
             .into_iter()
             .find(|sha| theirs.contains(sha))
     }
-    /// As git's `merge-tree`: each file as the side that changed it from the merge base has it; a file both changed,
-    /// differently, conflicts. A clean merge's tree is kept for [`VersionControl::land_merge`].
     fn merge_trial(&self, into: &BranchName, from: &BranchName) -> Result<MergeTrial> {
         let (ours, theirs) = (Rev::branch(into), Rev::branch(from));
         let tip = |branch: &BranchName, rev: &Rev| {
@@ -776,7 +846,6 @@ impl VersionControl for FakeGit {
         repo.log().trees.insert(tree.clone(), merged);
         Ok(MergeTrial::Clean { tree })
     }
-    /// As git's `commit-tree` and `update-ref`: a commit of `tree` on both tips, `into` moved to it.
     fn land_merge(
         &self,
         into: &BranchName,
@@ -811,6 +880,7 @@ impl VersionControl for FakeGit {
                 message: message.to_owned(),
                 parent: Some(ours),
                 merged: Some(theirs),
+                author: None,
             },
         );
         repo.names.insert(into.to_string(), sha.clone());
@@ -821,7 +891,6 @@ impl VersionControl for FakeGit {
     }
     fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>> {
         let repo = self.repo();
-        // A submodule's, as git's: shown from the project's root
         let folder = repo
             .shown_folder
             .as_deref()
@@ -849,7 +918,6 @@ impl VersionControl for FakeGit {
             &without(commit(head)?, leave_out),
         ))
     }
-    /// The working copy's changes against `base`, as if all were staged: new files git doesn't ignore included.
     fn diff_working(&self, base: &Rev, leave_out: &[&str]) -> Result<Diff> {
         let repo = self.repo();
         let before = repo
@@ -861,7 +929,6 @@ impl VersionControl for FakeGit {
             &without(repo.working_files(), leave_out),
         ))
     }
-    /// The working copy's files, each as added.
     fn diff_files(&self, paths: &[ProjectPath]) -> Result<Diff> {
         let repo = self.repo();
         let mut after = Files::new();
@@ -911,6 +978,9 @@ impl VersionControl for FakeGit {
         )
         .patch)
     }
+    fn diff_trees_whole(&self, from: &Rev, to: &Rev) -> Result<String> {
+        self.diff_trees(from, to, &[])
+    }
     fn empty_tree(&self) -> Result<ObjectId> {
         Ok(empty_tree())
     }
@@ -921,7 +991,6 @@ impl VersionControl for FakeGit {
             .map(|sha| tree_id(&sha))
             .ok_or_else(|| Error::failed(format!("{commit} isn't a commit")))
     }
-    /// The tree `patch` makes of `base` (none: the empty tree), `skip` left out: refused where it doesn't apply.
     fn tree_after(&self, base: Option<&Rev>, patch: &str, skip: &[String]) -> Result<ObjectId> {
         let repo = self.repo();
         let before = match base {
@@ -933,7 +1002,6 @@ impl VersionControl for FakeGit {
         repo.log().trees.insert(tree.clone(), after);
         Ok(tree)
     }
-    /// `tree` with `paths` as `commit` has them (removed where it hasn't).
     fn tree_with(&self, tree: &Rev, commit: &Rev, paths: &[String]) -> Result<ObjectId> {
         let repo = self.repo();
         let mut files = repo.files_or_refuse(tree)?;
@@ -948,7 +1016,6 @@ impl VersionControl for FakeGit {
         repo.log().trees.insert(id.clone(), files);
         Ok(id)
     }
-    /// As git's: the path as the project shows it, none in a submodule's when it isn't under its folder.
     fn file_in(&self, tree: &Rev, path: &str) -> Option<String> {
         let repo = self.repo();
         let inside = match &repo.shown_folder {
@@ -960,7 +1027,6 @@ impl VersionControl for FakeGit {
     }
 }
 
-/// A blob's ID: made from its bytes.
 fn blob_id(data: &[u8]) -> ObjectId {
     id(&format!("blob {}", String::from_utf8_lossy(data)))
 }

@@ -39,13 +39,46 @@ describe('the IPC transport (T-457)', () => {
       sprint: ['A, B'],
       ready: false,
     });
-    // Nothing else: no whoami, no task file, nothing deeper than a route
+    expect(callFor('/api/v1/projects/p1/graph')).toEqual({ command: 'project_graph', args: at('default') });
+    expect(callFor('/api/v1/projects/p1/sprints')).toEqual({ command: 'project_sprints', args: at('default') });
+    expect(callFor('/api/v2/workspaces/w/projects/p1/releases')).toEqual({
+      command: 'project_releases',
+      args: at('w'),
+    });
+    expect(callFor('/api/v1/projects/p1/work')).toEqual({ command: 'project_work', args: at('default') });
+    expect(callFor('/api/v1/projects/p1/history')).toEqual({ command: 'project_history', args: at('default') });
+    expect(callFor('/api/v1/projects/p1/clashes')).toEqual({ command: 'project_clashes', args: at('default') });
+    const tally = callFor('/api/v1/projects/p1/tally?collection=inbox&label=a&label=b')!;
+    expect(tally.command).toBe('project_tally');
+    expect(tally.args.filters).toMatchObject({ collection: 'inbox', label: ['a', 'b'], type: [] });
+    const list = callFor('/api/v1/projects/p1/list?label=a&by=label&group=a&group=%3Anone')!;
+    expect(list.command).toBe('project_list');
+    expect([list.args.by, list.args.groups]).toEqual(['label', ['a', ':none']]);
+    expect(list.args.filters).toMatchObject({ label: ['a'] });
+    expect(callFor('/api/v1/projects/p1/list')!.args).toMatchObject({ by: 'sprint', groups: [] });
+    expect(callFor('/api/v2/workspaces/w/projects/p1/tasks/ATM-7')).toEqual({
+      command: 'project_task',
+      args: { ...at('w'), key: 'ATM-7', collection: null },
+    });
+    expect(callFor('/api/v1/projects/p1/tasks/IN%2015?collection=inbox')).toEqual({
+      command: 'project_task',
+      args: { ...at('default'), key: 'IN 15', collection: 'inbox' },
+    });
+    expect(callFor('/api/v2/workspaces/w/projects/p1/tasks/ATM-7/changes')).toEqual({
+      command: 'task_changes',
+      args: { ...at('w'), key: 'ATM-7', collection: null, limit: null },
+    });
+    expect(callFor('/api/v1/projects/p1/tasks/ATM-7/changes?limit=20')).toEqual({
+      command: 'task_changes',
+      args: { ...at('default'), key: 'ATM-7', collection: null, limit: 20 },
+    });
     for (const url of [
       '/__atm/whoami',
       '/p/p1/tasks.json',
-      '/api/v2/workspaces/w/projects/p1/tasks/x',
+      '/api/v2/workspaces/w/projects/p1/tasks/x/comments',
+      '/api/v2/workspaces/w/projects/p1/tasks/',
       '/api/v2',
-      '/api/v1/projects/p1/sprints',
+      '/api/v1/projects/p1/milestones',
       '/api/v2/workspaces/w/settings',
       '/api/v2/workspaces/w/search/x',
       '/api/projects/p1',
@@ -87,19 +120,16 @@ describe('the IPC transport (T-457)', () => {
       command: 'project_review',
       args: { ...at('default'), review: 'CR 8.2', round: undefined, against: undefined, base: undefined },
     });
-    // An unsaved live view, against its base (ATM-628)
     expect(callFor('/api/v1/projects/p1/reviews/live?base=main')).toEqual({
       command: 'project_review',
       args: { ...at('default'), review: 'live', round: undefined, against: undefined, base: 'main' },
     });
-    // A round that isn't a number goes to the command as it is, which refuses it as the route does
     expect(callFor('/api/v1/projects/p1/reviews/CR-7?round=x')!.args.round).toBeNaN();
     expect(callFor('/api/v1/projects/p1/documents?path=a.md&at=3fa1')).toEqual({
       command: 'document',
       args: { ...at('default'), path: 'a.md', at: '3fa1' },
     });
     expect(callFor('/api/v1/projects/p1/documents?path=a.md&at=')!.args.at).toBeUndefined();
-    // No review named, deeper than a review, or under p/
     for (const url of [
       '/api/v1/projects/p1/reviews/',
       '/api/v1/projects/p1/reviews/CR-7/comments',
@@ -141,10 +171,8 @@ describe('the IPC transport (T-457)', () => {
     expect([resp.ok, resp.status, resp.headers.get('Content-Type')]).toEqual([true, 200, 'application/json']);
     expect(await resp.json()).toBe(answer);
     expect(await resp.json()).toBe(answer);
-    // Through the client's own reading, the same object
     const file = await fetchFile('/api/v1/projects/p1/tasks', ipcFetch as Fetch);
     expect(file.unchanged ? null : file.data).toBe(answer);
-    // Text only when asked for it; a clone answers the same
     expect(await resp.text()).toBe(JSON.stringify(answer));
     expect(await resp.clone().json()).toBe(answer);
   });
@@ -174,24 +202,39 @@ describe('the IPC transport (T-457)', () => {
     });
   });
 
-  it('reads a tasks route’s flags as true only for "true" or "1", any case, and its single filters empty as none', () => {
+  it('reads a tasks route’s flags as true only for "true" or "1", any case, and its groups’ empty values as none', () => {
     const filters = (query: string) => callFor(`/api/v1/projects/p1/tasks${query}`)!.args.filters;
     expect(filters('')).toEqual({
+      collection: 'tasks',
       sprint: [],
       backlog: false,
-      release: undefined,
-      component: undefined,
+      release: [],
+      component: [],
       status: [],
-      type: undefined,
-      priority: undefined,
+      type: [],
+      priority: [],
+      stage: [],
       label: [],
-      agent: undefined,
+      agent: [],
+      only: [],
       ready: false,
       blocked: false,
       in_pr: false,
       with_user: false,
+      question_for_you: false,
       archived: false,
+      search: undefined,
+      sort: undefined,
+      offset: undefined,
+      limit: undefined,
     });
+    expect(filters('?search=config%2A+NOT+file')).toMatchObject({ search: 'config* NOT file' });
+    expect(filters('?sort=recently_updated&offset=50&limit=25')).toMatchObject({
+      sort: 'recently_updated',
+      offset: 50,
+      limit: 25,
+    });
+    expect(filters('?offset=-1&limit=x')).toMatchObject({ offset: '-1', limit: 'x' });
     for (const [value, set] of [
       ['true', true],
       ['TRUE', true],
@@ -201,19 +244,23 @@ describe('the IPC transport (T-457)', () => {
       ['0', false],
       ['false', false],
     ] as const)
-      for (const flag of ['backlog', 'ready', 'blocked', 'in_pr', 'with_user', 'archived'])
+      for (const flag of ['backlog', 'ready', 'blocked', 'in_pr', 'with_user', 'question_for_you', 'archived'])
         expect((filters(`?${flag}=${value}`) as Record<string, unknown>)[flag], `${flag}=${value}`).toBe(set);
+    expect(filters('?collection=inbox')).toMatchObject({ collection: 'inbox' });
     expect(
-      filters('?release=0.41.0&component=api&type=bug&priority=high&agent=claude%3Aa&label=x&label=y&release=0.42.0'),
+      filters(
+        '?release=0.41.0&component=api&type=bug&priority=high&agent=claude%3Aa&label=x&label=y&release=0.42.0&stage=merged',
+      ),
     ).toMatchObject({
-      release: '0.41.0',
-      component: 'api',
-      type: 'bug',
-      priority: 'high',
-      agent: 'claude:a',
+      release: ['0.41.0', '0.42.0'],
+      component: ['api'],
+      type: ['bug'],
+      priority: ['high'],
+      stage: ['merged'],
+      agent: ['claude:a'],
       label: ['x', 'y'],
     });
-    expect(filters('?release=&type=')).toMatchObject({ release: undefined, type: undefined });
+    expect(filters('?release=&type=&status=')).toMatchObject({ release: [], type: [], status: [] });
   });
 
   it('the documents route without a path is the listing (ATM-765), with its query; with a revision, a document', () => {
@@ -225,7 +272,6 @@ describe('the IPC transport (T-457)', () => {
       command: 'project_documents',
       args: { workspace: 'w', project: 'p1', q: 'read me' },
     });
-    // A revision names a document: the command refuses its empty path, as the route does
     expect(callFor('/api/v1/projects/p1/documents?at=3fa1')).toEqual({
       command: 'document',
       args: { workspace: 'default', project: 'p1', path: '', at: '3fa1' },
@@ -345,7 +391,6 @@ describe('the IPC transport (T-457)', () => {
     expect(asked).toEqual(['list_projects', 'search', 'list_workspaces']);
   });
 
-  // ATM-816: the timeline's routes, a project's and All projects'
   it('maps the timelines to their commands, with their window and a project’s bucket', () => {
     expect(callFor('/api/v2/workspaces/w/projects/p1/timeline?from=2026-11-01&to=2026-11-30&bucket=week')).toEqual({
       command: 'project_timeline',
@@ -366,7 +411,6 @@ describe('the IPC transport (T-457)', () => {
     expect(callFor('/api/v2/workspaces/w/timeline/x')).toBeNull();
   });
 
-  // ATM-1133: what is behind a file's lines, in full or at a glance
   it('maps the annotations to their command, with the path, the commit and the lines', () => {
     expect(callFor('/api/v2/workspaces/w/projects/p1/annotations?path=a%2Fb.md&at=abc&lines=3-4')).toEqual({
       command: 'project_annotations',

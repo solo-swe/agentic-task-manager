@@ -1,6 +1,3 @@
-//! atm-vcs' integration tests, through git on throwaway repositories, by the concern of the code they test: the shared
-//! fixtures, and the tests of the crate as a whole, are here. What it works out without git is `tests`.
-
 use super::*;
 use atm_common::ObjectId;
 
@@ -14,7 +11,6 @@ mod merge;
 mod range_comparison;
 mod remote;
 
-/// A folder of its own, removed when the test ends.
 struct Scratch(PathBuf);
 
 impl Drop for Scratch {
@@ -24,7 +20,6 @@ impl Drop for Scratch {
 }
 
 fn scratch() -> Scratch {
-    // A count too: tests run at once, and two can start in the same nanosecond
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -36,21 +31,17 @@ fn scratch() -> Scratch {
         std::process::id()
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    // Without Windows' `\\?\` prefix, as atm and git name the folder
     Scratch(atm_common::pathtext::canonical(&dir).unwrap())
 }
 
-/// The version control of the working copy at `dir`, on the machine's git: what these tests go through.
 pub(crate) fn on_system_git(dir: &Path) -> GitVcs {
     GitVcs::with_git(dir, Git::system())
 }
 
-/// Run git in `cwd`, which must work: its output.
 fn git(cwd: &Path, args: &[&str]) -> String {
     on_system_git(cwd).step(args, false).unwrap()
 }
 
-/// A repository at `dir`, with a committer of its own (commit runs git as users do, without `-c`).
 fn init(dir: &Path) -> GitVcs {
     std::fs::create_dir_all(dir).unwrap();
     git(dir, &["init", "-q", "-b", "main"]);
@@ -77,7 +68,6 @@ fn commit_all(vcs: &GitVcs, message: &str) -> ObjectId {
     object(&git(&vcs.root, &["rev-parse", "HEAD"]))
 }
 
-/// What git answered with, as the object it names.
 fn object(id: &str) -> ObjectId {
     ObjectId::parse(id).unwrap()
 }
@@ -86,7 +76,6 @@ fn names(names: &[&str]) -> Vec<String> {
     names.iter().map(ToString::to_string).collect()
 }
 
-/// The paths in the repository `names` are.
 fn project_paths(names: &[&str]) -> Vec<atm_common::ProjectPath> {
     names
         .iter()
@@ -94,7 +83,6 @@ fn project_paths(names: &[&str]) -> Vec<atm_common::ProjectPath> {
         .collect()
 }
 
-/// A revision, by a name or ID the test has.
 fn r(name: &str) -> Rev {
     Rev::new(name).unwrap()
 }

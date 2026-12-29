@@ -1,7 +1,4 @@
 <script lang="ts">
-  // The title bar every page shares: title and project selector, the subtitle under them, and the reload button and
-  // the ⋯ settings menu pinned at the right (atm's version is the status bar's, What's new the ⋯ menu's: ATM-964). The project page adds its charts (before the controls) and
-  // its filters (a second row) through snippets.
   import type { Snippet } from 'svelte';
   import { inApp } from '../api/http';
   import { setWindowTitle } from '../api/shell';
@@ -16,28 +13,14 @@
 
   interface Props {
     title: string;
-    /** Show the project selector (the landing page hides it while no project is registered) */
     selector?: boolean;
-    /** The line under the title; none on a page whose content starts right under its line (Settings, Help) */
     subtitle?: Snippet;
-    /** Between the title block and the controls */
     charts?: Snippet;
-    /** The second row, below everything else */
     below?: Snippet;
-    /** In the atm app, inside the tab (T-513): only the subtitle line; the tab carries the title and the project
-     * picker, the app's title bar the charts and the ⋯, View ▸ Reload the reload button */
     inTab?: boolean;
-    /** Inside the tab, before the subtitle, on its line (a project's search and Filters) */
     lead?: Snippet;
-    /** Inside the tab, at the right end of the subtitle's line: its pills (a project's Progress and Activity, T-530;
-     * All projects' activity, ATM-736) */
     trail?: Snippet;
-    /** Inside the tab, at the start of its line: the tab's scope and its chooser, the chevron (the app's
-     * project-focused layout, ATM-804, docs/tab-focused-layout-design.md §4); tab-focused, the sidebar has no such
-     * thing in the tab */
     chooser?: boolean;
-    /** Its line along its bottom edge, from one side of the window to the other, for a page that starts right under
-     * it (Settings' and Help's sidebar) */
     flush?: boolean;
   }
   let {
@@ -54,25 +37,20 @@
   }: Props = $props();
 
   const onProject = $derived(dashboard.route.page === 'project');
-  // The open project, as api/projects lists it: its logo goes next to the title
   const project = $derived.by(() => {
     const route = dashboard.route;
     return route.page === 'project' ? dashboard.projects.find((p) => p.id === route.id) : undefined;
   });
 
-  // What needs you in the workspace, of what Settings counts, in front of the page's title while Settings shows the
-  // count on the title bar (ATM-1094): the browser's tab shows it
   const waiting = $derived(dashboard.needsYouTitle ? chosenTotal(dashboard.projects, dashboard.needsYouChoice) : 0);
 
   $effect(() => {
-    if (inTab) return; // the app's title bar sets them
+    if (inTab) return;
     const counted = countedTitle(title, waiting);
     document.title = counted;
-    // In the app, the window's own title too: the window switcher's and the taskbar's (T-511)
     if (inApp) void setWindowTitle(counted);
   });
 
-  // The title bar stays pinned at the top; once the page scrolls it compacts and casts a shadow
   let scrolled = $state(false);
 </script>
 

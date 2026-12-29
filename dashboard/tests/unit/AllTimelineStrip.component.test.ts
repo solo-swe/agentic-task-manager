@@ -1,12 +1,9 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectEntry } from '../../src/lib/load';
-import type { Timeline } from '../../src/lib/project-timeline';
+import type { Timeline } from '$generated/api';
 import AllTimelineStrip from '../../src/lib/timeline/AllTimelineStrip.svelte';
 
-// All projects' last two weeks (lib/timeline/AllTimelineStrip.svelte, ATM-829): each project shown asked for its own,
-// summed and drawn by RecentStrip. The client (api/timeline.ts) is a stub, as are the address and the navigation; the
-// clock is fixed
 const NOW = Date.parse('2026-11-20T12:00:30Z');
 const where = vi.hoisted(() => ({ address: '/projects?hide=gone' }));
 const navigate = vi.hoisted(() => vi.fn());
@@ -32,14 +29,21 @@ const TIMELINES: Record<string, Timeline> = {
   atm: {
     ...base,
     sprints: [
-      { id: 'S1', name: 'Tabs', state: 'active', start: '2026-11-10T09:00:00Z', end: null, due: '', release: '' },
-      // Planned from now: not drawn
+      {
+        id: 'S1',
+        name: 'Tabs',
+        state: 'active',
+        start: '2026-11-10T09:00:00Z',
+        end: '2026-11-20T12:00:00Z',
+        due: '',
+        release: '',
+      },
       {
         id: 'S2',
         name: 'Next',
         state: 'planned',
         start: '2026-11-21T00:00:00Z',
-        end: null,
+        end: '2026-11-30T00:00:00Z',
         due: '2026-11-30',
         release: '',
       },
@@ -65,7 +69,6 @@ const TIMELINES: Record<string, Timeline> = {
     ],
     tasks: [{ start: '2026-11-12T00:00:00Z', started: 1, done: 1 }],
   },
-  // Nothing in the two weeks: no row
   idle: base,
 };
 const project = (id: string, key: string): ProjectEntry => ({
@@ -118,7 +121,6 @@ describe('AllTimelineStrip', () => {
     ]);
     expect(sprints[0].title).toMatch(/^ATM · Sprint Tabs: /);
     expect(sprints[1].title).toMatch(/^LFB · Sprint Pages: /);
-    // Each row says whose it is (Hakan, CR-230); the columns have a legend
     expect(
       [...strip.querySelectorAll<HTMLElement>('[data-row-label]')].map((l) => [l.textContent, l.style.top]),
     ).toEqual([
@@ -145,7 +147,6 @@ describe('AllTimelineStrip', () => {
     expect(navigate).toHaveBeenCalledWith(href);
   });
 
-  // ATM-1039: a remote project whose machine is away is one
   it('one project that couldn’t be read is left out; the others drawn', async () => {
     loadTimeline.mockImplementation(async (id: string) => {
       if (id === 'lfb') throw new Error('HTTP 503');

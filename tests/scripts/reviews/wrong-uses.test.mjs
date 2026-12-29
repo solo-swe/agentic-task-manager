@@ -137,19 +137,20 @@ describe('atm review: refusals', () => {
       const [folder] = fs.readdirSync(reviews);
       const file = path.join(reviews, folder, 'rounds/1.json');
       const round = JSON.parse(fs.readFileSync(file, 'utf8'));
-      assert.equal(round.kind.kind, 'working');
+      // A change on its base, stored beside it in rounds/1.diff
+      assert.match(round.base, /^[0-9a-f]{40}$/);
       for (const base of ['--index-output=x', '-p', 'HEAD']) {
-        fs.writeFileSync(file, JSON.stringify({ ...round, kind: { ...round.kind, base } }));
+        fs.writeFileSync(file, JSON.stringify({ ...round, base }));
         for (const args of [
           ['review', 'show', 'CR-1', '--json'],
           ['review', 'show', 'CR-1', '--round', '1'],
         ]) {
           const r = atm(args, root, HAKAN);
           assert.equal(r.code, 1, `${base}: atm ${args.join(' ')}: ${r.stdout}`);
-          assert.match(r.stderr, /rounds[/\\]1\.json: its base .* isn't a commit's full ID/, `${base}: ${r.stderr}`);
+          assert.match(r.stderr, /rounds\/1\.json: .* isn't a commit's full ID/, `${base}: ${r.stderr}`);
         }
         const doctor = atm(['doctor'], root, HAKAN);
-        assert.match(doctor.stdout + doctor.stderr, /its base .* isn't a commit's full ID/, base);
+        assert.match(doctor.stdout + doctor.stderr, /rounds\/1\.json: .* isn't a commit's full ID/, base);
       }
       // git wrote no file of the option's, in the project or its git folder
       assert.ok(!fs.existsSync(path.join(root, 'x')));

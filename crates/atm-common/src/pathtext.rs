@@ -1,7 +1,3 @@
-//! How atm writes a path, in its output and its files, the same on every platform (T-480): `/` between the parts, as
-//! git prints them (Windows takes `/` everywhere), and on Windows the real, long form of a path, never an 8.3 short
-//! name (`RUNNER~1`), so that two spellings of one folder compare equal.
-
 use std::path::{Path, PathBuf};
 
 /// A path as atm prints and stores it: `/` between its parts. On Unix the path as it is.
@@ -28,7 +24,6 @@ pub fn slashed(text: &str) -> String {
     slashed_on(text, cfg!(windows))
 }
 
-/// `text` with `\` turned into `/` when `windows`; as it is otherwise.
 fn slashed_on(text: &str, windows: bool) -> String {
     if windows {
         text.replace('\\', "/")
@@ -37,8 +32,6 @@ fn slashed_on(text: &str, windows: bool) -> String {
     }
 }
 
-/// A Windows path's text without the verbatim prefix `canonicalize` adds (`\\?\C:\…` is `C:\…`, `\\?\UNC\server\…`
-/// is `\\server\…`), with `/` between its parts.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn windows_form(text: &str) -> String {
     let plain = if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
@@ -94,7 +87,6 @@ pub fn normalize(path: &Path) -> PathBuf {
     normal
 }
 
-/// A canonical path as atm writes it: on Windows, [`windows_form`]'s.
 #[cfg(windows)]
 #[expect(
     clippy::needless_pass_by_value,
@@ -104,7 +96,6 @@ fn native(canonical: PathBuf) -> PathBuf {
     PathBuf::from(windows_form(&canonical.display().to_string()))
 }
 
-/// A canonical path as atm writes it: on Unix, as it is.
 #[cfg(not(windows))]
 fn native(canonical: PathBuf) -> PathBuf {
     canonical
@@ -134,7 +125,6 @@ mod tests {
         assert_eq!(path.shown(), "a/b/c.json");
     }
 
-    /// T-480: Windows' separators turned to `/`, and a canonical path's verbatim prefix dropped, a share's kept as one
     #[test]
     fn a_windows_path_is_written_with_slashes_and_no_verbatim_prefix() {
         assert_eq!(slashed_on(r"C:\a\b", true), "C:/a/b");

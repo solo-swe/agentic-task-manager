@@ -1,16 +1,11 @@
-//! The branch read from a git folder's `HEAD` in a test's own folder, without running git: a branch, a detached head,
-//! another reference, none, and a linked worktree's.
-
 use std::path::Path;
 use std::sync::Arc;
 
 use atm_common::BranchName;
 
 use super::scripted::ScriptedGit;
-use super::{Git, GitAnswer, checked_out_branch, head_branch};
+use super::{Git, GitAnswer, Worktree, checked_out_branch, head_branch, worktrees};
 
-/// A question's answer is git's output trimmed, none when it fails or can't be started; a run gives git's whole
-/// answer, with the folder, environment and input it was given
 #[test]
 fn a_question_is_answered_with_gits_output_trimmed_and_none_when_it_fails() {
     let script = Arc::new(ScriptedGit::new().answers(&["log"], " kept \n").fails(
@@ -43,8 +38,25 @@ fn a_question_is_answered_with_gits_output_trimmed_and_none_when_it_fails() {
     assert!(!GitAnswer::default().success(), "no exit code: a signal");
 }
 
-/// A folder's place in git is asked once and remembered, per query and folder, and shared by clones; another git
-/// remembers its own
+#[test]
+fn a_git_stopped_after_its_time_limit_failed_and_says_which_command_it_was() {
+    let answer = GitAnswer::stopped(
+        &["patch-id", "--stable"],
+        std::time::Duration::from_secs(600),
+    );
+    assert!(!answer.success());
+    assert_eq!(answer.code, None);
+    assert_eq!(answer.stdout, b"");
+    assert_eq!(
+        String::from_utf8(answer.stderr).unwrap(),
+        "git patch-id --stable didn't answer in 600 s, so atm stopped it"
+    );
+    assert!(
+        super::GIT_TIME_LIMIT >= std::time::Duration::from_secs(60),
+        "far longer than any command takes"
+    );
+}
+
 #[test]
 fn a_folders_place_in_git_is_asked_once_and_remembered_per_git() {
     let script = Arc::new(
@@ -104,7 +116,6 @@ fn a_head_outside_refs_heads_is_its_whole_reference_and_an_empty_one_is_none() {
             Some("refs/remotes/origin/main"),
         ),
         ("  ref: refs/heads/main  \r\n", Some("main")),
-        // A reference no branch can be named: none
         ("ref: refs/heads/a..b\n", None),
         ("ref: refs/heads/\n", None),
         ("\n", None),
@@ -127,7 +138,6 @@ fn a_linked_worktrees_branch_is_read_from_the_git_folder_its_dot_git_file_names(
     std::fs::write(admin.join("HEAD"), "ref: refs/heads/feature\n").unwrap();
     let worktree = dir.path().join("wt");
     std::fs::create_dir(&worktree).unwrap();
-    // Relative to the worktree, as `git worktree add --relative-paths` writes it, or absolute
     for line in [
         "gitdir: ../repo/.git/worktrees/wt\n".to_string(),
         format!("gitdir: {}\n", admin.display()),
@@ -141,7 +151,89 @@ fn a_linked_worktrees_branch_is_read_from_the_git_folder_its_dot_git_file_names(
             "{line}"
         );
     }
-    // A `.git` file that names no git folder: none
     std::fs::write(worktree.join(".git"), "not a gitdir line\n").unwrap();
     assert_eq!(checked_out_branch(&worktree), None);
+}
+
+fn write(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+#[test]
+fn outside_git_or_in_a_bare_repository_or_a_linked_worktree_there_are_no_worktrees() {
+    let dir = atm_common::test_dir::TestDir::new();
+    assert_eq!(worktrees(dir.path()), []);
+    write(&dir.path().join("HEAD"), "ref: refs/heads/main\n");
+    assert_eq!(worktrees(dir.path()), []);
+    write(&dir.path().join(".git"), "gitdir: elsewhere\n");
+    assert_eq!(worktrees(dir.path()), []);
+}
+
+#[test]
+fn the_main_worktree_comes_first_then_the_linked_ones_by_name_without_those_gone() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let root = dir.path().join("repo");
+    let git = root.join(".git");
+    write(&git.join("HEAD"), "ref: refs/heads/main\n");
+    let linked = |name: &str, gitdir: &str, head: &str| {
+        let admin = git.join("worktrees").join(name);
+        write(&admin.join("gitdir"), gitdir);
+        write(&admin.join("HEAD"), head);
+    };
+    let (b, a) = (dir.path().join("b"), dir.path().join("a"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    linked(
+        "b",
+        &format!("{}\n", b.join(".git").display()),
+        "ref: refs/heads/feature-b\n",
+    );
+    linked(
+        "a",
+        &format!("  {}  \n", a.join(".git").display()),
+        "0123456789abcdef\n",
+    );
+    linked(
+        "gone",
+        &format!("{}\n", dir.path().join("gone/.git").display()),
+        "ref: refs/heads/x\n",
+    );
+    linked("empty", "", "ref: refs/heads/y\n");
+    std::fs::create_dir_all(git.join("worktrees/no-gitdir")).unwrap();
+    let branch = |b: &str| Some(BranchName::parse(b).unwrap());
+    assert_eq!(
+        worktrees(&root),
+        [
+            Worktree {
+                folder: root.clone(),
+                branch: branch("main"),
+                main: true
+            },
+            Worktree {
+                folder: a,
+                branch: branch("0123456"),
+                main: false
+            },
+            Worktree {
+                folder: b,
+                branch: branch("feature-b"),
+                main: false
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_main_worktree_without_linked_ones_or_a_head_is_listed_alone_with_no_branch() {
+    let dir = atm_common::test_dir::TestDir::new();
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    assert_eq!(
+        worktrees(dir.path()),
+        [Worktree {
+            folder: dir.path().to_path_buf(),
+            branch: None,
+            main: true
+        }]
+    );
 }

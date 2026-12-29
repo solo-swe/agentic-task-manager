@@ -8,18 +8,15 @@ import {
   openFilters,
   leaveSettings,
   openSettingsSection,
-  openView,
   test,
 } from './helpers';
 
-/** standard.json with T-005 marked done. */
 function standardWithT005Done() {
   const data = loadFixture('standard');
   data.tasks.find((t) => t.id === 'T-005')!.status = 'done';
   return data;
 }
 
-/** The progress pill in the top bar, named "Progress 42%, 5 of 12 tasks done" */
 const progress = (page: Page) => page.locator('#progress-card');
 
 test.describe('reload', () => {
@@ -45,96 +42,45 @@ test.describe('reload', () => {
   });
 });
 
-test.describe('auto-refresh', () => {
+test.describe('live updates', () => {
   const requests = (tasksServer: { requests: number }) => expect.poll(() => tasksServer.requests);
-  // Settings ▸ General ▸ Updates (ATM-964; the ⋯ menu's before, T-323)
-  const general = (page: Page) => openSettingsSection(page, 'general');
-  const toggle = (page: Page) => page.locator('label:has(#auto-refresh-check)');
-  const check = (page: Page) => page.locator('#auto-refresh-check');
-  const interval = (page: Page) => page.locator('#auto-refresh-interval');
-  const state = (page: Page) => page.locator('#reload-btn .refresh-state');
 
   test.beforeEach(async ({ page, tasksServer }) => {
+    await openDashboard(page, tasksServer, 'standard', { tab: 'list' });
+    await expect.poll(() => tasksServer.waitsForChanges).toBeGreaterThan(0);
+  });
+
+  test('a change atm tells shows without a reload, and the page waits for the next', async ({ page, tasksServer }) => {
+    await expect.poll(() => tasksServer.waitsForChanges).toBeGreaterThan(0);
+    const waits = tasksServer.waitsForChanges;
+    tasksServer.use(standardWithT005Done()).changed();
+    await expect(progress(page)).toHaveAccessibleName('Progress 55%, 6 of 11 tasks done');
+    await expect(page.locator('.task-card[data-id="T-005"]')).toHaveClass(/status-done/);
+    await expect.poll(() => tasksServer.waitsForChanges).toBeGreaterThan(waits);
+  });
+
+  test('nothing is read until atm tells of a change: no timer', async ({ page, tasksServer }) => {
     await page.clock.install();
-    // A fresh browser profile: no stored preferences, so the dashboard's defaults apply
-    await openDashboard(page, tasksServer, 'standard', { autoRefresh: true });
-  });
-
-  test('is on by default and polls every 5 seconds', async ({ page, tasksServer }) => {
-    await expect(state(page)).toHaveText('5s');
-    await general(page);
-    await expect(check(page)).toBeChecked();
-    await expect(interval(page)).toHaveValue('5');
-    // Back on the project, whose tasks it polls
-    await leaveSettings(page);
-    await expect(page.locator('#panel-kanban')).toBeVisible();
     const before = tasksServer.requests;
-    await page.clock.runFor(5_000);
-    await requests(tasksServer).toBe(before + 1);
-    await page.clock.runFor(5_000);
-    await requests(tasksServer).toBe(before + 2);
+    await page.clock.runFor(60_000);
+    expect(tasksServer.requests).toBe(before);
   });
 
-  test('stops polling when switched off', async ({ page, tasksServer }) => {
-    await general(page);
-    await toggle(page).click();
-    await expect(check(page)).not.toBeChecked();
-    await expect(state(page)).toHaveText(''); // a pause icon instead of the interval
-    await page.clock.runFor(30_000);
-    await requests(tasksServer).toBe(1);
-  });
-
-  test('switching it off is remembered across reloads', async ({ page, tasksServer }) => {
-    await general(page);
-    await toggle(page).click();
-    // The page reloaded is Settings ▸ General still
-    await page.reload();
-    await expect(check(page)).not.toBeChecked();
-    const afterReload = tasksServer.requests;
-    await page.clock.runFor(30_000);
-    expect(tasksServer.requests).toBe(afterReload);
-  });
-
-  test('picks up changes on the next tick', async ({ page, tasksServer }) => {
-    tasksServer.use(standardWithT005Done());
-    await page.clock.runFor(5_000);
-    await expect(progress(page)).toHaveAccessibleName('Progress 55%, 6 of 11 tasks done');
-  });
-
-  test('an unchanged file is a 304: nothing is parsed or re-rendered; a change still shows', async ({
-    page,
-    tasksServer,
-  }) => {
-    // A marker on a rendered card survives only if the card isn't rendered again
-    await openView(page, 'list');
+  test('an answer with nothing changed is a 304: nothing is parsed or re-rendered', async ({ page, tasksServer }) => {
     await page.locator('.task-card[data-id="T-005"]').evaluate((el) => el.setAttribute('data-marker', '1'));
-    await page.clock.runFor(10_000);
-    await requests(tasksServer).toBe(3);
-    expect(tasksServer.notModified).toBe(2);
+    const before = tasksServer.requests;
+    tasksServer.changed();
+    await requests(tasksServer).toBe(before + 1);
+    expect(tasksServer.notModified).toBe(1);
     await expect(page.locator('.task-card[data-id="T-005"][data-marker="1"]')).toHaveCount(1);
-
-    tasksServer.use(standardWithT005Done());
-    await page.clock.runFor(5_000);
-    await expect(progress(page)).toHaveAccessibleName('Progress 55%, 6 of 11 tasks done');
-    expect(tasksServer.notModified).toBe(2);
   });
 
-  test('a changed interval applies immediately and is remembered', async ({ page, tasksServer }) => {
-    await general(page);
-    await interval(page).fill('2');
-    await interval(page).press('Tab');
-    // Back on the project, whose tasks it polls
+  test('no auto-refresh to set, and no interval on the reload button', async ({ page }) => {
+    await expect(page.locator('#reload-btn .refresh-state')).toHaveCount(0);
+    await openSettingsSection(page, 'general');
+    await expect(page.locator('#auto-refresh-check')).toHaveCount(0);
+    await expect(page.locator('#general-live')).toHaveText('The page updates as tasks change.');
     await leaveSettings(page);
-    const before = tasksServer.requests;
-    await page.clock.runFor(2_000);
-    await requests(tasksServer).toBe(before + 1);
-    await page.clock.runFor(2_000);
-    await requests(tasksServer).toBe(before + 2);
-    await page.reload();
-    await expect(state(page)).toHaveText('2s');
-    await general(page);
-    await expect(interval(page)).toHaveValue('2');
-    await expect(check(page)).toBeChecked();
   });
 });
 
@@ -148,7 +94,6 @@ test('the ⋯ menu: the mode, then Settings…, Workspaces…, What’s new and 
   const settings = page.locator('#settings-menu');
   await expect(settings).toBeVisible();
   await expect(settings.locator('.menu-label')).toHaveText(['Mode']);
-  // The rest of the settings are on the Settings page
   await expect(settings.locator('.menu-item')).toHaveText(['Settings…⌘,', 'Workspaces…', /^What’s new/, 'Help']);
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Escape');

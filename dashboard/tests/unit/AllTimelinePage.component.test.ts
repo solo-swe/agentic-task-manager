@@ -1,13 +1,9 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectEntry } from '../../src/lib/load';
-import type { AllTimeline } from '../../src/lib/project-timeline';
+import type { ProjectsTimeline, SprintSpan } from '$generated/api';
 import { dashboard } from '../../src/lib/state.svelte';
 import AllTimelinePage from '../../src/lib/timeline/AllTimelinePage.svelte';
-
-// All projects' Timeline (lib/timeline/AllTimelinePage.svelte, ATM-818, docs/timeline-design.md §3): the client
-// (api/timeline.ts) is a stub here, as are the address and the navigation; the clock is fixed. The frame it shares with
-// a project's (moving in time, asking for three windows) is TimelinePage.component.test.ts's
 
 const NOW = Date.parse('2026-11-20T12:00:00Z');
 const DAY = 86_400_000;
@@ -22,17 +18,17 @@ const loadAllTimeline = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/api/timeline', () => ({ loadAllTimeline }));
 
 const NOVEMBER = '/timeline?from=2026-11-01&to=2026-11-30';
-const sprint = (id: string, start: string, end: string | null, extra = {}) => ({
+const sprint = (id: string, start: string, end: string | null, extra = {}): SprintSpan => ({
   id,
   name: `Sprint ${id}`,
   state: end ? 'closed' : 'active',
   start,
-  end,
-  due: '',
-  release: '',
+  end: end ?? new Date(NOW).toISOString(),
+  due: null,
+  release: null,
   ...extra,
 });
-const TIMELINE: AllTimeline = {
+const TIMELINE: ProjectsTimeline = {
   from: '2026-11-01T00:00:00Z',
   to: '2026-11-30T23:59:00Z',
   projects: [
@@ -51,19 +47,16 @@ const TIMELINE: AllTimeline = {
       sprints: [sprint('L1', '2026-11-05T00:00:00Z', '2026-11-12T00:00:00Z')],
       releases: [{ id: '2.0', name: '2.0', state: 'planned', at: '2026-11-26T00:00:00Z', planned: true }],
     },
-    // Left out by the project filter: not given to the page
     { id: 'p3', name: 'OUT', sprints: [sprint('O1', '2026-11-05T00:00:00Z', null)], releases: [] },
   ],
 };
-const answer = (timeline: Partial<AllTimeline> = {}) => ({
+const answer = (timeline: Partial<ProjectsTimeline> = {}) => ({
   unchanged: false,
   timeline: { ...TIMELINE, ...timeline },
   validators: { etag: '"t1"' },
 });
 
-/** Days since 1970, as the summaries' burndowns count them */
 const day = (iso: string) => Math.floor(Date.parse(iso) / DAY);
-/** A listed project, its burndown [day, scope, remaining] each day */
 const entry = (id: string, name: string, burndown: number[][]): ProjectEntry =>
   ({
     id,
@@ -82,7 +75,6 @@ const PROJECTS = [
     [day('2026-11-05'), 4, 4],
     [day('2026-11-10'), 4, 4],
   ]),
-  // Not in atm's answer (it couldn't be read): its lane is empty
   entry('p4', 'Quiet', []),
 ];
 
@@ -125,7 +117,6 @@ describe('AllTimelinePage', () => {
     const names = [...container.querySelectorAll('.tl-project-name')].map((n) => n.textContent);
     expect(names).toEqual(['ATM', 'LFB', 'Quiet']);
     const lane = (id: string) => container.querySelector<HTMLElement>(`.tl-track[data-project="${id}"]`)!;
-    // Each its own color, from the palette
     const colors = ['p1', 'p2', 'p4'].map((id) => lane(id).style.getPropertyValue('--project-color'));
     expect(colors.every((c) => c.startsWith('var('))).toBe(true);
     expect(new Set(colors).size).toBe(3);
@@ -135,7 +126,6 @@ describe('AllTimelinePage', () => {
     ]);
     expect(lane('p2').querySelector('[data-release="2.0"]')?.classList.contains('planned')).toBe(true);
     expect(lane('p4').querySelectorAll('button')).toHaveLength(0);
-    // The project filter left p3 out: not drawn though atm answered it
     expect(container.querySelector('[data-sprint="O1"]')).toBeNull();
   });
 
@@ -159,7 +149,6 @@ describe('AllTimelinePage', () => {
     const { container } = render(AllTimelinePage, { projects: PROJECTS });
     await drawn(container);
     const line = container.querySelector('#timeline-burndown')!;
-    // p1's 10 then 6, with p2's 4 from the 5th: 14, then 10 now
     expect(line.getAttribute('aria-label')).toBe('Open tasks in the projects shown: 10 now');
     expect(container.querySelector('.tl-burndown-top')?.textContent).toBe('14');
     expect(line.querySelector('path')?.getAttribute('d')).toMatch(/^M\S+ \S+( H\S+ V\S+)+$/);

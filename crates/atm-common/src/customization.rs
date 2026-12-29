@@ -1,19 +1,10 @@
-//! What a user chose of how atm shows itself to them (docs/ui-simplification-design.md §5, §6; ATM-903): which tabs
-//! each view shows, in which order, which chips task cards show, in which order and how (ATM-905), and how the
-//! headers' Progress and Activity pills show (ATM-906), and which features are on (ATM-964). Everyone has their own,
-//! the same in the app and every browser, and none of it is in a project's files: atm keeps it per user (atm-db's
-//! `CustomizationStore`).
-//!
-//! What is kept is a [`CustomizationRecord`], read leniently: a field of the wrong type reads as not set, and the
-//! fields a newer atm added are written back as they were. What atm serves and takes is a [`Customization`]: each view
-//! made from the record's entries against the tabs this atm has, a tab it doesn't know left out and one the record
-//! lacks added, hidden, at the end; the cards' chips the same way. Every project shows the same view and the same
-//! chips: a project of its own is for later.
-
 use serde::{Deserialize, Serialize};
 
-use crate::json_record::{Layout, json_record, lenient, lenient_list};
-use crate::{Error, Result, ReviewMode};
+use crate::json_record::{lenient, lenient_list};
+use crate::shortcuts::{
+    KeyCombo, PlatformFamily, ShortcutAction, ShortcutChoice, check_shortcuts, kept_shortcuts,
+};
+use crate::{ConfigEntry, ConfigValues, Error, Result, ReviewMode};
 
 /// A project's tabs, in their default order (§5.1): Kanban first. The names its addresses have (`…/kanban`).
 pub const PROJECT_TABS: [&str; 10] = [
@@ -40,7 +31,7 @@ pub const CARD_CHIPS: [&str; 4] = ["priority", "kind", "labels", "components"];
 
 /// How a card shows a chip: as text, its name (the badge cards have always had), or as color, a swatch of the chip's
 /// color with its name in its tooltip and for screen readers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum ChipLook {
     Text,
@@ -48,7 +39,7 @@ pub enum ChipLook {
 }
 
 /// A chip task cards can show, whether they show it, and how.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct CardChip {
     pub chip: String,
     pub shown: bool,
@@ -65,7 +56,6 @@ impl CardChip {
     }
 }
 
-/// A new user's cards' chips (§5.2): every chip in the default order, the priority alone shown, each as text.
 fn default_card_chips() -> Vec<CardChip> {
     CARD_CHIPS
         .iter()
@@ -73,8 +63,6 @@ fn default_card_chips() -> Vec<CardChip> {
         .collect()
 }
 
-/// The cards' chips that `entries` give, as a record holds them: each entry naming a chip, the first for a chip only, in
-/// their order; then each chip no entry names, hidden, as text, in the default order. Showing none is a choice too.
 fn card_chips_from(entries: &[CardChip]) -> Vec<CardChip> {
     let mut chips: Vec<CardChip> = Vec::new();
     for entry in entries {
@@ -91,7 +79,6 @@ fn card_chips_from(entries: &[CardChip]) -> Vec<CardChip> {
     chips
 }
 
-/// Whether `chips` may be kept as the cards' chips: each one of [`CARD_CHIPS`], none twice.
 fn check_card_chips(chips: &[CardChip]) -> Result<()> {
     for (at, entry) in chips.iter().enumerate() {
         if !CARD_CHIPS.contains(&entry.chip.as_str()) {
@@ -135,13 +122,12 @@ pub const FEATURES: [&str; 13] = [
 ];
 
 /// A feature, and whether its switch is on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct FeatureSwitch {
     pub feature: String,
     pub on: bool,
 }
 
-/// Every feature, in [`FEATURES`]' order, each `on` or not.
 fn features_all(on: bool) -> Vec<FeatureSwitch> {
     FEATURES
         .iter()
@@ -152,12 +138,8 @@ fn features_all(on: bool) -> Vec<FeatureSwitch> {
         .collect()
 }
 
-/// The features that were always on before they had a switch (ATM-1119: the Review lane and the review links): a
-/// record kept before then, which doesn't name them, has them on, so nothing its user saw goes away.
 const SWITCHED_LATER: [&str; 1] = ["reviews"];
 
-/// The switches `entries` give, as a record holds them: every feature in [`FEATURES`]' order, each as the first entry
-/// naming it says; one no entry names is off, unless it was always on before it had a switch ([`SWITCHED_LATER`]).
 fn features_from(entries: &[FeatureSwitch]) -> Vec<FeatureSwitch> {
     FEATURES
         .iter()
@@ -171,7 +153,6 @@ fn features_from(entries: &[FeatureSwitch]) -> Vec<FeatureSwitch> {
         .collect()
 }
 
-/// Whether `features` may be kept: each one of [`FEATURES`], none twice.
 fn check_features(features: &[FeatureSwitch]) -> Result<()> {
     for (at, entry) in features.iter().enumerate() {
         if !FEATURES.contains(&entry.feature.as_str()) {
@@ -192,7 +173,7 @@ fn check_features(features: &[FeatureSwitch]) -> Result<()> {
 }
 
 /// How the Progress and Activity pills at the right of a page's header show (§5.3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum PillStyle {
     /// Not at all.
@@ -205,7 +186,7 @@ pub enum PillStyle {
 }
 
 /// A tab of a view, and whether the view shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ViewTab {
     pub tab: String,
     pub shown: bool,
@@ -220,7 +201,6 @@ impl ViewTab {
     }
 }
 
-/// The page a view is of: a project's, or All Projects'. Each has its own tabs, and a view of it lists every one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     Project,
@@ -228,7 +208,6 @@ enum Page {
 }
 
 impl Page {
-    /// Its tabs, in their default order; the first is the one a new user's view shows.
     fn tabs(self) -> &'static [&'static str] {
         match self {
             Self::Project => &PROJECT_TABS,
@@ -240,7 +219,6 @@ impl Page {
         self.tabs().contains(&tab)
     }
 
-    /// A new user's view of it: every tab in the default order, only the first shown.
     fn default_view(self) -> Vec<ViewTab> {
         let tabs = self.tabs();
         tabs.iter()
@@ -248,9 +226,6 @@ impl Page {
             .collect()
     }
 
-    /// The view of it that `entries` give, as a record holds them: each entry naming one of its tabs, the first for a
-    /// tab only, in their order; then each tab no entry names, hidden, in the default order. None when that shows no
-    /// tab (a view always shows one).
     fn view_from(self, entries: &[ViewTab]) -> Option<Vec<ViewTab>> {
         let mut view: Vec<ViewTab> = Vec::new();
         for entry in entries {
@@ -266,8 +241,6 @@ impl Page {
         view.iter().any(|t| t.shown).then_some(view)
     }
 
-    /// Whether `view`, named `title` in an error, may be kept as a view of it: each entry one of its tabs, none twice,
-    /// one at least shown.
     fn check(self, view: &[ViewTab], title: &str) -> Result<()> {
         for (at, entry) in view.iter().enumerate() {
             if !self.has(&entry.tab) {
@@ -294,7 +267,7 @@ impl Page {
 }
 
 /// A user's customization, each view whole: every tab this atm has for it, in the user's order, shown or not.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(deny_unknown_fields)]
 pub struct Customization {
     /// The tabs every project shows.
@@ -313,7 +286,13 @@ pub struct Customization {
     /// feature is on: [`Self::new_project_review`] is the one a new project starts with. Not chosen (and from a page
     /// from before it, which sends none), [`UNCHOSEN_REVIEW`].
     #[serde(default = "unchosen_review")]
+    #[specta(optional)]
     pub new_project_review: ReviewMode,
+    /// The keys the user changed (docs/keyboard-shortcuts-design.md §3.8), each on its platform family: only those, so
+    /// a new default reaches a user who never changed that key.
+    #[serde(default)]
+    #[specta(optional)]
+    pub keys: Vec<ShortcutChoice>,
 }
 
 /// The review mode of new projects for a user who hasn't chosen one: `async`, a project's own when it names none
@@ -325,8 +304,6 @@ fn unchosen_review() -> ReviewMode {
 }
 
 impl Default for Customization {
-    /// A new user's (§5.1 to §5.3): projects show Kanban only, All Projects its Overview only, without the timeline
-    /// strip; cards their priority only, as text; the pills basic; every feature off, only what is always on shown.
     fn default() -> Self {
         Self {
             project_view: Page::Project.default_view(),
@@ -336,6 +313,7 @@ impl Default for Customization {
             pills: PillStyle::default(),
             features: features_all(false),
             new_project_review: UNCHOSEN_REVIEW,
+            keys: Vec::new(),
         }
     }
 }
@@ -354,72 +332,300 @@ impl Customization {
     }
 
     /// Whether it may be kept: each view's tabs this atm's, each once, one at least shown; the cards' chips and the
-    /// features this atm's, each once.
+    /// features this atm's, each once; the keys as [`check_shortcuts`] says.
     ///
     /// # Errors
-    /// `Invalid`, naming the view, the chips or the features and what is wrong with them.
+    /// `Invalid`, naming the view, the chips, the features or the key and what is wrong with them.
     pub fn check(&self) -> Result<()> {
         Page::Project.check(&self.project_view, "project view")?;
         Page::AllProjects.check(&self.all_projects_view, "All Projects view")?;
         check_card_chips(&self.card_chips)?;
-        check_features(&self.features)
+        check_features(&self.features)?;
+        check_shortcuts(&self.keys)
     }
 }
 
-/// A user's customization as kept, each part read leniently: one of the wrong type reads as not set, a tab of a view
-/// that isn't one is left out, and a field this atm doesn't know is written back as it was.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(remote = "Self")]
+/// A user's customization as kept (`customization.conf`, config), each part read leniently: a value that isn't one
+/// reads as not set and is written back as it was, an entry of a list that isn't one (a tab of a view, a chip) is left
+/// out, and a key this atm doesn't know is written back as it was.
+///
+/// ```text
+/// project_view.0 = kanban
+/// project_view.0.shown = true
+/// card_chips.0 = priority
+/// card_chips.0.shown = true
+/// card_chips.0.look = text
+/// features.inbox = true
+/// timeline_strip = false
+/// pills = basic
+/// new_project_review = async
+/// keys.0 = close_tab
+/// keys.0.platform = mac
+/// keys.0.key = CmdOrCtrl+E
+/// keys.1 = reload
+/// keys.1.platform = others
+/// ```
+///
+/// A key without `key` was taken away; one whose `key` isn't one is left out.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 pub struct CustomizationRecord {
-    #[serde(
-        default,
-        deserialize_with = "lenient_list",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient_list")]
     project_view: Option<Vec<ViewTab>>,
-    #[serde(
-        default,
-        deserialize_with = "lenient_list",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient_list")]
     all_projects_view: Option<Vec<ViewTab>>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     timeline_strip: Option<bool>,
-    #[serde(
-        default,
-        deserialize_with = "lenient_list",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient_list")]
     card_chips: Option<Vec<CardChip>>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     pills: Option<PillStyle>,
-    #[serde(
-        default,
-        deserialize_with = "lenient_list",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient_list")]
     features: Option<Vec<FeatureSwitch>>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     new_project_review: Option<ReviewMode>,
+    #[serde(default, deserialize_with = "lenient_list")]
+    keys: Option<Vec<ShortcutChoice>>,
     #[serde(skip)]
-    layout: Layout,
+    unread: ConfigValues,
 }
 
-json_record!(CustomizationRecord, Serialize);
+const PROJECT_VIEW: &str = "project_view";
+const ALL_PROJECTS_VIEW: &str = "all_projects_view";
+const TIMELINE_STRIP: &str = "timeline_strip";
+const CARD_CHIPS_KEY: &str = "card_chips";
+const PILLS: &str = "pills";
+const FEATURES_KEY: &str = "features";
+const NEW_PROJECT_REVIEW: &str = "new_project_review";
+const KEYS: &str = "keys";
+const SHOWN: &str = "shown";
+const LOOK: &str = "look";
+const PLATFORM: &str = "platform";
+const KEY: &str = "key";
+
+fn shortcuts_of(values: &ConfigValues) -> Option<Vec<ShortcutChoice>> {
+    let entries = values.list(KEYS);
+    (!entries.is_empty()).then(|| {
+        entries
+            .iter()
+            .filter_map(|entry| {
+                let key = match entry.keys.get(KEY) {
+                    Some(text) => Some(KeyCombo::parse(text).ok()?),
+                    None => None,
+                };
+                Some(ShortcutChoice {
+                    action: ShortcutAction::parse(entry.value.as_deref()?).ok()?,
+                    platform: PlatformFamily::of_name(entry.keys.get(PLATFORM)?)?,
+                    key,
+                })
+            })
+            .collect()
+    })
+}
+
+fn shortcut_entries(choices: &[ShortcutChoice]) -> Vec<ConfigEntry> {
+    choices
+        .iter()
+        .map(|choice| {
+            let keys = ConfigValues::default().with(PLATFORM, choice.platform.name());
+            ConfigEntry {
+                value: Some(choice.action.to_string()),
+                keys: match &choice.key {
+                    Some(key) => keys.with(KEY, key.as_str()),
+                    None => keys,
+                },
+            }
+        })
+        .collect()
+}
+
+impl ChipLook {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Color => "color",
+        }
+    }
+
+    fn of_name(name: &str) -> Option<Self> {
+        [Self::Text, Self::Color]
+            .into_iter()
+            .find(|look| look.name() == name)
+    }
+}
+
+impl PillStyle {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Hidden => "hidden",
+            Self::Basic => "basic",
+            Self::Advanced => "advanced",
+        }
+    }
+
+    fn of_name(name: &str) -> Option<Self> {
+        [Self::Hidden, Self::Basic, Self::Advanced]
+            .into_iter()
+            .find(|style| style.name() == name)
+    }
+}
+
+fn view_of(values: &ConfigValues, key: &str) -> Option<Vec<ViewTab>> {
+    let entries = values.list(key);
+    (!entries.is_empty()).then(|| {
+        entries
+            .iter()
+            .filter_map(|entry| {
+                Some(ViewTab {
+                    tab: entry.value.clone()?,
+                    shown: entry.keys.get(SHOWN)?.parse().ok()?,
+                })
+            })
+            .collect()
+    })
+}
+
+fn view_entries(view: &[ViewTab]) -> Vec<ConfigEntry> {
+    view.iter()
+        .map(|tab| ConfigEntry {
+            value: Some(tab.tab.clone()),
+            keys: ConfigValues::default().with(SHOWN, &tab.shown.to_string()),
+        })
+        .collect()
+}
 
 impl CustomizationRecord {
+    /// The record the config `values` hold.
+    #[must_use]
+    pub fn from_config(values: &ConfigValues) -> Self {
+        let chips = values.list(CARD_CHIPS_KEY);
+        let card_chips = (!chips.is_empty()).then(|| {
+            chips
+                .iter()
+                .filter_map(|entry| {
+                    Some(CardChip {
+                        chip: entry.value.clone()?,
+                        shown: entry.keys.get(SHOWN)?.parse().ok()?,
+                        look: ChipLook::of_name(entry.keys.get(LOOK)?)?,
+                    })
+                })
+                .collect()
+        });
+        let switches = values.section(FEATURES_KEY);
+        let features = (!switches.is_empty()).then(|| {
+            switches
+                .keys()
+                .filter_map(|feature| {
+                    Some(FeatureSwitch {
+                        feature: feature.to_string(),
+                        on: switches.get(feature)?.parse().ok()?,
+                    })
+                })
+                .collect()
+        });
+        let timeline_strip = values.get(TIMELINE_STRIP).and_then(|v| v.parse().ok());
+        let pills = values.get(PILLS).and_then(PillStyle::of_name);
+        let new_project_review = values.get(NEW_PROJECT_REVIEW).and_then(ReviewMode::parse);
+        let project_view = view_of(values, PROJECT_VIEW);
+        let all_projects_view = view_of(values, ALL_PROJECTS_VIEW);
+        let keys = shortcuts_of(values);
+        let mut unread = values.clone();
+        for (key, read) in [
+            (KEYS, keys.is_some()),
+            (PROJECT_VIEW, project_view.is_some()),
+            (ALL_PROJECTS_VIEW, all_projects_view.is_some()),
+            (CARD_CHIPS_KEY, card_chips.is_some()),
+            (FEATURES_KEY, features.is_some()),
+            (TIMELINE_STRIP, timeline_strip.is_some()),
+            (PILLS, pills.is_some()),
+            (NEW_PROJECT_REVIEW, new_project_review.is_some()),
+        ] {
+            if read {
+                unread.clear(key);
+            }
+        }
+        Self {
+            project_view,
+            all_projects_view,
+            timeline_strip,
+            card_chips,
+            pills,
+            features,
+            new_project_review,
+            keys,
+            unread,
+        }
+    }
+
+    /// What `customization.json`'s text, an earlier atm's, holds as config, to move it: none when it isn't such an
+    /// object.
+    #[must_use]
+    pub fn config_of_json(text: &str) -> Option<ConfigValues> {
+        serde_json::from_str::<Self>(text)
+            .ok()
+            .map(|record| record.to_config())
+    }
+
+    /// Its config, as its file holds it.
+    #[must_use]
+    pub fn to_config(&self) -> ConfigValues {
+        let mut values = self.unread.clone();
+        if let Some(view) = &self.project_view {
+            let _ = values.set_list(PROJECT_VIEW, &view_entries(view));
+        }
+        if let Some(view) = &self.all_projects_view {
+            let _ = values.set_list(ALL_PROJECTS_VIEW, &view_entries(view));
+        }
+        if let Some(chips) = &self.card_chips {
+            let entries: Vec<ConfigEntry> = chips
+                .iter()
+                .map(|chip| ConfigEntry {
+                    value: Some(chip.chip.clone()),
+                    keys: ConfigValues::default()
+                        .with(SHOWN, &chip.shown.to_string())
+                        .with(LOOK, chip.look.name()),
+                })
+                .collect();
+            let _ = values.set_list(CARD_CHIPS_KEY, &entries);
+        }
+        if let Some(features) = &self.features {
+            let mut switches = ConfigValues::default();
+            for switch in features {
+                let _ = switches.set(&switch.feature, &switch.on.to_string());
+            }
+            let _ = values.set_section(FEATURES_KEY, &switches);
+        }
+        if let Some(keys) = &self.keys {
+            let _ = values.set_list(KEYS, &shortcut_entries(keys));
+        }
+        let scalars = [
+            (TIMELINE_STRIP, self.timeline_strip.map(|on| on.to_string())),
+            (PILLS, self.pills.map(|p| p.name().to_string())),
+            (
+                NEW_PROJECT_REVIEW,
+                self.new_project_review.map(|m| m.name().to_string()),
+            ),
+        ];
+        for (key, value) in scalars {
+            if let Some(value) = value {
+                let _ = values.set(key, &value);
+            }
+        }
+        values
+    }
+
+    /// The record the config text `text` holds: the empty one when there is none, or it isn't config (read as missing,
+    /// replaced by the next change).
+    #[must_use]
+    pub fn of_text(text: &str) -> Self {
+        Self::from_config(&ConfigValues::parse(text).unwrap_or_default())
+    }
+
+    /// Its text, as its file holds it.
+    #[must_use]
+    pub fn to_text(&self) -> String {
+        self.to_config().to_text()
+    }
+
     /// Whether it keeps anything: a choice the user made, or a field a newer atm wrote (ATM-961: a page from before
     /// customization starts the user with everything shown only while nothing is kept).
     #[must_use]
@@ -455,6 +661,7 @@ impl CustomizationRecord {
                 .as_deref()
                 .map_or_else(|| features_all(self.keeps_any()), features_from),
             new_project_review: self.new_project_review.unwrap_or(UNCHOSEN_REVIEW),
+            keys: self.keys.as_deref().map_or_else(Vec::new, kept_shortcuts),
         }
     }
 
@@ -464,23 +671,11 @@ impl CustomizationRecord {
     /// What [`Customization::check`] refuses, nothing changed then.
     pub fn set(&mut self, customization: &Customization) -> Result<()> {
         customization.check()?;
-        for name in [
-            "project_view",
-            "all_projects_view",
-            "timeline_strip",
-            "card_chips",
-            "pills",
-            "features",
-            "new_project_review",
-        ] {
-            self.layout.forget(name);
-        }
         self.project_view = Some(customization.project_view.clone());
         self.all_projects_view = Some(customization.all_projects_view.clone());
         self.timeline_strip = Some(customization.timeline_strip);
         self.card_chips = Some(customization.card_chips.clone());
         self.pills = Some(customization.pills);
-        // Every feature named, so one switched later reads as kept, not as a record from before it
         self.features = Some(
             FEATURES
                 .iter()
@@ -494,6 +689,7 @@ impl CustomizationRecord {
                 .collect(),
         );
         self.new_project_review = Some(customization.new_project_review);
+        self.keys = Some(customization.keys.clone());
         Ok(())
     }
 }

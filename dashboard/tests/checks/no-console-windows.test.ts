@@ -1,10 +1,4 @@
 // @vitest-environment node
-// On Windows, a console program (git, atm itself) started by a program with no console of its own (the dashboard's
-// server, which runs detached, and the app) gets a window of its own unless the start says otherwise: a refresh of the
-// dashboard ran git several times and flashed a window for each (ATM-990). So every place atm starts a process tells
-// Windows how: with no window (`CREATE_NO_WINDOW`) or detached from any console (`DETACHED_PROCESS`). CI can't see
-// a window, as its tests run in a console the child shares; this check is what keeps it so.
-// Integration tests start git in the test's own console on purpose and are left out.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,17 +6,14 @@ import { describe, expect, it } from 'vitest';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 
-/** Where atm starts a process, and how it keeps Windows from giving it a window */
 const STARTING_PROCESSES: Record<string, string> = {
   'crates/atm-fs/src/git/system.rs': 'git, with no window',
   'crates/atm-fs/src/processes/start.rs':
     'a detached process (the claim’s watcher, the server, the browser’s opener), detached from any console',
 };
 
-/** `CREATE_NO_WINDOW` or `DETACHED_PROCESS`, in the flags a `creation_flags` call is given */
 const NO_CONSOLE_FLAGS = /creation_flags\([^;]*\b(0x0800_0000|0x0000_0008)\b/;
 
-/** An integration test (a crate's `tests/`, or an `integration_tests` module), left out */
 function isIntegrationTest(path: string): boolean {
   return /^(crates\/[^/]+|app\/src-tauri)\/tests\//.test(path) || /(^|\/)integration_tests(\.rs|\/)/.test(path);
 }
@@ -34,7 +25,6 @@ function rustFiles(folder: string): string[] {
     .filter((path) => !isIntegrationTest(path));
 }
 
-/** Every Rust file outside integration tests: each crate's and the app's */
 function sources(): string[] {
   const crates = readdirSync(join(root, 'crates'), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())

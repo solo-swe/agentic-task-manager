@@ -1,14 +1,8 @@
-//! ATM-715 (docs/task-review-state-machine.md §7 step 5): what `atm docs reviews` says of a review's status is the
-//! table's: each row of its table is checked against the review table's rows, both ways, so a change to the table
-//! fails here until the docs follow.
-
 use super::{TABLE_STATUSES, review_rows};
 use crate::model::Status;
 
-/// The agent docs' reviews topic, as atm embeds it.
 const REVIEWS: &str = include_str!("../../../../../docs/agent/reviews.md");
 
-/// The docs' events, by the name the review table's rows give them.
 const EVENTS: [(&str, &str); 6] = [
     ("round", "round"),
     ("approve", "approve"),
@@ -25,7 +19,6 @@ fn status_named(name: &str) -> Status {
         .unwrap_or_else(|| panic!("the docs name a status atm hasn't: {name}"))
 }
 
-/// The docs' table: (from, the table's event, to; `None`: it stays), a row a status it moves from.
 fn documented() -> Vec<(Status, &'static str, Option<Status>)> {
     let section = REVIEWS
         .split("## How a review's status moves")
@@ -61,7 +54,6 @@ fn documented() -> Vec<(Status, &'static str, Option<Status>)> {
 fn what_atm_docs_reviews_says_of_a_reviews_status_is_the_tables() {
     let table = review_rows();
     let documented = documented();
-    // Each row the docs give is the table's
     for (from, event, to) in &documented {
         let row = table
             .iter()
@@ -74,7 +66,6 @@ fn what_atm_docs_reviews_says_of_a_reviews_status_is_the_tables() {
             from.name()
         );
     }
-    // Each move the table allows for these events is in the docs, and a refused one isn't
     for (status, event, next) in &table {
         if !EVENTS.iter().any(|(_, name)| name == event) {
             continue;

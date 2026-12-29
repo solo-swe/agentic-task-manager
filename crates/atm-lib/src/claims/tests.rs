@@ -5,20 +5,16 @@ use serde_json::{Map, Value, json};
 use super::*;
 use crate::runtime::MemoryRuntime;
 
-/// The tests' now: 2026-05-01T08:00:00Z
 const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
 
-/// `seconds` from now (before it, when negative)
 fn from_now(seconds: i64) -> Instant {
     Instant::from_unix_seconds(NOW.unix_seconds() + seconds)
 }
 
-/// The tests' task's ID
 fn t1() -> atm_common::TaskId {
     atm_common::TaskId::parse("T-1").unwrap()
 }
 
-/// A time as the tests write it
 fn at(text: &str) -> Instant {
     Instant::parse(text).expect("a time")
 }
@@ -28,7 +24,10 @@ fn the_tests_now_is_the_one_written() {
     assert_eq!(NOW.to_string(), "2026-05-01T08:00:00Z");
 }
 
-#[allow(clippy::needless_pass_by_value)] // reason: the tests build the claims inline, with json!
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "the tests build the claims inline, with json!"
+)]
 fn project(claims: Value, actor: &str) -> Project {
     let task = |v: Value| serde_json::from_value::<atm_common::Task>(v).unwrap();
     let store = MemoryStore::new(
@@ -36,15 +35,14 @@ fn project(claims: Value, actor: &str) -> Project {
         Vec::new(),
         &Map::new(),
     )
-    .unwrap()
-    .with_claims(json!({ "claims": claims }).as_object().unwrap());
+    .unwrap();
     MemoryRuntime::of(store)
+        .with_claims("p1", json!({ "claims": claims }).as_object().unwrap())
         .at(NOW)
         .open("p1")
         .with_actor(Some(actor.into()))
 }
 
-/// A claim taken `claimed` seconds from now, its lease running out `until` seconds from now
 fn claim(agent: &str, claimed: i64, until: i64) -> Value {
     json!({
         "task": "T-1", "agent": agent,
@@ -61,10 +59,9 @@ fn a_heartbeat_renews_the_holders_claim_from_now_and_refuses_anyone_elses() {
         renewed.claim.lease_expires_at(),
         Some(at("2026-05-01T10:00:00Z"))
     );
-    // The renewal is written to the store, as it is returned
     assert_eq!(
-        p.store()
-            .read_coordination()
+        p.local_record()
+            .read()
             .claim(&atm_common::TaskId::parse("T-1").unwrap()),
         Some(renewed.claim.clone())
     );
@@ -82,7 +79,6 @@ fn a_heartbeat_renews_the_holders_claim_from_now_and_refuses_anyone_elses() {
 
 #[test]
 fn the_watchers_renewal_needs_a_claim_still_held_at_now() {
-    // Running out this very second: no longer held
     let mut ending = project(json!({"T-1": claim("alice", -60, 0)}), "alice");
     assert_eq!(
         renew_lease(&mut ending, &t1(), false)
@@ -109,7 +105,6 @@ fn a_heartbeat_on_a_lease_that_ran_out_says_so() {
 fn only_claims_ten_minutes_old_are_renewed_by_the_auto_heartbeat() {
     let mut fresh = project(json!({"T-1": claim("alice", -60, 600)}), "alice");
     assert_eq!(renew_due_claims(&mut fresh).unwrap().len(), 0);
-    // Ten minutes exactly: due
     let mut old = project(
         json!({"T-1": claim("alice", -i64::try_from(AUTO_RENEW_AFTER.as_secs()).unwrap(), 600)}),
         "alice",
@@ -118,12 +113,85 @@ fn only_claims_ten_minutes_old_are_renewed_by_the_auto_heartbeat() {
     assert_eq!(renewed[0].renewed_at(), Some(at("2026-05-01T08:00:00Z")));
     let mut other = project(json!({"T-1": claim("alice", -700, 600)}), "bob");
     assert_eq!(renew_due_claims(&mut other).unwrap().len(), 0);
-    // A renewal ten minutes ago counts, not the start
     let mut renewed_lately = project(
         json!({"T-1": {"agent": "alice", "claimed_at": from_now(-7000), "renewed_at": from_now(-60), "lease_expires_at": from_now(600)}}),
         "alice",
     );
     assert_eq!(renew_due_claims(&mut renewed_lately).unwrap().len(), 0);
+}
+
+fn worked_on(worker: &str, beat: Option<Value>, actor: &str) -> Project {
+    let mut fields = json!({
+        "id": "T-1", "status": "in_progress", "worker": {"who": worker, "since": from_now(-7200)}
+    });
+    if let Some(beat) = beat {
+        fields["heartbeat"] = beat;
+    }
+    let store = MemoryStore::new(
+        vec![serde_json::from_value(fields).unwrap()],
+        Vec::new(),
+        &Map::new(),
+    )
+    .unwrap();
+    MemoryRuntime::of(store)
+        .at(NOW)
+        .open("p1")
+        .with_actor(Some(actor.into()))
+}
+
+fn heartbeat_of(p: &Project) -> Option<Heartbeat> {
+    let reopened = p.runtime().open_project(&p.address().unwrap()).unwrap();
+    crate::test_reads::working_tasks(&reopened)[0]
+        .heartbeat()
+        .copied()
+}
+
+#[test]
+fn the_auto_heartbeat_renews_a_workers_heartbeat_ten_minutes_old() {
+    let beat = |ago: i64, from: &str| Some(json!({"at": from_now(-ago), "from": from}));
+    let renewed = beat(0, "command");
+    let cases = [
+        ("alice", beat(600, "command"), "alice", renewed.clone()),
+        ("alice", beat(599, "command"), "alice", beat(599, "command")),
+        ("alice", beat(600, "command"), "bob", beat(600, "command")),
+        ("alice", beat(700, "watch"), "alice", beat(700, "watch")),
+        ("alice", beat(900, "watch"), "alice", renewed),
+        ("alice", None, "alice", None),
+    ];
+    for (worker, before, actor, after) in cases {
+        let mut p = worked_on(worker, before.clone(), actor);
+        assert_eq!(renew_due_claims(&mut p).unwrap(), Vec::new(), "{before:?}");
+        let after: Option<Heartbeat> = after.map(|a| serde_json::from_value(a).unwrap());
+        assert_eq!(heartbeat_of(&p), after, "{before:?} by {actor}");
+    }
+}
+
+#[test]
+fn the_auto_heartbeat_renews_the_active_tasks_only() {
+    let task = |id: &str, status: &str| {
+        serde_json::from_value::<atm_common::Task>(json!({
+            "id": id, "status": status,
+            "worker": {"who": "alice", "since": from_now(-7200)},
+            "heartbeat": {"at": from_now(-900), "from": "command"}
+        }))
+        .unwrap()
+    };
+    let store = MemoryStore::new(
+        vec![task("T-1", "in_progress"), task("T-2", "done")],
+        Vec::new(),
+        &Map::new(),
+    )
+    .unwrap();
+    let mut p = MemoryRuntime::of(store)
+        .at(NOW)
+        .open("p1")
+        .with_actor(Some("alice".into()));
+    renew_due_claims(&mut p).unwrap();
+    let renewed: Vec<bool> = crate::test_reads::working_tasks(&p)
+        .iter()
+        .map(|t| t.heartbeat().is_some_and(|b| b.at() == NOW))
+        .collect();
+    assert_eq!(renewed, [true, false], "the done task's heartbeat stays");
 }
 
 #[test]
@@ -132,7 +200,7 @@ fn an_expired_claim_is_dropped_and_its_task_goes_back_to_todo() {
     let live = expire_claims(&mut p).unwrap();
     assert_eq!(live.claims.len(), 0);
     assert_eq!(live.expired.len(), 1);
-    let record = p.store().record().unwrap();
+    let record = &crate::test_reads::whole_record(&p);
     assert_eq!(
         record.tasks()[0].status().map(atm_common::StatusId::as_str),
         Some("todo")

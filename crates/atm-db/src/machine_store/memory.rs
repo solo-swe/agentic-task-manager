@@ -1,5 +1,3 @@
-//! The machines in memory, as their file would have them: a test's, and a runtime's that keeps nothing.
-
 use std::sync::{Mutex, PoisonError};
 
 use atm_common::{MachinesRecord, Result};

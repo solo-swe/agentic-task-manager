@@ -1,77 +1,13 @@
-//! A project's store (ADR-003 §4, ADR-013 §5, ATM-929): which one its configuration names ([`StoreKind`], by its
-//! `store` key), built by [`open_store`]; and the configuration of the project in a folder, as its config file says
-//! ([`folder_config`]), for the scheme that opens projects in folders. Finding the project (walking up to
-//! `.agentic-task-manager/`, a linked worktree's main copy) is the JSON-in-git store's own business, so it happens here.
-
 use std::path::{Path, PathBuf};
 
-use atm_common::project_config::{REVIEWS_KEY, STORE_KEY, VCS_KEY};
 use atm_common::{ConfigValues, Error, PathText, ProjectConfig, Result, TASK_DIR};
 
-use crate::Store;
 use crate::folder::check_task_folder;
-use crate::git::Git;
-use crate::jsongit::JsonGitStore;
-use crate::jsongit::paths::find_paths;
 
 /// The project's config file (ADR-013 §5), in its `.agentic-task-manager/` folder: `key = value` lines, read before
 /// any store is chosen, the same for everyone working on the project.
 pub const CONFIG_FILE: &str = "config";
-/// A config file larger than this is refused unread.
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
-
-/// The stores atm knows, by the name a project's configuration gives them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StoreKind {
-    /// The task files in the project's folder, carried by git (`json-git`): the default.
-    JsonGit,
-}
-
-impl StoreKind {
-    /// Every kind, by name.
-    pub const ALL: [Self; 1] = [Self::JsonGit];
-
-    /// Its name in a configuration.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::JsonGit => "json-git",
-        }
-    }
-
-    /// The kind `config` names (its `store` key), the default when it names none.
-    ///
-    /// # Errors
-    /// `Invalid` for a name atm doesn't know, naming those it does.
-    pub fn of(config: &ProjectConfig) -> Result<Self> {
-        let Some(name) = config.get(STORE_KEY) else {
-            return Ok(Self::JsonGit);
-        };
-        Self::ALL
-            .into_iter()
-            .find(|kind| kind.name() == name)
-            .ok_or_else(|| {
-                let known: Vec<&str> = Self::ALL.iter().map(|k| k.name()).collect();
-                Error::Invalid(format!(
-                    "the store {name:?} isn't one atm knows ({})",
-                    known.join(", ")
-                ))
-            })
-    }
-}
-
-/// The config file a project gets when it has none (`atm db migrate`): the defaults, said.
-#[must_use]
-pub fn default_config_text() -> String {
-    format!(
-        "# This project's atm configuration (ADR-013): the same for everyone working on it.\n\
-         # Where its tasks are kept, its version control, and where its reviews are kept.\n\
-         {STORE_KEY} = {}\n\
-         {VCS_KEY} = git\n\
-         {REVIEWS_KEY} = folder\n",
-        StoreKind::JsonGit.name()
-    )
-}
 
 /// The configuration in the task folder `dir`: its config file's values; none without one.
 ///
@@ -96,50 +32,74 @@ pub fn read_config(dir: &Path) -> Result<ProjectConfig> {
     Ok(ProjectConfig::of(values))
 }
 
-/// The configuration of the project at or above `folder`: its config file's (the defaults without one), and its root.
-/// The task folder's checks run here, so a project in a symlinked task folder is refused before anything of it is
-/// built; and a store its file names that atm doesn't know is refused naming the file. Its working copy runs `git`.
+/// The configuration of the project at `root` (the project's root, as its version control names it for a folder in
+/// it): its config file's (the defaults without one), and the root. The config file is read there, never looked for
+/// elsewhere. The task folder's check runs here, so a project in a symlinked task folder is refused before anything of
+/// it is built.
 ///
 /// # Errors
-/// No project there, the task folder's checks (a symlink, or one leading outside the project), an unusable config
-/// file, a store atm doesn't know.
-pub fn folder_config(folder: &Path, git: &Git) -> Result<ProjectConfig> {
-    let paths = find_paths(folder, git)?;
-    check_task_folder(&paths.root, &paths.dir)?;
-    let config = read_config(&paths.dir)?;
-    StoreKind::of(&config)
-        .map_err(|e| Error::Invalid(format!("{}: {e}", paths.dir.join(CONFIG_FILE).shown())))?;
-    Ok(config.at(&paths.root))
-}
-
-/// The store `config` names, of the project at its root; with `tolerant`, a malformed task file is read as far as it
-/// can be, saying what is wrong instead of refusing it (T-377). Nothing is read until the project's data is asked for.
-/// Its working copy runs `git`.
-///
-/// # Errors
-/// A store atm doesn't know; a configuration that says no root; the task folder's checks (run on every open, so a file
-/// linked after the configuration was read is refused too).
-pub fn open_store(config: &ProjectConfig, tolerant: bool, git: &Git) -> Result<Box<dyn Store>> {
-    match StoreKind::of(config)? {
-        StoreKind::JsonGit => {
-            let root = config.root().ok_or_else(|| {
-                Error::Invalid("a json-git store's configuration says no root".into())
-            })?;
-            let paths = find_paths(&root, git)?;
-            check_task_folder(&paths.root, &paths.dir)?;
-            Ok(if tolerant {
-                Box::new(JsonGitStore::tolerant(paths))
-            } else {
-                Box::new(JsonGitStore::new(paths))
-            })
-        }
-    }
+/// The task folder's check (a symlink, or one leading outside the project), an unusable config file.
+pub fn project_config(root: &Path) -> Result<ProjectConfig> {
+    let dir = root.join(TASK_DIR);
+    check_task_folder(root, &dir)?;
+    Ok(read_config(&dir)?.at(root))
 }
 
 /// Where the project at `root` keeps its config file.
 #[must_use]
 pub fn config_path(root: &Path) -> PathBuf {
     root.join(TASK_DIR).join(CONFIG_FILE)
+}
+
+/// `text`, a config file's, with each of `values` set: a key's line replaced where it has one (its first; later ones
+/// for the same key dropped), else added at the end. Every other line, comments too, stays as it was.
+#[must_use]
+pub fn with_values(text: &str, values: &[(&str, &str)]) -> String {
+    let key_of = |line: &str| {
+        let line = line.trim();
+        (!line.starts_with('#'))
+            .then(|| line.split_once('=').map(|(key, _)| key.trim().to_string()))
+            .flatten()
+    };
+    let mut set = vec![false; values.len()];
+    let mut lines: Vec<String> = Vec::new();
+    for line in text.lines() {
+        match key_of(line).and_then(|key| values.iter().position(|(k, _)| *k == key)) {
+            Some(at) if set[at] => {}
+            Some(at) => {
+                set[at] = true;
+                lines.push(format!("{} = {}", values[at].0, values[at].1));
+            }
+            None => lines.push(line.to_string()),
+        }
+    }
+    for (at, (key, value)) in values.iter().enumerate() {
+        if !set[at] {
+            lines.push(format!("{key} = {value}"));
+        }
+    }
+    lines.join("\n") + "\n"
+}
+
+/// Set `values` in the config file of the project at `root` ([`with_values`]), the file made when there is none.
+/// Whether it changed: a file that says them already is left as it is.
+///
+/// # Errors
+/// The task folder's check, a config file that can't be read (as [`read_config`] refuses one), or written.
+pub fn write_config_values(root: &Path, values: &[(&str, &str)]) -> Result<bool> {
+    let dir = root.join(TASK_DIR);
+    check_task_folder(root, &dir)?;
+    read_config(&dir)?;
+    std::fs::create_dir_all(&dir).map_err(|e| Error::failed(format!("{}: {e}", dir.shown())))?;
+    let file = dir.join(CONFIG_FILE);
+    let held = std::fs::read_to_string(&file).ok();
+    let text = with_values(held.as_deref().unwrap_or_default(), values);
+    if held.as_deref() == Some(text.as_str()) {
+        return Ok(false);
+    }
+    atm_common::home::write_text_atomic(&file, &text)
+        .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))?;
+    Ok(true)
 }
 
 #[cfg(test)]

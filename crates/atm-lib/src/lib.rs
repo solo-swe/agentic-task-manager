@@ -2,18 +2,37 @@
 //!
 //! Part of atm's Rust port (T-415): docs/porting-to-rust.md, docs/layered-architecture.md, docs/guides/rust.md.
 
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_types, reason = "a test writes the JSON it means")
+)]
+
 pub mod actor;
+#[allow(
+    clippy::disallowed_types,
+    reason = "what an agent harness sends a hook and reads back: its JSON, whatever the harness"
+)]
 pub mod agent_hooks;
+pub mod agent_work;
 pub mod agents;
 pub mod archive;
+pub mod change_watches;
 pub mod changes;
 pub mod check;
 pub mod claims;
+pub mod clashes;
 pub mod code;
+pub mod commit_location;
 pub mod components;
 pub mod config;
+pub mod convert;
 pub mod customization;
 pub mod delete;
+pub mod in_flight;
+pub mod kanban_page;
+pub mod list_page;
+pub mod tab_changes;
+pub mod tab_pages;
 /// A project's files for the document viewer: the atm-docs component (docs/code-review-design.md §3.1).
 pub use atm_docs as documents;
 pub mod edit;
@@ -26,7 +45,10 @@ mod lookup;
 pub mod loop_rules;
 pub mod machines;
 pub mod maintenance;
+pub mod page_types;
+mod pages;
 pub mod project;
+pub mod project_pool;
 pub mod query;
 pub mod releases;
 pub mod remote;
@@ -45,21 +67,36 @@ pub mod sprints;
 pub mod state;
 pub mod stats;
 pub mod status;
+pub mod stores;
 pub mod summary;
+pub mod sync;
+pub mod sync_line;
+pub mod tally;
 pub mod task_branches;
+pub mod task_detail;
+pub mod task_digest;
+pub mod task_graph;
+pub mod task_history;
 pub mod tasks;
+/// What a test reads to check a project's data whole, in atm-lib and in a front end's unit tests.
+#[cfg(any(test, feature = "memory"))]
+pub mod test_reads;
 pub mod timeline;
+pub mod undo;
 pub mod vocabulary;
 pub mod waiting;
 pub mod work;
 pub mod workspaces;
 pub mod worktrees;
 
+/// Where a task is kept, working or archived, as a [`changes::RecordWrite`] names it.
+pub use atm_db::TaskPlace;
 /// Being told of changes (a workspace's, a project's): the store's subscriptions, how it hears of them its own.
 pub use atm_db::subscription::{OnChange, Subscription};
 pub use config::AtmConfig;
 pub use project::{Project, ProjectRuntime};
 pub use runtime::AtmRuntime;
+pub use stores::{StoreRegistry, register_known_stores};
 pub use workspaces::{Workspace, Workspaces};
 
 /// A project's task data in memory: a front end's unit tests list it in a [`runtime::MemoryRuntime`]

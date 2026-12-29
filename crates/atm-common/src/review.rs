@@ -1,16 +1,16 @@
-//! A review and what it is made of (docs/code-review-design.md §3.2 to §3.6). Plain data: what may change it, and how,
-//! is atm-review's rules'.
-
 use serde::{Deserialize, Serialize};
 
 mod edits;
 mod requests;
 
-pub use requests::{CommentFilter, NewLiveReview, NewReview, NewRound, ReviewFilter};
+pub use requests::{CommentFilter, ReviewFilter};
 
 /// A review's identity: a UUID, which merges and references use underneath (§3.3). Stores give it; it never changes.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, specta::Type,
+)]
 #[serde(transparent)]
+#[specta(transparent)]
 pub struct ReviewId(pub String);
 
 impl ReviewId {
@@ -29,8 +29,9 @@ impl Default for ReviewId {
 
 /// What people type and read for a review: `CR-7`, or `CR-8.1` when two clones took the same number (§3.10), or its
 /// [`ReviewId`]. The store gives references and resolves them.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(transparent)]
+#[specta(transparent)]
 pub struct ReviewRef(pub String);
 
 impl ReviewRef {
@@ -69,6 +70,26 @@ pub enum Status {
     /// Ended without approval (abandoned, replaced).
     Closed,
 }
+
+const _: () = {
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "Status", rename_all = "snake_case")]
+    #[expect(dead_code, reason = "only its type is read, for TypeScript")]
+    enum ServedStatus {
+        Draft,
+        Waiting,
+        Live,
+        ChangesRequested,
+        Approved,
+        Closed,
+    }
+
+    impl specta::Type for Status {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedStatus as specta::Type>::definition(types)
+        }
+    }
+};
 
 impl Status {
     /// Its name as written in `review.md` and `--json`.
@@ -139,10 +160,17 @@ impl Status {
     pub fn in_play(self) -> bool {
         self.waits_on_reviewers() || self == Self::ChangesRequested
     }
+
+    /// Open to answer: neither ended nor live (a live review follows the working copy it was opened on, and its own
+    /// session answers it).
+    #[must_use]
+    pub fn answerable(self) -> bool {
+        !self.ended() && self != Self::Live
+    }
 }
 
 /// A review's header (`review.md`'s, §3.3): what lists and searches need.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ReviewHeader {
     /// Its identity.
     pub id: ReviewId,
@@ -164,12 +192,14 @@ pub struct ReviewHeader {
     /// or adopted it (ATM-1156), so a review outlives the session that opened it. None until someone takes it: its
     /// author answers it then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(type = Takeover)]
     pub worker: Option<Takeover>,
     /// Who decides it; empty: anyone but the author.
     pub reviewers: Vec<Actor>,
     /// The commit its work starts from (ADR-018 §7), where its first commit round starts; none for a review whose
     /// first round is of another kind, each of which records its own start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(type = crate::ObjectId)]
     pub baseline: Option<crate::ObjectId>,
     /// When it was opened.
     pub created: Instant,
@@ -179,10 +209,11 @@ pub struct ReviewHeader {
 
 /// A review taken over (ATM-1156): who took it, from whom (who answered it then: its worker or its author; none when
 /// no one did), and when. A review keeps its last; each take is also a note on its tasks.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Takeover {
     pub by: Actor,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(type = Actor)]
     pub from: Option<Actor>,
     pub at: Instant,
 }
@@ -212,7 +243,7 @@ impl ReviewHeader {
 }
 
 /// A whole review: its header, the author's summary, its chains of comments and its rounds.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Review {
     /// What lists and the rules read without the comments: status, author, tasks, dates.
     pub header: ReviewHeader,
@@ -225,43 +256,28 @@ pub struct Review {
 }
 
 /// What a round's diff was made from (§3.2, §3.3).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RoundKind {
     /// A commit range.
-    Range {
-        /// The commit it starts from.
-        base: String,
-        /// The commit it ends at.
-        head: String,
-    },
+    Range { base: String, head: String },
     /// The review's own commits of a range (ATM-786): `base..head` held commits of other work too (another task's,
     /// made on the same branch meanwhile), so the round is the round before's files with only `commits` applied, its
     /// diff from the round before to that. Its tree is rebuilt from the round before's, never `head`'s, which has the
     /// other work in it.
     Commits {
-        /// The commit it starts from: where the round before ended.
         base: String,
-        /// The commit it ends at.
         head: String,
-        /// The commits of `base..head` it is made of, oldest first: all but other work's (a commit whose message names
-        /// another task and none of the review's).
         commits: Vec<String>,
     },
     /// The working tree against a commit: uncommitted changes, or a live review's checkpoint (§3.5).
-    Working {
-        /// The commit it is against.
-        base: String,
-    },
+    Working { base: String },
     /// Files as they are, reviewed whole (a plan, a design), as if added.
     Files,
     /// One commit, its diff never stored but derived (ADR-018 §4.1, ATM-1071): from where the round before ended, or
     /// from the review's baseline for round 1, to `commit`.
     Commit {
-        /// The head of the work when the round was made.
         commit: String,
-        /// The version of how atm computes its diff (ADR-018 §3's recipe version): a diff computed another way is a
-        /// new version, so a round made before it is shown as it was.
         version: std::num::NonZeroU32,
     },
 }
@@ -275,6 +291,16 @@ impl RoundKind {
             Self::Range { head, .. } | Self::Commits { head, .. } => Some(head),
             Self::Commit { commit, .. } => Some(commit),
             Self::Working { .. } | Self::Files => None,
+        }
+    }
+
+    /// The commit in history it is at, where a commit round after it starts: the commit it ends at, or the commit the
+    /// working tree's change is on; none for files, which are on no commit (ADR-018's `CodeVersion::history_point`).
+    #[must_use]
+    pub fn history_point(&self) -> Option<&str> {
+        match self {
+            Self::Working { base } => Some(base),
+            _ => self.end_commit(),
         }
     }
 
@@ -311,7 +337,7 @@ impl RoundKind {
 }
 
 /// How a file changed in a round.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum FileStatus {
     /// New.
@@ -321,14 +347,11 @@ pub enum FileStatus {
     /// Gone.
     Deleted,
     /// Moved, from this path.
-    Renamed {
-        /// Where it was.
-        from: String,
-    },
+    Renamed { from: String },
 }
 
 /// A file a round changed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct FileChange {
     /// Its path, from the project's root.
     pub path: String,
@@ -339,7 +362,7 @@ pub struct FileChange {
 }
 
 /// A round: what the author asked the reviewers to look at (§3.6).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Round {
     /// 1 for the first.
     pub number: u32,
@@ -348,6 +371,7 @@ pub struct Round {
     /// The submodule its commits are in (its folder from the project's root, `lib`), none for the project's own
     /// (ATM-583); its files are named as the project has them (`lib/b.txt`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(type = String)]
     pub submodule: Option<String>,
     /// Its files. A commit round's aren't stored (ADR-018 §7: its file holds its commit, nothing about its diff): read
     /// from its folder it has none, until they are derived from its commits (atm-review's `with_commit_files`).
@@ -360,6 +384,7 @@ pub struct Round {
     /// Its author's note on it, in Markdown (ATM-1115): what this round changed and what to look at, kept with the
     /// round rather than rewritten into the review's one summary. The first round's is the summary it was opened with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(type = String)]
     pub note: Option<String>,
 }
 
@@ -369,7 +394,7 @@ pub struct Round {
 pub struct Patch(pub String);
 
 /// Which side of a file's change a comment is on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum Side {
     /// The round's result (the usual).
@@ -385,7 +410,7 @@ pub enum Side {
 /// In a live review, which has no rounds (ADR-018 §4.7, ATM-1123), a chain on lines is where its first line is: a line
 /// committed already by its `origin`; one not committed yet by its path, first line and the quote's first line (the
 /// line's text), until the commit that takes it in gives it an origin.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
 pub struct Anchor {
     /// The round it was made on; none in a live review, which has none.
     pub round: Option<u32>,
@@ -402,6 +427,7 @@ pub struct Anchor {
     /// before 0.52.0 (placed by its round, lines and quote, as it always was), and a live review's line not committed
     /// yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(type = BlameOrigin)]
     pub origin: Option<BlameOrigin>,
 }
 
@@ -414,8 +440,8 @@ pub struct BlameOrigin {
     pub line: std::num::NonZeroU32,
 }
 
-/// [`BlameOrigin`] as JSON has it: its parts as text and a number.
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, specta::Type)]
+#[serde(rename = "BlameOrigin")]
 struct BlameOriginJson {
     commit: String,
     path: String,
@@ -433,6 +459,12 @@ impl Serialize for BlameOrigin {
     }
 }
 
+impl specta::Type for BlameOrigin {
+    fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+        <BlameOriginJson as specta::Type>::definition(types)
+    }
+}
+
 impl<'de> Deserialize<'de> for BlameOrigin {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let json = BlameOriginJson::deserialize(deserializer)?;
@@ -445,12 +477,16 @@ impl<'de> Deserialize<'de> for BlameOrigin {
 }
 
 /// A chain's ID in its review: `t4`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, specta::Type,
+)]
 #[serde(transparent)]
 pub struct ChainId(pub String);
 
 /// A comment's ID in its review: `c9`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, specta::Type,
+)]
 #[serde(transparent)]
 pub struct CommentId(pub String);
 
@@ -461,7 +497,7 @@ impl std::fmt::Display for CommentId {
 }
 
 /// A comment, with the replies to it nested under it (§3.4).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Comment {
     /// Its ID.
     pub id: CommentId,
@@ -489,7 +525,7 @@ impl Comment {
 }
 
 /// A chain: what it is about, and its top-level comments, each with its replies (§3.4).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Chain {
     /// Its ID.
     pub id: ChainId,
@@ -519,7 +555,6 @@ impl ReviewVersion {
     /// Read one written as [`std::fmt::Display`] writes it; none for anything else.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
-        // Hexadecimal digits only: `from_str_radix` would take a leading `+` too
         (text.len() == 16 && text.bytes().all(|b| b.is_ascii_hexdigit()))
             .then(|| u64::from_str_radix(text, 16).ok())
             .flatten()
@@ -539,11 +574,16 @@ impl Serialize for ReviewVersion {
     }
 }
 
+impl specta::Type for ReviewVersion {
+    fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+        <String as specta::Type>::definition(types)
+    }
+}
+
 impl Review {
     /// Its version: what it holds now, hashed ([`ReviewVersion`]).
     #[must_use]
     pub fn version(&self) -> ReviewVersion {
-        // A review is plain data: it always serializes
         ReviewVersion::of_bytes(&serde_json::to_vec(self).unwrap_or_default())
     }
 
@@ -602,10 +642,8 @@ mod tests {
         Status::Closed,
     ];
 
-    /// ATM-681: each group of statuses, over every status
     #[test]
     fn the_groups_of_statuses_decided_waiting_on_reviewers_and_in_play() {
-        // (status, ended, a decision, waits on its reviewers, in play)
         let groups: Vec<(&str, bool, bool, bool, bool)> = ALL
             .iter()
             .map(|s| {
@@ -645,7 +683,6 @@ mod tests {
                 ("closed", true),
             ]
         );
-        // The name is the one serde writes and reads
         for status in ALL {
             let written = serde_json::to_value(status).unwrap();
             assert_eq!(written, status.name());
@@ -654,7 +691,6 @@ mod tests {
         assert_eq!(ALL, Status::EVERY);
     }
 
-    /// ATM-613: a review an earlier atm wrote as `open` reads as waiting, and is written as `waiting`
     #[test]
     fn open_as_an_earlier_atm_wrote_it_reads_as_waiting() {
         let read: Status = serde_json::from_value(serde_json::json!("open")).unwrap();
@@ -662,7 +698,6 @@ mod tests {
         assert_eq!(serde_json::to_value(read).unwrap(), "waiting");
     }
 
-    /// ATM-613: `open` in a filter is every review not decided yet; another name, its own status
     #[test]
     fn open_in_a_filter_is_every_status_not_decided_and_another_name_its_own() {
         assert_eq!(
@@ -717,8 +752,6 @@ mod tests {
         );
     }
 
-    /// Where a round ends in commits: a range's or own commits' head, a commit round's commit; a working copy or files
-    /// none
     #[test]
     fn a_round_ends_at_its_head_or_its_commit_or_at_no_commit() {
         let kinds = [
@@ -740,9 +773,10 @@ mod tests {
         ];
         let ends: Vec<Option<&str>> = kinds.iter().map(RoundKind::end_commit).collect();
         assert_eq!(ends, [Some("b"), Some("c"), Some("d"), None, None]);
+        let points: Vec<Option<&str>> = kinds.iter().map(RoundKind::history_point).collect();
+        assert_eq!(points, [Some("b"), Some("c"), Some("d"), Some("a"), None]);
     }
 
-    /// ATM-659: a round's commits reach git, and `rounds/N.json` is anyone's to write: full object IDs only
     #[test]
     fn a_rounds_commits_are_full_object_ids_or_it_is_refused() {
         let sha = "0123456789abcdef0123456789abcdef01234567";
@@ -793,7 +827,6 @@ mod tests {
                 "head \"HEAD\"",
             ),
             (
-                // ATM-786: each of a round's own commits reaches git too
                 RoundKind::Commits {
                     base: sha.into(),
                     head: sha.into(),
@@ -886,7 +919,6 @@ mod tests {
         }
     }
 
-    /// Two chains: c1 (open) with c2, and under c2 c3; c4 (resolved); then c5 (open) in the second.
     fn review() -> Review {
         let chain = |id: &str, comments| Chain {
             id: ChainId(id.into()),
@@ -971,7 +1003,6 @@ mod tests {
         assert_eq!(ids(review().open_comments()), ["c1", "c5"]);
     }
 
-    /// ATM-1147: the chain a comment is in, at any depth
     #[test]
     fn a_comments_chain_is_found_at_any_depth() {
         let review = review();
@@ -987,7 +1018,6 @@ mod tests {
         }
     }
 
-    /// ATM-1147: FNV-1a's published values, so a version is the same in every build and process
     #[test]
     fn a_version_is_fnv_1a_of_the_bytes_written_as_16_hex_digits() {
         for (bytes, written) in [
@@ -1003,7 +1033,6 @@ mod tests {
                 serde_json::json!(written)
             );
         }
-        // Leading zeros are written
         assert_eq!(ReviewVersion(0xab).to_string(), "00000000000000ab");
         for bad in [
             "",
@@ -1016,7 +1045,6 @@ mod tests {
         }
     }
 
-    /// ATM-1147: a review's version is the same for the same review and moves with any part of it
     #[test]
     fn a_reviews_version_moves_with_any_change_to_it() {
         let first = review();

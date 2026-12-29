@@ -2,10 +2,6 @@ import { getContext, setContext } from 'svelte';
 import type { TaskLinks } from '../compmd';
 import type { DocumentRef } from '../documents';
 
-// What a link does in a review's texts: its summary and every comment, in whatever part of the page draws them (the
-// Overview, the Comments tab, a chain in a diff). The review's page decides and gives it to them through the
-// component tree: a link to one of the project's documents (ATM-586), and a task's key (ATM-593).
-
 const KEY = Symbol('review-document-links');
 const TASKS = Symbol('review-task-links');
 

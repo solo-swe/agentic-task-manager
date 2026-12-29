@@ -1,19 +1,14 @@
-//! A sprint of the project (`meta.sprints`, docs/sprints-and-releases-design.md): a named batch of the work agents do
-//! next. A [`Sprint`] is one the project's vocabulary checked, so its name is a sprint's, its state one of the three,
-//! its due date a date and its goal, release, start and end texts; read leniently ([`crate::json_record`]), it is
-//! written back as the task file had it (its `Serialize`). What atm serves of it, its state said, is atm-lib's view.
-
 use serde::{Deserialize, Serialize};
 
-use crate::Instant;
 use crate::date::Date;
 use crate::ids::{ReleaseId, SprintId};
-use crate::json_record::{
-    Layout, json_record, lenient, lenient_elements, lenient_object, set_field,
-};
+use crate::json_record::{changed, lenient, lenient_elements, lenient_object};
+use crate::manual_order::{ManualOrder, ManuallyOrdered};
+use crate::record_version::VersionSlot;
+use crate::{Instant, RecordVersion};
 
 /// Where a sprint stands: one is active at most.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum SprintState {
     /// Not started yet.
@@ -43,26 +38,25 @@ impl SprintState {
 /// unfinished and where to (`backlog` for none; absent when none were carried), and those added after it started.
 /// Stored on the sprint as `report`, its fields in this order; a report an older atm stored may have fewer, and is
 /// written back so.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct SprintReport {
     #[serde(default, deserialize_with = "lenient_elements")]
+    #[specta(type = Vec<String>)]
     pub done: Vec<String>,
     #[serde(default, deserialize_with = "lenient_elements")]
+    #[specta(type = Vec<String>)]
     pub carried: Vec<String>,
     #[serde(default, deserialize_with = "lenient_elements")]
+    #[specta(type = Vec<String>)]
     pub added: Vec<String>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     pub to: Option<String>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-json_record!(SprintReport, Serialize);
 
 impl SprintReport {
     /// A report of the tasks `done`, `carried` (to `to`) and `added`.
@@ -78,15 +72,13 @@ impl SprintReport {
             carried,
             added,
             to,
-            layout: Layout::default(),
         }
     }
 }
 
 /// A sprint as the project's vocabulary checked it. One without a state is planned, and says so where it is served,
 /// not in the file.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct Sprint {
     id: SprintId,
     #[serde(
@@ -94,25 +86,28 @@ pub struct Sprint {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = SprintState)]
     state: Option<SprintState>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     goal: Option<String>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = ReleaseId)]
     release: Option<ReleaseId>,
-    /// The day it is due.
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Date)]
     due: Option<Date>,
     #[serde(
         rename = "start",
@@ -120,6 +115,7 @@ pub struct Sprint {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     started_at: Option<Instant>,
     #[serde(
         rename = "end",
@@ -127,29 +123,61 @@ pub struct Sprint {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     ended_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient_object",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = SprintReport)]
     report: Option<SprintReport>,
-    #[serde(skip)]
-    layout: Layout,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(type = ManualOrder)]
+    manual_order: Option<ManualOrder>,
+    #[serde(rename = "read_version", default, skip_serializing)]
+    #[specta(skip)]
+    version: VersionSlot,
 }
 
-// Read from an object whose `id` is a sprint's name; the vocabulary checks what else it refused
-json_record!(Sprint, Serialize);
+crate::record_fields::record_fields!(
+    Sprint, SprintField {
+        Id => id,
+        State => state,
+        Goal => goal,
+        Release => release,
+        Due => due,
+        StartedAt => started_at,
+        EndedAt => ended_at,
+        Report => report,
+        ManualOrder => manual_order,
+    }
+    stamps []
+);
+
+impl ManuallyOrdered for Sprint {
+    fn manual_order(&self) -> Option<ManualOrder> {
+        self.manual_order
+    }
+}
 
 impl Sprint {
-    /// Whether its entry in the task file says its state (as read, or as the file had it when it couldn't be read):
-    /// one that doesn't is planned, and what atm serves of it says so.
+    /// The version its store gave when it was read, which a write of it names; none when it wasn't read from a store
+    /// that keeps versions.
+    #[must_use]
+    pub fn version(&self) -> Option<&RecordVersion> {
+        self.version.get()
+    }
+
+    /// Whether its entry in the task file says its state: one that doesn't (or says one atm can't read) is planned,
+    /// and what atm serves of it says so.
     #[must_use]
     pub fn stores_state(&self) -> bool {
-        self.layout.writes(
-            Self::serialize(self, serde_json::value::Serializer),
-            "state",
-        )
+        self.state.is_some()
     }
 
     /// A new sprint called `name`, planned. Whether the name may be used is the sprints' rules' to check, and the
@@ -165,24 +193,30 @@ impl Sprint {
             started_at: None,
             ended_at: None,
             report: None,
-            layout: Layout::default(),
+            manual_order: None,
+            version: VersionSlot::default(),
         }
+    }
+
+    /// It goes at `order` among the sprints put in order by hand.
+    pub fn set_manual_order(&mut self, order: ManualOrder) {
+        self.manual_order = Some(order);
     }
 
     /// What it is for is `goal` now (none: it has none). Whether that changed it.
     pub fn set_goal(&mut self, goal: Option<String>) -> bool {
-        set_field(&mut self.goal, &mut self.layout, "goal", goal)
+        changed(&mut self.goal, goal)
     }
 
     /// It delivers to `release` now (none: to no release). Whether that changed it. Whether the project has the
     /// release is the sprints' rules' to check first.
     pub fn set_release(&mut self, release: Option<ReleaseId>) -> bool {
-        set_field(&mut self.release, &mut self.layout, "release", release)
+        changed(&mut self.release, release)
     }
 
     /// It is due on `due` now (none: it has no due date). Whether that changed it.
     pub fn set_due(&mut self, due: Option<Date>) -> bool {
-        set_field(&mut self.due, &mut self.layout, "due", due)
+        changed(&mut self.due, due)
     }
 
     /// It is called `name` from now on (the tasks that name it follow in the same change).

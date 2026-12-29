@@ -1,9 +1,4 @@
 <script lang="ts">
-  // The atm app's title bar (T-513, docs/app-desktop-ui-design.md §2): one row, drawn by the page, the same on every
-  // desktop. Room for macOS's window buttons, or the page's menus, and its own buttons on Linux; the tab's title (the
-  // tabs are the sidebar's, ATM-961: the one layout) and the tab's own bar (ATM-830); the ⋯ settings. Dragging the bar
-  // moves the window, a double click maximizes it. On Windows the system's title bar is above it (ATM-1026), with the
-  // buttons and the dragging: the bar keeps the menus and the rest. The browser keeps its own title bar.
   import { onMount, type Snippet } from 'svelte';
   import { reviewOf, workspaceOf } from '../address';
   import { reviewWindow } from '../reviews/window.svelte';
@@ -33,26 +28,19 @@
   interface Props {
     title: string;
     end?: Snippet;
-    /** Tab-focused (ATM-830): the tab's bar, here rather than a row of its own under the bar: its search and Filters… */
     lead?: Snippet;
-    /** …its summary (a project's counts and what needs you)… */
     summary?: Snippet;
-    /** …and its pills (Progress and Activity) */
     trail?: Snippet;
   }
   let { title, end, lead, summary, trail }: Props = $props();
 
-  // The sidebar beside the bar, open
   const sidebarOpen = $derived(dashboard.sidebarOpen);
 
-  // Until the app says, neither the platform's buttons nor the page's: nothing drawn twice
   let shell = $state<AppShell | null>(null);
   onMount(() => {
     void appShell().then((s) => (shell = s));
   });
 
-  // What needs you in the window's workspace, of what Settings counts, while it shows the count on the title bar
-  // (ATM-1094): beside the tab's title, and in front of the window's title, as a browser's tab shows one
   const waiting = $derived(dashboard.needsYouTitle ? chosenTotal(dashboard.projects, dashboard.needsYouChoice) : 0);
 
   $effect(() => {
@@ -61,8 +49,6 @@
     void setWindowTitle(counted);
   });
 
-  /** How a tab of workspace `workspace` names a project: its key, else its name as its page titles it (kept once shown,
-   * T-525) */
   function naming(workspace: string, id: string): ProjectNaming | undefined {
     const listed = dashboard.projectIn(workspace, id);
     if (!listed) return undefined;
@@ -70,13 +56,9 @@
     return { key: listed.summary?.key, name: shown ?? listed.name, machine: remoteHome(id)?.machineName };
   }
 
-  /** A tab's title and icon, by its own address (ATM-754, docs/sidebar-overhaul-design.md §3: `ATM - Tasks`, `All -
-   * Code Reviews`, `ATM - CR-134`) */
   const titleOf = (tab: AppTab) =>
     tabTitle(tab.address, (id) => naming(workspaceOf(tab.address), id), firstProjectTab(customization.value));
-  /** The tab shown's title and icon */
   const shown = $derived(appTabs.current ? titleOf(appTabs.current) : null);
-  /** A review's tab says the review's title on hover (its label names it by its reference) */
   function hoverOf(tab: AppTab): string | undefined {
     const review = reviewOf(tab.address).review;
     return review ? reviewWindow.names[`${tabProject(tab.address)}:${review}`] : undefined;

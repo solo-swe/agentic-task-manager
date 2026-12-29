@@ -1,8 +1,3 @@
-// Links to a task's commit and pull request, built from the project's repository address (meta.repository, set by
-// atm init from origin or with `atm repository set`), never stored per task. GitHub, GitLab, Bitbucket and Gitea
-// (Codeberg, Forgejo) are recognized by their host name; a self-hosted server whose name doesn't say gets its kind from
-// meta.repository_type. Other hosts show plain text, and without an address a click explains how to set one.
-
 import { safeUrl } from './url';
 
 type RepoMeta = { repository?: unknown; repository_type?: unknown } | undefined;
@@ -22,7 +17,6 @@ export function repositoryOf(meta: RepoMeta): string | null {
 export type HostKind = 'github' | 'gitlab' | 'bitbucket' | 'gitea';
 const KINDS: HostKind[] = ['github', 'gitlab', 'bitbucket', 'gitea'];
 
-/** Commit, pull (merge) request and file paths, after the repository's address */
 const PATHS: Record<HostKind, { commit: string; pull: string; file: string }> = {
   github: { commit: 'commit', pull: 'pull', file: 'blob' },
   gitlab: { commit: '-/commit', pull: '-/merge_requests', file: '-/blob' },
@@ -38,7 +32,6 @@ export const HOST_NAMES: Record<HostKind, string> = {
   gitea: 'Gitea',
 };
 
-/** A line or a range of lines, as each host's file view marks them */
 function linesFragment(kind: HostKind, lines?: [number, number]): string {
   if (!lines) return '';
   const [start, end] = lines;
@@ -47,7 +40,6 @@ function linesFragment(kind: HostKind, lines?: [number, number]): string {
   return start === end ? `#L${start}` : `#L${start}-L${end}`;
 }
 
-/** The host's kind from its name: the public services, and servers named after the software (gitlab.acme.com) */
 function kindOfHost(host: string): HostKind | null {
   if (host === 'github.com' || host === 'www.github.com' || /^github\./.test(host)) return 'github';
   if (host === 'gitlab.com' || /^gitlab\./.test(host)) return 'gitlab';
@@ -76,7 +68,6 @@ export function repoLinks(
   const segments = url.pathname.split('/').filter(Boolean);
   const hinted = typeof type === 'string' ? KINDS.find((k) => k === type.toLowerCase()) : undefined;
   const kind = hinted ?? kindOfHost(url.hostname.toLowerCase());
-  // A repository is an owner and a name; GitLab nests groups, so it may have more
   if (!kind || segments.length < 2 || (kind !== 'gitlab' && segments.length !== 2)) return null;
   const paths = PATHS[kind];
   return {

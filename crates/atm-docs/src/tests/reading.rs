@@ -1,6 +1,3 @@
-//! The viewer's rules for reading a file (ATM-918), on a fake repository: which files it reads, from the working copy
-//! and at a revision, and what it says of each. The same reads through git are `integration_tests`.
-
 use serde_json::json;
 
 use crate::served::{document_stamp, read_document, read_document_at, read_image, read_image_at};
@@ -101,7 +98,6 @@ fn an_image_is_served_only_when_it_is_one_and_its_bytes_say_so() {
             .to_string(),
         "fake.png: isn't the image its name says"
     );
-    // Shown in the viewer as what it is
     assert_eq!(
         read_document(Some(&vcs.handle()), "fake.png").unwrap()["kind"],
         json!("binary")
@@ -150,7 +146,6 @@ fn a_revision_the_project_hasnt_is_looked_for_in_the_submodule_the_file_is_in() 
         (read["document"].clone(), read["path"].clone()),
         (json!("# In lib\n"), json!("lib/a.md"))
     );
-    // Neither the project's nor the submodule's
     let nowhere = id("nowhere");
     for (revision, path, expected) in [
         (&sha, "a.md", format!("{sha}: no such commit")),
@@ -193,7 +188,6 @@ fn a_file_at_a_revision_passes_the_working_copys_checks() {
     );
     assert_eq!(read("a.txt"), "a.txt: larger than 1 MB");
     assert_eq!(read("big.png"), "big.png: larger than 5 MB");
-    // A revision is a commit's name, never an option
     let invalid = read_document_at(Some(&vcs.handle()), "--output=x", "a.md").unwrap_err();
     assert!(matches!(invalid, Error::Invalid(_)), "{invalid}");
     assert_eq!(

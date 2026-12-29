@@ -1,34 +1,19 @@
-//! A review's page, and a live review's working copy against its baseline, shown as a round it never stores
-//! (ATM-1123).
-
 use std::collections::BTreeMap;
 
-use atm_common::FolderStamp;
+use atm_common::Revision;
 use atm_common::review::{ChainId, CommentId, ReviewVersion};
+use atm_review::code_review::{
+    CodeReview, CommentState, CommitId, LiveReview, Markdown, ReviewData, ReviewIdentity,
+    ReviewModel, ReviewTitle,
+};
 use serde::Serialize;
 
 use super::{
-    Actor, Anchor, Draft, Error, Patch, Project, Result, ReviewFilter, ReviewHeader, ReviewId,
-    ReviewRef, ReviewStore, ReviewView, Round, RoundDiffs, ShownChain, ShownComment, ShownDraft,
-    drafts_of, me, needs, reviews, reviews_stamp, rounds, shown_with,
+    Actor, Anchor, Draft, Error, FIRST_PATCH_BYTES, PageRounds, Project, Result, ReviewHeader,
+    ReviewId, ReviewRef, ReviewStore, ReviewView, Round, ShownChain, ShownComment, ShownDraft,
+    ViewFile, ViewKey, drafts_of, keep_first_patches, me, needs, placed_with, reviews,
+    reviews_stamp, rounds, shown_with, view, view_of,
 };
-
-/// A store's rounds, and a live review's working copy now as the round after them, not stored (ATM-1123)
-pub(super) struct RoundSequence<'a> {
-    store: &'a dyn ReviewStore,
-    number: u32,
-    patch: Patch,
-}
-
-impl RoundDiffs for RoundSequence<'_> {
-    fn diff_of(&self, id: &ReviewId, round: u32) -> Result<Patch> {
-        if round == self.number {
-            Ok(self.patch.clone())
-        } else {
-            self.store.round_diff(id, round)
-        }
-    }
-}
 
 /// What a live review's page of its working copy now is made from, cheap to read (ATM-607): the same while the page
 /// would be, so a browser's poll gets a 304 from it without a diff being made.
@@ -38,7 +23,7 @@ pub struct LivePageStamp {
     pub review: String,
     /// The round the page compares with, none for the round before
     pub against: Option<u32>,
-    pub reviews: Option<FolderStamp>,
+    pub reviews: Option<Revision>,
     /// The working copy's state: `git status`, the changed files' sizes and times
     pub working_copy: String,
     /// Who asks: what they may do and edit is on the page
@@ -61,16 +46,16 @@ pub fn live_page_stamp(
     if round.is_some() {
         return Ok(None);
     }
-    let review = reviews::store(project)?.get_review(reference)?;
-    if !reviews::is_live_review(&review) {
+    let model = reviews::store(project)?.review(reference)?;
+    if !reviews::is_live_review(&model) {
         return Ok(None);
     }
     let Some(working_copy) = reviews::vcs(project)?.working_state() else {
         return Ok(None);
     };
     Ok(Some(LivePageStamp {
-        drafts: drafts_of(project, &review),
-        review: review.header.id.0,
+        drafts: drafts_of(project, reference),
+        review: model.identity().id.0.clone(),
         against,
         reviews: reviews_stamp(project),
         working_copy,
@@ -79,17 +64,21 @@ pub fn live_page_stamp(
 }
 
 /// Whether the reader may take an action, and why not (ATM-633).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ActionPermission {
     pub ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = String)]
     pub why: Option<String>,
 }
 
 /// A review's page for one view, served in this order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ReviewPage {
     pub review: ReviewHeader,
+    /// The review's version this page shows (ATM-1358): what the page waits on a change from; none for an unsaved
+    /// live view, which isn't stored.
+    pub version: Option<ReviewVersion>,
     pub summary: String,
     /// The branch it was found on.
     pub branch: Option<atm_common::BranchName>,
@@ -111,7 +100,7 @@ pub struct ReviewPage {
 }
 
 /// How a decision made on a review page reaches the project's other clones (ATM-1159, design §2.5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum DecisionDelivery {
     /// Where everyone reads it: no clone of a shared branch waits on it.
@@ -137,11 +126,6 @@ impl DecisionDelivery {
     }
 }
 
-/// What `me` may do on the review, by action, with `drafts`, the reader's own: those sent with a decision count as
-/// open, as `submit_decision` counts them (ATM-1135).
-///
-/// # Errors
-/// No such review, or the task file can't be read.
 fn permissions(
     project: &Project,
     reference: &ReviewRef,
@@ -168,7 +152,7 @@ fn permissions(
 /// A chain's comments as a page shows them, without its place in a view: a page applying a change keeps the place it
 /// has (a reply, a resolve or an edit never moves a chain); a new one made on the round shown it places at its lines,
 /// as [`rounds::place`] does; any other, it reads the page for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ChainComments {
     pub id: ChainId,
     pub anchor: Anchor,
@@ -178,7 +162,7 @@ pub struct ChainComments {
 /// What a change to a review leaves a page showing it to apply (ATM-982), so it shows the change without reading the
 /// review again: the review's header (its status, its time), the chain the change was in, and what the reader may do
 /// now (resolving the last open comment lets them approve).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ReviewChange {
     pub review: ReviewHeader,
     /// The review's version after the change (ATM-1147), the same one its page is read at.
@@ -187,6 +171,14 @@ pub struct ReviewChange {
     pub chain: Option<ChainComments>,
     pub needs_you: bool,
     pub can: BTreeMap<&'static str, ActionPermission>,
+}
+
+/// A review's version now (ATM-1358): what `…/reviews/<CR>/changes` answers once the review is at another version
+/// than its page shows, so the page reads it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct ReviewVersionAnswer {
+    pub review: ReviewRef,
+    pub version: ReviewVersion,
 }
 
 /// The review `reference` as a change to it, in the chain holding `comment` (a top-level comment or a reply), left it.
@@ -198,7 +190,8 @@ pub fn review_change(
     reference: &ReviewRef,
     comment: Option<&CommentId>,
 ) -> Result<ReviewChange> {
-    let review = reviews::store(project)?.get_review(reference)?;
+    let model = reviews::store(project)?.review(reference)?;
+    let review = reviews::served(project, &model);
     let me = me(project);
     let chain = comment
         .map(|id| {
@@ -218,10 +211,10 @@ pub fn review_change(
                 })
         })
         .transpose()?;
-    let drafts = drafts_of(project, &review);
+    let drafts = drafts_of(project, reference);
     permissions(project, &review.header.reference, &me, &drafts).map(|can| ReviewChange {
-        needs_you: needs(&review.header, &me),
-        version: review.version(),
+        needs_you: needs(model.data(), &me),
+        version: model.version(),
         review: review.header,
         chain,
         can,
@@ -229,7 +222,7 @@ pub fn review_change(
 }
 
 /// Where a chain stands in its review's latest round (ATM-1130), as `atm review comments` lists it.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
 pub struct ChainStanding {
     pub chain: atm_common::review::ChainId,
     pub round: u32,
@@ -243,41 +236,37 @@ pub struct ChainStanding {
 /// # Errors
 /// No such review, or one with no rounds; the project isn't in git.
 pub fn chain_standings(project: &Project, reference: &ReviewRef) -> Result<Vec<ChainStanding>> {
-    let store = reviews::store(project)?;
-    let review = store.get_review(reference)?;
-    let latest = review
-        .rounds
+    let model = reviews::store(project)?.review(reference)?;
+    let no_rounds = || Error::NotFound(format!("{} has no rounds", model.identity().reference));
+    let ReviewModel::Code(code) = &model else {
+        return Err(no_rounds());
+    };
+    let latest = code
+        .rounds()
         .last()
-        .map(|r| r.number)
-        .ok_or_else(|| Error::NotFound(format!("{} has no rounds", review.header.reference)))?;
+        .map(|r| r.content.number.get())
+        .ok_or_else(no_rounds)?;
     let vcs = reviews::vcs(project)?;
-    let diffs = rounds::RoundTrees::new(&store);
-    Ok(review
-        .chains
+    let trees = PageRounds::stored(code);
+    Ok(code
+        .chains()
         .iter()
+        .filter(|chain| chain.first.content.state == CommentState::Published)
         .map(|chain| ChainStanding {
             chain: chain.id.clone(),
             round: latest,
-            placement: super::view::placement(&vcs, &diffs, &review, &chain.anchor, (latest, None)),
+            placement: super::view::placement(&vcs, &trees, &chain.place, (latest, None)),
         })
         .collect())
 }
 
-/// A live review's working copy now (ADR-018 §4.7, ATM-1123): the working tree against its baseline, the one view it
-/// has, shown as its round 1 and never stored.
-///
-/// # Errors
-/// It has no baseline, the baseline is gone from this clone, or git fails.
-fn working_copy(
+fn with_working_copy(
     project: &Project,
     vcs: &atm_vcs::Vcs,
-    review: &atm_common::review::Review,
-) -> Result<atm_review::NewRound> {
-    let baseline =
-        review.header.baseline.as_ref().ok_or_else(|| {
-            Error::NotFound(format!("{} has no baseline", review.header.reference))
-        })?;
-    rounds::from_working(vcs, baseline.as_str(), &project.review_actor())
+    live: &LiveReview,
+) -> Result<CodeReview> {
+    let working = rounds::from_working(vcs, &live.baseline.to_string(), &project.review_actor())?;
+    Ok(rounds::with_working_copy(live, working, project.now()))
 }
 
 /// What an unsaved live view is served at (ATM-628): `reviews/live`, never a review's reference (those are `CR-N`).
@@ -286,35 +275,27 @@ pub const UNSAVED_LIVE: &str = "live";
 /// The title a live review is saved with by its first comment (ATM-628).
 pub const LIVE_TITLE: &str = "Live review";
 
-/// An unsaved live view as a review (ATM-628): the working copy against `base` (else `HEAD`), the reader its reviewer,
-/// no comments, nothing stored. What its page shows, and what its first comment is checked on before it is saved.
-///
-/// # Errors
-/// The project isn't in git, or `base` isn't a commit here.
-pub(crate) fn unsaved_live_review(
-    project: &Project,
-    base: Option<&str>,
-) -> Result<atm_common::review::Review> {
+fn unsaved_live_review(project: &Project, base: Option<&str>) -> Result<LiveReview> {
     let baseline = rounds::baseline(&reviews::vcs(project)?, base.unwrap_or("HEAD"))?;
     let now = project.now();
-    Ok(atm_common::review::Review {
-        header: ReviewHeader {
+    Ok(LiveReview {
+        identity: ReviewIdentity {
             id: ReviewId(UNSAVED_LIVE.into()),
-            reference: ReviewRef(UNSAVED_LIVE.into()),
             number: 0,
-            title: LIVE_TITLE.into(),
+            reference: ReviewRef(UNSAVED_LIVE.into()),
+        },
+        data: ReviewData {
+            title: ReviewTitle::new(LIVE_TITLE),
+            summary: Markdown::new(""),
             status: atm_common::review::Status::Live,
-            tasks: Vec::new(),
             author: None,
             worker: None,
             reviewers: vec![me(project)],
-            baseline: Some(baseline),
             created: now,
             updated: now,
         },
-        summary: String::new(),
+        baseline: CommitId::new(baseline),
         chains: Vec::new(),
-        rounds: Vec::new(),
     })
 }
 
@@ -344,19 +325,12 @@ pub fn unsaved_live_stamp(project: &Project, base: Option<&str>) -> Result<Optio
 /// # Errors
 /// The project isn't in git, `base` isn't a commit here, or git fails.
 pub fn unsaved_live_page(project: &Project, base: Option<&str>) -> Result<ReviewPage> {
-    let mut review = unsaved_live_review(project, base)?;
+    let live = unsaved_live_review(project, base)?;
     let vcs = reviews::vcs(project)?;
-    let store = reviews::store(project)?;
     let me = me(project);
-    let new = working_copy(project, &vcs, &review)?;
-    let (unstored, patch) = rounds::unstored(1, new, project.now());
-    review.rounds.push(unstored);
-    let diffs = RoundSequence {
-        store: &*store,
-        number: 1,
-        patch,
-    };
-    let (mut view, chains, drafts) = shown_with(&vcs, &diffs, &review, (1, None), &[], &me)?;
+    let code = with_working_copy(project, &vcs, &live)?;
+    let trees = PageRounds::working_copy(&code);
+    let (mut view, chains, drafts) = shown_with(&vcs, &trees, (1, None), &[], &me)?;
     view.now = true;
     let not_saved = || ActionPermission {
         ok: false,
@@ -379,18 +353,79 @@ pub fn unsaved_live_page(project: &Project, base: Option<&str>) -> Result<Review
     .into_iter()
     .collect();
     Ok(ReviewPage {
+        version: None,
         needs_you: false,
         listener: None,
         delivery: DecisionDelivery::of(project),
-        review: review.header,
-        summary: review.summary,
-        branch: project.store().branch(),
+        summary: live.data.summary.as_str().to_owned(),
+        review: reviews::served_header(&ReviewModel::Live(live)),
+        branch: project.here().branch,
         rounds: Vec::new(),
         chains,
         drafts,
         view,
         you: me,
         can,
+    })
+}
+
+/// Files of a review's view with their patches: those a page's first answer left without one, asked as they near the
+/// view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct ReviewFiles {
+    pub files: Vec<ViewFile>,
+}
+
+/// How many paths one ask for a review's files may name.
+pub const MAX_ASKED_FILES: usize = 200;
+
+/// The files at `paths` (a renamed file by its path and its old one) of the review's view (`round`, the latest when
+/// none; `against`, an earlier round), each with its patch and its review's lines.
+///
+/// # Errors
+/// No paths or more than [`MAX_ASKED_FILES`]; as [`review_page`].
+pub fn review_files(
+    project: &Project,
+    reference: &ReviewRef,
+    (round, against): (Option<u32>, Option<u32>),
+    paths: &[String],
+) -> Result<ReviewFiles> {
+    if paths.is_empty() || paths.len() > MAX_ASKED_FILES {
+        return Err(Error::Invalid(format!(
+            "name between 1 and {MAX_ASKED_FILES} files"
+        )));
+    }
+    let model = reviews::store(project)?.review(reference)?;
+    let vcs = reviews::vcs(project)?;
+    let working;
+    let (trees, shown) = match &model {
+        ReviewModel::Live(live) => {
+            working = with_working_copy(project, &vcs, live)?;
+            (PageRounds::working_copy(&working), 1)
+        }
+        ReviewModel::Code(code) => {
+            let latest = code.rounds().last().map(|r| r.content.number.get());
+            let latest = latest.ok_or_else(|| {
+                Error::NotFound(format!("{} has no rounds", model.identity().reference))
+            })?;
+            (PageRounds::stored(code), round.unwrap_or(latest))
+        }
+    };
+    let mut view = view_of(&vcs, &trees, (shown, against), paths)?;
+    if matches!(model, ReviewModel::Code(_))
+        && let Some(lines) =
+            super::review_lines(project, &vcs, trees.review(), (view.round, against))
+    {
+        for file in &mut view.files {
+            file.review_lines = lines.get(&file.path).cloned();
+        }
+    }
+    Ok(ReviewFiles {
+        files: view
+            .files
+            .into_iter()
+            .filter(|f| paths.contains(&f.path))
+            .collect(),
     })
 }
 
@@ -407,79 +442,78 @@ pub fn review_page(
 ) -> Result<ReviewPage> {
     let reading = atm_common::timings::phase("review page: read the review");
     let store = reviews::store(project)?;
-    let mut review = store.get_review(reference)?;
+    let model = store.review(reference)?;
     drop(reading);
-    let stored = review.rounds.clone();
     let vcs = reviews::vcs(project)?;
-    let now = reviews::is_live_review(&review);
-    let working = if now {
-        Some(working_copy(project, &vcs, &review)?)
-    } else {
-        None
-    };
-    let latest = match review.rounds.last() {
-        Some(last) => last.number,
-        None if now => 0,
-        None => {
-            return Err(Error::NotFound(format!(
-                "{} has no rounds",
-                review.header.reference
-            )));
-        }
-    };
-    let drafts = drafts_of(project, &review);
+    let drafts = drafts_of(project, reference);
     let me = me(project);
     let showing = atm_common::timings::phase("review page: the round shown");
-    let marked = working.is_none();
-    let (mut view, chains, shown_drafts) = match working {
-        Some(new) => {
-            let number = latest + 1;
-            let (unstored, patch) = rounds::unstored(number, new, project.now());
-            review.rounds.push(unstored);
-            let diffs = RoundSequence {
-                store: &*store,
-                number,
-                patch,
-            };
-            shown_with(&vcs, &diffs, &review, (number, against), &drafts, &me)?
+    let working;
+    let (trees, shown) = match &model {
+        ReviewModel::Live(live) => {
+            working = with_working_copy(project, &vcs, live)?;
+            (PageRounds::working_copy(&working), 1)
         }
-        None => shown_with(
-            &vcs,
-            &store,
-            &review,
-            (round.unwrap_or(latest), against),
-            &drafts,
-            &me,
-        )?,
+        ReviewModel::Code(code) => {
+            let latest = code.rounds().last().map(|r| r.content.number.get());
+            let latest = latest.ok_or_else(|| {
+                Error::NotFound(format!("{} has no rounds", model.identity().reference))
+            })?;
+            (PageRounds::stored(code), round.unwrap_or(latest))
+        }
     };
+    let now = matches!(model, ReviewModel::Live(_));
+    let viewing = atm_common::timings::phase("review page: the round's diff");
+    let made = match &model {
+        ReviewModel::Code(code) => project.runtime().review_views().view(
+            ViewKey {
+                folder: project.root().map(std::path::Path::to_path_buf),
+                review: model.identity().id.0.clone(),
+                rounds: code.rounds().len(),
+                shown,
+                against,
+            },
+            || view(&vcs, &trees, shown, against),
+        )?,
+        ReviewModel::Live(_) => view(&vcs, &trees, shown, against)?,
+    };
+    drop(viewing);
+    let (lines, placed) = std::thread::scope(|scope| {
+        let placing = scope.spawn(|| placed_with(&vcs, &trees, made, &drafts, &me));
+        let owning = atm_common::timings::phase("review page: whose each line is");
+        let lines = if now {
+            None
+        } else {
+            super::review_lines(project, &vcs, trees.review(), (shown, against))
+        };
+        drop(owning);
+        (lines, placing.join())
+    });
+    let (mut view, chains, shown_drafts) =
+        placed.map_err(|_| Error::failed("placing the review's comments panicked"))?;
     view.now = now;
     drop(showing);
-    // Each file's lines the review's tasks wrote (ATM-1129); a working copy has no commits to blame
-    let owning = atm_common::timings::phase("review page: whose each line is");
-    if marked
-        && let Some(lines) = super::review_lines(project, &vcs, &review, (view.round, against))
-    {
+    if let Some(lines) = lines {
         for file in &mut view.files {
             file.review_lines = lines.get(&file.path).cloned();
         }
     }
-    drop(owning);
+    keep_first_patches(&mut view, FIRST_PATCH_BYTES);
+    let served = reviews::served(project, &model);
     let branching = atm_common::timings::phase("review page: its branch");
-    let branch = reviews::list_naming(project, &ReviewFilter::default())
-        .ok()
-        .and_then(|all| all.into_iter().find(|f| f.header.id == review.header.id))
-        .and_then(|f| f.branch);
+    let branch = store.branch_of(&model.identity().id).ok().flatten();
     drop(branching);
     let _permitting = atm_common::timings::phase("review page: what the reader may do");
-    let can = permissions(project, &review.header.reference, &me, &drafts)?;
+    let can = permissions(project, &served.header.reference, &me, &drafts)?;
     Ok(ReviewPage {
-        needs_you: needs(&review.header, &me),
-        listener: crate::review_listen::open_listener(project, &review.header),
+        version: Some(model.version()),
+        needs_you: needs(model.data(), &me),
+        listener: crate::review_listen::open_listener(project, model.data()),
         delivery: DecisionDelivery::of(project),
-        review: review.header,
-        summary: review.summary,
+        review: served.header,
+        summary: served.summary,
         branch,
-        rounds: stored,
+        rounds: served.rounds,
         chains,
         drafts: shown_drafts,
         view,

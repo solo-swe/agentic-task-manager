@@ -1,15 +1,12 @@
-//! The `memory` scheme (ADR-013 §5): the projects a test built from memory stores, by name, each one project however
-//! many workspaces list it and however often it is opened: its task data shared ([`SharedMemoryStore`]), its reviews
-//! and version control the same ones.
-
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use atm_common::project_config::STORE_KEY;
 use atm_common::{Error, ProjectAddress, ProjectConfig, Result};
-use atm_db::{MemoryStore, SharedMemoryStore};
+use atm_db::{MemoryLocalRecord, MemoryStore, SharedMemoryStore};
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
+use serde_json::{Map, Value};
 
 use super::ProjectScheme;
 use crate::Project;
@@ -18,26 +15,36 @@ use crate::project::{ProjectParts, ProjectRuntime};
 /// The scheme of a project in memory: `memory:<name>`.
 pub const MEMORY_SCHEME: &str = "memory";
 
-/// A project in memory: its task data, its reviews, and the version control it was given, if any.
+/// A project in memory: its task data, its local record, its reviews, and the version control it was given, if any.
 #[derive(Clone)]
 pub struct MemoryProject {
     tasks: SharedMemoryStore,
-    /// Its review store: the one it was given, else one of its own, made when it is first opened, stamped by the
-    /// clock of the runtime that opened it, and kept for every open after.
+    local: MemoryLocalRecord,
     reviews: Arc<OnceLock<Arc<Mutex<dyn ReviewStore + Send>>>>,
     vcs: Option<Vcs>,
 }
 
 impl MemoryProject {
-    /// A project holding `tasks`, its reviews in a review store in memory of its own (none yet), without version
-    /// control.
+    /// A project holding `tasks`, and the inbox they were given as its inbox collection's items
+    /// ([`MemoryStore::holding_inbox`]), its local record listing their working copies, its reviews in a review store in
+    /// memory of its own (none yet), without version control.
     #[must_use]
     pub fn new(tasks: MemoryStore) -> Self {
         Self {
-            tasks: SharedMemoryStore::new(tasks),
+            local: MemoryLocalRecord::default()
+                .with_copies(tasks.working_copies())
+                .at(tasks.here()),
+            tasks: SharedMemoryStore::new(tasks.holding_inbox()),
             reviews: Arc::new(OnceLock::new()),
             vcs: None,
         }
+    }
+
+    /// The same, its local record holding what a claims store's file holding `stored` would give.
+    #[must_use]
+    pub fn with_claims(mut self, stored: &Map<String, Value>) -> Self {
+        self.local = self.local.with_claims(stored);
+        self
     }
 
     /// The same, keeping its reviews in `reviews`.
@@ -60,6 +67,8 @@ impl MemoryProject {
     pub fn open(&self, runtime: Arc<dyn ProjectRuntime>, address: ProjectAddress) -> Project {
         let parts = ProjectParts {
             store: self.tasks.open(),
+            other: Some(atm_common::Collection::Inbox),
+            local: Arc::new(self.local.clone()),
             vcs: self.vcs.clone(),
             reviews: Arc::clone(self.reviews.get_or_init(|| {
                 Arc::new(Mutex::new(
@@ -90,13 +99,7 @@ impl ProjectScheme for MemoryScheme {
         MEMORY_SCHEME
     }
 
-    /// A memory project has no file to read tolerantly: it is opened the same either way.
-    fn open(
-        &self,
-        address: &ProjectAddress,
-        runtime: Arc<dyn ProjectRuntime>,
-        _tolerant: bool,
-    ) -> Result<Project> {
+    fn open(&self, address: &ProjectAddress, runtime: Arc<dyn ProjectRuntime>) -> Result<Project> {
         self.0
             .get(address.location())
             .filter(|_| address.scheme() == MEMORY_SCHEME)

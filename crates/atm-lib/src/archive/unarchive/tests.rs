@@ -1,6 +1,3 @@
-//! Tasks brought back from the archive: once each, in the order asked, the archive's count, those the next archive
-//! would move straight back, and the two mistakes told apart.
-
 use serde_json::json;
 
 use super::super::test_support::{
@@ -21,7 +18,6 @@ fn tasks_come_back_in_the_order_asked_and_the_old_finished_ones_are_named() {
     );
     let back = unarchive_tasks(&mut p, &task_ids(&["T-4", "T-1", "T-2"])).unwrap();
     assert_eq!(back.restored, ["T-4", "T-1", "T-2"]);
-    // T-1 is finished and old: the next archive takes it back. T-4 is recent, T-2 open
     assert_eq!(back.moves_back, ["T-1"]);
     assert_eq!(working_ids(&p), ids(&["T-3", "T-4", "T-1", "T-2"]));
     assert_eq!(archived_ids(&p), ids(&["T-5"]));
@@ -45,7 +41,7 @@ fn the_last_archived_copy_of_a_task_comes_back_and_the_others_go() {
     );
     unarchive_tasks(&mut p, &task_ids(&["T-1"])).unwrap();
     assert_eq!(
-        p.store().get_task(&task_id("T-1")).unwrap().unwrap().name(),
+        p.data().task(&task_id("T-1")).unwrap().unwrap().name(),
         Some("last")
     );
     assert_eq!(archived_ids(&p), ids(&[]));

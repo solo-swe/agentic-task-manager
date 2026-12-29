@@ -15,7 +15,7 @@
   },
   {
     "name": "workflow set: writes meta.workflow; the defaults fill in the rest",
-    "setup": { "files": { ".agentic-task-manager/tasks.json": { "tasks": [] } } },
+    "setup": { "files": { ".agentic-task-manager/tasks.json": { "meta": { "id": "p1" }, "tasks": [] } } },
     "args": ["project", "workflow", "set", "pull-request", "--base", "main", "--json"],
     "expect": {
       "json": {
@@ -28,7 +28,7 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "tasks": [],
-          "meta": { "workflow": { "type": "pull-request", "base": "main" } }
+          "meta": { "id": "p1", "workflow": { "type": "pull-request", "base": "main" } }
         }
       }
     }
@@ -38,7 +38,7 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "workflow": { "type": "pull-request", "base": "dev", "trailers": "forbid" } },
+          "meta": { "id": "p1", "workflow": { "type": "pull-request", "base": "dev", "trailers": "forbid" } },
           "tasks": []
         }
       }
@@ -49,6 +49,7 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {
+            "id": "p1",
             "workflow": { "type": "direct", "base": "dev", "trailers": "forbid", "verify": false, "max_rounds": 5 }
           },
           "tasks": []
@@ -92,7 +93,7 @@
   },
   {
     "name": "workflow set --trailers require takes the lines; --trailers none leaves them to the agent",
-    "setup": { "files": { ".agentic-task-manager/tasks.json": { "tasks": [] } } },
+    "setup": { "files": { ".agentic-task-manager/tasks.json": { "meta": { "id": "p1" }, "tasks": [] } } },
     "args": [
       "project",
       "workflow",
@@ -110,6 +111,7 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {
+            "id": "p1",
             "workflow": {
               "type": "pull-request",
               "base": "main",

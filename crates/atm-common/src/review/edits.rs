@@ -1,12 +1,6 @@
-//! The changes a store makes to a review it holds, the same for every store: a store loads the review, applies one of
-//! these, and keeps the result its own way. Who may make them is atm-review's rules'.
-
-use super::{
-    Actor, Anchor, Chain, ChainId, Comment, CommentFilter, CommentId, NewRound, Review, Round,
-};
+use super::{Actor, Anchor, Chain, ChainId, Comment, CommentFilter, CommentId, Review};
 use crate::{Error, Instant, Result};
 
-/// The number in an ID like `c9` or `t4`.
 fn ordinal(id: &str) -> u32 {
     id.get(1..).and_then(|n| n.parse().ok()).unwrap_or(0)
 }
@@ -45,21 +39,6 @@ impl Review {
             .max()
             .unwrap_or(0);
         ChainId(format!("t{}", last + 1))
-    }
-
-    /// Add a round, numbered after the last; its number.
-    pub fn push_round(&mut self, round: &NewRound, at: Instant) -> u32 {
-        let number = self.rounds.last().map_or(1, |r| r.number + 1);
-        self.rounds.push(Round {
-            number,
-            kind: round.kind.clone(),
-            submodule: round.submodule.clone(),
-            files: round.files.clone(),
-            by: round.by.clone(),
-            at,
-            note: round.note.clone(),
-        });
-        number
     }
 
     /// Start a chain with a top-level comment, open; the comment's ID.
@@ -202,8 +181,8 @@ impl Review {
 mod tests {
     use super::ordinal;
     use crate::review::{
-        Actor, Anchor, ChainId, Comment, CommentFilter, CommentId, NewRound, Patch, Review,
-        ReviewHeader, ReviewId, ReviewRef, RoundKind, Status,
+        Actor, Anchor, ChainId, Comment, CommentFilter, CommentId, Review, ReviewHeader, ReviewId,
+        ReviewRef, Status,
     };
     use crate::{Error, Instant};
 
@@ -266,19 +245,15 @@ mod tests {
         let first = review.push_chain(Anchor::default(), "One.", &hakan(), AT);
         assert_eq!(first, id("c1"));
         assert_eq!(review.chains[0].id, ChainId("t1".into()));
-        // A reply's ID counts too, at any depth
         let reply = review.push_reply(&first, "Two.", &hakan(), AT).unwrap();
         let deeper = review.push_reply(&reply, "Three.", &hakan(), AT).unwrap();
         assert_eq!((reply, deeper), (id("c2"), id("c3")));
-        // IDs edited by hand: the next is past the highest, not past the count
         review.chains[0].id = ChainId("t9".into());
         review.chains[0].comments[0].replies[0].replies[0].id = id("c41");
         assert_eq!(review.next_comment_id(), id("c42"));
         assert_eq!(review.next_chain_id(), ChainId("t10".into()));
     }
 
-    /// ATM-1130: a chain anchored to its line's blame origin, named by its first comment; one not there, or with no
-    /// comment, refused
     #[test]
     fn a_chains_origin_is_set_and_one_not_there_is_refused() {
         let origin = super::super::BlameOrigin {
@@ -386,7 +361,6 @@ mod tests {
         review.push_chain(Anchor::default(), "Open.", &hakan(), AT);
         let done = review.push_chain(Anchor::default(), "Done.", &hakan(), AT);
         review.set_resolved(&done, true).unwrap();
-        // A chain with a resolved and an open top-level comment is open
         let still_open = Comment {
             id: id("c3"),
             ..review.chains[0].comments[0].clone()
@@ -418,28 +392,5 @@ mod tests {
             review.comment_owned(&id("c2")),
             Err(Error::NotFound(_))
         ));
-    }
-
-    #[test]
-    fn rounds_are_numbered_after_the_last_from_1() {
-        let mut review = empty();
-        let round = NewRound {
-            kind: RoundKind::Files,
-            submodule: None,
-            files: Vec::new(),
-            patch: Patch::default(),
-            by: hakan(),
-            note: None,
-        };
-        assert_eq!(review.push_round(&round, AT), 1);
-        assert_eq!(review.push_round(&round, AT), 2);
-        // After a round numbered by hand, the next is one past it
-        review.rounds[1].number = 5;
-        assert_eq!(review.push_round(&round, AT), 6);
-        let last = review.rounds.last().unwrap();
-        assert_eq!(
-            (&last.kind, &last.by, last.at),
-            (&RoundKind::Files, &hakan(), AT)
-        );
     }
 }

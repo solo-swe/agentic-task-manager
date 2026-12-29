@@ -1,8 +1,4 @@
 <script lang="ts">
-  // A project's Timeline, a tab of its own (docs/timeline-design.md §2–§3, ATM-817, ATM-827): its sprints, releases,
-  // tasks started and done, reviews and inbox over one time axis, newest at the right, a labeled line for now and the
-  // future dimmed. The frame (TimelineFrame) has the window, moving in time and atm's answer; these are the lanes.
-  // Each event is a button: its hover text says what, when and which, and a click opens it.
   import type { Snippet } from 'svelte';
   import { reviewPageOf } from '../address';
   import { loadTimeline } from '../api/timeline';
@@ -17,30 +13,19 @@
     sprintText,
     taskCountText,
     taskEventText,
-    type Bucket,
-    type Timeline,
-    type TimelineTaskCount,
-    type TimelineTaskEvent,
     type TimelineView,
   } from '../project-timeline';
-  import { withTask } from '../routes';
+  import type { Bucket, TaskCount, TaskEvent, Timeline } from '$generated/api';
   import { sprintBoardAddress } from '../sprint-param';
   import { dashboard } from '../state.svelte';
+  import { firstCreated } from '../tally';
   import { projectPage } from '../tabs';
   import type { Validators } from '../api/http';
   import TimelineFrame from './TimelineFrame.svelte';
 
   const DAY = 86_400_000;
 
-  /** The project's first task (All starts there) */
-  const earliest = $derived.by(() => {
-    let first = Infinity;
-    for (const t of dashboard.base) {
-      const at = Date.parse(t.created_at ?? '');
-      if (at < first) first = at;
-    }
-    return Number.isFinite(first) ? first : null;
-  });
+  const earliest = $derived(firstCreated(dashboard.tally, dashboard.includeArchived));
 
   async function read(from: string, to: string, bucket: Bucket | null, since?: Validators) {
     const result = await loadTimeline(dashboard.projectId!, from, to, bucket, undefined, since);
@@ -51,8 +36,6 @@
 
   const at = (iso: string) => Date.parse(iso);
 
-  /** Each lane's events, placed: once per answer (and per minute, for what runs to now), kept, so the lanes and whether
-   * the window is empty share it, and a new window lays out nothing again */
   let kept: { data: Timeline | null; now: number; lanes: ReturnType<typeof layOut> } | null = null;
   function laid(view: TimelineView<Timeline>) {
     const { data, now } = view;
@@ -61,12 +44,10 @@
   }
   function layOut(view: TimelineView<Timeline>) {
     const { data, now, hours } = view;
-    const sprints = packRows(data?.sprints ?? [], (s) => [at(s.start), s.end ? at(s.end) : now], 3).map(
-      ({ item, row }) => {
-        const [start, end] = [at(item.start), item.end ? at(item.end) : now];
-        return { sprint: item, row, start, end, t: hours(start), e: hours(end), text: sprintText(item, now) };
-      },
-    );
+    const sprints = packRows(data?.sprints ?? [], (s) => [at(s.start), at(s.end)], 3).map(({ item, row }) => {
+      const [start, end] = [at(item.start), at(item.end)];
+      return { sprint: item, row, start, end, t: hours(start), e: hours(end), text: sprintText(item, now) };
+    });
     const reviews = packRows(data?.reviews ?? [], (r) => [at(r.opened), r.decided ? at(r.decided) : now], 4).map(
       ({ item, row }) => {
         const [start, end] = [at(item.opened), item.decided ? at(item.decided) : now];
@@ -79,16 +60,16 @@
           t: hours(start),
           e: hours(end),
           text: reviewText(item, now),
-          // Each round's tick, as a share of the bar
           rounds: item.rounds.map((r) => (((at(r) - start) / length) * 100).toFixed(2)),
         };
       },
     );
-    const taskEvents = (data?.tasks ?? [])
-      .filter((t): t is TimelineTaskEvent => !isTaskCount(t))
+    const tasks: (TaskEvent | TaskCount)[] = data?.tasks ?? [];
+    const taskEvents = tasks
+      .filter((t): t is TaskEvent => !isTaskCount(t))
       .map((event) => ({ event, time: at(event.at), t: hours(at(event.at)), text: taskEventText(event, now) }));
     const bucketSpan = data?.bucket === 'week' ? 7 * DAY : DAY;
-    const counts = (data?.tasks ?? []).filter((t): t is TimelineTaskCount => isTaskCount(t));
+    const counts = tasks.filter((t): t is TaskCount => isTaskCount(t));
     const most = Math.max(1, ...counts.map((c) => c.started + c.done));
     const taskCounts = counts.map((count) => ({
       count,
@@ -137,12 +118,8 @@
     );
   }
 
-  // Clicks open what an event is, in place, as a link in the tab does
   const go = (address: string) => navigate(address);
-  function openTask(key: string) {
-    if (dashboard.findTask(key)) dashboard.showDetail(key);
-    else go(withTask(currentAddress(), key));
-  }
+  const openTask = (key: string) => dashboard.showDetail(key);
   const openSprint = (id: string) => go(sprintBoardAddress(currentAddress(), id));
   function openRelease(timeline: Timeline | null, name: string) {
     const sprint = timeline?.sprints.find((s) => s.release === name);

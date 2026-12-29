@@ -1,39 +1,37 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import ChainBox from './ChainBox.svelte';
-  import { filterChains, type ChainFilter } from './page';
+  import { filterChains, inDocumentOrder, placeAmong, type ChainFilter, type FilePlace } from './page';
   import type { ThreadFolds } from './thread-folds.svelte';
   import type { PlacedChain } from './types';
 
-  // A review page's chains on its files (ATM-745, from ReviewPage; in its threads since ATM-1136): all of them, the
-  // open ones or the resolved ones, as the toggle by the Conversation heading says (CR-487 c12), each where it was made
-  // (a drifted one at its own lines), with a link there. The review's own are the conversation's, above it (CR-487 c2:
-  // never listed twice)
   let {
     chains,
+    files = [],
     filter = 'all',
+    startingAt = null,
+    newThread,
     onwhere,
     onreply,
     onresolve,
     folds,
     you = '',
   }: {
-    /** The review's chains, the reader's drafts among them: those on its files are listed */
     chains: PlacedChain[];
-    /** Which threads are collapsed (ATM-1137): the review's */
+    files?: readonly string[];
+    startingAt?: FilePlace | null;
+    newThread?: Snippet;
     folds?: ThreadFolds;
-    /** The reader, for whether a thread waits on them */
     you?: string;
-    /** Which are listed: the page's */
     filter?: ChainFilter;
-    /** A chain's link to where it was made: its file's diff */
     onwhere: (chain: PlacedChain) => void;
     onreply: (to: string, body: string) => void;
     onresolve: (comment: string, resolved: boolean) => void;
   } = $props();
 
   const onFiles = $derived(chains.filter((c) => !!c.anchor.path));
-  const listed = $derived(filterChains(onFiles, filter));
-  /** A chain as the tab shows it: where it was made (a drifted one at its own lines) */
+  const listed = $derived(inDocumentOrder(filterChains(onFiles, filter), files));
+  const newAt = $derived(startingAt && newThread ? placeAmong(listed, startingAt, files) : -1);
   const asMade = (c: PlacedChain) => ({
     ...c,
     anchor: { ...c.anchor, lines: c.placed ?? c.drifted?.lines ?? c.anchor.lines },
@@ -42,7 +40,7 @@
 
 <section class="review-comments" id="review-comments" aria-label="Comments">
   <h2 class="review-comments-title">Comments</h2>
-  {#if !listed.length}
+  {#if !listed.length && newAt < 0}
     <p class="review-empty">
       {filter === 'all'
         ? 'No comments on the files yet.'
@@ -51,9 +49,11 @@
           : 'Nothing resolved on the files yet.'}
     </p>
   {/if}
-  {#each listed as chain (chain.id)}
+  {#each listed as chain, i (chain.id)}
+    {#if i === newAt}{@render newThread?.()}{/if}
     <ChainBox chain={asMade(chain)} detailed {onreply} {onresolve} onwhere={() => onwhere(chain)} {folds} {you} />
   {/each}
+  {#if newAt >= 0 && newAt === listed.length}{@render newThread?.()}{/if}
 </section>
 
 <style>

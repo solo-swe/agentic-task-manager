@@ -1,6 +1,3 @@
-//! Recording a commit that exists (ATM-918), on a mock repository and the in-memory store: which commits can be
-//! recorded, and the hint when one's message names the task by none of its names.
-
 use atm_common::Error;
 use atm_vcs::fake::{FakeRepository, id};
 use serde_json::json;
@@ -9,7 +6,6 @@ use super::super::test_support::{project, stored, tid};
 use super::{RecordedCommit, mentions, record_commit};
 use crate::project::Project;
 
-/// A repository with one commit, named `name`, with `message`: on `HEAD`'s history, or on no branch
 fn with_commit(name: &str, message: &str, on_head: bool) -> FakeRepository {
     let mut repository = FakeRepository::default();
     if on_head {
@@ -21,7 +17,6 @@ fn with_commit(name: &str, message: &str, on_head: bool) -> FakeRepository {
     repository
 }
 
-/// The ID of the commit named `abc1234`, whole and as atm shortens it
 fn sha() -> (String, String) {
     let sha = id("abc1234");
     let short = sha.as_str()[..7].to_owned();
@@ -38,7 +33,6 @@ fn plain() -> Project {
     )
 }
 
-/// The hint recording a commit with `message` gives
 fn hint_for(p: &mut Project, task: &str, message: &str) -> Option<String> {
     let vcs = with_commit("abc1234", message, true);
     record_commit(p, Some(&vcs.handle()), &tid(task), "abc1234")
@@ -64,7 +58,6 @@ fn a_commit_on_the_branch_is_recorded_with_its_summary() {
     let (sha, short) = sha();
     let named = with_commit("abc1234", "fix(T-1): the fix\n\nbody", true);
     let recorded = record_commit(&mut p, Some(&named.handle()), &tid("T-1"), "abc1234").unwrap();
-    // Served in this order, every field there, the hint null without one
     assert_eq!(
         json!(recorded).to_string(),
         json!({"task": "T-1", "commit": sha, "summary": "fix(T-1): the fix", "recorded": true, "hint": null})
@@ -75,7 +68,6 @@ fn a_commit_on_the_branch_is_recorded_with_its_summary() {
         [format!("T-1: recorded {short} fix(T-1): the fix")]
     );
     assert_eq!(stored(&p, "T-1")["commit"], json!(sha));
-    // By its ID's start, too
     let mut p = plain();
     assert!(record_commit(&mut p, Some(&named.handle()), &tid("T-1"), &short).is_ok());
 }
@@ -122,7 +114,6 @@ fn with_task_keys_the_key_an_earlier_prefixs_key_or_an_alias_names_the_task() {
     ] {
         assert_eq!(hint_for(&mut p, uuid, message), None, "{message}");
     }
-    // Named by none: the hint shows its key
     assert_eq!(
         hint_for(&mut p, uuid, "feat(ATM-8): x").as_deref(),
         Some("its message doesn't mention ATM-7: is it the task's commit?")

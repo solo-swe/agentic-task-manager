@@ -1,28 +1,29 @@
-//! What `atm agents install` wrote, recorded in atm's state folder (`agents.json`): uninstall removes exactly that,
-//! and status tells atm's skills from someone else's by it.
-
-use std::fs;
 use std::path::PathBuf;
 
-use atm_common::PathText;
-use atm_common::home::{ensure_home, write_text_atomic};
-use atm_common::json_text::to_json;
 use atm_common::skills::Skill;
-use atm_common::{Error, Result};
-use serde_json::{Map, Value, json};
+use atm_common::{ConfigEntry, ConfigValues, Result};
+use atm_db::state_files::{config_or_default, move_to_config, write_config};
+use serde::de::{IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 
 use super::{SkillCopy, SkillFolder, SkillScope, UserFolders};
 
-/// Where atm records what it installed, in its state folder.
-const RECORD: &str = "agents.json";
+const RECORD: &str = "agents.conf";
+const JSON_RECORD: &str = "agents.json";
+const INSTALLED: &str = "installed";
+const HARNESS: &str = "harness";
+const SKILL: &str = "skill";
+const HOW: &str = "how";
+const SCOPE: &str = "scope";
+const VERSION: &str = "version";
 
-/// One skill install put in a skill folder, as the record has it: kept whole as stored, so a field another version of
-/// atm wrote stays when this one writes the record again. Its fields are read as texts, a value of another type as none.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct RecordedSkill(Map<String, Value>);
+pub(super) struct RecordedSkill {
+    path: String,
+    keys: ConfigValues,
+}
 
 impl RecordedSkill {
-    /// The entry for `skill`, put at `path` in `folder` for `scope`, as `how`, by atm `version`.
     pub(super) fn new(
         path: &str,
         folder: &SkillFolder,
@@ -31,103 +32,163 @@ impl RecordedSkill {
         scope: SkillScope,
         version: &str,
     ) -> Self {
-        let entry = json!({
-            "path": path, "harness": folder, "skill": skill, "how": how, "scope": scope, "version": version
-        });
-        Self(entry.as_object().cloned().unwrap_or_default())
+        Self {
+            path: path.to_string(),
+            keys: ConfigValues::default()
+                .with(HARNESS, folder.id)
+                .with(SKILL, skill.name)
+                .with(HOW, how.name())
+                .with(SCOPE, scope.name())
+                .with(VERSION, version),
+        }
     }
 
-    fn text(&self, field: &str) -> Option<&str> {
-        self.0.get(field).and_then(Value::as_str)
+    fn from_config(entry: &ConfigEntry) -> Option<Self> {
+        Some(Self {
+            path: entry.value.clone()?,
+            keys: entry.keys.clone(),
+        })
     }
 
-    /// Where it is, as atm shows paths: what the record is keyed by.
+    fn to_config(&self) -> ConfigEntry {
+        ConfigEntry {
+            value: Some(self.path.clone()),
+            keys: self.keys.clone(),
+        }
+    }
+
+    fn from_earlier(entry: EarlierSkillEntry) -> Option<Self> {
+        let mut path = None;
+        let mut keys = ConfigValues::default();
+        for (field, text) in entry.texts {
+            if field == "path" {
+                path = Some(text);
+            } else {
+                let _ = keys.set(&field, &text);
+            }
+        }
+        Some(Self { path: path?, keys })
+    }
+
     pub(super) fn path(&self) -> &str {
-        self.text("path").unwrap_or_default()
+        &self.path
     }
 
-    /// The ID of the skill folder it is in.
     pub(super) fn folder(&self) -> Option<&str> {
-        self.text("harness")
+        self.keys.get(HARNESS)
     }
 
-    /// Whose skills it is among: `user` or `project`.
     pub(super) fn scope(&self) -> Option<&str> {
-        self.text("scope")
+        self.keys.get(SCOPE)
     }
 
-    /// The atm version that put it there.
     pub(super) fn version(&self) -> Option<&str> {
-        self.text("version")
+        self.keys.get(VERSION)
     }
 }
 
-/// What install wrote, entry by entry. A record that can't be read is an empty one: an install starts it again.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct SkillRecord {
     entries: Vec<RecordedSkill>,
 }
 
+struct EarlierSkillEntry {
+    texts: Vec<(String, String)>,
+}
+
+impl<'de> Deserialize<'de> for EarlierSkillEntry {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum FieldValue {
+            Text(String),
+            Other(IgnoredAny),
+        }
+        struct EntryVisitor;
+        impl<'de> Visitor<'de> for EntryVisitor {
+            type Value = EarlierSkillEntry;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                let mut texts = Vec::new();
+                while let Some((field, value)) = map.next_entry::<String, FieldValue>()? {
+                    if let FieldValue::Text(text) = value {
+                        texts.push((field, text));
+                    }
+                }
+                Ok(EarlierSkillEntry { texts })
+            }
+        }
+        deserializer.deserialize_map(EntryVisitor)
+    }
+}
+
+#[derive(Deserialize)]
+struct EarlierSkillRecord {
+    #[serde(default, deserialize_with = "atm_common::lenient_elements")]
+    installed: Vec<EarlierSkillEntry>,
+}
+
+fn config_of_json(text: &str) -> Option<ConfigValues> {
+    let entries: Vec<ConfigEntry> = match serde_json::from_str::<EarlierSkillRecord>(text) {
+        Ok(record) => record.installed,
+        Err(error) if error.is_data() => Vec::new(),
+        Err(_) => return None,
+    }
+    .into_iter()
+    .filter_map(RecordedSkill::from_earlier)
+    .map(|entry| entry.to_config())
+    .collect();
+    let mut values = ConfigValues::default();
+    let _ = values.set_list(INSTALLED, &entries);
+    Some(values)
+}
+
 impl SkillRecord {
     fn path(folders: &UserFolders) -> PathBuf {
-        folders.state.join(RECORD)
+        let file = folders.state.join(RECORD);
+        move_to_config(&folders.state.join(JSON_RECORD), &file, config_of_json);
+        file
     }
 
-    /// The record in `folders`' state folder: its entries that have a path; none when it can't be read.
     pub(super) fn read(folders: &UserFolders) -> Self {
-        let data = fs::read_to_string(Self::path(folders))
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok());
-        let entries = data
-            .as_ref()
-            .and_then(|d| d.get("installed"))
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_object)
-            .filter(|e| e.get("path").is_some_and(Value::is_string))
-            .map(|e| RecordedSkill(e.clone()))
-            .collect();
-        Self { entries }
+        let values = config_or_default(&Self::path(folders));
+        Self {
+            entries: values
+                .list(INSTALLED)
+                .iter()
+                .filter_map(RecordedSkill::from_config)
+                .collect(),
+        }
     }
 
-    /// The record of these entries.
     pub(super) fn of(entries: Vec<RecordedSkill>) -> Self {
         Self { entries }
     }
 
-    /// Its entries.
     pub(super) fn into_entries(self) -> Vec<RecordedSkill> {
         self.entries
     }
 
-    /// The entry for what is at `path`, if atm put it there.
     pub(super) fn at(&self, path: &str) -> Option<&RecordedSkill> {
         self.entries.iter().find(|e| e.path() == path)
     }
 
-    /// `entry` is recorded, in place of what was at its path.
     pub(super) fn put(&mut self, entry: RecordedSkill) {
         self.entries.retain(|e| e.path() != entry.path());
         self.entries.push(entry);
     }
 
-    /// Written to `folders`' state folder, its entries by path.
-    ///
-    /// # Errors
-    /// A state folder or file that can't be written.
     pub(super) fn write(mut self, folders: &UserFolders) -> Result<()> {
-        ensure_home(&folders.state)
-            .map_err(|e| Error::failed(format!("can't make {}: {e}", folders.state.shown())))?;
         self.entries.sort_by(|a, b| a.path().cmp(b.path()));
-        let installed: Vec<Value> = self
-            .entries
-            .into_iter()
-            .map(|e| Value::Object(e.0))
-            .collect();
-        let path = Self::path(folders);
-        write_text_atomic(&path, &(to_json(&json!({"installed": installed})) + "\n"))
-            .map_err(|e| Error::failed(format!("can't write {}: {e}", path.shown())))
+        let entries: Vec<ConfigEntry> = self.entries.iter().map(RecordedSkill::to_config).collect();
+        let mut values = ConfigValues::default();
+        values.set_list(INSTALLED, &entries)?;
+        write_config(&Self::path(folders), &values)
     }
 }
 

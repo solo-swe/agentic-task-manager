@@ -1,16 +1,16 @@
-//! A live review (ADR-018 §3, §4.7): the working copy against a baseline the reviewer may change, its chains anchored
-//! to lines not committed yet. When a commit takes such a line in, its chain is anchored to it there, as every
-//! committed line is, so it is found again in every later commit.
-
 use atm_common::Result;
 use atm_vcs::{LineNumber, LineRange, VersionControl};
 
-use super::{Anchor, Chain, CommitId, FileVersion, LivePosition, anchor_at};
+use super::{
+    Anchor, Chain, CommitId, FileVersion, LivePosition, ReviewData, ReviewIdentity, anchor_at,
+};
 
 /// The working copy under review against `baseline`, with its chains. No rounds, no task, no approval: it ends by
 /// being closed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveReview {
+    pub identity: ReviewIdentity,
+    pub data: ReviewData,
     pub baseline: CommitId,
     pub chains: Vec<Chain>,
 }
@@ -35,22 +35,19 @@ pub fn reanchor_live(
     vcs: &dyn VersionControl,
 ) -> Result<()> {
     for chain in &mut review.chains {
-        if let Anchor::Live(at) = &chain.anchor
+        if let Anchor::Live(at) = &chain.place.anchor
             && let Some(range) = line_taken_in(at, commit, vcs)?
         {
             let shown = FileVersion {
                 commit: commit.clone(),
                 path: at.path.clone(),
             };
-            chain.anchor = anchor_at(&shown, range, vcs)?.0;
+            chain.place.anchor = anchor_at(&shown, range, vcs)?.0;
         }
     }
     Ok(())
 }
 
-/// The line of `at`'s file in `commit` that is `at`'s line taken in by it: one `commit` put there, its text `at`'s,
-/// the nearest to `at`'s number, as the one line to anchor at; none when the commit hasn't the file or put no such
-/// line in it.
 fn line_taken_in(
     at: &LivePosition,
     commit: &CommitId,

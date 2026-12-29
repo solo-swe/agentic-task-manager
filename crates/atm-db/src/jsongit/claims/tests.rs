@@ -1,6 +1,3 @@
-//! The claims store in a test's own task folder (outside git, where it lives in the task folder): read empty, written
-//! and read back with the dashboard's snapshot, its sections as an old store wrote them, and one that can't be read.
-
 use atm_common::{Claim, CoordinationRecord, TASK_DIR};
 use serde_json::json;
 
@@ -9,7 +6,7 @@ use super::{
     write_store,
 };
 use crate::jsongit::files::read_json;
-use crate::jsongit::paths::{Paths, find_paths};
+use crate::jsongit::paths::{Paths, paths_at};
 use crate::test_support::outside_git;
 use atm_common::test_dir::TestDir;
 
@@ -19,7 +16,7 @@ fn claim_of(stored: serde_json::Value) -> Claim {
 
 fn task_folder(dir: &TestDir) -> Paths {
     std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
-    find_paths(dir.path(), &outside_git()).unwrap()
+    paths_at(dir.path(), &outside_git()).unwrap()
 }
 
 #[test]
@@ -33,8 +30,6 @@ fn outside_git_the_store_is_in_the_task_folder_and_reads_empty() {
     assert_eq!(read_store(&paths), CoordinationRecord::default());
 }
 
-/// In a repository the store is in the git common folder's `atm/`, shared by every worktree, and a change locks it
-/// after the task folder
 #[test]
 fn in_a_repository_the_store_is_in_the_common_git_folder() {
     let dir = TestDir::new();
@@ -45,7 +40,7 @@ fn in_a_repository_the_store_is_in_the_common_git_folder() {
     );
     let paths = Paths {
         git: crate::test_support::scripted(&script),
-        ..find_paths(dir.path(), &outside_git()).unwrap()
+        ..paths_at(dir.path(), &outside_git()).unwrap()
     };
     let common = dir.path().join(".git").join("atm");
     assert_eq!(claims_store_path(&paths), common.join("claims.json"));
@@ -73,7 +68,6 @@ fn written_claims_are_read_back_with_a_snapshot_for_the_dashboard() {
         json!(store),
         "the file holds the store as it serializes"
     );
-    // The snapshot lists the claims by task, a claim without one first
     store.set_claim(
         &atm_common::TaskId::parse("odd").unwrap(),
         &claim_of(json!({})),
@@ -99,7 +93,6 @@ fn an_old_stores_sections_are_read_as_a_store() {
     )
     .unwrap();
     let store = load_store(&paths).unwrap();
-    // A section that isn't an object is empty; the rest are kept, nothing else
     assert_eq!(
         json!(store),
         json!({"claims": {}, "completed": {}, "waiting": {}, "resolved": {"T-1": {}}, "hints": {}})
@@ -114,6 +107,7 @@ fn without_a_task_folder_there_is_no_snapshot_to_write() {
         dir: dir.path().join(TASK_DIR),
         tasks: dir.path().join(TASK_DIR).join("tasks.json"),
         git: outside_git(),
+        collection: atm_common::Collection::Tasks,
     };
     let mut store = CoordinationRecord::default();
     store.set_claim(
@@ -124,8 +118,6 @@ fn without_a_task_folder_there_is_no_snapshot_to_write() {
     assert!(!paths.dir.exists());
 }
 
-/// ATM-674, audit R9: a store that is there but can't be read is an error for a change, and reads as empty for a
-/// look; one not there yet is empty for both
 #[test]
 fn an_unreadable_store_refuses_a_change_and_reads_as_empty() {
     let dir = TestDir::new();

@@ -1,6 +1,3 @@
-//! One task's checks: its ID's characters, the vocabularies, its lists, sprint and release, its dependencies, labels
-//! and components, each problem as the error or warning it is named by.
-
 use std::collections::HashSet;
 
 use atm_common::rules::ForeignDependency;
@@ -10,11 +7,8 @@ use serde_json::{Value, json};
 use super::super::test_support::{typed_task, vocabulary};
 use super::check_task;
 
-/// Another project's task the lookups find: `found`'s, in progress there
 const FOUND: &str = "found:0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 
-/// The errors and warnings for task `id` with `fields`, in a project with `meta`, whose tasks are `known`; of other
-/// projects' tasks, only [`FOUND`] is found
 fn checked(meta: &Value, id: &str, fields: &Value, known: &[&str]) -> (Vec<String>, Vec<String>) {
     let known: Vec<TaskId> = known.iter().map(|k| TaskId::parse(k).unwrap()).collect();
     let known: HashSet<&TaskId> = known.iter().collect();
@@ -56,7 +50,6 @@ fn a_well_formed_task_has_nothing_to_say() {
     );
 }
 
-/// A missing or empty one is the required fields' check's to name; an empty priority is none, the project's default
 #[test]
 fn an_empty_status_type_or_priority_is_none() {
     assert_eq!(
@@ -89,7 +82,6 @@ fn an_unknown_status_is_an_error_and_an_unknown_type_or_priority_a_warning() {
             "T-1: the priority 'P9' is not one of the project's priorities",
         ]
     );
-    // The project's own vocabularies, not the defaults
     let meta =
         json!({"types": [{"id": "odd"}], "priorities": [{"id": "P9"}], "default_priority": "P9"});
     assert_eq!(
@@ -103,7 +95,6 @@ fn an_unknown_status_is_an_error_and_an_unknown_type_or_priority_a_warning() {
     );
 }
 
-/// What atm can't read of them is the typed report's to name; what it can is checked
 #[test]
 fn values_of_the_wrong_type_are_left_to_the_typed_report() {
     for key in [
@@ -128,7 +119,6 @@ fn values_of_the_wrong_type_are_left_to_the_typed_report() {
             );
         }
     }
-    // A label that isn't one, as any entry atm can't read, is the typed report's
     assert_eq!(
         errors(&json!({"labels": ["ok", 5, "Bad", "a b"]})),
         Vec::<String>::new()
@@ -152,7 +142,6 @@ fn a_sprint_a_release_or_a_sprint_history_must_be_the_projects() {
             "T-1: the release '2.0' is not one of meta.releases",
         ]
     );
-    // An entry naming no sprint, or none atm can read (an entry's own fields aren't named one by one)
     for history in [json!([{"from": "x"}]), json!([{"sprint": 1}])] {
         assert_eq!(
             errors(&json!({"sprint_history": history})),
@@ -171,7 +160,6 @@ fn a_dependency_must_exist_here_or_is_warned_about_in_another_project() {
         &["T-0", "T-1"],
     );
     assert_eq!(errors, ["T-1: depends on T-9, which doesn't exist"]);
-    // Another project's task that is found is fine, done or not; one that can't be found counts as not done
     assert_eq!(
         warnings,
         [
@@ -193,7 +181,6 @@ fn files_matching_no_component_are_warned_about_only_in_a_project_with_component
         json!({"files": ["cli/a.rs"]}),
         json!({}),
         json!({"files": []}),
-        // Only the listed files are checked: a path its text mentions may be anywhere
         json!({"description": "Read `docs/x.md`."}),
     ] {
         assert_eq!(warnings(&components, &fine), Vec::<String>::new(), "{fine}");

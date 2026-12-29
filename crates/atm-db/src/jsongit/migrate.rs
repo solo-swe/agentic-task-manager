@@ -1,8 +1,4 @@
-//! `atm db migrate`, the JSON-in-git store's migrations of old layouts:
-//! move a legacy `tasks.json` into the task folder and set the folder up (`.gitignore`, merge driver), clean up after
-//! per-project dashboards (0.10.0-0.14.0: the dashboard now comes from the plugin, served by `atm service` for all
-//! projects), and bring old task data up to date (finish times, phases to sprints, `with: user`). Never commits.
-
+mod inbox;
 mod keys;
 
 use std::path::Path;
@@ -12,7 +8,7 @@ use atm_common::{PathText, Processes};
 
 use atm_common::archive::archive_hint;
 use atm_common::home::write_text_atomic;
-use atm_common::json_text::{as_text, to_json};
+use atm_common::json_text::to_json;
 use atm_common::{Error, Instant, Kind, Result, ServerRecord, Vocabulary};
 use serde_json::{Map, Value, json};
 
@@ -20,9 +16,9 @@ use super::claims::{CLAIMS_SNAPSHOT, read_store, write_claims_snapshot};
 use super::files::{archive_document, load_stored};
 use super::lock::lock;
 use super::paths::{DASHBOARD_FILE, Paths, legacy_files};
+use super::phases::phases_to_sprints;
 use super::setup::{ensure_merge_driver, in_git, is_tracked, rel, stage};
-
-use atm_common::phases::phases_to_sprints;
+use super::stored::{as_text, kind_of, vocabulary_of};
 
 pub use keys::{KeysReport, migrated_uuid, to_keys_format};
 
@@ -73,15 +69,13 @@ pub fn migrate_to_keys(paths: &Paths) -> Result<Option<KeysReport>> {
         let mut document = load_stored(paths)?.document;
         let mut archived = archive_document(paths)?;
         let before = super::claims::load_store(paths)?;
-        // A migration works on the stored object, as the file has it
-        // The record is written as an object
         let mut stored = json!(before).as_object().cloned().unwrap_or_default();
         let Some(report) = to_keys_format(&mut document, &mut archived, &mut stored) else {
             return Ok(None);
         };
         let store: atm_common::CoordinationRecord =
             serde_json::from_value(Value::Object(stored)).unwrap_or_default();
-        Vocabulary::of_stored(&document)?;
+        vocabulary_of(&document)?;
         write_json(&paths.tasks, &document)?;
         let archive = paths.archive();
         if archive.is_file() {
@@ -127,8 +121,6 @@ pub fn describe_keys_migration(report: &KeysReport) -> Vec<String> {
     lines
 }
 
-/// Runtime files in the task folder that must not be committed (the dashboard and server files are from before
-/// 0.15.0; they stay listed so leftovers stay out of git).
 const IGNORED: [&str; 6] = [
     "tasks-dashboard.html",
     ".server.json",
@@ -139,7 +131,6 @@ const IGNORED: [&str; 6] = [
 ];
 const OLD_SERVER_RECORD: &str = ".server.json";
 const OLD_SERVER_LOG: &str = ".server.log";
-/// Recorded in `meta.migrations` once `interactive` labels became `with: user`.
 const WITH_USER_MIGRATION: &str = "interactive-label";
 
 fn failed(path: &Path, e: &std::io::Error) -> Error {
@@ -150,32 +141,23 @@ fn write_json(path: &Path, value: &Value) -> Result<()> {
     write_text_atomic(path, &(to_json(value) + "\n")).map_err(|e| failed(path, &e))
 }
 
-/// Whether the file is owned by `user`, the user running atm.
 #[cfg(unix)]
 fn owned_by(path: &Path, user: Option<u32>) -> bool {
     use std::os::unix::fs::MetadataExt;
     std::fs::metadata(path).is_ok_and(|meta| user == Some(meta.uid()))
 }
 
-/// Without user IDs (Windows), no file counts as the user's: an old server is never contacted there.
 #[cfg(not(unix))]
 fn owned_by(_path: &Path, _user: Option<u32>) -> bool {
     false
 }
 
-/// Whether an old server record is one atm wrote here: owned by the user running atm and not tracked by git (atm
-/// always kept it out of git). A record that came with the repository is only deleted: atm never contacts its port or
-/// signals its pid (docs/security-review.md F14).
 fn written_by_atm(paths: &Paths, path: &Path, processes: &dyn Processes) -> bool {
     owned_by(path, processes.user()) && !is_tracked(paths, path)
 }
 
-/// How long the old server on a recorded port has to say who it is.
 const WHOAMI_WAIT: Duration = Duration::from_secs(1);
 
-/// Per-project dashboards (0.10.0-0.14.0): delete the project's copy of the dashboard, stop its server if one still
-/// runs (only when whoami confirms it serves this folder: a SIGTERM), and remove the server's record and log. What was
-/// done (`{dashboard, server}`), or none when there was nothing left.
 fn clean_up_old_dashboard(paths: &Paths, processes: &dyn Processes) -> Result<Option<Value>> {
     let task_dir = &paths.dir;
     let copy = task_dir.join(DASHBOARD_FILE);
@@ -219,23 +201,20 @@ fn clean_up_old_dashboard(paths: &Paths, processes: &dyn Processes) -> Result<Op
     Ok(Some(json!({"dashboard": removed, "server": stopped})))
 }
 
-/// The field a finished task's finish time goes in, by its status's kind.
 fn finish_field(vocab: &Vocabulary, task: &Value) -> Option<&'static str> {
-    match vocab.kind_of(task.get("status"))? {
+    match kind_of(vocab, task.get("status"))? {
         Kind::Done => Some("completed_at"),
         Kind::Skipped => Some("skipped_at"),
         _ => None,
     }
 }
 
-/// Whether a stored field holds text, not empty: a time, a `with`, a sprint.
 fn is_text(value: Option<&Value>) -> bool {
     value
         .and_then(Value::as_str)
         .is_some_and(|text| !text.is_empty())
 }
 
-/// Give the finished tasks without a finish time their `updated_at`; how many it filled in.
 fn fill_finish_times(vocab: &Vocabulary, tasks: &mut [Value]) -> usize {
     let mut filled = 0;
     for task in tasks.iter_mut().filter(|t| t.is_object()) {
@@ -263,9 +242,6 @@ fn tasks_mut(document: &mut Value) -> &mut Vec<Value> {
         .expect("made a list just above")
 }
 
-/// Finished tasks without a finish time get their `updated_at`, which is what the dashboard showed for them anyway,
-/// so a later edit (which moves `updated_at`) doesn't move them in time. In `tasks.json` and the archive; once per
-/// task. How many tasks were filled in.
 fn backfill_finish_times(paths: &Paths) -> Result<usize> {
     let precheck = || -> Result<bool> {
         let loaded = load_stored(paths)?;
@@ -280,7 +256,6 @@ fn backfill_finish_times(paths: &Paths) -> Result<usize> {
             .unwrap_or_default();
         Ok(fill_finish_times(vocab, &mut tasks) + fill_finish_times(vocab, &mut archived) > 0)
     };
-    // An unreadable file: the command the skill runs next reports the problem
     if !precheck().unwrap_or(false) {
         return Ok(0);
     }
@@ -319,8 +294,6 @@ fn has_phases(document: &Value, archive: &Value) -> bool {
         })
 }
 
-/// [`phases_to_sprints`] on the files under the lock at `now`, staging them in git (not committing). The sprints it
-/// added, or none when there was nothing to convert.
 fn migrate_phases(paths: &Paths, now: Instant) -> Result<Option<Vec<Value>>> {
     let precheck = || -> Result<bool> {
         Ok(has_phases(
@@ -346,7 +319,7 @@ fn migrate_phases(paths: &Paths, now: Instant) -> Result<Option<Vec<Value>>> {
         if let Some(meta) = archived.get_mut("meta").and_then(Value::as_object_mut) {
             meta.shift_remove("phases");
         }
-        Vocabulary::of_stored(&document)?;
+        vocabulary_of(&document)?;
         write_json(&paths.tasks, &document)?;
         let mut written = vec![paths.tasks.clone()];
         if archive.is_file() {
@@ -362,8 +335,6 @@ fn migrate_phases(paths: &Paths, now: Instant) -> Result<Option<Vec<Value>>> {
     Ok(Some(written.1))
 }
 
-/// What a merge renumbered (ADR-009: a clash moved a task to the next free number, `meta.renumbered`), said once:
-/// taken out of `tasks.json`, the list given back. None when nothing moved.
 fn take_renumbered(paths: &Paths) -> Result<Vec<Value>> {
     let listed = |document: &Value| {
         document
@@ -372,7 +343,6 @@ fn take_renumbered(paths: &Paths) -> Result<Vec<Value>> {
             .cloned()
             .unwrap_or_default()
     };
-    // A file that can't be read: nothing to say here (the command the skill runs next reports the problem)
     if load_stored(paths).map_or(true, |loaded| listed(&loaded.document).is_empty()) {
         return Ok(Vec::new());
     }
@@ -392,7 +362,6 @@ fn take_renumbered(paths: &Paths) -> Result<Vec<Value>> {
     Ok(moved)
 }
 
-/// How many tasks of the list carry `key_final` (ADR-007's provisional keys, gone with ADR-009).
 fn with_key_final(tasks: &[Value]) -> usize {
     tasks
         .iter()
@@ -400,8 +369,6 @@ fn with_key_final(tasks: &[Value]) -> usize {
         .count()
 }
 
-/// ADR-009: keys are plain from creation, so `key_final` leaves every task of `tasks.json` and the archive, once (a file
-/// without it is left as it is). How many tasks it was dropped from.
 fn drop_key_final(paths: &Paths) -> Result<usize> {
     let count = |document: &Value| {
         with_key_final(document["tasks"].as_array().map_or(&[][..], Vec::as_slice))
@@ -442,7 +409,6 @@ fn drop_key_final(paths: &Paths) -> Result<usize> {
     Ok(dropped)
 }
 
-/// The unfinished tasks labeled `interactive` without a `with`, unless the migration ran already.
 fn interactive_tasks(document: &Value, vocab: &Vocabulary) -> Vec<usize> {
     let done = document
         .get("meta")
@@ -464,7 +430,7 @@ fn interactive_tasks(document: &Value, vocab: &Vocabulary) -> Vec<usize> {
                     .is_some_and(|l| l.iter().any(|x| x == "interactive"))
                 && !is_text(t.get("with"))
                 && !matches!(
-                    vocab.kind_of(t.get("status")),
+                    kind_of(vocab, t.get("status")),
                     Some(Kind::Done | Kind::Skipped)
                 )
         })
@@ -472,9 +438,6 @@ fn interactive_tasks(document: &Value, vocab: &Vocabulary) -> Vec<usize> {
         .collect()
 }
 
-/// Tasks labeled `interactive` (work done with the user, T-240) get `with: user` (SR-6.5), once: the change is
-/// recorded in `meta.migrations`, so a `with` taken off later isn't put back. The label stays. Only unfinished tasks
-/// in `tasks.json`; nothing is written when none has the label. How many tasks it changed.
 fn migrate_interactive(paths: &Paths) -> Result<usize> {
     let precheck = || -> Result<bool> {
         let loaded = load_stored(paths)?;
@@ -510,11 +473,8 @@ fn migrate_interactive(paths: &Paths) -> Result<usize> {
     Ok(count)
 }
 
-/// The migration that moves the `interactive` label to `with: user` (ATM-721), recorded in `meta.migrations`.
 const LABEL_MOVED_MIGRATION: &str = "interactive-label-moved";
 
-/// Move the label `interactive` to `with: user` on `tasks` (ATM-721, decision 1: `with: user` alone says the work was
-/// done with the user): each task with the label loses it, and gets `with: user` unless it has a `with`. How many.
 fn move_interactive_label(tasks: &mut [Value]) -> usize {
     let mut moved = 0;
     for task in tasks.iter_mut().filter_map(Value::as_object_mut) {
@@ -537,7 +497,6 @@ fn move_interactive_label(tasks: &mut [Value]) -> usize {
     moved
 }
 
-/// Whether the label move ran already (`meta.migrations`).
 fn label_moved(document: &Value) -> bool {
     document
         .pointer("/meta/migrations")
@@ -545,8 +504,6 @@ fn label_moved(document: &Value) -> bool {
         .is_some_and(|m| m.iter().any(|x| x == LABEL_MOVED_MIGRATION))
 }
 
-/// [`move_interactive_label`] on `tasks.json` and the archive, finished tasks too, once: the change is recorded in
-/// `meta.migrations`, so the label put back later stays. Nothing is written when no task has the label. How many tasks.
 fn migrate_interactive_label(paths: &Paths) -> Result<usize> {
     let has_label = |document: &Value| {
         document["tasks"].as_array().into_iter().flatten().any(|t| {
@@ -596,8 +553,6 @@ fn migrate_interactive_label(paths: &Paths) -> Result<usize> {
     Ok(moved)
 }
 
-/// The task folder's own files, each made or brought up to date: its `.gitignore`, its config file, git's merge driver
-/// and the claims snapshot. What changed goes in `result`.
 fn set_up_folder(paths: &Paths, result: &mut Map<String, Value>) -> Result<()> {
     if ensure_gitignore(&paths.dir)? {
         result.insert("gitignore_updated".into(), json!(true));
@@ -625,24 +580,34 @@ fn set_up_folder(paths: &Paths, result: &mut Map<String, Value>) -> Result<()> {
         json!(ensure_merge_driver(paths)?),
     );
     if !paths.dir.join(CLAIMS_SNAPSHOT).exists() {
-        // So the dashboard finds the file from the start instead of logging a 404 on every refresh
         write_claims_snapshot(paths, &read_store(paths))?;
     }
     Ok(())
 }
 
-/// Give the project its config file (ADR-013 §5) when it has none, saying the defaults, so its configuration has a
-/// place everyone working on it sees. One that is there is left as it is. Whether it was written.
 fn ensure_project_config(task_dir: &Path) -> Result<bool> {
     let p = task_dir.join(crate::open::CONFIG_FILE);
     if std::fs::symlink_metadata(&p).is_ok() {
         return Ok(false);
     }
-    write_text_atomic(&p, &crate::open::default_config_text()).map_err(|e| failed(&p, &e))?;
+    write_text_atomic(&p, &default_config_text()).map_err(|e| failed(&p, &e))?;
     Ok(true)
 }
 
-/// Add any missing runtime entries to the folder's `.gitignore`, keeping the user's lines. Whether it changed.
+/// The config file a project gets when it has none (`atm db migrate`): the defaults, said, this store among them.
+#[must_use]
+pub fn default_config_text() -> String {
+    use atm_common::project_config::{REVIEWS_KEY, STORE_KEY, VCS_KEY};
+    format!(
+        "# This project's atm configuration (ADR-013): the same for everyone working on it.\n\
+         # Where its tasks are kept, its version control, and where its reviews are kept.\n\
+         {STORE_KEY} = {}\n\
+         {VCS_KEY} = git\n\
+         {REVIEWS_KEY} = folder\n",
+        super::JsonGitStore::KEY
+    )
+}
+
 fn ensure_gitignore(task_dir: &Path) -> Result<bool> {
     let p = task_dir.join(".gitignore");
     let mut text = std::fs::read_to_string(&p).unwrap_or_default();
@@ -694,6 +659,7 @@ pub fn migrate(
         "interactive_label_moved": 0,
         "key_final_dropped": 0,
         "renumbered": [],
+        "inbox_rewritten": null,
     })
     .as_object()
     .cloned()
@@ -760,10 +726,16 @@ pub fn migrate(
     );
     result.insert("key_final_dropped".into(), json!(drop_key_final(paths)?));
     result.insert("renumbered".into(), Value::Array(take_renumbered(paths)?));
-    // An unreadable file: the command the skill runs next reports the problem
+    result.insert("inbox_rewritten".into(), json!(migrate_inbox(paths)?));
     let hint = super::files::load_tasks(paths).ok().and_then(|loaded| {
         let size = atm_common::ByteCount::of_file(&paths.tasks);
-        archive_hint(&loaded.record, &loaded.vocabulary, size, now)
+        archive_hint(
+            loaded.record.info(),
+            loaded.record.tasks(),
+            &loaded.vocabulary,
+            size,
+            now,
+        )
     });
     if let Some(hint) = hint {
         result.insert("suggest".into(), json!({"archive": hint}));
@@ -771,7 +743,21 @@ pub fn migrate(
     Ok(result)
 }
 
-/// "1 task" or "N tasks".
+fn migrate_inbox(paths: &Paths) -> Result<Option<usize>> {
+    let rewritten = {
+        let _lock = lock(&paths.dir, None)?;
+        inbox::rewrite_inbox(paths)?
+    };
+    let Some((files, count)) = rewritten else {
+        return Ok(None);
+    };
+    if in_git(paths) {
+        let files: Vec<&Path> = files.iter().map(std::path::PathBuf::as_path).collect();
+        stage(paths, &files);
+    }
+    Ok(Some(count))
+}
+
 fn some_tasks(n: u64) -> String {
     if n == 1 {
         "1 task".to_string()
@@ -780,7 +766,6 @@ fn some_tasks(n: u64) -> String {
     }
 }
 
-/// The line for the config file a migration wrote, if it wrote one.
 fn describe_config_created(r: &Map<String, Value>, paths: &Paths) -> Option<String> {
     let created = r.get("config_created").and_then(Value::as_object)?;
     let file = paths.dir.join(crate::open::CONFIG_FILE);
@@ -795,7 +780,6 @@ fn describe_config_created(r: &Map<String, Value>, paths: &Paths) -> Option<Stri
     ))
 }
 
-/// The line for the README a migration wrote or brought up to date, if it did (ATM-972).
 fn describe_readme(r: &Map<String, Value>, paths: &Paths) -> Option<String> {
     let readme = r.get("readme").and_then(Value::as_object)?;
     let file = rel(&paths.root, &paths.dir.join(crate::readme::README_FILE));
@@ -886,6 +870,17 @@ pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> 
         let tasks = some_tasks(plain);
         lines.push(format!(
             "Task keys are plain now (ADR-009): dropped key_final from {tasks} (staged, not committed)."
+        ));
+    }
+    if let Some(items) = r.get("inbox_rewritten").and_then(Value::as_u64) {
+        let items = if items == 1 {
+            "1 item".to_string()
+        } else {
+            format!("{items} items")
+        };
+        lines.push(format!(
+            "The inbox is the inbox collection's tasks now: rewrote inbox.json and its archive, {items}, numbers \
+             kept (staged, not committed)."
         ));
     }
     for moved in r

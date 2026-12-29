@@ -3,20 +3,23 @@ import {
   ACTIVE,
   BACKLOG,
   emptyFilters,
-  facetCounts,
+  FILTER_GROUPS,
   filterOptions,
   filterTasks,
+  filterValues,
   isActive,
-  searchTasks,
   shownSprintOptions,
-  sortTasks,
   sprintSelection,
   toggleFilter,
+  type FilterGroup,
   type Filters,
 } from '../../src/lib/filters';
-import type { Task, TasksFile } from '../../src/lib/types';
-import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
-import { sprintModel, vocabulary, withKinds, withLinks } from './views';
+import type { Component } from '../../src/lib/components';
+import { NO_SPRINTS, type SprintModel } from '../../src/lib/sprints';
+import type { OfferedValues } from '../../src/lib/tally';
+import type { Task } from '../../src/lib/types';
+import { DEFAULT_VOCABULARY, type Vocabulary } from '../../src/lib/vocab';
+import { servedOf, sprintModel, vocabulary, withKinds, withLinks } from './views';
 import standardFile from '../fixtures/standard.json';
 import edgeFile from '../fixtures/edge-cases.json';
 import sprintsFile from '../fixtures/sprints.json';
@@ -49,8 +52,7 @@ describe('shownSprintOptions (SR-7.1)', () => {
 });
 
 const standard = withKinds(standardFile.tasks as Task[]);
-// standard.json has phases 0-2 and no sprints: read as the sprints Phase 0 (all done: closed), Phase 1, Phase 2
-const model = sprintModel(standardFile.meta, standard, DEFAULT_VOCABULARY);
+const model = sprintModel(undefined, standard, DEFAULT_VOCABULARY);
 const ids = (tasks: Task[]) => tasks.map((t) => t.id);
 const filters = (f: Partial<Record<keyof Filters, string[]>>): Filters => ({
   sprint: new Set(f.sprint),
@@ -64,25 +66,44 @@ const filters = (f: Partial<Record<keyof Filters, string[]>>): Filters => ({
   agent: new Set(f.agent),
 });
 
+function optionsOf(
+  tasks: Task[],
+  vocab: Vocabulary = DEFAULT_VOCABULARY,
+  sprints: SprintModel = NO_SPRINTS,
+  components?: Component[],
+) {
+  const values = (group: FilterGroup) => [
+    ...new Set(tasks.flatMap((t) => filterValues(group, t, vocab, sprints)).filter(Boolean)),
+  ];
+  const offered = Object.fromEntries(FILTER_GROUPS.map((g) => [g, values(g)])) as unknown as OfferedValues;
+  return filterOptions(offered, vocab, sprints, components);
+}
+
 describe('filterOptions', () => {
   it("derives options in the vocabulary's order, with its labels", () => {
-    const o = filterOptions(standard, undefined, model);
+    const o = optionsOf(standard, undefined, model);
     expect(o.sprint.map((x) => x.label)).toEqual(['Phase 1', 'Phase 2', 'Phase 0']);
     expect(o.type.map((x) => x.value)).toEqual(['feature', 'bugfix', 'test', 'infra', 'docs', 'refactor', 'polish']);
     expect(o.type[1].label).toBe('Bugfix');
     expect(o.status).toEqual([
       { value: 'todo', label: 'To Do' },
       { value: 'in_progress', label: 'In Progress' },
-      { value: 'in_review', label: 'In Review' }, // no task is in review: still offered
+      { value: 'in_review', label: 'In Review' },
       { value: 'blocked', label: 'Blocked' },
       { value: 'done', label: 'Done' },
       { value: 'skipped', label: 'Skipped' },
     ]);
   });
 
+  it('offers no type for a task without one (an inbox item, ATM-1172)', () => {
+    const items = [{ id: 'u1', name: 'A note', status: 'created' }] as unknown as Task[];
+    expect(optionsOf(items).type).toEqual([]);
+    expect(optionsOf([...items, standard[0]]).type.map((x) => x.value)).toEqual([standard[0].type]);
+  });
+
   it('offers every status of the vocabulary, also when all tasks have the same one', () => {
     const allDone = standard.map((t) => ({ ...t, status: 'done' }));
-    expect(filterOptions(allDone).status.map((x) => x.value)).toEqual([
+    expect(optionsOf(allDone).status.map((x) => x.value)).toEqual([
       'todo',
       'in_progress',
       'in_review',
@@ -92,7 +113,7 @@ describe('filterOptions', () => {
     ]);
   });
 
-  it("uses a project's vocabulary: its order and labels, phase names; values it doesn't list come last", () => {
+  it("uses a project's vocabulary: its order and labels; values it doesn't list come last", () => {
     const vocab = vocabulary({
       statuses: [
         { id: 'doing', label: 'Doing', kind: 'active' },
@@ -100,25 +121,22 @@ describe('filterOptions', () => {
         { id: 'done', label: 'Shipped', kind: 'done' },
       ],
       types: [{ id: 'test', label: 'Tests' }],
-      phaseNames: new Map([[1, 'Core']]),
     });
-    const o = filterOptions(standard, vocab, sprintModel({}, standard, vocab));
-    // Doing has no task but is the project's: listed. Statuses it doesn't list but tasks use come last
+    const o = optionsOf(standard, vocab, sprintModel(undefined, standard, vocab));
     expect(o.status.map((x) => x.label)).toEqual(['Doing', 'Backlog', 'Shipped', 'Blocked', 'In Progress', 'Skipped']);
     expect(o.type.slice(0, 3).map((x) => x.label)).toEqual(['Tests', 'Bugfix', 'Docs']);
-    // A named phase reads as a sprint called after it
-    expect(o.sprint.map((x) => x.label)).toEqual(['Core', 'Phase 2', 'Phase 0']);
+    expect(o.sprint.map((x) => x.label)).toEqual(['Phase 1', 'Phase 2', 'Phase 0']);
   });
 
   it('lists sprints in their order (phases numerically, not as strings)', () => {
     const t = { name: 'x', type: 'feature', description: '', status: 'todo' };
     const tasks = [10, 2, 1].map((phase, i) => ({ ...t, id: `T-${i}`, phase })) as Task[];
-    const m = sprintModel({}, tasks, DEFAULT_VOCABULARY);
-    expect(filterOptions(tasks, undefined, m).sprint.map((x) => x.value)).toEqual(['Phase 1', 'Phase 2', 'Phase 10']);
+    const m = sprintModel(undefined, tasks, DEFAULT_VOCABULARY);
+    expect(optionsOf(tasks, undefined, m).sprint.map((x) => x.value)).toEqual(['Phase 1', 'Phase 2', 'Phase 10']);
   });
 
   it('puts unknown statuses last', () => {
-    expect(filterOptions(edgeFile.tasks as Task[]).status.map((x) => x.value)).toEqual([
+    expect(optionsOf(edgeFile.tasks as Task[]).status.map((x) => x.value)).toEqual([
       'todo',
       'in_progress',
       'in_review',
@@ -130,7 +148,7 @@ describe('filterOptions', () => {
   });
 
   it('is empty for no tasks, except the statuses, which come from the vocabulary', () => {
-    expect({ ...filterOptions([]), status: [] }).toEqual({
+    expect({ ...optionsOf([]), status: [] }).toEqual({
       sprint: [],
       release: [],
       component: [],
@@ -150,27 +168,24 @@ describe('filterOptions', () => {
       { ...standard[2], priority: 'urgent!' },
       standard[3],
     ];
-    expect(filterOptions(tasks).priority).toEqual([
+    expect(optionsOf(tasks).priority).toEqual([
       { value: 'P0', label: 'P0 Critical' },
       { value: 'P2', label: 'P2 Medium' },
       { value: 'P3', label: 'P3 Low' },
     ]);
     const p2 = filterTasks(tasks, filters({ priority: ['P2'] }));
     expect(ids(p2)).toEqual([standard[2].id, standard[3].id]);
-    expect(facetCounts(tasks, filters({})).priority.values.get('P2')).toBe(2);
   });
 });
 
 describe('sprints, releases and components (SR-7.1)', () => {
-  const file = sprintsFile as TasksFile;
-  // With atm's releases on them (its own, else its sprint's: the fake's, views.ts)
-  const tasks = withLinks(withKinds(file.tasks as Task[]), file.meta);
-  const m = sprintModel(file.meta, tasks, DEFAULT_VOCABULARY);
+  const { file, sprints = [] } = servedOf(sprintsFile);
+  const tasks = withLinks(withKinds(file.tasks ?? []), sprints);
+  const m = sprintModel(sprints, tasks, DEFAULT_VOCABULARY);
   const withComponents = tasks.map((t, i) => (i < 2 ? { ...t, components: ['api', 'ui'] } : t));
 
   it('the Sprint group: the active sprint, the planned ones, the backlog, then the closed ones', () => {
-    // Alan Turing (planned) has no task here: left out. The active one is ACTIVE: whichever sprint is active (T-323)
-    expect(filterOptions(tasks, undefined, m).sprint).toEqual([
+    expect(optionsOf(tasks, undefined, m).sprint).toEqual([
       { value: ACTIVE, label: 'Ada Lovelace', state: 'active' },
       { value: BACKLOG, label: 'Backlog' },
       { value: 'Foundations', label: 'Foundations', state: 'closed' },
@@ -179,9 +194,8 @@ describe('sprints, releases and components (SR-7.1)', () => {
 
   it('ACTIVE selects the active sprint, and nothing while none is active (T-323)', () => {
     expect(ids(filterTasks(tasks, filters({ sprint: [ACTIVE] }), undefined, m))).toEqual(['T-002', 'T-003', 'T-004']);
-    expect(facetCounts(tasks, filters({}), undefined, m).sprint.values.get(ACTIVE)).toBe(3);
     const none = sprintModel(
-      { ...file.meta, sprints: (file.meta!.sprints as object[]).map((s) => ({ ...s, state: 'closed' })) },
+      sprints.map((s) => ({ ...s, state: 'closed' as const })),
       tasks,
       DEFAULT_VOCABULARY,
     );
@@ -201,13 +215,12 @@ describe('sprints, releases and components (SR-7.1)', () => {
   });
 
   it("a task's release is its own, else its sprint's; tasks without one match only All", () => {
-    expect(filterOptions(tasks, undefined, m).release.map((o) => o.value)).toEqual(['1.0', '1.1']);
+    expect(optionsOf(tasks, undefined, m).release.map((o) => o.value)).toEqual(['1.0', '1.1']);
     expect(ids(filterTasks(tasks, filters({ release: ['1.0'] }), undefined, m))).toEqual(['T-001', 'T-002', 'T-003']);
-    expect(facetCounts(tasks, filters({}), undefined, m).release.values.get('1.1')).toBe(1);
   });
 
   it('components: a task matches any of its components', () => {
-    expect(filterOptions(withComponents, undefined, m).component.map((o) => o.value)).toEqual(['api', 'ui']);
+    expect(optionsOf(withComponents, undefined, m).component.map((o) => o.value)).toEqual(['api', 'ui']);
     expect(ids(filterTasks(withComponents, filters({ component: ['ui'] }), undefined, m))).toEqual(['T-001', 'T-002']);
   });
 });
@@ -221,7 +234,7 @@ describe('labels', () => {
   ];
 
   it('offers the labels in the data, alphabetically; meta.labels sets their text and order first', () => {
-    expect(filterOptions(withLabels).label).toEqual([
+    expect(optionsOf(withLabels).label).toEqual([
       { value: 'api', label: 'api' },
       { value: 'spike-2', label: 'spike-2' },
       { value: 'ux', label: 'ux' },
@@ -232,7 +245,7 @@ describe('labels', () => {
         { id: 'nope', label: 'nope' },
       ],
     });
-    expect(filterOptions(withLabels, vocab).label.map((o) => o.label)).toEqual(['UX', 'api', 'spike-2']);
+    expect(optionsOf(withLabels, vocab).label.map((o) => o.label)).toEqual(['UX', 'api', 'spike-2']);
   });
 
   it('a task matches when it has any selected label; tasks without labels match only "All"', () => {
@@ -242,30 +255,18 @@ describe('labels', () => {
     ]);
     expect(filterTasks(withLabels, filters({}))).toHaveLength(4);
   });
-
-  it('counts each label once per task that has it', () => {
-    const c = facetCounts(withLabels, filters({}));
-    expect(Object.fromEntries(c.label.values)).toEqual({ ux: 3, 'spike-2': 1, api: 1 });
-    expect(c.label.all).toBe(4);
-    expect(facetCounts(withLabels, filters({ label: ['api'] })).sprint.all).toBe(1);
-  });
-
-  it('search matches labels', () => {
-    expect(ids(searchTasks(withLabels, 'spike-2'))).toEqual([standard[0].id]);
-  });
 });
 
 describe('the stage group', () => {
   it('offers the stages done tasks have, in order; filters by them; tasks not done have none', () => {
     const done = standardFile.tasks.filter((t) => t.status === 'done') as Task[];
-    // Each with the stage atm gives it (the fake's, views.ts)
     const tasks = withKinds([
       { ...done[0], merged_at: '2026-04-01T00:00:00Z', pr: { number: 2 } },
       { ...done[1], pr: { number: 3, url: 'u' } },
       done[2],
       { ...(standardFile.tasks.find((t) => t.status === 'todo') as Task), pr: { number: 3 } },
     ]);
-    expect(filterOptions(tasks).stage).toEqual([
+    expect(optionsOf(tasks).stage).toEqual([
       { value: 'done', label: 'Done' },
       { value: 'in_pr', label: 'In PR' },
       { value: 'merged', label: 'Merged' },
@@ -282,43 +283,13 @@ describe('the agent group', () => {
     standard[3],
   ];
 
-  it('offers who started tasks (an older agent field too), shortened; filters and counts by it', () => {
-    expect(filterOptions(started).agent).toEqual([
+  it('offers who started tasks (an older agent field too), shortened; filters by it', () => {
+    expect(optionsOf(started).agent).toEqual([
       { value: 'alice@host:/repo', label: 'alice@host' },
       { value: 'claude:aaaa', label: 'claude:aaaa' },
       { value: 'claude:bbbb', label: 'claude:bbbb' },
     ]);
     expect(ids(filterTasks(started, filters({ agent: ['claude:bbbb'] })))).toEqual([standard[1].id]);
-    expect(facetCounts(started, filters({})).agent.values.get('claude:aaaa')).toBe(1);
-  });
-});
-
-describe('sortTasks', () => {
-  const t = (id: string, phase: number, priority?: string): Task => ({
-    id,
-    name: id,
-    phase,
-    type: 'feature',
-    description: '',
-    status: 'todo',
-    ...(priority ? { priority } : {}),
-  });
-  const tasks = [t('T-10', 0, 'P1'), t('T-2', 1, 'P0'), t('T-3', 0), t('T-1', 0, 'P1'), t('T-4', 0, 'P0')];
-
-  it('keeps the file order, or sorts by priority, then phase, then ID', () => {
-    expect(ids(sortTasks(tasks, 'file'))).toEqual(['T-10', 'T-2', 'T-3', 'T-1', 'T-4']);
-    expect(ids(sortTasks(tasks, 'priority'))).toEqual(['T-4', 'T-2', 'T-1', 'T-10', 'T-3']);
-  });
-
-  it("uses the project's priorities", () => {
-    const vocab = vocabulary({
-      priorities: [
-        { id: 'P1', label: 'P1' },
-        { id: 'P0', label: 'P0' },
-      ],
-      defaultPriority: 'P0',
-    });
-    expect(ids(sortTasks(tasks, 'priority', vocab))).toEqual(['T-1', 'T-10', 'T-3', 'T-4', 'T-2']);
   });
 });
 
@@ -373,107 +344,5 @@ describe('toggleFilter / isActive', () => {
     expect(isActive(f, 'status', 'all')).toBe(false);
     expect(isActive(f, 'status', 'done')).toBe(true);
     expect(isActive(f, 'sprint', 'all')).toBe(true);
-  });
-});
-
-describe('facetCounts', () => {
-  // standard.json: 12 tasks, 4 per phase (read as sprints). Phase 0: infra×2, docs, test (all done). Phase 1: feature
-  // (done), feature (in_progress), bugfix (todo), refactor (blocked). Phase 2: polish, test, feature (todo), docs
-  // (skipped).
-  const counts = (f: Partial<Record<keyof Filters, string[]>>) => facetCounts(standard, filters(f), undefined, model);
-  const asObject = (m: ReadonlyMap<string, number>) => Object.fromEntries([...m].sort());
-
-  it('without selections: every value over all tasks', () => {
-    const c = counts({});
-    expect(c.sprint.all).toBe(12);
-    expect(asObject(c.sprint.values)).toEqual({ 'Phase 0': 4, 'Phase 1': 4, 'Phase 2': 4 });
-    expect(asObject(c.type.values)).toEqual({
-      bugfix: 1,
-      docs: 2,
-      feature: 3,
-      infra: 2,
-      polish: 1,
-      refactor: 1,
-      test: 2,
-    });
-    expect(asObject(c.status.values)).toEqual({ blocked: 1, done: 5, in_progress: 1, skipped: 1, todo: 4 });
-  });
-
-  it("a group's own selection doesn't change its counts; the other groups count within it", () => {
-    const c = counts({ sprint: ['Phase 1'] });
-    expect(c.sprint.all).toBe(12);
-    expect(asObject(c.sprint.values)).toEqual({ 'Phase 0': 4, 'Phase 1': 4, 'Phase 2': 4 });
-    expect(c.type.all).toBe(4);
-    expect(asObject(c.type.values)).toEqual({ bugfix: 1, feature: 2, refactor: 1 });
-    expect(asObject(c.status.values)).toEqual({ blocked: 1, done: 1, in_progress: 1, todo: 1 });
-  });
-
-  it('selections in two groups: each group counts under the other two', () => {
-    const c = counts({ sprint: ['Phase 1'], type: ['feature'] });
-    expect(asObject(c.sprint.values)).toEqual({ 'Phase 1': 2, 'Phase 2': 1 }); // features by sprint
-    expect(asObject(c.type.values)).toEqual({ bugfix: 1, feature: 2, refactor: 1 }); // Phase 1 by type
-    expect(c.status.all).toBe(2);
-    expect(asObject(c.status.values)).toEqual({ done: 1, in_progress: 1 });
-  });
-
-  it('several values in one group combine with OR', () => {
-    const c = counts({ sprint: ['Phase 1', 'Phase 2'] });
-    expect(c.type.all).toBe(8);
-    expect(c.type.values.get('feature')).toBe(3);
-    expect(c.type.values.get('infra')).toBeUndefined();
-  });
-
-  it('a selection that matches nothing leaves the other groups at zero', () => {
-    const c = counts({ status: ['nonexistent'] });
-    expect(c.sprint.all).toBe(0);
-    expect(c.sprint.values.size).toBe(0);
-    expect(c.status.all).toBe(12);
-  });
-
-  it("agrees with filterTasks: a value's count is what selecting only it would show", () => {
-    const c = counts({ type: ['feature', 'test'] });
-    for (const [sprint, n] of c.sprint.values) {
-      const shown = filterTasks(
-        standard,
-        { ...emptyFilters(), type: new Set(['feature', 'test']), sprint: new Set([sprint]) },
-        undefined,
-        model,
-      );
-      expect(shown.length).toBe(n);
-    }
-  });
-});
-
-describe('searchTasks', () => {
-  const task = (id: string, name: string, description?: string, type = 'feature'): Task => ({
-    id,
-    name,
-    phase: 0,
-    type,
-    description: description as string,
-    status: 'todo',
-  });
-  const tasks = [
-    task('T-001', 'Login form', 'Email and password'),
-    task('T-002', 'Logout button', undefined, 'bugfix'),
-    task('T-010', 'Docs', 'How to log in', 'docs'),
-  ];
-  const ids = (query: string) => searchTasks(tasks, query).map((t) => t.id);
-
-  it('an empty or blank query matches everything', () => {
-    expect(searchTasks(tasks, '')).toBe(tasks);
-    expect(ids('   ')).toEqual(['T-001', 'T-002', 'T-010']);
-  });
-
-  it('matches ID, name, description and type, ignoring case', () => {
-    expect(ids('t-01')).toEqual(['T-010']);
-    expect(ids('LOG')).toEqual(['T-001', 'T-002', 'T-010']);
-    expect(ids('password')).toEqual(['T-001']);
-    expect(ids('bugfix')).toEqual(['T-002']);
-  });
-
-  it('every word must match', () => {
-    expect(ids('log button')).toEqual(['T-002']);
-    expect(ids('log nothing')).toEqual([]);
   });
 });

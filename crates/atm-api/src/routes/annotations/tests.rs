@@ -1,7 +1,3 @@
-//! The annotations route on a project whose history is a [`FakeRepository`]'s. What an annotation holds is atm-lib's
-//! and its tests': here, that the route asks for the file the query names and answers each class of result with its
-//! status and body.
-
 use atm_lib::FakeRepository;
 use atm_lib::runtime::MemoryRuntime;
 use axum::http::StatusCode;
@@ -11,7 +7,6 @@ use serde_json::{Value, json};
 use super::super::test_support::{Answer, answer, project, query};
 use super::*;
 
-/// `base` adds a.md (1 2); `c1`, ATM-1's by its subject, changes line 2
 fn repository() -> FakeRepository {
     let mut repo = FakeRepository::default();
     repo.commit_on_head("base", "base", &[("a.md", Some(b"1\n2\n"))]);
@@ -33,7 +28,6 @@ fn as_json<T: Serialize>(value: &T) -> Value {
     serde_json::to_value(value).unwrap()
 }
 
-/// Without `lines`, the file at a glance; with them, each in full: atm-lib's answer for the file `at` names, as it is
 #[test]
 fn a_file_or_its_lines_are_answered_as_atm_lib_annotates_them() {
     let repo = repository();
@@ -52,13 +46,11 @@ fn a_file_or_its_lines_are_answered_as_atm_lib_annotates_them() {
     let lines = project.annotations("a.md", Some(&c1), Some("2")).unwrap();
     assert_eq!(two.json(), as_json(&lines));
     assert_eq!(two.json()["tasks"][0]["key"], "ATM-1");
-    // At an older commit, the file as it had it
     let base = repo.names["base"].to_string();
     let older = annotations(&project, &format!("path=a.md&at={base}&lines=1-2"));
     assert_eq!(older.json()["lines"].as_array().map(Vec::len), Some(2));
 }
 
-/// Without `at`, the working copy's file: a line not committed yet among them
 #[test]
 fn with_no_commit_the_working_copys_file_is_annotated() {
     let mut repo = repository();
@@ -74,7 +66,6 @@ fn with_no_commit_the_working_copys_file_is_annotated() {
     assert_eq!(working.json()["lines"][2]["origin"], Value::Null);
 }
 
-/// Each refusal its status, with why
 #[test]
 fn what_cant_be_annotated_is_refused_with_its_status() {
     let repo = repository();
@@ -83,11 +74,9 @@ fn what_cant_be_annotated_is_refused_with_its_status() {
     let without_git =
         MemoryRuntime::of(super::super::test_support::project(&json!([]))).member("p1");
     for (text, on, status) in [
-        // no path, one outside the project, a revision that isn't a full object ID
         ("", &project, StatusCode::BAD_REQUEST),
         ("path=..%2Fx", &project, StatusCode::BAD_REQUEST),
         ("path=a.md&at=HEAD", &project, StatusCode::BAD_REQUEST),
-        // lines that aren't lines, or too many at once
         (
             &*format!("path=a.md&at={c1}&lines=2-1"),
             &project,
@@ -98,7 +87,6 @@ fn what_cant_be_annotated_is_refused_with_its_status() {
             &project,
             StatusCode::PAYLOAD_TOO_LARGE,
         ),
-        // a project outside git
         ("path=a.md", &without_git, StatusCode::FORBIDDEN),
     ] {
         let refused = annotations(on, text);

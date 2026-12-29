@@ -3,9 +3,6 @@
   import Icon, { type IconName } from '../ui/Icon.svelte';
   import type { LineItem, LineItems, LineTarget } from './annotations';
 
-  // What is behind a line (ATM-1133): a button per kind it has (its tasks, the review rounds it went through, the
-  // comments on it), left of its +. One item opens at once, in a tab of its own; several, a list of them, Bits UI's
-  // popover (in a portal: the run clips what is drawn past it). What an item says is text, never markup.
   let {
     items,
     line,
@@ -14,10 +11,8 @@
     onopen,
     onlist,
   }: {
-    /** A list opened or closed: its host keeps the buttons while one is open, the pointer gone to it */
     onlist?: (open: boolean) => void;
     items: LineItems;
-    /** The line, for the buttons' labels */
     line: number;
     left: string;
     top?: string;
@@ -30,7 +25,6 @@
     { kind: 'comments', icon: 'message-square', many: 'comments' },
   ] as const satisfies readonly { kind: keyof LineItems; icon: IconName; many: string }[];
 
-  /** The kind whose list is open */
   let listed = $state<keyof LineItems | null>(null);
   $effect(() => {
     onlist?.(listed !== null);

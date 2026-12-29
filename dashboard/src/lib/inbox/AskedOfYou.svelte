@@ -1,10 +1,7 @@
 <script lang="ts">
-  // *Asked of you* (ATM-814, docs/inbox-replies-design.md §4): on this project's Inbox page, the items it left in the
-  // user's other projects that wait on an answer from here, read across the registered projects. Each says the
-  // project it is in, the item and its open questions, and links to that project's inbox, where it is answered (as a
-  // person there, ATM-810's rule). Shown only when there is one; asked again with the page's inbox.
   import { untrack } from 'svelte';
-  import { loadAsked, type AskedItem } from '../api/inbox';
+  import type { AskedItem } from '$generated/api';
+  import { loadAsked } from '../api/inbox';
   import { itemName } from '../inbox-name';
   import type { Validators } from '../api/http';
   import CompMd from '../documents/CompMd.svelte';
@@ -28,19 +25,16 @@
       const result = await loadAsked(id, undefined, validators);
       if (ask.current() && !result.unchanged) [asked, validators] = [result.asked, result.validators];
     } catch (e) {
-      // Another project's inbox is extra: this page works without it (logged only)
       console.error('Asking what other projects ask of this one failed:', e);
     } finally {
       ask.done();
     }
   }
-  // Asked for this project, and again each time the page asks for its own inbox
   $effect(() => {
     void [project, refresh];
     untrack(() => void load());
   });
 
-  /** The open questions on an item, in its thread's order */
   const questionsOf = (entry: AskedItem) => (entry.item.replies ?? []).filter((r) => r.kind === 'question' && r.open);
   const firstLine = (text: string) =>
     text
@@ -61,7 +55,7 @@
           <div class="inbox-asked-head">
             <span class="inbox-asked-project">{entry.project_name}</span>
             <span class="inbox-id">{itemName(entry.item)}</span>
-            <span class="inbox-asked-title">{firstLine(entry.item.text)}</span>
+            <span class="inbox-asked-title">{firstLine(entry.item.text ?? '')}</span>
             {#if itemAddress(dashboard.workspace, entry.project, 'inbox')}
               <a class="inbox-asked-open" href={itemAddress(dashboard.workspace, entry.project, 'inbox')}
                 >Answer in {entry.project_name}'s inbox</a
@@ -71,7 +65,7 @@
           {#each questionsOf(entry) as question (question.id)}
             <div class="inbox-asked-question" data-reply={question.id}>
               <span class="inbox-asked-by">{question.id} · {question.by ?? ''}</span>
-              <CompMd text={question.body} />
+              <CompMd text={question.body ?? ''} />
             </div>
           {/each}
         </li>

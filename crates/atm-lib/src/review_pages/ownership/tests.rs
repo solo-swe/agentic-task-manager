@@ -1,33 +1,38 @@
-//! ATM-1129: a view's lines that its review's tasks wrote, on atm-vcs's fake repository and a project in memory.
-//! `base` adds a.md (1 2 3) and b.md; `c1`, ATM-1's by its subject, changes a.md's line 2; `c2`, ATM-2's, changes
-//! b.md; `c3`, whose subject names no task but which ATM-1 recorded, changes a.md's line 3; `c4`, ATM-2's, adds c.bin.
-
-use std::num::NonZeroU32;
-
-use atm_common::review::{ReviewHeader, ReviewId, ReviewRef, Round, Status};
-use atm_common::{Actor, Instant};
 use atm_review::code_review::{PointerOwner, SubmodulePointer};
 use atm_vcs::fake::{FakeRepository, id};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
+use crate::reviews::test_support::{at_commit, code_review, stored};
 use crate::runtime::MemoryRuntime;
+
+const ONE: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f0001";
+const TWO: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f0002";
+const ARCHIVED: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f0003";
+const MOVED: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f0004";
 
 fn history() -> FakeRepository {
     let mut repo = FakeRepository::default();
     repo.commit_on_head(
         "base",
         "base",
-        &[("a.md", Some(b"1\n2\n3\n")), ("b.md", Some(b"x\n"))],
+        &[
+            ("a.md", Some(b"1\n2\n3\n")),
+            ("b.md", Some(b"x\n")),
+            ("d.md", Some(b"d\n")),
+            ("e.md", Some(b"e\n")),
+        ],
     );
     repo.commit_on_head("c1", "feat(ATM-1): one", &[("a.md", Some(b"1\ntwo\n3\n"))]);
-    repo.commit_on_head("c2", "feat(ATM-2): other", &[("b.md", Some(b"y\n"))]);
+    repo.commit_on_head("c2", "feat(ABC-2): other", &[("b.md", Some(b"y\n"))]);
     repo.commit_on_head("c3", "c3", &[("a.md", Some(b"1\ntwo\nthree\n"))]);
     repo.commit_on_head(
         "c4",
         "feat(ATM-2): a picture",
         &[("c.bin", Some(b"\0\x01"))],
     );
+    repo.commit_on_head("c5", "c5", &[("d.md", Some(b"dd\n"))]);
+    repo.commit_on_head("c6", "feat(ATM-9): moved", &[("e.md", Some(b"ee\n"))]);
     repo
 }
 
@@ -35,81 +40,46 @@ fn sha(name: &str) -> String {
     id(name).to_string()
 }
 
-/// ATM-1, which recorded `c3`, and ATM-2, which recorded none
+fn task(
+    id: &str,
+    number: u64,
+    status: &str,
+    commit: Option<&str>,
+    aliases: &[&str],
+) -> atm_common::Task {
+    let mut task = json!({"id": id, "number": number, "aliases": aliases, "name": "a", "type": "feature", "status": status});
+    if let Some(commit) = commit {
+        task["commit"] = json!(sha(commit));
+    }
+    serde_json::from_value(task).unwrap()
+}
+
+fn keyed_meta() -> Value {
+    json!({"format": 2, "key": "ATM", "key_history": ["ABC"], "next_number": 5})
+}
+
 fn project() -> Project {
-    let task = |key: &str, commit: Option<&str>| {
-        let mut task =
-            json!({"id": key, "key": key, "name": "a", "type": "feature", "status": "in_review"});
-        if let Some(commit) = commit {
-            task["commit"] = json!(sha(commit));
-        }
-        serde_json::from_value::<atm_common::Task>(task).unwrap()
-    };
-    // A task from before keys: its ID is its key
-    let old = json!({"id": "OLD-1", "name": "b", "type": "feature", "status": "done"});
     let store = atm_db::MemoryStore::new(
         vec![
-            task("ATM-1", Some("c3")),
-            task("ATM-2", None),
-            serde_json::from_value(old).unwrap(),
+            task(ONE, 1, "in_review", Some("c3"), &[]),
+            task(TWO, 2, "in_review", None, &[]),
+            task(MOVED, 4, "in_review", None, &["ATM-9"]),
         ],
-        Vec::new(),
-        &serde_json::Map::new(),
+        vec![task(ARCHIVED, 3, "done", Some("c5"), &[])],
+        keyed_meta().as_object().unwrap(),
     )
     .unwrap();
     MemoryRuntime::of(store).open("p1")
 }
 
-fn round(number: u32, kind: RoundKind) -> Round {
-    Round {
-        number,
-        kind,
-        submodule: None,
-        files: Vec::new(),
-        by: Actor::named("claude:1234abcd"),
-        at: Instant::parse("2026-12-19T10:00:00Z").unwrap(),
-        note: None,
-    }
-}
-
-fn range(number: u32, base: &str, head: &str) -> Round {
-    round(
-        number,
-        RoundKind::Range {
-            base: sha(base),
-            head: sha(head),
-        },
+fn review(tasks: &[&str], rounds: &[&str]) -> CodeReview {
+    code_review(
+        tasks,
+        at_commit(&id("base")),
+        rounds.iter().map(|name| at_commit(&id(name))).collect(),
     )
 }
 
-/// CR-1 of `tasks`, with `rounds`, its baseline `base`
-fn review(tasks: &[&str], rounds: Vec<Round>) -> Review {
-    let at = Instant::parse("2026-12-19T10:00:00Z").unwrap();
-    Review {
-        header: ReviewHeader {
-            id: ReviewId("r".into()),
-            reference: ReviewRef("CR-1".into()),
-            number: 1,
-            title: "t".into(),
-            status: Status::Waiting,
-            tasks: tasks
-                .iter()
-                .map(|t| TaskHandle::parse(t).unwrap())
-                .collect(),
-            author: None,
-            worker: None,
-            reviewers: Vec::new(),
-            baseline: Some(id("base")),
-            created: at,
-            updated: at,
-        },
-        summary: String::new(),
-        chains: Vec::new(),
-        rounds,
-    }
-}
-
-/// Each file's row: `path: review|other +added -deleted`
 fn rows(lines: &BTreeMap<String, ReviewLines>) -> Vec<String> {
     lines
         .iter()
@@ -124,47 +94,127 @@ fn rows(lines: &BTreeMap<String, ReviewLines>) -> Vec<String> {
         .collect()
 }
 
-/// A review of ATM-1 over everything: a.md's lines its commits wrote, by its subject (c1) and by the record (c3), the
-/// lines they replaced as deleted; b.md, ATM-2's, not the review's; c.bin, binary, the review's, as nothing says
-/// otherwise. Of ATM-2, the other way round; of both, every line
+fn ours(lines: &BTreeMap<String, ReviewLines>) -> Vec<String> {
+    rows(lines)
+        .into_iter()
+        .filter(|row| row.contains(": review +[") && !row.contains("+[] -[]"))
+        .collect()
+}
+
 #[test]
 fn a_views_lines_are_the_reviews_tasks_by_subject_or_record() {
     let vcs = history().handle();
     let project = project();
-    let whole = vec![range(1, "base", "c4")];
     for (tasks, wanted) in [
-        (
-            vec!["ATM-1"],
-            vec![
-                "a.md: review +[2, 3] -[2, 3]",
-                "b.md: other +[] -[]",
-                "c.bin: review +[] -[]",
-            ],
-        ),
-        (
-            vec!["ATM-2"],
-            vec![
-                "a.md: other +[] -[]",
-                "b.md: review +[1] -[1]",
-                "c.bin: review +[] -[]",
-            ],
-        ),
+        (vec!["ATM-1"], vec!["a.md: review +[2, 3] -[2, 3]"]),
+        (vec!["ATM-2"], vec!["b.md: review +[1] -[1]"]),
         (
             vec!["ATM-1", "ATM-2"],
-            vec![
-                "a.md: review +[2, 3] -[2, 3]",
-                "b.md: review +[1] -[1]",
-                "c.bin: review +[] -[]",
-            ],
+            vec!["a.md: review +[2, 3] -[2, 3]", "b.md: review +[1] -[1]"],
         ),
+        (vec!["ATM-3"], vec!["d.md: review +[1] -[1]"]),
     ] {
-        let found = review_lines(&project, &vcs, &review(&tasks, whole.clone()), (1, None));
-        assert_eq!(rows(&found.unwrap()), wanted, "{tasks:?}");
+        let found = review_lines(&project, &vcs, &review(&tasks, &["c6"]), (1, None));
+        assert_eq!(ours(&found.unwrap()), wanted, "{tasks:?}");
     }
 }
 
-/// ATM-1131: the recorded rewrites move the tasks' commits, a rewrite of a rewritten commit too, whichever is listed
-/// first; a commit no rewrite maps keeps its task, and one never recorded gets none
+#[test]
+fn a_commit_recorded_on_a_task_is_its_whatever_its_message_says() {
+    let vcs = history().handle();
+    let project = project();
+    let only_c3 = review(&["ATM-1"], &["c1", "c3"]);
+    assert_eq!(
+        ours(&review_lines(&project, &vcs, &only_c3, (2, Some(1))).unwrap()),
+        ["a.md: review +[3] -[3]"],
+        "c3 names no task: its record says ATM-1"
+    );
+    let archived = review(&["ATM-3"], &["c4", "c5"]);
+    assert_eq!(
+        ours(&review_lines(&project, &vcs, &archived, (2, Some(1))).unwrap()),
+        ["d.md: review +[1] -[1]"],
+        "an archived task's record too"
+    );
+}
+
+#[test]
+fn every_commit_recorded_on_a_task_is_its_not_only_the_last() {
+    let vcs = history().handle();
+    let two_rounds = serde_json::from_value(json!({
+        "id": ONE, "number": 1, "name": "a", "type": "feature", "status": "in_review",
+        "commit": sha("c5"), "commits": [sha("c3"), sha("c5")],
+    }))
+    .unwrap();
+    let store = atm_db::MemoryStore::new(
+        vec![two_rounds],
+        Vec::new(),
+        keyed_meta().as_object().unwrap(),
+    )
+    .unwrap();
+    let project = MemoryRuntime::of(store).open("p1");
+    let found = review_lines(
+        &project,
+        &vcs,
+        &review(&["ATM-1"], &["c1", "c3", "c5"]),
+        (3, Some(1)),
+    );
+    assert_eq!(
+        ours(&found.unwrap()),
+        ["a.md: review +[3] -[3]", "d.md: review +[1] -[1]"],
+        "c3 and c5 name no task: both are recorded on ATM-1"
+    );
+}
+
+#[test]
+fn a_review_naming_its_task_by_id_or_an_earlier_prefix_has_its_lines() {
+    let vcs = history().handle();
+    let project = project();
+    for tasks in [vec![ONE], vec!["ABC-1"]] {
+        let found = review_lines(&project, &vcs, &review(&tasks, &["c6"]), (1, None));
+        assert_eq!(
+            ours(&found.unwrap()),
+            ["a.md: review +[2, 3] -[2, 3]"],
+            "{tasks:?}"
+        );
+    }
+    let found = review_lines(&project, &vcs, &review(&["ABC-2"], &["c6"]), (1, None));
+    assert_eq!(
+        ours(&found.unwrap()),
+        ["b.md: review +[1] -[1]"],
+        "and a commit written with the earlier prefix is its task's"
+    );
+}
+
+#[test]
+fn a_commit_naming_a_tasks_old_key_is_that_tasks() {
+    let vcs = history().handle();
+    let project = project();
+    let found = review_lines(&project, &vcs, &review(&["ATM-4"], &["c6"]), (1, None));
+    assert_eq!(ours(&found.unwrap()), ["e.md: review +[1] -[1]"]);
+}
+
+#[test]
+fn a_project_from_before_task_keys_names_its_tasks_by_id() {
+    let vcs = history().handle();
+    let store = atm_db::MemoryStore::new(
+        vec![serde_json::from_value(
+            json!({"id": "ATM-1", "name": "a", "type": "feature", "status": "in_review", "commit": sha("c3")}),
+        )
+        .unwrap()],
+        Vec::new(),
+        &serde_json::Map::new(),
+    )
+    .unwrap();
+    let project = MemoryRuntime::of(store).open("p1");
+    let found = review_lines(
+        &project,
+        &vcs,
+        &review(&["ATM-1"], &["c1", "c3"]),
+        (2, Some(1)),
+    );
+    assert_eq!(ours(&found.unwrap()), ["a.md: review +[3] -[3]"]);
+}
+
 #[test]
 fn the_commit_owners_follow_the_recorded_rewrites() {
     use atm_review::code_review::{CommitPair, HistoryEdit, LineMoves, Rewrite, RewriteSource};
@@ -182,7 +232,6 @@ fn the_commit_owners_follow_the_recorded_rewrites() {
     {
         let store = project.review_store();
         let mut store = store.lock().unwrap();
-        // c3 rebased as y, then y amended as z; c2 (no task recorded it) rebased as w
         store.record_rewrite(&rewrite("y", "z")).unwrap();
         store.record_rewrite(&rewrite("c3", "y")).unwrap();
         store.record_rewrite(&rewrite("c2", "w")).unwrap();
@@ -191,77 +240,52 @@ fn the_commit_owners_follow_the_recorded_rewrites() {
     let task = |name: &str| owners.recorded(&CommitId::new(id(name))).cloned();
     let atm_1 = Some(TaskKey::parse("ATM-1").unwrap());
     assert_eq!(
-        [task("c3"), task("y"), task("z"), task("w")],
-        [atm_1.clone(), atm_1.clone(), atm_1, None]
+        [task("c3"), task("y"), task("z"), task("w"), task("c5")],
+        [
+            atm_1.clone(),
+            atm_1.clone(),
+            atm_1,
+            None,
+            Some(TaskKey::parse("ATM-3").unwrap())
+        ]
     );
 }
 
-/// Since an earlier round: from that round's end; a commit round's whole change from the review's baseline
 #[test]
 fn a_view_since_a_round_or_of_commit_rounds_runs_between_their_commits() {
     let vcs = history().handle();
     let project = project();
-    let two = review(
-        &["ATM-1"],
-        vec![range(1, "base", "c1"), range(2, "c1", "c3")],
-    );
+    let two = review(&["ATM-1"], &["c1", "c3"]);
     assert_eq!(
         rows(&review_lines(&project, &vcs, &two, (2, Some(1))).unwrap()),
         ["a.md: review +[3] -[3]", "b.md: other +[] -[]"]
     );
-    let commit = |number: u32, name: &str| {
-        round(
-            number,
-            RoundKind::Commit {
-                commit: sha(name),
-                version: NonZeroU32::MIN,
-            },
-        )
-    };
-    let commits = review(&["ATM-1"], vec![commit(1, "c1"), commit(2, "c2")]);
+    let commits = review(&["ATM-1"], &["c1", "c2"]);
     assert_eq!(
         rows(&review_lines(&project, &vcs, &commits, (2, None)).unwrap()),
         ["a.md: review +[2] -[2]", "b.md: other +[] -[]"]
     );
 }
 
-/// No split where all of it is the review's, or none can be made: a review of no task; a working tree or files round;
-/// a commit round with no baseline; a round or a commit this clone hasn't
 #[test]
 fn a_view_with_no_tasks_no_commits_or_none_held_has_no_split() {
     let vcs = history().handle();
     let project = project();
-    let working = round(1, RoundKind::Working { base: sha("base") });
-    let mut no_baseline = review(
+    let base = id("base");
+    let working = code_review(&["ATM-1"], at_commit(&base), vec![stored(Some(&base), "")]);
+    let files = code_review(&["ATM-1"], stored(None, ""), vec![stored(None, "")]);
+    let after_files = code_review(
         &["ATM-1"],
-        vec![round(
-            1,
-            RoundKind::Commit {
-                commit: sha("c1"),
-                version: NonZeroU32::MIN,
-            },
-        )],
+        stored(None, ""),
+        vec![stored(None, ""), at_commit(&id("c1"))],
     );
-    no_baseline.header.baseline = None;
     for (case, review, shown) in [
-        ("no task", review(&[], vec![range(1, "base", "c4")]), 1),
-        ("working tree", review(&["ATM-1"], vec![working]), 1),
-        (
-            "files",
-            review(&["ATM-1"], vec![round(1, RoundKind::Files)]),
-            1,
-        ),
-        ("no baseline", no_baseline, 1),
-        (
-            "no such round",
-            review(&["ATM-1"], vec![range(1, "base", "c4")]),
-            2,
-        ),
-        (
-            "a commit not held",
-            review(&["ATM-1"], vec![range(1, "base", "gone")]),
-            1,
-        ),
+        ("no task", review(&[], &["c4"]), 1),
+        ("working tree", working, 1),
+        ("files", files, 1),
+        ("a commit after files", after_files, 2),
+        ("no such round", review(&["ATM-1"], &["c4"]), 2),
+        ("a commit not held", review(&["ATM-1"], &["gone"]), 1),
     ] {
         assert_eq!(
             review_lines(&project, &vcs, &review, (shown, None)),
@@ -271,18 +295,61 @@ fn a_view_with_no_tasks_no_commits_or_none_held_has_no_split() {
     }
 }
 
-/// A task named by its ID is found by it, by its key, or by its ID where it has none (from before keys); one not in
-/// the project owns nothing
 #[test]
-fn a_task_named_by_its_id_is_the_projects_task_of_that_id() {
+fn a_review_names_its_tasks_by_their_keys_now() {
     let project = project();
-    let id = |text: &str| TaskHandle::Id(atm_common::TaskId::parse(text).unwrap());
-    let found = review_tasks(&project, &[id("ATM-1"), id("OLD-1"), id("T-9")]);
+    let store = crate::reviews::store(&project).unwrap();
+    let model = ReviewModel::Code(review(&[ONE, "ABC-2", "ATM-4", "ATM-7"], &["c1"]));
+    let found = review_tasks(&project, &*store, &model);
     let key = |text: &str| TaskKey::parse(text).unwrap();
-    assert_eq!(found, HashSet::from([key("ATM-1"), key("OLD-1")]));
+    assert_eq!(
+        found,
+        HashSet::from([key("ATM-1"), key("ATM-2"), key("ATM-4"), key("ATM-7")]),
+        "a key the project hasn't is kept"
+    );
 }
 
-/// A submodule's move this clone can't walk: the review's when its mover is one of its tasks or isn't known
+#[test]
+fn the_other_writers_of_a_file_are_other_tasks_no_known_task_or_both() {
+    let ours = HashSet::from([TaskKey::parse("ATM-1").unwrap()]);
+    let task = |key: &str| Owner::Task(TaskKey::parse(key).unwrap());
+    let unknown = || Owner::Unknown(CommitId::new(id("c9")));
+    for (owners, wanted) in [
+        (vec![], OtherWriters::Nobody),
+        (vec![task("ATM-1"), Owner::Baseline], OtherWriters::Nobody),
+        (vec![task("ATM-1"), task("ATM-2")], OtherWriters::OtherTasks),
+        (vec![unknown()], OtherWriters::NoKnownTask),
+        (
+            vec![task("ATM-2"), unknown(), task("ATM-1")],
+            OtherWriters::Both,
+        ),
+    ] {
+        assert_eq!(
+            OtherWriters::of(owners.clone(), &ours),
+            wanted,
+            "{owners:?}"
+        );
+    }
+}
+
+#[test]
+fn a_view_says_who_else_wrote_a_file_not_the_reviews() {
+    let vcs = history().handle();
+    let project = project();
+    let found = review_lines(
+        &project,
+        &vcs,
+        &review(&["ATM-2"], &["c1", "c3"]),
+        (2, Some(1)),
+    )
+    .unwrap();
+    assert_eq!(
+        found["a.md"].others,
+        OtherWriters::OtherTasks,
+        "c3 is ATM-1's by its record"
+    );
+}
+
 #[test]
 fn a_pointers_move_is_the_reviews_when_its_mover_is_or_isnt_known() {
     let tasks = HashSet::from([TaskKey::parse("ATM-1").unwrap()]);

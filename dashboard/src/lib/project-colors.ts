@@ -1,7 +1,3 @@
-// A color for each project on the All projects board (ATM-795, inbox IN-13), so a card says whose it is at a glance,
-// each project its own. The projects have a palette of their own (ATM-1075): each theme and mode sets
-// --project-1 … --project-8, every two at least 15 apart and each readable as a label
-// (tests/checks/project-palette.test.ts), apart from the status colors, whose few hues sat too close for eight.
 import { idHash } from './projects';
 
 /** The projects' palette, in the workspace colors' order (WORKSPACE_COLORS below): theme tokens */
@@ -29,7 +25,6 @@ export function workspaceColor(name: string | undefined): string | null {
   return at < 0 ? null : projectColor(at);
 }
 
-/** Whether `index` is one of the palette's */
 const isIndex = (index: unknown): index is number =>
   Number.isInteger(index) && (index as number) >= 0 && (index as number) < PROJECT_COLOR_COUNT;
 

@@ -1,9 +1,4 @@
-// A project's vocabularies (docs/v4/data-model.md §2-3): statuses with kinds, types, priorities, labels, components
-// and the workflow, as atm resolved them (the tasks response's `vocabulary`, ATM-718): the dashboard never parses meta
-// for them. A vocabulary atm reads as broken is served as far as it works, with its problems (the footer shows them).
-// A task's kind is atm's (`derived.kind`). The kinds and the defaults are common's, the data atm uses
-// (crates/atm-common/schema/vocabularies.json, generated into $generated/vocabularies.ts, T-367).
-import type { ProjectVocabulary } from '$generated/types';
+import type { VocabularyView } from '$generated/api';
 import * as common from '$generated/vocabularies';
 import type { StatusKind } from '$generated/vocabularies';
 import type { Component } from './components';
@@ -22,7 +17,8 @@ export interface Term {
 }
 
 export interface Workflow {
-  type: string;
+  /** atm fills in the default where the project leaves it out */
+  type: string | null;
   base?: string;
   verify: boolean;
   commitTemplate?: string;
@@ -36,8 +32,6 @@ export interface Vocabulary {
   /** Most urgent first */
   priorities: Term[];
   defaultPriority: string;
-  /** Phase names, of a project from before sprints */
-  phaseNames: ReadonlyMap<number, string>;
   /** meta.labels: the text and order of labels it lists (others show as they are, after them) */
   labels: Term[];
   /** The project's components, in order */
@@ -56,7 +50,6 @@ export const DEFAULT_VOCABULARY: Vocabulary = {
   types: DEFAULT_TYPES,
   priorities: DEFAULT_PRIORITIES,
   defaultPriority: common.DEFAULT_PRIORITY,
-  phaseNames: new Map(),
   labels: [],
   components: [],
   workflow: null,
@@ -64,7 +57,7 @@ export const DEFAULT_VOCABULARY: Vocabulary = {
 
 /** The vocabulary atm serves (the tasks response's `vocabulary`), as the dashboard uses it; the defaults before atm
  * has served one */
-export function fromServed(served: ProjectVocabulary | undefined): Vocabulary {
+export function fromServed(served: VocabularyView | undefined): Vocabulary {
   if (!served) return DEFAULT_VOCABULARY;
   const w = served.workflow;
   return {
@@ -72,16 +65,15 @@ export function fromServed(served: ProjectVocabulary | undefined): Vocabulary {
     types: served.types,
     priorities: served.priorities,
     defaultPriority: served.default_priority,
-    phaseNames: new Map(served.phases.map((p) => [p.id, p.name])),
     labels: served.labels,
     components: served.components,
     workflow: w
       ? {
-          type: w.type,
+          type: w.type ?? null,
           base: w.base,
           verify: w.verify !== false,
           commitTemplate: w.commit_template,
-          trailers: w.trailers?.require ?? [],
+          trailers: typeof w.trailers === 'object' && w.trailers ? w.trailers.require : [],
         }
       : null,
   };
@@ -134,14 +126,10 @@ export function statusLabel(vocab: Vocabulary, status: string): string {
   return statusDef(vocab, status)?.label ?? humanize(status);
 }
 
-export function typeLabel(vocab: Vocabulary, type: string): string {
+/** A type's label; none for a task without one (an inbox item has no type, ATM-1172) */
+export function typeLabel(vocab: Vocabulary, type: string | undefined): string {
+  if (!type) return '';
   return vocab.types.find((t) => t.id === type)?.label ?? humanize(type);
-}
-
-/** "Phase 2" or "Phase 2 · Foundations" when the phase is named */
-export function phaseLabel(vocab: Vocabulary, phase: number): string {
-  const name = vocab.phaseNames.get(phase);
-  return name ? `Phase ${phase} · ${name}` : `Phase ${phase}`;
 }
 
 /** The task's priority ID, as atm says (`derived.priority`, ATM-680); without it (a task atm hasn't served), its own

@@ -1,13 +1,9 @@
-// Numbers behind the Activity widget in the top bar: activity over time (completions, who was working, time per
-// task). Progress (overall, per sprint and type) is atm's (ATM-722, lib/stats.ts).
 import { isAgent } from './actors';
 import { keyOf } from './keys';
 import { completions, type Completion } from './timeline';
 import type { Task } from './types';
 import { taskKind } from './vocab';
 import { startedBy, withYou, workMinutes, workSpans } from './work';
-
-// ---- activity over time ----
 
 export interface ActivityBucket {
   start: number;
@@ -53,7 +49,6 @@ export interface ActivitySeries {
   idleMs: number;
 }
 
-/** Idle stretches from the first work (or `from`, if later) to `to`, and their total. */
 function idleIn(work: { start: number; end: number }[], from: number, to: number) {
   if (work.length === 0) return { idle: [], idleMs: 0 };
   const begin = Math.max(from, Math.min(...work.map((w) => w.start)));
@@ -81,7 +76,6 @@ export function gaps(intervals: { start: number; end: number }[], from: number, 
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
-// Labels read after "per" and "the whole": "per hour", "the whole 6 hours"
 const BUCKET_SIZES: [number, string][] = [
   [5 * MINUTE, '5 minutes'],
   [15 * MINUTE, '15 minutes'],
@@ -130,8 +124,6 @@ export function cycleScaleMax(minutes: number[]): number {
   return Math.max(1, s[Math.ceil(0.9 * s.length) - 1]);
 }
 
-// ---- the period the Activity panel looks at ----
-
 export const ACTIVITY_PRESETS = ['hour', 'day', 'week', 'month', 'all', 'custom'] as const;
 export type ActivityPreset = (typeof ACTIVITY_PRESETS)[number];
 export const ACTIVITY_PRESET_LABELS: Record<ActivityPreset, string> = {
@@ -154,7 +146,6 @@ export interface ActivityRange {
   to?: number;
 }
 
-/** Local calendar start of the day, week (Monday) or month containing `t`, moved by `offset` units. */
 function unitStart(preset: 'day' | 'week' | 'month', t: number, offset: number): number {
   const d = new Date(t);
   if (preset === 'day') return new Date(d.getFullYear(), d.getMonth(), d.getDate() + offset).getTime();
@@ -267,10 +258,8 @@ export const ongoing = (bucket: ActivityBucket, now: number) => bucket.end > now
  */
 export function sparklineTitle(series: ActivitySeries, now: number, archiveLeftOut = false, opens = true): string {
   const unit = series.unitLabel;
-  // "day" → "days", "30 days" → "periods of 30 days"
   const counted = /^\d/.test(unit);
   const parts = [
-    // The pill charts the task files alone (ATM-739): with an archive, it says so
     `Tasks completed per ${unit}, all time: ${series.totalCompleted}${archiveLeftOut ? ' (archived tasks left out)' : ''}`,
     `the line is the average of the last 3 ${counted ? `periods of ${unit}` : `${unit}s`}`,
   ];
@@ -301,16 +290,13 @@ export function activitySeries(
 
   const [bucketMs, unitLabel] =
     BUCKET_SIZES.find(([size]) => size === bucket) ??
-    // Buckets under an hour only for a chosen period (e.g. the last hour); all time starts at hours
     BUCKET_SIZES.find(([size]) => (period || size >= HOUR) && (last - first) / size < MAX_ACTIVITY_BUCKETS) ??
     BUCKET_SIZES[BUCKET_SIZES.length - 1];
-  // Align buckets to local time (midnight for days)
   const offset = new Date(first).getTimezoneOffset() * 60_000;
   const origin = Math.floor((first - offset) / bucketMs) * bucketMs + offset;
   const count = Math.floor((last - origin) / bucketMs) + 1;
 
   const typeOf = new Map(tasks.map((t) => [t.id, t.type]));
-  // Work intervals per agent: each stretch of each task's work, as atm counts it (ATM-721, work.ts), by who did it
   const work = tasks.flatMap((t) =>
     workSpans(t, now)
       .filter((p) => p.end > p.start)
@@ -329,7 +315,6 @@ export function activitySeries(
       const overlap = Math.min(end, w.end) - Math.max(start, w.start);
       if (overlap > 0) agentBusy[w.agent] = (agentBusy[w.agent] ?? 0) + overlap / bucketMs;
     }
-    // An agent on two tasks at once is still one agent at work; unattributed work counts as one agent too (T-247)
     const byKind = { agents: 0, people: 0 };
     for (const a of Object.keys(agentBusy)) {
       agentBusy[a] = Math.min(1, agentBusy[a]);
@@ -346,7 +331,6 @@ export function activitySeries(
     });
   }
 
-  // Time per task is its work, as atm counts it (ATM-721): every attempt and round; the reviews aren't part of it
   const cycleTimes: CycleTime[] = tasks
     .filter((t) => kind(t) === 'done')
     .map((t) => ({ t, c: ms(t.completed_at), minutes: workMinutes(t, now) }))

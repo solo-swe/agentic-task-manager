@@ -1,5 +1,3 @@
-//! Stretches of time, in milliseconds since 1970: their union, one less another, the gaps between them.
-
 /// A stretch of time, `[start, end)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Interval {

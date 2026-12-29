@@ -1,9 +1,6 @@
-//! The config file's lines, its keys and their variables, where the file is, and what is refused, in a folder of the
-//! test's own (never the user's: a `FakeEnvironment` names no config folder).
-
 use std::path::Path;
 
-use super::{ConfigFile, ConfigValues, valid_key, variable_name};
+use super::{ConfigEntry, ConfigFile, ConfigValues, valid_key, variable_name};
 use crate::scratch::Scratch;
 use crate::{Error, FakeEnvironment};
 
@@ -27,6 +24,100 @@ fn a_file_is_key_value_lines_with_blank_lines_and_comments_between() {
         values.unknown_keys(&["state.dir", "workspaces.store"]),
         ["empty", "url"]
     );
+}
+
+fn values(pairs: &[(&str, &str)]) -> ConfigValues {
+    ConfigValues::of(pairs).unwrap()
+}
+
+#[test]
+fn a_namespace_is_the_keys_under_it_without_its_prefix() {
+    let config = values(&[
+        ("atm.db.name", "sidedb"),
+        ("atm.db.params.database", "tasks"),
+        ("atm.db.params.sync_interval_ms", "5000"),
+        ("atm.dbx", "not under it"),
+    ]);
+    assert_eq!(
+        config.section("atm.db.params"),
+        values(&[("database", "tasks"), ("sync_interval_ms", "5000")])
+    );
+    assert_eq!(
+        config.section("atm.db").section("params").get("database"),
+        Some("tasks"),
+        "a namespace's namespace"
+    );
+    assert!(config.section("nowhere").is_empty());
+}
+
+#[test]
+fn a_list_is_its_indexed_keys_in_the_order_of_their_indexes() {
+    let config = values(&[
+        ("workspace.projects.0", "p1"),
+        ("workspace.projects.0.name", "Website"),
+        ("workspace.projects.10", "p11"),
+        ("workspace.projects.2.name", "No ID"),
+        ("workspace.projects.x", "not an index"),
+        ("workspace.projects.1", ""),
+    ]);
+    let entry = |value: Option<&str>, keys: &[(&str, &str)]| ConfigEntry {
+        value: value.map(String::from),
+        keys: values(keys),
+    };
+    assert_eq!(
+        config.list("workspace.projects"),
+        [
+            entry(Some("p1"), &[("name", "Website")]),
+            entry(None, &[]),
+            entry(None, &[("name", "No ID")]),
+            entry(Some("p11"), &[]),
+        ],
+        "by index, 10 after 2; an empty value is none"
+    );
+    assert_eq!(config.list("nowhere"), []);
+    let mut again = values(&[("workspace.name", "Mine"), ("workspace.projects.7", "gone")]);
+    again
+        .set_list("workspace.projects", &config.list("workspace.projects"))
+        .unwrap();
+    assert_eq!(
+        again.keys().collect::<Vec<_>>(),
+        [
+            "workspace.name",
+            "workspace.projects.0",
+            "workspace.projects.0.name",
+            "workspace.projects.2.name",
+            "workspace.projects.3",
+        ]
+    );
+    let mut written = config.list("workspace.projects");
+    written.remove(1);
+    assert_eq!(again.list("workspace.projects"), written);
+}
+
+#[test]
+fn keys_are_set_cleared_and_written_back_as_lines() {
+    let mut config = ConfigValues::default();
+    config.set("a.b", " two\nlines ").unwrap();
+    config.set_or_remove("a.c", Some("x")).unwrap();
+    config
+        .set_section("a.d", &values(&[("e", "1"), ("f", "2")]))
+        .unwrap();
+    assert_eq!(config.get("a.b"), Some("two lines"), "one line, trimmed");
+    assert_eq!(
+        config.to_text(),
+        "a.b = two lines\na.c = x\na.d.e = 1\na.d.f = 2\n"
+    );
+    assert_eq!(ConfigValues::parse(&config.to_text()).unwrap(), config);
+    config.set_or_remove("a.c", None).unwrap();
+    config.clear("a.d");
+    assert_eq!(config.to_text(), "a.b = two lines\n");
+    for refused in [
+        config.set("A", "x"),
+        config.set_section("a..b", &ConfigValues::default()),
+        config.set_list("", &[]),
+    ] {
+        assert!(matches!(refused, Err(Error::Invalid(_))));
+    }
 }
 
 #[test]
@@ -79,7 +170,6 @@ fn parameters_are_values_too_and_their_keys_checked() {
 #[test]
 fn the_file_is_the_one_atm_config_names_and_none_is_empty() {
     let dir = Scratch::new();
-    // Absolute on every platform (a drive on Windows: ATM-994)
     let absolute = crate::test_path::absolute_text("abs");
     let file = dir.with_file(
         "conf/atm.conf",
@@ -106,7 +196,6 @@ fn the_file_is_the_one_atm_config_names_and_none_is_empty() {
         "without a home folder, ~ is a folder's name"
     );
     assert_eq!(config.path("other", Some(home)), None);
-    // A file that isn't there is empty; an environment with no config folder names none
     let missing = FakeEnvironment::of(&[("ATM_CONFIG", dir.join("none").to_str().unwrap())]);
     assert_eq!(
         ConfigFile::read_in(&missing).unwrap().values,

@@ -1,17 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { actorsOf, vocabCounts } from '../../src/lib/projectinfo';
-import type { Task } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
 import { fromServedSprints } from '../../src/lib/sprints';
-import { sprint, vocabulary, withKinds } from './views';
+import { sprint, vocabulary } from './views';
 
-const T0 = Date.parse('2026-05-01T08:00:00Z');
-const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
-/** A task as atm serves it: with its kind */
-const task = (id: string, fields: Partial<Task>): Task =>
-  withKinds([{ id, name: id, phase: 0, type: 'feature', description: '', status: 'todo', ...fields } as Task])[0];
-
-// Who worked on it is atm's (ATM-722: atm-lib's stats::people, its cases there); the dashboard reads its answer
 describe('actorsOf', () => {
   it('atm’s people as they are, its agents in the panel’s names; nobody before atm answers', () => {
     const people = [{ name: 'Hakan', created: 4, started: 0, completed: 1 }];
@@ -26,26 +18,35 @@ describe('actorsOf', () => {
 
 describe('vocabCounts', () => {
   const vocab = vocabulary({
-    phaseNames: new Map([
-      [0, 'Foundations'],
-      [3, 'Later'],
-    ]),
     labels: [
       { id: 'ux', label: 'User experience' },
       { id: 'unused', label: 'Not used yet' },
     ],
   });
-  const tasks = [
-    task('T-1', { phase: 0, status: 'done', labels: ['ux', 'zeta'] }),
-    task('T-2', { phase: 0, status: 'skipped', priority: 'P0' }),
-    task('T-3', { phase: 1, status: 'todo', started_at: at(0), labels: ['ux'] }),
-    task('T-4', { phase: 2, status: 'todo', type: 'chore' }),
-    task('T-5', { phase: 2, status: 'parked' }),
-  ];
-  const v = vocabCounts(tasks, vocab);
+  const none = new Map<string, number>();
+  const uses = {
+    type: new Map([
+      ['feature', 4],
+      ['chore', 1],
+    ]),
+    status: new Map([
+      ['done', 1],
+      ['skipped', 1],
+      ['todo', 2],
+      ['parked', 1],
+    ]),
+    priority: new Map([
+      ['P0', 1],
+      ['P2', 4],
+    ]),
+    label: new Map([
+      ['ux', 2],
+      ['zeta', 1],
+    ]),
+  };
+  const v = vocabCounts(uses, vocab);
 
   it('sprints (T-323): the active, the planned in order, the closed most recent first, with atm’s counts; its backlog', () => {
-    // atm's sprints and backlog (ATM-720): a sprint's tasks but the skipped, the backlog's unfinished tasks
     const model = fromServedSprints({
       sprints: [
         sprint({ id: 'One', state: 'closed', total: 1 }),
@@ -54,9 +55,8 @@ describe('vocabCounts', () => {
         sprint({ id: 'Four' }),
       ],
       backlog: 1,
-      from_phases: false,
     });
-    const counted = vocabCounts([], DEFAULT_VOCABULARY, model);
+    const counted = vocabCounts({ type: none, status: none, priority: none, label: none }, DEFAULT_VOCABULARY, model);
     expect(counted.sprints).toEqual([
       { id: 'Three', state: 'active', count: 2 },
       { id: 'Four', state: 'planned', count: 0 },
@@ -64,7 +64,6 @@ describe('vocabCounts', () => {
       { id: 'One', state: 'closed', count: 1 },
     ]);
     expect(counted.backlog).toBe(1);
-    // Without sprints: none
     expect(v.sprints).toEqual([]);
     expect(v.backlog).toBe(0);
   });

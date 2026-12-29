@@ -5,6 +5,7 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {
+            "id": "p1",
             "statuses": [
               { "id": "todo", "label": "To Do", "kind": "todo" },
               { "id": "doing", "label": "Doing", "kind": "active" },
@@ -26,6 +27,7 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {
+            "id": "p1",
             "statuses": [
               { "id": "todo", "label": "To Do", "kind": "todo" },
               { "id": "doing", "label": "Doing", "kind": "active" },
@@ -58,7 +60,10 @@
     "name": "atm project vocab rename priority: the default priority follows, and the label alone can change (T-500)",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [{ "id": "T-1", "status": "todo", "priority": "P2" }] }
+        ".agentic-task-manager/tasks.json": {
+          "meta": { "id": "p1" },
+          "tasks": [{ "id": "T-1", "status": "todo", "priority": "P2" }]
+        }
       }
     },
     "args": ["project", "vocab", "rename", "priority", "P2", "normal"],
@@ -67,6 +72,7 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {
+            "id": "p1",
             "priorities": [
               { "id": "P0", "label": "Critical" },
               { "id": "P1", "label": "High" },
@@ -283,7 +289,15 @@
               "status": "backlog",
               "updated_at": "2026-05-01T10:00:00Z",
               "updated_by": "alice",
-              "notes": [{ "at": "2026-05-01T10:00:00Z", "kind": "failure", "text": "broken", "by": "alice" }]
+              "notes": [
+                {
+                  "id": "019de2fb-1900-7fe7-a7fc-db5630aa86b9",
+                  "at": "2026-05-01T10:00:00Z",
+                  "kind": "failure",
+                  "text": "broken",
+                  "by": "alice"
+                }
+              ]
             }
           ]
         }
@@ -291,7 +305,7 @@
     }
   },
   {
-    "name": "an unknown kind is an error naming it, and nothing is written",
+    "name": "a kind atm doesn't know is none, an error naming the status, and nothing is written",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
@@ -309,7 +323,7 @@
     "expect": {
       "exit": 1,
       "stderrIncludes": [
-        "atm: meta.statuses: \"waiting\" has the kind 'pending'; use one of todo, active, review, blocked, done, skipped"
+        "atm: meta.statuses: \"waiting\" has the kind none; use one of todo, active, review, blocked, done, skipped"
       ],
       "files": {
         ".agentic-task-manager/tasks.json": {

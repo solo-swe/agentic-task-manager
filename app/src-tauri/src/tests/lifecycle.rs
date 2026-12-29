@@ -1,6 +1,3 @@
-//! The app as its start makes it and as its windows' events change it, on Tauri's mock runtime: what the real app's
-//! start (`start.rs`, run only by the real app) hands the functions tested here.
-
 use atm_common::test_dir::TestDir;
 use atm_lib::runtime::MemoryRuntime;
 use tauri::ipc::Channel;
@@ -10,7 +7,6 @@ use tauri::{App, Manager, WebviewUrl, WebviewWindowBuilder};
 use crate::commands::AppState;
 use crate::session::{self, Tabs};
 
-/// The app on the mock runtime, as the real app's start builds it, with its main window
 fn mock_app() -> App<MockRuntime> {
     let store = atm_lib::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new())
         .expect("task data");
@@ -28,13 +24,10 @@ fn mock_app() -> App<MockRuntime> {
     app
 }
 
-/// A page's tabs: the board
 fn board() -> Tabs {
     serde_json::from_value(serde_json::json!({"addresses": ["/board"], "active": 0})).expect("tabs")
 }
 
-/// As it starts, the app keeps its windows in its data folder's file, bringing back those kept there; with no data
-/// folder, nowhere
 #[test]
 fn the_app_starts_keeping_its_windows_in_its_data_folder() {
     let dir = TestDir::new();
@@ -57,8 +50,6 @@ fn the_app_starts_keeping_its_windows_in_its_data_folder() {
     assert!(session.session().write().is_ok(), "nowhere to write");
 }
 
-/// The window in front is the one focused last; a window's frame is kept as it moves; a window closed last is kept
-/// and written
 #[test]
 fn the_windows_events_change_what_the_app_keeps() {
     let dir = TestDir::new();
@@ -83,11 +74,9 @@ fn the_windows_events_change_what_the_app_keeps() {
     crate::window_destroyed(handle, crate::windows::MAIN);
     let written = std::fs::read_to_string(dir.path().join(session::FILE)).unwrap();
     assert!(written.contains("/board"), "{written}");
-    // A window that wasn't closed by the user (the app quitting) is kept, unwritten until the app quits
     crate::window_destroyed(handle, "window-2");
 }
 
-/// A link the app is opened with goes to the window in front's page, waiting for it while it loads again
 #[test]
 fn a_link_waits_for_the_page_of_the_window_in_front() {
     let app = mock_app();
@@ -114,7 +103,6 @@ fn a_link_waits_for_the_page_of_the_window_in_front() {
     ));
 }
 
-/// The real app's commands are those the IPC tests call on the mock: one list, the same TypeScript for both runtimes
 #[test]
 fn the_real_app_has_the_commands_of_the_mock() {
     let dir = TestDir::new();
@@ -130,7 +118,6 @@ fn the_real_app_has_the_commands_of_the_mock() {
     assert_eq!(types(&real), types(&mock));
 }
 
-/// The app's `atm:` scheme answers its files, and refuses what isn't one, saying so
 #[test]
 fn the_apps_scheme_answers_its_files() {
     let request = |method: &str, path: &str| {

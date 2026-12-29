@@ -1,8 +1,6 @@
 import type { Page } from '@playwright/test';
 import { addressOf, expect, openDashboard, projectDocument, test } from './helpers';
 
-// The Documents page (ATM-766, docs/documents-design.md §4): the project's documents from atm's listing, as a tree or
-// by last change, searched in the header line, each opening in the viewer over the page.
 const PROJECT = {
   meta: { project: 'Docs', repository: 'https://github.com/o/r' },
   tasks: [{ id: 'T-1', name: 'Write the design', type: 'docs', status: 'todo' }],
@@ -31,7 +29,6 @@ test.describe('the Documents page', () => {
     await page.locator('[data-folder="docs"]').click();
     expect(await rows(page)).toEqual(['[docs]', '[docs/adr]', 'docs/design.md', 'README.md']);
     await expect(page.locator('[data-path="docs/design.md"] .documents-title')).toHaveText('The design');
-    // Opened in the viewer, over the page, a step in the history
     await page.locator('[data-path="docs/design.md"]').click();
     await expect.poll(() => addressOf(page)).toMatch(/^\/projects\/fixture\/documents\?doc=docs(\/|%2F)design\.md$/);
     await expect(page.locator('#doc-title')).toHaveText('The design');
@@ -39,7 +36,6 @@ test.describe('the Documents page', () => {
     await page.goBack();
     await expect(page.locator('#doc-viewer')).toHaveCount(0);
     await expect.poll(() => addressOf(page)).toBe('/projects/fixture/documents');
-    // The folder is still open: kept for the project, a reload too
     await page.reload();
     await expect(page.locator('[data-folder="docs"]')).toHaveAttribute('aria-expanded', 'true');
     expect(tasksServer.documentListRequests.every((q) => q === '')).toBe(true);
@@ -53,13 +49,11 @@ test.describe('the Documents page', () => {
     await search.fill('crates');
     await expect.poll(() => rows(page)).toEqual(['[docs]', '[docs/adr]', 'docs/adr/ADR-003.md']);
     await expect.poll(() => addressOf(page)).toBe('/projects/fixture/documents?q=crates');
-    // The button (the list says its view by `data-view` too, ATM-781: a slow run found both)
     await page.locator('button[data-view="recent"]').click();
     await expect.poll(() => addressOf(page)).toBe('/projects/fixture/documents?list=recent&q=crates');
     expect(await rows(page)).toEqual(['docs/adr/ADR-003.md']);
     await search.fill('');
     await expect.poll(() => rows(page).then((r) => r.length)).toBe(3);
-    // A reload keeps the view
     await page.reload();
     await expect(page.locator('button[data-view="recent"]')).toHaveAttribute('aria-pressed', 'true');
   });

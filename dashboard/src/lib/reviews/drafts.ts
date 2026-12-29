@@ -1,11 +1,6 @@
 import { getContext, setContext } from 'svelte';
-import type { BoxPlace } from './autosave';
-import type { LineSelection, PlacedChain, PlacedDraft, ReviewComment } from './types';
-
-// A reviewer's drafts (ATM-612): comments and replies only they see, sent together with their decision, as GitHub's
-// *start a review*. The review's page says what writing one does (`setDraftActions`); every box that writes a comment or
-// a reply under it offers *Add to my review* beside *Comment now*, and the chains show the drafts, marked, with Edit and
-// Remove. Without it (a page that can't keep drafts), the boxes send at once, as before.
+import type { ShownDraft } from '$generated/api';
+import type { LineSelection, PlacedChain, ReviewComment } from './types';
 
 const KEY = Symbol('review-drafts');
 
@@ -32,9 +27,8 @@ export function draftActions(): DraftActions | undefined {
   return getContext<DraftActions | undefined>(KEY);
 }
 
-/** A draft as a comment the chains show: the user's, never resolved, marked */
-function asComment(d: PlacedDraft, you: string): ReviewComment {
-  const comment: ReviewComment = {
+function asComment(d: ShownDraft, you: string): ReviewComment {
+  return {
     id: d.id,
     author: you,
     at: d.at,
@@ -43,8 +37,6 @@ function asComment(d: PlacedDraft, you: string): ReviewComment {
     draft: true,
     replies: [],
   };
-  // Refused when last sent (ATM-1127): the reason goes with it, shown on it
-  return d.refusal ? { ...comment, refusal: d.refusal } : comment;
 }
 
 /**
@@ -55,14 +47,12 @@ function asComment(d: PlacedDraft, you: string): ReviewComment {
  */
 export function withDrafts(
   chains: PlacedChain[],
-  drafts: PlacedDraft[] | undefined,
+  drafts: ShownDraft[] | undefined,
   you: string,
   round: number,
 ): PlacedChain[] {
-  // An unfinished one (ATM-883) is a box being written, opened again as one: not a draft shown
-  drafts = drafts?.filter((d) => !d.unfinished);
   if (!drafts?.length) return chains;
-  const replies = new Map<string, PlacedDraft[]>();
+  const replies = new Map<string, ShownDraft[]>();
   for (const d of drafts) if (d.kind === 'reply') replies.set(d.to, [...(replies.get(d.to) ?? []), d]);
   const answered = (c: ReviewComment): ReviewComment => {
     const mine = replies.get(c.id);
@@ -77,46 +67,12 @@ export function withDrafts(
             id: `draft-${d.id}`,
             anchor: { round: d.round ?? round, path: d.path, side: d.side, lines: d.lines, quote: d.quote },
             comments: [asComment(d, you)],
-            placed: d.placed ?? null,
-            drifted: d.drifted ?? null,
-            // A draft on what a live review is now is on the round shown
-            in_view: d.in_view ?? true,
+            ...('in_view' in d
+              ? { placed: d.placed, drifted: d.drifted, in_view: d.in_view }
+              : { placed: null, drifted: null, in_view: true }),
           },
         ]
       : [],
   );
   return [...withReplies, ...own];
-}
-
-/** The box an unfinished draft (ATM-883) was typed in, by `unsent.ts`'s key, and where its comment goes */
-export function boxOf(d: PlacedDraft): { key: string; place: BoxPlace } {
-  if (d.kind === 'reply') return { key: `reply:${d.to}`, place: { kind: 'reply', to: d.to } };
-  const picked = d.lines ? { side: d.side, lines: d.lines, quote: d.quote ?? '' } : null;
-  return d.path
-    ? { key: `comment:${d.path}`, place: { kind: 'comment', path: d.path, picked } }
-    : { key: 'review-comment', place: { kind: 'comment', path: null, picked: null } };
-}
-
-/**
- * The unfinished drafts to open boxes with, one a box (its latest), and those a box has twice (two tabs typing in
- * the same box, an update that failed and was added again) to remove
- */
-export function unfinishedBoxes(drafts: PlacedDraft[] | undefined): {
-  open: { id: string; key: string; place: BoxPlace; text: string }[];
-  extra: string[];
-} {
-  const latest = new Map<string, { id: string; key: string; place: BoxPlace; text: string; at: string }>();
-  const extra: string[] = [];
-  for (const d of drafts ?? []) {
-    if (!d.unfinished) continue;
-    const { key, place } = boxOf(d);
-    const was = latest.get(key);
-    if (was && was.at > d.at) {
-      extra.push(d.id);
-      continue;
-    }
-    if (was) extra.push(was.id);
-    latest.set(key, { id: d.id, key, place, text: d.body, at: d.at });
-  }
-  return { open: [...latest.values()].map((b) => ({ id: b.id, key: b.key, place: b.place, text: b.text })), extra };
 }

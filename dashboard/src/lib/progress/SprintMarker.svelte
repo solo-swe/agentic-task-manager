@@ -1,5 +1,4 @@
 <script lang="ts">
-  // A sprint's state at a glance (T-323): ▶ the active sprint, ✓ a closed one; a planned sprint has none
   import type { SprintState } from '../sprints';
   import Icon from '../ui/Icon.svelte';
 

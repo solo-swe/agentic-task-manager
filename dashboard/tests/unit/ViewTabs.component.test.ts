@@ -11,8 +11,6 @@ import {
   type ViewId,
 } from '../../src/lib/tabs';
 
-// A page's views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2)
-
 const projectTabs = PROJECT_TABS.map((id) => ({ id, label: VIEW_LABELS[id], icon: VIEW_ICONS[id] }));
 const names = (container: HTMLElement) =>
   [...container.querySelectorAll('[role=tab]')].map((b) => b.textContent?.trim());
@@ -48,7 +46,6 @@ describe('ViewTabs', () => {
     expect([...container.querySelectorAll('[role=tab]')].filter((b) => b.getAttribute('tabindex') === '0')).toEqual([
       selected,
     ]);
-    // No items above them, no sub-tabs under them
     expect(container.querySelectorAll('[role=tablist]')).toHaveLength(1);
   });
 
@@ -64,7 +61,6 @@ describe('ViewTabs', () => {
     });
     expect(names(container)).toEqual([
       'Overview',
-      // Every project's tasks: the Omniboard (ATM-964)
       'Omniboard',
       'Task List',
       'Code Reviews',
@@ -99,9 +95,41 @@ describe('ViewTabs', () => {
         inbox: { count: 0, says: 'new' },
       },
     });
-    expect(container.querySelector('#reviews-waiting')).toHaveTextContent('2');
+    expect(container.querySelector('#reviews-waiting')).toHaveTextContent('');
+    expect(container.querySelector('#reviews-waiting')).toHaveAttribute('title', '2 waiting for you');
     expect(container.querySelector('#tab-reviews')).toHaveAttribute('aria-label', 'Code Reviews, 2 waiting for you');
     expect(container.querySelector('#tab-inbox .view-tab-badge')).toBeNull();
+  });
+
+  it('a tab’s key in its accessible name; its number shown only while the keys are held, in its badge’s place', async () => {
+    const props = {
+      views: projectTabs,
+      current: 'kanban' as ViewId,
+      onselect: () => {},
+      idPrefix: 'tab-',
+      panel: (id: ViewId) => `panel-${id}`,
+      label: 'Project',
+      badges: { reviews: { count: 2, says: 'waiting for you', id: 'reviews-waiting' } },
+      keys: { kanban: { number: 1, label: '⌥⌘1' }, reviews: { number: 2, label: '⌥⌘2' } },
+    };
+    const { container, rerender } = render(ViewTabs<ViewId>, props);
+    expect(container.querySelector('#tab-kanban')).toHaveAttribute('aria-label', 'Kanban, ⌥⌘1');
+    expect(container.querySelector('#tab-reviews')).toHaveAttribute(
+      'aria-label',
+      'Code Reviews, 2 waiting for you, ⌥⌘2',
+    );
+    expect(container.querySelector('#tab-list')).not.toHaveAttribute('aria-label');
+    expect(container.querySelector('.view-tab-key')).toBeNull();
+    expect(container.querySelector('#reviews-waiting')).not.toBeNull();
+
+    await rerender({ ...props, keysShown: true });
+    const shown = [...container.querySelectorAll('.view-tab-key')];
+    expect(shown.map((k) => [k.closest('[role=tab]')?.id, k.textContent])).toEqual([
+      ['tab-kanban', '1'],
+      ['tab-reviews', '2'],
+    ]);
+    expect(shown.every((k) => k.getAttribute('aria-hidden') === 'true')).toBe(true);
+    expect(container.querySelector('#reviews-waiting')).toBeNull();
   });
 
   it('one tab: no row at all, its page alone (§2.2)', () => {
@@ -126,7 +154,6 @@ describe('ViewTabs', () => {
     expect(container.querySelector('#tab-inbox')).toHaveClass('visiting');
     expect(container.querySelector('#tab-kanban')).not.toHaveClass('visiting');
     const add = container.querySelector('#tab-add')!;
-    // Beside the tablist, not in it: a tablist holds tabs only
     expect(add.closest('[role=tablist]')).toBeNull();
     await fireEvent.click(add);
     expect(onadd).toHaveBeenCalledWith('inbox');

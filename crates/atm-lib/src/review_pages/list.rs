@@ -1,15 +1,11 @@
-//! The reviews list: which reviews a page's query keeps, the latest activity first (ATM-574).
-
-use std::collections::HashMap;
-use std::path::PathBuf;
-
 use atm_common::BranchName;
-use atm_review::folder::UnreadableFolder;
+use atm_review::code_review::ReviewData;
+use atm_review::store::UnreadableReview;
 use serde::Serialize;
 
 use super::{
-    Actor, Deserialize, Error, FileStore, Project, Result, Review, ReviewFilter, ReviewHeader,
-    ReviewStore, Status, TASK_DIR, me, needs, reviews, waiting_for,
+    Actor, Deserialize, Error, Project, Result, Review, ReviewFilter, ReviewHeader, ReviewStore,
+    Status, me, needs, reviews, waiting_for,
 };
 
 /// Which reviews a page lists (`…/reviews?q=&status=&author=&reviewer=&task=&branch=`): each one given must fit.
@@ -36,8 +32,6 @@ pub struct ReviewQuery {
     pub branch: Option<String>,
 }
 
-/// The statuses a query's `status=` stands for: `open`, every review not decided yet (ATM-613: the list's *Open*);
-/// any other, its own.
 pub(super) fn status_named(name: &str) -> Result<Vec<Status>> {
     Status::filter_named(name).ok_or_else(|| {
         Error::Invalid(format!(
@@ -46,33 +40,25 @@ pub(super) fn status_named(name: &str) -> Result<Vec<Status>> {
     })
 }
 
-/// Whether a review found on `branch` fits the query's author, reviewer and branch (the store has done its statuses
-/// and task).
-pub(super) fn fits(
-    header: &ReviewHeader,
-    branch: Option<&BranchName>,
-    query: &ReviewQuery,
-) -> bool {
+pub(super) fn fits(data: &ReviewData, branch: Option<&BranchName>, query: &ReviewQuery) -> bool {
     let named = |wanted: &Option<String>, actual: Option<&str>| {
         wanted
             .as_deref()
             .is_none_or(|w| w.is_empty() || actual == Some(w))
     };
-    let author = header.author.as_ref().map(ToString::to_string);
+    let author = data.author.as_ref().map(ToString::to_string);
     named(&query.author, author.as_deref())
         && query
             .reviewer
             .as_deref()
-            .is_none_or(|r| r.is_empty() || header.reviewers.iter().any(|x| *x == *r))
+            .is_none_or(|r| r.is_empty() || data.reviewers.iter().any(|x| *x == *r))
         && named(&query.branch, branch.map(BranchName::as_str))
 }
 
-/// The query's words, in lower case.
 pub(super) fn words(q: &str) -> Vec<String> {
     q.split_whitespace().map(str::to_lowercase).collect()
 }
 
-/// Whether every word is in the review's title, summary or a comment.
 pub(super) fn mentions(review: &Review, words: &[String]) -> bool {
     let mut text = format!("{} {}", review.header.title, review.summary);
     for comment in review.comments() {
@@ -83,41 +69,8 @@ pub(super) fn mentions(review: &Review, words: &[String]) -> bool {
     words.iter().all(|w| text.contains(w))
 }
 
-/// The working copies' reviews, whole, by ID: each copy's read once, when a review found there is first asked for
-/// (ATM-775). Reading one review from its store reads the whole folder to find it, so a list asking for each in turn
-/// read n² of them.
-#[derive(Default)]
-pub(super) struct Wholes(HashMap<PathBuf, HashMap<String, Review>>);
-
-impl Wholes {
-    /// A review found in one of the working copies, read from that copy (else the project's own store).
-    pub(super) fn of(
-        &mut self,
-        found: &reviews::ReviewLocation,
-        store: &dyn ReviewStore,
-    ) -> Result<Review> {
-        let Some(folder) = &found.working_copy else {
-            return store.get_review(&found.header.reference);
-        };
-        let copy = self.0.entry(folder.clone()).or_insert_with(|| {
-            FileStore::open(&folder.join(TASK_DIR))
-                .and_then(|s| s.reviews())
-                .map(|all| {
-                    all.into_iter()
-                        .map(|r| (r.header.id.0.clone(), r))
-                        .collect()
-                })
-                .unwrap_or_default()
-        });
-        match copy.get(&found.header.id.0) {
-            Some(review) => Ok(review.clone()),
-            None => store.get_review(&found.header.reference),
-        }
-    }
-}
-
 /// A review in the reviews list, served in this order.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct ListedReview {
     pub review: ReviewHeader,
     /// The branch it was found on; none in the project's own working copy.
@@ -139,13 +92,13 @@ pub struct ListedReview {
 }
 
 /// The reviews list a page shows.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct ReviewList {
     /// The latest activity first.
     pub reviews: Vec<ListedReview>,
-    /// The reviews' folders atm can't read (ATM-617), whatever the query: such a review has no status or task to
-    /// filter by, and left out it would only be missing.
-    pub unreadable: Vec<UnreadableFolder>,
+    /// The reviews atm can't read (ATM-617), whatever the query: such a review has no status or task to filter by, and
+    /// left out it would only be missing.
+    pub unreadable: Vec<UnreadableReview>,
     /// Who the reader is.
     pub you: Actor,
 }
@@ -164,35 +117,33 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
     let store = reviews::store(project)?;
     let task = query.task.as_deref().filter(|t| !t.is_empty());
     let wanted = task.map(|t| reviews::task_reference(project, t));
-    // Text that can't name a task fits no review
     let no_task = matches!(wanted, Some(None));
     let filter = ReviewFilter {
         statuses,
         task: wanted.flatten(),
+        changed_since: None,
     };
-    // A project in a folder has its reviews in each of its working copies; one without (a project in memory) has its
-    // store's only, on no branch
     let found = reviews::list_naming(project, &filter)?;
-    let mut wholes = Wholes::default();
     let (me, words) = (me(project), words(&query.q));
     let mut listed: Vec<ListedReview> = Vec::new();
     for found in found {
-        if no_task || !fits(&found.header, found.branch.as_ref(), query) {
+        let model = &found.review;
+        if no_task || !fits(model.data(), found.branch.as_ref(), query) {
             continue;
         }
-        let review = wholes.of(&found, &store)?;
+        let review = atm_review::wire::review(model);
         if !mentions(&review, &words) {
             continue;
         }
         listed.push(ListedReview {
             branch: found.branch.clone(),
             chains: review.chains.len(),
-            open: review.open_comments().count(),
-            needs_you: needs(&review.header, &me),
-            waiting: waiting_for(&review, &me),
+            open: model.open_comments().count(),
+            needs_you: needs(model.data(), &me),
+            waiting: waiting_for(model, &me),
             waiting_since: review.rounds.last().map(|r| r.at),
-            ended: review.header.status.ended(),
-            listener: crate::review_listen::open_listener(project, &review.header),
+            ended: model.data().status.ended(),
+            listener: crate::review_listen::open_listener(project, model.data()),
             review: review.header,
         });
     }

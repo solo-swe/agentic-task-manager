@@ -1,21 +1,17 @@
-//! A project's vocabulary as atm resolved it, for the dashboard (ATM-718): what `meta` defines with the defaults for
-//! the rest, each list as atm uses it, so the dashboard never parses `meta` again. A tolerant read has left out what
-//! doesn't work already, and says so in its problems.
-
-use atm_common::project_info::Workflow;
+use atm_common::project::Workflow;
 use atm_common::vocabulary::{Status, Term, Vocabulary};
-use atm_common::{Component, ComponentId, Label, PriorityId, ProjectInfo, ReviewMode, TypeId};
+use atm_common::{Component, ComponentId, Label, PriorityId, Project, ReviewMode, TypeId};
 use serde::Serialize;
 
 /// A label a task may carry: `meta.labels`' entry, its text its ID when it has none.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct LabelTerm {
     pub id: Label,
     pub label: String,
 }
 
 /// A component as the dashboard shows it: its label its ID when it has none.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ComponentTerm {
     pub id: ComponentId,
     pub label: String,
@@ -23,18 +19,12 @@ pub struct ComponentTerm {
     pub paths: Vec<String>,
     /// Its own review mode, when it has one.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = ReviewMode)]
     pub review: Option<ReviewMode>,
 }
 
-/// A named phase of a project from before sprints (`meta.phases`): what an unmigrated project calls it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NamedPhase {
-    pub id: i64,
-    pub name: String,
-}
-
 /// The vocabulary the dashboard works with, served in this order.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct VocabularyView {
     /// In order.
     pub statuses: Vec<Status>,
@@ -50,12 +40,11 @@ pub struct VocabularyView {
     pub workflow: Option<Workflow>,
     /// The project's review mode.
     pub review: ReviewMode,
-    pub phases: Vec<NamedPhase>,
 }
 
-/// The project's vocabulary `vocab`, with what only its settings hold (its labels, workflow and phases).
+/// The project's vocabulary `vocab`, with what only its `settings` hold (its labels and workflow).
 #[must_use]
-pub fn served(vocab: &Vocabulary, info: &ProjectInfo) -> VocabularyView {
+pub fn served(vocab: &Vocabulary, info: &Project) -> VocabularyView {
     VocabularyView {
         statuses: vocab.statuses.clone(),
         types: vocab.types.clone(),
@@ -65,26 +54,10 @@ pub fn served(vocab: &Vocabulary, info: &ProjectInfo) -> VocabularyView {
         components: components(&vocab.components),
         workflow: info.workflow().ok().flatten(),
         review: vocab.review,
-        phases: phases(info),
     }
 }
 
-/// The phases' names (`meta.phases`, `{id, name}` with a number and a text), from before phases were sprints.
-fn phases(info: &ProjectInfo) -> Vec<NamedPhase> {
-    info.phases()
-        .filter_map(|p| {
-            let name = p.name().filter(|n| !n.is_empty())?;
-            Some(NamedPhase {
-                id: p.id()?,
-                name: name.to_string(),
-            })
-        })
-        .collect()
-}
-
-/// `meta.labels`: an entry is the label's ID, or `{id, label?}`; one without an ID (or with one that isn't a label)
-/// is left out.
-fn labels(info: &ProjectInfo) -> Vec<LabelTerm> {
+fn labels(info: &Project) -> Vec<LabelTerm> {
     info.labels()
         .filter_map(|entry| {
             let given = entry.id()?;
@@ -98,7 +71,6 @@ fn labels(info: &ProjectInfo) -> Vec<LabelTerm> {
         .collect()
 }
 
-/// The components as the dashboard shows them.
 fn components(list: &[Component]) -> Vec<ComponentTerm> {
     list.iter()
         .map(|c| ComponentTerm {

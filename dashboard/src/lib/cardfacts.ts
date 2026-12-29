@@ -1,5 +1,3 @@
-// What a Task List card shows beyond its chips (T-338): who created and worked on the task, when, how long it took,
-// and its latest outcome or handoff, from what the task already holds (no new data loads).
 import { approvedBy } from './actors';
 import { shortAgent } from './claims';
 import { formatAgo, formatMinutes } from './format';
@@ -38,7 +36,6 @@ export function cardFacts(task: Task, now: number): CardFacts {
   else if (kind === 'active' || kind === 'review') when = ago('started', task.started_at);
   else when = ago('created', task.created_at);
 
-  // atm's work time (ATM-721): every attempt and round
   const minutes = workMinutes(task, now);
   const live = !!task.derived?.work?.live;
   const took =

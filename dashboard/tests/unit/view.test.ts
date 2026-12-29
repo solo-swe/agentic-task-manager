@@ -45,7 +45,6 @@ describe('fitView', () => {
 
 describe('fitBox (T-341)', () => {
   it('fits and centers one part of the content', () => {
-    // A 400×200 box at (1000, 300): 100%, its center on the viewport's center
     expect(fitBox({ x: 1000, y: 300, w: 400, h: 200 }, viewport)).toEqual({ k: 1, x: -700, y: -150 });
   });
 
@@ -162,7 +161,6 @@ describe('anyNodeVisible', () => {
   });
 
   it('counts partially visible nodes', () => {
-    // right edge of the node pokes 10px into the viewport from the left
     expect(anyNodeVisible({ k: 1, x: -150, y: 0 }, [at(0, 100)], node, viewport)).toBe(true);
   });
 
@@ -172,7 +170,6 @@ describe('anyNodeVisible', () => {
   });
 
   it('applies the zoom level', () => {
-    // at 2x the node at x=480 starts at 960 + 0 and reaches past 1000: visible
     expect(anyNodeVisible({ k: 2, x: 0, y: 0 }, [at(480, 10)], node, viewport)).toBe(true);
     expect(anyNodeVisible({ k: 2, x: 0, y: 0 }, [at(500, 10)], node, viewport)).toBe(false);
   });

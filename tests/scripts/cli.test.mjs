@@ -56,7 +56,7 @@ describe('the command tree', () => {
         ...['task', 'loop', 'claim', 'review', 'vcs', 'code', 'release', 'component', 'label', 'inbox', 'status'],
         'project',
         'sprint',
-        ...['workspace', 'machine', 'db', 'doctor', 'service', 'completion', 'agents'],
+        ...['workspace', 'machine', 'db', 'sync', 'doctor', 'service', 'completion', 'agents'],
         ...['help', 'docs', 'version'],
       ]);
     });

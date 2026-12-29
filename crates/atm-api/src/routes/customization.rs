@@ -1,24 +1,8 @@
-//! The user's customization (docs/ui-simplification-design.md §6, ATM-903): which tabs each view shows, and which chips
-//! task cards show (ATM-905), and which features are on (ATM-964), the same in the app and every browser. One resource,
-//! read and replaced whole, each one atm-lib call:
-//!
-//! | Method | Resource | Body | Does |
-//! |---|---|---|---|
-//! | GET | `/api/v1/customization` | | `{customization, kept}`, its revision the `ETag` |
-//! | PUT | `/api/v1/customization` | `{project_view, all_projects_view, timeline_strip, card_chips, pills, features}` | it replaced, if still at `If-Match` |
-//!
-//! `kept` says whether the user has kept one (ATM-961): without, `customization` is the defaults.
-//!
-//! A PUT is a change behind `serve_request`'s checks (the Host, the server's own Origin, the session token, JSON), its
-//! body at most [`MAX_CUSTOMIZATION_BYTES`]. With `If-Match`, it is kept only if the customization is still at that
-//! revision: another window's change since is a 409, never overwritten. Without one (the first write of a page that
-//! couldn't read it), it is kept whatever it is at.
-
 use atm_common::json_text::to_json;
 use atm_common::{Customization, Revision};
+use atm_lib::customization::CustomizationAnswer;
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
-use serde::Serialize;
 
 use super::{Projects, RequestBody, error_response, stamped};
 use crate::{send, send_conditional, send_error};
@@ -30,19 +14,10 @@ pub const CUSTOMIZATION_PATH: &str = "/api/v1/customization";
 /// in a few kilobytes.
 pub const MAX_CUSTOMIZATION_BYTES: usize = 64 * 1024;
 
-/// The customization's answer.
-#[derive(Serialize)]
-struct CustomizationAnswer<'a> {
-    customization: &'a Customization,
-    kept: bool,
-}
-
-/// A revision as its `ETag`.
 fn tag_of(revision: &Revision) -> String {
     format!("\"{}\"", to_json(revision).trim_matches('"'))
 }
 
-/// The revision an `If-Match` names: its tag unquoted, or a weak one's; none for none, or `*` (any).
 fn base_of(if_match: Option<&str>) -> Option<Revision> {
     let tag = if_match?.trim();
     if tag == "*" {
@@ -52,24 +27,15 @@ fn base_of(if_match: Option<&str>) -> Option<Revision> {
     Some(Revision::from_client(tag.trim_matches('"')))
 }
 
-/// `GET /api/v1/customization`: the user's customization, each view whole; a 304 when the page has this revision.
 pub(super) fn get_customization(projects: &Projects, request: &HeaderMap) -> Response {
     let runtime = projects.runtime();
     let snapshot = runtime.customization();
     let now = runtime.clock().now();
+    let tag = tag_of(&snapshot.revision);
     send_conditional(
         request,
-        &tag_of(&snapshot.revision),
-        || {
-            to_json(&stamped(
-                CustomizationAnswer {
-                    customization: &snapshot.customization,
-                    kept: snapshot.kept,
-                },
-                now,
-            ))
-            .into_bytes()
-        },
+        &tag,
+        || to_json(&stamped(CustomizationAnswer::from(snapshot), now)).into_bytes(),
         "application/json",
         &[],
     )
@@ -98,20 +64,20 @@ pub fn serve_customization_change(
         .object_request::<Customization>()
         .and_then(|customization| runtime.customize(&customization, base_of(if_match).as_ref()));
     match outcome {
-        Ok(snapshot) => send(
-            StatusCode::OK,
-            to_json(&stamped(
-                CustomizationAnswer {
-                    customization: &snapshot.customization,
-                    kept: snapshot.kept,
-                },
-                runtime.clock().now(),
-            ))
-            .into_bytes(),
-            "application/json",
-            Some(&tag_of(&snapshot.revision)),
-            &[],
-        ),
+        Ok(snapshot) => {
+            let tag = tag_of(&snapshot.revision);
+            send(
+                StatusCode::OK,
+                to_json(&stamped(
+                    CustomizationAnswer::from(snapshot),
+                    runtime.clock().now(),
+                ))
+                .into_bytes(),
+                "application/json",
+                Some(&tag),
+                &[],
+            )
+        }
         Err(e) => error_response(&e),
     }
 }

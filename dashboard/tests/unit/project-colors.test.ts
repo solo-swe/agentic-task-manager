@@ -10,7 +10,6 @@ import {
 } from '../../src/lib/project-colors';
 import { idHash } from '../../src/lib/projects';
 
-// ATM-795: a color for each project on the All projects board
 describe('the projects’ colors', () => {
   const ids = ['atm', 'compmd', 'blog', 'notes', 'site'];
 
@@ -23,7 +22,6 @@ describe('the projects’ colors', () => {
 
   it('a project keeps its monogram’s color unless one before it (by ID) has it', () => {
     const own = (id: string) => idHash(id) % PROJECT_COLOR_COUNT;
-    // Two IDs whose own colors are the same: the first by ID keeps it, the other takes the next free one
     const all = Array.from({ length: 200 }, (_, i) => `p${i}`);
     const [a, b] = all.filter((id) => own(id) === own(all[0])).slice(0, 2);
     const colors = projectColors([b, a], {});
@@ -48,7 +46,6 @@ describe('the projects’ colors', () => {
     expect(projectColors([], {}).size).toBe(0);
   });
 
-  // ATM-1075: the projects' own tokens, set by every theme and mode (tests/checks/project-palette.test.ts)
   it('an index is one of the eight project tokens, going round', () => {
     expect(PROJECT_PALETTE).toEqual(Array.from({ length: 8 }, (_, i) => `var(--project-${i + 1})`));
     expect(projectColor(0)).toBe('var(--project-1)');
@@ -61,7 +58,6 @@ describe('the projects’ colors', () => {
     expect(ownProjectColor('atm')).toBe(ownProjectColor('atm'));
   });
 
-  // ATM-846: a workspace's color by its name, the palette's in its order (atm-db's WORKSPACE_COLORS)
   it('a workspace’s color is the palette’s by its name; another name, or none, is none', () => {
     expect(WORKSPACE_COLORS).toHaveLength(PROJECT_COLOR_COUNT);
     WORKSPACE_COLORS.forEach((name, i) => expect(workspaceColor(name)).toBe(PROJECT_PALETTE[i]));

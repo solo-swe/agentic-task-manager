@@ -196,6 +196,8 @@
   --text: var(--note-ink);
   --text-muted: var(--note-ink-muted);
   --border: #8c8574;
+  /* What a note's controls are painted on (the All projects board's project chip, ATM-1268): paper, not the dark page */
+  --surface: #fffdf3;
   --surface2: #00000014;
   --accent: #1d5fc2;
   --green: #2b6b2f;

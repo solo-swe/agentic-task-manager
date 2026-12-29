@@ -1,6 +1,3 @@
-//! The merge driver on its files: git's three files, read and written in a folder of the test's own. The merge
-//! itself, on values, is the tests above.
-
 use super::*;
 
 fn write(dir: &Path, name: &str, text: &str) -> std::path::PathBuf {
@@ -55,7 +52,6 @@ fn the_merge_driver_reads_an_empty_base_as_a_file_added_on_both_branches() {
 #[test]
 fn the_merge_driver_refuses_a_side_that_is_not_task_data_and_leaves_ours_alone() {
     let good = r#"{"tasks": []}"#;
-    // (which side is bad, its text: None for a missing file)
     for (side, bad) in [
         (0, Some("{not json")),
         (1, Some("[1, 2]")),

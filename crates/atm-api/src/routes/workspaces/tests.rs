@@ -1,7 +1,3 @@
-//! The workspaces' rules (an ID, a look, the order, who may join) are atm-lib's and its tests'. Here, on fixtures
-//! (workspaces in memory listing memory projects): what each read answers and its `ETag`, what each change writes and
-//! answers, and each class of refusal.
-
 use atm_lib::runtime::MemoryRuntime;
 use serde_json::{Value, json};
 
@@ -12,8 +8,6 @@ use super::super::test_support::{
 use super::super::{QueryString, serve};
 use super::*;
 
-/// `default` listing `p1` (the tasks `T-1` *Fix the needle* and `T-7` *Another needle*) and `p2` (`T-3` *A needle
-/// too*, `T-4` *Nothing*), and the workspace `work` listing nothing.
 fn two_projects() -> MemoryRuntime {
     let one = project_with(
         &json!([
@@ -42,7 +36,6 @@ fn change(projects: &Projects, method: &str, path: &str, body: Value) -> Answer 
     ))
 }
 
-/// The IDs of the projects `workspace` lists.
 fn listed_in(projects: &Projects, workspace: &str) -> Vec<String> {
     projects
         .workspaces
@@ -56,7 +49,6 @@ fn listed_in(projects: &Projects, workspace: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The workspaces there are, as their summary lists them.
 fn workspace_ids(projects: &Projects) -> Vec<String> {
     projects
         .workspaces
@@ -105,7 +97,6 @@ fn a_workspaces_projects_none_or_several_are_listed_as_atm_lib_lists_them() {
     }
 }
 
-/// A 304 until the listing's stamp changes: a project's task data here
 #[test]
 fn a_workspaces_projects_are_a_304_until_one_changes() {
     let fixture = two_projects();
@@ -127,8 +118,6 @@ fn a_workspaces_projects_are_a_304_until_one_changes() {
     assert_ne!(changed.tag(), tag);
 }
 
-/// ATM-1043: a workspace's remote projects are listed beside its own, with their machine's name, and adding one moves
-/// the `ETag` (this server reaches no machine: they are only listed)
 #[test]
 fn a_workspaces_remote_projects_are_listed_and_move_its_etag() {
     let fixture = two_projects();
@@ -166,8 +155,6 @@ fn a_workspaces_remote_projects_are_listed_and_move_its_etag() {
     assert_eq!(got.unstamped()["projects"].as_array().unwrap().len(), 2);
 }
 
-/// ATM-1053: a workspace's members list its remote projects too, with their machine's name, and adding one moves the
-/// members' `ETag`
 #[test]
 fn a_workspaces_members_list_its_remote_projects_and_one_added_moves_the_etag() {
     let fixture = two_projects();
@@ -199,7 +186,6 @@ fn a_workspaces_members_list_its_remote_projects_and_one_added_moves_the_etag() 
     assert_eq!(got.unstamped()["members"].as_array().unwrap().len(), 2);
 }
 
-/// Per project, the working tasks every word of `q` (decoded, the first) is in; nothing for an empty query
 #[test]
 fn search_is_the_q_parameters_matches_per_project_never_cached() {
     let fixture = two_projects();
@@ -228,7 +214,6 @@ fn search_is_the_q_parameters_matches_per_project_never_cached() {
     }
 }
 
-/// ATM-844: a workspace's members, as it lists them; a 304 until they change; an unknown workspace is a 404
 #[test]
 fn a_workspaces_members_are_listed_a_304_until_they_change() {
     let fixture = two_projects();
@@ -268,12 +253,8 @@ fn a_workspaces_members_are_listed_a_304_until_they_change() {
     assert_eq!(none.status, StatusCode::NOT_FOUND);
 }
 
-// ATM-841: the workspaces' changes
-
-/// Each change: what it wrote, and its answer (atm-lib's, stamped, never kept)
 #[test]
 fn each_change_writes_and_answers_its_status_and_body() {
-    // A project joins another workspace by its folder, read again: `default` lists one in a folder as `app` too
     let dir = atm_common::test_dir::TestDir::new();
     let app = folder_project(&dir, "app", &json!({"project": "App", "id": "app"}));
     let fixture = two_projects();
@@ -320,7 +301,6 @@ fn each_change_writes_and_answers_its_status_and_body() {
         .unwrap()
         .to_owned();
     assert_eq!(listed_in(&projects, "work"), [id.as_str()]);
-    // Already there: as it was, a 200
     let again = change(
         &projects,
         "POST",
@@ -346,7 +326,6 @@ fn each_change_writes_and_answers_its_status_and_body() {
         "the project stays"
     );
 
-    // ATM-904: a project moves in its workspace's order, the order after answered
     let first = change(
         &projects,
         "PATCH",
@@ -377,7 +356,6 @@ fn each_change_writes_and_answers_its_status_and_body() {
     assert_eq!(workspace_ids(&projects), ["default", "work"]);
 }
 
-/// What atm-lib refuses: its status and message, nothing written
 #[test]
 fn a_change_atm_lib_refuses_is_its_status_and_writes_nothing() {
     let fixture = two_projects();
@@ -477,10 +455,8 @@ fn a_body_that_isnt_the_request_is_a_400_and_writes_nothing() {
     let projects = Projects::of(fixture.workspaces());
     let before = json!([projects.workspaces.summary(), listed_in(&projects, "work")]);
     for (method, path, body) in [
-        // A list, which would fill a request's fields in order
         ("POST", "/api/v2/workspaces", json!(["home"])),
         ("DELETE", "/api/v2/workspaces/work", json!([])),
-        // No ID, an unknown field
         ("POST", "/api/v2/workspaces", json!({"name": "Home"})),
         (
             "POST",
@@ -492,7 +468,6 @@ fn a_body_that_isnt_the_request_is_a_400_and_writes_nothing() {
             "/api/v2/workspaces/work",
             json!({"order": {"after": "default"}}),
         ),
-        // A path for a project: never taken
         (
             "POST",
             "/api/v2/workspaces/work/projects",
@@ -590,7 +565,6 @@ fn only_the_workspaces_resources_are_their_change_paths() {
         ("/api/v2/workspaces/work", true),
         ("/api/v2/workspaces/work/projects", true),
         ("/api/v2/workspaces/work/projects/p1", true),
-        // A project's own resources are their routes'
         ("/api/v2/workspaces/work/projects/p1/inbox", false),
         ("/api/v2/workspaces/work/projects/p1/reviews", false),
         ("/api/v2/workspaces/work/projects/p1/tasks", false),

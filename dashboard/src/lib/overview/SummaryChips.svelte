@@ -1,7 +1,4 @@
 <script lang="ts">
-  // The chips of a card from a project's summary (the Omniboard's, All Projects' Task List's): `CardChips`' choice
-  // (ATM-905, docs/ui-simplification-design.md §5.2) on what a summary carries, its kind, priority and labels, by their
-  // IDs (no project's vocabulary here); no components. A label's color is its ID's, as on the project's own cards
   import { shownChips } from '../customization';
   import { customization } from '../customization.svelte';
   import type { BoardCard } from '../load';
@@ -9,7 +6,6 @@
   import { DEFAULT_VOCABULARY, priorityRank } from '../vocab';
   import ChipSwatch from '../ui/ChipSwatch.svelte';
 
-  // `compact`: the Omniboard's cards, one line, the labels past the first two behind a +N
   let { card, compact = false }: { card: BoardCard; compact?: boolean } = $props();
   const LABELS_SHOWN = 2;
   const chips = $derived(shownChips(customization.value.card_chips));

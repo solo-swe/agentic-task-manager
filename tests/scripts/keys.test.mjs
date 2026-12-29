@@ -1,12 +1,11 @@
 // Task keys (ADR-007, T-540, T-543): `atm project key set` turns a task file of IDs (T-527) into one stored by UUID and
 // shown by the project's key (ATM-527), and `atm project key set` changes the key. What a scenario can't say with one
-// fixed output: the UUIDs are worked out (the same in every clone), and this repository's own file must come through
-// whole.
+// fixed output: the UUIDs are worked out (the same in every clone).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { REPO, git, makeProject, removeDir, runAtm, tempDir } from './helpers.mjs';
+import { git, makeProject, removeDir, runAtm, tempDir } from './helpers.mjs';
 
 const DIR = '.agentic-task-manager';
 const FILE = `${DIR}/tasks.json`;
@@ -439,97 +438,5 @@ test('two projects with one key: refused by key, named by UUID, shown by UUID, w
   } finally {
     for (const root of [first, second, blog]) removeDir(root);
     removeDir(home);
-  }
-});
-
-// This repository's own files were keyed ATM on 2026-11-17 (`atm project key set ATM`), so a copy of them can't be keyed
-// again: what is checked of them now is that they came through whole. A file still of IDs (another checkout) gets
-// the migration check below.
-test('this repository’s own task files, keyed: a UUID and one number each, known references, old IDs still found', () => {
-  const own = JSON.parse(fs.readFileSync(path.join(REPO, FILE), 'utf8'));
-  const ownArchive = JSON.parse(fs.readFileSync(path.join(REPO, ARCHIVE), 'utf8'));
-  if (own.meta.format !== 2) return;
-  const root = makeProject({ files: { [FILE]: own, [ARCHIVE]: ownArchive } });
-  try {
-    assert.equal(own.meta.key, 'ATM');
-    assert.deepEqual(own.meta.key_history, ['T']);
-    const all = [...own.tasks, ...ownArchive.tasks];
-    const known = new Set(all.map((t) => t.id));
-    const numbers = new Set();
-    for (const t of all) {
-      assert.match(t.id, UUID, t.name);
-      assert.ok(Number.isInteger(t.number) && !numbers.has(t.number), `${t.name}: number ${t.number} once`);
-      numbers.add(t.number);
-      for (const d of [...(t.dependencies ?? []), ...(t.related ?? [])])
-        if (!d.includes(':')) assert.ok(known.has(d), `${t.name}: ${d} is a task of the project`);
-    }
-    assert.ok(own.meta.next_number > Math.max(...numbers));
-    // The old IDs still find their tasks, an archived one too (T-413 is archived later, T-556 is in the file)
-    for (const [old, key] of [
-      ['T-556', 'ATM-556'],
-      ['T-1', 'ATM-1'],
-    ]) {
-      const r = runAtm(['task', 'details', old, '--json'], root);
-      assert.equal(r.code, 0, `${old}: ${r.stderr}`);
-      assert.equal(JSON.parse(r.stdout)[0].key, key, old);
-    }
-    const doctor = JSON.parse(runAtm(['doctor', '--json'], root).stdout);
-    assert.deepEqual(doctor.errors, []);
-  } finally {
-    removeDir(root);
-  }
-});
-
-test('migrate --keys on a copy of this repository’s own task files loses nothing (while they are of IDs)', () => {
-  const own = JSON.parse(fs.readFileSync(path.join(REPO, FILE), 'utf8'));
-  const ownArchive = JSON.parse(fs.readFileSync(path.join(REPO, ARCHIVE), 'utf8'));
-  if (own.meta.format === 2) return;
-  const root = makeProject({ files: { [FILE]: own, [ARCHIVE]: ownArchive } });
-  try {
-    const r = runAtm(['project', 'key', 'set', 'ATM', '--json'], root);
-    assert.equal(r.code, 0, r.stderr);
-    const doc = read(root, FILE);
-    const archived = read(root, ARCHIVE);
-    const before = [...own.tasks, ...ownArchive.tasks];
-    const after = [...doc.tasks, ...archived.tasks];
-    assert.equal(after.length, before.length, 'every task, working and archived');
-    assert.equal(doc.tasks.length, own.tasks.length);
-    const uuidOf = new Map(before.map((t, i) => [t.id, after[i].id]));
-    const numbers = new Set();
-    const known = new Set(after.map((t) => t.id));
-    after.forEach((t, i) => {
-      const old = before[i];
-      assert.match(t.id, UUID, old.id);
-      assert.equal(t.key_final, undefined);
-      assert.ok(!numbers.has(t.number), `${old.id}: number ${t.number} given once`);
-      numbers.add(t.number);
-      // T-527 keeps 527 (the file's prefix is T-)
-      const own = /^T-(\d+)$/.exec(old.id);
-      if (own) assert.equal(t.number, Number(own[1]), old.id);
-      else assert.ok(t.aliases.includes(old.id), `${old.id} kept as an alias`);
-      // Everything else as it was
-      for (const [k, v] of Object.entries(old)) {
-        if (['id', 'dependencies', 'related', 'duplicate_of'].includes(k)) continue;
-        assert.deepEqual(t[k], v, `${old.id}.${k}`);
-      }
-      for (const field of ['dependencies', 'related']) {
-        assert.deepEqual(
-          t[field],
-          old[field]?.map((d) => uuidOf.get(d) ?? d),
-          `${old.id}.${field}: old IDs become their UUIDs`,
-        );
-        for (const d of t[field] ?? []) if (uuidOf.has(d) || UUID.test(d)) assert.ok(known.has(d), d);
-      }
-    });
-    assert.equal(doc.meta.key, 'ATM', 'Agentic Task Manager');
-    assert.deepEqual(doc.meta.key_history, ['T']);
-    assert.ok(doc.meta.next_number > Math.max(...numbers));
-    assert.equal(doc.meta.sprints.length, own.meta.sprints.length);
-    // The file stays one atm reads
-    const status = runAtm(['project', 'status', '--json'], root);
-    assert.equal(status.code, 0, status.stderr);
-    assert.equal(JSON.parse(status.stdout).tasks, own.tasks.length);
-  } finally {
-    removeDir(root);
   }
 });

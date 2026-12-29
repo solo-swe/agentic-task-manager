@@ -1,4 +1,4 @@
-// The Content-Security-Policy `atm serve` sends with the dashboard (atm-common's page_csp), rebuilt here
+// The Content-Security-Policy `atm serve` sends with the dashboard (atm-api's page_csp), rebuilt here
 // for the e2e server (serve.mjs), so every e2e test runs under it; tests/scripts/serve.test.mjs checks the two agree.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -13,6 +13,7 @@ const OWN = [
   ['script-src', ["'wasm-unsafe-eval'"]],
   ['style-src', ["'unsafe-inline'"]],
   ['img-src', ["'self'", 'data:', 'blob:', 'https:', 'http:']],
+  ['font-src', ['data:']],
   ['connect-src', ["'self'", 'https:', 'http:']],
   ['base-uri', ["'none'"]],
   ['form-action', ["'none'"]],

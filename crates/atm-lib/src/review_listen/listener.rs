@@ -1,18 +1,14 @@
-//! Whether anyone listens to an open review (ATM-1157, docs/review-ownership-design.md §2.4): its worker's watch holds
-//! its lease, or everyone is told no one does (`atm status`, the nudge to every agent, `watch.orphaned`, the dashboard).
-//! Known on this machine only: another clone's watches aren't.
-
 use serde::Serialize;
 
-use atm_common::review::ReviewRef;
+use atm_common::review::{ReviewRef, Status};
 use atm_common::review_watch::WatchReader;
 
-use super::{
-    Actor, Project, Result, ReviewFilter, ReviewHeader, listens, reviews, watch_key, watches,
-};
+use atm_review::code_review::{ReviewData, ReviewModel};
+
+use super::{Actor, Project, Result, ReviewFilter, listens, reviews, watch_key, watches};
 
 /// Who answers an open review, and whether they listen, as this machine knows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(tag = "kind", content = "actor", rename_all = "snake_case")]
 pub enum ReviewListener {
     /// Its worker's (else its author's) watch holds its lease: told at once.
@@ -45,10 +41,10 @@ impl ReviewListener {
     }
 }
 
-/// Who answers `header`'s review (its worker, else its author), and whether they listen.
+/// Who answers the review `data` is of (its worker, else its author), and whether they listen.
 #[must_use]
-pub fn listener(project: &Project, header: &ReviewHeader) -> ReviewListener {
-    let Some(who) = header.answerer() else {
+pub fn listener(project: &Project, data: &ReviewData) -> ReviewListener {
+    let Some(who) = data.answered_by() else {
         return ReviewListener::NoOne;
     };
     let who = who.clone();
@@ -58,7 +54,6 @@ pub fn listener(project: &Project, header: &ReviewHeader) -> ReviewListener {
     if listens(project, &who) {
         return ReviewListener::Watching(who);
     }
-    // Known here: every command of an agent keeps its inbox's place, and a watch its own
     let key = watch_key(project, &who);
     let store = watches(project);
     if store.cursor(&key, WatchReader::Inbox).is_some()
@@ -70,41 +65,44 @@ pub fn listener(project: &Project, header: &ReviewHeader) -> ReviewListener {
     }
 }
 
-/// [`listener`] of an open review ([`answerable`]); none for a live or ended one, which no one takes over: what the
-/// dashboard's list and page show (ATM-1157).
+/// [`listener`] of an open review ([`ReviewData::answerable`]); none for a live or ended one, which no one takes over:
+/// what the dashboard's list and page show (ATM-1157).
 #[must_use]
-pub fn open_listener(project: &Project, header: &ReviewHeader) -> Option<ReviewListener> {
-    answerable(header).then(|| listener(project, header))
-}
-
-/// Whether `header`'s review is open to answer: neither ended nor live (a live review follows the working copy it was
-/// opened on, and its own session answers it).
-#[must_use]
-pub fn answerable(header: &ReviewHeader) -> bool {
-    !header.status.ended() && header.status != atm_common::review::Status::Live
+pub fn open_listener(project: &Project, data: &ReviewData) -> Option<ReviewListener> {
+    data.answerable().then(|| listener(project, data))
 }
 
 /// The project's open reviews no one listens to ([`ReviewListener::unheard`]), by number, each with its listener.
 ///
 /// # Errors
 /// The reviews can't be read.
-pub fn unlistened(project: &Project) -> Result<Vec<(ReviewHeader, ReviewListener)>> {
-    let mut found: Vec<(ReviewHeader, ReviewListener)> = reviews::store(project)?
-        .list_reviews(&ReviewFilter::default())?
+pub fn unlistened(project: &Project) -> Result<Vec<(ReviewModel, ReviewListener)>> {
+    let answerable = ReviewFilter {
+        statuses: Status::EVERY
+            .into_iter()
+            .filter(|s| s.answerable())
+            .collect(),
+        ..ReviewFilter::default()
+    };
+    let mut found: Vec<(ReviewModel, ReviewListener)> = reviews::store(project)?
+        .list(&answerable)?
         .into_iter()
-        .filter(answerable)
-        .map(|h| {
-            let heard = listener(project, &h);
-            (h, heard)
+        .filter(|review| review.data().answerable())
+        .map(|review| {
+            let heard = listener(project, review.data());
+            (review, heard)
         })
         .filter(|(_, heard)| heard.unheard())
         .collect();
-    found.sort_by_key(|(h, _)| h.number);
+    found.sort_by_key(|(review, _)| review.identity().number);
     Ok(found)
 }
 
 /// The references of `found`, as status lines and `watch.orphaned` list them.
 #[must_use]
-pub fn references(found: &[(ReviewHeader, ReviewListener)]) -> Vec<ReviewRef> {
-    found.iter().map(|(h, _)| h.reference.clone()).collect()
+pub fn references(found: &[(ReviewModel, ReviewListener)]) -> Vec<ReviewRef> {
+    found
+        .iter()
+        .map(|(review, _)| review.identity().reference.clone())
+        .collect()
 }

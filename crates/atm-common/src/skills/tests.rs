@@ -1,6 +1,3 @@
-//! The skills built in: each by its name, in order, with its Claude Code pre-approvals, and its text for a harness that
-//! reads them.
-
 use serde_json::json;
 
 use super::{SKILLS, Skill};
@@ -59,7 +56,6 @@ fn the_pre_approvals_close_the_frontmatter() {
     );
 }
 
-/// What a skill is for: its description on one line, without when to start it; every built-in skill has one
 #[test]
 fn a_skills_summary_is_its_description_before_when_to_use_it() {
     let skill = |text| Skill {

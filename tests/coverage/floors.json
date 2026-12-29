@@ -55,8 +55,13 @@
       "tested_by": "atm-fs's, atm-vcs's and atm-db's integration_tests, on throwaway repositories"
     },
     {
+      "file": "crates/atm-fs/src/git/child.rs",
+      "why": "waits on a started git: feeds its stdin and reads its output on threads of their own, and kills it past its time limit; the limit and a stopped git's answer are git.rs's, unit-tested (ATM-1259)",
+      "tested_by": "atm-fs's git integration_tests: a large input to a git that writes as it reads, a git stopped past its limit and one ending in time"
+    },
+    {
       "file": "crates/atm-fs/src/watch/watcher.rs",
-      "why": "starts the system's file watcher, debounced; which settled burst it tells of is burst_counts in watch.rs, unit-tested (ATM-949)",
+      "why": "starts the process's one system file watcher, debounced, and watches and unwatches folders on it; which folders and which listener a settled burst concerns is listeners.rs, unit-tested (ATM-949, ATM-1355)",
       "tested_by": "atm-fs's watch integration_tests, and the stores' subscriptions in atm-db's and atm-review's, on folders of their own"
     },
     {
@@ -129,7 +134,7 @@
     },
     {
       "file": "crates/atm-cli/src/commands/completion/shell.rs",
-      "why": "answers the shell's completion request in the folder it is in, in the runtime the process loaded (ATM-987); what each argument completes to is candidates_in's, unit-tested (ATM-956)",
+      "why": "answers the shell's completion request in the folder and the runtime the process read where it started (ATM-987, ATM-1379); what each argument completes to is candidates_in's, unit-tested (ATM-956)",
       "tested_by": "the CLI suite's completion tests (cli.test.mjs), which ask the built atm for completions as a shell does",
       "run_by": "program"
     },

@@ -17,7 +17,6 @@ describe('historyItems', () => {
 
   it('lists the entries after it, nearest first, with negative steps (forward)', () => {
     expect(historyItems({ entries, at: 1 }, 1, name)).toEqual([
-      // All projects' board, as its tab names it (ATM-964)
       { address: '/board', name: 'Omniboard', steps: -1 },
       { address: '/projects/api/reviews/CR-7', name: 'CR-7 — api', steps: -2 },
     ]);
@@ -36,7 +35,6 @@ describe('entryName', () => {
     ['/projects/web/graph', 'Dependencies — Website'],
     ['/projects/web?doc=docs/x.md', 'Document — Website'],
     ['/projects/other/list', 'Task List — other'],
-    // All projects' pages as their tabs name them (ATM-964)
     ['/projects', 'Overview'],
     ['/reviews', 'Code Reviews'],
   ])('names %s "%s"', (address, expected) => {

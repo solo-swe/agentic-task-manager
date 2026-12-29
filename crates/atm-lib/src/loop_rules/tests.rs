@@ -1,3 +1,4 @@
+use atm_common::ProjectRecord;
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -6,17 +7,14 @@ fn task(value: Value) -> Task {
     serde_json::from_value(value).expect("a task")
 }
 
-/// These task IDs, as a selection lists them
 fn ids(ids: &[&str]) -> Vec<TaskId> {
     ids.iter().map(|id| TaskId::parse(id).unwrap()).collect()
 }
 
-/// The worktree the loop runs in, in these tests.
 fn here() -> WorktreePath {
     WorktreePath::parse("/work/here").unwrap()
 }
 
-/// The time the loop decides at, in these tests: 2026-05-01T08:00:00Z
 const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
 
 #[test]
@@ -54,14 +52,13 @@ impl Fixture {
         self.next_for(sel, store, None, with_user)
     }
 
-    /// The order the loop takes the ready tasks in, by ID.
     fn order(&self, sel: &Selection) -> Vec<String> {
         let vocab = Vocabulary::of_record(&self.record).unwrap();
         let tasks: Vec<&Task> = self.tasks.iter().collect();
         let store = CoordinationRecord::default();
         let order = loop_order(
             &vocab,
-            &self.record,
+            self.record.info(),
             &tasks,
             &store,
             Some(&here()),
@@ -86,7 +83,7 @@ impl Fixture {
         let store = CoordinationRecord::default();
         next_task(
             &vocab,
-            &self.record,
+            self.record.info(),
             &tasks,
             &store,
             Some(&here()),
@@ -116,7 +113,7 @@ impl Fixture {
         let archived = |_: &TaskId| Ok(None);
         let (t, reason) = next_task(
             &vocab,
-            &self.record,
+            self.record.info(),
             &tasks,
             &store,
             Some(&here()),
@@ -130,6 +127,20 @@ impl Fixture {
         .unwrap();
         (t.and_then(|t| t.id().map(ToString::to_string)), reason)
     }
+}
+
+#[test]
+fn the_loop_takes_nothing_from_a_collection_without_claims() {
+    let inbox = Fixture::new(
+        json!({"collection": "inbox"}),
+        json!([{"id": "T-1", "status": "created"}]),
+    );
+    assert_eq!(
+        inbox.refusal(&sel_all()),
+        Error::Refused("the inbox has no claims or the loop".into())
+    );
+    let tasks = Fixture::new(json!({}), json!([{"id": "T-1", "status": "todo"}]));
+    assert_eq!(tasks.order(&sel_all()), ["T-1"]);
 }
 
 fn reason(f: &Fixture, sel: &Selection, store: Value) -> String {
@@ -190,7 +201,6 @@ fn the_backlog_is_the_tasks_in_no_sprint() {
         backlog: true,
         ..Selection::default()
     };
-    // a sprint the project doesn't list is no sprint
     assert_eq!(f.order(&backlog), ["T-2", "T-3"]);
     let empty = Fixture::new(
         sprints_meta(),
@@ -264,7 +274,6 @@ fn a_finished_selection_counts_its_done_and_skipped_tasks() {
         reason(&f, &Selection::default(), empty_store()),
         "the sprint “Now” is finished: 2 done, 1 skipped"
     );
-    // without sprints, finished is nothing left to do
     let plain = Fixture::new(json!({}), json!([{"id": "T-1", "status": "done"}]));
     assert_eq!(
         reason(&plain, &Selection::default(), empty_store()),
@@ -310,7 +319,6 @@ fn work_elsewhere_is_not_ready_and_the_reason_names_where_it_is() {
 
 #[test]
 fn a_wait_recorded_in_this_worktree_doesnt_hold_a_task_back_one_in_another_does() {
-    // T-1 and T-2 back from review here (a decision records a wait, ATM-657), T-3 to do here but in review elsewhere
     let f = Fixture::new(
         json!({}),
         json!([
@@ -332,7 +340,7 @@ fn a_wait_recorded_in_this_worktree_doesnt_hold_a_task_back_one_in_another_does(
     let ready = |here: Option<&WorktreePath>| -> Vec<String> {
         loop_order(
             &vocab,
-            &f.record,
+            f.record.info(),
             &tasks,
             &store,
             here,
@@ -349,11 +357,8 @@ fn a_wait_recorded_in_this_worktree_doesnt_hold_a_task_back_one_in_another_does(
         .map(|t| t.id().unwrap().to_string())
         .collect()
     };
-    // Here: its own waits don't count; a record without a worktree (made outside git) is from somewhere else
     assert_eq!(ready(Some(&here())), ["T-1", "T-2"]);
-    // Outside git: only the record without a worktree is its own
     assert_eq!(ready(None), ["T-4"]);
-    // Nothing ready elsewhere names only the tasks waiting in another worktree
     let others = Fixture::new(
         json!({}),
         json!([{"id": "T-3", "status": "todo"}, {"id": "T-5", "status": "todo"}]),
@@ -399,7 +404,6 @@ fn a_task_back_from_review_waits_a_lease_for_the_agent_that_worked_on_it() {
             }]),
         )
     };
-    // Reviewed a minute ago, 30 minutes ago to the second (the lease run out), and long ago, by the tests' now (08:00)
     let recent = back("2026-05-01T07:59:00Z");
     let a_lease_ago = back("2026-05-01T07:30:00Z");
     let long_ago = back("2020-01-01T00:00:00Z");
@@ -415,6 +419,36 @@ fn a_task_back_from_review_waits_a_lease_for_the_agent_that_worked_on_it() {
     ] {
         let (task, _) = f.next_for(&Selection::default(), empty_store(), agent, false);
         assert_eq!(task.is_some(), offered, "{agent:?}");
+    }
+}
+
+#[test]
+fn a_task_another_works_on_is_skipped_while_their_heartbeat_lives() {
+    let worked = |status: &str, seen: &str| {
+        Fixture::new(
+            json!({}),
+            json!([{
+                "id": "T-1", "status": status, "review_state": "changes_requested",
+                "worker": {"who": "claude:a", "since": "2026-05-01T07:00:00Z"},
+                "heartbeat": {"at": seen, "from": "command"}
+            }]),
+        )
+    };
+    for (status, seen, agent, offered) in [
+        ("in_review", "2026-05-01T07:50:00Z", Some("claude:b"), false),
+        ("todo", "2026-05-01T07:50:00Z", Some("claude:b"), false),
+        ("in_review", "2026-05-01T07:50:00Z", Some("claude:a"), true),
+        ("in_review", "2026-05-01T07:30:00Z", Some("claude:b"), true),
+        ("in_review", "2026-05-01T07:50:00Z", None, true),
+        ("in_review", "2026-05-01T07:50:00Z", Some(""), true),
+    ] {
+        let f = worked(status, seen);
+        let (task, _) = f.next_for(&Selection::default(), empty_store(), agent, false);
+        assert_eq!(
+            task.is_some(),
+            offered,
+            "{status} seen {seen} for {agent:?}"
+        );
     }
 }
 
@@ -463,7 +497,7 @@ fn an_archived_dependency_is_done() {
     let store = CoordinationRecord::default();
     let (task, _) = next_task(
         &vocab,
-        &f.record,
+        f.record.info(),
         &tasks,
         &store,
         Some(&here()),
@@ -489,7 +523,7 @@ fn an_archive_that_cant_be_read_is_an_error() {
     let store = CoordinationRecord::default();
     let result = next_task(
         &vocab,
-        &f.record,
+        f.record.info(),
         &tasks,
         &store,
         Some(&here()),
@@ -663,7 +697,7 @@ fn listed_tasks_go_in_their_order_and_unknown_ones_are_refused() {
     let store = CoordinationRecord::default();
     let error = next_task(
         &vocab,
-        &f.record,
+        f.record.info(),
         &tasks,
         &store,
         Some(&here()),
@@ -685,7 +719,7 @@ fn listed_tasks_go_in_their_order_and_unknown_ones_are_refused() {
 fn a_lease_of_a_huge_length_still_runs_out_within_a_year() {
     let long =
         serde_json::from_value::<ProjectRecord>(json!({"meta": {"lease_minutes": 1e300}})).unwrap();
-    let until = crate::leases::lease_until(&long, NOW);
+    let until = crate::leases::lease_until(long.info(), NOW);
     assert!(
         until
             .duration_since(NOW)

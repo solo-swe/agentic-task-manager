@@ -1,6 +1,3 @@
-//! Asking the server on a local port who it is: the request sent, the answer read, both atm-common's
-//! (`dashboard::whoami_request`, `dashboard::identity_answered`).
-
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::Duration;

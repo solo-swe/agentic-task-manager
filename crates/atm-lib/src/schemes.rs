@@ -1,8 +1,3 @@
-//! How a workspace's project is opened from its address (ADR-013 §5): an extension point, one [`ProjectScheme`] per URI
-//! scheme, in a registry fixed in code ([`ProjectSchemes`]), so a workspace file can name only a scheme atm has. The
-//! `file` scheme opens a folder as its config file says; the `memory` scheme, a test's projects built from memory
-//! stores.
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -13,6 +8,10 @@ use crate::Project;
 use crate::project::ProjectRuntime;
 
 #[cfg(any(test, feature = "memory"))]
+#[allow(
+    clippy::disallowed_types,
+    reason = "the tests' projects: seeded with the JSON a test writes"
+)]
 mod memory;
 
 #[cfg(any(test, feature = "memory"))]
@@ -25,21 +24,15 @@ pub trait ProjectScheme: Send + Sync {
     /// The scheme its addresses have.
     fn scheme(&self) -> &'static str;
 
-    /// The project at `address`, of this scheme, run in `runtime`; with `tolerant`, a malformed task file is read as far
-    /// as it can be (to show it, T-377).
+    /// The project at `address`, of this scheme, run in `runtime`.
     ///
     /// # Errors
     /// No project there, or one that can't be opened.
-    fn open(
-        &self,
-        address: &ProjectAddress,
-        runtime: Arc<dyn ProjectRuntime>,
-        tolerant: bool,
-    ) -> Result<Project>;
+    fn open(&self, address: &ProjectAddress, runtime: Arc<dyn ProjectRuntime>) -> Result<Project>;
 }
 
-/// The projects in folders: the one at or above the folder, opened as its config file says ([`Project::open`]), its
-/// address its root's.
+/// The projects in folders: the one whose root its version control names for the folder (atm-vcs), opened as the
+/// config file at that root says ([`Project::open`]), its address its root's.
 pub struct FileScheme;
 
 impl ProjectScheme for FileScheme {
@@ -47,18 +40,13 @@ impl ProjectScheme for FileScheme {
         FILE_SCHEME
     }
 
-    fn open(
-        &self,
-        address: &ProjectAddress,
-        runtime: Arc<dyn ProjectRuntime>,
-        tolerant: bool,
-    ) -> Result<Project> {
+    fn open(&self, address: &ProjectAddress, runtime: Arc<dyn ProjectRuntime>) -> Result<Project> {
         let folder = address
             .folder()
             .ok_or_else(|| Error::Invalid(format!("{address}: not a folder's address")))?;
-        let config = atm_db::folder_config(&folder, runtime.git())?;
+        let config = atm_db::project_config(&atm_vcs::project_root(&folder, runtime.git()))?;
         let root = config.root().map(|root| ProjectAddress::of_folder(&root));
-        Project::open(config, runtime, root, tolerant)
+        Project::open(config, runtime, root)
     }
 }
 
@@ -88,7 +76,6 @@ impl ProjectSchemes {
         &self,
         address: &ProjectAddress,
         runtime: Arc<dyn ProjectRuntime>,
-        tolerant: bool,
     ) -> Result<Project> {
         let scheme = self.0.get(address.scheme()).ok_or_else(|| {
             Error::Invalid(format!(
@@ -96,7 +83,7 @@ impl ProjectSchemes {
                 address.scheme()
             ))
         })?;
-        scheme.open(address, runtime, tolerant)
+        scheme.open(address, runtime)
     }
 }
 

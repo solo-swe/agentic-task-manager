@@ -1,6 +1,3 @@
-//! A project's review store (ADR-013 §5, ATM-929): which one its configuration names ([`ReviewStoreKind`], by its
-//! `reviews` key), built by [`open`] once, on the clock of the atm the project runs in.
-
 use std::sync::{Arc, Mutex};
 
 use atm_common::project_config::REVIEWS_KEY;
@@ -9,68 +6,77 @@ use atm_common::{Clock, Error, ProjectConfig, Result, TASK_DIR};
 use crate::ReviewStore;
 use crate::folder::FileStore;
 
-/// The review stores atm knows, by the name a project's configuration gives them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReviewStoreKind {
-    /// The task folder's `reviews/`, committed with the code (`folder`, [`FileStore`]): the default.
-    Folder,
+type ReviewStoreOpener = fn(
+    &ProjectConfig,
+    Arc<dyn Clock>,
+    atm_fs::git::Git,
+) -> Result<Arc<Mutex<dyn ReviewStore + Send>>>;
+
+/// The key of the review store a project's configuration names none for.
+pub const DEFAULT_REVIEW_STORE: &str = "folder";
+
+fn openers() -> [(&'static str, ReviewStoreOpener); 2] {
+    [
+        (DEFAULT_REVIEW_STORE, open_folder),
+        // ast-grep-ignore: sidedb-stays-in-its-module-rust
+        (crate::sidedb::KEY, crate::sidedb::open_store),
+    ]
 }
 
-impl ReviewStoreKind {
-    /// Every kind, by name.
-    pub const ALL: [Self; 1] = [Self::Folder];
-
-    /// Its name in a configuration.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Folder => "folder",
-        }
-    }
-
-    /// The kind `config` names (its `reviews` key), the default when it names none.
-    ///
-    /// # Errors
-    /// `Invalid` for a name atm doesn't know, naming those it does.
-    pub fn of(config: &ProjectConfig) -> Result<Self> {
-        let Some(name) = config.get(REVIEWS_KEY) else {
-            return Ok(Self::Folder);
-        };
-        Self::ALL
-            .into_iter()
-            .find(|kind| kind.name() == name)
-            .ok_or_else(|| {
-                let known: Vec<&str> = Self::ALL.iter().map(|k| k.name()).collect();
-                Error::Invalid(format!(
-                    "the review store {name:?} isn't one atm knows ({})",
-                    known.join(", ")
-                ))
-            })
-    }
+fn open_folder(
+    config: &ProjectConfig,
+    clock: Arc<dyn Clock>,
+    git: atm_fs::git::Git,
+) -> Result<Arc<Mutex<dyn ReviewStore + Send>>> {
+    let root = config
+        .root()
+        .ok_or_else(|| Error::Invalid("a review folder's configuration says no root".into()))?;
+    let store = FileStore::open(&root.join(TASK_DIR))?
+        .with_clock(clock)
+        .with_git(git);
+    Ok(Arc::new(Mutex::new(store)))
 }
 
-/// The review store `config` names, of the project at its root, stamping by `clock` and asking `git` (the runtime's):
-/// shared by everything that reads or writes the project's reviews.
+/// The review stores atm knows, by their keys.
+#[must_use]
+pub fn review_store_keys() -> Vec<&'static str> {
+    openers().into_iter().map(|(key, _)| key).collect()
+}
+
+/// The key of the review store `config` names (its `reviews`), [`DEFAULT_REVIEW_STORE`] when it names none.
 ///
 /// # Errors
-/// A kind atm doesn't know; a configuration that says no root; what the store refuses of its place (the folder store:
-/// a symlinked task folder or `reviews/`, I6).
+/// `Invalid` for a key atm doesn't know, naming those it does.
+pub fn review_store_key(config: &ProjectConfig) -> Result<&'static str> {
+    let Some(name) = config.get(REVIEWS_KEY) else {
+        return Ok(DEFAULT_REVIEW_STORE);
+    };
+    review_store_keys()
+        .into_iter()
+        .find(|key| *key == name)
+        .ok_or_else(|| {
+            Error::Invalid(format!(
+                "the review store {name:?} isn't one atm knows ({})",
+                review_store_keys().join(", ")
+            ))
+        })
+}
+
+/// The review store `config` names, of the project at its root, stamping by `clock` and asking `git`.
+///
+/// # Errors
+/// A key atm doesn't know; what the store refuses of its place.
 pub fn open(
     config: &ProjectConfig,
     clock: Arc<dyn Clock>,
     git: atm_fs::git::Git,
 ) -> Result<Arc<Mutex<dyn ReviewStore + Send>>> {
-    match ReviewStoreKind::of(config)? {
-        ReviewStoreKind::Folder => {
-            let root = config.root().ok_or_else(|| {
-                Error::Invalid("a review folder's configuration says no root".into())
-            })?;
-            let store = FileStore::open(&root.join(TASK_DIR))?
-                .with_clock(clock)
-                .with_git(git);
-            Ok(Arc::new(Mutex::new(store)))
-        }
-    }
+    let key = review_store_key(config)?;
+    let (_, opener) = openers()
+        .into_iter()
+        .find(|(known, _)| *known == key)
+        .ok_or_else(|| Error::Invalid(format!("no review store {key:?}")))?;
+    opener(config, clock, git)
 }
 
 #[cfg(test)]

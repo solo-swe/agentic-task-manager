@@ -1,7 +1,3 @@
-//! Keeps (ADR-018 §7, C13): a commit kept under a name of atm's, outside the branches, so deleting a branch or
-//! rewriting it doesn't drop the commit, and CI and branch rules ignore it. A review's round keeps its commit so. In
-//! git, a ref under `refs/atm/`, which every worktree of the clone shares.
-
 use atm_common::{Error, ObjectId, Result};
 
 use crate::{GitVcs, Rev};
@@ -51,7 +47,6 @@ impl GitVcs {
             }
             None => {}
         }
-        // The empty old value: git refuses when the ref was made meanwhile
         let git_ref = name.git_ref();
         self.step(
             &["update-ref", "--no-deref", &git_ref, sha.as_str(), ""],

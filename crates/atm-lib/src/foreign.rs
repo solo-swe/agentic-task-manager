@@ -1,23 +1,3 @@
-//! Other projects' tasks (ADR-007 §7): a dependency or related task in another project, stored as
-//! `<project id>:<UUID>` ([`ForeignReference`]) and written by its key (`ATM-978`). Found among the projects the
-//! workspaces of the atm a project runs in list ([`Project::runtime`]), opened by their schemes, read only,
-//! through the same store and its checks: only their status, name and key are used, and nothing in them is run or
-//! followed further (docs/security-architecture.md).
-//!
-//! **One cache for the rules and the display** (docs/cross-project-freshness-design.md §5.1, option B), the runtime's
-//! [`ForeignProjectCache`], shared by the threads of a long-lived process (`atm serve`, the app) and by every runtime on
-//! the files of one state folder:
-//! - **the registry** (which projects the workspaces list, at which addresses, in which workspaces), kept while the
-//!   workspaces' stamps are unchanged;
-//! - **each listed project** (its record, archive and vocabulary, as read), by its address, kept while its store's
-//!   `stamp()` for its task data (`tasks`, `archive`) is unchanged. The project is opened (its scheme's checks, no task
-//!   data read) and its stamp asked for on every use, so a change is seen on the next use.
-//!
-//! Both also expire after [`FRESH_FOR`], against coarse file timestamps (a write within their resolution that keeps
-//! the size). A project that can't be opened (its folder gone) is unregistered on the next use; one removed from the
-//! workspaces changes their stamps, so the registry is read again. The cache's lock is never held while reading a
-//! project.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,10 +7,11 @@ use std::time::{Duration, Instant};
 use atm_common::keys::{key_of, keys_format, resolve};
 use atm_common::rules::ForeignDependency;
 use atm_common::{
-    Error, ForeignReference, Kind, ProjectAddress, ProjectId, ProjectKey, ProjectRecord,
-    ProjectReference, ProjectUid, Result, Revision, StatusId, Task, TaskId, TaskKey, TaskReference,
-    Vocabulary, WorkspaceId,
+    Error, ForeignReference, Kind, ProjectAddress, ProjectId, ProjectKey, ProjectReference,
+    ProjectUid, Result, Revision, StatusId, Task, TaskId, TaskKey, TaskReference, Vocabulary,
+    WorkspaceId,
 };
+use atm_db::{Query, TaskPlace};
 use serde::Serialize;
 
 use crate::project::{Project, ProjectRuntime};
@@ -38,64 +19,57 @@ use crate::project::{Project, ProjectRuntime};
 /// How long a cached project or registry stands without being read again, even when its stamp is unchanged.
 pub const FRESH_FOR: Duration = Duration::from_secs(5);
 
-/// A project the workspaces list: its address as listed, the address of the place it really is (two addresses of one
-/// folder are one project), and where it is listed (each workspace that lists it).
 struct ProjectRegistration {
     address: ProjectAddress,
     real: ProjectAddress,
     places: Vec<ProjectPlace>,
 }
 
-/// The projects the workspaces list, and what they were read for.
 struct Registry {
-    /// Each workspace's ID and its stamp
     stamp: Vec<(WorkspaceId, Option<Revision>)>,
     at: Instant,
     projects: Arc<Vec<ProjectRegistration>>,
 }
 
-/// A listed project's task data, as read.
 struct Snapshot {
     meta_id: Option<ProjectUid>,
-    record: ProjectRecord,
+    settings: atm_common::Project,
+    tasks: Vec<Task>,
     archive: Vec<Task>,
     vocabulary: Option<Vocabulary>,
-    /// Changes each time the data read differs from what was cached ([`version`]).
     generation: u64,
 }
 
 impl Snapshot {
     fn key(&self) -> Option<&ProjectKey> {
-        self.record.key()
+        self.settings.key()
+    }
+
+    fn found(&self, reference: &str) -> Result<atm_common::keys::TaskMatch<'_>> {
+        resolve(&self.settings, &self.tasks, &self.archive, reference)
     }
 
     fn same_data(&self, other: &Self) -> bool {
-        self.record == other.record
+        self.settings == other.settings
+            && self.tasks == other.tasks
             && self.archive == other.archive
             && self.vocabulary == other.vocabulary
     }
 }
 
-/// A cached project: its stamp when read, when it was read, what was read (none when its task data can't be read).
 struct Entry {
-    stamp: TaskDataStamp,
+    stamp: Option<Revision>,
     at: Instant,
     snapshot: Option<Arc<Snapshot>>,
     reads: u64,
 }
 
-/// What a project's task data is now: its working tasks' and archive's revisions.
-type TaskDataStamp = (Option<Revision>, Option<Revision>);
-
 #[derive(Default)]
 struct CacheState {
     registry: Option<Registry>,
-    /// By the address the workspaces list them at.
     projects: HashMap<ProjectAddress, Entry>,
-    /// Where a project ID was found last, to look there first.
     ids: HashMap<ProjectUid, ProjectAddress>,
-    /// The other projects' IDs each project's tasks name ([`named_by`]), by its address, with its stamp when worked out.
-    named: HashMap<ProjectAddress, (TaskDataStamp, Vec<ProjectUid>)>,
+    named: HashMap<ProjectAddress, (Option<Revision>, Vec<ProjectUid>)>,
 }
 
 /// What an atm has read of the projects its workspaces list, to answer for other projects' tasks (see the module): the
@@ -106,7 +80,6 @@ pub struct ForeignProjectCache {
 }
 
 impl Default for ForeignProjectCache {
-    /// One whose reads stand [`FRESH_FOR`].
     fn default() -> Self {
         Self::new(FRESH_FOR)
     }
@@ -122,8 +95,6 @@ impl ForeignProjectCache {
         }
     }
 
-    /// The cache of the runtimes on the files of the state folder `state_dir`: one per folder in a process, so every
-    /// runtime a command builds for its projects shares what was read.
     pub(crate) fn of_state_folder(state_dir: &Path) -> Arc<Self> {
         type Caches = Mutex<HashMap<PathBuf, Arc<ForeignProjectCache>>>;
         static CACHES: OnceLock<Caches> = OnceLock::new();
@@ -138,8 +109,6 @@ impl ForeignProjectCache {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The projects `runtime`'s workspaces list, every one once (a project in several workspaces is one), as they list
-    /// them now.
     fn registry(&self, runtime: &dyn ProjectRuntime) -> Arc<Vec<ProjectRegistration>> {
         let listed = runtime.listed_workspaces();
         let stamp: Vec<(WorkspaceId, Option<Revision>)> = listed
@@ -175,7 +144,6 @@ impl ForeignProjectCache {
         }
         let projects = Arc::new(projects);
         let mut state = self.lock();
-        // A project the workspaces don't list any more is forgotten
         let listed: HashSet<&ProjectAddress> = projects.iter().map(|p| &p.address).collect();
         state.projects.retain(|address, _| listed.contains(address));
         state.registry = Some(Registry {
@@ -186,14 +154,12 @@ impl ForeignProjectCache {
         projects
     }
 
-    /// The task data of the project listed at `address`: as cached while its stamp is unchanged and the entry fresh,
-    /// else read again. None when the project can't be opened (its folder gone, refused) or its task data read.
     fn snapshot(
         &self,
         runtime: &dyn ProjectRuntime,
         address: &ProjectAddress,
     ) -> Option<Arc<Snapshot>> {
-        let Ok(project) = runtime.open_project(address, true) else {
+        let Ok(project) = runtime.open_project(address) else {
             self.lock().projects.remove(address);
             return None;
         };
@@ -205,7 +171,6 @@ impl ForeignProjectCache {
             Some(e) => (e.snapshot.clone(), e.reads),
             None => (None, 0),
         };
-        // Read without the lock; the stamp was taken first, so a change meanwhile is read again on the next use
         let snapshot = match (previous, read(&project)) {
             (Some(old), Some(new)) if old.same_data(&new) => Some(old),
             (_, new) => new.map(Arc::new),
@@ -222,7 +187,6 @@ impl ForeignProjectCache {
         snapshot
     }
 
-    /// Every listed project that can be read, but the one at `except` (the place it really is).
     fn registered(
         &self,
         runtime: &dyn ProjectRuntime,
@@ -241,7 +205,6 @@ impl ForeignProjectCache {
             .collect()
     }
 
-    /// The listed project whose `meta.id` is `id`: where it was found last first, else each in turn.
     fn project_by_id(
         &self,
         runtime: &dyn ProjectRuntime,
@@ -267,7 +230,6 @@ impl ForeignProjectCache {
         Some(other)
     }
 
-    /// The listed projects whose key is `key`, in any case, but the one at `except`.
     fn with_key(
         &self,
         runtime: &dyn ProjectRuntime,
@@ -281,36 +243,30 @@ impl ForeignProjectCache {
     }
 }
 
-/// What a project's task data is now, by its store's stamp.
-fn data_stamp(project: &Project) -> TaskDataStamp {
-    project.store().stamp().task_data()
+fn data_stamp(project: &Project) -> Option<Revision> {
+    project.stamp().tasks
 }
 
 fn read(project: &Project) -> Option<Snapshot> {
     static GENERATION: AtomicU64 = AtomicU64::new(0);
-    let store = project.store();
-    let record = store.record().ok()?.clone();
-    let meta_id = record.project_id().cloned();
+    let data = project.data();
+    let settings = data.settings(&project.settings().ok()?);
     Some(Snapshot {
-        meta_id,
-        archive: store
-            .list_archived()
-            .map(|a| a.into_iter().cloned().collect())
-            .unwrap_or_default(),
-        vocabulary: store.vocabulary().ok().cloned(),
-        record,
+        meta_id: settings.id().cloned(),
+        tasks: data.tasks(&Query::new()).ok()?,
+        archive: data.archived_tasks().unwrap_or_default(),
+        vocabulary: data.vocabulary().ok(),
+        settings,
         generation: GENERATION.fetch_add(1, Ordering::Relaxed),
     })
 }
 
-/// A listed project, read.
 struct ForeignProject {
     address: ProjectAddress,
     places: Vec<ProjectPlace>,
     snapshot: Arc<Snapshot>,
 }
 
-/// `project`'s address as the place it really is, as the registry compares them; none for a store given directly.
 fn own_place(project: &Project) -> Option<ProjectAddress> {
     project.address().map(same_place)
 }
@@ -330,7 +286,7 @@ pub fn registered_project(project: &Project, name: &ProjectReference) -> Result<
         .collect();
     let name = name.as_str();
     match found.as_slice() {
-        [one] => project.runtime().open_project(&one.address, false),
+        [one] => project.runtime().open_project(&one.address),
         [] => {
             let mut names: Vec<&str> = others
                 .iter()
@@ -376,7 +332,6 @@ pub fn other_projects(project: &Project) -> Vec<Project> {
         .collect()
 }
 
-/// Another project as [`other_projects`] finds it: where, its key and ID, and the project.
 struct OtherProject {
     address: ProjectAddress,
     key: Option<ProjectKey>,
@@ -398,14 +353,14 @@ fn listed_others(project: &Project) -> Vec<OtherProject> {
                 continue;
             }
             seen.push(place);
-            let Ok(other) = runtime.open_project(&address, true) else {
+            let Ok(other) = runtime.open_project(&address) else {
                 continue;
             };
-            let Ok(record) = other.store().record() else {
+            let Ok(settings) = other.settings() else {
                 continue;
             };
-            let key = record.key().cloned();
-            let id = record.project_id().cloned();
+            let key = settings.key().cloned();
+            let id = settings.id().cloned();
             others.push(OtherProject {
                 address,
                 key,
@@ -421,7 +376,6 @@ fn real(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// `address`, a folder's as the folder it really is: two addresses of one place are one.
 pub(crate) fn same_place(address: ProjectAddress) -> ProjectAddress {
     match address.folder() {
         Some(folder) => ProjectAddress::of_folder(&real(&folder)),
@@ -441,15 +395,8 @@ pub fn status(
         .foreign_cache()
         .project_by_id(runtime, reference.project())?;
     let snapshot = &other.snapshot;
-    let found = resolve(
-        &snapshot.record,
-        &snapshot.archive,
-        reference.task().as_str(),
-    )
-    .ok()?;
+    let found = snapshot.found(reference.task().as_str()).ok()?;
     let status = found.task.status().cloned();
-    // The one rule (ATM-667, `rules::dependency_met`), on that project's tasks: an archived task is finished, done
-    // unless skipped; a skipped one is met only as a done task's duplicate
     let kind_of = |task: &Task, archived: bool| {
         let kind = snapshot.vocabulary.as_ref().and_then(|v| task.kind(v));
         match (archived, kind) {
@@ -457,10 +404,10 @@ pub fn status(
             (true, _) => Some(Kind::Done),
         }
     };
-    // A duplicate in that project's own tasks: one in a third project isn't looked into
     let duplicate_done = |duplicate: &TaskReference| {
         duplicate.task().is_some_and(|id| {
-            resolve(&snapshot.record, &snapshot.archive, id.as_str())
+            snapshot
+                .found(id.as_str())
                 .is_ok_and(|d| kind_of(d.task, d.archived) == Some(Kind::Done))
         })
     };
@@ -480,14 +427,8 @@ pub fn label(runtime: &dyn ProjectRuntime, reference: &ForeignReference) -> Opti
     let cache = runtime.foreign_cache();
     let other = cache.project_by_id(runtime, reference.project())?;
     let snapshot = &other.snapshot;
-    let task = resolve(
-        &snapshot.record,
-        &snapshot.archive,
-        reference.task().as_str(),
-    )
-    .ok()?
-    .task;
-    let key = key_of(&snapshot.record, task)?;
+    let task = snapshot.found(reference.task().as_str()).ok()?.task;
+    let key = key_of(&snapshot.settings, task)?;
     let prefix = snapshot.key()?;
     if cache.with_key(runtime, prefix, None).len() > 1 {
         let uuid = task.id().map(TaskId::as_str).unwrap_or_default();
@@ -501,10 +442,10 @@ pub fn label(runtime: &dyn ProjectRuntime, reference: &ForeignReference) -> Opti
 #[must_use]
 pub fn referenced(project: &Project) -> Vec<ProjectUid> {
     let mut ids: Vec<ProjectUid> = project
-        .store()
-        .list_tasks()
+        .data()
+        .tasks(&Query::new())
         .unwrap_or_default()
-        .into_iter()
+        .iter()
         .flat_map(Task::dependencies)
         .filter_map(TaskReference::foreign)
         .map(|r| r.project().clone())
@@ -530,21 +471,8 @@ pub fn named_by(project: &Project) -> Vec<ProjectUid> {
     {
         return ids.clone();
     }
-    // Read without the lock; the stamp was taken first, so a change meanwhile is worked out again on the next ask
-    let store = project.store();
-    let tasks: Vec<Task> = store
-        .list_tasks()
-        .unwrap_or_default()
-        .into_iter()
-        .cloned()
-        .chain(
-            store
-                .list_archived()
-                .unwrap_or_default()
-                .into_iter()
-                .cloned(),
-        )
-        .collect();
+    let every_place = Query::new().in_places(&[TaskPlace::Working, TaskPlace::Archive]);
+    let tasks = project.data().tasks(&every_place).unwrap_or_default();
     let mut ids: Vec<ProjectUid> = tasks
         .iter()
         .flat_map(|t| t.dependencies().chain(t.related()).chain(t.duplicate_of()))
@@ -589,7 +517,7 @@ pub fn version(runtime: &dyn ProjectRuntime, ids: &[ProjectUid]) -> ProjectVersi
 
 /// Where a project is registered: a workspace, and the project's ID in it (a dashboard address names a project by
 /// these; none when the workspace's file gives it none).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ProjectPlace {
     pub workspace: WorkspaceId,
     pub project: Option<ProjectId>,
@@ -652,6 +580,59 @@ impl ForeignTask {
         }
     }
 }
+
+const _: () = {
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename_all = "lowercase")]
+    #[expect(dead_code, reason = "only its type is read, for TypeScript")]
+    enum ForeignReason {
+        Unregistered,
+        Missing,
+    }
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "ForeignTask")]
+    struct ServedForeignTask {
+        project: ProjectUid,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = Option<String>)]
+        project_name: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = Vec<ProjectPlace>)]
+        places: Option<Vec<ProjectPlace>>,
+        found: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = ForeignReason)]
+        reason: Option<ForeignReason>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = String)]
+        name: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = Option<StatusId>)]
+        status: Option<StatusId>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = bool)]
+        archived: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = Kind)]
+        kind: Option<Kind>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = TaskKey)]
+        key: Option<TaskKey>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = bool)]
+        ambiguous: Option<bool>,
+    }
+    impl specta::Type for ForeignTask {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedForeignTask as specta::Type>::definition(types)
+        }
+    }
+    impl specta::Type for ForeignTasks {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <HashMap<String, ForeignTask> as specta::Type>::definition(types)
+        }
+    }
+};
 
 impl Serialize for ForeignTask {
     fn serialize<S: serde::Serializer>(
@@ -759,7 +740,6 @@ impl<'a> Lookup<'a> {
     }
 }
 
-/// [`Lookup::view`], among the listed `projects`.
 fn look_up(projects: &[ForeignProject], reference: &ForeignReference) -> ForeignTask {
     let answer = |state| ForeignTask {
         project: reference.project().clone(),
@@ -772,12 +752,11 @@ fn look_up(projects: &[ForeignProject], reference: &ForeignReference) -> Foreign
         return answer(ForeignTaskState::Unregistered);
     };
     let snapshot = &other.snapshot;
-    let record = &snapshot.record;
     let registration = ForeignRegistration {
-        name: record.project_name().map(String::from),
+        name: snapshot.settings.project_name().map(String::from),
         places: other.places.clone(),
     };
-    let Ok(found) = resolve(record, &snapshot.archive, reference.task().as_str()) else {
+    let Ok(found) = snapshot.found(reference.task().as_str()) else {
         return answer(ForeignTaskState::Missing(registration));
     };
     let task = found.task;
@@ -786,7 +765,7 @@ fn look_up(projects: &[ForeignProject], reference: &ForeignReference) -> Foreign
     } else {
         snapshot.vocabulary.as_ref().and_then(|v| task.kind(v))
     };
-    let key = key_of(record, task).map(|key| {
+    let key = key_of(&snapshot.settings, task).map(|key| {
         let sharing = snapshot.key().map_or(0, |prefix| {
             projects
                 .iter()
@@ -821,7 +800,7 @@ pub fn find_uuid(project: &Project, uuid: &TaskId) -> Option<ForeignReference> {
         .into_iter()
         .find_map(|other| {
             let snapshot = &other.snapshot;
-            resolve(&snapshot.record, &snapshot.archive, uuid.as_str()).ok()?;
+            snapshot.found(uuid.as_str()).ok()?;
             ForeignReference::of(snapshot.meta_id.as_ref()?, uuid)
         })
 }
@@ -835,7 +814,6 @@ pub fn resolve_in_other_project(
     project: &Project,
     reference: &str,
 ) -> Result<Option<ForeignReference>> {
-    // A prefix that can't be a key is no project's
     let Some(prefix) = reference
         .trim()
         .rsplit_once('-')
@@ -858,10 +836,10 @@ pub fn resolve_in_other_project(
         }
     };
     let snapshot = &other.snapshot;
-    if !keys_format(&snapshot.record) {
+    if !keys_format(&snapshot.settings) {
         return Ok(None);
     }
-    let found = resolve(&snapshot.record, &snapshot.archive, reference)?;
+    let found = snapshot.found(reference)?;
     let id = snapshot.meta_id.as_ref().ok_or_else(|| {
         Error::failed(format!(
             "the project with the key {prefix} has no meta.id (atm db init gives it one)"

@@ -118,7 +118,7 @@
           "end": "2026-05-10T18:00:00Z",
           "report": { "done": [], "carried": ["T-1"], "added": [], "to": "Polish" }
         },
-        "created": { "id": "Polish", "state": "planned" }
+        "created": { "id": "Polish", "state": "planned", "manual_order": 0.5 }
       },
       "files": {
         ".agentic-task-manager/tasks.json": {
@@ -131,7 +131,7 @@
                 "end": "2026-05-10T18:00:00Z",
                 "report": { "done": [], "carried": ["T-1"], "added": [], "to": "Polish" }
               },
-              { "id": "Polish", "state": "planned" },
+              { "id": "Polish", "state": "planned", "manual_order": 0.5 },
               { "id": "Later", "state": "planned" }
             ]
           },

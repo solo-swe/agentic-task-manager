@@ -1,8 +1,4 @@
-// Completion estimates (docs/dashboard-v2-requirements.md, section 3), as atm works them out (ATM-722: the stats
-// route's `forecast`, atm-lib's `stats::forecast`): the agents' pace from their recent work, each sprint's tasks counted,
-// and the work left accumulating in the loop's order (the active sprint, the planned ones, the backlog). The dashboard
-// draws them; these are the shapes its charts read.
-import type { Forecast as ServedForecast } from '$generated/types';
+import type { Spread, StatsForecast } from '$generated/api';
 import { BACKLOG } from './filters';
 import type { Sprint, SprintModel } from './sprints';
 import type { Task } from './types';
@@ -61,14 +57,15 @@ export const NO_FORECAST: Forecast = { pace: null, sprints: [] };
 /** The key of the sprint a task is in: its sprint's ID, or BACKLOG */
 export const sprintKey = (model: SprintModel, task: Task): string => model.sprintOf(task) ?? BACKLOG;
 
+const float = (n: number | null) => n ?? 0;
+const spread = (s: Spread<number | null>) => ({ likely: float(s.likely), low: float(s.low), high: float(s.high) });
+
 /** atm's forecast as the charts read it: the backlog's row keyed BACKLOG, each sprint's row with its sprint */
-export function fromServed(served: ServedForecast | undefined, model: SprintModel): Forecast {
+export function fromServed(served: StatsForecast | undefined, model: SprintModel): Forecast {
   if (!served) return NO_FORECAST;
   const key = (sprint: string | null | undefined) => sprint ?? BACKLOG;
   return {
-    pace: served.pace
-      ? { likely: served.pace.likely, low: served.pace.low, high: served.pace.high, basedOn: served.pace.based_on }
-      : null,
+    pace: served.pace ? { ...spread(served.pace), basedOn: served.pace.based_on } : null,
     sprints: served.sprints.map((r) => ({
       key: key(r.sprint),
       ...(r.sprint ? { sprint: model.sprints.find((s) => s.id === r.sprint) } : {}),
@@ -80,7 +77,7 @@ export function fromServed(served: ServedForecast | undefined, model: SprintMode
       inReview: r.in_review,
       state: r.state,
       ...(r.completed_at !== undefined ? { completedAt: r.completed_at } : {}),
-      ...(r.estimate ? { estimate: { minutes: r.estimate.minutes, finishAt: r.estimate.finish_at } } : {}),
+      ...(r.estimate ? { estimate: { minutes: spread(r.estimate.minutes), finishAt: r.estimate.finish_at } } : {}),
     })),
     ...(served.next ? { next: key(served.next.sprint) } : {}),
   };

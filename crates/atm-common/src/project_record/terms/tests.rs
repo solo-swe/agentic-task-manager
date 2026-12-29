@@ -1,14 +1,10 @@
-//! A vocabulary entry renamed in the project's own list keeps everything else the list says; a project on the
-//! defaults has no list to rename in, and gets one written whole.
-
 use serde_json::json;
 
 use super::super::test_support::{meta_of, record, with_meta};
 use super::{TermId, VocabList};
-use crate::project_info::TermEntry;
+use crate::project::TermEntry;
 use crate::{Kind, PriorityId, ProjectRecord};
 
-/// The entry `from` of `list` renamed `to` (and labeled `label`), as [`ProjectRecord::rename_term`] does it.
 fn rename(
     project: &mut ProjectRecord,
     list: VocabList,
@@ -62,7 +58,7 @@ fn an_entry_is_renamed_in_place_with_what_else_it_and_the_list_say() {
     assert_eq!(
         meta_of(&project),
         json!({"types": [
-            {"id": "feat", "label": "Feature", "color": "blue"},
+            {"id": "feat", "label": "Feature"},
             {"id": "bugfix"},
             {"id": "docs", "label": "Writing"}
         ]})
@@ -70,7 +66,7 @@ fn an_entry_is_renamed_in_place_with_what_else_it_and_the_list_say() {
 }
 
 #[test]
-fn an_entry_that_isnt_an_object_is_none_to_rename_and_goes_with_a_change() {
+fn an_entry_that_isnt_an_object_is_none_to_rename() {
     let mut project = with_meta(json!({"types": ["bugfix", {"id": "chore"}]}));
     assert!(!rename(
         &mut project,
@@ -78,10 +74,6 @@ fn an_entry_that_isnt_an_object_is_none_to_rename_and_goes_with_a_change() {
         ("bugfix", "bug"),
         None
     ));
-    assert_eq!(
-        meta_of(&project),
-        json!({"types": ["bugfix", {"id": "chore"}]})
-    );
     assert!(rename(
         &mut project,
         VocabList::Type,
@@ -98,7 +90,6 @@ fn an_entry_that_isnt_an_object_is_none_to_rename_and_goes_with_a_change() {
 fn nothing_changes_without_a_list_of_its_own_that_has_the_entry() {
     for meta in [
         json!({}),
-        json!({"types": "feature"}),
         json!({"types": [{"id": "bugfix"}]}),
         json!({"priorities": [{"id": "feature"}]}),
     ] {
@@ -131,7 +122,7 @@ fn nothing_changes_without_a_list_of_its_own_that_has_the_entry() {
 
 #[test]
 fn a_list_and_the_default_priority_are_written_beside_the_other_settings() {
-    let mut project = with_meta(json!({"key": "K", "priorities": ["old"]}));
+    let mut project = with_meta(json!({"key": "KEY", "priorities": ["old"]}));
     project.set_terms(
         VocabList::Priority,
         vec![
@@ -142,7 +133,7 @@ fn a_list_and_the_default_priority_are_written_beside_the_other_settings() {
     project.set_default_priority(&PriorityId::parse("could").unwrap());
     assert_eq!(
         serde_json::to_string(project.info()).unwrap(),
-        r#"{"key":"K","priorities":[{"id":"must","label":"Must"},{"id":"could","label":"Could"}],"default_priority":"could"}"#
+        r#"{"key":"KEY","priorities":[{"id":"must","label":"Must"},{"id":"could","label":"Could"}],"default_priority":"could"}"#
     );
     project.set_terms(
         VocabList::Status,

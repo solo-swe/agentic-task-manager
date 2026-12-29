@@ -1,7 +1,4 @@
 <script lang="ts">
-  // A ring meter: one share of a whole (done / total), the arc in the entity's color on a neutral track. Skipped
-  // tasks are not in the whole: a thin muted arc just outside the ring shows their share of all tasks, ending at the
-  // top where the done arc starts.
   let {
     ratio,
     color,
@@ -18,12 +15,9 @@
     size?: number;
     stroke?: number;
     label?: string;
-    /** How many tasks were skipped, and how many count (done or not), for the outer arc */
     skipped?: number;
     total?: number;
-    /** Replaces the default "<label> N% done" accessible name */
     ariaLabel?: string;
-    /** Without the percentage inside, for a ring too small to hold it (the number then sits beside it) */
     bare?: boolean;
   } = $props();
   const r = $derived((size - stroke) / 2);

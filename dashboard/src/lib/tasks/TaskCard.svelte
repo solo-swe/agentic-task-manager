@@ -1,7 +1,10 @@
 <script lang="ts">
   import { claimSummary } from '../claims';
+  import { CONVERSATION_MARKS, conversationMark } from '../conversation';
+  import MadeInto from '../ui/MadeInto.svelte';
   import { featureOn } from '../customization';
   import { customization } from '../customization.svelte';
+  import { taskLabel } from '../keys';
   import { followInPlace } from '../new-tab-clicks';
   import ReviewLink from '../details/ReviewLink.svelte';
   import { scrollToTask } from '../scroll';
@@ -14,25 +17,25 @@
   import { noteKindLabel } from '../notes';
   import { statusLabel } from '../vocab';
   import BranchChip from '../ui/BranchChip.svelte';
+  import ClashChip from '../ui/ClashChip.svelte';
   import CardChips from '../ui/CardChips.svelte';
   import SprintBadge from '../ui/SprintBadge.svelte';
   import StageChip from '../ui/StageChip.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
   import TaskWaits from '../ui/TaskWaits.svelte';
+  import WorkPlaceChip from '../ui/WorkPlaceChip.svelte';
 
-  // `showSprint`: the list shows tasks of more than one sprint and doesn't group by them, so the card names its own
   let { task, showSprint = false }: { task: Task; showSprint?: boolean } = $props();
 
-  // Its sprint and color, type, kind, claim, wait and review: the same as the Kanban card's (ATM-683)
   const card = $derived(taskCardState(task, dashboard));
   const { sprint, sprintColor: pc, stranded, kind, claim, wait, codeReview } = $derived(card);
   const ss = $derived(kindStyle(kind));
   const deps = $derived(task.dependencies ?? []);
-  // The row's width (T-338): the description's start and the latest note on the left, who and when on the right
   const excerpt = $derived(task.description ? markdownPlainText(task.description) : '');
   const note = $derived(cardNote(task));
   const facts = $derived(cardFacts(task, dashboard.loadedAt));
   const ROLE = { created: 'Created by', worked: 'Worked on by', finished: 'Finished by' } as const;
+  const mark = $derived(conversationMark(task));
 </script>
 
 <div class="task-card status-{task.status} kind-{kind ?? 'none'}" id="task-{task.id}" data-id={task.id}>
@@ -43,22 +46,25 @@
     <a
       class="task-name"
       href={dashboard.taskAddress(task)}
-      onclick={(e) => followInPlace(e, () => dashboard.showDetail(task.id))}>{task.name}</a
+      onclick={(e) => followInPlace(e, () => dashboard.showDetail(taskLabel(task)))}>{task.name}</a
     >
     {#if excerpt}<div class="task-excerpt">{excerpt}</div>{/if}
     <div class="task-meta">
-      {#if showSprint}
+      {#if showSprint && dashboard.has('sprints')}
         <SprintBadge {sprint} color={pc} {stranded} name="task-card-sprint" />
       {/if}
       <!-- What describes it, as the user chose (ATM-905); then where it stands -->
-      <CardChips {task} />
+      <CardChips {task} typed={dashboard.has('types_and_priorities')} />
       <span class="badge" style="background:{ss.bg};color:{ss.color}">{statusLabel(dashboard.vocab, task.status)}</span>
       <StageChip {task} />
+      <WorkPlaceChip {task} />
+      {#if mark}<span class="badge conversation-mark" data-mark={mark}>{CONVERSATION_MARKS[mark]}</span>{/if}
+      <ClashChip {task} />
       <BranchChip {task} />
       {#if deps.length}
         <span class="deps-label">needs:</span>
         {#each deps as dep (dep)}
-          {@const ref = dashboard.refOf(dep)}
+          {@const ref = dashboard.refOf(dep, task)}
           <button
             type="button"
             class="dep-link"
@@ -69,21 +75,22 @@
         {/each}
       {/if}
     </div>
-    {#if claim}
+    {#if claim && dashboard.has('claims')}
       <div class="task-claim" title="Claimed by {claim.agent}">{claimSummary(claim, dashboard.loadedAt)}</div>
     {/if}
     {#if wait}
       <TaskWaits {wait} name="task-waiting" />
     {/if}
-    {#if codeReview && dashboard.projectId && featureOn(customization.value, 'reviews')}
+    <MadeInto {task} />
+    {#if codeReview && dashboard.has('reviews') && dashboard.projectId && featureOn(customization.value, 'reviews')}
       <div class="card-review">
         <ReviewLink project={dashboard.projectId} reference={codeReview.ref} status={codeReview.status} prominent />
       </div>
     {/if}
     {#if note}
       <div class="task-note" data-kind={note.kind}>
-        <span class="task-note-kind">{noteKindLabel(note.kind)}:</span>
-        {markdownPlainText(note.text)}
+        <span class="task-note-kind">{noteKindLabel(note.kind ?? 'note')}:</span>
+        {markdownPlainText(note.text ?? '')}
       </div>
     {/if}
   </div>

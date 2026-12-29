@@ -1,7 +1,3 @@
-// Light/dark mode and theme (FR-2, FR-3): chosen per browser, applied as data-theme / data-mode on <html>, where the
-// theme stylesheets (src/themes/*.css) pick them up. index.html applies the stored choice before the first paint
-// with the same rules; keep resolveMode() and that script in step.
-
 import { THEMES } from '../themes';
 
 export type Mode = 'light' | 'dark';
@@ -164,8 +160,6 @@ export function applyAppearance(
   root.dataset.docSize = docSize;
   root.dataset.layout = layout;
   root.dataset.board = board;
-  // A person's own colors, the mode's, over the theme's: on <html> itself, so they win over the theme's rules and
-  // give way inside a drawn board, which sets its own inks
   const own = overrides[mode] ?? {};
   for (const { token } of THEME_COLORS) {
     const color = own[token];

@@ -1,6 +1,3 @@
-//! `atm task edit` on a project in memory: what it says changed, the options it refuses together, and that a refusal
-//! or a dry run writes nothing.
-
 use atm_common::test_dir::TestDir;
 use serde_json::{Value, json};
 
@@ -77,7 +74,6 @@ fn references_added_must_name_tasks_and_one_taken_away_is_taken_as_written() {
     let mut f = two();
     assert!(task(&mut f, &["edit", "T-2", "--add-dep", "T-9"], TEXT).is_err());
     assert_eq!(printed(), "");
-    // A dangling one is taken away as written
     let mut dangling = folder(
         json!([{"id": "T-1", "status": "todo", "type": "feature", "dependencies": ["T-9"]}]),
         json!([]),
@@ -125,8 +121,6 @@ fn a_dry_run_finds_the_task_and_its_references_first_and_writes_nothing() {
     assert_eq!(printed(), "");
 }
 
-/// The sprint, type, priority and release given are the project's: a sprint by its name, the backlog for none; one
-/// that isn't refuses the edit
 #[test]
 fn the_sprint_type_priority_and_release_are_the_projects() {
     let mut f = folder(

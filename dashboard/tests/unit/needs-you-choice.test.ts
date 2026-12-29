@@ -11,8 +11,6 @@ import {
 } from '../../src/lib/needs-you-choice';
 import { summary } from './summary.helpers';
 
-// Each kind's count is its own power of two, so a sum says which were added: every task's 1, 2, 4, 8, the active
-// sprint's 16, 32, 64, 128
 const counts = (base: number) => ({
   review: base,
   code_reviews: base * 2,

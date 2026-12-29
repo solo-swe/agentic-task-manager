@@ -1,6 +1,3 @@
-//! An item read by what it is, moved between its states by what each move records, its thread of replies, and what
-//! atm serves of it beside what the file keeps.
-
 use std::sync::LazyLock;
 
 use serde_json::{Value, json};
@@ -38,12 +35,10 @@ fn item(stored: Value) -> InboxItem {
     serde_json::from_value(stored).expect("an object")
 }
 
-/// The item as its file keeps it.
 fn stored(item: &InboxItem) -> Value {
     serde_json::to_value(item).unwrap()
 }
 
-/// The item as atm lists and shows it.
 fn served(
     item: &InboxItem,
     project_key: Option<&str>,
@@ -203,7 +198,6 @@ fn open_questions_are_those_no_answer_names_and_an_open_item_with_one_waits() {
     ] {
         assert_eq!(open.asks(&reply(id)), asked, "{id}");
     }
-    // Decided, the question stays open but nothing waits; none asked, nothing waits
     for decided in ["injected", "discarded"] {
         let item = with_thread(decided);
         assert_eq!(item.open_questions(), [reply("r3")]);
@@ -212,7 +206,6 @@ fn open_questions_are_those_no_answer_names_and_an_open_item_with_one_waits() {
     let quiet = item(json!({"id": "IN-2", "state": "created"}));
     assert_eq!(quiet.open_questions(), Vec::<ReplyId>::new());
     assert!(!quiet.waits_on_requester());
-    // Two answers to one question: answered once is enough
     let twice = item(json!({"id": "IN-1", "state": "created", "replies": [
         {"id": "r1", "kind": "question"},
         {"id": "r2", "kind": "answer", "answers": "r1"},
@@ -237,14 +230,12 @@ fn a_reply_is_numbered_past_the_threads_highest_and_goes_last() {
             from_project: None,
         }
     );
-    // Stored as it is served: without the fields it has no value for
     assert_eq!(
         stored(&quiet)["replies"],
         json!([{"id": "r1", "kind": "note", "by": "Ada", "at": LATER, "body": "looked at it"}])
     );
     assert_eq!(stored(&quiet)["replies"], json!([first]));
     assert_eq!(stored(&quiet)["updated_at"], LATER);
-    // Past the highest, not the count: a thread a merge left a gap in
     let mut gapped = item(json!({"id": "IN-1", "state": "created", "replies": [
         {"id": "r7", "kind": "question"}, {"id": "odd"}, {"id": "r2", "kind": "note"}
     ]}));
@@ -282,13 +273,16 @@ fn an_item_atm_wrote_is_written_back_byte_for_byte() {
         r#"{{"state":"injected","id":"in-3","tasks":["ATM-7"],"x":{{"y":1}},"decided_at":"{AT}","replies":[{{"body":"b","id":"r1","kind":"note","z":2}}]}}"#
     );
     let read: InboxItem = serde_json::from_str(&older).unwrap();
-    assert_eq!(serde_json::to_string(&read).unwrap(), older);
+    assert_eq!(
+        serde_json::to_string(&read).unwrap(),
+        format!(
+            r#"{{"id":"in-3","state":"injected","tasks":["ATM-7"],"decided_at":"{AT}","replies":[{{"id":"r1","kind":"note","body":"b"}}]}}"#
+        )
+    );
 }
 
-/// A field of the wrong type reads as absent and is written back as it was, until a change writes it; a restore
-/// forgets a reason and a decision of the wrong type too
 #[test]
-fn a_malformed_field_reads_as_absent_and_is_kept_until_it_is_changed() {
+fn a_malformed_field_reads_as_absent() {
     let text = r#"{"id":"IN-1","state":"discarded","text":7,"created_at":"soon","reason":["x"],"decided_by":1,"replies":[{"id":"r1","kind":"riddle","at":3}]}"#;
     let mut read = item(serde_json::from_str(text).unwrap());
     assert_eq!(
@@ -301,12 +295,11 @@ fn a_malformed_field_reads_as_absent_and_is_kept_until_it_is_changed() {
         ("", None, None, None)
     );
     assert_eq!(read.thread()[0].kind, None, "a kind atm doesn't know");
-    assert_eq!(serde_json::to_string(&read).unwrap(), text);
     read.restore(&actor("Ada"), at(AT));
     assert_eq!(
         serde_json::to_string(&read).unwrap(),
         format!(
-            r#"{{"id":"IN-1","state":"created","text":7,"created_at":"soon","replies":[{{"id":"r1","kind":"riddle","at":3}}],"updated_at":"{AT}","updated_by":"Ada"}}"#
+            r#"{{"id":"IN-1","state":"created","updated_at":"{AT}","updated_by":"Ada","replies":[{{"id":"r1"}}]}}"#
         )
     );
 }
@@ -359,30 +352,4 @@ fn what_its_tasks_are_now_is_served_after_its_name_when_it_was_read() {
         ]
     );
     assert_eq!(served["waiting_on_requester"], false);
-}
-
-/// The item's own fields, then each reply's by its place: a reply that isn't an object is the thread's malformed entry
-#[test]
-fn an_item_and_its_replies_name_their_malformed_fields_not_those_they_dont_know() {
-    let read = item(json!({
-        "id": "IN-1", "state": "created", "custom": 1, "created_at": 5, "tasks": ["T-1", 2],
-        "replies": [{"id": "r1", "at": "soon", "custom": 1}, 7, {"id": "r3", "kind": "shout"}]
-    }));
-    assert_eq!(
-        crate::json_record::held_by_name(&read.malformed_fields()),
-        [
-            ("created_at", "5".into()),
-            ("tasks", "2".into()),
-            ("replies", "7".into())
-        ]
-    );
-    let replies: Vec<(usize, &str, String)> = read
-        .malformed_reply_fields()
-        .iter()
-        .map(|(at, field)| (*at, field.name(), field.held()))
-        .collect();
-    assert_eq!(
-        replies,
-        [(1, "at", "'soon'".into()), (3, "kind", "'shout'".into())]
-    );
 }

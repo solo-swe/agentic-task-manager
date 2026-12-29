@@ -11,8 +11,6 @@ import {
   waitingIn,
 } from '../../src/lib/workspaces/switcher';
 
-// The sidebar's workspace switcher (lib/workspaces/switcher.ts, ATM-843). Reading a project list (load.ts) and what
-// waits on the user in a project (projects.ts) are other modules': faked, recording what they were given
 const fakes = vi.hoisted(() => ({ read: [] as unknown[] }));
 vi.mock('../../src/lib/load', () => ({
   projectsFrom: (listed: unknown) => (fakes.read.push(listed), Array.isArray(listed) ? listed : []),
@@ -24,12 +22,11 @@ const ids = (list: { id: string }[]) => list.map((w) => w.id);
 
 describe('which marks fit the row (ATM-843)', () => {
   it.each([
-    // [workspaces, places in the row, marks shown]
-    [1, 8, 1], // one and +
-    [7, 8, 7], // every one and +
-    [8, 8, 6], // + and ⋯ take two places
+    [1, 8, 1],
+    [7, 8, 7],
+    [8, 8, 6],
     [20, 8, 6],
-    [3, 2, 1], // never fewer than the current one
+    [3, 2, 1],
     [3, 0, 1],
   ])('%i workspaces in %i places show %i', (count, places, shown) => {
     expect(fitting(count, places * MARK_STEP)).toBe(shown);
@@ -63,9 +60,7 @@ describe('a two-finger swipe sideways', () => {
     const step = SWIPE_DISTANCE / 4;
     expect([1, 2, 3].map((t) => swipe.push(step, 0, t))).toEqual([0, 0, 0]);
     expect(swipe.push(step, 0, 4)).toBe(1);
-    // The rest of the same swipe does nothing
     expect(swipe.push(step * 4, 0, 5)).toBe(0);
-    // After a pause, the other way
     const later = 5 + SWIPE_PAUSE_MS + 1;
     expect(swipe.push(-SWIPE_DISTANCE, 0, later)).toBe(-1);
   });

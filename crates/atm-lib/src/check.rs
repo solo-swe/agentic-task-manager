@@ -1,10 +1,3 @@
-//! `atm doctor`: what is wrong with the task data
-//! as stored, as errors (exit code 1) and warnings. The records are read typed, once, and judged by three rules
-//! (CR-298): a required field missing or empty is an error ([`required`]); an optional one missing or empty is fine;
-//! a field of a value atm can't read is an error, in every record ([`malformed`], the only place one is named). The
-//! other checks are of what the values mean. A task's own checks are [`task`]'s, its resolution's [`resolution`]'s,
-//! the releases' [`releases`]'; this module checks the record as a whole.
-
 mod malformed;
 mod releases;
 mod required;
@@ -19,8 +12,8 @@ use atm_common::ids::ProjectKey;
 use atm_common::quote::quoted;
 use atm_common::rules::ForeignDependency;
 use atm_common::{
-    ForeignReference, MalformedField, ProjectId, ProjectRecord, Result, StatusId, Task, TaskId,
-    Vocabulary, WorkspaceId,
+    Error, ForeignReference, MalformedValue, ProjectId, ProjectRecord, RecordPlace, Result,
+    StatusId, Task, TaskId, Vocabulary, WorkspaceId,
 };
 
 use crate::edit::find_cycle;
@@ -41,25 +34,22 @@ pub struct DoctorReport {
 /// on them are fine, and an ID in both files is an error. A dependency on another project's task (ADR-007 §7) is
 /// looked up by `foreign`, and warned about when it can't be found. With `files`, also a warning for each file a
 /// finished task lists that doesn't exist under `root` (often just history: files get renamed and deleted later). A
-/// required field missing or empty is an error ([`required`]), and so is a field atm can't read, named once by the
-/// typed report ([`malformed`]); the other checks are of what the values mean.
+/// required field missing or empty is an error ([`required`]), and so is each of the values the store couldn't read
+/// (`malformed`, [`malformed`]); the other checks are of what the values mean.
 #[must_use]
 pub fn check_data(
-    record: &ProjectRecord,
+    (record, malformed): (&ProjectRecord, &[MalformedValue]),
     root: Option<&Path>,
     files: bool,
     archived: &[Task],
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
 ) -> (Vec<String>, Vec<String>) {
     let (mut errors, mut warnings) = (Vec::new(), Vec::new());
-    let (vocab, unusable) = Vocabulary::of_info_lenient(record.info());
-    malformed::check_unusable_settings(&unusable, &mut errors);
-    let vocab = vocab.unwrap_or_else(|e| {
+    malformed::check(malformed, malformed::of_the_settings, &mut errors);
+    let vocab = Vocabulary::of_record(record).unwrap_or_else(|e| {
         errors.push(e.to_string());
         Vocabulary::default()
     });
-    malformed::check_settings(record.info(), &vocab, &unusable, &mut errors);
-    malformed::check_task_list(record, &mut errors);
     let tasks = record.tasks();
     let mut ids: Vec<&TaskId> = tasks.iter().filter_map(Task::id).collect();
     ids.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
@@ -79,17 +69,15 @@ pub fn check_data(
         ));
     }
     let known: HashSet<&TaskId> = live_ids.union(&archived_ids).copied().collect();
-    // A task's place in the list, what isn't a task counted
-    let strays: Vec<usize> = record
-        .malformed_task_entries()
-        .into_iter()
-        .map(|(at, _)| at)
-        .collect();
-    let places = (1..).filter(|place| !strays.contains(place));
-    for (task, place) in tasks.iter().zip(places) {
+    for (at, task) in tasks.iter().enumerate() {
         let id = task.id();
-        let record = id.map_or_else(|| format!("task #{place}"), ToString::to_string);
-        required::check_task(&record, task, &mut errors);
+        let place = RecordPlace::Task {
+            id: id.cloned(),
+            at: at + 1,
+        };
+        let record = malformed::record_name(&place);
+        let fields = malformed::fields_at(malformed, &place);
+        required::check_task(&record, task, &fields, &mut errors);
         if let Some(id) = id {
             task::check_task(
                 &vocab,
@@ -102,18 +90,19 @@ pub fn check_data(
                 &mut warnings,
             );
         }
-        malformed::check_task(&record, task, &mut errors);
+        malformed::check(malformed, |at| *at == place, &mut errors);
     }
-    // The archived tasks, whole: no other check reads them
     for (at, task) in archived.iter().enumerate() {
-        let record = match task.id() {
-            Some(id) => format!("{id} in the archive"),
-            None => format!("task #{} in the archive", at + 1),
+        let place = RecordPlace::ArchivedTask {
+            id: task.id().cloned(),
+            at: at + 1,
         };
-        required::check_task(&record, task, &mut errors);
-        malformed::check_task(&record, task, &mut errors);
+        let record = malformed::record_name(&place);
+        let fields = malformed::fields_at(malformed, &place);
+        required::check_task(&record, task, &fields, &mut errors);
+        malformed::check(malformed, |at| *at == place, &mut errors);
     }
-    for t in open_in_closed_sprints(&vocab, record) {
+    for t in open_in_closed_sprints(&vocab, record.tasks()) {
         let Some(id) = t.id.as_ref() else {
             continue;
         };
@@ -169,14 +158,13 @@ pub fn key_users(project: &Project, key: &str) -> Vec<(WorkspaceId, String)> {
                 .address()
                 .ok()
                 .filter(|a| Some(crate::foreign::same_place(a.clone())) != asking)
-                .and_then(|address| runtime.open_project(&address, true).ok())
+                .and_then(|address| runtime.open_project(&address).ok())
             else {
                 continue;
             };
             if other
-                .store()
-                .record()
-                .is_ok_and(|r| r.key().is_some_and(|k| k.is_named(key)))
+                .settings()
+                .is_ok_and(|s| s.key().is_some_and(|k| k.is_named(key)))
             {
                 let name = entry.name().or(entry.id().map(ProjectId::as_str));
                 found.push((workspace.id.clone(), name.unwrap_or_default().to_owned()));
@@ -192,78 +180,102 @@ pub fn key_users(project: &Project, key: &str) -> Vec<(WorkspaceId, String)> {
 /// # Errors
 /// When there is no task data at all.
 pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
-    let raw = project.store().raw()?;
-    // Read typed once: an object with a `tasks` list is a record
-    let Some((document, record)) = raw.document.and_then(|document| {
-        let record = serde_json::from_value::<ProjectRecord>(document.clone()).ok()?;
-        Some((document, record))
-    }) else {
-        return Ok(DoctorReport {
-            errors: vec![
-                "tasks.json is not a task file (expected an object with a 'tasks' list)".into(),
-            ],
-            warnings: Vec::new(),
-            count: None,
-        });
+    let store = project.store();
+    let storage = store.doctor();
+    if !store.exists() {
+        let none = storage.errors.into_iter().next();
+        return Err(Error::failed(none.unwrap_or_else(|| "no task data".into())));
+    }
+    let read = project.settings().and_then(|settings| {
+        let data = project.collection_data(atm_common::Collection::Tasks)?;
+        let tasks = data.tasks(&atm_db::Query::new())?;
+        Ok((
+            data.working_record(&settings, tasks)?,
+            data.archived_tasks()?,
+        ))
+    });
+    let (record, archived) = match read {
+        Ok(read) => read,
+        Err(unread) => {
+            let mut errors = storage.errors;
+            if errors.is_empty() {
+                errors.push(unread.to_string());
+            }
+            return Ok(DoctorReport {
+                errors,
+                warnings: storage.warnings,
+                count: None,
+            });
+        }
     };
     let runtime = project.runtime();
     let (mut found, mut warnings) = check_data(
-        &record,
-        project.store().working_copy(),
+        (&record, &storage.malformed),
+        project.working_copy().as_deref(),
         files,
-        &raw.archive,
+        &archived,
         &|other| crate::foreign::status(runtime, other),
     );
-    // The key as stored, whatever text it is: the doctor names a key that isn't one too
-    let malformed = record.info().malformed_fields();
+    warnings.extend(storage.warnings);
     let key = record.key().map(ProjectKey::as_str).or_else(|| {
-        malformed
+        storage
+            .malformed
             .iter()
-            .find(|field| field.name() == "key")
-            .and_then(MalformedField::held_text)
+            .find(|value| value.place == RecordPlace::Settings && value.field.name() == "key")
+            .and_then(|value| value.field.held_text())
     });
     warnings.extend(shared_key_warning(project, key));
-    // The configuration's keys this atm doesn't know: the project's, and the user's own (ADR-013 §5)
     if let Some(root) = project.root() {
         let file = atm_db::open::config_path(root);
         warnings.extend(crate::config::unknown_keys_warning(
             &file,
             &project.config().unknown_keys(),
         ));
-        // The README telling agents to use atm's skills (ATM-972)
         warnings.extend(atm_db::readme::readme_warning(
             &root.join(atm_common::TASK_DIR),
         ));
     }
+    found.extend(storage.config);
+    let reviews = project.review_store();
+    found.extend(atm_review::ReviewStore::config_problems(&reviews));
+    let review_health = atm_review::ReviewStore::health(&reviews);
+    found.extend(review_health.errors);
+    warnings.extend(review_health.warnings);
     warnings.extend(crate::config::config_file_warnings(
         project.environment().as_ref(),
     ));
-    // The rewrite hook review comments follow amends and rebases by (ADR-018 §4.6), in git
     if let Some(maintenance) = project.store_maintenance()
         && let Ok(Some(hook)) = maintenance.rewrite_hook()
     {
         warnings.extend(atm_db::rewrite_hook_warning(&hook));
     }
-    match project.store().inbox(false) {
-        Ok(inbox) => {
-            required::check_inbox(&inbox, &mut found);
-            malformed::check_inbox(&inbox, &mut found);
+    if found.is_empty() {
+        match store.problems() {
+            Ok(problems) => found.extend(problems.file),
+            Err(e) => found.push(e.to_string()),
         }
-        Err(e) => found.push(e.to_string()),
     }
-    let coordination = project.store().read_coordination();
-    required::check_coordination(&coordination, &mut found);
-    malformed::check_coordination(&coordination, &mut found);
+    let local = project.local_record();
+    let local_malformed = local.malformed();
+    required::check_coordination(&local.read(), &local_malformed, &mut found);
+    malformed::check(&local_malformed, |_| true, &mut found);
     malformed::check_workspace_entries(project, &mut found);
-    let mut errors: Vec<String> = raw.archive_error.into_iter().collect();
+    let mut errors = storage.errors;
     errors.extend(found);
-    let (review_errors, review_warnings) = crate::reviews::check(project, &document);
+    let (review_errors, review_warnings) = crate::reviews::check(project, &record);
     errors.extend(review_errors);
     warnings.extend(review_warnings);
     Ok(DoctorReport {
         errors,
         warnings,
-        count: Some(record.tasks().len() + record.malformed_task_entries().len()),
+        count: Some(
+            record.tasks().len()
+                + storage
+                    .malformed
+                    .iter()
+                    .filter(|value| value.place == RecordPlace::TaskList)
+                    .count(),
+        ),
     })
 }
 

@@ -1,5 +1,3 @@
-//! A component renamed: the tasks of both files follow, a task listing both IDs keeps one, and what is refused.
-
 use atm_common::ComponentId;
 use serde_json::json;
 
@@ -44,7 +42,6 @@ fn the_tasks_of_both_files_follow_and_the_rest_of_the_component_stays() {
         doc["meta"]["components"][0],
         json!({"id": "dashboard", "label": "UI", "paths": ["ui/**"], "review": "async"})
     );
-    // Its updated_at stays: the rename is the component's
     assert_eq!(
         doc["tasks"][0],
         json!({"id": "T-1", "components": ["dashboard"], "updated_at": "2026-01-01T00:00:00Z"})

@@ -4,6 +4,7 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
+          "meta": { "id": "p1" },
           "tasks": [
             { "id": "T-001", "name": "keep", "status": "todo" },
             { "id": "T-002", "name": "a mistake", "status": "todo" }
@@ -17,7 +18,10 @@
       "stdout": "Deleted T-002 a mistake\n",
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "deleted": [{ "id": "T-002", "key": "T-002", "at": "2026-05-01T12:00:00Z", "by": "bob" }] },
+          "meta": {
+            "id": "p1",
+            "deleted": [{ "id": "T-002", "key": "T-002", "at": "2026-05-01T12:00:00Z", "by": "bob" }]
+          },
           "tasks": [{ "id": "T-001", "name": "keep", "status": "todo" }]
         }
       }

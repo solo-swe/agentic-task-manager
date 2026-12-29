@@ -4,7 +4,6 @@ import LoadError from '../../src/lib/shell/LoadError.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import { loadIntoDashboard } from './components.helpers';
 
-// Shown instead of the views when nothing could be loaded at all; a later failure keeps the data shown
 describe('LoadError', () => {
   beforeEach(() => loadIntoDashboard({ tasks: [] }));
 
@@ -22,7 +21,7 @@ describe('LoadError', () => {
     expect(alert !== null).toBe(shown);
     if (shown) {
       expect(alert).toHaveAttribute('role', 'alert');
-      expect(alert).toHaveTextContent('Failed to load tasks.json');
+      expect(alert).toHaveTextContent('Failed to load the tasks');
       expect(alert).toHaveTextContent(`${loadError}The dashboard is served by atm.`);
     }
   });

@@ -1,5 +1,3 @@
-//! The remote: the base branch, the origin's address, a file as the remote has it; and who the working copy commits as.
-
 use atm_common::{BranchName, Person};
 
 use crate::GitVcs;

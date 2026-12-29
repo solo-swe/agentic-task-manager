@@ -1,0 +1,199 @@
+use atm_common::inbox::ChangedItem;
+use atm_common::json_text::to_json;
+use atm_common::{Collection, Instant, TaskId};
+use atm_lib::Project;
+use atm_lib::edit::{TaskEditAnswer, TaskEditRequest, edit_by_request};
+use atm_lib::inbox::{ItemAnswer, NewTask, StatusMove, add_from_page, move_status};
+use axum::http::{Method, StatusCode};
+use axum::response::Response;
+
+use super::{Projects, RequestBody, error_response, project_as_user, stamped};
+use crate::{send, send_error};
+
+#[derive(Debug, PartialEq, Eq)]
+enum Route<'a> {
+    Add,
+    Edit(&'a str),
+    MoveStatus(&'a str),
+    Undo(&'a str),
+    Redo(&'a str),
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UndoBody {}
+
+fn tasks_of(path: &str) -> Option<(&str, &str, Vec<&str>)> {
+    let parts: Vec<&str> = path.split('/').collect();
+    match parts.as_slice() {
+        [
+            "",
+            "api",
+            "v2",
+            "workspaces",
+            w,
+            "projects",
+            p,
+            "tasks",
+            rest @ ..,
+        ] if !w.is_empty() && !p.is_empty() && rest.iter().all(|part| !part.is_empty()) => {
+            Some((w, p, rest.to_vec()))
+        }
+        _ => None,
+    }
+}
+
+/// Whether `path` is a project's tasks (`…/tasks`), one task's (`…/tasks/<key>`) or its status (`…/tasks/<key>/status`),
+/// where a change may be made.
+#[must_use]
+pub fn is_task_path(path: &str) -> bool {
+    tasks_of(path).is_some_and(|(_, _, rest)| {
+        matches!(rest.as_slice(), [] | [_] | [_, "status" | "undo" | "redo"])
+    })
+}
+
+fn route<'a>(
+    method: &Method,
+    resource: &[&'a str],
+) -> Result<Route<'a>, (StatusCode, &'static str)> {
+    Ok(match (method.as_str(), resource) {
+        ("POST", []) => Route::Add,
+        ("PATCH", [key]) => Route::Edit(key),
+        ("PUT", [key, "status"]) => Route::MoveStatus(key),
+        ("POST", [key, "undo"]) => Route::Undo(key),
+        ("POST", [key, "redo"]) => Route::Redo(key),
+        (_, [] | [_] | [_, "status" | "undo" | "redo"]) => {
+            return Err((StatusCode::METHOD_NOT_ALLOWED, "not with this method"));
+        }
+        _ => return Err((StatusCode::NOT_FOUND, "not found")),
+    })
+}
+
+/// A change of a project's tasks, to its route by method and resource; the project is opened only for a route there is.
+#[must_use]
+pub fn serve_task_change(
+    projects: &Projects,
+    method: &Method,
+    path: &str,
+    body: &RequestBody,
+) -> Response {
+    let Some((w, p, resource)) = tasks_of(path) else {
+        return send_error(StatusCode::NOT_FOUND, "not found");
+    };
+    let route = match route(method, &resource) {
+        Ok(route) => route,
+        Err((status, why)) => return send_error(status, why),
+    };
+    let (mut project, now) = match project_as_user(projects, w, p) {
+        Ok(opened) => opened,
+        Err(refused) => return *refused,
+    };
+    match route {
+        Route::Add => item_answer(
+            StatusCode::CREATED,
+            body.object_request::<NewTask>()
+                .and_then(|new| add_from_page(&mut project, &new)),
+            now,
+        ),
+        Route::Edit(key) => edit(&mut project, key, body, now),
+        Route::MoveStatus(key) => item_answer(
+            StatusCode::OK,
+            body.object_request::<StatusMove>()
+                .and_then(|move_to| move_status(&mut project, key, &move_to)),
+            now,
+        ),
+        Route::Undo(key) => undo(&mut project, key, body, now, atm_lib::undo::undo_task),
+        Route::Redo(key) => undo(&mut project, key, body, now, atm_lib::undo::redo_task),
+    }
+}
+
+fn undo(
+    project: &mut Project,
+    key: &str,
+    body: &RequestBody,
+    now: Instant,
+    run: fn(&mut Project, &TaskId) -> atm_common::Result<atm_lib::undo::UndoReport>,
+) -> Response {
+    let done = body
+        .object_request::<UndoBody>()
+        .and_then(|_| on_its_collection(project, key, run));
+    match done {
+        Ok(report) => send(
+            StatusCode::OK,
+            to_json(&stamped(
+                atm_lib::undo::UndoAnswer {
+                    task: report.task,
+                    change: report.kind,
+                },
+                now,
+            ))
+            .into_bytes(),
+            "application/json",
+            None,
+            &[],
+        ),
+        Err(e) => error_response(&e),
+    }
+}
+
+fn item_answer(
+    status: StatusCode,
+    changed: atm_common::Result<ChangedItem>,
+    now: Instant,
+) -> Response {
+    match changed {
+        Ok(item) => send(
+            status,
+            to_json(&stamped(ItemAnswer { item }, now)).into_bytes(),
+            "application/json",
+            None,
+            &[],
+        ),
+        Err(e) => error_response(&e),
+    }
+}
+
+fn edit(project: &mut Project, key: &str, body: &RequestBody, now: Instant) -> Response {
+    let edited = body
+        .object_request::<TaskEditRequest>()
+        .and_then(|request| {
+            on_its_collection(project, key, |project, task| {
+                edit_by_request(project, task, &request)
+            })
+        });
+    match edited {
+        Ok(report) => send(
+            StatusCode::OK,
+            to_json(&stamped(
+                TaskEditAnswer {
+                    task: report.task,
+                    changed: report.changed,
+                },
+                now,
+            ))
+            .into_bytes(),
+            "application/json",
+            None,
+            &[],
+        ),
+        Err(e) => error_response(&e),
+    }
+}
+
+fn on_its_collection<T>(
+    project: &mut Project,
+    key: &str,
+    work: impl FnOnce(&mut Project, &TaskId) -> atm_common::Result<T>,
+) -> atm_common::Result<T> {
+    let refusal = match project.working_task(key) {
+        Ok(task) => return work(project, &task),
+        Err(refusal) => refusal,
+    };
+    project.working_on(Collection::Inbox, |inbox| {
+        let task = inbox.working_task(key).map_err(|_| refusal)?;
+        work(inbox, &task)
+    })
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,75 +1,73 @@
-//! One entry of a task's histories, as stored: an attempt (`{from, to, by, outcome}`), a block (`{from, to, on}`), a
-//! review round (`{from, to, outcome}`), a sprint it was in (`{sprint, from, to}`), or a failure from before notes
-//! (`{at, reason}`). As everywhere on a task, a field of the wrong type reads as absent and is written back as it was.
-
 use serde::{Deserialize, Serialize};
 
 use super::{BlockedOn, Outcome};
 use crate::ids::SprintId;
-use crate::json_record::{Layout, json_record, lenient};
+use crate::json_record::lenient;
 use crate::{Actor, Instant};
 
 /// An entry of one of a task's histories; which fields it has depends on the history. Its fields are written in the
 /// order declared here, which is the order the task file has always had them in.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct HistoryEntry {
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = SprintId)]
     sprint: Option<SprintId>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     from: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     to: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = BlockedOn)]
     on: Option<BlockedOn>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Outcome)]
     outcome: Option<Outcome>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Actor)]
     by: Option<Actor>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     reason: Option<String>,
-    #[serde(skip)]
-    layout: Layout,
 }
 
-json_record!(HistoryEntry, Serialize);
-
 impl HistoryEntry {
-    /// A stretch from `from` to `to`: who or what it waited on (`on`, a block) or how it ended (`outcome`).
     pub(super) fn interval(
         from: Instant,
         to: Instant,
@@ -85,7 +83,6 @@ impl HistoryEntry {
         }
     }
 
-    /// A stay in `sprint` from `from`, still going.
     pub(super) fn stay(sprint: SprintId, from: Instant) -> Self {
         Self {
             sprint: Some(sprint),
@@ -94,27 +91,22 @@ impl HistoryEntry {
         }
     }
 
-    /// Who worked an attempt is `by`.
     pub(super) fn worked_by(&mut self, by: Actor) {
         self.by = Some(by);
     }
 
-    /// Whether it still goes on: no end is written (one that isn't a time is an end still).
     pub(super) fn is_open(&self) -> bool {
-        self.to.is_none() && !self.layout.had("to")
+        self.to.is_none()
     }
 
-    /// It ended at `at`: written after what it had.
     pub(super) fn end(&mut self, at: Instant) {
         self.to = Some(at);
     }
 
-    /// The sprint it names is called `name` now.
     pub(super) fn rename_sprint(&mut self, name: SprintId) {
         self.sprint = Some(name);
     }
 
-    /// Whether it has nothing at all, of any type (`{}`).
     pub(super) fn is_empty(&self) -> bool {
         *self == Self::default()
     }

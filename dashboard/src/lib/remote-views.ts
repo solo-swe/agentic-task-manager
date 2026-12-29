@@ -1,13 +1,9 @@
-// The views across projects with the workspace's remote ones (docs/remote-projects-design.md §5.4, ATM-1041): what this
-// server answers for all its projects at once (the search, All projects' timeline) covers only its own, so each
-// machine's workspace the page's remote projects are in is asked the same, through its connection, and its answer
-// kept for the projects listed here, under their page IDs. A machine that doesn't answer adds nothing.
 import { askMachine } from './api/remote';
 import { idSegment } from './api/id-segment';
 import { allTimelineOf, loadAllTimeline, type AllTimelineResult } from './api/timeline';
 import type { Fetch, Validators } from './api/http';
 import { searchProjects, type ProjectEntry } from './load';
-import type { AllTimeline } from './project-timeline';
+import type { ProjectPlan } from '$generated/api';
 import { homeOf, onMachine } from './remote-projects';
 
 /** A machine's workspace that page projects are in: each of them by its ID there, to its page ID */
@@ -50,12 +46,7 @@ export function remoteMatches(place: RemoteWorkspace, answer: unknown): Map<stri
 
 /** A workspace's timeline there, from `from` to `to`: the lanes of the projects listed here, by page ID, each named
  * with its machine */
-export function remoteLanes(
-  place: RemoteWorkspace,
-  answer: unknown,
-  from: string,
-  to: string,
-): AllTimeline['projects'] {
+export function remoteLanes(place: RemoteWorkspace, answer: unknown, from: string, to: string): ProjectPlan[] {
   return allTimelineOf(answer, from, to).projects.flatMap((p) => {
     const page = place.pages.get(p.id);
     return page ? [{ ...p, id: page, name: onMachine(p.name, place.machineName) }] : [];

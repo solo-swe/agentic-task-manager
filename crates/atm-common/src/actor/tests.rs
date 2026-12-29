@@ -1,5 +1,3 @@
-//! An actor read from its name and written back as it, a user or an agent of each harness.
-
 use serde_json::json;
 
 use super::*;
@@ -19,12 +17,10 @@ fn a_name_with_an_agents_prefix_is_that_harnesss_agent_and_any_other_a_users() {
         ("gemini:session", agent(Harness::Gemini, "session")),
         ("opencode:x", agent(Harness::OpenCode, "x")),
         ("agent:aider", agent(Harness::Other, "aider")),
-        // A prefix with nothing after it is still the harness's
         ("claude:", agent(Harness::Claude, "")),
         ("Hakan Serce", Actor::User("Hakan Serce".into())),
         ("ana@mac", Actor::User("ana@mac".into())),
         ("", Actor::User(String::new())),
-        // A prefix only as it is written, with its colon
         ("Claude:1", Actor::User("Claude:1".into())),
         ("claude", Actor::User("claude".into())),
         ("agentsmith", Actor::User("agentsmith".into())),
@@ -47,7 +43,6 @@ fn an_actor_is_stored_and_served_as_its_name() {
         serde_json::from_value::<Vec<Actor>>(stored).unwrap(),
         actors
     );
-    // Not a name: refused
     assert!(serde_json::from_value::<Actor>(json!(7)).is_err());
 }
 

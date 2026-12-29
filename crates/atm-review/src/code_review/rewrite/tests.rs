@@ -1,10 +1,3 @@
-//! ADR-018 §4.6, C10 and §11.1: a rewrite found by comparing two ranges or reported by the hook, and applied to the
-//! owners and the anchors, on the fake repository. A pair is written as a row, `o1>n1` (paired) or `o2>-` (nothing),
-//! and an anchor as `commit:path:line`.
-//!
-//! Every history starts at `base`, where a.md is the lines 1 to 5. The old branch has `o1` (ATM-1 makes line 2 `two`)
-//! and `o2` (ATM-2 makes line 4 `four`). Each case builds the new branch the rewrite left.
-
 use atm_common::{ObjectId, ProjectPath, TaskKey};
 use atm_vcs::fake::{FakeRepository, id};
 use atm_vcs::{
@@ -55,13 +48,11 @@ fn anchor_row(anchor: &LineOrigin) -> String {
     format!("{}:{}:{}", name(&anchor.commit), anchor.path, anchor.line.0)
 }
 
-/// A commit named `name` on `parent` with `message`, a.md as `a_md`: `HEAD` moves to it.
 fn on(repo: &mut FakeRepository, parent: &str, name: &str, message: &str, a_md: &str) {
     repo.head = Some(id(parent));
     repo.commit_on_head(name, message, &[("a.md", Some(a_md.as_bytes()))]);
 }
 
-/// `base`, and the old branch `o1`, `o2`.
 fn old_history() -> FakeRepository {
     let mut repo = FakeRepository::default();
     repo.commit_on_head("base", "base", &[("a.md", Some(b"1\n2\n3\n4\n5\n"))]);
@@ -89,13 +80,11 @@ fn span(base: &str, head: &str) -> CommitSpan {
     }
 }
 
-/// The rewrite of `base..o2` into `base..head`, found by comparing.
 fn compared(repo: &FakeRepository, head: &str, owners: &CommitOwners) -> Rewrite {
     let vcs = repo.handle();
     rewrite_map(&span("base", "o2"), &span("base", head), &*vcs, owners).unwrap()
 }
 
-/// Where the anchors on o1's line 2 and o2's line 4 are once the rewrite is applied: moved, or kept as they were.
 fn anchors_after(rewrite: &Rewrite) -> Vec<String> {
     [origin("o1", "a.md", 2), origin("o2", "a.md", 4)]
         .iter()
@@ -103,7 +92,6 @@ fn anchors_after(rewrite: &Rewrite) -> Vec<String> {
         .collect()
 }
 
-/// Each case's new branch, built on the old history, and what the comparison pairs and where the anchors go.
 struct ComparisonCase {
     name: &'static str,
     build: fn(&mut FakeRepository) -> &'static str,
@@ -173,7 +161,6 @@ fn rebase_cases() -> [ComparisonCase; 4] {
                 on(repo, "n2", "n1", "feat(ATM-1): two", "1\ntwo\n3\nfour\n5\n");
                 "n1"
             },
-            // Listed in the new range's order
             pairs: &["o2>n2", "o1>n1"],
             anchors: ["n1:a.md:2", "n2:a.md:4"],
         },
@@ -240,7 +227,6 @@ fn a_rewrite_found_by_comparing_pairs_each_old_commit_and_moves_its_lines() {
 
 #[test]
 fn an_old_commit_the_comparison_leaves_goes_to_its_task_s_newest_commit() {
-    // o2 squashed with o3 (both ATM-2's) into n2, then n3 another of ATM-2's commits: two candidates, the newest wins
     let mut repo = old_history();
     on(
         &mut repo,
@@ -289,7 +275,6 @@ fn an_old_commit_the_comparison_leaves_goes_to_its_task_s_newest_commit() {
 
 #[test]
 fn the_task_key_comes_from_the_record_where_a_message_names_none() {
-    // A hand-made commit's message names no task: atm's record does, on the old commit and the new
     let mut repo = old_history();
     on(&mut repo, "o2", "o3", "more", "1\ntwo\n3\nfour\nfive\n");
     on(
@@ -358,7 +343,6 @@ fn the_hook_s_pairs_are_taken_as_reported() {
         }
     );
     assert_eq!(rebase.id().as_str(), format!("{}-{}", id("o2"), id("n2")));
-    // A squash: two old commits, one new
     let squash = Rewrite::from_hook(
         HistoryEdit::Rebase,
         &reported(&[("o1", "n2"), ("o2", "n2")]),
@@ -367,7 +351,6 @@ fn the_hook_s_pairs_are_taken_as_reported() {
     .unwrap();
     assert_eq!(pair_rows(&squash), ["o1>n2", "o2>n2"]);
     assert_eq!(anchors_after(&squash), ["n2:a.md:3", "n2:a.md:5"]);
-    // An amend
     let amend = Rewrite::from_hook(HistoryEdit::Amend, &reported(&[("o2", "n2")]), &*vcs).unwrap();
     assert_eq!(
         amend.source,
@@ -375,7 +358,6 @@ fn the_hook_s_pairs_are_taken_as_reported() {
             edit: HistoryEdit::Amend
         }
     );
-    // Nothing reported: refused
     let none = Rewrite::from_hook(HistoryEdit::Rebase, &[], &*vcs).unwrap_err();
     assert!(none.to_string().contains("named no commit"), "{none}");
 }
@@ -409,7 +391,6 @@ fn the_hook_and_the_comparison_agree_or_the_hook_recorded_first_stands() {
             .collect();
         Rewrite::from_hook(HistoryEdit::Rebase, &reported, &*vcs).unwrap()
     };
-    // Agreeing: the same pairs (each listed in its own order: the comparison's is the new range's), the same lines
     let agreeing = hook(&[("o1", "n1"), ("o2", "n2")]);
     let sorted = |rewrite: &Rewrite| {
         let mut rows = pair_rows(rewrite);
@@ -418,8 +399,6 @@ fn the_hook_and_the_comparison_agree_or_the_hook_recorded_first_stands() {
     };
     assert_eq!(sorted(&agreeing), sorted(&compared));
     assert_eq!(anchors_after(&agreeing), anchors_after(&compared));
-    // Disagreeing (the hook says o2 became n1): applied first, its answer moves the anchor, and the comparison after
-    // it finds nothing left on o2 to move
     let disagreeing = hook(&[("o2", "n1")]);
     let anchor = origin("o2", "a.md", 4);
     let first = disagreeing.moved(&anchor).unwrap();
@@ -449,11 +428,9 @@ fn owners_move_with_their_commits() {
     let mut owners = CommitOwners::default();
     owners.record(commit("o1"), key("ATM-7"));
     rewrite.apply_to_owners(&mut owners);
-    // A recorded commit's task goes to its new commit; one never recorded leaves its new one to its message (C14)
     assert_eq!(owners.recorded(&commit("n1")), Some(&key("ATM-7")));
     assert_eq!(owners.recorded(&commit("n2")), None);
     assert_eq!(owners.task_of(&commit("n2"), &*vcs), Some(key("ATM-2")));
-    // Applied twice, the same as once
     let once = owners.clone();
     rewrite.apply_to_owners(&mut owners);
     assert_eq!(owners, once);
@@ -479,7 +456,6 @@ fn a_squash_of_two_tasks_commits_keeps_the_first_task_or_the_one_recorded() {
     owners.record(commit("o2"), key("ATM-2"));
     pairs("s").apply_to_owners(&mut owners);
     assert_eq!(owners.recorded(&commit("s")), Some(&key("ATM-1")));
-    // A new commit recorded already keeps its own (C15: atm commits for one task)
     owners.record(commit("n1"), key("ATM-3"));
     pairs("n1").apply_to_owners(&mut owners);
     assert_eq!(owners.recorded(&commit("n1")), Some(&key("ATM-3")));
@@ -506,10 +482,7 @@ fn anchors_applied_twice_move_once_and_others_are_left_alone() {
     let rewrite = compared(&repo, "n2", &CommitOwners::default());
     let moved = rewrite.moved(&origin("o1", "a.md", 2)).unwrap();
     assert_eq!(rewrite.moved(&moved), None);
-    // A line on a commit the rewrite didn't touch (the baseline's), and an old chain's round anchor, which a line
-    // origin never is (C17), stay where they are
     assert_eq!(rewrite.moved(&origin("base", "a.md", 1)), None);
-    // A line of a file the rewrite didn't change, on a rewritten commit: the same line
     assert_eq!(
         rewrite
             .moved(&origin("o1", "b.md", 3))
@@ -528,7 +501,6 @@ fn a_rewrite_is_named_by_its_old_and_new_heads() {
         pairs: Vec::new(),
     };
     assert_eq!(compared.id().as_str(), format!("{}-{}", id("o2"), id("n2")));
-    // The hook's last pair, mapping to nothing: its new head unsaid
     let dropped = Rewrite {
         source: RewriteSource::Hook {
             edit: HistoryEdit::Rebase,
@@ -574,7 +546,6 @@ fn a_rewrite_is_kept_as_written_and_read_back_the_same() {
     assert_eq!(read, rewrite);
 }
 
-/// A file and a line in it.
 type LineAt = (&'static str, u32);
 
 fn side(start: u32, count: u32) -> HunkSide {
@@ -598,8 +569,6 @@ fn change(kind: ChangeKind, content: FileContent) -> FileChange {
 
 #[test]
 fn a_line_is_placed_through_the_diff_between_the_two_commits() {
-    // a.md: line 3 replaced by two lines, three lines put after line 6; c.md renamed to d.md, its line 1 removed;
-    // e.md renamed alone; b.md deleted; f.bin binary; g.md added
     let moves = LineMoves::between(&[
         change(
             ChangeKind::Modified { path: path("a.md") },
@@ -639,21 +608,20 @@ fn a_line_is_placed_through_the_diff_between_the_two_commits() {
             FileContent::Text(vec![hunk(side(0, 0), side(1, 2))]),
         ),
     ]);
-    // A line of the old commit, and where it is in the new one (none: lost)
     let cases: &[(&str, u32, Option<LineAt>)] = &[
-        ("a.md", 1, Some(("a.md", 1))),  // above every change
-        ("a.md", 2, Some(("a.md", 2))),  // just above the replaced line
-        ("a.md", 3, None),               // the line replaced
-        ("a.md", 4, Some(("a.md", 5))),  // below it: one more line above
-        ("a.md", 6, Some(("a.md", 7))),  // the line the three are put after: it stays above them
-        ("a.md", 7, Some(("a.md", 11))), // below the three
-        ("b.md", 2, None),               // its file deleted
-        ("c.md", 1, None),               // removed as the file moved
-        ("c.md", 2, Some(("d.md", 1))),  // moved with its file, one line up
-        ("e.md", 9, Some(("e2.md", 9))), // renamed only: the same line
-        ("f.bin", 1, None),              // a binary file: no line to follow
-        ("h.md", 4, Some(("h.md", 4))),  // a file the diff doesn't list: the same in both
-        ("g.md", 1, Some(("g.md", 1))), // added by the rewrite: the old commit had no such file, nothing moves it
+        ("a.md", 1, Some(("a.md", 1))),
+        ("a.md", 2, Some(("a.md", 2))),
+        ("a.md", 3, None),
+        ("a.md", 4, Some(("a.md", 5))),
+        ("a.md", 6, Some(("a.md", 7))),
+        ("a.md", 7, Some(("a.md", 11))),
+        ("b.md", 2, None),
+        ("c.md", 1, None),
+        ("c.md", 2, Some(("d.md", 1))),
+        ("e.md", 9, Some(("e2.md", 9))),
+        ("f.bin", 1, None),
+        ("h.md", 4, Some(("h.md", 4))),
+        ("g.md", 1, Some(("g.md", 1))),
     ];
     for (file, line, placed) in cases {
         let got = moves.place(&path(file), LineNumber(*line));
@@ -664,7 +632,6 @@ fn a_line_is_placed_through_the_diff_between_the_two_commits() {
 
 #[test]
 fn a_file_added_at_the_start_of_the_diff_has_lines_put_after_line_0() {
-    // Lines put at a file's top (after line 0) move every line down
     let moves = LineMoves::between(&[change(
         ChangeKind::Modified { path: path("a.md") },
         FileContent::Text(vec![hunk(side(0, 0), side(1, 2))]),
@@ -678,7 +645,6 @@ fn a_file_added_at_the_start_of_the_diff_has_lines_put_after_line_0() {
 #[test]
 fn version_control_s_failures_are_the_rewrite_s() {
     let refused = || atm_common::Error::failed("git failed");
-    // The new range can't be listed
     let mut vcs = MockVersionControl::new();
     vcs.expect_commits_between()
         .returning(move |_, _| Err(refused()));
@@ -689,7 +655,6 @@ fn version_control_s_failures_are_the_rewrite_s() {
         &CommitOwners::default(),
     );
     assert!(err.is_err());
-    // The ranges can't be compared
     let mut vcs = MockVersionControl::new();
     vcs.expect_commits_between()
         .returning(|_, _| Ok(Vec::new()));
@@ -702,7 +667,6 @@ fn version_control_s_failures_are_the_rewrite_s() {
         &CommitOwners::default(),
     );
     assert!(err.is_err());
-    // A pair's two commits can't be diffed: by the comparison, by the task key, by the hook
     let mut vcs = MockVersionControl::new();
     vcs.expect_commits_between()
         .returning(|_, _| Ok(vec![(id("n2"), "feat(ATM-2): four".to_owned())]));

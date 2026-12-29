@@ -1,6 +1,4 @@
 <script lang="ts">
-  // Show or hide the app's sidebar (T-515; View ▸ Show Sidebar): in the sidebar's top strip while it is open, in the
-  // title bar while it is closed (T-535). One at a time, so one ID.
   import { dashboard } from '../state.svelte';
   import Icon from '../ui/Icon.svelte';
 </script>
@@ -31,6 +29,6 @@
     color: var(--text);
   }
   .app-sidebar-toggle:hover {
-    background: var(--surface);
+    background: var(--sidebar-row-hover);
   }
 </style>

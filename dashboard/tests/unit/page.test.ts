@@ -12,16 +12,16 @@ import {
   filterChains,
   groupReviews,
   hasOthers,
-  hashOf,
+  inDocumentOrder,
   inReview,
   isOpen,
   isResolved,
-  lineCounts,
   mergeProjectReviews,
   noteFirstLine,
   openedTo,
   optimistic,
   otherLines,
+  placeAmong,
   reviewChains,
   reviewChangeOf,
   reviewTitle,
@@ -40,21 +40,21 @@ import {
   withChange,
   withResolved,
   type ChainFilter,
-  type ReviewChange,
 } from '../../src/lib/reviews/page';
 import type { ChangeResult } from '../../src/lib/api/review-changes';
 import type {
-  Chain,
-  PlacedChain,
-  ReviewEntry,
+  ChainComments,
+  ReviewChange,
   ReviewHeader,
-  ReviewPageData,
-  ReviewStatus,
+  ReviewLines,
+  ShownComment,
+  ReviewPage as ReviewPageData,
   Round,
+  Status as ReviewStatus,
   ViewFile,
-} from '../../src/lib/reviews/types';
+} from '$generated/api';
+import type { Chain, PlacedChain, ReviewEntry } from '../../src/lib/reviews/types';
 
-// ATM-610: the unfiltered reviews list in groups, what waits for you first
 describe('the reviews list in groups', () => {
   const NOW = Date.parse('2026-11-19T12:00:00Z');
   const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
@@ -63,7 +63,6 @@ describe('the reviews list in groups', () => {
     status: ReviewStatus,
     more: { needs_you?: boolean; open?: number; updated?: string; since?: string | null; ended?: boolean } = {},
   ): ReviewEntry => ({
-    // atm's word (ATM-714), as its list gives it for the status unless a test says otherwise
     ended: more.ended ?? (status === 'approved' || status === 'closed'),
     review: {
       id: ref,
@@ -81,7 +80,9 @@ describe('the reviews list in groups', () => {
     chains: more.open ?? 0,
     open: more.open ?? 0,
     needs_you: more.needs_you ?? false,
+    waiting: null,
     waiting_since: more.since === undefined ? daysAgo(1) : more.since,
+    listener: null,
   });
   const shape = (entries: ReviewEntry[]) =>
     groupReviews(entries, NOW).map((g) => [g.id, g.entries.map((e) => e.review.reference)]);
@@ -89,15 +90,15 @@ describe('the reviews list in groups', () => {
   it('each review in the first group it fits, empty groups left out', () => {
     expect(
       shape([
-        entry('CR-1', 'waiting', { needs_you: true, open: 2 }), // waits on you: first, though it has open comments
+        entry('CR-1', 'waiting', { needs_you: true, open: 2 }),
         entry('CR-2', 'waiting', { open: 1 }),
-        entry('CR-3', 'changes_requested', { open: 1 }), // open comments come before sent back
+        entry('CR-3', 'changes_requested', { open: 1 }),
         entry('CR-4', 'changes_requested'),
         entry('CR-5', 'draft'),
         entry('CR-6', 'approved', { updated: daysAgo(2) }),
         entry('CR-7', 'closed', { updated: daysAgo(20) }),
         entry('CR-8', 'live', { needs_you: true }),
-        entry('CR-9', 'changes_requested', { needs_you: true }), // its author's to answer: not waiting for review
+        entry('CR-9', 'changes_requested', { needs_you: true }),
       ]),
     ).toEqual([
       ['waiting', ['CR-1', 'CR-8']],
@@ -145,7 +146,6 @@ describe('the reviews list in groups', () => {
     ]);
   });
 
-  // ATM-714: decided is atm's word, not the page's reading of the status
   it('decided as atm says it: a status atm calls ended is decided, one it doesn’t is waiting on others', () => {
     expect(shape([entry('CR-1', 'approved', { ended: false }), entry('CR-2', 'waiting', { ended: true })])).toEqual([
       ['others', ['CR-1']],
@@ -153,7 +153,6 @@ describe('the reviews list in groups', () => {
     ]);
   });
 
-  // ATM-575: the overview's list of every project's reviews
   it('several projects’ reviews as one list: each with its project, the latest activity first', () => {
     const a = { id: 'p1', name: 'atm' };
     const b = { id: 'p2', name: 'CompMD' };
@@ -181,14 +180,16 @@ describe('the reviews list in groups', () => {
   });
 });
 
-// A review's page's own logic (lib/reviews/page.ts, ATM-574)
-
 const file = (path: string, patch = '', more: Partial<ViewFile> = {}): ViewFile => ({
   path,
   old_path: path,
   status: 'modified',
   binary: false,
+  submodule: null,
   patch,
+  added: 0,
+  removed: 0,
+  change: '',
   before: 'b',
   after: 'a',
   ...more,
@@ -205,10 +206,47 @@ const chain = (id: string, path: string | null, placed: [number, number] | null,
     ...more,
   }) as PlacedChain;
 
-// ATM-1129: the files and lines the review's tasks wrote, as atm says, against the range's others
+describe('threads in the documents’ order (ATM-1375)', () => {
+  const files = ['src/a.rs', 'src/b.rs'];
+  const wholeFile = (id: string, path: string) =>
+    chain(id, path, null, { anchor: { round: 1, path, side: 'new', lines: null, quote: null } });
+
+  it('by file in the tree’s order, then by line, a file’s own thread first, a file not listed last', () => {
+    const listed = [
+      chain('b9', 'src/b.rs', [9, 9]),
+      chain('a20', 'src/a.rs', [20, 21]),
+      chain('gone', 'src/gone.rs', [1, 1]),
+      wholeFile('aFile', 'src/a.rs'),
+      chain('a3', 'src/a.rs', [3, 3]),
+    ];
+    expect(inDocumentOrder(listed, files).map((c) => c.id)).toEqual(['aFile', 'a3', 'a20', 'b9', 'gone']);
+  });
+
+  it('a drifted thread by where it was made; threads at one place keep their order', () => {
+    const drifted = chain('drift', 'src/a.rs', null, { drifted: { round: 1, lines: [5, 5] } });
+    const [x, y] = [chain('x', 'src/a.rs', [7, 7]), chain('y', 'src/a.rs', [7, 8])];
+    expect(inDocumentOrder([y, x, drifted], files).map((c) => c.id)).toEqual(['drift', 'y', 'x']);
+  });
+
+  it('a new thread goes after the threads at or before its place', () => {
+    const listed = inDocumentOrder(
+      [chain('a3', 'src/a.rs', [3, 3]), chain('a9', 'src/a.rs', [9, 9]), chain('b1', 'src/b.rs', [1, 1])],
+      files,
+    );
+    for (const [place, at] of [
+      [{ path: 'src/a.rs', line: 1 }, 0],
+      [{ path: 'src/a.rs', line: 3 }, 1],
+      [{ path: 'src/a.rs', line: 12 }, 2],
+      [{ path: 'src/b.rs', line: 4 }, 3],
+    ] as const)
+      expect(placeAmong(listed, place, files), JSON.stringify(place)).toBe(at);
+    expect(placeAmong([], { path: 'src/a.rs', line: 1 }, files)).toBe(0);
+  });
+});
+
 describe('the review’s own files and lines', () => {
-  const ours = { in_review: true, added: [2, 4], deleted: [2] };
-  const theirs = { in_review: false, added: [], deleted: [] };
+  const ours: ReviewLines = { in_review: true, added: [2, 4], deleted: [2], others: 'nobody' };
+  const theirs: ReviewLines = { in_review: false, added: [], deleted: [], others: 'other_tasks' };
   const files = [
     file('a.rs', '', { review_lines: ours }),
     file('b.rs', '', { review_lines: theirs }),
@@ -234,26 +272,24 @@ describe('the review’s own files and lines', () => {
     const line = (kind: string, old: number | null, nu: number | null) => ({ kind, old, new: nu });
     const lines = [
       line('context', 1, 1),
-      line('removed', 2, null), // the review's deletion
-      line('added', null, 2), // the review's line
-      line('added', null, 3), // another task's
-      line('changed', 3, 4), // the review's by its new number
-      line('changed', 4, 5), // neither: another task's
-      line('removed', 5, null), // another task's deletion
+      line('removed', 2, null),
+      line('added', null, 2),
+      line('added', null, 3),
+      line('changed', 3, 4),
+      line('changed', 4, 5),
+      line('removed', 5, null),
       line('pad', null, null),
     ];
     expect([...otherLines(lines, ours)]).toEqual([3, 5, 6]);
-    // Not known: none told apart
     expect(otherLines(lines, undefined).size).toBe(0);
   });
 });
 
-// ATM-1105: a files round's tree holds only its files, so its side reads a document's others from the working copy
 describe('the sides that are a files round’s tree', () => {
   const files = (number: number, ...paths: string[]): Round => ({
     number,
     kind: { kind: 'files' },
-    files: paths.map((path) => ({ path, binary: false })),
+    files: paths.map((path) => ({ path, status: 'modified', binary: false })),
     by: 'Ana',
     at: '2026-12-18T10:00:00Z',
   });
@@ -262,7 +298,7 @@ describe('the sides that are a files round’s tree', () => {
     kind: { kind: 'range', base: 'b0', head: `h${number}` },
   });
   const trees = (rounds: Round[], round: number, against: number | null, viewFiles: ViewFile[]) =>
-    Object.fromEntries(filesRoundTrees({ rounds, view: { round, against, files: viewFiles } }));
+    Object.fromEntries(filesRoundTrees({ rounds, view: { round, against, files: viewFiles, now: false } }));
 
   it('round N a files round: its side, with its files', () => {
     expect(trees([files(1, 'r.md', 'p.comp.md')], 1, null, [file('r.md', '', { before: null, after: 't1' })])).toEqual({
@@ -292,19 +328,18 @@ describe('the sides that are a files round’s tree', () => {
   });
 });
 
-// ATM-1115: each round's own note, under the description and beside the round shown
 describe('the rounds’ notes', () => {
-  const round = (number: number, note?: string | null): Round => ({
+  const round = (number: number, note?: string): Round => ({
     number,
     kind: { kind: 'range', base: 'b0', head: `h${number}` },
     files: [],
     by: 'claude:1',
     at: `2026-12-1${number}T10:00:00Z`,
-    note,
+    ...(note === undefined ? {} : { note }),
   });
 
   it('a round’s note, without its trailing blank lines; none for a round without one, an empty one, or no such round', () => {
-    const rounds = [round(1, 'Why.\n\n'), round(2), round(3, null), round(4, ' \n\n')];
+    const rounds = [round(1, 'Why.\n\n'), round(2), round(4, ' \n\n')];
     expect(roundNote({ rounds }, 1)).toEqual({ round: 1, note: 'Why.', by: 'claude:1', at: '2026-12-11T10:00:00Z' });
     for (const n of [2, 3, 4, 9]) expect(roundNote({ rounds }, n)).toBeNull();
   });
@@ -361,7 +396,6 @@ describe('the file tree', () => {
     ]);
   });
 
-  // ATM-599: a submodule moved to another commit, and the files changed inside it
   it('a submodule’s entry stands where its folder is, among the folders, its files under it', () => {
     const sub = { from: 'a1', to: 'b2', repository: null };
     const rows = fileTree([
@@ -375,7 +409,6 @@ describe('the file tree', () => {
   });
 });
 
-// ATM-596: the diffs follow the tree, not the patch's order by path
 describe('the files in the tree’s order', () => {
   const paths = (files: ViewFile[]) => files.map((f) => f.path);
   it('none, and one', () => {
@@ -383,7 +416,6 @@ describe('the files in the tree’s order', () => {
     expect(paths(treeOrder([file('README.md')]))).toEqual(['README.md']);
   });
   it('folders before the files beside them, each level by name; a lock file at the root last', () => {
-    // As git lists them: by path, so the root's files sit between its folders
     const git = [
       'Cargo.toml',
       'crates/a/src/lib.rs',
@@ -401,7 +433,6 @@ describe('the files in the tree’s order', () => {
       'Cargo.toml',
       'pnpm-lock.yaml',
     ]);
-    // The tree reads the same, top to bottom
     const inTree = fileTree(git).flatMap((row) => (row.kind === 'file' ? [row.file.path] : []));
     expect(paths(ordered)).toEqual(inTree);
   });
@@ -415,7 +446,6 @@ describe('the files in the tree’s order', () => {
   });
 });
 
-// ATM-595: the tree's folders fold
 describe('the file tree folded', () => {
   const tree = fileTree([file('a/b/c.txt'), file('a/d.txt'), file('ab/e.txt'), file('f.txt')]);
   const names = (rows: ReturnType<typeof fileTree>) =>
@@ -425,7 +455,6 @@ describe('the file tree folded', () => {
     expect(shownRows(tree, new Set())).toBe(tree);
     expect(names(shownRows(tree, new Set(['a'])))).toEqual(['a/', 'ab/', 'ab/e.txt', 'f.txt']);
     expect(names(shownRows(tree, new Set(['a/b'])))).toEqual(['a/', 'a/b/', 'a/d.txt', 'ab/', 'ab/e.txt', 'f.txt']);
-    // A folder named like the start of another isn't its parent
     expect(names(shownRows(tree, new Set(['a', 'a/b'])))).toEqual(['a/', 'ab/', 'ab/e.txt', 'f.txt']);
   });
 
@@ -444,47 +473,17 @@ describe('the file tree folded', () => {
   });
 });
 
-describe('a file’s line counts', () => {
-  it('counts its hunks’ added and removed lines, not its headers', () => {
-    const patch = [
-      'diff --git a/x b/x',
-      '--- a/x',
-      '+++ b/x',
-      '@@ -1,3 +1,3 @@',
-      ' kept',
-      '-gone',
-      '+new',
-      '+more',
-      '@@ -9 +10 @@',
-      '-also gone',
-      '',
-    ].join('\n');
-    expect(lineCounts(patch)).toEqual({ added: 2, removed: 2 });
-  });
-
-  it('is nothing for no patch, a binary file’s, or a mode change', () => {
-    expect(lineCounts('')).toEqual({ added: 0, removed: 0 });
-    expect(lineCounts('diff --git a/i.png b/i.png\nBinary files a/i.png and b/i.png differ\n')).toEqual({
-      added: 0,
-      removed: 0,
-    });
-    expect(lineCounts('diff --git a/s b/s\nold mode 100644\nnew mode 100755\n')).toEqual({ added: 0, removed: 0 });
-  });
-
-  it('counts a line of +++ or --- in a hunk as content', () => {
-    expect(lineCounts('--- a/x\n+++ b/x\n@@ -1 +1 @@\n----\n++++\n')).toEqual({ added: 1, removed: 1 });
-  });
-});
-
 describe('a round’s line counts together', () => {
-  const patch = (added: number, removed: number) =>
-    `@@ -1 +1 @@\n${'-gone\n'.repeat(removed)}${'+new\n'.repeat(added)}`;
   it.each([
     { name: 'no files', files: [], totals: { added: 0, removed: 0 } },
-    { name: 'one file', files: [{ patch: patch(2, 1) }], totals: { added: 2, removed: 1 } },
+    { name: 'one file', files: [{ added: 2, removed: 1 }], totals: { added: 2, removed: 1 } },
     {
       name: 'several, a binary one among them',
-      files: [{ patch: patch(2, 1) }, { patch: 'Binary files a/i.png and b/i.png differ\n' }, { patch: patch(0, 3) }],
+      files: [
+        { added: 2, removed: 1 },
+        { added: 0, removed: 0 },
+        { added: 0, removed: 3 },
+      ],
       totals: { added: 2, removed: 4 },
     },
   ])('sums $name', ({ files, totals }) => {
@@ -517,7 +516,6 @@ describe('a file’s chains', () => {
     expect(chainsOf(chains, moved).map((c) => [c.id, c.anchor.path])).toEqual([['t6', 'new.md']]);
   });
 
-  // ATM-1130: atm's `path`, the file a rename in an earlier round moved a chain's line to
   it('follow a line a rename moved in an earlier round: on the file atm found it in, not its anchor’s', () => {
     const followed = [chain('m1', 'old.md', [5, 5], { path: 'new.md' })];
     expect(chainsOf(followed, file('new.md')).map((c) => [c.id, c.anchor.path, c.anchor.lines])).toEqual([
@@ -526,7 +524,6 @@ describe('a file’s chains', () => {
     expect(chainsOf(followed, file('old.md'))).toEqual([]);
   });
 
-  // ATM-1130: outdated (atm names the commit) or lost, a drifted chain has no place in the round shown
   it('a drifted one with no place isn’t a whole file’s: only listed as drifted', () => {
     const outdated = [chain('o1', 'a.md', null, { drifted: { round: 1, lines: [2, 2] }, outdated_by: 'abc' })];
     expect(chainsOf(outdated, file('a.md'))).toEqual([]);
@@ -543,7 +540,6 @@ describe('a file’s chains', () => {
     expect(driftedOf(chains, file('b.md'))).toEqual([]);
   });
 
-  // ATM-725: atm's `in_view`, whether the view holds the round a comment was made on
   it('on a round the view doesn’t hold: not placed, not drifted, listed as elsewhere; the others not elsewhere', () => {
     const other = [
       chain('k1', 'a.md', [3, 4], { in_view: false }),
@@ -564,29 +560,19 @@ describe('a file’s chains', () => {
 });
 
 describe('a viewed tick’s key', () => {
-  it('names the review, the view and the file, and changes with the file’s change', () => {
-    const f = file('a.md', '@@ -1 +1 @@\n-a\n+b\n');
+  it('names the review, the view and the file, and changes with the file’s change, whether its patch is in or not', () => {
+    const f = file('a.md', '@@ -1 +1 @@\n-a\n+b\n', { change: '2a42dbb4' });
     const key = viewedKey('r1', 2, null, f);
-    expect(key).toBe(`r1:2::a.md:${hashOf(f.patch)}`);
+    expect(key).toBe('r1:2::a.md:2a42dbb4');
     expect(viewedKey('r1', 2, 1, f)).not.toBe(key);
     expect(viewedKey('r1', 3, null, f)).not.toBe(key);
     expect(viewedKey('r2', 2, null, f)).not.toBe(key);
     expect(viewedKey('r1', 2, null, { ...f, path: 'b.md' })).not.toBe(key);
-    expect(viewedKey('r1', 2, null, { ...f, patch: f.patch + '+c\n' })).not.toBe(key);
-    expect(viewedKey('r1', 2, null, { ...f })).toBe(key);
-  });
-
-  it('hashes any text to a short hex, the same for the same text', () => {
-    for (const text of ['', 'a', 'ünïcode ✓', 'x'.repeat(10_000)]) {
-      expect(hashOf(text)).toMatch(/^[0-9a-f]{1,8}$/);
-      expect(hashOf(text)).toBe(hashOf(text));
-    }
-    expect(hashOf('a')).not.toBe(hashOf('b'));
+    expect(viewedKey('r1', 2, null, { ...f, change: 'ffff' })).not.toBe(key);
+    expect(viewedKey('r1', 2, null, { ...f, patch: null })).toBe(key);
   });
 });
 
-// ATM-1137: a thread collapsed in the sidebar still says who began it, what it says, how many replied, and whether it
-// waits on you
 describe('a thread’s gist', () => {
   type Said = { id: string; author: string; at: string; resolved?: boolean | null; draft?: boolean; replies?: Said[] };
   const said = (c: Said): Chain['comments'][number] => ({
@@ -651,7 +637,6 @@ describe('the Comments tab’s filter', () => {
   const withComments = (id: string, ...resolved: (boolean | null)[]) =>
     chain(id, null, null, { comments: resolved.map(comment) });
 
-  // As atm's rules count them: open is a box unticked; a poke has none (null), so its chain is neither (ATM-643)
   it('a chain is open with a box unticked, resolved with a box ticked and none open; a poke’s is neither', () => {
     for (const [id, boxes, open, resolved] of [
       ['a', [true], false, true],
@@ -684,7 +669,6 @@ describe('the Comments tab’s filter', () => {
   });
 });
 
-// ATM-787: a comment resolved or reopened is shown so at once, and put back when atm refuses
 describe('a resolve shown at once', () => {
   const comment = (id: string, resolved: boolean | null) => ({
     id,
@@ -722,7 +706,6 @@ describe('a resolve shown at once', () => {
     expect(withResolved(page(), 'c1', true).chains).toEqual([]);
   });
 
-  /** A page held as the tab holds it, and a send that answers when the test says */
   function held<P>(first: P) {
     let shown = first;
     let answer!: (r: ChangeResult) => void;
@@ -762,15 +745,15 @@ describe('a resolve shown at once', () => {
   });
 });
 
-// ATM-982: a reply, a resolve or an edit shown from atm's answer, without reading the review again
 describe('a change applied from atm’s answer', () => {
-  const comment = (id: string, body: string, resolved: boolean | null = false) => ({
+  const comment = (id: string, body: string, resolved: boolean | null = false): ShownComment => ({
     id,
     author: 'a',
     at: '',
     body,
     resolved,
     replies: [],
+    editable: false,
   });
   const header = (updated: string) => ({ id: 'r1', reference: 'CR-1', updated }) as ReviewHeader;
   const can = (ok: boolean) => ({ approve: { ok } }) as ReviewPageData['can'];
@@ -784,13 +767,14 @@ describe('a change applied from atm’s answer', () => {
       chain('t2', null, null, { comments: [comment('c2', 'Fine.')] }),
     ],
   } as unknown as ReviewPageData;
-  const change = (chained: Chain | null): ReviewChange => ({
+  const change = (chained: ChainComments | null): ReviewChange => ({
     review: header('now'),
+    version: 'v2',
     chain: chained,
     needs_you: false,
     can: can(true),
   });
-  const replied: Chain = {
+  const replied: ChainComments = {
     id: 't1',
     anchor: chain('t1', 'a.rs', null).anchor,
     comments: [{ ...comment('c1', 'Why?', true), replies: [comment('c3', 'Because.', null)] }],
@@ -802,6 +786,7 @@ describe('a change applied from atm’s answer', () => {
     expect(next?.chains[0].placed).toEqual([3, 4]);
     expect(next?.chains[1]).toBe(shown.chains[1]);
     expect([next?.review.updated, next?.needs_you, next?.can.approve.ok]).toEqual(['now', false, true]);
+    expect(next?.version).toBe('v2');
     expect(next?.view).toBe(shown.view);
     expect(shown.chains[0].comments).toEqual([comment('c1', 'Why?')]);
   });
@@ -868,7 +853,6 @@ describe('the file tree’s width', () => {
   });
 });
 
-// CR-487 c6: the threads sidebar is resized as the tree is
 describe('the threads’ width', () => {
   it('kept between its least and half the page, whole pixels; anything not a number is the default', () => {
     expect(threadsWidth(400, 1200)).toBe(400);
@@ -880,7 +864,6 @@ describe('the threads’ width', () => {
   });
 });
 
-// ATM-1136, docs/review-page-design.md §1: whose turn it is, in words
 describe('whose turn it is', () => {
   const turn = (status: ReviewStatus, more: Partial<ReviewHeader> = {}, needsYou = false) =>
     turnOf({

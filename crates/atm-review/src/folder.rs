@@ -1,39 +1,26 @@
-//! The file store (docs/code-review-design.md §3.3, §3.10): a project's reviews in `.agentic-task-manager/reviews/`,
-//! one folder per review, committed with the code.
-//!
-//! ```text
-//! reviews/
-//!   CR-7-3fa1/         the number, and the end of its UUID (random: two clones' CR-8s are two folders)
-//!     review.md        the header and the summary (files::review_md)
-//!     comments.md      every chain (files::comments_md)
-//!     rounds/1.json    what round 1 is
-//!     rounds/1.diff    its diff
-//! ```
-//!
-//! A new review's number comes from a counter the clone's worktrees share (`<git common dir>/atm/reviews/`, the task
-//! folder's `reviews/` outside git), so two worktrees never take the same one. Two reviews with one number (made in two
-//! clones, then merged) are `CR-8.1` and `CR-8.2`, in the order they were created (then by UUID, so every clone agrees);
-//! `CR-8` then names both. Each review has its own lock (`atm-fs`'s), and every file is written whole, through a
-//! temporary file renamed into place. Nothing is read or written through a symlink (I6).
-
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use atm_common::home::write_text_atomic;
+use atm_common::review::ChainId;
 use atm_common::subscription::{OnChange, Subscription};
-use atm_common::{Error, ObjectId, PathText, Result, TaskHandle};
+use atm_common::{Error, Instant, ObjectId, PathText, Result, TaskHandle};
 
-use crate::code_review::Rewrite;
-use crate::files::comments_md::{self, CommentsFile};
-use crate::files::review_md;
-use crate::model::{
-    Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
-    Round, RoundKind, Status, Takeover,
+use crate::code_review::{
+    Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, ReviewData,
+    ReviewIdentity, ReviewModel, Rewrite, RoundContent, RoundNumber,
 };
+use crate::model::{Actor, CommentId, ReviewId, ReviewRef};
 use crate::store::{
-    ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
-    ReviewStore, RewriteRecording, RoundRevision,
+    ChainRevision, ReviewEntry, ReviewFilter, ReviewRevision, ReviewStore, RewriteRecording,
+    RoundRevision, UnreadableReview,
 };
+use format::comments::CommentsFile;
+use format::{FolderText, ReviewRecord, RoundFile};
+
+pub mod convert;
+pub mod format;
+mod migration;
 
 /// The folder of reviews in the task folder.
 pub const REVIEWS_DIR: &str = "reviews";
@@ -46,45 +33,44 @@ pub const COMMENTS_FILE: &str = "comments.md";
 const ROUNDS_DIR: &str = "rounds";
 const COUNTER_FILE: &str = "counter.json";
 
-/// `counter.json`: the number the next review takes, shared by the clone's worktrees. One that isn't a number reads
-/// as none (the reviews there count instead).
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct ReviewCounter {
     #[serde(default, deserialize_with = "atm_common::lenient")]
     next_number: Option<u32>,
 }
 
-/// A review as the folder holds it.
+const OLDER_ATM: &str = "written by an older atm: run `atm db migrate`";
+
 #[derive(Debug, Clone)]
 struct StoredReview {
     folder: PathBuf,
-    review: Review,
-    comments: CommentsFile,
+    record: ReviewRecord,
 }
 
-/// A review's folder atm can't read (ATM-617): listed as such, never left out without a word.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct UnreadableFolder {
-    /// The folder's name (`CR-13-3b8e`).
-    pub folder: String,
-    /// The review it is, by its folder's number (`CR-13`).
-    pub reference: String,
-    /// Why it can't be read.
-    pub problem: String,
+impl StoredReview {
+    fn identity(&self) -> &ReviewIdentity {
+        self.record.review.identity()
+    }
+
+    fn reference(&self) -> &ReviewRef {
+        &self.identity().reference
+    }
+
+    fn problems(&self) -> Vec<String> {
+        CommentsFile {
+            chains: Vec::new(),
+            unread: self.record.unread.clone(),
+        }
+        .problems()
+    }
 }
 
 /// A project's reviews in its task folder, stamped by its clock's time.
 #[derive(Clone)]
 pub struct FileStore {
     reviews_dir: PathBuf,
-    /// The folder of the counter of review numbers, found when a review is first numbered: finding it runs git, which
-    /// a store opened only to be read never needs
     counter_dir: Arc<OnceLock<PathBuf>>,
-    /// What stamps its changes: the runtime's (ATM-987: a fixed one in the unit tests, never the system's below the
-    /// runtime); none for a store opened only to be read
     clock: Option<Arc<dyn atm_common::Clock>>,
-    /// The git it asks for the clone's common folder, to number a review: the runtime's (ATM-987: a scripted one in
-    /// the unit tests, never the machine's below the runtime); none for a store opened only to be read
     git: Option<atm_fs::git::Git>,
 }
 
@@ -105,7 +91,6 @@ fn is_symlink(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
 }
 
-/// A file of a review's folder, read only if it is a regular file (never through a symlink, I6); none when missing.
 fn read_file(path: &Path) -> Result<Option<String>> {
     if is_symlink(path) {
         return Err(Error::Refused(format!(
@@ -120,7 +105,6 @@ fn read_file(path: &Path) -> Result<Option<String>> {
     }
 }
 
-/// `CR-<n>-<4 hex>`: the number, if a folder name is a review's.
 fn folder_number(name: &str) -> Option<u32> {
     let (number, tag) = name.strip_prefix("CR-")?.split_once('-')?;
     (tag.len() == 4
@@ -131,18 +115,69 @@ fn folder_number(name: &str) -> Option<u32> {
     .flatten()
 }
 
-/// The folder a new review gets: its number and the last four hex digits of its UUID (v7's random end).
 fn folder_name(number: u32, id: &ReviewId) -> String {
     format!("CR-{number}-{}", id_tag(&id.0))
 }
 
-/// The name of the folder the review `header` is of, in [`REVIEWS_DIR`] (ATM-1159: read from a commit, not the disk).
+/// The name of the folder of the review `review` names, in [`REVIEWS_DIR`] (ATM-1159: read from a commit, not the
+/// disk).
 #[must_use]
-pub fn folder_name_of(header: &ReviewHeader) -> String {
-    folder_name(header.number, &header.id)
+pub fn folder_name_of(review: &ReviewIdentity) -> String {
+    folder_name(review.number, &review.id)
 }
 
-/// The last four hex digits of an ID, lowercase: the end of its review's folder name.
+fn review_file_in(task_dir: &str, review: &ReviewIdentity) -> String {
+    format!(
+        "{task_dir}/{REVIEWS_DIR}/{}/{REVIEW_FILE}",
+        folder_name_of(review)
+    )
+}
+
+#[must_use]
+fn as_committed(
+    vcs: &atm_vcs::Vcs,
+    review: &ReviewModel,
+    base: &ObjectId,
+    tip: &ObjectId,
+) -> Option<ReviewModel> {
+    use atm_vcs::Rev;
+    let review_file = review_file_in(atm_common::TASK_DIR, review.identity());
+    let folder = review_file.strip_suffix(&format!("/{REVIEW_FILE}"))?;
+    let comments_file = format!("{folder}/{COMMENTS_FILE}");
+    let blob = |at: &ObjectId, path: &str| vcs.blob_in(&Rev::of(at), path).map(|(_, id)| id);
+    let moved = [&review_file, &comments_file]
+        .into_iter()
+        .any(|path| blob(tip, path) != blob(base, path));
+    if !moved {
+        return None;
+    }
+    let text = |path: &str| {
+        let bytes = vcs.blob_bytes(&Rev::of(&blob(tip, path)?)).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    };
+    let mut rounds = Vec::new();
+    let mut number = RoundNumber::FIRST;
+    while let Some(json) = text(&format!("{folder}/{ROUNDS_DIR}/{number}.json")) {
+        rounds.push(RoundFile {
+            number,
+            json,
+            diff: text(&format!("{folder}/{ROUNDS_DIR}/{number}.diff")),
+        });
+        number = number.next();
+    }
+    let mut record = format::read(&FolderText {
+        review_md: text(&review_file)?,
+        comments_md: text(&comments_file).unwrap_or_default(),
+        rounds,
+    })
+    .ok()?;
+    record
+        .review
+        .refer_to_as(review.identity().reference.clone());
+    record.review.take_rounds_of(review);
+    Some(record.review)
+}
+
 fn id_tag(id: &str) -> String {
     let hex: String = id
         .chars()
@@ -152,15 +187,12 @@ fn id_tag(id: &str) -> String {
     hex[hex.len().saturating_sub(4)..].to_string()
 }
 
-/// What names a review's folders: the number of `CR-8` and `CR-8.2`, or the end of an ID.
 #[derive(Debug, PartialEq, Eq)]
 enum ReviewKey {
     Number(u32),
     IdTag(String),
 }
 
-/// The key of a reference: `CR-<n>` or `CR-<n>.<k>` by its number, anything else with four hex digits as an ID; none
-/// for the rest (read from every folder).
 fn review_key(reference: &ReviewRef) -> Option<ReviewKey> {
     if let Some(rest) = reference.0.strip_prefix("CR-") {
         let (number, nth) = rest
@@ -176,28 +208,30 @@ fn review_key(reference: &ReviewRef) -> Option<ReviewKey> {
     (tag.len() == 4).then_some(ReviewKey::IdTag(tag))
 }
 
-/// Give each review its reference: `CR-n`, or `CR-n.1`, `CR-n.2`, … when several share n (by creation, then UUID).
 fn number_references(held: &mut [StoredReview]) {
     held.sort_by(|a, b| {
-        let (a, b) = (&a.review.header, &b.review.header);
-        (a.number, &a.created, &a.id).cmp(&(b.number, &b.created, &b.id))
+        let key = |h: &StoredReview| {
+            let identity = h.identity().clone();
+            (identity.number, h.record.data().created, identity.id)
+        };
+        key(a).cmp(&key(b))
     });
-    let mut at = 0;
-    while at < held.len() {
-        let number = held[at].review.header.number;
-        let same = held[at..]
-            .iter()
-            .take_while(|h| h.review.header.number == number)
-            .count();
-        for (i, h) in held[at..at + same].iter_mut().enumerate() {
-            h.review.header.reference = if same == 1 {
-                ReviewRef::numbered(number)
-            } else {
-                ReviewRef(format!("CR-{number}.{}", i + 1))
-            };
+    let mut reviews: Vec<&mut ReviewModel> =
+        held.iter_mut().map(|h| &mut h.record.review).collect();
+    crate::store::number_references(&mut reviews);
+}
+
+pub(crate) fn reviews_folder(task_dir: &Path) -> Result<PathBuf> {
+    let reviews_dir = task_dir.join(REVIEWS_DIR);
+    for path in [task_dir, reviews_dir.as_path()] {
+        if is_symlink(path) {
+            return Err(Error::Refused(format!(
+                "{} is a symlink; atm keeps reviews only in a real folder",
+                path.shown()
+            )));
         }
-        at += same;
     }
+    Ok(reviews_dir)
 }
 
 impl FileStore {
@@ -207,17 +241,8 @@ impl FileStore {
     /// # Errors
     /// The task folder, or its `reviews/`, is a symlink (I6).
     pub fn open(task_dir: &Path) -> Result<Self> {
-        let reviews_dir = task_dir.join(REVIEWS_DIR);
-        for path in [task_dir, reviews_dir.as_path()] {
-            if is_symlink(path) {
-                return Err(Error::Refused(format!(
-                    "{} is a symlink; atm keeps reviews only in a real folder",
-                    path.shown()
-                )));
-            }
-        }
         Ok(Self {
-            reviews_dir,
+            reviews_dir: reviews_folder(task_dir)?,
             counter_dir: Arc::default(),
             clock: None,
             git: None,
@@ -238,11 +263,6 @@ impl FileStore {
         self
     }
 
-    /// The folder of the counter the clone's worktrees share (`<git common dir>/atm/reviews/`), the reviews' folder
-    /// outside git: found the first time it is needed.
-    ///
-    /// # Errors
-    /// A store opened only to be read, without its git: it can't know where the clone counts.
     fn counter_dir(&self) -> Result<&Path> {
         if let Some(found) = self.counter_dir.get() {
             return Ok(found);
@@ -256,10 +276,6 @@ impl FileStore {
             .get_or_init(|| self.counter_dir_in(common.as_deref())))
     }
 
-    /// The time a change is stamped with: its clock's.
-    ///
-    /// # Errors
-    /// A store opened only to be read, without its clock: it stamps no change.
     fn now(&self) -> Result<atm_common::Instant> {
         let clock = self.clock.as_ref().ok_or_else(|| {
             Error::failed("this review store was opened to read: it stamps no change")
@@ -267,7 +283,6 @@ impl FileStore {
         Ok(clock.now())
     }
 
-    /// The folder of the recorded rewrites, beside the reviews' in the task folder.
     fn rewrites_dir(&self) -> PathBuf {
         self.reviews_dir
             .parent()
@@ -275,14 +290,11 @@ impl FileStore {
             .join(REWRITES_DIR)
     }
 
-    /// The project's folder: the task folder's.
     fn project_root(&self) -> &Path {
         let task_dir = self.reviews_dir.parent().unwrap_or(&self.reviews_dir);
         task_dir.parent().unwrap_or(task_dir)
     }
 
-    /// The counter's folder, given git's common folder of the clone (as `git rev-parse --git-common-dir` names it,
-    /// from the project's folder): `atm/reviews/` in it; outside git, the reviews' own folder.
     fn counter_dir_in(&self, common: Option<&str>) -> PathBuf {
         match common {
             Some(common) => self
@@ -300,42 +312,40 @@ impl FileStore {
         &self.reviews_dir
     }
 
-    /// The folder of the review `header` is of, in [`FileStore::folder`] (whether or not it exists).
+    /// The folder of the review `review` names, in [`FileStore::folder`] (whether or not it exists).
     #[must_use]
-    pub fn folder_of(&self, header: &ReviewHeader) -> PathBuf {
-        self.reviews_dir
-            .join(folder_name(header.number, &header.id))
+    pub fn folder_of(&self, review: &ReviewIdentity) -> PathBuf {
+        self.reviews_dir.join(folder_name_of(review))
     }
 
-    /// The first round of the review `header` is of, as its folder has it; none when it has no readable one (ATM-630:
-    /// the commit it was made at says which task its keys meant then).
-    #[must_use]
-    pub fn first_round(&self, header: &ReviewHeader) -> Option<Round> {
-        let rounds = self.folder_of(header).join(ROUNDS_DIR);
-        if is_symlink(&rounds) {
-            return None;
-        }
-        let path = rounds.join("1.json");
-        let text = read_file(&path).ok()??;
-        serde_json::from_str::<Round>(&text)
-            .ok()
-            .filter(|r| r.number == 1 && r.kind.check().is_ok())
+    fn review_file(&self, review: &ReviewIdentity) -> Option<String> {
+        let task_dir = self.reviews_dir.parent()?.file_name()?.to_string_lossy();
+        Some(review_file_in(&task_dir, review))
     }
 
-    /// One review's folder, read: its header, summary, comments and rounds.
-    fn read_review(folder: &Path) -> Result<StoredReview> {
+    fn added_in(&self, review: &ReviewIdentity) -> Option<ObjectId> {
+        let git = self.git.clone()?;
+        let others = self.other_copies();
+        let holder = std::iter::once(self)
+            .chain(others.iter().map(|(copy, _)| copy))
+            .find(|copy| copy.folder_of(review).is_dir())?;
+        holder.added_in_history(&atm_vcs::Vcs::git(holder.copy_root()?, git), review)
+    }
+
+    fn added_in_history(&self, vcs: &atm_vcs::Vcs, review: &ReviewIdentity) -> Option<ObjectId> {
+        vcs.first_commit_adding(&self.review_file(review)?)
+    }
+
+    fn read_text(folder: &Path) -> Result<FolderText> {
         if is_symlink(folder) {
             return Err(Error::Refused(format!(
                 "{} is a symlink; atm reads reviews only from real folders",
                 folder.shown()
             )));
         }
-        let text = read_file(&folder.join(REVIEW_FILE))?
+        let review_md = read_file(&folder.join(REVIEW_FILE))?
             .ok_or_else(|| Error::failed(format!("{} has no {REVIEW_FILE}", folder.shown())))?;
-        let (header, summary) = review_md::read(&text)
-            .map_err(|e| Error::failed(format!("{}: {e}", folder.join(REVIEW_FILE).shown())))?;
-        let comments =
-            comments_md::read(&read_file(&folder.join(COMMENTS_FILE))?.unwrap_or_default());
+        let comments_md = read_file(&folder.join(COMMENTS_FILE))?.unwrap_or_default();
         let rounds_dir = folder.join(ROUNDS_DIR);
         if is_symlink(&rounds_dir) {
             return Err(Error::Refused(format!(
@@ -343,54 +353,51 @@ impl FileStore {
                 rounds_dir.shown()
             )));
         }
-        let mut rounds: Vec<Round> = Vec::new();
+        let mut rounds = Vec::new();
         for entry in std::fs::read_dir(&rounds_dir)
             .into_iter()
             .flatten()
             .flatten()
         {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if let Some(number) = name
+            let Some(number) = name
                 .strip_suffix(".json")
-                .and_then(|n| n.parse::<u32>().ok())
-            {
-                let text = read_file(&entry.path())?.unwrap_or_default();
-                let round: Round = serde_json::from_str(&text)
-                    .map_err(|e| Error::failed(format!("{}: {e}", entry.path().shown())))?;
-                if round.number != number {
-                    return Err(Error::failed(format!(
-                        "{} says it is round {}",
-                        entry.path().shown(),
-                        round.number
-                    )));
-                }
-                // Its commits reach git: full IDs only, never a name git could read as an option (ATM-659)
-                round
-                    .kind
-                    .check()
-                    .map_err(|e| Error::failed(format!("{}: {e}", entry.path().shown())))?;
-                rounds.push(round);
-            }
+                .and_then(|n| n.parse().ok())
+                .and_then(RoundNumber::new)
+            else {
+                continue;
+            };
+            rounds.push(RoundFile {
+                number,
+                json: read_file(&entry.path())?.unwrap_or_default(),
+                diff: read_file(&rounds_dir.join(format!("{number}.diff")))?,
+            });
         }
         rounds.sort_by_key(|r| r.number);
-        Ok(StoredReview {
-            folder: folder.to_path_buf(),
-            review: Review {
-                header,
-                summary,
-                chains: comments.chains.clone(),
-                rounds,
-            },
-            comments,
+        Ok(FolderText {
+            review_md,
+            comments_md,
+            rounds,
         })
     }
 
-    /// Every review, with its reference given, what couldn't be read (a line each), and the reviews that couldn't.
-    fn read_all(&self) -> Result<(Vec<StoredReview>, Vec<String>, Vec<UnreadableFolder>)> {
+    fn read_review(folder: &Path) -> Result<StoredReview> {
+        let text = Self::read_text(folder)?;
+        if format::is_older(&text.review_md) {
+            return Err(Error::failed(format!("{}: {OLDER_ATM}", folder.shown())));
+        }
+        let record =
+            format::read(&text).map_err(|e| Error::failed(format!("{}: {e}", folder.shown())))?;
+        Ok(StoredReview {
+            folder: folder.to_path_buf(),
+            record,
+        })
+    }
+
+    fn read_all(&self) -> Result<(Vec<StoredReview>, Vec<String>, Vec<UnreadableReview>)> {
         self.read_folders(|_| true)
     }
 
-    /// The review folders' names and numbers, none of them read.
     fn folder_names(&self) -> Result<Vec<(String, u32)>> {
         let entries = match std::fs::read_dir(&self.reviews_dir) {
             Ok(entries) => entries,
@@ -406,13 +413,10 @@ impl FileStore {
             .collect())
     }
 
-    /// The reviews whose folder numbers `pick` takes, read, as [`Self::read_all`] gives them. A reference counts only
-    /// the reviews of its number (`CR-8.1`, `CR-8.2`), so taking every folder of a number gives the references a
-    /// full read does.
     fn read_folders(
         &self,
         pick: impl Fn(u32) -> bool,
-    ) -> Result<(Vec<StoredReview>, Vec<String>, Vec<UnreadableFolder>)> {
+    ) -> Result<(Vec<StoredReview>, Vec<String>, Vec<UnreadableReview>)> {
         let mut held = Vec::new();
         let mut problems = Vec::new();
         let mut unreadable = Vec::new();
@@ -424,7 +428,6 @@ impl FileStore {
                 Ok(review) => {
                     problems.extend(
                         review
-                            .comments
                             .problems()
                             .into_iter()
                             .map(|p| format!("{name}: {p}")),
@@ -433,8 +436,8 @@ impl FileStore {
                 }
                 Err(e) => {
                     problems.push(format!("{name}: {e}"));
-                    unreadable.push(UnreadableFolder {
-                        folder: name,
+                    unreadable.push(UnreadableReview {
+                        name,
                         reference: format!("CR-{number}"),
                         problem: e.to_string(),
                     });
@@ -442,7 +445,7 @@ impl FileStore {
             }
         }
         number_references(&mut held);
-        unreadable.sort_by(|a, b| a.folder.cmp(&b.folder));
+        unreadable.sort_by(|a, b| a.name.cmp(&b.name));
         Ok((held, problems, unreadable))
     }
 
@@ -450,7 +453,7 @@ impl FileStore {
     ///
     /// # Errors
     /// The reviews' folder can't be read.
-    pub fn unreadable(&self) -> Result<Vec<UnreadableFolder>> {
+    pub fn unreadable(&self) -> Result<Vec<UnreadableReview>> {
         Ok(self.read_all()?.2)
     }
 
@@ -462,20 +465,11 @@ impl FileStore {
         Ok(self.read_all()?.1)
     }
 
-    /// Every review the folder can read, whole, with its comments (ATM-606: what waits on the user, in one read
-    /// rather than a read per review).
-    ///
-    /// # Errors
-    /// The reviews' folder can't be read.
-    pub fn reviews(&self) -> Result<Vec<Review>> {
-        Ok(self.read_all()?.0.into_iter().map(|h| h.review).collect())
-    }
-
-    /// What changes when any review does, without reading one (ATM-606, for a summary's cache and its `ETag`): how
-    /// many files the reviews' folders hold, and the latest modification among them in nanoseconds. Every change to a
+    /// What the reviews are at, without reading one (ATM-606, for a summary's cache and its `ETag`): made of how many
+    /// files the reviews' folders hold and the latest modification among them in nanoseconds. Every change to a
     /// review writes one of its files (`review.md`, `comments.md`, a round's), so a change moves one or the other.
     #[must_use]
-    pub fn stamp(&self) -> (u64, u128) {
+    pub fn revision(&self) -> atm_common::Revision {
         let (mut files, mut latest) = (0u64, 0u128);
         let mut look = |dir: &Path| {
             for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -500,11 +494,9 @@ impl FileStore {
                 look(&path.join("rounds"));
             }
         }
-        (files, latest)
+        atm_common::Revision::of_folder(files, latest)
     }
 
-    /// The review a reference names, as the folder holds it: read from the folders its key names (ATM-1113), so its
-    /// cost doesn't grow with the number of reviews; from every folder only when those hold no such review.
     fn find(&self, reference: &ReviewRef) -> Result<StoredReview> {
         let numbers: Vec<u32> = match review_key(reference) {
             Some(ReviewKey::Number(n)) => vec![n],
@@ -517,8 +509,6 @@ impl FileStore {
             None => Vec::new(),
         };
         if !numbers.is_empty() {
-            // Every folder of those numbers is read: a clash or an unreadable folder there is the answer a full read
-            // gives too; only none found looks further
             match Self::find_in(reference, self.read_folders(|n| numbers.contains(&n))?) {
                 Err(Error::NotFound(_)) => {}
                 answer => return answer,
@@ -527,124 +517,113 @@ impl FileStore {
         Self::find_in(reference, self.read_all()?)
     }
 
-    /// The review a reference names among `read` (reviews, problems, unreadable folders).
     fn find_in(
         reference: &ReviewRef,
-        (held, _, unreadable): (Vec<StoredReview>, Vec<String>, Vec<UnreadableFolder>),
+        (held, _, unreadable): (Vec<StoredReview>, Vec<String>, Vec<UnreadableReview>),
     ) -> Result<StoredReview> {
-        if let Some(found) = held.iter().find(|h| {
-            h.review.header.reference == *reference || h.review.header.id.0 == reference.0
-        }) {
-            return Ok(found.clone());
-        }
-        // `CR-8` when CR-8.1 and CR-8.2 share the number
-        let prefix = format!("{}.", reference.0);
-        let clashing: Vec<&StoredReview> = held
-            .iter()
-            .filter(|h| h.review.header.reference.0.starts_with(&prefix))
-            .collect();
-        if clashing.is_empty() {
-            // A review whose folder atm can't read says why, rather than that there is none (ATM-659: a round refused)
-            if let Some(bad) = unreadable.iter().find(|u| u.reference == reference.0) {
-                return Err(Error::failed(format!(
-                    "{reference} can't be read: {}",
-                    bad.problem
-                )));
-            }
-            return Err(Error::NotFound(format!("no review {reference}")));
-        }
-        let names: Vec<String> = clashing
-            .iter()
-            .map(|h| format!("{} ({})", h.review.header.reference, h.review.header.title))
-            .collect();
-        Err(Error::Invalid(format!(
-            "{reference} is {} reviews: {} (two clones took the number; name one)",
-            clashing.len(),
-            names.join(", ")
-        )))
+        let found = crate::store::find_review(
+            reference,
+            held.iter().map(|h| &h.record.review),
+            &unreadable,
+        )?
+        .identity()
+        .id
+        .clone();
+        held.into_iter()
+            .find(|h| h.identity().id == found)
+            .ok_or_else(|| Error::NotFound(format!("no review {reference}")))
     }
 
     fn by_id(&self, id: &ReviewId) -> Result<StoredReview> {
         self.find(&ReviewRef(id.0.clone()))
     }
 
-    /// Write a review's header, summary and comments, each whole.
-    fn write_review(held: &StoredReview) -> Result<()> {
-        let review_path = held.folder.join(REVIEW_FILE);
-        let text = review_md::write(&held.review.header, &held.review.summary)?;
-        write_text_atomic(&review_path, &text).map_err(io(&review_path))?;
-        let comments_path = held.folder.join(COMMENTS_FILE);
-        let comments = CommentsFile {
-            chains: held.review.chains.clone(),
-            unread: held.comments.unread.clone(),
+    fn copy_root(&self) -> Option<&Path> {
+        self.reviews_dir.parent()?.parent()
+    }
+
+    fn other_copies(&self) -> Vec<(Self, Option<atm_common::BranchName>)> {
+        let Some(root) = self.copy_root() else {
+            return Vec::new();
         };
-        write_text_atomic(&comments_path, &comments_md::write(&comments))
-            .map_err(io(&comments_path))
+        let own = atm_common::pathtext::real(root);
+        atm_fs::git::worktrees(root)
+            .into_iter()
+            .filter(|tree| atm_common::pathtext::real(&tree.folder) != own)
+            .filter_map(|tree| {
+                let mut store = Self::open(&tree.folder.join(atm_common::TASK_DIR)).ok()?;
+                store.git.clone_from(&self.git);
+                Some((store, tree.branch))
+            })
+            .collect()
     }
 
-    /// A round's files: its diff first, then its JSON, which makes it a round (ATM-674, audit R10). Stopped between the
-    /// two, a diff no round names is left, never a round without its diff. A commit round has nothing of its diff
-    /// stored (ADR-018 §7), neither the diff nor the files it changed: its JSON alone, without its files.
-    fn write_round(folder: &Path, round: &Round, patch: &Patch) -> Result<()> {
-        let rounds_dir = folder.join(ROUNDS_DIR);
-        std::fs::create_dir_all(&rounds_dir).map_err(io(&rounds_dir))?;
-        let failed = |e: serde_json::Error| Error::failed(e.to_string());
-        let mut value = serde_json::to_value(round).map_err(failed)?;
-        let commit = matches!(round.kind, RoundKind::Commit { .. });
-        if commit && let Some(fields) = value.as_object_mut() {
-            fields.remove("files");
+    fn find_anywhere(&self, reference: &ReviewRef) -> Result<StoredReview> {
+        match self.find(reference) {
+            Err(Error::NotFound(why)) => self
+                .other_copies()
+                .iter()
+                .find_map(|(copy, _)| copy.find(reference).ok())
+                .ok_or(Error::NotFound(why)),
+            answer => answer,
         }
-        let json = serde_json::to_string_pretty(&value).map_err(failed)? + "\n";
-        if !commit {
-            let diff_path = rounds_dir.join(format!("{}.diff", round.number));
-            write_text_atomic(&diff_path, &patch.0).map_err(io(&diff_path))?;
-        }
-        let json_path = rounds_dir.join(format!("{}.json", round.number));
-        write_text_atomic(&json_path, &json).map_err(io(&json_path))
     }
 
-    /// Change one review under its lock: read again there, apply `edit`, mark it updated, write it. What `edit` gave,
-    /// and the review as written.
+    fn write_review(held: &StoredReview) -> Result<()> {
+        let text = format::write(&held.record)?;
+        let rounds_dir = held.folder.join(ROUNDS_DIR);
+        for round in &text.rounds {
+            let json_path = rounds_dir.join(format!("{}.json", round.number));
+            if is_symlink(&json_path) || json_path.exists() {
+                continue;
+            }
+            std::fs::create_dir_all(&rounds_dir).map_err(io(&rounds_dir))?;
+            if let Some(diff) = &round.diff {
+                let diff_path = rounds_dir.join(format!("{}.diff", round.number));
+                write_text_atomic(&diff_path, diff).map_err(io(&diff_path))?;
+            }
+            write_text_atomic(&json_path, &round.json).map_err(io(&json_path))?;
+        }
+        let comments_path = held.folder.join(COMMENTS_FILE);
+        write_text_atomic(&comments_path, &text.comments_md).map_err(io(&comments_path))?;
+        let review_path = held.folder.join(REVIEW_FILE);
+        write_text_atomic(&review_path, &text.review_md).map_err(io(&review_path))
+    }
+
     fn change<T>(
         &self,
         id: &ReviewId,
-        edit: impl FnOnce(&mut Review) -> Result<T>,
-    ) -> Result<(T, Review)> {
+        edit: impl FnOnce(&mut ReviewRecord, Instant) -> Result<T>,
+    ) -> Result<(T, ReviewModel)> {
         let now = self.now()?;
-        let folder = self.by_id(id)?.folder;
-        let _lock = atm_fs::lock::lock(&folder, None)?;
-        let mut held = Self::read_review(&folder)?;
-        let out = edit(&mut held.review)?;
-        held.review.header.updated = now;
+        let found = self.by_id(id)?;
+        let _lock = atm_fs::lock::lock(&found.folder, None)?;
+        let mut held = Self::read_review(&found.folder)?;
+        held.record.review.refer_to_as(found.reference().clone());
+        let out = edit(&mut held.record, now)?;
+        held.record.data_mut().updated = now;
         Self::write_review(&held)?;
-        Ok((out, held.review))
+        Ok((out, held.record.review))
     }
 
-    /// A change to a review's header, as [`Self::change`] makes it; the header and version it left.
     fn change_header(
         &self,
         id: &ReviewId,
-        edit: impl FnOnce(&mut Review),
-    ) -> Result<HeaderRevision> {
-        let ((), review) = self.change(id, |review| {
-            edit(review);
-            Ok(())
-        })?;
-        Ok(HeaderRevision::of(&review))
+        edit: impl FnOnce(&mut ReviewRecord) -> Result<()>,
+    ) -> Result<ReviewRevision> {
+        let ((), review) = self.change(id, |record, _| edit(record))?;
+        Ok(ReviewRevision::of(&review))
     }
 
-    /// A change to a comment, as [`Self::change`] makes it, `edit` giving the comment it wrote; that comment's chain
-    /// and the version it left.
     fn change_chain(
         &self,
         id: &ReviewId,
-        edit: impl FnOnce(&mut Review) -> Result<CommentId>,
+        edit: impl FnOnce(&mut ReviewRecord, Instant) -> Result<CommentId>,
     ) -> Result<ChainRevision> {
         let (comment, review) = self.change(id, edit)?;
         ChainRevision::of(&review, comment)
     }
 
-    /// The next number, from the counter the clone's worktrees share, never below what this folder already has.
     fn take_number(&self) -> Result<u32> {
         let counter_dir = self.counter_dir()?;
         std::fs::create_dir_all(counter_dir).map_err(io(counter_dir))?;
@@ -669,256 +648,211 @@ impl FileStore {
         Ok(number)
     }
 
-    /// A new review's folder: its next number and a new ID, the header `header` makes of them and the time, its summary,
-    /// and its first round when it has one (a live review has none, ATM-1123).
     fn write_new(
         &mut self,
-        header: impl FnOnce(u32, ReviewId, atm_common::Instant) -> ReviewHeader,
-        summary: String,
-        first: Option<&NewRound>,
-    ) -> Result<ReviewHeader> {
+        id: &ReviewId,
+        open: impl FnOnce(u32, Instant) -> Result<ReviewRecord>,
+    ) -> Result<ReviewModel> {
         let now = self.now()?;
         let number = self.take_number()?;
-        let id = ReviewId::new();
-        let folder = self.reviews_dir.join(folder_name(number, &id));
+        let record = open(number, now)?;
+        let folder = self.reviews_dir.join(folder_name(number, id));
         std::fs::create_dir_all(&folder).map_err(io(&folder))?;
         let _lock = atm_fs::lock::lock(&folder, None)?;
-        let header = header(number, id, now);
-        let mut review = Review {
-            header: header.clone(),
-            summary,
-            chains: Vec::new(),
-            rounds: Vec::new(),
-        };
-        if let Some(first) = first {
-            review.push_round(first, now);
-            Self::write_round(&folder, &review.rounds[0], &first.patch)?;
-        }
-        Self::write_review(&StoredReview {
-            folder,
-            review,
-            comments: CommentsFile::default(),
-        })?;
-        Ok(header)
+        let held = StoredReview { folder, record };
+        Self::write_review(&held)?;
+        Ok(held.record.review)
     }
 }
 
 impl ReviewStore for FileStore {
-    // Its folder read once for all of them, and its stamp from the files' times: the store's own ways
-    fn reviews(&self) -> Result<Vec<Review>> {
-        FileStore::reviews(self)
-    }
-
     fn problems(&self) -> Result<Vec<String>> {
         FileStore::problems(self)
     }
 
-    fn unreadable(&self) -> Result<Vec<UnreadableFolder>> {
-        FileStore::unreadable(self)
-    }
-
-    fn first_round(&self, header: &ReviewHeader) -> Option<Round> {
-        FileStore::first_round(self, header)
-    }
-
-    fn stamp(&self) -> (u64, u128) {
-        FileStore::stamp(self)
-    }
-
-    fn working_copy(&self) -> Option<PathBuf> {
-        // The reviews' folder is `<working copy>/<task folder>/reviews`
-        Some(self.reviews_dir.parent()?.parent()?.to_path_buf())
-    }
-
-    fn file_of(&self, header: &ReviewHeader) -> Option<String> {
-        let task_dir = self
-            .reviews_dir
-            .parent()?
-            .file_name()?
-            .to_string_lossy()
-            .into_owned();
-        Some(format!(
-            "{task_dir}/{REVIEWS_DIR}/{}/{REVIEW_FILE}",
-            folder_name(header.number, &header.id)
+    fn sync(
+        &self,
+        _urgency: atm_common::sync_status::SyncUrgency,
+    ) -> Result<atm_common::sync_status::SyncOutcome> {
+        Ok(atm_common::sync_status::SyncOutcome::NothingToSync(
+            "its review folders go with the project's git pushes and pulls",
         ))
     }
 
-    fn list_reviews(&self, filter: &ReviewFilter) -> Result<Vec<ReviewHeader>> {
-        let (held, ..) = self.read_all()?;
-        let mut headers: Vec<ReviewHeader> = held
+    fn data_files(&self) -> Vec<String> {
+        vec![format!("{}/{REVIEWS_DIR}", atm_common::TASK_DIR)]
+    }
+
+    fn unreadable(&self) -> Result<Vec<UnreadableReview>> {
+        FileStore::unreadable(self)
+    }
+
+    fn revision(&self) -> atm_common::Revision {
+        FileStore::revision(self)
+    }
+
+    fn added_in(&self, review: &ReviewIdentity) -> Option<ObjectId> {
+        FileStore::added_in(self, review)
+    }
+
+    fn as_committed(
+        &self,
+        vcs: &atm_vcs::Vcs,
+        review: &ReviewModel,
+        base: &ObjectId,
+        tip: &ObjectId,
+    ) -> Option<ReviewModel> {
+        as_committed(vcs, review, base, tip)
+    }
+
+    fn listed(&self, filter: &ReviewFilter) -> Result<Vec<ReviewEntry>> {
+        let here = self.copy_root().and_then(atm_fs::git::checked_out_branch);
+        let mut found: Vec<ReviewEntry> = self
+            .list(filter)?
             .into_iter()
-            .map(|h| h.review.header)
-            .filter(|h| filter.statuses.is_empty() || filter.statuses.contains(&h.status))
-            .filter(|h| filter.task.as_ref().is_none_or(|t| h.tasks.contains(t)))
+            .map(|review| ReviewEntry {
+                review,
+                branch: here.clone(),
+            })
             .collect();
-        headers.sort_by(|a, b| (&b.created, &b.id).cmp(&(&a.created, &a.id)));
-        Ok(headers)
+        for (copy, branch) in self.other_copies() {
+            let Ok(reviews) = copy.list(filter) else {
+                continue;
+            };
+            for review in reviews {
+                if !found
+                    .iter()
+                    .any(|f| f.review.identity().id == review.identity().id)
+                {
+                    found.push(ReviewEntry {
+                        review,
+                        branch: branch.clone(),
+                    });
+                }
+            }
+        }
+        Ok(found)
     }
 
-    fn get_review(&self, reference: &ReviewRef) -> Result<Review> {
-        Ok(self.find(reference)?.review)
+    fn branch_of(&self, id: &ReviewId) -> Result<Option<atm_common::BranchName>> {
+        Ok(self
+            .listed(&ReviewFilter::default())?
+            .into_iter()
+            .find(|f| f.review.identity().id == *id)
+            .and_then(|f| f.branch))
     }
 
-    fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
-        let first = new.first;
-        let header = |number, id, now| ReviewHeader {
-            id,
-            reference: ReviewRef::numbered(number),
-            number,
-            title: new.title,
-            status: new.status,
-            tasks: new.tasks,
-            author: new.author,
-            worker: None,
-            reviewers: new.reviewers,
-            baseline: new.baseline,
-            created: now,
-            updated: now,
-        };
-        self.write_new(header, new.summary, Some(&first))
+    fn list(&self, filter: &ReviewFilter) -> Result<Vec<ReviewModel>> {
+        Ok(crate::store::newest_first(
+            filter,
+            self.read_all()?
+                .0
+                .into_iter()
+                .map(|held| held.record.review),
+        ))
     }
 
-    fn create_live_review(&mut self, new: NewLiveReview) -> Result<ReviewHeader> {
-        let header = |number, id, now| ReviewHeader {
-            id,
-            reference: ReviewRef::numbered(number),
-            number,
-            title: new.title,
-            status: Status::Live,
-            tasks: Vec::new(),
-            author: new.author,
-            worker: None,
-            reviewers: new.reviewers,
-            baseline: Some(new.baseline),
-            created: now,
-            updated: now,
-        };
-        self.write_new(header, String::new(), None)
+    fn review(&self, reference: &ReviewRef) -> Result<ReviewModel> {
+        self.find_anywhere(reference).map(|held| held.record.review)
     }
 
-    fn set_status(&mut self, id: &ReviewId, status: Status, _by: &Actor) -> Result<HeaderRevision> {
-        self.change_header(id, |review| review.header.status = status)
-    }
-
-    fn edit_summary(
-        &mut self,
-        id: &ReviewId,
-        title: &str,
-        summary: &str,
-    ) -> Result<HeaderRevision> {
-        self.change_header(id, |review| {
-            title.clone_into(&mut review.header.title);
-            summary.clone_into(&mut review.summary);
+    fn create_code(&mut self, review: CodeReview, first: RoundContent) -> Result<ReviewModel> {
+        self.write_new(&review.identity().id.clone(), |number, at| {
+            ReviewRecord::opened(review, first, number, at)
         })
     }
 
-    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<HeaderRevision> {
-        self.change_header(id, |review| review.header.tasks = tasks)
+    fn import(&mut self, review: ReviewModel) -> Result<ReviewModel> {
+        let identity = review.identity().clone();
+        let folder = self.by_id(&identity.id).map_or_else(
+            |_| {
+                self.reviews_dir
+                    .join(folder_name(identity.number, &identity.id))
+            },
+            |held| held.folder,
+        );
+        std::fs::create_dir_all(&folder).map_err(io(&folder))?;
+        let _lock = atm_fs::lock::lock(&folder, None)?;
+        let held = StoredReview {
+            folder,
+            record: ReviewRecord {
+                review,
+                unread: Vec::new(),
+            },
+        };
+        Self::write_review(&held)?;
+        Ok(held.record.review)
     }
 
-    fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision> {
-        self.change_header(id, |review| review.header.author = Some(author.clone()))
+    fn create_live(&mut self, review: LiveReview) -> Result<ReviewModel> {
+        self.write_new(&review.identity.id.clone(), |number, at| {
+            ReviewRecord::opened_live(review, number, at)
+        })
     }
 
-    fn take_over(&mut self, id: &ReviewId, takeover: &Takeover) -> Result<HeaderRevision> {
-        self.change_header(id, |review| review.header.worker = Some(takeover.clone()))
+    fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<ReviewRevision> {
+        self.change_header(id, |record| {
+            record.set_data(data);
+            Ok(())
+        })
     }
 
-    fn set_baseline(&mut self, id: &ReviewId, baseline: &ObjectId) -> Result<HeaderRevision> {
-        self.change_header(id, |review| review.header.baseline = Some(baseline.clone()))
+    fn set_covers(&mut self, id: &ReviewId, covers: Vec<TaskHandle>) -> Result<ReviewRevision> {
+        self.change_header(id, |record| record.set_covers(covers))
     }
 
-    fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision> {
-        let folder = self.by_id(id)?.folder;
-        let stamp = self.now()?;
-        let ((), review) = self.change(id, |review| {
-            review.push_round(&round, stamp);
-            let added = review.rounds.last().expect("just added");
-            Self::write_round(&folder, added, &round.patch)
-        })?;
+    fn set_baseline(&mut self, id: &ReviewId, baseline: CommitId) -> Result<ReviewRevision> {
+        self.change_header(id, |record| record.set_baseline(baseline))
+    }
+
+    fn add_round(&mut self, id: &ReviewId, round: RoundContent) -> Result<RoundRevision> {
+        let (_, review) = self.change(id, |record, at| record.add_round(round, at))?;
         RoundRevision::of_last(&review)
     }
 
-    fn round_diff(&self, id: &ReviewId, round: u32) -> Result<Patch> {
-        let folder = self.by_id(id)?.folder;
-        let path = folder.join(ROUNDS_DIR).join(format!("{round}.diff"));
-        read_file(&path)?
-            .map(Patch)
-            .ok_or_else(|| Error::NotFound(format!("no round {round}")))
-    }
-
-    fn list_comments(&self, id: &ReviewId, filter: &CommentFilter) -> Result<Vec<Chain>> {
-        Ok(self.by_id(id)?.review.chains_by(filter))
-    }
-
-    fn get_comment(&self, id: &ReviewId, comment: &CommentId) -> Result<Comment> {
-        self.by_id(id)?.review.comment_owned(comment)
-    }
-
-    fn add_comment(
+    fn add_chain(
         &mut self,
         id: &ReviewId,
-        anchor: Anchor,
-        body: &str,
-        by: &Actor,
+        chain: ChainId,
+        place: ChainPlace,
+        first: CommentContent,
     ) -> Result<ChainRevision> {
-        let stamp = self.now()?;
-        self.change_chain(id, |review| Ok(review.push_chain(anchor, body, by, stamp)))
-    }
-
-    fn add_poke(
-        &mut self,
-        id: &ReviewId,
-        anchor: Anchor,
-        body: &str,
-        by: &Actor,
-    ) -> Result<ChainRevision> {
-        let stamp = self.now()?;
-        self.change_chain(id, |review| Ok(review.push_poke(anchor, body, by, stamp)))
+        self.change_chain(id, |record, at| record.add_chain(chain, place, first, at))
     }
 
     fn reply(
         &mut self,
         id: &ReviewId,
-        to: &CommentId,
-        body: &str,
-        by: &Actor,
+        chain: &ChainId,
+        reply: CommentContent,
     ) -> Result<ChainRevision> {
-        let stamp = self.now()?;
-        self.change_chain(id, |review| review.push_reply(to, body, by, stamp))
+        self.change_chain(id, |record, at| record.reply(chain, reply, at))
     }
 
-    fn edit_comment(
-        &mut self,
-        id: &ReviewId,
-        comment: &CommentId,
-        body: &str,
-    ) -> Result<ChainRevision> {
-        self.change_chain(id, |review| {
-            review.set_body(comment, body)?;
-            Ok(comment.clone())
-        })
+    fn edit_comment(&mut self, id: &ReviewId, content: CommentContent) -> Result<ChainRevision> {
+        self.change_chain(id, |record, _| record.edit(content))
+    }
+
+    fn remove_comment(&mut self, id: &ReviewId, comment: &CommentId) -> Result<ReviewRevision> {
+        self.change_header(id, |record| record.remove(comment))
     }
 
     fn resolve(
         &mut self,
         id: &ReviewId,
-        top_level: &CommentId,
-        resolved: bool,
+        chain: &ChainId,
+        by: Option<Actor>,
     ) -> Result<ChainRevision> {
-        self.change_chain(id, |review| {
-            review.set_resolved(top_level, resolved)?;
-            Ok(top_level.clone())
-        })
+        self.change_chain(id, |record, at| record.resolve(chain, by, at))
     }
 
-    fn set_origin(
+    fn set_anchor(
         &mut self,
         id: &ReviewId,
-        chain: &atm_common::review::ChainId,
-        origin: atm_common::review::BlameOrigin,
+        chain: &ChainId,
+        anchor: Anchor,
     ) -> Result<ChainRevision> {
-        self.change_chain(id, |review| review.set_origin(chain, origin))
+        self.change_chain(id, |record, _| record.set_anchor(chain, anchor))
     }
 
     fn record_rewrite(&mut self, rewrite: &Rewrite) -> Result<RewriteRecording> {
@@ -957,56 +891,10 @@ impl ReviewStore for FileStore {
         std::fs::create_dir_all(&self.reviews_dir).map_err(io(&self.reviews_dir))?;
         atm_fs::watch::watch_tree(std::slice::from_ref(&self.reviews_dir), on_change)
     }
-}
 
-/// A review found in one of the project's working copies.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReviewLocation {
-    /// Its header.
-    pub header: ReviewHeader,
-    /// The working copy's branch, none outside git or on a detached HEAD's copy that has none.
-    pub branch: Option<atm_common::BranchName>,
-    /// The working copy's folder, whose task folder its files are in; none for a review of the project's own review
-    /// store when the project has no folder (one in memory).
-    pub working_copy: Option<PathBuf>,
-}
-
-/// One of the project's working copies, to list the reviews in: its folder and the branch checked out there (the
-/// project's task store lists them: its main checkout and its git worktrees, §3.10).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkingCopyFolder {
-    pub folder: PathBuf,
-    pub branch: Option<atm_common::BranchName>,
-}
-
-/// The reviews of the project's working copies `copies`, the first the project's own, each with its branch; a review in
-/// several (a branch merged into another) is listed once, from the first copy that has it.
-///
-/// # Errors
-/// The first copy's reviews can't be read; another's that can't are passed over.
-pub fn list_everywhere(
-    copies: &[WorkingCopyFolder],
-    filter: &ReviewFilter,
-) -> Result<Vec<ReviewLocation>> {
-    let mut found: Vec<ReviewLocation> = Vec::new();
-    for (i, copy) in copies.iter().enumerate() {
-        let task_dir = copy.folder.join(atm_common::TASK_DIR);
-        let headers = match FileStore::open(&task_dir).and_then(|s| s.list_reviews(filter)) {
-            Ok(headers) => headers,
-            Err(e) if i == 0 => return Err(e),
-            Err(_) => continue,
-        };
-        for header in headers {
-            if !found.iter().any(|f| f.header.id == header.id) {
-                found.push(ReviewLocation {
-                    header,
-                    branch: copy.branch.clone(),
-                    working_copy: Some(copy.folder.clone()),
-                });
-            }
-        }
+    fn convert_older(&mut self, vcs: &atm_vcs::Vcs) -> Result<Vec<crate::store::ReviewConversion>> {
+        self.migrate_folders(&**vcs)
     }
-    Ok(found)
 }
 
 #[cfg(test)]

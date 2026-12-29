@@ -1,7 +1,3 @@
-//! corridor's socket for real (ATM-1033): made owner-only in a folder made owner-only, served by corridor on tokio,
-//! removed when the server stops if it is still its own. Where it is and what is done about a file already there are
-//! `corridor_link`'s, unit-tested; what is done with a call or a subscription on it is `corridor_handler`'s.
-
 use std::fs::{Permissions, remove_file, set_permissions, symlink_metadata};
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -10,11 +6,9 @@ use atm_protocol::AtmProtocol;
 
 use crate::corridor_link::{CorridorLink, SocketFile, SocketPlan};
 
-/// The socket a server opened: its path, and its inode, so it removes only its own.
 pub(crate) struct OpenSocket(PathBuf, u64);
 
 impl OpenSocket {
-    /// The socket at `path`, served by `link` from now on in the tokio runtime this runs in.
     pub(crate) fn open(path: &Path, link: CorridorLink) -> std::io::Result<Self> {
         let folder = path.parent().unwrap_or(path);
         std::fs::create_dir_all(folder)?;
@@ -35,7 +29,6 @@ impl OpenSocket {
         Ok(Self(path.to_path_buf(), inode))
     }
 
-    /// Remove the socket opened, if one was, unless another has taken its place.
     pub(crate) fn close(socket: Option<Self>) {
         if let Some(Self(path, inode)) = socket
             && symlink_metadata(&path).is_ok_and(|m| m.ino() == inode)

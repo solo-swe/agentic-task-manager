@@ -1,6 +1,4 @@
 <script lang="ts">
-  // The Help page (ATM-964, docs/settings-page-design.md §4): the Help text (docs/help.md, embedded at build time),
-  // its headings as topics down the left, the one chosen (`?topic=`, else the first) rendered by CompMD on the right
   import help from 'virtual:atm-help';
   import { helpPage, helpTopicOf, withWorkspace } from '../address';
   import CompMd from '../documents/CompMd.svelte';
@@ -9,7 +7,6 @@
   import { dashboard } from '../state.svelte';
   import SidePage from '../ui/SidePage.svelte';
 
-  /** The page's address (the layout's, from the router) */
   let { address }: { address: string } = $props();
 
   const topics = helpTopics(help);

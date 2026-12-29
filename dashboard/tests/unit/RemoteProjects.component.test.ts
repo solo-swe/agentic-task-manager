@@ -30,7 +30,6 @@ describe('RemoteProjects (ATM-1043)', () => {
       'box',
       'home',
     ]);
-    // Listed only: nothing in it opens a page
     expect(container.querySelector('#remote-projects a, #remote-projects button')).toBeNull();
   });
 

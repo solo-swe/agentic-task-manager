@@ -1,8 +1,3 @@
-//! The JSON-in-git store's claims store (docs/parallel-agents-design.md):
-//! which agent works on which task until when, what was finished, waits or was decided in another worktree, and when
-//! hints were last shown. It lives in the git common folder, so all worktrees of a clone see it; outside git, in the
-//! task folder. Lock order: the task folder, then the claims store, so two commands can never wait on each other.
-
 use std::path::PathBuf;
 
 use atm_common::PathText;
@@ -17,8 +12,8 @@ use super::files::read_json;
 use super::lock::{Lock, lock};
 use super::paths::Paths;
 
-const CLAIMS_STORE: &str = "claims.json"; // in <git common dir>/atm/, shared by all worktrees of a clone
-const CLAIMS_STORE_NO_GIT: &str = "claims-store.json"; // in the task folder, outside git
+const CLAIMS_STORE: &str = "claims.json";
+const CLAIMS_STORE_NO_GIT: &str = "claims-store.json";
 /// The snapshot of the live claims the dashboard reads, in the task folder (gitignored).
 pub const CLAIMS_SNAPSHOT: &str = "claims.json";
 

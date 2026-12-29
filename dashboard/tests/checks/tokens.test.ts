@@ -1,8 +1,4 @@
 // @vitest-environment node
-// T-433: spacing and radii come from the scales in src/tokens.css. Outside it and the themes (token data), a padding,
-// margin, gap or border radius has no px literal but 0 and a layout size (over 36px: a component's own distance,
-// not spacing); a value relative to the text (`em`) is fine. A custom property's definition (`--x: 4px`) is token
-// data too. The colors are no-hardcoded-colors.test.ts's.
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -15,7 +11,6 @@ const files = (dir: string): string[] =>
 const tokenData = (file: string) => /[\\/]themes[\\/]/.test(file) || file.endsWith('tokens.css');
 const LAYOUT = 36;
 
-/** The stylesheet text of a file: a .css file, or a component's <style> blocks and inline styles */
 const styles = (file: string) => {
   const text = readFileSync(file, 'utf8');
   if (!file.endsWith('.svelte')) return text;
@@ -24,7 +19,6 @@ const styles = (file: string) => {
   return [...blocks, ...inline].join('\n');
 };
 
-/** The declarations of spacing and radii whose value has a px literal off the scale's place */
 function offending(text: string): string[] {
   const found: string[] = [];
   for (const m of text.matchAll(
@@ -72,7 +66,6 @@ describe('spacing and radii are tokens (src/tokens.css)', () => {
 
   for (const file of files(src).filter((f) => /\.(css|svelte)$/.test(f) && !tokenData(f))) {
     it(path.relative(src, file), () => {
-      // A custom property's definition is token data, not a declaration of spacing
       const text = styles(file)
         .replace(/\/\*[\s\S]*?\*\//g, '')
         .replace(/--[\w-]+\s*:[^;{}]*;/g, '');

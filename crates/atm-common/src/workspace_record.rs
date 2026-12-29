@@ -1,14 +1,10 @@
-//! What a workspace stores of itself (ADR-003 §1; `workspaces/<id>.json`): its projects, in the order they were added,
-//! and how it looks (ATM-839: a name, an icon, a color). A [`WorkspaceRecord`] is a file atm can use, every entry of
-//! it a project with a folder; it owns what the file holds, so one read and written again is unchanged.
-
 use serde::{Deserialize, Serialize};
 
-use crate::json_record::{Layout, json_record, lenient, lenient_elements};
+use crate::json_record::{lenient, lenient_elements};
 use crate::machine::MachineId;
 use crate::remote_entry::{MachineGroup, RemoteEntry};
 use crate::workspace_icons::is_workspace_icon;
-use crate::{ProjectEntry, ProjectId, WorkspaceId};
+use crate::{ConfigValues, ProjectEntry, ProjectId, WorkspaceId};
 
 mod changes;
 
@@ -16,8 +12,11 @@ pub use changes::{
     AddedProject, ListedProject, ProjectList, PrunedProjects, Registration, RemovedProject,
 };
 
-/// The file format's version.
-const VERSION: u64 = 1;
+const PROJECTS: &str = "workspace.projects";
+const MACHINES: &str = "workspace.machines";
+const NAME: &str = "workspace.name";
+const ICON: &str = "workspace.icon";
+const COLOR: &str = "workspace.color";
 
 /// One of the things that say how a workspace looks (ATM-839).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +45,7 @@ impl LookField {
 }
 
 /// How a workspace looks (ATM-839), each part only when it has one; served flattened into what names the workspace.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct WorkspaceLook {
     /// What it is called, when that isn't its ID.
     #[serde(
@@ -54,6 +53,7 @@ pub struct WorkspaceLook {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Option<String>)]
     pub name: Option<String>,
     /// One of the workspace icons, a Lucide name (ATM-885).
     #[serde(
@@ -61,6 +61,7 @@ pub struct WorkspaceLook {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Option<String>)]
     pub icon: Option<String>,
     /// One of the workspace colors.
     #[serde(
@@ -68,6 +69,7 @@ pub struct WorkspaceLook {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Option<String>)]
     pub color: Option<String>,
 }
 
@@ -78,26 +80,37 @@ impl WorkspaceLook {
         self.name.is_none() && self.icon.is_none() && self.color.is_none()
     }
 
-    /// The look as it shows: an icon that isn't one of the workspace icons (an emoji from before ATM-885) left out.
     fn usable(mut self) -> Self {
         self.icon = self.icon.filter(|icon| is_workspace_icon(icon));
         self
     }
 }
 
-/// What a workspace's file shows a reader that never writes it (the server, on every request), a damaged file included:
-/// its entries that have a folder, and its look. Anything but an object shows nothing.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+/// What a workspace's file shows a reader that never writes it (the server, on every request): its entries that have a
+/// folder, its remote projects, and its look.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct WorkspaceListing {
-    #[serde(default, deserialize_with = "lenient_elements")]
     projects: Vec<ProjectEntry>,
-    #[serde(default, deserialize_with = "lenient_elements")]
     machines: Vec<MachineGroup>,
-    #[serde(flatten)]
     look: WorkspaceLook,
 }
 
 impl WorkspaceListing {
+    /// What the workspace's config `values` lists.
+    #[must_use]
+    pub fn from_config(values: &ConfigValues) -> Self {
+        let record = WorkspaceRecord::from_config(values);
+        Self {
+            look: WorkspaceLook {
+                name: record.name,
+                icon: record.icon,
+                color: record.color,
+            },
+            projects: record.projects,
+            machines: record.machines,
+        }
+    }
+
     /// Its projects that have a folder, in the file's order.
     #[must_use]
     pub fn projects(&self) -> &[ProjectEntry] {
@@ -123,73 +136,70 @@ impl WorkspaceListing {
     }
 }
 
-/// A workspace's stored list of projects and look, read leniently ([`crate::json_record`]) and written back as the
-/// file had it, what this atm doesn't know of it kept. Read only from an object whose `projects` are a list of
-/// entries, each with a folder: a file atm can't use is moved aside and never written over.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
+/// A workspace's stored lists of projects and its look, and its file's other keys as the file has them. Read from a
+/// workspace's file written before the state folder was config (`workspaces/<id>.json`, an object whose `projects` are
+/// a list of entries with a folder) only to move it.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct WorkspaceRecord {
-    /// The file format's version: none in a file that gives none that is a number.
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
-    version: Option<u64>,
-    /// Its projects, in the order they were added.
+    #[serde(deserialize_with = "lenient_elements")]
     projects: Vec<ProjectEntry>,
-    /// Its remote projects, a group per machine in the order shown ([`crate::remote_entry`]): a key of its own, which an
-    /// older atm keeps as it is.
-    #[serde(
-        default,
-        deserialize_with = "lenient_elements",
-        skip_serializing_if = "Vec::is_empty"
-    )]
+    #[serde(default, deserialize_with = "lenient_elements")]
     machines: Vec<MachineGroup>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     name: Option<String>,
-    /// As stored: [`WorkspaceRecord::look`] gives it only when it is one of the workspace icons.
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     icon: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "lenient")]
     color: Option<String>,
     #[serde(skip)]
-    layout: Layout,
-}
-
-json_record!(WorkspaceRecord, Serialize);
-
-impl Default for WorkspaceRecord {
-    fn default() -> Self {
-        Self::empty()
-    }
+    unread: ConfigValues,
 }
 
 impl WorkspaceRecord {
     /// A workspace with no projects, as a new one is written.
     #[must_use]
     pub fn empty() -> Self {
-        Self {
-            version: Some(VERSION),
-            projects: Vec::new(),
-            machines: Vec::new(),
-            name: None,
-            icon: None,
-            color: None,
-            layout: Layout::default(),
+        Self::default()
+    }
+
+    /// The workspace its config `values` holds: its entries without a folder, and its groups without a machine, left
+    /// out.
+    #[must_use]
+    pub fn from_config(values: &ConfigValues) -> Self {
+        let mut unread = values.clone();
+        for key in [PROJECTS, MACHINES, NAME, ICON, COLOR] {
+            unread.clear(key);
         }
+        Self {
+            projects: values
+                .list(PROJECTS)
+                .iter()
+                .filter_map(ProjectEntry::from_config)
+                .collect(),
+            machines: values
+                .list(MACHINES)
+                .iter()
+                .filter_map(MachineGroup::from_config)
+                .collect(),
+            name: values.get(NAME).map(String::from),
+            icon: values.get(ICON).map(String::from),
+            color: values.get(COLOR).map(String::from),
+            unread,
+        }
+    }
+
+    /// Its config, as its file holds it.
+    #[must_use]
+    pub fn to_config(&self) -> ConfigValues {
+        let mut values = self.unread.clone();
+        let projects: Vec<_> = self.projects.iter().map(ProjectEntry::to_config).collect();
+        let machines: Vec<_> = self.machines.iter().map(MachineGroup::to_config).collect();
+        let _ = values.set_list(PROJECTS, &projects);
+        let _ = values.set_list(MACHINES, &machines);
+        for (key, value) in [(NAME, &self.name), (ICON, &self.icon), (COLOR, &self.color)] {
+            let _ = values.set_or_remove(key, value.as_deref());
+        }
+        values
     }
 
     /// Its projects, in the order they were added.
@@ -344,7 +354,6 @@ impl WorkspaceRecord {
     /// `field` of its look goes: the workspace shows without it.
     pub fn unset_look(&mut self, field: LookField) {
         *self.look_field(field) = None;
-        self.layout.forget(field.name());
     }
 }
 

@@ -1,18 +1,10 @@
-// The overview's views across projects: Agents (T-333), Activity (T-328), Progress (T-329). Progress is drawn from the
-// projects' summaries (ATM-722: atm's figures, no project's tasks loaded for it). For the others, each project's
-// tasks, its archive (T-355) and claims come from the routes a project's page uses (api/v1/projects/<id>/tasks, with
-// ?archived=true for the archive, and p/<id>/claims.json), loaded while the overview is shown; a refresh asks
-// conditionally, so an unchanged answer costs a 304. The charts a project's page has then run over every project's
-// tasks (mergedTasks), or per project and combined (combinedTimeline).
-import type { ActiveSprint } from '$generated/types';
+import type { ActiveSprint } from '$generated/api';
 import { agentTimeline, UNATTRIBUTED, type AgentBar, type AgentLane, type AgentTimeline } from './agents';
 import type { Burndown } from './burndown';
 import { loadClaims, type Claim, type ClaimMap } from './claims';
 import { median } from './insights';
 import { browserFetch, type Fetch } from './api/http';
 import { loadArchive, loadTasks, type ProjectEntry, type Validators } from './load';
-import type { Release } from './releases';
-import type { SprintModel } from './sprints';
 import type { Task, TasksFile } from './types';
 import type { Vocabulary } from './vocab';
 
@@ -23,9 +15,6 @@ export interface ProjectSource {
   tasks: Task[];
   claims: ClaimMap;
   vocab: Vocabulary;
-  /** Its sprints and releases as atm serves them with the tasks (T-329, ATM-720) */
-  sprints: SprintModel;
-  releases: Release[];
   /** tasks.json's meta, for its ID (a reference to another project's task names it by it, ADR-007 §7) */
   meta?: TasksFile['meta'];
   /** The two files as last loaded, and their validators, for the next conditional load */
@@ -73,8 +62,6 @@ export async function loadProjectSources(
             tasks: withArchive(live, archived),
             claims,
             vocab: result.unchanged ? old!.vocab : result.loaded.vocab,
-            sprints: result.unchanged ? old!.sprints : result.loaded.sprints,
-            releases: result.unchanged ? old!.releases : result.loaded.releases,
             meta: result.unchanged ? old!.meta : result.loaded.meta,
             live,
             archived,
@@ -108,7 +95,6 @@ export function mergedTasks(sources: readonly ProjectSource[]): MergedTasks {
   for (const { project, tasks: own, claims: live } of sources) {
     for (const task of own) {
       const key = `${project.name}: ${task.id}`;
-      // Shown by its project's name and its key, with task keys (ADR-007)
       const shown = task.key ? { key: `${project.name}: ${task.key}` } : {};
       tasks.push({ ...task, id: key, ...shown });
       origin.set(key, { project, id: task.id });
@@ -170,14 +156,13 @@ export function overviewBurndown(projects: readonly ProjectEntry[], now: number,
     }
   if (byDay.size === 0) return { points: [], untimed: true };
   const days = [...byDay.keys()].sort((a, b) => a - b);
-  // A project's series ends today: days before its first count none of it
   const points = days
     .map((day) => ({ t: Math.min((day + 1) * DAY, now), ...byDay.get(day)! }))
     .filter((p) => from === undefined || p.t > from);
   const forecasts = series.flatMap((s) => (s.forecast ? [s.forecast] : []));
   const current = points.at(-1);
   const waiting = forecasts.reduce((n, f) => n + f.waiting, 0);
-  const minutes = (key: 'likely' | 'low' | 'high') => forecasts.reduce((n, f) => n + f.minutes[key], 0);
+  const minutes = (key: 'likely' | 'low' | 'high') => forecasts.reduce((n, f) => n + (f.minutes[key] ?? 0), 0);
   return {
     points,
     ...(current && forecasts.length && current.remaining > waiting
@@ -231,7 +216,6 @@ export function velocityOf(
   return { bars, average: bars.reduce((n, b) => n + b.total, 0) / count };
 }
 
-/** Between a project and its worker in projectTasks' `started_by` */
 const PROJECT_SEP = ' · ';
 
 /**

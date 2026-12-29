@@ -1,9 +1,3 @@
-//! `atm doctor` on a project in memory: its verdict, its exit code, and its warnings as printed (those saying the same
-//! of several tasks grouped); what a task reference is. `atm service`'s decisions (ATM-927), on a state folder of the
-//! test's own: the record read, whether a server answering is the recorded one, whether a process is the one a record
-//! names, which servers aren't recorded, whether a server is outdated, the address shown, what a refusal or a dry run
-//! says. Starting, asking, signaling and stopping a server among the processes a test gives is `service`'s (ATM-954).
-
 use atm_common::FakeProcesses;
 use atm_common::test_dir::TestDir;
 use atm_lib::runtime::MemoryRuntime;
@@ -12,12 +6,10 @@ use serde_json::{Value, json};
 use super::super::test_project::{DRY, JSON, TEXT, folder, folder_among, printed};
 use super::*;
 
-/// `value` as a record (as the server writes one)
 fn record(value: Value) -> ServerRecord {
     serde_json::from_value(value).expect("a record")
 }
 
-/// `value` as a whoami answer
 fn identity(value: &Value) -> ServerIdentity {
     ServerIdentity::parse(&value.to_string(), 7777).expect("an atm server's answer")
 }
@@ -125,9 +117,6 @@ fn the_dashboards_address_is_the_projects_page_or_the_overview() {
     assert_eq!(server_url(7778, None), "http://localhost:7778/");
 }
 
-/// The server's record in the state folder: none when it is missing or isn't one (not JSON, not an object, no pid
-/// and port that are numbers; `ServerRecord`'s own tests have the rest)
-/// The browser is opened by each system's own opener: never `xdg-open` on Windows, which has none (ATM-673)
 #[test]
 fn each_system_opens_the_browser_with_its_own_opener() {
     for (os, opener) in [
@@ -140,7 +129,6 @@ fn each_system_opens_the_browser_with_its_own_opener() {
     }
 }
 
-/// T-501: a server answering on the record's port is the recorded one only with its pid and this state folder's ID
 #[test]
 fn a_server_answers_for_the_record_with_its_pid_and_this_folder() {
     let dir = TestDir::new();
@@ -157,7 +145,6 @@ fn a_server_answers_for_the_record_with_its_pid_and_this_folder() {
     assert!(!answers(json!({"pid": 42})));
 }
 
-/// What a field of a server's says where atm shows it, `None` when it says nothing
 #[test]
 fn a_servers_field_is_shown_or_none() {
     assert_eq!(shown(Some(7777)), "7777");
@@ -165,8 +152,6 @@ fn a_servers_field_is_shown_or_none() {
     assert_eq!(shown(None::<u16>), "None");
 }
 
-/// ATM-673, audit C14: a process is the recorded server only if it started within half a minute of the record's time
-/// (to the second, fractions ignored); a record without a readable time names no process
 #[test]
 fn a_process_is_the_recorded_server_only_if_it_started_when_the_record_says() {
     let at = atm_common::Instant::parse("2026-05-01T08:00:00Z").unwrap();
@@ -198,7 +183,6 @@ fn a_process_is_the_recorded_server_only_if_it_started_when_the_record_says() {
     }
 }
 
-/// The servers of this state folder the record doesn't name; another folder's are none of its business
 #[test]
 fn unrecorded_servers_are_this_folders_but_the_recorded_one() {
     let dir = TestDir::new();
@@ -211,8 +195,6 @@ fn unrecorded_servers_are_this_folders_but_the_recorded_one() {
     let pids = |found: Vec<ServerIdentity>| found.iter().map(|s| s.pid).collect::<Vec<_>>();
     assert_eq!(pids(unrecorded_servers(dir.path(), &servers, Some(1))), [2]);
     assert_eq!(pids(unrecorded_servers(dir.path(), &servers, None)), [1, 2]);
-    // A state folder of its own is no older atm's successor (T-501): no older atm's servers are its to report; the
-    // successor of one reports that folder's servers only
     assert_eq!(older_atms_servers(None, &servers), Vec::new());
     let legacy = dir.path().join("legacy");
     let older = identity(&json!({"atm": true, "pid": 4, "port": 8768, "home": home_id(&legacy)}));
@@ -220,8 +202,6 @@ fn unrecorded_servers_are_this_folders_but_the_recorded_one() {
     assert_eq!(pids(older_atms_servers(Some(&legacy), &with_older)), [4]);
 }
 
-/// A server is outdated when its dashboard is older than this atm's, or the same version of another build of this
-/// install; a newer one, or another install of the same version, is left alone
 #[test]
 fn a_server_is_outdated_only_when_this_atm_has_a_newer_dashboard() {
     let (version, build) = page_tags(PAGE);
@@ -255,7 +235,6 @@ fn a_server_is_outdated_only_when_this_atm_has_a_newer_dashboard() {
     );
 }
 
-/// What a service command did, for people or as one JSON object
 #[test]
 fn a_service_report_is_its_lines_or_its_json() {
     let said = ServiceReport {
@@ -271,7 +250,6 @@ fn a_service_report_is_its_lines_or_its_json() {
     );
 }
 
-/// A `--dir` that isn't a folder is refused; a dry run says what it would do and touches no server
 #[test]
 fn a_service_command_refuses_a_bad_folder_and_a_dry_run_does_nothing() {
     let dir = TestDir::new();
@@ -283,7 +261,6 @@ fn a_service_command_refuses_a_bad_folder_and_a_dry_run_does_nothing() {
         matches!(&refused, Err(Error::Invalid(m)) if m == "--dir missing: not a directory"),
         "{refused:?}"
     );
-    // A folder that is one: the command runs there
     let mut here = args("status");
     here.dir = Some(".".into());
     service(&here, TEXT, &folder).unwrap();

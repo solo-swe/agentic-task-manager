@@ -1,15 +1,11 @@
-//! A store's working copy for one change (docs/layered-architecture.md §3.3):
-//! what atm-lib reads and changes inside a store's `change`, and what the store then writes. Until the code that
-//! still takes the whole project record has moved, the copy is the whole record.
+use std::rc::Rc;
 
-use atm_common::inbox::Inbox;
 use atm_common::{
-    BranchName, CoordinationRecord, Error, ProjectRecord, Result, Task, WorktreePath,
+    BranchName, Collection, CoordinationRecord, Error, ProjectRecord, Result, Task, WorktreePath,
 };
-use serde_json::Value;
 
 /// Where a change runs: its working copy and the branch checked out there.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkLocation {
     /// The working copy's folder, for a store that has them.
     pub worktree: Option<WorktreePath>,
@@ -18,7 +14,7 @@ pub struct WorkLocation {
 }
 
 /// One of a clone's working copies (a git worktree, for the JSON-in-git store), served as `{path, branch, main}`.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, specta::Type)]
 pub struct WorkingCopy {
     /// Its folder.
     pub path: String,
@@ -32,138 +28,39 @@ pub struct WorkingCopy {
 pub struct ChangeData {
     /// The project's record: its settings and its working tasks.
     pub record: ProjectRecord,
-    /// The coordination record the clone's working copies share, to read and change in place.
+    /// The project's local record ([`crate::LocalRecord`]), to read and change in place: the project holds it for the
+    /// change and writes it after the store; empty until then.
     pub coordination: CoordinationRecord,
     here: WorkLocation,
     size: atm_common::ByteCount,
-    load_archive: Box<dyn Fn() -> Result<Value>>,
+    load_archive: Rc<dyn Fn() -> Result<ProjectRecord>>,
     archive: Option<ProjectRecord>,
     before_archive: Option<ProjectRecord>,
-    coordination_before: CoordinationRecord,
     archive_first: bool,
     deferred: Option<Error>,
-    /// The inbox and its archive (docs/inbox-design.md, ATM-759), each read on first use
-    inbox: InboxCopy,
-    inbox_archive: InboxCopy,
-    inbox_archive_first: bool,
-}
-
-/// A change's copy of an inbox: read only if the change asks for it, and written by the store only if it changed.
-struct InboxCopy {
-    load: Box<dyn Fn() -> Result<Inbox>>,
-    inbox: Option<Inbox>,
-    before: Option<Inbox>,
-}
-
-impl InboxCopy {
-    fn new(load: Box<dyn Fn() -> Result<Inbox>>) -> Self {
-        Self {
-            load,
-            inbox: None,
-            before: None,
-        }
-    }
-
-    fn get(&mut self) -> Result<&mut Inbox> {
-        if self.inbox.is_none() {
-            let inbox = (self.load)()?;
-            self.before = Some(inbox.clone());
-            self.inbox = Some(inbox);
-        }
-        Ok(self.inbox.as_mut().expect("the inbox was read just above"))
-    }
-
-    fn changed(&self) -> Option<&Inbox> {
-        self.inbox
-            .as_ref()
-            .filter(|v| Some(*v) != self.before.as_ref())
-    }
-}
-
-/// An empty inbox, for a store that has none (the memory store, until it is given one)
-fn no_inbox() -> Box<dyn Fn() -> Result<Inbox>> {
-    Box::new(|| Ok(Inbox::empty()))
 }
 
 impl ChangeData {
-    /// The working copy of a change: the record and coordination record as read, where it runs, the task data's size,
-    /// and how to read the archive's record (only when the change asks for it).
+    /// The working copy of a change: the record as read, where it runs, the task data's size, and how to read the
+    /// archive's record (only when the change asks for it).
     #[must_use]
     pub fn new(
         record: ProjectRecord,
-        coordination: CoordinationRecord,
         here: WorkLocation,
         size: atm_common::ByteCount,
-        archive: Box<dyn Fn() -> Result<Value>>,
+        archive: Box<dyn Fn() -> Result<ProjectRecord>>,
     ) -> Self {
-        let coordination_before = coordination.clone();
         Self {
             record,
-            coordination,
+            coordination: CoordinationRecord::default(),
             here,
             size,
-            load_archive: archive,
+            load_archive: Rc::from(archive),
             archive: None,
             before_archive: None,
-            coordination_before,
             archive_first: false,
             deferred: None,
-            inbox: InboxCopy::new(no_inbox()),
-            inbox_archive: InboxCopy::new(no_inbox()),
-            inbox_archive_first: false,
         }
-    }
-
-    /// The same, reading the inbox and its archive with `inbox` and `archive` (only when the change asks for them).
-    #[must_use]
-    pub fn with_inbox(
-        mut self,
-        inbox: Box<dyn Fn() -> Result<Inbox>>,
-        archive: Box<dyn Fn() -> Result<Inbox>>,
-    ) -> Self {
-        self.inbox = InboxCopy::new(inbox);
-        self.inbox_archive = InboxCopy::new(archive);
-        self
-    }
-
-    /// The inbox, to read and change in place; read on first use.
-    ///
-    /// # Errors
-    /// When the inbox exists but can't be read.
-    pub fn inbox(&mut self) -> Result<&mut Inbox> {
-        self.inbox.get()
-    }
-
-    /// The inbox's archive, the same way.
-    ///
-    /// # Errors
-    /// When it exists but can't be read.
-    pub fn inbox_archive(&mut self) -> Result<&mut Inbox> {
-        self.inbox_archive.get()
-    }
-
-    /// This change moves items into the inbox's archive: it is written first, so a crash between the two writes
-    /// leaves an item in both, never in neither (as the tasks' archive, DM-5.2).
-    pub fn moving_into_inbox_archive(&mut self) {
-        self.inbox_archive_first = true;
-    }
-
-    /// Whether the inbox's archive goes first.
-    #[must_use]
-    pub fn inbox_archive_first(&self) -> bool {
-        self.inbox_archive_first
-    }
-
-    /// The inbox, when it was asked for and changed: the store writes it then, and only then.
-    #[must_use]
-    pub fn changed_inbox(&self) -> Option<&Inbox> {
-        self.inbox.changed()
-    }
-
-    /// The inbox's archive, the same way.
-    #[must_use]
-    pub fn changed_inbox_archive(&self) -> Option<&Inbox> {
-        self.inbox_archive.changed()
     }
 
     /// The working tasks, to read and change in place.
@@ -186,17 +83,12 @@ impl ChangeData {
     /// The archive (its settings and the archived tasks), to read and change in place; read on first use.
     ///
     /// # Errors
-    /// When the archive exists but can't be read.
+    /// When the archive exists but can't be read, or isn't an archive: the store's loader says which.
     pub fn archive(&mut self) -> Result<&mut ProjectRecord> {
         let archive = if let Some(archive) = self.archive.take() {
             archive
         } else {
-            let archive: ProjectRecord =
-                serde_json::from_value((self.load_archive)()?).map_err(|_| {
-                    Error::failed(
-                        "the archive is not valid (expected an object with a 'tasks' list)",
-                    )
-                })?;
+            let archive = (self.load_archive)()?;
             self.before_archive = Some(archive.clone());
             archive
         };
@@ -223,12 +115,6 @@ impl ChangeData {
             .filter(|a| Some(*a) != self.before_archive.as_ref())
     }
 
-    /// Whether the coordination record changed (keys in another order are no change).
-    #[must_use]
-    pub fn coordination_changed(&self) -> bool {
-        self.coordination != self.coordination_before
-    }
-
     /// Report `error` once the change is written (a lease that expired is written as expired, then reported).
     pub fn defer(&mut self, error: Error) {
         self.deferred = Some(error);
@@ -239,6 +125,144 @@ impl ChangeData {
     pub fn take_deferred(&mut self) -> Option<Error> {
         self.deferred.take()
     }
+
+    /// The part of this change's data that holds `collection`'s tasks (ADR-020), for a [`crate::StoreView`]'s change
+    /// to run on: its record as [`collection_record`] gives it, its archive read through this one's, filtered the
+    /// same way, and the local record moved over. [`ChangeData::absorb`] puts it back.
+    #[must_use]
+    pub fn part(&mut self, collection: Collection) -> ChangeData {
+        let load = Rc::clone(&self.load_archive);
+        let mut part = ChangeData::new(
+            collection_record(&self.record, collection),
+            self.here.clone(),
+            self.size,
+            Box::new(move || {
+                let archive = load()?;
+                let tasks = archive
+                    .tasks()
+                    .iter()
+                    .filter(|task| task.collection() == collection)
+                    .cloned()
+                    .collect();
+                Ok(archive.with_tasks(tasks))
+            }),
+        );
+        part.coordination = std::mem::take(&mut self.coordination);
+        part
+    }
+
+    /// `part` (from [`ChangeData::part`] on `collection`) back in this change's data: its tasks in place of the
+    /// collection's, each new one of the collection, and the other collections' as they were; its archived tasks in
+    /// place of the collection's, when it changed them; its local record and the error it deferred. Settings change
+    /// only in a view of the tasks: another collection has none of its own.
+    ///
+    /// # Errors
+    /// `Refused` when `part` moved a task into another collection, or a view of another collection than the tasks
+    /// changed the settings; the archive can't be read.
+    pub fn absorb(&mut self, mut part: ChangeData, collection: Collection) -> Result<()> {
+        self.coordination = std::mem::take(&mut part.coordination);
+        if let Some(error) = part.take_deferred() {
+            self.defer(error);
+        }
+        if collection != Collection::Tasks
+            && settings_of(&collection_record(&self.record, collection))
+                != settings_of(&part.record)
+        {
+            return Err(Error::Refused(format!(
+                "the {} collection has no settings of its own: change them on the tasks",
+                collection.name()
+            )));
+        }
+        let own = of_collection(std::mem::take(part.record.tasks_mut()), collection)?;
+        let others = self
+            .record
+            .tasks()
+            .iter()
+            .filter(|task| task.collection() != collection)
+            .cloned();
+        let tasks = if collection == Collection::Tasks {
+            own.into_iter().chain(others).collect()
+        } else {
+            others.chain(own).collect()
+        };
+        self.record = if collection == Collection::Tasks {
+            part.record.with_tasks(tasks)
+        } else {
+            let mut record = self.record.with_tasks(tasks);
+            if let Some(next) = part.record.next_id()
+                && record.next_id() != Some(next)
+            {
+                record.set_next_id(next);
+            }
+            record
+        };
+        if let Some(changed) = part.changed_archive().cloned() {
+            let first = part.archive_first();
+            let archive = self.archive()?;
+            let own = of_collection(changed.tasks().to_vec(), collection)?;
+            let kept: Vec<Task> = archive
+                .tasks()
+                .iter()
+                .filter(|task| task.collection() != collection)
+                .cloned()
+                .collect();
+            let tasks = kept.into_iter().chain(own).collect();
+            *archive = if collection == Collection::Tasks {
+                changed.with_tasks(tasks)
+            } else {
+                archive.with_tasks(tasks)
+            };
+            if first {
+                self.moving_into_archive();
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `record` as a view of `collection` reads it (ADR-020): the collection's tasks in the record as stored. Another
+/// collection than the tasks has the record's settings saying it, and numbers its own (no `meta.next_number`).
+#[must_use]
+pub fn collection_record(record: &ProjectRecord, collection: Collection) -> ProjectRecord {
+    let tasks = record
+        .tasks()
+        .iter()
+        .filter(|task| task.collection() == collection)
+        .cloned()
+        .collect();
+    let mut part = record.with_tasks(tasks);
+    if collection != Collection::Tasks {
+        part.set_info(record.info().clone().of_collection(collection));
+        part.clear_next_number();
+    }
+    part
+}
+
+fn settings_of(record: &ProjectRecord) -> atm_common::Project {
+    let mut settings = ProjectRecord::of(record.info().clone(), Vec::new());
+    settings.clear_next_number();
+    settings.clear_archived_count();
+    settings.clear_next_id();
+    settings.info().clone()
+}
+
+fn of_collection(mut tasks: Vec<Task>, collection: Collection) -> Result<Vec<Task>> {
+    for task in &mut tasks {
+        if task.collection() != collection && task.collection() != Collection::Tasks {
+            return Err(moved(collection));
+        }
+        if task.collection() == Collection::Tasks && collection != Collection::Tasks {
+            task.set_collection(collection);
+        }
+    }
+    Ok(tasks)
+}
+
+pub(crate) fn moved(collection: Collection) -> Error {
+    Error::Refused(format!(
+        "a task stays in its collection: the change moved one out of {}",
+        collection.name()
+    ))
 }
 
 #[cfg(test)]
@@ -249,29 +273,13 @@ mod tests {
     fn working() -> ChangeData {
         ChangeData::new(
             serde_json::from_value(json!({"meta": {}, "tasks": [{"id": "T-1"}]})).unwrap(),
-            CoordinationRecord::default(),
             WorkLocation {
                 worktree: None,
                 branch: None,
             },
             atm_common::ByteCount::new(10),
-            Box::new(|| Ok(json!({"meta": {}, "tasks": []}))),
+            Box::new(|| Ok(ProjectRecord::new())),
         )
-    }
-
-    #[test]
-    fn what_changed_in_the_coordination_is_known() {
-        let mut w = working();
-        assert!(!w.coordination_changed());
-        w.coordination.set_hint("archive", "2026-05-01");
-        assert!(w.coordination_changed());
-        w.coordination = CoordinationRecord::default();
-        assert!(!w.coordination_changed(), "changed back");
-        w.coordination.set_claim(
-            &atm_common::TaskId::parse("T-1").unwrap(),
-            &atm_common::Claim::default(),
-        );
-        assert!(w.coordination_changed());
     }
 
     #[test]
@@ -286,51 +294,9 @@ mod tests {
             .push(serde_json::from_value::<Task>(json!({"id": "T-0"})).unwrap());
         w.moving_into_archive();
         assert!(w.changed_archive().is_some() && w.archive_first());
-        // An archive that isn't task data, or can't be read, is refused
         let mut refused = working();
-        refused.load_archive = Box::new(|| Ok(json!([1])));
-        assert!(
-            refused
-                .archive()
-                .unwrap_err()
-                .to_string()
-                .contains("the archive is not valid")
-        );
-        refused.load_archive = Box::new(|| Err(Error::failed("unreadable")));
+        refused.load_archive = Rc::new(|| Err(Error::failed("unreadable")));
         assert_eq!(refused.archive().unwrap_err(), Error::failed("unreadable"));
-    }
-
-    #[test]
-    fn the_inbox_and_its_archive_are_read_only_when_asked_and_written_only_when_changed() {
-        let reads = std::rc::Rc::new(std::cell::Cell::new(0));
-        let counted = std::rc::Rc::clone(&reads);
-        let mut w = working().with_inbox(
-            Box::new(move || {
-                counted.set(counted.get() + 1);
-                Inbox::read(
-                    json!({"version": 1, "next": 2, "items": [{"id": "IN-1", "state": "created"}]}),
-                )
-            }),
-            Box::new(|| Err(Error::failed("unreadable"))),
-        );
-        assert!(w.changed_inbox().is_none() && w.changed_inbox_archive().is_none());
-        assert_eq!(reads.get(), 0, "nothing read until asked");
-        w.inbox().unwrap();
-        w.inbox().unwrap();
-        assert_eq!(reads.get(), 1, "read once");
-        assert!(w.changed_inbox().is_none(), "read, not changed");
-        w.inbox().unwrap().set_next_number(3);
-        assert_eq!(w.changed_inbox().unwrap().next_number(), 3);
-        assert!(
-            w.inbox_archive().is_err(),
-            "an archive that can't be read is an error"
-        );
-        assert!(!w.inbox_archive_first());
-        w.moving_into_inbox_archive();
-        assert!(w.inbox_archive_first());
-        // Without one given, an empty inbox
-        let mut plain = working();
-        assert_eq!(plain.inbox().unwrap(), &Inbox::empty());
     }
 
     #[test]

@@ -1,27 +1,16 @@
-//! The machines the app reaches remote projects on (docs/remote-projects-design.md §2.1; `machines.json` in the state
-//! folder, beside the workspaces): what the user typed to reach each one, never a credential or a host key (those stay
-//! with `ssh` and corridor's known-hosts file).
-//!
-//! A machine's `host`, `user` and `port` reach `ssh` as separate arguments, so each is checked where it comes in (the
-//! user's entry, the stored file) and held as its type after: none can be read as one of `ssh`'s options or hold a
-//! space, a quote or a control character.
-
 use std::fmt;
 use std::num::NonZeroU16;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::json_record::{Layout, json_record, lenient, lenient_elements};
+use crate::json_record::{lenient, lenient_elements};
 use crate::workspace_ids::text_id;
-use crate::{Error, Instant, Result};
-
-/// The file format's version.
-const VERSION: u64 = 1;
+use crate::{ConfigEntry, ConfigValues, Error, Instant, Result};
 
 /// A machine's ID in atm: letters, digits and `-`, 1 to 32 of them, not starting with `-`. It appears in addresses
 /// (`/projects/<id>@<machine>/…`) and in the workspaces' entries, and is never reused while the machine is listed.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-#[cfg_attr(feature = "specta", derive(specta::Type), specta(transparent))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, specta::Type)]
+#[specta(transparent)]
 pub struct MachineId(String);
 
 impl MachineId {
@@ -71,7 +60,6 @@ impl MachineId {
                 }
             })
             .collect();
-        // One `-` for each run (an IPv6 address's `::`)
         base = base
             .split('-')
             .filter(|part| !part.is_empty())
@@ -101,7 +89,8 @@ impl MachineId {
 /// The host `ssh` reaches a machine at: a host name, an alias of `~/.ssh/config`, a tailnet's name or an address (IPv4,
 /// or IPv6 without brackets). Letters, digits, `.`, `-`, `_` and `:`, 1 to 253 of them, not starting with `-`, so
 /// `ssh` never reads it as an option.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, specta::Type)]
+#[specta(transparent)]
 pub struct MachineHost(String);
 
 impl MachineHost {
@@ -131,7 +120,8 @@ impl MachineHost {
 }
 
 /// The user `ssh` logs in to a machine as: letters, digits, `.`, `_` and `-`, 1 to 32 of them, not starting with `-`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, specta::Type)]
+#[specta(transparent)]
 pub struct MachineUser(String);
 
 impl MachineUser {
@@ -164,7 +154,7 @@ text_id!(MachineHost);
 text_id!(MachineUser);
 
 /// How a machine is reached.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum MachineRoute {
     /// The system's `ssh`, corridor's only route today; a tailnet's machine is reached by its name like any host.
@@ -173,7 +163,7 @@ pub enum MachineRoute {
 
 /// The operating system a machine runs, as its connection last said (corridor's host information, ATM-1092): its
 /// header's icon in the sidebar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum MachineOs {
     Linux,
@@ -207,10 +197,9 @@ pub fn check_machine_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-/// One machine of `machines.json`. Read only with an `id` and a `host` that are one; the rest read as missing when
-/// they aren't what they should be, and are written back as the file had them.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
+/// One machine of `machines.conf`. Read only with an `id` and a `host` that are one; the rest read as missing when
+/// they aren't what they should be, and are written back as the file had them. Served with what it reads.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct Machine {
     id: MachineId,
     #[serde(
@@ -218,49 +207,150 @@ pub struct Machine {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     name: Option<String>,
     host: MachineHost,
-    /// None: `ssh`'s own default and `~/.ssh/config` apply.
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = MachineUser)]
     user: Option<MachineUser>,
-    /// None: `ssh`'s own default and `~/.ssh/config` apply.
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = u16)]
     port: Option<NonZeroU16>,
-    /// None when the file names no route this atm knows (a newer atm's): this atm can't reach it.
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = MachineRoute)]
     route: Option<MachineRoute>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     added_at: Option<Instant>,
-    /// None until its connection said, or when it runs a system this atm doesn't name.
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = MachineOs)]
     os: Option<MachineOs>,
     #[serde(skip)]
-    layout: Layout,
+    #[specta(skip)]
+    unread: ConfigValues,
 }
 
-json_record!(Machine, Serialize);
+const NAME: &str = "name";
+const HOST: &str = "host";
+const USER: &str = "user";
+const PORT: &str = "port";
+const ROUTE: &str = "route";
+const ADDED_AT: &str = "added_at";
+const OS: &str = "os";
+const MACHINES: &str = "machines";
+
+impl MachineRoute {
+    /// Its name in a file.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ssh => "ssh",
+        }
+    }
+
+    /// The route `name` names: none for one this atm doesn't know.
+    #[must_use]
+    pub fn of_name(name: &str) -> Option<Self> {
+        (name == "ssh").then_some(Self::Ssh)
+    }
+}
+
+impl MachineOs {
+    /// Its name in a file: as Rust names it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Linux => "linux",
+            Self::Macos => "macos",
+            Self::Windows => "windows",
+        }
+    }
+}
 
 impl Machine {
+    /// The machine the list entry `entry` is (its value the machine's ID): none without an ID and a host that are one.
+    #[must_use]
+    pub fn from_config(entry: &ConfigEntry) -> Option<Self> {
+        let keys = &entry.keys;
+        let id = MachineId::parse(entry.value.as_deref()?).ok()?;
+        let host = MachineHost::parse(keys.get(HOST)?).ok()?;
+        let user = keys.get(USER).and_then(|v| MachineUser::parse(v).ok());
+        let port = keys.get(PORT).and_then(|v| v.parse::<NonZeroU16>().ok());
+        let route = keys.get(ROUTE).and_then(MachineRoute::of_name);
+        let added_at = keys.get(ADDED_AT).and_then(Instant::parse);
+        let os = keys.get(OS).and_then(MachineOs::of_rust);
+        let mut unread = ConfigValues::default();
+        for key in keys.keys() {
+            let read = match key {
+                NAME | HOST => true,
+                USER => user.is_some(),
+                PORT => port.is_some(),
+                ROUTE => route.is_some(),
+                ADDED_AT => added_at.is_some(),
+                OS => os.is_some(),
+                _ => false,
+            };
+            if !read && let Some(value) = keys.get(key) {
+                let _ = unread.set(key, value);
+            }
+        }
+        Some(Self {
+            id,
+            name: keys.get(NAME).map(String::from),
+            host,
+            user,
+            port,
+            route,
+            added_at,
+            os,
+            unread,
+        })
+    }
+
+    /// Its entry in the machines' list.
+    #[must_use]
+    pub fn to_config(&self) -> ConfigEntry {
+        let mut keys = self.unread.clone();
+        let fields = [
+            (NAME, self.name.clone()),
+            (HOST, Some(self.host.to_string())),
+            (USER, self.user.as_ref().map(ToString::to_string)),
+            (PORT, self.port.map(|p| p.to_string())),
+            (ROUTE, self.route.map(|r| r.name().to_string())),
+            (ADDED_AT, self.added_at.map(|at| at.to_string())),
+            (OS, self.os.map(|os| os.name().to_string())),
+        ];
+        for (key, value) in fields {
+            if let Some(value) = value {
+                let _ = keys.set(key, &value);
+            }
+        }
+        ConfigEntry {
+            value: Some(self.id.to_string()),
+            keys,
+        }
+    }
+
     /// The machine `id`, called `name`, reached over `ssh` at `host` (as `user`, on `port`, when given), added `at`.
     #[must_use]
     pub fn new(
@@ -280,7 +370,7 @@ impl Machine {
             route: Some(MachineRoute::Ssh),
             added_at: Some(at),
             os: None,
-            layout: Layout::default(),
+            unread: ConfigValues::default(),
         }
     }
 
@@ -338,41 +428,68 @@ impl Machine {
     }
 }
 
-/// `machines.json`: the machines, in the order they were added. Read leniently: a machine without an `id` or a `host`
-/// that is one is left out, and kept in the file as it was until the list changes.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
+/// `machines.conf` (config): the machines, in the order they were added, `machines.N = <id>` with its keys under it.
+/// A machine without an ID or a host that is one is left out, and goes when the list is written; the file's other
+/// keys are kept.
+///
+/// ```text
+/// machines.0 = build-box
+/// machines.0.host = build-box.lan
+/// machines.0.name = Build box
+/// machines.0.route = ssh
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct MachinesRecord {
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
-    version: Option<u64>,
     #[serde(default, deserialize_with = "lenient_elements")]
     machines: Vec<Machine>,
     #[serde(skip)]
-    layout: Layout,
-}
-
-json_record!(MachinesRecord, Serialize);
-
-impl Default for MachinesRecord {
-    fn default() -> Self {
-        Self {
-            version: Some(VERSION),
-            machines: Vec::new(),
-            layout: Layout::default(),
-        }
-    }
+    unread: ConfigValues,
 }
 
 impl MachinesRecord {
-    /// The record `text` holds: none listed when there is no text, or it isn't one (read as missing, replaced by the
-    /// next change).
+    /// The record the config text `text` holds: none listed when there is no text, or it isn't config (read as
+    /// missing, replaced by the next change).
     #[must_use]
     pub fn of_text(text: &str) -> Self {
-        serde_json::from_str(text).unwrap_or_default()
+        Self::from_config(&ConfigValues::parse(text).unwrap_or_default())
+    }
+
+    /// The record the config `values` hold.
+    #[must_use]
+    pub fn from_config(values: &ConfigValues) -> Self {
+        let mut unread = values.clone();
+        unread.clear(MACHINES);
+        Self {
+            machines: values
+                .list(MACHINES)
+                .iter()
+                .filter_map(Machine::from_config)
+                .collect(),
+            unread,
+        }
+    }
+
+    /// What `machines.json`'s text, an earlier atm's, holds as config, to move it: none when it isn't such an object.
+    #[must_use]
+    pub fn config_of_json(text: &str) -> Option<ConfigValues> {
+        serde_json::from_str::<Self>(text)
+            .ok()
+            .map(|record| record.to_config())
+    }
+
+    /// Its config, as its file holds it.
+    #[must_use]
+    pub fn to_config(&self) -> ConfigValues {
+        let mut values = self.unread.clone();
+        let entries: Vec<ConfigEntry> = self.machines.iter().map(Machine::to_config).collect();
+        let _ = values.set_list(MACHINES, &entries);
+        values
+    }
+
+    /// Its text, as its file holds it.
+    #[must_use]
+    pub fn to_text(&self) -> String {
+        self.to_config().to_text()
     }
 
     /// The machines, in the order they were added.

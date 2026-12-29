@@ -6,9 +6,6 @@ import type { BoardCard } from '../../src/lib/load';
 import SummaryChips from '../../src/lib/overview/SummaryChips.svelte';
 import { tagColor } from '../../src/lib/theme';
 
-// A summary's card's chips (the Omniboard's, All Projects' Task List's; ATM-905): the user's choice of chips, on what a
-// summary carries (its kind, priority and labels by their IDs; no components)
-
 const CARD: BoardCard = {
   id: 'T-1',
   name: 'Draw',
@@ -18,7 +15,6 @@ const CARD: BoardCard = {
   labels: ['ux', 'later', 'spike'],
 };
 
-/** The chips `shown`, in that order, each as `look` */
 function show(shown: CardChipName[], look: ChipLook = 'text', card: BoardCard = CARD, compact = false) {
   customization.value = {
     ...defaultCustomization(),
@@ -56,9 +52,7 @@ describe('SummaryChips', () => {
     expect(container.querySelector<HTMLElement>('[data-label="ux"]')!.style.background).toBe(tagColor('ux'));
   });
 
-  it('what the card hasn’t, no chip: no kind, no priority, no labels', () => {
-    expect(show(['kind', 'priority', 'labels'], 'text', { ...CARD, type: null, priority: null, labels: [] })).toEqual(
-      [],
-    );
+  it('what the card hasn’t, no chip: no kind, no labels', () => {
+    expect(show(['kind', 'labels'], 'text', { ...CARD, type: null, labels: [] })).toEqual([]);
   });
 });

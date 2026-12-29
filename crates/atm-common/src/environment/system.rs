@@ -1,6 +1,3 @@
-//! The process's environment: the adapter a real runtime is built on (ATM-987: unit tests run on a
-//! [`super::FakeEnvironment`]). Its integration tests are `crates/atm-common/tests/system_parts.rs`.
-
 use std::path::PathBuf;
 
 use super::Environment;

@@ -1,15 +1,10 @@
-//! How far along the tasks are: overall, by status, by type and by sprint. Archived tasks count as what they are (an
-//! archived skipped task is skipped, not done: the dashboard's old count took every archived task for done).
-
 use std::collections::BTreeMap;
 
 use atm_common::{Kind, Sprint, SprintId, StatusId, TypeId, Vocabulary};
 use serde::Serialize;
-use serde_json::json;
 
 use super::Item;
 
-/// The status split's order: by kind, finished first; statuses without a kind last.
 const KIND_ORDER: [Kind; 6] = [
     Kind::Done,
     Kind::Active,
@@ -20,7 +15,7 @@ const KIND_ORDER: [Kind; 6] = [
 ];
 
 /// A group of tasks' completion.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, specta::Type)]
 pub struct Share {
     /// The group: `all`, a type, a sprint's ID; none for the backlog.
     pub key: Option<String>,
@@ -34,7 +29,7 @@ pub struct Share {
 }
 
 /// How many tasks have a status.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct StatusCount {
     pub status: String,
     pub count: usize,
@@ -42,7 +37,7 @@ pub struct StatusCount {
 
 /// How far along the tasks are: overall, by status (by kind, finished first; statuses without a kind last), by type,
 /// and by sprint (the sprints in the project's order, then the backlog, each only with tasks).
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, specta::Type)]
 pub struct Progress {
     pub overall: Share,
     /// How many are archived.
@@ -52,7 +47,6 @@ pub struct Progress {
     pub by_sprint: Vec<Share>,
 }
 
-/// A group's completion, as atm counts it: done of all but the skipped; a group of only skipped tasks is finished.
 fn share(key: Option<&str>, label: &str, items: &[&Item]) -> Share {
     let done = items.iter().filter(|i| i.kind == Some(Kind::Done)).count();
     let skipped = items
@@ -60,7 +54,7 @@ fn share(key: Option<&str>, label: &str, items: &[&Item]) -> Share {
         .filter(|i| i.kind == Some(Kind::Skipped))
         .count();
     let total = items.len() - skipped;
-    #[allow(clippy::cast_precision_loss)] // reason: counts of tasks
+    #[allow(clippy::cast_precision_loss, reason = "counts of tasks")]
     let ratio = if total > 0 {
         done as f64 / total as f64
     } else if skipped > 0 {
@@ -89,8 +83,9 @@ pub(super) fn progress(items: &[&Item], vocab: &Vocabulary) -> Progress {
         by_type.entry(kind.to_string()).or_default().push(item);
     }
     let rank = |status: &str| {
-        vocab
-            .kind_of(Some(&json!(status)))
+        StatusId::parse(status)
+            .ok()
+            .and_then(|status| vocab.kind_of_status(&status))
             .and_then(|k| KIND_ORDER.iter().position(|o| *o == k))
             .unwrap_or(KIND_ORDER.len())
     };

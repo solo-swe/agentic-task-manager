@@ -1,7 +1,3 @@
-//! What every [`WorkspaceStore`] promises, each case run on both backends (the files in a test's own state folder,
-//! and memory), so they can't drift apart; and the rules they share. The file backend's own cases (its layout, a
-//! damaged file, the legacy file, its lock) are `files::tests`.
-
 use atm_common::{Error, Order, ProjectEntry, ProjectId, WorkspaceId, WorkspaceRecord};
 use serde_json::json;
 
@@ -53,7 +49,6 @@ fn look(name: Option<&str>, icon: Option<&str>, color: Option<&str>) -> LookEdit
     }
 }
 
-/// Each case, on a store in a test's own state folder and on one in memory.
 macro_rules! on_both {
     ($($case:ident),* $(,)?) => {
         mod files {
@@ -82,8 +77,6 @@ on_both!(
     remote_projects_are_read_by_machine_in_the_files_order,
 );
 
-/// ATM-1043: a workspace's remote projects are read without a change, a group per machine as kept; none for one with
-/// none or a workspace that isn't there
 fn remote_projects_are_read_by_machine_in_the_files_order(store: &dyn WorkspaceStore) {
     let at = atm_common::Instant::parse("2026-12-10T00:00:00Z").unwrap();
     let machine = |id: &str| atm_common::MachineId::parse(id).unwrap();
@@ -151,7 +144,6 @@ fn a_workspace_is_deleted_unless_it_is_default_or_not_there(store: &dyn Workspac
         Err(Error::Refused(_))
     ));
     assert_eq!(store.workspaces(Order::Display), ids(&["default"]));
-    // Made again, it is empty: what it listed went with it
     store.create(&w("work")).unwrap();
     assert_eq!(listed(store, "work", Order::Display), Vec::<String>::new());
 }
@@ -312,7 +304,6 @@ fn a_change_to_a_workspace_that_isnt_there_is_refused(store: &dyn WorkspaceStore
     assert!(matches!(refused, Err(Error::NotFound(_))));
     assert!(!called, "the change isn't asked");
     assert!(!store.exists(&w("nope")), "nor made");
-    // Nor is one opened: nothing is kept of it
     assert!(matches!(
         store.accessed(&w("nope"), Some(&p("a"))),
         Err(Error::NotFound(_))
@@ -341,7 +332,6 @@ fn what_was_accessed_comes_first_and_follows_its_workspace(store: &dyn Workspace
     );
     assert_eq!(listed(store, "work", Order::LastAccessed), ["b", "c", "a"]);
     assert_eq!(listed(store, "work", Order::Display), ["a", "b", "c"]);
-    // A project opened that the workspace no longer lists is left out
     store.accessed(&w("work"), Some(&p("gone"))).unwrap();
     assert_eq!(listed(store, "work", Order::LastAccessed), ["b", "c", "a"]);
     store.rename(&w("work"), &w("job")).unwrap();
@@ -368,7 +358,6 @@ fn the_revision_changes_with_the_record_and_only_then(store: &dyn WorkspaceStore
     store.create(&w("work")).unwrap();
     let made = store.revision(&w("work"));
     assert!(made.is_some());
-    // A file's time can be as coarse as the file system's: a change of size is certain
     add(store, "work", "a-project-with-a-long-id");
     let added = store.revision(&w("work"));
     assert_ne!(added, made);
@@ -504,8 +493,6 @@ fn a_memory_store_can_start_with_a_workspace_listing_projects() {
     );
 }
 
-/// A store in files subscribes by watching its workspaces' folder, and stops when dropped; what it is told is the
-/// integration tests' (`files/integration_tests.rs`), on a real watcher's timing
 #[test]
 fn a_store_in_files_watches_its_workspaces_folder() {
     let dir = TestDir::new();

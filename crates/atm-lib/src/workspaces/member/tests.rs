@@ -1,6 +1,4 @@
-//! One of a workspace's projects: found by its ID with its data there, and its reads.
-
-use atm_common::{Error, ObjectId, Revision};
+use atm_common::{Collection, Error, ObjectId, Revision};
 use serde_json::json;
 
 use super::super::test_support::{a_project_with, in_folder, project_named, workspace_named};
@@ -10,7 +8,6 @@ use crate::query::Filters;
 use crate::runtime::MemoryRuntime;
 use atm_common::test_dir::TestDir;
 
-/// A workspace listing `app`, its tasks T-1 and T-2; and the member
 fn member(home: &TestDir) -> Member {
     let folder = a_project_with(
         home.path(),
@@ -35,7 +32,6 @@ fn a_member_is_found_by_its_id_with_its_data_there() {
         workspace.member(&project_named("nope")).err(),
         Some(Error::NotFound("unknown project".into()))
     );
-    // Its task data gone: not found
     std::fs::remove_file(
         found
             .entry
@@ -54,8 +50,10 @@ fn a_member_is_found_by_its_id_with_its_data_there() {
 fn a_members_tasks_and_stats_are_read_as_shown_and_refused_when_too_large() {
     let home = TestDir::new();
     let found = member(&home);
-    let tasks = found.tasks(&Filters::default()).unwrap();
+    let tasks = found.tasks(Collection::Tasks, &Filters::default()).unwrap();
     assert_eq!(tasks.tasks.len(), 2);
+    let inbox = found.tasks(Collection::Inbox, &Filters::default()).unwrap();
+    assert!(inbox.tasks.is_empty());
     assert!(found.stats(&crate::stats::StatsQuery::default()).is_ok());
     assert!(found.claims().is_empty() && found.logo().is_none());
     assert!(
@@ -68,7 +66,12 @@ fn a_members_tasks_and_stats_are_read_as_shown_and_refused_when_too_large() {
         runtime: found.runtime.clone(),
     };
     let too_large = Error::TooLarge("larger than 100 MB".into());
-    assert_eq!(large.tasks(&Filters::default()).unwrap_err(), too_large);
+    assert_eq!(
+        large
+            .tasks(Collection::Tasks, &Filters::default())
+            .unwrap_err(),
+        too_large
+    );
     assert_eq!(
         large
             .stats(&crate::stats::StatsQuery::default())
@@ -77,7 +80,6 @@ fn a_members_tasks_and_stats_are_read_as_shown_and_refused_when_too_large() {
     );
 }
 
-/// `app`, in memory, with this version control (none: a project outside one), listed in `default`
 fn in_memory(vcs: Option<atm_vcs::MockVersionControl>) -> Member {
     let store = atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap();
     let mut atm = MemoryRuntime::default().listing("default", "app", store);
@@ -87,7 +89,6 @@ fn in_memory(vcs: Option<atm_vcs::MockVersionControl>) -> Member {
     atm.member("app")
 }
 
-/// A document's version and the head are its version control's: outside one, neither
 #[test]
 fn a_documents_version_and_the_head_are_its_version_controls() {
     let outside = in_memory(None);
@@ -102,7 +103,37 @@ fn a_documents_version_and_the_head_are_its_version_controls() {
     assert_eq!(in_memory(Some(vcs)).head(), Some(head));
 }
 
-/// A store whose working tasks are `size` bytes, or that has none
+#[test]
+fn the_copies_version_holds_the_claims_only_with_a_linked_copy() {
+    let copy = |path: &str, main: bool| {
+        super::CopyStamp(
+            crate::worktrees::WorkingCopy {
+                path: path.into(),
+                branch: None,
+                main,
+            },
+            Some(Revision::counted(1)),
+        )
+    };
+    let claims = Revision::counted(7);
+    let with = |copies: Vec<super::CopyStamp>| Member {
+        stamp: StoreStamp {
+            copies,
+            claims: Some(claims.clone()),
+            ..StoreStamp::default()
+        },
+        ..in_memory(None)
+    };
+    let main = vec![copy("/main", true)];
+    assert_eq!(with(vec![]).copies_version(), (&[][..], None));
+    assert_eq!(with(main.clone()).copies_version(), (&main[..], None));
+    let linked = vec![copy("/main", true), copy("/wt", false)];
+    assert_eq!(
+        with(linked.clone()).copies_version(),
+        (&linked[..], Some(&claims))
+    );
+}
+
 fn with_tasks(size: Option<atm_common::ByteCount>) -> StoreStamp {
     StoreStamp {
         tasks: size.map(|_| Revision::counted(1)),
@@ -121,7 +152,6 @@ fn task_data_is_too_large_to_show_only_past_the_limit() {
     ] {
         assert_eq!(too_large(&with_tasks(size)), expected, "{size:?}");
     }
-    // A size without task data is none to read
     let without = StoreStamp {
         size: MAX_SERVED_BYTES.next(),
         ..with_tasks(None)

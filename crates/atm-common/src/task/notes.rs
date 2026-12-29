@@ -1,22 +1,18 @@
-//! A task's notes (DM-4): what a person or an agent says about it as its status changes, or at any time. Each is
-//! `{at, kind, text[, by]}`, appended to `notes` in the order the task file has always had them. What is said is at
-//! most [`MAX_NOTE`] characters ([`NoteText`]), as is each question a block asks ([`Question`]) and each answer to one
-//! ([`Answer`]); a block's answers are recorded together in one note, however long.
-
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
 use super::Task;
 use crate::error::{Error, Result};
-use crate::json_record::{Layout, json_record, lenient};
+use crate::json_record::lenient;
 use crate::{Actor, Instant};
 
-/// The longest note: anything longer belongs in a file in the repository.
-pub const MAX_NOTE: usize = 500;
+/// The longest note, as a description or a comment may be (docs/inbox-as-tasks-design.md §4.1: it was 500, which cut
+/// handoffs short): anything longer belongs in a file in the repository.
+pub const MAX_NOTE: usize = 20_000;
 
 /// What a note says of the task, as the task file's schema lists them (`notes[].kind`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum NoteKind {
     /// What is done and what is left, for whoever takes the task next.
@@ -50,10 +46,6 @@ impl NoteKind {
     }
 }
 
-/// `text`, when it is at most [`MAX_NOTE`] characters.
-///
-/// # Errors
-/// A longer one (exit code 2), with how many characters it has.
 fn within_a_note(text: String) -> Result<String> {
     let n = text.chars().count();
     if n > MAX_NOTE {
@@ -64,8 +56,6 @@ fn within_a_note(text: String) -> Result<String> {
     Ok(text)
 }
 
-/// A text of at most [`MAX_NOTE`] characters, checked where it comes in: what a note says, a block's question, an
-/// answer to one. Written as its text.
 macro_rules! note_sized_text {
     ($text:ident) => {
         impl $text {
@@ -122,66 +112,130 @@ macro_rules! note_sized_text {
 }
 
 /// What a new note says: at most [`MAX_NOTE`] characters.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, specta::Type)]
+#[specta(transparent)]
 pub struct NoteText(String);
 
 /// A question a blocked task asks: at most [`MAX_NOTE`] characters.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, specta::Type)]
+#[specta(transparent)]
 pub struct Question(String);
 
 /// An answer to a blocked task's question: at most [`MAX_NOTE`] characters.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, specta::Type)]
+#[specta(transparent)]
 pub struct Answer(String);
 
 note_sized_text!(NoteText);
 note_sized_text!(Question);
 note_sized_text!(Answer);
 
+/// A note's identity on its task: a UUID v7 made of when it was written and a digest of what it says, by whom and of
+/// which kind. The same note written again has the same identity, so a write repeated finds it there.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[serde(transparent)]
+#[specta(transparent)]
+pub struct NoteId(String);
+
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+fn fnv1a(seed: u64, parts: &[&str]) -> u64 {
+    parts.iter().fold(seed, |hash, part| {
+        part.bytes()
+            .chain(std::iter::once(0))
+            .fold(hash, |h, byte| {
+                (h ^ u64::from(byte)).wrapping_mul(FNV_PRIME)
+            })
+    })
+}
+
+impl NoteId {
+    /// The identity of the note of `kind` saying `text`, by `by` when someone is named, written at `at`.
+    #[must_use]
+    pub fn of(kind: NoteKind, text: &str, by: Option<&str>, at: Instant) -> Self {
+        let parts = [kind.as_str(), text, by.unwrap_or_default()];
+        let mut digest = [0u8; 10];
+        digest[..8].copy_from_slice(&fnv1a(FNV_OFFSET, &parts).to_be_bytes());
+        digest[8..].copy_from_slice(&fnv1a(!FNV_OFFSET, &parts).to_be_bytes()[..2]);
+        let millis = u64::try_from(at.unix_millis()).unwrap_or_default();
+        Self(
+            uuid::Builder::from_unix_timestamp_millis(millis, &digest)
+                .into_uuid()
+                .to_string(),
+        )
+    }
+
+    /// Its text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for NoteId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 /// A note as the task file has it, each field read leniently: a note written elsewhere may lack any of them, or say
-/// more than [`MAX_NOTE`] characters (a block's answers do).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
+/// more than [`MAX_NOTE`] characters (a block's answers do). A note from before notes had IDs has none.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct Note {
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    at: Option<Instant>,
-    /// None for a kind this atm doesn't know.
+    #[specta(type = NoteId)]
+    id: Option<NoteId>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
+    at: Option<Instant>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(type = NoteKind)]
     kind: Option<NoteKind>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     text: Option<String>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     by: Option<String>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-json_record!(Note, Serialize);
 
 impl Note {
     fn new(kind: NoteKind, text: String, by: Option<&Actor>, at: Instant) -> Self {
+        let by = by.map(ToString::to_string).filter(|b| !b.is_empty());
         Self {
+            id: Some(NoteId::of(kind, &text, by.as_deref(), at)),
             at: Some(at),
             kind: Some(kind),
             text: Some(text),
-            by: by.map(ToString::to_string).filter(|b| !b.is_empty()),
-            layout: Layout::default(),
+            by,
         }
+    }
+
+    /// Its identity; none for a note from before notes had IDs.
+    #[must_use]
+    pub fn id(&self) -> Option<&NoteId> {
+        self.id.as_ref()
     }
 
     /// When it was written; none when that isn't a time.
@@ -209,7 +263,6 @@ impl Note {
     }
 }
 
-/// One note for an unblocked task: each question with its answer, `; ` between them.
 fn answer_note(questions: &[Question], answers: &[Answer]) -> String {
     (0..questions.len().max(answers.len()))
         .map(|i| {
@@ -230,7 +283,7 @@ fn answer_note(questions: &[Question], answers: &[Answer]) -> String {
 }
 
 impl Task {
-    /// A note of `kind` saying `text`, at `at`, by `by` when someone is named.
+    /// A note of `kind` saying `text`, at `at`, by `by` when someone is named; the same note added again is kept once.
     pub fn add_note(&mut self, kind: NoteKind, text: &NoteText, by: Option<&Actor>, at: Instant) {
         self.push_note(Note::new(kind, text.as_str().to_string(), by, at));
     }
@@ -251,10 +304,14 @@ impl Task {
         }
     }
 
-    /// A note at the end of its notes: their first when it has none, or none that are a list.
     fn push_note(&mut self, note: Note) {
-        self.notes.get_or_insert_with(Vec::new).push(note);
-        self.layout.place("notes");
+        let notes = self.notes.get_or_insert_with(Vec::new);
+        if !notes
+            .iter()
+            .any(|kept| kept.id.is_some() && kept.id == note.id)
+        {
+            notes.push(note);
+        }
     }
 }
 

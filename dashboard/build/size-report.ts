@@ -31,7 +31,6 @@ export function sizeReport(): Plugin {
   };
 }
 
-/** A package for node_modules (`node_modules/@dagrejs/dagre`), a virtual module by its name, else the source path */
 function groupOf(id: string): string {
   const clean = id.replace(/^\0/, '').replace(/\?.*$/, '');
   const pkg = /node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(clean);

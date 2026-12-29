@@ -1,7 +1,3 @@
-//! Claims and their leases (docs/parallel-agents-design.md): when a lease runs out,
-//! who holds a claim, an agent's own lease that just expired, and the records a change leaves in the coordination
-//! record (a claim, a completion, a task waiting in this working copy).
-
 use std::time::Duration;
 
 use atm_common::coordination::{Completion, Wait, WaitingEntry};
@@ -9,15 +5,14 @@ use atm_common::{
     Actor, BranchName, Claim, CoordinationRecord, Error, Instant, Kind, ProjectRecord, Result,
     Task, TaskId, Vocabulary, WorktreePath,
 };
-use atm_db::working::{ChangeData, WorkLocation};
+use atm_db::working::WorkLocation;
 
 /// When a lease taken at `now` runs out: the project's lease length (positive, at most a year) later, to the second.
 #[must_use]
-pub fn lease_until(record: &ProjectRecord, now: Instant) -> Instant {
-    now + Duration::try_from_secs_f64(record.lease_minutes() * 60.0).unwrap_or(Duration::ZERO)
+pub fn lease_until(settings: &atm_common::Project, now: Instant) -> Instant {
+    now + Duration::try_from_secs_f64(settings.lease_minutes() * 60.0).unwrap_or(Duration::ZERO)
 }
 
-/// A number of minutes as a message says it: `120`, `0.5`.
 fn minutes_text(minutes: f64) -> String {
     minutes.to_string()
 }
@@ -29,13 +24,21 @@ fn task_at<'a>(record: &'a mut ProjectRecord, task_id: &TaskId) -> Option<&'a mu
         .find(|t| t.id() == Some(task_id))
 }
 
-/// The expiry every change that reads claims begins with (ATM-681): the change's claims whose lease ran out by `now`
-/// are dropped, their tasks back to to do; so are the claims here another working copy's start overtook (ATM-900,
-/// [`drop_overtaken_claims`]). Returns the expired claims.
-pub(crate) fn expire(work: &mut ChangeData, vocab: &Vocabulary, now: Instant) -> Vec<Claim> {
+pub(crate) fn expire(
+    work: &mut crate::changes::local_work::LocalWork,
+    vocab: &Vocabulary,
+    now: Instant,
+) -> Vec<Claim> {
     let here = work.here().clone();
     drop_overtaken_claims(&work.record, &mut work.coordination, &here, vocab);
     drop_expired_claims(&mut work.record, &mut work.coordination, vocab, now)
+}
+
+fn current_worker(task: &Task) -> Option<&Actor> {
+    task.worker()
+        .map(atm_common::task::Assignment::who)
+        .or(task.started_by())
+        .filter(|by| **by != "")
 }
 
 /// Drop the claims taken in this working copy whose task someone else has started since (ATM-900): on a shared
@@ -54,7 +57,7 @@ pub fn drop_overtaken_claims(
         .filter_map(|claim| {
             let task_id = claim.task()?.clone();
             let task = record.task(&task_id)?;
-            let starter = task.started_by().filter(|by| **by != "")?;
+            let starter = current_worker(task)?;
             let theirs = claim.worktree() == here.worktree.as_ref()
                 && task.kind(vocab) == Some(Kind::Active)
                 && claim.agent() != Some(starter);
@@ -79,7 +82,7 @@ pub fn overtaken(
 ) -> Option<Error> {
     let agent = agent.filter(|agent| agent.is_agent())?;
     let task = record.task(task_id)?;
-    let starter = task.started_by().filter(|by| **by != "")?;
+    let starter = current_worker(task)?;
     if task.kind(vocab) != Some(Kind::Active) || starter == agent {
         return None;
     }
@@ -102,7 +105,6 @@ pub fn drop_expired_claims(
         .take_expired(now)
         .into_iter()
         .map(|(task_id, claim)| {
-            // The lapse's transition is the machine's (ATM-712, docs/task-review-state-machine.md §3.3)
             if let Some(task) = task_id.as_ref().and_then(|id| task_at(record, id))
                 && task.kind(vocab) == Some(Kind::Active)
             {
@@ -186,10 +188,15 @@ pub fn claim_record(
     agent: Option<&Actor>,
     now: Instant,
 ) -> Claim {
-    Claim::new(task_id, agent, place(here), now, lease_until(record, now))
+    Claim::new(
+        task_id,
+        agent,
+        place(here),
+        now,
+        lease_until(record.info(), now),
+    )
 }
 
-/// The working copy's folder and branch, as the coordination record's entries record them.
 fn place(here: &WorkLocation) -> (Option<&WorktreePath>, Option<&BranchName>) {
     (here.worktree.as_ref(), here.branch.as_ref())
 }
@@ -236,7 +243,6 @@ mod tests {
         serde_json::from_value(json!({ "claims": claims })).expect("a coordination record")
     }
 
-    /// The tests' now: 2026-05-01T08:00:00Z
     const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
 
     #[test]
@@ -251,7 +257,6 @@ mod tests {
             json!({"tasks": [{"id": "T-1", "status": "in_progress", "commit": "abc"}]}),
         )
         .unwrap();
-        // T-1's lease ran out at 07:30, T-3's runs out now (gone too), T-2's at 08:01
         let mut store = claims(&json!({
             "T-1": {"task": "T-1", "agent": "a", "lease_expires_at": "2026-05-01T07:30:00Z"},
             "T-2": {"task": "T-2", "agent": "b", "lease_expires_at": "2026-05-01T08:01:00Z"},
@@ -296,7 +301,6 @@ mod tests {
             )
             .is_none()
         );
-        // Taken up again meanwhile: nothing to say
         let restarted = serde_json::from_value::<ProjectRecord>(
             json!({"tasks": [{"id": "T-1", "status": "in_progress"}]}),
         )
@@ -331,8 +335,6 @@ mod tests {
                 4
             )
         );
-        // A claim without an agent is refused to an agent, not to a change without one; a lease's end that isn't a
-        // time is none
         let anonymous = claims(&json!({"T-1": {"lease_expires_at": "x"}}));
         assert!(check_holder(&anonymous, &t1(), None, "done").is_ok());
         assert_eq!(
@@ -359,7 +361,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            lease_until(&record, NOW).to_string(),
+            lease_until(record.info(), NOW).to_string(),
             "2026-05-01T08:30:00Z"
         );
         assert_eq!(
@@ -377,7 +379,7 @@ mod tests {
         );
         assert_eq!(
             json!(completion_record(&here, &t1(), None, NOW)),
-            json!({"task": "T-1", "agent": null, "branch": "dev", "worktree": "/w", "completed_at": "2026-05-01T08:00:00Z"})
+            json!({"task": "T-1", "branch": "dev", "worktree": "/w", "completed_at": "2026-05-01T08:00:00Z"})
         );
         let task: Task = serde_json::from_value(
             json!({"id": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Which?"]}),
@@ -387,16 +389,54 @@ mod tests {
             json!(waiting_entry(&here, &task, NOW)),
             json!({
                 "task": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Which?"],
-                "review_state": null, "worktree": "/w", "branch": "dev", "at": "2026-05-01T08:00:00Z"
+                "worktree": "/w", "branch": "dev", "at": "2026-05-01T08:00:00Z"
             })
         );
-        // Outside git: no folder, no branch
         let nowhere = WorkLocation {
             branch: None,
             worktree: None,
         };
         let claim = claim_record(&nowhere, &record, &t1(), None, NOW);
         assert_eq!((claim.branch(), claim.worktree()), (None, None));
+    }
+
+    #[test]
+    fn a_task_is_overtaken_by_its_worker_else_its_starter() {
+        let vocab = Vocabulary::default();
+        let a = atm_common::Actor::named("claude:a");
+        let b = atm_common::Actor::named("claude:b");
+        let worker = json!({"who": "claude:a", "since": "2026-05-01T07:00:00Z"});
+        let cases = [
+            (
+                json!({"worker": worker, "started_by": "claude:b"}),
+                &b,
+                true,
+            ),
+            (
+                json!({"worker": worker, "started_by": "claude:b"}),
+                &a,
+                false,
+            ),
+            (json!({"started_by": "claude:a"}), &b, true),
+            (json!({"started_by": ""}), &b, false),
+            (json!({}), &b, false),
+        ];
+        for (fields, agent, expected) in cases {
+            let mut task = json!({"id": "T-1", "status": "in_progress"});
+            task.as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            let record: ProjectRecord = serde_json::from_value(json!({"tasks": [task]})).unwrap();
+            let error = overtaken(&record, &vocab, &t1(), Some(agent));
+            assert_eq!(error.is_some(), expected, "{fields} for {agent}");
+            let mut store = claims(&json!({"T-1": {"task": "T-1", "agent": agent.to_string()}}));
+            let here = WorkLocation {
+                branch: None,
+                worktree: None,
+            };
+            let dropped = drop_overtaken_claims(&record, &mut store, &here, &vocab);
+            assert_eq!(dropped.len(), usize::from(expected), "{fields} for {agent}");
+        }
     }
 
     #[test]

@@ -1,24 +1,16 @@
-//! The project's logo for the dashboard: the image `meta.logo` names (a path
-//! relative to the project root), or else one found in the usual places. `atm service` serves it at `/p/<id>/logo`
-//! (docs/multi-project-api.md).
-
 use std::path::{Path, PathBuf};
 
 use atm_common::pathtext::normalize;
 use atm_common::{Error, Result};
 
-/// The image types a logo can be, by extension, with their content types.
 const LOGO_TYPES: [(&str, &str); 4] = [
     (".svg", "image/svg+xml"),
     (".png", "image/png"),
     (".webp", "image/webp"),
     (".ico", "image/x-icon"),
 ];
-/// The largest logo served.
 const MAX_LOGO_BYTES: u64 = 512 * 1024;
 
-/// Where a logo usually is, first match wins: logo.svg and logo.png in the root, then `.github/logo.*`,
-/// `public/favicon.*` and `assets/logo.*`, each in the order of [`LOGO_TYPES`].
 fn candidates() -> Vec<String> {
     let mut list = vec!["logo.svg".to_string(), "logo.png".to_string()];
     for base in [".github/logo", "public/favicon", "assets/logo"] {
@@ -44,12 +36,6 @@ pub struct Logo {
     pub source: &'static str,
 }
 
-/// The content type of a logo at `relative` in the project, from its path alone: a supported image type by its
-/// extension, in any case, and never in git's or atm's own folder (as the files route reads a file, ATM-671, audit
-/// H7).
-///
-/// # Errors
-/// Exit code 2 when the path is empty, isn't a supported image type, or is in git's or atm's own folder.
 fn logo_type(relative: &str) -> Result<&'static str> {
     if relative.trim().is_empty() {
         return Err(refused("no logo path given".into()));
@@ -83,8 +69,6 @@ fn logo_type(relative: &str) -> Result<&'static str> {
 /// too large.
 pub fn logo_file(root: &Path, relative: &str) -> Result<(PathBuf, &'static str)> {
     let content_type = logo_type(relative)?;
-    // As the files route reads a file (ATM-671, audit H7): never through a symbolic link on the way, even one pointing
-    // inside the project
     let mut on_the_way = root.to_path_buf();
     for part in relative
         .split(['/', '\\'])
@@ -99,7 +83,6 @@ pub fn logo_file(root: &Path, relative: &str) -> Result<(PathBuf, &'static str)>
     }
     let real_root = atm_common::pathtext::canonical(root).unwrap_or_else(|_| root.to_path_buf());
     let joined = real_root.join(relative);
-    // A missing file can't be resolved: its folder decides whether it is inside
     let full = atm_common::pathtext::canonical(&joined).unwrap_or_else(|_| {
         let normal = normalize(&joined);
         normal

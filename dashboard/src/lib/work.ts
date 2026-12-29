@@ -1,7 +1,3 @@
-// What counts as agent work (docs/v4/data-model.md DM-4.1, dashboard D-2.2, D-3.4) is atm's one rule (ATM-721,
-// atm-lib's `work`): every attempt and every round, less its review rounds and blocks, to now while an agent is at it.
-// atm serves it on each task (`derived.work`); every chart that measures work (agents, utilization, activity,
-// forecast, the time per task) reads it from here.
 import { formatMinutes } from './format';
 import type { Task } from './types';
 import { taskKind } from './vocab';
@@ -81,7 +77,6 @@ export function workSpans(task: Task, now: number): WorkPiece[] {
     const [start, end] = [ms(s.from), ms(s.to)];
     return start === null || end === null ? [] : [{ start, end, ...(s.by ? { by: s.by } : {}) }];
   });
-  // A live stretch runs to the page's now, not to when atm served it
   const last = pieces.at(-1);
   if (work.live && last) last.end = Math.max(last.start, now);
   return pieces;

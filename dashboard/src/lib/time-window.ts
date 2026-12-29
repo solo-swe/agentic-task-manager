@@ -1,5 +1,3 @@
-// The visible part of a timeline: zoom around a point, pan, and keep the window inside the data.
-
 export interface TimeWindow {
   start: number;
   end: number;

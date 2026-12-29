@@ -1,6 +1,3 @@
-//! A yes-or-no question asked on the terminal (`atm machine add`'s new host key, ATM-1044): never answered yes when
-//! atm's input isn't a terminal, so nothing piped in confirms a key.
-
 use std::io::{BufRead, IsTerminal, Write};
 
 /// Whether the user answers yes to `question` on the terminal: `y` or `yes`; no without a terminal.

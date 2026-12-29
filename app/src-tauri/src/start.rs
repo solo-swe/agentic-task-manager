@@ -1,10 +1,8 @@
-//! The real app's start: Tauri on the system's windows, one instance, what its windows and menus tell it handed to the
-//! app's functions (`super::app`, `started`, `page_started`, …, each tested on Tauri's mock runtime; its events in
-//! `events`). Only the real app runs this.
-
 use tauri::Manager;
 
-use super::{app, commands, context, menu, page_started, session, started, unreadable, windows};
+use super::{
+    app, commands, context, menu, page_started, quick_add, session, started, unreadable, windows,
+};
 
 mod events;
 
@@ -18,15 +16,22 @@ pub fn run() {
     let environment = std::sync::Arc::new(atm_common::SystemEnvironment);
     let loaded = atm_lib::AtmRuntime::load_in(environment, &atm_common::ConfigValues::default());
     let workspaces = match loaded {
-        Ok(runtime) => runtime.workspaces(),
+        Ok(runtime) => {
+            let git = atm_lib::ProjectRuntime::git(&runtime);
+            let stores = atm_lib::register_known_stores(atm_lib::StoreRegistry::default(), git);
+            runtime.with_stores(stores).keeping_projects().workspaces()
+        }
         Err(error) => return unreadable::say(&error),
     };
-    // The single instance first, so a second instance stops before it sets anything up
     let one = tauri_plugin_single_instance::init(|app, _args, _cwd| {
         windows::front_or_new(app).inspect(windows::focus);
     });
     let commands = commands();
+    let shortcut = tauri_plugin_global_shortcut::Builder::new()
+        .with_handler(|app, _shortcut, event| quick_add::pressed(app, &event))
+        .build();
     let built = app(tauri::Builder::default().plugin(one), workspaces, &commands)
+        .plugin(shortcut)
         .on_page_load(|webview, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Started {
                 page_started(webview.app_handle(), webview.label());

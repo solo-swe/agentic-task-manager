@@ -1,7 +1,3 @@
-//! A menu's entries made from the menus' definition ([`super::definition`], unit-tested): each made by Tauri as the
-//! system's item. macOS makes a native menu only on the process's main thread, where no unit test runs, so this file
-//! is an adapter: the app started by hand runs it (ATM-997).
-
 use tauri::menu::{CheckMenuItem, IsMenuItem, MenuItem, Submenu};
 use tauri::{AppHandle, Runtime};
 

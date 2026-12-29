@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { forgetTab, park, unpark } from '../../src/lib/tab-parked';
 
-// What a tab keeps of its questions left open across a switch (ATM-700)
 describe('a tab’s parked questions', () => {
   it('are taken back once, by the tab and key they were kept under', () => {
     park('t1', 'form', { summary: 'Half' });

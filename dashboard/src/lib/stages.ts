@@ -1,5 +1,3 @@
-// Stages of Done (DM-4.3, dashboard D-4.2): a done task is Done (not in a PR yet), In PR (`pr`, not merged) or Merged
-// (`merged_at`). Stages are derived, never statuses: they don't affect dependencies or the columns.
 import type { KanbanCard } from './kanban';
 import type { Task } from './types';
 import { safeUrl } from './url';

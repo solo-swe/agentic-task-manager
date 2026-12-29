@@ -1,102 +1,96 @@
-//! Workspaces in files, in atm's state folder (ADR-003 §1): `workspaces/<id>.json` each (`default`'s was
-//! `projects.json`, renamed into place the first time it is used), their order in `workspaces/.order.json` (ATM-839),
-//! what the user opened in `recent.json`. Every change holds the state folder's lock (never taken while holding a
-//! project's) and writes atomically; reads take no lock (the server reads on every request).
-
 use std::path::{Path, PathBuf};
 
-use atm_common::home::{ensure_home, write_private_atomic};
-use atm_common::json_text::to_json;
+use atm_common::home::ensure_home;
 use atm_common::{
-    AccessRecord, Error, FileStamp, Instant, MachineGroup, Order, PathText, ProjectEntry,
-    ProjectId, Result, Revision, WorkspaceId, WorkspaceListing, WorkspaceLook, WorkspaceRecord,
+    AccessRecord, ConfigValues, Error, FileStamp, MachineGroup, Order, PathText, ProjectEntry,
+    ProjectId, Result, Revision, WorkspaceId, WorkspaceListing, WorkspaceLook, WorkspaceOrder,
+    WorkspaceRecord,
 };
-use serde_json::{Value, json};
 
 use super::{
     LookEdit, WorkspaceChangeReport, WorkspaceStore, accessed_first, check_deletable,
     check_renamable, display_order, entry_id, moved, taken, unknown,
 };
-use crate::jsongit::files::read_json;
 use crate::jsongit::lock::{Lock, lock};
+use crate::state_files::{
+    config_or_default, damaged_name, move_to_config, read_config, write_config,
+};
 use crate::subscription::{OnChange, Subscription};
 
 /// The `default` workspace's file in the state folder.
-pub const REGISTRY_FILE: &str = "workspaces/default.json";
-/// Its name before ADR-003, renamed to [`REGISTRY_FILE`] when found.
+pub const REGISTRY_FILE: &str = "workspaces/default.conf";
+/// Its name before ADR-003, moved to [`REGISTRY_FILE`] when found.
 pub const LEGACY_REGISTRY_FILE: &str = "projects.json";
 /// The folder of the workspaces' files in the state folder.
 pub const WORKSPACES_DIR: &str = "workspaces";
+const EXTENSION: &str = "conf";
+const JSON_EXTENSION: &str = "json";
 /// The workspaces' order, a file in their folder (ATM-839): its name starts with `.`, so it is never a workspace, and
 /// the folder's watchers see it change.
-pub const ORDER_FILE: &str = ".order.json";
+pub const ORDER_FILE: &str = ".order.conf";
+const JSON_ORDER_FILE: &str = ".order.json";
 /// What the user opened, in the state folder.
-pub const RECENT_FILE: &str = "recent.json";
+pub const RECENT_FILE: &str = "recent.conf";
+const JSON_RECENT_FILE: &str = "recent.json";
 
 /// The workspaces of a state folder.
 #[derive(Debug, Clone)]
 pub struct FileWorkspaceStore {
     home: PathBuf,
-    /// The folder an older atm may still list projects in, taken into `default` (T-501): the runtime's environment
-    /// names it ([`atm_common::home::legacy_folder_of`]); none for any state folder but the platform's
     legacy: Option<PathBuf>,
 }
 
-/// `default`'s file in the state folder `home`: an old `projects.json` there is renamed into place first (one atomic
-/// step; if two processes race, one renames and the other finds it done).
+fn record_from_json(text: &str) -> Option<ConfigValues> {
+    serde_json::from_str::<WorkspaceRecord>(text)
+        .ok()
+        .map(|record| record.to_config())
+}
+
+/// `default`'s file in the state folder `home`: its JSON file an earlier atm wrote (`workspaces/default.json`, else the
+/// first `projects.json`) moved to config first.
 #[must_use]
 pub fn registry_file(home: &Path) -> PathBuf {
     let file = home.join(REGISTRY_FILE);
+    let json = file.with_extension(JSON_EXTENSION);
     let legacy = home.join(LEGACY_REGISTRY_FILE);
-    if !file.exists() && legacy.is_file() {
-        if let Some(folder) = file.parent() {
-            let _ = std::fs::create_dir_all(folder);
-        }
-        let _ = std::fs::rename(&legacy, &file);
-    }
+    move_to_config(&json, &file, record_from_json);
+    move_to_config(&legacy, &file, record_from_json);
     file
 }
 
-/// A workspace's file in the state folder `home`: `workspaces/<id>.json` (`default`'s, [`registry_file`]).
+/// A workspace's file in the state folder `home`: `workspaces/<id>.conf` (`default`'s, [`registry_file`]), its JSON
+/// file moved to config first.
 #[must_use]
 pub fn workspace_file(home: &Path, workspace: &WorkspaceId) -> PathBuf {
     if workspace.is_default() {
         return registry_file(home);
     }
-    home.join(WORKSPACES_DIR).join(format!("{workspace}.json"))
+    let file = home
+        .join(WORKSPACES_DIR)
+        .join(format!("{workspace}.{EXTENSION}"));
+    move_to_config(
+        &file.with_extension(JSON_EXTENSION),
+        &file,
+        record_from_json,
+    );
+    file
 }
 
-/// The record in `file`, and, when it couldn't be read, where it was moved (`<file>.damaged-<time>`; an empty record
-/// replaces it). Called holding the lock.
 pub(crate) fn read_record(file: &Path) -> Result<(WorkspaceRecord, Option<PathBuf>)> {
-    if !file.exists() {
-        return Ok((WorkspaceRecord::empty(), None));
+    match read_config(file) {
+        Ok(None) => Ok((WorkspaceRecord::empty(), None)),
+        Ok(Some(values)) => Ok((WorkspaceRecord::from_config(&values), None)),
+        Err(_) => {
+            let damaged = damaged_name(file);
+            std::fs::rename(file, &damaged)
+                .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))?;
+            Ok((WorkspaceRecord::empty(), Some(damaged)))
+        }
     }
-    if let Some(record) = read_json(file).and_then(|record| serde_json::from_value(record).ok()) {
-        return Ok((record, None));
-    }
-    let stamp: String = Instant::now()
-        .to_string()
-        .chars()
-        .filter(|c| *c != '-' && *c != ':')
-        .collect();
-    let damaged = PathBuf::from(format!("{}.damaged-{stamp}", file.shown()));
-    std::fs::rename(file, &damaged).map_err(|e| Error::failed(format!("{}: {e}", file.shown())))?;
-    Ok((WorkspaceRecord::empty(), Some(damaged)))
 }
 
-/// The folder `file` is in, made (private) if it isn't there.
-fn ensure_folder_of(file: &Path) -> Result<()> {
-    file.parent().map_or(Ok(()), |folder| {
-        ensure_home(folder).map_err(|e| Error::failed(format!("{}: {e}", folder.shown())))
-    })
-}
-
-/// Write `record` to `file`, atomically.
 pub(crate) fn write_record(file: &Path, record: &WorkspaceRecord) -> Result<()> {
-    ensure_folder_of(file)?;
-    write_private_atomic(file, &(to_json(record) + "\n"))
-        .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
+    write_config(file, &record.to_config())
 }
 
 impl FileWorkspaceStore {
@@ -125,53 +119,46 @@ impl FileWorkspaceStore {
         lock(&self.home, None)
     }
 
-    /// The IDs of the workspaces that have a file, `default` first and always there, the rest sorted.
     fn all(&self) -> Vec<WorkspaceId> {
         let default = WorkspaceId::default_workspace();
-        let mut ids: Vec<WorkspaceId> = std::fs::read_dir(self.home.join(WORKSPACES_DIR))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-            .filter_map(|e| {
-                let name = e.file_name().to_string_lossy().into_owned();
-                name.strip_suffix(".json")
-                    .and_then(|id| WorkspaceId::parse(id).ok())
-            })
-            .filter(|id| *id != default)
-            .collect();
-        ids.sort();
-        ids.insert(0, default);
-        ids
+        let ids: std::collections::BTreeSet<WorkspaceId> =
+            std::fs::read_dir(self.home.join(WORKSPACES_DIR))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                .filter_map(|e| {
+                    let path = e.path();
+                    let extension = path.extension()?.to_str()?;
+                    if extension != EXTENSION && extension != JSON_EXTENSION {
+                        return None;
+                    }
+                    WorkspaceId::parse(path.file_stem()?.to_str()?).ok()
+                })
+                .filter(|id| *id != default && self.file(id).is_file())
+                .collect();
+        std::iter::once(default).chain(ids).collect()
     }
 
     fn order_file(&self) -> PathBuf {
-        self.home.join(WORKSPACES_DIR).join(ORDER_FILE)
+        let file = self.home.join(WORKSPACES_DIR).join(ORDER_FILE);
+        let json = self.home.join(WORKSPACES_DIR).join(JSON_ORDER_FILE);
+        move_to_config(&json, &file, |text| {
+            Some(WorkspaceOrder::from_json(text).to_config())
+        });
+        file
     }
 
     fn read_order(&self) -> Vec<WorkspaceId> {
-        read_json(&self.order_file())
-            .and_then(|v| v.get("order").cloned())
-            .and_then(|v| v.as_array().cloned())
-            .unwrap_or_default()
-            .iter()
-            .filter_map(Value::as_str)
-            .filter_map(|id| WorkspaceId::parse(id).ok())
-            .collect()
+        WorkspaceOrder::from_config(&config_or_default(&self.order_file()))
+            .workspaces()
+            .to_vec()
     }
 
     fn write_order(&self, order: &[WorkspaceId]) -> Result<()> {
-        let file = self.order_file();
-        ensure_folder_of(&file)?;
-        write_private_atomic(
-            &file,
-            &(to_json(&json!({"version": 1, "order": order})) + "\n"),
-        )
-        .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
+        write_config(&self.order_file(), &WorkspaceOrder::of(order).to_config())
     }
 
-    /// The order with `workspace` renamed to `new` (it keeps its place), or dropped; untouched when it doesn't name it.
-    /// Called holding the lock.
     fn reorder_after(&self, workspace: &WorkspaceId, new: Option<&WorkspaceId>) -> Result<()> {
         let order = self.read_order();
         if !order.contains(workspace) {
@@ -188,28 +175,26 @@ impl FileWorkspaceStore {
         self.write_order(&next)
     }
 
-    fn access(&self) -> AccessRecord {
-        read_json(&self.home.join(RECENT_FILE))
-            .and_then(|access| serde_json::from_value(access).ok())
-            .unwrap_or_default()
-    }
-
-    /// What the workspace's file lists, read leniently: nothing when it can't be read.
-    fn listing(&self, workspace: &WorkspaceId) -> WorkspaceListing {
-        read_json(&self.file(workspace))
-            .and_then(|listing| serde_json::from_value(listing).ok())
-            .unwrap_or_default()
-    }
-
-    /// Write what the user opened. Called holding the lock.
-    fn write_access(&self, access: &AccessRecord) -> Result<()> {
+    fn recent_file(&self) -> PathBuf {
         let file = self.home.join(RECENT_FILE);
-        write_private_atomic(&file, &(to_json(&json!(access)) + "\n"))
-            .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
+        move_to_config(&self.home.join(JSON_RECENT_FILE), &file, |text| {
+            Some(AccessRecord::from_json(text).to_config())
+        });
+        file
     }
 
-    /// What was opened, with `workspace` renamed to `new` or gone; untouched when it names nothing of it. Called holding
-    /// the lock.
+    fn access(&self) -> AccessRecord {
+        AccessRecord::from_config(&config_or_default(&self.recent_file()))
+    }
+
+    fn listing(&self, workspace: &WorkspaceId) -> WorkspaceListing {
+        WorkspaceListing::from_config(&config_or_default(&self.file(workspace)))
+    }
+
+    fn write_access(&self, access: &AccessRecord) -> Result<()> {
+        write_config(&self.recent_file(), &access.to_config())
+    }
+
     fn access_after(&self, workspace: &WorkspaceId, new: Option<&WorkspaceId>) -> Result<()> {
         let before = self.access();
         let mut after = before.clone();
@@ -220,7 +205,6 @@ impl FileWorkspaceStore {
         self.write_access(&after)
     }
 
-    /// The projects an older atm listed in the legacy folder, taken into `default` (T-501); read before `default` is.
     fn adopt_moved_away_projects(&self, workspace: &WorkspaceId) {
         if workspace.is_default() {
             crate::registry::adopt_moved_away_projects(self.legacy.as_deref(), &self.home);
@@ -381,7 +365,6 @@ impl WorkspaceStore for FileWorkspaceStore {
         if !self.exists(workspace) {
             return Err(unknown(workspace));
         }
-        // Written only when it changes, so a page opened again and again doesn't rewrite it
         let mut after = self.access();
         after.open(workspace, project);
         if after == self.access() {

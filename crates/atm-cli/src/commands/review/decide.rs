@@ -1,5 +1,3 @@
-//! Deciding a review: `submit`, `close`, `reopen`.
-
 use clap::Subcommand;
 
 use super::{
@@ -13,59 +11,41 @@ pub enum DecideCommand {
     /// A reviewer's verdict: approve (once every top-level comment is resolved), request changes, or a comment on the
     /// whole.
     Submit {
-        /// The review (CR-7)
         review: String,
-        /// Approve it
         #[arg(long, conflicts_with_all = ["request_changes", "comment"])]
         approve: bool,
-        /// Send it back for fixes
         #[arg(long, conflicts_with = "comment")]
         request_changes: bool,
-        /// Only comment on it as a whole
         #[arg(long)]
         comment: bool,
         #[command(flatten)]
         body: Body,
-        /// Override who may decide it (your own review, say), with why: recorded in the review. A person's call: no
-        /// skill pre-approves it, so an agent's harness asks the user every time
         #[arg(long, value_name = "REASON")]
         override_rules: Option<String>,
-        /// Who submits
         #[arg(long)]
         agent: Option<String>,
     },
     /// End a review without approval.
     Close {
-        /// The review (CR-7)
         review: String,
-        /// Why
         #[arg(long)]
         reason: String,
-        /// Reject its tasks in review too
         #[arg(long)]
         reject_tasks: bool,
-        /// Who closes it
         #[arg(long)]
         agent: Option<String>,
     },
     /// Open an approved or closed review again, with why: it waits on its reviewers, its tasks back in review. A
     /// person's: an agent reopens one with its next round (`atm review round`).
     Reopen {
-        /// The review (CR-7)
         review: String,
-        /// Why
         #[arg(long)]
         reason: String,
-        /// Who reopens it
         #[arg(long)]
         agent: Option<String>,
     },
 }
 
-/// Run a command that decides a review, in `folder`.
-///
-/// # Errors
-/// What the review's rules or atm-lib refuse, and a project or review that can't be read.
 pub(super) fn run(command: DecideCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     let cwd = folder.path();
     match command {
@@ -95,12 +75,10 @@ pub(super) fn run(command: DecideCommand, ctx: Context, folder: &mut WorkingFold
             } else {
                 None
             };
-            // The review is found first, so a dry run refuses an unknown one as the real run does (audit C17)
-            reviews::store(project)?.get_review(&reference(&review))?;
+            reviews::store(project)?.review(&reference(&review))?;
             if ctx.dry(&format!("submit on {review}")) {
                 return Ok(0);
             }
-            // With the person's drafts on it (ATM-612): `--comment` without a text only sends them
             let header = atm_lib::review_requests::submit_decision(
                 project,
                 &reference(&review),
@@ -123,14 +101,20 @@ pub(super) fn run(command: DecideCommand, ctx: Context, folder: &mut WorkingFold
             agent,
         } => {
             let project = folder.project_as(agent.as_deref())?;
-            reviews::store(project)?.get_review(&reference(&review))?;
+            reviews::store(project)?.review(&reference(&review))?;
             if ctx.dry(&format!("close {review}")) {
                 return Ok(0);
             }
-            reviews::close(project, &reference(&review), &reason, reject_tasks)?;
-            let header = reviews::store(project)?
-                .get_review(&reference(&review))?
-                .header;
+            let header = atm_lib::review_requests::close_review(
+                project,
+                &reference(&review),
+                &atm_lib::review_requests::ReviewClosing {
+                    status: atm_lib::reviews::Status::Closed,
+                    reason,
+                    reject_tasks,
+                    skip_tasks: false,
+                },
+            )?;
             if ctx.json {
                 print_json(&header);
             } else {
@@ -143,14 +127,15 @@ pub(super) fn run(command: DecideCommand, ctx: Context, folder: &mut WorkingFold
             agent,
         } => {
             let project = folder.project_as(agent.as_deref())?;
-            reviews::store(project)?.get_review(&reference(&review))?;
+            reviews::store(project)?.review(&reference(&review))?;
             if ctx.dry(&format!("reopen {review}")) {
                 return Ok(0);
             }
-            reviews::reopen(project, &reference(&review), &reason)?;
-            let header = reviews::store(project)?
-                .get_review(&reference(&review))?
-                .header;
+            let header = atm_lib::review_requests::reopen_review(
+                project,
+                &reference(&review),
+                &atm_lib::review_requests::ReviewReopening { reason },
+            )?;
             if ctx.json {
                 print_json(&header);
             } else {

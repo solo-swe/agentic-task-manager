@@ -4,16 +4,14 @@
   import { problemCount } from '../load';
   import { copyright, pluginInfo } from '../plugin-info';
   import { dashboard } from '../state.svelte';
+  import { syncLineOf } from '../sync-line';
   import { fullTextWhenCut } from '../ui/cut-title';
   import Logo from '../ui/Logo.svelte';
 
-  // tasks.json has grown past the archive threshold (D-5.4): atm's own hint, the one agents act on (T-372)
   const notice = $derived(archiveNotice(dashboard.archiveHint));
-  // A malformed tasks.json, shown as far as atm could read it (T-377): how much is wrong, the file's own problems in
-  // the tooltip (each task's are in its details)
-  const problems = $derived(problemCount(dashboard.fileProblems, dashboard.tasks));
+  const problems = $derived(problemCount(dashboard.fileProblems, dashboard.tally));
+  const sync = $derived(dashboard.onProject && dashboard.sync ? syncLineOf(dashboard.sync, dashboard.loadedAt) : null);
 
-  // In the app, the agents at work: the project's live claims, on the overview every project's
   const working = $derived(
     dashboard.onProject
       ? dashboard.claims.size
@@ -27,6 +25,10 @@
 
 <!-- The footer is one line, always (ATM-1093): a part without room is cut short with …, its whole text its title -->
 {#snippet notices()}
+  <!-- The sync line: synced, offline (its dot red, why in its title) and whether changes wait to go out -->
+  {#if sync}<span class="sync-line footer-cut" class:offline={sync.offline} id="sync-line" title={sync.title}
+      ><span class="sync-dot" aria-hidden="true"></span>{sync.text}</span
+    >{/if}
   {#if notice}<span class="archive-notice footer-cut" id="archive-notice" {@attach fullTextWhenCut}>{notice}</span>{/if}
   <!-- A workspace change refused (from a project's right-click, ATM-845, or a reorder of the sidebar's projects,
        ATM-1093): why, until the next change -->
@@ -41,7 +43,7 @@
       class="archive-notice footer-cut"
       id="problems-notice"
       title={[...dashboard.fileProblems, 'Run `atm check` for the list.'].join('\n')}
-      >atm check finds {problems} problem{problems === 1 ? '' : 's'} in tasks.json</span
+      >atm check finds {problems} problem{problems === 1 ? '' : 's'} in the task data</span
     >{/if}
 {/snippet}
 
@@ -125,8 +127,28 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .site-footer > .archive-notice {
+  .site-footer > .archive-notice,
+  .site-footer > .sync-line {
     flex: 0 1 auto;
+  }
+  /* The sync line (ATM-1215): a dot, green while synced, red offline, then its words */
+  .sync-line {
+    align-items: center;
+    display: inline-flex;
+    gap: var(--space-2);
+  }
+  .sync-dot {
+    background: var(--green);
+    border-radius: var(--radius-round);
+    flex: none;
+    height: 7px;
+    width: 7px;
+  }
+  .sync-line.offline .sync-dot {
+    background: var(--red);
+  }
+  .sync-line.offline {
+    color: var(--red);
   }
   /* The ATM logo and name, then the copyright: one group, the first cut short */
   .footer-start {
@@ -232,7 +254,7 @@
     flex: 0 1 auto;
     min-width: 0;
   }
-  .status-end :global(.archive-notice) {
+  .status-end :global(:is(.archive-notice, .sync-line)) {
     flex: 0 1 auto;
   }
   .status-end :global(.footer-copyright) {

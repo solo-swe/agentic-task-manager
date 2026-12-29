@@ -1,8 +1,6 @@
 import { fireEvent, render } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Settings ▸ General ▸ Notifications (ATM-1094): what counts as needing you, in which scope, and where it shows. In the
-// app or the browser, as the test says (lib/api/http's `inApp`)
 const where = vi.hoisted(() => ({ app: false }));
 vi.mock('../../src/lib/api/http', async (actual) => ({
   ...(await actual<typeof import('../../src/lib/api/http')>()),
@@ -16,7 +14,6 @@ const { dashboard } = await import('../../src/lib/state.svelte');
 const NotificationsSettings = (await import('../../src/lib/settings/NotificationsSettings.svelte')).default;
 
 const checked = (container: HTMLElement, id: string) => container.querySelector<HTMLInputElement>(`#${id}`)!.checked;
-/** The switches, by their labels, in their order */
 const switches = (container: HTMLElement, group: string) =>
   [...container.querySelectorAll(`[aria-labelledby=${group}] label`)].map((l) => l.textContent!.trim());
 

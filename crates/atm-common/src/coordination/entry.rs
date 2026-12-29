@@ -1,60 +1,65 @@
-//! The coordination record's entries (docs/parallel-agents-design.md): a claim on a task, a completion, a task waiting in a
-//! working copy, and a decision made in another. Each is read leniently ([`crate::json_record`]): a field this atm
-//! doesn't know is kept, and a field of the wrong type reads as absent and is written back as it was. An entry that
-//! isn't an object is the coordination record's to read as one with no fields. A new entry is written with each of
-//! its fields, null for what it lacks (a field read from a file that lacked it is written back without it).
-
 use serde::{Deserialize, Serialize};
 
-use crate::json_record::{Layout, json_record, lenient, lenient_elements};
+use crate::json_record::{lenient, lenient_elements};
 use crate::task::{Answer, BlockedOn, NoteText, Question, ReviewState};
 use crate::{Actor, BranchName, Instant, StatusId, TaskId, WorktreePath};
 
 /// An agent's claim on a task, from one working copy, until its lease runs out.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(remote = "Self")]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, specta::Type)]
 pub struct Claim {
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = TaskId)]
     task: Option<TaskId>,
-    /// Who holds it; none for a claim taken without an actor.
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(type = Actor)]
     agent: Option<Actor>,
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(type = BranchName)]
     branch: Option<BranchName>,
-    /// The working copy's folder it was taken from, as atm writes a path.
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(type = WorktreePath)]
     worktree: Option<WorktreePath>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     claimed_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     lease_expires_at: Option<Instant>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     renewed_at: Option<Instant>,
-    #[serde(skip)]
-    layout: Layout,
 }
 
-json_record!(Claim, Serialize);
-
 impl Claim {
-    /// A claim taken at `claimed_at` until `lease_expires_at`, from the working copy at `worktree` on `branch`: stored
-    /// with each of its fields, null for what it lacks.
+    /// A claim taken at `claimed_at` until `lease_expires_at`, from the working copy at `worktree` on `branch`.
     #[must_use]
     pub fn new(
         task: &TaskId,
@@ -71,7 +76,6 @@ impl Claim {
             claimed_at: Some(claimed_at),
             lease_expires_at: Some(lease_expires_at),
             renewed_at: None,
-            layout: Layout::default(),
         }
     }
 
@@ -142,15 +146,12 @@ impl Claim {
     pub fn without_lease(&self) -> Self {
         let mut shown = self.clone();
         (shown.lease_expires_at, shown.renewed_at) = (None, None);
-        shown.layout.forget("lease_expires_at");
-        shown.layout.forget("renewed_at");
         shown
     }
 }
 
 /// A task done in one working copy: so the loop doesn't hand it out again in another before the branches merge.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(remote = "Self")]
 pub struct Completion {
     #[serde(
         default,
@@ -158,11 +159,23 @@ pub struct Completion {
         skip_serializing_if = "Option::is_none"
     )]
     task: Option<TaskId>,
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     agent: Option<Actor>,
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     branch: Option<BranchName>,
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     worktree: Option<WorktreePath>,
     #[serde(
         default,
@@ -170,15 +183,10 @@ pub struct Completion {
         skip_serializing_if = "Option::is_none"
     )]
     completed_at: Option<Instant>,
-    #[serde(skip)]
-    layout: Layout,
 }
 
-json_record!(Completion, Serialize);
-
 impl Completion {
-    /// Done by `agent` at `completed_at`, in the working copy at `worktree` on `branch`: stored with each of its fields,
-    /// null for what it lacks.
+    /// Done by `agent` at `completed_at`, in the working copy at `worktree` on `branch`.
     #[must_use]
     pub fn new(
         task: &TaskId,
@@ -192,7 +200,6 @@ impl Completion {
             branch: branch.cloned(),
             worktree: worktree.cloned(),
             completed_at: Some(completed_at),
-            layout: Layout::default(),
         }
     }
 }
@@ -209,23 +216,48 @@ pub struct Wait<'a> {
 
 /// A task blocked or sent for review in one working copy (T-204), as the others see it.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(remote = "Self")]
 pub struct WaitingEntry {
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     task: Option<TaskId>,
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     status: Option<StatusId>,
-    /// Who it waits on, as the task does.
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     waiting_on: Option<BlockedOn>,
-    /// The questions it asks, those that are texts a question may be.
-    #[serde(default, deserialize_with = "lenient_elements")]
+    #[serde(
+        default,
+        deserialize_with = "lenient_elements",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     questions: Vec<Question>,
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     review_state: Option<ReviewState>,
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     worktree: Option<WorktreePath>,
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     branch: Option<BranchName>,
     #[serde(
         default,
@@ -233,15 +265,10 @@ pub struct WaitingEntry {
         skip_serializing_if = "Option::is_none"
     )]
     at: Option<Instant>,
-    #[serde(skip)]
-    layout: Layout,
 }
 
-json_record!(WaitingEntry, Serialize);
-
 impl WaitingEntry {
-    /// The task waiting as `wait` says, since `at`, in the working copy at `worktree` on `branch`: stored with each of
-    /// its fields, null for what it lacks.
+    /// The task waiting as `wait` says, since `at`, in the working copy at `worktree` on `branch`.
     #[must_use]
     pub fn new(
         wait: &Wait,
@@ -257,7 +284,6 @@ impl WaitingEntry {
             worktree: worktree.cloned(),
             branch: branch.cloned(),
             at: Some(at),
-            layout: Layout::default(),
         }
     }
 
@@ -308,7 +334,6 @@ impl WaitingEntry {
 
 /// A decision on a waiting task made in another working copy than the one it waits in, for that one to apply.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(remote = "Self")]
 pub struct Resolution {
     #[serde(
         default,
@@ -316,19 +341,29 @@ pub struct Resolution {
         skip_serializing_if = "Option::is_none"
     )]
     task: Option<TaskId>,
-    /// The command that decided it (`approve`, `unblock`, …).
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
     command: Option<String>,
-    /// The answers it gave, those that are texts an answer may be.
-    #[serde(default, deserialize_with = "lenient_elements")]
+    #[serde(
+        default,
+        deserialize_with = "lenient_elements",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     answers: Vec<Answer>,
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     reason: Option<NoteText>,
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     by: Option<Actor>,
     #[serde(
         default,
@@ -336,14 +371,13 @@ pub struct Resolution {
         skip_serializing_if = "Option::is_none"
     )]
     at: Option<Instant>,
-    /// The working copy's folder the task waits in, where it is applied.
-    #[serde(default, deserialize_with = "lenient")]
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
     worktree: Option<WorktreePath>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-json_record!(Resolution, Serialize);
 
 /// What was decided on a waiting task, and by whom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -357,8 +391,7 @@ pub struct Decision<'a> {
 }
 
 impl Resolution {
-    /// `decision`, made at `at`, for the working copy at `worktree` the task waits in: stored with each of its fields,
-    /// null for what it lacks.
+    /// `decision`, made at `at`, for the working copy at `worktree` the task waits in.
     #[must_use]
     pub fn new(decision: &Decision, at: Instant, worktree: Option<&WorktreePath>) -> Self {
         Self {
@@ -369,7 +402,6 @@ impl Resolution {
             by: decision.by.cloned(),
             at: Some(at),
             worktree: worktree.cloned(),
-            layout: Layout::default(),
         }
     }
 

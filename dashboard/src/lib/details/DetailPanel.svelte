@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { dashboard } from '../state.svelte';
   import { taskPageAddress } from '../address';
   import { taskLabel } from '../keys';
@@ -7,23 +8,29 @@
   import { tabActions, wantsNewTab } from '../tab-actions';
   import Icon from '../ui/Icon.svelte';
   import TaskDetails from './TaskDetails.svelte';
+  import { DetailSource } from '../detail-source.svelte';
 
-  // The task's details over the page (`?task=`): its content is `TaskDetails`, which the task's own page shows too
-  // (ATM-805). An archived task opens too (listed with "Include archived")
-  const task = $derived(
-    dashboard.detailId
-      ? (dashboard.taskMap.get(dashboard.detailId) ?? dashboard.archiveMap.get(dashboard.detailId))
-      : undefined,
-  );
-  const archived = $derived(!!task && !dashboard.taskMap.has(task.id));
-  // The task's own page (/projects/<id>/tasks/<key>, docs/tab-focused-layout-design.md §5.3), for a project's task
+  const shown = new DetailSource();
+  $effect(() => {
+    void dashboard.loadedAt;
+    void shown.show(dashboard.projectId, dashboard.detailOpen ? dashboard.detailId : null, dashboard.collection);
+  });
+  const task = $derived(shown.current?.task);
+  $effect(() => {
+    const answered = task;
+    const missing = shown.missing;
+    untrack(() => {
+      if (answered) dashboard.nameShownTask(answered);
+      else if (missing) dashboard.shownTaskMissing();
+    });
+  });
+  const archived = $derived(task?.derived?.archived === true);
   const pageHref = $derived.by(() => {
-    void dashboard.address; // follows the address, as the dashboard's own links do
+    void dashboard.address;
     return task && !archived && dashboard.projectId
       ? taskPageAddress(currentAddress(), dashboard.projectId, taskLabel(task))
       : null;
   });
-  // As any link: in place, or a new tab with ⌘-click, Ctrl-click or a middle click (in the app, the app's tab)
   const tabs = tabActions();
   function openPage(e: MouseEvent, href: string) {
     if (wantsNewTab(e)) {
@@ -40,8 +47,6 @@
     if (e.target === e.currentTarget) dashboard.closeDetail();
   }
 
-  // Escape closes the panel when it is open and nothing else took the key (ATM-680, audit D11): a composer, a menu or
-  // a dialog that handles its own Escape keeps the panel open
   function onKeydown(e: KeyboardEvent) {
     if (e.key !== 'Escape' || e.defaultPrevented || !dashboard.detailOpen) return;
     dashboard.closeDetail();
@@ -54,7 +59,7 @@
 <div class="detail-overlay" class:open={dashboard.detailOpen} id="detail-overlay" onclick={onOverlayClick}>
   <div class="detail-panel" id="detail-panel">
     {#if task}
-      <TaskDetails {task} {archived} onclose={() => dashboard.closeDetail()}>
+      <TaskDetails {task} {archived} linked={shown.current?.linked} onclose={() => dashboard.closeDetail()}>
         {#snippet actions()}
           {#if pageHref}
             <a
@@ -68,6 +73,9 @@
           {/if}
         {/snippet}
       </TaskDetails>
+    {:else if shown.missing}
+      <!-- A reference that names no task: atm says so (the page holds no list of the tasks to check it against) -->
+      <p class="detail-missing" id="detail-missing">No task {dashboard.detailId} in this project.</p>
     {/if}
   </div>
 </div>
@@ -106,6 +114,9 @@
     font-size: var(--text-2xl);
     margin-bottom: var(--space-7);
     padding-right: var(--space-10);
+  }
+  .detail-missing {
+    color: var(--text-muted);
   }
   .detail-open-page {
     display: inline-flex;

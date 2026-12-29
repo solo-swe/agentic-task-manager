@@ -17,7 +17,6 @@ import {
   type MachineEntry,
 } from '../../src/lib/workspace-screen';
 
-// The Workspaces screen's rules (ATM-844, docs/workspaces-sidebar-design.md §5.1)
 describe('the Workspaces screen', () => {
   it.each([
     ['Work', 'work'],
@@ -62,13 +61,10 @@ describe('the Workspaces screen', () => {
 
   const ids = ['default', 'work', 'home', 'lab'];
   it.each([
-    // Up: before the one dropped on
     ['home', 'default', { before: 'default' }],
     ['lab', 'work', { before: 'work' }],
-    // Down: after it
     ['default', 'work', { before: 'home' }],
     ['work', 'lab', { before: null }],
-    // On itself, or one not listed: nothing
     ['work', 'work', null],
     ['nope', 'work', null],
   ])('%s dropped on %s goes %o', (dragged, target, order) => {
@@ -124,7 +120,6 @@ describe('the Workspaces screen', () => {
     expect(ids(closingTabs(tabs, 'home'))).toEqual({ open: [], pinned: [] });
   });
 
-  // ATM-1053: a workspace's remote entries, after its own projects, by machine
   const entry = (machine: string, over: Partial<RemoteProject> = {}): RemoteProject => ({
     machine,
     machineName: machine === 'box' ? 'Build box' : machine,
@@ -179,9 +174,7 @@ describe('the Workspaces screen', () => {
     ]);
   });
 
-  // ATM-1107: a remote entry's removal, asked from a project's right-click or its row
   describe('a remote entry removed', () => {
-    // box: default's atm, all of default's, work's lab; home: all of default's
     const groups = byMachine([
       entry('box'),
       entry('box', { all: true, id: null, name: null }),
@@ -209,7 +202,6 @@ describe('the Workspaces screen', () => {
       history: { entries: [{ address, state: {} }], at: 0 },
       ...(pinned ? { pinned: true } : {}),
     });
-    // Each page project's home, as the page lists them: atm and ci of box's default, lab of its work, and x of home's
     const homes: Record<string, RemoteHome> = {
       'atm@box': { machineName: 'Build box', ...at('atm') },
       'ci@box': { machineName: 'Build box', ...at('ci') },

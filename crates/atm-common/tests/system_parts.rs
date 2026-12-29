@@ -1,6 +1,3 @@
-//! The machine's own clock and environment, for real (ATM-987): the adapters a real runtime is built on, which no unit
-//! test touches.
-
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -13,7 +10,6 @@ fn the_system_clock_is_atms_now() {
     assert!(read >= before && read <= Instant::now());
 }
 
-/// Without waiting: a change told before the wait, and no time to wait
 #[test]
 fn the_system_clocks_wait_ends_on_a_change_told_or_its_time() {
     let (sent, told) = std::sync::mpsc::channel();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ServedSprints } from '$generated/types';
+import type { SprintViews } from '$generated/api';
 import {
   activeSprint,
   backlog,
@@ -10,18 +10,15 @@ import {
   sprintTasks,
 } from '../../src/lib/sprints';
 import type { Task } from '../../src/lib/types';
-import { sprint, viewed } from './views';
+import { derived, sprint, viewed } from './views';
 
-// The sprints as atm serves them with the tasks (ATM-720): their figures and each task's sprint are atm's (atm-lib's
-// sprints::views tests); the dashboard reads them
-const served: ServedSprints = {
+const served: SprintViews = {
   sprints: [
     sprint({ id: 'Foundations', state: 'closed', done: 1, total: 1 }),
     sprint({ id: 'Ada Lovelace', state: 'active', goal: 'Sign-in', release: '1.0', done: 1, total: 3, percent: 33 }),
     sprint({ id: 'Alan Turing' }),
   ],
   backlog: 2,
-  from_phases: false,
 };
 const task = (id: string, sprintName?: string, fields: Partial<Task> = {}): Task =>
   viewed(
@@ -39,14 +36,13 @@ describe('fromServedSprints', () => {
       ['Ada Lovelace', 'active', 33],
       ['Alan Turing', 'planned', 100],
     ]);
-    expect([model.backlog, model.derived]).toEqual([2, false]);
+    expect(model.backlog).toBe(2);
     expect(activeSprint(model)).toMatchObject({ id: 'Ada Lovelace', goal: 'Sign-in' });
     expect(ids(sprintTasks(model, tasks, 'Ada Lovelace'))).toEqual(['T-2', 'T-3']);
     expect(ids(backlog(model, tasks))).toEqual(['T-4']);
   });
 
-  it("an unmigrated project's phases, read-only; none before atm has served any", () => {
-    expect(fromServedSprints({ ...served, from_phases: true }).derived).toBe(true);
+  it('none before atm has served any', () => {
     expect(fromServedSprints(undefined)).toBe(NO_SPRINTS);
     expect(activeSprint(NO_SPRINTS)).toBeUndefined();
   });
@@ -54,9 +50,9 @@ describe('fromServedSprints', () => {
 
 describe('effectiveRelease', () => {
   it("is atm's (T-371, ATM-719): none from atm is none, whatever the task's own fields", () => {
-    const derived = { kind: 'todo', ready: true, waiting_for: [], priority: 'P2', archived: false };
-    expect(effectiveRelease({ ...tasks[1], derived: { ...derived, effective_release: '2.0' } })).toBe('2.0');
-    expect(effectiveRelease({ ...tasks[1], release: '1.1', derived })).toBeUndefined();
+    const facts = derived({ kind: 'todo', ready: true, priority: 'P2' });
+    expect(effectiveRelease({ ...tasks[1], derived: { ...facts, effective_release: '2.0' } })).toBe('2.0');
+    expect(effectiveRelease({ ...tasks[1], release: '1.1', derived: facts })).toBeUndefined();
     expect(effectiveRelease({ id: 'X', status: 'todo', release: '1.1' } as Task)).toBeUndefined();
   });
 });

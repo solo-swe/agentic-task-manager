@@ -1,6 +1,3 @@
-//! Opening a machine's connection for real (ATM-1035): corridor's client to a target, its states told as atm's, and
-//! over the system's `ssh` to where `remote.rs`'s `ssh_destination` says the machine is, unit-tested there.
-
 use std::sync::Arc;
 
 use atm_common::{Error, Machine, Result};

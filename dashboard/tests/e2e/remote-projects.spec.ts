@@ -1,11 +1,6 @@
-// Remote projects in the app's shell (ATM-1039, docs/remote-projects-design.md §5.1, §5.2): another machine's
-// projects listed with the workspace's own, marked with their machine, their pages read through the app's
-// remote_request; while the machine is away, what happened over the page's last answer, and Retry now. The fixture
-// plays the app's machine commands and atm on the machine.
 import type { Page } from '@playwright/test';
 import { expect, test, type TasksServer } from './helpers';
 
-/** The default workspace lists `atm` of Build box's workspace `work`, which holds it and another */
 async function withRemote(tasksServer: TasksServer) {
   await tasksServer.asApp();
   tasksServer
@@ -25,16 +20,13 @@ test.describe('remote projects in the app', () => {
     await withRemote(tasksServer);
     await page.goto('/');
     const row = page.locator('#app-sidebar-projects .app-sidebar-row[data-row="atm@box"]');
-    // Under its machine's header (ATM-1092): the row's name without the machine, said to a screen reader only
     await expect(page.locator('#app-sidebar-projects .app-sidebar-machine[data-machine="box"]')).toHaveText(
       'Build box',
     );
     await expect(row.locator('.app-sidebar-name')).toHaveText('ATM, on Build box');
     await expect(row.locator('.app-sidebar-name .visually-hidden')).toHaveText(', on Build box');
-    // Only the one the workspace names
     await expect(page.locator('#app-sidebar-projects .app-sidebar-row[data-row="other@box"]')).toHaveCount(0);
     await row.locator('[role="tab"]').click();
-    // Its own name marked too (the title bar shortens it)
     await expect(page).toHaveTitle(/Minimal Project @ Build box/);
     await page.locator('#tab-kanban').click();
     await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
@@ -42,8 +34,61 @@ test.describe('remote projects in the app', () => {
     expect(
       tasksServer.remoteRequests.some((r) => r.startsWith('box GET api/v2/workspaces/work/projects/atm/tasks')),
     ).toBe(true);
-    // Connected: nothing over the page
+    await expect
+      .poll(() =>
+        tasksServer.remoteRequests.some((r) =>
+          r.startsWith(
+            'box GET api/v2/workspaces/work/projects/atm/tasks?status=todo&sort=ready_first&fields=card&offset=0',
+          ),
+        ),
+      )
+      .toBe(true);
+    expect(
+      tasksServer.remoteRequests.some((r) => r.startsWith('box GET api/v2/workspaces/work/projects/atm/tally')),
+    ).toBe(true);
     await expect(page.locator('#remote-status')).toHaveCount(0);
+  });
+
+  test('a workspace switched away from and back shows its remote project’s page as it was left', async ({
+    page,
+    tasksServer,
+  }) => {
+    await withRemote(tasksServer);
+    tasksServer.workspaces(['work']);
+    await page.goto('/');
+    const remote = page.locator('#app-sidebar-projects .app-sidebar-row[data-row="atm@box"]');
+    await remote.locator('[role="tab"]').click();
+    await page.locator('#tab-list').click();
+    await expect(page).toHaveTitle(/Minimal Project @ Build box/);
+    const left = await page.evaluate(() => location.pathname);
+    expect(left).toMatch(/\/list$/);
+    const workspaces = page.locator('#sidebar-workspaces');
+    for (let round = 0; round < 2; round++) {
+      await workspaces.locator('.sidebar-workspace[data-id="work"]').click();
+      await expect(workspaces.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'work');
+      await workspaces.locator('.sidebar-workspace[data-id="default"]').click();
+      await expect(workspaces.locator('.sidebar-workspace.current')).toHaveAttribute('data-id', 'default');
+      await expect.poll(() => page.evaluate(() => location.pathname)).toBe(left);
+      await expect(page).toHaveTitle(/Minimal Project @ Build box/);
+      await expect(remote.locator('[role="tab"]')).toHaveAttribute('aria-selected', 'true');
+    }
+  });
+
+  test('an atm there of an older change API isn’t asked for pages: the board and List say to update it (ATM-1243)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await withRemote(tasksServer);
+    tasksServer.machineWhoami = { ...tasksServer.machineWhoami, api: '3.0' };
+    await page.goto('/');
+    await page.locator('#app-sidebar-projects .app-sidebar-row[data-row="atm@box"] [role="tab"]').click();
+    await page.locator('#tab-kanban').click();
+    const held = 'Build box runs an older atm: update it to see its tasks here.';
+    await expect(page.locator('#kanban .views-held')).toHaveText(held);
+    await expect(page.locator('#kanban .kanban-card')).toHaveCount(0);
+    await page.locator('#tab-list').click();
+    await expect(page.locator('#phases .views-held')).toHaveText(held);
+    expect(tasksServer.remoteRequests.some((r) => r.includes('/atm/tasks?') && r.includes('limit='))).toBe(false);
   });
 
   test('its machine away: what happened over the last answer, dimmed; Retry now connects again', async ({
@@ -61,14 +106,12 @@ test.describe('remote projects in the app', () => {
     );
     const banner = page.locator('#remote-status');
     await expect(banner).toContainText('Build box offline · retrying in 10 s');
-    // ATM-1055: counted down, then retrying… once due
     await page.clock.runFor(3_000);
     await expect(banner).toContainText('Build box offline · retrying in 7 s');
     await page.clock.runFor(7_000);
     await expect(banner).toContainText('Build box offline · retrying…');
     await expect(banner).toContainText('read-only');
     await expect(page.locator('#app-main')).toHaveClass(/remote-down/);
-    // The last answer stays
     await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
 
     await page.locator('#remote-retry').click();
@@ -93,14 +136,12 @@ test.describe('remote projects in the app', () => {
     await expect(page.locator('#remote-retry')).toHaveText('Retry');
   });
 
-  // ATM-1040 (§5.3): its pages are /projects/<id>@<machine>/…, the @ as it is
   test('its address keeps its machine, readable, from page to page', async ({ page, tasksServer }) => {
     await withRemote(tasksServer);
     await page.goto('/projects/atm%40box/kanban');
     await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
     await expect(page).toHaveURL(/\/projects\/atm@box\/kanban(\?|$)/);
     await page.locator('#kanban .kanban-card').first().click();
-    // In the app's tabs, a task opens its own page, under the same project
     await expect(page).toHaveURL(/\/projects\/atm@box\/tasks\/T-001$/);
   });
 
@@ -129,7 +170,6 @@ test.describe('remote projects in the app', () => {
     await expect(page).toHaveURL(/\/workspaces/);
   });
 
-  // ATM-1053 (§3.1): the Workspaces screen lists them after the workspace's own, by machine, and counts them
   test('on the Workspaces screen, by machine after its own, counted with them', async ({ page, tasksServer }) => {
     await withRemote(tasksServer);
     tasksServer.machines = [{ id: 'box', name: 'Build box', host: 'box.lan' }];
@@ -142,7 +182,6 @@ test.describe('remote projects in the app', () => {
     await expect(page.locator('#workspace-project-count')).toHaveText(String(own + 1));
   });
 
-  // ATM-1041 (§5.4): the views across projects take the remote ones too; an offline machine's are left out, said so
   test('in the views across projects with the others; left out, said so, while its machine is offline', async ({
     page,
     tasksServer,
@@ -151,7 +190,6 @@ test.describe('remote projects in the app', () => {
     await page.goto('/projects');
     await expect(page.locator('.project-card[data-id="atm@box"]')).toBeVisible();
     await page.goto('/board');
-    // The fixture's projects have no active sprint: every task
     await page.locator('#board-scope [data-scope="all"]').click();
     const cards = page.locator('#overview-panel [data-project="atm@box"]');
     await expect(cards.first()).toBeVisible();
@@ -164,7 +202,6 @@ test.describe('remote projects in the app', () => {
     await expect(page.locator('[data-absent="box"]')).toHaveCount(0);
     await expect(cards.first()).toBeVisible();
 
-    // A page loaded while it was offline: its projects' tasks asked for once it connects
     tasksServer.machineStates = { box: { state: { kind: 'offline' }, words: 'Build box offline' } };
     await page.reload();
     await expect(page.locator('[data-absent="box"]')).toBeVisible();
@@ -185,7 +222,6 @@ test.describe('remote projects in the app', () => {
     await expect.poll(() => tasksServer.remoteRequests).toContain('box GET api/v2/workspaces/work/search?q=only');
   });
 
-  // ATM-1051 (§5.2): a change to a remote project is its route on its machine, never the app's local command
   test.describe('a change to it', () => {
     const review = {
       review: {
@@ -240,7 +276,6 @@ test.describe('remote projects in the app', () => {
       await expect(page.locator('body')).toContainText('The plan, on Build box.');
       await tasksServer.tellMachine('box', { kind: 'offline' }, 'Build box offline');
       await commentOnIt(page, 'While away.');
-      // Under the box, which keeps what was typed; not again above the page (ATM-1049's F8)
       await expect(page.locator('.review-refused')).toContainText(
         'Not saved: Build box isn’t connected: nothing was changed.',
       );
@@ -268,7 +303,6 @@ test.describe('remote projects in the app', () => {
       'Copy path on Build box',
       /^Remove from .+…$/,
     ]);
-    // Over the sidebar it opened from, not under it
     const box = (await menu.boundingBox())!;
     const onTop = await page.evaluate(
       ([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('#app-context-menu')),
@@ -280,7 +314,6 @@ test.describe('remote projects in the app', () => {
     expect(tasksServer.workspaceChanges).toEqual([]);
   });
 
-  // ATM-1107: a remote project leaves the workspace, after the Workspaces screen's question, nothing on its machine
   test.describe('removed from the workspace', () => {
     const row = (page: Page) => page.locator('#app-sidebar-projects .app-sidebar-row[data-row="atm@box"]');
     const removed = (tasksServer: TasksServer) =>
@@ -304,7 +337,6 @@ test.describe('remote projects in the app', () => {
       await page.locator('#workspace-remove-confirm').click();
       await expect(page.locator('#workspace-editor .workspace-machine-group')).toHaveCount(0);
       expect(removed(tasksServer)).toEqual(['default/box/work/atm']);
-      // The app's watcher tells of the workspace's list, and the sidebar lists it no more
       await tasksServer.pushChange();
       await expect(row(page)).toHaveCount(0);
     });

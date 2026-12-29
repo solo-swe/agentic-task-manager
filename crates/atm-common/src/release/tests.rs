@@ -1,6 +1,3 @@
-//! A checked release read by what it is: its state (planned when the file gave none) and each field absent when the
-//! release doesn't have it; written back as the task file had it.
-
 use serde_json::{Value, json};
 
 use super::{PullRequestRef, Release, ReleaseState};
@@ -21,7 +18,6 @@ fn release(stored: Value) -> Release {
     serde_json::from_value(stored).unwrap()
 }
 
-/// The release as the task file keeps it.
 fn entry(release: &Release) -> String {
     serde_json::to_string(release).unwrap()
 }
@@ -68,8 +64,8 @@ fn a_release_is_released_planned_again_archived_and_renamed_where_it_is() {
     r.rename(id("1.0.0"));
     assert_eq!(
         serde_json::to_string(&r).unwrap(),
-        r#"{"id":"1.0.0","name":"One","state":"archived"}"#,
-        "its ID stays first"
+        r#"{"id":"1.0.0","state":"archived","name":"One"}"#,
+        "its ID first"
     );
 }
 
@@ -99,12 +95,12 @@ fn a_release_without_a_state_is_planned_and_its_entry_says_none() {
 
 #[test]
 fn a_release_stores_its_state_when_its_file_has_one_or_it_was_given_one() {
+    assert!(release(json!({"id": "1.0", "state": "released"})).stores_state());
     for stored in [
-        json!({"id": "1.0", "state": "released"}),
         json!({"id": "1.0", "state": "gone"}),
         json!({"id": "1.0", "state": null}),
     ] {
-        assert!(release(stored.clone()).stores_state(), "{stored}");
+        assert!(!release(stored.clone()).stores_state(), "{stored}");
     }
     let mut archived = release(json!({"id": "1.0"}));
     archived.archive();
@@ -156,7 +152,7 @@ fn a_release_atm_wrote_is_written_back_byte_for_byte() {
         format!(
             r#"{{"id":"1.0","state":"released","name":"One","target":"2026-12-01","pr":{{"number":7,"url":"https://x/7"}},"released_at":"{AT}"}}"#
         ),
-        r#"{"id":"Beta","target":"2026-12-01","name":"B","state":"planned","pinned":true}"#.into(),
+        r#"{"id":"Beta","state":"planned","name":"B","target":"2026-12-01"}"#.into(),
         r#"{"id":"1.0"}"#.into(),
     ] {
         let read = release(serde_json::from_str(&text).unwrap());
@@ -164,19 +160,14 @@ fn a_release_atm_wrote_is_written_back_byte_for_byte() {
     }
 }
 
-/// A field of the wrong type reads as absent and is written back as it was; planning it again forgets an unreadable
-/// release time
 #[test]
-fn a_malformed_field_reads_as_absent_and_is_kept_until_it_is_changed() {
+fn a_malformed_field_reads_as_absent() {
     let text = r#"{"id":"1.0","pr":{"number":"seven"},"released_at":"2026-12-02"}"#;
     let mut read = release(serde_json::from_str(text).unwrap());
     assert_eq!((read.pull_request(), read.released_at()), (None, None));
-    assert_eq!(entry(&read), text);
+    assert_eq!(entry(&read), r#"{"id":"1.0"}"#);
     read.plan_again();
-    assert_eq!(
-        entry(&read),
-        r#"{"id":"1.0","pr":{"number":"seven"},"state":"planned"}"#
-    );
+    assert_eq!(entry(&read), r#"{"id":"1.0","state":"planned"}"#);
     read.record_pull_request(8, None);
     assert_eq!(json!(read)["pr"], json!({"number": 8}));
 }
@@ -197,17 +188,7 @@ fn an_entry_without_a_release_id_is_no_release() {
 }
 
 #[test]
-fn a_release_names_its_malformed_fields_not_those_it_doesnt_know() {
+fn a_release_reads_what_it_cant_read_as_absent_and_writes_only_its_own_fields() {
     let read = release(json!({"id": "1.0", "pr": {"number": "x"}, "custom": 1, "state": "gone"}));
-    assert_eq!(
-        crate::json_record::held_by_name(&read.malformed_fields()),
-        [
-            ("pr", r#"{"number":"x"}"#.into()),
-            ("state", "'gone'".into())
-        ]
-    );
-    assert_eq!(
-        release(json!({"id": "1.0", "custom": 1})).malformed_fields(),
-        Vec::new()
-    );
+    assert_eq!(serde_json::to_value(&read).unwrap(), json!({"id": "1.0"}));
 }

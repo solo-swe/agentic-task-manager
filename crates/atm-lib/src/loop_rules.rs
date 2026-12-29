@@ -1,15 +1,11 @@
-//! The loop's rules (docs/parallel-agents-design.md; docs/sprints-and-releases-design.md §3): which tasks a selection covers, the order the loop takes them in, and the next one, with why there
-//! is none (`project status` shows it; `loop next` hands it out, with its slice). The same order as the dashboard's
-//! Next up.
-
 use std::collections::HashSet;
 
 use atm_common::keys::task_order;
 use atm_common::quote::quoted;
 use atm_common::rules::{ForeignDependency, unfinished_dependencies};
 use atm_common::{
-    Actor, CoordinationRecord, Error, ForeignReference, Instant, Kind, ProjectRecord, Result,
-    ReviewState, Sprint, SprintId, SprintState, Task, TaskId, TypeId, Vocabulary, WorktreePath,
+    Actor, CoordinationRecord, Error, ForeignReference, Instant, Kind, Result, ReviewState, Sprint,
+    SprintId, SprintState, Task, TaskId, TypeId, Vocabulary, WorktreePath,
 };
 
 pub use atm_common::project_record::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
@@ -34,8 +30,6 @@ fn sprint_id<'v>(vocab: &'v Vocabulary, task: &Task) -> Option<&'v str> {
     vocab.sprint_id_of(task).map(SprintId::as_str)
 }
 
-/// The tasks a selection covers, in any status, with each one's rank in the selection's own order and the words for
-/// it; or why the selection can't be made (no active sprint).
 struct SelectionCoverage<'t> {
     tasks: Vec<&'t Task>,
     rank: Vec<usize>,
@@ -43,10 +37,9 @@ struct SelectionCoverage<'t> {
     problem: Option<String>,
 }
 
-/// Whether a selection keeps a task, and its rank in the selection's own order.
 type KeepAndRank<'v> = Box<dyn Fn(&Task) -> Option<usize> + 'v>;
 
-#[allow(clippy::too_many_lines)] // reason: one case per kind of selection
+#[allow(clippy::too_many_lines, reason = "one case per kind of selection")]
 fn select<'t>(
     vocab: &Vocabulary,
     tasks: &[&'t Task],
@@ -70,10 +63,8 @@ fn select<'t>(
         }
         scope = "the listed tasks".into();
         let order: Vec<TaskId> = sel.tasks.clone();
-        // The last place an ID is listed, as a dict of the IDs by place has it
         Box::new(move |t| t.id().and_then(|id| order.iter().rposition(|o| o == id)))
     } else if sel.all {
-        // The active sprint, then the planned ones in order, then the backlog (closed sprints' leftovers before it)
         let n = sprints.len();
         let place: Vec<(String, usize)> = sprints
             .iter()
@@ -156,7 +147,6 @@ fn select<'t>(
                 .then_some(0)
         })
     } else {
-        // A project without sprints: every task, as before sprints
         Box::new(|_| Some(0))
     };
     let mut kept = Vec::new();
@@ -179,9 +169,12 @@ fn select<'t>(
     })
 }
 
-/// Whether a task back from review may go to `agent` at `now`: always to the agent that worked on it; to others once
-/// one lease length has passed since the review ended (SR-3.9).
-fn offered_to(record: &ProjectRecord, task: &Task, agent: Option<&Actor>, now: Instant) -> bool {
+fn offered_to(
+    settings: &atm_common::Project,
+    task: &Task,
+    agent: Option<&Actor>,
+    now: Instant,
+) -> bool {
     let Some(agent) = agent.filter(|a| **a != "") else {
         return true;
     };
@@ -191,7 +184,7 @@ fn offered_to(record: &ProjectRecord, task: &Task, agent: Option<&Actor>, now: I
     let Some(reviewed) = task.reviewed_at() else {
         return true;
     };
-    now >= crate::leases::lease_until(record, reviewed)
+    now >= crate::leases::lease_until(settings, reviewed)
 }
 
 /// What the loop sees for a selection: the tasks it could take now in its order, the selection's tasks, the
@@ -212,9 +205,6 @@ pub struct LoopOrder<'t> {
     pub problem: Option<String>,
 }
 
-/// The tasks blocked or in review in another worktree than `here` (T-204): this worktree's copy doesn't say so until
-/// the branches merge. A wait recorded here is the task's own status here, which the loop reads from the task itself
-/// (ATM-657: a review decided here left a record that kept the task from its agent).
 fn waiting_elsewhere(store: &CoordinationRecord, here: Option<&WorktreePath>) -> HashSet<TaskId> {
     store
         .waiting_entries()
@@ -230,10 +220,10 @@ fn waiting_elsewhere(store: &CoordinationRecord, here: Option<&WorktreePath>) ->
 ///
 /// # Errors
 /// A selection naming a task or sprint the project doesn't have (exit code 2); an archive that can't be read.
-#[allow(clippy::too_many_arguments)] // reason: the loop's inputs
+#[allow(clippy::too_many_arguments, reason = "the loop's inputs")]
 pub fn loop_order<'t>(
     vocab: &Vocabulary,
-    record: &ProjectRecord,
+    settings: &atm_common::Project,
     tasks: &[&'t Task],
     store: &CoordinationRecord,
     here: Option<&WorktreePath>,
@@ -244,6 +234,9 @@ pub fn loop_order<'t>(
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
     now: Instant,
 ) -> Result<LoopOrder<'t>> {
+    vocab
+        .collection
+        .require(atm_common::collection::Feature::Claims)?;
     let selected = select(vocab, tasks, sel)?;
     if let Some(problem) = selected.problem {
         return Ok(LoopOrder {
@@ -255,13 +248,12 @@ pub fn loop_order<'t>(
             problem: Some(problem),
         });
     }
-    // Tasks back from review come first (SR-3.9): the agent that worked on them gets them back for a lease length
     let kind = |t: &Task| t.kind(vocab);
     let mut candidates: Vec<(&Task, bool, usize)> = Vec::new();
     for (t, r) in selected.tasks.iter().zip(&selected.rank) {
         let rework = kind(t) == Some(Kind::Review)
             && t.review_state().is_some_and(ReviewState::awaits_agent)
-            && offered_to(record, t, agent, now);
+            && offered_to(settings, t, agent, now);
         if rework {
             candidates.push((t, true, *r));
         }
@@ -271,7 +263,6 @@ pub fn loop_order<'t>(
             candidates.push((t, false, *r));
         }
     }
-    // Work done together with the user waits for them, unless they're watching (SR-3.5)
     let is_together = |t: &Task| t.is_with_user();
     let together: Vec<&Task> = candidates
         .iter()
@@ -285,7 +276,9 @@ pub fn loop_order<'t>(
     taken.extend(store.claimed().chain(store.completed()));
     let mut ready = Vec::new();
     for c in &candidates {
+        let named = agent.filter(|a| **a != "");
         if c.0.id().is_some_and(|id| taken.contains(id))
+            || named.is_some_and(|me| c.0.worked_on_by_another(Some(me), now))
             || !unfinished_dependencies(vocab, tasks, c.0, archived, foreign)?.is_empty()
         {
             continue;
@@ -296,7 +289,6 @@ pub fn loop_order<'t>(
         (!a.1).cmp(&!b.1).then(a.2.cmp(&b.2)).then_with(|| {
             a.0.priority_rank(vocab)
                 .cmp(&b.0.priority_rank(vocab))
-                // By number (ADR-007), else by ID as before task keys
                 .then_with(|| task_order(a.0, b.0))
         })
     });
@@ -315,10 +307,14 @@ pub fn loop_order<'t>(
 ///
 /// # Errors
 /// As [`loop_order`].
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // reason: the loop's inputs and each reason it gives
+#[allow(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "the loop's inputs and each reason it gives"
+)]
 pub fn next_task<'t>(
     vocab: &Vocabulary,
-    record: &ProjectRecord,
+    settings: &atm_common::Project,
     tasks: &[&'t Task],
     store: &CoordinationRecord,
     here: Option<&WorktreePath>,
@@ -330,7 +326,7 @@ pub fn next_task<'t>(
     now: Instant,
 ) -> Result<(Option<&'t Task>, Option<String>)> {
     let order = loop_order(
-        vocab, record, tasks, store, here, sel, agent, with_user, archived, foreign, now,
+        vocab, settings, tasks, store, here, sel, agent, with_user, archived, foreign, now,
     )?;
     if let Some(problem) = order.problem {
         return Ok((None, Some(problem)));

@@ -1,6 +1,3 @@
-//! What the hook answers for each event: unread comments and decisions as context, a reply held, nothing without any
-//! or for another event, and each event's line with what it has.
-
 use serde_json::json;
 
 use super::{HookAnswer, hook_answer};
@@ -8,12 +5,10 @@ use crate::review_listen::{Arrival, CommentKind, HeardComment, HeardDecision, Re
 use crate::reviews::Status;
 use atm_common::Instant;
 
-/// A time as the tests write it
 fn at(text: &str) -> Instant {
     Instant::parse(text).expect("a time")
 }
 
-/// Ana's comment `c3` on CR-7, on the whole review
 fn comment(body: &str) -> HeardComment {
     HeardComment {
         review: atm_common::review::ReviewRef("CR-7".to_string()),

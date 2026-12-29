@@ -1,128 +1,117 @@
+use atm_common::review::{ChainId, CommentId, ReviewRef, Status};
+use atm_common::{Actor, Instant};
+use atm_vcs::fake::id;
+
 use super::{WaitReason, WaitingReview, needs, waiting_for, waiting_on};
-use crate::model::{
-    Actor, Anchor, Chain, ChainId, Comment, CommentId, Review, ReviewHeader, ReviewId, ReviewRef,
-    Status,
+use crate::code_review::test_support::{identity, waiting_data};
+use crate::code_review::{
+    Anchor, Chain, ChainPlace, Comment, CommentContent, CommentKind, CommentState, CommitId,
+    LiveReview, Markdown, ReviewData, ReviewModel, RoundNumber,
 };
 
-fn header(status: Status, author: Option<&str>, reviewers: &[&str]) -> ReviewHeader {
-    ReviewHeader {
-        id: ReviewId("r".into()),
-        reference: ReviewRef("CR-1".into()),
-        number: 1,
-        title: "T".into(),
+fn data(status: Status, author: Option<&str>, reviewers: &[&str]) -> ReviewData {
+    ReviewData {
         status,
-        tasks: Vec::new(),
-        author: author.map(Actor::from),
-        worker: None,
-        reviewers: reviewers.iter().map(|r| Actor::from(*r)).collect(),
-        baseline: None,
-        created: at("2026-11-17T10:00:00Z"),
-        updated: at("2026-11-17T10:00:00Z"),
+        author: author.map(Actor::named),
+        reviewers: reviewers.iter().copied().map(Actor::named).collect(),
+        ..waiting_data()
     }
 }
 
-/// A time as the tests write it
-fn at(text: &str) -> atm_common::Instant {
-    atm_common::Instant::parse(text).expect("a time")
+fn at(text: &str) -> Instant {
+    Instant::parse(text).expect("a time")
 }
 
-/// A review of `header` with one chain: a top-level comment by `top` at minute 0, and replies by `replies` at the
-/// minutes after
-fn talked(header: ReviewHeader, top: &str, replies: &[&str]) -> Review {
-    let comment = |id: usize, by: &str| Comment {
-        id: CommentId(format!("c{id}")),
-        author: Actor::from(by),
-        at: at(&format!("2026-11-18T10:{id:02}:00Z")),
-        body: "x".into(),
-        resolved: None,
-        poke: false,
-        replies: Vec::new(),
+fn talked(data: ReviewData, top: &str, replies: &[&str]) -> ReviewModel {
+    let comment = |n: usize, by: &str| Comment {
+        content: CommentContent {
+            id: CommentId(format!("c{n}")),
+            kind: CommentKind::Remark,
+            author: Actor::named(by),
+            body: Markdown::new("x"),
+            state: CommentState::Published,
+        },
+        at: at(&format!("2026-11-18T10:{n:02}:00Z")),
     };
-    let mut first = comment(0, top);
-    first.resolved = Some(false);
-    first.replies = replies
-        .iter()
-        .enumerate()
-        .map(|(i, by)| comment(i + 1, by))
-        .collect();
-    Review {
-        header,
-        summary: String::new(),
+    ReviewModel::Live(LiveReview {
+        identity: identity("CR-1"),
+        data,
+        baseline: CommitId::new(id("base")),
         chains: vec![Chain {
             id: ChainId("t1".into()),
-            anchor: Anchor::default(),
-            comments: vec![first],
+            place: ChainPlace {
+                anchor: Anchor::Review,
+                made_in: RoundNumber::FIRST,
+                snippet: None,
+            },
+            first: comment(0, top),
+            replies: replies
+                .iter()
+                .enumerate()
+                .map(|(i, by)| comment(i + 1, by))
+                .collect(),
+            resolution: None,
         }],
-        rounds: Vec::new(),
-    }
+    })
 }
 
-/// ATM-606: what a review waits on the user for: its decision or round, or an answer they haven't answered yet
 #[test]
 fn a_review_waits_on_you_for_its_decision_or_for_an_answer_since_you_last_wrote() {
-    let ana = Actor::from("Ana");
+    let ana = Actor::named("Ana");
     let agent = Some("claude:a");
     let (review, answered) = (Some(WaitReason::Review), Some(WaitReason::Answered));
     for (case, talk, expected) in [
-        // Its decision is yours: whatever was written
         (
             "open, you its reviewer",
-            talked(header(Status::Waiting, agent, &["Ana"]), "Ana", &[]),
+            talked(data(Status::Waiting, agent, &["Ana"]), "Ana", &[]),
             review,
         ),
-        // Sent back, the agent answered you after your comment
         (
             "sent back, answered",
             talked(
-                header(Status::ChangesRequested, agent, &["Ana"]),
+                data(Status::ChangesRequested, agent, &["Ana"]),
                 "Ana",
                 &["claude:a"],
             ),
             answered,
         ),
-        // ...and you answered back: nothing new
         (
             "sent back, you wrote last",
             talked(
-                header(Status::ChangesRequested, agent, &["Ana"]),
+                data(Status::ChangesRequested, agent, &["Ana"]),
                 "Ana",
                 &["claude:a", "Ana"],
             ),
             None,
         ),
-        // Someone else's review: you never wrote in it and aren't named
         (
             "not yours",
             talked(
-                header(Status::ChangesRequested, agent, &["Bo"]),
+                data(Status::ChangesRequested, agent, &["Bo"]),
                 "Bo",
                 &["claude:a"],
             ),
             None,
         ),
-        // A draft waits on no one, even one naming you
         (
             "a draft naming you",
-            talked(header(Status::Draft, agent, &["Ana"]), "claude:a", &[]),
+            talked(data(Status::Draft, agent, &["Ana"]), "claude:a", &[]),
             None,
         ),
-        // A live review you wrote in, answered by its agent: its decision is yours anyway
         (
             "live, answered",
-            talked(header(Status::Live, agent, &["Ana"]), "Ana", &["claude:a"]),
+            talked(data(Status::Live, agent, &["Ana"]), "Ana", &["claude:a"]),
             review,
         ),
-        // Your own review: the comments of others on it
         (
             "your own, commented on",
-            talked(header(Status::Waiting, Some("Ana"), &["Bo"]), "Bo", &[]),
+            talked(data(Status::Waiting, Some("Ana"), &["Bo"]), "Bo", &[]),
             answered,
         ),
-        // Decided: nothing waits, answered or not
         (
             "approved",
             talked(
-                header(Status::Approved, agent, &["Ana"]),
+                data(Status::Approved, agent, &["Ana"]),
                 "Ana",
                 &["claude:a"],
             ),
@@ -130,11 +119,7 @@ fn a_review_waits_on_you_for_its_decision_or_for_an_answer_since_you_last_wrote(
         ),
         (
             "closed",
-            talked(
-                header(Status::Closed, agent, &["Ana"]),
-                "Ana",
-                &["claude:a"],
-            ),
+            talked(data(Status::Closed, agent, &["Ana"]), "Ana", &["claude:a"]),
             None,
         ),
     ] {
@@ -143,12 +128,26 @@ fn a_review_waits_on_you_for_its_decision_or_for_an_answer_since_you_last_wrote(
 }
 
 #[test]
+fn a_draft_reply_is_no_answer() {
+    let ana = Actor::named("Ana");
+    let mut talk = talked(
+        data(Status::ChangesRequested, Some("claude:a"), &["Ana"]),
+        "Ana",
+        &["claude:a"],
+    );
+    let ReviewModel::Live(live) = &mut talk else {
+        unreachable!("talked makes a live review")
+    };
+    live.chains[0].replies[0].content.state = CommentState::Draft;
+    assert_eq!(waiting_for(&talk, &ana), None);
+}
+
+#[test]
 fn a_review_needs_its_reviewers_while_open_and_its_author_once_sent_back() {
-    let ana = Actor::from("Ana");
+    let ana = Actor::named("Ana");
     for (status, author, reviewers, expected) in [
         (Status::Waiting, Some("claude:a"), &["Ana"][..], true),
         (Status::Waiting, Some("claude:a"), &["Bo"][..], false),
-        // No reviewers named: anyone but the author
         (Status::Waiting, Some("claude:a"), &[][..], true),
         (Status::Waiting, Some("Ana"), &[][..], false),
         (Status::Waiting, None, &[][..], true),
@@ -166,56 +165,53 @@ fn a_review_needs_its_reviewers_while_open_and_its_author_once_sent_back() {
         (Status::Closed, None, &[][..], false),
     ] {
         assert_eq!(
-            needs(&header(status, author, reviewers), &ana),
+            needs(&data(status, author, reviewers), &ana),
             expected,
             "{status:?} {author:?} {reviewers:?}"
         );
     }
 }
 
-/// Of many reviews, those waiting on you, the longest waiting first, each with why; none of none
 #[test]
 fn the_reviews_waiting_on_you_come_longest_waiting_first() {
-    let ana = Actor::from("Ana");
+    let ana = Actor::named("Ana");
     assert_eq!(waiting_on(Vec::new(), &ana), Vec::new());
-    let updated = |mut h: ReviewHeader, time: &str, reference: &str| {
-        h.updated = at(time);
-        h.reference = ReviewRef(reference.into());
-        h
+    let updated = |mut d: ReviewData, time: &str, reference: &str, top: &str| {
+        d.updated = at(time);
+        let mut review = talked(d, top, &[]);
+        review.refer_to_as(ReviewRef(reference.into()));
+        review
     };
     let newer = updated(
-        header(Status::Waiting, Some("claude:a"), &["Ana"]),
+        data(Status::Waiting, Some("claude:a"), &["Ana"]),
         "2026-11-20T10:00:00Z",
         "CR-2",
+        "claude:a",
     );
     let older = updated(
-        header(Status::Waiting, Some("Ana"), &["Bo"]),
+        data(Status::Waiting, Some("Ana"), &["Bo"]),
         "2026-11-19T10:00:00Z",
         "CR-1",
+        "Bo",
     );
     let not_yours = updated(
-        header(Status::Waiting, Some("claude:a"), &["Bo"]),
+        data(Status::Waiting, Some("claude:a"), &["Bo"]),
         "2026-11-18T10:00:00Z",
         "CR-3",
+        "claude:a",
     );
-    let reviews = vec![
-        talked(newer.clone(), "claude:a", &[]),
-        talked(not_yours, "claude:a", &[]),
-        talked(older.clone(), "Bo", &[]),
+    let expected = vec![
+        WaitingReview {
+            review: older.clone(),
+            reason: WaitReason::Answered,
+        },
+        WaitingReview {
+            review: newer.clone(),
+            reason: WaitReason::Review,
+        },
     ];
-    assert_eq!(
-        waiting_on(reviews, &ana),
-        [
-            WaitingReview {
-                header: older,
-                reason: WaitReason::Answered
-            },
-            WaitingReview {
-                header: newer,
-                reason: WaitReason::Review
-            },
-        ]
-    );
+    assert_eq!(expected[0].review.identity().reference.0, "CR-1");
+    assert_eq!(waiting_on(vec![newer, not_yours, older], &ana), expected);
 }
 
 #[test]

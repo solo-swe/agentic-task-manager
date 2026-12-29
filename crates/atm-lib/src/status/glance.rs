@@ -1,7 +1,3 @@
-//! `atm status` (ATM-1145): where the project stands, short. The active sprint and how far it is, the project's
-//! progress, and the tasks in progress, in review and blocked: the long report's lists ([`status_report`]), each
-//! review read for whom it waits on.
-
 use atm_common::review::{Actor, ReviewRef};
 use atm_common::{BlockedOn, Kind, Result, SprintId, Task, TaskId, Vocabulary};
 use serde::Serialize;
@@ -72,7 +68,6 @@ pub struct Glance {
     pub unlistened: Vec<ReviewRef>,
 }
 
-/// `tasks`' progress: done, not skipped, skipped.
 fn progress_of(vocab: &Vocabulary, tasks: &[&Task]) -> Progress {
     let count = |kind: Kind| tasks.iter().filter(|t| t.kind(vocab) == Some(kind)).count();
     let skipped = count(Kind::Skipped);
@@ -109,12 +104,12 @@ fn sprint_of(vocab: &Vocabulary, all: &[&Task]) -> Option<SprintGlance> {
 /// Task data that can't be read; a review store that can't be read while a task is in review.
 pub fn glance(project: &Project) -> Result<Glance> {
     let report = status_report(project, &Filters::default())?.report;
-    let store = project.store();
-    let vocab = store.vocabulary()?;
-    let all = store.list_tasks()?;
-    // The reviews read only when a task waits on one
-    let headers = if report.in_review.iter().any(|r| r.review.is_some()) {
-        crate::reviews::store(project)?.list_reviews(&crate::reviews::ReviewFilter::default())?
+    let data = project.data();
+    let vocab = &data.vocabulary()?;
+    let held = data.tasks(&atm_db::Query::new())?;
+    let all: Vec<&Task> = held.iter().collect();
+    let listed = if report.in_review.iter().any(|r| r.review.is_some()) {
+        crate::reviews::store(project)?.list(&crate::reviews::ReviewFilter::default())?
     } else {
         Vec::new()
     };
@@ -122,16 +117,18 @@ pub fn glance(project: &Project) -> Result<Glance> {
         .in_review
         .into_iter()
         .map(|r| {
-            let header = r
-                .review
-                .as_ref()
-                .and_then(|reference| headers.iter().find(|h| h.reference == *reference));
+            let data = r.review.as_ref().and_then(|reference| {
+                listed
+                    .iter()
+                    .find(|l| l.identity().reference == *reference)
+                    .map(crate::reviews::ReviewModel::data)
+            });
             ReviewWait {
                 id: r.id,
                 name: r.name,
                 elsewhere: r.elsewhere,
-                reviewers: header.map(|h| h.reviewers.clone()).unwrap_or_default(),
-                author: header.and_then(|h| h.author.clone()),
+                reviewers: data.map(|d| d.reviewers.clone()).unwrap_or_default(),
+                author: data.and_then(|d| d.author.clone()),
                 review: r.review,
             }
         })
@@ -153,7 +150,6 @@ pub fn glance(project: &Project) -> Result<Glance> {
         in_progress: report.in_progress,
         in_review,
         blocked,
-        // Reviews that can't be read here name none: the glance is about the tasks first
         unlistened: crate::review_listen::unlistened(project)
             .map(|found| crate::review_listen::references(&found))
             .unwrap_or_default(),

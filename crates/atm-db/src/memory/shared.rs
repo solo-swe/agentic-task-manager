@@ -1,26 +1,19 @@
-//! A project's task data in memory that every open of the project shares (ADR-013 §5, the `memory` scheme), as the
-//! opens of a file store share its files: an open reads what the data is when it opens (as a file store reads its
-//! files once), a change is made on the data as it is then and is what the next open reads, and each subscription is
-//! told of every open's writes.
-
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use atm_common::inbox::Inbox;
-use atm_common::{CoordinationRecord, ProjectRecord, Result, Task, Vocabulary};
-use serde_json::Value;
+use atm_common::clash::{ClashId, ClashValue, FieldClash};
+use atm_common::sync_status::{SyncOutcome, SyncStatus, SyncUrgency};
+use atm_common::{Project, ProjectRecord, ProjectUid, Result, Task, TaskId};
 
+use super::dao::{MemoryEntryDao, MemoryProjectDao, MemoryTaskDao};
 use super::{Listeners, MemoryStore, lock};
-use crate::interface::Store;
-use crate::stamp::StoreStamp;
+use crate::interface::{Dao, Store};
 use crate::subscription::{OnChange, Subscription};
-use crate::working::{ChangeData, WorkingCopy};
+use crate::task_store::TaskStore;
 
 /// One project's task data in memory, the same for every open of it.
 #[derive(Clone)]
 pub struct SharedMemoryStore {
     data: Arc<Mutex<MemoryStore>>,
-    /// Told after each write, once the data's lock is let go: a subscriber may open the project again
     listeners: Arc<Listeners>,
 }
 
@@ -36,115 +29,178 @@ impl SharedMemoryStore {
 
     /// The data opened: a store reading it as it is now, whose changes are made on it.
     #[must_use]
-    pub fn open(&self) -> Box<dyn Store> {
-        Box::new(MemoryStoreOpening {
+    pub fn open(&self) -> TaskStore {
+        TaskStore::Memory(Box::new(MemoryStoreOpening {
             snapshot: lock(&self.data).clone(),
             shared: self.clone(),
-        })
+        }))
     }
 
-    /// `write` made on the data as it is now; then this opening reads the data as written, and the subscriptions are
-    /// told when anything was.
     fn write(
         &self,
         snapshot: &mut MemoryStore,
         write: impl FnOnce(&mut MemoryStore) -> Result<()>,
     ) -> Result<()> {
-        let written = {
-            let mut data = lock(&self.data);
-            let result = write(&mut data);
+        self.write_data(|data| {
+            let result = write(data);
             *snapshot = data.clone();
             result
-        };
+        })
+    }
+
+    pub(super) fn write_data(
+        &self,
+        write: impl FnOnce(&mut MemoryStore) -> Result<()>,
+    ) -> Result<()> {
+        let written = write(&mut lock(&self.data));
         self.listeners.tell();
         written
     }
+
+    pub(super) fn read_data<T>(&self, read: impl FnOnce(&MemoryStore) -> T) -> T {
+        read(&lock(&self.data))
+    }
+
+    pub(super) fn cursor(&self) -> atm_common::ChangeCursor {
+        self.read_data(MemoryStore::cursor)
+    }
 }
 
-/// One open of a [`SharedMemoryStore`]: the data as it was when opened, and the shared data its changes are made on.
-struct MemoryStoreOpening {
+pub struct MemoryStoreOpening {
     snapshot: MemoryStore,
     shared: SharedMemoryStore,
 }
 
 impl Store for MemoryStoreOpening {
-    fn vocabulary(&self) -> Result<&Vocabulary> {
-        self.snapshot.vocabulary()
+    fn refresh(&mut self) -> Result<()> {
+        self.snapshot = self.shared.read_data(MemoryStore::clone);
+        Ok(())
     }
 
-    fn list_tasks(&self) -> Result<Vec<&Task>> {
-        self.snapshot.list_tasks()
+    fn task_dao(&self) -> Result<impl Dao<Task, Id = TaskId> + '_> {
+        Ok(MemoryTaskDao::new(
+            self.shared.clone(),
+            crate::TaskPlace::Working,
+        ))
     }
 
-    fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
-        self.snapshot.get_task(id)
+    fn archive_dao(&self) -> Result<impl Dao<Task, Id = TaskId> + '_> {
+        Ok(MemoryTaskDao::new(
+            self.shared.clone(),
+            crate::TaskPlace::Archive,
+        ))
     }
 
-    fn get_archived_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
-        self.snapshot.get_archived_task(id)
+    fn project_dao(&self) -> Result<impl Dao<Project, Id = ProjectUid> + '_> {
+        Ok(MemoryProjectDao::new(self.shared.clone()))
     }
 
-    fn list_archived(&self) -> Result<Vec<&Task>> {
-        self.snapshot.list_archived()
+    fn sprint_dao(&self) -> Result<impl Dao<atm_common::Sprint, Id = atm_common::SprintId> + '_> {
+        Ok(MemoryEntryDao::new(self.shared.clone()))
     }
 
-    fn working_copy(&self) -> Option<&Path> {
-        self.snapshot.working_copy()
+    fn release_dao(
+        &self,
+    ) -> Result<impl Dao<atm_common::Release, Id = atm_common::ReleaseId> + '_> {
+        Ok(MemoryEntryDao::new(self.shared.clone()))
     }
 
-    fn task_branches(&self) -> crate::TaskBranchSupport {
-        self.snapshot.task_branches()
-    }
-
-    fn record(&self) -> Result<&ProjectRecord> {
-        self.snapshot.record()
-    }
-
-    fn read_coordination(&self) -> CoordinationRecord {
-        self.snapshot.read_coordination()
+    fn capabilities(&self) -> crate::StoreCapabilities {
+        self.snapshot.capabilities()
     }
 
     fn stored_size(&self) -> crate::interface::StoredSize {
-        self.snapshot.stored_size()
-    }
-
-    fn inbox(&self, archived: bool) -> Result<Inbox> {
-        self.snapshot.inbox(archived)
-    }
-
-    fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
-        let shared = self.shared.clone();
-        shared.write(&mut self.snapshot, |data| data.change(change))
+        crate::interface::StoredSize::default()
     }
 
     fn exists(&self) -> bool {
         self.snapshot.exists()
     }
 
-    fn create(&mut self, document: &Value) -> Result<()> {
+    fn create(&mut self, record: &ProjectRecord) -> Result<()> {
         let shared = self.shared.clone();
-        shared.write(&mut self.snapshot, |data| data.create(document))
+        shared.write(&mut self.snapshot, |data| data.create(record))
     }
 
-    /// What the data is made of now, not when it was opened: as a file store's stamp reads its files now
-    fn stamp(&self) -> StoreStamp {
-        lock(&self.shared.data).stamp()
+    fn cursor(&self) -> Result<atm_common::ChangeCursor> {
+        Ok(self.shared.cursor())
     }
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         Ok(self.shared.listeners.add(on_change))
     }
 
-    fn working_copies(&self) -> Vec<WorkingCopy> {
-        self.snapshot.working_copies()
+    fn replica(&self) -> crate::ReplicaSupport<'_> {
+        if self.snapshot.keeps_a_replica() {
+            crate::ReplicaSupport::Kept(self)
+        } else {
+            crate::ReplicaSupport::NotKept("this store keeps nothing to sync")
+        }
     }
 
-    fn copy_tasks(&self, folder: &str) -> Vec<Task> {
+    fn doctor(&self) -> crate::StorageReport {
+        self.snapshot.doctor()
+    }
+
+    fn task_history(
+        &self,
+        id: &atm_common::TaskId,
+        limit: std::num::NonZeroU32,
+    ) -> Option<Result<atm_common::revision_history::TaskRevisions>> {
+        self.snapshot.task_history(id, limit)
+    }
+}
+
+impl MemoryStoreOpening {
+    pub(crate) fn working_copy_revision(&self, folder: &str) -> Option<atm_common::Revision> {
+        self.shared.read_data(|data| data.copy_revision(folder))
+    }
+
+    pub(crate) fn working_copy_tasks(&self, folder: &str) -> Vec<Task> {
         self.snapshot.copy_tasks(folder)
     }
 
-    fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>> {
-        self.snapshot.copy_store(folder)
+    pub(crate) fn working_copy_store(&self, folder: &str) -> Result<TaskStore> {
+        self.snapshot
+            .copy_at(folder)
+            .map(|copy| SharedMemoryStore::new(copy.clone()).open())
+            .ok_or_else(|| atm_common::Error::failed(format!("no working copy in {folder}")))
+    }
+}
+
+impl crate::Replica for MemoryStoreOpening {
+    fn sync(&self, _urgency: SyncUrgency) -> Result<SyncOutcome> {
+        Ok(SyncOutcome::Synced)
+    }
+
+    fn sync_status(&self) -> Result<SyncStatus> {
+        Ok(self.snapshot.sync_status())
+    }
+
+    fn clashes(&self) -> Result<Vec<FieldClash>> {
+        Ok(self.snapshot.clashes())
+    }
+
+    fn settle(&self, clash: &ClashId, _value: Option<&ClashValue>) -> Result<()> {
+        self.shared.write_data(|data| data.settle(clash))
+    }
+}
+
+#[cfg(test)]
+impl crate::test_support::ChangeSetStore for MemoryStoreOpening {
+    fn write_changes(
+        &mut self,
+        changes: &mut dyn FnMut() -> Result<crate::ChangeSet>,
+    ) -> Result<()> {
+        let shared = self.shared.clone();
+        shared.write(&mut self.snapshot, |data| data.write_changes(changes))
+    }
+
+    fn archive_record(&self) -> Result<ProjectRecord> {
+        Ok(ProjectRecord::of(
+            atm_common::Project::default(),
+            self.snapshot.archive.clone(),
+        ))
     }
 }
 

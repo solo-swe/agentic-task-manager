@@ -1,13 +1,9 @@
-//! Submodule pointers between a recipe's two ends (ADR-018 §4.2): the net change of each submodule, as for any file.
-//! A pointer moved and moved back shows nothing; one moved twice shows one move, from where it was at `from` to where
-//! it is at `to`.
-
 use std::collections::BTreeMap;
 
 use atm_common::{ProjectPath, Result};
 use atm_vcs::VersionControl;
 
-use super::{CommitId, DiffRecipe};
+use super::{CommitId, DiffRecipe, VersionTree};
 
 /// A submodule at a commit: the commit its path points to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,9 +82,9 @@ impl SubmodulePointers {
     /// # Errors
     /// Version control's, when it can't list either end (a commit the clone hasn't).
     pub fn of(recipe: &DiffRecipe, vcs: &dyn VersionControl) -> Result<Self> {
-        let at = |commit: &CommitId| -> Result<Vec<SubmoduleState>> {
+        let at = |end: &VersionTree| -> Result<Vec<SubmoduleState>> {
             Ok(vcs
-                .submodules_at(&commit.rev())?
+                .submodules_at(&end.rev())?
                 .into_iter()
                 .map(|link| SubmoduleState {
                     path: link.path,

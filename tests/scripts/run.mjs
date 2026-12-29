@@ -1,5 +1,6 @@
-// Runs every tests/scripts/*.test.mjs file with node:test, against this checkout's atm (`cargo build` first; T-478).
-// The tests drive atm as a user would. `pnpm run test:scripts` in dashboard/ builds the binary and runs it.
+// Runs every tests/scripts/*.test.mjs file with node:test, against this checkout's atm (T-478). The tests drive atm as
+// a user would. `cargo make integration-cli [<file>.test.mjs …]` builds what changed first, then runs this (ATM-1370);
+// CI runs it directly, on the binary its build job made.
 // Usage: node tests/scripts/run.mjs [--file-limit=<seconds>] [--quiet] [--shard=N/M] [<file>.test.mjs …]
 // `--shard=N/M` runs the N-th of M shards (shard.mjs): CI splits the suite across machines where it is slow.
 //

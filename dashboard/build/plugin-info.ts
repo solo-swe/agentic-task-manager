@@ -5,7 +5,6 @@ import type { PluginInfo } from '../src/lib/plugin-info.ts';
 import { workspacePackage } from './workspace.ts';
 
 const ID = 'virtual:atm-plugin-info';
-/** The command's name, `atm`; the About dialog shows it with the full name (D-1.4) */
 const NAME = 'atm';
 const FULL_NAME = 'Agentic Task Manager';
 const RESOLVED_ID = '\0' + ID;
@@ -31,7 +30,6 @@ export function readPluginInfo(cargoToml: string, changelog: string): PluginInfo
     fullName: FULL_NAME,
     description: text('description'),
     version: text('version'),
-    // Cargo's form, `Name <email>`: the name only
     author: author.replace(/\s*<[^>]*>\s*$/, ''),
     license: text('license'),
     repository: text('repository'),
@@ -39,7 +37,6 @@ export function readPluginInfo(cargoToml: string, changelog: string): PluginInfo
   };
 }
 
-// Exposes readPluginInfo's result as `import info from 'virtual:atm-plugin-info'`, inlined in the build.
 export function pluginInfoModule(cargoTomlPath: string, changelogPath: string): Plugin {
   return {
     name: 'atm-plugin-info',

@@ -1,6 +1,3 @@
-//! One module per top-level command (docs/porting-to-rust.md §2): each holds its clap subcommands, its handlers and
-//! its area's text.
-
 pub mod agents;
 pub mod claim;
 pub mod code;
@@ -49,23 +46,43 @@ impl Context {
     }
 }
 
+fn refused_for_problems(
+    project: &atm_lib::Project,
+    named: Option<&[TaskId]>,
+) -> atm_common::Result<()> {
+    let Ok(problems) = project.store().problems() else {
+        return Ok(());
+    };
+    let touched = |id: &str| named.is_none_or(|ids| ids.iter().any(|t| t.as_str() == id));
+    let of_a_task = || {
+        problems
+            .tasks
+            .iter()
+            .filter(|(id, _)| touched(id))
+            .min_by(|a, b| a.0.cmp(b.0))
+            .map(|(id, own)| format!("task {}: {}", atm_common::quote::quoted(id), own.join("; ")))
+    };
+    match problems.file.first().cloned().or_else(of_a_task) {
+        Some(first) => Err(atm_common::Error::failed(format!(
+            "{first}; run atm doctor"
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// The folder a command runs in, the atm it runs in, and the project there, opened the first time the command asks for
 /// it: a command that refuses what it was given, or only says what it would do, opens none, and one that asks again
 /// gets the same project. A unit test gives it a runtime of memory parts and a project in it, and reads the project
 /// back after the command.
 pub struct WorkingFolder<'a> {
     path: &'a std::path::Path,
-    /// The atm it runs in, as it was loaded where the process started (a unit test's of memory parts); a configuration
-    /// that couldn't be read is the error of every command that needs it (ATM-987)
     runtime: atm_common::Result<atm_lib::AtmRuntime>,
-    /// Where its project is, as its runtime opens it: the folder's, but a unit test's project in memory
     address: atm_common::ProjectAddress,
     project: Option<atm_lib::Project>,
-    /// Who runs atm here, once asked: `ATM_AGENT`, the agent harness's session, git's user
-    /// ([`atm_lib::actor::agent_identity`]); in a unit test, its project's actor
+    collection: atm_common::Collection,
     runner: Option<atm_common::Actor>,
-    /// What the command was given on its standard input, once asked
     input: std::cell::OnceCell<String>,
+    named: Option<Vec<TaskId>>,
 }
 
 /// The most of a command's standard input read (a harness's hook's JSON; ATM-708).
@@ -83,8 +100,10 @@ impl<'a> WorkingFolder<'a> {
             runtime,
             address: atm_common::ProjectAddress::of_folder(path),
             project: None,
+            collection: atm_common::Collection::Tasks,
             runner: None,
             input: std::cell::OnceCell::new(),
+            named: None,
         }
     }
 
@@ -102,8 +121,10 @@ impl<'a> WorkingFolder<'a> {
                 .address()
                 .unwrap_or_else(|| atm_common::ProjectAddress::of_folder(path)),
             runner: project.actor().cloned(),
+            collection: project.collection(),
             project: Some(project),
             input: std::cell::OnceCell::new(),
+            named: None,
         }
     }
 
@@ -120,8 +141,10 @@ impl<'a> WorkingFolder<'a> {
             runtime: Ok(runtime),
             address: atm_common::ProjectAddress::of_folder(path),
             project: None,
+            collection: atm_common::Collection::Tasks,
             runner,
             input: std::cell::OnceCell::new(),
+            named: None,
         }
     }
 
@@ -139,42 +162,57 @@ impl<'a> WorkingFolder<'a> {
         self.runtime.as_ref().map_err(Clone::clone)
     }
 
-    /// The project at or above `folder`, opened in its runtime; with `tolerant`, a task file with problems is read as
-    /// the dashboard does.
+    /// The project at or above `folder`, opened in its runtime.
     ///
     /// # Errors
-    /// atm's configuration can't be read; a folder that holds no project, or one whose task file can't be read.
-    pub fn open(
-        &self,
-        folder: &std::path::Path,
-        tolerant: bool,
-    ) -> atm_common::Result<atm_lib::Project> {
+    /// atm's configuration can't be read; a folder that holds no project.
+    pub fn open(&self, folder: &std::path::Path) -> atm_common::Result<atm_lib::Project> {
         self.runtime()?
-            .open_project(&atm_common::ProjectAddress::of_folder(folder), tolerant)
+            .open_project(&atm_common::ProjectAddress::of_folder(folder))
     }
 
-    /// Its project, opened now if it wasn't yet.
+    /// The command works on `collection` of its project (`--collection`): the project, once opened, is on it.
     ///
     /// # Errors
-    /// A folder that holds no project, or one whose task file can't be read.
+    /// Its project, already open, has no other collection (a copy of it on another working copy's tasks).
+    pub fn on_collection(&mut self, collection: atm_common::Collection) -> atm_common::Result<()> {
+        if let Some(project) = self.project.take() {
+            self.project = Some(project.on_collection(collection)?);
+        }
+        self.collection = collection;
+        Ok(())
+    }
+
+    fn opened(&mut self) -> atm_common::Result<atm_lib::Project> {
+        match self.project.take() {
+            Some(project) => Ok(project),
+            None => self
+                .runtime()?
+                .open_project(&self.address)?
+                .on_collection(self.collection),
+        }
+    }
+
+    /// Its project, opened now if it wasn't yet, refused when its data has problems (T-222: a command never works on
+    /// data it can only read in part): its settings, and the tasks the command named ([`Self::resolved`]), every task
+    /// when it named none.
+    ///
+    /// # Errors
+    /// A folder that holds no project; the first problem of its data, saying to run `atm doctor`.
     pub fn project(&mut self) -> atm_common::Result<&mut atm_lib::Project> {
-        let project = match self.project.take() {
-            Some(project) => project,
-            None => self.runtime()?.open_project(&self.address, false)?,
-        };
-        Ok(self.project.insert(project))
+        let named = self.named.clone();
+        let project = self.project_with_problems()?;
+        refused_for_problems(project, named.as_deref())?;
+        Ok(project)
     }
 
-    /// Its project, opened now if it wasn't yet, reading a task file with problems as the dashboard does rather than
-    /// refusing it.
+    /// Its project, opened now if it wasn't yet, its data read as far as it can be when it has problems: for the
+    /// commands that show it as the dashboard does (T-377), what is wrong with it said by its store.
     ///
     /// # Errors
-    /// A folder that holds no project, or one whose task file can't be read at all.
-    pub fn tolerant_project(&mut self) -> atm_common::Result<&mut atm_lib::Project> {
-        let project = match self.project.take() {
-            Some(project) => project,
-            None => self.runtime()?.open_project(&self.address, true)?,
-        };
+    /// A folder that holds no project.
+    pub fn project_with_problems(&mut self) -> atm_common::Result<&mut atm_lib::Project> {
+        let project = self.opened()?;
         Ok(self.project.insert(project))
     }
 
@@ -217,8 +255,10 @@ impl<'a> WorkingFolder<'a> {
                 atm_common::ProjectAddress::of_folder(path)
             },
             project: None,
+            collection: self.collection,
             runner: self.runner.clone().filter(|_| here),
             input: self.input.clone(),
+            named: None,
         }
     }
 
@@ -244,10 +284,11 @@ impl<'a> WorkingFolder<'a> {
     /// # Errors
     /// A folder that holds no project, or one whose task file can't be read.
     pub fn project_as(&mut self, agent: Option<&str>) -> atm_common::Result<&mut atm_lib::Project> {
-        let project = match self.project.take() {
-            Some(project) => project,
-            None => self.runtime()?.open_project(&self.address, false)?,
-        };
+        let project = self.opened()?;
+        if let Err(refused) = refused_for_problems(&project, self.named.as_deref()) {
+            self.project = Some(project);
+            return Err(refused);
+        }
         let actor = self.actor(agent)?;
         Ok(self.project.insert(project.with_actor(Some(actor))))
     }
@@ -260,13 +301,24 @@ impl<'a> WorkingFolder<'a> {
     /// # Errors
     /// A reference that names no task, or several, in a keys-format project.
     pub fn resolved(&mut self, references: &[String]) -> atm_common::Result<Vec<TaskId>> {
-        match self.project() {
-            Ok(project) => project.resolve_tasks(references),
-            Err(e) => references
-                .iter()
-                .map(|r| TaskId::parse(r).map_err(|_| e.clone()))
-                .collect(),
-        }
+        let named = self.named.get_or_insert_default().clone();
+        let settled = self
+            .project_with_problems()
+            .and_then(|project| refused_for_problems(project, Some(&named)).map(|()| project));
+        let ids = match settled {
+            Ok(project) => project.resolve_tasks(references)?,
+            Err(e) => {
+                return references
+                    .iter()
+                    .map(|r| TaskId::parse(r).map_err(|_| e.clone()))
+                    .collect();
+            }
+        };
+        self.named
+            .get_or_insert_default()
+            .extend(ids.iter().cloned());
+        self.project()?;
+        Ok(ids)
     }
 
     /// [`Self::resolved`] for one.
@@ -293,8 +345,8 @@ impl<'a> WorkingFolder<'a> {
     pub fn palette(&mut self) -> crate::output::Palette {
         self.project()
             .ok()
-            .and_then(|p| p.store().record().ok())
-            .map(crate::output::Palette::of_record)
+            .and_then(|p| p.data().vocabulary().ok())
+            .map(crate::output::Palette::of_vocab)
             .unwrap_or_default()
     }
 

@@ -4,7 +4,6 @@ declare module 'virtual:atm-changelog' {
 }
 
 declare module 'virtual:atm-help' {
-  /** docs/help.md, as written */
   const text: string;
   export default text;
 }

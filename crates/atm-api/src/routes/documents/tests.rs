@@ -1,7 +1,3 @@
-//! The documents and files routes on a project whose working copy and commits are a [`FakeRepository`]'s. Which paths
-//! atm-docs refuses (outside the project, hidden, too large, …) is atm-docs' and its tests': here, that the routes
-//! answer each class of result with its status, and tag and keep what they serve as they promise.
-
 use atm_lib::workspaces::Member;
 use atm_lib::{FakeRepository, WorkingCopyFile};
 use serde_json::{Value, json};
@@ -15,11 +11,8 @@ const PATH: &str = "docs/a b.md";
 const QUERY: &str = "path=docs%2Fa+b.md";
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
 
-/// A change to the repository, named for the test's message.
 type RepositoryEdit = (&'static str, fn(&mut FakeRepository));
 
-/// A working copy of `docs/a b.md`, `README.md` and the image `pixel.png`, with the commit `r1` holding
-/// `docs/pic.gif` (a GIF), `docs/a.md` and `notes.txt`.
 fn repository() -> FakeRepository {
     let mut repo =
         FakeRepository::with_files(&[(PATH, "# A b\n\nText.\n"), ("README.md", "# Read me\n")]);
@@ -37,24 +30,20 @@ fn repository() -> FakeRepository {
     repo
 }
 
-/// `repo`'s full object ID for the commit `name`.
 fn commit(repo: &FakeRepository, name: &str) -> String {
     repo.names[name].to_string()
 }
 
-/// A commit `HEAD` moves to, which the repository holds nothing of.
 fn moved_head() -> atm_common::ObjectId {
     atm_common::ObjectId::parse(&"c".repeat(40)).unwrap()
 }
 
-/// The project `p1`, its version control `repo`.
 fn member(repo: &FakeRepository) -> Member {
     MemoryRuntime::of(project(&json!([])))
         .with_vcs("p1", repo.handle())
         .member("p1")
 }
 
-/// The project `p1`, outside version control.
 fn without_git() -> Member {
     MemoryRuntime::of(project(&json!([]))).member("p1")
 }
@@ -67,7 +56,6 @@ fn file(project: &Member, text: &str, request: &HeaderMap) -> Answer {
     answer(get_file(project, &query(text), request))
 }
 
-/// What atm-lib makes of it, as JSON.
 fn json_of(value: &impl serde::Serialize) -> Value {
     serde_json::to_value(value).expect("JSON")
 }
@@ -78,7 +66,6 @@ fn a_document_is_atm_libs_json_tagged_with_its_version_and_the_commit() {
     let project = member(&repo);
     let answer = document(&project, QUERY, &plain());
     assert_eq!(answer.status, StatusCode::OK);
-    // The path as the query has it, decoded
     let path = DocumentPath::parse(PATH).unwrap();
     assert_eq!(answer.json(), json_of(&project.document(&path).unwrap()));
     assert_eq!(answer.json()["path"], PATH);
@@ -138,7 +125,6 @@ fn an_image_is_its_bytes_sandboxed_tagged_with_its_version_alone() {
     let again = file(&project, "path=pixel.png", &having(&tag));
     assert_eq!(again.status, StatusCode::NOT_MODIFIED);
     assert!(again.header("content-security-policy").ends_with("sandbox"));
-    // An image doesn't depend on the commit; its file does
     let mut moved = repository();
     moved.head = Some(moved_head());
     assert_eq!(
@@ -152,7 +138,6 @@ fn an_image_is_its_bytes_sandboxed_tagged_with_its_version_alone() {
     );
 }
 
-/// What atm-docs refuses in the working copy, for either route: its status and message, no tag
 #[test]
 fn a_path_atm_docs_refuses_is_its_status_untagged() {
     let mut repo = repository();
@@ -186,7 +171,6 @@ fn a_path_atm_docs_refuses_is_its_status_untagged() {
             assert_eq!(answer.tag(), "", "{path}");
         }
     }
-    // A project outside version control has no files to read
     for answer in [
         document(&without_git(), QUERY, &plain()),
         file(&without_git(), "path=pixel.png", &plain()),
@@ -196,7 +180,6 @@ fn a_path_atm_docs_refuses_is_its_status_untagged() {
     }
 }
 
-/// The files route serves images whose bytes match their name, nothing else
 #[test]
 fn a_file_that_isnt_an_image_its_name_says_is_refused() {
     let mut repo = repository();
@@ -209,8 +192,6 @@ fn a_file_that_isnt_an_image_its_name_says_is_refused() {
     }
 }
 
-/// ATM-689: an image at a revision (a review's image file's side), at a full object ID: sandboxed, tagged by atm's
-/// version, the revision and the path, and kept (a 304 without reading)
 #[test]
 fn an_image_at_a_full_object_id_is_its_bytes_kept() {
     let repo = repository();
@@ -228,7 +209,6 @@ fn an_image_at_a_full_object_id_is_its_bytes_kept() {
         first.tag(),
         etag(&json!(["image-at", VERSION, at, "docs/pic.gif"]))
     );
-    // Seen: a 304, even where the repository no longer has it
     let again = file(
         &member(&FakeRepository::default()),
         &text,
@@ -239,8 +219,6 @@ fn an_image_at_a_full_object_id_is_its_bytes_kept() {
     assert_eq!(again.header("cache-control"), KEPT.1);
 }
 
-/// What atm-docs refuses at a revision, for either route: its status, neither tagged nor kept (the file may be
-/// readable later: a submodule checked out, a fetch)
 #[test]
 fn a_refusal_at_a_full_object_id_is_its_status_and_not_kept() {
     let repo = repository();
@@ -282,9 +260,6 @@ fn a_refusal_at_a_full_object_id_is_its_status_and_not_kept() {
     }
 }
 
-/// A review round's side is named by a full object ID in git's lower case (ATM-671, audit H6): anything else (a short
-/// ID, a name that moves, upper case, another length, an expression git would work out, an option) is refused before
-/// the repository is read, for either route
 #[test]
 fn a_revision_but_a_full_object_id_is_refused_and_never_kept() {
     let repo = repository();
@@ -314,14 +289,11 @@ fn a_revision_but_a_full_object_id_is_refused_and_never_kept() {
             assert_eq!(answer.tag(), "", "{revision}");
         }
     }
-    // A blank revision is none: the working copy's
     let blank = document(&project, &format!("{QUERY}&at="), &plain());
     assert_eq!(blank.status, StatusCode::OK);
     assert_eq!(blank.json()["path"], PATH);
 }
 
-/// A side named by a full object ID (SHA-1 or SHA-256) never changes: tagged by atm's version (ATM-672, audit H9), the
-/// revision and the path, kept by the browser, a 304 without reading it again (ATM-587)
 #[test]
 fn a_document_at_a_full_object_id_is_kept_and_a_304_once_seen() {
     let mut repo = repository();
@@ -353,7 +325,6 @@ fn a_document_at_a_full_object_id_is_kept_and_a_304_once_seen() {
             tag,
             etag(&json!(["document-at", VERSION, revision, "docs/a.md"]))
         );
-        // Another atm's answer is another tag
         assert_ne!(
             tag,
             etag(&json!(["document-at", "0.0.0", revision, "docs/a.md"]))
@@ -361,7 +332,6 @@ fn a_document_at_a_full_object_id_is_kept_and_a_304_once_seen() {
         let again = document(&member(&FakeRepository::default()), &text, &having(&tag));
         assert_eq!(again.status, StatusCode::NOT_MODIFIED);
         assert_eq!(again.header("cache-control"), KEPT.1);
-        // Another path at the same revision, or another revision: another tag
         for other in [
             format!("path=notes.txt&at={sha1}"),
             format!(
@@ -376,8 +346,6 @@ fn a_document_at_a_full_object_id_is_kept_and_a_304_once_seen() {
     }
 }
 
-/// ATM-765: no path (none, blank, or other parameters only) is the project's documents, atm-lib's listing as it is,
-/// for the query given (decoded), tagged by its stamp and the query
 #[test]
 fn no_path_is_the_listing_of_the_query_tagged_by_its_stamp() {
     let project = member(&repository());
@@ -417,7 +385,6 @@ fn no_path_is_the_listing_of_the_query_tagged_by_its_stamp() {
     );
 }
 
-/// Asked again with its tag: a 304, until the documents or the query change
 #[test]
 fn the_listing_is_a_304_until_its_documents_or_query_change() {
     let repo = repository();
@@ -448,7 +415,6 @@ fn the_listing_is_a_304_until_its_documents_or_query_change() {
     }
 }
 
-/// Without git there is no stamp: the listing (none, and why), untagged, every time
 #[test]
 fn a_listing_without_git_is_never_tagged() {
     let mut not_a_repository = repository();
@@ -462,7 +428,6 @@ fn a_listing_without_git_is_never_tagged() {
     }
 }
 
-/// A document whose bytes can't be read, once its version is had, is its error, untagged
 #[test]
 fn a_document_that_cant_be_read_is_its_error_untagged() {
     let mut repo = repository();
@@ -473,7 +438,6 @@ fn a_document_that_cant_be_read_is_its_error_untagged() {
     assert_eq!(answer.tag(), "");
 }
 
-/// A search longer than atm-docs takes: its `Invalid`, untagged
 #[test]
 fn a_listing_atm_docs_refuses_is_its_status() {
     let text = format!("q={}", "a".repeat(201));

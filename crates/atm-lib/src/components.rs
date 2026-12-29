@@ -1,9 +1,3 @@
-//! The project's components (docs/sprints-and-releases-design.md §2, SR-2.7):
-//! list them, define one ([`add_component`]), change one ([`edit`]), rename one ([`rename`]); moving a label onto a
-//! component, or giving it to the tasks its globs match (T-324, [`moving`]), changes the archive's tasks too, in the
-//! same store change. The rules (which files a component has, the IDs a task may name) are atm-common's
-//! ([`atm_common::components`]).
-
 mod edit;
 mod moving;
 mod rename;
@@ -14,7 +8,7 @@ pub use rename::{RenamedComponent, rename_component};
 
 use atm_common::quote::quoted;
 use atm_common::{Component, ComponentId, Error, Label, Result, ReviewMode, Vocabulary};
-use atm_db::working::ChangeData;
+use atm_db::{Field, FieldValue, Query, TaskPlace};
 use serde::Serialize;
 
 use crate::project::Project;
@@ -24,7 +18,6 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
 
-/// The place of component `id` among the project's; refused, naming the components there, when there is none.
 fn component_place(vocab: &Vocabulary, id: &ComponentId) -> Result<usize> {
     vocab
         .components
@@ -83,24 +76,25 @@ pub struct ListedComponent {
 /// # Errors
 /// A task file that can't be read.
 pub fn list_components(project: &Project) -> Result<Vec<ListedComponent>> {
-    let store = project.store();
-    let mut tasks = store.list_tasks()?;
-    tasks.extend(store.list_archived()?);
-    Ok(store
-        .vocabulary()?
+    let data = project.data();
+    data.vocabulary()?
         .components
         .iter()
-        .map(|c| ListedComponent {
-            component: ComponentDetails::of(c.clone()),
-            tasks: tasks
-                .iter()
-                .filter(|t| t.components().any(|own| c.id() == own))
-                .count(),
+        .map(|c| {
+            let holding = Query::new()
+                .in_places(&[TaskPlace::Working, TaskPlace::Archive])
+                .eq(
+                    Field::named("components"),
+                    FieldValue::Text(c.id().as_str().to_owned()),
+                );
+            Ok(ListedComponent {
+                component: ComponentDetails::of(c.clone()),
+                tasks: data.tasks(&holding)?.len(),
+            })
         })
-        .collect())
+        .collect()
 }
 
-/// Globs are never empty.
 fn check_globs(globs: &[String]) -> Result<()> {
     if globs.iter().any(String::is_empty) {
         return Err(invalid("--path needs a glob, e.g. 'dashboard/**'"));
@@ -128,34 +122,36 @@ pub fn add_component(
             "--assign gives the component to the tasks its globs match: it needs --path",
         ));
     }
-    project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.record)?;
-        if vocab.find_component(new_id).is_some() {
-            return Err(invalid(format!(
-                "there is already a component {} (atm component edit changes it)",
-                quoted(new_id.as_str())
-            )));
-        }
-        // The name shown: the label given, else the label's own text (meta.labels), else none
-        let shown = label
-            .filter(|l| !l.is_empty())
-            .map(String::from)
-            .or_else(|| {
-                from_label
-                    .and_then(|l| work.record.label_text(l))
-                    .map(String::from)
-            });
-        let mut component = Component::new(new_id.clone(), shown.as_deref(), paths);
-        if review.is_some() {
-            component.set_review(review);
-        }
-        let mut components = vocab.components.clone();
-        components.push(component.clone());
-        work.record.set_components(&components);
-        let moved = move_and_assign(work, &component, from_label, assign)?;
-        Vocabulary::of_record(&work.record)?; // checks meta.components, as atm db init would
-        Ok((component, moved))
-    })
+    project.decide_with_archive(
+        |project| moving::read_for(project, from_label, assign),
+        |record, archived| {
+            let vocab = Vocabulary::of_record(record)?;
+            if vocab.find_component(new_id).is_some() {
+                return Err(invalid(format!(
+                    "there is already a component {} (atm component edit changes it)",
+                    quoted(new_id.as_str())
+                )));
+            }
+            let shown = label
+                .filter(|l| !l.is_empty())
+                .map(String::from)
+                .or_else(|| {
+                    from_label
+                        .and_then(|l| record.label_text(l))
+                        .map(String::from)
+                });
+            let mut component = Component::new(new_id.clone(), shown.as_deref(), paths);
+            if review.is_some() {
+                component.set_review(review);
+            }
+            let mut components = vocab.components.clone();
+            components.push(component.clone());
+            record.set_components(&components);
+            let moved = move_and_assign(record, archived, &component, from_label, assign)?;
+            Vocabulary::of_record(record)?;
+            Ok((component, moved))
+        },
+    )
 }
 
 #[cfg(test)]

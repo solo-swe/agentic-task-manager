@@ -9,7 +9,9 @@
 //   "expect": {
 //     "exit": 0,
 //     "stdout": "exact text", "json": <value parsed from stdout>, "stdoutIncludes": ["..."], "stderrIncludes": ["..."],
-//     "files": { "path": "exact text" | <JSON value> | true (exists) | false (absent) },
+//     "files": { "path": "exact text" | <JSON value> | { "$subset": <JSON value> } | true (exists) | false (absent) },
+//              ($subset: the file's JSON has what the value has, an object's other keys left out, an array's items
+//              each matched in order: a task's random UUID, say)
 //     "git": { "staged": ["path", ...] }    `git diff --cached --name-status` lines, e.g. "R docs/a .agentic-task-manager/a"
 //   }
 // }
@@ -41,7 +43,23 @@ function checkFile(root, file, expected) {
   if (expected === true) return;
   const text = fs.readFileSync(full, 'utf8');
   if (typeof expected === 'string') assert.equal(text, expected, file);
-  else assert.deepEqual(JSON.parse(text), expected, file);
+  else if (expected && typeof expected === 'object' && '$subset' in expected) {
+    const actual = JSON.parse(text);
+    assert.deepEqual(subset(actual, expected.$subset), expected.$subset, file);
+  } else assert.deepEqual(JSON.parse(text), expected, file);
+}
+
+/** What of `actual` the shape of `expected` reaches: an object's keys `expected` has, an array's items in order. */
+function subset(actual, expected) {
+  if (Array.isArray(expected) && Array.isArray(actual))
+    return actual.map((item, i) => (i < expected.length ? subset(item, expected[i]) : item));
+  if (expected && typeof expected === 'object' && actual && typeof actual === 'object' && !Array.isArray(actual))
+    return Object.fromEntries(
+      Object.keys(expected)
+        .filter((k) => k in actual)
+        .map((k) => [k, subset(actual[k], expected[k])]),
+    );
+  return actual;
 }
 
 describe('scenarios', () => {

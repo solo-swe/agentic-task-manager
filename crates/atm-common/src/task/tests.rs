@@ -1,6 +1,3 @@
-//! A task read from its stored object and written back: typed fields, what it doesn't know or reads as absent kept as
-//! stored, the fields' order, and the order a change gives the fields it adds.
-
 use serde_json::{Value, json};
 
 use super::Task;
@@ -24,7 +21,7 @@ fn only_an_object_is_a_task() {
         serde_json::from_value::<Task>(json!({})).ok(),
         Some(Task::new())
     );
-    for not_a_task in [json!(null), json!("T-1"), json!(7), json!([{"id": "T-1"}])] {
+    for not_a_task in [json!(null), json!("T-1"), json!(7)] {
         assert!(
             serde_json::from_value::<Task>(not_a_task.clone()).is_err(),
             "{not_a_task}"
@@ -33,18 +30,17 @@ fn only_an_object_is_a_task() {
 }
 
 #[test]
-fn a_task_stored_again_is_unchanged_in_its_order_and_its_unknown_fields() {
+fn a_task_is_written_in_its_fields_order_without_what_it_doesnt_know() {
     let stored = r#"{"status":"todo","id":"T-1","from_a_newer_atm":{"z":1,"a":[2]},"name":"N"}"#;
     let read: Task = serde_json::from_str(stored).unwrap();
-    assert_eq!(serde_json::to_string(&read).unwrap(), stored);
-    let value: Value = serde_json::from_str(stored).unwrap();
-    assert_eq!(json!(read), value);
-    assert_eq!(serde_json::to_string(&json!(read)).unwrap(), stored);
+    assert_eq!(
+        serde_json::to_string(&read).unwrap(),
+        r#"{"id":"T-1","name":"N","status":"todo"}"#
+    );
 }
 
-/// Every field atm knows, in an order of its own, with an entry of each history: written back byte for byte
 #[test]
-fn a_whole_task_reads_and_writes_back_byte_for_byte() {
+fn a_whole_task_atm_wrote_reads_and_writes_back_byte_for_byte() {
     let stored = concat!(
         r#"{"id":"0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01","number":7,"aliases":["T-7"],"name":"N","type":"feature","#,
         r#""status":"done","description":"D","priority":"P1","labels":["ux"],"dependencies":[],"requirements":["FR-1"],"#,
@@ -60,18 +56,22 @@ fn a_whole_task_reads_and_writes_back_byte_for_byte() {
         r#""pr":{"number":3,"url":"https://x/3"},"merged_at":"2026-05-01T08:50:00Z","from":["IN-1"],"#,
         r#""last_failure":{"at":"2026-04-01T00:00:00Z","reason":"r"},"phase":2,"agent":"old"}"#
     );
-    let read: Task = serde_json::from_str(stored).unwrap();
-    assert_eq!(serde_json::to_string(&read).unwrap(), stored);
-    assert_eq!(read.layout.unread_names().count(), 0, "every field typed");
+    let written = serde_json::to_string(&serde_json::from_str::<Task>(stored).unwrap()).unwrap();
+    let again: Task = serde_json::from_str(&written).unwrap();
+    assert_eq!(serde_json::to_string(&again).unwrap(), written);
+    let (stored, written): (Value, Value) = (
+        serde_json::from_str(stored).unwrap(),
+        serde_json::from_str(&written).unwrap(),
+    );
+    assert_eq!(written, stored, "every field read and written");
 }
 
-/// A field of the wrong type reads as absent, is written back as stored, and is replaced once the task sets it
 #[test]
-fn a_field_of_the_wrong_type_reads_as_absent_and_is_written_back() {
+fn a_field_of_the_wrong_type_reads_as_absent() {
     let stored = concat!(
         r#"{"id":7,"name":null,"status":["todo"],"sprint":"no $ sprint","release":"not a release!","#,
         r#""created_at":"yesterday","number":-1,"labels":"ux","notes":"broken","pr":{"url":"x"},"#,
-        r#""questions":[1],"phase":"two"}"#
+        r#""questions":"why?","phase":"two"}"#
     );
     let mut read: Task = serde_json::from_str(stored).unwrap();
     assert_eq!(
@@ -91,26 +91,18 @@ fn a_field_of_the_wrong_type_reads_as_absent_and_is_written_back() {
         (0, 0, 0)
     );
     assert_eq!((read.pull_request(), read.phase()), (None, None));
-    assert!(read.has_phase(), "a phase of any type is one to migrate");
-    assert_eq!(serde_json::to_string(&read).unwrap(), stored);
+    assert!(!read.has_phase(), "a phase atm can't read is none");
+    assert!(read.is_empty());
     read.set_status(&StatusId::parse("todo").unwrap());
     read.set_name("N");
-    assert!(stored_starts(
-        &read,
-        r#"{"id":7,"name":"N","status":"todo","sprint":"no $ sprint""#
-    ));
+    assert_eq!(
+        serde_json::to_string(&read).unwrap(),
+        r#"{"name":"N","status":"todo"}"#
+    );
 }
 
-fn stored_starts(task: &Task, start: &str) -> bool {
-    let written = stored(task);
-    assert!(written.starts_with(start), "{written}");
-    true
-}
-
-/// The fields a change adds go after those the task has, in the order it set them (not the order they are declared),
-/// as the task file has always had them; one taken out and set again goes last
 #[test]
-fn a_change_adds_its_fields_after_the_others_in_the_order_it_set_them() {
+fn a_change_writes_its_fields_in_their_declared_order() {
     let mut t = task(json!({"status": "todo", "id": "T-1"}));
     let at = Instant::parse("2026-05-01T08:00:00Z").unwrap();
     t.touch(None, at);
@@ -118,7 +110,7 @@ fn a_change_adds_its_fields_after_the_others_in_the_order_it_set_them() {
     t.set_labels(vec![label("ux")]);
     assert_eq!(
         stored(&t),
-        r#"{"status":"todo","id":"T-1","updated_at":"2026-05-01T08:00:00Z","started_at":"2026-05-01T08:00:00Z","started_by":"claude:1","labels":["ux"]}"#
+        r#"{"id":"T-1","status":"todo","labels":["ux"],"updated_at":"2026-05-01T08:00:00Z","started_at":"2026-05-01T08:00:00Z","started_by":"claude:1","worker":{"who":"claude:1","since":"2026-05-01T08:00:00Z"}}"#
     );
     assert!(!t.unset_with(), "it had none");
     assert!(t.remove_label(&label("ux")), "emptied: the field goes");
@@ -127,8 +119,41 @@ fn a_change_adds_its_fields_after_the_others_in_the_order_it_set_them() {
     t.set_labels(vec![label("api")]);
     assert_eq!(
         stored(&t),
-        r#"{"status":"in_progress","id":"T-1","updated_at":"2026-05-01T08:00:00Z","started_at":"2026-05-01T08:00:00Z","started_by":"claude:1","commit":"abc","labels":["api"]}"#
+        r#"{"id":"T-1","status":"in_progress","labels":["api"],"updated_at":"2026-05-01T08:00:00Z","started_at":"2026-05-01T08:00:00Z","started_by":"claude:1","commit":"abc","commits":["abc"],"worker":{"who":"claude:1","since":"2026-05-01T08:00:00Z"}}"#
     );
+}
+
+#[test]
+fn every_commit_recorded_is_kept_in_order_once_and_the_latest_shows() {
+    let sha = |text: &str| CommitSha::parse(text).unwrap();
+    let listed = |t: &Task| t.commits().map(ToString::to_string).collect::<Vec<_>>();
+    let mut t = task(json!({"id": "T-1"}));
+    assert_eq!(listed(&t), Vec::<String>::new());
+    assert_eq!(t.commit(), None);
+    t.record_commit(&sha("aaa"));
+    assert_eq!(listed(&t), ["aaa"]);
+    t.record_commit(&sha("bbb"));
+    t.record_commit(&sha("aaa"));
+    assert_eq!(
+        listed(&t),
+        ["aaa", "bbb"],
+        "once each, in the order recorded"
+    );
+    assert_eq!(t.commit(), Some(&sha("aaa")), "the latest recorded shows");
+    let older = task(json!({"id": "T-1", "commit": "ccc"}));
+    assert_eq!(listed(&older), ["ccc"], "a task from before the list");
+    let mut older = older;
+    older.record_commit(&sha("ddd"));
+    assert_eq!(listed(&older), ["ccc", "ddd"]);
+    assert_eq!(older.commit(), Some(&sha("ddd")));
+    let malformed = task(json!({"id": "T-1", "commit": "eee", "commits": 7}));
+    assert_eq!(
+        listed(&malformed),
+        ["eee"],
+        "a malformed list reads as missing"
+    );
+    let named = task(json!({"id": "T-1", "commit": "fff", "commits": ["HEAD", "--all", "fff"]}));
+    assert_eq!(listed(&named), ["fff"], "an entry that isn't a SHA too");
 }
 
 #[test]
@@ -139,7 +164,6 @@ fn a_fields_text_is_read_and_anything_else_is_absent() {
     assert_eq!(whole.status().unwrap(), "todo");
     assert_eq!(whole.sprint(), Some(&SprintId::parse("S").unwrap()));
     let odd = task(json!({"id": 7, "name": null, "status": ["todo"], "sprint": {}}));
-    // A text that isn't the field's kind of value is absent too
     let malformed = task(json!({"id": "no $ id", "status": "", "sprint": "no $ sprint"}));
     let empty = Task::new();
     for task in [odd, malformed, empty] {
@@ -155,8 +179,8 @@ fn a_task_with_nothing_stored_is_empty() {
     assert!(Task::new().is_empty());
     assert!(task(json!({})).is_empty());
     assert!(
-        !task(json!({"x": 1})).is_empty(),
-        "an unknown field is something"
+        task(json!({"x": 1})).is_empty(),
+        "a field atm doesn't know is the store's to keep"
     );
     assert!(!Task::draft("N").is_empty());
 }
@@ -166,31 +190,5 @@ fn tasks_are_the_same_whatever_order_their_fields_were_in() {
     assert_eq!(
         task(json!({"id": "T-1", "name": "N"})),
         serde_json::from_str::<Task>(r#"{"name":"N","id":"T-1"}"#).unwrap()
-    );
-    assert_ne!(
-        task(json!({"id": "T-1", "x": 1})),
-        task(json!({"id": "T-1", "x": 2}))
-    );
-}
-
-/// Its fields by the names its file has them under (`type`, not the struct's `kind`); one it doesn't know isn't one
-#[test]
-fn a_task_names_its_malformed_fields_not_those_it_doesnt_know() {
-    let read = task(json!({
-        "id": "T-1", "type": 5, "custom": 1, "created_at": "soon", "sprint": 5, "labels": ["ok", 3], "pr": {"url": "u"}
-    }));
-    assert_eq!(
-        crate::json_record::held_by_name(&read.malformed_fields()),
-        [
-            ("type", "5".into()),
-            ("created_at", "'soon'".into()),
-            ("sprint", "5".into()),
-            ("labels", "3".into()),
-            ("pr", r#"{"url":"u"}"#.into()),
-        ]
-    );
-    assert_eq!(
-        task(json!({"id": "T-1", "custom": 1})).malformed_fields(),
-        Vec::new()
     );
 }

@@ -1,7 +1,6 @@
 import type { Page } from '@playwright/test';
 import { atmNowFor, expect, openDashboard, test, type TasksData } from './helpers';
 
-// The Project tab (T-252): the project as a whole, Information on the left. Times are UTC on 1 May; now is 10:00.
 const NOW = new Date('2026-05-01T10:00:00Z');
 const at = (time: string) => `2026-05-01T${time}:00Z`;
 const task = (id: string, fields: Record<string, unknown>) => ({
@@ -34,7 +33,6 @@ function shop(): TasksData {
       labels: [{ id: 'ux', label: 'UX' }],
     },
     tasks: [
-      // Ana created three; two sessions did phase 0 (s2's until it asked for a review, which Ana approved)
       task('T-1', {
         created_by: 'Ana',
         created_at: '2026-04-28T09:00:00Z',
@@ -58,7 +56,6 @@ function shop(): TasksData {
         status: 'done',
       }),
       task('T-3', { created_by: 'Ana', phase: 1, priority: 'P0', labels: ['extra'] }),
-      // A session created one that Bo works on himself
       task('T-4', {
         created_by: 'claude:s1',
         phase: 1,
@@ -75,7 +72,6 @@ const items = (page: Page, block: string) => page.locator(`#project-${block} .vo
 test.describe('Project tab', () => {
   test.beforeEach(async ({ page }) => {
     await page.clock.setFixedTime(NOW);
-    // atm works the stats out to its now (ATM-722): the page's
     atmNowFor(NOW);
   });
 
@@ -85,7 +81,6 @@ test.describe('Project tab', () => {
   }) => {
     await openDashboard(page, tasksServer, shop(), { tab: 'project' });
     await expect(page.locator('#project-name')).toHaveText('Shop');
-    // meta.description ("An online shop") isn't shown under the name
     await expect(page.locator('.project-head')).not.toContainText('An online shop');
     await expect(page.locator('#project-repository a')).toHaveAttribute('href', 'https://github.com/acme/shop');
     await expect(page.locator('#project-repository')).toHaveText('github.com/acme/shop');
@@ -99,13 +94,11 @@ test.describe('Project tab', () => {
       'Ana created 3 · started 0 · completed 1',
       'Bo created 0 · started 1 · completed 0',
     ]);
-    // s1 and s2; T-1 30 m and T-2 30 m (to its review); Bo's work isn't agent time
     await expect(page.locator('#project-agents')).toHaveText('2 sessions · started 2 · completed 1 · 1 h agent time');
   });
 
   test('the vocabulary with counts; closed sprints folded (T-252, T-323)', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, shop(), { tab: 'project' });
-    // Not migrated yet: its phases read as sprints, the finished one closed
     await expect(items(page, 'sprints')).toHaveText(['Checkout 2', 'Backlog 0']);
     await page.locator('#project-closed-toggle').click();
     await expect(items(page, 'sprints')).toHaveText(['Checkout 2', 'Backlog 0', 'Foundations 2']);
@@ -130,7 +123,6 @@ test.describe('Project tab', () => {
     ]);
   });
 
-  // ATM-756 (docs/sidebar-overhaul-design.md §2.4): the Overview links into the Board and the List, in place
   test('a sprint opens the Board on it and Back returns; a status count opens the List of its tasks', async ({
     page,
     tasksServer,
@@ -139,22 +131,18 @@ test.describe('Project tab', () => {
     await page.locator('#project-sprints a[data-sprint="Checkout"]').click();
     await expect(page.locator('#panel-kanban')).toBeVisible();
     await expect(page).toHaveURL(/\/kanban\?sprint=Checkout$/);
-    // Checkout's two tasks
     await expect(page.locator('#kanban .kanban-card')).toHaveCount(2);
     await page.goBack();
     await expect(page.locator('#project-sprints')).toBeVisible();
-    // The backlog too
     await page.locator('#project-sprints a[data-sprint="backlog"]').click();
     await expect(page).toHaveURL(/\/kanban\?sprint=backlog$/);
     await page.goBack();
-    // To Do: the List of the to-do tasks, every sprint
     await page.locator('#project-statuses a[data-status="todo"]').click();
     await expect(page).toHaveURL(/\/list\?sprint=all&status=todo$/);
     await expect(page.locator('.task-card')).toHaveCount(1);
     await expect(page.locator('#filters-toggle .filters-badge')).toHaveText('1');
     await page.goBack();
     await expect(page.locator('#project-statuses')).toBeVisible();
-    // Done isn't a link
     await expect(page.locator('#project-statuses a[data-status="done"]')).toHaveCount(0);
   });
 
@@ -162,21 +150,18 @@ test.describe('Project tab', () => {
     await openDashboard(page, tasksServer, shop(), { tab: 'project' });
     const stat = (key: string) => page.locator(`#project-stats [data-stat="${key}"]`);
     await expect(stat('started')).toHaveText('Apr 28, 2026 started');
-    // From the first start (08:00) to now, tasks still open
     await expect(stat('duration')).toHaveText('2 h so far');
     await expect(stat('tasks')).toHaveText('4 tasks');
     await expect(stat('tasks')).toHaveAttribute('title', /^2 done, 2 open, 0 skipped/);
     await expect(stat('sprints')).toHaveText('2 sprints · 1 closed');
     await expect(stat('commits')).toHaveText('1 task commits');
     await expect(stat('prs')).toHaveText('1 pull requests');
-    // s1 08:00–08:30 and s2 08:10–08:40 (to its review); Bo's own work isn't agent time
     await expect(stat('agent-time')).toHaveText('1 h agent time');
     await expect(stat('agent-time')).toHaveAttribute(
       'title',
       /1 h on tasks agents did alone, 0 m on tasks done with you/,
     );
     await expect(stat('most')).toHaveText('2 most at once');
-    // 60 m of agent time over 40 m with an agent at work
     await expect(page.locator('#project-parallelism')).toHaveText('1.5 agents working on average while any works');
   });
 
@@ -184,7 +169,6 @@ test.describe('Project tab', () => {
     page,
     tasksServer,
   }) => {
-    // T-1 30 m alone and T-2 30 m with you (until its review): both in the 30–45 m bin
     const data = shop();
     data.tasks[1].with = 'user';
     await openDashboard(page, tasksServer, data, { tab: 'project' });
@@ -234,7 +218,6 @@ test.describe('Project tab', () => {
     expect(Math.abs(a.y - b.y)).toBeLessThan(1);
     expect(Math.abs(a.height - b.height)).toBeLessThan(1);
 
-    // Narrow: one above the other, each as tall as its content
     await page.setViewportSize({ width: 640, height: 900 });
     [a, b] = [await box(info), await box(stats)];
     expect(b.y).toBeGreaterThan(a.y + a.height - 1);

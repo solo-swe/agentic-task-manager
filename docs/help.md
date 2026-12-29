@@ -94,8 +94,10 @@ without the sidebar: its chevron menu lists the projects, and the browser's own 
 
 - **Projects** comes first: a row per project in the workspace, in your order, then **All Projects**, set apart,
   when the workspace has more than one. Clicking a row shows that project with your tabs (below), on the tab it was last
-  on; ⌘1 to ⌘9 select the first nine rows. A row is always there: drag it, or press ⌥↑ and ⌥↓ on it, to change the
-  order, and its badge counts what waits for you in that project. Projects from another machine come after yours,
+  on. ⌘1 to ⌘8 (Ctrl elsewhere) select the sidebar's entries in order, the rows first, then Pinned and Open; ⌘9 the
+  last one. Hold ⌘ (Ctrl) a moment to see each entry's number. A row is always there: ⌘W leaves it, blinking its
+  number. Drag it, or press ⌥↑ and ⌥↓ on it, to change the
+  order; its badge counts what waits for you in that project. Projects from another machine come after yours,
   under a header per machine, and move only among that machine's rows.
 - **A row keeps its project:** a link in its pages to a task, a review, a document or another project opens in a new
   tab under **Open**, shown at once, and the row stays where it was. Moving between its tabs, its filters and search,
@@ -116,7 +118,10 @@ And:
 - **A project's tabs** are the row along the top of its page: **Kanban** at first, and whichever others you turn on in
   **Settings ▸ Header and tabs**, in your order (the views, below). With only one tab there is no tab bar: the page
   starts right under the header. A link to a tab you haven't turned on still opens it, at the end of the row, with
-  **Add to my tabs** beside it.
+  **Add to my tabs** beside it. ⌥⌘1 to ⌥⌘9 (Ctrl+Shift+1 to Ctrl+Shift+9 on Windows and Linux) go to the tabs in
+  their order, in the app and in a browser; hold ⌥⌘ (Ctrl+Shift) a moment to see their numbers. View lists them all.
+- **On Windows and Linux** Ctrl+F4 also closes a tab, and Ctrl+PageDown and Ctrl+PageUp step through them, as
+  Ctrl+Tab and Ctrl+Shift+Tab do.
 - **A tab's title** says its project and page, such as _ATM - Kanban_ or _All - Code Reviews_; a review or a document
   open in it names itself (_ATM - CR-134_).
 - **Each tab keeps its own history:** a link opens in the same tab, and Back and Forward (the arrows in the title bar,
@@ -125,6 +130,51 @@ And:
 - **Each workspace has its own tabs** (above).
 - **Reopen a closed tab** with ⇧⌘T (File ▸ Reopen Closed Tab): the last one closed comes back where it was, with its
   history; again for the one before.
+
+### Keys
+
+**?** lists these anywhere a box you type in doesn't have the focus: the app's keys, then the page's own. On Windows
+and Linux Ctrl takes ⌘'s place and Ctrl+Shift ⌥⌘'s, and the menus show each key as it is there. In a browser the
+browser keeps ⌘1 to ⌘9, ⌘W and the other tab keys; the page has its tabs' keys, **q** and **?**. These are the
+defaults: **Settings ▸ Keys** changes any of them, takes one away or resets it, and **?** lists the keys you set.
+
+| Keys | Does |
+|---|---|
+| ⌘1 to ⌘8, ⌘9 | The sidebar’s entries in order; the last one |
+| Hold ⌘ | The sidebar’s numbers |
+| ⌥⌘1 to ⌥⌘9 | The project’s tabs in their order |
+| Hold ⌥⌘ | The tab bar’s numbers |
+| ⌘, | Settings |
+| ⌘Q | Quit Agentic Task Manager |
+| ⌘N | New Window |
+| ⌘W | Close Tab |
+| ⇧⌘T | Reopen Closed Tab |
+| ⌥⌘C | Copy Link to This Page |
+| ⌘F | Find |
+| ⌃⌘S | Show Sidebar |
+| ⌥⌘F | Show Filters |
+| ⌘R | Reload |
+| ⌘[ | Back |
+| ⌘] | Forward |
+| ⇧⌘O | Projects Overview |
+| ⌃Tab | Next Tab |
+| ⌃⇧Tab | Previous Tab |
+| ⇧⌘/ | Agentic Task Manager Help |
+| q | Add to the inbox |
+| ? | This list |
+
+On a code review:
+
+| Keys | Does |
+|---|---|
+| n, p | The next and previous change |
+| c, Shift+C | The next and previous thread |
+| ], [ | The next and previous file |
+| v | The file at the top viewed |
+| ⌘F | Find in the review |
+| ⌘B | The files sidebar, open or closed |
+| ⌥⌘B | The threads sidebar, open or closed |
+| ⌘+, ⌘−, ⌘0 | Zoom in, out, and back to 100% |
 
 ## The top bar
 
@@ -253,7 +303,14 @@ Click a task for everything about it: its description, what it depends on and wh
 - **Who** — who created it, started it and completed it, and who worked on it before (from their handoffs);
 - **Notes** — newest first: handoffs from an agent that had to stop, the outcome, review requests and rejections,
   your answers, and failures;
-- **Commit** — the commit that holds the task's work.
+- **Conversation** — comments in threads, yours and the agents'. Mark a thread as an issue when it needs an answer or
+  a change, and resolve it once that's settled;
+- **Commit** — the commits that hold the task's work, and where they are now: on a branch, in a pull request, merged,
+  released;
+- **History** — on a project kept in sidedb, who changed the task and which fields, when. **Undo** takes back your
+  last change to it (an edit, a start or a block), and **Redo** makes it again.
+
+**Edit** changes a task's name, description, type, priority, labels, dependencies and files in place.
 
 Descriptions, notes and questions are written in [CompMD](https://compmd.dev/), Markdown with components,
 and render as (this Help and What's new render with CompMD too):
@@ -334,9 +391,23 @@ A done task can be further along: **In PR** (its pull request is open; the card 
 pull-request project the Done column is split into these stages. Stages never hold anything up: the tasks that
 depend on a task can start as soon as it is done.
 
+## Where a project's tasks are kept
+
+A project keeps its tasks, inbox and reviews in one of two places, which **About** names:
+
+- **Task files** — `tasks.json` and its neighbors in `.agentic-task-manager/`, committed with the code. Sharing a
+  change means a commit, a pull and a push.
+- **sidedb** — a database that travels with the repository's remote on a ref of its own, never on your branch. Nothing
+  to commit, and agents can't edit it by hand. Your changes reach others when you run `atm sync`, or on their own
+  while the dashboard's service runs; the sync line in the footer says when it last worked and whether changes wait to
+  go out.
+
+`atm db convert --to sidedb` moves a project to sidedb, and `--to json-git` back, with nothing lost, in one commit.
+New projects start on the task files.
+
 ## The archive
 
-Finished tasks pile up. `atm db archive` moves old ones to `tasks-archive.json`, so `tasks.json` stays small and quick
+Finished tasks pile up on the task files (a project on sidedb needs no archive). `atm db archive` moves old ones to `tasks-archive.json`, so `tasks.json` stays small and quick
 to read; agents do it when `atm` suggests it, and the footer says when the file has grown big enough. The header
 counts the archived tasks.
 

@@ -6,12 +6,10 @@
   import CompMd from '../documents/CompMd.svelte';
   import Dialog from '../ui/Dialog.svelte';
 
-  /** The notes render the first time What's new opens, and stay: CompMD loads only once the page shows Markdown */
   let opened = $state(false);
   $effect(() => {
     if (dashboard.whatsNewOpen) opened = true;
   });
-  /** Every release's notes, on GitHub: What's new shows only the newest */
   const olderReleases = `${pluginInfo.repository.replace(/\/$/, '')}/blob/main/WHATS-NEW.md`;
 </script>
 

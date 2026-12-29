@@ -1,6 +1,3 @@
-//! A file's kind by its name, and what is read without a working copy (a path's own checks are atm-common's
-//! `DocumentPath`'s).
-
 use crate::*;
 
 #[test]
@@ -44,16 +41,11 @@ fn every_kind_of_file_is_known_by_its_last_segments_extension_or_whole_name() {
         ("Cargo.toml", ("code", Some("toml"))),
         ("src/Makefile", ("code", Some("makefile"))),
         ("fix.patch", ("code", Some("diff"))),
-        // The last dot's part: a double extension is its last one
         ("a.tar.gz", ("text", None)),
         ("a.test.ts", ("code", Some("ts"))),
-        // No extension, no name atm knows: text
         ("LICENSE", ("text", None)),
-        // A leading dot isn't an extension's
         (".bashrc", ("text", None)),
-        // The extension of the file, not of a folder on its way
         ("src.rs/notes", ("text", None)),
-        // A whole name is matched as it is written
         ("makefile", ("text", None)),
     ] {
         let (found, detail) = document_kind(path);

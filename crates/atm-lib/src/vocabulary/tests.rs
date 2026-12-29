@@ -1,17 +1,21 @@
 use super::served;
-use atm_common::ProjectInfo;
+use atm_common::ProjectRecord;
 use atm_common::vocabulary::Vocabulary;
 use serde_json::{Value, json};
 
-fn info(meta: Value) -> ProjectInfo {
+fn record(meta: Value) -> ProjectRecord {
     assert!(meta.is_object(), "a meta object");
-    serde_json::from_value(meta).unwrap()
+    let mut record = serde_json::Map::new();
+    record.insert("meta".into(), meta);
+    serde_json::from_value(Value::Object(record)).unwrap()
 }
 
-/// The vocabulary of `meta`, as it is served
 fn serve(meta: Value) -> Value {
-    let info = info(meta);
-    json!(served(&Vocabulary::of_info(&info).unwrap(), &info))
+    let record = record(meta);
+    json!(served(
+        &Vocabulary::of_record(&record).unwrap(),
+        record.info()
+    ))
 }
 
 #[test]
@@ -28,8 +32,7 @@ fn the_vocabulary_is_served_in_its_order() {
             "labels",
             "components",
             "workflow",
-            "review",
-            "phases"
+            "review"
         ]
     );
 }
@@ -58,15 +61,6 @@ fn without_a_vocabulary_the_defaults_are_served() {
     assert_eq!(v["components"], json!([]));
     assert_eq!(v["workflow"], Value::Null);
     assert!(v["review"].is_string());
-    assert_eq!(v["phases"], json!([]));
-}
-
-#[test]
-fn named_phases_are_served_others_left_out() {
-    let v = serve(json!({"phases": [
-        {"id": 1, "name": "Foundations"}, {"id": 2}, {"id": "x", "name": "not a number"}, {"id": 3, "name": ""}
-    ]}));
-    assert_eq!(v["phases"], json!([{"id": 1, "name": "Foundations"}]));
 }
 
 #[test]
@@ -94,7 +88,6 @@ fn a_projects_own_lists_are_served_as_atm_resolves_them() {
         .collect();
     assert_eq!(priorities, ["must", "should", "could"]);
     assert_eq!(v["default_priority"], json!("could"));
-    // Without a default: the middle one (no P2 here)
     let middle = serve(json!({"priorities": [{"id": "a"}, {"id": "b"}, {"id": "c"}]}));
     assert_eq!(middle["default_priority"], json!("b"));
 }
@@ -142,19 +135,18 @@ fn the_workflow_has_its_defaults_filled_in() {
     assert_eq!(v["workflow"]["verify"], json!(true));
     assert_eq!(
         serde_json::to_string(&v["workflow"]).unwrap(),
-        r#"{"verify":true,"max_rounds":3,"commit_template":"feat({id}): {name}","type":"pull-request","base":"main"}"#,
-        "the defaults first, as the dashboard has had it"
+        r#"{"type":"pull-request","base":"main","verify":true,"max_rounds":3,"commit_template":"feat({id}): {name}"}"#,
+        "in the workflow's order"
     );
 }
 
 #[test]
 fn a_broken_list_is_served_as_its_default_by_a_tolerant_read() {
-    // The tolerant read leaves out what doesn't work (and reports it); what is served is the rest
-    let meta =
-        info(json!({"statuses": [{"id": "x", "kind": "nonsense"}], "types": [{"id": "chore"}]}));
-    let (vocab, problems, usable) = Vocabulary::tolerant(&meta);
+    let record =
+        record(json!({"statuses": [{"id": "x", "kind": "nonsense"}], "types": [{"id": "chore"}]}));
+    let (vocab, problems, usable) = Vocabulary::tolerant(&record);
     assert_eq!(problems.len(), 1, "{problems:?}");
-    let v = json!(served(&vocab, &usable));
+    let v = json!(served(&vocab, usable.info()));
     assert_eq!(v["statuses"][0]["id"], json!("todo"));
     assert_eq!(v["types"], json!([{"id": "chore", "label": "Chore"}]));
 }

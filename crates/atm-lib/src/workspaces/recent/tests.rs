@@ -1,5 +1,3 @@
-//! What was opened last, on workspaces in memory: the workspace the dashboard and the app open on.
-
 use atm_common::{Error, WorkspaceId};
 
 use super::super::test_support::{in_memory, workspace_named};
@@ -31,7 +29,6 @@ fn opening_a_workspace_that_isnt_there_is_refused() {
         workspaces.opened(&workspace_named("gone")),
         Err(Error::NotFound(_))
     ));
-    // One that can't be an ID names no workspace
     assert!(matches!(workspace_id("../x"), Err(Error::NotFound(_))));
     assert_eq!(workspaces.recent(), "default");
 }

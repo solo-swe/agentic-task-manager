@@ -1,8 +1,4 @@
 // @vitest-environment node
-// ATM-1075: projects get colors of their own per theme and mode, --project-1 … --project-8, apart from the themes'
-// status colors. Targets (docs/theme-validation.md):
-//   every pair at least 15 apart (OKLab distance ×100, the dataviz validator's normal-vision floor)
-//   each a label's color: 3:1 on the surface and on its 15% tint; High contrast: 4.5:1
 import { describe, expect, it } from 'vitest';
 import { THEMES } from '../../src/lib/appearance';
 import { PROJECT_COLOR_COUNT } from '../../src/lib/project-colors';
@@ -18,7 +14,6 @@ it('the dashboard picks among the eight project tokens', () => {
 for (const { id } of THEMES) {
   for (const mode of ['dark', 'light'] as const) {
     describe(`${id} ${mode}`, () => {
-      // Light mode adds to dark, as in the browser
       const t = mode === 'light' ? { ...palette(id, 'dark'), ...palette(id, 'light') } : palette(id, mode);
       const LABEL = id === 'high-contrast' ? 4.5 : 3;
 

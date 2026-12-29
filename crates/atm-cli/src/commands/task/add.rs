@@ -1,6 +1,4 @@
-//! `atm task add` and `atm task note`: what they read beyond atm-lib (the
-//! file `--json-file` names, a description file) and what they print (the components a new task's files suggest).
-
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use atm_common::components::suggest_components;
@@ -15,65 +13,47 @@ use atm_lib::edit::{
 };
 use clap::Args;
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde::de::IgnoredAny;
 
 use crate::commands::{Context, WorkingFolder, print_json};
 
 /// `atm task add`'s options.
 #[derive(Debug, Args)]
 pub struct AddArgs {
-    /// A short name (about 60 characters)
     #[arg(long)]
     name: Option<String>,
-    /// The task type
     #[arg(long = "type")]
     type_: Option<String>,
-    /// The sprint it goes into
     #[arg(long)]
     sprint: Option<String>,
-    /// The release it ships in
     #[arg(long)]
     release: Option<String>,
-    /// The priority
     #[arg(long)]
     priority: Option<String>,
-    /// A label (repeatable)
     #[arg(long)]
     label: Vec<String>,
-    /// What exactly to do
     #[arg(long)]
     description: Option<String>,
-    /// Read the description from a file
     #[arg(long)]
     description_file: Option<String>,
-    /// A task it depends on (repeatable)
     #[arg(long)]
     dep: Vec<String>,
-    /// A file it creates or changes (repeatable)
     #[arg(long)]
     file: Vec<String>,
-    /// A requirement (repeatable)
     #[arg(long)]
     requirement: Vec<String>,
-    /// A component (repeatable)
     #[arg(long)]
     component: Vec<String>,
-    /// auto: the components its files are in (otherwise only suggested)
     #[arg(long = "components", value_parser = ["auto"])]
     components_auto: Option<String>,
-    /// How it is reviewed
     #[arg(long)]
     review: Option<String>,
-    /// A related task (repeatable)
     #[arg(long)]
     related: Vec<String>,
-    /// user: done together with the user
     #[arg(long = "with")]
     with_user: Option<String>,
-    /// Add many from a JSON file
     #[arg(long)]
     json_file: Option<String>,
-    /// Who adds them
     #[arg(long)]
     agent: Option<String>,
 }
@@ -102,39 +82,39 @@ pub fn suggestion_line(vocab: &Vocabulary, task: &Task) -> Option<String> {
     ))
 }
 
-/// One of a file's entries: a JSON object.
-#[derive(Deserialize)]
-#[serde(transparent)]
-struct Entry(Map<String, Value>);
-
-/// What a file of new tasks holds: a list of task objects, or `{"tasks": [...]}`.
 #[derive(Deserialize)]
 #[serde(untagged)]
+#[expect(dead_code, reason = "only which shape it is is read")]
+#[expect(
+    clippy::zero_sized_map_values,
+    reason = "an entry's fields are only checked to be an object's"
+)]
 enum EntryFile {
-    List(Vec<Entry>),
-    Tasks { tasks: Vec<Entry> },
+    List(Vec<BTreeMap<String, IgnoredAny>>),
+    Tasks {
+        tasks: Vec<BTreeMap<String, IgnoredAny>>,
+    },
 }
 
-/// The tasks of an `atm task add --json-file`: a list of task objects, or `{"tasks": [...]}`, each read as a new task
-/// (a field of the wrong type refused, saying which).
+#[derive(Deserialize)]
+struct TaskList {
+    tasks: Vec<NewTask>,
+}
+
 fn read_entries(path: &str, cwd: &Path) -> Result<Vec<NewTask>> {
     let text = crate::option_file::read_option_file(cwd, "json-file", path)?;
-    let file: EntryFile = serde_json::from_str(&text).map_err(|_| {
+    let shape: EntryFile = serde_json::from_str(&text).map_err(|_| {
         Error::Invalid(format!(
             "{path}: expected a JSON list of tasks (or {{\"tasks\": [...]}})"
         ))
     })?;
-    let (EntryFile::List(entries) | EntryFile::Tasks { tasks: entries }) = file;
-    entries
-        .into_iter()
-        .map(|Entry(fields)| {
-            serde_json::from_value(Value::Object(fields)).map_err(|e| Error::Invalid(e.to_string()))
-        })
-        .collect()
+    let entries = match shape {
+        EntryFile::List(_) => serde_json::from_str::<Vec<NewTask>>(&text),
+        EntryFile::Tasks { .. } => serde_json::from_str::<TaskList>(&text).map(|l| l.tasks),
+    };
+    entries.map_err(|e| Error::Invalid(format!("{path}: {e}")))
 }
 
-/// The type or priority `given` names among the project's `known` ones: one that can't be an ID is none of them, said
-/// with those there are, as an unknown one is.
 pub(super) fn known_id<T>(
     what: &str,
     given: &str,
@@ -150,11 +130,6 @@ pub(super) fn known_id<T>(
     })
 }
 
-/// The one task the options describe, with the project's vocabularies to name a type or priority that isn't one.
-///
-/// # Errors
-/// A sprint, release or component that isn't an ID of one, a type or priority that isn't one, a label, a file, a
-/// review mode or a collaborator that can't be one (exit code 2).
 fn entry(args: AddArgs, description: Option<String>, vocab: &Vocabulary) -> Result<NewTask> {
     let named = |items: Vec<String>| items.into_iter().map(BatchReference::Text).collect();
     let given = |o: Option<String>| o.filter(|v| !v.is_empty());
@@ -245,8 +220,8 @@ pub fn add(args: AddArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()
             )?),
             None => args.description.clone(),
         };
-        let vocab = folder.project_as(agent.as_deref())?.store().vocabulary()?;
-        vec![entry(args, description, vocab)?]
+        let vocab = folder.project_as(agent.as_deref())?.data().vocabulary()?;
+        vec![entry(args, description, &vocab)?]
     };
     let added = add_new_tasks(folder.project_as(agent.as_deref())?, &entries)?;
     if ctx.json {
@@ -272,11 +247,8 @@ mod tests;
 /// `atm task note`'s arguments.
 #[derive(Debug, Args)]
 pub struct NoteArgs {
-    /// The task ID
     task_id: String,
-    /// The note text
     text: String,
-    /// Who writes it
     #[arg(long)]
     agent: Option<String>,
 }
@@ -286,6 +258,7 @@ pub struct NoteArgs {
 /// # Errors
 /// An unknown task, a note too long, a store error.
 pub fn note(args: &NoteArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+    folder.resolved_one(&args.task_id)?;
     let project = folder.project_as(args.agent.as_deref())?;
     let stored = project.working_task(&args.task_id)?;
     if ctx.dry(&format!("add a note to {}", args.task_id)) {

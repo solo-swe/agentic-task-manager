@@ -3,17 +3,19 @@ import type { AppTab } from '../../src/lib/app-tabs.svelte';
 import type { ProjectEntry } from '../../src/lib/load';
 import { EVERY_KIND } from '../../src/lib/needs-you-choice';
 import {
+  entryNumbers,
   markRowsUpgraded,
   newTabRow,
+  numberedEntry,
   rowBadge,
   rowHomes,
   rowsUpgraded,
+  shownSections,
   tabBadge,
   tabSections,
 } from '../../src/lib/tab-rows';
 import { summary } from './summary.helpers';
 
-// The prefs are another module's (prefs.ts): a stand-in keeps them, as they are written
 const prefs = vi.hoisted(() => ({ kept: {} as Record<string, unknown> }));
 vi.mock('../../src/lib/prefs', () => ({
   getPref: (key: string, fallback: unknown) => (key in prefs.kept ? prefs.kept[key] : fallback),
@@ -77,10 +79,97 @@ describe('the sidebar’s sections (ATM-807, ATM-904)', () => {
     const [r1, r2, p, o] = [tab('r1', false, 'x'), tab('r2', false, '*'), tab('p', true), tab('o')];
     expect(tabSections([r1, r2, p, o])).toEqual({ rows: [r1, r2], pinned: [p], open: [o] });
   });
+
+  const projectOf = (t: AppTab) => t.id.split('-')[0];
+  const [p1, q1, p2] = [tab('p-1', true), tab('q-1', true), tab('p-2', true)];
+  const [o1, o2, o3] = [tab('q-o1'), tab('p-o2'), tab('q-o3')];
+
+  it.each([
+    [{ pinned: 'titled', open: 'titled' }, [p1, q1, p2], [o1, o2, o3]],
+    [{ pinned: 'grouped', open: 'titled' }, [p1, p2, q1], [o1, o2, o3]],
+    [{ pinned: 'titled', open: 'grouped' }, [p1, q1, p2], [o1, o3, o2]],
+  ] as const)('as shown, each section by its layout %j (ATM-1151)', (layouts, pinned, open) => {
+    const row = tab('r', false, 'x');
+    expect(shownSections([row, p1, o1, q1, o2, p2, o3], layouts, projectOf)).toEqual({ rows: [row], pinned, open });
+  });
 });
 
-// A Projects row's badge (ATM-904, docs/ui-simplification-design.md §3.1): what waits on you in its project, whichever
-// tab it shows: the tasks and reviews N need you counts, and the inbox's questions asked of you
+describe('the entry a number selects (ATM-1319)', () => {
+  const tab = (id: string): AppTab => ({ id, address: `/${id}`, history: { entries: [], at: 0 } });
+  const sections = (rows: number, pinned: number, open: number) => ({
+    rows: Array.from({ length: rows }, (_, i) => tab(`r${i + 1}`)),
+    pinned: Array.from({ length: pinned }, (_, i) => tab(`p${i + 1}`)),
+    open: Array.from({ length: open }, (_, i) => tab(`o${i + 1}`)),
+  });
+
+  it.each([
+    [sections(2, 1, 2), 1, 'r1', 'the first row'],
+    [sections(2, 1, 2), 2, 'r2', 'the last row'],
+    [sections(2, 1, 2), 3, 'p1', 'past the rows: the first pinned'],
+    [sections(2, 1, 2), 4, 'o1', 'past the pinned: the first open'],
+    [sections(2, 0, 2), 3, 'o1', 'no pinned: the open after the rows'],
+    [sections(2, 1, 2), 9, 'o2', '9 the last of few'],
+    [sections(3, 4, 5), 8, 'o1', '8 the eighth of many'],
+    [sections(3, 4, 5), 9, 'o5', '9 the last of many, past the eighth'],
+    [sections(2, 0, 0), 9, 'r2', '9 the last row when there are only rows'],
+  ])('%#: entry %i is %s (%s)', (given, n, id) => {
+    expect(numberedEntry(given, n)?.id).toBe(id);
+  });
+
+  it('none past the last, and none in an empty sidebar', () => {
+    expect(numberedEntry(sections(2, 1, 0), 4)).toBeUndefined();
+    expect(numberedEntry(sections(0, 0, 0), 1)).toBeUndefined();
+    expect(numberedEntry(sections(0, 0, 0), 9)).toBeUndefined();
+  });
+
+  it.each<[ReturnType<typeof sections>, [string, number][], string]>([
+    [sections(0, 0, 0), [], 'an empty sidebar: none'],
+    [sections(1, 0, 0), [['r1', 1]], 'one entry: 1'],
+    [
+      sections(2, 1, 2),
+      [
+        ['r1', 1],
+        ['r2', 2],
+        ['p1', 3],
+        ['o1', 4],
+        ['o2', 5],
+      ],
+      'few: each its own, the last no 9',
+    ],
+    [
+      sections(3, 3, 2),
+      [
+        ['r1', 1],
+        ['r2', 2],
+        ['r3', 3],
+        ['p1', 4],
+        ['p2', 5],
+        ['p3', 6],
+        ['o1', 7],
+        ['o2', 8],
+      ],
+      'eight: the eighth keeps its 8',
+    ],
+    [
+      sections(3, 4, 5),
+      [
+        ['r1', 1],
+        ['r2', 2],
+        ['r3', 3],
+        ['p1', 4],
+        ['p2', 5],
+        ['p3', 6],
+        ['p4', 7],
+        ['o1', 8],
+        ['o5', 9],
+      ],
+      'many: the first eight, and 9 on the last',
+    ],
+  ])('%#: the numbers shown', (given, numbers) => {
+    expect([...entryNumbers(given)]).toEqual(numbers);
+  });
+});
+
 describe('a Projects row’s badge (ATM-904)', () => {
   const waiting = (id: string, review: number, blocked: number, together: number, reviews: number, asked: number) =>
     ({
@@ -149,7 +238,6 @@ describe('the Projects rows of a workspace (ATM-904)', () => {
   });
 });
 
-// ATM-961 (docs/ui-simplification-design.md §3.3, §7)
 describe('New Tab gone', () => {
   it('an old link to it opens the first project’s row; with none, All Projects', () => {
     expect(newTabRow([project('b', 0, 0), project('a', 0, 0)])).toBe('b');

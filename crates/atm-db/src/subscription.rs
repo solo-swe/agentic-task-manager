@@ -1,16 +1,9 @@
-//! Being told when a store's data changes (ADR-008 §5, T-555): what [`crate::Store::subscribe`] and the registry's
-//! [`crate::registry::subscribe`] hand out. How a store hears of a change is its own business, push or poll: the JSON
-//! store watches its files ([`watch`]), the memory store is told by its own writes, and a store that can't push may
-//! poll its stamp ([`poll_stamp`]). What subscribes can't tell which.
-
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;
 
 use atm_common::{Error, Result};
 
-// atm-common's, shared with the review store (atm-review, ATM-561), so atm-lib can merge the two
 pub use atm_common::subscription::{OnChange, Subscription};
-// The folder watcher is atm-fs's, shared with the review store (ATM-563); a working copy's, filtered (ATM-607)
 pub use atm_fs::watch::{PathFilter, SETTLE, watch, watch_tree_where};
 
 /// Poll a store's stamp (`stamp`, what changes when the data does, as [`crate::Store::stamp`]) every `every`, calling
@@ -30,7 +23,6 @@ pub fn poll_stamp<T: PartialEq + Send + 'static>(
     std::thread::Builder::new()
         .name("atm-poll-stamp".into())
         .spawn(move || {
-            // Until the subscription is dropped (its sender with it)
             while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(every) {
                 let now = stamp();
                 if now != last {
@@ -61,16 +53,13 @@ mod tests {
             on_change,
         )
         .unwrap();
-        // Unchanged: nothing told
         assert!(received.recv_timeout(Duration::from_millis(100)).is_err());
         version.store(1, Ordering::SeqCst);
         received
             .recv_timeout(Duration::from_secs(10))
             .expect("told of the change");
-        // Once per change
         assert!(received.recv_timeout(Duration::from_millis(100)).is_err());
         drop(subscription);
-        // The poller has ended: its callback, and the channel's sender with it, are gone
         assert!(matches!(
             received.recv_timeout(Duration::from_secs(10)),
             Err(RecvTimeoutError::Disconnected)

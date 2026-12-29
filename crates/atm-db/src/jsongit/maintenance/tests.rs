@@ -1,13 +1,8 @@
-//! The JSON-in-git store's own operations, in a test's own project folder (outside git): where its files are, its
-//! setup, bringing an old task folder up to date, the task-keys migration, the lock hook, and the merge of its task
-//! files and inbox.
-
 use std::cell::Cell;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-use atm_common::pathtext::PathText;
 use atm_common::test_dir::TestDir;
 use atm_common::{FakeProcesses, FixedClock, Instant, TASK_DIR};
 use serde_json::{Value, json};
@@ -15,7 +10,6 @@ use serde_json::{Value, json};
 use super::{RenumberedTask, StoreMaintenance, StoreSetup, merge_store_file};
 use crate::test_support::outside_git;
 
-/// The store's operations on the project in `dir`, outside git, at the test's time
 fn project(dir: &TestDir) -> StoreMaintenance {
     StoreMaintenance::new(
         dir.path(),
@@ -47,7 +41,6 @@ fn the_task_paths_say_where_the_files_are_and_a_legacy_file_left_behind() {
     assert_eq!(paths.legacy, None);
     assert!(paths.dashboard.ends_with("tasks-dashboard.html"));
     assert!(paths.tasks.ends_with("tasks.json") && paths.tasks.starts_with(&paths.dir));
-    // Served in this order
     let keys: Vec<String> = json!(paths).as_object().unwrap().keys().cloned().collect();
     assert_eq!(
         keys,
@@ -62,7 +55,6 @@ fn the_task_paths_say_where_the_files_are_and_a_legacy_file_left_behind() {
     );
     assert_eq!(paths.lines().len(), 4);
     assert!(paths.lines()[0].starts_with("root: "));
-    // A task file where an older atm kept it, its dashboard beside it
     write_json(&dir.path().join("docs/tasks.json"), &json!({"tasks": []}));
     fs::write(dir.path().join("docs/tasks-dashboard.html"), "").unwrap();
     let paths = store.task_paths().unwrap();
@@ -73,14 +65,12 @@ fn the_task_paths_say_where_the_files_are_and_a_legacy_file_left_behind() {
             .dashboard
             .is_some_and(|d| d.ends_with("docs/tasks-dashboard.html"))
     );
-    // Said last
     assert_eq!(
         paths.lines().last(),
         Some(&format!("legacy: {}", legacy.tasks))
     );
 }
 
-/// A task folder linked elsewhere fails every operation's checks
 #[cfg(unix)]
 #[test]
 fn a_task_folder_linked_elsewhere_is_refused_by_every_operation() {
@@ -92,7 +82,7 @@ fn a_task_folder_linked_elsewhere_is_refused_by_every_operation() {
     assert!(store.set_up().is_err());
     assert!(store.set_up_plan().is_err());
     assert!(store.track_reviews().is_err());
-    assert!(store.migrate(None).is_err());
+    assert!(store.migrate().is_err());
     assert!(store.migrate_to_keys().is_err());
     assert!(store.hold_lock_for_test(0.0).is_err());
 }
@@ -115,7 +105,6 @@ fn outside_git_the_setup_adds_no_merge_driver_and_plans_none() {
     );
 }
 
-/// With task data, the setup writes the task folder's README, and plans to
 #[test]
 fn with_task_data_the_setup_writes_the_readme() {
     let dir = TestDir::new();
@@ -140,43 +129,16 @@ fn with_task_data_the_setup_writes_the_readme() {
 fn a_migration_moves_a_legacy_task_file_into_the_task_folder() {
     let dir = TestDir::new();
     let store = project(&dir);
-    // Nothing to bring up to date
-    let nothing = store.migrate(None).unwrap();
+    let nothing = store.migrate().unwrap();
     assert!(!nothing.tasks_exists);
-    // A task file an older atm left in docs/
     write_json(
         &dir.path().join("docs/tasks.json"),
         &json!({"meta": {}, "tasks": []}),
     );
-    let moved = store.migrate(None).unwrap();
+    let moved = store.migrate().unwrap();
     assert!(moved.tasks_exists);
     assert!(tasks_file(&dir).is_file() && !dir.path().join("docs/tasks.json").exists());
     assert_ne!(moved.lines, Vec::<String>::new(), "it says what it did");
-}
-
-/// Given the workspaces, a project with a task file joins the default one; one without stays out of it
-#[test]
-fn a_migration_given_the_workspaces_joins_the_default_one() {
-    use crate::WorkspaceStore;
-    let dir = TestDir::new();
-    let workspaces = crate::MemoryWorkspaceStore::new();
-    let store = project(&dir);
-    store.migrate(Some(&workspaces)).unwrap();
-    let listed = || {
-        workspaces
-            .projects(
-                &atm_common::WorkspaceId::default_workspace(),
-                atm_common::Order::Display,
-            )
-            .len()
-    };
-    assert_eq!(listed(), 0, "no task file: nothing to list");
-    write_json(
-        &tasks_file(&dir),
-        &json!({"meta": {"id": "p1"}, "tasks": []}),
-    );
-    store.migrate(Some(&workspaces)).unwrap();
-    assert_eq!(listed(), 1);
 }
 
 #[test]
@@ -197,11 +159,9 @@ fn the_keys_migration_numbers_a_projects_ids_once() {
     );
     assert_eq!(report.renumbered, [], "T-001 and T-002 keep their numbers");
     assert_ne!(report.lines, Vec::<String>::new());
-    // Served without its words
     let served = json!(report);
     assert_eq!(served.get("lines"), None);
     assert_eq!(served["renumbered"], json!([]));
-    // A project with keys already
     assert_eq!(store.migrate_to_keys().unwrap(), None);
 }
 
@@ -226,7 +186,6 @@ fn the_lock_hook_logs_taking_and_releasing_the_lock() {
     assert_eq!(log, format!("acquire {pid}\nrelease {pid}\n"));
 }
 
-/// Three versions of a file git merges, in the test's folder.
 fn versions(dir: &TestDir, base: &str, ours: &str, theirs: &str) -> [std::path::PathBuf; 3] {
     let paths = ["base", "ours", "theirs"].map(|n| dir.path().join(n));
     for (path, text) in paths.iter().zip([base, ours, theirs]) {
@@ -235,18 +194,13 @@ fn versions(dir: &TestDir, base: &str, ours: &str, theirs: &str) -> [std::path::
     paths
 }
 
-fn never_asked() -> Vec<String> {
-    panic!("the base branch is asked only for a task file")
-}
-
-/// A task file, by name or from a driver that names none, merged task by task, the base branch asked once
 #[test]
 fn a_task_file_is_merged_task_by_task_asking_the_base_branch_once() {
-    let doc = |tasks: Value| json!({"meta": {}, "tasks": tasks}).to_string();
     let one = json!({"id": "T-1", "name": "One", "status": "todo"});
     let two = json!({"id": "T-2", "name": "Two", "status": "todo"});
     let three = json!({"id": "T-3", "name": "Three", "status": "todo"});
-    for name in [None, Some("tasks.json")] {
+    for meta in [json!({}), json!({"collection": "inbox"})] {
+        let doc = |tasks: Value| json!({"meta": meta, "tasks": tasks}).to_string();
         let dir = TestDir::new();
         let [base, ours, theirs] = versions(
             &dir,
@@ -255,7 +209,7 @@ fn a_task_file_is_merged_task_by_task_asking_the_base_branch_once() {
             &doc(json!([one, three])),
         );
         let asked = Cell::new(0);
-        let conflicts = merge_store_file(&base, &ours, &theirs, name, || {
+        let conflicts = merge_store_file(&base, &ours, &theirs, || {
             asked.set(asked.get() + 1);
             Vec::new()
         })
@@ -263,7 +217,7 @@ fn a_task_file_is_merged_task_by_task_asking_the_base_branch_once() {
         assert_eq!(
             (conflicts, asked.get()),
             (Vec::<String>::new(), 1),
-            "{name:?}"
+            "{meta}"
         );
         let merged: Value = serde_json::from_str(&fs::read_to_string(&ours).unwrap()).unwrap();
         let ids: Vec<&str> = merged["tasks"]
@@ -272,11 +226,15 @@ fn a_task_file_is_merged_task_by_task_asking_the_base_branch_once() {
             .iter()
             .map(|t| t["id"].as_str().unwrap())
             .collect();
-        assert_eq!(ids, ["T-1", "T-2", "T-3"], "{name:?}");
+        assert_eq!(ids, ["T-1", "T-2", "T-3"], "{meta}");
+        assert_eq!(
+            merged["meta"].get("collection"),
+            meta.get("collection"),
+            "its collection kept"
+        );
     }
 }
 
-/// ADR-009: of two tasks given one number, the one not on the base branch moves
 #[test]
 fn a_number_clash_moves_the_task_not_on_the_base_branch() {
     const B: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80b2";
@@ -291,7 +249,7 @@ fn a_number_clash_moves_the_task_not_on_the_base_branch() {
         &keyed(json!([{"id": B, "number": 5}])),
         &keyed(json!([{"id": C, "number": 5}])),
     );
-    merge_store_file(&base, &ours, &theirs, None, || vec![C.to_string()]).unwrap();
+    merge_store_file(&base, &ours, &theirs, || vec![C.to_string()]).unwrap();
     let merged: Value = serde_json::from_str(&fs::read_to_string(&ours).unwrap()).unwrap();
     assert_eq!(
         merged["tasks"][0]["number"],
@@ -301,49 +259,70 @@ fn a_number_clash_moves_the_task_not_on_the_base_branch() {
 }
 
 #[test]
-fn the_inbox_is_merged_item_by_item_an_empty_version_being_an_empty_inbox() {
-    let dir = TestDir::new();
-    let empty_inbox = serde_json::to_value(atm_common::inbox::Inbox::empty()).unwrap();
-    let empty = empty_inbox.to_string();
-    let [base, ours, theirs] = versions(&dir, "", &empty, &empty);
-    let conflicts =
-        merge_store_file(&base, &ours, &theirs, Some("inbox.json"), never_asked).unwrap();
-    assert_eq!(conflicts, Vec::<String>::new());
-    let merged: Value = serde_json::from_str(&fs::read_to_string(&ours).unwrap()).unwrap();
-    assert_eq!(merged, empty_inbox);
-    // A version that isn't JSON is refused, naming it
-    fs::write(&theirs, "not json").unwrap();
-    let refused = merge_store_file(
-        &base,
-        &ours,
-        &theirs,
-        Some("inbox-archive.json"),
-        never_asked,
-    )
-    .unwrap_err();
-    assert!(
-        refused
-            .to_string()
-            .starts_with(&format!("{}: ", theirs.shown())),
-        "named as atm shows a path (ATM-995): {refused}"
-    );
+fn the_base_branch_is_asked_for_the_merged_collections_files() {
+    let tasks = ["tasks.json", "tasks-archive.json"];
+    let inbox = ["inbox.json", "inbox-archive.json"];
+    for (path, files) in [
+        (None, tasks),
+        (Some(".agentic-task-manager/tasks.json"), tasks),
+        (Some("tasks-archive.json"), tasks),
+        (Some(".agentic-task-manager/inbox.json"), inbox),
+        (Some("inbox-archive.json"), inbox),
+        (Some("x/inbox.json.bak"), tasks),
+    ] {
+        assert_eq!(super::collection_files(path), files, "{path:?}");
+    }
 }
 
-/// A merged inbox that can't be written over ours is refused, naming it
 #[test]
-fn a_merged_inbox_that_cant_be_written_is_refused() {
+fn the_base_branchs_ids_are_read_from_its_task_file() {
+    const C: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80c3";
+    let text = json!({"tasks": [{"id": C}, {"name": "no ID"}]}).to_string();
+    assert_eq!(super::ids_in(Some(&text)), [C]);
+    assert_eq!(super::ids_in(Some("not JSON")), Vec::<String>::new());
+    assert_eq!(super::ids_in(None), Vec::<String>::new());
+}
+
+#[test]
+fn the_base_branchs_tasks_are_read_from_the_branch_ours_names_else_the_default() {
+    const A: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80a1";
+    const C: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80c3";
     let dir = TestDir::new();
-    let empty = serde_json::to_value(atm_common::inbox::Inbox::empty())
-        .unwrap()
-        .to_string();
-    let [base, _, theirs] = versions(&dir, &empty, &empty, &empty);
-    let ours = dir.path().join("missing").join("ours");
-    let refused =
-        merge_store_file(&base, &ours, &theirs, Some("inbox.json"), never_asked).unwrap_err();
-    assert!(
-        refused
-            .to_string()
-            .starts_with(&format!("{}: ", ours.shown())),
-        "{refused}"
+    let ours = dir.path().join("ours");
+    let branch = |name: &str| atm_common::BranchName::parse(name).unwrap();
+    let asked = std::cell::RefCell::new(Vec::new());
+    let on_remote = |on: &atm_common::BranchName, file: &str| {
+        asked.borrow_mut().push(format!("{on}:{file}"));
+        let id = if file.ends_with("tasks.json") { C } else { A };
+        Some(json!({"tasks": [{"id": id}]}).to_string())
+    };
+    write_json(
+        &ours,
+        &json!({"meta": {"workflow": {"base": "dev"}}, "tasks": []}),
+    );
+    let found = super::tasks_on_base_branch(&ours, None, || panic!("a base named"), on_remote);
+    assert_eq!(found, [C, A]);
+    assert_eq!(
+        asked.take(),
+        [
+            "dev:.agentic-task-manager/tasks.json",
+            "dev:.agentic-task-manager/tasks-archive.json"
+        ]
+    );
+    for text in [json!({"tasks": []}).to_string(), "not JSON".to_owned()] {
+        fs::write(&ours, text).unwrap();
+        let path = Some(".agentic-task-manager/inbox.json");
+        super::tasks_on_base_branch(&ours, path, || branch("main"), on_remote);
+        assert_eq!(
+            asked.take(),
+            [
+                "main:.agentic-task-manager/inbox.json",
+                "main:.agentic-task-manager/inbox-archive.json"
+            ]
+        );
+    }
+    assert_eq!(
+        super::tasks_on_base_branch(&ours, None, || branch("main"), |_, _| None),
+        Vec::<String>::new()
     );
 }

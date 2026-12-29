@@ -1,9 +1,7 @@
-// The All projects board (docs/all-projects-kanban-proposal.md §3, §4): every project's board summary (api/projects)
-// merged into five columns, each sorted by its own rule and cut at one cap, with "+ N more" per project for the rest.
 import { shortAgent } from './claims';
 import { formatAgo } from './format';
 import { shortId } from './keys';
-import type { BoardCard, BoardColumnId, ProjectBoard, ProjectEntry } from './load';
+import { withIds, type Board, type BoardCard, type BoardColumnId, type ProjectEntry } from './load';
 import { waitText } from './waiting';
 
 /** A card's state in words, by its column (All's board and List): who works on it, how long it waits, when it was
@@ -18,8 +16,6 @@ export function cardStatus(card: BoardCard, column: string, now: number): string
     return waitText({ on, since: card.since ?? undefined, questions }, 'blocked', now);
   }
   if (column === 'done' && card.completed_at) return `Done ${formatAgo(card.completed_at, now)}`;
-  // To do, but not for the loop now (T-349): waiting on dependencies, or done with you
-  // With task keys, by the keys the summary gives (T-549)
   if (column === 'todo' && card.waiting_for?.length)
     return `Waits on ${(card.waiting_for_labels ?? card.waiting_for.map(shortId)).join(', ')}`;
   if (column === 'todo' && card.with_user) return 'With you';
@@ -31,7 +27,7 @@ export type BoardScope = 'active' | 'all';
 export const BOARD_SCOPES: BoardScope[] = ['active', 'all'];
 
 /** The project's board for the scope: an older server without the active sprint's board gives the whole one */
-export function boardOf(project: ProjectEntry, scope: BoardScope): ProjectBoard | null {
+export function boardOf(project: ProjectEntry, scope: BoardScope): Board | null {
   const summary = project.missing ? null : project.summary;
   if (!summary) return null;
   if (scope === 'active' && 'board_active_sprint' in summary) return summary.board_active_sprint ?? null;
@@ -52,7 +48,8 @@ export const BOARD_CAP = 30;
 
 export interface AllBoardCard {
   project: ProjectEntry;
-  card: BoardCard;
+  /** A card the page can open: one whose task has no readable ID is left out */
+  card: BoardCard & { id: string };
 }
 
 export interface AllBoardColumn {
@@ -86,7 +83,6 @@ export const BOARD_COLUMNS: { id: BoardColumnId; label: string; empty: string }[
   { id: 'done', label: 'Done · last 24 h', empty: 'Nothing finished in the last 24 hours' },
 ];
 
-// A time for sorting, oldest first or newest first; an unknown time sorts last either way
 const time = (iso: string | null | undefined) => {
   const t = Date.parse(iso ?? '');
   return Number.isNaN(t) ? Infinity : t;
@@ -96,14 +92,10 @@ const recent = (iso: string | null | undefined) => {
   return Number.isNaN(t) ? -Infinity : t;
 };
 
-/** The column's cards from every project, in its order (§4): To Do by project (most recently active first) then the
- * loop's order; in progress longest running first; review longest waiting first; blocked on you first, then longest
- * waiting; done most recent first. */
 function sortCards(id: BoardColumnId, cards: AllBoardCard[]): AllBoardCard[] {
   const sorted = [...cards];
   switch (id) {
     case 'todo':
-      // Stable: within a project, the server's (the loop's) order stays
       return sorted.sort(
         (a, b) => recent(b.project.summary?.last_activity) - recent(a.project.summary?.last_activity) || 0,
       );
@@ -140,7 +132,6 @@ export function allBoard(
     const board = boardOf(project, scope);
     return board ? [{ project, board }] : [];
   });
-  // The active sprints' board holds all their tasks, every one done too, not the last 24 hours' (T-349)
   const columns =
     scope === 'active'
       ? BOARD_COLUMNS.map((c) => (c.id === 'done' ? { ...c, label: 'Done', empty: 'Nothing done in it yet' } : c))
@@ -148,7 +139,7 @@ export function allBoard(
   return columns.map(({ id, label, empty }) => {
     const all = sortCards(
       id,
-      withBoard.flatMap(({ project, board }) => board[id].cards.map((card) => ({ project, card }))),
+      withBoard.flatMap(({ project, board }) => withIds(board[id].cards).map((card) => ({ project, card }))),
     );
     const total = withBoard.reduce((n, { board }) => n + board[id].count, 0);
     if (match) {

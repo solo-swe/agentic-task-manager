@@ -2,11 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ReviewTree from '../../src/lib/reviews/ReviewTree.svelte';
 import { treeOrder } from '../../src/lib/reviews/page';
-import type { ViewFile } from '../../src/lib/reviews/types';
+import type { ViewFile } from '$generated/api';
 import { chain, file } from './review-components.helpers';
-
-// The Diffs tab's file tree (lib/reviews/ReviewTree.svelte, ATM-745): its rows, the file marked, its Viewed ticks, and
-// the folders it folds, kept per review for the session
 
 const FILES = treeOrder([
   file('src/a.rs'),

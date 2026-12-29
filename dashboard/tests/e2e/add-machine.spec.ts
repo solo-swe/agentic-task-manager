@@ -1,6 +1,3 @@
-// The Add machine dialog (ATM-1037, docs/remote-projects-design.md §3.2, §3.3) in the app, from the Workspaces screen:
-// the app's machine commands played by the fixture, each add_machine telling the states its script gives, then
-// answering.
 import { expect, test } from './helpers';
 
 const MB = 1024 * 1024;
@@ -39,7 +36,6 @@ test.describe('the Add machine dialog', () => {
     const dialog = page.locator('#add-machine-panel');
     await expect(dialog).toBeVisible();
 
-    // A suggestion picked fills the host
     await page.locator('#add-machine-host').fill('build');
     await expect(page.locator('#add-machine-suggestions button')).toHaveCount(1);
     await page.locator('#add-machine-suggestions button[data-host="build-box"]').click();
@@ -47,16 +43,13 @@ test.describe('the Add machine dialog', () => {
     await page.locator('#add-machine-user').fill('me');
     await page.locator('#add-machine-connect').click();
 
-    // A new host key: its fingerprint, then trusted
     await expect(page.locator('#add-machine-fingerprint')).toHaveText('ED25519 SHA256:3fK1Qe9w');
     await page.locator('#add-machine-trust').click();
 
-    // The approval page in the browser, the dialog waiting on it
     await page.locator('#add-machine-approve').click();
     await expect.poll(() => tasksServer.openedUrls).toEqual(['https://login.tailscale.com/a/1']);
     approve();
 
-    // Added: named in atm on Done
     await expect(page.locator('#add-machine-added')).toContainText('build-box is added');
     await page.locator('#add-machine-name').fill('Build box');
     await page.locator('#add-machine-done').click();
@@ -89,7 +82,6 @@ test.describe('the Add machine dialog', () => {
     await expect(page.locator('#add-machine-host')).toHaveValue('build-box');
   });
 
-  // ATM-1060: the step that failed in the app's words, and what a machine needs a click away, in Help
   test('a host that isn’t found says so, and How to set up a machine opens Help at its topic', async ({
     page,
     tasksServer,

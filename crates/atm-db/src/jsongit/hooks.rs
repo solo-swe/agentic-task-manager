@@ -1,12 +1,3 @@
-//! The rewrite hook (ADR-018 §4.6): git's `post-rewrite`, installed by `atm db init` and `atm vcs hooks install
-//! rewrite`, runs `atm vcs rewritten <amend|rebase>` with the commit pairs git gives it, so review comments follow an
-//! amend or a rebase. It only records: whatever it does, git has finished rewriting.
-//!
-//! It goes in the folder git runs hooks from (`core.hooksPath`, else the clone's hooks folder). A hook already there
-//! is kept, renamed [`PREVIOUS_HOOK`], and run first with the same input. Where the hooks folder is committed (a
-//! project's `.githooks/`), the hook is written there for the project to commit or not, and runs the `atm` on the
-//! `PATH`: a path to one machine's atm would be wrong on every other.
-
 use std::path::{Path, PathBuf};
 
 use atm_common::{Error, PathText, Result};
@@ -18,7 +9,6 @@ use super::setup::{in_git, is_tracked};
 pub const HOOK: &str = "post-rewrite";
 /// Where a hook that was there before atm's is kept, run first by atm's.
 pub const PREVIOUS_HOOK: &str = "post-rewrite.before-atm";
-/// The line that marks a hook as atm's.
 const MARKER: &str = "# atm-rewrite-hook";
 
 /// The hooks folder and what atm's hook is in it now.
@@ -31,7 +21,6 @@ pub struct RewriteHook {
     pub state: HookState,
 }
 
-/// The folder as text, as atm shows paths, whatever its bytes.
 fn path_text<S: serde::Serializer>(path: &Path, to: S) -> std::result::Result<S::Ok, S::Error> {
     to.serialize_str(&path.shown())
 }
@@ -52,8 +41,6 @@ pub enum HookState {
     OtherWithPrevious,
 }
 
-/// The command the hook runs atm by: this atm, quoted for the shell, in the clone's own hooks folder; the `atm` on the
-/// `PATH` in a committed one.
 fn atm_command(committed: bool) -> String {
     if committed {
         return "atm".to_owned();

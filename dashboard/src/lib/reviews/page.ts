@@ -1,18 +1,7 @@
-// A review's page's own logic (docs/code-review-design.md §3.11, ATM-574): the files as a tree, what each file's patch
-// adds and removes, where its chains go in the round shown, and the key a file's *viewed* tick is kept under.
+import type { ChainComments, ReviewChange, ReviewLines, ReviewPage, ShownChain, ViewFile } from '$generated/api';
 import type { ChangeResult } from '../api/review-changes';
 import { elapsedIn } from '../format';
-import {
-  STATUS_LABELS,
-  type Chain,
-  type PlacedChain,
-  type ReviewEntry,
-  type ReviewHeader,
-  type ReviewComment,
-  type ReviewLines,
-  type ReviewPageData,
-  type ViewFile,
-} from './types';
+import { STATUS_LABELS, type Chain, type PlacedChain, type ReviewComment, type ReviewEntry } from './types';
 
 /** How many days a decided review stays among the recent ones, before *Older* (ATM-610) */
 export const RECENT_DAYS = 5;
@@ -26,7 +15,6 @@ export interface ReviewGroup {
 
 const DAY_MS = 86_400_000;
 const time = (at: string | null | undefined) => (at ? Date.parse(at) : NaN);
-/** Latest first, by the review's last activity */
 const latestFirst = (a: ReviewEntry, b: ReviewEntry) => b.review.updated.localeCompare(a.review.updated);
 
 /**
@@ -51,7 +39,6 @@ export function groupReviews(entries: ReviewEntry[], now: number): ReviewGroup[]
   const into = (id: ReviewGroup['id'], entry: ReviewEntry) => groups.find((g) => g.id === id)!.entries.push(entry);
   for (const entry of entries) {
     const status = entry.review.status;
-    // Decided, as atm says it (ATM-714)
     const decided = entry.ended;
     if (entry.needs_you && (status === 'waiting' || status === 'live')) into('waiting', entry);
     else if (entry.open > 0) into('commented', entry);
@@ -62,7 +49,6 @@ export function groupReviews(entries: ReviewEntry[], now: number): ReviewGroup[]
   }
   for (const group of groups) {
     if (group.id === 'waiting') {
-      // The longest waiting first; one with no time (an older atm's list) after them
       const since = (e: ReviewEntry) => time(e.waiting_since ?? e.review.updated);
       group.entries.sort((a, b) => (since(a) || Infinity) - (since(b) || Infinity));
     } else group.entries.sort(latestFirst);
@@ -95,14 +81,11 @@ export type TreeRow =
 export function fileTree(files: ViewFile[]): TreeRow[] {
   const rows: TreeRow[] = [];
   const shown = new Set<string>();
-  // A submodule's entry stands where its folder is, the files changed inside it under it (ATM-599): sorted as a
-  // folder, and its row is the folder's
   const sorted = [...files].sort((a, b) => {
     const [da, db] = [a.path.split('/'), b.path.split('/')];
     for (let i = 0; i < Math.min(da.length, db.length); i++) {
       const lastA = i === da.length - 1 && !a.submodule;
       const lastB = i === db.length - 1 && !b.submodule;
-      // A folder before a file at the same level
       if (lastA !== lastB) return lastA ? 1 : -1;
       if (da[i] !== db[i]) return da[i] < db[i] ? -1 : 1;
     }
@@ -164,10 +147,8 @@ export function otherLines(
   return others;
 }
 
-/** A row's path: a folder's own, a file's */
 const rowPath = (row: TreeRow) => (row.kind === 'folder' ? row.path : row.file.path);
 
-/** Whether `path` is inside the folder `folder` */
 const inside = (path: string, folder: string) => path.startsWith(folder + '/');
 
 /** The rows shown with some folders collapsed (ATM-595): a collapsed folder's row stays, what is inside it hides */
@@ -197,20 +178,6 @@ export function filesIn(rows: TreeRow[], folder: string): ViewFile[] {
   return rows.flatMap((row) => (row.kind === 'file' && inside(row.file.path, folder) ? [row.file] : []));
 }
 
-/** How many lines a file's patch adds and removes (its hunks' lines, not its headers) */
-export function lineCounts(patch: string): FileTotals {
-  let added = 0;
-  let removed = 0;
-  let inHunk = false;
-  for (const line of patch.split('\n')) {
-    if (line.startsWith('@@')) inHunk = true;
-    else if (line.startsWith('diff --git ')) inHunk = false;
-    else if (inHunk && line.startsWith('+')) added++;
-    else if (inHunk && line.startsWith('-')) removed++;
-  }
-  return { added, removed };
-}
-
 /** The lines a patch, or a round's files together, add and remove */
 export interface FileTotals {
   added: number;
@@ -218,25 +185,22 @@ export interface FileTotals {
 }
 
 /** The lines `files` add and remove together: the Overview's Changes and the tree's head */
-export function fileTotals(files: readonly { patch: string }[]): FileTotals {
-  return files.reduce(
-    (sum, f) => {
-      const c = lineCounts(f.patch);
-      return { added: sum.added + c.added, removed: sum.removed + c.removed };
-    },
-    { added: 0, removed: 0 },
-  );
+export function fileTotals(files: readonly FileTotals[]): FileTotals {
+  return files.reduce((sum, f) => ({ added: sum.added + f.added, removed: sum.removed + f.removed }), {
+    added: 0,
+    removed: 0,
+  });
 }
 
 /** The view's sides that are a files round's tree, each with the files it holds (ATM-1105): round N's side (`after`)
  * when N is a files round, and round M's (`before`) when the view is since a files round M. A range round's commit
  * holds every file, so it isn't listed */
-export function filesRoundTrees(page: Pick<ReviewPageData, 'rounds' | 'view'>): Map<string, string[]> {
+export function filesRoundTrees(page: Pick<ReviewPage, 'rounds' | 'view'>): Map<string, string[]> {
   const trees = new Map<string, string[]>();
   const add = (number: number | null, side: 'before' | 'after') => {
     const round = page.rounds.find((r) => r.number === number);
     if (round?.kind.kind !== 'files') return;
-    const paths = round.files.map((f) => f.path);
+    const paths = (round.files ?? []).map((f) => f.path);
     for (const file of page.view.files) {
       const revision = file[side];
       if (revision) trees.set(revision, paths);
@@ -258,7 +222,7 @@ export interface RoundNote {
 /** Whose turn it is on a review, in words (ATM-1136): a sign of where it stands, never a gate (docs/review-page-design.md
  * §1). Ended, its end; else the reader when atm says it needs them, its author once changes were asked for, its
  * reviewers while it waits */
-export function turnOf(page: Pick<ReviewPageData, 'review' | 'needs_you'>): string {
+export function turnOf(page: Pick<ReviewPage, 'review' | 'needs_you'>): string {
   const { status, author, reviewers } = page.review;
   if (status === 'approved' || status === 'closed' || status === 'live' || status === 'draft')
     return STATUS_LABELS[status];
@@ -268,7 +232,7 @@ export function turnOf(page: Pick<ReviewPageData, 'review' | 'needs_you'>): stri
 }
 
 /** Round `round`'s note, none when it has none (or one that says nothing) */
-export function roundNote(page: Pick<ReviewPageData, 'rounds'>, round: number): RoundNote | null {
+export function roundNote(page: Pick<ReviewPage, 'rounds'>, round: number): RoundNote | null {
   const found = page.rounds.find((r) => r.number === round);
   const note = found?.note?.trimEnd();
   return found && note?.trim() ? { round: found.number, note, by: found.by, at: found.at } : null;
@@ -291,7 +255,6 @@ export function noteFirstLine(note: string): string {
   return '';
 }
 
-/** Whether a chain is on `file`: its anchor's file, or the one a rename since moved its line to (ATM-1130) */
 const onFile = (c: PlacedChain, file: ViewFile) => {
   const path = c.path ?? c.anchor.path;
   return path === file.path || (file.old_path !== file.path && path === file.old_path);
@@ -367,7 +330,7 @@ export function isResolved(chain: Chain): boolean {
 
 /** The page with comment `comment` resolved or reopened (ATM-787: shown as soon as it is clicked, before atm answers):
  * only a top-level comment with a box (`resolved` not null); the page as it is when no such comment is on it */
-export function withResolved(page: ReviewPageData, comment: string, resolved: boolean): ReviewPageData {
+export function withResolved(page: ReviewPage, comment: string, resolved: boolean): ReviewPage {
   const found = page.chains.some((chain) => chain.comments.some((c) => c.id === comment && c.resolved !== null));
   if (!found) return page;
   return {
@@ -380,30 +343,22 @@ export function withResolved(page: ReviewPageData, comment: string, resolved: bo
   };
 }
 
-/** What a change to a review left its page showing, as atm answers a comment's reply, resolve or edit (ATM-982): the
- * review's header, the chain the change was in (its comments, not its place), and what the reader may do now */
-export interface ReviewChange {
-  review: ReviewHeader;
-  chain: Chain | null;
-  needs_you: boolean;
-  can: ReviewPageData['can'];
-}
-
 /** The `change` in a change's answer, or null: none (an older atm), or not one */
 export function reviewChangeOf(body: Record<string, unknown>): ReviewChange | null {
   const change = body.change as Partial<ReviewChange> | undefined;
   return change && typeof change === 'object' && change.review && change.can ? (change as ReviewChange) : null;
 }
 
-/** The page with `change` applied, so it shows it without reading the review again: a chain it shows keeps its place;
+/** The page with `change` applied (what a change to a review left its page showing, as atm answers a comment's reply,
+ * resolve or edit, ATM-982), so it shows it without reading the review again: a chain it shows keeps its place;
  * a new one made on the round shown is placed as atm places it there (`rounds::place`: at its lines, a file's or the
  * review's nowhere; never drifted, and in the view). Null for a new chain on another round, or on a live review's
  * working copy (a comment there makes it a round): only a read of the page says where it is */
-export function withChange(page: ReviewPageData, change: ReviewChange): ReviewPageData | null {
+export function withChange(page: ReviewPage, change: ReviewChange): ReviewPage | null {
   const { chain } = change;
   const known = !chain || page.chains.some((c) => c.id === chain.id);
   if (chain && !known && (page.view.now || chain.anchor.round !== page.view.round)) return null;
-  const placed = (made: Chain): PlacedChain => ({
+  const placed = (made: ChainComments): ShownChain => ({
     ...made,
     placed: made.anchor.path ? made.anchor.lines : null,
     drifted: null,
@@ -412,6 +367,7 @@ export function withChange(page: ReviewPageData, change: ReviewChange): ReviewPa
   return {
     ...page,
     review: change.review,
+    version: change.version,
     needs_you: change.needs_you,
     can: change.can,
     chains: !chain
@@ -445,6 +401,37 @@ export function filterChains<C extends Chain>(chains: C[], filter: ChainFilter):
   return filter === 'all' ? chains : chains.filter(filter === 'open' ? isOpen : isResolved);
 }
 
+/** A place in the review's files: a file and the first line there (none for the file as a whole) */
+export interface FilePlace {
+  path: string;
+  line: number | null;
+}
+
+const placeOf = (c: PlacedChain): FilePlace => ({
+  path: c.anchor.path ?? '',
+  line: (c.placed ?? c.drifted?.lines ?? c.anchor.lines)?.[0] ?? null,
+});
+
+function comparePlaces(a: FilePlace, b: FilePlace, files: readonly string[]): number {
+  const at = (path: string) => {
+    const i = files.indexOf(path);
+    return i < 0 ? files.length : i;
+  };
+  return at(a.path) - at(b.path) || (a.line ?? 0) - (b.line ?? 0);
+}
+
+/** The chains in the documents' order (ATM-1375): by file, in `files`' order (the tree's), then by line, a chain on a
+ * file as a whole first; chains at one place keep their order */
+export function inDocumentOrder<C extends PlacedChain>(chains: readonly C[], files: readonly string[]): C[] {
+  return [...chains].sort((a, b) => comparePlaces(placeOf(a), placeOf(b), files));
+}
+
+/** Where a new thread at `place` goes among `chains`, which are in the documents' order: after those at or before it */
+export function placeAmong(chains: readonly PlacedChain[], place: FilePlace, files: readonly string[]): number {
+  const after = chains.findIndex((c) => comparePlaces(placeOf(c), place, files) > 0);
+  return after < 0 ? chains.length : after;
+}
+
 /** A review's page's title, the window's and the tab's: the project's short name, the review's reference, its title */
 export function reviewTitle(project: string | null | undefined, reference: string, title: string): string {
   return [project, reference].filter(Boolean).join(' ') + (title ? `: ${title}` : '');
@@ -465,18 +452,8 @@ export function threadsWidth(width: number, page: number): number {
   return Math.round(Math.min(most, Math.max(THREADS_WIDTH.least, asked)));
 }
 
-/** A short hash of a text (FNV-1a), for a key that changes with a file's change */
-export function hashOf(text: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16);
-}
-
 /** The key a file's *viewed* tick is kept under: its review, the view (round, against), the file and its change, so a
  * tick doesn't carry over to a file that changed */
 export function viewedKey(review: string, round: number, against: number | null, file: ViewFile): string {
-  return [review, round, against ?? '', file.path, hashOf(file.patch)].join(':');
+  return [review, round, against ?? '', file.path, file.change].join(':');
 }

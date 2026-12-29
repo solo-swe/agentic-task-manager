@@ -11,7 +11,6 @@ describe('the app’s deep links (T-459)', () => {
       '/w/work/board',
       '/',
       '/projects?about',
-      // A remote project's (ATM-1040)
       '/projects/atm@build-box/kanban',
     ])
       expect(linkTarget(address), address).toBe(address);
@@ -56,7 +55,6 @@ describe('the app’s deep links (T-459)', () => {
     expect(went).toEqual([]);
   });
 
-  /** The channel the page handed `subscribe_links`, and a way to send it a link as Tauri delivers one */
   function app(first: string | null) {
     let channel = -1;
     mockIPC((command, args) => {

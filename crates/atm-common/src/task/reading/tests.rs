@@ -1,6 +1,3 @@
-//! Each field read as its own type: what a well-formed task gives, and absent for a task without it or holding
-//! something else there.
-
 use serde_json::{Value, json};
 
 use crate::task::{HistoryEntry, Question};
@@ -40,7 +37,6 @@ fn text_fields_are_read_and_absent_when_missing_or_not_text() {
         "type": 1, "priority": null, "description": [], "release": "not an ID!", "review": true, "review_state": 2,
         "waiting_on": [], "duplicate_of": "", "commit": ""
     }));
-    // A text that isn't the field's kind of value
     let malformed = task(json!({
         "type": "a b", "priority": "", "review": "sometimes", "review_state": "later",
         "waiting_on": "nobody", "duplicate_of": "no $ task", "commit": "not hex"
@@ -164,7 +160,6 @@ fn the_stretches_of_its_work_and_waits_are_read_as_stored() {
 
 #[test]
 fn a_tasks_kind_is_its_statuss_in_the_vocabulary() {
-    // (status, kind, finished)
     for (status, kind, finished) in [
         (json!("todo"), Some(Kind::Todo), false),
         (json!("in_progress"), Some(Kind::Active), false),
@@ -194,20 +189,68 @@ fn the_number_is_a_whole_number() {
 }
 
 #[test]
+fn a_task_is_worked_on_by_another_while_their_heartbeat_lives() {
+    let now = Instant::parse("2026-05-01T09:00:00Z").unwrap();
+    let worker = json!({"who": "claude:b", "since": "2026-05-01T08:00:00Z"});
+    let beat = |at: &str| json!({"at": at, "from": "command"});
+    let a = Actor::named("claude:a");
+    let b = Actor::named("claude:b");
+    let cases = [
+        (json!({}), Some(&a), false),
+        (
+            json!({"worker": worker, "heartbeat": beat("2026-05-01T08:45:00Z")}),
+            Some(&a),
+            true,
+        ),
+        (
+            json!({"worker": worker, "heartbeat": beat("2026-05-01T08:45:00Z")}),
+            None,
+            true,
+        ),
+        (
+            json!({"worker": worker, "heartbeat": beat("2026-05-01T08:45:00Z")}),
+            Some(&b),
+            false,
+        ),
+        (json!({"worker": worker}), Some(&a), false),
+        (
+            json!({"worker": worker, "heartbeat": beat("2026-05-01T08:30:00Z")}),
+            Some(&a),
+            false,
+        ),
+        (
+            json!({"worker": "claude:b", "heartbeat": beat("2026-05-01T08:45:00Z")}),
+            Some(&a),
+            false,
+        ),
+    ];
+    for (fields, me, expected) in cases {
+        let t = task(fields.clone());
+        assert_eq!(
+            t.worked_on_by_another(me, now),
+            expected,
+            "{fields} for {me:?}"
+        );
+    }
+    let t = task(json!({"owner": worker}));
+    assert_eq!(t.owner().map(crate::task::Assignment::who), Some(&b));
+    assert_eq!(t.heartbeat(), None);
+}
+
+#[test]
 fn who_started_it_is_started_by_or_the_agent_of_an_older_file() {
     let (a, b, c) = (Actor::named("a"), Actor::named("b"), Actor::named("c"));
     assert_eq!(
-        task(json!({"started_by": "a", "agent": "b"})).worker(),
+        task(json!({"started_by": "a", "agent": "b"})).worked_by(),
         Some(&a)
     );
     assert_eq!(
-        task(json!({"started_by": "", "agent": "b"})).worker(),
+        task(json!({"started_by": "", "agent": "b"})).worked_by(),
         Some(&b)
     );
-    assert_eq!(task(json!({"agent": "b"})).worker(), Some(&b));
-    assert_eq!(task(json!({"started_by": 7})).worker(), None);
-    assert_eq!(Task::new().worker(), None);
-    // As written on it, the older name aside
+    assert_eq!(task(json!({"agent": "b"})).worked_by(), Some(&b));
+    assert_eq!(task(json!({"started_by": 7})).worked_by(), None);
+    assert_eq!(Task::new().worked_by(), None);
     let t = task(json!({"started_by": "a", "completed_by": "c", "agent": "b"}));
     assert_eq!((t.started_by(), t.completed_by()), (Some(&a), Some(&c)));
     assert_eq!(task(json!({"agent": "b"})).started_by(), None);
@@ -249,7 +292,6 @@ fn list_fields_give_the_entries_of_their_type_and_nothing_for_anything_else() {
     assert_eq!(Task::new().listed_files().count(), 0);
 }
 
-/// Its files, as text.
 fn files_of(stored: Value) -> Vec<String> {
     task(stored)
         .files()
@@ -354,7 +396,6 @@ fn an_older_files_last_failure_is_read_when_it_says_something() {
 
 #[test]
 fn a_pull_request_is_open_until_it_is_merged() {
-    // (task, number, merged, in an open one)
     for (stored, number, merged, open) in [
         (json!({"pr": {"number": 7}}), Some(7), false, true),
         (
@@ -369,7 +410,6 @@ fn a_pull_request_is_open_until_it_is_merged() {
             false,
             true,
         ),
-        // A pull request without a number is none
         (json!({"pr": {"url": "x"}}), None, false, false),
         (json!({"pr": 7}), None, false, false),
         (json!({}), None, false, false),

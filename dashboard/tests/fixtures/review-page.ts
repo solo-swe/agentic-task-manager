@@ -1,14 +1,9 @@
-// The review page's fixture (ATM-1114): one review, CR-7, as atm serves its page, and the files its rounds' sides are
-// read from. Typed with the page's own types, so a field the page reads and the fixture lacks fails to compile here.
-// (ATM-1121 types them from atm's routes, generated.)
-
-import type { PlacedChain, ReviewComment, ReviewPageData, ViewFile } from '../../src/lib/reviews/types';
+import type { ReviewPage, ShownChain, ShownComment, ViewFile } from '$generated/api';
 
 /** `n` lines, `line N` each, except where `change` gives another text */
 export const lines = (n: number, change: (i: number) => string | null = () => null) =>
   Array.from({ length: n }, (_, i) => change(i + 1) ?? `line ${i + 1}`).join('\n') + '\n';
 
-/** What round 2 made of line `i` of src/app.rs: line 5 the total, every fourth line upper case, the rest as they were */
 const changedTo = (i: number) => (i === 5 ? 'let total = 0;' : i % 4 === 0 ? `LINE ${i}` : null);
 
 /** A Rust file whose diff is long enough to scroll: round 2 changed its line 5 and every fourth line (40, 60, 80…) */
@@ -35,12 +30,12 @@ export const MADE = new Date(Date.now() - 60 * 60_000).toISOString();
 export const YOU = 'Ana';
 export const AGENT = 'claude:a';
 
-export function comment(id: string, body: string, author = YOU, resolved: boolean | null = false): ReviewComment {
-  return { id, author, at: MADE, body, resolved, replies: [] };
+export function comment(id: string, body: string, author = YOU, resolved: boolean | null = false): ShownComment {
+  return { id, author, at: MADE, body, resolved, replies: [], editable: false };
 }
 
 /** A chain on line `line` of `path`, made on round `round` and placed there */
-export function chainOn(id: string, path: string, line: number, round: number, comments: ReviewComment[]): PlacedChain {
+export function chainOn(id: string, path: string, line: number, round: number, comments: ShownComment[]): ShownChain {
   return {
     id,
     anchor: { round, path, side: 'new', lines: [line, line], quote: `line ${line}` },
@@ -51,29 +46,59 @@ export function chainOn(id: string, path: string, line: number, round: number, c
   };
 }
 
-export const APP: ViewFile = {
+/** The fingerprint atm gives a patch (atm-lib's `fingerprint`): what a file's *viewed* mark is kept with */
+export function fingerprintOf(patch: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < patch.length; i++) {
+    hash ^= patch.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+/** The lines a patch adds and removes, as atm counts them (atm-lib's `line_counts`) */
+export function countsOf(patch: string): { added: number; removed: number } {
+  let [added, removed, inHunk] = [0, 0, false];
+  for (const line of patch.split('\n')) {
+    if (line.startsWith('@@')) inHunk = true;
+    else if (line.startsWith('diff --git ')) inHunk = false;
+    else if (inHunk && line.startsWith('+')) added++;
+    else if (inHunk && line.startsWith('-')) removed++;
+  }
+  return { added, removed };
+}
+
+/** A file of a view as atm serves it: its counts and fingerprint from its patch */
+export function counted(file: Omit<ViewFile, 'added' | 'removed' | 'change'> & { patch: string }): ViewFile {
+  return { ...file, ...countsOf(file.patch), change: fingerprintOf(file.patch) };
+}
+
+export const APP: ViewFile = counted({
   path: 'src/app.rs',
   old_path: 'src/app.rs',
   status: 'modified',
   binary: false,
+  submodule: null,
   patch: APP_PATCH,
   before: 'base',
   after: 'r2',
-};
+});
 
-export const NOTES_FILE: ViewFile = {
+export const NOTES_FILE: ViewFile = counted({
   path: 'docs/notes.md',
   old_path: 'docs/notes.md',
   status: 'added',
   binary: false,
+  submodule: null,
   patch: NOTES_PATCH,
   before: null,
   after: 'r2',
-};
+});
 
 /** CR-7, waiting on Ana: two rounds of the agent's commits, two files, Ana's question on line 5 */
-export function reviewFixture(): ReviewPageData {
+export function reviewFixture(): ReviewPage {
   return {
+    version: null,
     review: {
       id: 'r7',
       reference: 'CR-7',
@@ -97,9 +122,11 @@ export function reviewFixture(): ReviewPageData {
     })),
     chains: [chainOn('t1', 'src/app.rs', 5, 2, [comment('c1', 'Why zero?')])],
     drafts: [],
-    view: { round: 2, against: null, files: [APP, NOTES_FILE] },
+    view: { round: 2, against: null, files: [APP, NOTES_FILE], now: false },
     needs_you: true,
     you: YOU,
+    listener: null,
+    delivery: 'here',
     can: {
       approve: { ok: true },
       request_changes: { ok: true },

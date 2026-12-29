@@ -1,11 +1,6 @@
-//! atm-vcs' unit tests: what it works out without running git. Its tests through git, on throwaway repositories, are
-//! `integration_tests`.
-
 use super::*;
 use crate::paths::normalize;
 
-/// ATM-929: the version control a configuration names (git when it names none), of the working copy at its root;
-/// one atm doesn't know, or one nowhere, refused
 #[test]
 fn only_git_is_a_version_control_atm_knows() {
     let config = |vcs: &str| {
@@ -34,8 +29,6 @@ fn only_git_is_a_version_control_atm_knows() {
     );
 }
 
-/// The clone's data folder: `atm/` in git's common folder, from this root when git names it relatively (a clone's
-/// own `.git`) and as named when elsewhere (a worktree's, the clone's); none outside a repository
 #[test]
 fn the_clones_data_folder_is_atm_in_gits_common_folder() {
     use atm_fs::git::scripted::ScriptedGit;
@@ -59,7 +52,6 @@ fn the_clones_data_folder_is_atm_in_gits_common_folder() {
     assert_eq!(at(None), None);
 }
 
-/// Paths worked out by their text: normalized, relative, resolved.
 #[test]
 fn paths_are_made_relative_as_relpath_does() {
     assert_eq!(
@@ -70,11 +62,9 @@ fn paths_are_made_relative_as_relpath_does() {
     assert_eq!(relative_to(Path::new("/r"), Path::new("/r")), ".");
     assert_eq!(normalize(Path::new("/r/a/../b")), PathBuf::from("/r/b"));
     assert_eq!(normalize(Path::new("/r/./a/.")), PathBuf::from("/r/a"));
-    // Only a leading `.` is a part of its own
     assert_eq!(normalize(Path::new("./a")), PathBuf::from("a"));
 }
 
-/// A path's links resolved through the folders that exist; one with no folder that does is only normalized
 #[test]
 fn a_path_is_real_from_its_nearest_existing_folder() {
     let dir = atm_common::test_dir::TestDir::new();

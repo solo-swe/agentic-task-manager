@@ -4,6 +4,143 @@ All notable changes to atm and its task dashboard. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 The dashboard comes with atm: upgrading atm updates it everywhere (until 0.32.0, with the Claude Code plugin).
 
+## [0.53.0] - 2026-12-29
+
+The sprint _atm on sidedb_ (ADR-017, `docs/sidedb-default-analysis.md`, `docs/storage-dao-plan.md`): a project's
+tasks, inbox and reviews kept in sidedb, synced through the clone's remote, converted both ways; the stores rebuilt
+on DAOs with no whole reads; the dashboard's tabs as one request each, refreshed by what changed; the inbox as a
+collection of tasks, a task's conversation, history and undo; keyboard shortcuts; the Rust types as the one source of
+what atm serves.
+
+### Added
+
+- **The task store on sidedb** (ATM-1081, ATM-1207, ATM-1227, ATM-1249, ATM-1272, ATM-1378, ATM-1406): `store = sidedb` in a
+  project's `.agentic-task-manager/config` keeps its tasks as items of a sidedb database (sidedb 0.9.0 from
+  crates.io), with sidedb's status merge rule and keys given alike on two clones renumbered (ATM-1082, ATM-1317). Its
+  archive's commands say it needs none (ATM-1083). Each sidedb release was tried in a spike first, with its report
+  (ATM-1206, ATM-1226, ATM-1248, ATM-1271, ATM-1377, ATM-1405).
+- **The review store on sidedb** (ATM-1084: ATM-1209 to ATM-1212): `reviews = sidedb` keeps the reviews as items of a
+  database of their own, two machines working on one review; it records who changed what, as the task store does
+  (ATM-1308).
+- **Owner, worker and heartbeat** (ATM-1079, ATM-1085): claims split into a task's worker, its heartbeat and a local
+  record; they inform, never refuse, and travel with the task on sidedb.
+- **`atm db convert --to sidedb|json-git`** (ATM-1086, ATM-1293, ATM-1374): a project's tasks, inbox and reviews moved
+  to the other store in one pass, nothing left behind, one commit, its progress on standard error.
+- **`atm sync`** (ATM-1088): sync a project on sidedb with its remote now. The skills run it around each task.
+- **The inbox on sidedb and as a collection of tasks** (ATM-1164, ATM-1167, ATM-1168, ATM-1170, ATM-1179): an item is
+  a task of the `inbox` collection, its replies its conversation; the Inbox page is that collection's board and list
+  (ATM-1172), its items added and moved through the task routes (ATM-1182).
+- **A task's conversation** (ATM-1169): `atm task comment <id> --body …` with `--reply-to` and `--issue`, and `atm task
+  resolve <id> <thread>`; notes and comments hold 20,000 characters; `from` and `from_project` on every task.
+- **Task editing in the dashboard** (ATM-1171), for both collections; the quick add jots an inbox item down from
+  anywhere (ATM-1173), with a system-wide shortcut in the app, and its More… opens the item in Edit mode (ATM-1269).
+- **A task's history and undo** (ATM-1120: ATM-1244 to ATM-1246): `atm task undo|redo <id>` from your own undo list,
+  `atm task details --history N` from the store's revisions, and History and Undo in the details panel.
+- **Where each task's work is** (ATM-1165, ATM-1217): its commits, branch, PR, merge and release, from git
+  (`commit_location`), and `commits`, every commit recorded on it (ATM-1304); review lines follow the commits recorded
+  on tasks (ATM-1302), and a commit with no known task says so (ATM-1303).
+- **Search from the store's index** (ATM-1166, ATM-1214, ATM-1229): `atm task list --search` and `atm inbox list
+  --search`, and the dashboard's search, over names, descriptions, labels and notes.
+- **The dashboard on sidedb** (ATM-1087): the change feed in place of polling (ATM-1213), the sync line (ATM-1215,
+  ATM-1228, ATM-1381), one copy of the tasks with no archive view (ATM-1216), conflicts listed and settled on the page
+  (ATM-1219, ATM-1233).
+- **Keyboard shortcuts** (ATM-1263, ATM-1319 to ATM-1326): every sidebar entry and a project's tabs by their number,
+  the numbers shown while ⌘ or Ctrl is held, one list of the keys on `?` and in Help, ⌘W's blink, and Settings ▸ Keys
+  to set your own.
+- **`atm doctor`** reports sidedb's health check (ATM-1380) and checks inbox items against the inbox's own vocabulary
+  (ATM-1371).
+- **The analysis of sidedb as the default store** (ATM-1073, `docs/sidedb-default-analysis.md`) and the benchmark of
+  the stores (ATM-1090, ATM-1301, `docs/sidedb-benchmark.md`). New projects still get the task files.
+- A rendered diff shows a document's data files, packs and links as the document viewer does (ATM-1203).
+- Sidebar: a Clear icon beside Open closes every open tab (ATM-1267, ATM-1363).
+
+### Changed
+
+- **Syncing is explicit** (ATM-1274, ATM-1307, ATM-1382, ATM-1402, ATM-1406): commands read and write through handles
+  that never sync and never wait for the remote, so a write stays in its clone until `atm sync` sends it, or `atm
+  service` while something follows a database. The `--no-sync` flag is gone. sidedb 0.9 stopped the one push left
+  (listing a clone's databases pushed what a command had written).
+- **The stores on DAOs** (`docs/storage-dao-plan.md`, ATM-1331 to ATM-1344, ATM-1384 to ATM-1389): a DAO per record
+  type (the project and its vocabulary, sprints, releases, tasks with archived tasks a condition), the Store trait
+  shrunk to them, the archive written through the task DAO, working copies out of the Store.
+- **Commands read, decide and write** (ATM-1286 to ATM-1292, ATM-1312 to ATM-1318, ATM-1399 to ATM-1401): each command
+  writes one batch of idempotent record writes through the writer, notes get IDs, and a change's writes are refused
+  when what it read changed, through sidedb's optimistic locking (ATM-1376).
+- **The db layer knows no store** (ATM-1072, ATM-1178, ATM-1180, ATM-1181, ATM-1277): git stays inside the JSON store,
+  a `StoreRegistry` opens a project's parts, reads are tolerant inside jsongit, sidedb stays in its module (a
+  cargo-deny ban outside it).
+- **Typed data** (ATM-1183 to ATM-1202): the Store trait takes and gives no raw JSON, the doctor and maintenance read
+  typed data, outside JSON is read into types, atm's state folder is config (`.conf` files, ATM-1194), and every
+  answer the page gets is a Rust type exported to TypeScript by specta (ATM-1197 to ATM-1202); the task and meta
+  schemas are deleted (ATM-1198). The change API is versioned: a page and an atm that don't match say so (ATM-1196).
+- **The dashboard reads what it shows** (ATM-1218, ATM-1220 to ATM-1225, ATM-1230 to ATM-1243, ATM-1251 to ATM-1257):
+  the tasks route pages and counts, the header and filters, the details, graph, project, agents and progress tabs each
+  read their own, lists and boards paged, sprints and releases on routes of their own, the full load gone.
+- **A tab's page in one request** (ATM-1336 to ATM-1353): the tasks, tally, stats, history, graph, sprints and
+  releases routes without whole reads, api/projects and the tasks pages under 10 ms, the Kanban page one request
+  (ATM-1352), and a refresh answering only what changed since the page's cursor (ATM-1354).
+- **Reviews:** drafts are comments in the review (ATM-1175), the review page and its views on the model (ATM-1176,
+  ATM-1177), comments written and edited in the threads panel only (ATM-1375), the title bar's pills one icon
+  (ATM-1264), the About box starting with the full title (ATM-1265), and the page following its own review's events
+  (ATM-1357, ATM-1358).
+- Needs-you is a mark without numbers (ATM-1262); the sidebar rail keeps each row's full height (ATM-1266); menus take
+  the app's text size (ATM-1362); the strip mode's Open letter is centered (ATM-1369); the Inter font is bundled and
+  the sidebar restyled through theme tokens (ATM-1383).
+
+### Performance
+
+- **Lean commands** (ATM-1280 to ATM-1285, ATM-1297 to ATM-1300, ATM-1305, ATM-1306, ATM-1310, ATM-1311): one open per
+  process, claim renewal reads only the agent's own tasks, single-task commands read by key, `task list` reads only
+  what it prints, a task's sources found by index, the data-problems check reads only what a command touches, the
+  benchmark's guards in CI.
+- The service opens each project's store once and keeps projects open between requests (ATM-1327, ATM-1361), gives
+  back the memory a request frees (ATM-1345) and shares change watchers between waits (ATM-1355).
+- The store answers settings and single tasks without reading every task (ATM-1329); sidedb's full scans read in
+  large pages (ATM-1328); `atm project status` works out every task once (ATM-1330).
+- Search answers in under a second, matches on screen about 100 ms after the last key (ATM-1359, ATM-1360); the
+  Timeline and Agents tabs answer in tens of ms (ATM-1364, ATM-1366); review changes from the page in about 20 ms
+  (ATM-1361); the Graph tab's first visit within 200 ms with 500 tasks (ATM-1238).
+- The review page without whole reads (ATM-1356); a review of hundreds of files opens as fast as a small one, its page
+  carrying only the first patches (ATM-1403); a review of many comments in half the time (ATM-1279).
+- Writes about as fast as before read, decide, write: a status change at 10,000 tasks 0.70 s on the task files and
+  0.13 s on sidedb (ATM-1402).
+
+### Fixed
+
+- Switching workspaces keeps what was open (ATM-1258); `atm review round` no longer hangs on `git patch-id`
+  (ATM-1259); the stale-approval refusal says what happened (ATM-1260); a review page's back link with Reviews off
+  (ATM-1261); dark mode's Omniboard pills (ATM-1268); the Inbox page's archived count (ATM-1270); a review's content
+  jumping while scrolling up (ATM-1174) and a jump to a file then a scroll (ATM-1367); a code review page keeps its
+  scroll position (ATM-1373); a review whose round commit isn't in this clone says to fetch it (ATM-1365).
+- A review of hundreds of commits opens: its lines' owners were read with one `git log` per changed line, so a review of
+  342 commits and a million changed lines never loaded. Now one `git log` lists the range's commits, their tasks and
+  the files each changes; a file one commit changes is owned with no blame, the others are blamed on up to 8 threads.
+  That review's first open takes about 2 s for its owners, then about 1.7 s the whole page (ATM-1407).
+- A remote that refuses the data ref is told apart from being offline (ATM-1372); a sync interval sidedb refuses is
+  named, not dropped (ATM-1275).
+- A release's notes list tasks without a number in the same order every time, by their IDs (ATM-1404).
+
+### Security
+
+- New stores and entry points, each with its invariants (`docs/security-architecture.md` §3, *Release 0.53.0*):
+  sidedb's data ref and local store (ATM-1089), `atm db convert`, `atm sync`, undo and redo, the new read routes and
+  long polls, task edits, conversations, settlements and the inbox's items through the task routes, the quick add
+  shortcut, `font-src data:` for the bundled font.
+- Dependencies: sidedb =0.9.0 (with loro, rusqlite and cel; BSL-1.0 and the heapless 0.7 advisories approved),
+  deadpool, tauri-plugin-global-shortcut 2.4.1, specta-serde and specta-util; postcss-selector-parser 7.1.8
+  (ATM-1309); zbus 5's RUSTSEC-2026-0724 and atomic-polyfill's RUSTSEC-2023-0089 ignored with their reasons.
+- No CI permission widened. `atm sync` is pre-approved for the do-task and loop skills.
+
+### Developer
+
+- The build's order (ATM-1195): atm-lib's types first (`cargo make types`, `.generated/dashboard/api.ts`), then the
+  dashboard, then atm-api, the CLI and the app; CI builds the page's types in a job of its own.
+- cargo make targets run the CLI suite and the e2e specs on a fresh build (ATM-1370).
+- Comments only for public API (ATM-1276); type names renamed (ATM-1278); the dashboard tests' fixtures keep no sprints
+  in the settings (ATM-1368); what opened this repository's own store during the checks fixed (ATM-1379); tests read
+  the whole record through the DAOs (ATM-1344) and test the full-read fixes (ATM-1353).
+- CI green again (ATM-1279): each platform's tests run whatever another's build did, one Playwright project at a time.
+
 ## [0.52.0] - 2026-12-20
 
 The sprint _Code Reviews That Work_ (`docs/code-reviews-analysis.md`, ADR-018): review rounds that record how to

@@ -1,14 +1,11 @@
 import type { ClaimMap } from './claims';
-import type { LoadedTasks, Validators } from './load';
-import type { Worktree } from './worktrees';
+import type { LoadedProject, Validators } from './load';
 
 /** A project as last loaded, kept to show it again at once (T-525) */
 export interface KeptProject {
-  loaded: LoadedTasks;
+  loaded: LoadedProject;
   validators: Validators | undefined;
   claims: ClaimMap;
-  worktrees: Worktree[];
-  worktreesValidators: Validators | undefined;
 }
 
 /** How many projects are kept */
@@ -20,7 +17,6 @@ export const KEPT_PROJECTS = 8;
 export class ProjectCache {
   /** The kept projects' own names (their tasks.json's), by key: the app's tabs name a project as its page does */
   names = $state.raw<Record<string, string>>({});
-  // Nothing drawn reads it: a plain map, in the order kept
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   #kept = new Map<string, KeptProject>();
   readonly #size: number;

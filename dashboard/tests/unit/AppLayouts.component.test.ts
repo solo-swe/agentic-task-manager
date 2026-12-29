@@ -12,8 +12,6 @@ vi.mock('../../src/lib/api/http', async (original) => ({
   inApp: true,
 }));
 
-/** What the tab's header shows of the layout: the tab's scope with its chevron (the item tabs are the e2e specs':
- * the project's page reads the router) */
 function shown() {
   const header = render(Header).container;
   return {
@@ -22,7 +20,6 @@ function shown() {
   };
 }
 
-// ATM-961 (docs/ui-simplification-design.md §3.3): one layout each, no choice: the app's sidebar, the web app's page
 describe('the layouts, the app’s and the web app’s', () => {
   beforeEach(() => {
     mockIPC(() => null);
@@ -55,8 +52,6 @@ describe('the layouts, the app’s and the web app’s', () => {
     expect(shown()).toEqual({ scope: null, chevron: false });
   });
 
-  // docs/workspaces-sidebar-design.md §7: no workspace switcher in the title bar (the sidebar's icons and the
-  // Workspaces menu switch)
   it.each<Layout>(['project', 'tab'])('%s, with several workspaces, the title bar has no switcher', (layout) => {
     dashboard.workspaces = [
       { id: 'default', projects: 1 },

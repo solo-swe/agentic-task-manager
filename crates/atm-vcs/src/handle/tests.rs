@@ -1,6 +1,3 @@
-//! Git as the version-control interface: each question asked through [`Vcs`] reaches git's own answer, here a git
-//! that can't answer anything, so each says what it says when git can't (none, false, or an error).
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -88,6 +85,7 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     );
     assert!(handle.message(&rev).is_err());
     assert!(handle.commits_between(&rev, &rev).is_err());
+    assert!(handle.commit_records(&rev, &rev).is_err());
     assert_eq!(handle.first_commit_adding("a.md"), None);
     assert_eq!(handle.blob_in(&rev, "a.md"), None);
     assert!(handle.blob_bytes(&rev).is_err());
@@ -97,6 +95,7 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     assert!(handle.diff_files(&files).is_err());
     assert!(handle.diff_between(&rev, &rev, &names, &[]).is_err());
     assert!(handle.diff_trees(&rev, &rev, &names).is_err());
+    assert!(handle.diff_trees_whole(&rev, &rev).is_err());
     assert!(handle.empty_tree().is_err());
     assert!(handle.tree_of(&rev).is_err());
     assert!(handle.tree_after(None, "", &[]).is_err());

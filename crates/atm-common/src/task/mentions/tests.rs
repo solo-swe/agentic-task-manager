@@ -1,6 +1,3 @@
-//! Which paths task text mentions: in inline code or as a link's target, outside fenced blocks, and only what reads
-//! as a path in the project.
-
 use super::mentioned_paths;
 
 fn mentioned(text: &str) -> Vec<String> {
@@ -61,8 +58,6 @@ fn folders_and_dotfiles_are_paths() {
 
 #[test]
 fn what_doesnt_read_as_a_path_in_the_project_is_left_out() {
-    // A command, a flag, a key, a version, a name in code, a pattern, a URL, a mail address, a path outside the
-    // project, one that is empty, one with an empty part, a number pair, a home path and an anchor in the page
     let text = "`atm task state`, `--dir`, `-p/x.md`, `ATM-956`, `0.41.0`, `v1.2`, `Task::files()`, `e.g.`, \
                 `*.rs`, [site](https://example.com/a.html), [mail](mailto:a@b.co), `/etc/passwd`, `../out/a.rs`, \
                 `C:\\a.rs`, ` `, [empty](), `a//b.rs`, `1/2`, `~/.ssh`, [top](#routes)";

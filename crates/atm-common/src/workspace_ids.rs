@@ -1,13 +1,9 @@
-//! What workspaces and their projects are known by (ADR-003 §1, ADR-013): each ID a key in URLs and a file name, so
-//! it is checked once, where it comes in (a command line, a route, a stored file), and held as its type after.
-
 use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{Error, Result};
 
-/// Letters, digits, `.`, `_` and `-`, 1 to 64 of them: what a workspace's or project's ID may be made of.
 fn id_characters(id: &str) -> bool {
     (1..=64).contains(&id.len())
         && id
@@ -15,9 +11,9 @@ fn id_characters(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
-/// A workspace's ID: its file's name, so never starting with `.` (its folder's own files do, `.order.json`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-#[cfg_attr(feature = "specta", derive(specta::Type), specta(transparent))]
+/// A workspace's ID: its file's name, so never starting with `.` (its folder's own files do, `.order.conf`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, specta::Type)]
+#[specta(transparent)]
 pub struct WorkspaceId(String);
 
 impl WorkspaceId {
@@ -58,8 +54,8 @@ impl WorkspaceId {
 }
 
 /// A project's ID in a workspace: a key in URLs (`p/<id>/…`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-#[cfg_attr(feature = "specta", derive(specta::Type), specta(transparent))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, specta::Type)]
+#[specta(transparent)]
 pub struct ProjectId(String);
 
 impl ProjectId {
@@ -88,7 +84,6 @@ macro_rules! text_id {
     ($id:ident) => {
         impl fmt::Display for $id {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                // Padded, so a width or an alignment holds as for the text
                 f.pad(&self.0)
             }
         }

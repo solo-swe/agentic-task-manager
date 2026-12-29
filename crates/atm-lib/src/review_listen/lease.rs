@@ -1,27 +1,21 @@
-//! Whether a watch runs (ATM-642): its lease, the agent's watch state, and the reminder when none runs.
-
+use std::cell::Cell;
 use std::time::Duration;
 
-use atm_common::review::ReviewRef;
+use atm_common::review::{ReviewRef, Status};
 use atm_common::review_watch::{WatchReader, WatchReminder};
+use atm_common::task::{BEAT_EVERY, Heartbeat, HeartbeatSource};
 use atm_common::{Instant, TaskHandle};
 use atm_db::{WatchKey, WatchStore};
 
 use super::{
-    Actor, HashSet, Project, Result, ReviewFilter, ReviewHeader, ReviewStore, keyed_now, reviews,
+    Actor, HashSet, Project, Result, ReviewFilter, ReviewModel, ReviewStore, keyed_now, reviews,
     watch_key, watches,
 };
 
-/// How long a watch's lease lasts unrenewed (ATM-642). A watch renews it on every look, at least every [`RECHECK`], so
-/// one that stopped, crashed or was killed is known to within this.
 pub(super) const LEASE: Duration = Duration::from_secs(60);
 
-/// How long atm stays quiet after reminding an agent that it isn't watching, unless something new came meanwhile.
 pub(super) const REMIND_EVERY: Duration = Duration::from_secs(600);
 
-/// A running watch's lease (ATM-642): until when it is known to run, kept while it runs and dropped when it ends.
-/// Each watch has its own, its process's (ATM-663, R12: watches sharing one, the first to end removed it while the
-/// others ran).
 pub(super) struct Lease<'a> {
     watches: &'a dyn WatchStore,
     key: WatchKey,
@@ -34,7 +28,6 @@ impl<'a> Lease<'a> {
         lease
     }
 
-    /// A lease that can't be kept only means atm may remind the agent that it isn't watching.
     pub(super) fn renew(&self) {
         self.watches
             .renew_lease(&self.key, std::process::id(), Instant::real_now() + LEASE);
@@ -44,6 +37,79 @@ impl<'a> Lease<'a> {
 impl Drop for Lease<'_> {
     fn drop(&mut self) {
         self.watches.release_lease(&self.key, std::process::id());
+    }
+}
+
+pub(super) struct ListeningHeartbeat<'a> {
+    project: &'a Project,
+    me: &'a Actor,
+    last: Cell<Option<Instant>>,
+}
+
+impl<'a> ListeningHeartbeat<'a> {
+    pub(super) fn start(project: &'a Project, me: &'a Actor) -> Self {
+        let heartbeat = Self {
+            project,
+            me,
+            last: Cell::new(None),
+        };
+        heartbeat.renew();
+        heartbeat
+    }
+
+    pub(super) fn renew(&self) {
+        let now = self.project.now();
+        let due = self
+            .last
+            .get()
+            .is_none_or(|last| now.duration_since(last).is_none_or(|ago| ago >= BEAT_EVERY));
+        if due {
+            self.last.set(Some(now));
+            self.beat(now, HeartbeatSource::Watch);
+        }
+    }
+
+    fn beat(&self, now: Instant, from: HeartbeatSource) {
+        let Some(address) = self.project.address() else {
+            return;
+        };
+        let Ok(mut now_open) = self.project.runtime().open_project(&address) else {
+            return;
+        };
+        let me = Some(self.me);
+        let due_now = |task: &atm_common::Task| {
+            crate::claims::beat_due(task, me, now, from) || ended(task, me, from)
+        };
+        let due: Vec<atm_common::TaskId> = crate::claims::active_tasks(&now_open)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(due_now)
+            .filter_map(|t| t.id().cloned())
+            .collect();
+        if !due.is_empty() {
+            let _ = crate::changes::decide_named(&mut now_open, &due, |work| {
+                for task in work.record.tasks_mut() {
+                    if task.id().is_some_and(|id| due.contains(id)) && due_now(task) {
+                        task.beat(Heartbeat::new(now, from));
+                    }
+                }
+                Ok(())
+            });
+        }
+    }
+}
+
+fn ended(task: &atm_common::Task, me: Option<&Actor>, from: HeartbeatSource) -> bool {
+    from == HeartbeatSource::Command
+        && task.worker().is_some_and(|w| Some(w.who()) == me)
+        && task
+            .heartbeat()
+            .is_some_and(|beat| beat.from() == HeartbeatSource::Watch)
+}
+
+impl Drop for ListeningHeartbeat<'_> {
+    fn drop(&mut self) {
+        self.beat(self.project.now(), HeartbeatSource::Command);
     }
 }
 
@@ -64,41 +130,70 @@ pub struct WatchState {
     pub orphaned: Vec<ReviewRef>,
 }
 
-/// Whether `who` listens on `project` now: a watch of theirs holds its lease (ATM-642, ATM-1156). Known on this machine
-/// only: another clone's watches aren't.
+/// Whether `who` listens on `project` now: a watch of theirs holds its lease here (ATM-642, ATM-1156), or, on another
+/// clone, renewed the heartbeat of a task they work on within [`atm_common::task::LISTENING_FOR`] (ATM-1085: where
+/// the store syncs heartbeats; with `json-git`, another clone's watches aren't known).
 #[must_use]
 pub fn listens(project: &Project, who: &Actor) -> bool {
+    let now = project.now();
+    let listening = |task: &atm_common::Task| {
+        task.worker().is_some_and(|w| w.who() == who)
+            && task.heartbeat().is_some_and(|beat| beat.listening_at(now))
+    };
     watches(project).any_lease_holds(&watch_key(project, who), Instant::real_now())
+        || crate::claims::active_tasks(project).is_ok_and(|tasks| tasks.iter().any(listening))
 }
 
-/// Whether `me` answers `header`'s review (ATM-1155): its worker once its task was taken; before that, its author or
-/// whoever worked one of its tasks (`mine`, ATM-600).
-pub(super) fn answered_by(header: &ReviewHeader, mine: &HashSet<TaskHandle>, me: &Actor) -> bool {
-    match header.worker() {
-        Some(worker) => worker == me,
-        None => header.author.as_ref() == Some(me) || header.tasks.iter().any(|t| mine.contains(t)),
+pub(super) fn answered_by(review: &ReviewModel, mine: &HashSet<TaskHandle>, me: &Actor) -> bool {
+    let data = review.data();
+    match &data.worker {
+        Some(take) => take.by == *me,
+        None => {
+            data.author.as_ref() == Some(me) || review.covers().iter().any(|t| mine.contains(t))
+        }
     }
 }
 
-/// The open reviews of `me`'s work among `headers`, and those of them changed after `last_watch`.
+fn worked_on(project: &Project, listed: &[ReviewModel], me: &Actor) -> Result<HashSet<TaskHandle>> {
+    let asked: HashSet<&TaskHandle> = listed
+        .iter()
+        .filter(|r| r.data().status.in_play() && r.data().worker.is_none())
+        .flat_map(|r| r.covers().iter())
+        .collect();
+    let mut mine = HashSet::new();
+    for handle in asked {
+        let Ok(id) = project.resolve_task(&handle.to_string()) else {
+            continue;
+        };
+        if project
+            .read_task(&id)?
+            .is_some_and(|t| t.started_by() == Some(&*me) || t.completed_by() == Some(&*me))
+        {
+            mine.insert(handle.clone());
+        }
+    }
+    Ok(mine)
+}
+
 pub(super) fn open_and_changed(
-    headers: &[ReviewHeader],
+    listed: &[ReviewModel],
     mine: &HashSet<TaskHandle>,
     me: &Actor,
     last_watch: Option<Instant>,
 ) -> (Vec<ReviewRef>, Vec<ReviewRef>) {
-    let mut open: Vec<&ReviewHeader> = headers
+    let mut open: Vec<&ReviewModel> = listed
         .iter()
-        .filter(|h| h.status.in_play())
-        .filter(|h| answered_by(h, mine, me))
+        .filter(|r| r.data().status.in_play())
+        .filter(|r| answered_by(r, mine, me))
         .collect();
-    open.sort_by_key(|h| h.number);
+    open.sort_by_key(|r| r.identity().number);
+    let reference = |r: &&ReviewModel| r.identity().reference.clone();
     let changed = open
         .iter()
-        .filter(|h| last_watch.is_some_and(|at| h.updated > at))
-        .map(|h| h.reference.clone())
+        .filter(|r| last_watch.is_some_and(|at| r.data().updated > at))
+        .map(reference)
         .collect();
-    (open.iter().map(|h| h.reference.clone()).collect(), changed)
+    (open.iter().map(reference).collect(), changed)
 }
 
 /// Whether `me`'s reviews are watched now, and if not, what is open and what changed since its last watch. Cheap
@@ -110,7 +205,7 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
     let key = watch_key(project, me);
     let orphaned = crate::reviews::orphaned(project, me)?
         .into_iter()
-        .map(|h| h.reference)
+        .map(|review| review.identity().reference.clone())
         .collect();
     if watches(project).any_lease_holds(&key, Instant::real_now()) {
         return Ok(WatchState {
@@ -120,22 +215,20 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
         });
     }
     let store = reviews::store(project)?;
-    let mut headers = store.list_reviews(&ReviewFilter::default())?;
-    for header in &mut headers {
-        keyed_now(project, &store, header);
-    }
-    let mine: HashSet<TaskHandle> = project
-        .store()
-        .list_tasks()?
+    let in_play = ReviewFilter {
+        statuses: Status::EVERY.into_iter().filter(|s| s.in_play()).collect(),
+        ..ReviewFilter::default()
+    };
+    let listed: Vec<ReviewModel> = store
+        .list(&in_play)?
         .iter()
-        .filter(|t| t.started_by() == Some(&*me) || t.completed_by() == Some(&*me))
-        .filter_map(|t| reviews::handle_of(project, t))
+        .map(|review| keyed_now(project, &*store, review))
         .collect();
-    // The last watch stopped when it last wrote its cursor
+    let mine = worked_on(project, &listed, me)?;
     let last_watch = watches(project)
         .cursor(&key, WatchReader::Watch)
         .and_then(|c| c.written);
-    let (open, since_last_watch) = open_and_changed(&headers, &mine, me, last_watch);
+    let (open, since_last_watch) = open_and_changed(&listed, &mine, me, last_watch);
     Ok(WatchState {
         running: false,
         open,
@@ -144,9 +237,6 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
     })
 }
 
-/// The line naming `orphaned` reviews to an agent (ATM-1157, Q4: to any agent in the project, so a new session hears
-/// of its predecessor's on its first command): those not `named` before, each once. The line and the reviews it names;
-/// none when nothing new is orphaned.
 pub(super) fn orphan_line_for(
     orphaned: &[ReviewRef],
     named: &[ReviewRef],
@@ -173,8 +263,6 @@ pub(super) fn orphan_line_for(
     Some((line, new))
 }
 
-/// The reminder for `state` at `now`, after the one `last`: none while a watch runs or nothing of the agent's is
-/// open; else once every [`REMIND_EVERY`], and at once when a review changed that the last one didn't name.
 pub(super) fn reminder_for(
     state: &WatchState,
     last: Option<&WatchReminder>,
@@ -187,7 +275,6 @@ pub(super) fn reminder_for(
         .since_last_watch
         .iter()
         .any(|r| last.is_none_or(|l| !l.changed.contains(r)));
-    // A reminder written later than now (a clock set back) is as recent as one written now
     if !new
         && last.is_some_and(|l| {
             now.duration_since(l.at())

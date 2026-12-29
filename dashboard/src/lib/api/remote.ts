@@ -1,16 +1,11 @@
-// Remote projects in the app (docs/remote-projects-design.md §5, docs/remote-access-design.md §5.3, ATM-1039): a
-// project on another machine is a project of the page, under an ID of its own (`<id>@<machine>`, §5.3), and its
-// requests are the ones a local project's are, sent to atm service there through the app's `remote_request` instead of
-// answered here (api/ipc.ts turns them off to this module). Its routes there are the v2 ones of its own workspace
-// there. While its machine isn't connected the page keeps what it showed and makes no change (§5.2): a write is refused
-// before it leaves, and one in flight when the link drops says it may not have been made, as corridor never sends it
-// again.
 import { invoke } from '@tauri-apps/api/core';
+import type { MachineOs, RemoteReply } from '$generated/api';
+import { apiFit, holdsChanges, machineChangesHeld, type ApiFit } from '../api-version';
 import { idSegment } from './id-segment';
 
-/** The systems atm names a machine's by (atm-common's `MachineOs`), as its connection last said */
-export const MACHINE_SYSTEMS = ['linux', 'macos', 'windows'] as const;
-export type MachineOs = (typeof MACHINE_SYSTEMS)[number];
+/** The systems atm names a machine's by (atm-common's `MachineOs`), as its connection last said: checked at runtime,
+ * as another machine's atm may name one this page doesn't */
+export const MACHINE_SYSTEMS: readonly MachineOs[] = ['linux', 'macos', 'windows'];
 
 /** `value` as a machine's system; none for anything else */
 export function machineOsOf(value: unknown): MachineOs | undefined {
@@ -32,7 +27,6 @@ export function remotePageId(project: string, machine: string): string {
   return `${project}@${machine}`;
 }
 
-/** The remote projects the page lists, by their page IDs: set with the workspace's list */
 const homes = new Map<string, RemoteHome>();
 
 /** The remote projects the page lists now, by page ID (the ones before are forgotten) */
@@ -46,8 +40,6 @@ export function remoteHome(id: string): RemoteHome | undefined {
   return homes.get(id);
 }
 
-/** Whether each machine is connected now (its link's state), as the machines' notices say; one never told is taken as
- * connected, so the first request opens its link */
 const connected = new Map<string, boolean>();
 
 /** Machine `machine`'s connection is (`true`) or isn't connected now */
@@ -55,7 +47,14 @@ export function setMachineConnected(machine: string, now: boolean) {
   connected.set(machine, now);
 }
 
-/** What a write lost in flight does once said: the page reloads (set by the page's state) */
+const apiFits = new Map<string, ApiFit>();
+
+/** What atm on machine `machine` said its change API is: its `api`, or null for an atm that doesn't say it (one from
+ * before versions, so older) */
+export function setMachineApi(machine: string, api: string | null) {
+  apiFits.set(machine, api === null ? 'server-older' : apiFit(api));
+}
+
 let writeLost: (home: RemoteHome) => void = () => {};
 export function onWriteLost(then: (home: RemoteHome) => void) {
   writeLost = then;
@@ -77,14 +76,12 @@ export interface RemoteRoute {
   path: string;
 }
 
-/** What `p/<id>/<file>` is among a project's v2 routes */
 const P_FILES: Record<string, string> = { 'claims.json': 'claims', 'worktrees.json': 'worktrees', logo: 'logo' };
 
 /** Where a page URL goes when it is a remote project's route (`api/v1/projects/<id>/…`, another workspace's
  * `api/v2/workspaces/<w>/projects/<id>/…`, `p/<id>/<file>`): its home, and the route there; null for any other URL */
 export function remoteRoute(url: string): RemoteRoute | null {
   const parsed = new URL(url, 'http://app.invalid');
-  // Empty segments kept (`reviews/` names no review), past the leading slash
   const all = parsed.pathname.split('/').slice(1).map(decodeURIComponent);
   let id: string | undefined;
   let route: string[] = [];
@@ -98,14 +95,6 @@ export function remoteRoute(url: string): RemoteRoute | null {
   return { home, path: `${there}/${route.map(encodeURIComponent).join('/')}${parsed.search}` };
 }
 
-/** The app's answer to `remote_request` (`PageResponse`) */
-interface PageResponse {
-  status: number;
-  headers: [string, string][];
-  body: number[];
-}
-
-/** A JSON error as the page's `fetch` would get it from atm serve */
 function errorAnswer(message: string, status: number): Response {
   return new Response(JSON.stringify({ error: message }), {
     status,
@@ -113,7 +102,6 @@ function errorAnswer(message: string, status: number): Response {
   });
 }
 
-/** An app error's status (`AppError`'s kind), as atm serve answers it */
 const STATUS: Record<string, number> = {
   not_found: 404,
   invalid: 400,
@@ -122,7 +110,6 @@ const STATUS: Record<string, number> = {
   conflict: 409,
 };
 
-/** The request's body as bytes: a page sends JSON text, or none */
 function bytesOf(body: RequestInit['body']): number[] {
   if (typeof body === 'string') return Array.from(new TextEncoder().encode(body));
   if (body instanceof Uint8Array) return Array.from(body);
@@ -135,9 +122,11 @@ export async function remoteFetch(route: RemoteRoute, init?: RequestInit): Promi
   const method = (init?.method ?? 'GET').toUpperCase();
   const writes = method !== 'GET' && method !== 'HEAD';
   if (writes && connected.get(home.machine) === false) return errorAnswer(offlineWrite(home.machineName), 503);
+  const fit = apiFits.get(home.machine) ?? 'unknown';
+  if (writes && holdsChanges(fit)) return errorAnswer(machineChangesHeld(home.machineName, fit), 426);
   const headers = [...new Headers(init?.headers).entries()];
   try {
-    const answer = await invoke<PageResponse>('remote_request', {
+    const answer = await invoke<RemoteReply>('remote_request', {
       machine: home.machine,
       request: { method, path, headers, body: bytesOf(init?.body) },
     });
@@ -148,7 +137,6 @@ export async function remoteFetch(route: RemoteRoute, init?: RequestInit): Promi
     });
   } catch (e) {
     const error = (e ?? {}) as { kind?: string; message?: string };
-    // A write that may have reached the machine: said so, and the page reloads before it is offered again
     if (writes && !(error.kind && error.kind in STATUS)) {
       writeLost(home);
       return errorAnswer(writeMayBeLost(home.machineName), 503);
@@ -162,7 +150,7 @@ export async function remoteFetch(route: RemoteRoute, init?: RequestInit): Promi
  * not JSON */
 export async function askMachine(machine: string, path: string): Promise<unknown> {
   try {
-    const answer = await invoke<PageResponse>('remote_request', {
+    const answer = await invoke<RemoteReply>('remote_request', {
       machine,
       request: { method: 'GET', path, headers: [], body: [] },
     });
@@ -183,7 +171,7 @@ export type RemoteListing =
 /** Workspace `workspace`'s projects on machine `machine`, asked with `known` (the tag last got) */
 export async function listRemoteProjects(machine: string, workspace: string, known?: string): Promise<RemoteListing> {
   try {
-    const answer = await invoke<PageResponse>('remote_request', {
+    const answer = await invoke<RemoteReply>('remote_request', {
       machine,
       request: {
         method: 'GET',

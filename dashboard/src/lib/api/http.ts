@@ -1,10 +1,6 @@
-// The dashboard's client layer (docs/layered-architecture.md §1, §9 step 5): the only module that makes requests.
-// Everything the dashboard reads comes from atm serve's REST API (docs/multi-project-api.md), through here; the rest
-// of the dashboard takes a `Fetch` it can be given (tests pass their own) and never calls the network itself. An
-// ESLint rule (eslint.config.js) keeps `fetch` out of every other module. URLs are from the server's root, since the
-// page is served at several paths (/projects/<id>/…, T-429).
-
 import { isTauri } from '@tauri-apps/api/core';
+import type { ReviewVersionAnswer } from '$generated/api';
+import type { Collection } from '../collections';
 import { dashboardVersion } from '../release-notes';
 import { idSegment } from './id-segment';
 import { ipcFetch } from './ipc';
@@ -18,10 +14,32 @@ export type Fetch = typeof fetch;
  * commands (api/ipc.ts), not HTTP */
 export const inApp = typeof window !== 'undefined' && isTauri();
 
-/** The transport: the browser's fetch to atm serve, or in the app the IPC one, a remote project's route sent to its
- * machine (api/remote.ts, ATM-1039) */
+let changesHeld: string | null = null;
+
+/** Hold the page's changes back, saying `reason`, or (null) send them again */
+export function holdChanges(reason: string | null) {
+  changesHeld = reason;
+}
+
+function isWrite(init?: RequestInit): boolean {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  return method !== 'GET' && method !== 'HEAD';
+}
+
+function errorResponse(message: string, status: number): Response {
+  return new Response(JSON.stringify({ error: message }), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+/** The transport: the browser's fetch to atm serve, a change held back while its atm speaks another change API; or in
+ * the app the IPC one, a remote project's route sent to its machine (api/remote.ts, ATM-1039) */
 export const browserFetch: Fetch = (input, init) => {
-  if (!inApp) return fetch(input, init);
+  if (!inApp) {
+    if (changesHeld && isWrite(init)) return Promise.resolve(errorResponse(changesHeld, 426));
+    return fetch(input, init);
+  }
   const route = remoteRoute(urlOf(input));
   return route ? remoteFetch(route, init) : ipcFetch(input, init);
 };
@@ -30,7 +48,6 @@ export const browserFetch: Fetch = (input, init) => {
  * never atm's own API, which goes through browserFetch */
 export const webFetch: Fetch = (input, init) => fetch(input, init);
 
-/** A request's URL, whatever `fetch` was given */
 function urlOf(input: RequestInfo | URL): string {
   return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 }
@@ -40,7 +57,6 @@ export type ProjectFile = 'claims.json' | 'worktrees.json';
 
 export { idSegment };
 
-/** A project's own route in the current workspace: `default`'s v1 one, or another workspace's v2 one */
 function projectRoute(project: string, route: string): string {
   const prefix = workspacePrefix();
   const id = idSegment(project);
@@ -60,6 +76,90 @@ export function v1TasksUrl(project: string): string {
   return projectRoute(project, 'tasks');
 }
 
+/** How a project's syncing has gone, for the sync line (GET …/projects/<id>/sync, ATM-1215) */
+export function syncUrl(project: string): string {
+  return projectRoute(project, 'sync');
+}
+
+/** A project's tasks counted and the values its filters offer (GET …/projects/<id>/tally, ATM-1221): its inbox's with
+ * `collection` inbox, as the tasks route's */
+export function tallyUrl(project: string, collection: Collection = 'tasks'): string {
+  const route = projectRoute(project, 'tally');
+  return collection === 'tasks' ? route : `${route}?collection=${collection}`;
+}
+
+/** A project's Kanban tab in one answer for the address's filters `query` (GET …/projects/<id>/kanban, ATM-1352) */
+export function kanbanUrl(project: string, query: URLSearchParams): string {
+  return withQuery(projectRoute(project, 'kanban'), query);
+}
+
+/** A project's Graph tab in one answer for the address's filters `query` (GET …/projects/<id>/graph-page) */
+export function graphPageUrl(project: string, query: URLSearchParams): string {
+  return withQuery(projectRoute(project, 'graph-page'), query);
+}
+
+/** A project's Progress tab in one answer for the address's filters `query` (GET …/projects/<id>/progress-page) */
+export function progressPageUrl(project: string, query: URLSearchParams): string {
+  return withQuery(projectRoute(project, 'progress-page'), query);
+}
+
+function withQuery(route: string, query: URLSearchParams): string {
+  const text = query.toString();
+  return route + (text ? `?${text}` : '');
+}
+
+/** A project's List tab in one answer for the List's query `query`, the first pages of its groups `by` a grouping
+ * whose keys are `groups` (GET …/projects/<id>/list) */
+export function listUrl(project: string, query: URLSearchParams, by: string, groups: readonly string[]): string {
+  const asked = new URLSearchParams(query);
+  asked.set('by', by);
+  for (const key of groups) asked.append('group', key);
+  return `${projectRoute(project, 'list')}?${asked}`;
+}
+
+/** A project's tasks as the dependency graph draws them (GET …/projects/<id>/graph, ATM-1224) */
+export function graphUrl(project: string): string {
+  return projectRoute(project, 'graph');
+}
+
+/** A project's sprints with their figures (GET …/projects/<id>/sprints, ATM-1256) */
+export function sprintsUrl(project: string): string {
+  return projectRoute(project, 'sprints');
+}
+
+/** A project's releases with their figures and notes (GET …/projects/<id>/releases, ATM-1256) */
+export function releasesUrl(project: string): string {
+  return projectRoute(project, 'releases');
+}
+
+/** A project's agent work as the Agents tab draws it (GET …/projects/<id>/work, ATM-1231) */
+export function workUrl(project: string): string {
+  return projectRoute(project, 'work');
+}
+
+/** A project's tasks as the progress tab and the activity chart read them (GET …/projects/<id>/history, ATM-1232) */
+export function historyUrl(project: string): string {
+  return projectRoute(project, 'history');
+}
+
+/** A project's tasks' clashes for a person to settle (GET …/projects/<id>/clashes, ATM-1219) */
+export function clashesUrl(project: string): string {
+  return projectRoute(project, 'clashes');
+}
+
+/** One task of a project by any reference, with the tasks it links (GET …/projects/<id>/tasks/<key>, ATM-1222): its
+ * inbox's with `collection` inbox, as the tasks route's */
+export function taskUrl(project: string, key: string, collection: Collection = 'tasks'): string {
+  const route = projectRoute(project, `tasks/${encodeURIComponent(key)}`);
+  return collection === 'tasks' ? route : `${route}?collection=${collection}`;
+}
+
+/** One working task's revisions and what an undo and a redo of it would do (GET …/tasks/<key>/changes, ATM-1246) */
+export function taskChangesUrl(project: string, key: string, collection: Collection = 'tasks'): string {
+  const route = projectRoute(project, `tasks/${encodeURIComponent(key)}/changes`);
+  return collection === 'tasks' ? route : `${route}?collection=${collection}`;
+}
+
 /** A slice of a project's tasks and a period, as the stats route takes them (ATM-722): the IDs (none, the whole
  * project) and the period's start and end in ms */
 export interface StatsRequest {
@@ -76,19 +176,6 @@ export function statsUrl(project: string, request: StatsRequest = {}): string {
   if (request.to !== undefined) query.set('to', String(Math.round(request.to)));
   const text = query.toString();
   return projectRoute(project, 'stats') + (text ? `?${text}` : '');
-}
-
-/** Which of a project's inbox items a listing gives (docs/inbox-design.md §6, ATM-762) */
-export type InboxState = 'created' | 'discarded' | 'injected' | 'all';
-
-/** A project's inbox items (GET …/projects/<id>/inbox, ATM-761): those in `state` (the open ones by default), of the
- * archive with `archived` */
-export function inboxUrl(project: string, state: InboxState = 'created', archived = false): string {
-  const query = new URLSearchParams();
-  if (state !== 'created') query.set('state', state);
-  if (archived) query.set('archived', '1');
-  const text = query.toString();
-  return projectRoute(project, 'inbox') + (text ? `?${text}` : '');
 }
 
 /** *Asked of you* (GET …/projects/<id>/inbox/asked, ATM-814): the questions other projects' inboxes ask about what
@@ -123,8 +210,6 @@ export function v1DocumentUrl(project: string, path: string): string {
   return `${projectRoute(project, 'documents')}?path=${encodeURIComponent(path)}`;
 }
 
-/** atm's version, the page's own (the same build serves both): what an answer the browser keeps for good is kept
- * under (ATM-672, audit H9), so a newer atm's isn't read from an older one's */
 function keptFor(): string {
   const version = dashboardVersion();
   return version ? `&v=${encodeURIComponent(version)}` : '';
@@ -165,6 +250,22 @@ export function reviewUrl(project: string, review: string, round?: number | null
   if (against) params.set('against', String(against));
   const search = params.toString();
   return `${projectRoute(project, 'reviews')}/${idSegment(review)}` + (search ? `?${search}` : '');
+}
+
+/** Files of a review's view with their patches, those its page's first answer left without one (`path` repeated, a
+ * renamed file's old path beside it) */
+export function reviewFilesUrl(
+  project: string,
+  review: string,
+  round: number | null,
+  against: number | null,
+  paths: readonly string[],
+): string {
+  const params = new URLSearchParams();
+  if (round) params.set('round', String(round));
+  if (against) params.set('against', String(against));
+  for (const path of paths) params.append('path', path);
+  return `${projectRoute(project, 'reviews')}/${idSegment(review)}/files?${params}`;
 }
 
 /** An unsaved live view's page (ATM-628): `reviews/live`, `?base=` when one is chosen (else `HEAD`) */
@@ -233,7 +334,8 @@ export async function answerOf<T>(resp: Response, conditional = false): Promise<
   if (!resp.ok) {
     const body: unknown = await resp.json().catch(() => null);
     const error = (body as { error?: unknown } | null)?.error;
-    return { ok: false, status: resp.status, message: typeof error === 'string' ? error : `HTTP ${resp.status}` };
+    const message = typeof error === 'string' ? error : `HTTP ${resp.status}`;
+    return { ok: false, status: resp.status, message: unreadableChange(resp.status, message) ?? message };
   }
   return {
     ok: true,
@@ -243,6 +345,16 @@ export async function answerOf<T>(resp: Response, conditional = false): Promise<
     etag: resp.headers?.get('ETag') ?? null,
     lastModified: resp.headers?.get('Last-Modified') ?? null,
   };
+}
+
+/** What the page says of a change atm couldn't read (ATM-1196): with the change API's versions checked, that is a
+ * bug, not something the user did, so it says so, the detail in the log; null for any other answer */
+export const UNREADABLE_CHANGE = 'Something went wrong saving this change';
+const UNREADABLE = [/^the body isn't JSON$/, /^not this request\b/];
+function unreadableChange(status: number, message: string): string | null {
+  if (status !== 400 || !UNREADABLE.some((words) => words.test(message))) return null;
+  console.error('atm couldn’t read a change the page sent:', message);
+  return UNREADABLE_CHANGE;
 }
 
 /** One request to atm's API through `fetchFn`, its answer as `Answer`: the one way the dashboard asks atm (ATM-745).
@@ -271,11 +383,12 @@ export async function request<T>(
   return answerOf<T>(resp, conditional);
 }
 
-/** Where the page changes something of a project's (its reviews, or its inbox, ATM-762), in a workspace */
+/** Where the page changes something of a project's (its reviews, or its tasks, the inbox's items among them), in a
+ * workspace */
 export function projectChangeUrl(
   workspace: string,
   project: string,
-  area: 'reviews' | 'inbox',
+  area: 'reviews' | 'tasks' | 'settlements',
   resource: string,
 ): string {
   return `/api/v2/workspaces/${encodeURIComponent(workspace)}/projects/${encodeURIComponent(project)}/${area}${resource}`;
@@ -284,6 +397,46 @@ export function projectChangeUrl(
 /** A route of the workspaces': `resource` past `/api/v2/workspaces` (a workspace, its members, its projects) */
 export function workspacesUrl(resource: string): string {
   return `${WORKSPACES_URL}${resource}`;
+}
+
+/** Where the page waits for a change to workspace `workspace` (its list) or, with `project`, to that project too
+ * (ATM-1213) */
+export function changesUrl(workspace: string, project: string | null): string {
+  const url = `/api/v2/workspaces/${encodeURIComponent(workspace)}/changes`;
+  return project ? `${url}?project=${encodeURIComponent(project)}` : url;
+}
+
+/** Wait until atm says workspace `workspace` or project `project` changed, or a while with no change went by (both are
+ * answered the same: read again): true when it answered so, false when it refused (an unknown project, an older atm
+ * without the route). Rejects when the request fails or `signal` ends it. */
+export async function waitForChanges(
+  workspace: string,
+  project: string | null,
+  signal: AbortSignal,
+  fetchFn: Fetch = browserFetch,
+): Promise<boolean> {
+  const resp = await fetchFn(changesUrl(workspace, project), { signal, cache: 'no-store' });
+  return resp.status === 204;
+}
+
+/** Where the page waits for review `review` of project `project` to be at a version other than `since` (ATM-1358) */
+export function reviewChangesUrl(project: string, review: string, since: string): string {
+  return `${projectRoute(project, `reviews/${encodeURIComponent(review)}/changes`)}?since=${encodeURIComponent(since)}`;
+}
+
+/** Wait until atm says review `review` is at a version other than `since`: that version, or null when a while went by
+ * without one. Rejects when atm refuses, the request fails or `signal` ends it. */
+export async function waitForReviewChange(
+  project: string,
+  review: string,
+  since: string,
+  signal: AbortSignal,
+  fetchFn: Fetch = browserFetch,
+): Promise<string | null> {
+  const resp = await fetchFn(reviewChangesUrl(project, review, since), { signal, cache: 'no-store' });
+  if (resp.status === 204) return null;
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  return ((await resp.json()) as ReviewVersionAnswer).version;
 }
 
 /** Where the user's preferences for every project are kept (ATM-903) */

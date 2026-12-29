@@ -1,6 +1,3 @@
-//! The restart into an update just installed, which Tauri's mock app can't do: it quits the process. The install is
-//! `install.rs`'s.
-
 use tauri::{AppHandle, Runtime};
 
 /// Restart the app into the version just installed: the page calls it once `install_update` returned `true`. It asks

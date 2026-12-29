@@ -1,5 +1,3 @@
-//! The request bodies: each is its own JSON and takes nothing else, their defaults, and their texts checked.
-
 use atm_common::Error;
 use serde_json::json;
 
@@ -39,7 +37,6 @@ fn each_request_is_its_own_body_and_takes_nothing_else() {
     assert_eq!(tasks.tasks, ["T-1"]);
     let poke: NewPoke = request_from(json!({"body": "ping"})).unwrap();
     assert_eq!(poke.body.as_deref(), Some("ping"));
-    // An unknown field (another author, an action), a missing one, a wrong kind: refused, naming why
     for (bad, what) in [
         (
             request_from::<NewReply, _>(json!({"body": "x", "author": "claude:x"})).err(),
@@ -54,7 +51,6 @@ fn each_request_is_its_own_body_and_takes_nothing_else() {
             "an unknown decision",
         ),
         (
-            // Files as they are are no longer reviewed (CR-471): a document is reviewed as the commit adding it
             request_from::<ReviewOpening, _>(
                 json!({"title": "Look", "change": {"files": ["a.rs"]}}),
             )
@@ -145,6 +141,5 @@ fn texts_are_checked_as_the_cli_checks_them() {
         checked_text("the reply", &"x".repeat(MAX_TEXT + 1)).unwrap_err(),
         Error::TooLarge("the reply is longer than 100000 characters".into())
     );
-    // Characters, not bytes
     assert!(checked_text("the reply", &"é".repeat(MAX_TEXT)).is_ok());
 }

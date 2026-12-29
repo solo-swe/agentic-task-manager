@@ -33,20 +33,16 @@ describe('the project in the address (T-429)', () => {
 
   it('is set or replaced by the overview, keeping dialogs, and the view where the page has it', () => {
     expect(withProject('/?view=kanban', 'abc')).toBe('/projects/abc/kanban');
-    // The landing page's view is kept where the page gone to has it: `list` is a project's and All's (ATM-752)
     expect(withProject('/?view=list', 'abc')).toBe('/projects/abc/list');
     expect(withProject('/?view=list', null)).toBe('/list');
     expect(withProject('/?view=kanban', null)).toBe('/projects');
     expect(withProject('/?view=board', 'abc')).toBe('/projects/abc');
     expect(withProject('/projects/abc/list?about', 'def')).toBe('/projects/def/list?about');
     expect(withProject('/projects', 'a b')).toBe('/projects/a%20b');
-    // A project's tab stays out of the overview, the overview's out of a project
     expect(withProject('/projects/abc/list?about', null)).toBe('/projects?about');
     expect(withProject('/board', 'abc')).toBe('/projects/abc');
     expect(withProject('/projects', null)).toBe('/projects');
-    // The overview opens on the tab it was last on
     expect(withProject('/projects/abc/list', null, 'board')).toBe('/board');
-    // "agents" is both (T-333): whose it is follows the page the address names
     expect(withProject('/projects/abc/agents', null)).toBe('/projects');
     expect(withProject('/agents', 'abc')).toBe('/projects/abc');
     expect(withProject('/projects/abc/agents', 'def')).toBe('/projects/def/agents');
@@ -58,7 +54,6 @@ describe('the project in the address (T-429)', () => {
     expect(withProject('/projects/abc?task=T-1', 'abc')).toBe('/projects/abc?task=T-1');
   });
 
-  // ATM-581: from a review's page, another project opened its own review of the same number
   it("a review open on its page is its project's: another project opens at its Reviews list, the same one stays", () => {
     expect(withProject('/projects/abc/reviews/CR-2?round=3&against=1&file=a.rs', 'def')).toBe('/projects/def/reviews');
     expect(withProject('/projects/abc/reviews/CR-2', null)).toBe('/projects');
@@ -83,7 +78,6 @@ describe('the overview tab in the address', () => {
     expect(overviewTabOf('/progress?about')).toBe('progress');
     expect(overviewTabOf('/agents')).toBe('agents');
     expect(overviewTabOf('/')).toBeNull();
-    // A project's Agents tab is the project's (T-333)
     expect(overviewTabOf('/projects/abc/agents')).toBeNull();
     expect(isOverviewTab('board')).toBe(true);
     expect(isOverviewTab(3)).toBe(false);

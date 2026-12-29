@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ConnectionState } from '../../src/lib/api/machines';
+import type { LinkState } from '$generated/api';
 import type { RemoteProject } from '../../src/lib/load';
 import {
   absentLine,
@@ -13,7 +13,6 @@ import {
   type RemoteSource,
 } from '../../src/lib/remote-projects';
 
-// ATM-1039: a workspace's remote projects as projects of the page
 const entry = (over: Partial<RemoteProject>): RemoteProject => ({
   machine: 'box',
   machineName: 'Build box',
@@ -23,7 +22,6 @@ const entry = (over: Partial<RemoteProject>): RemoteProject => ({
   name: 'ATM',
   ...over,
 });
-// The machine's answer's `projects`, as listRemoteProjects gives them
 const listed = (...ids: string[]) => ids.map((id) => ({ id, name: id.toUpperCase(), path: `/p/${id}` }));
 const source = (over: Partial<RemoteSource> = {}): RemoteSource => ({
   machine: 'box',
@@ -105,7 +103,6 @@ describe('a source’s page projects', () => {
   });
 });
 
-// ATM-1041 (§5.4): a machine that isn't connected leaves its projects out of the views across projects
 describe('the machines the views across projects leave out', () => {
   const local = { id: 'p1', name: 'P1', path: '/p1', missing: false, summary: null, worktrees: [] };
   const [atm, lfb] = remoteEntries(
@@ -122,13 +119,10 @@ describe('the machines the views across projects leave out', () => {
     null,
   );
   const projects = [local, atm, lfb, mini];
-  const states = (told: Record<string, ConnectionState>) => (machine: string) => told[machine];
+  const states = (told: Record<string, LinkState>) => (machine: string) => told[machine];
 
   it('none while every machine is connected, or not told yet: every project shown', () => {
-    const everyone: Record<string, ConnectionState>[] = [
-      {},
-      { box: { kind: 'connected' }, mini: { kind: 'connected' } },
-    ];
+    const everyone: Record<string, LinkState>[] = [{}, { box: { kind: 'connected' }, mini: { kind: 'connected' } }];
     for (const told of everyone) {
       const absent = absentMachines(projects, states(told));
       expect(absent).toEqual([]);
@@ -145,7 +139,7 @@ describe('the machines the views across projects leave out', () => {
     [{ kind: 'endpoint_unavailable' }, 'stopped'],
     [{ kind: 'host_key_changed' }, 'stopped'],
     [{ kind: 'failed', message: 'no' }, 'stopped'],
-  ] as [ConnectionState, string][])('%o: its projects left out, %s', (state, why) => {
+  ] as [LinkState, string][])('%o: its projects left out, %s', (state, why) => {
     const absent = absentMachines(projects, states({ box: state, mini: { kind: 'connected' } }));
     expect(absent).toEqual([{ machine: 'box', machineName: 'Build box', projects: 2, why }]);
     expect(presentProjects(projects, absent).map((p) => p.id)).toEqual(['p1', 'x@mini']);

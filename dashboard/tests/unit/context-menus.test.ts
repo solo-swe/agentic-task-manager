@@ -2,10 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AppTab } from '../../src/lib/app-tabs.svelte';
 import { menuItems, type MenuDeps, type MenuTarget } from '../../src/lib/context-menus';
 
-// The app's right-click menus (ATM-699, docs/tabs-and-navigation-design.md §4.5): the items each menu has and what
-// they do, on stand-ins for the tabs and the page. What a right-click is on, read from the page:
-// context-menus.integration.test.ts. A page's deep link (menu-actions.ts) and a tab's project (app-tabs.svelte.ts) are
-// other modules': faked
 vi.mock('../../src/lib/menu-actions', () => ({ pageLink: (address: string) => `link:${address}` }));
 vi.mock('../../src/lib/app-tabs.svelte', () => ({
   tabProject: (address: string) => /^\/projects\/([^/?]+)/.exec(address)?.[1] ?? null,
@@ -54,7 +50,6 @@ describe('the menus', () => {
     expect(menuItems({ kind: 'text' }, deps().fake)).toEqual([]);
   });
 
-  // ATM-699 (Hakan): WebKit's menu over a selection brought its Reload back; atm's own, Copy first
   it('a selection: Copy, which copies the text as selected, then Back, Forward, Reload', async () => {
     const selection: MenuTarget = { kind: 'selection', text: 'two words ' };
     expect(menuItems(selection, deps().fake).map((i) => [i.label, !!i.disabled, !!i.separated])).toEqual([
@@ -103,9 +98,7 @@ describe('the menus', () => {
       'Close',
       'Close Other Tabs',
     ]);
-    // A copy, whatever tab shows its address already (ATM-1118)
     expect(await run(t1, 'duplicate')).toEqual(['duplicate /projects/a/kanban']);
-    // Moved: opened in its own window, then closed here
     expect(await run(t1, 'to-window')).toEqual(['window /projects/a/kanban', 'close t1']);
     expect(await run(t1, 'copy-link')).toEqual(['copy link:/projects/a/kanban']);
     expect(await run(t1, 'close')).toEqual(['close t1']);
@@ -120,7 +113,6 @@ describe('the menus', () => {
     expect(menuItems({ kind: 'tab', id: 't2' }, d.fake)[0].label).toBe('Unpin');
     expect(await run({ kind: 'tab', id: 't1' }, 'pin', d)).toEqual(['pin t1 true']);
     expect(await run({ kind: 'tab', id: 't2' }, 'unpin', d)).toEqual(['pin t1 true', 'pin t2 false']);
-    // Without a way to pin (outside the app's menu): none
     expect(menuItems({ kind: 'tab', id: 't1' }, deps().fake).map((i) => i.id)).not.toContain('pin');
   });
 
@@ -137,7 +129,6 @@ describe('the menus', () => {
     expect(menuItems({ kind: 'tab', id: 't2' }, d.fake)[1].label).toBe('Unfreeze');
     expect(await run({ kind: 'tab', id: 't1' }, 'freeze', d)).toEqual(['freeze t1 true']);
     expect(await run({ kind: 'tab', id: 't2' }, 'unfreeze', d)).toEqual(['freeze t1 true', 'freeze t2 false']);
-    // Without a way to freeze: none
     expect(menuItems({ kind: 'tab', id: 't1' }, deps().fake).map((i) => i.id)).not.toContain('freeze');
   });
 
@@ -157,7 +148,6 @@ describe('the menus', () => {
     expect(menuItems({ kind: 'tab', id: 'gone' }, deps().fake)).toEqual([]);
   });
 
-  // ATM-845: a project's workspace items (workspaces/project-menu.ts makes them)
   const withProjectItems = (d = deps()) => {
     d.fake.projectItems = (id) => [
       { id: 'add-to', label: `Add ${id} to`, run: () => {}, items: [] },
@@ -203,7 +193,6 @@ describe('the menus', () => {
     expect(menuItems({ kind: 'tab', id: 't2' }, d.fake).some((i) => i.id === 'add-to')).toBe(false);
   });
 
-  // ATM-904 (docs/ui-simplification-design.md §3.1): a row is always there
   it('a Projects row: Open in New Tab, Copy Link, its project’s workspace items; no Close, Pin, Freeze or New Tab', async () => {
     const row = { ...tab('r1', '/projects/a/kanban'), home: 'a' } as AppTab;
     const all = { ...tab('r2', '/projects'), home: '*' } as AppTab;
@@ -217,13 +206,11 @@ describe('the menus', () => {
       ['Remove a', false],
     ]);
     expect(menuItems({ kind: 'tab', id: 'r2' }, d.fake).map((i) => i.label)).toEqual(['Open in New Tab', 'Copy Link']);
-    // A copy of the row, which already shows its address (ATM-1118)
     expect(await run({ kind: 'tab', id: 'r1' }, 'open-tab', d)).toEqual(['duplicate /projects/a/kanban']);
     expect(await run({ kind: 'tab', id: 'r2' }, 'copy-link', d)).toEqual([
       'duplicate /projects/a/kanban',
       'copy link:/projects',
     ]);
-    // An open tab's Close Other Tabs closes no row: here, nothing
     expect(menuItems({ kind: 'tab', id: 't1' }, d.fake).find((i) => i.id === 'close-others')?.disabled).toBe(true);
   });
 

@@ -1,10 +1,8 @@
 import { render, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AskedItem } from '../../src/lib/api/inbox';
+import type { AskedItem } from '$generated/api';
 import AskedOfYou from '../../src/lib/inbox/AskedOfYou.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
-
-// Asked of you (ATM-814, docs/inbox-replies-design.md §4): what other projects ask of this one, on its Inbox page
 
 const loadAsked = vi.fn();
 vi.mock('../../src/lib/api/inbox', async (original) => ({
@@ -17,10 +15,13 @@ const entry = (project: string, id: string, questions: { id: string; body: strin
   project_name: project.toUpperCase(),
   item: {
     id,
+    key: id,
     text: `${id}: a bug in the API\n\nMore`,
     state: 'created',
     from_project: 'LFB',
     replies: questions.map((q) => ({ ...q, kind: 'question' as const, by: 'Ana' })),
+    waiting_on_requester: true,
+    open_questions: questions.filter((q) => q.open).map((q) => q.id),
   },
 });
 
@@ -52,7 +53,6 @@ describe('AskedOfYou', () => {
     ]);
     expect(items[0].querySelector('.inbox-asked-project')).toHaveTextContent('ATM');
     expect(items[0].querySelector('.inbox-asked-title')).toHaveTextContent('IN-4: a bug in the API');
-    // Only the open question
     expect([...items[0].querySelectorAll<HTMLElement>('.inbox-asked-question')].map((q) => q.dataset.reply)).toEqual([
       'r2',
     ]);

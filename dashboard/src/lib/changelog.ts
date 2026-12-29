@@ -1,6 +1,3 @@
-// Parses WHATS-NEW.md and CHANGELOG.md (Keep a Changelog subset) into releases, for picking them by
-// version. Items keep their inline Markdown (backticks, links), which CompMD renders (entryMarkdown).
-
 export interface ChangelogSection {
   title: string;
   items: string[];
@@ -55,7 +52,6 @@ export function parseChangelog(markdown: string): ChangelogEntry[] {
       continue;
     }
     if (item && section && /^\s+\S/.test(line)) {
-      // Wrapped continuation of the previous bullet
       section.items[item.index] += ' ' + line.trim();
     } else if (!line.trim()) {
       item = undefined;

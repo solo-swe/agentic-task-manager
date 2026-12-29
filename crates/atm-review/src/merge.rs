@@ -1,22 +1,51 @@
-//! Merging a review's two text files when it changed on two branches (docs/code-review-design.md §4): atm's merge
-//! driver hands them here. Rounds never conflict (each is a new file), and two clones' reviews are two folders; what
-//! can conflict is the same review commented on, or decided, on both.
-//!
-//! - `comments.md`: chains and comments by ID. What one side changed since the base is taken; what both added is kept,
-//!   the other branch's new chains and comments renumbered when their IDs clash (IDs are counters, and replies are
-//!   nested, so nothing else names them). A comment's text edited differently on both is a conflict: this branch's is
-//!   kept, and it is reported.
-//! - `review.md`: field by field, what one side changed since the base; changed on both, the side updated last.
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-use std::collections::{HashMap, HashSet};
+use atm_common::{Error, Result};
 
-use atm_common::Result;
-
+use crate::code_review::{Chain as ModelChain, Comment as ModelComment, CommentState};
 use crate::files::comments_md::{self, CommentsFile};
 use crate::files::review_md;
+use crate::folder::format::{self, comments};
 use crate::model::{Chain, ChainId, Comment, CommentId, ReviewHeader};
 
-/// An ID's number: `c12` is 12.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FileFormat {
+    Current,
+    Older,
+    Empty,
+}
+
+fn shared_format(sides: [FileFormat; 2]) -> Result<FileFormat> {
+    let has = |f: FileFormat| sides.contains(&f);
+    match (has(FileFormat::Current), has(FileFormat::Older)) {
+        (true, true) => Err(Error::Refused(
+            "one branch's review files were written by an older atm: run `atm db migrate` on it first"
+                .into(),
+        )),
+        (true, false) => Ok(FileFormat::Current),
+        (false, true) => Ok(FileFormat::Older),
+        (false, false) => Ok(FileFormat::Empty),
+    }
+}
+
+fn comments_format(text: &str) -> FileFormat {
+    if text.trim().is_empty() {
+        FileFormat::Empty
+    } else if comments::is_current(text) {
+        FileFormat::Current
+    } else {
+        FileFormat::Older
+    }
+}
+
+fn review_format(text: &str) -> FileFormat {
+    if format::is_older(text) {
+        FileFormat::Older
+    } else {
+        FileFormat::Current
+    }
+}
+
 fn number(id: &str) -> u32 {
     id.get(1..).and_then(|n| n.parse().ok()).unwrap_or(0)
 }
@@ -25,13 +54,11 @@ fn same_comment(a: &Comment, b: &Comment) -> bool {
     a.author == b.author && a.at == b.at && a.body == b.body
 }
 
-/// The same chain: at the same place, started by the same comment (its author and time).
 fn same_chain(a: &Chain, b: &Chain) -> bool {
     let started = |chain: &Chain| chain.comments.first().map(|c| (c.author.clone(), c.at));
     a.anchor == b.anchor && started(a) == started(b)
 }
 
-/// One side's value of a field against the base: the one that changed, or `None` when both did and differ.
 fn three_way<'v, T: PartialEq>(base: Option<&T>, ours: &'v T, theirs: &'v T) -> Option<&'v T> {
     if ours == theirs || base == Some(theirs) {
         Some(ours)
@@ -58,7 +85,6 @@ impl Merger {
         CommentId(format!("c{}", self.next_comment))
     }
 
-    /// A comment new on the other branch, with its replies, under IDs of its own.
     fn adopt(&mut self, comment: &Comment) -> Comment {
         let mut comment = comment.clone();
         if self.used_comments.contains(&comment.id.0) {
@@ -69,7 +95,6 @@ impl Merger {
         comment
     }
 
-    /// The other branch's comments into this branch's list (top-level comments, or one comment's replies).
     fn merge_list(&mut self, ours: &mut Vec<Comment>, theirs: &[Comment]) {
         for their in theirs {
             let base = self.base_comments.get(&their.id.0).cloned();
@@ -84,8 +109,6 @@ impl Merger {
                             mine.id
                         )),
                     }
-                    // A resolved box both changed can only differ one way: resolved on one, reopened on the other.
-                    // Open wins, so a reviewer's open question isn't closed by a merge
                     mine.resolved = three_way(
                         base.as_ref().map(|b| &b.resolved),
                         &mine.resolved,
@@ -98,7 +121,6 @@ impl Merger {
                     self.merge_list(&mut mine_replies, &replies);
                     ours[i].replies = mine_replies;
                 }
-                // This branch deleted it (by hand): it stays deleted
                 _ if base.is_some() => {}
                 _ => {
                     let adopted = self.adopt(their);
@@ -106,7 +128,6 @@ impl Merger {
                 }
             }
         }
-        // Oldest first, as the file keeps them
         ours.sort_by_key(|comment| comment.at);
     }
 }
@@ -123,8 +144,186 @@ fn all_ids(file: &CommentsFile) -> (Vec<String>, Vec<String>) {
 }
 
 /// `comments.md` merged: the text to write, and the conflicts (each kept as this branch has it).
-#[must_use]
-pub fn merge_comments(base: &str, ours: &str, theirs: &str) -> (String, Vec<String>) {
+///
+/// # Errors
+/// One side is in ADR-018's format and the other in an older atm's.
+pub fn merge_comments(base: &str, ours: &str, theirs: &str) -> Result<(String, Vec<String>)> {
+    Ok(
+        match shared_format([comments_format(ours), comments_format(theirs)])? {
+            FileFormat::Older => merge_older_comments(base, ours, theirs),
+            FileFormat::Current | FileFormat::Empty => {
+                let base = if comments_format(base) == FileFormat::Older {
+                    ""
+                } else {
+                    base
+                };
+                merge_current_comments(base, ours, theirs)
+            }
+        },
+    )
+}
+
+fn same_model_chain(a: &ModelChain, b: &ModelChain) -> bool {
+    a.place.anchor == b.place.anchor
+        && (&a.first.content.author, a.first.at) == (&b.first.content.author, b.first.at)
+}
+
+fn same_model_comment(a: &ModelComment, b: &ModelComment) -> bool {
+    a.content.author == b.content.author && a.at == b.at && a.content.body == b.content.body
+}
+
+fn ordinal(id: &str) -> u32 {
+    let digits: String = id
+        .chars()
+        .skip(1)
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().unwrap_or(0)
+}
+
+struct CommentMerger {
+    base_comments: HashMap<String, ModelComment>,
+    used_comments: HashSet<String>,
+    next_comment: u32,
+    conflicts: Vec<String>,
+}
+
+impl CommentMerger {
+    fn adopt(&mut self, comment: &ModelComment) -> ModelComment {
+        let mut comment = comment.clone();
+        if self.used_comments.contains(&comment.content.id.0) {
+            self.next_comment += 1;
+            comment.content.id = CommentId(format!("c{}", self.next_comment));
+        }
+        self.used_comments.insert(comment.content.id.0.clone());
+        comment
+    }
+
+    fn merge(&mut self, mine: &mut ModelComment, their: &ModelComment) {
+        let base = self
+            .base_comments
+            .get(&mine.content.id.0)
+            .map(|b| b.content.clone());
+        let (mine, their) = (&mut mine.content, &their.content);
+        match three_way(base.as_ref().map(|b| &b.body), &mine.body, &their.body) {
+            Some(body) => mine.body = body.clone(),
+            None => self.conflicts.push(format!(
+                "comments.md {}: its text changed on both branches (this branch's kept)",
+                mine.id
+            )),
+        }
+        mine.state = three_way(base.as_ref().map(|b| &b.state), &mine.state, &their.state)
+            .copied()
+            .unwrap_or(CommentState::Published);
+    }
+
+    fn merge_replies(&mut self, ours: &mut Vec<ModelComment>, theirs: &[ModelComment]) {
+        for their in theirs {
+            let in_base = self.base_comments.contains_key(&their.content.id.0);
+            match ours.iter().position(|c| c.content.id == their.content.id) {
+                Some(i) if in_base || same_model_comment(&ours[i], their) => {
+                    self.merge(&mut ours[i], their);
+                }
+                _ if in_base => {}
+                _ => {
+                    let adopted = self.adopt(their);
+                    ours.push(adopted);
+                }
+            }
+        }
+        ours.sort_by_key(|comment| comment.at);
+    }
+}
+
+fn merge_current_comments(base: &str, ours: &str, theirs: &str) -> (String, Vec<String>) {
+    let live = [base, ours, theirs].into_iter().any(comments::is_live);
+    let [base, ours, theirs] = [base, ours, theirs].map(comments::read);
+    let files = [&base, &ours, &theirs];
+    let most = |of: &dyn Fn(&comments::CommentsFile) -> Vec<u32>| {
+        files.iter().flat_map(|f| of(f)).max().unwrap_or(0)
+    };
+    let mut merger = CommentMerger {
+        base_comments: base
+            .chains
+            .iter()
+            .flat_map(ModelChain::comments)
+            .map(|c| (c.content.id.0.clone(), c.clone()))
+            .collect(),
+        used_comments: ours
+            .chains
+            .iter()
+            .flat_map(ModelChain::comments)
+            .map(|c| c.content.id.0.clone())
+            .collect(),
+        next_comment: most(&|f| {
+            f.chains
+                .iter()
+                .flat_map(ModelChain::comments)
+                .map(|c| ordinal(&c.content.id.0))
+                .collect()
+        }),
+        conflicts: Vec::new(),
+    };
+    let mut used_chains: HashSet<String> = ours.chains.iter().map(|c| c.id.0.clone()).collect();
+    let mut next_chain = most(&|f| f.chains.iter().map(|c| ordinal(&c.id.0)).collect());
+    let mut result = ours.clone();
+    for their in &theirs.chains {
+        let base_chain = base.chains.iter().find(|c| c.id == their.id);
+        match result.chains.iter().position(|c| c.id == their.id) {
+            Some(i) if base_chain.is_some() || same_model_chain(&result.chains[i], their) => {
+                let mine = &mut result.chains[i];
+                if let Some(anchor) = three_way(
+                    base_chain.map(|b| &b.place.anchor),
+                    &mine.place.anchor,
+                    &their.place.anchor,
+                ) {
+                    mine.place.anchor = anchor.clone();
+                }
+                mine.resolution = match three_way(
+                    base_chain.map(|b| &b.resolution),
+                    &mine.resolution,
+                    &their.resolution,
+                ) {
+                    Some(resolution) => resolution.clone(),
+                    None if mine.resolution.is_some() && their.resolution.is_some() => {
+                        mine.resolution.clone()
+                    }
+                    None => None,
+                };
+                merger.merge(&mut mine.first, &their.first);
+                let mut replies = std::mem::take(&mut mine.replies);
+                merger.merge_replies(&mut replies, &their.replies);
+                mine.replies = replies;
+            }
+            _ if base_chain.is_some() => {}
+            _ => {
+                let mut chain = their.clone();
+                if used_chains.contains(&chain.id.0) {
+                    next_chain += 1;
+                    chain.id = ChainId(format!("t{next_chain}"));
+                }
+                used_chains.insert(chain.id.0.clone());
+                chain.first = merger.adopt(&their.first);
+                chain.replies = their.replies.iter().map(|r| merger.adopt(r)).collect();
+                result.chains.push(chain);
+            }
+        }
+    }
+    let kept: HashSet<String> = result.unread.iter().map(|u| u.text.clone()).collect();
+    result.unread.extend(
+        theirs
+            .unread
+            .iter()
+            .filter(|u| !kept.contains(&u.text))
+            .cloned(),
+    );
+    (
+        comments::write(&result.chains, &result.unread, live),
+        merger.conflicts,
+    )
+}
+
+fn merge_older_comments(base: &str, ours: &str, theirs: &str) -> (String, Vec<String>) {
     let [base, ours, theirs] = [base, ours, theirs].map(comments_md::read);
     let (base_chain_ids, _) = all_ids(&base);
     let (our_chains, our_comments) = all_ids(&ours);
@@ -161,7 +360,7 @@ pub fn merge_comments(base: &str, ours: &str, theirs: &str) -> (String, Vec<Stri
                 merger.merge_list(&mut comments, &their.comments);
                 result.chains[i].comments = comments;
             }
-            _ if in_base => {} // deleted on this branch
+            _ if in_base => {}
             _ => {
                 let mut chain = their.clone();
                 if merger.used_chains.contains(&chain.id.0) {
@@ -185,7 +384,6 @@ pub fn merge_comments(base: &str, ours: &str, theirs: &str) -> (String, Vec<Stri
     (comments_md::write(&result), merger.conflicts)
 }
 
-/// A field of `review.md`: what one side changed since the base, or, changed on both, the later side's.
 fn pick<T: PartialEq + Clone>(base: Option<&T>, ours: &T, theirs: &T, theirs_later: bool) -> T {
     three_way(base, ours, theirs)
         .unwrap_or(if theirs_later { theirs } else { ours })
@@ -196,8 +394,47 @@ fn pick<T: PartialEq + Clone>(base: Option<&T>, ours: &T, theirs: &T, theirs_lat
 /// last. Never a conflict.
 ///
 /// # Errors
-/// A side whose header can't be read (the merge is then git's, by hand).
+/// A side whose header can't be read, or one side in ADR-018's format and the other in an older atm's (the merge is
+/// then git's, by hand).
 pub fn merge_review(base: &str, ours: &str, theirs: &str) -> Result<String> {
+    match shared_format([review_format(ours), review_format(theirs)])? {
+        FileFormat::Current => merge_current_review(base, ours, theirs),
+        FileFormat::Older | FileFormat::Empty => merge_older_review(base, ours, theirs),
+    }
+}
+
+fn merge_current_review(base: &str, ours: &str, theirs: &str) -> Result<String> {
+    let base = format::header_fields(base).ok();
+    let (our_fields, our_summary) = format::header_fields(ours)?;
+    let (their_fields, their_summary) = format::header_fields(theirs)?;
+    let theirs_later = format::updated_of(&their_fields) > format::updated_of(&our_fields);
+    let (b_fields, b_summary) = match &base {
+        Some((fields, summary)) => (Some(fields), Some(summary)),
+        None => (None, None),
+    };
+    let keys: BTreeSet<&String> = our_fields
+        .keys()
+        .chain(their_fields.keys())
+        .chain(b_fields.into_iter().flat_map(toml::Table::keys))
+        .collect();
+    let mut fields = toml::Table::new();
+    for key in keys {
+        let in_base = b_fields.map(|f| f.get(key));
+        let picked = pick(
+            in_base.as_ref(),
+            &our_fields.get(key),
+            &their_fields.get(key),
+            theirs_later,
+        );
+        if let Some(value) = picked {
+            fields.insert(key.clone(), value.clone());
+        }
+    }
+    let summary = pick(b_summary, &our_summary, &their_summary, theirs_later);
+    format::with_fields(fields, &summary)
+}
+
+fn merge_older_review(base: &str, ours: &str, theirs: &str) -> Result<String> {
     let base = review_md::read(base).ok();
     let (our_header, our_summary) = review_md::read(ours)?;
     let (their_header, their_summary) = review_md::read(theirs)?;
@@ -231,7 +468,6 @@ pub fn merge_review(base: &str, ours: &str, theirs: &str) -> Result<String> {
             &their_header.reviewers,
             theirs_later,
         ),
-        // A take on another clone (ATM-1155) reaches this one
         worker: pick(
             b_header.map(|h| &h.worker),
             &our_header.worker,
@@ -248,6 +484,9 @@ pub fn merge_review(base: &str, ours: &str, theirs: &str) -> Result<String> {
     let summary = pick(b_summary, &our_summary, &their_summary, theirs_later);
     review_md::write(&header, &summary)
 }
+
+#[cfg(test)]
+mod current_tests;
 
 #[cfg(test)]
 mod tests {
@@ -299,7 +538,6 @@ mod tests {
     fn comments_added_on_both_branches_are_all_kept_the_others_renumbered() {
         let first = comment("c1", "Hakan", T1, "Why?", Some(false));
         let base = file(vec![chain("t1", Some("a.rs"), vec![first.clone()])]);
-        // Ours: a reply (c2) and a new chain (t2, c3); theirs: another reply (c2) and another chain (t2, c3)
         let mut ours_first = first.clone();
         ours_first
             .replies
@@ -325,7 +563,7 @@ mod tests {
                 vec![comment("c3", "Ana", T3, "Overall fine.", Some(false))],
             ),
         ]);
-        let (text, conflicts) = merge_comments(&base, &ours, &theirs);
+        let (text, conflicts) = merge_comments(&base, &ours, &theirs).unwrap();
         assert!(conflicts.is_empty(), "{conflicts:?}");
         let merged = comments_md::read(&text);
         assert!(merged.unread.is_empty(), "{text}");
@@ -382,13 +620,11 @@ mod tests {
             None,
             vec![comment("c1", "Hakan", T1, "One, theirs.", Some(true))],
         )]);
-        let (text, conflicts) = merge_comments(&base, &ours, &theirs);
+        let (text, conflicts) = merge_comments(&base, &ours, &theirs).unwrap();
         assert_eq!(conflicts.len(), 1);
         let merged = comments_md::read(&text);
         assert_eq!(merged.chains[0].comments[0].body, "One, ours.");
-        // Theirs didn't change the box; ours reopened it
         assert_eq!(merged.chains[0].comments[0].resolved, Some(false));
-        // An identical new comment on both (a merge of a merge) is one comment
         let same = file(vec![chain(
             "t1",
             None,
@@ -397,7 +633,7 @@ mod tests {
                 comment("c2", "Ana", T2, "Two.", Some(false)),
             ],
         )]);
-        let (text, _) = merge_comments(&base, &same, &same);
+        let (text, _) = merge_comments(&base, &same, &same).unwrap();
         assert_eq!(comments_md::read(&text).chains[0].comments.len(), 2);
     }
 
@@ -421,7 +657,6 @@ mod tests {
     #[test]
     fn the_header_takes_each_sides_change_and_on_both_the_later() {
         let base = review_md::write(&header(Status::Waiting, "Title", T1), "Summary.").unwrap();
-        // Ours retitled it (earlier); theirs decided it (later) and changed the summary
         let ours =
             review_md::write(&header(Status::Waiting, "Better title", T2), "Summary.").unwrap();
         let theirs =
@@ -442,7 +677,6 @@ mod tests {
                 "Summary, theirs."
             )
         );
-        // Both changed the status: the later wins
         let ours =
             review_md::write(&header(Status::ChangesRequested, "Title", T2), "Summary.").unwrap();
         let (merged, _) = review_md::read(&merge_review(&base, &ours, &theirs).unwrap()).unwrap();
@@ -450,7 +684,6 @@ mod tests {
         assert!(merge_review(&base, "no header", &theirs).is_err());
     }
 
-    /// ATM-1155: a review taken over on one clone keeps its worker when the other clone's change meets it
     #[test]
     fn a_take_on_one_side_reaches_the_merge() {
         let base = review_md::write(&header(Status::Waiting, "Title", T1), "Summary.").unwrap();
@@ -472,7 +705,6 @@ mod tests {
         );
     }
 
-    /// Each chain's ID with its comments' IDs and texts, depth first.
     fn shape(text: &str) -> Vec<(String, Vec<(String, String)>)> {
         comments_md::read(text)
             .chains
@@ -511,7 +743,6 @@ mod tests {
                 vec![comment("c2", "Hakan", T1, "Overall.", Some(false))],
             ),
         ]);
-        // Ours deleted the chain t2 and the reply c3 by hand; theirs kept both, and edited them
         let ours = file(vec![chain("t1", Some("a.rs"), vec![first.clone()])]);
         let mut edited_reply = reply;
         edited_reply.body = "Because, edited.".into();
@@ -527,7 +758,7 @@ mod tests {
                 vec![comment("c2", "Hakan", T1, "Overall, edited.", Some(false))],
             ),
         ]);
-        let (text, conflicts) = merge_comments(&base, &ours, &theirs);
+        let (text, conflicts) = merge_comments(&base, &ours, &theirs).unwrap();
         assert!(conflicts.is_empty(), "{conflicts:?}");
         assert_eq!(
             shape(&text),
@@ -545,7 +776,6 @@ mod tests {
                 comment("c2", "Ana", T2, "Two.", Some(false)),
             ],
         )]);
-        // Ours edited c1, theirs edited c2
         let ours = file(vec![chain(
             "t1",
             None,
@@ -562,7 +792,7 @@ mod tests {
                 comment("c2", "Ana", T2, "Two, theirs.", Some(false)),
             ],
         )]);
-        let (text, conflicts) = merge_comments(&base, &ours, &theirs);
+        let (text, conflicts) = merge_comments(&base, &ours, &theirs).unwrap();
         assert!(conflicts.is_empty(), "{conflicts:?}");
         assert_eq!(
             shape(&text),
@@ -603,7 +833,7 @@ mod tests {
         let base = side(&["stray A"]);
         let ours = side(&["stray A"]);
         let theirs = side(&["stray A", "stray B"]);
-        let (text, _) = merge_comments(&base, &ours, &theirs);
+        let (text, _) = merge_comments(&base, &ours, &theirs).unwrap();
         let texts: Vec<String> = comments_md::read(&text)
             .unread
             .into_iter()
@@ -625,7 +855,7 @@ mod tests {
                 vec![comment("c2", "Ana", T2, "Hello.", None)],
             )],
         )]);
-        let (text, conflicts) = merge_comments("", &ours, &theirs);
+        let (text, conflicts) = merge_comments("", &ours, &theirs).unwrap();
         assert!(conflicts.is_empty(), "{conflicts:?}");
         assert_eq!(
             shape(&text),
@@ -640,7 +870,6 @@ mod tests {
     fn comments_are_kept_oldest_first() {
         let first = comment("c1", "Hakan", T1, "One.", Some(false));
         let base = file(vec![chain("t1", None, vec![first.clone()])]);
-        // Ours added c2 later than theirs added its c2, which is renumbered c3
         let ours = file(vec![chain(
             "t1",
             None,
@@ -654,7 +883,7 @@ mod tests {
             None,
             vec![first, comment("c2", "Ana", T2, "Early.", Some(false))],
         )]);
-        let (text, _) = merge_comments(&base, &ours, &theirs);
+        let (text, _) = merge_comments(&base, &ours, &theirs).unwrap();
         assert_eq!(
             shape(&text),
             [(
@@ -670,7 +899,10 @@ mod tests {
 
     #[test]
     fn with_no_base_both_sides_chains_are_kept() {
-        assert_eq!(merge_comments("", "", ""), (String::new(), Vec::new()));
+        assert_eq!(
+            merge_comments("", "", "").unwrap(),
+            (String::new(), Vec::new())
+        );
         let ours = file(vec![chain(
             "t1",
             Some("a.rs"),
@@ -681,7 +913,7 @@ mod tests {
             Some("a.rs"),
             vec![comment("c1", "Ana", T2, "Theirs.", Some(false))],
         )]);
-        let (text, conflicts) = merge_comments("", &ours, &theirs);
+        let (text, conflicts) = merge_comments("", &ours, &theirs).unwrap();
         assert!(conflicts.is_empty(), "{conflicts:?}");
         assert_eq!(
             shape(&text),
@@ -690,9 +922,14 @@ mod tests {
                 ("t2".into(), vec![("c2".into(), "Theirs.".into())]),
             ]
         );
-        // Only one side has a file
-        assert_eq!(shape(&merge_comments("", "", &theirs).0), shape(&theirs));
-        assert_eq!(shape(&merge_comments("", &ours, "").0), shape(&ours));
+        assert_eq!(
+            shape(&merge_comments("", "", &theirs).unwrap().0),
+            shape(&theirs)
+        );
+        assert_eq!(
+            shape(&merge_comments("", &ours, "").unwrap().0),
+            shape(&ours)
+        );
     }
 
     fn merged(base: &str, ours: &str, theirs: &str) -> (ReviewHeader, String) {
@@ -708,7 +945,6 @@ mod tests {
             (h.title.as_str(), h.status, h.updated, s.as_str()),
             ("Theirs", Status::Approved, at_time(T3), "Theirs.")
         );
-        // Ours later: ours wins
         let ours = review_md::write(
             &header(Status::Waiting, "Ours", "2026-11-17T13:00:00Z"),
             "Ours.",
@@ -737,7 +973,6 @@ mod tests {
     #[test]
     fn tasks_reviewers_and_summary_are_merged_field_by_field() {
         let base = review_md::write(&header(Status::Waiting, "Title", T1), "Summary.").unwrap();
-        // Ours changed the tasks and the summary (earlier); theirs changed the reviewers and the title (later)
         let mut our_header = header(Status::Waiting, "Title", T2);
         our_header.tasks = vec![
             atm_common::TaskHandle::parse("ATM-1").unwrap(),

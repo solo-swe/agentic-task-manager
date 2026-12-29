@@ -5,12 +5,11 @@ import {
   matchCount,
   openDashboard,
   openFilters,
+  showClosedSprints,
   test,
   visibleCardIds,
 } from './helpers';
 
-// D-2.3: a priority badge on every card and in the detail panel, a Priority filter group, and the List tab ordered
-// by priority on request; the filter and the order are part of the project's saved view.
 const withPriorities = () => {
   const data = loadFixture('standard');
   data.meta = { ...data.meta, id: 'prio' };
@@ -25,6 +24,7 @@ test.describe('priority', () => {
     tasksServer,
   }) => {
     await openDashboard(page, tasksServer, withPriorities(), { tab: 'list' });
+    await showClosedSprints(page);
     const badge = (id: string) => page.locator(`.task-card[data-id="${id}"] .priority-badge`);
     await expect(badge('T-006')).toHaveText('P0');
     await expect(badge('T-006')).toHaveAttribute('title', 'P0 Critical priority');
@@ -58,18 +58,18 @@ test.describe('priority', () => {
     tasksServer,
   }) => {
     await openDashboard(page, tasksServer, withPriorities(), { tab: 'list' });
-    // One list, not a group per sprint (T-323)
     await page.locator('#list-group').selectOption('none');
-    expect((await visibleCardIds(page)).slice(0, 3)).toEqual(['T-001', 'T-002', 'T-003']);
+    await expect.poll(async () => (await visibleCardIds(page)).slice(0, 3)).toEqual(['T-001', 'T-002', 'T-003']);
     await page.locator('#list-sort').selectOption('priority');
-    // P0 (by phase), P1, then the P2s by phase and ID
-    expect((await visibleCardIds(page)).slice(0, 4)).toEqual(['T-006', 'T-009', 'T-002', 'T-001']);
+    await expect
+      .poll(async () => (await visibleCardIds(page)).slice(0, 4))
+      .toEqual(['T-006', 'T-009', 'T-002', 'T-001']);
     await openFilters(page);
     await filterButton(page, 'priority', 'P3').click();
 
     await page.goto('/?view=list');
     await expect(page.locator('#list-sort')).toHaveValue('priority');
     await expect(page.locator('.filter-chip')).toHaveText(['Priority: P3 Low']);
-    expect(await visibleCardIds(page)).toEqual(['T-011']);
+    await expect.poll(() => visibleCardIds(page)).toEqual(['T-011']);
   });
 });

@@ -1,23 +1,18 @@
-import type { ReviewStatus } from './types';
+import type { Status } from '$generated/api';
 
-// The reviews the page has listed or shown, by project and reference, with their status (ATM-585): a task's link to
-// its review shows the status when the page knows it, and never asks the server for it (a request per task would be
-// one too many). The Reviews tab fills it as it lists and shows reviews.
-
-const known = $state<Record<string, ReviewStatus>>({});
+const known = $state<Record<string, Status>>({});
 
 const key = (project: string, reference: string) => `${project}\u0000${reference}`;
 
 /** What the page knows of `reference`'s status in `project`, if anything */
-export function knownStatus(project: string, reference: string): ReviewStatus | null {
+export function knownStatus(project: string, reference: string): Status | null {
   return known[key(project, reference)] ?? null;
 }
 
-// Their titles too, for the sidebar's card tabs (ATM-1110)
 const titles = $state<Record<string, string>>({});
 
 /** What the page knows of `reference` in `project`: its title and status, once listed or shown */
-export function knownReview(project: string, reference: string): { title: string; status: ReviewStatus } | null {
+export function knownReview(project: string, reference: string): { title: string; status: Status } | null {
   const k = key(project, reference);
   const status = known[k];
   return status && k in titles ? { title: titles[k], status } : null;
@@ -26,7 +21,7 @@ export function knownReview(project: string, reference: string): { title: string
 /** The reviews of `project` just listed or shown, with their statuses and titles */
 export function learnReviews(
   project: string,
-  reviews: readonly { reference: string; status: ReviewStatus; title?: string }[],
+  reviews: readonly { reference: string; status: Status; title?: string }[],
 ): void {
   for (const r of reviews) {
     const k = key(project, r.reference);
@@ -35,8 +30,6 @@ export function learnReviews(
   }
 }
 
-// The reviews the Reviews tab listed as unreadable (ATM-617), by project and reference, with why: a task's link to one
-// says it can't be read rather than show no status
 const unreadable = $state<Record<string, string>>({});
 
 /** Why `reference` in `project` can't be read, if the page listed it so */

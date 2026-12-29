@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeActive } from '../../src/lib/workspaces/active';
 
-// Making a workspace the window's (lib/workspaces/active.ts, ATM-844). Whether the page is in the app, the app's tabs,
-// navigation and the dashboard's switch of workspace are other modules': faked, recording what they were asked
 const fakes = vi.hoisted(() => ({ inApp: false, perWorkspace: false, did: [] as string[] }));
 vi.mock('../../src/lib/api/http', () => ({
   get inApp() {

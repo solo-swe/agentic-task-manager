@@ -1,5 +1,6 @@
 import { inApp } from './api/http';
 import { onWriteLost, remoteHome } from './api/remote';
+import { holdsChanges, machineViewsHeld, type ApiFit } from './api-version';
 import { keptProjects } from './kept-projects';
 import { linkDown } from './machine-link';
 import { machineLinks } from './machines/links.svelte';
@@ -7,9 +8,10 @@ import { absentMachines, onMachine, presentProjects } from './remote-projects';
 import { UpdateOffer } from './update-offer.svelte';
 import { DEFAULT_WORKSPACE } from './api/workspace';
 import type { ClaimMap } from './claims';
+import { collectionOfTab, EVERY_FEATURE, type Collection, type Feature } from './collections';
 import {
   DEFAULT_PROJECT_NAME,
-  type LoadedTasks,
+  type LoadedProject,
   type ProjectEntry,
   type RemoteProject,
   type WorkspaceEntry,
@@ -47,23 +49,14 @@ import {
   type Mode,
   type ModePref,
 } from './appearance';
-import {
-  emptyFilters,
-  FILTER_GROUPS,
-  filterOptions,
-  filtersFrom,
-  filterTasks,
-  searchTasks,
-  type FilterGroup,
-  type Filters,
-} from './filters';
+import { FILTER_GROUPS, filterOptions, filtersFrom, type FilterGroup, type Filters } from './filters';
+import { TaskSearch } from './task-search.svelte';
 import type { DialogId } from './dialogs';
 import { openPage } from './page-tabs';
 import { docOf, documentPageAddress, withDoc, type DocumentRef } from './documents';
 import { back, closeTo, currentAddress, currentTab, entryState, navigate, rememberScroll, showTab } from './navigation';
 import { appTabs } from './app-tabs.svelte';
 
-/** How many of the document viewer's own history entries lead to this one (0: not the viewer's) */
 function documentDepth(): number {
   const state = entryState();
   if (!state.atmDocument) return 0;
@@ -104,8 +97,9 @@ import type { BoardScope } from './allboard';
 import type { ActivityRange } from './insights';
 import type { ViewWindow } from './time-window';
 import type { Task } from './types';
-import type { ForeignTask, Stats } from '$generated/types';
-import { findTask, refView, taskLabel, type OtherProject, type RefView } from './keys';
+import type { ArchiveMode, ProjectStats, SyncStatus, TaskTallies } from '$generated/api';
+import { archivedCountOf, offeredValues } from './tally';
+import { refView, taskLabel, type OtherProject, type RefView } from './keys';
 import type { ListGroupBy } from './list-groups';
 import type { ProjectSource } from './overview-data';
 import { scopeOf } from './scope';
@@ -113,17 +107,13 @@ import { statusListAddress } from './sprint-param';
 import { filterParamsOf, sameFilters, statusesAddress, withFilterParams, withoutFilterParams } from './filter-params';
 import type { Release } from './releases';
 import { NO_SPRINTS, type SprintModel } from './sprints';
-import { DEFAULT_VOCABULARY, statusLabel, taskKind, type StatusKind, type Vocabulary } from './vocab';
-import { mergeWorktrees, type Worktree } from './worktrees';
+import { DEFAULT_VOCABULARY, type Vocabulary } from './vocab';
 import { projectKey, readView, sanitizeView } from './view-store';
 import { ProjectCache } from './project-cache.svelte';
 import { ViewSettings } from './view-settings.svelte';
 import { PageLoader } from './page-loader.svelte';
+import type { DataVersion } from './tasks/list-source.svelte';
 
-/** A filter group with nothing selected ("All"), for the groups the Progress tab doesn't apply */
-const NO_VALUES = emptyFilters().status;
-
-/** All projects' last tab, if the user's All Projects view still shows it; else the first it shows (ATM-903) */
 function savedOverviewTab(): OverviewTab {
   const tab = getPref('overviewTab', 'projects');
   const c = customization.value;
@@ -138,7 +128,6 @@ export function tabOf(address: string): ViewId {
   return namesView(address) ? viewOf(address) : firstProjectTab(customization.value);
 }
 
-/** The projects the Omniboard last left out (ATM-796): their ids, none when what is stored isn't a list of them */
 function savedBoardHidden(): string[] {
   const hidden: unknown = getPref('boardHidden', []);
   return Array.isArray(hidden) ? hidden.filter((id): id is string => typeof id === 'string') : [];
@@ -169,7 +158,7 @@ export class DashboardState {
   /** The project whose files are loaded, by id; null until one is shown */
   projectId = $state<string | null>(null);
   /** What the page offers to update: a newer dashboard on the server, a newer app (ATM-745) */
-  readonly updates = new UpdateOffer(() => this.live);
+  readonly updates = new UpdateOffer(() => inApp);
   /** The overview shows only active projects (open work, or activity lately); remembered per browser */
   overviewActiveOnly = $state(getPref('overviewActiveOnly', true));
   /** The overview's tab, project cards or the board (T-259): /board in a link, else the last one chosen */
@@ -196,25 +185,34 @@ export class DashboardState {
   });
   /** The overview's Activity period, apart from a project's (not saved) */
   overviewActivity = $state<{ activityRange: ActivityRange }>({ activityRange: { preset: 'all' } });
-  tasks = $state.raw<Task[]>([]);
-  // Never mutated, only replaced on (re)load, so a plain Map in $state.raw is reactive enough
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity
-  taskMap = $state.raw<ReadonlyMap<string, Task>>(new Map());
   projectName = $state(DEFAULT_PROJECT_NAME);
   /** tasks.json's meta, as loaded */
-  meta = $state.raw<LoadedTasks['meta']>(undefined);
+  meta = $state.raw<LoadedProject['meta']>(undefined);
   /** The project's vocabularies (statuses with kinds, types, priorities, phase names), defaults where meta has none */
   vocab = $state.raw<Vocabulary>(DEFAULT_VOCABULARY);
+  /** The collection whose tasks the page holds (ADR-019): the Inbox tab's the inbox's items, the other tabs' the
+   * project's tasks */
+  collection = $state<Collection>(collectionOfTab(tabOf(currentAddress())));
+  /** What its policy turns on, as atm served it with them: a view shows a sprint, a priority, a claim or a review only
+   * where it applies */
+  features = $state.raw<Feature[]>([...EVERY_FEATURE]);
+
+  /** Whether the collection shown has `feature`: on a project's page, its policy's; elsewhere (a settings preview of a
+   * card) the tasks' */
+  has(feature: Feature): boolean {
+    return this.route.page !== 'project' || this.features.includes(feature);
+  }
   /** Live claims by task ID (who works on what), from the optional claims.json; empty without it. */
-  // Replaced on every (re)load, never mutated (like taskMap)
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   claims = $state.raw<ClaimMap>(new Map());
-  /** The branch a task is shown from, when one of the project's linked git worktrees has it further along (T-179) */
-  // Replaced on every (re)load, never mutated (like taskMap)
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity
-  branches = $state.raw<ReadonlyMap<string, string>>(new Map());
   /** When the data was last loaded; "12 m ago" labels are relative to it. */
   loadedAt = $state(Date.now());
+  #dataVersions = $state<Record<string, DataVersion>>({});
+  /** The shown project's data version: its views ask atm for their pages again when it moves, and pages kept from
+   * when it was shown before only then */
+  get dataVersion(): DataVersion {
+    return this.projectId ? (this.#dataVersions[this.keptKey(this.projectId, this.collection)] ?? 0) : 0;
+  }
   /** True once tasks.json has loaded successfully at least once. */
   loaded = $state(false);
 
@@ -223,16 +221,13 @@ export class DashboardState {
   /** What atm finds wrong with the task file as a whole, read as far as it can be (T-377) */
   fileProblems = $state<string[]>([]);
   /** atm's suggestion to archive, when tasks.json is over meta.archive's thresholds (T-372) */
-  archiveHint = $state<LoadedTasks['archiveHint']>(null);
+  archiveHint = $state<LoadedProject['archiveHint']>(null);
   /** Why a workspace change from a project's right-click was refused (ATM-845), until the next one; the status bar
    * shows it */
   workspaceNotice = $state<string | null>(null);
-  /**
-   * tasks-archive.json's tasks (DM-5), loaded only once a view needs history (D-5.2: wantArchive); empty until then,
-   * and when there is no archive. A task in both files is shown from tasks.json (DM-5.2).
-   */
-  archive = $state.raw<Task[]>([]);
-  archiveLoaded = $state(false);
+  /** Whether the project's store keeps an archive, as atm served it with the tasks (ATM-1216): on sidedb it keeps
+   * none, so no view shows an archive, nor asks for one */
+  archiveMode = $state<ArchiveMode>('kept');
   /** Search, the lists and the graph include archived tasks ("Include archived") */
   includeArchived = $state(false);
   /** The ⋯ settings popup and the Filters popup are open: their buttons, and in the app the menu (T-512) */
@@ -278,18 +273,11 @@ export class DashboardState {
     setPref('sidebarTabSize', this.sidebarTabSize);
   }
 
-  /** Task `ref` of project `id` as a card tab shows it (ATM-1110): its name, its status's kind (atm's) and label, from the
-   * project shown or one kept from before (T-525); null for a project not loaded, or a task it doesn't have */
-  cardTask(id: string, ref: string): { name: string; kind: StatusKind | undefined; label: string } | null {
-    let task: Task | undefined;
-    let vocab: Vocabulary;
-    if (id === this.projectId && this.loaded) [task, vocab] = [this.findTask(ref), this.vocab];
-    else {
-      const kept = this.kept.get(this.keptKey(id))?.loaded;
-      if (!kept) return null;
-      [task, vocab] = [findTask(ref, [kept.taskMap], kept.meta), kept.vocab];
-    }
-    return task ? { name: task.name, kind: taskKind(task), label: statusLabel(vocab, task.status) } : null;
+  /** The vocabulary a card tab of project `id` labels a task's status by (ATM-1110): the project shown's, or one kept
+   * from before (T-525); none for a project not loaded */
+  cardVocab(id: string): Vocabulary | null {
+    if (id === this.projectId && this.loaded) return this.vocab;
+    return this.kept.get(this.keptKey(id))?.loaded.vocab ?? null;
   }
 
   /** The app's icon shows the needs-you count (Settings, T-517; the badge itself is T-518's); remembered */
@@ -336,27 +324,35 @@ export class DashboardState {
   get onProject(): boolean {
     return this.route.page === 'project';
   }
-  /** tasks.json's tasks, then the archived ones it doesn't have: the history views use these */
-  history = $derived(
-    this.archive.length ? [...this.tasks, ...this.archive.filter((t) => !this.taskMap.has(t.id))] : this.tasks,
-  );
   /** The project's sprints and which sprint each task is in (lib/sprints.ts); read from phases until it is migrated */
   sprints = $state.raw<SprintModel>(NO_SPRINTS);
   /** The project's releases, with their figures, as atm serves them (ATM-720) */
   releases = $state.raw<Release[]>([]);
   /** The whole project's stats, progress and forecast, as atm serves them (ATM-722); null before they come */
-  stats = $state.raw<Stats | null>(null);
+  stats = $state.raw<ProjectStats | null>(null);
+  /** How the project's syncing has gone, as atm says it (ATM-1215): null for a store that doesn't sync, and before it
+   * comes */
+  sync = $state.raw<SyncStatus | null>(null);
+  /** The project's tasks counted and the values its filters offer, as atm counts them (ATM-1221, lib/tally.ts): the
+   * header, the scope bar and the filters read these, not the tasks; null before it comes */
+  tally = $state.raw<TaskTallies | null>(null);
+  /** The values the filters offer: the working tasks', the archive's too while it is shown */
+  offered = $derived(offeredValues(this.tally, this.includeArchived));
   /** The project's components, as atm serves them with the vocabulary, in their order; tasks name them by ID (T-323) */
   components = $derived(this.vocab.components);
-  /** Open tasks left in closed sprints, which no loop takes until they are moved (T-323), as atm says it (ATM-719) */
-  leftovers = $derived(this.tasks.filter((t) => t.derived?.in_closed_sprint === true));
-  // Archived tasks by ID, for dependency stubs in the detail panel
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity
-  archiveMap = $derived<ReadonlyMap<string, Task>>(new Map(this.archive.map((t) => [t.id, t])));
-  /** How many tasks are archived: meta.archived (written by atm archive), else the loaded archive's size */
-  archivedCount = $derived(
-    typeof this.meta?.archived === 'number' ? this.meta.archived : this.archiveLoaded ? this.archive.length : 0,
-  );
+  /** The task whose details open in Edit mode, the focus in its description, by its ID (ATM-1269: the quick add's
+   * More…); the details take it once, when they show it */
+  editOnOpen = $state<string | null>(null);
+
+  /** Whether the details of task `id` open in Edit mode: once, as editOnOpen says */
+  takeEditOnOpen(id: string): boolean {
+    if (this.editOnOpen !== id) return false;
+    this.editOnOpen = null;
+    return true;
+  }
+
+  /** How many of the page's list are archived: its collection's own (lib/tally.ts archivedCountOf) */
+  archivedCount = $derived(archivedCountOf(this.archiveMode, this.collection, this.meta?.archived, this.tally));
 
   /** The other listed projects, for a reference to another project's task (ADR-007 §7): their tasks when the overview
    * has loaded them, by the id a reference names them by (their meta.id) */
@@ -367,26 +363,15 @@ export class DashboardState {
     }),
   );
 
-  /** The task a reference people type or link names (a key, an earlier prefix's key, an alias, the UUID; an ID before
-   * task keys), among the loaded tasks and the archive */
-  findTask(ref: string): Task | undefined {
-    return findTask(ref, [this.taskMap, this.archiveMap], this.meta);
-  }
-
-  /** The other projects' tasks this project's tasks name, as the server found them there (ADR-007 §7, T-549): each
-   * task view's `derived.foreign`, by reference */
-  foreignTasks = $derived<ReadonlyMap<string, ForeignTask>>(
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- made anew from the tasks, never changed
-    new Map(this.tasks.flatMap((t) => Object.entries(t.derived?.foreign ?? {}))),
-  );
-
-  /** How a dependency or related task shows: by its key, another project's as far as it is known (lib/keys.ts) */
-  refOf(ref: string): RefView {
+  /** How a dependency or related task of `task` shows (lib/keys.ts): this project's by its key, as the task's view
+   * links it (`derived.linked`, ATM-1239); another project's as the task's view found it there (`derived.foreign`),
+   * else as far as the overview knows it */
+  refOf(ref: string, task?: Task): RefView {
     return refView(
       ref,
-      (id) => this.taskMap.get(id) ?? this.archiveMap.get(id),
+      (id) => task?.derived?.linked?.find((l) => l.id === id),
       this.otherProjects,
-      (r) => this.foreignTasks.get(r),
+      (r) => task?.derived?.foreign?.[r],
       this.workspace,
     );
   }
@@ -400,30 +385,10 @@ export class DashboardState {
     () => this.sprints,
     () => this.tab,
   );
-  /** The tasks the lists, the board and the graph start from: tasks.json's, plus the archive's with Include archived */
-  base = $derived(this.includeArchived ? this.history : this.tasks);
-  /** Tasks matching the search, before the filters (the filter counts are based on these) */
-  searched = $derived(searchTasks(this.base, this.view.query));
-  filtered = $derived(filterTasks(this.searched, this.view.filters, this.vocab, this.sprints));
+  /** The search, answered by atm (ATM-1214); asked by the layout as the text, the project or its data change */
+  readonly search = new TaskSearch();
   /** What the Kanban, List and Graph show, by sprint (the scope bar) */
   scope = $derived(scopeOf(this.sprints, this.view.sprintSelection));
-  /** The tasks matching the search and the filters but Sprint, which scopes only the Kanban, List and Graph (T-323) */
-  unscoped = $derived(
-    filterTasks(this.searched, { ...this.view.filters, sprint: NO_VALUES }, this.vocab, this.sprints),
-  );
-  /**
-   * The Progress tab's tasks: the history (archived tasks too, once loaded) matching the search and filters, except
-   * the status and stage filters. Progress *is* the split by status, so those would make it meaningless (T-239).
-   * Nor the Sprint filter: the tab shows every sprint and focuses one itself (T-323).
-   */
-  historyFiltered = $derived(
-    filterTasks(
-      searchTasks(this.history, this.view.query),
-      { ...this.view.filters, sprint: NO_VALUES, status: NO_VALUES, stage: NO_VALUES },
-      this.vocab,
-      this.sprints,
-    ),
-  );
 
   /** Task shown in the detail panel; the panel keeps its last content while closed. */
   detailId = $state<string | null>(null);
@@ -449,7 +414,6 @@ export class DashboardState {
    * it could never be cleared, so it is not shown at all. */
   releaseNotesUnseen = $state(releaseNotesUnseen());
 
-  // Light/dark mode and theme, per browser (FR-2.3, FR-3.2). "System" follows the OS setting, live.
   modePref = $state<ModePref>(
     isModePref(getPref('mode', 'system')) ? (getPref('mode', 'system') as ModePref) : 'system',
   );
@@ -471,17 +435,29 @@ export class DashboardState {
   systemPrefersLight = $state(prefersLight());
   mode = $derived<Mode>(resolveMode(this.modePref, this.systemPrefersLight));
 
-  // On by default (FR-6.1); the user's choice is remembered per browser (FR-6.2)
   autoRefresh = $state(getPref('autoRefresh', true));
   autoRefreshSeconds = $state(getPref('autoRefreshSeconds', 5));
-  /** In the atm app the page reacts to the app's changes instead of polling (T-506): no refresh settings there, and
-   * the stored ones are ignored, not deleted */
-  live = $state(inApp);
+  /** The page reacts to atm's changes instead of polling, in the app (T-506) and in the browser (ATM-1213): no refresh
+   * settings, and the stored ones are ignored, not deleted */
+  live = $state(true);
   /** A remote project is shown and its machine isn't connected (ATM-1039, docs/remote-projects-design.md §5.2): its
    * page keeps its last answer, dimmed and read-only, and reads again on a timer until the machine is back */
   remoteDown = $derived.by(() => {
     const home = this.projectId ? remoteHome(this.projectId) : undefined;
     return !!home && linkDown(machineLinks.of(home.machine)?.state);
+  });
+  /** How the shown project's atm fits this page's API: this machine's is the page's own; a remote project's as its
+   * machine said it (ATM-1241), unknown until it says. The List and the board ask atm for pages only where it fits
+   * (an older atm doesn't page, ATM-1243) */
+  viewsFit = $derived.by((): ApiFit => {
+    const home = this.projectId ? remoteHome(this.projectId) : undefined;
+    return home ? (machineLinks.fits[home.machine] ?? 'unknown') : 'compatible';
+  });
+  /** Why the List and the board show no tasks: a remote project whose atm said an API that doesn't fit this page's
+   * (ATM-1243); null otherwise, and while it hasn't said */
+  viewsHeld = $derived.by((): string | null => {
+    const home = this.projectId ? remoteHome(this.projectId) : undefined;
+    return home && holdsChanges(this.viewsFit) ? machineViewsHeld(home.machineName, this.viewsFit) : null;
   });
   /** The machines the views across projects leave out now, as their connections say (ATM-1041,
    * docs/remote-projects-design.md §5.4): each with how many projects and why */
@@ -493,30 +469,21 @@ export class DashboardState {
   polls = $derived(!this.live && this.autoRefresh);
 
   #pendingNeedsYou = false;
-  /** ?sprint= in the address (syncSprintParam): not until the project's view is restored, then replaced once, then
-   * pushed */
   #sprintParam: 'pending' | 'restored' | 'synced' = 'pending';
-  /** The addresses the filters and search wrote (syncFilterParams) whose echo hasn't come yet: an echo arrives after
-   * them, maybe after a newer change (a search typed since), so it isn't followed back into them */
-  // Nothing drawn reads it: a plain set
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   #filterEchoes = new Set<string>();
   /** What the page asks the server, and when: the project list, the project's files, the archive (ATM-1143) */
   readonly loader = new PageLoader(this);
-  /** The task opened on the Omniboard whose details show once its project's data is in */
   #peekTask: string | null = null;
-  // The main worktree's tasks as loaded, and the project's worktrees: `tasks` is the two merged
-  #mainTasks: Task[] = [];
-  #worktrees: Worktree[] = [];
-  /** The tasks as last loaded (what `tasks` was made from) */
-  #loaded: LoadedTasks | undefined;
+  #loaded: LoadedProject | undefined;
   /** The projects shown lately, by workspace and ID, as last loaded (T-525): going back to one (an app tab, the
    * picker, Back) shows it at once, and the load that follows finds it unchanged or brings what changed */
   readonly kept = new ProjectCache();
 
+  /** Include the archived tasks or not: never where no archive is kept (ATM-1216; the app's menu can still ask) */
   setIncludeArchived(on: boolean) {
+    if (on && this.archiveMode === 'not_needed') return;
     this.includeArchived = on;
-    if (on) this.loader.wantArchive();
   }
 
   /** The page the address names, with the projects listed now (the loader's): the project to load, or null for a page
@@ -525,42 +492,34 @@ export class DashboardState {
     this.projectsLoaded = true;
     this.route = routeFor(this.projects, currentAddress());
     if (this.route.page !== 'project') {
-      // A task's details belong to its project's page (Back from a task opened on the overview), unless the task was
-      // opened on the Omniboard (T-411)
       if (!this.peeking) this.detailOpen = false;
       return null;
     }
     this.peeking = false;
-    // The landing page showing the one project: the address becomes the project's, so tabs and links name it
     if (projectOf(currentAddress()) === null) navigate(withProject(currentAddress(), this.route.id), { replace: true });
     if (this.route.id !== this.projectId) {
       this.switchProject(this.route.id);
       this.showKept(this.route.id);
     }
-    // The project page wasn't shown, so nothing followed the tab in the link that opened it; without one, its first
     this.#showTab(currentAddress());
     return this.route.id;
   }
 
-  /** The tab project `address` names, or its first (`tabOf`), shown; a tab it names becomes the project's own, opened
-   * the next time it is (ATM-1074) */
   #showTab(address: string) {
     this.tab = tabOf(address);
     if (this.route.page === 'project' && this.route.id && namesView(address)) rememberTab(this.route.id, this.tab);
+    this.#followCollection();
   }
 
-  /** The key a project is kept under: its workspace's and its own */
-  keptKey(id: string): string {
-    return `${this.workspace}/${id}`;
+  /** The key a project's `collection` is kept under: its workspace's and its own, and the inbox's apart from its tasks */
+  keptKey(id: string, collection: Collection = 'tasks'): string {
+    return collection === 'tasks' ? `${this.workspace}/${id}` : `${this.workspace}/${id}?${collection}`;
   }
 
-  /** Show project `id` at once from what was kept of it, with its saved view, the page's view and task from the
-   * address (T-525); the load that follows brings what changed. Whether it was kept. */
   private showKept(id: string): boolean {
-    const kept = this.kept.get(this.keptKey(id));
+    const kept = this.kept.get(this.keptKey(id, this.collection));
     if (!kept) return false;
     this.loader.resumeProject(kept);
-    this.#worktrees = kept.worktrees;
     this.apply(kept.loaded, kept.claims);
     this.restoreView();
     this.#showTab(currentAddress());
@@ -575,52 +534,60 @@ export class DashboardState {
     return this.kept.names[this.keptKey(id)] ?? this.projects.find((p) => p.id === id)?.name;
   }
 
-  /** Project `id`'s own name as its page shows it: a remote one's with its machine's (`ATM @ build-box`, ATM-1039) */
   #named(id: string | null, name: string): string {
     const home = id ? remoteHome(id) : undefined;
     return home ? onMachine(name, home.machineName) : name;
   }
 
-  /** Keep project `id` as loaded now, the latest of the few kept */
   #keep(id: string) {
     if (!this.#loaded) return;
-    this.kept.keep(this.keptKey(id), this.#named(id, this.#loaded.projectName), {
+    this.kept.keep(this.keptKey(id, this.#loaded.collection), this.#named(id, this.#loaded.projectName), {
       ...this.loader.projectValidators(),
       loaded: this.#loaded,
       claims: this.claims,
-      worktrees: this.#worktrees,
     });
   }
 
-  /** Forget the shown project's data and view state, so the next load brings in `id`'s files and saved view. */
   private switchProject(id: string) {
     this.projectId = id;
+    this.collection = collectionOfTab(tabOf(currentAddress()));
     this.loaded = false;
     this.loader.forgetProject();
-    this.archive = [];
-    this.archiveLoaded = false;
-    this.includeArchived = false;
-    this.tasks = [];
-    // Replaced whole, never mutated (like on a load)
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity
-    this.taskMap = new Map();
+    this.#forgetCollection();
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     this.claims = new Map();
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity
-    this.branches = new Map();
-    this.#mainTasks = [];
-    this.#worktrees = [];
-    this.meta = undefined;
-    this.#loaded = undefined;
-    this.vocab = DEFAULT_VOCABULARY;
-    this.sprints = NO_SPRINTS;
-    this.releases = [];
     this.stats = null;
+    this.sync = null;
     this.projectName = DEFAULT_PROJECT_NAME;
-    this.detailOpen = false;
     this.detailId = null;
     this.view.key = null;
     this.#sprintParam = 'pending';
+  }
+
+  #forgetCollection() {
+    this.tally = null;
+    this.includeArchived = false;
+    this.meta = undefined;
+    this.#loaded = undefined;
+    this.vocab = DEFAULT_VOCABULARY;
+    this.features = [...EVERY_FEATURE];
+    this.archiveMode = 'kept';
+    this.sprints = NO_SPRINTS;
+    this.releases = [];
+    this.detailOpen = false;
+  }
+
+  #followCollection() {
+    const wanted = this.peeking ? 'tasks' : collectionOfTab(this.tab);
+    if (wanted === this.collection) return;
+    this.collection = wanted;
+    const id = this.projectId;
+    if (!id || this.route.page !== 'project') return;
+    this.loaded = false;
+    this.loader.forgetProject();
+    this.#forgetCollection();
+    this.showKept(id);
+    void this.loader.reload();
   }
 
   /** Show project `id`, or the overview for null (a new history entry, so Back returns). With `needsYou`, the project
@@ -635,7 +602,6 @@ export class DashboardState {
       address = withView(address, 'kanban');
       this.#pendingNeedsYou = true;
     } else if (id !== null && view) address = withView(address, view);
-    // The task's details open once its project has loaded (fetchAndApply)
     if (id !== null && task) address = withTask(address, task);
     navigate(address);
   }
@@ -643,8 +609,6 @@ export class DashboardState {
   /** Where project `id` (the overview for null) is, from here: what openProject goes to, and the app opens in a new
    * tab (T-515) */
   projectAddress(id: string | null): string {
-    // Another project's filters and sprints are not this one's (ATM-894): it opens on the tab's own, or the defaults.
-    // Nor is its tab: it opens on the one it was last on, or its first (ATM-1074)
     const address = withoutFilterParams(withProject(currentAddress(), id, this.overviewTab));
     return id === null ? address : onOwnTab(address, id, shownProjectTabs(customization.value));
   }
@@ -654,12 +618,9 @@ export class DashboardState {
   onNavigate() {
     const address = currentAddress();
     this.address = address;
-    // The same document stays the same reference (its own moves land here too): the viewer doesn't load it again
     const docRef = docOf(address);
     if (JSON.stringify(docRef) !== JSON.stringify(this.docRef)) this.docRef = docRef;
-    // Before the project list is in, the first load reads the page from the address itself
     if (!this.projectsLoaded) return;
-    // An overview tab from the address (Back, a link) is the last one shown, so it is remembered too
     const overviewTab = overviewTabOf(address);
     if (overviewTab) {
       this.overviewTab = overviewTab;
@@ -667,18 +628,15 @@ export class DashboardState {
     }
     const route = routeFor(this.projects, address);
     if (workspaceOf(address) !== this.workspace || JSON.stringify(route) !== JSON.stringify(this.route)) {
-      // Another page: a task opened on the Omniboard closes with it
       if (this.peeking) {
         this.peeking = false;
         this.detailOpen = false;
       }
-      // A project of this workspace shown lately: at once, from what was kept of it, before the workspace's list and
-      // its files are asked again (T-525: each switch of tab waited for both, showing nothing meanwhile)
       if (
         route.page === 'project' &&
         route.id !== this.projectId &&
         workspaceOf(address) === this.workspace &&
-        this.kept.has(this.keptKey(route.id))
+        this.kept.has(this.keptKey(route.id, collectionOfTab(tabOf(address))))
       ) {
         this.route = route;
         this.switchProject(route.id);
@@ -689,42 +647,34 @@ export class DashboardState {
     }
     if (route.page !== 'project' || !this.loaded) return;
     this.#showTab(address);
-    // Back past a task's details closes them, Forward opens them again. A link to the task already open, written
-    // another way (`~ATM-10`, `atm-10`, an alias), still puts its key in the address
     if (!this.peeking) {
       const task = taskOf(address);
       if (task === null) this.detailOpen = false;
       else this.openAddressed(task);
     }
     if (this.#sprintParam === 'pending') return;
-    // Another of the app's tabs of the project shown: its own view (ATM-894)
     this.followTab();
-    // Back, a tab's own address, or a link to other filters of the project shown (T-323, ATM-894); never the echo of
-    // the address the filters wrote themselves, which arrives after them (a search typed since would be undone)
     if (this.#filterEchoes.delete(address)) return;
-    // A step of its own (Back, a link, another tab): what was waiting for an echo is past
     this.#filterEchoes.clear();
     this.followFilterParams(address);
   }
 
   /** Show workspace `id`: in the app, in either layout, its own tabs as the window left them (ATM-842); in the webapp
-   * (docs/workspaces-sidebar-design.md §7) the page it last showed here, or its landing page, a new history entry.
+   * (docs/workspaces-sidebar-design.md §7) the page it last showed, kept over a reload (ATM-1258), or its landing page,
+   * a new history entry.
    * Never this page carried over: a project of this workspace isn't the other's */
   openWorkspace(id: string) {
     if (id === this.workspace) return;
     if (inApp && appTabs.perWorkspace) {
-      // The tab left keeps where its page is scrolled, as a tab switch does
       rememberScroll();
       if (appTabs.switchTo(id) !== null) showTab();
       return;
     }
-    // The Workspaces screen is no workspace's own page: left from it (its Open workspace, the web app's way to another
-    // workspace, ATM-907), coming back opens the page shown before it, or the landing page, never the screen again
-    if (!namesWorkspaces(currentAddress())) this.#lastShown[this.workspace] = currentAddress();
-    navigate(this.#lastShown[id] ?? withWorkspace('/', id));
+    const shown = getPref('workspaceTabs', {});
+    if (!namesWorkspaces(currentAddress())) setPref('workspaceTabs', { ...shown, [this.workspace]: currentAddress() });
+    const last = shown[id];
+    navigate(typeof last === 'string' && workspaceOf(last) === id ? last : withWorkspace('/', id));
   }
-  /** Each workspace's page shown last in this window, as a switch left it (not drawn: no reactivity needed) */
-  #lastShown: Record<string, string> = {};
 
   /** Project `id` as workspace `workspace` lists it: the shown one's list, another's as last kept (the app's
    * project-focused strip has tabs of several workspaces, ATM-845); none when unknown */
@@ -761,14 +711,12 @@ export class DashboardState {
     const first = !this.loaded;
     if (first) this.restoreView();
     if (this.#pendingNeedsYou) {
-      // Opened from an overview card's "needs you": only what waits for a review or a decision
       this.#pendingNeedsYou = false;
       const status = this.vocab.statuses.filter((s) => s.kind === 'review' || s.kind === 'blocked').map((s) => s.id);
       const none = Object.fromEntries(FILTER_GROUPS.map((g) => [g, []])) as unknown as Record<FilterGroup, string[]>;
       this.view.filters = filtersFrom({ ...none, status });
     }
     this.loaded = true;
-    // A task's address (?task=, a link, or an overview card's "needs you" list): its details
     const task = first ? taskOf(currentAddress()) : null;
     if (task) this.openAddressed(task);
   }
@@ -777,7 +725,7 @@ export class DashboardState {
    * change). Its project's data is loaded underneath, as its page would load it, without its saved view: that is
    * applied when the project's page opens. Closing the details, or another page, ends it. */
   async openOnBoard(projectId: string, taskId: string) {
-    if (projectId !== this.projectId) this.switchProject(projectId);
+    if (projectId !== this.projectId || this.collection !== 'tasks') this.switchProject(projectId);
     this.peeking = true;
     this.#peekTask = taskId;
     await this.loader.peek(projectId);
@@ -788,24 +736,20 @@ export class DashboardState {
     const taskId = this.#peekTask;
     this.#peekTask = null;
     if (!taskId || !this.peeking || !this.projectId) return;
-    if (this.findTask(taskId)) {
-      this.showDetail(taskId);
-      return;
-    }
-    // Not in the data loaded (the board and the project disagree for a moment): its project's page, as before
-    this.peeking = false;
-    this.openProject(this.projectId, { task: taskId });
+    this.showDetail(taskId);
   }
 
-  /** Project `project`'s answer is in (the loader's, for the project shown): its tasks when they changed, its claims,
-   * and its worktrees when they changed; then it is kept as shown (T-525) */
-  showLoaded(project: string, answer: { loaded: LoadedTasks | null; claims: ClaimMap; worktrees: Worktree[] | null }) {
-    if (answer.worktrees) this.#worktrees = answer.worktrees;
-    if (answer.loaded) this.apply(answer.loaded, answer.claims);
-    else {
-      // tasks.json is as it was: keep the tasks (no re-parse, no re-render); claims and the clock still move
+  /** Project `project`'s answer is in (the loader's, for the project shown): what comes with its tasks when it changed
+   * (ATM-1218: its tasks are the views' own pages), its claims, its tally when it came (ATM-1221); then it is kept as
+   * shown (T-525). Changed, the data's version moves, so the views ask atm again */
+  showLoaded(project: string, answer: { loaded: LoadedProject | null; claims: ClaimMap; tally?: TaskTallies | null }) {
+    if (answer.tally) this.tally = answer.tally;
+    if (answer.loaded) {
+      const key = this.keptKey(project, this.collection);
+      this.#dataVersions[key] = (this.#dataVersions[key] ?? 0) + 1;
+      this.apply(answer.loaded, answer.claims);
+    } else {
       this.claims = answer.claims;
-      if (answer.worktrees) this.mergeWorktrees();
       this.loadedAt = Date.now();
     }
     this.#keep(project);
@@ -877,7 +821,6 @@ export class DashboardState {
   }
 
   setBoardStyle(id: string) {
-    // An unknown style is the plain cards (no theme to fall back on: this is a choice, not an upgrade)
     this.boardStyle = knownBoardStyle(id, '');
     setPref('board', this.boardStyle);
   }
@@ -913,7 +856,6 @@ export class DashboardState {
   /** The List of the project's tasks in `status`, in every sprint, as the Overview counts them (its status counts'
    * links, ATM-756): the other filters and the search cleared, in place */
   showStatus(status: string) {
-    // The filter in the address (ATM-894): one step, which a frozen Overview opens in a new tab with its filter
     navigate(this.statusesAddress(statusListAddress(currentAddress()), [status]));
   }
 
@@ -934,8 +876,6 @@ export class DashboardState {
     return withTask(currentAddress(), taskLabel(task));
   }
 
-  /** Tab-focused, on a project's page (ATM-809, docs/tab-focused-layout-design.md §5.2, §8.2): where task `key` opens,
-   * its own page in the tab; none elsewhere, where its details open over the page */
   private pageOfTask(key: string): string | null {
     if (!this.withSidebar || this.peeking || this.route.page !== 'project' || !this.projectId) return null;
     return taskPageAddress(currentAddress(), this.projectId, key);
@@ -944,39 +884,43 @@ export class DashboardState {
   /** A task's details, in the address (?task=) on a project's page: opening them is a new history entry, so Back
    * closes them; another task's replace them in place. A task opened on the Omniboard isn't in the address (T-411).
    * Tab-focused, the task's own page instead, in the tab, Back returning to where it was opened from (ATM-809) */
-  showDetail(id: string) {
-    const found = this.findTask(id);
-    const page = found ? this.pageOfTask(taskLabel(found)) : null;
+  showDetail(ref: string) {
+    const page = this.pageOfTask(ref);
     if (page) {
       navigate(page);
       return;
     }
     const wasOpen = this.detailOpen;
-    const task = this.openDetail(id);
-    if (!task || this.peeking || this.route.page !== 'project') return;
-    // The address names it by its key (ADR-007 §5), or its ID before task keys
-    const address = withTask(currentAddress(), taskLabel(task));
+    this.openDetail(ref);
+    if (this.peeking || this.route.page !== 'project') return;
+    const address = withTask(currentAddress(), ref);
     if (address !== currentAddress()) navigate(address, { replace: wasOpen });
   }
 
-  /** Shows the details of the task `id` names (its key, an earlier prefix's key, an alias, its UUID), without changing
-   * the address; the task, if one is found */
-  private openDetail(id: string): Task | undefined {
-    const task = this.findTask(id);
-    if (!task) return undefined;
-    this.detailId = task.id;
+  private openDetail(ref: string) {
+    this.detailId = ref.trim();
     this.detailOpen = true;
-    return task;
   }
 
-  /** The address names task `ref` (?task=): its details, and the address then names it by its current key (an
-   * earlier prefix, an alias or the UUID becomes the key, in place) */
   private openAddressed(ref: string) {
-    const task = this.openDetail(ref);
-    if (!task || this.peeking || this.route.page !== 'project') return;
-    // Only when the address names it otherwise; in place, keeping the entry's own state (the document viewer's depth,
-    // which its Back goes by)
-    if (taskOf(currentAddress()) === taskLabel(task)) return;
+    this.openDetail(ref);
+  }
+
+  /** atm says the details' reference names no task: opened on the Omniboard (the board and the project disagree for a
+   * moment), its project's page instead, as before; elsewhere the details say so */
+  shownTaskMissing() {
+    if (!this.peeking || !this.detailOpen || !this.projectId || !this.detailId) return;
+    this.peeking = false;
+    this.detailOpen = false;
+    this.openProject(this.projectId, { task: this.detailId });
+  }
+
+  /** The details' task came from atm: the address names it by its current key (ADR-007 §5; an earlier prefix, an alias
+   * or the UUID becomes the key, in place), or its ID before task keys */
+  nameShownTask(task: Task) {
+    if (!this.detailOpen || this.peeking || this.route.page !== 'project') return;
+    const named = taskOf(currentAddress());
+    if (named === null || named === taskLabel(task)) return;
     navigate(withTask(currentAddress(), taskLabel(task)), { replace: true, state: entryState() });
   }
 
@@ -1025,14 +969,12 @@ export class DashboardState {
   }
 
   openDocument(ref: DocumentRef) {
-    // Tab-focused, on a project's page: the document's own page, in the tab (ATM-809)
     const page = this.pageOfDocument(ref);
     if (page) {
       navigate(page);
       return;
     }
     this.docRef = ref;
-    // How many of the viewer's entries lead here, so Close can go back past all of them
     const depth = documentDepth() + 1;
     navigate(withDoc(currentAddress(), ref), { state: { atmDocument: true, atmDocumentDepth: depth } });
   }
@@ -1041,7 +983,6 @@ export class DashboardState {
    * document opened from a link or a reload, closes it without a new history entry */
   documentBack() {
     if (documentDepth() > 0) {
-      // The tab's history: the app's tab's own (ATM-694), else the browser's
       back(1);
       return;
     }
@@ -1064,40 +1005,31 @@ export class DashboardState {
     if (tab !== this.tab) navigate(withView(currentAddress(), tab));
     this.tab = tab;
     if (this.route.page === 'project' && this.route.id) rememberTab(this.route.id, tab);
+    this.#followCollection();
   }
 
-  /** This tab's view of the project shown (ATM-894): its filters, search, sorts and each page's settings, kept for the
-   * window's session; the defaults when it has none. The page is the address's: one without a tab is the project's
-   * Overview (ATM-751), not the one seen last. Then the filters and search the address names win (a link, Back) */
   private restoreView() {
-    // The server's project id is meta.id (or stands in for it)
     this.view.key = projectKey(this.projectId ? { id: this.projectId } : this.meta, currentTab());
-    this.view.apply(sanitizeView(readView(this.view.key), this.tasks, this.vocab, this.sprints));
+    this.view.apply(sanitizeView(readView(this.view.key), offeredValues(this.tally, false)));
     this.followFilterParams(currentAddress());
     this.#sprintParam = 'restored';
   }
 
-  /** Another tab of the project shown (ATM-894): its own view, kept apart from this one's */
   private followTab() {
     const key = projectKey(this.projectId ? { id: this.projectId } : this.meta, currentTab());
     if (!this.view.key || key === this.view.key) return;
     this.view.key = key;
-    this.view.apply(sanitizeView(readView(key), this.tasks, this.vocab, this.sprints));
+    this.view.apply(sanitizeView(readView(key), offeredValues(this.tally, false)));
   }
 
-  /** The filters and search `address` names, when it names them (a link, Back, a tab's own address): the state's.
-   * Each group keeps the values the Filters offer (filters.ts filterOptions: a status no task has yet is one, a type no
-   * task has any more isn't); unknown sprints are dropped (filter-params.ts). A project without sprints keeps its
-   * Sprint filter, which the address never names */
   private followFilterParams(address: string) {
     const linked = filterParamsOf(address, this.sprints);
     if (!linked) return;
-    const offered = filterOptions(this.tasks, this.vocab, this.sprints, this.components);
+    const offered = filterOptions(offeredValues(this.tally, false), this.vocab, this.sprints, this.components);
     const filters = Object.fromEntries(
       FILTER_GROUPS.map((g) => {
         if (g === 'sprint') return [g, this.sprints.sprints.length ? linked.filters.sprint : this.view.filters.sprint];
         const values = offered[g].map((o) => o.value);
-        // A fresh set, never changed
         // eslint-disable-next-line svelte/prefer-svelte-reactivity
         return [g, new Set([...linked.filters[g]].filter((v) => values.includes(v)))];
       }),
@@ -1115,8 +1047,6 @@ export class DashboardState {
   syncFilterParams() {
     const current = { filters: this.view.filters, query: this.view.query };
     if (this.#sprintParam === 'pending' || this.route.page !== 'project') return;
-    // Only on the views they filter (ATM-784): a review's page, the Inbox and the Documents never gain them, nor a
-    // task's page (ATM-805), whose tab reads as the default view
     if (!SPRINT_VIEWS.has(this.tab) || taskPageOf(currentAddress())) return;
     const sprints = this.sprints.sprints.length > 0;
     const address = withFilterParams(currentAddress(), current.filters, current.query, sprints);
@@ -1126,40 +1056,27 @@ export class DashboardState {
     }
     const linked = filterParamsOf(currentAddress(), this.sprints);
     const searchOnly = linked !== null && sameFilters({ ...linked, query: current.query }, current);
-    // A few at most wait for their echo; one that never came (another step first) is forgotten
     if (this.#filterEchoes.size > 8) this.#filterEchoes.clear();
     this.#filterEchoes.add(address);
     navigate(address, { replace: this.#sprintParam === 'restored' || searchOnly });
     this.#sprintParam = 'synced';
   }
 
-  private apply(loaded: LoadedTasks, claims: ClaimMap) {
+  private apply(loaded: LoadedProject, claims: ClaimMap) {
     this.tasksBytes = loaded.bytes;
     this.fileProblems = loaded.problems ?? [];
     this.archiveHint = loaded.archiveHint ?? null;
     this.meta = loaded.meta;
     this.#loaded = loaded;
     this.vocab = loaded.vocab ?? DEFAULT_VOCABULARY;
+    this.features = loaded.features ?? [...EVERY_FEATURE];
+    this.archiveMode = loaded.archive ?? 'kept';
+    if (this.archiveMode === 'not_needed') this.includeArchived = false;
     this.sprints = loaded.sprints ?? NO_SPRINTS;
     this.releases = loaded.releases ?? [];
-    this.#mainTasks = loaded.tasks;
-    this.tasks = loaded.tasks;
-    this.taskMap = loaded.taskMap;
-    this.mergeWorktrees();
     this.projectName = this.#named(this.projectId, loaded.projectName);
     this.claims = claims;
     this.loadedAt = Date.now();
-  }
-
-  /** Show each task from the worktree where it got furthest (lib/worktrees.ts) */
-  private mergeWorktrees() {
-    const merged = mergeWorktrees(this.#mainTasks, this.#worktrees);
-    if (merged.tasks !== this.tasks) {
-      this.tasks = merged.tasks;
-      // eslint-disable-next-line svelte/prefer-svelte-reactivity
-      this.taskMap = new Map(merged.tasks.map((t) => [t.id, t]));
-    }
-    if (merged.branches.size || this.branches.size) this.branches = merged.branches;
   }
 }
 
@@ -1169,6 +1086,4 @@ function prefersLight(): boolean {
 
 export const dashboard = new DashboardState();
 
-// A change to a remote project whose link dropped before its answer may or may not have been made: the page reads
-// again before it is offered again (ATM-1039, docs/remote-projects-design.md §5.2)
 onWriteLost(() => void dashboard.loader.reload());

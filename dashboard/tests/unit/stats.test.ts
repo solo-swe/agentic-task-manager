@@ -1,11 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Progress } from '$generated/types';
+import type { Progress, TimeUse } from '$generated/api';
 import { statsUrl } from '../../src/lib/api/http';
 import { callFor } from '../../src/lib/api/ipc';
 import { coveredMs, loadStats, NO_PROGRESS, progressOf, timeUseOf } from '../../src/lib/stats';
-
-// A project's stats are atm's (ATM-722: the stats route, atm-lib's `stats`, tested there); the dashboard asks for them
-// and reads them
 
 describe('asking for them', () => {
   it('the route takes the slice and the period; none, the whole project', () => {
@@ -53,7 +50,7 @@ describe('progressOf', () => {
 });
 
 describe('timeUseOf', () => {
-  const served = {
+  const served: TimeUse = {
     from: 0,
     to: 100,
     working_ms: 40,
@@ -69,9 +66,7 @@ describe('timeUseOf', () => {
     const use = timeUseOf(served)!;
     expect([use.workingMs, use.waitingMs, use.idleMs, use.agentMs, use.maxAgents]).toEqual([40, 20, 40, 60, 2]);
     expect(use.waiting).toEqual([{ start: 40, end: 60 }]);
-    // 30–70: waiting 40–60, idle 60–70, the rest working
     expect(use.split(30, 70)).toEqual({ workingMs: 10, waitingMs: 20, idleMs: 10 });
-    // Outside the period: nothing
     expect(use.split(200, 300)).toEqual({ workingMs: 0, waitingMs: 0, idleMs: 0 });
   });
 

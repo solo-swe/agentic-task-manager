@@ -2,12 +2,11 @@ import { fireEvent, render } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
 import Header from '../../src/lib/shell/Header.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
-import type { Task, TasksFile } from '../../src/lib/types';
+import type { TasksFile } from '../../src/lib/types';
 import archive from '../fixtures/archive.json';
 import sprints from '../fixtures/sprints.json';
 import standard from '../fixtures/standard.json';
-import { loadIntoDashboard } from './components.helpers';
-import { viewed } from './views';
+import { loadIntoDashboard, loadStored } from './components.helpers';
 
 describe('Header', () => {
   beforeEach(() => loadIntoDashboard(standard));
@@ -17,12 +16,12 @@ describe('Header', () => {
     expect(container.querySelector('#attention-count')).toBeNull();
   });
 
-  it('shows how many tasks are archived, from meta.archived, without the archive loaded', () => {
+  it('shows how many tasks are archived, from meta.archived, else as atm’s tally counts the archive', () => {
     loadIntoDashboard({ ...standard, meta: { ...standard.meta, archived: 600 } });
     const { container } = render(Header);
-    // Its phases read as sprints (not migrated)
-    expect(container.querySelector('#subtitle')).toHaveTextContent('12 tasks across 3 sprints · 600 archived —');
-    expect(dashboard.archiveLoaded).toBe(false);
+    expect(container.querySelector('#subtitle')).toHaveTextContent(/^12 tasks across 3 sprints · 600 archived$/);
+    loadIntoDashboard(standard, archive as TasksFile);
+    expect(dashboard.archivedCount).toBe((archive as TasksFile).tasks?.length);
   });
 
   it('the archived count is a toggle for Include archived (T-354)', async () => {
@@ -45,31 +44,32 @@ describe('Header', () => {
   it('without an archive, no toggle: the subtitle is one text, as before the archive existed', () => {
     const { container } = render(Header);
     expect(container.querySelector('#archived-count')).toBeNull();
-    expect(container.querySelector('#subtitle')).toHaveTextContent(
-      '12 tasks across 3 sprints — loaded from tasks.json',
-    );
+    expect(container.querySelector('#subtitle')).toHaveTextContent(/^12 tasks across 3 sprints$/);
   });
 
   it('counts the sprints and the backlog in a migrated project (SR-7.6)', () => {
-    loadIntoDashboard(sprints as TasksFile);
+    loadStored(sprints);
     const { container } = render(Header);
     expect(container.querySelector('#subtitle')).toHaveTextContent('5 tasks across 2 sprints · 1 in the backlog');
   });
 
-  it('counts the tasks atm says need you, and lists them', async () => {
-    // atm's answers (ATM-717): T-005 waits for its review, T-008 on a question for you; T-006, approved, doesn't
-    const tasks = standard.tasks.map((t) =>
-      t.id === 'T-005'
-        ? viewed({ ...t, status: 'in_review' } as Task, { needs_you: 'review' })
-        : t.id === 'T-008'
-          ? viewed({ ...t, status: 'blocked', waiting_on: 'user', questions: ['Which DB?'] } as Task, {
-              needs_you: 'blocked',
-            })
-          : t.id === 'T-006'
-            ? viewed({ ...t, status: 'in_review', review_state: 'approved' } as Task, {})
-            : t,
-    );
-    loadIntoDashboard({ ...standard, tasks });
+  it('counts the tasks atm’s summary says need you, and lists them (ATM-1221: not the page’s tasks)', async () => {
+    loadIntoDashboard(standard);
+    const counts = { review: 1, blocked_on_user: 1, together: 0, code_reviews: 0 };
+    const summary = {
+      needs_you: counts,
+      needs_you_by_scope: { all: counts, active_sprint: counts },
+      needs_you_tasks: [
+        { id: 'T-005', name: 'Five', reason: 'review' },
+        { id: 'T-008', name: 'Eight', reason: 'blocked' },
+        { id: null, name: 'Lost', reason: 'blocked' },
+      ],
+      needs_you_reviews: [],
+    };
+    Object.assign(dashboard, {
+      projectId: 'p1',
+      projects: [{ id: 'p1', name: 'P1', summary } as unknown as (typeof dashboard.projects)[number]],
+    });
     const { container } = render(Header);
     const chip = container.querySelector('#attention-count')!;
     expect(chip).toHaveTextContent('2 need you');

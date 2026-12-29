@@ -83,6 +83,10 @@ again). If the merge gave the task to someone else, atm refuses your commands on
 exit code 4): leave it to them and tell the user. After Step 7b, commit `tasks.json` once more and push it with the
 work. `atm docs shared` has the detail.
 
+**On a project on sidedb** (its `.agentic-task-manager/config` says `store = sidedb`): there is no `tasks.json` to
+commit or merge, and no command syncs on its own: `atm sync` does. Run it before taking the task and once it is
+started, instead of the pull and push above, and again after Step 7b. `atm docs claims` has the detail.
+
 If the task has notes (`"notes"`), read them first: a `rejection` says what a reviewer wants changed, a `handoff` what
 the previous agent left unfinished, a `failure` why an earlier attempt failed. A task with `code_reviews` has had
 reviews (`atm review comments <CR> --open` lists what is still open in one).
@@ -170,8 +174,8 @@ While you work:
   questions.
 - **You have to stop before it's finished**: `atm task state $TASK_ID todo --note '<what is done, what is left>'`. The note is a
   `handoff` for whoever takes the task next.
-- **Something worth remembering** that isn't the outcome: `atm task note $TASK_ID '<text>'` (notes are at most 500
-  characters; put longer text in a file in the repository).
+- **Something worth remembering** that isn't the outcome: `atm task note $TASK_ID '<text>'` (notes are at most
+  20,000 characters; put longer text in a file in the repository).
 
 Notes, questions, answers and reasons (`--note`, `--question`, `--answer`, `--reason`, `atm task note`) show on the
 dashboard as Markdown, short, without headings: `atm docs tasks` says how task text renders and links files.

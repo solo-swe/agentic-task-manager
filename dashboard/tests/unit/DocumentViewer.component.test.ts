@@ -1,15 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import DocumentViewer from '../../src/lib/documents/DocumentViewer.svelte';
-import type { DocumentRef, DocumentResult, ProjectDocument } from '../../src/lib/documents';
+import type { ProjectDocument } from '$generated/api';
+import type { DocumentRef, DocumentResult } from '../../src/lib/documents';
 import type { DocumentSource } from '../../src/lib/documents/source';
 
-// The document viewer as a component of its own (docs/code-review-design.md §3.1, ATM-571): it reads its files from
-// the source it is given (here a review's round, made up), knows no dashboard state, and says what Back, Close and a
-// document link do through its handlers
 const loadCompmd = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
-// Printing is its own module's (documents/print.ts): recorded, with whether the page is the app's
 const printing = vi.hoisted(() => ({ inApp: false, printDocument: vi.fn(async () => {}) }));
 vi.mock('../../src/lib/documents/print', () => ({ printDocument: printing.printDocument }));
 vi.mock('../../src/lib/api/http', async (actual) => ({
@@ -34,7 +31,6 @@ const file = (path: string, text: string): ProjectDocument => ({
   submodule: null,
 });
 
-/** A round's files at its revision: whatever was asked for, and how often */
 function roundSource(files: Record<string, string>): DocumentSource & { asked: string[] } {
   const asked: string[] = [];
   return {
@@ -62,7 +58,7 @@ afterEach(() => {
 describe('DocumentViewer, with a source of its own', () => {
   it('shows the file its source gives, and links where the source says', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    loadCompmd.mockRejectedValue(new Error('no CompMD in this test')); // the text then shows as written
+    loadCompmd.mockRejectedValue(new Error('no CompMD in this test'));
     const source = roundSource({ 'docs/plan.md': '# The plan\n\nShip it.' });
     const on = handlers();
     render(DocumentViewer, {
@@ -84,7 +80,6 @@ describe('DocumentViewer, with a source of its own', () => {
     expect(on.onclose).toHaveBeenCalledOnce();
   });
 
-  // ATM-909: Print / Save as PDF prints this viewer, through the browser's dialog or, in the app, its own command
   it('Print / Save as PDF prints this viewer: the browser’s dialog, or the app’s print command', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     loadCompmd.mockRejectedValue(new Error('no CompMD in this test'));
@@ -121,27 +116,37 @@ describe('DocumentViewer, with a source of its own', () => {
     expect(document.querySelector('#doc-print')).toBeNull();
   });
 
-  // Hakan, CR-228: in the app every reload answers the document whole (the viewer keeps the one shown when it is the
-  // same, so the page isn't drawn again; jsdom draws no layout, so that part is the app's to see)
   it('a reload answering the same document keeps it shown; a changed one is shown', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     loadCompmd.mockRejectedValue(new Error('no CompMD in this test'));
     const files = { 'docs/plan.md': '# The plan\n\nShip it.' };
     const source = roundSource(files);
-    const props = { source, ref: { path: 'docs/plan.md' }, refresh: { every: null, reloadedAt: 1 }, ...handlers() };
+    const later = Date.now() + 60_000;
+    const props = { source, ref: { path: 'docs/plan.md' }, refresh: { every: null, reloadedAt: 0 }, ...handlers() };
     const { rerender } = render(DocumentViewer, props);
     const shown = await screen.findByText(/Ship it\./);
-    await rerender({ ...props, refresh: { every: null, reloadedAt: 2 } });
+    await rerender({ ...props, refresh: { every: null, reloadedAt: later } });
     await vi.waitFor(() => expect(source.asked).toHaveLength(2));
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.getByText(/Ship it\./)).toBe(shown);
     files['docs/plan.md'] = '# The plan\n\nShip it today.';
-    await rerender({ ...props, refresh: { every: null, reloadedAt: 3 } });
+    await rerender({ ...props, refresh: { every: null, reloadedAt: later + 60_000 } });
     expect(await screen.findByText(/Ship it today\./)).toBeInTheDocument();
   });
 
-  // ATM-864: − / the level / +, and ⌘+ / ⌘− / ⌘0 while the document has focus; kept for the window and for a page
-  // apart. The page drawn at the level is the e2e spec's (jsdom lays nothing out)
+  it('a reload started before the document was asked for asks nothing again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    loadCompmd.mockRejectedValue(new Error('no CompMD in this test'));
+    const source = roundSource({ 'docs/plan.md': '# The plan\n\nShip it.' });
+    const started = Date.now() - 1;
+    const props = { source, ref: { path: 'docs/plan.md' }, refresh: { every: null, reloadedAt: 0 }, ...handlers() };
+    const { rerender } = render(DocumentViewer, props);
+    await screen.findByText(/Ship it\./);
+    await rerender({ ...props, refresh: { every: null, reloadedAt: started } });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(source.asked).toHaveLength(1);
+  });
+
   it('zooms by its buttons and keys within 50% to 200%, the level kept per viewer', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     loadCompmd.mockRejectedValue(new Error('no CompMD in this test'));
@@ -166,7 +171,6 @@ describe('DocumentViewer, with a source of its own', () => {
     for (let i = 0; i < 12; i++) await fireEvent.keyDown(document.body, { key: '+', metaKey: true });
     expect(level()).toBe('200%');
     expect(document.querySelector('#doc-zoom-in')).toBeDisabled();
-    // Typing in a field elsewhere keeps the browser's own keys
     const field = document.body.appendChild(document.createElement('input'));
     field.focus();
     await fireEvent.keyDown(field, { key: '0', metaKey: true });
@@ -178,7 +182,6 @@ describe('DocumentViewer, with a source of its own', () => {
     expect(level()).toBe('50%');
     expect(document.querySelector('#doc-zoom-out')).toBeDisabled();
     unmount();
-    // Opened again: the window's level; a page's is its own
     const again = render(DocumentViewer, props);
     await screen.findByText(/Ship it\./);
     expect(level()).toBe('50%');
@@ -188,8 +191,6 @@ describe('DocumentViewer, with a source of its own', () => {
     expect(level()).toBe('100%');
   });
 
-  // ATM-864: Fit width and Fit page follow the viewer until a level is chosen; pressed again, a fit lets go and the
-  // level stays; kept per viewer
   it('fits the width or the page until a level is chosen, the fit kept per viewer', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     loadCompmd.mockRejectedValue(new Error('no CompMD in this test'));
@@ -207,11 +208,9 @@ describe('DocumentViewer, with a source of its own', () => {
     expect([width().getAttribute('aria-pressed'), whole().getAttribute('aria-pressed')]).toEqual(['false', 'false']);
     await fireEvent.click(width());
     expect(width()).toHaveAttribute('aria-pressed', 'true');
-    // The other fit takes over; a level chosen lets go of either
     await fireEvent.click(whole());
     expect([width().getAttribute('aria-pressed'), whole().getAttribute('aria-pressed')]).toEqual(['false', 'true']);
     unmount();
-    // Opened again: the window's fit; a page's is its own
     const again = render(DocumentViewer, props);
     await screen.findByText(/Ship it\./);
     expect(whole()).toHaveAttribute('aria-pressed', 'true');

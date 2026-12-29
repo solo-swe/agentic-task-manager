@@ -1,14 +1,9 @@
-//! ADR-018 §4.6: two versions of a branch compared as `git range-diff` pairs them, and the fake repository pairing the
-//! same of the same history: a commit rebased as it was, one amended, one reworded, one dropped, one added, a range
-//! compared with itself, an empty range.
-
 use std::collections::HashMap;
 
 use super::*;
 use crate::fake::FakeRepository;
 use crate::{CommitPairing, CommitRange};
 
-/// A commit of the history: its name, its message, and each file it writes.
 struct FixtureCommit {
     name: &'static str,
     message: &'static str,
@@ -21,7 +16,6 @@ const BASE: FixtureCommit = FixtureCommit {
     files: &[("a.md", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"), ("b.md", "b\n")],
 };
 
-/// The old version, on `base`
 const OLD: &[FixtureCommit] = &[
     FixtureCommit {
         name: "o1",
@@ -45,8 +39,6 @@ const OLD: &[FixtureCommit] = &[
     },
 ];
 
-/// The new version, rebased onto `n0`, which changed a.md far from o1's hunk: o1 as it was, o2 amended, o3 dropped, a
-/// new d, o4 reworded
 const NEW: &[FixtureCommit] = &[
     FixtureCommit {
         name: "n0",
@@ -75,7 +67,6 @@ const NEW: &[FixtureCommit] = &[
     },
 ];
 
-/// Each commit in git at `vcs` and in `fake`, on what `HEAD` is: git's IDs by name.
 fn build(
     vcs: &GitVcs,
     fake: &mut FakeRepository,
@@ -100,7 +91,6 @@ fn build(
     }
 }
 
-/// Each pairing with its commits named, as both can be compared
 fn named(pairs: &[CommitPairing], name_of: &dyn Fn(&ObjectId) -> String) -> Vec<String> {
     pairs
         .iter()
@@ -139,14 +129,10 @@ fn two_versions_of_a_branch_are_paired_by_git_and_the_fake_alike() {
             .to_owned()
     };
     let cases = [
-        // the rebase: kept, amended, dropped, added, reworded
         (("base", "o4"), ("n0", "n4")),
-        // a range with itself
         (("base", "o2"), ("base", "o2")),
-        // nothing old, or nothing new
         (("o2", "o2"), ("base", "o1")),
         (("base", "o1"), ("n1", "n1")),
-        // the old range's start only
         (("base", "o1"), ("n0", "n2")),
     ];
     for ((old_base, old_head), (new_base, new_head)) in cases {
@@ -174,7 +160,6 @@ fn two_versions_of_a_branch_are_paired_by_git_and_the_fake_alike() {
             "{old_base}..{old_head} against {new_base}..{new_head}"
         );
     }
-    // What both said of the rebase
     let rebase = vcs
         .compare_ranges(
             &CommitRange {

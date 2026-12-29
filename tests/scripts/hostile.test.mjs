@@ -47,6 +47,35 @@ describe('hostile task files', () => {
     }
   });
 
+  test('a malformed task refuses the commands that name it or read every task, and every write to the file', () => {
+    const root = makeProject({
+      files: { [TASKS]: { tasks: [task('T-1', { dependencies: 'T-2' }), task('T-2'), task('T-3')] } },
+    });
+    try {
+      for (const args of [
+        ['task', 'details', 'T-2'],
+        ['task', 'deps', 'T-2'],
+      ]) {
+        const r = runAtm(args, root, env(root));
+        assert.equal(r.code, 0, `${args.join(' ')}: ${r.stderr}`);
+      }
+      for (const args of [
+        ['task', 'details', 'T-1'],
+        ['task', 'details', 'T-3', 'T-1'],
+        ['task', 'state', 'T-1', 'in_progress'],
+        ['project', 'status'],
+        ['task', 'note', 'T-2', 'a note'],
+        ['task', 'state', 'T-2', 'in_progress'],
+      ]) {
+        const r = runAtm(args, root, env(root));
+        assert.equal(r.code, 1, `${args.join(' ')}: ${r.stdout}`);
+        assert.match(r.stderr, /T-1.*run atm doctor/, args.join(' '));
+      }
+    } finally {
+      removeDir(root);
+    }
+  });
+
   test('a 3000-task dependency chain: checked without hitting the recursion limit; a cycle through it is named', () => {
     const chain = Array.from({ length: 3000 }, (_, i) => task(`T-${i + 1}`, i ? { dependencies: [`T-${i}`] } : {}));
     const root = makeProject({ files: { [TASKS]: { tasks: chain } } });

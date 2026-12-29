@@ -42,7 +42,6 @@ describe('Footer', () => {
     dashboard.workspaceNotice = 'box: the link to the remote was lost';
     const { container } = render(Footer);
     expect(screen.getByRole('alert')).toHaveTextContent('box: the link to the remote was lost');
-    // Its parts can be cut short on one line: each has the class that does it
     expect(container.querySelector('#workspace-notice')).toHaveClass('footer-cut');
     expect(container.querySelector('.footer-copyright')).toHaveClass('footer-cut');
     dashboard.workspaceNotice = null;

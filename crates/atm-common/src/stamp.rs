@@ -1,7 +1,3 @@
-//! What changes when stored data does, cheap to read without reading the data: for the REST API's `ETag`s, the
-//! caches of what is worked out from a project (its summary, another project's tasks), and whether a page's data
-//! changed. Compared for equality, and served only as part of an `ETag`'s input.
-
 use std::path::Path;
 
 use serde::{Serialize, Serializer};
@@ -47,27 +43,12 @@ impl Serialize for FileStamp {
     }
 }
 
-/// A folder's stamp by its files: how many there are and the latest modification time among them, in nanoseconds
-/// since 1970. It changes when one is added, removed or written (a review folder's, ATM-606).
-///
-/// Served as `[files, "nanoseconds"]`, as a [`FileStamp`] is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct FolderStamp {
-    pub files: u64,
-    pub latest: u128,
-}
-
-impl Serialize for FolderStamp {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        (self.files, self.latest.to_string()).serialize(serializer)
-    }
-}
-
 /// What stored data is at, whatever keeps it (ADR-013 §1): it changes when the data does, and says nothing else. A
 /// file's is made from its [`FileStamp`]; a store in memory or a database counts its writes.
 ///
 /// Served as its text.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, specta::Type)]
+#[specta(transparent)]
 pub struct Revision(String);
 
 impl Revision {
@@ -75,6 +56,13 @@ impl Revision {
     #[must_use]
     pub fn of_file(stamp: FileStamp) -> Self {
         Self(format!("{}-{}", stamp.size, stamp.modified))
+    }
+
+    /// A folder's revision by its files: how many there are and the latest modification time among them, in
+    /// nanoseconds since 1970. It changes when one is added, removed or written (a review folder's, ATM-606).
+    #[must_use]
+    pub fn of_folder(files: u64, latest: u128) -> Self {
+        Self(format!("{files}-{latest}"))
     }
 
     /// The revision of what `text` is: it changes whenever the text does, even two writes of the same size within one
@@ -95,6 +83,27 @@ impl Revision {
     #[must_use]
     pub fn counted(writes: u64) -> Self {
         Self(writes.to_string())
+    }
+}
+
+/// Where a store's data stands, as only the store that gave it reads it: what changed since is asked for after it.
+///
+/// Served as its text.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, serde::Deserialize, specta::Type)]
+#[serde(transparent)]
+#[specta(transparent)]
+pub struct ChangeCursor(String);
+
+impl ChangeCursor {
+    /// The cursor `text` writes, as its store wrote it or a client gave it back.
+    #[must_use]
+    pub fn of_text(text: impl Into<String>) -> Self {
+        Self(text.into())
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 

@@ -1,15 +1,9 @@
-//! Tauri's updater, as a release build has it (a debug build has none): built on the endpoint and the key of
-//! `updates.rs`, and asked for the latest published release. What its answer means is `updates.rs`'s
-//! (`status_of`), unit-tested.
-
 use tauri::{AppHandle, Runtime, Url};
 use tauri_plugin_updater::{Updater, UpdaterExt};
 
 use super::{ENDPOINT, PUBKEY, ReleaseStatus, UpdateInfo, status_of};
 use crate::commands::AppError;
 
-/// The updater, when this build has one: a release build with the public key. A debug build never offers to replace
-/// itself with a release.
 pub(super) fn updater<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Updater>, AppError> {
     if cfg!(debug_assertions) {
         return Ok(None);

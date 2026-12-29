@@ -1,11 +1,9 @@
-// The task manager's side of the review tool (ATM-574): the reviews' reads through the client layer (the REST API, or
-// the app's commands), a round's sides as the document viewer's sources, and the files' *viewed* ticks, kept in this
-// browser by review, round and file content (docs/code-review-design.md §3.11).
 import {
   type Fetch,
   annotationsUrl,
   browserFetch,
   request,
+  reviewFilesUrl,
   reviewUrl,
   reviewsUrl,
   unsavedLiveUrl,
@@ -15,7 +13,8 @@ import { loadDocument } from './documents';
 import type { DocumentSource } from './documents/source';
 import { readStored, writeStored } from './prefs';
 import { viewedKey } from './reviews/page';
-import type { LineAnnotations, ListQuery, ReviewList, ReviewPageData, ViewFile } from './reviews/types';
+import type { LineAnnotations, ReviewFiles, ReviewList, ReviewPage, ViewFile } from '$generated/api';
+import type { ListQuery } from './reviews/types';
 
 async function getJson<T>(url: string, fetchFn: Fetch): Promise<T> {
   const answer = await request<T>(url, { cache: 'no-store' }, fetchFn);
@@ -33,9 +32,24 @@ export function loadReviews(project: string, query: ListQuery, fetchFn: Fetch = 
  * §3.5: a change shows within a second or two) */
 export const LIVE_MS = 2000;
 
-/** The tagged page last read (a live review's page of its working copy now, ATM-607), by its address: asked for again
- * with its tag, a 304 is this page, with no diff made on the server. One is kept: the page being followed */
-let tagged: { url: string; tag: string; page: ReviewPageData } | null = null;
+let tagged: { url: string; tag: string; page: ReviewPage } | null = null;
+
+let early: { url: string; answer: Promise<ReviewPage> } | null = null;
+
+/** Ask for a review's page now, from the page's address, before the project list answers: the first
+ * `loadReview` of the same view takes this answer rather than asking again */
+export function askReviewEarly(
+  project: string,
+  review: string,
+  round: number | null,
+  against: number | null,
+  fetchFn: Fetch = browserFetch,
+) {
+  const url = reviewUrl(project, review, round, against);
+  const answer = loadPage(url, fetchFn);
+  answer.catch(() => {});
+  early = { url, answer };
+}
 
 /** A review's page for one view */
 export async function loadReview(
@@ -44,8 +58,11 @@ export async function loadReview(
   round: number | null,
   against: number | null,
   fetchFn: Fetch = browserFetch,
-): Promise<ReviewPageData> {
-  return loadPage(reviewUrl(project, review, round, against), fetchFn);
+): Promise<ReviewPage> {
+  const url = reviewUrl(project, review, round, against);
+  const asked = early?.url === url ? early : null;
+  early = null;
+  return asked ? asked.answer : loadPage(url, fetchFn);
 }
 
 /** An unsaved live view's page (ATM-628): the working copy against `base` (else `HEAD`), nothing stored; tagged as a
@@ -54,13 +71,54 @@ export function loadUnsavedLive(
   project: string,
   base: string | null,
   fetchFn: Fetch = browserFetch,
-): Promise<ReviewPageData> {
+): Promise<ReviewPage> {
   return loadPage(unsavedLiveUrl(project, base), fetchFn);
 }
 
-async function loadPage(url: string, fetchFn: Fetch): Promise<ReviewPageData> {
+/** How many paths one ask for a review's files names, the server's limit (atm-lib's `MAX_ASKED_FILES`) */
+export const ASKED_FILES_CAP = 200;
+
+/** The patches of `files` of a review's view (round, against), which its page's first answer left out: asked a few at
+ * a time, each renamed file by its path and its old one, so git still sees the rename */
+export async function loadReviewFiles(
+  project: string,
+  review: string,
+  round: number | null,
+  against: number | null,
+  files: readonly ViewFile[],
+  fetchFn: Fetch = browserFetch,
+): Promise<ViewFile[]> {
+  const asks: string[][] = [[]];
+  for (const file of files) {
+    const paths = file.old_path !== file.path ? [file.path, file.old_path] : [file.path];
+    if (asks[asks.length - 1].length + paths.length > ASKED_FILES_CAP) asks.push([]);
+    asks[asks.length - 1].push(...paths);
+  }
+  const answers = await Promise.all(
+    asks
+      .filter((paths) => paths.length)
+      .map((paths) => getJson<ReviewFiles>(reviewFilesUrl(project, review, round, against, paths), fetchFn)),
+  );
+  return answers.flatMap((a) => a.files);
+}
+
+/** `page` with the patches of `loaded` in its files: each in place of the file of its path and change, so a patch
+ * asked for before the round changed is never shown for it */
+export function withPatches(page: ReviewPage, loaded: readonly ViewFile[]): ReviewPage {
+  const byPath = new Map(loaded.map((f) => [f.path, f]));
+  let changed = false;
+  const files = page.view.files.map((f) => {
+    const found = byPath.get(f.path);
+    if (f.patch !== null || !found || found.change !== f.change || found.patch === null) return f;
+    changed = true;
+    return { ...f, patch: found.patch, review_lines: found.review_lines ?? f.review_lines };
+  });
+  return changed ? { ...page, view: { ...page.view, files } } : page;
+}
+
+async function loadPage(url: string, fetchFn: Fetch): Promise<ReviewPage> {
   const kept = tagged?.url === url ? tagged : null;
-  const answer = await request<ReviewPageData>(url, { cache: 'no-store', since: kept?.tag }, fetchFn);
+  const answer = await request<ReviewPage>(url, { cache: 'no-store', since: kept?.tag }, fetchFn);
   if (!answer.ok) throw new Error(answer.message);
   if (answer.unchanged) {
     if (kept) return kept.page;
@@ -71,8 +129,6 @@ async function loadPage(url: string, fetchFn: Fetch): Promise<ReviewPageData> {
   return answer.body;
 }
 
-/** The sides made, by client and `project@revision`: the same source each time, so a page asked for again (its
- * refresh) shows what it has rather than loading it again */
 const sources = new WeakMap<Fetch, Map<string, DocumentSource>>();
 /** At most this many sides are kept per client; the oldest go first */
 export const SOURCES_CAP = 64;
@@ -84,7 +140,6 @@ export const LOADS_AT_ONCE = 4;
 const queued: (() => void)[] = [];
 let loading = 0;
 
-/** `load` when fewer than LOADS_AT_ONCE are being asked for; else after them, the latest asked first */
 function inTurn<T>(load: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const go = () => {
@@ -136,7 +191,6 @@ export function revisionDocuments(
       }
       return loading;
     },
-    // A rendered side's images as the revision has them (ATM-898)
     imageUrl: (path) => v1FileUrl(project, path, at(path)),
     repositoryLink: () => null,
   };
@@ -145,8 +199,6 @@ export function revisionDocuments(
   return source;
 }
 
-/** What is behind lines, read (ATM-1133), by their address: a commit's never changes; the working copy's is asked
- * again once this old */
 const annotated = new Map<string, { at: number; answer: Promise<LineAnnotations | null> }>();
 /** At most this many lines' answers are kept; the oldest go first */
 export const ANNOTATIONS_CAP = 500;
@@ -170,7 +222,6 @@ export function loadLineAnnotations(
   annotated.delete(url);
   annotated.set(url, { at: now(), answer });
   if (annotated.size > ANNOTATIONS_CAP) annotated.delete(annotated.keys().next().value!);
-  // A failed read is asked again next time
   void answer.then((a) => a === null && annotated.get(url)?.answer === answer && annotated.delete(url));
   return answer;
 }

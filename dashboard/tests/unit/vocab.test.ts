@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ProjectVocabulary } from '$generated/types';
+import type { VocabularyView } from '$generated/api';
 import {
   DEFAULT_PRIORITIES,
   DEFAULT_STATUSES,
@@ -8,7 +8,6 @@ import {
   fromServed,
   humanize,
   kindOf,
-  phaseLabel,
   priorityLabel,
   priorityOf,
   priorityRank,
@@ -18,8 +17,7 @@ import {
   typeLabel,
 } from '../../src/lib/vocab';
 
-// A project's vocabulary as atm serves it (the tasks response's `vocabulary`, ATM-718): atm-lib resolves meta
-const custom: ProjectVocabulary = {
+const custom: VocabularyView = {
   statuses: [
     { id: 'backlog', label: 'Backlog', kind: 'todo' },
     { id: 'doing', label: 'Doing', kind: 'active' },
@@ -47,7 +45,6 @@ const custom: ProjectVocabulary = {
     trailers: { require: ['Signed-off-by: x'] },
   },
   review: 'blocker',
-  phases: [{ id: 1, name: 'Foundations' }],
 };
 
 describe('fromServed', () => {
@@ -80,7 +77,6 @@ describe('fromServed', () => {
     expect(v.types).toEqual(custom.types);
     expect(v.priorities.map((p) => p.id)).toEqual(['must', 'should', 'could']);
     expect(v.defaultPriority).toBe('should');
-    expect([...v.phaseNames]).toEqual([[1, 'Foundations']]);
     expect(v.labels).toEqual([{ id: 'ux', label: 'UX' }]);
     expect(v.components).toEqual(custom.components);
   });
@@ -113,18 +109,17 @@ describe('lookups', () => {
 
   it('finds kinds, falling back to the default statuses, else none', () => {
     expect(kindOf(v, 'awaiting_user')).toBe('review');
-    expect(kindOf(v, 'in_progress')).toBe('active'); // a default status the project didn't list
+    expect(kindOf(v, 'in_progress')).toBe('active');
     expect(kindOf(v, 'weird')).toBeUndefined();
   });
 
-  it('labels statuses, types and phases', () => {
+  it('labels statuses and types', () => {
     expect(statusLabel(v, 'shipped')).toBe('Shipped');
     expect(statusLabel(v, 'in_review')).toBe('In Review');
     expect(statusLabel(v, 'on_hold')).toBe('On hold');
     expect(typeLabel(v, 'chore')).toBe('Chore');
     expect(typeLabel(v, 'bug')).toBe('Bug');
-    expect(phaseLabel(v, 1)).toBe('Phase 1 · Foundations');
-    expect(phaseLabel(v, 2)).toBe('Phase 2');
+    expect(typeLabel(v, undefined)).toBe('');
     expect(humanize('in_progress')).toBe('In progress');
   });
 
@@ -132,7 +127,6 @@ describe('lookups', () => {
     expect(priorityOf(v, { priority: 'must' })).toBe('must');
     expect(priorityOf(v, {})).toBe('should');
     expect(priorityOf(v, { priority: 'P0' })).toBe('should');
-    // atm's answer, when it gave one, is the task's (ATM-680): the local rule is only for a task it hasn't served
     expect(priorityOf(v, { priority: 'P0', derived: { priority: 'could' } })).toBe('could');
     expect(priorityOf(v, { priority: 'must', derived: { priority: '' } })).toBe('must');
     expect([priorityRank(v, 'must'), priorityRank(v, 'could'), priorityRank(v, 'nope')]).toEqual([0, 2, 1]);

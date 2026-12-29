@@ -11,8 +11,6 @@ import {
   type Customization,
 } from '../../src/lib/customization';
 
-// Settings ▸ Features (settings/FeaturesSection.svelte, ATM-964, docs/settings-page-design.md §3.4). What atm keeps is
-// faked (lib/api/customization)
 const api = vi.hoisted(() => ({
   saved: [] as unknown[],
   answer: null as null | { ok: false; conflict: boolean; message: string },
@@ -49,7 +47,6 @@ describe('FeaturesSection', () => {
     expect(groups).toEqual(['Tasks', 'Code reviews', 'Inbox', 'Timeline', 'Analysis', 'Projects', 'Tabs']);
     const boxes = [...container.querySelectorAll<HTMLInputElement>('input[role=switch]')];
     expect(boxes.every((b) => !b.checked)).toBe(true);
-    // Tasks has no group switch: what it has always on is its own; Code reviews has Review's (ATM-1119)
     expect(container.querySelector('#features-tasks .feature-group-head input')).toBeNull();
     expect(box(container, 'reviews')).toHaveAccessibleName('Code reviews');
     expect(container.querySelector('#features-always')).not.toHaveTextContent('Review');
@@ -68,7 +65,6 @@ describe('FeaturesSection', () => {
     expect(switchOn(api.saved.at(-1) as Customization, 'frozen_tabs')).toBe(true);
   });
 
-  // ATM-1119: the review mode new projects start with, under Review's switch
   describe('the review mode for new projects', () => {
     const radio = (container: HTMLElement, mode: string) =>
       container.querySelector<HTMLInputElement>(`#new-project-review-${mode}`)!;

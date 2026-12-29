@@ -1,6 +1,4 @@
 <script lang="ts">
-  // The overview's Agents tab (T-333): every shown project's agents on one timeline, like a project's Agents tab; a
-  // lane names the projects its agent worked in, a bar opens its task in its project
   import type { ProjectEntry } from '../load';
   import { combinedTimeline } from '../overview-data';
   import { dashboard } from '../state.svelte';
@@ -8,7 +6,6 @@
 
   let { projects }: { projects: readonly ProjectEntry[] } = $props();
 
-  // The projects the page shows ("Active only" applies here too)
   const shownIds = $derived(new Set(projects.map((p) => p.id)));
   const sources = $derived(dashboard.projectSources.filter((s) => shownIds.has(s.project.id)));
   const timeline = $derived(combinedTimeline(sources, dashboard.loadedAt));

@@ -1,6 +1,3 @@
-//! A window maximized or restored as the system has it now: the mock app's windows keep no maximized state, so only
-//! the real app's windows are ever restored here.
-
 use tauri::{Runtime, WebviewWindow};
 
 use crate::commands::AppError;

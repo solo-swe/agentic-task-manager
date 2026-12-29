@@ -1,7 +1,3 @@
-//! What only the JSON-in-git store has (ADR-003 §4, atm-lib's `project.store_maintenance()`): its file locations,
-//! bringing an old task folder up to date, the merge driver's setup, the merge of its task files and inbox, and a lock
-//! test hook. A store without such things has no `StoreMaintenance`; atm-lib reaches these through it, naming no file.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -9,9 +5,8 @@ use atm_common::{Clock, PathText, Processes, Result};
 use serde::Serialize;
 
 use super::hooks::RewriteHook;
-use super::paths::{DASHBOARD_FILE, Paths, find_paths, legacy_files};
+use super::paths::{DASHBOARD_FILE, Paths, legacy_files, paths_at};
 use super::setup::MergeDriverSetup;
-use crate::WorkspaceStore;
 use crate::git::Git;
 use crate::readme::{self, ReadmeState};
 
@@ -143,17 +138,17 @@ pub struct RenumberedTask {
 }
 
 impl StoreMaintenance {
-    /// The store's operations for the project at or above `folder`: on `clock`, among `processes` (what migrate's
-    /// cleanup asks and stops an old dashboard's server through), asking `git`.
+    /// The store's operations for the project at `root`: on `clock`, among `processes` (what migrate's cleanup asks and
+    /// stops an old dashboard's server through), asking `git`.
     #[must_use]
     pub fn new(
-        folder: &Path,
+        root: &Path,
         clock: Arc<dyn Clock>,
         processes: Arc<dyn Processes>,
         git: Git,
     ) -> Self {
         Self {
-            root: folder.to_path_buf(),
+            root: root.to_path_buf(),
             clock,
             processes,
             git,
@@ -161,7 +156,7 @@ impl StoreMaintenance {
     }
 
     fn paths(&self) -> Result<Paths> {
-        find_paths(&self.root, &self.git)
+        paths_at(&self.root, &self.git)
     }
 
     /// `atm project config`: where the task files are.
@@ -247,21 +242,15 @@ impl StoreMaintenance {
         super::setup::ensure_review_merge(&self.paths()?)
     }
 
-    /// `atm db migrate` (and `atm service`, before it shows a project): bring the task folder up to date. With the
-    /// workspaces `joining`, the project joins its default workspace too (every skill runs migrate first). Task IDs
+    /// `atm db migrate` (and `atm service`, before it shows a project): bring the task folder up to date. Task IDs
     /// are left as they are: giving them keys is `atm project key set` ([`StoreMaintenance::migrate_to_keys`]).
     ///
     /// # Errors
     /// The task folder's checks, a file that can't be moved, read or written.
-    pub fn migrate(&self, joining: Option<&dyn WorkspaceStore>) -> Result<Migration> {
+    pub fn migrate(&self) -> Result<Migration> {
         let paths = self.paths()?;
         let result = super::migrate::migrate(&paths, self.clock.now(), &*self.processes)?;
         let tasks_exists = paths.tasks.is_file();
-        if let Some(store) = joining
-            && tasks_exists
-        {
-            crate::registry::register(store, &paths.folder(), true)?;
-        }
         let lines = super::migrate::describe_migration(&result, &paths);
         Ok(Migration {
             result,
@@ -323,46 +312,72 @@ impl StoreMaintenance {
     }
 }
 
-/// The merge driver on one of the store's files (`name`, the file's name, none from a driver registered before the
-/// inbox): the inbox or its archive item by item (ATM-759), else a task file task by task, a number clash moving the
-/// task not among `on_base`'s UUIDs (ADR-009, asked only for a task file). The result is written over `ours`;
+/// The merge driver on one of the store's task files, a collection's or its archive (the inbox's too, ADR-019): task
+/// by task, a number clash moving the task not among `on_base`'s UUIDs (ADR-009). The result is written over `ours`;
 /// returns the conflicts (this branch's version was kept for each).
 ///
 /// # Errors
-/// A version that isn't task data or an inbox, or a result that can't be written.
+/// A version that isn't task data, or a result that can't be written.
 pub fn merge_store_file(
     base: &Path,
     ours: &Path,
     theirs: &Path,
-    name: Option<&str>,
     on_base: impl FnOnce() -> Vec<String>,
 ) -> Result<Vec<String>> {
-    if matches!(
-        name,
-        Some(atm_common::inbox::INBOX_FILE | atm_common::inbox::INBOX_ARCHIVE_FILE)
-    ) {
-        let read = |p: &Path| -> Result<serde_json::Value> {
-            let text = std::fs::read_to_string(p).unwrap_or_default();
-            if text.trim().is_empty() {
-                return Ok(serde_json::json!(atm_common::inbox::Inbox::empty()));
-            }
-            serde_json::from_str(&text)
-                .map_err(|e| atm_common::Error::failed(format!("{}: {e}", p.shown())))
-        };
-        // A number given on both branches is renumbered, not a conflict: the item says so (`renumbered_from`)
-        let (merged, _renumbered) =
-            super::inbox_merge::merge_inbox(&read(base)?, &read(ours)?, &read(theirs)?);
-        atm_common::home::write_text_atomic(
-            ours,
-            &(atm_common::json_text::to_json(&merged) + "\n"),
-        )
-        .map_err(|e| atm_common::Error::failed(format!("{}: {e}", ours.shown())))?;
-        return Ok(Vec::new());
-    }
     let on_base = on_base();
     super::merge::merge_files_with(base, ours, theirs, &|id| {
         on_base.iter().any(|known| known == id)
     })
+}
+
+fn collection_files(path: Option<&str>) -> [&'static str; 2] {
+    use atm_common::inbox::{INBOX_ARCHIVE_FILE, INBOX_FILE};
+    let name = path.map(|p| p.rsplit('/').next().unwrap_or(p));
+    if matches!(name, Some(n) if n == INBOX_FILE || n == INBOX_ARCHIVE_FILE) {
+        [INBOX_FILE, INBOX_ARCHIVE_FILE]
+    } else {
+        [atm_common::TASKS_FILE, atm_common::ARCHIVE_FILE]
+    }
+}
+
+/// The task UUIDs on the project's base branch, for git's merge of the store file `path` (ADR-009: a clash moves the
+/// task that isn't there): the branch `ours` names (`meta.workflow.base`), else `default_base`, and the merged
+/// collection's task file and archive as `on_remote(branch, path in the project)` reads them there; none of a file it
+/// can't read.
+pub fn tasks_on_base_branch(
+    ours: &Path,
+    path: Option<&str>,
+    default_base: impl FnOnce() -> atm_common::BranchName,
+    on_remote: impl Fn(&atm_common::BranchName, &str) -> Option<String>,
+) -> Vec<String> {
+    let document = std::fs::read_to_string(ours)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    let branch = document
+        .as_ref()
+        .and_then(|d| d.pointer("/meta/workflow/base"))
+        .and_then(serde_json::Value::as_str)
+        .and_then(|base| atm_common::BranchName::parse(base).ok())
+        .unwrap_or_else(default_base);
+    collection_files(path)
+        .iter()
+        .flat_map(|file| {
+            let relative = format!("{}/{file}", atm_common::TASK_DIR);
+            ids_in(on_remote(&branch, &relative).as_deref())
+        })
+        .collect()
+}
+
+fn ids_in(text: Option<&str>) -> Vec<String> {
+    let document = text.and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok());
+    document
+        .as_ref()
+        .and_then(|d| d["tasks"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t.get("id").and_then(serde_json::Value::as_str))
+        .map(String::from)
+        .collect()
 }
 
 #[cfg(test)]

@@ -1,7 +1,3 @@
-//! The window's page frozen (I26, ATM-1016, `docs/windows-mermaid-freeze-prototype.md`): `Object.prototype` frozen
-//! before the page's first script, in the top frame only. Tauri's `freezePrototype` is off: on Windows wry runs it in
-//! every frame, `CompMD`'s too, where the override mistake in a library Mermaid bundles stops a diagram drawing.
-
 use tauri::Runtime;
 use tauri::plugin::TauriPlugin;
 

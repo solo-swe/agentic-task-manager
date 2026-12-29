@@ -1,5 +1,3 @@
-//! Live reviews: no approval (ATM-1123), and what a change in the working copy a live review shows is.
-
 use std::sync::Arc;
 
 use atm_vcs::{MockVersionControl, Vcs};
@@ -9,7 +7,6 @@ use super::subscribe_working_copy;
 use crate::project::Project;
 use crate::reviews::{ReviewRef, Status, Verdict, create_live, submit};
 
-/// T-1, the agent's in progress; CR-1, Hakan's live review of the working copy
 fn live() -> Project {
     let mut p = project(&tasks(&[in_progress("T-1")]), HAKAN);
     create_live(&mut p, new_live(HAKAN)).unwrap();
@@ -20,8 +17,6 @@ fn cr1() -> ReviewRef {
     ReviewRef("CR-1".into())
 }
 
-/// ATM-1123: a live review is commented on and closed, never approved; the refusal writes nothing, and the task in
-/// progress in its working copy stays so
 #[test]
 fn a_live_review_is_never_approved_and_its_refusal_writes_nothing() {
     let mut p = live();
@@ -35,7 +30,6 @@ fn a_live_review_is_never_approved_and_its_refusal_writes_nothing() {
     assert_eq!(task(&p, "T-1")["status"].as_str(), Some("in_progress"));
 }
 
-/// What a change in the working copy's folder a review could show: a path under it, not in `.git/` or atm's folder
 #[test]
 fn a_change_a_review_could_show_is_under_the_copy_outside_git_and_atms_folder() {
     use std::path::{Path, PathBuf};
@@ -55,7 +49,6 @@ fn a_change_a_review_could_show_is_under_the_copy_outside_git_and_atms_folder() 
         .map(ToString::to_string)
         .collect();
     assert_eq!(shown, ["src/a.rs"]);
-    // A burst is shown when git ignores none of what a review could show of it
     for (ignored, shows) in [(false, true), (true, false)] {
         let mut git = MockVersionControl::new();
         git.expect_any_not_ignored().returning(move |files| {

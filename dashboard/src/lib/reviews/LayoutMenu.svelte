@@ -4,10 +4,6 @@
   import { isDiffMode, type DiffMode } from './diff';
   import './review-buttons.css';
 
-  // The toolbar's Layout combo (ATM-1138): how the diffs are laid out, Split, Unified or Final; their long lines
-  // wrapped; where the range has other tasks' lines, which lines are colored, this review's or all (ATM-1129); and,
-  // where the page has them, Annotations on the line under the pointer (ATM-1133). Its button says the layout it has;
-  // the page keeps them all.
   let {
     mode = $bindable(),
     wrap = $bindable(),
@@ -18,16 +14,12 @@
   }: {
     mode: DiffMode;
     wrap: boolean;
-    /** This review's lines colored, the range's others gray; else all colored */
     color: boolean;
     annotating: boolean;
-    /** Whether the range has other tasks' lines to color apart: only then is the choice offered */
     colorable: boolean;
-    /** Whether the page can say what is behind a line: only then is Annotations offered */
     annotatable: boolean;
   } = $props();
 
-  /** The two colorings (ATM-1129), as the radio group names them */
   const COLORINGS = [
     { value: 'review', name: 'Color this review’s lines', note: 'Other tasks’ changes in the range in gray' },
     { value: 'all', name: 'Color all lines', note: 'Every change in the range colored' },

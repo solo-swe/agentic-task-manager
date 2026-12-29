@@ -1,7 +1,3 @@
-//! Running git: the one place atm starts it (I24), behind [`GitCommands`], the git a working copy runs. atm-db and the
-//! review store ask it where a working copy is through a [`Git`]; atm-vcs runs its commands through it too
-//! (docs/porting-to-rust.md §2).
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -9,8 +5,14 @@ use std::time::{Duration, Instant};
 
 use atm_common::BranchName;
 
+mod child;
 mod system;
 pub use system::SystemGit;
+
+/// How long atm waits on one git command before it stops it: far longer than any command it runs takes, so only a git
+/// waiting on what never comes (a pipe no one reads, a prompt no one sees) reaches it, and no atm command hangs for
+/// good on one (ATM-1259).
+pub const GIT_TIME_LIMIT: Duration = Duration::from_secs(600);
 
 #[cfg(any(test, feature = "scripted-git"))]
 pub mod scripted;
@@ -29,6 +31,22 @@ impl GitAnswer {
     pub fn success(&self) -> bool {
         self.code == Some(0)
     }
+
+    /// The answer of a git command atm stopped after `limit`: no exit code, and a message naming the command, so the
+    /// step that needed it says which git command didn't answer.
+    #[must_use]
+    pub fn stopped(args: &[&str], limit: Duration) -> Self {
+        Self {
+            code: None,
+            stdout: Vec::new(),
+            stderr: format!(
+                "git {} didn't answer in {} s, so atm stopped it",
+                args.join(" "),
+                limit.as_secs()
+            )
+            .into_bytes(),
+        }
+    }
 }
 
 /// The git a working copy runs: one command, in its folder, with the environment it runs in and what it reads on
@@ -44,11 +62,8 @@ pub trait GitCommands: std::fmt::Debug + Send + Sync {
     ) -> Option<GitAnswer>;
 }
 
-/// How long a working copy's place in git is remembered ([`Git::where_in`]): long enough for one command, which asks
-/// several times, short enough that the server (one long process) sees a folder become a repository soon after.
 const REMEMBER: Duration = Duration::from_secs(5);
 
-/// What git said of a folder's place in it (`rev-parse` with one query), by query and folder, and when.
 type PlaceAnswers = HashMap<(&'static str, PathBuf), (Instant, Option<String>)>;
 
 /// The git the file stores ask about a working copy (where its top level is, what it tracks) and stage files with:
@@ -147,9 +162,65 @@ pub fn checked_out_branch(worktree: &Path) -> Option<BranchName> {
     head_branch(&dot_git)
 }
 
+/// One of a clone's git worktrees: its folder and the branch checked out there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Worktree {
+    pub folder: PathBuf,
+    /// The branch per its `HEAD` (a detached one's short SHA); none when its `HEAD` can't be read.
+    pub branch: Option<BranchName>,
+    /// Whether it is the clone's main worktree.
+    pub main: bool,
+}
+
+/// The git worktrees of the clone whose main worktree is `root`, main first, the linked ones by name. Read from the
+/// git folder, without running git, so a server can ask on every poll. Linked worktrees whose folder is gone are left
+/// out; outside git (or a bare repository) the list is empty.
+#[must_use]
+pub fn worktrees(root: &Path) -> Vec<Worktree> {
+    let git_dir = root.join(".git");
+    if !git_dir.is_dir() {
+        return Vec::new();
+    }
+    let mut found = vec![Worktree {
+        folder: root.to_path_buf(),
+        branch: head_branch(&git_dir),
+        main: true,
+    }];
+    let linked = git_dir.join("worktrees");
+    let mut names: Vec<String> = std::fs::read_dir(&linked)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    for name in names {
+        let admin = linked.join(&name);
+        let Ok(text) = std::fs::read_to_string(admin.join("gitdir")) else {
+            continue;
+        };
+        let line = text.split('\n').next().unwrap_or_default().trim();
+        let Some(folder) = Path::new(line)
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+        else {
+            continue;
+        };
+        if folder.is_dir() {
+            found.push(Worktree {
+                folder: folder.to_path_buf(),
+                branch: head_branch(&admin),
+                main: false,
+            });
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests;
 
-/// git run for real
 #[cfg(test)]
 mod integration_tests;

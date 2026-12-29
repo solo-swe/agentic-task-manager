@@ -7,6 +7,8 @@ import {
   type AppUpdate,
   type ReleaseStatus,
 } from './api/updates';
+import { apiFit, holdsChanges, PAGE_CHANGES_HELD } from './api-version';
+import { holdChanges } from './api/http';
 import { newBuildReady, serverBuild } from './load';
 import { getPref, setPref } from './prefs';
 import { dashboardBuild } from './release-notes';
@@ -18,6 +20,9 @@ export class UpdateOffer {
   newVersionReady = $state(false);
   /** The atm version of that dashboard, when the server says it (ATM-891: "atm 0.48.0 is ready") */
   newVersion = $state<string | null>(null);
+  /** The server speaks another change API than this page (ATM-1196): its changes are held back until a reload, and a
+   * bar that can't be put off says so */
+  changesHeld = $state(false);
   /** In the atm app, a newer version of the app it can install (T-483): a bar offers it, never installs by itself */
   appUpdate = $state.raw<AppUpdate | null>(null);
   /** What Check for Updates found, when it offers nothing (ATM-908): up to date, a build that doesn't update itself,
@@ -35,10 +40,8 @@ export class UpdateOffer {
     return this.updateStep !== null && this.updateStep !== 'installed';
   }
   #updateCheckedAt = 0;
-  // The build the server last said it holds, and the one dismissed in this page (for when storage is unavailable)
   #serverBuild: string | null = null;
   #dismissedBuild = '';
-  /** Whether the page is the atm app's (only the app updates itself) */
   readonly #inApp: () => boolean;
 
   constructor(inApp: () => boolean) {
@@ -50,6 +53,8 @@ export class UpdateOffer {
   async checkServerBuild() {
     const server = await serverBuild();
     if (server === null) return;
+    this.changesHeld = !this.#inApp() && holdsChanges(apiFit(server.api));
+    holdChanges(this.changesHeld ? PAGE_CHANGES_HELD : null);
     this.#serverBuild = server.build;
     this.newVersion = server.version;
     const dismissed = getPref('dismissedBuild', '') || this.#dismissedBuild;
@@ -104,7 +109,7 @@ export class UpdateOffer {
       this.updateError = result.error;
     } else if (!result.installed) {
       this.updateStep = null;
-      this.appUpdate = null; // nothing was left to install
+      this.appUpdate = null;
     } else await this.restartApp();
   }
 

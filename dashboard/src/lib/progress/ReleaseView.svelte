@@ -1,13 +1,13 @@
 <script lang="ts">
   import { formatWhen } from '../format';
-  import { notesText, splitReleases, type Release } from '../releases';
+  import { lacksNotes, notesText, splitReleases, type Release } from '../releases';
   import { dashboard } from '../state.svelte';
   import { safeUrl } from '../url';
 
-  // The releases (SR-7.5): each with its sprints, its tasks by stage, its PR and state, and the notes draft to copy,
-  // as atm serves them with the tasks (ATM-720): over the whole history (archived tasks too), whatever the filters, as
-  // a release ships all its tasks. The open ones first; the released ones fold into one row (T-323), newest first when
-  // opened, as closed sprints do. Archived releases aren't shown.
+  $effect(() => {
+    if (dashboard.tab === 'progress' && lacksNotes(dashboard.releases)) void dashboard.loader.loadReleaseNotes();
+  });
+
   const parts = $derived(splitReleases(dashboard.releases));
   const shown = $derived(parts.open.length + parts.released.length);
   const folded = $derived(parts.released.length >= 2);
@@ -48,14 +48,16 @@
       <div class="release-counts">
         {r.done} of {r.total} done · {r.in_pr} in PR · {r.merged} merged
       </div>
-      <details class="release-notes">
-        <summary
-          >Notes draft <button class="link-button" onclick={() => copy(r.id, notes)}
-            >{copied === r.id ? 'Copied' : 'Copy'}</button
-          ></summary
-        >
-        <pre>{notes}</pre>
-      </details>
+      {#if notes !== null}
+        <details class="release-notes">
+          <summary
+            >Notes draft <button class="link-button" onclick={() => copy(r.id, notes)}
+              >{copied === r.id ? 'Copied' : 'Copy'}</button
+            ></summary
+          >
+          <pre>{notes}</pre>
+        </details>
+      {/if}
     {/if}
   </div>
 {/snippet}

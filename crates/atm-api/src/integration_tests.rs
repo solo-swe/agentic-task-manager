@@ -1,7 +1,3 @@
-//! The server's ports, socket and process for real: a port taken is passed over, the server listens, records itself,
-//! answers whoami, and a SIGTERM stops it and removes its record; corridor's socket is owner-only, takes a stale one's
-//! place, and answers a call over corridor (ATM-1033).
-
 use std::fs::Permissions;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -30,7 +26,6 @@ use crate::ports::{listen, port_in_use};
 use crate::routes::test_support;
 use crate::{ServerFacts, serve};
 
-/// A handler of a server of memory parts
 fn link() -> CorridorLink {
     CorridorLink::new(Arc::new(ServerFacts::of(
         &MemoryRuntime::default().runtime(),
@@ -38,7 +33,6 @@ fn link() -> CorridorLink {
     )))
 }
 
-/// A port the system just gave out, free again
 fn a_free_port() -> u16 {
     TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .unwrap()
@@ -60,7 +54,6 @@ fn a_port_taken_is_passed_over_and_none_free_is_none() {
     assert!(!port_in_use(port));
 }
 
-/// What the server on `port` answers to whoami, as text
 fn whoami_answer(port: u16) -> String {
     let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
     stream
@@ -72,8 +65,6 @@ fn whoami_answer(port: u16) -> String {
     answer
 }
 
-/// ATM-1033: the socket and its folder owner-only, a stale socket replaced, a live one or another file left alone,
-/// and only its own removed when it closes
 #[tokio::test]
 async fn the_socket_is_owner_only_replaces_a_stale_one_and_removes_only_its_own() {
     let home = TestDir::new();
@@ -81,7 +72,6 @@ async fn the_socket_is_owner_only_replaces_a_stale_one_and_removes_only_its_own(
     let folder = path.parent().unwrap();
     std::fs::create_dir_all(folder).unwrap();
     std::fs::set_permissions(folder, Permissions::from_mode(0o755)).unwrap();
-    // A crashed server's socket: there, but nothing answers on it
     drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
     let socket = OpenSocket::open(&path, link()).expect("the stale one replaced");
     let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
@@ -91,7 +81,6 @@ async fn the_socket_is_owner_only_replaces_a_stale_one_and_removes_only_its_own(
     assert_eq!(second.as_deref(), Some("another process answers on it"));
     OpenSocket::close(Some(socket));
     assert!(!path.exists(), "removed as it closes");
-    // Another's socket in its place by then is left
     let socket = OpenSocket::open(&path, link()).unwrap();
     std::fs::remove_file(&path).unwrap();
     let _another = std::os::unix::net::UnixListener::bind(&path).unwrap();
@@ -107,9 +96,6 @@ async fn the_socket_is_owner_only_replaces_a_stale_one_and_removes_only_its_own(
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "not a socket");
 }
 
-/// ATM-1033: the server of the platform's state folder opens the socket in the home folder, and a call over corridor's
-/// `Local` transport, its bridge started as SSH would, reaches the router through it and comes back as its reply; a
-/// second server finds it taken and serves on without it
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_over_corridor_reaches_the_router_through_the_socket() {
     let home = TestDir::new();
@@ -140,8 +126,6 @@ async fn a_call_over_corridor_reaches_the_router_through_the_socket() {
     assert!(!socket_path(home.path()).exists());
 }
 
-/// A request through a machine's connection, given `headers` and `body`: its status, headers and body as text, or its
-/// failure in atm's words, the machine called `box`
 async fn ask(
     link: &CorridorMachineLink,
     method: HttpMethod,
@@ -176,8 +160,6 @@ async fn ask(
     ))
 }
 
-/// ATM-1035: atm-lib's connection to a machine, over corridor's `Local` transport to `atm service`'s socket: a read,
-/// a 304 for what it has, a refused write refused as over HTTP, and its state connected
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machines_connection_reads_gets_304s_and_is_refused_as_over_http() {
     let home = TestDir::new();
@@ -203,13 +185,11 @@ async fn a_machines_connection_reads_gets_304s_and_is_refused_as_over_http() {
     assert_eq!(status, 415, "not said to be JSON: {body}");
     assert!(body.contains("the body is JSON"), "{body}");
     assert_eq!(*machine.states().borrow(), LinkState::Connected);
-    // ATM-1092: connected, it says the system the machine runs (this one, through the Local transport)
     assert_eq!(machine.os(), MachineOs::of_rust(std::env::consts::OS));
     assert!(machine.os().is_some());
     OpenSocket::close(Some(socket));
 }
 
-/// ATM-1035: with no `atm service` on the machine, a request fails saying so, and the connection's state says so too
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_without_atm_service_says_so() {
     let home = TestDir::new();
@@ -234,12 +214,9 @@ async fn a_machine_without_atm_service_says_so() {
         ),
         "{state:?}"
     );
-    // Not connected, it says no system (ATM-1092)
     assert_eq!(machine.os(), None);
 }
 
-/// ATM-1036: a host key is trusted only when the connection stopped on that key; one connected over `Local` waits on
-/// none, so corridor refuses it and writes nothing
 #[tokio::test(flavor = "multi_thread")]
 async fn a_host_key_no_connection_waits_on_is_refused() {
     let home = TestDir::new();
@@ -261,8 +238,6 @@ async fn a_host_key_no_connection_waits_on_is_refused() {
     OpenSocket::close(Some(socket));
 }
 
-/// ATM-1048: a subscription over corridor's `Local` transport to `atm service`'s socket: a change to the project on
-/// the server reaches the client as an event, and one to a project the server doesn't list ends with its refusal
 #[tokio::test(flavor = "multi_thread")]
 async fn a_change_on_the_server_reaches_a_subscription_as_an_event() {
     let home = TestDir::new();
@@ -277,7 +252,6 @@ async fn a_change_on_the_server_reaches_a_subscription_as_an_event() {
             .unwrap()
     };
     let mut events = machine.subscribe(project("p1")).unwrap();
-    // The server is told of the subscription in the background: change until it tells one
     let mut told = None;
     for n in 0..60 {
         let task = serde_json::json!({"id": format!("T-{n}"), "name": "A task"});
@@ -302,8 +276,6 @@ async fn a_change_on_the_server_reaches_a_subscription_as_an_event() {
     OpenSocket::close(Some(socket));
 }
 
-/// ATM-1035: the runtime's opener starts a machine's connection over the system's `ssh` (in the background: opening
-/// returns at once, whether the host answers or not), and refuses a machine `ssh` can't be given before starting any
 #[tokio::test(flavor = "multi_thread")]
 async fn the_opener_starts_a_connection_over_ssh_or_refuses_the_machine() {
     let machine = |port: Option<u16>| {
@@ -319,7 +291,6 @@ async fn the_opener_starts_a_connection_over_ssh_or_refuses_the_machine() {
     let opened = CorridorOpener.open(&machine(None)).expect("started");
     assert_ne!(*opened.states().borrow(), LinkState::Connected);
     drop(opened);
-    // On another port too, as an ssh URI (corridor 1.0)
     let other_port = CorridorOpener.open(&machine(Some(2222))).expect("started");
     assert_ne!(*other_port.states().borrow(), LinkState::Connected);
     drop(other_port);

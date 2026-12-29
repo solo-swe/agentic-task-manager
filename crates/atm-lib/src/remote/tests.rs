@@ -1,6 +1,3 @@
-//! Machines' connections (ATM-1035): each opened once and kept, corridor's states and failures as atm's and their
-//! words, a call's failure as atm's error, what `ssh` is given, and the fake the other units' tests use.
-
 use std::num::NonZeroU16;
 use std::sync::Arc;
 use std::time::Duration;
@@ -179,7 +176,6 @@ fn a_reply_is_what_a_browser_gets() {
     );
 }
 
-/// What a subscription told, as it tells it
 fn told() -> (
     Arc<std::sync::Mutex<Vec<LinkState>>>,
     impl Fn(LinkState) + Send + 'static,
@@ -189,7 +185,6 @@ fn told() -> (
     (told, move |state| keep.lock().unwrap().push(state))
 }
 
-/// Lets the telling task run until `told` has `count` states
 async fn until(told: &std::sync::Mutex<Vec<LinkState>>, count: usize) {
     while told.lock().unwrap().len() < count {
         tokio::task::yield_now().await;
@@ -257,7 +252,6 @@ fn corridors_states_are_atms() {
             },
         ),
         (
-            // corridor's reason, in its words (corridor 1.0's LinkLoss)
             State::Reconnecting {
                 attempt: 3,
                 at: now + Duration::from_secs(30),
@@ -302,7 +296,6 @@ fn corridors_states_are_atms() {
     );
 }
 
-/// corridor's states, each read as atm's, are told until theirs end
 #[tokio::test]
 async fn corridors_states_are_forwarded_as_atms_until_they_end() {
     let (theirs, receiver) = tokio::sync::watch::channel(0_u8);
@@ -319,7 +312,6 @@ async fn corridors_states_are_forwarded_as_atms_until_they_end() {
     assert!(ours.changed().await.is_err(), "ended with theirs");
 }
 
-/// Forwarding stops once nothing reads atm's states
 #[tokio::test]
 async fn forwarding_stops_once_nothing_reads_it() {
     let (theirs, receiver) = tokio::sync::watch::channel(0_u8);
@@ -368,7 +360,6 @@ fn a_failure_is_the_state_the_user_acts_on() {
                 there: 1,
             },
         ),
-        // corridor's own versions differing are shown the same way (ATM-1060)
         (
             CorridorError::VersionMismatch {
                 versions: Versions::Corridor {
@@ -598,7 +589,6 @@ fn a_calls_failure_is_atms_error_the_handlers_refusals_by_their_code() {
     );
 }
 
-// ATM-1054: a call lost under a connection that stopped says why it stopped
 #[test]
 fn a_call_lost_under_a_stopped_connection_is_told_in_the_words_of_why() {
     let stopped = [
@@ -622,12 +612,10 @@ fn a_call_lost_under_a_stopped_connection_is_told_in_the_words_of_why() {
     }
 }
 
-// ATM-1060: what ssh said, read as the step that failed, from OpenSSH's and the systems' resolvers' own words
 #[test]
 fn what_ssh_said_is_read_as_the_step_that_failed() {
     use UnreachedHost::{NoAnswer, NotFound, Refused};
     let cases = [
-        // glibc (Linux), as seen against the Docker machines
         (
             "ssh: Could not resolve hostname nosuchhost: Temporary failure in name resolution",
             Some(NotFound),
@@ -636,12 +624,10 @@ fn what_ssh_said_is_read_as_the_step_that_failed() {
             "ssh: Could not resolve hostname x: Name or service not known",
             Some(NotFound),
         ),
-        // macOS
         (
             "ssh: Could not resolve hostname x: nodename nor servname provided, or not known",
             Some(NotFound),
         ),
-        // Windows' OpenSSH
         (
             "ssh: Could not resolve hostname x: No such host is known. ",
             Some(NotFound),
@@ -662,7 +648,6 @@ fn what_ssh_said_is_read_as_the_step_that_failed() {
             "ssh: connect to host 10.0.0.9 port 22: Network is unreachable",
             Some(NoAnswer),
         ),
-        // corridor gives up first on an address nothing answers at
         ("the bridge stopped answering", Some(NoAnswer)),
         ("CONNECTION REFUSED", Some(Refused)),
         (
@@ -676,7 +661,6 @@ fn what_ssh_said_is_read_as_the_step_that_failed() {
     }
 }
 
-// ATM-1060: adding a machine whose first connection can't be opened says which step failed and what to check
 #[test]
 fn a_first_connection_that_cant_be_opened_says_which_step_failed() {
     let retrying = |why: &str| LinkState::Reconnecting {
@@ -710,7 +694,6 @@ fn a_first_connection_that_cant_be_opened_says_which_step_failed() {
             );
         }
     }
-    // A connection that stopped, or that goes on, as a call lost under it says
     for state in [
         LinkState::EndpointUnavailable,
         LinkState::AuthFailed {
@@ -726,7 +709,6 @@ fn a_first_connection_that_cant_be_opened_says_which_step_failed() {
     }
 }
 
-// ATM-1057: a call lost while the connection goes on says what it is doing, never "the link to the remote was lost"
 #[test]
 fn a_call_lost_while_the_connection_goes_on_is_told_in_the_words_of_what_it_is_doing() {
     let cases = [
@@ -829,20 +811,17 @@ fn which_states_stopped_and_which_go_on() {
 
 #[tokio::test]
 async fn after_a_loss_the_state_it_is_in_or_the_first_past_underway() {
-    // Already told why: at once
     let (tell, states) = watch::channel(LinkState::HostKeyChanged);
     assert_eq!(
         after_loss(states, Duration::from_secs(3600)).await,
         LinkState::HostKeyChanged
     );
     drop(tell);
-    // Still connected when the call was lost: the next state told
     let (tell, states) = watch::channel(LinkState::Connected);
     let told = tokio::spawn(after_loss(states, Duration::from_secs(3600)));
     tell.send_replace(LinkState::Connecting);
     tell.send_replace(LinkState::HostKeyChanged);
     assert_eq!(told.await.unwrap(), LinkState::HostKeyChanged);
-    // Nothing told within the time: the state it is in then
     let (_tell, states) = watch::channel(LinkState::Connecting);
     assert_eq!(
         after_loss(states, Duration::ZERO).await,
@@ -850,7 +829,6 @@ async fn after_a_loss_the_state_it_is_in_or_the_first_past_underway() {
     );
 }
 
-/// ssh is given the host with its user; another port than 22 as an ssh URI (corridor 1.0), an IPv6 address bracketed
 #[test]
 fn ssh_is_given_the_host_with_its_user_and_another_port_as_a_uri() {
     let at = |host: &str, user: Option<&str>, port: Option<u16>| {
@@ -904,7 +882,6 @@ fn project_id(text: &str) -> ProjectId {
     ProjectId::parse(text).unwrap()
 }
 
-/// ATM-1048: each watch is carried by its subscription, by its IDs there, a project's starting with `-` or `.` too
 #[test]
 fn a_watch_is_carried_by_its_subscription() {
     use atm_protocol::Subscription as S;
@@ -934,11 +911,9 @@ fn a_watch_is_carried_by_its_subscription() {
     for (watch, subscription) in cases {
         assert_eq!(watch.subscription().unwrap(), subscription, "{watch:?}");
     }
-    // What the protocol won't carry is invalid; atm's own IDs never are
     assert!(matches!(remote_id("a b"), Err(Error::Invalid(_))));
 }
 
-/// A fake subscription's updates, sent from a test
 struct SentEvents(
     tokio::sync::mpsc::UnboundedReceiver<std::result::Result<Update<Event>, CorridorError>>,
 );
@@ -957,8 +932,6 @@ impl RemoteEvents for SentEvents {
     }
 }
 
-/// ATM-1048: each update is told, an event and a resubscription alike, one that can't be read not; dropped, the
-/// subscription drops its updates (ending it there), and once they end nothing more is told
 #[tokio::test]
 async fn each_update_is_told_until_the_subscription_is_dropped() {
     let (send, updates) = tokio::sync::mpsc::unbounded_channel();

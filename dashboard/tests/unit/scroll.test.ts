@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { compactAt, COMPACT_AFTER_PX, cutOff, scrollBehavior, scrollToTask } from '../../src/lib/scroll';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { compactAt, COMPACT_AFTER_PX, cutOff, holdScrolled, scrollBehavior, scrollToTask } from '../../src/lib/scroll';
 
 describe('scrollBehavior (T-345)', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -16,7 +16,6 @@ describe('scrollBehavior (T-345)', () => {
 });
 
 describe('cutOff', () => {
-  // Items 100px tall, 10px apart: 0–100, 110–210, 220–320, 330–430
   const items = [0, 110, 220, 330].map((offsetTop) => ({ offsetTop, offsetHeight: 100 }));
 
   it('counts nothing when everything is in view', () => {
@@ -32,19 +31,16 @@ describe('cutOff', () => {
   });
 
   it('counts both ways in the middle', () => {
-    // 115–315: the first two start above, the last two end below
     expect(cutOff(115, 200, items)).toEqual({ above: 2, below: 2 });
   });
 
   it('allows a pixel of rounding at either edge', () => {
-    // 111–431: the second item starts 1px above and the last ends 1px below, both counted as in view
     expect(cutOff(111, 320, items)).toEqual({ above: 1, below: 0 });
     expect(cutOff(108, 320, items)).toEqual({ above: 1, below: 1 });
   });
 });
 
 describe('scrollToTask', () => {
-  /** The page, faked: the cards it holds by element id */
   const page = (cards: Record<string, unknown>) =>
     vi.stubGlobal('document', { getElementById: (id: string) => cards[id] ?? null });
 
@@ -71,6 +67,77 @@ describe('scrollToTask', () => {
   it('does nothing for a task without a card', () => {
     page({});
     expect(() => scrollToTask('T-404')).not.toThrow();
+  });
+});
+
+describe('holdScrolled (ATM-1373)', () => {
+  let frames: (() => void)[] = [];
+  let now = 0;
+  const frame = () => {
+    const due = frames;
+    frames = [];
+    due.forEach((f) => f());
+  };
+  const scroller = () => {
+    const listeners = new Map<string, () => void>();
+    return {
+      scrollTop: 0,
+      isConnected: true,
+      listeners,
+      addEventListener: (name: string, fn: () => void) => listeners.set(name, fn),
+      removeEventListener: (name: string) => listeners.delete(name),
+    };
+  };
+  const hold = (el: ReturnType<typeof scroller>, top: number, ms?: number) =>
+    holdScrolled(el as unknown as HTMLElement, top, ms);
+
+  beforeEach(() => {
+    frames = [];
+    now = 0;
+    vi.stubGlobal('requestAnimationFrame', (f: () => void) => frames.push(f));
+    vi.stubGlobal('performance', { now: () => now });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('scrolls there at once and back there while the content is drawn, until its time is up', () => {
+    const el = scroller();
+    hold(el, 400, 1000);
+    expect(el.scrollTop).toBe(400);
+    el.scrollTop = 120;
+    frame();
+    expect(el.scrollTop).toBe(400);
+    now = 1001;
+    el.scrollTop = 120;
+    frame();
+    expect(el.scrollTop).toBe(120);
+    expect(frames).toHaveLength(0);
+    expect(el.listeners.size).toBe(0);
+  });
+
+  it('lets go once the reader scrolls it themselves, whatever they use', () => {
+    for (const input of ['wheel', 'touchstart', 'mousedown', 'keydown']) {
+      const el = scroller();
+      hold(el, 400);
+      el.listeners.get(input)?.();
+      el.scrollTop = 90;
+      frame();
+      expect(el.scrollTop, input).toBe(90);
+      expect(el.listeners.size, input).toBe(0);
+    }
+  });
+
+  it('lets go of a scroller no longer on the page, and holds nothing at the top', () => {
+    const gone = scroller();
+    hold(gone, 400);
+    gone.isConnected = false;
+    gone.scrollTop = 0;
+    frame();
+    expect(gone.scrollTop).toBe(0);
+    expect(frames).toHaveLength(0);
+    const top = scroller();
+    hold(top, 0);
+    expect(frames).toHaveLength(0);
+    expect(top.listeners.size).toBe(0);
   });
 });
 

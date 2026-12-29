@@ -1,7 +1,14 @@
-// Every v4 dashboard feature on one project (fixtures/v4.json, with fixtures/archive.json as its archive):
-// labels, stages, actors, In Review and Blocked, notes, the attention count (docs/v4/dashboard.md).
 import type { Page } from '@playwright/test';
-import { expect, filterButton, loadFixture, matchCount, openDashboard, openFilters, test } from './helpers';
+import {
+  expect,
+  filterButton,
+  loadFixture,
+  matchCount,
+  openDashboard,
+  openFilters,
+  showClosedSprints,
+  test,
+} from './helpers';
 
 const NOW = new Date('2026-04-10T12:00:00Z');
 const card = (page: Page, id: string) => page.locator(`.kanban-card[data-id="${id}"]`);
@@ -12,15 +19,13 @@ test.describe('v4 project', () => {
     tasksServer.archive('archive');
   });
 
-  test('labels: chips in meta.labels’ text, a Labels filter, and search', async ({ page, tasksServer }) => {
+  test('labels: chips in meta.labels’ text, and a Labels filter', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'v4', { tab: 'list' });
+    await showClosedSprints(page);
     await expect(page.locator('.task-card[data-id="T-002"] .label-chip')).toHaveText(['API', 'UX']);
     await openFilters(page);
     await filterButton(page, 'label', 'spike-1').click();
     await expect(matchCount(page)).toHaveText('1 of 10 tasks');
-    await filterButton(page, 'label', 'all').click();
-    await page.locator('#task-search').fill('spike-1');
-    await expect(page.locator('.task-card')).toHaveCount(1);
   });
 
   test('stages: chips on cards, Done in sections, and a Stage filter', async ({ page, tasksServer }) => {
@@ -35,11 +40,44 @@ test.describe('v4 project', () => {
     await expect(matchCount(page)).toHaveText('1 of 10 tasks');
   });
 
+  test('where each task’s work is (ATM-1217): its branch or release on its cards, the sentence in its details', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.commitLocations = {
+      'T-003': {
+        commit: '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c',
+        base: 'main',
+        in_base: false,
+        branch: 'fast-releases',
+      },
+      'T-001': { commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', base: 'main', in_base: true, release: 'v1.2.0' },
+    };
+    await openDashboard(page, tasksServer, 'v4', { tab: 'kanban' });
+    const place = (id: string) => card(page, id).locator('.work-place-chip');
+    await expect(place('T-003')).toHaveText('fast-releases');
+    await expect(place('T-003')).toHaveAttribute('title', 'On fast-releases, not in main yet');
+    await expect(card(page, 'T-001').locator('.stage-chip')).toHaveText('Merged');
+    await expect(place('T-001')).toHaveText('v1.2.0');
+    await expect(place('T-001')).toHaveAttribute('data-place', 'released');
+    await expect(place('T-002')).toHaveCount(0);
+
+    await page.getByRole('tab', { name: 'List' }).click();
+    await showClosedSprints(page);
+    await expect(page.locator('.task-card[data-id="T-003"] .work-place-chip')).toHaveText('fast-releases');
+    await page.locator('.task-card[data-id="T-003"] .task-name').click();
+    await expect(page.locator('#detail-commit code')).toHaveText('0f1e2d3');
+    await expect(page.locator('#detail-work-place')).toHaveText('On fast-releases, not in main yet');
+    await page.keyboard.press('Escape');
+    await page.locator('.task-card[data-id="T-001"] .task-name').click();
+    await expect(page.locator('#detail-work-place')).toHaveText('Released in v1.2.0');
+  });
+
   test('In Review and Blocked: columns, how long they wait, on whom; the header counts what needs you', async ({
     page,
     tasksServer,
   }) => {
-    await openDashboard(page, tasksServer, 'v4', { tab: 'kanban' });
+    await openDashboard(page, tasksServer.withAtmSummary(), 'v4', { tab: 'kanban' });
     await expect(page.locator('.kanban-column[data-status="in_review"] .kanban-card')).toHaveCount(1);
     await expect(card(page, 'T-004').locator('.review-wait')).toHaveText('Waiting for review · 2 h');
     await expect(page.locator('.kanban-column[data-status="blocked"] .kanban-card')).toHaveCount(2);
@@ -53,6 +91,7 @@ test.describe('v4 project', () => {
     tasksServer,
   }) => {
     await openDashboard(page, tasksServer, 'v4', { tab: 'list' });
+    await showClosedSprints(page);
     await page.locator('.task-card[data-id="T-005"] .task-name').click();
     await expect(page.locator('#detail-blocked li')).toHaveText([
       'Which provider: SES or Postmark?',
@@ -69,7 +108,6 @@ test.describe('v4 project', () => {
     await expect(page.locator('#detail-commit code')).toHaveText('0f1e2d3');
     await page.keyboard.press('Escape');
 
-    // A task that went through a review: started, sent for review, finished, and the work time up to the review
     await page.locator('.task-card[data-id="T-002"] .task-name').click();
     const times = page.locator('#detail-times .value');
     for (const label of ['Created:', 'Started:', 'Sent for review:', 'Finished:', 'Duration: 2 h', 'Updated:'])
@@ -108,7 +146,6 @@ test.describe('v4 project', () => {
     await expect(note).toHaveText('Ran npm test; see CI');
     await expect(note.locator('code')).toHaveText('npm test');
     await expect(note.locator('a')).toHaveAttribute('href', 'https://ci.example/1');
-    // One line, no paragraph margins pushing the note away from its header
     const [head, text] = [(await page.locator('#detail-notes .note-head').boundingBox())!, (await note.boundingBox())!];
     expect(text.y - (head.y + head.height)).toBeLessThan(6);
   });
@@ -127,7 +164,7 @@ test.describe('v4 project', () => {
     );
     await page.keyboard.press('Escape');
 
-    tasksServer.use('v4'); // no repository address
+    tasksServer.use('v4');
     await page.locator('#reload-btn').click();
     await page.locator('.task-card[data-id="T-003"] .task-name').click();
     await page.locator('#detail-commit button.repo-ref').click();

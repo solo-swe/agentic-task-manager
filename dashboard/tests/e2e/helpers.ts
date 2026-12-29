@@ -4,17 +4,18 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { test as base, expect, type Page, type Route } from '@playwright/test';
+import { API_VERSION, type CommitLocation, type FieldClash, type SyncStatus } from '../../../.generated/dashboard/api';
 import { compmdVersion } from '../../build/compmd';
 import type { KeptTabs } from '../../src/lib/api/shell';
 import type { FilterGroup } from '../../src/lib/filters';
 import { PREFS_KEY } from '../../src/lib/prefs';
 import type { ViewId } from '../../src/lib/tabs';
+import { countsOf, fingerprintOf } from '../fixtures/review-page';
 
 export { expect };
 
 export type TasksData = { meta?: Record<string, unknown>; tasks: Record<string, unknown>[] };
 
-// atm serve's API (docs/multi-project-api.md): the project list, and each project's files under p/<id>/
 const PROJECTS_JSON = /\/api\/projects(\?.*)?$/;
 const TASKS_JSON = /\/p\/([^/]+)\/tasks\.json(\?.*)?$/;
 const CLAIMS_JSON = /\/p\/([^/]+)\/claims\.json(\?.*)?$/;
@@ -23,30 +24,38 @@ const WORKTREES_JSON = /\/p\/([^/]+)\/worktrees\.json(\?.*)?$/;
 const LOGO = /\/p\/([^/]+)\/logo(\?.*)?$/;
 const SEARCH = /\/api\/search(\?.*)?$/;
 const WORKSPACES = /\/api\/v2\/workspaces(\?.*)?$/;
-/** Two of atm's skills, for the app's agent commands (asApp) */
 const AGENT_SKILLS = ['atm-do-task', 'atm-serve'];
 const WORKSPACE_PROJECTS = /\/api\/v2\/workspaces\/[^/]+\/projects(\?.*)?$/;
-/** A workspace's members (ATM-844) */
 const WORKSPACE_MEMBERS = /\/api\/v2\/workspaces\/([^/?]+)\/members(\?.*)?$/;
-/** The workspaces' changes (ATM-841): the list, a workspace, its projects, one of them */
+const WAIT_FOR_CHANGES = /\/api\/v2\/workspaces\/([^/?]+)\/changes(\?.*)?$/;
 const WORKSPACE_CHANGES = /\/api\/v2\/workspaces(?:\/([^/?]+)(?:\/projects(?:\/([^/?]+))?)?)?(\?.*)?$/;
 const V1_TASKS = /\/api\/v1\/projects\/([^/]+)\/tasks(\?.*)?$/;
 const V1_STATS = /\/api\/v1\/projects\/([^/]+)\/stats(\?.*)?$/;
-/** A project's timeline (ATM-816) */
+const V1_SYNC = /\/api\/v1\/projects\/([^/]+)\/sync$/;
+const V1_TALLY = /\/api\/v1\/projects\/([^/]+)\/tally(\?.*)?$/;
+const V1_LIST = /\/api\/v1\/projects\/([^/]+)\/list(\?.*)?$/;
+const V1_TASK = /\/api\/v1\/projects\/([^/]+)\/tasks\/([^/?]+)(\?.*)?$/;
+const V1_TASK_CHANGES = /\/api\/v1\/projects\/([^/]+)\/tasks\/([^/?]+)\/changes(\?.*)?$/;
+const TASK_UNDO = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/tasks\/([^/?]+)\/(undo|redo)(?:\?.*)?$/;
+const V1_GRAPH = /\/api\/v1\/projects\/([^/]+)\/graph$/;
+const V1_PLAN = /\/api\/v1\/projects\/([^/]+)\/(sprints|releases)$/;
+const V1_WORK = /\/api\/v1\/projects\/([^/]+)\/work$/;
+const V1_CLASHES = /\/api\/v1\/projects\/([^/]+)\/clashes$/;
+const V1_HISTORY = /\/api\/v1\/projects\/([^/]+)\/history$/;
+const SETTLEMENTS = /\/api\/v2\/workspaces\/[^/]+\/projects\/[^/]+\/settlements$/;
 const V1_TIMELINE = /\/api\/v1\/projects\/([^/]+)\/timeline(\?.*)?$/;
-/** All projects' timeline (ATM-816, the default workspace's) */
 const ALL_TIMELINE = /\/api\/timeline(\?.*)?$/;
-/** A project's documents route: a file (`?path=`), or without a path its documents' listing (ATM-766) */
 const V1_DOCUMENTS = /\/api\/v1\/projects\/([^/]+)\/documents(\?|$)/;
 const V1_FILES = /\/api\/v1\/projects\/([^/]+)\/files\?/;
-/** A project's reviews, or one review's page (ATM-574) */
 const V1_REVIEWS = /\/api\/v1\/projects\/([^/]+)\/reviews(?:\/([^/?]+))?(?:\?.*)?$/;
-/** The review routes that change something, always v2 (ATM-572): the project, and the path past `reviews` */
+const V1_REVIEW_CHANGES = /\/api\/v1\/projects\/([^/]+)\/reviews\/([^/?]+)\/changes(?:\?.*)?$/;
+const V1_REVIEW_FILES = /\/api\/v1\/projects\/([^/]+)\/reviews\/([^/?]+)\/files(?:\?.*)?$/;
+const REVIEW_WAIT_MS = 1000;
 const V2_REVIEW_CHANGES = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/reviews(\/[^?]*)?(?:\?.*)?$/;
-/** What is behind a file's lines (ATM-1133), a v2 route only */
 const V2_ANNOTATIONS = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/annotations(?:\?.*)?$/;
-/** A project's inbox (ATM-761, ATM-762), v1's and v2's: its items, and on v2 the page's changes */
-const INBOX = /\/api\/(?:v1\/projects|v2\/workspaces\/[^/]+\/projects)\/([^/]+)\/inbox(\/[^?]*)?(?:\?.*)?$/;
+const TASK_EDIT = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/tasks\/([^/?]+)(?:\?.*)?$/;
+const TASK_CHANGE = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/tasks(?:\/([^/?]+)\/status)?(?:\?.*)?$/;
+const INBOX_ASKED = /\/api\/(?:v1\/projects|v2\/workspaces\/[^/]+\/projects)\/([^/]+)\/inbox\/asked(?:\?.*)?$/;
 
 /** The Settings page, from the ⋯ menu's Settings… (ATM-964) */
 export async function openSettings(page: Page) {
@@ -74,12 +83,9 @@ export async function openCustomization(page: Page) {
   await openSettingsSection(page, 'tabs');
 }
 
-/** The workspaces the specs use, their tabs already turned into Projects rows (ATM-961) */
 const UPGRADED_WORKSPACES = ['default', 'work', 'side-projects', 'lab'];
 
-/** The user's customization (ATM-903), read and replaced whole */
 const CUSTOMIZATION = /\/api\/v1\/customization(\?.*)?$/;
-/** The page's copy of it (customization.svelte.ts CUSTOMIZATION_COPY_KEY) */
 const CUSTOMIZATION_COPY_KEY = 'atm-dashboard:customization';
 
 const viewOf = (tabs: string[], shown: string[] = tabs) => tabs.map((tab) => ({ tab, shown: shown.includes(tab) }));
@@ -97,7 +103,6 @@ const PROJECT_TABS = [
 ];
 const ALL_TABS = ['projects', 'board', 'list', 'reviews', 'timeline', 'progress', 'agents'];
 
-/** The cards' chips (ATM-905), in `order`, those in `shown` shown, each as text */
 const chipsOf = (order: string[], shown = order) =>
   order.map((chip) => ({ chip, shown: shown.includes(chip), look: 'text' }));
 
@@ -111,7 +116,6 @@ export const EVERYTHING = {
   pills: 'advanced',
 };
 
-/** The features (lib/customization.ts FEATURES, ATM-964), in their order: not imported, as that module needs Vite */
 const FEATURES = [
   'sprints',
   'releases',
@@ -156,17 +160,6 @@ export interface FixtureInboxItem {
   waiting_on_requester?: boolean;
 }
 
-/** An item's thread as atm answers it: each question open until an answer names it, the open ones, and whether one
- * waits on the requester (the item still open) */
-function withThread(item: FixtureInboxItem): FixtureInboxItem {
-  const replies = item.replies ?? [];
-  const answered = new Set(replies.filter((r) => r.kind === 'answer').map((r) => r.answers));
-  for (const r of replies) if (r.kind === 'question') r.open = !answered.has(r.id);
-  item.open_questions = replies.filter((r) => r.kind === 'question' && r.open).map((r) => r.id);
-  item.waiting_on_requester = item.state === 'created' && item.open_questions.length > 0;
-  return item;
-}
-
 /** A file as the documents route answers it (docs/multi-project-api.md §2.6): Markdown by default, as it is */
 export function projectDocument(path: string, text: string, fields: Record<string, unknown> = {}) {
   return {
@@ -185,7 +178,6 @@ export function projectDocument(path: string, text: string, fields: Record<strin
   };
 }
 
-/** Task views already worked out, by the files they are of: atm runs once per version of the data */
 const viewCache = new Map<string, string>();
 
 /**
@@ -211,8 +203,393 @@ export function asTaskViews(
   return views;
 }
 
-/** The time atm counts by in this test (its `ATM_NOW`, which a debug build heeds), or the real time: what atm says by
- * the day (a sprint's days to its due date, ATM-720) is then as of the page's fixed clock. Reset after each test */
+function tallyOfViews(json: string | null): Record<string, unknown> {
+  type View = {
+    task: Record<string, unknown>;
+    derived?: Record<string, unknown>;
+  };
+  const views = json ? ((JSON.parse(json) as { tasks?: View[] }).tasks ?? []) : [];
+  const sprints = new Map<
+    string | null,
+    { sprint: string | null; tasks: number; open_in_closed: number; kinds: Record<string, number> }
+  >();
+  const groups = ['release', 'component', 'type', 'status', 'priority', 'label', 'agent', 'stage'];
+  const values: Record<string, Map<string, number>> = Object.fromEntries(groups.map((g) => [g, new Map()]));
+  const resolutions = new Map<string, number>();
+  for (const { task, derived = {} } of views) {
+    const met: Record<string, Set<string>> = Object.fromEntries(groups.map((g) => [g, new Set<string>()]));
+    const add = (group: string, value: unknown) => {
+      if (typeof value === 'string' && value) met[group].add(value);
+    };
+    const key = typeof derived.sprint === 'string' ? derived.sprint : null;
+    const s = sprints.get(key) ?? {
+      sprint: key,
+      tasks: 0,
+      open_in_closed: 0,
+      kinds: { todo: 0, active: 0, review: 0, blocked: 0, done: 0, skipped: 0 },
+    };
+    s.tasks++;
+    if (derived.in_closed_sprint === true) s.open_in_closed++;
+    const kind = typeof derived.kind === 'string' && derived.kind in s.kinds ? derived.kind : 'todo';
+    s.kinds[kind]++;
+    sprints.set(key, s);
+    add('release', derived.effective_release);
+    for (const c of Array.isArray(task.components) ? task.components : []) add('component', c);
+    add('type', task.type);
+    add('status', task.status);
+    add('priority', derived.priority);
+    for (const l of Array.isArray(task.labels) ? task.labels : []) add('label', l);
+    add('agent', task.started_by ?? task.agent);
+    add('stage', derived.stage);
+    for (const g of groups) for (const v of met[g]) values[g].set(v, (values[g].get(v) ?? 0) + 1);
+    if (typeof derived.resolution === 'string' && derived.resolution)
+      resolutions.set(derived.resolution, (resolutions.get(derived.resolution) ?? 0) + 1);
+  }
+  const uses = (counts: Map<string, number>) => [...counts].map(([value, tasks]) => ({ value, tasks }));
+  const created = views.map(({ task }) => Date.parse(String(task.created_at ?? ''))).filter((at) => !Number.isNaN(at));
+  return {
+    ...(created.length ? { first_created: new Date(Math.min(...created)).toISOString() } : {}),
+    problems: views.reduce(
+      (n, { derived = {} }) => n + (Array.isArray(derived.problems) ? derived.problems.length : 0),
+      0,
+    ),
+    tasks: views.length,
+    sprints: [...sprints.values()].sort((a, b) =>
+      a.sprint === null ? 1 : b.sprint === null ? -1 : a.sprint < b.sprint ? -1 : a.sprint > b.sprint ? 1 : 0,
+    ),
+    values: Object.fromEntries(
+      Object.entries(values).map(([g, counts]) => [
+        g,
+        uses(counts).sort((a, b) => (a.value < b.value ? -1 : a.value > b.value ? 1 : 0)),
+      ]),
+    ),
+    resolutions: uses(resolutions),
+  };
+}
+
+const LIST_GROUPS = [
+  'sprint',
+  'release',
+  'component',
+  'type',
+  'status',
+  'priority',
+  'stage',
+  'label',
+  'agent',
+] as const;
+type ListGroup = (typeof LIST_GROUPS)[number];
+
+function groupValues(group: ListGroup, { task, derived = {} }: ServedView): string[] {
+  const one = (v: unknown) => (typeof v === 'string' && v ? [v] : []);
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x) : []);
+  const of: Record<ListGroup, () => string[]> = {
+    sprint: () => one(derived.sprint),
+    release: () => one(derived.effective_release),
+    component: () => list(task.components),
+    type: () => one(task.type),
+    status: () => one(task.status),
+    priority: () => one(derived.priority),
+    stage: () => one(derived.stage),
+    label: () => list(task.labels),
+    agent: () => one(task.started_by ?? task.agent),
+  };
+  return of[group]();
+}
+
+function groupKeeps(group: ListGroup, view: ServedView, query: URLSearchParams): boolean {
+  const own = groupValues(group, view);
+  const given = query.getAll(group).filter(Boolean);
+  if (group === 'sprint') {
+    const backlog = query.get('backlog') === 'true';
+    if (!given.length && !backlog) return true;
+    return (backlog && own.length === 0) || own.some((o) => given.includes(o));
+  }
+  if (!given.length) return true;
+  return (own.length === 0 && given.includes(':none')) || own.some((o) => given.includes(o));
+}
+
+function namedKeeps(view: ServedView, query: URLSearchParams): boolean {
+  const only = query
+    .getAll('only')
+    .filter(Boolean)
+    .map((r) =>
+      r
+        .trim()
+        .replace(/^~(?=.)/, '')
+        .toLowerCase(),
+    );
+  if (only.length === 0) return true;
+  const names = [view.task.id, view.task.key, ...(Array.isArray(view.task.aliases) ? view.task.aliases : [])];
+  return names.some((n) => only.includes(String(n ?? '').toLowerCase()));
+}
+
+function questionKeeps(view: ServedView, query: URLSearchParams): boolean {
+  if (!['true', '1'].includes(query.get('question_for_you') ?? '')) return true;
+  type Entry = { id?: string; reply_to?: string; issue?: boolean; resolved?: boolean };
+  const comments = (Array.isArray(view.task.comments) ? view.task.comments : []) as Entry[];
+  const open = comments
+    .filter((c) => !c.reply_to && c.id)
+    .some((first) => {
+      let issue = false;
+      for (const c of comments.filter((e) => e === first || e.reply_to === first.id)) {
+        if (c.resolved) issue = false;
+        else if (typeof c.issue === 'boolean') issue = c.issue;
+      }
+      return issue;
+    });
+  return view.derived?.kind === 'todo' && !view.task.from_project && open;
+}
+
+function withoutTasks(json: string): string {
+  let answer: Record<string, unknown>;
+  try {
+    answer = JSON.parse(json) as Record<string, unknown>;
+  } catch {
+    return json;
+  }
+  if (!answer || typeof answer !== 'object' || !Array.isArray(answer.tasks)) return json;
+  const rest = { ...answer };
+  delete rest.sprints;
+  delete rest.releases;
+  return JSON.stringify({ ...rest, tasks: [], total: answer.tasks.length });
+}
+
+function asListRow(view: ServedView): ServedView {
+  const task: Record<string, unknown> = { ...view.task };
+  delete task.files;
+  delete task.sprint_history;
+  if (typeof task.description === 'string') task.description = [...task.description].slice(0, 400).join('');
+  type Note = { at?: string; kind?: string };
+  const notes = Array.isArray(task.notes) ? (task.notes as Note[]) : [];
+  const latest = (kinds: string[]) =>
+    notes
+      .filter((n) => kinds.includes(n.kind ?? ''))
+      .reduce<Note | undefined>((last, n) => (!last || (n.at ?? '') >= (last.at ?? '') ? n : last), undefined);
+  const kept = [latest(['review']), latest(['outcome', 'handoff'])].filter((n) => n !== undefined);
+  if (kept.length) task.notes = kept;
+  else delete task.notes;
+  return { ...view, task };
+}
+
+function asPlan(views: string, part: 'sprints' | 'releases'): string {
+  const served = JSON.parse(views) as { sprints?: unknown; releases?: unknown };
+  return JSON.stringify(
+    part === 'sprints' ? (served.sprints ?? { sprints: [], backlog: 0 }) : { releases: served.releases ?? [] },
+  );
+}
+
+function asListPage(json: string, query: URLSearchParams, found: ReadonlySet<string> | null): string {
+  const kept = viewsIn(json)
+    .filter((v) => found === null || found.has(String(v.task.id)))
+    .filter((v) => namedKeeps(v, query))
+    .filter((v) => questionKeeps(v, query))
+    .filter((v) => LIST_GROUPS.every((g) => groupKeeps(g, v, query)));
+  const number = (v: ServedView) => (typeof v.task.number === 'number' ? v.task.number : Number.MAX_SAFE_INTEGER);
+  const priority = (v: ServedView) => String(v.derived?.priority ?? '');
+  const sort = query.get('sort');
+  const ready = (v: ServedView) => (v.derived?.ready === true ? 0 : 1);
+  const newest = (field: string) => (a: ServedView, b: ServedView) => {
+    const at = (v: ServedView) => (typeof v.task[field] === 'string' ? Date.parse(v.task[field] as string) : -Infinity);
+    return at(b) - at(a) || 0;
+  };
+  const byKey = (a: ServedView, b: ServedView) =>
+    number(a) - number(b) || String(a.task.id).localeCompare(String(b.task.id), undefined, { numeric: true });
+  const phase = (v: ServedView) => (typeof v.task.phase === 'number' ? v.task.phase : Number.MAX_SAFE_INTEGER);
+  const orders: Record<string, (a: ServedView, b: ServedView) => number> = {
+    key: byKey,
+    phase: (a, b) => phase(a) - phase(b) || byKey(a, b),
+    priority: (a, b) => priority(a).localeCompare(priority(b)) || number(a) - number(b),
+    ready_first: (a, b) => ready(a) - ready(b) || priority(a).localeCompare(priority(b)) || number(a) - number(b),
+    recently_started: newest('started_at'),
+    recently_completed: newest('completed_at'),
+  };
+  const ordered = sort && orders[sort] ? [...kept].sort(orders[sort]) : kept;
+  const offset = Number(query.get('offset') ?? 0);
+  const limit = Number(query.get('limit') ?? ordered.length);
+  const kinds: Record<string, number> = { todo: 0, active: 0, review: 0, blocked: 0, done: 0, skipped: 0 };
+  for (const { derived = {} } of kept) {
+    const kind = typeof derived.kind === 'string' && derived.kind in kinds ? derived.kind : 'todo';
+    kinds[kind]++;
+  }
+  return JSON.stringify({
+    ...parsedAnswer(json),
+    tasks: ordered.slice(offset, offset + limit),
+    total: kept.length,
+    kinds,
+  });
+}
+
+function facetsOfViews(json: string | null, query: URLSearchParams, found: ReadonlySet<string> | null) {
+  const counts = Object.fromEntries(
+    LIST_GROUPS.map((g) => [g, { tasks: 0, values: new Map<string, number>(), none: 0 }]),
+  ) as Record<ListGroup, { tasks: number; values: Map<string, number>; none: number }>;
+  let matching = 0;
+  const add = (group: ListGroup, view: ServedView) => {
+    const facet = counts[group];
+    facet.tasks++;
+    const own = [...new Set(groupValues(group, view))];
+    if (!own.length) facet.none++;
+    for (const v of own) facet.values.set(v, (facet.values.get(v) ?? 0) + 1);
+  };
+  for (const view of viewsIn(json).filter(
+    (v) => (found === null || found.has(String(v.task.id))) && namedKeeps(v, query),
+  )) {
+    const misses = LIST_GROUPS.filter((g) => !groupKeeps(g, view, query));
+    if (misses.length === 0) {
+      matching++;
+      for (const g of LIST_GROUPS) add(g, view);
+    } else if (misses.length === 1) add(misses[0], view);
+  }
+  const sorted = (values: Map<string, number>) =>
+    [...values].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([value, tasks]) => ({ value, tasks }));
+  return {
+    matching,
+    ...Object.fromEntries(
+      LIST_GROUPS.map((g) => [g, { tasks: counts[g].tasks, values: sorted(counts[g].values), none: counts[g].none }]),
+    ),
+  };
+}
+
+function queryOfFilters(filters: Record<string, unknown> | undefined): URLSearchParams {
+  const query = new URLSearchParams();
+  for (const [name, value] of Object.entries(filters ?? {})) {
+    if (Array.isArray(value)) for (const v of value) query.append(name, String(v));
+    else if (value === true) query.set(name, 'true');
+    else if (typeof value === 'string' || typeof value === 'number') query.set(name, String(value));
+  }
+  return query;
+}
+
+function asTaskDetail(
+  working: string | null,
+  archived: string | null,
+  key: string,
+  body: string | null = null,
+): string | null {
+  type View = { task: Record<string, unknown> };
+  const views = (json: string | null) => (json ? ((JSON.parse(json) as { tasks?: View[] }).tasks ?? []) : []);
+  const wanted = key
+    .trim()
+    .replace(/^~(?=.)/, '')
+    .toLowerCase();
+  const history = body ? ((JSON.parse(body) as { meta?: { key_history?: unknown } }).meta?.key_history ?? []) : [];
+  const earlier = /^(.+)-(\d+)$/.exec(wanted);
+  const number =
+    earlier && Array.isArray(history) && history.some((p) => String(p).toLowerCase() === earlier[1])
+      ? Number(earlier[2])
+      : null;
+  const names = (v: View) =>
+    [v.task.id, v.task.key, ...(Array.isArray(v.task.aliases) ? v.task.aliases : [])].map((n) =>
+      String(n ?? '').toLowerCase(),
+    );
+  const found = [...views(working), ...views(archived)].find(
+    (v) => names(v).includes(wanted) || (number !== null && v.task.number === number),
+  );
+  if (!found) return null;
+  if (archived === null) {
+    const derived = (found as { derived?: { linked?: { archived?: boolean }[] } }).derived;
+    if (derived?.linked) derived.linked = derived.linked.filter((l) => !l.archived);
+  }
+  return JSON.stringify(found);
+}
+
+function asGraph(working: string | null, archived: string | null): string {
+  const nodes = (json: string | null) => viewsIn(json).map(graphNode);
+  return JSON.stringify({ working: nodes(working), archived: nodes(archived) });
+}
+
+type ServedView = { task: Record<string, unknown>; derived?: Record<string, unknown> };
+const parsedAnswers = new Map<string, Record<string, unknown>>();
+function parsedAnswer(json: string): Record<string, unknown> {
+  const known = parsedAnswers.get(json);
+  if (known) return known;
+  const answer = JSON.parse(json) as Record<string, unknown>;
+  if (parsedAnswers.size >= 16) parsedAnswers.delete(parsedAnswers.keys().next().value!);
+  parsedAnswers.set(json, answer);
+  return answer;
+}
+const viewsIn = (json: string | null): ServedView[] =>
+  json ? (((parsedAnswer(json) as { tasks?: ServedView[] }).tasks ?? []) as ServedView[]) : [];
+const setField = (name: string, value: unknown) => (value === undefined || value === null ? {} : { [name]: value });
+
+function graphNode({ task, derived = {} }: ServedView): Record<string, unknown> {
+  const list = (value: unknown) => (Array.isArray(value) ? value.filter((v) => typeof v === 'string') : []);
+  return {
+    id: task.id,
+    ...setField('key', task.key),
+    name: task.name ?? '',
+    ...setField('type', task.type),
+    ...setField('status', task.status),
+    ...setField('kind', derived.kind),
+    priority: derived.priority,
+    ...setField('sprint', derived.sprint),
+    ...setField('release', derived.effective_release),
+    ...setField('stage', derived.stage),
+    labels: list(task.labels),
+    components: list(task.components),
+    ...setField('agent', task.started_by ?? task.agent),
+    dependencies: list(task.dependencies).filter((d) => !/^[0-9a-f]{8}:/i.test(d)),
+  };
+}
+
+function asHistory(working: string | null, archived: string | null): string {
+  const times = [
+    'created_at',
+    'updated_at',
+    'started_at',
+    'review_requested_at',
+    'blocked_at',
+    'completed_at',
+    'skipped_at',
+    'waiting_on',
+    'completed_by',
+  ];
+  const nodes = (json: string | null) =>
+    viewsIn(json).map((view) => {
+      const { task, derived = {} } = view;
+      const list = (value: unknown) => (Array.isArray(value) && value.length ? value : undefined);
+      return {
+        ...graphNode(view),
+        ...Object.fromEntries(times.flatMap((t) => (task[t] == null ? [] : [[t, task[t]]]))),
+        ...(task.with === 'user' ? { with_user: true } : {}),
+        ...setField('resolution', derived.resolution),
+        ...setField('work', derived.work),
+        agent_work: derived.agent_work === true,
+        ...setField('reviews', list(task.reviews)),
+        ...setField('blocks', list(task.blocks)),
+      };
+    });
+  return JSON.stringify({ working: nodes(working), archived: nodes(archived) });
+}
+
+function asWork(working: string | null, archived: string | null): string {
+  const nodes = (json: string | null) =>
+    viewsIn(json)
+      .filter(({ derived = {} }) => derived.work)
+      .map((view) => ({
+        ...graphNode(view),
+        work: view.derived!.work,
+        ...setField('completed_by', view.task.completed_by),
+      }));
+  return JSON.stringify({ working: nodes(working), archived: nodes(archived) });
+}
+
+function asTally(
+  working: string | null,
+  archived: string | null,
+  query: URLSearchParams = new URLSearchParams(),
+  found: { working: ReadonlySet<string> | null; archived: ReadonlySet<string> | null } = {
+    working: null,
+    archived: null,
+  },
+): string {
+  return JSON.stringify({
+    working: { ...tallyOfViews(working), facets: facetsOfViews(working, query, found.working) },
+    archived: { ...tallyOfViews(archived), facets: facetsOfViews(archived, query, found.archived) },
+  });
+}
+
 let atmNow: string | undefined;
 
 /** Run the fixture's atm at `at` (a spec that fixes the page's clock, `page.clock.setFixedTime`, sets it too) */
@@ -220,7 +597,6 @@ export function atmNowFor(at: Date | undefined) {
   atmNow = at ? at.toISOString().replace(/\.\d{3}Z$/, 'Z') : undefined;
 }
 
-/** The environment atm runs in for the fixture: its own state folder, and the test's clock */
 const atmEnv = (dir: string) => ({
   ...process.env,
   ATM_STATE_DIR: path.join(dir, '.atm-state'),
@@ -228,9 +604,24 @@ const atmEnv = (dir: string) => ({
   ...(atmNow ? { ATM_NOW: atmNow } : {}),
 });
 
-/** atm's tolerant read of the files (`atm task list --derived --tolerant`: meta, tasks, problems; with `archived`, the
- * archive's tasks, T-372), or null when even that refuses them (not a task file). The `registered` projects' task
- * files are registered in atm's state for the read, so it finds their tasks a reference names (ADR-007 §7, T-549) */
+function writeTaskFiles(dir: string, body: string, archive: string | null) {
+  mkdirSync(path.join(dir, '.agentic-task-manager'));
+  writeFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), body);
+  if (archive !== null) writeFileSync(path.join(dir, '.agentic-task-manager/tasks-archive.json'), archive);
+  if (!onPhases(body)) return;
+  const [program, ...args] = atm(['db', 'migrate']);
+  const r = spawnSync(program, args, { cwd: dir, encoding: 'utf8', env: atmEnv(dir) });
+  if (r.status !== 0) throw new Error(`atm db migrate failed: ${r.error?.message ?? r.stderr}`);
+}
+
+function onPhases(body: string): boolean {
+  if (!isTaskFile(body)) return false;
+  const data = JSON.parse(body) as TasksData;
+  const sprints = (data.meta as { sprints?: unknown } | undefined)?.sprints;
+  if (Array.isArray(sprints) && sprints.length) return false;
+  return /"phases?"\s*:/.test(body);
+}
+
 function atmViews(
   body: string,
   archive: string | null,
@@ -241,9 +632,7 @@ function atmViews(
   const env = atmEnv(dir);
   const others: string[] = [];
   try {
-    mkdirSync(path.join(dir, '.agentic-task-manager'));
-    writeFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), body);
-    if (archive !== null) writeFileSync(path.join(dir, '.agentic-task-manager/tasks-archive.json'), archive);
+    writeTaskFiles(dir, body, archive);
     for (const other of registered) {
       const folder = mkdtempSync(path.join(os.tmpdir(), 'atm-other-'));
       others.push(folder);
@@ -257,11 +646,10 @@ function atmViews(
     const r = spawnSync(program, args, {
       cwd: dir,
       encoding: 'utf8',
-      maxBuffer: 256 << 20, // thousands of archived tasks are megabytes of JSON (the default, 1 MB, cuts them off)
+      maxBuffer: 256 << 20,
       env,
     });
     if (r.status === 0) return JSON.parse(r.stdout) as Record<string, unknown>;
-    // Only what isn't a task file at all may be refused; anything else is a failure to see, not to serve around
     let data: unknown = null;
     try {
       data = JSON.parse(body);
@@ -274,7 +662,125 @@ function atmViews(
     for (const folder of [dir, ...others]) rmSync(folder, { recursive: true, force: true });
   }
 }
-/** Whether `body` is a task file atm reads (an object with a list of tasks) */
+
+function atmSearch(
+  body: string,
+  archive: string | null,
+  archived: boolean,
+  text: string,
+): { views: string } | { refused: string } {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'atm-search-'));
+  try {
+    writeTaskFiles(dir, body, archive);
+    const [program, ...args] = atm([
+      'task',
+      'list',
+      '--derived',
+      '--tolerant',
+      '--search',
+      text,
+      ...(archived ? ['--archived'] : []),
+    ]);
+    const r = spawnSync(program, args, { cwd: dir, encoding: 'utf8', env: atmEnv(dir) });
+    if (r.status === 0) {
+      const read = JSON.parse(r.stdout) as Record<string, unknown>;
+      return { views: JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', bytes: body.length, ...read }) };
+    }
+    if (r.status === 2) return { refused: r.stderr.replace(/^atm: /, '').trim() };
+    throw new Error(`atm task list --search failed: ${r.error?.message ?? r.stderr}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function itemTask(item: FixtureInboxItem, at: string): Record<string, unknown> {
+  const number = Number(item.id.slice(3));
+  const created = item.created_at ?? at;
+  const comments: Record<string, unknown>[] = [];
+  const threads = new Map<string, string>();
+  for (const reply of item.replies ?? []) {
+    const id = `c${comments.length + 1}`;
+    const thread = reply.kind === 'answer' ? threads.get(reply.answers ?? '') : undefined;
+    if (reply.kind === 'answer' && !thread) continue;
+    comments.push({
+      id,
+      at: created,
+      ...(reply.by ? { by: reply.by } : {}),
+      text: reply.body,
+      ...(thread ? { reply_to: thread, issue: false } : { issue: reply.kind === 'question' }),
+    });
+    if (reply.kind === 'question') threads.set(reply.id, id);
+  }
+  const name =
+    item.text
+      .split('\n')
+      .find((l) => l.trim())
+      ?.trim() ?? '';
+  return {
+    id: `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`,
+    number,
+    name,
+    description: item.text,
+    status: item.state,
+    created_at: created,
+    ...(item.created_by ? { created_by: item.created_by } : {}),
+    ...(item.from_project ? { from_project: item.from_project } : {}),
+    ...(item.state === 'injected' ? { completed_at: created } : {}),
+    ...(item.state === 'discarded'
+      ? {
+          skipped_at: created,
+          notes: item.reason ? [{ at: created, kind: 'outcome', text: item.reason }] : [],
+        }
+      : {}),
+    ...(comments.length ? { comments } : {}),
+  };
+}
+
+/** The inbox collection's task file of `items` (ATM-1172), its format and key the project's `body` has */
+export function inboxFile(body: string, items: readonly FixtureInboxItem[]): string {
+  const meta = (JSON.parse(body) as { meta?: Record<string, unknown> }).meta ?? {};
+  const next = Math.max(0, ...items.map((i) => Number(i.id.slice(3)))) + 1;
+  return JSON.stringify({
+    meta: {
+      collection: 'inbox',
+      next_number: next,
+      ...(meta.format !== undefined ? { format: meta.format } : {}),
+      ...(meta.key !== undefined ? { key: meta.key } : {}),
+    },
+    tasks: items.map((i) => itemTask(i, '2026-01-01T00:00:00Z')),
+  });
+}
+
+/**
+ * GET api/v1/projects/<id>/tasks?collection=inbox (ATM-1172) for a project holding `body` as its tasks.json and
+ * `inbox` as its inbox.json: the inbox's items as task views, atm's own (`atm task list --collection inbox --derived`)
+ */
+export function asInboxViews(body: string, inbox: string): string {
+  const key = JSON.stringify(['inbox', body, inbox, atmNow]);
+  const cached = viewCache.get(key);
+  if (cached !== undefined) return cached;
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'atm-inbox-'));
+  try {
+    mkdirSync(path.join(dir, '.agentic-task-manager'));
+    writeFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), body);
+    writeFileSync(path.join(dir, '.agentic-task-manager/inbox.json'), inbox);
+    const [program, ...args] = atm(['task', 'list', '--collection', 'inbox', '--derived', '--tolerant']);
+    const r = spawnSync(program, args, { cwd: dir, encoding: 'utf8', maxBuffer: 64 << 20, env: atmEnv(dir) });
+    if (r.status !== 0) throw new Error(`atm task list --collection inbox failed: ${r.error?.message ?? r.stderr}`);
+    const views = JSON.stringify({
+      generated_at: '2026-01-01T00:00:00Z',
+      bytes: inbox.length,
+      collection: 'inbox',
+      features: [],
+      ...(JSON.parse(r.stdout) as Record<string, unknown>),
+    });
+    viewCache.set(key, views);
+    return views;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function isTaskFile(body: string): boolean {
   try {
     const data = JSON.parse(body) as unknown;
@@ -284,7 +790,6 @@ function isTaskFile(body: string): boolean {
   }
 }
 
-/** Stats already worked out, by the files and the query they are of */
 const statsCache = new Map<string, string>();
 
 /**
@@ -297,9 +802,7 @@ export function asStats(body: string, archive: string | null, query: URLSearchPa
   if (cached !== undefined) return cached;
   const dir = mkdtempSync(path.join(os.tmpdir(), 'atm-stats-'));
   try {
-    mkdirSync(path.join(dir, '.agentic-task-manager'));
-    writeFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), body);
-    if (archive !== null) writeFileSync(path.join(dir, '.agentic-task-manager/tasks-archive.json'), archive);
+    writeTaskFiles(dir, body, archive);
     const slice = (query.get('tasks') ?? '').split(',').filter(Boolean);
     const args = [
       'project',
@@ -319,7 +822,6 @@ export function asStats(body: string, archive: string | null, query: URLSearchPa
   }
 }
 
-/** Timelines already worked out, by the files and the window they are of */
 const timelineCache = new Map<string, string>();
 
 /**
@@ -332,9 +834,7 @@ export function asTimeline(body: string, archive: string | null, query: URLSearc
   if (cached !== undefined) return cached;
   const dir = mkdtempSync(path.join(os.tmpdir(), 'atm-timeline-'));
   try {
-    mkdirSync(path.join(dir, '.agentic-task-manager'));
-    writeFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), body);
-    if (archive !== null) writeFileSync(path.join(dir, '.agentic-task-manager/tasks-archive.json'), archive);
+    writeTaskFiles(dir, body, archive);
     const args = ['project', 'timeline', '--json'];
     for (const name of ['from', 'to', 'bucket']) if (query.get(name)) args.push(`--${name}`, query.get(name)!);
     const [program, ...rest] = atm(args);
@@ -350,26 +850,18 @@ export function asTimeline(body: string, archive: string | null, query: URLSearc
 /** The id of the project the fixture serves by default */
 export const FIXTURE_PROJECT = 'fixture';
 
-/**
- * This checkout's atm (`cargo build` first), as tests/scripts runs it (T-478), or `ATM_E2E_BIN`: the Docker screenshot
- * scripts run a Linux build of it there (`pnpm run build:atm-linux`, into `target/linux/`; T-485)
- */
 const ATM = process.env.ATM_E2E_BIN
   ? path.resolve(process.env.ATM_E2E_BIN)
   : path.resolve(import.meta.dirname, `../../../target/debug/${process.platform === 'win32' ? 'atm.exe' : 'atm'}`);
 
-/** The command line that runs atm with `args` */
 function atm(args: string[]): string[] {
   return [ATM, ...args];
 }
 
-/** What atm serve would list as the summary of a project holding `body` as its tasks.json: atm-cli's own
- * (`atm project summary`), so the dashboard's Next up is tested against atm's rule, not a copy of it (T-321) */
 function atmSummary(body: string): Record<string, unknown> {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'atm-summary-'));
   try {
-    mkdirSync(path.join(dir, '.agentic-task-manager'));
-    writeFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), body);
+    writeTaskFiles(dir, body, null);
     const [program, ...args] = atm(['project', 'summary']);
     const r = spawnSync(program, args, {
       cwd: dir,
@@ -455,13 +947,14 @@ export interface ReviewPageFake {
   you: string;
   chains: { comments: CommentFake[] }[];
   can?: Record<string, Answer>;
+  view?: { files: { patch: string | null; added?: number; change?: string }[] };
 }
 
-/** atm's answers on a review's page (ATM-633, ATM-723, ATM-1111), as the fixture plays atm: what its reader may do
- * (`can`: on an ended review no decision, only reopening, as a person; Approve not while a comment is open, ATM-1135; sent
- * back only while waiting; rounds the author's, whom the fixture's reader never is) and which comments they may edit
- * (`editable`: their own, not a poke, whatever the review's status). What the page gives is kept: a test's own `can`
- * answers, its own `editable` */
+const servedFile = <F extends { patch: string | null; added?: number; change?: string }>(file: F): F =>
+  file.change !== undefined || file.patch === null
+    ? file
+    : { ...file, ...countsOf(file.patch), change: fingerprintOf(file.patch) };
+
 function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake {
   const status = page.review.status;
   const ended = status === 'approved' || status === 'closed';
@@ -475,7 +968,6 @@ function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake
         reopen: { ok: true },
       }
     : {
-        // A live review is commented on and closed, never approved (ATM-1123)
         approve:
           status === 'live'
             ? no(`${reference} is live: it can’t be approved`)
@@ -503,13 +995,11 @@ function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake
   return {
     ...page,
     can: { ...can, ...page.can },
-    // In the view (ATM-725) unless the test says it is on another round: the fixture serves one page for every view
     chains: page.chains.map((ch) => ({ in_view: true, ...ch, comments: ch.comments.map(mark) })),
+    ...(page.view ? { view: { ...page.view, files: page.view.files.map(servedFile) } } : {}),
   };
 }
 
-/** A reviews list with atm's `ended` on each entry (ATM-714), as the fixture plays atm: approved or closed, unless the
- * entry gives its own */
 function withEnded(list: unknown): unknown {
   const reviews = (list as { reviews?: { review: { status: string }; ended?: boolean }[] } | null)?.reviews;
   if (!Array.isArray(reviews)) return list;
@@ -519,23 +1009,54 @@ function withEnded(list: unknown): unknown {
   };
 }
 
-/** A channel's ID in an app command's arguments: `__CHANNEL__:<id>` as Tauri sends it, or the Channel itself (its
- * `id`) as Playwright passes it */
 function channelId(channel: unknown): number {
   return Number(typeof channel === 'string' ? channel.split(':')[1] : (channel as { id?: unknown } | null)?.id);
 }
 
+const fixtureText = (name: string) => readFileSync(new URL(`../fixtures/${name}.json`, import.meta.url), 'utf8');
+const migratedFixtures = new Map<string, string>();
+
 export function loadFixture(name: string): TasksData {
-  return JSON.parse(readFileSync(new URL(`../fixtures/${name}.json`, import.meta.url), 'utf8'));
+  return JSON.parse(fixtureText(name)) as TasksData;
+}
+
+/** Fixture `name` migrated once, its phases made sprints as `atm db migrate` makes them: for a test that changes it on
+ * each reload and times it, which migrating every changed copy would slow */
+export function migratedFixture(name: string): TasksData {
+  let text = migratedFixtures.get(name);
+  if (text === undefined) {
+    text = fixtureText(name);
+    if (onPhases(text)) {
+      const dir = mkdtempSync(path.join(os.tmpdir(), 'atm-fixture-'));
+      try {
+        writeTaskFiles(dir, text, null);
+        text = readFileSync(path.join(dir, '.agentic-task-manager/tasks.json'), 'utf8');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+    migratedFixtures.set(name, text);
+  }
+  return JSON.parse(text) as TasksData;
+}
+
+/** Fixture `name` without its phases: a project with no sprints, whose loop takes every task */
+export function withoutPhases(name: string): TasksData {
+  const data = loadFixture(name);
+  if (data.meta) delete data.meta.phases;
+  for (const task of data.tasks) delete task.phase;
+  return data;
+}
+
+/** The List's closed sprints, folded under their chip, shown, when it has any */
+export async function showClosedSprints(page: Page) {
+  await expect(page.locator('.task-card').first()).toBeVisible();
+  const toggle = page.locator('#list-closed-toggle');
+  if ((await toggle.count()) && (await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
 }
 
 const toBody = (data: string | TasksData) => JSON.stringify(typeof data === 'string' ? loadFixture(data) : data);
 
-/**
- * A review's page as atm serves it for the view asked (`?round=&against=`): the round and the round against are the
- * ones asked, as atm's are, when no page of that round was set (CR-487 c15: the range shows what was asked). A live
- * review's view (`now`) and a page without a view are served as they are
- */
 function echoedView(page: unknown, url: URL): unknown {
   const round = Number(url.searchParams.get('round'));
   const view = (page as { view?: { now?: unknown } } | undefined)?.view;
@@ -555,28 +1076,23 @@ export class TasksServer {
   private claimsBody: string | null = null;
   private archiveBody: string | null = null;
   private worktreesBody: string | null = null;
-  /** Projects besides the default one: their tasks.json and summary, by id */
   private others = new Map<string, { name: string; body: string; summary: Record<string, unknown> | null }>();
-  /** Projects atm itself finds registered when it works out the default project's task views (ADR-007 §7): their
-   * tasks.json. The page isn't told of them: a reference to one of their tasks is shown from what atm read there */
   private registeredBodies: string[] = [];
-  /** Registered projects whose folder is gone: their names, by id */
   private gone = new Map<string, string>();
-  /** Projects with a logo: the SVG served at p/<id>/logo, by id; null lists one that fails to load */
   private logos = new Map<string, string | null>();
   private listed = true;
-  /** Whether api/projects gives the default project atm's own summary of what it serves (withAtmSummary) */
   private summarized = false;
   /** How many times tasks-archive.json was fetched (it is loaded only when a view needs it) */
   archiveRequests = 0;
-  // Like atm serve: each version of the file has an ETag, and a request that already has it gets a 304 (D-5.1)
+  /** The searches of the project's tasks the page asked atm for (ATM-1214), each its text, "(archived)" after an
+   * archive's */
+  taskSearches: string[] = [];
   private version = 0;
   requests = 0;
   /** How many requests were answered 304 Not Modified */
   notModified = 0;
   /** The queries api/search was asked, in order */
   searches: string[] = [];
-  /** The default project's files for the document viewer, by path: the documents route's answer, or a refusal */
   private documents = new Map<string, { status: number; body: unknown; version: number }>();
   /** The paths the documents route was asked for, in order, and how many were answered 304 */
   documentRequests: string[] = [];
@@ -588,7 +1104,6 @@ export class TasksServer {
     this.documents.set(doc.path, { status: 200, body: doc, version });
   }
 
-  /** The default project's image files the files route serves, by path; the paths it was asked for, in order */
   private images = new Map<string, { contentType: string; body: Buffer }>();
   fileRequests: string[] = [];
 
@@ -597,15 +1112,12 @@ export class TasksServer {
     this.images.set(at ? `${at}:${path}` : path, { contentType, body });
   }
 
-  /** The default project's documents' listing (the documents route without a path, ATM-766): the one a test sets,
-   * else made from the documents set (`setDocument`), each by its title or file name, tracked; the searches it was
-   * asked for, in order ('' for every document) */
-  private documentList: { documents: unknown[]; submodules: unknown[]; more: number; git?: boolean } | null = null;
+  private documentList: { documents: unknown[]; submodules: unknown[]; more: number; git: boolean } | null = null;
   documentListRequests: string[] = [];
   /** The timelines asked for (ATM-817): each request's window and bucket, as its query */
   timelineRequests: string[] = [];
   setDocumentList(listing: { documents: unknown[]; submodules?: unknown[]; more?: number; git?: boolean }) {
-    this.documentList = { submodules: [], more: 0, ...listing };
+    this.documentList = { submodules: [], more: 0, git: true, ...listing };
   }
   private listedDocuments(q: string) {
     const all = this.documentList ?? {
@@ -624,6 +1136,7 @@ export class TasksServer {
         }),
       submodules: [],
       more: 0,
+      git: true,
     };
     const query = q.toLowerCase();
     const documents = query
@@ -639,69 +1152,44 @@ export class TasksServer {
     this.documents.set(path, { status, body: { error }, version: 0 });
   }
 
-  // The default project's reviews (ATM-574): the list, each review's page by reference (for any view: the view asked
-  // for is recorded), each round's sides' files by revision, and the changes the page sent
   private reviewList: unknown = { reviews: [], you: 'Ana' };
   private reviewPages = new Map<string, unknown>();
   private revisionDocuments = new Map<string, unknown>();
   /** The reviews list's queries and the reviews' pages asked for (`CR-7?round=2&against=1`), in order */
   reviewRequests: string[] = [];
+  /** The review page's waits for a change to its review, each `CR-7@<since>` (ATM-1358): answered once the page
+   * `setReview` keeps has another `version`, or with nothing after a short while; a page without one is 404 */
+  reviewChangeWaits: string[] = [];
   /** The changes the page sent: method, path past `reviews`, body, and its session token; a remote project's, the
    * machine it went to (ATM-1051) */
   reviewChanges: { method: string; path: string; body: unknown; session: string | undefined; machine?: string }[] = [];
-  /** What the next changes are answered with: their status and body */
   private reviewChangeAnswer: { status: number; body: unknown } = { status: 201, body: { comment: 'c9' } };
   /** A review change is answered once this settles (ATM-787): a test holds it to see the page before atm answers */
   reviewChangesHeld: Promise<unknown> = Promise.resolve();
+
+  /** The tasks' edits the page sent (ATM-1171): the task's key, the form, the session token */
+  taskEdits: { key: string; body: Record<string, unknown>; session: string | undefined }[] = [];
+  /** What the next edit is answered with, when not atm's (a refusal); none: the edit is made on the served tasks */
+  taskEditRefusal: { status: number; error: string } | null = null;
+  /** Each task's revisions as its store keeps them (ATM-1246), by key; none listed: a store that keeps none */
+  taskRevisions = new Map<string, unknown>();
+  /** The user's undo list as the fixture plays it (ATM-1246): each task's edits, as the fields' values before each */
+  undoList = new Map<string, { done: Record<string, unknown>[]; undone: Record<string, unknown>[] }>();
+  /** The undos and redos the page sent */
+  undoRequests: { key: string; way: string }[] = [];
 
   /** The default project's inbox (ATM-762), and its archive, newest first; atm's rules for its changes, played */
   inbox: FixtureInboxItem[] = [];
   inboxArchive: FixtureInboxItem[] = [];
   /** What the default project's *Asked of you* answers (ATM-814): items it left in other projects, waiting on it */
   askedOfYou: { project: string; project_name: string; item: FixtureInboxItem }[] = [];
-  /** The inbox listings asked for (their query), and the changes the page sent with their session token */
+  /** The inbox's listings asked for (their URL), and the changes the page sent with their session token */
   inboxRequests: string[] = [];
   inboxChanges: { method: string; path: string; body: unknown; session: string | undefined }[] = [];
 
-  /** The inbox's answer to one operation, as atm's routes and commands give it: `[status, body]` */
   private answerInbox(
-    op:
-      | { list: { state?: string | null; archived: boolean } }
-      | { add: string }
-      | { edit: [string, string] }
-      | {
-          decide: [string, { decision?: string; reason?: string }];
-        }
-      | { reply: [string, { kind?: string; body?: string; answers?: string }] },
+    op: { add: string } | { move: [string, { status?: string; reason?: string }] },
   ): [number, unknown] {
-    if ('reply' in op) {
-      const [id, reply] = op.reply;
-      const item = this.inbox.find((i) => i.id === id);
-      if (!item) return [404, { error: `no item ${id}` }];
-      if (!reply.body?.trim()) return [400, { error: 'a reply needs some text' }];
-      if (reply.kind === 'question' && item.state !== 'created')
-        return [403, { error: `${id} isn't open: no more questions` }];
-      if (reply.kind === 'answer' && !item.replies?.some((r) => r.id === reply.answers && r.kind === 'question'))
-        return [404, { error: `no question ${reply.answers ?? ''}` }];
-      const replies = (item.replies ??= []);
-      const made = {
-        id: `r${replies.length + 1}`,
-        kind: reply.kind ?? 'note',
-        body: reply.body.trim(),
-        by: 'Ana',
-        ...(reply.answers ? { answers: reply.answers } : {}),
-      };
-      replies.push(made);
-      withThread(item);
-      return [201, { reply: made }];
-    }
-    if ('list' in op) {
-      const all = (op.list.archived ? this.inboxArchive : this.inbox).map(withThread);
-      const state = op.list.state || 'created';
-      const count = (s: string) => all.filter((i) => i.state === s).length;
-      const items = state === 'all' ? all : all.filter((i) => i.state === state);
-      return [200, { items, created: count('created'), discarded: count('discarded'), injected: count('injected') }];
-    }
     if ('add' in op) {
       if (!op.add.trim()) return [400, { error: 'an item needs some text' }];
       const next = Math.max(0, ...[...this.inbox, ...this.inboxArchive].map((i) => Number(i.id.slice(3)))) + 1;
@@ -713,27 +1201,32 @@ export class TasksServer {
         created_by: 'Ana',
       };
       this.inbox.unshift(item);
-      return [201, { item }];
+      return [
+        201,
+        {
+          item: {
+            ...item,
+            id: `00000000-0000-4000-8000-${String(next).padStart(12, '0')}`,
+            number: next,
+            key: item.id,
+          },
+        },
+      ];
     }
-    const [id] = 'edit' in op ? op.edit : op.decide;
+    const [key, move] = op.move;
+    const id = /(IN-\d+)$/.exec(key)?.[1] ?? key;
     const item = this.inbox.find((i) => i.id === id);
-    if (!item) return [404, { error: `no item ${id}` }];
-    if ('edit' in op) {
-      if (item.state !== 'created') return [403, { error: `${id} isn't open` }];
-      item.text = op.edit[1];
+    if (!item) return [404, { error: `no item ${key}` }];
+    if (move.status === 'discarded' && item.state === 'created' && move.reason?.trim()) {
+      Object.assign(item, { state: 'discarded', reason: move.reason });
       return [200, { item }];
     }
-    const decision = op.decide[1];
-    if (decision.decision === 'discarded' && item.state === 'created' && decision.reason?.trim()) {
-      Object.assign(item, { state: 'discarded', reason: decision.reason });
-      return [200, { item }];
-    }
-    if (decision.decision === 'restored' && item.state === 'discarded') {
+    if (move.status === 'created' && !move.reason && item.state === 'discarded') {
       item.state = 'created';
       delete item.reason;
       return [200, { item }];
     }
-    return [403, { error: `${id} can't be ${decision.decision} now` }];
+    return [403, { error: `${key} can't be ${move.status ?? 'moved'} now` }];
   }
 
   /** Serve the reviews list (`GET …/reviews`) */
@@ -742,7 +1235,6 @@ export class TasksServer {
     return this;
   }
 
-  /** Another project's reviews list (ATM-575, the overview's Reviews over every project); one without is a 404 */
   private projectReviewLists = new Map<string, unknown>();
   setProjectReviews(project: string, list: unknown) {
     this.projectReviewLists.set(project, withEnded(list));
@@ -762,6 +1254,16 @@ export class TasksServer {
     this.reviewPages.set(`${reference}?round=${round}`, withAtmAnswers(reference, page as ReviewPageFake));
     return this;
   }
+
+  /** Serve review `reference`'s files with their patches (`GET …/reviews/<CR>/files?path=…`), those its page's first
+   * answer left without one (ATM-1403) */
+  setReviewFiles(reference: string, files: { path: string; patch: string | null }[]) {
+    this.reviewFiles.set(reference, files);
+    return this;
+  }
+  private reviewFiles = new Map<string, { path: string; patch: string | null }[]>();
+  /** The paths each ask for a review's files named, in order */
+  reviewFileAsks: string[][] = [];
 
   /** Refuse review `reference`'s page as atm serve does (a reference two reviews share is a 400 naming both) */
   refuseReview(reference: string, status: number, error: string) {
@@ -809,14 +1311,12 @@ export class TasksServer {
     return typeof this.meta.id === 'string' && this.meta.id ? this.meta.id : FIXTURE_PROJECT;
   }
 
-  /** A summary of the default project chosen by the test (summary() makes one), over atm's own or none */
   private ownSummary: Record<string, unknown> | null = null;
   withOwnSummary(summary: Record<string, unknown>) {
     this.ownSummary = summary;
     return this;
   }
 
-  /** The default workspace's order of its projects, once one was moved (ATM-904); until then, as they were added */
   private projectOrder: string[] | null = null;
 
   /** The project list api/projects answers with (summaries are null until a test needs them), in the workspace's
@@ -829,7 +1329,6 @@ export class TasksServer {
     return [...listed].sort((a, b) => at(a.id) - at(b.id));
   }
 
-  /** The projects as they were added */
   private addedList() {
     if (!this.listed) return [];
     const project = (id: string, name: string, summary: Record<string, unknown> | null = null) => ({
@@ -868,7 +1367,6 @@ export class TasksServer {
     return JSON.stringify({ ...window, projects });
   }
 
-  /** Workspaces besides `default` (api/v2/workspaces), and the one opened last; their projects aren't served */
   private workspaceList: string[] = [];
   private recentWorkspace = 'default';
 
@@ -887,14 +1385,12 @@ export class TasksServer {
   /** When set, every workspace change is refused with this message, as atm refuses one (ATM-1093) */
   workspaceRefusal: string | null = null;
 
-  /** A workspace's members as the fake has them */
   private membersOf(id: string) {
     if (id === 'default')
       return this.projectList().map((p) => ({ id: p.id, name: p.name, path: p.path, missing: !!p.missing }));
     return this.workspaceMembers.get(id) ?? [];
   }
 
-  /** The list, each with its look and how many projects it lists */
   private workspaceSummary() {
     return ['default', ...this.workspaceList].map((id) => ({
       id,
@@ -903,7 +1399,6 @@ export class TasksServer {
     }));
   }
 
-  /** A workspaces' change (ATM-841), applied to the fake as atm-lib would: its answer's status and body */
   private changeWorkspaces(
     method: string,
     w: string | undefined,
@@ -949,7 +1444,6 @@ export class TasksServer {
       return [201, { result: 'added', project: from }] as const;
     }
     if (method === 'PATCH' && p !== undefined) {
-      // A project's place in the workspace's order (ATM-904): before another, or last
       const ids = w === 'default' ? this.projectList().map((m) => m.id) : this.membersOf(w).map((m) => m.id);
       const before = (body.before ?? null) as string | null;
       if (!ids.includes(p)) return [404, { error: `no project ${p} here` }] as const;
@@ -996,16 +1490,13 @@ export class TasksServer {
       ([key, copy]) => {
         try {
           localStorage.setItem(key, copy);
-        } catch {
-          // No storage: the page starts from the defaults until atm answers
-        }
+        } catch {}
       },
       [CUSTOMIZATION_COPY_KEY, JSON.stringify(value)],
     );
     return this;
   }
 
-  /** The customization's answer, as atm's route gives it */
   private answerCustomization(route: Route) {
     const request = route.request();
     const tag = `"r${this.customizationRevision}"`;
@@ -1036,14 +1527,11 @@ export class TasksServer {
   }
 
   async install() {
-    // The page starts from every tab, as the specs before customization expect (ATM-903), unless a spec sets its own
     await this.page.addInitScript(
       ([key, copy]) => {
         try {
           if (localStorage.getItem(key) === null) localStorage.setItem(key, copy);
-        } catch {
-          // No storage: the page starts from the defaults until atm answers
-        }
+        } catch {}
       },
       [CUSTOMIZATION_COPY_KEY, JSON.stringify(EVERYTHING)],
     );
@@ -1059,7 +1547,12 @@ export class TasksServer {
         }),
       }),
     );
-    // The Workspaces screen's reads and changes (ATM-844, ATM-841)
+    await this.page.route(WAIT_FOR_CHANGES, (route) => {
+      this.waitsForChanges++;
+      return new Promise<void>((answer) => this.waiting.push(answer)).then(() =>
+        route.fulfill({ status: 204, body: '' }).catch(() => {}),
+      );
+    });
     await this.page.route(WORKSPACE_MEMBERS, (route) => {
       const id = decodeURIComponent(WORKSPACE_MEMBERS.exec(route.request().url())![1]);
       return route.fulfill({
@@ -1091,7 +1584,6 @@ export class TasksServer {
       );
       return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(answer) });
     });
-    // Another workspace's list: none of the fixture's projects are in it (a change there is the workspaces' changes')
     await this.page.route(WORKSPACE_PROJECTS, (route) =>
       route.request().method() !== 'GET'
         ? route.fallback()
@@ -1112,8 +1604,6 @@ export class TasksServer {
         }),
       }),
     );
-    // A project's tasks: tasks.json as stored, and the v1 route the dashboard loads (docs/multi-project-api.md §2.5),
-    // the same body as views, with the same ETag, status and counters
     const answerTasks = (route: Route, pattern: RegExp, wrap: (body: string) => string) => {
       const id = decodeURIComponent(pattern.exec(route.request().url())![1]);
       if (id !== this.projectId) {
@@ -1126,8 +1616,6 @@ export class TasksServer {
       const etag = `"v${this.version}"`;
       const headers = this.status === 200 ? { ETag: etag } : undefined;
       const body = this.status === 200 ? wrap(this.body ?? '') : (this.body ?? '');
-      // Playwright's WebKit refuses to fulfill a 304 ("Cannot fulfill with redirect status"): there the whole body,
-      // which the page reads as the same data
       const webkit = this.page.context().browser()?.browserType().name() === 'webkit';
       if (this.status === 200 && route.request().headers()['if-none-match'] === etag && !webkit) {
         this.notModified++;
@@ -1137,8 +1625,41 @@ export class TasksServer {
     };
     await this.page.route(TASKS_JSON, (route) => answerTasks(route, TASKS_JSON, (body) => body));
     await this.page.route(V1_TASKS, (route) => {
-      // ?archived=true: the archive's tasks (T-372), as tasks-archive.json was served: counted, a 404 without one
-      if (new URL(route.request().url()).searchParams.get('archived') === 'true') {
+      const query = new URL(route.request().url()).searchParams;
+      const none = query.get('limit') === '0';
+      if (query.has('limit') && !none) {
+        const answer = this.listAnswer(decodeURIComponent(V1_TASKS.exec(route.request().url())![1]), query);
+        return route.fulfill({ status: answer.status, contentType: 'application/json', body: answer.body });
+      }
+      const search = query.get('search');
+      if (search !== null && query.get('collection') !== 'inbox') {
+        const mine = decodeURIComponent(V1_TASKS.exec(route.request().url())![1]) === this.projectId;
+        const archived = query.get('archived') === 'true';
+        if (!mine || this.body === null || (archived && this.archiveBody === null))
+          return route.fulfill({ status: 404, body: 'not found' });
+        this.taskSearches.push(archived ? `${search} (archived)` : search);
+        const found = atmSearch(this.body, this.archiveBody, archived, search);
+        return 'views' in found
+          ? route.fulfill({ status: 200, contentType: 'application/json', body: found.views })
+          : route.fulfill({
+              status: 400,
+              contentType: 'application/json',
+              body: JSON.stringify({ error: found.refused }),
+            });
+      }
+      if (query.get('collection') === 'inbox') {
+        const mine = decodeURIComponent(V1_TASKS.exec(route.request().url())![1]) === this.projectId;
+        if (!mine || this.body === null) return route.fulfill({ status: 404, body: 'not found' });
+        this.inboxRequests.push(route.request().url());
+        const items = query.get('archived') === 'true' ? this.inboxArchive : this.inbox;
+        const views = asInboxViews(this.body, inboxFile(this.body, items));
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: none ? withoutTasks(views) : views,
+        });
+      }
+      if (query.get('archived') === 'true') {
         const mine = decodeURIComponent(V1_TASKS.exec(route.request().url())![1]) === this.projectId;
         if (mine) this.archiveRequests++;
         return this.archiveBody === null || !mine || this.body === null
@@ -1149,18 +1670,19 @@ export class TasksServer {
               body: asTaskViews(this.body, this.archiveBody, true),
             });
       }
-      return answerTasks(route, V1_TASKS, (body) =>
-        body === this.body
-          ? this.withReviewStatuses(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
-          : asTaskViews(body),
-      );
+      return answerTasks(route, V1_TASKS, (body) => {
+        const views =
+          body === this.body
+            ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
+            : asTaskViews(body);
+        return none ? withoutTasks(views) : views;
+      });
     });
     await this.page.route(V1_STATS, (route) => {
       const url = new URL(route.request().url());
       const id = decodeURIComponent(V1_STATS.exec(url.href)![1]);
       const other = this.others.get(id);
       const body = id === this.projectId ? this.body : (other?.body ?? null);
-      // A body that isn't a task file (a test of the dashboard's error handling) has no stats, as atm refuses it
       if (body === null || !isTaskFile(body))
         return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' });
       const archive = id === this.projectId ? this.archiveBody : null;
@@ -1169,6 +1691,59 @@ export class TasksServer {
         contentType: 'application/json',
         body: asStats(body, archive, url.searchParams),
       });
+    });
+    await this.page.route(V1_SYNC, (route) => {
+      const id = decodeURIComponent(V1_SYNC.exec(route.request().url())![1]);
+      if (id !== this.projectId && !this.others.has(id))
+        return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: this.syncAnswer(id) });
+    });
+    await this.page.route(V1_GRAPH, (route) => {
+      const id = decodeURIComponent(V1_GRAPH.exec(route.request().url())![1]);
+      const answer = this.graphAnswer(id);
+      return answer === null
+        ? route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
+    });
+    await this.page.route(V1_PLAN, (route) => {
+      const [, id, part] = V1_PLAN.exec(route.request().url())!;
+      const answer = this.planAnswer(decodeURIComponent(id), part as 'sprints' | 'releases');
+      return answer === null
+        ? route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
+    });
+    await this.page.route(V1_WORK, (route) => {
+      const id = decodeURIComponent(V1_WORK.exec(route.request().url())![1]);
+      const answer = this.workAnswer(id);
+      return answer === null
+        ? route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
+    });
+    await this.page.route(V1_TASK, (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const url = new URL(route.request().url());
+      const [, id, key] = V1_TASK.exec(url.href)!;
+      const answer = this.taskAnswer(
+        decodeURIComponent(id),
+        decodeURIComponent(key),
+        url.searchParams.get('collection') ?? 'tasks',
+      );
+      return answer === null
+        ? route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "no such task"}' })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
+    });
+    await this.page.route(V1_TALLY, (route) => {
+      const url = new URL(route.request().url());
+      const id = decodeURIComponent(V1_TALLY.exec(url.href)![1]);
+      const answer = this.tallyAnswer(id, url.searchParams.get('collection') ?? 'tasks', url.searchParams);
+      return answer === null
+        ? route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
+    });
+    await this.page.route(V1_LIST, (route) => {
+      const url = new URL(route.request().url());
+      const answer = this.listPageAnswer(decodeURIComponent(V1_LIST.exec(url.href)![1]), url.searchParams);
+      return route.fulfill({ status: answer.status, contentType: 'application/json', body: answer.body });
     });
     await this.page.route(V1_TIMELINE, (route) => {
       const url = new URL(route.request().url());
@@ -1246,6 +1821,37 @@ export class TasksServer {
             body: JSON.stringify({ error: `no review ${decodeURIComponent(review)}` }),
           });
     });
+    await this.page.route(V1_REVIEW_FILES, (route) => {
+      const url = new URL(route.request().url());
+      const [, id, review] = V1_REVIEW_FILES.exec(route.request().url())!;
+      const asked = url.searchParams.getAll('path');
+      this.reviewFileAsks.push(asked);
+      const files = this.reviewFiles.get(decodeURIComponent(review));
+      if (decodeURIComponent(id) !== this.projectId || !files)
+        return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "no such review"}' });
+      const answer = { files: files.filter((f) => asked.includes(f.path)).map(servedFile) };
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) });
+    });
+    await this.page.route(V1_REVIEW_CHANGES, async (route) => {
+      const [, id, review] = V1_REVIEW_CHANGES.exec(route.request().url())!;
+      const since = new URL(route.request().url()).searchParams.get('since');
+      const reference = decodeURIComponent(review);
+      this.reviewChangeWaits.push(`${reference}@${since}`);
+      const version = () => (this.reviewPages.get(reference) as { version?: string } | undefined)?.version;
+      if (decodeURIComponent(id) !== this.projectId || version() === undefined)
+        return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "no such review"}' });
+      for (let waited = 0; version() === since && waited < REVIEW_WAIT_MS; waited += 50)
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      return version() === since
+        ? route.fulfill({ status: 204 }).catch(() => undefined)
+        : route
+            .fulfill({
+              status: 200,
+              contentType: 'application/json',
+              body: JSON.stringify({ review: reference, version: version() }),
+            })
+            .catch(() => undefined);
+    });
     await this.page.route(V2_ANNOTATIONS, (route) => {
       const [, id] = V2_ANNOTATIONS.exec(route.request().url())!;
       if (decodeURIComponent(id) !== this.projectId)
@@ -1272,43 +1878,137 @@ export class TasksServer {
         body: JSON.stringify(this.reviewChangeAnswer.body),
       });
     });
-    await this.page.route(INBOX, (route) => {
+    await this.page.route(V1_HISTORY, (route) => {
+      const id = decodeURIComponent(V1_HISTORY.exec(route.request().url())![1]);
+      const answer = this.historyAnswer(id);
+      return answer === null
+        ? route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: answer });
+    });
+    await this.page.route(V1_CLASHES, (route) => {
+      const id = decodeURIComponent(V1_CLASHES.exec(route.request().url())![1]);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: this.clashesAnswer(id) });
+    });
+    await this.page.route(SETTLEMENTS, (route) => {
       const request = route.request();
-      const [, id, rest] = INBOX.exec(request.url())!;
-      if (decodeURIComponent(id) !== this.projectId)
-        return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' });
-      const url = new URL(request.url());
+      if (request.method() !== 'POST') return route.fallback();
+      const [status, body] = this.settle(
+        request.postDataJSON() as Record<string, unknown>,
+        request.headers()['x-atm-session'],
+      );
+      return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    });
+    await this.page.route(TASK_EDIT, (route) => {
+      const request = route.request();
+      if (request.method() !== 'PATCH') return route.fallback();
+      const [, id, rawKey] = TASK_EDIT.exec(request.url())!;
+      const answer = (status: number, body: unknown) =>
+        route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (decodeURIComponent(id) !== this.projectId || this.body === null)
+        return answer(404, { error: 'unknown project' });
+      const key = decodeURIComponent(rawKey);
+      const body = request.postDataJSON() as Record<string, unknown>;
+      this.taskEdits.push({ key, body, session: request.headers()['x-atm-session'] });
+      if (this.taskEditRefusal) return answer(this.taskEditRefusal.status, { error: this.taskEditRefusal.error });
+      const data = JSON.parse(this.body) as TasksData;
+      const task = (data.tasks ?? []).find((t) => t.key === key || t.id === key) as Record<string, unknown> | undefined;
+      if (!task) return answer(404, { error: `no task ${key}` });
+      const before = Object.fromEntries(
+        Object.keys(body).map((field) => {
+          const name = /^(?:add|remove)_(.+)$/.exec(field)?.[1] ?? field;
+          return [name, task[name]];
+        }),
+      );
+      const kept = this.undoList.get(key) ?? { done: [], undone: [] };
+      this.undoList.set(key, { done: [...kept.done, before], undone: [] });
+      for (const [field, value] of Object.entries(body)) {
+        const list = /^(add|remove)_(.+)$/.exec(field);
+        if (!list) {
+          task[field] = value;
+          continue;
+        }
+        const [, how, name] = list;
+        const had = (task[name] as string[] | undefined) ?? [];
+        const entries = value as string[];
+        task[name] =
+          how === 'add'
+            ? [...had, ...entries.filter((e) => !had.includes(e))]
+            : had.filter((e) => !entries.includes(e));
+      }
+      this.use(data);
+      return answer(200, { generated_at: '2026-11-17T10:00:00Z', task, changed: Object.keys(body) });
+    });
+    await this.page.route(V1_TASK_CHANGES, (route) => {
+      const [, , rawKey] = V1_TASK_CHANGES.exec(route.request().url())!;
+      const key = decodeURIComponent(rawKey);
+      const list = this.undoList.get(key);
+      const edit = (entries: unknown[] | undefined) => (entries?.length ? { kind: 'edit' } : null);
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          history: this.taskRevisions.get(key) ?? null,
+          undo: edit(list?.done),
+          redo: edit(list?.undone),
+        }),
+      });
+    });
+    await this.page.route(TASK_UNDO, (route) => {
+      const request = route.request();
+      if (request.method() !== 'POST') return route.fallback();
+      const [, , rawKey, way] = TASK_UNDO.exec(request.url())!;
+      const key = decodeURIComponent(rawKey);
+      this.undoRequests.push({ key, way });
+      const answer = (status: number, body: unknown) =>
+        route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      const list = this.undoList.get(key) ?? { done: [], undone: [] };
+      const [from, to] = way === 'undo' ? [list.done, list.undone] : [list.undone, list.done];
+      const entry = from.pop();
+      if (!entry) return answer(404, { error: `no change of ${key} to ${way}` });
+      const data = JSON.parse(this.body ?? '{}') as TasksData;
+      const task = (data.tasks ?? []).find((t) => t.key === key || t.id === key) as Record<string, unknown>;
+      to.push(Object.fromEntries(Object.keys(entry).map((field) => [field, task[field]])));
+      for (const [field, value] of Object.entries(entry)) {
+        if (value === undefined) delete task[field];
+        else task[field] = value;
+      }
+      this.use(data);
+      return answer(200, { generated_at: '2026-11-17T10:00:00Z', task, change: { kind: 'edit' } });
+    });
+    await this.page.route(TASK_CHANGE, (route) => {
+      const request = route.request();
+      const [, id, rawKey] = TASK_CHANGE.exec(request.url())!;
+      const adding = request.method() === 'POST' && !rawKey;
+      const moving = request.method() === 'PUT' && rawKey;
+      if (!adding && !moving) return route.fallback();
       const answer = ([status, body]: [number, unknown]) =>
         route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-      // Asked of you (ATM-814): what other projects' inboxes ask about what this one left there
-      if (request.method() === 'GET' && rest === '/asked') return answer([200, { asked: this.askedOfYou }]);
-      if (request.method() === 'GET') {
-        this.inboxRequests.push(url.search);
-        return answer(
-          this.answerInbox({
-            list: { state: url.searchParams.get('state'), archived: url.searchParams.get('archived') === '1' },
-          }),
-        );
-      }
-      const path = rest ?? '';
-      const body = request.postDataJSON() as { text?: string; decision?: string; reason?: string };
+      if (decodeURIComponent(id) !== this.projectId) return answer([404, { error: 'unknown project' }]);
+      const body = request.postDataJSON() as { collection?: string; text?: string; status?: string; reason?: string };
+      const path = rawKey ? `/${rawKey}/status` : '';
       this.inboxChanges.push({ method: request.method(), path, body, session: request.headers()['x-atm-session'] });
-      const replied = /^\/?([^/]+)\/replies$/.exec(path);
-      if (request.method() === 'POST' && replied)
-        return answer(this.answerInbox({ reply: [decodeURIComponent(replied[1]), body as never] }));
-      const [, item, decisions] = /^\/?([^/]*)(\/decisions)?$/.exec(path) ?? [];
-      if (request.method() === 'POST' && !item) return answer(this.answerInbox({ add: body.text ?? '' }));
-      if (request.method() === 'PATCH' && item && !decisions)
-        return answer(this.answerInbox({ edit: [decodeURIComponent(item), body.text ?? ''] }));
-      if (request.method() === 'POST' && item && decisions)
-        return answer(this.answerInbox({ decide: [decodeURIComponent(item), body] }));
-      return answer([405, { error: 'no such route' }]);
+      if (adding)
+        return answer(
+          body.collection === 'inbox'
+            ? this.answerInbox({ add: body.text ?? '' })
+            : [400, { error: 'only an inbox item is added here' }],
+        );
+      return answer(this.answerInbox({ move: [decodeURIComponent(rawKey), body] }));
+    });
+    await this.page.route(INBOX_ASKED, (route) => {
+      const [, id] = INBOX_ASKED.exec(route.request().url())!;
+      if (decodeURIComponent(id) !== this.projectId)
+        return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "unknown project"}' });
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ asked: this.askedOfYou }),
+      });
     });
     await this.page.route(V1_DOCUMENTS, (route) => {
       const url = new URL(route.request().url());
       const path = url.searchParams.get('path') ?? '';
       const revision = url.searchParams.get('at');
-      // No path: the documents' listing (ATM-766), tagged by what it answers
       if (!path && !revision) {
         const q = url.searchParams.get('q') ?? '';
         this.documentListRequests.push(q);
@@ -1368,8 +2068,6 @@ export class TasksServer {
     });
   }
 
-  /** api/search's answer (docs/multi-project-api.md 2.4): per project, the IDs of the tasks in which every word of
-   * `q` appears in the ID, name, description, type, labels or notes, or the project's name */
   private search(q: string): Record<string, string[]> {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) return {};
@@ -1404,12 +2102,12 @@ export class TasksServer {
   worktrees(worktrees: Record<string, unknown>[] | null) {
     this.worktreesBody =
       worktrees === null ? null : JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', worktrees });
+    this.version++;
     return this;
   }
 
   /** The paths of requests the page made to the server's routes (api/, p/), when it plays the app (asApp) */
   httpRequests: string[] = [];
-  /** The address of the deep link the app was started with (link), and the page's channel for later ones */
   private startLink: string | null = null;
   private linkChannel: number | null = null;
   private linkMessages = 0;
@@ -1434,7 +2132,6 @@ export class TasksServer {
     );
   }
 
-  /** The page's menu channel (T-512), and what it last reported the menu shows */
   private menuChannel: number | null = null;
   private menuMessages = 0;
   menuState: Record<string, unknown> | null = null;
@@ -1536,11 +2233,8 @@ export class TasksServer {
   needsYouCalls: { workspace: string; choice: Record<string, boolean>; badge: boolean; notify: boolean }[] = [];
   /** The external links the page asked the app to open in the user's browser (`open_url`, T-551), in order */
   openedUrls: string[] = [];
-  /** The harnesses that have atm's skills (connect_agents adds one) */
   private agentsConnected = new Set<string>();
 
-  /** The harnesses' status, as `agents_status` reports it: Claude Code's folder, and the one Codex and Cursor (found
-   * here) share with others, Cursor listing atm's skills twice once both have them (T-413) */
   private harnessStatus() {
     const harness = (id: string, label: string, folder: string, tools: [string, string, boolean][]) => ({
       harness: id,
@@ -1588,13 +2282,10 @@ export class TasksServer {
           const kept = JSON.parse(localStorage.getItem('atm-dashboard') ?? '{}') as Record<string, unknown>;
           if (!('rowsUpgraded' in kept))
             localStorage.setItem('atm-dashboard', JSON.stringify({ ...kept, rowsUpgraded: workspaces }));
-        } catch {
-          // No storage: every start is the first
-        }
+        } catch {}
       }, UPGRADED_WORKSPACES);
     }
     this.page.on('request', (r) => {
-      // A new page: its channels are its own, numbered from the start (ATM-1039)
       if (r.isNavigationRequest() && r.frame() === this.page.mainFrame()) {
         this.machineChannels.clear();
         this.channelIndex.clear();
@@ -1603,7 +2294,6 @@ export class TasksServer {
       if (/^\/(api|p)\//.test(pathname)) this.httpRequests.push(pathname);
     });
     await this.page.exposeFunction('__atmInvoke', async (command: string, args: Record<string, unknown>) => {
-      // As the page asks, before any answer is held
       this.commands.push({ command, project: typeof args.project === 'string' ? args.project : null });
       if (command === 'install_update') return this.answerInstall(args);
       if (command === 'add_machine') return this.answerAddMachine(args);
@@ -1617,7 +2307,6 @@ export class TasksServer {
         __atmInvoke: (command: string, args: unknown) => Promise<{ ok?: unknown; error?: unknown }>;
       };
       w.isTauri = true;
-      // The callbacks Tauri's IPC calls back (a channel's messages), by ID, so a test can send on a channel
       const callbacks: Record<number, (message: unknown) => void> = {};
       w.__atmCallbacks = callbacks;
       let next = 0;
@@ -1630,16 +2319,12 @@ export class TasksServer {
           return next;
         },
         unregisterCallback: () => {},
-        // The app's asset scheme (`atm:`, ADR-005) is this test server, which serves CompMD's build with atm serve's
-        // headers (serve.mjs); any other scheme as Tauri writes it on macOS
         convertFileSrc: (path: string, protocol = 'asset') =>
           protocol === 'atm'
             ? `${location.origin}/${encodeURIComponent(path)}`
             : `${protocol}://localhost/${encodeURIComponent(path)}`,
         metadata: { currentWindow: { label: 'main' }, currentWebview: { windowLabel: 'main', label: 'main' } },
       };
-      // What CompMD's plugin gives the page, the bundle's origin (ADR-006): here the test server's, which serves the
-      // same bundle as atm serve, as the plugin serves it on compmd:
       w.__COMPMD__ = { origin: `${location.origin}/assets/compmd/${version}/compmd/` };
     }, compmdVersion());
     return this;
@@ -1657,8 +2342,14 @@ export class TasksServer {
   }[] = [];
   /** The machines `list_machines` answers (ATM-1038) */
   machines: { id: string; name: string; host: string; user?: string; port?: number; route?: string }[] = [];
-  /** What atm on a machine answers to whoami through `remote_request` (ATM-1042) */
-  machineWhoami: Record<string, unknown> = { atm: true, version: '0.50.0', os: 'linux', arch: 'aarch64' };
+  /** What atm on a machine answers to whoami through `remote_request` (ATM-1042), the change API this page's (ATM-1196) */
+  machineWhoami: Record<string, unknown> = {
+    atm: true,
+    version: '0.50.0',
+    os: 'linux',
+    arch: 'aarch64',
+    api: API_VERSION,
+  };
   /** What `machine_projects` answers, by machine ID: its workspaces with their projects */
   machineCatalogs: Record<string, { workspaces: unknown[] }> = {};
   /** The machine commands the page called, with their arguments (the channel left out) */
@@ -1684,8 +2375,6 @@ export class TasksServer {
     return script.error ? { error: { kind: 'failed', message: script.error } } : { ok: script.ok };
   }
 
-  /** Each machine's workspaces as atm there answers them through `remote_request` (ATM-1039): their projects, each
-   * with its task file */
   private remoteMachines: Record<string, Record<string, { id: string; name: string; path: string; body: string }[]>> =
     {};
 
@@ -1705,12 +2394,9 @@ export class TasksServer {
   machineStates: Record<string, { state: Record<string, unknown>; words: string | null }> = {};
   /** The requests the page sent through `remote_request`, as `<machine> <method> <path>` */
   remoteRequests: string[] = [];
-  /** The pages' machine watches: each machine's channels */
   private machineChannels = new Map<string, number[]>();
-  /** The next index of each channel's message, as Tauri's channels number them */
   private channelIndex = new Map<number, number>();
 
-  /** A message on the page's channel `id`, numbered after the last */
   private async sendOn(id: number, message: unknown) {
     const at = this.channelIndex.get(id) ?? 0;
     this.channelIndex.set(id, at + 1);
@@ -1740,7 +2426,6 @@ export class TasksServer {
     return { ok: ++this.nextSubscription };
   }
 
-  /** *Retry now*: the machine connected again */
   private async answerRetryMachine(args: Record<string, unknown>): Promise<{ ok?: unknown; error?: unknown }> {
     const machine = String(args.machine);
     this.machineCalls.push({ command: 'retry_machine', args: { machine } });
@@ -1749,7 +2434,6 @@ export class TasksServer {
     return { ok: null };
   }
 
-  /** `remote_request`: atm on the machine's answer, from `remoteMachines`; a machine not connected fails it */
   private remoteAnswer(args: Record<string, unknown>): { ok?: unknown; error?: unknown } {
     const machine = String(args.machine);
     const request = args.request as { method: string; path: string; body: number[] };
@@ -1764,7 +2448,6 @@ export class TasksServer {
       },
     });
     if (request.path === '__atm/whoami') return answer(200, this.machineWhoami);
-    // A workspace's search and All projects' timeline there (ATM-1041), over its projects
     const [whole, wholeWorkspace, across] =
       /^api\/v2\/workspaces\/([^/]+)\/(search|timeline)$/.exec(request.path.split('?')[0]) ?? [];
     if (whole) {
@@ -1797,7 +2480,6 @@ export class TasksServer {
     const [, workspace, rest] = /^api\/v2\/workspaces\/([^/]+)\/projects(.*)$/.exec(request.path.split('?')[0]) ?? [];
     const projects = workspace ? this.remoteMachines[machine]?.[decodeURIComponent(workspace)] : undefined;
     if (!projects) return answer(404, { error: 'not found' });
-    // With each one's summary, as atm serve lists them (its Omniboard cards: ATM-1041)
     if (!rest)
       return answer(200, {
         projects: projects.map(({ id, name, path, body }) => ({ id, name, path, summary: atmSummary(body) })),
@@ -1805,7 +2487,6 @@ export class TasksServer {
     const [, id, route] = /^\/([^/]+)\/(.+)$/.exec(rest) ?? [];
     const project = projects.find((p) => p.id === decodeURIComponent(id ?? ''));
     if (!project) return answer(404, { error: 'unknown project' });
-    // Its reviews (ATM-1051): the pages and answers this machine's are served from, its changes recorded the same way
     const [inReviews, review] = /^reviews(?:\/([^/]+))?/.exec(route) ?? [];
     if (inReviews) {
       if (request.method !== 'GET') {
@@ -1824,11 +2505,17 @@ export class TasksServer {
         ? answer(200, { generated_at: '2026-11-17T10:00:00Z', ...(found as object) })
         : answer(404, { error: `no review ${review}` });
     }
+    const query = new URLSearchParams(request.path.split('?')[1] ?? '');
     if (route === 'tasks') {
-      const parsed = JSON.parse(asTaskViews(project.body)) as Record<string, unknown>;
+      const parsed = JSON.parse(
+        query.has('limit') ? asListPage(asTaskViews(project.body), query, null) : asTaskViews(project.body),
+      ) as Record<string, unknown>;
       delete parsed.generated_at;
       return answer(200, parsed);
     }
+    if (route === 'tally') return answer(200, JSON.parse(asTally(asTaskViews(project.body), null, query)));
+    if (route === 'sprints' || route === 'releases')
+      return answer(200, JSON.parse(asPlan(asTaskViews(project.body), route)));
     if (route === 'timeline') {
       const parsed = JSON.parse(asTimeline(project.body, null, new URLSearchParams(request.path.split('?')[1] ?? '')));
       delete parsed.generated_at;
@@ -1839,8 +2526,6 @@ export class TasksServer {
     return answer(404, { error: 'not found' });
   }
 
-  /** `install_update` (T-526): its progress on the page's channel (`updateProgress`, in order), then, once
-   * `updateInstallHeld` lets it go, installed (true), or why it failed (`updateFails`) */
   private async answerInstall(args: Record<string, unknown>): Promise<{ ok?: unknown; error?: unknown }> {
     this.updateCalls.push('install_update');
     if (this.updateFails) return { error: { kind: 'failed', message: this.updateFails } };
@@ -1865,7 +2550,289 @@ export class TasksServer {
    * without a status and a test sets them here; atm's own reading and choice are tested by atm-lib and the CLI suite */
   reviewStatuses: Record<string, string> = {};
 
-  /** Task views (as text) with the statuses of the reviews each task links, as atm serves them */
+  private archiveKept = true;
+
+  /** Answer for the default project as atm does for a store that keeps no archive: `archive: 'not_needed'` and no
+   * archived tasks, whatever its meta says */
+  archiveNotNeeded() {
+    this.archiveKept = false;
+    this.version++;
+    return this;
+  }
+
+  private syncStatus: SyncStatus | null = null;
+
+  /** Answer the default project's sync route with `status` from now on (its next load reads it) */
+  syncing(status: SyncStatus | null) {
+    this.syncStatus = status;
+    return this;
+  }
+
+  private clashList: FieldClash[] = [];
+  /** Each settlement the page sent, its body and session token */
+  settlements: { body: Record<string, unknown>; session: string | undefined }[] = [];
+  /** The clashes as they are once someone settled meanwhile: the next settlement is refused (409) and they are these */
+  settledMeanwhile: FieldClash[] | null = null;
+
+  /** Answer the default project's clashes route with `clashes` from now on */
+  clashing(clashes: FieldClash[]) {
+    this.clashList = clashes;
+    return this;
+  }
+
+  private clashesAnswer(project: string): string {
+    return JSON.stringify({ clashes: project === this.projectId ? this.clashList : [] });
+  }
+
+  private settle(body: Record<string, unknown>, session: string | undefined): [number, unknown] {
+    this.settlements.push({ body, session });
+    if (this.settledMeanwhile) {
+      this.clashList = this.settledMeanwhile;
+      this.settledMeanwhile = null;
+      return [409, { error: `the clash ${String(body.clash)} changed or was settled since: look at it again` }];
+    }
+    if (!this.clashList.some((c) => c.id === body.clash)) return [409, { error: 'settled already' }];
+    this.clashList = this.clashList.filter((c) => c.id !== body.clash);
+    return [200, { clashes: this.clashList }];
+  }
+
+  private graphAnswer(project: string, as: typeof asGraph = asGraph): string | null {
+    const mine = project === this.projectId;
+    const body = mine ? this.body : (this.others.get(project)?.body ?? null);
+    if (body === null || !isTaskFile(body)) return null;
+    const working = mine
+      ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
+      : asTaskViews(body);
+    const archived = mine ? this.archivedViews(body) : null;
+    return as(working, archived);
+  }
+
+  /** How many times the page asked for the default project's sprints and releases (ATM-1256) */
+  planRequests = 0;
+
+  private planAnswer(project: string, part: 'sprints' | 'releases'): string | null {
+    if (project === this.projectId) this.planRequests++;
+    return this.graphAnswer(project, (working) => asPlan(working ?? '{}', part));
+  }
+
+  private workAnswer(project: string): string | null {
+    return this.graphAnswer(project, asWork);
+  }
+
+  /** How many times the page asked for the default project's history (ATM-1232) */
+  historyRequests = 0;
+
+  private historyAnswer(project: string): string | null {
+    if (project === this.projectId) this.historyRequests++;
+    return this.graphAnswer(project, asHistory);
+  }
+
+  private taskAnswer(project: string, key: string, collection: string): string | null {
+    const mine = project === this.projectId;
+    const body = mine ? this.body : (this.others.get(project)?.body ?? null);
+    if (body === null || !isTaskFile(body)) return null;
+    if (collection === 'inbox')
+      return mine
+        ? asTaskDetail(
+            asInboxViews(body, inboxFile(body, this.inbox)),
+            asInboxViews(body, inboxFile(body, this.inboxArchive)),
+            key,
+          )
+        : null;
+    const working = mine
+      ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
+      : asTaskViews(body);
+    const archived = mine ? this.archivedViews(body) : null;
+    return asTaskDetail(working, archived, key, body);
+  }
+
+  private tallyAnswer(
+    project: string,
+    collection: string,
+    query: URLSearchParams = new URLSearchParams(),
+  ): string | null {
+    const mine = project === this.projectId;
+    const body = mine ? this.body : (this.others.get(project)?.body ?? null);
+    if (body === null || !isTaskFile(body)) return null;
+    if (collection === 'inbox')
+      return mine
+        ? asTally(
+            asInboxViews(body, inboxFile(body, this.inbox)),
+            asInboxViews(body, inboxFile(body, this.inboxArchive)),
+          )
+        : null;
+    const working = mine
+      ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
+      : asTaskViews(body);
+    const archived = mine ? this.archivedViews(body) : null;
+    const search = query.get('search');
+    const found = search
+      ? { working: this.searchFound(body, false, search), archived: this.searchFound(body, true, search) }
+      : undefined;
+    return asTally(working, archived, query, found);
+  }
+
+  private searchFound(body: string, archived: boolean, text: string): ReadonlySet<string> {
+    if (archived && this.archiveBody === null) return new Set();
+    const found = atmSearch(body, this.archiveBody, archived, text);
+    return new Set('views' in found ? viewsIn(found.views).map((v) => String(v.task.id)) : []);
+  }
+
+  private listAnswer(project: string, query: URLSearchParams): { status: number; body: string } {
+    const mine = project === this.projectId;
+    const body = mine ? this.body : (this.others.get(project)?.body ?? null);
+    const archived = query.get('archived') === 'true';
+    if (query.get('collection') === 'inbox') {
+      if (!mine || body === null) return { status: 404, body: '{"error": "not found"}' };
+      this.listRequests.push(query.toString());
+      const items = asInboxViews(body, inboxFile(body, archived ? this.inboxArchive : this.inbox));
+      return { status: 200, body: asListPage(items, query, null) };
+    }
+    if (body === null || (archived && (!mine || this.archiveBody === null)))
+      return { status: 404, body: '{"error": "not found"}' };
+    if (mine) this.listRequests.push(query.toString());
+    const views = archived
+      ? asTaskViews(body, this.archiveBody, true)
+      : mine
+        ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
+        : asTaskViews(body);
+    const search = query.get('search');
+    if (search) {
+      const found = atmSearch(body, this.archiveBody, archived, search);
+      if ('refused' in found) return { status: 400, body: JSON.stringify({ error: found.refused }) };
+      return {
+        status: 200,
+        body: asListPage(views, query, new Set(viewsIn(found.views).map((v) => String(v.task.id)))),
+      };
+    }
+    return { status: 200, body: asListPage(views, query, null) };
+  }
+
+  /** The List's page queries (ATM-1235) the default project's tasks route was asked, in order */
+  listRequests: string[] = [];
+
+  /** The groupings the default project's list route was asked for, in order */
+  listPageRequests: string[] = [];
+
+  private listPageAnswer(project: string, given: URLSearchParams): { status: number; body: string } {
+    const query = new URLSearchParams(given);
+    const by = query.get('by') ?? 'sprint';
+    const asked = query.getAll('group');
+    query.delete('by');
+    query.delete('group');
+    const mine = project === this.projectId;
+    const body = mine ? this.body : (this.others.get(project)?.body ?? null);
+    const tally = this.tallyAnswer(project, 'tasks', query);
+    if (body === null || tally === null) return { status: 404, body: '{"error": "unknown project"}' };
+    if (mine) this.listPageRequests.push(by);
+    type GroupFacet = { values: { value: string; tasks: number }[]; none: number };
+    const facets = (JSON.parse(tally) as { working: { facets: Record<'sprint' | 'label' | 'component', GroupFacet> } })
+      .working.facets;
+    const groupKeys = (): string[] => {
+      if (by === 'none') return ['all'];
+      const facet = facets[by as 'sprint' | 'label' | 'component'];
+      const none = by === 'sprint' ? ':backlog' : ':none';
+      const selected =
+        by === 'sprint'
+          ? [...query.getAll('sprint'), ...(query.get('backlog') === 'true' ? [none] : [])]
+          : query.getAll(by);
+      return [...facet.values.filter((v) => v.tasks > 0).map((v) => v.value), ...(facet.none > 0 ? [none] : [])].filter(
+        (key) => selected.length === 0 || selected.includes(key),
+      );
+    };
+    const groupOf = (key: string) => {
+      const narrowed = new URLSearchParams(query);
+      if (by === 'sprint') {
+        narrowed.delete('sprint');
+        narrowed.delete('backlog');
+        if (key === ':backlog') narrowed.set('backlog', 'true');
+        else narrowed.set('sprint', key);
+      } else if (by !== 'none') narrowed.set(by, key);
+      narrowed.set('offset', '0');
+      narrowed.set('limit', '50');
+      const { tasks, total, kinds } = JSON.parse(this.listAnswer(project, narrowed).body) as {
+        tasks: ServedView[];
+        total: number;
+        kinds: unknown;
+      };
+      return { key, tasks: tasks.map(asListRow), total, kinds };
+    };
+    const views = mine
+      ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
+      : asTaskViews(body);
+    const heading = {
+      facts: JSON.parse(withoutTasks(views)) as unknown,
+      sprints: JSON.parse(asPlan(views, 'sprints')) as unknown,
+      releases: JSON.parse(asPlan(views, 'releases')) as unknown,
+      claims: { claims: mine && this.claimsBody !== null ? (JSON.parse(this.claimsBody) as unknown) : {} },
+      sync: JSON.parse(this.syncAnswer(project)) as unknown,
+      tally: JSON.parse(this.tallyAnswer(project, 'tasks')!) as unknown,
+      facets: JSON.parse(tally) as unknown,
+      stats: JSON.parse(asStats(body, mine ? this.archiveBody : null, new URLSearchParams())) as unknown,
+    };
+    return {
+      status: 200,
+      body: JSON.stringify({
+        generated_at: new Date().toISOString(),
+        heading,
+        groups: groupKeys()
+          .filter((key) => asked.length === 0 || asked.includes(key))
+          .map(groupOf),
+      }),
+    };
+  }
+
+  private archivedViews(body: string): string | null {
+    return this.archiveBody !== null && this.archiveKept ? asTaskViews(body, this.archiveBody, true) : null;
+  }
+
+  private syncAnswer(project: string): string {
+    return JSON.stringify({ sync: project === this.projectId ? this.syncStatus : null });
+  }
+
+  private servedViews(text: string): string {
+    const reviewed = this.withWorktreeCopies(this.withCommitLocations(this.withReviewStatuses(text)));
+    if (this.archiveKept) return reviewed;
+    return JSON.stringify({ ...(JSON.parse(reviewed) as Record<string, unknown>), archive: 'not_needed' });
+  }
+
+  /** Where the default project's tasks' work is, by task ID (ATM-1217): what atm reads from git's refs into each
+   * task's `derived.commit_location`. The fixture's views come from atm run outside git, so a test sets them here;
+   * atm's own reading is tested by atm-lib's `commit_location` tests and the CLI suite */
+  commitLocations: Record<string, CommitLocation> = {};
+
+  private withCommitLocations(text: string): string {
+    if (!Object.keys(this.commitLocations).length) return text;
+    const parsed = JSON.parse(text) as { tasks?: { task: { id?: string }; derived: Record<string, unknown> }[] };
+    for (const view of parsed.tasks ?? []) {
+      const location = view.task.id ? this.commitLocations[view.task.id] : undefined;
+      if (location) view.derived = { ...view.derived, commit_location: location };
+    }
+    return JSON.stringify(parsed);
+  }
+
+  private withWorktreeCopies(text: string): string {
+    type View = { task: { id?: string }; derived: Record<string, unknown> };
+    type LinkedWorktree = { path: string; branch?: string | null; main: boolean; tasks?: View[]; shown?: string[] };
+    const worktrees = this.worktreesBody
+      ? (JSON.parse(this.worktreesBody) as { worktrees: LinkedWorktree[] }).worktrees.filter((w) => !w.main)
+      : [];
+    if (!worktrees.length) return text;
+    const parsed = JSON.parse(text) as { tasks?: View[] };
+    const views = parsed.tasks ?? [];
+    for (const tree of worktrees) {
+      const fromHere = new Set(tree.shown ?? []);
+      for (const copy of tree.tasks ?? []) {
+        if (!copy.task.id || !fromHere.has(copy.task.id)) continue;
+        const shown = { ...copy, derived: { ...copy.derived, from_worktree: tree.branch ?? tree.path } };
+        const at = views.findIndex((v) => v.task.id === copy.task.id);
+        if (at === -1) views.push(shown);
+        else views[at] = shown;
+      }
+    }
+    return JSON.stringify({ ...parsed, tasks: views });
+  }
+
   private withReviewStatuses(text: string): string {
     if (!Object.keys(this.reviewStatuses).length) return text;
     const parsed = JSON.parse(text) as {
@@ -1893,8 +2860,6 @@ export class TasksServer {
   /** Every command the page called, in order, with the project it named (ATM-776) */
   commands: { command: string; project: string | null }[] = [];
 
-  /** A command's answer, a reload command's as the app's `ReloadAnswer` (ATM-768): its tag (a hash of the answer and what
-   * asked for it) and its body, or none when the page's `known` tag is still it */
   private reload(command: string, args: Record<string, unknown>): { ok?: unknown; error?: unknown } {
     const answer = this.answerCommand(command, args);
     if (!['list_projects', 'project_tasks', 'claims', 'worktrees'].includes(command) || !('ok' in answer))
@@ -1909,7 +2874,6 @@ export class TasksServer {
     return { ok: { tag, body } };
   }
 
-  /** What the app's command answers: `{ok}`, or `{error}` as its `AppError` */
   private answerCommand(command: string, args: Record<string, unknown>): { ok?: unknown; error?: unknown } {
     const unknown = { error: { kind: 'not_found', message: 'unknown project' } };
     const views = (text: string) => {
@@ -1927,12 +2891,10 @@ export class TasksServer {
             recent: 'default',
           },
         };
-      // Another workspace's list (`workspaces`): none of the fixture's projects are in it
       case 'list_projects':
         return (args.workspace ?? 'default') === 'default'
           ? { ok: { projects: this.projectList(), remote: this.remote } }
           : { ok: { projects: [], remote: [] } };
-      // A remote project's routes, answered by atm on its machine (ATM-1039)
       case 'remote_request':
         return this.remoteAnswer(args);
       case 'subscribe_remote':
@@ -1942,15 +2904,28 @@ export class TasksServer {
       case 'project_tasks': {
         this.projectTaskRequests++;
         if (!body) return unknown;
-        const archived = (args.filters as { archived?: boolean } | undefined)?.archived;
+        const filters = args.filters as { archived?: boolean; collection?: string; limit?: unknown } | undefined;
+        const none = filters?.limit === 0;
+        const loaded = (text: string) => views(none ? withoutTasks(text) : text);
+        if (filters?.limit !== undefined && !none) {
+          const answer = this.listAnswer(project, queryOfFilters(filters));
+          return answer.status === 200
+            ? { ok: views(answer.body) }
+            : { error: { kind: answer.status === 404 ? 'not_found' : 'invalid', message: answer.body } };
+        }
+        if (filters?.collection === 'inbox')
+          return project !== this.projectId
+            ? unknown
+            : { ok: loaded(asInboxViews(body, inboxFile(body, filters.archived ? this.inboxArchive : this.inbox))) };
+        const archived = filters?.archived;
         if (archived)
           return this.archiveBody === null || project !== this.projectId
             ? { error: { kind: 'not_found', message: 'not found' } }
             : { ok: views(asTaskViews(body, this.archiveBody, true)) };
         return {
-          ok: views(
+          ok: loaded(
             project === this.projectId
-              ? this.withReviewStatuses(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
+              ? this.servedViews(asTaskViews(body, this.archiveBody, false, this.registeredBodies))
               : asTaskViews(body),
           ),
         };
@@ -1962,6 +2937,60 @@ export class TasksServer {
         if (typeof args.from === 'number') query.set('from', String(args.from));
         if (typeof args.to === 'number') query.set('to', String(args.to));
         return { ok: views(asStats(body, project === this.projectId ? this.archiveBody : null, query)) };
+      }
+      case 'project_sync':
+        if (!body) return unknown;
+        return { ok: views(this.syncAnswer(project)) };
+      case 'project_graph': {
+        const answer = this.graphAnswer(project);
+        return answer === null ? unknown : { ok: views(answer) };
+      }
+      case 'project_sprints':
+      case 'project_releases': {
+        const answer = this.planAnswer(project, command === 'project_sprints' ? 'sprints' : 'releases');
+        return answer === null ? unknown : { ok: views(answer) };
+      }
+      case 'project_history': {
+        const answer = this.historyAnswer(project);
+        return answer === null ? unknown : { ok: views(answer) };
+      }
+      case 'project_clashes':
+        return { ok: views(this.clashesAnswer(project)) };
+      case 'settle_clash': {
+        const [status, answer] = this.settle(args.settlement as Record<string, unknown>, undefined);
+        return status === 200
+          ? { ok: views(JSON.stringify(answer)) }
+          : { error: { kind: 'conflict', message: (answer as { error: string }).error } };
+      }
+      case 'project_work': {
+        const answer = this.workAnswer(project);
+        return answer === null ? unknown : { ok: views(answer) };
+      }
+      case 'project_task': {
+        const answer = this.taskAnswer(
+          project,
+          String(args.key),
+          typeof args.collection === 'string' ? args.collection : 'tasks',
+        );
+        return answer === null ? { error: { kind: 'not_found', message: 'no such task' } } : { ok: views(answer) };
+      }
+      case 'project_tally': {
+        const filters = (args.filters ?? {}) as Record<string, unknown>;
+        const answer = this.tallyAnswer(
+          project,
+          typeof filters.collection === 'string' ? filters.collection : 'tasks',
+          queryOfFilters(filters),
+        );
+        return answer === null ? unknown : { ok: views(answer) };
+      }
+      case 'project_list': {
+        const query = queryOfFilters((args.filters ?? {}) as Record<string, unknown>);
+        query.set('by', String(args.by ?? 'sprint'));
+        for (const key of Array.isArray(args.groups) ? (args.groups as string[]) : []) query.append('group', key);
+        const answer = this.listPageAnswer(project, query);
+        return answer.status === 200
+          ? { ok: views(answer.body) }
+          : { error: { kind: answer.status === 404 ? 'not_found' : 'invalid', message: answer.body } };
       }
       case 'project_timeline': {
         if (!body || !isTaskFile(body)) return unknown;
@@ -1976,7 +3005,6 @@ export class TasksServer {
         this.timelineRequests.push(query.toString());
         return { ok: views(this.allTimeline(query)) };
       }
-      // The user's customization (ATM-903): its revision named by a change, as the route's If-Match
       case 'customization':
         return {
           ok: {
@@ -2000,13 +3028,11 @@ export class TasksServer {
       }
       case 'project_reviews':
         return body ? { ok: this.reviewList ?? { reviews: [], you: 'Ana' } } : unknown;
-      // The documents, as their routes answer them (ATM-809's specs open them in the app)
       case 'project_documents':
         if (project !== this.projectId) return unknown;
         this.documentListRequests.push(String(args.q ?? ''));
         return { ok: this.listedDocuments(String(args.q ?? '')) };
       case 'document': {
-        // At a revision (a review's sides, ATM-883's specs in the app), as `setRevisionDocument` gave it
         const path = String(args.path ?? '');
         const missing = { error: { kind: 'not_found', message: 'not in the project' } };
         if (project !== this.projectId) return missing;
@@ -2014,7 +3040,6 @@ export class TasksServer {
           const found = this.revisionDocuments.get(`${args.at}:${path}`);
           return found ? { ok: found } : missing;
         }
-        // The working copy's, kept as the documents route answers it: its document, or a refusal as the app's error
         const found = this.documents.get(path);
         if (!found) return missing;
         if (found.status === 200) return { ok: found.body };
@@ -2024,25 +3049,14 @@ export class TasksServer {
       }
       case 'inbox_asked':
         return project === this.projectId ? { ok: { asked: this.askedOfYou } } : unknown;
-      case 'project_inbox':
-      case 'add_inbox_item':
-      case 'edit_inbox_item':
-      case 'decide_inbox_item':
-      case 'reply_inbox_item': {
+      case 'add_task':
+      case 'move_task_status': {
         if (project !== this.projectId) return unknown;
-        const [status, answered] = this.answerInbox(
-          command === 'project_inbox'
-            ? { list: { state: (args.which as string | undefined) ?? null, archived: args.archived === true } }
-            : command === 'add_inbox_item'
-              ? { add: String((args.item as { text?: string }).text ?? '') }
-              : command === 'edit_inbox_item'
-                ? { edit: [String(args.id), String((args.edit as { text?: string }).text ?? '')] }
-                : command === 'reply_inbox_item'
-                  ? { reply: [String(args.id), args.reply as { kind?: string; body?: string; answers?: string }] }
-                  : { decide: [String(args.id), args.decision as { decision?: string; reason?: string }] },
-        );
-        if (command !== 'project_inbox')
-          this.inboxChanges.push({ method: command, path: String(args.id ?? ''), body: args, session: undefined });
+        const [status, answered] =
+          command === 'add_task'
+            ? this.answerInbox({ add: String((args.task as { text?: string }).text ?? '') })
+            : this.answerInbox({ move: [String(args.key), args.status as { status?: string; reason?: string }] });
+        this.inboxChanges.push({ method: command, path: String(args.key ?? ''), body: args, session: undefined });
         if (status < 300) return { ok: answered };
         const kind = status === 404 ? 'not_found' : status === 400 ? 'invalid' : 'refused';
         return { error: { kind, message: (answered as { error: string }).error } };
@@ -2051,8 +3065,6 @@ export class TasksServer {
         const page = this.reviewPages.get(String(args.review));
         return page ? { ok: page } : { error: { kind: 'not_found', message: `no review ${String(args.review)}` } };
       }
-      // A review's decision and its closing (ATM-784), and its comments, replies and drafts (ATM-883), recorded as the
-      // routes' changes are, answered as they are
       case 'submit_review_decision':
       case 'close_review':
       case 'add_review_comment':
@@ -2122,7 +3134,6 @@ export class TasksServer {
           },
         };
       }
-      // The window (T-511): macOS's, as the app on a Mac answers
       case 'shell':
         return { ok: this.windowShell };
       case 'minimize':
@@ -2131,7 +3142,6 @@ export class TasksServer {
       case 'start_dragging':
         this.windowCalls.push(command);
         return { ok: null };
-      // A short definition of the app's menus (its own tests check the whole one)
       case 'menu':
         return {
           ok: [
@@ -2139,22 +3149,23 @@ export class TasksServer {
               label: 'View',
               windows: false,
               entries: [
-                {
-                  type: 'item',
-                  action: { kind: 'show_kanban' },
-                  label: 'Kanban',
-                  accelerator: 'Alt+CmdOrCtrl+Digit2',
-                  checked: false,
-                },
-                {
-                  type: 'item',
-                  action: { kind: 'show_list' },
-                  label: 'List',
-                  accelerator: 'Alt+CmdOrCtrl+Digit3',
-                  checked: false,
-                },
+                ...((this.menuState?.tabs ?? []) as { tab: string; label: string; number: number | null }[]).map(
+                  (tab) => ({
+                    type: 'item',
+                    action: { kind: 'view', id: tab.tab },
+                    label: tab.label,
+                    accelerator: tab.number === null ? null : `Shift+CmdOrCtrl+Digit${tab.number}`,
+                    checked: false,
+                  }),
+                ),
                 { type: 'separator' },
-                { type: 'item', action: { kind: 'reload' }, label: 'Reload', accelerator: null, checked: null },
+                {
+                  type: 'item',
+                  action: { kind: 'reload' },
+                  label: 'Reload',
+                  accelerator: 'CmdOrCtrl+R',
+                  checked: null,
+                },
               ],
             },
           ],
@@ -2162,7 +3173,6 @@ export class TasksServer {
       case 'set_title':
         this.windowTitles.push(String(args.title));
         return { ok: null };
-      // The windows' tabs kept for the next start, and the badge (T-518)
       case 'restored_tabs': {
         const restored = this.restoredTabs;
         this.restoredTabs = null;
@@ -2171,7 +3181,6 @@ export class TasksServer {
       case 'save_tabs':
         this.savedTabs = args.tabs as KeptTabs;
         return { ok: null };
-      // The workspaces' pinned tabs, shared by the app's windows (ATM-842)
       case 'pinned_tabs':
         return { ok: this.pins };
       case 'set_pinned_tabs': {
@@ -2183,8 +3192,6 @@ export class TasksServer {
       case 'subscribe_pinned_tabs':
         this.pinChannel = channelId(args.channel);
         return { ok: null };
-      // A Reload (ATM-584): as the app, the window's tabs come back and its page loads again from the app's page (here
-      // the test server's root, which serves the same page), never from the route it was at
       case 'reload_window':
         this.windowCalls.push(command);
         this.restoredTabs = this.savedTabs;
@@ -2196,11 +3203,8 @@ export class TasksServer {
       case 'open_url':
         this.openedUrls.push(String(args.url));
         return { ok: null };
-      // The machines (ATM-1037): the suggestions, and each add played as the next script says
       case 'machine_suggestions':
         return { ok: { suggestions: this.machineSuggestions } };
-      // A machine's projects (ATM-1038): its catalog as `machineCatalogs` gives it, the additions recorded
-      // ATM-1042: the workspaces using them, the default's remote projects as `remoteProject` lists them
       case 'list_machines':
         return {
           ok: {
@@ -2226,11 +3230,9 @@ export class TasksServer {
       case 'rename_machine':
         this.machineCalls.push({ command, args });
         return { ok: { id: args.machine, name: args.name } };
-      // A new window at an address (T-514, ATM-699's menus): recorded, as the app would open it
       case 'open_window':
         this.openedWindows.push(String(args.address));
         return { ok: null };
-      // The menu (T-512)
       case 'subscribe_menu':
         this.menuChannel = channelId(args.channel);
         return { ok: null };
@@ -2241,7 +3243,6 @@ export class TasksServer {
         const svg = this.logos.get(project);
         return svg ? { ok: { content_type: 'image/svg+xml', data: [...Buffer.from(svg)] } } : { ok: null };
       }
-      // An image file of the default project, as the files route serves it (ATM-898: a document's relative image)
       case 'file': {
         const path = String(args.path ?? '');
         const at = typeof args.at === 'string' ? args.at : null;
@@ -2251,10 +3252,8 @@ export class TasksServer {
           ? { ok: { content_type: image.contentType, data: [...image.body] } }
           : { error: { kind: 'not_found', message: 'not in the project' } };
       }
-      // The Workspaces screen's (ATM-844): a workspace's members, and a removal, applied to the fake as its route is
       case 'workspace_members':
         return { ok: { members: this.membersOf(String(args.workspace ?? '')), remote: this.remote } };
-      // A project atm knows added to a workspace (ATM-845: a project's right-click), as its route is
       case 'add_workspace_project': {
         const to = String(args.workspace ?? '');
         const from = (args.from ?? {}) as { kind?: string; workspace?: string; project?: string };
@@ -2267,7 +3266,6 @@ export class TasksServer {
           ? { ok: answer }
           : { error: { kind: 'not_found', message: 'error' in answer ? answer.error : 'refused' } };
       }
-      // A project moved in a workspace's order (ATM-904: the sidebar's Projects rows), as its route is
       case 'move_workspace_project': {
         const [w, p] = [String(args.workspace ?? ''), String(args.project ?? '')];
         const body = { before: args.before ?? null };
@@ -2282,8 +3280,6 @@ export class TasksServer {
               },
             };
       }
-      // A remote entry taken off the workspace (ATM-1107), as atm-lib's `remove_from_workspace`: a project by its ID on
-      // the machine, or all of a machine workspace's without one
       case 'remove_remote_project': {
         const project = (args.project as string | null | undefined) ?? null;
         this.workspaceChanges.push({
@@ -2311,7 +3307,6 @@ export class TasksServer {
           ? { ok: answer }
           : { error: { kind: 'not_found', message: 'error' in answer ? answer.error : 'refused' } };
       }
-      // A workspace made, changed or deleted in the app (ATM-885's specs pick an icon there), as its route is
       case 'create_workspace':
       case 'edit_workspace':
       case 'delete_workspace': {
@@ -2340,7 +3335,7 @@ export class TasksServer {
    * (summary() makes one) for api/projects. */
   addProject(id: string, data: string | TasksData, name = id, summary: Record<string, unknown> | null = null) {
     this.others.set(id, { name, body: toBody(data), summary });
-    asTaskViews(toBody(data)); // worked out now, not during a request
+    asTaskViews(toBody(data));
     return this;
   }
 
@@ -2376,7 +3371,6 @@ export class TasksServer {
     return this;
   }
 
-  /** The remote projects api/projects lists beside its own (ATM-1043), as atm-lib's listing gives them */
   private remote: Record<string, unknown>[] = [];
 
   /** List a remote project: on another machine, which atm serve only lists (ATM-1043) */
@@ -2405,6 +3399,7 @@ export class TasksServer {
   }
 
   /** Serve a fixture by name (tests/fixtures/<name>.json) or an inline object, as the default project's tasks.json. */
+  /** New data, served from now on; the page isn't told until `changed()` (atm's watcher noticing it) */
   use(data: string | TasksData) {
     this.body = toBody(data);
     this.status = 200;
@@ -2413,8 +3408,16 @@ export class TasksServer {
     return this;
   }
 
-  /** Work out the task views and the whole project's stats now, when the data is set, so no request waits for atm:
-   * the timing tests measure them, and atm runs in this process, so a request working one out holds up the others */
+  private waiting: (() => void)[] = [];
+  /** How many waits for a change the page has sent */
+  waitsForChanges = 0;
+
+  /** Answer the page's waits for a change, as atm serve does when the project changes: the page reads again */
+  changed() {
+    for (const answer of this.waiting.splice(0)) answer();
+    return this;
+  }
+
   private warm() {
     if (this.body !== null) asTaskViews(this.body, this.archiveBody);
     if (this.body !== null && this.archiveBody !== null) asTaskViews(this.body, this.archiveBody, true);
@@ -2435,8 +3438,6 @@ export const test = base.extend<Fixtures>({
   tasksServer: async ({ page }, use) => {
     const server = new TasksServer(page);
     await server.install();
-    // atm works the figures out to its now (ATM-722: the stats): a spec that fixes the page's clock runs atm at that
-    // time too, so both say the same
     const setFixedTime = page.clock.setFixedTime.bind(page.clock);
     page.clock.setFixedTime = async (time) => {
       atmNowFor(new Date(time));
@@ -2446,7 +3447,6 @@ export const test = base.extend<Fixtures>({
     atmNowFor(undefined);
   },
 
-  // The dashboard promises zero external dependencies: any non-localhost request fails the test.
   externalRequestGuard: [
     async ({ page }, use) => {
       const external: string[] = [];
@@ -2460,10 +3460,6 @@ export const test = base.extend<Fixtures>({
     { auto: true },
   ],
 
-  // The page runs under the Content-Security-Policy atm serve sends (serve.mjs sends the same, T-226): anything it
-  // blocks (an inline script, a style, an image, a request) fails the test, so the policy and the dashboard agree.
-  // CompMD's sandbox frames (T-285) have a policy of their own, which refuses what untrusted text tries there: those
-  // refusals are the sandbox working, kept apart in `sandboxRefusals` for a test to look at.
   cspGuard: [
     async ({ page, sandboxRefusals }, use) => {
       const violations: string[] = [];
@@ -2507,22 +3503,16 @@ export async function openDashboard(
       try {
         const prefs = JSON.parse(localStorage.getItem(key) || '{}');
         if (!('autoRefresh' in prefs)) localStorage.setItem(key, JSON.stringify({ ...prefs, autoRefresh: false }));
-      } catch {
-        // storage unavailable: the dashboard falls back to its defaults
-      }
+      } catch {}
     }, PREFS_KEY);
   }
   tasksServer.use(data);
   if (!graphAutoFit) {
-    // The browser tab's view of the project (view-store.ts projectKey: the tab, '' in a browser, and the server's
-    // project id), in the window's session (ATM-894)
     await page.addInitScript((key) => {
       try {
         const view = JSON.parse(sessionStorage.getItem(key) || '{}');
         if (!('graphAutoFit' in view)) sessionStorage.setItem(key, JSON.stringify({ ...view, graphAutoFit: false }));
-      } catch {
-        // storage unavailable: the dashboard falls back to its defaults
-      }
+      } catch {}
     }, `atm-dashboard:tab-view:|id:${tasksServer.projectId}`);
   }
   await page.goto(tab ? `/projects/${encodeURIComponent(tasksServer.projectId)}/${tab}` : '/');
@@ -2538,6 +3528,12 @@ export async function follow(page: Page, address: string) {
     link.click();
     link.remove();
   }, address);
+}
+
+/** The modifier the page reads as ⌘ or Ctrl: it goes by the browser's user agent, which says Mac in WebKit on Linux
+ * too, where Playwright's `ControlOrMeta` presses Control */
+export async function commandKey(page: Page): Promise<'Meta' | 'Control'> {
+  return (await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.userAgent))) ? 'Meta' : 'Control';
 }
 
 /** Focus the dependency graph once it takes keys (ATM-742): it does from the moment it is laid out in its panel,
@@ -2588,7 +3584,6 @@ export async function openFilters(page: Page) {
 
 /** Close the filter popup (Escape), as a click outside it would, so what's under it can be clicked. */
 export async function closeFilters(page: Page) {
-  // A click outside it, on the title; not Escape, which in the search box also clears the search
   if ((await page.locator('#filters-toggle').getAttribute('aria-expanded')) === 'true')
     await page.locator('#dashboard-title').click();
   await expect(page.locator('#filter-panel')).toBeHidden();

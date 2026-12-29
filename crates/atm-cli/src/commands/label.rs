@@ -1,5 +1,3 @@
-//! `atm label`: the tasks' labels (T-499). A label lives on each task that has it; `rename` changes it on all of them.
-
 use atm_common::{Label, Result};
 use atm_lib::Project;
 use atm_lib::edit::{no_task_with_label, relabel};
@@ -12,12 +10,7 @@ use super::{Context, WorkingFolder, print_json};
 #[derive(Debug, Subcommand)]
 pub enum LabelCommand {
     /// Rename a label on every task that has it, archived ones too.
-    Rename {
-        /// The label
-        label: String,
-        /// Its new name (lowercase letters, digits, '-', '_', at most 32)
-        new: String,
-    },
+    Rename { label: String, new: String },
 }
 
 /// Run a label command in `folder`.
@@ -36,10 +29,8 @@ pub fn run(command: LabelCommand, ctx: Context, folder: &mut WorkingFolder) -> R
     }
 }
 
-/// `atm label rename` in `project`.
 fn rename(project: &mut Project, ctx: Context, label: &str, new: &str) -> Result<()> {
     let to = Label::parse(new)?;
-    // A label to find: one that can't be a label is on no task
     let from = Label::parse(label).map_err(|_| no_task_with_label(label))?;
     let renamed = relabel(project, &from, &to)?;
     if ctx.json {
@@ -65,7 +56,6 @@ fn rename(project: &mut Project, ctx: Context, label: &str, new: &str) -> Result
     Ok(())
 }
 
-/// `atm label rename --json`: the label before and now, and how many tasks follow it.
 #[derive(Serialize)]
 struct LabelRename<'a, N> {
     from: &'a str,

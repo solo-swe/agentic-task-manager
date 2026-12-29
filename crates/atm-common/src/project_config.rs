@@ -1,28 +1,40 @@
-//! A project's configuration (ADR-013 §5, ATM-929): `key = value`s, as its config file has them, and where the project
-//! is, which whoever opens it adds (the file scheme: the folder it found). The same for everyone working on the project.
-//! Each part's factory reads its own key and says what its value may be: atm-db the store (`store`), atm-vcs the version
-//! control (`vcs`), atm-review the review store (`reviews`); a key left out is that part's default.
-//!
-//! ```text
-//! store = json-git
-//! vcs = git
-//! reviews = folder
-//! ```
-
 use std::path::{Path, PathBuf};
 
 use crate::ConfigValues;
 
 /// The key naming the project's store.
 pub const STORE_KEY: &str = "store";
+/// The key naming the sidedb database a `sidedb` store keeps the project in (ADR-017 §2): `atm` when left out.
+pub const STORE_DATABASE_KEY: &str = "store.database";
+/// The key setting how often a `sidedb` store syncs on this machine, in whole seconds (ADR-017 §6, ATM-1082): sidedb's
+/// own schedule (a minute) when left out.
+pub const STORE_SYNC_INTERVAL_KEY: &str = "store.sync_interval";
 /// The key naming the project's version control.
 pub const VCS_KEY: &str = "vcs";
 /// The key naming the project's review store.
 pub const REVIEWS_KEY: &str = "reviews";
+/// The key naming the sidedb database a `sidedb` review store keeps the project's reviews in (ADR-017 §1, ATM-1084):
+/// `atm-reviews` when left out.
+pub const REVIEWS_DATABASE_KEY: &str = "reviews.database";
+/// The key setting how often a `sidedb` review store syncs on this machine, in whole seconds: sidedb's own schedule
+/// when left out.
+pub const REVIEWS_SYNC_INTERVAL_KEY: &str = "reviews.sync_interval";
 /// The key saying where the project is: its working copy's top folder. Its opener sets it; a config file doesn't.
 pub const ROOT_KEY: &str = "root";
+/// The key naming which of its store's projects the project is, by its ID: needed only where the store holds more
+/// than one.
+pub const PROJECT_KEY: &str = "project";
 /// The keys a project's config file may have.
-pub const FILE_KEYS: [&str; 3] = [STORE_KEY, VCS_KEY, REVIEWS_KEY];
+pub const FILE_KEYS: [&str; 8] = [
+    PROJECT_KEY,
+    STORE_KEY,
+    STORE_DATABASE_KEY,
+    STORE_SYNC_INTERVAL_KEY,
+    VCS_KEY,
+    REVIEWS_KEY,
+    REVIEWS_DATABASE_KEY,
+    REVIEWS_SYNC_INTERVAL_KEY,
+];
 
 /// A project's configuration: keys and their values.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

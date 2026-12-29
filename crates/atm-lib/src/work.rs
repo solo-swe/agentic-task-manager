@@ -1,8 +1,3 @@
-//! A task's work by one rule (ATM-721, docs/dashboard-derived-state.md group D, decision 4): every attempt and every
-//! round counts. Its work is its ended attempts (`attempts`) and its current one (from `started_at`), less the time it
-//! waited: its review rounds (`reviews`, and the round open now) and its blocks (`blocks`, and the block now). The
-//! task views carry it (`derived.work`), and the summary's agent time is made of it.
-
 use std::time::Duration;
 
 use atm_common::task::HistoryEntry;
@@ -11,11 +6,13 @@ use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
 /// A stretch of work, its `from` never after its `to`, and who did it. Served as `{from, to, by?}`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename = "WorkSpan")]
 pub struct Span {
     pub from: Instant,
     pub to: Instant,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Actor)]
     pub by: Option<Actor>,
 }
 
@@ -39,6 +36,21 @@ impl Work {
     }
 }
 
+const _: () = {
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "Work")]
+    struct ServedWork {
+        minutes: f64,
+        live: bool,
+        spans: Vec<Span>,
+    }
+    impl specta::Type for Work {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedWork as specta::Type>::definition(types)
+        }
+    }
+};
+
 impl Serialize for Work {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let minutes = self.duration().as_secs_f64() / 60.0;
@@ -50,8 +62,6 @@ impl Serialize for Work {
     }
 }
 
-/// The `(from, to)` of each of a task's recorded stretches (its attempts, review rounds or blocks) that ended, with
-/// each one's `by` (none when empty).
 fn intervals<'t>(
     recorded: impl Iterator<Item = &'t HistoryEntry>,
 ) -> Vec<(Instant, Instant, Option<Actor>)> {
@@ -64,9 +74,6 @@ fn intervals<'t>(
         .collect()
 }
 
-/// The current attempt's stretch, (start, end), by its kind: to now while active; to the review's request or the
-/// block's start while it waits; to its completion once done (to its review's request in a file from before rounds
-/// were kept); none while it isn't started (to do, skipped).
 fn current(vocab: &Vocabulary, task: &Task, now: Instant) -> Option<(Instant, Instant)> {
     let start = task.started_at()?;
     let end = match task.kind(vocab)? {
@@ -83,11 +90,9 @@ fn current(vocab: &Vocabulary, task: &Task, now: Instant) -> Option<(Instant, In
         }
         Kind::Todo | Kind::Skipped => return None,
     };
-    // An end before the start is a time that can't be: no work to count from it
     (end >= start).then_some((start, end))
 }
 
-/// `(from, to)` less every waiting interval in `waits` (sorted by start): the pieces left, in order.
 fn less(from: Instant, to: Instant, waits: &[(Instant, Instant)]) -> Vec<(Instant, Instant)> {
     let mut pieces = Vec::new();
     let mut at = from;
@@ -115,7 +120,7 @@ fn less(from: Instant, to: Instant, waits: &[(Instant, Instant)]) -> Vec<(Instan
 pub fn work_of(vocab: &Vocabulary, task: &Task, now: Instant) -> Option<Work> {
     let mut stretches: Vec<(Instant, Instant, Option<Actor>)> = intervals(task.attempts());
     if let Some((from, to)) = current(vocab, task, now) {
-        stretches.push((from, to, task.worker().cloned()));
+        stretches.push((from, to, task.worked_by().cloned()));
     }
     if stretches.is_empty() {
         return None;
@@ -131,7 +136,6 @@ pub fn work_of(vocab: &Vocabulary, task: &Task, now: Instant) -> Option<Work> {
     for (from, to, by) in stretches {
         let pieces = less(from, to, &waits);
         if pieces.is_empty() && from == to {
-            // A finished attempt with no known length: a zero-length span marks when it was
             spans.push(Span {
                 from,
                 to,

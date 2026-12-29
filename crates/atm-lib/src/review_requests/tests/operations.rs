@@ -1,22 +1,18 @@
-//! What a page does to a review, on the in-memory stores: open one (a live one of the working copy), comment, poke,
-//! reply, edit or resolve a comment, decide (with the person's drafts), close, reopen, name its tasks, and move a live
-//! review's baseline.
-
 use atm_vcs::Vcs;
 use std::sync::Arc;
 
 use super::super::{
-    ChangeToReview, CommentUpdate, Decision, DecisionKind, FirstLiveComment, NewComment, NewPoke,
-    NewReply, ReviewBaseline, ReviewClosing, ReviewOpening, ReviewReopening, ReviewStart,
-    ReviewTasks, add_comment, close_review, open_review, poke_review, reopen_review,
-    reply_to_comment, save_live_review, set_review_baseline, set_review_tasks, submit_decision,
-    update_comment,
+    ChangeToReview, CommentUpdate, Decision, DecisionKind, NewComment, NewPoke, NewReply,
+    ReviewBaseline, ReviewClosing, ReviewOpening, ReviewReopening, ReviewStart, ReviewTasks,
+    add_comment, close_review, open_review, poke_review, reopen_review, reply_to_comment,
+    set_review_baseline, set_review_tasks, submit_decision, update_comment,
 };
 use super::repository;
 use crate::project::Project;
 use crate::review_drafts::{NewDraft, add_draft, list_drafts};
 use crate::reviews::test_support::{
-    AGENT, HAKAN, as_actor, has_review, in_progress, new_review, project, project_on, review, tasks,
+    AGENT, HAKAN, as_actor, at_commit, has_review, in_progress, new_review, project, project_on,
+    review, round, tasks,
 };
 use crate::reviews::{CommentId, ReviewRef, RoundKind, Side, Status, create};
 
@@ -24,14 +20,18 @@ fn cr1() -> ReviewRef {
     ReviewRef("CR-1".into())
 }
 
-/// T-1 and T-2, the agent's in progress, on the mock repository; CR-1 of T-1 open, by the agent; Hakan's turn
 fn reviewed() -> Project {
     let mut p = project_on(
         &tasks(&[in_progress("T-1"), in_progress("T-2")]),
         AGENT,
         Vcs::new(Arc::new(repository())),
     );
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     as_actor(p, HAKAN)
 }
 
@@ -77,7 +77,6 @@ fn a_page_opens_a_review_of_the_change_it_names_as_the_project_s_actor() {
     let opened = review(&agent, "CR-2");
     assert_eq!(opened.summary.as_str(), "Read these.");
     assert!(matches!(opened.rounds[0].kind, RoundKind::Working { .. }));
-    // A draft
     let opening = ReviewOpening {
         title: "T".into(),
         summary: String::new(),
@@ -112,8 +111,6 @@ fn a_comment_goes_on_the_round_named_else_the_latest() {
     assert!(add_comment(&hakan, &ReviewRef("CR-9".into()), comment("x", None)).is_err());
 }
 
-/// ATM-1130: a comment on lines of a round ending at a commit keeps its first line's blame origin, the comment taken on
-/// any file the commit has (not only the round's) and refused on one it hasn't
 #[test]
 fn a_comment_on_lines_keeps_its_first_lines_blame_origin() {
     use atm_vcs::fake::{FakeRepository, id};
@@ -125,12 +122,14 @@ fn a_comment_on_lines_keeps_its_first_lines_blame_origin() {
     );
     repo.commit_on_head("c1", "c1", &[("a.md", Some(b"1\ntwo\n"))]);
     let mut agent = project_on(&tasks(&[in_progress("T-1")]), AGENT, repo.handle());
-    let mut range = new_review(&["T-1"], Status::Waiting, Some(AGENT));
-    range.first.kind = RoundKind::Range {
-        base: id("base").to_string(),
-        head: id("c1").to_string(),
+    let opening = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    let range =
+        crate::reviews::new_code_review(opening.data, opening.covers, at_commit(&id("base")));
+    let first = crate::reviews::Increment {
+        version: at_commit(&id("c1")),
+        ..round(AGENT)
     };
-    create(&mut agent, range).unwrap();
+    create(&mut agent, range, &first).unwrap();
     let hakan = as_actor(agent, HAKAN);
     let on = |path: &str, line: u32| NewComment {
         path: Some(path.into()),
@@ -138,7 +137,6 @@ fn a_comment_on_lines_keeps_its_first_lines_blame_origin() {
         ..comment("Here.", None)
     };
     add_comment(&hakan, &cr1(), on("a.md", 2)).unwrap();
-    // A file no round changed, the commit has
     add_comment(&hakan, &cr1(), on("u.md", 1)).unwrap();
     let origins: Vec<String> = review(&hakan, "CR-1")
         .chains
@@ -161,9 +159,6 @@ fn a_comment_on_lines_keeps_its_first_lines_blame_origin() {
     assert_eq!(review(&hakan, "CR-1").chains.len(), 2, "nothing added");
 }
 
-/// ATM-1123: a live review is opened at `HEAD` with no round; a comment on its working copy is made on no round (one its
-/// page numbered too), anchored by its line's blame origin where the line is committed and by the line's text where it
-/// isn't
 #[test]
 fn a_comment_on_a_live_review_is_anchored_to_its_line_in_the_working_copy() {
     use atm_vcs::fake::{FakeRepository, id};
@@ -216,7 +211,6 @@ fn a_comment_on_a_live_review_is_anchored_to_its_line_in_the_working_copy() {
     );
 }
 
-/// ATM-1123: a live review names no task, and its baseline is a commit here; a refusal opens nothing
 #[test]
 fn a_live_review_naming_a_task_or_a_base_that_isnt_a_commit_is_refused() {
     use atm_vcs::fake::FakeRepository;
@@ -241,10 +235,8 @@ fn a_live_review_naming_a_task_or_a_base_that_isnt_a_commit_is_refused() {
     assert!(!has_review(&hakan, "CR-1"));
 }
 
-/// ATM-628: an unsaved live view's first comment saves it as a live review, titled Live review, against the base the
-/// view had (HEAD when none), and is its first chain, anchored as a live review's comment is
 #[test]
-fn an_unsaved_live_views_first_comment_saves_it_as_a_live_review() {
+fn a_live_reviews_first_comment_is_an_ordinary_comment_on_the_review_created() {
     use atm_vcs::fake::{FakeRepository, id};
     let mut repo = FakeRepository::default();
     repo.commit_on_head("base", "base", &[("a.md", Some(b"1\n2\n"))]);
@@ -253,70 +245,45 @@ fn an_unsaved_live_views_first_comment_saves_it_as_a_live_review() {
     file.data = b"1\n2\n3\nnew\n".to_vec();
     file.tracked = true;
     let mut hakan = project_on(&tasks(&[in_progress("T-1")]), HAKAN, repo.handle());
-    let first = |base: Option<&str>, line: u32| FirstLiveComment {
-        base: base.map(Into::into),
-        path: Some("a.md".into()),
-        lines: Some((line, line)),
-        side: Side::New,
-        quote: None,
-        body: "Why this line?".into(),
+    let live = |base: Option<&str>| ReviewOpening {
+        title: "Live review".into(),
+        summary: String::new(),
+        tasks: Vec::new(),
+        reviewers: Vec::new(),
+        start: ReviewStart::Live,
+        change: ChangeToReview {
+            base: base.map(Into::into),
+            ..ChangeToReview::default()
+        },
     };
-    let (header, comment) = save_live_review(&mut hakan, &first(None, 4)).unwrap();
+    let header = open_review(&mut hakan, live(None)).unwrap();
     assert_eq!(
         (
             header.reference.0.as_str(),
-            header.title.as_str(),
             header.status,
             header.baseline.as_ref()
         ),
-        ("CR-1", "Live review", Status::Live, Some(&id("next")))
+        ("CR-1", Status::Live, Some(&id("next")))
     );
-    assert_eq!(comment, CommentId("c1".into()));
+    let comment = NewComment {
+        path: Some("a.md".into()),
+        lines: Some((4, 4)),
+        side: Side::New,
+        quote: None,
+        round: None,
+        body: "Why this line?".into(),
+    };
+    let added = add_comment(&hakan, &header.reference, comment).unwrap();
+    assert_eq!(added, CommentId("c1".into()));
     let saved = review(&hakan, "CR-1");
     assert!(saved.rounds.is_empty(), "a live review has no round");
-    assert_eq!(saved.chains.len(), 1);
     let anchor = &saved.chains[0].anchor;
     assert_eq!((anchor.round, anchor.lines), (None, Some((4, 4))));
     assert_eq!(saved.chains[0].comments[0].body, "Why this line?");
-    // Against another base: that one
-    let (based, _) = save_live_review(&mut hakan, &first(Some("base"), 2)).unwrap();
-    assert_eq!(
-        (based.reference.0.as_str(), based.baseline.as_ref()),
-        ("CR-2", Some(&id("base")))
-    );
+    let based = open_review(&mut hakan, live(Some("base"))).unwrap();
+    assert_eq!(based.baseline.as_ref(), Some(&id("base")));
 }
 
-/// ATM-628: a first comment refused (empty, on a file the working copy hasn't, against a base that isn't a commit)
-/// saves nothing
-#[test]
-fn a_refused_first_comment_saves_nothing() {
-    use atm_vcs::fake::FakeRepository;
-    let mut repo = FakeRepository::default();
-    repo.commit_on_head("base", "base", &[("a.md", Some(b"1\n"))]);
-    let mut hakan = project_on(&tasks(&[in_progress("T-1")]), HAKAN, repo.handle());
-    let first = |base: Option<&str>, path: &str, body: &str| FirstLiveComment {
-        base: base.map(Into::into),
-        path: Some(path.into()),
-        lines: Some((1, 1)),
-        side: Side::New,
-        quote: None,
-        body: body.into(),
-    };
-    let empty = save_live_review(&mut hakan, &first(None, "a.md", " ")).unwrap_err();
-    assert_eq!(empty.to_string(), "the comment is empty");
-    let gone = save_live_review(&mut hakan, &first(None, "gone.md", "Here.")).unwrap_err();
-    assert!(gone.to_string().contains("gone.md"), "{gone}");
-    let nowhere =
-        save_live_review(&mut hakan, &first(Some("nowhere"), "a.md", "Here.")).unwrap_err();
-    assert!(
-        nowhere.to_string().contains("isn't a commit here"),
-        "{nowhere}"
-    );
-    assert!(!has_review(&hakan, "CR-1"), "nothing saved");
-}
-
-/// ATM-1123: a live review's baseline changes to the commit a revision names here; an empty revision, one that isn't a
-/// commit, or a review that isn't live is refused, and leaves it as it was
 #[test]
 fn a_live_reviews_baseline_changes_to_the_commit_a_revision_names() {
     use atm_vcs::fake::{FakeRepository, id};
@@ -514,7 +481,6 @@ fn a_comment_with_no_words_of_its_own_only_sends_the_drafts_and_needs_some() {
     assert_eq!(review(&hakan, "CR-1").comments().count(), 1);
 }
 
-/// ATM-1135: an approval is refused with a draft comment still to send, which would be open, and nothing is sent
 #[test]
 fn an_approval_is_refused_with_a_draft_comment_still_to_send_and_nothing_is_sent() {
     let mut hakan = reviewed();
@@ -530,13 +496,12 @@ fn an_approval_is_refused_with_a_draft_comment_still_to_send_and_nothing_is_sent
     let refused = submit_decision(&mut hakan, &cr1(), &decision(DecisionKind::Approve, None))
         .unwrap_err()
         .to_string();
-    assert!(refused.contains("d1 (your draft)"), "{refused}");
+    assert!(refused.contains("c1 (your draft)"), "{refused}");
     assert_eq!(list_drafts(&hakan, &cr1()).unwrap().len(), 1);
     assert_eq!(review(&hakan, "CR-1").header.status, Status::Waiting);
     assert_eq!(review(&hakan, "CR-1").comments().count(), 0);
 }
 
-/// A decision the review's rules refuse sends no draft
 #[test]
 fn a_refused_decision_sends_no_draft() {
     let mut hakan = reviewed();
@@ -552,103 +517,17 @@ fn a_refused_decision_sends_no_draft() {
         },
     )
     .unwrap();
-    // Sent back already: not sent back again
     assert!(submit_decision(&mut hakan, &cr1(), &send_back).is_err());
     assert_eq!(list_drafts(&hakan, &cr1()).unwrap().len(), 1);
     assert_eq!(review(&hakan, "CR-1").comments().count(), comments);
 }
 
-/// Hakan's first draft on CR-1 made a reply to c9, which CR-1 hasn't: a comment gone between writing the draft and
-/// sending it, as another's change can make it
-fn first_draft_answers_a_gone_comment(hakan: &Project) {
-    let key = atm_db::DraftKey {
-        project: hakan.root().map(std::path::Path::to_path_buf),
-        review: review(hakan, "CR-1").header.id,
-        person: HAKAN.into(),
-    };
-    hakan
-        .runtime()
-        .draft_store()
-        .update(&key, &mut |kept| {
-            kept.drafts[0].place = atm_common::review_draft::Place::Reply {
-                to: CommentId("c9".into()),
-            };
-            Ok(())
-        })
-        .unwrap();
-}
-
-/// ATM-1127: a draft refused when sent stays, with its reason; the rest go; the decision waits for it, for each kind
-/// an open comment doesn't refuse first (an approval is refused before any draft goes: ATM-1135)
-#[test]
-fn a_draft_refused_when_sent_holds_the_decision_but_not_the_other_drafts() {
-    for kind in [DecisionKind::RequestChanges, DecisionKind::Comment] {
-        let mut hakan = reviewed();
-        let c1 = add_comment(&hakan, &cr1(), comment("Why?", None)).unwrap();
-        let reply = NewDraft {
-            reply_to: Some(c1),
-            body: "Refused when sent.".into(),
-            ..NewDraft::default()
-        };
-        add_draft(&hakan, &cr1(), reply).unwrap();
-        let other = NewDraft {
-            body: "Sent.".into(),
-            ..NewDraft::default()
-        };
-        add_draft(&hakan, &cr1(), other).unwrap();
-        first_draft_answers_a_gone_comment(&hakan);
-        let message = submit_decision(&mut hakan, &cr1(), &decision(kind, Some("Words.")))
-            .unwrap_err()
-            .to_string();
-        assert!(
-            message.starts_with("1 sent, 1 kept as drafts, each with its reason: d1: "),
-            "{kind:?}: {message}"
-        );
-        assert!(
-            message.contains("Your decision wasn't sent"),
-            "{kind:?}: {message}"
-        );
-        assert_eq!(
-            review(&hakan, "CR-1").header.status,
-            Status::Waiting,
-            "{kind:?}"
-        );
-        let bodies: Vec<String> = review(&hakan, "CR-1")
-            .comments()
-            .map(|c| c.body.clone())
-            .collect();
-        assert_eq!(bodies, ["Why?", "Sent."], "{kind:?}: no decision's words");
-        let left = list_drafts(&hakan, &cr1()).unwrap();
-        assert_eq!(left.len(), 1, "{kind:?}");
-        assert!(left[0].refusal.is_some(), "{kind:?}");
-    }
-}
-
-#[test]
-fn publishing_drafts_alone_keeps_a_refused_one_and_says_so_with_no_decision_to_hold() {
-    let mut hakan = reviewed();
-    let c1 = add_comment(&hakan, &cr1(), comment("Why?", None)).unwrap();
-    let reply = NewDraft {
-        reply_to: Some(c1),
-        body: "Refused when sent.".into(),
-        ..NewDraft::default()
-    };
-    add_draft(&hakan, &cr1(), reply).unwrap();
-    first_draft_answers_a_gone_comment(&hakan);
-    let message = submit_decision(&mut hakan, &cr1(), &decision(DecisionKind::Comment, None))
-        .unwrap_err()
-        .to_string();
-    assert!(message.starts_with("0 sent, 1 kept as drafts"), "{message}");
-    assert!(!message.contains("decision"), "{message}");
-}
-
 #[test]
 fn an_agents_decision_has_no_drafts_to_send() {
-    // A review an agent reviews: another agent named its reviewer
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
     let mut reviewed_by_agent = new_review(&["T-1"], Status::Waiting, Some(AGENT));
-    reviewed_by_agent.reviewers = vec!["claude:2".into()];
-    create(&mut p, reviewed_by_agent).unwrap();
+    reviewed_by_agent.data.reviewers = vec!["claude:2".into()];
+    create(&mut p, reviewed_by_agent, &round(AGENT)).unwrap();
     let mut other = as_actor(p, "claude:2");
     let header = submit_decision(
         &mut other,
@@ -684,12 +563,10 @@ fn a_page_closes_a_review_and_names_its_tasks_as_a_whole() {
         close_review(&mut hakan, &cr1(), &closing).unwrap().status,
         Status::Closed
     );
-    // Closed already: the review's rules refuse it, nothing changed
     let again = close_review(&mut hakan, &cr1(), &closing).unwrap_err();
     assert_ne!(again.to_string(), "");
 }
 
-/// ATM-1111: the page reopens an ended review with why; an empty reason or a review that hasn't ended is refused
 #[test]
 fn a_page_reopens_an_ended_review_with_a_reason() {
     let mut hakan = reviewed();

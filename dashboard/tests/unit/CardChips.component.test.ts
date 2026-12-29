@@ -10,19 +10,13 @@ import {
   type ChipLook,
 } from '../../src/lib/customization';
 import { customization } from '../../src/lib/customization.svelte';
-import { dashboard } from '../../src/lib/state.svelte';
 import { tagColor } from '../../src/lib/theme';
 import type { Task } from '../../src/lib/types';
 import CardChips from '../../src/lib/ui/CardChips.svelte';
 import standard from '../fixtures/standard.json';
-import { loadIntoDashboard } from './components.helpers';
+import { fixtureTask, loadIntoDashboard } from './components.helpers';
 import { vocabulary } from './views';
 
-// A task card's chips (ATM-905, docs/ui-simplification-design.md §5.2): those the user's customization shows, in its
-// order, each as text or as a swatch of its color named for screen readers. Kanban's and the Task List's cards draw
-// them through it (TaskCard.component.test.ts has the card around them)
-
-/** A customization's chips: `shown` shown, in that order, each as `look`; the others hidden after them */
 function showing(shown: CardChipName[], look: ChipLook = 'text'): CardChip[] {
   const rest = CARD_CHIPS.filter((c) => !shown.includes(c));
   return [
@@ -31,22 +25,19 @@ function showing(shown: CardChipName[], look: ChipLook = 'text'): CardChip[] {
   ];
 }
 
-/** T-001 as a feature, with three labels (one the project names `UX`) and two components (one it doesn't have) */
 const task = (): Task => ({
-  ...(dashboard.taskMap.get('T-001') as Task),
+  ...fixtureTask('T-001'),
   type: 'feature',
   priority: 'P0',
   labels: ['spike-2', 'ux', 'later'],
   components: ['api', 'gone'],
 });
 
-/** `chips`, with every feature on (Components' chip needs it, ATM-964) */
 function show(chips: CardChip[], compact = false, features = everything().features) {
   customization.value = { ...defaultCustomization(), card_chips: chips, features };
   return render(CardChips, { task: task(), compact });
 }
 
-/** What each chip drawn says: its text, or a swatch's name */
 const drawn = (container: HTMLElement) =>
   [...container.querySelectorAll('.badge, .label-chip, .chip-swatch')].map((c) =>
     c.classList.contains('chip-swatch') ? `[${c.getAttribute('aria-label')}]` : c.textContent,
@@ -96,7 +87,6 @@ describe('CardChips', () => {
     ]);
     expect(screen.getByRole('img', { name: 'Label: UX' })).toHaveAttribute('title', 'Label: UX');
     expect(screen.getByRole('img', { name: 'Label: UX' })).toHaveAttribute('data-label', 'ux');
-    // A label's color is its ID's: the same on every card of every project
     expect(screen.getByRole('img', { name: 'Label: UX' }).style.background).toBe(tagColor('ux'));
     expect(screen.getByRole('img', { name: 'Component: gone' }).style.background).toBe(tagColor('gone'));
     expect(screen.getByRole('img', { name: 'P0 Critical priority' }).style.background).toBe('var(--red)');

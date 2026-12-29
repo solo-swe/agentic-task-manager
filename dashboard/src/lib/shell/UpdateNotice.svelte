@@ -1,13 +1,5 @@
 <script lang="ts">
-  // After a plugin update the server restarts with the new dashboard; this page is still the old one. Offer a reload,
-  // never reload by itself (docs/multi-project-dashboard-proposal.md 3.3). In the atm app, a newer version of the app
-  // is offered the same way (T-483): installed only on the click, after the app has checked its signature.
-  // The install shows how it goes (T-526): the download's progress, then installing and restarting; if the app is
-  // still here after the restart, the update is installed and Restart Now tries again.
-  //
-  // One line at the window's bottom, in the theme's colors (ATM-891): the message, an Update pill, What's new and ×.
-  // While it updates, the step, a thin bar and an error stay on the same line. At phone width it wraps, two lines at
-  // most. Check for Updates always answers on the same line (ATM-908): the update, or up to date, or why it couldn't.
+  import { PAGE_CHANGES_HELD } from '../api-version';
   import { dashboard } from '../state.svelte';
   import { pluginInfo } from '../plugin-info';
   import { dashboardVersion } from '../release-notes';
@@ -33,7 +25,6 @@
     }
   });
 
-  /** The version's release page, where its notes are when the page can't show them (the new dashboard's) */
   const releasePage = (version: string | null) =>
     version && pluginInfo.repository ? `${pluginInfo.repository.replace(/\/$/, '')}/releases/tag/v${version}` : null;
   let notesOpen = $state(false);
@@ -116,6 +107,12 @@
     <button class="update-dismiss" aria-label="Close" title="Close" onclick={() => updates.dismissUpdateAnswer()}
       ><Icon name="x" size={14} /></button
     >
+  </div>
+{:else if updates.changesHeld}
+  <!-- ATM-1196: atm speaks another change API than this page; reading goes on, changes wait for the reload -->
+  <div class="update-notice changes-held" id="changes-held" role="alert">
+    <span class="update-message">{PAGE_CHANGES_HELD}</span>
+    <button class="update-pill" id="changes-held-reload" onclick={() => location.reload()}>Reload</button>
   </div>
 {:else if updates.newVersionReady}
   <div class="update-notice" id="update-notice" role="status">

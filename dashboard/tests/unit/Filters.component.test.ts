@@ -1,9 +1,43 @@
 import { fireEvent, render } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Filters from '../../src/lib/tasks/Filters.svelte';
+import { FILTER_GROUPS, filterTasks, filterValues, type FacetCounts, type FilterGroup } from '../../src/lib/filters';
 import { dashboard } from '../../src/lib/state.svelte';
+import { facetCountsOf, matchingOf } from '../../src/lib/tally';
 import standard from '../fixtures/standard.json';
-import { loadIntoDashboard } from './components.helpers';
+import { fixtureTasks, loadIntoDashboard } from './components.helpers';
+
+vi.mock('../../src/lib/tally', async (actual) => ({
+  ...(await actual<typeof import('../../src/lib/tally')>()),
+  facetCountsOf: vi.fn(),
+  matchingOf: vi.fn(),
+}));
+
+const searched = () => dashboard.search.matches(fixtureTasks(), dashboard.view.query);
+const kept = () => filterTasks(searched(), dashboard.view.filters, dashboard.vocab, dashboard.sprints);
+function facets(): Record<FilterGroup, FacetCounts> {
+  const result = {} as Record<FilterGroup, FacetCounts>;
+  for (const group of FILTER_GROUPS) {
+    const others = filterTasks(
+      searched(),
+      { ...dashboard.view.filters, [group]: new Set<string>() },
+      dashboard.vocab,
+      dashboard.sprints,
+    );
+    const values = new Map<string, number>();
+    for (const t of others)
+      for (const v of filterValues(group, t, dashboard.vocab, dashboard.sprints))
+        values.set(v, (values.get(v) ?? 0) + 1);
+    result[group] = { all: others.length, values };
+  }
+  return result;
+}
+const keptIds = () => kept().map((t) => t.id);
+
+beforeEach(() => {
+  vi.mocked(facetCountsOf).mockImplementation(facets);
+  vi.mocked(matchingOf).mockImplementation(() => ({ matching: kept().length, of: fixtureTasks().length }));
+});
 
 const button = (container: HTMLElement, group: string, value: string) =>
   container.querySelector(`.filter-btn[data-filter="${group}"][data-value="${value}"]`) as HTMLElement;
@@ -46,15 +80,12 @@ describe('Filters', () => {
       [...container.querySelectorAll(`.filter-btn[data-filter="${group}"]`)].map(
         (b) => (b as HTMLElement).dataset.value,
       );
-    // Phases read as sprints: the open ones, then Phase 0 (all done: closed)
     expect(values('sprint')).toEqual(['Phase 1', 'Phase 2', 'Phase 0']);
     expect(values('status')).toEqual(['todo', 'in_progress', 'in_review', 'blocked', 'done', 'skipped']);
-    // No task is in review: offered with a count of 0, and can be selected
     expect(button(container, 'status', 'in_review')).toHaveAttribute('aria-label', 'In Review, 0 tasks');
     expect(button(container, 'status', 'in_review')).toBeEnabled();
     expect(container.querySelectorAll('.filter-btn.active')).toHaveLength(0);
     expect(button(container, 'type', 'feature')).toHaveAttribute('aria-label', 'Feature, 3 tasks');
-    // standard.json has no priorities: every task has the default
     expect(values('priority')).toEqual(['P2']);
     expect(button(container, 'priority', 'P2')).toHaveAttribute('aria-label', 'P2 Medium, 12 tasks');
   });
@@ -66,7 +97,7 @@ describe('Filters', () => {
     expect([...dashboard.view.filters.type]).toEqual(['feature']);
     expect(button(container, 'type', 'feature')).toHaveClass('active');
     expect(button(container, 'type', 'all')).toHaveTextContent('clear');
-    expect(dashboard.filtered.map((t) => t.id)).toEqual(['T-004', 'T-005', 'T-011']);
+    expect(keptIds()).toEqual(['T-004', 'T-005', 'T-011']);
     expect(container.querySelector('.filter-chip[data-filter="type"]')).toHaveTextContent('Type: Feature');
     expect(container.querySelector('#match-count')).toHaveTextContent('3 of 12 tasks');
 
@@ -94,7 +125,7 @@ describe('Filters', () => {
     const shown = () =>
       [...container.querySelectorAll('.filter-btn[data-filter="label"]')].map((b) => (b as HTMLElement).dataset.value);
     expect(shown()).toHaveLength(10);
-    expect(shown()[0]).toBe('l13'); // on every task: the most used
+    expect(shown()[0]).toBe('l13');
     const more = container.querySelector('.filter-more[data-more="label"]')!;
     expect(more).toHaveTextContent('+4');
     await fireEvent.click(more);
@@ -113,7 +144,7 @@ describe('Filters', () => {
     );
     expect(button(container, 'label', 'ux')).toHaveAttribute('aria-label', 'ux, 3 tasks');
     await fireEvent.click(button(container, 'label', 'api'));
-    expect(dashboard.filtered.map((t) => t.id)).toEqual(['T-001']);
+    expect(keptIds()).toEqual(['T-001']);
     expect(container.querySelector('.filter-chip[data-filter="label"]')).toHaveTextContent('Labels: api');
   });
 
@@ -138,7 +169,7 @@ describe('Filters', () => {
     const input = container.querySelector('#task-search') as HTMLInputElement;
     await fireEvent.input(input, { target: { value: 'T-004' } });
     expect(dashboard.view.query).toBe('T-004');
-    expect(dashboard.filtered.map((t) => t.id)).toEqual(['T-004']);
+    expect(keptIds()).toEqual(['T-004']);
     expect(container.querySelector('#match-count')).toHaveTextContent('1 of 12 tasks');
     await openPanel(container);
     expect(button(container, 'type', 'feature')).toHaveAttribute('aria-label', 'Feature, 1 task');

@@ -25,18 +25,14 @@ fn list(v: Value) -> Vec<atm_common::Task> {
 
 const META: &str = r#"{"key": "ATM", "next_number": 6, "format": 2}"#;
 
-/// A project of tasks ATM-1 to ATM-5 (`u1`…`u5`), as `tasks` and `archived` give them, claims as given
 fn project(tasks: Value, archived: Value, claims: Value) -> Project {
     let meta: Value = serde_json::from_str(META).unwrap();
     let mut store = Map::new();
     store.insert("claims".into(), claims);
-    MemoryRuntime::of(
-        MemoryStore::new(list(tasks), list(archived), &object(meta))
-            .unwrap()
-            .with_claims(&store),
-    )
-    .open("p1")
-    .with_actor(Some("Hakan Serce".into()))
+    MemoryRuntime::of(MemoryStore::new(list(tasks), list(archived), &object(meta)).unwrap())
+        .with_claims("p1", &store)
+        .open("p1")
+        .with_actor(Some("Hakan Serce".into()))
 }
 
 fn t(n: u64, status: &str, more: Value) -> Value {
@@ -49,10 +45,7 @@ fn t(n: u64, status: &str, more: Value) -> Value {
 }
 
 fn ids(project: &Project) -> Vec<String> {
-    project
-        .store()
-        .list_tasks()
-        .unwrap()
+    crate::test_reads::working_tasks(project)
         .iter()
         .map(|t| t.id().unwrap().to_string())
         .collect()
@@ -74,13 +67,12 @@ fn a_task_is_deleted_and_leaves_a_tombstone_its_number_kept_used() {
         json!({}),
     );
     let answer = ask(&mut p, &["u5"], false).unwrap();
-    // Served as `{deleted: [{id, key, name, archived}]}`
     assert_eq!(
         json!(answer),
         json!({"deleted": [{"id": "u5", "key": "ATM-5", "name": "task 5", "archived": false}]})
     );
     assert_eq!(ids(&p), ["u1"]);
-    let document = serde_json::to_value(p.store().record().unwrap()).unwrap();
+    let document = serde_json::to_value(crate::test_reads::whole_record(&p)).unwrap();
     let tombstone = &document["meta"]["deleted"][0];
     assert_eq!(
         (&tombstone["id"], &tombstone["key"], &tombstone["by"]),
@@ -97,7 +89,6 @@ fn an_archived_task_and_several_at_once() {
         json!([t(3, "done", json!({}))]),
         json!({}),
     );
-    // Named twice: once
     let answer = ask(&mut p, &["u2", "u3", "u2"], false).unwrap();
     let removed: Vec<(&str, bool)> = answer
         .deleted
@@ -106,9 +97,9 @@ fn an_archived_task_and_several_at_once() {
         .collect();
     assert_eq!(removed, [("ATM-2", false), ("ATM-3", true)]);
     assert_eq!(ids(&p), ["u1"]);
-    assert_eq!(p.store().list_archived().unwrap().len(), 0);
+    assert_eq!(p.data().archived_tasks().unwrap().len(), 0);
     assert_eq!(
-        serde_json::to_value(p.store().record().unwrap()).unwrap()["meta"]["deleted"]
+        serde_json::to_value(crate::test_reads::whole_record(&p)).unwrap()["meta"]["deleted"]
             .as_array()
             .unwrap()
             .len(),
@@ -149,7 +140,6 @@ fn each_refusal_deletes_nothing_and_every_reason_is_given() {
         );
         assert_eq!(ids(&p).len(), 5, "{asked:?}: nothing deleted");
     }
-    // Together: every reason; and the expired claim doesn't count
     let mut p = project(tasks.clone(), json!([]), claims.clone());
     let Err(Error::Refused(all)) = ask(&mut p, &["u1", "u2", "u4"], false) else {
         panic!("refused");
@@ -160,17 +150,13 @@ fn each_refusal_deletes_nothing_and_every_reason_is_given() {
             && all.contains("ATM-4 is waited for"),
         "{all}"
     );
-    // A task and the one that waits for it, deleted together: nothing waits any more
     let mut p = project(tasks.clone(), json!([]), claims.clone());
     ask(&mut p, &["u3", "u4"], false).unwrap();
-    // History: --force deletes it anyway; the expired claim is no claim
     let mut p = project(tasks, json!([]), claims);
     ask(&mut p, &["u5"], true).unwrap();
     assert!(!ids(&p).contains(&"u5".to_string()));
 }
 
-/// ATM-919: a task another project's task waits for (working or archived there), among the projects its atm's
-/// workspaces list, is refused, named by that task's key; a reference to another task of it doesn't count
 #[test]
 fn a_task_another_project_waits_for_is_refused_and_nothing_deleted() {
     let here = |tasks: Value| {
@@ -181,7 +167,6 @@ fn a_task_another_project_waits_for_is_refused_and_nothing_deleted() {
         let meta = json!({"id": "there", "key": "LFB", "next_number": 9, "format": 2});
         MemoryStore::new(list(tasks), list(archived), &object(meta)).unwrap()
     };
-    // Another project's task names one of these by its UUID (ADR-007 §7)
     let uuid = |n: u64| format!("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f800{n}");
     let keyed = |n: u64| {
         let mut task = t(n, "todo", json!({}));
@@ -194,7 +179,6 @@ fn a_task_another_project_waits_for_is_refused_and_nothing_deleted() {
         keyed(3),
         t(9, "todo", json!({}))
     ])))
-    // A project with no task data: nothing of it waits
     .listing("work", "p3", MemoryStore::without_data())
     .listing(
         "work",
@@ -215,11 +199,7 @@ fn a_task_another_project_waits_for_is_refused_and_nothing_deleted() {
             )]),
         ),
     );
-    let mut p = fixture
-        .member("p1")
-        .project()
-        .unwrap()
-        .with_actor(Some("Hakan Serce".into()));
+    let mut p = fixture.open("p1").with_actor(Some("Hakan Serce".into()));
     let error = ask(&mut p, &[&uuid(1), &uuid(2)], false).unwrap_err();
     assert!(
         matches!(&error, Error::Refused(m)
@@ -231,12 +211,10 @@ fn a_task_another_project_waits_for_is_refused_and_nothing_deleted() {
         [uuid(1), uuid(2), uuid(3), "u9".into()],
         "nothing deleted"
     );
-    // Only related there: deleted
     ask(&mut p, &[&uuid(3)], false).unwrap();
     assert_eq!(ids(&p), [uuid(1), uuid(2), "u9".into()]);
-    // A task no other project can name (not by UUID), numbered past the next number: deleted, the number kept used
     ask(&mut p, &["u9"], false).unwrap();
-    let document = serde_json::to_value(p.store().record().unwrap()).unwrap();
+    let document = serde_json::to_value(crate::test_reads::whole_record(&p)).unwrap();
     assert_eq!(document["meta"]["next_number"], json!(10));
 }
 

@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { leavesFrozen, leavesRow } from '../../src/lib/frozen';
 
-// Frozen tabs (lib/frozen.ts, ATM-890, CR-269): which steps leave a frozen tab (a new tab, shown) and which change it in
-// place. A frozen tab is its page: its scope, its item and the item's own page
-
 describe('leavesFrozen', () => {
   const board = '/projects/atm/kanban';
 
@@ -47,8 +44,6 @@ describe('leavesFrozen', () => {
   });
 });
 
-// A Projects row (ATM-904, docs/ui-simplification-design.md §3.2): its project's tabs are its own; another scope or an
-// item's own page opens a new tab
 describe('leavesRow', () => {
   const board = '/projects/atm/kanban';
 

@@ -1,7 +1,3 @@
-//! The timeline's rules (what each kind of event is, the window's edges, the buckets) are atm-lib's and its tests'.
-//! Here, on fixtures: the window and bucket each query becomes, atm-lib's answer at the clock's minute, the `ETag`, and
-//! All projects' read over the workspace's projects.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,17 +11,13 @@ use super::super::test_support::{
 use super::*;
 use serde_json::{Value, json};
 
-/// [`NOW`] (08:00:30) to the minute: 08:00:00
 const MINUTE: Instant = Instant::from_unix_seconds(1_777_622_400);
-/// 2026-04-01T00:00:00Z
 const APRIL: Instant = Instant::from_unix_seconds(1_775_001_600);
 
-/// `n` seconds
 fn seconds(n: u64) -> Duration {
     Duration::from_secs(n)
 }
 
-/// `n` days
 fn days(n: u64) -> Duration {
     seconds(n * 86_400)
 }
@@ -37,8 +29,6 @@ fn the_tests_times_are_the_ones_written() {
     assert_eq!(APRIL.to_string(), "2026-04-01T00:00:00Z");
 }
 
-/// The task data of a project with the sprint `S1` going since April, the release `1.0` planned for May 10th, and a
-/// task done this morning.
 fn planned(key: &str) -> MemoryStore {
     project_with(
         &json!([{
@@ -66,7 +56,6 @@ fn get_all(fixture: &MemoryRuntime, text: &str, request: &HeaderMap) -> Answer {
     ))
 }
 
-/// atm-lib's timeline of `project` for the window and bucket, at the clock's minute.
 fn timeline_of(project: &Member, window: Window, bucket: Option<Bucket>) -> Value {
     json!(timeline::timeline(&project.project().unwrap(), window, bucket, MINUTE).unwrap())
 }
@@ -111,8 +100,6 @@ fn a_window_or_bucket_that_isnt_one_is_a_bad_request() {
     }
 }
 
-/// Tagged by what it holds: a poll of it unchanged is a 304, until the data or the minute changes (a sprint going
-/// runs to now)
 #[test]
 fn the_timeline_is_a_304_until_its_data_or_the_minute_changes() {
     let fixture = MemoryRuntime::of(planned("APP"));
@@ -121,7 +108,6 @@ fn the_timeline_is_a_304_until_its_data_or_the_minute_changes() {
     let again = get(&fixture.member("p1"), "", &having(&tag));
     assert_eq!(again.status, StatusCode::NOT_MODIFIED);
     assert_eq!(again.body, b"");
-    // Later in the same minute: the same
     let mut later = fixture.member("p1");
     later.runtime = later
         .runtime
@@ -131,7 +117,6 @@ fn the_timeline_is_a_304_until_its_data_or_the_minute_changes() {
         get(&later, "", &having(&tag)).status,
         StatusCode::NOT_MODIFIED
     );
-    // The next minute: the sprint going is a minute longer
     let mut next = fixture.member("p1");
     next.runtime = next
         .runtime
@@ -140,7 +125,6 @@ fn the_timeline_is_a_304_until_its_data_or_the_minute_changes() {
     let moved = get(&next, "", &having(&tag));
     assert_eq!(moved.status, StatusCode::OK);
     assert_ne!(moved.tag(), tag);
-    // Another task done: another tag
     add_task(
         &fixture,
         &json!({"id": "APP-2", "name": "Two", "status": "done",
@@ -151,8 +135,6 @@ fn the_timeline_is_a_304_until_its_data_or_the_minute_changes() {
     assert_ne!(changed.tag(), tag);
 }
 
-/// A workspace listing `p1` and `p2` (in memory), `gone` (its folder missing) and `broken` (a folder whose task file
-/// isn't one)
 fn workspace(dir: &atm_common::test_dir::TestDir) -> MemoryRuntime {
     dir.with_file(
         &format!("broken/{}/tasks.json", atm_common::TASK_DIR),
@@ -180,7 +162,6 @@ fn all_projects_have_each_listed_projects_sprints_and_releases_the_missing_and_u
     let body = got.unstamped();
     assert_eq!(body["from"], "2026-04-01T00:00:00Z");
     assert_eq!(body["to"], "2026-05-31T23:59:59Z");
-    // Their sprints and releases only, each named as its workspace shows it
     let window = Window {
         from: APRIL,
         to: APRIL + days(61) - seconds(1),
@@ -195,7 +176,6 @@ fn all_projects_have_each_listed_projects_sprints_and_releases_the_missing_and_u
     );
     assert_eq!(body["projects"][0]["sprints"][0]["id"], "S1");
     assert_eq!(body["projects"][0]["releases"][0]["id"], "1.0");
-    // Tagged: a poll of it unchanged is a 304
     let again = get_all(&fixture, text, &having(&got.tag()));
     assert_eq!(again.status, StatusCode::NOT_MODIFIED);
 }

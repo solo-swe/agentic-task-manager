@@ -1,6 +1,3 @@
-//! The user's workspaces, kept in memory: `default` always there, others made, renamed and deleted (an ID that isn't
-//! one refused as the caller needs), the last opened following a rename, and the summary of them all.
-
 use atm_common::{Error, WorkspaceId};
 use serde_json::json;
 
@@ -30,7 +27,6 @@ fn default_is_always_there_and_others_once_made() {
     assert_eq!(workspaces.get(&work).unwrap().id(), "work");
     assert!(matches!(workspace_id(".."), Err(Error::NotFound(_))));
     assert_eq!(workspaces.default_workspace().id(), "default");
-    // Opened once and kept: the same workspace each time
     assert!(std::sync::Arc::ptr_eq(
         &workspaces.get(&work).unwrap(),
         &workspaces.get(&work).unwrap()
@@ -59,7 +55,6 @@ fn workspaces_are_renamed_and_deleted_but_default_stays() {
         &before,
         &workspaces.get(&client).unwrap()
     ));
-    // (the rename, what it is refused with)
     for (from, to, refused) in [
         ("client", "default", "Refused"),
         ("default", "x", "Refused"),
@@ -73,7 +68,6 @@ fn workspaces_are_renamed_and_deleted_but_default_stays() {
             "{from} → {to}: {error:?}"
         );
     }
-    // An ID that isn't one: no workspace to rename from, no ID to rename to
     assert!(matches!(workspace_id("../x"), Err(Error::NotFound(_))));
     assert!(matches!(WorkspaceId::parse("../x"), Err(Error::Invalid(_))));
     let other = workspace_named("other");
@@ -82,7 +76,6 @@ fn workspaces_are_renamed_and_deleted_but_default_stays() {
         workspaces.rename(&client, &other),
         Err(Error::Invalid(_))
     ));
-    // Renaming one that wasn't the last opened leaves the last opened as it is
     workspaces
         .rename(&other, &workspace_named("elsewhere"))
         .unwrap();
@@ -115,7 +108,6 @@ fn the_summary_lists_each_workspace_in_order_with_its_projects_and_look() {
     workspaces
         .edit(&work, Some("Work"), None, Some("green"))
         .unwrap();
-    // Served in this order, the look after the count and only what is set
     assert_eq!(
         json!(workspaces.summary()).to_string(),
         r#"{"workspaces":[{"id":"default","projects":1},{"id":"work","projects":0,"name":"Work","color":"green"}],"recent":"default"}"#

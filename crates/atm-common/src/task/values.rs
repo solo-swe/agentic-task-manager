@@ -1,10 +1,5 @@
-//! The fields of a task that hold one of a fixed set of words, and the settings that choose one: each an enum written
-//! as its word. A stored word atm doesn't know reads as absent, as a field of the wrong type does (`atm db doctor`
-//! names it), and is written back as the file had it until the task changes it.
-
 use std::fmt;
 
-/// An enum of words: its word (`name`), the word read back (`parse`), every one (`ALL`), written as its word.
 macro_rules! fixed_value {
     (
         $(#[$meta:meta])*
@@ -15,6 +10,21 @@ macro_rules! fixed_value {
         pub enum $name {
             $($(#[$variant_meta])* $variant),+
         }
+
+        const _: () = {
+            mod words {
+                #[derive(serde::Serialize, specta::Type)]
+                #[expect(dead_code, reason = "only its type is read, for TypeScript")]
+                pub enum $name {
+                    $(#[serde(rename = $word)] $variant),+
+                }
+            }
+            impl specta::Type for $name {
+                fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+                    <words::$name as specta::Type>::definition(types)
+                }
+            }
+        };
 
         impl $name {
             /// Every one, in the order the task file's schema lists them.
@@ -79,34 +89,24 @@ macro_rules! fixed_value {
 }
 
 fixed_value! {
-    /// How a task's work is reviewed (SR-3.8): its own mode (`review`), a component's or the project's.
-    ReviewMode {
-        /// The task waits in review until it is decided.
-        Blocker = "blocker",
-        /// Reviewed while work goes on.
-        Async = "async",
-        /// Reviewed with its sprint, at the end of it.
-        Batch = "batch",
-        /// Not reviewed.
-        None = "none",
+        ReviewMode {
+                Blocker = "blocker",
+                Async = "async",
+                Batch = "batch",
+                None = "none",
     }
 }
 
 fixed_value! {
-    /// How new sprints are named (`meta.sprint_names`).
-    SprintNaming {
-        /// After people.
-        People = "people",
-        /// After the time they start.
-        Time = "time",
+        SprintNaming {
+                People = "people",
+                Time = "time",
     }
 }
 
 fixed_value! {
-    /// Where a task's review stands (`review_state`): asked for, then decided.
-    ReviewState {
-        /// Asked for, not decided yet.
-        Waiting = "waiting",
+        ReviewState {
+                Waiting = "waiting",
         Approved = "approved",
         ChangesRequested = "changes_requested",
         Rejected = "rejected",
@@ -126,24 +126,20 @@ impl ReviewState {
 }
 
 fixed_value! {
-    /// Where a `batch` task done stands with its sprint's end-of-sprint review (`sprint_review`).
-    SprintReviewState {
-        /// Not looked at yet.
-        Pending = "pending",
+        SprintReviewState {
+                Pending = "pending",
         Reviewed = "reviewed",
     }
 }
 
 fixed_value! {
-    /// Who a task's work is done together with (`with`, SR-6.5).
-    Collaborator {
+        Collaborator {
         User = "user",
     }
 }
 
 fixed_value! {
-    /// How a finished task ended (`resolution`, SR-2.8), stored when it isn't its kind's default.
-    TaskResolution {
+        TaskResolution {
         Done = "done",
         WontDo = "wont_do",
         Duplicate = "duplicate",
@@ -152,20 +148,15 @@ fixed_value! {
 }
 
 fixed_value! {
-    /// Who a blocked task waits on (`waiting_on`, `--on`; a block's `on` in its history).
-    BlockedOn {
-        /// The user decides.
-        User = "user",
-        /// An agent decides.
-        Agent = "agent",
+        BlockedOn {
+                User = "user",
+                Agent = "agent",
     }
 }
 
 fixed_value! {
-    /// How an attempt or a review round ended (a history entry's `outcome`).
-    Outcome {
-        /// The attempt's claim ran out.
-        Lapsed = "lapsed",
+        Outcome {
+                Lapsed = "lapsed",
         Approved = "approved",
         ChangesRequested = "changes_requested",
         Rejected = "rejected",

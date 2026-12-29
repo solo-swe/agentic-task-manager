@@ -1,7 +1,3 @@
-//! `atm code`: what is behind the project's code (ADR-018 §4.8, ATM-1133). `annotate` says, for a line, a range or a
-//! whole file, the tasks that wrote it, the review rounds it went through and the comments on it, so an agent reads
-//! a line's history before it changes it.
-
 use atm_common::Result;
 use atm_lib::reviews::{
     ChainRef, CommitId, FileAnnotation, LineAnnotation, LineAnnotations, LineChain, LineRange,
@@ -18,9 +14,7 @@ pub enum CodeCommand {
     /// them. With lines, each in full (every commit that changed it, comments on earlier versions too); without, every
     /// line at a glance.
     Annotate {
-        /// The file, from here: `<path>`, `<path>:<line>` or `<path>:<first>-<last>` (at most 200 lines)
         target: String,
-        /// The file as this revision has it (a commit, a branch, `HEAD~2`); the working copy's without
         #[arg(long)]
         at: Option<String>,
     },
@@ -35,7 +29,6 @@ pub fn run(command: CodeCommand, ctx: Context, folder: &mut WorkingFolder) -> Re
     annotate(folder, ctx, &target, at.as_deref())
 }
 
-/// `atm code annotate` of `target` (as revision `at` has it) in `folder`'s project.
 fn annotate(
     folder: &mut WorkingFolder,
     ctx: Context,
@@ -70,8 +63,6 @@ fn annotate(
     Ok(())
 }
 
-/// The path and the lines `target` names: lines after its last `:` when what follows is digits and a `-` (so a path
-/// with a `:` of its own is still a path).
 fn target_of(target: &str) -> Result<(&str, Option<LineRange>)> {
     match target.rsplit_once(':') {
         Some((path, lines))
@@ -85,7 +76,6 @@ fn target_of(target: &str) -> Result<(&str, Option<LineRange>)> {
     }
 }
 
-/// A commit as a person reads it: its first 7 digits.
 fn short(commit: &CommitId) -> &str {
     let id = commit.object().as_str();
     &id[..id.len().min(7)]
@@ -119,7 +109,6 @@ fn line_chain_text(chain: &LineChain) -> String {
     }
 }
 
-/// `items` as one list, or `none`.
 fn listed(items: &[String]) -> String {
     if items.is_empty() {
         "none".to_owned()
@@ -128,7 +117,6 @@ fn listed(items: &[String]) -> String {
     }
 }
 
-/// `owner`, with its task's name when `named` has one.
 fn named_owner(owner: Option<&Owner>, named: &LineAnnotations) -> String {
     let text = owner_text(owner);
     let Some(Owner::Task(key)) = owner else {
@@ -145,8 +133,6 @@ fn named_owner(owner: Option<&Owner>, named: &LineAnnotations) -> String {
     }
 }
 
-/// A line in full: who wrote it, then its history, its reviews, and its comments one a line, each with who started
-/// it and its first line (`named`'s).
 fn line_in_full(path: &str, line: &LineAnnotation, named: &LineAnnotations) -> Vec<String> {
     let history: Vec<String> = line
         .history
@@ -202,7 +188,6 @@ fn line_in_full(path: &str, line: &LineAnnotation, named: &LineAnnotations) -> V
     text
 }
 
-/// A file at a glance: a line for each of its lines, then the comments on the whole file.
 fn file_at_a_glance(path: &str, file: &FileAnnotation) -> Vec<String> {
     let mut lines: Vec<String> = file
         .lines

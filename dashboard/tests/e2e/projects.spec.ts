@@ -1,5 +1,3 @@
-// Several projects (docs/multi-project-dashboard-proposal.md 3.2, 3.5): the landing page, #project= links, switching
-// between projects with their own saved views, and a project the server doesn't list.
 import { expect, openDashboard, sprintNumbers, summary, test, follow } from './helpers';
 
 test.describe('projects', () => {
@@ -41,9 +39,7 @@ test.describe('projects', () => {
       /ATM\s*on Build box: open it in the app/,
       /All projects of work\s*on home: open it in the app/,
     ]);
-    // Listed only: no page of theirs to open from here
     await expect(page.locator('#remote-projects a, #remote-projects button')).toHaveCount(0);
-    // Not on the other tabs, and none at all without remote projects
     await page.locator('#overview-tab-board').click();
     await expect(page.locator('#remote-projects')).toHaveCount(0);
   });
@@ -86,16 +82,13 @@ test.describe('projects', () => {
       const height = page.viewportSize()!.height;
       expect(box.y + box.height).toBeCloseTo(height, 0);
     };
-    // The project page
     await openDashboard(page, tasksServer, 'minimal');
     await expect(page.locator('#dashboard-title')).toHaveText('Minimal Project');
     await footerAtBottom();
-    // The overview, with one project card
     await page.goto('/projects');
     await expect(page.locator('#landing')).toHaveAttribute('data-page', 'overview');
     await expect(page.locator('#projects-grid .project-card')).toHaveCount(1);
     await footerAtBottom();
-    // No projects yet
     tasksServer.noProjects();
     await page.goto('/');
     await page.reload();
@@ -143,7 +136,6 @@ test.describe('projects', () => {
     await expect(page.locator('#task-search')).toHaveValue('nothing matches this');
   });
 
-  // ATM-904 (docs/ui-simplification-design.md §4): the app's Projects rows, as a menu
   test('the selector lists the projects in the workspace’s order, with progress, then All Projects; choosing one opens it', async ({
     page,
     tasksServer,
@@ -159,7 +151,6 @@ test.describe('projects', () => {
       'All Projects',
     ]);
     await expect(page.locator('#project-option-overview')).toHaveClass(/\ball\b/);
-    // Nothing after the projects: Workspaces… is the ⋯ menu’s (ATM-964)
     await expect(page.locator('#project-menu > :last-child')).toHaveId('project-options');
     await expect(page.locator('[data-id="second"]')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('[data-id="second"] .project-option-fill')).toHaveAttribute('style', /width: 75%/);
@@ -173,7 +164,6 @@ test.describe('projects', () => {
     await openDashboard(page, tasksServer, 'standard');
     await page.locator('.project-card[data-id="second"] .project-card-open').click();
     await page.locator('#project-selector').click();
-    // Focus moves to the field once the popover has opened (Bits UI, T-431)
     await expect(page.locator('#project-filter')).toBeFocused();
     await page.keyboard.type('thi');
     await expect(page.locator('#project-options [role=option]')).toHaveText(['Third Project']);
@@ -182,14 +172,12 @@ test.describe('projects', () => {
 
     await page.locator('#project-selector').click();
     await expect(page.locator('#project-filter')).toBeFocused();
-    // The highlight starts on the current project; the arrows move it (Bits UI's Combobox, ATM-745)
     const filter = page.locator('#project-filter');
     await expect(filter).toHaveAttribute('aria-activedescendant', 'project-option-third');
     await page.keyboard.press('ArrowDown');
     await expect(filter).toHaveAttribute('aria-activedescendant', 'project-option-overview');
     for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp');
     await expect(filter).toHaveAttribute('aria-activedescendant', `project-option-${tasksServer.projectId}`);
-    // Home and End move the caret in the filter, as the WAI-ARIA combobox pattern has them, not the highlight
     await page.keyboard.press('End');
     await expect(filter).toHaveAttribute('aria-activedescendant', `project-option-${tasksServer.projectId}`);
     await page.keyboard.press('Escape');
@@ -217,7 +205,6 @@ test.describe('projects', () => {
       await expect(shown).toHaveAttribute('id', `tab-${tab}`);
     };
     await page.locator(`.project-card[data-id="${first}"] .project-card-open`).click();
-    // Each opened for the first time on its first tab, not the tab the one before was left on; then left on its own
     const own: Record<string, string> = { [first]: 'list', second: 'inbox', third: 'timeline' };
     await expect(shown).toHaveAttribute('id', 'tab-kanban');
     await page.locator(`#tab-${own[first]}`).click();
@@ -227,10 +214,8 @@ test.describe('projects', () => {
       await expect(shown).toHaveAttribute('id', `tab-${own[id]}`);
     }
     for (const id of [first, 'second', 'third', 'second', first]) await choose(id, own[id]);
-    // Kept by the browser: after a reload, still each its own
     await page.reload();
     for (const id of ['third', 'second', first]) await choose(id, own[id]);
-    // A link naming a tab opens it, and that tab becomes the project's own
     await follow(page, '/projects/second/list');
     await expect(shown).toHaveAttribute('id', 'tab-list');
     await choose('third', own.third);
@@ -263,7 +248,6 @@ test.describe('projects', () => {
           skipped: 2,
           percent: 50,
           agents_working: 2,
-          // A server before 0.18 sends no working list (undefined isn't serialized): the card counts the agents
           working: undefined,
           last_activity: '2026-01-01T11:48:00Z',
         }),
@@ -273,7 +257,6 @@ test.describe('projects', () => {
     const cards = page.locator('.project-card');
     await expect(cards.locator('.project-card-name')).toHaveText(['Asks', 'Busy', 'Standard Project']);
     const busy = page.locator('.project-card[data-id="busy"]');
-    // No sprints: one ring for all its tasks
     await expect(busy.locator('.project-card-ring svg')).toHaveAttribute('aria-label', 'All tasks: 9 of 18 done');
     await expect(busy.locator('.project-card-progress')).toHaveAttribute('title', '9 / 18 done · 2 skipped (50%)');
     await expect(busy.locator('.project-card-phase')).toHaveText('No sprints yet');
@@ -282,8 +265,6 @@ test.describe('projects', () => {
     await expect(page.locator('.project-card[data-id="asks"] .project-card-need')).toHaveText('2 need you');
   });
 
-  // T-193: up to 4 rings, one per recent sprint, never wrapping, at the narrowest card (the grid's 280px minimum, two
-  // columns) and on a phone (one column, narrower still)
   for (const width of [620, 340]) {
     test(`overview cards: the recent sprints' rings sit on one row (${width}px window)`, async ({
       page,
@@ -315,7 +296,6 @@ test.describe('projects', () => {
     });
   }
 
-  // T-190: a long sprint name is cut off on one line instead of wrapping and pushing the foot down
   test('overview cards: a long sprint name stays on one line; the feet of a row line up', async ({
     page,
     tasksServer,
@@ -347,7 +327,6 @@ test.describe('projects', () => {
     expect(geometry).toEqual({ oneLine: true, countInside: true, feetLevel: true, cards: 2 });
   });
 
-  // T-209: the approved order, and every section at the same height on the cards of a row, whatever they hold
   test('overview cards: the sections in the approved order, level across a row', async ({ page, tasksServer }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const claim = { task: 'T-1', name: 'Build', agent: 'claude:e5ea9db0', branch: 'dev/x' };
@@ -366,7 +345,6 @@ test.describe('projects', () => {
       )
       .addProject('empty', 'minimal', 'Empty', summary());
     await openDashboard(page, tasksServer, 'standard');
-    // Once both cards are there: measured at once, the page could still be empty
     await expect(page.locator('.project-card[data-id="full"], .project-card[data-id="empty"]')).toHaveCount(2);
     const sections = [
       '.project-card-head',
@@ -382,10 +360,8 @@ test.describe('projects', () => {
       };
       return { full: tops('full'), empty: tops('empty') };
     }, sections);
-    // Top to bottom in that order, and level with the other card's
     expect(layout.full).toEqual([...layout.full].sort((a, b) => a - b));
     expect(layout.empty).toEqual(layout.full);
-    // The whole count lives in the rings' tooltip; the description on the name
     await expect(page.locator('.project-card[data-id="full"] .project-card-counts')).toHaveCount(0);
     await expect(page.locator('.project-card[data-id="full"] .project-card-open')).toHaveAttribute(
       'title',
@@ -393,7 +369,6 @@ test.describe('projects', () => {
     );
   });
 
-  // T-194 review, T-335: one line for every card's name, so a long one doesn't push its card's rings below the others'
   test('overview cards: a long project name takes one line; the rings of a row line up', async ({
     page,
     tasksServer,
@@ -421,7 +396,6 @@ test.describe('projects', () => {
     expect(geometry).toEqual({ oneLine: true, sameNameHeight: true, ringsLevel: true });
   });
 
-  // T-207: who works on what, by name, or what comes next; T-335: a mini task card on a stack, as tall on every card
   test('overview cards: the tasks at work or next, by name, in a section of the same height on every card', async ({
     page,
     tasksServer,
@@ -456,7 +430,6 @@ test.describe('projects', () => {
     expect(new Set(tops.map((t) => t.join(','))).size).toBe(1);
   });
 
-  // T-197: each project's logo (p/<id>/logo), or its monogram, in the cards, the selector and the title bar
   test('project logos: the image when there is one, else the monogram, also when the image fails', async ({
     page,
     tasksServer,
@@ -506,7 +479,6 @@ test.describe('projects', () => {
     await expect(page.locator('.filter-chip')).toHaveText(['Status: In Review, Blocked']);
   });
 
-  /** The detail panel is open on task `id`. */
   const expectDetail = (page: import('@playwright/test').Page, id: string) =>
     expect(page.locator('#detail-overlay.open #detail-panel h3 > span').first()).toHaveText(id);
   const T4 = { id: 'T-004', name: 'Account settings page', reason: 'review' };
@@ -541,17 +513,14 @@ test.describe('projects', () => {
     await expectDetail(page, 'T-005');
   });
 
-  // T-332: on a card in the first column, the list (lined up with the chip's right edge) ran off the window's left
   for (const width of [1280, 700, 420]) {
     test(`the “needs you” list stays inside the window, on the first card and the last (${width}px window)`, async ({
       page,
       tasksServer,
     }) => {
       await page.setViewportSize({ width, height: 900 });
-      // With motion: a hovered card lifts (a transform), which put its list under the next card
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       const two = summary({ needs_you: { review: 1, blocked_on_user: 1 }, needs_you_tasks: [T4, T5] });
-      // The first card's list longer than the card: it runs over the card under it (or beside it)
       const long = Array.from({ length: 14 }, (_, n) => ({ ...T4, id: `T-${100 + n}` }));
       const many = summary({ needs_you: { review: 14, blocked_on_user: 0 }, needs_you_tasks: long });
       tasksServer.addProject('asks', 'v4', 'Asks', many).addProject('more', 'v4', 'More asks', two);
@@ -567,9 +536,6 @@ test.describe('projects', () => {
             return box.x >= 0 && box.x + box.width <= width;
           })
           .toBe(true);
-        // On top of the cards around it, the next card's too (Hakan: the first card's list showed under the second's);
-        // in view first, as the page above the cards (All's last two weeks, ATM-829) can put it below the window
-        // (centered: at the top it would be under the pinned title bar)
         await menu.evaluate((list) => list.scrollIntoView({ block: 'center' }));
         expect(
           await menu.evaluate((list) => {
@@ -604,7 +570,6 @@ test.describe('projects', () => {
     await openDashboard(page, tasksServer, 'standard');
     await expect(page.locator('#active-projects-only')).toBeChecked();
     await expect(page.locator('.project-card[data-id="idle"]')).toHaveCount(0);
-    // T-333 review: says what it does, and how many it hides (or would)
     await expect(page.locator('label.projects-active-only')).toHaveText('Hide inactive projects (1)');
     await page.locator('#active-projects-only').uncheck();
     await expect(page.locator('.project-card[data-id="idle"]')).toHaveCount(1);
@@ -628,10 +593,8 @@ test.describe('projects', () => {
       .addProject('old', 'minimal', 'Old', summary());
     await openDashboard(page, tasksServer, 'standard');
     await expect(page.locator('.project-card[data-id="busy"] .project-card-stats')).toHaveText(
-      // The date in the browser's locale
       /^started (12 Aug|Aug 12) · 236 tasks · 74 h agent time$/,
     );
-    // An older server sends no stats: no line
     await expect(page.locator('.project-card[data-id="old"] .project-card-stats')).toHaveCount(0);
   });
 

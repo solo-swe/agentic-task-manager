@@ -9,7 +9,7 @@ resolver = "3"
 # atm's version, the one source (T-477): the dashboard is stamped with it, and CHANGELOG.md and WHATS-NEW.md need an
 # entry for it (dashboard/scripts/check-versions.mjs). The dashboard's About dialog shows the description, the author,
 # the license and the repository
-version = "0.52.0"
+version = "0.53.0"
 description = "File-based task management for agentic development. Decompose requirements into tasks, execute them in loops, and watch progress on a live HTML dashboard."
 authors = ["Hakan Serce <hakanserce@gmail.com>"]
 edition = "2024"
@@ -53,9 +53,15 @@ terminal_size = "0.4"
 # JSON as atm writes it (docs/porting-to-rust.md §3): keys in the order they come, so a task prints as it is stored
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
+# The sidedb store (ADR-017, ATM-1081; approved by Hakan, 2026-12-20): a project's tasks as sidedb items, synced through a
+# ref of the clone. Pinned exactly while it is 0.x. It brings loro, rusqlite (bundled SQLite) and cel
+sidedb = "=0.9.0"
 # Mocks for the unit tests (ATM-918; approved by Hakan): atm-vcs's `MockVersionControl`, behind its `mock` feature,
 # which only the crates' dev-dependencies turn on
 mockall = "0.15"
+# The service's pool of open projects (ATM-1361; approved by Hakan, 2026-12-27): its unmanaged pool only, taken from
+# and given back to without waiting, on the request's own thread
+deadpool ={ version = "0.13", default-features = false, features = ["unmanaged"] }
 # The lock (T-445): the host name and whether a lock's owner still runs; `claim hold`'s watcher follows its shell with it
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 # The lock is released when atm is stopped with SIGTERM, as the Python atm releases it (Unix only)
@@ -102,6 +108,9 @@ tauri-plugin-opener = "=2.7.3"
 # from Rust only, by the app's `choose_folder`; the page gets no permission of the plugin's; pinned to the newest
 # release at least two weeks old then
 tauri-plugin-dialog = "=2.8.4"
+# The quick add's system-wide shortcut (ATM-1173, approved by Hakan 2026-12-23): registered from Rust only, by the app's
+# `quick_add`; the page gets no permission of the plugin's; pinned to the newest release at least two weeks old then
+tauri-plugin-global-shortcut = "=2.4.1"
 # The app's main-frame guard on Linux (ATM-1099; for Hakan's approval in its review): WebKitGTK's response decision,
 # which says whether a load is the main frame's page (`v2_40`, WebKitGTK 2.40 or later). The version wry uses,
 # already in the tree through Tauri
@@ -116,6 +125,12 @@ objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std
 specta ={ version = "=2.0.0-rc.26", features = ["derive"] }
 tauri-specta = { version = "=2.0.0-rc.26", features = ["derive", "typescript"] }
 specta-typescript = "=0.0.13"
+# How specta's types read as serde has them, for exporting the page's types without tauri-specta (ATM-1195): the
+# version tauri-specta uses, already in the tree through it
+specta-serde = "=0.0.13"
+# atm's counts and sizes (usize, i64) written as TypeScript's number in the page's types (ATM-1197): the version
+# tauri-specta uses, already in the tree through it
+specta-util = "=0.0.13"
 # The store's live changes (T-456, approved; atm-db's since T-555): the JSON store's watcher on its folders, its
 # events debounced
 notify = "8.2.1"

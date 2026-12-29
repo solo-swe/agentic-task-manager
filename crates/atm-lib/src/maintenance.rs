@@ -1,7 +1,3 @@
-//! What only the JSON-in-git store has (ADR-003 §4, `project.store_maintenance()`): atm-db's `StoreMaintenance`, the
-//! types it answers with, which the CLI's `atm db` group reaches here, never through atm-db; and the merge driver git
-//! runs, which sends a review's files to the review merge and the store's to the store's.
-
 use std::path::Path;
 
 pub use atm_db::readme::ReadmeState;
@@ -15,41 +11,14 @@ use atm_common::{PathText, Result};
 
 use crate::project::ProjectRuntime;
 
-/// The task UUIDs on the project's base branch (`meta.workflow.base` of this branch's file, else the remote's default
-/// branch), as `origin/<base>` has them in its task file and archive (ADR-009: a clash moves the task that isn't
-/// there), asked of `git` in `here`, where git runs the merge driver (the working copy's top); none when git has no
-/// such branch here.
-fn tasks_on_base_branch(ours: &Path, here: &Path, git: Git) -> Vec<String> {
+fn tasks_on_base_branch(ours: &Path, path: Option<&str>, here: &Path, git: Git) -> Vec<String> {
     let vcs = atm_vcs::GitVcs::with_git(here, git);
-    let document = std::fs::read_to_string(ours)
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
-    let branch = document
-        .as_ref()
-        .and_then(|d| d.pointer("/meta/workflow/base"))
-        .and_then(serde_json::Value::as_str)
-        .and_then(|base| atm_common::BranchName::parse(base).ok())
-        .unwrap_or_else(|| vcs.default_base());
-    ["tasks.json", "tasks-archive.json"]
-        .iter()
-        .flat_map(|file| {
-            let relative = format!("{}/{file}", atm_common::TASK_DIR);
-            ids_in(vcs.file_on_remote_branch(&branch, &relative).as_deref())
-        })
-        .collect()
-}
-
-/// The task IDs a task file's `text` lists; none without one, or from one that isn't JSON.
-fn ids_in(text: Option<&str>) -> Vec<String> {
-    let document = text.and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok());
-    document
-        .as_ref()
-        .and_then(|d| d["tasks"].as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|t| t.get("id").and_then(serde_json::Value::as_str))
-        .map(String::from)
-        .collect()
+    atm_db::tasks_on_base_branch(
+        ours,
+        path,
+        || vcs.default_base(),
+        |branch, file| vcs.file_on_remote_branch(branch, file),
+    )
 }
 
 /// `atm db merge-driver` (git runs it, on three files, outside any opened project): merge the versions of a task file
@@ -68,11 +37,10 @@ pub fn merge_versions(
     runtime: &dyn ProjectRuntime,
 ) -> Result<Vec<String>> {
     merge_versions_on(base, ours, theirs, path, || {
-        tasks_on_base_branch(ours, here, runtime.git().clone())
+        tasks_on_base_branch(ours, path, here, runtime.git().clone())
     })
 }
 
-/// [`merge_versions`], the task UUIDs on the base branch from `on_base` (asked only for a task file).
 fn merge_versions_on(
     base: &Path,
     ours: &Path,
@@ -82,20 +50,19 @@ fn merge_versions_on(
 ) -> Result<Vec<String>> {
     let name = path.map(|p| p.rsplit('/').next().unwrap_or(p));
     if !matches!(name, Some("comments.md" | "review.md")) {
-        return atm_db::merge_store_file(base, ours, theirs, name, on_base);
+        return atm_db::merge_store_file(base, ours, theirs, on_base);
     }
     let read = |p: &Path| {
         std::fs::read_to_string(p)
             .map_err(|e| atm_common::Error::failed(format!("{}: {e}", p.shown())))
     };
-    // The base is empty when both branches added the file
     let (b, o, t) = (
         std::fs::read_to_string(base).unwrap_or_default(),
         read(ours)?,
         read(theirs)?,
     );
     let (text, conflicts) = if name == Some("comments.md") {
-        atm_review::merge::merge_comments(&b, &o, &t)
+        atm_review::merge::merge_comments(&b, &o, &t)?
     } else {
         (atm_review::merge::merge_review(&b, &o, &t)?, Vec::new())
     };

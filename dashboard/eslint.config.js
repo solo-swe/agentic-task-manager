@@ -37,6 +37,7 @@ export default ts.config(
   ...svelte.configs.recommended,
   {
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
+    rules: { 'no-empty': ['error', { allowEmptyCatch: true }] },
   },
   {
     // Playwright fixtures must be destructured, even when unused: ({}, testInfo) => ...

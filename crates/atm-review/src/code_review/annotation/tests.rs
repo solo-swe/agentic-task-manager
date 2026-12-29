@@ -1,8 +1,3 @@
-//! ADR-018 §4.8 and §11.1: what is behind a line, on the fake repository. A line's annotation is written as a row:
-//! `line origin owner | history | reviews | chains`, a commit by its name, an owner by its task's key (`?` and the
-//! commit for one no task is known for), a round as `CR-2.1`, a chain as its ID with `earlier by <commit>` for one on
-//! an earlier version of the line.
-
 use atm_common::Error;
 use atm_vcs::MockVersionControl;
 use atm_vcs::fake::{FakeRepository, id};
@@ -133,9 +128,6 @@ fn summary_row(s: &LineSummary) -> String {
     )
 }
 
-/// `base` adds a.md (1 2 3) with no task; ATM-1's `t1` changes line 2; ATM-2's `t2` changes it again and adds a line;
-/// ATM-3's `mv` renames a.md to b.md. `old` is what `t2` was before a rebase made it `t2`, on no branch. The working
-/// copy adds a line to b.md
 fn history() -> FakeRepository {
     let mut repo = FakeRepository::default();
     repo.commit_on_head("base", "base", &[("a.md", Some(b"1\n2\n3\n"))]);
@@ -158,8 +150,6 @@ fn history() -> FakeRepository {
     repo
 }
 
-/// CR-1 saw `t1`; CR-2's rounds `t2`, then `mv`; CR-3 `t1` and `t2` in one round; CR-4 `old`, which the rebase made
-/// `t2`; CR-5, of its own commits of `base..mv`, `mv` alone
 fn rounds() -> Vec<RoundSpan> {
     let range = |review: &str, n: u32, start: &str, end: &str| RoundSpan {
         round: round(review, n),
@@ -194,9 +184,6 @@ fn rebase() -> Rewrite {
     }
 }
 
-/// `now` on line 2 as `t2` wrote it; `one` on it as `t1` did, `two` as `base` did, `stale` on it as `old` did (a
-/// commit no longer in its history); `top` on line 1; `file` on b.md; `typed` on the working copy's new line 5; and
-/// one on the whole review, which is on no line
 fn chains() -> ChainIndex {
     let on = |name: &str, anchor: Anchor| AnchoredChain {
         chain: chain(name),
@@ -260,13 +247,10 @@ impl Project {
 fn the_review_index_lists_each_commits_rounds_a_rebased_commits_under_its_new_id_too() {
     let project = Project::new();
     let cases = [
-        // the round's start is the round before's: not in it
         ("base", ""),
         ("t1", "CR-1.1 CR-3.1"),
-        // CR-4 saw it as `old`, before the rebase
         ("t2", "CR-2.1 CR-3.1 CR-4.1"),
         ("old", "CR-4.1"),
-        // CR-5 listed it alone; base..mv's other commits aren't its
         ("mv", "CR-2.2 CR-5.1"),
     ];
     for (name, expected) in cases {
@@ -276,7 +260,6 @@ fn the_review_index_lists_each_commits_rounds_a_rebased_commits_under_its_new_id
             "{name}"
         );
     }
-    // A rewrite of a rewrite: followed through both
     let again = Rewrite {
         pairs: vec![CommitPair {
             old: commit("t2"),
@@ -300,7 +283,6 @@ fn the_review_index_lists_each_commits_rounds_a_rebased_commits_under_its_new_id
 
 #[test]
 fn a_round_version_control_cant_list_is_left_out_and_the_others_indexed() {
-    // CR-490 c1: a round of commits gone from the repository hid every other round's
     let gone = RoundSpan {
         round: round("CR-9", 1),
         commits: RoundCommits::Range {
@@ -312,7 +294,6 @@ fn a_round_version_control_cant_list_is_left_out_and_the_others_indexed() {
     let index = ReviewIndex::build(&[gone, rounds()[0].clone()], &*vcs, &[]);
     assert_eq!(rounds_row(index.rounds_of(&commit("t1"))), "CR-1.1");
     assert_eq!(rounds_row(index.rounds_of(&commit("t2"))), "");
-    // Nothing listable at all: an empty index
     let mut repo = history();
     repo.unlisted_history = true;
     assert_eq!(
@@ -325,8 +306,6 @@ fn a_round_version_control_cant_list_is_left_out_and_the_others_indexed() {
 fn each_line_is_annotated_with_its_task_its_history_its_reviews_and_its_chains() {
     let project = Project::new();
     let cases: &[(ShownFile, (u32, u32), &[&str])] = &[
-        // Through the rename: line 2 is t2's, changed by t1 before it and added by base; the chains on its earlier
-        // versions are those the commit shown has outdated, by what changed them
         (
             at("mv", "b.md"),
             (2, 2),
@@ -334,7 +313,6 @@ fn each_line_is_annotated_with_its_task_its_history_its_reviews_and_its_chains()
                 "2 t2:a.md:2 ATM-2 | t2 ATM-2, t1 ATM-1, base ?base | CR-2.1 CR-3.1 CR-4.1 CR-1.1 | now, one earlier by t2, two earlier by t1",
             ],
         ),
-        // A range, the whole file: a line no task wrote, and a line added in one commit
         (
             at("mv", "b.md"),
             (1, 4),
@@ -345,13 +323,11 @@ fn each_line_is_annotated_with_its_task_its_history_its_reviews_and_its_chains()
                 "4 t2:a.md:4 ATM-2 | t2 ATM-2 | CR-2.1 CR-3.1 CR-4.1 | ",
             ],
         ),
-        // At an earlier commit: the line as t1 has it, its chain current there; t2's isn't on it yet
         (
             at("t1", "a.md"),
             (2, 2),
             &["2 t1:a.md:2 ATM-1 | t1 ATM-1, base ?base | CR-1.1 CR-3.1 | one, two earlier by t1"],
         ),
-        // The working copy: committed lines as at HEAD, a line typed since with its live chain
         (
             ShownFile::Working(path("b.md")),
             (4, 5),
@@ -419,7 +395,6 @@ fn a_file_is_annotated_at_a_glance_from_one_blame_with_the_chains_on_the_whole_f
             ],
             &["file"],
         ),
-        // Before the rename: no chain on the whole of a.md
         (
             at("t1", "a.md"),
             &[

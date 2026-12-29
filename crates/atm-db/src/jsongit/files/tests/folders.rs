@@ -1,11 +1,7 @@
-//! The task folder's files in a test's own folder: the task file read strictly or tolerantly, none there yet, and the
-//! archive read by ID, or missing.
-
 use atm_common::TASK_DIR;
-use serde_json::json;
 
 use super::super::{last_with_id, load_archive, load_tasks, load_tasks_tolerant};
-use crate::jsongit::paths::{Paths, find_paths};
+use crate::jsongit::paths::{Paths, paths_at};
 use crate::test_support::outside_git;
 use atm_common::test_dir::TestDir;
 
@@ -13,7 +9,7 @@ fn project(tasks: &str) -> (TestDir, Paths) {
     let dir = TestDir::new();
     std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
     std::fs::write(dir.path().join(TASK_DIR).join("tasks.json"), tasks).unwrap();
-    let paths = find_paths(dir.path(), &outside_git()).unwrap();
+    let paths = paths_at(dir.path(), &outside_git()).unwrap();
     (dir, paths)
 }
 
@@ -35,7 +31,7 @@ fn a_task_file_is_read_and_checked_strictly_or_tolerantly() {
 #[test]
 fn no_task_file_says_how_to_make_one_and_one_not_json_isnt_a_task_file() {
     let dir = TestDir::new();
-    let paths = find_paths(dir.path(), &outside_git()).unwrap();
+    let paths = paths_at(dir.path(), &outside_git()).unwrap();
     assert!(
         load_tasks(&paths)
             .unwrap_err()
@@ -60,13 +56,13 @@ fn the_archive_is_read_by_id_and_may_be_missing() {
     );
     std::fs::write(
         dir.path().join(TASK_DIR).join("tasks-archive.json"),
-        r#"{"tasks": [{"id": "T-1", "v": 1}, "junk", {"id": "T-1", "v": 2}]}"#,
+        r#"{"tasks": [{"id": "T-1", "name": "one"}, "junk", {"id": "T-1", "name": "two"}]}"#,
     )
     .unwrap();
     let archive = load_archive(&paths).unwrap();
     assert_eq!(archive.len(), 2, "the entries that are objects, in order");
     let t1 = atm_common::TaskId::parse("T-1").unwrap();
-    assert_eq!(json!(last_with_id(&archive, &t1).unwrap())["v"], json!(2));
+    assert_eq!(last_with_id(&archive, &t1).unwrap().name(), Some("two"));
     std::fs::write(dir.path().join(TASK_DIR).join("tasks-archive.json"), "[]").unwrap();
     assert!(
         load_archive(&paths)

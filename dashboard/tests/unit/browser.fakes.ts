@@ -1,7 +1,3 @@
-// Hand-written fakes of what the dashboard's logic reads of the browser (ATM-918): its storages, the page's location
-// and its history. The unit tests run in Node, where there is no browser; `node-browser.ts` puts these where the
-// browser's own would be, so a module that reads `localStorage` or moves through `history` is tested against them.
-
 /** The browser's `localStorage` or `sessionStorage`: strings by key, in memory */
 export class MemoryStorage implements Storage {
   #items = new Map<string, string>();
@@ -50,13 +46,11 @@ export class FakeDocument {
   }
 }
 
-/** One entry of a page's history: its address and the state written with it */
 interface PageEntry {
   url: URL;
   state: unknown;
 }
 
-/** The parts of an address a `location` shows, each read from the entry shown */
 const LOCATION_PARTS = [
   'href',
   'origin',

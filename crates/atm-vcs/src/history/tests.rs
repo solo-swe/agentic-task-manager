@@ -1,5 +1,3 @@
-//! The history asked of a scripted git: what each question asks it, and what is made of its answer or its failure.
-
 use std::sync::Arc;
 
 use atm_common::ObjectId;
@@ -89,8 +87,6 @@ fn a_commit_is_in_the_history_when_git_says_it_is_an_ancestor() {
     assert!(!vcs.in_history(&rev("ccc")), "git couldn't answer");
 }
 
-/// ADR-018 §4.1: a round's commit must descend from where it starts. git's exit code says which: 0 it is, 1 it isn't,
-/// anything else it couldn't tell (a commit it hasn't), which is an error with git's message, never a "no".
 #[test]
 fn a_commit_descends_from_another_when_git_says_so_and_a_commit_git_hasnt_is_an_error() {
     let ask = |ancestor: &'static str, descendant: &'static str| {
@@ -121,7 +117,6 @@ fn a_commit_descends_from_another_when_git_says_so_and_a_commit_git_hasnt_is_an_
             .to_string(),
         format!("git merge-base failed: fatal: Not a valid commit name {SHA}")
     );
-    // A question the script has no answer for is git not started
     assert_eq!(
         vcs.is_ancestor(&rev(C2), &rev(SHA))
             .unwrap_err()
@@ -190,6 +185,70 @@ fn the_commits_between_two_are_listed_oldest_first_with_their_messages() {
     );
     let failing = Arc::new(ScriptedGit::new().fails(&args, 128, "fatal: bad revision"));
     assert!(vcs(&failing).commits_between(&rev("a"), &rev("b")).is_err());
+}
+
+const RECORDS: [&str; 9] = [
+    "log",
+    "--reverse",
+    "-m",
+    "--no-renames",
+    "--name-only",
+    "-z",
+    "--format=%x01%H%x00%P%x00%B%x00",
+    "--end-of-options",
+    "a..b",
+];
+
+#[test]
+fn the_commits_between_two_are_recorded_with_their_parents_messages_and_files() {
+    let listed = format!(
+        "\x01{C1}\0{SHA}\0feat(ATM-1): one\n\nWhy.\n\0\0\na.md\0dir/b md\0\
+         \x01{C2}\0\0empty\n\0\
+         \x01{TREE}\0{C1} {C2}\0Merge\n\0\0\na.md\0\
+         \x01{TREE}\0{C1} {C2}\0Merge\n\0\0\nc.md\0"
+    );
+    let git = Arc::new(ScriptedGit::new().answers(&RECORDS, &listed));
+    let records = vcs(&git).commit_records(&rev("a"), &rev("b")).unwrap();
+    let path = |p: &str| atm_common::ProjectPath::parse(p).unwrap();
+    assert_eq!(
+        records,
+        [
+            crate::CommitRecord {
+                id: object(C1),
+                parents: vec![object(SHA)],
+                message: "feat(ATM-1): one\n\nWhy.".to_owned(),
+                paths: vec![path("a.md"), path("dir/b md")],
+            },
+            crate::CommitRecord {
+                id: object(C2),
+                parents: Vec::new(),
+                message: "empty".to_owned(),
+                paths: Vec::new(),
+            },
+            crate::CommitRecord {
+                id: object(TREE),
+                parents: vec![object(C1), object(C2)],
+                message: "Merge".to_owned(),
+                paths: vec![path("a.md"), path("c.md")],
+            },
+        ],
+        "a merge listed once a parent is one commit, its files from both"
+    );
+}
+
+#[test]
+fn commit_records_fail_on_what_isnt_a_commit_and_on_git_s_failure() {
+    for listed in ["\x01c1\0\0x\0", "\x01only an id"] {
+        let git = Arc::new(ScriptedGit::new().answers(&RECORDS, listed));
+        assert!(
+            vcs(&git).commit_records(&rev("a"), &rev("b")).is_err(),
+            "{listed:?}"
+        );
+    }
+    let none = Arc::new(ScriptedGit::new().answers(&RECORDS, ""));
+    assert_eq!(vcs(&none).commit_records(&rev("a"), &rev("b")).unwrap(), []);
+    let failing = Arc::new(ScriptedGit::new().fails(&RECORDS, 128, "fatal: bad revision"));
+    assert!(vcs(&failing).commit_records(&rev("a"), &rev("b")).is_err());
 }
 
 #[test]

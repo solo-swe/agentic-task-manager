@@ -1,24 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import type { SprintState } from '$generated/api';
 import { ACTIVE, BACKLOG } from '../../src/lib/filters';
-import { countKinds, lastClosed, scopeOf, scopeTasks } from '../../src/lib/scope';
+import { lastClosed, scopeOf } from '../../src/lib/scope';
 import { NO_SPRINTS } from '../../src/lib/sprints';
-import type { Task, TasksFile } from '../../src/lib/types';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
-import { sprintModel, withKinds } from './views';
+import { servedOf, sprintModel, withKinds } from './views';
 import sprintsFile from '../fixtures/sprints.json';
 
-const file = sprintsFile as TasksFile;
-const tasks = withKinds(file.tasks as Task[]);
+const { file, sprints = [] } = servedOf(sprintsFile);
+const tasks = withKinds(file.tasks ?? []);
 const vocab = DEFAULT_VOCABULARY;
-const model = sprintModel(file.meta, tasks, vocab);
-const ids = (list: Task[]) => list.map((t) => t.id);
-type SprintEntry = { id: string; state: string };
-const withStates = (states: Record<string, string>) =>
+const model = sprintModel(sprints, tasks, vocab);
+const withStates = (states: Record<string, SprintState>) =>
   sprintModel(
-    {
-      ...file.meta,
-      sprints: (file.meta!.sprints as SprintEntry[]).map((s) => ({ ...s, state: states[s.id] ?? s.state })),
-    },
+    sprints.map((s) => ({ ...s, state: states[s.id] ?? s.state })),
     tasks,
     vocab,
   );
@@ -60,24 +55,10 @@ describe('scopeOf (T-323)', () => {
   });
 });
 
-describe('scopeTasks and countKinds', () => {
-  it("the scope's own tasks: all, a sprint (ACTIVE or by name), the backlog", () => {
-    expect(scopeTasks(tasks, model, new Set())).toHaveLength(5);
-    expect(ids(scopeTasks(tasks, model, new Set([ACTIVE])))).toEqual(['T-002', 'T-003', 'T-004']);
-    expect(ids(scopeTasks(tasks, model, new Set(['Foundations', BACKLOG])))).toEqual(['T-001', 'T-005']);
-  });
-
-  it('counts by kind; the total leaves the skipped out', () => {
-    const counted = countKinds(withKinds([...tasks, { ...tasks[0], id: 'T-009', status: 'skipped' }]));
-    expect(counted).toEqual({ total: 5, done: 1, todo: 3, active: 1, review: 0, blocked: 0, skipped: 1 });
-  });
-});
-
 describe('lastClosed', () => {
   it('the latest end, else the last closed one listed', () => {
     expect(lastClosed(model)?.id).toBe('Foundations');
     const both = withStates({ 'Ada Lovelace': 'closed' });
-    // Ada Lovelace has no end: Foundations, which has one, is taken
     expect(lastClosed(both)?.id).toBe('Foundations');
     expect(lastClosed(withStates({ Foundations: 'planned', 'Ada Lovelace': 'closed' }))?.id).toBe('Ada Lovelace');
     expect(lastClosed(withStates({ Foundations: 'planned' }))).toBeUndefined();

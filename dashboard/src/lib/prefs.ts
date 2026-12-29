@@ -1,6 +1,3 @@
-// Per-browser dashboard preferences in localStorage. Storage can be missing, blocked (private mode, file://,
-// sandboxed previews) or hold junk, so every access falls back to defaults instead of throwing.
-
 export const PREFS_KEY = 'atm-dashboard';
 
 export interface Prefs {
@@ -38,6 +35,10 @@ export interface Prefs {
   boardQuery: string;
   /** The All projects board shows the active sprints' tasks ('active', the default) or every task ('all'; T-340) */
   boardScope: string;
+  /** The Inbox page shows its board ('board', the default) or its list ('list'; ATM-1172) */
+  inboxLayout: string;
+  /** The project the quick add last added to (ATM-1173), its id: the one it opens on next */
+  quickAddProject: string;
   /** Where the document viewer is and how big (lib/documents.ts ViewerGeometry), or null for its default */
   documentViewer: { x: number; y: number; w: number; h: number } | null;
   /** The document viewer's zoom, in percent, by where it shows (ATM-864): `panel` (the window) and `page` */
@@ -81,6 +82,9 @@ export interface Prefs {
   frozenTabs: string[];
   /** The workspaces whose tabs from an earlier version became their Projects rows (ATM-961): once each */
   rowsUpgraded: string[];
+  /** The page each workspace's window showed when it last left the workspace, by workspace (lib/app-tabs.svelte.ts,
+   * ATM-1258): a switch back after a restart opens it, not All Projects */
+  workspaceTabs: Record<string, string>;
   /** The tab each project was last shown on, by project id (lib/project-tabs.ts, ATM-1074) */
   projectTabs: Record<string, string>;
   /** A review page's About box shows one line only, the description's first (CR-487 c1) */
@@ -107,9 +111,7 @@ export function forgetStored(prefix: string): void {
       (k): k is string => !!k?.startsWith(prefix),
     );
     for (const key of keys) s.removeItem(key);
-  } catch {
-    // Storage blocked: nothing to forget
-  }
+  } catch {}
 }
 
 /** True only if values can actually be written and read back (not just if localStorage exists). */
@@ -143,9 +145,7 @@ export function writeStored(key: string, value: object | null, kept: StorageScop
   try {
     if (value === null) storage(kept)?.removeItem(key);
     else storage(kept)?.setItem(key, JSON.stringify(value));
-  } catch {
-    // Quota exceeded or storage blocked: preferences are a convenience, not state we must keep.
-  }
+  } catch {}
 }
 
 function readAll(): Partial<Prefs> {

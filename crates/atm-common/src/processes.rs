@@ -1,8 +1,3 @@
-//! The machine's processes, as atm finds, starts and stops them (ATM-954): a part of atm's runtime beside its clock and
-//! environment. The system's in atm (atm-fs's `SystemProcesses`, the thin adapter); [`FakeProcesses`] in the unit
-//! tests, so `atm service`, `claim hold` and the old dashboard's cleanup are tested on the processes a test gives
-//! them, and nothing a test runs starts, signals or asks a real one.
-
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -44,11 +39,20 @@ pub trait Processes: Send + Sync {
     fn whoami(&self, port: u16, timeout: Duration) -> Option<ServerIdentity>;
 }
 
-/// A program and its arguments: one atm starts, or one a process runs.
+/// A variable set in a started process's environment, on top of what it inherits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnvironmentVariable {
+    pub name: OsString,
+    pub value: OsString,
+}
+
+/// A program and its arguments: one atm starts, or one a process runs. One atm starts may set variables in its
+/// environment; one read from a running process has none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandLine {
     pub program: PathBuf,
     pub arguments: Vec<OsString>,
+    pub environment: Vec<EnvironmentVariable>,
 }
 
 impl CommandLine {
@@ -58,7 +62,18 @@ impl CommandLine {
         Self {
             program: program.to_path_buf(),
             arguments: arguments.into_iter().map(Into::into).collect(),
+            environment: Vec::new(),
         }
+    }
+
+    /// The same, started with `name` set to `value` in its environment.
+    #[must_use]
+    pub fn with_variable(mut self, name: &str, value: &str) -> Self {
+        self.environment.push(EnvironmentVariable {
+            name: name.into(),
+            value: value.into(),
+        });
+        self
     }
 
     /// Whether it is an atm dashboard server, `atm _serve …` (ATM-673, audit C6): what `atm service stop` may stop. A
@@ -319,7 +334,6 @@ impl Processes for FakeProcesses {
     fn start_detached(&self, line: &CommandLine, folder: &Path, log: Option<&Path>) -> Result<u32> {
         let mut state = self.state();
         if state.starts_fail {
-            // As the system's says it, the program named as atm shows a path
             return Err(Error::failed(format!(
                 "can't start {}: no such program",
                 crate::PathText::shown(line.program.as_path())

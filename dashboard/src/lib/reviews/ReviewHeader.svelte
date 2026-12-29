@@ -5,16 +5,12 @@
   import Icon from '../ui/Icon.svelte';
   import { focusOnShow } from './focus';
   import { listeningNotice } from './listening';
+  import { reviewStates } from './states';
   import { turnOf } from './page';
-  import { DECISIONS, type ReviewPageData } from './types';
+  import type { ReviewPage } from '$generated/api';
+  import { DECISIONS } from './types';
   import './review-buttons.css';
 
-  // A review page's title row (ATM-745, from ReviewPage; docs/review-page-design.md §3 and §4, ATM-1136): the way back,
-  // its reference and title, whose turn it is in words (a sign only, never a gate), and what this reader may do on it:
-  // *Poke the agent*, *Request changes*, *Approve* (or *Submit review* while Approve can't be pressed) with its ▾, the
-  // rare ones under *More* (Close review, Skip task), each saying what it ends; *Reopen* in place of them on an ended
-  // review. Drawn in place, or where the host wants it (`titleHost`: the app's title bar, ATM-830). The forms it opens
-  // are its own, kept for the app's tab they were left open on (ATM-700)
   let {
     page,
     project = null,
@@ -33,55 +29,35 @@
     info,
     updates,
   }: {
-    /** What is shown and its tasks (CR-487 c24): in the title row after where the review stands, before the poke */
     info?: Snippet;
-    /** Others' updates held (ATM-1140, CR-494 c3): just before the poke */
     updates?: Snippet;
-    page: ReviewPageData;
-    /** The project's short name (its key), for a review of no task */
+    page: ReviewPage;
     project?: string | null;
-    /** Where the back button goes (ATM-686) */
     backHref?: string;
-    /** That place's name, on the button (ATM-964) */
     backLabel?: string;
     busy?: boolean;
-    /** The reader's drafts a decision sends (ATM-612): counted on its button, said in its form */
     pendingDrafts?: number;
     onback?: () => void;
     onsubmit: (decision: 'approve' | 'request_changes' | 'comment', body: string) => void;
-    /** The review closed unapproved, the summary its reason (ATM-576); with `rejectTasks`, its tasks in review rejected
-     * too (ATM-747) */
     onclose?: (reason: string, rejectTasks: boolean) => void;
-    /** A poke sent (ATM-611); why it wasn't, if it wasn't (its box keeps it) */
     onpoke?: (body: string) => Promise<string | null> | void;
-    /** An ended review opened again, with why (ATM-1111); why it wasn't, if it wasn't (its box keeps it) */
     onreopen?: (reason: string) => Promise<string | null> | void;
-    /** A person's *Skip task* (ATM-1111), the summary the reason */
     onskip?: (reason: string) => void;
-    /** The app's tab it is shown on (ATM-700): its forms left open are kept for that tab across a switch */
     appTab?: string;
-    /** Draws the title row where the host wants it (ATM-830) */
     titleHost?: Snippet<[Snippet]>;
   } = $props();
 
   const review = $derived(page.review);
   const view = $derived(page.view);
-  /** A decision this reader may make on it (atm's `can`, ATM-723): the decisions' menu shows only then */
   const actionable = $derived(DECISIONS.some((action) => page.can[action]?.ok));
-  /** An ended review this reader may open again (ATM-1111): its Reopen shows then, and the poke goes on */
   const reopenable = $derived(!!page.can.reopen?.ok && !!onreopen);
-  /** A live review: its working copy followed as it is made (ATM-576) */
   const live = $derived(review.status === 'live');
-  /** Sent back to its author: more words are *Publish comments* (ATM-597, CR-2), the button's name only */
   const sentBack = $derived(review.status === 'changes_requested');
-  /** Why Approve can't be pressed now, in the review's rules' own words (ATM-601, ATM-633); null when it can */
   const approveBlocked = $derived(page.can.approve.ok ? null : (page.can.approve.why ?? 'not allowed now'));
-  /** What a decision sends with it (ATM-612): the user's drafts */
   const pendingLabel = $derived(
     pendingDrafts ? `${pendingDrafts} ${pendingDrafts === 1 ? 'draft' : 'drafts'} will be sent with it` : null,
   );
 
-  // Poke (ATM-611): a nudge with an optional message; the box closes once it is sent, and keeps it with why if not
   let poking = $state(false);
   let pokeText = $state('');
   let pokeRefused = $state<string | null>(null);
@@ -93,8 +69,6 @@
     }
   }
 
-  // Reopen (ATM-1111): an ended review opened again, with why; the box closes once it is reopened, and keeps it with why
-  // if not
   let reopening = $state(false);
   let reopenText = $state('');
   let reopenRefused = $state<string | null>(null);
@@ -107,29 +81,33 @@
     }
   }
 
-  /** Whose turn it is, in words: it changes no control (§1) */
   const turn = $derived(turnOf(page));
-  /** No one listening, or not known here (ATM-1157): said beside the actions; it changes no control */
   const notice = $derived(listeningNotice(page.listener, review.reference));
-  /** Poke the agent (§4): on every open review the reader may act on and doesn't author, whoever's turn it is */
+  const states = $derived(
+    reviewStates({
+      turn,
+      status: review.status,
+      needsYou: page.needs_you,
+      following:
+        live && view.now
+          ? 'The working copy as it is being made, against its baseline; a comment follows its line'
+          : null,
+      notice,
+    }),
+  );
+  let statesOpen = $state(false);
   const pokeable = $derived(actionable && !!onpoke && review.author !== page.you);
-  /** The rare decisions, under More: each one atm allows this reader */
   const closable = $derived(page.can.close.ok && !!onclose);
   const skippable = $derived(!!page.can.skip?.ok && !!onskip);
 
-  // Submit: a summary and a decision. `intent`, what opened the form: Submit review (every decision of a review), or
-  // one decision alone (Request changes, Close review, Skip task), its form saying what it ends
   type Intent = 'submit' | 'request_changes' | 'close' | 'skip';
   let intent = $state<Intent>('submit');
   let submitting = $state(false);
   let summary = $state('');
-  /** The form opened for one decision (`submit`: every decision), under the decisions */
   function openFor(next: Intent) {
     intent = next;
     submitting = true;
   }
-  /** A decision picked under More: its form opens once the menu has closed, as a form opened under the closing menu
-   * was never placed */
   let afterMore = $state<Intent | null>(null);
   const FORM_TITLES: Record<Intent, string> = {
     submit: 'Finish your review',
@@ -146,10 +124,8 @@
           ? 'A summary of your review (optional)'
           : 'A summary of your review (needed to comment)',
   );
-  /** Close's option (ATM-747): the review's tasks in review rejected with it. A live review has none in review */
   let rejectTasks = $state(false);
   const rejectable = $derived(!live && review.tasks.length > 0);
-  /** A decision of the user's sent and not yet seen back: only then does the summary box start empty */
   let decided = false;
   function submit(decision: 'approve' | 'request_changes' | 'comment') {
     if (decision === 'approve' && approveBlocked) return;
@@ -157,8 +133,6 @@
     onsubmit(decision, summary.trim());
     submitting = false;
   }
-  // A question left open belongs to its tab (ATM-700, lib/tab-parked.ts): a switch of tab takes the page away, so the
-  // forms are parked for the tab as they are, and taken back when it is shown again
   interface ParkedForms {
     submitting: boolean;
     intent: Intent;
@@ -181,8 +155,6 @@
       park(shownOn, parkedAs, { submitting, intent, summary, poking, pokeText });
   });
 
-  // The user's decision made (sent, then the review's `updated` moves): the summary box starts empty. Anything else that
-  // moves it (an agent's reply, a new round) keeps what is being written (ATM-863)
   let updatedAt = untrack(() => review.updated);
   $effect(() => {
     if (review.updated === updatedAt) return;
@@ -217,26 +189,38 @@
       {#if review.number}<span class="review-ref">{review.reference}</span>{/if}
       <span class="review-name">{review.number ? review.title : `${review.title} (not saved)`}</span>
     </h1>
-    <!-- Whose turn it is, in words (§1): where the review stands, nothing more -->
-    <span
-      class="review-status status-{review.status}"
-      id="review-turn"
-      data-status={review.status}
-      class:yours={page.needs_you}>{turn}</span
-    >
-    {#if live && view.now}<span
-        class="review-following"
-        id="review-following"
-        title="The working copy as it is being made, against its baseline; a comment follows its line"
-        >Following the working copy</span
-      >{/if}
-    {#if notice}<span
-        class="review-listening"
-        class:unheard={notice.kind === 'unheard'}
-        id="review-listening"
-        data-listening={notice.kind}
-        title={notice.title}>{notice.text}</span
-      >{/if}
+    <!-- Where the review stands (ATM-1264): one icon, the most pressing state's; pointed at or focused, each state
+         with what it means -->
+    <span class="review-states" class:open={statesOpen}>
+      <button
+        type="button"
+        class="review-states-button tone-{states[0].tone}"
+        id="review-states"
+        data-state={states[0].id}
+        aria-label="Where the review stands"
+        aria-describedby="review-states-list"
+        aria-expanded={statesOpen}
+        onclick={() => (statesOpen = !statesOpen)}
+        onkeydown={(e) => e.key === 'Escape' && (statesOpen = false)}
+        onblur={() => (statesOpen = false)}><Icon name={states[0].icon} size={16} /></button
+      >
+      <ul class="review-states-list" id="review-states-list" role="tooltip">
+        {#each states as state (state.id)}
+          <li class="review-state tone-{state.tone}">
+            <Icon name={state.icon} size={14} />
+            <span class="review-state-words"
+              ><span
+                class="review-state-text"
+                id={state.id}
+                data-status={state.id === 'review-turn' ? review.status : undefined}
+                data-listening={state.id === 'review-listening' ? notice?.kind : undefined}
+                class:yours={state.id === 'review-turn' && state.tone === 'yours'}>{state.text}</span
+              ><span class="review-state-why">{state.explanation}</span></span
+            >
+          </li>
+        {/each}
+      </ul>
+    </span>
     {@render info?.()}
     {@render updates?.()}
     {#if pokeable}
@@ -671,54 +655,77 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .review-status {
-    padding: var(--space-1) var(--space-5);
+  .review-states {
+    position: relative;
+    display: inline-flex;
+  }
+  .review-states-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-2);
+    border: 1px solid color-mix(in srgb, currentColor 50%, transparent);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    color: var(--text-muted);
+    cursor: default;
+  }
+  .review-states-list {
+    position: absolute;
+    top: calc(100% + var(--space-2));
+    left: 0;
+    z-index: 30;
+    display: none;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 260px;
+    margin: 0;
+    padding: var(--space-4) var(--space-5);
     border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    font-size: var(--text-xs);
-    font-weight: 600;
-    white-space: nowrap;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--overlay) 60%, transparent);
+    list-style: none;
+  }
+  .review-states:hover .review-states-list,
+  .review-states:focus-within .review-states-list,
+  .review-states.open .review-states-list {
+    display: flex;
+  }
+  .review-state {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
     color: var(--text-muted);
   }
-  .review-status.status-approved {
-    color: var(--green);
-    border-color: color-mix(in srgb, var(--green) 50%, transparent);
-    background: color-mix(in srgb, var(--green) 10%, transparent);
+  .review-state-words {
+    display: flex;
+    flex-direction: column;
   }
-  .review-status.status-changes_requested {
-    color: var(--red);
-    border-color: color-mix(in srgb, var(--red) 50%, transparent);
-    background: color-mix(in srgb, var(--red) 10%, transparent);
+  .review-state-text {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--text);
   }
-  .review-status.status-waiting,
-  .review-status.status-live {
-    color: var(--accent);
-    border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  .review-state-why {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
   }
-  /* The reader's turn: in the color the dashboard says *Needs you* in */
-  .review-status.yours {
+  /* The reader's turn in the color the dashboard says *Needs you* in; no one listening (ATM-1157) in a warning's */
+  .tone-yours {
     color: var(--purple);
-    border-color: color-mix(in srgb, var(--purple) 50%, transparent);
-    background: color-mix(in srgb, var(--purple) 10%, transparent);
   }
-  .review-following {
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-    white-space: nowrap;
-  }
-  /* No one listening (ATM-1157): nothing acts on the review until an agent takes it over */
-  .review-listening {
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-    white-space: nowrap;
-  }
-  .review-listening.unheard {
-    padding: var(--space-1) var(--space-5);
-    border-radius: var(--radius-pill);
-    font-weight: 600;
+  .tone-warning {
     color: var(--orange);
-    border: 1px solid color-mix(in srgb, var(--orange) 50%, transparent);
+  }
+  .tone-done {
+    color: var(--green);
+  }
+  .tone-changes {
+    color: var(--red);
+  }
+  .tone-active {
+    color: var(--accent);
   }
   /* The drafts a decision sends (ATM-612): counted on the button, said in its box */
   .review-pending {

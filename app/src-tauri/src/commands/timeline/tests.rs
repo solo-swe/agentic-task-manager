@@ -1,7 +1,3 @@
-//! The timeline's commands, called as the page calls them from a mock app whose state is an atm of memory parts on
-//! its fixed clock: each answers atm-lib's timeline for the window and bucket asked, at the clock's minute, and each
-//! refusal is atm-lib's kind. What a timeline holds is atm-lib's.
-
 use atm_lib::runtime::MemoryRuntime;
 use serde_json::json;
 use tauri::Manager;
@@ -21,13 +17,11 @@ fn default() -> WorkspaceId {
     WorkspaceId::default_workspace()
 }
 
-/// The fixture's clock, to the minute
 fn minute(atm: &MemoryRuntime) -> Instant {
     let seconds = atm.workspaces().runtime().clock().now().unix_seconds();
     Instant::from_unix_seconds(seconds - seconds.rem_euclid(60))
 }
 
-/// A project's timeline is atm-lib's for the window (the last 30 days without one) and the bucket (none when blank)
 #[test]
 fn a_projects_timeline_is_atm_libs_for_the_window_and_bucket() {
     let atm = fixture();
@@ -35,15 +29,13 @@ fn a_projects_timeline_is_atm_libs_for_the_window_and_bucket() {
     let now = minute(&atm);
     let project = atm.open("p1");
     let lib = |from: Option<&str>, to: Option<&str>, bucket: Option<Bucket>| {
-        Json(json!(
-            timeline::timeline(
-                &project,
-                window_of(from, to, now).expect("a window"),
-                bucket,
-                now
-            )
-            .expect("its timeline")
-        ))
+        timeline::timeline(
+            &project,
+            window_of(from, to, now).expect("a window"),
+            bucket,
+            now,
+        )
+        .expect("its timeline")
     };
     let asked = |from: Option<&str>, to: Option<&str>, bucket: Option<&str>| {
         block_on(project_timeline(
@@ -67,7 +59,6 @@ fn a_projects_timeline_is_atm_libs_for_the_window_and_bucket() {
     );
 }
 
-/// All projects' timeline is atm-lib's for the workspace and window
 #[test]
 fn all_projects_timeline_is_atm_libs() {
     let atm = fixture();
@@ -76,15 +67,14 @@ fn all_projects_timeline_is_atm_libs() {
     let workspace = atm.workspaces().workspace(&default()).expect("default");
     assert_eq!(
         block_on(timeline(app.state(), default(), None, None)),
-        Ok(Json(json!(timeline::of_workspace(
+        Ok(timeline::of_workspace(
             &workspace,
             window_of(None, None, now).expect("a window"),
             now
-        ))))
+        ))
     );
 }
 
-/// A window or bucket that isn't one is the request's fault; a workspace or project that isn't there, atm-lib's
 #[test]
 fn a_window_bucket_workspace_or_project_that_isnt_one_is_refused() {
     let atm = fixture();
@@ -134,7 +124,6 @@ fn a_window_bucket_workspace_or_project_that_isnt_one_is_refused() {
     ));
 }
 
-/// A project whose archive can't be read has no timeline: atm-lib's refusal
 #[test]
 fn a_project_whose_archive_cant_be_read_has_no_timeline() {
     let dir = atm_common::test_dir::TestDir::new();

@@ -1,40 +1,25 @@
 <script lang="ts">
-  // The project selector next to the title (docs/multi-project-dashboard-proposal.md 3.4): the app's Projects rows as
-  // a menu (ATM-904, docs/ui-simplification-design.md §4): the workspace's projects in its order, each with its
-  // progress and a dot when something needs you, then All Projects when it has more than one. It opens in Bits UI's
-  // popover (T-431): focus moves to the filter, Escape or a click outside closes it, and focus goes back to the button.
-  // In it, Bits UI's Combobox (ATM-745): typing filters, the arrows move the highlighted row (`data-highlighted`),
-  // Enter or a click opens it; the current project is the selected item (`aria-selected`), and the highlight starts
-  // there. Home and End move the caret in the filter, as the WAI-ARIA combobox pattern has them.
-  // The Workspaces screen is the ⋯ menu's (ATM-964).
   import { Combobox, Popover } from 'bits-ui';
   import { needsYou } from '../projects';
   import { dashboard } from '../state.svelte';
   import Icon from '../ui/Icon.svelte';
   import ProjectLogo from '../ui/ProjectLogo.svelte';
 
-  /** All Projects' value: the Combobox takes '' as nothing selected */
   const OVERVIEW = 'overview';
 
-  /** `badge`: the other projects' needs-you count on the button (the browser's title bar); the app's tab label
-   * shows none (T-513). `floating`: the list drawn over the page, placed by the button, rather than inside the
-   * button's box: in a tab, whose strip scrolls and so clips what is inside it (ATM-684) */
   let { badge = true, floating = false }: { badge?: boolean; floating?: boolean } = $props();
 
   let open = $state(false);
   let query = $state('');
 
   const current = $derived(dashboard.route.page === 'project' ? dashboard.route.id : OVERVIEW);
-  /** What needs the user in the other projects: the badge on the button (tasks and code reviews, ATM-606) */
   const othersNeed = $derived(
     badge ? dashboard.projects.filter((p) => p.id !== current && !p.missing).reduce((n, p) => n + needsYou(p), 0) : 0,
   );
   const shown = $derived(dashboard.projects.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase())));
-  /** All Projects is a row only with more than one project (CR-279), and listed while the filter fits its name */
   const withAll = $derived(dashboard.projects.length > 1 && 'all projects'.includes(query.trim().toLowerCase()));
   const optionId = (id: string) => (id === OVERVIEW ? 'project-option-overview' : `project-option-${id}`);
 
-  /** Opening: the whole list again */
   function onOpenChange(next: boolean) {
     if (next) query = '';
   }

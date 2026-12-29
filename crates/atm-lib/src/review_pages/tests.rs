@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 
+use super::patches::FileChangeKind;
 use super::*;
 use crate::reviews::ReviewId;
 
@@ -23,14 +24,17 @@ fn header(status: Status, author: Option<&str>, reviewers: &[&str]) -> ReviewHea
     }
 }
 
-/// A time as the tests write it
 fn at(text: &str) -> atm_common::Instant {
     atm_common::Instant::parse(text).expect("a time")
 }
 
 #[test]
 fn a_review_fits_the_author_reviewer_and_branch_asked_for() {
-    let h = header(Status::Waiting, Some("claude:a"), &["Ana", "Bo"]);
+    let h = crate::reviews::test_support::model_of(&header(
+        Status::Waiting,
+        Some("claude:a"),
+        &["Ana", "Bo"],
+    ));
     let query = |author: Option<&str>, reviewer: Option<&str>, branch: Option<&str>| ReviewQuery {
         author: author.map(String::from),
         reviewer: reviewer.map(String::from),
@@ -54,12 +58,19 @@ fn a_review_fits_the_author_reviewer_and_branch_asked_for() {
         ),
     ] {
         let branch = on.map(|name| atm_common::BranchName::parse(name).unwrap());
-        assert_eq!(fits(&h, branch.as_ref(), &q), expected, "{q:?} on {on:?}");
+        assert_eq!(
+            fits(h.data(), branch.as_ref(), &q),
+            expected,
+            "{q:?} on {on:?}"
+        );
     }
-    // No author yet: only a query naming none fits
-    let unknown = header(Status::Waiting, None, &[]);
-    assert!(!fits(&unknown, None, &query(Some("claude:a"), None, None)));
-    assert!(fits(&unknown, None, &query(None, None, None)));
+    let unknown = crate::reviews::test_support::model_of(&header(Status::Waiting, None, &[]));
+    assert!(!fits(
+        unknown.data(),
+        None,
+        &query(Some("claude:a"), None, None)
+    ));
+    assert!(fits(unknown.data(), None, &query(None, None, None)));
 }
 
 #[test]
@@ -69,7 +80,6 @@ fn a_status_is_one_of_a_reviews_or_open_every_one_not_decided() {
         [Status::ChangesRequested]
     );
     assert_eq!(status_named("waiting").unwrap(), [Status::Waiting]);
-    // ATM-613: the list's Open
     assert_eq!(status_named("open").unwrap(), Status::OPEN);
     for bad in ["", "Open", "merged"] {
         assert!(matches!(status_named(bad), Err(Error::Invalid(_))), "{bad}");
@@ -103,14 +113,6 @@ fn a_review_mentions_the_query_when_every_word_is_in_its_title_or_summary() {
 }
 
 #[test]
-fn a_round_the_review_doesnt_have_is_not_found() {
-    let r = review("T", "", Vec::new());
-    let error = round_of(&r, 2).unwrap_err();
-    assert!(matches!(error, Error::NotFound(_)), "{error:?}");
-    assert_eq!(error.to_string(), "CR-1 has no round 2");
-}
-
-#[test]
 fn a_status_list_with_one_unknown_status_is_refused_before_anything_is_read() {
     let memory = crate::runtime::MemoryRuntime::of(
         atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap(),
@@ -124,7 +126,6 @@ fn a_status_list_with_one_unknown_status_is_refused_before_anything_is_read() {
         list_reviews(&memory, &query),
         Err(Error::Invalid(_))
     ));
-    // valid statuses: its review store is read, holding none
     let query = ReviewQuery {
         status: vec!["open".into()],
         ..ReviewQuery::default()
@@ -132,10 +133,9 @@ fn a_status_list_with_one_unknown_status_is_refused_before_anything_is_read() {
     assert_eq!(list_reviews(&memory, &query).unwrap().reviews.len(), 0);
 }
 
-/// A project without a folder (one in memory) lists its store's reviews, on no branch, the query's filters applied
 #[test]
 fn a_project_in_memory_lists_its_stores_reviews() {
-    use crate::reviews::test_support::{AGENT, HAKAN, new_review, project, with_status};
+    use crate::reviews::test_support::{AGENT, HAKAN, new_review, project, round, with_status};
     let project = project(
         &json!([
             with_status("T-1", "in_review"),
@@ -143,13 +143,16 @@ fn a_project_in_memory_lists_its_stores_reviews() {
         ]),
         HAKAN,
     );
-    let mut store = crate::reviews::store(&project).unwrap();
-    store
-        .create_review(new_review(&["T-1"], Status::Waiting, Some(AGENT)))
-        .unwrap();
-    store
-        .create_review(new_review(&["T-2"], Status::Closed, Some(AGENT)))
-        .unwrap();
+    crate::reviews::test_support::open(
+        &project,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    );
+    crate::reviews::test_support::open(
+        &project,
+        new_review(&["T-2"], Status::Closed, Some(AGENT)),
+        &round(AGENT),
+    );
     let listed = |query: ReviewQuery| -> Vec<String> {
         list_reviews(&project, &query)
             .unwrap()
@@ -172,7 +175,6 @@ fn a_project_in_memory_lists_its_stores_reviews() {
         ..ReviewQuery::default()
     };
     assert_eq!(listed(of_t2), ["CR-2"]);
-    // Text that can't name a task fits no review, rather than every one (ATM-940)
     let of_no_task = ReviewQuery {
         task: Some("two words".into()),
         ..ReviewQuery::default()
@@ -245,23 +247,22 @@ const MODE: &str = "diff --git a/run me.sh b/run me.sh\nold mode 100644\nnew mod
 fn a_patch_is_cut_per_file_each_with_its_paths_and_how_it_changed() {
     let all = [MODIFIED, ADDED, DELETED, RENAMED, MOVED, BINARY, MODE].concat();
     let files = file_patches(&all);
-    let summary: Vec<(&str, &str, &str, bool)> = files
+    let summary: Vec<(&str, &str, FileChangeKind, bool)> = files
         .iter()
         .map(|f| (f.old_path.as_str(), f.path.as_str(), f.status, f.binary))
         .collect();
     assert_eq!(
         summary,
         [
-            ("src/a.rs", "src/a.rs", "modified", false),
-            ("new.md", "new.md", "added", false),
-            ("old.md", "old.md", "deleted", false),
-            ("x.txt", "y.txt", "renamed", false),
-            ("p q.txt", "r s.txt", "renamed", false),
-            ("img.png", "img.png", "modified", true),
-            ("run me.sh", "run me.sh", "modified", false),
+            ("src/a.rs", "src/a.rs", FileChangeKind::Modified, false),
+            ("new.md", "new.md", FileChangeKind::Added, false),
+            ("old.md", "old.md", FileChangeKind::Deleted, false),
+            ("x.txt", "y.txt", FileChangeKind::Renamed, false),
+            ("p q.txt", "r s.txt", FileChangeKind::Renamed, false),
+            ("img.png", "img.png", FileChangeKind::Modified, true),
+            ("run me.sh", "run me.sh", FileChangeKind::Modified, false),
         ]
     );
-    // Each file's part is its own, whole: together they are the patch
     assert_eq!(files[0].patch, MODIFIED);
     assert_eq!(
         files.iter().map(|f| f.patch.as_str()).collect::<String>(),
@@ -269,10 +270,135 @@ fn a_patch_is_cut_per_file_each_with_its_paths_and_how_it_changed() {
     );
 }
 
-/// A submodule entry's two commits, as the test reads them.
+#[test]
+fn a_patchs_counts_are_its_hunks_lines_added_and_removed_never_its_headers() {
+    use super::patches::line_counts;
+    assert_eq!(line_counts(""), (0, 0));
+    assert_eq!(line_counts(RENAMED), (1, 1));
+    assert_eq!(line_counts(DELETED), (0, 1));
+    assert_eq!(line_counts(BINARY), (0, 0));
+    assert_eq!(line_counts(&[ADDED, DELETED].concat()), (1, 1));
+    assert_eq!(
+        line_counts("--- a/x\n+++ b/x\n@@ -1 +1 @@\n----\n++++\n"),
+        (1, 1),
+        "a line of +++ or --- in a hunk is content"
+    );
+    assert_eq!(line_counts(MODE), (0, 0));
+}
+
+#[test]
+fn a_patchs_fingerprint_is_the_one_the_page_kept_viewed_marks_with() {
+    use super::patches::fingerprint;
+    for (patch, page) in [
+        ("", "811c9dc5"),
+        ("a", "e40c292c"),
+        ("café 😀\n", "18a7eb01"),
+        ("@@ -1 +1 @@\n-a\n+b\n", "2a42dbb4"),
+    ] {
+        assert_eq!(fingerprint(patch), page, "{patch:?}");
+    }
+}
+
+fn view_file(path: &str, diff: &str, own: Option<bool>) -> ViewFile {
+    ViewFile {
+        path: path.into(),
+        old_path: path.into(),
+        status: FileChangeKind::Modified,
+        binary: false,
+        submodule: None,
+        patch: Some(diff.into()),
+        added: 0,
+        removed: 0,
+        change: String::new(),
+        before: None,
+        after: None,
+        review_lines: own.map(|in_review| ReviewLines {
+            in_review,
+            ..ReviewLines::default()
+        }),
+    }
+}
+
+fn kept_paths(view: &ReviewView) -> Vec<&str> {
+    view.files
+        .iter()
+        .filter(|f| f.patch.is_some())
+        .map(|f| f.path.as_str())
+        .collect()
+}
+
+#[test]
+fn a_first_answer_keeps_the_reviews_own_patches_in_the_trees_order_within_its_budget() {
+    let mut view = ReviewView {
+        round: 1,
+        against: None,
+        now: false,
+        files: vec![
+            view_file("z.md", "zzzz", Some(true)),
+            view_file("src/b.rs", "bbbb", Some(true)),
+            view_file("src/a.rs", "aaaa", Some(false)),
+            view_file("src/deep/c.rs", "cccc", None),
+        ],
+    };
+    keep_first_patches(&mut view, 8);
+    assert_eq!(
+        kept_paths(&view),
+        ["src/b.rs", "src/deep/c.rs"],
+        "a folder's folders first, then its files; another task's file never; the budget reached"
+    );
+}
+
+#[test]
+fn a_first_answer_keeps_its_first_patch_whatever_its_size() {
+    let mut view = ReviewView {
+        round: 1,
+        against: None,
+        now: false,
+        files: vec![
+            view_file("a.md", "a long patch", None),
+            view_file("b.md", "b", None),
+        ],
+    };
+    keep_first_patches(&mut view, 4);
+    assert_eq!(kept_paths(&view), ["a.md"]);
+}
+
+#[test]
+fn the_views_kept_are_made_once_each_and_the_oldest_goes_past_four() {
+    let views = ReviewViews::default();
+    let key = |shown| ViewKey {
+        folder: None,
+        review: "r".into(),
+        rounds: 2,
+        shown,
+        against: None,
+    };
+    let calls = std::cell::Cell::new(0);
+    let make = |shown| {
+        calls.set(calls.get() + 1);
+        Ok(ReviewView {
+            round: shown,
+            against: None,
+            now: false,
+            files: Vec::new(),
+        })
+    };
+    for shown in [1, 1, 2, 3, 4, 5, 2, 1] {
+        assert_eq!(views.view(key(shown), || make(shown)).unwrap().round, shown);
+    }
+    assert_eq!(
+        calls.get(),
+        6,
+        "1, 2, 3, 4, 5 once each, then 1 again once 5 pushed it out"
+    );
+    let failed = views.view(key(9), || Err(Error::failed("git failed")));
+    assert!(failed.is_err());
+    views.view(key(9), || make(9)).unwrap();
+    assert_eq!(calls.get(), 7, "a failure is never kept");
+}
+
 type Commits<'a> = Option<(Option<&'a str>, Option<&'a str>)>;
 
-/// ATM-583: a moved, added or removed submodule is one entry with its commits; a file saying the words isn't one
 #[test]
 fn a_submodules_move_is_an_entry_with_its_two_commits() {
     let moved = "diff --git a/lib b/lib\nindex 1111111..2222222 160000\n--- a/lib\n+++ b/lib\n@@ -1 +1 @@\n-Subproject commit 1111111111\n+Subproject commit 2222222222-dirty\n";
@@ -280,7 +406,7 @@ fn a_submodules_move_is_an_entry_with_its_two_commits() {
     let removed = "diff --git a/old b/old\ndeleted file mode 160000\nindex 4444444..0000000\n--- a/old\n+++ /dev/null\n@@ -1 +0,0 @@\n-Subproject commit 4444444444\n";
     let text = "diff --git a/notes.md b/notes.md\nindex 5..6 100644\n--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n-Subproject commit 1\n+Subproject commit 2\n";
     let files = file_patches(&[moved, added, removed, text, MODIFIED].concat());
-    let entries: Vec<(&str, &str, Commits)> = files
+    let entries: Vec<(&str, FileChangeKind, Commits)> = files
         .iter()
         .map(|f| {
             let sub = f
@@ -295,19 +421,25 @@ fn a_submodules_move_is_an_entry_with_its_two_commits() {
         [
             (
                 "lib",
-                "modified",
+                FileChangeKind::Modified,
                 Some((Some("1111111111"), Some("2222222222")))
             ),
-            ("ext", "added", Some((None, Some("3333333333")))),
-            ("old", "deleted", Some((Some("4444444444"), None))),
-            ("notes.md", "modified", None),
-            ("src/a.rs", "modified", None),
+            (
+                "ext",
+                FileChangeKind::Added,
+                Some((None, Some("3333333333")))
+            ),
+            (
+                "old",
+                FileChangeKind::Deleted,
+                Some((Some("4444444444"), None))
+            ),
+            ("notes.md", FileChangeKind::Modified, None),
+            ("src/a.rs", FileChangeKind::Modified, None),
         ]
     );
 }
 
-/// ATM-599: an entry with no lines whose path is a submodule in a side's tree is that submodule, by its commits there;
-/// a file with lines, a side that isn't a full object ID, or a path no tree has as a submodule, isn't looked up
 #[test]
 fn a_submodule_moved_without_lines_is_known_by_its_sides_trees() {
     use atm_vcs::fake::{FakeRepository, id};
@@ -325,65 +457,14 @@ fn a_submodule_moved_without_lines_is_known_by_its_sides_trees() {
         subs,
         [Some((None, Some(id("crates/lib").to_string()))), None, None]
     );
-    // No side before, and an after that isn't an object's ID: nothing to look up
     let unlinked = super::patches::with_links(&vcs, patches, None, &"HEAD".to_owned());
     assert!(unlinked.iter().all(|f| f.submodule.is_none()));
-}
-
-/// ATM-775: a review found in a working copy is read whole from that copy's folder (once a copy); one the folder
-/// hasn't is the project's store's, and one neither has is its error
-#[test]
-fn a_reviews_whole_comes_from_its_working_copy_else_from_the_store() {
-    use crate::reviews::test_support::new_review;
-    use crate::reviews::{FileStore, ReviewLocation, Reviews};
-    let (copy, elsewhere) = (
-        atm_common::test_dir::TestDir::new(),
-        atm_common::test_dir::TestDir::new(),
-    );
-    let runtime = crate::runtime::MemoryRuntime::default().runtime();
-    let mut files = FileStore::open(&copy.path().join(atm_common::TASK_DIR))
-        .unwrap()
-        .with_clock(std::sync::Arc::clone(runtime.clock()))
-        .with_git(crate::project::ProjectRuntime::git(&runtime).clone());
-    let header = Reviews::new(&mut files)
-        .create(new_review(&["T-1"], Status::Waiting, None))
-        .unwrap();
-    let at = |folder: &std::path::Path, header: &ReviewHeader| ReviewLocation {
-        header: header.clone(),
-        branch: None,
-        working_copy: Some(folder.to_path_buf()),
-    };
-    let mut wholes = super::list::Wholes::default();
-    let empty = FileStore::open(&elsewhere.path().join("none")).unwrap();
-    assert_eq!(
-        wholes.of(&at(copy.path(), &header), &empty).unwrap().header,
-        header
-    );
-    // The project's own store's (a project with no folder)
-    let own = ReviewLocation {
-        working_copy: None,
-        ..at(copy.path(), &header)
-    };
-    assert_eq!(wholes.of(&own, &files).unwrap().header, header);
-    // Not in its copy's folder: the store's
-    assert_eq!(
-        wholes
-            .of(&at(elsewhere.path(), &header), &files)
-            .unwrap()
-            .header,
-        header
-    );
-    let mut other = header.clone();
-    other.id = ReviewId("other".into());
-    other.reference = crate::reviews::ReviewRef::numbered(9);
-    assert!(wholes.of(&at(elsewhere.path(), &other), &files).is_err());
 }
 
 #[test]
 fn an_empty_or_headless_patch_has_no_files() {
     assert_eq!(file_patches(""), []);
     assert_eq!(file_patches("@@ -1 +1 @@\n-a\n+b\n"), []);
-    // A line in a file's change that looks like a header is its content, not another file's
     let content = "diff --git a/a.md b/a.md\n--- a/a.md\n+++ b/a.md\n@@ -1 +1 @@\n-+++ b/other\n++++ b/else\n";
     let files = file_patches(content);
     assert_eq!(files.len(), 1);

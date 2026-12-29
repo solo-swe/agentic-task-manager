@@ -1,14 +1,13 @@
-//! Claims: a claim's renewal (`claim heartbeat`, `claim hold`'s watcher), the
-//! renewal every command an agent runs makes of its own claims once they are ten minutes old (T-439), and the live
-//! claims. Each runs as one change of the store; the loop's next task is [`crate::changes::next_task_for`].
-
 use std::time::Duration;
 
+use atm_common::task::{Heartbeat, HeartbeatSource};
 use atm_common::{
-    Actor, Claim, CoordinationRecord, Error, Instant, ProjectRecord, Result, TaskId, Vocabulary,
+    Actor, Claim, CoordinationRecord, Error, Instant, Kind, ProjectRecord, Result, Task, TaskId,
+    Vocabulary,
 };
-use atm_db::working::ChangeData;
+use atm_db::{Field, FieldValue, Query};
 
+use crate::changes::local_work::LocalWork;
 use crate::leases::{check_holder, expire, lease_until, overtaken, own_lease_expired};
 use crate::project::Project;
 
@@ -31,7 +30,6 @@ fn no_live_claim(task_id: &TaskId, gone: bool) -> Error {
     Error::Conflict(format!("{task_id} has no live claim{why}"))
 }
 
-/// The claim on `task_id` renewed in the store at `now`, as the project's lease length says.
 fn renew(
     store: &mut CoordinationRecord,
     task_id: &TaskId,
@@ -39,7 +37,7 @@ fn renew(
     now: Instant,
 ) -> Option<Claim> {
     let mut claim = store.claim(task_id)?;
-    claim.renew(lease_until(record, now), now);
+    claim.renew(lease_until(record.info(), now), now);
     store.set_claim(task_id, &claim);
     Some(claim)
 }
@@ -55,8 +53,8 @@ pub fn renew_lease(project: &mut Project, id: &TaskId, expire: bool) -> Result<C
     let agent = project.actor().cloned();
     let agent = agent.as_ref();
     let now = project.now();
-    // None where the change deferred its error: the store returns that error instead
-    let outcome = project.change(|work: &mut ChangeData| {
+    let named = [id.clone()];
+    let outcome = crate::changes::decide_named(project, &named, |work: &mut LocalWork| {
         if !expire {
             if !work
                 .coordination
@@ -80,7 +78,6 @@ pub fn renew_lease(project: &mut Project, id: &TaskId, expire: bool) -> Result<C
             let own = own_lease_expired(&expired, &work.record, &vocab, id, agent, None)
                 .or_else(|| overtaken(&work.record, &vocab, id, agent));
             let gone = expired.iter().any(|c| c.task() == Some(task_id));
-            // The expiry is written first, so `atm task details` agrees with the error
             work.defer(own.unwrap_or_else(|| no_live_claim(task_id, gone)));
             return Ok(None);
         }
@@ -96,7 +93,6 @@ pub fn renew_lease(project: &mut Project, id: &TaskId, expire: bool) -> Result<C
     outcome.ok_or_else(|| no_live_claim(task_id, false))
 }
 
-/// The actor's live claims whose last renewal (else their start) is ten minutes old or more at `now`, by task.
 fn due(store: &CoordinationRecord, agent: Option<&Actor>, now: Instant) -> Vec<TaskId> {
     store
         .claimed()
@@ -115,8 +111,33 @@ fn due(store: &CoordinationRecord, agent: Option<&Actor>, now: Instant) -> Vec<T
         .collect()
 }
 
+pub(crate) fn beat_due(
+    task: &Task,
+    agent: Option<&Actor>,
+    now: Instant,
+    from: HeartbeatSource,
+) -> bool {
+    task.worker().is_some_and(|w| Some(w.who()) == agent)
+        && task.heartbeat().is_some_and(|beat| beat.due_at(now, from))
+}
+
+fn beat(
+    work: &mut LocalWork,
+    beating: &[TaskId],
+    agent: Option<&Actor>,
+    now: Instant,
+    from: HeartbeatSource,
+) {
+    for task in work.record.tasks_mut() {
+        if task.id().is_some_and(|id| beating.contains(id)) && beat_due(task, agent, now, from) {
+            task.beat(Heartbeat::new(now, from));
+        }
+    }
+}
+
 /// `heartbeat --auto`, and every command an agent runs: renew the actor's live claims whose last renewal is ten minutes
-/// old. Most calls only read the claims (no change, nothing written). Returns the claims renewed.
+/// old, and the heartbeats of the tasks it works on, as old (ATM-1085). Most calls only read them (no change, nothing
+/// written). Returns the claims renewed.
 ///
 /// # Errors
 /// A store error.
@@ -124,15 +145,35 @@ pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Claim>> {
     let agent = project.actor().cloned();
     let agent = agent.as_ref();
     let now = project.now();
-    if due(&project.store().read_coordination(), agent, now).is_empty() {
+    let due_now = |task: &Task| beat_due(task, agent, now, HeartbeatSource::Command);
+    let beating: Vec<TaskId> = active_tasks(project)
+        .unwrap_or_default()
+        .iter()
+        .filter(|task| due_now(task))
+        .filter_map(|task| task.id().cloned())
+        .collect();
+    if beating.is_empty() && due(&project.local_record().read(), agent, now).is_empty() {
         return Ok(Vec::new());
     }
-    project.change(|work: &mut ChangeData| {
+    let rule = |work: &mut LocalWork| {
+        beat(work, &beating, agent, now, HeartbeatSource::Command);
         Ok(due(&work.coordination, agent, now)
             .into_iter()
             .filter_map(|task| renew(&mut work.coordination, &task, &work.record, now))
             .collect())
-    })
+    };
+    crate::changes::decide_named(project, &beating, rule)
+}
+
+pub(crate) fn active_tasks(project: &Project) -> Result<Vec<Task>> {
+    let data = project.data();
+    let active = data
+        .vocabulary()?
+        .statuses_of(Kind::Active)
+        .into_iter()
+        .map(|status| FieldValue::Text(status.as_str().to_owned()))
+        .collect();
+    data.tasks(&Query::new().one_of(Field::named("status"), active))
 }
 
 /// The live claims, by task, after dropping those whose lease ran out (their tasks back to to do).
@@ -150,7 +191,7 @@ pub struct LiveClaims {
 /// A store error.
 pub fn expire_claims(project: &mut Project) -> Result<LiveClaims> {
     let now = project.now();
-    project.change(|work: &mut ChangeData| {
+    crate::changes::decide_named(project, &[], |work: &mut LocalWork| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let expired = expire(work, &vocab, now);
         let mut live = work.coordination.claims();

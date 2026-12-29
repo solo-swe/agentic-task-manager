@@ -9,10 +9,6 @@ import { loadIntoDashboard } from './components.helpers';
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/navigation', async (actual) => ({ ...(await actual()), navigate }));
 
-// A project's Overview (the Project tab) links into the Board and the List (ATM-756, docs/sidebar-overhaul-design.md
-// §2.4): each sprint and the backlog to the Board on it, the counts of to do, in review and blocked to the List
-
-/** A link's address, as its parts: the path and each sprint it names */
 const parts = (href: string | null) => {
   const url = new URL(href ?? '', 'http://x');
   return { path: url.pathname, sprint: url.searchParams.getAll('sprint') };
@@ -58,7 +54,6 @@ describe('ProjectTab’s links (ATM-756)', () => {
     expect(linked.map((l) => kinds.get(l.dataset.status!))).toEqual(
       dashboard.vocab.statuses.filter((s) => ['todo', 'review', 'blocked'].includes(s.kind)).map((s) => s.kind),
     );
-    // Each its status in its address (ATM-894): ⌘-click and Copy Link carry it
     for (const link of linked) {
       expect(parts(link.getAttribute('href'))).toEqual({ path: '/projects/fixture/list', sprint: ['all'] });
       expect(new URL(link.href).searchParams.getAll('status')).toEqual([link.dataset.status]);
@@ -78,7 +73,6 @@ describe('ProjectTab’s links (ATM-756)', () => {
     await fireEvent.click(link, { metaKey: true });
     expect(navigate).not.toHaveBeenCalled();
     await fireEvent.click(link);
-    // The filter is the address's (ATM-894): the page follows it, nothing is set before the step
     expect(navigate).toHaveBeenCalledWith(`/projects/fixture/list?sprint=all&status=${review}`);
   });
 

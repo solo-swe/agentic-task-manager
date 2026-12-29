@@ -1,7 +1,3 @@
-// The icons a workspace can have (ATM-885): Lucide's line icons, about a hundred that suit a workspace, by name, in the
-// picker's order. The list is atm's (crates/atm-common/schema/workspace-icons.json: atm accepts only these), this
-// module the page's copy with their drawings, imported by name so only these are bundled (as ui/Icon.svelte does);
-// workspace-icons.test.ts keeps the two equal.
 import {
   Apple,
   Atom,

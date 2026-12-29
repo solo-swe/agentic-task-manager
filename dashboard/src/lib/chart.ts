@@ -1,5 +1,3 @@
-// Small helpers for hand-written SVG charts: time ticks that adapt from minutes to weeks, and integer value ticks.
-
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;

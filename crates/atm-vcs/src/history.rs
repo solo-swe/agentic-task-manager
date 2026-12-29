@@ -1,9 +1,17 @@
-//! The history: revisions resolved, what is in `HEAD`'s history, a commit's message, `HEAD` itself.
+use atm_common::{Error, ObjectId, ProjectPath, Result};
 
-use atm_common::{Error, ObjectId, Result};
-
+use crate::commit_author::FORMAT as AUTHOR_FORMAT;
 use crate::git::failure;
-use crate::{END_OF_OPTIONS, GitVcs, LITERAL, Rev};
+use crate::{CommitAuthor, END_OF_OPTIONS, GitVcs, LITERAL, Rev};
+
+/// A commit of a range: its parents, its message and the files it changes, their paths from the project's root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitRecord {
+    pub id: ObjectId,
+    pub parents: Vec<ObjectId>,
+    pub message: String,
+    pub paths: Vec<ProjectPath>,
+}
 
 impl GitVcs {
     /// A revision's SHA, or none if there is no such commit.
@@ -59,7 +67,6 @@ impl GitVcs {
         let answer = self
             .run(&args)
             .ok_or_else(|| Error::failed("git isn't available"))?;
-        // 0: it is; 1: it isn't; anything else: git couldn't tell
         match answer.code {
             Some(0) => Ok(true),
             Some(1) => Ok(false),
@@ -76,6 +83,19 @@ impl GitVcs {
             &["log", "-1", "--format=%B", END_OF_OPTIONS, sha.as_str()],
             false,
         )
+    }
+
+    /// Who wrote the commit, and when.
+    ///
+    /// # Errors
+    /// When git can't read it, or writes what isn't an author.
+    pub fn author(&self, sha: &Rev) -> Result<CommitAuthor> {
+        let text = self.step(
+            &["log", "-1", AUTHOR_FORMAT, END_OF_OPTIONS, sha.as_str()],
+            false,
+        )?;
+        CommitAuthor::read(&text)
+            .ok_or_else(|| Error::failed(format!("{sha}'s author can't be read: {text:?}")))
     }
 
     /// The commits of `base..head`, oldest first, each with its message (ATM-786: which of them are a review's own).
@@ -97,9 +117,63 @@ impl GitVcs {
         )?;
         let mut parts = listed.split('\0');
         let mut out = Vec::new();
-        // `<sha>\0<message>\0`, a newline between commits; after the last, nothing (the output trimmed)
         while let (Some(sha), Some(message)) = (parts.next(), parts.next()) {
             out.push((ObjectId::parse(sha.trim())?, message.trim().to_string()));
+        }
+        Ok(out)
+    }
+
+    /// The commits of `base..head`, oldest first, each with its parents, its message and the files it changes, in one
+    /// listing (ATM-1407: a review of hundreds of commits attributes its lines without asking git once a line). A
+    /// merge's files are those it changes from each of its parents.
+    ///
+    /// # Errors
+    /// Either isn't a commit, or git fails, or lists what isn't a commit or a path.
+    pub fn commit_records(&self, base: &Rev, head: &Rev) -> Result<Vec<CommitRecord>> {
+        let range = format!("{base}..{head}");
+        let listed = self.step(
+            &[
+                "log",
+                "--reverse",
+                "-m",
+                "--no-renames",
+                "--name-only",
+                "-z",
+                "--format=%x01%H%x00%P%x00%B%x00",
+                END_OF_OPTIONS,
+                range.as_str(),
+            ],
+            true,
+        )?;
+        let mut out: Vec<CommitRecord> = Vec::new();
+        for record in listed.split('\x01').skip(1) {
+            let mut fields = record.split('\0');
+            let (Some(id), Some(parents), Some(message)) =
+                (fields.next(), fields.next(), fields.next())
+            else {
+                return Err(Error::failed(format!(
+                    "git log listed what isn't a commit: {record:?}"
+                )));
+            };
+            let id = ObjectId::parse(id)?;
+            let parents = parents
+                .split_whitespace()
+                .map(ObjectId::parse)
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let paths = fields
+                .map(|path| path.strip_prefix('\n').unwrap_or(path))
+                .filter(|path| !path.is_empty())
+                .map(|path| ProjectPath::parse(&self.shown_path(path)))
+                .collect::<Result<Vec<_>>>()?;
+            match out.last_mut() {
+                Some(last) if last.id == id => last.paths.extend(paths),
+                _ => out.push(CommitRecord {
+                    id,
+                    parents,
+                    message: message.trim().to_owned(),
+                    paths,
+                }),
+            }
         }
         Ok(out)
     }

@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { workspaceItems, type WorkspaceMenuDeps } from '../../src/lib/workspaces/workspace-menu';
 
-// A workspace's right-click items (lib/workspaces/workspace-menu.ts, ATM-884), on stand-ins that record what they did
-
 function deps(ids = ['default', 'work', 'home']) {
   const calls: string[] = [];
   const d: WorkspaceMenuDeps = {
@@ -31,7 +29,6 @@ describe('workspaceItems', () => {
       '— Delete workspace…',
     ]);
     expect(labels(workspaceItems('default', d))).toEqual(['Edit workspace…', 'Move left (off)', 'Move right']);
-    // The only one: neither move
     expect(labels(workspaceItems('default', deps(['default']).d))).toEqual([
       'Edit workspace…',
       'Move left (off)',
@@ -50,7 +47,6 @@ describe('workspaceItems', () => {
     run('default', 'right');
     run('work', 'delete');
     expect(calls).toEqual(['screen home', 'move home before work', 'move default before home', 'screen work deleting']);
-    // A move off the end does nothing
     run('home', 'right');
     expect(calls).toHaveLength(4);
   });

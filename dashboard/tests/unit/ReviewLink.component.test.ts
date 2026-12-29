@@ -3,8 +3,6 @@ import { describe, expect, it } from 'vitest';
 import ReviewLink from '../../src/lib/details/ReviewLink.svelte';
 import { learnReviews } from '../../src/lib/reviews/known.svelte';
 
-// ATM-621: a task's link to its code review says where the review stands, from the task's own view (atm serves each
-// review's status with the task), colored as the Reviews list colors it; what the page learned since comes first
 describe('ReviewLink', () => {
   const link = (props: Record<string, unknown>) =>
     render(ReviewLink, { props: { project: 'p', reference: 'CR-7', ...props } }).container;
@@ -39,6 +37,16 @@ describe('ReviewLink', () => {
     const c = link({ reference: 'CR-9', status: 'unreadable' });
     expect(c.querySelector('.review-link-unreadable')?.textContent).toBe("can't be read");
     expect(status(c)).toBeNull();
+  });
+
+  it('a review this copy hasn’t synced yet says so, until the page learns of it', () => {
+    const c = link({ reference: 'CR-11', status: 'not_synced' });
+    expect(c.querySelector('.review-link-not-synced')?.textContent).toBe('not synced yet');
+    expect(status(c)).toBeNull();
+    learnReviews('p', [{ reference: 'CR-12', status: 'waiting' }]);
+    const learned = link({ reference: 'CR-12', status: 'not_synced' });
+    expect(learned.querySelector('.review-link-not-synced')).toBeNull();
+    expect(status(learned)?.textContent).toBe('Waiting for review');
   });
 
   it('what the page learned since the task’s view came wins: an approval seen on the Reviews tab', () => {

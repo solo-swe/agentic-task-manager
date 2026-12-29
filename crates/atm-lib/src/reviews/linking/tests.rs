@@ -1,12 +1,9 @@
-//! A review's tasks: what opening a review waiting on its reviewers does to each kind of task, linking and unlinking,
-//! which tasks a review asks into review, and whose change a review is.
-
 use atm_common::{Kind, ReviewState};
 use serde_json::json;
 
 use super::super::test_support::{
-    AGENT, HAKAN, LATER, NOW, claim, in_progress, new_review, project, project_at, task, tasks,
-    with_status,
+    AGENT, HAKAN, LATER, NOW, claim, in_progress, new_review, project, project_at, round, task,
+    tasks, with_status,
 };
 use super::{Opening, agent_of_tasks, asked_into_review, link, openings};
 use crate::project::Project;
@@ -17,8 +14,6 @@ fn ids(list: &[&str]) -> Vec<atm_common::TaskId> {
     super::super::test_support::tids(list)
 }
 
-/// §3.5: the agent at work in a project's folder is the one whose claim names that folder as its worktree; a person's
-/// claim there, or an agent's elsewhere, is none
 #[test]
 fn the_agent_at_work_is_the_one_whose_claim_is_in_this_folder() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -45,7 +40,7 @@ fn the_agent_at_work_is_the_one_whose_claim_is_in_this_folder() {
             .at_iso(NOW)
             .with_state_dir(dir.path())
             .runtime()
-            .open_project(&atm_common::ProjectAddress::of_folder(dir.path()), false)
+            .open_project(&atm_common::ProjectAddress::of_folder(dir.path()))
             .unwrap()
     };
     let p = open(json!({
@@ -58,12 +53,29 @@ fn the_agent_at_work_is_the_one_whose_claim_is_in_this_folder() {
     );
     let p = open(json!({"T-1": held("T-1", HAKAN, &here)}));
     assert_eq!(super::agent_at_work(&p), None);
-    // A project in memory has no folder to be at work in
     assert_eq!(super::agent_at_work(&project(&tasks(&[]), HAKAN)), None);
 }
 
 fn opening_of(p: &Project, id: &str) -> atm_common::Result<Opening> {
     openings(p, &ids(&[id])).map(|o| o[0])
+}
+
+#[test]
+fn a_review_of_a_collection_without_reviews_is_refused() {
+    let meta = json!({"collection": "inbox"});
+    let store = atm_db::MemoryStore::new(
+        vec![serde_json::from_value(json!({"id": "T-1", "status": "created"})).unwrap()],
+        Vec::new(),
+        &serde_json::from_value(meta).unwrap(),
+    )
+    .unwrap();
+    let p = MemoryRuntime::of(store)
+        .open("p1")
+        .with_actor(Some(HAKAN.into()));
+    assert_eq!(
+        opening_of(&p, "T-1").unwrap_err(),
+        atm_common::Error::Refused("the inbox has no code reviews".into())
+    );
 }
 
 #[test]
@@ -81,7 +93,6 @@ fn a_task_in_progress_goes_in_review_and_one_in_review_is_linked_as_it_is() {
 
 #[test]
 fn the_authors_own_lapsed_claim_takes_its_task_back() {
-    // Run out, not yet dropped: still in progress
     let lapsing = json!({"T-1": claim("T-1", AGENT, "2026-05-01T07:00:00Z")});
     let p = project_at(
         &tasks(&[in_progress("T-1")]),
@@ -90,7 +101,6 @@ fn the_authors_own_lapsed_claim_takes_its_task_back() {
         MemoryRuntime::default().at_iso(NOW),
     );
     assert_eq!(opening_of(&p, "T-1").unwrap(), Opening::TakeBack);
-    // Dropped: to do, its lapse's note saying whose it was
     let lapsed = json!({"id": "T-1", "name": "T-1", "type": "feature", "status": "todo",
         "notes": [{"kind": "failure", "text": format!("lease expired ({AGENT})")}]});
     let p = project(&tasks(&[lapsed]), AGENT);
@@ -112,7 +122,6 @@ fn each_task_that_cant_follow_the_review_says_what_to_do_instead() {
         AGENT,
         MemoryRuntime::default().at_iso(NOW),
     );
-    // Another agent's claim informs, never refuses (ATM-1161): its task goes into review, taken over
     assert_eq!(opening_of(&p, "T-1").unwrap(), Opening::Review);
     for (id, says) in [
         (
@@ -148,25 +157,44 @@ fn each_task_that_cant_follow_the_review_says_what_to_do_instead() {
 #[test]
 fn a_task_another_open_review_waits_on_gets_a_round_there_instead() {
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     assert_eq!(
         opening_of(&p, "T-1").unwrap_err().to_string(),
         "can't open a review of T-1: CR-1 already waits on it. Add a round to it instead (atm review round CR-1)"
     );
-    // A draft or a live review waits on no one: linked beside it
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
-    create(&mut p, new_review(&["T-1"], Status::Draft, Some(AGENT))).unwrap();
+    create(
+        &mut p,
+        new_review(&["T-1"], Status::Draft, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     let mut task_in_review = task(&p, "T-1");
     task_in_review["status"] = json!("in_review");
     let mut q = project(&tasks(&[task_in_review]), AGENT);
-    create(&mut q, new_review(&[], Status::Draft, Some(AGENT))).unwrap();
+    create(
+        &mut q,
+        new_review(&[], Status::Draft, Some(AGENT)),
+        &round(AGENT),
+    )
+    .unwrap();
     assert_eq!(opening_of(&q, "T-1").unwrap(), Opening::Link);
 }
 
 #[test]
 fn links_are_added_once_and_removed_and_the_last_one_leaves_no_list() {
     let mut p = project(&tasks(&[in_progress("T-1"), in_progress("T-2")]), HAKAN);
-    let header = create(&mut p, new_review(&[], Status::Draft, Some(HAKAN))).unwrap();
+    let header = create(
+        &mut p,
+        new_review(&[], Status::Draft, Some(HAKAN)),
+        &round(HAKAN),
+    )
+    .unwrap();
     let entry = json!({"id": header.id.0, "ref": "CR-1"});
     link(&mut p, &header, &ids(&["T-1"]), true).unwrap();
     link(&mut p, &header, &ids(&["T-1"]), true).unwrap();
@@ -174,7 +202,6 @@ fn links_are_added_once_and_removed_and_the_last_one_leaves_no_list() {
     assert_eq!(task(&p, "T-2").get("code_reviews"), None);
     link(&mut p, &header, &ids(&["T-1"]), false).unwrap();
     assert_eq!(task(&p, "T-1").get("code_reviews"), None);
-    // Nothing to link: nothing changes
     link(&mut p, &header, &[], true).unwrap();
 }
 

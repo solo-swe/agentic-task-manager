@@ -1,12 +1,9 @@
 <script lang="ts">
-  import { dashboard } from '../state.svelte';
   import type { Task } from '../types';
   import Icon from './Icon.svelte';
 
-  // The branch a task is shown from, when a linked git worktree has it further along than the main one (T-179);
-  // nothing otherwise
   let { task }: { task: Task } = $props();
-  const branch = $derived(dashboard.branches.get(task.id));
+  const branch = $derived(task.derived?.from_worktree);
 </script>
 
 {#if branch}

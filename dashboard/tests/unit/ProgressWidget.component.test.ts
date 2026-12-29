@@ -6,10 +6,6 @@ import ProgressWidget from '../../src/lib/progress/ProgressWidget.svelte';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 
-// The Progress pill (lib/progress/ProgressWidget.svelte): basic, the ring as plain information; advanced, a button
-// opening its details in a Bits UI popover (ATM-745) that Escape closes, focus back on the button (a click outside,
-// which jsdom's events don't make, is widgets.spec.ts's)
-
 beforeEach(() => {
   customization.value = { ...defaultCustomization(), features: everything().features };
   loadIntoDashboard(standard);
@@ -40,7 +36,6 @@ describe('the Progress pill', () => {
     await fireEvent.click(card);
     await vi.waitFor(() => expect(panel()).toBeNull());
 
-    // A click focuses the button in a browser, not in jsdom
     card.focus();
     await fireEvent.click(card);
     await vi.waitFor(() => expect(document.activeElement).not.toBe(card));

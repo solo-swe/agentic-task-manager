@@ -1,8 +1,3 @@
-//! An atm of memory parts (ADR-013 §5), what a front end's unit tests run on: its workspaces in memory, listing
-//! projects in memory (`memory:` addresses) or in a test's own folders, on a fixed clock, in an empty environment,
-//! among fake processes (none running unless a test gives them), asking a scripted git who runs atm,
-//! its state folder one that exists only when a test gives it.
-
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -11,9 +6,9 @@ use atm_common::{
     WorkspaceId,
 };
 use atm_db::{
-    CustomizationStore, DraftStore, MachineStore, MemoryCustomizationStore, MemoryDraftStore,
-    MemoryMachineStore, MemoryServerRecordStore, MemoryStore, MemoryWatchStore,
-    MemoryWorkspaceStore, ServerRecordStore, WatchStore,
+    CustomizationStore, MachineStore, MemoryCustomizationStore, MemoryMachineStore,
+    MemoryServerRecordStore, MemoryStore, MemoryWatchStore, MemoryWorkspaceStore,
+    ServerRecordStore, WatchStore,
 };
 use atm_fs::git::Git;
 use atm_fs::git::scripted::ScriptedGit;
@@ -25,22 +20,17 @@ use crate::schemes::{MemoryProject, MemoryScheme};
 use crate::workspaces::Member;
 use crate::{AtmConfig, AtmRuntime, Project, Workspaces};
 
-/// When each listed project joined its workspace: 2026-05-01T08:00:00Z
 const JOINED: Instant = Instant::from_unix_seconds(1_777_622_400);
 
-/// A project a workspace lists: in memory, or in a folder (for what is read from its working copy).
 #[derive(Clone)]
 enum ListedProject {
     Memory(MemoryProject),
     Folder(PathBuf),
 }
 
-/// Where an atm of memory parts keeps its workspaces.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WorkspaceStorage {
-    /// In memory, listing the projects it was given.
     Memory,
-    /// In the files of its state folder, as atm keeps them: none listed until something adds one.
     StateFolder,
 }
 
@@ -50,25 +40,16 @@ pub struct MemoryRuntime {
     listed: Vec<(WorkspaceId, Vec<(ProjectId, ListedProject)>)>,
     workspace_storage: WorkspaceStorage,
     state: PathBuf,
-    /// Its clock, shared by every runtime it builds, so a test moves their time together
     clock: Arc<FixedClock>,
     environment: FakeEnvironment,
     processes: Arc<FakeProcesses>,
-    /// The git it asks who runs atm: answering nothing unless a test scripts it
     git: Arc<ScriptedGit>,
-    /// The user's customization, shared by every runtime it builds, so one sees what another changed
     customization: Arc<MemoryCustomizationStore>,
-    /// The user's drafts on reviews, shared by every runtime it builds
-    drafts: Arc<MemoryDraftStore>,
-    /// What its agents' review watches keep, shared by every runtime it builds
+    undo: Arc<atm_db::MemoryUndoStore>,
     watches: Arc<MemoryWatchStore>,
-    /// Its user's dashboard server's record, shared by every runtime it builds
     server_record: Arc<MemoryServerRecordStore>,
-    /// Its user's machines, shared by every runtime it builds
     machines: Arc<MemoryMachineStore>,
-    /// How their connections open: none can be reached unless a test gives one
     opener: Arc<FakeLinkOpener>,
-    /// Their connections, opened by `opener` and shared by every runtime it builds
     links: Arc<MachineLinks>,
 }
 
@@ -83,7 +64,7 @@ impl Default for MemoryRuntime {
             processes: Arc::default(),
             git: Arc::default(),
             customization: Arc::default(),
-            drafts: Arc::default(),
+            undo: Arc::default(),
             watches: Arc::default(),
             server_record: Arc::default(),
             machines: Arc::default(),
@@ -91,7 +72,6 @@ impl Default for MemoryRuntime {
             links: Arc::new(MachineLinks::new(Arc::new(FakeLinkOpener::default()))),
         }
         .reaching(FakeLinkOpener::default())
-        // (the first opener and links only fill the fields `reaching` sets)
     }
 }
 
@@ -251,6 +231,22 @@ impl MemoryRuntime {
         self
     }
 
+    /// The same, the project `id` of `default` holding in its local record what a claims store's file holding `stored`
+    /// would give.
+    ///
+    /// # Panics
+    /// `default` lists no project `id` in memory.
+    #[must_use]
+    pub fn with_claims(
+        mut self,
+        id: &str,
+        stored: &serde_json::Map<String, serde_json::Value>,
+    ) -> Self {
+        let project = self.memory_project_mut("default", id);
+        *project = project.clone().with_claims(stored);
+        self
+    }
+
     /// The same, the project `id` of `default` on `vcs`.
     ///
     /// # Panics
@@ -345,16 +341,17 @@ impl MemoryRuntime {
             WorkspaceStorage::Memory => AtmRuntime::new(config, Arc::new(store)),
             WorkspaceStorage::StateFolder => AtmRuntime::of(config),
         };
+        let git = Git::of(Arc::clone(&self.git) as Arc<dyn atm_fs::git::GitCommands>);
+        let stores = crate::stores::register_known_stores(atm_db::StoreRegistry::default(), &git);
         runtime
             .with_clock(Arc::clone(&self.clock) as Arc<dyn atm_common::Clock>)
             .with_environment(Arc::new(self.environment.clone()))
             .with_processes(Arc::clone(&self.processes) as Arc<dyn atm_common::Processes>)
-            .with_git(Git::of(
-                Arc::clone(&self.git) as Arc<dyn atm_fs::git::GitCommands>
-            ))
+            .with_git(git)
             .with_scheme(Arc::new(scheme))
+            .with_stores(stores)
             .with_customization(Arc::clone(&self.customization) as Arc<dyn CustomizationStore>)
-            .with_drafts(Arc::clone(&self.drafts) as Arc<dyn DraftStore>)
+            .with_undo(Arc::clone(&self.undo) as Arc<dyn atm_db::UndoStore>)
             .with_watches(Arc::clone(&self.watches) as Arc<dyn WatchStore>)
             .with_server_record(Arc::clone(&self.server_record) as Arc<dyn ServerRecordStore>)
             .with_machines(Arc::clone(&self.machines) as Arc<dyn MachineStore>)
@@ -383,7 +380,7 @@ impl MemoryRuntime {
             ListedProject::Folder(folder) => ProjectAddress::of_folder(folder),
         };
         self.runtime()
-            .open_project(&address, false)
+            .open_project(&address)
             .expect("the project opened")
     }
 

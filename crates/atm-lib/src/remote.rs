@@ -1,9 +1,3 @@
-//! A machine's connection (ATM-1035, docs/remote-access-design.md §5.3): one per machine, opened on first use and kept
-//! for the runtime's life, through which the app's remote projects (and `atm machine`) send their REST requests to
-//! `atm service` there. Here: the connection a front end works with, the runtime's way to open one, which states and
-//! failures there are and their words for the user, and how a machine is reached over `ssh`. Talking to corridor is
-//! `remote/corridor_client.rs`'s.
-
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -74,7 +68,10 @@ pub trait MachineLink: Send + Sync {
 /// A subscription's updates from a machine, in order; dropping it ends it there.
 pub trait RemoteEvents: Send {
     /// The next update, or none once the subscription has ended (the server ended or refused it).
-    #[allow(clippy::type_complexity)] // reason: corridor's answer, spelled out rather than an alias
+    #[allow(
+        clippy::type_complexity,
+        reason = "corridor's answer, spelled out rather than an alias"
+    )]
     fn next(
         &mut self,
     ) -> Pin<
@@ -118,7 +115,6 @@ impl RemoteWatch {
     }
 }
 
-/// `id` as the protocol carries it.
 fn remote_id(id: &str) -> Result<RemoteId> {
     RemoteId::new(id).map_err(|e| refusal(&e))
 }
@@ -130,14 +126,13 @@ fn remote_id(id: &str) -> Result<RemoteId> {
 /// # Panics
 /// Outside a tokio runtime.
 pub fn tell_updates(mut events: Box<dyn RemoteEvents>, on_change: OnChange) -> Subscription {
-    let telling = tokio::spawn(async move {
+    Subscription::new(TaskEnd::spawn(|open| async move {
         while let Some(update) = events.next().await {
-            if update.is_ok() {
-                on_change();
+            if update.is_ok() && !TaskEnd::while_open(&open, || on_change()) {
+                return;
             }
         }
-    });
-    Subscription::new(TaskEnd(telling))
+    }))
 }
 
 /// The runtime's way to reach a machine: it opens a machine's connection, which starts connecting in the background.
@@ -193,7 +188,7 @@ impl MachineLinks {
 }
 
 /// Who should update, when the two sides' versions don't work together.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum UpdateSide {
     /// This app (or this atm) is too old for the machine's
@@ -203,7 +198,7 @@ pub enum UpdateSide {
 }
 
 /// How a machine's connection is (docs/remote-projects-design.md §5.2). A page reads it as `{"kind": …, …fields}`.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum LinkState {
     /// Starting corridor's bridge there, waiting for it to answer
@@ -268,7 +263,6 @@ impl LinkState {
         use ::corridor::State as S;
         match state {
             _ if connected => Self::Connected,
-            // The bridge runs there and waits for atm service's answer (corridor 1.0): still connecting, to the user
             S::Connecting | S::WaitingForRemoteSide | S::Connected(_) => Self::Connecting,
             S::Installing {
                 attempt,
@@ -338,13 +332,11 @@ impl LinkState {
             Self::AwaitingApproval { .. } => {
                 format!("Approve the connection to {machine} in your browser")
             }
-            // Due now, or past due when told (ATM-1055): not "in 0 s"
             Self::Reconnecting { retry_in: 0, .. } => format!("{machine} offline · retrying…"),
             Self::Reconnecting { retry_in, .. } => {
                 format!("{machine} offline · retrying in {retry_in} s")
             }
             Self::Offline => format!("{machine} offline · waiting for the network"),
-            // Nothing at atm's socket: atm not installed there looks the same (ATM-1060)
             Self::EndpointUnavailable => format!(
                 "atm isn't running on {machine}: install atm there if it isn't, then run atm service start there \
                  (atm service install starts it at every login)"
@@ -388,6 +380,75 @@ impl LinkState {
             ),
             Self::Failed { message } => format!("{machine}: {message}"),
         })
+    }
+}
+
+/// What a remote subscription's channel says: what it watches on `machine` changed, or may have while its connection
+/// was lost (atm there opened it again), so the page reads it again.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct RemoteChangeNotice {
+    pub machine: MachineId,
+    /// The workspace there the subscription watches.
+    pub workspace: WorkspaceId,
+    /// The project there, for a project's or its working copy's subscription.
+    pub project: Option<ProjectId>,
+}
+
+impl RemoteChangeNotice {
+    /// The notice of a change to what `watch` names on `machine`.
+    #[must_use]
+    pub fn of(machine: &MachineId, watch: &RemoteWatch) -> Self {
+        let (workspace, project) = match watch {
+            RemoteWatch::Workspace(w) => (w.clone(), None),
+            RemoteWatch::Project(w, p) | RemoteWatch::WorkingCopy(w, p) => {
+                (w.clone(), Some(p.clone()))
+            }
+        };
+        Self {
+            machine: machine.clone(),
+            workspace,
+            project,
+        }
+    }
+}
+
+/// What a page is told of the connection while a machine is being added: its state and the words the dialog shows for
+/// it, naming the machine as the user typed it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+pub struct ConnectionNotice {
+    pub state: LinkState,
+    pub words: Option<String>,
+}
+
+impl ConnectionNotice {
+    /// The notice of a connection in `state`, its words naming the machine `name`.
+    #[must_use]
+    pub fn of(name: &str, state: LinkState) -> Self {
+        Self {
+            words: state.words(name),
+            state,
+        }
+    }
+}
+
+/// What a machine's channel says: its connection's state (docs/remote-projects-design.md §5.2), and the words the page
+/// shows for it (none once connected).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+pub struct MachineNotice {
+    pub machine: MachineId,
+    pub state: LinkState,
+    pub words: Option<String>,
+}
+
+impl MachineNotice {
+    /// The notice of `machine`'s connection in `state`, its words naming the machine as the user does (`name`).
+    #[must_use]
+    pub fn of(machine: &MachineId, name: &str, state: &LinkState) -> Self {
+        Self {
+            machine: machine.clone(),
+            state: state.clone(),
+            words: state.words(name),
+        }
     }
 }
 
@@ -436,7 +497,6 @@ impl RemoteRequest {
     }
 }
 
-/// Why a value can't be carried, as atm's error: past a limit, too large; else invalid.
 fn refusal(error: &ProtocolError) -> Error {
     match error {
         ProtocolError::PathTooLong(_)
@@ -446,8 +506,9 @@ fn refusal(error: &ProtocolError) -> Error {
     }
 }
 
-/// What `atm service` on the machine answered: a browser's response.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What `atm service` on the machine answered: a browser's response, a refusal's status too, as the page's `fetch`
+/// would get it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
 pub struct RemoteReply {
     pub status: u16,
     pub headers: Vec<(String, String)>,
@@ -499,20 +560,49 @@ pub fn tell_states(
     tell: impl Fn(LinkState) + Send + 'static,
 ) -> Subscription {
     tell(states.borrow_and_update().clone());
-    let telling = tokio::spawn(async move {
+    Subscription::new(TaskEnd::spawn(|open| async move {
         while states.changed().await.is_ok() {
-            tell(states.borrow_and_update().clone());
+            let state = states.borrow_and_update().clone();
+            if !TaskEnd::while_open(&open, || tell(state)) {
+                return;
+            }
         }
-    });
-    Subscription::new(TaskEnd(telling))
+    }))
 }
 
-/// Ends its task when dropped.
-struct TaskEnd(tokio::task::JoinHandle<()>);
+struct TaskEnd {
+    task: tokio::task::JoinHandle<()>,
+    open: Arc<Mutex<bool>>,
+}
+
+impl TaskEnd {
+    fn spawn<F>(body: impl FnOnce(Arc<Mutex<bool>>) -> F) -> Self
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let open = Arc::new(Mutex::new(true));
+        let task = tokio::spawn(body(Arc::clone(&open)));
+        Self { task, open }
+    }
+
+    fn while_open(open: &Mutex<bool>, tell: impl FnOnce()) -> bool {
+        let open = open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *open {
+            tell();
+        }
+        *open
+    }
+}
 
 impl Drop for TaskEnd {
     fn drop(&mut self) {
-        self.0.abort();
+        *self
+            .open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = false;
+        self.task.abort();
     }
 }
 
@@ -533,7 +623,6 @@ impl LinkState {
         )
     }
 
-    /// Whether it is still on its way (connected, connecting, installing): a call lost under it hasn't been told why.
     fn underway(&self) -> bool {
         matches!(
             self,
@@ -692,8 +781,6 @@ pub fn ssh_destination(machine: &Machine) -> Result<String> {
     let user = machine.user().map(|user| format!("{}@", user.as_str()));
     let user = user.as_deref().unwrap_or("");
     Ok(match machine.port().map(std::num::NonZeroU16::get) {
-        // Another port is part of the destination, as an ssh URI (corridor 1.0, OpenSSH 7.7 on): an IPv6 address in
-        // brackets there; on 22, or none, ssh's own form, so the user's ~/.ssh/config says the rest
         Some(port) if port != 22 && host.contains(':') => format!("ssh://{user}[{host}]:{port}"),
         Some(port) if port != 22 => format!("ssh://{user}{host}:{port}"),
         _ => format!("{user}{host}"),

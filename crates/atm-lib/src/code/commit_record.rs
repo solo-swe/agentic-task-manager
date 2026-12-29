@@ -1,14 +1,9 @@
-//! Recording a commit that exists (`atm vcs commit --record`, T-343): the one a rebase or a cherry-pick made of the
-//! task's commit, on the current branch, without committing anything.
-
 use super::commit::{needs_git, record_on_task, short_id};
 use crate::project::Project;
 use atm_common::quote::quoted;
 use atm_common::{CommitSha, Error, Result, TaskId};
 use atm_vcs::Vcs;
 
-/// Whether `id` appears in `text` as a whole word (not inside a longer ID: no letter, digit, `_` or `-` on either
-/// side).
 fn mentions(text: &str, id: &str) -> bool {
     let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-');
     text.match_indices(id).any(|(at, _)| {
@@ -16,18 +11,16 @@ fn mentions(text: &str, id: &str) -> bool {
     })
 }
 
-/// The names a commit's message may call the task by: its ID, and with task keys (ADR-007 §9) its key, the key with
-/// each earlier prefix, and its aliases. The first after the ID is the one shown.
-fn names_of(record: &atm_common::ProjectRecord, task: &atm_common::Task) -> Vec<String> {
+fn names_of(settings: &atm_common::Project, task: &atm_common::Task) -> Vec<String> {
     let id = task.id().map(ToString::to_string).unwrap_or_default();
     let mut names: Vec<String> = vec![id];
     if let (Some(key), Some(n)) = (
-        atm_common::keys::key_of(record, task),
+        atm_common::keys::key_of(settings, task),
         atm_common::keys::number_of(task),
     ) {
         names.push(key.to_string());
         names.extend(
-            record
+            settings
                 .key_history()
                 .map(|p| atm_common::ids::task_key(p, n)),
         );
@@ -99,7 +92,7 @@ pub fn record_commit(
     let text = vcs.message(&commit)?;
     let sha = CommitSha::of(&sha);
     let task = record_on_task(project, task_id, &sha)?;
-    let names = names_of(project.store().record()?, &task);
+    let names = names_of(&project.data().settings(&project.settings()?), &task);
     let shown = names.get(1).unwrap_or(&names[0]).clone();
     let hint = (!names.iter().any(|n| mentions(&text, n)))
         .then(|| format!("its message doesn't mention {shown}: is it the task's commit?"));

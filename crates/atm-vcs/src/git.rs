@@ -1,5 +1,3 @@
-//! Running git in the working copy, through atm-fs's [`atm_fs::git::Git`], the one place atm starts it (I24).
-
 use std::path::Path;
 
 use atm_common::{Error, Result};
@@ -7,8 +5,6 @@ pub(crate) use atm_fs::git::GitAnswer;
 
 use crate::GitVcs;
 
-/// The error for git's failing answer to `args`: the command it ran and git's own message (its standard error, else
-/// its output).
 pub(crate) fn failure(args: &[&str], answer: &GitAnswer) -> Error {
     let stderr = String::from_utf8_lossy(&answer.stderr);
     let message = if stderr.trim().is_empty() {
@@ -25,17 +21,14 @@ pub(crate) fn failure(args: &[&str], answer: &GitAnswer) -> Error {
 }
 
 impl GitVcs {
-    /// Run git in the working copy; none when it can't be started.
     pub(crate) fn run(&self, args: &[&str]) -> Option<GitAnswer> {
         self.run_fed(args, None)
     }
 
-    /// Run git in the working copy with `input` on its stdin when given; none when it can't be started or fed.
     pub(crate) fn run_fed(&self, args: &[&str], input: Option<&[u8]>) -> Option<GitAnswer> {
         self.git.run(args, &self.root, &[], input)
     }
 
-    /// A question for git: its output, trimmed, or none when it fails.
     pub(crate) fn ask(&self, args: &[&str]) -> Option<String> {
         let answer = self.run(args)?;
         answer
@@ -43,13 +36,11 @@ impl GitVcs {
             .then(|| String::from_utf8_lossy(&answer.stdout).trim().to_string())
     }
 
-    /// The object git answers with when asked (`ask`): none when it fails, or answers with no object's full ID.
     pub(crate) fn ask_object(&self, args: &[&str]) -> Option<atm_common::ObjectId> {
         self.ask(args)
             .and_then(|answer| atm_common::ObjectId::parse(&answer).ok())
     }
 
-    /// A step that must work: git's output (trimmed, unless `keep` is true), or an error with git's own message.
     pub(crate) fn step(&self, args: &[&str], keep: bool) -> Result<String> {
         let answer = self
             .run(args)
@@ -65,7 +56,6 @@ impl GitVcs {
         })
     }
 
-    /// Run git with `env` set and `stdin` fed; its output (untrimmed), or git's message as the error.
     pub(crate) fn git_with(
         &self,
         args: &[&str],
@@ -100,8 +90,6 @@ mod tests {
     use crate::git::test_support::vcs;
     use atm_fs::git::scripted::ScriptedGit;
 
-    /// A step's error is git's message: what it printed on stderr, else on stdout (some commands report there), named
-    /// by its command; and none when git can't be started
     #[test]
     fn a_failed_steps_error_is_gits_message_from_stderr_else_stdout() {
         let git = Arc::new(

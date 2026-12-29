@@ -1,7 +1,3 @@
-//! A subscription's updates through corridor for real (ATM-1048): corridor's own subscription, read one update at a
-//! time; dropping it ends it on the machine. What is done with each update is `remote.rs`'s `tell_updates`,
-//! unit-tested.
-
 use std::{future::Future, pin::Pin};
 
 use atm_protocol::Event;

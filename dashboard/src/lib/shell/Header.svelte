@@ -1,7 +1,6 @@
 <script lang="ts">
-  // The title bar of the current page: a project's (counts, charts, filters), or a page without a project (the
-  // overview of all projects, how to add a project, an unknown project; lib/routes.ts)
   import { dashboard } from '../state.svelte';
+  import { headerCounts } from '../tally';
   import { needsYouItems } from '../waiting';
   import Filters from '../tasks/Filters.svelte';
   import NeedsYouMenu from './NeedsYouMenu.svelte';
@@ -18,13 +17,9 @@
   import { openReviewPage } from '../reviews/open';
   import { hostsPageBars } from './title-bar.svelte';
 
-  /** On a task's or a document's own page (App.svelte knows it from the address): it puts its own title in the bar */
   let { ownPage = false }: { ownPage?: boolean } = $props();
 
   const onProject = $derived(dashboard.route.page === 'project');
-  // A project's page is titled by its name alone (T-271); while loading, the name it had (kept, or as the workspace
-  // lists it: T-525, the title no longer flips to "Task Dashboard" and back on a switch), and without one "Task
-  // Dashboard"
   const route = $derived(dashboard.route);
   const title = $derived(
     route.page === 'project'
@@ -35,43 +30,30 @@
         ? 'Projects Overview'
         : 'Task Dashboard',
   );
-  // The sprints the tasks are in (an unmigrated project's phases, read as sprints) and the backlog (SR-7.6)
-  const inSprint = $derived(dashboard.tasks.map((t) => dashboard.sprints.sprintOf(t)));
-  const sprintCount = $derived(new Set(inSprint.filter(Boolean)).size);
-  const backlogCount = $derived(inSprint.filter((s) => !s).length);
+  const tallied = $derived(headerCounts(dashboard.tally));
   const counts = $derived(
-    `${dashboard.tasks.length} tasks` +
-      (sprintCount ? ` across ${sprintCount} sprint${sprintCount !== 1 ? 's' : ''}` : '') +
-      (backlogCount && sprintCount ? ` · ${backlogCount} in the backlog` : ''),
+    `${tallied.tasks} tasks` +
+      (tallied.sprints ? ` across ${tallied.sprints} sprint${tallied.sprints !== 1 ? 's' : ''}` : '') +
+      (tallied.backlog && tallied.sprints ? ` · ${tallied.backlog} in the backlog` : ''),
   );
-  // Tasks that need the user: in review, or blocked on a question for the user (D-3.3)
-  // With you: only the active sprint's, ready to start (T-347), as atm's summary counts them
-  // And the project's reviews waiting on the user (ATM-575), from its summary: in the same chip, after the tasks; a
-  // task in review through one of them is listed once, as its review (ATM-640)
-  const reviewsNeedingYou = $derived(
-    dashboard.projects.find((p) => p.id === dashboard.projectId)?.summary?.needs_you_reviews ?? [],
-  );
-  // As atm says each task needs you (ATM-717: `derived.needs_you`)
-  const needYou = $derived(needsYouItems(dashboard.tasks, reviewsNeedingYou));
+  const summary = $derived(dashboard.projects.find((p) => p.id === dashboard.projectId)?.summary);
+  const reviewsNeedingYou = $derived(summary?.needs_you_reviews ?? []);
+  const needYou = $derived(needsYouItems(summary?.needs_you_tasks ?? []));
   const present = $derived(dashboard.projects.filter((p) => !p.missing));
-  // All projects' Board or List: the pages its search searches (ATM-737)
   const onAllTasks = $derived(
     route.page === 'overview' && (dashboard.overviewTab === 'board' || dashboard.overviewTab === 'list'),
   );
-  // A reviews list's search, while one is shown (a project's Code Reviews, All's): the title bar's (ATM-738)
   const reviewSearch = $derived(offeredReviewSearch());
-  // The app's project-focused layout (ATM-804): the tab's scope and its chevron in the tab, as the webapp's title has
-  // them; tab-focused, the sidebar's scope does that job
   const chooser = $derived(inApp && !dashboard.withSidebar);
-  // Tab-focused, the app's title bar carries the tab's bar (ATM-830): no row of its own under it
   const hosted = $derived(hostsPageBars());
-  // There, the tasks' search, counts and pills only where they are about the tasks shown: a project's Board, List and
-  // Dependencies, not its Timeline, Overview or a task's or a document's own page (which put their own title there);
-  // a reviews list keeps its search (Hakan, CR-228)
   const onTaskViews = $derived(
-    onProject && !ownPage && (dashboard.tab === 'kanban' || dashboard.tab === 'list' || dashboard.tab === 'graph'),
+    onProject &&
+      !ownPage &&
+      (dashboard.tab === 'kanban' ||
+        dashboard.tab === 'list' ||
+        dashboard.tab === 'graph' ||
+        dashboard.tab === 'inbox'),
   );
-  // All projects': its Overview, Board and List (its search on those two)
   const onAllShown = $derived(route.page === 'overview' && (onAllTasks || dashboard.overviewTab === 'projects'));
 </script>
 
@@ -91,10 +73,9 @@
           : 'Show the archived tasks too (search, List, Graph, Agents)'}
         onclick={() => dashboard.setIncludeArchived(!dashboard.includeArchived)}
         >{dashboard.includeArchived ? 'showing ' : ''}{dashboard.archivedCount} archived</button
-      >{hosted ? '' : ' — loaded from tasks.json'}
+      >
     {:else}
-      <!-- In the title bar, the counts alone: where they're loaded from is the webapp's word -->
-      {hosted ? counts : `${counts} — loaded from tasks.json`}
+      {counts}
     {/if}
     <NeedsYouMenu
       items={needYou}
@@ -105,7 +86,7 @@
       menuId="needs-you-menu"
     />
   {:else}
-    Loading tasks.json…
+    Loading tasks…
   {/if}
 {/snippet}
 <!-- And All projects' page: how many projects -->

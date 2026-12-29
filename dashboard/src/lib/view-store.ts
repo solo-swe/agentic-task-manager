@@ -1,26 +1,16 @@
-// Each tab's view of a project: its filters, search, panel and board options (FR-5). The tab's own (ATM-894): two tabs
-// of a project never share them, a change in one never shows in another. Kept for the window's session (over a reload,
-// not a restart), under the tab and the project; the filters and the search are in the address too (filter-params.ts),
-// which wins when it names them (a link, Back). The per-project view kept across restarts in the browser's storage
-// (until 0.48.0) is given up, on trial: `forgetSavedViews` removes it. Theme, mode, auto-refresh and the last-seen
-// version stay per browser (prefs.ts).
 import { BURNDOWN_RANGES, type BurndownRange } from './burndown';
-import { ACTIVE, FILTER_GROUPS, filterValues, type FilterGroup, type ListSort } from './filters';
-import { sprintKey } from './forecast';
+import { ACTIVE, FILTER_GROUPS, type FilterGroup, type ListSort } from './filters';
 import { ACTIVITY_PRESETS, type ActivityRange } from './insights';
 import { LIST_GROUP_BYS, type ListGroupBy } from './list-groups';
 import { forgetStored, getPref, readStored, writeStored } from './prefs';
-import { NO_SPRINTS, type SprintModel } from './sprints';
 import { DEFAULT_VIEW, VIEWS, type ViewId } from './tabs';
+import type { OfferedValues } from './tally';
 import type { ViewWindow } from './time-window';
-import type { Task } from './types';
-import { DEFAULT_VOCABULARY, type Vocabulary } from './vocab';
 
 /** The per-project views kept across restarts until 0.48.0, in the browser's storage: forgotten (ATM-894) */
 export const VIEW_KEY_PREFIX = 'atm-dashboard:view:';
 /** A tab's view of a project, in the window's session */
 export const TAB_VIEW_KEY_PREFIX = 'atm-dashboard:tab-view:';
-/** 2: the view opens on the active sprint (T-323); before it, no Sprint filter was the default, not a choice */
 const VIEW_VERSION = 2;
 
 export interface SavedView {
@@ -80,19 +70,16 @@ export function forgetSavedViews(): void {
 
 export function defaultView(): SavedView {
   return {
-    // The active sprint first (T-323): with none active, the selection is there but selects nothing
     filters: Object.fromEntries(
       FILTER_GROUPS.map((g) => [g, g === 'sprint' ? [ACTIVE] : []]),
     ) as unknown as SavedView['filters'],
     version: VIEW_VERSION,
     query: '',
     tab: DEFAULT_VIEW,
-    // Before 0.12.0 "group by phase" was remembered per browser; it still seeds projects without a saved view
     kanban: { groupBySprint: getPref('kanbanGroupByPhase', false), showSkipped: false, showAllDone: false },
     listSort: 'file',
     listGroupBy: 'sprint',
     listShowClosed: false,
-    // The burndown of the active sprint, whichever it is (T-323); all sprints while none is active
     progressSprint: ACTIVE,
     filterClosedSprints: false,
     progressRange: 'sprint',
@@ -140,12 +127,8 @@ export function readView(key: string): SavedView {
   const view = defaultView();
   const filters = (stored.filters ?? {}) as Record<string, unknown>;
   const kanban = (stored.kanban ?? {}) as Record<string, unknown>;
-  // Views saved before 0.20.0 also have progressActive ("Active phases only", replaced by folding finished phases,
-  // T-241, T-243): ignored
   const sprint = strings(filters.sprint);
   return {
-    // Views saved before sprints also have a phase filter: dropped (SR-7.1). Views saved before version 2 without a
-    // Sprint filter open on the active sprint, as new ones do.
     filters: Object.fromEntries(
       FILTER_GROUPS.map((g) => [
         g,
@@ -156,7 +139,6 @@ export function readView(key: string): SavedView {
     query: typeof stored.query === 'string' ? stored.query : '',
     tab: (VIEWS as readonly unknown[]).includes(stored.tab) ? (stored.tab as ViewId) : view.tab,
     kanban: {
-      // groupByPhase, its name before sprints (SR-7.3), meant the same
       groupBySprint: bool(kanban.groupBySprint, bool(kanban.groupByPhase, view.kanban.groupBySprint)),
       showSkipped: bool(kanban.showSkipped, view.kanban.showSkipped),
       showAllDone: bool(kanban.showAllDone, view.kanban.showAllDone),
@@ -166,17 +148,13 @@ export function readView(key: string): SavedView {
       ? (stored.listGroupBy as ListGroupBy)
       : view.listGroupBy,
     listShowClosed: stored.listShowClosed === true,
-    // A focused phase (progressPhase, before sprints) is dropped: phases are no longer a unit of the Progress tab
-    // Before version 2, all sprints was the default, not a choice: the active sprint now, as for new views
     progressSprint:
       typeof stored.progressSprint === 'string'
         ? stored.progressSprint
         : stored.version !== VIEW_VERSION
           ? view.progressSprint
           : null,
-    // filterFinishedPhases, its name before sprints, meant the same
     filterClosedSprints: stored.filterClosedSprints === true || stored.filterFinishedPhases === true,
-    // "phase", the range's name before sprints, is now "sprint"
     progressRange:
       stored.progressRange === 'phase'
         ? 'sprint'
@@ -185,7 +163,6 @@ export function readView(key: string): SavedView {
           : view.progressRange,
     graphFiltered: stored.graphFiltered === 'dim' ? 'dim' : 'hide',
     graphDimDone: stored.graphDimDone === true,
-    // Views saved before T-341 have no auto-fit: on, unless the user had moved the graph
     graphAutoFit: typeof stored.graphAutoFit === 'boolean' ? stored.graphAutoFit : graphView(stored.graph) === null,
     graphFitTarget: stored.graphFitTarget === 'all' ? 'all' : 'matches',
     graph: graphView(stored.graph),
@@ -204,22 +181,16 @@ export function clearView(key: string): void {
 }
 
 /**
- * Drop what the tasks no longer have: filter values for removed sprints, releases, components, types, statuses,
- * priorities or labels, a focused sprint that has no tasks.
+ * Drop what the tasks no longer have, as atm's tally offers it (ATM-1221): filter values for removed sprints, releases,
+ * components, types, statuses, priorities or labels, a focused sprint that has no tasks.
  */
-export function sanitizeView(
-  view: SavedView,
-  tasks: Task[],
-  vocab: Vocabulary = DEFAULT_VOCABULARY,
-  model: SprintModel = NO_SPRINTS,
-): SavedView {
+export function sanitizeView(view: SavedView, offered: OfferedValues): SavedView {
   const keep = (group: FilterGroup) => {
-    const present = new Set(tasks.flatMap((t) => filterValues(group, t, vocab, model)));
-    // The active sprint, whichever it is, stays selected while none is active: it applies again once one starts
+    const present = new Set<string>(offered[group]);
     if (group === 'sprint') present.add(ACTIVE);
     return view.filters[group].filter((v) => present.has(v));
   };
-  const sprints = new Set(tasks.map((t) => sprintKey(model, t)));
+  const sprints = new Set(offered.sprint);
   return {
     ...view,
     filters: Object.fromEntries(FILTER_GROUPS.map((g) => [g, keep(g)])) as SavedView['filters'],

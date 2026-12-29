@@ -1,6 +1,3 @@
-//! Committing with a scripted git: the paths named checked (the whole tree, outside, a folder, a file git doesn't
-//! know), the changes under a folder read from `git status`, and a commit's steps.
-
 use std::sync::Arc;
 
 use crate::GitVcs;
@@ -86,7 +83,6 @@ fn a_folder_is_refused_and_a_file_there_is_named_from_where_atm_runs() {
             .unwrap(),
         ["src/a.rs"]
     );
-    // --dir names a folder, never a file
     let file = vcs.changes_under(&["src/a.rs".into()], None).unwrap_err();
     assert_eq!(
         file.to_string(),
@@ -94,7 +90,6 @@ fn a_folder_is_refused_and_a_file_there_is_named_from_where_atm_runs() {
     );
 }
 
-/// A link to `target` at `link`: a symlinked folder (on Windows, a directory symlink, which GitHub's runners may make).
 fn link_folder(target: &std::path::Path, link: &std::path::Path) {
     #[cfg(unix)]
     std::os::unix::fs::symlink(target, link).expect("a symlink");
@@ -102,8 +97,6 @@ fn link_folder(target: &std::path::Path, link: &std::path::Path) {
     std::os::windows::fs::symlink_dir(target, link).expect("a directory symlink");
 }
 
-/// A project opened through a link (macOS's `/var` is one) compares a file named through either spelling with its root
-/// resolved, as the file's path is: inside, never "outside the repository" (ATM-998, CR-348's mechanism R)
 #[test]
 fn a_project_opened_through_a_link_has_its_files_inside_it_whichever_way_they_are_named() {
     let dir = atm_common::test_dir::TestDir::new();

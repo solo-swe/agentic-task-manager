@@ -1,9 +1,8 @@
-//! Which task a review's key names, read from a project's files and git history, for real.
-
 use std::path::{Path, PathBuf};
 
+use atm_review::code_review::ReviewModel;
 use atm_review::folder::FileStore;
-use atm_review::{Actor, NewReview, NewRound, Patch, ReviewFilter, ReviewStore, Status};
+use atm_review::{Actor, ReviewFilter, ReviewStore, Status};
 use serde_json::{Value, json};
 
 use super::*;
@@ -26,7 +25,6 @@ fn dir() -> Dir {
     ));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(path.join(TASK_DIR)).unwrap();
-    // Without Windows' `\\?\` prefix, as atm and git name the folder
     Dir(atm_common::pathtext::canonical(&path).unwrap())
 }
 fn git(args: &[&str], cwd: &Path) {
@@ -44,45 +42,49 @@ fn write_tasks(root: &Path, tasks: &Value) {
 fn task(id: &str, number: u64, aliases: &[&str]) -> Value {
     json!({ "id": id, "number": number, "aliases": aliases, "name": id, "type": "feature", "status": "todo" })
 }
-/// The project in `root`, opened in an atm of memory parts on the machine's git, whose state folder (never written
-/// here) is in it
 fn opened(root: &Path) -> Project {
     crate::runtime::MemoryRuntime::default()
         .with_state_dir(root)
         .runtime()
         .with_git(atm_db::git::Git::system())
-        .open_project(&atm_common::ProjectAddress::of_folder(root), false)
+        .open_project(&atm_common::ProjectAddress::of_folder(root))
         .unwrap()
 }
-/// A review of files (no commit of its own) naming ATM-12
-fn review_of_files(store: &mut FileStore) -> ReviewHeader {
-    review(store, RoundKind::Files)
-}
-/// A review naming ATM-12, its first round `kind`
-fn review(store: &mut FileStore, kind: RoundKind) -> ReviewHeader {
-    store
-        .create_review(NewReview {
-            title: "Files".into(),
-            summary: String::new(),
-            tasks: vec![atm_common::TaskHandle::parse("ATM-12").unwrap()],
-            author: Some(Actor::from("claude:a")),
-            reviewers: Vec::new(),
-            baseline: None,
-            status: Status::Waiting,
-            first: NewRound {
-                kind,
-                submodule: None,
-                files: Vec::new(),
-                patch: Patch::default(),
-                by: Actor::from("claude:a"),
-                note: None,
-            },
-        })
-        .unwrap()
+fn review_of_files(store: &mut FileStore) -> ReviewModel {
+    review(store, None)
 }
 
-/// A clash moved A off 12 (ATM-13 now, ATM-12 its alias); B holds 12. A review committed while A held 12 means A
-/// by ATM-12, read at the commit that added its review.md; one never committed can't tell, and keeps today's rule
+fn review(store: &mut FileStore, commit: Option<&atm_common::ObjectId>) -> ReviewModel {
+    use atm_review::code_review::{CommitCodeVersion, CommitId, DiffCodeVersion, Increment};
+    use atm_review::records::{baseline_at, keep_opened, new_code_review, review_data};
+    let data = review_data(
+        "Files",
+        "",
+        Status::Waiting,
+        Some(Actor::from("claude:a")),
+        Vec::new(),
+    );
+    let tasks = vec![atm_common::TaskHandle::parse("ATM-12").unwrap()];
+    let review = new_code_review(data, tasks, baseline_at(commit));
+    let version: Box<dyn atm_review::code_review::CodeVersion> = match commit {
+        Some(commit) => Box::new(CommitCodeVersion {
+            commit: CommitId::new(commit.clone()),
+        }),
+        None => Box::new(DiffCodeVersion {
+            base: None,
+            patch: atm_review::Patch::default(),
+        }),
+    };
+    let first = Increment {
+        version,
+        submodule: None,
+        note: atm_review::code_review::Markdown::new(""),
+        by: Actor::from("claude:a"),
+    };
+    let created = keep_opened(store, review, &first).unwrap();
+    store.review(&created.reference).unwrap()
+}
+
 #[test]
 fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_commit() {
     let dir = dir();
@@ -96,14 +98,12 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
     let committed = review_of_files(&mut store);
     git(&["add", "-A"], root);
     git(&["commit", "-q", "-m", "A and its review"], root);
-    // The merge: A moved to 13, B holds 12 (uncommitted, as a merge leaves it before its commit)
     write_tasks(root, &json!([task(A, 13, &["ATM-12"]), task(B, 12, &[])]));
     let never_committed = review_of_files(&mut store);
     let project = opened(root);
-    // A key as a review names it: an old review's mark dropped as its file is read
-    let of = |header: &ReviewHeader, key: &str| {
+    let of = |review: &ReviewModel, key: &str| {
         let key = crate::reviews::task_handle(key).unwrap();
-        task_of(&project, Some(&store), header, &key).unwrap()
+        task_of(&project, Some(&store), review, &key).unwrap()
     };
     assert_eq!(of(&committed, "ATM-12"), A, "the task that held 12 then");
     assert_eq!(of(&committed, "atm-12"), A, "any case");
@@ -113,7 +113,6 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
         B,
         "nothing to read: the holder now"
     );
-    // Without the review's folder, as every command resolves it
     assert_eq!(
         task_of(
             &project,
@@ -124,7 +123,6 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
         .unwrap(),
         B
     );
-    // Not ambiguous: no git read needed, the same answer either way
     assert_eq!(of(&committed, "ATM-13"), A);
     assert_eq!(of(&committed, B), B);
     assert!(
@@ -137,16 +135,14 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
         .is_err()
     );
     assert_eq!(
-        store.list_reviews(&ReviewFilter::default()).unwrap().len(),
+        store.list(&ReviewFilter::default()).unwrap().len(),
         2,
         "nothing rewritten"
     );
 }
 
-/// A round's commit is read only when its file names a full SHA: `HEAD` (or an option) written there is never given
-/// to git, so a review not committed yet still can't tell, and keeps today's rule
 #[test]
-fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
+fn a_rounds_commit_is_read_at_its_sha() {
     let dir = dir();
     let root = &dir.0;
     git(&["init", "-q", "-b", "main"], root);
@@ -159,42 +155,19 @@ fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
         .with_clock(std::sync::Arc::new(atm_common::SystemClock))
         .with_git(atm_db::git::Git::system());
     let project = opened(root);
-    for head in ["HEAD", "main", "--output=x", "HEAD~0"] {
-        let header = review(
-            &mut store,
-            RoundKind::Range {
-                base: head.into(),
-                head: head.into(),
-            },
-        );
-        assert_eq!(
-            task_of(
-                &project,
-                Some(&store),
-                &header,
-                &atm_common::TaskHandle::parse("ATM-12").unwrap()
-            )
-            .unwrap(),
-            B,
-            "{head}"
-        );
+    for name in ["HEAD", "main", "--output=x", "HEAD~0"] {
+        assert!(atm_common::ObjectId::parse(name).is_err(), "{name}");
     }
-    // The same commit by its SHA is read: A held 12 there
     let sha = atm_db::git::Git::system()
         .ask(&["rev-parse", "HEAD"], root)
         .unwrap();
-    let header = review(
-        &mut store,
-        RoundKind::Range {
-            base: sha.trim().into(),
-            head: sha.trim().into(),
-        },
-    );
+    let sha = atm_common::ObjectId::parse(sha.trim()).unwrap();
+    let by_sha = review(&mut store, Some(&sha));
     assert_eq!(
         task_of(
             &project,
             Some(&store),
-            &header,
+            &by_sha,
             &atm_common::TaskHandle::parse("ATM-12").unwrap()
         )
         .unwrap(),
@@ -202,8 +175,6 @@ fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
     );
 }
 
-/// At the review's commit a third task held the number (neither the holder now nor one that moved off it): the
-/// commit doesn't help, and the key means the holder now
 #[test]
 fn a_commit_naming_neither_task_leaves_the_holder_now() {
     let dir = dir();
@@ -215,7 +186,7 @@ fn a_commit_naming_neither_task_leaves_the_holder_now() {
         .unwrap()
         .with_clock(std::sync::Arc::new(atm_common::SystemClock))
         .with_git(atm_db::git::Git::system());
-    let header = review_of_files(&mut store);
+    let files = review_of_files(&mut store);
     git(&["add", "-A"], root);
     git(&["commit", "-q", "-m", "another task held 12"], root);
     write_tasks(root, &json!([task(A, 13, &["ATM-12"]), task(B, 12, &[])]));
@@ -224,7 +195,7 @@ fn a_commit_naming_neither_task_leaves_the_holder_now() {
         task_of(
             &project,
             Some(&store),
-            &header,
+            &files,
             &atm_common::TaskHandle::parse("ATM-12").unwrap()
         )
         .unwrap(),

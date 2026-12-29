@@ -5,11 +5,7 @@ import LayoutMenu from '../../src/lib/reviews/LayoutMenu.svelte';
 import type { DiffMode } from '../../src/lib/reviews/diff';
 import { reactive } from './runes.svelte';
 
-// The toolbar's Layout combo (lib/reviews/LayoutMenu.svelte, ATM-1138): its button names the layout; the menu picks
-// one, and turns Annotations on and off where the page has them
-
 function show(annotatable: boolean, mode: DiffMode = 'split', colorable = true) {
-  // State, as the page's bound values are: what the menu writes is read back
   const props = reactive({ mode, wrap: false, color: false, annotating: false, colorable, annotatable });
   const result = render(LayoutMenu, { props });
   return { ...result, props };

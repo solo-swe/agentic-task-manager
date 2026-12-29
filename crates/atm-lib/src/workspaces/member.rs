@@ -1,22 +1,34 @@
-//! One of a workspace's projects, found by its ID with its data there: what each read about one project (the REST
-//! API's routes, the app's commands) is answered from, so both answer the same.
-
 use std::path::PathBuf;
 
 use atm_common::document::{Document, DocumentList};
-use atm_common::{DocumentPath, Error, FileStamp, ObjectId, ProjectEntry, Result};
-use atm_db::{OnChange, StoreStamp, Subscription};
+use atm_common::{
+    Claim, Collection, DocumentPath, Error, FileStamp, ObjectId, ProjectEntry, Result, Revision,
+};
+use atm_db::{CopyStamp, OnChange, StoreStamp, Subscription};
+use serde::Serialize;
 
 use super::MAX_SERVED_BYTES;
 use super::workspace::{logo_of, too_large};
+use crate::AtmRuntime;
 use crate::documents::{read_document, read_image};
 use crate::foreign;
+use crate::project_pool::{HeldProject, PoolKey, ProjectRole};
 use crate::query::Filters;
 use crate::snapshot::{TaskSnapshot, task_snapshot};
-use crate::worktrees::worktree_copies;
-use crate::{AtmRuntime, Project};
+use crate::worktrees::{WorktreeCopy, worktree_copies};
 
-/// Refused for task data over [`MAX_SERVED_BYTES`].
+/// A project's claims held now: `GET …/claims`' and the `claims` command's answer.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct ClaimList {
+    pub claims: Vec<Claim>,
+}
+
+/// A project's working copies, main first: `GET …/worktrees`' and the `worktrees` command's answer.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct WorktreeList {
+    pub worktrees: Vec<WorktreeCopy>,
+}
+
 fn not_too_large(stamp: &StoreStamp) -> Result<()> {
     if too_large(stamp) {
         return Err(Error::TooLarge(format!(
@@ -42,13 +54,8 @@ impl Member {
     ///
     /// # Errors
     /// As [`AtmRuntime::open_project`].
-    pub fn project(&self) -> Result<Project> {
-        self.runtime.open_project(&self.entry.address()?, false)
-    }
-
-    /// The project, read tolerantly (to show it).
-    fn project_tolerant(&self) -> Result<Project> {
-        self.runtime.open_project(&self.entry.address()?, true)
+    pub fn project(&self) -> Result<HeldProject> {
+        self.held(None, ProjectRole::Atm)
     }
 
     /// The project, opened to act as the user at the machine (the app's and the browser's review requests, ATM-572):
@@ -57,35 +64,257 @@ impl Member {
     ///
     /// # Errors
     /// As [`AtmRuntime::open_project`].
-    pub fn project_as_user(&self) -> Result<Project> {
-        let project = self.project()?;
-        let user = match project.root() {
-            Some(root) => crate::actor::user_identity(project.runtime(), root),
-            None => crate::actor::machine_user(project.environment().as_ref()),
-        };
-        Ok(project.with_actor(Some(user)))
+    pub fn project_as_user(&self) -> Result<HeldProject> {
+        self.held(None, ProjectRole::User)
     }
 
-    /// Its tasks the filters keep, each with its derived values, and in the same snapshot its meta and how big its
-    /// task data is; read tolerantly (a malformed task file is shown with what is wrong with it, T-377).
+    fn project_on(&self, collection: Collection) -> Result<HeldProject> {
+        self.held(Some(collection), ProjectRole::Atm)
+    }
+
+    fn held(&self, collection: Option<Collection>, role: ProjectRole) -> Result<HeldProject> {
+        self.runtime.held_project(&PoolKey {
+            address: self.entry.address()?,
+            collection,
+            role,
+        })
+    }
+
+    /// The tasks of its `collection` (ADR-019: its tasks, or its inbox's items) the filters keep, each with its derived
+    /// values, and in the same snapshot that collection's meta and how big its task data is (a malformed task file shown
+    /// with what is wrong with it, T-377).
     ///
     /// # Errors
     /// `TooLarge` for task data over [`MAX_SERVED_BYTES`]; a filter naming no such sprint or release; an unreadable
     /// task file.
-    pub fn tasks(&self, filters: &Filters) -> Result<TaskSnapshot> {
+    pub fn tasks(&self, collection: Collection, filters: &Filters) -> Result<TaskSnapshot> {
         not_too_large(&self.stamp)?;
-        task_snapshot(&self.project_tolerant()?, filters)
+        task_snapshot(&*self.project_on(collection)?, filters)
     }
 
-    /// Its stats, progress and forecast for `query`'s slice and period, now ([`crate::stats::project_stats`]); read
-    /// tolerantly, as its tasks are.
+    /// The page of its `collection`'s tasks the filters keep, without the snapshot around it: a board's column.
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn task_page(
+        &self,
+        collection: Collection,
+        filters: &Filters,
+    ) -> Result<crate::query::TaskViewPage> {
+        not_too_large(&self.stamp)?;
+        crate::query::task_page(&*self.project_on(collection)?, filters)
+    }
+
+    /// The pages of its `collection`'s tasks each of `asked` keeps, in their order: a board's columns
+    /// ([`crate::query::task_pages`]).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn task_pages(
+        &self,
+        collection: Collection,
+        asked: &[Filters],
+    ) -> Result<Vec<crate::query::TaskViewPage>> {
+        not_too_large(&self.stamp)?;
+        crate::query::task_pages(&*self.project_on(collection)?, asked)
+    }
+
+    /// Its sprints with their figures ([`crate::sprints::sprint_views`]): their route's answer (ATM-1256).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn sprints(&self) -> Result<crate::sprints::SprintViews> {
+        not_too_large(&self.stamp)?;
+        let project = self.project()?;
+        if project.data().vocabulary()?.sprints.is_empty() {
+            return crate::sprints::sprint_views(&project);
+        }
+        self.runtime
+            .digests()
+            .with(self.entry.path(), &project, |digest| {
+                crate::sprints::sprint_views_of(&project, digest)
+            })
+    }
+
+    /// Its releases with their figures and notes ([`crate::releases::release_views`]): their route's answer
+    /// (ATM-1256).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn releases(&self) -> Result<crate::releases::ReleaseViews> {
+        not_too_large(&self.stamp)?;
+        let project = self.project()?;
+        let releases = self
+            .runtime
+            .digests()
+            .with(self.entry.path(), &project, |digest| {
+                crate::releases::release_views_of(&project, digest)
+            })?;
+        Ok(crate::releases::ReleaseViews { releases })
+    }
+
+    /// Its stats, progress and forecast for `query`'s slice and period, now ([`crate::stats::project_stats`]).
     ///
     /// # Errors
     /// As [`Member::tasks`].
     pub fn stats(&self, query: &crate::stats::StatsQuery) -> Result<crate::stats::ProjectStats> {
         not_too_large(&self.stamp)?;
-        let project = self.project_tolerant()?;
-        crate::stats::project_stats(&project, query, project.now())
+        let project = self.project()?;
+        self.runtime
+            .digests()
+            .with(self.entry.path(), &project, |digest| {
+                crate::stats::project_stats_of(&project, query, project.now(), digest)
+            })
+    }
+
+    /// How its syncing has gone, for the sync line ([`crate::sync_line::sync_answer`], ATM-1215): none for a store
+    /// that doesn't sync.
+    ///
+    /// # Errors
+    /// It can't be opened, or its store's record of its syncing can't be read.
+    pub fn sync(&self) -> Result<crate::sync_line::SyncAnswer> {
+        crate::sync_line::sync_answer(&*self.project()?)
+    }
+
+    /// The tasks of `collection` counted and the values its filters offer ([`crate::tally`], ATM-1221), with the facets
+    /// of `filters` (ATM-1234).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn tallies(
+        &self,
+        collection: Collection,
+        filters: &Filters,
+    ) -> Result<crate::tally::TaskTallies> {
+        not_too_large(&self.stamp)?;
+        let project = self.project_on(collection)?;
+        if !crate::tally::digest_tallies(filters, &project) {
+            return crate::tally::task_tallies(&project, filters);
+        }
+        self.runtime
+            .digests()
+            .with(self.entry.path(), &project, |digest| {
+                crate::tally::task_tallies_of(&project, filters, digest)
+            })
+    }
+
+    /// Its tasks as the dependency graph draws them ([`crate::task_graph`], ATM-1224).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn graph(&self) -> Result<crate::task_graph::TaskGraph> {
+        not_too_large(&self.stamp)?;
+        let project = self.project()?;
+        if !crate::tally::digest_covers(&project, &Filters::default())? {
+            return crate::task_graph::task_graph(&project);
+        }
+        self.runtime
+            .digests()
+            .with(self.entry.path(), &project, |digest| {
+                crate::task_graph::task_graph_of(&project, digest)
+            })
+    }
+
+    /// Its tasks' clashes for a person to settle ([`crate::clashes`], ATM-1219).
+    ///
+    /// # Errors
+    /// The store can't be read.
+    pub fn clashes(&self) -> Result<crate::clashes::ProjectClashes> {
+        crate::clashes::project_clashes(&*self.project()?)
+    }
+
+    /// A clash settled as the user at the machine ([`Member::project_as_user`]) with the value `settlement` gives.
+    ///
+    /// # Errors
+    /// As [`crate::clashes::settle`].
+    pub fn settle(&self, settlement: &crate::clashes::ClashSettlement) -> Result<()> {
+        crate::clashes::settle(&mut *self.project_as_user()?, settlement)
+    }
+
+    /// Its tasks as the progress tab and the activity chart read them ([`crate::task_history`], ATM-1232).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn history(&self) -> Result<crate::task_history::TaskHistory> {
+        not_too_large(&self.stamp)?;
+        let project = self.project()?;
+        if !crate::tally::digest_covers(&project, &Filters::default())? {
+            return crate::task_history::task_history(&project);
+        }
+        self.runtime
+            .digests()
+            .with(self.entry.path(), &project, |digest| {
+                crate::task_history::task_history_of(&project, digest)
+            })
+    }
+
+    /// Its timeline in `window` ([`crate::timeline`], ATM-815), its tasks from its kept digest (ATM-1364).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn timeline(
+        &self,
+        window: crate::timeline::Window,
+        bucket: Option<crate::timeline::Bucket>,
+        now: atm_common::Instant,
+    ) -> Result<crate::timeline::Timeline> {
+        not_too_large(&self.stamp)?;
+        let project = self.project()?;
+        if !crate::tally::digest_covers(&project, &Filters::default())? {
+            return crate::timeline::timeline(&project, window, bucket, now);
+        }
+        self.runtime
+            .digests()
+            .with(self.entry.path(), &project, |digest| {
+                crate::timeline::timeline_of(&project, digest, window, bucket, now)
+            })
+    }
+
+    /// Its agent work as the Agents tab draws it ([`crate::agent_work`], ATM-1231), from its kept digest (ATM-1364).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`].
+    pub fn work(&self) -> Result<crate::agent_work::AgentWork> {
+        not_too_large(&self.stamp)?;
+        let project = self.project()?;
+        if !crate::tally::digest_covers(&project, &Filters::default())? {
+            return crate::agent_work::agent_work(&project);
+        }
+        self.runtime
+            .digests()
+            .with(self.entry.path(), &project, |digest| {
+                crate::agent_work::agent_work_of(&project, digest)
+            })
+    }
+
+    /// The view of the task of `collection` that `reference` names ([`crate::task_detail`], ATM-1222).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`]; a reference that names no task of it (`NotFound`).
+    pub fn task_detail(
+        &self,
+        collection: Collection,
+        reference: &str,
+    ) -> Result<crate::query::TaskView> {
+        not_too_large(&self.stamp)?;
+        crate::task_detail::task_detail(&*self.project_on(collection)?, reference)
+    }
+
+    /// The working task of `collection` that `reference` names: its latest `limit` revisions and what an undo and a
+    /// redo of it would do ([`crate::undo::task_changes`], ATM-1246).
+    ///
+    /// # Errors
+    /// As [`Member::tasks`]; a reference that names no working task of it (`NotFound`).
+    pub fn task_changes(
+        &self,
+        collection: Collection,
+        reference: &str,
+        limit: std::num::NonZeroU32,
+    ) -> Result<crate::undo::TaskChangesAnswer> {
+        not_too_large(&self.stamp)?;
+        let project = self.project_on(collection)?;
+        let id = project.working_task(reference)?;
+        crate::undo::task_changes(&project, &id, limit)
     }
 
     /// What the other projects its tasks name are now ([`foreign::named_version`]): with [`Member::stamp`], what its
@@ -93,15 +322,29 @@ impl Member {
     /// it can't be opened.
     #[must_use]
     pub fn others_version(&self) -> foreign::ProjectVersions {
-        self.project_tolerant()
+        self.project()
             .map(|p| foreign::named_version(&p))
             .unwrap_or_default()
+    }
+
+    /// What the tasks it shows from linked working copies depend on (ATM-1242: a task a linked copy got further with
+    /// is shown from it, unless the claims say it was decided elsewhere): the copies' task data, and with linked ones
+    /// the claims. With [`Member::stamp`]'s task data, for the tasks route's `ETag`; a claim alone moves nothing for a
+    /// project with no linked copy.
+    #[must_use]
+    pub fn copies_version(&self) -> (&[CopyStamp], Option<&Revision>) {
+        let copies = &self.stamp.copies;
+        let linked = copies.iter().any(|c| !c.0.main);
+        (
+            copies,
+            linked.then_some(self.stamp.claims.as_ref()).flatten(),
+        )
     }
 
     /// The claims of all its worktrees held now, from the shared claims store: an expired lease is left out, by atm's
     /// clock (ATM-724).
     #[must_use]
-    pub fn claims(&self) -> Vec<atm_common::Claim> {
+    pub fn claims(&self) -> Vec<Claim> {
         self.project()
             .map(|p| crate::query::held_claims(&p, p.now()))
             .unwrap_or_default()
@@ -109,7 +352,7 @@ impl Member {
 
     /// Its working copies, main first, and the tasks that differ in the others.
     #[must_use]
-    pub fn worktrees(&self) -> Vec<crate::worktrees::WorktreeCopy> {
+    pub fn worktrees(&self) -> Vec<WorktreeCopy> {
         self.project()
             .map(|p| worktree_copies(&p))
             .unwrap_or_default()
@@ -118,7 +361,7 @@ impl Member {
     /// Its logo's file and content type, if it has one.
     #[must_use]
     pub fn logo(&self) -> Option<(PathBuf, &'static str)> {
-        logo_of(&self.project_tolerant().ok()?)
+        logo_of(&*self.project().ok()?)
     }
 
     /// The version of the file at `path` in its working copy, once atm-docs has checked the path: what a document's
@@ -184,7 +427,7 @@ impl Member {
         &self,
         query: &crate::review_pages::ReviewQuery,
     ) -> Result<crate::review_pages::ReviewList> {
-        crate::review_pages::list_reviews(&self.project_as_user()?, query)
+        crate::review_pages::list_reviews(&*self.project_as_user()?, query)
     }
 
     /// What is behind a file's lines (ATM-1133), as the user: `lines` in full, else each at a glance.
@@ -197,7 +440,7 @@ impl Member {
         at: Option<&str>,
         lines: Option<&str>,
     ) -> Result<crate::reviews::Annotations> {
-        crate::reviews::annotations(&self.project_as_user()?, path, at, lines)
+        crate::reviews::annotations(&*self.project_as_user()?, path, at, lines)
     }
 
     /// A review's page for one view: round `round` (the latest when none), against round `against` when given.
@@ -210,7 +453,20 @@ impl Member {
         round: Option<u32>,
         against: Option<u32>,
     ) -> Result<crate::review_pages::ReviewPage> {
-        crate::review_pages::review_page(&self.project_as_user()?, review, round, against)
+        crate::review_pages::review_page(&*self.project_as_user()?, review, round, against)
+    }
+
+    /// The files at `paths` of a review's view, with their patches, as the user.
+    ///
+    /// # Errors
+    /// As [`crate::review_pages::review_files`].
+    pub fn review_files(
+        &self,
+        review: &crate::reviews::ReviewRef,
+        view: (Option<u32>, Option<u32>),
+        paths: &[String],
+    ) -> Result<crate::review_pages::ReviewFiles> {
+        crate::review_pages::review_files(&*self.project_as_user()?, review, view, paths)
     }
 
     /// The working copy against `base` as an unsaved live view (ATM-628), as the user.
@@ -218,7 +474,7 @@ impl Member {
     /// # Errors
     /// As [`crate::review_pages::unsaved_live_page`].
     pub fn unsaved_live(&self, base: Option<&str>) -> Result<crate::review_pages::ReviewPage> {
-        crate::review_pages::unsaved_live_page(&self.project_as_user()?, base)
+        crate::review_pages::unsaved_live_page(&*self.project_as_user()?, base)
     }
 
     /// What an unsaved live view's page is made from (ATM-628).
@@ -229,7 +485,7 @@ impl Member {
         &self,
         base: Option<&str>,
     ) -> Result<Option<crate::review_pages::LivePageStamp>> {
-        crate::review_pages::unsaved_live_stamp(&self.project_as_user()?, base)
+        crate::review_pages::unsaved_live_stamp(&*self.project_as_user()?, base)
     }
 
     /// What a live review's page of its working copy now is made from (ATM-607); none for any other page.
@@ -242,7 +498,7 @@ impl Member {
         round: Option<u32>,
         against: Option<u32>,
     ) -> Result<Option<crate::review_pages::LivePageStamp>> {
-        crate::review_pages::live_page_stamp(&self.project_as_user()?, review, round, against)
+        crate::review_pages::live_page_stamp(&*self.project_as_user()?, review, round, against)
     }
 
     /// The image at `path` in its working copy, and its content type.
@@ -272,13 +528,44 @@ impl Member {
     /// # Errors
     /// As [`Project::open`]; a store that can't be watched.
     pub fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
-        // Only what the page shows changing (ATM-767): a lease renewed alone tells nothing
-        let (runtime, address) = (self.runtime.clone(), self.entry.address()?);
-        let shown = crate::shown::on_shown_change(
-            move || runtime.open_project(&address, false).ok(),
+        self.runtime.change_watches().subscribe(
+            &crate::change_watches::WatchedData::project(self.entry.path()),
+            self.runtime.clock(),
+            |told| self.watch_store(told),
             on_change,
-        );
-        self.project()?.store().subscribe(shown)
+        )
+    }
+
+    fn watch_store(&self, on_change: OnChange) -> Result<Subscription> {
+        let (runtime, address) = (self.runtime.clone(), self.entry.address()?);
+        let shown =
+            crate::shown::on_shown_change(move || runtime.open_project(&address).ok(), on_change);
+        self.project()?.subscribe(shown)
+    }
+
+    /// Wait until the review `review` is at a version other than `since`, or `timeout` (ATM-1358): its version then,
+    /// none on the timeout ([`crate::review_listen::changed_from`]). Woken by its reviews' changes, through the one
+    /// watch of them every page waiting on a review of the project shares.
+    ///
+    /// # Errors
+    /// As [`Project::open`]; no such review; reviews that can't be read or watched.
+    pub fn review_changed_from(
+        &self,
+        review: &crate::reviews::ReviewRef,
+        since: Option<atm_common::review::ReviewVersion>,
+        timeout: std::time::Duration,
+    ) -> Result<Option<atm_common::review::ReviewVersion>> {
+        let project = self.project()?;
+        let (tell, told) = std::sync::mpsc::channel();
+        let _watching = self.runtime.change_watches().subscribe(
+            &crate::change_watches::WatchedData::reviews(self.entry.path()),
+            self.runtime.clock(),
+            |on_change| crate::reviews::store(&project)?.subscribe(on_change),
+            std::sync::Arc::new(move || {
+                let _ = tell.send(());
+            }),
+        )?;
+        crate::review_listen::changed_from(&project, review, since, &told, timeout)
     }
 
     /// Be told when its working copy changes as a live review shows it (ATM-607), until the subscription is dropped.
@@ -286,7 +573,7 @@ impl Member {
     /// # Errors
     /// As [`crate::reviews::subscribe_working_copy`].
     pub fn subscribe_working_copy(&self, on_change: OnChange) -> Result<Subscription> {
-        crate::reviews::subscribe_working_copy(&self.project()?, on_change)
+        crate::reviews::subscribe_working_copy(&*self.project()?, on_change)
     }
 }
 

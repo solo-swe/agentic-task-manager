@@ -1,9 +1,3 @@
-//! The user's machines and the remote projects workspaces list on them (docs/remote-projects-design.md §2, §7): what
-//! the app's machine commands and `atm machine` share. A machine is added with what reaches it over `ssh` (checked as
-//! it comes in, atm-common's [`MachineHost`] and [`MachineUser`]), and removed from every workspace when it goes.
-//! A machine's connection is opened here on first use ([`Machines::link`], ATM-1035), and its talking to corridor is
-//! `remote`'s.
-
 use std::num::NonZeroU16;
 use std::sync::Arc;
 
@@ -39,21 +33,58 @@ pub struct MachineAddress {
 }
 
 /// What removing a machine did: the machine as it was, and the workspaces that listed projects on it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
 pub struct MachineRemoval {
     pub machine: Machine,
     pub workspaces: Vec<WorkspaceId>,
 }
 
 /// A workspace's remote projects as its file lists them, each named by its machine's name.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
 pub struct WorkspaceRemoteEntries {
     pub workspace: WorkspaceId,
     pub entries: Vec<RemoteListEntry>,
 }
 
+/// The machines, in the order they were added, and the workspaces here that list projects on them (ATM-1042).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+pub struct MachineList {
+    pub machines: Vec<Machine>,
+    pub uses: Vec<WorkspaceRemoteEntries>,
+}
+
+/// What the Add machine dialog suggests for its host (ATM-1037).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct MachineSuggestionList {
+    pub suggestions: Vec<MachineSuggestion>,
+}
+
+/// A machine's own workspaces, each with its projects, as the picker shows them (flow 2).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct MachineCatalog {
+    pub workspaces: Vec<MachineWorkspace>,
+}
+
+/// What listing a machine's projects in a workspace here came to: how many it didn't list before (flow 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct RemoteAddition {
+    pub added: usize,
+}
+
+/// What moving a remote project in its machine's group of a workspace came to: whether it moved (ATM-1092).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct RemoteProjectMove {
+    pub moved: bool,
+}
+
+/// What removing a remote entry from a workspace came to: false when the workspace didn't list it (ATM-1107).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct RemoteEntryRemoval {
+    pub removed: bool,
+}
+
 /// What adding a machine came to. A page reads it as `{"outcome": …, …fields}`.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum MachineAddition {
     /// atm answered there, and the machine is kept: its version there (empty when it doesn't say)
@@ -313,8 +344,6 @@ impl<'a> Machines<'a> {
             Err(::corridor::Error::HostKeyUnknown { fingerprint }) => {
                 return Ok(MachineAddition::HostKeyUnknown { fingerprint });
             }
-            // Lost while the first connection opens (ATM-1060): why it stopped, in the words of the step that failed
-            // (the host not found, the connection refused, no answer), never *the link to the remote was lost*
             Err(lost @ (::corridor::Error::LinkLost | ::corridor::Error::Canceled)) => {
                 let now = after_loss(link.states(), LOSS_TOLD_WITHIN).await;
                 links.forget(machine.id());
@@ -336,7 +365,6 @@ impl<'a> Machines<'a> {
         };
         let kept = self.keep(address, name)?;
         if kept.id() != machine.id() {
-            // Another took its ID meanwhile: its connection is opened again under the one it has
             links.forget(machine.id());
         }
         Ok(MachineAddition::Added {
@@ -345,7 +373,6 @@ impl<'a> Machines<'a> {
         })
     }
 
-    /// The machine `address` would be added as now, not kept.
     fn unkept(&self, address: &MachineAddress, name: Option<&str>) -> Machine {
         let listed = self.runtime.machine_store().machines();
         let id = MachineId::from_host(&address.host, |id| listed.machine(id).is_some());
@@ -391,7 +418,6 @@ impl<'a> Machines<'a> {
         Ok(workspaces)
     }
 
-    /// The body of `machine`'s 200 answer to a read of `path`.
     async fn read(&self, machine: &Machine, path: String) -> Result<Vec<u8>> {
         let request = RemoteRequest {
             method: "GET".into(),
@@ -532,7 +558,6 @@ impl<'a> Machines<'a> {
             removed = Ok(record.remove(id)?);
             Ok(())
         })?;
-        // Its connection closes once nothing holds it
         self.runtime.links().forget(id);
         Ok(MachineRemoval {
             machine: removed?,
@@ -617,8 +642,6 @@ impl<'a> Machines<'a> {
     }
 }
 
-/// The machine `id` runs `os`, kept on it when that is new. A hint for its icon: one that can't be written now (the
-/// machine removed meanwhile, the store) is kept at its next connection.
 fn keep_os(store: &dyn MachineStore, id: &MachineId, os: MachineOs) {
     if store.machines().machine(id).and_then(Machine::os) == Some(os) {
         return;

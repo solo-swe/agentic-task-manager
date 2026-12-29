@@ -1,15 +1,13 @@
-// What each of the app's menu items does on the page (T-512): what the same control does now, the tabs' on the window's
-// tabs (T-514), Show Sidebar on the sidebar (T-515). Quit and New Window the app does itself, except in the menus the
-// page draws (Windows, Linux, T-513).
 import { inApp } from './api/http';
-import type { MenuAction, MenuState, SystemItem } from './api/menu';
+import type { ShortcutChoice } from '$generated/api';
+import type { MenuAction, MenuState, MenuTab, SystemItem } from './api/menu';
 import { openUrl, reloadWindow } from './api/shell';
 import type { TabActions } from './tab-actions';
 import { back as goBack, currentAddress, forward as goForward } from './navigation';
 import { pluginInfo } from './plugin-info';
 import type { DialogId } from './dialogs';
 import type { SettingsSection } from './address';
-import type { ViewId } from './tabs';
+import { isView, PROJECT_TABS, VIEW_LABELS, type ViewId } from './tabs';
 
 /** CompMD's site, Help ▸ CompMD */
 export const COMPMD_URL = 'https://compmd.dev/';
@@ -62,24 +60,12 @@ export interface PageActions {
 }
 
 export const pageActions: PageActions = {
-  // The tab's history: in the app, the active title-bar tab's own (ATM-694); in the browser, its tab's
   back: () => void goBack(),
   forward: () => void goForward(),
-  // In the app, through the app (ATM-584): the address is a route, which the app has no file for
   reload: () => void (inApp ? reloadWindow(() => location.reload()) : location.reload()),
-  // In the app, in the user's browser (T-551): the window opens no new tab itself
   open: (url) => void (inApp ? openUrl(url) : window.open(url, '_blank', 'noopener,noreferrer')),
   copy: (text) => navigator.clipboard.writeText(text),
   focusSearch: () => document.querySelector<HTMLInputElement>('#task-search')?.focus(),
-};
-
-const VIEWS: Partial<Record<MenuAction['kind'], ViewId>> = {
-  show_graph: 'graph',
-  show_kanban: 'kanban',
-  show_list: 'list',
-  show_agents: 'agents',
-  show_progress: 'progress',
-  show_project: 'project',
 };
 
 /** The deep link to the page shown: `atm://` and its address */
@@ -94,13 +80,10 @@ export function runMenuAction(
   page: PageActions = pageActions,
   tabs?: TabActions,
 ): void {
-  const view = VIEWS[action.kind];
-  if (view) {
-    if (target.onProject) target.selectTab(view);
-    return;
-  }
   switch (action.kind) {
-    // Pages of their own (ATM-964): About is a section of Settings
+    case 'view':
+      if (target.onProject && isView(action.id)) target.selectTab(action.id);
+      return;
     case 'about':
       target.openSettings('about');
       return;
@@ -109,6 +92,9 @@ export function runMenuAction(
       return;
     case 'connect_agents':
       target.openDialog('agents');
+      return;
+    case 'quick_add':
+      target.openDialog('quick-add');
       return;
     case 'whats_new':
       target.openWhatsNew();
@@ -126,7 +112,6 @@ export function runMenuAction(
       target.setIncludeArchived(!target.includeArchived);
       return;
     case 'toggle_sidebar':
-      // Project-focused has no sidebar to show (ATM-804)
       if (target.withSidebar) target.toggleSidebar();
       return;
     case 'find':
@@ -185,7 +170,6 @@ export function runMenuAction(
       tabs?.toWindow();
       return;
     default:
-      // Quit and New Window are the app's
       return;
   }
 }
@@ -226,15 +210,32 @@ export function runSystemItem(item: SystemItem, window: WindowActions): void {
   else if (item === 'minimize') void window.minimize();
 }
 
-/** What the menu shows checked for `target`, and whether it has the Workspaces menu (`workspaces`: the Workspaces
- * feature, ATM-964) */
-export function menuStateOf(target: MenuTarget, workspaces: boolean): MenuState {
+function menuTabs(bar: readonly string[]): MenuTab[] {
+  const shown = bar.filter(isView);
+  const others = PROJECT_TABS.filter((tab) => !shown.includes(tab));
+  return [
+    ...shown.map((tab, at) => ({ tab, label: VIEW_LABELS[tab], number: at < 9 ? at + 1 : null })),
+    ...others.map((tab) => ({ tab, label: VIEW_LABELS[tab], number: null })),
+  ];
+}
+
+/** What the menu shows checked for `target`, whether it has the Workspaces menu (`workspaces`: the Workspaces
+ * feature, ATM-964), the View menu's tabs from the project's tab bar (`bar`, ATM-1320), and the keys the user changed
+ * on this platform family (`keys`, ATM-1324) */
+export function menuStateOf(
+  target: MenuTarget,
+  workspaces: boolean,
+  bar: readonly string[],
+  keys: readonly ShortcutChoice[],
+): MenuState {
   return {
+    keys: [...keys],
     view: target.onProject ? target.tab : null,
     sidebar: target.withSidebar && target.sidebarOpen,
     filters: target.filtersOpen,
     archived: target.includeArchived,
     workspace: target.workspace,
     workspaces,
+    tabs: menuTabs(bar),
   };
 }

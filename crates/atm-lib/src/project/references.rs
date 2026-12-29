@@ -1,6 +1,3 @@
-//! How a project's tasks are named (ADR-007 §5, §7): a reference resolved to the stored ID, a dependency possibly
-//! another project's, and the key a task is shown and handed on by.
-
 use atm_common::{ForeignReference, Result, TaskId, TaskReference};
 
 use super::Project;
@@ -14,20 +11,55 @@ impl Project {
     /// In a keys-format file, a reference that names no task (saying why), or several; before task keys, a reference
     /// no task's ID can be (`no task …`); task data that can't be read.
     pub fn resolve_task(&self, reference: &str) -> Result<TaskId> {
-        // `~ATM-538`, as atm printed a provisional key before ADR-009, is the key (ATM-594)
         let reference = atm_common::keys::without_draft_mark(reference);
-        let record = self.store().record()?;
-        if !atm_common::keys::keys_format(record) {
+        if let Some(id) = self.resolved_by_index(reference) {
+            return id;
+        }
+        let data = self.data();
+        let settings = data.settings(&self.settings()?);
+        if !atm_common::keys::keys_format(&settings) {
             return TaskId::parse(reference).map_err(|_| crate::lookup::no_task(reference, false));
         }
-        // Read where it is, never copied (ATM-708)
-        let archive = self.store().list_archived()?;
-        let found = atm_common::keys::resolve(record, &archive, reference)?;
+        let tasks = data.tasks(&atm_db::Query::new())?;
+        let archive = data.archived_tasks()?;
+        let found = atm_common::keys::resolve(&settings, &tasks, &archive, reference)?;
         found
             .task
             .id()
             .cloned()
             .ok_or_else(|| crate::lookup::no_task(reference, false))
+    }
+
+    fn resolved_by_index(&self, reference: &str) -> Option<Result<TaskId>> {
+        use atm_common::ids::valid_task_uuid;
+        use atm_common::keys::{MatchKind, key_number, keys_format, resolve};
+        let data = self.data();
+        let settings = data.settings(&self.settings().ok()?);
+        if !keys_format(&settings) {
+            return Some(
+                TaskId::parse(reference).map_err(|_| crate::lookup::no_task(reference, false)),
+            );
+        }
+        let candidates = if valid_task_uuid(reference) {
+            data.tasks_with_ids(&[TaskId::parse(reference).ok()?])
+                .ok()?
+        } else {
+            data.tasks_numbered(key_number(reference)?).ok()?
+        };
+        let found = resolve(
+            &settings,
+            &candidates,
+            &[] as &[atm_common::Task],
+            reference,
+        )
+        .ok()?;
+        matches!(
+            found.via,
+            MatchKind::Uuid | MatchKind::Key | MatchKind::EarlierPrefix
+        )
+        .then(|| found.task.id().cloned())
+        .flatten()
+        .map(Ok)
     }
 
     /// [`Project::resolve_task`], checked: the task is among the working tasks, as a command that changes it needs
@@ -37,14 +69,10 @@ impl Project {
     /// As [`Project::resolve_task`]; no such working task (saying when it is archived).
     pub fn working_task(&self, reference: &str) -> Result<TaskId> {
         let id = self.resolve_task(reference)?;
-        if self.store().get_task(&id)?.is_some() {
+        if self.read_task(&id)?.is_some() {
             return Ok(id);
         }
-        let archived = self
-            .store()
-            .list_archived()?
-            .iter()
-            .any(|t| t.id() == Some(&id));
+        let archived = self.data().archived_task(&id)?.is_some();
         Err(crate::lookup::no_task(reference, archived))
     }
 
@@ -55,8 +83,6 @@ impl Project {
     /// No task of either; several projects with that key.
     pub fn resolve_dependency(&self, reference: &str) -> Result<TaskReference> {
         let reference = reference.trim();
-        // Already another project's task (`<project id>:<UUID>`): kept when that task can be found (ADR-007 §8, the
-        // way to name one whose key two projects share)
         if let Some(other) = ForeignReference::parse(reference) {
             return match crate::foreign::status(self.runtime(), &other) {
                 Some(_) => Ok(TaskReference::Foreign(other)),
@@ -68,13 +94,12 @@ impl Project {
         match self.resolve_task(reference) {
             Ok(id) => Ok(TaskReference::Task(id)),
             Err(e) => {
-                if !atm_common::keys::keys_format(self.store().record()?) {
+                if !atm_common::keys::keys_format(&self.settings()?) {
                     return Err(e);
                 }
                 if let Ok(uuid) = TaskId::parse(reference)
                     && uuid.is_uuid()
                 {
-                    // Another registered project's task by its UUID alone
                     return crate::foreign::find_uuid(self, &uuid)
                         .map(TaskReference::Foreign)
                         .ok_or(e);
@@ -106,16 +131,19 @@ impl Project {
         references.iter().map(|r| self.resolve_task(r)).collect()
     }
 
+    /// The working task `id`.
+    ///
+    /// # Errors
+    /// The task data can't be read.
+    pub fn read_task(&self, id: &TaskId) -> Result<Option<atm_common::Task>> {
+        self.data().task(id)
+    }
+
     /// How a task is named where atm keeps or hands on a reference to it (a review's tasks, `--json`, ATM-594): its key;
     /// its ID before task keys. A name to show, whichever of the two it is.
     #[must_use]
     pub fn task_key(&self, task: &atm_common::Task) -> String {
-        let id = || task.id().map(ToString::to_string).unwrap_or_default();
-        self.store()
-            .record()
-            .ok()
-            .and_then(|record| atm_common::keys::key_of(record, task))
-            .map_or_else(id, |key| key.to_string())
+        task_key_in(self.settings().ok().as_ref(), task)
     }
 
     /// How a task is shown to people: its key, plain from creation (ADR-009), in a keys-format file; its ID before task
@@ -134,24 +162,39 @@ impl Project {
         if first_task_uuid(text).is_none() {
             return text.to_string();
         }
-        let (Ok(record), Ok(archive)) = (self.store().record(), self.store().list_archived())
-        else {
-            return text.to_string();
-        };
         let mut out = String::with_capacity(text.len());
         let mut rest = text;
         while let Some(at) = first_task_uuid(rest) {
             out.push_str(&rest[..at]);
             let uuid = &rest[at..at + TASK_UUID_LENGTH];
-            match atm_common::keys::resolve(record, &archive, uuid) {
-                Ok(found) => out.push_str(&self.task_label(found.task)),
-                Err(_) => out.push_str(uuid),
+            match self.task_of_uuid(uuid) {
+                Some(task) => out.push_str(&self.task_label(&task)),
+                None => out.push_str(uuid),
             }
             rest = &rest[at + TASK_UUID_LENGTH..];
         }
         out.push_str(rest);
         out
     }
+
+    fn task_of_uuid(&self, uuid: &str) -> Option<atm_common::Task> {
+        let id = TaskId::parse(uuid).ok()?;
+        if let Ok(Some(task)) = self.read_task(&id) {
+            return Some(task);
+        }
+        self.data().archived_task(&id).ok().flatten()
+    }
+}
+
+/// [`Project::task_key`] with the project's `settings` read once, for naming many tasks.
+#[must_use]
+pub fn task_key_in(settings: Option<&atm_common::Project>, task: &atm_common::Task) -> String {
+    settings
+        .and_then(|settings| atm_common::keys::key_of(settings, task))
+        .map_or_else(
+            || task.id().map(ToString::to_string).unwrap_or_default(),
+            |key| key.to_string(),
+        )
 }
 
 #[cfg(test)]

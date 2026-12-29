@@ -14,7 +14,6 @@ test.describe('Footer', () => {
     for (const view of ['graph', 'kanban', 'list', 'agents', 'progress']) {
       await openView(page, view);
       await expect(footer).toBeVisible();
-      // The ATM logo and name come first, before the copyright
       await expect(footer.locator('#footer-brand')).toHaveText('Agentic Task Manager (atm)');
       await expect(footer.locator('#footer-brand #footer-logo svg')).toBeVisible();
       await expect(footer).toContainText(/Agentic Task Manager \(atm\)\s*© \d{4} Hakan Serce · Apache License 2\.0/);
@@ -25,7 +24,6 @@ test.describe('Footer', () => {
   test("the version opens What's new", async ({ page }) => {
     await page.locator('#footer-version').click();
     await expect(page.locator('#whats-new-overlay')).toBeVisible();
-    // Read: the ⋯ menu's What's new no longer says New
     await page.keyboard.press('Escape');
     await page.locator('#settings-btn').click();
     await expect(page.locator('#whats-new-open .version-new')).toHaveCount(0);
@@ -39,10 +37,55 @@ test.describe('Footer', () => {
     for (const y of [0, 600, 100_000]) {
       await page.evaluate((top) => window.scrollTo(0, top), y);
       const box = (await page.locator('#site-footer').boundingBox())!;
-      // Within a pixel: the page's height can end on a half pixel (1.5 line heights of odd text sizes), and the
-      // browser scrolls in whole ones
       expect(Math.abs(box.y + box.height - viewport.height)).toBeLessThan(1);
     }
+  });
+
+  test('the sync line (ATM-1215): none without a sync status; synced and how long ago, offline and why, changes waiting', async ({
+    page,
+    tasksServer,
+  }) => {
+    await expect(page.locator('#sync-line')).toHaveCount(0);
+    const fiveMinutesAgo = new Date(Date.now() - 5 * 60_000).toISOString();
+    tasksServer.syncing({ state: 'synced', last_success: fiveMinutesAgo, last_failure: null, writes: 'empty' });
+    await page.reload();
+    const line = page.locator('#site-footer #sync-line');
+    await expect(line).toHaveText('Synced 5 m ago');
+    await expect(line).not.toHaveClass(/offline/);
+    await expect(line).toHaveAttribute('title', /^Last synced /);
+    tasksServer.syncing({
+      state: 'offline',
+      last_success: fiveMinutesAgo,
+      last_failure: { at: new Date().toISOString(), message: 'could not reach the remote' },
+      writes: 'waiting',
+    });
+    await page.reload();
+    await expect(line).toHaveText('Offline · changes waiting');
+    await expect(line).toHaveClass(/offline/);
+    await expect(line).toHaveAttribute('title', /could not reach the remote/);
+  });
+
+  test('the sync line goes offline and back as atm tells of it', async ({ page, tasksServer }) => {
+    const fiveMinutesAgo = new Date(Date.now() - 5 * 60_000).toISOString();
+    const synced = { state: 'synced', last_success: fiveMinutesAgo, last_failure: null, writes: 'empty' } as const;
+    tasksServer.syncing(synced);
+    await page.reload();
+    const line = page.locator('#site-footer #sync-line');
+    await expect(line).toHaveText('Synced 5 m ago');
+    await expect.poll(() => tasksServer.waitsForChanges).toBeGreaterThan(0);
+    tasksServer
+      .syncing({
+        state: 'offline',
+        last_success: fiveMinutesAgo,
+        last_failure: { at: new Date().toISOString(), message: 'could not reach the remote' },
+        writes: 'empty',
+      })
+      .changed();
+    await expect(line).toHaveText('Offline');
+    await expect(line).toHaveClass(/offline/);
+    tasksServer.syncing({ ...synced, last_success: new Date().toISOString() }).changed();
+    await expect(line).not.toHaveClass(/offline/);
+    await expect(line).toHaveText(/^Synced/);
   });
 
   test('wraps at narrow widths without scrolling sideways', async ({ page }) => {

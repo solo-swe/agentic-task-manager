@@ -2,30 +2,27 @@
   import { DropdownMenu } from 'bits-ui';
   import { ACTIVE, BACKLOG, FILTER_GROUPS, FILTER_LABELS, filterOptions } from '../filters';
   import { formatWhen } from '../format';
-  import { countKinds, scopeTasks } from '../scope';
-  import { backlog, dueText, sprintTasks, type Sprint } from '../sprints';
+  import { dueText, type Sprint } from '../sprints';
   import { dashboard } from '../state.svelte';
+  import { leftoversOf, matchingOf, scopeCounts, sprintSize } from '../tally';
   import Icon from '../ui/Icon.svelte';
   import ListOptions from '../tasks/ListOptions.svelte';
+  import { listSource } from '../tasks/list-source.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
 
-  // Above the Kanban, List and Graph (T-323, SR-7.2): which tasks they show, by sprint, and that scope's progress. The
-  // menu sets the Sprint filter to one choice; several, picked in the filters, show as "Filtered". Hints name the
-  // skill to run next (the dashboard only reads): close the sprint once its work is done, plan or start one.
   const CLOSED_IN_MENU = 5;
   const scope = $derived(dashboard.scope);
   const model = $derived(dashboard.sprints);
-  const own = $derived(scopeTasks(dashboard.history, model, dashboard.view.sprintSelection));
-  const counts = $derived(countKinds(own));
-  // One sprint: atm's figures (ATM-720), the overview card's too; other scopes count their own tasks
+  const counts = $derived(
+    scopeCounts(dashboard.tally, model, dashboard.view.sprintSelection, dashboard.includeArchived),
+  );
   const summary = $derived(scope.kind === 'sprint' ? scope.sprint : undefined);
   const percent = $derived(
     summary ? summary.percent : counts.total ? Math.round((counts.done / counts.total) * 100) : 0,
   );
-  // The backlog as `atm sprint list` counts it: its unfinished tasks
   const backlogOpen = $derived(model.backlog);
-  const sizeOf = (sprint: Sprint) => sprintTasks(model, dashboard.tasks, sprint.id).length;
-  // The active sprint with nothing left to start: all done, or the rest waiting on a review or a decision
+  const sizeOf = (sprint: Sprint) => sprintSize(dashboard.tally, sprint.id);
+  const backlogSize = $derived(sprintSize(dashboard.tally, null));
   const sprintEnded = $derived(
     scope.kind === 'sprint' &&
       scope.sprint.state === 'active' &&
@@ -34,8 +31,7 @@
       counts.active === 0,
   );
   const tasks = (n: number) => `${n} ${n === 1 ? 'task' : 'tasks'}`;
-  // What narrows the board within its sprints (T-323): the other filters, by group, and the search
-  const options = $derived(filterOptions(dashboard.base, dashboard.vocab, model, dashboard.components));
+  const options = $derived(filterOptions(dashboard.offered, dashboard.vocab, model, dashboard.components));
   const narrowing = $derived(
     [
       ...FILTER_GROUPS.filter((g) => g !== 'sprint' && dashboard.view.filters[g].size > 0).map(
@@ -48,17 +44,13 @@
       ...(dashboard.view.query.trim() ? [`“${dashboard.view.query.trim()}”`] : []),
     ].join(' · '),
   );
-  // The closed sprints holding open tasks, in the sprints' order (T-323)
-  const leftoverSprints = $derived([
-    ...new Set(dashboard.leftovers.map((t) => model.sprintOf(t)).filter((s): s is string => s !== undefined)),
-  ]);
-  const them = $derived(dashboard.leftovers.length === 1 ? 'it' : 'them');
-  // Releases already shipped: a closed sprint's says "released" (T-323)
+  const shown = $derived(matchingOf(listSource.facets, dashboard.includeArchived));
+  const leftovers = $derived(leftoversOf(dashboard.tally));
+  const them = $derived(leftovers.count === 1 ? 'it' : 'them');
   const releasedIds = $derived(new Set(dashboard.releases.filter((r) => r.state !== 'planned').map((r) => r.id)));
   const dateOf = (iso: string | undefined) =>
     iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : undefined;
 
-  // The menu: the active sprint, the planned ones, the backlog, all tasks, then the last closed ones
   const planned = $derived(model.sprints.filter((s) => s.state === 'planned'));
   const closed = $derived(
     model.sprints
@@ -79,12 +71,8 @@
           : 'All tasks',
   );
 
-  // The menu is Bits UI's (T-431): the arrows, Home, End and typing move, Enter chooses, Escape or a click outside
-  // closes, and focus goes back to the button. Each choice is a radio item, keyed as its data-scope
   let menuOpen = $state(false);
-  // A choice is one value (or none, All tasks): its key is that value, never split (a sprint's name may hold a comma)
   const keyOf = (values: string[]) => values[0] ?? 'all';
-  /** The choices by key, as the menu lists them, for the radio group's value */
   const chosen = $derived(
     [...(active ? [[ACTIVE]] : []), ...planned.map((s) => [s.id]), [BACKLOG], [], ...closed.map((s) => [s.id])].find(
       (values) => isChoice(values),
@@ -114,7 +102,7 @@
   </span>
   {#if dashboard.view.narrowed}
     <span class="scope-filtered" id="scope-filtered" title="Filtered by {narrowing}"
-      >showing {dashboard.filtered.length}, filtered: <span class="scope-filters">{narrowing}</span><button
+      >showing {shown.matching}, filtered: <span class="scope-filters">{narrowing}</span><button
         class="chip-clear"
         aria-label="Clear the other filters and the search"
         title="Clear the other filters and the search"
@@ -126,14 +114,14 @@
 
 <!-- Open tasks left in closed sprints (T-323): the link shows those sprints, where they are the only open cards -->
 {#snippet leftoverNote()}
-  {#if dashboard.leftovers.length}
+  {#if leftovers.count}
     <span class="scope-leftovers" id="scope-leftovers"
       ><Icon name="info" size={13} />
       <button
         class="link-button"
         id="scope-show-leftovers"
-        onclick={() => dashboard.view.setSprintScope(leftoverSprints)}
-        >{tasks(dashboard.leftovers.length)} open in closed sprints</button
+        onclick={() => dashboard.view.setSprintScope(leftovers.sprints)}
+        >{tasks(leftovers.count)} open in closed sprints</button
       >&nbsp;· no loop takes {them} · move {them} with <code>/atm-plan-sprint</code></span
     >
   {/if}
@@ -170,12 +158,7 @@
                     {#each planned as s (s.id)}{@render choice([s.id], s.id, 'planned', tasks(sizeOf(s)))}{/each}
                   {/if}
                   <div class="menu-label">Everything</div>
-                  {#if backlog(model, dashboard.tasks).length}{@render choice(
-                      [BACKLOG],
-                      'Backlog',
-                      undefined,
-                      tasks(backlog(model, dashboard.tasks).length),
-                    )}{/if}
+                  {#if backlogSize}{@render choice([BACKLOG], 'Backlog', undefined, tasks(backlogSize))}{/if}
                   {@render choice([], 'All tasks')}
                   {#if closed.length}
                     <div class="menu-label">Closed</div>
@@ -246,15 +229,12 @@
           <span class="sprint-size">{tasks(counts.total)}</span>
           {#if s.release}<span class="sprint-release">release {s.release}</span>{/if}
           {#if s.due}<span class="sprint-due-date">due {dateOf(s.due + 'T12:00:00')}</span>{/if}
-          <!-- A project not migrated yet reads its phases as planned sprints, some of them under way -->
           {#if counts.done + counts.active + counts.review + counts.blocked}{@render progress()}{/if}
           <!-- atm starts no sprint while another is active: that one closes first -->
-          {#if !model.derived && active}<span class="scope-hint" id="scope-hint"
+          {#if active}<span class="scope-hint" id="scope-hint"
               >starts once {active.id} is closed · <code>/atm-close-sprint</code> then
               <code>/atm-plan-sprint</code></span
-            >{:else if !model.derived}<span class="scope-hint" id="scope-hint"
-              >start it with <code>/atm-plan-sprint</code></span
-            >{/if}
+            >{:else}<span class="scope-hint" id="scope-hint">start it with <code>/atm-plan-sprint</code></span>{/if}
         {:else if counts.total === 0}
           <span class="scope-hint" id="scope-hint"
             >No tasks yet · pull some from the backlog ({tasks(backlogOpen)}) with <code>/atm-plan-sprint</code></span
@@ -314,8 +294,7 @@
               >{scope.active.id}</button
             > is active</span
           >
-        {:else if !model.derived}
-          <!-- Not for a project not migrated yet: its phases, read as sprints, are never active -->
+        {:else}
           <span class="scope-hint" id="scope-hint"
             >No active sprint{#if scope.last}&nbsp;· last: {scope.last.id}{#if scope.last.end}, closed {formatWhen(
                   Date.parse(scope.last.end),

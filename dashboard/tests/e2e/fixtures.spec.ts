@@ -10,7 +10,7 @@ for (const name of FIXTURES) {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await openDashboard(page, tasksServer, name);
-    await expect(page.locator('#subtitle')).toContainText('loaded from tasks.json');
+    await expect(page.locator('#subtitle')).toContainText(/\d+ tasks/);
     expect(errors).toEqual([]);
   });
 }

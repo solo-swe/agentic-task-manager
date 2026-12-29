@@ -1,6 +1,3 @@
-//! A project's working copies (git worktrees, for the JSON-in-git store): the
-//! dashboard shows them on one board, each task from the working copy where it got furthest.
-
 use std::collections::HashMap;
 
 use atm_common::{Progress, Task, TaskId};
@@ -8,7 +5,7 @@ pub use atm_db::working::WorkingCopy;
 use serde::{Serialize, Serializer};
 
 use crate::project::Project;
-use crate::query::{DerivedFacts, Filters, TaskView, task_views};
+use crate::query::{DerivedFacts, Filters, TaskView};
 
 /// A working copy as the board lists it, served as `{path, branch, main}`, and, for each one but the main one, its
 /// tasks and those the board shows from it (`tasks`, `shown`).
@@ -42,36 +39,126 @@ pub struct CopyTask {
     pub derived: Option<DerivedFacts>,
 }
 
-#[allow(clippy::ref_option)] // reason: serde's serialize_with passes a reference to the field
+#[allow(
+    clippy::ref_option,
+    reason = "serde's serialize_with passes a reference to the field"
+)]
 fn facts_or_nothing<S: Serializer>(
     facts: &Option<DerivedFacts>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     match facts {
         Some(facts) => facts.serialize(serializer),
-        None => serde_json::Map::new().serialize(serializer),
+        None => NoFacts {}.serialize(serializer),
     }
 }
 
-/// The project's working copies, main first; none for a store without them.
+#[derive(Serialize)]
+struct NoFacts {}
+
+const _: () = {
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "WorktreeCopy")]
+    struct ServedWorktreeCopy {
+        #[serde(flatten)]
+        copy: WorkingCopy,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = Vec<CopyTask>)]
+        tasks: Option<Vec<CopyTask>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(type = Vec<TaskId>)]
+        shown: Option<Vec<TaskId>>,
+    }
+    impl specta::Type for WorktreeCopy {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedWorktreeCopy as specta::Type>::definition(types)
+        }
+    }
+    #[derive(Serialize, specta::Type)]
+    #[serde(untagged, rename = "CopyFacts")]
+    #[expect(dead_code, reason = "only its type is read, for TypeScript")]
+    enum CopyFacts {
+        Facts(Box<DerivedFacts>),
+        Nothing {},
+    }
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "CopyTask")]
+    struct ServedCopyTask {
+        task: Task,
+        derived: CopyFacts,
+    }
+    impl specta::Type for CopyTask {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedCopyTask as specta::Type>::definition(types)
+        }
+    }
+};
+
+/// The project's working copies, main first, as its local record lists them; none where there are none.
 #[must_use]
 pub fn working_copies(project: &Project) -> Vec<WorkingCopy> {
-    project.store().working_copies()
+    project.local_record().working_copies()
 }
 
-/// The tasks of the working copy at `folder` as views, each worked out on that copy's own data: what `atm loop next`
-/// would say there. By task ID; none when the copy can't be read.
 fn copy_views(project: &Project, folder: &str) -> HashMap<TaskId, TaskView> {
-    let copy = project
-        .store()
-        .copy_store(folder)
-        .map(|store| project.on_store(store));
-    let views = copy.and_then(|copy| task_views(&copy, &Filters::default()));
+    let copy = project.on_working_copy(folder);
+    let views = copy.and_then(|copy| crate::query::page_of(&copy, &Filters::default(), &[]));
     views
         .into_iter()
-        .flatten()
+        .flat_map(|page| page.tasks)
         .filter_map(|v| Some((v.id()?.clone(), v)))
         .collect()
+}
+
+/// A task the board shows from a linked working copy (ATM-724: its copy there got further than every other), as
+/// worked out there, and the copy it comes from: its branch, else its folder.
+#[derive(Debug, Clone)]
+pub struct ShownCopy {
+    pub view: TaskView,
+    pub from: String,
+}
+
+impl ShownCopy {
+    /// Its view, saying where it is from (ATM-1242: `derived.from_worktree`).
+    #[must_use]
+    pub fn shown(&self) -> TaskView {
+        let mut view = self.view.clone();
+        view.derived.from_worktree = Some(self.from.clone());
+        view
+    }
+}
+
+/// The tasks the board shows from linked working copies ([`worktree_copies`]' `shown`), each as worked out in its copy;
+/// none without linked copies, and none from a copy that can't be read as a project.
+#[must_use]
+pub fn shown_copies(project: &Project) -> Vec<ShownCopy> {
+    let mut shown = Vec::new();
+    if !working_copies(project).iter().any(|c| !c.main) {
+        return shown;
+    }
+    for tree in worktree_copies(project) {
+        let Some(board) = tree.board else { continue };
+        let from = tree
+            .copy
+            .branch
+            .as_ref()
+            .map_or_else(|| tree.copy.path.clone(), ToString::to_string);
+        for copy in board.tasks {
+            let (Some(id), Some(derived)) = (copy.task.id(), copy.derived) else {
+                continue;
+            };
+            if board.shown.contains(id) {
+                shown.push(ShownCopy {
+                    view: TaskView {
+                        task: copy.task,
+                        derived,
+                    },
+                    from: from.clone(),
+                });
+            }
+        }
+    }
+    shown
 }
 
 /// The project's working copies, main first, and for each other one the tasks whose copy there differs from the main
@@ -84,15 +171,14 @@ fn copy_views(project: &Project, folder: &str) -> HashMap<TaskId, TaskView> {
 /// linked copies have, from the first of them.
 #[must_use]
 pub fn worktree_copies(project: &Project) -> Vec<WorktreeCopy> {
-    let store = project.store();
-    let vocab = store.vocabulary().ok();
-    let rank = |task: &Task| Progress::of(vocab.and_then(|v| task.kind(v)));
+    let data = project.data();
+    let vocab = data.vocabulary().ok();
+    let rank = |task: &Task| Progress::of(vocab.as_ref().and_then(|v| task.kind(v)));
     let mut listed = copies(project);
-    // The best copy of each task so far: its progress and the working copy it is from (none: main)
     let mut best: HashMap<TaskId, (Progress, Option<usize>)> = HashMap::new();
     for (at, tree) in listed.iter().enumerate() {
         let Some(board) = &tree.board else {
-            for t in store.copy_tasks(&tree.copy.path) {
+            for t in data.copy_tasks(&tree.copy.path) {
                 if let Some(id) = t.id() {
                     best.insert(id.clone(), (rank(&t), None));
                 }
@@ -125,20 +211,19 @@ pub fn worktree_copies(project: &Project) -> Vec<WorktreeCopy> {
     listed
 }
 
-/// The working copies with the tasks that differ in each other one, as views (`shown` still empty).
 fn copies(project: &Project) -> Vec<WorktreeCopy> {
-    let store = project.store();
-    // A decision still to be applied where its task waits: that copy's task is stale until it is
-    let stale: Vec<(Option<atm_common::WorktreePath>, TaskId)> = store
-        .read_coordination()
+    let data = project.data();
+    let local = project.local_record();
+    let stale: Vec<(Option<atm_common::WorktreePath>, TaskId)> = local
+        .read()
         .resolutions()
         .into_iter()
         .map(|(id, r)| (r.worktree().cloned(), id))
         .collect();
     let mut listed = Vec::new();
     let mut main: HashMap<TaskId, Task> = HashMap::new();
-    for copy in store.working_copies() {
-        let tasks = store.copy_tasks(&copy.path);
+    for copy in local.working_copies() {
+        let tasks = data.copy_tasks(&copy.path);
         if copy.main {
             for t in tasks {
                 if let Some(id) = t.id() {

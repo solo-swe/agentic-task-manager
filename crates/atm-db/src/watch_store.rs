@@ -1,15 +1,3 @@
-//! Where an agent's review watches keep what they know between watches (ATM-624, ATM-642, ATM-708): the user's own,
-//! never in a project. Per project and agent ([`WatchKey`]): the watch's cursor and the inbox's, each running watch's
-//! lease, and when atm last reminded the agent that none ran; per project, the files each commit changed, as git said
-//! once (ATM-708). What they are is atm-common's [`WatchCursor`] and [`WatchReminder`]; how a watch reads and moves
-//! them, atm-lib's.
-//!
-//! What a watch keeps is a help, never in its way: a store that can't keep something only means the next watch starts
-//! from now, or atm reminds the agent once more.
-//!
-//! Its backends: files in the state folder ([`FileWatchStore`]) and memory ([`MemoryWatchStore`], for tests and a
-//! runtime that keeps nothing).
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -30,7 +18,6 @@ pub struct WatchKey {
 }
 
 impl WatchKey {
-    /// The key as one text, what a backend files what it keeps under.
     fn text(&self) -> String {
         format!(
             "{}\u{0}{}",
@@ -40,7 +27,6 @@ impl WatchKey {
     }
 }
 
-/// A project's folder as text: none for a project in memory.
 fn project_text(project: Option<&Path>) -> String {
     project.map(|p| p.display().to_string()).unwrap_or_default()
 }
@@ -84,7 +70,6 @@ pub trait WatchStore: Send + Sync {
     fn keep_commit_files(&self, project: Option<&Path>, files: &CommitFiles);
 }
 
-/// Whether a lease reading `text` (its end, in seconds since 1970) still holds at `now`.
 pub(crate) fn holds(text: Option<&str>, now: Instant) -> bool {
     text.and_then(|t| t.trim().parse::<i64>().ok())
         .is_some_and(|until| Instant::from_unix_seconds(until) > now)

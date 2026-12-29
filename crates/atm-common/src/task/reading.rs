@@ -1,29 +1,23 @@
-//! What atm reads of a task, field by field: each as its own type, absent when the task doesn't have it or holds
-//! something else there (`atm doctor` says so). The rules read a task through these.
-
 use super::mentions::mentioned_paths;
 use super::{
     BlockedOn, CodeReviewLink, Collaborator, HistoryEntry, Note, Question, ReviewMode, ReviewState,
     SprintReviewState, Task, TaskResolution,
 };
 use crate::ids::{
-    CommitSha, ComponentId, ItemId, Label, PriorityId, ProjectPath, ReleaseId, TaskAlias, TaskKey,
-    TaskReference, TypeId,
+    CommitSha, ComponentId, Label, PriorityId, ProjectPath, ProjectReference, ReleaseId, Source,
+    TaskAlias, TaskKey, TaskReference, TypeId,
 };
 use crate::vocabulary::{Kind, Vocabulary};
 use crate::{Actor, Instant, Person, PullRequestRef};
 
-/// A list field's entries, none when the task has none.
 fn entries<T>(list: Option<&Vec<T>>) -> std::slice::Iter<'_, T> {
     list.map_or([].iter(), |list| list.iter())
 }
 
-/// A list field's texts.
 fn texts(list: Option<&Vec<String>>) -> impl Iterator<Item = &str> {
     entries(list).map(String::as_str)
 }
 
-/// Who did something, as written on the task: none for an empty name (no one).
 fn someone(actor: Option<&Actor>) -> Option<&Actor> {
     actor.filter(|actor| *actor != "")
 }
@@ -57,7 +51,7 @@ impl Task {
     /// Whether it still names a phase: a file from before sprints, which `atm db migrate` turns into them.
     #[must_use]
     pub fn has_phase(&self) -> bool {
-        self.phase.is_some() || self.layout.had("phase")
+        self.phase.is_some()
     }
 
     /// Its type, one of the project's own (`meta.types`).
@@ -140,10 +134,19 @@ impl Task {
         self.resolution
     }
 
-    /// The commit recorded for its work.
+    /// The commit last recorded for its work: what shows.
     #[must_use]
     pub fn commit(&self) -> Option<&CommitSha> {
         self.commit.as_ref()
+    }
+
+    /// Every commit recorded for its work, in the order they were, once each; a task from before the list, its one
+    /// commit.
+    pub fn commits(&self) -> impl Iterator<Item = &CommitSha> {
+        match &self.commits {
+            Some(commits) if !commits.is_empty() => commits.iter(),
+            _ => self.commit.as_slice().iter(),
+        }
     }
 
     /// Who started this round of its work, as written on it (gone once it goes back to to do).
@@ -156,6 +159,12 @@ impl Task {
     #[must_use]
     pub fn created_by(&self) -> Option<&Actor> {
         self.created_by.as_ref()
+    }
+
+    /// Who changed it last, when someone was named.
+    #[must_use]
+    pub fn updated_by(&self) -> Option<&Actor> {
+        self.updated_by.as_ref()
     }
 
     /// Who completed it.
@@ -179,8 +188,37 @@ impl Task {
 
     /// Who works or worked on it: who started it, or the `agent` of a file written before v4.
     #[must_use]
-    pub fn worker(&self) -> Option<&Actor> {
+    pub fn worked_by(&self) -> Option<&Actor> {
         someone(self.started_by.as_ref()).or(self.agent.as_ref())
+    }
+
+    /// The person answerable for it (ADR-017 §4).
+    #[must_use]
+    pub fn owner(&self) -> Option<&super::Assignment> {
+        self.owner.as_ref()
+    }
+
+    /// Who works on it now, and since when (ADR-017 §4).
+    #[must_use]
+    pub fn worker(&self) -> Option<&super::Assignment> {
+        self.worker.as_ref()
+    }
+
+    /// When its worker was last seen, where its store keeps it.
+    #[must_use]
+    pub fn heartbeat(&self) -> Option<&super::Heartbeat> {
+        self.heartbeat.as_ref()
+    }
+
+    /// Whether someone other than `me` works on it and was seen at `now` (ADR-017 §4: the loop skips it). A worker
+    /// without a heartbeat doesn't count here: where the store keeps none (`json-git`'s are on the machine), its local
+    /// claims say who works.
+    #[must_use]
+    pub fn worked_on_by_another(&self, me: Option<&Actor>, now: Instant) -> bool {
+        let Some(worker) = self.worker.as_ref() else {
+            return false;
+        };
+        me != Some(worker.who()) && self.heartbeat.is_some_and(|beat| beat.alive_at(now))
     }
 
     /// The code reviews of it, oldest first.
@@ -242,9 +280,15 @@ impl Task {
         entries(self.related.as_ref())
     }
 
-    /// The inbox items it was made from (`IN-<n>`).
-    pub fn sources(&self) -> std::slice::Iter<'_, ItemId> {
+    /// What it was made from: inbox items (`IN-<n>`) and tasks.
+    pub fn sources(&self) -> std::slice::Iter<'_, Source> {
         entries(self.sources.as_ref())
+    }
+
+    /// The project that left it here, when another project's agent did (ATM-772).
+    #[must_use]
+    pub fn from_project(&self) -> Option<&ProjectReference> {
+        self.from_project.as_ref()
     }
 
     /// The questions a blocked task asks.

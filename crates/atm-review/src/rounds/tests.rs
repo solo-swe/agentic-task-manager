@@ -1,12 +1,96 @@
-//! The rounds' unit tests: reading hunks and following anchors, on values, and the rules on a fake repository
-//! (`repository`). Rounds made from repositories, through git, are `integration_tests`.
+use atm_common::review::Patch;
+use atm_common::{Actor, Instant, ObjectId, ProjectPath};
+use atm_vcs::{LineNumber, LineOrigin};
 
 use super::{Hunk, Placement, follow, hunks};
+use crate::code_review::test_support::{identity, waiting_data};
+use crate::code_review::{
+    Anchor, ChainPlace, CodeReview, CodeVersion, CommitCodeVersion, CommitId, DiffCodeVersion,
+    Increment, Markdown, Round, RoundContent, RoundNumber, Snippet,
+};
 
 mod repository;
 mod scenarios;
 
-/// A hunk that replaces `old_len` lines with `new_len` (or inserts, with no old lines).
+pub(super) fn object(name: &str) -> ObjectId {
+    ObjectId::parse(atm_vcs::fake::id(name).as_ref()).unwrap()
+}
+
+pub(super) fn at_commit(name: &str) -> Box<dyn CodeVersion> {
+    at_object(&object(name))
+}
+
+pub(super) fn at_object(commit: &ObjectId) -> Box<dyn CodeVersion> {
+    Box::new(CommitCodeVersion {
+        commit: CommitId::new(commit.clone()),
+    })
+}
+
+pub(super) fn stored(base: Option<&ObjectId>, patch: &Patch) -> Box<dyn CodeVersion> {
+    Box::new(DiffCodeVersion {
+        base: base.cloned().map(CommitId::new),
+        patch: Patch(crate::folder::convert::without_binaries(&patch.0)),
+    })
+}
+
+pub(super) fn patch_of(round: &Increment) -> String {
+    round
+        .version
+        .as_any()
+        .downcast_ref::<DiffCodeVersion>()
+        .map(|v| v.patch.0.clone())
+        .unwrap_or_default()
+}
+
+pub(super) fn read_back(round: &Increment) -> Box<dyn CodeVersion> {
+    match round.version.as_any().downcast_ref::<DiffCodeVersion>() {
+        Some(diff) => stored(diff.base.as_ref().map(CommitId::object), &diff.patch),
+        None => round.version.clone(),
+    }
+}
+
+pub(super) fn code_review(
+    baseline: Box<dyn CodeVersion>,
+    versions: Vec<Box<dyn CodeVersion>>,
+) -> CodeReview {
+    let mut review =
+        CodeReview::starting_at(identity("CR-1"), waiting_data(), Vec::new(), baseline);
+    for version in versions {
+        let number = review.next_round();
+        review
+            .restore_round(Round {
+                content: RoundContent {
+                    number,
+                    version,
+                    note: Markdown::new(""),
+                    by: Actor::from("claude:A"),
+                },
+                at: Instant::EPOCH,
+            })
+            .unwrap();
+    }
+    review
+}
+
+pub(super) fn commit_review(baseline: &str, rounds: &[&str]) -> CodeReview {
+    code_review(
+        at_commit(baseline),
+        rounds.iter().map(|name| at_commit(name)).collect(),
+    )
+}
+
+pub(super) fn chain_place(made_in: u32, path: &str, line: u32, quote: &str) -> ChainPlace {
+    ChainPlace {
+        anchor: Anchor::Line(LineOrigin {
+            commit: object("origin"),
+            path: ProjectPath::parse(path).unwrap(),
+            line: LineNumber(line),
+        }),
+        made_in: RoundNumber::new(made_in).unwrap(),
+        snippet: Some(Snippet::new(quote)),
+    }
+}
+
 fn hunk(old_start: u32, old_len: u32, new_start: u32, new_len: u32) -> Hunk {
     let count = |n: u32| usize::try_from(n).unwrap();
     Hunk {
@@ -47,7 +131,6 @@ fn hunks_are_read_from_a_patch_with_their_lines_marks() {
 
 #[test]
 fn lines_no_change_touches_move_with_the_lines_added_above_them() {
-    // Two lines added at the top, one taken out after the anchor
     let changed = [hunk(1, 0, 1, 2), hunk(30, 1, 32, 0)];
     assert_eq!(
         follow((10, 12), Some("x"), &changed, Some(""), 1),
@@ -57,7 +140,6 @@ fn lines_no_change_touches_move_with_the_lines_added_above_them() {
         follow((10, 12), None, &[], Some(""), 1),
         Placement::At((10, 12))
     );
-    // Lines inserted right after the anchor's last line leave it where it is
     assert_eq!(
         follow((10, 12), None, &[hunk(12, 0, 13, 3)], Some(""), 1),
         Placement::At((10, 12))
@@ -78,7 +160,6 @@ fn a_files_status_is_added_deleted_renamed_from_or_else_modified() {
         changed('D', None),
         changed('R', Some("old.rs")),
         changed('M', None),
-        // A rename without its old path, a type change, a copy: modified
         changed('R', None),
         changed('T', None),
         changed('C', Some("src.rs")),
@@ -105,7 +186,6 @@ fn a_files_status_is_added_deleted_renamed_from_or_else_modified() {
 #[test]
 fn a_hunk_header_without_lengths_is_one_line_and_what_isnt_a_hunks_line_is_left_out() {
     assert_eq!(hunks(""), Vec::<Hunk>::new());
-    // A new file without a last line end, then a file deleted: the file headers and git's note aren't lines
     let patch = "diff --git a/a b/a\nnew file mode 100644\n--- /dev/null\n+++ b/a\n@@ -0,0 +1,2 @@\n+x\n+y\n\
                      \\ No newline at end of file\ndiff --git a/b b/b\ndeleted file mode 100644\n--- a/b\n+++ /dev/null\n\
                      @@ -1 +0,0 @@\n-z\n";
@@ -114,19 +194,15 @@ fn a_hunk_header_without_lengths_is_one_line_and_what_isnt_a_hunks_line_is_left_
         .map(|h| (h.old_start, h.old_len, h.new_start, h.new_len, h.ops))
         .collect();
     assert_eq!(read, [(0, 0, 1, 2, "++".into()), (1, 1, 0, 0, "-".into())]);
-    // A header that can't be read is no hunk
     for patch in [
         "@@ -x +1 @@\n+a\n",
         "@@ -1 1 @@\n+a\n",
-        // A binary file's diff has no hunks
         "diff --git a/i.png b/i.png\nBinary files a/i.png and b/i.png differ\n",
     ] {
         assert_eq!(hunks(patch), Vec::<Hunk>::new(), "{patch}");
     }
 }
 
-/// A line inside a hunk is followed through its context lines, those removed and those added before it; one past the
-/// lines a hunk holds (a header longer than its lines) counts as removed, the new text going on after them
 #[test]
 fn a_line_inside_a_hunk_is_followed_through_its_lines() {
     use super::{LineMapping, map_line};
@@ -156,7 +232,6 @@ fn a_line_inside_a_hunk_is_followed_through_its_lines() {
     assert_eq!(map_line(&[short], 12), LineMapping::Removed(11));
 }
 
-/// ATM-725: a comment is in a view when it was made on a round the view's increment holds
 #[test]
 fn a_comment_is_in_the_view_of_the_rounds_it_spans() {
     use super::{RoundStart, in_view};
@@ -177,7 +252,6 @@ fn lines_removed_above_move_the_anchor_up_and_a_change_below_leaves_it() {
         follow((10, 12), None, &[hunk(20, 2, 20, 5)], Some(""), 1),
         Placement::At((10, 12))
     );
-    // Lines inserted after line 10 move line 11, not line 10
     assert_eq!(
         follow((10, 10), None, &[hunk(10, 0, 11, 2)], Some(""), 1),
         Placement::At((10, 10))
@@ -188,7 +262,6 @@ fn lines_removed_above_move_the_anchor_up_and_a_change_below_leaves_it() {
     );
 }
 
-/// ATM-670 (audit R4): a reversed range (a hand-edited comments.md, or one from before the rule) panicked the page
 #[test]
 fn a_reversed_range_is_followed_as_its_ends_in_order_never_a_panic() {
     assert_eq!(
@@ -203,7 +276,6 @@ fn a_reversed_range_is_followed_as_its_ends_in_order_never_a_panic() {
 
 #[test]
 fn an_anchor_whose_lines_were_removed_drifts_unless_its_quote_is_found_again() {
-    // Lines 3 and 4 removed
     let removed = [hunk(3, 2, 2, 0)];
     assert_eq!(
         follow((3, 4), None, &removed, Some("a\nb\n"), 1),
@@ -213,7 +285,6 @@ fn an_anchor_whose_lines_were_removed_drifts_unless_its_quote_is_found_again() {
             lines: (3, 4)
         }
     );
-    // Moved further down the file: found where it went
     let moved = "a\nb\nc\nd\ne\nf\nfn moved() {}\n";
     assert_eq!(
         follow(
@@ -229,13 +300,11 @@ fn an_anchor_whose_lines_were_removed_drifts_unless_its_quote_is_found_again() {
 
 #[test]
 fn a_quote_is_found_nearest_its_last_place_with_its_indentation_ignored() {
-    // On lines 2 and 9: the one nearer line 8
     let twice = "x\ntarget\nx\nx\nx\nx\nx\nx\ntarget\n";
     assert_eq!(
         follow((8, 8), Some("target"), &[hunk(8, 1, 8, 1)], Some(twice), 1),
         Placement::At((9, 9))
     );
-    // Lines indented again: the same lines
     let reindented = "fn a() {\n        let x = 1;\n        let y = 2;\n}\n";
     assert_eq!(
         follow(
@@ -247,7 +316,6 @@ fn a_quote_is_found_nearest_its_last_place_with_its_indentation_ignored() {
         ),
         Placement::At((2, 3))
     );
-    // Several lines are found only together, never by a part of one; a blank quote finds nothing
     let drifted = Placement::Drifted {
         last: (2, 2),
         made_on: 1,
@@ -270,55 +338,41 @@ fn a_quote_is_found_nearest_its_last_place_with_its_indentation_ignored() {
 
 #[test]
 fn a_chain_about_the_review_or_a_whole_file_or_on_the_round_shown_isnt_moved() {
-    use super::{compare, place};
-    use crate::memory::MemoryStore;
-    use crate::model::{Actor, Anchor, Patch, ReviewRef, RoundKind, Status};
-    use crate::store::{NewReview, NewRound, ReviewStore};
+    use super::{RoundTrees, compare, place};
+    use crate::code_review::FileVersion;
 
-    let mut store = MemoryStore::new();
-    let by = Actor::from("claude:A");
-    store
-        .create_review(NewReview {
-            title: "T".into(),
-            summary: String::new(),
-            tasks: Vec::new(),
-            author: Some(by.clone()),
-            reviewers: Vec::new(),
-            baseline: None,
-            status: Status::Waiting,
-            first: NewRound {
-                kind: RoundKind::Files,
-                submodule: None,
-                files: Vec::new(),
-                patch: Patch::default(),
-                by,
-                note: None,
-            },
-        })
-        .unwrap();
-    let review = store.get_review(&ReviewRef::numbered(1)).unwrap();
-    // None of these asks the repository: a mock with nothing expected fails any call
+    let review = code_review(
+        stored(None, &Patch::default()),
+        vec![stored(None, &Patch::default())],
+    );
+    let trees = RoundTrees::new(&review);
     let vcs = atm_vcs::Vcs::new(std::sync::Arc::new(atm_vcs::MockVersionControl::new()));
-    let on = |path: Option<&str>, lines| Anchor {
-        round: Some(1),
-        path: path.map(String::from),
-        lines,
-        ..Anchor::default()
+    let about = |anchor| ChainPlace {
+        anchor,
+        made_in: RoundNumber::FIRST,
+        snippet: None,
     };
-    for (anchor, to, placed) in [
-        (on(None, None), 3, Placement::Whole),
-        (on(Some("a.rs"), None), 3, Placement::Whole),
-        (on(Some("a.rs"), Some((4, 6))), 1, Placement::At((4, 6))),
+    let whole_file = Anchor::File(FileVersion {
+        commit: CommitId::new(object("a")),
+        path: ProjectPath::parse("a.rs").unwrap(),
+    });
+    let on_lines = ChainPlace {
+        snippet: Some(Snippet::new("4\n5\n6")),
+        ..chain_place(1, "a.rs", 4, "")
+    };
+    for (at, to, placed) in [
+        (about(Anchor::Review), 3, Placement::Whole),
+        (about(whole_file), 3, Placement::Whole),
+        (on_lines.clone(), 1, Placement::At((4, 6))),
     ] {
-        assert_eq!(place(&vcs, &store, &review, &anchor, to).unwrap(), placed);
+        assert_eq!(place(&vcs, &trees, &at, 1, to).unwrap(), placed);
     }
-    // A round the review hasn't
     assert!(matches!(
-        place(&vcs, &store, &review, &on(Some("a.rs"), Some((1, 1))), 2),
+        place(&vcs, &trees, &on_lines, 1, 2),
         Err(atm_common::Error::NotFound(_))
     ));
     assert!(matches!(
-        compare(&vcs, &store, &review, 1, 2),
+        compare(&vcs, &trees, 1, 2),
         Err(atm_common::Error::NotFound(_))
     ));
 }
@@ -345,19 +399,15 @@ fn lines_inserted_inside_the_anchor_change_it() {
 #[test]
 fn a_changed_part_finds_its_quote_again_or_drifts() {
     let new_text = "fn a() {}\n\nfn shell() {\n    let shell = shell_pid();\n}\n";
-    // The line was rewritten, the function's first line kept: found by the quote
     let rewritten = [hunk(3, 2, 3, 3)];
     assert_eq!(
         follow((3, 3), Some("fn shell() {"), &rewritten, Some(new_text), 1),
         Placement::At((3, 3))
     );
-    // A selection from the rendered view: a line holding it
     assert_eq!(
         follow((4, 4), Some("shell_pid"), &rewritten, Some(new_text), 1),
         Placement::At((4, 4))
     );
-    // Its quote is gone: drifted, at its last place, with where it was made
-    // (shown where the replacement starts)
     assert_eq!(
         follow(
             (4, 4),
@@ -372,7 +422,6 @@ fn a_changed_part_finds_its_quote_again_or_drifts() {
             lines: (4, 4)
         }
     );
-    // The file is gone
     assert_eq!(
         follow((4, 4), Some("x"), &[], None, 2),
         Placement::Drifted {

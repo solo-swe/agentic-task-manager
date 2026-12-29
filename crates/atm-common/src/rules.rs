@@ -1,10 +1,4 @@
-//! The rules of task data that reads need: finding a sprint or a release, a
-//! task's effective release and review mode, the dependencies it still waits for, and the loop's ordering keys. Every
-//! rule acts on a status's kind, never its name.
-
 use std::cmp::Ordering;
-
-use serde_json::Value;
 
 use crate::error::{Error, Result};
 use crate::ids::{
@@ -13,16 +7,6 @@ use crate::ids::{
 use crate::quote::quoted;
 use crate::vocabulary::{Kind, Vocabulary};
 use crate::{Component, Release, ReviewMode, Sprint, SprintState, Task};
-
-/// Whether `id` is in a list-or-text field: an element of a list, part of a text.
-#[must_use]
-pub fn contains(field: Option<&Value>, id: &str) -> bool {
-    match field {
-        Some(Value::Array(items)) => items.iter().any(|r| r == id),
-        Some(Value::String(text)) => text.contains(id),
-        _ => false,
-    }
-}
 
 impl Vocabulary {
     /// The sprint with this name (compared case-insensitively), if there is one.
@@ -170,9 +154,7 @@ pub fn unfinished_dependencies(
 ) -> Result<Vec<(TaskReference, Option<DependencyStatus>)>> {
     let status_of = |t: &Task| t.status().cloned().map(DependencyStatus::Status);
     let missing = || Some(DependencyStatus::Missing);
-    // The last task with the ID, as a dict of the statuses by ID has it
     let live = |id: &TaskId| tasks.iter().rev().find(|t| t.id() == Some(id)).copied();
-    // A duplicate is done here, in the archive (done or skipped, it was finished as itself), or in another project
     let duplicate_done = |duplicate: &TaskReference| match duplicate {
         TaskReference::Task(id) => match live(id) {
             Some(t) => t.kind(vocab) == Some(Kind::Done),
@@ -193,7 +175,6 @@ pub fn unfinished_dependencies(
                     }
                 }
                 None => match archived(id)? {
-                    // Archived, it is finished: done (whatever status an older vocabulary gave it), or skipped
                     Some(t) => {
                         let kind = match t.kind(vocab) {
                             Some(Kind::Skipped) => Some(Kind::Skipped),
@@ -266,7 +247,6 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
                 let (nx, ny) = (x.1.trim_start_matches('0'), y.1.trim_start_matches('0'));
                 nx.len().cmp(&ny.len()).then_with(|| nx.cmp(ny))
             }
-            // A number before a word (atm's IDs never compare the two)
             (true, false) => Ordering::Less,
             (false, true) => Ordering::Greater,
             (false, false) => x.1.to_lowercase().cmp(&y.1.to_lowercase()),
@@ -281,7 +261,7 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     fn task(value: Value) -> Task {
         serde_json::from_value(value).expect("a task")
@@ -289,10 +269,10 @@ mod tests {
 
     fn vocab(meta: Value) -> Vocabulary {
         assert!(meta.is_object(), "not settings: {meta}");
-        Vocabulary::of_info(&serde_json::from_value(meta).unwrap()).unwrap()
+        let document = serde_json::Map::from_iter([("meta".to_owned(), meta)]);
+        Vocabulary::of_record(&serde_json::from_value(Value::Object(document)).unwrap()).unwrap()
     }
 
-    /// A dependency not met as its texts: the task it names, and its status or `missing`.
     fn texts(
         found: Vec<(TaskReference, Option<DependencyStatus>)>,
     ) -> Vec<(String, Option<String>)> {
@@ -305,7 +285,6 @@ mod tests {
     #[test]
     fn the_active_sprint_is_the_one_active_and_none_without() {
         let id = |v: &Vocabulary| v.active_sprint().map(|s| json!(s.id()));
-        // The vocabulary refuses two active sprints, so there is at most one to find
         let one = vocab(json!({"sprints": [
             {"id": "A", "state": "closed"},
             {"id": "B", "state": "active"},
@@ -387,7 +366,6 @@ mod tests {
         assert_eq!(v.effective_review(&task(json!({"review": "x"}))), "batch");
     }
 
-    /// ATM-1097: with nothing set anywhere an agent's work is reviewed async; a `none` at any level is kept
     #[test]
     fn with_no_mode_set_the_review_is_async_and_a_none_anywhere_is_kept() {
         let unset = vocab(json!({"components": [{"id": "a"}]}));
@@ -409,8 +387,6 @@ mod tests {
         assert_eq!(project.effective_review(&task(json!({}))), "none");
     }
 
-    /// ADR-007 §7: another project's task, looked up there: met as it says, waited for with its status there, missing
-    /// when it can't be found; a duplicate of it met when it is
     #[test]
     fn another_projects_dependency_is_met_as_its_project_says() {
         const DONE: &str = "b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
@@ -443,7 +419,6 @@ mod tests {
                 (GONE.to_string(), Some("missing".to_string()))
             ]
         );
-        // Skipped here as a duplicate of the other project's task: met only when that is
         assert_eq!(waits(json!(["S-1"]), &[&skipped(DONE)]), []);
         assert_eq!(
             waits(json!(["S-1"]), &[&skipped(WORKING)]),
@@ -461,7 +436,6 @@ mod tests {
         let (done, todo, odd, me) = (
             task(json!({"id": "T-1", "status": "done"})),
             task(json!({"id": "T-2", "status": "todo"})),
-            // A status that isn't text (a bad merge): waited for, with none
             task(json!({"id": "T-5", "status": 5})),
             task(json!({"id": "T-4", "dependencies": ["T-1", "T-2", "T-3", "T-9", "T-5"]})),
         );
@@ -480,8 +454,6 @@ mod tests {
         );
     }
 
-    /// ATM-667 (Hakan): a skipped dependency is met only as a duplicate of a task that is done; the same in the
-    /// archive, where it was met whatever it was
     #[test]
     fn a_skipped_dependency_is_met_only_as_a_done_tasks_duplicate() {
         let v = vocab(json!({}));
@@ -499,7 +471,6 @@ mod tests {
             task(json!({"id": "A-2", "status": "skipped"})),
             task(json!({"id": "A-3", "status": "skipped", "duplicate_of": "T-1"})),
             task(json!({"id": "A-4", "status": "skipped"})),
-            // An older vocabulary's status: archived, it was finished
             task(json!({"id": "A-5", "status": "closed"})),
         ];
         let archived = |id: &TaskId| Ok(archive.iter().find(|t| t.id() == Some(id)).cloned());
@@ -511,11 +482,9 @@ mod tests {
                 .unwrap()
                 .is_empty()
         };
-        // Met: done; skipped as a done task's duplicate, here or archived; archived done, or of an older status
         for met in ["T-1", "S-1", "S-4", "A-1", "A-3", "A-5"] {
             assert!(!waits(met), "{met} is met");
         }
-        // Not: to do; skipped as a duplicate of one not done, or of one skipped itself; skipped with no duplicate
         for open in ["T-2", "S-2", "S-3", "S-5", "A-2", "A-4"] {
             assert!(waits(open), "{open} isn't met");
         }
@@ -536,12 +505,10 @@ mod tests {
         ids.sort_by(|a, b| natural_cmp(a, b));
         assert_eq!(ids, ["T-1", "T-2", "t-3", "T-10"]);
         assert_eq!(natural_cmp("T-01", "T-1"), Ordering::Equal);
-        // A number before a word
         assert_eq!(natural_cmp("1a", "a1"), Ordering::Less);
         assert_eq!(natural_cmp("a1", "1a"), Ordering::Greater);
     }
 
-    /// A dependency's status is written as its text: the status, or `missing`
     #[test]
     fn a_dependencys_status_is_written_as_its_text() {
         let status = DependencyStatus::Status(StatusId::parse("todo").unwrap());
@@ -550,13 +517,5 @@ mod tests {
             serde_json::to_value(DependencyStatus::Missing).unwrap(),
             json!("missing")
         );
-    }
-
-    #[test]
-    fn contains_reads_a_list_or_a_text() {
-        assert!(contains(Some(&json!(["a", "b"])), "b"));
-        assert!(contains(Some(&json!("xab")), "ab"));
-        assert!(!contains(Some(&json!(3)), "3"));
-        assert!(!contains(None, "a"));
     }
 }

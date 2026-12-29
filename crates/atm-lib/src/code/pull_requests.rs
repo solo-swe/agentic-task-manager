@@ -1,16 +1,11 @@
-//! A task's pull request (`atm vcs pr`), its merge (`atm vcs pushed`), and the releases a merge completes (DM-4.3,
-//! SR-3.7): tasks are In PR, then Merged, and a planned release is released once all its tasks are merged.
-
 use atm_common::quote::quoted;
 use atm_common::repository::web_address;
 use atm_common::{
     Error, Instant, Kind, ProjectRecord, PullRequestRef, ReleaseId, ReleaseState, Result, Task,
     TaskId, Vocabulary,
 };
-use atm_db::working::ChangeData;
 use serde::{Serialize, Serializer};
 
-use crate::lookup::task_at;
 use crate::project::Project;
 
 /// `atm vcs pr`: the PR that contains the tasks (DM-4.3: they are then In PR), a merge recorded before forgotten.
@@ -38,20 +33,24 @@ pub fn record_pr(
     }
     let actor = project.actor().cloned();
     let stamp = project.now();
-    project.change(|work: &mut ChangeData| {
-        let found = ids
-            .iter()
-            .map(|id| task_at(work, id))
-            .collect::<Result<Vec<usize>>>()?;
-        let mut recorded = Vec::new();
-        for at in found {
-            let task = &mut work.tasks()[at];
-            task.record_pull_request(number, url);
-            task.touch(actor.as_ref(), stamp);
-            recorded.extend(task.id().cloned());
-        }
-        Ok(recorded)
-    })
+    let archived = crate::lookup::archived_among(project, ids)?;
+    project.decide_on(
+        |p| p.settings_with(p.data().tasks_with_ids(ids)?),
+        |held| {
+            let found = ids
+                .iter()
+                .map(|id| crate::lookup::position_in(held, id, &archived))
+                .collect::<Result<Vec<usize>>>()?;
+            let mut recorded = Vec::new();
+            for at in found {
+                let task = &mut held.tasks_mut()[at];
+                task.record_pull_request(number, url);
+                task.touch(actor.as_ref(), stamp);
+                recorded.extend(task.id().cloned());
+            }
+            Ok(recorded)
+        },
+    )
 }
 
 fn pr_number(task: &Task) -> Option<i64> {
@@ -85,9 +84,6 @@ fn pending_map<S: Serializer>(
     serializer.collect_map(pending.iter().map(|p| (&p.release, &p.waiting)))
 }
 
-/// Release the planned releases the merged PR completes (SR-3.7): every task of the release in tasks.json (its own
-/// release, or its sprint's) is merged, in this PR or another (T-486); archived and skipped tasks don't hold it back.
-/// Returns the released IDs and, for the others, the tasks still keeping them planned.
 fn release_with_merge(
     record: &mut ProjectRecord,
     merged: &[usize],
@@ -124,7 +120,6 @@ fn release_with_merge(
             });
             continue;
         }
-        // Released when its last task was merged: this merge, or a later one recorded before it
         let last = mine
             .iter()
             .filter_map(|t| t.merged_at())
@@ -133,7 +128,6 @@ fn release_with_merge(
         release.release_by_pull_request(pr, url, last);
         released.push(id);
     }
-    // Only a project that has releases: its settings aren't made for this
     if !released.is_empty() {
         record.set_releases(&all);
     }
@@ -148,9 +142,8 @@ fn release_with_merge(
 pub fn record_merge(project: &mut Project, pr: i64, at: Option<Instant>) -> Result<MergeRecord> {
     let actor = project.actor().cloned();
     let stamp = project.now();
-    project.change(|work: &mut ChangeData| {
-        let in_pr: Vec<usize> = work
-            .record
+    project.decide_on(Project::settings_with_every_task, |held| {
+        let in_pr: Vec<usize> = held
             .tasks()
             .iter()
             .enumerate()
@@ -165,7 +158,7 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<Instant>) -> Resu
         let when = at.unwrap_or(stamp);
         let (mut changed, mut already) = (Vec::new(), Vec::new());
         for i in &in_pr {
-            let task = &mut work.tasks()[*i];
+            let task = &mut held.tasks_mut()[*i];
             let id = task.id().cloned();
             if task.is_merged() {
                 already.extend(id);
@@ -175,7 +168,7 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<Instant>) -> Resu
                 changed.extend(id);
             }
         }
-        let (released, pending) = release_with_merge(&mut work.record, &in_pr, pr, when)?;
+        let (released, pending) = release_with_merge(held, &in_pr, pr, when)?;
         Ok(MergeRecord {
             pr,
             tasks: changed,

@@ -1,9 +1,4 @@
 <script lang="ts">
-  // A new workspace (ATM-844, docs/workspaces-sidebar-design.md §5.1.1), laid out as a workspace is: unsaved until
-  // Create. The name, in the title's place, is required and unique; its mark is its initial on the first color no
-  // workspace has until others are picked (a click on it); projects atm knows are optional, picked by a click on their
-  // card. Create makes it, adds the projects picked, and makes it this window's; Cancel, or leaving the screen, drops
-  // it.
   import { onMount } from 'svelte';
   import { addKnownProject, createWorkspace, loadMembers, type WorkspaceMember } from '../api/workspace-changes';
   import { navigate } from '../navigation';
@@ -16,19 +11,16 @@
 
   let name = $state('');
   let icon = $state('');
-  /** The color picked; until then the first unused, as the workspaces are read */
   let pickedColor = $state<string | null>(null);
   const color = $derived(pickedColor ?? firstUnusedColor(dashboard.workspaces));
   let picked = $state<string[]>([]);
   let busy = $state(false);
   let refused = $state<string | null>(null);
-  /** Shown once the user has typed: an empty box isn't a mistake yet */
   let touched = $state(false);
 
   const problem = $derived(draftProblem(name, dashboard.workspaces));
   const id = $derived(workspaceId(name.trim()));
 
-  // The projects atm knows, from every workspace's members
   let members = $state.raw(new Map<string, WorkspaceMember[]>());
   onMount(() => {
     void Promise.all(dashboard.workspaces.map(async (w) => [w.id, await loadMembers(w.id)] as const)).then(

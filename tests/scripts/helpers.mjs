@@ -59,6 +59,8 @@ export function runAtm(args, cwd, env = {}) {
     cwd,
     encoding: 'utf8',
     env: { ...baseEnv(), ...env },
+    // A large project's lists in full (convert-repository.mjs: this repository's), past the default 1 MB
+    maxBuffer: 256 * 1024 * 1024,
   });
   if (result.error) throw result.error;
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };

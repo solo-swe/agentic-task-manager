@@ -3,12 +3,12 @@
 // and every test stops what it started.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
-import { after, describe, test } from 'node:test';
+import { describe, test } from 'node:test';
 import {
   ATM,
   PLUGIN_BUILD,
@@ -22,59 +22,19 @@ import {
   shown,
   tempDir,
 } from './helpers.mjs';
+import { alive, atmIn, cleanups, home, ports, record } from './serve-helpers.mjs';
 import { pageCsp } from '../../dashboard/tests/e2e/csp.mjs';
 
 const TASKS = { meta: { id: 'abcd1234', project: 'Serve' }, tasks: [] };
-// A different range per run: ports of the previous run can still be in TIME_WAIT, and the server deliberately doesn't
-// use SO_REUSEADDR (on macOS it would let it share a port another server is listening on).
-// Below 32768, where Linux starts handing out ports to outgoing connections (32768–60999; macOS from 49152): the
-// suite's own connections, from the files running in parallel, could hold a test's port for a moment, so atm served
-// on the next one and the test's request to the port it asked for was refused (T-276; CI run 40470063094).
-const EPHEMERAL_PORTS = 32768;
-let nextPort = 20000 + (process.pid % 240) * 50;
-/** A block of ports for one test, so tests never collide even if a stop fails. */
-const ports = () => {
-  nextPort += 10;
-  assert.ok(nextPort <= EPHEMERAL_PORTS, `test ports reached ${nextPort}: keep them below ${EPHEMERAL_PORTS} (T-276)`);
-  return nextPort - 10;
-};
 
-const record = (home) => {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(home, 'server.json'), 'utf8'));
-  } catch {
-    return null;
-  }
-};
-/** Running, and not a zombie (an exited process nobody reaped yet, as happens in containers without an init). */
-const alive = (pid) => {
-  try {
-    process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-  try {
-    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-    return stat.slice(stat.lastIndexOf(')') + 1).trim()[0] !== 'Z';
-  } catch {
-    return true; // no /proc (macOS): orphans are reaped right away
-  }
-};
-const portOf = (stdout) => Number(/localhost:(\d+)\//.exec(stdout)?.[1]);
-
-const cleanups = [];
-after(() => cleanups.forEach((fn) => fn()));
-
-/** A user folder (ATM_HOME); its server is killed and the folder removed when the tests end. */
-function home() {
-  const dir = tempDir('atm-home-');
-  cleanups.push(() => {
-    const r = record(dir);
-    if (r && alive(r.pid)) process.kill(r.pid, 'SIGTERM');
-    removeDir(dir);
-  });
-  return dir;
+/** The change API this atm speaks (ATM-1196), as atm-common's `API_VERSION` says it: `MAJOR.MINOR` */
+function whoamiApi() {
+  const source = fs.readFileSync(path.join(REPO, 'crates/atm-common/src/api_version.rs'), 'utf8');
+  const found = /API_VERSION: ApiVersion = ApiVersion::new\((\d+), (\d+)\)/.exec(source);
+  assert.ok(found, 'API_VERSION is written as ApiVersion::new(major, minor)');
+  return `${found[1]}.${found[2]}`;
 }
+const portOf = (stdout) => Number(/localhost:(\d+)\//.exec(stdout)?.[1]);
 
 /** A project with tasks.json in the new folder, removed when the tests end. */
 function project(tasks = TASKS, files = {}) {
@@ -85,8 +45,6 @@ function project(tasks = TASKS, files = {}) {
   cleanups.push(() => removeDir(root));
   return root;
 }
-
-const atmIn = (atmHome) => (args, cwd) => runAtm(args, cwd, { ATM_HOME: atmHome });
 
 /** A project's task data as the v1 route serves it, in the task file's shape: {meta, tasks} (the raw task files
  * aren't served since T-374). */
@@ -148,6 +106,8 @@ describe('serve', () => {
       // The platform it runs on, as Rust names it (ATM-1042: the app shows it for a machine)
       os: { darwin: 'macos', win32: 'windows' }[process.platform] ?? process.platform,
       arch: { x64: 'x86_64', arm64: 'aarch64' }[process.arch] ?? process.arch,
+      // The change API it speaks (ATM-1196): a page or app of another release checks it before a change
+      api: whoamiApi(),
     });
     assert.equal(r.home, homeId(atmHome));
 
@@ -1144,7 +1104,15 @@ describe('serve', () => {
       claims.claims.map((c) => [c.task, c.agent, c.branch]),
       [['T-1', 'claude:tree', 'agent-2']],
     );
-    assert.equal((await v1Tasks(port, 'abcd1234')).tasks[0].status, 'todo');
+    // The tasks route shows each task from where it got furthest, saying so (ATM-1242): T-1 as the linked one has it
+    const served = await (await fetch(`${base}/api/v1/projects/abcd1234/tasks`)).json();
+    assert.deepEqual(
+      served.tasks.map((v) => [v.task.id, v.task.status, v.derived.from_worktree ?? null]),
+      [
+        ['T-1', 'in_progress', 'agent-2'],
+        ['T-2', 'todo', null],
+      ],
+    );
 
     // T-1 is blocked in the linked worktree and answered in the main one (T-204): the linked worktree's blocked copy
     // is stale until atm runs there, so it isn't listed (it would outrank the answer on the board)
@@ -1194,12 +1162,12 @@ describe('serve', () => {
     assert.deepEqual(await get('/tasks.json'), [404, 'not found']);
     assert.deepEqual(await get('/tasks-dashboard.html'), [404, 'not found']);
     assert.deepEqual(await get('/p/'), [404, 'not found']);
-    // Every path but a project's reviews, its inbox and the workspaces is read-only (ATM-572, ATM-761, ATM-841): a
-    // POST, PUT or DELETE anywhere else is refused
+    // Every path but a project's reviews, its tasks and their comments and the workspaces is read-only (ATM-572,
+    // ATM-1182, ATM-1169, ATM-841): a POST, PUT or DELETE anywhere else is refused
     for (const method of ['POST', 'PUT', 'DELETE'])
       assert.deepEqual(await get('/api/projects', { method }), [
         405,
-        'only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox, the workspaces and the customization',
+        'only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, tasks and their comments, the workspaces and the customization',
       ]);
     atm(['service', 'stop'], root);
   });
@@ -1383,7 +1351,7 @@ describe('serve', () => {
     assert.equal(r.status, 200, await r.clone().text());
     assert.equal((await r.json()).status, 'closed');
 
-    // ATM-612: drafts, the user's alone, kept in atm's state folder and never in the repository, sent together
+    // ATM-612, ATM-1175: drafts, comments in the review shown to the user alone until they publish them
     r = await send('POST', reviews, {
       title: 'Drafted',
       change: { uncommitted: true },
@@ -1396,19 +1364,19 @@ describe('serve', () => {
       body: 'Two?',
     });
     assert.equal(r.status, 201, await r.clone().text());
-    assert.equal((await r.json()).id, 'd1');
+    assert.equal((await r.json()).id, 'c1');
     r = await send('POST', drafts, { body: 'Overall fine.' });
-    assert.equal((await r.json()).id, 'd2');
-    r = await send('PATCH', `${drafts}/d1`, { body: 'Why two?' });
+    assert.equal((await r.json()).id, 'c2');
+    r = await send('PATCH', `${drafts}/c1`, { body: 'Why two?' });
     assert.equal(r.status, 200, await r.clone().text());
     // Removing one needs the token like any change
-    assert.equal((await send('DELETE', `${drafts}/d2`, {}, { 'X-Atm-Session': '' })).status, 403);
-    r = await send('DELETE', `${drafts}/d2`, {});
+    assert.equal((await send('DELETE', `${drafts}/c2`, {}, { 'X-Atm-Session': '' })).status, 403);
+    r = await send('DELETE', `${drafts}/c2`, {});
     assert.equal(r.status, 200, await r.clone().text());
     const listed = await (await fetch(drafts)).json();
     assert.deepEqual(
       listed.drafts.map((d) => [d.id, d.kind, d.path, d.body]),
-      [['d1', 'comment', 'a.txt', 'Why two?']],
+      [['c1', 'comment', 'a.txt', 'Why two?']],
     );
     assert.equal(JSON.parse(atm(['review', 'comments', 'CR-3', '--json'], root).stdout).length, 0, 'not sent yet');
     // The review's page shows them, placed in the round shown as a comment is, apart from its chains
@@ -1416,11 +1384,18 @@ describe('serve', () => {
     assert.deepEqual(shownPage.chains, []);
     assert.deepEqual(
       shownPage.drafts.map((d) => [d.id, d.placed, d.drifted]),
-      [['d1', [2, 2], null]],
+      [['c1', [2, 2], null]],
     );
-    const kept = fs.readdirSync(path.join(atmHome, 'drafts'));
-    assert.equal(kept.length, 1, 'kept in the state folder');
-    assert.ok(!git(['status', '--porcelain', '--untracked-files=all'], root).includes('draft'), 'nothing in the repo');
+    // Kept in the review's comments, marked as a draft
+    const folders = path.join(root, '.agentic-task-manager', 'reviews');
+    const kept = fs
+      .readdirSync(folders)
+      .map((f) => path.join(folders, f, 'comments.md'))
+      .filter((f) => fs.existsSync(f))
+      .map((f) => fs.readFileSync(f, 'utf8'))
+      .filter((text) => text.includes('Why two?'));
+    assert.equal(kept.length, 1, 'in its review’s folder');
+    assert.match(kept[0], /\[draft\] /);
     // Publish comments: a comment with no words of its own sends them
     r = await send('POST', `${reviews}/CR-3/decisions`, {
       decision: 'comment',
@@ -1432,7 +1407,7 @@ describe('serve', () => {
     atm(['service', 'stop'], root);
   });
 
-  test('inbox (ATM-761): read with an ETag; changed only from atm’s own page with its session token, as JSON; as the user; replies (ATM-811)', async () => {
+  test('inbox (ATM-1182): an item added and moved through the task routes, only from atm’s own page with its session token, as JSON; as the user', async () => {
     const atmHome = home();
     const atm = atmIn(atmHome);
     const root = project({
@@ -1445,7 +1420,7 @@ describe('serve', () => {
     const page = await (await fetch(`${origin}/projects/abcd1234/inbox`)).text();
     const token = /<meta name="atm-session" content="([0-9a-f]{64})">/.exec(page)?.[1];
     assert.ok(token, 'the page has the session token');
-    const inbox = `${origin}/api/v2/workspaces/default/projects/abcd1234/inbox`;
+    const tasks = `${origin}/api/v2/workspaces/default/projects/abcd1234/tasks`;
     const send = (method, url, body, headers = {}) =>
       fetch(url, {
         method,
@@ -1459,135 +1434,195 @@ describe('serve', () => {
       });
     const refused = async (r) => [r.status, (await r.json()).error];
     const items = () => JSON.parse(atm(['inbox', 'list', '--state', 'all', '--json'], root).stdout).items;
-
-    // Empty at first, with an ETag; v1's route is the default workspace's
-    let r = await fetch(inbox);
-    assert.equal(r.status, 200);
-    assert.deepEqual((await r.json()).items, []);
-    const empty = r.headers.get('etag');
-    assert.ok(empty);
-    assert.equal((await fetch(inbox, { headers: { 'If-None-Match': empty } })).status, 304);
-    assert.equal((await fetch(`${origin}/api/v1/projects/abcd1234/inbox`)).status, 200);
+    const status = (key) => `${tasks}/${key}/status`;
 
     // Added as the user at the machine: the inbox refuses an agent, whatever agent's environment started the server
-    r = await send('POST', inbox, { text: 'Remember the **sidebar**' });
+    let r = await send('POST', tasks, { collection: 'inbox', text: 'Remember the sidebar' });
     assert.equal(r.status, 201, await r.clone().text());
     assert.equal((await r.json()).item.id, 'IN-1');
     assert.equal(items()[0].created_by, git(['config', 'user.name'], root).trim());
-    // The poll sees it
-    assert.equal((await fetch(inbox, { headers: { 'If-None-Match': empty } })).status, 200);
-    r = await send('PATCH', `${inbox}/IN-1`, { text: 'Remember the sidebar' });
+    // The inbox's items read as tasks see it
+    r = await fetch(`${origin}/api/v1/projects/abcd1234/tasks?collection=inbox`);
+    assert.equal(r.status, 200);
+    assert.match(await r.text(), /Remember the sidebar/);
+    // Discarded with why, then restored
+    r = await send('PUT', status('IN-1'), { status: 'discarded', reason: 'Done already' });
     assert.equal(r.status, 200, await r.clone().text());
-    r = await send('POST', `${inbox}/IN-1/decisions`, {
-      decision: 'discarded',
-      reason: 'Done already',
-    });
-    assert.equal(r.status, 201, await r.clone().text());
-    r = await send('POST', `${inbox}/IN-1/decisions`, { decision: 'restored' });
-    assert.equal(r.status, 201, await r.clone().text());
+    assert.equal((await r.json()).item.state, 'discarded');
+    r = await send('PUT', status('IN-1'), { status: 'created' });
+    assert.equal(r.status, 200, await r.clone().text());
     assert.deepEqual(
       items().map((i) => [i.id, i.text, i.state]),
       [['IN-1', 'Remember the sidebar', 'created']],
     );
-    // A question and its answer (ATM-811), as the user; the listing's ETag moves with a reply
-    const before = (await fetch(inbox)).headers.get('etag');
-    r = await send('POST', `${inbox}/IN-1/replies`, {
-      kind: 'question',
-      body: 'Which sidebar?',
-    });
-    assert.equal(r.status, 201, await r.clone().text());
-    assert.equal((await r.json()).reply.id, 'r1');
-    assert.equal((await fetch(inbox, { headers: { 'If-None-Match': before } })).status, 200);
-    r = await send('POST', `${inbox}/IN-1/replies`, {
-      kind: 'answer',
-      body: 'The left one.',
-      answers: 'r1',
-    });
-    assert.equal(r.status, 201, await r.clone().text());
-    const thread = items()[0].replies;
-    assert.deepEqual(
-      thread.map((x) => [x.id, x.kind, x.by]),
-      [
-        ['r1', 'question', git(['config', 'user.name'], root).trim()],
-        ['r2', 'answer', git(['config', 'user.name'], root).trim()],
-      ],
-    );
-    assert.equal(thread[0].open, false);
-    // An answer to no such question, a reply as another project, without the token: refused
-    assert.equal(
-      (
-        await send('POST', `${inbox}/IN-1/replies`, {
-          kind: 'answer',
-          body: 'x',
-          answers: 'r9',
-        })
-      ).status,
-      404,
-    );
-    assert.equal(
-      (
-        await send('POST', `${inbox}/IN-1/replies`, {
-          kind: 'answer',
-          body: 'x',
-          answers: 'r1',
-          from_project: 'LFB',
-        })
-      ).status,
-      400,
-    );
-    assert.equal(
-      (await send('POST', `${inbox}/IN-1/replies`, { kind: 'note', body: 'x' }, { 'X-Atm-Session': '' })).status,
-      403,
-    );
-    assert.equal(items()[0].replies.length, 2, 'no refused reply was written');
 
     // Without the token, with another, from another site, or as a form: refused, nothing written
-    const note = { text: 'Not this one' };
-    assert.deepEqual(await refused(await send('POST', inbox, note, { 'X-Atm-Session': '' })), [
+    const note = { collection: 'inbox', text: 'Not this one' };
+    assert.deepEqual(await refused(await send('POST', tasks, note, { 'X-Atm-Session': '' })), [
       403,
       "no session token, or not this server's",
     ]);
-    assert.deepEqual(await refused(await send('POST', inbox, note, { 'X-Atm-Session': 'f'.repeat(64) })), [
+    assert.deepEqual(await refused(await send('POST', tasks, note, { 'X-Atm-Session': 'f'.repeat(64) })), [
       403,
       "no session token, or not this server's",
     ]);
-    assert.deepEqual(await refused(await send('POST', inbox, note, { Origin: 'https://evil.example' })), [
+    assert.deepEqual(await refused(await send('POST', tasks, note, { Origin: 'https://evil.example' })), [
       403,
       "a change comes from atm's own page",
     ]);
     assert.deepEqual(
       await refused(
-        await fetch(inbox, {
+        await fetch(tasks, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/x-www-form-urlencoded',
             Origin: origin,
             'X-Atm-Session': token,
           },
-          body: 'text=Not+this+one',
+          body: 'collection=inbox&text=Not+this+one',
         }),
       ),
       [415, 'the body is JSON'],
     );
-    // A field a request doesn't take (another author), a list, an injection (an agent's, never the page's), a route
-    // there isn't, a method a resource doesn't take, and v1's path, which takes no change
-    assert.equal((await send('POST', inbox, { text: 'x', created_by: 'claude:x' })).status, 400);
-    assert.equal((await send('POST', inbox, ['x'])).status, 400);
-    assert.equal(
-      (
-        await send('POST', `${inbox}/IN-1/decisions`, {
-          decision: 'injected',
-          tasks: ['T-1'],
-        })
-      ).status,
-      400,
-    );
-    assert.equal((await send('POST', `${inbox}/IN-1/injections`, {})).status, 404);
-    assert.equal((await send('DELETE', `${inbox}/IN-1`, {})).status, 405);
-    assert.equal((await send('POST', `${origin}/api/v1/projects/abcd1234/inbox`, note)).status, 405);
+    // A field a request doesn't take (another author), a list, a task of the tasks, a discard without why, an injection
+    // (an agent's, never the page's), the inbox's old routes, a method a resource doesn't take, and v1's path, which
+    // takes no change
+    assert.equal((await send('POST', tasks, { ...note, created_by: 'claude:x' })).status, 400);
+    assert.equal((await send('POST', tasks, ['x'])).status, 400);
+    assert.equal((await send('POST', tasks, { collection: 'tasks', text: 'x' })).status, 400);
+    assert.equal((await send('PUT', status('IN-1'), { status: 'discarded' })).status, 400);
+    assert.equal((await send('PUT', status('IN-1'), { status: 'injected' })).status, 400);
+    const inbox = `${origin}/api/v2/workspaces/default/projects/abcd1234/inbox`;
+    assert.equal((await send('POST', inbox, { text: 'x' })).status, 405);
+    assert.equal((await send('POST', `${inbox}/IN-1/decisions`, { decision: 'restored' })).status, 405);
+    assert.equal((await send('DELETE', status('IN-1'), {})).status, 405);
+    assert.equal((await send('POST', `${origin}/api/v1/projects/abcd1234/tasks`, note)).status, 405);
     // Too large a body
-    assert.equal((await send('POST', inbox, { text: 'x'.repeat(1_100_000) })).status, 413);
+    assert.equal((await send('POST', tasks, { collection: 'inbox', text: 'x'.repeat(1_100_000) })).status, 413);
     assert.equal(items().length, 1, 'nothing refused was written');
+    atm(['service', 'stop'], root);
+  });
+
+  test('a task’s conversation (ATM-1169): commented and resolved only from atm’s own page with its session token, as JSON; as the user', async () => {
+    const atmHome = home();
+    const atm = atmIn(atmHome);
+    const root = project({
+      meta: { id: 'abcd1234', project: 'Serve' },
+      tasks: [{ id: 'T-1', name: 'One', status: 'todo' }],
+    });
+    const port = ports();
+    assert.equal(atm(['service', '--port', String(port)], root).code, 0);
+    const origin = `http://localhost:${port}`;
+    const page = await (await fetch(`${origin}/projects/abcd1234/list`)).text();
+    const token = /<meta name="atm-session" content="([0-9a-f]{64})">/.exec(page)?.[1];
+    assert.ok(token, 'the page has the session token');
+    const comments = `${origin}/api/v2/workspaces/default/projects/abcd1234/tasks/T-1/comments`;
+    const send = (method, url, body, headers = {}) =>
+      fetch(url, {
+        method,
+        headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Atm-Session': token, ...headers },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      });
+    const stored = () => JSON.parse(atm(['task', 'details', 'T-1', '--json'], root).stdout);
+    const conversation = () => {
+      const shown = stored();
+      return (Array.isArray(shown) ? shown[0] : (shown.tasks?.[0] ?? shown)).comments ?? [];
+    };
+    const user = git(['config', 'user.name'], root).trim();
+
+    // Without the token, with another, from another site, or as a form: refused, nothing written
+    const question = { text: 'Which **way**?', issue: true };
+    assert.equal((await send('POST', comments, question, { 'X-Atm-Session': '' })).status, 403);
+    assert.equal((await send('POST', comments, question, { 'X-Atm-Session': 'f'.repeat(64) })).status, 403);
+    assert.equal((await send('POST', comments, question, { Origin: 'https://evil.example' })).status, 403);
+    assert.equal(
+      (await send('POST', comments, 'text=x', { 'Content-Type': 'application/x-www-form-urlencoded' })).status,
+      415,
+    );
+    // A field it doesn't take (another author, another project), a list, too large a body, v1's path
+    assert.equal((await send('POST', comments, { text: 'x', by: 'claude:x' })).status, 400);
+    assert.equal((await send('POST', comments, { text: 'x', from_project: 'LFB' })).status, 400);
+    assert.equal((await send('POST', comments, ['x'])).status, 400);
+    assert.equal((await send('POST', comments, { text: 'x'.repeat(1_100_000) })).status, 413);
+    assert.equal((await send('POST', `${origin}/api/v1/projects/abcd1234/tasks/T-1/comments`, question)).status, 405);
+    assert.deepEqual(conversation(), [], 'nothing refused was written');
+
+    // As the user at the machine, whatever agent's environment started the server
+    let r = await send('POST', comments, question);
+    assert.equal(r.status, 201, await r.clone().text());
+    assert.deepEqual([(await r.json()).thread.id], ['c1']);
+    r = await send('POST', `${comments}/c1/resolution`, {});
+    assert.equal(r.status, 201, await r.clone().text());
+    assert.equal((await r.json()).thread.open, false);
+    assert.equal((await send('POST', `${comments}/c1/resolution`, {}, { 'X-Atm-Session': '' })).status, 403);
+    assert.deepEqual(
+      conversation().map((c) => [c.id, c.by, c.resolved ?? false]),
+      [
+        ['c1', user, false],
+        ['c2', user, true],
+      ],
+    );
+    atm(['service', 'stop'], root);
+  });
+
+  test('a task’s edit (ATM-1171): only from atm’s own page with its session token, as JSON; what changed is written', async () => {
+    const atmHome = home();
+    const atm = atmIn(atmHome);
+    const root = project({
+      meta: { id: 'abcd1234', project: 'Serve' },
+      tasks: [
+        { id: 'T-1', name: 'One', status: 'todo', labels: ['ui'] },
+        { id: 'T-2', name: 'Two', status: 'todo' },
+      ],
+    });
+    const port = ports();
+    assert.equal(atm(['service', '--port', String(port)], root).code, 0);
+    const origin = `http://localhost:${port}`;
+    const page = await (await fetch(`${origin}/projects/abcd1234/list`)).text();
+    const token = /<meta name="atm-session" content="([0-9a-f]{64})">/.exec(page)?.[1];
+    assert.ok(token, 'the page has the session token');
+    const task = `${origin}/api/v2/workspaces/default/projects/abcd1234/tasks/T-1`;
+    const send = (method, url, body, headers = {}) =>
+      fetch(url, {
+        method,
+        headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Atm-Session': token, ...headers },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      });
+    const stored = () => {
+      const shown = JSON.parse(atm(['task', 'details', 'T-1', '--json'], root).stdout);
+      return Array.isArray(shown) ? shown[0] : (shown.tasks?.[0] ?? shown);
+    };
+
+    // Without the token, with another, from another site, or as a form: refused, nothing written
+    const form = { name: 'One, better', add_labels: ['api'], add_dependencies: ['T-2'] };
+    assert.equal((await send('PATCH', task, form, { 'X-Atm-Session': '' })).status, 403);
+    assert.equal((await send('PATCH', task, form, { 'X-Atm-Session': 'f'.repeat(64) })).status, 403);
+    assert.equal((await send('PATCH', task, form, { Origin: 'https://evil.example' })).status, 403);
+    assert.equal(
+      (await send('PATCH', task, 'name=x', { 'Content-Type': 'application/x-www-form-urlencoded' })).status,
+      415,
+    );
+    // A field it doesn't take (a status, a claim, a whole list), a list, too large a body, a blank name, v1's path,
+    // another method
+    assert.equal((await send('PATCH', task, { status: 'done' })).status, 400);
+    assert.equal((await send('PATCH', task, { labels: ['x'] })).status, 400);
+    assert.equal((await send('PATCH', task, { name: 'x', claimed_by: 'claude:x' })).status, 400);
+    assert.equal((await send('PATCH', task, ['x'])).status, 400);
+    assert.equal((await send('PATCH', task, { description: 'x'.repeat(1_100_000) })).status, 413);
+    assert.equal((await send('PATCH', task, { name: '  ' })).status, 400);
+    assert.equal((await send('PATCH', task, { add_dependencies: ['T-99'] })).status, 400);
+    assert.equal((await send('PATCH', `${origin}/api/v1/projects/abcd1234/tasks/T-1`, form)).status, 405);
+    assert.equal((await send('DELETE', task, {})).status, 405);
+    assert.deepEqual([stored().name, stored().labels], ['One', ['ui']], 'nothing refused was written');
+
+    // Taken: the name, the labels and the dependency, and nothing else of the task
+    const r = await send('PATCH', task, form);
+    assert.equal(r.status, 200, await r.clone().text());
+    const edited = stored();
+    assert.deepEqual(
+      [edited.name, edited.labels, edited.dependencies, edited.status],
+      ['One, better', ['ui', 'api'], ['T-2'], 'todo'],
+    );
     atm(['service', 'stop'], root);
   });
 
@@ -1754,41 +1789,25 @@ describe('serve', () => {
       meta: { id: 'atm00001', key: 'ATM', project: 'Other' },
       tasks: [],
     });
-    const question = {
-      id: 'r1',
-      kind: 'question',
-      by: 'Hakan',
-      at: '2026-11-24T10:00:00Z',
-      body: 'Which route?',
-    };
-    const item = (id, from, replies) => ({
-      id,
-      text: `${id} text`,
-      state: 'created',
+    // The inbox collection's items (ADR-019): a question is a comment ticked Issue, its answer a reply unticking it
+    const question = { id: 'c1', at: '2026-11-24T10:00:00Z', by: 'Hakan', text: 'Which route?', issue: true };
+    const answer = { ...question, id: 'c2', reply_to: 'c1', text: 'This one', issue: false };
+    const item = (number, from, comments) => ({
+      id: randomUUID(),
+      number,
+      name: `IN-${number} text`,
+      description: `IN-${number} text`,
+      status: 'created',
       created_at: '2026-11-24T09:00:00Z',
       created_by: 'claude:abc',
       ...(from ? { from_project: from } : {}),
-      replies,
+      comments,
     });
     fs.writeFileSync(
       path.join(other, '.agentic-task-manager', 'inbox.json'),
       JSON.stringify({
-        version: 1,
-        next: 4,
-        items: [
-          item('IN-1', 'LFB', [question]),
-          item('IN-2', 'LFB', [
-            question,
-            {
-              ...question,
-              id: 'r2',
-              kind: 'answer',
-              answers: 'r1',
-              body: 'This one',
-            },
-          ]),
-          item('IN-3', null, [question]),
-        ],
+        meta: { collection: 'inbox', format: 2, next_number: 4, key: 'ATM' },
+        tasks: [item(1, 'LFB', [question]), item(2, 'LFB', [question, answer]), item(3, null, [question])],
       }),
     );
     const port = ports();
@@ -1807,11 +1826,11 @@ describe('serve', () => {
     const tag = r.headers.get('etag');
     assert.ok(tag);
     assert.equal((await fetch(asked, { headers: { 'If-None-Match': tag } })).status, 304);
-    // v1's path too; the other project asks nothing of itself; a change is no route here
+    // v1's path too; the other project asks nothing of itself; it takes no change (ATM-1182: read only, as any read)
     assert.equal((await fetch(`${origin}/api/v1/projects/lfb00001/inbox/asked`)).status, 200);
     r = await fetch(`${origin}/api/v2/workspaces/default/projects/atm00001/inbox/asked`);
     assert.deepEqual((await r.json()).asked, []);
-    assert.equal((await fetch(asked, { method: 'POST', headers: { Origin: origin } })).status, 403);
+    assert.equal((await fetch(asked, { method: 'POST', headers: { Origin: origin } })).status, 405);
     atm(['service', 'stop'], root);
   });
 
@@ -1963,7 +1982,7 @@ describe('serve', () => {
 
     // A second workspace listing the same project (the `atm workspace` commands come with T-493)
     const folder = path.join(atmHome, 'workspaces');
-    fs.copyFileSync(path.join(folder, 'default.json'), path.join(folder, 'work.json'));
+    fs.copyFileSync(path.join(folder, 'default.conf'), path.join(folder, 'work.conf'));
     [, body] = await json('/api/v2/workspaces');
     assert.deepEqual(
       body.workspaces.map((w) => w.id),
@@ -1984,7 +2003,7 @@ describe('serve', () => {
       [['abcd1234', false]],
     );
     assert.equal((await json('/api/v2/workspaces'))[1].recent, 'work');
-    assert.equal(JSON.parse(fs.readFileSync(path.join(atmHome, 'recent.json'), 'utf8')).workspace, 'work');
+    assert.match(fs.readFileSync(path.join(atmHome, 'recent.conf'), 'utf8'), /^recent\.0 = work$/m);
 
     // A project's routes answer as v1's do
     const pairs = [
@@ -2524,13 +2543,13 @@ describe('serve', () => {
       assert.match(r.headers.get('content-security-policy'), new RegExp(`http://localhost:${local}`));
       const token = /<meta name="atm-session" content="([0-9a-f]{64})">/.exec(await r.text())?.[1];
       assert.ok(token, 'the page has the session token');
-      const inbox = `${origin}/api/v2/workspaces/default/projects/abcd1234/inbox`;
-      assert.equal((await fetch(inbox)).status, 200);
+      const tasks = `${origin}/api/v2/workspaces/default/projects/abcd1234/tasks`;
+      assert.equal((await fetch(tasks)).status, 200);
       const add = (from) =>
-        fetch(inbox, {
+        fetch(tasks, {
           method: 'POST',
           headers: { Origin: from, 'Content-Type': 'application/json', 'X-Atm-Session': token },
-          body: JSON.stringify({ text: 'Through the tunnel' }),
+          body: JSON.stringify({ collection: 'inbox', text: 'Through the tunnel' }),
         });
       let added = await add(origin);
       assert.equal(added.status, 201, await added.clone().text());
@@ -2809,7 +2828,7 @@ describe('serve', () => {
       ...extra,
     });
     const root = project({
-      meta: { id: 'dddd4444', project: 'Broken', priorities: 'not a list' },
+      meta: { id: 'dddd4444', project: 'Broken', priorities: [] },
       tasks: [task('T-1'), 'not a task', task('T-2', { dependencies: 'T-1' })],
     });
     assert.equal(atm(['workspace', 'add-project'], root).code, 0);

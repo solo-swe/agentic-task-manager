@@ -1,10 +1,9 @@
-//! `atm review wait`: until a reviewer submits on a review, or decides it.
-
 use atm_common::WakeUp;
+use atm_common::review::ReviewVersion;
 
 use super::{
     Actor, Arc, Chain, Comment, Duration, HashSet, HeardComment, Project, Receiver, Result,
-    ReviewRef, ReviewStore, ReviewSubmission, Status, channel, reviews,
+    ReviewModel, ReviewRef, ReviewStore, ReviewSubmission, Status, channel, reviews,
 };
 
 /// What [`wait`] waits for.
@@ -16,30 +15,22 @@ pub enum WaitFor {
     Decision,
 }
 
-/// Every comment of a review with the comment it answers (none for a top-level one), depth first.
-pub(super) fn with_parents(chain: &Chain) -> Vec<(&Comment, Option<&Comment>)> {
-    fn walk<'a>(
-        comment: &'a Comment,
-        parent: Option<&'a Comment>,
-        out: &mut Vec<(&'a Comment, Option<&'a Comment>)>,
-    ) {
-        out.push((comment, parent));
-        for reply in &comment.replies {
-            walk(reply, Some(comment), out);
-        }
-    }
-    let mut out = Vec::new();
-    for comment in &chain.comments {
-        walk(comment, None, &mut out);
-    }
-    out
+fn unheard<'a>(
+    chain: &'a Chain,
+    seen: &HashSet<String>,
+    me: &Actor,
+) -> Vec<(&'a Comment, Option<&'a Comment>)> {
+    chain
+        .published()
+        .into_iter()
+        .filter(|(c, _)| !seen.contains(&c.content.id.0) && c.content.author != *me)
+        .collect()
 }
 
 pub(super) fn decided(status: Status) -> bool {
     status.is_decision()
 }
 
-/// Be told of the store's changes on the returned channel, while the subscription (the first value) is kept.
 pub(super) fn listen(
     store: &dyn ReviewStore,
 ) -> Result<(atm_common::subscription::Subscription, Receiver<()>)> {
@@ -48,6 +39,37 @@ pub(super) fn listen(
         let _ = sent.send(());
     }))?;
     Ok((subscription, received))
+}
+
+/// Wait until the review `reference` is at a version other than `since`, or `timeout`, looking again each time `told`
+/// says its store changed: its version then, none on the timeout. Without `since`, its version at once.
+///
+/// # Errors
+/// No such review, or the reviews can't be read.
+pub fn changed_from(
+    project: &Project,
+    reference: &ReviewRef,
+    since: Option<ReviewVersion>,
+    told: &Receiver<()>,
+    timeout: Duration,
+) -> Result<Option<ReviewVersion>> {
+    let store = reviews::store(project)?;
+    let clock = project.clock();
+    let mut left = timeout;
+    loop {
+        while told.try_recv().is_ok() {}
+        let now = store.review(reference)?.version();
+        if since != Some(now) {
+            return Ok(Some(now));
+        }
+        if left.is_zero() {
+            return Ok(None);
+        }
+        match clock.wait(told, left) {
+            WakeUp::Told { after } => left = left.saturating_sub(after),
+            WakeUp::TimeUp => return Ok(None),
+        }
+    }
 }
 
 /// Wait until a review is submitted on (or decided), or `timeout`: what happened (its header and the comments added
@@ -63,12 +85,20 @@ pub fn wait(
     me: &Actor,
 ) -> Result<Option<ReviewSubmission>> {
     let store = reviews::store(project)?;
-    let start = store.get_review(reference)?;
-    let seen: HashSet<String> = start.comments().map(|c| c.id.0.clone()).collect();
+    let start = store.review(reference)?;
+    let heard_of = |review: &ReviewModel| -> Vec<String> {
+        review
+            .chains()
+            .iter()
+            .flat_map(Chain::published)
+            .map(|(c, _)| c.content.id.0.clone())
+            .collect()
+    };
+    let seen: HashSet<String> = heard_of(&start).into_iter().collect();
+    let (id, started_as) = (start.identity().id.clone(), start.data().status);
     let (_subscription, told) = listen(&store)?;
     let clock = project.clock();
     let mut left = timeout;
-    // Looked at once, then each time the reviews change (ATM-727): never on a timer
     let mut look = true;
     loop {
         if !look {
@@ -86,32 +116,27 @@ pub fn wait(
         }
         while told.try_recv().is_ok() {}
         look = false;
-        let review = store.get_review(&ReviewRef(start.header.id.0.clone()))?;
+        let review = store.review(&ReviewRef(id.0.clone()))?;
+        let others = |chain| unheard(chain, &seen, me);
         let new: Vec<HeardComment> = review
-            .chains
+            .chains()
             .iter()
             .flat_map(|chain| {
-                with_parents(chain)
-                    .into_iter()
-                    .filter(|(c, _)| !seen.contains(&c.id.0) && c.author != *me)
-                    .map(|(c, parent)| HeardComment::of(&review.header, chain, c, parent, None))
-                    .collect::<Vec<_>>()
+                others(chain).into_iter().map(|(c, answered)| {
+                    HeardComment::of(review.identity(), chain, c, answered, None)
+                })
             })
             .collect();
-        let status = review.header.status;
-        let done = decided(status)
-            && (status != start.header.status || decided(start.header.status))
+        let status = review.data().status;
+        let done = decided(status) && (status != started_as || decided(started_as))
             || (until == WaitFor::Submitted
-                && review.chains.iter().any(|chain| {
-                    chain.anchor.path.is_none()
-                        && chain
-                            .comments
-                            .iter()
-                            .any(|c| !seen.contains(&c.id.0) && c.author != *me)
-                }));
+                && review
+                    .chains()
+                    .iter()
+                    .any(|chain| chain.place.anchor.path().is_none() && !others(chain).is_empty()));
         if done {
             return Ok(Some(ReviewSubmission {
-                review: review.header,
+                review: atm_review::wire::header(&review),
                 comments: new,
             }));
         }

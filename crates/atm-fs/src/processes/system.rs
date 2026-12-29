@@ -1,6 +1,3 @@
-//! The system's processes: each question handed to the system, as [`super::table`], [`super::own`], [`super::start`]
-//! and [`super::whoami`] ask it.
-
 use std::path::Path;
 use std::time::Duration;
 

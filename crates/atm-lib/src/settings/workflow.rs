@@ -1,11 +1,6 @@
-//! The project's workflow (docs/v4/skills-and-workflows.md §1): direct or pull-request, its base, verify, CI rounds,
-//! commit template, trailer rule, whether its branch is shared (ATM-900), and whether tasks get branches of their own
-//! (ADR-018 §5.1).
-
-use atm_common::project_info::{Branches, TrailerRule, Workflow, WorkflowType};
+use atm_common::project::{Branches, TrailerRule, Workflow, WorkflowType};
 use atm_common::{BranchName, Error, Result};
 use atm_db::TaskBranchSupport;
-use atm_db::working::ChangeData;
 
 use crate::project::Project;
 
@@ -14,7 +9,7 @@ use crate::project::Project;
 /// # Errors
 /// A task file that can't be read, a workflow atm can't follow.
 pub fn get_workflow(project: &Project) -> Result<Option<Workflow>> {
-    project.store().record()?.info().workflow()
+    project.settings()?.workflow()
 }
 
 /// What `atm project workflow set` changes besides the type; what isn't given stays as it is.
@@ -53,7 +48,6 @@ pub fn set_workflow(
             WorkflowType::ALL.map(WorkflowType::as_str).join(" or ")
         )));
     };
-    // `--trailers`: a rule, none to remove it, or the rule as it is
     let trailers = match change.trailers.as_deref() {
         Some("forbid") => Some(Some(TrailerRule::Forbid)),
         Some("require") => {
@@ -75,16 +69,15 @@ pub fn set_workflow(
             })
         })
         .transpose()?;
-    // A branch per task only where the store can keep it (ATM-1132)
     if change.branches == Some(Branches::Task)
-        && let TaskBranchSupport::SharedOnly(why) = project.store().task_branches()
+        && let TaskBranchSupport::SharedOnly(why) = project.store().capabilities().task_branches
     {
         return Err(Error::Invalid(format!(
             "--branches task can't be set: {why}"
         )));
     }
-    project.change(|work: &mut ChangeData| {
-        let mut workflow = work.record.own_workflow().cloned().unwrap_or_default();
+    project.change_settings(|settings| {
+        let mut workflow = settings.own_workflow().cloned().unwrap_or_default();
         workflow.set_kind(kind);
         if let Some(base) = &change.base {
             workflow.set_base(base);
@@ -107,9 +100,8 @@ pub fn set_workflow(
         if let Some(branches) = change.branches {
             workflow.set_branches(branches);
         }
-        work.record.set_workflow(workflow);
-        // Checked before anything is written
-        Ok(work.record.info().workflow()?.unwrap_or_default())
+        settings.set_workflow(workflow);
+        Ok(settings.info().workflow()?.unwrap_or_default())
     })
 }
 

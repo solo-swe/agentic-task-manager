@@ -1,9 +1,3 @@
-// Where the time went (docs/activity-popup-review.md §3.1, §5): from the first work on, time is split three ways,
-// shared by the Activity popup and the Progress tab.
-// - agents working: at least one agent at work (work.ts), and the short pauses between tasks;
-// - waiting on you: no agent working while a task is in review or blocked on the user;
-// - idle: the rest, in stretches of at least MIN_IDLE_MS.
-// Agent time adds up parallel agents: each agent's own overlapping spans merged, then summed.
 import { MIN_IDLE_MS, gaps } from './insights';
 import type { Task } from './types';
 import { taskKind } from './vocab';
@@ -48,7 +42,6 @@ export function mergeIntervals(intervals: Interval[]): Interval[] {
   return out;
 }
 
-/** `a` minus `b`, both sorted and disjoint. */
 function subtract(a: Interval[], b: Interval[]): Interval[] {
   const out: Interval[] = [];
   for (const iv of a) {
@@ -87,8 +80,6 @@ export function waitingIntervals(task: Task, now: number): Interval[] {
   for (const r of task.reviews ?? []) add(r.from, ms(r.to));
   for (const b of task.blocks ?? []) if (b.on === 'user') add(b.from, ms(b.to));
   const recorded = (from: string | undefined) => (task.reviews ?? []).some((r) => r.from === from);
-  // Waiting on you now only while atm says it waits on its reviewer or you (ATM-717): approved or sent back, it is
-  // back with its agent
   const onYou = task.derived?.waiting?.on === 'reviewer' || task.derived?.waiting?.on === 'user';
   if (kind === 'review' && onYou) add(task.review_requested_at, now);
   else if (kind === 'done' && !recorded(task.review_requested_at)) add(task.review_requested_at, ms(task.completed_at));
@@ -102,7 +93,6 @@ export function waitingIntervals(task: Task, now: number): Interval[] {
  * `split` gives the same three-way split for part of it (a chart's bucket).
  */
 export function timeUse(tasks: Task[], period: Interval | null, now: number): TimeUseWithSplit | null {
-  // Each stretch of each task's work, as atm counts it (ATM-721), by who did it
   const work = tasks.flatMap((t) =>
     workSpans(t, now)
       .filter((p) => p.end > p.start)
@@ -119,8 +109,6 @@ export function timeUse(tasks: Task[], period: Interval | null, now: number): Ti
   const waiting = subtract(mergeIntervals(clip(waitingAll, from, to)), working);
   const idle = gaps(mergeIntervals([...working, ...waiting]), from, to, MIN_IDLE_MS);
 
-  // Agent time and parallelism: each agent's spans merged first (an agent on two tasks counts once); spans without
-  // an agent are each their own
   const perAgent = new Map<string, Interval[]>();
   let n = 0;
   for (const w of clip(work, from, to)) {

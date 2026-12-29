@@ -1,32 +1,26 @@
-//! A workspace's projects as the dashboard lists them (each one's summary, worktrees and logo, the summaries kept
-//! until what they are made from changes), read side by side, and search across them.
-
 use std::path::PathBuf;
 
 use atm_common::{
-    FileStamp, FolderStamp, Instant, Machine, MachineGroup, MachineId, MachineOs, ProjectEntry,
-    ProjectId, ProjectKey, ProjectUid, RemoteEntryKind, Revision, TaskId, WorkspaceId,
+    FileStamp, Instant, Machine, MachineGroup, MachineId, MachineOs, ProjectEntry, ProjectId,
+    ProjectKey, ProjectUid, RemoteEntryKind, Revision, TaskId, WorkspaceId,
 };
 use serde::{Serialize, Serializer};
 
 use super::workspace::{ProjectStamp, too_large};
 use super::{SEARCH_QUERY_CAP, SEARCH_RESULTS_CAP, Workspace};
 use crate::foreign::{self, ProjectVersions};
-use crate::summary::{ProjectSummary, project_summary};
+use crate::summary::{ProjectSummary, project_summary_of};
 use crate::worktrees::{WorkingCopy, working_copies};
 
-/// A project's summary, and what it was worked out from: the project's stamp, and the other projects its tasks
-/// depend on, by ID, with their [`foreign::version`].
 pub(super) struct SummaryRecord {
     stamp: SummaryStamp,
     others: Vec<ProjectUid>,
     version: ProjectVersions,
-    /// None: the project couldn't be read.
     summary: Option<ProjectSummary>,
 }
 
 /// A project as the dashboard's project list shows it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct ProjectListEntry {
     pub id: Option<ProjectId>,
     pub name: Option<String>,
@@ -52,9 +46,25 @@ impl ProjectListEntry {
     }
 }
 
+/// A workspace's projects as the dashboard lists them (`GET …/<w>/projects`, the app's `list_projects`): its own, and
+/// its remote ones (ATM-1043), which the server only lists.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct WorkspaceProjects {
+    pub projects: Vec<ProjectListEntry>,
+    pub remote: Vec<RemoteListEntry>,
+}
+
+/// A workspace's projects as its file lists them (`GET …/<w>/members`, ATM-844), its remote ones too (ATM-1053),
+/// without opening it.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct WorkspaceMembers {
+    pub members: Vec<atm_common::workspace_record::ListedProject>,
+    pub remote: Vec<RemoteListEntry>,
+}
+
 /// A remote project a workspace lists (ATM-1043), as a dashboard `atm serve` serves shows it: on its machine, to open in
 /// the app, as the server connects to no other machine (docs/remote-projects-design.md §8).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct RemoteListEntry {
     pub machine: MachineId,
     /// The machine as the user calls it: its ID when it isn't listed
@@ -117,6 +127,18 @@ impl Serialize for SearchResults {
     }
 }
 
+const _: () = {
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "SearchResults")]
+    struct ServedSearchResults(std::collections::HashMap<String, Vec<TaskId>>);
+
+    impl specta::Type for SearchResults {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedSearchResults as specta::Type>::definition(types)
+        }
+    }
+};
+
 /// A workspace's projects as the dashboard lists them, read once: what the list depends on (`stamp`, for an `ETag`)
 /// and, computed only when asked, the list itself.
 pub struct Listing<'a> {
@@ -133,7 +155,6 @@ impl Listing<'_> {
     /// Each project, in the workspace's order.
     #[must_use]
     pub fn projects(&self) -> Vec<ProjectListEntry> {
-        // The summaries side by side (ATM-776): a cold start works out every project's, the slowest alone the wait
         let indices: Vec<usize> = (0..self.entries.len()).collect();
         let summaries = par_map(&indices, |&i| {
             self.stamps[i]
@@ -153,7 +174,6 @@ impl Listing<'_> {
                     missing: !shown,
                     summary,
                     worktrees: if shown { tree.clone() } else { Vec::new() },
-                    // A new one shows as a new ETag
                     logo: entry
                         .id()
                         .filter(|_| logo.is_some() && shown)
@@ -170,8 +190,6 @@ impl Listing<'_> {
     }
 }
 
-/// `f` of each of `items`, in their order, worked out on as many threads as the machine runs at once (ATM-776: a
-/// workspace's projects are read side by side, not one after another). One item, or one core: on this thread.
 pub(crate) fn par_map<T: Sync, U: Send>(items: &[T], f: impl Fn(&T) -> U + Sync) -> Vec<U> {
     let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     if items.len() < 2 || threads < 2 {
@@ -200,20 +218,16 @@ pub struct SummaryStamp {
     pub day: String,
     /// What is checked out: the branch is on the card
     pub head: Option<Revision>,
-    pub reviews: Option<FolderStamp>,
-    /// Its open items are counted (ATM-761)
-    pub inbox: Option<Revision>,
+    pub reviews: Option<Revision>,
 }
 
-/// What the summary of the project made of `stamp` depends on, on the day of `now`.
 fn summary_stamp(stamp: &ProjectStamp, now: Instant) -> SummaryStamp {
     SummaryStamp {
         tasks: stamp.store.tasks.clone(),
         claims: stamp.store.claims.clone(),
         day: now.date(),
         head: stamp.store.head.clone(),
-        reviews: stamp.reviews,
-        inbox: stamp.store.inbox.clone(),
+        reviews: stamp.reviews.clone(),
     }
 }
 
@@ -234,8 +248,6 @@ pub struct ListingStamp {
 impl Workspace {
     fn summary(&self, entry: &ProjectEntry, stamp: &SummaryStamp) -> Option<ProjectSummary> {
         let key = entry.path().to_string();
-        // The cache is held only to look and to keep, never while a summary is worked out: the projects' summaries are
-        // worked out side by side (ATM-776, Listing::projects)
         {
             let cache = self
                 .summaries
@@ -248,15 +260,20 @@ impl Workspace {
                 return cached.summary.clone();
             }
         }
-        // An unreadable tasks.json or an unusable vocabulary: listed as missing
         let project = self.project(entry);
         let others = project
             .as_ref()
-            .map(foreign::referenced)
+            .map(|project| foreign::referenced(project))
             .unwrap_or_default();
-        // Before the summary, so a change in another project meanwhile is seen on the next use
         let version = foreign::version(self.runtime(), &others);
-        let summary = project.and_then(|p| project_summary(&p)).ok();
+        let summary = project.ok().and_then(|project| {
+            self.runtime()
+                .digests()
+                .with(&key, &project, |digest| {
+                    project_summary_of(&project, digest)
+                })
+                .ok()
+        });
         self.summaries
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -277,17 +294,20 @@ impl Workspace {
     pub fn listing(&self) -> Listing<'_> {
         let entries = self.entries();
         let now = self.runtime().clock().now();
-        // Each project's parts read side by side (ATM-776): its stamp and, when it has data, its working copies, its
-        // logo and the other projects its tasks name (their summaries, waiting and next, show them)
         let read = par_map(&entries, |e| {
             let Some(stamp) = self.data_stamp(e).map(|s| summary_stamp(&s, now)) else {
                 return (None, Vec::new(), None, None, None);
             };
             let project = self.project(e).ok();
-            let tree = project.as_ref().map(working_copies).unwrap_or_default();
+            let tree = project
+                .as_ref()
+                .map(|project| working_copies(project))
+                .unwrap_or_default();
             let logo = self.logo(e);
             let logo_stamp = logo.as_ref().and_then(|(file, _)| FileStamp::of(file));
-            let other = project.as_ref().map(foreign::named_version);
+            let other = project
+                .as_ref()
+                .map(|project| foreign::named_version(project));
             (Some(stamp), tree, logo, logo_stamp, other)
         });
         let mut stamps = Vec::with_capacity(read.len());
@@ -332,7 +352,6 @@ impl Workspace {
             return results;
         }
         for entry in self.entries() {
-            // Left out: missing, broken or too large, or without an ID to give its results by
             let readable = self
                 .data_stamp(&entry)
                 .is_some_and(|stamp| !too_large(&stamp.store));
@@ -345,7 +364,6 @@ impl Workspace {
                 .and_then(|p| crate::query::search_tasks(&p, &q, name))
                 .unwrap_or_default();
             if !ids.is_empty() {
-                // A project listed twice under one ID: the last one's, in the first one's place, as an object kept it
                 let found: Vec<TaskId> = ids.into_iter().take(SEARCH_RESULTS_CAP).collect();
                 match results.0.iter_mut().find(|(p, _)| *p == id) {
                     Some((_, kept)) => *kept = found,

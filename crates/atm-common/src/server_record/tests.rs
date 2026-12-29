@@ -1,6 +1,3 @@
-//! A server and its record: read leniently (a field of the wrong type absent, only the process and the port
-//! required), written back as the server writes them, the record flat.
-
 use serde_json::json;
 
 use super::{ServerIdentity, ServerRecord};
@@ -21,8 +18,6 @@ fn server(pid: u32, port: u16) -> ServerIdentity {
     }
 }
 
-/// A record the server wrote is read whole, the server's identity and what only the record says, and written back
-/// the same, flat
 #[test]
 fn a_record_is_read_and_written_as_the_server_writes_it() {
     let text = r#"{"pid":42,"port":8765,"version":"0.60.0","build":"b1","home":"abcd","plugin_root":"/opt/atm/bin/atm","started_at":"2026-05-01T08:00:00Z"}"#;
@@ -43,7 +38,6 @@ fn a_record_is_read_and_written_as_the_server_writes_it() {
     assert_eq!(serde_json::to_string(&record).unwrap(), text);
 }
 
-/// Not JSON, not an object, or without a pid or port that is one: no record
 #[test]
 fn a_text_without_a_process_and_a_port_is_no_record() {
     for unreadable in [
@@ -61,8 +55,6 @@ fn a_text_without_a_process_and_a_port_is_no_record() {
     }
 }
 
-/// The other fields are what they say, or absent when they aren't what they should be; a start time written with a
-/// fraction of a second or an offset is read to the second, and one that isn't a time is absent
 #[test]
 fn a_records_other_fields_are_read_leniently() {
     let bare = ServerRecord::parse(r#"{"pid": 42, "port": 7777}"#).expect("a record");
@@ -104,8 +96,6 @@ fn a_records_other_fields_are_read_leniently() {
     assert_eq!(numbered.started_at, None);
 }
 
-/// whoami's answer is an atm server's only with `atm` true and a pid; its port is the one it names, or the one it
-/// answered on; the rest is read leniently, a per-project server's task folder too
 #[test]
 fn a_whoami_answer_is_an_atm_servers_identity() {
     let identity =

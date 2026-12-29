@@ -1,6 +1,3 @@
-//! Workspaces in memory: for the unit tests of what reads and changes them (atm-lib's `Workspaces`, the front ends),
-//! with no state folder.
-
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
@@ -26,10 +23,8 @@ pub struct MemoryWorkspaceStore {
 #[derive(Debug)]
 struct State {
     records: BTreeMap<WorkspaceId, WorkspaceRecord>,
-    /// The order the user moved them into; those it doesn't name come after
     order: Vec<WorkspaceId>,
     access: AccessRecord,
-    /// The write count at each workspace's last change: its revision
     revisions: HashMap<WorkspaceId, u64>,
     writes: u64,
 }
@@ -47,7 +42,6 @@ impl Default for State {
 }
 
 impl State {
-    /// Every workspace, `default` first and the rest by ID.
     fn all(&self) -> Vec<WorkspaceId> {
         let default = WorkspaceId::default_workspace();
         let mut all = vec![default.clone()];
@@ -83,7 +77,6 @@ impl MemoryWorkspaceStore {
         self
     }
 
-    /// Change the state, and tell the subscriptions when it says it changed.
     fn change<T>(&self, change: impl FnOnce(&mut State) -> Result<(T, bool)>) -> Result<T> {
         let (answer, changed) = change(&mut lock(&self.state))?;
         if changed {
@@ -226,7 +219,6 @@ impl WorkspaceStore for MemoryWorkspaceStore {
                 .records
                 .get(workspace)
                 .ok_or_else(|| unknown(workspace))?;
-            // Changed on a copy, so a change that fails keeps nothing
             let mut next = record.clone();
             let changed = change(&mut next)?;
             if changed {

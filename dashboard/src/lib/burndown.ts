@@ -1,6 +1,3 @@
-// Burndown series (FR-4.1): remaining tasks and total scope over time, plus a forecast from now to the estimated
-// finish. Skipped-kind tasks are not part of the scope; blocked and in-review tasks stay "remaining" (they are not
-// done), and the forecast doesn't cover them (they wait on someone, not on agent work).
 import { sprintKey, type Forecast } from './forecast';
 import { NO_SPRINTS, type SprintModel } from './sprints';
 import { completedAt } from './timeline';
@@ -37,7 +34,6 @@ const time = (iso: string | undefined) => {
   return Number.isNaN(t) ? undefined : t;
 };
 
-/** Earliest timestamp anywhere in the tasks: the fallback creation time for tasks without created_at. */
 function earliest(tasks: Task[], now: number): number {
   const all = tasks.flatMap((t) => [t.created_at, t.updated_at, t.started_at, t.completed_at].map(time));
   const known = all.filter((t): t is number => t !== undefined);
@@ -91,11 +87,9 @@ export function burndown(
   const kind = taskKind;
   const tasks = allTasks.filter((t) => kind(t) !== 'skipped' && (focus === undefined || sprintKey(model, t) === focus));
   if (tasks.length === 0) return { points: [] };
-  // A focused closed sprint is drawn from its start to its end; an open one gets its due date marked
   const sprint = forecast.sprints.find((s) => s.key === rangeSprint(forecast, focus))?.sprint;
   const closedAt = focus !== undefined && sprint?.state === 'closed' ? time(sprint.end) : undefined;
   const end = closedAt !== undefined && closedAt < now ? closedAt : undefined;
-  // When its due date has passed, by atm's one rule (ATM-720: the end of that day, the project's day)
   const due = time(sprint?.due_end);
   const until = end ?? now;
   const untimed = !allTasks.some((t) =>
@@ -106,7 +100,6 @@ export function burndown(
   const created = tasks.map((t) => time(t.created_at) ?? fallback);
   const completed = tasks.filter((t) => kind(t) === 'done').map((t) => time(completedAt(t)) ?? fallback);
 
-  // With a range, the chart starts at `from` with the state then, and shows the changes after it
   const times = [...new Set([...created, ...completed])]
     .filter((t) => t <= until && (from === undefined || t > from))
     .sort((a, b) => a - b);
@@ -116,7 +109,6 @@ export function burndown(
   };
   const points = [...(from === undefined ? [] : [from]), ...times, until].map(at);
 
-  // The estimate that finishes last among the shown sprints: the loop's last
   const estimates = forecast.sprints
     .filter((s) => s.estimate && (focus === undefined || s.key === focus))
     .map((s) => s.estimate!);
@@ -125,8 +117,6 @@ export function burndown(
     undefined,
   );
   const current = points[points.length - 1];
-  // What the estimate doesn't cover: open tasks waiting on someone rather than on agent work, as atm says (ATM-717:
-  // `derived.agent_work`; an approved or sent-back task is agent work)
   const waiting = tasks.filter((t) => kind(t) !== 'done' && t.derived?.agent_work === false).length;
   return {
     points,

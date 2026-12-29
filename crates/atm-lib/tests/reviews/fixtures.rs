@@ -1,11 +1,9 @@
-//! What the review tests share: a scratch folder, git, and projects of a few tasks.
-
 use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use atm_lib::reviews::{NewReview, NewRound, Patch, ReviewRef, ReviewStore, RoundKind, Status};
+use atm_lib::reviews::{CodeReview, Increment, ReviewRef, ReviewStore, Status};
 use atm_lib::{AtmConfig, AtmRuntime, Project};
 
 pub const LATER: &str = "2999-01-01T00:00:00Z";
@@ -27,7 +25,6 @@ pub fn dir() -> Dir {
     let path = std::env::temp_dir().join(format!("atm-lib-reviews-{}-{count}", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).unwrap();
-    // Without Windows' `\\?\` prefix, as atm and git name the folder
     Dir(atm_common::pathtext::canonical(&path).unwrap())
 }
 
@@ -62,29 +59,53 @@ pub fn project(root: &Path, actor: &str) -> Project {
 /// folder, in an empty environment), as `actor`.
 pub fn reopen(root: &Path, actor: &str) -> Project {
     let state = root.join(".git").join("atm-state");
-    AtmRuntime::new(
+    let atm = AtmRuntime::new(
         AtmConfig::new(state),
         Arc::new(atm_db::MemoryWorkspaceStore::new()),
     )
-    .with_environment(Arc::new(atm_common::FakeEnvironment::default()))
-    .open_project(&atm_common::ProjectAddress::of_folder(root), false)
-    .unwrap()
-    .with_actor(Some(actor.into()))
+    .with_environment(Arc::new(atm_common::FakeEnvironment::default()));
+    let stores = atm_lib::register_known_stores(
+        atm_lib::StoreRegistry::default(),
+        atm_lib::ProjectRuntime::git(&atm),
+    );
+    atm.with_stores(stores)
+        .open_project(&atm_common::ProjectAddress::of_folder(root))
+        .unwrap()
+        .with_actor(Some(actor.into()))
 }
 
-pub fn round() -> NewRound {
-    NewRound {
-        // Commits as atm records them, full IDs (ATM-659)
-        kind: RoundKind::Range {
-            base: "a".repeat(40),
-            head: "b".repeat(40),
-        },
+fn base() -> atm_common::ObjectId {
+    atm_common::ObjectId::parse(&"a".repeat(40)).unwrap()
+}
+
+/// A first round by the agent: a change stored on [`base`] (a commit round's commit would have to be one the repository
+/// has, to be kept, ADR-018 §7)
+pub fn round() -> Increment {
+    Increment {
+        version: Box::new(atm_review::code_review::DiffCodeVersion {
+            base: Some(atm_lib::reviews::CommitId::new(base())),
+            patch: atm_lib::reviews::Patch(String::new()),
+        }),
         submodule: None,
-        files: Vec::new(),
-        patch: Patch(String::new()),
+        note: atm_review::code_review::Markdown::new(""),
         by: "claude:1".into(),
-        note: None,
     }
+}
+
+/// A review `title` of `tasks`, `status`, by the agent, decided by Hakan, its work starting at [`base`]
+pub fn opening(title: &str, tasks: &[&str], status: Status) -> CodeReview {
+    let data = atm_lib::reviews::review_data(
+        title,
+        "",
+        status,
+        Some("claude:1".into()),
+        vec!["Hakan".into()],
+    );
+    let tasks = tasks
+        .iter()
+        .map(|t| atm_lib::reviews::task_handle(t).unwrap())
+        .collect();
+    atm_lib::reviews::new_code_review(data, tasks, atm_lib::reviews::baseline_at(Some(&base())))
 }
 
 /// `id` as a task's ID.
@@ -93,7 +114,7 @@ pub fn tid(id: &str) -> atm_common::TaskId {
 }
 
 pub fn task(project: &Project, id: &str) -> Value {
-    json!(project.store().get_task(&tid(id)).unwrap().unwrap())
+    json!(project.data().task(&tid(id)).unwrap().unwrap())
 }
 
 /// The page of one view of `review`, as it is served
@@ -124,52 +145,59 @@ pub fn project_of(root: &Path, actor: &str, tasks: &Value, claims: &Value) -> Pr
 /// hours with no renewal leave it, and the next atm command applies the lapse (here `atm claim list`'s): the task back
 /// in to do, with its "lease expired" note.
 pub fn lapse(project: &mut Project, id: &str) {
-    project
-        .store_mut()
-        .change(&mut |work| {
-            // The store as its file has it, its lease's end moved: no command of atm's moves it back
-            let mut stored = json!(work.coordination);
-            if stored["claims"].get(id).is_some() {
-                stored["claims"][id]["lease_expires_at"] = LAPSED.into();
-            }
-            work.coordination = serde_json::from_value(stored).expect("a coordination record");
-            Ok(())
-        })
-        .unwrap();
+    let task = tid(id);
+    if let Some(held) = project.local_record().read().claim(&task) {
+        let mut stored = json!(held);
+        stored["lease_expires_at"] = LAPSED.into();
+        let lapsed = serde_json::from_value(stored).expect("a claim");
+        project
+            .write_records(&[], &[atm_lib::changes::ClaimChange::Set(task, lapsed)])
+            .unwrap();
+    }
     atm_lib::claims::expire_claims(project).unwrap();
 }
 
 /// Task `id`'s number moved to `to` at a merge (ADR-009): its old key kept as an alias, as the merge driver leaves it.
 pub fn renumber(project: &mut Project, id: &str, to: u64) {
     let id = tid(id);
-    let key = project.task_key(project.store().get_task(&id).unwrap().unwrap());
-    project
-        .store_mut()
-        .change(&mut |work| {
-            for task in work.tasks() {
-                if task.id() == Some(&id) {
-                    // Written as the merge driver writes the file, not through a command
-                    let mut stored = json!(task);
-                    stored["number"] = to.into();
-                    stored["aliases"] = json!([key]);
-                    *task = serde_json::from_value(stored).expect("a task");
-                }
-            }
-            Ok(())
-        })
-        .unwrap();
+    let before = project.data().task(&id).unwrap().unwrap();
+    let key = project.task_key(&before);
+    let mut stored = json!(before);
+    stored["number"] = to.into();
+    stored["aliases"] = json!([key]);
+    let after: atm_common::Task = serde_json::from_value(stored).expect("a task");
+    let update = atm_lib::changes::RecordWrite::UpdateTask(
+        atm_lib::TaskPlace::Working,
+        id,
+        atm_lib::changes::FieldChanges::between(&before, &after),
+    );
+    project.write_records(&[update], &[]).unwrap();
 }
 
 /// Task `id` gone from the project's task file, as another branch's merge or a hand edit can leave it.
+pub fn whole_record(project: &Project) -> atm_common::ProjectRecord {
+    let data = project.data();
+    data.working_record(
+        &data.project_settings().unwrap(),
+        data.tasks(&atm_db::Query::new()).unwrap(),
+    )
+    .unwrap()
+}
+
 pub fn drop_task(project: &mut Project, id: &str) {
-    project
-        .store_mut()
-        .change(&mut |work| {
-            let id = tid(id);
-            work.tasks().retain(|t| t.id() != Some(&id));
-            Ok(())
-        })
-        .unwrap();
+    let before = whole_record(project);
+    let id = tid(id);
+    let after = before.with_tasks(
+        before
+            .tasks()
+            .iter()
+            .filter(|t| t.id() != Some(&id))
+            .cloned()
+            .collect(),
+    );
+    let writes =
+        atm_lib::changes::record_writes(&before, &after, atm_common::Collection::Tasks).unwrap();
+    project.write_records(&writes, &[]).unwrap();
 }
 
 pub fn claim(task: &str, agent: &str, until: &str) -> Value {
@@ -182,26 +210,15 @@ pub fn waiting(
 ) -> atm_common::Result<atm_lib::reviews::ReviewHeader> {
     atm_lib::reviews::create(
         project,
-        NewReview {
-            title: "The change".into(),
-            summary: String::new(),
-            tasks: tasks
-                .iter()
-                .map(|t| atm_lib::reviews::task_handle(t).unwrap())
-                .collect(),
-            author: Some("claude:1".into()),
-            reviewers: vec!["Hakan".into()],
-            baseline: None,
-            status: Status::Waiting,
-            first: round(),
-        },
+        opening("The change", tasks, Status::Waiting),
+        &round(),
     )
 }
 
 pub fn no_review(project: &Project) -> bool {
     atm_lib::reviews::store(project)
         .unwrap()
-        .get_review(&ReviewRef("CR-1".into()))
+        .review(&ReviewRef("CR-1".into()))
         .is_err()
 }
 
@@ -209,24 +226,19 @@ pub fn task_of(project: &Project, id: &str) -> Value {
     task(&reopen(project.root().unwrap(), "claude:1"), id)
 }
 
+/// `project`'s review `header`, its data changed by `change` whatever the rules say: a review that came to it
+pub fn change_review(
+    project: &Project,
+    header: &atm_lib::reviews::ReviewHeader,
+    change: impl FnOnce(&mut atm_review::code_review::ReviewData),
+) {
+    let mut store = atm_lib::reviews::store(project).unwrap();
+    let review = store.review(&header.reference).unwrap();
+    atm_review::records::change_data(&mut *store, &review, change).unwrap();
+}
+
 pub fn open_review(project: &mut Project, tasks: &[&str]) -> atm_lib::reviews::ReviewHeader {
-    atm_lib::reviews::create(
-        project,
-        NewReview {
-            title: "Both".into(),
-            summary: String::new(),
-            tasks: tasks
-                .iter()
-                .map(|t| atm_lib::reviews::task_handle(t).unwrap())
-                .collect(),
-            author: Some("claude:1".into()),
-            reviewers: vec!["Hakan".into()],
-            baseline: None,
-            status: Status::Waiting,
-            first: round(),
-        },
-    )
-    .unwrap()
+    atm_lib::reviews::create(project, opening("Both", tasks, Status::Waiting), &round()).unwrap()
 }
 
 /// A live review opened by Hakan on the agent's change to `a.txt` (one line added), committed `one`
@@ -239,16 +251,9 @@ pub fn live(dir: &Path) -> (Project, ReviewRef) {
     std::fs::write(dir.join("a.txt"), "one\ntwo\n").unwrap();
     let baseline = atm_lib::reviews::rounds::baseline(&project.vcs().unwrap(), "HEAD").unwrap();
     let mut hakan = reopen(dir, "Hakan");
-    let header = atm_lib::reviews::create_live(
-        &mut hakan,
-        atm_lib::reviews::NewLiveReview {
-            title: "Live".into(),
-            author: Some("Hakan".into()),
-            reviewers: Vec::new(),
-            baseline,
-        },
-    )
-    .unwrap();
+    let live =
+        atm_lib::reviews::new_live_review("Live", Some("Hakan".into()), Vec::new(), baseline);
+    let header = atm_lib::reviews::create_live(&mut hakan, live).unwrap();
     (hakan, ReviewRef(header.reference.0))
 }
 

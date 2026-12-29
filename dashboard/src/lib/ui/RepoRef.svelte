@@ -1,6 +1,4 @@
 <script lang="ts">
-  // A commit or pull request reference (lib/repo.ts): a link to the repository host; plain text for a host atm can't
-  // link yet; or, without a repository address, something that looks clickable and explains how to set one
   import type { Snippet } from 'svelte';
   import { REPOSITORY_HINT, type RepoRef } from '../repo';
 

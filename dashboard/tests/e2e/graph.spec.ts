@@ -4,7 +4,6 @@ import { expect, filterButton, openDashboard, openFilters, test } from './helper
 const nodes = (page: Page) => page.locator('#dep-graph g');
 const edges = (page: Page) => page.locator('#dep-graph path[marker-end]');
 
-/** Each task's left edge, by ID. */
 async function lefts(page: Page): Promise<Record<string, number>> {
   const placed = await nodes(page).evaluateAll((gs) =>
     gs.map((g) => [g.getAttribute('data-id')!, Number(g.querySelector('rect')?.getAttribute('x'))] as const),
@@ -21,7 +20,6 @@ test.describe('dependency graph', () => {
 
   test('every task is to the right of what it waits for', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard', { tab: 'graph' });
-    // Once laid out: read at once, the graph could still be empty
     await expect(nodes(page)).toHaveCount(12);
     const x = await lefts(page);
     expect(x['T-004']).toBeGreaterThan(x['T-002']);
@@ -48,7 +46,6 @@ test.describe('dependency graph', () => {
     await filterButton(page, 'sprint', 'Phase 2').click();
     await expect(nodes(page)).toHaveCount(4);
     await expect(edges(page)).toHaveCount(2);
-    // T-008 waits on phase 1 tasks, filtered out: it starts its chain at the left
     const x = await lefts(page);
     expect(x['T-008']).toBeLessThan(x['T-009']);
     expect(x['T-009']).toBeLessThan(x['T-011']);
@@ -63,8 +60,6 @@ test.describe('dependency graph', () => {
     expect(ids).toEqual(['T-001', 'T-002', 'T-003', 'T-004', 'T-005', 'T-006', 'T-008']);
     await expect(page.locator('#dep-graph g.graph-hovered')).toHaveAttribute('data-id', 'T-008');
     await expect(page.locator('#dep-graph g.graph-faded')).toHaveCount(5);
-    // The arrows inside the chain: T-001→T-002, T-001→T-003, T-002→T-004, T-003→T-004, T-004→T-005, T-004→T-006,
-    // T-005→T-008, T-006→T-008
     await expect(page.locator('#dep-graph path.graph-chain')).toHaveCount(8);
 
     await page.mouse.move(2, 2);
@@ -74,7 +69,7 @@ test.describe('dependency graph', () => {
   test('tasks outside the filters can be hidden (the default) or grayed out', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard', { tab: 'graph' });
     const choice = page.locator('#graph-filtered');
-    await expect(choice).toHaveCount(0); // nothing is filtered out yet
+    await expect(choice).toHaveCount(0);
     await page.locator('#task-search').fill('editor');
     await expect(nodes(page)).toHaveCount(3);
     await expect(choice.locator('[data-mode="hide"]')).toHaveAttribute('aria-pressed', 'true');
@@ -98,11 +93,10 @@ test.describe('dependency graph', () => {
     await dimDone.click();
     await expect(dimDone).toHaveAttribute('aria-pressed', 'true');
     const dimmed = page.locator('#dep-graph g.graph-dimmed');
-    await expect(dimmed).toHaveCount(5); // the fixture's done tasks
+    await expect(dimmed).toHaveCount(5);
     for (const text of await dimmed.allTextContents()) expect(text).toContain('\u{2705}');
     await expect(page.locator('#dep-graph path.graph-dimmed').first()).toBeAttached();
 
-    // A status filter showing only done tasks keeps them dimmed
     await openFilters(page);
     await filterButton(page, 'status', 'done').click();
     await expect(nodes(page)).toHaveCount(5);

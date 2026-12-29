@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-// The packs the build ships, pinned by the files in node_modules (`virtual:compmd` sets its registry up from the
-// page's address, so this runs in jsdom)
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1,33 +1,11 @@
-//! A project's code reviews (docs/code-review-design.md §3.12, docs/multi-project-api.md §2.9, ATM-572): the only
-//! routes that change anything. Each is one atm-lib call (`review_requests`), as the user. `serve_request` has
-//! checked the request first: the Host, the Origin, the session token, a JSON body.
-//!
-//! | Method | Resource | Does |
-//! |---|---|---|
-//! | POST | `reviews` | open a review |
-//! | PATCH | `reviews/<CR>` | close it |
-//! | PUT | `reviews/<CR>/tasks` | the tasks it reviews |
-//! | PUT | `reviews/<CR>/baseline` | the commit a live review's working copy is compared with (ATM-1123) |
-//! | POST | `reviews/<CR>/decisions` | a reviewer's decision |
-//! | POST | `reviews/<CR>/comments` | a new chain |
-//! | PATCH | `reviews/<CR>/comments/<c>` | a comment's text or resolved box |
-//! | POST | `reviews/<CR>/comments/<c>/replies` | a reply |
-//! | POST | `reviews/<CR>/pokes` | a poke (ATM-611): a nudge its agent answers |
-//! | POST | `reviews/<CR>/reopenings` | an approved or closed review opened again, with why (ATM-1111) |
-//! | POST | `reviews/<CR>/drafts` | a draft of the user's (ATM-612), sent with their next decision |
-//! | PATCH | `reviews/<CR>/drafts/<d>` | a draft's text |
-//! | DELETE | `reviews/<CR>/drafts/<d>` | a draft thrown away |
-//!
-//! And one read here, as the user: `GET reviews/<CR>/drafts`, their drafts (another's are never shown).
-
 use atm_common::Instant;
-use atm_common::json_text::to_json;
-use atm_common::review_draft::{Draft, DraftId};
 use atm_lib::Project;
 use atm_lib::review_drafts;
 use atm_lib::review_pages::{self, ReviewChange, ReviewQuery};
-use atm_lib::review_requests;
-use atm_lib::reviews::{CommentId, ReviewRef};
+use atm_lib::review_requests::{
+    self, CommentAnswer, DraftRemoval, PokeAnswer, ReviewAnswer, ReviewDrafts,
+};
+use atm_lib::reviews::{CommentId, ReviewHeader, ReviewRef};
 use atm_lib::workspaces::{Member, project_id, workspace_id};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
@@ -40,9 +18,6 @@ use super::{
 };
 use crate::{send, send_error};
 
-/// `GET …/reviews?q=&status=&author=&reviewer=&task=&branch=`: the reviews the query keeps (`status` repeats; the
-/// others are each their first value), the latest activity first, which need the user. Never cached: a review changes
-/// with each comment.
 pub(super) fn get_reviews(project: &Member, query: &Query) -> Response {
     let first = |name: &str| query.first(name).map(String::from);
     let wanted = ReviewQuery {
@@ -59,7 +34,6 @@ pub(super) fn get_reviews(project: &Member, query: &Query) -> Response {
     }
 }
 
-/// A round's number from the query: none when it isn't given; else a whole number from 1, or why it isn't one.
 fn round_number(query: &Query, name: &str) -> Result<Option<u32>, String> {
     let Some(given) = query.first(name) else {
         return Ok(None);
@@ -72,10 +46,6 @@ fn round_number(query: &Query, name: &str) -> Result<Option<u32>, String> {
         .ok_or_else(|| format!("{name} is a round's number, from 1"))
 }
 
-/// `GET …/reviews/<CR>?round=&against=`: the review's page for one view, the whole change of a round (the latest when
-/// none) or a round against an earlier one. Never cached, as the list, except a live review's page of its working copy
-/// now (ATM-607): tagged from what it is made of (the reviews, the working copy's state, who asks), so the page's poll
-/// gets a 304 without a diff being made while nothing changed.
 pub(super) fn get_review(
     project: &Member,
     review: &ReviewRef,
@@ -101,9 +71,50 @@ pub(super) fn get_review(
     }
 }
 
-/// `GET …/reviews/live?base=` (ATM-628): the working copy against `base` (else `HEAD`) as an unsaved live view, nothing
-/// stored; tagged from the working copy's state as a live review's page is, so the page's poll gets a 304 while it is
-/// the same.
+pub(super) fn get_review_files(project: &Member, review: &ReviewRef, query: &Query) -> Response {
+    let (round, against) = match (round_number(query, "round"), round_number(query, "against")) {
+        (Ok(round), Ok(against)) => (round, against),
+        (Err(why), _) | (_, Err(why)) => return send_error(StatusCode::BAD_REQUEST, &why),
+    };
+    let paths: Vec<String> = query.all("path").map(String::from).collect();
+    match project.review_files(review, (round, against), &paths) {
+        Ok(files) => ok_json(&files, None),
+        Err(e) => error_response(&e),
+    }
+}
+
+const REVIEW_WAIT: std::time::Duration = std::time::Duration::from_secs(25);
+
+pub(super) fn wait_for_review_change(
+    project: &Member,
+    review: &ReviewRef,
+    query: &Query,
+) -> Response {
+    let since = match query.first("since") {
+        None => None,
+        Some(text) => match atm_common::review::ReviewVersion::parse(text) {
+            Some(version) => Some(version),
+            None => {
+                return send_error(
+                    StatusCode::BAD_REQUEST,
+                    "since is a review's version: 16 hexadecimal digits",
+                );
+            }
+        },
+    };
+    match project.review_changed_from(review, since, REVIEW_WAIT) {
+        Ok(Some(version)) => ok_json(
+            &review_pages::ReviewVersionAnswer {
+                review: review.clone(),
+                version,
+            },
+            None,
+        ),
+        Ok(None) => send(StatusCode::NO_CONTENT, Vec::new(), "text/plain", None, &[]),
+        Err(e) => error_response(&e),
+    }
+}
+
 pub(super) fn get_unsaved_live(project: &Member, query: &Query, request: &HeaderMap) -> Response {
     let base = query.first("base").filter(|b| !b.is_empty());
     let tag = match project.unsaved_live_stamp(base) {
@@ -121,54 +132,20 @@ pub(super) fn get_unsaved_live(project: &Member, query: &Query, request: &Header
     }
 }
 
-/// A comment made or changed: its review, its ID, and what the change left a page to show (ATM-982), so the page
-/// applies it without reading the review again; none when that couldn't be read, and the page reads it.
-#[derive(Serialize)]
-struct CommentAnswer<'a, C> {
-    review: &'a str,
-    comment: C,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    change: Option<ReviewChange>,
+fn change_of(
+    project: &Project,
+    review: &ReviewRef,
+    comment: Option<&CommentId>,
+) -> Option<ReviewChange> {
+    let _t = atm_common::timings::phase("review change: its answer");
+    review_pages::review_change(project, review, comment).ok()
 }
 
-/// A reply made: its review, its ID, the comment it answers, and what the change left a page to show.
-#[derive(Serialize)]
-struct ReplyAnswer<'a, C> {
-    review: &'a str,
-    comment: C,
-    reply_to: &'a CommentId,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    change: Option<ReviewChange>,
+fn with_change(project: &Project, header: ReviewHeader) -> ReviewAnswer {
+    let _t = atm_common::timings::phase("review change: its answer");
+    ReviewAnswer::of(project, header)
 }
 
-/// What a change to `comment` (or a reply to it) left `review` showing, for the page; none when it can't be read.
-fn change_of(project: &Project, review: &ReviewRef, comment: &CommentId) -> Option<ReviewChange> {
-    review_pages::review_change(project, review, Some(comment)).ok()
-}
-
-/// A poke made: its review and its ID.
-#[derive(Serialize)]
-struct PokeAnswer<'a, P> {
-    review: &'a str,
-    poke: P,
-}
-
-/// The user's drafts on a review.
-#[derive(Serialize)]
-struct DraftsAnswer<'a> {
-    review: &'a str,
-    drafts: Vec<Draft>,
-}
-
-/// A draft thrown away: its review, its ID, and that it is.
-#[derive(Serialize)]
-struct DraftRemoval<'a> {
-    review: &'a str,
-    draft: &'a DraftId,
-    removed: bool,
-}
-
-/// The answer to a review request at `now`: 201 with what was made, 200 with what changed, or atm-lib's refusal.
 fn review_answer<T: Serialize>(
     now: Instant,
     made: bool,
@@ -181,7 +158,7 @@ fn review_answer<T: Serialize>(
             } else {
                 StatusCode::OK
             },
-            to_json(&stamped(body, now)).into_bytes(),
+            serde_json::to_vec(&stamped(body, now)).expect("JSON values always serialize"),
             "application/json",
             None,
             &[],
@@ -190,17 +167,16 @@ fn review_answer<T: Serialize>(
     }
 }
 
-/// `POST …/reviews`: a review opened (or a draft, or a live review).
 fn post_review(project: &mut Project, body: &RequestBody, now: Instant) -> Response {
     review_answer(
         now,
         true,
         body.request()
-            .and_then(|opening| review_requests::open_review(project, opening)),
+            .and_then(|opening| review_requests::open_review(project, opening))
+            .map(|header| with_change(project, header)),
     )
 }
 
-/// `PATCH …/reviews/<CR>`: the review closed.
 fn patch_review(
     project: &mut Project,
     review: &ReviewRef,
@@ -211,11 +187,11 @@ fn patch_review(
         now,
         false,
         body.request()
-            .and_then(|closing| review_requests::close_review(project, review, &closing)),
+            .and_then(|closing| review_requests::close_review(project, review, &closing))
+            .map(|header| with_change(project, header)),
     )
 }
 
-/// `PUT …/reviews/<CR>/tasks`: the tasks it reviews, as a whole.
 fn put_review_tasks(
     project: &mut Project,
     review: &ReviewRef,
@@ -226,11 +202,11 @@ fn put_review_tasks(
         now,
         false,
         body.request()
-            .and_then(|tasks| review_requests::set_review_tasks(project, review, &tasks)),
+            .and_then(|tasks| review_requests::set_review_tasks(project, review, &tasks))
+            .map(|header| with_change(project, header)),
     )
 }
 
-/// `PUT …/reviews/<CR>/baseline`: the commit a live review's working copy is compared with (ATM-1123).
 fn put_review_baseline(
     project: &mut Project,
     review: &ReviewRef,
@@ -241,11 +217,11 @@ fn put_review_baseline(
         now,
         false,
         body.request()
-            .and_then(|baseline| review_requests::set_review_baseline(project, review, &baseline)),
+            .and_then(|baseline| review_requests::set_review_baseline(project, review, &baseline))
+            .map(|header| with_change(project, header)),
     )
 }
 
-/// `POST …/reviews/<CR>/decisions`: a reviewer's decision (or the user's, overriding who decides).
 fn post_decision(
     project: &mut Project,
     review: &ReviewRef,
@@ -256,11 +232,11 @@ fn post_decision(
         now,
         true,
         body.request()
-            .and_then(|decision| review_requests::submit_decision(project, review, &decision)),
+            .and_then(|decision| review_requests::submit_decision(project, review, &decision))
+            .map(|header| with_change(project, header)),
     )
 }
 
-/// `POST …/reviews/<CR>/comments`: a new chain.
 fn post_comment(
     project: &mut Project,
     review: &ReviewRef,
@@ -273,39 +249,14 @@ fn post_comment(
         body.request()
             .and_then(|comment| review_requests::add_comment(project, review, comment))
             .map(|id| CommentAnswer {
-                review: &review.0,
-                change: change_of(project, review, &id),
+                review: review.clone(),
+                change: change_of(project, review, Some(&id)),
                 comment: id,
+                reply_to: None,
             }),
     )
 }
 
-/// `POST …/reviews/live/comments` (ATM-628): an unsaved live view's first comment, which saves it as a live review;
-/// answered as a comment is, its review the one saved. A refused comment saves nothing.
-fn post_first_live_comment(project: &mut Project, body: &RequestBody, now: Instant) -> Response {
-    review_answer(
-        now,
-        true,
-        body.request()
-            .and_then(|first| review_requests::save_live_review(project, &first))
-            .map(|(header, id)| FirstLiveAnswer {
-                change: change_of(project, &header.reference, &id),
-                review: header.reference,
-                comment: id,
-            }),
-    )
-}
-
-/// An unsaved live view's first comment made: the review it saved, the comment's ID, and what the page shows now.
-#[derive(Serialize)]
-struct FirstLiveAnswer {
-    review: ReviewRef,
-    comment: CommentId,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    change: Option<ReviewChange>,
-}
-
-/// `PATCH …/reviews/<CR>/comments/<c>`: a comment's text, or its resolved box.
 fn patch_comment(
     project: &mut Project,
     review: &ReviewRef,
@@ -317,16 +268,19 @@ fn patch_comment(
         now,
         false,
         body.request()
-            .and_then(|update| review_requests::update_comment(project, review, comment, update))
+            .and_then(|update| {
+                let _t = atm_common::timings::phase("review change: the comment updated");
+                review_requests::update_comment(project, review, comment, update)
+            })
             .map(|()| CommentAnswer {
-                review: &review.0,
-                change: change_of(project, review, comment),
-                comment,
+                review: review.clone(),
+                change: change_of(project, review, Some(comment)),
+                comment: comment.clone(),
+                reply_to: None,
             }),
     )
 }
 
-/// `POST …/reviews/<CR>/comments/<c>/replies`: a reply.
 fn post_reply(
     project: &mut Project,
     review: &ReviewRef,
@@ -339,16 +293,15 @@ fn post_reply(
         true,
         body.request()
             .and_then(|reply| review_requests::reply_to_comment(project, review, comment, &reply))
-            .map(|id| ReplyAnswer {
-                review: &review.0,
-                change: change_of(project, review, &id),
+            .map(|id| CommentAnswer {
+                review: review.clone(),
+                change: change_of(project, review, Some(&id)),
                 comment: id,
-                reply_to: comment,
+                reply_to: Some(comment.clone()),
             }),
     )
 }
 
-/// `POST …/reviews/<CR>/pokes` (ATM-611): a poke, with an optional message.
 fn post_poke(
     project: &mut Project,
     review: &ReviewRef,
@@ -361,13 +314,13 @@ fn post_poke(
         body.request()
             .and_then(|poke| review_requests::poke_review(project, review, &poke))
             .map(|id| PokeAnswer {
-                review: &review.0,
+                review: review.clone(),
+                change: change_of(project, review, None),
                 poke: id,
             }),
     )
 }
 
-/// `POST …/reviews/<CR>/reopenings` (ATM-1111): an approved or closed review opened again, with why; its header.
 fn post_reopening(
     project: &mut Project,
     review: &ReviewRef,
@@ -378,11 +331,11 @@ fn post_reopening(
         now,
         true,
         body.request()
-            .and_then(|reopening| review_requests::reopen_review(project, review, &reopening)),
+            .and_then(|reopening| review_requests::reopen_review(project, review, &reopening))
+            .map(|header| with_change(project, header)),
     )
 }
 
-/// `GET …/reviews/<CR>/drafts` (ATM-612): the user's drafts on the review, read as the user; never cached.
 pub(super) fn get_drafts(project: &Member, review: &ReviewRef) -> Response {
     let listed = project
         .project_as_user()
@@ -390,8 +343,8 @@ pub(super) fn get_drafts(project: &Member, review: &ReviewRef) -> Response {
     match listed {
         Ok(drafts) => ok_json(
             &stamped(
-                DraftsAnswer {
-                    review: &review.0,
+                ReviewDrafts {
+                    review: review.clone(),
                     drafts,
                 },
                 now_of(project),
@@ -402,7 +355,6 @@ pub(super) fn get_drafts(project: &Member, review: &ReviewRef) -> Response {
     }
 }
 
-/// `POST …/reviews/<CR>/drafts`: a draft.
 fn post_draft(
     project: &mut Project,
     review: &ReviewRef,
@@ -417,11 +369,10 @@ fn post_draft(
     )
 }
 
-/// `PATCH …/reviews/<CR>/drafts/<d>`: a draft's text.
 fn patch_draft(
     project: &mut Project,
     review: &ReviewRef,
-    draft: &DraftId,
+    draft: &CommentId,
     body: &RequestBody,
     now: Instant,
 ) -> Response {
@@ -433,11 +384,10 @@ fn patch_draft(
     )
 }
 
-/// `DELETE …/reviews/<CR>/drafts/<d>`: a draft thrown away; its body, if any, an empty object.
 fn delete_draft(
     project: &mut Project,
     review: &ReviewRef,
-    draft: &DraftId,
+    draft: &CommentId,
     body: &RequestBody,
     now: Instant,
 ) -> Response {
@@ -451,8 +401,8 @@ fn delete_draft(
         now,
         false,
         review_drafts::remove_draft(project, review, draft).map(|()| DraftRemoval {
-            review: &review.0,
-            draft,
+            review: review.clone(),
+            draft: draft.clone(),
             removed: true,
         }),
     )
@@ -469,10 +419,8 @@ pub fn is_reviews_path(path: &str) -> bool {
     )
 }
 
-/// One of the routes of the table above.
 enum Route {
     OpenReview,
-    SaveLive,
     CloseReview(ReviewRef),
     SetTasks(ReviewRef),
     SetBaseline(ReviewRef),
@@ -483,20 +431,15 @@ enum Route {
     Poke(ReviewRef),
     Reopen(ReviewRef),
     AddDraft(ReviewRef),
-    UpdateDraft(ReviewRef, DraftId),
-    RemoveDraft(ReviewRef, DraftId),
+    UpdateDraft(ReviewRef, CommentId),
+    RemoveDraft(ReviewRef, CommentId),
 }
 
-/// The route for `method` on `resource` (past `reviews`): a resource no route has is 404, one the method isn't for
-/// 405.
 fn route(method: &Method, resource: &[&str]) -> Result<Route, (StatusCode, &'static str)> {
     let review = |cr: &str| ReviewRef(cr.to_string());
     let comment = |c: &str| CommentId(c.to_string());
-    let draft = |d: &str| DraftId(d.to_string());
     Ok(match (method.as_str(), resource) {
         ("POST", []) => Route::OpenReview,
-        // An unsaved live view's first comment saves it (ATM-628): `live` is never a review's reference
-        ("POST", [review_pages::UNSAVED_LIVE, "comments"]) => Route::SaveLive,
         ("PATCH", [cr]) => Route::CloseReview(review(cr)),
         ("PUT", [cr, "tasks"]) => Route::SetTasks(review(cr)),
         ("PUT", [cr, "baseline"]) => Route::SetBaseline(review(cr)),
@@ -507,8 +450,8 @@ fn route(method: &Method, resource: &[&str]) -> Result<Route, (StatusCode, &'sta
         ("POST", [cr, "pokes"]) => Route::Poke(review(cr)),
         ("POST", [cr, "reopenings"]) => Route::Reopen(review(cr)),
         ("POST", [cr, "drafts"]) => Route::AddDraft(review(cr)),
-        ("PATCH", [cr, "drafts", d]) => Route::UpdateDraft(review(cr), draft(d)),
-        ("DELETE", [cr, "drafts", d]) => Route::RemoveDraft(review(cr), draft(d)),
+        ("PATCH", [cr, "drafts", d]) => Route::UpdateDraft(review(cr), comment(d)),
+        ("DELETE", [cr, "drafts", d]) => Route::RemoveDraft(review(cr), comment(d)),
         (
             _,
             []
@@ -554,16 +497,16 @@ pub fn serve_review_change(
         return send_error(StatusCode::NOT_FOUND, "unknown workspace");
     };
     let now = now_in(&workspace);
-    // As the user at the machine, never an agent's identity
+    let opening = atm_common::timings::phase("review change: the project opened as the user");
     let member = project_id(p).and_then(|p| workspace.member(&p));
     let mut project = match member.and_then(|m| m.project_as_user()) {
         Ok(project) => project,
         Err(e) => return error_response(&e),
     };
+    drop(opening);
     let reviews = &mut project;
     match route {
         Route::OpenReview => post_review(reviews, body, now),
-        Route::SaveLive => post_first_live_comment(reviews, body, now),
         Route::CloseReview(review) => patch_review(reviews, &review, body, now),
         Route::SetTasks(review) => put_review_tasks(reviews, &review, body, now),
         Route::SetBaseline(review) => put_review_baseline(reviews, &review, body, now),

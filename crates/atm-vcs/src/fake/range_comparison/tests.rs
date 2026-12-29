@@ -1,5 +1,3 @@
-//! The fake's range comparison on a history of two versions of a branch: what it pairs, how, and in which order.
-
 use crate::fake::{FakeRepository, id};
 use crate::{CommitPairing, CommitRange, Rev};
 
@@ -14,8 +12,6 @@ fn range(base: &str, head: &str) -> CommitRange {
     }
 }
 
-/// `base`, then the old version (`o1` a, `o2` b, `o3` c, `o4` e) and the new one from `base` again (`n1` a rebased onto
-/// `n0`, which changed a.md far from its hunk, `n2` b amended, `n3` d, `n4` e reworded)
 fn branches() -> FakeRepository {
     let mut repo = FakeRepository::default();
     repo.commit_on_head(
@@ -109,8 +105,6 @@ fn a_range_compared_with_itself_is_every_commit_the_same_and_an_empty_one_has_no
     );
 }
 
-/// As git's patch ID: a hunk whose context the rebase changed is another patch (its subject pairs it, changed); a
-/// binary file the same bytes is the same patch; a commit that changes nothing has none, and pairs by its subject
 #[test]
 fn context_binary_files_and_empty_commits_count_as_git_counts_them() {
     let mut repo = FakeRepository::default();

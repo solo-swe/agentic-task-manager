@@ -1,6 +1,3 @@
-//! Files and folders in a test's own folder: a file replaced whole, the state folder and its private files its
-//! owner's only, and the legacy folder moved once.
-
 use std::fs;
 
 use super::super::{MOVED_NOTE, move_legacy_state, write_text_atomic};
@@ -45,7 +42,6 @@ fn a_file_is_replaced_whole() {
 fn a_file_that_cant_be_written_leaves_nothing_behind() {
     let dir = Scratch::new();
     assert!(write_text_atomic(&dir.join("missing/x.json"), "one").is_err());
-    // A folder where the file goes: written, but not moved into place
     fs::create_dir(dir.join("taken")).unwrap();
     fs::write(dir.join("taken/inside"), "").unwrap();
     assert!(write_text_atomic(&dir.join("taken"), "one").is_err());
@@ -56,8 +52,6 @@ fn a_file_that_cant_be_written_leaves_nothing_behind() {
     );
 }
 
-/// ATM-673, audit C10: the state folder is its owner's only however it got there, and so are its private files,
-/// a new one and one replaced over a file another user could read
 #[cfg(unix)]
 #[test]
 fn the_state_folder_and_its_private_files_are_the_owners_only() {
@@ -95,7 +89,6 @@ fn the_legacy_folder_moves_once_and_leaves_a_note() {
     assert!(state.join("projects.json").exists() && state.join("server.json").exists());
     assert!(state.join("skills/claude-code").is_dir());
     let note = fs::read_to_string(legacy.join(MOVED_NOTE)).unwrap();
-    // The new folder named as atm shows a path, `/` between every part (T-480, ATM-995)
     assert!(
         note.contains(&format!("\n{}\n", crate::PathText::shown(&state))),
         "{note}"
@@ -105,7 +98,6 @@ fn the_legacy_folder_moves_once_and_leaves_a_note() {
         1,
         "only the note is left"
     );
-    // A second run: the state folder exists, nothing moves again
     fs::write(legacy.join("projects.json"), "{\"again\": 1}").unwrap();
     move_legacy_state(&legacy, &state);
     assert_eq!(
@@ -114,8 +106,6 @@ fn the_legacy_folder_moves_once_and_leaves_a_note() {
     );
 }
 
-/// T-501: with nothing set, the state folder is the platform's, which takes in the legacy folder in the environment's
-/// home folder the first time; that state folder has it as its legacy folder from then on, and no other folder does
 #[test]
 fn the_platforms_state_folder_takes_in_the_legacy_folder_of_its_home() {
     let dir = Scratch::new();
@@ -147,14 +137,12 @@ fn nothing_moves_without_a_legacy_folder_or_into_an_existing_state_or_twice() {
     fs::create_dir_all(&state).unwrap();
     move_legacy_state(&legacy, &state);
     assert!(legacy.join("projects.json").exists() && !legacy.join(MOVED_NOTE).exists());
-    // A legacy folder holding the note was moved already, by another atm
     fs::remove_dir_all(&state).unwrap();
     fs::write(legacy.join(MOVED_NOTE), "moved").unwrap();
     move_legacy_state(&legacy, &state);
     assert!(!state.exists());
 }
 
-/// A folder that can't be moved there (its parent a file) stays, with its content and no note
 #[test]
 fn a_legacy_folder_that_cant_be_moved_stays_as_it_is() {
     let dir = Scratch::new();

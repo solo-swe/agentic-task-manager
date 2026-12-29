@@ -1,10 +1,4 @@
 <script lang="ts">
-  // A workspace on the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1). Its head: its mark (a
-  // click picks its icon and color), its name (the pen edits it in place), Make active (as the switcher; in the web
-  // app, which has none, Open workspace, its page: ATM-907) and Delete…
-  // (never `default`). Below, its projects as cards (each removable; a missing one marked), Add project (a project atm
-  // knows, or a folder in the app) and Remove missing projects (the app's). Each change is saved as it is made. Remove
-  // and Delete confirm first, saying folders and tasks stay; they close the workspace's tabs in this window.
   import { untrack } from 'svelte';
   import { inApp } from '../api/http';
   import {
@@ -49,9 +43,7 @@
   }: {
     workspace: WorkspaceEntry;
     adding?: boolean;
-    /** Its deletion asked as it opens (`&delete`: the sidebar switcher's Delete workspace…, ATM-843) */
     askDelete?: boolean;
-    /** A project's removal asked as its projects are read (`&remove=<id>`: a project's right-click, ATM-845) */
     askRemove?: string | null;
   } = $props();
 
@@ -59,12 +51,9 @@
   const active = $derived(id === dashboard.workspace);
   let members = $state.raw(new Map<string, WorkspaceMember[]>());
   const own = $derived(members.get(id) ?? []);
-  // Its remote projects, by machine, after its own (ATM-1053): listed here, opened from the sidebar, removed from either
-  // (ATM-1107)
   let remote = $state.raw<RemoteProject[]>([]);
   const machines = $derived(byMachine(remote));
   const count = $derived(own.length + remote.length);
-  /** A machine's group heading: its name, and its connection's state while it isn't connected */
   function machineHeading(group: MachineEntries): string {
     const state = machineLinks.of(group.machine)?.state;
     return state && state.kind !== 'connected'
@@ -81,7 +70,6 @@
   );
   let problem = $state<string | null>(null);
 
-  /** Every workspace's members: this one's, and those another could add from */
   async function readMembers() {
     const [all, listed] = await Promise.all([
       Promise.all(dashboard.workspaces.map(async (w) => [w.id, await loadMembers(w.id)] as const)),
@@ -90,14 +78,11 @@
     members = new Map(all);
     remote = listed;
   }
-  // Read as it opens, and again each time the workspaces are: a project added elsewhere (the Add machine dialog's
-  // projects, another window) shows here too
   $effect(() => {
     void dashboard.workspaces;
     void untrack(readMembers);
   });
 
-  /** A change made: its refusal shown, or the lists read again */
   async function changed(result: { ok: true } | { ok: false; message: string }) {
     problem = result.ok ? null : result.message;
     await dashboard.loader.reloadWorkspaces();
@@ -108,7 +93,6 @@
     await changed(await editWorkspace(id, look));
   }
 
-  // The name, edited in place: Enter or leaving the box saves it, Escape leaves it as it was
   let renaming = $state(false);
   let name = $state('');
   function rename() {
@@ -122,15 +106,12 @@
     if (next !== (workspace.name ?? '')) await saveLook({ name: next });
   }
 
-  // The confirmations: a project's removal, the workspace's deletion
   let removing = $state<WorkspaceMember | null>(null);
   let deleting = $state(false);
   $effect(() => {
     if (askDelete && id !== 'default') deleting = true;
   });
-  // A remote entry's removal (ATM-1107): its row's ×, or a remote project's right-click
   let removingRemote = $state<{ group: MachineEntries; entry: MachineEntry } | null>(null);
-  // Asked once, when the project is among those read: one of its own, else the remote entry that lists it
   let askedRemove: string | null = null;
   $effect(() => {
     if (!askRemove || askedRemove === askRemove) return;
@@ -150,9 +131,7 @@
   });
   type Closing = { open: AppTab[]; pinned: AppTab[] };
   const none: Closing = { open: [], pinned: [] };
-  /** Its tabs in this window a removal closes (the app's): of one project, or all of its */
   const closing = (project?: string): Closing => (inApp ? closingTabs(appTabs.tabs, id, project) : none);
-  /** Those a remote entry's removal closes: of the projects no other entry lists any more */
   const closingRemote = (group: MachineEntries, entry: MachineEntry): Closing =>
     inApp ? remoteClosingTabs(appTabs.tabs, id, group, entry, remoteHome) : none;
   const tabsNote = ({ open, pinned }: Closing) => {
@@ -177,7 +156,6 @@
 
   async function removeRemote(group: MachineEntries, entry: MachineEntry) {
     removingRemote = null;
-    // Read before the change: once the entry is gone, its projects' homes are forgotten
     const tabs = closingRemote(group, entry);
     const result = await removeRemoteEntry(id, {
       machine: group.machine,
@@ -197,7 +175,6 @@
     }
     closeTabs(closing());
     await dashboard.loader.reloadWorkspaces();
-    // The screen stays, on the workspace shown (`default`, when it was this one)
     if (active) makeActive('default');
     else navigate(dashboard.workspacesScreen({ selected: dashboard.workspace }), { replace: true });
   }

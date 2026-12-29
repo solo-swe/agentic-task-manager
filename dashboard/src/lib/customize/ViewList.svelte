@@ -1,8 +1,4 @@
 <script lang="ts" generics="T extends string">
-  // One view of the user's customization (ATM-903, docs/ui-simplification-design.md §5.1): its tabs in their order,
-  // each switched on (shown) or off, as a group of rows. Drag a row by its handle, or ⌥↑ and ⌥↓ on its switch, to move
-  // it; the last tab shown can't be switched off, so a page always has one. The cards' chips are listed the same way
-  // (ATM-905, §5.2), where none need stay on
   import { tick, type Snippet } from 'svelte';
   import { isLastShown, move, setShown, toggle, type ViewTab } from '../customization';
   import Icon, { type IconName } from '../ui/Icon.svelte';
@@ -20,30 +16,19 @@
     locked = () => false,
     onfeatures,
   }: {
-    /** Whether a row is always shown (a project's Kanban, All Projects' Overview): moved, never switched off */
     locked?: (tab: T) => boolean;
-    /** Prefix of its elements' ids: `<id>-<tab>` for a tab's switch */
     id: string;
-    /** Its heading; none when the page heads it itself, with an element whose id is `<id>-title` (Look's labels) */
     title?: string;
     view: readonly ViewTab<T>[];
-    /** A row's name, and its icon if it has one (a tab's: tabs.ts `tabEntry`) */
     entry: (tab: T) => { label: string; icon?: IconName };
     onchange: (view: ViewTab<T>[]) => void;
-    /** Whether one row stays on: a view's tabs, not the cards' chips */
     keepOne?: boolean;
-    /** What a row has before its switch (a chip's text or color) */
     control?: Snippet<[T]>;
-    /** What comes between the title and the rows */
     children?: Snippet;
-    /** Whether a row's feature is turned off (ATM-964, docs/settings-page-design.md §3.3): grayed in its place, neither
-     * switched nor moved, its switch kept for when it is turned on */
     off?: (tab: T) => boolean;
-    /** A grayed row's "off in Features": the Features section, at the row's switch */
     onfeatures?: (tab: T) => void;
   } = $props();
 
-  // The switches, to keep the focus on the one moved (`$state`, as `bind:this` into an object's property needs)
   const boxes: Partial<Record<string, HTMLInputElement>> = $state({});
   async function onkeydown(e: KeyboardEvent, tab: T) {
     const step = !e.altKey ? 0 : e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
@@ -54,14 +39,9 @@
     boxes[tab]?.focus();
   }
 
-  // Moving a row with the pointer, as a list in the system settings does: pressed on its handle, the row lifts and
-  // follows the pointer, the others slide aside to open its new place, and let go it drops there. The rows stay where
-  // they are in the page while it moves (each slides by a transform); the view changes once, on the drop
   let list = $state<HTMLUListElement>();
   const rows: Partial<Record<string, HTMLElement>> = $state({});
-  /** The row carried: where it was, where it goes, and how far the pointer is into it */
   let drag = $state<{ tab: T; from: number; to: number; grab: number; slots: number[] } | null>(null);
-  /** The carried row's top, in the list's coordinates, following the pointer */
   let top = $state(0);
 
   function lift(e: PointerEvent, tab: T) {
@@ -70,7 +50,6 @@
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const from = view.findIndex((t) => t.tab === tab);
     if (from < 0 || !rows[tab]) return;
-    // Each row's place, measured as the drag starts
     const slots = view.map((t) => rows[t.tab]?.offsetTop ?? 0);
     drag = { tab, from, to: from, grab: e.clientY - list.getBoundingClientRect().top - slots[from], slots };
     top = slots[from];
@@ -81,7 +60,6 @@
     const { slots, grab } = drag;
     const last = slots.length - 1;
     top = Math.max(slots[0], Math.min(slots[last], e.clientY - list.getBoundingClientRect().top - grab));
-    // The slot whose place is nearest the row's
     let to = 0;
     for (let i = 1; i <= last; i++) if (Math.abs(slots[i] - top) < Math.abs(slots[to] - top)) to = i;
     if (to !== drag.to) drag = { ...drag, to };
@@ -94,8 +72,6 @@
     if (to !== from) onchange(move(view, tab, to - from));
   }
 
-  /** How far a row slides while another is carried: the carried one to the pointer, those between its old and new
-   * place by one slot, toward its old place */
   function shift(index: number): number {
     if (!drag || !drag.slots.length) return 0;
     const { from, to, slots } = drag;

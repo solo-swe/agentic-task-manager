@@ -8,7 +8,6 @@ import standard from '../fixtures/standard.json';
 import { compmdSettled } from './compmd.helpers';
 import { loadIntoDashboard } from './components.helpers';
 
-// Help renders docs/help.md with the real CompMD, as the served module has it
 const loadCompmd = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/compmd', async (actual) => {
   const { realCompmd } = await import('./compmd.helpers');
@@ -22,7 +21,6 @@ async function shown(address: string) {
   return document.querySelector<HTMLElement>('#help-topic')!;
 }
 
-// The Help page (ATM-964, docs/settings-page-design.md §4): the Help dialog before
 describe('HelpPage', () => {
   beforeEach(() => loadIntoDashboard(standard));
 
@@ -34,7 +32,6 @@ describe('HelpPage', () => {
     expect(items).toContain('Running agents in parallel');
     expect(topic).toHaveAttribute('data-topic', 'introduction');
     expect(topic.querySelector('.compmd')).toHaveAttribute('data-compmd', 'ready');
-    // The list beside it is where to jump from: the text's own "Jump to:" line is gone
     expect(topic).not.toHaveTextContent('Jump to:');
     expect(document.querySelector('#help-item-introduction')).toHaveAttribute('aria-current', 'page');
   });

@@ -1,6 +1,3 @@
-//! A workspace's look and place (ATM-839, ATM-840, ATM-841): made with its name, icon and color, changed, and moved
-//! among the others; and the request bodies that ask for them.
-
 use atm_common::{Error, Result, WorkspaceId, WorkspaceLook};
 use atm_db::LookEdit;
 use serde::{Deserialize, Serialize};
@@ -25,7 +22,7 @@ pub struct NewWorkspace {
 
 /// A workspace's change (the server's PATCH body; the app's `edit_workspace`): each of its look given is set, an
 /// empty one cleared; `order` moves it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(default, deny_unknown_fields)]
 pub struct WorkspaceChange {
     /// The name it shows.
@@ -39,7 +36,7 @@ pub struct WorkspaceChange {
 }
 
 /// Where a workspace moves to: just before `before`, or to the end without one.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(default, deny_unknown_fields)]
 pub struct WorkspaceOrder {
     /// The workspace it goes before.
@@ -47,7 +44,7 @@ pub struct WorkspaceOrder {
 }
 
 /// A workspace in the list of them: how many projects it lists, and how it looks.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct WorkspaceOverview {
     pub id: WorkspaceId,
     /// How many projects it lists.
@@ -57,23 +54,32 @@ pub struct WorkspaceOverview {
 }
 
 /// The workspaces, in the user's order (ATM-839), and the one opened last.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct WorkspaceList {
     pub workspaces: Vec<WorkspaceOverview>,
     pub recent: WorkspaceId,
 }
 
+/// A workspace deleted: which, and that it is; its projects stay.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct WorkspaceDeletion {
+    pub workspace: WorkspaceId,
+    pub deleted: bool,
+}
+
 /// A workspace made or changed: its look afterwards and, when it was moved, the order afterwards.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct WorkspaceEdit {
     pub workspace: WorkspaceId,
     /// Whether it was made here (served only then).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
     pub created: bool,
     /// Its look afterwards; none when the change didn't touch it.
     #[serde(flatten)]
     pub look: WorkspaceLook,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Vec<WorkspaceId>)]
     pub order: Option<Vec<WorkspaceId>>,
 }
 
@@ -106,7 +112,6 @@ impl Workspaces {
             icon: icon.map(String::from),
             color: color.map(String::from),
         };
-        // A value that isn't one is refused before whether the workspace is there is asked
         edit.check()?;
         let look = self.store().edit_look(id, &edit)?;
         Ok(WorkspaceEdit {

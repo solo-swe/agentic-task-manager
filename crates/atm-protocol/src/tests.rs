@@ -31,9 +31,6 @@ fn the_protocol_is_atm_on_its_socket() {
     };
 }
 
-/// corridor's rules for a protocol's name (`^[a-z0-9][a-z0-9.-]{0,63}$`) and a Unix socket's path (`~/…` or absolute;
-/// each part letters, digits, `.`, `_`, `-` or spaces, none `.` or `..`; at most 255 bytes), as its docs give them:
-/// it checks them only when it connects or serves, so they are checked here first.
 #[test]
 fn the_name_and_the_socket_are_in_corridors_patterns() {
     let name = AtmProtocol::NAME.as_bytes();
@@ -206,7 +203,6 @@ fn bodies_are_limited_and_must_be_base64() {
             .to_string()
     };
     assert_eq!(error("not base64!".to_owned()), "the body isn't base64");
-    // Refused by its encoded length (a whole number of base64's 3-byte groups, so the size told is exact)
     assert_eq!((MAX_BODY + 5) % 3, 0);
     let over = BASE64.encode(vec![7; MAX_BODY + 5]);
     assert!(over.len() > MAX_BODY.div_ceil(3) * 4);
@@ -215,7 +211,6 @@ fn bodies_are_limited_and_must_be_base64() {
         format!("the body is {} bytes, over {MAX_BODY}", MAX_BODY + 5)
     );
     assert_eq!(HttpBody::new(vec![1, 2]).unwrap().as_bytes(), [1, 2]);
-    // At the encoded length's limit, but more bytes than MAX_BODY once decoded
     let just_over = BASE64.encode(vec![7; MAX_BODY + 1]);
     assert_eq!(just_over.len(), MAX_BODY.div_ceil(3) * 4);
     assert_eq!(
@@ -236,7 +231,6 @@ fn statuses_are_100_to_599() {
     }
 }
 
-/// The largest call and reply the limits allow fit in one corridor message.
 #[test]
 fn the_largest_call_and_reply_fit_in_a_corridor_message() {
     let headers = (0..MAX_HEADERS)
@@ -276,7 +270,6 @@ fn id(text: &str) -> RemoteId {
     RemoteId::new(text).unwrap()
 }
 
-/// ATM-1048: each subscription and the event round-trip as their JSON
 #[test]
 fn subscriptions_and_their_event_round_trip_as_json() {
     let cases = [
@@ -318,7 +311,6 @@ fn subscriptions_and_their_event_round_trip_as_json() {
     );
 }
 
-/// ATM-1048: a subscription or event that isn't one is refused as it is read, an ID that isn't one among them
 #[test]
 fn malformed_subscriptions_and_events_are_refused() {
     let refused = [
@@ -341,8 +333,6 @@ fn malformed_subscriptions_and_events_are_refused() {
     assert!(serde_json::from_value::<Event>(json!("deleted")).is_err());
 }
 
-/// ATM-1048: IDs of letters, digits, `-`, `_` and `.`, up to the limit: every ID atm makes (a project's may start with
-/// `-` or `.`)
 #[test]
 fn ids_are_short_plain_tokens() {
     for good in [

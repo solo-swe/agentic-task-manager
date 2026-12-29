@@ -1,5 +1,3 @@
-// The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1) in the browser: create, add, remove and
-// delete, each through the server's routes (ATM-841) with the page's session token, the fake server playing atm-lib.
 import { addressOf, expect, follow, openDashboard, test } from './helpers';
 
 test.describe('the Workspaces screen', () => {
@@ -16,7 +14,6 @@ test.describe('the Workspaces screen', () => {
     await name.fill('Work');
     await expect(page.locator('#workspace-draft-problem')).toHaveText('There is a workspace called Work already.');
     await name.fill('Side projects');
-    // Its icon by a click on its mark, then on one
     await page.locator('#workspace-draft-look-trigger').click();
     await page.locator('#workspace-draft-look-menu [data-icon="flask-conical"]').click();
     await page.keyboard.press('Escape');
@@ -25,7 +22,6 @@ test.describe('the Workspaces screen', () => {
     await expect.poll(() => addressOf(page)).toBe('/w/side-projects/workspaces?w=side-projects');
     const sent = tasksServer.workspaceChanges.map((c) => [c.method, c.path, c.body]);
     expect(sent).toEqual([
-      // The first color no workspace has: none has one here
       [
         'POST',
         '/api/v2/workspaces',
@@ -34,7 +30,6 @@ test.describe('the Workspaces screen', () => {
       ['POST', '/api/v2/workspaces/side-projects/projects', { workspace: 'default', project: tasksServer.projectId }],
     ]);
     expect(tasksServer.workspaceChanges.every((c) => !!c.session)).toBe(true);
-    // Listed, active, with its project
     const row = page.locator('.workspace-row[data-id="side-projects"]');
     await expect(row).toContainText('Side projects');
     await expect(row).toContainText('active');
@@ -55,7 +50,6 @@ test.describe('the Workspaces screen', () => {
       await expect(page.locator('#workspace-known-none')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.locator('#workspace-project-count')).toHaveText('1');
-      // Remove, on hover: asked first, saying its folder and tasks stay
       const listed = page.locator('#workspace-projects li').first();
       await listed.hover();
       await listed.locator('.workspace-remove').click();
@@ -98,7 +92,6 @@ test.describe('the Workspaces screen', () => {
       tasksServer.workspaces(['work']);
       await openDashboard(page, tasksServer, 'standard');
       await page.goto('/workspaces?w=work');
-      // The name in place (the pen), the color by a click on the mark
       await page.locator('#workspace-rename').click();
       await page.locator('#workspace-name').fill('Office');
       await page.locator('#workspace-name').press('Enter');
@@ -118,7 +111,6 @@ test.describe('the Workspaces screen', () => {
         ['PATCH', '/api/v2/workspaces/work', { color: 'green' }],
         ['DELETE', '/api/v2/workspaces/work', {}],
       ]);
-      // The screen stays, on the one shown; default has no Delete
       await expect.poll(() => addressOf(page)).toBe('/workspaces?w=default');
       await expect(page.locator('#workspace-delete')).toHaveCount(0);
     },
@@ -138,7 +130,6 @@ test.describe('the Workspaces screen', () => {
     await page.locator('#workspace-delete').click();
     await expect(page.locator('#workspace-delete-dialog-panel')).toContainText('It lists 1 project. They stay');
     await page.locator('#workspace-delete-confirm').click();
-    // default's addresses have no /w/
     await expect.poll(() => addressOf(page)).toBe('/workspaces?w=default');
     await expect(page.locator('.workspace-row[data-id="work"]')).toHaveCount(0);
     await expect(page.locator('#workspace-editor')).toHaveAttribute('data-id', 'default');

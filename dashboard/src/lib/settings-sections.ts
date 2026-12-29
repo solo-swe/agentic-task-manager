@@ -1,7 +1,6 @@
-// The Settings page's sections and what its search finds (ATM-964, docs/settings-page-design.md §3): each section's
-// name and the names of its rows, so typing a row's name finds the section that has it.
 import { OVERVIEW_TABS, SETTINGS_SECTIONS, type SettingsSection } from './address';
 import { ALL_TAB_FEATURE, PROJECT_TAB_FEATURE, type Feature } from './customization';
+import { keyRows } from './key-settings';
 import type { ReviewMode } from './review';
 import { tabEntry, VIEWS } from './tabs';
 import type { IconName } from './ui/Icon.svelte';
@@ -12,11 +11,11 @@ export const SECTION_LABELS: Record<SettingsSection, string> = {
   tabs: 'Header and tabs',
   sidebar: 'Sidebar',
   features: 'Features',
+  keys: 'Keys',
   general: 'General',
   about: 'About',
 };
 
-/** The rows of each section, by name, as the search reads them */
 const SECTION_ROWS: Record<SettingsSection, readonly string[]> = {
   look: [
     'Mode',
@@ -34,7 +33,6 @@ const SECTION_ROWS: Record<SettingsSection, readonly string[]> = {
     'Components',
   ],
   documents: ['Document style', 'Text size', 'Font'],
-  // Every tab, by the name its tab bar gives it: Tabs is where each is shown or hidden; then the header's pills
   tabs: [
     'Views',
     'A project',
@@ -76,6 +74,7 @@ const SECTION_ROWS: Record<SettingsSection, readonly string[]> = {
     'Workspaces',
     'Remote projects',
   ],
+  keys: ['Shortcuts', 'Keyboard', 'Reset all', ...keyRows(false).map((row) => row.does)],
   general: [
     'Updates',
     'Auto-refresh',
@@ -89,6 +88,8 @@ const SECTION_ROWS: Record<SettingsSection, readonly string[]> = {
     'The count on the app’s icon',
     'The count on the title bar',
     'The count on a project’s tab',
+    'Quick add',
+    'Shortcut',
   ],
   about: ['Version', 'License', 'Source', 'Author', 'Rendering', 'CompMD'],
 };

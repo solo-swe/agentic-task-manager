@@ -3,9 +3,6 @@ import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultCustomization, everything, withFeature, type Customization } from '../../src/lib/customization';
 
-// The Settings page (settings/SettingsPage.svelte, ATM-964, docs/settings-page-design.md §3): its sections down the
-// left under a search, the one its address names on the right; and Look, its first, with the cards' chips. What atm
-// keeps is faked (lib/api/customization): it keeps what it is sent
 const api = vi.hoisted(() => ({ saved: [] as unknown[] }));
 vi.mock('../../src/lib/api/customization', () => ({
   loadCustomization: async () => null,
@@ -26,7 +23,6 @@ const settle = async () => {
 const items = (container: HTMLElement) =>
   [...container.querySelectorAll('#settings-list button')].map((b) => b.textContent!.trim());
 const shownSection = (container: HTMLElement) => container.querySelector('#settings-main section')?.id;
-/** A list's rows, each `☑ Name`, `☐ Name`, or `– Name` for one whose feature is off */
 const rows = (container: HTMLElement, list: string) =>
   [...container.querySelectorAll<HTMLElement>(`#${list} > li`)].map((row) => {
     const name = row.querySelector('.customize-name')!.textContent!.trim();
@@ -50,6 +46,7 @@ describe('SettingsPage', () => {
       'Header and tabs',
       'Sidebar',
       'Features',
+      'Keys',
       'General',
       'About',
     ]);
@@ -63,7 +60,6 @@ describe('SettingsPage', () => {
     ['/settings/features', 'settings-features'],
     ['/settings/general', 'settings-general'],
     ['/settings/about', 'settings-about'],
-    // Task cards, Header and Notifications, sections before they were parts of others: an address no section has
     ['/settings/cards', 'settings-look'],
     ['/settings/header', 'settings-look'],
     ['/settings/notifications', 'settings-look'],
@@ -107,7 +103,8 @@ describe('SettingsPage', () => {
     expect(currentAddress()).toBe('/settings/features');
   });
 
-  it('General: the browser’s auto-refresh, its interval applied on change', async () => {
+  it('General: auto-refresh where the page isn’t live, its interval applied on change', async () => {
+    dashboard.live = false;
     const { container } = render(SettingsPage, { address: '/settings/general' });
     const check = container.querySelector<HTMLInputElement>('#auto-refresh-check')!;
     const before = dashboard.autoRefresh;
@@ -122,15 +119,16 @@ describe('SettingsPage', () => {
     dashboard.live = true;
     await settle();
     expect(container.querySelector('#general-live')).toHaveTextContent('The page updates as tasks change.');
-    dashboard.live = false;
   });
 
-  it('General has Updates, then Notifications, whose icon and notification in the browser it says are the app’s', () => {
+  it('General has Updates, Notifications, whose icon and notification in the browser it says are the app’s, and Quick add', () => {
     const { container } = render(SettingsPage, { address: '/settings/general' });
     expect([...container.querySelectorAll('#settings-general .settings-label')].map((l) => l.textContent)).toEqual([
       'Updates',
       'Notifications',
+      'Quick add',
     ]);
+    expect(container.querySelector('#quick-add-browser')).not.toBeNull();
     expect(container.querySelector('#notifications-app-only')).toHaveTextContent('The atm app can also show');
     expect(container.querySelector('#needs-you-badge-check')).toBeNull();
     expect(container.querySelector('#needs-you-notify-check')).toBeNull();
@@ -143,7 +141,6 @@ describe('Settings ▸ Look', () => {
     expect(
       [...container.querySelectorAll('#settings-look .look-choices .settings-label')].map((l) => l.textContent),
     ).toEqual(['Mode', 'Board', 'Color theme', 'Task cards']);
-    // The chips' list is headed by that label, as the others are
     expect(container.querySelector('#settings-look .customize-title')).toBeNull();
     expect(container.querySelector('#customize-chips')!.closest('section')).toHaveAttribute(
       'aria-labelledby',
@@ -183,7 +180,6 @@ describe('Settings ▸ Look', () => {
       { chip: 'priority', shown: true, look: 'text' },
     ]);
     expect(container.querySelector('#settings-look-preview [data-id="T-12"] .kind-chip')).toBeNull();
-    // None need stay on
     await fireEvent.click(container.querySelector('#customize-chips-priority')!);
     await fireEvent.click(container.querySelector('#customize-chips-kind')!);
     await settle();

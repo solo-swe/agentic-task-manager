@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { seenAtFirst, unseenOf, withSeen } from '../../src/lib/reviews/unseen';
 import type { Chain, ReviewComment } from '../../src/lib/reviews/types';
 
-// What came on a review since its page opened (lib/reviews/unseen.ts, ATM-733)
-
 const YOU = 'Hakan Serce';
 const comment = (id: string, author = 'claude:a', more: Partial<ReviewComment> = {}): ReviewComment => ({
   id,

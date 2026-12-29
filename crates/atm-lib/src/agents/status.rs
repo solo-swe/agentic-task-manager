@@ -1,6 +1,3 @@
-//! What is installed where: per skill folder and scope, each skill's state, the harnesses found, and the harnesses that
-//! would list atm's skills twice.
-
 use std::path::Path;
 
 use atm_common::PathText;
@@ -31,7 +28,6 @@ pub struct FolderSkills {
 }
 
 impl FolderSkills {
-    /// Whether atm's skills are in its folder (linked, copied or stale).
     fn has_skills(&self) -> bool {
         self.skills.iter().any(|s| {
             matches!(
@@ -59,8 +55,29 @@ impl Serialize for FolderSkills {
     }
 }
 
+const _: () = {
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "FolderSkills")]
+    struct ServedFolderSkills {
+        harness: String,
+        label: String,
+        detected: bool,
+        scope: SkillScope,
+        folder: String,
+        version: String,
+        skills: Vec<PlacedSkill>,
+        tools: Vec<HarnessPresence>,
+        duplicates: Vec<String>,
+    }
+    impl specta::Type for FolderSkills {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedFolderSkills as specta::Type>::definition(types)
+        }
+    }
+};
+
 /// One of atm's skills in a skill folder.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct PlacedSkill {
     pub skill: &'static Skill,
     pub path: String,
@@ -70,7 +87,7 @@ pub struct PlacedSkill {
 }
 
 /// What is where a skill folder holds a skill.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 pub enum SkillState {
     #[serde(rename = "missing")]
     Missing,
@@ -117,7 +134,21 @@ impl Serialize for HarnessPresence {
     }
 }
 
-/// The state of `skill` at `path` in `folder`, by the record's `entry` for that path, if any.
+const _: () = {
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "HarnessPresence")]
+    struct ServedHarnessPresence {
+        tool: String,
+        label: String,
+        detected: bool,
+    }
+    impl specta::Type for HarnessPresence {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedHarnessPresence as specta::Type>::definition(types)
+        }
+    }
+};
+
 fn state_of(
     folder: &SkillFolder,
     skill: &Skill,
@@ -145,7 +176,6 @@ impl Harnesses {
     }
 }
 
-/// [`Harnesses::status`], in its folders.
 fn skills_status(
     folders: &UserFolders,
     project_dir: Option<&Path>,
@@ -201,8 +231,6 @@ fn skills_status(
     report
 }
 
-/// Fill each report's `duplicates`: the harnesses found that read its folder and another of the same scope, atm's
-/// skills being in both.
 fn mark_duplicates(report: &mut [FolderSkills]) {
     let filled = |id: &str, scope: SkillScope| {
         report

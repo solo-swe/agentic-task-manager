@@ -1,6 +1,6 @@
 # ADR-018: Reviews redesign: rounds are commits, comments are anchored where the VCS's blame puts their line
 
-- **Status:** proposed, 2026-12-18 (ATM-1071; reviewed in CR-453)
+- **Status:** accepted, 2026-12-20 (Hakan; proposed 2026-12-18 in ATM-1071, reviewed in CR-453)
 - **Replaces:**
   - [ADR-014](ADR-014-simple-multi-user.md) §3, problem 3: a review of a range on a shared branch no longer has to
     avoid other people's commits. They are shown, attributed (§4.3).

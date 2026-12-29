@@ -1,7 +1,3 @@
-//! A project in memory, for the commands' unit tests (ATM-918): a command runs on it as it would on the project in its
-//! folder, in an atm of memory parts ([`MemoryRuntime`]), with no files, no git and no other process, worked on by an
-//! agent at a fixed time; what it printed is [`crate::output::printed`].
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -65,9 +61,10 @@ pub fn folder_with_records_among(
 ) -> (WorkingFolder<'static>, Arc<FakeProcesses>) {
     let store = MemoryStore::new(tasks(list), Vec::new(), &Map::new())
         .expect("a store")
-        .with_claims(&object(records))
         .with_here("/wt/main", "main");
-    let runtime = runtime_of(store).among(processes);
+    let runtime = runtime_of(store)
+        .with_claims("p1", &object(records))
+        .among(processes);
     let processes = Arc::clone(runtime.processes());
     (in_memory(nowhere_folder(), &runtime), processes)
 }
@@ -82,6 +79,20 @@ pub fn folder_with_inbox(list: Value, items: Value, meta: Value) -> WorkingFolde
     let store = MemoryStore::new(tasks(list), Vec::new(), &object(meta))
         .expect("a store")
         .with_inbox(inbox, Inbox::empty());
+    in_memory(nowhere_folder(), &runtime_of(store))
+}
+
+/// A folder whose project holds `list`, its store keeping each task's revisions as `history` lists them (ATM-1245),
+/// newest first, as the store on sidedb does.
+pub fn folder_with_history(
+    list: Value,
+    history: Vec<(&str, Vec<atm_common::revision_history::TaskRevision>)>,
+) -> WorkingFolder<'static> {
+    let store = store(list, json!([]), json!({})).with_history(
+        history
+            .into_iter()
+            .map(|(id, revisions)| (atm_common::TaskId::parse(id).expect("an ID"), revisions)),
+    );
     in_memory(nowhere_folder(), &runtime_of(store))
 }
 
@@ -128,13 +139,12 @@ pub fn nowhere() -> WorkingFolder<'static> {
 
 /// The project's settings now, as the task file has them (`meta`).
 pub fn meta_now(folder: &mut WorkingFolder) -> Value {
-    let record = folder
-        .project()
-        .expect("a project")
-        .store()
-        .record()
-        .expect("a task file");
-    serde_json::to_value(record.info()).expect("settings are JSON")
+    let project = folder.project().expect("a project");
+    let data = project.data();
+    let record = data
+        .working_record(&data.project_settings().expect("a task file"), Vec::new())
+        .expect("its sprints and releases");
+    serde_json::to_value(record).expect("settings are JSON")["meta"].clone()
 }
 
 fn tasks(list: Value) -> Vec<Task> {
@@ -159,31 +169,26 @@ fn store(list: Value, archive: Value, meta: Value) -> MemoryStore {
     MemoryStore::new(tasks(list), tasks(archive), &object(meta)).expect("a store")
 }
 
-/// An atm of memory parts at [`NOW`], its `default` workspace listing the project on `store` as `p1`.
 fn runtime_of(store: MemoryStore) -> MemoryRuntime {
     MemoryRuntime::of(store).at_iso(NOW)
 }
 
-/// `runtime`'s project, worked on by [`AGENT`].
 fn opened(runtime: &MemoryRuntime) -> Project {
     runtime.open("p1").with_actor(Some(AGENT.into()))
 }
 
-/// `path` as a command's folder, in `runtime`, its project `runtime`'s.
 fn in_memory<'a>(path: &'a Path, runtime: &MemoryRuntime) -> WorkingFolder<'a> {
     WorkingFolder::with(path, runtime.runtime(), opened(runtime))
 }
 
 /// The tasks the project's task file holds now, as stored.
 pub fn stored_tasks(project: &Project) -> Value {
-    serde_json::to_value(project.store().record().expect("a task file")).expect("a record is JSON")
-        ["tasks"]
-        .clone()
+    json!(atm_lib::test_reads::working_tasks(project))
 }
 
 /// The archived tasks, as stored.
 pub fn archived_tasks(project: &Project) -> Value {
-    json!(project.store().list_archived().expect("an archive"))
+    json!(project.data().archived_tasks().expect("an archive"))
 }
 
 /// What the test printed on standard output since it last asked.
@@ -255,7 +260,7 @@ pub const PERSON: &str = "Hakan Serce";
 
 /// [`review_folder_in`], its project's T-1 in review by [`AGENT`] (CR-1, waiting on [`PERSON`]) and T-2 in progress.
 pub fn folder_with_review(dir: &TestDir) -> WorkingFolder<'_> {
-    use atm_lib::reviews::{self, Actor, NewReview, NewRound, RoundKind, Status};
+    use atm_lib::reviews::{Actor, Status};
     let mut f = review_folder_in(
         dir,
         json!([
@@ -263,40 +268,67 @@ pub fn folder_with_review(dir: &TestDir) -> WorkingFolder<'_> {
             {"id": "T-2", "name": "Two", "type": "feature", "status": "in_progress", "started_by": AGENT}
         ]),
     );
-    let project = f.project().expect("the project");
-    reviews::store(project)
-        .expect("its reviews")
-        .create_review(NewReview {
-            title: "The change".into(),
-            summary: "What it does.".into(),
-            tasks: vec![atm_common::TaskHandle::parse("T-1").expect("a task")],
-            author: Some(Actor::from(AGENT)),
-            reviewers: vec![Actor::from(PERSON)],
-            baseline: None,
-            status: Status::Waiting,
-            first: NewRound {
-                kind: RoundKind::Range {
-                    base: "a".repeat(40),
-                    head: "b".repeat(40),
-                },
-                submodule: None,
-                // The file its range changes, as a round atm makes records it: a comment or draft goes on one
-                // the round shows (ATM-1127)
-                files: vec![atm_common::review::FileChange {
-                    path: "src/a.rs".into(),
-                    status: reviews::FileStatus::Modified,
-                    binary: false,
-                }],
-                patch: reviews::Patch(String::new()),
-                by: Actor::from(AGENT),
-                note: None,
-            },
-        })
-        .expect("CR-1");
+    let mut review = review_by_agent("The change", &["T-1"], Status::Waiting);
+    review.data.summary = atm_lib::reviews::Markdown::new("What it does.");
+    review.data.reviewers = vec![Actor::from(PERSON)];
+    keep_review(&mut f, review, &agents_commit(None));
     f
 }
 
-/// An atm whose project `p1` holds `list` and keeps its reviews in memory on the test's clock.
+/// `aaaa…`, where the test reviews' work starts
+pub fn review_base() -> atm_common::ObjectId {
+    atm_common::ObjectId::parse(&"a".repeat(40)).expect("a full ID")
+}
+
+/// A first round by [`AGENT`] at commit `bbbb…` (ADR-018: the files it changed are derived as it is read), in
+/// `submodule` if one is named
+pub fn agents_commit(submodule: Option<&str>) -> atm_lib::reviews::Increment {
+    let head = atm_common::ObjectId::parse(&"b".repeat(40)).expect("a full ID");
+    atm_lib::reviews::Increment {
+        version: Box::new(atm_lib::reviews::CommitCodeVersion {
+            commit: atm_lib::reviews::CommitId::new(head),
+        }),
+        submodule: submodule.map(|path| atm_common::ProjectPath::parse(path).expect("a path")),
+        note: atm_lib::reviews::Markdown::new(""),
+        by: atm_lib::reviews::Actor::from(AGENT),
+    }
+}
+
+/// A review `title` of `tasks`, `status`, by [`AGENT`] with no reviewer, its work starting at [`review_base`]
+pub fn review_by_agent(
+    title: &str,
+    tasks: &[&str],
+    status: atm_lib::reviews::Status,
+) -> atm_lib::reviews::CodeReview {
+    use atm_lib::reviews;
+    let data = reviews::review_data(
+        title,
+        "",
+        status,
+        Some(reviews::Actor::from(AGENT)),
+        Vec::new(),
+    );
+    let tasks = tasks
+        .iter()
+        .map(|t| atm_common::TaskHandle::parse(t).expect("a task"))
+        .collect();
+    reviews::new_code_review(data, tasks, reviews::baseline_at(Some(&review_base())))
+}
+
+/// `review` kept in `f`'s project as it is, `first` its first round, whatever the rules about its tasks say
+pub fn keep_review(
+    f: &mut WorkingFolder,
+    review: atm_lib::reviews::CodeReview,
+    first: &atm_lib::reviews::Increment,
+) {
+    use atm_lib::reviews;
+    reviews::Reviews::new(
+        &mut reviews::store(f.project().expect("the project")).expect("its reviews"),
+    )
+    .create(review, first)
+    .expect("the review kept");
+}
+
 fn reviews_in_memory(list: Value) -> MemoryRuntime {
     let reviews =
         atm_lib::ReviewMemoryStore::new().with_clock(Arc::new(atm_common::FixedClock::at_iso(NOW)));
@@ -340,9 +372,6 @@ pub fn folder_among(dir: &TestDir, processes: FakeProcesses) -> (WorkingFolder<'
     (folder, runtime)
 }
 
-/// `dir` as a command's folder, in `runtime` (at [`NOW`]) with its workspaces kept in the files of its state folder in
-/// `dir` (`state`, none listed yet) and its environment naming its home folder there too (`home`); its project
-/// `runtime`'s, in memory.
 fn in_dir(dir: &TestDir, runtime: MemoryRuntime) -> WorkingFolder<'_> {
     let home = dir.path().join("home").to_string_lossy().into_owned();
     let state = dir.path().join("state");

@@ -1,15 +1,10 @@
-//! What a project has of the atm it runs in (ADR-013 §5, ATM-929): its clock, its environment, the machine's processes
-//! (ATM-954), the stores of what atm keeps for its user (ATM-959: the workspaces, the drafts, the review watches'; never
-//! the state folder they are in), the projects its workspaces list and opening them, and what it has read of them.
-//! Narrower than [`crate::AtmRuntime`], which implements it, so a project reaches nothing else of the runtime.
-
 use std::sync::Arc;
 
 use atm_common::{
     Clock, Environment, Processes, ProjectAddress, ProjectEntry, Result, Revision, WorkspaceId,
 };
 
-use atm_db::{DraftStore, WatchStore, WorkspaceStore};
+use atm_db::{StoreRegistry, UndoStore, WatchStore, WorkspaceStore};
 
 use crate::foreign::ForeignProjectCache;
 use crate::project::Project;
@@ -39,25 +34,33 @@ pub trait ProjectRuntime: Send + Sync {
     /// The machine's git, as atm asks it who runs atm (its user's name) and in which worktree (ATM-955).
     fn git(&self) -> &atm_fs::git::Git;
 
+    /// The task stores it can open, by the key a project's configuration names (ATM-1181).
+    fn stores(&self) -> &StoreRegistry;
+
     /// Where the workspaces are kept: the `default` one a project in a folder joins.
     fn workspace_store(&self) -> &dyn WorkspaceStore;
-
-    /// Where the user's drafts on reviews are kept (ATM-612).
-    fn draft_store(&self) -> &dyn DraftStore;
 
     /// Where the agents' review watches keep what they know between watches (ATM-624).
     fn watch_store(&self) -> &dyn WatchStore;
 
+    /// Where its user's undo list is kept (ATM-1244): the changes atm made to tasks, to take back and make again.
+    fn undo_store(&self) -> &dyn UndoStore;
+
     /// The workspaces, each with the projects it lists.
     fn listed_workspaces(&self) -> Vec<ListedWorkspace>;
 
-    /// The project at `address`, opened by its scheme in this runtime; with `tolerant`, a malformed task file is read
-    /// as far as it can be (to show it).
+    /// The project at `address`, opened by its scheme in this runtime.
     ///
     /// # Errors
     /// A scheme it has none of; what the scheme refuses.
-    fn open_project(&self, address: &ProjectAddress, tolerant: bool) -> Result<Project>;
+    fn open_project(&self, address: &ProjectAddress) -> Result<Project>;
 
     /// What it has read of the projects its workspaces list, for other projects' tasks.
     fn foreign_cache(&self) -> &ForeignProjectCache;
+
+    /// The task digests it keeps, one per project and collection.
+    fn task_digests(&self) -> &crate::task_digest::TaskDigests;
+
+    /// The views of stored review rounds it keeps, made once each (ATM-1403).
+    fn review_views(&self) -> &crate::review_pages::ReviewViews;
 }

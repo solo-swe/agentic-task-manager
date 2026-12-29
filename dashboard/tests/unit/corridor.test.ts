@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { corridorVersion } from '../../build/corridor.ts';
 
-// What About says of corridor (ATM-1096): its version from Cargo.lock
 describe('corridorVersion', () => {
   const pkg = (name: string, version: string) =>
     `[[package]]\nname = "${name}"\nversion = "${version}"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n`;

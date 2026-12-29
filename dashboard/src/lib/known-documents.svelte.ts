@@ -1,7 +1,3 @@
-// The documents' titles the page has read, by project and path (ATM-1110): the sidebar's card tabs show a document's
-// title from them, and never ask the server for it. The Documents page's listing and the document viewer's loads fill
-// it.
-
 const titles = $state<Record<string, string>>({});
 
 const key = (project: string, path: string) => `${project}\u0000${path}`;

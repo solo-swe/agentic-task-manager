@@ -1,5 +1,3 @@
-//! The history: revisions, ancestry, the commit first adding a file.
-
 use super::*;
 
 #[test]
@@ -27,8 +25,6 @@ fn revisions_resolve_to_their_commit_or_tree_and_only_ancestors_are_in_history()
     assert!(!vcs.in_history(&r("no-such-commit")));
 }
 
-/// ADR-018 §4.1: whether a commit descends from another, as git says, and the fake repository saying the same of the
-/// same history (a, b on it, c on it; x on a side branch from a): every pair, and a commit neither has
 #[test]
 fn a_commit_descends_from_another_as_git_says_and_the_fake_says_the_same() {
     let dir = scratch();
@@ -70,8 +66,6 @@ fn a_commit_descends_from_another_as_git_says_and_the_fake_says_the_same() {
     assert!(fake.is_ancestor(&r(gone), &r("c")).is_err());
 }
 
-/// ADR-018 §4.2: a commit's submodules as git lists them, and the fake repository listing the same for the same
-/// history: one added, a deep one added, a file edited, one moved, one removed
 #[test]
 fn a_commits_submodules_are_its_trees_links_and_the_fake_lists_the_same() {
     let dir = scratch();
@@ -92,7 +86,6 @@ fn a_commits_submodules_are_its_trees_links_and_the_fake_lists_the_same() {
             ],
         );
     };
-    // The index committed as it is: `add -A` would drop the links, whose folders aren't on the disk
     let commit_index = |message: &str| {
         git(&dir.0, &["commit", "-q", "-m", message]);
         object(&git(&dir.0, &["rev-parse", "HEAD"]))
@@ -124,13 +117,16 @@ fn a_commits_submodules_are_its_trees_links_and_the_fake_lists_the_same() {
         assert_eq!(by_fake, by_git, "{name}");
     }
     assert_eq!(vcs.submodules_at(&Rev::of(&real["deep"])).unwrap().len(), 2);
+    let tree = vcs.tree_of(&Rev::of(&real["deep"])).unwrap();
+    assert_eq!(
+        vcs.submodules_at(&Rev::of(&tree)).unwrap(),
+        vcs.submodules_at(&Rev::of(&real["deep"])).unwrap()
+    );
     let gone = "0123456789abcdef0123456789abcdef01234567";
     assert!(vcs.submodules_at(&r(gone)).is_err());
     assert!(fake.submodules_at(&r(gone)).is_err());
 }
 
-/// ATM-786: a range's commits, oldest first, each with its whole message; none for an empty range; a revision that
-/// isn't a commit is an error
 #[test]
 fn a_ranges_commits_are_listed_oldest_first_with_their_messages() {
     let dir = scratch();
@@ -160,6 +156,76 @@ fn a_ranges_commits_are_listed_oldest_first_with_their_messages() {
 }
 
 #[test]
+fn a_ranges_commit_records_name_their_parents_and_files_a_merge_from_each_parent() {
+    let dir = scratch();
+    let vcs = init(&dir.0);
+    write(&vcs, "a.txt", "a");
+    write(&vcs, "b.txt", "b");
+    let base = commit_all(&vcs, "base");
+    write(&vcs, "a.txt", "one");
+    let one = commit_all(&vcs, "feat(ATM-1): one\n\nbody");
+    git(&dir.0, &["checkout", "-q", "-b", "side", base.as_str()]);
+    write(&vcs, "dir/c d.txt", "c");
+    git(&dir.0, &["rm", "-q", "b.txt"]);
+    let side = commit_all(&vcs, "feat(ATM-2): side");
+    git(&dir.0, &["checkout", "-q", "main"]);
+    git(
+        &dir.0,
+        &["merge", "-q", "--no-ff", "-m", "Merge side", "side"],
+    );
+    let merge = object(&git(&dir.0, &["rev-parse", "HEAD"]));
+    let records = vcs
+        .commit_records(&Rev::of(&base), &Rev::of(&merge))
+        .unwrap();
+    let paths = |names: &[&str]| -> Vec<atm_common::ProjectPath> {
+        names
+            .iter()
+            .map(|n| atm_common::ProjectPath::parse(n).unwrap())
+            .collect()
+    };
+    let by_id = |id: &ObjectId| records.iter().find(|r| &r.id == id).unwrap();
+    assert_eq!(records.len(), 3);
+    assert_eq!(records.last().unwrap().id, merge, "oldest first");
+    assert_eq!(by_id(&one).parents, std::slice::from_ref(&base));
+    assert_eq!(by_id(&one).message, "feat(ATM-1): one\n\nbody");
+    assert_eq!(by_id(&one).paths, paths(&["a.txt"]));
+    assert_eq!(by_id(&side).paths, paths(&["b.txt", "dir/c d.txt"]));
+    assert_eq!(by_id(&merge).parents, [one.clone(), side.clone()]);
+    let mut merged = by_id(&merge).paths.clone();
+    merged.sort();
+    assert_eq!(merged, paths(&["a.txt", "b.txt", "dir/c d.txt"]));
+    assert!(vcs.commit_records(&r("no-such"), &Rev::of(&merge)).is_err());
+}
+
+#[test]
+fn a_commits_author_and_time_are_as_git_records_them() {
+    let dir = scratch();
+    let vcs = init(&dir.0);
+    write(&vcs, "a.txt", "a");
+    git(&dir.0, &["add", "-A"]);
+    git(
+        &dir.0,
+        &[
+            "commit",
+            "-q",
+            "-m",
+            "one",
+            "--author=Ann Smith <ann@example.com>",
+            "--date=2026-12-01T11:00:00+01:00",
+        ],
+    );
+    let commit = object(&git(&dir.0, &["rev-parse", "HEAD"]));
+    let author = vcs.author(&Rev::of(&commit)).unwrap();
+    assert_eq!(author.person.name(), "Ann Smith");
+    assert_eq!(author.person.email(), Some("ann@example.com"));
+    assert_eq!(
+        author.at,
+        atm_common::Instant::parse("2026-12-01T10:00:00Z").unwrap()
+    );
+    assert!(vcs.author(&r("no-such")).is_err());
+}
+
+#[test]
 fn the_commit_first_adding_a_file_is_the_oldest_in_heads_history() {
     let dir = scratch();
     let vcs = init(&dir.0);
@@ -169,7 +235,6 @@ fn the_commit_first_adding_a_file_is_the_oldest_in_heads_history() {
     write(&vcs, "a.md", "two");
     commit_all(&vcs, "change");
     assert_eq!(vcs.first_commit_adding("a.md"), Some(added.clone()));
-    // Removed and added again: still the first
     git(&dir.0, &["rm", "-q", "a.md"]);
     commit_all(&vcs, "remove");
     write(&vcs, "a.md", "three");

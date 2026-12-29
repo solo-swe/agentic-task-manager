@@ -1,20 +1,15 @@
-//! Task keys (ADR-007): in a format-2 file a task is stored by its UUID (`id`) and shown by its key, the project's
-//! short name and the task's number (`ATM-527`). This module reads them: a task's key, the next number, the order by
-//! number, and [`resolve`], the one way a reference people or agents type (a key, a key with an earlier prefix, an
-//! alias, a UUID) becomes a task. A file from before task keys (format 1) has only IDs, matched exactly, as before.
-
 use std::borrow::Borrow;
 use std::cmp::Ordering;
 
 use crate::ids::{ProjectKey, TaskId, TaskKey, valid_task_uuid};
 use crate::quote::quoted;
 use crate::rules::natural_cmp;
-use crate::{Error, ProjectRecord, Result, Task};
+use crate::{Error, Project, ProjectRecord, Result, Task};
 
-/// Whether the record is in the keys format (tasks stored by UUID, shown by key).
+/// Whether the project is in the keys format (tasks stored by UUID, shown by key).
 #[must_use]
-pub fn keys_format(record: &ProjectRecord) -> bool {
-    record.keys_format()
+pub fn keys_format(project: &Project) -> bool {
+    project.keys_format()
 }
 
 /// A task's number in its project (`number`), if it has one.
@@ -23,20 +18,37 @@ pub fn number_of(task: &Task) -> Option<u64> {
     task.number()
 }
 
-/// A task's key (`ATM-527`) in a keys-format record; None in a legacy one, or for a task without a number.
+/// A task's key (`ATM-527`, `ATM-IN-56` in the inbox) in a keys-format project; None in a legacy one, or for a task
+/// without a number.
 #[must_use]
-pub fn key_of(record: &ProjectRecord, task: &Task) -> Option<TaskKey> {
-    if !keys_format(record) {
+pub fn key_of(project: &Project, task: &Task) -> Option<TaskKey> {
+    if !keys_format(project) {
         return None;
     }
-    Some(TaskKey::new(record.key()?, number_of(task)?))
+    Some(TaskKey::in_collection(
+        project.key()?,
+        project.collection(),
+        number_of(task)?,
+    ))
 }
 
-/// A copy of a task to show (ADR-007 §1): in a keys-format record, its `key` right after its `id` (worked out, never
+fn is_prefix(project: &Project, prefix: &str, key: &str) -> bool {
+    match project.collection().key_infix() {
+        None => prefix.eq_ignore_ascii_case(key),
+        Some(infix) => {
+            prefix.eq_ignore_ascii_case(infix)
+                || prefix.rsplit_once('-').is_some_and(|(project, own)| {
+                    project.eq_ignore_ascii_case(key) && own.eq_ignore_ascii_case(infix)
+                })
+        }
+    }
+}
+
+/// A copy of a task to show (ADR-007 §1): in a keys-format project, its `key` right after its `id` (worked out, never
 /// stored); before task keys, the task as it is.
 #[must_use]
-pub fn with_key(record: &ProjectRecord, task: &Task) -> Task {
-    let Some(key) = key_of(record, task) else {
+pub fn with_key(project: &Project, task: &Task) -> Task {
+    let Some(key) = key_of(project, task) else {
         return task.clone();
     };
     let mut out = task.clone();
@@ -128,7 +140,6 @@ pub struct TaskMatch<'a> {
     pub via: MatchKind,
 }
 
-/// `PREFIX-NUMBER` (`ATM-527`): the prefix and the number, or None when the text isn't one.
 fn split_key(reference: &str) -> Option<(&str, u64)> {
     let (prefix, digits) = reference.rsplit_once('-')?;
     if prefix.is_empty() || digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
@@ -137,18 +148,25 @@ fn split_key(reference: &str) -> Option<(&str, u64)> {
     Some((prefix, digits.parse().ok()?))
 }
 
-fn tasks_of(record: &ProjectRecord) -> impl Iterator<Item = &Task> {
-    record.tasks().iter()
+/// The number a reference names when it is written as a key (`ATM-527`, `T-527`, `ATM-IN-5`: 527, 527, 5), whatever its
+/// prefix; None for a UUID or anything else.
+#[must_use]
+pub fn key_number(reference: &str) -> Option<u64> {
+    let reference = without_draft_mark(reference);
+    if valid_task_uuid(reference) {
+        return None;
+    }
+    split_key(reference).map(|(_, number)| number)
 }
 
-/// The tasks matching `test`: the working ones, then the archived ones not also working (a task is in one or the
-/// other; a later archive entry wins, as a dict of them by ID has it).
-fn matching<'a, A: Borrow<Task>>(
-    record: &'a ProjectRecord,
+fn matching<'a, W: Borrow<Task>, A: Borrow<Task>>(
+    tasks: &'a [W],
     archive: &'a [A],
     test: &dyn Fn(&Task) -> bool,
 ) -> Vec<(&'a Task, bool)> {
-    let mut found: Vec<(&Task, bool)> = tasks_of(record)
+    let mut found: Vec<(&Task, bool)> = tasks
+        .iter()
+        .map(Borrow::borrow)
         .filter(|t| test(t))
         .map(|t| (t, false))
         .collect();
@@ -187,68 +205,75 @@ fn one<'a>(
 /// The tasks that have `reference` among their aliases (any case, a leading `~` ignored), working and archived: the
 /// tasks a merge moved off a number (ADR-009) that another task may hold now (ATM-630).
 #[must_use]
-pub fn alias_holders<'a, A: Borrow<Task>>(
-    record: &'a ProjectRecord,
+pub fn alias_holders<'a, W: Borrow<Task>, A: Borrow<Task>>(
+    tasks: &'a [W],
     archive: &'a [A],
     reference: &str,
 ) -> Vec<&'a Task> {
     let reference = without_draft_mark(reference);
     let has = |t: &&Task| t.aliases().any(|x| x.is_named(reference));
-    tasks_of(record)
+    tasks
+        .iter()
+        .map(Borrow::borrow)
         .filter(has)
         .chain(archive.iter().map(Borrow::borrow).filter(has))
         .collect()
 }
 
-/// The task a reference names (ADR-007 §5). In a keys-format record, in this order: the UUID; the current key
-/// (`ATM-527`, any case); a key with an earlier prefix (`T-527`, from `meta.key_history`); a task's own alias (a key
-/// that moved, an ID from before task keys). A current key wins over an alias: when a provisional number moved, the
-/// task that holds the number now is the one its key names, and the alias finds the other only once no task holds
-/// it. In a legacy record, the ID exactly. The archive too, after the working tasks.
+/// The task a reference names (ADR-007 §5), of `tasks`, then of `archive`, in a project of `settings`. In the keys
+/// format, in this order: the UUID; the current key (`ATM-527`, any case); a key with an earlier prefix (`T-527`, from
+/// `meta.key_history`); a task's own alias (a key that moved, an ID from before task keys). A current key wins over an
+/// alias: when a provisional number moved, the task that holds the number now is the one its key names, and the alias
+/// finds the other only once no task holds it. Before task keys, the ID exactly.
 ///
 /// # Errors
 /// [`Error::NotFound`] when nothing matches, saying why (another project's key, no such number); a failure when the
 /// reference names more than one task (a file to repair).
 ///
-/// The archive as the store lists it (`&[&Task]`) or owned: never copied to be read (ATM-708: a copy a call, on
-/// every key of every review, made a review watch's look take seconds).
-pub fn resolve<'a, A: Borrow<Task>>(
-    record: &'a ProjectRecord,
+/// The tasks as the store lists them (`&[&Task]`) or owned: never copied to be read (ATM-708: a copy a call, on every
+/// key of every review, made a review watch's look take seconds).
+pub fn resolve<'a, W: Borrow<Task>, A: Borrow<Task>>(
+    settings: &Project,
+    tasks: &'a [W],
     archive: &'a [A],
     reference: &str,
 ) -> Result<TaskMatch<'a>> {
-    // `~ATM-5`, as atm printed a provisional key before ADR-009, is `ATM-5`
     let reference = without_draft_mark(reference);
     let id_is = |t: &Task| t.id().is_some_and(|id| id.as_str() == reference);
-    if !keys_format(record) {
-        return one(&matching(record, archive, &id_is), reference, MatchKind::Id)?
+    if !keys_format(settings) {
+        return one(&matching(tasks, archive, &id_is), reference, MatchKind::Id)?
             .ok_or_else(|| Error::NotFound(format!("no task {}", quoted(reference))));
     }
     if valid_task_uuid(reference) {
         return one(
-            &matching(record, archive, &id_is),
+            &matching(tasks, archive, &id_is),
             reference,
             MatchKind::Uuid,
         )?
         .ok_or_else(|| Error::NotFound(format!("no task with the UUID {reference}")));
     }
-    let is_key = |prefix: &str| record.key().is_some_and(|key| key.is_named(prefix));
-    let history: Vec<&str> = record.key_history().collect();
+    let is_key = |prefix: &str| {
+        settings
+            .key()
+            .is_some_and(|key| is_prefix(settings, prefix, key.as_str()))
+    };
+    let history: Vec<&str> = settings.key_history().collect();
+    let was_key = |prefix: &str| history.iter().any(|h| is_prefix(settings, prefix, h));
     let parsed = split_key(reference);
     if let Some((prefix, number)) = parsed {
         let has_number = |t: &Task| number_of(t) == Some(number);
         if is_key(prefix)
             && let Some(found) = one(
-                &matching(record, archive, &has_number),
+                &matching(tasks, archive, &has_number),
                 reference,
                 MatchKind::Key,
             )?
         {
             return Ok(found);
         }
-        if history.iter().any(|h| prefix.eq_ignore_ascii_case(h))
+        if was_key(prefix)
             && let Some(found) = one(
-                &matching(record, archive, &has_number),
+                &matching(tasks, archive, &has_number),
                 reference,
                 MatchKind::EarlierPrefix,
             )?
@@ -258,17 +283,19 @@ pub fn resolve<'a, A: Borrow<Task>>(
     }
     let alias_is = |t: &Task| t.aliases().any(|x| x.is_named(reference));
     if let Some(found) = one(
-        &matching(record, archive, &alias_is),
+        &matching(tasks, archive, &alias_is),
         reference,
         MatchKind::Alias,
     )? {
         return Ok(found);
     }
-    let key = record.key().map(ProjectKey::as_str).unwrap_or_default();
+    let key = settings.key().map(ProjectKey::as_str).unwrap_or_default();
+    let key = match settings.collection().key_infix() {
+        Some(infix) => format!("{key}-{infix}"),
+        None => key.to_string(),
+    };
     Err(Error::NotFound(match parsed {
-        Some((prefix, _))
-            if !is_key(prefix) && !history.iter().any(|h| prefix.eq_ignore_ascii_case(h)) =>
-        {
+        Some((prefix, _)) if !is_key(prefix) && !was_key(prefix) => {
             format!(
                 "no task {}: {prefix} isn't this project's key ({key}) nor one it had",
                 quoted(reference)

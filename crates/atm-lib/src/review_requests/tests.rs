@@ -1,6 +1,3 @@
-//! What a page asks of reviews, before any review is read or written: the change a new review is of (a range, the
-//! working copy, a live review's), and each request's own checks. The reviews' rules are `reviews`' tests.
-
 use std::sync::Arc;
 
 use atm_common::{Error, ObjectId};
@@ -8,21 +5,27 @@ use atm_vcs::{Diff, MockVersionControl, Rev, Vcs};
 use serde_json::Map;
 
 use super::{
-    ChangeToReview, Decision, DecisionKind, NewPoke, ReviewClosing, ReviewOpening, ReviewStart,
-    RulesOverride, close_review, first_round, open_review, poke_review, submit_decision,
+    ChangeToReview, Decision, DecisionKind, NewPoke, ReviewAnswer, ReviewClosing, ReviewOpening,
+    ReviewStart, RulesOverride, close_review, first_round, open_review, poke_review,
+    submit_decision,
 };
 use crate::project::Project;
-use crate::reviews::{Actor, ReviewRef, RoundKind, Status};
+use crate::reviews::{Actor, Increment, ReviewRef, Status};
 use crate::runtime::MemoryRuntime;
 
 const BASE: &str = "1111111111111111111111111111111111111111";
 const HEAD: &str = "2222222222222222222222222222222222222222";
 
-/// A repository where `main` and `HEAD` are commits, whose diffs are one file each, its kind named in its patch
 fn repository() -> MockVersionControl {
     let mut git = MockVersionControl::new();
     git.expect_in_repository().return_const(true);
     git.expect_shown_folder().return_const(None);
+    git.expect_data_folder().return_const(None);
+    git.expect_file_changes()
+        .returning(|_, _, _| Ok(Vec::new()));
+    git.expect_submodules_at().returning(|_| Ok(Vec::new()));
+    git.expect_keep()
+        .returning(|_, commit| atm_common::ObjectId::parse(commit.as_str()));
     git.expect_resolve()
         .returning(|rev: &Rev| match rev.as_str() {
             "main" => atm_common::ObjectId::parse(BASE).ok(),
@@ -56,8 +59,21 @@ fn by() -> Actor {
     Actor::from("Hakan")
 }
 
-fn round_of(change: &ChangeToReview) -> atm_common::Result<(RoundKind, String)> {
-    first_round(&project(), change, &by()).map(|(r, _)| (r.kind, r.patch.0))
+fn round_of(change: &ChangeToReview) -> atm_common::Result<String> {
+    first_round(&project(), change, &by()).map(|(round, _)| shown(&round))
+}
+
+fn shown(round: &Increment) -> String {
+    if let Some(commit) = round.version.commit() {
+        return format!("commit {}", commit.object());
+    }
+    let change = round
+        .version
+        .as_any()
+        .downcast_ref::<atm_review::code_review::DiffCodeVersion>()
+        .expect("a round is a commit or a change");
+    let base = change.base.as_ref().map(|b| b.object().to_string());
+    format!("{} on {}", change.patch.0, base.unwrap_or_default())
 }
 
 #[test]
@@ -66,18 +82,11 @@ fn a_range_is_reviewed_between_its_commits_its_head_head_when_left_out() {
         range: Some(r.into()),
         ..ChangeToReview::default()
     };
-    // A commit round at its head, its base where the review's work starts; no diff stored (ADR-018 §7)
-    let kind = RoundKind::Commit {
-        commit: HEAD.into(),
-        version: atm_review::rounds::COMMIT_ROUND_FORMAT,
-    };
-    assert_eq!(
-        round_of(&range("main..feature")).unwrap(),
-        (kind.clone(), String::new())
-    );
+    let at_head = format!("commit {HEAD}");
+    assert_eq!(round_of(&range("main..feature")).unwrap(), at_head);
     let (_, baseline) = first_round(&project(), &range("main..feature"), &by()).unwrap();
     assert_eq!(baseline.as_ref().map(ObjectId::as_str), Some(BASE));
-    assert_eq!(round_of(&range("main..")).unwrap().0, kind);
+    assert_eq!(round_of(&range("main..")).unwrap(), at_head);
     assert_eq!(
         round_of(&range("main")).unwrap_err().to_string(),
         "a range is BASE..HEAD, not main"
@@ -97,14 +106,11 @@ fn the_uncommitted_changes_are_reviewed_against_their_base_else_head() {
     };
     assert_eq!(
         round_of(&working(None)).unwrap(),
-        (
-            RoundKind::Working { base: HEAD.into() },
-            format!("working {HEAD}")
-        )
+        format!("working {HEAD} on {HEAD}")
     );
     assert_eq!(
-        round_of(&working(Some("main"))).unwrap().0,
-        RoundKind::Working { base: BASE.into() }
+        round_of(&working(Some("main"))).unwrap(),
+        format!("working {BASE} on {BASE}")
     );
 }
 
@@ -115,10 +121,7 @@ fn a_range_comes_before_the_working_copy() {
         uncommitted: true,
         base: None,
     };
-    assert!(matches!(
-        round_of(&both).unwrap().0,
-        RoundKind::Commit { .. }
-    ));
+    assert_eq!(round_of(&both).unwrap(), format!("commit {HEAD}"));
 }
 
 #[test]
@@ -163,7 +166,6 @@ fn a_new_reviews_title_is_checked_once_its_change_is_read() {
             .to_string(),
         "the title is empty"
     );
-    // A live review is of the working copy, whatever range is named: so its range isn't read
     let range = ChangeToReview {
         range: Some("not a range".into()),
         ..ChangeToReview::default()
@@ -182,6 +184,40 @@ fn a_new_reviews_title_is_checked_once_its_change_is_read() {
             .unwrap_err()
             .to_string(),
         "a range is BASE..HEAD, not not a range"
+    );
+}
+
+#[test]
+fn a_reviews_answer_is_its_header_with_the_review_as_its_page_shows_it_now_and_none_when_unreadable()
+ {
+    let mut project = project();
+    let opened = open_review(
+        &mut project,
+        ReviewOpening {
+            title: "Look".into(),
+            summary: String::new(),
+            tasks: vec![],
+            reviewers: vec![],
+            start: ReviewStart::Open,
+            change: ChangeToReview {
+                range: Some("main..HEAD".into()),
+                ..ChangeToReview::default()
+            },
+        },
+    )
+    .unwrap();
+    let answer = ReviewAnswer::of(&project, opened.clone());
+    let change = answer.change.expect("the review just opened");
+    assert_eq!(change.review, opened);
+    assert!(change.chain.is_none(), "a change to the review as a whole");
+    assert!(change.can.contains_key("approve"));
+    let gone = atm_common::review::ReviewHeader {
+        reference: ReviewRef("CR-9".into()),
+        ..opened
+    };
+    assert!(
+        ReviewAnswer::of(&project, gone).change.is_none(),
+        "unreadable: the page reads it"
     );
 }
 
@@ -241,7 +277,6 @@ fn a_page_closes_a_review_and_changes_nothing_else_of_it() {
             .to_string(),
         "the reason is empty"
     );
-    // ATM-1111: rejected or skipped, never both
     let both = ReviewClosing {
         status: Status::Closed,
         reason: "why".into(),

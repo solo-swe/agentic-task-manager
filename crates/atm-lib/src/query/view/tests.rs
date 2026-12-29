@@ -1,5 +1,3 @@
-//! A task view as it is served: the facts that always apply, the ones left out when they don't, in their order.
-
 use serde_json::json;
 
 use crate::foreign::{ForeignTask, ForeignTaskState, ForeignTasks};
@@ -14,7 +12,6 @@ fn id(text: &str) -> atm_common::TaskId {
     atm_common::TaskId::parse(text).unwrap()
 }
 
-/// Facts with only what always applies
 fn least() -> DerivedFacts {
     DerivedFacts {
         kind: None,
@@ -26,6 +23,8 @@ fn least() -> DerivedFacts {
         required_by: Vec::new(),
         related_by: Vec::new(),
         duplicated_by: Vec::new(),
+        linked: Vec::new(),
+        made_into: None,
         ready: false,
         waiting_for: Vec::new(),
         problems: None,
@@ -34,7 +33,9 @@ fn least() -> DerivedFacts {
         effective_review: atm_common::ReviewMode::Blocker,
         effective_release: None,
         stage: None,
+        commit_location: None,
         archived: false,
+        from_worktree: None,
         foreign: ForeignTasks::default(),
         waiting: None,
         needs_you: None,
@@ -58,7 +59,6 @@ fn what_doesnt_apply_is_left_out_and_what_always_does_is_there() {
     );
 }
 
-/// Another project's task, its project not registered here
 fn one_foreign() -> ForeignTasks {
     let mut foreign = ForeignTasks::default();
     let p = atm_common::ProjectUid::parse("p").unwrap();
@@ -72,15 +72,24 @@ fn one_foreign() -> ForeignTasks {
     foreign
 }
 
-#[test]
-fn every_fact_is_served_in_its_order() {
+fn merged_commit() -> crate::commit_location::CommitLocation {
+    crate::commit_location::CommitLocation {
+        commit: atm_common::CommitSha::parse("abc1234").unwrap(),
+        branch: None,
+        base: atm_common::BranchName::main(),
+        in_base: true,
+        release: None,
+    }
+}
+
+fn every_fact() -> DerivedFacts {
     let (r1, waiting) = (
         ReviewId("r1".into()),
         CodeReviewStanding::Review(Status::Waiting),
     );
     let mut statuses = CodeReviewStatuses::default();
     statuses.insert(&r1, waiting);
-    let facts = DerivedFacts {
+    DerivedFacts {
         kind: Some(Kind::Review),
         work: Some(Work {
             spans: vec![Span {
@@ -97,6 +106,17 @@ fn every_fact_is_served_in_its_order() {
         required_by: vec![id("T-2")],
         related_by: vec![id("T-3")],
         duplicated_by: vec![id("T-4")],
+        linked: vec![TaskLink {
+            id: id("T-2"),
+            key: None,
+            name: "two".into(),
+            status: None,
+            kind: None,
+            archived: false,
+        }],
+        made_into: Some(vec![atm_common::inbox::TaskState::missing(
+            &atm_common::TaskHandle::Id(id("T-6")),
+        )]),
         ready: false,
         waiting_for: vec![atm_common::TaskReference::Task(id("T-5"))],
         problems: Some(vec!["bad".into()]),
@@ -105,7 +125,9 @@ fn every_fact_is_served_in_its_order() {
         effective_review: atm_common::ReviewMode::Async,
         effective_release: Some(atm_common::ReleaseId::parse("1.0").unwrap()),
         stage: Some("review"),
+        commit_location: Some(merged_commit()),
         archived: true,
+        from_worktree: Some("agent-2".into()),
         foreign: one_foreign(),
         waiting: Some(WaitState {
             on: WaitParty::Reviewer,
@@ -119,8 +141,12 @@ fn every_fact_is_served_in_its_order() {
             status: Some(waiting),
         }),
         review_statuses: statuses,
-    };
-    let served = json!(facts);
+    }
+}
+
+#[test]
+fn every_fact_is_served_in_its_order() {
+    let served = json!(every_fact());
     let keys: Vec<&str> = served
         .as_object()
         .unwrap()
@@ -139,6 +165,8 @@ fn every_fact_is_served_in_its_order() {
             "required_by",
             "related_by",
             "duplicated_by",
+            "linked",
+            "made_into",
             "ready",
             "waiting_for",
             "problems",
@@ -147,7 +175,9 @@ fn every_fact_is_served_in_its_order() {
             "effective_review",
             "effective_release",
             "stage",
+            "commit_location",
             "archived",
+            "from_worktree",
             "foreign",
             "waiting",
             "needs_you",

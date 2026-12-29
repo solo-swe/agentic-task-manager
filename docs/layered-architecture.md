@@ -80,7 +80,17 @@ protocol over corridor (ATM-1032), a contract beside atm-common rather than a la
 in, an `AtmRuntime`, and opens a project through it by its address (`open_project`: a folder's, or a test's `memory:`
 one), its scheme reading the project's `ProjectConfig` (key=value: `.agentic-task-manager/config`'s `store`, `vcs` and
 `reviews`, and where the project is; ADR-013 §5) and calling `Project::open(config, runtime, …)`, which builds its
-parts by the factories `atm_db::open_store`, `atm_vcs::open` and `atm_review::open::open` (ATM-929). The project runs
+parts: its task store through the runtime's `StoreRegistry`, by the key its configuration's `store` names (`json-git`
+when it names none; ATM-1181): `open_store(key, config)` calls the factory registered under that key, and refuses a
+key none is. Each front end's `main` registers the stores atm has (`atm_lib::register_known_stores`: `json-git`,
+`JsonGitStore::open`, and `sidedb`, `SidedbStore::open`, and the local record, `JsonGitLocalRecord::open`) and gives
+the registry to its runtime (`with_stores`); each store opens itself from the configuration, and only the JSON-in-git
+one knows git: the runtime's, which its factories were registered with (the test runtime's is scripted, so no unit
+test runs git; ATM-1178).
+Its version control
+and reviews by `atm_vcs::open` and `atm_review::open::open` (ATM-929). A folder's project root and main worktree are
+version control's to say (`atm_vcs::project_root`, `atm_vcs::main_worktree`), and the configuration is read at the
+root (`atm_db::project_config`), never by walking up. The project runs
 in a narrow `ProjectRuntime` (its clock, environment, the stores of what atm keeps for its user, and the projects its
 workspaces list); `project.store_maintenance()` has what only the JSON-in-git store has; `Workspaces` and `Workspace`
 are the lists of projects; `atm_lib::actor` works out who works.
@@ -154,8 +164,9 @@ flowchart TD
 - the Dashboard depends on the REST API, over HTTP only, and on the generated TS types;
 - the REST API, the CLI and other tools depend on atm-lib;
 - atm-lib depends on the db and vcs **interfaces**, never on an implementation; the implementation is chosen once,
-  when a project is opened, by the factories (`atm_db::open_store`, `atm_vcs::open`, `atm_review::open::open`) that
-  `Project::open` calls, from the project's configuration; and, like them, on atm-fs for the system's parts the
+  when a project is opened, by the openers (the configured store's, from the runtime's `StoreRegistry`, `atm_vcs::open`,
+  `atm_review::open::open`)
+  that `Project::open` calls, from the project's configuration; and, like them, on atm-fs for the system's parts the
   runtime is built of by default (its processes, `SystemProcesses`, ATM-954; the git who runs atm is asked of,
   `Git::system()`, ATM-955), each a trait of atm-common's or atm-fs's;
 - the db and vcs implementations depend on their interfaces;
@@ -316,21 +327,62 @@ together. The reads are per entity where atm-lib needs only one kind (`get_setti
 copies), `subscribe` (live changes, below). Only atm-lib reaches a project's store (in the Rust port, the front ends
 don't depend on atm-db at all).
 
+**The local record is a part of its own (ATM-1079, ADR-017 §4):** what stays on the machine whatever keeps the tasks.
+That is the clone's working copies, the claims taken in them, and what was finished, waits or was decided in one copy
+and isn't merged yet. It also holds the hints' dates. atm-db's `LocalRecord` trait gives `read`, `working_copies`,
+`revision`, `subscribe`, and `hold` and `write` for a change. The JSON store's is its claims store (`JsonGitLocalRecord`);
+the memory scheme's is `MemoryLocalRecord`. `Project::change` holds it inside the store's change, after the store's lock
+(the lock order stays the task folder's, then the claims store's), hands it to the rules as `ChangeData::coordination`,
+and writes it once the store has written. Nothing is written when the rules fail or either part can't be read. The
+store no longer reads, writes, stamps or watches the claims: `Project::stamp` and `Project::subscribe` add the local
+record's to the store's.
+
 **Live changes are the store's (T-555, ADR-008 §5):** `Store::subscribe(on_change)` hands out a `Subscription` that
 calls `on_change` (on the store's own thread) when the project's data changes, until it is dropped. How the store
-hears of a change is its own: the JSON-in-git store watches its folders (the task folder, the claims store, the
-working copies' task folders) with `notify`, debounced; the memory store is told by its own writes; a store that
+hears of a change is its own: the JSON-in-git store watches its folders (the task folder, the working copies' task
+folders) with `notify`, debounced, and its local record the claims store's; the memory store is told by its own writes; a store that
 can't push polls its stamp (atm-db's `poll_stamp`). The registry has the same for its workspaces' files
 (`registry::subscribe`). atm-lib merges them: a workspace's subscription is its list's and its projects' stores'
-(`Workspace::subscribe`), a project's its store's (`Member::subscribe`). Nothing above atm-db names a folder to watch;
+(`Workspace::subscribe`), a project's its store's and its local record's (`Project::subscribe`, `Member::subscribe`). Nothing above atm-db names a folder to watch;
 the app subscribes through atm-lib.
+
+**The sidedb store (ATM-1081, ADR-017):** `store = sidedb` in the project's config keeps the tasks as sidedb items in
+the clone's sidedb repository (the database `store.database` names, `atm` by default), never in the working tree: atm-db's
+`SidedbStore`. Its kinds are one `project` (the meta's settings), one item per status, sprint and release (their order
+a `place` field), and one per task, whose fields are the task schema's properties (the description a text, so it
+merges as one) and whose dependencies are `depends_on` links. What the schema doesn't know is kept in an `extra` map.
+The store holds each item as what it is (`ProjectItem`: a `Task`, a `Sprint`, a `Release`, a status entry, the
+project's `ProjectInfo`), decoded from its item against the schema, and assembles the record the rules read from
+those. A change is the same `change(fn)` on the whole record. The store then compares each typed value with the one it
+holds and encodes only those that differ, writing their fields as one import of sidedb ops, and links the tasks it
+created in a second import. It refuses a change to the archive: the sidedb store
+keeps none (ATM-1083). The store reads its feed since its last cursor to stay current. `stamp` is that cursor, and
+`subscribe` follows the feed on a thread of its own. The inbox is the same database's `inbox` collection (ATM-1164): a
+store is opened on each collection, an item's `collection` field says whose it is, each store writes only its own
+items, and a task's `from` is a `from` link, which reaches the other collection. The local record stays the claims
+store. `atm db init` sets nothing up in git for it: no merge driver and no rewrite hook,
+as there is no task file (`store_maintenance()` is none).
+
+**What every store derives:** a task's `ready`, `ready_unsure`, `blocked`, `status_kind` and `rank` are fields of the
+task DAO's queries (`record_query`), which every store answers: sidedb from its schema (derived fields in CEL over
+the `depends_on` neighbors, and the rank it writes), the JSON and memory stores from the tasks they hold
+(`listing::HeldTasks`). atm-lib's ready tasks are the ready and unsure ones the ready rule judges, as a dependency in
+another project or a missing one is the rule's to decide; each sprint's counts by kind are a count grouped by sprint
+for each kind (`Dao::count` with `by`); a page of tasks is counts and lists of the task DAO (`atm_db::task_page`),
+none when a store can't answer it exactly, and atm-lib then makes it in memory (ATM-1343). The other reads of tasks
+are task DAO queries too (`atm_db::task_reads`): tasks by IDs, the tasks naming others, those with a number, those
+holding a vocabulary value, a collection's highest numbered task and the archive's tasks. The archive has a task
+DAO of its own (`Store::archive_dao`), and `Store` keeps the full-text `search`.
 
 `TaskFilter` names only stored fields (IDs, status, sprint or backlog, type, priority, label, component, release,
 `with`); what is derived (ready, waiting, effective review) is atm-lib's. The JSON-in-git store filters in memory.
 
-**Tolerant reads** (T-377, decided with Hakan): a store opened `tolerant` reads malformed data as far as it can, for
-showing it (the REST API's reads for the dashboard), and says what is wrong (`problems()`: the file's, and each
-task's); every task it hands out fits the task schema. Writes are always strict, as are atm's commands.
+**Tolerant reads** (T-377, decided with Hakan; ATM-1180): a store reads malformed data as far as it can, and says what
+is wrong (`problems()`: the file's, and each task's); every task it hands out fits the task schema. How is the store's
+own business (no flag is passed to open one): the JSON-in-git store reads its files strictly, and as far as they can
+be when that refuses them. Writes are always strict. atm's commands refuse data with problems
+(`WorkingFolder::project`, with the first problem), except those that show it (`atm doctor`, `atm db migrate`,
+`atm task list --derived --tolerant`, `atm project stats`); the REST API's reads show it.
 
 Things only one store has stay out of the interface and are reached through that store directly by the code that
 needs them: the JSON-in-git store's merge driver (`atm db merge-driver`, which git runs), its migrations of old layouts
@@ -338,7 +390,7 @@ needs them: the JSON-in-git store's merge driver (`atm db merge-driver`, which g
 such things; atm-lib's rules never call them. The commands about them reach them through
 `project.store_maintenance()` (atm-lib's `maintenance` module, ADR-003 §4; it was `boot/jsongit.py`, then the
 atm-boot crate, until T-492), which is none for a store without them; the worktrees' copies went into the interface
-after all (`working_copies`, `copy_tasks`, §11.2).
+after all (`copy_tasks`, §11.2; their list is the local record's `working_copies` since ATM-1079).
 
 ### 3.3 Do we need transactions?
 
@@ -515,14 +567,17 @@ ready, the archive hint, `stranded`, the claims that expired, and `view`, the ta
 | `skip_task` | `id`, `reason`, `resolution?`, `duplicate_of?` | not needed: skipped | `skip` |
 | `fail_task` | `id`, `reason?` | in progress back to to do, with a failure note | `fail` |
 | `release_task` | `id`, `note?` | in progress back to to do, with a handoff note | `release` |
-| `add_task_note` | `id`, `text` | adds a note (at most 500 characters); returns the task | `note` |
+| `add_task_note` | `id`, `text` | adds a note (at most 20,000 characters); returns the task | `note` |
+| `comment_on_task` | `id`, `CommentRequest {text, reply_to?, issue?, from_project?}` | a comment in its conversation (ATM-1169), by the collection's `comment` rule; returns the task and the comment's ID | `comment` |
+| `resolve_task_thread` | `id`, `thread` | resolves an open issue: whoever started it or a person; returns the task | `resolve` |
 
 **Tasks: definitions and queries**
 
 | Function | Parameters | Returns | Does | CLI |
 |---|---|---|---|---|
 | `add_new_tasks` | `drafts[]` (name, type, sprint, release, priority, labels, description, dependencies, files, requirements, components or `auto`, review, related, with; placeholder IDs) | the tasks, the vocabularies | adds tasks with the next IDs, all or none | `add` |
-| `edit_existing_task` | `id`; `name?`, `description?`, `sprint?`, `backlog?`, `task_type?`, `priority?`, `release?`, `review?`, `with_?` (empty removes), `components?` (`auto`), `add_`/`remove_` `files`, `dependencies`, `labels`, `components`, `related` | the task, what changed | changes a definition, never the status | `edit` |
+| `edit_existing_task` | `id`; `name?`, `description?`, `sprint?`, `backlog?`, `task_type?`, `priority?`, `release?`, `review?`, `with_?` (empty removes), `components?` (`auto`), `add_`/`remove_` `files`, `dependencies`, `labels`, `components`, `related` | the task, what changed | changes a definition, never the status; by the collection's `edit` rule, and an inbox item only while it is open (`EditWindow`, ATM-1171) | `edit` |
+| `edit_by_request` | `id`, `TaskEditRequest {name?, description?, type?, priority?, add_labels, remove_labels, add_dependencies, remove_dependencies, add_related, remove_related, add_files, remove_files}` (as text, what `atm task edit` takes, as the dashboard's Edit mode sends it) | the task, what changed | `edit_existing_task`, the request read into its `TaskEdit` as the CLI reads its options (ATM-1171, CR-527) | (the dashboard's `PATCH …/tasks/<key>`, the app's `edit_task`) |
 | `show_tasks` | `ids[]` | `TaskShown[]` | tasks in full, archived ones too | `show` |
 | `task_views` | `Filters` (status, type, priority, label, agent, sprint or backlog, release, component, ready, blocked, in_pr, with_user, archived) | `TaskView[]` | the tasks that match, with their derived values | `list` |
 | `task_dependencies` | `id` | `DepsResult` | what it waits for, and what waits for it (archived ones too) | `deps` |

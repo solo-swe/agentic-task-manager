@@ -1,9 +1,3 @@
-//! The files `--*-file` options name (`--description-file`, `--json-file`, `--body-file`, `--summary-file`,
-//! `--meta-file`; ATM-662): read through one door. Agents pass them, often from a scratch folder outside the project
-//! (the skills say so), so any folder is fine; but a key or environment file, a file in a credentials folder, anything
-//! but a regular file (`/dev/zero`, a FIFO) and anything over 1 MiB are refused, so a pre-approved command can't put a
-//! key into the task files that `atm vcs commit` then commits.
-
 use std::io::Read as _;
 use std::path::{Component, Path};
 
@@ -21,7 +15,6 @@ pub const MAX_OPTION_FILE: u64 = 1024 * 1024;
 /// UTF-8.
 pub fn read_option_file(cwd: &Path, option: &str, file: &str) -> Result<String> {
     let refused = |why: String| Error::Invalid(format!("--{option} {file}: {why}"));
-    // Where it really is: a symbolic link is judged by what it points to
     let path = std::fs::canonicalize(cwd.join(file))
         .map_err(|e| refused(format!("can't read it ({e})")))?;
     let name = path
@@ -45,7 +38,6 @@ pub fn read_option_file(cwd: &Path, option: &str, file: &str) -> Result<String> 
     if !meta.is_file() {
         return Err(refused("not a regular file".into()));
     }
-    // Read no more than one byte past the limit, however large it is or grows meanwhile
     let mut bytes = Vec::new();
     std::fs::File::open(&path)
         .and_then(|f| f.take(MAX_OPTION_FILE + 1).read_to_end(&mut bytes))

@@ -8,9 +8,8 @@ import {
   shortName,
   sourceLabel,
 } from '../../src/lib/add-machine';
-import type { ConnectionState, MachineSuggestion } from '../../src/lib/api/machines';
+import type { LinkState, MachineSuggestion } from '$generated/api';
 
-// ATM-1037: the Add machine dialog's rules
 describe('the form', () => {
   it('is the host, and a user and a port only when given, trimmed', () => {
     expect(formOf({ host: ' box ', user: '', port: '' })).toEqual({ ok: true, form: { host: 'box' } });
@@ -78,7 +77,7 @@ describe('the steps of connecting the first time', () => {
     expect(installingLabel(30 * 1024 * 1024, 20 * 1024 * 1024)).toBe('Uploading corridor’s bridge (20 of 20 MB)');
   });
 
-  it.each<[ConnectionState, ReturnType<typeof connectingView>]>([
+  it.each<[LinkState, ReturnType<typeof connectingView>]>([
     [{ kind: 'connecting' }, { step: 'connecting' }],
     [{ kind: 'connected' }, { step: 'connecting' }],
     [{ kind: 'reconnecting', retry_in: 5, why: 'lost' }, { step: 'connecting' }],

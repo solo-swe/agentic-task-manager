@@ -1,18 +1,11 @@
-//! A project's configuration and store, from a test's own folder: the defaults without a config file, the store a
-//! config file names, the keys it has that atm doesn't know, a config file atm can't work with refused, and the store
-//! built of a configuration.
-
 use atm_common::project_config::{STORE_KEY, VCS_KEY};
-use atm_common::{ConfigValues, Error, ProjectConfig, TASK_DIR};
+use atm_common::{Error, ProjectConfig, TASK_DIR};
 
 use super::{
-    CONFIG_FILE, StoreKind, config_path, default_config_text, folder_config, open_store,
-    read_config,
+    CONFIG_FILE, config_path, project_config, read_config, with_values, write_config_values,
 };
-use crate::test_support::outside_git;
 use atm_common::test_dir::TestDir;
 
-/// A project folder in `dir` whose config file says `text`; its task folder
 fn with_config(dir: &TestDir, text: &str) -> std::path::PathBuf {
     let task_dir = dir.path().join(TASK_DIR);
     std::fs::create_dir_all(&task_dir).unwrap();
@@ -20,62 +13,53 @@ fn with_config(dir: &TestDir, text: &str) -> std::path::PathBuf {
     task_dir
 }
 
-fn of(pairs: &[(&str, &str)]) -> ProjectConfig {
-    ProjectConfig::of(ConfigValues::of(pairs).unwrap())
-}
-
 #[test]
-fn without_a_config_file_a_project_in_a_folder_is_json_git_at_its_root() {
+fn without_a_config_file_a_project_has_the_defaults_at_its_root() {
     let dir = TestDir::new();
-    std::fs::create_dir_all(dir.path().join(TASK_DIR).join("sub")).unwrap();
-    let config = folder_config(&dir.path().join(TASK_DIR).join("sub"), &outside_git()).unwrap();
+    let config = project_config(dir.path()).unwrap();
     assert_eq!(config, ProjectConfig::default().at(dir.path()));
-    assert_eq!(StoreKind::of(&config).unwrap(), StoreKind::JsonGit);
+    assert_eq!(config.get(STORE_KEY), None);
     assert_eq!(
         config_path(dir.path()),
         dir.path().join(TASK_DIR).join(CONFIG_FILE)
     );
-    assert!(open_store(&config, false, &outside_git()).is_ok());
-    assert!(open_store(&config, true, &outside_git()).is_ok());
+    let inner = dir.path().join("inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    with_config(&dir, "store = sidedb\n");
+    assert_eq!(
+        project_config(&inner).unwrap(),
+        ProjectConfig::default().at(&inner)
+    );
 }
 
 #[test]
-fn the_default_config_file_says_the_defaults() {
+fn the_config_file_names_the_store_and_its_keys_are_kept_as_given() {
     let dir = TestDir::new();
-    let task_dir = with_config(&dir, &default_config_text());
-    let config = read_config(&task_dir).unwrap();
-    assert_eq!(config.get(STORE_KEY), Some("json-git"));
-    assert_eq!(config.get(VCS_KEY), Some("git"));
-    assert_eq!(config.unknown_keys(), Vec::<String>::new());
-}
-
-#[test]
-fn the_config_file_names_the_store_and_one_atm_doesnt_know_is_refused() {
-    let dir = TestDir::new();
-    let task_dir = with_config(&dir, "store = json-git\nvcs = git\n");
-    assert!(folder_config(dir.path(), &outside_git()).is_ok());
+    let task_dir = with_config(&dir, "store = sidedb\nvcs = git\n");
+    let config = project_config(dir.path()).unwrap();
+    assert_eq!(
+        (config.get(STORE_KEY), config.root()),
+        (Some("sidedb"), Some(dir.path().to_path_buf()))
+    );
     with_config(&dir, "store =\nvcs = svn\nfuture.key = x\nstor = typo\n");
     let config = read_config(&task_dir).unwrap();
     assert_eq!(
         (
-            StoreKind::of(&config).unwrap(),
+            config.get(STORE_KEY),
             config.get(VCS_KEY),
             config.unknown_keys()
         ),
         (
-            StoreKind::JsonGit,
+            None,
             Some("svn"),
             vec!["future.key".to_string(), "stor".into()]
         ),
-        "an empty value is the default; the vcs is atm-vcs's to judge; the keys atm doesn't know kept by name"
+        "an empty value is none; the vcs is atm-vcs's to judge; the keys atm doesn't know kept by name"
     );
     with_config(&dir, "store = cloud\n");
-    let refused = folder_config(dir.path(), &outside_git())
-        .unwrap_err()
-        .to_string();
-    assert!(
-        refused.contains("config: the store \"cloud\" isn't one atm knows (json-git)"),
-        "{refused}"
+    assert_eq!(
+        project_config(dir.path()).unwrap().get(STORE_KEY),
+        Some("cloud")
     );
     for bad in ["not a line", "store = a\nstore = b", "Store = x"] {
         with_config(&dir, bad);
@@ -83,6 +67,15 @@ fn the_config_file_names_the_store_and_one_atm_doesnt_know_is_refused() {
         assert!(matches!(error, Error::Invalid(_)), "{bad}");
         assert!(error.to_string().contains("line "), "{bad}: {error}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_task_folder_linked_elsewhere_is_refused() {
+    let dir = TestDir::new();
+    let elsewhere = TestDir::new();
+    std::os::unix::fs::symlink(elsewhere.path(), dir.path().join(TASK_DIR)).unwrap();
+    assert!(project_config(dir.path()).is_err());
 }
 
 #[test]
@@ -99,40 +92,37 @@ fn a_config_file_that_isnt_a_plain_file_or_is_too_large_is_refused_unread() {
 }
 
 #[test]
+fn values_are_set_in_place_or_added_keeping_every_other_line() {
+    let set = [("store", "sidedb"), ("reviews", "sidedb")];
+    assert_eq!(
+        with_values("# the store\nstore = json-git\nvcs = git\n", &set),
+        "# the store\nstore = sidedb\nvcs = git\nreviews = sidedb\n"
+    );
+    assert_eq!(
+        with_values("reviews=folder\n# store = old\n", &set),
+        "reviews = sidedb\n# store = old\nstore = sidedb\n"
+    );
+    assert_eq!(with_values("", &set), "store = sidedb\nreviews = sidedb\n");
+    let dir = TestDir::new();
+    assert!(write_config_values(dir.path(), &set).unwrap(), "made");
+    let config = read_config(&dir.path().join(TASK_DIR)).unwrap();
+    assert_eq!(config.get(STORE_KEY), Some("sidedb"));
+    assert!(
+        !write_config_values(dir.path(), &set).unwrap(),
+        "said already: unchanged"
+    );
+    assert!(write_config_values(dir.path(), &[("store", "json-git")]).unwrap());
+    assert_eq!(
+        std::fs::read_to_string(config_path(dir.path())).unwrap(),
+        "store = json-git\nreviews = sidedb\n"
+    );
+}
+
+#[test]
 fn a_settings_json_is_no_longer_read() {
     let dir = TestDir::new();
     let task_dir = dir.path().join(TASK_DIR);
     std::fs::create_dir_all(&task_dir).unwrap();
     std::fs::write(task_dir.join("settings.json"), r#"{"store": "cloud"}"#).unwrap();
     assert_eq!(read_config(&task_dir).unwrap(), ProjectConfig::default());
-}
-
-/// The store a configuration names: refused for a store atm doesn't know, or a json-git one nowhere; a folder holding
-/// no project is configured by the defaults, at the folder, and its store opens, finding no task file when it is read
-#[test]
-fn a_store_is_built_of_its_configuration_or_refused() {
-    let unknown = open_store(&of(&[(STORE_KEY, "cloud")]), false, &outside_git())
-        .err()
-        .unwrap();
-    assert_eq!(
-        unknown.to_string(),
-        "the store \"cloud\" isn't one atm knows (json-git)"
-    );
-    let nowhere = open_store(&ProjectConfig::default(), false, &outside_git())
-        .err()
-        .unwrap();
-    assert_eq!(
-        nowhere.to_string(),
-        "a json-git store's configuration says no root"
-    );
-    let dir = TestDir::new();
-    let config = folder_config(dir.path(), &outside_git()).unwrap();
-    assert_eq!(config, ProjectConfig::default().at(dir.path()));
-    let store = open_store(&config, false, &outside_git()).unwrap();
-    assert!(store.record().is_err(), "no task file there");
-    assert_eq!(
-        StoreKind::ALL.map(StoreKind::name),
-        ["json-git"],
-        "the names a configuration gives"
-    );
 }

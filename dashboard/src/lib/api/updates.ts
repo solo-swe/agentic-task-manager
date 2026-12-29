@@ -1,6 +1,3 @@
-// The atm app's own updates (T-483): the app checks its release's update manifest and installs a signed update only on
-// the user's click (app/src-tauri/src/updates.rs). The page asks through the app's two commands; the plugin's own API
-// isn't the page's.
 import { Channel, invoke } from '@tauri-apps/api/core';
 
 /** An update the app can install */

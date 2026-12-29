@@ -8,6 +8,11 @@
 //! messages, `HEAD`), [`files`] (the working copy's and a commit's files, ignore rules, submodules) and [`remote`]
 //! (the base branch, the origin). [`git`] runs git; [`paths`] works paths out without it.
 
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_types, reason = "a test writes the JSON it means")
+)]
+
 use std::path::{Path, PathBuf};
 
 use atm_common::project_config::VCS_KEY;
@@ -16,6 +21,8 @@ use atm_common::{Error, ProjectConfig, Result};
 mod blame;
 pub use blame::{BlameLine, LineOrigin, ReverseBlameLine};
 mod commit;
+mod commit_author;
+pub use commit_author::CommitAuthor;
 pub mod diff;
 #[cfg(feature = "mock")]
 pub mod fake;
@@ -29,12 +36,12 @@ pub use files::{Gitlink, ListedFile, ListedSubmodule, Listing};
 mod git;
 use atm_fs::git::Git;
 #[allow(clippy::needless_lifetimes, clippy::ref_option_ref)]
-// reason: mockall's macro needs a nested reference's lifetime named, and writes `&Option<&T>` in the mock it makes
 mod handle;
 #[cfg(feature = "mock")]
 pub use handle::MockVersionControl;
 pub use handle::{Vcs, VersionControl};
 mod history;
+pub use history::CommitRecord;
 mod keep;
 pub use keep::KeepName;
 mod line_history;
@@ -44,18 +51,18 @@ pub use merge::MergeTrial;
 mod range_comparison;
 pub use range_comparison::{CommitPairing, CommitRange};
 mod paths;
+mod places;
 use paths::{real_path, relative_to};
+pub use places::CommitPlace;
 mod remote;
 mod rev;
 pub use rev::{Rev, is_object_id};
+mod working_copy;
+pub use working_copy::{main_worktree, project_root};
 
-/// After a command's options, before its revisions: git reads nothing after it as an option, a second guard beside
-/// [`Rev`]'s check (ATM-659).
 const END_OF_OPTIONS: &str = "--end-of-options";
 
-/// Pathspecs that stage more than the files named: another agent's work can be in the same tree.
 const WHOLE_TREE: [&str; 7] = [".", "-A", "--all", "-u", "--update", ":/", "*"];
-/// git reads a path as a pattern (`*.env` is every .env file); with this, a path names exactly one file (F6).
 const LITERAL: &str = "--literal-pathspecs";
 
 /// The version controls atm knows, by the name a project's configuration gives them (ADR-003 §4, ADR-013 §5).
@@ -117,10 +124,7 @@ pub fn open(config: &ProjectConfig, git: Git) -> Result<Vcs> {
 #[derive(Debug, Clone)]
 pub struct GitVcs {
     root: PathBuf,
-    /// For a submodule's repository opened from the project (ATM-583): its folder from the project's root, with a
-    /// trailing `/` (`lib/`), which its diffs show paths under and its patches are applied without; else empty.
     shown: String,
-    /// The git it runs: the machine's, a scripted one in the unit tests (ATM-918)
     git: Git,
 }
 
@@ -136,7 +140,6 @@ impl GitVcs {
         }
     }
 
-    /// The version control of another repository on this machine (a submodule's, at `root`), running the same git.
     fn beside(&self, root: &Path) -> Self {
         Self::with_git(root, self.git.clone())
     }
@@ -172,12 +175,10 @@ impl GitVcs {
         (!self.shown.is_empty()).then(|| self.shown.trim_end_matches('/'))
     }
 
-    /// A path as the project has it, from one as this repository has it.
     fn shown_path(&self, inside: &str) -> String {
         format!("{}{inside}", self.shown)
     }
 
-    /// A path as this repository has it, from one as the project has it; none for a path outside it.
     fn inside_path<'a>(&self, shown: &'a str) -> Option<&'a str> {
         shown.strip_prefix(self.shown.as_str())
     }

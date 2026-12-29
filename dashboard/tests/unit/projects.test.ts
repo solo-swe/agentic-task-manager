@@ -71,7 +71,6 @@ describe('needsYou and openTasks', () => {
     expect([needsYou(project('b', null)), openTasks(project('b', null))]).toEqual([0, 0]);
   });
 
-  // ATM-606: code reviews waiting on the user count with the tasks (the server counts a task through its review once)
   it('count the code reviews waiting on the user too, and reviewsWaiting those alone', () => {
     const p = project('a', { needs_you: { review: 1, blocked_on_user: 0, together: 2, code_reviews: 3 } });
     expect([needsYou(p), reviewsWaiting(p)]).toEqual([6, 3]);

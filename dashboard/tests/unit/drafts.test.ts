@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { boxOf, unfinishedBoxes, withDrafts } from '../../src/lib/reviews/drafts';
-import type { PlacedChain, PlacedDraft, ReviewComment } from '../../src/lib/reviews/types';
-
-// The user's drafts among a review's chains (lib/reviews/drafts.ts, ATM-612): a draft comment a chain of its own,
-// placed where the server placed it; a draft reply under the comment it answers.
+import { withDrafts } from '../../src/lib/reviews/drafts';
+import type { ShownDraft } from '$generated/api';
+import type { PlacedChain, ReviewComment } from '../../src/lib/reviews/types';
 
 const comment = (id: string, more: Partial<ReviewComment> = {}): ReviewComment => ({
   id,
@@ -22,7 +20,7 @@ const chain = (id: string, comments: ReviewComment[]): PlacedChain => ({
   drifted: null,
   in_view: true,
 });
-const onLines = (id: string, more: Partial<PlacedDraft> = {}): PlacedDraft =>
+const onLines = (id: string, more: Partial<ShownDraft> = {}): ShownDraft =>
   ({
     id,
     at: '2026-11-19T11:00:00Z',
@@ -35,9 +33,10 @@ const onLines = (id: string, more: Partial<PlacedDraft> = {}): PlacedDraft =>
     round: 2,
     placed: [9, 9],
     drifted: null,
+    in_view: true,
     ...more,
-  }) as PlacedDraft;
-const reply = (id: string, to: string): PlacedDraft => ({
+  }) as ShownDraft;
+const reply = (id: string, to: string): ShownDraft => ({
   id,
   at: '2026-11-19T12:00:00Z',
   body: `Reply ${id}`,
@@ -72,24 +71,8 @@ describe('withDrafts', () => {
       drifted: null,
       in_view: true,
     });
-    // On a round the view doesn't hold, as the server says (ATM-725)
     const [, elsewhere] = withDrafts([chain('t1', [])], [onLines('d1', { in_view: false })], 'Hakan', 2);
     expect(elsewhere.in_view).toBe(false);
-  });
-
-  it('a draft atm refused when last sent (ATM-1127) carries its reason, a comment or a reply; one with none carries none', () => {
-    const refused = 'CR-1 has no comment c9';
-    const [own] = withDrafts([], [onLines('d1', { refusal: refused })], 'Hakan', 2);
-    expect(own.comments[0].refusal).toBe(refused);
-    const [answered] = withDrafts(
-      [chain('t1', [comment('c1')])],
-      [{ ...reply('d2', 'c1'), refusal: refused }],
-      'Hakan',
-      2,
-    );
-    expect(answered.comments[0].replies[0].refusal).toBe(refused);
-    const [plain] = withDrafts([], [onLines('d3')], 'Hakan', 2);
-    expect('refusal' in plain.comments[0]).toBe(false);
   });
 
   it('one on what a live review is now is on the round shown; on the review, no file; drifted as the server says', () => {
@@ -125,50 +108,6 @@ describe('withDrafts', () => {
     ]);
     expect(c1.replies[0].replies.map((r) => r.id)).toEqual(['d2']);
     expect(shown[1]).toEqual(chains[1]);
-    // The page's own chains are left as they were
     expect(chains[0].comments[0].replies).toHaveLength(1);
-  });
-
-  it('an unfinished one (ATM-883) is a box being written, not a draft shown', () => {
-    const chains = [chain('t1', [comment('c1')])];
-    expect(withDrafts(chains, [onLines('d1', { unfinished: true })], 'Hakan', 2)).toBe(chains);
-    const shown = withDrafts(chains, [{ ...reply('d2', 'c1'), unfinished: true }, onLines('d3')], 'Hakan', 2);
-    expect(shown.map((c) => c.id)).toEqual(['t1', 'draft-d3']);
-    expect(shown[0].comments[0].replies).toEqual([]);
-  });
-});
-
-describe('the boxes unfinished drafts were typed in (ATM-883)', () => {
-  it('each draft’s box and where its comment goes', () => {
-    expect(boxOf(onLines('d1'))).toEqual({
-      key: 'comment:b.rs',
-      place: { kind: 'comment', path: 'b.rs', picked: { side: 'old', lines: [7, 7], quote: 'x' } },
-    });
-    expect(boxOf(onLines('d2', { lines: null, quote: null }))).toEqual({
-      key: 'comment:b.rs',
-      place: { kind: 'comment', path: 'b.rs', picked: null },
-    });
-    expect(boxOf(onLines('d3', { path: null, lines: null }))).toEqual({
-      key: 'review-comment',
-      place: { kind: 'comment', path: null, picked: null },
-    });
-    expect(boxOf(reply('d4', 'c9'))).toEqual({ key: 'reply:c9', place: { kind: 'reply', to: 'c9' } });
-  });
-
-  it('one a box, its latest; the others in that box to remove; finished drafts left out', () => {
-    const at = (h: number) => `2026-11-19T${String(h).padStart(2, '0')}:00:00Z`;
-    const { open, extra } = unfinishedBoxes([
-      onLines('d1', { unfinished: true, at: at(9), body: 'Older' }),
-      onLines('d2', { unfinished: true, at: at(11), body: 'Newest' }),
-      onLines('d3', { unfinished: true, at: at(10), body: 'Between' }),
-      { ...reply('d4', 'c1'), unfinished: true },
-      onLines('d5'),
-    ]);
-    expect(open.map((b) => [b.id, b.key, b.text])).toEqual([
-      ['d2', 'comment:b.rs', 'Newest'],
-      ['d4', 'reply:c1', 'Reply d4'],
-    ]);
-    expect(extra.sort()).toEqual(['d1', 'd3']);
-    expect(unfinishedBoxes(undefined)).toEqual({ open: [], extra: [] });
   });
 });

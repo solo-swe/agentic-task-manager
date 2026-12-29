@@ -1,7 +1,3 @@
-//! The skill folders and their harnesses: the IDs `--harness` takes, a harness naming the folder it reads, which
-//! folders an install takes by default or by the harnesses found, where each folder is, how a skill goes in it, and
-//! its text of a skill.
-
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -91,7 +87,6 @@ fn an_install_takes_the_default_folders_and_those_whose_harnesses_are_found() {
 
 #[test]
 fn a_folder_is_the_users_in_the_home_folder_or_a_projects_unless_another_is_the_same_there() {
-    // Made-up folders, absolute on every platform (ATM-994)
     let (home, project) = (made_up("home/u"), made_up("work/p"));
     let (home, project) = (home.as_path(), project.as_path());
     assert_eq!(
@@ -145,7 +140,6 @@ fn every_harness_id_is_unique_and_no_folder_is_written_twice_for_a_project() {
     let project: Vec<&str> = SKILL_FOLDERS.iter().filter_map(|f| f.project_dir).collect();
     let unique: BTreeSet<&str> = project.iter().copied().collect();
     assert_eq!(unique.len(), project.len());
-    // A harness reading another folder names one atm knows
     for f in SKILL_FOLDERS {
         for h in f.harnesses {
             for other in h.also {
@@ -155,8 +149,6 @@ fn every_harness_id_is_unique_and_no_folder_is_written_twice_for_a_project() {
     }
 }
 
-/// A runtime's harnesses are in the home its environment names, else the user's, and keep atm's copies and record in
-/// its state folder
 #[test]
 fn a_runtimes_harnesses_are_in_the_home_its_environment_names_else_the_users_and_its_state_folder()
 {
@@ -171,11 +163,9 @@ fn a_runtimes_harnesses_are_in_the_home_its_environment_names_else_the_users_and
     let folders = in_env(&[("HOME", made_up_text("h").as_str())]);
     assert_eq!(folders.home, made_up("h"));
     assert_eq!(folders.state, made_up("s").join("state"));
-    // No home folder in it: `~`, never the user's
     assert_eq!(in_env(&[]).home, Path::new("~"));
 }
 
-/// Claude Code's settings file, atm's hook's, is the project's, else the one in the runtime's home
 #[test]
 fn the_hooks_file_is_the_projects_else_the_one_in_the_runtimes_home() {
     let harnesses = crate::runtime::MemoryRuntime::default()
@@ -195,7 +185,6 @@ fn the_hooks_file_is_the_projects_else_the_one_in_the_runtimes_home() {
     );
 }
 
-/// What a runtime's harnesses install, they report and uninstall: in the test's own home and state folders
 #[test]
 fn a_runtimes_harnesses_install_report_and_uninstall_in_its_folders() {
     let dir = TestDir::new();
@@ -225,7 +214,6 @@ fn a_runtimes_harnesses_install_report_and_uninstall_in_its_folders() {
             .iter()
             .all(|s| s.state == super::SkillState::Linked)
     );
-    // One removed by hand meanwhile: the rest are removed, it is no longer listed
     let gone = home.join(".claude/skills").join(SKILLS[0].name);
     std::fs::remove_file(&gone)
         .or_else(|_| std::fs::remove_dir(&gone))
@@ -233,7 +221,6 @@ fn a_runtimes_harnesses_install_report_and_uninstall_in_its_folders() {
     let removed = harnesses.uninstall(Some("claude"), None).unwrap();
     assert_eq!(removed.len(), SKILLS.len() - 1);
     assert!(!home.join(".claude/skills").join(SKILLS[1].name).exists());
-    // A folder that can't be written in: refused, saying where
     let _ = std::fs::remove_dir_all(home.join(".claude/skills"));
     std::fs::write(home.join(".claude/skills"), "a file").unwrap();
     let refused = harnesses

@@ -1,31 +1,21 @@
-//! A workspace's remote projects (docs/remote-projects-design.md §2.2): under the workspace file's `machines`, one group
-//! per machine, in the order the sidebar shows them, each listing that machine's projects the workspace shows: one
-//! project, or all of one of the machine's own workspaces.
-//!
-//! They are a key of their own, not entries of `projects`, so an older atm (0.49 and before) leaves them as they are:
-//! it keeps a key it doesn't know, where an entry of `projects` without a folder would make it set the file aside, and
-//! one whose folder is on another machine would be pruned as missing.
+use serde::Deserialize;
 
-use serde::{Deserialize, Serialize};
-
-use crate::json_record::{Layout, json_record, lenient, lenient_elements};
+use crate::json_record::{lenient, lenient_elements};
 use crate::machine::MachineId;
-use crate::{Instant, ProjectId, WorkspaceId};
+use crate::{ConfigEntry, ConfigValues, Instant, ProjectId, WorkspaceId};
 
-/// One machine's projects in a workspace. Read only with a `machine` that is a machine's ID.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
+const PROJECTS: &str = "projects";
+
+/// One machine's projects in a workspace. Read only with a `machine` that is a machine's ID; read from a workspace's
+/// file written before the state folder was config only to move it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct MachineGroup {
     machine: MachineId,
-    /// In the order they were added; those this atm can't use are left out, and kept in the file until the list
-    /// changes.
     #[serde(default, deserialize_with = "lenient_elements")]
     projects: Vec<RemoteEntry>,
     #[serde(skip)]
-    layout: Layout,
+    unread: ConfigValues,
 }
-
-json_record!(MachineGroup, Serialize);
 
 impl MachineGroup {
     /// The group of `machine`, listing `entry`.
@@ -34,7 +24,37 @@ impl MachineGroup {
         Self {
             machine,
             projects: vec![entry],
-            layout: Layout::default(),
+            unread: ConfigValues::default(),
+        }
+    }
+
+    /// The group a workspace's list entry `entry` is: none without a machine's ID.
+    #[must_use]
+    pub fn from_config(entry: &ConfigEntry) -> Option<Self> {
+        let machine = MachineId::parse(entry.value.as_deref()?).ok()?;
+        let mut unread = entry.keys.clone();
+        unread.clear(PROJECTS);
+        Some(Self {
+            machine,
+            projects: entry
+                .keys
+                .list(PROJECTS)
+                .iter()
+                .map(RemoteEntry::from_config)
+                .collect(),
+            unread,
+        })
+    }
+
+    /// Its entry in a workspace's list of machines.
+    #[must_use]
+    pub fn to_config(&self) -> ConfigEntry {
+        let mut keys = self.unread.clone();
+        let entries: Vec<ConfigEntry> = self.projects.iter().map(RemoteEntry::to_config).collect();
+        let _ = keys.set_list(PROJECTS, &entries);
+        ConfigEntry {
+            value: Some(self.machine.to_string()),
+            keys,
         }
     }
 
@@ -140,8 +160,7 @@ pub enum RemoteEntryKey<'a> {
 /// One entry of a machine's group: a project, keyed by its folder there (`path`), with the `id` and `name` the machine
 /// answered, or all of a workspace's (`all: true`). Either is in one of the machine's own workspaces (`workspace`,
 /// `default` when the file gives none), whose routes its requests go to.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct RemoteEntry {
     #[serde(
         default,
@@ -180,12 +199,96 @@ pub struct RemoteEntry {
     )]
     added_at: Option<Instant>,
     #[serde(skip)]
-    layout: Layout,
+    unread: ConfigEntry,
 }
 
-json_record!(RemoteEntry, Serialize);
+const WORKSPACE: &str = "workspace";
+const ALL: &str = "all";
+const NAME: &str = "name";
+const PATH: &str = "path";
+const ADDED_AT: &str = "added_at";
 
 impl RemoteEntry {
+    /// The entry a group's list entry `entry` is (its value the project's ID): one this atm can't use too, which the
+    /// workspace keeps and doesn't show ([`Self::kind`]).
+    #[must_use]
+    pub fn from_config(entry: &ConfigEntry) -> Self {
+        let keys = &entry.keys;
+        let id = entry
+            .value
+            .as_deref()
+            .and_then(|v| ProjectId::parse(v).ok());
+        let workspace = keys.get(WORKSPACE).and_then(|v| WorkspaceId::parse(v).ok());
+        let all = keys.get(ALL).and_then(|v| v.parse::<bool>().ok());
+        let added_at = keys.get(ADDED_AT).and_then(Instant::parse);
+        let mut unread = ConfigValues::default();
+        for key in keys.keys() {
+            let read = match key {
+                NAME | PATH => true,
+                WORKSPACE => workspace.is_some(),
+                ALL => all.is_some(),
+                ADDED_AT => added_at.is_some(),
+                _ => false,
+            };
+            if !read && let Some(value) = keys.get(key) {
+                let _ = unread.set(key, value);
+            }
+        }
+        Self {
+            workspace,
+            all,
+            id: id.clone(),
+            name: keys.get(NAME).map(String::from),
+            path: keys.get(PATH).map(String::from),
+            added_at,
+            unread: ConfigEntry {
+                value: entry.value.clone().filter(|_| id.is_none()),
+                keys: unread,
+            },
+        }
+    }
+
+    /// What of its entry it read as absent because it isn't what it should be, by name and as the file has it: its ID
+    /// (named `id`) and the keys it reads. Never a key this atm doesn't know. What `atm db doctor` names.
+    #[must_use]
+    pub fn malformed(&self) -> Vec<(&'static str, String)> {
+        let id = self.unread.value.clone().map(|text| ("id", text));
+        let keys = [WORKSPACE, ALL, NAME, PATH, ADDED_AT]
+            .into_iter()
+            .filter_map(|name| {
+                self.unread
+                    .keys
+                    .get(name)
+                    .map(|text| (name, text.to_string()))
+            });
+        id.into_iter().chain(keys).collect()
+    }
+
+    /// Its entry in its group's list.
+    #[must_use]
+    pub fn to_config(&self) -> ConfigEntry {
+        let mut keys = self.unread.keys.clone();
+        let fields = [
+            (WORKSPACE, self.workspace.as_ref().map(ToString::to_string)),
+            (ALL, self.all.map(|all| all.to_string())),
+            (NAME, self.name.clone()),
+            (PATH, self.path.clone()),
+            (ADDED_AT, self.added_at.map(|at| at.to_string())),
+        ];
+        for (key, value) in fields {
+            if let Some(value) = value {
+                let _ = keys.set(key, &value);
+            }
+        }
+        ConfigEntry {
+            value: self
+                .id
+                .as_ref()
+                .map(ToString::to_string)
+                .or_else(|| self.unread.value.clone()),
+            keys,
+        }
+    }
     /// The project in the folder `path` of the machine's `workspace`, known there by `id` and called `name`, added `at`.
     #[must_use]
     pub fn project(
@@ -202,7 +305,7 @@ impl RemoteEntry {
             name: Some(name.to_string()),
             path: Some(path.to_string()),
             added_at: Some(at),
-            layout: Layout::default(),
+            unread: ConfigEntry::default(),
         }
     }
 
@@ -216,7 +319,7 @@ impl RemoteEntry {
             name: None,
             path: None,
             added_at: Some(at),
-            layout: Layout::default(),
+            unread: ConfigEntry::default(),
         }
     }
 
@@ -259,6 +362,7 @@ impl RemoteEntry {
     /// The project is known by `id` and called `name` on the machine now.
     pub fn refresh(&mut self, id: &ProjectId, name: &str) {
         self.id = Some(id.clone());
+        self.unread.value = None;
         self.name = Some(name.to_string());
     }
 
@@ -273,7 +377,6 @@ impl RemoteEntry {
         }
     }
 
-    /// Whether it lists the one project `id` of the machine's workspace `workspace`.
     fn is_project_of(&self, workspace: &WorkspaceId, id: &ProjectId) -> bool {
         self.workspace() == *workspace
             && self.id.as_ref() == Some(id)

@@ -1,24 +1,15 @@
 import type { Page } from '@playwright/test';
 import { openDashboard, projectDocument, TasksServer } from './helpers';
 import { AGENT, chainOn, comment, MADE, reviewFixture, SIDES } from '../fixtures/review-page';
-import type { ReviewPageData, ReviewStatus, ViewFile } from '../../src/lib/reviews/types';
+import type { ReviewPage, Status, ViewFile } from '$generated/api';
 
-// The review page's fake API (ATM-1114, docs/code-reviews-analysis.md §3.11): the page alone, on the e2e fixture's
-// review routes, never atm. A test opens CR-7 from the review fixture, then says what happens next and when: another
-// person's comment, a reply, a resolve, a new round, a decision, the task changing, a refused or slow write, the feed
-// dropping. An event changes what the routes answer; the page sees it on its next ask, which `deliver` brings with the
-// page's clock (its 10-second poll), never by waiting in real time.
-
-/** What the page asks for again every 10 s while it is in view (`ReviewsTab.svelte`) */
 const POLL_MS = 10_000;
 
 export class ReviewFake {
   /** The page as the routes answer it now, the latest round's */
-  data: ReviewPageData = reviewFixture();
-  /** Earlier rounds' pages, served to an ask naming their round */
-  private earlier = new Map<number, ReviewPageData>();
+  data: ReviewPage = reviewFixture();
+  private earlier = new Map<number, ReviewPage>();
   private changes = 0;
-  /** Other tabs on the same review, each its page and the fixture's server for it: served what this one is */
   private tabs: { page: Page; server: TasksServer }[] = [];
 
   constructor(
@@ -72,7 +63,6 @@ export class ReviewFake {
     await page.goto(this.address(query));
   }
 
-  /** What the routes answer, now, in every tab: the latest page, and each earlier round's */
   private serve(): this {
     for (const server of [this.server, ...this.tabs.map((t) => t.server)]) this.serveOn(server);
     return this;
@@ -90,7 +80,6 @@ export class ReviewFake {
     return this.serve();
   }
 
-  /** The review changed: a later `updated`, as atm stamps every change, then served */
   private changed(): this {
     this.changes += 1;
     this.data.review.updated = new Date(Date.parse(MADE) + this.changes * 1000).toISOString();
@@ -131,7 +120,7 @@ export class ReviewFake {
   }
 
   /** Someone else decided: approved, changes asked for, or closed; what the reader may do follows */
-  decide(status: ReviewStatus): this {
+  decide(status: Status): this {
     this.data.review.status = status;
     this.data.needs_you = false;
     const ended = status === 'approved' || status === 'closed';

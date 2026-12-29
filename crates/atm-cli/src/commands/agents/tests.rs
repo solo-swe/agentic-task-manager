@@ -1,8 +1,3 @@
-//! `atm agents` in a folder of the test's own (its project in memory, with no working copy, so the folder is the
-//! project's): the skills installed, reported and removed, and Claude Code's hook. Without `--project`, the user's
-//! folders are in the home folder the runtime's environment names, the test folder's `home`; atm's record of what it
-//! wrote is in the test folder's state folder, as its project's environment names it.
-
 use atm_common::Result;
 use atm_common::test_dir::TestDir;
 use serde_json::{Value, json};
@@ -87,8 +82,6 @@ fn the_status_says_each_folder_and_each_skill_s_state() {
     );
 }
 
-/// A folder several harnesses read names those found here; one that also reads another folder atm is in lists its
-/// skills twice, and is said to
 #[test]
 fn the_status_names_the_harnesses_found_and_those_listing_the_skills_twice() {
     let dir = TestDir::new();
@@ -130,8 +123,6 @@ fn installed_as_json_names_what_was_written_and_an_unknown_harness_is_refused() 
     assert_eq!(printed_err(), "");
 }
 
-/// Without `--project`, the user's: the home folder the runtime's environment names, the test's own here. The hook
-/// on some events is said with those it isn't on; the skills are reported for the user's folders
 #[test]
 fn without_a_project_the_hook_and_the_skills_are_the_users() {
     let dir = TestDir::new();
@@ -164,7 +155,6 @@ fn without_a_project_the_hook_and_the_skills_are_the_users() {
     );
 }
 
-/// A skill folder of atm's that holds something else is left alone, said on standard error, the exit code 1
 #[test]
 fn a_folder_in_the_way_is_left_alone_and_said() {
     let dir = TestDir::new();

@@ -2,6 +2,19 @@
 
 The short version, for people using atm. The full list of changes, for developers, is in CHANGELOG.md.
 
+## [0.53.0] - 2026-12-29
+
+- Keep a project's tasks and reviews in sidedb, a database that travels with your git remote: no task commits, and
+  one command moves a project there and back.
+- Big projects feel small: each tab opens in one request, a refresh brings only what changed, and a code review of
+  hundreds of files opens as fast as a short one.
+- Every task has a conversation: comment, ask a question, and resolve the thread when it's settled. The inbox works
+  like your task lists, with editing in place.
+- See who changed a task and when, and undo its last change.
+- Jump anywhere with the keyboard: each sidebar entry and tab has a number, shown while ⌘ or Ctrl is held, and the
+  keys are yours to set. A shortcut adds an inbox item from any app.
+- The app looks crisper, with the Inter font built in.
+
 ## [0.52.0] - 2026-12-20
 
 - The review page is new: one header, the threads beside the document, both sidebars close, and it opens in a moment

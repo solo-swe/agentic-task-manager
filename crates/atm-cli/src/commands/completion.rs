@@ -1,9 +1,3 @@
-//! Shell completion (T-451): `clap_complete`'s dynamic completion, with
-//! atm's own values (task IDs with their names, sprints, releases, components, statuses, types, priorities, the targets
-//! of `task state`, docs topics, harnesses), read through atm-lib in the folder the shell is in. Completion never fails
-//! loudly: outside a project, or with a task file atm can't read, it completes nothing. `atm completion <shell>`
-//! prints the line that turns it on.
-
 use atm_common::Vocabulary;
 use atm_lib::query::{Filters, task_views};
 use clap_complete::engine::{ArgValueCandidates, CompletionCandidate};
@@ -12,7 +6,6 @@ use super::WorkingFolder;
 
 mod shell;
 
-/// The targets of `atm task state`, with what each runs.
 const STATE_TARGETS: [(&str, &str); 6] = [
     ("in_progress", "start"),
     ("in_review", "review"),
@@ -25,7 +18,6 @@ const STATE_TARGETS: [(&str, &str); 6] = [
     ("skipped", "skip"),
 ];
 
-/// What an argument completes to in a folder: (value, its help) each.
 type Values = fn(&mut WorkingFolder) -> Vec<(String, String)>;
 
 fn with_vocabulary(
@@ -35,12 +27,11 @@ fn with_vocabulary(
     folder
         .project()
         .ok()
-        .and_then(|p| p.store().vocabulary().ok().map(pick))
+        .and_then(|p| p.data().vocabulary().ok().as_ref().map(pick))
         .unwrap_or_default()
 }
 
 fn task_ids(folder: &mut WorkingFolder) -> Vec<(String, String)> {
-    // None where there is no project
     let views = folder
         .project()
         .and_then(|p| task_views(p, &Filters::default()));
@@ -147,12 +138,9 @@ fn harnesses(_: &mut WorkingFolder) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The completer of an argument of the command at `path` (`"task state"`), if atm completes it: by the command and
-/// the argument, else by the argument wherever it is.
 fn values_for(path: &str, arg: &str) -> Option<Values> {
     let specific: Option<Values> = match (path, arg) {
         ("task state", "next_state") => Some(state_targets),
-        // Archived tasks, which the task list doesn't hold
         ("db unarchive", "ids") => return None,
         ("sprint edit" | "sprint start" | "sprint close" | "sprint delete", "name")
         | ("sprint close", "carry_to")
@@ -176,7 +164,6 @@ fn values_for(path: &str, arg: &str) -> Option<Values> {
     })
 }
 
-/// `values` in `folder`, as completion candidates, each with its help when it has some; nothing when they fail.
 fn candidates_in(values: Values, folder: &mut WorkingFolder) -> Vec<CompletionCandidate> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| values(folder)))
         .unwrap_or_default()
@@ -192,19 +179,26 @@ fn candidates_in(values: Values, folder: &mut WorkingFolder) -> Vec<CompletionCa
         .collect()
 }
 
+/// Where the shell's completions come from: the runtime the process loaded, and the folder it runs in (none when that
+/// can't be read: nothing of a project completes then).
+#[derive(Clone)]
+pub struct CompletionSource {
+    pub runtime: atm_common::Result<atm_lib::AtmRuntime>,
+    pub folder: Option<std::path::PathBuf>,
+}
+
 /// The command at `path` and its subcommands, with no `help` subcommand in any group (`atm help` is atm's own) and, given
-/// a runtime, atm's completers on their arguments, completing in it.
+/// a source, atm's completers on their arguments, completing from it.
 #[must_use]
 pub fn settle(
     command: clap::Command,
     path: &str,
-    runtime: Option<&atm_common::Result<atm_lib::AtmRuntime>>,
+    source: Option<&CompletionSource>,
 ) -> clap::Command {
     let ids: Vec<String> = command
         .get_arguments()
         .map(|a| a.get_id().to_string())
         .collect();
-    // `mut_arg` moves the argument it changes to the end: positionals keep their places by an explicit index
     let positionals: Vec<String> = command
         .get_positionals()
         .map(|a| a.get_id().to_string())
@@ -214,11 +208,11 @@ pub fn settle(
         command = command.mut_arg(id, |a| a.index(at + 1));
     }
     for id in ids {
-        if let (Some(values), Some(runtime)) = (values_for(path, &id), runtime) {
-            let runtime = runtime.clone();
+        if let (Some(values), Some(source)) = (values_for(path, &id), source) {
+            let source = source.clone();
             command = command.mut_arg(id, |a| {
                 a.add(ArgValueCandidates::new(move || {
-                    shell::candidates(values, runtime.clone())
+                    shell::candidates(values, source.clone())
                 }))
             });
         }
@@ -233,7 +227,7 @@ pub fn settle(
         } else {
             format!("{path} {name}")
         };
-        command = command.mut_subcommand(name, |s| settle(s, &sub_path, runtime));
+        command = command.mut_subcommand(name, |s| settle(s, &sub_path, source));
     }
     command
 }

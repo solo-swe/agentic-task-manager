@@ -1,6 +1,5 @@
 import { expect, sparkline as bars, test } from './helpers';
 
-// T-328: the title bar's Activity on the Projects Overview, every project's tasks together, by project
 test.describe('Projects Overview: Activity across projects', () => {
   test.beforeEach(async ({ page, tasksServer }) => {
     tasksServer.use('agents');
@@ -11,7 +10,6 @@ test.describe('Projects Overview: Activity across projects', () => {
 
   test('the chart sums every project; the popup is stacked and colored by project', async ({ page }) => {
     const card = page.locator('#activity-card');
-    // The agents fixture finishes 6 tasks; twice over, plus none in the minimal one
     await expect(card).toHaveAttribute('aria-label', 'Activity: 12 tasks completed');
     await card.click();
     await expect(page.locator('#dive-completed h4')).toContainText('by project');
@@ -19,7 +17,6 @@ test.describe('Projects Overview: Activity across projects', () => {
       /Agents Project\s*6/,
       /Second Project\s*6/,
     ]);
-    // Who was working, stacked by project too; no switch to color by type, no rows under the charts
     await expect(page.locator('#dive-agents .type-chip[data-kind="Agents Project"]')).toHaveCount(1);
     await expect(page.locator('#activity-color-by, #activity-projects')).toHaveCount(0);
   });
@@ -28,7 +25,6 @@ test.describe('Projects Overview: Activity across projects', () => {
     page,
     tasksServer,
   }) => {
-    // Two more finished tasks, archived, for the first project
     const archived = (id: string) => ({
       id,
       name: `Archived ${id}`,
@@ -48,7 +44,6 @@ test.describe('Projects Overview: Activity across projects', () => {
     await expect(page.locator('#kpi-done .kpi-value')).toHaveText('14');
     expect(await bars(page)).toEqual(before);
     await page.keyboard.press('Escape');
-    // Another of its tabs and back: the same bars
     await page.locator('#overview-tab-board').click();
     await expect(page.locator('#all-board')).toBeVisible();
     await page.locator('#overview-tab-projects').click();
@@ -64,7 +59,6 @@ test.describe('Projects Overview: Activity across projects', () => {
     await page.goto('/projects/second');
     await page.locator('#activity-card').click();
     await expect(page.locator('#activity-panel [data-range="all"]')).toHaveAttribute('aria-pressed', 'true');
-    // A project's page colors by type, as before
     await expect(page.locator('#dive-completed h4')).toContainText('by type');
   });
 });

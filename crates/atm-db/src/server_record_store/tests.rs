@@ -1,7 +1,3 @@
-//! The server's record, on each backend: none at first, kept, forgotten only when it names the server, removed; the
-//! file's own cases: written private to the user as one JSON line, one that isn't a record read as none, one that
-//! can't be written refused. The start lock on each backend.
-
 use atm_common::dashboard::SERVER_RECORD;
 use atm_common::server_record::{ServerIdentity, ServerRecord};
 use atm_common::test_dir::TestDir;
@@ -65,7 +61,6 @@ fn the_file_is_the_users_alone_and_one_that_isnt_a_record_is_none() {
     }
     std::fs::write(dir.path().join(SERVER_RECORD), r#"{"port": 1}"#).unwrap();
     assert_eq!(store.record(), None);
-    // A state folder that is a file: refused
     let blocked = TestDir::new();
     std::fs::write(blocked.path().join("state"), "").unwrap();
     let refused = FileServerRecordStore::at(&blocked.path().join("state"))
@@ -74,7 +69,6 @@ fn the_file_is_the_users_alone_and_one_that_isnt_a_record_is_none() {
     assert!(refused.to_string().contains(SERVER_RECORD), "{refused}");
 }
 
-/// The memory store's lock: taken, none while held, taken again once let go
 #[test]
 fn the_memory_lock_is_taken_by_one_at_a_time() {
     let store = MemoryServerRecordStore::default();
@@ -84,10 +78,6 @@ fn the_memory_lock_is_taken_by_one_at_a_time() {
     assert!(store.try_start_lock().unwrap().is_some(), "let go");
 }
 
-/// The file's lock: the OS's on `server.lock`, its state folder made; none while held; a folder an older atm's lock
-/// left is no lock; a state folder that can't be made refused. Taking it again once let go is the integration tests'
-/// (`tests/server_lock.rs`): a process another test thread starts holds an OS lock until it runs its program, so in a
-/// unit test binary that would fail now and then (ATM-987)
 #[test]
 fn the_files_lock_is_the_os_lock_on_its_file() {
     let dir = TestDir::new();
@@ -114,7 +104,6 @@ fn the_files_lock_is_the_os_lock_on_its_file() {
     assert!(refused.to_string().contains("state"), "{refused}");
 }
 
-/// What one try at an OS lock says: taken, held by another, or the system's refusal
 #[test]
 fn a_try_at_an_os_lock_is_taken_held_or_refused() {
     use std::fs::TryLockError;

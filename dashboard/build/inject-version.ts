@@ -1,6 +1,3 @@
-// atm's version in <meta name="atm-dashboard-version"> (build/finish-page.ts stamps it, from Cargo.toml: see
-// build/workspace.ts); `atm service` compares it.
-
 const META_RE = /(<meta name="atm-dashboard-version" content=")[^"]*(")/;
 
 export function setDashboardVersion(html: string, version: string): string {

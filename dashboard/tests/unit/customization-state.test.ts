@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultCustomization, everything, shownTabs } from '../../src/lib/customization';
 
-// The customization as the page holds it (lib/customization.svelte.ts, ATM-903): atm's (lib/api/customization,
-// stubbed) over the page's copy (lib/prefs, stubbed), a change shown at once and sent from the revision read
 const fake = vi.hoisted(() => ({
   stored: {} as Record<string, unknown>,
   written: [] as [string, unknown][],
@@ -17,7 +15,6 @@ vi.mock('../../src/lib/prefs', () => ({
 vi.mock('../../src/lib/api/customization', () => ({ loadCustomization: fake.load, saveCustomization: fake.save }));
 
 fake.stored['atm-dashboard:customization'] = everything();
-// This browser used an earlier atm: it kept preferences
 fake.stored['atm-dashboard'] = { theme: 'nord' };
 const { CUSTOMIZATION_COPY_KEY, SWITCH_BACK_MS, customization } = await import('../../src/lib/customization.svelte');
 
@@ -97,12 +94,10 @@ describe('the customization the page holds', () => {
     await flush();
     sent.push(customization.change(b), customization.change(c));
     await flush();
-    // The first on its way; the others shown, waiting
     expect(fake.save.mock.calls).toEqual([[a, 'r1']]);
     expect(customization.value).toBe(c);
     answers[0]('r2');
     await flush();
-    // Its answer doesn't show over the newer change; the last goes from its revision, the middle one never
     expect(customization.value).toBe(c);
     expect(fake.save.mock.calls).toEqual([
       [a, 'r1'],
@@ -129,7 +124,6 @@ describe('the customization the page holds', () => {
   });
 });
 
-// ATM-961 (docs/ui-simplification-design.md §7)
 describe('the upgrade: Show everything, and the invitation to try the minimal style', () => {
   const saved = () =>
     fake.save.mockImplementation(async (c: unknown) => ({ ok: true, snapshot: { customization: c, revision: 'r' } }));

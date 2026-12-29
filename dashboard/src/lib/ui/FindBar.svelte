@@ -1,16 +1,10 @@
 <script lang="ts">
-  // The find bar (ATM-794): ⌘F (Ctrl+F elsewhere) on a page that draws a document, the document viewer and a review's
-  // diffs; the app's webview has no find of its own, and a browser's doesn't reach CompMD's frames. Only the bar: the
-  // text typed, how many matches and which one is shown, next and previous (Enter, ⇧Enter, the arrows), Escape or ×
-  // closing it. Its page finds (lib/find.ts) and goes to a match: `onquery`, `onstep`.
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
-    /** How many matches, and which one is shown (from 0; -1 for none) */
     count: number;
     current: number;
-    /** More matches outside what is drawn, where the page can't count them (a review's files further down) */
     more?: string | null;
     onquery: (query: string) => void;
     onstep: (step: 1 | -1) => void;
@@ -24,7 +18,6 @@
 
   function onKeys(e: KeyboardEvent) {
     if (e.key === 'Escape') {
-      // The bar's own: never the page's under it (a panel or the viewer that closes on Escape)
       e.preventDefault();
       e.stopPropagation();
       onclose();

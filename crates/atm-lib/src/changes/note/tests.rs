@@ -1,12 +1,9 @@
-//! A note on a task: on any task as the project's actor, and what is refused.
-
 use serde_json::json;
 
 use super::super::test_support::{field, project_with, tid};
 use super::add_task_note;
 use crate::project::Project;
 
-/// T-1 done, T-0 archived, worked on by claude:a
 fn noted_project() -> Project {
     project_with(
         &json!([{"id": "T-1", "status": "done"}]),
@@ -41,6 +38,7 @@ fn a_note_on_an_unknown_or_archived_task_or_too_long_is_refused() {
         .unwrap_err()
         .to_string();
     assert!(archived.contains("archive"), "{archived}");
-    assert!(add_task_note(&mut p, &tid("T-1"), &"x".repeat(500)).is_ok());
-    assert!(add_task_note(&mut p, &tid("T-1"), &"x".repeat(501)).is_err());
+    let limit = atm_common::task::MAX_NOTE;
+    assert!(add_task_note(&mut p, &tid("T-1"), &"x".repeat(limit)).is_ok());
+    assert!(add_task_note(&mut p, &tid("T-1"), &"x".repeat(limit + 1)).is_err());
 }

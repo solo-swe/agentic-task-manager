@@ -1,14 +1,10 @@
 <script lang="ts">
-  // Settings ▸ About (ATM-964, docs/settings-page-design.md §3.6; the About dialog before): atm's name, version and
-  // facts. A project's vocabularies, which the dialog showed over a project's page, are on its Overview tab
   import { license as compmdLicense, version as compmdVersion } from 'virtual:atm-compmd';
-  // What reaches remote machines over SSH (ATM-1096), built into atm
   import {
     license as corridorLicense,
     repository as corridorRepository,
     version as corridorVersion,
   } from 'virtual:atm-corridor';
-  // CompMD's site (compmd.dev, T-548): atm's own address, the one the Help menu opens too
   import { COMPMD_URL as compmdHomepage } from '../menu-actions';
   import { licenseName, pluginInfo } from '../plugin-info';
   import Logo from '../ui/Logo.svelte';

@@ -5,20 +5,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, test, webkit, type Browser, type Page } from '@playwright/test';
 
-// A real review, measured as a reader meets it (ATM-587, Hakan on CR-1: the mocked test's numbers aren't what the app
-// feels like): a project's own review served by this checkout's atm (`atm _serve` on a private state folder, so the
-// developer's own server is untouched), in Chromium and in WebKit (the app's engine on macOS), CompMD's highlighting
-// and rendering included. Not part of the suite: it runs only when given a project and a review,
-//
-//   ATM_MEASURE_PROJECT=<a project's folder> ATM_MEASURE_REVIEW=CR-1 pnpm exec playwright test --project measure --no-deps
-//
-// In a full run it is the `measure` project, after the others (ATM-641: beside the suite's timed tests it made them
-// miss their budgets), so it never shares the machine with them.
-//
-// and prints what it measured (docs/review-performance.md). It imports Playwright's own `test`, not helpers.ts': the
-// helpers' fixture plays atm serve, and this measures the real one.
-
-// Or in `tests/e2e/real-review.local.json` (git ignores it): `{"project": "<folder>", "review": "CR-1"}`
 const LOCAL = fileURLToPath(new URL('./real-review.local.json', import.meta.url));
 const local = (existsSync(LOCAL) ? JSON.parse(readFileSync(LOCAL, 'utf8')) : {}) as {
   project?: string;
@@ -51,7 +37,6 @@ test.afterAll(() => {
   if (home) rmSync(home, { recursive: true, force: true });
 });
 
-/** The review's page in the browser: its project's ID from atm's list */
 async function openReview(page: Page) {
   const listed = (await (await page.request.get(`${base}/api/projects`)).json()) as { projects?: { id: string }[] };
   const id = (Array.isArray(listed) ? listed : (listed.projects ?? []))[0]?.id;
@@ -59,7 +44,6 @@ async function openReview(page: Page) {
   await page.goto(`${base}/projects/${id}/reviews/${REVIEW}`);
 }
 
-/** In the page: the frames from now for `ms`, each frame's length; and what is busy (frames over 50 ms) */
 const FRAMES = `(ms) => new Promise((done) => {
   const frames = [];
   const start = performance.now();
@@ -93,8 +77,6 @@ function summary(frames: number[]) {
 async function measure(browser: Browser, engine: string) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
   await openReview(page);
-  // The page opened (its diffs with it, ATM-1136): the first file's lines from the navigation's start, then how long
-  // the page stays busy (5 s watched)
   const opened = await page.evaluate(async (framesSource) => {
     const frames = eval(framesSource) as (ms: number) => Promise<number[]>;
     const start = 0;
@@ -102,8 +84,6 @@ async function measure(browser: Browser, engine: string) {
     while (!document.querySelector('.diff-view .diff-line')) await new Promise((r) => requestAnimationFrame(r));
     const firstDrawn = performance.now() - start;
     const all = await watching;
-    // When each long frame ended, from when watching began, and when CompMD's runtime arrived (from the navigation):
-    // what the long frames line up with
     let at = 0;
     const longAt: [number, number][] = [];
     for (const f of all) {
@@ -130,7 +110,6 @@ async function measure(browser: Browser, engine: string) {
     `opening (${engine}):`,
     JSON.stringify({ longAt: opened.longAt, compmd: opened.compmd, first: opened.first, measures: opened.measures }),
   );
-  // Scrolled to the bottom a screen a step, as a reader does, each step after its frame; then the last file drawn
   const scrolled = await page.evaluate(async () => {
     const pane = document.querySelector('.review-diffs') as HTMLElement;
     const frame = () => new Promise<number>((r) => requestAnimationFrame(r));
@@ -147,8 +126,6 @@ async function measure(browser: Browser, engine: string) {
     const reached = performance.now() - start;
     const cards = [...document.querySelectorAll('.review-file-card')];
     const lastCard = cards[cards.length - 1];
-    // Then kept at the end, as a reader stays there, until the last file is drawn (20 s at most: one never drawn says
-    // what it shows instead); how far the end moved away meanwhile, as the files above it were drawn
     const waitedFrom = performance.now();
     const endAt = pane.scrollHeight;
     while (
@@ -178,7 +155,6 @@ async function measure(browser: Browser, engine: string) {
       elements: document.querySelectorAll('*').length,
     };
   });
-  // Back to the top in one jump, then to the bottom in one: how long until the page answers again
   const jumps = await page.evaluate(async (framesSource) => {
     const frames = eval(framesSource) as (ms: number) => Promise<number[]>;
     const pane = document.querySelector('.review-diffs') as HTMLElement;

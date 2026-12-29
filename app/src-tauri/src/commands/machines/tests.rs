@@ -1,20 +1,20 @@
-//! The machines' commands' unit tests (ATM-1036), on Tauri's mock runtime: each called as the page calls it, on a mock
-//! app whose state is an atm of memory parts, its machine `box` reached through a fake connection. What each keeps,
-//! and that a refusal or a failed connection keeps nothing; the rules themselves are atm-lib's tests'. Reaching a
-//! machine for real is atm-api's integration tests'.
-
 use std::sync::Arc;
 use std::time::Duration;
 
 use atm_lib::remote::{FakeLinkOpener, FakeMachineLink};
 use atm_lib::runtime::MemoryRuntime;
 use atm_protocol::{Call, HttpBody, HttpHeaders, HttpStatus, Reply};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::Manager;
 use tauri::async_runtime::block_on;
 
 use super::super::tests::{app_on, json_of, recorded};
 use super::*;
+
+fn sent(answer: &impl Serialize) -> Value {
+    serde_json::to_value(answer).expect("an answer serializes")
+}
 
 fn box_id() -> MachineId {
     MachineId::parse("box").unwrap()
@@ -28,7 +28,6 @@ fn reply(status: u16, body: &str) -> Reply {
     }
 }
 
-/// `atm service` on `box`: whoami as atm 0.50.0, its workspace `default` listing the project `ATM` at `/src/atm`
 fn atm_there() -> Arc<FakeMachineLink> {
     Arc::new(FakeMachineLink::answering(|call| {
         let Call::Http { path, .. } = call;
@@ -44,7 +43,6 @@ fn atm_there() -> Arc<FakeMachineLink> {
     }))
 }
 
-/// An atm whose `box` is reached through `link`
 fn reaching(link: &Arc<FakeMachineLink>) -> MemoryRuntime {
     MemoryRuntime::default().reaching(FakeLinkOpener::default().with(&box_id(), Arc::clone(link)))
 }
@@ -58,10 +56,9 @@ fn form(host: &str) -> MachineForm {
     }
 }
 
-/// The machines the app lists, by ID
 fn listed(app: &tauri::App<tauri::test::MockRuntime>) -> Vec<Value> {
     let machines = block_on(list_machines(app.state())).unwrap();
-    machines.0["machines"]
+    sent(&machines)["machines"]
         .as_array()
         .unwrap()
         .iter()
@@ -69,12 +66,11 @@ fn listed(app: &tauri::App<tauri::test::MockRuntime>) -> Vec<Value> {
         .collect()
 }
 
-/// Add `box` as the page does, telling a channel nobody reads
 fn add(
     app: &tauri::App<tauri::test::MockRuntime>,
     form: MachineForm,
     fingerprint: Option<&str>,
-) -> Result<Json, AppError> {
+) -> Result<MachineAddition, AppError> {
     let (channel, _) = recorded();
     block_on(add_machine(
         app.state(),
@@ -84,8 +80,6 @@ fn add(
     ))
 }
 
-/// A machine is added once atm answers there, the connection's state told on the channel with its words naming it as
-/// the user typed it, and then listed
 #[test]
 fn a_machine_is_added_once_atm_answers_and_then_listed() {
     let link = atm_there();
@@ -93,10 +87,10 @@ fn a_machine_is_added_once_atm_answers_and_then_listed() {
     let app = app_on(&atm);
     assert_eq!(listed(&app), Vec::<Value>::new());
     let (channel, told) = recorded();
-    let added = block_on(add_machine(app.state(), form("box"), None, channel)).unwrap();
-    assert_eq!(added.0["outcome"], "added");
-    assert_eq!(added.0["version"], "0.50.0");
-    assert_eq!(added.0["machine"]["name"], "Build box");
+    let added = sent(&block_on(add_machine(app.state(), form("box"), None, channel)).unwrap());
+    assert_eq!(added["outcome"], "added");
+    assert_eq!(added["version"], "0.50.0");
+    assert_eq!(added["machine"]["name"], "Build box");
     assert_eq!(
         json_of(told.recv_timeout(Duration::from_secs(10)).expect("told")),
         json!({"state": {"kind": "connected"}, "words": null})
@@ -104,7 +98,6 @@ fn a_machine_is_added_once_atm_answers_and_then_listed() {
     assert_eq!(listed(&app), [json!("box")]);
 }
 
-/// ATM-1037: the dialog's suggestions, the `Host` aliases of `~/.ssh/config` in the user's home folder
 #[test]
 fn the_hosts_of_the_users_ssh_config_are_suggested() {
     use atm_common::test_dir::TestDir;
@@ -116,13 +109,11 @@ fn the_hosts_of_the_users_ssh_config_are_suggested() {
     let app = app_on(&atm);
     let suggested = block_on(machine_suggestions(app.state())).unwrap();
     assert_eq!(
-        suggested.0,
+        sent(&suggested),
         json!({"suggestions": [{"host": "box", "source": "ssh_config"}]})
     );
 }
 
-/// What the user typed is checked before any machine is reached: a host or user that could be an option, port 0, a
-/// blank name
 #[test]
 fn a_form_that_isnt_a_machine_is_refused_before_reaching_one() {
     let link = atm_there();
@@ -164,8 +155,6 @@ fn a_form_that_isnt_a_machine_is_refused_before_reaching_one() {
     assert_eq!(listed(&app), Vec::<Value>::new());
 }
 
-/// A new host key stops the adding with its fingerprint, keeping nothing; added again with that fingerprint, it is
-/// trusted and the machine kept
 #[test]
 fn a_new_host_key_is_confirmed_by_adding_again_with_its_fingerprint() {
     let link = atm_there();
@@ -176,18 +165,16 @@ fn a_new_host_key_is_confirmed_by_adding_again_with_its_fingerprint() {
     let app = app_on(&atm);
     let stopped = add(&app, form("box"), None).unwrap();
     assert_eq!(
-        stopped.0,
+        sent(&stopped),
         json!({"outcome": "host_key_unknown", "fingerprint": "SHA256:abc"})
     );
     assert_eq!(listed(&app), Vec::<Value>::new());
-    let added = add(&app, form("box"), Some("SHA256:abc")).unwrap();
-    assert_eq!(added.0["outcome"], "added");
+    let added = sent(&add(&app, form("box"), Some("SHA256:abc")).unwrap());
+    assert_eq!(added["outcome"], "added");
     assert_eq!(link.trusted(), ["SHA256:abc"]);
     assert_eq!(listed(&app), [json!("box")]);
 }
 
-/// A machine that can't be reached, or something other than atm answering, keeps nothing and says why (a failed
-/// connection's words are atm-lib's to test)
 #[test]
 fn an_unreached_machine_or_another_server_keeps_nothing() {
     let atm = MemoryRuntime::default();
@@ -204,7 +191,6 @@ fn an_unreached_machine_or_another_server_keeps_nothing() {
     assert_eq!(listed(&app), Vec::<Value>::new());
 }
 
-/// A machine is renamed, then removed from every workspace and the list; an unknown one is refused
 #[test]
 fn a_machine_is_renamed_and_removed() {
     let link = atm_there();
@@ -212,7 +198,7 @@ fn a_machine_is_renamed_and_removed() {
     let app = app_on(&atm);
     add(&app, form("box"), None).unwrap();
     let renamed = block_on(rename_machine(app.state(), box_id(), "Builder".into())).unwrap();
-    assert_eq!(renamed.0["name"], "Builder");
+    assert_eq!(sent(&renamed)["name"], "Builder");
     let blank = block_on(rename_machine(app.state(), box_id(), " ".into())).unwrap_err();
     assert!(matches!(blank, AppError::Invalid(_)), "{blank:?}");
     block_on(add_remote_projects(
@@ -223,27 +209,24 @@ fn a_machine_is_renamed_and_removed() {
         None,
     ))
     .unwrap();
-    // ATM-1042: the list says which workspaces use it, and for what
     let machines = block_on(list_machines(app.state())).unwrap();
     assert_eq!(
-        machines.0["uses"],
+        sent(&machines)["uses"],
         json!([{"workspace": "default", "entries": [{"machine": "box", "machine_name": "Builder",
             "workspace": "default", "all": true, "id": null, "name": null}]}])
     );
-    let removed = block_on(remove_machine(app.state(), box_id())).unwrap();
-    assert_eq!(removed.0["machine"]["id"], "box");
-    assert_eq!(removed.0["workspaces"], json!(["default"]));
+    let removed = sent(&block_on(remove_machine(app.state(), box_id())).unwrap());
+    assert_eq!(removed["machine"]["id"], "box");
+    assert_eq!(removed["workspaces"], json!(["default"]));
     assert_eq!(listed(&app), Vec::<Value>::new());
     let machines = block_on(list_machines(app.state())).unwrap();
-    assert_eq!(machines.0["uses"], json!([]), "none once it is gone");
+    assert_eq!(sent(&machines)["uses"], json!([]), "none once it is gone");
     let gone = block_on(remove_machine(app.state(), box_id())).unwrap_err();
     assert!(matches!(gone, AppError::NotFound(_)), "{gone:?}");
     let gone = block_on(rename_machine(app.state(), box_id(), "X".into())).unwrap_err();
     assert!(matches!(gone, AppError::NotFound(_)), "{gone:?}");
 }
 
-/// A machine's workspaces and projects are read through its connection, those listed here marked; chosen projects
-/// are added here, and nothing chosen writes nothing
 #[test]
 fn a_machines_projects_are_read_and_chosen_ones_added_here() {
     let link = atm_there();
@@ -251,11 +234,7 @@ fn a_machines_projects_are_read_and_chosen_ones_added_here() {
     let app = app_on(&atm);
     add(&app, form("box"), None).unwrap();
     let here = WorkspaceId::default_workspace();
-    let read = || {
-        block_on(machine_projects(app.state(), box_id(), here.clone()))
-            .unwrap()
-            .0
-    };
+    let read = || sent(&block_on(machine_projects(app.state(), box_id(), here.clone())).unwrap());
     assert_eq!(
         read(),
         json!({"workspaces": [{"id": "default", "name": null, "all_listed": false, "projects": [
@@ -277,7 +256,7 @@ fn a_machines_projects_are_read_and_chosen_ones_added_here() {
         picked(),
     ))
     .unwrap();
-    assert_eq!(added.0, json!({"added": 1}));
+    assert_eq!(sent(&added), json!({"added": 1}));
     assert_eq!(read()["workspaces"][0]["projects"][0]["listed"], true);
     let nothing = block_on(add_remote_projects(
         app.state(),
@@ -297,8 +276,6 @@ fn a_machines_projects_are_read_and_chosen_ones_added_here() {
     assert!(matches!(unknown, AppError::NotFound(_)), "{unknown:?}");
 }
 
-/// ATM-1092: a remote project moves within its machine's group, as the sidebar's header per machine shows it; one it
-/// doesn't list is refused and nothing moves
 #[test]
 fn a_remote_project_moves_within_its_machines_group() {
     use crate::commands::workspaces::move_remote_project;
@@ -322,7 +299,7 @@ fn a_remote_project_moves_within_its_machines_group() {
     .unwrap();
     let order = || {
         let machines = block_on(list_machines(app.state())).unwrap();
-        machines.0["uses"][0]["entries"]
+        sent(&machines)["uses"][0]["entries"]
             .as_array()
             .unwrap()
             .iter()
@@ -340,7 +317,7 @@ fn a_remote_project_moves_within_its_machines_group() {
         Some(pid("a")),
     ))
     .unwrap();
-    assert_eq!(moved.0, json!({"moved": true}));
+    assert_eq!(sent(&moved), json!({"moved": true}));
     assert_eq!(order(), [json!("b"), json!("a")]);
 
     let unknown = block_on(move_remote_project(
@@ -357,8 +334,6 @@ fn a_remote_project_moves_within_its_machines_group() {
     assert_eq!(order(), [json!("b"), json!("a")], "nothing moved");
 }
 
-/// ATM-1107: a remote project leaves a workspace by its ID on the machine, all of a workspace's by none; one the
-/// workspace doesn't list is no change, and the machine stays
 #[test]
 fn a_remote_project_is_removed_from_a_workspace() {
     use crate::commands::workspaces::remove_remote_project;
@@ -390,7 +365,7 @@ fn a_remote_project_is_removed_from_a_workspace() {
     .unwrap();
     let entries = || {
         let machines = block_on(list_machines(app.state())).unwrap();
-        machines.0["uses"]
+        sent(&machines)["uses"]
             .as_array()
             .unwrap()
             .iter()
@@ -408,17 +383,21 @@ fn a_remote_project_is_removed_from_a_workspace() {
             project.map(|id| ProjectId::parse(id).unwrap()),
         ))
     };
-    assert_eq!(remove(Some("a")).unwrap().0, json!({"removed": true}));
+    assert_eq!(sent(&remove(Some("a")).unwrap()), json!({"removed": true}));
     assert_eq!(entries(), [json!("b"), Value::Null]);
-    assert_eq!(remove(Some("z")).unwrap().0, json!({"removed": false}));
+    assert_eq!(sent(&remove(Some("z")).unwrap()), json!({"removed": false}));
     assert_eq!(
-        remove(None).unwrap().0,
+        sent(&remove(None).unwrap()),
         json!({"removed": true}),
         "all of its"
     );
     assert_eq!(entries(), [json!("b")]);
     let machines = block_on(list_machines(app.state())).unwrap();
-    assert_eq!(machines.0["machines"][0]["id"], "box", "the machine stays");
+    assert_eq!(
+        sent(&machines)["machines"][0]["id"],
+        "box",
+        "the machine stays"
+    );
 
     let nowhere = block_on(remove_remote_project(
         app.handle().clone(),

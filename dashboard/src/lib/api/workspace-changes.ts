@@ -1,8 +1,5 @@
-// The workspaces' changes from the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §8): in the app its
-// commands (ATM-840), in the browser the server's routes (ATM-841), from atm's own page with its session token, as
-// JSON. Each acts as the user, only ever on the user's action. A folder is the app's alone (by its path, and setting up
-// a project there); the webapp adds projects atm knows, by their ID.
 import { invoke } from '@tauri-apps/api/core';
+import type { ProjectAddition } from '$generated/api';
 import { browserFetch, inApp, request, workspacesUrl } from './http';
 import { remoteFrom, type RemoteProject } from '../load';
 import { changeResult, token, type ChangeResult } from './review-changes';
@@ -23,11 +20,8 @@ export interface WorkspaceMember {
   missing: boolean;
 }
 
-/** `.` or `..` as an ID would send the write to another route (ATM-676, audit D7) */
 const dotted = (...ids: string[]) => ids.some((id) => id === '.' || id === '..' || id === '');
 
-/** One change: the app's command and its arguments, or the server's method, resource (past `/api/v2/workspaces`) and
- * body */
 interface Change {
   command: string;
   args: Record<string, unknown>;
@@ -126,8 +120,8 @@ export async function addFolder(id: string, path: string): Promise<FolderAddResu
     body: {},
   });
   if (!result.ok) return result;
-  if (result.body.result === 'no_project')
-    return { ok: true, setUp: true, folder: typeof result.body.folder === 'string' ? result.body.folder : path };
+  const added = result.body as ProjectAddition;
+  if (added.result === 'no_project') return { ok: true, setUp: true, folder: added.folder };
   return { ok: true, setUp: false };
 }
 
@@ -247,7 +241,6 @@ export async function loadMembers(id: string, fetchFn = browserFetch): Promise<W
     }));
 }
 
-/** Workspace `id`'s members' answer as it came, or none when it can't be read */
 async function membersOf(
   id: string,
   fetchFn: typeof browserFetch,

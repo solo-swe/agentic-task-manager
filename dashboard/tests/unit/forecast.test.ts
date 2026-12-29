@@ -1,15 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { Forecast as ServedForecast } from '$generated/types';
+import type { StatsForecast } from '$generated/api';
 import { BACKLOG } from '../../src/lib/filters';
 import { fromServed, NO_FORECAST, sprintKey } from '../../src/lib/forecast';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
-import progress from '../fixtures/progress.json';
 import { progressTasks, sprintModel } from './views';
 
-// The forecast's rules are atm's (ATM-722: atm-lib's stats::forecast, tested there); the dashboard reads its answer
-const model = sprintModel(progress.meta, progressTasks, DEFAULT_VOCABULARY);
+const model = sprintModel(undefined, progressTasks, DEFAULT_VOCABULARY);
 
-const served: ServedForecast = {
+const served: StatsForecast = {
   pace: { likely: 20, low: 15, high: 25, based_on: 3 },
   sprints: [
     {
@@ -55,7 +53,6 @@ describe('fromServed (ATM-722)', () => {
       minutes: { likely: 40, low: 30, high: 50 },
       finishAt: { likely: 9, low: 8, high: 10 },
     });
-    // The loop's next: the backlog here
     expect(f.next).toBe(BACKLOG);
   });
 
@@ -63,6 +60,11 @@ describe('fromServed (ATM-722)', () => {
     expect(fromServed(undefined, model)).toBe(NO_FORECAST);
     const bare = fromServed({ pace: null, sprints: [], next: null }, model);
     expect(bare).toEqual({ pace: null, sprints: [] });
+  });
+
+  it('a float that isn’t a number (served as null) reads as 0', () => {
+    const odd = fromServed({ ...served, pace: { likely: null, low: 15, high: null, based_on: 3 } }, model);
+    expect(odd.pace).toEqual({ likely: 0, low: 15, high: 0, basedOn: 3 });
   });
 
   it('a sprint the model doesn’t list keeps its key, without a sprint', () => {

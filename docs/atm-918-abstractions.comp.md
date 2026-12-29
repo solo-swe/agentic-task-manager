@@ -47,7 +47,7 @@ flowchart TB
     Summary["ProjectSummary, SprintNumbers, Board, BoardCard, CardFacts, GitLine"]:::done
     Status["ProjectStatus, Tally, BlockedTask, TaskInReview; ArchiveHint, StrandedTask"]:::done
     Listing["WorkspaceList, WorkspaceEdit, ProjectListEntry, SearchResults"]:::done
-    Member["member: tasks, reviews, review; membership's FolderAddition"]:::done
+    Member["member: tasks, reviews, review; membership's ProjectAddition"]:::done
     Snapshot["TaskSnapshot, VocabularyView; change_status' previous"]:::done
     Stamps["FileStamp, FolderStamp; StoreStamp; ProjectStamp, SummaryStamp, ListingStamp, ShownStamp, LivePageStamp, ProjectVersions"]:::done
     ReviewPages["ReviewList, ListedReview; ReviewPage, ReviewView, ViewFile, ShownChain, ShownComment, ShownDraft"]:::done

@@ -1,10 +1,3 @@
-//! Where a comment points, and where it shows in a later commit (ADR-018 §4.4, §4.5, §4.7). A comment on lines of a
-//! file is anchored to its first line's blame origin, the commit whose change last put the line there, with the line's
-//! path and number in it: a fact of one commit, the same whichever round, review or branch shows the line. Found again
-//! in any later commit by following the line forward from its origin; gone, it is shown with the snippet kept with it.
-//!
-//! The ADR's `LineOrigin` is atm-vcs's [`LineOrigin`], the commit, path and line version control's blame reports.
-
 use atm_common::{Error, ProjectPath, Result};
 use atm_vcs::{LineNumber, LineOrigin, LineRange, VersionControl};
 
@@ -24,10 +17,6 @@ pub struct FileVersion {
 pub struct Snippet(String);
 
 impl Snippet {
-    /// The lines `lines` of `text`, as a file holds them.
-    ///
-    /// # Errors
-    /// The lines aren't all in the text (`path` names it in the message).
     fn of(text: &str, lines: LineRange, path: &ProjectPath) -> Result<Self> {
         let all: Vec<&str> = text.lines().collect();
         let (first, last) = (lines.first().0 as usize, lines.last().0 as usize);
@@ -38,6 +27,17 @@ impl Snippet {
             )));
         }
         Ok(Self(all[first - 1..last].join("\n")))
+    }
+
+    /// Lines as a store kept them, or an old review quoted them: `\r\n` read as `\n`, with no newline after the last.
+    #[must_use]
+    pub fn new(lines: &str) -> Self {
+        Self(
+            lines
+                .replace("\r\n", "\n")
+                .trim_end_matches('\n')
+                .to_owned(),
+        )
     }
 
     /// The lines, joined by `\n`.
@@ -67,6 +67,19 @@ pub enum Anchor {
     File(FileVersion),
     /// The whole review.
     Review,
+}
+
+impl Anchor {
+    /// The file it points into, by the path it has where the anchor names it; none for the whole review.
+    #[must_use]
+    pub fn path(&self) -> Option<&ProjectPath> {
+        match self {
+            Self::Line(origin) => Some(&origin.path),
+            Self::Live(position) => Some(&position.path),
+            Self::File(file) => Some(&file.path),
+            Self::Review => None,
+        }
+    }
 }
 
 /// The anchor of a comment made on `lines` of a file as shown (a round's commit, the path the file has there): the
@@ -168,7 +181,6 @@ pub fn place(anchor: &LineOrigin, head: &CommitId, vcs: &dyn VersionControl) -> 
         .into_iter()
         .find(|fate| fate.line == anchor.line);
     Ok(match fate {
-        // An anchor past its file's end isn't one blame made: nothing to follow
         None => Placement::Lost,
         Some(fate) => match fate.deleted_by {
             Some(by) => Placement::Outdated {

@@ -1,4 +1,3 @@
-// The ATM logo (src/assets/atm-logo.svg): the favicon and About. The title bar shows only the project's own logo.
 import { expect, openDashboard, test } from './helpers';
 
 test.describe('logo', () => {
@@ -16,7 +15,6 @@ test.describe('logo', () => {
     const logo = page.locator('#about-logo svg');
     await expect(logo).toBeVisible();
     await expect(logo).toHaveAttribute('stroke', 'currentColor');
-    // The accent color: the same as a link's (both use --accent)
     const [logoColor, accent] = await page.evaluate(() => {
       const probe = Object.assign(document.createElement('span'), { style: 'color: var(--accent)' });
       document.body.append(probe);

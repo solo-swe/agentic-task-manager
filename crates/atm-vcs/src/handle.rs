@@ -1,26 +1,26 @@
-//! Version control as a project holds it (ATM-918): [`VersionControl`], what atm asks of it, behind a [`Vcs`] handle
-//! that is cheap to clone. Git's ([`GitVcs`]) in atm; in a unit test, `MockVersionControl` (the `mock` feature), so
-//! the rules that read a repository (a review's rounds, a document at a commit, a task's commit) are tested without
-//! one. Each method is [`GitVcs`]'s of the same name.
-
+use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use atm_common::document::DocumentSubmodule;
-use atm_common::{BranchName, FileStamp, ObjectId, ProjectPath, Result};
+use atm_common::{BranchName, CommitSha, FileStamp, ObjectId, ProjectPath, Result};
 use atm_fs::git::Git;
 
 use crate::{
-    BlameLine, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, GitVcs, Gitlink,
-    KeepName, LineOrigin, LineRange, LineStep, Listing, MergeTrial, Rev, ReverseBlameLine,
+    BlameLine, CommitAuthor, CommitPairing, CommitPlace, CommitRange, CommitRecord, Diff,
+    DiffOptions, FileChange, GitVcs, Gitlink, KeepName, LineOrigin, LineRange, LineStep, Listing,
+    MergeTrial, Rev, ReverseBlameLine,
 };
 
 /// What atm asks of a project's version control.
-#[allow(missing_docs, clippy::missing_errors_doc)] // reason: each is GitVcs's method of the same name, documented there
+#[allow(
+    missing_docs,
+    clippy::missing_errors_doc,
+    reason = "each is GitVcs's method of the same name, documented there"
+)]
 #[cfg_attr(feature = "mock", mockall::automock)]
 pub trait VersionControl: Send + Sync + fmt::Debug {
-    // The repository and its submodules
     fn in_repository(&self) -> bool;
     fn data_folder(&self) -> Option<PathBuf>;
     fn shown_folder(&self) -> Option<String>;
@@ -28,7 +28,6 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn submodule_containing(&self, dir: &Path) -> Option<String>;
     fn in_submodule(&self, relative: &str) -> Option<(Vcs, String)>;
     fn submodule_of(&self, relative: &ProjectPath) -> Option<DocumentSubmodule>;
-    // The working copy
     fn file_stamp(&self, relative: &ProjectPath) -> Option<FileStamp>;
     fn read_file(&self, relative: &ProjectPath) -> Result<Vec<u8>>;
     fn read_file_start(&self, relative: &ProjectPath, limit: usize) -> Option<Vec<u8>>;
@@ -38,7 +37,6 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn working_state(&self) -> Option<String>;
     fn uncommitted_files(&self) -> Option<Vec<ProjectPath>>;
     fn listed_files(&self) -> Option<Listing>;
-    // Committing
     fn paths<'a>(&self, files: &[String], cwd: Option<&'a Path>) -> Result<Vec<ProjectPath>>;
     fn changes_under<'a>(
         &self,
@@ -50,14 +48,20 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn fetch_branch(&self, branch: &BranchName) -> Result<()>;
     fn default_base(&self) -> atm_common::BranchName;
     fn user(&self) -> Option<atm_common::Person>;
-    // History and objects
     fn head(&self) -> Option<ObjectId>;
     fn resolve(&self, rev: &Rev) -> Option<ObjectId>;
     fn resolve_tree(&self, rev: &Rev) -> Option<ObjectId>;
     fn in_history(&self, sha: &Rev) -> bool;
     fn is_ancestor(&self, ancestor: &Rev, descendant: &Rev) -> Result<bool>;
     fn message(&self, sha: &Rev) -> Result<String>;
+    fn author(&self, sha: &Rev) -> Result<CommitAuthor>;
     fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(ObjectId, String)>>;
+    fn commit_records(&self, base: &Rev, head: &Rev) -> Result<Vec<CommitRecord>>;
+    fn commit_places(
+        &self,
+        commits: &[CommitSha],
+        base: &BranchName,
+    ) -> Result<HashMap<CommitSha, CommitPlace>>;
     fn first_commit_adding(&self, relative: &str) -> Option<ObjectId>;
     fn blob_in(&self, object: &Rev, relative: &str) -> Option<(u64, ObjectId)>;
     fn blob_bytes(&self, blob: &Rev) -> Result<Vec<u8>>;
@@ -82,7 +86,6 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn compare_ranges(&self, old: &CommitRange, new: &CommitRange) -> Result<Vec<CommitPairing>>;
     fn keep(&self, name: &KeepName, commit: &Rev) -> Result<ObjectId>;
     fn kept(&self, name: &KeepName) -> Option<ObjectId>;
-    // Branches and merging them
     fn switch_branch<'a>(&self, branch: &BranchName, from: Option<&'a BranchName>) -> Result<()>;
     fn merge_base(&self, one: &Rev, other: &Rev) -> Option<ObjectId>;
     fn merge_trial(&self, into: &BranchName, from: &BranchName) -> Result<MergeTrial>;
@@ -93,7 +96,6 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
         tree: &ObjectId,
         message: &str,
     ) -> Result<ObjectId>;
-    // Diffs and trees
     fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>>;
     fn diff_range<'a>(&self, base: &Rev, head: &Rev, leave_out: &[&'a str]) -> Result<Diff>;
     fn diff_working<'a>(&self, base: &Rev, leave_out: &[&'a str]) -> Result<Diff>;
@@ -106,6 +108,9 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
         leave_out: &[&'a str],
     ) -> Result<Diff>;
     fn diff_trees(&self, from: &Rev, to: &Rev, paths: &[String]) -> Result<String>;
+    /// The change from one tree (or commit) to another, binary files as git's binary patches: what
+    /// [`Self::tree_after`] rebuilds the second from, every byte (an older atm's round, converted with its images).
+    fn diff_trees_whole(&self, from: &Rev, to: &Rev) -> Result<String>;
     fn empty_tree(&self) -> Result<ObjectId>;
     fn tree_of(&self, commit: &Rev) -> Result<ObjectId>;
     fn tree_after<'a>(
@@ -245,8 +250,21 @@ impl VersionControl for GitVcs {
     fn message(&self, sha: &Rev) -> Result<String> {
         GitVcs::message(self, sha)
     }
+    fn author(&self, sha: &Rev) -> Result<CommitAuthor> {
+        GitVcs::author(self, sha)
+    }
     fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(ObjectId, String)>> {
         GitVcs::commits_between(self, base, head)
+    }
+    fn commit_records(&self, base: &Rev, head: &Rev) -> Result<Vec<CommitRecord>> {
+        GitVcs::commit_records(self, base, head)
+    }
+    fn commit_places(
+        &self,
+        commits: &[CommitSha],
+        base: &BranchName,
+    ) -> Result<HashMap<CommitSha, CommitPlace>> {
+        GitVcs::commit_places(self, commits, base)
     }
     fn first_commit_adding(&self, relative: &str) -> Option<ObjectId> {
         GitVcs::first_commit_adding(self, relative)
@@ -340,6 +358,9 @@ impl VersionControl for GitVcs {
     }
     fn diff_trees(&self, from: &Rev, to: &Rev, paths: &[String]) -> Result<String> {
         GitVcs::diff_trees(self, from, to, paths)
+    }
+    fn diff_trees_whole(&self, from: &Rev, to: &Rev) -> Result<String> {
+        GitVcs::diff_trees_whole(self, from, to)
     }
     fn empty_tree(&self) -> Result<ObjectId> {
         GitVcs::empty_tree(self)

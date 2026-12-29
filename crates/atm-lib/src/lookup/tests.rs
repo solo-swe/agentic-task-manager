@@ -21,36 +21,33 @@ fn project(working: &[Value], archived: &[Value]) -> Project {
 }
 
 #[test]
-fn a_change_in_both_runs_on_the_working_tasks_then_the_archived_ones() {
+fn a_decision_on_both_places_writes_what_it_changed_in_each() {
     let mut p = project(
         &[json!({"id": "T-1", "status": "old"}), json!({"id": "T-2"})],
         &[json!({"id": "T-0", "status": "old"})],
     );
-    let mut seen = Vec::new();
     let (old, new) = (
         StatusId::parse("old").unwrap(),
         StatusId::parse("new").unwrap(),
     );
+    let renamed = |list: &mut [atm_common::Task]| {
+        list.iter_mut()
+            .filter_map(|t| t.rename_status(&old, &new).then_some(()))
+            .count()
+    };
     let counts = p
-        .change(|work| {
-            in_both(work, |list| {
-                seen.push(list.len());
-                list.iter_mut()
-                    .filter_map(|t| t.rename_status(&old, &new).then_some(()))
-                    .count()
-            })
+        .decide_with_archive(Project::every_task_and_the_archive, |record, archived| {
+            Ok((renamed(record.tasks_mut()), renamed(archived)))
         })
         .unwrap();
     assert_eq!(counts, (1, 1));
-    assert_eq!(seen, [2, 1], "the working tasks first");
-    let store = p.store();
     assert_eq!(
-        store.get_task(&id("T-1")).unwrap().unwrap().status(),
+        p.data().task(&id("T-1")).unwrap().unwrap().status(),
         Some(&new)
     );
     assert_eq!(
-        store
-            .get_archived_task(&id("T-0"))
+        p.data()
+            .archived_task(&id("T-0"))
             .unwrap()
             .unwrap()
             .status(),
@@ -68,7 +65,12 @@ fn a_task_is_found_by_its_place_and_a_missing_one_says_whether_it_is_archived() 
         &[json!({"id": "T-1"}), json!({"id": "T-2"})],
         &[json!({"id": "T-0"})],
     );
-    let found = |p: &mut Project, text: &str| p.change(|work| task_at(work, &id(text)));
+    let found = |p: &mut Project, text: &str| {
+        let named = [id(text)];
+        let archived = archived_among(p, &named)?;
+        let record = p.settings_with_every_task()?;
+        position_in(&record, &named[0], &archived)
+    };
     assert_eq!(found(&mut p, "T-2").unwrap(), 1);
     assert_eq!(found(&mut p, "T-1").unwrap(), 0);
     for (id, message) in [
@@ -82,7 +84,6 @@ fn a_task_is_found_by_its_place_and_a_missing_one_says_whether_it_is_archived() 
         assert!(matches!(err, Error::NotFound(_)), "{id}");
         assert_eq!(err.to_string(), message, "{id}");
     }
-    // No working tasks at all: still not found
     let mut empty = project(&[], &[]);
     assert_eq!(
         found(&mut empty, "T-1").unwrap_err().to_string(),

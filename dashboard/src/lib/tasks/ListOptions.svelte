@@ -1,5 +1,4 @@
 <script lang="ts">
-  // The List's options (T-323): its groups and its order. In the scope bar, or above the list without sprints
   import type { ListSort } from '../filters';
   import type { ListGroupBy } from '../list-groups';
   import { dashboard } from '../state.svelte';
@@ -7,8 +6,8 @@
 
   const groupBy = $derived(dashboard.listGroups);
   const severalSprints = $derived(dashboard.scope.kind === 'all' || dashboard.scope.kind === 'several');
-  const anyLabel = $derived(dashboard.base.some((t) => Array.isArray(t.labels) && t.labels.length > 0));
-  const anyComponent = $derived(dashboard.base.some((t) => Array.isArray(t.components) && t.components.length > 0));
+  const anyLabel = $derived(dashboard.offered.label.length > 0);
+  const anyComponent = $derived(dashboard.offered.component.length > 0);
 </script>
 
 <!-- Drawn by the page, not the platform (.select-box, app.css), so it looks the same everywhere (T-281) -->

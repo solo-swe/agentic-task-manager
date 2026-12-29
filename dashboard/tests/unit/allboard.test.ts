@@ -12,15 +12,16 @@ import { shortAgent } from '../../src/lib/claims';
 import type { BoardCard, BoardColumnId, ProjectEntry } from '../../src/lib/load';
 import { emptyBoard, olderServer, summary } from './summary.helpers';
 
-const card = (id: string, fields: Partial<BoardCard> = {}): BoardCard => ({
-  id,
-  name: id,
-  type: 'feature',
-  sprint: null,
-  priority: 'P2',
-  labels: [],
-  ...fields,
-});
+const card = (id: string, fields: Record<string, unknown> = {}): BoardCard =>
+  ({
+    id,
+    name: id,
+    type: 'feature',
+    sprint: null,
+    priority: 'P2',
+    labels: [],
+    ...fields,
+  }) as BoardCard;
 
 function project(
   id: string,
@@ -46,7 +47,6 @@ function project(
 const ids = (columns: ReturnType<typeof allBoard>, id: BoardColumnId) =>
   columns.find((c) => c.id === id)!.cards.map((c) => `${c.project.id}/${c.card.id}`);
 
-// ATM-1119: Review off hides the Review column, never a task in it
 describe('the columns shown, with Review on or off', () => {
   const columnIds = (columns: ReturnType<typeof allBoard>) => columns.map((c) => c.id);
   const quiet = [project('a', null, { todo: [card('a-1')] })];
@@ -148,7 +148,6 @@ describe('allBoard', () => {
     expect(todo.cards.map((c) => c.card.id)).toEqual(['A-2']);
     expect([todo.total, todo.more, todo.empty]).toEqual([13, [], 'No match']);
     expect(done.cards.map((c) => c.card.id)).toEqual(['B-2']);
-    // Grouped: a project without a matching card gets no lane
     expect(allBoardLanes([a, b], undefined, new Map([['b', new Set(['B-2'])]])).map((l) => l.project.id)).toEqual([
       'b',
     ]);
@@ -162,7 +161,6 @@ describe('allBoard', () => {
 });
 
 describe('the active sprints or all tasks (T-340)', () => {
-  /** A project whose whole board has `all` and whose active sprint's board has `active` (null: no active sprint) */
   function scoped(id: string, all: Partial<Record<BoardColumnId, BoardCard[]>>, active: typeof all | null) {
     const whole = project(id, '2026-05-01T10:00:00Z', all);
     const sprint = active && project(id, null, active).summary!.board!;
@@ -215,7 +213,6 @@ describe('the active sprints or all tasks (T-340)', () => {
   });
 });
 
-// A card's state in words, the board's and All's List's (ATM-832: the List's cards say it as the board's do)
 describe('cardStatus', () => {
   const NOW = Date.parse('2026-12-01T12:00:00Z');
   const since = '2026-12-01T10:00:00Z';

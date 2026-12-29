@@ -1,8 +1,3 @@
-//! The project's settings in `meta`: set up with
-//! `atm db init` ([`init`]), the workflow (direct or pull-request, docs/v4/skills-and-workflows.md §1, [`workflow`]),
-//! the logo ([`logo`]), the project's short name ([`key`]) and its vocabularies' entries renamed ([`vocab`]). Each
-//! change is one change of the store.
-
 mod init;
 mod key;
 mod logo;

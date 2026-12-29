@@ -1,9 +1,3 @@
-// A project's right-click items for workspaces (ATM-845, docs/workspaces-sidebar-design.md §5.3 and §3): wherever a
-// project is listed (New Tab's chooser, All projects' cards and chips, a project tab's row in the sidebar), *Add to
-// workspace ▸* and *Move to workspace ▸* (the other workspaces, and *New workspace…*) and *Remove from <workspace>…*
-// (the Workspaces screen's confirmation). A tab of a project the workspace shown doesn't list (a link followed from
-// another workspace's project) offers *Add <project> to <workspace>* instead, from the workspace that lists it. A
-// project on another machine offers *Copy path on <machine>* (ATM-1039) and *Remove from <workspace>…* (ATM-1107).
 import type { MenuItem } from '../context-menus';
 import type { WorkspaceEntry } from '../load';
 import { workspaceName } from '../ui/WorkspaceMark.svelte';
@@ -49,8 +43,6 @@ export function projectWorkspaceItems(project: string, deps: ProjectMenuDeps, sc
     separated: true,
     run: () => deps.go(screen({ selected: here, removing: project })),
   };
-  // On another machine (docs/remote-projects-design.md §5.1): its folder there, to copy, as nothing here opens it; and
-  // its removal from the workspace shown, confirmed on the Workspaces screen as a local project's (ATM-1107)
   const remote = deps.remote(project);
   if (remote)
     return remote.path
@@ -63,7 +55,6 @@ export function projectWorkspaceItems(project: string, deps: ProjectMenuDeps, sc
       await deps.changed();
     });
 
-  // Not in the workspace shown: from the one that lists it
   if (name === null)
     return [
       {

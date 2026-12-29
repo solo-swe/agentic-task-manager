@@ -1,7 +1,3 @@
-//! A folder of a test's own (ATM-918, ATM-922): the seam of a unit kept in files (the workspaces' state folder, a
-//! reviewer's drafts, a review folder), never the user's. Removed when the test ends. Every crate's tests share it,
-//! through atm-common's `test-dir` feature, turned on in their dev-dependencies only.
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -29,8 +25,6 @@ impl TestDir {
         ));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("the system's temporary folder is writable");
-        // Without Windows' `\\?\` prefix (pathtext::canonical): the form atm and git name the folder by, so a path atm
-        // returns compares equal, and git takes the folder as a submodule's URL
         Self(crate::pathtext::canonical(&path).expect("the folder was just made"))
     }
 

@@ -1,17 +1,14 @@
-//! A release of the project (`meta.releases`, docs/sprints-and-releases-design.md §3.3): what sprints and tasks
-//! deliver to. A [`Release`] is one the project's vocabulary checked, so its ID is a short ID, its state one of the
-//! three, its target a date and its name and release time texts; read leniently ([`crate::json_record`]), it is written
-//! back as the task file had it (its `Serialize`). What atm serves of it, its state said, is atm-lib's view.
-
 use serde::{Deserialize, Serialize};
 
-use crate::Instant;
 use crate::date::Date;
 use crate::ids::ReleaseId;
-use crate::json_record::{Layout, json_record, lenient, lenient_object, set_field};
+use crate::json_record::{changed, lenient, lenient_object};
+use crate::manual_order::{ManualOrder, ManuallyOrdered};
+use crate::record_version::VersionSlot;
+use crate::{Instant, RecordVersion};
 
 /// Where a release stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum ReleaseState {
     /// Still to come.
@@ -39,8 +36,7 @@ impl ReleaseState {
 
 /// A pull request as a release (the one whose merge released it) or a task (the one its work is in) names it: its
 /// number, and its address when it is known; read leniently, what else the file has of it kept.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct PullRequestRef {
     number: i64,
     #[serde(
@@ -48,12 +44,9 @@ pub struct PullRequestRef {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     url: Option<String>,
-    #[serde(skip)]
-    layout: Layout,
 }
-
-json_record!(PullRequestRef, Serialize);
 
 impl PullRequestRef {
     /// Pull request `number`, at `url` when its address is known.
@@ -62,7 +55,6 @@ impl PullRequestRef {
         Self {
             number,
             url: url.map(String::from),
-            layout: Layout::default(),
         }
     }
 
@@ -86,8 +78,7 @@ impl PullRequestRef {
 
 /// A release as the project's vocabulary checked it. One without a state is planned, and says so where it is served,
 /// not in the file.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct Release {
     id: ReleaseId,
     #[serde(
@@ -95,48 +86,80 @@ pub struct Release {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = ReleaseState)]
     state: Option<ReleaseState>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = String)]
     name: Option<String>,
-    /// The day it is planned for.
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Date)]
     target: Option<Date>,
     #[serde(
         default,
         deserialize_with = "lenient_object",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = PullRequestRef)]
     pr: Option<PullRequestRef>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
+    #[specta(type = Instant)]
     released_at: Option<Instant>,
-    #[serde(skip)]
-    layout: Layout,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(type = ManualOrder)]
+    manual_order: Option<ManualOrder>,
+    #[serde(rename = "read_version", default, skip_serializing)]
+    #[specta(skip)]
+    version: VersionSlot,
 }
 
-// Read from an object whose `id` is a release's ID; the vocabulary checks what else it refused
-json_record!(Release, Serialize);
+crate::record_fields::record_fields!(
+    Release, ReleaseField {
+        Id => id,
+        State => state,
+        Name => name,
+        Target => target,
+        Pr => pr,
+        ReleasedAt => released_at,
+        ManualOrder => manual_order,
+    }
+    stamps []
+);
+
+impl ManuallyOrdered for Release {
+    fn manual_order(&self) -> Option<ManualOrder> {
+        self.manual_order
+    }
+}
 
 impl Release {
-    /// Whether its entry in the task file says its state (as read, or as the file had it when it couldn't be read):
-    /// one that doesn't is planned, and what atm serves of it says so.
+    /// The version its store gave when it was read, which a write of it names; none when it wasn't read from a store
+    /// that keeps versions.
+    #[must_use]
+    pub fn version(&self) -> Option<&RecordVersion> {
+        self.version.get()
+    }
+
+    /// Whether its entry in the task file says its state: one that doesn't (or says one atm can't read) is planned,
+    /// and what atm serves of it says so.
     #[must_use]
     pub fn stores_state(&self) -> bool {
-        self.layout.writes(
-            Self::serialize(self, serde_json::value::Serializer),
-            "state",
-        )
+        self.state.is_some()
     }
 
     /// A new release `id`, planned. Whether the ID may be used is the releases' rules' to check, and the vocabulary's
@@ -150,18 +173,24 @@ impl Release {
             target: None,
             pr: None,
             released_at: None,
-            layout: Layout::default(),
+            manual_order: None,
+            version: VersionSlot::default(),
         }
+    }
+
+    /// It goes at `order` among the releases put in order by hand.
+    pub fn set_manual_order(&mut self, order: ManualOrder) {
+        self.manual_order = Some(order);
     }
 
     /// People call it `name` now (none: by its ID). Whether that changed it.
     pub fn set_name(&mut self, name: Option<String>) -> bool {
-        set_field(&mut self.name, &mut self.layout, "name", name)
+        changed(&mut self.name, name)
     }
 
     /// It is planned for `target` now (none: for no day). Whether that changed it.
     pub fn set_target(&mut self, target: Option<Date>) -> bool {
-        set_field(&mut self.target, &mut self.layout, "target", target)
+        changed(&mut self.target, target)
     }
 
     /// Its ID is `id` from now on (the tasks and sprints that name it follow in the same change).
@@ -179,7 +208,6 @@ impl Release {
     pub fn plan_again(&mut self) {
         self.state = Some(ReleaseState::Planned);
         self.released_at = None;
-        self.layout.forget("released_at");
     }
 
     /// It leaves the open releases, kept for the record.

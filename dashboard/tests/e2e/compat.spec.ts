@@ -1,7 +1,5 @@
 import { expect, openDashboard, openView, test } from './helpers';
 
-// NFR-5: tasks.json files from before 0.7.0 (no started_at/completed_at; some without timestamps or meta) must
-// render in every tab without errors, with sensible fallbacks.
 for (const fixture of ['standard', 'minimal', 'no-meta', 'edge-cases', 'empty']) {
   test(`a pre-0.7.0 tasks.json ("${fixture}") renders every tab`, async ({ page, tasksServer }) => {
     const errors: string[] = [];

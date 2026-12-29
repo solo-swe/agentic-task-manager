@@ -1,5 +1,3 @@
-//! `atm version` and `atm docs` (and, with its slice, `atm help`): the commands about atm itself.
-
 use atm_common::{Error, Result};
 use serde::Serialize;
 
@@ -18,7 +16,6 @@ pub fn version(ctx: Context) {
     }
 }
 
-/// A topic's text, ending in one newline.
 fn text_of(raw: &str) -> String {
     format!("{}\n", raw.trim_end_matches('\n'))
 }
@@ -73,13 +70,11 @@ pub fn docs(topic: Option<&str>, ctx: Context) -> Result<()> {
     Ok(())
 }
 
-/// `atm version --json`.
 #[derive(Serialize)]
 struct VersionAnswer {
     version: &'static str,
 }
 
-/// A topic of `atm docs`: its name and summary, and its text when it is the one asked for.
 #[derive(Serialize)]
 struct DocTopic<'a> {
     topic: &'a str,
@@ -123,13 +118,11 @@ mod tests {
         );
     }
 
-    /// Without a topic, each topic and its summary, a line each, the summaries lined up; as JSON without their texts
     #[test]
     fn the_topics_are_listed_with_their_summaries() {
         docs(None, TEXT).unwrap();
         let out = printed();
         assert_eq!(out.lines().count(), AGENT_DOCS.len());
-        // Each summary two spaces after the longest name
         let width = AGENT_DOCS.iter().map(|(n, _, _)| n.len()).max().unwrap();
         for (line, (name, summary, _)) in out.lines().zip(AGENT_DOCS) {
             assert_eq!(line, format!("{name:<width$}  {summary}"));
@@ -144,7 +137,6 @@ mod tests {
         );
     }
 
-    /// A topic's text, as text or with its name and summary
     #[test]
     fn a_topic_is_its_text() {
         let (name, summary, raw) = AGENT_DOCS[0];

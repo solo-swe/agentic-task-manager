@@ -1,5 +1,3 @@
-//! The pairing rule on commits made up for it, and git asked for each range's commits and patch IDs (scripted).
-
 use std::sync::Arc;
 
 use atm_fs::git::scripted::ScriptedGit;
@@ -35,12 +33,9 @@ fn the_same_patch_is_the_same_commit_then_the_same_subject_and_the_rest_dropped_
     ];
     let new = [
         commit("6", "one: a", Some("pa")),
-        // amended: its subject the same, its body changed too
         commit("7", "two: b\n\nanother body", Some("pb2")),
         commit("8", "five: d", Some("pd")),
-        // reworded: its patch the same
         commit("9", "four: e, reworded", Some("pe")),
-        // a commit changing nothing has no patch to match: its subject does, and nothing else differs
         commit("a", "empty", None),
     ];
     assert_eq!(
@@ -141,8 +136,6 @@ fn ranges() -> (CommitRange, CommitRange) {
     )
 }
 
-/// Both ranges' commits and patch IDs asked of git: the patch IDs git gives the old range's and the new range's
-/// commits are scripted as one answer (git is asked the same `patch-id` both times)
 #[test]
 fn git_gives_each_ranges_commits_and_their_patch_ids() {
     let git = Arc::new(

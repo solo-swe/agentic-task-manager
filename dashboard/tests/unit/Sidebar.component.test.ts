@@ -6,6 +6,7 @@ import { appTabs } from '../../src/lib/app-tabs.svelte';
 import { defaultCustomization, withFeature } from '../../src/lib/customization';
 import { customization } from '../../src/lib/customization.svelte';
 import type { ProjectEntry, ProjectSummary } from '../../src/lib/load';
+import { heldHints } from '../../src/lib/held-hints.svelte';
 import Sidebar from '../../src/lib/shell/Sidebar.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import { learnDocuments } from '../../src/lib/known-documents.svelte';
@@ -13,15 +14,17 @@ import { learnReviews } from '../../src/lib/reviews/known.svelte';
 import type { TasksFile } from '../../src/lib/types';
 import { loadIntoDashboard } from './components.helpers';
 import { summary as fullSummary } from './summary.helpers';
+import { shown } from './task-detail.fakes';
 
-// The app's sidebar (ATM-807, docs/tab-focused-layout-design.md §5.1; ATM-961: no New Tab): the Projects rows, the
-// Pinned tabs, the Open ones
 vi.mock('../../src/lib/api/http', async (original) => ({
   ...(await original<typeof import('../../src/lib/api/http')>()),
   inApp: true,
 }));
 dashboard.layout = 'tab';
-// A move of a project in the workspace's order is atm's (api/workspace-changes.ts): a stand-in answers it
+vi.mock('../../src/lib/task-detail', async (actual) => ({
+  ...(await actual()),
+  loadTaskDetail: (await import('./task-detail.fakes')).fromLoaded,
+}));
 const changes = vi.hoisted(() => ({
   moves: [] as [string, string, string | null][],
   remoteMoves: [] as [string, string, string | null][],
@@ -61,14 +64,12 @@ const project = (id: string, name: string, s: ProjectSummary | null): ProjectEnt
   summary: s,
 });
 
-/** Each section's rows, by title */
 const rows = (container: HTMLElement, section: 'pinned' | 'open') =>
   [...container.querySelectorAll<HTMLElement>(`#app-sidebar-${section} .app-sidebar-tab`)].map(
     (row) => row.querySelector('.app-sidebar-name')?.textContent,
   );
 const row = (container: HTMLElement, address: string) =>
   container.querySelector<HTMLElement>(`.app-sidebar-tab[data-address="${address}"]`)!;
-/** A row's tab: the button over it */
 const tabOf = (container: HTMLElement, address: string) =>
   row(container, address).querySelector<HTMLElement>('.app-sidebar-tab-select')!;
 
@@ -98,19 +99,20 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     expect(active).toHaveAttribute('role', 'tab');
     expect(active).toHaveAttribute('aria-selected', 'true');
     expect(active).toHaveAttribute('tabindex', '0');
-    // Named by its title, and found by the right-click menu by its ID
     expect(active.id).toBe(`app-tab-${appTabs.tabs[0].id}`);
-    expect(document.getElementById(active.getAttribute('aria-labelledby')!)).toHaveTextContent('ALP - Tasks');
+    expect(document.getElementById(`${active.id}-label`)).toHaveTextContent('ALP - Tasks');
+    expect(document.getElementById(`${active.id}-key`)).toHaveTextContent(', Ctrl+1');
     expect(tabOf(container, '/projects/b/kanban')).toHaveAttribute('aria-selected', 'false');
     expect(tabOf(container, '/projects/b/kanban')).toHaveAttribute('tabindex', '-1');
   });
 
-  it('a row’s badge is its page’s: the inbox’s items, the reviews waiting on you; none elsewhere', () => {
+  it('a row’s mark is its page’s: the inbox’s items, the reviews waiting on you, their number only in its tooltip and to a screen reader; none elsewhere (ATM-1262)', () => {
     const { container } = render(Sidebar);
-    const badge = (address: string) => row(container, address).querySelector('.app-sidebar-badge')?.textContent;
-    expect(badge('/projects/a/inbox')).toBe('3');
-    expect(badge('/projects/a/reviews')).toBe('2');
-    expect(badge('/projects/a/kanban')).toBeUndefined();
+    const badge = (address: string) => row(container, address).querySelector('.app-sidebar-badge');
+    expect(badge('/projects/a/inbox')).toHaveAttribute('title', '3 waiting for you');
+    expect(badge('/projects/a/inbox')?.querySelector('.visually-hidden')).toHaveTextContent('3 waiting for you');
+    expect(badge('/projects/a/reviews')).toHaveAttribute('title', '2 waiting for you');
+    expect(badge('/projects/a/kanban')).toBeNull();
   });
 
   it('each row carries its project’s color at its left edge; a page of no project, none', () => {
@@ -132,6 +134,22 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     expect(appTabs.tabs.map((t) => t.address)).not.toContain('/projects/a/reviews');
   });
 
+  it('Clear beside Open, an icon named Clear, closes every open tab, the pinned kept; shown only while there is one (ATM-1267, ATM-1363)', async () => {
+    appTabs.place(appTabs.tabs[1].id, true);
+    appTabs.select(appTabs.tabs[0].id);
+    const { container } = render(Sidebar);
+    const clear = () => container.querySelector<HTMLButtonElement>('#app-sidebar-clear');
+    expect(clear()).toHaveTextContent('');
+    expect(clear()?.querySelector('svg.icon-list-x')).not.toBeNull();
+    expect(clear()).toHaveAttribute('aria-label', 'Clear the open tabs');
+    expect(clear()?.title).toMatch(/^Clear: close every open tab/);
+    await fireEvent.click(clear()!);
+    expect(rows(container, 'open')).toEqual([]);
+    expect(rows(container, 'pinned')).toEqual(['ALP - Inbox']);
+    expect(clear()).toBeNull();
+    expect(appTabs.canReopen).toBe(true);
+  });
+
   it('a tab’s pin button pins it, and on a pinned tab unpins it, as its menu does; the tab shown stays (ATM-1152)', async () => {
     const { container } = render(Sidebar);
     const pin = (address: string) => row(container, address).querySelector<HTMLElement>('.app-sidebar-tab-pin')!;
@@ -141,7 +159,6 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     expect(rows(container, 'pinned')).toEqual(['ALP - Inbox']);
     expect(pin('/projects/a/inbox')).toHaveAttribute('aria-label', 'Unpin ALP - Inbox');
     expect(pin('/projects/a/inbox')).toHaveAttribute('title', 'Unpin');
-    // The click is the button's, not the tab's: the tab shown stays
     expect(appTabs.current?.address).toBe('/projects/a/kanban');
     await fireEvent.click(pin('/projects/a/inbox'));
     expect(rows(container, 'pinned')).toEqual([]);
@@ -155,7 +172,6 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     expect(container.querySelector('.app-sidebar-tab-freeze')).toBeNull();
     customization.value = withFeature(defaultCustomization(), 'frozen_tabs', true);
     flushSync();
-    // The tab frozen before is still frozen: turned back on, it shows so
     const snowflake = (address: string) =>
       row(container, address).querySelector<HTMLElement>('.app-sidebar-tab-freeze')!;
     expect(snowflake('/projects/a/inbox')).toHaveClass('on');
@@ -169,8 +185,6 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     const { container } = render(Sidebar);
     expect(rows(container, 'pinned')).toEqual(['Beta - Tasks']);
     expect(container.querySelector('#app-sidebar-pinned-empty')).toBeNull();
-    // With the pointer (CR-214): pressed on the row's tab, moved past the threshold over `to` (its upper half: no
-    // layout here, so every box is at 0), let go; the click that follows is no select
     const drag = async (from: HTMLElement, to: HTMLElement) => {
       const button = from.querySelector<HTMLElement>('.app-sidebar-tab-select')!;
       const shown = appTabs.active;
@@ -185,17 +199,13 @@ describe('the tab-focused sidebar (ATM-807)', () => {
       document.elementFromPoint = pointAt;
       expect(appTabs.active).toBe(shown);
     };
-    // Open's last row dropped on its first: before it
     await drag(row(container, '/projects/a/reviews'), row(container, '/projects/a/kanban'));
     expect(rows(container, 'open')).toEqual(['ALP - Code Reviews', 'ALP - Tasks', 'ALP - Inbox']);
-    // Its first dropped on its last: before it, past the gap it leaves
     await drag(row(container, '/projects/a/reviews'), row(container, '/projects/a/inbox'));
     expect(rows(container, 'open')).toEqual(['ALP - Tasks', 'ALP - Code Reviews', 'ALP - Inbox']);
-    // Into Pinned, on its free space: pinned, at its end
     await drag(row(container, '/projects/a/inbox'), container.querySelector('#app-sidebar-pinned')!);
     expect(rows(container, 'pinned')).toEqual(['Beta - Tasks', 'ALP - Inbox']);
     expect(rows(container, 'open')).toEqual(['ALP - Tasks', 'ALP - Code Reviews']);
-    // Back to Open, before its first row: unpinned
     await drag(row(container, '/projects/b/kanban'), row(container, '/projects/a/kanban'));
     expect(rows(container, 'pinned')).toEqual(['ALP - Inbox']);
     expect(rows(container, 'open')).toEqual(['Beta - Tasks', 'ALP - Tasks', 'ALP - Code Reviews']);
@@ -232,11 +242,9 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     try {
       const { container } = render(Sidebar);
       const sidebar = container.querySelector<HTMLElement>('#app-sidebar')!;
-      // After the tabs, before the edge
       expect(sidebar.querySelector('#app-sidebar-open ~ #sidebar-workspaces')).not.toBeNull();
       await fireEvent.wheel(sidebar, { deltaX: 0, deltaY: 400 });
       expect(open).not.toHaveBeenCalled();
-      // On to the next (the ends and one switch per swipe: switcher.test.ts)
       await fireEvent.wheel(sidebar, { deltaX: 400, deltaY: 0 });
       expect(open).toHaveBeenCalledWith('work');
     } finally {
@@ -274,7 +282,6 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     expect(foreign).toHaveTextContent('LF');
     expect(foreign).toHaveAttribute('title', 'lfb isn’t in default: right-click to add it');
     expect(row(container, '/projects/lfb/kanban').querySelector('.app-sidebar-icon')).toBeNull();
-    // The workspace's own: their page's icon
     expect(row(container, '/projects/a/kanban').querySelector('.app-sidebar-foreign')).toBeNull();
     expect(row(container, '/projects/a/kanban').querySelector('.app-sidebar-icon')).not.toBeNull();
   });
@@ -299,7 +306,6 @@ describe('the hidden sidebar’s rail (ATM-771, ATM-807)', () => {
     dashboard.sidebarOpen = false;
     appTabs.start('/projects/a/kanban');
     appTabs.open('/projects/a/reviews');
-    // The reviews' tab pinned (now first) and shown
     appTabs.place(appTabs.tabs[1].id, true);
     appTabs.select(appTabs.tabs[0].id);
   });
@@ -318,7 +324,6 @@ describe('the hidden sidebar’s rail (ATM-771, ATM-807)', () => {
     const { container } = render(Sidebar);
     expect(container.querySelector('#app-sidebar')).toBeNull();
     expect(railItems(container)).toEqual(['ALP - Code Reviews', 'ALP - Tasks']);
-    // In the sidebar's order and boxes: the headings as P and O, each section's rows
     const parts = [...rail(container)!.querySelectorAll<HTMLElement>('.app-sidebar-heading, .app-sidebar-tab')].map(
       (el) => el.getAttribute('aria-label'),
     );
@@ -327,19 +332,16 @@ describe('the hidden sidebar’s rail (ATM-771, ATM-807)', () => {
       'P',
       'O',
     ]);
-    // The labels are there, for each row's line, but hidden
     for (const name of rail(container)!.querySelectorAll('.app-sidebar-name'))
       expect(name).toHaveAttribute('aria-hidden', 'true');
-    // The workspace shown, at its bottom (ATM-843)
     const workspace = container.querySelector('#app-sidebar-rail-workspace')!;
     expect(workspace).toHaveAttribute('title', 'default');
     expect(workspace).toHaveTextContent('D');
     const reviews = container.querySelector('.app-sidebar-rail-item[title="ALP - Code Reviews"]')!;
-    expect(reviews).toHaveAttribute('aria-label', 'ALP - Code Reviews (2 waiting for you)');
+    expect(reviews).toHaveAttribute('aria-label', 'ALP - Code Reviews (2 waiting for you), Ctrl+1');
     expect(reviews).toHaveAttribute('aria-current', 'page');
     expect(document.documentElement.style.getPropertyValue('--sidebar-offset')).toBe('0px');
     expect(document.documentElement.style.getPropertyValue('--sidebar-rail')).toBe('44px');
-    // With the Workspaces feature off, no workspace's mark (ATM-964)
     customization.value = withFeature(defaultCustomization(), 'workspaces', false);
     flushSync();
     expect(container.querySelector('#app-sidebar-rail-workspace')).toBeNull();
@@ -406,13 +408,11 @@ describe('the hidden sidebar’s rail (ATM-771, ATM-807)', () => {
   });
 });
 
-// The sidebar's Projects section (ATM-904, docs/ui-simplification-design.md §3.1): the workspace's projects, then All
-// Projects, each a tab that is always there
 describe('the Projects section (ATM-904)', () => {
   const projectRows = (container: HTMLElement) =>
     [...container.querySelectorAll<HTMLElement>('#app-sidebar-projects .app-sidebar-row')].map((r) => ({
       name: r.querySelector('.app-sidebar-name')?.textContent,
-      badge: r.querySelector('.app-sidebar-badge')?.textContent ?? null,
+      badge: r.querySelector('.app-sidebar-badge')?.getAttribute('title') ?? null,
     }));
   const rowOf = (container: HTMLElement, home: string) =>
     container.querySelector<HTMLElement>(`#app-sidebar-projects [data-row="${home}"]`)!;
@@ -440,6 +440,8 @@ describe('the Projects section (ATM-904)', () => {
   afterEach(() => {
     reload.mockRestore();
     dashboard.sidebarOpen = true;
+    heldHints.shown = null;
+    heldHints.blinking = null;
     history.replaceState(null, '', '/');
   });
 
@@ -447,12 +449,11 @@ describe('the Projects section (ATM-904)', () => {
     const { container } = render(Sidebar);
     expect(container.querySelector('#app-sidebar-projects-heading')).toHaveTextContent('Projects');
     expect(projectRows(container)).toEqual([
-      { name: 'ALP · Alpha', badge: '2' },
+      { name: 'ALP · Alpha', badge: '2 waiting for you' },
       { name: 'Beta', badge: null },
       { name: 'Gamma', badge: null },
-      { name: 'All Projects', badge: '2' },
+      { name: 'All Projects', badge: '2 waiting for you' },
     ]);
-    // What Settings counts (ATM-1094): code reviews not counted, then no count on the rows at all
     dashboard.setNeedsYouChoice({ code_reviews: false });
     flushSync();
     expect(projectRows(container)[0].badge).toBeNull();
@@ -466,10 +467,8 @@ describe('the Projects section (ATM-904)', () => {
     expect(order.map((el) => el.id)).toEqual(['app-sidebar-projects', 'app-sidebar-pinned']);
     expect(rowOf(container, '*')).toHaveClass('all');
     expect(rowOf(container, 'a')).not.toHaveClass('all');
-    // A project's logo, or its monogram; All Projects' grid
     expect(rowOf(container, 'a').querySelector('.project-logo')).not.toBeNull();
     expect(rowOf(container, '*').querySelector('.project-logo')).toBeNull();
-    // Always there: no ×, no snowflake; not among Pinned or Open
     expect(
       rowOf(container, 'a').querySelector('.app-sidebar-tab-close, .app-sidebar-tab-freeze, .app-sidebar-tab-pin'),
     ).toBeNull();
@@ -482,7 +481,11 @@ describe('the Projects section (ATM-904)', () => {
     expect(tab).toHaveAttribute('role', 'tab');
     expect(tab).toHaveAttribute('aria-selected', 'false');
     expect(tab.id).toBe(`app-tab-${appTabs.row('b')!.id}`);
-    expect(document.getElementById(tab.getAttribute('aria-labelledby')!)).toHaveTextContent('Beta');
+    expect(tab).toHaveAttribute(
+      'aria-labelledby',
+      `app-tab-${appTabs.row('b')!.id}-label app-tab-${appTabs.row('b')!.id}-key`,
+    );
+    expect(document.getElementById(`app-tab-${appTabs.row('b')!.id}-label`)).toHaveTextContent('Beta');
     await fireEvent.click(tab);
     expect(appTabs.current?.home).toBe('b');
     expect(rowOf(container, 'b')).toHaveClass('current');
@@ -504,7 +507,6 @@ describe('the Projects section (ATM-904)', () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalled());
     expect(container.querySelector('#app-sidebar-projects-moved')).toHaveTextContent('ALP · Alpha moved before Gamma');
     await fireEvent.keyDown(select(container, 'b'), { key: 'ArrowDown', altKey: true });
-    // One down from the middle: past the last, so last
     expect(changes.moves.at(-1)).toEqual(['default', 'b', null]);
     await fireEvent.keyDown(select(container, 'c'), { key: 'ArrowUp', altKey: true });
     expect(changes.moves.at(-1)).toEqual(['default', 'c', 'b']);
@@ -512,7 +514,6 @@ describe('the Projects section (ATM-904)', () => {
       expect(container.querySelector('#app-sidebar-projects-moved')).toHaveTextContent('Gamma moved before Beta'),
     );
     const made = changes.moves.length;
-    // The first up, the last down, All Projects, an arrow without ⌥, another key with it: no move
     await fireEvent.keyDown(select(container, 'a'), { key: 'ArrowUp', altKey: true });
     await fireEvent.keyDown(select(container, 'c'), { key: 'ArrowDown', altKey: true });
     await fireEvent.keyDown(select(container, '*'), { key: 'ArrowUp', altKey: true });
@@ -547,19 +548,14 @@ describe('the Projects section (ATM-904)', () => {
       await fireEvent.pointerUp(button, { pointerId: 1, clientY: -10 });
       document.elementFromPoint = pointAt;
     };
-    // Gamma dropped on Alpha's upper half: before it
     await drag(rowOf(container, 'c'), rowOf(container, 'a'));
     expect(changes.moves).toEqual([['default', 'c', 'a']]);
-    // Alpha on the section's free space: last
     await drag(rowOf(container, 'a'), container.querySelector('#app-sidebar-projects')!);
     expect(changes.moves.at(-1)).toEqual(['default', 'a', null]);
-    // Alpha on All Projects: last too (All Projects isn't a place among the projects)
     await drag(rowOf(container, 'a'), rowOf(container, '*'));
     expect(changes.moves.at(-1)).toEqual(['default', 'a', null]);
     const made = changes.moves.length;
-    // Alpha on Beta's upper half, the place it is in: no move
     await drag(rowOf(container, 'a'), rowOf(container, 'b'));
-    // All Projects isn't dragged; a row dropped in Pinned or an open tab in Projects goes nowhere
     await drag(rowOf(container, '*'), rowOf(container, 'a'));
     await drag(rowOf(container, 'b'), container.querySelector('#app-sidebar-pinned')!);
     await drag(row(container, '/projects/b/kanban'), rowOf(container, 'a'));
@@ -568,19 +564,86 @@ describe('the Projects section (ATM-904)', () => {
     expect(appTabs.rowCount).toBe(4);
   });
 
+  it('⌘ (Ctrl) held: each entry’s number at its end, the waiting mark making room for it; its key in its name always (ATM-1321)', () => {
+    appTabs.open('/projects/b/kanban');
+    const { container } = render(Sidebar);
+    const nameOf = (el: HTMLElement) =>
+      el
+        .getAttribute('aria-labelledby')!
+        .split(' ')
+        .map((id) => document.getElementById(id)!.textContent)
+        .join('');
+    expect(nameOf(select(container, 'a'))).toBe('ALP · Alpha, Ctrl+1');
+    expect(nameOf(select(container, '*'))).toBe('All Projects, Ctrl+4');
+    const open = row(container, '/projects/b/kanban').querySelector<HTMLElement>('.app-sidebar-tab-select')!;
+    expect(nameOf(open)).toBe('Beta - Tasks, Ctrl+6');
+    expect(container.querySelector('.app-sidebar-key')).toBeNull();
+
+    heldHints.shown = 'entries';
+    flushSync();
+    const keys = [...container.querySelectorAll<HTMLElement>('#app-sidebar .app-sidebar-key')];
+    expect(keys.map((k) => k.textContent)).toEqual(['1', '2', '3', '4', '5', '6']);
+    expect(keys.every((k) => k.getAttribute('aria-hidden') === 'true')).toBe(true);
+    expect(rowOf(container, 'a').querySelector('.app-sidebar-badge')).toBeNull();
+    expect(rowOf(container, 'a')).toHaveTextContent('2 waiting for you');
+
+    heldHints.shown = 'tabs';
+    flushSync();
+    expect(container.querySelector('.app-sidebar-key')).toBeNull();
+    heldHints.shown = null;
+    flushSync();
+    expect(container.querySelector('.app-sidebar-key')).toBeNull();
+    expect(rowOf(container, 'a').querySelector('.app-sidebar-badge')).toHaveAttribute('title', '2 waiting for you');
+  });
+
+  it('a row blinking (⌘W on it, ATM-1323): its number alone, blinking, in its mark’s place; held, every number and none blinks', () => {
+    const { container } = render(Sidebar);
+    heldHints.blinking = appTabs.row('a')!.id;
+    flushSync();
+    const keys = [...container.querySelectorAll<HTMLElement>('#app-sidebar .app-sidebar-key')];
+    expect(keys.map((k) => [k.closest('[data-row]')?.getAttribute('data-row'), k.textContent])).toEqual([['a', '1']]);
+    expect(keys[0]).toHaveClass('blink');
+    expect(rowOf(container, 'a').querySelector('.app-sidebar-badge')).toBeNull();
+    heldHints.shown = 'entries';
+    flushSync();
+    expect(container.querySelectorAll('#app-sidebar .app-sidebar-key')).toHaveLength(5);
+    expect(container.querySelector('#app-sidebar .app-sidebar-key.blink')).toBeNull();
+    heldHints.shown = null;
+    heldHints.blinking = null;
+    flushSync();
+    expect(container.querySelector('.app-sidebar-key')).toBeNull();
+  });
+
+  it('hidden, the rail shows each entry’s number over its icon while ⌘ (Ctrl) is held, in its dot’s place', () => {
+    dashboard.sidebarOpen = false;
+    const { container } = render(Sidebar);
+    const rail = container.querySelector<HTMLElement>('#app-sidebar-rail')!;
+    heldHints.shown = 'entries';
+    flushSync();
+    const keys = [...rail.querySelectorAll<HTMLElement>('.app-sidebar-key.on-icon')];
+    expect(keys.map((k) => k.closest('[data-tab]')?.getAttribute('aria-label'))).toEqual([
+      'ALP · Alpha (2 waiting for you), Ctrl+1',
+      'Beta, Ctrl+2',
+      'Gamma, Ctrl+3',
+      'All Projects (2 waiting for you), Ctrl+4',
+      'ALP - Inbox (3 waiting for you), Ctrl+5',
+    ]);
+    expect(keys.map((k) => k.textContent)).toEqual(['1', '2', '3', '4', '5']);
+    expect(rail.querySelector('.app-sidebar-badge')).toBeNull();
+  });
+
   it('hidden, the rail shows each row’s mark on its line, its badge as a dot; a click shows it', async () => {
     dashboard.sidebarOpen = false;
     const { container } = render(Sidebar);
     const rail = container.querySelector<HTMLElement>('#app-sidebar-rail')!;
     const items = [...rail.querySelectorAll<HTMLElement>('[data-rail-section="projects"] .app-sidebar-row')];
     expect(items.map((i) => i.getAttribute('aria-label'))).toEqual([
-      'ALP · Alpha (2 waiting for you)',
-      'Beta',
-      'Gamma',
-      'All Projects (2 waiting for you)',
+      'ALP · Alpha (2 waiting for you), Ctrl+1',
+      'Beta, Ctrl+2',
+      'Gamma, Ctrl+3',
+      'All Projects (2 waiting for you), Ctrl+4',
     ]);
     expect(items[0].querySelector('.project-logo')).not.toBeNull();
-    // Its heading's line kept, as the sidebar's, unseen: first in the rail
     expect(rail.querySelector('.app-sidebar-heading, [data-rail-section="projects"]')).toHaveClass(
       'app-sidebar-heading',
     );
@@ -589,13 +652,11 @@ describe('the Projects section (ATM-904)', () => {
   });
 });
 
-// ATM-1092: remote projects under a header per machine, as herdr's, each moving only within its group
 describe('the Projects section’s machines (ATM-1092)', () => {
   const rowOf = (container: HTMLElement, home: string) =>
     container.querySelector<HTMLElement>(`#app-sidebar-projects [data-row="${home}"]`)!;
   const select = (container: HTMLElement, home: string) =>
     rowOf(container, home).querySelector<HTMLElement>('.app-sidebar-tab-select')!;
-  // Build box said it runs Linux; Home hasn't said
   const remoteHome = (project: string, machine: string, workspace = 'default'): RemoteHome => ({
     machine,
     machineName: machine === 'box' ? 'Build box' : 'Home',
@@ -682,13 +743,11 @@ describe('the Projects section’s machines (ATM-1092)', () => {
     await fireEvent.keyDown(select(container, 'x@box'), { key: 'ArrowDown', altKey: true });
     expect(changes.remoteMoves.at(-1)).toEqual(['default', 'box default x', null]);
     const made = changes.remoteMoves.length;
-    // Its machine's first up, its last down, the last local one down: no move
     await fireEvent.keyDown(select(container, 'x@box'), { key: 'ArrowUp', altKey: true });
     await fireEvent.keyDown(select(container, 'y@box'), { key: 'ArrowDown', altKey: true });
     await fireEvent.keyDown(select(container, 'b'), { key: 'ArrowDown', altKey: true });
     expect(changes.remoteMoves).toHaveLength(made);
     expect(changes.moves).toEqual([]);
-    // All of a machine workspace's follows the machine's order: no keys, no move
     expect(select(container, 'w@home')).not.toHaveAttribute('aria-keyshortcuts');
     await fireEvent.keyDown(select(container, 'w@home'), { key: 'ArrowUp', altKey: true });
     expect(changes.remoteMoves).toHaveLength(made);
@@ -709,7 +768,6 @@ describe('the Projects section’s machines (ATM-1092)', () => {
     expect(changes.remoteMoves).toEqual([['default', 'box default y', 'x']]);
     await drag(rowOf(container, 'b'), rowOf(container, 'a'));
     expect(changes.moves).toEqual([['default', 'b', 'a']]);
-    // Across groups, or a row of all of a workspace's: nowhere
     await drag(rowOf(container, 'x@box'), rowOf(container, 'a'));
     await drag(rowOf(container, 'a'), rowOf(container, 'y@box'));
     await drag(rowOf(container, 'w@home'), rowOf(container, 'x@box'));
@@ -728,12 +786,11 @@ describe('the Projects section’s machines (ATM-1092)', () => {
     expect([...rail.querySelectorAll('.app-sidebar-machine.rail .icon')].map((el) => el.getAttribute('class'))).toEqual(
       ['icon icon-square-terminal', 'icon icon-server'],
     );
-    expect(rail.querySelector('[data-row="x@box"]')).toHaveAttribute('aria-label', 'Xray, on Build box');
+    expect(rail.querySelector('[data-row="x@box"]')).toHaveAttribute('aria-label', 'Xray, on Build box, Ctrl+3');
   });
 });
 
 describe('what Settings ▸ Sidebar asks it to show (ATM-1091)', () => {
-  /** A section's project headers, by name, and its tabs, by the title shown */
   const layout = (container: HTMLElement, section: 'pinned' | 'open') =>
     [
       ...container.querySelectorAll<HTMLElement>(
@@ -744,12 +801,12 @@ describe('what Settings ▸ Sidebar asks it to show (ATM-1091)', () => {
         ? `[${el.textContent?.trim()}]`
         : el.querySelector('.app-sidebar-name')!.firstChild!.textContent,
     );
-  /** An Open tab's accessible name (All Projects' row shows `/projects` too) */
   const labelOf = (container: HTMLElement, address: string) =>
     document.getElementById(
       container
         .querySelector(`#app-sidebar-open [data-address="${address}"] .app-sidebar-tab-select`)!
-        .getAttribute('aria-labelledby')!,
+        .getAttribute('aria-labelledby')!
+        .split(' ')[0],
     )!.textContent;
 
   beforeEach(() => {
@@ -794,7 +851,6 @@ describe('what Settings ▸ Sidebar asks it to show (ATM-1091)', () => {
     expect(layout(container, 'pinned')).toEqual(['[ALP · Alpha]', 'Inbox']);
     expect(layout(container, 'open')).not.toContain('[ALP · Alpha]');
     expect(layout(container, 'open')).toContain('ALP - Tasks');
-    // And the other way around
     layoutBoth('titled');
     dashboard.setSidebarTabLayout('open', 'grouped');
     flushSync();
@@ -835,15 +891,12 @@ describe('what Settings ▸ Sidebar asks it to show (ATM-1091)', () => {
       '[Other]',
       'All - Overview',
     ]);
-    // A screen reader hears the project with each tab; the headers are for the eye only
     expect(labelOf(container, '/projects/a/inbox')).toBe('Inbox, ALP · Alpha');
     expect(labelOf(container, '/projects')).toBe('All - Overview');
     expect(container.querySelector('#app-sidebar-open .app-sidebar-group')).toHaveAttribute('aria-hidden', 'true');
-    // The header is its project's logo and name; its tabs carry the color, the header none
     expect(container.querySelector('[data-group="a"] .project-logo')).not.toBeNull();
     expect(container.querySelector('[data-group="a"] .app-sidebar-tab-mark')).toBeNull();
     expect(row(container, '/projects/a/inbox').querySelector('.app-sidebar-tab-mark')).not.toBeNull();
-    // The names follow Project names
     dashboard.setSidebarProjectName('name');
     flushSync();
     expect(layout(container, 'open').slice(0, 2)).toEqual(['[Alpha]', 'Tasks']);
@@ -864,13 +917,10 @@ describe('what Settings ▸ Sidebar asks it to show (ATM-1091)', () => {
     };
     const addresses = () => appTabs.tabs.filter((t) => !t.home).map((t) => t.address);
     const before = addresses();
-    // Beta's tab onto Alpha's Inbox (its upper half: inside Alpha's group): nowhere
     await drag('/projects/b/kanban', row(container, '/projects/a/inbox'));
     expect(addresses()).toEqual(before);
-    // Alpha's Inbox onto its Tasks: before it
     await drag('/projects/a/inbox', row(container, '/projects/a/kanban'));
     expect(layout(container, 'open').slice(0, 3)).toEqual(['[ALP · Alpha]', 'Inbox', 'Tasks']);
-    // Into Pinned, on its free space: pinned, under its own header there
     await drag('/projects/b/kanban', container.querySelector('#app-sidebar-pinned')!);
     expect(layout(container, 'pinned')).toEqual(['[Beta]', 'Tasks']);
     expect(layout(container, 'open')).not.toContain('[Beta]');
@@ -887,7 +937,6 @@ describe('what Settings ▸ Sidebar asks it to show (ATM-1091)', () => {
       'Other',
     ]);
     expect(rail.querySelector('.app-sidebar-group.rail .app-sidebar-machine-name')).toBeNull();
-    // The tabs in the sidebar's order: Alpha's two first
     expect([...rail.querySelectorAll<HTMLElement>('.app-sidebar-rail-item')].map((el) => el.title)).toEqual([
       'ALP - Tasks',
       'ALP - Inbox',
@@ -897,14 +946,12 @@ describe('what Settings ▸ Sidebar asks it to show (ATM-1091)', () => {
   });
 });
 
-/** Pinned and Open both laid out `layout` (ATM-1151) */
 function layoutBoth(layout: string) {
   dashboard.setSidebarTabLayout('pinned', layout);
   dashboard.setSidebarTabLayout('open', layout);
 }
 
 describe('card tabs (Settings ▸ Sidebar ▸ Tab size, ATM-1110)', () => {
-  /** The Open tabs shown as cards: each one's id line, the title under it, its status as a screen reader hears it */
   const cards = (container: HTMLElement) =>
     [...container.querySelectorAll<HTMLElement>('#app-sidebar-open .app-sidebar-tab.card')].map((el) => [
       el.querySelector('.app-sidebar-name')!.firstChild!.textContent,
@@ -918,7 +965,6 @@ describe('card tabs (Settings ▸ Sidebar ▸ Tab size, ATM-1110)', () => {
     dashboard.projects = [project('a', 'Alpha', summary()), project('b', 'Beta', null)];
     dashboard.projectsLoaded = true;
     dashboard.sidebarOpen = true;
-    // Alpha shown: its tasks loaded, one of its reviews listed and one of its documents read
     loadIntoDashboard({
       meta: { project: 'Alpha' },
       tasks: [{ id: 'ALP-3', name: 'Sign in with a passkey', type: 'feature', status: 'in_progress' }],
@@ -952,22 +998,20 @@ describe('card tabs (Settings ▸ Sidebar ▸ Tab size, ATM-1110)', () => {
     expect(container.querySelector('.app-sidebar-card-title')).toBeNull();
   });
 
-  it('cards: a task’s, a review’s and a document’s tab show its title, the first two their status; the rest stay one line', () => {
+  it('cards: a task’s, a review’s and a document’s tab show its title, the first two their status; the rest stay one line', async () => {
     dashboard.setSidebarTabSize('card');
     const { container } = render(Sidebar);
+    await shown();
     expect(cards(container)).toEqual([
       ['ALP-3', 'Sign in with a passkey', 'In Progress'],
       ['ALP - CR-7', 'The new sign-in', 'Approved'],
       ['ALP - sign-in.md', 'Signing in', null],
     ]);
-    // A review not listed yet, a project not loaded, and a page with no title of its own: one line
     for (const address of ['/projects/a/reviews/CR-9', '/projects/b/tasks/BET-1', '/projects/a/kanban'])
       expect(row(container, address)).not.toHaveClass('card');
-    // In its status's color, as the Kanban and the reviews list color it
     expect(
       row(container, '/projects/a/reviews/CR-7').querySelector<HTMLElement>('.app-sidebar-card-status')!.style.color,
     ).toBe('var(--green)');
-    // A screen reader hears the title and the status as the tab's description
     const button = tabOf(container, '/projects/a/tasks/ALP-3');
     expect(document.getElementById(button.getAttribute('aria-describedby')!)!.textContent).toBe(
       'Sign in with a passkey, In Progress',
@@ -975,16 +1019,15 @@ describe('card tabs (Settings ▸ Sidebar ▸ Tab size, ATM-1110)', () => {
     expect(tabOf(container, '/projects/a/reviews/CR-9')).not.toHaveAttribute('aria-describedby');
   });
 
-  it('a tab whose item the page learns of becomes a card then, and follows what changes', () => {
-    // (A review of its own: what the page knows is the page's, for every test after this one)
+  it('a tab whose item the page learns of becomes a card then, and follows what changes', async () => {
     appTabs.open('/projects/a/reviews/CR-11');
     dashboard.setSidebarTabSize('card');
     const { container } = render(Sidebar);
+    await shown();
     expect(row(container, '/projects/a/reviews/CR-11')).not.toHaveClass('card');
     learnReviews('a', [{ reference: 'CR-11', status: 'changes_requested', title: 'Passkeys' }]);
     learnReviews('a', [{ reference: 'CR-7', status: 'closed', title: 'The new sign-in' }]);
     flushSync();
-    // (Opened beside the tab shown: the first)
     expect(cards(container)).toEqual([
       ['ALP - CR-11', 'Passkeys', 'Changes asked'],
       ['ALP-3', 'Sign in with a passkey', 'In Progress'],
@@ -993,10 +1036,11 @@ describe('card tabs (Settings ▸ Sidebar ▸ Tab size, ATM-1110)', () => {
     ]);
   });
 
-  it('grouped too, under its project’s header, titled without it', () => {
+  it('grouped too, under its project’s header, titled without it', async () => {
     dashboard.setSidebarTabSize('card');
     layoutBoth('grouped');
     const { container } = render(Sidebar);
+    await shown();
     expect(cards(container).map(([name, title]) => [name, title])).toEqual([
       ['ALP-3', 'Sign in with a passkey'],
       ['CR-7', 'The new sign-in'],
@@ -1004,10 +1048,27 @@ describe('card tabs (Settings ▸ Sidebar ▸ Tab size, ATM-1110)', () => {
     ]);
   });
 
-  it('hidden, the rail keeps its icons, one line each', () => {
+  it('hidden, the rail keeps each card: its status under the icon, its title unseen as wide as the sidebar’s, both in its name (ATM-1266)', async () => {
     dashboard.setSidebarTabSize('card');
     dashboard.sidebarOpen = false;
     const { container } = render(Sidebar);
-    expect(container.querySelector('#app-sidebar-rail .card, #app-sidebar-rail .app-sidebar-card-title')).toBeNull();
+    await shown();
+    const rail = container.querySelector<HTMLElement>('#app-sidebar-rail')!;
+    expect(rail.style.getPropertyValue('--sidebar-width')).toMatch(/^\d+px$/);
+    const item = (address: string) => {
+      const tab = appTabs.tabs.find((t) => t.address === address)!;
+      return rail.querySelector<HTMLElement>(`.app-sidebar-rail-item[data-tab="${tab.id}"]`)!;
+    };
+    const review = item('/projects/a/reviews/CR-7');
+    expect(review).toHaveClass('card');
+    expect(review.querySelector<HTMLElement>('.app-sidebar-card-status')!.style.color).toBe('var(--green)');
+    expect(review.querySelector('.app-sidebar-card-title')).toHaveTextContent('The new sign-in');
+    expect(review.querySelector('.app-sidebar-card-title')).toHaveAttribute('aria-hidden', 'true');
+    expect(review).toHaveAttribute('aria-label', 'ALP - CR-7, The new sign-in, Approved, Ctrl+6');
+    const doc = item('/projects/a/documents/docs/sign-in.md');
+    expect(doc).toHaveClass('card');
+    expect(doc.querySelector('.app-sidebar-card-status')).toBeNull();
+    expect(doc).toHaveAttribute('aria-label', 'ALP - sign-in.md, Signing in, Ctrl+7');
+    expect(item('/projects/a/kanban')).not.toHaveClass('card');
   });
 });

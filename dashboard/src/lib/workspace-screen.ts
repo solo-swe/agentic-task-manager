@@ -1,5 +1,3 @@
-// The Workspaces screen's rules (ATM-844, docs/workspaces-sidebar-design.md §5.1): what a new workspace is called and
-// suggested to look like, where a dragged one goes, which projects can be added, and which tabs a removal closes.
 import { workspaceOf } from './address';
 import type { RemoteHome } from './api/remote';
 import { tabProject, type AppTab } from './app-tabs.svelte';
@@ -125,7 +123,6 @@ export function byMachine(remote: readonly RemoteProject[]): MachineEntries[] {
   return [...groups.values()];
 }
 
-/** Whether `entry` lists project `project` of its machine workspace `workspace` */
 const lists = (entry: MachineEntry, workspace: string, project: string) =>
   entry.workspace === workspace && (entry.all || entry.project === project);
 

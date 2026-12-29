@@ -1,7 +1,5 @@
-// The atm app's menus (T-512, docs/app-desktop-ui-design.md §6): defined once in the app (app/src-tauri/src/menu.rs);
-// an item sends the window in front an action on its channel, and the page does what the same control does
-// (lib/menu-actions.ts). The page reports what the menu shows checked. Each command acts on the calling window.
 import { Channel, invoke } from '@tauri-apps/api/core';
+import type { ShortcutChoice } from '$generated/api';
 
 /** What a menu item asks for (the app's `MenuAction`) */
 export type MenuAction =
@@ -13,16 +11,10 @@ export type MenuAction =
         | 'connect_agents'
         | 'new_window'
         | 'close_tab'
-        // ATM-889: the tab closed last, opened again (⇧⌘T)
         | 'reopen_closed_tab'
+        | 'quick_add'
         | 'copy_link'
         | 'find'
-        | 'show_graph'
-        | 'show_kanban'
-        | 'show_list'
-        | 'show_agents'
-        | 'show_progress'
-        | 'show_project'
         | 'toggle_sidebar'
         | 'toggle_filters'
         | 'toggle_archived'
@@ -30,7 +22,6 @@ export type MenuAction =
         | 'back'
         | 'forward'
         | 'overview'
-        // The Workspaces menu (ATM-846)
         | 'next_workspace'
         | 'previous_workspace'
         | 'configure_workspaces'
@@ -43,7 +34,16 @@ export type MenuAction =
         | 'compmd'
         | 'quit';
     }
-  | { kind: 'project' | 'workspace'; id: string };
+  | { kind: 'project' | 'workspace'; id: string }
+  | { kind: 'view'; id: string };
+
+/** A tab of a project's page as the View menu lists it (the app's `MenuTab`, ATM-1320): its number in the tab bar,
+ * 1 to 9, or none */
+export interface MenuTab {
+  tab: string;
+  label: string;
+  number: number | null;
+}
 
 /** What the menu shows checked for this window (the app's `MenuState`) */
 export interface MenuState {
@@ -54,6 +54,10 @@ export interface MenuState {
   workspace: string | null;
   /** The Features' Workspaces switch (ATM-964): off, the bar has no Workspaces menu */
   workspaces: boolean;
+  /** The project's tabs, the tab bar's first in its order: the View menu's items (ATM-1320) */
+  tabs: MenuTab[];
+  /** The keys the user changed on this platform family (ATM-1324): the menus show and run the keys in force */
+  keys: ShortcutChoice[];
 }
 
 /** One of the system's own items, which the page carries out where it draws the menus */
@@ -96,22 +100,62 @@ export async function menuDefinition(): Promise<MenuDef[]> {
   }
 }
 
-/** A shortcut as the menu shows it on Windows and Linux: `CmdOrCtrl+Digit1` is `Ctrl+1` */
-export function shortcutLabel(accelerator: string | null): string {
+const KEY_NAMES: Record<string, string> = {
+  Comma: ',',
+  Slash: '/',
+  BracketLeft: '[',
+  BracketRight: ']',
+  ArrowLeft: '←',
+  ArrowRight: '→',
+};
+
+const MAC_MODIFIERS: Record<string, string> = {
+  Ctrl: '⌃',
+  Control: '⌃',
+  Alt: '⌥',
+  Option: '⌥',
+  Shift: '⇧',
+  CmdOrCtrl: '⌘',
+  CommandOrControl: '⌘',
+  Cmd: '⌘',
+  Command: '⌘',
+  Super: '⌘',
+};
+
+const MAC_ORDER = ['⌃', '⌥', '⇧', '⌘'];
+
+const OTHER_MODIFIERS: Record<string, string> = {
+  CmdOrCtrl: 'Ctrl',
+  CommandOrControl: 'Ctrl',
+  Control: 'Ctrl',
+  Option: 'Alt',
+};
+
+const OTHERS_ORDER = ['Ctrl', 'Alt', 'Shift'];
+
+const keyName = (part: string) => KEY_NAMES[part] ?? part.replace(/^Digit/, '');
+
+function modifierNames(parts: readonly string[], mac: boolean): string[] {
+  if (mac) {
+    const symbols = parts.map((part) => MAC_MODIFIERS[part] ?? part);
+    return MAC_ORDER.filter((m) => symbols.includes(m));
+  }
+  const names = parts.map((part) => OTHER_MODIFIERS[part] ?? part);
+  return [...OTHERS_ORDER.filter((m) => names.includes(m)), ...names.filter((m) => !OTHERS_ORDER.includes(m))];
+}
+
+/** A shortcut as the menu shows it: on Windows and Linux `Shift+CmdOrCtrl+Digit1` is `Ctrl+Shift+1`, its modifiers in
+ * Ctrl, Alt, Shift order; on a Mac its modifiers are symbols in the Mac's order, `Shift+CmdOrCtrl+O` is `⇧⌘O` */
+export function shortcutLabel(accelerator: string | null, mac = false): string {
   if (!accelerator) return '';
-  const keys: Record<string, string> = {
-    CmdOrCtrl: 'Ctrl',
-    Comma: ',',
-    Slash: '/',
-    BracketLeft: '[',
-    BracketRight: ']',
-    ArrowLeft: '←',
-    ArrowRight: '→',
-  };
-  return accelerator
-    .split('+')
-    .map((part) => keys[part] ?? part.replace(/^Digit/, ''))
-    .join('+');
+  const parts = accelerator.split('+');
+  const key = keyName(parts.pop() ?? '');
+  return [...modifierNames(parts, mac), key].join(mac ? '' : '+');
+}
+
+/** Modifiers alone, as `shortcutLabel` writes them: `Alt+CmdOrCtrl` is `⌥⌘` on a Mac */
+export function modifiersLabel(modifiers: string, mac = false): string {
+  return modifierNames(modifiers.split('+'), mac).join(mac ? '' : '+');
 }
 
 /** Listen for the menu's actions, `run` each one */

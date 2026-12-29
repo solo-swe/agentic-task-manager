@@ -1,7 +1,3 @@
-// `node build/finish-page.ts`, after `vite build` (`pnpm run build`): the single-file dashboard (T-428). SvelteKit's
-// static adapter writes the page last, once both of its builds are done, so no Vite hook of ours sees it: this step
-// takes the adapter's fallback page (everything inlined, `output.bundleStrategy: 'inline'`), stamps atm's version,
-// the favicon and the build ID into it, and writes it into dist/, where the Rust atm embeds it from (T-477).
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { setBuildId } from './build-id.ts';
@@ -15,7 +11,7 @@ const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 export const PAGES = at('../.svelte-kit/static');
 /** What the build makes for atm to embed, never committed: the page, and CompMD's runtime under assets/ */
 export const DIST = at('../dist');
-/** The page: the binary embeds it (crates/atm-common/src/dashboard.rs), `atm serve` serves it */
+/** The page: the binary embeds it (crates/atm-api/src/dashboard_page.rs), `atm serve` serves it */
 export const TARGET = `${DIST}/tasks-dashboard.html`;
 const LOGO = at('../src/assets/atm-logo.svg');
 

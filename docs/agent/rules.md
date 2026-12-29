@@ -29,7 +29,7 @@ working tree. Only then finish it (`atm docs states`).
 ## Writing notes and questions
 Notes, questions, answers and reasons show on the dashboard as Markdown: short, without headings, paths, commands and
 identifiers in `` `code` ``. Quote them in single quotes on the command line, never double (in double quotes the shell
-runs backticks and `$(…)`); write an apostrophe as `’`. A note holds at most 500 characters.
+runs backticks and `$(…)`); write an apostrophe as `’`. A note, and a comment, holds at most 20,000 characters.
 
 ## Decisions are the user's
 A review's decision (`atm task review approve|request-changes|reject`) is the user's: never run one on your own. A

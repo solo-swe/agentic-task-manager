@@ -1,6 +1,3 @@
-//! atm's own process: the user it runs as, and the shell that ran it (ATM-482: without it, a claim's watcher on
-//! Windows followed pid 0, and outlived its shell).
-
 use sysinfo::{ProcessRefreshKind, UpdateKind};
 
 use super::table::with_process;

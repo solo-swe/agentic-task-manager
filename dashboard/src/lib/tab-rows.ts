@@ -1,11 +1,10 @@
-// A tab's row in the tab-focused sidebar (ATM-807, docs/tab-focused-layout-design.md §5.1): what its badge counts, and
-// which tabs each section holds. Its title and icon are the strip's (places.ts `tabTitle`).
 import { addressParams, itemOf, reviewOf } from './address';
 import { ALL_PROJECTS_ROW, isRow, type AppTab } from './app-tabs.svelte';
 import type { ProjectEntry } from './load';
 import { getPref, setPref } from './prefs';
 import { chosenCount, type NeedsYouChoice } from './needs-you-choice';
 import { inboxBadge, inboxQuestions, reviewsWaiting } from './projects';
+import { groupedOrder, type TabLayout, type TabLayouts } from './sidebar-look';
 
 /** The badge on a tab's row, by its page: Inbox, the items waiting there and the questions waiting on you; Code Reviews, the reviews waiting on you (All
  * projects' sums its projects'); a review, 1 while it waits on you; none for any other page */
@@ -41,9 +40,44 @@ export function rowBadge(
 
 /** The sidebar's sections: the Projects rows (ATM-904), the pinned tabs, then the open ones, each in the window's
  * order */
-export function tabSections(tabs: readonly AppTab[]): { rows: AppTab[]; pinned: AppTab[]; open: AppTab[] } {
+export function tabSections(tabs: readonly AppTab[]): TabSections {
   const others = tabs.filter((t) => !isRow(t));
   return { rows: tabs.filter(isRow), pinned: others.filter((t) => t.pinned), open: others.filter((t) => !t.pinned) };
+}
+
+export interface TabSections {
+  rows: AppTab[];
+  pinned: AppTab[];
+  open: AppTab[];
+}
+
+/** The sidebar's sections as it shows them: Pinned and Open each grouped by project where its layout says
+ * (ATM-1151) */
+export function shownSections(
+  tabs: readonly AppTab[],
+  layouts: TabLayouts,
+  projectOf: (tab: AppTab) => string | null,
+): TabSections {
+  const { rows, pinned, open } = tabSections(tabs);
+  const laid = (list: AppTab[], layout: TabLayout) => (layout === 'grouped' ? groupedOrder(list, projectOf) : list);
+  return { rows, pinned: laid(pinned, layouts.pinned), open: laid(open, layouts.open) };
+}
+
+/** The tab ⌘1 to ⌘9 (Ctrl elsewhere) select, `n` from 1 (ATM-1319, docs/keyboard-shortcuts-design.md §3.1): the
+ * sidebar's `n`th entry, the rows first, then Pinned, then Open; 9 the last whatever its place, as a browser's ⌘9.
+ * None past the last */
+export function numberedEntry(sections: TabSections, n: number): AppTab | undefined {
+  const entries = [...sections.rows, ...sections.pinned, ...sections.open];
+  return n === 9 ? entries.at(-1) : entries[n - 1];
+}
+
+/** Each numbered entry's number, by its tab's ID: the first eight's own, 9 on the last past them */
+export function entryNumbers(sections: TabSections): Map<string, number> {
+  const entries = [...sections.rows, ...sections.pinned, ...sections.open];
+  const numbers = new Map(entries.slice(0, 8).map((tab, at) => [tab.id, at + 1]));
+  const last = entries.at(-1);
+  if (last && entries.length > 8) numbers.set(last.id, 9);
+  return numbers;
 }
 
 /** The workspace's Projects rows (ATM-904): its projects there, in its order, then All Projects when it has more than
@@ -59,7 +93,6 @@ export function newTabRow(projects: readonly ProjectEntry[]): string {
   return projects[0]?.id ?? ALL_PROJECTS_ROW;
 }
 
-/** The workspaces whose tabs have become their rows; a malformed list reads as none, a malformed entry as absent */
 function upgradedWorkspaces(): string[] {
   const kept: unknown = getPref('rowsUpgraded', []);
   return Array.isArray(kept) ? kept.filter((w): w is string => typeof w === 'string') : [];

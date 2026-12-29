@@ -2,13 +2,10 @@
   import { isOpen, isResolved, type ChainFilter } from './page';
   import type { PlacedChain } from './types';
 
-  // Which of a review's threads its panel shows (CR-487 c12: beside the Conversation heading, for the conversation and
-  // the comments on the files alike): all, the open ones or the resolved ones, each counted
   let {
     chains,
     filter = $bindable('all'),
   }: {
-    /** The review's chains, the reader's drafts among them: those the counts are of */
     chains: PlacedChain[];
     filter?: ChainFilter;
   } = $props();

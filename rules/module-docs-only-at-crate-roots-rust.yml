@@ -1,0 +1,16 @@
+id: module-docs-only-at-crate-roots-rust
+language: Rust
+severity: error
+message: "Module docs (`//!`) only at a crate's root: a public module is documented with `///` on its `pub mod` line."
+rule:
+  all:
+    - any:
+        - kind: line_comment
+        - kind: block_comment
+    - has:
+        kind: inner_doc_comment_marker
+ignores:
+  - "spikes/**"
+  - "**/src/lib.rs"
+  - "**/src/main.rs"
+  - "**/src/bin/*.rs"

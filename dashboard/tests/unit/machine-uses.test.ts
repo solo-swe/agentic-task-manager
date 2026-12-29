@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import type { ConnectionState, Machine } from '../../src/lib/api/machines';
-import { machineAddress, machineLine, machineUses, platformName, stateWord } from '../../src/lib/machine-uses';
+import type { LinkState, Machine, RemoteListEntry } from '$generated/api';
+import {
+  machineAddress,
+  machineLine,
+  machineName,
+  machineUses,
+  platformName,
+  stateWord,
+} from '../../src/lib/machine-uses';
 
-// ATM-1042: what the Workspaces screen says of a machine
-const entry = (machine: string, extra: Record<string, unknown>) => ({
+const entry = (machine: string, extra: Partial<RemoteListEntry>): RemoteListEntry => ({
   machine,
   machine_name: machine,
   workspace: 'default',
   all: false,
+  id: null,
+  name: null,
   ...extra,
 });
 
@@ -45,10 +53,8 @@ describe('the workspaces using a machine', () => {
   });
 
   it.each([
-    ['nothing', undefined],
-    ['not a list', { workspace: 'w' }],
-    ['entries that aren’t uses', [null, 7, { entries: [entry('box', {})] }, { workspace: '', entries: [] }]],
-    ['a workspace without entries', [{ workspace: 'w' }]],
+    ['no uses', []],
+    ['a workspace without entries', [{ workspace: 'w', entries: [] }]],
   ])('are none for %s', (_, uses) => {
     expect(machineUses(uses, 'box')).toEqual([]);
   });
@@ -56,6 +62,11 @@ describe('the workspaces using a machine', () => {
 
 describe('a machine’s detail line', () => {
   const machine: Machine = { id: 'box', name: 'Build box', host: 'build-box.lan', route: 'ssh' };
+
+  it('calls it by its name, else its ID, as atm does', () => {
+    expect(machineName(machine)).toBe('Build box');
+    expect(machineName({ id: 'box', host: 'box.lan' })).toBe('box');
+  });
 
   it('says how it is reached, a user and a port only when given', () => {
     expect(machineAddress(machine)).toBe('build-box.lan');
@@ -67,10 +78,10 @@ describe('a machine’s detail line', () => {
   it('adds what atm there says once it has said it', () => {
     expect(machineLine(machine, null)).toBe('SSH · build-box.lan');
     expect(machineLine({ ...machine, route: undefined }, null)).toBe('SSH · build-box.lan');
-    expect(machineLine({ ...machine, user: 'me' }, { version: '0.48.0', os: 'linux', arch: 'aarch64' })).toBe(
-      'SSH · me@build-box.lan · atm 0.48.0 · Linux arm64',
-    );
-    expect(machineLine(machine, { version: '0.47.0', os: null, arch: null })).toBe('SSH · build-box.lan · atm 0.47.0');
+    const facts = { version: '0.48.0', os: 'linux', arch: 'aarch64', api: '1.0' };
+    expect(machineLine({ ...machine, user: 'me' }, facts)).toBe('SSH · me@build-box.lan · atm 0.48.0 · Linux arm64');
+    const older = { version: '0.47.0', os: null, arch: null, api: null };
+    expect(machineLine(machine, older)).toBe('SSH · build-box.lan · atm 0.47.0');
   });
 
   it.each([
@@ -81,7 +92,7 @@ describe('a machine’s detail line', () => {
     [{ os: 'linux', arch: null }, 'Linux'],
     [{ os: null, arch: 'x86_64' }, null],
   ])('names the platform %o %s', (platform, named) => {
-    expect(platformName({ version: '1', ...platform })).toBe(named);
+    expect(platformName({ version: '1', api: null, ...platform })).toBe(named);
   });
 
   it('names no platform without facts', () => {
@@ -90,7 +101,7 @@ describe('a machine’s detail line', () => {
 });
 
 describe('a machine’s state in a word or two', () => {
-  it.each<[ConnectionState | undefined, string]>([
+  it.each<[LinkState | undefined, string]>([
     [undefined, 'not connected'],
     [{ kind: 'connected' }, 'connected'],
     [{ kind: 'connecting' }, 'connecting'],
@@ -111,6 +122,6 @@ describe('a machine’s state in a word or two', () => {
   });
 
   it('a newer app’s state is its kind', () => {
-    expect(stateWord({ kind: 'dreaming' } as unknown as ConnectionState)).toBe('dreaming');
+    expect(stateWord({ kind: 'dreaming' } as unknown as LinkState)).toBe('dreaming');
   });
 });

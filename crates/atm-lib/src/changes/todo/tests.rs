@@ -1,13 +1,9 @@
-//! What `atm task state <id> todo` runs, by where the task is: here, claimed or waiting in another worktree, or
-//! archived.
-
 use serde_json::json;
 
 use super::super::test_support::{NOW, held, project, project_in, project_with, tid};
 use crate::project::Project;
 use crate::state::Command;
 
-/// What `atm task state <id> todo` runs on task `id`, failing it with `failing`
 fn todo_command(p: &Project, id: &str, failing: bool) -> atm_common::Result<Command> {
     super::todo_command(p, &tid(id), failing)
 }
@@ -61,7 +57,6 @@ fn a_task_to_do_here_but_claimed_in_another_worktree_is_released_or_failed_there
     let p = project_in(&tasks, "bob", "agent-2", &claimed);
     assert_eq!(todo_command(&p, "T-1", false).unwrap(), Command::Release);
     assert_eq!(todo_command(&p, "T-1", true).unwrap(), Command::Fail);
-    // An expired claim held nothing: it is to do
     let expired = json!({"T-1": held("T-1", "alice", "main", -10)});
     let p = project_in(&tasks, "bob", "agent-2", &expired);
     assert!(todo_command(&p, "T-1", false).is_err());
@@ -89,7 +84,6 @@ fn a_task_to_do_here_but_waiting_in_another_worktree_is_decided_as_it_is_there()
         todo_command(&in_other("in_review"), "T-1", false).unwrap(),
         Command::Drop
     );
-    // Its record from this worktree: to do here is what it is
     let here = project_with(
         &tasks,
         &json!([]),

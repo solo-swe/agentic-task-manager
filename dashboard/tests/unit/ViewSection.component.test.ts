@@ -9,10 +9,6 @@ import {
   type Customization,
 } from '../../src/lib/customization';
 
-// Settings ▸ Header and tabs (settings/ViewSection.svelte, ATM-964; the Customization dialog before, ATM-903): each
-// view's tabs as a list of switches, in their order, those of a feature turned off grayed; the pills; Show all and
-// Reset, asked first (the cards' chips are Look's: SettingsPage.component.test.ts). What atm keeps is faked
-// (lib/api/customization): it keeps what it is sent
 const api = vi.hoisted(() => ({
   saved: [] as unknown[],
   answer: null as null | { ok: false; conflict: boolean; message: string },
@@ -31,14 +27,12 @@ const ViewSection = (await import('../../src/lib/settings/ViewSection.svelte')).
 const settle = async () => {
   for (let i = 0; i < 5; i++) await tick();
 };
-/** A list's rows, each `☑ Name`, `☐ Name`, or `– Name` for one whose feature is off */
 const rows = (container: HTMLElement, list: string) =>
   [...container.querySelectorAll<HTMLElement>(`#${list} > li`)].map((row) => {
     const name = row.querySelector('.customize-name')!.textContent!.trim();
     const box = row.querySelector<HTMLInputElement>('input[type=checkbox]');
     return `${box ? (box.checked ? '☑' : '☐') : '–'} ${name}`;
   });
-/** The defaults, with every feature on */
 const allOn = (): Customization => ({ ...defaultCustomization(), features: everything().features });
 const onfeature = vi.fn();
 const show = () => render(ViewSection, { onfeature });
@@ -66,7 +60,6 @@ describe('ViewSection: Tabs', () => {
       '☐ Progress',
       '☐ Agents',
     ]);
-    // The board of every project's tasks is the Omniboard
     expect(rows(container, 'customize-all')).toEqual([
       '☑ Overview',
       '☐ Omniboard',
@@ -76,7 +69,6 @@ describe('ViewSection: Tabs', () => {
       '☐ Progress',
       '☐ Agents',
     ]);
-    // Over each list, the tab row it makes
     expect(container.querySelector('#customize-project-title + .tab-row-preview')).toHaveTextContent(/^Kanban$/);
   });
 
@@ -97,7 +89,6 @@ describe('ViewSection: Tabs', () => {
     customization.value = withFeature(withFeature(allOn(), 'timeline', false), 'inbox', false);
     const { container } = show();
     expect(rows(container, 'customize-project')).toContain('– Inbox');
-    // The Timeline feature is both views' Timeline tabs
     expect(rows(container, 'customize-project')).toContain('– Timeline');
     expect(rows(container, 'customize-all')).toContain('– Timeline');
     expect(rows(container, 'customize-project')).toContain('☐ Documents');
@@ -136,7 +127,6 @@ describe('ViewSection: Tabs', () => {
     await settle();
     expect(shownTabs(customization.value.all_projects_view)).toEqual(['projects', 'board']);
     expect(api.saved).toHaveLength(2);
-    // The timeline strip is Features' now
     expect(container.querySelector('#customize-timeline-strip')).toBeNull();
   });
 

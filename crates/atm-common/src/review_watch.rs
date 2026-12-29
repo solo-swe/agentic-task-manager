@@ -1,6 +1,3 @@
-//! What an agent's review watch keeps between watches (ATM-624, ATM-642, ATM-708): where it was, and when atm last
-//! reminded the agent that none ran. Kept by atm-db's `WatchStore`; how a watch reads and moves them is atm-lib's.
-
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};

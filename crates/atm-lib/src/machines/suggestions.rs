@@ -1,8 +1,3 @@
-//! What the Add machine dialog suggests under its host field (docs/remote-projects-design.md §3.2, ATM-1037): the
-//! `Host` aliases of the user's `~/.ssh/config`, each a name `ssh` reaches. Only those lines are read: nothing else of
-//! the file (a key's path, a user, a proxy) is kept or shown. A file that is missing or can't be read suggests
-//! nothing, without a word: suggestions are a convenience, not a step.
-
 use serde::Serialize;
 
 /// The most of `~/.ssh/config` read: a larger file's first part only.
@@ -12,14 +7,14 @@ pub const MAX_SSH_CONFIG: u64 = 256 * 1024;
 pub const MAX_SUGGESTIONS: usize = 64;
 
 /// A host the dialog suggests, and where it was found.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct MachineSuggestion {
     pub host: String,
     pub source: SuggestionSource,
 }
 
 /// Where a suggestion was found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum SuggestionSource {
     /// A `Host` alias of `~/.ssh/config`

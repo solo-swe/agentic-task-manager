@@ -3,9 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ReviewSearch from '../../src/lib/reviews/ReviewSearch.svelte';
 import { offerReviewSearch, offeredReviewSearch } from '../../src/lib/reviews/search.svelte';
 
-// The reviews search in the title bar (lib/reviews/ReviewSearch.svelte, ATM-738), and the offer it shows
-// (search.svelte.ts): what is typed goes to the offered search a moment after typing stops
-
 function show(q = '') {
   const search = vi.fn();
   const result = render(ReviewSearch, { offered: { q, search } });

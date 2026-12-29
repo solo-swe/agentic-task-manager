@@ -1,5 +1,3 @@
-//! A line range's bounds, and a line's history asked of a scripted git: what is asked, and what is made of its answer.
-
 use std::sync::Arc;
 
 use atm_fs::git::scripted::ScriptedGit;
@@ -67,8 +65,6 @@ fn step(commit: &str, before: Option<(&str, &str, u32, u32)>) -> LineStep {
     }
 }
 
-/// What `git log -L 2,4:a.md` prints: C2 changed lines 2 to 3 of b.md, renamed from a.md; C1 replaced line 2 and put
-/// one in (a hunk with no count is of one line); C0 added the file. A removed line that reads like a header is a line
 const PRINTED: &str =
     "atm-step c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2 c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1
 
@@ -142,7 +138,6 @@ fn git_is_asked_the_ranges_log_of_the_lines_and_each_commit_with_the_lines_it_ch
         ]
     );
     assert_eq!(history("a.md", lines(1, 1).unwrap()).unwrap(), []);
-    // A commit that only put lines in: nothing was there before it
     assert_eq!(
         history("pure.md", lines(1, 1).unwrap()).unwrap(),
         [step(C1, None)]
@@ -158,7 +153,6 @@ fn git_is_asked_the_ranges_log_of_the_lines_and_each_commit_with_the_lines_it_ch
     assert!(past.to_string().contains("only 4 lines"), "{past}");
 }
 
-/// A project in a folder of its repository: the parent's path as the project has it
 #[test]
 fn a_parents_path_is_as_the_project_shows_it() {
     let printed = format!("{STEP}{C1} {C0}\n--- a/a.md\n+++ b/a.md\n@@ -1 +1 @@\n");
@@ -166,7 +160,6 @@ fn a_parents_path_is_as_the_project_shows_it() {
     assert_eq!(steps, [step(C1, Some((C0, "lib/a.md", 1, 1)))]);
 }
 
-/// `c..c`, which git refuses: no commit, `c` asked alone for its refusals
 #[test]
 fn a_range_whose_ends_are_one_commit_has_no_history_but_its_refusals() {
     let resolves = |commit: &'static str| {
@@ -204,7 +197,6 @@ fn a_range_whose_ends_are_one_commit_has_no_history_but_its_refusals() {
     );
 }
 
-/// No start: the end alone, so git follows the lines back to the commit that added them
 #[test]
 fn a_lines_whole_history_is_asked_of_its_end_alone() {
     let whole = log("3,3:a.md", None, "head");

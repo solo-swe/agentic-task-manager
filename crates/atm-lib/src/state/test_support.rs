@@ -1,7 +1,5 @@
 use super::{BlockCause, BlockedOn, Command, NoteText, SkipResolution, StatusCommand};
 
-/// `command` as a test runs it with nothing given: a decision that isn't approved with a reason, a block on the
-/// user with one, as each needs.
 pub(crate) fn plain(command: Command) -> StatusCommand {
     let why = || NoteText::try_from("why").unwrap();
     match command {

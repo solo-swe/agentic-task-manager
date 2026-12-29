@@ -1,7 +1,3 @@
-//! Who worked on the project (docs/project-stats-proposal.md §3, T-252): the people, with the tasks they created,
-//! started and completed, most active first; and the agents in one summary. Tasks from before atm recorded who started
-//! them count as agent work, as on the Agents tab.
-
 use std::collections::{BTreeMap, HashSet};
 
 use atm_common::{Actor, Kind};
@@ -11,7 +7,7 @@ use super::Item;
 use super::time::time_use;
 
 /// A person, with how many tasks they created, started and completed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct PersonCounts {
     /// Who, as the tasks record them.
     pub name: Actor,
@@ -32,7 +28,7 @@ impl PersonCounts {
 }
 
 /// The agents, together.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
 pub struct AgentCounts {
     /// How many agent sessions created, started or completed a task.
     pub sessions: usize,
@@ -45,7 +41,7 @@ pub struct AgentCounts {
 }
 
 /// Who worked on the project: the people, most active first (by name on a tie), and the agents.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
 pub struct Actors {
     pub people: Vec<PersonCounts>,
     pub agents: AgentCounts,
@@ -60,7 +56,6 @@ pub(super) fn actors(items: &[&Item], now: i64) -> Actors {
             .entry(by.to_string())
             .or_insert_with(|| PersonCounts::of(by))
     }
-    // By name, so they list in its order on a tie
     let mut people: BTreeMap<String, PersonCounts> = BTreeMap::new();
     let mut sessions: HashSet<&Actor> = HashSet::new();
     let (mut by_agents, mut completed) = (0usize, 0usize);
@@ -87,7 +82,6 @@ pub(super) fn actors(items: &[&Item], now: i64) -> Actors {
             by_agents += 1;
             agent_work.push(item);
         }
-        // Before v4 nobody recorded who completed a task: a finished task an agent started counts as the agent's
         match completed_by {
             Some(by) if !by.is_agent() => person(&mut people, by).completed += 1,
             Some(by) => {
@@ -101,7 +95,6 @@ pub(super) fn actors(items: &[&Item], now: i64) -> Actors {
             sessions.insert(by);
         }
     }
-    // In name order already: a stable sort keeps it on a tie
     let mut listed: Vec<PersonCounts> = people.into_values().collect();
     listed.sort_by(|a, b| {
         let total = |p: &PersonCounts| p.created + p.started + p.completed;

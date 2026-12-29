@@ -6,7 +6,6 @@ fn at(text: &str) -> Instant {
     text.parse().unwrap()
 }
 
-/// A time is read and written as atm writes it, so a file read and written again is unchanged
 #[test]
 fn a_time_is_read_and_written_as_atm_writes_it() {
     let time = at("2026-05-01T08:30:00Z");
@@ -22,7 +21,6 @@ fn a_time_is_read_and_written_as_atm_writes_it() {
     assert_eq!(read, time);
 }
 
-/// Any other text is no time: refused with what it was, by parsing and by serde alike
 #[test]
 fn a_text_that_isnt_a_time_is_refused() {
     for bad in [
@@ -44,7 +42,6 @@ fn a_text_that_isnt_a_time_is_refused() {
     );
 }
 
-/// Times are ordered and moved by durations, in whole seconds; how long one is after another is none before it
 #[test]
 fn times_are_ordered_and_moved_by_durations() {
     let (early, late) = (at("2026-05-01T08:00:00Z"), at("2026-05-01T08:01:30Z"));
@@ -66,7 +63,6 @@ fn times_are_ordered_and_moved_by_durations() {
     );
 }
 
-/// Calendar fields in UTC and in the local zone; due dates counted from the local day, ending at its last second
 #[test]
 fn calendar_fields_and_due_dates() {
     let time = at("2026-05-12T22:38:00Z");
@@ -84,7 +80,6 @@ fn calendar_fields_and_due_dates() {
     assert_eq!(time.days_until(&Date::parse("2026-13-01").unwrap()), None);
 }
 
-/// A time written by hand in RFC 3339 is read to the second, an offset taken off, a missing one as UTC
 #[test]
 fn a_time_written_by_hand_is_read_as_rfc_3339() {
     for (text, read) in [
@@ -107,7 +102,6 @@ fn a_time_written_by_hand_is_read_as_rfc_3339() {
     }
 }
 
-/// A reading of the system's clock is the time it says, to the second, before 1970 too
 #[test]
 fn a_system_time_is_the_time_it_says_to_the_second() {
     let reading = std::time::UNIX_EPOCH + Duration::from_millis(1_777_624_200_900);
@@ -117,8 +111,6 @@ fn a_system_time_is_the_time_it_says_to_the_second() {
     assert_eq!(Instant::from(before).to_string(), "1969-12-31T23:59:00Z");
 }
 
-/// Milliseconds (the dashboard's) and nanoseconds (a file stamp's) since 1970 are read to the second, a fraction of
-/// one dropped towards the earlier second; a time is given back in milliseconds whole
 #[test]
 fn milliseconds_and_nanoseconds_since_1970_are_read_to_the_second() {
     let half_past = at("2026-05-01T08:30:00Z");

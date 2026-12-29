@@ -1,17 +1,14 @@
 <script lang="ts">
-  // What the landing page says of a project the address names that the workspace doesn't list (lib/routes.ts's
-  // `unknown` route): one here, or one on another machine (`<id>@<machine>`, ATM-1040, docs/remote-projects-design.md
-  // §5.3), whose machine the app may not list at all; lib/unknown-project.ts decides which
   import { dashboard } from '../state.svelte';
   import { inApp } from '../api/http';
-  import { listMachines, type Machine } from '../api/machines';
+  import type { Machine } from '$generated/api';
+  import { listMachines } from '../api/machines';
   import { openAddMachine } from '../machines/target.svelte';
   import { REMOTE_PROJECT } from '../address';
   import { unknownProject } from '../unknown-project';
 
   let { id }: { id: string } = $props();
 
-  // Whether the app lists the machine, asked once one is named
   let machines = $state<Machine[] | null>(null);
   $effect(() => {
     if (inApp && REMOTE_PROJECT.test(id)) void listMachines().then((m) => (machines = m));
@@ -47,7 +44,7 @@
   <section class="landing-note" id="unknown-project" role="alert">
     <h2>No project “{unknown.id}”</h2>
     <p>
-      The atm server doesn't list it, or its folder or tasks.json is gone. <a href="/projects">See all projects</a>.
+      The atm server doesn't list it, or its folder or task data is gone. <a href="/projects">See all projects</a>.
     </p>
   </section>
 {/if}

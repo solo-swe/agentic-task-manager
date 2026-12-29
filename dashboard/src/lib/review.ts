@@ -1,5 +1,3 @@
-// Review modes and states (docs/sprints-and-releases-design.md SR-2.6, SR-6.1): how a task is reviewed, as atm
-// decides it, and the words the cards and the detail panel use.
 import type { Task } from './types';
 
 export const REVIEW_MODES = ['blocker', 'async', 'batch', 'none'] as const;
@@ -24,5 +22,5 @@ export const REVIEW_STATE_LABELS: Record<string, string> = {
   waiting: 'Waiting for review',
   changes_requested: 'Changes requested',
   approved: 'Approved',
-  rejected: 'Rejected', // T-438: back to to do, or skipped, is the next step
+  rejected: 'Rejected',
 };

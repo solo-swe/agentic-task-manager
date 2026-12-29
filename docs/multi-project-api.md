@@ -11,8 +11,9 @@ parallel. The e2e `tasksServer` fixture and the dev server (`dashboard/build/dev
 - The server binds to `127.0.0.1` only.
 - **Host check.** A request whose `Host` header isn't `localhost:<port>` or `127.0.0.1:<port>` (the server's own port)
   gets `403` with `{"error": "unexpected Host header"}`, whatever the path. This blocks DNS rebinding.
-- `GET` and `HEAD`; `POST`, `PATCH` and `PUT` only on a project's reviews, from atm's own page (§2.9). Anything else
-  gets `405` (`OPTIONS` too: no CORS preflight is answered).
+- `GET` and `HEAD`; `POST`, `PATCH`, `PUT` and `DELETE` only on a project's reviews and tasks (§2.9, §2.10), the
+  workspaces (§2.8) and the customization (§2.11), from atm's own page. Anything else gets `405` (`OPTIONS` too: no
+  CORS preflight is answered).
 - Every response has `Cache-Control: no-store`, except a project's logo (§2.3). No CORS headers are sent.
 - Error responses are JSON, `{"error": "<what went wrong>"}`, with `Content-Type: application/json`.
 - **Conditional requests.** Responses marked *ETag* below carry a strong `ETag`. A request with a matching
@@ -33,16 +34,23 @@ parallel. The e2e `tasksServer` fixture and the dev server (`dashboard/build/dev
 | `GET /p/<id>/worktrees.json` | that project's git worktrees and their changed tasks (§2.2) | yes |
 | `GET /p/<id>/logo` | that project's logo image (§2.3) | yes |
 | `GET /api/v1/projects/<id>/tasks` | that project's tasks, each with what atm derives for it (§2.5) | yes |
+| `GET /api/v1/projects/<id>/kanban` (and v2's) | the Kanban tab in one answer: its heading and its columns' first pages (§2.5k, ATM-1352) | no |
+| `GET /api/v1/projects/<id>/list?by=&group=` (and v2's) | the List tab in one answer: its heading and its groups' first pages as rows (§2.5l, ATM-1352) | no |
+| `GET /api/v1/projects/<id>/graph-page` and `…/progress-page` (and v2's) | the Graph and Progress tabs in one answer each: the heading with the graph, or with the release notes and the history (§2.5m, ATM-1352) | no |
+| the four routes above with `?since=<cursor>` | a tab's refresh: only what changed since its page, or the whole page when the store can't say (§2.5n, ATM-1354) | no |
 | `GET /api/v1/projects/<id>/documents?path=<p>` | a file of that project, for the document viewer (§2.6); `&at=<rev>` as a commit or tree has it | yes (with `at`, only at a full object ID, kept by the browser) |
 | `GET /api/v1/projects/<id>/documents` (no `path`; `?q=`) | the project's documents, for the Documents page (§2.6, ATM-765) | yes |
 | `GET /api/v1/projects/<id>/files?path=<p>` | an image file of that project, its bytes (§2.6) | yes |
 | `GET /api/v1/projects/<id>/reviews?q=&status=&…` | that project's code reviews (§2.9) | no |
 | `GET /api/v1/projects/<id>/reviews/<CR>?round=&against=` | a review's page for one view of it (§2.9) | no |
+| `GET /api/v1/projects/<id>/reviews/<CR>/files?round=&against=&path=…` (and v2's) | the view's files asked, with their patches: the review page's diffs it nears (§2.9, ATM-1403) | no |
+| `GET /api/v1/projects/<id>/reviews/<CR>/changes?since=<version>` (and v2's) | `{review, version}` as soon as the review is at a version other than `since` (at once without one), or 204, no body, after 25 s with no change: the review page's long poll, after which it reads the review again (§2.9, ATM-1358) | no |
 | `GET /__atm/whoami` | who this server is (§4) | no |
 | `GET /_app/version.json` | `{"version": …}`, the page's own version: SvelteKit's check for a new deployment, which it makes when the tab regains focus (atm's reload offer comes from whoami) | no |
 | `GET /api/v2/workspaces` | the workspaces (§2.8) | no |
 | `GET /api/v2/workspaces/<w>/projects` | that workspace's projects with their summaries (§3); opens it | yes |
 | `GET /api/v2/workspaces/<w>/search?q=<text>` | the tasks matching a search, in its projects (§2.4) | no |
+| `GET /api/v2/workspaces/<w>/changes[?project=<p>]` | 204, no body, as soon as the workspace's list or project `<p>` changes, or after 25 s with no change: the page's long poll, after which it reads again (ATM-1213) | no |
 | `GET /api/v2/workspaces/<w>/projects/<id>/tasks` | as `api/v1/projects/<id>/tasks`, in that workspace | yes |
 | `GET /api/v2/workspaces/<w>/projects/<id>/documents?path=`, `files?path=` | as the v1 file routes (§2.6) | yes |
 | `GET /api/v2/workspaces/<w>/projects/<id>/documents` (no `path`; `?q=`) | as v1's documents listing (§2.6) | yes |
@@ -50,6 +58,8 @@ parallel. The e2e `tasksServer` fixture and the dev server (`dashboard/build/dev
 | `GET /api/v2/workspaces/<w>/projects/<id>/reviews`, `reviews/<CR>` | as the v1 review routes (§2.9) | no |
 | `GET /api/v2/workspaces/<w>/projects/<id>/annotations?path=<p>` | what is behind a file's lines: their tasks, review rounds and comments (§2.6a, ATM-1133); `&at=<commit>`, `&lines=<first>-<last>` | no |
 | `POST`, `PATCH`, `PUT` `/api/v2/workspaces/<w>/projects/<id>/reviews/…` | a change to that project's code reviews, from atm's own page (§2.9) | no |
+| `POST`, `PATCH`, `PUT` `/api/v2/workspaces/<w>/projects/<id>/tasks…` | a change to that project's tasks, the inbox's items among them, from atm's own page (§2.10) | no |
+| `GET /api/v2/workspaces/<w>/projects/<id>/inbox/asked` (and `api/v1/projects/<id>/inbox/asked`) | *Asked of you* (§2.10) | yes |
 | `GET /api/v1/customization` | the user's customization: which tabs their pages show (§2.11) | yes, its revision |
 | `PUT /api/v1/customization` | the user's customization replaced, from atm's own page, if still at `If-Match` (§2.11) | yes, its new revision |
 | anything else | `404` | |
@@ -119,7 +129,12 @@ Before the first claim there is no store yet, and the answer is an empty list.
   got further than every other, by the merge driver's ranking (atm-common's `Progress`: to do; then active, blocked or in review;
   then done or skipped), the first listed on a tie, the main worktree's first; a task only linked worktrees have, from
   the first of them. The dashboard shows all of them on one board as `shown` says, with that worktree's branch on its
-  card, and ranks nothing itself.
+  card, and ranks nothing itself: from the tasks route's answer below, merged by atm (ATM-1218: the page no longer
+  reads this file).
+- The v1 tasks route and the tally (§2.5) serve the project's tasks merged so already (ATM-1242, API 4.1): each
+  shown copy in place of the main worktree's, those only linked worktrees have after the rest, each with the branch
+  it is from (its path when detached or unknown) in `derived.from_worktree`; filtered, grouped, ordered, counted and
+  paged as the main worktree's tasks are. The archive and the inbox's items are not merged.
 
 ### 2.3 `logo`: the project's logo
 
@@ -160,7 +175,18 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   `wont_do` for a skipped one), `required_by`, `related_by` and `duplicated_by` (the working tasks pointing at it, for
   an archived task too; `related_by` leaves out those in its own `related`), and `in_closed_sprint` (an unfinished
   task left in a closed sprint, which the loop never takes). Every task the dashboard has comes with them, archived
-  ones and a worktree's copies too, so it works none of them out.
+  ones and a worktree's copies too, so it works none of them out. `linked` (ATM-1239): each task of the project it
+  links (its dependencies, the tasks depending on it, those related to it either way, the one it duplicates, those
+  duplicating it), once, in that order, as `TaskLink`: its `id`, `key`, `name`, `status`, `kind` and whether it is
+  `archived`; one that is in neither the working tasks nor the archive is left out, another project's is in
+  `derived.foreign`. So a card or the details show a task's links with no other task loaded.
+- **Where its work is** (ATM-1165, ADR-017 §2): `commit_location`, its recorded commit placed by git's refs as they are
+  now: `branch` (a local branch holding it), `base` and `in_base` (merged into the base branch, locally or as `origin`
+  has it), `release` (the first tag holding it). Derived, never stored; read for all the listed tasks at once (three
+  `git name-rev` runs, whatever their number). Absent without a commit, or for one this clone doesn't have.
+- **Where it is shown from** (ATM-1242, API 4.1): `from_worktree`, the branch (or path) of the linked worktree whose
+  copy of it got furthest, as §2.2's `shown` says, on the tasks route's and the tally's merged tasks; absent for a task
+  shown from the main worktree. The card's and the details' branch chip shows it.
 
 - **Its code reviews' statuses** (ATM-621): a task with code reviews (`code_reviews`) has `derived.review_statuses`,
   by review ID: each review's status (`draft`, `waiting`, `live`, `changes_requested`, `approved`, `closed`), or
@@ -193,23 +219,24 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   - `labels` (`meta.labels`, each with its text);
   - `components` `{ id, label, paths, review? }`;
   - `workflow` (with its defaults filled in, or null);
-  - `review` (the project's review mode);
-  - `phases` (a project from before sprints: the named ones).
+  - `review` (the project's review mode).
 
   The dashboard reads it, and each task's `derived.kind`, instead of parsing `meta`. A list a tolerant read can't use
   is its default here (below).
 
-- **The sprints and releases** (ATM-720; atm-lib's `sprints::sprint_views` and `releases::release_views`):
-  - The response's `sprints` is `{ sprints, backlog, from_phases }`: every sprint in the project's order, closed ones
+- **The sprints and releases** (ATM-720; atm-lib's `sprints::sprint_views` and `releases::release_views`), served on
+  routes of their own since API 5.0 (ATM-1256, §2.5j; it took them out of this response, so the major moved), so a
+  page of tasks reads none of the others for them; an atm before 5.0 serves them in this response:
+  - `sprints` is `{ sprints, backlog }`: every sprint in the project's order, closed ones
     too, with its stored fields and its figures over the working tasks and the archive:
     - `done`, `total` and `percent`: the summary's one rule, done of the tasks but the skipped, 100 with none;
     - `added`, `carried` and `review_pending`;
     - `days_left` and `due_end`: the days to its due date by the project's day (today, local, by atm's clock) and when
       it has passed, while it is open.
 
-    `backlog` is the unfinished tasks in no sprint, as `atm sprint list` counts them. An unmigrated project's phases
-    are served as the sprints `atm db migrate` would make (the migration's rule, on a copy), with `from_phases`.
-  - The response's `releases` lists every release, archived ones too, with its `sprints`, its tasks by stage (`total`,
+    `backlog` is the unfinished tasks in no sprint, as `atm sprint list` counts them. A task's phase from before
+    sprints puts it in no sprint, until `atm db migrate` makes the phases sprints (API 6.0, ATM-1340).
+  - `releases` lists every release, archived ones too, with its `sprints`, its tasks by stage (`total`,
     `done`, `in_pr`, `merged`) and its `notes` (`{ groups, open }`, as `atm release notes` drafts them, with task keys).
   - Each task's `derived.sprint` is the sprint it is in, and `derived.carried` how many sprints it was carried through
     before it.
@@ -246,11 +273,58 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
   here, no longer from `tasks-archive.json` (a project without one: `404`, an empty archive). Without it, the response
   carries `archive_hint` when atm suggests archiving (its `bytes`, `finished`, `archivable`, `auto` and `text`, as
   `atm project status --json` has it): the dashboard's footer notice.
-- **Filters**, as `atm task list` takes them: `status`, `label` and `sprint` repeatable (`?status=todo&status=blocked`);
-  `type`, `priority`, `agent`, `release`, `component`; the flags `backlog`, `ready`, `blocked`, `in_pr`, `with_user`
-  and `archived` (`true` or `1`). Other parameters are ignored. A filter naming no such sprint or release gets `400`.
-- The ETag changes with the project's `tasks.json`, its archive, the query, and the task data of the other projects
-  its tasks name in `dependencies`, `related` or `duplicate_of`, the archive's too (T-554,
+- **Filters**, as the page's filters and `atm task list` take them (ATM-1234): the groups `sprint`, `release`,
+  `component`, `type`, `status`, `priority`, `stage` (`done`, `in_pr`, `merged`), `label` and `agent`, each repeatable
+  (`?status=todo&status=blocked`) and keeping a task with any of its values, every group together (a task's release
+  and priority its effective ones; an empty value none; a task's sprint as `derived.sprint` says it, a project not
+  migrated to sprints filtered by the sprints its phases make, `Phase 1`…: ATM-1240); `backlog` adds the tasks in no
+  sprint (or one the project doesn't have) to the `sprint` group; the flags `backlog`, `ready`, `blocked`, `in_pr`,
+  `with_user`, `question_for_you` (ATM-1240: to do, an open issue in its conversation, left by no other project: the
+  inbox's Waiting on you) and `archived` (`true` or `1`); `only` (repeatable, ATM-1235), the tasks these name, each by its ID or any reference people use
+  (ATM-1239: a key, an earlier key, an alias), one naming no task keeping none (the List asks for the task whose key
+  the search box holds whole, as the search can't find a key); `search`, a search as `atm task list --search` takes it (ATM-1166, ATM-1214: words of
+  the names, descriptions, labels and notes' texts (ATM-1229: a list one text, a phrase within one entry), `word*`, quotes, `OR`, `NOT`), answered from sidedb's full-text index on a project on
+  sidedb and by the same syntax in memory on files; the dashboard's search box asks it. Other parameters are ignored.
+  A filter naming no such sprint or release, or a text that isn't a search, gets `400` with what is wrong.
+- **A page** (ATM-1220): `sort` (`key`, by number, before task keys by ID read as a prefix and a number; `phase`
+  (ATM-1240: the board's other columns), by the phase a task named before sprints, one without last, then by key;
+  `recently_updated` or `recently_created`, newest first, a task
+  without the time last; ATM-1237's for the List and the board: `priority`, the most urgent effective priority first,
+  then by number; `ready_first`, the ready tasks first, then by priority and number; `recently_started` and
+  `recently_completed`, newest first), `offset` (how many to skip) and `limit` (0 to 1,000; 0, API 4.2, ATM-1218: no
+  task, what comes with them and their count alone, which a project's page loads, its views asking for their own
+  pages; an atm on an older API, refusing it, is asked the whole answer) cut what the filters keep,
+  and the answer's `total` counts it before the cut: a filter's "12 tasks match"; its `kinds` (ATM-1237) counts those
+  tasks by the kind of their status (`todo`, `active`, `review`, `blocked`, `done`, `skipped`): a list group's "3 of 8
+  done". In the `label` and `component` groups `:none` keeps the tasks with none (the List's No label and No component
+  groups). Without them, every match in the store's
+  order, as before. Cut in atm-lib after the filters, on both stores, so only the page's tasks are worked out; a
+  project on sidedb still reads its tasks whole when it opens (paging from the database is a follow-up). An order atm
+  doesn't know, an offset that isn't a count or a limit out of range gets `400`. Each page is its own `ETag`.
+  The List asks this way (ATM-1235, `lib/tasks/list-source.svelte.ts`): the tally with its filters says its groups
+  and their counts (§2.5d's facets), and each group asks for its own pages of 50 (its value in place of the filter's:
+  a sprint or `backlog`, a label or component or `:none`), more as its end scrolls into view; with Include archived,
+  the archive's pages after the working ones. The board too (ATM-1236): each column asks for its statuses (in place of
+  the status filter's; none when that filter leaves it empty) in its order (`ready_first`, `recently_started`,
+  `recently_completed`, else `phase`), its count the answer's `total`, its tasks as cards (`fields=card`, ATM-1360:
+  each view without its description, files, requirements, use cases, sprint history, linked tasks and work, its notes
+  only the latest review note, which its details ask for whole; any other `fields` gets `400`); grouped by sprint, each lane's columns with the
+  lane's sprint, asked once the lane is on screen. The Inbox page's board and list ask the same way with
+  `collection=inbox`, and its Waiting on you with `question_for_you` (ATM-1240). A remote project's are asked of its
+  machine through the app's `remote_request`, the same queries on its v2 route (ATM-1241), once atm there said a
+  change API that fits the page's; before it says, nothing is asked, and of an older or newer one the board and the
+  list say that the machine's atm (or the app) needs an update (ATM-1243).
+- **The collection** (ATM-1172): `?collection=inbox` gives the inbox's items as task views (the Inbox page's board
+  and list), `tasks` (the default) the project's tasks; any other name gets `400`. The answer says its `collection`
+  and the `features` its policy turns on (`claims`, `sprints`, `reviews`, `types_and_priorities`; none for the
+  inbox), which the dashboard's cards and details follow, and an item's view the tasks made from it
+  (`derived.made_into`). Its ETag follows the inbox too.
+- **The archive** (ATM-1216): the answer's `archive` says whether the project's store keeps one, `kept` or
+  `not_needed` (a project on sidedb: finished tasks stay, ATM-1083). The dashboard shows the archive's count, toggle
+  and history only where one is kept, whatever a project moved to sidedb still has in `meta.archived`.
+- The ETag changes with the project's `tasks.json`, its archive, the query, its working copies' task data and, with
+  a linked one, the claims (ATM-1238: a task is shown from the linked copy where it got furthest, unless the claims
+  say it was decided elsewhere, ATM-1242), and the task data of the other projects its tasks name in `dependencies`, `related` or `duplicate_of`, the archive's too (T-554,
   [the freshness design](cross-project-freshness-design.md) §5.3 D): a poll sees another project's change that shows
   here, and still gets a `304` for a change in a project it doesn't name. Which projects it names is worked out once
   per stamp of its own data. A `tasks.json` over the size limit gets `413`, as the raw file does; an unknown project
@@ -261,7 +335,7 @@ task's), `priority` (or the default), `effective_review`, `effective_release`, `
 atm-lib's `stats::project_stats` (ATM-722, docs/dashboard-derived-state.md group F): what the Progress tab, the Progress
 widget and the Project tab show, by atm's rules, so the dashboard draws them and works none of them out. The query:
 `tasks` a slice (IDs or keys, comma-separated or repeated; none, the whole project) and `from`, `to` a period (ms since
-1970; a `to` before `from` is `400`). The answer (`Stats` in `api.schema.json`), times in ms:
+1970; a `to` before `from` is `400`). The answer (atm-lib's `ProjectStats`, in the generated `api.ts`), times in ms:
 
 - of the slice: `progress` (`overall`, `archived`, `by_status`, `by_type`, `by_sprint`, archived tasks counted as what
   they are), `forecast` (`pace`, `sprints` in the loop's order with their counts and estimates, the whole project's
@@ -287,6 +361,233 @@ one, is `400`.
 Read only, with an `ETag` (`304` while unchanged). *Now* is to the minute, so a sprint or review still going moves the
 answer once a minute, not on every poll. The app's commands are `project_timeline` and `timeline`; the CLI's
 `atm project timeline [--from --to --bucket] [--json]`, a plain list, oldest first.
+
+### 2.5c `…/sync`: how the project's syncing has gone (ATM-1215)
+
+atm-lib's `sync_line::sync_answer`, for the page's sync line: `GET api/v2/workspaces/<w>/projects/<p>/sync` (and
+`api/v1/projects/<p>/sync`), no query. The answer is `{sync}` (atm-lib's `SyncAnswer`): `null` for a store that doesn't
+sync (files, shared through git), else atm-common's `SyncStatus`, from sidedb's record of its replica's syncing:
+
+- `state`: `synced`, `never_synced`, or, when the last failure is later than the last success (or there is a failure
+  and no success), the kind sidedb gives it (ATM-1381): `offline` (the remote couldn't be reached), `refused` (it
+  answered and won't hold the data, ATM-1372) or `failing` (any other failure);
+- `last_success` and `last_failure` (`{at, message}`, the message as sidedb gives it), times in ISO 8601, to the second;
+- `writes`: `waiting` while changes made here haven't gone out, else `empty` (sidedb says whether, not how many).
+
+Never cached (no `ETag`): it moves with every sync, which changes no task, so the page reads it on each load, which the
+long poll brings at least every 25 s. The app's command is `project_sync`; the app's page reads it when a change comes.
+A sync that fails, and the next that works, are told as a change is (ATM-1228, sidedb 0.5's feed, SDB-IN-12): the long
+poll answers and the app's subscription fires, once for a failure however long it lasts and once when it ends, so the
+line moves at once.
+
+### 2.5d `…/tally`: the tasks counted, and the values each filter offers (ATM-1221)
+
+atm-lib's `tally::task_tallies`, for the page's header, scope bar and filters, which no longer count the loaded tasks:
+`GET api/v2/workspaces/<w>/projects/<p>/tally` (and `api/v1/projects/<p>/tally`); `?collection=inbox` tallies the
+inbox's items, as the tasks route's `collection` (any other name: `400`). The answer (`TaskTallies`) is `{working,
+archived}`, the working tasks' tally and the archive's (empty where no archive is kept), each a `TaskTally`:
+
+- `tasks`: how many;
+- `sprints`: each sprint holding some (`sprint` its ID, by name; `null` the backlog, last) with its `tasks`, its
+  `open_in_closed` (open tasks left in a sprint that closed: the scope bar's leftovers) and its `kinds` (`todo`,
+  `active`, `review`, `blocked`, `done`, `skipped`; a status without a kind counts as `todo`);
+- `values`: the values each filter can choose (`release`, `component`, `type`, `status`, `priority`, `label`, `agent`,
+  `stage`), each once, sorted by name, as each task's view says them (its effective release and priority, who worked on
+  it, its stage), each a `{value, tasks}`: the value and how many tasks have it (ATM-1230: the project tab's counts).
+  The page orders and labels them by the vocabulary, and checks a link's or a saved view's filters against them;
+- `resolutions`: the finished tasks counted by resolution (`{value, tasks}`, in the order first met: ATM-1230, the
+  progress widget's "ended without being done");
+- `first_created`: when its first task was created (ATM-1225: where the timeline's All starts), left out without one;
+- `problems`: how many problems a tolerant read found in its tasks (T-377: the status bar's count, with the file's own);
+- `facets` (ATM-1234): the tasks route's filters, given in the same query (§2.5; `archived` and the page left out, as
+  each list is tallied whole), counted group by group: for `sprint`, `release`, `component`, `type`, `status`,
+  `priority`, `stage`, `label` and `agent`, `{tasks, values, none}`, how many tasks the other groups (and the search
+  and the flags) keep, each of the group's values among them (`{value, tasks}`, sorted), and how many of them have no
+  value in it (ATM-1237: No label, No component; the sprint's, the backlog); and `matching`, how many tasks every group
+  keeps (the filters' "N of M tasks"). Without filters each facet counts the whole list. A filter naming no such sprint or release: `400`.
+
+Worked out in atm-lib from the views, on both stores (from the database on sidedb: ATM-1223). Never cached, as the
+stats aren't; the page asks with each load of the tasks, and waits for it, so a view is checked against it. Task data
+over the size limit: `413`. The app's command is `project_tally`, with the `filters` `project_tasks` takes (their
+`collection` the list tallied). What needs the user comes
+from the project's summary (`needs_you_tasks`, §3.2), not from here.
+
+### 2.5e `…/tasks/<key>`: one task, for the details (ATM-1222)
+
+atm-lib's `task_detail::task_detail`, for the details panel and a task's page, which no longer look their task up among
+the loaded tasks: `GET api/v2/workspaces/<w>/projects/<p>/tasks/<key>` (and `api/v1/projects/<p>/tasks/<key>`), the key
+any reference people use (a key, an earlier key, an alias, the UUID; an ID before task keys). `?collection=inbox` reads
+an inbox item, as the tasks route's `collection` (any other name: `400`). The answer is the task's view as the tasks
+route serves it (`{task, derived}`, API 4.0: `{task, linked}` before), from the working tasks or else the archive
+(`derived.archived`). The tasks it links are its view's `derived.linked` (ATM-1239), as every view carries them.
+
+A key that names no task of the collection: `404`. Task data over the size limit: `413`. Never cached: the page asks
+again with each change atm tells of. The app's command is `project_task` (`key`, `collection` optional).
+
+**`…/tasks/<key>/changes`** (API 4.3, ATM-1246): a working task's history and undo for its details, atm-lib's
+`undo::task_changes`: `{history, undo, redo}`, `history` its latest revisions newest first (`{revisions, more,
+trimmed}`, each `{name, author, at, changed}`; `null` where the store keeps none: only the sidedb store does), `undo` and
+`redo` the change an undo or a redo would take back or make again now (`{kind: "edit"}` or `{kind: "status", command}`;
+`null` for none). `?limit=` 1 to 100 (10 by default; any other: `400`), `?collection=` as above. A key of no working task:
+`404`. Never cached. The app's command is `task_changes` (`key`, `collection` and `limit` optional).
+
+### 2.5f `…/graph`: the tasks as the dependency graph draws them (ATM-1224)
+
+atm-lib's `task_graph::task_graph`, for the Graph tab, which no longer draws the tasks loaded into the page:
+`GET api/v2/workspaces/<w>/projects/<p>/graph` (and `api/v1/projects/<p>/graph`), no query. The answer (`TaskGraph`) is
+`{working, archived}`, the working tasks' nodes and the archive's (none where no archive is kept), each a `GraphNode`:
+what the graph and the page's filters and search read of the task's view, and nothing of its text (no description,
+notes, conversation or history):
+
+- `id`, `key`, `name`, `type`, `status` and its `kind`;
+- `priority` (its effective one), `sprint`, `release` (its own, else its sprint's), `stage`, `labels`, `components`
+  and `agent` (who worked on it), which the filters read;
+- `dependencies`: the IDs of the tasks of this project it depends on, the graph's edges (another project's aren't
+  drawn).
+
+The page runs its search and filters on the nodes as on tasks, and shows the archive's with "Include archived". Never
+cached, as the tally isn't; the page asks again with each change while the graph is shown. Task data over the size
+limit: `413`. The app's command is `project_graph`.
+
+### 2.5g `…/work`: the agents' work as the Agents tab draws it (ATM-1231)
+
+atm-lib's `agent_work::agent_work`, for a project's Agents tab, which no longer draws the tasks loaded into the page:
+`GET api/v2/workspaces/<w>/projects/<p>/work` (and `api/v1/projects/<p>/work`), no query. The answer (`AgentWork`) is
+`{working, archived}`, each task that holds work (ATM-721: every attempt and round, a task never started holds none),
+the working tasks' and the archive's (none where no archive is kept), each a `WorkNode`: its graph node (§2.5f), with
+
+- `work`: its work as the task views serve it (`{minutes, live, spans}`, each span `{from, to, by?}`);
+- `completed_by`: who finished it, left out when no one did (a reviewer's approval marks its bar).
+
+The page runs its search and filters on them as on tasks, grays out the bars of those they leave out, shows the
+archive's with "Include archived", and takes who works on a task now from the live claims. Never cached, as the graph
+isn't; the page asks again with each change while the tab is shown. Task data over the size limit: `413`. The app's
+command is `project_work`. The overview's Agents tab, of every project, reads its projects as before.
+
+### 2.5i `…/history`: the tasks as the progress tab and the activity chart read them (ATM-1232)
+
+atm-lib's `task_history::task_history`, for the Progress tab and a project's Activity pill and deep dive, which no
+longer read the tasks loaded into the page or its archive: `GET api/v2/workspaces/<w>/projects/<p>/history` (and
+`api/v1/projects/<p>/history`), no query. The answer (`TaskHistory`) is `{working, archived}`, each a `HistoryNode`: its
+graph node (§2.5f), with `created_at`, `updated_at`, `started_at`, `review_requested_at`, `blocked_at`,
+`completed_at`, `skipped_at`, `waiting_on`, `with_user`, `completed_by`, `resolution`, `agent_work` (whether agent work
+is left on it, where the burndown's forecast ends), its `work` and its review
+`reviews` and `blocks` (each `{from, to, by?}`), what it has of them; nothing of its text. The page runs its charts,
+search and filters on them as on tasks (the archive's count: progress is history). Never cached; asked again with each
+change while shown. Task data over the size limit: `413`. The app's command is `project_history`.
+
+### 2.5j `…/sprints` and `…/releases`: the sprints and releases with their figures (ATM-1256)
+
+The sprints and releases §2.5 describes, which the tasks route served with every page until API 5.0:
+`GET api/v2/workspaces/<w>/projects/<p>/sprints` (and `api/v1/projects/<p>/sprints`), no query, answers
+`{generated_at, sprints, backlog}` (`SprintViews`); `…/releases` answers `{generated_at, releases}`
+(`ReleaseViews`), each release with its figures and notes. Each has an `ETag` of its own from the working tasks and the
+archive: `304` until the task data changes. The page asks for both with the project's load when its task data
+changed, so once per data version; from an atm before 5.0, it reads them from the tasks route's answer. `atm task list
+--json --all` still prints them beside the tasks. Task data over the size limit: `413`. The app's commands are
+`project_sprints` and `project_releases`.
+
+### 2.5k `…/kanban`: the Kanban tab in one answer (ATM-1352)
+
+Everything the Kanban tab shows before anyone scrolls or opens something, made by atm-lib's
+`kanban_page::kanban_page` from the reads above, at once: `GET api/v2/workspaces/<w>/projects/<p>/kanban`
+(and `api/v1/projects/<p>/kanban`), its query the tasks route's filters as the page's address has them, the Sprint
+filter's `:active` (the active sprint, whichever it is; no sprint filter while none is) and `:backlog` (the backlog)
+among the sprints. The answer (`KanbanPage`) is `{generated_at, cursor, heading, columns}`:
+
+- `cursor`, where the store's data stood before the page was read (ATM-1354): a refresh asks with it for what changed
+  since (§2.5n);
+- `heading` (`ProjectHeading`), what the header, the scope bar and the filters show around any tab: `facts` (the
+  tasks route's answer with `limit=0`), `sprints` and `releases` (§2.5j, the releases without their `notes`), `claims`,
+  `sync` (§2.5c), `tally` (§2.5d, without filters), `facets` (the same with the query's filters) and `stats` (§2.5a,
+  the whole project, now, without its `histogram`). The tabs that show the notes (Progress) and the histogram
+  (Project) ask their routes when opened;
+- `columns`, one per status of the vocabulary the status filter keeps, in its order, then one for the statuses in use
+  the vocabulary doesn't name (when any): each `{statuses, tasks, total, kinds}`, the first 50 of the tasks the filters
+  keep in that status, in the board's order (to do ready first, in progress the last started, done the last completed,
+  the others by number), as the tasks route answers that query. The next pages come from the tasks route.
+
+A sprint or release the project doesn't have, or a filter that can't be read: `400`. Never cached, as the stats
+aren't. Task data over the size limit: `413`.
+
+### 2.5l `…/list`: the List tab in one answer (ATM-1352)
+
+The List's groups' first pages, made by atm-lib's `list_page::list_page`: `GET
+api/v2/workspaces/<w>/projects/<p>/list` (and `api/v1/projects/<p>/list`; in the app, the `project_list` command), its
+query the tasks route's filters and sort as the List asks them (the Sprint filter's `:active` and `:backlog` taken as
+the kanban route takes them), with `by`, what the List groups by (`sprint`, the default, `label`, `component` or
+`none`), and `group`, repeated, the keys of the groups wanted (every group when none is named). The answer (`ListPage`)
+is `{generated_at, cursor, heading, groups}`:
+
+- `cursor` and `heading`, the kanban route's (§2.5k);
+- `groups`, one per value of the grouping among the tasks the filters keep (by sprint each sprint in use, then
+  `:backlog`; by label or component each in use, then `:none` for the tasks with none; ungrouped one, `all`), those
+  the grouping's own filter names only, then those `group` names only: each `{key, tasks, total, kinds}`, the first 50
+  of the group's tasks in the List's order as the tasks route answers that group's query, each as its row shows it:
+  without its files and the sprints it went through, its description cut to its first 400 characters, its notes but
+  the latest review request and the latest outcome or handoff. The next pages come from the tasks route.
+
+The List asks for the groups in view together, then in a second request those within a screen of it, so a long
+list asks for the rest as they are scrolled near.
+An unknown grouping, a sprint or release the project doesn't have, or a filter that can't be read: `400`. Never cached.
+Task data over the size limit: `413`.
+
+### 2.5m `…/graph-page` and `…/progress-page`: the Graph and Progress tabs in one answer (ATM-1352)
+
+Made by atm-lib's `tab_pages::graph_page` and `tab_pages::progress_page`: `GET
+api/v2/workspaces/<w>/projects/<p>/graph-page` and `…/progress-page` (and their `api/v1/projects/<p>/…`), their query
+the kanban route's (§2.5k). The Graph tab's answer (`GraphPage`) is `{generated_at, cursor, heading, graph}`: the
+kanban route's cursor and heading and the graph route's answer (§2.5f). The Progress tab's (`ProgressPage`) is
+`{generated_at, cursor, heading, history}`: the heading with its releases' notes, which the other tabs' headings leave out, and
+the history route's answer (§2.5i). The dashboard asks for its tab's page when the page loads or reloads on that tab, and
+the graph and history routes when the tab is opened after. The app has no command for them: it asks the parts, as for
+the kanban route. A sprint or release the project doesn't have, or a filter that can't be read: `400`. Never cached.
+Task data over the size limit: `413`.
+
+### 2.5n `?since=`: a tab's refresh, only what changed (ATM-1354)
+
+The four tab routes (§2.5k to §2.5m) take `since`, a page's `cursor`, beside their query, and answer, made by atm-lib's
+`tab_changes` (`kanban_refresh`, `list_refresh`, `graph_refresh`, `progress_refresh`), one of two answers, tagged by
+`answer`:
+
+- `{answer: "page", …}`, the whole page as without `since`, when the store can't say what changed since (the task files'
+  store, whose data moved; a cursor of another store, after a conversion; any text that isn't a cursor of its), or
+  the project's own record changed (its vocabulary names the columns and the filters);
+- `{answer: "changes", generated_at, cursor, heading, …}` otherwise, `cursor` where the store stands now. `heading`
+  (`HeadingChanges`) has `claims` and `sync` always, `tally`, `facets` and `stats` when a task changed (`null` when
+  none did), `sprints` and `releases` when a task, a sprint or a release changed, and `changed`, the IDs of the tasks
+  made, changed or removed since. Then the tab's own part, empty when no task changed:
+  - Kanban, `columns`: every column, in its order, each `{statuses, tasks, total, kinds}`, `tasks` its first page when
+    a changed task is in its status now and `null` otherwise: the page keeps that column's cards but the changed
+    tasks, which left it;
+  - List, `groups`: the same by group, `{key, tasks, total, kinds}`, a group's first page when a changed task holds its
+    value now;
+  - Graph and Progress, `working` and `archived`, the changed tasks' nodes, each put in place of the one with its ID
+    (a new one last), and `removed`, the changed tasks neither holds now.
+
+Nothing changed: the claims, the sync line and the cursor, a few hundred bytes. The dashboard keeps each tab's answer
+with its cursor and asks with it on a reload of the same project, tab and filters; another project, tab or filters, or
+an answer of the whole page, starts again from a page. The Kanban, Graph and Progress tabs refresh this way; the List
+refreshes each group apart, as before. The app has no command for the Kanban, Graph and Progress pages, and its
+`project_list` reads no `since`: it answers the page, which the dashboard takes as it is.
+
+### 2.5h `…/clashes` and `…/settlements`: the clashes a person settles (ATM-1219)
+
+On a store that syncs (sidedb, its ADR-010), a field two replicas wrote apart that no rule settles (atm's rules settle
+the status and the worker; a key clash is renumbered) is a clash, kept on every replica until a person settles it.
+
+`GET api/v2/workspaces/<w>/projects/<p>/clashes` (and `api/v1/projects/<p>/clashes`), no query, atm-lib's
+`clashes::project_clashes`: `{clashes}` (`ProjectClashes`), those on its tasks and its inbox's items, each a
+`FieldClash`: its `id` (the store's name for it, handed back as it is), its `task` (the task's ID), its `field` (the
+field's name in the task's record), the value the merge `kept` for now, and its `sides`, each one's `value` (none: it
+unset it), `author` and `at` (by the writer's clock). A value (`ClashValue`) is a text, a number, a flag, or a list or
+map of them. None on a store that doesn't sync. Never cached. The app's command is `project_clashes`.
+
+`POST api/v2/workspaces/<w>/projects/<p>/settlements` `{clash, value?}` (`ClashSettlement`), v2's path only, behind the
+checks of every change (I11), atm-lib's `clashes::settle` as the user at the machine (an agent's identity is refused):
+the field takes `value` (left out: it is unset), on every replica once synced. Answered with the project's clashes left.
+A clash that changed or was settled since: `409`, nothing written (the page reads the clashes again). A name that is no
+clash's: `400`; a store that keeps none: `404`. The app's command is `settle_clash`.
 
 ### 2.6 `documents` and `files`: a project's files for the document viewer
 
@@ -481,25 +782,42 @@ old parameters from its hash and moves to the new address.
 - `GET …/reviews/live?base=` (ATM-628): the working copy against `base` (`HEAD` when none) as an unsaved live view,
   nothing stored: a live review's page with `review.reference` `live` and `review.number` `0`, its reader allowed
   `comment`, `close` and `baseline` only (the rest `{ok: false, why}`: not saved). Tagged from the working copy's
-  state as a live review's page is. Its first comment, `POST …/reviews/live/comments` with `{base?, path?, lines?,
-  side?, quote?, body}`, saves it as a live review titled *Live review* with that comment, `201`
-  `{review, comment, change?}` (`review` the new reference); a refused comment saves nothing. `live` is never a
-  review's reference (theirs are `CR-N`). In the app, `project_review` with `review: "live"` and `base`, and
+  state as a live review's page is. On its first comment the page creates the live review (`POST …/reviews` with
+  `{title: "Live review", start: live, change: {base?}}`) and then adds the comment to it (`POST …/reviews/<CR>/comments`,
+  ATM-1195); the view itself takes no comment. `live` is never a review's reference (theirs are `CR-N`). In the app, `project_review` with `review: "live"` and `base`, and
   `add_review_comment` on `live`.
 - `GET …/reviews/<CR>?round=&against=`: a review's page for one view, the whole change of round `round` (the latest
   when none) from the review's base, or what changed in it since round `against` (ATM-725: the rounds' increments
   between them added up, however each round was opened; docs/code-review-design.md §3.6): `{review, summary, branch, rounds, chains, view: {round,
-  against, files: [{path, old_path, status, binary, patch, before, after}]}, needs_you, you, can}`. `can` is what its
+  against, files: [{path, old_path, status, binary, patch, added, removed, change, before, after}]}, needs_you, you, can}`. `can` is what its
   reader may do, each of `approve`, `request_changes`, `comment`, `round` and `close` as `{ok, why?}` (the review's
   rules answering, ATM-633), and each comment and reply carries `editable`, whether they may change its text (their
   own, not a poke, the review not ended; ATM-723): the page offers what these allow and has no rule of its own. Each
   file's `patch` is
   its part of the diff, `before` and `after` the revisions its two sides are read from (`documents?path=&at=`, §2.6;
-  `null` for a side the file doesn't have). Each chain has `placed`, its lines in the round shown (followed there from
+  `null` for a side the file doesn't have). A code review's page carries only its first patches (ATM-1403): the review's
+  own files, in the files tree's order, up to 64 KiB (the first one whatever its size); every other file's `patch` is
+  `null`, its `added` and `removed` lines and its `change` (a fingerprint of its patch, which the page's viewed marks
+  keep) there all the same, and the page asks for the patches it nears with `…/reviews/<CR>/files` (below). An
+  unsaved live view carries them all. atm keeps the last few views made (per review, its rounds and the view), so a
+  page read again is made from git once. Each chain has `placed`, its lines in the round shown (followed there from
   the round it was made on), `drifted`, the round and lines it was made on when its text is gone from the round
   shown, and `in_view`, whether the view holds the increment of the round it was made on (ATM-725; else the page lists
   it as on that round). A round that isn't a whole number from 1 is `400`, one the review doesn't have `404`, a round against itself
   `400`; a reference two reviews share (`CR-8`, two clones took the number) is `400` naming both (`CR-8.1`, `CR-8.2`).
+  The page has the review's `version` too (ATM-1358; `null` for an unsaved live view), the one a change's `change`
+  carries after it.
+- `GET …/reviews/<CR>/files?round=&against=&path=<p>&path=…` (ATM-1403): the page's files of that view with their
+  patches, `{files: [ViewFile]}`, for the paths asked (a renamed file by either of its paths), each as the page's
+  `view.files` has it, its `review_lines` too; a path the view doesn't have is left out. No path, or more than 200, is
+  `400`, as a bad round is. `live` (with `base=`) answers the working copy's. In the app, `project_review_files`.
+- `GET …/reviews/<CR>/changes?since=<version>` (ATM-1358): the review page's long poll. `{review, version}` as soon as
+  the review is at a version other than `since` (at once without `since`, or when it already is), or `204` with no
+  body after 25 s with none; the page then reads the review again, and asks again from the version it shows. Woken by
+  the project's review store telling of a change, through one watch per project that every waiting page shares, and
+  then reads that review alone. A `since` that isn't 16 hexadecimal digits is `400`, a review the project hasn't `404`.
+  In the browser the review page follows its review so, with no timer and no project data read beside it (the page
+  stops waiting on the project's changes while a review is shown).
   A live review with no `round` asked for is shown as its working copy is now (ATM-576): `view.now: true`, its
   `round` the one after its checkpoints (`rounds` lists only those) when the copy changed since the last checkpoint,
   that checkpoint when it didn't. Nothing is written: the page asks again every 2 s while it shows
@@ -517,13 +835,12 @@ that copy (or nobody yet).
 
 | Method and resource | Body (JSON) | Does | Answers |
 |---|---|---|---|
-| `POST reviews` | `{title, summary?, tasks?, reviewers?, start?: open\|draft\|live, change: {range?: "BASE..HEAD", uncommitted?, base?, files?}}` | opens a review (`atm review create`, `live`) | `201`, its header |
-| `PATCH reviews/<CR>` | `{status: "closed", reason, reject_tasks?, skip_tasks?}` | closes it (`close`); with `skip_tasks`, the page's *Skip task* (ATM-1111): the user skips its tasks in review with the reason, as their `atm task state <key> skipped` does, and the review closes with them (not with `reject_tasks`) | `200`, its header |
-| `PUT reviews/<CR>/tasks` | `{tasks: [<key>, …]}` | the tasks it reviews, as a whole (`tasks`) | `200`, its header |
-| `PUT reviews/<CR>/baseline` | `{baseline: <rev>}` | the commit a live review's working copy is compared with (ATM-1123): the revision (a commit or a branch) resolved to its commit before it is kept; refused on a review that isn't live | `200`, its header |
-| `POST reviews/<CR>/decisions` | `{decision: approve\|request_changes\|comment, body?, override_rules?: {reason}}` | a reviewer's decision (`submit`), sent with the user's drafts (ATM-612; every check first; an approval is refused while a top-level comment, or a top-level draft of the user's, is open, ATM-1135); `comment` with no `body` only sends the drafts (*Publish comments*); with `override_rules`, the user's decision over the rule on who decides (their own review, say), recorded in the review with the reason | `201`, its header |
+| `POST reviews` | `{title, summary?, tasks?, reviewers?, start?: open\|draft\|live, change: {range?: "BASE..HEAD", uncommitted?, base?, files?}}` | opens a review (`atm review create`, `live`) | `201`, its header and `change?` |
+| `PATCH reviews/<CR>` | `{status: "closed", reason, reject_tasks?, skip_tasks?}` | closes it (`close`); with `skip_tasks`, the page's *Skip task* (ATM-1111): the user skips its tasks in review with the reason, as their `atm task state <key> skipped` does, and the review closes with them (not with `reject_tasks`) | `200`, its header and `change?` |
+| `PUT reviews/<CR>/tasks` | `{tasks: [<key>, …]}` | the tasks it reviews, as a whole (`tasks`) | `200`, its header and `change?` |
+| `PUT reviews/<CR>/baseline` | `{baseline: <rev>}` | the commit a live review's working copy is compared with (ATM-1123): the revision (a commit or a branch) resolved to its commit before it is kept; refused on a review that isn't live | `200`, its header and `change?` |
+| `POST reviews/<CR>/decisions` | `{decision: approve\|request_changes\|comment, body?, override_rules?: {reason}}` | a reviewer's decision (`submit`), sent with the user's drafts (ATM-612; every check first; an approval is refused while a top-level comment, or a top-level draft of the user's, is open, ATM-1135); `comment` with no `body` only sends the drafts (*Publish comments*); with `override_rules`, the user's decision over the rule on who decides (their own review, say), recorded in the review with the reason | `201`, its header and `change?` |
 | `POST reviews/<CR>/comments` | `{path?, lines?: [a, b], side?: new\|old, quote?, round?, body}` | a new chain (`comment`) | `201`, `{review, comment, change?}` |
-| `POST reviews/live/comments` | `{base?, path?, lines?: [a, b], side?: new\|old, quote?, body}` | an unsaved live view's first comment, saving it as a live review (ATM-628) | `201`, `{review, comment, change?}` |
 | `PATCH reviews/<CR>/comments/<c>` | `{body}` or `{resolved}` | one's own text, or a top-level comment's box (`edit`, `resolve`) | `200`, `{review, comment, change?}` |
 | `POST reviews/<CR>/comments/<c>/replies` | `{body}` | a reply (`reply`) | `201`, `{review, comment, reply_to, change?}` |
 
@@ -531,12 +848,15 @@ A comment's, an edit's, a resolve's and a reply's answer carries `change` (ATM-9
 showing, `{review: <header>, chain: {id, anchor, comments}, needs_you, can}`, the chain without its place in a view
 (a page keeps the place it has). The page applies it without reading the review again: a new chain made on the round
 shown it places at its lines, as atm does; one on another round, or on a live review's working copy (which the
-comment makes a round), it reads the page for. Absent when it couldn't be read; the page then reads the review.
-| `POST reviews/<CR>/pokes` | `{body?}` | a poke (`poke`, ATM-611): the user's nudge on the whole review, which its agent hears through its watch (`kind: "poke"`) and answers; never open; refused for an agent | `201`, `{review, poke}` |
-| `POST reviews/<CR>/reopenings` | `{reason}` | an approved or closed review opened again (`reopen`, ATM-1111): it waits on its reviewers, its tasks back in review, the reason a note on each and a resolved comment on the review; refused for an agent (its round reopens it) and on a review that hasn't ended | `201`, its header |
-| `POST reviews/<CR>/drafts` | a comment's `{path?, lines?, side?, quote?, round?, body}`, or `{reply_to, body}`; either with `unfinished?` | a draft of the user's (`draft add`, ATM-612), kept in their state folder, never in the repository; sent with their next decision; refused for an agent. `unfinished: true` (ATM-883): what a comment or reply box held as it was typed, kept so leaving the page never loses it; never sent with a decision, counted, or in an approval's way; the page opens its box again with it, and removes it once the box is sent, added to the review or canceled | `201`, the draft: `{id: d1, at, body, kind: comment\|reply, unfinished?, …}` |
-| `PATCH reviews/<CR>/drafts/<d>` | `{body}` | a draft's text (`draft edit`) | `200`, the draft |
-| `DELETE reviews/<CR>/drafts/<d>` | `{}` | a draft thrown away (`draft remove`) | `200`, `{review, draft, removed}` |
+comment makes a round), it reads the page for. Absent when it couldn't be read; the page then reads the review. Every
+other change to a review (opening, closing, its tasks, its baseline, a decision, a poke, a reopening) answers with
+`change` too (ATM-1357), without `chain`: the page shows what it left at once, a decision's button included, and reads
+the review only for what a decision added (its message, the drafts it sent) after.
+| `POST reviews/<CR>/pokes` | `{body?}` | a poke (`poke`, ATM-611): the user's nudge on the whole review, which its agent hears through its watch (`kind: "poke"`) and answers; never open; refused for an agent | `201`, `{review, poke, change?}` |
+| `POST reviews/<CR>/reopenings` | `{reason}` | an approved or closed review opened again (`reopen`, ATM-1111): it waits on its reviewers, its tasks back in review, the reason a note on each and a resolved comment on the review; refused for an agent (its round reopens it) and on a review that hasn't ended | `201`, its header and `change?` |
+| `POST reviews/<CR>/drafts` | a comment's `{path?, lines?, side?, quote?, round?, body}`, or `{reply_to, body}` | a draft of the user's (`draft add`, ATM-612, ATM-1175): a comment of theirs in the review in the Draft state, shown to them alone; published with their next decision; refused for an agent | `201`, the draft: `{id: c7, at, body, kind: comment\|reply, …}` |
+| `PATCH reviews/<CR>/drafts/<c>` | `{body}` | a draft's text (`draft edit`) | `200`, the draft |
+| `DELETE reviews/<CR>/drafts/<c>` | `{}` | a draft thrown away (`draft remove`) | `200`, `{review, draft, removed}` |
 
 `GET reviews/<CR>/drafts` reads the user's drafts on the review (`{review, drafts}`), never another's; a review's
 page has them as `drafts` too, a draft comment placed in the round shown (`placed`, `drifted`) as a chain is.
@@ -555,31 +875,30 @@ page has them as `drafts` too, a draft comment placed in the round shown (`place
   `reply_to_review_comment`, `poke_review`, `reopen_review` (`{reason}`), and the drafts' `list_review_drafts`, `add_review_draft`,
   `update_review_draft` and `remove_review_draft`.
 
-### 2.10 A project's inbox (ATM-761)
+### 2.10 A project's tasks changed, the inbox's items among them (ATM-1171, ATM-1172, ATM-1182)
 
-The project's inbox (docs/inbox-design.md): `IN-<n>` items a person notes for later, each `created`, then `discarded`
-with a reason or `injected` into tasks. Under `api/v2/workspaces/<w>/projects/<p>/`:
+The inbox's `IN-<n>` items (docs/inbox-design.md) are the inbox collection's tasks (docs/inbox-as-tasks-design.md):
+read as tasks (`?collection=inbox`, §2.5), and changed through the task routes, as every task is; the inbox has no
+routes of its own but *Asked of you*. Under `api/v2/workspaces/<w>/projects/<p>/`:
 
 | Route | Body | Does | Answer |
 |---|---|---|---|
-| `GET inbox?state=&archived=` | — | the items `state` names (`created`, the open ones, by default; `discarded`, `injected`, `all`), of the archive with `archived=1`, newest first; also at `api/v1/projects/<p>/inbox` | `200`, `{items, created, discarded, injected}` (the counts are the whole inbox's or archive's), with an `ETag`: `304` while it is unchanged |
+| `POST tasks` | `{collection: "inbox", text}` | an item added to the inbox, as the user (`atm inbox add`); a task of the tasks is refused (`atm task add` adds one) | `201`, `{item}` |
+| `PATCH tasks/<key>` | what `atm task edit` takes, as text (`name`, `description`, `add_labels`, …; ATM-1171) | a task's definition edited, as the user, by its collection's rule (a person edits an inbox item) | `200`, `{generated_at, task, changed}` |
+| `PUT tasks/<key>/status` | `{status: "discarded", reason}` or `{status: "created"}` | an inbox item moved, as the user (`atm inbox discard`, `restore`): its key (`ATM-IN-3`) or `IN-<n>` | `200`, `{item}` |
+| `POST tasks/<key>/undo`, `POST tasks/<key>/redo` | `{}` | its last change taken back, or its last undone change made again, from the user's undo list, through atm's rules (`atm task undo`, `redo`; ATM-1246) | `200`, `{generated_at, task, change}`; `404` with nothing to undo, `409`/`400` for what atm refuses |
+| `POST tasks/<key>/comments`, `POST tasks/<key>/comments/<thread>/resolution` | `{text, reply_to?, issue?}`; `{}` | its conversation (ATM-1169, ATM-1172): a comment, a thread resolved | `201`, `{generated_at, thread}`, the thread as it is now |
 | `GET inbox/asked` | — | *Asked of you* (ATM-814, docs/inbox-replies-design.md §4): across the user's registered projects, the open items this project left there (`from_project`) with a question waiting on it; read only; also at `api/v1/projects/<p>/inbox/asked` | `200`, `{asked: [{project, project_name, item}]}` (the project's ID, its key or name, the item with its thread), with an `ETag`: `304` while it is unchanged |
-| `POST inbox` | `{text}` | an item added, as the user (`atm inbox add`) | `201`, `{item}` |
-| `PATCH inbox/<IN>` | `{text}` | an open item's text (`atm inbox edit`) | `200`, `{item}` |
-| `POST inbox/<IN>/decisions` | `{decision: "discarded", reason}` or `{decision: "restored"}` | a person's decision (`atm inbox discard`, `restore`) | `201`, `{item}` |
-| `POST inbox/<IN>/replies` | `{kind: "note" \| "question" \| "answer", body, answers?}` | a reply on the item, as the user (`atm inbox reply`, ATM-811; docs/inbox-replies-design.md §3): a note in any state, a question while it is open, an answer naming the question it answers (`answers: "r1"`) | `201`, `{reply}` (its `id`, `r<n>`, `kind`, `body`, `by`, `at`, `answers`) |
 
 - **The same checks as the review routes** (§2.9): the server's own `Origin`, the session token, JSON (at most 1 MB),
   each body an object with exactly its fields, acting as the user at the machine: so the inbox's own rule, that an
   agent doesn't add, edit or restore, holds whatever environment started the server. v1's path takes no change.
-- **No route injects an item**: the tasks an item became are an agent's to record (`atm inbox inject`), in the triage
-  skill, with the user.
-- **A reply is this project's**: the body names no author and no origin (`from_project` is refused), so the page
-  never answers as the project an item came from; that is `atm inbox reply --project`, run in that project. The
-  listing's items carry their `replies`, each question with its `open`, and the item's `open_questions` and
-  `waiting_on_requester`; a reply changes the listing's `ETag`.
-- The app's commands do the same, one each: `project_inbox` (with `which` and `archived`), `add_inbox_item`,
-  `edit_inbox_item`, `decide_inbox_item`, `reply_inbox_item` (with `id` and `reply`) and `inbox_asked` (ATM-814).
+- **No route injects an item**: a move to `injected` is refused; the tasks an item became are an agent's to record
+  (`atm inbox inject`), in the triage skill, with the user.
+- **A comment is this project's**: the body names no author and no origin (`from_project` is refused), so the page
+  never answers as the project an item came from; that is `atm inbox reply --project`, run in that project.
+- The app's commands do the same, one each: `add_task` (with `task`), `edit_task` (with `key` and `edit`),
+  `move_task_status` (with `key` and `status`), `comment_on_task`, `resolve_task_thread` and `inbox_asked` (ATM-814).
 
 ### 2.11 The user's customization (ATM-903)
 
@@ -766,7 +1085,8 @@ above, the priority the project's default when a task has none), plus `by` (the 
 ## 4. `GET /__atm/whoami`
 
 ```json
-{ "atm": true, "pid": 41235, "port": 8765, "version": "0.15.0", "build": "3f9a1c0d", "home": "9c1e0f44a2b7d813" }
+{ "atm": true, "pid": 41235, "port": 8765, "version": "0.15.0", "build": "3f9a1c0d", "home": "9c1e0f44a2b7d813",
+  "os": "linux", "arch": "x86_64", "api": "1.0" }
 ```
 
 `home` identifies the atm folder (`ATM_HOME`) the server serves: the first 16 hex digits of the SHA-256 of its real
@@ -786,6 +1106,15 @@ with an older version, or with the same version but another build of the **same*
 record; the dashboard was rebuilt). Another install of the same version (the plugin cache, a development checkout, a
 worktree) is left alone, or two installs would restart the server in turn and every open page would offer a reload.
 The open dashboard compares `build` with its own to offer a reload.
+
+`os` and `arch` name the platform it runs on (ATM-1042), and `api` the version of the change API it speaks, `MAJOR.MINOR`
+(ATM-1196): the request bodies and answers the page and the app send and read, apart from atm's version. Its major
+moves on an incompatible change, its minor on an added one (atm-common's `API_VERSION`, written into the dashboard's
+generated types; atm-lib's `the_types_are_the_api_version_they_say` fails when a type changes and it doesn't). A server
+fits a page of the same major whose minor is at most the server's. A browser tab whose server no longer fits holds its
+changes back and says "atm was updated: reload to keep editing" until it reloads; the app holds back its changes to a
+remote machine that doesn't fit, or says no `api` (an atm from before versions), saying which one to update. Reading
+goes on in both.
 
 The old per-project servers (0.10.0–0.14.0) answer `{atm, folder, pid}`. The `folder` key identifies one, which is how
 `atm db migrate` recognizes and stops it.
@@ -837,7 +1166,7 @@ into the `default` workspace (ADR-003 §1).
   and the workspace shows its initial) and `color` (`green`, `blue`, `purple`,
   `orange`, `pink`, `cyan`, `yellow` or `red`, the projects' palette), each only when set (`atm workspace edit`).
 - A workspace's file may list remote projects under `machines` (ATM-1034): a group per machine of the state folder's
-  `machines.json`, each with that machine's entries, one project by its folder there or all of one of its workspaces
+  `machines.conf`, each with that machine's entries, one project by its folder there or all of one of its workspaces
   ([remote projects](remote-projects-design.md) §2; `crates/atm-common/schema/machines.schema.json`). Only when it
   has some; older atm keeps the key as it is.
 - **`workspaces/.order.json`** is the workspaces' order (`{"version": 1, "order": [ids]}`, `atm workspace move`); its

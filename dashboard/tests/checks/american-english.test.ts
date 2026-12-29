@@ -1,18 +1,10 @@
-// atm is written in American English (ATM-824): color, behavior, license, center, gray, canceled. This fails on a
-// British spelling in what atm ships and shows and in the repository's own text: the dashboard, atm's crates, the app,
-// the skills, the docs, the release notes and the tests. Words inside identifiers count too (`hasColour`,
-// `no-hardcoded-colours`). A line quoting outside text (a dependency's API, an advisory's title) says so with
-// `american-english: keep`; a copy of an outside file as published (CompMD's guide) is skipped. Not checked: the review records and task text under `.agentic-task-manager/` (what people
-// wrote), and the frozen pre-port dashboard (`tests/legacy/`).
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const repo = path.resolve(import.meta.dirname, '../../..');
 
-/** Whole words, British (their American forms in comments) */
 const WORDS = [
-  // color, behavior, license, favor, honor, neighbor
   'colour',
   'colours',
   'coloured',
@@ -40,7 +32,6 @@ const WORDS = [
   'endeavour',
   'harbour',
   'rigour',
-  // center, meter, fiber, theater
   'centre',
   'centres',
   'centred',
@@ -50,7 +41,6 @@ const WORDS = [
   'litre',
   'fibre',
   'theatre',
-  // canceled, traveled, labeled, modeled, signaled
   'cancelled',
   'cancelling',
   'travelled',
@@ -69,7 +59,6 @@ const WORDS = [
   'totalled',
   'marshalled',
   'channelled',
-  // gray, catalog, analyze, defense, judgment, artifact
   'grey',
   'greys',
   'greyed',
@@ -106,7 +95,6 @@ const WORDS = [
   'practise',
   'practised',
 ];
-/** -ise verbs: their stems (organize, recognize, utilize, …); most -ise words are American too, so only these */
 const STEMS = [
   'organ',
   'recogn',
@@ -187,9 +175,7 @@ const SKIPPED = [
   '__screenshots__',
   'test-results',
   'target',
-  // CompMD's guide for agents, a copy of CompMD's own file as published (outside text)
   'compmd-llms.txt',
-  // This file: the words it looks for
   'american-english.test.ts',
 ];
 

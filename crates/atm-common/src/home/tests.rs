@@ -1,6 +1,3 @@
-//! The user's folders worked out without writing anything: a keyed file's name, the state folder as an environment
-//! names it, and which state folder has a legacy one.
-
 mod folders;
 
 use std::path::Path;
@@ -14,7 +11,6 @@ use crate::{Environment, FakeEnvironment, PathText};
 
 #[test]
 fn a_keyed_file_is_named_by_its_keys_hash_whatever_the_key() {
-    // SHA-256("") starts e3b0c44298fc1c14
     assert_eq!(keyed_file_name("", ".json"), "e3b0c44298fc1c14.json");
     let odd = keyed_file_name("/a/b\u{0}claude:1/../x", ".commits.json");
     assert_eq!(odd.len(), 16 + ".commits.json".len());
@@ -22,7 +18,6 @@ fn a_keyed_file_is_named_by_its_keys_hash_whatever_the_key() {
     assert_ne!(keyed_file_name("a", ".json"), keyed_file_name("b", ".json"));
 }
 
-/// A platform that names a data folder, and nothing else
 struct Platform;
 
 impl Environment for Platform {
@@ -40,7 +35,6 @@ impl Environment for Platform {
     }
 }
 
-/// The platform's data folder's, else the home folder's, else `~/…` as written: named by the identifier
 #[test]
 fn the_platforms_state_folder_is_named_by_the_identifier_in_its_folder() {
     assert_eq!(platform_state_dir(&Platform), made_up("data").join(APP_ID));
@@ -58,7 +52,6 @@ fn the_platforms_state_folder_is_named_by_the_identifier_in_its_folder() {
     assert!(absolute(Path::new("x")).is_absolute());
 }
 
-/// `~/<rest>` in the home folder; written as it is without one
 #[test]
 fn a_path_in_home_is_in_the_home_folder_if_there_is_one() {
     let home = made_up("home/ana");
@@ -97,8 +90,6 @@ fn the_state_folder_is_the_one_its_environment_sets_first() {
     );
 }
 
-/// T-501: only the platform's state folder looks at the legacy one; any other (a test's, an `ATM_STATE_DIR`) never.
-/// Another folder is told apart by its path alone, so nothing is read
 #[test]
 fn only_the_platforms_state_folder_has_a_legacy_folder() {
     let home = made_up_text("nowhere/home");
@@ -116,7 +107,6 @@ fn only_the_platforms_state_folder_has_a_legacy_folder() {
     );
 }
 
-/// ATM-1033: the platform's state folder, unless a variable moves it; a folder named in the config file is another
 #[test]
 fn the_platforms_state_folder_is_the_one_no_variable_moved() {
     let home = made_up_text("nowhere/home");

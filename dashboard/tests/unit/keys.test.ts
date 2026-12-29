@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   compareTasks,
-  findTask,
   foreignAddress,
   isUuid,
   keyOf,
   movedFrom,
+  ownKey,
   parseRef,
   refView,
   shortId,
@@ -24,8 +24,6 @@ function task(fields: Partial<Task> & { id: string }): Task {
 const a = task({ id: UUID_A, key: 'ATM-2', number: 2, name: 'Two' });
 const b = task({ id: UUID_B, key: 'ATM-10', number: 10, name: 'Ten', aliases: ['ATM-7'] });
 const c = task({ id: UUID_C, key: 'ATM-3', number: 3, name: 'Three' });
-const META = { key: 'ATM', key_history: ['T'] };
-const maps = (...tasks: Task[]) => [new Map(tasks.map((t) => [t.id, t]))];
 
 describe('taskLabel and movedFrom', () => {
   it('shows the key when there is one, else the ID: plain (ADR-009)', () => {
@@ -39,9 +37,7 @@ describe('taskLabel and movedFrom', () => {
     expect(movedFrom(b, 'ATM')).toEqual(['ATM-7']);
     expect(movedFrom({ aliases: ['atm-4', 'T-P1-03', 'T-12', 'ATMX-1', 'ATM-'] }, 'ATM')).toEqual(['atm-4']);
     expect(movedFrom(a, 'ATM')).toEqual([]);
-    // No project key: no moves
     expect(movedFrom(b, undefined)).toEqual([]);
-    // The key is matched as text, not as a pattern
     expect(movedFrom({ aliases: ['A.B-3'] }, 'A.B')).toEqual(['A.B-3']);
     expect(movedFrom({ aliases: ['AxB-3'] }, 'A.B')).toEqual([]);
   });
@@ -63,53 +59,19 @@ describe('compareTasks', () => {
   });
 });
 
-describe('findTask', () => {
-  const tasks = maps(a, b, c);
-
-  it('finds a task by its UUID, in any case', () => {
-    expect(findTask(UUID_A, tasks, META)).toBe(a);
-    expect(findTask(UUID_A.toUpperCase(), tasks, META)).toBe(a);
+describe('ownKey', () => {
+  it('this project’s key or an earlier one with a number, any case, an old draft mark too', () => {
+    const meta = { key: 'ATM', key_history: ['OLD'] };
+    for (const key of ['ATM-12', 'atm-12', '~ATM-12', 'OLD-3', ' ATM-1 ']) expect(ownKey(key, meta), key).toBe(true);
+    for (const key of ['SDB-12', 'ATM-', 'ATM12', 'ATM-x', '', UUID_A, `3f2a9c1e:${UUID_A}`])
+      expect(ownKey(key, meta), key).toBe(false);
   });
 
-  it('finds a task by its key, in any case', () => {
-    expect(findTask('ATM-10', tasks, META)).toBe(b);
-    expect(findTask('atm-3', tasks, META)).toBe(c);
-    expect(findTask(' ATM-2 ', tasks, META)).toBe(a);
-  });
-
-  it('a key with the ~ an older atm printed finds its task; a ~ alone, nothing', () => {
-    expect(findTask('~ATM-10', tasks, META)).toBe(b);
-    expect(findTask(' ~atm-3 ', tasks, META)).toBe(c);
-    expect(findTask('~', tasks, META)).toBeUndefined();
-  });
-
-  it('finds a task by a key with an earlier prefix', () => {
-    expect(findTask('T-3', tasks, META)).toBe(c);
-    expect(findTask('t-10', tasks, META)).toBe(b);
-  });
-
-  it('finds a task by its alias, and a current key wins over it', () => {
-    expect(findTask('ATM-7', tasks, META)).toBe(b);
-    const seven = task({ id: '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e', key: 'ATM-7', number: 7 });
-    expect(findTask('ATM-7', maps(a, b, seven), META)).toBe(seven);
-  });
-
-  it('finds nothing for another prefix, an unknown number or nothing', () => {
-    expect(findTask('LFB-2', tasks, META)).toBeUndefined();
-    expect(findTask('ATM-99', tasks, META)).toBeUndefined();
-    expect(findTask('', tasks, META)).toBeUndefined();
-  });
-
-  it('looks in the archive after the working tasks', () => {
-    const old = task({ id: '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60', key: 'ATM-1', number: 1 });
-    expect(findTask('ATM-1', [new Map([[a.id, a]]), new Map([[old.id, old]])], META)).toBe(old);
-  });
-
-  it('matches an ID exactly before task keys', () => {
-    const legacy = maps(task({ id: 'T-001' }), task({ id: 'T-002' }));
-    expect(findTask('T-001', legacy, undefined)?.id).toBe('T-001');
-    expect(findTask('t-001', legacy, undefined)).toBeUndefined();
-    expect(findTask('T-1', legacy, {})).toBeUndefined();
+  it('before task keys, an ID (T-12) in a project without a key', () => {
+    expect(ownKey('T-12', undefined)).toBe(true);
+    expect(ownKey('T-12', {})).toBe(true);
+    expect(ownKey('ATM-12', {})).toBe(false);
+    expect(ownKey('T-12', { key: 'ATM' })).toBe(false);
   });
 });
 
@@ -175,7 +137,6 @@ describe('references', () => {
         found: { name: 'Library', status: 'in_progress', kind: 'active' },
         address: '/projects/3f2a9c1e?task=LFB-5',
       });
-      // In another workspace that lists it, there
       expect(view(found, 'work').address).toBe('/w/work/projects/lib-w?task=LFB-5');
     });
 

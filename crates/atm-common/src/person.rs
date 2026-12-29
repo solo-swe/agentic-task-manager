@@ -1,11 +1,7 @@
-//! A person as version control knows them (ATM-900): the user a working copy commits as, recorded on a task at its
-//! start and its done beside the agent session ([`crate::Actor`]). The dashboard shows the name; the email is what
-//! identities match on later (ADR-012 §4), and is personal data in the repository (docs/security-architecture.md).
-
 use serde::{Deserialize, Serialize};
 
 /// A person's name, never empty, and their email when version control has one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Person {
     name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -40,7 +36,6 @@ impl Person {
 }
 
 impl std::fmt::Display for Person {
-    /// `Name <email>`, as git writes an author; the name alone without one.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.email {
             Some(email) => write!(f, "{} <{email}>", self.name),

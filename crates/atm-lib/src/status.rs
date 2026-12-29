@@ -1,17 +1,13 @@
-//! `atm project status`: the overview: the active sprint, the counts,
-//! what is in progress, in review, blocked or waiting, the next task by the loop's rule, the files' sizes and hints.
-
 use atm_common::archive::{archive_hint, open_in_closed_sprints};
 use atm_common::coordination::WaitingEntry;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::{
     ByteCount, Claim, Kind, Result, SprintId, StatusId, Task, TaskId, TypeId, Vocabulary,
-    WorktreePath,
 };
 
 use crate::loop_rules::{Selection, next_task};
 use crate::project::Project;
-use crate::query::{Filters, Scope};
+use crate::query::{FilterGroups, Filters};
 use crate::summary::NamedTask;
 
 mod glance;
@@ -39,7 +35,6 @@ fn id(task: &Task) -> Option<TaskId> {
     task.id().cloned()
 }
 
-/// Counts of each value a task has for `key`, in the order they come.
 fn counts(tasks: &[&Task], key: impl Fn(&Task) -> Vec<String>) -> Tally {
     let mut found = Tally::default();
     for t in tasks {
@@ -84,31 +79,35 @@ fn active_sprint(vocab: &Vocabulary, tasks: &[&Task]) -> Option<SprintStatus> {
 ///
 /// # Errors
 /// An unknown sprint or release in the scope (exit code 2); task data that can't be read.
-#[allow(clippy::too_many_lines)] // reason: one block per part of the report
+#[allow(clippy::too_many_lines, reason = "one block per part of the report")]
 pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport> {
-    let store = project.store();
-    let vocab = store.vocabulary()?;
-    let record = store.record()?;
-    let all = store.list_tasks()?;
-    let claims = store.read_coordination();
+    let data = project.data();
+    let store = data.store();
+    let vocab = &data.vocabulary()?;
+    let held = data.tasks(&atm_db::Query::new())?;
+    let all: Vec<&Task> = held.iter().collect();
+    let settings = &data.settings(&project.settings()?);
+    let claims = project.local_record().read();
     let atm_db::StoredSize {
         working: file_bytes,
         archive: archive_bytes,
     } = store.stored_size();
-    let archived = |id: &TaskId| crate::query::archived_task(store, id);
+    let archived = |id: &TaskId| crate::query::archived_task(&data, id);
     let runtime = project.runtime();
     let foreign = |other: &atm_common::ForeignReference| crate::foreign::status(runtime, other);
-    let in_scope = Scope::new(vocab, scope)?;
+    let in_scope = FilterGroups::new(
+        project,
+        scope,
+        &crate::sprints::planned_task_sprints(project)?,
+    )?;
     let tasks: Vec<&Task> = all
         .iter()
         .copied()
-        .filter(|t| in_scope.keeps(vocab, t))
+        .filter(|t| in_scope.keep_all(vocab, t))
         .collect();
     let kind = |t: &Task| t.kind(vocab);
-    // A field a task doesn't have counts under `None`
     let or_none = |text: Option<&str>| vec![text.unwrap_or("None").to_string()];
 
-    // The vocabulary's statuses first, in its order, then the others as they come
     let found = counts(&tasks, |t| or_none(t.status().map(StatusId::as_str)));
     let mut by_status = Tally::default();
     for s in &vocab.statuses {
@@ -132,7 +131,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
                 .and_then(Claim::agent)
                 .filter(|a| **a != "")
                 .cloned()
-                .or_else(|| t.worker().cloned());
+                .or_else(|| t.worked_by().cloned());
             WorkInProgress {
                 id: id(t),
                 name: name_of(t),
@@ -177,17 +176,13 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         })
         .collect();
 
-    // Blocked or in review in another worktree (T-204): this worktree's copy doesn't say so until the branches merge
     let listed: Vec<Option<TaskId>> = blocked
         .iter()
         .map(|b| b.id.clone())
         .chain(in_review.iter().map(|r| r.id.clone()))
         .collect();
-    let here = store
-        .working_copy()
-        .and_then(|folder| WorktreePath::of(folder).ok());
+    let here = project.here().worktree;
     for (_, r) in claims.waiting_entries() {
-        // An entry that isn't an object says nothing of a task
         if r == WaitingEntry::default() {
             continue;
         }
@@ -222,12 +217,11 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         }
     }
 
-    // Live claims only, as `atm loop next` reads them (ATM-667)
     let now = project.now();
     let live = claims.live(now);
     let found = next_task(
         vocab,
-        record,
+        settings,
         &all,
         &live,
         here.as_ref(),
@@ -239,7 +233,6 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         now,
     );
     let (next, reason) = found?;
-    // The largest first, by their size as one line of JSON, then by ID (both from the largest down)
     let mut largest: Vec<(ByteCount, String, Option<TaskId>)> = tasks
         .iter()
         .map(|t| {
@@ -281,11 +274,12 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
             .take(3)
             .map(|(bytes, _, id)| TaskSize { id, bytes })
             .collect(),
-        archived: store.list_archived()?.len(),
+        archived: data.archived_tasks()?.len(),
         archive_bytes,
-        // Whatever the scope: the loop's default selection never takes them
-        open_in_closed_sprints: open_in_closed_sprints(vocab, record),
-        suggest: archive_hint(record, vocab, file_bytes, project.now())
+        open_in_closed_sprints: open_in_closed_sprints(vocab, &held),
+        suggest: crate::archive::keeps_an_archive(project)
+            .ok()
+            .and_then(|()| archive_hint(settings, &held, vocab, file_bytes, project.now()))
             .map(|archive| Suggestion { archive }),
     };
     Ok(StatusReport {

@@ -2,9 +2,6 @@
   import { dashboard } from '../state.svelte';
   import Icon from '../ui/Icon.svelte';
 
-  // The reload button: it shows the auto-refresh state, and runs the auto-refresh timer. Its settings are in the ⋯
-  // menu (SettingsMenu.svelte, T-323). In the atm app the page reacts to changes instead (T-506): no timer, no
-  // interval shown, the button only reloads.
   const lastLoaded = $derived(
     new Date(dashboard.loadedAt).toLocaleTimeString(undefined, {
       hour: '2-digit',
@@ -31,8 +28,8 @@
   class="menu-trigger reload-btn"
   class:spinning={dashboard.loader.reloading}
   id="reload-btn"
-  title="Reload tasks.json · {status} · last loaded {lastLoaded}"
-  aria-label="Reload tasks.json"
+  title="Reload the tasks · {status} · last loaded {lastLoaded}"
+  aria-label="Reload the tasks"
   onclick={() => dashboard.loader.reload()}
 >
   <Icon name="refresh-cw" />

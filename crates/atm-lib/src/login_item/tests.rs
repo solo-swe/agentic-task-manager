@@ -39,7 +39,6 @@ fn the_item_is_a_launch_agent_on_macos_and_a_systemd_unit_on_linux() {
     );
 }
 
-/// `XDG_CONFIG_HOME` names Linux's config folder when it is absolute; a relative one is ignored, as the XDG rule says
 #[test]
 fn linux_units_are_in_xdg_config_home_when_it_is_absolute() {
     let dir = TestDir::new();
@@ -94,7 +93,6 @@ fn the_launch_agent_starts_atm_service_at_load_and_leaves_its_server_running() {
     ));
     assert!(text.contains("<key>RunAtLoad</key>\n\t<true/>"));
     assert!(text.contains("<key>AbandonProcessGroup</key>\n\t<true/>"));
-    // A path with XML's own characters is escaped
     let odd = item("macos", &dir).text(Path::new("/Users/a&b/<x>/atm"));
     assert!(
         odd.contains("<string>/Users/a&amp;b/&lt;x&gt;/atm</string>"),
@@ -121,7 +119,6 @@ ExecStart=\"/usr/local/bin/atm\" service start --all
 WantedBy=default.target
 "
     );
-    // One word whatever the path holds: a space, a quote, a backslash, a specifier's %
     let odd = item("linux", &dir).text(Path::new("/home/a b/\"q\"\\%h/atm"));
     assert!(
         odd.contains("ExecStart=\"/home/a b/\\\"q\\\"\\\\%%h/atm\" service start --all"),
@@ -150,7 +147,6 @@ fn a_launch_agent_is_installed_unchanged_updated_and_uninstalled() {
     let moved = Path::new("/opt/homebrew/bin/atm");
     assert_eq!(mac.install(moved).unwrap(), LoginItemAction::Updated);
     assert_eq!(fs::read_to_string(&mac.file).unwrap(), mac.text(moved));
-    // Removed exactly: the file, and nothing else in its folder
     let other = mac.file.with_file_name("com.example.other.plist");
     fs::write(&other, "theirs").unwrap();
     assert!(mac.uninstall().unwrap());
@@ -175,7 +171,6 @@ fn a_systemd_unit_is_installed_with_its_link_and_uninstalled_with_it() {
         linux.install(Path::new(ATM)).unwrap(),
         LoginItemAction::Unchanged
     );
-    // The link gone (disabled by hand), installing puts it back; one elsewhere is pointed at the unit again
     fs::remove_file(&link).unwrap();
     assert!(!linux.installed());
     assert_eq!(
@@ -189,7 +184,6 @@ fn a_systemd_unit_is_installed_with_its_link_and_uninstalled_with_it() {
         LoginItemAction::Updated
     );
     assert_eq!(fs::read_link(&link).unwrap(), linux.file);
-    // Removed exactly: the unit and its link, not the folders' other units
     let other = linux.file.with_file_name("other.service");
     fs::write(&other, "theirs").unwrap();
     assert!(linux.uninstall().unwrap());
@@ -198,7 +192,6 @@ fn a_systemd_unit_is_installed_with_its_link_and_uninstalled_with_it() {
     assert!(!linux.uninstall().unwrap());
 }
 
-/// A file (not a link) where the link goes is the user's: refused, and left as it is; uninstall leaves it too
 #[cfg(unix)]
 #[test]
 fn a_file_in_the_links_place_is_refused_and_kept() {
@@ -223,7 +216,6 @@ fn a_file_in_the_links_place_is_refused_and_kept() {
 #[test]
 fn a_file_that_cant_be_written_is_refused() {
     let dir = TestDir::new();
-    // HOME a file: no folder can be made under it
     let file = dir.path().join("home");
     fs::write(&file, "").unwrap();
     let mac = LoginItem::on(

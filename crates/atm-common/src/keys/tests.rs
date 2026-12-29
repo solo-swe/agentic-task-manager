@@ -14,8 +14,14 @@ fn record_from(v: Value) -> ProjectRecord {
     serde_json::from_value(v).expect("a record")
 }
 
-/// ATM (formerly T): ATM-527, ATM-538 holding the number another task moved off (its alias), ATM-541 that moved;
-/// ATM-12 archived
+fn resolve_in<'a>(
+    record: &'a ProjectRecord,
+    archive: &'a [Task],
+    reference: &str,
+) -> Result<TaskMatch<'a>> {
+    resolve(record.info(), record.tasks(), archive, reference)
+}
+
 fn project() -> (ProjectRecord, Vec<Task>) {
     let record = record_from(json!({
         "meta": {"format": 2, "key": "ATM", "key_history": ["T"], "next_number": 542},
@@ -31,15 +37,46 @@ fn project() -> (ProjectRecord, Vec<Task>) {
 
 fn found(reference: &str) -> (String, bool, MatchKind) {
     let (record, archive) = project();
-    let f = resolve(&record, &archive, reference).unwrap();
+    let f = resolve_in(&record, &archive, reference).unwrap();
     (f.task.id().unwrap().to_string(), f.archived, f.via)
 }
 
 fn not_found(reference: &str) -> String {
     let (record, archive) = project();
-    let e = resolve(&record, &archive, reference).unwrap_err();
+    let e = resolve_in(&record, &archive, reference).unwrap_err();
     assert!(matches!(e, Error::NotFound(_)), "{e:?}");
     e.to_string()
+}
+
+#[test]
+fn an_inbox_task_is_keyed_and_found_with_its_infix() {
+    let record = record_from(json!({
+        "meta": {"format": 2, "key": "ATM", "key_history": ["T"], "collection": "inbox"},
+        "tasks": [{"id": A, "number": 5}]
+    }));
+    assert_eq!(
+        key_of(record.info(), &record.tasks()[0])
+            .unwrap()
+            .to_string(),
+        "ATM-IN-5"
+    );
+    let via = |reference: &str| {
+        resolve_in(&record, &[] as &[Task], reference)
+            .map(|f| f.via)
+            .map_err(|e| e.to_string())
+    };
+    assert_eq!(via("ATM-IN-5"), Ok(MatchKind::Key));
+    assert_eq!(via("atm-in-5"), Ok(MatchKind::Key));
+    assert_eq!(via("IN-5"), Ok(MatchKind::Key));
+    assert_eq!(via("T-IN-5"), Ok(MatchKind::EarlierPrefix));
+    assert_eq!(
+        via("ATM-5"),
+        Err("no task 'ATM-5': ATM isn't this project's key (ATM-IN) nor one it had".into())
+    );
+    assert_eq!(
+        via("ATM-IN-9"),
+        Err("no task 'ATM-IN-9' in this project".into())
+    );
 }
 
 #[test]
@@ -52,8 +89,6 @@ fn a_key_any_case_an_earlier_prefix_an_alias_or_the_uuid_finds_its_task() {
     assert_eq!(found(A), (A.into(), false, MatchKind::Uuid));
 }
 
-/// ADR-009: keys read plain, whatever a file still says of `key_final`; a `~` written before (old notes, commits,
-/// reviews) still finds its task; a `~` alone is no key
 #[test]
 fn keys_read_plain_and_an_old_draft_mark_still_finds_its_task() {
     for task in [
@@ -85,20 +120,17 @@ fn the_archive_too() {
 
 #[test]
 fn a_current_key_wins_over_an_alias_that_moved_off_it() {
-    // ATM-538 is B's number now; C moved off it (its alias)
     assert_eq!(found("ATM-538"), (B.into(), false, MatchKind::Key));
     assert_eq!(found("ATM-541"), (C.into(), false, MatchKind::Key));
-    // Once no task holds 538, the alias finds C
     let (mut record, archive) = project();
     record.tasks_mut().remove(1);
-    let f = resolve(&record, &archive, "ATM-538").unwrap();
+    let f = resolve_in(&record, &archive, "ATM-538").unwrap();
     assert_eq!(
         (f.task.id().unwrap().as_str(), f.via),
         (C, MatchKind::Alias)
     );
 }
 
-/// ATM-630: who moved off a number, whoever holds it now; working and archived, any case, a `~` ignored
 #[test]
 fn the_tasks_holding_a_reference_as_an_alias() {
     let (record, mut archive) = project();
@@ -106,7 +138,7 @@ fn the_tasks_holding_a_reference_as_an_alias() {
         json!({"id": OLD, "number": 3, "aliases": ["ATM-538"]}),
     ));
     let holders = |reference: &str| -> Vec<String> {
-        alias_holders(&record, &archive, reference)
+        alias_holders(record.tasks(), &archive, reference)
             .iter()
             .map(|t| t.id().unwrap().to_string())
             .collect()
@@ -141,7 +173,7 @@ fn what_finds_nothing_says_why() {
 fn two_tasks_with_one_number_are_named_not_guessed() {
     let (mut record, archive) = project();
     record.tasks_mut()[1].set_number(527);
-    let e = resolve(&record, &archive, "ATM-527").unwrap_err();
+    let e = resolve_in(&record, &archive, "ATM-527").unwrap_err();
     assert!(!matches!(e, Error::NotFound(_)));
     assert_eq!(
         e.to_string(),
@@ -149,7 +181,6 @@ fn two_tasks_with_one_number_are_named_not_guessed() {
     );
 }
 
-/// The same holds for each way a reference finds a task: a UUID, an earlier prefix's key, an alias
 #[test]
 fn two_tasks_one_reference_finds_are_named_by_each_way_of_finding() {
     let record = record_from(json!({
@@ -161,40 +192,46 @@ fn two_tasks_one_reference_finds_are_named_by_each_way_of_finding() {
     }));
     let archive: Vec<Task> = Vec::new();
     for reference in [A, "OLD-1"] {
-        let e = resolve(&record, &archive, reference).unwrap_err();
+        let e = resolve_in(&record, &archive, reference).unwrap_err();
         assert!(e.to_string().contains("names 2 tasks"), "{reference}: {e}");
     }
     let (mut record, archive) = project();
     record.tasks_mut()[1].set_number(527);
-    let e = resolve(&record, &archive, "T-527").unwrap_err();
+    let e = resolve_in(&record, &archive, "T-527").unwrap_err();
     assert!(e.to_string().contains("names 2 tasks"), "{e}");
 }
 
-/// Only `PREFIX-NUMBER` is a key: a prefix, a dash, digits
 #[test]
 fn a_key_is_a_prefix_a_dash_and_digits() {
     assert_eq!(split_key("ATM-527"), Some(("ATM", 527)));
     for not_one in ["-5", "ATM-", "ATM-5x", "ATM"] {
         assert_eq!(split_key(not_one), None, "{not_one}");
+        assert_eq!(key_number(not_one), None, "{not_one}");
     }
+    for (reference, number) in [("ATM-527", 527), ("T-012", 12), ("ATM-IN-5", 5)] {
+        assert_eq!(key_number(reference), Some(number), "{reference}");
+    }
+    assert_eq!(key_number("01a00000-0000-7000-8000-000000000001"), None);
 }
 
 #[test]
 fn a_legacy_file_matches_ids_exactly() {
     let record = record_from(json!({"tasks": [{"id": "T-1"}, {"id": "T-10"}]}));
     let archive = vec![task(json!({"id": "T-0"}))];
-    let f = resolve(&record, &archive, "T-10").unwrap();
+    let f = resolve_in(&record, &archive, "T-10").unwrap();
     assert_eq!(
         (f.task.id().unwrap().as_str(), f.via),
         ("T-10", MatchKind::Id)
     );
-    assert!(resolve(&record, &archive, "T-0").unwrap().archived);
+    assert!(resolve_in(&record, &archive, "T-0").unwrap().archived);
     assert!(
-        resolve(&record, &archive, "t-10").is_err(),
+        resolve_in(&record, &archive, "t-10").is_err(),
         "exactly, as before"
     );
     assert_eq!(
-        resolve(&record, &archive, "T-2").unwrap_err().to_string(),
+        resolve_in(&record, &archive, "T-2")
+            .unwrap_err()
+            .to_string(),
         "no task 'T-2'"
     );
 }
@@ -202,18 +239,17 @@ fn a_legacy_file_matches_ids_exactly() {
 #[test]
 fn keys_numbers_and_order() {
     let (record, archive) = project();
-    let tasks: Vec<&Task> = tasks_of(&record).collect();
+    let tasks: Vec<&Task> = record.tasks().iter().collect();
     assert_eq!(
-        key_of(&record, tasks[0]).map(|key| key.to_string()),
+        key_of(record.info(), tasks[0]).map(|key| key.to_string()),
         Some("ATM-527".to_string())
     );
     assert_eq!(
-        key_of(&record_from(json!({"tasks": []})), tasks[0]),
+        key_of(record_from(json!({"tasks": []})).info(), tasks[0]),
         None,
         "legacy: no keys"
     );
     assert_eq!(next_task_number(&record, &archive), Ok(542));
-    // Never at or below a number given, whatever meta says
     let mut behind = record.clone();
     behind.set_next_number(3);
     assert_eq!(next_task_number(&behind, &archive), Ok(542));
@@ -221,7 +257,6 @@ fn keys_numbers_and_order() {
         next_task_number(&record_from(json!({"meta": {}, "tasks": []})), &[]),
         Ok(1)
     );
-    // The largest number taken: none is left, rather than one wrapped round to 0 (ATM-666)
     let full = record_from(json!({"meta": {}, "tasks": [{"id": "x", "number": u64::MAX}]}));
     assert!(
         matches!(next_task_number(&full, &[]), Err(crate::Error::Invalid(m)) if m.contains("no number is left"))

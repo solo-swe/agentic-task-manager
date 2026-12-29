@@ -1,7 +1,3 @@
-//! A project's working copies on the in-memory store playing a clone's main one: each other copy's tasks that differ
-//! from the main one's, as views worked out there, a copy of a task decided elsewhere left out, and which copy the
-//! board shows each task from.
-
 use atm_common::Task;
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
@@ -24,7 +20,6 @@ fn task(id: &str, status: &str) -> Value {
     json!({"id": id, "name": id, "status": status, "type": "feature"})
 }
 
-/// The main copy in `/repo` with `main`, and the other copies, each `(folder, tasks)`.
 fn project(main: &Value, others: &[(&str, Value)]) -> Project {
     let mut store = store(main).with_here("/repo", "main");
     for (folder, tasks) in others {
@@ -37,7 +32,6 @@ fn project(main: &Value, others: &[(&str, Value)]) -> Project {
     in_memory(store)
 }
 
-/// The project of `store`, opened in an atm in memory
 fn in_memory(store: MemoryStore) -> Project {
     MemoryRuntime::of(store).open("p1")
 }
@@ -91,7 +85,6 @@ fn a_copy_lists_only_the_tasks_that_differ_from_the_main_ones_as_views_from_ther
     assert_eq!(listed_task.task.status().unwrap(), "in_progress");
     let derived = listed_task.derived.as_ref().expect("worked out there");
     assert_eq!(derived.kind, Some(atm_common::Kind::Active));
-    // As served: the main copy as it is, the others with their tasks and those shown from them
     let served = json!(listed);
     assert_eq!(
         served[0],
@@ -116,7 +109,6 @@ fn a_task_in_a_copy_that_cant_be_read_as_a_project_is_listed_with_nothing_derive
     );
 }
 
-/// A task without an ID in a copy: listed with nothing derived (no view is its), and shown from nowhere
 #[test]
 fn a_task_without_an_id_in_a_copy_is_listed_with_nothing_derived() {
     let main = store(&json!([task("T-1", "todo")])).with_here("/repo", "main");
@@ -151,7 +143,6 @@ fn a_task_is_shown_from_the_copy_where_it_got_furthest_main_and_the_first_winnin
     let project = project(
         &main,
         &[
-            // T-1 behind main's; T-2 further; T-4 only in the copies
             (
                 "/wt/a",
                 json!([
@@ -160,7 +151,6 @@ fn a_task_is_shown_from_the_copy_where_it_got_furthest_main_and_the_first_winnin
                     task("T-4", "todo")
                 ]),
             ),
-            // T-2 further still; T-3 as far as main's, with another name; T-4 tied with the first copy's
             (
                 "/wt/b",
                 json!([task("T-2", "done"), {"id": "T-3", "name": "renamed", "status": "todo", "type": "feature"}, task("T-4", "todo")]),
@@ -182,6 +172,78 @@ fn a_task_is_shown_from_the_copy_where_it_got_furthest_main_and_the_first_winnin
 }
 
 #[test]
+fn the_tasks_route_lists_each_task_from_where_it_got_furthest() {
+    let main = json!([
+        task("T-1", "in_progress"),
+        task("T-2", "todo"),
+        task("T-3", "todo")
+    ]);
+    let project = project(
+        &main,
+        &[
+            ("/wt/a", json!([task("T-1", "todo"), task("T-4", "todo")])),
+            ("/wt/b", json!([task("T-2", "done")])),
+        ],
+    );
+    let page = |filters: crate::query::Filters| {
+        crate::query::task_page(&project, &filters).expect("a page")
+    };
+    let all = page(crate::query::Filters::default());
+    let listed: Vec<(String, Option<String>, Option<String>)> = all
+        .tasks
+        .iter()
+        .map(|v| {
+            (
+                v.id().unwrap().to_string(),
+                v.task.status().map(ToString::to_string),
+                v.derived.from_worktree.clone(),
+            )
+        })
+        .collect();
+    let row = |id: &str, status: &str, from: Option<&str>| {
+        (
+            id.to_string(),
+            Some(status.to_string()),
+            from.map(str::to_string),
+        )
+    };
+    assert_eq!(
+        listed,
+        [
+            row("T-1", "in_progress", None),
+            row("T-2", "done", Some("b")),
+            row("T-3", "todo", None),
+            row("T-4", "todo", Some("a")),
+        ]
+    );
+    assert_eq!(all.kinds.done.get(), 1);
+    let done = page(crate::query::Filters {
+        status: vec!["done".into()],
+        ..crate::query::Filters::default()
+    });
+    assert_eq!((done.tasks.len(), done.total.get()), (1, 1));
+    let first = page(crate::query::Filters {
+        page: atm_common::task_page::TaskPage {
+            size: Some(atm_common::task_page::PageSize::parse("2").unwrap()),
+            ..atm_common::task_page::TaskPage::default()
+        },
+        ..crate::query::Filters::default()
+    });
+    assert_eq!((first.tasks.len(), first.total.get()), (2, 4));
+    let facets =
+        json!(crate::tally::filter_facets(&project, &crate::query::Filters::default()).unwrap());
+    assert_eq!(
+        facets["status"]["values"],
+        json!([{"value": "done", "tasks": 1}, {"value": "in_progress", "tasks": 1}, {"value": "todo", "tasks": 2}])
+    );
+    let archived = page(crate::query::Filters {
+        archived: true,
+        ..crate::query::Filters::default()
+    });
+    assert_eq!(archived.total.get(), 0);
+}
+
+#[test]
 fn a_copy_of_a_task_decided_in_another_working_copy_is_left_out() {
     let main = json!([task("T-1", "done")]);
     let other = json!([task("T-1", "in_progress"), task("T-2", "todo")]);
@@ -194,10 +256,12 @@ fn a_copy_of_a_task_decided_in_another_working_copy_is_left_out() {
     claims.insert("resolved".into(), Value::Object(resolved));
     let store = store(&main)
         .with_here("/repo", "main")
-        .with_claims(&claims)
         .with_copy("/wt/a", Some("a"), store(&other))
         .with_copy("/wt/b", Some("b"), store(&other));
-    let listed = worktree_copies(&in_memory(store));
+    let project = MemoryRuntime::of(store)
+        .with_claims("p1", &claims)
+        .open("p1");
+    let listed = worktree_copies(&project);
     assert_eq!(
         task_ids(&listed[1]),
         ["T-2"],

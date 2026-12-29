@@ -1,5 +1,3 @@
-//! How atm prints for people: control characters and styles cleaned, tables laid out and cut, text wrapped, sections, and the styles of statuses and priorities.
-
 use super::*;
 
 fn table() -> Table {
@@ -13,8 +11,6 @@ fn table() -> Table {
     t
 }
 
-/// ATM-679 (audit C9): what reaches a terminal has no control character but the line ends and tabs, and no
-/// invisible format character (a right-to-left override makes a line read backwards); plain text is borrowed
 #[test]
 fn clean_drops_control_and_invisible_format_characters() {
     let cases = [
@@ -109,14 +105,38 @@ fn priorities_are_styled_by_their_place() {
 }
 
 #[test]
+fn progress_is_written_over_one_line_in_a_terminal_and_a_line_each_elsewhere() {
+    let over = ProgressShown::OverOneLine;
+    assert_eq!(
+        progress_text("Moving tasks: 0 of 3", false, over),
+        "\r\u{1b}[2KMoving tasks: 0 of 3"
+    );
+    assert_eq!(
+        progress_text("Moving tasks: 3 of 3", true, over),
+        "\r\u{1b}[2KMoving tasks: 3 of 3\n"
+    );
+    for finished in [false, true] {
+        assert_eq!(
+            progress_text("Moving tasks: 1 of 3", finished, ProgressShown::LineByLine),
+            "Moving tasks: 1 of 3\n"
+        );
+    }
+    assert_eq!(
+        progress_text("a\u{1b}]52;c;x\u{7}b", false, ProgressShown::LineByLine),
+        "a]52;c;xb\n",
+        "cleaned"
+    );
+    progress("Moving reviews: 1 of 1", true);
+    assert_eq!(printed().1, "Moving reviews: 1 of 1\n");
+}
+
+#[test]
 fn nothing_is_styled_unless_styling_is_on() {
-    // The tests never call init: styling stays off, as in a pipe
     assert_eq!(paint(HEADING, "x"), "x");
     assert_eq!(error_prefix(), "error:");
     assert_eq!(warning_prefix(), "warning:");
 }
 
-/// With styling on, a text gets its style and ends it; an empty text or a plain style gets none
 #[test]
 fn with_styling_on_text_is_painted_in_its_style() {
     assert_eq!(painted(HEADING, "x", true), "\u{1b}[1mx\u{1b}[0m");
@@ -125,8 +145,6 @@ fn with_styling_on_text_is_painted_in_its_style() {
     assert_eq!(painted(HEADING, "x", false), "x");
 }
 
-/// With styling on, atm's own SGR sequences stay (in task text too: they can only color); any other sequence goes,
-/// its text staying plain; with styling off, every one goes
 #[test]
 fn with_styling_on_only_atms_own_styles_stay() {
     for (text, styled) in [
@@ -143,7 +161,6 @@ fn with_styling_on_only_atms_own_styles_stay() {
     assert_eq!(clean_styled("\u{1b}[1mbold", false), "[1mbold");
 }
 
-/// `--color` as anstream reads it
 #[test]
 fn the_color_option_is_anstreams_choice() {
     for (mode, choice) in [
@@ -155,7 +172,6 @@ fn the_color_option_is_anstreams_choice() {
     }
 }
 
-/// A status is styled by its kind; to do and a status of no kind are plain
 #[test]
 fn statuses_are_styled_by_their_kind() {
     let styles: Vec<Style> = [
@@ -176,7 +192,6 @@ fn statuses_are_styled_by_their_kind() {
     assert_eq!(kind_style(None), Style::new());
 }
 
-/// A cell of owned text is a plain one; a text that fits its width isn't wrapped
 #[test]
 fn a_cell_of_a_string_is_plain_and_short_text_stays_whole() {
     let cell = Cell::from("x".to_owned());

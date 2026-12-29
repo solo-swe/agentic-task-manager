@@ -1,29 +1,15 @@
-// atm's own right-click menus in the app (ATM-699, docs/tabs-and-navigation-design.md §4.5): on a link, card or row,
-// on a title-bar tab, on selected text, and elsewhere. WebKit's own menu is turned off in the app (its Reload would
-// load the page's route, not the app's page, ATM-584), except in a field you type in, where the system's Cut, Copy and
-// Paste stay. Selected text gets atm's menu with Copy (WebKit's would bring its Reload back). The browser keeps its own
-// menus. This module says what a right-click is on and which items its menu has; ui/AppContextMenu.svelte shows them.
 import { tabProject, type AppTab } from './app-tabs.svelte';
 import { pageLink } from './menu-actions';
 import { newTabAddress } from './new-tab-clicks';
 
 /** What a right-click is on */
 export type MenuTarget =
-  /** A field you type in: the system's menu (Cut, Copy, Paste), not atm's */
   | { kind: 'text' }
-  /** Text selected on the page, outside a field: atm's menu, Copy first */
   | { kind: 'selection'; text: string }
-  /** A link, card or row to one of the dashboard's pages, by the address it opens */
   | { kind: 'link'; address: string }
-  /** A title-bar tab, by its ID */
   | { kind: 'tab'; id: string }
-  /** A project where it is listed (New Tab's chooser, All projects' cards and chips: `data-project-menu`), by its ID
-   * (ATM-845) */
   | { kind: 'project'; id: string }
-  /** A workspace's mark in the sidebar's switcher, or its entry in the switcher's `⋯` (`data-workspace-menu`), by its
-   * ID (ATM-884) */
   | { kind: 'workspace'; id: string }
-  /** Anywhere else */
   | { kind: 'page' };
 
 /** The prefix of a title-bar tab's element ID (AppTitleBar's `idPrefix`) */
@@ -33,18 +19,14 @@ export const TAB_ID_PREFIX = 'app-tab-';
 export function menuTargetAt(target: Element | null, address: string, selected = ''): MenuTarget {
   if (target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'))
     return { kind: 'text' };
-  // A workspace's mark or entry (ATM-884), before any selection: WebKit selects the word a right-click lands on
   const workspace = target?.closest<HTMLElement>('[data-workspace-menu]')?.dataset.workspaceMenu;
   if (workspace) return { kind: 'workspace', id: workspace };
-  // A project's button (New Tab's row, a chip): WebKit selects the word a right-click lands on, which isn't a
-  // selection the user made
   const button = target?.closest('button');
   const listedButton = button?.closest<HTMLElement>('[data-project-menu]');
   if (button && listedButton?.dataset.projectMenu) return { kind: 'project', id: listedButton.dataset.projectMenu };
   if (selected.trim()) return { kind: 'selection', text: selected };
   const tab = target?.closest<HTMLElement>(`[role="tab"][id^="${TAB_ID_PREFIX}"]`);
   if (tab) return { kind: 'tab', id: tab.id.slice(TAB_ID_PREFIX.length) };
-  // A project where it is listed (its card, its chip on a task's card), unless the click is on a link inside it
   const listed = target?.closest<HTMLElement>('[data-project-menu]');
   const anchor = target?.closest('a[href]');
   if (listed?.dataset.projectMenu && !(anchor && listed.contains(anchor)))
@@ -98,20 +80,17 @@ export interface MenuDeps {
 const copyLink = (deps: MenuDeps, address: string) => () =>
   void deps.copy(pageLink(address)).catch((e: unknown) => console.error('Copying the link failed:', e));
 
-/** Back, Forward and Reload, for this tab */
 const pageItems = (deps: MenuDeps, separated = false): MenuItem[] => [
   { id: 'back', label: 'Back', disabled: !deps.canGo(-1), separated, run: deps.back },
   { id: 'forward', label: 'Forward', disabled: !deps.canGo(1), run: deps.forward },
   { id: 'reload', label: 'Reload', run: deps.reload },
 ];
 
-/** The workspace items of the project a tab at `address` shows (its project's page; none for another page) */
 const projectOf = (address: string, deps: MenuDeps): MenuItem[] => {
   const project = tabProject(address);
   return project && deps.projectItems ? deps.projectItems(project) : [];
 };
 
-/** `items` as a group of their own: a line before the first */
 const separatedFirst = (items: MenuItem[]): MenuItem[] =>
   items.map((item, at) => (at === 0 ? { ...item, separated: true } : item));
 
@@ -138,15 +117,12 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
       const tabs = deps.tabs();
       const tab = tabs.find((t) => t.id === target.id);
       if (!tab) return [];
-      // A Projects row (ATM-904, docs/ui-simplification-design.md §3.1): always there, so no Close, Pin or Freeze; a
-      // copy of it in Open, its link, and its project's workspace items
       if (tab.home !== undefined)
         return [
           { id: 'open-tab', label: 'Open in New Tab', run: () => deps.duplicateTab(tab.address) },
           { id: 'copy-link', label: 'Copy Link', run: copyLink(deps, tab.address) },
           ...separatedFirst(projectOf(tab.address, deps)),
         ];
-      // Close Other Tabs leaves the pinned ones, as browsers do, and the Projects rows, which never close
       const others = tabs.filter((t) => t.id !== tab.id && t.home === undefined && !t.pinned);
       const { pinTab, freezeTab } = deps;
       const pinning: MenuItem[] = pinTab
@@ -156,7 +132,6 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
               : { id: 'pin', label: 'Pin', run: () => pinTab(tab.id, true) },
           ]
         : [];
-      // ATM-890: a frozen tab stays as it is, its links opening in new tabs
       const freezing: MenuItem[] = freezeTab
         ? [
             tab.frozen
@@ -177,7 +152,6 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
             }),
         },
         { id: 'copy-link', label: 'Copy Link', separated: true, run: copyLink(deps, tab.address) },
-        // A project's tab: its workspace items (ATM-845)
         ...separatedFirst(projectOf(tab.address, deps)),
         { id: 'close', label: 'Close', separated: true, run: () => deps.closeTab(tab.id) },
         {

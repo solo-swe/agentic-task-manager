@@ -1,23 +1,17 @@
-//! Committing a task's files (`atm vcs commit`): exactly the files named, with tasks.json (and the inbox, when git has
-//! it), under the workflow's message, then the commit recorded on the task.
-
-use atm_common::project_info::{DEFAULT_COMMIT_TEMPLATE, TrailerRule, Workflow};
+use atm_common::project::{DEFAULT_COMMIT_TEMPLATE, TrailerRule, Workflow};
 use atm_common::{
     Claim, CommitSha, Error, ProjectPath, Result, TASK_DIR, TASKS_FILE, Task, TaskId,
 };
-use atm_db::working::ChangeData;
 use atm_vcs::Vcs;
 
-use crate::lookup::{no_task, task_at};
+use crate::lookup::no_task;
 use crate::project::Project;
 
-/// The version control, when it is a repository: committing needs one.
 pub(super) fn needs_git(vcs: Option<&Vcs>) -> Result<&Vcs> {
     vcs.filter(|v| v.in_repository())
         .ok_or_else(|| Error::failed("atm vcs commit needs a git repository"))
 }
 
-/// Apply the workflow's trailer rule: `forbid` removes Co-Authored-By lines, `{require}` adds the missing lines.
 fn commit_message(text: &str, trailers: Option<&TrailerRule>) -> String {
     match trailers {
         Some(TrailerRule::Forbid) => {
@@ -45,7 +39,6 @@ fn commit_message(text: &str, trailers: Option<&TrailerRule>) -> String {
     }
 }
 
-/// The task's commit is `sha` (known only once the commit exists: a change for the next commit). Returns the task.
 pub(super) fn record_on_task(
     project: &mut Project,
     task_id: &TaskId,
@@ -53,13 +46,13 @@ pub(super) fn record_on_task(
 ) -> Result<Task> {
     let actor = project.actor().cloned();
     let stamp = project.now();
-    project.change(|work: &mut ChangeData| {
-        let at = task_at(work, task_id)?;
-        let task = &mut work.tasks()[at];
-        task.record_commit(sha);
-        task.touch(actor.as_ref(), stamp);
-        Ok(task.clone())
-    })
+    project
+        .change_task(task_id, |task| {
+            task.record_commit(sha);
+            task.touch(actor.as_ref(), stamp);
+            Ok(task.clone())
+        })?
+        .ok_or_else(|| no_task(task_id, false))
 }
 
 /// The files named relative to `cwd`, relative to the repository instead (what [`commit_task`] takes), checked as a
@@ -89,18 +82,16 @@ pub fn folder_changes(
     cwd: &std::path::Path,
 ) -> Result<Vec<ProjectPath>> {
     let changed = needs_git(vcs)?.changes_under(folders, Some(cwd))?;
-    for claim in project.store().read_coordination().claims() {
-        // An entry with nothing in it (one that isn't an object), or on a task no ID can name, is nobody's claim
+    for claim in project.local_record().read().claims() {
         let Some(owner_task) = claim.task() else {
             continue;
         };
         if claim == Claim::default() || owner_task == task_id || claim.agent() == project.actor() {
             continue;
         }
-        let other = project.store().get_task(owner_task)?;
-        // Only the files it lists: a path its text only mentions (a document it reads) doesn't stop a commit
+        let other = project.data().task(owner_task)?;
         let listed: Vec<&str> = other
-            .into_iter()
+            .iter()
             .flat_map(Task::listed_files)
             .map(ProjectPath::as_str)
             .collect();
@@ -130,8 +121,11 @@ pub struct TaskCommit {
     /// Its full object ID
     pub commit: CommitSha,
     pub message: String,
-    /// What went in, relative to the repository: the files named, the task file, and the inbox when git has it
+    /// What went in, relative to the repository: the files named, and the task file and the inbox when git has them
     pub files: Vec<ProjectPath>,
+    /// Said when a message given doesn't name the task the way a review reads it from a subject.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
 impl TaskCommit {
@@ -147,13 +141,12 @@ impl TaskCommit {
     }
 }
 
-/// A commit's short ID, as git shows it: its first seven characters.
 pub(super) fn short_id(commit: &str) -> &str {
     &commit[..7.min(commit.len())]
 }
 
 /// `atm vcs commit`: commit exactly `files` (relative to the repository, checked again as a commit checks them) plus
-/// tasks.json, with the workflow's message, then record the commit on the task.
+/// the task and inbox files git has, with the workflow's message, then record the commit on the task.
 ///
 /// # Errors
 /// No git repository or no files, an unknown task, an empty message, what git refuses.
@@ -170,25 +163,23 @@ pub fn commit_task(
             "atm vcs commit needs --file (once per file the task changed), --dir FOLDER, or --record REV".into(),
         ));
     }
-    let store = project.store();
-    let task = if let Some(task) = store.get_task(task_id)? {
-        task.clone()
-    } else {
-        return Err(no_task(
-            task_id,
-            store.get_archived_task(task_id)?.is_some(),
-        ));
+    let data = project.data();
+    let Some(task) = data.task(task_id)? else {
+        return Err(no_task(task_id, data.archived_task(task_id)?.is_some()));
     };
-    let workflow = store.record()?.info().workflow()?;
+    let settings = data.settings(&project.settings()?);
+    let workflow = settings.workflow()?;
     let template = workflow
         .as_ref()
         .and_then(Workflow::commit_template)
         .unwrap_or(DEFAULT_COMMIT_TEMPLATE)
         .to_string();
     let mut text = message.map_or(template, String::from);
-    // `{id}` is how people know the task: its key with task keys (ADR-007 §9), `{uuid}` its stored ID
-    let key = atm_common::keys::key_of(store.record()?, &task);
+    let key = atm_common::keys::key_of(&settings, &task);
     let stored_id = task.id().map(ToString::to_string).unwrap_or_default();
+    let named_by = key
+        .clone()
+        .or_else(|| atm_common::TaskKey::parse(&stored_id).ok());
     for (placeholder, value) in [
         (
             "{id}",
@@ -210,15 +201,11 @@ pub fn commit_task(
     if text.trim().is_empty() {
         return Err(Error::Invalid("the commit message is empty".into()));
     }
+    let warning = message.and_then(|_| subject_warning(&text, named_by.as_ref()));
     let named: Vec<String> = files.iter().map(ToString::to_string).collect();
     let mut picked = vcs.paths(&named, None)?;
-    let task_file = ProjectPath::parse(&format!("{TASK_DIR}/{TASKS_FILE}"))?;
-    if !picked.contains(&task_file) {
-        picked.push(task_file);
-    }
-    // The inbox goes along too (ATM-760): an injection changes it with the tasks it names. Only a file there or tracked
-    // (git refuses to commit a path it knows nothing of); one unchanged commits nothing
     for name in [
+        TASKS_FILE,
         atm_common::inbox::INBOX_FILE,
         atm_common::inbox::INBOX_ARCHIVE_FILE,
     ] {
@@ -232,8 +219,6 @@ pub fn commit_task(
     let made = vcs.commit(&picked, &text)?;
     let sha = CommitSha::of(&made);
     let task = record_on_task(project, task_id, &sha)?;
-    // Live comments on lines the commit took in are anchored to them there (ATM-1130). The commit is made: a review
-    // that can't be read or blamed leaves its comments placed as before, never fails it
     if let Ok(mut reviews) = crate::reviews::store(project) {
         let _ = crate::reviews::reanchor_live(&mut *reviews, &made, &**vcs);
     }
@@ -242,6 +227,17 @@ pub fn commit_task(
         commit: sha,
         message: text,
         files: picked,
+        warning,
+    })
+}
+
+fn subject_warning(message: &str, task: Option<&atm_common::TaskKey>) -> Option<String> {
+    let task = task?;
+    (atm_review::code_review::subject_task(message).as_ref() != Some(task)).then(|| {
+        format!(
+            "the subject doesn't name {task} as its scope, so a review knows this commit's lines as {task}'s only by \
+             the record on it: write it as `feat({task}): …`"
+        )
     })
 }
 

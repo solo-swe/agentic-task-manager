@@ -1,11 +1,3 @@
-//! Embed `atm docs`' topics in the binary (T-440): each `docs/agent/<topic>.md`, whose first line is
-//! `# <Title>: <summary>`, and `CompMD`'s guide for agents (`docs/agent/compmd-llms.txt`) as the topic `compmd`. A
-//! topic's name is lowercase letters, digits and `-`.
-//!
-//! On Windows (MSVC), it also links the VC runtime into atm.exe and leaves the UCRT, a part of Windows, to Windows
-//! (ATM-1023): without the Visual C++ redistributable, atm.exe exited at once with `0xC0000135`. Anywhere else,
-//! `static_vcruntime` does nothing.
-
 use std::fmt::Write as _;
 use std::path::Path;
 use std::{env, fs};
@@ -20,7 +12,7 @@ fn main() {
         .canonicalize()
         .expect("docs/agent/ is in the repository");
     println!("cargo:rerun-if-changed={}", docs.display());
-    let mut topics: Vec<(String, String, String)> = Vec::new(); // (name, summary, file)
+    let mut topics: Vec<(String, String, String)> = Vec::new();
     for entry in fs::read_dir(&docs)
         .expect("docs/agent/ can be read")
         .filter_map(Result::ok)
@@ -42,7 +34,6 @@ fn main() {
             valid,
             "docs/agent/{name}.md: a topic's name is lowercase letters, digits and -"
         );
-        // LF line ends, whatever the checkout made them (git on Windows writes CRLF)
         let text = fs::read_to_string(&path)
             .expect("a topic is UTF-8 text")
             .replace("\r\n", "\n");

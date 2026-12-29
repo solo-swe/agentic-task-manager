@@ -1,6 +1,4 @@
 <script lang="ts">
-  // The All projects board's legend (ATM-795): each project on it, its logo, name and color, the color its cards are
-  // marked with. Its swatch picks another of the palette's, or the project's own again.
   import { DropdownMenu } from 'bits-ui';
   import { PROJECT_COLOR_COUNT, projectColor } from '../project-colors';
   import Icon from '../ui/Icon.svelte';
@@ -12,13 +10,9 @@
     picked,
     onpick,
   }: {
-    /** The projects on the board, in the board's order */
     projects: readonly { id: string; name: string; logo?: string | null }[];
-    /** Each one's color, a palette index */
     colors: ReadonlyMap<string, number>;
-    /** Those the user picked */
     picked: Readonly<Record<string, number>>;
-    /** A color picked for a project, or `null` for its own */
     onpick: (id: string, index: number | null) => void;
   } = $props();
 

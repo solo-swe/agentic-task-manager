@@ -1,6 +1,3 @@
-//! Files that hold secrets, by their names: what atm never shows (the document viewer, atm-docs) nor reads into the
-//! task files (`--*-file` options, ATM-662), whatever git or the path says.
-
 /// Whether a file name is one that holds keys: `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `*.jks`, and SSH's
 /// `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519` (with any extension), in any case.
 #[must_use]

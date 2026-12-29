@@ -57,7 +57,14 @@
           "meta": {
             "sprints": [
               { "id": "A" },
-              { "id": "B", "state": "planned", "goal": "The middle", "release": "1.0", "due": "2026-06-01" },
+              {
+                "id": "B",
+                "state": "planned",
+                "goal": "The middle",
+                "release": "1.0",
+                "due": "2026-06-01",
+                "manual_order": 0.5
+              },
               { "id": "C" }
             ],
             "releases": [{ "id": "1.0" }]
@@ -179,7 +186,7 @@
                 "state": "closed",
                 "report": { "done": [], "carried": ["T-2"], "added": [], "to": "Updates" }
               },
-              { "id": "Updates", "state": "active" }
+              { "id": "Updates", "state": "active", "manual_order": 1 }
             ]
           },
           "tasks": [
@@ -224,7 +231,7 @@
       "stdout": "Renamed the sprint “old work” to “Old Work”: 1 task follow it.\n",
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "sprints": [{ "id": "Old Work", "state": "closed" }] },
+          "meta": { "sprints": [{ "id": "Old Work", "state": "closed", "manual_order": -1 }] },
           "tasks": [{ "id": "T-1", "status": "done", "sprint": "Old Work" }]
         }
       }

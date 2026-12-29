@@ -1,7 +1,3 @@
-//! One atm's configuration on one machine (ADR-013 §5): what was resolved, as values, from the program's parameters,
-//! `ATM_` variables, the config file and the defaults. What a running atm has (its stores, clock, environment, the
-//! schemes it opens projects by) is its [`crate::AtmRuntime`], built from this.
-
 use std::path::{Path, PathBuf};
 
 use atm_common::config::variable_name;

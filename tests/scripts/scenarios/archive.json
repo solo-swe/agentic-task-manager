@@ -608,9 +608,9 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "tasks": [{ "id": "T-1", "status": "done", "completed_at": "2026-04-30T00:00:00Z" }],
-          "meta": { "next_id": 2, "archived": 0 }
+          "meta": { "archived": 0 }
         },
-        ".agentic-task-manager/tasks-archive.json": { "tasks": [], "meta": { "archived_at": "2026-05-01T00:00:00Z" } }
+        ".agentic-task-manager/tasks-archive.json": { "tasks": [] }
       }
     }
   },

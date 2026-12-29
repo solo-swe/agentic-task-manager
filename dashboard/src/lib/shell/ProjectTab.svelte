@@ -7,20 +7,15 @@
   import { histogramOf, numbersOf } from '../projectstats';
   import { repositoryOf } from '../repo';
   import { dashboard } from '../state.svelte';
+  import { valueCounts, type ValueGroup } from '../tally';
   import InfoTip from '../ui/InfoTip.svelte';
   import ProjectLogo from '../ui/ProjectLogo.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
   import TaskTimeHistogram from '../progress/TaskTimeHistogram.svelte';
   import TimelineStrip from '../timeline/TimelineStrip.svelte';
 
-  // The project as a whole (docs/project-stats-proposal.md, T-252): who worked on it, how it pushes, and its
-  // vocabularies, Information on the left; Stats on the right (T-253). From the history, archived tasks too, and
-  // whatever the search and filters: it describes the project, not the slice on screen.
-  $effect(() => {
-    if (dashboard.archivedCount > 0) dashboard.loader.wantArchive();
-  });
-  const tasks = $derived(dashboard.history);
   const vocab = $derived(dashboard.vocab);
+  const uses = (group: ValueGroup) => valueCounts(dashboard.tally, true, group);
 
   const project = $derived({
     id: dashboard.projectId ?? '',
@@ -29,37 +24,35 @@
   });
   const repository = $derived(repositoryOf(dashboard.meta));
   const workflow = $derived(dashboard.vocab.workflow);
-  // Who worked on it, its numbers and the time per task: atm's (ATM-722), over the whole history
   const who = $derived(actorsOf(dashboard.stats));
   const histogram = $derived(histogramOf(dashboard.stats));
-  const counts = $derived(vocabCounts(tasks, vocab, dashboard.sprints));
-  // Each component with how many tasks (archived ones too) are in it
-  const componentCounts = $derived(
-    dashboard.components.map((c) => ({
-      ...c,
-      count: tasks.filter((t) => Array.isArray(t.components) && t.components.includes(c.id)).length,
-    })),
+  $effect(() => {
+    if (dashboard.stats && !dashboard.stats.histogram) void dashboard.loader.loadHistogram();
+  });
+  const counts = $derived(
+    vocabCounts(
+      { type: uses('type'), status: uses('status'), priority: uses('priority'), label: uses('label') },
+      vocab,
+      dashboard.sprints,
+    ),
   );
-  // Closed sprints fold away, like on the Progress tab
+  const componentCounts = $derived.by(() => {
+    const inComponent = uses('component');
+    return dashboard.components.map((c) => ({ ...c, count: inComponent.get(c.id) ?? 0 }));
+  });
   let showClosed = $state(false);
   const open = $derived(counts.sprints.filter((s) => s.state !== 'closed'));
   const closed = $derived(counts.sprints.filter((s) => s.state === 'closed'));
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-  // Links into the Board and the List (ATM-756, docs/sidebar-overhaul-design.md §2.4): to this project's pages, in its
-  // workspace, which is all they take from the address (read again for another project)
   const here = $derived(dashboard.projectId === null ? '' : currentAddress());
-  /** The statuses whose counts open the List: to do, in review, blocked */
   const LISTED_KINDS = new Set(['todo', 'review', 'blocked']);
-  /** A status count clicked: the List of its tasks, with the status in the Filters, in place; ⌘ or Ctrl the link's own
-   * way (a tab of its own, the status in its address too: ATM-894) */
   function openStatus(e: MouseEvent, status: string) {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     dashboard.showStatus(status);
   }
 
-  // Stats (T-253)
   const stats = $derived(numbersOf(dashboard.stats));
   const hours = (msValue: number) => (msValue ? formatMinutes(msValue / 60_000) : '0 m');
   const day = (t: number) =>

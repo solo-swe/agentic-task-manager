@@ -1,4 +1,3 @@
-// The archive (D-5.2 to D-5.4): tasks-archive.json is loaded only when a view needs history.
 import {
   closeFilters,
   expect,
@@ -8,11 +7,11 @@ import {
   openFilters,
   test,
   type TasksData,
+  withoutPhases,
 } from './helpers';
 
-/** standard.json after `atm archive` moved three tasks: meta.archived says so, and T-001 depends on one of them */
 function archivedProject(): TasksData {
-  const data = loadFixture('standard');
+  const data = withoutPhases('standard');
   data.meta = { ...data.meta, archived: 3 };
   data.tasks.find((t) => t.id === 'T-001')!.dependencies = ['T-090'];
   return data;
@@ -23,9 +22,9 @@ test.describe('archive', () => {
     tasksServer.archive('archive');
     await openDashboard(page, tasksServer, archivedProject(), { tab: 'list' });
     await expect(page.locator('#archived-count')).toHaveText('3 archived');
-    await expect(page.locator('#subtitle')).toContainText('12 tasks across 3 sprints · 3 archived — loaded');
+    await expect(page.locator('#subtitle')).toContainText('12 tasks · 3 archived');
     await expect(page.locator('.task-card')).toHaveCount(12);
-    await page.getByRole('tab', { name: 'Kanban', exact: true }).click();
+    await page.getByRole('tab', { name: /^Kanban(,|$)/ }).click();
     await page.getByRole('tab', { name: 'Dependencies' }).click();
     expect(tasksServer.archiveRequests).toBe(0);
   });
@@ -37,8 +36,6 @@ test.describe('archive', () => {
     tasksServer.archive('archive');
     await openDashboard(page, tasksServer, archivedProject(), { tab: 'list' });
     const count = page.locator('#archived-count');
-    // The subtitle's count turns it on, and off again. Clicked first, before anything scrolls: scrolled down, the
-    // title bar collapses and hides the subtitle (a click there raced the collapse on CI)
     await count.click();
     await expect(page.locator('.task-card')).toHaveCount(15);
     await expect(count).toHaveText('showing 3 archived');
@@ -49,13 +46,11 @@ test.describe('archive', () => {
     await count.click();
     await expect(page.locator('.task-card')).toHaveCount(12);
     await expect(count).toHaveText('3 archived');
-    // At the end of the List: how many are hidden, and a way to show them
     const note = page.locator('#list-archived-toggle');
     await expect(note).toHaveText('3 archived tasks hidden · show');
     await note.click();
     await expect(page.locator('.task-card')).toHaveCount(15);
     await expect(note).toHaveCount(0);
-    // Text and state only from here: the subtitle may be hidden now
     await expect(count).toHaveText('showing 3 archived');
     await expect(count).toHaveAttribute('aria-pressed', 'true');
   });
@@ -66,13 +61,13 @@ test.describe('archive', () => {
   }) => {
     tasksServer.archive('archive');
     await openDashboard(page, tasksServer, archivedProject(), { tab: 'list' });
-    // At the foot of the filter popup (T-323)
     await openFilters(page);
     await page.locator('#include-archived').check();
     await closeFilters(page);
     await expect(page.locator('.task-card')).toHaveCount(15);
     await expect(matchCount(page)).toHaveText('15 of 15 tasks');
-    expect(tasksServer.archiveRequests).toBe(1);
+    expect(tasksServer.listRequests.some((q) => q.includes('archived=true'))).toBe(true);
+    expect(tasksServer.archiveRequests).toBe(0);
     await page.locator('#task-search').fill('guidelines');
     await expect(page.locator('.task-card')).toHaveCount(1);
     await page.locator('.task-card[data-id="T-091"] .task-name').click();
@@ -92,8 +87,6 @@ test.describe('archive', () => {
       const [, done, total] = /(\d+) of (\d+) tasks done/.exec(label)!.map(Number);
       return { done, total };
     };
-    // atm counts both files: the done tasks, of all but the skipped ones (an archived skipped task is neither done nor
-    // to do)
     const all = [...loadFixture('standard').tasks, ...loadFixture('archive').tasks];
     const expected = {
       done: all.filter((t) => t.status === 'done').length,
@@ -104,17 +97,21 @@ test.describe('archive', () => {
     await expect.poll(counts).toEqual(expected);
     await expect(page.locator('#progress-card')).toHaveAttribute('title', /\(3 archived\)/);
     expect(tasksServer.archiveRequests).toBe(0);
-    // Its popover lists the archived tasks' resolutions: opening it loads the archive; the count stays
     await page.locator('#progress-card').click();
-    await expect.poll(() => tasksServer.archiveRequests).toBe(1);
     await expect(page.locator('#overall-archived')).toContainText('3 archived');
     expect(await counts()).toEqual(expected);
+    expect(tasksServer.archiveRequests).toBe(0);
   });
 
-  test('the Progress tab loads it and counts archived tasks', async ({ page, tasksServer }) => {
+  test('the Progress tab counts archived tasks from atm’s history, not the archive’s list', async ({
+    page,
+    tasksServer,
+  }) => {
     tasksServer.archive('archive');
     await openDashboard(page, tasksServer, archivedProject(), { tab: 'progress' });
-    await expect.poll(() => tasksServer.archiveRequests).toBe(1);
+    await expect.poll(() => tasksServer.historyRequests).toBeGreaterThan(0);
+    await expect(page.locator('#burndown-range')).toBeVisible();
+    expect(tasksServer.archiveRequests).toBe(0);
   });
 
   test('a dependency on an archived task is a stub in the detail panel', async ({ page, tasksServer }) => {
@@ -129,6 +126,28 @@ test.describe('archive', () => {
     await expect(page.locator('#progress')).toBeVisible();
     await expect(page.locator('#archived-count')).toHaveCount(0);
     await expect(page.locator('#include-archived')).toHaveCount(0);
+    expect(tasksServer.archiveRequests).toBe(0);
+  });
+
+  test('a project whose store keeps no archive (ATM-1216): no archive view, even with archived tasks in its meta', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.archive('archive').archiveNotNeeded();
+    await openDashboard(page, tasksServer, archivedProject(), { tab: 'list' });
+    await expect(page.locator('.task-card')).toHaveCount(12);
+    await expect(page.locator('#subtitle')).toContainText('12 tasks');
+    await expect(page.locator('#archived-count')).toHaveCount(0);
+    await expect(page.locator('#list-archived-toggle')).toHaveCount(0);
+    await openFilters(page);
+    await expect(page.locator('#include-archived')).toHaveCount(0);
+    await closeFilters(page);
+    await page.locator('.task-card[data-id="T-001"] .task-name').click();
+    await expect(page.locator('#detail-overlay.open .detail-dep-item', { hasText: 'T-002' })).toBeVisible();
+    await expect(page.locator('.detail-dep-item[data-archived="T-090"]')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('tab', { name: 'Progress' }).click();
+    await expect(page.locator('#progress')).toBeVisible();
     expect(tasksServer.archiveRequests).toBe(0);
   });
 

@@ -1,31 +1,29 @@
-// The connections of the machines the workspace's remote projects are on (docs/remote-projects-design.md §5.2,
-// ATM-1039): each one's state as the app tells it, for the pages to show, and the transport told whether it is
-// connected (a write waits for it: api/remote.ts). *Retry now* connects again, and moves `generation` on, so what
-// watched the old connection watches the new one.
-import { retryMachine, watchMachine, type ConnectionState } from '../api/machines';
-import { setMachineConnected } from '../api/remote';
+import type { LinkState } from '$generated/api';
+import { machineFacts, retryMachine, watchMachine } from '../api/machines';
+import { setMachineApi, setMachineConnected } from '../api/remote';
+import { apiFit, type ApiFit } from '../api-version';
 
 /** A machine's connection as last told: its state, the words for it, and when it was told (ms; a retry's time is
  * counted from it, ATM-1055) */
 export interface MachineLink {
-  state: ConnectionState;
+  state: LinkState;
   words: string | null;
   toldAt: number;
 }
 
 class MachineLinks {
-  /** Each watched machine's connection, by machine ID */
   states = $state.raw<Record<string, MachineLink>>({});
-  /** Moves on at each Retry now: the watches start again, on the new connection */
   generation = $state(0);
-  /** Why the last Retry now failed, until the next */
   problem = $state<string | null>(null);
+  fits = $state.raw<Record<string, ApiFit>>({});
 
-  /** Watch machines `machines`, until the function returned */
   watch(machines: readonly string[]): () => void {
     const ends = machines.map((machine) =>
       watchMachine(machine, (notice) => {
-        setMachineConnected(notice.machine, notice.state.kind === 'connected');
+        const connected = notice.state.kind === 'connected';
+        const before = this.states[notice.machine]?.state.kind;
+        setMachineConnected(notice.machine, connected);
+        if (connected && before !== 'connected') void this.#askApi(notice.machine);
         this.states = {
           ...this.states,
           [notice.machine]: { state: notice.state, words: notice.words, toldAt: Date.now() },
@@ -37,12 +35,17 @@ class MachineLinks {
     };
   }
 
-  /** Machine `machine`'s connection, when told */
+  async #askApi(machine: string) {
+    const facts = await machineFacts(machine);
+    if (!facts) return;
+    setMachineApi(machine, facts.api);
+    this.fits = { ...this.fits, [machine]: facts.api === null ? 'server-older' : apiFit(facts.api) };
+  }
+
   of(machine: string): MachineLink | undefined {
     return this.states[machine];
   }
 
-  /** *Retry now*: a new connection to `machine`, watched again */
   async retry(machine: string) {
     const retried = await retryMachine(machine);
     this.problem = retried.ok ? null : retried.message;

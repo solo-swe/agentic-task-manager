@@ -1,13 +1,46 @@
 import { fireEvent, render } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TaskGrid from '../../src/lib/tasks/TaskGrid.svelte';
+import { machineLinks } from '../../src/lib/machines/links.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import type { TasksFile } from '../../src/lib/types';
 import archive from '../fixtures/archive.json';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 
-// The List's end: the archive one click away (T-354)
+vi.mock('../../src/lib/api/remote', async (actual) => ({
+  ...(await actual<typeof import('../../src/lib/api/remote')>()),
+  remoteHome: (id: string) =>
+    id === 'atm@box' ? { machine: 'box', machineName: 'Build box', workspace: 'default', project: 'atm' } : undefined,
+}));
+
+describe('TaskGrid: a remote project whose atm doesn’t fit', () => {
+  beforeEach(() => {
+    loadIntoDashboard(standard);
+    dashboard.projectId = 'atm@box';
+  });
+  afterEach(() => {
+    dashboard.projectId = null;
+    machineLinks.fits = {};
+  });
+
+  it('says its machine runs an older atm, in place of the groups', () => {
+    machineLinks.fits = { box: 'server-older' };
+    const { container } = render(TaskGrid);
+    expect(container.querySelector('.views-held')).toHaveTextContent(
+      'Build box runs an older atm: update it to see its tasks here.',
+    );
+    expect(container.querySelector('.list-groups')).toBeNull();
+  });
+
+  it('fitting, or not known yet: the List, and no notice', () => {
+    machineLinks.fits = { box: 'compatible' };
+    expect(render(TaskGrid).container.querySelector('.views-held')).toBeNull();
+    machineLinks.fits = {};
+    expect(render(TaskGrid).container.querySelector('.list-groups')).not.toBeNull();
+  });
+});
+
 describe('TaskGrid: the archived tasks hidden', () => {
   const withArchived = (n: number) => ({ ...standard, meta: { ...standard.meta, archived: n } });
   beforeEach(() => loadIntoDashboard(standard));
@@ -19,7 +52,6 @@ describe('TaskGrid: the archived tasks hidden', () => {
     expect(note).toHaveTextContent('3 archived tasks hidden · show');
     await fireEvent.click(note);
     expect(dashboard.includeArchived).toBe(true);
-    // Shown: nothing hidden, so no note
     expect(container.querySelector('#list-archived-toggle')).toBeNull();
   });
 

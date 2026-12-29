@@ -2,8 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { externalUrl, sendExternalLink } from '../../src/lib/external-links';
 import { FakeLink } from './dom.fakes';
 
-// What it asks compmd.ts (another module, stubbed): the link a click is on, its address, and whether a URL is one of
-// the dashboard's own pages (none, unless a test says)
 const compmd = vi.hoisted(() => ({
   dashboardAddress: vi.fn<(href: string, page: string) => string | null>(),
   hrefOf: vi.fn<(link: unknown) => string>(),
@@ -11,7 +9,6 @@ const compmd = vi.hoisted(() => ({
 }));
 vi.mock('../../src/lib/compmd', () => compmd);
 
-/** A click's event, faked: what it landed on, its button, whether the page handled it already */
 function clickOn(target: unknown, init: { button?: number; defaultPrevented?: boolean } = {}) {
   const event = {
     target,
@@ -24,7 +21,6 @@ function clickOn(target: unknown, init: { button?: number; defaultPrevented?: bo
   return event;
 }
 
-/** A click on a link to `href`: what was sent to the app, and whether the link was left to the page */
 function click(href: string | null, init: { button?: number; defaultPrevented?: boolean } = {}) {
   const link = href === null ? null : new FakeLink({ href });
   compmd.linkAt.mockReturnValue(link);
@@ -39,7 +35,6 @@ beforeEach(() => {
   compmd.dashboardAddress.mockReset().mockReturnValue(null);
   compmd.hrefOf.mockReset();
   compmd.linkAt.mockReset();
-  // What the unit checks a click's target against: the fake elements
   vi.stubGlobal('Element', FakeLink);
 });
 
@@ -77,7 +72,6 @@ describe('external links open in the user’s browser in the app (T-551)', () =>
       'http://127.0.0.1:7777/projects/abc/list',
       'http://127.0.0.1:7777/',
     );
-    // The page is the one shown by default
     externalUrl('https://example.com/');
     expect(compmd.dashboardAddress).toHaveBeenLastCalledWith('https://example.com/', location.href);
   });
@@ -88,7 +82,6 @@ describe('external links open in the user’s browser in the app (T-551)', () =>
       kept: false,
       result: true,
     });
-    // A middle click too: there is no tab to open it in
     expect(click('https://example.com/', { button: 1 }).sent).toEqual(['https://example.com/']);
   });
 
@@ -96,7 +89,6 @@ describe('external links open in the user’s browser in the app (T-551)', () =>
     for (const href of ['?task=T-1', '#heading', '/projects/abc/list', '?doc=docs%2Fa.md'])
       expect(click(href), href).toEqual({ sent: [], kept: true, result: false });
     expect(click(null)).toEqual({ sent: [], kept: true, result: false });
-    // A right click is the context menu's
     expect(click('https://example.com/', { button: 2 })).toEqual({ sent: [], kept: true, result: false });
     expect(click('https://example.com/', { defaultPrevented: true }).sent).toEqual([]);
   });

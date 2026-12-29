@@ -1,18 +1,10 @@
-//! A project's stats, progress and forecast (ATM-722, docs/dashboard-derived-state.md group F and decision 2): what the
-//! Progress tab, the Progress widget and the Project tab show, by atm's rules, for the whole project or a slice of it
-//! (the tasks a view's search and filters keep) and a period. The dashboard draws them; the CLI prints the forecast.
-//!
-//! Every figure reads what atm derives for a task ([`crate::query::task_views`]: its kind, sprint, whether agent work
-//! is left, who it waits on) and its work by one rule ([`crate::work`]), working and archived tasks alike. Times are
-//! milliseconds since 1970, as the page counts them.
-
 use std::collections::BTreeSet;
 
 use atm_common::{Actor, Instant, Kind, Result, SprintId, Task, TaskId, TaskKey, Vocabulary};
 use serde::Serialize;
 
 use crate::project::Project;
-use crate::query::{Filters, TaskView, task_views};
+use crate::task_digest::TaskDigest;
 
 mod forecast;
 mod intervals;
@@ -39,7 +31,6 @@ pub struct StatsQuery {
     pub to: Option<i64>,
 }
 
-/// A task as the figures read it, once: what atm derives for it, and its work in milliseconds.
 #[derive(Debug, Clone)]
 pub(crate) struct Item {
     pub task: Task,
@@ -59,50 +50,25 @@ pub(crate) struct Item {
     pub spans: Vec<(i64, i64, Option<Actor>)>,
 }
 
-/// A time in ms since 1970, as the page counts time (and the period it asks for).
 pub(crate) fn millis(at: Instant) -> i64 {
     at.unix_millis()
 }
 
-/// A time written on a task, in ms.
 pub(crate) fn ms(at: Option<Instant>) -> Option<i64> {
     at.map(millis)
 }
 
 impl Item {
-    fn of(view: &TaskView, vocab: &Vocabulary, now: Instant) -> Option<Self> {
-        let task = view.task.clone();
-        let derived = &view.derived;
-        let id = task.id()?.clone();
-        let work = crate::work::work_of(vocab, &task, now);
-        Some(Self {
-            key: task.key().cloned(),
-            kind: task.kind(vocab),
-            sprint: derived.sprint.clone(),
-            agent_work: derived.agent_work,
-            waiting_on: derived.waiting.as_ref().map(|w| w.on),
-            with_user: task.is_with_user(),
-            archived: derived.archived,
-            spans: work
-                .map(|w| {
-                    w.spans
-                        .into_iter()
-                        .map(|s| (millis(s.from), millis(s.to), s.by))
-                        .collect()
-                })
-                .unwrap_or_default(),
-            id,
-            task,
-        })
-    }
-
     /// When a done task was finished: `completed_at`, or `updated_at` in files from before it.
     pub fn completed_at(&self) -> Option<i64> {
         ms(self.task.completed_at()).or_else(|| ms(self.task.updated_at()))
     }
 
     /// Its work in minutes; none when it holds none.
-    #[allow(clippy::cast_precision_loss)] // reason: milliseconds of work, far below 2^52
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "milliseconds of work, far below 2^52"
+    )]
     pub fn work_minutes(&self) -> Option<f64> {
         (!self.spans.is_empty())
             .then(|| self.spans.iter().map(|s| s.1 - s.0).sum::<i64>() as f64 / 60_000.0)
@@ -110,7 +76,7 @@ impl Item {
 
     /// Who started it: `started_by`, or `agent` in files from before v4.
     pub fn started_by(&self) -> Option<&Actor> {
-        self.task.worker()
+        self.task.worked_by()
     }
 
     fn named(&self, slice: &BTreeSet<String>) -> bool {
@@ -122,27 +88,10 @@ impl Item {
     }
 }
 
-/// Every task of the project, working and archived, as the figures read them.
-fn items(project: &Project, vocab: &Vocabulary, now: Instant) -> Result<Vec<Item>> {
-    let views = |archived| {
-        let filters = Filters {
-            archived,
-            ..Filters::default()
-        };
-        task_views(project, &filters)
-    };
-    let (working, archived) = (views(false)?, views(true)?);
-    Ok(working
-        .iter()
-        .chain(&archived)
-        .filter_map(|v| Item::of(v, vocab, now))
-        .collect())
-}
-
 const DAY_MS: i64 = 86_400_000;
 
 /// A planned release's tasks, counted.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ReleaseProgress {
     pub id: String,
     pub name: Option<String>,
@@ -151,7 +100,7 @@ pub struct ReleaseProgress {
 }
 
 /// The agent work left at the agents' pace, and the open tasks waiting on someone.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct WorkLeft {
     pub minutes: Spread<f64>,
     pub waiting: usize,
@@ -159,7 +108,7 @@ pub struct WorkLeft {
 
 /// What the overview's Progress tab shows of a project (ATM-722), in its summary, so the overview loads no project's
 /// tasks for it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct ProgressOverview {
     /// Done, of all but the skipped (the archive too).
     pub done: usize,
@@ -174,13 +123,13 @@ pub struct ProgressOverview {
 }
 
 /// Where the loop works next, by the whole project's forecast: a sprint, or none for the backlog.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct LoopPlace {
     pub sprint: Option<SprintId>,
 }
 
 /// The forecast the stats serve: the slice's, with the row the loop works on next (none when nothing is left).
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, specta::Type)]
 pub struct StatsForecast {
     #[serde(flatten)]
     pub forecast: Forecast,
@@ -189,25 +138,121 @@ pub struct StatsForecast {
 
 /// The project's stats for a slice and period: its progress, forecast and time use, and the whole project's numbers,
 /// histogram and actors (they describe it, not the slice). The default is a project without tasks'.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, specta::Type)]
 pub struct ProjectStats {
     pub progress: Progress,
     pub forecast: StatsForecast,
     /// None when nobody worked in the period.
     pub time_use: Option<TimeUse>,
     pub stats: ProjectNumbers,
-    pub histogram: Histogram,
+    /// Left out where it isn't drawn (the Kanban page's heading, ATM-1352).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Histogram)]
+    pub histogram: Option<Histogram>,
     pub actors: Actors,
 }
 
-/// What the overview's Progress tab shows of a project.
+impl ProjectStats {
+    /// The same, without its histogram.
+    #[must_use]
+    pub fn without_histogram(self) -> Self {
+        Self {
+            histogram: None,
+            ..self
+        }
+    }
+}
+
+fn planned_sprints(project: &Project) -> Result<Option<crate::sprints::SprintPlan>> {
+    if project.data().vocabulary()?.sprints.is_empty() {
+        return crate::sprints::planned_task_sprints(project).map(Some);
+    }
+    Ok(None)
+}
+
+fn digest_items(
+    project: &Project,
+    digest: &TaskDigest,
+    vocab: &Vocabulary,
+    now: Instant,
+) -> Result<Vec<Item>> {
+    let plan = planned_sprints(project)?;
+    let sprint_of = |task: &Task| -> Option<SprintId> {
+        match &plan {
+            Some(plan) => task
+                .id()
+                .and_then(|id| plan.places.get(id))
+                .map(|p| p.sprint.clone()),
+            None => crate::sprints::task_sprint(vocab, task).map(|p| p.sprint),
+        }
+    };
+    let spans_of = |spans: Vec<crate::work::Span>| -> Vec<(i64, i64, Option<Actor>)> {
+        spans
+            .into_iter()
+            .map(|s| (millis(s.from), millis(s.to), s.by))
+            .collect()
+    };
+    let answers = digest.waiting_answers(project, vocab);
+    Ok(digest
+        .tasks()
+        .filter_map(|entry| {
+            let task = &entry.task;
+            let id = entry.id()?;
+            let answer = answers.get(id);
+            let spans = entry
+                .work_now(vocab, now)
+                .map(|w| w.spans)
+                .unwrap_or_default();
+            Some(Item {
+                id: id.clone(),
+                key: entry.key.clone(),
+                kind: entry.kind,
+                sprint: sprint_of(task),
+                agent_work: answer.is_some_and(|a| a.agent_work),
+                waiting_on: answer.and_then(|a| a.waiting.as_ref()).map(|w| w.on),
+                with_user: task.is_with_user(),
+                archived: entry.archived,
+                spans: spans_of(spans),
+                task: task.clone(),
+            })
+        })
+        .collect())
+}
+
+fn open_releases(vocab: &Vocabulary, digest: &TaskDigest) -> Vec<ReleaseProgress> {
+    let placed: Vec<(Option<&atm_common::ReleaseId>, Option<Kind>)> = digest
+        .tasks()
+        .map(|t| (t.release.as_ref(), t.kind))
+        .collect();
+    vocab
+        .releases
+        .iter()
+        .filter(|r| r.state() == atm_common::ReleaseState::Planned)
+        .map(|r| {
+            let own: Vec<Option<Kind>> = placed
+                .iter()
+                .filter(|(release, _)| *release == Some(r.id()))
+                .map(|(_, kind)| *kind)
+                .filter(|kind| *kind != Some(Kind::Skipped))
+                .collect();
+            ReleaseProgress {
+                id: r.id().to_string(),
+                name: r.name().map(String::from),
+                done: own.iter().filter(|k| **k == Some(Kind::Done)).count(),
+                total: own.len(),
+            }
+        })
+        .collect()
+}
+
+/// What the overview's Progress tab shows of a project, from its digest.
 ///
 /// # Errors
 /// Task data that can't be read.
-pub fn overview(project: &Project, now: Instant) -> Result<ProgressOverview> {
-    let planned = crate::sprints::planned_vocabulary(project)?;
+pub fn overview(project: &Project, digest: &TaskDigest, now: Instant) -> Result<ProgressOverview> {
+    let planned = project.data().vocabulary()?;
     let vocab = &planned;
-    let all = items(project, vocab, now)?;
+    let all = digest_items(project, digest, vocab, now)?;
     let now = millis(now);
     let counted: Vec<&Item> = all
         .iter()
@@ -217,16 +262,7 @@ pub fn overview(project: &Project, now: Instant) -> Result<ProgressOverview> {
         .iter()
         .filter(|i| i.kind == Some(Kind::Done))
         .count();
-    let open_releases: Vec<ReleaseProgress> = crate::releases::release_views(project)?
-        .into_iter()
-        .filter(|r| r.release.release().state() == atm_common::ReleaseState::Planned)
-        .map(|r| ReleaseProgress {
-            id: r.release.release().id().to_string(),
-            name: r.release.release().name().map(String::from),
-            done: r.done,
-            total: r.total,
-        })
-        .collect();
+    let open_releases = open_releases(vocab, digest);
     let finished: Vec<i64> = counted
         .iter()
         .filter(|i| i.kind == Some(Kind::Done))
@@ -236,7 +272,6 @@ pub fn overview(project: &Project, now: Instant) -> Result<ProgressOverview> {
     for at in &finished {
         *by_day.entry(at.div_euclid(DAY_MS)).or_default() += 1;
     }
-    // Scope by creation (a task without its time counts from the first time known), less what was done by then
     let earliest = all
         .iter()
         .flat_map(|i| {
@@ -275,7 +310,7 @@ pub fn overview(project: &Project, now: Instant) -> Result<ProgressOverview> {
             .iter()
             .filter(|i| i.kind != Some(Kind::Done) && i.agent_work)
             .count();
-        #[allow(clippy::cast_precision_loss)] // reason: a count of tasks
+        #[allow(clippy::cast_precision_loss, reason = "a count of tasks")]
         let left = left as f64;
         WorkLeft {
             minutes: Spread::of([left * pace.likely, left * pace.low, left * pace.high]),
@@ -292,15 +327,27 @@ pub fn overview(project: &Project, now: Instant) -> Result<ProgressOverview> {
     })
 }
 
-/// The project's stats, progress and forecast, for `query`'s slice and period, at `now`.
+/// The project's stats, progress and forecast, for `query`'s slice and period, at `now`, from its digest read whole.
 ///
 /// # Errors
 /// Task data that can't be read.
 pub fn project_stats(project: &Project, query: &StatsQuery, now: Instant) -> Result<ProjectStats> {
-    // An unmigrated project's phases are its sprints, as the sprint views count them
-    let planned = crate::sprints::planned_vocabulary(project)?;
+    project_stats_of(project, query, now, &TaskDigest::read(project)?)
+}
+
+/// The project's stats, progress and forecast, for `query`'s slice and period, at `now`, from `digest`.
+///
+/// # Errors
+/// Task data that can't be read.
+pub fn project_stats_of(
+    project: &Project,
+    query: &StatsQuery,
+    now: Instant,
+    digest: &TaskDigest,
+) -> Result<ProjectStats> {
+    let planned = project.data().vocabulary()?;
     let vocab = &planned;
-    let all = items(project, vocab, now)?;
+    let all = digest_items(project, digest, vocab, now)?;
     let now = millis(now);
     let slice: Vec<&Item> = match &query.tasks {
         Some(named) => all.iter().filter(|i| i.named(named)).collect(),
@@ -314,7 +361,7 @@ pub fn project_stats(project: &Project, query: &StatsQuery, now: Instant) -> Res
             end: to.unwrap_or(now),
         }),
     };
-    let record = project.store().record()?;
+    let settings = &project.data().settings(&project.settings()?);
     let whole = forecast::forecast(&history, &history, vocab, now);
     let next = whole.next_in_loop(vocab).map(|r| LoopPlace {
         sprint: r.sprint.clone(),
@@ -328,8 +375,8 @@ pub fn project_stats(project: &Project, query: &StatsQuery, now: Instant) -> Res
         progress: progress::progress(&slice, vocab),
         forecast: StatsForecast { forecast, next },
         time_use: time::time_use(&slice, period, now),
-        stats: time::project_numbers(&history, record, vocab, now),
-        histogram: time::histogram(&history),
+        stats: time::project_numbers(&history, settings, vocab, now),
+        histogram: Some(time::histogram(&history)),
         actors: people::actors(&history, now),
     })
 }

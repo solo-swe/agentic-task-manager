@@ -1,5 +1,3 @@
-// ATM-1143: the view's settings on their own. The filters' rules (filters.ts) and the storage (view-store.ts) are
-// stubbed: what is checked is what the settings hand them and keep
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACTIVE, emptyFilters, filtersFrom, type FilterGroup, type Filters } from '../../src/lib/filters';
 import { NO_SPRINTS, type SprintModel } from '../../src/lib/sprints';
@@ -30,7 +28,6 @@ const settings = () =>
     () => sprints,
     () => tab,
   );
-// A group left out is an empty one (filtersFrom makes an empty set of a missing list)
 const filtering = (values: Partial<Record<FilterGroup, string[]>>): Filters =>
   filtersFrom(values as Record<FilterGroup, string[]>);
 

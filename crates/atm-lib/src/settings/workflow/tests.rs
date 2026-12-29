@@ -1,6 +1,4 @@
-//! The workflow: none until set, its type and what is given set, the rest kept, the trailer rule set or removed.
-
-use atm_common::project_info::{Branches, WorkflowType};
+use atm_common::project::{Branches, WorkflowType};
 use serde_json::json;
 
 use super::super::test_support::{meta, project_with, shared_only};
@@ -45,7 +43,6 @@ fn what_is_given_is_set_and_the_rest_kept() {
         meta(&p)["workflow"],
         json!({"type": "pull-request", "base": "main", "verify": false, "max_rounds": 5, "commit_template": "{id}: {name}", "shared": true, "branches": "task"})
     );
-    // Back to the shared branch: written, not removed, so the choice shows
     let shared = WorkflowChange {
         branches: Some(Branches::Shared),
         ..WorkflowChange::default()
@@ -75,7 +72,6 @@ fn a_branch_per_task_is_refused_where_the_store_keeps_the_shared_branch_only_and
         "--branches task can't be set: its tasks are kept with the work"
     );
     assert_eq!(meta(&p)["workflow"], before["workflow"], "nothing written");
-    // The shared branch, and the rest, are set as ever
     let shared = WorkflowChange {
         branches: Some(Branches::Shared),
         verify: Some(false),
@@ -152,11 +148,11 @@ fn rounds_that_arent_a_positive_whole_number_are_refused_and_nothing_written() {
 }
 
 #[test]
-fn what_atm_doesnt_know_in_the_workflow_is_kept() {
+fn a_workflow_set_keeps_what_it_isnt_given() {
     let mut p = project_with(
         &json!([]),
         &json!([]),
-        &json!({"workflow": {"type": "direct", "own": 1, "verify": true}}),
+        &json!({"workflow": {"type": "direct", "verify": true, "max_rounds": 2}}),
     );
     let change = WorkflowChange {
         verify: Some(false),
@@ -165,6 +161,6 @@ fn what_atm_doesnt_know_in_the_workflow_is_kept() {
     set_workflow(&mut p, Some("pull-request"), &change).unwrap();
     assert_eq!(
         serde_json::to_string(&meta(&p)["workflow"]).unwrap(),
-        r#"{"type":"pull-request","own":1,"verify":false}"#
+        r#"{"type":"pull-request","verify":false,"max_rounds":2}"#
     );
 }

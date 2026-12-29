@@ -1,7 +1,3 @@
-//! A working copy on the disk (a test's own folder) with a scripted git: the files atm reads (through no symbolic link,
-//! a start of one), the working state's sizes, and submodules, a folder with a checkout of its own (`.git`) that git
-//! records as a commit, down to a nested one.
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -17,13 +13,10 @@ fn on(root: &Path, git: &Arc<ScriptedGit>) -> GitVcs {
     GitVcs::with_git(root, crate::git::test_support::scripted(git))
 }
 
-/// `ls-files --stage` of one folder, as the submodule lookup asks it.
 fn staged(folder: &str) -> Vec<&str> {
     vec!["--literal-pathspecs", "ls-files", "--stage", "--", folder]
 }
 
-/// A project with a submodule at `lib` (with `inner`, a submodule of its own, in it) and a folder `vendor` with a
-/// checkout of its own that the project doesn't record as one.
 fn project() -> (TestDir, Arc<ScriptedGit>) {
     let dir = TestDir::new();
     dir.with_file("lib/.git", "gitdir: ../.git/modules/lib");

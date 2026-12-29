@@ -1,5 +1,3 @@
-//! The customization in memory, as its file would have it: a test's, and a runtime's that keeps nothing.
-
 use std::sync::{Mutex, PoisonError};
 
 use atm_common::{CustomizationRecord, Result, Revision};

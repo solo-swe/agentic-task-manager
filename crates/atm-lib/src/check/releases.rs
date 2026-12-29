@@ -1,11 +1,6 @@
-//! The project's releases as its sprints and tasks see them: a sprint's release must be one, and a planned release
-//! whose tasks are all merged is worth a word.
-
 use atm_common::quote::quoted;
 use atm_common::{Kind, ReleaseState, Task, Vocabulary};
 
-/// A sprint naming a release that isn't one of `meta.releases` is an error. One atm can't read as a release ID is the
-/// typed report's to name ([`super::malformed`]).
 pub(super) fn check_sprint_releases(vocab: &Vocabulary, errors: &mut Vec<String>) {
     for sprint in &vocab.sprints {
         if let Some(release) = sprint.release()
@@ -20,8 +15,6 @@ pub(super) fn check_sprint_releases(vocab: &Vocabulary, errors: &mut Vec<String>
     }
 }
 
-/// A planned release whose tasks (skipped ones aside) are all merged: recorded before T-486, when only one PR's tasks
-/// counted. The warning names the `atm vcs pushed` that releases it: the PR of its last merge.
 pub(super) fn check_merged_releases(
     vocab: &Vocabulary,
     tasks: &[Task],

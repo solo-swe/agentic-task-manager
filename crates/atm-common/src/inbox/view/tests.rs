@@ -1,5 +1,3 @@
-//! An item given out after a move or where it is shown, what its tasks are now, and its thread as it reads.
-
 use serde_json::{Value, json};
 
 use super::{ChangedItem, ShownItem, TaskState};
@@ -218,7 +216,6 @@ fn a_thread_reads_each_reply_with_whether_a_question_is_still_open() {
             Some(&ProjectReference::parse("LFB").unwrap())
         )
     );
-    // A reply without a time, or with text that isn't one, has none
     assert_eq!((thread[3].at, thread[4].at), (None, None));
     let odd =
         item(&json!({"id": "IN-3", "state": "created", "replies": [{"id": "r1", "at": "soon"}]}));

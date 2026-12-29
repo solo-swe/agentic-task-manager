@@ -1,15 +1,5 @@
-//! Made-up absolute paths for the unit tests whose fakes never touch the disk (a scripted git's working copy, a fake
-//! environment's home folder, a project the memory store lists): absolute on the platform running the test, so the
-//! code under test takes them as it takes a real one (ATM-994, CR-348's mechanism A). `/repo` isn't absolute on
-//! Windows, which needs a drive: there atm would make it absolute from the current folder (`D:\repo`), and a file in
-//! it would land outside it.
-//!
-//! A test that needs a real folder on the disk uses [`crate::test_dir::TestDir`] instead. Shared by every crate's tests
-//! through atm-common's `test-dir` feature, as `TestDir` is.
-
 use std::path::PathBuf;
 
-/// What a made-up absolute path starts with on this platform: `/` on Unix, a drive on Windows.
 const ROOT: &str = if cfg!(windows) { "C:/" } else { "/" };
 
 /// The made-up absolute path `rest` names from the root (`repo`, `home/ana/.claude`), in the form atm writes one
@@ -50,7 +40,6 @@ mod tests {
         }
         let root = if cfg!(windows) { "C:/" } else { "/" };
         assert_eq!(absolute_text("work/main"), format!("{root}work/main"));
-        // A part joined onto it is in it
         assert!(absolute("repo").join("a.txt").starts_with(absolute("repo")));
     }
 

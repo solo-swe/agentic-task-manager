@@ -1,5 +1,3 @@
-//! What atm was given on its standard input: a harness's hook's JSON (`claim heartbeat --auto`, `review inbox --hook`).
-
 use std::io::{IsTerminal, Read};
 
 /// At most `limit` bytes of standard input, as text; none from a terminal (nobody is typing a hook's input) or when it

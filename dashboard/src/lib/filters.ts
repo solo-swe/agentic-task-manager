@@ -1,8 +1,8 @@
 import { shortAgent } from './claims';
 import { componentLabel, componentOrder, type Component } from './components';
-import { compareTasks } from './keys';
 import { activeSprint, effectiveRelease, NO_SPRINTS, type SprintModel, type SprintState } from './sprints';
 import { STAGE_LABELS, STAGES, stageOf, type Stage } from './stages';
+import type { OfferedValues } from './tally';
 import type { Task } from './types';
 import { startedBy } from './work';
 import {
@@ -59,7 +59,6 @@ export interface FilterOption {
   state?: SprintState;
 }
 
-// The active sprint's ID per model: valuesOf asks for it once per task
 const activeIds = new WeakMap<SprintModel, string | undefined>();
 function activeId(model: SprintModel): string | undefined {
   if (!activeIds.has(model)) activeIds.set(model, activeSprint(model)?.id);
@@ -128,7 +127,6 @@ export function filtersFrom(values: Record<FilterGroup, string[]>): Filters {
   };
 }
 
-/** Position in a vocabulary list; values it doesn't list come after, alphabetically. */
 function byVocabulary(ids: string[]) {
   const rank = (v: string) => (ids.includes(v) ? ids.indexOf(v) : ids.length);
   return (a: string, b: string) => rank(a) - rank(b) || a.localeCompare(b);
@@ -166,13 +164,8 @@ function valuesOf(group: FilterGroup, t: Task, vocab: Vocabulary, model: SprintM
   return [group === 'type' ? t.type : t.status];
 }
 
-/**
- * The Sprint filter's options: the active sprint, the planned ones in order, the backlog, then the closed ones, most
- * recent first; only sprints that have tasks here, and the backlog when some task has no sprint. The active one's
- * value is ACTIVE, so selecting it follows the project to its next active sprint.
- */
-function sprintOptions(tasks: Task[], model: SprintModel): FilterOption[] {
-  const used = new Set(tasks.map((t) => model.sprintOf(t) ?? BACKLOG));
+function sprintOptions(holding: string[], model: SprintModel): FilterOption[] {
+  const used = new Set(holding);
   const rank = { active: 0, planned: 1, closed: 3 } as const;
   const sprints = model.sprints
     .map((s, i) => ({ s, i }))
@@ -191,34 +184,30 @@ function sprintOptions(tasks: Task[], model: SprintModel): FilterOption[] {
 }
 
 /**
- * Filter buttons for the values in the data: sprints (sprintOptions), releases alphabetically, components in the
- * project's order with their labels, types,
- * statuses and priorities in the vocabulary's order and with its labels. Statuses list the whole vocabulary, so a
- * status no task has yet (To Do once everything is done) can still be chosen.
+ * Filter buttons for the values in use (ATM-1221: as atm's tally offers them, lib/tally.ts): sprints (sprintOptions),
+ * releases alphabetically, components in the project's order with their labels, types, statuses and priorities in the
+ * vocabulary's order and with its labels. Statuses list the whole vocabulary, so a status no task has yet (To Do once
+ * everything is done) can still be chosen.
  */
 export function filterOptions(
-  tasks: Task[],
+  values: OfferedValues,
   vocab: Vocabulary = DEFAULT_VOCABULARY,
   model: SprintModel = NO_SPRINTS,
   components: readonly Component[] = [],
 ): Record<FilterGroup, FilterOption[]> {
-  const values = (group: FilterGroup) =>
-    [...new Set(tasks.flatMap((t) => valuesOf(group, t, vocab, model)))].sort((a, b) => a.localeCompare(b));
-  const types = [...new Set(tasks.map((t) => t.type))].sort(byVocabulary(vocab.types.map((t) => t.id)));
-  // Every status of the project, also those no task has now, then any unknown one a task uses
-  const statuses = [...new Set([...vocab.statuses.map((s) => s.id), ...tasks.map((t) => t.status)])].sort(
+  const named = (list: string[]) => [...new Set(list)].sort((a, b) => a.localeCompare(b));
+  const types = [...new Set(values.type)].sort(byVocabulary(vocab.types.map((t) => t.id)));
+  const statuses = [...new Set([...vocab.statuses.map((s) => s.id), ...values.status])].sort(
     (a, b) => statusRank(vocab, a) - statusRank(vocab, b) || a.localeCompare(b),
   );
-  const priorities = [...new Set(tasks.map((t) => priorityOf(vocab, t)))].sort(
-    (a, b) => priorityRank(vocab, a) - priorityRank(vocab, b),
-  );
-  const labels = [...new Set(tasks.flatMap((t) => labelsOf(vocab, t)))].sort(labelOrder(vocab));
-  const agents = values('agent');
-  const stages = new Set(tasks.flatMap((t) => valuesOf('stage', t, vocab, model)));
+  const priorities = [...new Set(values.priority)].sort((a, b) => priorityRank(vocab, a) - priorityRank(vocab, b));
+  const labels = [...new Set(values.label)].sort(labelOrder(vocab));
+  const agents = named(values.agent);
+  const stages = new Set(values.stage);
   return {
-    sprint: sprintOptions(tasks, model),
-    release: values('release').map((r) => ({ value: r, label: r })),
-    component: values('component')
+    sprint: sprintOptions(values.sprint, model),
+    release: named(values.release).map((r) => ({ value: r, label: r })),
+    component: named(values.component)
       .sort(componentOrder(components))
       .map((c) => ({ value: c, label: componentLabel(components, c) })),
     type: types.map((t) => ({ value: t, label: typeLabel(vocab, t) })),
@@ -265,55 +254,5 @@ export interface FacetCounts {
   values: ReadonlyMap<string, number>;
 }
 
-/**
- * Faceted counts for the filter buttons: for each group, how many tasks each value would show given the selections
- * in the other groups (the group's own selection is ignored, so a count says what clicking that value adds).
- */
-export function facetCounts(
-  tasks: Task[],
-  filters: Filters,
-  vocab: Vocabulary = DEFAULT_VOCABULARY,
-  model: SprintModel = NO_SPRINTS,
-): Record<FilterGroup, FacetCounts> {
-  const result = {} as Record<FilterGroup, FacetCounts>;
-  filters = applied(filters, model);
-  for (const group of FILTER_GROUPS) {
-    const others = filterTasks(tasks, { ...filters, [group]: new Set<string>() }, vocab, model);
-    const values = new Map<string, number>();
-    for (const t of others) {
-      for (const v of valuesOf(group, t, vocab, model)) values.set(v, (values.get(v) ?? 0) + 1);
-    }
-    result[group] = { all: others.length, values };
-  }
-  return result;
-}
-
-/**
- * Keyword search: every word of `query` must appear (case-insensitively) in the task's ID, name, description, type
- * or labels. An empty query matches everything.
- */
-export function searchTasks(tasks: Task[], query: string): Task[] {
-  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (terms.length === 0) return tasks;
-  return tasks.filter((t) => {
-    const labels = Array.isArray(t.labels) ? t.labels.join(' ') : '';
-    const text = `${t.id} ${t.key ?? ''} ${t.name} ${t.description ?? ''} ${t.type} ${labels}`.toLowerCase();
-    return terms.every((term) => text.includes(term));
-  });
-}
-
+/** The List tab's order (atm's, ATM-1235): as in the file, or by priority (most urgent first), then phase, then ID */
 export type ListSort = 'file' | 'priority';
-
-/**
- * The List tab's order: as in the file, or by priority (most urgent first), then phase, then ID — the order agents
- * pick tasks in within a phase.
- */
-export function sortTasks(tasks: Task[], sort: ListSort, vocab: Vocabulary = DEFAULT_VOCABULARY): Task[] {
-  if (sort === 'file') return tasks;
-  return [...tasks].sort(
-    (a, b) =>
-      priorityRank(vocab, priorityOf(vocab, a)) - priorityRank(vocab, priorityOf(vocab, b)) ||
-      a.phase - b.phase ||
-      compareTasks(a, b),
-  );
-}

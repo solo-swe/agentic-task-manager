@@ -1,7 +1,4 @@
-//! The project's short name, its tasks' key prefix (ADR-007 §6): changed, the old one kept to find its tasks.
-
 use atm_common::{Error, ProjectKey, Result};
-use atm_db::working::ChangeData;
 
 use crate::project::Project;
 
@@ -25,16 +22,15 @@ pub struct KeySet {
 /// # Errors
 /// The same key it has.
 pub fn set_project_key(project: &mut Project, key: &ProjectKey) -> Result<KeySet> {
-    project.change(|work: &mut ChangeData| {
-        let keyed = atm_common::keys::keys_format(&work.record);
-        let from = work.record.key().cloned();
+    project.change_settings(|settings| {
+        let keyed = atm_common::keys::keys_format(settings.info());
+        let from = settings.key().cloned();
         if from.as_ref() == Some(key) {
             return Err(Error::Invalid(format!(
                 "the project's key is {key} already"
             )));
         }
-        let mut history: Vec<String> = work
-            .record
+        let mut history: Vec<String> = settings
             .key_history()
             .filter(|h| !h.eq_ignore_ascii_case(key.as_str()))
             .map(String::from)
@@ -46,7 +42,7 @@ pub fn set_project_key(project: &mut Project, key: &ProjectKey) -> Result<KeySet
         {
             history.push(old.to_string());
         }
-        work.record.set_key(key.clone(), &history);
+        settings.set_key(key.clone(), &history);
         Ok(KeySet {
             from: from.clone(),
             to: key.clone(),

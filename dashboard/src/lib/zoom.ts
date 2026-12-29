@@ -1,13 +1,5 @@
 import { getPref, setPref } from './prefs';
 
-// The document viewer's zoom (ATM-864): the page as a whole, as a print layout zooms, its text laid out as at 100%, in
-// steps from 50% to 200%, or fitted to the viewer (its width, or the whole page); kept per viewer (the window and a
-// document's own page) in the browser's storage. A level that isn't a step (a fitted one, a stored one from elsewhere)
-// moves to the next step either way.
-//
-// The diff viewer's (ATM-978): the same steps, one level for each of its views. In the source view, the code's text
-// size; in the rendered view, a Markdown file's page scaled as a whole, as the document viewer's is.
-
 /** The levels, in percent */
 export const ZOOM_STEPS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200] as const;
 export const ZOOM_DEFAULT = 100;
@@ -34,7 +26,6 @@ export function zoomOut(level: number): number {
   return [...ZOOM_STEPS].reverse().find((s) => s < level) ?? ZOOM_MIN;
 }
 
-/** The stored levels (a stored `null` reads as none) */
 function stored(): Record<string, number> {
   return getPref('documentZoom', {}) ?? {};
 }

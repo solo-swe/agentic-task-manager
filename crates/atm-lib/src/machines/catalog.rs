@@ -1,15 +1,97 @@
-//! What a machine's `atm service` answers about itself, read as the picker of its projects needs it
-//! (docs/remote-access-design.md §5.3, flows 1 and 2): whether it answers as atm, its workspaces, and each one's
-//! projects. Its answers are data from another machine: read leniently, anything not as expected left out.
-
 use atm_common::{MachineGroup, MachineId, ProjectId, RemoteEntryKind, WorkspaceId};
-use serde::Serialize;
-use serde_json::Value;
+use serde::de::IgnoredAny;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::remote::RemoteReply;
 
+#[derive(Debug)]
+struct AnswerValue<T>(Option<T>);
+
+impl<T> Default for AnswerValue<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for AnswerValue<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum AnswerShape<T> {
+            Read(T),
+            Other(IgnoredAny),
+        }
+        Ok(Self(match AnswerShape::<T>::deserialize(deserializer)? {
+            AnswerShape::Read(value) => Some(value),
+            AnswerShape::Other(_) => None,
+        }))
+    }
+}
+
+impl AnswerValue<String> {
+    fn text(self) -> Option<String> {
+        self.0.filter(|s| !s.is_empty())
+    }
+}
+
+fn answer<'a, T: Deserialize<'a>>(body: &'a [u8]) -> Option<T> {
+    serde_json::from_slice::<AnswerValue<T>>(body).ok()?.0
+}
+
+#[derive(Deserialize)]
+struct WhoamiAnswer {
+    #[serde(default)]
+    atm: AnswerValue<bool>,
+    #[serde(default)]
+    version: AnswerValue<String>,
+}
+
+#[derive(Deserialize)]
+struct WorkspacesAnswer {
+    #[serde(default)]
+    workspaces: AnswerValue<Vec<AnswerValue<WorkspaceAnswer>>>,
+}
+
+#[derive(Deserialize)]
+struct WorkspaceAnswer {
+    #[serde(default)]
+    id: AnswerValue<String>,
+    #[serde(default)]
+    name: AnswerValue<String>,
+}
+
+#[derive(Deserialize)]
+struct ProjectsAnswer {
+    #[serde(default)]
+    projects: AnswerValue<Vec<AnswerValue<ProjectAnswer>>>,
+}
+
+#[derive(Deserialize)]
+struct ProjectAnswer {
+    #[serde(default)]
+    id: AnswerValue<String>,
+    #[serde(default)]
+    name: AnswerValue<String>,
+    #[serde(default)]
+    path: AnswerValue<String>,
+    #[serde(default)]
+    missing: AnswerValue<bool>,
+    #[serde(default)]
+    summary: AnswerValue<ProjectSummaryAnswer>,
+}
+
+#[derive(Deserialize)]
+struct ProjectSummaryAnswer {
+    #[serde(default)]
+    key: AnswerValue<String>,
+}
+
+fn items<T>(list: AnswerValue<Vec<AnswerValue<T>>>) -> impl Iterator<Item = T> {
+    list.0.into_iter().flatten().filter_map(|item| item.0)
+}
+
 /// One of a machine's own workspaces, with its projects, as the picker shows them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct MachineWorkspace {
     pub id: WorkspaceId,
     /// The name it shows there, when it has one
@@ -20,7 +102,7 @@ pub struct MachineWorkspace {
 }
 
 /// One project of a machine's workspace, as that machine lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct MachineProject {
     pub id: ProjectId,
     pub name: String,
@@ -41,24 +123,24 @@ pub fn atm_version(reply: &RemoteReply) -> Option<String> {
     if reply.status != 200 {
         return None;
     }
-    let body: Value = serde_json::from_slice(&reply.body).ok()?;
-    if body.get("atm") != Some(&Value::Bool(true)) {
+    let body: WhoamiAnswer = answer(&reply.body)?;
+    if body.atm.0 != Some(true) {
         return None;
     }
-    Some(body["version"].as_str().unwrap_or_default().to_string())
+    Some(body.version.0.unwrap_or_default())
 }
 
 /// A machine's workspaces from its `api/v2/workspaces` answer `body`, in its order: their IDs and names; one without a
 /// usable ID left out.
 #[must_use]
 pub fn workspaces_of(body: &[u8]) -> Vec<(WorkspaceId, Option<String>)> {
-    let Ok(body) = serde_json::from_slice::<Value>(body) else {
+    let Some(body) = answer::<WorkspacesAnswer>(body) else {
         return Vec::new();
     };
-    listed(&body, "workspaces")
+    items(body.workspaces)
         .filter_map(|w| {
-            let id = WorkspaceId::parse(w["id"].as_str()?).ok()?;
-            Some((id, text(&w["name"])))
+            let id = WorkspaceId::parse(&w.id.0?).ok()?;
+            Some((id, w.name.text()))
         })
         .collect()
 }
@@ -73,19 +155,19 @@ pub fn projects_of(
     machine: &MachineId,
     workspace: &WorkspaceId,
 ) -> Vec<MachineProject> {
-    let Ok(body) = serde_json::from_slice::<Value>(body) else {
+    let Some(body) = answer::<ProjectsAnswer>(body) else {
         return Vec::new();
     };
     let all = all_listed(groups, machine, workspace);
-    listed(&body, "projects")
+    items(body.projects)
         .filter_map(|p| {
-            let id = ProjectId::parse(p["id"].as_str()?).ok()?;
-            let path = text(&p["path"])?;
+            let id = ProjectId::parse(&p.id.0?).ok()?;
+            let path = p.path.text()?;
             let listed = all || lists(groups, machine, workspace, &path);
             Some(MachineProject {
-                name: text(&p["name"]).unwrap_or_else(|| id.to_string()),
-                key: text(&p["summary"]["key"]),
-                missing: p["missing"] == Value::Bool(true),
+                name: p.name.text().unwrap_or_else(|| id.to_string()),
+                key: p.summary.0.and_then(|s| s.key.text()),
+                missing: p.missing.0 == Some(true),
                 id,
                 path,
                 listed,
@@ -109,7 +191,6 @@ fn lists(
     entries(groups, machine, workspace).any(|kind| kind == RemoteEntryKind::Project { path })
 }
 
-/// What `groups` list of `machine`'s `workspace`.
 fn entries<'a>(
     groups: &'a [MachineGroup],
     machine: &'a MachineId,
@@ -121,16 +202,6 @@ fn entries<'a>(
         .flat_map(MachineGroup::entries)
         .filter(move |e| e.workspace() == *workspace)
         .filter_map(atm_common::RemoteEntry::kind)
-}
-
-/// The list `key` of `body`: nothing when it isn't one.
-fn listed<'a>(body: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
-    body[key].as_array().into_iter().flatten()
-}
-
-/// A string that isn't empty.
-fn text(value: &Value) -> Option<String> {
-    value.as_str().filter(|s| !s.is_empty()).map(str::to_string)
 }
 
 #[cfg(test)]

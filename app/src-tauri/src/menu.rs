@@ -1,17 +1,11 @@
-//! The app's menus (T-512, docs/app-desktop-ui-design.md §6): one definition, here, for every platform. On macOS it is
-//! the menu bar; on Windows and Linux it is attached to each window and hidden, and the page draws the same menus from
-//! the `menu` command (T-513). An item sends the window in front a [`MenuAction`] on its channel (`subscribe_menu`);
-//! the page does what the same control does. Quit and New Window the app does itself. What the menu shows checked (the
-//! view, the sidebar, the filters, archived tasks) the page reports with `menu_state`.
-
 use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::sync::Mutex;
 
-use atm_common::{ProjectId, WorkspaceId};
+use atm_common::shortcuts::{kept_shortcuts, shortcut_in_force};
+use atm_common::{KeyCombo, PlatformFamily, ProjectId, ShortcutChoice, WorkspaceId};
 use atm_lib::workspaces::WorkspaceOverview;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use specta::Type;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow};
@@ -40,14 +34,12 @@ pub enum MenuAction {
     CloseTab,
     /// The tab closed last in the window's workspace, opened again (ATM-889)
     ReopenClosedTab,
+    /// The quick add, to jot an item down in a project's inbox (ATM-1173): also what its system-wide shortcut sends
+    QuickAdd,
     CopyLink,
     Find,
-    ShowGraph,
-    ShowKanban,
-    ShowList,
-    ShowAgents,
-    ShowProgress,
-    ShowProject,
+    /// A tab of the project's page, by its name (ATM-1320)
+    View(TabName),
     ToggleSidebar,
     ToggleFilters,
     ToggleArchived,
@@ -77,7 +69,7 @@ pub enum MenuAction {
 }
 
 /// The actions without an ID, every one of them (the tests check each has an item).
-pub const ACTIONS: [MenuAction; 33] = [
+pub const ACTIONS: [MenuAction; 28] = [
     MenuAction::About,
     MenuAction::CheckForUpdates,
     MenuAction::Settings,
@@ -85,14 +77,9 @@ pub const ACTIONS: [MenuAction; 33] = [
     MenuAction::NewWindow,
     MenuAction::CloseTab,
     MenuAction::ReopenClosedTab,
+    MenuAction::QuickAdd,
     MenuAction::CopyLink,
     MenuAction::Find,
-    MenuAction::ShowGraph,
-    MenuAction::ShowKanban,
-    MenuAction::ShowList,
-    MenuAction::ShowAgents,
-    MenuAction::ShowProgress,
-    MenuAction::ShowProject,
     MenuAction::ToggleSidebar,
     MenuAction::ToggleFilters,
     MenuAction::ToggleArchived,
@@ -113,27 +100,117 @@ pub const ACTIONS: [MenuAction; 33] = [
     MenuAction::Quit,
 ];
 
+/// A tab of a project's page as the page names it (`kanban`, `inbox`, …): 1 to 32 lowercase letters, digits, `-` and
+/// `_`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(try_from = "String", into = "String")]
+#[specta(transparent)]
+pub struct TabName(String);
+
+impl TabName {
+    /// Its text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for TabName {
+    type Error = String;
+
+    fn try_from(name: String) -> Result<Self, String> {
+        let fits = (1..=32).contains(&name.len())
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'));
+        if fits {
+            Ok(Self(name))
+        } else {
+            Err(format!("{name:?} isn't a tab's name"))
+        }
+    }
+}
+
+impl From<TabName> for String {
+    fn from(name: TabName) -> Self {
+        name.0
+    }
+}
+
+/// A tab of a project's page as the View menu lists it: its name, its label, and its number in the tab bar (1 to 9),
+/// none for a tab the bar doesn't show or past the ninth.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
+pub struct MenuTab {
+    pub tab: TabName,
+    pub label: String,
+    #[serde(default)]
+    pub number: Option<u8>,
+}
+
+fn tabs_kept<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<MenuTab>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum GivenTab {
+        Tab(MenuTab),
+        Other(serde::de::IgnoredAny),
+    }
+    let given = Vec::<GivenTab>::deserialize(deserializer)?;
+    let mut kept: Vec<MenuTab> = Vec::new();
+    for tab in given.into_iter().filter_map(|tab| match tab {
+        GivenTab::Tab(tab) => Some(tab),
+        GivenTab::Other(_) => None,
+    }) {
+        let number_free = tab.number.is_none_or(|n| {
+            (1..=9).contains(&n) && !kept.iter().any(|other| other.number == Some(n))
+        });
+        let known = kept.iter().any(|other| other.tab == tab.tab);
+        if number_free && !known && (1..=64).contains(&tab.label.chars().count()) {
+            kept.push(tab);
+        }
+    }
+    Ok(kept)
+}
+
 impl MenuAction {
     /// The menu item's ID: the action's name, with the project's or workspace's ID after a colon.
     #[must_use]
     pub fn id(&self) -> String {
-        let value = serde_json::to_value(self).unwrap_or(Value::Null);
-        let kind = value["kind"].as_str().unwrap_or_default();
-        match value["id"].as_str() {
-            Some(id) => format!("{kind}:{id}"),
-            None => kind.to_owned(),
+        let item = serde_json::to_string(self)
+            .ok()
+            .and_then(|text| serde_json::from_str::<MenuItemId>(&text).ok())
+            .unwrap_or_default();
+        match item.id {
+            Some(id) => format!("{}:{id}", item.kind),
+            None => item.kind,
         }
     }
 
     /// The action a menu item's ID stands for; none for the system's own items.
     #[must_use]
     pub fn from_id(id: &str) -> Option<Self> {
-        let value = match id.split_once(':') {
-            Some((kind, id)) => serde_json::json!({"kind": kind, "id": id}),
-            None => serde_json::json!({"kind": id}),
+        let item = match id.split_once(':') {
+            Some((kind, id)) => MenuItemId {
+                kind: kind.to_owned(),
+                id: Some(id.to_owned()),
+            },
+            None => MenuItemId {
+                kind: id.to_owned(),
+                id: None,
+            },
         };
-        serde_json::from_value(value).ok()
+        serde_json::from_str(&serde_json::to_string(&item).ok()?).ok()
     }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct MenuItemId {
+    kind: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "atm_common::lenient"
+    )]
+    id: Option<String>,
 }
 
 /// The system's own items, which the OS (macOS) or the page (Windows, Linux) carries out.
@@ -190,7 +267,10 @@ pub struct MenuDef {
 /// What the page reports for its window, so the menu shows it checked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Type)]
 #[serde(default)]
-#[allow(clippy::struct_excessive_bools)] // reason: the page's report, one independent check mark (or menu) each
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the page's report, one independent check mark (or menu) each"
+)]
 pub struct MenuState {
     /// The view shown (`kanban`, `list`, …), if a project's page is open
     pub view: Option<String>,
@@ -204,6 +284,36 @@ pub struct MenuState {
     pub workspace: Option<WorkspaceId>,
     /// The Features' Workspaces switch (ATM-964): off, the bar has no Workspaces menu
     pub workspaces: bool,
+    /// The project's tabs, the tab bar's first in its order (ATM-1320): the View menu's items, those numbered with their
+    /// key
+    #[serde(deserialize_with = "tabs_kept")]
+    #[specta(type = Vec<MenuTab>)]
+    pub tabs: Vec<MenuTab>,
+    /// The keys the user changed (docs/keyboard-shortcuts-design.md §3.8): the menus show and run the keys in force.
+    /// One that can't be kept is left out.
+    #[serde(deserialize_with = "shortcuts_kept")]
+    #[specta(type = Vec<ShortcutChoice>)]
+    pub keys: Vec<ShortcutChoice>,
+}
+
+fn shortcuts_kept<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<ShortcutChoice>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum GivenKey {
+        Key(ShortcutChoice),
+        Other(serde::de::IgnoredAny),
+    }
+    let given = Vec::<GivenKey>::deserialize(deserializer)?;
+    let keys: Vec<ShortcutChoice> = given
+        .into_iter()
+        .filter_map(|key| match key {
+            GivenKey::Key(key) => Some(key),
+            GivenKey::Other(_) => None,
+        })
+        .collect();
+    Ok(kept_shortcuts(&keys))
 }
 
 /// The platforms whose conventions differ (§1a).
@@ -215,6 +325,15 @@ pub enum Platform {
 }
 
 impl Platform {
+    /// The platforms it shares its keys with.
+    #[must_use]
+    pub const fn family(self) -> PlatformFamily {
+        match self {
+            Self::Mac => PlatformFamily::Mac,
+            Self::Windows | Self::Linux => PlatformFamily::Others,
+        }
+    }
+
     /// This one.
     #[must_use]
     #[cfg(target_os = "macos")]
@@ -243,6 +362,11 @@ impl Platform {
 pub struct Places {
     pub workspaces: Vec<(WorkspaceId, String)>,
     pub projects: Vec<(ProjectId, String)>,
+}
+
+fn tab_key(keys: &[ShortcutChoice], platform: Platform, number: u8) -> Option<String> {
+    shortcut_in_force(keys, "project_tabs", platform.family())
+        .map(|modifiers| format!("{modifiers}+Digit{number}"))
 }
 
 fn item(action: MenuAction, label: &str, accelerator: Option<&str>) -> MenuEntry {
@@ -277,12 +401,16 @@ fn bar_menu(label: &str, entries: Vec<MenuEntry>) -> MenuDef {
 
 /// The menus, for `platform`, showing `state` checked and `places` in the Go menu (§6's table).
 #[must_use]
-#[allow(clippy::too_many_lines)] // reason: the table of §6, one menu after the other
+#[allow(
+    clippy::too_many_lines,
+    reason = "the table of §6, one menu after the other"
+)]
 pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec<MenuDef> {
     use MenuAction as A;
     let mac = platform == Platform::Mac;
-    let pick =
-        |on_mac: &'static str, elsewhere: &'static str| Some(if mac { on_mac } else { elsewhere });
+    let key = |action: &str| {
+        shortcut_in_force(&state.keys, action, platform.family()).map(KeyCombo::as_str)
+    };
     let view = |name: &str| state.view.as_deref() == Some(name);
     let mut menus = Vec::new();
     if mac {
@@ -292,7 +420,7 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
                 item(A::About, &format!("About {APP_NAME}"), None),
                 item(A::CheckForUpdates, "Check for Updates…", None),
                 MenuEntry::Separator,
-                item(A::Settings, "Settings…", Some("CmdOrCtrl+Comma")),
+                item(A::Settings, "Settings…", key("settings")),
                 item(A::ConnectAgents, "Connect Your Agents…", None),
                 MenuEntry::Separator,
                 system(SystemItem::Services),
@@ -306,27 +434,23 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
         ));
     }
     let mut file = vec![
-        item(A::NewWindow, "New Window", Some("CmdOrCtrl+N")),
-        item(A::CloseTab, "Close Tab", Some("CmdOrCtrl+W")),
+        item(A::NewWindow, "New Window", key("new_window")),
+        item(A::CloseTab, "Close Tab", key("close_tab")),
         item(
             A::ReopenClosedTab,
             "Reopen Closed Tab",
-            Some("CmdOrCtrl+Shift+T"),
+            key("reopen_closed_tab"),
         ),
         MenuEntry::Separator,
-        item(
-            A::CopyLink,
-            "Copy Link to This Page",
-            Some("Alt+CmdOrCtrl+C"),
-        ),
+        item(A::QuickAdd, "Add to Inbox…", None),
+        item(A::CopyLink, "Copy Link to This Page", key("copy_link")),
     ];
     if !mac {
         file.extend([
             MenuEntry::Separator,
-            item(A::Settings, "Settings…", Some("CmdOrCtrl+Comma")),
+            item(A::Settings, "Settings…", key("settings")),
             item(A::ConnectAgents, "Connect Your Agents…", None),
             MenuEntry::Separator,
-            // Windows quits with the system's Alt+F4
             item(
                 A::Quit,
                 "Exit",
@@ -346,58 +470,37 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
             system(SystemItem::Paste),
             system(SystemItem::SelectAll),
             MenuEntry::Separator,
-            item(A::Find, "Find", Some("CmdOrCtrl+F")),
+            item(A::Find, "Find", key("find")),
         ],
     ));
-    // The views at ⌥⌘1 to ⌥⌘6: ⌘1 to ⌘9 are the page's, the sidebar's Projects rows (ATM-961)
-    let mut view_menu = vec![
-        toggle(
-            A::ShowGraph,
-            "Graph",
-            Some("Alt+CmdOrCtrl+Digit1"),
-            view("graph"),
-        ),
-        toggle(
-            A::ShowKanban,
-            "Kanban",
-            Some("Alt+CmdOrCtrl+Digit2"),
-            view("kanban"),
-        ),
-        toggle(
-            A::ShowList,
-            "List",
-            Some("Alt+CmdOrCtrl+Digit3"),
-            view("list"),
-        ),
-        toggle(
-            A::ShowAgents,
-            "Agents",
-            Some("Alt+CmdOrCtrl+Digit4"),
-            view("agents"),
-        ),
-        toggle(
-            A::ShowProgress,
-            "Progress",
-            Some("Alt+CmdOrCtrl+Digit5"),
-            view("progress"),
-        ),
-        toggle(
-            A::ShowProject,
-            "Project",
-            Some("Alt+CmdOrCtrl+Digit6"),
-            view("project"),
-        ),
-        MenuEntry::Separator,
+    let mut view_menu: Vec<MenuEntry> = state
+        .tabs
+        .iter()
+        .map(|tab| {
+            toggle(
+                A::View(tab.tab.clone()),
+                &tab.label,
+                tab.number
+                    .and_then(|n| tab_key(&state.keys, platform, n))
+                    .as_deref(),
+                view(tab.tab.as_str()),
+            )
+        })
+        .collect();
+    if !view_menu.is_empty() {
+        view_menu.push(MenuEntry::Separator);
+    }
+    view_menu.extend([
         toggle(
             A::ToggleSidebar,
             "Show Sidebar",
-            pick("Ctrl+CmdOrCtrl+S", "Ctrl+B"),
+            key("toggle_sidebar"),
             state.sidebar,
         ),
         toggle(
             A::ToggleFilters,
             "Show Filters",
-            Some("Alt+CmdOrCtrl+F"),
+            key("toggle_filters"),
             state.filters,
         ),
         toggle(
@@ -407,25 +510,17 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
             state.archived,
         ),
         MenuEntry::Separator,
-        item(A::Reload, "Reload", Some("CmdOrCtrl+R")),
-    ];
+        item(A::Reload, "Reload", key("reload")),
+    ]);
     if mac {
         view_menu.extend([MenuEntry::Separator, system(SystemItem::Fullscreen)]);
     }
     menus.push(bar_menu("View", view_menu));
     let mut go = vec![
-        item(
-            A::Back,
-            "Back",
-            pick("CmdOrCtrl+BracketLeft", "Alt+ArrowLeft"),
-        ),
-        item(
-            A::Forward,
-            "Forward",
-            pick("CmdOrCtrl+BracketRight", "Alt+ArrowRight"),
-        ),
+        item(A::Back, "Back", key("back")),
+        item(A::Forward, "Forward", key("forward")),
         MenuEntry::Separator,
-        item(A::Overview, "Projects Overview", Some("Shift+CmdOrCtrl+O")),
+        item(A::Overview, "Projects Overview", key("overview")),
     ];
     if !places.projects.is_empty() {
         go.push(MenuEntry::Separator);
@@ -437,9 +532,6 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
         );
     }
     menus.push(bar_menu("Go", go));
-    // The Workspaces menu (ATM-846, docs/workspaces-sidebar-design.md §6), in both layouts: Select Workspace, each
-    // workspace with the one shown checked; moving between them; the Workspaces screen, where everything else about
-    // them is done. No shortcuts yet. Only with the Workspaces feature on (ATM-964)
     if state.workspaces {
         menus.push(workspaces_menu(state, places));
     }
@@ -447,12 +539,12 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
         system(SystemItem::Minimize),
         system(SystemItem::Zoom),
         MenuEntry::Separator,
-        item(A::NextTab, "Next Tab", Some("Ctrl+Tab")),
-        item(A::PreviousTab, "Previous Tab", Some("Ctrl+Shift+Tab")),
+        item(A::NextTab, "Next Tab", key("next_tab")),
+        item(A::PreviousTab, "Previous Tab", key("previous_tab")),
         item(A::MoveTabToNewWindow, "Move Tab to New Window", None),
     ];
     if !mac {
-        window.remove(1); // Zoom is macOS's
+        window.remove(1);
     }
     menus.push(MenuDef {
         label: "Window".into(),
@@ -460,11 +552,7 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
         entries: window,
     });
     let mut help = vec![
-        item(
-            A::Help,
-            &format!("{APP_NAME} Help"),
-            pick("CmdOrCtrl+Shift+Slash", "F1"),
-        ),
+        item(A::Help, &format!("{APP_NAME} Help"), key("help")),
         item(A::WhatsNew, "What's New", None),
         MenuEntry::Separator,
         item(A::GitHub, &format!("{APP_NAME} on GitHub"), None),
@@ -494,7 +582,6 @@ pub fn system_bar(platform: Platform, mut menus: Vec<MenuDef>) -> Vec<MenuDef> {
     menus
 }
 
-/// `entries`' items, a submenu's too, without their shortcuts.
 fn without_shortcuts(entries: &mut [MenuEntry]) {
     for entry in entries {
         match entry {
@@ -505,8 +592,6 @@ fn without_shortcuts(entries: &mut [MenuEntry]) {
     }
 }
 
-/// The Workspaces menu: Select Workspace (each, the one shown checked), Next and Previous Workspace, and Workspaces…,
-/// the Workspaces screen (named as the ⋯ menu's item, ATM-964).
 fn workspaces_menu(state: &MenuState, places: &Places) -> MenuDef {
     use MenuAction as A;
     let mut spaces: Vec<MenuEntry> = Vec::new();
@@ -536,8 +621,6 @@ fn workspaces_menu(state: &MenuState, places: &Places) -> MenuDef {
     bar_menu("Workspaces", spaces)
 }
 
-/// A workspace's label in a menu (ATM-846): its name, its ID when it has no name. Its icon is a Lucide line icon
-/// (ATM-885), which a menu's text can't draw.
 fn workspace_label(entry: &WorkspaceOverview) -> (WorkspaceId, String) {
     let name = entry
         .look
@@ -554,8 +637,6 @@ pub fn places_of(workspaces: &atm_lib::Workspaces, workspace: Option<&WorkspaceI
     let summary = workspaces.summary();
     let ids: Vec<(WorkspaceId, String)> = summary.workspaces.iter().map(workspace_label).collect();
     let shown = workspace.unwrap_or(&summary.recent);
-    // From the workspace's entries alone (ATM-677, audit A7): the menu is rebuilt on every focus change, on the main
-    // thread, and a listing reads every project's tasks for an ID and a name the entries have
     let projects = workspaces
         .get(shown)
         .map(|found| {
@@ -576,7 +657,6 @@ pub fn places_of(workspaces: &atm_lib::Workspaces, workspace: Option<&WorkspaceI
     }
 }
 
-/// Each window's page's menu channel, and what its menu shows.
 type ByWindow = (
     HashMap<String, Channel<MenuAction>>,
     HashMap<String, MenuState>,
@@ -710,7 +790,6 @@ pub async fn menu_state<R: Runtime>(
     let changed = state.menus().state(window.label()) != shown;
     state.menus().set_state(window.label(), shown);
     let in_front = crate::windows::front(&app).is_some_and(|w| w.label() == window.label());
-    // The bar is set by `bar.rs`, which the mock app can't run (it hides each window's menu off macOS)
     (changed && in_front).then(|| refresh(&app));
     Ok(())
 }
@@ -718,7 +797,6 @@ pub async fn menu_state<R: Runtime>(
 #[cfg(test)]
 mod tests;
 
-/// What reads and writes a folder of its own, for real
 #[cfg(test)]
 mod integration_tests;
 

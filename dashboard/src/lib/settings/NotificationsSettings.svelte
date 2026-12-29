@@ -1,8 +1,4 @@
 <script lang="ts">
-  // Settings ▸ General ▸ Notifications (ATM-1094): what counts as needing you (tasks in review, code reviews, blocked
-  // tasks, work to do with you), in which scope (every sprint, or the active one only), and where the count shows (the
-  // app's icon, the title bar, a project's row in the sidebar) and whether the app notifies. The icon and the
-  // notification are the app's: the browser has neither (lib/needs-you-choice.ts)
   import { inApp } from '../api/http';
   import { NEEDS_YOU_KINDS } from '../needs-you-choice';
   import { dashboard } from '../state.svelte';

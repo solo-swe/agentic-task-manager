@@ -1,23 +1,29 @@
-// Releases (docs/sprints-and-releases-design.md SR-2.2, SR-7.5), as atm serves them with the tasks (ATM-720): each
-// with its sprints, its tasks by stage and its notes, as `atm release notes` drafts them. The dashboard words them.
-import type { ReleaseNotesTask, ServedRelease } from '$generated/types';
+import type { NoteTask, ReleaseView, UnfinishedTask } from '$generated/api';
 
-export type Release = ServedRelease;
+export type Release = ReleaseView;
 
-const label = (t: ReleaseNotesTask) => t.key ?? t.id;
+const label = (t: NoteTask | UnfinishedTask) => t.key ?? t.id;
 
 /** atm's notes for a release (§3.3) in Markdown, as `atm release notes` prints them: the done tasks by type, each with
- * its outcome; then what isn't done yet. Tasks by their keys, with task keys */
-export function notesText(release: Release): string {
+ * its outcome; then what isn't done yet. Tasks by their keys, with task keys. Null while they aren't loaded (the Kanban
+ * tab's answer leaves them out, ATM-1352) */
+export function notesText(release: Release): string | null {
+  const notes = release.notes;
+  if (!notes) return null;
   const lines = [`# ${release.id}${release.name ? ` “${release.name}”` : ''}`];
-  for (const group of release.notes.groups) {
+  for (const group of notes.groups) {
     lines.push('', `## ${group.label}`, '');
     for (const t of group.tasks) lines.push(`- **${label(t)}** ${t.name}${t.outcome ? `: ${t.outcome}` : ''}`);
   }
-  if (!release.notes.groups.length) lines.push('', 'Nothing done in it yet.');
-  if (release.notes.open.length)
-    lines.push('', '## Not done yet', '', ...release.notes.open.map((t) => `- ${label(t)} ${t.name} (${t.status})`));
+  if (!notes.groups.length) lines.push('', 'Nothing done in it yet.');
+  if (notes.open.length)
+    lines.push('', '## Not done yet', '', ...notes.open.map((t) => `- ${label(t)} ${t.name} (${t.status})`));
   return lines.join('\n');
+}
+
+/** Whether any of the releases lacks its notes, so the tab showing them asks for them */
+export function lacksNotes(releases: readonly Release[]): boolean {
+  return releases.some((r) => !r.notes);
 }
 
 /**

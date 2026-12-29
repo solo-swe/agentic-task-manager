@@ -41,7 +41,6 @@ fn a_tasks_branch_is_atm_and_its_key_made_from_the_shared_branch() {
     assert_eq!(task.shared().as_str(), "dev/v4");
 }
 
-// ADR-018 §11.1: the branches setting decides where a task is worked
 #[test]
 fn a_task_is_worked_on_the_shared_branch_unless_the_project_works_a_branch_per_task() {
     let shared = branch("dev/v4");

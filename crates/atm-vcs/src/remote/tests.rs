@@ -1,5 +1,3 @@
-//! The remote asked of a scripted git: the base branch, a file on the remote branch, the origin's address.
-
 use std::sync::Arc;
 
 use crate::git::test_support::vcs;
@@ -48,8 +46,6 @@ fn a_file_on_the_remote_branch_is_read_as_it_is_there_and_odd_names_never_asked(
         None,
         "git couldn't answer"
     );
-    // A branch atm's rule doesn't take (one git could misread, "--all", is no branch's name), or a path that is an
-    // option: never asked
     let asked = git.asked_args().len();
     let branch = |name| atm_common::BranchName::parse(name).unwrap();
     assert_eq!(
@@ -72,8 +68,6 @@ fn the_origins_address_is_gits() {
     assert_eq!(vcs(&Arc::new(ScriptedGit::new())).remote_url(), None);
 }
 
-/// A fetch of one branch into its remote-tracking branch: git's failure is the error; a branch atm's rule refuses is
-/// never asked
 #[test]
 fn a_branch_is_fetched_alone_into_its_remote_tracking_branch() {
     let start = ["fetch", "--quiet", "--no-tags", "origin"];
@@ -101,8 +95,6 @@ fn a_branch_is_fetched_alone_into_its_remote_tracking_branch() {
     assert_eq!(git.asked_args().len(), asked);
 }
 
-/// The working copy's user: its name with its email, the name alone, none without a name (or an empty one); none
-/// outside a repository, whatever git's own settings say
 #[test]
 fn the_user_is_gits_name_and_email_in_a_repository() {
     let name = ["config", "user.name"];

@@ -1,9 +1,5 @@
-//! A vocabulary entry renamed (T-500): a status, type or priority gets a new ID or label, and every task using it
-//! follows, in both files.
-
-use atm_common::project_info::TermEntry;
+use atm_common::project::TermEntry;
 use atm_common::{Error, Result, Task};
-use atm_db::working::ChangeData;
 
 pub use atm_common::project_record::{TermId, VocabList};
 
@@ -24,7 +20,6 @@ pub struct RenamedTerm {
     pub archived: usize,
 }
 
-/// The tasks in `list` whose field of the entry's vocabulary is `from` get `to`; how many.
 fn rename_field(list: &mut [Task], from: &TermId, to: &TermId) -> usize {
     list.iter_mut()
         .map(|task| match (from, to) {
@@ -37,8 +32,6 @@ fn rename_field(list: &mut [Task], from: &TermId, to: &TermId) -> usize {
         .count()
 }
 
-/// The list `list` as it is in effect, each entry its `id`, `label` and a status's `kind`: `meta`'s, else the
-/// defaults.
 fn entries_in_effect(vocab: &atm_common::Vocabulary, list: VocabList) -> Vec<TermEntry> {
     match list {
         VocabList::Status => vocab
@@ -86,49 +79,56 @@ pub fn rename_term(
             "nothing to change: give a new ID or --label for {from}"
         )));
     }
-    project.change(|work: &mut ChangeData| {
-        let vocab = atm_common::Vocabulary::of_record(&work.record)?;
-        let mut entries = entries_in_effect(&vocab, list);
-        let ids: Vec<&str> = entries.iter().filter_map(TermEntry::id).collect();
-        let Some(at) = ids.iter().position(|id| *id == from.as_str()) else {
-            return Err(Error::Invalid(format!(
-                "no {} {from}; the {}: {}",
-                list.task_field(),
-                list.meta_key(),
-                ids.join(", ")
-            )));
-        };
-        if to != from && ids.contains(&to.as_str()) {
-            return Err(Error::Invalid(format!(
-                "there is already a {} {to}",
-                list.task_field()
-            )));
-        }
-        entries[at].set_id(to.as_str());
-        if let Some(label) = label {
-            entries[at].set_label(label);
-        }
-        let renamed_label = entries[at].label().unwrap_or_default().to_string();
-        // A project on the defaults gets the list as it is in effect, the entry renamed in it
-        if !work.record.rename_term(from, to, label) {
-            work.record.set_terms(list, entries);
-        }
-        if let (TermId::Priority(from), TermId::Priority(to)) = (from, to)
-            && vocab.default_priority == *from
-        {
-            work.record.set_default_priority(to);
-        }
-        let (tasks, archived) =
-            crate::lookup::in_both(work, |tasks| rename_field(tasks, from, to))?;
-        atm_common::Vocabulary::of_record(&work.record)?;
-        Ok(RenamedTerm {
-            from: from.clone(),
-            to: to.clone(),
-            label: renamed_label,
-            tasks,
-            archived,
-        })
-    })
+    let holding = match from {
+        TermId::Status(id) => atm_db::HeldValue::Status(id.clone()),
+        TermId::Type(id) => atm_db::HeldValue::Type(id.clone()),
+        TermId::Priority(id) => atm_db::HeldValue::Priority(id.clone()),
+    };
+    project.decide_with_archive(
+        |project| project.tasks_holding_in_both(&holding),
+        |record, archived| {
+            let vocab = atm_common::Vocabulary::of_record(record)?;
+            let mut entries = entries_in_effect(&vocab, list);
+            let ids: Vec<&str> = entries.iter().filter_map(TermEntry::id).collect();
+            let Some(at) = ids.iter().position(|id| *id == from.as_str()) else {
+                return Err(Error::Invalid(format!(
+                    "no {} {from}; the {}: {}",
+                    list.task_field(),
+                    list.meta_key(),
+                    ids.join(", ")
+                )));
+            };
+            if to != from && ids.contains(&to.as_str()) {
+                return Err(Error::Invalid(format!(
+                    "there is already a {} {to}",
+                    list.task_field()
+                )));
+            }
+            entries[at].set_id(to.as_str());
+            if let Some(label) = label {
+                entries[at].set_label(label);
+            }
+            let renamed_label = entries[at].label().unwrap_or_default().to_string();
+            if !record.rename_term(from, to, label) {
+                record.set_terms(list, entries);
+            }
+            if let (TermId::Priority(from), TermId::Priority(to)) = (from, to)
+                && vocab.default_priority == *from
+            {
+                record.set_default_priority(to);
+            }
+            let tasks = rename_field(record.tasks_mut(), from, to);
+            let archived = rename_field(archived, from, to);
+            atm_common::Vocabulary::of_record(record)?;
+            Ok(RenamedTerm {
+                from: from.clone(),
+                to: to.clone(),
+                label: renamed_label,
+                tasks,
+                archived,
+            })
+        },
+    )
 }
 
 #[cfg(test)]

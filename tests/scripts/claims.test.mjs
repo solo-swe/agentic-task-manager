@@ -198,7 +198,9 @@ describe('claims', () => {
       assert.equal(t.status, 'todo');
       assert.equal(t.started_at, undefined);
       assert.equal(t.started_by, undefined);
-      assert.deepEqual(t.notes, [{ at: at(31), kind: 'failure', text: 'lease expired (alice)' }]);
+      assert.deepEqual(t.notes, [
+        { id: '019de317-7aa0-7b3e-a7e2-772d92c1b734', at: at(31), kind: 'failure', text: 'lease expired (alice)' },
+      ]);
       // Now bob can take it; alice's late heartbeat is told what happened
       assert.equal(runAtm(['task', 'state', 'T-001', 'in_progress'], root, as('bob', 32)).code, 0);
       const late = runAtm(['claim', 'heartbeat', 'T-001'], root, as('alice', 33));
@@ -546,7 +548,7 @@ describe('claims', () => {
       assert.equal(runAtm(['task', 'state', 'T-002', 'in_progress'], root, as('alice')).code, 0);
       const store = JSON.parse(fs.readFileSync(path.join(root, '.agentic-task-manager/claims-store.json'), 'utf8'));
       assert.equal(store.claims['T-002'].agent, 'alice');
-      assert.equal(store.claims['T-002'].branch, null);
+      assert.equal(store.claims['T-002'].branch, undefined, 'no branch outside git');
       // Taken over there too (ATM-1161): the claim in the task folder moves to bob
       assert.equal(runAtm(['task', 'state', 'T-002', 'in_progress'], root, as('bob')).code, 0, 'taken over');
       const after = JSON.parse(fs.readFileSync(path.join(root, '.agentic-task-manager/claims-store.json'), 'utf8'));

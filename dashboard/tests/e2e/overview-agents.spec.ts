@@ -1,6 +1,5 @@
 import { expect, openView, test } from './helpers';
 
-// T-333: the overview's Agents tab, every project's agents on one timeline
 test.describe('Projects Overview: the Agents tab', () => {
   test.beforeEach(async ({ page, tasksServer }) => {
     tasksServer.use('agents');
@@ -12,13 +11,10 @@ test.describe('Projects Overview: the Agents tab', () => {
     await openView(page, 'agents', { overview: true });
     await expect(page).toHaveURL(/\/agents(\?|$)/);
     const lanes = page.locator('#overview-agents .agent-info');
-    // alice and bob worked in both projects (the same fixture twice); T-004 has no agent
     await expect(lanes).toHaveCount(3);
     const alice = page.locator('#overview-agents .agent-info[data-agent="claude:alice001"]');
     await expect(alice.locator('.agent-projects')).toHaveText('Agents Project · Second Project');
-    // Each project's T-001 is its own bar
     await expect(page.locator('#overview-agents .agent-bar[data-id="T-001"]')).toHaveCount(2);
-    // The fixture's live task runs to now, months on, covering the short bars: click the bar itself
     await page.locator('#overview-agents .agent-bar[data-id="T-001"][data-project="second"]').dispatchEvent('click');
     await expect(page).toHaveURL(/\/projects\/second(\/|\?|$)/);
     await expect(page.locator('#detail-overlay.open')).toContainText('T-001');
@@ -31,7 +27,6 @@ test.describe('Projects Overview: the Agents tab', () => {
     await expect(page.locator('#overview-agents .agent-info').first()).toBeVisible();
     await page.reload();
     await expect(page.locator('#overview-tab-agents')).toHaveAttribute('aria-selected', 'true');
-    // Agents is the last tab: round to Overview, and back
     await page.locator('#overview-tab-agents').press('ArrowRight');
     await expect(page.locator('#overview-tab-projects')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#projects-grid')).toBeVisible();
@@ -45,7 +40,6 @@ test.describe('Projects Overview: the Agents tab', () => {
     await openView(page, 'board', { overview: true });
     await page.goto('/projects/second/agents');
     await expect(page.locator('#agents .agent-info').first()).toBeVisible();
-    // The landing page: the overview on its last tab
     await page.goto('/');
     await expect(page.locator('#overview-tab-board')).toHaveAttribute('aria-selected', 'true');
   });

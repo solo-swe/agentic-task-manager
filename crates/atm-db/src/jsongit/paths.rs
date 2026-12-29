@@ -1,33 +1,49 @@
-//! Where the JSON store's files are, in the project's folder ([`crate::folder`]): the task folder, the task file, the
-//! archive and the inbox, and where an older atm left them.
-
 use std::path::{Path, PathBuf};
 
 use atm_common::inbox::{INBOX_ARCHIVE_FILE, INBOX_FILE};
-use atm_common::{ARCHIVE_FILE, Result, TASK_DIR, TASKS_FILE};
+use atm_common::{ARCHIVE_FILE, Collection, Error, PathText, Result, TASK_DIR, TASKS_FILE};
 
-use crate::folder::ProjectFolder;
+use crate::folder::{check_task_folder, is_symlink};
 use crate::git::Git;
 
 /// Where a project's task files are, and the git its working copy runs (to find its claims store, stage what changed,
 /// set up the merge driver).
 #[derive(Debug, Clone)]
 pub struct Paths {
-    /// The project's root: git's top level, else the folder with the task folder.
+    /// The project's root, as its configuration says (or a worktree's copy of it).
     pub root: PathBuf,
     /// The task folder, `<root>/.agentic-task-manager`.
     pub dir: PathBuf,
-    /// The task file, `<dir>/tasks.json`.
+    /// The collection's task file: `<dir>/tasks.json`, or `<dir>/inbox.json` for the inbox (ADR-019).
     pub tasks: PathBuf,
     /// The git the working copy runs: the machine's, or a test's script.
     pub git: Git,
+    /// The collection whose files these are.
+    pub collection: Collection,
+}
+
+fn files_of(collection: Collection) -> (&'static str, &'static str) {
+    match collection {
+        Collection::Tasks => (TASKS_FILE, ARCHIVE_FILE),
+        Collection::Inbox => (INBOX_FILE, INBOX_ARCHIVE_FILE),
+    }
 }
 
 impl Paths {
-    /// The archive, `<dir>/tasks-archive.json`.
+    /// The same project's files of `collection`.
+    #[must_use]
+    pub fn of_collection(&self, collection: Collection) -> Self {
+        Self {
+            tasks: self.dir.join(files_of(collection).0),
+            collection,
+            ..self.clone()
+        }
+    }
+
+    /// The collection's archive: `<dir>/tasks-archive.json`, or `<dir>/inbox-archive.json`.
     #[must_use]
     pub fn archive(&self) -> PathBuf {
-        self.dir.join(ARCHIVE_FILE)
+        self.dir.join(files_of(self.collection).1)
     }
 
     /// The inbox, `<dir>/inbox.json` (ATM-759).
@@ -35,21 +51,8 @@ impl Paths {
     pub fn inbox(&self) -> PathBuf {
         self.dir.join(INBOX_FILE)
     }
-
-    /// The inbox's archive, `<dir>/inbox-archive.json`.
-    #[must_use]
-    pub fn inbox_archive(&self) -> PathBuf {
-        self.dir.join(INBOX_ARCHIVE_FILE)
-    }
-
-    /// The project's folder the files are in.
-    #[must_use]
-    pub fn folder(&self) -> ProjectFolder {
-        ProjectFolder::at(self.root.clone(), self.git.clone())
-    }
 }
 
-/// Where task files were kept before `.agentic-task-manager/`, in the order they are looked for.
 const LEGACY_DIRS: [&str; 2] = ["docs", "."];
 /// The dashboard file an older atm put beside the task file.
 pub const DASHBOARD_FILE: &str = "tasks-dashboard.html";
@@ -83,21 +86,50 @@ pub fn legacy_files(root: &Path) -> Option<LegacyTaskFile> {
     })
 }
 
-/// Where the task files of the project at or above `cwd` are, after the task folder's checks, its working copy
-/// running `git`.
+const STORE_FILES: [&str; 6] = [
+    TASKS_FILE,
+    ARCHIVE_FILE,
+    INBOX_FILE,
+    INBOX_ARCHIVE_FILE,
+    ".gitignore",
+    ".gitattributes",
+];
+
+/// The task folder's checks and the store's own for the project at `root`: none of the store's files a symlink
+/// (docs/security-review.md F7, I6).
 ///
 /// # Errors
-/// When the task folder fails [`crate::folder::check_task_folder`].
-pub fn find_paths(cwd: &Path, git: &Git) -> Result<Paths> {
-    let folder = ProjectFolder::find(cwd, git)?;
-    let root = folder.root().to_path_buf();
+/// When the task folder fails [`check_task_folder`], or one of the store's files there is a symlink.
+pub fn check_store_folder(root: &Path) -> Result<()> {
+    let dir = root.join(TASK_DIR);
+    check_task_folder(root, &dir)?;
+    for name in STORE_FILES {
+        let file = dir.join(name);
+        if is_symlink(&file) {
+            return Err(Error::failed(format!(
+                "{} is a symlink; atm reads and writes only regular files there",
+                file.shown()
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Where the task files of the project at `root` are, its working copy running `git`, after the task folder's checks
+/// and the store's own: none of its files a symlink (docs/security-review.md F7, I6).
+///
+/// # Errors
+/// When the task folder fails [`check_task_folder`], or one of the store's files there is a symlink.
+pub fn paths_at(root: &Path, git: &Git) -> Result<Paths> {
+    check_store_folder(root)?;
     let dir = root.join(TASK_DIR);
     let tasks = dir.join(TASKS_FILE);
     Ok(Paths {
-        root,
+        root: root.to_path_buf(),
         dir,
         tasks,
         git: git.clone(),
+        collection: Collection::Tasks,
     })
 }
 

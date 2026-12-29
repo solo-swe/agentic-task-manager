@@ -1,11 +1,7 @@
-// The user's customization (docs/ui-simplification-design.md §5.1, ATM-903): which tabs each view shows, in which
-// order, which chips task cards show, in which order, each as text or color (§5.2, ATM-905), and how the headers'
-// Progress and Activity pills show (§5.3, ATM-906). A view is every tab it can have, each shown or not, in the user's order: the project view, which every project
-// shows, and the All Projects view. One at least is always shown. atm keeps it (api/customization.ts); what it answers,
-// or the page's own copy, is read here as atm reads it: a tab this dashboard doesn't know left out, one it lacks added
-// hidden at the end, a view showing nothing its default; the chips the same way, though cards may show none.
+import type { PlatformFamily, ShortcutChoice } from '$generated/api';
 import type { OverviewTab } from './address';
 import { REVIEW_MODES, type ReviewMode } from './review';
+import { familyOf } from './shortcuts';
 import { ALL_TABS, PROJECT_TABS, type ViewId } from './tabs';
 
 export interface ViewTab<T extends string = string> {
@@ -122,6 +118,8 @@ export interface Customization {
   /** The review mode chosen for the projects the user creates (ATM-1119), kept whether or not Review is on:
    * `newProjectReview` is the one a new project starts with */
   new_project_review: ReviewMode;
+  /** The keys the user changed (docs/keyboard-shortcuts-design.md §3.8), each on its platform family: only those */
+  keys: ShortcutChoice[];
 }
 
 /** The review mode a project the user creates starts with (ATM-1119): the one chosen while Review is on, none while
@@ -130,8 +128,6 @@ export function newProjectReview(c: Customization): ReviewMode {
   return switchOn(c, 'reviews') ? c.new_project_review : 'none';
 }
 
-/** New projects' review mode before the user chooses one, as atm has it (atm-common's `UNCHOSEN_REVIEW`): async, a
- * project's own when it names none (ATM-1097), so Review on gives what new projects had before there was a choice */
 const UNCHOSEN_REVIEW: ReviewMode = 'async';
 
 /** The page a view is of: a project's (every project's), or All Projects' */
@@ -140,11 +136,9 @@ export type Page = 'project' | 'all';
 const viewOf = <T extends string>(tabs: readonly T[], shown: readonly T[]): ViewTab<T>[] =>
   tabs.map((tab) => ({ tab, shown: shown.includes(tab) }));
 
-/** Every chip, in `order`, those in `shown` shown, each as text */
 const chipsOf = (order: readonly CardChipName[], shown: readonly CardChipName[]): CardChip[] =>
   order.map((chip) => ({ chip, shown: shown.includes(chip), look: 'text' }));
 
-/** The chips in the order cards had them before they could be chosen */
 const CARDS_AS_THEY_WERE: CardChipName[] = ['kind', 'priority', 'components', 'labels'];
 
 /** A new user's (§5.1, §5.2): projects show Kanban only, All Projects its Overview only, without the timeline strip;
@@ -158,6 +152,7 @@ export function defaultCustomization(): Customization {
     pills: 'basic',
     features: featuresAll(false),
     new_project_review: UNCHOSEN_REVIEW,
+    keys: [],
   };
 }
 
@@ -172,13 +167,14 @@ export function everything(): Customization {
     pills: 'advanced',
     features: featuresAll(true),
     new_project_review: UNCHOSEN_REVIEW,
+    keys: [],
   };
 }
 
 /** View's Show everything and Back to the defaults (docs/settings-page-design.md §3.3): `to`'s views, chips and pills,
- * `c`'s features and new projects' review mode, which these never change */
+ * `c`'s features, new projects' review mode and keys, which these never change */
 export function resetView(c: Customization, to: Customization): Customization {
-  return { ...to, features: c.features, new_project_review: c.new_project_review };
+  return { ...to, features: c.features, new_project_review: c.new_project_review, keys: c.keys };
 }
 
 /** Settings ▸ Header and tabs' Show all (ATM-964): every tab of both views shown, in their default order; the rest of
@@ -252,7 +248,6 @@ export function withTabKept(c: Customization, page: Page, tab: string): Customiz
   return next;
 }
 
-/** The features `feature`'s switch shows: itself, and a group's, each of its own switched on */
 function shownBy(c: Customization, feature: Feature): Feature[] {
   const members = FEATURES.filter((f) => FEATURE_GROUP[f] === feature && switchOn(c, f));
   return [feature, ...members];
@@ -283,8 +278,6 @@ export function availableChips(c: Customization): CardChip[] {
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** The view a page with `tabs` has from `entries` (a record's): each entry naming one of them, the first for a tab
- * only, in their order, then each tab no entry names, hidden; null when that shows none */
 function viewFrom<T extends string>(entries: unknown, tabs: readonly T[]): ViewTab<T>[] | null {
   if (!Array.isArray(entries)) return null;
   const view: ViewTab<T>[] = [];
@@ -297,8 +290,6 @@ function viewFrom<T extends string>(entries: unknown, tabs: readonly T[]): ViewT
   return view.some((t) => t.shown) ? view : null;
 }
 
-/** The cards' chips `entries` (a record's) give: each entry naming a chip, the first for a chip only, in their order,
- * then each chip no entry names, hidden, as text; null when `entries` isn't a list */
 function chipsFrom(entries: unknown): CardChip[] | null {
   if (!Array.isArray(entries)) return null;
   const chips: CardChip[] = [];
@@ -314,12 +305,8 @@ function chipsFrom(entries: unknown): CardChip[] | null {
   return chips;
 }
 
-/** The features that were always on before they had a switch (ATM-1119: the Review lane and the review links): a
- * record kept before then, which doesn't name them, has them on, as atm reads it */
 const SWITCHED_LATER: readonly Feature[] = ['reviews'];
 
-/** The switches `entries` (a record's) give: every feature in order, each as the first entry naming it says; off when
- * none does, unless it was always on before it had a switch; null when `entries` isn't a list */
 function featuresFrom(entries: unknown): FeatureSwitch[] | null {
   if (!Array.isArray(entries)) return null;
   const named = (feature: Feature) =>
@@ -345,7 +332,30 @@ export function readCustomization(value: unknown): Customization {
     new_project_review: REVIEW_MODES.includes(record.new_project_review as ReviewMode)
       ? (record.new_project_review as ReviewMode)
       : defaults.new_project_review,
+    keys: keysFrom(record.keys),
   };
+}
+
+const FAMILIES: readonly PlatformFamily[] = ['mac', 'others'];
+
+/** The keys the user changed on this machine's platform family: a Mac's, or those of Windows and Linux */
+export function keysOn(c: Customization, mac: boolean): ShortcutChoice[] {
+  const family = familyOf(mac);
+  return c.keys.filter((k) => k.platform === family);
+}
+
+function keysFrom(entries: unknown): ShortcutChoice[] {
+  if (!Array.isArray(entries)) return [];
+  const keys: ShortcutChoice[] = [];
+  for (const entry of entries) {
+    if (!isObject(entry) || typeof entry.action !== 'string') continue;
+    if (!FAMILIES.includes(entry.platform as PlatformFamily)) continue;
+    if (entry.key !== null && typeof entry.key !== 'string') continue;
+    const platform = entry.platform as PlatformFamily;
+    if (keys.some((k) => k.action === entry.action && k.platform === platform)) continue;
+    keys.push({ action: entry.action, platform, key: entry.key });
+  }
+  return keys;
 }
 
 /** The chips cards show, in their order */

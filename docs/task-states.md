@@ -262,7 +262,7 @@ Allowed remote exits:
 
 Attempt-clearing (`back_to_todo`) removes `started_at`, `completed_at`, `skipped_at`, `started_by`, `completed_by`, `agent`, `review_requested_at`, `waiting_on`, `questions`, `blocked_at`, `sprint_review`, `resolution`, `duplicate_of`; `commit` is removed unless `keep_commit` (`fail`, `release`, lease expiry).
 
-Notes are capped at **500 characters** (`MAX_NOTE`).
+Notes are capped at **20,000 characters** (`MAX_NOTE`; 500 until ATM-1169).
 
 ## 8. Sprint moves
 

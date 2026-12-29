@@ -1,10 +1,16 @@
-//! What atm's file stores share (ATM-563): running git for a working copy's place, the folder lock, and the folder
-//! watcher. The task store (atm-db) and the review store (atm-review) both build on it, so neither depends on the
-//! other (docs/code-review-design.md §3.1).
+//! What atm's stores share (ATM-563): running git for a working copy's place, the folder lock, the folder watcher, and
+//! what the stores on sidedb write and follow ([`sidedb`]). The task store (atm-db) and the review store (atm-review)
+//! both build on it, so neither depends on the other (docs/code-review-design.md §3.1).
+
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_types, reason = "a test writes the JSON it means")
+)]
 
 pub mod git;
 pub mod lock;
 pub mod processes;
+pub mod sidedb;
 pub mod watch;
 
 use std::path::Path;

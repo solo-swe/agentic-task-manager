@@ -1,5 +1,3 @@
-//! What every command shares (the app's state), their one error type, the filters and answers they take and give.
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -7,19 +5,19 @@ use std::sync::{Arc, Mutex};
 use crate::badge::BadgeTracker;
 use crate::links::Links;
 use crate::menu::Menus;
+use crate::quick_add::QuickAdd;
 use crate::session::Session;
-use atm_common::{ProjectId, WorkspaceId};
+use atm_common::search::SearchText;
+use atm_common::task_page::{ListCount, PageSize, TaskOrder, TaskPage};
+use atm_common::{Collection, ProjectId, TaskId, WorkspaceId};
 use atm_lib::query::Filters;
 use atm_lib::{OnChange, Subscription, Workspaces};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use specta::Type;
 use tauri::ipc::Channel;
 
-/// A live subscription: the window whose page made it, and atm-lib's subscription.
 struct LiveSubscription {
     window: String,
-    /// Held only: it tells until it is dropped
     _subscription: Subscription,
 }
 
@@ -30,18 +28,13 @@ pub struct AppState {
     pub(super) workspaces: Workspaces,
     subscriptions: Mutex<HashMap<u32, LiveSubscription>>,
     next: AtomicU32,
-    /// The deep links the app was opened with (T-459), and each new window's first page
     pub(super) links: Links,
-    /// The window focused last
     front: Mutex<Option<String>>,
-    /// The next `window-<n>`'s number
     next_window: AtomicU32,
-    /// Each window's page's menu channel and what its menu shows (T-512)
     menus: Menus,
-    /// The windows' frames and tabs, kept for the next start (T-518)
     session: Session,
-    /// The needs-you counts seen last, for the notifications (T-520)
     needs_you: BadgeTracker,
+    quick_add: QuickAdd,
 }
 
 impl AppState {
@@ -58,7 +51,14 @@ impl AppState {
             menus: Menus::default(),
             session: Session::default(),
             needs_you: BadgeTracker::default(),
+            quick_add: QuickAdd::default(),
         }
+    }
+
+    /// The quick add's shortcut.
+    #[must_use]
+    pub fn quick_add(&self) -> &QuickAdd {
+        &self.quick_add
     }
 
     /// The needs-you counts seen last.
@@ -126,8 +126,6 @@ impl AppState {
         &self.workspaces
     }
 
-    /// Subscribe for `window`'s page with `subscribe` (atm-lib's, a workspace's or a project's), sending `message` on
-    /// `channel` on each change it tells (on the store's thread). The subscription's ID, for `unsubscribe`.
     pub(super) fn watch(
         &self,
         window: &str,
@@ -141,8 +139,6 @@ impl AppState {
         Ok(self.keep(window, subscription))
     }
 
-    /// Keep `subscription` (one that tells its own channel) as `window`'s page's, until `unsubscribe` or the window's
-    /// end. Its ID.
     pub(super) fn keep(&self, window: &str, subscription: Subscription) -> u32 {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         crate::locked(&self.subscriptions).insert(
@@ -155,7 +151,6 @@ impl AppState {
         id
     }
 
-    /// End `window`'s subscription `id` (it stops when dropped); another window's stays. Whether there was one.
     pub(super) fn unwatch(&self, window: &str, id: u32) -> bool {
         let mut subscriptions = crate::locked(&self.subscriptions);
         if subscriptions.get(&id).is_some_and(|s| s.window == window) {
@@ -210,8 +205,6 @@ impl From<atm_common::Error> for AppError {
     }
 }
 
-/// What the window, a file or JSON failed at: an error atm can't do anything about (ATM-682: one mapping, not one per
-/// call).
 impl From<tauri::Error> for AppError {
     fn from(error: tauri::Error) -> Self {
         Self::Failed(error.to_string())
@@ -265,27 +258,34 @@ impl From<ReviewFilters> for atm_lib::review_pages::ReviewQuery {
 /// given keeps everything.
 #[derive(Debug, Clone, Default, Deserialize, Serialize, Type)]
 #[serde(default)]
-#[allow(clippy::struct_excessive_bools)] // reason: each is one of `atm task list`'s flags
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is one of `atm task list`'s flags"
+)]
 pub struct TaskFilters {
+    /// Of this collection (ADR-019): the tasks when not given.
+    pub collection: Collection,
     /// In these sprints.
     pub sprint: Vec<String>,
     /// In no sprint.
     pub backlog: bool,
-    /// In this release.
-    pub release: Option<String>,
-    /// In this component.
-    pub component: Option<String>,
+    /// In these releases (ATM-1234: any of the values of each list, every list together).
+    pub release: Vec<String>,
+    /// In these components.
+    pub component: Vec<String>,
     /// With these statuses.
     pub status: Vec<String>,
-    /// Of this type.
+    /// Of these types.
     #[serde(rename = "type")]
-    pub type_: Option<String>,
-    /// Of this priority.
-    pub priority: Option<String>,
-    /// With all these labels.
+    pub type_: Vec<String>,
+    /// Of these priorities.
+    pub priority: Vec<String>,
+    /// At these stages.
+    pub stage: Vec<String>,
+    /// With any of these labels.
     pub label: Vec<String>,
-    /// Worked on by this agent.
-    pub agent: Option<String>,
+    /// Worked on by these actors.
+    pub agent: Vec<String>,
     /// Ready to start.
     pub ready: bool,
     /// Waiting on a dependency.
@@ -294,13 +294,32 @@ pub struct TaskFilters {
     pub in_pr: bool,
     /// Done together with the user.
     pub with_user: bool,
+    /// With a question for the user (ATM-1240: the inbox's Waiting on you).
+    pub question_for_you: bool,
     /// The archive's instead.
     pub archived: bool,
+    /// Only the tasks of these IDs (ATM-1235: a key typed whole in the search box); none: every task.
+    pub only: Vec<TaskId>,
+    /// Whose name or description match this search, as `atm task list --search` takes it (ATM-1214); blank: none.
+    pub search: Option<String>,
+    /// In this order (ATM-1220): the store's when not given.
+    pub sort: Option<TaskOrder>,
+    /// From the page starting after this many: the first when not given.
+    pub offset: Option<ListCount>,
+    /// At most this many, 1 to 1,000: all when not given.
+    pub limit: Option<u32>,
 }
 
-impl From<TaskFilters> for Filters {
-    fn from(f: TaskFilters) -> Self {
-        Self {
+impl TryFrom<TaskFilters> for Filters {
+    type Error = atm_common::Error;
+
+    fn try_from(f: TaskFilters) -> atm_common::Result<Self> {
+        let search = f
+            .search
+            .filter(|text| !text.trim().is_empty())
+            .map(|text| SearchText::parse(&text))
+            .transpose()?;
+        Ok(Self {
             sprint: f.sprint,
             backlog: f.backlog,
             release: f.release,
@@ -308,14 +327,23 @@ impl From<TaskFilters> for Filters {
             status: f.status,
             type_: f.type_,
             priority: f.priority,
+            stage: f.stage,
             label: f.label,
             agent: f.agent,
             ready: f.ready,
             blocked: f.blocked,
             in_pr: f.in_pr,
             with_user: f.with_user,
+            question_for_you: f.question_for_you,
             archived: f.archived,
-        }
+            only: f.only,
+            search,
+            page: TaskPage {
+                order: f.sort,
+                start: f.offset.unwrap_or_default(),
+                size: f.limit.map(PageSize::new).transpose()?,
+            },
+        })
     }
 }
 
@@ -328,44 +356,22 @@ pub struct FileData {
     pub data: Vec<u8>,
 }
 
-/// The shape of [`Json`] for TypeScript: any JSON value, its numbers JavaScript's (atm's counts and sizes fit).
-#[derive(Serialize, Type)]
-#[allow(dead_code)] // reason: only its type is used, for the generated bindings
-#[serde(untagged)]
-pub(super) enum JsonShape {
-    Null(()),
-    Bool(bool),
-    Number(f64),
-    Text(String),
-    List(Vec<JsonShape>),
-    Object(HashMap<String, JsonShape>),
-}
-
-/// A command's JSON answer: what the REST route answers, without `generated_at`.
-#[derive(Debug, Clone, PartialEq, Serialize, Type)]
-#[serde(transparent)]
-pub struct Json(#[specta(type = JsonShape)] pub Value);
-
 /// A reload's answer (ATM-768): its tag, what the answer depends on hashed as atm serve hashes its `ETag`, and the
 /// answer, or none when the tag the page gave (`known`, the one it last got) still matches: the browser's `304`, so an
 /// unchanged reload carries no body across.
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
-pub struct ReloadAnswer {
+pub struct ReloadAnswer<T> {
     /// What the answer depends on, hashed: the page gives it back on its next reload.
     pub tag: String,
     /// The answer; none when the page has it already.
-    pub body: Option<Json>,
+    pub body: Option<T>,
 }
 
-impl ReloadAnswer {
-    /// The answer of what depends on `parts`: none when `known` is still its tag, else `body`'s, worked out only then.
-    ///
-    /// # Errors
-    /// `body`'s.
+impl<T> ReloadAnswer<T> {
     pub(super) fn of(
         known: Option<&str>,
-        parts: &Value,
-        body: impl FnOnce() -> Result<Value, AppError>,
+        parts: &impl Serialize,
+        body: impl FnOnce() -> Result<T, AppError>,
     ) -> Result<Self, AppError> {
         let digest = atm_common::sha1::sha1_hex(atm_common::json_text::to_json(parts).as_bytes());
         let tag = format!("\"{}\"", &digest[..16]);
@@ -373,7 +379,7 @@ impl ReloadAnswer {
             return Ok(Self { tag, body: None });
         }
         Ok(Self {
-            body: Some(Json(body()?)),
+            body: Some(body()?),
             tag,
         })
     }

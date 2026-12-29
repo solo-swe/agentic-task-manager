@@ -1,6 +1,3 @@
-//! A vocabulary entry renamed (T-500): the tasks of both files follow, the default priority too, the project's own
-//! list renamed in place and the defaults written when it has none, and what is refused.
-
 use serde_json::json;
 
 use super::super::test_support::{meta, project_with};
@@ -11,7 +8,6 @@ fn term(list: VocabList, id: &str) -> TermId {
     TermId::parse(list, id).unwrap()
 }
 
-/// `from` of `list` renamed `new` (none: kept) and labeled `label`, as [`rename_term`] does it.
 fn rename(
     p: &mut Project,
     list: VocabList,
@@ -52,13 +48,10 @@ fn a_type_renamed_is_followed_by_the_tasks_of_both_files_and_the_defaults_are_wr
     );
     let types = meta(&p)["types"].as_array().unwrap().clone();
     assert!(types.contains(&json!({"id": "bug", "label": "Bug"})));
-    let stored = |task: Option<&atm_common::Task>| task.unwrap().task_type().cloned();
+    let stored = |task: Option<atm_common::Task>| task.unwrap().task_type().cloned();
+    assert_eq!(stored(p.data().task(&tid("T-1")).unwrap()).unwrap(), "bug");
     assert_eq!(
-        stored(p.store().get_task(&tid("T-1")).unwrap()).unwrap(),
-        "bug"
-    );
-    assert_eq!(
-        stored(p.store().get_archived_task(&tid("T-0")).unwrap()).unwrap(),
+        stored(p.data().archived_task(&tid("T-0")).unwrap()).unwrap(),
         "bug"
     );
 }
@@ -120,9 +113,10 @@ fn the_projects_own_list_is_renamed_in_place() {
     assert_eq!(
         meta(&p)["types"],
         json!([
-            {"id": "feat", "label": "Feature", "color": "blue"},
-            {"id": "task", "label": "Chore", "hint": "upkeep"}
-        ])
+            {"id": "feat", "label": "Feature"},
+            {"id": "task", "label": "Chore"}
+        ]),
+        "in its place, with what atm knows of each entry"
     );
 }
 
@@ -161,7 +155,6 @@ fn an_unknown_entry_a_taken_id_another_vocabularys_or_nothing_to_change_is_refus
     assert_eq!(meta(&p).get("types"), None, "nothing written");
 }
 
-/// A field renamed to another vocabulary's term changes no task (`rename_term` refuses it first)
 #[test]
 fn a_task_field_is_renamed_only_within_its_vocabulary() {
     let task: atm_common::Task = serde_json::from_value(

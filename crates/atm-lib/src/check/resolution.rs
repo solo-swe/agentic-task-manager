@@ -1,13 +1,8 @@
-//! How a finished task was resolved (SR-2.8): its resolution, the task it duplicates, and the tasks it is related to.
-
 use std::collections::HashSet;
 
 use atm_common::quote::quoted;
 use atm_common::{Kind, Task, TaskId, TaskReference, TaskResolution, Vocabulary};
 
-/// A task's resolution, `duplicate_of` and `related` (`task_id` its ID): a resolution only on a done or skipped task;
-/// `duplicate_of` only with the duplicate resolution, naming another task that exists (`known`, in either file);
-/// `related` other tasks that exist. A field atm can't read (a resolution that isn't one) is the typed report's.
 pub(super) fn check_resolution(
     vocab: &Vocabulary,
     task_id: &TaskId,

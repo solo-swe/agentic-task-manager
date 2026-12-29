@@ -1,16 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The workspaces' changes (lib/api/workspace-changes.ts, ATM-844): in the app its commands, a fake recording what it
-// was asked; in the browser the server's routes, fetch stubbed, with the page's session token (review-changes'
-// `token`, faked)
 const app = vi.hoisted(() => ({
   inApp: true,
   invoke: vi.fn(),
   token: 'tok' as string | null,
   browserFetch: vi.fn(),
 }));
-// The client's own request, URLs and change results stay real (ATM-745): what reaches the fetch given is what is
-// checked
 vi.mock('../../src/lib/api/http', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/lib/api/http')>()),
   get inApp() {
@@ -158,7 +153,6 @@ describe('the workspaces’ changes', () => {
   });
 });
 
-// ATM-1092: a remote project moves within its machine's group, by the app's own command
 describe('a remote project moved', () => {
   const home = { machine: 'box', machineName: 'Build box', workspace: 'work', project: 'p 1' };
   beforeEach(() => {
@@ -208,7 +202,6 @@ describe('a remote project moved', () => {
   });
 });
 
-// ATM-1107: a remote entry leaves a workspace, by the app's own command
 describe('a remote entry removed', () => {
   const entry = { machine: 'box', workspace: 'work', project: 'p 1' };
   beforeEach(() => {
@@ -293,7 +286,6 @@ describe('a workspace’s members', () => {
     expect(await loadMembers('w')).toEqual([{ id: 'x', name: 'x', path: '', missing: false }]);
   });
 
-  // ATM-1053
   it('reads a workspace’s remote projects from its members, each with its machine', async () => {
     const fetch = vi.fn(
       async () =>

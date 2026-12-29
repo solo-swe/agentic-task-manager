@@ -20,11 +20,8 @@ function setup(items: NeedsYouItem[], extra: Record<string, unknown> = {}) {
   return { ...view, onopen, chip, menu, rows };
 }
 
-/** A key as the keyboard sends it: to what has the focus */
 const key = (name: string) => fireEvent.keyDown(document.activeElement!, { key: name });
 
-// The list is Bits UI's menu (T-431): it opens and moves focus a moment after the click, and closes once its layer has
-// let go of the page
 describe('NeedsYouMenu', () => {
   it('is not there when nothing needs the user', () => {
     expect(setup([]).chip).toBeNull();
@@ -94,7 +91,6 @@ describe('NeedsYouMenu', () => {
     expect(menu()).toHaveClass('align-right');
   });
 
-  // ATM-575: the reviews waiting on the user, counted in the same chip, listed after the tasks
   describe('with reviews', () => {
     const REVIEWS = [
       { id: 'r7', reference: 'CR-7', title: 'The editor', why: 'review' as const },

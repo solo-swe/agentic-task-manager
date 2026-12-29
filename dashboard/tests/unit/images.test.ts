@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// An image from the server (lib/api/images.ts): its URL in the browser; in the app, through the app's transport
-// (browserFetch, which sends a remote project's route to its machine), as a `data:` URL made once per URL. The
-// transport is stubbed: where the page runs, and browserFetch.
 const where = vi.hoisted(() => ({ app: false }));
 const { browserFetch } = vi.hoisted(() => ({ browserFetch: vi.fn<(url: string) => Promise<Response>>() }));
 vi.mock('../../src/lib/api/http', () => ({
@@ -12,7 +9,6 @@ vi.mock('../../src/lib/api/http', () => ({
   browserFetch,
 }));
 
-/** A fresh module each test: the URLs it made are its own */
 async function images() {
   vi.resetModules();
   return import('../../src/lib/api/images');
@@ -20,7 +16,6 @@ async function images() {
 
 const png = (bytes: number[]) => new Response(new Uint8Array(bytes), { headers: { 'Content-Type': 'image/png' } });
 
-/** The browser's FileReader, faked: a blob read as a `data:` URL of its type and bytes, or, when `failing`, an error */
 class FakeFileReader {
   static failing = false;
   result: string | null = null;

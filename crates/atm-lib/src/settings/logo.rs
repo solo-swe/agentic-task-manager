@@ -1,17 +1,13 @@
-//! The project's logo: set (kept relative to its working copy), found, or removed.
-
 use std::path::{Component, Path, PathBuf};
 
 use atm_common::Result;
 use atm_common::pathtext::normalize;
 use atm_db::logo::{Logo, find_logo, logo_file};
-use atm_db::working::ChangeData;
 
 use crate::project::Project;
 
-/// The project's root, where its logo is looked for; none for a store without a working copy.
 fn root_of(project: &Project) -> Option<PathBuf> {
-    project.store().working_copy().map(Path::to_path_buf)
+    project.working_copy()
 }
 
 /// `atm project logo`: the logo the project has (set or found), and the path `meta.logo` names, if it names one.
@@ -19,12 +15,12 @@ fn root_of(project: &Project) -> Option<PathBuf> {
 /// # Errors
 /// A task file that can't be read.
 pub fn get_logo(project: &Project) -> Result<(Option<Logo>, Option<String>)> {
-    let named = project.store().record()?.logo();
+    let settings = project.settings()?;
+    let named = settings.logo();
     let found = root_of(project).and_then(|root| find_logo(&root, named));
     Ok((found, named.map(String::from)))
 }
 
-/// `path` relative to `base` (both absolute; no links read).
 fn relative_to(path: &Path, base: &Path) -> String {
     let (path, base): (Vec<Component>, Vec<Component>) =
         (path.components().collect(), base.components().collect());
@@ -50,7 +46,6 @@ fn relative_to(path: &Path, base: &Path) -> String {
 pub fn set_logo(project: &mut Project, path: &str, cwd: &Path) -> Result<String> {
     let relative = match root_of(project) {
         Some(root) => {
-            // atm-common's `canonical`: on Windows without `\\?\`, so it compares with the paths under it
             let real_root = atm_common::pathtext::canonical(&root).unwrap_or(root);
             let relative = relative_to(&normalize(&cwd.join(path)), &real_root);
             logo_file(&real_root, &relative)?;
@@ -58,8 +53,8 @@ pub fn set_logo(project: &mut Project, path: &str, cwd: &Path) -> Result<String>
         }
         None => path.to_string(),
     };
-    project.change(|work: &mut ChangeData| {
-        work.record.set_logo(&relative);
+    project.change_settings(|settings| {
+        settings.set_logo(&relative);
         Ok(())
     })?;
     Ok(relative)
@@ -70,7 +65,7 @@ pub fn set_logo(project: &mut Project, path: &str, cwd: &Path) -> Result<String>
 /// # Errors
 /// A store error.
 pub fn unset_logo(project: &mut Project) -> Result<bool> {
-    project.change(|work: &mut ChangeData| Ok(work.record.unset_logo()))
+    project.change_settings(|settings| Ok(settings.unset_logo()))
 }
 
 #[cfg(test)]

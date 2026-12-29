@@ -1,8 +1,4 @@
 <script lang="ts">
-  // Settings ▸ Features (ATM-964, docs/settings-page-design.md §3.4): the master switch for what the dashboard has.
-  // What is always on, as chips; then each part of atm as a card, with a switch for the whole in its head (off, its
-  // own switches gray out and keep their setting) and a row for each thing in it, its icon its tab's. Coming ones are
-  // listed grayed, *Soon*. Off is what the dashboard shows, never what atm does.
   import { newProjectReview, switchOn, withFeatureSwitched, type Feature } from '../customization';
   import { customization } from '../customization.svelte';
   import type { ReviewMode } from '../review';
@@ -12,11 +8,9 @@
 
   const c = $derived(customization.value);
   const set = (feature: Feature, on: boolean) => void customization.change(withFeatureSwitched(c, feature, on));
-  // The review mode new projects start with (ATM-1119): none while Review is off, the choice kept for when it is on
   const mode = $derived(newProjectReview(c));
   const setMode = (m: ReviewMode) => void customization.change({ ...c, new_project_review: m });
 
-  /** What is always on, each with the icon the dashboard shows it with */
   const ALWAYS: { label: string; icon: IconName }[] = [
     { label: 'Kanban', icon: tabEntry('project', 'kanban').icon },
     { label: 'All Projects’ Overview', icon: tabEntry('all', 'projects').icon },

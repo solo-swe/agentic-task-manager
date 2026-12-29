@@ -2,7 +2,8 @@
 
 - **Status:** accepted, 2026-12-19 (ATM-1076, A1 of [atm on sidedb](../git-ref-store-design.md); approved in CR-449)
 - **Amended by:** [ADR-018](ADR-018-reviews-redesign.md) (the reviews redesign) in §2's *review rounds are recipes*:
-  a round is one commit and its note, its diff derived from the round before.
+  a round is one commit and its note, its diff derived from the round before; and ATM-1084 in §1: the reviews in a
+  database of their own, not the tasks'.
 - **Replaces:** [ADR-013](ADR-013-stores-addresses-and-config.md) §4's cross-machine coordination (the
   `CoordinationService`'s shared tier, its backends' table and case C5), for every store; and, for projects on sidedb,
   [ADR-012](ADR-012-atm-changes-for-multi-user-workflows.md) §5.2's two channels and §5.3's `Sync` over git (atm on
@@ -41,10 +42,17 @@ tree, and its claims in the clone's git folder:
 
 ### 1. sidedb is a store atm offers, chosen per project and per store
 
-- A project's **task store** and **review store** (ADR-013's parts) each get a new kind, `items`, implemented over
-  sidedb: `store = items` and `reviews = items` in the project's config, set separately. Both in one database when both
-  are on sidedb, as a review's `about` link to its task needs them together.
-- **The inbox goes with the task store,** as ADR-013 §1.1 has it: on a project whose `store` is `items`, its items
+- A project's **task store** and **review store** (ADR-013's parts) each get a new kind, `sidedb`, implemented over
+  sidedb: `store = sidedb` and `reviews = sidedb` in the project's config, set separately.
+- **Each in a database of its own** (amended by ATM-1084, in place of one database for both): the tasks' `atm`
+  (`store.database`), the reviews' `atm-reviews` (`reviews.database`, `reviews.sync_interval`), its schema
+  atm-review's, so each store owns its kinds and either can be on sidedb without the other. A task and a review keep
+  each other's IDs (a task's `code_reviews`, a review's covered tasks), never a link across the databases, and atm-lib
+  works out what spans both (a task's reviews and where each stands) from them. A review a task names that this clone
+  hasn't synced yet is shown as not synced, never as missing. The reviews' database is made by their first write, or
+  by the first watch that follows it, and synced at once, so it reaches the remote with its schema. A store syncs
+  its clone's repository once before it first opens the database, which takes in one another clone made (ATM-1212).
+- **The inbox goes with the task store,** as ADR-013 §1.1 has it: on a project whose `store` is `sidedb`, its items
   and their threads are `inbox_item`s in the same database (§3), linked to the tasks they became, and `inbox.json`
   and `inbox-archive.json` go. The `InboxStore` trait stays as it is, its rules apart from the tasks'.
 - **Today's stores stay** supported: `json-git` for tasks and the review folders. Nothing is retired by this ADR.
@@ -55,7 +63,7 @@ tree, and its claims in the clone's git folder:
   sidedb's items, queries and writes, and assembles what the rules read (`ProjectRecord`, `ChangeData`) from the index
   and the documents a rule touches. The JSON store's leaks are closed first (A2a to A2d), so nothing above the store
   knows files.
-- **`atm db convert --to items`** and **`--to json-git`** move a project both ways with nothing lost (A8), its inbox
+- **`atm db convert --to sidedb`** and **`--to json-git`** move a project both ways with nothing lost (A8), its inbox
   with its tasks.
 
 ### 2. Where the data lives

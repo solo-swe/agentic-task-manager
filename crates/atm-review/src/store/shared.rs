@@ -1,163 +1,170 @@
-//! A store held another way is a store too: boxed (whatever kind it is), or shared by its holders, each call made
-//! under its lock (as file stores on one folder share what they read and write).
-
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use atm_common::review::ChainId;
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Result, TaskHandle};
 
 use super::{
-    ChainRevision, CommentFilter, HeaderRevision, NewLiveReview, NewReview, NewRound, ReviewFilter,
-    ReviewStore, RoundRevision,
+    ChainRevision, ReviewFilter, ReviewRevision, ReviewStore, RoundRevision, UnreadableReview,
 };
-use crate::folder::UnreadableFolder;
-use crate::model::{
-    Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
-    Round, Status, Takeover,
+use crate::code_review::{
+    Anchor, ChainPlace, CodeReview, CommentContent, CommitId, LiveReview, ReviewData,
+    ReviewIdentity, ReviewModel, RoundContent,
 };
+use crate::model::{Actor, CommentId, ReviewId, ReviewRef};
 
-/// The shared store, locked for one call; a lock a panic left behind is still the store's.
 fn locked<S: ?Sized>(store: &Mutex<S>) -> MutexGuard<'_, S> {
     store
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// `impl ReviewStore for $holder`, each method the held store's, reached by `$get` (shared) and `$get_mut`
-/// (exclusive).
 macro_rules! held_store {
     ($holder:ty, $this:ident => $get:expr, $get_mut:expr) => {
         impl<S: ReviewStore + ?Sized> ReviewStore for $holder {
-            fn list_reviews(&self, filter: &ReviewFilter) -> Result<Vec<ReviewHeader>> {
+            fn list(&self, filter: &ReviewFilter) -> Result<Vec<ReviewModel>> {
                 let $this = self;
-                $get.list_reviews(filter)
+                $get.list(filter)
             }
-            fn get_review(&self, reference: &ReviewRef) -> Result<Review> {
+            fn outlines(&self, filter: &ReviewFilter) -> Result<Vec<super::ReviewOutline>> {
                 let $this = self;
-                $get.get_review(reference)
+                $get.outlines(filter)
             }
-            fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
+            fn listed(&self, filter: &ReviewFilter) -> Result<Vec<super::ReviewEntry>> {
                 let $this = self;
-                $get_mut.create_review(new)
+                $get.listed(filter)
             }
-            fn create_live_review(&mut self, new: NewLiveReview) -> Result<ReviewHeader> {
+            fn branch_of(&self, id: &ReviewId) -> Result<Option<atm_common::BranchName>> {
                 let $this = self;
-                $get_mut.create_live_review(new)
+                $get.branch_of(id)
             }
-            fn set_status(
+            fn review(&self, reference: &ReviewRef) -> Result<ReviewModel> {
+                let $this = self;
+                $get.review(reference)
+            }
+            fn statuses(&self, ids: &[ReviewId]) -> Result<super::ReviewStatusReport> {
+                let $this = self;
+                $get.statuses(ids)
+            }
+            fn create_code(
+                &mut self,
+                review: CodeReview,
+                first: RoundContent,
+            ) -> Result<ReviewModel> {
+                let $this = self;
+                $get_mut.create_code(review, first)
+            }
+            fn create_live(&mut self, review: LiveReview) -> Result<ReviewModel> {
+                let $this = self;
+                $get_mut.create_live(review)
+            }
+            fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<ReviewRevision> {
+                let $this = self;
+                $get_mut.set_data(id, data)
+            }
+            fn set_covers(
                 &mut self,
                 id: &ReviewId,
-                status: Status,
-                by: &Actor,
-            ) -> Result<HeaderRevision> {
+                covers: Vec<TaskHandle>,
+            ) -> Result<ReviewRevision> {
                 let $this = self;
-                $get_mut.set_status(id, status, by)
-            }
-            fn edit_summary(
-                &mut self,
-                id: &ReviewId,
-                title: &str,
-                summary: &str,
-            ) -> Result<HeaderRevision> {
-                let $this = self;
-                $get_mut.edit_summary(id, title, summary)
-            }
-            fn set_tasks(
-                &mut self,
-                id: &ReviewId,
-                tasks: Vec<TaskHandle>,
-            ) -> Result<HeaderRevision> {
-                let $this = self;
-                $get_mut.set_tasks(id, tasks)
-            }
-            fn set_author(&mut self, id: &ReviewId, author: &Actor) -> Result<HeaderRevision> {
-                let $this = self;
-                $get_mut.set_author(id, author)
-            }
-            fn take_over(&mut self, id: &ReviewId, takeover: &Takeover) -> Result<HeaderRevision> {
-                let $this = self;
-                $get_mut.take_over(id, takeover)
+                $get_mut.set_covers(id, covers)
             }
             fn set_baseline(
                 &mut self,
                 id: &ReviewId,
-                baseline: &atm_common::ObjectId,
-            ) -> Result<HeaderRevision> {
+                baseline: CommitId,
+            ) -> Result<ReviewRevision> {
                 let $this = self;
                 $get_mut.set_baseline(id, baseline)
             }
-            fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<RoundRevision> {
+            fn add_round(&mut self, id: &ReviewId, round: RoundContent) -> Result<RoundRevision> {
                 let $this = self;
                 $get_mut.add_round(id, round)
             }
-            fn round_diff(&self, id: &ReviewId, round: u32) -> Result<Patch> {
-                let $this = self;
-                $get.round_diff(id, round)
-            }
-            fn list_comments(&self, id: &ReviewId, filter: &CommentFilter) -> Result<Vec<Chain>> {
-                let $this = self;
-                $get.list_comments(id, filter)
-            }
-            fn get_comment(&self, id: &ReviewId, comment: &CommentId) -> Result<Comment> {
-                let $this = self;
-                $get.get_comment(id, comment)
-            }
-            fn add_comment(
+            fn add_chain(
                 &mut self,
                 id: &ReviewId,
-                anchor: Anchor,
-                body: &str,
-                by: &Actor,
+                chain: ChainId,
+                place: ChainPlace,
+                first: CommentContent,
             ) -> Result<ChainRevision> {
                 let $this = self;
-                $get_mut.add_comment(id, anchor, body, by)
-            }
-            fn add_poke(
-                &mut self,
-                id: &ReviewId,
-                anchor: Anchor,
-                body: &str,
-                by: &Actor,
-            ) -> Result<ChainRevision> {
-                let $this = self;
-                $get_mut.add_poke(id, anchor, body, by)
+                $get_mut.add_chain(id, chain, place, first)
             }
             fn reply(
                 &mut self,
                 id: &ReviewId,
-                to: &CommentId,
-                body: &str,
-                by: &Actor,
+                chain: &ChainId,
+                reply: CommentContent,
             ) -> Result<ChainRevision> {
                 let $this = self;
-                $get_mut.reply(id, to, body, by)
+                $get_mut.reply(id, chain, reply)
             }
             fn edit_comment(
                 &mut self,
                 id: &ReviewId,
-                comment: &CommentId,
-                body: &str,
+                content: CommentContent,
             ) -> Result<ChainRevision> {
                 let $this = self;
-                $get_mut.edit_comment(id, comment, body)
+                $get_mut.edit_comment(id, content)
+            }
+            fn remove_comment(
+                &mut self,
+                id: &ReviewId,
+                comment: &CommentId,
+            ) -> Result<ReviewRevision> {
+                let $this = self;
+                $get_mut.remove_comment(id, comment)
             }
             fn resolve(
                 &mut self,
                 id: &ReviewId,
-                top_level: &CommentId,
-                resolved: bool,
+                chain: &ChainId,
+                by: Option<Actor>,
             ) -> Result<ChainRevision> {
                 let $this = self;
-                $get_mut.resolve(id, top_level, resolved)
+                $get_mut.resolve(id, chain, by)
             }
-            fn set_origin(
+            fn set_anchor(
                 &mut self,
                 id: &ReviewId,
-                chain: &atm_common::review::ChainId,
-                origin: atm_common::review::BlameOrigin,
+                chain: &ChainId,
+                anchor: Anchor,
             ) -> Result<ChainRevision> {
                 let $this = self;
-                $get_mut.set_origin(id, chain, origin)
+                $get_mut.set_anchor(id, chain, anchor)
+            }
+            fn import(&mut self, review: ReviewModel) -> Result<ReviewModel> {
+                let $this = self;
+                $get_mut.import(review)
+            }
+            fn import_all(&mut self, reviews: Vec<ReviewModel>) -> Result<usize> {
+                let $this = self;
+                $get_mut.import_all(reviews)
+            }
+            fn sync(
+                &self,
+                urgency: atm_common::sync_status::SyncUrgency,
+            ) -> Result<atm_common::sync_status::SyncOutcome> {
+                let $this = self;
+                $get.sync(urgency)
+            }
+            fn write_as(&mut self, author: &Actor) {
+                let $this = self;
+                $get_mut.write_as(author);
+            }
+            fn data_files(&self) -> Vec<String> {
+                let $this = self;
+                $get.data_files()
+            }
+            fn config_problems(&self) -> Vec<String> {
+                let $this = self;
+                $get.config_problems()
+            }
+            fn health(&self) -> atm_common::StoreFindings {
+                let $this = self;
+                $get.health()
             }
             fn record_rewrite(
                 &mut self,
@@ -174,33 +181,46 @@ macro_rules! held_store {
                 let $this = self;
                 $get.subscribe(on_change)
             }
-            fn reviews(&self) -> Result<Vec<Review>> {
+            fn waiting_on(&self, me: &Actor) -> Result<Vec<crate::waiting::WaitingReview>> {
                 let $this = self;
-                $get.reviews()
+                $get.waiting_on(me)
             }
             fn problems(&self) -> Result<Vec<String>> {
                 let $this = self;
                 $get.problems()
             }
-            fn unreadable(&self) -> Result<Vec<UnreadableFolder>> {
+            fn unreadable(&self) -> Result<Vec<UnreadableReview>> {
                 let $this = self;
                 $get.unreadable()
             }
-            fn first_round(&self, header: &ReviewHeader) -> Option<Round> {
+            fn revision(&self) -> atm_common::Revision {
                 let $this = self;
-                $get.first_round(header)
+                $get.revision()
             }
-            fn stamp(&self) -> (u64, u128) {
+            fn added_in(&self, review: &ReviewIdentity) -> Option<atm_common::ObjectId> {
                 let $this = self;
-                $get.stamp()
+                $get.added_in(review)
             }
-            fn working_copy(&self) -> Option<std::path::PathBuf> {
+            fn as_committed(
+                &self,
+                vcs: &atm_vcs::Vcs,
+                review: &ReviewModel,
+                base: &atm_common::ObjectId,
+                tip: &atm_common::ObjectId,
+            ) -> Option<ReviewModel> {
                 let $this = self;
-                $get.working_copy()
+                $get.as_committed(vcs, review, base, tip)
             }
-            fn file_of(&self, header: &ReviewHeader) -> Option<String> {
+            fn convert_older(
+                &mut self,
+                vcs: &atm_vcs::Vcs,
+            ) -> Result<Vec<super::ReviewConversion>> {
                 let $this = self;
-                $get.file_of(header)
+                $get_mut.convert_older(vcs)
+            }
+            fn reach(&self) -> super::ReviewReach {
+                let $this = self;
+                $get.reach()
             }
         }
     };

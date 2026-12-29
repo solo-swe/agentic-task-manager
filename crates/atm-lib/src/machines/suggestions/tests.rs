@@ -1,5 +1,3 @@
-//! The aliases read from `~/.ssh/config`'s text: each class of `Host` line, and what is left out.
-
 use super::*;
 
 #[test]

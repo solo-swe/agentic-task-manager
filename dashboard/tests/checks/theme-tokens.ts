@@ -1,12 +1,9 @@
-// The themes' tokens, read straight from their stylesheets, and the color arithmetic the theme checks use
-// (theme-contrast.test.ts, project-palette.test.ts).
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const src = path.resolve(import.meta.dirname, '../../src');
 export type Tokens = Record<string, string>;
 
-/** Custom properties of every rule in a stylesheet whose selector matches `selector`. */
 function tokens(file: string, selector: (sel: string) => boolean): Tokens {
   const css = readFileSync(path.join(src, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const out: Tokens = {};
@@ -25,8 +22,6 @@ export function palette(theme: string, mode: 'light' | 'dark'): Tokens {
       ? dark
       : { ...dark, ...tokens('themes/default.css', (s) => s.includes("[data-mode='light']")) };
   }
-  // The page's tokens: the :root rules only. A theme may set tokens inside an element too (the sticky-notes and
-  // hand-drawn themes' board and cards, a `.class` in the selector); `scoped` reads those.
   return tokens(
     `themes/${theme}.css`,
     (s) => s.includes(`'${theme}'`) && !s.includes('.') && s.includes("[data-mode='light']") === (mode === 'light'),
@@ -40,7 +35,6 @@ export function scoped(theme: string, mode: 'light' | 'dark', element: string): 
       `themes/${theme}.css`,
       (s) => s.includes(`'${theme}'`) && s.endsWith(element) && s.includes("[data-mode='light']") === light,
     );
-  // A light rule adds to the dark one, as in the browser; a token may name another (var(--note-ink))
   const page = mode === 'light' ? { ...palette(theme, 'dark'), ...palette(theme, 'light') } : palette(theme, 'dark');
   const t: Tokens = { ...page, ...inside(false), ...(mode === 'light' ? inside(true) : {}) };
   const resolve = (value: string): string => {
@@ -48,6 +42,65 @@ export function scoped(theme: string, mode: 'light' | 'dark', element: string): 
     return ref ? resolve(t[ref[1]]) : value;
   };
   return Object.fromEntries(Object.entries(t).map(([name, value]) => [name, resolve(value)]));
+}
+
+type Paint = { hex: string; alpha: number };
+
+function topLevel(args: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  [...args].forEach((ch, i) => {
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    else if (ch === ',' && depth === 0) {
+      parts.push(args.slice(start, i).trim());
+      start = i + 1;
+    }
+  });
+  parts.push(args.slice(start).trim());
+  return parts;
+}
+
+function paint(value: string, t: Tokens): Paint {
+  const ref = /^var\(--([\w-]+)\)$/.exec(value);
+  if (ref) return paint(t[ref[1]], t);
+  const mix = /^color-mix\(in srgb,(.*)\)$/s.exec(value);
+  if (!mix) return { hex: value, alpha: 1 };
+  const [first, second] = topLevel(mix[1]);
+  const part = (text: string) => {
+    const m = /^(.*?)(?:\s+([\d.]+)%)?$/s.exec(text)!;
+    return { color: m[1].trim(), pct: m[2] === undefined ? undefined : Number(m[2]) / 100 };
+  };
+  const [a, b] = [part(first), part(second)];
+  const pa = a.pct ?? 1 - (b.pct ?? 0.5);
+  if (b.color === 'transparent') return { ...paint(a.color, t), alpha: pa };
+  return { hex: tint(paint(a.color, t).hex, paint(b.color, t).hex, pa), alpha: 1 };
+}
+
+/** The app sidebar's colors (ATM-1383) for a theme in one mode, as tokens.css derives them from the base colors
+ * (or the theme sets them), translucent ones painted over the sidebar: its background, a hovered row, the current row */
+export function sidebar(theme: string, mode: 'light' | 'dark', base?: Tokens) {
+  const page =
+    base ?? (mode === 'light' ? { ...palette(theme, 'dark'), ...palette(theme, 'light') } : palette(theme, 'dark'));
+  const derived = (sel: string) =>
+    Object.fromEntries(
+      Object.entries(tokens('tokens.css', (s) => s === sel)).filter(([name]) => name.startsWith('sidebar-')),
+    );
+  const ownSidebar =
+    theme === 'default' ? {} : Object.fromEntries(Object.entries(page).filter(([name]) => name.startsWith('sidebar-')));
+  const t: Tokens = {
+    ...page,
+    ...derived(':root'),
+    ...(mode === 'light' ? derived(":root[data-mode='light']") : {}),
+    ...ownSidebar,
+  };
+  const background = paint(t['sidebar-bg'], t).hex;
+  const over = (name: string) => {
+    const p = paint(t[name], t);
+    return p.alpha === 1 ? p.hex : tint(p.hex, background, p.alpha);
+  };
+  return { background, hovered: over('sidebar-row-hover'), current: over('sidebar-row-current') };
 }
 
 /** A #rgb or #rrggbb color's channels, 0 to 1 */
@@ -82,7 +135,6 @@ export const tint = (fg: string, bg: string, pct: number) => {
   );
 };
 
-/** OKLab of a color */
 const oklab = (hex: string) => {
   const [r, g, b] = rgb(hex).map(linear);
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);

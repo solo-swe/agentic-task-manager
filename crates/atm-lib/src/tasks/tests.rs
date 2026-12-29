@@ -51,6 +51,47 @@ fn an_unknown_task_is_not_found() {
 }
 
 #[test]
+fn a_tasks_history_is_its_stores_and_none_where_it_keeps_none() {
+    use atm_common::revision_history::{RevisionName, TaskRevision};
+    let revision = |name: &str, by: &str| TaskRevision {
+        name: RevisionName::of(name),
+        author: Some(Actor::named(by)),
+        at: None,
+        changed: None,
+    };
+    let tasks = vec![task(json!({"id": "T-1"}))];
+    let store = MemoryStore::new(tasks.clone(), Vec::new(), &Map::new())
+        .unwrap()
+        .with_history([(
+            TaskId::parse("T-1").unwrap(),
+            vec![revision("2", "claude:0f56a916"), revision("1", "Ada")],
+        )]);
+    let p = MemoryRuntime::of(store).open("p1");
+    let t1 = TaskId::parse("T-1").unwrap();
+    let all = task_history(&p, &t1, std::num::NonZeroU32::new(5).unwrap())
+        .unwrap()
+        .unwrap();
+    let authors: Vec<String> = all
+        .revisions
+        .iter()
+        .map(|r| r.author.as_ref().unwrap().to_string())
+        .collect();
+    assert_eq!(authors, ["claude:0f56a916", "Ada"]);
+    assert!(!all.more);
+    let missing = task_history(
+        &p,
+        &TaskId::parse("T-9").unwrap(),
+        std::num::NonZeroU32::MIN,
+    );
+    assert_eq!(missing.unwrap_err(), Error::NotFound("no task T-9".into()));
+    let plain = project(json!([{"id": "T-1"}]), json!([]));
+    assert_eq!(
+        task_history(&plain, &t1, std::num::NonZeroU32::MIN),
+        Ok(None)
+    );
+}
+
+#[test]
 fn dependencies_have_their_status_where_they_are() {
     let p = project(
         json!([{"id": "T-3", "dependencies": ["T-2", "T-1", "T-9"]}, {"id": "T-2", "status": "todo"}]),
@@ -79,8 +120,6 @@ fn dependencies_have_their_status_where_they_are() {
     );
 }
 
-/// Another project's task, as its project says (ADR-007 §7), or none when it can't be had; a task with no ID has no
-/// links pointing at it
 #[test]
 fn another_projects_dependency_has_its_status_there() {
     const THERE: &str = "b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
@@ -104,8 +143,6 @@ fn another_projects_dependency_has_its_status_there() {
     assert_eq!(view.related, Vec::<String>::new());
 }
 
-/// With task keys (ADR-007 §1): a task is shown with its key, and the tasks it names by their keys, archived ones
-/// too; one the project doesn't have as written
 #[test]
 fn with_task_keys_the_tasks_named_are_shown_by_their_keys() {
     let uuid = |n: u32| format!("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8{n:03}");
@@ -116,8 +153,12 @@ fn with_task_keys_the_tasks_named_are_shown_by_their_keys() {
         task(json!({"id": uuid(3), "number": 3})),
         task(json!({"id": uuid(4), "number": 4, "duplicate_of": uuid(1)})),
     ];
+    let mut list = list;
+    list.push(task(
+        json!({"id": uuid(5), "number": 5, "from": [uuid(1), "IN-7"]}),
+    ));
     let archive = vec![task(json!({"id": uuid(2), "number": 2, "status": "done"}))];
-    let meta = json!({"format": 2, "key": "ATM", "next_number": 5});
+    let meta = json!({"format": 2, "key": "ATM", "next_number": 6});
     let store = MemoryStore::new(list, archive, meta.as_object().unwrap()).unwrap();
     let p = MemoryRuntime::of(store).open("p1");
     let view = &show_tasks(&p, &ids(&[&uuid(1)])).unwrap()[0];
@@ -125,7 +166,67 @@ fn with_task_keys_the_tasks_named_are_shown_by_their_keys() {
     assert_eq!(dependencies, ["ATM-2", uuid(9).as_str()]);
     assert_eq!(view.related, ["ATM-3"]);
     assert_eq!(view.duplicated_by, ["ATM-4"]);
+    assert_eq!(view.made_into, ["ATM-5"]);
     assert_eq!(json!(view.task)["key"], "ATM-1");
+    let made = &show_tasks(&p, &ids(&[&uuid(5)])).unwrap()[0];
+    assert_eq!(made.made_from, ["ATM-1", "IN-7"]);
+}
+
+#[test]
+fn a_store_that_reads_a_task_alone_shows_it_as_the_whole_record_does() {
+    let uuid = |n: u32| format!("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8{n:03}");
+    let list = || {
+        vec![
+            task(json!({"id": uuid(1), "number": 1, "status": "todo",
+                "dependencies": [uuid(2), uuid(9)], "related": [uuid(3)]})),
+            task(json!({"id": uuid(2), "number": 2, "status": "done"})),
+            task(json!({"id": uuid(3), "number": 3, "related": [uuid(6)]})),
+            task(json!({"id": uuid(4), "number": 4, "duplicate_of": uuid(1)})),
+            task(json!({"id": uuid(5), "number": 5, "from": [uuid(1), "IN-7"]})),
+            task(json!({"id": uuid(6), "number": 6, "dependencies": [uuid(3)]})),
+        ]
+    };
+    let meta = json!({"format": 2, "key": "ATM", "next_number": 7});
+    let store = || MemoryStore::new(list(), Vec::new(), meta.as_object().unwrap()).unwrap();
+    let whole = MemoryRuntime::of(store()).open("p1");
+    let alone = MemoryRuntime::of(
+        store().with_archive_support(atm_db::ArchiveSupport::NotNeeded("none kept")),
+    )
+    .open("p1");
+    for n in 1..=6 {
+        let shown = ids(&[&uuid(n)]);
+        assert_eq!(
+            show_tasks(&alone, &shown).unwrap(),
+            show_tasks(&whole, &shown).unwrap(),
+            "task {n}"
+        );
+    }
+    let several = ids(&[&uuid(6), &uuid(1)]);
+    assert_eq!(
+        show_tasks(&alone, &several).unwrap(),
+        show_tasks(&whole, &several).unwrap()
+    );
+    assert!(matches!(
+        show_tasks(&alone, &ids(&[&uuid(9)])),
+        Err(Error::NotFound(_))
+    ));
+}
+
+#[test]
+fn what_a_task_was_made_from_and_what_was_made_from_it() {
+    let p = project(
+        json!([
+            {"id": "T-1"},
+            {"id": "T-2", "from": ["T-1", "IN-3"]},
+            {"id": "T-3", "from": ["T-1", "T-3"]}
+        ]),
+        json!([]),
+    );
+    let views = show_tasks(&p, &ids(&["T-1", "T-2", "T-3"])).unwrap();
+    assert_eq!(views[0].made_into, ["T-2", "T-3"]);
+    assert_eq!(views[0].made_from, Vec::<String>::new());
+    assert_eq!(views[1].made_from, ["T-1", "IN-3"]);
+    assert_eq!(views[2].made_into, Vec::<String>::new(), "never itself");
 }
 
 #[test]
@@ -142,7 +243,6 @@ fn related_tasks_on_both_sides_and_duplicates() {
     let views = show_tasks(&p, &ids(&["T-1", "T-3"])).unwrap();
     assert_eq!(views[0].related, ["T-3"]);
     assert_eq!(views[0].duplicated_by, ["T-2"]);
-    // Its own first, then those that name it; never itself twice
     assert_eq!(views[1].related, ["T-4", "T-3", "T-1"]);
 }
 

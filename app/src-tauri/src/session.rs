@@ -1,11 +1,3 @@
-//! The app's windows come back as they were (T-518, docs/app-desktop-ui-design.md §7): each window's frame (its size
-//! and place, maximized or not) and its tabs (their addresses, in order, and the active one). The app keeps them as
-//! they change and writes them to `windows.json` in its own data folder; at the start it opens them again. Tauri's
-//! window-state plugin keeps frames, not tabs, so this is the app's own.
-//!
-//! The file is the app's, but anything can write to it: every address in it is checked as a deep link is before a
-//! page gets it, a frame off every screen is dropped, and a file atm can't read is ignored (a fresh start).
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -21,19 +13,12 @@ use crate::windows::{self, page_address};
 
 /// The file, in the app's data folder.
 pub const FILE: &str = "windows.json";
-/// Its format's version.
 const VERSION: u32 = 1;
-/// At most this many windows come back…
 const MAX_WINDOWS: usize = 20;
-/// …each with at most this many tabs.
 const MAX_TABS: usize = 50;
-/// A frame smaller than this, or larger than that, is not one the app made.
 const FRAME_SIZES: std::ops::RangeInclusive<u32> = 200..=20_000;
-/// How much of a window's top-left corner must be on a screen for it to come back where it was.
 const ON_SCREEN: i32 = 100;
 
-/// Where a window with no pinned tab opens after a quit, in the tab-focused layout: New Tab (docs/tab-focused-layout-
-/// design.md §5.4, §8.5)
 const NEW_TAB: &str = "/new";
 
 /// A window's tabs: their addresses, in order, and which is active; how many of the first ones are pinned, and whether
@@ -107,8 +92,6 @@ impl Tabs {
         if !self.open_close_on_quit {
             return self;
         }
-        // A window of its workspace (ATM-842): its pinned tabs are the app's, so none of its own stays; the page shows
-        // the workspace's pinned ones, or New Tab
         if self.workspace.is_some() && self.pinned == 0 {
             return Self {
                 addresses: Vec::new(),
@@ -148,7 +131,6 @@ impl Tabs {
 /// addresses, in order.
 pub type Pins = BTreeMap<WorkspaceId, Vec<String>>;
 
-/// The file's pinned tabs: a workspace that can't be a workspace's ID is left out.
 fn pins_of_workspaces<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Pins>, D::Error> {
@@ -160,7 +142,6 @@ fn pins_of_workspaces<'de, D: Deserializer<'de>>(
     }))
 }
 
-/// The workspace a page's address is in: its `/w/<w>`, else `default`.
 fn workspace_of(address: &str) -> WorkspaceId {
     address
         .strip_prefix("/w/")
@@ -169,7 +150,6 @@ fn workspace_of(address: &str) -> WorkspaceId {
         .unwrap_or_else(WorkspaceId::default_workspace)
 }
 
-/// A workspace's pinned tabs, checked as a window's are: the dashboard's pages, at most `MAX_TABS`.
 fn checked_pins(addresses: &[String]) -> Vec<String> {
     addresses
         .iter()
@@ -228,8 +208,6 @@ pub struct SavedWindow {
     pub frame: Option<Frame>,
 }
 
-/// The file. `pins` (ATM-842): each workspace's pinned tabs; a file without them is an older one, whose windows' pinned
-/// tabs become their workspace's.
 #[derive(Debug, Serialize, Deserialize)]
 struct SessionFile {
     version: u32,
@@ -290,9 +268,6 @@ pub fn read(text: &str) -> SessionContents {
     SessionContents { pins, windows }
 }
 
-/// An older file's window (ATM-842): its first `pinned` tabs join their workspaces' pinned ones (each once), and it
-/// keeps its open ones, in the workspace its active tab was in, the active one where it now is. A window with none
-/// pinned is as it was.
 fn pins_apart(tabs: Tabs, pins: &mut Pins) -> Tabs {
     let pinned = usize::try_from(tabs.pinned)
         .unwrap_or(usize::MAX)
@@ -352,32 +327,19 @@ pub fn text_with(pins: Pins, windows: Vec<SavedWindow>) -> String {
 #[derive(Default)]
 pub struct Session {
     inner: Mutex<SessionStorage>,
-    /// Held from taking the windows to the file being in place (ATM-677, audit A3): one write at a time, so two never
-    /// share a partial file and the last taken is the last written
     writing: Mutex<()>,
 }
 
 #[derive(Default)]
 struct SessionStorage {
-    /// The file, once the app knows its data folder
     path: Option<PathBuf>,
-    /// The windows kept, by label, in the order they opened: the open ones, and the last ones closed or there when the
-    /// app quit
     order: Vec<String>,
-    /// The windows open now
     open: HashSet<String>,
-    /// Each window's tabs, as its page last said
     tabs: HashMap<String, Tabs>,
-    /// Each window's frame, as it last moved or changed size
     frames: HashMap<String, Frame>,
-    /// The windows being closed (by the user, or the page's last tab): gone for good once destroyed while another is
-    /// open. The last one closed, and those destroyed without closing (the app quitting), are kept
     closing: HashSet<String>,
-    /// The tabs each window comes back with, until its page asks
     restored: HashMap<String, Tabs>,
-    /// Each workspace's pinned tabs, the app's windows' alike (ATM-842)
     pins: Pins,
-    /// Each window's page's channel for another window's change to the pinned tabs
     pin_channels: HashMap<String, Channel<PinsChange>>,
 }
 
@@ -529,8 +491,6 @@ impl Session {
     }
 }
 
-/// `window` is open: kept, in the order windows opened; the first after every window closed forgets those kept from
-/// before.
 fn inner_opened(inner: &mut SessionStorage, window: &str) {
     if inner.open.is_empty() {
         let gone: Vec<String> = inner
@@ -549,7 +509,6 @@ fn inner_opened(inner: &mut SessionStorage, window: &str) {
     }
 }
 
-/// Forget `window`: it doesn't come back.
 fn forget(inner: &mut SessionStorage, window: &str) {
     inner.order.retain(|w| w != window);
     inner.tabs.remove(window);
@@ -595,7 +554,6 @@ pub fn restore<R: Runtime>(app: &AppHandle<R>, path: std::path::PathBuf, screens
             continue;
         };
         let label = window.label().to_owned();
-        // Tab-focused, a quit closed the open tabs (ATM-808)
         let tabs = kept.tabs.after_quit();
         session.opened(&label);
         session.restore(&label, tabs.clone());
@@ -701,8 +659,6 @@ pub async fn subscribe_pinned_tabs<R: Runtime>(
 /// The page the app's windows load, the one file the app serves for every address of the dashboard.
 pub const PAGE: &str = "tasks-dashboard.html";
 
-/// The calling window's address for loading its page again: the app's page at its root, whatever address the page is
-/// at (a route the app has no file for, ATM-584), without its query or fragment.
 fn page_url(mut url: tauri::Url) -> tauri::Url {
     url.set_path(&format!("/{PAGE}"));
     url.set_query(None);

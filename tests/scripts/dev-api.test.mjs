@@ -80,9 +80,9 @@ test(NAME, { skip }, async () => {
   const exited = new Promise((resolve) => vite.once('exit', resolve));
   try {
     // Vite's first start on a fresh checkout builds its dependency cache (node_modules/.vite): 5 s, or past 20 s on a
-    // slow Windows runner (CI run 44016638568). A wait for a cold tool to come up, not a budget: 60 s there (Hakan,
-    // 2026-11-17), every wait after it as before
-    const startWait = process.platform === 'win32' ? 60_000 : 20_000;
+    // slow Windows runner (CI run 44016638568), and on Linux's too since (CI run 52434820293). A wait for a cold tool to
+    // come up, not a budget: 60 s (Hakan, 2026-11-17, for Windows), every wait after it as before
+    const startWait = 60_000;
     const home = await until(() => /on ATM_STATE_DIR (\S+)/.exec(output)?.[1], 'the dev API to start', startWait);
     const base = `http://localhost:${port}`;
     const projects = async () => {
@@ -178,7 +178,7 @@ test(NAME, { skip }, async () => {
       }
     };
     const second = await until(restarted, 'the API server to restart');
-    assert.equal(alive(first), false);
+    await until(() => !alive(first), 'the replaced API server to end', 5_000);
     assert.ok(await until(projects, 'api/projects after the restart'));
 
     // Stopping Vite stops the API server and removes its home. Windows has no SIGTERM: Vite is ended at once, its exit

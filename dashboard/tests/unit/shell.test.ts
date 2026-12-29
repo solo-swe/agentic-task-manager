@@ -44,11 +44,8 @@ describe('the app’s window (T-511)', () => {
       system_title_bar,
     });
     expect(pageDrawsFrame(NO_SHELL)).toBe(true);
-    // Linux
     expect(pageDrawsFrame(shell(false, false))).toBe(true);
-    // macOS: its buttons over the page
     expect(pageDrawsFrame(shell(true, false))).toBe(false);
-    // Windows: its title bar above the page
     expect(pageDrawsFrame(shell(false, true))).toBe(false);
   });
 
@@ -65,7 +62,6 @@ describe('the app’s window (T-511)', () => {
       pinned: 0,
       active_pinned: null,
     });
-    // The pinned ones (ATM-808): one dropped (not a page) is no longer counted among them
     answer = { addresses: ['/board', '//example.com', '/projects/a', '/list'], active: 0, pinned: 3 };
     expect(await restoredTabs()).toEqual({
       addresses: ['/board', '/projects/a', '/list'],
@@ -75,7 +71,6 @@ describe('the app’s window (T-511)', () => {
     });
     answer = { addresses: ['//example.com'], active: 0 };
     expect(await restoredTabs()).toBeNull();
-    // ATM-842: no open tab of its own, but its workspace (the pinned ones are the app's): kept, with its workspace
     answer = { addresses: [], active: 0, workspace: 'work', active_pinned: 1 };
     expect(await restoredTabs()).toEqual({
       addresses: [],
@@ -93,7 +88,6 @@ describe('the app’s window (T-511)', () => {
       ['save_tabs', { tabs: { addresses: ['/board'], active: 0 } }],
       ['needs_you', { workspace: 'work', choice, badge: true, notify: false }],
     ]);
-    // A failure is only logged
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     mockIPC(() => {
       throw new Error('no');
@@ -149,17 +143,13 @@ describe('the app’s window (T-511)', () => {
   });
 
   describe('a press on a bar', () => {
-    /** The bar the listener is on, faked: its band on the page, 40 high */
     class FakeBar {
       getBoundingClientRect() {
         return { top: 0, bottom: 40 };
       }
     }
-    /** What was pressed, faked: a control (it is its own closest control) or the bar's free space (none) */
     const control = new FakeLink();
     const space = new FakeLink({}, null);
-    /** A mouse-down on `target` (`button`, the click's `detail`, at `clientY`), with the bar as its listener's element
-     * or none; whether it was kept from the page */
     function press(target: FakeLink, init: { detail?: number; button?: number; clientY?: number; bar?: boolean } = {}) {
       const e = {
         target,
@@ -188,13 +178,11 @@ describe('the app’s window (T-511)', () => {
       expect(press(control)).toBe(false);
       for (const part of ['button', 'a', 'input', '[role="menuitem"]', '[role="tab"]', '[data-no-drag]'])
         expect(control.closestAsked).toContain(part);
-      // Another button than the main one
       expect(press(space, { button: 2 })).toBe(false);
       await settled();
       expect(asked).toEqual(['start_dragging', 'toggle_maximize']);
     });
 
-    // ATM-863: a popover the bar holds is drawn below its band; a press there is the popover's, never a drag
     it('a press outside the bar’s band (on a popover it holds) is left to the page; a listener off an element drags', async () => {
       vi.stubGlobal('Element', FakeBar);
       const asked: string[] = [];

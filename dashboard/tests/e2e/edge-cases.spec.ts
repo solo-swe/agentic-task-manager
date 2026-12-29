@@ -25,7 +25,6 @@ test.describe('edge cases', () => {
 
   test('unknown status renders with the todo style but is not counted as todo', async ({ page }) => {
     await expect(card(page, 'T-002')).toHaveClass(/status-review kind-none/);
-    // After its kind and priority (ATM-905)
     const statusBadge = card(page, 'T-002').locator('.task-meta .badge').nth(2);
     await expect(statusBadge).toHaveText('Review');
     await expect(statusBadge).toHaveCSS('color', MUTED);
@@ -50,7 +49,6 @@ test.describe('edge cases', () => {
     expect(errors).toEqual([]);
   });
 
-  // The List's card, then the graph's node (each view's built only while it is shown, T-525)
   test('long names are truncated to 22 characters in the graph only', async ({ page }) => {
     await expect(card(page, 'T-004').locator('.task-name')).toContainText('and then some');
     await page.locator('#tab-graph').click();
@@ -65,7 +63,6 @@ test.describe('edge cases', () => {
   });
 
   test('task text is rendered as text, not HTML', async ({ page }) => {
-    // Regression guard: the pre-Svelte dashboard (v0.4.0) injected task fields with innerHTML (XSS).
     await expect(card(page, 'T-006').locator('.task-name')).toHaveText('<b>Bold</b> name');
     await card(page, 'T-006').locator('.task-name').click();
     await expect(page.locator('#detail-panel')).toContainText('Has <i>markup</i> & ampersand');

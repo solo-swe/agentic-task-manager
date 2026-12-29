@@ -1,6 +1,3 @@
-//! Folders watched for real: told of a change once it settles, a folder not there skipped, a filtered tree watch, and
-//! a read that is no change.
-
 use super::*;
 use atm_common::subscription::OnChange;
 use std::sync::{Arc, mpsc};
@@ -16,8 +13,6 @@ fn told() -> (OnChange, mpsc::Receiver<()>) {
     (on_change, receive)
 }
 
-/// Once the watch is quiet: what was written just before it began may still come in late (`FSEvents` on macOS,
-/// inotify's first events on Linux), a few bursts at most; one that never goes quiet (a watch waking itself) fails
 fn quiet_after(received: &mpsc::Receiver<()>, what: &str) {
     for _ in 0..10 {
         if received.recv_timeout(SETTLE * 2).is_err() {
@@ -84,8 +79,6 @@ fn a_filtered_tree_watch_tells_only_the_changes_it_keeps() {
     drop(subscription);
 }
 
-/// Linux reports a read as an event (access): a watch tells changes only, so reading a watched file tells nothing,
-/// and a `keep` that reads files (git checking its ignore rules) doesn't wake its own watch again and again
 #[test]
 fn reading_a_watched_file_tells_nothing_and_a_keep_that_reads_never_wakes_itself() {
     let dir = atm_common::test_dir::TestDir::new();
@@ -112,7 +105,6 @@ fn reading_a_watched_file_tells_nothing_and_a_keep_that_reads_never_wakes_itself
     received
         .recv_timeout(Duration::from_secs(10))
         .expect("a write is told");
-    // Told for the write by each watch, then quiet: the keep's own read doesn't start another round
     quiet_after(&received, "after the write");
     drop((tree, flat));
 }

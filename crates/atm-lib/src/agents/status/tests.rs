@@ -1,6 +1,3 @@
-//! What is installed where, in a test's own home and state folders: each skill missing, linked, copied, stale or not
-//! atm's, the tools found, and the tools that would list atm's skills twice.
-
 use std::collections::BTreeSet;
 
 use atm_common::skills::SKILLS;
@@ -104,7 +101,6 @@ fn each_skill_says_whether_it_is_linked_copied_stale_or_not_atms() {
         Some("0.9"),
         "the version it was installed by"
     );
-    // A copy edited since, and a folder atm didn't write
     let name = SKILLS[0].name;
     std::fs::write(
         f.home.join(".agents/skills").join(name).join("SKILL.md"),
@@ -131,7 +127,6 @@ fn a_project_adds_its_folders_and_the_tools_found_are_said() {
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(f.home.join(".codex")).unwrap();
     let report = skills_status(&f, Some(&project), "1.0");
-    // The user's three, and the project's two (antigravity reads the agents' folder there)
     assert_eq!(report.len(), 5);
     let agents = of(&report, "agents", "project");
     assert!(agents.path.ends_with(".agents/skills"));
@@ -149,7 +144,6 @@ fn a_project_adds_its_folders_and_the_tools_found_are_said() {
 fn a_tool_reading_two_folders_with_atms_skills_lists_them_twice() {
     let dir = TestDir::new();
     let f = folders(&dir);
-    // Cursor reads the agents' folder and Claude Code's
     std::fs::create_dir_all(f.home.join(".cursor")).unwrap();
     install_skills(&f, Some("agents"), None, false, "1.0").unwrap();
     assert_eq!(
@@ -190,7 +184,6 @@ fn a_projects_skills_and_the_users_are_counted_apart_for_duplicates() {
     let project = dir.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(f.home.join(".cursor")).unwrap();
-    // The agents' folder in the project, Claude Code's for the user only
     install_skills(&f, Some("agents"), Some(&project), false, "1.0").unwrap();
     install_skills(&f, Some("claude"), None, false, "1.0").unwrap();
     let report = skills_status(&f, Some(&project), "1.0");

@@ -11,7 +11,7 @@
     "name": "logo set: a path relative to where atm runs, kept relative to the project root",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "meta": { "project": "P" }, "tasks": [] },
+        ".agentic-task-manager/tasks.json": { "meta": { "id": "p1", "project": "P" }, "tasks": [] },
         "docs/img/mark.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"
       }
     },
@@ -20,7 +20,10 @@
     "expect": {
       "stdout": "Logo set: docs/img/mark.svg\n",
       "files": {
-        ".agentic-task-manager/tasks.json": { "meta": { "project": "P", "logo": "docs/img/mark.svg" }, "tasks": [] }
+        ".agentic-task-manager/tasks.json": {
+          "meta": { "id": "p1", "project": "P", "logo": "docs/img/mark.svg" },
+          "tasks": []
+        }
       }
     }
   },
@@ -119,12 +122,14 @@
   {
     "name": "logo unset removes meta.logo",
     "setup": {
-      "files": { ".agentic-task-manager/tasks.json": { "meta": { "project": "P", "logo": "logo.svg" }, "tasks": [] } }
+      "files": {
+        ".agentic-task-manager/tasks.json": { "meta": { "id": "p1", "project": "P", "logo": "logo.svg" }, "tasks": [] }
+      }
     },
     "args": ["project", "logo", "unset"],
     "expect": {
       "stdout": "Logo unset.\n",
-      "files": { ".agentic-task-manager/tasks.json": { "meta": { "project": "P" }, "tasks": [] } }
+      "files": { ".agentic-task-manager/tasks.json": { "meta": { "id": "p1", "project": "P" }, "tasks": [] } }
     }
   }
 ]

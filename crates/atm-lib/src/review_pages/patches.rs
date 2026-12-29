@@ -1,4 +1,12 @@
-//! A round's patch, cut into its files, a submodule's move known by its commits (ATM-599).
+/// How a file of a view changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum FileChangeKind {
+    Added,
+    Modified,
+    Deleted,
+    Renamed,
+}
 
 /// One file of a patch: its paths, how it changed, and its part of the patch (from its `diff --git` line).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -7,8 +15,7 @@ pub struct FilePatch {
     pub path: String,
     /// Its path before (the same unless it moved).
     pub old_path: String,
-    /// `added`, `modified`, `deleted` or `renamed`.
-    pub status: &'static str,
+    pub status: FileChangeKind,
     /// Binary: listed, no lines.
     pub binary: bool,
     /// A submodule this change moved (ATM-583): the commits it was at and is at (none where it was added or
@@ -18,8 +25,6 @@ pub struct FilePatch {
     pub patch: String,
 }
 
-/// A submodule's move, from its part of the patch: git writes it as `-Subproject commit <old>` and `+Subproject
-/// commit <new>`, no file lines.
 pub(super) fn moved_submodule(lines: &[&str]) -> Option<(Option<String>, Option<String>)> {
     let commit = |sign: char| {
         lines.iter().find_map(|l| {
@@ -36,7 +41,6 @@ pub(super) fn moved_submodule(lines: &[&str]) -> Option<(Option<String>, Option<
     (gitlink && (old.is_some() || new.is_some())).then_some((old, new))
 }
 
-/// The two paths of a `diff --git a/<p> b/<p>` line, when it names one path twice (a path with a space included).
 pub(super) fn paths_of_header(rest: &str) -> Option<String> {
     let len = rest.len().checked_sub(5)?;
     if len % 2 != 0 {
@@ -73,17 +77,17 @@ pub(super) fn one_file(lines: &[&str]) -> Option<FilePatch> {
         .trim_end_matches('\n')
         .strip_prefix("diff --git ")?;
     let (mut old, mut new) = (None::<String>, None::<String>);
-    let (mut status, mut binary) = ("modified", false);
+    let (mut status, mut binary) = (FileChangeKind::Modified, false);
     for line in lines.iter().map(|l| l.trim_end_matches('\n')) {
         if line.starts_with("@@") {
             break;
         }
         if line.starts_with("new file mode") {
-            status = "added";
+            status = FileChangeKind::Added;
         } else if line.starts_with("deleted file mode") {
-            status = "deleted";
+            status = FileChangeKind::Deleted;
         } else if let Some(from) = line.strip_prefix("rename from ") {
-            (old, status) = (Some(from.to_string()), "renamed");
+            (old, status) = (Some(from.to_string()), FileChangeKind::Renamed);
         } else if let Some(to) = line.strip_prefix("rename to ") {
             new = Some(to.to_string());
         } else if let Some(a) = line.strip_prefix("--- a/") {
@@ -109,31 +113,45 @@ pub(super) fn one_file(lines: &[&str]) -> Option<FilePatch> {
     })
 }
 
-/// A patch's files, a submodule only moved among them known by its sides' trees: renamed with its commit the same, it
-/// has no `Subproject commit` lines (ATM-599: `markdown-rs`, moved into `crates/`, showed as a file not in its
-/// commit).
+pub(super) fn line_counts(patch: &str) -> (u32, u32) {
+    let (mut added, mut removed, mut in_hunk) = (0, 0, false);
+    for line in patch.split('\n') {
+        if line.starts_with("@@") {
+            in_hunk = true;
+        } else if line.starts_with("diff --git ") {
+            in_hunk = false;
+        } else if in_hunk && line.starts_with('+') {
+            added += 1;
+        } else if in_hunk && line.starts_with('-') {
+            removed += 1;
+        }
+    }
+    (added, removed)
+}
+
+pub(super) fn fingerprint(patch: &str) -> String {
+    let hash = patch.encode_utf16().fold(0x811c_9dc5_u32, |hash, unit| {
+        (hash ^ u32::from(unit)).wrapping_mul(0x0100_0193)
+    });
+    format!("{hash:x}")
+}
+
 pub(super) fn with_links(
     repo: &atm_vcs::Vcs,
     patches: Vec<FilePatch>,
     before: Option<&String>,
     after: &String,
 ) -> Vec<FilePatch> {
-    // A side is a round's commit or a tree atm rebuilt: a full object ID, or nothing to look up (ATM-659)
     let linked = |object: Option<&String>, path: &str| {
         let object = atm_vcs::Rev::object_id(object?).ok()?;
-        // As the patch names a submodule's commits, for one git marked
         repo.gitlink_in(&object, path)
             .map(|commit| commit.to_string())
     };
     patches
         .into_iter()
         .map(|mut file| {
-            // Only an entry with no lines can be a submodule git didn't mark: one whose commit changed has its
-            // `Subproject commit` lines, and `submodule` already. No lines is a pure rename (the moved submodule), a
-            // mode change, an empty or a binary file: only those are looked up in the trees, a git process each,
-            // never the files with lines, so a large review costs nothing more
             let no_lines = !file.patch.contains("\n@@");
-            if file.submodule.is_none() && no_lines {
+            if file.submodule.is_none() && no_lines && !file.binary {
                 let (old, new) = (
                     linked(before, &file.old_path),
                     linked(Some(after), &file.path),

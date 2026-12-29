@@ -1,13 +1,7 @@
 // @vitest-environment node
-// FR-3.4: text and chart colors are readable in every theme and mode. Reads the token values straight from the
-// theme stylesheets and checks WCAG contrast ratios. Targets (docs/theme-validation.md):
-//   text and muted text on every surface: 4.5:1 (AA); High contrast: 7:1 (AAA)
-//   colored labels (badges, type/status colors) on their tint and on the surface: 3:1; High contrast: 4.5:1
-//   text on accent buttons: 4.5:1; High contrast: 7:1
-//   burndown lines on the surface: 3:1 (the series colors were also run through the dataviz palette validator)
 import { describe, expect, it } from 'vitest';
 import { THEMES } from '../../src/lib/appearance';
-import { contrast, palette, rgb, scoped, tint } from './theme-tokens';
+import { contrast, palette, rgb, scoped, sidebar, tint } from './theme-tokens';
 
 const COLORED = ['accent', 'green', 'yellow', 'red', 'purple', 'pink', 'orange', 'cyan'];
 
@@ -18,7 +12,6 @@ for (const { id } of THEMES) {
       const hc = id === 'high-contrast';
       const TEXT = hc ? 7 : 4.5;
       const LABEL = hc ? 4.5 : 3;
-      // The Default theme predates these targets for labels; it is GitHub's palette and stays as it is
       const surfaces = ['bg', 'surface', 'surface2'];
 
       it('defines every token as a color', () => {
@@ -38,7 +31,6 @@ for (const { id } of THEMES) {
       it(`text: ${TEXT}:1 on every surface, muted text on the surface`, () => {
         for (const s of surfaces) expect(contrast(t.text, t[s]), `text on ${s}`).toBeGreaterThanOrEqual(TEXT);
         expect(contrast(t['text-muted'], t.surface), 'muted text').toBeGreaterThanOrEqual(TEXT);
-        // Filter count badges: text on a 15% text tint
         expect(contrast(t.text, tint(t.text, t.surface, 0.15)), 'count badge').toBeGreaterThanOrEqual(TEXT);
       });
 
@@ -57,12 +49,21 @@ for (const { id } of THEMES) {
         for (const s of ['series-remaining', 'series-scope'])
           expect(contrast(t[s], t.surface), s).toBeGreaterThanOrEqual(3);
       });
+
+      it(`the sidebar: names ${TEXT}:1, muted headings ${TEXT}:1 and icons ${LABEL}:1 on it, hovered and current`, () => {
+        const rows = sidebar(id, mode);
+        for (const [row, under] of Object.entries(rows)) {
+          expect(contrast(t.text, under), `names on the ${row}`).toBeGreaterThanOrEqual(TEXT);
+          expect(contrast(t['text-muted'], under), `muted on the ${row}`).toBeGreaterThanOrEqual(
+            row === 'background' ? TEXT : LABEL,
+          );
+          expect(contrast(t.accent, under), `the current icon on the ${row}`).toBeGreaterThanOrEqual(LABEL);
+        }
+      });
     });
   }
 }
 
-// Themes that draw the board: on the board (its own --surface), the text, the headings (--board-ink) and the
-// colored labels read like on the page
 for (const theme of ['sticky-notes', 'hand-drawn']) {
   for (const mode of ['dark', 'light'] as const) {
     it(`${theme} ${mode}: text, headings and labels on the board`, () => {
@@ -74,8 +75,33 @@ for (const theme of ['sticky-notes', 'hand-drawn']) {
   }
 }
 
-// The sticky notes are paper in both modes: inside a card, text reads at 4.5:1 and the colored labels at 3:1 on
-// every note color, and on their badge's tint
+for (const { id } of THEMES) {
+  for (const mode of ['dark', 'light'] as const) {
+    it(`${id} ${mode}: a card's project chip reads, its monogram in every project color`, () => {
+      const card = scoped(id, mode, '.kanban-card');
+      expect(contrast(card.text, card.surface), 'the name').toBeGreaterThanOrEqual(4.5);
+      for (let i = 1; i <= 8; i++) {
+        const color = card[`project-${i}`];
+        const letters = tint(color, card.text, 0.6);
+        const fill = tint(color, card.surface, 0.22);
+        expect(contrast(letters, fill), `project-${i}'s monogram`).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
+}
+
+for (const mode of ['dark', 'light'] as const) {
+  it(`${mode}: a custom Background, Surface or Text color changes the sidebar, which derives from them`, () => {
+    const page = mode === 'light' ? palette('default', 'light') : palette('default', 'dark');
+    const own = sidebar('default', mode, page);
+    const custom = (token: string, color: string) => sidebar('default', mode, { ...page, [token]: color });
+    const bgOrSurface = mode === 'light' ? 'surface' : 'bg';
+    expect(custom(bgOrSurface, '#336699').background).not.toBe(own.background);
+    expect(custom('surface', '#336699').current).not.toBe(own.current);
+    expect(custom('text', '#ff0000').hovered).not.toBe(own.hovered);
+  });
+}
+
 const NOTES = ['yellow', 'pink', 'green', 'blue', 'orange', 'purple'];
 for (const mode of ['dark', 'light'] as const) {
   it(`sticky-notes ${mode}: the inks read on every note`, () => {

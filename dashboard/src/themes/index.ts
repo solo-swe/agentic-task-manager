@@ -1,5 +1,3 @@
-// The built-in themes, in picker order. Each has src/themes/<id>.css with a dark and a light token set; the swatch
-// (background, accent, green, red of the dark variant) previews it in the theme menu.
 import type { ThemeInfo } from '../lib/appearance';
 
 export const THEMES: ThemeInfo[] = [
@@ -14,10 +12,7 @@ export const THEMES: ThemeInfo[] = [
   { id: 'noctis', name: 'Noctis', swatch: ['#031e22', '#49ace9', '#49e9a6', '#e66533'] },
   { id: 'sublime-material', name: 'Sublime Material', swatch: ['#1c1c1d', '#80cbc4', '#c3e88d', '#ff5370'] },
   { id: 'high-contrast', name: 'High contrast', swatch: ['#000000', '#66ccff', '#5df07f', '#ff6b6b'] },
-  // The palettes of the drawn boards (ATM-964: the boards are a style of their own, appearance.ts BOARD_STYLES), their
-  // ids those of the themes they were, so a choice made before still holds. Blackboard: slate and chalk
   { id: 'sticky-notes', name: 'Blackboard', swatch: ['#1d2924', '#8fc7ff', '#a6e3a1', '#ff9d92'] },
-  // Notebook: the black notebook, its gel pen
   { id: 'hand-drawn', name: 'Notebook', swatch: ['#141417', '#8fb8ff', '#9edc98', '#ff9a90'] },
 ];
 

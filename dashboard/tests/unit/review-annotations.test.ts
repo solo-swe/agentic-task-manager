@@ -1,13 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { annotatedAt, fileAnnotators, hasItems, lineItems } from '../../src/lib/reviews/annotations';
-import type { LineAnnotations, ViewFile } from '../../src/lib/reviews/types';
-
-// ATM-1133: what is behind a line, as the review page's buttons show it
+import type { LineAnnotations, ViewFile } from '$generated/api';
 
 const answer: LineAnnotations = {
   lines: [
     {
       line: 4,
+      origin: { commit: 'a', path: 'a.md', line: 4 },
       owner: { Task: 'ATM-7' },
       history: [
         { commit: 'a', owner: { Task: 'ATM-7' } },
@@ -19,9 +18,12 @@ const answer: LineAnnotations = {
         { review: 'CR-2', round: 1 },
         { review: 'CR-3', round: 2 },
       ],
-      chains: [{ chain: { review: 'CR-2', chain: 'c1' } }, { chain: { review: 'CR-3', chain: 'c4' } }],
+      chains: [
+        { chain: { review: 'CR-2', chain: 'c1' }, version: { kind: 'current' } },
+        { chain: { review: 'CR-3', chain: 'c4' }, version: { kind: 'earlier', changed_by: 'b' } },
+      ],
     },
-    { line: 5, owner: null, history: [], reviews: [], chains: [] },
+    { line: 5, origin: null, owner: null, history: [], reviews: [], chains: [] },
   ],
   tasks: [{ key: 'ATM-7', name: 'Seven' }],
   reviews: [{ review: 'CR-2', title: 'The second' }],
@@ -58,11 +60,6 @@ describe('lineItems', () => {
       expect(hasItems(items)).toBe(false);
     }
   });
-
-  it('reads an answer without a history (an older atm’s) as the owner alone', () => {
-    const line = { ...answer.lines[0], history: undefined };
-    expect(lineItems({ ...answer, lines: [line] }, 4).tasks.map((t) => t.label)).toEqual(['ATM-7']);
-  });
 });
 
 describe('fileAnnotators', () => {
@@ -88,7 +85,6 @@ describe('annotatedAt', () => {
     for (const kind of ['range', 'commits', 'commit']) expect(annotatedAt(file('c1'), false, kind)).toBe('c1');
     expect(annotatedAt(file('t1'), true, undefined)).toBeNull();
     for (const kind of ['working', 'files', undefined]) expect(annotatedAt(file('t1'), false, kind)).toBeUndefined();
-    // A file the round deleted has no new side
     expect(annotatedAt(file(null), false, 'range')).toBeUndefined();
   });
 });

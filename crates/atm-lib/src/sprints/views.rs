@@ -1,19 +1,12 @@
-//! The sprints as the dashboard shows them (ATM-720, docs/dashboard-derived-state.md group E): each sprint in the
-//! project's order with its figures by one rule each, and the backlog as `atm sprint list` counts it. Served with the
-//! tasks, so the scope bar, the overview card and the CLI say the same.
-
 use std::collections::HashMap;
 
-use atm_common::{
-    Instant, Kind, ProjectRecord, Result, Sprint, SprintId, SprintState, Task, TaskId, Vocabulary,
-};
+use atm_common::{Instant, Kind, Result, Sprint, SprintId, SprintState, Task, TaskId, Vocabulary};
 use serde::Serialize;
-use serde_json::{Value, json};
 
 use super::in_backlog;
 use crate::project::Project;
+use crate::task_digest::TaskDigest;
 
-/// The task's sprint history entry for `sprint` (the last one, if it was there more than once): its `from`.
 fn entered(task: &Task, sprint: &str) -> Option<Instant> {
     history(task)
         .rev()
@@ -21,7 +14,6 @@ fn entered(task: &Task, sprint: &str) -> Option<Instant> {
         .map(|(_, from)| from)
 }
 
-/// The task's sprint history as (sprint, from), oldest first; entries without either left out.
 fn history(task: &Task) -> impl DoubleEndedIterator<Item = (String, Instant)> + '_ {
     task.sprint_history()
         .collect::<Vec<_>>()
@@ -29,7 +21,6 @@ fn history(task: &Task) -> impl DoubleEndedIterator<Item = (String, Instant)> + 
         .filter_map(|e| Some((e.sprint()?.to_string(), e.from()?)))
 }
 
-/// Pulled into the sprint after it started: its entry for the sprint begins after the sprint's start (SR-4.5).
 fn added_mid_sprint(task: &Task, sprint: &Sprint) -> bool {
     let Some(start) = sprint.started_at() else {
         return false;
@@ -37,8 +28,6 @@ fn added_mid_sprint(task: &Task, sprint: &Sprint) -> bool {
     entered(task, sprint.id().as_str()).is_some_and(|from| from > start)
 }
 
-/// How many sprints the task was carried through before `sprint`: the other sprints it was in before it entered this
-/// one (SR-4.5); 0 when it started here.
 fn carried_through(task: &Task, sprint: &str) -> usize {
     let Some(from) = entered(task, sprint) else {
         return 0;
@@ -54,7 +43,7 @@ fn carried_through(task: &Task, sprint: &str) -> usize {
 
 /// Done of a sprint's tasks but the skipped. The one percent rule (ATM-720): a sprint with none left to count is
 /// 100 %, in the sprint views and the summary alike.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 pub struct SprintProgress {
     pub done: usize,
     /// Its tasks but the skipped.
@@ -63,7 +52,6 @@ pub struct SprintProgress {
 }
 
 impl SprintProgress {
-    /// The progress of a sprint whose tasks have these kinds (`None`: a status of no kind, counted in the total).
     pub(crate) fn of(own: &[Option<Kind>]) -> Self {
         let count = |kind: Kind| own.iter().filter(|k| **k == Some(kind)).count();
         let done = count(Kind::Done);
@@ -82,18 +70,19 @@ impl SprintProgress {
 
 /// How long an open sprint has to its due date: none for a closed one or one without a due date. Each field is left
 /// out where it is served when it has no value.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
 pub struct SprintDeadline {
     /// Days to the due date, by the project's day; negative once it is overdue.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = i64)]
     pub days_left: Option<i64>,
     /// The due date's last local second.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Instant)]
     pub due_end: Option<Instant>,
 }
 
 impl SprintDeadline {
-    /// The sprint's deadline at `now`.
     pub(crate) fn of(sprint: &Sprint, now: Instant) -> Self {
         match sprint
             .due()
@@ -118,6 +107,22 @@ pub struct SprintDetails {
     state: Option<SprintState>,
 }
 
+const _: () = {
+    #[derive(Serialize, specta::Type)]
+    #[serde(rename = "SprintDetails")]
+    struct ServedSprintDetails {
+        #[serde(flatten)]
+        sprint: Sprint,
+        state: SprintState,
+    }
+
+    impl specta::Type for SprintDetails {
+        fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+            <ServedSprintDetails as specta::Type>::definition(types)
+        }
+    }
+};
+
 impl SprintDetails {
     /// What atm serves of `sprint`.
     #[must_use]
@@ -136,7 +141,7 @@ impl SprintDetails {
 /// A sprint as the dashboard shows it: its stored fields, its progress, how many of its tasks were pulled in after it
 /// started (`added`), were in another sprint before (`carried`) or wait for the end-of-sprint review
 /// (`review_pending`), and its deadline.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct SprintView {
     #[serde(flatten)]
     pub sprint: SprintDetails,
@@ -149,12 +154,8 @@ pub struct SprintView {
     pub deadline: SprintDeadline,
 }
 
-fn sprint_view(vocab: &Vocabulary, sprint: &Sprint, tasks: &[&Task], now: Instant) -> SprintView {
+fn sprint_view(vocab: &Vocabulary, sprint: &Sprint, own: &[&Task], now: Instant) -> SprintView {
     let id = sprint.id().as_str();
-    let own: Vec<&&Task> = tasks
-        .iter()
-        .filter(|t| vocab.sprint_id_of(t) == Some(sprint.id()))
-        .collect();
     let kinds: Vec<Option<Kind>> = own.iter().map(|t| t.kind(vocab)).collect();
     let count = |f: &dyn Fn(&Task) -> bool| own.iter().filter(|t| f(t)).count();
     SprintView {
@@ -167,55 +168,25 @@ fn sprint_view(vocab: &Vocabulary, sprint: &Sprint, tasks: &[&Task], now: Instan
     }
 }
 
-/// The sprints and tasks the views count, given to `f` as (vocabulary, working tasks, archived tasks): the project's
-/// own; for a project not migrated to sprints yet (phases, no `meta.sprints`), those `atm db migrate` would make of
-/// its phases (SR-8.1, the migration's rule, on a copy), so it shows the sprints it will have.
-fn with_planned<T>(
+fn with_sprints<T>(
     project: &Project,
-    f: impl FnOnce(&Vocabulary, &[&Task], &[&Task], bool) -> T,
+    f: impl FnOnce(&Vocabulary, &[&Task], &[&Task]) -> T,
 ) -> Result<T> {
-    let store = project.store();
-    let vocab = store.vocabulary()?;
-    let working = store.list_tasks()?;
-    let archived = store.list_archived()?;
-    let phased = vocab.sprints.is_empty()
-        && (store.record()?.has_phases() || working.iter().chain(&archived).any(|t| t.has_phase()));
-    if !phased {
-        return Ok(f(vocab, &working, &archived, false));
-    }
-    // The migration works on the stored document: the record's own, its working tasks included
-    let mut document = json!(store.record()?);
-    let mut archive: Vec<Value> = archived.iter().map(|t| json!(t)).collect();
-    atm_common::phases::phases_to_sprints(&mut document, &mut archive, vocab, project.now());
-    let migrated: ProjectRecord = serde_json::from_value(document).unwrap_or_default();
-    let (planned, _, _) = Vocabulary::tolerant(migrated.info());
-    let working: Vec<Task> = migrated.tasks().to_vec();
-    let archived: Vec<Task> = archive
-        .into_iter()
-        .filter_map(|t| serde_json::from_value(t).ok())
-        .collect();
-    let (working, archived): (Vec<&Task>, Vec<&Task>) =
-        (working.iter().collect(), archived.iter().collect());
-    Ok(f(&planned, &working, &archived, true))
-}
-
-/// The project's vocabulary with the sprints the views count: its own, or for an unmigrated project those its phases
-/// would make (as [`with_planned`]), so the stats (ATM-722) see the same sprints as the sprint views.
-///
-/// # Errors
-/// A task file that can't be read.
-pub(crate) fn planned_vocabulary(project: &Project) -> Result<Vocabulary> {
-    with_planned(project, |vocab, _, _, _| vocab.clone())
+    let data = project.data();
+    let vocab = &data.vocabulary()?;
+    let held = data.tasks(&atm_db::Query::new())?;
+    let held_archive = data.archived_tasks()?;
+    let working: Vec<&Task> = held.iter().collect();
+    let archived: Vec<&Task> = held_archive.iter().collect();
+    Ok(f(vocab, &working, &archived))
 }
 
 /// The project's sprints for the dashboard: each in its order (closed ones too) with its figures over the working
-/// tasks and the archive, how many unfinished tasks are in no sprint, and whether the sprints are an unmigrated
-/// project's phases (which can't be changed until `atm db migrate`).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// tasks and the archive, and how many unfinished tasks are in no sprint.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct SprintViews {
     pub sprints: Vec<SprintView>,
     pub backlog: usize,
-    pub from_phases: bool,
 }
 
 /// The project's sprints for the dashboard.
@@ -223,22 +194,70 @@ pub struct SprintViews {
 /// # Errors
 /// A task file that can't be read.
 pub fn sprint_views(project: &Project) -> Result<SprintViews> {
+    if !project.data().vocabulary()?.sprints.is_empty() {
+        return sprint_views_of(project, &TaskDigest::read(project)?);
+    }
+    sprint_views_read(project)
+}
+
+fn sprint_views_read(project: &Project) -> Result<SprintViews> {
     let now = project.now();
-    with_planned(project, |vocab, working, archived, from_phases| {
-        let all: Vec<&Task> = working.iter().chain(archived).copied().collect();
-        SprintViews {
-            sprints: vocab
-                .sprints
-                .iter()
-                .map(|s| sprint_view(vocab, s, &all, now))
-                .collect(),
-            backlog: working
-                .iter()
-                .filter(|t| in_backlog(vocab, t, false))
-                .count(),
-            from_phases,
-        }
+    with_sprints(project, |vocab, working, archived| {
+        views_of(vocab, working, archived, now)
     })
+}
+
+pub(crate) fn sprint_views_of(project: &Project, digest: &TaskDigest) -> Result<SprintViews> {
+    let vocab = &project.data().vocabulary()?;
+    let mut by_sprint: HashMap<&SprintId, Vec<&Task>> = HashMap::new();
+    for entry in digest.tasks() {
+        if let Some(sprint) = &entry.sprint {
+            by_sprint.entry(sprint).or_default().push(&entry.task);
+        }
+    }
+    let backlog = digest
+        .tasks()
+        .filter(|t| !t.archived && in_backlog(vocab, &t.task, false))
+        .count();
+    Ok(views_grouped(vocab, &by_sprint, backlog, project.now()))
+}
+
+fn views_of(
+    vocab: &Vocabulary,
+    working: &[&Task],
+    archived: &[&Task],
+    now: Instant,
+) -> SprintViews {
+    let mut by_sprint: HashMap<&SprintId, Vec<&Task>> = HashMap::new();
+    for task in working.iter().chain(archived) {
+        if let Some(sprint) = vocab.sprint_id_of(task) {
+            by_sprint.entry(sprint).or_default().push(task);
+        }
+    }
+    let backlog = working
+        .iter()
+        .filter(|t| in_backlog(vocab, t, false))
+        .count();
+    views_grouped(vocab, &by_sprint, backlog, now)
+}
+
+fn views_grouped(
+    vocab: &Vocabulary,
+    by_sprint: &HashMap<&SprintId, Vec<&Task>>,
+    backlog: usize,
+    now: Instant,
+) -> SprintViews {
+    SprintViews {
+        sprints: vocab
+            .sprints
+            .iter()
+            .map(|s| {
+                let own = by_sprint.get(s.id()).map_or(&[][..], Vec::as_slice);
+                sprint_view(vocab, s, own, now)
+            })
+            .collect(),
+        backlog,
+    }
 }
 
 /// A task's place in the sprints, as the views count them.
@@ -258,26 +277,40 @@ pub struct TaskSprint {
 /// # Errors
 /// A task file that can't be read.
 pub fn task_sprints(project: &Project) -> Result<HashMap<TaskId, TaskSprint>> {
-    with_planned(project, |vocab, working, archived, _| {
-        working
-            .iter()
-            .chain(archived)
-            .filter_map(|t| {
-                let id = t.id()?;
-                let found = vocab.sprint_of(t)?;
-                let closed = found.state() == SprintState::Closed;
-                let sprint = found.id().clone();
-                let carried = carried_through(t, sprint.as_str());
-                Some((
-                    id.clone(),
-                    TaskSprint {
-                        sprint,
-                        carried,
-                        closed,
-                    },
-                ))
-            })
-            .collect()
+    with_sprints(project, sprints_of)
+}
+
+pub(crate) struct SprintPlan {
+    pub(crate) vocabulary: Vocabulary,
+    pub(crate) places: HashMap<TaskId, TaskSprint>,
+}
+
+pub(crate) fn planned_task_sprints(project: &Project) -> Result<SprintPlan> {
+    with_sprints(project, |vocab, working, archived| SprintPlan {
+        vocabulary: vocab.clone(),
+        places: sprints_of(vocab, working, archived),
+    })
+}
+
+fn sprints_of(
+    vocab: &Vocabulary,
+    working: &[&Task],
+    archived: &[&Task],
+) -> HashMap<TaskId, TaskSprint> {
+    working
+        .iter()
+        .chain(archived)
+        .filter_map(|t| Some((t.id()?.clone(), task_sprint(vocab, t)?)))
+        .collect()
+}
+
+pub(crate) fn task_sprint(vocab: &Vocabulary, t: &Task) -> Option<TaskSprint> {
+    let found = vocab.sprint_of(t)?;
+    let sprint = found.id().clone();
+    Some(TaskSprint {
+        carried: carried_through(t, sprint.as_str()),
+        closed: found.state() == SprintState::Closed,
+        sprint,
     })
 }
 

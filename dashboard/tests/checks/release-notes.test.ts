@@ -20,8 +20,6 @@ describe('releaseNotes', () => {
   });
 
   it('the file has a short entry for every release in the changelog, with the same date', () => {
-    // Released ones: an Unreleased entry (work for the next release) is in both files until the release dates it.
-    // The file keeps every release; the dashboard embeds the newest (above)
     const all = parseChangelog(read('WHATS-NEW.md'));
     const changelog = parseChangelog(read('CHANGELOG.md')).filter((e) => e.date);
     const released = all.filter((e) => e.date);

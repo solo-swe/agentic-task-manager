@@ -1,5 +1,3 @@
-//! What a listing and each change of a workspace's projects is served as.
-
 use serde_json::json;
 
 use super::{

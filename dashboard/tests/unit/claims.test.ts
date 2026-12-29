@@ -24,13 +24,13 @@ describe('parseClaims', () => {
     expect(parseClaims({ claims: [claim('T-1', { lease_expires_at: '2020-01-01T00:00:00Z' })] }).has('T-1')).toBe(true);
   });
 
-  it('leaves out malformed entries', () => {
-    const data = { claims: [claim('T-2', { claimed_at: 'not a date' }), { task: 'T-3' }, null, 'T-4', claim('T-5')] };
+  it('leaves out a claim without its task, agent or times', () => {
+    const data = { claims: [claim('T-2', { claimed_at: 'not a date' }), { task: 'T-3' }, {}, claim('T-5')] };
     expect([...parseClaims(data).keys()]).toEqual(['T-5']);
   });
 
-  it('anything but a list of claims means no claims', () => {
-    for (const data of [null, undefined, {}, { claims: {} }, [], 'x']) expect(parseClaims(data).size).toBe(0);
+  it('no answer, or no claims, means no claims', () => {
+    for (const data of [null, { claims: [] }]) expect(parseClaims(data).size).toBe(0);
   });
 });
 
@@ -57,7 +57,6 @@ describe('loadClaims', () => {
 describe('labels', () => {
   it('shortAgent drops the worktree path of a user@host identity', () => {
     expect(shortAgent('claude:e5ea9db0')).toBe('claude:e5ea9db0');
-    // A session's agent in a linked worktree (T-202) keeps its worktree folder: that's what tells it apart
     expect(shortAgent('claude:e5ea9db0@agent-a74a')).toBe('claude:e5ea9db0@agent-a74a');
     expect(shortAgent('hakan@mac.local:/Users/hakan/proj')).toBe('hakan@mac.local');
     expect(shortAgent('ci-runner')).toBe('ci-runner');
@@ -71,6 +70,6 @@ describe('labels', () => {
 
   it('claimSummary: agent · branch · when', () => {
     expect(claimSummary(claim('T-1'), NOW)).toBe('claude:e5ea9db0 · agent-2 · 12 m ago');
-    expect(claimSummary(claim('T-1', { branch: null }), NOW)).toBe('claude:e5ea9db0 · 12 m ago');
+    expect(claimSummary(claim('T-1', { branch: undefined }), NOW)).toBe('claude:e5ea9db0 · 12 m ago');
   });
 });

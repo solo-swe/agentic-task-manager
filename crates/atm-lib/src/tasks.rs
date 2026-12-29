@@ -1,5 +1,3 @@
-//! Reading tasks (docs/layered-architecture.md §5.1).
-
 use std::collections::HashMap;
 
 use atm_common::rules::ForeignDependency;
@@ -40,9 +38,13 @@ pub struct TaskDetails {
     pub related: Vec<String>,
     /// The tasks that duplicate it, named the same way.
     pub duplicated_by: Vec<String>,
+    /// What it was made from (`from`: inbox items, tasks), then the tasks made from it, each named the same way.
+    pub made_from: Vec<String>,
+    pub made_into: Vec<String>,
+    /// Where its commit is (ATM-1165): none without one, or one this repository doesn't have.
+    pub commit_location: Option<crate::commit_location::CommitLocation>,
 }
 
-/// The tasks that name another, by what they name: each with its place among the tasks and its ID.
 type Links<'a> = HashMap<&'a TaskReference, Vec<(usize, &'a TaskId)>>;
 
 /// The links that point at a task, among `tasks` (SR-2.8, ATM-719): the tasks that depend on it, relate to it and
@@ -52,6 +54,7 @@ pub struct Backlinks<'a> {
     required: Links<'a>,
     related: Links<'a>,
     duplicated: Links<'a>,
+    made: Links<'a>,
 }
 
 impl<'a> Backlinks<'a> {
@@ -62,6 +65,7 @@ impl<'a> Backlinks<'a> {
             required: HashMap::new(),
             related: HashMap::new(),
             duplicated: HashMap::new(),
+            made: HashMap::new(),
         };
         for (at, t) in tasks.iter().enumerate() {
             let Some(id) = t.id() else { continue };
@@ -74,11 +78,15 @@ impl<'a> Backlinks<'a> {
             if let Some(original) = t.duplicate_of() {
                 links.duplicated.entry(original).or_default().push((at, id));
             }
+            for source in t.sources() {
+                if let atm_common::Source::Task(from) = source {
+                    links.made.entry(from).or_default().push((at, id));
+                }
+            }
         }
         links
     }
 
-    /// The tasks in `map` that name `id`, but not `id` itself.
     fn named(map: &Links<'a>, id: &TaskId) -> Vec<TaskId> {
         map.get(&TaskReference::Task(id.clone()))
             .into_iter()
@@ -113,6 +121,13 @@ impl<'a> Backlinks<'a> {
         task.id()
             .map_or_else(Vec::new, |id| Self::named(&self.duplicated, id))
     }
+
+    /// The tasks made from `task`: those whose `from` names it (an inbox item's tasks, a split task's parts).
+    #[must_use]
+    pub fn made_from(&self, task: &Task) -> Vec<TaskId> {
+        task.id()
+            .map_or_else(Vec::new, |id| Self::named(&self.made, id))
+    }
 }
 
 /// A task with its effective priority, its dependencies' statuses, the tasks related to it either way and those
@@ -132,7 +147,6 @@ pub fn view_task(
     let mut dependencies = Vec::new();
     for d in task.dependencies() {
         let (status, archived) = match d {
-            // The last task with the ID, as a dict of the tasks by ID has it
             TaskReference::Task(id) => {
                 if let Some(live) = tasks.iter().rev().find(|t| t.id() == Some(id)) {
                     (live.status().cloned(), false)
@@ -142,7 +156,6 @@ pub fn view_task(
                     (None, false)
                 }
             }
-            // Another project's task, its status there (ADR-007 §7)
             TaskReference::Foreign(other) => (foreign(other).and_then(|f| f.status), false),
         };
         dependencies.push(Dependency {
@@ -151,27 +164,39 @@ pub fn view_task(
             archived,
         });
     }
-    // The links pointing at it: the one rule the tasks route serves too (ATM-719)
     let links = Backlinks::of(tasks);
     let related = task
         .related()
         .map(ToString::to_string)
         .chain(links.related_by(task).iter().map(ToString::to_string))
         .collect();
-    let duplicated_by = links
-        .duplicated_by(task)
-        .iter()
-        .map(ToString::to_string)
-        .collect();
+    let named = |ids: Vec<TaskId>| ids.iter().map(ToString::to_string).collect();
     Ok(TaskDetails {
         task: task.clone(),
         archived: is_archived,
         priority: vocab.priority_of(task),
-        started_by: task.worker().cloned(),
+        started_by: task.worked_by().cloned(),
         dependencies,
         related,
-        duplicated_by,
+        duplicated_by: named(links.duplicated_by(task)),
+        made_from: task.sources().map(ToString::to_string).collect(),
+        made_into: named(links.made_from(task)),
+        commit_location: None,
     })
+}
+
+/// Task `id`'s latest `limit` revisions, newest first, who wrote each, when and which fields it changed (ATM-1245):
+/// none when the project's store keeps no history (only a store that records its writes does, the items store on
+/// sidedb).
+///
+/// # Errors
+/// `NotFound` for a task the store doesn't hold; the store can't be read.
+pub fn task_history(
+    project: &Project,
+    id: &TaskId,
+    limit: std::num::NonZeroU32,
+) -> Result<Option<atm_common::revision_history::TaskRevisions>> {
+    project.data().task_history(id, limit).transpose()
 }
 
 /// `atm task details`: the tasks in full, archived ones too, in the order asked for.
@@ -179,36 +204,126 @@ pub fn view_task(
 /// # Errors
 /// `NotFound` for an ID that is neither a working nor an archived task; any error reading the task data.
 pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>> {
-    let store = project.store();
-    let tasks = store.list_tasks()?;
-    let vocab = store.vocabulary()?;
-    let archived = |id: &TaskId| store.get_archived_task(id).map(Option::<&Task>::cloned);
+    let data = project.data();
+    let settings = data.settings(&project.settings()?);
+    let vocab = data.vocabulary()?;
+    if let Some(scope) = scope_of(project, ids)? {
+        let tasks: Vec<&Task> = scope.iter().collect();
+        let none = |_: &TaskId| Ok(None);
+        return details_of(
+            project,
+            ids,
+            DetailsSource {
+                settings: &settings,
+                tasks: &tasks,
+                archive: &[],
+                archived: &none,
+                vocab: &vocab,
+            },
+        );
+    }
+    let held = data.tasks(&atm_db::Query::new())?;
+    let tasks: Vec<&Task> = held.iter().collect();
+    let archive = data.archived_tasks()?;
+    let archived = |id: &TaskId| data.archived_task(id);
+    details_of(
+        project,
+        ids,
+        DetailsSource {
+            settings: &settings,
+            tasks: &tasks,
+            archive: &archive,
+            archived: &archived,
+            vocab: &vocab,
+        },
+    )
+}
+
+#[derive(Clone, Copy)]
+struct DetailsSource<'a> {
+    settings: &'a atm_common::Project,
+    tasks: &'a [&'a Task],
+    archive: &'a [Task],
+    archived: &'a dyn Fn(&TaskId) -> Result<Option<Task>>,
+    vocab: &'a Vocabulary,
+}
+
+fn task_of(reference: &TaskReference) -> Option<&TaskId> {
+    match reference {
+        TaskReference::Task(id) => Some(id),
+        TaskReference::Foreign(_) => None,
+    }
+}
+
+fn referenced(task: &Task) -> impl Iterator<Item = &TaskId> {
+    task.dependencies()
+        .chain(task.related())
+        .chain(task.duplicate_of())
+        .filter_map(task_of)
+        .chain(task.sources().filter_map(|s| match s {
+            atm_common::Source::Task(r) => task_of(r),
+            atm_common::Source::Item(_) => None,
+        }))
+}
+
+fn scope_of(project: &Project, ids: &[TaskId]) -> Result<Option<Vec<Task>>> {
+    let data = project.data();
+    if project.collection() != atm_common::Collection::Tasks
+        || matches!(
+            data.store().capabilities().archive,
+            atm_db::ArchiveSupport::Kept
+        )
+    {
+        return Ok(None);
+    }
+    let mut known = data.tasks_with_ids(ids)?;
+    if known.len() != ids.len() {
+        return Ok(None);
+    }
+    let wanted: Vec<TaskId> = known.iter().flat_map(referenced).cloned().collect();
+    let mut more = data.tasks_with_ids(&wanted)?;
+    more.extend(data.tasks_naming(ids)?);
+    for task in more {
+        if !known.iter().any(|k| k.id() == task.id()) {
+            known.push(task);
+        }
+    }
+    Ok(Some(known))
+}
+
+fn details_of(
+    project: &Project,
+    ids: &[TaskId],
+    source: DetailsSource,
+) -> Result<Vec<TaskDetails>> {
+    let DetailsSource {
+        settings,
+        tasks,
+        archive,
+        archived,
+        vocab,
+    } = source;
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
     let mut views = Vec::new();
     for id in ids {
-        // The store's own task, not a copy: a task is never related to itself
-        let (task, is_archived) = match store.get_task(id)? {
-            Some(task) => (task, false),
-            None => match store.get_archived_task(id)? {
+        let (task, is_archived) = match tasks.iter().find(|t| t.id() == Some(id)) {
+            Some(task) => ((*task).clone(), false),
+            None => match archived(id)? {
                 Some(task) => (task, true),
                 None => return Err(Error::NotFound(format!("no task {id}"))),
             },
         };
-        let mut view = view_task(task, is_archived, &tasks, &archived, &foreign, vocab)?;
-        // With task keys (ADR-007 §1): its key beside its UUID, and the tasks it names by their labels
-        let record = store.record()?;
-        if atm_common::keys::keys_format(record) {
-            let archive: Vec<Task> = store.list_archived()?.into_iter().cloned().collect();
+        let mut view = view_task(&task, is_archived, tasks, archived, &foreign, vocab)?;
+        if atm_common::keys::keys_format(settings) {
             let label = |id: &str| {
-                atm_common::keys::resolve(record, &archive, id).map_or_else(
-                    // Another project's task by its key there (ADR-007 §7)
+                atm_common::keys::resolve(settings, tasks, archive, id).map_or_else(
                     |_| {
                         ForeignReference::parse(id)
                             .and_then(|other| crate::foreign::label(runtime, &other))
                             .unwrap_or_else(|| id.to_string())
                     },
-                    |f| atm_common::keys::label_of(&atm_common::keys::with_key(record, f.task)),
+                    |f| atm_common::keys::label_of(&atm_common::keys::with_key(settings, f.task)),
                 )
             };
             for d in &mut view.dependencies {
@@ -216,9 +331,16 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
             }
             view.related = view.related.iter().map(|r| label(r)).collect();
             view.duplicated_by = view.duplicated_by.iter().map(|r| label(r)).collect();
-            view.task = atm_common::keys::with_key(record, &view.task);
+            view.made_from = view.made_from.iter().map(|r| label(r)).collect();
+            view.made_into = view.made_into.iter().map(|r| label(r)).collect();
+            view.task = atm_common::keys::with_key(settings, &view.task);
         }
         views.push(view);
+    }
+    let shown: Vec<&Task> = views.iter().map(|v| &v.task).collect();
+    let mut locations = crate::commit_location::commit_locations(project, &shown);
+    for view in &mut views {
+        view.commit_location = view.task.id().and_then(|id| locations.remove(id));
     }
     Ok(views)
 }
