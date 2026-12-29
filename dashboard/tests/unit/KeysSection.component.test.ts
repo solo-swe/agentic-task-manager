@@ -53,6 +53,23 @@ describe('Settings ▸ Keys (docs/keyboard-shortcuts-design.md §3.8)', () => {
     expect(shown(container, 'add_to_inbox')).toBe('q');
   });
 
+  it('one grid for every group, so each column lines up down the whole list (ATM-1426)', () => {
+    const { container } = render(KeysSection);
+    expect(container.querySelectorAll('table.key-settings')).toHaveLength(1);
+    const rows = [...container.querySelectorAll('tr[id^="key-"]')];
+    expect(rows.length).toBeGreaterThan(9);
+    for (const row of rows) {
+      const cells = [...row.children];
+      expect(cells).toHaveLength(3);
+      ['key-does', 'key-field-cell', 'key-actions'].forEach((c, i) =>
+        expect(cells[i].classList.contains(c)).toBe(true),
+      );
+    }
+    const headings = [...container.querySelectorAll('tr.key-group th')];
+    expect(headings).toHaveLength(9);
+    expect(headings.every((h) => h.getAttribute('colspan') === '3')).toBe(true);
+  });
+
   it('a key pressed is set and kept for this family; the press goes no further than the field', async () => {
     const { container } = render(KeysSection);
     const elsewhere = vi.fn();

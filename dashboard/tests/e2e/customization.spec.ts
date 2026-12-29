@@ -9,6 +9,7 @@ import {
   openCustomization,
   openDashboard,
   openSettings,
+  openSettingsSection,
   test,
 } from './helpers';
 
@@ -312,4 +313,16 @@ test.describe('customization', () => {
     await page.locator('#settings-item-features').click();
     await expect(page.locator('#customize-timeline-strip')).toBeChecked();
   });
+
+  test('Settings ▸ Keys: the key column starts at one x on every row, across the groups (ATM-1426)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDashboard(page, tasksServer, 'standard');
+    await openSettingsSection(page, 'keys');
+    const starts = await page
+      .locator('#settings-keys .key-field-cell')
+      .evaluateAll((cells) => cells.map((c) => Math.round(c.getBoundingClientRect().left)));
+    expect(starts.length).toBeGreaterThan(9);
+    expect(new Set(starts).size).toBe(1);  });
 });

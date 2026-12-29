@@ -99,10 +99,12 @@
       }}>Reset all</button
     >
   </div>
-  {#each groups as group (group)}
-    <h2 class="settings-label">{group}</h2>
-    <table class="key-settings">
+  <table class="key-settings">
+    {#each groups as group (group)}
       <tbody>
+        <tr class="key-group">
+          <th colspan="3" scope="colgroup"><h2 class="settings-label">{group}</h2></th>
+        </tr>
         {#each rows.filter((r) => r.group === group) as row (row.action)}
           {@const shown = keyShown(row)}
           {@const combo = keymap.value.keys[row.action]}
@@ -166,8 +168,8 @@
           {/if}
         {/each}
       </tbody>
-    </table>
-  {/each}
+    {/each}
+  </table>
 </section>
 
 <style>
@@ -179,6 +181,14 @@
   .key-settings td {
     padding: var(--space-2) var(--space-3);
     border-bottom: 1px solid var(--border);
+  }
+  .key-group th {
+    padding: var(--space-5) 0 var(--space-2);
+    text-align: left;
+    font-weight: inherit;
+  }
+  .key-settings tbody:first-of-type .key-group th {
+    padding-top: var(--space-2);
   }
   .key-field-cell {
     white-space: nowrap;
