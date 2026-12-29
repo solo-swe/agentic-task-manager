@@ -75,16 +75,14 @@ describe('the Features section’s groups', () => {
     }
   });
 
-  it('the app’s Layout group, with the zoom shell, in the app only (ATM-1390)', () => {
+  it('the app’s zoom shell group, its switch the zoom shell’s, the project switcher under it, in the app only (ATM-1390, ATM-1415)', () => {
     const ids = (app: boolean) => featureGroupsFor(app).map((g) => g.id);
     expect(ids(true)).toEqual(FEATURE_GROUPS.map((g) => g.id));
     expect(ids(true).at(-1)).toBe('app-shell');
     expect(ids(false)).toEqual(FEATURE_GROUPS.map((g) => g.id).filter((id) => id !== 'app-shell'));
-    expect(
-      featureGroupsFor(true)
-        .at(-1)
-        ?.rows.map((r) => r.feature),
-    ).toEqual(['zoom_shell']);
+    const shell = featureGroupsFor(true).at(-1)!;
+    expect(shell.switch).toBe('zoom_shell');
+    expect(shell.rows.map((r) => r.feature)).toEqual(['project_switcher']);
   });
 
   it('a feature without a tab and without an icon is a mistake the page shows at once', () => {

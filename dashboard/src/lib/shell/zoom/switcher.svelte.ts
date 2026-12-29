@@ -1,14 +1,15 @@
 import { placeOf } from '../../address';
-import { availableView, shownTabs } from '../../customization';
+import { availableView, featureOn, shownTabs } from '../../customization';
 import { customization } from '../../customization.svelte';
 import { chosenCount } from '../../needs-you-choice';
 import { switcherEntries, type SwitcherEntries } from '../../project-switcher';
 import { dashboard } from '../../state.svelte';
 
 /** The project switcher of the page the dashboard shows: its rule (project-switcher.ts) over the workspace's projects,
- * what needs you in each, and the views the customization shows */
+ * what needs you in each, and the views the customization shows; none while its switch is off (ATM-1415) */
 export function pageSwitcher(): SwitcherEntries | null {
   const c = customization.value;
+  if (!featureOn(c, 'project_switcher')) return null;
   return switcherEntries(
     placeOf(dashboard.address),
     dashboard.workspace,

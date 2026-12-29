@@ -105,8 +105,8 @@ fn check_card_chips(chips: &[CardChip]) -> Result<()> {
 /// only a tab (Task List, Omniboard, Dependencies, …): Settings ▸ Tabs shows or hides it. A record keeping a feature
 /// no longer here reads without it ([`features_from`]). `frozen_tabs` (ATM-1153): the app's frozen tabs, off unless
 /// turned on. `zoom_shell` (ATM-1390, docs/zoom-shell-design.md): the app's crumb bar in place of its sidebar, off
-/// unless turned on.
-pub const FEATURES: [&str; 14] = [
+/// unless turned on; `project_switcher` (ATM-1415) its floating switcher, under it, on unless turned off.
+pub const FEATURES: [&str; 15] = [
     "sprints",
     "releases",
     "components",
@@ -121,6 +121,7 @@ pub const FEATURES: [&str; 14] = [
     "workspaces",
     "frozen_tabs",
     "zoom_shell",
+    "project_switcher",
 ];
 
 /// A feature, and whether its switch is on.
@@ -131,13 +132,14 @@ pub struct FeatureSwitch {
 }
 
 const ONLY_TURNED_ON: [&str; 1] = ["zoom_shell"];
+const ON_UNTIL_TURNED_OFF: [&str; 1] = ["project_switcher"];
 
 fn features_all(on: bool) -> Vec<FeatureSwitch> {
     FEATURES
         .iter()
         .map(|feature| FeatureSwitch {
             feature: (*feature).to_string(),
-            on: on && !ONLY_TURNED_ON.contains(feature),
+            on: (on && !ONLY_TURNED_ON.contains(feature)) || ON_UNTIL_TURNED_OFF.contains(feature),
         })
         .collect()
 }
@@ -152,7 +154,10 @@ fn features_from(entries: &[FeatureSwitch]) -> Vec<FeatureSwitch> {
             on: entries
                 .iter()
                 .find(|entry| entry.feature == *feature)
-                .map_or(SWITCHED_LATER.contains(feature), |entry| entry.on),
+                .map_or(
+                    SWITCHED_LATER.contains(feature) || ON_UNTIL_TURNED_OFF.contains(feature),
+                    |entry| entry.on,
+                ),
         })
         .collect()
 }

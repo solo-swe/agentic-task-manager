@@ -131,6 +131,7 @@ const FEATURES = [
   'workspaces',
   'frozen_tabs',
   'zoom_shell',
+  'project_switcher',
 ];
 
 /** Every feature on but the zoom shell, which is on only once turned on (ATM-1390), as atm keeps them; a customization

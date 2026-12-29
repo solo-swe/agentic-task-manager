@@ -59,6 +59,7 @@ export const FEATURES = [
   'workspaces',
   'frozen_tabs',
   'zoom_shell',
+  'project_switcher',
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 
@@ -73,6 +74,7 @@ export const FEATURE_GROUP: Partial<Record<Feature, Feature>> = {
   progress: 'analysis',
   forecasts: 'analysis',
   activity: 'analysis',
+  project_switcher: 'zoom_shell',
 };
 
 /** The feature each of a project's tabs belongs to, for a tab that is part of one; none for a tab that is only a tab
@@ -102,8 +104,12 @@ export const ALL_TAB_FEATURE: Record<OverviewTab, Feature | null> = {
 };
 
 const ONLY_TURNED_ON: readonly Feature[] = ['zoom_shell'];
+const ON_UNTIL_TURNED_OFF: readonly Feature[] = ['project_switcher'];
 const featuresAll = (on: boolean): FeatureSwitch[] =>
-  FEATURES.map((feature) => ({ feature, on: on && !ONLY_TURNED_ON.includes(feature) }));
+  FEATURES.map((feature) => ({
+    feature,
+    on: (on && !ONLY_TURNED_ON.includes(feature)) || ON_UNTIL_TURNED_OFF.includes(feature),
+  }));
 
 export interface Customization {
   /** The tabs every project shows */
@@ -316,7 +322,10 @@ function featuresFrom(entries: unknown): FeatureSwitch[] | null {
     entries.find(
       (e): e is { feature: string; on: boolean } => isObject(e) && e.feature === feature && typeof e.on === 'boolean',
     );
-  return FEATURES.map((feature) => ({ feature, on: named(feature)?.on ?? SWITCHED_LATER.includes(feature) }));
+  return FEATURES.map((feature) => ({
+    feature,
+    on: named(feature)?.on ?? (SWITCHED_LATER.includes(feature) || ON_UNTIL_TURNED_OFF.includes(feature)),
+  }));
 }
 
 /** `value` (atm's answer, or the page's copy) read as a customization: what isn't one is the defaults'. Features not

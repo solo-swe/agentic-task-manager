@@ -87,18 +87,26 @@ fn a_new_user_sees_kanban_and_all_projects_overview_without_the_strip() {
         .map(|f| f.feature.as_str())
         .collect();
     assert_eq!(order, FEATURES);
-    assert_eq!(on(&customization.features), [] as [&str; 0]);
+    assert_eq!(on(&customization.features), ["project_switcher"]);
+}
+
+fn all_but_the_zoom_shell() -> Vec<&'static str> {
+    FEATURES
+        .iter()
+        .copied()
+        .filter(|f| *f != "zoom_shell")
+        .collect()
 }
 
 #[test]
 fn features_not_kept_are_off_for_a_new_user_and_on_for_one_who_kept_a_customization_before() {
     let new = CustomizationRecord::default().customization();
-    assert_eq!(on(&new.features), [] as [&str; 0]);
+    assert_eq!(on(&new.features), ["project_switcher"]);
     let before = record("project_view.0 = kanban\nproject_view.0.shown = true\n").customization();
-    assert_eq!(on(&before.features), &FEATURES[..FEATURES.len() - 1]);
+    assert_eq!(on(&before.features), all_but_the_zoom_shell());
     let mut kept = CustomizationRecord::default();
     kept.set(&Customization::default()).unwrap();
-    assert_eq!(on(&kept.customization().features), [] as [&str; 0]);
+    assert_eq!(on(&kept.customization().features), ["project_switcher"]);
 }
 
 #[test]
@@ -110,11 +118,35 @@ fn the_features_are_read_by_name_each_as_its_first_entry_says_the_rest_off() {
     .customization();
     assert_eq!(
         on(&customization.features),
-        ["reviews", "live_reviews", "inbox"]
+        ["reviews", "live_reviews", "inbox", "project_switcher"]
     );
     assert_eq!(customization.features.len(), FEATURES.len());
     let customization = record("features = inbox\n").customization();
-    assert_eq!(on(&customization.features), &FEATURES[..FEATURES.len() - 1]);
+    assert_eq!(on(&customization.features), all_but_the_zoom_shell());
+}
+
+#[test]
+fn the_project_switcher_is_on_for_every_user_until_turned_off_and_kept_off() {
+    let switcher = |c: &Customization| on(&c.features).contains(&"project_switcher");
+    assert!(switcher(&CustomizationRecord::default().customization()));
+    assert!(switcher(&record("features.inbox = true\n").customization()));
+    assert!(switcher(
+        &record("project_view.0 = kanban\nproject_view.0.shown = true\n").customization()
+    ));
+    let mut kept = CustomizationRecord::default();
+    kept.set(&Customization {
+        features: vec![
+            switch("zoom_shell", true),
+            switch("project_switcher", false),
+        ],
+        ..Customization::default()
+    })
+    .unwrap();
+    assert_eq!(on(&kept.customization().features), ["zoom_shell"]);
+    assert!(
+        kept.to_text()
+            .contains("features.project_switcher = false\n")
+    );
 }
 
 #[test]
@@ -265,9 +297,12 @@ fn reviews_is_off_for_a_new_user_and_on_for_one_whose_features_were_kept_before_
     let new = CustomizationRecord::default().customization();
     assert!(!on(&new.features).contains(&"reviews"));
     let before = record("features.inbox = true\n").customization();
-    assert_eq!(on(&before.features), ["reviews", "inbox"]);
+    assert_eq!(
+        on(&before.features),
+        ["reviews", "inbox", "project_switcher"]
+    );
     let off = record("features.reviews = false\n").customization();
-    assert_eq!(on(&off.features), [] as [&str; 0]);
+    assert_eq!(on(&off.features), ["project_switcher"]);
 }
 
 #[test]

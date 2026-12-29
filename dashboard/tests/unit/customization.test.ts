@@ -80,16 +80,26 @@ describe('the features', () => {
 
   const allButZoom = FEATURES.filter((f) => f !== 'zoom_shell');
 
-  it('a new user’s are all off, everything’s all on but the zoom shell, both every feature in Settings’ order', () => {
+  it('a new user’s are all off but the project switcher, everything’s all on but the zoom shell, both every feature in Settings’ order', () => {
     expect(defaultCustomization().features.map((f) => f.feature)).toEqual(FEATURES);
-    expect(onNames(defaultCustomization())).toEqual([]);
+    expect(onNames(defaultCustomization())).toEqual(['project_switcher']);
     expect(onNames(everything())).toEqual(allButZoom);
   });
 
   it('the zoom shell only once turned on, and kept on (ATM-1390)', () => {
     expect(featureOn(readCustomization({ pills: 'hidden' }), 'zoom_shell')).toBe(false);
     const turned = readCustomization({ features: [{ feature: 'zoom_shell', on: true }] });
-    expect(onNames(turned)).toEqual(['reviews', 'zoom_shell']);
+    expect(onNames(turned)).toEqual(['reviews', 'zoom_shell', 'project_switcher']);
+  });
+
+  it('the project switcher (ATM-1415): on until turned off, and shown only under the zoom shell', () => {
+    for (const kept of [{}, { pills: 'hidden' }, { features: [{ feature: 'inbox', on: true }] }])
+      expect(switchOn(readCustomization(kept), 'project_switcher')).toBe(true);
+    const off = readCustomization({ features: [{ feature: 'project_switcher', on: false }] });
+    expect(switchOn(off, 'project_switcher')).toBe(false);
+    expect(featureOn(defaultCustomization(), 'project_switcher')).toBe(false);
+    expect(featureOn(withFeature(defaultCustomization(), 'zoom_shell', true), 'project_switcher')).toBe(true);
+    expect(featureOn(withFeature(off, 'zoom_shell', true), 'project_switcher')).toBe(false);
   });
 
   it('read by name, the first entry for a feature; one unknown left out; missing ones off; none kept, on with anything else kept', () => {
@@ -103,11 +113,11 @@ describe('the features', () => {
         'progress',
       ],
     });
-    expect(onNames(read)).toEqual(['reviews', 'inbox']);
+    expect(onNames(read)).toEqual(['reviews', 'inbox', 'project_switcher']);
     expect(read.features.map((f) => f.feature)).toEqual(FEATURES);
     expect(onNames(readCustomization({ pills: 'hidden' }))).toEqual(allButZoom);
-    expect(onNames(readCustomization({}))).toEqual([]);
-    expect(onNames(readCustomization({ features: [{ feature: 'reviews', on: false }] }))).toEqual([]);
+    expect(onNames(readCustomization({}))).toEqual(['project_switcher']);
+    expect(onNames(readCustomization({ features: [{ feature: 'reviews', on: false }] }))).toEqual(['project_switcher']);
   });
 
   it('new projects’ review mode: read by name, else none; the chosen one only while Review is on', () => {

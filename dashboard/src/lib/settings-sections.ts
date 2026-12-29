@@ -317,18 +317,18 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   },
   {
     id: 'app-shell',
-    title: 'Layout',
-    icon: 'layout-dashboard',
-    note: 'How the atm app is laid out.',
-    switch: null,
+    title: 'Zoom shell',
+    icon: 'layout-grid',
+    note: 'One bar of crumbs, atm › workspace › project › view, under the title bar in place of the sidebar: a crumb opens its level as a page. An experiment.',
+    switch: 'zoom_shell',
     appOnly: true,
     rows: [
       {
-        feature: 'zoom_shell',
-        label: 'Zoom shell',
+        feature: 'project_switcher',
+        label: 'Project switcher',
         detail:
-          'One bar of crumbs, atm › workspace › project › view, in place of the sidebar and the title bar: a crumb opens its level as a page. An experiment.',
-        icon: 'layout-grid',
+          'Every project of the workspace over the page’s bottom, numbered, with what needs you in each: a click or its keys open it on the same view.',
+        icon: 'layers',
       },
     ],
   },

@@ -87,6 +87,10 @@ describe('ProjectSwitcher (ATM-1413)', () => {
   });
 
   it.each([
+    [
+      'its switch off (ATM-1415)',
+      () => (customization.value = withFeature(customization.value, 'project_switcher', false)),
+    ],
     ['one project', () => withProjects(1)],
     ['the workspace’s page', () => (dashboard.address = '/projects')],
     ['the Workspaces page', () => (dashboard.address = '/workspaces')],

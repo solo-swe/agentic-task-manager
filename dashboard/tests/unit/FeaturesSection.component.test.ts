@@ -73,7 +73,7 @@ describe('FeaturesSection', () => {
     expect(switchOn(api.saved.at(-1) as Customization, 'frozen_tabs')).toBe(true);
   });
 
-  it('the zoom shell: not in the browser’s Settings; in the app’s, under Layout, off, turned on and kept (ATM-1390)', async () => {
+  it('the zoom shell: not in the browser’s Settings; in the app’s, its group’s switch, off, turned on and kept (ATM-1390)', async () => {
     const browser = render(FeaturesSection);
     expect(browser.container.querySelector('#features-app-shell')).toBeNull();
     expect(box(browser.container, 'zoom_shell')).toBeNull();
@@ -81,13 +81,29 @@ describe('FeaturesSection', () => {
     api.inApp = true;
     const { container } = render(FeaturesSection);
     const groups = [...container.querySelectorAll('.feature-group-title')].map((h) => h.textContent);
-    expect(groups.at(-1)).toBe('Layout');
-    expect(box(container, 'zoom_shell').closest('#features-app-shell')).not.toBeNull();
+    expect(groups.at(-1)).toBe('Zoom shell');
+    expect(box(container, 'zoom_shell').closest('#features-app-shell .feature-group-head')).not.toBeNull();
     expect(box(container, 'zoom_shell').checked).toBe(false);
     await fireEvent.click(box(container, 'zoom_shell'));
     await settle();
     expect(featureOn(customization.value, 'zoom_shell')).toBe(true);
     expect(switchOn(api.saved.at(-1) as Customization, 'zoom_shell')).toBe(true);
+  });
+
+  it('the project switcher (ATM-1415): under the zoom shell, on, grayed while the zoom shell is off; turned off, kept', async () => {
+    api.inApp = true;
+    const { container } = render(FeaturesSection);
+    const switcher = box(container, 'project_switcher');
+    expect(switcher.closest('#features-app-shell .feature-rows')).not.toBeNull();
+    expect(switcher.checked).toBe(true);
+    expect(switcher.disabled).toBe(true);
+    await fireEvent.click(box(container, 'zoom_shell'));
+    await settle();
+    expect(box(container, 'project_switcher').disabled).toBe(false);
+    await fireEvent.click(box(container, 'project_switcher'));
+    await settle();
+    expect(featureOn(customization.value, 'project_switcher')).toBe(false);
+    expect(switchOn(api.saved.at(-1) as Customization, 'project_switcher')).toBe(false);
   });
 
   describe('the review mode for new projects', () => {
