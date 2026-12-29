@@ -156,6 +156,48 @@ fn a_ranges_commits_are_listed_oldest_first_with_their_messages() {
 }
 
 #[test]
+fn a_ranges_commit_records_name_their_parents_and_files_a_merge_from_each_parent() {
+    let dir = scratch();
+    let vcs = init(&dir.0);
+    write(&vcs, "a.txt", "a");
+    write(&vcs, "b.txt", "b");
+    let base = commit_all(&vcs, "base");
+    write(&vcs, "a.txt", "one");
+    let one = commit_all(&vcs, "feat(ATM-1): one\n\nbody");
+    git(&dir.0, &["checkout", "-q", "-b", "side", base.as_str()]);
+    write(&vcs, "dir/c d.txt", "c");
+    git(&dir.0, &["rm", "-q", "b.txt"]);
+    let side = commit_all(&vcs, "feat(ATM-2): side");
+    git(&dir.0, &["checkout", "-q", "main"]);
+    git(
+        &dir.0,
+        &["merge", "-q", "--no-ff", "-m", "Merge side", "side"],
+    );
+    let merge = object(&git(&dir.0, &["rev-parse", "HEAD"]));
+    let records = vcs
+        .commit_records(&Rev::of(&base), &Rev::of(&merge))
+        .unwrap();
+    let paths = |names: &[&str]| -> Vec<atm_common::ProjectPath> {
+        names
+            .iter()
+            .map(|n| atm_common::ProjectPath::parse(n).unwrap())
+            .collect()
+    };
+    let by_id = |id: &ObjectId| records.iter().find(|r| &r.id == id).unwrap();
+    assert_eq!(records.len(), 3);
+    assert_eq!(records.last().unwrap().id, merge, "oldest first");
+    assert_eq!(by_id(&one).parents, std::slice::from_ref(&base));
+    assert_eq!(by_id(&one).message, "feat(ATM-1): one\n\nbody");
+    assert_eq!(by_id(&one).paths, paths(&["a.txt"]));
+    assert_eq!(by_id(&side).paths, paths(&["b.txt", "dir/c d.txt"]));
+    assert_eq!(by_id(&merge).parents, [one.clone(), side.clone()]);
+    let mut merged = by_id(&merge).paths.clone();
+    merged.sort();
+    assert_eq!(merged, paths(&["a.txt", "b.txt", "dir/c d.txt"]));
+    assert!(vcs.commit_records(&r("no-such"), &Rev::of(&merge)).is_err());
+}
+
+#[test]
 fn a_commits_author_and_time_are_as_git_records_them() {
     let dir = scratch();
     let vcs = init(&dir.0);

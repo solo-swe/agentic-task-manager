@@ -112,6 +112,10 @@ what atm serves.
   (ATM-1261); dark mode's Omniboard pills (ATM-1268); the Inbox page's archived count (ATM-1270); a review's content
   jumping while scrolling up (ATM-1174) and a jump to a file then a scroll (ATM-1367); a code review page keeps its
   scroll position (ATM-1373); a review whose round commit isn't in this clone says to fetch it (ATM-1365).
+- A review of hundreds of commits opens: its lines' owners were read with one `git log` per changed line, so a review of
+  342 commits and a million changed lines never loaded. Now one `git log` lists the range's commits, their tasks and
+  the files each changes; a file one commit changes is owned with no blame, the others are blamed on up to 8 threads.
+  That review's first open takes about 2 s for its owners, then about 1.7 s the whole page (ATM-1407).
 - A remote that refuses the data ref is told apart from being offline (ATM-1372); a sync interval sidedb refuses is
   named, not dropped (ATM-1275).
 - A release's notes list tasks without a number in the same order every time, by their IDs (ATM-1404).

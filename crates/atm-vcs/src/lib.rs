@@ -41,6 +41,7 @@ mod handle;
 pub use handle::MockVersionControl;
 pub use handle::{Vcs, VersionControl};
 mod history;
+pub use history::CommitRecord;
 mod keep;
 pub use keep::KeepName;
 mod line_history;

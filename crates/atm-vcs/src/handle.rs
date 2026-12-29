@@ -8,9 +8,9 @@ use atm_common::{BranchName, CommitSha, FileStamp, ObjectId, ProjectPath, Result
 use atm_fs::git::Git;
 
 use crate::{
-    BlameLine, CommitAuthor, CommitPairing, CommitPlace, CommitRange, Diff, DiffOptions,
-    FileChange, GitVcs, Gitlink, KeepName, LineOrigin, LineRange, LineStep, Listing, MergeTrial,
-    Rev, ReverseBlameLine,
+    BlameLine, CommitAuthor, CommitPairing, CommitPlace, CommitRange, CommitRecord, Diff,
+    DiffOptions, FileChange, GitVcs, Gitlink, KeepName, LineOrigin, LineRange, LineStep, Listing,
+    MergeTrial, Rev, ReverseBlameLine,
 };
 
 /// What atm asks of a project's version control.
@@ -56,6 +56,7 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn message(&self, sha: &Rev) -> Result<String>;
     fn author(&self, sha: &Rev) -> Result<CommitAuthor>;
     fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(ObjectId, String)>>;
+    fn commit_records(&self, base: &Rev, head: &Rev) -> Result<Vec<CommitRecord>>;
     fn commit_places(
         &self,
         commits: &[CommitSha],
@@ -254,6 +255,9 @@ impl VersionControl for GitVcs {
     }
     fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(ObjectId, String)>> {
         GitVcs::commits_between(self, base, head)
+    }
+    fn commit_records(&self, base: &Rev, head: &Rev) -> Result<Vec<CommitRecord>> {
+        GitVcs::commit_records(self, base, head)
     }
     fn commit_places(
         &self,

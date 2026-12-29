@@ -63,6 +63,72 @@ fn heads_history_is_its_parents_oldest_first_between_two_commits() {
 }
 
 #[test]
+fn commit_records_name_each_commits_parents_message_and_the_files_it_changes() {
+    let mut repo = history();
+    let c = repo.commits[&id("c")].clone();
+    let mut side = repo.commits[&id("b")].clone();
+    side.files.insert("side.md".into(), b"s\n".to_vec());
+    side.parent = Some(id("b"));
+    side.message = "feat(T-3): side".into();
+    repo.commits.insert(id("side"), side.clone());
+    let mut merge = c.clone();
+    merge.files.insert("side.md".into(), b"s\n".to_vec());
+    merge.parent = Some(id("c"));
+    merge.merged = Some(id("side"));
+    merge.message = "Merge".into();
+    repo.commits.insert(id("m"), merge);
+    repo.names.insert("m".into(), id("m"));
+    let vcs = repo.handle();
+    let records = vcs.commit_records(&rev("a"), &rev("m")).unwrap();
+    let summary: Vec<(ObjectId, Vec<ObjectId>, String, Vec<ProjectPath>)> = records
+        .into_iter()
+        .map(|r| (r.id, r.parents, r.message, r.paths))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            (
+                id("side"),
+                vec![id("b")],
+                "feat(T-3): side".into(),
+                vec![path("side.md")]
+            ),
+            (
+                id("b"),
+                vec![id("a")],
+                "feat(T-2): b".into(),
+                vec![path("b.md")]
+            ),
+            (
+                id("c"),
+                vec![id("b")],
+                "fix: c\n\nbody".into(),
+                vec![path("a.md"), path("b.md")]
+            ),
+            (
+                id("m"),
+                vec![id("c"), id("side")],
+                "Merge".into(),
+                vec![path("a.md"), path("b.md"), path("side.md")]
+            ),
+        ]
+    );
+    assert!(vcs.commit_records(&rev("a"), &rev("nope")).is_err());
+    let mut in_lib = history();
+    in_lib.shown_folder = Some("lib".into());
+    let root = in_lib
+        .handle()
+        .commit_records(&rev("x"), &rev("a"))
+        .unwrap();
+    assert_eq!(root.len(), 1);
+    assert_eq!(
+        (root[0].parents.clone(), root[0].paths.clone()),
+        (Vec::new(), vec![path("lib/a.md")]),
+        "a first commit changes each of its files, shown from the project's root"
+    );
+}
+
+#[test]
 fn a_commits_author_is_the_one_recorded() {
     let mut repo = history();
     let ann = crate::CommitAuthor {

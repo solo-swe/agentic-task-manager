@@ -8,9 +8,9 @@ use super::patch::{self, Files};
 use super::range_comparison;
 use super::{CommitLogEntry, FakeRepository, RepositoryCommit, blame, changes, id, tree_id};
 use crate::{
-    BlameLine, CommitAuthor, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, Gitlink,
-    KeepName, LineOrigin, LineRange, LineStep, ListedFile, ListedSubmodule, Listing, MergeTrial,
-    Rev, ReverseBlameLine, Vcs, VersionControl, WHOLE_TREE,
+    BlameLine, CommitAuthor, CommitPairing, CommitRange, CommitRecord, Diff, DiffOptions,
+    FileChange, Gitlink, KeepName, LineOrigin, LineRange, LineStep, ListedFile, ListedSubmodule,
+    Listing, MergeTrial, Rev, ReverseBlameLine, Vcs, VersionControl, WHOLE_TREE,
 };
 
 #[derive(Debug)]
@@ -24,6 +24,18 @@ impl FakeGit {
     fn repo(&self) -> MutexGuard<'_, FakeRepository> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+fn changed_paths<V: PartialEq>(
+    before: &std::collections::BTreeMap<String, V>,
+    after: &std::collections::BTreeMap<String, V>,
+) -> Vec<String> {
+    before
+        .keys()
+        .chain(after.keys())
+        .filter(|path| before.get(*path) != after.get(*path))
+        .cloned()
+        .collect()
 }
 
 fn empty_tree() -> ObjectId {
@@ -534,6 +546,44 @@ impl VersionControl for FakeGit {
             .collect();
         out.reverse();
         Ok(out)
+    }
+    fn commit_records(&self, base: &Rev, head: &Rev) -> Result<Vec<CommitRecord>> {
+        let listed = self.commits_between(base, head)?;
+        let repo = self.repo();
+        listed
+            .into_iter()
+            .map(|(id, message)| {
+                let commit = &repo.commits[&id];
+                let parents: Vec<ObjectId> = commit
+                    .parent
+                    .iter()
+                    .chain(&commit.merged)
+                    .cloned()
+                    .collect();
+                let mut paths = std::collections::BTreeSet::new();
+                for parent in parents.iter().filter_map(|p| repo.commits.get(p)) {
+                    paths.extend(changed_paths(&parent.files, &commit.files));
+                    paths.extend(changed_paths(&parent.submodules, &commit.submodules));
+                }
+                if parents.is_empty() {
+                    paths.extend(commit.files.keys().cloned());
+                    paths.extend(commit.submodules.keys().cloned());
+                }
+                let shown = repo
+                    .shown_folder
+                    .as_ref()
+                    .map_or_else(String::new, |folder| format!("{folder}/"));
+                Ok(CommitRecord {
+                    id,
+                    parents,
+                    message,
+                    paths: paths
+                        .iter()
+                        .map(|path| ProjectPath::parse(&format!("{shown}{path}")))
+                        .collect::<Result<_>>()?,
+                })
+            })
+            .collect()
     }
     fn first_commit_adding(&self, relative: &str) -> Option<ObjectId> {
         let repo = self.repo();

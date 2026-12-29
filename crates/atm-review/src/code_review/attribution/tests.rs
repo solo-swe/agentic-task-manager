@@ -120,6 +120,307 @@ fn each_line_added_is_its_commits_task_and_each_deleted_the_task_that_deleted_it
     );
 }
 
+fn many_tasks() -> FakeRepository {
+    let mut repo = history();
+    repo.commit_on_head(
+        "c4",
+        "feat(ATM-3): d",
+        &[("d.md", Some(b"d\n")), ("e.md", Some(b"e\n"))],
+    );
+    repo.commit_on_head("c5", "feat(ATM-4): more", &[("e.md", Some(b"E\ne2\n"))]);
+    repo.commit_on_head("c6", "chore: no task", &[("c.md", None)]);
+    repo
+}
+
+#[test]
+fn a_range_of_many_tasks_commits_is_owned_the_same_read_in_one_listing_as_blamed() {
+    let none = CommitOwners::default();
+    let mut recorded = CommitOwners::default();
+    recorded.record(commit("c5"), key("ATM-9"));
+    for (from, to) in [("base", "c6"), ("c1", "c5"), ("c3", "c6"), ("c5", "c6")] {
+        for owners in [&none, &recorded] {
+            let listed = attribute(&recipe(from, to), &*many_tasks().handle(), owners).unwrap();
+            let mut unlisted = many_tasks();
+            unlisted.unlisted_history = true;
+            let blamed = attribute(&recipe(from, to), &*unlisted.handle(), owners).unwrap();
+            assert_eq!(rows(&listed), rows(&blamed), "{from}..{to}");
+            for (one, other) in listed.iter().zip(&blamed) {
+                let (ChangeOwners::File(one), ChangeOwners::File(other)) = (one, other) else {
+                    panic!("only files change");
+                };
+                assert_eq!(one.lines, other.lines, "{from}..{to}");
+                let deleters = |file: &FileOwners| -> Vec<_> {
+                    file.deleted
+                        .iter()
+                        .map(|l| (l.line, l.deleted_by.clone(), l.owner.clone()))
+                        .collect()
+                };
+                assert_eq!(deleters(one), deleters(other), "{from}..{to}");
+            }
+        }
+    }
+    assert_eq!(
+        rows(&attribute(&recipe("base", "c6"), &*many_tasks().handle(), &recorded).unwrap()),
+        [
+            "a.md: +3 ATM-1 +4 ?c2 -2 ATM-1",
+            "b.md: -1 ATM-2",
+            "d.md: +1 ATM-3",
+            "e.md: +1 ATM-9 +2 ATM-9",
+        ]
+    );
+}
+
+fn path(text: &str) -> atm_common::ProjectPath {
+    atm_common::ProjectPath::parse(text).unwrap()
+}
+
+fn one_line(kind: ChangeKind, line: LineKind) -> atm_vcs::FileChange {
+    let side = |count| atm_vcs::HunkSide {
+        start: LineNumber(1),
+        count: atm_vcs::LineCount(count),
+    };
+    let (old, new) = match line {
+        LineKind::Added => (side(0), side(1)),
+        _ => (side(1), side(0)),
+    };
+    atm_vcs::FileChange {
+        kind,
+        content: FileContent::Text(vec![atm_vcs::Hunk {
+            old,
+            new,
+            lines: vec![atm_vcs::HunkLine {
+                kind: line,
+                text: "x".into(),
+                end: atm_vcs::LineEnd::Newline,
+            }],
+        }]),
+    }
+}
+
+fn record(name: &str, parents: &[&str], message: &str, paths: &[&str]) -> CommitRecord {
+    CommitRecord {
+        id: id(name),
+        parents: parents.iter().map(|p| id(p)).collect(),
+        message: message.to_owned(),
+        paths: paths.iter().map(|p| path(p)).collect(),
+    }
+}
+
+fn listed_range(
+    changes: Vec<atm_vcs::FileChange>,
+    records: Vec<CommitRecord>,
+    in_history: bool,
+) -> MockVersionControl {
+    let mut git = MockVersionControl::new();
+    git.expect_shown_folder().return_const(None);
+    git.expect_submodules_at().returning(|_| Ok(Vec::new()));
+    git.expect_file_changes()
+        .returning(move |_, _, _| Ok(changes.clone()));
+    git.expect_commit_records()
+        .times(1)
+        .returning(move |_, _| Ok(records.clone()));
+    git.expect_is_ancestor()
+        .times(1)
+        .returning(move |_, _| Ok(in_history));
+    git
+}
+
+#[test]
+fn a_file_one_commit_changes_is_owned_with_no_blame_and_no_commit_asked_again() {
+    let git = listed_range(
+        vec![
+            one_line(ChangeKind::Modified { path: path("m.md") }, LineKind::Added),
+            one_line(
+                ChangeKind::Modified { path: path("m.md") },
+                LineKind::Removed,
+            ),
+            one_line(
+                ChangeKind::Deleted { path: path("d.md") },
+                LineKind::Removed,
+            ),
+            one_line(ChangeKind::Added { path: path("a.md") }, LineKind::Added),
+        ],
+        vec![
+            record("c1", &["base"], "feat(ATM-1): m", &["m.md"]),
+            record("c2", &["c1"], "fix: by hand", &["d.md"]),
+            record("c3", &["c2"], "feat(ATM-2): a\n\nbody", &["a.md"]),
+        ],
+        true,
+    );
+    let owners = attribute(
+        &recipe("base", "c3"),
+        &*Vcs::new(Arc::new(git)),
+        &CommitOwners::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        rows(&owners),
+        [
+            "m.md: +1 ATM-1",
+            "m.md: -1 ATM-1",
+            "d.md: -1 ?c2",
+            "a.md: +1 ATM-2"
+        ]
+    );
+    let ChangeOwners::File(added) = &owners[0] else {
+        panic!("a file");
+    };
+    assert_eq!(
+        added.lines[0].origin,
+        LineOrigin {
+            commit: id("c1"),
+            path: path("m.md"),
+            line: LineNumber(1),
+        }
+    );
+    let ChangeOwners::File(deleted) = &owners[2] else {
+        panic!("a file");
+    };
+    assert_eq!(
+        (&deleted.deleted[0].last, &deleted.deleted[0].deleted_by),
+        (
+            &LineOrigin {
+                commit: id("c1"),
+                path: path("d.md"),
+                line: LineNumber(1),
+            },
+            &Some(commit("c2"))
+        ),
+        "the last commit that had it is the deleting commit's parent"
+    );
+}
+
+#[test]
+fn a_file_is_blamed_when_more_than_one_commit_or_a_merge_changes_it_or_the_range_isnt_one_history()
+{
+    let blamed = |git: &mut MockVersionControl, times: usize| {
+        git.expect_blame().times(times).returning(|_, _, path| {
+            Ok(vec![atm_vcs::BlameLine {
+                line: LineNumber(1),
+                origin: Some(LineOrigin {
+                    commit: id("c2"),
+                    path: path.clone(),
+                    line: LineNumber(1),
+                }),
+            }])
+        });
+    };
+    let records = || {
+        vec![
+            record("c1", &["base"], "feat(ATM-1): one", &["twice.md"]),
+            record("c2", &["c1"], "feat(ATM-2): two", &["twice.md", "once.md"]),
+            record("m", &["c2", "side"], "Merge", &["merged.md"]),
+        ]
+    };
+    let changes = vec![
+        one_line(
+            ChangeKind::Modified {
+                path: path("twice.md"),
+            },
+            LineKind::Added,
+        ),
+        one_line(
+            ChangeKind::Modified {
+                path: path("merged.md"),
+            },
+            LineKind::Added,
+        ),
+        one_line(
+            ChangeKind::Renamed {
+                from: path("old.md"),
+                to: path("once.md"),
+                similarity: atm_vcs::Similarity::DEFAULT,
+            },
+            LineKind::Added,
+        ),
+    ];
+    let mut git = listed_range(changes.clone(), records(), true);
+    blamed(&mut git, 3);
+    let owners = attribute(
+        &recipe("base", "m"),
+        &*Vcs::new(Arc::new(git)),
+        &CommitOwners::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        rows(&owners),
+        [
+            "twice.md: +1 ATM-2",
+            "merged.md: +1 ATM-2",
+            "once.md: +1 ATM-2"
+        ],
+        "each commit's task read from the listing, never asked again"
+    );
+    let changes = vec![one_line(
+        ChangeKind::Modified {
+            path: path("once.md"),
+        },
+        LineKind::Added,
+    )];
+    let mut not_one_history = listed_range(changes.clone(), records(), false);
+    blamed(&mut not_one_history, 1);
+    attribute(
+        &recipe("base", "m"),
+        &*Vcs::new(Arc::new(not_one_history)),
+        &CommitOwners::default(),
+    )
+    .unwrap();
+    let mut renames_off = listed_range(
+        vec![one_line(
+            ChangeKind::Added {
+                path: path("once.md"),
+            },
+            LineKind::Added,
+        )],
+        records(),
+        true,
+    );
+    blamed(&mut renames_off, 1);
+    let mut recipe = recipe("base", "m");
+    recipe.options.renames = RenameDetection::Off;
+    attribute(
+        &recipe,
+        &*Vcs::new(Arc::new(renames_off)),
+        &CommitOwners::default(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_commit_outside_the_listing_is_asked_once_however_many_lines_it_has() {
+    let mut git = MockVersionControl::new();
+    git.expect_shown_folder().return_const(None);
+    git.expect_submodules_at().returning(|_| Ok(Vec::new()));
+    git.expect_file_changes().returning(|_, _, _| {
+        Ok(vec![
+            one_line(ChangeKind::Modified { path: path("a.md") }, LineKind::Added),
+            one_line(ChangeKind::Modified { path: path("b.md") }, LineKind::Added),
+        ])
+    });
+    git.expect_commit_records()
+        .returning(|_, _| Err(atm_common::Error::failed("git log failed")));
+    git.expect_blame().times(2).returning(|_, _, path| {
+        Ok(vec![atm_vcs::BlameLine {
+            line: LineNumber(1),
+            origin: Some(LineOrigin {
+                commit: id("c1"),
+                path: path.clone(),
+                line: LineNumber(1),
+            }),
+        }])
+    });
+    git.expect_message()
+        .times(1)
+        .returning(|_| Ok("feat(ATM-1): one".to_owned()));
+    let owners = attribute(
+        &recipe("base", "c1"),
+        &*Vcs::new(Arc::new(git)),
+        &CommitOwners::default(),
+    )
+    .unwrap();
+    assert_eq!(rows(&owners), ["a.md: +1 ATM-1", "b.md: +1 ATM-1"]);
+}
+
 #[test]
 fn a_commits_task_is_recorded_or_its_subjects_scope_or_none() {
     let mut repo = FakeRepository::default();
@@ -216,6 +517,8 @@ fn a_line_blame_calls_older_than_the_range_is_the_baselines() {
             }]),
         }])
     });
+    git.expect_commit_records()
+        .returning(|_, _| Err(atm_common::Error::failed("git log failed")));
     git.expect_blame().returning(|_, _, _| {
         Ok(vec![atm_vcs::BlameLine {
             line: LineNumber(1),

@@ -85,6 +85,7 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     );
     assert!(handle.message(&rev).is_err());
     assert!(handle.commits_between(&rev, &rev).is_err());
+    assert!(handle.commit_records(&rev, &rev).is_err());
     assert_eq!(handle.first_commit_adding("a.md"), None);
     assert_eq!(handle.blob_in(&rev, "a.md"), None);
     assert!(handle.blob_bytes(&rev).is_err());
