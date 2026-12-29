@@ -234,6 +234,8 @@ export class DashboardState {
   /** The ⋯ settings popup and the Filters popup are open: their buttons, and in the app the menu (T-512) */
   settingsOpen = $state(false);
   filtersOpen = $state(false);
+  /** The zoom shell's menu of the open tabs is open (ATM-1423): its button, and View ▸ Show Sidebar under it */
+  openTabsOpen = $state(false);
   /** The app's sidebar is shown (T-515): its button, View ▸ Show Sidebar; remembered */
   sidebarOpen = $state(getPref('sidebarOpen', true));
 

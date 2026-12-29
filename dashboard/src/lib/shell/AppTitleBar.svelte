@@ -25,6 +25,7 @@
   import SidebarToggle from './SidebarToggle.svelte';
   import CrumbBar from './zoom/CrumbBar.svelte';
   import CrumbPins from './zoom/CrumbPins.svelte';
+  import OpenTabsMenu from './zoom/OpenTabsMenu.svelte';
   import ProjectSwitcher from './zoom/ProjectSwitcher.svelte';
   import QueueStart from './zoom/QueueStart.svelte';
   import { titleBar } from './title-bar.svelte';
@@ -130,7 +131,7 @@
 <!-- Under the zoom shell, the crumbs in a bar of their own right under it: the title bar is full (ATM-1408) -->
 {#if zoom}
   <div class="app-subtitlebar" id="app-subtitlebar">
-    <CrumbBar /><CrumbPins /><QueueStart /><ProjectSwitcher docked />
+    <CrumbBar /><CrumbPins /><QueueStart /><ProjectSwitcher docked /><OpenTabsMenu />
   </div>
 {/if}
 

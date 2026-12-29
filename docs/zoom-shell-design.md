@@ -126,8 +126,8 @@ The crumb bar and the level pages, behind the switch, usable daily in place of t
 
 ## 8. Open
 
-- **Open tabs.** Under the switch nothing lists the app's open tabs; Back, Forward and the levels are what there is
-  until step 3's pins. Whether a list of open tabs is missed is one of the things the experiment is for.
+- **Open tabs.** Under the switch the sidebar's Open section is a menu at the sub-title bar's right end: a click shows
+  a tab, × closes it, and View ▸ Show Sidebar's key opens it (ATM-1423).
 - **Two clicks to change view.** A chevron beside the view's crumb now lists the project's shown views (ATM-1419);
   the crumb's own click still goes to the view.
 - **The switcher's place and its modifier.** Bottom center covers about 45 px of a page's last rows: its grip drags

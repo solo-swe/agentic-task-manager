@@ -23,6 +23,9 @@ export interface MenuTarget {
   /** Whether the window has a sidebar: the tab-focused layout only (ATM-804) */
   readonly withSidebar: boolean;
   toggleSidebar(): void;
+  /** The zoom shell is on: no sidebar, its open tabs in a menu instead (ATM-1423) */
+  readonly zoomShell: boolean;
+  openTabsOpen: boolean;
   openDialog(id: DialogId): void;
   /** The Settings page (ATM-964), on `section` */
   openSettings(section?: SettingsSection): void;
@@ -112,7 +115,8 @@ export function runMenuAction(
       target.setIncludeArchived(!target.includeArchived);
       return;
     case 'toggle_sidebar':
-      if (target.withSidebar) target.toggleSidebar();
+      if (target.zoomShell) target.openTabsOpen = !target.openTabsOpen;
+      else if (target.withSidebar) target.toggleSidebar();
       return;
     case 'find':
       page.focusSearch();

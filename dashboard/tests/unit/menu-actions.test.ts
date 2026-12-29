@@ -53,6 +53,8 @@ function target(onProject = true, withSidebar = true): MenuTarget & { did: strin
     sidebarOpen: true,
     withSidebar,
     toggleSidebar: () => did.push('sidebar'),
+    zoomShell: false,
+    openTabsOpen: false,
     openDialog: (id) => did.push(`dialog ${id}`),
     openSettings: (section) => did.push(`settings ${section ?? ''}`.trim()),
     openHelp: () => did.push('help'),
@@ -193,6 +195,14 @@ describe('the app’s menu on the page (T-512)', () => {
     runMenuAction({ kind: 'toggle_sidebar' }, t, page());
     expect(t.did).toEqual([]);
     expect(menuStateOf(t, true, [], []).sidebar).toBe(false);
+  });
+
+  it('under the zoom shell, Show Sidebar opens and closes the menu of the open tabs, the sidebar left as it is (ATM-1423)', () => {
+    const t = { ...target(), zoomShell: true };
+    runMenuAction({ kind: 'toggle_sidebar' }, t, page());
+    expect([t.openTabsOpen, t.did]).toEqual([true, []]);
+    runMenuAction({ kind: 'toggle_sidebar' }, t, page());
+    expect(t.openTabsOpen).toBe(false);
   });
 
   it('in the menus the page draws, Quit and New Window are the window’s, the system’s items the webview’s', () => {
