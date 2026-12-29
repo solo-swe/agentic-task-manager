@@ -1,4 +1,5 @@
 use atm_common::{Claim, Error, Instant, Release, Sprint, Task, TaskId};
+use atm_db::TaskPlace::{Archive, Working};
 use atm_db::{Dao, MemoryStore, Query, SharedMemoryStore, TaskStore};
 use serde_json::{Value, json};
 
@@ -62,7 +63,11 @@ fn names(store: &TaskStore) -> Vec<String> {
 
 fn update(store: &TaskStore, at: &str, fields: &[(&str, Value)]) -> RecordWrite {
     let read = task(store, at).unwrap();
-    RecordWrite::UpdateTask(id(at), FieldChanges::between(&read, &with(&read, fields)))
+    RecordWrite::UpdateTask(
+        Working,
+        id(at),
+        FieldChanges::between(&read, &with(&read, fields)),
+    )
 }
 
 fn written_elsewhere(store: &TaskStore, at: &str, fields: &[(&str, Value)]) {
@@ -178,11 +183,11 @@ fn an_update_of_a_record_gone_since_is_a_conflict() {
 #[test]
 fn a_create_carries_its_id_so_writing_it_again_makes_no_second_record() {
     let store = store();
-    let made = RecordWrite::CreateTask(record(json!({"id": NEW, "name": "New"})));
+    let made = RecordWrite::CreateTask(Working, record(json!({"id": NEW, "name": "New"})));
     write_records(&store, std::slice::from_ref(&made)).unwrap();
     write_records(&store, &[made]).unwrap();
     assert_eq!(names(&store), ["New", "One", "Two"]);
-    let nameless = RecordWrite::CreateTask(record(json!({"name": "No ID"})));
+    let nameless = RecordWrite::CreateTask(Working, record(json!({"name": "No ID"})));
     let refused = write_records(&store, &[nameless]).unwrap_err();
     assert!(matches!(refused, Error::Invalid(_)), "{refused}");
 }
@@ -190,7 +195,7 @@ fn a_create_carries_its_id_so_writing_it_again_makes_no_second_record() {
 #[test]
 fn a_create_of_an_id_another_record_holds_is_a_conflict() {
     let store = store();
-    let made = RecordWrite::CreateTask(record(json!({"id": ONE, "name": "Not one"})));
+    let made = RecordWrite::CreateTask(Working, record(json!({"id": ONE, "name": "Not one"})));
     let refused = write_records(&store, &[made]).unwrap_err();
     assert!(matches!(refused, Error::Conflict(_)), "{refused}");
     assert_eq!(names(&store), ["One", "Two"]);
@@ -200,7 +205,7 @@ fn a_create_of_an_id_another_record_holds_is_a_conflict() {
 fn a_delete_of_what_is_gone_is_done() {
     let store = store();
     let gone = [
-        RecordWrite::RemoveTask(id(TWO)),
+        RecordWrite::RemoveTask(Working, id(TWO)),
         RecordWrite::DeleteSprint(atm_common::SprintId::parse("A").unwrap()),
     ];
     write_records(&store, &gone).unwrap();
@@ -308,11 +313,15 @@ fn kinds(writes: &[RecordWrite]) -> Vec<String> {
     writes
         .iter()
         .map(|write| match write {
-            RecordWrite::CreateTask(task) => {
-                format!("CreateTask {}", task.name().unwrap_or_default())
+            RecordWrite::CreateTask(place, task) => {
+                format!("CreateTask {place:?} {}", task.name().unwrap_or_default())
             }
-            RecordWrite::UpdateTask(id, _) => format!("UpdateTask {}", &id.as_str()[35..]),
-            RecordWrite::RemoveTask(id) => format!("RemoveTask {}", &id.as_str()[35..]),
+            RecordWrite::UpdateTask(place, id, _) => {
+                format!("UpdateTask {place:?} {}", &id.as_str()[35..])
+            }
+            RecordWrite::RemoveTask(place, id) => {
+                format!("RemoveTask {place:?} {}", &id.as_str()[35..])
+            }
             RecordWrite::UpdateProject(..) => "UpdateProject".into(),
             RecordWrite::CreateSprint(s) => format!("CreateSprint {}", s.id().as_str()),
             RecordWrite::UpdateSprint(id, _) => format!("UpdateSprint {}", id.as_str()),
@@ -358,13 +367,71 @@ fn a_decided_record_is_written_as_what_differs_from_the_record_read_its_counters
             "UpdateRelease 1.0",
             "CreateRelease 3.0",
             "DeleteRelease 2.0",
-            "UpdateTask 1",
-            "CreateTask New",
-            "RemoveTask 2"
+            "UpdateTask Working 1",
+            "CreateTask Working New",
+            "RemoveTask Working 2"
         ]
     );
     let refused = record_writes(&read, &decided, Collection::Inbox).unwrap_err();
     assert!(refused.to_string().contains("inbox"), "{refused}");
+}
+
+#[test]
+fn the_archived_tasks_decided_are_written_to_the_archive_each_gone_one_removed_once() {
+    use super::archive_writes;
+    let read: Vec<Task> = vec![
+        record(json!({"id": ONE, "name": "One"})),
+        record(json!({"id": TWO, "name": "Two"})),
+        record(json!({"id": TWO, "name": "Two again"})),
+    ];
+    let decided: Vec<Task> = vec![
+        record(json!({"id": ONE, "name": "Renamed"})),
+        record(json!({"id": NEW, "name": "New"})),
+    ];
+    assert_eq!(
+        kinds(&archive_writes(&read, &decided).unwrap()),
+        [
+            "UpdateTask Archive 1",
+            "CreateTask Archive New",
+            "RemoveTask Archive 2"
+        ]
+    );
+    let nameless: Vec<Task> = vec![record(json!({"name": "No ID"}))];
+    assert!(archive_writes(&[], &nameless).is_err());
+}
+
+#[test]
+fn a_task_moved_into_the_archive_and_back_is_made_in_one_place_before_it_leaves_the_other() {
+    let store = SharedMemoryStore::new(tasks()).open();
+    let one = task(&store, ONE).unwrap();
+    let archiving = [
+        RecordWrite::RemoveTask(Working, id(ONE)),
+        RecordWrite::CreateTask(Archive, Box::new(one.clone())),
+    ];
+    write_records(&store, &archiving[1..]).unwrap();
+    write_records(&store, &archiving).unwrap();
+    assert_eq!(task(&store, ONE), None);
+    let archived = store.archive_dao().unwrap().read(&id(ONE)).unwrap();
+    assert_eq!(archived, Some(one.clone()));
+    let renamed = with(&one, &[("name", json!("Archived one"))]);
+    let back = [
+        RecordWrite::UpdateTask(Archive, id(ONE), FieldChanges::between(&one, &renamed)),
+        RecordWrite::RemoveTask(Archive, id(ONE)),
+        RecordWrite::CreateTask(Working, Box::new(one)),
+    ];
+    write_records(&store, &back[..1]).unwrap();
+    assert_eq!(
+        store
+            .archive_dao()
+            .unwrap()
+            .read(&id(ONE))
+            .unwrap()
+            .and_then(|t| t.name().map(String::from)),
+        Some("Archived one".into())
+    );
+    write_records(&store, &back[1..]).unwrap();
+    assert!(task(&store, ONE).is_some());
+    assert_eq!(store.archive_dao().unwrap().read(&id(ONE)).unwrap(), None);
 }
 
 #[test]
@@ -391,10 +458,10 @@ fn the_writes_go_project_first_then_sprints_and_releases_then_tasks_then_sprints
     let project: atm_common::Project = record(json!({"id": "p1"}));
     let writes = [
         RecordWrite::DeleteSprint(sprint("A")),
-        RecordWrite::RemoveTask(id(TWO)),
-        RecordWrite::UpdateTask(id(ONE), changes.clone()),
-        RecordWrite::UpdateTask(id(TWO), changes),
-        RecordWrite::CreateTask(Box::new(held)),
+        RecordWrite::RemoveTask(Working, id(TWO)),
+        RecordWrite::UpdateTask(Working, id(ONE), changes.clone()),
+        RecordWrite::UpdateTask(Archive, id(TWO), changes),
+        RecordWrite::CreateTask(Working, Box::new(held)),
         RecordWrite::CreateSprint(record(json!({"id": "B"}))),
         RecordWrite::UpdateProject(
             project.id().unwrap().clone(),
@@ -406,7 +473,7 @@ fn the_writes_go_project_first_then_sprints_and_releases_then_tasks_then_sprints
     let kinds: Vec<String> = ordered
         .iter()
         .map(|write| match write {
-            RecordWrite::UpdateTask(at, _) => format!("UpdateTask {}", &at.as_str()[35..]),
+            RecordWrite::UpdateTask(_, at, _) => format!("UpdateTask {}", &at.as_str()[35..]),
             other => format!("{other:?}").split('(').next().unwrap().to_owned(),
         })
         .collect();
@@ -428,9 +495,9 @@ fn the_writes_go_project_first_then_sprints_and_releases_then_tasks_then_sprints
 fn a_batch_stopped_halfway_is_finished_by_writing_it_again_with_no_duplicates() {
     let store = store();
     let writes = [
-        RecordWrite::CreateTask(record(json!({"id": NEW, "name": "New"}))),
+        RecordWrite::CreateTask(Working, record(json!({"id": NEW, "name": "New"}))),
         update(&store, ONE, &[("status", json!("done"))]),
-        RecordWrite::RemoveTask(id(TWO)),
+        RecordWrite::RemoveTask(Working, id(TWO)),
     ];
     write_records(&store, &writes[..2]).unwrap();
     write_records(&store, &writes).unwrap();
@@ -448,6 +515,7 @@ fn a_project_writes_the_records_then_the_claims_to_its_local_record() {
     let read = project.read_task(&id(ONE)).unwrap().unwrap();
     let started = with(&read, &[("status", json!("in_progress"))]);
     let writes = [RecordWrite::UpdateTask(
+        Working,
         id(ONE),
         FieldChanges::between(&read, &started),
     )];

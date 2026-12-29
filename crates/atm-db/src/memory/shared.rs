@@ -78,7 +78,17 @@ impl Store for MemoryStoreOpening {
     }
 
     fn task_dao(&self) -> Result<impl Dao<Task, Id = TaskId> + '_> {
-        Ok(MemoryTaskDao::new(self.shared.clone()))
+        Ok(MemoryTaskDao::new(
+            self.shared.clone(),
+            crate::TaskPlace::Working,
+        ))
+    }
+
+    fn archive_dao(&self) -> Result<impl Dao<Task, Id = TaskId> + '_> {
+        Ok(MemoryTaskDao::new(
+            self.shared.clone(),
+            crate::TaskPlace::Archive,
+        ))
     }
 
     fn project_dao(&self) -> Result<impl Dao<Project, Id = ProjectUid> + '_> {

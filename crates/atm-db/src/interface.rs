@@ -15,11 +15,21 @@ use crate::subscription::{OnChange, Subscription};
 
 /// A project's task data, as atm-lib reads it. One store is one snapshot: the data is read once, on first use.
 pub trait Store {
-    /// Where the project's tasks are kept, each read, written and listed on its own.
+    /// Where the project's working tasks are kept, each read, written and listed on its own; its lists reach the
+    /// archived tasks too when a query asks for their place.
     ///
     /// # Errors
     /// When the task data can't be opened.
     fn task_dao(&self) -> Result<impl Dao<Task, Id = TaskId> + '_>
+    where
+        Self: Sized;
+
+    /// Where the project's archived tasks are kept, each read, written and listed on its own. A store that keeps no
+    /// archive holds none there, and refuses a write.
+    ///
+    /// # Errors
+    /// When the task data can't be opened.
+    fn archive_dao(&self) -> Result<impl Dao<Task, Id = TaskId> + '_>
     where
         Self: Sized;
 

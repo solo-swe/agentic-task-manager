@@ -147,7 +147,19 @@ impl Store for JsonGitStore {
     }
 
     fn task_dao(&self) -> Result<impl crate::interface::Dao<Task, Id = atm_common::TaskId> + '_> {
-        Ok(task_dao::JsonGitTaskDao::new(&self.files))
+        Ok(task_dao::JsonGitTaskDao::new(
+            &self.files,
+            crate::TaskPlace::Working,
+        ))
+    }
+
+    fn archive_dao(
+        &self,
+    ) -> Result<impl crate::interface::Dao<Task, Id = atm_common::TaskId> + '_> {
+        Ok(task_dao::JsonGitTaskDao::new(
+            &self.files,
+            crate::TaskPlace::Archive,
+        ))
     }
 
     fn project_dao(

@@ -142,6 +142,44 @@ fn an_archived_tasks_update_is_written_to_the_archive_and_one_changed_since_refu
 }
 
 #[test]
+fn a_task_made_in_the_archive_is_stamped_counted_and_keeps_its_number_from_being_given_again() {
+    let mut changes = ChangeSet::default();
+    changes.create_archived(task("T-7", "done"));
+    assert!(changes.touches_archive());
+    assert!(!changes.is_empty());
+    let mut held = data(&[task("T-1", "todo")], &[task("T-0", "done")]);
+    changes.apply_to_data(&mut held).unwrap();
+    let archive = held.changed_archive().expect("the archive changed");
+    assert_eq!(
+        archive.tasks(),
+        [task("T-0", "done"), task("T-7", "done")].as_slice()
+    );
+    assert!(serde_json::json!(archive)["meta"]["archived_at"].is_string());
+    assert_eq!(serde_json::json!(held.record)["meta"]["archived"], 2);
+    assert_eq!(held.record.next_id(), Some(8), "past the archived T-7");
+    assert!(held.archive_first());
+    let mut again = data(&[], &[task("T-7", "done")]);
+    let refused = changes.apply_to_data(&mut again).unwrap_err();
+    assert!(matches!(refused, Error::Conflict(_)), "{refused}");
+    assert!(again.changed_archive().is_none(), "nothing applied");
+}
+
+#[test]
+fn a_keyed_task_made_in_the_archive_raises_the_next_number_past_it() {
+    let mut made = task("01a00000-0000-7000-8000-000000000009", "done");
+    made.set_number(9);
+    let mut changes = ChangeSet::default();
+    changes.create_archived(made);
+    let mut held = data(&[], &[]);
+    held.record = serde_json::from_value(
+        serde_json::json!({"meta": {"format": 2, "key": "REF"}, "tasks": []}),
+    )
+    .unwrap();
+    changes.apply_to_data(&mut held).unwrap();
+    assert_eq!(held.record.next_number(), Some(10));
+}
+
+#[test]
 fn a_removal_deletes_a_task_or_moves_it_into_the_other_place_archive_first() {
     use super::TaskPlace::{Archive, Working};
     let mut changes = ChangeSet::default();
@@ -159,10 +197,9 @@ fn a_removal_deletes_a_task_or_moves_it_into_the_other_place_archive_first() {
         &[task("T-8", "done"), task("T-9", "done")],
     );
     changes.apply_to_data(&mut held).unwrap();
-    assert_eq!(
-        held.record,
-        record(&[task("T-3", "todo"), task("T-8", "todo")])
-    );
+    let mut counted = record(&[task("T-3", "todo"), task("T-8", "todo")]);
+    counted.set_archived_count(1);
+    assert_eq!(held.record, counted, "the archive's count kept in step");
     assert_eq!(
         held.changed_archive(),
         Some(&record(&[task("T-2", "done")]))

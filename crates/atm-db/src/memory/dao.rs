@@ -10,18 +10,25 @@ use crate::settings_entry::{self, SettingsEntry};
 
 pub struct MemoryTaskDao {
     shared: SharedMemoryStore,
+    place: TaskPlace,
 }
 
 impl MemoryTaskDao {
     #[must_use]
-    pub fn new(shared: SharedMemoryStore) -> Self {
-        Self { shared }
+    pub fn new(shared: SharedMemoryStore, place: TaskPlace) -> Self {
+        Self { shared, place }
     }
 
     fn held(&self, id: &TaskId) -> Result<Task> {
-        self.shared
-            .read_data(|data| data.record.task(id).cloned())
-            .ok_or_else(|| Error::NotFound(format!("no working task {id}")))
+        self.read(id)?
+            .ok_or_else(|| Error::NotFound(format!("no {} task {id}", self.place.name())))
+    }
+
+    fn in_place(&self, query: &Query) -> Query {
+        match self.place {
+            TaskPlace::Working => query.clone(),
+            TaskPlace::Archive => query.clone().in_places(&[TaskPlace::Archive]),
+        }
     }
 
     fn written(&self, changes: ChangeSet, id: &TaskId) -> Result<Task> {
@@ -52,16 +59,17 @@ impl Dao<Task> for MemoryTaskDao {
             return Err(Error::Conflict(format!("a task {id} is kept already")));
         }
         let mut changes = ChangeSet::default();
-        changes.create(task);
+        match self.place {
+            TaskPlace::Working => changes.create(task),
+            TaskPlace::Archive => changes.create_archived(task),
+        }
         self.written(changes, &id)
     }
 
     fn read(&self, id: &TaskId) -> Result<Option<Task>> {
-        Ok(self.shared.read_data(|data| {
-            data.record
-                .task(id)
-                .or_else(|| crate::jsongit::files::last_with_id(&data.archive, id))
-                .cloned()
+        Ok(self.shared.read_data(|data| match self.place {
+            TaskPlace::Working => data.record.task(id).cloned(),
+            TaskPlace::Archive => crate::jsongit::files::last_with_id(&data.archive, id).cloned(),
         }))
     }
 
@@ -71,17 +79,21 @@ impl Dao<Task> for MemoryTaskDao {
             .ok_or_else(|| Error::Invalid("a task without an ID can't be updated".into()))?
             .clone();
         let mut changes = ChangeSet::default();
-        changes.update(self.held(&id)?, record.clone());
+        match self.place {
+            TaskPlace::Working => changes.update(self.held(&id)?, record.clone()),
+            TaskPlace::Archive => changes.update_archived(self.held(&id)?, record.clone()),
+        }
         self.written(changes, &id)
     }
 
     fn delete(&mut self, id: &TaskId) -> Result<()> {
         let mut changes = ChangeSet::default();
-        changes.remove(TaskPlace::Working, self.held(id)?, None);
+        changes.remove(self.place, self.held(id)?, None);
         write_once(&self.shared, changes)
     }
 
     fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<Task, ListCount>> {
+        let query = &self.in_place(query);
         query.search(after)?;
         self.shared.read_data(|data| {
             let working = data
@@ -104,6 +116,7 @@ impl Dao<Task> for MemoryTaskDao {
     }
 
     fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
+        let query = &self.in_place(query);
         query.search::<ListCount>(None)?;
         self.shared.read_data(|data| {
             let working = data

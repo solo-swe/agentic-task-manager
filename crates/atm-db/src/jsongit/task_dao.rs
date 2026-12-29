@@ -10,27 +10,30 @@ use crate::record_query::{ChangeBatch, Field, FieldCounts, Page, Query};
 
 pub struct JsonGitTaskDao<'a> {
     files: &'a TaskFiles,
+    place: TaskPlace,
 }
 
 impl<'a> JsonGitTaskDao<'a> {
     #[must_use]
-    pub fn new(files: &'a TaskFiles) -> Self {
-        Self { files }
+    pub fn new(files: &'a TaskFiles, place: TaskPlace) -> Self {
+        Self { files, place }
     }
 
     fn held(&self, id: &TaskId) -> Result<Task> {
-        self.files
-            .snapshot()?
-            .file
-            .tasks()
-            .find(|t| t.id() == Some(id))
-            .cloned()
-            .ok_or_else(|| Error::NotFound(format!("no working task {id}")))
+        self.read(id)?
+            .ok_or_else(|| Error::NotFound(format!("no {} task {id}", self.place.name())))
     }
 
     fn written(&self, changes: ChangeSet, id: &TaskId) -> Result<Task> {
         self.files.write_change_set(changes)?;
         self.held(id)
+    }
+
+    fn in_place(&self, query: &Query) -> Query {
+        match self.place {
+            TaskPlace::Working => query.clone(),
+            TaskPlace::Archive => query.clone().in_places(&[TaskPlace::Archive]),
+        }
     }
 }
 
@@ -46,16 +49,24 @@ impl Dao<Task> for JsonGitTaskDao<'_> {
             return Err(Error::Conflict(format!("a task {id} is kept already")));
         }
         let mut changes = ChangeSet::default();
-        changes.create(task);
+        match self.place {
+            TaskPlace::Working => changes.create(task),
+            TaskPlace::Archive => changes.create_archived(task),
+        }
         self.written(changes, &id)
     }
 
     fn read(&self, id: &TaskId) -> Result<Option<Task>> {
-        let snapshot = self.files.snapshot()?;
-        if let Some(task) = snapshot.file.tasks().find(|t| t.id() == Some(id)) {
-            return Ok(Some(task.clone()));
+        match self.place {
+            TaskPlace::Working => Ok(self
+                .files
+                .snapshot()?
+                .file
+                .tasks()
+                .find(|t| t.id() == Some(id))
+                .cloned()),
+            TaskPlace::Archive => Ok(last_with_id(&self.files.archive()?, id).cloned()),
         }
-        Ok(last_with_id(&self.files.archive()?, id).cloned())
     }
 
     fn update(&mut self, record: &Task) -> Result<Task> {
@@ -64,17 +75,21 @@ impl Dao<Task> for JsonGitTaskDao<'_> {
             .ok_or_else(|| Error::Invalid("a task without an ID can't be updated".into()))?
             .clone();
         let mut changes = ChangeSet::default();
-        changes.update(self.held(&id)?, record.clone());
+        match self.place {
+            TaskPlace::Working => changes.update(self.held(&id)?, record.clone()),
+            TaskPlace::Archive => changes.update_archived(self.held(&id)?, record.clone()),
+        }
         self.written(changes, &id)
     }
 
     fn delete(&mut self, id: &TaskId) -> Result<()> {
         let mut changes = ChangeSet::default();
-        changes.remove(TaskPlace::Working, self.held(id)?, None);
+        changes.remove(self.place, self.held(id)?, None);
         self.files.write_change_set(changes)
     }
 
     fn list(&self, query: &Query, after: Option<&ListCount>) -> Result<Page<Task, ListCount>> {
+        let query = self.in_place(query);
         query.search(after)?;
         let snapshot = self.files.snapshot()?;
         let archive = if query.asks_place(TaskPlace::Archive) {
@@ -97,6 +112,7 @@ impl Dao<Task> for JsonGitTaskDao<'_> {
     }
 
     fn count(&self, query: &Query, by: Option<Field>) -> Result<FieldCounts> {
+        let query = self.in_place(query);
         query.search::<ListCount>(None)?;
         let snapshot = self.files.snapshot()?;
         let archive = if query.asks_place(TaskPlace::Archive) {

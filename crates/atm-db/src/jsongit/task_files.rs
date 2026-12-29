@@ -36,6 +36,7 @@ pub struct TaskFiles {
     archive: RefCell<Option<Result<Arc<Vec<Task>>>>>,
     read_at: RefCell<Option<ChangeCursor>>,
     held_writes: RefCell<Option<Vec<ChangeSet>>>,
+    held_archive: RefCell<Option<ProjectRecord>>,
     as_read: RefCell<Option<Arc<TaskSnapshot>>>,
 }
 
@@ -67,6 +68,7 @@ impl TaskFiles {
             archive: RefCell::new(None),
             read_at: RefCell::new(None),
             held_writes: RefCell::new(None),
+            held_archive: RefCell::new(None),
             as_read: RefCell::new(None),
         }
     }
@@ -219,6 +221,9 @@ impl TaskFiles {
             return done;
         }
         *self.snapshot.borrow_mut() = self.as_read.borrow_mut().take().map(Ok);
+        if self.held_archive.borrow_mut().take().is_some() {
+            *self.archive.borrow_mut() = None;
+        }
         let written = self.write_all(held);
         let value = done?;
         written.map(|()| value)
@@ -229,13 +234,23 @@ impl TaskFiles {
         if read.text.is_some() && self.as_read.borrow().is_none() {
             *self.as_read.borrow_mut() = Some(Arc::clone(&read));
         }
+        let archive_held = self.held_archive.borrow().clone();
+        let paths = self.paths.clone();
         let mut work = ChangeData::new(
             read.file.record.clone(),
             WorkLocation::default(),
             atm_common::ByteCount::of_file(&self.paths.tasks),
-            Box::new(|| Err(Error::failed("a batch's writes leave the archive as it is"))),
+            Box::new(move || {
+                archive_held
+                    .clone()
+                    .map_or_else(|| merged_archive(&paths), Ok)
+            }),
         );
         changes.apply_to_data(&mut work)?;
+        if let Some(archive) = work.changed_archive() {
+            *self.archive.borrow_mut() = Some(Ok(Arc::new(archive.tasks().to_vec())));
+            *self.held_archive.borrow_mut() = Some(archive.clone());
+        }
         let record = std::mem::take(&mut work.record);
         let vocabulary = Vocabulary::of_record(&record)?;
         let inbox = inbox_part(&record, &read.inbox);

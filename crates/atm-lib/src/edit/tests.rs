@@ -1254,7 +1254,9 @@ fn an_edit_decides_one_update_of_the_fields_it_changed_with_who_and_when() {
     .unwrap();
     assert_eq!(decided.outcome.changed, ["name"]);
     assert_eq!(decided.claims, []);
-    let [crate::changes::RecordWrite::UpdateTask(id, changes)] = decided.writes.as_slice() else {
+    let [crate::changes::RecordWrite::UpdateTask(atm_db::TaskPlace::Working, id, changes)] =
+        decided.writes.as_slice()
+    else {
         panic!("one update: {:?}", decided.writes);
     };
     assert_eq!(id.as_str(), "T-1");

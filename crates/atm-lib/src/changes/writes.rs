@@ -5,7 +5,7 @@ use atm_common::{
     Claim, Collection, Error, Project, ProjectRecord, ProjectUid, RecordFields, Release, ReleaseId,
     Result, Sprint, SprintId, Task, TaskId,
 };
-use atm_db::{Dao, TaskStore};
+use atm_db::{Dao, TaskPlace, TaskStore};
 
 use super::TRIES;
 
@@ -94,9 +94,9 @@ impl<T: RecordFields> FieldChanges<T> {
 /// once, so a batch stopped halfway is finished by writing it again from the start.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RecordWrite {
-    CreateTask(Box<Task>),
-    UpdateTask(TaskId, FieldChanges<Task>),
-    RemoveTask(TaskId),
+    CreateTask(TaskPlace, Box<Task>),
+    UpdateTask(TaskPlace, TaskId, FieldChanges<Task>),
+    RemoveTask(TaskPlace, TaskId),
     UpdateProject(ProjectUid, FieldChanges<Project>),
     CreateSprint(Sprint),
     UpdateSprint(SprintId, FieldChanges<Sprint>),
@@ -114,23 +114,32 @@ impl RecordWrite {
             | Self::UpdateSprint(..)
             | Self::CreateRelease(_)
             | Self::UpdateRelease(..) => 1,
-            Self::CreateTask(_) => 2,
+            Self::CreateTask(..) => 2,
             Self::UpdateTask(..) => 3,
-            Self::RemoveTask(_) => 4,
+            Self::RemoveTask(..) => 4,
             Self::DeleteSprint(_) | Self::DeleteRelease(_) => 5,
         }
     }
 
     fn apply(&self, store: &TaskStore) -> Result<()> {
         match self {
-            Self::CreateTask(task) => {
+            Self::CreateTask(place, task) => {
                 let id = task
                     .id()
                     .ok_or_else(|| Error::Invalid("a task is made with its ID".into()))?;
-                create(store.task_dao()?, id, &**task)
+                match place {
+                    TaskPlace::Working => create(store.task_dao()?, id, &**task),
+                    TaskPlace::Archive => create(store.archive_dao()?, id, &**task),
+                }
             }
-            Self::UpdateTask(id, changes) => update(store.task_dao()?, id, changes),
-            Self::RemoveTask(id) => delete(store.task_dao()?, id),
+            Self::UpdateTask(place, id, changes) => match place {
+                TaskPlace::Working => update(store.task_dao()?, id, changes),
+                TaskPlace::Archive => update(store.archive_dao()?, id, changes),
+            },
+            Self::RemoveTask(place, id) => match place {
+                TaskPlace::Working => delete(store.task_dao()?, id),
+                TaskPlace::Archive => delete(store.archive_dao()?, id),
+            },
             Self::UpdateProject(id, changes) => update_project(store.project_dao()?, id, changes),
             Self::CreateSprint(sprint) => create(store.sprint_dao()?, sprint.id(), sprint),
             Self::UpdateSprint(id, changes) => update(store.sprint_dao()?, id, changes),
@@ -248,24 +257,47 @@ pub fn record_writes(
     {
         writes.push(RecordWrite::DeleteRelease(gone.id().clone()));
     }
-    for task in after.tasks() {
+    writes.extend(task_writes(
+        TaskPlace::Working,
+        read.tasks(),
+        after.tasks(),
+    )?);
+    Ok(writes)
+}
+
+/// The writes that make the archived tasks `read` into `after`, matched by ID: those made there (moved into the
+/// archive), changed, and gone from it (moved back, or deleted).
+///
+/// # Errors
+/// A task without an ID.
+pub fn archive_writes(read: &[Task], after: &[Task]) -> Result<Vec<RecordWrite>> {
+    task_writes(TaskPlace::Archive, read, after)
+}
+
+fn task_writes(place: TaskPlace, read: &[Task], after: &[Task]) -> Result<Vec<RecordWrite>> {
+    let mut writes = Vec::new();
+    for task in after {
         let id = task
             .id()
             .ok_or_else(|| Error::Invalid("a task is written with its ID".into()))?;
-        match by_id(read.tasks().iter(), Task::id, id) {
-            None => writes.push(RecordWrite::CreateTask(Box::new(task.clone()))),
+        match by_id(read.iter(), Task::id, id) {
+            None => writes.push(RecordWrite::CreateTask(place, Box::new(task.clone()))),
             Some(held) if held != task => writes.push(RecordWrite::UpdateTask(
+                place,
                 id.clone(),
                 FieldChanges::between(held, task),
             )),
             Some(_) => {}
         }
     }
-    for gone in read.tasks() {
+    for gone in read {
         if let Some(id) = gone.id()
-            && by_id(after.tasks().iter(), Task::id, id).is_none()
+            && by_id(after.iter(), Task::id, id).is_none()
+            && !writes
+                .iter()
+                .any(|w| matches!(w, RecordWrite::RemoveTask(_, held) if held == id))
         {
-            writes.push(RecordWrite::RemoveTask(id.clone()));
+            writes.push(RecordWrite::RemoveTask(place, id.clone()));
         }
     }
     Ok(writes)

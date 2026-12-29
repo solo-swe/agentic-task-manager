@@ -1,3 +1,4 @@
+mod archive_dao;
 mod changes;
 pub mod clash;
 mod doctor;
@@ -511,6 +512,12 @@ impl<R: Repository> Store for SidedbStore<R> {
 
     fn task_dao(&self) -> Result<impl crate::interface::Dao<Task, Id = atm_common::TaskId> + '_> {
         Ok(task_dao::SidedbTaskDao::new(self.data()?))
+    }
+
+    fn archive_dao(
+        &self,
+    ) -> Result<impl crate::interface::Dao<Task, Id = atm_common::TaskId> + '_> {
+        Ok(archive_dao::SidedbArchiveDao::new(self.cursor()?))
     }
 
     fn project_dao(

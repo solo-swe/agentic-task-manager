@@ -625,6 +625,89 @@ fn a_change_set_moves_a_task_into_the_archive_with_its_settings_and_back() {
     assert!(archived_task_of(&store, &tid("T-1")).unwrap().is_none());
 }
 
+fn stored_json(file: &std::path::Path) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
+}
+
+#[test]
+fn the_archive_dao_moves_a_task_into_the_archive_and_back_in_a_batch() {
+    use crate::interface::Dao;
+    let (_dir, store) = project_with(
+        "{\"meta\": {\"format\": 2, \"key\": \"REF\"}, \"tasks\": [{\"id\": \"01a00000-0000-7000-8000-000000000001\", \"number\": 1}, {\"id\": \"01a00000-0000-7000-8000-000000000003\", \"number\": 3}]}",
+    );
+    let three = tid("01a00000-0000-7000-8000-000000000003");
+    let task_three = store.task_dao().unwrap().read(&three).unwrap().unwrap();
+    store
+        .batch(|| {
+            store.archive_dao()?.create(&task_three)?;
+            assert!(store.archive_dao()?.read(&three)?.is_some(), "held");
+            store.task_dao()?.delete(&three)
+        })
+        .unwrap();
+    assert_eq!(store.task_dao().unwrap().read(&three).unwrap(), None);
+    assert_eq!(
+        store.archive_dao().unwrap().read(&three).unwrap(),
+        Some(task_three.clone())
+    );
+    let meta = stored_json(&store.paths().tasks)["meta"].clone();
+    assert_eq!(
+        meta["next_number"], 4,
+        "the archived number isn't given again"
+    );
+    assert_eq!(meta["archived"], 1);
+    let archive = stored_json(&store.paths().archive());
+    assert!(archive["meta"]["archived_at"].is_string());
+    store
+        .batch(|| {
+            store.task_dao()?.create(&task_three)?;
+            store.archive_dao()?.delete(&three)
+        })
+        .unwrap();
+    assert!(store.task_dao().unwrap().read(&three).unwrap().is_some());
+    assert_eq!(store.archive_dao().unwrap().read(&three).unwrap(), None);
+    assert_eq!(stored_json(&store.paths().tasks)["meta"]["archived"], 0);
+}
+
+#[test]
+fn the_archive_dao_reads_writes_and_lists_the_archive_alone() {
+    use crate::interface::Dao;
+    let (dir, store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
+    std::fs::write(
+        dir.path().join(TASK_DIR).join("tasks-archive.json"),
+        "{\"tasks\": [{\"id\": \"T-0\", \"name\": \"Zero\"}]}",
+    )
+    .unwrap();
+    let mut archive = store.archive_dao().unwrap();
+    assert_eq!(archive.read(&tid("T-1")).unwrap(), None, "a working task");
+    let listed: Vec<String> = archive
+        .list(&crate::Query::new(), None)
+        .unwrap()
+        .entries
+        .iter()
+        .filter_map(|t| t.id().map(ToString::to_string))
+        .collect();
+    assert_eq!(listed, ["T-0"]);
+    let renamed = archive
+        .update(&task(json!({"id": "T-0", "name": "Renamed"})))
+        .unwrap();
+    assert_eq!(renamed.name(), Some("Renamed"));
+    assert!(matches!(
+        archive.update(&task(json!({"id": "T-1"}))),
+        Err(atm_common::Error::NotFound(_))
+    ));
+    assert!(matches!(
+        archive.create(&task(json!({"id": "T-0"}))),
+        Err(atm_common::Error::Conflict(_))
+    ));
+    archive.delete(&tid("T-0")).unwrap();
+    assert_eq!(archive.read(&tid("T-0")).unwrap(), None);
+    assert_eq!(
+        store.task_dao().unwrap().read(&tid("T-0")).unwrap(),
+        None,
+        "the working DAO reads the working tasks alone"
+    );
+}
+
 const TASKS_WITH_KEY: &str = r#"{"meta": {"format": 2, "key": "ATM"}, "tasks": []}"#;
 
 const ITEM: &str = "01a29606-e8d7-74f6-b361-01bd5144f87c";

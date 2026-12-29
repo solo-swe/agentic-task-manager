@@ -534,7 +534,12 @@ fn decide_add(
     let vocab = Vocabulary::of_record(&input.record)?;
     let writes = tasks
         .iter()
-        .map(|task| crate::changes::RecordWrite::CreateTask(Box::new(task.clone())))
+        .map(|task| {
+            crate::changes::RecordWrite::CreateTask(
+                atm_db::TaskPlace::Working,
+                Box::new(task.clone()),
+            )
+        })
         .collect();
     Ok(crate::changes::Decision::writing(
         NewTasks { tasks, vocab },
@@ -867,6 +872,7 @@ fn decide_edit(
         task.touch(actor, stamp);
         if let Some(id) = task.id() {
             writes.push(crate::changes::RecordWrite::UpdateTask(
+                atm_db::TaskPlace::Working,
                 id.clone(),
                 crate::changes::FieldChanges::between(&read, &task),
             ));

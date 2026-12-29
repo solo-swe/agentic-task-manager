@@ -69,7 +69,11 @@ fn with(held: &Task, fields: &[(&str, Value)]) -> Task {
 
 fn update(store: &TaskStore, at: &str, fields: &[(&str, Value)]) -> RecordWrite {
     let read = task(store, at);
-    RecordWrite::UpdateTask(id(at), FieldChanges::between(&read, &with(&read, fields)))
+    RecordWrite::UpdateTask(
+        atm_db::TaskPlace::Working,
+        id(at),
+        FieldChanges::between(&read, &with(&read, fields)),
+    )
 }
 
 fn written_elsewhere(store: &TaskStore, at: &str, fields: &[(&str, Value)]) {
@@ -96,10 +100,11 @@ fn on_each_store_a_batch_stopped_halfway_is_finished_by_writing_it_again_with_no
         let (_dir, store) = store_on_disk(key);
         let writes = [
             RecordWrite::CreateTask(
+                atm_db::TaskPlace::Working,
                 serde_json::from_value(json!({"id": NEW, "name": "New"})).unwrap(),
             ),
             update(&store, ONE, &[("status", json!("done"))]),
-            RecordWrite::RemoveTask(id(TWO)),
+            RecordWrite::RemoveTask(atm_db::TaskPlace::Working, id(TWO)),
             RecordWrite::CreateSprint(serde_json::from_value(json!({"id": "B"})).unwrap()),
         ];
         write_records(&store, &writes[..2]).unwrap();
@@ -130,5 +135,36 @@ fn on_each_store_an_update_keeps_what_another_write_changed_and_refuses_a_field_
         let refused = write_records(&store, &[finish]).unwrap_err();
         assert!(matches!(refused, Error::Conflict(_)), "{key}: {refused}");
         assert_eq!(status(&store, TWO).as_deref(), Some("blocked"), "{key}");
+    }
+}
+
+#[test]
+fn on_each_store_a_task_is_archived_through_the_writer_where_it_keeps_an_archive_and_refused_elsewhere()
+ {
+    use atm_db::TaskPlace::{Archive, Working};
+    for key in ["json-git", "sidedb"] {
+        let (_dir, store) = store_on_disk(key);
+        let writes = [
+            RecordWrite::CreateTask(Archive, Box::new(task(&store, TWO))),
+            RecordWrite::RemoveTask(Working, id(TWO)),
+        ];
+        match store.store().capabilities().archive {
+            atm_db::ArchiveSupport::Kept => {
+                write_records(&store, &writes).unwrap();
+                write_records(&store, &writes).unwrap();
+                assert_eq!(names(&store), ["One"], "{key}");
+                let archived = store.archive_dao().unwrap().read(&id(TWO)).unwrap();
+                assert_eq!(
+                    archived.and_then(|t| t.name().map(String::from)),
+                    Some("Two".into()),
+                    "{key}"
+                );
+            }
+            atm_db::ArchiveSupport::NotNeeded(_) => {
+                let refused = write_records(&store, &writes).unwrap_err();
+                assert!(matches!(refused, Error::Failed { .. }), "{key}: {refused}");
+                assert_eq!(names(&store), ["One", "Two"], "{key}: nothing removed");
+            }
+        }
     }
 }

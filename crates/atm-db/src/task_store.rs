@@ -46,6 +46,16 @@ impl TaskStore {
 
     /// # Errors
     /// When the task data can't be opened.
+    pub fn archive_dao(&self) -> Result<impl Dao<Task, Id = TaskId> + '_> {
+        Ok(match self {
+            Self::JsonGit(store) => StoreVariant::JsonGit(store.archive_dao()?),
+            Self::Sidedb(store) => StoreVariant::Sidedb(store.archive_dao()?),
+            Self::Memory(store) => StoreVariant::Memory(store.archive_dao()?),
+        })
+    }
+
+    /// # Errors
+    /// When the task data can't be opened.
     pub fn project_dao(&self) -> Result<impl Dao<Project, Id = ProjectUid> + '_> {
         Ok(match self {
             Self::JsonGit(store) => StoreVariant::JsonGit(store.project_dao()?),

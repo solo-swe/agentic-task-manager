@@ -466,7 +466,11 @@ impl Project {
             let out = rule(&mut after)?;
             let changes = crate::changes::FieldChanges::between(&before, &after);
             if !changes.is_empty() {
-                let write = crate::changes::RecordWrite::UpdateTask(id.clone(), changes);
+                let write = crate::changes::RecordWrite::UpdateTask(
+                    atm_db::TaskPlace::Working,
+                    id.clone(),
+                    changes,
+                );
                 self.write_records(&[write], &[])?;
             }
             Ok(Some(out))

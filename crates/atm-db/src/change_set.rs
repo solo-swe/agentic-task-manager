@@ -15,6 +15,7 @@ pub struct ChangeSet {
     archived: Vec<TaskUpdate>,
     removals: Vec<TaskRemoval>,
     creations: Vec<Task>,
+    archived_creations: Vec<Task>,
     settings: SettingsChanges,
     archive_settings: Option<SettingsUpdate>,
 }
@@ -238,6 +239,11 @@ impl ChangeSet {
         self.creations.push(task);
     }
 
+    /// `task` is made in the archive. A store that keeps no archive refuses a change set holding one.
+    pub fn create_archived(&mut self, task: Task) {
+        self.archived_creations.push(task);
+    }
+
     /// The settings of `before` become those of `after` (their tasks left aside), record by record: the project's own,
     /// and each sprint and release; nothing when they are the same. A later change of one keeps its first before.
     pub fn change_settings(&mut self, before: &ProjectRecord, after: &ProjectRecord) {
@@ -288,6 +294,7 @@ impl ChangeSet {
     #[must_use]
     pub fn touches_archive(&self) -> bool {
         !self.archived.is_empty()
+            || !self.archived_creations.is_empty()
             || self.archive_settings.is_some()
             || self
                 .removals
@@ -320,6 +327,7 @@ impl ChangeSet {
             && self.archived.is_empty()
             && self.removals.is_empty()
             && self.creations.is_empty()
+            && self.archived_creations.is_empty()
             && self.settings.is_empty()
             && self.archive_settings.is_none()
     }
@@ -339,7 +347,7 @@ impl ChangeSet {
             return Err(crate::working::moved(update.before.collection()));
         }
         check(&self.updates, &data.record)?;
-        if self.touches_archive() {
+        let archived_before = if self.touches_archive() {
             let archive = data.archive()?;
             check(&self.archived, archive)?;
             if let Some(settings) = &self.archive_settings
@@ -347,7 +355,20 @@ impl ChangeSet {
             {
                 return Err(settings_changed());
             }
-        }
+            if let Some(id) = self
+                .archived_creations
+                .iter()
+                .filter_map(Task::id)
+                .find(|id| archive.task(id).is_some())
+            {
+                return Err(Error::Conflict(format!(
+                    "{id} was archived while this command ran: run it again"
+                )));
+            }
+            Some(archive.tasks().len())
+        } else {
+            None
+        };
         for removal in &self.removals {
             let held = match removal.before.id() {
                 Some(id) => place(data, removal.from)?.task(id).cloned(),
@@ -386,6 +407,14 @@ impl ChangeSet {
             let tasks = std::mem::take(archive.tasks_mut());
             *archive = settings.after.with_tasks(tasks);
         }
+        if !self.archived_creations.is_empty() {
+            let archive = data.archive()?;
+            archive
+                .tasks_mut()
+                .extend(self.archived_creations.iter().cloned());
+            archive.set_archived_at(atm_common::Instant::now());
+            data.moving_into_archive();
+        }
         for collection in Collection::ALL {
             let of = self.made_in(collection);
             if of.is_empty() {
@@ -395,6 +424,34 @@ impl ChangeSet {
             of.apply_to(&mut part.record)?;
             keep_counter(&mut part.record, &of.creations)?;
             data.absorb(part, collection)?;
+        }
+        self.keep_archive_counters(data, archived_before)
+    }
+
+    fn keep_archive_counters(
+        &self,
+        data: &mut ChangeData,
+        archived_before: Option<usize>,
+    ) -> Result<()> {
+        for collection in Collection::ALL {
+            let archived: Vec<Task> = self
+                .archived_creations
+                .iter()
+                .filter(|t| t.collection() == collection)
+                .cloned()
+                .collect();
+            if archived.is_empty() {
+                continue;
+            }
+            let mut part = data.part(collection);
+            keep_counter_past(&mut part.record, &archived)?;
+            data.absorb(part, collection)?;
+        }
+        if let Some(before) = archived_before {
+            let after = data.archive()?.tasks().len();
+            if after != before {
+                data.record.set_archived_count(after as u64);
+            }
         }
         Ok(())
     }
@@ -410,6 +467,7 @@ impl ChangeSet {
                 .filter(|t| t.collection() == collection)
                 .cloned()
                 .collect(),
+            archived_creations: Vec::new(),
             settings: if collection == Collection::Tasks {
                 self.settings.clone()
             } else {
@@ -465,6 +523,29 @@ fn keep_counter(record: &mut ProjectRecord, made: &[Task]) -> Result<()> {
         .max();
     if let Some(after) = highest.and_then(|n| n.checked_add(1))
         && record.next_id().is_some_and(|kept| kept < after)
+    {
+        record.set_next_id(after);
+    }
+    Ok(())
+}
+
+fn keep_counter_past(record: &mut ProjectRecord, archived: &[Task]) -> Result<()> {
+    if record.keys_format() {
+        let next = atm_common::keys::next_task_number(record, archived)?;
+        if record.next_number() != Some(next) {
+            record.set_next_number(next);
+        }
+        return Ok(());
+    }
+    let highest = record
+        .tasks()
+        .iter()
+        .chain(archived)
+        .filter_map(Task::id)
+        .filter_map(legacy_number)
+        .max();
+    if let Some(after) = highest.and_then(|n| n.checked_add(1))
+        && record.next_id().is_none_or(|kept| kept < after)
     {
         record.set_next_id(after);
     }

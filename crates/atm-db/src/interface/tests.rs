@@ -123,7 +123,7 @@ on_every_store!(
         the_project_is_updated_whole_with_its_vocabulary,
         a_project_that_isnt_the_one_kept_is_refused,
         a_list_gives_the_working_tasks_unless_it_asks_for_the_archive,
-        an_archived_task_is_read_by_its_id_but_not_changed,
+        an_archived_task_is_read_and_changed_through_the_archive_dao_alone,
         sprints_are_kept_in_order_read_changed_and_deleted_by_their_ids,
         releases_are_listed_with_a_condition_an_order_and_in_pages,
         a_count_is_what_the_list_holds_whatever_its_limit,
@@ -344,15 +344,29 @@ pub(crate) fn changes_since_a_cursor_tell_of_each_write_after_it(store: &mut imp
     );
 }
 
-fn an_archived_task_is_read_by_its_id_but_not_changed(store: &mut impl Store) {
-    let mut dao = store.task_dao().unwrap();
-    let archived = dao
+fn an_archived_task_is_read_and_changed_through_the_archive_dao_alone(store: &mut impl Store) {
+    let mut working = store.task_dao().unwrap();
+    assert_eq!(working.read(&tid("T-0")).unwrap(), None);
+    assert!(matches!(
+        working.update(&task("T-0")),
+        Err(Error::NotFound(_))
+    ));
+    assert!(matches!(
+        working.delete(&tid("T-0")),
+        Err(Error::NotFound(_))
+    ));
+    let mut archive = store.archive_dao().unwrap();
+    let archived = archive
         .read(&tid("T-0"))
         .unwrap()
         .expect("found in the archive");
-    assert!(matches!(dao.update(&archived), Err(Error::NotFound(_))));
-    assert!(matches!(dao.delete(&tid("T-0")), Err(Error::NotFound(_))));
-    assert!(matches!(dao.create(&task("T-0")), Err(Error::Conflict(_))));
+    assert_eq!(archive.update(&archived).unwrap(), archived);
+    assert!(matches!(
+        archive.create(&task("T-0")),
+        Err(Error::Conflict(_))
+    ));
+    archive.delete(&tid("T-0")).unwrap();
+    assert_eq!(archive.read(&tid("T-0")).unwrap(), None);
 }
 
 fn the_project_is_read_and_listed_by_its_id(store: &mut impl Store) {
