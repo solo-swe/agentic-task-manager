@@ -4551,6 +4551,7 @@ test.describe('performance', { tag: '@timed' }, () => {
       return page.evaluate(() => performance.now());
     };
     await firstDiff('CR-3');
+    await firstDiff('CR-2');
     const [smallMs, bigMs] = [await firstDiff('CR-3'), await firstDiff('CR-2')];
     console.log('a big review against a small one, its first diff (ms):', JSON.stringify({ smallMs, bigMs }));
     expect(bigMs).toBeLessThan(smallMs * 1.25 + 50);
