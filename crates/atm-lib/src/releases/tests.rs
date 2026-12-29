@@ -503,6 +503,29 @@ fn a_release_is_marked_released_by_hand_and_open_tasks_refuse_it() {
 }
 
 #[test]
+fn a_releases_notes_list_tasks_without_a_number_by_their_id() {
+    let p = project_with_archive(
+        json!([
+            {"id": "T-9", "name": "nine", "type": "feature", "status": "todo", "release": "1.0"},
+            {"id": "T-3", "name": "three", "type": "feature", "status": "in_progress", "release": "1.0"},
+            {"id": "T-5", "name": "five", "type": "feature", "status": "todo", "release": "1.0"}
+        ]),
+        json!([]),
+        json!({"releases": [{"id": "1.0"}]}),
+    );
+    let views = release_views(&p).unwrap();
+    let open: Vec<Option<&str>> = views[0]
+        .notes
+        .as_ref()
+        .unwrap()
+        .open
+        .iter()
+        .map(|t| t.id.as_ref().map(atm_common::TaskId::as_str))
+        .collect();
+    assert_eq!(open, [Some("T-3"), Some("T-5"), Some("T-9")]);
+}
+
+#[test]
 fn each_release_with_its_sprints_counts_by_stage_and_notes() {
     let p = project_with_archive(
         json!([

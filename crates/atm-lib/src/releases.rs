@@ -738,7 +738,9 @@ pub fn release_views(project: &Project) -> Result<Vec<ReleaseView>> {
 pub(crate) fn release_views_of(project: &Project, digest: &TaskDigest) -> Result<Vec<ReleaseView>> {
     let vocab = &project.data().vocabulary()?;
     let mut entries: Vec<&DigestEntry> = digest.tasks().collect();
-    entries.sort_by_key(|t| (t.archived, t.task.number()));
+    entries.sort_by(|a, b| {
+        (a.archived, a.task.number(), a.id()).cmp(&(b.archived, b.task.number(), b.id()))
+    });
     let mut by_release: HashMap<&ReleaseId, Vec<&Task>> = HashMap::new();
     for entry in &entries {
         if let Some(release) = &entry.release {

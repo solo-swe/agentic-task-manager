@@ -113,6 +113,7 @@ what atm serves.
   scroll position (ATM-1373); a review whose round commit isn't in this clone says to fetch it (ATM-1365).
 - A remote that refuses the data ref is told apart from being offline (ATM-1372); a sync interval sidedb refuses is
   named, not dropped (ATM-1275).
+- A release's notes list tasks without a number in the same order every time, by their IDs (ATM-1404).
 
 ### Security
 
