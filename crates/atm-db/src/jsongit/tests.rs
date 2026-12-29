@@ -607,7 +607,10 @@ fn a_change_set_moves_a_task_into_the_archive_and_back() {
         })
         .unwrap();
     assert!(working_task(&store, &tid("T-1")).unwrap().is_none());
-    assert_eq!(store.archive_record().unwrap().tasks(), std::slice::from_ref(&one));
+    assert_eq!(
+        store.archive_record().unwrap().tasks(),
+        std::slice::from_ref(&one)
+    );
     store
         .write_changes(&mut || {
             let mut changes = crate::ChangeSet::default();
