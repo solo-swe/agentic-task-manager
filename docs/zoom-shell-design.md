@@ -130,8 +130,9 @@ The crumb bar and the level pages, behind the switch, usable daily in place of t
   until step 3's pins. Whether a list of open tabs is missed is one of the things the experiment is for.
 - **Two clicks to change view.** A chevron beside the view's crumb now lists the project's shown views (ATM-1419);
   the crumb's own click still goes to the view.
-- **The switcher's place and its modifier.** Bottom center covers about 45 px of a page's last rows; it could be
-  dragged or docked. The modifier with a number must not be one the app already uses.
+- **The switcher's place and its modifier.** Bottom center covers about 45 px of a page's last rows: its grip drags
+  it along the bottom, and its chevron docks it into the sub-title bar's right end, the place kept per window
+  (ATM-1420). The modifier with a number must not be one the app already uses.
 - **The zoom itself.** The levels are plain pages first. An animated zoom between them comes after the levels have
   proved themselves.
 - **The review page's file tree** as a folding part of the crumbs (`… › CR-41 › sidedb.rs`), which would give the

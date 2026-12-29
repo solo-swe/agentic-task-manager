@@ -3,11 +3,31 @@
   import { navigate } from '../../navigation';
   import type { SwitcherEntry } from '../../project-switcher';
   import { tabActions, wantsNewTab } from '../../tab-actions';
-  import { pageSwitcher } from './switcher.svelte';
+  import Icon from '../../ui/Icon.svelte';
+  import { pageSwitcher, switcherPlacement } from './switcher.svelte';
+
+  let { docked = false }: { docked?: boolean } = $props();
 
   const tabs = tabActions();
 
-  const entries = $derived(pageSwitcher());
+  const place = $derived(switcherPlacement.place);
+  const entries = $derived((place.dock === 'bar') === docked ? pageSwitcher() : null);
+
+  function drag(e: PointerEvent) {
+    const grip = e.currentTarget as HTMLElement;
+    const half = (grip.parentElement?.offsetWidth ?? 0) / 2;
+    grip.setPointerCapture?.(e.pointerId);
+    const move = (m: PointerEvent) => {
+      const width = window.innerWidth;
+      switcherPlacement.set({ dock: 'bottom', x: Math.min(Math.max(m.clientX, half), width - half) / width });
+    };
+    const stop = () => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', stop);
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', stop);
+  }
 
   function go(e: MouseEvent, address: string) {
     e.preventDefault();
@@ -25,7 +45,23 @@
 <!-- The zoom shell's project switcher (ATM-1413, docs/zoom-shell-design.md §5): over the page's bottom, every project
      of the workspace a click away, the view kept -->
 {#if entries}
-  <nav class="project-switcher" id="project-switcher" aria-label="Projects">
+  <nav
+    class="project-switcher"
+    class:docked
+    id="project-switcher"
+    aria-label="Projects"
+    style:left={place.dock === 'bottom' ? `${place.x * 100}%` : null}
+  >
+    {#if !docked}
+      <span
+        class="switcher-grip"
+        id="project-switcher-grip"
+        role="separator"
+        aria-orientation="vertical"
+        title="Drag along the bottom"
+        onpointerdown={drag}><Icon name="grip-vertical" size={14} /></span
+      >
+    {/if}
     {#each entries.bar as item (item.number)}
       <a
         class="switcher-entry"
@@ -73,6 +109,14 @@
         </DropdownMenu.ContentStatic>
       </DropdownMenu.Root>
     {/if}
+    <button
+      class="switcher-dock"
+      id="project-switcher-dock"
+      title={docked ? 'Back over the page’s bottom' : 'Dock in the bar above'}
+      aria-label={docked ? 'Undock the project switcher' : 'Dock the project switcher'}
+      onclick={() => switcherPlacement.set(docked ? { dock: 'bottom', x: 0.5 } : { dock: 'bar' })}
+      ><Icon name={docked ? 'chevron-down' : 'chevron-up'} size={14} /></button
+    >
   </nav>
 {/if}
 
@@ -92,6 +136,49 @@
     position: fixed;
     translate: -50% 0;
     z-index: 60;
+  }
+  .project-switcher.docked {
+    background: none;
+    border: none;
+    bottom: auto;
+    box-shadow: none;
+    flex: none;
+    left: auto;
+    margin-left: var(--space-3);
+    max-width: 60%;
+    padding: 0;
+    position: relative;
+    translate: none;
+    z-index: auto;
+  }
+  .docked .switcher-entry {
+    padding: var(--space-1) var(--space-3);
+  }
+  .docked .switcher-menu {
+    bottom: auto;
+    top: calc(100% + var(--space-2));
+  }
+  .switcher-grip {
+    color: var(--text-muted);
+    cursor: grab;
+    display: inline-flex;
+    flex: none;
+    touch-action: none;
+  }
+  .switcher-dock {
+    align-items: center;
+    background: none;
+    border: none;
+    border-radius: var(--radius-pill);
+    color: var(--text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    flex: none;
+    padding: var(--space-1);
+  }
+  .switcher-dock:hover {
+    background: var(--surface);
+    color: var(--text);
   }
   .switcher-entry {
     align-items: center;

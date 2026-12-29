@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultCustomization, withFeature } from '../../src/lib/customization';
 import { customization } from '../../src/lib/customization.svelte';
 import ProjectSwitcher from '../../src/lib/shell/zoom/ProjectSwitcher.svelte';
+import { SwitcherPlacement, switcherPlaceOf, switcherPlacement } from '../../src/lib/shell/zoom/switcher.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import { summary } from './summary.helpers';
 
@@ -84,6 +85,59 @@ describe('ProjectSwitcher (ATM-1413)', () => {
       ['6', '/projects/p6/kanban'],
       ['7', '/projects/p7/kanban'],
     ]);
+  });
+
+  describe('its place (ATM-1420)', () => {
+    beforeEach(() => switcherPlacement.set({ dock: 'bottom', x: 0.5 }));
+    afterEach(() => switcherPlacement.set({ dock: 'bottom', x: 0.5 }));
+
+    it('docked into the bar: there and not over the page, kept for the window; undocked, back at the bottom’s center', async () => {
+      const bottom = render(ProjectSwitcher);
+      const bar = render(ProjectSwitcher, { docked: true });
+      expect(bar.container.querySelector('#project-switcher')).toBeNull();
+      await fireEvent.click(bottom.container.querySelector('#project-switcher-dock')!);
+      expect(bottom.container.querySelector('#project-switcher')).toBeNull();
+      expect(bar.container.querySelector('#project-switcher.docked')).not.toBeNull();
+      expect(bar.container.querySelector('#project-switcher-grip')).toBeNull();
+      expect(entries(bar.container).map(([n]) => n)).toEqual(['0', '1', '2', '3']);
+      expect(JSON.parse(sessionStorage.getItem('atm-switcher-place')!)).toEqual({ dock: 'bar' });
+      expect(new SwitcherPlacement().place).toEqual({ dock: 'bar' });
+      await fireEvent.click(bar.container.querySelector('#project-switcher-dock')!);
+      expect(bar.container.querySelector('#project-switcher')).toBeNull();
+      expect(bottom.container.querySelector('#project-switcher')).toHaveStyle({ left: '50%' });
+    });
+
+    it('dragged by its grip along the bottom, kept at the side it was dropped, within the window', async () => {
+      const { container } = render(ProjectSwitcher);
+      const grip = container.querySelector<HTMLElement>('#project-switcher-grip')!;
+      await fireEvent.pointerDown(grip, { pointerId: 1, clientX: 512 });
+      await fireEvent.pointerMove(grip, { pointerId: 1, clientX: window.innerWidth / 4 });
+      await fireEvent.pointerUp(grip, { pointerId: 1 });
+      await fireEvent.pointerMove(grip, { pointerId: 1, clientX: window.innerWidth });
+      expect(switcherPlacement.place).toEqual({ dock: 'bottom', x: 0.25 });
+      expect(container.querySelector('#project-switcher')).toHaveStyle({ left: '25%' });
+      expect(new SwitcherPlacement().place).toEqual({ dock: 'bottom', x: 0.25 });
+    });
+
+    it.each([
+      [{}, { dock: 'bottom', x: 0.5 }],
+      [{ dock: 'bar' }, { dock: 'bar' }],
+      [
+        { dock: 'bottom', x: 0.8 },
+        { dock: 'bottom', x: 0.8 },
+      ],
+      [
+        { dock: 'bottom', x: 3 },
+        { dock: 'bottom', x: 0.5 },
+      ],
+      [
+        { dock: 'bottom', x: '0.2' },
+        { dock: 'bottom', x: 0.5 },
+      ],
+      [{ dock: 'side' }, { dock: 'bottom', x: 0.5 }],
+    ])('a kept place %j reads as %j', (stored, place) => {
+      expect(switcherPlaceOf(stored)).toEqual(place);
+    });
   });
 
   it.each([
