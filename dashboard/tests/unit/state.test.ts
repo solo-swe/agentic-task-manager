@@ -999,7 +999,7 @@ describe('the filters and the search', () => {
   });
 
   it('a status’s list: the address of those tasks, every sprint, a step', async () => {
-    f.address = '/projects/p1/overview';
+    f.address = '/projects/p1/project';
     const s = new DashboardState();
     s.showStatus('done');
     expect(f.went.at(-1)?.[0]).toBe('/projects/p1/list?status=done');

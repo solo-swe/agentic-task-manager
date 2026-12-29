@@ -1,21 +1,25 @@
-import { existsSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const PAGES = [
-  '+page.svelte',
-  'projects/+page.svelte',
-  'projects/[id]/+page.svelte',
-  'projects/[id]/[tab=view]/+page.svelte',
-  '[tab=overview]/+page.svelte',
-  'projects/[id]/reviews/[review]/+page.svelte',
-  'new/+page.svelte',
-];
+const ROUTES = new URL('../../src/routes/', import.meta.url);
+const WORKSPACE = 'w/[workspace]/';
+
+const pages = readdirSync(ROUTES, { recursive: true, encoding: 'utf8' })
+  .map((file) => file.replaceAll('\\', '/'))
+  .filter((file) => file.endsWith('+page.svelte'));
+const root = pages.filter((page) => !page.startsWith(WORKSPACE)).sort();
+const underWorkspace = pages
+  .filter((page) => page.startsWith(WORKSPACE))
+  .map((page) => page.slice(WORKSPACE.length))
+  .sort();
 
 describe('the route files of the dashboard’s pages', () => {
-  it.each([
-    ['at the root', '../../src/routes/'],
-    ['under /w/<w>', '../../src/routes/w/[workspace]/'],
-  ])('%s, one for each page', (_, folder) => {
-    for (const page of PAGES) expect(existsSync(new URL(folder + page, import.meta.url)), page).toBe(true);
+  it('every page also under /w/<w>, and none only there (lib/address.ts reads the workspace as a prefix)', () => {
+    expect(underWorkspace).toEqual(root);
+  });
+
+  it('the pages atm has', () => {
+    for (const page of ['+page.svelte', 'projects/[id]/[tab=view]/+page.svelte', 'all/+page.svelte'])
+      expect(root).toContain(page);
   });
 });

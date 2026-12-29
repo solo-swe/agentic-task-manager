@@ -1,3 +1,8 @@
+import type { PageRouteId, RouteParams } from '$app/types';
+import { params as MATCHERS, SETTINGS_SECTIONS } from '../params';
+
+export { SETTINGS_SECTIONS };
+
 /** The All projects page's tabs (T-259): the project cards, the board of every project's tasks and their list
  * (ATM-752), every project's progress (T-329), agents (T-333) or sprints and releases over time (ATM-818), and all
  * reviews (ATM-575) */
@@ -19,17 +24,6 @@ const SETTINGS = 'settings';
 const HELP = 'help';
 /** All projects' level in the zoom shell (docs/zoom-shell-design.md §2): its views as tiles */
 const ALL_LEVEL = 'all';
-/** The Settings page's sections (docs/settings-page-design.md §3), in the order its list has them */
-export const SETTINGS_SECTIONS = [
-  'look',
-  'documents',
-  'tabs',
-  'sidebar',
-  'features',
-  'keys',
-  'general',
-  'about',
-] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 const isSettingsSection = (value: unknown): value is SettingsSection =>
   SETTINGS_SECTIONS.includes(value as SettingsSection);
@@ -48,7 +42,7 @@ const PATH_KEYS = [
   SETTINGS,
   HELP,
   ALL_LEVEL,
-];
+] as const;
 const REVIEWS = 'reviews';
 const TASKS = 'tasks';
 const DOCUMENTS = 'documents';
@@ -72,62 +66,238 @@ function decode(segment: string): string | null {
   }
 }
 
+type BaseRoute = Exclude<PageRouteId, `/w/[workspace]${string}`>;
+type RouteKey = Exclude<(typeof PATH_KEYS)[number], 'workspace'>;
+
+/** A page's route (SvelteKit's, under `src/routes/`) and what it stands for: the address parameters it always sets, those
+ * its segments give (by the segment's name), and its place among the zoom shell's levels */
+interface Route<R extends BaseRoute> {
+  fixed: Partial<Record<RouteKey, string>>;
+  named: Partial<Record<RouteKey, keyof RouteParams<R> & string>>;
+  place: (segments: RouteParams<R>, workspace: string) => Place;
+}
+
+const projectScope = (id: string): Scope => ({ kind: 'project', id });
+const ALL: Scope = { kind: 'all' };
+
+/** Every page route but its twin under `/w/[workspace]`, the more specific first, as SvelteKit ranks them: literal
+ * segments, then those a matcher checks, then the rest */
+const ROUTES: { [R in BaseRoute]: Route<R> } = {
+  '/': { fixed: {}, named: {}, place: (_, workspace) => ({ level: 'workspace', workspace }) },
+  '/projects': {
+    fixed: { overview: '', view: PROJECTS },
+    named: {},
+    place: (_, workspace) => ({ level: 'workspace', workspace }),
+  },
+  '/workspaces': { fixed: { [WORKSPACES]: '' }, named: {}, place: () => ({ level: 'workspaces' }) },
+  '/new': { fixed: { [NEW_TAB]: '' }, named: {}, place: () => ({ level: 'page', page: 'new' }) },
+  '/help': { fixed: { [HELP]: '' }, named: {}, place: () => ({ level: 'page', page: 'help' }) },
+  '/settings/[[section=settings]]': {
+    fixed: { [SETTINGS]: '' },
+    named: { [SETTINGS]: 'section' },
+    place: () => ({ level: 'page', page: 'settings' }),
+  },
+  '/all': {
+    fixed: { [ALL_LEVEL]: '' },
+    named: {},
+    place: (_, workspace) => ({ level: 'project', workspace, scope: ALL }),
+  },
+  '/projects/[id]': {
+    fixed: {},
+    named: { project: 'id' },
+    place: ({ id }, workspace) => ({ level: 'project', workspace, scope: projectScope(id) }),
+  },
+  '/projects/[id]/tasks/[task]': {
+    fixed: { view: TASKS },
+    named: { project: 'id', taskpage: 'task' },
+    place: ({ id, task }, workspace) => ({ level: 'item', workspace, project: id, item: { kind: 'task', key: task } }),
+  },
+  '/projects/[id]/reviews/[review]': {
+    fixed: { view: REVIEWS },
+    named: { project: 'id', review: 'review' },
+    place: ({ id, review }, workspace) => ({
+      level: 'item',
+      workspace,
+      project: id,
+      item: { kind: 'review', id: review },
+    }),
+  },
+  '/projects/[id]/reviews/[review]/[section=section]': {
+    fixed: { view: REVIEWS },
+    named: { project: 'id', review: 'review', section: 'section' },
+    place: ({ id, review }, workspace) => ({
+      level: 'item',
+      workspace,
+      project: id,
+      item: { kind: 'review', id: review },
+    }),
+  },
+  '/projects/[id]/[tab=view]': {
+    fixed: {},
+    named: { project: 'id', view: 'tab' },
+    place: ({ id, tab }, workspace) => ({ level: 'view', workspace, scope: projectScope(id), view: tab }),
+  },
+  '/projects/[id]/documents/[...path]': {
+    fixed: { view: DOCUMENTS },
+    named: { project: 'id', docpage: 'path' },
+    place: ({ id, path }, workspace) => ({ level: 'item', workspace, project: id, item: { kind: 'document', path } }),
+  },
+  '/[tab=overview]': {
+    fixed: { overview: '' },
+    named: { view: 'tab' },
+    place: ({ tab }, workspace) => ({ level: 'view', workspace, scope: ALL, view: tab }),
+  },
+};
+const ROUTE_IDS = Object.keys(ROUTES) as BaseRoute[];
+
+/** A route's segment, as SvelteKit writes it: a literal, or a parameter (`[id]`), optional (`[[section]]`), the rest of
+ * the path (`[...path]`), or checked by one of `src/params.ts`'s matchers (`[tab=view]`) */
+type RouteSegment = { literal: string } | RouteParameter;
+interface RouteParameter {
+  name: string;
+  optional: boolean;
+  rest: boolean;
+  matcher: keyof typeof MATCHERS | null;
+}
+
+const PARAMETER = /^\[(\[)?(\.\.\.)?(\w+)(?:=(\w+))?\]\]?$/;
+
+function routeSegments(route: BaseRoute): RouteSegment[] {
+  return route
+    .split('/')
+    .filter(Boolean)
+    .map((part) => {
+      const parameter = PARAMETER.exec(part);
+      if (!parameter) return { literal: part };
+      const [, optional, rest, name, matcher] = parameter;
+      return { name, optional: !!optional, rest: !!rest, matcher: (matcher as keyof typeof MATCHERS) ?? null };
+    });
+}
+
+function accepts(segment: RouteParameter, value: string): boolean {
+  if (!segment.matcher) return true;
+  const result = MATCHERS[segment.matcher]['~standard'].validate(value);
+  return !(result instanceof Promise) && !result.issues;
+}
+
+/** A path matched to its route: the route, and what its parameters' segments hold */
+interface MatchedPage {
+  route: BaseRoute;
+  values: Record<string, string>;
+}
+
+function matchRoute(route: BaseRoute, segments: readonly string[]): MatchedPage | null {
+  const values: Record<string, string> = {};
+  let at = 0;
+  for (const segment of routeSegments(route)) {
+    if ('literal' in segment) {
+      if (segments[at] !== segment.literal) return null;
+      at++;
+    } else if (segment.rest) {
+      if (at >= segments.length) return null;
+      values[segment.name] = segments.slice(at).join('/');
+      at = segments.length;
+    } else if (at < segments.length && accepts(segment, segments[at])) {
+      values[segment.name] = segments[at++];
+    } else if (!segment.optional) {
+      return null;
+    }
+  }
+  return at === segments.length ? { route, values } : null;
+}
+
+function pageOf(segments: readonly string[]): MatchedPage | null {
+  for (const route of ROUTE_IDS) {
+    const page = matchRoute(route, segments);
+    if (page) return page;
+  }
+  return null;
+}
+
+const keyOrder = (key: string) => (PATH_KEYS as readonly string[]).indexOf(key);
+
+function routeKeys(page: MatchedPage): [string, string][] {
+  const { fixed, named } = ROUTES[page.route];
+  const keys: Record<string, string> = { ...fixed };
+  for (const [key, name] of Object.entries(named)) if (page.values[name] !== undefined) keys[key] = page.values[name];
+  return Object.entries(keys).sort(([a], [b]) => keyOrder(a) - keyOrder(b));
+}
+
+/** The route `params` are best written as: the one whose parameters say the most of them, the address keys it takes */
+function routeFor(params: URLSearchParams): MatchedPage & { keys: Set<string> } {
+  const view = params.get('view');
+  const value = (key: string) =>
+    key === 'view' && params.has('overview') && !(view && isOverviewPath(view)) ? PROJECTS : params.get(key);
+  let best: MatchedPage & { keys: Set<string> } = { route: '/', values: {}, keys: new Set() };
+  for (const route of ROUTE_IDS) {
+    const { fixed, named } = ROUTES[route];
+    const fills = (key: string) => key in named;
+    if (!Object.entries(fixed).every(([key, v]) => (fills(key) ? params.has(key) : value(key) === v))) continue;
+    const keys = new Set(Object.keys(fixed));
+    const values: Record<string, string> = {};
+    const segments = routeSegments(route);
+    const fits = Object.entries(named).every(([key, name]) => {
+      const segment = segments.find((s): s is RouteParameter => 'name' in s && s.name === name)!;
+      const given = value(key);
+      if (given && accepts(segment, given)) {
+        values[name] = given;
+        keys.add(key);
+        return true;
+      }
+      return segment.optional;
+    });
+    if (fits && keys.size > best.keys.size) best = { route, values, keys };
+  }
+  return best;
+}
+
+function encodeSegment(value: string): string {
+  const encoded = encodeURIComponent(value);
+  return REMOTE_PROJECT.test(value) ? encoded.replace('%40', '@') : encoded;
+}
+
+/** The path of `route` in `workspace`, its parameters' segments filled from `values`, as SvelteKit's `resolve` does */
+function pathOf<R extends BaseRoute>(workspace: string, route: R, values: RouteParams<R>): string {
+  const filled: Record<string, string | undefined> = values;
+  const parts = routeSegments(route).flatMap((segment) => {
+    if ('literal' in segment) return [segment.literal];
+    const value = filled[segment.name];
+    if (value === undefined) return [];
+    return segment.rest
+      ? value.split('/').map((s) => encodeURIComponent(s).replace(/%3A/g, ':'))
+      : [encodeSegment(value)];
+  });
+  const prefix = workspace !== DEFAULT_WORKSPACE ? `/w/${encodeURIComponent(workspace)}` : '';
+  return prefix + (parts.length ? `/${parts.join('/')}` : '') || '/';
+}
+
+/** An address's path: its workspace, and the page its route matches (none for a path the dashboard has no page for) */
+function locate(address: string): { workspace: string | null; page: MatchedPage | null } {
+  const q = address.indexOf('?');
+  const path = (q >= 0 ? address.slice(0, q) : address).split('#')[0];
+  const decoded = path.split('/').filter(Boolean).map(decode);
+  if (!decoded.every((s): s is string => s !== null && s !== '' && s !== '.' && s !== '..'))
+    return { workspace: null, page: null };
+  let segments = decoded as string[];
+  let workspace: string | null = null;
+  if (segments[0] === 'w' && segments[1]) {
+    if (segments[1] !== DEFAULT_WORKSPACE) workspace = segments[1];
+    segments = segments.slice(2);
+  }
+  return { workspace, page: pageOf(segments) };
+}
+
 /** An address's parameters: `/projects/demo/list?sprint=a` → project=demo, view=list, sprint=a. A path the dashboard
  * has no page for names none (the landing page). */
 export function addressParams(address: string): URLSearchParams {
   const q = address.indexOf('?');
-  const path = (q >= 0 ? address.slice(0, q) : address).split('#')[0];
   const query = q >= 0 ? address.slice(q + 1).split('#')[0] : '';
   const params = new URLSearchParams();
-  const decoded = path.split('/').filter(Boolean).map(decode);
-  const usable = decoded.every((s): s is string => s !== null && s !== '' && s !== '.' && s !== '..');
-  let segments: string[] = usable ? (decoded as string[]) : [];
-  if (usable && segments[0] === 'w' && segments[1]) {
-    if (segments[1] !== DEFAULT_WORKSPACE) params.set('workspace', segments[1]);
-    segments = segments.slice(2);
-  }
-  if (usable) {
-    const [first, id, tab, ...rest] = segments;
-    if (first === PROJECTS && id === undefined) {
-      params.set('overview', '');
-      params.set('view', PROJECTS);
-    } else if (first === PROJECTS && rest.length === 0) {
-      params.set('project', id);
-      if (tab !== undefined) params.set('view', tab);
-    } else if (first === PROJECTS && tab === TASKS && rest.length === 1) {
-      params.set('project', id);
-      params.set('view', TASKS);
-      params.set('taskpage', rest[0]);
-    } else if (first === PROJECTS && tab === DOCUMENTS && rest.length > 0) {
-      params.set('project', id);
-      params.set('view', DOCUMENTS);
-      params.set('docpage', rest.join('/'));
-    } else if (
-      first === PROJECTS &&
-      tab === REVIEWS &&
-      (rest.length === 1 || (rest.length === 2 && isSection(rest[1]) && rest[1] !== 'overview'))
-    ) {
-      params.set('project', id);
-      params.set('view', REVIEWS);
-      params.set('review', rest[0]);
-      if (rest[1]) params.set('section', rest[1]);
-    } else if (segments.length === 1 && isOverviewPath(first)) {
-      params.set('overview', '');
-      params.set('view', first);
-    } else if (segments.length === 1 && first === NEW_TAB) {
-      params.set(NEW_TAB, '');
-    } else if (segments.length === 1 && first === WORKSPACES) {
-      params.set(WORKSPACES, '');
-    } else if (first === SETTINGS && (segments.length === 1 || (segments.length === 2 && isSettingsSection(id)))) {
-      params.set(SETTINGS, segments.length === 2 && id !== 'look' ? id : '');
-    } else if (segments.length === 1 && first === HELP) {
-      params.set(HELP, '');
-    } else if (segments.length === 1 && first === ALL_LEVEL) {
-      params.set(ALL_LEVEL, '');
-    }
-  }
+  const { workspace, page } = locate(address);
+  if (workspace) params.set('workspace', workspace);
+  if (page) for (const [key, value] of routeKeys(page)) params.set(key, value);
   for (const [key, value] of new URLSearchParams(query)) {
-    if (key === 'view' ? !params.has('project') && !params.has('overview') : !PATH_KEYS.includes(key))
+    if (key === 'view' ? !params.has('project') && !params.has('overview') : keyOrder(key) < 0)
       params.append(key, value);
   }
   return params;
@@ -136,64 +306,10 @@ export function addressParams(address: string): URLSearchParams {
 /** The address for `params`: the page as a path, the rest as the query, a flag without "=" (`?about`). Slashes,
  * colons and commas stay readable (`?doc=docs/x.md:L40`, `?sprint=Library,%20gallery`). */
 export function formatAddress(params: URLSearchParams): string {
-  const view = params.get('view');
-  const project = params.get('project');
-  const workspace = params.get('workspace');
-  const prefix = workspace && workspace !== DEFAULT_WORKSPACE ? `/w/${encodeURIComponent(workspace)}` : '';
-  let path = prefix || '/';
-  let pathView = false;
-  const review = view === REVIEWS ? params.get('review') : null;
-  const section = review ? params.get('section') : null;
-  const taskPage = view === TASKS ? params.get('taskpage') : null;
-  const docPage = view === DOCUMENTS ? params.get('docpage') : null;
-  if (project) {
-    path =
-      `${prefix}/${PROJECTS}/${REMOTE_PROJECT.test(project) ? encodeURIComponent(project).replace('%40', '@') : encodeURIComponent(project)}` +
-      (view ? `/${encodeURIComponent(view)}` : '') +
-      (review ? `/${encodeURIComponent(review)}` : '') +
-      (isSection(section) && section !== 'overview' ? `/${section}` : '') +
-      (taskPage ? `/${encodeURIComponent(taskPage)}` : '') +
-      (docPage
-        ? docPage
-            .split('/')
-            .map((s) => `/${encodeURIComponent(s).replace(/%3A/g, ':')}`)
-            .join('')
-        : '');
-    pathView = true;
-  } else if (params.has('overview')) {
-    path = `${prefix}/` + (view && isOverviewPath(view) ? view : PROJECTS);
-    pathView = true;
-  } else if (params.has(NEW_TAB)) {
-    path = `${prefix}/${NEW_TAB}`;
-  } else if (params.has(WORKSPACES)) {
-    path = `${prefix}/${WORKSPACES}`;
-  } else if (params.has(SETTINGS)) {
-    const section = params.get(SETTINGS);
-    path = `${prefix}/${SETTINGS}` + (isSettingsSection(section) && section !== 'look' ? `/${section}` : '');
-  } else if (params.has(HELP)) {
-    path = `${prefix}/${HELP}`;
-  } else if (params.has(ALL_LEVEL)) {
-    path = `${prefix}/${ALL_LEVEL}`;
-  }
+  const page = routeFor(params);
+  const path = pathOf(params.get('workspace') ?? DEFAULT_WORKSPACE, page.route, page.values);
   const parts = [...params]
-    .filter(
-      ([key]) =>
-        !(
-          key === 'workspace' ||
-          key === 'project' ||
-          key === 'overview' ||
-          key === NEW_TAB ||
-          key === WORKSPACES ||
-          key === SETTINGS ||
-          key === HELP ||
-          key === ALL_LEVEL ||
-          (key === 'view' && pathView) ||
-          key === 'review' ||
-          key === 'section' ||
-          key === 'taskpage' ||
-          key === 'docpage'
-        ),
-    )
+    .filter(([key]) => (key === 'view' ? !page.keys.has(key) : keyOrder(key) < 0))
     .map(([key, value]) =>
       value === ''
         ? encodeURIComponent(key)
@@ -573,68 +689,39 @@ export type Place =
   | { level: 'page'; page: OtherPage };
 
 export function placeOf(address: string): Place {
-  const params = addressParams(address);
-  const workspace = workspaceOf(address);
-  const project = params.get('project');
-  const view = params.get('view');
-  if (params.has(WORKSPACES)) return { level: 'workspaces' };
-  if (params.has(SETTINGS)) return { level: 'page', page: 'settings' };
-  if (params.has(HELP)) return { level: 'page', page: 'help' };
-  if (params.has(NEW_TAB)) return { level: 'page', page: 'new' };
-  if (project) {
-    const review = reviewOf(address).review;
-    const task = taskPageOf(address);
-    const doc = view === DOCUMENTS ? params.get('docpage') : null;
-    const item: PageItem | null = review
-      ? { kind: 'review', id: review }
-      : task
-        ? { kind: 'task', key: task }
-        : doc
-          ? { kind: 'document', path: doc }
-          : null;
-    if (item) return { level: 'item', workspace, project, item };
-    const scope: Scope = { kind: 'project', id: project };
-    return view ? { level: 'view', workspace, scope, view } : { level: 'project', workspace, scope };
-  }
-  if (params.has(ALL_LEVEL)) return { level: 'project', workspace, scope: { kind: 'all' } };
-  if (params.has('overview') && view !== PROJECTS && isOverviewTab(view))
-    return { level: 'view', workspace, scope: { kind: 'all' }, view };
-  return { level: 'workspace', workspace };
+  const { workspace, page } = locate(address);
+  const at = workspace ?? DEFAULT_WORKSPACE;
+  if (!page) return { level: 'workspace', workspace: at };
+  const route = ROUTES[page.route] as Route<BaseRoute>;
+  return route.place(page.values as RouteParams<BaseRoute>, at);
 }
 
 /** The address of `place`: the page alone, nothing open over it */
 export function placeAddress(place: Place): string {
-  if (place.level === 'workspaces') return workspacesPage({});
-  if (place.level === 'page')
-    return place.page === 'settings' ? settingsPage() : place.page === 'help' ? helpPage() : `/${NEW_TAB}`;
-  const params = new URLSearchParams();
-  if (place.workspace !== DEFAULT_WORKSPACE) params.set('workspace', place.workspace);
-  if (place.level === 'workspace') {
-    params.set('overview', '');
-    params.set('view', PROJECTS);
-  } else if (place.level === 'item') {
-    params.set('project', place.project);
-    const { item } = place;
-    if (item.kind === 'task') {
-      params.set('view', TASKS);
-      params.set('taskpage', item.key);
-    } else if (item.kind === 'review') {
-      params.set('view', REVIEWS);
-      params.set('review', item.id);
-    } else {
-      params.set('view', DOCUMENTS);
-      params.set('docpage', item.path);
+  switch (place.level) {
+    case 'workspaces':
+      return pathOf(DEFAULT_WORKSPACE, '/workspaces', {});
+    case 'page':
+      return place.page === 'settings'
+        ? pathOf(DEFAULT_WORKSPACE, '/settings/[[section=settings]]', {})
+        : pathOf(DEFAULT_WORKSPACE, place.page === 'help' ? '/help' : '/new', {});
+    case 'workspace':
+      return pathOf(place.workspace, '/projects', {});
+    case 'project':
+      return place.scope.kind === 'all'
+        ? pathOf(place.workspace, '/all', {})
+        : pathOf(place.workspace, '/projects/[id]', { id: place.scope.id });
+    case 'view':
+      return place.scope.kind === 'all'
+        ? pathOf(place.workspace, '/[tab=overview]', { tab: place.view })
+        : pathOf(place.workspace, '/projects/[id]/[tab=view]', { id: place.scope.id, tab: place.view });
+    case 'item': {
+      const { workspace, project: id, item } = place;
+      if (item.kind === 'task') return pathOf(workspace, '/projects/[id]/tasks/[task]', { id, task: item.key });
+      if (item.kind === 'review') return pathOf(workspace, '/projects/[id]/reviews/[review]', { id, review: item.id });
+      return pathOf(workspace, '/projects/[id]/documents/[...path]', { id, path: item.path });
     }
-  } else if (place.scope.kind === 'project') {
-    params.set('project', place.scope.id);
-    if (place.level === 'view') params.set('view', place.view);
-  } else if (place.level === 'view') {
-    params.set('overview', '');
-    params.set('view', place.view);
-  } else {
-    params.set(ALL_LEVEL, '');
   }
-  return formatAddress(params);
 }
 
 export function isPagePath(pathname: string): boolean {

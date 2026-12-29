@@ -130,10 +130,12 @@ const FEATURES = [
   'activity',
   'workspaces',
   'frozen_tabs',
+  'zoom_shell',
 ];
 
-/** Every feature on, as atm keeps them; a customization kept without any reads as this */
-export const ALL_FEATURES = FEATURES.map((feature) => ({ feature, on: true }));
+/** Every feature on but the zoom shell, which is on only once turned on (ATM-1390), as atm keeps them; a customization
+ * kept without any reads as this */
+export const ALL_FEATURES = FEATURES.map((feature) => ({ feature, on: feature !== 'zoom_shell' }));
 
 /** A new user's: Kanban only, Overview only, no strip, the priority only on cards, the pills basic */
 export const DEFAULTS = {

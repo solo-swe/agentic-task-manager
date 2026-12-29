@@ -161,9 +161,20 @@ describe('the Settings and Help pages’ addresses', () => {
   });
 
   it('written and read back, the same', () => {
-    for (const address of ['/settings', '/settings/tabs', '/w/work/settings/about', '/help?topic=views', '/w/a/help'])
+    for (const address of [
+      '/settings',
+      '/settings/tabs',
+      '/settings/look',
+      '/w/work/settings/about',
+      '/help?topic=views',
+      '/w/a/help',
+    ])
       expect(formatAddress(addressParams(address))).toBe(address);
-    expect(formatAddress(addressParams('/settings/look'))).toBe('/settings');
+    expect(settingsPage('look')).toBe('/settings');
+  });
+
+  it('a section the Settings page hasn’t is no page, as SvelteKit’s matcher has it', () => {
+    expect(namesSettings('/settings/nope')).toBe(false);
   });
 });
 
@@ -417,7 +428,6 @@ describe('the sidebar’s items in the address', () => {
   it.each([
     ['/projects/abc', 'overview'],
     ['/projects/abc/project', 'overview'],
-    ['/projects/abc/nope', 'overview'],
     ['/projects/abc/kanban', 'tasks'],
     ['/projects/abc/list?sprint=a', 'tasks'],
     ['/projects/abc/graph', 'tasks'],
@@ -444,6 +454,7 @@ describe('the sidebar’s items in the address', () => {
     expect(itemOf('/')).toBeNull();
     expect(itemOf('/w/work')).toBeNull();
     expect(itemOf('/new')).toBeNull();
+    expect(itemOf('/projects/abc/nope')).toBeNull();
     expect(itemOf('/projects/abc/kanban?task=ATM-1&doc=docs/x.md')).toBe('tasks');
   });
 
