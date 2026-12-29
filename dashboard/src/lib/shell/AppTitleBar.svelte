@@ -23,6 +23,7 @@
   import AppMenus from './AppMenus.svelte';
   import HistoryArrows from './HistoryArrows.svelte';
   import SidebarToggle from './SidebarToggle.svelte';
+  import CrumbBar from './zoom/CrumbBar.svelte';
   import { titleBar } from './title-bar.svelte';
 
   interface Props {
@@ -34,7 +35,8 @@
   }
   let { title, end, lead, summary, trail }: Props = $props();
 
-  const sidebarOpen = $derived(dashboard.sidebarOpen);
+  const zoom = $derived(dashboard.zoomShell);
+  const sidebarOpen = $derived(dashboard.sidebarOpen && !zoom);
 
   let shell = $state<AppShell | null>(null);
   onMount(() => {
@@ -78,11 +80,13 @@
   {#if shell && !shell.system_menu_bar}<AppMenus />{/if}
   <!-- Show the sidebar (T-515; View ▸ Show Sidebar): here while it is closed; open, its own top strip has the button
        (T-535); first, then Back and Forward (ATM-695; Hakan, ATM-833) -->
-  {#if !sidebarOpen}<SidebarToggle />{/if}
+  {#if !sidebarOpen && !zoom}<SidebarToggle />{/if}
   {#if !sidebarOpen}<HistoryArrows />{/if}
   <!-- The tabs are the sidebar's (ATM-807, docs/tab-focused-layout-design.md §5.2): the bar over the page shows the
-       tab's title, and drags the window -->
-  {#if !titleBar.titleReplaced}
+       tab's title, and drags the window; under the zoom shell, the crumbs in its place (ATM-1392) -->
+  {#if zoom}
+    <CrumbBar />
+  {:else if !titleBar.titleReplaced}
     <div class="app-titlebar-title" id="app-titlebar-title">
       {#if shown}
         <span class="app-tab-icon"><Icon name={shown.icon} size={15} /></span>

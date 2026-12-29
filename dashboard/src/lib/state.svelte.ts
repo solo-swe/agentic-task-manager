@@ -63,7 +63,7 @@ function documentDepth(): number {
   return typeof state.atmDocumentDepth === 'number' && state.atmDocumentDepth > 0 ? state.atmDocumentDepth : 1;
 }
 import { namesView, SPRINT_VIEWS, viewOf, withView, type ViewId } from './tabs';
-import { availableView, firstProjectTab, shownOr, shownProjectTabs } from './customization';
+import { availableView, featureOn, firstProjectTab, shownOr, shownProjectTabs } from './customization';
 import { customization } from './customization.svelte';
 import { onOwnTab, rememberTab } from './project-tabs';
 import {
@@ -431,6 +431,11 @@ export class DashboardState {
   /** Whether the window has the app's sidebar: the app's (ATM-961); the web app has its project chooser instead */
   get withSidebar(): boolean {
     return this.layout === 'tab';
+  }
+  /** The zoom shell (ATM-1392, docs/zoom-shell-design.md): the app's layout with its switch on, the crumb bar in place
+   * of the sidebar and the title */
+  get zoomShell(): boolean {
+    return this.withSidebar && featureOn(customization.value, 'zoom_shell');
   }
   systemPrefersLight = $state(prefersLight());
   mode = $derived<Mode>(resolveMode(this.modePref, this.systemPrefersLight));

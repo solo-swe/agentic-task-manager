@@ -37,6 +37,7 @@
   import SettingsMenu from './lib/shell/SettingsMenu.svelte';
   import TitleBar from './lib/shell/TitleBar.svelte';
 
+  const sidebar = $derived(dashboard.withSidebar && !dashboard.zoomShell);
   const sidePageTitle = $derived(dashboard.route.page === 'settings' ? 'Settings' : 'Help');
   const reviewing = $derived(dashboard.route.page === 'project' && !!reviewOf(addressOf(page.url)).review);
   const taskPage = $derived(taskPageOf(addressOf(page.url)));
@@ -113,24 +114,24 @@
 <UpdateNotice />
 {#if reviewing && inApp}
   <!-- A review's page in the app (ATM-574): a tab of its own, under the window's sidebar and title bar as every tab -->
-  {#if dashboard.withSidebar}<Sidebar />{/if}
+  {#if sidebar}<Sidebar />{/if}
   <AppTitleBar title={reviewWindow.title || dashboard.projectName} end={reviewEnd} />
   <main class="review-tab-main" id="app-main"><ReviewsTab /></main>
   <!-- As every page: the status bar under it (ATM-887) -->
   <Footer />
 {:else if dashboard.route.page === 'new'}
   <!-- An old link to New Tab (ATM-961): nothing of its own while it goes to the first Projects row -->
-  {#if dashboard.withSidebar}<Sidebar />{/if}
+  {#if sidebar}<Sidebar />{/if}
 {:else if dashboard.route.page === 'workspaces'}
   <!-- The Workspaces screen (ATM-844): every workspace, the same in the app and the browser -->
-  {#if dashboard.withSidebar}<Sidebar />{/if}
+  {#if sidebar}<Sidebar />{/if}
   <!-- Titled as every page, as Settings is: in the browser its project chooser, ⋯ and reload too (ATM-964) -->
   {#if inApp}<AppTitleBar title="Workspaces" end={reviewEnd} />{:else}<TitleBar title="Workspaces" flush />{/if}
   <main class="app-main" id="app-main"><WorkspacesPage address={addressOf(page.url)} /></main>
   <Footer />
 {:else if dashboard.route.page === 'settings' || dashboard.route.page === 'help'}
   <!-- Settings and Help (ATM-964): pages of their own, a tab each in the app, as the Workspaces screen -->
-  {#if dashboard.withSidebar}<Sidebar />{/if}
+  {#if sidebar}<Sidebar />{/if}
   <!-- Titled as every page: the app's title bar, or in the browser the one every page shares (its project chooser, to
        go to a project or All Projects from here, its ⋯ and reload) -->
   {#if inApp}<AppTitleBar title={sidePageTitle} end={reviewEnd} />{:else}<TitleBar title={sidePageTitle} flush />{/if}
@@ -149,7 +150,7 @@
   </div>
 {:else}
   <!-- The atm app's sidebar (T-515): the workspace's projects, left of the page -->
-  {#if dashboard.withSidebar}<Sidebar />{/if}
+  {#if sidebar}<Sidebar />{/if}
   <!-- One layout for every page: the title bar, a main area that takes the rest of the window, the status bar -->
   <Header ownPage={dashboard.route.page === 'project' && (!!taskPage || !!docPage)} />
   <!-- A remote project's page whose machine is away: its last answer, dimmed under what happened (ATM-1039) -->

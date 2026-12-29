@@ -3,6 +3,8 @@ import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetAppShell, type AppShell } from '../../src/lib/api/shell';
 import { appTabs } from '../../src/lib/app-tabs.svelte';
+import { defaultCustomization, withFeature } from '../../src/lib/customization';
+import { customization } from '../../src/lib/customization.svelte';
 import AppTitleBar from '../../src/lib/shell/AppTitleBar.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
@@ -89,6 +91,24 @@ describe('AppTitleBar (T-513)', () => {
     expect(container.querySelector('.app-titlebar.system-buttons')).toBeNull();
     expect(container.querySelector('#dashboard-title')).toHaveTextContent('fixture - Tasks');
     expect(await pressBar(container)).toEqual([]);
+  });
+
+  it('under the zoom shell (ATM-1392): the crumbs in the title’s place, no sidebar button, the end and drag kept', async () => {
+    app(LINUX);
+    dashboard.sidebarOpen = false;
+    dashboard.layout = 'tab';
+    customization.value = withFeature(defaultCustomization(), 'zoom_shell', true);
+    dashboard.address = '/projects/fixture/kanban';
+    const { container } = render(AppTitleBar, { title: 'Standard Project' });
+    await waitFor(() => expect(container.querySelector('#window-buttons')).not.toBeNull());
+    expect(container.querySelector('#crumb-bar')).toHaveTextContent('Kanban');
+    expect(container.querySelector('#app-titlebar-title')).toBeNull();
+    expect(container.querySelector('#app-sidebar-toggle')).toBeNull();
+    expect(container.querySelector('#app-titlebar-end')).not.toBeNull();
+    customization.value = defaultCustomization();
+    await waitFor(() => expect(container.querySelector('#crumb-bar')).toBeNull());
+    expect(container.querySelector('#app-titlebar-title')).not.toBeNull();
+    dashboard.address = '/';
   });
 
   it('the workspace’s count of what Settings counts, beside the title and in the window’s title (ATM-1094)', async () => {
