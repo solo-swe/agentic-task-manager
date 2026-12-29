@@ -361,3 +361,65 @@ needs the columns in parallel, or fewer reads per column, or only what changed (
 
 A tab's parts that changed only, rather than its whole page, from the task DAO's `changes`: ATM-1354, done
 after this one whatever the page's time.
+
+## Only what changed (ATM-1354, a design to review)
+
+### What a refresh asks today
+
+A tab's page comes whole on every load: the first, a change atm tells of (the changes route the page waits on), the
+Reload button, the timer. On this repository that is 114–122 ms and 282 KB for the Kanban tab, whatever changed, and
+the same again when nothing did.
+
+### The change
+
+**A page says where the data stood.** Each tab's answer (`KanbanPage`, `ListPage`, `GraphPage`, `ProgressPage`)
+gets `cursor`: the store's cursor (`Store::cursor`), read before any of its parts, so a change made while the page
+is made is in the next refresh, never lost.
+
+**A refresh names it.** The page asks again with `since=<cursor>` beside its filters. The route reads what changed
+since: the task DAO's `changes`, and the project, sprint and release DAOs'. It answers one of:
+
+- **The whole page**, as now, when a DAO says `Reset` (the task files' store says it whenever its data moved, so on
+  that store a refresh stays the whole page), or when the page's own settings changed (the project's vocabulary,
+  which names the columns and the filters).
+- **What changed**, a `…Changes` answer per tab, with the new `cursor`:
+
+| Part | When it comes | Made from |
+|---|---|---|
+| `claims`, `sync` | always: they change outside the store's data | as now (cheap) |
+| `tally`, `facets`, `stats` | a task changed | the task digest, as now |
+| `sprints`, `releases` | a task, a sprint or a release changed | as now |
+| `changed`: the IDs of the tasks made, changed or removed | a task changed | the task DAO's `changes` |
+| the tab's own part, below | a task changed | |
+
+The tab's own part:
+
+- **Kanban:** every column's `total` and `kinds` (a count each, cheap), and the first page only of the columns a
+  changed task is in now. The page drops a changed task from any other column it shows it in (it left that column),
+  and takes each column's total and kinds as answered.
+- **List:** the same, by group: every group's total and kinds, the first page only of the groups a changed task is in
+  now.
+- **Graph** and **Progress:** the changed tasks' nodes, and the IDs removed. The page puts each node in place of the
+  one with its ID, and drops the removed.
+
+Nothing changed in the store: only `claims`, `sync` and the `cursor`, a few hundred bytes.
+
+**The dashboard** keeps each tab's cursor with its answer, and asks with it on every refresh of the same tab, project
+and filters. A changed filter, another tab or project, or an answer it can't place (a cursor of another store after
+a conversion: the route answers the whole page then) asks for the whole page.
+
+### Why not narrower
+
+A changed task's old column isn't in the store's change, which keeps each record as it is now. The page knows where
+it showed it, so it drops it there itself; the server never needs the page's state. A column the change didn't touch
+keeps its cards, and its total and kinds are counts, so a task moving between two columns re-reads one column's page,
+not six.
+
+### Steps
+
+1. `cursor` on the four pages, `since` read by their routes, and the `…Changes` answers in atm-lib
+   (`kanban_changes(project, filters, since)`, and the same for the others), with unit tests over a memory runtime:
+   each part present exactly when its inputs changed, `Reset` and a vocabulary change answering the whole page.
+2. The dashboard's page loader asks with the cursor and applies each tab's changes: the board's and the List's
+   columns or groups, the graph's and the history's nodes.
+3. Measured as ATM-1352 was: a refresh after one status change, and one after none.
