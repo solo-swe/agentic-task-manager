@@ -324,5 +324,6 @@ test.describe('customization', () => {
       .locator('#settings-keys .key-field-cell')
       .evaluateAll((cells) => cells.map((c) => Math.round(c.getBoundingClientRect().left)));
     expect(starts.length).toBeGreaterThan(9);
-    expect(new Set(starts).size).toBe(1);  });
+    expect(new Set(starts).size).toBe(1);
+  });
 });
