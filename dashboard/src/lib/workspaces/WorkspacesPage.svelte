@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { workspacesOf } from '../address';
+  import { placeAddress, workspacesOf } from '../address';
   import { inApp } from '../api/http';
   import { editWorkspace } from '../api/workspace-changes';
   import { machineName, stateWord } from '../machine-uses';
@@ -40,7 +40,10 @@
   let problem = $state<string | null>(null);
 
   const plural = (n: number) => `${n} project${n === 1 ? '' : 's'}`;
-  const select = (id: string) => navigate(dashboard.workspacesScreen({ selected: id }), { replace: true });
+  const select = (id: string) =>
+    dashboard.zoomShell
+      ? navigate(placeAddress({ level: 'workspace', workspace: id }))
+      : navigate(dashboard.workspacesScreen({ selected: id }), { replace: true });
 
   async function move(id: string, order: { before: string | null } | null) {
     if (!order) return;

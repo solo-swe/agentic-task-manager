@@ -5,6 +5,8 @@ import type { WorkspaceMember } from '../../src/lib/api/workspace-changes';
 import type { RemoteProject } from '../../src/lib/load';
 import { machineLinks } from '../../src/lib/machines/links.svelte';
 import { machineList } from '../../src/lib/machines/machine-list.svelte';
+import { defaultCustomization, withFeature } from '../../src/lib/customization';
+import { customization } from '../../src/lib/customization.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import WorkspacesPage from '../../src/lib/workspaces/WorkspacesPage.svelte';
 
@@ -113,6 +115,17 @@ describe('WorkspacesPage', () => {
       expect(container.querySelector('#workspace-delete')).toBeNull();
       unmount();
     }
+  });
+
+  it('under the zoom shell, a workspace’s row opens its level (ATM-1394)', async () => {
+    dashboard.layout = 'tab';
+    customization.value = withFeature(defaultCustomization(), 'zoom_shell', true);
+    const { container } = show();
+    await fireEvent.click(rows(container)[1]);
+    expect(navigate).toHaveBeenLastCalledWith('/w/work/projects');
+    await fireEvent.click(rows(container)[0]);
+    expect(navigate).toHaveBeenLastCalledWith('/projects');
+    customization.value = defaultCustomization();
   });
 
   it('in another workspace than default, its steps stay in it: a row chosen, New workspace (ATM-907)', async () => {

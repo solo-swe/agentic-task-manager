@@ -1,0 +1,89 @@
+import { fireEvent, render, waitFor } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WorkspaceMember } from '../../src/lib/api/workspace-changes';
+import { defaultCustomization, withFeature } from '../../src/lib/customization';
+import { customization } from '../../src/lib/customization.svelte';
+import WorkspaceLevel from '../../src/lib/shell/zoom/WorkspaceLevel.svelte';
+import { dashboard } from '../../src/lib/state.svelte';
+import { summary } from './summary.helpers';
+
+const navigate = vi.hoisted(() => vi.fn());
+vi.mock('../../src/lib/navigation', async (actual) => ({ ...(await actual()), navigate }));
+const api = vi.hoisted(() => ({
+  members: [] as WorkspaceMember[],
+  loadMembers: vi.fn(async () => api.members),
+  loadRemoteMembers: vi.fn(async () => []),
+  editWorkspace: vi.fn(async () => ({ ok: true as const, body: {} })),
+  deleteWorkspace: vi.fn(async () => ({ ok: true as const, body: {} })),
+  addKnownProject: vi.fn(async () => ({ ok: true as const, body: {} })),
+  removeProject: vi.fn(async () => ({ ok: true as const, body: {} })),
+  removeRemoteEntry: vi.fn(async () => ({ ok: true as const, body: { removed: true } })),
+  pruneWorkspace: vi.fn(async () => ({ ok: false as const, message: 'the app’s' })),
+  addFolder: vi.fn(async () => ({ ok: false as const, message: 'in the app' })),
+  setUpFolder: vi.fn(async () => ({ ok: false as const, message: 'in the app' })),
+  chooseFolder: vi.fn(async () => ({ ok: false as const, message: 'in the app' })),
+}));
+vi.mock('../../src/lib/api/workspace-changes', () => api);
+
+const project = (id: string, name: string) => ({ id, name, path: `/p/${id}`, missing: false, summary: summary() });
+
+describe('WorkspaceLevel (ATM-1394)', () => {
+  beforeEach(() => {
+    navigate.mockClear();
+    dashboard.layout = 'tab';
+    customization.value = withFeature(defaultCustomization(), 'zoom_shell', true);
+    dashboard.workspace = 'default';
+    dashboard.workspaces = [{ id: 'default', projects: 2, name: 'Solo SWE' }];
+    dashboard.projects = [project('a', 'Alpha'), project('b', 'Beta')] as unknown as typeof dashboard.projects;
+    api.members = [
+      { id: 'a', name: 'Alpha', path: '/p/a', missing: false },
+      { id: 'b', name: 'Beta', path: '/p/b', missing: false },
+    ];
+  });
+  afterEach(() => {
+    customization.value = defaultCustomization();
+    dashboard.projects = [];
+    dashboard.workspaces = [{ id: 'default', projects: 0 }];
+  });
+
+  it('a header with the workspace’s name, Edit workspace and, with one workspace, New workspace', async () => {
+    const { container } = render(WorkspaceLevel, { workspace: 'default' });
+    expect(container.querySelector('.workspace-level-name')).toHaveTextContent('Solo SWE');
+    await fireEvent.click(container.querySelector('#workspace-level-new')!);
+    expect(navigate).toHaveBeenCalledWith('/workspaces?draft');
+  });
+
+  it('with several workspaces, New workspace is the Workspaces page’s, not here', () => {
+    dashboard.workspaces = [
+      { id: 'default', projects: 2 },
+      { id: 'home', projects: 0 },
+    ];
+    const { container } = render(WorkspaceLevel, { workspace: 'default' });
+    expect(container.querySelector('#workspace-level-new')).toBeNull();
+  });
+
+  it('All projects first, the projects’ cards, Add a project last; a card opens the project’s level', async () => {
+    const { container } = render(WorkspaceLevel, { workspace: 'default' });
+    const grid = container.querySelector('#workspace-level-grid')!;
+    expect(grid.firstElementChild?.id).toBe('workspace-level-all');
+    expect(grid.firstElementChild).toHaveTextContent('2 projects');
+    expect(grid.lastElementChild?.id).toBe('workspace-level-add');
+    expect([...grid.querySelectorAll('.project-card')].map((c) => c.getAttribute('data-id'))).toEqual(['a', 'b']);
+    await fireEvent.click(grid.querySelector('#workspace-level-all')!);
+    expect(navigate).toHaveBeenLastCalledWith('/all');
+    await fireEvent.click(grid.querySelector('.project-card[data-id="b"] .project-card-open')!);
+    expect(navigate).toHaveBeenLastCalledWith('/projects/b');
+  });
+
+  it('Edit workspace opens the editor in place, Done closes it; Add a project opens it on its Add project', async () => {
+    const { container } = render(WorkspaceLevel, { workspace: 'default' });
+    await fireEvent.click(container.querySelector('#workspace-level-edit')!);
+    await waitFor(() => expect(api.loadMembers).toHaveBeenCalled());
+    expect(container.querySelector('#workspace-level-grid')).toBeNull();
+    expect(container.querySelector('#workspace-level-edit')).toHaveTextContent('Done');
+    await fireEvent.click(container.querySelector('#workspace-level-edit')!);
+    expect(container.querySelector('#workspace-level-grid')).not.toBeNull();
+    await fireEvent.click(container.querySelector('#workspace-level-add')!);
+    expect(container.querySelector('#workspace-level-grid')).toBeNull();
+  });
+});

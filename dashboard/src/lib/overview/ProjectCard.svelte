@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { placeAddress } from '../address';
+  import { navigate } from '../navigation';
   import { formatAgo, formatDateTime } from '../format';
   import { withIds, type ProjectEntry } from '../load';
   import { needsYou, statsLine } from '../projects';
@@ -15,6 +17,12 @@
   import { taskLabel } from '../keys';
 
   let { project }: { project: ProjectEntry } = $props();
+
+  function open() {
+    if (!dashboard.zoomShell) return dashboard.openProject(project.id);
+    const scope = { kind: 'project', id: project.id } as const;
+    navigate(placeAddress({ level: 'project', workspace: dashboard.workspace, scope }));
+  }
 
   const s = $derived(project.summary);
   const need = $derived(needsYou(project));
@@ -69,9 +77,7 @@
       <h3 class="project-card-name" title={nameTitle}>{project.name}</h3>
     {:else}
       <h3 class="project-card-name">
-        <button class="project-card-open" title={nameTitle} onclick={() => dashboard.openProject(project.id)}
-          >{project.name}</button
-        >
+        <button class="project-card-open" title={nameTitle} onclick={open}>{project.name}</button>
       </h3>
     {/if}
     {#if s && !project.missing}{@render spark()}{/if}

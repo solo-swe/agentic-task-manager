@@ -1,0 +1,125 @@
+<script lang="ts">
+  import { placeAddress } from '../../address';
+  import { navigate } from '../../navigation';
+  import ProjectCard from '../../overview/ProjectCard.svelte';
+  import { orderProjects } from '../../projects';
+  import { dashboard } from '../../state.svelte';
+  import { tabActions, wantsNewTab } from '../../tab-actions';
+  import Icon from '../../ui/Icon.svelte';
+  import { workspaceName } from '../../ui/WorkspaceMark.svelte';
+  import WorkspaceEditor from '../../workspaces/WorkspaceEditor.svelte';
+
+  let { workspace }: { workspace: string } = $props();
+
+  const tabs = tabActions();
+  const entry = $derived(dashboard.workspaces.find((w) => w.id === workspace) ?? null);
+  const projects = $derived(orderProjects(dashboard.present));
+  const allProjects = $derived(placeAddress({ level: 'project', workspace, scope: { kind: 'all' } }));
+  let editing = $state<'edit' | 'add' | null>(null);
+
+  function follow(e: MouseEvent, href: string) {
+    e.preventDefault();
+    if (wantsNewTab(e)) tabs.open(href);
+    else navigate(href);
+  }
+</script>
+
+<!-- A workspace's level in the zoom shell (ATM-1394, docs/zoom-shell-design.md §2, §4): its projects as cards, All
+     projects first and Add a project last; the workspace edited here, in place -->
+<section class="workspace-level" id="workspace-level">
+  <header class="workspace-level-head">
+    <h2 class="workspace-level-name">{entry ? workspaceName(entry) : workspace}</h2>
+    <button class="workspace-level-button" id="workspace-level-edit" onclick={() => (editing = editing ? null : 'edit')}
+      >{editing ? 'Done' : 'Edit workspace'}</button
+    >
+    {#if dashboard.workspaces.length === 1}
+      <button
+        class="workspace-level-button"
+        id="workspace-level-new"
+        onclick={() => navigate(dashboard.workspacesScreen({ draft: true }))}
+        ><Icon name="plus" size={14} /> New workspace</button
+      >
+    {/if}
+  </header>
+  {#if editing && entry}
+    {#key entry.id}<WorkspaceEditor workspace={entry} adding={editing === 'add'} />{/key}
+  {:else}
+    <div class="workspace-level-grid" id="workspace-level-grid">
+      <a
+        class="workspace-level-card"
+        id="workspace-level-all"
+        href={allProjects}
+        onclick={(e) => follow(e, allProjects)}
+        ><span class="workspace-level-card-name">All projects</span><span class="workspace-level-card-line"
+          >{projects.length} project{projects.length === 1 ? '' : 's'}</span
+        ></a
+      >
+      {#each projects as project (project.id)}<ProjectCard {project} />{/each}
+      <button class="workspace-level-card add" id="workspace-level-add" onclick={() => (editing = 'add')}
+        ><Icon name="plus" size={16} /> Add a project</button
+      >
+    </div>
+  {/if}
+</section>
+
+<style>
+  .workspace-level {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    padding: var(--space-6) 0;
+  }
+  .workspace-level-head {
+    align-items: center;
+    display: flex;
+    gap: var(--space-4);
+  }
+  .workspace-level-name {
+    font-size: var(--text-lg);
+    margin: 0 auto 0 0;
+  }
+  .workspace-level-button {
+    align-items: center;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text);
+    display: inline-flex;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-4);
+  }
+  .workspace-level-grid {
+    display: grid;
+    gap: var(--space-6);
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  }
+  .workspace-level-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    justify-content: center;
+    padding: var(--space-6);
+    text-decoration: none;
+  }
+  .workspace-level-card.add {
+    align-items: center;
+    border-style: dashed;
+    color: var(--text-muted);
+    flex-direction: row;
+    justify-content: center;
+  }
+  .workspace-level-card:hover {
+    border-color: var(--text-muted);
+  }
+  .workspace-level-card-name {
+    font-weight: 600;
+  }
+  .workspace-level-card-line {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+</style>
