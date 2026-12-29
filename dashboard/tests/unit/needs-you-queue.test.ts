@@ -83,10 +83,15 @@ describe('what queue mode walks (ATM-1417)', () => {
 
   it('the next stop: the first not done or skipped; none past the last', () => {
     const queue = needsYouQueue('default', [project('a', [review(1)], [task('A-1', 'blocked')], 1)], EVERY_KIND);
-    expect(nextInQueue(queue, new Set())?.address).toBe('/projects/a/reviews/CR-1');
-    expect(nextInQueue(queue, new Set(['/projects/a/reviews/CR-1']))?.address).toBe('/projects/a/tasks/A-1');
-    expect(nextInQueue(queue, new Set(['/projects/a/tasks/A-1']))?.address).toBe('/projects/a/reviews/CR-1');
-    expect(nextInQueue(queue, new Set(queue.map((q) => q.address)))).toBeNull();
-    expect(nextInQueue([], new Set())).toBeNull();
+    expect(nextInQueue(queue, [])?.address).toBe('/projects/a/reviews/CR-1');
+    expect(nextInQueue(queue, ['/projects/a/reviews/CR-1'])?.address).toBe('/projects/a/tasks/A-1');
+    expect(nextInQueue(queue, ['/projects/a/tasks/A-1'])?.address).toBe('/projects/a/reviews/CR-1');
+    expect(
+      nextInQueue(
+        queue,
+        queue.map((q) => q.address),
+      ),
+    ).toBeNull();
+    expect(nextInQueue([], [])).toBeNull();
   });
 });

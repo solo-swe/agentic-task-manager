@@ -23,11 +23,11 @@ export class QueueWalk {
 
   /** The stop shown: the first of the queue not done or skipped */
   get stop(): QueueItem | null {
-    return this.from === null ? null : nextInQueue(pageQueue(), new Set(this.passed));
+    return this.from === null ? null : nextInQueue(pageQueue(), this.passed);
   }
 
   start() {
-    const first = nextInQueue(pageQueue(), new Set());
+    const first = nextInQueue(pageQueue(), []);
     if (!first) return;
     this.from = currentAddress();
     this.passed = [];

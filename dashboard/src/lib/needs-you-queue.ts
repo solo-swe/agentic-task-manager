@@ -79,6 +79,6 @@ export function needsYouQueue(
 }
 
 /** The stop after those `passed` (done or skipped, by their addresses); none at the end */
-export function nextInQueue(queue: readonly QueueItem[], passed: ReadonlySet<string>): QueueItem | null {
-  return queue.find((item) => !passed.has(item.address)) ?? null;
+export function nextInQueue(queue: readonly QueueItem[], passed: readonly string[]): QueueItem | null {
+  return queue.find((item) => !passed.includes(item.address)) ?? null;
 }
