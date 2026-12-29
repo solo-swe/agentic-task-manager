@@ -371,8 +371,8 @@ another project or a missing one is the rule's to decide; each sprint's counts b
 for each kind (`Dao::count` with `by`); a page of tasks is counts and lists of the task DAO (`atm_db::task_page`),
 none when a store can't answer it exactly, and atm-lib then makes it in memory (ATM-1343). The other reads of tasks
 are task DAO queries too (`atm_db::task_reads`): tasks by IDs, the tasks naming others, those with a number, those
-holding a vocabulary value, a collection's highest numbered task and the archive's tasks. `Store` keeps only the
-full-text `search` and the archive as kept (`archive_record`), for the writes that move tasks in and out of it.
+holding a vocabulary value, a collection's highest numbered task and the archive's tasks. The archive has a task
+DAO of its own (`Store::archive_dao`), and `Store` keeps the full-text `search`.
 
 `TaskFilter` names only stored fields (IDs, status, sprint or backlog, type, priority, label, component, release,
 `with`); what is derived (ready, waiting, effective review) is atm-lib's. The JSON-in-git store filters in memory.

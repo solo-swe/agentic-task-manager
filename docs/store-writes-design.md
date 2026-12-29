@@ -180,3 +180,7 @@ shows an interleaving as `Conflict`.
 3. **The commands, one at a time**: each command's read, its decision with its own input type, and its writes,
    until nothing calls `write_changes`; then `ChangeData`, `TaskScope`, `ChangeSet` and `Store::write_changes` go.
 4. **The archive through the task DAO** (ATM-1388), after 3.
+
+Done: every command reads, decides and writes through the writer; `TaskScope`, `Store::write_changes`,
+`Store::archive_record` and `Project::write_changes` are gone. `ChangeData` and `ChangeSet` stay inside atm-db, crate
+private, as the form a store's DAOs apply their writes in.
