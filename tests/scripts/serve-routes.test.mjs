@@ -343,7 +343,10 @@ describe('a page from its tasks alone (ATM-1255)', () => {
         const listed = await (await fetch(`http://localhost:${port}/api/projects`)).json();
         const tasksUrl = `http://localhost:${port}/api/v1/projects/${listed.projects[0].id}/tasks`;
         const views = async (query) => {
-          const body = await (await fetch(`${tasksUrl}?${query}`)).json();
+          const answer = await fetch(`${tasksUrl}?${query}`);
+          const text = await answer.text();
+          assert.equal(answer.status, 200, `${store} ${query}: ${text}`);
+          const body = JSON.parse(text);
           const all = await (await fetch(`${tasksUrl}?sort=key`)).json();
           const keyOf = new Map(all.tasks.map((v) => [v.task.id, v.task.key]));
           const keys = (ids) => (ids ?? []).map((id) => keyOf.get(id) ?? id);

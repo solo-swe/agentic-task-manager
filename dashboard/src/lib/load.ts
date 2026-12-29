@@ -560,8 +560,11 @@ function withHeadingChanges<L extends HeadingLoad>(last: L, changes: { cursor: s
   };
 }
 
-/** `nodes` with the changed ones `fresh` in their places (new ones last), and the other changed ones dropped */
-function placed<N extends { id: string }>(nodes: readonly N[], fresh: readonly N[], changed: Set<string>): N[] {
+function withChangedNodes<N extends { id: string }>(
+  nodes: readonly N[],
+  fresh: readonly N[],
+  changed: Set<string>,
+): N[] {
   const byId = new Map(fresh.map((n) => [n.id, n]));
   const kept = nodes.flatMap((n) => {
     const now = byId.get(n.id);
@@ -602,8 +605,8 @@ export function withGraphChanges(last: GraphLoad, changes: GraphChanges): GraphL
   return {
     ...withHeadingChanges(last, changes),
     graph: {
-      working: placed(last.graph.working, changes.working, changed),
-      archived: placed(last.graph.archived, changes.archived, changed),
+      working: withChangedNodes(last.graph.working, changes.working, changed),
+      archived: withChangedNodes(last.graph.archived, changes.archived, changed),
     },
   };
 }
@@ -614,8 +617,8 @@ export function withProgressChanges(last: ProgressLoad, changes: ProgressChanges
   return {
     ...withHeadingChanges(last, changes),
     history: {
-      working: placed(last.history.working, changes.working, changed),
-      archived: placed(last.history.archived, changes.archived, changed),
+      working: withChangedNodes(last.history.working, changes.working, changed),
+      archived: withChangedNodes(last.history.archived, changes.archived, changed),
     },
   };
 }
