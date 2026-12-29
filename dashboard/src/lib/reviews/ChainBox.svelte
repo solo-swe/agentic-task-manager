@@ -356,6 +356,10 @@
     transition:
       border-color 0.12s ease,
       box-shadow 0.12s ease;
+    /* A chain off screen isn't laid out or painted until it nears the view (ATM-1279): a review of many long comments
+       opens at once */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 240px;
   }
   .chain.resolved {
     border-left-color: var(--green);
