@@ -49,26 +49,62 @@ test('a task added in one clone is in the other once both sync', () => {
     git(['config', 'user.email', 'two@example.com'], two);
     git(['config', 'user.name', 'atm two'], two);
     assert.deepEqual(names(two), ['First']);
-    for (const args of [
-      ['--no-sync', 'task', 'list', '--json'],
-      ['task', 'list', '--no-sync', '--json'],
-    ]) {
-      assert.deepEqual(
-        JSON.parse(atm(two, args)).map((t) => t.name),
-        ['First'],
-      );
-    }
 
     atm(one, ['task', 'add', '--name', 'Second', '--type', 'feature']);
     atm(one, ['sync']);
     atm(two, ['sync']);
     assert.deepEqual(names(two).sort(), ['First', 'Second']);
+    const refused = runAtm(['--no-sync', 'task', 'list'], two, AGENT);
+    assert.equal(refused.code, 2, 'no --no-sync any more');
   } finally {
     removeDir(one);
     removeDir(dir);
     removeDir(remote);
   }
 });
+
+test(
+  'a write stays in its clone until atm sync sends it',
+  { todo: 'sidedb 0.8.0 pushes it when Repository::status drops the handles it opened (ATM-1402)' },
+  () => {
+    const remote = tempDir('atm-sync-remote-');
+    const dir = tempDir('atm-sync-');
+    git(['init', '-q', '--bare', '-b', 'main', remote], remote);
+    const one = makeProject({
+      files: {
+        '.agentic-task-manager/config': 'store = sidedb\nvcs = git\nreviews = sidedb\n',
+        'meta.json': { project: 'Sync', key: 'SYN', review: 'none' },
+      },
+      git: true,
+    });
+    try {
+      git(['remote', 'add', 'origin', remote], one);
+      atm(one, ['db', 'init', '--meta-file', 'meta.json']);
+      atm(one, ['task', 'add', '--name', 'First', '--type', 'feature']);
+      git(['add', '.agentic-task-manager'], one);
+      git(['commit', '-q', '-m', 'setup'], one);
+      git(['push', '-q', 'origin', 'main'], one);
+      atm(one, ['sync']);
+      const two = path.join(dir, 'two');
+      git(['clone', '-q', remote, two], dir);
+      git(['config', 'user.email', 'two@example.com'], two);
+      git(['config', 'user.name', 'atm two'], two);
+      atm(two, ['sync']);
+
+      atm(one, ['task', 'add', '--name', 'Second', '--type', 'feature']);
+      atm(one, ['task', 'list']);
+      atm(two, ['sync']);
+      assert.deepEqual(names(two), ['First']);
+      atm(one, ['sync']);
+      atm(two, ['sync']);
+      assert.deepEqual(names(two).sort(), ['First', 'Second']);
+    } finally {
+      removeDir(one);
+      removeDir(dir);
+      removeDir(remote);
+    }
+  },
+);
 
 test('two clones that each started the store before either synced merge at their syncs', () => {
   const remote = tempDir('atm-sync-remote-');

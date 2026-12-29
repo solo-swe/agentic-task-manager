@@ -382,7 +382,7 @@ impl<R: Repository> SidedbReviewStore<R> {
         if let Some(db) = self.db.get() {
             return Some(db);
         }
-        if !self.kept_here() {
+        if !self.clone_keeps_a_database() {
             self.first_sync.call_once(|| {
                 let _syncing = phase("sidedb reviews open: the first sync");
                 if let Ok(reports) = self.repo.sync_with(&SyncOptions::new().now()) {
@@ -396,7 +396,7 @@ impl<R: Repository> SidedbReviewStore<R> {
         Some(self.hold(db))
     }
 
-    fn kept_here(&self) -> bool {
+    fn clone_keeps_a_database(&self) -> bool {
         let known = self.root.as_ref().map(|root| KeptDatabase {
             root: root.clone(),
             database: self.database.as_str().to_owned(),
@@ -405,9 +405,10 @@ impl<R: Repository> SidedbReviewStore<R> {
             return true;
         }
         let _listing = phase("sidedb reviews open: the kept databases listed");
-        let kept = self.repo.status().is_ok_and(|mut kept| {
-            kept.any(|status| status.is_ok_and(|s| s.name == self.database.as_str()))
-        });
+        let kept = self
+            .repo
+            .status()
+            .is_ok_and(|mut kept| kept.next().is_some());
         if kept && let Some(known) = known {
             known.remember();
         }

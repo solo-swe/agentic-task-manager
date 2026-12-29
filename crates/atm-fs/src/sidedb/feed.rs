@@ -22,8 +22,9 @@ pub fn manual<R: Repository>(repo: &R, name: &str) -> sidedb::Result<Database> {
 
 static TAKEN_IN: LazyLock<Mutex<HashSet<SyncedDatabase>>> = LazyLock::new(Mutex::default);
 
-/// Database `name` taken in from the remote of `repo`, the repository of the working copy at `root`, when the clone
-/// keeps none of it yet: its first sync, before a [`manual`] handle reads it, as no read syncs. Once a process.
+/// The databases of `repo`, the repository of the working copy at `root`, taken in from its remote when the clone is
+/// fresh, keeping no database yet: its first sync, before a [`manual`] handle reads database `name`, as no read syncs.
+/// A clone that keeps one is synced only when asked, as the sync would send what it holds. Once a process.
 pub fn take_in<R: Repository>(repo: &R, root: &Path, name: &str) {
     let key = SyncedDatabase {
         root: root.to_owned(),
@@ -38,8 +39,7 @@ pub fn take_in<R: Repository>(repo: &R, root: &Path, name: &str) {
     }
     let kept = {
         let _listing = phase("sidedb open: the kept databases listed");
-        repo.status()
-            .is_ok_and(|mut kept| kept.any(|status| status.is_ok_and(|s| s.name == name)))
+        repo.status().is_ok_and(|mut kept| kept.next().is_some())
     };
     if !kept {
         let _syncing = phase("sidedb open: the first sync");

@@ -5,7 +5,7 @@ review is needed and how to answer one, and runs these commands for you. Running
 session, or one taking over from another: the `atm-resume` skill. The commands below are what each skill runs, for
 when you need one on its own.
 
-Every command takes `--json`, `--dry-run` (`-n`) and `--no-sync`, anywhere on the line; `atm help` lists them all and
+Every command takes `--json` and `--dry-run` (`-n`), anywhere on the line; `atm help` lists them all and
 `atm <command> --help` describes one. Exit codes: 0 ok, 1 an error (the message says what: no such task, a refusal),
 2 a usage error (a value atm doesn't know, a note too long), 3 nothing to do (`loop next`) or a wait whose time was up
 (`review wait`, `review watch --once`), 4 a conflict: another took over the task you worked on, or you renew a claim that isn't yours.
@@ -63,9 +63,9 @@ run:
   details <id>` shows the conversation, each thread with its state
 - `atm claim hold <id> && <command>`: keep your claim alive while a long command runs
 - `atm sync`: on a project on sidedb, sync its tasks and reviews with the remote now (before taking work another
-  machine may have taken, or to get yours out before you stop). A command reads and writes the project's own copy
-  and never waits for the remote: after it, atm syncs what is due (a minute after the last sync, soon after a write),
-  unless `--no-sync`. On the task files it says git carries them (`atm docs claims`)
+  machine may have taken, and to get yours out once a task is done or before you stop). A command reads and writes the
+  project's own copy and never waits for the remote: your writes go out with `atm sync`, or through `atm service`
+  while it runs. On the task files it says git carries them (`atm docs claims`)
 - `atm vcs commit <id> --file F …`: commit the task's files (`atm docs rules`)
 - `atm code annotate <path>[:<first>-<last>] [--at REV] [--json]`: what is behind lines before you change them: the
   task that wrote each, every commit that changed it, the review rounds it went through and the comments on it (on an

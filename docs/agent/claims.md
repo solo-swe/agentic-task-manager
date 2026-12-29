@@ -30,7 +30,8 @@ its other fields, so another machine's agents see it too:
   review watch too, marked as listening. A worker not seen for 30 minutes is gone, and its task free to take.
 - **The same rules as a claim:** `atm loop next` skips a task with another live worker, here or on another machine
   once synced; starting it on purpose takes it over in one step, the old worker told at its next command (exit code
-  4). Two takes on two machines while apart (offline, or within a sync's minute) keep the earlier one at the next
+  4). Two takes on two machines while apart (offline, or between their syncs) keep the earlier one at the next
   sync: your next command says the task isn't yours.
-- **Syncing:** atm syncs on sidedb's schedule (every minute, a few seconds after a write) with no command waiting on
-  it. `atm sync` syncs now: before taking work another machine may have taken, or to get yours out before you stop.
+- **Syncing is explicit:** no command syncs on its own. `atm sync` sends your writes out and takes in the others':
+  before taking work another machine may have taken, once a task is done, and before you stop. `atm service` syncs on
+  sidedb's schedule while it runs.

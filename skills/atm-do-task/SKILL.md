@@ -84,7 +84,7 @@ exit code 4): leave it to them and tell the user. After Step 7b, commit `tasks.j
 work. `atm docs shared` has the detail.
 
 **On a project on sidedb** (its `.agentic-task-manager/config` says `store = sidedb`): there is no `tasks.json` to
-commit or merge; the tasks sync by themselves, within a minute. Run `atm sync` before taking the task and once it is
+commit or merge, and no command syncs on its own: `atm sync` does. Run it before taking the task and once it is
 started, instead of the pull and push above, and again after Step 7b. `atm docs claims` has the detail.
 
 If the task has notes (`"notes"`), read them first: a `rejection` says what a reviewer wants changed, a `handoff` what
