@@ -53,6 +53,24 @@ fn the_kanban_page_is_atm_libs_for_the_querys_filters_untagged() {
 }
 
 #[test]
+fn a_refresh_since_the_pages_cursor_is_atm_libs_changes_or_the_whole_page_tagged_as_which() {
+    let member = fixture().member("p1");
+    let page = answer(get_kanban(&member, &query("sprint=%3Aactive"))).json();
+    let cursor = page["cursor"].as_str().unwrap().to_owned();
+    let since = format!("sprint=%3Aactive&since={cursor}");
+    let refresh = answer(get_kanban(&member, &query(&since)));
+    assert_eq!(refresh.status, StatusCode::OK);
+    let body = refresh.json();
+    assert_eq!(body["answer"], "changes", "{body}");
+    assert_eq!(body["cursor"], json!(cursor));
+    assert_eq!(body["columns"], json!([]));
+    assert!(body["generated_at"].is_string());
+    let other = answer(get_kanban(&member, &query("since=elsewhere"))).json();
+    assert_eq!(other["answer"], "page");
+    assert_eq!(column_ids(&other, "todo"), ["T-1", "T-3"]);
+}
+
+#[test]
 fn an_unknown_sprint_or_a_bad_filter_is_400() {
     let member = fixture().member("p1");
     assert_eq!(

@@ -69,6 +69,29 @@ fn the_list_page_is_atm_libs_grouped_by_sprint_unless_the_query_says_by_what_unt
 }
 
 #[test]
+fn a_refresh_since_the_pages_cursor_is_atm_libs_changes_or_the_whole_page_tagged_as_which() {
+    let member = fixture().member("p1");
+    let page = answer(get_list(&member, &query("by=label"))).json();
+    let cursor = page["cursor"].as_str().unwrap().to_owned();
+    let refresh = answer(get_list(
+        &member,
+        &query(&format!("by=label&since={cursor}")),
+    ))
+    .json();
+    assert_eq!(refresh["answer"], "changes", "{refresh}");
+    assert_eq!(refresh["cursor"], json!(cursor));
+    assert_eq!(refresh["groups"], json!([]));
+    let other = answer(get_list(&member, &query("since=elsewhere"))).json();
+    assert_eq!(other["answer"], "page");
+    assert_eq!(
+        group_ids(&other),
+        [group("S", &["T-1", "T-2"]), group(":backlog", &["T-3"])]
+    );
+    let refused = answer(get_list(&member, &query("by=status&since=elsewhere")));
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+}
+
+#[test]
 fn an_unknown_grouping_sprint_or_a_bad_filter_is_400() {
     let member = fixture().member("p1");
     for asked in ["by=status", "sprint=Nope", "only=not%20an%20id"] {

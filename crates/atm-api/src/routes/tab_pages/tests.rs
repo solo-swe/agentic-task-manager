@@ -53,6 +53,22 @@ fn the_progress_page_is_the_heading_with_the_release_notes_and_the_history_untag
 }
 
 #[test]
+fn a_refresh_since_the_pages_cursor_is_atm_libs_changes_or_the_whole_page_tagged_as_which() {
+    let member = fixture().member("p1");
+    for (name, route) in ROUTES {
+        let page = answer(route(&member, &query(""))).json();
+        let cursor = page["cursor"].as_str().unwrap().to_owned();
+        let refresh = answer(route(&member, &query(&format!("since={cursor}")))).json();
+        assert_eq!(refresh["answer"], "changes", "{name}: {refresh}");
+        assert_eq!(refresh["cursor"], json!(cursor), "{name}");
+        assert_eq!(refresh["removed"], json!([]), "{name}");
+        let other = answer(route(&member, &query("since=elsewhere"))).json();
+        assert_eq!(other["answer"], "page", "{name}");
+        assert!(other["heading"]["facts"].is_object(), "{name}");
+    }
+}
+
+#[test]
 fn an_unknown_sprint_or_a_bad_filter_is_400() {
     let member = fixture().member("p1");
     for (name, route) in ROUTES {

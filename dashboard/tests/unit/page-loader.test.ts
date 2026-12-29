@@ -77,6 +77,7 @@ vi.mock('../../src/lib/remote-projects', () => ({
 }));
 
 const { PageLoader } = await import('../../src/lib/page-loader.svelte');
+const { browserFetch: FETCH } = await import('../../src/lib/api/http');
 
 const LOADED = { projectName: 'P1' };
 const CLAIMS = new Map();
@@ -441,7 +442,7 @@ describe('PageLoader on the Kanban tab (ATM-1352)', () => {
 
   it('the tab is one request, its saved view’s filters asked first, the board seeded once the page shows', async () => {
     await loaderOf(kanban).load();
-    expect(f.loadKanban).toHaveBeenCalledWith('p1', new URLSearchParams({ sprint: ':active' }));
+    expect(f.loadKanban).toHaveBeenCalledWith('p1', new URLSearchParams({ sprint: ':active' }), FETCH, undefined);
     for (const apart of [f.loadProject, f.loadTasks, f.loadTally, f.loadPlan, f.loadStats, f.loadClaims])
       expect(apart).not.toHaveBeenCalled();
     expect(kanban.showLoaded).toHaveBeenCalledWith('p1', { loaded: LOADED, claims: CLAIMS, tally: TALLY });
@@ -458,7 +459,7 @@ describe('PageLoader on the Kanban tab (ATM-1352)', () => {
   it('the first load asks the tab from the address at once, before the workspaces and the projects answer', () => {
     f.loadWorkspaces.mockReturnValue(new Promise(() => {}));
     void loaderOf(kanban).load();
-    expect(f.loadKanban).toHaveBeenCalledWith('p1', new URLSearchParams({ sprint: ':active' }));
+    expect(f.loadKanban).toHaveBeenCalledWith('p1', new URLSearchParams({ sprint: ':active' }), FETCH, undefined);
   });
 
   it('once the list names that project, the page shows that answer, never asked again', async () => {
@@ -481,9 +482,20 @@ describe('PageLoader on the Kanban tab (ATM-1352)', () => {
     await loader.load();
     f.seed.mockClear();
     await loader.reload();
-    expect(f.loadKanban).toHaveBeenLastCalledWith('p1', new URLSearchParams({ sprint: 'S1' }));
+    expect(f.loadKanban).toHaveBeenLastCalledWith('p1', new URLSearchParams({ sprint: 'S1' }), FETCH, undefined);
     expect(kanban.showLoaded).toHaveBeenLastCalledWith('p1', { loaded: null, claims: CLAIMS, tally: TALLY });
     expect(f.seed).not.toHaveBeenCalled();
+  });
+
+  it('a reload of the same project and filters hands the last answer back, to ask only what changed since (ATM-1354)', async () => {
+    const loader = loaderOf(kanban);
+    await loader.load();
+    await loader.reload();
+    await loader.reload();
+    expect(f.loadKanban).toHaveBeenLastCalledWith('p1', new URLSearchParams({ sprint: 'S1' }), FETCH, KANBAN);
+    loader.forgetProject();
+    await loader.reload();
+    expect(f.loadKanban).toHaveBeenLastCalledWith('p1', new URLSearchParams({ sprint: 'S1' }), FETCH, undefined);
   });
 
   it('the route failing (an older atm, the app) asks the parts apart, and so does an address naming filters', async () => {
@@ -523,7 +535,7 @@ describe('PageLoader on the Kanban tab (ATM-1352)', () => {
       kanban.tab = 'graph';
       kanban.showLoaded.mockImplementation(() => (kanban.loadedAt = 42));
       await loaderOf(kanban).load();
-      expect(f.loadGraphPage).toHaveBeenCalledWith('p1', new URLSearchParams({ sprint: ':active' }));
+      expect(f.loadGraphPage).toHaveBeenCalledWith('p1', new URLSearchParams({ sprint: ':active' }), FETCH, undefined);
       for (const apart of [f.loadKanban, f.loadProject, f.loadTally, f.loadPlan, f.loadStats, f.loadClaims])
         expect(apart).not.toHaveBeenCalled();
       expect(kanban.showLoaded).toHaveBeenCalledWith('p1', { loaded: LOADED, claims: CLAIMS, tally: TALLY });
@@ -536,7 +548,12 @@ describe('PageLoader on the Kanban tab (ATM-1352)', () => {
       kanban.tab = 'progress';
       kanban.showLoaded.mockImplementation(() => (kanban.dataVersion = 4));
       await loaderOf(kanban).load();
-      expect(f.loadProgressPage).toHaveBeenCalledWith('p1', new URLSearchParams({ sprint: ':active' }));
+      expect(f.loadProgressPage).toHaveBeenCalledWith(
+        'p1',
+        new URLSearchParams({ sprint: ':active' }),
+        FETCH,
+        undefined,
+      );
       expect(f.loadProject).not.toHaveBeenCalled();
       expect(f.seedHistory).toHaveBeenCalledWith('p1', 4, HISTORY);
       expect(f.seedGraph).not.toHaveBeenCalled();

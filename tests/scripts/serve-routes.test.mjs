@@ -243,6 +243,65 @@ describe('a wait for changes and a search (ATM-1213, ATM-1214)', () => {
   }
 });
 
+// A tab's refresh since its page's cursor (ATM-1354): on sidedb only what changed, the columns a changed task is in
+// now read again and the others counted; on files, which can't say what changed, the whole page
+describe('a tab refreshed since its page (ATM-1354)', () => {
+  for (const [store, config] of [
+    ['sidedb', 'store = sidedb\nvcs = git\nreviews = folder\n'],
+    ['files', 'vcs = git\nreviews = folder\n'],
+  ]) {
+    test(`on ${store}: a status changed since the Kanban page`, async () => {
+      const atm = atmIn(home());
+      const root = makeProject({
+        files: {
+          '.agentic-task-manager/config': config,
+          'meta.json': { project: 'Fresh', key: 'FRS', review: 'none' },
+        },
+        git: true,
+      });
+      cleanups.push(() => removeDir(root));
+      assert.equal(atm(['db', 'init', '--meta-file', 'meta.json'], root).code, 0);
+      for (const name of ['One', 'Two', 'Three']) {
+        const added = atm(['task', 'add', '--name', name, '--type', 'feature'], root);
+        assert.equal(added.code, 0, added.stderr);
+      }
+      const port = ports();
+      assert.equal(atm(['service', '--port', String(port)], root).code, 0);
+      try {
+        const listed = await (await fetch(`http://localhost:${port}/api/projects`)).json();
+        const kanban = `http://localhost:${port}/api/v1/projects/${listed.projects[0].id}/kanban`;
+        const page = await (await fetch(kanban)).json();
+        const column = (body, status) => body.columns.find((c) => c.statuses.includes(status));
+        const keys = (col) => col.tasks?.map((view) => view.task.key) ?? null;
+        assert.deepEqual(keys(column(page, 'todo')).sort(), ['FRS-1', 'FRS-2', 'FRS-3']);
+        const nothing = await (await fetch(`${kanban}?since=${encodeURIComponent(page.cursor)}`)).json();
+        assert.equal(nothing.answer, 'changes');
+        assert.deepEqual([nothing.columns, nothing.heading.changed, nothing.heading.tally], [[], [], null]);
+        const two = column(page, 'todo').tasks.find((view) => view.task.key === 'FRS-2').task.id;
+        const started = atm(['task', 'state', 'FRS-2', 'in_progress'], root);
+        assert.equal(started.code, 0, started.stderr);
+        const refresh = await (await fetch(`${kanban}?since=${encodeURIComponent(page.cursor)}`)).json();
+        if (store === 'files') {
+          assert.equal(refresh.answer, 'page');
+          assert.deepEqual(keys(column(refresh, 'in_progress')), ['FRS-2']);
+          return;
+        }
+        assert.equal(refresh.answer, 'changes', JSON.stringify(refresh).slice(0, 300));
+        assert.notEqual(refresh.cursor, page.cursor);
+        assert.deepEqual(refresh.heading.changed, [two]);
+        assert.equal(refresh.heading.tally.working.tasks, 3);
+        assert.deepEqual(keys(column(refresh, 'in_progress')), ['FRS-2']);
+        assert.deepEqual([keys(column(refresh, 'todo')), column(refresh, 'todo').total], [null, 2]);
+        assert.deepEqual(keys(column(refresh, 'done')), null);
+        const after = await (await fetch(`${kanban}?since=${encodeURIComponent(refresh.cursor)}`)).json();
+        assert.deepEqual([after.answer, after.heading.changed], ['changes', []]);
+      } finally {
+        atm(['service', 'stop'], root);
+      }
+    });
+  }
+});
+
 // A page's views on sidedb, worked out from the page's tasks and those they name alone (ATM-1255), are the files'
 // views, worked out from the whole list: readiness, what a task waits for, the tasks pointing at it, those it links,
 // its sprint

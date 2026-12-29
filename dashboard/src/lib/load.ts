@@ -19,12 +19,19 @@ import type {
   ArchiveHint,
   ArchiveMode,
   Board,
+  GraphChanges,
   GraphPage,
+  GraphRefresh,
+  HeadingChanges,
+  KanbanChanges,
   KanbanPage,
+  KanbanRefresh,
   KindCounts,
   ListPage,
   MachineOs,
+  ProgressChanges,
   ProgressPage,
+  ProgressRefresh,
   ProjectHeading,
   ProjectStats,
   ProjectSummary,
@@ -471,8 +478,10 @@ export async function loadArchive(
 }
 
 /** A tab's heading (ATM-1352) as the page takes it: what the project's load, its claims, tally, stats and sync gave
- * apart, and the facets of its filters */
+ * apart, and the facets of its filters; with where the store stood when it was read, which its refresh asks from
+ * (ATM-1354) */
 export interface HeadingLoad {
+  cursor: string;
   loaded: LoadedProject;
   claims: Map<string, Claim>;
   tally: TaskTallies;
@@ -496,8 +505,9 @@ export interface ProgressLoad extends HeadingLoad {
   history: TaskHistory;
 }
 
-function headingLoad(heading: ProjectHeading): HeadingLoad {
+function headingLoad(cursor: string, heading: ProjectHeading): HeadingLoad {
   return {
+    cursor,
     loaded: {
       ...factsOf(heading.facts),
       sprints: fromServedSprints(heading.sprints),
@@ -517,16 +527,102 @@ async function tabPage<T>(url: string, fetchFn: Fetch): Promise<T> {
   return answer.body;
 }
 
-/** A project's Kanban tab in one request for the address's filters `query` (lib/tasks/list-query.ts `kanbanQuery`):
- * rejects when it fails, an atm without the route included */
-export async function loadKanban(
-  project: string,
-  query: URLSearchParams,
-  fetchFn: Fetch = browserFetch,
-): Promise<KanbanLoad> {
-  const { heading, columns } = await tabPage<KanbanPage>(kanbanUrl(project, query), fetchFn);
+function since(query: URLSearchParams, last: HeadingLoad | undefined): URLSearchParams {
+  if (!last?.cursor) return query;
+  const asked = new URLSearchParams(query);
+  asked.set('since', last.cursor);
+  return asked;
+}
+
+function changesOf<P, C>(answer: P | ({ answer: 'changes' } & C)): C | null {
+  return (answer as { answer?: string }).answer === 'changes' ? (answer as C) : null;
+}
+
+function withHeadingChanges<L extends HeadingLoad>(last: L, changes: { cursor: string; heading: HeadingChanges }): L {
+  const { heading } = changes;
+  const loaded =
+    heading.sprints || heading.releases
+      ? {
+          ...last.loaded,
+          ...(heading.sprints ? { sprints: fromServedSprints(heading.sprints) } : {}),
+          ...(heading.releases ? { releases: heading.releases.releases } : {}),
+        }
+      : last.loaded;
   return {
-    ...headingLoad(heading),
+    ...last,
+    cursor: changes.cursor,
+    loaded,
+    claims: parseClaims(heading.claims),
+    sync: heading.sync.sync ?? null,
+    tally: heading.tally ?? last.tally,
+    facets: heading.facets ?? last.facets,
+    stats: heading.stats ?? last.stats,
+  };
+}
+
+/** `nodes` with the changed ones `fresh` in their places (new ones last), and the other changed ones dropped */
+function placed<N extends { id: string }>(nodes: readonly N[], fresh: readonly N[], changed: Set<string>): N[] {
+  const byId = new Map(fresh.map((n) => [n.id, n]));
+  const kept = nodes.flatMap((n) => {
+    const now = byId.get(n.id);
+    if (now) {
+      byId.delete(n.id);
+      return [now];
+    }
+    return changed.has(n.id) ? [] : [n];
+  });
+  return [...kept, ...byId.values()];
+}
+
+/** The Kanban tab as it was, `last`, with what changed since (ATM-1354): each column answered again in place of its
+ * first page, the others keeping their cards but the changed tasks, which left them */
+export function withKanbanChanges(last: KanbanLoad, changes: KanbanChanges): KanbanLoad {
+  const load = withHeadingChanges(last, changes);
+  if (!changes.columns.length) return load;
+  const changed = new Set(changes.heading.changed);
+  const before = new Map(last.columns.map((c) => [c.statuses.join('\n'), c.page.tasks]));
+  return {
+    ...load,
+    columns: changes.columns.map((c) => ({
+      statuses: c.statuses,
+      page: {
+        tasks: c.tasks
+          ? viewedTasks({ tasks: c.tasks })
+          : (before.get(c.statuses.join('\n')) ?? []).filter((t) => !changed.has(t.id)),
+        total: c.total,
+        kinds: c.kinds,
+      },
+    })),
+  };
+}
+
+/** The Graph tab as it was, `last`, with what changed since (ATM-1354) */
+export function withGraphChanges(last: GraphLoad, changes: GraphChanges): GraphLoad {
+  const changed = new Set(changes.heading.changed);
+  return {
+    ...withHeadingChanges(last, changes),
+    graph: {
+      working: placed(last.graph.working, changes.working, changed),
+      archived: placed(last.graph.archived, changes.archived, changed),
+    },
+  };
+}
+
+/** The Progress tab as it was, `last`, with what changed since (ATM-1354) */
+export function withProgressChanges(last: ProgressLoad, changes: ProgressChanges): ProgressLoad {
+  const changed = new Set(changes.heading.changed);
+  return {
+    ...withHeadingChanges(last, changes),
+    history: {
+      working: placed(last.history.working, changes.working, changed),
+      archived: placed(last.history.archived, changes.archived, changed),
+    },
+  };
+}
+
+function kanbanLoad({ cursor, heading, columns }: KanbanPage): KanbanLoad {
+  return {
+    ...headingLoad(cursor, heading),
     columns: columns.map((c) => ({
       statuses: c.statuses,
       page: { tasks: viewedTasks({ tasks: c.tasks }), total: c.total, kinds: c.kinds },
@@ -534,26 +630,48 @@ export async function loadKanban(
   };
 }
 
-/** A project's Graph tab in one request for the address's filters `query`: rejects when it fails, an atm without the
- * route included */
+/** A project's Kanban tab in one request for the address's filters `query` (lib/tasks/list-query.ts `kanbanQuery`);
+ * given the tab as it was, `last`, only what changed since, merged into it (ATM-1354). Rejects when it fails, an atm
+ * without the route included */
+export async function loadKanban(
+  project: string,
+  query: URLSearchParams,
+  fetchFn: Fetch = browserFetch,
+  last?: KanbanLoad,
+): Promise<KanbanLoad> {
+  const answer = await tabPage<KanbanPage | KanbanRefresh>(kanbanUrl(project, since(query, last)), fetchFn);
+  const changes = changesOf<KanbanPage, KanbanChanges>(answer as KanbanPage);
+  return last && changes ? withKanbanChanges(last, changes) : kanbanLoad(answer as KanbanPage);
+}
+
+/** A project's Graph tab in one request for the address's filters `query`; given the tab as it was, `last`, only what
+ * changed since. Rejects when it fails, an atm without the route included */
 export async function loadGraphPage(
   project: string,
   query: URLSearchParams,
   fetchFn: Fetch = browserFetch,
+  last?: GraphLoad,
 ): Promise<GraphLoad> {
-  const { heading, graph } = await tabPage<GraphPage>(graphPageUrl(project, query), fetchFn);
-  return { ...headingLoad(heading), graph };
+  const answer = await tabPage<GraphPage | GraphRefresh>(graphPageUrl(project, since(query, last)), fetchFn);
+  const changes = changesOf<GraphPage, GraphChanges>(answer as GraphPage);
+  if (last && changes) return withGraphChanges(last, changes);
+  const { cursor, heading, graph } = answer as GraphPage;
+  return { ...headingLoad(cursor, heading), graph };
 }
 
-/** A project's Progress tab in one request for the address's filters `query`: rejects when it fails, an atm without
- * the route included */
+/** A project's Progress tab in one request for the address's filters `query`; given the tab as it was, `last`, only
+ * what changed since. Rejects when it fails, an atm without the route included */
 export async function loadProgressPage(
   project: string,
   query: URLSearchParams,
   fetchFn: Fetch = browserFetch,
+  last?: ProgressLoad,
 ): Promise<ProgressLoad> {
-  const { heading, history } = await tabPage<ProgressPage>(progressPageUrl(project, query), fetchFn);
-  return { ...headingLoad(heading), history };
+  const answer = await tabPage<ProgressPage | ProgressRefresh>(progressPageUrl(project, since(query, last)), fetchFn);
+  const changes = changesOf<ProgressPage, ProgressChanges>(answer as ProgressPage);
+  if (last && changes) return withProgressChanges(last, changes);
+  const { cursor, heading, history } = answer as ProgressPage;
+  return { ...headingLoad(cursor, heading), history };
 }
 
 /** The first pages of the List's groups `by` a grouping whose keys are `groups`, for its query `query`, in one

@@ -362,7 +362,7 @@ needs the columns in parallel, or fewer reads per column, or only what changed (
 A tab's parts that changed only, rather than its whole page, from the task DAO's `changes`: ATM-1354, done
 after this one whatever the page's time.
 
-## Only what changed (ATM-1354, a design to review)
+## Only what changed (ATM-1354)
 
 ### What a refresh asks today
 
@@ -423,3 +423,22 @@ not six.
 2. The dashboard's page loader asks with the cursor and applies each tab's changes: the board's and the List's
    columns or groups, the graph's and the history's nodes.
 3. Measured as ATM-1352 was: a refresh after one status change, and one after none.
+
+### Measured after step 2
+
+2026-12-29, as ATM-1352's (a release build of this branch serving this repository on sidedb from a state folder of its
+own, the active sprint as the filter, warm):
+
+| Request | Answer | Time |
+|---|---|---|
+| `…/kanban`, the whole page | 280 KB | 117 ms |
+| `…/kanban?since=`, nothing changed | 619 B | 7–10 ms |
+| `…/graph-page?since=` and `…/progress-page?since=`, nothing changed | 646 B | 7–10 ms |
+| `…/kanban?since=`, one task moved from review to in progress | 181 KB | 59–72 ms |
+
+After the status change, the columns are 4 KB: the In progress column's page, the five others counted (In review
+among them: the page drops the task there itself). The rest is the heading's parts a task's change reads again: the
+sprints with their figures (76 KB), the stats (51 KB), the tally and the facets (40 KB). A refresh after a change
+smaller still would send those parts' changes, not the parts.
+
+The List refreshes each of its groups apart, as before: its route takes `since`, and the List's source can move to it.

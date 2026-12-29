@@ -480,6 +480,7 @@ describe('loadKanban (ATM-1352)', () => {
     lease_expires_at: '2026-12-26T10:00:00Z',
   };
   const answer = {
+    cursor: 'c1',
     heading: {
       facts: { ...asTaskViews(standard, 99), tasks: [] },
       sprints: { sprints: [], backlog: 4 },
@@ -545,6 +546,155 @@ describe('loadKanban (ATM-1352)', () => {
     const refused = vi.fn(async () => jsonResponse({ error: 'not found' }, 404));
     await expect(loadGraphPage('p1', new URLSearchParams(), refused)).rejects.toThrow('not found');
     await expect(loadProgressPage('p1', new URLSearchParams(), refused)).rejects.toThrow('not found');
+  });
+
+  describe('a refresh since the tab’s page (ATM-1354)', () => {
+    const doneKinds = { ...kinds, todo: 0, done: 1 };
+    const twoColumns = {
+      ...answer,
+      columns: [
+        { statuses: ['todo'], ...asTaskViews(archive), total: 3, kinds },
+        { statuses: ['done'], tasks: [], total: 0, kinds: doneKinds },
+      ],
+    };
+    const headingChanges = (more: Record<string, unknown> = {}) => ({
+      claims: { claims: [] },
+      sync: { sync: null },
+      tally: null,
+      facets: null,
+      stats: null,
+      sprints: null,
+      releases: null,
+      changed: [],
+      ...more,
+    });
+    const first = () =>
+      loadKanban(
+        'p1',
+        new URLSearchParams('sprint=S1'),
+        vi.fn(async () => jsonResponse(twoColumns)),
+      );
+
+    it('asks with the page’s cursor; a column answered again takes its page, another keeps its cards but the changed task', async () => {
+      const last = await first();
+      const done = asTaskViews(archive).tasks[1];
+      const changes = {
+        answer: 'changes',
+        cursor: 'c2',
+        heading: headingChanges({ tally: { working: { tasks: 8 } }, changed: ['T-091'] }),
+        columns: [
+          { statuses: ['todo'], tasks: null, total: 2, kinds },
+          { statuses: ['done'], tasks: [done], total: 1, kinds: doneKinds },
+        ],
+      };
+      const fetchFn = vi.fn(async () => jsonResponse(changes));
+      const loaded = await loadKanban('p1', new URLSearchParams('sprint=S1'), fetchFn, last);
+      expect(fetchFn).toHaveBeenCalledWith('/api/v1/projects/p1/kanban?sprint=S1&since=c1', { cache: 'no-store' });
+      expect(loaded.cursor).toBe('c2');
+      expect(loaded.columns.map((c) => [c.statuses[0], c.page.tasks.map((t) => t.id), c.page.total])).toEqual([
+        ['todo', ['T-090', 'T-092'], 2],
+        ['done', ['T-091'], 1],
+      ]);
+      expect([loaded.tally, loaded.facets, loaded.stats]).toEqual([{ working: { tasks: 8 } }, last.facets, last.stats]);
+      expect([...loaded.claims.keys()]).toEqual([]);
+      expect(loaded.loaded).toBe(last.loaded);
+    });
+
+    it('nothing changed: the columns and the counts as they were, the claims as answered', async () => {
+      const last = await first();
+      const unchanged = { answer: 'changes', cursor: 'c1', heading: headingChanges(), columns: [] };
+      const loaded = await loadKanban(
+        'p1',
+        new URLSearchParams('sprint=S1'),
+        vi.fn(async () => jsonResponse(unchanged)),
+        last,
+      );
+      expect(loaded.columns).toBe(last.columns);
+      expect([loaded.tally, loaded.loaded]).toEqual([last.tally, last.loaded]);
+    });
+
+    it('a sprint changed: the sprints and releases as answered', async () => {
+      const last = await first();
+      const changes = {
+        answer: 'changes',
+        cursor: 'c3',
+        heading: headingChanges({ sprints: { sprints: [], backlog: 9 }, releases: { releases: [] } }),
+        columns: [],
+      };
+      const loaded = await loadKanban(
+        'p1',
+        new URLSearchParams('sprint=S1'),
+        vi.fn(async () => jsonResponse(changes)),
+        last,
+      );
+      expect([loaded.loaded.sprints.backlog, loaded.loaded.releases, loaded.loaded.projectName]).toEqual([
+        9,
+        [],
+        'Standard Project',
+      ]);
+    });
+
+    it('the whole page, when atm answers it, is the page', async () => {
+      const last = await first();
+      const page = { ...answer, answer: 'page', cursor: 'c9' };
+      const loaded = await loadKanban(
+        'p1',
+        new URLSearchParams('sprint=S1'),
+        vi.fn(async () => jsonResponse(page)),
+        last,
+      );
+      expect([loaded.cursor, loaded.columns.length, loaded.columns[0].page.total]).toEqual(['c9', 1, 30]);
+    });
+
+    it('the Graph and Progress tabs put each changed node in its place, a new one last, and drop the others changed', async () => {
+      const node = (id: string, name = id) => ({ id, name });
+      const graphPage = {
+        cursor: 'g1',
+        heading: answer.heading,
+        graph: { working: [node('T-1'), node('T-2'), node('T-3')], archived: [node('T-0')] },
+      };
+      const last = await loadGraphPage(
+        'p1',
+        new URLSearchParams(),
+        vi.fn(async () => jsonResponse(graphPage)),
+      );
+      const changes = {
+        answer: 'changes',
+        cursor: 'g2',
+        heading: headingChanges({ changed: ['T-2', 'T-3', 'T-4', 'T-0'] }),
+        working: [node('T-2', 'renamed'), node('T-4')],
+        archived: [node('T-3')],
+        removed: ['T-0'],
+      };
+      const fetchFn = vi.fn(async () => jsonResponse(changes));
+      const loaded = await loadGraphPage('p1', new URLSearchParams(), fetchFn, last);
+      expect(fetchFn).toHaveBeenCalledWith('/api/v1/projects/p1/graph-page?since=g1', { cache: 'no-store' });
+      expect(loaded.graph).toEqual({
+        working: [node('T-1'), node('T-2', 'renamed'), node('T-4')],
+        archived: [node('T-3')],
+      });
+      const progressPage = { cursor: 'h1', heading: answer.heading, history: { working: [node('T-1')], archived: [] } };
+      const before = await loadProgressPage(
+        'p1',
+        new URLSearchParams(),
+        vi.fn(async () => jsonResponse(progressPage)),
+      );
+      const history = {
+        ...changes,
+        cursor: 'h2',
+        heading: headingChanges({ changed: ['T-1'] }),
+        working: [],
+        archived: [],
+        removed: ['T-1'],
+      };
+      const after = await loadProgressPage(
+        'p1',
+        new URLSearchParams(),
+        vi.fn(async () => jsonResponse(history)),
+        before,
+      );
+      expect([after.cursor, after.history]).toEqual(['h2', { working: [], archived: [] }]);
+    });
   });
 });
 

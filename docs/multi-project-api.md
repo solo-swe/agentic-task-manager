@@ -37,6 +37,7 @@ parallel. The e2e `tasksServer` fixture and the dev server (`dashboard/build/dev
 | `GET /api/v1/projects/<id>/kanban` (and v2's) | the Kanban tab in one answer: its heading and its columns' first pages (§2.5k, ATM-1352) | no |
 | `GET /api/v1/projects/<id>/list?by=&group=` (and v2's) | the List tab in one answer: its heading and its groups' first pages as rows (§2.5l, ATM-1352) | no |
 | `GET /api/v1/projects/<id>/graph-page` and `…/progress-page` (and v2's) | the Graph and Progress tabs in one answer each: the heading with the graph, or with the release notes and the history (§2.5m, ATM-1352) | no |
+| the four routes above with `?since=<cursor>` | a tab's refresh: only what changed since its page, or the whole page when the store can't say (§2.5n, ATM-1354) | no |
 | `GET /api/v1/projects/<id>/documents?path=<p>` | a file of that project, for the document viewer (§2.6); `&at=<rev>` as a commit or tree has it | yes (with `at`, only at a full object ID, kept by the browser) |
 | `GET /api/v1/projects/<id>/documents` (no `path`; `?q=`) | the project's documents, for the Documents page (§2.6, ATM-765) | yes |
 | `GET /api/v1/projects/<id>/files?path=<p>` | an image file of that project, its bytes (§2.6) | yes |
@@ -492,8 +493,10 @@ Everything the Kanban tab shows before anyone scrolls or opens something, made b
 `kanban_page::kanban_page` from the reads above, at once: `GET api/v2/workspaces/<w>/projects/<p>/kanban`
 (and `api/v1/projects/<p>/kanban`), its query the tasks route's filters as the page's address has them, the Sprint
 filter's `:active` (the active sprint, whichever it is; no sprint filter while none is) and `:backlog` (the backlog)
-among the sprints. The answer (`KanbanPage`) is `{generated_at, heading, columns}`:
+among the sprints. The answer (`KanbanPage`) is `{generated_at, cursor, heading, columns}`:
 
+- `cursor`, where the store's data stood before the page was read (ATM-1354): a refresh asks with it for what changed
+  since (§2.5n);
 - `heading` (`ProjectHeading`), what the header, the scope bar and the filters show around any tab: `facts` (the
   tasks route's answer with `limit=0`), `sprints` and `releases` (§2.5j, the releases without their `notes`), `claims`,
   `sync` (§2.5c), `tally` (§2.5d, without filters), `facets` (the same with the query's filters) and `stats` (§2.5a,
@@ -514,9 +517,9 @@ api/v2/workspaces/<w>/projects/<p>/list` (and `api/v1/projects/<p>/list`; in the
 query the tasks route's filters and sort as the List asks them (the Sprint filter's `:active` and `:backlog` taken as
 the kanban route takes them), with `by`, what the List groups by (`sprint`, the default, `label`, `component` or
 `none`), and `group`, repeated, the keys of the groups wanted (every group when none is named). The answer (`ListPage`)
-is `{generated_at, heading, groups}`:
+is `{generated_at, cursor, heading, groups}`:
 
-- `heading`, the kanban route's (§2.5k);
+- `cursor` and `heading`, the kanban route's (§2.5k);
 - `groups`, one per value of the grouping among the tasks the filters keep (by sprint each sprint in use, then
   `:backlog`; by label or component each in use, then `:none` for the tasks with none; ungrouped one, `all`), those
   the grouping's own filter names only, then those `group` names only: each `{key, tasks, total, kinds}`, the first 50
@@ -533,13 +536,40 @@ Task data over the size limit: `413`.
 
 Made by atm-lib's `tab_pages::graph_page` and `tab_pages::progress_page`: `GET
 api/v2/workspaces/<w>/projects/<p>/graph-page` and `…/progress-page` (and their `api/v1/projects/<p>/…`), their query
-the kanban route's (§2.5k). The Graph tab's answer (`GraphPage`) is `{generated_at, heading, graph}`: the kanban
-route's heading and the graph route's answer (§2.5f). The Progress tab's (`ProgressPage`) is
-`{generated_at, heading, history}`: the heading with its releases' notes, which the other tabs' headings leave out, and
+the kanban route's (§2.5k). The Graph tab's answer (`GraphPage`) is `{generated_at, cursor, heading, graph}`: the
+kanban route's cursor and heading and the graph route's answer (§2.5f). The Progress tab's (`ProgressPage`) is
+`{generated_at, cursor, heading, history}`: the heading with its releases' notes, which the other tabs' headings leave out, and
 the history route's answer (§2.5i). The dashboard asks for its tab's page when the page loads or reloads on that tab, and
 the graph and history routes when the tab is opened after. The app has no command for them: it asks the parts, as for
 the kanban route. A sprint or release the project doesn't have, or a filter that can't be read: `400`. Never cached.
 Task data over the size limit: `413`.
+
+### 2.5n `?since=`: a tab's refresh, only what changed (ATM-1354)
+
+The four tab routes (§2.5k to §2.5m) take `since`, a page's `cursor`, beside their query, and answer, made by atm-lib's
+`tab_changes` (`kanban_refresh`, `list_refresh`, `graph_refresh`, `progress_refresh`), one of two answers, tagged by
+`answer`:
+
+- `{answer: "page", …}`, the whole page as without `since`, when the store can't say what changed since (the task files'
+  store, whose data moved; a cursor of another store, after a conversion; any text that isn't a cursor of its), or
+  the project's own record changed (its vocabulary names the columns and the filters);
+- `{answer: "changes", generated_at, cursor, heading, …}` otherwise, `cursor` where the store stands now. `heading`
+  (`HeadingChanges`) has `claims` and `sync` always, `tally`, `facets` and `stats` when a task changed (`null` when
+  none did), `sprints` and `releases` when a task, a sprint or a release changed, and `changed`, the IDs of the tasks
+  made, changed or removed since. Then the tab's own part, empty when no task changed:
+  - Kanban, `columns`: every column, in its order, each `{statuses, tasks, total, kinds}`, `tasks` its first page when
+    a changed task is in its status now and `null` otherwise: the page keeps that column's cards but the changed
+    tasks, which left it;
+  - List, `groups`: the same by group, `{key, tasks, total, kinds}`, a group's first page when a changed task holds its
+    value now;
+  - Graph and Progress, `working` and `archived`, the changed tasks' nodes, each put in place of the one with its ID
+    (a new one last), and `removed`, the changed tasks neither holds now.
+
+Nothing changed: the claims, the sync line and the cursor, a few hundred bytes. The dashboard keeps each tab's answer
+with its cursor and asks with it on a reload of the same project, tab and filters; another project, tab or filters, or
+an answer of the whole page, starts again from a page. The Kanban, Graph and Progress tabs refresh this way; the List
+refreshes each group apart, as before. The app has no command for the Kanban, Graph and Progress pages, and its
+`project_list` reads no `since`: it answers the page, which the dashboard takes as it is.
 
 ### 2.5h `…/clashes` and `…/settlements`: the clashes a person settles (ATM-1219)
 

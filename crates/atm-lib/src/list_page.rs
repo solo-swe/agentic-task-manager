@@ -1,15 +1,15 @@
 use atm_common::task_page::ListCount;
-use atm_common::{Collection, Result};
+use atm_common::{ChangeCursor, Collection, Result};
 use serde::Serialize;
 
 use crate::kanban_page::{
-    BACKLOG, ProjectHeading, joined, paged, project_heading, timed, with_sprints_named,
+    BACKLOG, ProjectHeading, joined, page_cursor, paged, project_heading, timed, with_sprints_named,
 };
 use crate::query::{Filters, NO_VALUE, TaskView};
 use crate::tally::{Facet, FilterFacets, KindCounts};
 use crate::workspaces::Member;
 
-const GROUP_PAGE: u32 = 50;
+pub(crate) const GROUP_PAGE: u32 = 50;
 
 /// The key of the List's one group when it isn't grouped.
 pub const WHOLE_LIST: &str = "all";
@@ -56,6 +56,8 @@ pub struct ListGroup {
 /// The List tab: everything it shows before anyone scrolls or opens something.
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct ListPage {
+    /// Where the store's data stood before the page was read: a refresh asks for what changed since.
+    pub cursor: ChangeCursor,
     pub heading: ProjectHeading,
     /// One per value of the grouping the filters keep tasks with, those the grouping's own filter names only.
     pub groups: Vec<ListGroup>,
@@ -72,40 +74,53 @@ pub fn list_page(
     by: ListGrouping,
     asked: &[String],
 ) -> Result<ListPage> {
+    let cursor = page_cursor(project)?;
     let vocab = project.project()?.data().vocabulary()?;
     let filters = with_sprints_named(filters, &vocab);
     let heading = std::thread::scope(|scope| project_heading(scope, project, &filters).joined())?;
-    let groups = std::thread::scope(|scope| -> Result<Vec<ListGroup>> {
-        let parts = group_keys(&heading.facets.working.facets, &filters, by)
-            .into_iter()
-            .filter(|key| asked.is_empty() || asked.contains(key))
-            .map(|key| {
-                let asked = paged(
-                    group_filters(&filters, by, &key),
-                    filters.page.order,
-                    GROUP_PAGE,
-                )?;
+    let keys = group_keys(&heading.facets.working.facets, &filters, by)
+        .into_iter()
+        .filter(|key| asked.is_empty() || asked.contains(key));
+    let groups = list_groups(project, &filters, by, keys.map(|key| (key, GROUP_PAGE)))?
+        .into_iter()
+        .map(|(key, page)| ListGroup {
+            key,
+            tasks: page.tasks.into_iter().map(TaskView::as_row).collect(),
+            total: page.total,
+            kinds: page.kinds,
+        })
+        .collect();
+    Ok(ListPage {
+        cursor,
+        heading,
+        groups,
+    })
+}
+
+pub(crate) fn list_groups(
+    project: &Member,
+    filters: &Filters,
+    by: ListGrouping,
+    keys: impl Iterator<Item = (String, u32)>,
+) -> Result<Vec<(String, crate::query::TaskViewPage)>> {
+    std::thread::scope(|scope| {
+        let parts = keys
+            .map(|(key, size)| {
+                let asked = paged(group_filters(filters, by, &key), filters.page.order, size)?;
                 Ok(timed(scope, "list: a group", move || {
-                    list_group(project, key, &asked)
+                    Ok((key, project.task_page(Collection::Tasks, &asked)?))
                 }))
             })
             .collect::<Result<Vec<_>>>()?;
         parts.into_iter().map(joined).collect()
-    })?;
-    Ok(ListPage { heading, groups })
-}
-
-fn list_group(project: &Member, key: String, asked: &Filters) -> Result<ListGroup> {
-    let page = project.task_page(Collection::Tasks, asked)?;
-    Ok(ListGroup {
-        key,
-        tasks: page.tasks.into_iter().map(TaskView::as_row).collect(),
-        total: page.total,
-        kinds: page.kinds,
     })
 }
 
-fn group_keys(facets: &FilterFacets, filters: &Filters, by: ListGrouping) -> Vec<String> {
+pub(crate) fn group_keys(
+    facets: &FilterFacets,
+    filters: &Filters,
+    by: ListGrouping,
+) -> Vec<String> {
     let (values, none, selected): (Vec<String>, String, Vec<String>) = match by {
         ListGrouping::None => return vec![WHOLE_LIST.to_owned()],
         ListGrouping::Sprint => (
@@ -155,7 +170,7 @@ fn facet_none(facets: &FilterFacets, by: ListGrouping) -> ListCount {
     }
 }
 
-fn group_filters(filters: &Filters, by: ListGrouping, key: &str) -> Filters {
+pub(crate) fn group_filters(filters: &Filters, by: ListGrouping, key: &str) -> Filters {
     let only = vec![key.to_owned()];
     match by {
         ListGrouping::None => filters.clone(),

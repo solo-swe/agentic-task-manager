@@ -859,6 +859,13 @@ with no app command: read-only, of a registered project only, under the tasks' s
 releases and history, routes' reads, so nothing new is read. Their query is the kanban route's, parsed as there. Their
 tests: atm-api's `routes::tab_pages` and atm-lib's `tab_pages`.
 
+ATM-1354 adds `since` to the four tab routes (`…/kanban`, `…/list`, `…/graph-page`, `…/progress-page`, GETs under
+I11): a page's cursor, read as opaque text and handed only to the store's own `changes`, which parses it as its cursor
+and answers `Reset` (the whole page) for any text that isn't one of its; it is never a path, an option or part of a
+query of the store's. The answer is read-only, as the page's is, of the same reads. Its tests: atm-lib's
+`tab_changes`, atm-api's `routes::kanban`, `routes::list` and `routes::tab_pages`, and the CLI suite's
+`serve-routes.test.mjs` (a refresh on sidedb and on files).
+
 ATM-1403 adds a review's files route (`…/projects/<p>/reviews/<CR>/files`, v1's and v2's, a GET under I11) and its
 app command, `project_review_files` (in the main window's capability, I27): read-only as the user, of a registered
 project only, one atm-lib call (`review_pages::review_files`) that makes the review page's view, as the review route

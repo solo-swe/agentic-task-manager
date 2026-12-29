@@ -1,5 +1,5 @@
 use atm_common::task_page::{ListCount, PageSize, TaskOrder, TaskPage};
-use atm_common::{Collection, Kind, Result, StatusId, Vocabulary};
+use atm_common::{ChangeCursor, Collection, Kind, Result, StatusId, Vocabulary};
 use serde::Serialize;
 
 use crate::query::{Filters, TaskView};
@@ -16,7 +16,7 @@ pub const ACTIVE_SPRINT: &str = ":active";
 /// The Sprint filter's value for the backlog, as the page's address writes it.
 pub const BACKLOG: &str = ":backlog";
 
-const COLUMN_PAGE: u32 = 50;
+pub(crate) const COLUMN_PAGE: u32 = 50;
 
 /// What the header, the scope bar and the filters show around any of a project's tabs.
 #[derive(Debug, Clone, Serialize, specta::Type)]
@@ -47,6 +47,8 @@ pub struct KanbanColumn {
 /// The Kanban tab: everything it shows before anyone scrolls or opens something.
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct KanbanPage {
+    /// Where the store's data stood before the page was read: a refresh asks for what changed since.
+    pub cursor: ChangeCursor,
     pub heading: ProjectHeading,
     /// One per status of the vocabulary the status filter keeps, in its order, then the others in use.
     pub columns: Vec<KanbanColumn>,
@@ -79,12 +81,13 @@ pub fn kanban_page(project: &Member, filters: &Filters) -> Result<KanbanPage> {
 }
 
 fn kanban_page_now(project: &Member, filters: &Filters) -> Result<KanbanPage> {
+    let cursor = page_cursor(project)?;
     let vocab = project.project()?.data().vocabulary()?;
     let filters = with_sprints_named(filters, &vocab);
     let named = column_statuses(&vocab, Vec::new(), &filters.status);
     let asked = named
         .iter()
-        .map(|(statuses, kind)| column_filters(&filters, statuses, *kind))
+        .map(|(statuses, kind)| column_filters(&filters, statuses, *kind, COLUMN_PAGE))
         .collect::<Result<Vec<_>>>()?;
     let (heading, mut columns) = std::thread::scope(|scope| -> Result<_> {
         let heading = project_heading(scope, project, &filters);
@@ -103,10 +106,18 @@ fn kanban_page_now(project: &Member, filters: &Filters) -> Result<KanbanPage> {
         .into_iter()
         .find(|(_, kind)| kind.is_none())
     {
-        let asked = column_filters(&filters, &statuses, None)?;
+        let asked = column_filters(&filters, &statuses, None, COLUMN_PAGE)?;
         columns.push(kanban_column(project, statuses, &asked)?);
     }
-    Ok(KanbanPage { heading, columns })
+    Ok(KanbanPage {
+        cursor,
+        heading,
+        columns,
+    })
+}
+
+pub(crate) fn page_cursor(project: &Member) -> Result<ChangeCursor> {
+    project.project()?.store().cursor()
 }
 
 fn kanban_column(
@@ -120,7 +131,7 @@ fn kanban_column(
     ))
 }
 
-fn column_of(statuses: Vec<StatusId>, page: crate::query::TaskViewPage) -> KanbanColumn {
+pub(crate) fn column_of(statuses: Vec<StatusId>, page: crate::query::TaskViewPage) -> KanbanColumn {
     KanbanColumn {
         statuses,
         tasks: page.tasks.into_iter().map(TaskView::as_card).collect(),
@@ -183,15 +194,7 @@ pub(crate) fn project_heading<'s>(
             project.tasks(Collection::Tasks, &paged(Filters::default(), None, 0)?)
         }),
         sprints: timed(scope, "kanban: the sprints", || project.sprints()),
-        releases: timed(scope, "kanban: the releases", || {
-            project.releases().map(|views| ReleaseViews {
-                releases: views
-                    .releases
-                    .into_iter()
-                    .map(ReleaseView::figures)
-                    .collect(),
-            })
-        }),
+        releases: timed(scope, "kanban: the releases", || release_figures(project)),
         sync: timed(scope, "kanban: the sync", || project.sync()),
         tally: timed(scope, "kanban: the tally", || {
             project.tallies(Collection::Tasks, &Filters::default())
@@ -210,12 +213,27 @@ pub(crate) fn project_heading<'s>(
     }
 }
 
-fn column_filters(filters: &Filters, statuses: &[StatusId], kind: Option<Kind>) -> Result<Filters> {
+pub(crate) fn release_figures(project: &Member) -> Result<ReleaseViews> {
+    project.releases().map(|views| ReleaseViews {
+        releases: views
+            .releases
+            .into_iter()
+            .map(ReleaseView::figures)
+            .collect(),
+    })
+}
+
+pub(crate) fn column_filters(
+    filters: &Filters,
+    statuses: &[StatusId],
+    kind: Option<Kind>,
+    size: u32,
+) -> Result<Filters> {
     let asked = Filters {
         status: statuses.iter().map(ToString::to_string).collect(),
         ..filters.clone()
     };
-    paged(asked, Some(column_order(kind)), COLUMN_PAGE)
+    paged(asked, Some(column_order(kind)), size)
 }
 
 pub(crate) fn paged(filters: Filters, order: Option<TaskOrder>, size: u32) -> Result<Filters> {
@@ -258,7 +276,7 @@ pub(crate) fn with_sprints_named(filters: &Filters, vocab: &Vocabulary) -> Filte
     }
 }
 
-fn statuses_outside(vocab: &Vocabulary, tally: &TaskTallies) -> Vec<StatusId> {
+pub(crate) fn statuses_outside(vocab: &Vocabulary, tally: &TaskTallies) -> Vec<StatusId> {
     tally
         .working
         .values
@@ -269,7 +287,7 @@ fn statuses_outside(vocab: &Vocabulary, tally: &TaskTallies) -> Vec<StatusId> {
         .collect()
 }
 
-fn column_statuses(
+pub(crate) fn column_statuses(
     vocab: &Vocabulary,
     other: Vec<StatusId>,
     kept: &[String],

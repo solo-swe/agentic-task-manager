@@ -90,6 +90,7 @@ export class PageLoader {
   #tabText = '';
   #boardSeed: { project: string; answer: KanbanLoad } | null = null;
   #tabEarly: { project: string; tab: PagedTab; query: string; answer: Promise<TabLoad | null> } | null = null;
+  #tabLast: { project: string; query: string; load: TabLoad } | null = null;
   #savedViewsForgotten = false;
   #shownKey = () =>
     this.#page.projectId === null ? '' : this.#page.keptKey(this.#page.projectId, this.#page.collection);
@@ -189,6 +190,7 @@ export class PageLoader {
     this.#tasks = undefined;
     this.#tabText = '';
     this.#boardSeed = null;
+    this.#tabLast = null;
   }
 
   /** A project shown again from what was kept of it (T-525): asked with its validators as they were */
@@ -362,10 +364,19 @@ export class PageLoader {
   }
 
   async #askTab(project: string, tab: PagedTab, query: URLSearchParams): Promise<TabLoad | null> {
+    const kept = this.#tabLast;
+    const last = kept?.project === project && kept.query === query.toString() ? kept.load : null;
     try {
-      if (tab === 'graph') return { tab, answer: await loadGraphPage(project, query) };
-      if (tab === 'progress') return { tab, answer: await loadProgressPage(project, query) };
-      return { tab, answer: await loadKanban(project, query) };
+      if (tab === 'graph') {
+        const before = last?.tab === 'graph' ? last.answer : undefined;
+        return { tab, answer: await loadGraphPage(project, query, browserFetch, before) };
+      }
+      if (tab === 'progress') {
+        const before = last?.tab === 'progress' ? last.answer : undefined;
+        return { tab, answer: await loadProgressPage(project, query, browserFetch, before) };
+      }
+      const before = last?.tab === 'kanban' ? last.answer : undefined;
+      return { tab, answer: await loadKanban(project, query, browserFetch, before) };
     } catch (e) {
       console.warn(`The ${tab} tab’s route didn’t answer, its parts are asked apart:`, e);
       return null;
@@ -404,6 +415,7 @@ export class PageLoader {
     const load = await (asked ? early.answer : this.#askTab(project, tab, query));
     if (!load) return null;
     if (!ticket.current(key)) return false;
+    this.#tabLast = { project, query: query.toString(), load };
     const { answer } = load;
     const own = load.tab === 'kanban' ? load.answer.columns : load.tab === 'graph' ? load.answer.graph : null;
     const text = JSON.stringify([project, load.tab, answer.loaded, answer.tally, answer.facets, own]);
