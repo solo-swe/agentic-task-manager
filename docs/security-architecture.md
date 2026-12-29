@@ -2522,8 +2522,8 @@ the tables and entries above as they landed. Together:
   benchmark and this repository's conversion there and back on Linux (ATM-1298, ATM-1086), and the platforms' tests
   run whatever another platform's build did (ATM-1279). No permission widened, no secret added, actions pinned by SHA
   (`ci-workflow.test.ts`).
-- **Skills and `docs/agent/` changed, so the agent sandbox is due before the release PR merges** (Hakan, with the
-  model API key; §3.1). Until then, a written review:
+- **Skills and `docs/agent/` changed; the agent sandbox was not run for this release** (Hakan's decision,
+  2026-12-29). A written review instead:
   - `atm sync` is pre-approved for the do-task and loop skills (`skills/claude-code.json`): it takes no argument and
     syncs only with the clone's own remote.
   - The loop syncs around each task on sidedb, where there is no `tasks.json` to commit (ATM-1088), and do-task runs
