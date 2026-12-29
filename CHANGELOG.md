@@ -14,11 +14,11 @@ what atm serves.
 
 ### Added
 
-- **The task store on sidedb** (ATM-1081, ATM-1207, ATM-1227, ATM-1249, ATM-1272, ATM-1378): `store = sidedb` in a
-  project's `.agentic-task-manager/config` keeps its tasks as items of a sidedb database (sidedb 0.8.0 from
+- **The task store on sidedb** (ATM-1081, ATM-1207, ATM-1227, ATM-1249, ATM-1272, ATM-1378, ATM-1406): `store = sidedb` in a
+  project's `.agentic-task-manager/config` keeps its tasks as items of a sidedb database (sidedb 0.9.0 from
   crates.io), with sidedb's status merge rule and keys given alike on two clones renumbered (ATM-1082, ATM-1317). Its
   archive's commands say it needs none (ATM-1083). Each sidedb release was tried in a spike first, with its report
-  (ATM-1206, ATM-1226, ATM-1248, ATM-1271, ATM-1377).
+  (ATM-1206, ATM-1226, ATM-1248, ATM-1271, ATM-1377, ATM-1405).
 - **The review store on sidedb** (ATM-1084: ATM-1209 to ATM-1212): `reviews = sidedb` keeps the reviews as items of a
   database of their own, two machines working on one review; it records who changed what, as the task store does
   (ATM-1308).
@@ -56,9 +56,10 @@ what atm serves.
 
 ### Changed
 
-- **Syncing is explicit** (ATM-1274, ATM-1307, ATM-1382, ATM-1402): commands read and write through handles that never
-  sync and never wait for the remote; `atm sync` syncs, and `atm service` while something follows a database. The
-  `--no-sync` flag is gone.
+- **Syncing is explicit** (ATM-1274, ATM-1307, ATM-1382, ATM-1402, ATM-1406): commands read and write through handles
+  that never sync and never wait for the remote, so a write stays in its clone until `atm sync` sends it, or `atm
+  service` while something follows a database. The `--no-sync` flag is gone. sidedb 0.9 stopped the one push left
+  (listing a clone's databases pushed what a command had written).
 - **The stores on DAOs** (`docs/storage-dao-plan.md`, ATM-1331 to ATM-1344, ATM-1384 to ATM-1389): a DAO per record
   type (the project and its vocabulary, sprints, releases, tasks with archived tasks a condition), the Store trait
   shrunk to them, the archive written through the task DAO, working copies out of the Store.
@@ -121,7 +122,7 @@ what atm serves.
   sidedb's data ref and local store (ATM-1089), `atm db convert`, `atm sync`, undo and redo, the new read routes and
   long polls, task edits, conversations, settlements and the inbox's items through the task routes, the quick add
   shortcut, `font-src data:` for the bundled font.
-- Dependencies: sidedb =0.8.0 (with loro, rusqlite and cel; BSL-1.0 and the heapless 0.7 advisories approved),
+- Dependencies: sidedb =0.9.0 (with loro, rusqlite and cel; BSL-1.0 and the heapless 0.7 advisories approved),
   deadpool, tauri-plugin-global-shortcut 2.4.1, specta-serde and specta-util; postcss-selector-parser 7.1.8
   (ATM-1309); zbus 5's RUSTSEC-2026-0724 and atomic-polyfill's RUSTSEC-2023-0089 ignored with their reasons.
 - No CI permission widened. `atm sync` is pre-approved for the do-task and loop skills.

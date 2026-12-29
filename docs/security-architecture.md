@@ -2401,9 +2401,8 @@ the syncing is sidedb's own: atm starts none itself but `atm sync` (ATM-1088), w
 - **When:** only when asked (ATM-1382, ATM-1402): atm reads and writes through handles that never sync, so no command
   syncs on its own; `atm sync` syncs now, and while something follows a database (the dashboard's and the review
   watches' subscriptions under `atm service`) one handle syncs it on sidedb's schedule (every interval, soon after a
-  write). A clone that keeps no database yet takes in its remote's once, when a store opens. sidedb 0.8.0's
-  `Repository::status`, which atm calls to tell such a fresh clone, can push writes left pending when a sync is due
-  (SDB-IN-25); it pushes only to the same remote. The interval is the replica's
+  write). A clone that keeps no database yet takes in its remote's once, when a store opens; telling such a fresh clone
+  (`Repository::status`) syncs nothing since sidedb 0.9 (ATM-1406). The interval is the replica's
   (`store.sync_interval`, whole seconds, no shorter than sidedb's shortest; a bad value is read as none and named by
   `atm doctor`). Offline, a write stays local and the command goes on. What pulled items say is data, as task text
   is (I1).
@@ -2463,7 +2462,7 @@ run or used as a path, so:
   the task files syncs nothing. The skills pre-approve it for the task loop.
 - **Old data stays readable:** a bundle of a project's remote as sidedb 0.7 wrote it is read by every build, so a
   sidedb or Loro upgrade that can't read it fails a test before any user's data.
-- **Dependencies:** `sidedb` (=0.7.0, =0.8.0 since ATM-1378), `loro`, `rusqlite` (bundled SQLite), `cel` and its parser `antlr4rust` pass
+- **Dependencies:** `sidedb` (=0.7.0, =0.8.0 since ATM-1378, =0.9.0 since ATM-1406), `loro`, `rusqlite` (bundled SQLite), `cel` and its parser `antlr4rust` pass
   `cargo deny`, with two exceptions Hakan approved (2026-12-24): BSL-1.0, xxhash-rust's license (permissive, through
   loro), and nine heapless 0.7 advisories (unsound, RUSTSEC-2026-0574 to 0582) that postcard 1.2, loro's encoding,
   holds at ^0.7. atm calls no heapless code itself; they go when loro or postcard moves on.
@@ -2495,9 +2494,9 @@ the tables and entries above as they landed. Together:
   to the remote can write, and its local store in the clone's git folder. What pulled items say is data (I1); atm sets
   its own schema and merge rules from constants; commit IDs read from items are checked before git sees them; no item
   text goes into a commit message. A worker and its heartbeat inform, never refuse (I42, ATM-1085).
-- **Syncing** (ATM-1082, ATM-1382, ATM-1402, above): only to the clone's own remote, with its own credentials. No
-  command syncs on its own: `atm sync` (no arguments) does, and `atm service` while something follows a database. One
-  push left over is sidedb's (`Repository::status`, SDB-IN-25), to the same remote.
+- **Syncing** (ATM-1082, ATM-1382, ATM-1402, ATM-1406, above): only to the clone's own remote, with its own
+  credentials. No command syncs on its own: `atm sync` (no arguments) does, and `atm service` while something follows
+  a database. sidedb 0.9 took away the last push nothing asked for (`Repository::status`, SDB-IN-25).
 - **Entry points:**
   - CLI: `atm db convert --to sidedb|json-git` (ATM-1086: a fixed list of files removed and committed, with atm's own
     message), `atm sync` (ATM-1088), `atm task undo` and `redo`, and `--history` (ATM-1244, ATM-1245).
@@ -2514,7 +2513,7 @@ the tables and entries above as they landed. Together:
     (`machines.conf`, `agents.conf`, `customization.conf`, ATM-1194); the user's undo list (ATM-1244).
 - **The page:** `font-src data:` only, for the inlined Inter (ATM-1383, I13, I26). The service keeps projects open
   between requests and runs each request's folder checks again (ATM-1361).
-- **Dependencies:** sidedb =0.8.0 with loro, rusqlite (bundled SQLite) and cel (ATM-1089, ATM-1378; BSL-1.0 and the
+- **Dependencies:** sidedb =0.9.0 with loro, rusqlite (bundled SQLite) and cel (ATM-1089, ATM-1378, ATM-1406; BSL-1.0 and the
   heapless 0.7 advisories approved by Hakan), deadpool (ATM-1361), tauri-plugin-global-shortcut 2.4.1 (ATM-1173),
   specta-serde and specta-util (ATM-1195, ATM-1197, already in the tree), postcss-selector-parser 7.1.8 (ATM-1309).
   zbus 5's RUSTSEC-2026-0724 ignored with its reason, and atomic-polyfill's RUSTSEC-2023-0089 (ATM-1279, approved by
