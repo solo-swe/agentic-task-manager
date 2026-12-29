@@ -62,7 +62,7 @@ jobs:
           persist-credentials: false
           # The history, so the commit check sees every commit the push or pull request adds to main
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       # No commit message carries AI attribution (I36, ATM-1018): the commit-msg hook's check, on every commit not on
@@ -82,7 +82,7 @@ jobs:
       - run: npm install --global pnpm@12.14.0
       # cargo-make (pinned), which runs the dashboard's tasks (Makefile.toml): its published binary, checked against
       # the action's checksum manifest, never compiled
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-make@0.37.24
           fallback: none
@@ -139,7 +139,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-make@0.37.24
           fallback: none
@@ -193,18 +193,18 @@ jobs:
           sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev
       # atm embeds the dashboard and CompMD's runtime, built first (dashboard/dist/, never committed: T-477), after
       # atm-lib's types it imports (ATM-1195): `cargo make dashboard` does both
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: npm install --global pnpm@12.14.0
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-make@0.37.24
           fallback: none
       - run: cargo make dashboard
       # cargo-nextest (pinned), the runner `cargo make` uses: its published binary, checked against the action's
       # checksum manifest, never compiled (fallback: none): `cargo install` took 6.7 min on Windows (ATM-1000)
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-nextest@0.9.152
           fallback: none
@@ -258,11 +258,11 @@ jobs:
           sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev
       # atm-api's build script embeds the built dashboard, so clippy needs it too (`cargo make dashboard`: atm-lib's
       # types first, ATM-1195)
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: npm install --global pnpm@12.14.0
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-make@0.37.24
           fallback: none
@@ -302,7 +302,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-nextest@0.9.152
           fallback: none
@@ -342,7 +342,7 @@ jobs:
           # commits
           fetch-depth: ${{ matrix.platform == 'Linux' && 0 || 1 }}
       # The suite starts the dashboard's dev server too (dev-api.test.mjs)
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: npm install --global pnpm@12.14.0
@@ -408,7 +408,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: npm install --global pnpm@12.14.0
